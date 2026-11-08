@@ -1,0 +1,4 @@
+@startuml
+!pragma teoz true
+a -> b : x\n| [[http://e.com/&#x41;q]] | b |
+@enduml

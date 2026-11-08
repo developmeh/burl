@@ -1,0 +1,3 @@
+@startuml
+a -> b : x\n| [[http://e.com{a<<b} y]] |\n| [[http://f.com z>>]] |
+@enduml

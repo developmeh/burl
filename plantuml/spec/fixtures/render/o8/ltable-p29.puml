@@ -1,0 +1,4 @@
+@startuml
+skinparam sequenceMessageAlign right
+a -> b : a much longer first line\n| a | b |
+@enduml

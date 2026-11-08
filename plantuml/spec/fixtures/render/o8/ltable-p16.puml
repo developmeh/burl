@@ -1,0 +1,4 @@
+@startuml
+skinparam sequenceMessageAlign right
+a -> b : x\n| a | b |
+@enduml

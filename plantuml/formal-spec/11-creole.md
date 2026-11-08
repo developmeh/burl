@@ -836,6 +836,43 @@ in a link in a label"); a link under `monochrome`; a
 label, by that place's "creole or an escape" refusal. `topurl` and
 `svglinkTarget` stay refused as skinparams.
 
+**S23. A table in a message's label** (c4-h-props P; T23). C4's
+`SetPropertyHeader("Key", "Value")` and `AddProperty("a", "b")` write a
+table under a `Rel`'s label: `|= Key |= Value |\n| a | b |`. Measured on
+the jar:
+
+- **Consecutive lines that start with `|` are one table**, a row to a
+  line, its cells split on `|`. A cell that opens with `=` is a header
+  cell, every run bold, in any row (C4's `WithoutPropertyHeader` writes
+  `| a |= b |`).
+- **A cell is as wide as its runs, the blanks at either end included,
+  and a column as its widest cell**, with no padding. Blanks take room
+  and are not drawn, and a cell of blanks alone is drawn as U+00A0s
+  (S4). A row with fewer cells leaves the rest empty, and the grid is
+  drawn whole (C4's `$fix` pads the header, so pc04's header has four
+  cells, its rows three and two).
+- **Each row is a line of the label's size, `line_height` high, its
+  text on the row's baseline. The grid starts 2 below the bottom of the
+  line above, and the next line, or the arrow, 2 below the grid.**
+  c4-h-props at 12 points: `Uses` ends on 126.828, the grid's rules are
+  on 128.828, 145.173 and 161.517, and the arrow is on 165.517.
+- **The grid is in the label's colour, 1 wide.** The SVG has the texts
+  row by row, then a rule at every row's edge, top to bottom, then one at
+  every column's edge, left to right.
+- **The table is aligned as a line of the label is**, under
+  `sequenceMessageAlign` left, center and right, and is never cut by a
+  wrap width. A line above it may be cut.
+- Its cells are read as a label's runs are: `**`, `//`, `<u>`, `~`,
+  `<U+…>` and a link draw (S22).
+
+Refused by name, unmeasured: a `<size>` in a cell, which moves the
+blanks beside it ("creole <size> in a table in a label"); two tables ("two
+tables in a label"); a table in a numbered label, or under
+`sequenceMessagePadding` or `padding`; a row not closed by `|`; an empty
+cell (`||`); bold italic, as everywhere; an icon in a cell; and a table
+anywhere but a message's label, by that place's "creole or an escape"
+refusal.
+
 ## Oracle transcripts
 
 Each transcript gives the probe's source between `@startuml` and
@@ -4662,6 +4699,100 @@ above). A hex or a named one draws as written: `&amp;q`, `a&lt;b`,
 without a technology, draw `Uses` in its `<a>`, 12 points, 700, #00F,
 underlined; c4-h-props's label is `l27`, and its table is T23's.
 
+### T23. A table in a message's label
+
+Measured 2026-11-08 by lane-puml-c4props on the jar (1.2026.8, sha256
+`5e1ecfa8…c462`) under the oracle's fonts, through svg-judge's
+`judge.sh` with svgcmp reading each text's face (c4-h-props L0). 56
+probes: `p01` to `p45` (`p38` and `p39` are a note and a name), and C4
+sources `pc02` to `pc11` and c4-h-props. The sources and the jar's SVGs
+held by a spec are `spec/fixtures/render/o8/ltable-*`, read by
+`spec/render_label_table_spec.cr`. Each is `@startuml`, the lines shown,
+`@enduml`. Rules are `R x1,y1 x2,y2`, all 1 wide.
+
+`p03`: `a -> b : x\n| a | b |`
+
+```
+T x=27.927 y=69.965 13 "x"
+T x=31.307 y=89.671 13 "a"
+T x=45.36 y=89.671 13 "b"
+R 27.927,75.774 56.735,75.774
+R 27.927,93.48 56.735,93.48
+R 27.927,75.774 27.927,93.48
+R 41.98,75.774 41.98,93.48
+R 56.735,75.774 56.735,93.48
+arrow y=97.48
+```
+
+`x` ends on 73.774, the grid runs from 75.774 to 93.48, one row of
+17.706, and the arrow is on 97.48. Each cell is its blanks and its text,
+3.38 + 7.293 + 3.38 = 14.053 for ` a `.
+
+`p01`, with a header row `|= Key |= Value |`: `Key` and `Value` 700 at
+31.307 and 61.295, the column edge at 57.915. `p02`: the table first,
+its grid 2 below the label's top, on 58.068. `p04`, `|a|b|`: no blanks, `a`
+on the grid's left. `p05` and `p43`: a line after the table, its
+baseline 2 + ascent below the grid (`after` on 109.377). `p06`: three rows, the widest cell
+(`longer cell`, 63.609) setting its column. `p08`, `p40`: three and five
+columns. `p13`, `p14`: one column, header or not. `p15`: a row of one
+cell under a row of two; the grid is whole. `p19`, `p45`: header cells in
+body rows. `p24`: two blanks each side, 6.76. `p25` and `p41`: a cell of
+blanks, drawn as U+00A0. `p10`, `p33`, `p34`, `p42`, `p22`: `**`, `//`,
+`<u>`, `~`, `<U+2500>` and a link in a cell, each a run as in a label.
+
+`p07`, `p26`, `p29`: a first line wider than the table, under left,
+center and right: the table at the block's left, centred (89.23), and at
+its right (169.341). `p16`, `p27`, `p36`: the table the widest line. `p11`
+(`arrowFontSize 20`), `p12` (`arrowFontColor red`: texts and rules
+#F00), `p21` (`maxMessageSize 40`: the table is not cut). `p09`, `p23`,
+`p30`, `p31`, `p37`, `p44`, `p32`: a self, reversed, return, found, lost
+and `-->>` message, and teoz.
+
+`p28`: c4-h-props' label alone at `defaultFontSize 12`. C4 under
+`!include <C4/C4_Sequence>`: `pc05` and `pc07` (with a technology),
+`pc08` (with `$link` and a third row), `pc09` (two Rels), `pc10` (a self
+Rel), `pc11` (one column), `pc02` (`WithoutPropertyHeader`: `| a |= b |`,
+b bold), `pc03` (no header call: `Property` and `Value`), `pc04` (three
+columns, two rows, and the header padded to four), `pc06` (a label C4
+wraps above the table). Text and rules in #666, at 12.
+
+c4-h-props, `Rel(u, s, "Uses", $link="https://example.com")` under
+`SetPropertyHeader("Key", "Value")` and `AddProperty("a", "b")`:
+
+```
+canvas 164 x 290
+A href="https://example.com" title="https://example.com"
+T x=74.082 y=123.312 12 B fill=#00F underline tl=28.536 "Uses"
+T x=57.966 y=141.657 12 B fill=#666 tl=21.441 "Key"
+T x=85.647 y=141.657 12 B fill=#666 tl=33.087 "Value"
+T x=57.966 y=158.001 12 fill=#666 "a"
+T x=85.647 y=158.001 12 fill=#666 "b"
+R 54.846,128.828 121.855,128.828
+R 54.846,145.173 121.855,145.173
+R 54.846,161.517 121.855,161.517
+R 54.846,128.828 54.846,161.517
+R 82.527,128.828 82.527,161.517
+R 121.855,128.828 121.855,161.517
+arrow y=165.517
+```
+
+Refused, by the names S23 gives: `p17` (`<size:18>` in a cell: the
+18-point `a` on 95.016, the blanks beside it on 96.481, and `b` on
+89.671), `p18` (two tables split by a
+blank line), `p20` (`autonumber`: the number centred on the label at
+80.818, unmeasured), `p35` (`|= **a** |= //b// |`, bold italic), `p38`
+and `p39` (a note and a participant's name).
+
+A link in a cell is a label's link (T22), and a row is one line to the
+jar's `<<…>>` pairing, across its cells and not from one row to the
+next (burl-support-2's and burl-support-3's break passes of P). Refused
+by T22's names, "in a table in a label": `[[http://e.com/<U+2500>]]`
+(r05), `[[http://e.com/<<x>>]]` (r08), the pair across two cells
+(`| [[http://e.com{a<<b}]] | [[http://f.com c>>]] |`, t04), within one
+(t05), and `&#65;` in a cell (t07). Drawn, and spec fixtures: `&amp;q`
+(r06) and `&#x41;q` (h2) in a cell, and `{a<<b}` on one row with `z>>`
+on the next (t11), which the jar leaves as written.
+
 ### T24. A run of text under 10 high, in every place a line is drawn
 
 Measured 2026-11-08 by lane-puml-tinysize on the jar (1.2026.8, sha256
@@ -4740,6 +4871,7 @@ With CR-1+2 (lane-puml-creoledraw, on `38b1686e`, after creolegap):
 | a box title's blanks | kept in its width, dropped from the drawn text (S11) | drawn the same (CR-4); before it, drawn untrimmed at the unshifted x | done |
 | a Cf (U+200B, U+2060, U+FEFF...) in bold text | no bold widening | none (CR-4); before it, widened by size/32 | done |
 | `[[…]]` in a label (a message, self-message, return, found or lost message), wrapped or not | a run in its own `<a>`, in `hyperlinkColor`, underlined (S22) | **drawn as 1.2026.8 draws it** (c4-h-props L, `Creole.pieces`' `links:`; `spec/render_link_spec.cr` against 165 of its SVGs). Refused by name: markup in a link's label, `%autonumber%` in a link, a paired `<<…>>` on a line with a link, a `<U+…>` in its title or drawn target, a decimal `&#…;` in its drawn target, a link with no label, `monochrome`, a `hyperlinkColor` that draws nothing, `hyperlinkColor` or `hyperlinkUnderline` written after a link | done for labels |
+| a table in a label (`|= Key |= Value |`, `| a | b |`), as C4's `AddProperty` writes it | rows of the label's size, header cells bold, columns as wide as their widest cell, a grid 2 below the line above and 2 above the next (S23) | **drawn as 1.2026.8 draws it** (c4-h-props P, `render/label_table.cr`; `spec/render_label_table_spec.cr` against 53 of its SVGs, c4-h-props among them). Refused by name: a `<size>` in a cell, two tables, a table in a numbered or padded label, a row not closed by `\|`, an empty cell | done for labels |
 | `x<b>` (a tag with nothing after it) | drawn as written | refused, "creole or an escape in a label" (CR-4); before it, drawn `x` alone | refused until measured further |
 | a display opened by another kind (`actor c1 [`) | a class diagram (S9) | refused, "not sequence-diagram syntax: actor" | unchanged, by S9 |
 | `%autonumber%` in a label or a name | replaced by the number (`two [%autonumber%]` under `autonumber 7` draws `two [7]`; corpus c0616); `%date%` and `%foo%` draw as written | refused, "%autonumber% in a label / participant name" | refused until measured further |

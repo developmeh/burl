@@ -171,7 +171,7 @@ module PlantUML::Render
         legs, circles, marks = ArrowEnds.self_loop(origin, y, low, leftward?, d1, d2, MessageTile.strict?(ctx),
           x1: start - loop, x2: 1.0 + ret - loop, level: level(ctx))
       end
-      runs = label(ctx).try(&.runs(ctx, label_x, top + MessageTile::LABEL_TOP, MessageTile.line_align(ctx))) || [] of TextRun
+      runs = label(ctx).try(&.runs(ctx, label_x, top + MessageTile::LABEL_TOP, MessageTile.line_align(ctx))) || [] of TextRun | LabelRule
       box = label(ctx).try(&.box(ctx, label_x, top + MessageTile::LABEL_TOP))
       SelfDraw.new(@message, index, legs, circles, marks, @message.arrow.style.dotted?, runs, box)
     end
@@ -197,10 +197,15 @@ module PlantUML::Render
     getter circles : Array(Mark)
     getter marks : Array(Mark)
     getter? dotted : Bool
-    getter labels : Array(TextRun)
+    getter labels : Array(TextRun | LabelRule)
     getter label_box : Rect?
 
     def initialize(@message, @index, @legs, @circles, @marks, @dotted, @labels, @label_box = nil)
+    end
+
+    # The label's texts, without its table's rules (11 S23).
+    def texts : Array(TextRun)
+      @labels.compact_map(&.as?(TextRun))
     end
 
     # The message's own arrow colour, or nil for the skin's (08 A5b).

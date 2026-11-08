@@ -1,0 +1,3 @@
+@startuml
+a -> b : x\n|= Key |= Value |\n| a | b |
+@enduml

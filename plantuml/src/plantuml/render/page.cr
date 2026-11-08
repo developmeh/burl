@@ -151,7 +151,11 @@ module PlantUML::Render
     # `arrowFontColor` nor a `<u>` around the link reaches it: under
     # `hyperlinkUnderline false`, `<u>[[…]]</u>` draws no underline
     # (1.2026.8, 2026-11-08).
-    def self.label(l : Prims, t : TextRun, fill : DL::Colour, p : Paints) : Nil
+    #
+    # A rule of the label's table is drawn in the label's colour, 1 wide
+    # (11 S23).
+    def self.label(l : Prims, t : TextRun | LabelRule, fill : DL::Colour, p : Paints) : Nil
+      return l << DL::Line.new(t.x1, t.y1, t.x2, t.y2, DL::Paint.new(stroke: DL::Stroke.new(fill, 1.0))) if t.is_a?(LabelRule)
       return text(l, t, fill: fill) unless link = t.link
       text(l, t.copy_with(underline: false), fill: p.hyperlink, decoration: p.hyperlink_underline, link: {link.href, link.title})
     end

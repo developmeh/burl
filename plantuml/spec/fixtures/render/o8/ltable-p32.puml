@@ -1,0 +1,4 @@
+@startuml
+!pragma teoz true
+a -> b : x\n|= K |= V |\n| a | b |
+@enduml

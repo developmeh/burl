@@ -220,8 +220,8 @@ describe PlantUML::Render::Layout do
     {a.head.w, b.head.w, b.head.x}.map(&.round(3)).should eq({44.786, 40.18, 66.242})
     m = layout.messages.first
     {m.y, m.shaft[0], m.tip_x}.map(&.round(3)).should eq({75.774, 32.393, 84.332})
-    m.labels.first.x.round(3).should eq(39.393)
-    m.labels.first.y.round(3).should eq(69.965)
+    m.texts.first.x.round(3).should eq(39.393)
+    m.texts.first.y.round(3).should eq(69.965)
   end
 
   # The label's box on the layout (F2): from its tile's top + 4 (A5's

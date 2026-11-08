@@ -1,0 +1,4 @@
+@startuml
+skinparam arrowFontColor red
+a -> b : x\n| a | b |
+@enduml

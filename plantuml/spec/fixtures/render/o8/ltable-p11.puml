@@ -1,0 +1,4 @@
+@startuml
+skinparam arrowFontSize 20
+a -> b : x\n| a | b |
+@enduml

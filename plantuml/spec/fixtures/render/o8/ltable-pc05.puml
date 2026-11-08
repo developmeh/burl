@@ -1,0 +1,8 @@
+@startuml
+!include <C4/C4_Sequence>
+SetPropertyHeader("Key", "Value")
+AddProperty("a", "b")
+Person(u, "User")
+System(s, "Sys")
+Rel(u, s, "Uses")
+@enduml
