@@ -89,19 +89,21 @@ module PlantUML::Render
     private def self.anchor_checks(ctx : Context) : Nil
       ctx.activation.events.each do |e|
         line = ctx.diagram.elements[e.raised].line_number
-        # The fold anchors a lifeline command on the message before a group
-        # start or an else, where both versions draw it at its own place
-        # inside the group (probes ga1, ga2, ga5, ga9, gd2, gd4, 2026-10-11;
-        # burl-ff's delay d205 and d376). Unmeasured as a rule, so refused.
-        if (at = e.attached_to) && ctx.diagram.elements[e.raised].is_a?(Lifeline | BareDeactivate) &&
+        # An `activate` or `deactivate` past a group start, an else or a
+        # newpage steps at its own place, as past a gap (`past_gaps`, T196).
+        # A `destroy` there stays on the message. 1.2026.8 draws no cross,
+        # cuts the lifeline at the destroy's own tile and runs a bar on to it
+        # (T196's d01-d05): `LiveBoxes.isNextEventADestroy` gives up at the
+        # group start or the newpage (`:212-235 @ 149874a`, read, not traced),
+        # as past a gap. Drawing it means `walk_stopped?` stopping there too,
+        # so until then it is refused.
+        if (at = e.attached_to) && e.action.destroy? && ctx.diagram.elements[e.raised].is_a?(Lifeline) &&
            (at + 1...e.raised).any? { |j| ctx.diagram.elements[j].is_a?(GroupStart | GroupElse) }
-          raise Refused.new("a lifeline command after a group start or else, on the message before it", line)
+          raise Refused.new("a destroy after a group start or else, on the message before it", line)
         end
-        # ... and across a `newpage` (burl-ff's hunt 1238: `A -> B --++ : x` /
-        # `newpage` / `activate B`, where 1.2026.8 draws no second bar at `x`).
-        if (at = e.attached_to) && ctx.diagram.elements[e.raised].is_a?(Lifeline | BareDeactivate) &&
+        if (at = e.attached_to) && e.action.destroy? && ctx.diagram.elements[e.raised].is_a?(Lifeline) &&
            (at + 1...e.raised).any? { |j| ctx.diagram.elements[j].is_a?(Newpage) }
-          raise Refused.new("a lifeline command after a newpage, on the message before it", line)
+          raise Refused.new("a destroy after a newpage, on the message before it", line)
         end
         # A `destroy` after a note, on a message that opens the destroyed
         # participant's bar: 1.2026.8 keeps the bar, 45.706 tall, where the
