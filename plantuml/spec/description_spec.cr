@@ -23,7 +23,9 @@ module DescriptionSpec
     c4-grid-z1 c4-grid-z2
     c4-rel-down c4-rel-up c4-rel-right c4-rel-left c4-rel-back c4-birel c4-rel-neighbor c4-lay-right c4-layout-lr c4-layout-td
     c4-rel-back-neighbor c4-rel-inverted-in-boundary c4-rel-up-twice c4-layout-lr-boundary c4-birel-up c4-lay-mixed c4-lay-distance2
-    c4-rel-right-techn c4-rel-mixed c4-rel-up-shared-start c4-grid-z3-lay)
+    c4-rel-right-techn c4-rel-mixed c4-rel-up-shared-start c4-grid-z3-lay
+    c4-hide-stereo c4-hide-stereo-boundary c4-hide-stereo-ext c4-title c4-title-stereo c4-title-legend-boundary c4-title-wide c4-title-two-lines c4-legend-layout c4-legend-show c4-legend-show-boundary
+    c4-hide-stereo-boundary-top c4-legend-right-narrow c4-legend-top c4-legend-top-title)
 
   def self.source(name : String) : String
     File.read(DIR / "#{name}.puml")
@@ -111,6 +113,21 @@ describe "a description diagram's page (12 T3-T8)" do
     DescriptionSpec.svg(DescriptionSpec.source("c4-ctx-min")).should contain(%(data-diagram-type="DESCRIPTION"))
   end
 
+  # svgcmp is blind to order (lane-c4cont's G2), so the legend's place in
+  # the page is asserted here: a `legend top` is written before the first
+  # entity, as 1.2026.8 writes it, and a bottom one after the last link
+  # (burl-support's c4legend break, 2026-11-08).
+  {"c4-legend-top" => true, "c4-legend-top-title" => true, "c4-legend-layout" => false}.each do |name, first|
+    it "writes #{name}'s legend #{first ? "before" : "after"} the drawing" do
+      svg = DescriptionSpec.svg(DescriptionSpec.source(name))
+      legend = svg.index(%(class="legend")).not_nil!
+      entity = svg.index(%(fill="#08427B")).not_nil!
+      (legend < entity).should eq(first)
+      jar = File.read(DescriptionSpec::DIR / "#{name}.svg")
+      (jar.index(%(class="legend")).not_nil! < jar.index(%(fill="#08427B")).not_nil!).should eq(first)
+    end
+  end
+
   # `paints` and svgcmp key no dash (lane-c4cont's G2: a frame drawn solid
   # passed both), so each boundary page's dashes are compared here: every
   # `stroke-dasharray` in document order, as the jar writes it.
@@ -164,7 +181,7 @@ describe "what a description diagram refuses by name (12 S11)" do
     "System(s, \"S\")\nSystem(u, \"U\")\nRel(s, u, \"x\")\nLay_R(s, u)"                                                  => "not laid out yet: a hidden link on the same pair as another link, s and u (line 6)",
     "System(a, \"A\")\nSystem(b, \"B\")\nRel_R(a, b, \"#{"W" * 40}\")"                                                   => "not laid out yet: a link's label large enough to widen dot's separation (line 5)",
     "System(a, \"A\")\nSystem(b, \"B\")\na -[hidden]- b : x\nRel(a, b, \"x\")"                                           => "burl does not draw this yet: a link written -[hidden]- in a description diagram",
-    "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")\ntitle T"                                                      => "burl does not draw this yet: title in a description diagram",
+    "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")\ncaption C"                                                    => "burl does not draw this yet: caption in a description diagram",
     "AddElementTag(\"v1\", $bgColor=\"#d73027\")\nPerson(u, \"User\", $tags=\"v1\")\nSystem(s, \"S\")\nRel(u, s, \"x\")" => "burl does not draw this yet: rectangle <<v1>><<person>> in a description diagram",
   }.each do |body, why|
     it "refuses #{body.lines.last.inspect}" do

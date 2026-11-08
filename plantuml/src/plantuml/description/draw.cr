@@ -155,9 +155,10 @@ module PlantUML::Description
     getter width : Float64
     getter height : Float64
 
-    def initialize(group : Group, style : Style, stereo_size : Float64, @m : Render::TextMeasure)
-      widths = group.stereotypes.map { |s| @m.width("«#{s}»", stereo_size, italic: true) }
-      @stereo_height = group.stereotypes.size * @m.line_height(stereo_size)
+    def initialize(group : Group, style : Style, stereo_size : Float64, @m : Render::TextMeasure, hide : Bool = false)
+      stereos = hide ? [] of String : group.stereotypes
+      widths = stereos.map { |s| @m.width("«#{s}»", stereo_size, italic: true) }
+      @stereo_height = stereos.size * @m.line_height(stereo_size)
       EntityImage.check_separators(group.label, PLACE, group.line_number)
       @lines = group.label.split("\\n").map do |l|
         raise Render::Refused.new("an empty line in a #{PLACE}", group.line_number) if l.empty?
@@ -246,6 +247,11 @@ module PlantUML::Description
     HEAD_HALF   = 3.0
     # Where `SvekResult` moves the drawing's least corner.
     CORNER = 6.0
+    # The page's margin right and below (`CucaDiagram.getDefaultMargins`:
+    # 0, 5, 5, 0), and the legend block's round its rect (`document.legend`
+    # Margin 12).
+    DOC_MARGIN    =  5.0
+    LEGEND_MARGIN = 12.0
 
     alias Point = {Float64, Float64}
 
@@ -265,8 +271,8 @@ module PlantUML::Description
       raise Render::Refused.new("a description diagram with no link") if g.links.empty?
       style = Style.new(g.diagram)
       sprites = Render::Sprite.declared(g.diagram)
-      images = g.entities.map { |e| EntityImage.of(e, style, sprites, m) }
-      titles = g.groups.map { |grp| GroupTitle.new(grp, style, style.boundary(grp.stereotypes)[2], m) }
+      images = g.entities.map { |e| EntityImage.of(e, style, sprites, m, g.hide_stereotype?) }
+      titles = g.groups.map { |grp| GroupTitle.new(grp, style, style.boundary(grp.stereotypes)[2], m, g.hide_stereotype?) }
 
       # Color ids, depth first (`GraphvizImageBuilder.java:226-263`, read
       # at 149874a; 12 T13): each boundary takes 4, then its entities,
@@ -401,62 +407,143 @@ module PlantUML::Description
 
     def self.page(g : Graph, m : Render::TextMeasure = SvekMeasure.new, dot : String = Dot::PINNED) : Render::DL::Document
       pl = plan(g, m)
-      images, labels, nodes, edges, clusters = pl.images, pl.labels, pl.nodes, pl.edges, pl.clusters
+      nodes, edges, clusters = pl.nodes, pl.edges, pl.clusters
       placed = Dot.read(Dot.run(Dot.text(nodes, edges, clusters, g.left_to_right?), dot), nodes, edges, clusters)
       h = placed.height.to_f
       flip = ->(p : Point) { {p[0], p[1] + h} }
-
-      # The drawing's extent, as `LimitFinder` takes it (12 S9): a rect
-      # from 1 above and left of its corner to 1 short of its far one;
-      # a path by all its points; an arrowhead 10 wider each way
-      # (`HACK_X_FOR_POLYGON`); a label's text to 1 past its end.
-      boxes = [] of {Float64, Float64, Float64, Float64}
-      nodes.each_with_index do |n, i|
-        x, y = flip.call(placed.nodes[n.id])
-        boxes << {x - 1, y - 1, x + images[i].width - 1, y + images[i].height - 1}
-      end
       # A boundary's frame: dot's cluster flipped, as top-left, width and
-      # height. Its extent is an entity's (c4-bound-*).
+      # height (c4-bound-*).
       frames = clusters.map do |c|
         x0, y0, x1, y1 = placed.clusters[c.id]
         x, y = flip.call({x0, y0})
         {x, y, x1 - x0, y1 - y0}
       end
-      frames.each { |(x, y, w, fh)| boxes << {x - 1, y - 1, x + w - 1, y + fh - 1} }
       links = edges.first(g.links.size)
       paths = links.map { |e| placed.paths[e.id].map { |p| flip.call(p) } }
       ends = g.links.map_with_index { |l, j| heads(l, edges[j]) }
-      # Each drawn head: at the path's start, `head` of the reversed path.
-      tips = paths.map_with_index do |ps, j|
-        at_start, at_end = ends[j]
-        hs = [] of {Point, Point, Point}
-        hs << head(ps.reverse) if at_start
-        hs << head(ps) if at_end
-        hs
-      end
-      # A hidden link draws nothing, and its path still counts (`ensureVisible`).
-      paths.each { |ps| ps.each { |(x, y)| boxes << {x, y, x, y} } }
-      tips.each { |hs| hs.each { |(tip, a, b)| [tip, a, b].each { |(x, y)| boxes << {x - 10, y, x + 10, y} } } }
       label_at = links.map { |e| e.label_w ? flip.call(placed.labels[e.id]) : {0.0, 0.0} }
-      labels.each_with_index do |lb, j|
-        next unless lb
-        lb.runs(*label_at[j]).each do |t|
-          boxes << {t.x, t.y - m.line_height(t.size) + 1.5, t.x + t.width + 1, t.y + 1.5}
-        end
-      end
+      boxes = extent(pl, placed, flip, frames, paths, ends, label_at, m)
       dx = CORNER - boxes.min_of(&.[0])
       dy = CORNER - boxes.min_of(&.[1])
-      width = (boxes.max_of(&.[2]) + dx + 15).to_i
-      height = (boxes.max_of(&.[3]) + dy + 15).to_i
+      # Svek's own size, unrounded (`SvekResult.calculateDimension`): the
+      # extent's span, which starts at 6, plus 15.
+      wr = wrap(g, m, boxes.max_of(&.[2]) + dx - CORNER + 15, boxes.max_of(&.[3]) + dy - CORNER + 15)
+      dx, dy = dx + wr.sx, dy + wr.sy
       move = ->(p : Point) { {p[0] + dx, p[1] + dy} }
 
       items = [] of Render::DL::Prim
+      paints = Render::Paints.new(Render::Skin.for(g.diagram))
+      wr.title.each { |cd| Render::Draw.chrome(items, cd, paints) }
+      # A legend above the drawing is written before it, one below after
+      # the links (1.2026.8, `legend top`: burl-support's c4legend break).
+      wr.legend.try { |ld| Render::Draw.legend(items, ld, paints) if ld.top? }
       # Every boundary, then every entity, each in color-id order, then the
       # links: 1.2026.8's order (c4-bound-nested, -deep, -siblings).
       draw_frames(items, g, pl, frames, move)
       draw_entities(items, g, pl, placed, flip, move)
       draw_links(items, g, pl, paths, ends, label_at, move)
-      Render::DL::Document.new(width, height, items, kind: "DESCRIPTION")
+      wr.legend.try { |ld| Render::Draw.legend(items, ld, paints) unless ld.top? }
+      Render::DL::Document.new(wr.width, wr.height, items, kind: "DESCRIPTION")
+    end
+
+    # The drawing's extent, as `LimitFinder` takes it (12 S9): a rect from
+    # 1 above and left of its corner to 1 short of its far one; a path by
+    # all its points, a hidden link's too (`ensureVisible`); an arrowhead 10
+    # wider each way (`HACK_X_FOR_POLYGON`); a label's text to 1 past its
+    # end.
+    private def self.extent(pl : Plan, placed : Dot::Placement, flip : Proc(Point, Point),
+                            frames : Array({Float64, Float64, Float64, Float64}), paths : Array(Array(Point)),
+                            ends : Array({Bool, Bool}), label_at : Array(Point), m : Render::TextMeasure) : Array({Float64, Float64, Float64, Float64})
+      boxes = [] of {Float64, Float64, Float64, Float64}
+      pl.nodes.each_with_index do |n, i|
+        x, y = flip.call(placed.nodes[n.id])
+        boxes << {x - 1, y - 1, x + pl.images[i].width - 1, y + pl.images[i].height - 1}
+      end
+      frames.each_with_index do |(x, y, w, fh), k|
+        boxes << {x - 1, y - 1, x + w - 1, y + fh - 1}
+        # A boundary's title counts as a link's label does: with its
+        # stereotypes hidden it starts 2 below the frame and reaches 0.188
+        # above its extent (c4-hide-stereo-boundary-top).
+        pl.titles[k].runs(x, y, w).each do |t|
+          boxes << {t.x, t.y - m.line_height(t.size) + 1.5, t.x + t.width + 1, t.y + 1.5}
+        end
+      end
+      paths.each_with_index do |ps, j|
+        ps.each { |(x, y)| boxes << {x, y, x, y} }
+        at_start, at_end = ends[j]
+        hs = [] of {Point, Point, Point}
+        hs << head(ps.reverse) if at_start
+        hs << head(ps) if at_end
+        hs.each { |(tip, a, b)| [tip, a, b].each { |(x, y)| boxes << {x - 10, y, x + 10, y} } }
+      end
+      pl.labels.each_with_index do |lb, j|
+        next unless lb
+        lb.runs(*label_at[j]).each do |t|
+          boxes << {t.x, t.y - m.line_height(t.size) + 1.5, t.x + t.width + 1, t.y + 1.5}
+        end
+      end
+      boxes
+    end
+
+    # What the legend and the title add round Svek's drawing: how far it
+    # moves, the page's size, and what they draw.
+    record Wrapped, sx : Float64, sy : Float64, width : Int32, height : Int32,
+      title : Array(Render::ChromeDraw), legend : Render::LegendDraw?
+
+    # The legend, then the title, wrap the drawing, `total_w` by `total_h`
+    # (`DiagramChromeFactory`; 12 S16, T17, read at 149874a and measured on
+    # c4-legend-*, c4-title-*).
+    def self.wrap(g : Graph, m : Render::TextMeasure, total_w : Float64, total_h : Float64) : Wrapped
+      ctx = Render::Context.new(g.diagram, m, [] of Render::Column)
+      chrome = Render::Chrome.of(ctx, 0)
+      if chrome && (chrome.caption || chrome.header || chrome.footer)
+        raise Render::Refused.new("a caption, header or footer in a description diagram")
+      end
+      sx = sy = 0.0
+      legend = Render::LegendBox.of(ctx)
+      legend_at = nil
+      if legend
+        raise Render::Refused.new("a legend that is not a table, in a description diagram", legend.line) unless legend.table
+        # `TextBlockMarged(TextBlockBordered(table, padding 5), 12)`: the
+        # rect, 1 more for the border, 12 round it; above or below the
+        # drawing, which is centred over it.
+        bw = legend.width + 1 + 2 * LEGEND_MARGIN
+        bh = legend.height + 1 + 2 * LEGEND_MARGIN
+        new_w = {total_w, bw}.max
+        sx += (new_w - total_w) / 2
+        lx = case legend.horizontal
+             when PlantUML::LegendHorizontal::Left  then 0.0
+             when PlantUML::LegendHorizontal::Right then new_w - bw
+             else                                        (new_w - bw) / 2
+             end
+        if legend.top?
+          legend_at = {lx + LEGEND_MARGIN, LEGEND_MARGIN}
+          sy += bh
+        else
+          legend_at = {lx + LEGEND_MARGIN, total_h + LEGEND_MARGIN}
+        end
+        total_w, total_h = new_w, total_h + bh
+      end
+      title = [] of Render::ChromeDraw
+      if chrome && (t = chrome.title)
+        # Its block is its text and 21 (padding and margin 5, and 1),
+        # centred above everything, with no margin of the page's own.
+        new_w = {total_w, t.width}.max
+        tx = (new_w - total_w) / 2
+        sx += tx
+        sy += t.height
+        legend_at = legend_at.try { |(x, y)| {x + tx, y + t.height} }
+        title = chrome.drawn(ctx, {"title" => {t.x_in(new_w), 0.0}})
+        total_w, total_h = new_w, total_h + t.height
+      end
+      drawn = legend.try do |lb|
+        x, y = legend_at.not_nil!
+        Render::LegendDraw.new(Render::Rect.new(x, y, lb.width, lb.height), [] of Render::TextRun, lb.top?, lb.line,
+          lb.table.not_nil!.drawn(x + Render::LegendBox::PAD, y + Render::LegendBox::PAD, m))
+      end
+      # The page: 5 right and below (`CucaDiagram.getDefaultMargins`), and
+      # `SvgGraphics.ensureVisible`'s `(int)(x + 1)`.
+      Wrapped.new(sx, sy, (total_w + DOC_MARGIN + 1).to_i, (total_h + DOC_MARGIN + 1).to_i, title, drawn)
     end
 
     private def self.draw_frames(items : Array(Render::DL::Prim), g : Graph, pl : Plan,
@@ -486,7 +573,7 @@ module PlantUML::Description
           if name = t.sprite
             items << Render::Sprite.prim(name, t.x, t.y, t.size, Render::DL::Colour.new(fill), Render::DL::Colour.new(font), t.scale)
           else
-            Render::Draw.text(items, t, fill: k == 0 ? stereo_font : font)
+            Render::Draw.text(items, t, fill: k == 0 && image.lines.first.stereotype ? stereo_font : font)
           end
         end
       end

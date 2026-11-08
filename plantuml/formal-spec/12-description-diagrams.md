@@ -13,7 +13,8 @@ Deployment views as description diagrams, laid out by Graphviz `dot`
 (plan 1277, NOTEs 1279 and 1280). This area specifies the smallest of
 them: `Person`, `System`, `Container`, their `_Ext` kinds, `Rel` in
 C4's directions and kinds with or without a technology, `Lay_*`, the
-four boundaries, and `LAYOUT_LEFT_RIGHT` and `LAYOUT_TOP_DOWN`, under `!include <C4/C4_Context>` or
+four boundaries, `LAYOUT_LEFT_RIGHT` and `LAYOUT_TOP_DOWN`, `hide
+stereotype`, the legend C4 writes and a title, under `!include <C4/C4_Context>` or
 `<C4/C4_Container>` (plan 1277 slices 3 and 4). It covers how a source reaches the
 description grammar, what that grammar reads, the `.dot` text 1.2026.8
 hands to dot, how dot's answer becomes the page, and what is drawn.
@@ -333,6 +334,40 @@ raise `nodesep` (wider than 300 on a link of length 1) or `ranksep`
 (taller than 500), which this does not compute; and a first path piece no
 longer than its arrowhead, which Svek drops (`DotPath.moveStartPoint`).
 
+**S16. `hide stereotype`, the legend and the title** (T17). Read at
+149874a by a blind Sonnet read (`readC.md`) and confirmed on the captures.
+
+- **`hide stereotype`** (C4's `HIDE_STEREOTYPE`, and what `LAYOUT_WITH_LEGEND`
+  and `SHOW_LEGEND` write): no element measures or draws its stereotype
+  line, and no boundary its stereotype lines. `System(s, "Sys")` is 46.108
+  by 41.792 instead of 69.892 by 58.136, and the `.dot` sizes follow.
+- **The page.** Svek's drawing is its extent's span plus 15, unrounded
+  (`SvekResult.calculateDimension`). The legend wraps it, then the title
+  (`DiagramChromeFactory`). The page adds 5 right and below
+  (`CucaDiagram.getDefaultMargins`: 0, 5, 5, 0), and each side is
+  `(int)(x + 1)` (`SvgGraphics.ensureVisible`).
+- **The legend** is `legend right … endlegend`, whose lines are one-cell
+  table rows, as C4 writes it, drawn by plan 318's legend table (11 S18).
+  Its block is the rect (the table plus 5 each side, `document.legend`
+  Padding 5), 1 for the border, and 12 round that (Margin 12). It goes
+  below the drawing, or above for `top`, at the block's left, centre or
+  right; the drawing is centred across the wider of the two. The rect is
+  `#DDDDDD`, 1 wide, black, corners 7.5. A legend below the drawing is
+  written after the links; one above it (`top`) right after the title,
+  before every boundary and entity (`c4-legend-top`, `-top-title`).
+- **The title**'s block is its text plus 21 (`document.title` Padding 5,
+  Margin 5, and 1), bold 14, centred above everything, with no margin of
+  the page's own; the rest moves down by it and is centred under it.
+- **A boundary's title counts toward the extent** as a link's label does
+  (S9): from 1.5 below its baseline up a line height, and to 1 past its
+  end. With stereotypes hidden it starts 2 below the frame and reaches
+  0.188 above the frame's own extent, so a boundary at the top moves the
+  whole drawing down by 0.188 (`c4-hide-stereo-boundary-top`).
+
+Refused by name: a legend that is not all table rows, a caption, a header
+or a footer (unmeasured here), and `SHOW_FLOATING_LEGEND`, which writes a
+`rectangle` with no stereotype.
+
 ## Oracle transcripts
 
 Each source below is in `spec/fixtures/description/` with the `.dot`
@@ -589,6 +624,23 @@ dot then placed these entities elsewhere: `-t4` was DIFF on master since
 the first Context commit. burl draws all 16 sources EQ, the `.dot` text
 equal to each capture.
 
+### T17. `hide stereotype`, legends and titles (`c4-hide-stereo*`, `c4-legend-*`, `c4-title*`)
+
+`LAYOUT_WITH_LEGEND()`, `Person(u, "User")`, `System(s, "Sys")`,
+`Rel(u, s, "Uses")` (`c4-legend-layout`). The `.dot` sizes are the hidden
+stereotype's: `sh0007` 0.640390 by 0.580445. The drawing alone would be
+86.692 by 228.282. The legend's table is 127.764 by 137.476, its rect
+137.764 by 147.476, its block 162.764 by 172.476. The page is 168 by
+406: `(int)(162.764 + 5 + 1)` and `(int)(228.282 + 172.476 + 6)`. The
+drawing moves right by (162.764 − 86.692) / 2 = 38.036 (`Person` at
+45.036), and the table's first row is at (17, 247.282), 12 + 5 in and
+228.282 + 12 + 5 + 2 down. `title A title` adds a 40.068-high block
+above, 19.068 + 21, and moves everything down by it (`c4-title`, 274
+against 234). A title wider than the drawing, and two lines of title,
+centre it (`-wide`, `-two-lines`). A legend narrower than a wide drawing
+sits at its right (`c4-legend-right-narrow`). burl draws the 13 sources EQ, the
+`.dot` text equal to each capture.
+
 ## Where burl differs
 
 | what | 1.2026.8 | burl | why |
@@ -608,5 +660,5 @@ equal to each capture.
 - **Where 1.2026.8 breaks a line of CJK** under `wrapWidth` (S11).
   Reading `Neutron.isCjkOrJapanese` and the fill that uses it would settle
   it.
-- **The legend, a title, and every other C4 element:** plan 1277's
-  slice 4.
+- **The database and queue shapes, `$tags`, and every other C4
+  element:** plan 1277's slice 4.

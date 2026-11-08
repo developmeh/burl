@@ -1,0 +1,10 @@
+@startuml
+!include <C4/C4_Container>
+HIDE_STEREOTYPE()
+Person(u, "User")
+Person_Ext(v, "Visitor")
+Container_Ext(x, "X")
+System(s, "S", "desc")
+Rel(u, s, "Uses")
+Rel(v, x, "Uses")
+@enduml

@@ -1,0 +1,11 @@
+@startuml
+!include <C4/C4_Container>
+Person(u, "User")
+System_Boundary(b, "B") {
+Container(c, "C", "Go")
+}
+System_Ext(x, "X")
+Rel(u, c, "Uses")
+Rel(c, x, "Calls")
+SHOW_LEGEND()
+@enduml

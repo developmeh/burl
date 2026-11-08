@@ -1,0 +1,10 @@
+@startuml
+!include <C4/C4_Container>
+title Container diagram for the Internet Banking System
+LAYOUT_WITH_LEGEND()
+Person(u, "User")
+System_Boundary(b, "B") {
+Container(c, "C", "Go")
+}
+Rel(u, c, "Uses")
+@enduml

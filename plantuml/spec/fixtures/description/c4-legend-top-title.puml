@@ -1,0 +1,12 @@
+@startuml
+!include <C4/C4_Container>
+title Top legend
+HIDE_STEREOTYPE()
+Person(u, "User")
+System(s, "Sys")
+Rel(u, s, "Uses")
+legend top left
+|<#08427B> person |
+|<#1168BD> system |
+endlegend
+@enduml
