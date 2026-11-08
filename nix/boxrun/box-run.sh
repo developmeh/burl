@@ -83,14 +83,16 @@ if [ -n "${builders//[[:space:]]/}" ] && [ -f "$HOME/.ssh/buildbox.addr" ]; then
   # So the session's stdin is a pipe held open only by this script, on fd
   # 4, and the box runs `cat` on it: when this script dies by any means,
   # the kernel closes the pipe, `cat` reads end of file, and the session
-  # ends. The build and the tee below are run with `4>&-`: a child holding
-  # fd 4 would keep the pipe open past this script's death (measured,
-  # burl-support-3's stand-in). A build left running by a killed script
-  # keeps the box busy through its own connection, and only that long. On
-  # a normal exit the session is also killed by its pid.
+  # ends. Every child this script starts from here on must be run with
+  # `4>&-`, as the ping, the build and the tee below are: a child holding
+  # fd 4 keeps the pipe open past this script's death, and the box awake
+  # for the child's own lifetime (measured, burl-support-3's stand-in). A
+  # build left running by a killed script keeps the box busy through its
+  # own connection, and only that long. On a normal exit the session is
+  # also killed by its pid.
   exec 4> >(exec ssh -T -o BatchMode=yes -o ConnectTimeout=10 buildbox 'cat > /dev/null' > /dev/null 2>&1)
   hold=$!
-  if ! timeout 20 nix store ping --store ssh-ng://buildbox > /dev/null 2>&1; then
+  if ! timeout 20 nix store ping --store ssh-ng://buildbox > /dev/null 2>&1 4>&-; then
     die "the build box does not answer (nix store ping --store ssh-ng://buildbox failed within 20 s); it may be stopped. Start it with \`just box up\`, then run this again"
   fi
   where="the build box"; build=(nix build --max-jobs 0)
