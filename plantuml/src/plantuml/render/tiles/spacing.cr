@@ -24,7 +24,18 @@ module PlantUML::Render
       super(@divider, index)
     end
 
+    # An empty label (`== ==`, `====`, `== <U+00A0> ==`: empty once the
+    # parser has trimmed it as Java does) has no box and no text, and
+    # neither its line height nor `skinparam padding` counts: the tile is
+    # 28 tall at any font size or padding, and 38 wide (measured
+    # 2026-11-07 on 1.2026.8, plan 318 lane-puml-emptyitems). A label of
+    # U+2003 or U+3000 is not empty and draws a box around the glyph.
+    def empty? : Bool
+      @divider.text.empty?
+    end
+
     def height(ctx : Context) : Float64
+      return BOX_PAD_Y + TILE_EXTRA if empty?
       ctx.measure.line_height(ctx.font_size(nil, DIVIDER_SIZE)) + BOX_PAD_Y + TILE_EXTRA + 2 * TextPadding.of(ctx.diagram)
     end
 
@@ -58,7 +69,7 @@ module PlantUML::Render
     end
 
     def extent(ctx : Context) : {Float64, Float64}?
-      {0.0, boxed_width(ctx) + OWN_WIDTH}
+      {0.0, (empty? ? 0.0 : boxed_width(ctx)) + OWN_WIDTH}
     end
 
     def draw(layout : Layout, sink : DL::Sink) : Nil
@@ -66,12 +77,13 @@ module PlantUML::Render
       left, right = layout.left_border, layout.right_border
       top = layout.cy(@top)
       line = top + height(ctx) / 2 - 1
+      return Draw.divider(sink.body, left, right, line, nil, layout.paints) if empty?
       lh = ctx.measure.line_height(ctx.font_size(nil, DIVIDER_SIZE))
       box_w = boxed_width(ctx) + BOX_PAD_X
       pad = TextPadding.of(ctx.diagram)
       box = Rect.new((left + right) / 2 - box_w / 2, top + BOX_TOP, box_w, lh + BOX_PAD_Y + 2 * pad)
       text = TextRun.new(@divider.text, box.x + TEXT_X + pad, box.y + 4 + pad + ctx.measure.ascent(ctx.font_size(nil, DIVIDER_SIZE)), text_width(ctx), ctx.font_size(nil, DIVIDER_SIZE))
-      Draw.divider(sink.body, left, right, line, box, text, layout.paints)
+      Draw.divider(sink.body, left, right, line, {box, text}, layout.paints)
     end
 
     # The divider's x span and its line's y, on the canvas (the ref).
@@ -83,7 +95,6 @@ module PlantUML::Render
 
   Tiles.register(Divider) do |el, index, _|
     d = el.as(Divider)
-    raise Refused.new("an empty divider", d.line_number) if d.text.strip.empty?
     raise Refused.new("a tab after a divider's label", d.line_number) if d.trailing_tab
     raise Refused.new("a multi-line divider", d.line_number) if d.text.includes?("\\n")
     raise Refused.new("an OpenIconic icon in a divider", d.line_number) if OpenIconic.in?(d.text)
@@ -203,10 +214,14 @@ module PlantUML::Render
   module Draw
     # T43's drawing, in the oracle's order: the band, the two lines, the
     # box, the bold text.
-    def self.divider(l : Prims, left : Float64, right : Float64, line : Float64, box : Rect, t : TextRun, p : Paints) : Nil
+    # The band and its two rules, then the box and its text, which an
+    # empty divider has none of (`label` nil).
+    def self.divider(l : Prims, left : Float64, right : Float64, line : Float64, label : {Rect, TextRun}?, p : Paints) : Nil
       rx = p.divider_radius
       l << DL::Rect.new(left, line, right - left, 3.0, p.band, rx: rx, ry: rx)
       {line, line + 3}.each { |y| l << DL::Line.new(left, y, right, y, p.rule) }
+      return unless label
+      box, t = label
       l << DL::Rect.new(box.x, box.y, box.w, box.h, p.divider, rx: rx, ry: rx)
       bold(l, t, fill: p.divider_font)
     end

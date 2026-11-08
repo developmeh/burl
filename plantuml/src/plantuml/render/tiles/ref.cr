@@ -91,7 +91,9 @@ module PlantUML::Render
     # A blank line is a no-break space a space wide, as a note's is
     # (measured 2026-10-11 on 1.2026.3: `ab` / `` / `cd` draws `&#160;`
     # 3.12 wide, centred as one; 1.2026.8 draws a space there).
+    # An empty text is no lines at all (see `frame_height`).
     def lines : Array(String)
+      return [] of String if @ref.text.empty?
       @ref.text.split(/\\n|\n/).map { |l| l.empty? ? NoteTile::BLANK : l }
     end
 
@@ -113,7 +115,14 @@ module PlantUML::Render
       ctx.measure.line_height(ctx.font_size(nil, KEYWORD_SIZE)) + 2 + 2 * pad(ctx)
     end
 
+    # An empty ref (`ref over A :`, or a block holding nothing but one
+    # blank or whitespace line, which the shared indentation takes) has no
+    # text block, so neither its lines nor their padding count: the frame
+    # is the header + 8, 27.706 tall at padding 0 and 37.706 at 5, and as
+    # wide as its tab (measured 2026-11-07 on 1.2026.8, plan 318
+    # lane-puml-emptyitems). A block of two such lines draws two blanks.
     private def frame_height(ctx : Context) : Float64
+      return header_height(ctx) + FRAME_EXTRA if lines.empty?
       header_height(ctx) + lines.size * ctx.measure.line_height(ctx.font_size(nil, TEXT_SIZE)) + 2 * pad(ctx) + FRAME_EXTRA
     end
 
@@ -127,6 +136,7 @@ module PlantUML::Render
 
     # The frame's least width: its tab, and its widest line padded.
     def min_width(ctx : Context) : Float64
+      return tab_width(ctx) if lines.empty?
       {tab_width(ctx), lines.max_of { |l| line_width(ctx, l) } + 2 * TEXT_PAD + 2 * pad(ctx)}.max
     end
 
@@ -190,7 +200,6 @@ module PlantUML::Render
       ln = r.line_number
       raise Refused.new("a ref's colour", ln) if r.color
       raise Refused.new("a ref's link", ln) if r.url
-      raise Refused.new("an empty ref", ln) if r.text.strip.empty?
       raise Refused.new("creole or an escape in a ref", ln) if DiagramChecks.creole?(r.text.gsub("\\n", "\n"))
       raise Refused.new("creole strike-through, a heading or a separator in a ref", ln) if DiagramChecks.creole_marks?(r.text, DiagramChecks::LineMarks::Block)
     end
