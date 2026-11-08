@@ -119,6 +119,12 @@ source's other lines. `OUTDIR/oracle.rc` records each oracle JVM batch's
 exit status (`batch batch.aa rc 0`) and, for each failed source,
 `nopage` or `badbatch nNNNNN <path> batch <name> rc <status>`.
 
+A source that names its diagram (`@startuml my-diagram`) is judged like any
+other. The jar would write its page as `my-diagram.svg`, so the oracle is
+given a copy with each name stripped (`OUTDIR/osrc`), and the shards get the
+source as written. Two forms are not measured: `@startuml(id=x)` and an
+uppercase `@STARTUML name`.
+
 ## Controls
 
 `controls/run_controls.sh [SVGCMP]` runs `svgcmp` (default `../svgcmp`)
