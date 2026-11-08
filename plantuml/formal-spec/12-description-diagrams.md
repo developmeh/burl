@@ -11,8 +11,9 @@ by lane-c4ctx for plan 1277's slice 3, against master `b647bc6d`.
 **Scope.** PlantUML draws C4's Context, Container, Component, Dynamic and
 Deployment views as description diagrams, laid out by Graphviz `dot`
 (plan 1277, NOTEs 1279 and 1280). This area specifies the smallest of
-them: `Person`, `System`, `Container`, their `_Ext` kinds, `Rel`
-with or without a technology, and the four boundaries, under `!include <C4/C4_Context>` or
+them: `Person`, `System`, `Container`, their `_Ext` kinds, `Rel` in
+C4's directions and kinds with or without a technology, `Lay_*`, the
+four boundaries, and `LAYOUT_LEFT_RIGHT` and `LAYOUT_TOP_DOWN`, under `!include <C4/C4_Context>` or
 `<C4/C4_Container>` (plan 1277 slices 3 and 4). It covers how a source reaches the
 description grammar, what that grammar reads, the `.dot` text 1.2026.8
 hands to dot, how dot's answer becomes the page, and what is drawn.
@@ -55,11 +56,16 @@ with their technology as a line `//<size:12>[techn]</size>//` after the name (T1
 two characters, written by the expansion.
 
 ```
-G3  link          = alias , ws+ , "-->>" , ws+ , alias , ws* , ":" , ws* , label ;
+G3  link          = alias , ws+ , arrow , ws+ , alias , [ ws* , ":" , ws* , label ] ;
+    arrow         = [ "<<" ] , "-" , [ "[hidden]" ] , [ "UP" | "DOWN" | "LEFT" | "RIGHT" ] , { "-" } , [ ">>" ] ;
 ```
-`descdiagram/command/CommandLinkElement.java`, as a blind read of it reports: body `--`, head `>>`, an
-`ARROW_TRIANGLE` head, length 2, direction down. It is what C4's `Rel`
-expands to (`stdlib/c4/c4.puml:1779-1781`).
+What C4's `Rel` (`-->>`), `Rel_U/D/L/R` (`-UP->>` and so on),
+`Rel_Back` (`<<--`), `BiRel` (`<<-->>`, and `<<-UP->>` for `BiRel_U`), the
+`_Neighbor` kinds (`->>`, `<<-`, `<<->>`) and `Lay_*` (`-[hidden]RIGHT-`,
+`Lay_Distance`'s `-[hidden]---`) write (`stdlib/c4/c4.puml:1772-1935`).
+A hidden link has no head and no label, and every other link has a head
+and a label; anything else is refused, named by its arrow
+(`CommandLinkElement.java`, read at 149874a; S15).
 
 ```
 G4  other         = skinparam line | skinparam block | C4 sprite line ;
@@ -291,6 +297,42 @@ written with the other length-1 edges, ahead of the nodes, and the
 nothing for them, and neither does the page. Two unlinked entities in one
 group get none (`c4-grid-u2`, `-n2`).
 
+**S15. A link's arrow** (G3; T15). Read at 149874a by a blind Sonnet read
+(`readB.md`) and confirmed on the captures, except where noted.
+
+- **Length and minlen.** A link's length is its dashes, except that `LEFT`
+  and `RIGHT` force it to 1, however many dashes. `minlen` is the length
+  less 1, so `-->>`, `-DOWN->>`, `-UP->>`, `<<--` and `<<-->>` are 1, and
+  `->>`, `<<-`, `-RIGHT->>`, `-LEFT->>` and `-[hidden]RIGHT-` are 0.
+  `Lay_Distance(a, b, 2)`'s `-[hidden]---` is 3.
+- **Inversion.** `UP` and `LEFT` swap the link's ends in the `.dot` text
+  (`a -UP->> b` is `sh_b->sh_a`) and swap its heads with them, so each head
+  stays on its entity.
+- **Text order** (`DotStringFactory.java:184-193`), at the top level and in
+  each boundary for its own members: first each node that starts an
+  inverted link, latest link first, once per link, so a node that starts
+  two is written twice (`c4-rel-up-shared-start`); then, at the top level,
+  every edge of length 1; then the other nodes and the boundaries; then the
+  other edges.
+- **Hidden links** go to dot as ordinary edges with no label, and nothing
+  of them is drawn; their path still counts toward the page's extent.
+- **Heads.** `>>` and `<<` are both `ARROW_TRIANGLE`. A head at the dot
+  path's end is drawn as in S8. A head at its start (`<<`, or `>>` on an
+  inverted link) is the same rule on the reversed path: its tip on the
+  start, and the start and the first control point moved 8 along the
+  start's tangent (`c4-rel-up`, `c4-rel-back`, `c4-birel`). The start's
+  head is drawn before the end's.
+- **`left to right direction`** writes `rankdir=LR;` after the header; `top
+  to bottom direction` writes nothing. Neither changes inversion, length or
+  labels.
+
+Refused by name: a second link between two entities that Svek could
+reorder (not next to the first); a hidden link on the same pair as
+another link, next to it or not; a label that could
+raise `nodesep` (wider than 300 on a link of length 1) or `ranksep`
+(taller than 500), which this does not compute; and a first path piece no
+longer than its arrowhead, which Svek drops (`DotPath.moveStartPoint`).
+
 ## Oracle transcripts
 
 Each source below is in `spec/fixtures/description/` with the `.dot`
@@ -512,6 +554,25 @@ ids in source order, and the entity takes its id after both
 (`-siblings`). burl draws all seven EQ, `.dot` byte for byte, in the
 jar's element order, with its dashes.
 
+### T15. Directions, backs, neighbours and `Lay_*` (`c4-rel-*`, `c4-birel*`, `c4-lay-*`, `c4-layout-*`)
+
+`System(a)`, `System(b)` and `Rel_U(a, b, "up")` (`c4-rel-up`). The jar
+writes `sh0007` first, then `sh0006`, then
+`sh0007->sh0006[…,minlen=1,…]`. dot answers a path from b, above, down to
+a: `M34.95,-135.76 … 34.95,-58.47` in a 202-point canvas. The jar draws
+`<path d="M41.95,73.51 C41.95,96.28 41.95,120.04 41.95,142.8"/>` and its
+head `41.95,65.51,38.95,73.51,44.95,73.51,41.95,65.51`: the path's start,
+moved by (7, −0.73), is the tip, and the start and its control point sit 8
+below dot's. `BiRel` trims both ends and draws both heads, start first
+(`c4-birel`). `Rel_R` writes `minlen=0` and puts the edge ahead of both
+nodes; `Rel_L` writes `sh0007` first, then the edge, then `sh0006`.
+`Lay_R(b, c)` writes `sh0007->sh0008[arrowtail=none,arrowhead=none,minlen=0,color="#00000D"];`,
+with no label, ahead of the nodes, and the page draws nothing for it.
+`LAYOUT_LEFT_RIGHT()` adds `rankdir=LR;` (`c4-layout-lr`, and with a
+boundary, `-lr-boundary`). A `Lay_*` link counts as a link for S14's grid
+(`c4-grid-z3-lay`). burl draws the 20 sources EQ, the `.dot` text equal to
+each capture.
+
 ### T16. The unlinked grid (`c4-grid-*`)
 
 `Person(u)`, `System(s)` and `Rel(u, s)`, then `Person(v)`, `Person(w)`,
@@ -547,5 +608,5 @@ equal to each capture.
 - **Where 1.2026.8 breaks a line of CJK** under `wrapWidth` (S11).
   Reading `Neutron.isCjkOrJapanese` and the fill that uses it would settle
   it.
-- **The other `Rel_*` directions, the legend, a title, and every other
-  C4 element:** plan 1277's slice 4.
+- **The legend, a title, and every other C4 element:** plan 1277's
+  slice 4.

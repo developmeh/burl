@@ -1,0 +1,7 @@
+@startuml
+!include <C4/C4_Container>
+LAYOUT_TOP_DOWN()
+System(a, "A")
+System(b, "B")
+Rel(a, b, "x")
+@enduml

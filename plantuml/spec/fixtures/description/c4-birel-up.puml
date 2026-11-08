@@ -1,0 +1,6 @@
+@startuml
+!include <C4/C4_Container>
+System(a, "A")
+System(b, "B")
+BiRel_U(a, b, "both up")
+@enduml
