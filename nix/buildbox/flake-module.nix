@@ -112,7 +112,8 @@
             ${inputs.nixpkgs-buildbox}/nixos/modules/virtualisation/ec2-metadata-fetcher.sh \
             ${inputs.nixpkgs-buildbox.rev} \
             ${inputs.nixpkgs-buildbox} \
-            ${boxKwike}
+            ${boxKwike} \
+            ${boxPkgs.runtimeShell}
           touch $out
         '';
       } // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {

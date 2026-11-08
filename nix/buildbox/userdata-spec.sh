@@ -14,6 +14,9 @@ box_nixpkgs="$4"
 # The box's kwike, as kwike-build makes it: the kwike units' PATH names
 # /var/lib/kwike-build/kwike, which this stands in for.
 box_kwike="$5"
+# The box's runtimeShell: the shebang writeShellScript gives the stat
+# script on the box, which the stand-in copy here gets too.
+box_shell="$6"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 failed=0
@@ -155,7 +158,7 @@ kh="$work/kwikehome"
 mkdir -p "$kh" "$work/etc/kwike"
 cp "$work/repo/nix/buildbox/kwike.yaml" "$work/etc/kwike/kwike.yaml"
 cp "$work/cert.pem" "$work/laptop.pem"
-{ echo "#!$(PATH=$(jq -r .stat.env.PATH "$work/units.json") command -v bash || echo /no-bash)"; cat "$work/repo/nix/buildbox/stat.sh"; } >"$work/buildbox-stat"
+{ echo "#!$box_shell"; cat "$work/repo/nix/buildbox/stat.sh"; } >"$work/buildbox-stat"
 chmod +x "$work/buildbox-stat"
 # The box's paths, moved here. kwike-build's first, as kwikeHome is a
 # prefix of it.
