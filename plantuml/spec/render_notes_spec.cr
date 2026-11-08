@@ -152,7 +152,7 @@ describe "slice 4's notes, against the oracle's SVG" do
   {
     "A -> B : x\nhnote bottom : n"                                                                                                                                               => "an hnote or rnote above or below a message",
     "A -> B : x\nref over A, B : r\nnote top : n"                                                                                                                                => "a note above or below a ref",
-    "A -> A : x\nhnote right : n"                                                                                                                                                => "an hnote or rnote against a self-message",
+    "A -> A : x\nhnote top : n"                                                                                                                                                  => "an hnote or rnote above or below a message",
     "A -> B : x\nnote over A #red-blue : n"                                                                                                                                      => "a note's gradient #red-blue",
     "A -> B : x\nnote over A #red|blue : n"                                                                                                                                      => "a note's gradient #red|blue",
     "A -> B : x\nnote over A #FF000080 : n"                                                                                                                                      => "a note's colour with alpha #FF000080",

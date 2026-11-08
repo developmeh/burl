@@ -970,9 +970,17 @@ before and draws exactly as if written under it (T166: the same SVG).
   263-277`). Left to right those are the lifeline and `posC2` plus the
   loop's width; right to left, the lifeline less the loop's width (less 5
   when a bar is open) and `posC2`. The row is the taller of the loop and
-  the note, the note at the row's top. A second note on one self-message
+  the note, the note at the row's top. An `hnote` or `rnote` there is a
+  folded note, sized and outlined as `note` (both tiles ask for
+  `ComponentType.NOTE`, `:102`; T198), in its own kind's paints: the
+  tile passes the note's style along (`getUsedStyles()`), so
+  `hnoteBackgroundColor`, `hnoteBorderStyle` and the rest reach the
+  folded outline and its text. A second note on one self-message
   makes 1.2026.8 fail (the builder casts the wrapped tile to the bare
-  self tile, so the shard refuses it as the oracle does).
+  self tile, so the shard refuses it as the oracle does), and so does a
+  note beside one after a note above or below it (`ClassCastException`:
+  `CommunicationTileNoteTop` or `Bottom` cannot be cast to
+  `CommunicationTileSelf`; all 14 such sources of census 1226).
 - **On an edge message** the side written is overridden: a message to or
   from the left edge takes its note on the right, one at the right edge
   on the left (`MessageExo.overrideNotePosition`, `:62-69`), placed from
@@ -1022,8 +1030,12 @@ before and draws exactly as if written under it (T166: the same SVG).
   `GroupingTile.drawNotes` draws it beside the frame's top, with frame
   clearances of its own, e01-e03), after a `&` row ("a note against a &
   row"), after a destroy attached to nothing ("a note after a destroy
-  attached to nothing"); an `hnote` or `rnote` on a self-message (placed
-  otherwise than the folded note); a right note on a self-message in a
+  attached to nothing"); an `hnote` or `rnote` beside a self-message under
+  `RoundCorner` (drawn folded, so its outline bends as a note's does:
+  "skinparam RoundCorner with a note"), or under its own kind's
+  `hnoteRoundCorner` or `rnoteRoundCorner` other than 0, which bends it
+  the same way ("skinparam hnoteRoundCorner 10 with a note beside a
+  self-message"); a right note on a self-message in a
   group (the frame 8 wide of 1.2026.8); a note on a self-message in a
   diagram with a box (the margins it grows, unmeasured); a second note on
   an edge message (1.2026.8 keeps the canvas, the shard grows it: 237
@@ -24354,6 +24366,183 @@ line 10,54.068 -> 68.653,54.068 dashed w=0.5
 polygon 40.103,84.774,50.103,88.774,40.103,92.774,44.103,88.774 fill=#181818
 line 21.473,88.774 -> 46.103,88.774
 text x=28.473 y=82.965 len= fs=13 "y"
+```
+
+### T198. An hnote or an rnote beside a self-message draws as a folded note (1.2026.8)
+
+Measured 2026-11-07 on the 1.2026.8 jar (`149874a`) by lane-puml-selfnote: the 8 sources of the 25,013-source population that the shard refused as "an hnote or rnote against a self-message" (burl-3a's n005, n006, n009, n010, n027, n028, n031 and n032), and 14 probe shapes, each written as `note`, `hnote` and `rnote`: a rightward and a leftward self-message, a note on each side, with and without a label, a two-line note, a block, an inline colour, at a bar, in a group, wide, bold, under `noteBackgroundColor`, under `MinClassWidth` 50 and 100, and under `defaultTextAlignment center`. All exit 0, and in every one the hnote's and the rnote's SVG is the `note`'s byte for byte, once `plantuml-src` is dropped: no hexagon, no rectangle, the fold drawn and the folded note's padding. `CommunicationTileSelfNoteLeft` and `CommunicationTileSelfNoteRight` ask for `ComponentType.NOTE` (`:102`) whatever is written, where a note beside any other message reads its own style (`CommunicationTileNoteLeft.java:106`, `NoteTile.getNoteComponentType`). So n005 is n001 of T166, n027 is n023, and n010 and n032 are the folded notes on a leftward loop. Under `MinClassWidth 100` the hnote's box is 121 wide, 100 + 21, as only a folded note's is (t198a).
+
+The shape is the folded one, and the paints are still the written kind's. The tile hands the note's own style to the component (`noteOnMessage.getUsedStyles()`, `:102`; the hnote's signature, `NoteStyle.java:66-71`), so a skinparam keyed to the kind reaches the folded outline and its text. Measured by burl-support-3 on the jar, 2026-11-07 (d01-d12): `hnoteBackgroundColor #FF0000` fills both paths red; `rnoteBackgroundColor` does the same for an rnote; `hnoteBorderColor #0000FF` strokes them blue; `hnoteFontColor #FF00FF` colours the text; `hnoteBorderStyle dashed` dashes them 7,7 and `rnoteBorderStyle dotted` 1,1; `hnoteBorderThickness 3` strokes them 3 wide; and with both `noteBackgroundColor #00FF00` and `hnoteBackgroundColor #FF0000` the hnote is red. An `hnote…` key leaves a `note` beside a self-message as it was (c2).
+
+Under `skinparam RoundCorner` the jar bends that folded outline into arcs, as for any note (rc-hnote), which the shard does not draw, so it stays refused, "skinparam RoundCorner with a note". So do `rnoteRoundCorner 10` and `hnoteRoundCorner 10` on their own kind (d06, e01), which are refused naming the key and its value; at 0 the note is the plain one (c1). An hnote or rnote above or below a self-message is not this rule: it is still refused with any message's ("an hnote or rnote above or below a message").
+
+Shown through T192's reducer:
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < n005.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> A : self
+hnote left : n
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 121 x 151
+-- A
+line 49.034,44.068 -> 49.034,106.774 dashed w=0.5
+-- B
+line 99.034,44.068 -> 99.034,106.774 dashed w=0.5
+rect x=37.561 y=10 w=22.946 h=33.068
+text x=44.561 y=31.966 len= fs=14 "A"
+rect x=87.484 y=10 w=23.1 h=33.068
+text x=94.484 y=31.966 len= fs=14 "B"
+rect x=37.561 y=106.774 w=22.946 h=33.068
+text x=44.561 y=128.74 len= fs=14 "A"
+rect x=87.484 y=106.774 w=23.1 h=33.068
+text x=94.484 y=128.74 len= fs=14 "B"
+line 49.034,75.774 -> 91.034,75.774
+line 91.034,75.774 -> 91.034,88.774
+line 50.034,88.774 -> 91.034,88.774
+polygon 60.034,84.774,50.034,88.774,60.034,92.774,56.034,88.774 fill=#181818
+text x=56.034 y=69.965 len=21.385 fs=13 "self"
+path M15,57.068 L15,84.068 L44,84.068 L44,67.068 L34,57.068 L15,57.068 w=0.5
+path M34,57.068 L34,67.068 L44,67.068 L34,57.068 w=0.5
+text x=21 y=75.965 len= fs=13 "n"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < n010.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+B <- B : left self
+rnote left : n
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 130 x 151
+-- A
+line 49.034,44.068 -> 49.034,106.774 dashed w=0.5
+-- B
+line 107.65,44.068 -> 107.65,106.774 dashed w=0.5
+rect x=37.561 y=10 w=22.946 h=33.068
+text x=44.561 y=31.966 len= fs=14 "A"
+rect x=96.1 y=10 w=23.1 h=33.068
+text x=103.1 y=31.966 len= fs=14 "B"
+rect x=37.561 y=106.774 w=22.946 h=33.068
+text x=44.561 y=128.74 len= fs=14 "A"
+rect x=96.1 y=106.774 w=23.1 h=33.068
+text x=103.1 y=128.74 len= fs=14 "B"
+line 65.65,75.774 -> 106.65,75.774
+line 65.65,75.774 -> 65.65,88.774
+line 65.65,88.774 -> 105.65,88.774
+polygon 95.65,84.774,105.65,88.774,95.65,92.774,99.65,88.774 fill=#181818
+text x=56.034 y=69.965 len=44.616 fs=13 "left self"
+path M15,57.068 L15,84.068 L44,84.068 L44,67.068 L34,57.068 L15,57.068 w=0.5
+path M34,57.068 L34,67.068 L44,67.068 L34,57.068 w=0.5
+text x=21 y=75.965 len= fs=13 "n"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < n027.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> A : self
+hnote right : n
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 121 x 151
+-- A
+line 21.473,44.068 -> 21.473,106.774 dashed w=0.5
+-- B
+line 71.473,44.068 -> 71.473,106.774 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=59.923 y=10 w=23.1 h=33.068
+text x=66.923 y=31.966 len= fs=14 "B"
+rect x=10 y=106.774 w=22.946 h=33.068
+text x=17 y=128.74 len= fs=14 "A"
+rect x=59.923 y=106.774 w=23.1 h=33.068
+text x=66.923 y=128.74 len= fs=14 "B"
+line 21.473,75.774 -> 63.473,75.774
+line 63.473,75.774 -> 63.473,88.774
+line 22.473,88.774 -> 63.473,88.774
+polygon 32.473,84.774,22.473,88.774,32.473,92.774,28.473,88.774 fill=#181818
+text x=28.473 y=69.965 len=21.385 fs=13 "self"
+path M76.473,57.068 L76.473,84.068 L105.473,84.068 L105.473,67.068 L95.473,57.068 L76.473,57.068 w=0.5
+path M95.473,57.068 L95.473,67.068 L105.473,67.068 L95.473,57.068 w=0.5
+text x=82.473 y=75.965 len= fs=13 "n"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < n032.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+B <- B : left self
+rnote right : n
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 130 x 151
+-- A
+line 21.473,44.068 -> 21.473,106.774 dashed w=0.5
+-- B
+line 80.089,44.068 -> 80.089,106.774 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=68.539 y=10 w=23.1 h=33.068
+text x=75.539 y=31.966 len= fs=14 "B"
+rect x=10 y=106.774 w=22.946 h=33.068
+text x=17 y=128.74 len= fs=14 "A"
+rect x=68.539 y=106.774 w=23.1 h=33.068
+text x=75.539 y=128.74 len= fs=14 "B"
+line 38.089,75.774 -> 79.089,75.774
+line 38.089,75.774 -> 38.089,88.774
+line 38.089,88.774 -> 78.089,88.774
+polygon 68.089,84.774,78.089,88.774,68.089,92.774,72.089,88.774 fill=#181818
+text x=28.473 y=69.965 len=44.616 fs=13 "left self"
+path M85.089,57.068 L85.089,84.068 L114.089,84.068 L114.089,67.068 L104.089,57.068 L85.089,57.068 w=0.5
+path M104.089,57.068 L104.089,67.068 L114.089,67.068 L104.089,57.068 w=0.5
+text x=91.089 y=75.965 len= fs=13 "n"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < t198a.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+skinparam MinClassWidth 100
+participant A
+participant B
+A -> A : self
+hnote right : x\nlonger line
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 259 x 162
+-- A
+line 67,44.068 -> 67,117.48 dashed w=0.5
+-- B
+line 191,44.068 -> 191,117.48 dashed w=0.5
+rect x=10 y=10 w=114 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=134 y=10 w=114 h=33.068
+text x=141 y=31.966 len= fs=14 "B"
+rect x=10 y=117.48 w=114 h=33.068
+text x=17 y=139.446 len= fs=14 "A"
+rect x=134 y=117.48 w=114 h=33.068
+text x=141 y=139.446 len= fs=14 "B"
+line 67,75.774 -> 109,75.774
+line 109,75.774 -> 109,88.774
+line 68,88.774 -> 109,88.774
+polygon 78,84.774,68,88.774,78,92.774,74,88.774 fill=#181818
+text x=74 y=69.965 len=21.385 fs=13 "self"
+path M122,57.068 L122,102.068 L243,102.068 L243,67.068 L233,57.068 L122,57.068 w=0.5
+path M233,57.068 L233,67.068 L243,67.068 L233,57.068 w=0.5
+text x=128 y=75.965 len= fs=13 "x"
+text x=128 y=93.671 len=65.403 fs=13 "longer line"
 ```
 
 ## Where burl differs
