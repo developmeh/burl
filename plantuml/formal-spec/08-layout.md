@@ -22342,6 +22342,478 @@ line 54.496,75.774 -> 84.651,75.774
 text x=61.496 y=69.965 len= fs=13 "m"
 ```
 
+### T197. An empty divider or ref, and Unicode whitespace in their labels (1.2026.8)
+
+Probes t197a-t197m on the 1.2026.8 jar (`149874a`), 2026-11-07 (lane-puml-emptyitems), all exit 0, run through `plantuml/oracle.sh svg`. They reduce the 19 sources of burl-3a's 25,013-source population that the shard refused as "an empty divider" or "an empty ref". Four are `====`. The other 15 are burl-ff's `ws` set: a divider or a one-line ref whose label is a single Unicode space.
+
+A label is empty when nothing is left once it is trimmed the Java way: spaces, tabs and the other characters up to U+0020, and U+00A0 at the front. The shard's parser already trims this way (`text_trim`). What it got wrong was the test for empty afterwards, which used Crystal's `strip`. That strip also removes U+2003, U+3000, U+2007, U+202F and U+1680, and the jar draws all of those as glyphs. So `== <U+2003> ==` draws a box around the em space (t197e), and `ref over A : <U+3000>` draws one text line. U+1680 has no glyph in the measure, so a label holding it stays refused under the glyph rule ("Noto Sans has no glyph for U+1680"), whatever this rule says. A U+0085, U+2028 or U+2029 at the end of a one-line ref is dropped, by the jar and by the shard's parser alike, so `ref over A : <U+0085>` is empty. The same character inside a divider (`== <U+0085> ==`) is a syntax error in the jar, and the shard refuses it as one.
+
+An empty divider (`== ==` t197a, `====` t197b, `==<TAB>==` t197c, `== <U+00A0><U+00A0> ==` t197d; also `==  ==` and `== <VT> ==`) draws only the band and its two rules, with no box and no text. Its tile is 28 tall, which is the box's 8 plus the tile's 20 with no line height. `skinparam padding 5` leaves it 28 (t197f), and so does `defaultFontSize 20`. Its own width is 38, the 8 + 30 of a labelled divider with no text and no padding, so it widens a one-participant diagram to 59 (t197g). It is 38 at padding 5 too. `==` and `===` are not dividers: the jar reports a syntax error on each, and the shard refuses them as not sequence-diagram syntax.
+
+An empty ref draws its frame, its tab and the word `ref`, and no text: `ref over A :` (t197h, and the same with a space, a tab or a VT after the colon), `ref over A : <U+00A0>` (t197i), and a block holding nothing or a single blank or whitespace line (t197j). The frame is the header plus 8, which is 27.706 tall, and as wide as the tab. The text block takes no padding either: at padding 5 the frame is 37.706, the header's 29.706 plus 8 (t197l). A block of two whitespace lines is not empty. It draws two blank lines (t197k, 60.394), as a block of two empty lines does. A block line of U+00A0 or U+0085 alone is a line, and is drawn as one (t197m). A bare `ref over A`, with no colon and no `end ref`, is a syntax error in the jar, and the shard refuses it as one.
+
+The shard draws all 13 probes as the jar does, and 13 of the 19 sources (svgcmp EQ). The 2 sources that hold U+1680 stay refused under the glyph rule. The 4 `====` sources now draw their empty divider and stop at a later refusal: `===x===` on line 7, "creole strike-through or a heading in a divider".
+
+Shown through 08's reducer, plus, on lines, polygons and paths, ` w=` a stroke width other than 1 and ` s=` a stroke colour other than #181818, and ` fill=` on polygons:
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < t197a.puml   # 1.2026.8 / 149874a, through plantuml/oracle.sh svg, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> B : x
+== ==
+A -> B : y
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 77 x 198
+-- A
+line 21.473,44.068 -> 21.473,153.48 dashed w=0.5
+-- B
+line 54.496,44.068 -> 54.496,153.48 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=42.946 y=10 w=23.1 h=33.068
+text x=49.946 y=31.966 len= fs=14 "B"
+rect x=10 y=153.48 w=22.946 h=33.068
+text x=17 y=175.446 len= fs=14 "A"
+rect x=42.946 y=153.48 w=23.1 h=33.068
+text x=49.946 y=175.446 len= fs=14 "B"
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774 fill=#181818
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len= fs=13 "x"
+rect x=10 y=96.774 w=56.046 h=3
+line 10,96.774 -> 66.046,96.774 s=#000
+line 10,99.774 -> 66.046,99.774 s=#000
+polygon 42.496,131.48,52.496,135.48,42.496,139.48,46.496,135.48 fill=#181818
+line 21.473,135.48 -> 48.496,135.48
+text x=28.473 y=129.671 len= fs=13 "y"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < t197b.puml   # 1.2026.8 / 149874a, through plantuml/oracle.sh svg, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> B : x
+====
+A -> B : y
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 77 x 198
+-- A
+line 21.473,44.068 -> 21.473,153.48 dashed w=0.5
+-- B
+line 54.496,44.068 -> 54.496,153.48 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=42.946 y=10 w=23.1 h=33.068
+text x=49.946 y=31.966 len= fs=14 "B"
+rect x=10 y=153.48 w=22.946 h=33.068
+text x=17 y=175.446 len= fs=14 "A"
+rect x=42.946 y=153.48 w=23.1 h=33.068
+text x=49.946 y=175.446 len= fs=14 "B"
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774 fill=#181818
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len= fs=13 "x"
+rect x=10 y=96.774 w=56.046 h=3
+line 10,96.774 -> 66.046,96.774 s=#000
+line 10,99.774 -> 66.046,99.774 s=#000
+polygon 42.496,131.48,52.496,135.48,42.496,139.48,46.496,135.48 fill=#181818
+line 21.473,135.48 -> 48.496,135.48
+text x=28.473 y=129.671 len= fs=13 "y"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < t197c.puml   # 1.2026.8 / 149874a, through plantuml/oracle.sh svg, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> B : x
+==	==
+A -> B : y
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 77 x 198
+-- A
+line 21.473,44.068 -> 21.473,153.48 dashed w=0.5
+-- B
+line 54.496,44.068 -> 54.496,153.48 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=42.946 y=10 w=23.1 h=33.068
+text x=49.946 y=31.966 len= fs=14 "B"
+rect x=10 y=153.48 w=22.946 h=33.068
+text x=17 y=175.446 len= fs=14 "A"
+rect x=42.946 y=153.48 w=23.1 h=33.068
+text x=49.946 y=175.446 len= fs=14 "B"
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774 fill=#181818
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len= fs=13 "x"
+rect x=10 y=96.774 w=56.046 h=3
+line 10,96.774 -> 66.046,96.774 s=#000
+line 10,99.774 -> 66.046,99.774 s=#000
+polygon 42.496,131.48,52.496,135.48,42.496,139.48,46.496,135.48 fill=#181818
+line 21.473,135.48 -> 48.496,135.48
+text x=28.473 y=129.671 len= fs=13 "y"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < t197d.puml   # 1.2026.8 / 149874a, through plantuml/oracle.sh svg, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> B : x
+==    ==
+A -> B : y
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 77 x 198
+-- A
+line 21.473,44.068 -> 21.473,153.48 dashed w=0.5
+-- B
+line 54.496,44.068 -> 54.496,153.48 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=42.946 y=10 w=23.1 h=33.068
+text x=49.946 y=31.966 len= fs=14 "B"
+rect x=10 y=153.48 w=22.946 h=33.068
+text x=17 y=175.446 len= fs=14 "A"
+rect x=42.946 y=153.48 w=23.1 h=33.068
+text x=49.946 y=175.446 len= fs=14 "B"
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774 fill=#181818
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len= fs=13 "x"
+rect x=10 y=96.774 w=56.046 h=3
+line 10,96.774 -> 66.046,96.774 s=#000
+line 10,99.774 -> 66.046,99.774 s=#000
+polygon 42.496,131.48,52.496,135.48,42.496,139.48,46.496,135.48 fill=#181818
+line 21.473,135.48 -> 48.496,135.48
+text x=28.473 y=129.671 len= fs=13 "y"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < t197e.puml   # 1.2026.8 / 149874a, through plantuml/oracle.sh svg, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> B : x
+==   ==
+A -> B : y
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 77 x 216
+-- A
+line 21.473,44.068 -> 21.473,171.186 dashed w=0.5
+-- B
+line 54.496,44.068 -> 54.496,171.186 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=42.946 y=10 w=23.1 h=33.068
+text x=49.946 y=31.966 len= fs=14 "B"
+rect x=10 y=171.186 w=22.946 h=33.068
+text x=17 y=193.152 len= fs=14 "A"
+rect x=42.946 y=171.186 w=23.1 h=33.068
+text x=49.946 y=193.152 len= fs=14 "B"
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774 fill=#181818
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len= fs=13 "x"
+rect x=10 y=105.627 w=56.046 h=3
+line 10,105.627 -> 66.046,105.627 s=#000
+line 10,108.627 -> 66.046,108.627 s=#000
+rect x=22.833 y=93.774 w=30.38 h=25.706
+text x=28.833 y=111.671 len= fs=13 " "
+polygon 42.496,149.186,52.496,153.186,42.496,157.186,46.496,153.186 fill=#181818
+line 21.473,153.186 -> 48.496,153.186
+text x=28.473 y=147.377 len= fs=13 "y"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < t197f.puml   # 1.2026.8 / 149874a, through plantuml/oracle.sh svg, exit 0
+@startuml
+!pragma teoz true
+skinparam padding 5
+participant A
+participant B
+A -> B : x
+== ==
+A -> B : y
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 326 x 260
+rect x=8 y=8 w=305.005 h=16.641
+text x=15 y=18.641 len=295.005 fs=10 "Please use CSS style instead of skinparam padding"
+-- A
+line 26.473,75.709 -> 26.473,205.121 dashed w=0.5
+-- B
+line 69.496,75.709 -> 69.496,205.121 dashed w=0.5
+rect x=10 y=31.641 w=32.946 h=43.068
+text x=22 y=58.607 len= fs=14 "A"
+rect x=52.946 y=31.641 w=33.1 h=43.068
+text x=64.946 y=58.607 len= fs=14 "B"
+rect x=10 y=205.121 w=32.946 h=43.068
+text x=22 y=232.087 len= fs=14 "A"
+rect x=52.946 y=205.121 w=33.1 h=43.068
+text x=64.946 y=232.087 len= fs=14 "B"
+polygon 57.496,113.415,67.496,117.415,57.496,121.415,61.496,117.415 fill=#181818
+line 26.473,117.415 -> 63.496,117.415
+text x=38.473 y=106.606 len= fs=13 "x"
+rect x=10 y=138.415 w=76.046 h=3
+line 10,138.415 -> 86.046,138.415 s=#000
+line 10,141.415 -> 86.046,141.415 s=#000
+polygon 57.496,183.121,67.496,187.121,57.496,191.121,61.496,187.121 fill=#181818
+line 26.473,187.121 -> 63.496,187.121
+text x=38.473 y=176.312 len= fs=13 "y"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < t197g.puml   # 1.2026.8 / 149874a, through plantuml/oracle.sh svg, exit 0
+@startuml
+!pragma teoz true
+participant A
+== ==
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 59 x 135
+-- A
+line 21.473,44.068 -> 21.473,90.068 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=10 y=90.068 w=22.946 h=33.068
+text x=17 y=112.034 len= fs=14 "A"
+rect x=10 y=65.068 w=38 h=3
+line 10,65.068 -> 48,65.068 s=#000
+line 10,68.068 -> 48,68.068 s=#000
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < t197h.puml   # 1.2026.8 / 149874a, through plantuml/oracle.sh svg, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> B : x
+ref over A :
+A -> B : y
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 88 x 203
+-- A
+line 21.473,44.068 -> 21.473,158.186 dashed w=0.5
+-- B
+line 54.496,44.068 -> 54.496,158.186 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=42.946 y=10 w=23.1 h=33.068
+text x=49.946 y=31.966 len= fs=14 "B"
+rect x=10 y=158.186 w=22.946 h=33.068
+text x=17 y=180.152 len= fs=14 "A"
+rect x=42.946 y=158.186 w=23.1 h=33.068
+text x=49.946 y=180.152 len= fs=14 "B"
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774 fill=#181818
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len= fs=13 "x"
+rect x=12 y=83.774 w=63.392 h=27.706
+path M12,83.774 L75,83.774 L75,92.774 L65,102.774 L12,102.774 L12,83.774 w=2 s=#000
+text x=25 y=99.671 len=18.392 fs=13 "ref"
+polygon 42.496,136.186,52.496,140.186,42.496,144.186,46.496,140.186 fill=#181818
+line 21.473,140.186 -> 48.496,140.186
+text x=28.473 y=134.377 len= fs=13 "y"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < t197i.puml   # 1.2026.8 / 149874a, through plantuml/oracle.sh svg, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> B : x
+ref over A :  
+A -> B : y
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 88 x 203
+-- A
+line 21.473,44.068 -> 21.473,158.186 dashed w=0.5
+-- B
+line 54.496,44.068 -> 54.496,158.186 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=42.946 y=10 w=23.1 h=33.068
+text x=49.946 y=31.966 len= fs=14 "B"
+rect x=10 y=158.186 w=22.946 h=33.068
+text x=17 y=180.152 len= fs=14 "A"
+rect x=42.946 y=158.186 w=23.1 h=33.068
+text x=49.946 y=180.152 len= fs=14 "B"
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774 fill=#181818
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len= fs=13 "x"
+rect x=12 y=83.774 w=63.392 h=27.706
+path M12,83.774 L75,83.774 L75,92.774 L65,102.774 L12,102.774 L12,83.774 w=2 s=#000
+text x=25 y=99.671 len=18.392 fs=13 "ref"
+polygon 42.496,136.186,52.496,140.186,42.496,144.186,46.496,140.186 fill=#181818
+line 21.473,140.186 -> 48.496,140.186
+text x=28.473 y=134.377 len= fs=13 "y"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < t197j.puml   # 1.2026.8 / 149874a, through plantuml/oracle.sh svg, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> B : x
+ref over A
+  
+end ref
+A -> B : y
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 88 x 203
+-- A
+line 21.473,44.068 -> 21.473,158.186 dashed w=0.5
+-- B
+line 54.496,44.068 -> 54.496,158.186 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=42.946 y=10 w=23.1 h=33.068
+text x=49.946 y=31.966 len= fs=14 "B"
+rect x=10 y=158.186 w=22.946 h=33.068
+text x=17 y=180.152 len= fs=14 "A"
+rect x=42.946 y=158.186 w=23.1 h=33.068
+text x=49.946 y=180.152 len= fs=14 "B"
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774 fill=#181818
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len= fs=13 "x"
+rect x=12 y=83.774 w=63.392 h=27.706
+path M12,83.774 L75,83.774 L75,92.774 L65,102.774 L12,102.774 L12,83.774 w=2 s=#000
+text x=25 y=99.671 len=18.392 fs=13 "ref"
+polygon 42.496,136.186,52.496,140.186,42.496,144.186,46.496,140.186 fill=#181818
+line 21.473,140.186 -> 48.496,140.186
+text x=28.473 y=134.377 len= fs=13 "y"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < t197k.puml   # 1.2026.8 / 149874a, through plantuml/oracle.sh svg, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> B : x
+ref over A
+  
+	
+end ref
+A -> B : y
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 88 x 235
+-- A
+line 21.473,44.068 -> 21.473,190.874 dashed w=0.5
+-- B
+line 54.496,44.068 -> 54.496,190.874 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=42.946 y=10 w=23.1 h=33.068
+text x=49.946 y=31.966 len= fs=14 "B"
+rect x=10 y=190.874 w=22.946 h=33.068
+text x=17 y=212.84 len= fs=14 "A"
+rect x=42.946 y=190.874 w=23.1 h=33.068
+text x=49.946 y=212.84 len= fs=14 "B"
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774 fill=#181818
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len= fs=13 "x"
+rect x=12 y=83.774 w=63.392 h=60.394
+path M12,83.774 L75,83.774 L75,92.774 L65,102.774 L12,102.774 L12,83.774 w=2 s=#000
+text x=25 y=99.671 len=18.392 fs=13 "ref"
+text x=42.136 y=119.602 len= fs=12 " "
+text x=42.136 y=135.946 len= fs=12 " "
+polygon 42.496,168.874,52.496,172.874,42.496,176.874,46.496,172.874 fill=#181818
+line 21.473,172.874 -> 48.496,172.874
+text x=28.473 y=167.065 len= fs=13 "y"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < t197l.puml   # 1.2026.8 / 149874a, through plantuml/oracle.sh svg, exit 0
+@startuml
+!pragma teoz true
+skinparam padding 5
+participant A
+participant B
+A -> B : x
+ref over A :
+A -> B : y
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 326 x 274
+rect x=8 y=8 w=305.005 h=16.641
+text x=15 y=18.641 len=295.005 fs=10 "Please use CSS style instead of skinparam padding"
+-- A
+line 26.473,75.709 -> 26.473,219.827 dashed w=0.5
+-- B
+line 69.496,75.709 -> 69.496,219.827 dashed w=0.5
+rect x=10 y=31.641 w=32.946 h=43.068
+text x=22 y=58.607 len= fs=14 "A"
+rect x=52.946 y=31.641 w=33.1 h=43.068
+text x=64.946 y=58.607 len= fs=14 "B"
+rect x=10 y=219.827 w=32.946 h=43.068
+text x=22 y=246.793 len= fs=14 "A"
+rect x=52.946 y=219.827 w=33.1 h=43.068
+text x=64.946 y=246.793 len= fs=14 "B"
+polygon 57.496,113.415,67.496,117.415,57.496,121.415,61.496,117.415 fill=#181818
+line 26.473,117.415 -> 63.496,117.415
+text x=38.473 y=106.606 len= fs=13 "x"
+rect x=12 y=125.415 w=73.392 h=37.706
+path M12,125.415 L85,125.415 L85,144.415 L75,154.415 L12,154.415 L12,125.415 w=2 s=#000
+text x=30 y=146.312 len=18.392 fs=13 "ref"
+polygon 57.496,197.827,67.496,201.827,57.496,205.827,61.496,201.827 fill=#181818
+line 26.473,201.827 -> 63.496,201.827
+text x=38.473 y=191.018 len= fs=13 "y"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < t197m.puml   # 1.2026.8 / 149874a, through plantuml/oracle.sh svg, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> B : x
+ref over A
+ 
+end ref
+A -> B : y
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 88 x 219
+-- A
+line 21.473,44.068 -> 21.473,174.53 dashed w=0.5
+-- B
+line 54.496,44.068 -> 54.496,174.53 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=42.946 y=10 w=23.1 h=33.068
+text x=49.946 y=31.966 len= fs=14 "B"
+rect x=10 y=174.53 w=22.946 h=33.068
+text x=17 y=196.496 len= fs=14 "A"
+rect x=42.946 y=174.53 w=23.1 h=33.068
+text x=49.946 y=196.496 len= fs=14 "B"
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774 fill=#181818
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len= fs=13 "x"
+rect x=12 y=83.774 w=63.392 h=44.05
+path M12,83.774 L75,83.774 L75,92.774 L65,102.774 L12,102.774 L12,83.774 w=2 s=#000
+text x=25 y=99.671 len=18.392 fs=13 "ref"
+text x=42.136 y=119.602 len= fs=12 " "
+polygon 42.496,152.53,52.496,156.53,42.496,160.53,46.496,156.53 fill=#181818
+line 21.473,156.53 -> 48.496,156.53
+text x=28.473 y=150.721 len= fs=13 "y"
+```
+
 ## Where burl differs
 
 `CONFORMANCE.md`'s table has one row that touches layout; it is copied
