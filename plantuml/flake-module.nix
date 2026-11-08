@@ -441,6 +441,16 @@
           touch $out
         '';
 
+      # svgcmp's own controls (`tools/svg-judge/controls/cases.tsv`): every
+      # pair must read the verdict it names, so a comparer gone blind to
+      # links, faces, paint or geometry fails here rather than in a lane's
+      # EQ (lane-puml-c4props L0, 2026-11-08: until then nothing ran them,
+      # and svgcmp read a missing link or underline as EQ).
+      legacyPackages.plantumlChecks.plantuml-svgcmp-controls = pkgs.runCommand "plantuml-svgcmp-controls" { } ''
+        ${pkgs.bash}/bin/bash ${./tools/svg-judge/controls}/run_controls.sh ${svgcmp}/bin/svgcmp
+        touch $out
+      '';
+
       # The `@oracle` step layer (plan 193, decision D): every scenario
       # whose `When` runs the oracle, re-run against the pinned binary,
       # with its claims and its cited transcript checked

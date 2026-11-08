@@ -26,6 +26,21 @@
 # level 4, so the same picture is different bytes. Any other image (not a data:
 # PNG, a bit depth but 8, a palette, interlace, a chunk that changes a pixel's
 # displayed colour such as tRNS) is ERR.
+#
+# Since 2026-11-08 (lane-puml-c4props, plan 318 L0; burl-coordinator's ruling)
+# a <text>'s key carries its face and decoration, and a link is compared. Until
+# then a shard drawing a link as plain blue text, an underline as none, or bold
+# as regular read EQ: the key held only geometry, paint and the characters, and
+# earlier lanes checked faces with an out-of-tree reducer. A text's key gains
+# its font-weight (bold is 700; absent, normal and 400 are one), its font-style
+# (absent and normal are one) and its text-decoration (absent and none are one).
+# An <a> is a primitive keyed by its href, xlink:href, title, xlink:title,
+# target, xlink:type, xlink:actuate and xlink:show, and every primitive inside
+# one carries that key too, so a link around the wrong text differs. A nested,
+# unopened or unclosed <a> is ERR, and --dedupe-oracle never collapses an <a>.
+# A tag's attributes run to the first `>` outside quotes, as 1.2026.8 writes a
+# `>` raw inside an attribute (burl-support-2's break pass of L0). A text's key
+# still leaves out its font-size, font-family and textLength.
 
 require "base64"
 require "compress/zlib"
@@ -130,10 +145,47 @@ def paint(attrs : String, style : Hash(String, String), name : String) : String?
   style[name]? || attrs[/\s#{name}="([^"]*)"/, 1]?
 end
 
+# A link's key: each of the attributes a reader follows or shows, "-" when absent.
+# 1.2026.8 always writes xlink:type simple, actuate onRequest and show new.
+def anchor(attrs : String) : String
+  %w(href xlink:href title xlink:title target xlink:type xlink:actuate xlink:show).map { |k| "#{k}=#{attrs[/\s#{k}="([^"]*)"/, 1]?.try { |v| dec(v) } || "-"}" }.join(' ')
+end
+
+# A text's face and decoration, from style="" or the attribute, each with its
+# default spelled one way: weight 700 for bold and "-" for regular, style and
+# decoration "-" when absent or normal/none.
+def face(attrs : String, style : Hash(String, String)) : String
+  w = paint(attrs, style, "font-weight").try(&.strip.downcase)
+  w = case w
+      when nil, "", "normal", "400" then "-"
+      when "bold"                   then "700"
+      else                               w
+      end
+  st = paint(attrs, style, "font-style").try(&.strip.downcase)
+  st = "-" if st.nil? || st.empty? || st == "normal"
+  d = paint(attrs, style, "text-decoration").try(&.strip.downcase.squeeze(' '))
+  d = "-" if d.nil? || d.empty? || d == "none"
+  "fw=#{w} fs=#{st} td=#{d.tr(" ", "_")}"
+end
+
 def prims(svg : String, uniq : Bool) : Array({String, Array(Float64)})
   r = [] of {String, Array(Float64)}
-  svg.scan(/<(rect|line|polygon|polyline|path|ellipse|circle|text|image)\b([^>]*)>(?:([^<]*)<\/text>)?/) do |m|
+  link = nil.as(String?)
+  # A tag's attributes run to the first `>` outside quotes: 1.2026.8 writes a
+  # `>` raw inside href, title and font-family (`title="a&lt;b>c"`).
+  svg.scan(/<(rect|line|polygon|polyline|path|ellipse|circle|text|image|a)\b((?:[^>"]|"[^"]*")*)>(?:([^<]*)<\/text>)?|<\/a\s*>/) do |m|
+    if m[0].starts_with?("</")
+      raise Unsupported.new("a </a> with no <a>") unless link
+      link = nil
+      next
+    end
     a = m[2]
+    if m[1] == "a"
+      raise Unsupported.new("an <a> inside an <a>") if link
+      link = anchor(a)
+      r << {"a #{link}", [] of Float64}
+      next
+    end
     nums = [] of Float64; keys = [] of String
     %w(x y width height x1 y1 x2 y2 cx cy r rx ry points d).each do |k|
       if v = a[/\s#{k}="([^"]*)"/, 1]?
@@ -168,15 +220,22 @@ def prims(svg : String, uniq : Bool) : Array({String, Array(Float64)})
       par = "xMidYMid meet" if par.nil? || par == "xMidYMid"
       pk += " par=#{par.tr(" ", "_")} px=#{png_pixels(href)}"
     end
+    pk += " #{face(a, style)}" if m[1] == "text"
+    pk += " in=[#{link}]" if link
     r << {"#{m[1]} #{keys.join(",")} #{pk} #{dec(m[3]?.to_s)}", nums}
   end
-  r = r.uniq { |p| {p[0], p[1].map(&.round(2))} } if uniq
+  raise Unsupported.new("an <a> never closed") if link
+  # An <a> has no numbers to tell two apart, so it is never collapsed.
+  if uniq
+    seen = Set({String, Array(Float64)}).new
+    r = r.select { |p| p[0].starts_with?("a ") || seen.add?({p[0], p[1].map(&.round(2))}) }
+  end
   r.sort_by { |p| {p[0], p[1].map(&.round(1))} }
 end
 
 # What this comparer cannot see the effect of: refuse it rather than ignore it.
 def unsupported(svg : String, side : String)
-  if m = svg.match(/<([A-Za-z][\w:-]*)\b[^>]*\stransform\s*=/)
+  if m = svg.match(/<([A-Za-z][\w:-]*)\b(?:[^>"]|"[^"]*")*\stransform\s*=/)
     raise Unsupported.new("transform= on <#{m[1]}> in #{side}")
   end
 end
