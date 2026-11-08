@@ -118,8 +118,21 @@ module PlantUML::Render
     abstract def covers?(c : Char, mono : Bool = false) : Bool
     abstract def notdef_width(size : Float64, bold : Bool = false) : Float64
 
+    # 1.2026.8 makes every run of text at least 10 high: `if (h < 10) h = 10;`
+    # in `AtomText.calculateDimensionSlow` (AtomText.java:179-181, read at
+    # 149874a). The run's baseline stays its ascent below its top
+    # (AtomText.java:211-215), so the 10 is all below it. Below about 7.34
+    # points that is more than the font's descent (11 S6).
+    MIN_RUN_HEIGHT = 10.0
+
     def line_height(size : Float64, mono : Bool = false) : Float64
-      ascent(size, mono) + descent(size, mono)
+      ascent(size, mono) + depth(size, mono)
+    end
+
+    # How far a run of text reaches below its baseline: its descent, or
+    # more for a run under `MIN_RUN_HEIGHT` high.
+    def depth(size : Float64, mono : Bool = false) : Float64
+      {descent(size, mono), MIN_RUN_HEIGHT - ascent(size, mono)}.max
     end
   end
 

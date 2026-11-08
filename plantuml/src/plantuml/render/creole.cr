@@ -222,24 +222,28 @@ module PlantUML::Render
 
     # How far a line reaches above the baseline its text sits on, and
     # below it (11 S5). Every text run's bottom is on one zero, its
-    # descent below its baseline, and an icon reaches `OpenIconic.top`
+    # `TextMeasure#depth` below its baseline (its descent, or more for a run
+    # under 10 high, 11 S6), and an icon reaches `OpenIconic.top`
     # above that zero. A line of icons alone has no text, so its bottom is
     # its lowest icon's, `lift` above the zero, and its descent is
     # negative: `A -> B : <&star>` is 8.667 tall at 13 points (T13). A
     # sprite is alone on its line (`pieces`) and stands on the line's
     # bottom: it reaches its whole height above, and nothing below (T15,
     # c4-min's `== User` baseline 51.692 + 17.104 under the sprite's top).
+    # The text is as tall as its tallest run, ascent and depth together
+    # (`Sea.doAlign`, Sea.java:72-80): with a run under 10 high the line's
+    # baseline is that run's, and the larger text sits lower on the zero.
     def self.ascent(m : TextMeasure, pieces : Array(Piece)) : Float64
       sprite(pieces).try { |p| return Sprite.room(p.sprite.not_nil!, p.size)[1] }
       icon = pieces.max_of { |p| p.icon ? OpenIconic.top(p.size) : 0.0 }
       return icon if text_less?(pieces)
-      {pieces.max_of { |p| p.icon ? 0.0 : m.ascent(p.size) }, icon - descent(m, pieces)}.max
+      {pieces.max_of { |p| p.icon ? 0.0 : m.line_height(p.size) } - descent(m, pieces), icon - descent(m, pieces)}.max
     end
 
     def self.descent(m : TextMeasure, pieces : Array(Piece)) : Float64
       return 0.0 if sprite(pieces)
       return -lift(pieces) if text_less?(pieces)
-      pieces.max_of { |p| p.icon ? 0.0 : m.descent(p.size) }
+      pieces.max_of { |p| p.icon ? 0.0 : m.depth(p.size) }
     end
 
     def self.text_less?(pieces : Array(Piece)) : Bool
@@ -271,7 +275,8 @@ module PlantUML::Render
     # One line's pieces as drawn from `x`, on the line's `baseline` with
     # its largest descent `below` (11 S4, S6): each piece starts where the
     # last one's whole width ended, drawn without its blanks at either end
-    # (`trimmed`), and a smaller piece sits on the line's descent.
+    # (`trimmed`), and a smaller piece's bottom sits on the line's
+    # (`TextMeasure#depth`).
     def self.runs(pieces : Array(Piece), x : Float64, baseline : Float64, below : Float64, m : TextMeasure) : Array(TextRun)
       zero = baseline + below + lift(pieces)
       pieces.map do |p|
@@ -291,7 +296,7 @@ module PlantUML::Render
           next run
         end
         drawn, dx = trimmed(m, p)
-        run = TextRun.new(drawn, x + dx, baseline + below - m.descent(p.size), width(m, p.copy_with(text: drawn)), p.size, bold: p.bold, italic: p.italic,
+        run = TextRun.new(drawn, x + dx, baseline + below - m.depth(p.size), width(m, p.copy_with(text: drawn)), p.size, bold: p.bold, italic: p.italic,
           underline: p.underline, fill: p.colour)
         x += width(m, p)
         run

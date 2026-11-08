@@ -1,0 +1,4 @@
+@startuml
+participant a
+note over a : text <size:6>sized</size> tail
+@enduml

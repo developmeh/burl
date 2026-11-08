@@ -1,0 +1,6 @@
+@startuml
+skinparam arrowFontSize 30
+participant a
+participant b
+a -> b : text <size:7>sized</size> tail
+@enduml

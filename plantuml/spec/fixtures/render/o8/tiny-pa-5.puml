@@ -1,0 +1,6 @@
+@startuml
+skinparam participantFontSize 5
+participant a
+participant b
+a -> b : m
+@enduml

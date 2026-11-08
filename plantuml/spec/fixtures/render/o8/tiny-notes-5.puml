@@ -1,0 +1,9 @@
+@startuml
+participant a
+participant b
+a -> b : m
+note right of a : x <size:5>s</size>
+hnote over b : x <size:5>s</size>
+rnote over a, b : x <size:5>s</size>
+note across : x <size:5>s</size>
+@enduml
