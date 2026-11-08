@@ -165,7 +165,12 @@ ${kwike_config}
     wantedBy = [ "multi-user.target" ];
     wants = [ "network-online.target" ];
     after = [ "network-online.target" ];
-    path = [ config.nix.package ];
+    # git: builtins.fetchGit runs the git binary, and the box has none on
+    # PATH. Without it kwike-build failed every minute with `executing
+    # "git": No such file or directory` (burl-coordinator, on the first
+    # box to boot this, 2026-11-08). checks.burl-buildbox-userdata runs
+    # the fetch with this unit's own PATH.
+    path = [ config.nix.package pkgs.git ];
     environment.HOME = "/var/lib/kwike-build";
     unitConfig.StartLimitIntervalSec = 0;
     serviceConfig = {

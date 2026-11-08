@@ -10,6 +10,7 @@ set -uo pipefail
 repo="$1"
 fetcher="$2"
 fetcher_rev="$3"
+box_nixpkgs="$4"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 failed=0
@@ -98,6 +99,38 @@ if head -1 "$work/user-data" | grep -q '^### https://releases.nixos.org/nixos/26
   ok "its ### channel line, which amazon-init reads, survives"
 else
   bad "the channel line" "no ### line in the decompressed configuration"
+fi
+
+# --- kwike-build can fetch kwik-e-mart with what its unit has. The
+# rendered configuration is evaluated as the box's NixOS (the box's
+# nixpkgs; evaluating, not building) for kwike-build's PATH, and the box's
+# nix, found on that PATH, runs the same fetchGit with that PATH and
+# nothing else. There is no network here, so the fetch fails either way;
+# what matters is how. builtins.fetchGit runs the git binary: with git on
+# the PATH, git itself runs and says it cannot reach sr.ht; without it,
+# nix says `executing "git": No such file or directory`, which is what
+# the first box to boot this logged every minute (burl-coordinator,
+# 2026-11-08). The laptop and every check before ran where git was on
+# PATH, so none of them could see it.
+unit_path="$(nix-instantiate --store dummy:// --eval --strict -E \
+  "(import $box_nixpkgs/nixos { configuration = import $work/rendered.nix; system = \"x86_64-linux\"; }).config.systemd.services.kwike-build.environment.PATH" \
+  2>"$work/unitpath.err" | tr -d '"')"
+if [ -n "$unit_path" ]; then
+  ok "kwike-build's PATH, from the box's NixOS: $(echo "$unit_path" | tr ':' '\n' | sed 's|^/nix/store/[a-z0-9]*-||; s|/s\{0,1\}bin$||' | sort -u | tr '\n' ' ')"
+else
+  bad "kwike-build's PATH" "$(tail -5 "$work/unitpath.err")"
+fi
+url="$(grep -m1 -o 'url = "https://[^"]*"' "$work/rendered.nix" | sed 's/^url = "//; s/"$//')"
+rev="$(grep -m1 -o 'rev = "[0-9a-f]\{40\}"' "$work/rendered.nix" | sed 's/^rev = "//; s/"$//')"
+unit_nix="$(PATH="$unit_path" command -v nix-instantiate || true)"
+mkdir -p "$work/fetch-home"
+env -i HOME="$work/fetch-home" PATH="$unit_path" "${unit_nix:-nix-instantiate}" --store dummy:// --eval \
+  -E "builtins.fetchGit { url = \"$url\"; rev = \"$rev\"; }" >"$work/fetch.out" 2>"$work/fetch.err"
+sed -i 's/\x1b\[[0-9;]*m//g' "$work/fetch.err"
+if [ -n "$unit_nix" ] && [ -n "$url" ] && [ -n "$rev" ] && ! grep -q 'executing "git"' "$work/fetch.err" && grep -q '^fatal: ' "$work/fetch.err"; then
+  ok "with only kwike-build's PATH, the box's nix ($unit_nix) runs git to fetch $url: git ran, and failed only for want of a network"
+else
+  bad "kwike-build's fetch" "nix '$unit_nix', url '$url', rev '$rev': $(grep -E 'error|fatal|executing' "$work/fetch.err" | head -4)"
 fi
 
 # --- The limit refuses: random bytes do not compress, so these push the
