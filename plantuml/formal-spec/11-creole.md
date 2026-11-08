@@ -145,7 +145,8 @@ style", which would merge them. 1.2026.8 emits each run as one `<text>`:
 - `font-size` for the run's size.
 
 A run is **not** split into words: `**Submits credentials to**` is one
-`<text>`, 144.261 wide (note 529's probe `l5`). *Correction to note 529:*
+`<text>`, 144.261 wide (note 529's probe `l5`). Under a wrap width it
+is: S16. *Correction to note 529:*
 it said 1.2026.8 "splits a bold label into one text per word". That was
 recalled, not measured, and is wrong.
 
@@ -506,6 +507,55 @@ it. The Java, read at `149874a` and then reproduced pixel for pixel:
   `scale`); and a sprite in PNG or PDF output. `<$person*#red>` is not a
   sprite to the jar (`*` takes digits only) and stays refused as creole.
   Text art is unchanged.
+
+**S16. Creole in a label under a wrap width** (lane-puml-c4wrap; T16).
+Under `maxMessageSize`, `wrapMessageWidth` or `wrapWidth` (07 T2-T5), a
+label's line that holds creole is wrapped as 07 wraps a plain one, with
+its runs cut finer. C4's gate: every `Rel` writes `**label**`, often with
+`\n//<size:12>[tech]</size>//`, under C4's `wrapWidth 200`, and 7 of
+pop25013's 11 C4 sources were refused at it. The Java, read at `149874a`
+(not traced), and measured on the jar:
+
+- **Each run is cut into words and blanks** (`AtomText.getNeutrons`,
+  `klimt/creole/legacy/AtomText.java:278`): a maximal stretch of blanks
+  or of non-blanks, with a break point on both sides of each blank
+  stretch (CJK aside, below). Each is drawn as a `<text>` of its own, in
+  its run's face and size, so S1's one text per run does not hold under a
+  wrap width: `**Submits credentials to**` at 150 is five texts, though
+  at 144.26 it fits on one line (`bold-three-words`).
+- **A space takes the face of the run it sits in**, not the label's:
+  `<b>x y</b> z` draws a bold space and then a regular one
+  (`space-faces`). Every face's space is 3.38 wide at 13 points and 3.12
+  at 12, so the face shows in the attributes only.
+- **A word never breaks inside, even across runs.** Runs side by side
+  with no blank between are one word, drawn as one text per run:
+  `x**y**z` is three texts on one line (`word-of-three-runs`), and
+  `abc**def**`, 42.5 wide, stays whole at 30 (`word-wider-than-limit`).
+  An icon (S13) is part of the word it touches (`icon-inside-word`), or a
+  word of its own, and may stand alone on a line (`icon-alone`).
+- **Lines are filled greedily** (`Fission.getSplitted`,
+  `klimt/creole/Fission.java`): the line's width is checked only at a
+  break point, and once it is over the limit the line backs off to its
+  last break point and the rest starts the next line. Widths are each
+  piece's in its own face and size. That is 07's rule: a word joins the
+  line while the line, its space and the word stay at most N wide; a word
+  wider than N stands alone (`long-bold-word`). The space at a break is
+  dropped: a new line drops its leading blanks, and `removeFinalSpaces`
+  trims each line's end.
+- **Each wrapped line is a line** as S5 and S6 have them: its height
+  from its largest size, a smaller run on the line's descent
+  (`size-20`, `size-9-and-20`, and `c4-rel-tech-line`'s 12-point line
+  16.637 below the 13-point one). A number is centred on the lines as on
+  any label (`numbered`), and the block is aligned by
+  `sequenceMessageAlign` (`centred`).
+- A line with no creole is wrapped as before, byte for byte.
+- Refused by name, unmeasured: two blanks together, whether in one run
+  or across two (`**a ** b`), and a blank at a line's start or end ("a
+  wrapped label with a run of spaces", as a plain wrapped label refuses
+  them); a tab or any blank other than a space; CJK, between whose
+  characters the jar may break ("CJK in a wrapped label with creole").
+  As before: a bullet, bold italic, a sprite, a `<size>` in a numbered
+  label, and an icon alone on a line of a numbered label.
 
 ## Oracle transcripts
 
@@ -3637,13 +3687,156 @@ for what is listed:
 declaration: no image, the box 44.618 x 52.136, and its first line one
 14-point blank at x 30.489, y 31.966, as an empty line is.
 
+### T16. Creole in a label under a wrap width
+
+Measured 2026-11-08 by lane-puml-c4wrap on the picture oracle's jar
+(1.2026.8, sha256 `5e1ecfa8…c462`) under the oracle's fonts, through
+svg-judge's `judge.sh`. The sources and the jar's SVGs are
+`spec/fixtures/render/o8/wrapcreole-*.puml` and `.svg`, and
+`spec/render_wrap_creole_spec.cr` holds the shard to them, faces
+included. Each block is reduced from the jar's SVG: the canvas, then each
+of the label's texts with its size and face; the heads' 14-point names
+are left out. A blank is shown as a space; the jar writes U+00A0. Every
+source is `@startuml`, the lines shown, `@enduml`.
+
+`space-faces`: each space in its run's face, and the space at the break
+dropped.
+
+```
+skinparam maxMessageSize 40
+A -> B : <b>x y</b> z w v
+--
+canvas 95 x 156
+text x=28.473 y=69.965 13 bold "x"
+text x=35.756 y=69.965 13 bold " "
+text x=39.136 y=69.965 13 bold "y"
+text x=46.172 y=69.965 13 " "
+text x=49.552 y=69.965 13 "z"
+text x=28.473 y=87.671 13 "w"
+text x=38.691 y=87.671 13 " "
+text x=42.071 y=87.671 13 "v"
+```
+
+`bold-breaks`: greedy against the bold widths. `one two` is 51.825;
+with ` three` it would be 90.0, and `three four` is 65.5.
+
+```
+skinparam maxMessageSize 60
+A -> B : **one two three four five**
+--
+canvas 122 x 174
+text x=28.473 y=69.965 13 bold "one"
+text x=52.923 y=69.965 13 bold " "
+text x=56.303 y=69.965 13 bold "two"
+text x=28.473 y=87.671 13 bold "three"
+text x=28.473 y=105.377 13 bold "four"
+text x=55.838 y=105.377 13 bold " "
+text x=59.218 y=105.377 13 bold "five"
+```
+
+`word-wider-than-limit` and `word-of-three-runs`: runs with no blank
+between are one word.
+
+```
+skinparam maxMessageSize 30
+A -> B : abc**def** ghi
+--
+canvas 110 x 156
+text x=28.473 y=69.965 13 "abc"
+text x=50.001 y=69.965 13 bold "def"
+text x=28.473 y=87.671 13 "ghi"
+```
+
+```
+skinparam maxMessageSize 30
+A -> B : x**y**z w
+--
+canvas 88 x 156
+text x=28.473 y=69.965 13 "x"
+text x=35.35 y=69.965 13 bold "y"
+text x=42.386 y=69.965 13 "z"
+text x=28.473 y=87.671 13 "w"
+```
+
+`size-20`: a 20-point space is 5.2, so `big word` (83.34) breaks, and
+each line is as tall as its own largest run.
+
+```
+skinparam maxMessageSize 80
+A -> B : <size:20>big word</size> small
+--
+canvas 116 x 193
+text x=28.473 y=77.448 20 "big"
+text x=28.473 y=104.688 20 "word"
+text x=28.473 y=124.445 13 "small"
+```
+
+`c4-rel-tech-line`: a C4 `Rel`'s label, as the macro expands it, under
+both of C4's keys (`wrapWidth` wins, 07 T3). The technology line is
+italic at 12, its space 3.12.
+
+```
+skinparam wrapWidth 200
+skinparam maxMessageSize 150
+A -> B : **delegates to**\n//<size:12>[Java call]</size>//
+--
+canvas 147 x 155
+text x=28.473 y=69.965 13 bold "delegates"
+text x=91.682 y=69.965 13 bold " "
+text x=95.062 y=69.965 13 bold "to"
+text x=28.473 y=86.602 12 italic "[Java"
+text x=54.465 y=86.602 12 italic " "
+text x=57.585 y=86.602 12 italic "call]"
+```
+
+`numbered`: the number centred on three wrapped lines, which start 4
+right of it.
+
+```
+skinparam maxMessageSize 60
+autonumber
+A -> B : **bold words here**
+--
+canvas 119 x 174
+text x=28.473 y=87.671 13 bold "1"
+text x=40.315 y=69.965 13 bold "bold"
+text x=40.315 y=87.671 13 bold "words"
+text x=40.315 y=105.377 13 bold "here"
+```
+
+`icon-alone`: `<&star>` is a word of its own and takes the third line,
+drawn as S13 draws an icon alone on a line.
+
+```
+skinparam maxMessageSize 20
+A -> B : **aaaa** bbbb <&star>
+--
+canvas 100 x 165
+text x=28.473 y=69.965 13 bold "aaaa"
+text x=28.473 y=87.671 13 "bbbb"
+```
+
+The other fixtures, each drawn by the same rules: `bold-one-word`,
+`bold-three-words`, `bold-across-break`, `bold-run-breaks`,
+`long-bold-word`, `narrow`, `italic-letters`, `legacy-italic`,
+`underline`, `three-styles`, `run-inside-word`, `sizes-in-line`,
+`size-9-and-20`, `plain-second-line`, `self`, `return`, `centred`,
+`wrapwidth`, `wrapmessagewidth`, `nowrap` (no key: one text per run, as
+S1), `c4-uses`, `c4-hyphen`, `c4-colon`, `c4-tech-alone`, the icon
+fixtures `icon-first`, `icon-middle`, `icon-last`, `icon-after-bold`,
+`icon-inside-word`, `two-icons` and `icons-around-bold`, and six whole C4
+sources (`c4src-*`: 15-c4, c4-a-ext, c4-b-boundary, c4-d-index,
+c4-g-container-boundary, c4-min), each drawn by the shard as the jar draws
+it, once their first `Rel` draws.
+
 ## Where burl differs
 
 With CR-1+2 (lane-puml-creoledraw, on `38b1686e`, after creolegap):
 
 | form | 1.2026.8 | burl | status |
 |---|---|---|---|
-| `**`, `//`, `<size>`, `<b>`, `<i>` in a label (a message, self-message, return or edge message) | drawn as S1-S7 | **drawn as 1.2026.8 draws it** (CR-1+2, `render/creole.cr`, `render/label.cr`; `spec/render_creole_spec.cr` against 26 of its SVGs). Refused: under a wrap width ("creole in a wrapped label") and a `<size>` in a numbered label ("creole <size> in a numbered label"), both unmeasured | done for labels |
+| `**`, `//`, `<size>`, `<b>`, `<i>` in a label (a message, self-message, return or edge message) | drawn as S1-S7 | **drawn as 1.2026.8 draws it** (CR-1+2, `render/creole.cr`, `render/label.cr`; `spec/render_creole_spec.cr` against 26 of its SVGs). Refused: a `<size>` in a numbered label ("creole <size> in a numbered label"), unmeasured. Under a wrap width, "creole in a wrapped label" until lane-puml-c4wrap | done for labels |
+| the same, and `<u>`, `~` and `<&name>`, in a label under a wrap width | cut into words and spaces, each space in its run's face, filled greedily (S16) | **drawn as 1.2026.8 draws it** (lane-puml-c4wrap, `render/label.cr`; `spec/render_wrap_creole_spec.cr` against 45 of its SVGs, 6 of them C4 sources). Refused by name: two blanks together or a blank at a line's edge, a blank other than a space, CJK | done for labels |
 | the same in a participant's name, a `\n` name in every kind, and a `participant` display `[ … ]` | drawn as S1-S10 | **drawn as 1.2026.8 draws it** (CR-3, `render/heads.cr`; `spec/render_display_spec.cr` against 36 of its SVGs). Refused by name: a rule line, a heading with italic in it, a bullet, a `[[link]]` | done for names |
 | the same in a note | drawn as S1-S7, S12 | **drawn as 1.2026.8 draws it** (CR-4, `render/tiles/note.cr`; `spec/render_creole_places_spec.cr` against its SVGs). Refused by name: creole beside a tab, under `wrapWidth` or centred, a line of `=`s, a heading after a blank, strike-through, a bullet, bold italic | done for notes |
 | the same in a box title, bold throughout | drawn as S11 | **drawn as 1.2026.8 draws it** (CR-4, `render/box_title.cr`). Refused by name: bold italic (any `//`), a bullet, a rule, `\\`, and what `box_title_creole?` reads | done for box titles |

@@ -1,0 +1,5 @@
+@startuml
+skinparam maxMessageSize 60
+skinparam sequenceMessageAlign center
+A -> B : **one two three four five**
+@enduml

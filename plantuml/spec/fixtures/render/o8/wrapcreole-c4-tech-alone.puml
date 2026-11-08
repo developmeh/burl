@@ -1,0 +1,4 @@
+@startuml
+skinparam maxMessageSize 150
+A -> B : //<size:12>[JDBC]</size>//
+@enduml

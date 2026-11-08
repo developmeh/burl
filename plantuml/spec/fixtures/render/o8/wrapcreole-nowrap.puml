@@ -1,0 +1,4 @@
+@startuml
+
+A -> B : **Submits credentials to**
+@enduml

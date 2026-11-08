@@ -1,0 +1,5 @@
+@startuml
+skinparam wrapWidth 200
+skinparam maxMessageSize 150
+A -> B : **Uses**
+@enduml

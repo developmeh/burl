@@ -1,0 +1,9 @@
+@startuml
+!include <C4/C4_Sequence>
+Container_Boundary(cb, "Back end")
+Component(c1, "Controller", "Spring MVC")
+Component(c2, "Service", "Spring Bean")
+Boundary_End()
+Rel(c1, c2, "delegates to", "Java call", $index="5")
+Rel(c2, c1, "answers")
+@enduml
