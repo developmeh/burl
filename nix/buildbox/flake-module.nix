@@ -25,6 +25,14 @@
         src = inputs.kwik-e-mart;
         rev = inputs.kwik-e-mart.rev;
       };
+      # The fleet pane's reader of the box's kwike stream (plan 1272,
+      # slice 2; box-stream.sh). The pane runs it from a GC-rooted
+      # out-link of this package, never from a checkout.
+      boxStream = pkgs.writeShellApplication {
+        name = "box-stream";
+        runtimeInputs = [ pkgs.curl pkgs.gawk pkgs.jq pkgs.util-linux pkgs.coreutils ];
+        text = builtins.readFile ./box-stream.sh;
+      };
       # stat-spec.sh needs a real unix socket, which bash cannot make.
       makeSocket = pkgs.writeShellScript "make-socket" ''
         exec ${pkgs.python3}/bin/python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$1"
@@ -45,6 +53,8 @@
       # every probe faked (stat-spec.sh), including the arm with no kwike
       # daemon socket, which must fail rather than print. Needs no AWS and
       # no box.
+      packages.burl-box-stream = boxStream;
+
       checks = {
         burl-buildbox-stat = pkgs.runCommand "burl-buildbox-stat" { } ''
           bash ${./stat-spec.sh} ${./stat.sh} ${makeSocket}
@@ -82,6 +92,29 @@
             ];
           } ''
           bash ${./box-kwike-spec.sh} ${./box.sh} ${./stat.sh} ${./variables.tf} ${./kwike.yaml}
+          touch $out
+        '';
+
+        # The packaged box-stream against a real kwike daemon on loopback
+        # (box-stream-spec.sh): the cursor only on a frame's blank line,
+        # the pane's lines from `show`, a missed stat arriving once after
+        # a restart, TERM by pid ending its children, waiting with no
+        # address, and the real 60 s dead-link rule. Linux only, as above.
+        burl-buildbox-stream = pkgs.runCommand "burl-buildbox-stream"
+          {
+            nativeBuildInputs = [
+              boxStream
+              kwike
+              pkgs.curl
+              pkgs.util-linux
+              pkgs.iproute2
+              pkgs.hostname
+              pkgs.procps
+              pkgs.tzdata
+            ];
+          } ''
+          export TZDIR=${pkgs.tzdata}/share/zoneinfo
+          bash ${./box-stream-spec.sh}
           touch $out
         '';
       };
