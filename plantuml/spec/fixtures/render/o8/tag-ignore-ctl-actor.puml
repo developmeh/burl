@@ -1,0 +1,13 @@
+@startuml
+skinparam actor<<v1>>BackgroundColor #ff0000
+actor a <<v1>>
+database d <<v1>>
+queue q <<v1>>
+participant p <<v1>><<person>>
+collections c <<v1>>
+entity e <<v1>>
+boundary b2 <<v1>>
+control c2 <<v1>>
+a -> d : x
+note over a : n
+@enduml

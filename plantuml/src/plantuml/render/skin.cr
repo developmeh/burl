@@ -260,10 +260,24 @@ module PlantUML::Render
     BOX_IGNORED        = %w(borderstyle borderthickness roundcorner fontsize)
     BOX_STEREO_IGNORED = BOX_IGNORED + %w(stereotypefontcolor stereotypefontsize fontstyle)
 
+    # The four keys C4's `AddElementTag` writes under a rectangle or a
+    # person, for a tag of any name. 1.2026.8 has no rectangle or person in
+    # a sequence diagram, so they draw nothing: each set alone at a
+    # contrasting value under `<<v1>>`, early or late, and as C4's block,
+    # over a head of each kind tagged `<<v1>>`, a note and a `<<v1>>` box,
+    # the SVG byte for byte the plain one's, where
+    # `participant<<v1>>BackgroundColor` and `actor<<v1>>BackgroundColor`
+    # moved (07 T145). `C4_IGNORED`'s other rows are measured for C4's own
+    # stereotypes only.
+    C4_TAG_IGNORED = %w(backgroundcolor fontcolor stereotypefontcolor bordercolor)
+
     def self.ignored?(key : String) : Bool
       k = Skinparam.normalize(key)
       if m = /\Asequencebox(.*)<<.*>>\z/.match(k)
         return BOX_STEREO_IGNORED.includes?(m[1])
+      end
+      if (m = /\A(?:rectangle|person)(.*)<<.*>>\z/.match(k)) && C4_TAG_IGNORED.includes?(m[1])
+        return true
       end
       return true if (m = /\Asequencebox(.*)\z/.match(k)) && BOX_IGNORED.includes?(m[1])
       IGNORED.includes?(k) || C4_IGNORED.includes?(k) || k == PACKAGE_FILL
