@@ -26,9 +26,16 @@ run() {
     POWEROFF="${POWEROFF_STUB:-touch $off}" \
     SSHD_STOP="$work/sshd-stop" SSHD_START="$work/sshd-start" \
     UPTIME="$work/uptime" BUILDBOX_IDLE_MINUTES=30 \
+    KWIKE_POST="${KWIKE_POST_STUB-$work/post-stub}" KWIKE_SOCKET="${KWIKE_SOCKET_STUB:-$work/no-kwike.sock}" \
     bash -e "$idle_sh" >>"$work/log" 2>&1
 }
-fresh() { rm -rf "$state" "$off" "$sshd" "$work/builds"; }
+fresh() { rm -rf "$state" "$off" "$sshd" "$work/builds" "$work/order"; }
+# The buildbox.stopping post, stubbed: it and the power-off append to
+# $work/order, so a case can read which came first. KWIKE_POST_STUB set
+# to empty runs idle.sh's own curl post instead.
+printf '#!/bin/sh\n{ printf "post "; cat; echo; } >>"%s"\n' "$work/order" >"$work/post-stub"
+printf '#!/bin/sh\necho poweroff >>"%s"\ntouch "%s"\n' "$work/order" "$off" >"$work/poweroff-stub"
+chmod +x "$work/post-stub" "$work/poweroff-stub"
 sshd_calls() { [ -e "$sshd" ] && tr '\n' ' ' <"$sshd" | sed 's/ $//' || echo none; }
 ok() { echo "ok: $1"; }
 bad() { echo "FAIL: $1: $2"; failed=1; }
@@ -94,6 +101,82 @@ fresh; echo 0 >"$state"; echo "1799.99 5000.00" >"$work/uptime"; run "" 0 0
 expect "uptime 1799.99 s after a busy reading at 0: kept" kept 0
 echo "1800.01 5000.00" >"$work/uptime"; run "" 0 0
 expect "uptime 1800.01 s: powers off" on
+
+# buildbox.stopping (plan 1272, slice 3): posted after the final check
+# and before the power-off, only on the way down, and never in its way.
+fresh; echo $t0 >"$state"; POWEROFF_STUB="$work/poweroff-stub" run $((t0 + 1800)) 0 0
+want="post {\"type\":\"buildbox.stopping\",\"payload\":{\"idle_s\":1800,\"limit_minutes\":30,\"uptime_s\":$((t0 + 1800))}}
+poweroff"
+if [ "$(cat "$work/order" 2>/dev/null)" = "$want" ]; then ok "powering off: buildbox.stopping is posted first, with idle, limit and uptime"; else bad "the stopping post" "order was: $(cat "$work/order" 2>/dev/null)"; fi
+fresh; echo $t0 >"$state"; run $((t0 + 1800)) 0 0 0 1
+if [ ! -e "$work/order" ]; then ok "kept at the final check: nothing posted"; else bad "kept at the final check" "posted: $(cat "$work/order")"; fi
+fresh; echo $t0 >"$state"; run $((t0 + 900)) 0 0
+if [ ! -e "$work/order" ]; then ok "inside the window: nothing posted"; else bad "inside the window" "posted: $(cat "$work/order")"; fi
+fresh; echo $t0 >"$state"; KWIKE_POST_STUB=false run $((t0 + 1800)) 0 0
+expect "a post that fails: powers off anyway" on
+if tail -1 "$work/log" | grep -q 'could not post buildbox.stopping'; then ok "and says it could not post"; else bad "a failed post's message" "$(tail -1 "$work/log")"; fi
+
+# idle.sh's own post, curl to the kwike socket: to no socket it fails at
+# once and the box powers off; to a listener it sends the event as
+# kwike's POST /events takes it; to one that never answers, curl gives up
+# at 5 s and the box powers off.
+cat >"$work/listen.py" <<'EOF'
+import socket, sys, time
+path, mode, out = sys.argv[1], sys.argv[2], sys.argv[3]
+s = socket.socket(socket.AF_UNIX)
+s.bind(path)
+s.listen(1)
+c, _ = s.accept()
+data = b""
+while b"\r\n\r\n" not in data:
+    data += c.recv(4096)
+head, body = data.split(b"\r\n\r\n", 1)
+length = [int(l.split(b":")[1]) for l in head.split(b"\r\n") if l.lower().startswith(b"content-length")][0]
+while len(body) < length:
+    body += c.recv(4096)
+open(out, "wb").write(head + b"\n\n" + body)
+if mode == "ok":
+    c.sendall(b"HTTP/1.1 201 Created\r\nContent-Length: 2\r\n\r\n{}")
+else:
+    time.sleep(30)
+c.close()
+EOF
+listen() { # mode: starts the listener on $work/k.sock, waits for it
+  rm -f "$work/k.sock" "$work/req"
+  python3 "$work/listen.py" "$work/k.sock" "$1" "$work/req" &
+  listener=$!
+  for _ in $(seq 50); do [ -S "$work/k.sock" ] && return 0; sleep 0.1; done
+  return 1
+}
+fresh; echo $t0 >"$state"; t1=$SECONDS
+KWIKE_POST_STUB="" KWIKE_SOCKET_STUB="$work/absent.sock" run $((t0 + 1800)) 0 0
+took=$((SECONDS - t1))
+expect "curl to no socket: powers off anyway" on
+if [ "$took" -le 2 ]; then ok "and does not wait (${took}s)"; else bad "curl to no socket" "took ${took}s"; fi
+# The failure is reported, not swallowed: curl's own failure must reach
+# post_stopping's caller (burl-support-3's mutant s4, `curl … || true`,
+# passed every arm above).
+if tail -1 "$work/log" | grep -q 'could not post buildbox.stopping to kwike; powering off anyway'; then
+  ok "and logs that it could not post"
+else
+  bad "curl to no socket: the log" "last line: $(tail -1 "$work/log")"
+fi
+fresh; echo $t0 >"$state"; listen ok
+KWIKE_POST_STUB="" KWIKE_SOCKET_STUB="$work/k.sock" run $((t0 + 1800)) 0 0
+wait "$listener" 2>/dev/null
+expect "curl to a listener: powers off" on
+if head -1 "$work/req" | grep -q '^POST /events HTTP' && grep -qi '^content-type: *application/json' "$work/req" \
+  && [ "$(tail -1 "$work/req")" = "{\"type\":\"buildbox.stopping\",\"payload\":{\"idle_s\":1800,\"limit_minutes\":30,\"uptime_s\":$((t0 + 1800))}}" ]; then
+  ok "and posted the event as POST /events, JSON"
+else
+  bad "the posted request" "$(tr '\n' '|' <"$work/req" 2>/dev/null)"
+fi
+fresh; echo $t0 >"$state"; listen hang; t1=$SECONDS
+KWIKE_POST_STUB="" KWIKE_SOCKET_STUB="$work/k.sock" run $((t0 + 1800)) 0 0
+took=$((SECONDS - t1))
+kill "$listener" 2>/dev/null; wait "$listener" 2>/dev/null
+expect "a kwike that never answers: powers off anyway" on
+if [ "$took" -ge 4 ] && [ "$took" -le 7 ]; then ok "after curl's 5 s bound (${took}s)"; else bad "a kwike that never answers" "took ${took}s"; fi
 
 # main.tf passes the script through templatefile and a Nix string.
 # shellcheck disable=SC2016 # the dollar-brace is the literal searched for
