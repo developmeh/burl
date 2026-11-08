@@ -11,6 +11,9 @@ repo="$1"
 fetcher="$2"
 fetcher_rev="$3"
 box_nixpkgs="$4"
+# The box's kwike, as kwike-build makes it: the kwike units' PATH names
+# /var/lib/kwike-build/kwike, which this stands in for.
+box_kwike="$5"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 failed=0
@@ -132,6 +135,118 @@ if [ -n "$unit_nix" ] && [ -n "$url" ] && [ -n "$rev" ] && ! grep -q 'executing 
 else
   bad "kwike-build's fetch" "nix '$unit_nix', url '$url', rev '$rev': $(grep -E 'error|fatal|executing' "$work/fetch.err" | head -4)"
 fi
+
+# --- Every kwike unit, run as the box runs it: its own PATH, environment
+# and working directory, from the box's NixOS, under `env -i`. The box's
+# paths are moved under $work (kwikeHome, /etc, kwike-build's out-link),
+# and the store paths of files this sandbox does not have (the laptop's
+# certificate, the stat script) are replaced by local copies of the same
+# text. A program a unit runs through PATH and does not have fails here
+# as it fails on the box: `kwike watch` runs `sh -c`, and Go finds sh on
+# PATH alone, so with no bash on the stat unit's PATH every tick failed
+# with `exec: "sh": executable file not found` and posted nothing
+# (burl-coordinator, on the live box, 2026-11-08).
+nix-instantiate --store dummy:// --eval --strict --json -E "
+  let s = (import $box_nixpkgs/nixos { configuration = import $work/rendered.nix; system = \"x86_64-linux\"; }).config.systemd.services;
+      u = n: { script = s.\${n}.script; preStart = s.\${n}.preStart; env = s.\${n}.environment; wd = s.\${n}.serviceConfig.WorkingDirectory or \"\"; };
+  in { daemon = u \"kwike-daemon\"; up = u \"kwike-buildbox-up\"; stat = u \"kwike-buildbox-stat\"; fp = u \"kwike-console-fingerprint\"; }" \
+  >"$work/units.json" 2>"$work/units.err" || bad "the kwike units" "$(tail -5 "$work/units.err")"
+kh="$work/kwikehome"
+mkdir -p "$kh" "$work/etc/kwike"
+cp "$work/repo/nix/buildbox/kwike.yaml" "$work/etc/kwike/kwike.yaml"
+cp "$work/cert.pem" "$work/laptop.pem"
+{ echo "#!$(PATH=$(jq -r .stat.env.PATH "$work/units.json") command -v bash || echo /no-bash)"; cat "$work/repo/nix/buildbox/stat.sh"; } >"$work/buildbox-stat"
+chmod +x "$work/buildbox-stat"
+# The box's paths, moved here. kwike-build's first, as kwikeHome is a
+# prefix of it.
+subst() {
+  sed -e "s|/var/lib/kwike-build/kwike|$box_kwike|g" -e "s|/var/lib/kwike|$kh|g" \
+    -e "s|/nix/store/[a-z0-9]\{32\}-laptop\.pem|$work/laptop.pem|g" \
+    -e "s|/nix/store/[a-z0-9]\{32\}-buildbox-stat|$work/buildbox-stat|g"
+}
+unit() { # name field: the unit's field, moved here
+  jq -r ".$1.$2" "$work/units.json" | subst
+}
+# As systemd runs a unit's script: by an absolute bash (NixOS writes it
+# into the unit), so bash need not be on the unit's PATH; in the unit's
+# WorkingDirectory, or / when it has none; with the unit's environment
+# and nothing else.
+run_unit() { # name what [extra]
+  local cmd wd
+  cmd="$(unit "$1" "$2")${3:-}"
+  wd="$(unit "$1" wd)"
+  case $wd in "" | null) wd=/ ;; esac
+  (cd "$wd" && exec env -i HOME="$(unit "$1" env.HOME | sed 's/^null$//')" PATH="$(unit "$1" env.PATH)" \
+    XDG_CONFIG_HOME="$work/etc" KWIKE_SOCKET="$(unit "$1" env.KWIKE_SOCKET | sed 's/^null$//')" \
+    "$BASH" -e -c "$cmd")
+}
+read_events() { # type
+  curl -sS --unix-socket "$kh/.kwike/daemon.sock" "http://localhost/events?types=$1"
+}
+
+# The daemon's identity is made once and kept: its preStart, run as at
+# each start, must leave the fingerprint as it found it. The first
+# version remade any certificate not naming `buildbox`, which on EC2 was
+# every start (burl-coordinator, 2026-11-08), and this sandbox's
+# hostname is not buildbox either.
+run_unit daemon preStart >"$work/prestart1.log" 2>&1
+fp1="$(PATH="$box_kwike/bin:$PATH" kwike cert fingerprint --tls-dir "$kh/tls" 2>/dev/null)"
+run_unit daemon preStart >"$work/prestart2.log" 2>&1
+fp2="$(PATH="$box_kwike/bin:$PATH" kwike cert fingerprint --tls-dir "$kh/tls" 2>/dev/null)"
+if [ -n "$fp1" ] && [ "$fp1" = "$fp2" ] && cmp -s "$kh/tls/trusted/laptop.pem" "$work/laptop.pem"; then
+  ok "kwike-daemon's preStart, run twice as at two starts, keeps the identity ($fp1) and trusts the laptop's certificate"
+else
+  bad "kwike-daemon's preStart" "fingerprints '$fp1' then '$fp2'; $(tail -3 "$work/prestart1.log") $(tail -3 "$work/prestart2.log")"
+fi
+
+# The daemon, from its own script and PATH.
+run_unit daemon script >"$work/daemon.log" 2>&1 &
+daemon_pid=$!
+for _ in $(seq 100); do [ -S "$kh/.kwike/daemon.sock" ] && break; sleep 0.1; done
+if [ -S "$kh/.kwike/daemon.sock" ]; then
+  ok "kwike-daemon starts from its own script and PATH, its socket at <WorkingDirectory>/.kwike/daemon.sock"
+else
+  bad "kwike-daemon" "no socket at $kh/.kwike/daemon.sock: $(tail -5 "$work/daemon.log")"
+fi
+
+# `kwike watch` posts only to ./.kwike/daemon.sock, from where it runs, and
+# with no socket there prints the event and reports nothing wrong
+# (cmd/kwike/watch.go:191). So the units that post must run where the
+# daemon does, and stat.sh's socket check must name that socket.
+dwd="$(jq -r .daemon.wd "$work/units.json")"
+if [ "$(jq -r .stat.wd "$work/units.json")" = "$dwd" ] && [ "$(jq -r .up.wd "$work/units.json")" = "$dwd" ] \
+  && [ "$(jq -r .stat.env.KWIKE_SOCKET "$work/units.json")" = "$dwd/.kwike/daemon.sock" ] \
+  && ! jq -r .daemon.script "$work/units.json" | grep -q -- '--socket'; then
+  ok "the stat and up units run in the daemon's directory ($dwd), and the stat's socket is $dwd/.kwike/daemon.sock"
+else
+  bad "where the units run" "$(jq -c '{d: .daemon.wd, s: .stat.wd, u: .up.wd, sock: .stat.env.KWIKE_SOCKET}' "$work/units.json")"
+fi
+
+# buildbox.up, from its own script and PATH.
+run_unit up script >"$work/up.log" 2>&1
+if read_events buildbox.up | grep -q '"type":"buildbox.up"'; then
+  ok "kwike-buildbox-up posts buildbox.up with its own PATH"
+else
+  bad "kwike-buildbox-up" "$(tail -3 "$work/up.log")"
+fi
+
+# A buildbox.stat, from the stat unit's own script and PATH, one tick.
+run_unit stat script " --once" >"$work/stat.log" 2>&1
+if read_events buildbox.stat | grep -q '"mem_available_kb"'; then
+  ok "kwike-buildbox-stat's watch runs stat.sh with its own PATH and posts a buildbox.stat"
+else
+  bad "kwike-buildbox-stat" "nothing posted; watch said: $(tail -3 "$work/stat.log")"
+fi
+
+# The console fingerprint, from its own script and PATH.
+run_unit fp script >"$work/fp.log" 2>&1
+if grep -q 'BEGIN KWIKE CERT FINGERPRINT' "$work/fp.log" && grep -qx "$fp1" "$work/fp.log"; then
+  ok "kwike-console-fingerprint prints the identity's fingerprint between its markers"
+else
+  bad "kwike-console-fingerprint" "$(tail -4 "$work/fp.log")"
+fi
+kill "$daemon_pid" 2>/dev/null
+wait "$daemon_pid" 2>/dev/null
 
 # --- The limit refuses: random bytes do not compress, so these push the
 # sent size past 14336 however well the rest compresses.

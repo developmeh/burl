@@ -62,14 +62,6 @@ in
 
   system.stateVersion = "${state_version}";
 
-  # kwike's certificate names the host it was made on, and the laptop
-  # checks that name: it connects to `buildbox`, with the box's current
-  # address substituted (curl --resolve), because the address changes at
-  # every start and the name does not. Nothing else here reads the
-  # hostname; the laptop's `buildbox` ssh alias is its own name for the
-  # box, not this one.
-  networking.hostName = "buildbox";
-
   # The kwike daemon's mTLS port. The security group admits only the
   # laptop's address to it (main.tf), and the daemon only the laptop's
   # certificate.
@@ -183,16 +175,22 @@ ${kwike_config}
 
   # kwike keeps its store in ./.kwike, relative to where it runs, and
   # `kwike watch` posts to ./.kwike/daemon.sock, so both units run in
-  # kwikeHome. The identity is made once and kept on the disk, which a
-  # stop keeps; one made under another hostname (before this config set
-  # it) is made again, since the laptop checks the name. Until kwike-build
-  # has built kwike, this fails its start and tries again in 5 s.
+  # kwikeHome. The identity is made once, by `kwike cert init`, and kept
+  # on the disk, which a stop keeps: the laptop trusts it by fingerprint,
+  # so it must not change. Its certificate names whatever hostname the
+  # box has when it is made, which on EC2 is the instance's internal name
+  # (the image sets it from the metadata at every boot); the laptop reads
+  # the name off the certificate it trusts rather than assuming one
+  # (box.sh, box-stream.sh). An earlier version remade any certificate
+  # that did not name `buildbox`, which on this image was every start
+  # (burl-coordinator, on the live box, 2026-11-08). Until kwike-build has
+  # built kwike, this fails its start and tries again in 5 s.
   systemd.services.kwike-daemon = {
     description = "kwike daemon: the box's events, over mTLS on port ${kwike_port}";
     wantedBy = [ "multi-user.target" ];
     wants = [ "kwike-build.service" ];
     after = [ "network.target" "kwike-build.service" ];
-    path = [ kwike pkgs.coreutils pkgs.gnugrep pkgs.openssl ];
+    path = [ kwike pkgs.coreutils ];
     environment = {
       HOME = kwikeHome;
       XDG_CONFIG_HOME = "/etc";
@@ -208,9 +206,6 @@ ${kwike_config}
     };
     preStart = ''
       [ -x $${kwike}/bin/kwike ] || { echo "kwike-daemon: kwike is not built yet (kwike-build.service)" >&2; exit 1; }
-      if [ -f $${tlsDir}/cert.pem ] && ! openssl x509 -noout -ext subjectAltName -in $${tlsDir}/cert.pem | grep -q 'DNS:buildbox'; then
-        rm -f $${tlsDir}/cert.pem $${tlsDir}/key.pem
-      fi
       kwike cert init --tls-dir $${tlsDir}
       install -m 644 $${laptopCert} $${tlsDir}/trusted/laptop.pem
     '';
@@ -288,7 +283,17 @@ ${kwike_config}
     after = [ "kwike-daemon.service" ];
     partOf = [ "kwike-daemon.service" ];
     unitConfig.StartLimitIntervalSec = 0;
-    path = [ kwike pkgs.coreutils pkgs.gawk pkgs.procps ];
+    # bash: `kwike watch` runs its command as `sh -c <command>`, and Go
+    # finds `sh` on PATH alone, never /bin/sh. Without it every tick
+    # logged `exec: "sh": executable file not found in $PATH` and posted
+    # nothing (burl-coordinator, on the live box, 2026-11-08). kwike's
+    # exec sites at 080e8d1 (burl-support-3): cmd/kwike/watch.go:161
+    # `sh -c` (this unit), internal/watch/watch.go:26 `bash -c`, and
+    # `git rev-parse` in consume.go:242 and consume_generate.go:390. A unit
+    # that runs `kwike consume` needs git too. gawk and procps: stat.sh's
+    # awk and ps. checks.burl-buildbox-userdata runs this unit's command
+    # with this unit's PATH.
+    path = [ kwike pkgs.bash pkgs.coreutils pkgs.gawk pkgs.procps ];
     environment = {
       HOME = kwikeHome;
       XDG_CONFIG_HOME = "/etc";

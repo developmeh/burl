@@ -62,17 +62,31 @@ user=nixbuilder
 # kwike (plan 1272): the box's kwike daemon serves its events over mTLS on
 # kwike_port (variables.tf's kwike_port; box-kwike-spec.sh holds the two
 # equal). This machine's identity is in kwike_tls, and the box's
-# certificate, once trusted, is trusted/buildbox.pem there. The
-# certificate names the box `buildbox`, its hostname, and a reader
-# reaches it under that name with the box's address substituted:
+# certificate, once trusted, is trusted/buildbox.pem there (`buildbox`
+# is only the name it is trusted under). The certificate names the
+# hostname the box had when it made it: on EC2 the instance's internal
+# name (ip-172-31-…compute.internal), never an address the laptop can
+# reach, and not `buildbox`, whatever the configuration says (measured on
+# the live box, 2026-11-08). So a reader takes the name off the trusted
+# certificate (kwike_peer_name) and gives curl the box's address for it:
 #
-#   curl --resolve buildbox:18472:$(cat ~/.ssh/buildbox.addr) \
+#   n=$(openssl x509 -noout -ext subjectAltName -in ~/.kwike/tls/trusted/buildbox.pem \
+#         | grep -o 'DNS:[^,]*' | sed 's/^DNS://' | grep -vx localhost | head -1)
+#   curl --resolve $n:18472:$(cat ~/.ssh/buildbox.addr) \
 #     --cert ~/.kwike/tls/cert.pem --key ~/.kwike/tls/key.pem \
 #     --cacert ~/.kwike/tls/trusted/buildbox.pem \
-#     'https://buildbox:18472/events?types=buildbox.stat'
+#     "https://$n:18472/events?types=buildbox.stat"
 kwike_tls="$HOME/.kwike/tls"
 kwike_name=buildbox
 kwike_port=18472
+
+# The name a client must use for the box: the first DNS name the trusted
+# certificate carries that is not localhost. Empty when nothing is
+# trusted.
+kwike_peer_name() {
+  { openssl x509 -noout -ext subjectAltName -in "$kwike_tls/trusted/$kwike_name.pem" 2>/dev/null || true; } \
+    | { grep -o 'DNS:[^,]*' || true; } | sed 's/^DNS://' | { grep -vx localhost || true; } | head -1
+}
 # How many times, 10 s apart, `up` looks for the box's kwike certificate
 # once SSH answers. The daemon starts with the rest of the box's
 # services, so it is usually there at the first look.
@@ -486,7 +500,7 @@ console_kwike_fingerprint() {
 # ours, so no client certificate is needed to read it. Empty when nothing
 # answers.
 served_kwike_cert() { # address
-  { timeout 10 openssl s_client -connect "$1:$kwike_port" -servername "$kwike_name" </dev/null 2>/dev/null || true; } \
+  { timeout 10 openssl s_client -connect "$1:$kwike_port" </dev/null 2>/dev/null || true; } \
     | { openssl x509 2>/dev/null || true; }
 }
 
@@ -549,7 +563,7 @@ trust_kwike() { # address, instance id
           echo "box: kwike: WARNING: \`kwike cert trust\` failed for the box's certificate $fp (it matches the console); nothing is trusted." >&2
           return 1
         fi
-        echo "box: kwike: trusted the box's certificate $fp, matched against its console"
+        echo "box: kwike: trusted the box's certificate $fp, matched against its console; it names the box $(kwike_peer_name)"
         return 0
       fi
     fi

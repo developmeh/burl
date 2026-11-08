@@ -3,10 +3,10 @@
 # newest buildbox.stat in a file, so the fleet pane can show the box
 # without opening ssh (plan 1272, slice 2). Packaged as
 # packages.burl-box-stream: writeShellApplication supplies the shebang,
-# `set -o errexit -o nounset -o pipefail`, and curl, gawk, jq, flock and
-# coreutils on PATH. The pane runs it from a GC-rooted out-link, never
-# from a checkout, so a merge cannot rewrite it under a running reader
-# (burl-coordinator).
+# `set -o errexit -o nounset -o pipefail`, and curl, gawk, jq, flock,
+# openssl, grep, sed and coreutils on PATH. The pane runs it from a
+# GC-rooted out-link, never from a checkout, so a merge cannot rewrite it
+# under a running reader (burl-coordinator).
 #
 #   box-stream                 hold the stream until killed
 #   box-stream show            print the pane's lines for the box, from
@@ -35,8 +35,11 @@
 #     laptop's half-open connection would otherwise hang it for good.
 #
 # The address is read again before every connect: it changes whenever
-# the box starts. The box's certificate names it `buildbox` (box.sh says
-# why), so curl is told that name's address with --resolve.
+# the box starts. So is the box's name, off the certificate trusted for
+# it: the first DNS name in it that is not localhost, which on EC2 is the
+# instance's internal hostname, never `buildbox` (box.sh says more). curl
+# is told the address for that name with --resolve, and checks the
+# certificate against it.
 #
 # Inputs, all with defaults: BOX_STREAM_DIR
 # (~/.cache/claude-buildbox-watch/stream), BOX_KWIKE_TLS (~/.kwike/tls),
@@ -238,13 +241,20 @@ while true; do
     cursor="$(recent_cursor)"
     log "no cursor; asking for the events after $cursor (90 s ago)"
   fi
-  log "connecting to buildbox:$port at $addr, after $cursor"
+  name="$({ openssl x509 -noout -ext subjectAltName -in "$tls/trusted/buildbox.pem" 2>/dev/null || true; } \
+    | { grep -o 'DNS:[^,]*' || true; } | sed 's/^DNS://' | { grep -vx localhost || true; } | head -1)"
+  if [ -z "$name" ]; then
+    log "waiting: the trusted certificate $tls/trusted/buildbox.pem names no host"
+    nap "$wait_missing"
+    continue
+  fi
+  log "connecting to $name:$port at $addr, after $cursor"
   frames "$dir" <"$fifo" >>"$trace" &
   frames_pid=$!
-  curl -sS -N --resolve "buildbox:$port:$addr" \
+  curl -sS -N --resolve "$name:$port:$addr" \
     --cert "$tls/cert.pem" --key "$tls/key.pem" --cacert "$tls/trusted/buildbox.pem" \
     --connect-timeout 10 --speed-limit 1 --speed-time "$dead_after" \
-    -H "Last-Event-ID: $cursor" "https://buildbox:$port/events/stream?types=buildbox.*" \
+    -H "Last-Event-ID: $cursor" "https://$name:$port/events/stream?types=buildbox.*" \
     >"$fifo" 2>>"$dir/reader.log" &
   curl_pid=$!
   rc=0

@@ -11,8 +11,10 @@
 # It runs itself again inside a user, network and UTS namespace of its
 # own: the network holds only loopback, so the daemon (and its bootstrap
 # listener, which binds every interface) is reachable from nowhere else,
-# and the hostname is `buildbox`, so the "box" identity `kwike cert init`
-# makes names the box as the real one does. aws is a shell function that
+# and the hostname is an EC2 internal name, as the real box's is (not
+# `buildbox`: the configuration once set that, and the image overrides it
+# at runtime, so the certificate never carried it; measured on the live
+# box, 2026-11-08). A harness named `buildbox` hid that. aws is a shell function that
 # prints a console; ssh, tofu, systemctl and poweroff are never reached.
 # Every TLS directory is under a temp dir. Exits 1 if any case goes
 # wrong, naming it.
@@ -29,7 +31,8 @@ stat_sh="$(readlink -f "$2")"
 variables_tf="$(readlink -f "$3")"
 kwike_yaml="$(readlink -f "$4")"
 ip link set lo up
-hostname buildbox
+box_host=ip-172-31-10-5.us-east-2.compute.internal
+hostname "$box_host"
 
 work="$(mktemp -d)"
 failed=0
@@ -101,10 +104,11 @@ mkdir -p "$box"
 kwike cert init --tls-dir "$box/tls" >/dev/null
 install -m 644 "$kwike_tls/cert.pem" "$box/tls/trusted/laptop.pem"
 box_fp="$(kwike cert fingerprint --tls-dir "$box/tls")"
-if openssl x509 -noout -ext subjectAltName -in "$box/tls/cert.pem" | grep -q 'DNS:buildbox'; then
-  ok "the box's certificate names buildbox"
+sans="$(openssl x509 -noout -ext subjectAltName -in "$box/tls/cert.pem")"
+if [[ $sans == *"DNS:$box_host"* ]] && [[ $sans != *"DNS:buildbox"* ]]; then
+  ok "the box's certificate names its hostname, $box_host, and not buildbox"
 else
-  bad "the box's certificate" "no DNS:buildbox in $(openssl x509 -noout -ext subjectAltName -in "$box/tls/cert.pem")"
+  bad "the box's certificate" "SANs: $sans"
 fi
 # The box's config, where its units find it (XDG_CONFIG_HOME/kwike).
 mkdir -p "$work/xdg/kwike"
@@ -219,13 +223,30 @@ else
   bad "the console's certificate" "rc $rc, output: $out"
 fi
 
-# --- The AC's read: the laptop's certificate, the box's as the CA, the
-# name buildbox at the box's address. Then the controls.
-stat_url="https://buildbox:$kwike_port/events?types=buildbox.stat"
+# --- The AC's read: the laptop's certificate, the box's as the CA, and
+# the name the trusted certificate carries, at the box's address. Then
+# the controls.
+peer="$(kwike_peer_name)"
+if [ "$peer" = "$box_host" ]; then
+  ok "the name taken from the trusted certificate is the box's hostname, $peer"
+else
+  bad "kwike_peer_name" "read '$peer', the box is $box_host"
+fi
+stat_url="https://$peer:$kwike_port/events?types=buildbox.stat"
 read_box() { # extra curl arguments
   curl -sS --max-time 10 -o "$work/read.out" -w '%{http_code}' \
-    --resolve "buildbox:$kwike_port:$box_addr" --cacert "$trusted" "$@" "$stat_url" 2>"$work/read.err"
+    --resolve "$peer:$kwike_port:$box_addr" --cacert "$trusted" "$@" "$stat_url" 2>"$work/read.err"
 }
+# The name this lane first assumed, `buildbox`, is refused: what the live
+# box did (curl 60, no alternative certificate subject name matches).
+code="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' --resolve "buildbox:$kwike_port:$box_addr" \
+  --cacert "$trusted" --cert "$kwike_tls/cert.pem" --key "$kwike_tls/key.pem" \
+  "https://buildbox:$kwike_port/events?types=buildbox.stat" 2>"$work/read.err")"
+if [ "$code" != 200 ] && grep -qi 'subject name\|certificate' "$work/read.err"; then
+  ok "the name buildbox, which the certificate does not carry, fails verification"
+else
+  bad "the name buildbox" "HTTP $code: $(cat "$work/read.err")"
+fi
 code="$(read_box --cert "$kwike_tls/cert.pem" --key "$kwike_tls/key.pem")"
 if [ "$code" = 200 ]; then
   ok "the trusted laptop reads /events?types=buildbox.stat: HTTP $code"
@@ -251,7 +272,7 @@ code="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' --cacert "$trusted
   --cert "$kwike_tls/cert.pem" --key "$kwike_tls/key.pem" \
   "https://$box_addr:$kwike_port/events?types=buildbox.stat" 2>"$work/read.err")"
 if [ "$code" != 200 ] && grep -qiE 'certificate|SSL' "$work/read.err"; then
-  ok "the box by address alone fails verification: why readers use the name buildbox"
+  ok "the box by address alone fails verification: why readers use a name"
 else
   bad "the box by address alone" "HTTP $code: $(cat "$work/read.err")"
 fi
@@ -301,7 +322,7 @@ fi
 
 # --- down, or a new box: untrusted; the read that worked is now refused.
 out="$(untrust_kwike)"
-code="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' --resolve "buildbox:$kwike_port:$box_addr" \
+code="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' --resolve "$peer:$kwike_port:$box_addr" \
   --cert "$kwike_tls/cert.pem" --key "$kwike_tls/key.pem" --capath "$kwike_tls/trusted" "$stat_url" 2>/dev/null)"
 if [ ! -e "$trusted" ] && [[ $out == *"no longer trusting"* ]] && [ "$code" != 200 ]; then
   ok "untrust removes the box's certificate, and the read is refused after"
