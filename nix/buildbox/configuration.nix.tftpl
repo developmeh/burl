@@ -7,11 +7,73 @@
 # after the URL's last segment, and amazon-init's NIX_PATH, which looks
 # for channels/nixos, finds nothing (box console, 2026-11-07).
 ### ${channel} nixos
-{ modulesPath, pkgs, ... }:
+{ config, modulesPath, pkgs, ... }:
+let
+  # kwike, from the kwik-e-mart revision burl's flake.lock pins
+  # (nix/buildbox/kwike.nix, put in by main.tf), is built by the
+  # kwike-build service after boot, never while this file is evaluated.
+  # Evaluating it here would fetch kwik-e-mart from git.sr.ht as part of
+  # the whole system: with sr.ht down at a new box's first boot,
+  # amazon-init's rebuild would fail and the box would never become a
+  # builder (burl-support-3). In the service, the same failure stops
+  # kwike alone, and the service tries again every minute.
+  kwikeExpr = pkgs.writeText "kwike-build.nix" ''
+    let pkgs = import $${pkgs.path} { };
+    in pkgs.callPackage (${kwike_nix}) {
+      src = builtins.fetchGit {
+        url = "${kwike_url}";
+        rev = "${kwike_rev}";
+      };
+      rev = "${kwike_rev}";
+    }
+  '';
+  # The service's out-link: a GC root, and where every kwike unit finds
+  # the binary. Until the first build lands it does not exist, and the
+  # units that need it wait (each retries on its own).
+  kwike = "/var/lib/kwike-build/kwike";
+
+  # The laptop's kwike client certificate, the one client this box's kwike
+  # daemon accepts. Its certificate only: the key never leaves the laptop.
+  laptopCert = pkgs.writeText "laptop.pem" ''
+${client_cert}
+  '';
+
+  # One buildbox.stat (nix/buildbox/stat.sh).
+  statScript = pkgs.writeShellScript "buildbox-stat" ''
+${stat_script}
+  '';
+
+  # kwike-buildbox-stat's start condition: the daemon's socket, within
+  # 60 s. It runs in kwikeHome, the unit's working directory.
+  waitForSocket = pkgs.writeShellScript "kwike-wait-for-socket" ''
+    for _ in $(seq 60); do
+      [ -S .kwike/daemon.sock ] && exit 0
+      sleep 1
+    done
+    echo "kwike-buildbox-stat: no .kwike/daemon.sock in $(pwd) after 60 s" >&2
+    exit 1
+  '';
+
+  kwikeHome = "/var/lib/kwike";
+  tlsDir = "/var/lib/kwike/tls";
+in
 {
   imports = [ "$${modulesPath}/virtualisation/amazon-image.nix" ];
 
   system.stateVersion = "${state_version}";
+
+  # kwike's certificate names the host it was made on, and the laptop
+  # checks that name: it connects to `buildbox`, with the box's current
+  # address substituted (curl --resolve), because the address changes at
+  # every start and the name does not. Nothing else here reads the
+  # hostname; the laptop's `buildbox` ssh alias is its own name for the
+  # box, not this one.
+  networking.hostName = "buildbox";
+
+  # The kwike daemon's mTLS port. The security group admits only the
+  # laptop's address to it (main.tf), and the daemon only the laptop's
+  # certificate.
+  networking.firewall.allowedTCPPorts = [ ${kwike_port} ];
 
   # This machine's nix-daemon logs in as nixbuilder. Being trusted lets it
   # send store paths without signatures.
@@ -72,5 +134,139 @@ ${idle_script}
       OnBootSec = "1min";
       OnUnitActiveSec = "1min";
     };
+  };
+
+  # The box reports itself over kwike (plan 1272): the laptop holds an SSE
+  # stream from this daemon over mTLS instead of opening ssh, so watching
+  # the box no longer keeps it awake (idle.sh counts only port 22).
+  users.users.kwike = {
+    isSystemUser = true;
+    group = "kwike";
+    home = kwikeHome;
+  };
+  users.groups.kwike = { };
+
+  # nix/buildbox/kwike.yaml: mDNS discovery off. Both units read it
+  # through XDG_CONFIG_HOME.
+  environment.etc."kwike/kwike.yaml".text = ''
+${kwike_config}
+  '';
+
+  # Builds kwike (kwikeExpr, above) into its out-link. No kwike unit
+  # blocks a rebuild: amazon-init's `nixos-rebuild switch` waits for the
+  # start jobs of the units it starts, so a oneshot here would hold the
+  # box's first boot for a build or a fetch, and forever for one that
+  # cannot finish. Each is Type=simple and retries on its own instead,
+  # without a start limit, so sr.ht being down for an hour costs kwike an
+  # hour and the builder nothing.
+  systemd.services.kwike-build = {
+    description = "Build kwike from the kwik-e-mart revision burl pins";
+    wantedBy = [ "multi-user.target" ];
+    wants = [ "network-online.target" ];
+    after = [ "network-online.target" ];
+    path = [ config.nix.package ];
+    environment.HOME = "/var/lib/kwike-build";
+    unitConfig.StartLimitIntervalSec = 0;
+    serviceConfig = {
+      StateDirectory = "kwike-build";
+      Restart = "on-failure";
+      RestartSec = 60;
+    };
+    script = "exec nix-build $${kwikeExpr} --out-link $${kwike}";
+  };
+
+  # kwike keeps its store in ./.kwike, relative to where it runs, and
+  # `kwike watch` posts to ./.kwike/daemon.sock, so both units run in
+  # kwikeHome. The identity is made once and kept on the disk, which a
+  # stop keeps; one made under another hostname (before this config set
+  # it) is made again, since the laptop checks the name. Until kwike-build
+  # has built kwike, this fails its start and tries again in 5 s.
+  systemd.services.kwike-daemon = {
+    description = "kwike daemon: the box's events, over mTLS on port ${kwike_port}";
+    wantedBy = [ "multi-user.target" ];
+    wants = [ "kwike-build.service" ];
+    after = [ "network.target" "kwike-build.service" ];
+    path = [ kwike pkgs.coreutils pkgs.gnugrep pkgs.openssl ];
+    environment = {
+      HOME = kwikeHome;
+      XDG_CONFIG_HOME = "/etc";
+    };
+    unitConfig.StartLimitIntervalSec = 0;
+    serviceConfig = {
+      User = "kwike";
+      Group = "kwike";
+      StateDirectory = "kwike";
+      WorkingDirectory = kwikeHome;
+      Restart = "always";
+      RestartSec = 5;
+    };
+    preStart = ''
+      [ -x $${kwike}/bin/kwike ] || { echo "kwike-daemon: kwike is not built yet (kwike-build.service)" >&2; exit 1; }
+      if [ -f $${tlsDir}/cert.pem ] && ! openssl x509 -noout -ext subjectAltName -in $${tlsDir}/cert.pem | grep -q 'DNS:buildbox'; then
+        rm -f $${tlsDir}/cert.pem $${tlsDir}/key.pem
+      fi
+      kwike cert init --tls-dir $${tlsDir}
+      install -m 644 $${laptopCert} $${tlsDir}/trusted/laptop.pem
+    '';
+    script = "exec kwike daemon --tls-dir $${tlsDir} --tls-addr :${kwike_port}";
+  };
+
+  # The certificate's fingerprint on the console, which the laptop reads
+  # over the AWS API rather than the network: box.sh trusts the
+  # certificate the daemon serves only when its fingerprint matches this
+  # one, as it does for the ssh host key. Printed at every boot, once the
+  # daemon has made the certificate: it waits for the file, not for the
+  # daemon's start job, which can fail and retry.
+  systemd.services.kwike-console-fingerprint = {
+    description = "Print the kwike certificate's fingerprint on the console";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "kwike-daemon.service" ];
+    path = [ kwike pkgs.coreutils ];
+    unitConfig.StartLimitIntervalSec = 0;
+    serviceConfig = {
+      StandardOutput = "journal+console";
+      Restart = "on-failure";
+      RestartSec = 10;
+    };
+    script = ''
+      until [ -s $${tlsDir}/cert.pem ] && [ -x $${kwike}/bin/kwike ]; do sleep 5; done
+      echo "-----BEGIN KWIKE CERT FINGERPRINT-----"
+      kwike cert fingerprint --tls-dir $${tlsDir}
+      echo "-----END KWIKE CERT FINGERPRINT-----"
+    '';
+  };
+
+  # A buildbox.stat every 30 s. With no daemon socket, `kwike watch`
+  # prints its event to stdout and carries on, which would read as a box
+  # that reports and a stream that stays empty. So the unit does not start
+  # until the socket is there (it gives up after 60 s and is retried), and
+  # stat.sh fails each tick the socket is missing, which `kwike watch`
+  # logs as a poll error and stores nothing. That log line does not say
+  # why (kwike keeps the command's stderr), and the start condition's
+  # does. It wants the daemon rather than requiring it: a required unit
+  # whose start fails fails this one's start for good, where the start
+  # condition retries.
+  systemd.services.kwike-buildbox-stat = {
+    description = "Post a buildbox.stat to kwike every 30 s";
+    wantedBy = [ "multi-user.target" ];
+    wants = [ "kwike-daemon.service" ];
+    after = [ "kwike-daemon.service" ];
+    partOf = [ "kwike-daemon.service" ];
+    unitConfig.StartLimitIntervalSec = 0;
+    path = [ kwike pkgs.coreutils pkgs.gawk pkgs.procps ];
+    environment = {
+      HOME = kwikeHome;
+      XDG_CONFIG_HOME = "/etc";
+      KWIKE_SOCKET = "$${kwikeHome}/.kwike/daemon.sock";
+    };
+    serviceConfig = {
+      User = "kwike";
+      Group = "kwike";
+      WorkingDirectory = kwikeHome;
+      Restart = "always";
+      RestartSec = 10;
+      ExecStartPre = "$${waitForSocket}";
+    };
+    script = "exec kwike watch $${statScript} --type buildbox.stat --interval 30s";
   };
 }
