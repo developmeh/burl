@@ -35,6 +35,9 @@ tfvars="$state_dir/terraform.tfvars"
 # made with the defaults); what such an update does to an instant
 # fleet's instance has not been measured.
 types_file="$state_dir/instance_types"
+# The first time and the latest error of a run of unread states during an
+# SSH wait (read_state_while_waiting), kept for the deadline's message.
+unread_file="$state_dir/ssh-wait-unread"
 types=()
 type_vars=()
 
@@ -77,7 +80,10 @@ ssh_cidr() {
 apply() { # running, then any extra tofu arguments
   local running="$1"
   shift
-  applied_cidr="$(ssh_cidr)"
+  # Read once per run. apply_up calls this inside a pipeline, a subshell,
+  # so it reads the address first and this only reuses it; set here, it
+  # would be lost to every message after.
+  [ -n "$applied_cidr" ] || applied_cidr="$(ssh_cidr)"
   tofu apply -input=false -auto-approve -var-file="$tfvars" -var "ssh_cidr=$applied_cidr" -var "running=$running" "${type_vars[@]}" "$@"
 }
 applied_cidr=""
@@ -123,6 +129,7 @@ fleet_errors() {
 apply_up() { # [-replace=...]: replace from the first apply, not only on a retry
   local waited=0 pause replace=("$@") log
   log="$(mktemp)"
+  applied_cidr="$(ssh_cidr)"
   for pause in 20 30 40 50 40 0; do
     # Tested in the `if`: under `set -e`, a failing pipeline on its own
     # line exits the script before the retry is reached.
@@ -216,7 +223,7 @@ wait_for_ssh() { # address, how it got here
       echo "builder up at $1, ${SECONDS}s after \`box up\` started ($2)"
       exit 0
     fi
-    s="$(instance_state)" || { echo "box: could not read the box's state ($s); still waiting for SSH"; s=unknown; }
+    s="$(read_state_while_waiting)"
     case $s in
       running | pending | unknown) ;;
       stopped | stopping) rerun_up "the box went $s while this waited for SSH" ;;
@@ -224,7 +231,36 @@ wait_for_ssh() { # address, how it got here
     esac
     sleep 5
   done
-  die "$user did not accept SSH at $1 within 5 minutes of the start, with SSH open to $applied_cidr and the host key in $known_hosts"
+  die "$user did not accept SSH at $1 within 5 minutes ($2), with SSH open to $applied_cidr and the host key in $known_hosts$(unread_note)"
+}
+
+# The box's state, read while waiting for SSH: an unread state means wait
+# on (`unknown`), and the first time it went unread and the latest error
+# are kept for the deadline's message, which would otherwise blame SSH for
+# what was, say, an expired token (burl-support-3: 5 and 15 minutes of
+# it, the cause only in the per-try lines). A good read clears them. It
+# runs in a subshell, so what it keeps is in files beside the state.
+read_state_while_waiting() {
+  local s
+  if s="$(instance_state)"; then
+    rm -f "$unread_file"
+    echo "$s"
+    return 0
+  fi
+  echo "box: could not read the box's state ($s); still waiting for SSH" >&2
+  if [ -s "$unread_file" ]; then
+    printf '%s\n%s\n' "$(head -1 "$unread_file")" "$s" > "$unread_file.tmp"
+  else
+    printf '%s\n%s\n' "$(date -u +%H:%M:%SZ)" "$s" > "$unread_file.tmp"
+  fi
+  mv "$unread_file.tmp" "$unread_file"
+  echo unknown
+}
+
+# The deadline message's note on an unread state, when there is one.
+unread_note() {
+  [ -s "$unread_file" ] || return 0
+  printf ' (the box'"'"'s state could not be read since %s: %s)' "$(head -1 "$unread_file")" "$(sed -n 2p "$unread_file")"
 }
 
 # Runs `up` again from the top, at most once, for a box whose state
@@ -312,6 +348,7 @@ case "${1:-}" in
   up)
     shift
     up_args=("$@")
+    rm -f "$unread_file"
     init
     state="$(instance_state)" || die "could not read the state of $(instance_id), so nothing was changed: $state"
     # A box the state names but AWS has terminated (or no longer knows) is
@@ -407,7 +444,7 @@ case "${1:-}" in
       fi
       # The state is read again each time round: a box that stops while
       # this waits is started, not waited on for the whole 15 minutes.
-      s="$(instance_state)" || { echo "box: could not read the box's state ($s); still waiting for SSH"; s=unknown; }
+      s="$(read_state_while_waiting)"
       case $s in
         running | pending | unknown) ;;
         stopped | stopping) rerun_up "the box went $s while this waited for SSH" ;;
@@ -415,7 +452,7 @@ case "${1:-}" in
       esac
       sleep 10
     done
-    die "$user did not accept SSH within 15 minutes (console fingerprint: ${fp:-none yet}; SSH open to $applied_cidr)"
+    die "$user did not accept SSH within 15 minutes of the launch (console fingerprint: ${fp:-none yet}; SSH open to $applied_cidr)$(unread_note)"
     ;;
   down)
     init
