@@ -2906,9 +2906,12 @@ module Burl
     #
     # `now` is the instant every cutoff counts back from, as an SQLite
     # time value; production leaves it as SQLite's own `'now'`. Each
-    # cutoff is strict, so a checkpoint written in the prune's own
-    # millisecond is not yet older than 0 hours. A spec that needs
-    # "older" to hold passes a later instant (plan 281).
+    # cutoff is inclusive (`<=`), so 0 hours means every checkpoint up to
+    # this instant, one written in the prune's own millisecond included.
+    # It was strict until Paul ruled #381 (plan 281, 2026-11-07: "Fix the
+    # rule: < becomes <="). A strict bound kept that checkpoint, and every
+    # spec asking for "keep none" passed on a slow disk and failed on a
+    # fast one. `#retirable_checkpoints` counts with the same bound.
     def prune_checkpoints!(dense_hours : Int32, daily_keep_days : Int32,
                            monthly_keep_days : Int32, now : String = "now") : Int64
       # One window over all three passes, not three: the order below is
@@ -2925,35 +2928,35 @@ module Burl
       dropped = @db.exec(<<-SQL, now, dense_hours).rows_affected
         DELETE FROM merkle_roots
         WHERE kind = 'checkpoint'
-          AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', :now, '-' || :hours || ' hours')
+          AND created_at <= strftime('%Y-%m-%dT%H:%M:%fZ', :now, '-' || :hours || ' hours')
           AND name NOT IN (
             SELECT name FROM (
               SELECT name, ROW_NUMBER() OVER (
                        PARTITION BY date(created_at) ORDER BY created_at DESC, name DESC) rn
               FROM merkle_roots
               WHERE kind = 'checkpoint'
-                AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', :now, '-' || :hours || ' hours')
+                AND created_at <= strftime('%Y-%m-%dT%H:%M:%fZ', :now, '-' || :hours || ' hours')
             ) WHERE rn = 1
           )
         SQL
       dropped += @db.exec(<<-SQL, now, daily_keep_days).rows_affected
         DELETE FROM merkle_roots
         WHERE kind = 'checkpoint'
-          AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', :now, '-' || :days || ' days')
+          AND created_at <= strftime('%Y-%m-%dT%H:%M:%fZ', :now, '-' || :days || ' days')
           AND name NOT IN (
             SELECT name FROM (
               SELECT name, ROW_NUMBER() OVER (
                        PARTITION BY strftime('%Y-%m', created_at) ORDER BY created_at DESC, name DESC) rn
               FROM merkle_roots
               WHERE kind = 'checkpoint'
-                AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', :now, '-' || :days || ' days')
+                AND created_at <= strftime('%Y-%m-%dT%H:%M:%fZ', :now, '-' || :days || ' days')
             ) WHERE rn = 1
           )
         SQL
       dropped += @db.exec(<<-SQL, now, monthly_keep_days).rows_affected
         DELETE FROM merkle_roots
         WHERE kind = 'checkpoint'
-          AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', :now, '-' || :days || ' days')
+          AND created_at <= strftime('%Y-%m-%dT%H:%M:%fZ', :now, '-' || :days || ' days')
         SQL
       dropped
     end
@@ -3010,8 +3013,13 @@ module Burl
     # Only a lower bound of *zero* would be a bug here, and the shape
     # rules it out: a nonzero pass contributes a positive term and no
     # term is ever negative.
+    #
+    # `now` is the instant the cutoffs count back from, as it is for
+    # `#prune_checkpoints!`, with the same inclusive bound; production
+    # leaves it as SQLite's own `'now'`. A spec pins it to put a checkpoint
+    # exactly on a cutoff.
     def retirable_checkpoints(dense_hours : Int32, daily_keep_days : Int32,
-                              monthly_keep_days : Int32) : Int64
+                              monthly_keep_days : Int32, now : String = "now") : Int64
       # A `.burl` older than the schema that introduced `merkle_roots`
       # has no checkpoints to tier, and `Database#save` is one of the
       # things that runs *before* `Migrate.run` has given it the table --
@@ -3023,21 +3031,21 @@ module Burl
                         "SELECT COUNT(*) FROM sqlite_master " \
                         "WHERE type = 'table' AND name = 'merkle_roots'"
                       ).as(Int64).zero?
-      @db.query_one(<<-SQL, dense_hours, daily_keep_days, monthly_keep_days, as: Int64)
+      @db.query_one(<<-SQL, now, dense_hours, daily_keep_days, monthly_keep_days, as: Int64)
         SELECT
           (SELECT COUNT(*) - COUNT(DISTINCT date(created_at))
              FROM merkle_roots
             WHERE kind = 'checkpoint'
-              AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || :hours || ' hours'))
+              AND created_at <= strftime('%Y-%m-%dT%H:%M:%fZ', :now, '-' || :hours || ' hours'))
         + (SELECT COUNT(DISTINCT date(created_at))
                 - COUNT(DISTINCT strftime('%Y-%m', created_at))
              FROM merkle_roots
             WHERE kind = 'checkpoint'
-              AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || :days || ' days'))
+              AND created_at <= strftime('%Y-%m-%dT%H:%M:%fZ', :now, '-' || :days || ' days'))
         + (SELECT COUNT(DISTINCT strftime('%Y-%m', created_at))
              FROM merkle_roots
             WHERE kind = 'checkpoint'
-              AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || :ceiling || ' days'))
+              AND created_at <= strftime('%Y-%m-%dT%H:%M:%fZ', :now, '-' || :ceiling || ' days'))
         SQL
     end
 

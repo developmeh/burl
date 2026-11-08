@@ -65,6 +65,28 @@ end
 # what turns a string back into the list the note hashes. One block per
 # line -- `Burl::Blocks.split`'s rule -- so a spec that writes "a\nb" is
 # writing two blocks and saying so.
+# The instant the cutoff examples count back from (#381, plan 281).
+private CUTOFF_NOW = "2024-03-12T12:00:00.000Z"
+
+# One checkpoint per time in `times`, written in order on a fresh note and
+# then dated, with every other checkpoint removed first.
+private def with_dated_checkpoints(times : Array(String), &)
+  with_test_db do |db|
+    notes = Burl::Notes.new(db.db)
+    db.db.exec("DELETE FROM merkle_roots WHERE kind = 'checkpoint'")
+    note = notes.create(nil, "Root", body: "v0")
+    (times.size - 1).times { |i| notes.set_body(note.id, "v#{i + 1}") }
+    names = db.db.query_all("SELECT name FROM merkle_roots WHERE kind = 'checkpoint' ORDER BY rowid", as: String)
+    names.size.should eq(times.size)
+    names.zip(times) { |name, at| db.db.exec("UPDATE merkle_roots SET created_at = ? WHERE name = ?", at, name) }
+    yield db, notes
+  end
+end
+
+private def checkpoint_dates(notes : Burl::Notes) : Array(String)
+  notes.merkle.roots("checkpoint").map(&.created_at).sort
+end
+
 private def block_hashes(body : String) : Array(String)
   Burl::Blocks.split(body).map_with_index do |text, i|
     Burl::Merkle.digest(Burl::Merkle.serialize_block("block-#{i}", text, nil))
@@ -827,10 +849,11 @@ describe Burl::Merkle do
         end
       end
 
-      # The cutoffs are strict and count back from `now`: a checkpoint
-      # written in the prune's own millisecond is not past a 0-hour dense
-      # window, and is from the next millisecond on (plan 281).
-      it "keeps a checkpoint dated at the prune's instant and thins it from 1 ms later" do
+      # The cutoffs are inclusive and count back from `now`: a checkpoint
+      # written in the prune's own millisecond is past a 0-hour dense
+      # window, and one from the next millisecond is not (Paul, #381,
+      # plan 281).
+      it "thins a checkpoint dated at the prune's instant and keeps it 1 ms earlier" do
         with_test_db do |db|
           notes = Burl::Notes.new(db.db)
           db.db.exec("DELETE FROM merkle_roots WHERE kind = 'checkpoint'")
@@ -839,9 +862,64 @@ describe Burl::Merkle do
           db.db.exec("UPDATE merkle_roots SET created_at = '2024-03-01T12:00:00.000Z' WHERE kind = 'checkpoint'")
           notes.merkle.roots("checkpoint").size.should eq(2)
 
-          notes.merkle.prune_checkpoints!(0, 365, 3650, now: "2024-03-01T12:00:00.000Z").should eq(0)
-          notes.merkle.prune_checkpoints!(0, 365, 3650, now: "2024-03-01T12:00:00.001Z").should eq(1)
+          notes.merkle.prune_checkpoints!(0, 365, 3650, now: "2024-03-01T11:59:59.999Z").should eq(0)
+          notes.merkle.prune_checkpoints!(0, 365, 3650, now: "2024-03-01T12:00:00.000Z").should eq(1)
           notes.merkle.roots("checkpoint").size.should eq(1)
+        end
+      end
+
+      # The same inclusive bound on the daily and monthly passes and on the
+      # gate that decides whether the prune runs (#retirable_checkpoints),
+      # each with a checkpoint exactly on its cutoff. Seven of the eight
+      # cutoffs fail one of these when made strict again (burl-support,
+      # plan 281). The eighth, the daily pass's own DELETE, cannot be seen
+      # under the tier order: for it to matter, two checkpoints would have
+      # to share the daily cutoff's instant, and the dense pass, whose
+      # cutoff is never older, collapses a same-day pair first. They count
+      # back from 2024-03-12 12:00.
+      describe "a checkpoint exactly on a cutoff" do
+        it "is thinned by the daily pass, which keeps the month's newest" do
+          # Dense window 24 h (cutoff 03-11 12:00), daily 10 days (cutoff
+          # 03-02 12:00, the second checkpoint, exactly): both are past
+          # both, on different days of one month, and the daily pass keeps
+          # the one on its cutoff.
+          with_dated_checkpoints(["2024-03-01T12:00:00.000Z", "2024-03-02T12:00:00.000Z"]) do |_db, notes|
+            notes.merkle.prune_checkpoints!(24, 10, 3650, now: CUTOFF_NOW).should eq(1)
+            checkpoint_dates(notes).should eq(["2024-03-02T12:00:00.000Z"])
+          end
+        end
+
+        it "is dropped by the monthly ceiling" do
+          # Ceiling 30 days: 02-11 12:00, the checkpoint, exactly. It is its
+          # day's and its month's newest, so only the ceiling drops it.
+          with_dated_checkpoints(["2024-02-11T12:00:00.000Z"]) do |_db, notes|
+            notes.merkle.prune_checkpoints!(24, 10, 30, now: CUTOFF_NOW).should eq(1)
+            checkpoint_dates(notes).should be_empty
+          end
+        end
+
+        # The gate counts what the prune would drop. Each fixture puts a
+        # checkpoint on one of its three cutoffs, and the prune then drops
+        # exactly that count.
+        it "is counted by the gate's dense term, and the prune drops that many" do
+          with_dated_checkpoints([CUTOFF_NOW, CUTOFF_NOW]) do |_db, notes|
+            notes.merkle.retirable_checkpoints(0, 365, 3650, now: CUTOFF_NOW).should eq(1)
+            notes.merkle.prune_checkpoints!(0, 365, 3650, now: CUTOFF_NOW).should eq(1)
+          end
+        end
+
+        it "is counted by the gate's daily term, and the prune drops that many" do
+          with_dated_checkpoints(["2024-03-01T12:00:00.000Z", "2024-03-02T12:00:00.000Z"]) do |_db, notes|
+            notes.merkle.retirable_checkpoints(24, 10, 3650, now: CUTOFF_NOW).should eq(1)
+            notes.merkle.prune_checkpoints!(24, 10, 3650, now: CUTOFF_NOW).should eq(1)
+          end
+        end
+
+        it "is counted by the gate's ceiling term, and the prune drops that many" do
+          with_dated_checkpoints(["2024-02-11T12:00:00.000Z"]) do |_db, notes|
+            notes.merkle.retirable_checkpoints(24, 10, 30, now: CUTOFF_NOW).should eq(1)
+            notes.merkle.prune_checkpoints!(24, 10, 30, now: CUTOFF_NOW).should eq(1)
+          end
         end
       end
 

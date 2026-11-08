@@ -496,12 +496,22 @@ describe "Burl::Seen::Memo" do
       notes.set_body(note.id, "alpha\nbeta")
       seen.changes(note.id).should_not be_nil
 
-      # The looked-at version is held by the checkpoint its edit wrote,
-      # and the dense cutoff is strict: in the compaction's own
-      # millisecond that checkpoint is not yet older than 0 hours and is
-      # kept. So the prune counts back from 1 ms past the newest one
-      # (plan 281). Still open: a create and compact either side of
-      # midnight UTC keep both checkpoints, each its own day's newest.
+      # The looked-at version is held by the checkpoint its edit wrote.
+      # The dense cutoff used to be strict, so in the compaction's own
+      # millisecond that checkpoint was kept, and the prune counts back
+      # from 1 ms past the newest one. The cutoff is inclusive now (Paul,
+      # #381, plan 281), and the pin stays as a control. Still open: a
+      # create and compact either side of midnight UTC keep both
+      # checkpoints, each its own day's newest.
+      #
+      # The checkpoints are also given a millisecond each, in the order
+      # they were written. Written in one millisecond, they tie, and the
+      # dense pass keeps the day's newest by `created_at DESC, name DESC`,
+      # where the name is a random UUID: it could keep the looked-at
+      # version's checkpoint, and the premise below would fail (13 of 40
+      # with the tie forced, burl-support). The product fix, an explicit
+      # sequence to break the tie, is on plan 281's backlog.
+      spread_checkpoint_times(db)
       after = db.db.scalar(<<-SQL).as(String)
         SELECT strftime('%Y-%m-%dT%H:%M:%fZ', MAX(created_at), '+0.001 seconds')
         FROM merkle_roots WHERE kind = 'checkpoint'
