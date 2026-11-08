@@ -62,6 +62,7 @@ burl-diagrams-manifest	repo
 burl-docs	repo
 burl-check-components	repo
 burl-buildbox-idle	repo
+burl-box-spec-narrowing	repo
 todotxt-spec	shards
 todotxt-conformance	shards
 todotxt-doc-examples	shards
@@ -76,6 +77,7 @@ plantuml-conformance	plantuml
 plantuml-corpus	plantuml
 plantuml-doc-examples	plantuml
 plantuml-features	plantuml
+plantuml-judge	plantuml
 plantuml-oracle	plantuml
 plantuml-oracle-composite	plantuml
 plantuml-oracle-png	plantuml

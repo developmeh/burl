@@ -66,6 +66,8 @@
         # The AWS tools for the remote builder, as a shell of their own
         # (plan 281, BUILDBOX).
         ./nix/buildbox/flake-module.nix
+        # Spec runs as derivations, for the box to run (plan 281, BUILDBOX).
+        ./nix/boxrun/flake-module.nix
       ];
 
       perSystem = { config, pkgs, lib, system, ... }:

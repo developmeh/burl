@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# box-run.sh judge SRC OLD NEW [LIST] | spec TREE FILE...
+#
+# `just box-judge` and `just box-spec`: build `plantumlJudge` or
+# `boxSpecRun` (nix/boxrun/flake-module.nix says what each runs) and print
+# the result. When the build box is up, the build goes there
+# (`--max-jobs 0`); otherwise it is built here, through the heavy-job pool.
+#
+# OLD, NEW and TREE are each a commit of this repository, or a checkout
+# directory, which stands for its HEAD. A verdict names a tree a person can
+# rebuild, so a directory with uncommitted changes to tracked files is
+# refused; untracked files are named, because a commit's build cannot see
+# them. The derivations themselves, and judge.sh, come from the checkout
+# this script is in, uncommitted edits included.
+#
+# The judge's verdicts name each source by its path relative to SRC, not
+# by the path a local judge.sh run is given. Compare them by that name.
+# SRC is copied into the store whole, every file under it and not only the
+# *.puml, so point it at a directory of sources, not a scratchpad.
+#
+# The result's store path, printed last, has no GC root: the next garbage
+# collection may delete it. Copy what you need out of it.
+set -uo pipefail
+kind=${1:-}
+shift || true
+repo=$(cd "$(dirname "$0")/../.." && pwd)
+die() { echo "box-$kind: $*" >&2; exit 2; }
+
+# A flake URL for the tree REF names, pinned to a commit.
+tree_url() {
+  local ref=$1 dir rev untracked
+  if [ -d "$ref" ]; then
+    dir=$(cd "$ref" && git rev-parse --show-toplevel 2> /dev/null) || die "$ref is not a git checkout"
+    if [ -n "$(git -C "$dir" status --porcelain --untracked-files=no)" ]; then
+      die "$ref has uncommitted changes to tracked files; commit them, or name a commit"
+    fi
+    untracked=$(git -C "$dir" ls-files --others --exclude-standard)
+    if [ -n "$untracked" ]; then
+      echo "box-$kind: $ref is built at its HEAD, without these untracked files:" >&2
+      sed 's/^/  /' <<< "$untracked" >&2
+    fi
+    rev=$(git -C "$dir" rev-parse HEAD)
+  else
+    dir=$repo
+    rev=$(git -C "$repo" rev-parse --verify --quiet "$ref^{commit}") || die "$ref is neither a directory nor a commit of $repo"
+  fi
+  echo "git+file://$dir?rev=$rev"
+}
+
+# The box takes builds when nix has a builder configured and the box is up:
+# `just box down` removes ~/.ssh/buildbox.addr, and with no box,
+# `--max-jobs 0` could build nothing at all.
+builders=$(nix config show builders 2> /dev/null)
+case $builders in @*) builders=$(grep -v '^[[:space:]]*#' "${builders#@}" 2> /dev/null) ;; esac
+if [ -n "${builders//[[:space:]]/}" ] && [ -f "$HOME/.ssh/buildbox.addr" ]; then
+  where="the build box"; build=(nix build --max-jobs 0)
+else
+  where="this machine"; build=(nix build)
+  if [ -x "$HOME/.claude/burl-heavyslot.sh" ]; then build=("$HOME/.claude/burl-heavyslot.sh" "${build[@]}"); fi
+fi
+
+args=(--argstr tool "git+file://$repo")
+case $kind in
+  judge)
+    [ $# = 3 ] || [ $# = 4 ] || die "usage: just box-judge SRC OLD NEW [LIST]"
+    [ -d "$1" ] || die "SRC $1 is not a directory"
+    src=$(cd "$1" && pwd)
+    old=$(tree_url "$2") || exit 2
+    new=$(tree_url "$3") || exit 2
+    args+=(--argstr kind judge --argstr src "$src" --argstr old "$old" --argstr new "$new")
+    # LIST may name sources by absolute path, as a local judge.sh run's
+    # does; each must lie under SRC, and is passed on relative to it.
+    if [ -n "${4:-}" ]; then
+      [ -r "$4" ] || die "LIST $4 cannot be read"
+      list=$(mktemp) || exit 1
+      trap 'rm -f "$list"' EXIT
+      while read -r p _ || [ -n "$p" ]; do
+        case $p in
+          "$src"/*) echo "${p#"$src"/}" ;;
+          /*) die "LIST names $p, which is not under SRC $src" ;;
+          *) echo "$p" ;;
+        esac
+      done < "$4" > "$list" || exit 2
+      args+=(--argstr list "$list")
+    fi
+    echo "box-judge: on $where; src $src; old $old; new $new" >&2
+    ;;
+  spec)
+    [ $# -ge 2 ] || die "usage: just box-spec TREE FILE..."
+    tree=$(tree_url "$1") || exit 2
+    shift
+    rev=${tree##*rev=}
+    for f in "$@"; do
+      git -C "$repo" cat-file -e "$rev:$f" 2> /dev/null || die "$f is not a file of $rev (name it from the repository root, e.g. backend/spec/x_spec.cr)"
+    done
+    args+=(--argstr kind spec --argstr tree "$tree" --argstr files "$*")
+    echo "box-spec: on $where; tree $tree" >&2
+    ;;
+  *) die "usage: box-run.sh judge SRC OLD NEW [LIST] | spec TREE FILE..." ;;
+esac
+
+out=$("${build[@]}" --impure --no-link --print-out-paths -f "$repo/nix/boxrun/run.nix" "${args[@]}") || exit 1
+if [ "$kind" = judge ]; then
+  cat "$out/stderr" >&2
+  if [ -f "$out/verdicts" ]; then cat "$out/verdicts"; fi
+else
+  cat "$out/log"
+fi
+echo "box-$kind: $out" >&2
+exit "$(cat "$out/rc")"

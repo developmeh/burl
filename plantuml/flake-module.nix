@@ -171,6 +171,31 @@
         };
       });
       plantumlPicture = plantumlJarWrapper "${plantumlPictureJar}/lib/plantuml.jar";
+      # What `plantumlJudge` runs judge.sh from: the script, its helpers,
+      # and the two files its composite check reads by relative path.
+      svgJudgeSrc = lib.fileset.toSource {
+        root = ./.;
+        fileset = lib.fileset.unions [
+          ./tools/svg-judge/judge.sh
+          ./tools/svg-judge/oracle_frames.py
+          ./tools/oracle-composite/Composite.java
+          ./spec/fixtures/oracle-composite.txt
+        ];
+      };
+      svgcmp = pkgs.stdenv.mkDerivation {
+        name = "svgcmp";
+        src = ./tools/svg-judge/svgcmp.cr;
+        dontUnpack = true;
+        nativeBuildInputs = [ pkgs.crystal ];
+        buildPhase = ''
+          export HOME=$TMPDIR
+          crystal build --release -o svgcmp $src
+        '';
+        installPhase = ''
+          mkdir -p $out/bin
+          cp svgcmp $out/bin/
+        '';
+      };
       # The two files of the JDK source (854 MiB unpacked) that
       # `tools/script_runs.cr` reads, so `plantuml-shape` does not carry
       # the rest.
@@ -313,6 +338,98 @@
       # the jar itself (`tools/svg-judge/judge.sh`) and must measure with
       # the same fonts.
       packages.plantuml-oracle-fonts = plantumlOracleFonts;
+      # judge.sh's comparer, built as `plantumlJudge` runs it, for a run by
+      # hand: `SVGCMP=$(nix build --print-out-paths .#plantuml-svgcmp)/bin/svgcmp`.
+      packages.plantuml-svgcmp = svgcmp;
+
+      # `tools/svg-judge/judge.sh` as a derivation, so the daemon can send
+      # a judge run to the build box like any build (`just box-judge`,
+      # plan 281, BUILDBOX). A function, not a package: its inputs are the
+      # source set and the two shards a person names.
+      #
+      # judge.sh runs unchanged, with every input it reads from the
+      # environment pinned here, so a box verdict and a local one come from
+      # the same script. Its JVMs go through `~/.claude/burl-heavyslot.sh`,
+      # the laptop's shared pool; the sandbox has no pool to share, so
+      # `$HOME/.claude/burl-heavyslot.sh` here only runs its command.
+      #
+      # `src` is a directory of sources; `list`, when given, names a subset
+      # of it, one path per line relative to `src`. Without it every
+      # `*.puml` under `src` is judged, in `LC_ALL=C` order. The verdicts'
+      # path column is relative to `src`, as those paths are. The build
+      # succeeds whatever judge.sh exits, so a failed run's verdicts and
+      # stderr can still be read: `$out/rc` holds its exit status.
+      legacyPackages.plantumlJudge = { src, list ? null, old, new }:
+        pkgs.stdenv.mkDerivation {
+          name = "plantuml-judge";
+          src = svgJudgeSrc;
+          buildPhase = ''
+            export HOME=$TMPDIR XDG_CACHE_HOME=$TMPDIR/cache
+            mkdir -p $HOME/.claude
+            printf '#!${pkgs.bash}/bin/bash\nexec "$@"\n' > $HOME/.claude/burl-heavyslot.sh
+            chmod +x $HOME/.claude/burl-heavyslot.sh
+            judge=$PWD/tools/svg-judge/judge.sh
+            ${if list == null then ''
+              (cd ${src} && find . -name '*.puml' -type f | sed 's|^\./||' | LC_ALL=C sort) > $TMPDIR/list
+            '' else ''
+              cp ${list} $TMPDIR/list
+            ''}
+            export PLANTUML_JAR=${plantumlPictureJar}/lib/plantuml.jar
+            export JAVA=${pkgs.jre}/bin/java
+            export PYTHON=${pkgs.python3}/bin/python3
+            export ORACLE_FONTS=${plantumlOracleFonts}
+            export SVGCMP=${svgcmp}/bin/svgcmp
+            rc=0
+            (cd ${src} && ${pkgs.bash}/bin/bash $judge $TMPDIR/list $TMPDIR/j ${old}/bin/plantuml ${new}/bin/plantuml) 2> $TMPDIR/stderr || rc=$?
+            cat $TMPDIR/stderr >&2
+            echo $rc > $TMPDIR/rc
+          '';
+          installPhase = ''
+            mkdir -p $out
+            cp $TMPDIR/rc $TMPDIR/stderr $TMPDIR/list $out/
+            for f in verdicts oracle.rc composite.diff; do
+              if [ -f $TMPDIR/j/$f ]; then cp $TMPDIR/j/$f $out/; fi
+            done
+          '';
+        };
+
+      # The judge's self-check: two sources through `plantumlJudge`, the
+      # second carrying a marker that a stand-in NEW shard answers with a
+      # wrong name in its picture. OLD is the real shard on both. The
+      # verdicts must be `EQ EQ` and `EQ DIFF`, byte for byte: the first
+      # line says an unchanged page reads EQ, the second that a changed
+      # one reads DIFF (the positive control), and a judge that read every
+      # page EQ, or failed to run, cannot pass.
+      legacyPackages.plantumlChecks.plantuml-judge =
+        let
+          r = config.legacyPackages.plantumlJudge {
+            src = ./tools/svg-judge/selfcheck;
+            old = config.packages.plantuml;
+            new = pkgs.writeShellScriptBin "plantuml" ''
+              ${config.packages.plantuml}/bin/plantuml "$@"; rc=$?
+              src=''${!#}
+              svg=$3/$(basename "$src" .puml).svg
+              # The name's `<text>`, not its `<title>`: svgcmp compares no
+              # `<title>`, so a page changed only there still reads EQ. An
+              # edit that finds no name exits 9, which judge.sh reads as
+              # ERR, so a stand-in that drew nothing wrong cannot pass.
+              if grep -q "box-judge: draw this wrong" "$src"; then
+                sed -i 's|>Alice</text>|>Alicf</text>|' "$svg"
+                grep -q '>Alicf</text>' "$svg" || exit 9
+              fi
+              exit $rc
+            '';
+          };
+        in
+        pkgs.runCommand "plantuml-judge" { } ''
+          if [ "$(cat ${r}/rc)" != 0 ]; then
+            echo "plantuml-judge: judge.sh exited $(cat ${r}/rc):" >&2
+            cat ${r}/stderr >&2
+            exit 1
+          fi
+          diff -u ${./tools/svg-judge/selfcheck/verdicts.want} ${r}/verdicts
+          touch $out
+        '';
 
       # The `@oracle` step layer (plan 193, decision D): every scenario
       # whose `When` runs the oracle, re-run against the pinned binary,

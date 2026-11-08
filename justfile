@@ -2007,3 +2007,23 @@ unreachable:
 [positional-arguments]
 box action *types:
     nix develop "{{ justfile_directory() }}#buildbox" -c bash "{{ justfile_directory() }}/nix/buildbox/box.sh" "$@"
+
+# judge.sh's verdicts for every *.puml under SRC (or LIST's subset of it),
+# OLD's shard against NEW's, run on the build box when it is up and here
+# otherwise. OLD and NEW are commits, or checkouts at their HEAD. Each
+# verdict names its source relative to SRC, and SRC is copied into the
+# store whole. The store path printed last has no GC root: copy what you
+# need out of it. nix/boxrun/box-run.sh says more.
+[doc("judge.sh's verdicts, OLD's shard vs NEW's, on the box; paths relative to SRC; SRC copied whole; the printed store path has no GC root")]
+[positional-arguments]
+box-judge src old new *list:
+    bash "{{ justfile_directory() }}/nix/boxrun/box-run.sh" judge "$@"
+
+# `just spec` over named spec files of TREE (a commit, or a checkout at its
+# HEAD), on the build box when it is up. Files are named from the
+# repository root (`backend/spec/x_spec.cr`), all in one shard. The store
+# path printed last has no GC root: copy what you need out of it.
+[doc("just spec over named files of TREE, on the box; files named from the repo root, one shard; the printed store path has no GC root")]
+[positional-arguments]
+box-spec tree +files:
+    bash "{{ justfile_directory() }}/nix/boxrun/box-run.sh" spec "$@"
