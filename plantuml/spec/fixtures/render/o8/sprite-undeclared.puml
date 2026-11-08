@@ -1,0 +1,5 @@
+@startuml
+participant "<$nope>\nUser" as u
+participant B
+u -> B : hi
+@enduml

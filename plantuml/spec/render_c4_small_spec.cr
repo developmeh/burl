@@ -83,10 +83,12 @@ describe "C4's sprite declarations and its two <style> blocks" do
     end
   end
 
-  it "still refuses a sprite C4 does not declare, and a sprite's use" do
+  # A use in a participant's name draws (11 S15, render_c4_sprite_spec);
+  # one in a label is still refused.
+  it "still refuses a sprite C4 does not declare, and a sprite's use in a label" do
     PlantUML.parse("@startuml\nsprite $p #c4#c4_context:nosuch\nA -> B : x\n@enduml\n").unsupported.map(&.construct).should eq(["sprite"])
-    expect_raises(PlantUML::Render::Refused, "creole or an escape in a participant name") do
-      C4SmallSpec.svg("@startuml\nsprite $person #c4#c4_context:person\nparticipant \"<$person>\" as P\nP -> B : x\n@enduml\n")
+    expect_raises(PlantUML::Render::Refused, "a C4 sprite in a label") do
+      C4SmallSpec.svg("@startuml\nsprite $person #c4#c4_context:person\nparticipant P\nP -> B : <$person>\n@enduml\n")
     end
   end
 end

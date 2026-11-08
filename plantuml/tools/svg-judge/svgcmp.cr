@@ -17,11 +17,88 @@
 # stroke-width itself is compared as a number. <circle> is parsed. An <image>
 # or any transform= is refused with ERR rather than silently ignored, and every
 # exception (bad entity, unreadable file) is ERR, never an empty stdout.
+#
+# Since 2026-11-07 (lane-puml-c4sprite, plan 318, a C4 sprite; burl-coordinator's
+# ruling) an <image> of an embedded PNG is a primitive: its x, y, width and
+# height are numbers, and its key carries its preserveAspectRatio and its pixels,
+# the PNG's own size and every pixel decoded to 8-bit RGBA, compared exactly. The
+# PNG's bytes are not compared: the shard writes stored deflate and the jar zlib
+# level 4, so the same picture is different bytes. Any other image (not a data:
+# PNG, a bit depth but 8, a palette, interlace, a chunk that changes a pixel's
+# displayed colour such as tRNS) is ERR.
+
+require "base64"
+require "compress/zlib"
 
 class Unsupported < Exception
 end
 
 TOL = 0.002
+
+# An embedded PNG's pixels (ISO/IEC 15948): its own width and height, then its
+# rows unfiltered, as RGBA hex, one pixel after another, `WxH:hex`. The size is
+# part of the key, so a 2x1 and a 1x2 of the same pixels in one display box
+# differ (burl-support-2, 2026-11-08). 8-bit RGB (alpha ff) and RGBA only.
+def png_pixels(href : String) : String
+  b64 = href[/\Adata:image\/png;base64,(.*)\z/m, 1]? || raise Unsupported.new("an <image> that is not a data: PNG")
+  d = Base64.decode(b64)
+  raise "an <image> whose data is not a PNG" unless d.size > 8 && d[0, 8] == Bytes[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+  w = h = ct = 0
+  idat = IO::Memory.new
+  p = 8
+  while p + 8 <= d.size
+    len = IO::ByteFormat::BigEndian.decode(UInt32, d[p, 4]).to_i
+    type = String.new(d[p + 4, 4])
+    body = d[p + 8, len]
+    case type
+    when "IHDR"
+      w = IO::ByteFormat::BigEndian.decode(UInt32, body[0, 4]).to_i
+      h = IO::ByteFormat::BigEndian.decode(UInt32, body[4, 4]).to_i
+      ct = body[9].to_i
+      raise Unsupported.new("a PNG of depth #{body[8]}, colour type #{ct}, interlace #{body[12]}") unless body[8] == 8 && {2, 6}.includes?(ct) && body[12] == 0
+    when "IDAT" then idat.write(body)
+    when "tRNS", "gAMA", "cHRM", "iCCP", "sRGB"
+      # Each changes a pixel's displayed colour or alpha past its bytes, and the
+      # jar's and the shard's PNGs carry none (burl-support-2, 2026-11-08: an RGB
+      # PNG with tRNS read EQ to the opaque one).
+      raise Unsupported.new("a PNG with a #{type} chunk")
+    end
+    p += 12 + len
+  end
+  n = ct == 6 ? 4 : 3
+  raw = Compress::Zlib::Reader.open(IO::Memory.new(idat.to_slice), &.getb_to_end)
+  stride = w * n
+  raise "a PNG of #{raw.size} bytes for #{w}x#{h}" unless raw.size == (stride + 1) * h
+  prev = Bytes.new(stride)
+  out = String::Builder.new
+  h.times do |y|
+    f = raw[y * (stride + 1)]
+    row = raw[y * (stride + 1) + 1, stride].dup
+    stride.times do |i|
+      a = i >= n ? row[i - n].to_i : 0
+      u = prev[i].to_i
+      c = i >= n ? prev[i - n].to_i : 0
+      add = case f
+            when 0 then 0
+            when 1 then a
+            when 2 then u
+            when 3 then (a + u) // 2
+            when 4
+              q = a + u - c
+              pa, pb, pc = (q - a).abs, (q - u).abs, (q - c).abs
+              pa <= pb && pa <= pc ? a : (pb <= pc ? u : c)
+            else raise "a PNG row filter #{f}"
+            end
+      row[i] = (row[i].to_i + add).to_u8!
+    end
+    w.times do |x|
+      n.times { |k| out << row[x * n + k].to_s(16).rjust(2, '0') }
+      out << "ff" if n == 3
+    end
+    prev = row
+  end
+  "#{w}x#{h}:#{out.to_s}"
+end
 
 # Text content decoded on both sides: numeric entities by code point (so &#133; is NEL, not HTML.unescape's ...) and the five named ones.
 # A code point that is not a char (a surrogate, or past U+10FFFF) raises, and so is ERR.
@@ -55,7 +132,7 @@ end
 
 def prims(svg : String, uniq : Bool) : Array({String, Array(Float64)})
   r = [] of {String, Array(Float64)}
-  svg.scan(/<(rect|line|polygon|polyline|path|ellipse|circle|text)\b([^>]*)>(?:([^<]*)<\/text>)?/) do |m|
+  svg.scan(/<(rect|line|polygon|polyline|path|ellipse|circle|text|image)\b([^>]*)>(?:([^<]*)<\/text>)?/) do |m|
     a = m[2]
     nums = [] of Float64; keys = [] of String
     %w(x y width height x1 y1 x2 y2 cx cy r rx ry points d).each do |k|
@@ -83,6 +160,14 @@ def prims(svg : String, uniq : Bool) : Array({String, Array(Float64)})
     end
     da = unpainted ? "-" : dashes(paint(a, style, "stroke-dasharray"))
     pk = "f=#{colour(paint(a, style, "fill"))} s=#{stroke} sw=#{sw ? "#" : "-"} da=#{da} cmd=#{cmds}"
+    if m[1] == "image"
+      href = a[/\s(?:xlink:)?href="([^"]*)"/, 1]? || raise Unsupported.new("an <image> with no href")
+      # How the pixels fill the box: absent and SVG's default, `xMidYMid meet`,
+      # draw alike, and `none` stretches them (burl-support-2, 2026-11-08).
+      par = a[/\spreserveAspectRatio="([^"]*)"/, 1]?.try(&.strip.squeeze(' '))
+      par = "xMidYMid meet" if par.nil? || par == "xMidYMid"
+      pk += " par=#{par.tr(" ", "_")} px=#{png_pixels(href)}"
+    end
     r << {"#{m[1]} #{keys.join(",")} #{pk} #{dec(m[3]?.to_s)}", nums}
   end
   r = r.uniq { |p| {p[0], p[1].map(&.round(2))} } if uniq
@@ -91,7 +176,6 @@ end
 
 # What this comparer cannot see the effect of: refuse it rather than ignore it.
 def unsupported(svg : String, side : String)
-  raise Unsupported.new("<image> in #{side}") if svg =~ /<image\b/
   if m = svg.match(/<([A-Za-z][\w:-]*)\b[^>]*\stransform\s*=/)
     raise Unsupported.new("transform= on <#{m[1]}> in #{side}")
   end
@@ -115,7 +199,15 @@ begin
     puts "EQ"
   else
     i = (0...{pb.size, po.size}.min).find { |k| pb[k][0] != po[k][0] || pb[k][1].size != po[k][1].size || pb[k][1].zip(po[k][1]).any? { |x, y| (x - y).abs > TOL } }
-    puts "DIFF root #{root(b)}/#{root(o)} n=#{pb.size}/#{po.size} first: burl=#{i ? pb[i] : "-"} oracle=#{i ? po[i] : "-"}"
+    # An image's pixels printed as their count and an FNV-1a of their hex, not
+    # thousands of digits; the comparison above read every one.
+    short = ->(p : {String, Array(Float64)}) do
+      p.to_s.gsub(/px=(\d+x\d+):([0-9a-f]+)/) do |_, md|
+        hx = md[2]
+        "px=#{md[1]}@#{hx.each_byte.reduce(0x811c9dc5_u32) { |acc, c| (acc ^ c) &* 16777619_u32 }.to_s(16)}"
+      end
+    end
+    puts "DIFF root #{root(b)}/#{root(o)} n=#{pb.size}/#{po.size} first: burl=#{i ? short.call(pb[i]) : "-"} oracle=#{i ? short.call(po[i]) : "-"}"
   end
 rescue ex : Unsupported
   puts "ERR unsupported: #{ex.message}"

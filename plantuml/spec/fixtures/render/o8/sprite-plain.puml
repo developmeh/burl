@@ -1,0 +1,6 @@
+@startuml
+sprite $person #c4#c4_context:person
+participant "<$person>\nUser" as u
+participant B
+u -> B : hi
+@enduml

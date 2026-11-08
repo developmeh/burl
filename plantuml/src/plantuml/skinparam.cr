@@ -198,11 +198,13 @@ module PlantUML
   # `sprite $name #c4#c4_context:<sprite>`, for the four sprites C4
   # declares (`CommandSpriteStdlib`). A declaration alone draws nothing:
   # the SVG is the same with it or without, wherever it is written (07
-  # T142). A use, `<$person>`, is still refused where it is written.
+  # T142). `sprite` is the stdlib sprite it names, which a use, `<$name>`,
+  # draws in a participant's name (11 S15) and is refused elsewhere.
   class SpriteDecl < Element
     getter name : String
+    getter sprite : String
 
-    def initialize(@line_number, @source, @name)
+    def initialize(@line_number, @source, @name, @sprite)
     end
   end
 
@@ -256,7 +258,7 @@ module PlantUML
     # The opening line of a block; the name is optional (T17, T18).
     SKINPARAM_OPEN = /\Askinparam[ \t\n\x0B\f\r\x{00A0}]*(?:[ \t\n\x0B\f\r\x{00A0}]+([\w.]*(?:<<.*>>)?[\w.]*))?[ \t\n\x0B\f\r\x{00A0}]*\{\z/i
     # The sprites C4's stdlib files declare, as `SpriteDecl` reads them.
-    C4_SPRITE = /\A(?i:sprite)[ \t\n\x0B\f\r\x{00A0}]+\$([-\p{L}\p{N}_]+)[ \t\n\x0B\f\r\x{00A0}]*#c4#c4_context:(?:person2?|robot2?)\z/
+    C4_SPRITE = /\A(?i:sprite)[ \t\n\x0B\f\r\x{00A0}]+\$([-\p{L}\p{N}_]+)[ \t\n\x0B\f\r\x{00A0}]*#c4#c4_context:(person2?|robot2?)\z/
     # The bodies of the two `<style>` blocks C4 writes, each line trimmed,
     # and the selector `StyleBlock` records for each.
     C4_STYLES = {
@@ -301,7 +303,7 @@ module PlantUML
       when text.starts_with?('<') && (i = style(text, raw, number, lines, index))
         return i
       when m = C4_SPRITE.match(text)
-        @elements << SpriteDecl.new(number, raw, m[1])
+        @elements << SpriteDecl.new(number, raw, m[1], m[2])
       when m = /\A(hide|show)?[ \t\n\x0B\f\r\x{00A0}]*footbox\z/i.match(text)
         if verb = m[1]?
           footbox_command(verb.downcase == "show")

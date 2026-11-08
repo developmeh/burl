@@ -267,7 +267,10 @@ module PlantUML::Render
       head = p.head(kind, st, participant.color)
       text = -> do
         texts.each do |run|
-          if run.italic
+          if name = run.sprite
+            # Coloured from the head's fill to the name's colour (T15).
+            l << Sprite.prim(name, run.x, run.y, run.size, head.fill, p.head_font(kind, st))
+          elsif run.italic
             Draw.text(l, run, fill: p.stereotype_font(kind, st))
           else
             Draw.text(l, run, fill: p.head_font(kind, st), decoration: p.underline)

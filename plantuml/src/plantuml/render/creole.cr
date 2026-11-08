@@ -11,10 +11,11 @@ module PlantUML::Render
   # `<u>…</u>` and a literal `~` are read only where a caller says they
   # were measured (`pieces`).
   module Creole
-    # One run of one style, or with `icon` an icon, whose `text` is then
-    # the markup that named it.
+    # One run of one style, or with `icon` an icon or with `sprite` a C4
+    # sprite (its stdlib name, once `pieces` has read it), whose `text` is
+    # then the markup that named it.
     record Piece, text : String, bold : Bool = false, italic : Bool = false, size : Float64 = 13.0, icon : String? = nil,
-      underline : Bool = false
+      underline : Bool = false, sprite : String? = nil
 
     # A `~` that 1.2026.8 draws as written: before a letter, a digit, a
     # blank, another `~` or a `|`, or last (`~a`, `~1`, `x ~ a`, `~~`, `~|`,
@@ -69,9 +70,12 @@ module PlantUML::Render
     # `underline` reads `<u>…</u>` as a run underlined (any case, open to
     # the line's end, `x<u>` as written; 1.2026.8, 2026-11-07, in a note
     # of each shape and a label of each message kind). One that passes
-    # `tilde` draws a `LITERAL_TILDE` as written.
+    # `tilde` draws a `LITERAL_TILDE` as written. One that passes
+    # `sprites`, the diagram's declared names (`Sprite.declared`), draws a
+    # bare `<$name>` alone on its line (11 S15), and a name never declared
+    # draws nothing.
     def self.pieces(line : String, size : Float64, place : String, at : Int32, headings : Bool = false, bold : Bool = false, icons : Bool = false,
-                    underline : Bool = false, tilde : Bool = false,
+                    underline : Bool = false, tilde : Bool = false, sprites : Hash(String, String)? = nil,
                     escape : String -> Bool = ->(t : String) { DiagramChecks.creole?(t.gsub(LONE_BRACKET, "")) }) : Array(Piece)
       raise Refused.new("a creole bullet in a #{place}", at) if BULLET.matches?(line) || BULLET_HEADER.matches?(line)
       raise Refused.new("an empty <u></u> in a #{place}", at) if underline && line.matches?(EMPTY_UNDERLINE)
@@ -118,6 +122,7 @@ module PlantUML::Render
         raise Refused.new("an OpenIconic icon with a colour or a scale in a #{place}", at) unless p.text == "<&#{name}>"
         !OpenIconic.known?(name)
       end
+      acc = read_sprites(acc, size, place, at, sprites)
       # A line with nothing to draw is one blank in its font: `= ` draws an
       # 18-point bold U+00A0 (1.2026.8, 2026-10-16).
       acc << Piece.new(" ", bold, italic, base) if acc.empty?
@@ -132,7 +137,7 @@ module PlantUML::Render
       end
       acc.each do |p|
         raise Refused.new("creole bold italic in a #{place}", at) if p.bold && p.italic
-        next if p.icon
+        next if p.icon || p.sprite
         raise Refused.new("creole or an escape in a #{place}", at) if escape.call(literal_tildes ? p.text.delete('~') : p.text)
         # `%autonumber%` is replaced by the number (`two [%autonumber%]`
         # under `autonumber 7` draws `two [7]`; corpus c0616, 1.2026.8),
@@ -142,9 +147,28 @@ module PlantUML::Render
       acc
     end
 
+    # A line's sprites, each read as the stdlib sprite its name declares. A
+    # sprite with a colour or a scale, beside anything else on its line, or
+    # in any place but a participant's name is unmeasured, and refused. A
+    # name never declared draws nothing and takes no room, and its line is
+    # one blank (11 T15, fixture `sprite-undeclared`).
+    private def self.read_sprites(acc : Array(Piece), size : Float64, place : String, at : Int32, sprites : Hash(String, String)?) : Array(Piece)
+      kept = acc.reject do |piece|
+        next false unless name = piece.sprite
+        raise Refused.new("a C4 sprite in a #{place}", at) unless sprites
+        raise Refused.new("a C4 sprite with a colour or a scale in a #{place}", at) unless piece.text == "<$#{name}>"
+        !sprites.has_key?(name)
+      end
+      return kept unless sprites && (sprite = kept.find(&.sprite))
+      plain = !sprite.bold && !sprite.italic && !sprite.underline && sprite.size == size
+      raise Refused.new("a C4 sprite beside text or inside creole in a #{place}", at) if kept.size > 1 || !plain
+      [sprite.copy_with(sprite: sprites[sprite.sprite.as(String)])]
+    end
+
     # A piece's width in its own size and style.
     def self.width(m : TextMeasure, p : Piece) : Float64
       return OpenIconic.width(p.size) if p.icon
+      p.sprite.try { |s| return Sprite.room(s, p.size)[0] }
       m.width(p.text, p.size, bold: p.bold, italic: p.italic)
     end
 
@@ -153,20 +177,30 @@ module PlantUML::Render
     # descent below its baseline, and an icon reaches `OpenIconic.top`
     # above that zero. A line of icons alone has no text, so its bottom is
     # its lowest icon's, `lift` above the zero, and its descent is
-    # negative: `A -> B : <&star>` is 8.667 tall at 13 points (T13).
+    # negative: `A -> B : <&star>` is 8.667 tall at 13 points (T13). A
+    # sprite is alone on its line (`pieces`) and stands on the line's
+    # bottom: it reaches its whole height above, and nothing below (T15,
+    # c4-min's `== User` baseline 51.692 + 17.104 under the sprite's top).
     def self.ascent(m : TextMeasure, pieces : Array(Piece)) : Float64
+      sprite(pieces).try { |p| return Sprite.room(p.sprite.not_nil!, p.size)[1] }
       icon = pieces.max_of { |p| p.icon ? OpenIconic.top(p.size) : 0.0 }
       return icon if text_less?(pieces)
       {pieces.max_of { |p| p.icon ? 0.0 : m.ascent(p.size) }, icon - descent(m, pieces)}.max
     end
 
     def self.descent(m : TextMeasure, pieces : Array(Piece)) : Float64
+      return 0.0 if sprite(pieces)
       return -lift(pieces) if text_less?(pieces)
       pieces.max_of { |p| p.icon ? 0.0 : m.descent(p.size) }
     end
 
     def self.text_less?(pieces : Array(Piece)) : Bool
       pieces.all?(&.icon)
+    end
+
+    # The line's sprite, when it is a sprite's line.
+    private def self.sprite(pieces : Array(Piece)) : Piece?
+      pieces.find(&.sprite)
     end
 
     private def self.lift(pieces : Array(Piece)) : Float64
@@ -198,6 +232,11 @@ module PlantUML::Render
           x += width(m, p)
           next run
         end
+        # A sprite's run is at its top-left, its whole height above the
+        # line's baseline.
+        if name = p.sprite
+          next TextRun.new("", x, baseline - Sprite.room(name, p.size)[1], width(m, p), p.size, sprite: name)
+        end
         drawn, dx = trimmed(m, p)
         run = TextRun.new(drawn, x + dx, baseline + below - m.descent(p.size), width(m, p.copy_with(text: drawn)), p.size, bold: p.bold, italic: p.italic,
           underline: p.underline)
@@ -223,12 +262,13 @@ module PlantUML::Render
     # Whether `line` holds anything but plain text: then it is drawn as
     # pieces rather than as written.
     def self.markup?(line : String) : Bool
-      line.includes?("**") || line.includes?("//") || line.matches?(/<\/?(?:b|i|u|size)\b/i) || line.matches?(OpenIconic::PATTERN)
+      line.includes?("**") || line.includes?("//") || line.matches?(/<\/?(?:b|i|u|size)\b/i) || line.matches?(OpenIconic::PATTERN) ||
+        line.matches?(Sprite::PATTERN)
     end
 
     # `StripeSimple.modifyStripe`: at each position the first command
     # that matches, in `CommandCreoleBuilder`'s order (bold, italic, size,
-    # then an icon), consumes its text, which is read again with its style.
+    # then an icon, then a sprite), consumes its text, which is read again with its style.
     # `<u>` is read only with `reads_u`, after italic and before size, as
     # the builder registers it (`CommandCreoleBuilder.java:80-89` at
     # 149874a).
@@ -261,6 +301,10 @@ module PlantUML::Render
           flush.call
           acc << Piece.new(ic[0], bold, italic, size, icon: ic[2], underline: under)
           i += ic[0].size
+        elsif (sp = Sprite::PATTERN.match(s, i)) && sp.begin == i
+          flush.call
+          acc << Piece.new(sp[0], bold, italic, size, sprite: sp[2], underline: under)
+          i += sp[0].size
         else
           plain << s[i]
           i += 1

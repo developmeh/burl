@@ -169,10 +169,11 @@ module PlantUML::Render
         raise Refused.new("skinparam #{key}")
       end
       SkinPosition.check(d)
-      UnlinkedFold.columns(d).each { |p| participant(p, d.hides.stereotype?) }
+      sprites = Sprite.declared(d)
+      UnlinkedFold.columns(d).each { |p| participant(p, d.hides.stereotype?, sprites) }
     end
 
-    private def self.participant(p : Participant, hide_stereotype : Bool) : Nil
+    private def self.participant(p : Participant, hide_stereotype : Bool, sprites : Hash(String, String)) : Nil
       p.boxes.each do |b|
         # A box's stereotype selects its colours and is never drawn, and its
         # inline colour fills it (RND-3a, plan 318 note 549).
@@ -190,7 +191,7 @@ module PlantUML::Render
       # not hold is refused by `Creole.pieces` and, for a line that is not
       # a heading, by `creole_marks?` (strike-through, a rule) as before.
       p.name.split(/\\n|\n/).each do |l|
-        Creole.pieces(l, Constants::PARTICIPANT_SIZE, "participant name", p.line_number, headings: true)
+        Creole.pieces(l, Constants::PARTICIPANT_SIZE, "participant name", p.line_number, headings: true, sprites: sprites)
         text = (m = Creole::HEADING.match(l)) ? m[2] : l
         raise Refused.new("creole strike-through, a heading or a separator in a participant name", p.line_number) if DiagramChecks.creole_marks?(text, DiagramChecks::LineMarks::Block)
       end

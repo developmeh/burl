@@ -22,7 +22,10 @@ with the licence beside them (`LICENSE`, verbatim from upstream's tag).
   2. In `c4_context`, the `sprite $person [48x48/16] {...}` definitions
      (and `$person2`, `$robot`, `$robot2`) are moved to the jar's sprite
      store and referred to as `sprite $person #c4#c4_context:person`.
-     The store is not bundled; drawing sprites is RND-3's.
+     The store's four sprites are bundled as grey levels in
+     `src/plantuml/render/c4_sprites.cr`, read out of the jar by
+     `tools/c4-sprites/Dump.java` (formal-spec 11 S15), under this
+     directory's `LICENSE`.
 - File names are the jar's, lower-cased; PlantUML matches `<C4/X>`
   case-insensitively (`Stdlib.getPumlResource` lower-cases the name).
 

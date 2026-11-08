@@ -1,0 +1,5 @@
+@startuml
+!include <C4/C4_Sequence>
+Person_Ext(u, "Customer")
+System(s, "System")
+@enduml

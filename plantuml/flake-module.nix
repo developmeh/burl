@@ -187,6 +187,8 @@
         src = ./tools/svg-judge/svgcmp.cr;
         dontUnpack = true;
         nativeBuildInputs = [ pkgs.crystal ];
+        # An <image>'s PNG is inflated with `Compress::Zlib`.
+        buildInputs = [ pkgs.zlib ];
         buildPhase = ''
           export HOME=$TMPDIR
           crystal build --release -o svgcmp $src
@@ -491,6 +493,11 @@
           ${pkgs.jre}/bin/java -cp ${plantumlPictureJar}/lib/plantuml.jar \
             tools/openiconic/Dump.java > $TMPDIR/openiconic.cr
           diff -u src/plantuml/render/openiconic.cr $TMPDIR/openiconic.cr
+          # The C4 sprites a participant's name draws (11 S15) are the
+          # picture jar's own grey levels, as its own `Stdlib` reads them.
+          ${pkgs.jre}/bin/java -cp ${plantumlPictureJar}/lib/plantuml.jar \
+            tools/c4-sprites/Dump.java > $TMPDIR/c4_sprites.cr
+          diff -u src/plantuml/render/c4_sprites.cr $TMPDIR/c4_sprites.cr
           crystal spec --no-color spec/oracle_features.cr
         '';
         installPhase = "touch $out";

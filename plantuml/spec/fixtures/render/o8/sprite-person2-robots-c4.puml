@@ -1,0 +1,6 @@
+@startuml
+!include <C4/C4_Sequence>
+Person(a, "A", $sprite="person2")
+Person(b, "B", $sprite="robot")
+Person(c, "C", $sprite="robot2")
+@enduml

@@ -195,6 +195,28 @@ module PlantUML::Render
       end
     end
 
+    # A raster image whose left is `x` and top `y`, `w` by `h` pixels,
+    # each `0xAARRGGBB` (a C4 sprite, `Sprite.prim`). The SVG writes it as
+    # a PNG; PNG and PDF do not draw one, and neither does a page drawn
+    # larger (`scale`, `dpi`), whose resampling is unmeasured.
+    class Image < Prim
+      getter name : String
+      getter x : Float64, y : Float64
+      getter w : Int32, h : Int32
+      getter pixels : Array(UInt32)
+
+      def initialize(@name, @x, @y, @w, @h, @pixels)
+      end
+
+      def refusal : String
+        "the C4 sprite <$#{name}>"
+      end
+
+      protected def scale!(f : Float64) : Nil
+        raise Refused.new("#{refusal} on a page drawn larger") unless f == 1.0
+      end
+    end
+
     # A run of text at `x` and its baseline `y`, spread to `width` (SVG's
     # `textLength` with `lengthAdjust="spacing"`), or at its natural width
     # when `width` is nil (the refusal picture's). `weight` and `style`
