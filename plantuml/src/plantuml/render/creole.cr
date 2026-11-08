@@ -14,9 +14,10 @@ module PlantUML::Render
     # One run of one style, or with `icon` an icon or with `sprite` a C4
     # sprite (its stdlib name, once `pieces` has read it), whose `text` is
     # then the markup that named it. A `colour` is a `<color:…>` run's, as
-    # `Colour.parse?` writes it; nil draws in the place's own colour.
+    # `Colour.parse?` writes it; nil draws in the place's own colour. A
+    # sprite's `scale` is its `<$name,scale=N>` (11 S20), 1 when bare.
     record Piece, text : String, bold : Bool = false, italic : Bool = false, size : Float64 = 13.0, icon : String? = nil,
-      underline : Bool = false, sprite : String? = nil, colour : String? = nil
+      underline : Bool = false, sprite : String? = nil, colour : String? = nil, scale : Float64 = 1.0
 
     # A `~` that 1.2026.8 draws as written: before a letter, a digit, a
     # blank, another `~` or a `|`, or last (`~a`, `~1`, `x ~ a`, `~~`, `~|`,
@@ -88,14 +89,16 @@ module PlantUML::Render
     # (11 S17; 1.2026.8, 2026-11-08, in a label of each kind, wrapped or
     # not). One that passes `sprites`, the diagram's declared names
     # (`Sprite.declared`), draws a bare `<$name>` alone on its line
-    # (11 S15), and a name never declared draws nothing. One that passes
+    # (11 S15), and a name never declared draws nothing; with `scaled` too
+    # (a legend table's cell), `<$name,scale=N>` as well, beside text and
+    # inside a `<color>` run (11 S20). One that passes
     # `colours` reads `<color:X>…</color>` as a run in colour X (11 S18;
     # 1.2026.8, 2026-11-08, in a legend table's cell), and one that passes
     # `unicode` reads `<U+XXXX>` as its character, inside the run it sits
     # in (11 S19; in a label of each kind and a legend table's cell).
     def self.pieces(line : String, size : Float64, place : String, at : Int32, headings : Bool = false, bold : Bool = false, icons : Bool = false,
                     underline : Bool = false, tilde : Bool = false, stars : Bool = false, colours : Bool = false, unicode : Bool = false,
-                    sprites : Hash(String, String)? = nil,
+                    sprites : Hash(String, String)? = nil, scaled : Bool = false,
                     escape : String -> Bool = ->(t : String) { DiagramChecks.creole?(t.gsub(LONE_BRACKET, "")) }) : Array(Piece)
       raise Refused.new("a creole bullet in a #{place}", at) if BULLET.matches?(line) || BULLET_HEADER.matches?(line)
       raise Refused.new("an empty <u></u> in a #{place}", at) if underline && line.matches?(EMPTY_UNDERLINE)
@@ -142,7 +145,7 @@ module PlantUML::Render
         raise Refused.new("an OpenIconic icon with a colour or a scale in a #{place}", at) unless p.text == "<&#{name}>"
         !OpenIconic.known?(name)
       end
-      acc = read_sprites(acc, size, place, at, sprites)
+      acc = read_sprites(acc, size, place, at, sprites, scaled)
       # A line with nothing to draw is one blank in its font: `= ` draws an
       # 18-point bold U+00A0 (1.2026.8, 2026-10-16).
       acc << Piece.new(" ", bold, italic, base) if acc.empty?
@@ -174,7 +177,8 @@ module PlantUML::Render
     # in any place but a participant's name is unmeasured, and refused. A
     # name never declared draws nothing and takes no room, and its line is
     # one blank (11 T15, fixture `sprite-undeclared`).
-    private def self.read_sprites(acc : Array(Piece), size : Float64, place : String, at : Int32, sprites : Hash(String, String)?) : Array(Piece)
+    private def self.read_sprites(acc : Array(Piece), size : Float64, place : String, at : Int32, sprites : Hash(String, String)?, scaled : Bool = false) : Array(Piece)
+      return read_scaled_sprites(acc, size, place, at, sprites) if scaled
       kept = acc.reject do |piece|
         next false unless name = piece.sprite
         raise Refused.new("a C4 sprite in a #{place}", at) unless sprites
@@ -187,10 +191,32 @@ module PlantUML::Render
       [sprite.copy_with(sprite: sprites[sprite.sprite.as(String)])]
     end
 
+    # `<$name>` or `<$name,scale=N>`: the only spellings a legend cell
+    # draws.
+    SCALED = /\A<\$[-\p{L}0-9_\/]+(?:,scale=(\d*\.?\d+))?>\z/
+
+    # A legend cell's sprites (11 S20): bare or `,scale=N`, beside text and
+    # inside a `<color>` run, each read as its stdlib sprite with its scale.
+    # A colour, the `{scale=N}` and `*N` spellings, a scale of 0, and a
+    # sprite inside bold, italic, underline or `<size>` are unmeasured. A
+    # name never declared draws nothing, as in a name.
+    private def self.read_scaled_sprites(acc : Array(Piece), size : Float64, place : String, at : Int32, sprites : Hash(String, String)?) : Array(Piece)
+      acc.compact_map do |piece|
+        next piece unless name = piece.sprite
+        raise Refused.new("a C4 sprite in a #{place}", at) unless sprites
+        m = SCALED.match(piece.text)
+        scale = m.try { |x| x[1]?.try(&.to_f) || 1.0 }
+        raise Refused.new("a C4 sprite with a colour, or a scale other than ,scale=N, in a #{place}", at) unless scale && scale > 0
+        raise Refused.new("a C4 sprite inside bold, italic, underline or <size> in a #{place}", at) if piece.bold || piece.italic || piece.underline || piece.size != size
+        next nil unless sprites.has_key?(name)
+        piece.copy_with(sprite: sprites[name], scale: scale)
+      end
+    end
+
     # A piece's width in its own size and style.
     def self.width(m : TextMeasure, p : Piece) : Float64
       return OpenIconic.width(p.size) if p.icon
-      p.sprite.try { |s| return Sprite.room(s, p.size)[0] }
+      p.sprite.try { |s| return Sprite.room(s, p.size, p.scale)[0] }
       m.width(p.text, p.size, bold: p.bold, italic: p.italic)
     end
 
@@ -254,10 +280,15 @@ module PlantUML::Render
           x += width(m, p)
           next run
         end
-        # A sprite's run is at its top-left, its whole height above the
-        # line's baseline.
+        # A sprite's run is at its top-left, its bottom on the line's
+        # bottom: the baseline when it is alone on its line (T15), the
+        # baseline plus the line's descent beside text in a legend cell
+        # (T20). Its unrounded width is the room it takes.
         if name = p.sprite
-          next TextRun.new("", x, baseline - Sprite.room(name, p.size)[1], width(m, p), p.size, sprite: name)
+          run = TextRun.new("", x, baseline + below - Sprite.room(name, p.size, p.scale)[1], width(m, p), p.size, sprite: name,
+            fill: p.colour, scale: p.scale)
+          x += width(m, p)
+          next run
         end
         drawn, dx = trimmed(m, p)
         run = TextRun.new(drawn, x + dx, baseline + below - m.descent(p.size), width(m, p.copy_with(text: drawn)), p.size, bold: p.bold, italic: p.italic,
@@ -336,7 +367,7 @@ module PlantUML::Render
           i += ic[0].size
         elsif (sp = Sprite::PATTERN.match(s, i)) && sp.begin == i
           flush.call
-          acc << Piece.new(sp[0], bold, italic, size, sprite: sp[2], underline: under)
+          acc << Piece.new(sp[0], bold, italic, size, sprite: sp[2], underline: under, colour: colour)
           i += sp[0].size
         else
           plain << s[i]

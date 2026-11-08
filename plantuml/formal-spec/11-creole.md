@@ -500,7 +500,8 @@ it. The Java, read at `149874a` and then reproduced pixel for pixel:
   empty line is (`sprite-undeclared`).
 - Refused by name, unmeasured: a sprite with a scale or a colour
   (`<$person,scale=.25>`, `<$person{scale=2}>`, `<#red$person>`; C4's
-  legend writes the first); a sprite beside text on its line, or inside
+  legend writes the first, which a legend table's cell draws, S20); a
+  sprite beside text on its line, or inside
   another run (`<b><$person></b>`); a sprite in a heading; a sprite in
   the name of any kind but `participant`; a sprite in a label, a note, a
   box title or any other place; a page drawn larger (`skinparam dpi`,
@@ -662,6 +663,43 @@ first, where the jar's grid ignores it ("a table-wide colour after a
 legend table's first row"); any other spelling, such as three colours
 ("a table-wide colour in a legend table"); and a row's own `<#c>` beside
 a table-wide colour.
+
+**S20. A C4 sprite in a legend table's cell** (lane-puml-c4tags; T20).
+C4's `SHOW_LEGEND` writes the person row as
+
+    |<#08427B><color:#073B6F> <U+25AF></color> <color:#FFFFFF><$person,scale=.25>  person <size:10></size></color> |
+
+Measured on the jar:
+
+- **`<$name,scale=N>` is the sprite at N times S15's size.** Its room is
+  its pixels times N times the cell's size over 13, unrounded: 12.923
+  square for `.25` at 14 points. The `<image>` is that rounded to the
+  nearest pixel: 13, and 16, 26, 52 and 103 at `.3`, `.5`, `1` and `2`;
+  18 inside `<size:20>`, and 24 under `legendFontSize 26`. A bare
+  `<$person>` is scale 1. The pixels are one bilinear resample at that
+  whole factor (S15's), not one at N and another at the size: the jar's
+  pixels match the first and not the second.
+- **It sits beside text in its run.** Text after it starts at its
+  unrounded width plus the blanks between: `<$person,scale=.25> person`
+  puts `person` at 22 + 12.923 + 3.64. Text before it pushes it right the
+  same way.
+- **It stands on the line's bottom**, the baseline plus the line's
+  descent: at 14 points its top is 179.808 + 4.102 − 12.923 = 170.987 for
+  a baseline at 179.808. That is S15's rule; in a name a sprite's line
+  has no descent.
+- **It is coloured from the row's fill to its run's colour,** as S15
+  colours one from the head's fill to the name's: inside
+  `<color:#FFFFFF>` on a `<#08427B>` row, from #08427B to white. A row
+  with no fill reads as white, and a run with no `<color>` takes the
+  legend's font colour.
+- A sprite no taller than its row moves nothing. A taller one grows the
+  row: `.5` adds 7 to the canvas and `1` adds 33.
+
+Refused by name, unmeasured: a sprite taller than its row ("a C4 sprite
+taller than its legend table row"), a colour or any other spelling of a
+scale (`,color=red`, `{scale=N}`, `*N`, or a scale of 0), a sprite inside
+bold, italic, underline or `<size>`, and a scale anywhere but a legend
+table's cell. A participant's name keeps S15's rules.
 
 ## Oracle transcripts
 
@@ -4262,6 +4300,50 @@ header alone), `w4` (`<#red>` alone), `u5-glyph-cell` and `c4src-bank`,
 the C4 source, drawn end to end. Refused and recorded: `v03`, `v05`,
 `v08`, `v09` (the spellings that are not `<U+…>`), `w5` (a table-wide
 colour on the second row) and `u1` (a legend's plain line).
+
+### T20. A C4 sprite in a legend table's cell
+
+Measured 2026-11-08 by lane-puml-c4tags on the jar (1.2026.8, sha256
+`5e1ecfa8…c462`) under the oracle's fonts, through svg-judge's
+`judge.sh`. The sources and the jar's SVGs are
+`spec/fixtures/render/o8/lsprite-*`, held by
+`spec/render_legend_sprite_spec.cr`, which compares each `<image>` by its
+size, place and decoded pixels. Every source but the C4 one is
+`@startuml`, `sprite $person #c4#c4_context:person` (and `$robot`),
+`participant a`, `a -> a : m`, `legend right`, the lines shown,
+`endlegend`, `@enduml`.
+
+`text-after`: the sprite, then one blank, then text.
+
+```
+|<$person,scale=.25> person |
+--
+image 13 x 13 at x=22 y=170.987
+text x=38.563 y=179.808 fill=#000 14 tl=46.116 "person"
+```
+
+`c4-row`: C4's row, on its fill and inside its `<color>` run, two blanks
+after the sprite.
+
+```
+|<#08427B><color:#FFFFFF><$person,scale=.25>  person</color> |
+--
+image 13 x 13 at x=22 y=170.987, from #08427B to #FFFFFF
+text x=42.203 y=179.808 fill=#FFF 14 tl=46.116 "person"
+```
+
+`text-before`: `|person <$person,scale=.25> |` puts the image at x=71.756,
+22 + 46.116 + 3.64. `two-rows` adds `|<$robot,scale=.25> robot |`, its
+image at y=190.055, one row lower. `alone` is `|<$person,scale=.25> |`
+and `scale-0.3` is `|<$person,scale=0.3> |`, a 16 x 16 image at
+y=168.402. `c4-show-legend` is a C4 source, `Person`, `System`, a `Rel`
+and `SHOW_LEGEND()`, drawn end to end.
+
+Measured and refused, by the canvas alone: `|<$person,scale=.5> |` (26 x 26,
+canvas 216 high where `alone`'s is 209), `scale=1` and the bare
+`<$person>` (52 x 52, 242), and `scale=2` (103 x 103, 294); `<size:20>`
+around it (18 x 18), and `legendFontSize 26` (24 x 24). Refused,
+unmeasured past its place: `,color=red`.
 
 ## Where burl differs
 

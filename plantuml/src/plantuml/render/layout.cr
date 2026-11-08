@@ -41,9 +41,10 @@ module PlantUML::Render
   # its size; bold (synthetic), italic (a stereotype line) or underlined
   # (creole `<u>`). With `icon`, an OpenIconic icon instead, its `y` the
   # top of its box and its text empty (`OpenIconic`). A `fill` is a creole
-  # `<color:…>` run's, drawn over its place's colour.
+  # `<color:…>` run's, drawn over its place's colour. A sprite's `scale`
+  # is its `,scale=N` (11 S20).
   record TextRun, text : String, x : Float64, y : Float64, width : Float64, size : Float64, bold : Bool = false, italic : Bool = false,
-    icon : String? = nil, underline : Bool = false, sprite : String? = nil, fill : String? = nil
+    icon : String? = nil, underline : Bool = false, sprite : String? = nil, fill : String? = nil, scale : Float64 = 1.0
 
   # One participant's column. `width` is its head's width (A3); `left`
   # is B, its head's left edge in body x, which the solver sets; the
