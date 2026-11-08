@@ -20,7 +20,9 @@
   perSystem = { pkgs, ... }:
     {
       devShells.buildbox = pkgs.mkShell {
-        packages = [ pkgs.awscli2 pkgs.opentofu ];
+        # flock: box.sh serialises `tofu init` with it, and util-linux's is
+        # not on every machine (macOS has none).
+        packages = [ pkgs.awscli2 pkgs.opentofu pkgs.flock ];
       };
 
       # The idle auto-down's decision (idle.sh), run here with a fake

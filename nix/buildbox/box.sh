@@ -59,11 +59,34 @@ user=nixbuilder
 
 die() { echo "box: $*" >&2; exit 1; }
 
+# Every temp file this run makes is listed here when it is made and
+# removed on the way out, however the run ends: a run that fails, or is
+# killed, between writing one and moving it into place left it behind
+# (burl-support-3 found ~/.ssh/.buildbox-alias.* after a failed run and a
+# SIGTERM). bash runs the EXIT trap when a TERM or HUP ends it too
+# (bash 5.3, measured: the trap ran, exit in under 10 ms). No trap of its
+# own is set for those signals: one would make bash wait for the
+# foreground command first, tofu for up to 120 s on the state lock or
+# `aws ec2 wait` for minutes (burl-support-3). A file already moved into
+# place is no longer at its temp path, and removing it there is a no-op.
+held_tmps=()
+remove_held_tmps() { [ "${#held_tmps[@]}" -eq 0 ] || rm -f "${held_tmps[@]}"; }
+trap remove_held_tmps EXIT
+
+# Two `up`s at once (the boxcheck wake beside a manual one) share one
+# tofu state, and tofu takes a lock on it. Without -lock-timeout the
+# second dies at once with "Error acquiring the state lock" (measured,
+# OpenTofu 1.12.5, local backend: rc 1 without it, both rc 0 with
+# -lock-timeout=30s), so every apply and plan waits for it.
+lock_timeout=-lock-timeout=120s
+
 # -reconfigure because .terraform/ is per checkout and may remember a
 # different backend path; it costs a second with the providers cached.
+# Two `up`s from one checkout would run it in one .terraform/ at once, so
+# it runs under a lock beside the state.
 init() {
   [ -f "$tfvars" ] || die "$tfvars is missing; it sets budget_email, instance_type and availability_zone"
-  tofu init -input=false -reconfigure -backend-config="path=$state_dir/terraform.tfstate" >/dev/null
+  flock "$state_dir/.init.lock" tofu init -input=false -reconfigure -backend-config="path=$state_dir/terraform.tfstate" >/dev/null
 }
 
 # SSH is open to one address, re-read on every apply so a changed home
@@ -81,7 +104,7 @@ apply() { # running, then any extra tofu arguments
   # so it reads the address first and this only reuses it; set here, it
   # would be lost to every message after.
   [ -n "$applied_cidr" ] || applied_cidr="$(ssh_cidr)"
-  tofu apply -input=false -auto-approve -var-file="$tfvars" -var "ssh_cidr=$applied_cidr" -var "running=$running" "${type_vars[@]}" "$@"
+  tofu apply -input=false -auto-approve "$lock_timeout" -var-file="$tfvars" -var "ssh_cidr=$applied_cidr" -var "running=$running" "${type_vars[@]}" "$@"
 }
 applied_cidr=""
 
@@ -126,6 +149,7 @@ fleet_errors() {
 apply_up() { # [-replace=...]: replace from the first apply, not only on a retry
   local waited=0 pause replace=("$@") log
   log="$(mktemp)"
+  held_tmps+=("$log")
   applied_cidr="$(ssh_cidr)"
   for pause in 20 30 40 50 40 0; do
     # Tested in the `if`: under `set -e`, a failing pipeline on its own
@@ -281,6 +305,7 @@ point_at() { # address
   # `set -e` (burl-support-3's C2 shape, 2026-11-08).
   local tmp
   tmp="$(mktemp "$addr_file.XXXXXX")"
+  held_tmps+=("$tmp")
   chmod 644 "$tmp"
   echo "$1" > "$tmp" && mv "$tmp" "$addr_file"
   echo "wrote $alias_file and $addr_file ($1)"
@@ -318,6 +343,7 @@ trust_host_key() { # address, console fingerprint
   scanned="$(ssh-keyscan -t ed25519 "$1" 2>/dev/null | awk '$2 == "ssh-ed25519" && !seen { print $2, $3; seen = 1 }')"
   [ -n "$scanned" ] || return 1
   tmp="$(mktemp "$known_hosts.XXXXXX")"
+  held_tmps+=("$tmp")
   echo "buildbox $scanned" > "$tmp"
   if [ "$(fingerprint_of "$tmp")" != "$2" ]; then
     rm -f "$tmp"
@@ -341,6 +367,7 @@ write_alias() {
   # the directory above config.d, never in it: `Include config.d/*` reads
   # every file there as ssh config.
   tmp="$(mktemp "$(dirname "$(dirname "$alias_file")")/.buildbox-alias.XXXXXX")"
+  held_tmps+=("$tmp")
   chmod 644 "$tmp"
   printf '%s\n' \
     "Host buildbox" \
@@ -439,7 +466,12 @@ case "${1:-}" in
       apply_up "${replace_first[@]}"
       # Only now: a typed `up` that made no box must leave nothing that a
       # later plain `up` or `plan` would take for the running box's types.
-      if [ "$#" -gt 0 ]; then printf '%s\n' "${types[@]}" >"$types_file"; fi
+      if [ "$#" -gt 0 ]; then
+        tmp="$(mktemp "$types_file.XXXXXX")"
+        held_tmps+=("$tmp")
+        printf '%s\n' "${types[@]}" >"$tmp"
+        mv "$tmp" "$types_file"
+      fi
       id="$(instance_id)" || die "apply finished but the state names no instance"
       addr="$(describe "$id" PublicIpAddress)"
       [ "$addr" != None ] || die "the instance has no public address"
@@ -499,7 +531,7 @@ case "${1:-}" in
     shift
     init
     use_types "$@"
-    tofu plan -input=false -var-file="$tfvars" -var "ssh_cidr=$(ssh_cidr)" -var "running=true" "${type_vars[@]}"
+    tofu plan -input=false "$lock_timeout" -var-file="$tfvars" -var "ssh_cidr=$(ssh_cidr)" -var "running=true" "${type_vars[@]}"
     ;;
   builder-line)
     init
