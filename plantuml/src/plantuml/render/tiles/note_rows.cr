@@ -31,6 +31,13 @@ module PlantUML::Render
       @children.max_of(&.height(ctx))
     end
 
+    # Half the row's height, as a single note's: a `&` member after the
+    # row puts its arrow there (`NotesTile` builds its gauge
+    # `createWithContact` at `getPreferredHeight() / 2`).
+    def contact(ctx : Context) : Float64?
+      height(ctx) / 2
+    end
+
     def place(ctx : Context, top : Float64) : Float64
       @top = top
       @children.each { |t| t.top = top }
@@ -60,8 +67,20 @@ module PlantUML::Render
       @children.each do |c|
         a, b = NotesRow.anchor(ctx, c.as(NoteTile)), NotesRow.anchor(ctx, tile)
         raise Refused.new("/ notes on the same column", line) if a == b
-        right = a < b ? tile : c.as(NoteTile)
-        raise Refused.new("a / note over two columns, right of the note it merges with", line) if right.note.participants.size > 1
+        left, right = a < b ? {c.as(NoteTile), tile} : {tile, c.as(NoteTile)}
+        next unless right.note.participants.size > 1
+        raise Refused.new("a / note over two columns, right of the note it merges with", line) if ctx.nested?
+        if NotesRow.columns(ctx, left)[0] >= NotesRow.columns(ctx, right)[0]
+          raise Refused.new("a / note over two columns, right of a note within its span (1.2026.8 stops: Infinite Loop?)", line)
+        end
+      end
+      row = @children.map(&.as(NoteTile)) + [tile]
+      row.each do |r|
+        next unless r.note.participants.size > 1 && row.any? { |o| NotesRow.anchor(ctx, o) < NotesRow.anchor(ctx, r) }
+        lo, hi = NotesRow.columns(ctx, r)
+        if row.any? { |o| o != r && (lo + 1..hi).includes?(NotesRow.anchor(ctx, o)) }
+          raise Refused.new("a / note over two columns, right of one note, with another on a column it spans", line)
+        end
       end
       @children << tile
       self
@@ -72,6 +91,11 @@ module PlantUML::Render
       notes.each_with_index do |a, i|
         notes.each(within: (i + 1)..) do |b|
           left, right = NotesRow.anchor(ctx, a) < NotesRow.anchor(ctx, b) ? {a, b} : {b, a}
+          if right.note.participants.size > 1
+            lo, hi = NotesRow.columns(ctx, right)
+            x.together(lo, hi, right.note.line_number) { left.span(ctx)[1] + right.preferred_width(ctx) / 2 }
+            next
+          end
           col = NotesRow.anchor(ctx, right)
           x.at_least_x(col, XSolver::Anchor::Centre) do
             ctx.columns[col].centre + left.span(ctx)[1] - right.span(ctx)[0]

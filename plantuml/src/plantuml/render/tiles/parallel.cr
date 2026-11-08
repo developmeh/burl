@@ -60,7 +60,7 @@ module PlantUML::Render
     def place(ctx : Context, top : Float64) : Float64
       @top = top
       @children.zip(offsets(ctx)).each do |t, o|
-        t.is_a?(GroupTile) ? t.place(ctx, top + o) : (t.top = top + o)
+        t.is_a?(GroupTile) || t.is_a?(NotesRow) ? t.place(ctx, top + o) : (t.top = top + o)
       end
       height(ctx)
     end
@@ -164,10 +164,13 @@ module PlantUML::Render
 
     # Joins `tile` to the row the previous tile is in, or starts one with
     # it; the builder returns nil, since the row is already in place. A
-    # message or a note joins messages and notes; a group joins messages
-    # and groups. A member after a group, or a group after a note, is
-    # refused: the versions differ there, or 1.2026.8 lets the next row
-    # overlap the group (T80's g3, g15, g9).
+    # message or a note joins messages, notes and, outside a group, a `/`
+    # row (T195); a group joins messages and groups. A member after a
+    # group, or a group after a note, is refused: the versions differ
+    # there, or 1.2026.8 lets the next row overlap the group (T80's g3,
+    # g15, g9). So is a member after a `/` row in a group: the shard draws
+    # such a row's columns 19 left of 1.2026.8's, with or without the `&`
+    # (measured 2026-11-07, probes g01 and g02 on bef195f7).
     def self.join(ctx : Context, tile : Tile, line : Int32) : Tile?
       prev = ctx.last_tile || raise Refused.new("a parallel message with nothing before it", line)
       members = prev.is_a?(ParallelRow) ? prev.children : [prev]
@@ -178,7 +181,8 @@ module PlantUML::Render
         if tile.is_a?(GroupTile)
           raise Refused.new("a parallel group after #{kind(t)}", line) unless message?(t) || t.is_a?(GroupTile)
         else
-          raise Refused.new("a parallel message or note after #{kind(t)}", line) unless message?(t) || t.is_a?(NoteTile)
+          joins = message?(t) || t.is_a?(NoteTile) || (t.is_a?(NotesRow) && !ctx.nested?)
+          raise Refused.new("a parallel message or note after #{kind(t)}", line) unless joins
         end
       end
       if (mt = tile.as?(MessageTile)) && message?(mt) && !ctx.nested?
