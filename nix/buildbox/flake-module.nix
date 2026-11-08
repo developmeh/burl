@@ -33,6 +33,9 @@
         runtimeInputs = [ pkgs.curl pkgs.gawk pkgs.jq pkgs.util-linux pkgs.coreutils ];
         text = builtins.readFile ./box-stream.sh;
       };
+      # The box's own packages (nixpkgs-buildbox, the release it boots),
+      # for checks.burl-buildbox-userdata's fetch arm.
+      boxPkgs = import inputs.nixpkgs-buildbox { system = "x86_64-linux"; };
       # stat-spec.sh needs a real unix socket, which bash cannot make.
       makeSocket = pkgs.writeShellScript "make-socket" ''
         exec ${pkgs.python3}/bin/python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$1"
@@ -67,15 +70,26 @@
         # The idle auto-down's decision (idle.sh), run here with a fake
         # clock and every probe and the power-off stubbed (idle-spec.sh):
         # a build at 29:59 keeps the box, and so does one caught by the
-        # final check. Needs no AWS and no box.
-        # python3 and curl: the buildbox.stopping arms post with idle.sh's
-        # own curl to a unix-socket listener.
+        # final check. Needs no AWS and no box. python3 and curl: the
+        # buildbox.stopping arms post with idle.sh's own curl to a
+        # unix-socket listener.
+        burl-buildbox-idle = pkgs.runCommand "burl-buildbox-idle"
+          { nativeBuildInputs = [ pkgs.python3 pkgs.curl ]; } ''
+          bash ${./idle-spec.sh} ${./idle.sh}
+          touch $out
+        '';
+      } // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
         # The box's user data, rendered by nix/buildbox/userdata (the module
         # the launch template uses) with tofu, offline: under its size
         # limit, refused past it, and given back byte for byte by the
         # image's own try_decompress, taken from the box's nixpkgs (the
         # nixpkgs-buildbox input) at build time, so one that drops it fails
-        # this check (userdata-spec.sh).
+        # this check. Then the rendered configuration is evaluated as the
+        # box's NixOS, for kwike-build's own PATH, and the box's nix runs
+        # the kwike fetch with exactly that PATH: git has to be on it
+        # (userdata-spec.sh). x86_64-linux only, as the box is: the PATH
+        # names the box's x86_64 store paths, and the box's nix and git
+        # are put here for it to find.
         burl-buildbox-userdata = pkgs.runCommand "burl-buildbox-userdata"
           {
             nativeBuildInputs = [ pkgs.opentofu pkgs.openssl pkgs.file pkgs.gzip pkgs.nix ];
@@ -83,17 +97,14 @@
               root = ../..;
               fileset = lib.fileset.unions [ ./. ../../flake.lock ];
             };
+            boxNix = boxPkgs.nix;
+            boxGit = boxPkgs.git;
           } ''
           export HOME=$TMPDIR
           bash ${./userdata-spec.sh} "$repo" \
             ${inputs.nixpkgs-buildbox}/nixos/modules/virtualisation/ec2-metadata-fetcher.sh \
-            ${inputs.nixpkgs-buildbox.rev}
-          touch $out
-        '';
-
-        burl-buildbox-idle = pkgs.runCommand "burl-buildbox-idle"
-          { nativeBuildInputs = [ pkgs.python3 pkgs.curl ]; } ''
-          bash ${./idle-spec.sh} ${./idle.sh}
+            ${inputs.nixpkgs-buildbox.rev} \
+            ${inputs.nixpkgs-buildbox}
           touch $out
         '';
       } // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
