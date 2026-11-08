@@ -1,6 +1,6 @@
 module PlantUML::Render
   # What slice 5 of plan 318 draws around the body: the footbox and
-  # `hide footbox`, boxes, the legend and pages.
+  # `hide footbox`, boxes and the legend. Its pages are in `pages.cr`.
   #
   # `skinparam footbox hide|show` is read by the parser into
   # `Diagram#footbox?`, the same flag `hide footbox` sets, so the renderer
@@ -509,70 +509,6 @@ module PlantUML::Render
     getter runs : Array({String, Float64, Float64, Float64})
 
     def initialize(@rect, @runs)
-    end
-  end
-end
-
-module PlantUML::Render
-  # The pages `newpage` divides a diagram into (§8.10, T46; ruling I:
-  # 1.2026.8's pages, see `NewpageTile`).
-  module Pages
-    CLIP = 1.0 # a page's clip reaches 1 past its end
-
-    # Each page's span of the body, in body y: from the previous newpage
-    # tile's top (0 for the first) to this one's top + its height, or the
-    # whole body for the last.
-    def self.spans(tiles : Array(Tile), body_h : Float64) : Array({Float64, Float64})
-      tops = tiles.compact_map { |t| t.top if t.is_a?(NewpageTile) }
-      starts = [0.0] + tops
-      ends = tops.map { |t| {t + NewpageTile::HEIGHT, body_h}.min } + [body_h]
-      starts.zip(ends)
-    end
-
-    # A page's clip on the canvas, `{top, bottom}`: from its span's start
-    # to 1 past its end (`PlayingSpaceWithParticipants.drawU`'s `UClip`,
-    # v1.2026.8). nil on a one-page diagram, which 1.2026.8 does not clip.
-    def self.clip(layout : Layout) : {Float64, Float64}?
-      return nil if layout.page_count == 1
-      {layout.cy(layout.page_span[0]), layout.cy(layout.page_span[1]) + CLIP}
-    end
-
-    # `UClip.getClippedLine` in y, the clip being unbounded in x: a line with
-    # both ends inside is kept; with both outside it is dropped unless it is
-    # vertical and still spans something once clamped; with one inside a
-    # vertical line is clamped (to zero length, when the other end is on the
-    # edge) and any other is dropped.
-    def self.line(x1 : Float64, y1 : Float64, x2 : Float64, y2 : Float64, clip : {Float64, Float64}) : {Float64, Float64, Float64, Float64}?
-      lo, hi = clip
-      in1, in2 = lo <= y1 <= hi, lo <= y2 <= hi
-      return {x1, y1, x2, y2} if in1 && in2
-      return nil unless x1 == x2
-      a, b = y1.clamp(lo, hi), y2.clamp(lo, hi)
-      return nil if !in1 && !in2 && a == b
-      {x1, a, x2, b}
-    end
-
-    # `UClip.getClippedRectangle` in y, and `DriverRectangleSvg` dropping
-    # what is left 0 tall or less: `{y, h}` or nil.
-    def self.rect(y : Float64, h : Float64, clip : {Float64, Float64}) : {Float64, Float64}?
-      top, bottom = {y, clip[0]}.max, {y + h, clip[1]}.min
-      bottom - top > 0 ? {top, bottom - top} : nil
-    end
-  end
-
-  class Layout
-    property page : Int32 = 0
-    property page_count : Int32 = 1
-    property page_span : {Float64, Float64} = {0.0, 0.0}
-
-    # Whether a top-level tile is drawn on this page: it lies within the
-    # page's span (and its 1 of clip). A newpage tile lies within both
-    # pages it divides; nothing else can straddle a break, since a
-    # `newpage` inside a group is refused.
-    def on_page?(t : Tile) : Bool
-      return true if @page_count == 1
-      ymin, ymax = @page_span
-      t.top >= ymin - 1e-9 && t.top + t.height(@context) <= ymax + Pages::CLIP + 1e-9
     end
   end
 end

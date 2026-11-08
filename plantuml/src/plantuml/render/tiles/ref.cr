@@ -205,20 +205,9 @@ module PlantUML::Render
     end
   end
 
-  Tiles.register(Ref) do |el, index, ctx|
+  Tiles.register(Ref) do |el, index, _|
     r = el.as(Ref)
     RefTile.check(r)
-    # A ref drawn first on a page after a `newpage` (only lifeline commands
-    # between) leaves a 1-pixel sliver of its frame at the foot of the page
-    # before: 1.2026.8 draws every tile on every page under the page's clip,
-    # which reaches 1 past the page's end (burl-ff's np316, np538, np91,
-    # u8f f155, f239, f281, 2026-10-11, with or without any activation). The
-    # shard draws a tile only on its own page, so refused.
-    j = index - 1
-    while j >= 0 && ctx.diagram.elements[j].is_a?(Lifeline | BareDeactivate | Autoactivate)
-      j -= 1
-    end
-    raise Refused.new("a ref first on a page after a newpage", r.line_number) if j >= 0 && ctx.diagram.elements[j].is_a?(Newpage)
     RefTile.new(r, index)
   end
 

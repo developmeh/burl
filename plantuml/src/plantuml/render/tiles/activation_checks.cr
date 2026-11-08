@@ -7,7 +7,6 @@ module PlantUML::Render
     def self.check(ctx : Context) : Nil
       create_twice_check(ctx)
       parallel_destroy_check(ctx)
-      newpage_check(ctx)
       sweep_check(ctx)
       loose_check(ctx)
       event_checks(ctx)
@@ -192,19 +191,6 @@ module PlantUML::Render
            (at + 1...e.raised).any? { |j| ctx.diagram.elements[j].is_a?(Note) }
           raise Refused.new("an activate after a note on a message of a parallel pair", line)
         end
-      end
-    end
-
-    # Pages (slice 5): bars and crosses are clipped to each page
-    # (`ActivationGeometry.page_clip`, `crosses`; T123, T124). A created head
-    # 1.2026.8 draws at its creation y, clipped to the page -- a 1-pixel
-    # sliver on the page before, nothing on the pages after (probes n7, n8)
-    # -- which the heads do not do, so a create is refused by name.
-    private def self.newpage_check(ctx : Context) : Nil
-      act = ctx.activation
-      return if act.creations.empty?
-      if page = ctx.diagram.elements.find(&.is_a?(Newpage))
-        raise Refused.new("a create in a diagram with newpage", page.line_number)
       end
     end
 

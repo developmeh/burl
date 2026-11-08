@@ -17,7 +17,9 @@ module PlantUML::Render
 
     def self.build(layout : Layout) : DL::Document
       sink = DL::Sink.new
+      clip = Pages.clip(layout)
       layout.tiles.each { |t| t.draw(layout, sink) if layout.on_page?(t) }
+      sink.clip! { |prim| Pages.prim(prim, clip) } if clip
       DRAWERS.each(&.call(layout, sink))
       p = layout.paints
       items = [] of DL::Prim
@@ -29,11 +31,14 @@ module PlantUML::Render
       # A group's body (`sequenceGroupBodyBackgroundColor`) is drawn under
       # everything but the boxes, before the lifelines (measured 2026-10-11).
       p.group_body.try do |body|
-        layout.groups.each { |g, d| items << DL::Rect.new(d.frame.x, d.frame.y, d.frame.w, d.frame.h, body) if layout.on_page?(g) }
+        layout.groups.each do |g, d|
+          next unless layout.on_page?(g)
+          rect = DL::Rect.new(d.frame.x, d.frame.y, d.frame.w, d.frame.h, body)
+          (clip ? Pages.prim(rect, clip) : rect).try { |r| items << r }
+        end
       end
       items.concat(sink.before_lifelines)
       breaks = layout.lifeline_breaks
-      clip = Pages.clip(layout)
       layout.columns.each do |c|
         lifeline(items, c, breaks, clip, title(c.participant, layout.context.diagram.hides.stereotype?, p.underline), p)
         sink.after_lifeline?(c.index).try { |extra| items.concat(extra) }
@@ -42,10 +47,18 @@ module PlantUML::Render
       # Every head not created, then every footbox, then the created heads,
       # in the oracle's order (1.2026.3 and 1.2026.8 alike; burl-3a,
       # 2026-10-11: `create C` / `A -> C` draws A's head, A's and C's
-      # footboxes, then C's head).
+      # footboxes, then C's head). A created head is drawn by its message's
+      # tile in 1.2026.8 (`CommunicationTile.java:352`), so under the page's
+      # clip: on the page before its own it leaves its box's top pixel and
+      # drops its name, and on a page after it is not drawn (probes c1, c2).
       layout.columns.each { |c| Heads.draw(items, c.participant, c.head, c.head_texts, false, p, style) unless c.created_at }
       layout.columns.each { |c| (f = c.foot) && Heads.draw(items, c.participant, f, c.foot_texts, true, p, style) }
-      layout.columns.each { |c| Heads.draw(items, c.participant, c.head, c.head_texts, false, p, style) if c.created_at }
+      layout.columns.each do |c|
+        next unless c.created_at
+        head = [] of DL::Prim
+        Heads.draw(head, c.participant, c.head, c.head_texts, false, p, style)
+        items.concat(clip ? head.compact_map { |prim| Pages.prim(prim, clip) } : head)
+      end
       items.concat(sink.body)
       layout.legend.try { |l| Draw.legend(items, l, p) unless l.top? }
       layout.chrome.each { |c| Draw.chrome(items, c, p) unless c.before? }
