@@ -1,0 +1,11 @@
+@startuml
+!include <C4/C4_Container>
+Person(c, "Customer")
+Container(w, "Web App", "C#, ASP.NET Core 2.1 MVC", "Allows users to compare multiple Twitter timelines")
+Container(d, "Worker", "Crystal")
+System_Ext(t, "Twitter")
+Rel(c, w, "Uses", "HTTPS")
+Rel(w, t, "Gets tweets from", "HTTPS")
+Rel(w, d, "Queues work", "AMQP")
+Rel(d, t, "Posts", "HTTPS")
+@enduml

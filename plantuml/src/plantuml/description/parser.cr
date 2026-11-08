@@ -28,7 +28,7 @@ module PlantUML::Description
     WS = %q([ \t\n\x0B\f\r\x{00A0}])
     # The C4 stereotypes this subset draws: what `Person`, `System` and
     # their `_Ext` kinds write (12 T1, T5).
-    STEREOTYPES = %w(person system external_person external_system)
+    STEREOTYPES = %w(person system external_person external_system container external_container)
     ENTITY      = /\Arectangle#{WS}+"([^"]*)"#{WS}+<<([^<>]*)>>#{WS}+as#{WS}+([\p{L}\p{N}_]+)\z/i
     LINK        = /\A([\p{L}\p{N}_]+)#{WS}+-->>#{WS}+([\p{L}\p{N}_]+)#{WS}*:#{WS}*(.*)\z/
     # A line shaped like a link whose arrow this subset does not draw: named

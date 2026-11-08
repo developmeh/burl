@@ -1,0 +1,8 @@
+@startuml
+!include <C4/C4_Container>
+Container(spa, "Single-Page App", "JavaScript, Angular", "Provides all of the Internet banking functionality to customers via their web browser.")
+Container(api, "API Application", "Java, Docker Container", "Provides Internet banking functionality via API")
+System_Ext(mail, "E-mail System", "The internal Microsoft Exchange e-mail system.")
+Rel(spa, api, "Uses", "async, JSON/HTTPS")
+Rel(api, mail, "Sends e-mail using", "SMTP")
+@enduml

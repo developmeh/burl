@@ -1,0 +1,6 @@
+@startuml
+!include <C4/C4_Context>
+Person(u, "User")
+System(s, "Sys", "desc")
+Rel(u, s, "Uses", "HTTPS, a long technology name that will wrap somewhere")
+@enduml
