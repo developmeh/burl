@@ -3617,6 +3617,37 @@ The shard:
 
 Fixtures: `spec/fixtures/render/o8/stereo-size-*.svg`.
 
+### T145. 1.2026.8: C4's per-tag rectangle and person keys draw nothing
+
+Measured 2026-11-08 (plan 318, c4-c-tags, lane-puml-c4tags), as T142.
+
+C4's `AddElementTag("v1", $bgColor="#d73027", $fontColor="#ffffff")` writes one block per kind it styles, each with the same three keys:
+
+```
+skinparam rectangle<<v1>> {
+    StereotypeFontColor #ffffff
+    FontColor #ffffff
+    BackgroundColor #d73027
+}
+```
+
+It writes them for `rectangle`, `database`, `queue`, `person`, `actor`, `participant` and `sequencebox`. The last five already have meanings here: `participant<<v1>>`, `actor<<v1>>`, `database<<v1>>` and `queue<<v1>>` style a head tagged `<<v1>>` (measured 2026-10-11, `render/skin.cr`'s header), and a box's are `BOX_STEREO_IGNORED`'s. The keys under `rectangle<<v1>>` and `person<<v1>>` style nothing:
+
+| probe | SVG against the same page without the lines |
+|---|---|
+| each of `BackgroundColor`, `FontColor`, `StereotypeFontColor` and `BorderColor`, alone at `#ff0000`, under `rectangle<<v1>>` and under `person<<v1>>`, over `participant u <<v1>>` and one message | the same, 8 of 8 |
+| the same 8, over an actor, database, queue, participant, collections, entity, boundary and control each tagged `<<v1>>`, a `<<v1>>` box and a note | the same, 8 of 8 |
+| both blocks, all four keys at contrasting colours, before the heads | the same |
+| the eight keys written one per line after the heads, `rectangle<<V1>>` and `Rectangle<<v1>>` among them | the same |
+| `skinparam participant<<v1>>BackgroundColor #ff0000` (a control) | the participant's fill moves |
+| `skinparam actor<<v1>>BackgroundColor #ff0000` (a control) | the actor's fill moves |
+
+"The same" means byte for byte, less the embedded source and each `data-source-line`.
+
+The shard ignores the four keys under `rectangle<<S>>` and `person<<S>>`, for any stereotype S (`Skin::C4_TAG_IGNORED`). Every other key under a tagged rectangle or person stays refused by name, as do the untagged keys `C4_IGNORED` does not list.
+
+Fixtures: `spec/fixtures/render/o8/tag-ignore-*.svg`.
+
 
 ## Where burl differs
 

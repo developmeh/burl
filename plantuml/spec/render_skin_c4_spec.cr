@@ -42,7 +42,53 @@ describe "C4's skinparam keys that draw nothing in a sequence diagram" do
 
   # Not measured, so not ignored: the list names keys, not families.
   it "does not ignore a rectangle, person or package key C4 does not write" do
-    %w(rectangleFontSize personFontName packageBorderThickness rectangle<<other>>BackgroundColor).each do |k|
+    %w(rectangleFontSize personFontName packageBorderThickness rectangle<<other>>RoundCorner).each do |k|
+      PlantUML::Render::Skin.ignored?(k).should be_false
+    end
+  end
+end
+
+# The four keys C4's `AddElementTag("v1", ...)` writes as
+# `skinparam rectangle<<v1>> { ... }` and `skinparam person<<v1>> { ... }`
+# draw nothing, for a tag of any name (07 T145). `o8/tag-ignore-block` sets
+# all four at contrasting colours before the heads, and
+# `o8/tag-ignore-late` after them, over a head of each kind tagged `<<v1>>`;
+# 1.2026.8 draws both byte for byte as `o8/tag-ignore-base` (recorded
+# 2026-11-08, the jar at `149874a`). The two `ctl` fixtures are the same
+# diagram under a participant's and an actor's `<<v1>>` key, which the jar
+# draws.
+describe "C4's per-tag rectangle and person keys, which draw nothing in a sequence diagram" do
+  %w(tag-ignore-block tag-ignore-late).each do |file|
+    it "draws #{file} as 1.2026.8 does, and as without the keys" do
+      o = File.read(SkinC4Spec::DIR / "#{file}.svg")
+      s = SkinC4Spec.svg(File.read(SkinC4Spec::DIR / "#{file}.puml"))
+      (SvgGeometry.difference(o, s) || SvgGeometry.size_difference(o, s)).should be_nil
+      base = SkinC4Spec.svg(File.read(SkinC4Spec::DIR / "tag-ignore-base.puml"))
+      SvgGeometry.paint_difference(s, base).should be_nil
+    end
+  end
+
+  # The controls: a `<<v1>>` key that 1.2026.8 does draw, drawn the same.
+  %w(tag-ignore-ctl-participant tag-ignore-ctl-actor).each do |file|
+    it "draws #{file}, whose key moves the page, as 1.2026.8 does" do
+      o = File.read(SkinC4Spec::DIR / "#{file}.svg")
+      s = SkinC4Spec.svg(File.read(SkinC4Spec::DIR / "#{file}.puml"))
+      (SvgGeometry.difference(o, s) || SvgGeometry.size_difference(o, s)).should be_nil
+      base = SkinC4Spec.svg(File.read(SkinC4Spec::DIR / "tag-ignore-base.puml"))
+      SvgGeometry.paint_difference(s, base).should_not be_nil
+    end
+  end
+
+  it "ignores the four keys under any tag, in any spelling" do
+    %w(rectangle<<v1>>StereotypeFontColor Rectangle<<V1>>FontColor rectangle<<async>>BackgroundColor
+      person<<v1>>BorderColor person<<tag_2>>Stereotype_Font_Color).each do |k|
+      PlantUML::Render::Skin.ignored?(k).should be_true
+    end
+  end
+
+  it "ignores no other key under a tag, and none of the four untagged or under another kind" do
+    %w(rectangle<<v1>>FontSize person<<v1>>RoundCorner rectangle<<v1>>BorderStyle rectangleFontColor
+      personBackgroundColor participant<<v1>>FontColor actor<<v1>>BackgroundColor).each do |k|
       PlantUML::Render::Skin.ignored?(k).should be_false
     end
   end

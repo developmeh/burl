@@ -1,0 +1,24 @@
+@startuml
+skinparam rectangle<<v1>> {
+    StereotypeFontColor #ff0000
+    FontColor #ff0000
+    BackgroundColor #ff0000
+    BorderColor #ff0000
+}
+skinparam person<<v1>> {
+    StereotypeFontColor #00ff00
+    FontColor #00ff00
+    BackgroundColor #00ff00
+    BorderColor #00ff00
+}
+actor a <<v1>>
+database d <<v1>>
+queue q <<v1>>
+participant p <<v1>><<person>>
+collections c <<v1>>
+entity e <<v1>>
+boundary b2 <<v1>>
+control c2 <<v1>>
+a -> d : x
+note over a : n
+@enduml
