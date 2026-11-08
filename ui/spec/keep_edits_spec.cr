@@ -77,8 +77,10 @@ private def with_keep_app(&)
     recovered = File.join(dir, "recovered")
     ENV["BURL_UI_SETTINGS"] = File.join(dir, "settings.json")
     ENV[Burl::UI::Recovered::DIR_ENV] = recovered
+    path = nil
     begin
       with_test_db do |db|
+        path = db.path
         notes = Burl::Notes.new(db.db)
         note = notes.create(nil, "Typed", "first line\nsecond line", format: "markdown")
         db.save
@@ -89,6 +91,10 @@ private def with_keep_app(&)
         yield app, db, recovered, note
       end
     ensure
+      # An example that moves or replaces the notebook leaves its -wal and
+      # -shm at the old path, because SQLite's close does not checkpoint a
+      # file that has moved, and `with_test_db` removes only the `.burl`.
+      path.try { |p| {"#{p}-wal", "#{p}-shm"}.each { |f| File.delete(f) if File.exists?(f) } }
       previous[0] ? (ENV["BURL_UI_SETTINGS"] = previous[0].not_nil!) : ENV.delete("BURL_UI_SETTINGS")
       previous[1] ? (ENV[Burl::UI::Recovered::DIR_ENV] = previous[1].not_nil!) : ENV.delete(Burl::UI::Recovered::DIR_ENV)
     end
@@ -419,7 +425,11 @@ describe "switching to another notebook with a remark draft parked" do
         app.ready_to_quit?.should be_true
         files_in(recovered).should eq(files) # nothing kept again, under the second notebook
       ensure
-        File.delete(other) if File.exists?(other)
+        # The switch leaves the window on a connection only this closes,
+        # and `other` sits beside the fixture's file in the temp dir
+        # rather than in a test directory that is removed whole.
+        app.db.close unless app.db.same?(db)
+        {other, "#{other}-wal", "#{other}-shm"}.each { |f| File.delete(f) if File.exists?(f) }
       end
     end
   end

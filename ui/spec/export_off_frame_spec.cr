@@ -56,6 +56,8 @@ private def with_export_app(&)
       app.export_spec_jobs = Burl::UI::Jobs.new(launch.launcher)
       yield app, launch, dir
     ensure
+      # A switch leaves the window on a connection only this closes.
+      app.try { |a| a.db.close unless a.db.same?(db) }
       db.close
       previous ? (ENV["BURL_UI_SETTINGS"] = previous) : ENV.delete("BURL_UI_SETTINGS")
     end

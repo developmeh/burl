@@ -40,8 +40,10 @@ private def with_replaced_app(body = "first line", &)
     recovered = File.join(dir, "recovered")
     ENV["BURL_UI_SETTINGS"] = File.join(dir, "settings.json")
     ENV[Burl::UI::Recovered::DIR_ENV] = recovered
+    path = nil
     begin
       with_test_db do |db|
+        path = db.path
         notes = Burl::Notes.new(db.db)
         note = notes.create(nil, "Typed", body, format: "markdown")
         db.save
@@ -52,6 +54,10 @@ private def with_replaced_app(body = "first line", &)
         yield app, db, recovered
       end
     ensure
+      # A notebook replaced or moved away leaves its -wal and -shm at the
+      # old path, because SQLite's close does not checkpoint a file that
+      # has moved, and `with_test_db` removes only the `.burl`.
+      path.try { |p| {"#{p}-wal", "#{p}-shm"}.each { |f| File.delete(f) if File.exists?(f) } }
       previous[0] ? (ENV["BURL_UI_SETTINGS"] = previous[0].not_nil!) : ENV.delete("BURL_UI_SETTINGS")
       previous[1] ? (ENV[Burl::UI::Recovered::DIR_ENV] = previous[1].not_nil!) : ENV.delete(Burl::UI::Recovered::DIR_ENV)
     end

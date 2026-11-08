@@ -73,6 +73,8 @@ private def with_opened_fork(&)
       app.from_home_spec_refresh!
       yield app, fork
     ensure
+      # A switch leaves the window on a connection only this closes.
+      app.try { |a| a.db.close unless a.db.same?(fork) }
       fork.close
       previous ? (ENV["BURL_UI_SETTINGS"] = previous) : ENV.delete("BURL_UI_SETTINGS")
     end

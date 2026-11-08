@@ -95,6 +95,12 @@ private def with_held_by_the_other_program(&)
         other = Burl::Database.open(path)
         Burl::Notes.new(other.db).set_body(theirs, "the other program's tail edit")
         Burl::Attachments.new(other.db).add(theirs, "theirs.png", Bytes[1, 2, 3, 4])
+        # Dated 5 ms back, before the instant the upgrade reads after this
+        # line, however fast the machine is. An attachment in the upgrade's
+        # own millisecond counts as this window's, which errs wide
+        # (attachments.cr:536), and a fast machine landed this one there.
+        other.db.exec "UPDATE sqlar SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-0.005 seconds') " \
+                      "WHERE filename = 'theirs.png'"
         yield db, other, Burl::Notes.new(db.db), mine, theirs, recovered
       ensure
         db.close
@@ -147,6 +153,22 @@ describe "a notebook opened while another program held it, edited, then moved aw
         text.should contain("mine, after the upgrade")
         text.should_not contain("the other program's tail edit")
         text.should_not contain("theirs.png")
+      end
+    end
+  end
+
+  # The bound errs wide on purpose (attachments.cr:536): an attachment
+  # dated in the upgrade's own millisecond may have landed after the
+  # upgrade read its instant, so it is listed as this window's.
+  it "names an attachment dated in the upgrade's own millisecond" do
+    with_held_by_the_other_program do |db, other, _notes, _mine, _theirs, recovered|
+      other.close
+      db.upgrade_if_free!.should be_true
+      app = Burl::UI::App.new(Burl::Notes.new(db.db), db)
+      db.db.exec "UPDATE sqlar SET created_at = ? WHERE filename = 'theirs.png'", db.saved_at.not_nil!
+      away(db) do
+        app.hs_poll!
+        all_text(recovered).should contain(%("Theirs": theirs.png))
       end
     end
   end

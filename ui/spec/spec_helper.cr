@@ -40,3 +40,4 @@ def with_test_dir(&)
 end
 
 require "./support/child_modes"
+require "./support/leak_guard"

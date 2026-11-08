@@ -54,6 +54,9 @@ describe "the seen dwell across a file switch (plan 409 slice 4, burl-ff)" do
           app.sd_select!(second.id)
           app.sd_sync!
           app.sd_looked?(second.id).should be_false
+        ensure
+          # The switch leaves the window on a connection only this closes.
+          app.try { |a| a.db.close unless a.db.same?(db) }
         end
       ensure
         previous ? (ENV["BURL_UI_SETTINGS"] = previous) : ENV.delete("BURL_UI_SETTINGS")
