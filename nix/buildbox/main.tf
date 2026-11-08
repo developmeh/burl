@@ -74,6 +74,9 @@ locals {
   # whatever type the fleet picked, so every candidate must have the same
   # vCPU count. The fleet's precondition holds them to it.
   vcpus = distinct([for t in data.aws_ec2_instance_type.candidate : t.default_vcpus])
+
+  # The idle auto-down's script, put into the box's NixOS configuration.
+  idle_script = file("${path.module}/idle.sh")
 }
 
 resource "aws_key_pair" "builder" {
@@ -122,6 +125,11 @@ resource "aws_launch_template" "builder" {
     }
   }
 
+  # A shutdown from inside the box stops it, keeping its disk: the idle
+  # auto-down (idle.sh) depends on it. This is EC2's default, stated so it
+  # cannot drift.
+  instance_initiated_shutdown_behavior = "stop"
+
   # The NixOS image's amazon-init service reads user data that is not a
   # script as /etc/nixos/configuration.nix and runs `nixos-rebuild switch`
   # at boot.
@@ -131,7 +139,20 @@ resource "aws_launch_template" "builder" {
     builder_public_key = trimspace(file(pathexpand(var.ssh_public_key_path)))
     min_free_bytes     = var.min_free_gb * 1024 * 1024 * 1024
     max_free_bytes     = var.max_free_gb * 1024 * 1024 * 1024
+    idle_minutes       = var.idle_minutes
+    idle_script        = local.idle_script
   }))
+
+  lifecycle {
+    # idle.sh reaches the box inside a Nix '' string, which reads a
+    # dollar-brace as its own interpolation and two single quotes as its
+    # end (templatefile does not read a value it inserts). idle-spec.sh
+    # checks the same.
+    precondition {
+      condition     = !strcontains(local.idle_script, "$${") && !strcontains(local.idle_script, "''")
+      error_message = "nix/buildbox/idle.sh must hold no dollar-brace and no two single quotes in a row: it is embedded in a Nix '' string."
+    }
+  }
 
   tag_specifications {
     resource_type = "instance"
