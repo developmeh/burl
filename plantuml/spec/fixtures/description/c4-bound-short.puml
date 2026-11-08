@@ -1,0 +1,10 @@
+@startuml
+!include <C4/C4_Container>
+Enterprise_Boundary(e, "A") {
+  Container(w, "W")
+}
+System_Boundary(s, "B") {
+  Container(v, "V")
+}
+Rel(w, v, "x")
+@enduml

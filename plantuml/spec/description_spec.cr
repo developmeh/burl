@@ -17,7 +17,10 @@ module DescriptionSpec
     measure-regular-a16 measure-regular-system4 measure-bold-the6 measure-bold-a12 measure-spaces20
     c4-ctx-three c4-ctx-star c4-ctx-five rect-default-corner c4-ctx-cjk
     c4-ctx-rel-techn-wrap c4-cont-min c4-cont-bank c4-cont-techn-empty c4-cont-csharp c4-cont-pipe c4-cont-backslash c4-cont-amp
-    c4-cont-italic-a40 c4-cont-italic-a48 c4-cont-close-bracket c4-cont-desc-open-link c4-cont-rel-techn-bracket)
+    c4-cont-italic-a40 c4-cont-italic-a48 c4-cont-close-bracket c4-cont-desc-open-link c4-cont-rel-techn-bracket
+    c4-bound-min c4-bound-two c4-bound-nested c4-bound-short c4-bound-long c4-bound-siblings c4-bound-deep
+    c4-grid-n2 c4-grid-p3 c4-grid-p4 c4-grid-q3 c4-grid-t2 c4-grid-t4 c4-grid-u2 c4-grid-u3 c4-grid-u4 c4-grid-u5 c4-grid-u6 c4-grid-x1 c4-grid-x2 c4-grid-x3
+    c4-grid-z1 c4-grid-z2)
 
   def self.source(name : String) : String
     File.read(DIR / "#{name}.puml")
@@ -29,7 +32,7 @@ module DescriptionSpec
 
   def self.dot_text(source : String) : String
     pl = PlantUML::Description::Draw.plan(graph(source))
-    PlantUML::Description::Dot.text(pl.nodes, pl.edges)
+    PlantUML::Description::Dot.text(pl.nodes, pl.edges, pl.clusters)
   end
 
   def self.svg(source : String) : String
@@ -102,6 +105,18 @@ describe "a description diagram's page (12 T3-T8)" do
 
   it "says it is a description diagram" do
     DescriptionSpec.svg(DescriptionSpec.source("c4-ctx-min")).should contain(%(data-diagram-type="DESCRIPTION"))
+  end
+
+  # `paints` and svgcmp key no dash (lane-c4cont's G2: a frame drawn solid
+  # passed both), so each boundary page's dashes are compared here: every
+  # `stroke-dasharray` in document order, as the jar writes it.
+  %w(c4-bound-min c4-bound-nested c4-bound-deep).each do |name|
+    it "dashes #{name}'s frames as 1.2026.8 does" do
+      dashes = ->(svg : String) { svg.scan(/stroke-dasharray:([^;"]+)/).map { |m| m[1].split(',').map(&.to_f) } }
+      jar = dashes.call(File.read(DescriptionSpec::DIR / "#{name}.svg"))
+      jar.empty?.should be_false
+      dashes.call(DescriptionSpec.svg(DescriptionSpec.source(name))).should eq(jar)
+    end
   end
 end
 
@@ -176,6 +191,26 @@ describe "what a description diagram refuses by name (12 S11)" do
     it "refuses #{body.lines[1].inspect}, whose text escapes C4's separators or is a rule" do
       DescriptionSpec.refusal("@startuml\n!include <C4/C4_Container>\n#{body}\n@enduml\n").should eq(why)
     end
+  end
+
+  # A boundary this subset does not draw (12 G5, S11): 1.2026.8 draws an
+  # empty one as a leaf and a link to one through an added point, both
+  # unmeasured here.
+  {
+    "System_Boundary(s, \"S\") {\n}\nSystem(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")"                            => "burl does not draw this yet: an empty boundary s in a description diagram",
+    "System_Boundary(s, \"S\") {\nSystem(a, \"A\")\n}\nSystem(b, \"B\")\nRel(b, s, \"x\")"                            => "burl does not draw this yet: a link to the boundary s in a description diagram",
+    "System(a, \"A\")\nSystem(b, \"B\")\n}\nRel(a, b, \"x\")"                                                         => "burl does not draw this yet: a } with no boundary open in a description diagram",
+    "rectangle \"== S\" <<system_boundary>><<boundary>> as s {\nSystem(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")" => "burl does not draw this yet: a boundary s that is never closed in a description diagram",
+    "rectangle \"== F\" <<foo>><<boundary>> as f {\nSystem(a, \"A\")\n}\nSystem(b, \"B\")\nRel(a, b, \"x\")"          => "burl does not draw this yet: rectangle <<foo>><<boundary>> with a body in a description diagram",
+  }.each do |body, why|
+    it "refuses #{why.sub("burl does not draw this yet: ", "").inspect}" do
+      DescriptionSpec.refusal(DescriptionSpec.c4(body)).should eq(why)
+    end
+  end
+
+  it "refuses an empty boundary title by its own name (b10)" do
+    src = "@startuml\n!include <C4/C4_Container>\nPerson(u, \"User\")\nSystem_Boundary(b, \"\") {\nContainer(c, \"Api\", \"Java\")\n}\nRel(u, c, \"Uses\")\n@enduml\n"
+    DescriptionSpec.refusal(src).should eq("not laid out yet: an empty boundary title (line 4)")
   end
 
   it "refuses a diagram of one element, which 1.2026.8 lays out without dot" do

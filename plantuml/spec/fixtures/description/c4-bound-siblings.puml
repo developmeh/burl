@@ -1,0 +1,16 @@
+@startuml
+!include <C4/C4_Container>
+Person(u, "User")
+System_Boundary(s1, "First") {
+  Container(a, "A")
+  Container(b, "B")
+}
+System(mid, "Middle")
+System_Boundary(s2, "Second") {
+  Container(c, "C")
+}
+Rel(u, a, "1")
+Rel(a, b, "2")
+Rel(b, mid, "3")
+Rel(mid, c, "4")
+@enduml

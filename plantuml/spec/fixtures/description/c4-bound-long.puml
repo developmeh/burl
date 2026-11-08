@@ -1,0 +1,8 @@
+@startuml
+!include <C4/C4_Container>
+Person(u, "User")
+System_Boundary(s, "A very long boundary title that goes well past the wrap width of two hundred") {
+  Container(w, "W")
+}
+Rel(u, w, "x")
+@enduml

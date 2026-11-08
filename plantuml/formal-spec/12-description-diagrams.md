@@ -11,8 +11,8 @@ by lane-c4ctx for plan 1277's slice 3, against master `b647bc6d`.
 **Scope.** PlantUML draws C4's Context, Container, Component, Dynamic and
 Deployment views as description diagrams, laid out by Graphviz `dot`
 (plan 1277, NOTEs 1279 and 1280). This area specifies the smallest of
-them: `Person`, `System`, `Container`, their `_Ext` kinds, and `Rel`
-with or without a technology, under `!include <C4/C4_Context>` or
+them: `Person`, `System`, `Container`, their `_Ext` kinds, `Rel`
+with or without a technology, and the four boundaries, under `!include <C4/C4_Context>` or
 `<C4/C4_Container>` (plan 1277 slices 3 and 4). It covers how a source reaches the
 description grammar, what that grammar reads, the `.dot` text 1.2026.8
 hands to dot, how dot's answer becomes the page, and what is drawn.
@@ -65,6 +65,19 @@ expands to (`stdlib/c4/c4.puml:1779-1781`).
 G4  other         = skinparam line | skinparam block | C4 sprite line ;
 ```
 Read as the sequence parser reads them (07): the same code.
+
+```
+G5  boundary      = "rectangle" , ws+ , '"' , label , '"' , ws+ , kinds , ws+ , "as" , ws+ , alias , ws* , "{" ;
+    kinds         = "<<boundary>>" | "<<system_boundary>><<boundary>>"
+                  | "<<container_boundary>><<boundary>>" | "<<enterprise_boundary>><<boundary>>" ;
+    close         = "}" ;
+```
+What C4's `Boundary`, `System_Boundary`, `Container_Boundary` and
+`Enterprise_Boundary` write (`-preproc`, c4-bound-*): `rectangle "== Sample\n<size:12>[system]</size>"
+<<system_boundary>><<boundary>> as c1 {`, the members, then `}`. Every
+element and boundary between the two is a member, so boundaries nest. A
+boundary with no member, a `}` with none open, a boundary never closed,
+and a link to a boundary are refused by name (S11).
 
 ## Semantics
 
@@ -224,6 +237,59 @@ each, "an unclosed [[ ahead of a line break" and "a ~ escaping a line
 break or C4's **". At a label's end, after its last line break, neither
 escapes anything, and `a [[b c` as a description and `[beta] HTTPS` as a
 Rel's technology are drawn (T13).
+
+**S13. A boundary is a dot cluster** (G5; T14). Read at 149874a by a blind
+Sonnet read (`readA.md`) and confirmed on the captures, except where noted.
+
+- **Color ids** go depth first (`GraphvizImageBuilder.java:226-263`): each
+  boundary takes 4 (its stroke, its title table, and two for notes,
+  `Cluster.java:162-165`), then its own entities, then its nested
+  boundaries, each in source order. The top-level entities come after
+  every boundary, and the links after them.
+- **The `.dot` text** writes the top-level entities first, then each
+  top-level boundary as `ClusterDotString` does, then the links:
+
+  ```
+  subgraph cluster6p0 {label="";subgraph cluster6 {style=solid;color="#000006";labeljust="c";label=<<TABLE BGCOLOR="#000007" FIXEDSIZE="TRUE" WIDTH="w" HEIGHT="h"><TR><TD></TD></TR></TABLE>>;
+  subgraph cluster6p1 {label="";
+  sh0010 [...];                        its entities, then its nested boundaries
+
+  }}}
+  ```
+- **The title table** sizes the title block: one line per stereotype,
+  italic at `rectangle<<…>> StereotypeFontSize` (6 in C4), then the
+  label's lines, bold, each in its own size and never wrapped. The block
+  is its widest line, `(int)`, by the sum of its lines' heights less 5,
+  `(int)` (`ClusterDotString.java:124`). A run is at least 10 high (11
+  S6), so each 6-point stereotype line counts 10: `== Sample` over
+  `<size:12>[system]</size>` is 2 × 10 + 21.792 + 16.344 − 5, `HEIGHT="53"`.
+- **The frame** is the first polygon in the cluster's color in dot's SVG
+  (`DotStringFactory.java:414-423`), moved like everything else (S9), and
+  its extent is an entity's. It is drawn fill none, 1 wide, in the
+  boundary's `BorderColor`. C4's `BorderStyle dashed` is drawn
+  `stroke-dasharray:7,7`. The blind read had `dashed` fail to parse and
+  draw solid (`Style.java:317`); the jar draws it dashed. With no
+  `RoundCorner` (a plain `Boundary`) its corners are 2.5, as an entity's.
+- **The title** is drawn in `FontColor`, each line centered on the frame,
+  its block 2 below the frame's top plus the stereotype lines, which are
+  measured and, in C4's transparent color, not drawn.
+- **Order:** every frame and title, in color-id order, then every entity,
+  in color-id order, then the links.
+
+**S14. Unlinked entities are arranged in a grid** (T16; burl-support's
+break of the first boundary commit, 8764cfbd, 2026-11-08). In each group,
+the top level and every boundary, the entities that no link touches, when
+there are 3 or more, are ordered by id and fill rows of ⌈√n⌉. Each row is
+a chain of invisible edges, `minlen=0`. Each row's first entity is joined
+to the previous row's first by one more, `minlen=1`, ahead of the row's
+chain. Each is written
+`shA->shB[arrowtail=none,arrowhead=none,minlen=M,color="#NNNNNN",style=invis];`,
+with no label. They take color ids after the links, 4 each, the top
+level's first and then each boundary's in id order. The `minlen=0` ones are
+written with the other length-1 edges, ahead of the nodes, and the
+`minlen=1` ones after the links (S3, S13). dot routes them and draws
+nothing for them, and neither does the page. Two unlinked entities in one
+group get none (`c4-grid-u2`, `-n2`).
 
 ## Oracle transcripts
 
@@ -412,6 +478,56 @@ Rel label `~` (x40L), and a description `__` or `--` (x41D, x62D). Each is
 refused by name. A technology `Java]`, a description `a [[b c` and a Rel
 technology `[beta] HTTPS` draw EQ, `.dot` byte for byte.
 
+### T14. Boundaries (`c4-bound-min`, `-two`, `-nested`, `-short`, `-long`, `-siblings`, `-deep`)
+
+```
+@startuml
+!include <C4/C4_Container>
+Person(u, "User")
+System_Boundary(c1, "Sample") {
+  Container(w, "Web", "C#")
+}
+Rel(u, w, "Uses")
+@enduml
+```
+
+Exit 0, `DESCRIPTION`, 137 by 362 (`c4-bound-min`). The boundary takes
+ids 6 to 9, `w` 10 and `u` 11, though `u` comes first in the source. The
+`.dot` text writes `sh0011` first, then `cluster6p0` holding `cluster6`
+(`WIDTH="58" HEIGHT="53"`) holding `cluster6p1` holding `sh0010`, then
+the link. dot puts `cluster6` at (16, −183.48) to (132, −16) in a
+365-point canvas. The jar draws `<rect x="7" y="180.83" width="116"
+height="167.48" fill="none" style="stroke:#444;stroke-width:1;stroke-dasharray:7,7;"/>`,
+the same (−9, −0.69) shift as `w`; `Sample` bold 16 at (35.644, 219.934),
+that is (116 − 58.712) / 2 + 7 across and 2 + 20 + 17.104 down, and
+`[system]` bold 12 at (39.584, 237.45).
+
+A short title leaves the stereotype line to set the table's width
+(`Enterprise_Boundary(e, "A")`: `WIDTH="70"`; `-short`). A title 608.457
+wide is one line and widens the table to 608 (`-long`): it does not wrap.
+A plain `Boundary` inside `System_Boundary` inside `Enterprise_Boundary`
+nests three clusters, the inner one with 2.5 corners (`-nested`, `-deep`).
+Two sibling boundaries with a top-level entity between them take their
+ids in source order, and the entity takes its id after both
+(`-siblings`). burl draws all seven EQ, `.dot` byte for byte, in the
+jar's element order, with its dashes.
+
+### T16. The unlinked grid (`c4-grid-*`)
+
+`Person(u)`, `System(s)` and `Rel(u, s)`, then `Person(v)`, `Person(w)`,
+`Person(x)` with no link (`c4-grid-t4`). The jar writes
+`sh0007->sh0008[…,minlen=0,color="#00000F",style=invis];` first, ahead of
+every node, then the nodes, the link (`#00000B`), and
+`sh0007->sh0009[…,minlen=1,color="#000013",style=invis];`. With 5
+unlinked containers in a boundary (`-u5`): `10->11`, `11->12` (minlen 0),
+then `10->13` (minlen 1), then `13->14` (minlen 0), ids 21, 25, 29 and
+33. Three boundaries of three each, one boundary partly linked (`-x2`),
+and a top-level grid beside a boundary's (`-z1`, `-z2`) take their ids
+in that order. Master and the first boundary commit wrote no grid, and
+dot then placed these entities elsewhere: `-t4` was DIFF on master since
+the first Context commit. burl draws all 16 sources EQ, the `.dot` text
+equal to each capture.
+
 ## Where burl differs
 
 | what | 1.2026.8 | burl | why |
@@ -431,5 +547,5 @@ technology `[beta] HTTPS` draw EQ, `.dot` byte for byte.
 - **Where 1.2026.8 breaks a line of CJK** under `wrapWidth` (S11).
   Reading `Neutron.isCjkOrJapanese` and the fill that uses it would settle
   it.
-- **The other `Rel_*` directions, boundaries, the legend, a title, and
-  every other C4 element:** plan 1277's slice 4.
+- **The other `Rel_*` directions, the legend, a title, and every other
+  C4 element:** plan 1277's slice 4.

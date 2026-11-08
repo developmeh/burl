@@ -88,6 +88,114 @@ module PlantUML::Description
     end
   end
 
+  class Style
+    # A boundary's frame: 1 wide, and `BorderStyle dashed` drawn 7 on, 7
+    # off (12 S13; c4-bound-*, 2026-11-08).
+    BOUNDARY_BORDER = 1.0
+    DASHED          = [7.0, 7.0]
+
+    # The last write of `key` qualified by the first of `stereos` that has
+    # one (`system_boundary` before `boundary`), or unqualified.
+    def first(key : String, stereos : Array(String)) : Skinparam?
+      stereos.each do |s|
+        label = Render::Skin.labels(s).first
+        skinparams.reverse_each { |el| return el if el.normalized_key == "#{key}<<#{label}>>" }
+      end
+      last(key)
+    end
+
+    # A boundary's paints: its border, its title's color, its stereotype's
+    # size, its dash, and its corner radius (nil for square; with no
+    # `RoundCorner`, `DEFAULT_CORNER`, as on a plain `Boundary`). C4 writes `BackgroundColor transparent`,
+    # `BorderStyle dashed` and no `RoundCorner` other than 0 for each
+    # boundary kind; any other value is refused by name.
+    def boundary(stereos : Array(String)) : {String, String, Float64, Array(Float64)?, Float64?}
+      if (bg = first("rectanglebackgroundcolor", stereos)) && bg.value.strip.downcase != "transparent"
+        raise Render::Refused.new("skinparam #{bg.key} #{bg.value.strip} on a boundary", bg.line_number)
+      end
+      {"roundcorner", "diagonalcorner"}.each do |k|
+        if (el = first("rectangle#{k}", stereos)) && el.value.strip != "0"
+          raise Render::Refused.new("skinparam #{el.key} #{el.value.strip} on a boundary", el.line_number)
+        end
+      end
+      first("rectanglefontstyle", stereos).try { |el| raise Render::Refused.new("skinparam #{el.key} on a boundary", el.line_number) }
+      dash = nil
+      if el = first("rectangleborderstyle", stereos)
+        raise Render::Refused.new("skinparam #{el.key} #{el.value.strip} on a boundary", el.line_number) unless el.value.strip.downcase == "dashed"
+        dash = DASHED
+      end
+      border = first("rectanglebordercolor", stereos) || raise Render::Refused.new("a boundary with no skinparam rectangle BorderColor")
+      font = first("rectanglefontcolor", stereos) || raise Render::Refused.new("a boundary with no skinparam rectangle FontColor")
+      size = first("rectanglestereotypefontsize", stereos) || raise Render::Refused.new("a boundary with no rectangle StereotypeFontSize")
+      {Render::Colour.parse(border.value, "skinparam #{border.key}", border.line_number),
+       Render::Colour.parse(font.value, "skinparam #{font.key}", font.line_number),
+       number(size), dash, first("rectangleroundcorner", stereos) ? nil : DEFAULT_CORNER}
+    end
+  end
+
+  # A boundary's title, as `ClusterHeader` sizes it (12 S13, read at
+  # 149874a and measured on c4-bound-*): one line per stereotype, italic
+  # at the stereotype's size, then the label's lines, bold, each in its own
+  # size, never wrapped (a 608-wide title is one line: c4-bound-long);
+  # the block is its widest line by the sum of its lines' heights.
+  # Each run is at least 10 high (`TextMeasure::MIN_RUN_HEIGHT`), so a
+  # stereotype at 6 counts 10. The stereotype lines are measured and, in
+  # C4's transparent color, not drawn.
+  class GroupTitle
+    PLACE = "boundary's title"
+    SIZE  = 14.0
+    # Svek writes the title's table this much shorter than the block
+    # (`ClusterDotString.java:124`).
+    TABLE_SHORT = 5.0
+    # How far below the frame's top the block starts (`ClusterDecoration`).
+    TOP = 2.0
+
+    getter lines : Array(Array(Render::Creole::Piece))
+    getter stereo_height : Float64
+    getter width : Float64
+    getter height : Float64
+
+    def initialize(group : Group, style : Style, stereo_size : Float64, @m : Render::TextMeasure)
+      widths = group.stereotypes.map { |s| @m.width("«#{s}»", stereo_size, italic: true) }
+      @stereo_height = group.stereotypes.size * @m.line_height(stereo_size)
+      EntityImage.check_separators(group.label, PLACE, group.line_number)
+      @lines = group.label.split("\\n").map do |l|
+        raise Render::Refused.new("an empty line in a #{PLACE}", group.line_number) if l.empty?
+        # `System_Boundary(b, "")` writes `== ` and nothing after it: 1.2026.8
+        # draws one bold blank (burl-support's b10), unmeasured here.
+        raise Render::Refused.new("an empty boundary title", group.line_number) if l.matches?(/\A=+[ \t]*\z/)
+        EntityImage.check_marks(l, PLACE, group.line_number)
+        pieces = Render::Creole.pieces(l, SIZE, PLACE, group.line_number, headings: true, bold: true, escape: EntityImage::ESCAPE)
+        pieces
+      end
+      @width = (widths + @lines.map { |ps| line_width(ps) }).max
+      @height = @stereo_height + @lines.sum { |ps| Render::Creole.ascent(@m, ps) + Render::Creole.descent(@m, ps) }
+    end
+
+    def line_width(ps : Array(Render::Creole::Piece)) : Float64
+      ps.sum { |p| Render::Creole.width(@m, p) }
+    end
+
+    def table_w : Int32
+      @width.to_i
+    end
+
+    def table_h : Int32
+      (@height - TABLE_SHORT).to_i
+    end
+
+    # The title's runs in a frame whose top-left is `x`, `y` and which is
+    # `w` wide: each line centered on the frame.
+    def runs(x : Float64, y : Float64, w : Float64) : Array(Render::TextRun)
+      baseline, below = y + TOP + @stereo_height, 0.0
+      @lines.flat_map do |ps|
+        baseline += below + Render::Creole.ascent(@m, ps)
+        below = Render::Creole.descent(@m, ps)
+        Render::Creole.runs(ps, x + (w - line_width(ps)) / 2, baseline, below, @m)
+      end
+    end
+  end
+
   # A link's label as Svek sizes it (12 S7): its creole lines wrapped to
   # `wrapWidth` and centered in a block, with 1 of margin on every side
   # (`TextBlockMarged`). dot is given the margined size, truncated.
@@ -142,10 +250,15 @@ module PlantUML::Description
     alias Point = {Float64, Float64}
 
     # Everything the page hands dot, and what it draws them with: the
-    # entities' images and the links' labels, sized, and the graph they
-    # make. `Dot.text(plan.nodes, plan.edges)` is the `.dot` text.
+    # entities' images, the links' labels and the boundaries' titles,
+    # sized, and the graph they make. `Dot.text(plan.nodes, plan.edges,
+    # plan.clusters)` is the `.dot` text. `order` is the color-id order:
+    # each boundary (an index into `g.groups`) then its members, depth
+    # first, then the top-level entities (an index into `g.entities`); the
+    # page draws its boundaries, then its entities, in that order.
     record Plan, style : Style, images : Array(EntityImage), labels : Array(LinkLabel),
-      nodes : Array(Dot::Node), edges : Array(Dot::Edge)
+      nodes : Array(Dot::Node), edges : Array(Dot::Edge), clusters : Array(Dot::Cluster),
+      titles : Array(GroupTitle), order : Array({Symbol, Int32})
 
     def self.plan(g : Graph, m : Render::TextMeasure = SvekMeasure.new) : Plan
       raise Render::Refused.new("a description diagram of one element, which 1.2026.8 lays out without dot") if g.entities.size < 2
@@ -153,22 +266,90 @@ module PlantUML::Description
       style = Style.new(g.diagram)
       sprites = Render::Sprite.declared(g.diagram)
       images = g.entities.map { |e| EntityImage.of(e, style, sprites, m) }
+      titles = g.groups.map { |grp| GroupTitle.new(grp, style, style.boundary(grp.stereotypes)[2], m) }
+
+      # Color ids, depth first (`GraphvizImageBuilder.java:226-263`, read
+      # at 149874a; 12 T13): each boundary takes 4, then its entities,
+      # then its nested boundaries; the top-level entities come after
+      # every boundary.
       ids = {} of String => Int32
-      nodes = g.entities.map_with_index do |e, i|
-        ids[e.alias] = Dot::FIRST_NODE + i
-        Dot::Node.new(Dot::FIRST_NODE + i, images[i].width, images[i].height)
+      order = [] of {Symbol, Int32}
+      next_id = Dot::FIRST_NODE
+      visit = uninitialized Proc(Int32, Nil)
+      visit = ->(k : Int32) do
+        grp = g.groups[k]
+        ids[grp.alias] = next_id
+        next_id += Dot::CLUSTER_IDS
+        order << {:group, k}
+        g.entities.each_with_index do |e, i|
+          next unless e.group == grp.alias
+          ids[e.alias] = next_id
+          next_id += 1
+          order << {:entity, i}
+        end
+        g.groups.each_with_index { |c, j| visit.call(j) if c.parent == grp.alias }
+        nil
       end
+      g.groups.each_with_index { |grp, k| visit.call(k) if grp.parent.nil? }
+      g.entities.each_with_index do |e, i|
+        next if e.group
+        ids[e.alias] = next_id
+        next_id += 1
+        order << {:entity, i}
+      end
+
+      nodes = g.entities.map_with_index do |e, i|
+        Dot::Node.new(ids[e.alias], images[i].width, images[i].height, e.group.try { |a| ids[a] })
+      end
+      clusters = g.groups.map_with_index do |grp, k|
+        Dot::Cluster.new(ids[grp.alias], grp.parent.try { |a| ids[a] }, titles[k].table_w, titles[k].table_h)
+      end
+      # `clusters` stays parallel to `g.groups`: siblings are in source
+      # order, which is their id order, so `Dot.text` writes them as Svek
+      # does.
       labels = g.links.map { |l| LinkLabel.new(l, style, m) }
       edges = g.links.map_with_index do |l, j|
-        Dot::Edge.new(ids[l.from], ids[l.to], Dot::FIRST_NODE + nodes.size + 4 * j, labels[j].width, labels[j].height)
+        Dot::Edge.new(ids[l.from], ids[l.to], next_id + 4 * j, labels[j].width, labels[j].height)
       end
-      Plan.new(style, images, labels, nodes, edges)
+      edges.concat(grid(g, ids, next_id + 4 * edges.size))
+      Plan.new(style, images, labels, nodes, edges, clusters, titles, order)
+    end
+
+    # The invisible edges Svek adds to arrange a group's unlinked entities
+    # (12 S14; burl-support's c4bound break, 2026-11-08, captures t4, u3 to
+    # u6, p4, x1, x2): in each group, the top level and every boundary, its
+    # entities that no link touches, 3 or more of them, in id order, fill
+    # rows of ceil(sqrt n). Each row is a chain of `minlen=0` edges, and
+    # each row's first entity joins the row before's first by a `minlen=1`
+    # edge, ahead of its chain. They take ids after the links, 4 each. The
+    # top level's come first, then each boundary's in id order (z1, z2).
+    def self.grid(g : Graph, ids : Hash(String, Int32), first_id : Int32) : Array(Dot::Edge)
+      linked = Set(String).new
+      g.links.each { |l| linked << l.from << l.to }
+      out = [] of Dot::Edge
+      next_id = first_id
+      add = ->(a : Int32, b : Int32, minlen : Int32) do
+        out << Dot::Edge.new(a, b, next_id, nil, nil, minlen, invis: true)
+        next_id += 4
+        nil
+      end
+      groups = [nil.as(String?)] + g.groups.map(&.alias.as(String?))
+      groups.each do |grp|
+        free = g.entities.select { |e| e.group == grp && !linked.includes?(e.alias) }.map { |e| ids[e.alias] }.sort!
+        next if free.size < 3
+        rows = free.each_slice(Math.sqrt(free.size).ceil.to_i).to_a
+        rows.each_with_index do |row, r|
+          add.call(rows[r - 1][0], row[0], 1) if r > 0
+          row.each_cons_pair { |a, b| add.call(a, b, 0) }
+        end
+      end
+      out
     end
 
     def self.page(g : Graph, m : Render::TextMeasure = SvekMeasure.new, dot : String = Dot::PINNED) : Render::DL::Document
       pl = plan(g, m)
-      style, images, labels, nodes, edges = pl.style, pl.images, pl.labels, pl.nodes, pl.edges
-      placed = Dot.read(Dot.run(Dot.text(nodes, edges), dot), nodes, edges)
+      images, labels, nodes, edges, clusters = pl.images, pl.labels, pl.nodes, pl.edges, pl.clusters
+      placed = Dot.read(Dot.run(Dot.text(nodes, edges, clusters), dot), nodes, edges, clusters)
       h = placed.height.to_f
       flip = ->(p : Point) { {p[0], p[1] + h} }
 
@@ -181,11 +362,20 @@ module PlantUML::Description
         x, y = flip.call(placed.nodes[n.id])
         boxes << {x - 1, y - 1, x + images[i].width - 1, y + images[i].height - 1}
       end
-      paths = edges.map { |e| placed.paths[e.id].map { |p| flip.call(p) } }
+      # A boundary's frame: dot's cluster flipped, as top-left, width and
+      # height. Its extent is an entity's (c4-bound-*).
+      frames = clusters.map do |c|
+        x0, y0, x1, y1 = placed.clusters[c.id]
+        x, y = flip.call({x0, y0})
+        {x, y, x1 - x0, y1 - y0}
+      end
+      frames.each { |(x, y, w, fh)| boxes << {x - 1, y - 1, x + w - 1, y + fh - 1} }
+      links = edges.first(g.links.size)
+      paths = links.map { |e| placed.paths[e.id].map { |p| flip.call(p) } }
       heads = paths.map { |ps| head(ps) }
       paths.each { |ps| ps.each { |(x, y)| boxes << {x, y, x, y} } }
       heads.each { |(tip, a, b)| [tip, a, b].each { |(x, y)| boxes << {x - 10, y, x + 10, y} } }
-      label_at = edges.map { |e| flip.call(placed.labels[e.id]) }
+      label_at = links.map { |e| flip.call(placed.labels[e.id]) }
       labels.each_with_index do |lb, j|
         lb.runs(*label_at[j]).each do |t|
           boxes << {t.x, t.y - m.line_height(t.size) + 1.5, t.x + t.width + 1, t.y + 1.5}
@@ -198,12 +388,38 @@ module PlantUML::Description
       move = ->(p : Point) { {p[0] + dx, p[1] + dy} }
 
       items = [] of Render::DL::Prim
-      g.entities.each_with_index do |e, i|
-        x, y = move.call(flip.call(placed.nodes[nodes[i].id]))
-        fill, border, font, stereo_font, corner = style.rectangle(e.stereotype, e.line_number)
-        items << Render::DL::Rect.new(x, y, images[i].width, images[i].height,
+      # Every boundary, then every entity, each in color-id order, then the
+      # links: 1.2026.8's order (c4-bound-nested, -deep, -siblings).
+      draw_frames(items, g, pl, frames, move)
+      draw_entities(items, g, pl, placed, flip, move)
+      draw_links(items, g, pl, paths, label_at, move)
+      Render::DL::Document.new(width, height, items, kind: "DESCRIPTION")
+    end
+
+    private def self.draw_frames(items : Array(Render::DL::Prim), g : Graph, pl : Plan,
+                                 frames : Array({Float64, Float64, Float64, Float64}), move : Proc(Point, Point)) : Nil
+      pl.order.each do |(kind, i)|
+        next unless kind == :group
+        grp = g.groups[i]
+        fx, fy = move.call({frames[i][0], frames[i][1]})
+        border, font, _, dash, corner = pl.style.boundary(grp.stereotypes)
+        items << Render::DL::Rect.new(fx, fy, frames[i][2], frames[i][3],
+          Render::DL::Paint.new(fill: "none", stroke: Render::DL::Stroke.new(border, Style::BOUNDARY_BORDER, dash)), corner, corner)
+        pl.titles[i].runs(fx, fy, frames[i][2]).each { |t| Render::Draw.text(items, t, fill: font) }
+      end
+    end
+
+    private def self.draw_entities(items : Array(Render::DL::Prim), g : Graph, pl : Plan, placed : Dot::Placement,
+                                   flip : Proc(Point, Point), move : Proc(Point, Point)) : Nil
+      pl.order.each do |(kind, i)|
+        next unless kind == :entity
+        e = g.entities[i]
+        image = pl.images[i]
+        x, y = move.call(flip.call(placed.nodes[pl.nodes[i].id]))
+        fill, border, font, stereo_font, corner = pl.style.rectangle(e.stereotype, e.line_number)
+        items << Render::DL::Rect.new(x, y, image.width, image.height,
           Render::DL::Paint.new(fill: fill, stroke: Render::DL::Stroke.new(border, Style::BORDER)), corner, corner)
-        images[i].runs(x, y).each_with_index do |t, k|
+        image.runs(x, y).each_with_index do |t, k|
           if name = t.sprite
             items << Render::Sprite.prim(name, t.x, t.y, t.size, Render::DL::Colour.new(fill), Render::DL::Colour.new(font), t.scale)
           else
@@ -211,6 +427,11 @@ module PlantUML::Description
           end
         end
       end
+    end
+
+    private def self.draw_links(items : Array(Render::DL::Prim), g : Graph, pl : Plan, paths : Array(Array(Point)),
+                                label_at : Array(Point), move : Proc(Point, Point)) : Nil
+      style = pl.style
       g.links.each_with_index do |l, j|
         ps = paths[j].map { |p| move.call(p) }
         tip, a, b = head(ps)
@@ -224,9 +445,8 @@ module PlantUML::Description
         items << Render::DL::Path.new(segs, Render::DL::Paint.new(fill: "none", stroke: line))
         items << Render::DL::Poly.new([tip, a, b, tip], Render::DL::Paint.new(fill: style.arrow, stroke: line))
         lx, ly = move.call(label_at[j])
-        labels[j].runs(lx, ly).each { |t| Render::Draw.text(items, t, fill: style.arrow_font) }
+        pl.labels[j].runs(lx, ly).each { |t| Render::Draw.text(items, t, fill: style.arrow_font) }
       end
-      Render::DL::Document.new(width, height, items, kind: "DESCRIPTION")
     end
 
     # The path's end tangent, unit length: from its last control point to
