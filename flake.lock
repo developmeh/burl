@@ -68,6 +68,23 @@
         "type": "github"
       }
     },
+    "nixpkgs-buildbox": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1793410479,
+        "narHash": "sha256-HzgjxrLY4AEc0044ZuM5CHbLSWLZgDlay1idmzvvpJs=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "fa1373130d5a21c040a47c5dbe1913d59ed91808",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "fa1373130d5a21c040a47c5dbe1913d59ed91808",
+        "type": "github"
+      }
+    },
     "nixpkgs-lib": {
       "locked": {
         "lastModified": 1785031560,
@@ -88,7 +105,8 @@
         "claude-code-nix": "claude-code-nix",
         "flake-parts": "flake-parts",
         "kwik-e-mart": "kwik-e-mart",
-        "nixpkgs": "nixpkgs"
+        "nixpkgs": "nixpkgs",
+        "nixpkgs-buildbox": "nixpkgs-buildbox"
       }
     }
   },

@@ -70,6 +70,27 @@
         # final check. Needs no AWS and no box.
         # python3 and curl: the buildbox.stopping arms post with idle.sh's
         # own curl to a unix-socket listener.
+        # The box's user data, rendered by nix/buildbox/userdata (the module
+        # the launch template uses) with tofu, offline: under its size
+        # limit, refused past it, and given back byte for byte by the
+        # image's own try_decompress, taken from the box's nixpkgs (the
+        # nixpkgs-buildbox input) at build time, so one that drops it fails
+        # this check (userdata-spec.sh).
+        burl-buildbox-userdata = pkgs.runCommand "burl-buildbox-userdata"
+          {
+            nativeBuildInputs = [ pkgs.opentofu pkgs.openssl pkgs.file pkgs.gzip pkgs.nix ];
+            repo = lib.fileset.toSource {
+              root = ../..;
+              fileset = lib.fileset.unions [ ./. ../../flake.lock ];
+            };
+          } ''
+          export HOME=$TMPDIR
+          bash ${./userdata-spec.sh} "$repo" \
+            ${inputs.nixpkgs-buildbox}/nixos/modules/virtualisation/ec2-metadata-fetcher.sh \
+            ${inputs.nixpkgs-buildbox.rev}
+          touch $out
+        '';
+
         burl-buildbox-idle = pkgs.runCommand "burl-buildbox-idle"
           { nativeBuildInputs = [ pkgs.python3 pkgs.curl ]; } ''
           bash ${./idle-spec.sh} ${./idle.sh}

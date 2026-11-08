@@ -66,6 +66,7 @@ burl-buildbox-stat	repo
 burl-buildbox-kwike	repo
 burl-buildbox-kwike-trust	repo
 burl-buildbox-stream	repo
+burl-buildbox-userdata	repo
 burl-box-spec-narrowing	repo
 todotxt-spec	shards
 todotxt-conformance	shards

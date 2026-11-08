@@ -75,20 +75,19 @@ locals {
   # vCPU count. The fleet's precondition holds them to it.
   vcpus = distinct([for t in data.aws_ec2_instance_type.candidate : t.default_vcpus])
 
-  # The idle auto-down's script, put into the box's NixOS configuration.
-  idle_script = file("${path.module}/idle.sh")
+}
 
-  # kwike on the box (plan 1272): the source revision burl's flake.lock
-  # pins, so the box runs the kwike the flake was checked with, and a
-  # kwike change reaches the box only through a lock change. The box
-  # does not evaluate burl's flake (amazon-init rebuilds a plain
-  # configuration.nix), so the pin is read here and written into it.
-  kwike_lock      = jsondecode(file("${path.module}/../../flake.lock")).nodes["kwik-e-mart"].locked
-  kwike_nix       = file("${path.module}/kwike.nix")
-  kwike_stat      = file("${path.module}/stat.sh")
-  kwike_config    = file("${path.module}/kwike.yaml")
-  kwike_cert      = trimspace(file(pathexpand(var.kwike_client_cert_path)))
-  embedded_script = { "idle.sh" = local.idle_script, "stat.sh" = local.kwike_stat, "kwike.yaml" = local.kwike_config }
+# The box's NixOS configuration, as user data (./userdata says how and
+# why it is gzipped, and what its preconditions refuse).
+module "userdata" {
+  source             = "./userdata"
+  nixos_release      = var.nixos_release
+  builder_public_key = file(pathexpand(var.ssh_public_key_path))
+  client_cert        = file(pathexpand(var.kwike_client_cert_path))
+  min_free_gb        = var.min_free_gb
+  max_free_gb        = var.max_free_gb
+  idle_minutes       = var.idle_minutes
+  kwike_port         = var.kwike_port
 }
 
 resource "aws_key_pair" "builder" {
@@ -154,50 +153,9 @@ resource "aws_launch_template" "builder" {
 
   # The NixOS image's amazon-init service reads user data that is not a
   # script as /etc/nixos/configuration.nix and runs `nixos-rebuild switch`
-  # at boot.
-  user_data = base64encode(templatefile("${path.module}/configuration.nix.tftpl", {
-    channel            = "https://releases.nixos.org/nixos/${split(".", var.nixos_release)[0]}.${split(".", var.nixos_release)[1]}/nixos-${var.nixos_release}"
-    state_version      = "${split(".", var.nixos_release)[0]}.${split(".", var.nixos_release)[1]}"
-    builder_public_key = trimspace(file(pathexpand(var.ssh_public_key_path)))
-    min_free_bytes     = var.min_free_gb * 1024 * 1024 * 1024
-    max_free_bytes     = var.max_free_gb * 1024 * 1024 * 1024
-    idle_minutes       = var.idle_minutes
-    idle_script        = local.idle_script
-    kwike_nix          = local.kwike_nix
-    kwike_url          = local.kwike_lock.url
-    kwike_rev          = local.kwike_lock.rev
-    kwike_port         = var.kwike_port
-    client_cert        = local.kwike_cert
-    stat_script        = local.kwike_stat
-    kwike_config       = local.kwike_config
-  }))
-
-  lifecycle {
-    # idle.sh, stat.sh, kwike.yaml and kwike.nix all reach the box inside
-    # a Nix '' string, which reads a dollar-brace as its own
-    # interpolation and two single quotes as its end (templatefile does
-    # not read a value it inserts). idle-spec.sh and stat-spec.sh check
-    # the same.
-    precondition {
-      condition     = alltrue([for s in values(local.embedded_script) : !strcontains(s, "$${") && !strcontains(s, "''")])
-      error_message = "nix/buildbox/idle.sh, stat.sh and kwike.yaml must hold no dollar-brace and no two single quotes in a row: each is embedded in a Nix '' string."
-    }
-    precondition {
-      condition     = !strcontains(local.kwike_nix, "$${") && !strcontains(local.kwike_nix, "''")
-      error_message = "nix/buildbox/kwike.nix must hold no dollar-brace and no two single quotes in a row: it is embedded in the box's NixOS configuration."
-    }
-    # The user data is readable by anyone who can describe the instance,
-    # and it is the laptop's identity: a key in it would let them be the
-    # laptop.
-    precondition {
-      condition     = startswith(local.kwike_cert, "-----BEGIN CERTIFICATE-----") && !strcontains(local.kwike_cert, "PRIVATE KEY")
-      error_message = "${var.kwike_client_cert_path} must be the laptop's kwike certificate alone, with no private key in it."
-    }
-    precondition {
-      condition     = local.kwike_lock.type == "git" && can(regex("^[0-9a-f]{40}$", local.kwike_lock.rev))
-      error_message = "flake.lock's kwik-e-mart input must be a git input locked to a revision."
-    }
-  }
+  # at boot. It is rendered, gzipped and size-checked in ./userdata, which
+  # says why; its preconditions refuse a plan that would send too much.
+  user_data = module.userdata.user_data
 
   tag_specifications {
     resource_type = "instance"
