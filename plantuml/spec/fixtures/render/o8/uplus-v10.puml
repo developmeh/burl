@@ -1,0 +1,5 @@
+@startuml
+participant A
+participant B
+A -> B : a x<U+25AF>y b
+@enduml

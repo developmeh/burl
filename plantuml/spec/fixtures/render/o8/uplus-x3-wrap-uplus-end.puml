@@ -1,0 +1,6 @@
+@startuml
+skinparam wrapWidth 200
+participant A
+participant B
+A -> B : x <U+25AF>
+@enduml

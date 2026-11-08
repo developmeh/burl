@@ -19,52 +19,74 @@ module PlantUML::Render
   #   table is drawn as without it (`k1`-`k4`), where a legend's lines of
   #   text are centred.
   #
+  # Before the first row, `<#a,#b>|...` (C4's `SHOW_LEGEND` writes
+  # `<#transparent,#transparent>`) fills that row with `a` and draws the
+  # whole grid in `b`, and `<#a>|...` fills that row alone (11 S19; `w1`-
+  # `w4`). A `none` grid is written `stroke:none;` with no width.
+  #
   # What C4 does not write is refused by name, unmeasured: more than one
   # cell to a row, a `|=` header cell, an empty cell, text beside the
-  # table, a table-wide `<#a,#b>` before the first row (C4's
-  # `SHOW_LEGEND`), and a `<size>` in a cell; and around the table,
-  # `padding`, a border thickness and `monochrome`.
+  # table, a `<size>` in a cell, a table-wide colour before any row but the
+  # first (where the jar's grid ignores it, `w5`) or beside a row's own
+  # `<#c>`, and around the table `padding`, a border thickness and
+  # `monochrome`.
   class LegendTable
     SIZE   = LegendBox::SIZE
     MARGIN = 2.0
     ROW    = /\A\|(.*)\|\z/
     # `<#08427B>`, `<#red>`, `<#transparent>`: a row's fill.
     FILL = /\A<#(\w+)>/
-    # A table-wide line and fill colour before a row: `<#a,#b>|...`.
+    # A table-wide colour before a row, any spelling: `<#a,#b>|...`.
     WIDE = /\A<#[^>]*>\|/
+    # The spellings measured: a row fill, then a grid colour, or the fill
+    # alone.
+    FIRST = /\A<#(\w+)(?:,#(\w+))?>(\|.*)\z/
 
     record Row, fill : String?, pieces : Array(Creole::Piece)
 
     getter rows : Array(Row)
     getter width : Float64
     getter height : Float64
+    # The grid's colour from the first row's `<#a,#b>`, else nil: the
+    # legend's font colour.
+    getter grid : String?
 
-    def initialize(@rows, @width, @height)
+    def initialize(@rows, @width, @height, @grid = nil)
     end
 
     # The table `lines` write, at source line `at`, or nil when none of
     # them is a table's row.
     def self.of(ctx : Context, lines : Array(String), at : Int32) : LegendTable?
-      raise Refused.new("a table-wide colour in a legend table", at) if lines.any?(&.matches?(WIDE))
+      raise Refused.new("a table-wide colour after a legend table's first row", at) if lines.skip(1).any?(&.matches?(WIDE))
+      wide, grid = nil, nil
+      if lines.first?.try(&.matches?(WIDE))
+        f = FIRST.match(lines.first) || raise Refused.new("a table-wide colour in a legend table", at)
+        wide = Colour.parse(f[1], "a legend table's row colour", at)
+        grid = f[2]?.try { |g| Colour.parse(g, "a legend table's grid colour", at) }
+        lines = [f[3]] + lines.skip(1)
+      end
       return nil unless lines.any?(&.starts_with?('|'))
       raise Refused.new("text beside a table in a legend", at) unless lines.all?(&.matches?(ROW))
       refuse_around(ctx, at)
       m = ctx.measure
-      rows = lines.map { |l| row(l.match!(ROW)[1], at) }
+      rows = lines.map_with_index { |l, i| row(l.match!(ROW)[1], at, i == 0 ? wide : nil) }
       width = rows.max_of { |r| r.pieces.sum { |p| Creole.width(m, p) } }
-      new(rows, width, rows.size * m.line_height(SIZE) + 2 * MARGIN)
+      new(rows, width, rows.size * m.line_height(SIZE) + 2 * MARGIN, grid)
     end
 
-    private def self.row(cell : String, at : Int32) : Row
+    # One row from its cell's text, and `wide`, the table-wide colour's fill
+    # when this is its row.
+    private def self.row(cell : String, at : Int32, wide : String? = nil) : Row
       raise Refused.new("a legend table with more than one column", at) if cell.includes?('|')
       raise Refused.new("a header cell in a legend table", at) if cell.starts_with?('=')
-      fill = nil
+      fill = wide
       if f = FILL.match(cell)
+        raise Refused.new("a row colour beside a table-wide colour in a legend table", at) if wide
         fill = Colour.parse(f[1], "a legend table's row colour", at)
         cell = cell[f[0].size..]
       end
       raise Refused.new("an empty cell in a legend table", at) if cell.empty?
-      pieces = Creole.pieces(cell, SIZE, "legend", at, colours: true)
+      pieces = Creole.pieces(cell, SIZE, "legend", at, colours: true, unicode: true)
       raise Refused.new("creole <size> in a legend table", at) if pieces.any?(&.size.!=(SIZE))
       Row.new(fill, pieces)
     end
@@ -89,7 +111,7 @@ module PlantUML::Render
         cell = r.fill.try { |f| LegendCell.new(x, row_top, @width, lh, f) }
         {cell, Creole.runs(r.pieces, x, row_top + m.ascent(SIZE), m.descent(SIZE), m)}
       end
-      LegendTableDraw.new(rows, (0..@rows.size).map { |i| top + i * lh }, x, x + @width)
+      LegendTableDraw.new(rows, (0..@rows.size).map { |i| top + i * lh }, x, x + @width, @grid)
     end
   end
 
@@ -97,6 +119,8 @@ module PlantUML::Render
   record LegendCell, x : Float64, y : Float64, w : Float64, h : Float64, fill : String
 
   # A legend's table as drawn: each row's fill (or nil) and texts, the
-  # y of every row's edge, top to bottom, and the table's left and right.
-  record LegendTableDraw, rows : Array({LegendCell?, Array(TextRun)}), edges : Array(Float64), left : Float64, right : Float64
+  # y of every row's edge, top to bottom, the table's left and right, and
+  # its grid colour when the table sets one.
+  record LegendTableDraw, rows : Array({LegendCell?, Array(TextRun)}), edges : Array(Float64), left : Float64, right : Float64,
+    grid : String? = nil
 end
