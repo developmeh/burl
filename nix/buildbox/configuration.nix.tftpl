@@ -117,7 +117,8 @@ in
   # cleared at every boot, so a box that was just started is not idle.
   systemd.services.buildbox-idle = {
     description = "Power the build box off after ${idle_minutes} idle minutes";
-    path = [ pkgs.coreutils pkgs.findutils pkgs.iproute2 pkgs.systemd ];
+    # curl: idle.sh posts buildbox.stopping to kwike before the power-off.
+    path = [ pkgs.coreutils pkgs.findutils pkgs.iproute2 pkgs.systemd pkgs.curl ];
     environment.BUILDBOX_IDLE_MINUTES = "${idle_minutes}";
     serviceConfig = {
       Type = "oneshot";
@@ -233,6 +234,35 @@ ${kwike_config}
       echo "-----BEGIN KWIKE CERT FINGERPRINT-----"
       kwike cert fingerprint --tls-dir $${tlsDir}
       echo "-----END KWIKE CERT FINGERPRINT-----"
+    '';
+  };
+
+  # buildbox.up, once per boot, as soon as the daemon takes events
+  # (plan 1272, slice 3): the laptop's stream learns the box is back,
+  # after an `up` or a wake, without waiting for the first stat. Its
+  # partner, buildbox.stopping, is idle.sh's. A post that fails is
+  # retried every 10 s, with no start limit; one that succeeds is not
+  # repeated until the next boot.
+  systemd.services.kwike-buildbox-up = {
+    description = "Post buildbox.up to kwike once the daemon takes events";
+    wantedBy = [ "multi-user.target" ];
+    wants = [ "kwike-daemon.service" ];
+    after = [ "kwike-daemon.service" ];
+    path = [ pkgs.coreutils pkgs.curl ];
+    unitConfig.StartLimitIntervalSec = 0;
+    serviceConfig = {
+      User = "kwike";
+      Group = "kwike";
+      WorkingDirectory = kwikeHome;
+      Restart = "on-failure";
+      RestartSec = 10;
+      ExecStartPre = "$${waitForSocket}";
+    };
+    script = ''
+      printf '{"type":"buildbox.up","payload":{"boot_id":"%s","uptime_s":%s}}' \
+        "$(cat /proc/sys/kernel/random/boot_id)" "$(cut -d. -f1 /proc/uptime)" \
+        | curl -sS -o /dev/null -f --max-time 5 --unix-socket .kwike/daemon.sock \
+            -X POST -H Content-Type:application/json --data-binary @- http://localhost/events
     '';
   };
 

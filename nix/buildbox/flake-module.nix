@@ -68,7 +68,10 @@
         # clock and every probe and the power-off stubbed (idle-spec.sh):
         # a build at 29:59 keeps the box, and so does one caught by the
         # final check. Needs no AWS and no box.
-        burl-buildbox-idle = pkgs.runCommand "burl-buildbox-idle" { } ''
+        # python3 and curl: the buildbox.stopping arms post with idle.sh's
+        # own curl to a unix-socket listener.
+        burl-buildbox-idle = pkgs.runCommand "burl-buildbox-idle"
+          { nativeBuildInputs = [ pkgs.python3 pkgs.curl ]; } ''
           bash ${./idle-spec.sh} ${./idle.sh}
           touch $out
         '';
