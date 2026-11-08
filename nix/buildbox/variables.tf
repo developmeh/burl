@@ -89,3 +89,20 @@ variable "ssh_public_key_path" {
   type    = string
   default = "~/.ssh/buildbox_ed25519.pub"
 }
+
+# The port the box's kwike daemon serves mTLS on (plan 1272). The
+# security group opens it to ssh_cidr only, and the laptop reaches it as
+# buildbox:<port> with the box's address substituted.
+variable "kwike_port" {
+  type    = number
+  default = 18472
+}
+
+# The laptop's kwike client certificate: the only client the box's kwike
+# daemon accepts. Its certificate, never its key (main.tf refuses a file
+# holding a private key). box.sh makes the laptop's identity with
+# `kwike cert init` before any plan or apply, if there is none.
+variable "kwike_client_cert_path" {
+  type    = string
+  default = "~/.kwike/tls/cert.pem"
+}

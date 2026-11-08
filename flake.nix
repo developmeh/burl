@@ -10,6 +10,24 @@
       url = "github:sadjow/claude-code-nix/1ce054c09e8a10c4480c281178ff7e2a737aec17";
       flake = false;
     };
+    # kwike, which the build box runs to report itself (plan 1272). Only
+    # its source: nix/buildbox/kwike.nix builds it, here for box.sh and on
+    # the box at boot, and main.tf reads this lock entry's rev into the
+    # box's configuration. A kwike change can break `box up`, so it moves
+    # only by a deliberate lock change.
+    # The nixpkgs the build box boots: its image and its channel are
+    # nix/buildbox/variables.tf's nixos_release, 26.05.13297.fa1373130d5a,
+    # and this is that revision. Only checks.burl-buildbox-userdata reads
+    # it, for the image's ec2-metadata-fetcher.sh, which gunzips the box's
+    # user data (plan 1272). The check fails if the two revisions part.
+    nixpkgs-buildbox = {
+      url = "github:NixOS/nixpkgs/fa1373130d5a21c040a47c5dbe1913d59ed91808";
+      flake = false;
+    };
+    kwik-e-mart = {
+      url = "git+https://git.sr.ht/~ninjapanzer/kwike?rev=080e8d158f80e1f2933932efb4121d94465af8af";
+      flake = false;
+    };
   };
 
   outputs = inputs@{ flake-parts, ... }:

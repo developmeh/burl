@@ -1,0 +1,9 @@
+# The box's kwike daemon configuration (plan 1272), read through
+# XDG_CONFIG_HOME (configuration.nix.tftpl). kwike browses and announces
+# over mDNS unless told not to; the box has no peers to find, and its one
+# client is trusted by certificate, so discovery is off. A file kwike
+# cannot parse is ignored for the defaults, silently: box-kwike-spec.sh
+# runs its daemon on this file and checks its log has no mDNS line.
+daemon:
+  discovery:
+    enabled: false

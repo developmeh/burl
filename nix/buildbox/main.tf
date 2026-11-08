@@ -75,8 +75,19 @@ locals {
   # vCPU count. The fleet's precondition holds them to it.
   vcpus = distinct([for t in data.aws_ec2_instance_type.candidate : t.default_vcpus])
 
-  # The idle auto-down's script, put into the box's NixOS configuration.
-  idle_script = file("${path.module}/idle.sh")
+}
+
+# The box's NixOS configuration, as user data (./userdata says how and
+# why it is gzipped, and what its preconditions refuse).
+module "userdata" {
+  source             = "./userdata"
+  nixos_release      = var.nixos_release
+  builder_public_key = file(pathexpand(var.ssh_public_key_path))
+  client_cert        = file(pathexpand(var.kwike_client_cert_path))
+  min_free_gb        = var.min_free_gb
+  max_free_gb        = var.max_free_gb
+  idle_minutes       = var.idle_minutes
+  kwike_port         = var.kwike_port
 }
 
 resource "aws_key_pair" "builder" {
@@ -93,6 +104,16 @@ resource "aws_security_group" "builder" {
     description = "SSH from the machine that sends builds"
     from_port   = 22
     to_port     = 22
+    protocol    = "tcp"
+    cidr_blocks = [var.ssh_cidr]
+  }
+
+  # The box's kwike daemon (plan 1272), from the same one address. It
+  # asks for a client certificate as well, and accepts only the laptop's.
+  ingress {
+    description = "kwike mTLS from the machine that sends builds"
+    from_port   = var.kwike_port
+    to_port     = var.kwike_port
     protocol    = "tcp"
     cidr_blocks = [var.ssh_cidr]
   }
@@ -132,27 +153,9 @@ resource "aws_launch_template" "builder" {
 
   # The NixOS image's amazon-init service reads user data that is not a
   # script as /etc/nixos/configuration.nix and runs `nixos-rebuild switch`
-  # at boot.
-  user_data = base64encode(templatefile("${path.module}/configuration.nix.tftpl", {
-    channel            = "https://releases.nixos.org/nixos/${split(".", var.nixos_release)[0]}.${split(".", var.nixos_release)[1]}/nixos-${var.nixos_release}"
-    state_version      = "${split(".", var.nixos_release)[0]}.${split(".", var.nixos_release)[1]}"
-    builder_public_key = trimspace(file(pathexpand(var.ssh_public_key_path)))
-    min_free_bytes     = var.min_free_gb * 1024 * 1024 * 1024
-    max_free_bytes     = var.max_free_gb * 1024 * 1024 * 1024
-    idle_minutes       = var.idle_minutes
-    idle_script        = local.idle_script
-  }))
-
-  lifecycle {
-    # idle.sh reaches the box inside a Nix '' string, which reads a
-    # dollar-brace as its own interpolation and two single quotes as its
-    # end (templatefile does not read a value it inserts). idle-spec.sh
-    # checks the same.
-    precondition {
-      condition     = !strcontains(local.idle_script, "$${") && !strcontains(local.idle_script, "''")
-      error_message = "nix/buildbox/idle.sh must hold no dollar-brace and no two single quotes in a row: it is embedded in a Nix '' string."
-    }
-  }
+  # at boot. It is rendered, gzipped and size-checked in ./userdata, which
+  # says why; its preconditions refuse a plan that would send too much.
+  user_data = module.userdata.user_data
 
   tag_specifications {
     resource_type = "instance"
