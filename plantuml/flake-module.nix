@@ -578,7 +578,8 @@
             tools/oracle-composite/Fallback.java > $TMPDIR/fallback.txt
           crystal run tools/font_metrics.cr -- --fallback $TMPDIR/fallback.txt \
             ${plantumlOracleCjk}/NotoSansCJK-Regular.ttc ${plantumlOracleCjk}/NotoSansCJK-Bold.ttc \
-            ${pkgs.noto-fonts-monochrome-emoji}/share/fonts/noto/NotoEmoji.ttf > $TMPDIR/font_tables_fallback.cr
+            ${pkgs.noto-fonts-monochrome-emoji}/share/fonts/noto/NotoEmoji.ttf \
+            ${pkgs.noto-fonts}/share/fonts/noto/NotoSansSymbols2-Regular.otf > $TMPDIR/font_tables_fallback.cr
           diff -u src/plantuml/render/font_tables_fallback.cr $TMPDIR/font_tables_fallback.cr
 
           printf '@startuml\nparticipant Alice\nAlice -> Bob : hello\n@enduml\n' > $TMPDIR/latin.puml

@@ -195,11 +195,19 @@ order is fontconfig's, read off the JVM (`tools/oracle-composite`), not
 anything a font's `cmap` says. Since the oracle's fonts gained Noto Sans
 CJK KR (Regular and Bold) and Noto Emoji (plan 318, REVIEW 1185), CJK,
 Hangul, fullwidth forms, box drawing, ★ and ✓ come from Noto Sans CJK KR
-(slot 1 in every style) and most emoji from Noto Emoji. Each is measured
-at its own face's advance and scale. Bold draws CJK from its own bold
-file, as it is; a face with no bold file (Noto Emoji, Noto Sans) is
-emboldened, `size / 32` wider per glyph. Italic falls back as plain
-does. The line height stays Noto Sans's.
+(slot 1 in every style) and most emoji from Noto Emoji. 2,534 more,
+among them the geometric shapes U+25AC-25B0 (C4's legend swatch U+25AF)
+and some emoji (U+1F44D), come from Noto Sans Symbols 2 Regular, slot 15,
+in plain and in bold (read off the JVM by lane-puml-c4legend,
+2026-11-08). Each is measured at its own face's advance and scale. Bold
+draws CJK from its own bold file, as it is; a face with no bold file (Noto
+Emoji, Noto Sans Symbols 2, Noto Sans) is emboldened, `size / 32` wider
+per glyph. Italic falls back as plain does. The line height stays Noto
+Sans's. A bold glyph with no outline in a face Java emboldens is not
+widened: bold `\u2800x` (Symbols 2's braille blank) is 16.383 at 13 pt,
+the plain width (burl-support-2, 2026-11-08). Why is unread, so the shard
+refuses such a glyph in bold by name, from the 40 Java lists for Noto
+Sans Symbols 2 and Noto Emoji (`Fallback.java`'s `blank` lines).
 
 A codepoint past U+FFFF makes `Font.getStringBounds` lay the whole run
 out, because `FontUtilities.isNonSimpleChar` takes any UTF-16 surrogate
@@ -207,11 +215,12 @@ out, because `FontUtilities.isNonSimpleChar` takes any UTF-16 surrogate
 codes. Noto Emoji's substitutions then apply: a regional indicator pair
 is one flag, and a skin-tone modifier joins a modifier base before it.
 Elsewhere the laid-out run is the sum of its advances. The shard measures
-Noto Sans CJK KR and Noto Emoji from `font_tables_fallback.cr` and
-refuses, by name, a glyph from any other face, a monospace one, a run
-holding a regional indicator or a skin-tone modifier, and a run S3 would
-shape. The PNG and the PDF do not draw a fallback glyph yet; they refuse
-it by name ("not drawn in PNG yet", plan 318's GLYPHS-RASTER).
+Noto Sans CJK KR, Noto Emoji and Noto Sans Symbols 2 from
+`font_tables_fallback.cr` and refuses, by name, a glyph from any other
+face, a monospace one, a run holding a regional indicator or a skin-tone
+modifier, and a run S3 would shape. The PNG and the PDF do not draw a
+fallback glyph yet; they refuse it by name ("not drawn in PNG yet", plan
+318's GLYPHS-RASTER).
 
 ## Oracle transcripts
 

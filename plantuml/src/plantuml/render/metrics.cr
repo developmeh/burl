@@ -52,12 +52,12 @@ module PlantUML::Render
   # 16.504 + 0.40625; bold 中文 is 26, as regular; plan 318, note 1183).
   record FallbackFace, name : String, upem : Int32, real_bold : Bool
 
-  # The glyphs Noto Sans lacks that the oracle draws from Noto Sans CJK KR
-  # or Noto Emoji, each with its face and advance, for plain text and for
-  # bold; italic falls back as plain does. `tools/font_metrics.cr
-  # --fallback` generated the table from the oracle's own JVM, because
-  # fontconfig's order over the oracle's fonts decides which face draws a
-  # codepoint (`font_tables_fallback.cr`).
+  # The glyphs Noto Sans lacks that the oracle draws from Noto Sans CJK KR,
+  # Noto Emoji or Noto Sans Symbols 2, each with its face and advance, for
+  # plain text and for bold; italic falls back as plain does.
+  # `tools/font_metrics.cr --fallback` generated the table from the
+  # oracle's own JVM, because fontconfig's order over the oracle's fonts
+  # decides which face draws a codepoint (`font_tables_fallback.cr`).
   class FallbackTable
     getter faces : Array(FallbackFace)
 
@@ -70,15 +70,31 @@ module PlantUML::Render
       (bold ? decoded[1] : decoded[0])[cp]?
     end
 
-    @decoded : {Hash(Int32, {FallbackFace, Int32}), Hash(Int32, {FallbackFace, Int32})}? = nil
+    # Whether `cp`'s bold glyph has no outline in a face Java emboldens.
+    # 1.2026.8 does not widen U+2800 in bold as it widens the rest
+    # (burl-support-2's b2800, 2026-11-08), and why is unread, so the
+    # measure refuses every such glyph in bold.
+    def blank?(cp : Int32) : Bool
+      decoded[2].includes?(cp)
+    end
+
+    @decoded : {Hash(Int32, {FallbackFace, Int32}), Hash(Int32, {FallbackFace, Int32}), Set(Int32)}? = nil
 
     private def decoded
       @decoded ||= begin
         plain = {} of Int32 => {FallbackFace, Int32}
         bold = {} of Int32 => {FallbackFace, Int32}
+        blanks = Set(Int32).new
         @table.each_line do |line|
           fields = line.split
           next if fields.empty?
+          if fields[0] == "blank"
+            fields[2..].each do |run|
+              first, _, last = run.partition('-')
+              (first.to_i(16)..(last.empty? ? first : last).to_i(16)).each { |c| blanks << c }
+            end
+            next
+          end
           map = fields[0] == "bold" ? bold : plain
           face = @faces[fields[1].to_i]
           fields[2..].each do |token|
@@ -87,7 +103,7 @@ module PlantUML::Render
             (first.to_i(16)..(last.empty? ? first : last).to_i(16)).each { |c| map[c] = {face, adv.to_i} }
           end
         end
-        {plain, bold}
+        {plain, bold, blanks}
       end
     end
   end
@@ -218,6 +234,9 @@ module PlantUML::Render
           blank += 1 if c.whitespace? || c.mark? || (!mono && FORMAT.any?(&.includes?(c.ord)))
         elsif !mono && (found = @fallback.lookup(c.ord, bold))
           face, adv = found
+          if bold && !face.real_bold && @fallback.blank?(c.ord)
+            raise Unmeasurable.new("a bold character whose fallback glyph has no outline: #{Render.codepoint(c)} from #{face.name}")
+          end
           from ||= {c, face}
           fallback += adv * scale(size, face.upem)
           # A bold file of its own is drawn as it is, so it adds nothing.
