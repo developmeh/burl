@@ -47,12 +47,20 @@ tree_url() {
   echo "git+file://$dir?rev=$rev"
 }
 
-# The box takes builds when nix has a builder configured and the box is up:
-# `just box down` removes ~/.ssh/buildbox.addr, and with no box,
-# `--max-jobs 0` could build nothing at all.
+# The box takes builds when nix has a builder configured and the box
+# answers. With no box at all (no builder configured, or `just box down`,
+# which removes ~/.ssh/buildbox.addr) the build is done here. A box that
+# exists but does not answer is refused at once rather than built against:
+# with `--max-jobs 0`, nothing could build here either. Since the idle
+# auto-down (nix/buildbox/idle.sh) that is the usual state of a box nobody
+# has used for 30 minutes, and a stopped box keeps its address file, so
+# the file says only that a box exists; whether it answers is asked.
 builders=$(nix config show builders 2> /dev/null)
 case $builders in @*) builders=$(grep -v '^[[:space:]]*#' "${builders#@}" 2> /dev/null) ;; esac
 if [ -n "${builders//[[:space:]]/}" ] && [ -f "$HOME/.ssh/buildbox.addr" ]; then
+  if ! timeout 20 nix store ping --store ssh-ng://buildbox > /dev/null 2>&1; then
+    die "the build box does not answer (nix store ping --store ssh-ng://buildbox failed within 20 s); it may be stopped. Start it with \`just box up\`, then run this again"
+  fi
   where="the build box"; build=(nix build --max-jobs 0)
 else
   where="this machine"; build=(nix build)
