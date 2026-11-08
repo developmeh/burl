@@ -1,0 +1,4 @@
+@startuml
+skinparam maxMessageSize 40
+a -> b : go [[https://example.com Uses]] now and later
+@enduml

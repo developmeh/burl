@@ -102,14 +102,15 @@ module PlantUML::Render
       base = size(ctx)
       wrap = wrap_width(ctx, line)
       lines = raw.flat_map do |l|
-        # A `<U+…>` is drawn as its character, so a line holding one is cut
-        # as creole is, never as the written text (11 S19).
-        if wrap && (Creole.markup?(l) || l.matches?(Creole::UNICODE_IN))
+        # A `<U+…>` is drawn as its character, and a `[[…]]` as its link's
+        # label, so a line holding either is cut as creole is, never as the
+        # written text (11 S19, T22).
+        if wrap && (Creole.markup?(l) || l.matches?(Creole::UNICODE_IN) || l.includes?("[["))
           wrapped_creole(l, wrap, base, ctx, line)
         elsif wrap
           wrapped(l, wrap, ctx, line).map { |ws| ws.map { |w| Creole::Piece.new(w, size: base) } }
         else
-          [l.empty? ? [Creole::Piece.new(NBSP, size: base)] : Creole.pieces(l, base, "label", line, icons: true, underline: true, tilde: true, stars: true, unicode: true)]
+          [l.empty? ? [Creole::Piece.new(NBSP, size: base)] : Creole.pieces(l, base, "label", line, icons: true, underline: true, tilde: true, stars: true, unicode: true, links: true)]
         end
       end
       # A number is centred on lines of one height; on lines of mixed sizes
@@ -179,7 +180,7 @@ module PlantUML::Render
         raise Refused.new("a wrapped label with a blank other than a space", at)
       end
       raise Refused.new("CJK in a wrapped label with creole", at) if text.matches?(CJK)
-      pieces = Creole.pieces(text, base, "label", at, icons: true, underline: true, tilde: true, stars: true, unicode: true)
+      pieces = Creole.pieces(text, base, "label", at, icons: true, underline: true, tilde: true, stars: true, unicode: true, links: true)
       cut = pieces.flat_map { |p| p.text.scan(/ +|[^ ]+/).map { |s| p.copy_with(text: s[0]) } }
       blank = ->(p : Creole::Piece) { p.text.starts_with?(' ') }
       # Spaces meeting across runs (`**a ** b`) are two texts, and a run's

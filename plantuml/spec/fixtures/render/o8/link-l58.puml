@@ -1,0 +1,4 @@
+@startuml
+skinparam hyperlinkUnderline false
+a -> b : <u>[[https://example.com Uses]]</u>
+@enduml

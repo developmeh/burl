@@ -1,0 +1,4 @@
+@startuml
+skinparam wrapWidth 200
+a -> b : go [[foo Uses]] now
+@enduml

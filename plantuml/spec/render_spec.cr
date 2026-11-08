@@ -798,7 +798,7 @@ describe PlantUML::Render::Layout do
   # outside that subset.
   {
     {"A -> B : ~~W~~", "creole or an escape in a label", 4},
-    {"A -> B : see [[http://x.org]]", "creole or an escape in a label", 4},
+    {"A -> B : see [[http://x.org]] [[x", "creole or an escape in a label", 4},
     {"note over A : ~~W~~", "creole or an escape in a note", 4},
     {"participant \"~~W~~\" as P\nP -> A", "creole or an escape in a participant name", 4},
     {"group //W//\nA -> B\nend", "creole or an escape in a group label", 4},

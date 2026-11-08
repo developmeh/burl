@@ -1,0 +1,4 @@
+@startuml
+skinparam wrapWidth 300
+a -> b : [[https://example.com Uses Many Words]]
+@enduml

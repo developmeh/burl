@@ -769,6 +769,73 @@ descent's was refused too ("a <size> too small for its legend table
 cell", 7 points and less in a 14-point cell); S6's amendment replaced
 that fit with the source's rule.
 
+**S22. A `[[…]]` link in a message's label** (c4-h-props L; T22). C4's
+`Rel(..., $link="https://example.com")` writes its label as
+`**[[https://example.com Uses]]**`. Measured on the jar:
+
+- **A link is a run of its own, drawn inside an `<a>` of its own**:
+  `<a target="_top" href="U" xlink:href="U" xlink:type="simple"
+  xlink:actuate="onRequest" xlink:show="new" title="T" xlink:title="T">`
+  around one `<text>`, in that attribute order. An `&` in either is
+  written `&amp;`, a `<` `&lt;`, a `"` `&quot;`, and a `>` as it is.
+- **Its target, tooltip and label come from `UrlBuilder`'s five forms**
+  (url/UrlBuilder.java:52-82 at 149874a), tried in order on the whole
+  link: a quoted target (`[["U" label]]`), a tooltip alone (`[[{T}]]`), a
+  tooltip and a label (`[[{T} label]]`, `href=""`), a target and a tooltip
+  (`[[U{T}]]`), and a target with an optional tooltip and an optional
+  label (`[[U]]`, `[[U{T} label]]`). The tooltip is the target when none
+  is given, and the label is the target when none is given (`Url`,
+  url/Url.java:50-66). Blanks after `[[` are dropped, and blanks before
+  `]]` are the label's and not drawn (S4). A label is one blank after
+  the target and then a character that is not a blank: `[[U  label]]`,
+  two blanks, is no link, and draws as written.
+- **The label is not read as creole**: `[[U **Bold** label]]` draws
+  `**Bold** label`. An icon, a sprite, an image or an emoji in it is an
+  atom of its own (`AtomTextUtils.createUrl`).
+- **It takes the face around it**, bold, italic and `<size>` (`**[[…]]**`
+  is 700 at the bold width, `<size:18>` at 18), and **draws in
+  `hyperlinkColor`**, blue by default, which neither `arrowFontColor` nor
+  a `<color>` around it reaches. It is **underlined with no
+  `hyperlinkUnderline`, or one that is `true` in any case or holds an
+  ASCII digit 1 to 9** (`1`, `-1`, `1.5`, `0x1`, `1e2`, `1a`), and not
+  for any other value (`false`, `yes`, `on`, `0`, `00`, `false x`,
+  `"false"`, a full-width `１`), whatever a `<u>` around it says.
+  `FromSkinparamToStyle` makes `false` "0" and `true` "1", passes any
+  other value as written to `HyperlinkUnderlineThickness`, and its
+  `ValueImpl` keeps only the digits '0'-'9' (read by burl-support-3 with
+  javap; 42 values agree). Both keys reach only the links after their line:
+  written after a link, they leave it blue and underlined.
+- **Under a wrap width each word and each space of its label is a run of
+  its own**, each in its own `<a>`, cut and filled as S16 cuts a run. Not
+  wrapped, the label is one text, `Uses Many Words` included.
+- **`%autonumber%` in a link is numbered**, in its label, its target and
+  its tooltip; `%AUTONUMBER%` is text, as `%date%` and `%foo%` are.
+- **A target and a tooltip are written as they are, but for three
+  rewrites**: a `<<` paired with a later `>>` anywhere on the label's
+  line, through a link's fields and from one link to the next, becomes
+  `«…»` (`[[U{a<<b} c>>]]` has the title `a«b` and the label `c»`); a
+  table's row is one line, its cells included, and a pair does not cross
+  from one line to the next. An uppercase `<U+XXXX>`, of two hex digits
+  or more, becomes its character in the title and in a label drawn from
+  the target, but not in the href (`{<U+1F600>}` gives an empty title).
+  A decimal `&#NN;`, leading zeros included, becomes its character in a
+  label drawn from the target alone (`&#065;q` draws `Aq`). A `>>`
+  before a `<<`, a lowercase `<u+…>`, a hex or a named entity
+  (`&#x41;`, `&amp;`, `&quot;`), an entity in a tooltip, and any other
+  `<` or `>` are written as they are.
+- At a `[[` no other command competes (`CommandCreoleUrl`'s starter is
+  `[[` alone), and a pair is still read leftmost first:
+  `//[[https://…]]//` closes the italic at `https:`'s `//`.
+
+Refused by name, unmeasured: a label holding a `<`, a `&`, a `~`, a `\`
+or a tab ("creole or an escape in a link's label in a label"), so an icon
+or a sprite in it as well; a link with nothing to draw (`[[{T}]]`, "a
+link with no label in a label"); `%autonumber%` anywhere in a link ("%autonumber%
+in a link in a label"); a link under `monochrome`; a
+`hyperlinkColor` that draws nothing; and a link anywhere but a message's
+label, by that place's "creole or an escape" refusal. `topurl` and
+`svglinkTarget` stay refused as skinparams.
+
 ## Oracle transcripts
 
 Each transcript gives the probe's source between `@startuml` and
@@ -4461,6 +4528,140 @@ point) above the last; 181.566, 181.273, 180.98, 180.394 and 179.808 for
 drawn. *Amended 2026-11-08 (lane-puml-tinysize):* all twelve are drawn
 now, 1 to 7 by S6 as amended (T24).
 
+### T22. A `[[…]]` link in a message's label
+
+Measured 2026-11-08 by lane-puml-c4props on the jar (1.2026.8, sha256
+`5e1ecfa8…c462`) under the oracle's fonts, through svg-judge's
+`judge.sh` with svgcmp reading `<a>` and each text's weight, style and
+decoration (c4-h-props L0). 208 probes: 82, `l01` to `l83` (`l78` was
+a copy of `l15`, and dropped), `hp1` to `hp5`, and burl-support-3's 29,
+33, 45 and 5, burl-support-2's 5, and `q01`-`q03` and `q06`. The
+sources and the jar's SVGs held by a
+spec are `spec/fixtures/render/o8/link-*`, read by
+`spec/render_link_spec.cr`. Each is `@startuml`, the lines shown,
+`@enduml`. The `<a>` below omits `target`, `xlink:type`, `xlink:actuate`
+and `xlink:show`, which are always `_top`, `simple`, `onRequest` and
+`new`, and `xlink:href` and `xlink:title`, which repeat `href` and
+`title`.
+
+`l01`: `a -> b : [[https://example.com Uses]]`
+
+```
+A href="https://example.com" title="https://example.com"
+T x=27.927 y=69.965 13 fill=#00F underline tl=29.289 "Uses"
+```
+
+`l08`, `a -> b : plain`, is the control with no link. `l02`
+(`**[[…]]**`): the same, 700, tl=30.914. `l03` (`[[https://example.com]]`):
+the text is `https://example.com`, tl=126.88. `l04` (`{tip}`):
+title="tip". `l39`: title="a tip". `l63` (`{}`): title="". `l20`
+(`[[{tip} Uses]]`): href="", title="tip". `l35`
+(`[[https://example.com{tip}]]`): the url drawn, title="tip". `l19`
+(`[["https://example.com" Uses]]`) and `l18` (`[[ https://example.com
+Uses ]]`) are `l01`. `l36` (`[[foo Uses]]`): href="foo". `l40`:
+`href="https://e.com/?a=1&amp;b=2"`. `l56` and `l57`: a `<` in the
+tooltip and the target, written `&lt;`, the `>` raw, a `"` `&quot;`.
+The shard writes the `>` as `&gt;`, the same character once read, and
+svg-judge reads both since L0's scan stops only at a `>` outside quotes
+(refused until then).
+
+`l05`, `go [[https://example.com Uses]] now`: `go` at 27.927, `Uses` at
+47.167 in its `<a>`, `now` at 79.836, each blank 3.38 wide and not
+drawn. `l09`: two links, each its own `<a>`. `l33`: two links touching.
+`l32`, `l51`, `l60`, `l61`, `l47`: text and links side by side.
+
+`l22`, `**x [[https://example.com Uses]] y**`: `x` 700, `Uses` 700 at
+38.59 in its `<a>`, `y` 700 at 72.884. `l43` (`<i>`): italic,
+tl=26.52. `l41` (`<u>`): as `l01`. `l26` (`<size:18>`): 18 on 75.31,
+tl=40.554. `l42` (`<size:9>`): 9 on 65.689, tl=20.277.
+
+`l17` and `l45` (`hyperlinkColor red`, `#123456`): fill #F00 and
+#123456. `l24` and `l59` (`hyperlinkUnderline false`, `FALSE`): no
+decoration. `l30`: both. `l48` (`true`): as `l01`. `l58` (`false`, and
+`<u>[[…]]</u>`): no decoration. `l44` (`arrowFontColor red`): the link
+still #00F.
+
+`l06` (`a -> a`), `l11` (`a <- b`, x 37.927), `l37` (`b --> a`), `l38`
+(`[->`, x 17), `l55` (`return`), `l46` (`autonumber`, the number at
+27.927 and `Uses` at 39.769), `l07` and `l69` (`\n`), `l71` (centred):
+each draws the link as its plain text would be drawn, in its `<a>`.
+
+`l14`, `maxMessageSize 40` and `[[https://example.com Uses Many Words]]`:
+three lines, each word its own `<a>`. `l28`, `wrapWidth 300`: one line of
+five runs, `Uses`, a blank, `Many`, a blank, `Words`, each its own
+`<a>` and underlined. `l29`, `l21`, `l75`, `l77`, `l13`, `l62`, `l82` and
+`l83`: wrapped beside text, at 9 points, without an underline, bold,
+and with no `//` in the target.
+
+`l15` and `l52`: `**Bold** label` and `a_b#c|d^e*f "g" (h) i/j` drawn as
+written. `l50`: `Us"es`. `l53`, `l54`, `l64` and `l73`: a target with
+`~`, `_#`, `'` and `&` drawn as its own label.
+
+Drawn as written by the jar, where a run here refuses `[[` as creole:
+`l10` (`//[[https://example.com Uses]]//`: italic `[[https:`, then
+`example.com Uses]]//`), `l34` (`[[https://example.com Uses]`, unclosed)
+and `l49` (`[[https://example.com  Uses]]`, two blanks).
+
+Refused, by the names S22 gives: `l16` (`<&star>` in the label, an icon
+inside the `<a>`), `l66` (`<b>x</b>` in the label, unmeasured), `l65`
+(`[[{tip}]]`), `l67` (`monochrome`) and `l68`
+(`hyperlinkColor transparent`). `l23` (`<color:red>` around a link) is
+refused by the label's own rule for `<color>`.
+
+`hp1` to `hp4`: `hyperlinkColor red` or `hyperlinkUnderline false` written
+after a link, and between two: the first link #00F and underlined, the
+second red or not underlined. `hp5`: both written after a plain message
+and before the link, which they reach. A key written after a link is
+refused by `SkinPosition` ("skinparam hyperlinkColor written after the
+link it would colour").
+
+burl-support-3's break passes (2026-11-08): `hyperlinkUnderline` at 21
+values (`u01`-`u23`): underlined for `true`, `True`, `TRUE`, `1`, `2` and
+`-1`, and not for `yes`, `on`, `no`, `0`, `off`, `n`, `false-`, `xyz`,
+`nope`, `false x` and `"false"`; with no value the diagram is refused on
+both. 25 more (`v01`-`v32`): underlined for `+1`, `01`, ` true `,
+`1.5`, `1.0`, `0x1`, `99999999999`, `1e2`, `1a`, `+-1`, `- 1`, `0001`,
+a tab before `true`, and in a `skinparam { }` block; not for `00`, `-0`,
+`+0` or a full-width `１`. `true` then `no` draws none, `no` then `true` underlines: the last
+wins. `%autonumber%` in a link's label, target or tooltip is numbered
+(`pct01`-`pct03`, `pct07`; refused here), and `%AUTONUMBER%`, `%date%`,
+`%foo%` and `x%y` draw as written.
+
+`a07` (`%autonumber]]%`) and `a08` (`%date%` after a link) draw as
+written; `%autonumber%` beside a link (`a01`-`a06`) is refused by the
+label's own rule, as before.
+
+burl-support-3's third pass, `<`, `>`, `<<`, `<U+…>` and entities in a
+target or a tooltip (45 more, `g01`-`g25` and `e01`-`e20`, each
+`a -> b : [[…]]`). 34 draw as written and are spec fixtures: a `<` or a
+`>` anywhere (`?a<b`, `{a>b}`, `/<x>`, `{<b>bold</b>}`, `{<&star>}`,
+`{<size:20>}`, `{<:1f600:>}`, `/>`), an unpaired `<<` or `>>` (`e04`,
+`e05`, `e17`, `e18`), an entity in a tooltip (`e06`, `e07`), a
+lowercase `<u+0041>` (`e10`), `«x»` written as such (`e19`), and
+`/<U+0041>{t} y`, whose target reaches only the href (`e20`). The jar
+rewrites the other 10, and the shard refuses them by name: a paired
+`<<…>>` (`g16`, `e01`, `e02`, `e16`; "a paired <<…>> on a line with a
+link"); a `<U+…>` in the title or in a label drawn from the target
+(`g19`, `g20`, `e03`, `e08`, `e11`; "a <U+…> in a link's title or drawn
+target"); and `&#65;` in a target drawn as the label, which draws `A`
+while the href and title keep `&amp;#65;` (`e09`; "a decimal &#…; in a
+link's drawn target"). `g23` (`{a\nb}`) is refused as before.
+
+Their fourth and fifth passes. The jar pairs `<<` with `>>` across the
+whole line: `[[https://a.org{a<<b} c>>]]` (`x01`), and
+`[[https://a.org{a<<b}]] and [[https://c.org d>>]]` (`x25`), wrapped
+or not; refused by the same name. `[[https://c.org d>>]] and
+[[https://a.org{a<<b}]]`, the `>>` first, draws as written (`q06`).
+Only a decimal reference is decoded, `&#065;q` as `Aq` (refused, as
+above). A hex or a named one draws as written: `&amp;q`, `a&lt;b`,
+`&amp;`, `&foo;`, `&#x41;`, `&#x41;q`, `&#X41;q`, `&quot;q`, and
+`&#x41q`, with no `;` (spec fixtures `q01`, `q02`, `x08`-`x10`, `h1`,
+`h3`, `h5`, `h6`).
+
+`l27`, `l80` and `l81` are C4: `Rel(u, s, "Uses", $link=…)`, with and
+without a technology, draw `Uses` in its `<a>`, 12 points, 700, #00F,
+underlined; c4-h-props's label is `l27`, and its table is T23's.
+
 ### T24. A run of text under 10 high, in every place a line is drawn
 
 Measured 2026-11-08 by lane-puml-tinysize on the jar (1.2026.8, sha256
@@ -4538,6 +4739,7 @@ With CR-1+2 (lane-puml-creoledraw, on `38b1686e`, after creolegap):
 | a legend whose fill and border are both `none` | no rect (S18) | **no rect**; before lane-puml-c4legend, an invisible `fill="none"` rect that svg-judge read DIFF | done |
 | a box title's blanks | kept in its width, dropped from the drawn text (S11) | drawn the same (CR-4); before it, drawn untrimmed at the unshifted x | done |
 | a Cf (U+200B, U+2060, U+FEFF...) in bold text | no bold widening | none (CR-4); before it, widened by size/32 | done |
+| `[[…]]` in a label (a message, self-message, return, found or lost message), wrapped or not | a run in its own `<a>`, in `hyperlinkColor`, underlined (S22) | **drawn as 1.2026.8 draws it** (c4-h-props L, `Creole.pieces`' `links:`; `spec/render_link_spec.cr` against 165 of its SVGs). Refused by name: markup in a link's label, `%autonumber%` in a link, a paired `<<…>>` on a line with a link, a `<U+…>` in its title or drawn target, a decimal `&#…;` in its drawn target, a link with no label, `monochrome`, a `hyperlinkColor` that draws nothing, `hyperlinkColor` or `hyperlinkUnderline` written after a link | done for labels |
 | `x<b>` (a tag with nothing after it) | drawn as written | refused, "creole or an escape in a label" (CR-4); before it, drawn `x` alone | refused until measured further |
 | a display opened by another kind (`actor c1 [`) | a class diagram (S9) | refused, "not sequence-diagram syntax: actor" | unchanged, by S9 |
 | `%autonumber%` in a label or a name | replaced by the number (`two [%autonumber%]` under `autonumber 7` draws `two [7]`; corpus c0616); `%date%` and `%foo%` draw as written | refused, "%autonumber% in a label / participant name" | refused until measured further |

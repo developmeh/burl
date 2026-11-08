@@ -112,7 +112,13 @@ module PlantUML::Render
       io << "/>"
     end
 
+    # A text inside a link is wrapped in an `<a>` of its own, its attributes
+    # in 1.2026.8's order (`SvgGraphics.openLink`; 11 T22).
     private def self.write(io : IO, p : DL::Text) : Nil
+      p.link.try do |(href, title)|
+        io << %(<a target="_top" href="#{a(href)}" xlink:href="#{a(href)}" xlink:type="simple" xlink:actuate="onRequest" xlink:show="new" )
+        io << %(title="#{a(title)}" xlink:title="#{a(title)}">)
+      end
       io << %(<text fill="#{a(p.fill)}" font-family="#{a(p.family)}")
       attr(io, "font-size", p.size)
       p.style.try { |s| io << %( font-style="#{a(s)}") }
@@ -123,6 +129,7 @@ module PlantUML::Render
       attr(io, "x", p.x)
       attr(io, "y", p.y)
       io << ">" << escape(monospaced(p)) << "</text>"
+      io << "</a>" if p.link
     end
 
     # The PNG's size in whole pixels, its place, and the PNG

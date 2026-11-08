@@ -1,0 +1,6 @@
+@startuml
+skinparam {
+  hyperlinkUnderline 0
+}
+a -> b : [[https://a.org x]]
+@enduml

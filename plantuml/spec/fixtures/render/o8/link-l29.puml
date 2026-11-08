@@ -1,0 +1,4 @@
+@startuml
+skinparam maxMessageSize 80
+a -> b : go [[https://example.com Uses Many Words]] now
+@enduml

@@ -1,0 +1,3 @@
+@startuml
+a -> b : [[http://e.com/a&lt;b]]
+@enduml

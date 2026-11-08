@@ -1,0 +1,4 @@
+@startuml
+skinparam sequenceMessageAlign center
+a -> b : [[https://example.com Uses]]\nlonger second line
+@enduml

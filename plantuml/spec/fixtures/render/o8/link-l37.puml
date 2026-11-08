@@ -1,0 +1,4 @@
+@startuml
+a -> b : x
+b --> a : [[https://example.com Uses]]
+@enduml

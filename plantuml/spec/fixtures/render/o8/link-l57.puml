@@ -1,0 +1,3 @@
+@startuml
+a -> b : [[https://e.com/<x> Uses]]
+@enduml

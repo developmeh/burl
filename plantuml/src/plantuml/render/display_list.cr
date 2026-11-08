@@ -234,9 +234,13 @@ module PlantUML::Render
       getter style : String?
       getter decoration : String?
       getter fill : Colour
+      # The link the text is drawn inside, its target and its tooltip
+      # (11 T22). An SVG writes it as an `<a>`; a PNG and a PDF draw the
+      # text alone.
+      getter link : {String, String}?
 
       def initialize(text : String, @x, @y, @size, @width, @family = "sans-serif", @weight = nil,
-                     @style = nil, @decoration = nil, fill : Colour | String = "#000000")
+                     @style = nil, @decoration = nil, fill : Colour | String = "#000000", @link = nil)
         @text = PlantUML::Render::Text.as_drawn(text)
         @fill = Colour.from(fill)
       end

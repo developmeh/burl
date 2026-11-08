@@ -184,9 +184,9 @@ module PlantUML::Render
     # 106 "cosmetic, drawn" keys of 07's *Under teoz: the cosmetic rows, key
     # by key* (`sequenceArrowColor` and `arrowColor` are one key here).
     # `KEYS` says what a key reaches; this says which the shard honours.
-    # The rest of `KEYS` is refused by name as any undrawn key is: a key
-    # that only colours a refused element (`hyperlinkColor`), one that
-    # moves something (`actorBorderThickness`). One that changes nothing
+    # The rest of `KEYS` is refused by name as any undrawn key is: one
+    # that moves something (`actorBorderThickness`). `hyperlinkColor`
+    # colours a link, which `Skin#hyperlink` reads. One that changes nothing
     # is in `IGNORED`.
     DRAWN = Set(String).new
 
@@ -461,5 +461,36 @@ module PlantUML::Render
       return false if v.nil?
       v == "underline" || raise Refused.new("skinparam sequenceParticipant #{v}")
     end
+
+    # A link's colour: `skinparam hyperlinkColor`, the last written, else
+    # blue (`SkinParam.getHyperlinkColor`, skin/SkinParam.java:305-310;
+    # `red` draws #F00 and `#123456` itself, 1.2026.8, 2026-11-08). One
+    # that draws nothing, and any under `monochrome`, are unmeasured.
+    def hyperlink : String
+      raise Refused.new("a link under skinparam monochrome") if monochrome
+      key = nil
+      @diagram.elements.each { |el| key = el if el.is_a?(Skinparam) && el.normalized_key == "hyperlinkcolor" }
+      return "#0000FF" unless key
+      c = Colour.parse(key.value, "skinparam hyperlinkColor", key.line_number)
+      raise Refused.new("skinparam hyperlinkColor #{key.value.strip}", key.line_number) if c == Colour::NONE
+      c
+    end
+
+    # Whether a link is underlined: with no `skinparam hyperlinkUnderline`,
+    # or the last one `true` in any case or holding an ASCII digit 1 to 9
+    # (`1`, `-1`, `1.5`, `0x1`, `1e2`, `99999999999`); not for `false`,
+    # `yes`, `0`, `00` or a full-width `１` (1.2026.8, 2026-11-08,
+    # burl-support-3's 42 values). `FromSkinparamToStyle` makes `false`
+    # "0" and `true` "1" and passes any other value as written to
+    # `HyperlinkUnderlineThickness`, whose `ValueImpl` keeps only the
+    # digits '0'-'9' and parses them (read by burl-support-3 with javap).
+    def hyperlink_underline? : Bool
+      v = nil
+      @diagram.elements.each { |el| v = el.value.strip if el.is_a?(Skinparam) && el.normalized_key == "hyperlinkunderline" }
+      v.nil? || v.downcase == "true" || v.matches?(/[1-9]/)
+    end
   end
+
+  DiagramChecks.accept_skinparam("hyperlinkcolor")
+  DiagramChecks.accept_skinparam("hyperlinkunderline")
 end

@@ -1,0 +1,3 @@
+@startuml
+a -> b : [[https://a.org/<U+0041>{t} y]]
+@enduml

@@ -567,10 +567,12 @@ describe "skinparams measured to change nothing" do
   end
 
   # `hyperlinkColor` colours a link's text on both versions (measured
-  # 2026-10-11), and the shard refuses links, so it is not ignored.
+  # 2026-10-11), so it is not ignored: it is drawn (11 S22), and a key
+  # that draws something and is not drawn here is refused by name.
   it "still refuses a key that draws something, by name" do
     PlantUML::Render::Skin.ignored?("hyperlinkColor").should be_false
-    expect_raises(PlantUML::Render::Refused, "skinparam hyperlinkColor") { ColourSpec.shard("skinparam hyperlinkColor red\n#{base}") }
+    PlantUML::Render::Skin.ignored?("actorBorderThickness").should be_false
+    expect_raises(PlantUML::Render::Refused, "skinparam actorBorderThickness") { ColourSpec.shard("skinparam actorBorderThickness 3\n#{base}") }
   end
 end
 

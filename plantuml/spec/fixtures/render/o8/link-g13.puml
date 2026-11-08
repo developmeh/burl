@@ -1,0 +1,4 @@
+@startuml
+skinparam maxMessageSize 40
+a -> b : [[https://a.org/?a<b{t>u} Uses Many Words]]
+@enduml

@@ -226,7 +226,7 @@ module PlantUML::Render
       m.legs.each { |x1, y1, x2, y2| l << DL::Line.new(x1, y1, x2, y2, m.dotted? ? ap.leg_dotted : ap.leg) }
       marks(l, m.marks, ap)
       m.label_box.try { |b| label_box(l, b) }
-      m.labels.each { |label| text(l, label, fill: p.arrow_font(tag)) }
+      m.labels.each { |label| label(l, label, p.arrow_font(tag), p) }
     end
   end
 end

@@ -1,0 +1,4 @@
+@startuml
+skinparam arrowFontColor red
+a -> b : [[https://example.com Uses]]
+@enduml

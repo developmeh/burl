@@ -88,6 +88,11 @@ entitystereotypefontcolor	positional
 footbox	global
 footerfontcolor	global
 headerfontcolor	global
+# hyperlinkColor and hyperlinkUnderline: written after a link, between two
+# links, each reached only the links after it (1.2026.8, 2026-11-08,
+# c4-h-props L, probes hp1-hp4).
+hyperlinkcolor	positional
+hyperlinkunderline	positional
 hnotebackgroundcolor	positional
 hnotebordercolor	positional
 hnoteborderstyle	positional

@@ -104,6 +104,15 @@ module PlantUML::Render
       @skin.underline? ? "underline" : nil
     end
 
+    # A link's text (11 T22): its colour, and its decoration.
+    def hyperlink : DL::Colour
+      DL::Colour.new(@skin.hyperlink)
+    end
+
+    def hyperlink_underline : String?
+      @skin.hyperlink_underline? ? "underline" : nil
+    end
+
     # ---- lifelines, bars, crosses
 
     getter lifeline : DL::Paint { DL::Paint.new(stroke: stroke("lifeline", 0.5, [5.0, 5.0])) }
