@@ -1,0 +1,10 @@
+@startuml
+sprite $person #c4#c4_context:person
+sprite $robot #c4#c4_context:robot
+participant a
+a -> a : m
+legend right
+|<$person,scale=.25> person |
+|<$robot,scale=.25> robot |
+endlegend
+@enduml

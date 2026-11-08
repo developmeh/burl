@@ -441,7 +441,13 @@ module PlantUML::Render
     private def self.legend_table(g : Array(DL::Prim), t : LegendTableDraw, p : Paints) : Nil
       t.rows.each do |(fill, runs)|
         fill.try { |c| g << DL::Rect.new(c.x, c.y, c.w, c.h, DL::Paint.new(fill: c.fill, stroke: DL::Stroke.new(DL::NONE, 0.0, widthless: true))) }
-        runs.each { |run| text(g, run, fill: run.fill || p.legend_font) }
+        runs.each do |run|
+          fore = run.fill.try { |c| DL::Colour.new(c) } || p.legend_font
+          # A sprite is coloured from its row's fill, white when it has
+          # none, to its run's colour (11 S20).
+          next g << Sprite.prim(run.sprite.as(String), run.x, run.y, run.size, fill.try { |c| DL::Colour.new(c.fill) }, fore, run.scale) if run.sprite
+          text(g, run, fill: fore)
+        end
       end
       colour = t.grid || p.legend_font
       grid = DL::Paint.new(stroke: DL::Stroke.new(colour, 1.0, widthless: t.grid == DL::NONE))

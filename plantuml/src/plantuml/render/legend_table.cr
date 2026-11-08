@@ -29,7 +29,8 @@ module PlantUML::Render
   # table, a `<size>` in a cell, a table-wide colour before any row but the
   # first (where the jar's grid ignores it, `w5`) or beside a row's own
   # `<#c>`, and around the table `padding`, a border thickness and
-  # `monochrome`.
+  # `monochrome`. A C4 sprite in a cell is drawn as 11 S20 says
+  # (`Creole.pieces`' `scaled:`), and one taller than its row is refused.
   class LegendTable
     SIZE   = LegendBox::SIZE
     MARGIN = 2.0
@@ -69,14 +70,15 @@ module PlantUML::Render
       raise Refused.new("text beside a table in a legend", at) unless lines.all?(&.matches?(ROW))
       refuse_around(ctx, at)
       m = ctx.measure
-      rows = lines.map_with_index { |l, i| row(l.match!(ROW)[1], at, i == 0 ? wide : nil) }
+      sprites = Sprite.declared(ctx.diagram)
+      rows = lines.map_with_index { |l, i| row(l.match!(ROW)[1], at, sprites, m, i == 0 ? wide : nil) }
       width = rows.max_of { |r| r.pieces.sum { |p| Creole.width(m, p) } }
       new(rows, width, rows.size * m.line_height(SIZE) + 2 * MARGIN, grid)
     end
 
     # One row from its cell's text, and `wide`, the table-wide colour's fill
     # when this is its row.
-    private def self.row(cell : String, at : Int32, wide : String? = nil) : Row
+    private def self.row(cell : String, at : Int32, sprites : Hash(String, String), m : TextMeasure, wide : String? = nil) : Row
       raise Refused.new("a legend table with more than one column", at) if cell.includes?('|')
       raise Refused.new("a header cell in a legend table", at) if cell.starts_with?('=')
       fill = wide
@@ -86,8 +88,13 @@ module PlantUML::Render
         cell = cell[f[0].size..]
       end
       raise Refused.new("an empty cell in a legend table", at) if cell.empty?
-      pieces = Creole.pieces(cell, SIZE, "legend", at, colours: true, unicode: true)
+      pieces = Creole.pieces(cell, SIZE, "legend", at, colours: true, unicode: true, sprites: sprites, scaled: true)
       raise Refused.new("creole <size> in a legend table", at) if pieces.any?(&.size.!=(SIZE))
+      # A taller sprite grows its row (`.5` at 14 points adds 7), unmeasured
+      # beyond the canvas; C4 writes `.25`, 12.923 high in a 19.068 row.
+      if pieces.any? { |p| p.sprite.try { |s| Sprite.room(s, p.size, p.scale)[1] > m.line_height(SIZE) } }
+        raise Refused.new("a C4 sprite taller than its legend table row", at)
+      end
       Row.new(fill, pieces)
     end
 

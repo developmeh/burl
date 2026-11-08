@@ -9,7 +9,7 @@ module PlantUML::Render
   module Sprite
     # `Splitter.spritePattern`: an optional `#colour`, the name, then an
     # optional scale or colour (`scaleOrColor`). Only the bare `<$name>` is
-    # drawn.
+    # drawn, and in a legend table's cell `<$name,scale=N>` (11 S20).
     PATTERN = /<(#[A-Za-z0-9_]+)?\$([-\p{L}0-9_\/]+)((?:[{,]?(?:(?:scale=|\*)[0-9.]+)?(?:,?color[= :](?:#[0-9a-fA-F]{1,8}|[A-Za-z0-9_]+))?\}?)?)>/
 
     record Greys, width : Int32, height : Int32, levels : Array(UInt8)
@@ -39,16 +39,17 @@ module PlantUML::Render
       end
     end
 
-    # `CommandCreoleSprite`: the sprite's scale in a run of `size` points.
-    def self.factor(size : Float64) : Float64
-      size / 13.0
+    # `CommandCreoleSprite`: the sprite's scale in a run of `size` points,
+    # times its own `,scale=N` (11 S20; 1 for a bare `<$name>`).
+    def self.factor(size : Float64, scale : Float64 = 1.0) : Float64
+      scale * (size / 13.0)
     end
 
     # How much room a sprite takes in a run of `size` points: its pixels
     # times its factor, unrounded (`SpriteMonochrome.calculateDimension`).
-    def self.room(sprite : String, size : Float64) : {Float64, Float64}
+    def self.room(sprite : String, size : Float64, scale : Float64 = 1.0) : {Float64, Float64}
       g = greys[sprite]
-      {g.width * factor(size), g.height * factor(size)}
+      {g.width * factor(size, scale), g.height * factor(size, scale)}
     end
 
     # `SpriteMonochrome.toUImage`, then the scale: each pixel's colour is
@@ -56,7 +57,7 @@ module PlantUML::Render
     # 255 above a quarter of the sprite's brightest level and ramped
     # below it. A `back` of `none` is white, as the jar reads a
     # transparent one. Pixels are `0xAARRGGBB`.
-    def self.pixels(sprite : String, size : Float64, back : DL::Colour, fore : DL::Colour) : {Array(UInt32), Int32, Int32}
+    def self.pixels(sprite : String, size : Float64, back : DL::Colour, fore : DL::Colour, scale : Float64 = 1.0) : {Array(UInt32), Int32, Int32}
       g = greys[sprite]
       b = back.none? ? {255, 255, 255} : rgb(back)
       f = rgb(fore)
@@ -73,7 +74,7 @@ module PlantUML::Render
         c = (0...3).map { |k| b[k] + (coef * (f[k] - b[k])).to_i }
         (alpha.to_u32 << 24) | (c[0].to_u32 << 16) | (c[1].to_u32 << 8) | c[2].to_u32
       end
-      Bilinear.scale(argb, g.width, g.height, factor(size))
+      Bilinear.scale(argb, g.width, g.height, factor(size, scale))
     end
 
     private def self.rgb(c : DL::Colour) : {Int32, Int32, Int32}
@@ -84,9 +85,9 @@ module PlantUML::Render
     # The sprite as drawn at `x` and its top `y`, behind a head of fill
     # `back` with its name in `fore`. A name whose colour is `none` is
     # unmeasured with a sprite in it.
-    def self.prim(sprite : String, x : Float64, y : Float64, size : Float64, back : DL::Colour?, fore : DL::Colour) : DL::Image
+    def self.prim(sprite : String, x : Float64, y : Float64, size : Float64, back : DL::Colour?, fore : DL::Colour, scale : Float64 = 1.0) : DL::Image
       raise Refused.new("a C4 sprite in a name whose font colour is none") if fore.none?
-      px, w, h = pixels(sprite, size, back || DL::Colour.new("none"), fore)
+      px, w, h = pixels(sprite, size, back || DL::Colour.new("none"), fore, scale)
       DL::Image.new(sprite, x, y, w, h, px)
     end
   end

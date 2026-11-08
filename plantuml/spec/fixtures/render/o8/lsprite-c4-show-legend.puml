@@ -1,0 +1,7 @@
+@startuml
+!include <C4/C4_Sequence>
+Person(u, "User")
+System(s, "System")
+Rel(u, s, "Uses")
+SHOW_LEGEND()
+@enduml
