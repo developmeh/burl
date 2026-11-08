@@ -1,0 +1,6 @@
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> B : <size:5>tiny</size>
+@enduml

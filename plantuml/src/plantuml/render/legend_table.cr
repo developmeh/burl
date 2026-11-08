@@ -95,25 +95,15 @@ module PlantUML::Render
       Row.new(fill, pieces)
     end
 
-    # How far below the row's top a run's "top-aligned" baseline sits, less
-    # its own ascent: `lh - TOP_GAP`. Fitted, not traced: burl-support-2's
-    # sweep of `<size:1>` to `<size:14>` puts 1.2026.8's baseline at the
-    # higher of that and the descent's to 0.001 (11 S21), and why the gap is
-    # 10 is unread (plan 318 Backlog).
-    TOP_GAP = 10.0
-
-    # A run no larger than its cell sits on the line's descent and moves
-    # nothing else (11 S21), unless the jar would draw it higher,
-    # top-aligned: that is refused. A larger run grows its row, and so does a
-    # taller sprite (`.5` at 14 points adds 7); both are unmeasured beyond
-    # the canvas, and C4 writes neither (its `.25` is 12.923 high in a
-    # 19.068 row).
+    # A run no larger than its cell sits on the line's bottom and moves
+    # nothing else (11 S21): its descent below its baseline, or more for a
+    # run under 10 high (`TextMeasure#depth`, AtomText.java:180). A larger
+    # run grows its row, and so does a taller sprite (`.5` at 14 points adds
+    # 7); both are unmeasured beyond the canvas, and C4 writes neither (its
+    # `.25` is 12.923 high in a 19.068 row).
     private def self.check_sizes(pieces : Array(Creole::Piece), m : TextMeasure, at : Int32) : Nil
       raise Refused.new("a <size> larger than its legend table cell", at) if pieces.any?(&.size.>(SIZE))
       lh = m.line_height(SIZE)
-      if pieces.any? { |p| !p.sprite && !p.icon && lh - TOP_GAP + m.ascent(p.size) < lh - m.descent(p.size) }
-        raise Refused.new("a <size> too small for its legend table cell", at)
-      end
       if pieces.any? { |p| p.sprite.try { |s| Sprite.room(s, p.size, p.scale)[1] > lh } }
         raise Refused.new("a C4 sprite taller than its legend table row", at)
       end

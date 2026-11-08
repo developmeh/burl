@@ -1,0 +1,5 @@
+@startuml
+participant a
+participant b
+a -> b : <&star> <size:5>y</size>
+@enduml

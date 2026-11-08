@@ -1,0 +1,10 @@
+@startuml
+participant a
+participant b
+a ->> b : x <size:5>s</size>
+a ->x b : x <size:5>s</size>
+a -\\ b : x <size:5>s</size>
+a <-> b : x <size:5>s</size>
+[-> a : x <size:5>s</size>
+a ->] : x <size:5>s</size>
+@enduml

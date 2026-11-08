@@ -1,0 +1,11 @@
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> B : m
+note left
+a
+<size:5>tiny line</size>
+b
+end note
+@enduml

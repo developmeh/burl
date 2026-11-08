@@ -1,0 +1,5 @@
+@startuml
+participant "x <size:5>s</size> y" as P
+participant b
+P -> b : m
+@enduml

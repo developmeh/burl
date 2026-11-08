@@ -1,0 +1,7 @@
+@startuml
+box "t <size:5>s</size> u"
+participant a
+end box
+participant b
+a -> b : m
+@enduml

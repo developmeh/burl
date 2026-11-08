@@ -1,0 +1,7 @@
+@startuml
+!pragma teoz true
+participant "<size:5>P</size>" as P
+participant A
+participant B
+P -> A : m
+@enduml

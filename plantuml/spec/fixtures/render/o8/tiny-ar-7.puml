@@ -1,0 +1,6 @@
+@startuml
+skinparam arrowFontSize 7
+participant a
+participant b
+a -> b : plain
+@enduml

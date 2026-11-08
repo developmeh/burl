@@ -215,6 +215,32 @@ note's body, a head.
 13-pt line sits with its descent on the line's: its baseline is 0.293
 lower, 70.258 against 69.965 (T2, `L-nest`).
 
+*Amended 2026-11-08 (lane-puml-tinysize; T24): every run of text is at
+least 10 high, and the runs of a line align at their bottoms.* Read at
+149874a, not traced: `AtomText.calculateDimensionSlow` makes a run's
+height `if (h < 10) h = 10;` (`klimt/creole/legacy/AtomText.java:179-181`),
+`Sea.doAlign` stands every run of a line on one bottom by that height
+(`klimt/creole/Sea.java:72-80`), and `AtomText.drawU` draws the text its
+ascent below the run's top (`AtomText.java:211-215`). At Noto Sans's 1.362
+per point, a run under about 7.34 points (10 / 1.362) is 10 high, so:
+
+- its baseline is its ascent below a top 10 above the line's bottom, which
+  is above the descent's: `<size:6>` in a 13-pt label is on 70.188, not
+  72.016, and `<size:1>` on 64.843, not 73.481;
+- a line of such runs alone is 10 high, not 1.362 per point: `A -> B :
+  <size:5>tiny</size>` makes the canvas 131, not 127;
+- a line holds as much height as its tallest run, so a run under 10 high
+  beside larger text moves nothing else.
+
+It is the same in every place a line is drawn: a message's label of
+each kind, a note of each kind, a participant's name (`"<size:5>P</size>"`
+on 31.413 beside a 14-pt name on 31.966), a box title, a legend cell
+(S21), and text in a small skinparam font (`arrowFontSize 5`). The 10 is
+points, whatever the line's size: at 30 points `<size:7>` is on 94.411,
+10 − 7.483 above the line's bottom. Before this, a smaller run sat on the
+line's descent whatever its size, which drew sizes under about 7.34
+lower than 1.2026.8.
+
 **S7. Each place keeps its own base size and alignment.**
 - **Labels** (messages and self-messages): 13 pt, left-aligned at the
   label's x.
@@ -730,13 +756,18 @@ Measured on the jar:
   0.001; it is fitted, not traced, and why the gap is 10 is unread. A
   message's label and a note show the same offset at those sizes, and
   are drawn on the descent there too (plan 318 Backlog).
+  *Amended 2026-11-08 (lane-puml-tinysize):* the 10 is read now. It is
+  the least height of a run of text, `AtomText.java:180`, with every run
+  standing on the line's bottom (S6 as amended). Sizes 1 to 7 are drawn
+  by that rule, here and in every other place a line is drawn (T24).
 
 Refused by name, unmeasured beyond the canvas: a run larger than its
-cell ("a <size> larger than its legend table cell"). Refused by name
-as fitted, not traced: a run whose top-aligned baseline would be above
-its descent's ("a <size> too small for its legend table cell", 7 points
-and less in a 14-point cell). `legendFontSize` stays refused by its own
-rule, so the cell is always 14 points here.
+cell ("a <size> larger than its legend table cell"). `legendFontSize`
+stays refused by its own rule, so the cell is always 14 points here.
+Until 2026-11-08, a run whose fitted top-aligned baseline was above its
+descent's was refused too ("a <size> too small for its legend table
+cell", 7 points and less in a 14-point cell); S6's amendment replaced
+that fit with the source's rule.
 
 ## Oracle transcripts
 
@@ -4427,7 +4458,67 @@ jar's baseline for `sized`: 174.979, 176.048, 177.117, 178.186, 179.255,
 180.324 and 181.393 for 1 to 7, each 1.069 (Noto Sans's ascent per
 point) above the last; 181.566, 181.273, 180.98, 180.394 and 179.808 for
 8, 9, 10, 12 and 14, each on the descent. 1 to 7 are refused, 8 to 14
-drawn.
+drawn. *Amended 2026-11-08 (lane-puml-tinysize):* all twelve are drawn
+now, 1 to 7 by S6 as amended (T24).
+
+### T24. A run of text under 10 high, in every place a line is drawn
+
+Measured 2026-11-08 by lane-puml-tinysize on the jar (1.2026.8, sha256
+`5e1ecfa8…c462`) under the oracle's fonts, through svg-judge's
+`judge.sh`. The sources and the jar's SVGs held by a spec are
+`spec/fixtures/render/o8/tiny-*`, read by
+`spec/render_small_size_spec.cr`. Baselines are `y`; a label's line top
+is 56.068 and its bottom 73.774 at 13 points (`text` on 69.965).
+
+`a -> b : text <size:N>sized</size> tail` (`l*-msg`), `sized`'s baseline:
+
+```
+N     0       1       6       7       8      10
+jar   63.774  64.843  70.188  71.257  71.43  70.844
+```
+
+Up to 7, it is 73.774 − 10 + 1.069·N: a run 10 high, its bottom on the
+line's, its text its ascent below its top. From 8, 73.774 − 0.293·N, on
+the descent. The canvas is 138 throughout. `a -> a` is the same.
+
+The same sweep under `skinparam arrowFontSize B`, B = 9, 13, 20 and 30,
+N from 1 to B (`m-b*-n*`), and the same line in `note over a` under
+`noteFontSize B` (`t-b*-n*`): every baseline is
+min(bottom − 10 + 1.069·N, bottom − 0.293·N), bottom being `text`'s
+baseline + 0.293·B, for 90 of 90 pages to 0.002. At 30 points `text` is
+on 88.138; `<size:1>` on 87.997, 7 on 94.411, 8 on 94.584, 16 on 92.24.
+So the 10 is points, not a share of the line.
+
+A line of it alone (`A -> B : <size:N>only</size>`, `o-*`): the canvas is
+131 for every N from 1 to 7 and every B, 132 for 8, 133 for 9; its
+baseline is the line's top plus 1.069·N (61.413 at 5). The line is
+max(1.362·N, 10) high. So are `one\n<size:5>two</size>` (canvas 148,
+`two` on 79.119), a block note's middle line (`b` on 103.671, canvas
+172), and two such lines (`two-5`).
+
+A head: `participant "<size:5>P</size>" as P` beside `participant A` puts
+P on 31.413 and A on 31.966. The heads stand on one line, so P's line, 10
+high against A's 19.068, starts 9.068 lower. `participant "x <size:5>s</size>
+y"`, an `actor`'s name, a `box` title, `participantFontSize 5`, and plain
+labels under `arrowFontSize 5` and 7 follow the same rule (8 does too:
+it is past the crossover).
+
+Also by the rule: `<size:5>` beside a 20-point run (`t` on 78.653), bold,
+an unclosed `<size:5>`, beside `<&star>`, in `->>`, `->x`, `-\\`, `<->`,
+`[->`, `->]`, a return and a found message, and in `note right of`,
+`hnote`, `rnote`, `note across`, `note over` two and a note with a rule.
+
+Refused before and after, by names that are not about size: `<size>` in
+a group's label and in a divider ("creole or an escape in a ..."), in a
+numbered label ("creole <size> in a numbered label"), and
+`noteFontSize`.
+
+Read, not traced, at 149874a, by a blind reader given only the sources and
+the numbers above, then checked line by line:
+`klimt/creole/legacy/AtomText.java:179-181` (`if (h < 10) h = 10;`),
+`klimt/creole/Sea.java:72-80` (`doAlign`: every atom at
+`-height + startingAltitude`, so on one bottom), and
+`AtomText.java:211-215` (drawn at the unclamped height less the descent).
 
 ## Where burl differs
 
