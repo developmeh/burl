@@ -33,6 +33,16 @@ shard's page as a multiset of primitives, plus the integer canvas size.
   an empty oracle page), and a list it read fewer sources from than it has
   lines (a last line with no newline is read). `judge-selftest.sh` runs
   each guard with a stand-in JVM.
+- `just box-judge SRC OLD NEW [LIST]`: `judge.sh` as a nix derivation
+  (`plantumlJudge` in `plantuml/flake-module.nix`), so it runs on the build
+  box when that is up, and here otherwise. OLD and NEW are commits, or
+  checkouts at their HEAD; the jar, the lock's JRE, the oracle's fonts and
+  `svgcmp` are the flake's. Each verdict names its source relative to SRC.
+  On support's `cc/` and `lc/` sets its verdicts were byte-identical to
+  `judge.sh` run here from inside SRC with the same list (2026-11-07: 42,
+  44 and 42 pages, the last with 5 `DIFF`). `plantumlChecks.plantuml-judge`
+  runs it on `selfcheck/`, where a stand-in NEW shard draws one name wrong,
+  and wants `EQ EQ` and `EQ DIFF`.
 - `control.sh LIST BASE LANE OUT`: the base-against-lane control a lane runs
   before `judge.sh`: for each source, whether the two binaries both draw it
   the same (`SAME0`), both refuse it alike (`SAME200`), draw it differently

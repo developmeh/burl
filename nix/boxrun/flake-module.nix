@@ -1,0 +1,206 @@
+# Named spec files of one shard, run as a derivation, so the daemon can
+# send them to the build box like any build (`just box-spec`, plan 281,
+# BUILDBOX). `just box-judge`'s derivation is `plantumlJudge`, in
+# plantuml/flake-module.nix, beside the oracle it runs.
+#
+# A spec run is the tree's OWN spec check for that shard, with its
+# buildPhase cut at the one command that runs the suite and
+# `crystal spec --no-color <files>` run in its place. The check's vendoring, inputs and
+# environment are then exactly that tree's, an older tree's included, and
+# nothing here keeps a second copy of them to drift. The replacement
+# must land exactly once: a buildPhase that names the suite's command
+# twice, or not at all, is an eval error naming the check, never a run
+# of the whole suite under the name of the files asked for.
+#
+# The build succeeds whatever the specs do, so a failing run's log can be
+# read and is not rebuilt: `$out/rc` is `crystal spec`'s exit status (or 1
+# for a run of no examples) and `$out/log` its output.
+{ ... }:
+{
+  perSystem = { config, pkgs, lib, ... }:
+    let
+      # Each shard `just spec` takes, and the check that runs its suite.
+      # `tree` is one system's outputs of a flake: its `checks` and
+      # `legacyPackages`.
+      specCheckOf = tree: {
+        todotxt = tree.checks.todotxt-spec;
+        plantuml = tree.legacyPackages.plantumlChecks.plantuml-spec;
+        burl-md = tree.checks.burl-md-spec;
+        raylib-widgets = tree.checks.raylib-widgets-spec;
+        raylib-compose = tree.checks.raylib-compose-spec;
+        burl-otel = tree.checks.burl-otel-spec;
+        backend = tree.checks.burl-backend-spec;
+        ui = tree.checks.burl-ui-spec;
+      };
+
+      # The suite's command as each check spells it: the shared spec
+      # binary (nix/spec-binary.nix) or `crystal spec` itself.
+      suiteCommand = "/nix/store/[^ ]*/bin/spec-binary --no-color|crystal spec --no-color";
+
+      # `check` narrowed to `files`, which are relative to its shard.
+      #
+      # The buildPhase is cut where the suite's command starts, and the run
+      # of the named files replaces everything from there on. What follows
+      # the command in a check judges the suite's result (burl-otel's exits
+      # 1 on output with no summary line), and would fail this build on a
+      # result `$out/rc` is meant to carry.
+      #
+      # A check that runs the shared spec binary depends on it, and that
+      # binary compiles every spec file of the shard, so one sibling that
+      # does not compile would fail every narrowed run. The binary is
+      # dropped from the cut buildPhase's dependencies, and the guard that
+      # reads the directory it was compiled in reads the working directory
+      # instead: `crystal spec <files>` compiles only the named files and
+      # what they require, as `just spec` does.
+      narrow = { check, name, files }:
+        let
+          parts = builtins.split "(${suiteCommand})" check.buildPhase;
+          found = builtins.filter builtins.isList parts;
+          command = lib.head (lib.head found);
+          bin = lib.removeSuffix "/bin/spec-binary --no-color" command;
+          # `substring` keeps the buildPhase's string context; `split`'s
+          # pieces have none, so only the prefix's length is taken from them.
+          setup = builtins.replaceStrings [ "cat ${bin}/compiled-in" ] [ "pwd" ]
+            (builtins.substring 0 (lib.stringLength (lib.head parts)) check.buildPhase);
+          withoutBinary = s: builtins.appendContext (builtins.unsafeDiscardStringContext s)
+            (lib.filterAttrs (drv: _: !(lib.hasSuffix "-spec-binary.drv" drv)) (builtins.getContext s));
+        in
+        if lib.length found != 1 then
+          throw "box-spec: ${check.name}'s buildPhase runs its suite ${toString (lib.length found)} times, not once, so it cannot be narrowed to the files named"
+        else if bin != command && lib.hasInfix bin (builtins.unsafeDiscardStringContext setup) then
+          throw "box-spec: ${check.name}'s buildPhase still names its spec binary after the cut, so a narrowed run would build the whole suite"
+        else
+          check.overrideAttrs (old: {
+            name = "box-spec-${name}";
+            # A run that exits 0 having run no example (a spec_helper, a
+            # source file, a describe with no `it`) is refused, as
+            # burl-otel's check refuses one: it reads exactly like a pass.
+            buildPhase = withoutBinary setup + ''
+              rc=0
+              crystal spec --no-color ${lib.escapeShellArgs files} > $TMPDIR/box-spec.log 2>&1 || rc=$?
+              examples=$(sed -n 's/^\([0-9][0-9]*\) examples\?,.*/\1/p' $TMPDIR/box-spec.log | tail -1)
+              if [ "$rc" = 0 ] && [ "''${examples:-0}" = 0 ]; then
+                echo "box-spec: crystal spec exited 0 having run ''${examples:-no} examples; that is not a pass" >> $TMPDIR/box-spec.log
+                rc=1
+              fi
+              echo $rc > $TMPDIR/box-spec.rc
+              cat $TMPDIR/box-spec.log
+            '';
+            installPhase = ''
+              mkdir -p $out
+              cp $TMPDIR/box-spec.log $out/log
+              cp $TMPDIR/box-spec.rc $out/rc
+            '';
+          });
+
+      # `files` are repo-relative (`backend/spec/x_spec.cr`), all in one
+      # shard, which their first path component names.
+      specRun = { tree, files }:
+        let
+          shards = lib.unique (map (f: lib.head (lib.splitString "/" f)) files);
+          shard = lib.head shards;
+          checks = specCheckOf tree;
+          check = checks.${shard} or (throw
+            "box-spec: ${shard} is not a shard with a spec check; expected one of ${lib.concatStringsSep ", " (builtins.attrNames checks)}");
+        in
+        if files == [ ] then throw "box-spec: no spec files named"
+        else if lib.length shards != 1 then
+          throw "box-spec: the files span shards (${lib.concatStringsSep ", " shards}); name files of one shard per run"
+        else narrow { inherit check; name = shard; files = map (lib.removePrefix "${shard}/") files; };
+
+      here = { inherit (config) checks legacyPackages; };
+      # A file of a shard with no plain spec binary, small, with one `it`
+      # per example and no loop making more.
+      probe = "raylib-compose/spec/geometry_spec.cr";
+      probeRun = specRun { tree = here; files = [ probe ]; };
+
+      # A three-file suite, in both shapes a shard's check takes: built
+      # into the shared spec binary (nix/spec-binary.nix), and run by
+      # `crystal spec` and then refused when it printed no summary, as
+      # burl-otel's check does. One file passes, one has no examples, and
+      # one does not compile. Written here rather than kept as files, so
+      # that no lint or spec tool in the repository finds the broken one.
+      specBinary = import ../spec-binary.nix { inherit pkgs lib; };
+      fixtureSrc = pkgs.runCommand "box-spec-fixture" { } ''
+        mkdir -p $out/boxfix/spec
+        printf 'require "spec"\ndescribe "ok" do\n  it "passes" do\n    1.should eq 1\n  end\nend\n' > $out/boxfix/spec/ok_spec.cr
+        printf 'require "spec"\ndescribe "empty" do\nend\n' > $out/boxfix/spec/empty_spec.cr
+        printf 'require "spec"\nthis_does_not_compile(\n' > $out/boxfix/spec/zz_broken_spec.cr
+      '';
+      fixtureBinCheck = specBinary.mkSpecCheck {
+        name = "boxfix-spec";
+        dir = "boxfix";
+        bin = specBinary.mkSpecBinary { dir = "boxfix"; src = fixtureSrc; };
+      };
+      fixturePlainCheck = pkgs.stdenv.mkDerivation {
+        name = "boxfix-plain-spec";
+        src = fixtureSrc;
+        nativeBuildInputs = [ pkgs.crystal ];
+        buildPhase = ''
+          export HOME=$TMPDIR
+          cd boxfix
+          set +e
+          crystal spec --no-color > spec.log 2>&1
+          rc=$?
+          set -e
+          cat spec.log
+          if [ "$rc" -ne 0 ]; then exit 1; fi
+          grep -q '^[0-9][0-9]* examples\?,' spec.log || { echo "exit 0 but no summary line" >&2; exit 1; }
+        '';
+        installPhase = "touch $out";
+      };
+      fixtureRun = check: file: narrow { inherit check; name = "boxfix"; files = [ "spec/${file}" ]; };
+    in
+    {
+      legacyPackages.boxSpecRun = specRun;
+
+      # box-spec's narrowing, held. Every shard's spec run evaluates (the
+      # replacement lands once in each check's buildPhase), and a real run
+      # of one file reports that file's examples and no more, fewer than
+      # its shard's suite has. On the fixture suite, in both shapes: a
+      # healthy file passes beside a sibling that does not compile, so the
+      # suite's spec binary is not built; a file that does not compile, or
+      # runs no example, still builds, with a nonzero rc.
+      #
+      # The name must not end in `-spec`: burl-paired-lists reads every
+      # `<name>-spec =` in a flake module as a shard's spec check, and would
+      # take "box" for a shard.
+      checks.burl-box-spec-narrowing = pkgs.runCommand "burl-box-spec-narrowing"
+        {
+          evaluated = map
+            (s: builtins.unsafeDiscardStringContext (specRun { tree = here; files = [ "${s}/spec/x_spec.cr" ]; }).drvPath)
+            (builtins.attrNames (specCheckOf here));
+        }
+        ''
+          fail() { echo "burl-box-spec-narrowing: $*" >&2; exit 1; }
+          if [ "$(cat ${probeRun}/rc)" != 0 ]; then
+            cat ${probeRun}/log >&2
+            fail "${probe} exited $(cat ${probeRun}/rc)"
+          fi
+          want=$(grep -cE '^\s*it ' ${../../${probe}})
+          suite=$(cat ${../../raylib-compose/spec}/*_spec.cr | grep -cE '^\s*it ')
+          got=$(sed -n 's/^\([0-9][0-9]*\) examples\?,.*/\1/p' ${probeRun}/log | tail -1)
+          echo "burl-box-spec-narrowing: ${probe}: $got examples run, $want in the file, $suite in the suite"
+          if [ "$got" != "$want" ] || [ "$want" -ge "$suite" ]; then
+            cat ${probeRun}/log >&2
+            fail "expected exactly the file's $want examples, out of the suite's $suite"
+          fi
+
+          ${lib.concatMapStrings (c: ''
+            r=${fixtureRun c "ok_spec.cr"}
+            [ "$(cat $r/rc)" = 0 ] && grep -q '^1 examples\?, 0 failures' $r/log \
+              || { cat $r/log >&2; fail "${c.name}: ok_spec.cr beside a broken sibling: rc $(cat $r/rc), wanted 0 and 1 example"; }
+            for f in zz_broken_spec.cr empty_spec.cr; do
+              case $f in
+                zz_broken_spec.cr) r=${fixtureRun c "zz_broken_spec.cr"}; why='^Error: ' ;;
+                empty_spec.cr) r=${fixtureRun c "empty_spec.cr"}; why='having run 0 examples; that is not a pass' ;;
+              esac
+              [ "$(cat $r/rc)" != 0 ] || { cat $r/log >&2; fail "${c.name}: $f read rc 0"; }
+              grep -q "$why" $r/log || { cat $r/log >&2; fail "${c.name}: $f's log does not say why ($why)"; }
+              echo "burl-box-spec-narrowing: ${c.name}: $f: rc $(cat $r/rc)"
+            done
+          '') [ fixtureBinCheck fixturePlainCheck ]}
+          touch $out
+        '';
+    };
+}
