@@ -1,0 +1,4 @@
+@startuml
+skinparam maxMessageSize 100
+A -> B : plain **bold words** plain tail words
+@enduml

@@ -1,0 +1,4 @@
+@startuml
+skinparam maxMessageSize 50
+A <-- B : **bold words here**
+@enduml

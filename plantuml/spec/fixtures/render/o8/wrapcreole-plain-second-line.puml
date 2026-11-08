@@ -1,0 +1,4 @@
+@startuml
+skinparam maxMessageSize 60
+A -> B : x **bold y** z\nplain second line here
+@enduml

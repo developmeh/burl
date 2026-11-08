@@ -101,13 +101,15 @@ module PlantUML::Render
       raw = text ? text.split("\\n") : [""]
       base = size(ctx)
       wrap = wrap_width(ctx, line)
-      lines = if wrap
-                # Creole under a wrap width is unmeasured.
-                raise Refused.new("creole in a wrapped label", line) if raw.any? { |l| Creole.markup?(l) }
-                raw.flat_map { |l| wrapped(l, wrap, ctx, line) }.map { |ws| ws.map { |w| Creole::Piece.new(w, size: base) } }
-              else
-                raw.map { |l| l.empty? ? [Creole::Piece.new(NBSP, size: base)] : Creole.pieces(l, base, "label", line, icons: true, underline: true, tilde: true) }
-              end
+      lines = raw.flat_map do |l|
+        if wrap && Creole.markup?(l)
+          wrapped_creole(l, wrap, base, ctx, line)
+        elsif wrap
+          wrapped(l, wrap, ctx, line).map { |ws| ws.map { |w| Creole::Piece.new(w, size: base) } }
+        else
+          [l.empty? ? [Creole::Piece.new(NBSP, size: base)] : Creole.pieces(l, base, "label", line, icons: true, underline: true, tilde: true)]
+        end
+      end
       # A number is centred on lines of one height; on lines of mixed sizes
       # where it goes is unmeasured.
       if number && lines.any?(&.any?(&.size.!=(base)))
@@ -153,6 +155,52 @@ module PlantUML::Render
         else
           result << [word]
           width = w
+        end
+      end
+      result
+    end
+
+    # Kana, CJK ideographs and their punctuation: 1.2026.8 may break a line
+    # between any two of them (`Neutron.isCjkOrJapanese`), unmeasured here.
+    CJK = /[\x{3000}-\x{303F}\x{3040}-\x{309F}\x{30A0}-\x{30FF}\x{4E00}-\x{9FFF}\x{FF65}-\x{FF9F}]/
+
+    # One line of creole under a wrap width (11 S16): its runs cut into
+    # words and spaces, each a piece of its own in its run's style, then
+    # filled greedily as A7 fills a plain line. A word that spans runs
+    # (`abc**def**`) never breaks inside, and the space at a break is
+    # dropped (`Fission.getSplitted`). Blanks other than single spaces
+    # between words and CJK are unmeasured, and refused. An icon is a word
+    # of its own, or part of one, as in a line that does not wrap (11 S13).
+    private def self.wrapped_creole(text : String, n : Float64, base : Float64, ctx : Context, at : Int32) : Array(Array(Creole::Piece))
+      raise Refused.new("a wrapped label with a run of spaces", at) if text.includes?("  ") || text != text.strip
+      if text.each_char.any? { |c| c != ' ' && c.whitespace? && !c.in?('\u00A0', '\u2007', '\u202F') }
+        raise Refused.new("a wrapped label with a blank other than a space", at)
+      end
+      raise Refused.new("CJK in a wrapped label with creole", at) if text.matches?(CJK)
+      pieces = Creole.pieces(text, base, "label", at, icons: true, underline: true, tilde: true)
+      cut = pieces.flat_map { |p| p.text.scan(/ +|[^ ]+/).map { |s| p.copy_with(text: s[0]) } }
+      blank = ->(p : Creole::Piece) { p.text.starts_with?(' ') }
+      # Spaces meeting across runs (`**a ** b`) are two texts, and a run's
+      # edge at the line's: both unmeasured.
+      if blank.call(cut.first) || blank.call(cut.last) || cut.each_cons_pair.any? { |a, b| blank.call(a) && blank.call(b) } ||
+         cut.any? { |p| p.text.size > 1 && blank.call(p) }
+        raise Refused.new("a wrapped label with a run of spaces", at)
+      end
+      words = [[] of Creole::Piece]
+      cut.each { |p| blank.call(p) ? (words << [p] << [] of Creole::Piece) : words.last << p }
+      m = ctx.measure
+      w = ->(ps : Array(Creole::Piece)) { ps.sum { |p| Creole.width(m, p) } }
+      result = [words.first]
+      width = w.call(words.first)
+      words[1..].each_slice(2) do |pair|
+        space, word = pair[0], pair[1]
+        add = w.call(space) + w.call(word)
+        if width + add <= n
+          result.last.concat(space).concat(word)
+          width += add
+        else
+          result << word
+          width = w.call(word)
         end
       end
       result

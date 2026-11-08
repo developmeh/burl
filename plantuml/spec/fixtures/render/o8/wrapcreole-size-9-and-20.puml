@@ -1,0 +1,4 @@
+@startuml
+skinparam maxMessageSize 80
+A -> B : <size:20>big</size> <size:9>tiny words here</size>
+@enduml

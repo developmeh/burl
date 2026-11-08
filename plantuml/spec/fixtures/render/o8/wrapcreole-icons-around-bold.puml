@@ -1,0 +1,4 @@
+@startuml
+skinparam maxMessageSize 20
+A -> B : <&star> **aaaa** <&heart>
+@enduml

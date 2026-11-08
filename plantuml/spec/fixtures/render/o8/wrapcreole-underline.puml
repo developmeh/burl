@@ -1,0 +1,4 @@
+@startuml
+skinparam maxMessageSize 50
+A -> B : <u>under line</u> more
+@enduml

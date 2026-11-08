@@ -1,0 +1,4 @@
+@startuml
+skinparam maxMessageSize 150
+A -> B : **Sends e-mails**\n//<size:12>[SMTP]</size>//
+@enduml

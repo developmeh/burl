@@ -82,8 +82,8 @@ describe "creole in a message label" do
     end
   end
 
-  it "refuses creole it has not measured beside a wrap width or a number" do
-    expect_raises(PlantUML::Render::Refused, "creole in a wrapped label") { CreoleSpec.svg("skinparam maxMessageSize 100\nA -> B : **b**") }
+  # Creole under a wrap width is drawn (11 S16, `render_wrap_creole_spec.cr`).
+  it "refuses creole it has not measured beside a number" do
     expect_raises(PlantUML::Render::Refused, "creole <size> in a numbered label") { CreoleSpec.svg("autonumber\nA -> B : <size:18>b</size>") }
   end
 end

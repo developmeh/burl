@@ -1,0 +1,4 @@
+@startuml
+skinparam maxMessageSize 40
+A -> B : //it a// <b>b c</b> <u>u v</u>
+@enduml

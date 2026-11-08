@@ -1,0 +1,10 @@
+@startuml
+!include <C4/C4_Sequence>
+SHOW_INDEX()
+Person(u, "User")
+Container(w, "Web", "React")
+Container(a, "API", "Go")
+Rel(u, w, "Opens")
+Rel(w, a, "Calls", "JSON")
+Rel(a, w, "Returns")
+@enduml
