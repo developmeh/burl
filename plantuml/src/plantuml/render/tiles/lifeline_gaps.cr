@@ -1,25 +1,24 @@
 module PlantUML::Render
-  # The lifeline commands a gap or a ref cuts from their message (08 A10,
-  # T186), apart from `lifeline.cr` to keep it under burl-shape's 500 lines.
+  # The lifeline commands a gap, a ref, a group edge or a newpage cuts from
+  # their message (08 A10, T186, T196), apart from `lifeline.cr` to keep it
+  # under burl-shape's 500 lines.
   module ActivationGeometry
     # The fold, with every `activate` or `deactivate` line that follows a
-    # `|||` or `||N||` gap or a `ref` detached from the message before them
-    # (08 A10, T186). 1.2026.8 attaches such an event to that message, but
-    # the message's look-ahead stops at the gap or ref
-    # (`LiveBoxes.nextLife`), so its level never counts the event, and the
-    # event steps its bar at its own tile (`LiveBoxes.getStairs`): what a
-    # detached event does here. A `destroy` stays anchored, since its cross
-    # is 08 T143's rule. So does any event with a newpage, a group start or
-    # an else in the span, so that `ActivationChecks` still refuses those
-    # edges by name: they are unmeasured as a rule (T138, T144).
+    # `|||` or `||N||` gap, a `ref`, a group start, an `else` or a `newpage`
+    # detached from the message before them (08 A10, T186, T196). 1.2026.8
+    # attaches such an event to that message, but the message's look-ahead
+    # stops at any of them (`LiveBoxes.nextLife`), so its level never counts
+    # the event, and the event steps its bar at its own tile
+    # (`LiveBoxes.getStairs`): what a detached event does here. A `destroy`
+    # stays anchored, since its cross is 08 T143's rule, and
+    # `ActivationChecks` refuses one past a group edge or a newpage.
     def self.past_gaps(elements : Array(Element), fold : ActivationFold::Result) : ActivationFold::Result
       events = fold.events.map do |e|
         at = e.attached_to
         next e unless at && (e.action.activate? || e.action.deactivate?) &&
                       elements[e.raised].is_a?(Lifeline | BareDeactivate)
         span = (at + 1...e.raised).map { |j| elements[j] }
-        next e if span.any? &.is_a?(Newpage | GroupStart | GroupElse)
-        next e unless span.any? { |el| (s = el.as?(Spacer)) ? s.kind.gap? : el.is_a?(Ref) }
+        next e unless span.any? { |el| (s = el.as?(Spacer)) ? s.kind.gap? : el.is_a?(Ref | GroupStart | GroupElse | Newpage) }
         e.copy_with(attachment: ActivationFold::Attachment::Detached, attached_to: nil)
       end
       ActivationFold::Result.new(events, fold.answers, fold.creations, fold.exo_creations, fold.refusal)
@@ -71,7 +70,7 @@ module PlantUML::Render
         case el = els[j]
         when ParticipantDecl, Skinparam, Autonumber, Autoactivate, Pragma, Scale
           next
-        when Spacer, Ref
+        when Spacer, Ref, GroupStart, GroupElse, Newpage
           position = nil
           unsure = false
         when Note

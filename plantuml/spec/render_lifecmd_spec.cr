@@ -22,22 +22,6 @@ describe "a lifeline command after a gap or a ref (08 A10, T186)" do
     end
   end
 
-  # A newpage, a group start or an else between the message and the
-  # command keeps that edge's own refusal, gap or not: those anchors are
-  # unmeasured as a rule (T138, T144). burl-ff's hunt 113 is the newpage
-  # shape.
-  {
-    "A -> B ++ : call\nreturn ret\nnewpage Page2\n||45||\ndeactivate B"       => "a lifeline command after a newpage, on the message before it",
-    "A -> B : m\n|||\ngroup g\nactivate B\nB -> A : r\nend"                   => "a lifeline command after a group start or else, on the message before it",
-    "A -> B : m\nalt x\nA -> A : s\nelse y\n|||\nactivate A\nA -> B : n\nend" => "a lifeline command after a group start or else, on the message before it",
-  }.each do |body, reason|
-    it "still refuses #{reason.split(',').first} when a gap comes between too" do
-      expect_raises(PlantUML::Render::Refused, reason) do
-        ArrowEndsSpec.prims(ArrowEndsSpec.body(body))
-      end
-    end
-  end
-
   # A close after a gap or a ref that may keep an earlier step, past a line
   # the walk to that step does not read (h08: a `return` before the gap,
   # and a life event of its participant before the gap too). 1.2026.8 draws

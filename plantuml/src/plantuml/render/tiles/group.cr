@@ -219,14 +219,20 @@ module PlantUML::Render
         {Math.min(lo, x + ActivationGeometry.left_edge(dg)), Math.max(hi, x + ActivationGeometry::BAR_NESTING * dg)}
       when LifeEventTile
         # A lifeline command in the group makes its participant one of the
-        # group's, framed to the bars the group opens on it (probes s3, s6,
-        # 2026-10-11: `activate Bob` in a group frames Bob's bar + 16 rather
-        # than pushing Bob past the frame).
+        # group's (probes s3, s6, 2026-10-11: `activate Bob` in a group
+        # frames Bob's bar + 16 rather than pushing Bob past the frame). Its
+        # reach is the level just after it, bars opened before the group
+        # included: C - 5 at any level, C + 5 a level (`LifeEventTile.getMinX`
+        # and `getMaxX`, `:143-158 @ 149874a`; 08 T196, probes k1 and y7).
+        # `depth` also counts a `++` on the next message. 1.2026.8 gives that
+        # `++` a tile of its own at the same level, which a message's reach
+        # here does not stand in for once a bar opened before the group has
+        # closed (w1, w2: `deactivate B` / `A -> B ++ : y`).
         if l = c.element.as?(Lifeline)
           x = ctx.column(l.target).centre
-          before = from >= 0 ? ActivationGeometry.depth(ctx, l.target, from) : 0
-          dg = {ActivationGeometry.depth(ctx, l.target, c.index + 1) - before, 0}.max
-          {x + ActivationGeometry.left_edge(dg), x + ActivationGeometry::BAR_NESTING * dg}.as({Float64, Float64})
+          level = ActivationGeometry.depth(ctx, l.target, c.index + 1)
+          lo = level > 0 ? x - ActivationGeometry::BAR_NESTING : x
+          {lo, x + ActivationGeometry::BAR_NESTING * level}.as({Float64, Float64})
         end
       when GroupTile
         c.extent(ctx, first_pass)
@@ -427,6 +433,14 @@ module PlantUML::Render
         when SelfMessageTile
           # `stableMaxX`: a self-message's drawn edge, as for a note (G1).
           x.at_least_x(nxt, XSolver::Anchor::Left) { GroupTile.child_span(ctx, c).not_nil![1] + margin }
+        when LifeEventTile
+          # ... and a lifeline command's reach, C + 5 a level
+          # (`stableMaxX` lists `LifeEventTile`, `GroupingTile.java:538-553
+          # @ 149874a`; 08 T196, probe y7: `activate Bob` at level 2 puts
+          # the next column 25 past Bob's lifeline + 10).
+          if c.element.is_a?(Lifeline)
+            x.at_least_x(nxt, XSolver::Anchor::Left) { GroupTile.child_span(ctx, c).not_nil![1] + margin }
+          end
         when AttachedRow, StackedRow
           # A message with notes is one tile in Java, its last note's
           # wrapper outermost, and `stableMaxX` pushes only a
