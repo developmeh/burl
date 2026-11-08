@@ -35,6 +35,23 @@
         "type": "github"
       }
     },
+    "kwik-e-mart": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1794150321,
+        "narHash": "sha256-hVD42tVJiLHbqX5PG0z52cgMhkS2eQLUhTVLBbnvY3k=",
+        "ref": "refs/heads/master",
+        "rev": "080e8d158f80e1f2933932efb4121d94465af8af",
+        "revCount": 415,
+        "type": "git",
+        "url": "https://git.sr.ht/~ninjapanzer/kwike"
+      },
+      "original": {
+        "rev": "080e8d158f80e1f2933932efb4121d94465af8af",
+        "type": "git",
+        "url": "https://git.sr.ht/~ninjapanzer/kwike"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1785967620,
@@ -70,6 +87,7 @@
       "inputs": {
         "claude-code-nix": "claude-code-nix",
         "flake-parts": "flake-parts",
+        "kwik-e-mart": "kwik-e-mart",
         "nixpkgs": "nixpkgs"
       }
     }

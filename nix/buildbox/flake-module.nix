@@ -15,23 +15,75 @@
 # Credentials live in ~/.aws, which the AWS CLI and OpenTofu both read.
 # Nothing in this repository holds a key, a profile or a session token,
 # and nothing here should.
-{ ... }:
+{ inputs, ... }:
 {
-  perSystem = { pkgs, ... }:
+  perSystem = { pkgs, lib, ... }:
+    let
+      # The kwike the box runs (plan 1272), from the same pinned source and
+      # the same expression; the box builds it with its own nixpkgs.
+      kwike = pkgs.callPackage ./kwike.nix {
+        src = inputs.kwik-e-mart;
+        rev = inputs.kwik-e-mart.rev;
+      };
+      # stat-spec.sh needs a real unix socket, which bash cannot make.
+      makeSocket = pkgs.writeShellScript "make-socket" ''
+        exec ${pkgs.python3}/bin/python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$1"
+      '';
+    in
     {
       devShells.buildbox = pkgs.mkShell {
         # flock: box.sh serialises `tofu init` with it, and util-linux's is
-        # not on every machine (macOS has none).
-        packages = [ pkgs.awscli2 pkgs.opentofu pkgs.flock ];
+        # not on every machine (macOS has none). openssl: box.sh reads and
+        # fingerprints the box's kwike certificate. kwike itself is not
+        # here: box.sh builds it from checks.burl-buildbox-kwike when it
+        # needs it (box.sh, need_kwike), so entering this shell never
+        # fetches kwik-e-mart. The boxcheck wake enters it unattended.
+        packages = [ pkgs.awscli2 pkgs.opentofu pkgs.flock pkgs.openssl ];
       };
 
-      # The idle auto-down's decision (idle.sh), run here with a fake
-      # clock and every probe and the power-off stubbed (idle-spec.sh):
-      # a build at 29:59 keeps the box, and so does one caught by the
-      # final check. Needs no AWS and no box.
-      checks.burl-buildbox-idle = pkgs.runCommand "burl-buildbox-idle" { } ''
-        bash ${./idle-spec.sh} ${./idle.sh}
-        touch $out
-      '';
+      # The buildbox.stat the box posts every 30 s (stat.sh), run here with
+      # every probe faked (stat-spec.sh), including the arm with no kwike
+      # daemon socket, which must fail rather than print. Needs no AWS and
+      # no box.
+      checks = {
+        burl-buildbox-stat = pkgs.runCommand "burl-buildbox-stat" { } ''
+          bash ${./stat-spec.sh} ${./stat.sh} ${makeSocket}
+          touch $out
+        '';
+
+        # kwike built from the pinned source, as the box builds it at boot.
+        burl-buildbox-kwike = kwike;
+
+        # The idle auto-down's decision (idle.sh), run here with a fake
+        # clock and every probe and the power-off stubbed (idle-spec.sh):
+        # a build at 29:59 keeps the box, and so does one caught by the
+        # final check. Needs no AWS and no box.
+        burl-buildbox-idle = pkgs.runCommand "burl-buildbox-idle" { } ''
+          bash ${./idle-spec.sh} ${./idle.sh}
+          touch $out
+        '';
+      } // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+        # box.sh's kwike trust against a real kwike daemon on loopback, in
+        # a network namespace of its own, with aws stubbed
+        # (box-kwike-spec.sh): trusted only when the console agrees, the
+        # trusted laptop reads and strangers are refused, untrust on down,
+        # a new box's certificate replaces the old. Needs no AWS and no
+        # box. Linux only: it needs user, network and UTS namespaces.
+        burl-buildbox-kwike-trust = pkgs.runCommand "burl-buildbox-kwike-trust"
+          {
+            nativeBuildInputs = [
+              kwike
+              pkgs.openssl
+              pkgs.curl
+              pkgs.util-linux
+              pkgs.iproute2
+              pkgs.hostname
+              pkgs.flock
+            ];
+          } ''
+          bash ${./box-kwike-spec.sh} ${./box.sh} ${./stat.sh} ${./variables.tf} ${./kwike.yaml}
+          touch $out
+        '';
+      };
     };
 }
