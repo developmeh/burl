@@ -210,6 +210,9 @@ module PlantUML::Render
       # the lifeline (both oracles; burl-ff's fuzz, 2026-10-05).
       y2 = (to = b.to) ? step(layout, ctx, tiles, to) : (whole ? col.full_bottom : col.body_bottom)
       x = col.x + BAR_NESTING * (b.level - 1) - BAR_WIDTH / 2
+      if hidden = hidden_end(layout, ctx, tiles, b)
+        return Rect.new(x, y1, BAR_WIDTH, hidden - y1)
+      end
       # A `deactivate` past a gap or a ref may keep an earlier step (T186).
       held = held_close(ctx, b) if to
       return held_bar(layout, ctx, tiles, b, x, y1, held) if held
@@ -857,19 +860,7 @@ module PlantUML::Render
 
   Tiles.register(Lifeline) do |el, index, ctx|
     l = el.as(Lifeline)
-    # A destroy that `walk_stopped?` hides from 1.2026.8 is refused when a
-    # bar is still open at the `destroy` line. The jar runs that bar on past
-    # it to the foot of the body, which no rule here places: measured
-    # 2026-11-06, 80.756 tall from an `activate` before the message and
-    # 57.05 from a `++` on it (probes b1 and b2, T183). The depth is read at
-    # the line, not at the message: a `deactivate` between them closes the
-    # bar, and the picture is then drawn (probes r02 and r03, T183). A gap
-    # is refused before layout, as T143 says (`ActivationChecks`). A merged
-    # note shows only once its tiles are built, so the check runs here.
-    if l.action.destroy? && (ev = ctx.activation.events.find { |x| x.raised == index && x.action.destroy? }) && (at = ev.attached_to) &&
-       ActivationGeometry.depth(ctx, ev.participant, index) > 0 && ActivationGeometry.walk_stopped?(ctx, ctx.current_tiles, at, index)
-      raise Refused.new("a destroy after a ref or a merged note, at an activation bar", l.line_number)
-    end
+    ActivationGeometry.hidden_checks(ctx, index) if l.action.destroy?
     if l.action.destroy? && ctx.activation.events.any? { |e| e.raised == index && e.action.destroy? && e.attached_to.nil? }
       FreeDestroyTile.new(l, index, l.target)
     else
