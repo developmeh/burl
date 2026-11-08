@@ -1,0 +1,7 @@
+@startuml
+participant a
+a -> a : m
+legend right
+|<color:#66622E> <U+2500></color> <color:green> async <size:10>(last line color, dashed)</size></color> |
+endlegend
+@enduml

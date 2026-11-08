@@ -104,7 +104,7 @@ describe "a legend table" do
     {"<#red,#blue,#green>| a |", "a table-wide colour in a legend table"},
     {"<#red,#blue>|<#green> a |", "a row colour beside a table-wide colour in a legend table"},
     {"|<#red>|", "an empty cell in a legend table"},
-    {"|<#red> <size:10>a</size> |", "creole <size> in a legend table"},
+    {"|<#red> <size:20>a</size> |", "a <size> larger than its legend table cell"},
     {"|<color:red>a |", "creole or an escape in a legend"},
     {"|<color:red>a <color:blue>b</color></color> |", "creole or an escape in a legend"},
   }.each do |(body, construct)|

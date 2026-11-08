@@ -1,0 +1,8 @@
+@startuml
+!pragma teoz true
+participant a
+a -> a : m
+legend right
+|text <size:12>sized</size> tail |
+endlegend
+@enduml

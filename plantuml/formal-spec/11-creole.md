@@ -701,6 +701,43 @@ scale (`,color=red`, `{scale=N}`, `*N`, or a scale of 0), a sprite inside
 bold, italic, underline or `<size>`, and a scale anywhere but a legend
 table's cell. A participant's name keeps S15's rules.
 
+**S21. A `<size>` run in a legend table's cell** (lane-puml-c4tags; T21).
+C4's `SHOW_LEGEND` writes a tag's row with its legend text at 10 points:
+
+    |<color:#66622E> <U+2500></color> <color:green> async <size:10>(last line color, dashed)</size></color> |
+
+Measured on the jar:
+
+- **A run no larger than the cell is drawn at its own size, on the
+  line's descent,** as S6 places a smaller run in a label: at 14 points
+  the baseline is 179.808, and a 10-point run's is 179.808 + 4.102 −
+  2.93 = 180.98 (12 points: 180.394). The row keeps its height, and the
+  runs after it continue at its width. First in its cell, alone, inside a
+  `<color>` run, on a filled row, and at 14 itself, it is drawn the same
+  way.
+- **A larger run grows its row**: `<size:20>` at 14 points makes the
+  canvas 218 where it is 209.
+- **The cell's size is the legend's.** `defaultFontSize 10` leaves a
+  legend at 14 points, its table cells and its plain lines alike, so a
+  `<size:12>` there is smaller than its cell and draws. Under
+  `legendFontSize 10`, `<size:12>` grows its row (canvas 207, where
+  `<size:8>` and none give 204).
+- **A run of 7 points or less sits higher than its descent** (burl-
+  support-2's break pass): 1.2026.8 draws it "top-aligned", its baseline
+  `lh - 10` below the row's top plus its own ascent (174.979 at 1 point,
+  181.393 at 7, where the descent's would be 183.617 and 181.859), and
+  draws every run at the higher of the two. That fits sizes 1 to 14 to
+  0.001; it is fitted, not traced, and why the gap is 10 is unread. A
+  message's label and a note show the same offset at those sizes, and
+  are drawn on the descent there too (plan 318 Backlog).
+
+Refused by name, unmeasured beyond the canvas: a run larger than its
+cell ("a <size> larger than its legend table cell"). Refused by name
+as fitted, not traced: a run whose top-aligned baseline would be above
+its descent's ("a <size> too small for its legend table cell", 7 points
+and less in a 14-point cell). `legendFontSize` stays refused by its own
+rule, so the cell is always 14 points here.
+
 ## Oracle transcripts
 
 Each transcript gives the probe's source between `@startuml` and
@@ -4344,6 +4381,53 @@ canvas 216 high where `alone`'s is 209), `scale=1` and the bare
 `<$person>` (52 x 52, 242), and `scale=2` (103 x 103, 294); `<size:20>`
 around it (18 x 18), and `legendFontSize 26` (24 x 24). Refused,
 unmeasured past its place: `,color=red`.
+
+### T21. A `<size>` run in a legend table's cell
+
+Measured 2026-11-08 by lane-puml-c4tags on the jar (1.2026.8, sha256
+`5e1ecfa8…c462`) under the oracle's fonts, through svg-judge's
+`judge.sh`. The sources and the jar's SVGs are
+`spec/fixtures/render/o8/lsize-*`, held by
+`spec/render_legend_size_spec.cr`. Every source but the C4 ones is
+`@startuml`, `participant a`, `a -> a : m`, `legend right`, the lines
+shown, `endlegend`, `@enduml`.
+
+`c4-async-row`: C4's row for `AddRelTag("async", $textColor="green",
+...)`.
+
+```
+|<color:#66622E> <U+2500></color> <color:green> async <size:10>(last line color, dashed)</size></color> |
+--
+canvas 223 x 209
+T x=25.64 y=179.808 14 fill=#66622E "─"
+T x=46.92 y=179.808 14 fill=#008000 tl=37.072 "async"
+T x=87.632 y=180.98 10 fill=#008000 tl=108.18 "(last line color, dashed)"
+```
+
+`size10`: `|a <size:10>b c</size> |`, `b c` at 10 on 180.98, the canvas
+81 x 209 as with no `<size>`. `size12`: b at 12 on 180.394. `size14`: a
+and b at 14, each its own text, where `|a b |` writes one. `text-after`:
+`|a <size:10>b</size> c |`, c at 47.567. `first`, `alone`, `colour`,
+`fill` and `two-rows` put the run first, alone, in a `<color:red>` run,
+on a `<#08427B>` row, and above a second row. `default10-size12` and
+`default10-size8` are `|a <size:12>b</size> |` and `|a <size:8>b</size> |`
+under `skinparam defaultFontSize 10`: the message's `m` is at 10, the
+cell still at 14 (a at 34.291 and 36.751 on 164.826), the canvas 80 x
+194 for both, as for `|a b |`. `c4-show-legend-reltag` is a C4 source
+with `AddRelTag` and `SHOW_LEGEND()`, and `c4-c-tags` is pop25013's,
+each drawn end to end.
+
+Measured and refused: `|a <size:20>b</size> |` (canvas 218 high), and
+under `legendFontSize 10` (refused by that key), `|a <size:12>b</size> |`
+at canvas 207 and `|a <size:8>b</size> |` at 204, b on 176.118.
+
+`support-s1` to `support-s14` are burl-support-2's sweep, `!pragma teoz
+true` and `|text <size:N>sized</size> tail |` (11 and 13 not kept). The
+jar's baseline for `sized`: 174.979, 176.048, 177.117, 178.186, 179.255,
+180.324 and 181.393 for 1 to 7, each 1.069 (Noto Sans's ascent per
+point) above the last; 181.566, 181.273, 180.98, 180.394 and 179.808 for
+8, 9, 10, 12 and 14, each on the descent. 1 to 7 are refused, 8 to 14
+drawn.
 
 ## Where burl differs
 
