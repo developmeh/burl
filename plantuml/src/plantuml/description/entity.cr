@@ -40,12 +40,16 @@ module PlantUML::Description
       @height = @lines.sum { |l| ascent(l) + descent(l) } + 2 * PAD
     end
 
-    def self.of(e : Entity, style : Style, sprites : Hash(String, String), m : Render::TextMeasure) : EntityImage
+    # With `hide`, the stereotype line is neither measured nor drawn
+    # (`hide stereotype`; 12 T17).
+    def self.of(e : Entity, style : Style, sprites : Hash(String, String), m : Render::TextMeasure, hide : Bool = false) : EntityImage
       lines = [] of Line
       check_separators(e.label, PLACE, e.line_number)
-      stereo = "«#{e.stereotype}»"
-      lines << Line.new([Render::Creole::Piece.new(stereo, italic: true, size: style.stereotype_size)],
-        m.width(stereo, style.stereotype_size, italic: true), STEREO_ROOM, true)
+      unless hide
+        stereo = "«#{e.stereotype}»"
+        lines << Line.new([Render::Creole::Piece.new(stereo, italic: true, size: style.stereotype_size)],
+          m.width(stereo, style.stereotype_size, italic: true), STEREO_ROOM, true)
+      end
       e.label.split("\\n").each do |l|
         if l.empty?
           lines << line([Render::Creole::Piece.new(" ", size: SIZE)], m)

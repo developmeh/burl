@@ -1,0 +1,9 @@
+@startuml
+!include <C4/C4_Container>
+HIDE_STEREOTYPE()
+System_Boundary(b, "Widgets") {
+Container(c, "C", "Go")
+}
+Person(u, "User")
+Rel(c, u, "Notifies")
+@enduml

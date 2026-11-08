@@ -1,0 +1,8 @@
+@startuml
+!include <C4/C4_Container>
+title A title
+HIDE_STEREOTYPE()
+Person(u, "User")
+System(s, "Sys")
+Rel(u, s, "Uses")
+@enduml

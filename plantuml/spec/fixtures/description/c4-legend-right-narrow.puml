@@ -1,0 +1,11 @@
+@startuml
+!include <C4/C4_Container>
+System(a, "Alpha system")
+System(b, "Beta system")
+System(c, "Gamma system")
+System(d, "Delta system")
+Rel_R(a, b, "one")
+Rel_R(b, c, "two")
+Rel_R(c, d, "three")
+SHOW_LEGEND()
+@enduml

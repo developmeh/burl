@@ -30,8 +30,11 @@ module PlantUML::Description
     getter groups : Array(Group)
     # `left to right direction` (C4's `LAYOUT_LEFT_RIGHT`): dot's `rankdir=LR`.
     getter? left_to_right : Bool
+    # `hide stereotype` (C4's `HIDE_STEREOTYPE`, `LAYOUT_WITH_LEGEND` and
+    # `SHOW_LEGEND`): no element or boundary measures or draws one (12 T17).
+    getter? hide_stereotype : Bool
 
-    def initialize(@diagram, @entities, @links, @groups = [] of Group, @left_to_right = false)
+    def initialize(@diagram, @entities, @links, @groups = [] of Group, @left_to_right = false, @hide_stereotype = false)
     end
   end
 
@@ -59,7 +62,12 @@ module PlantUML::Description
     # A rectangle with more than one stereotype, as `$tags` writes it.
     STEREOS = /\Arectangle#{WS}+"[^"]*"#{WS}+((?:<<[^<>]*>>#{WS}*)+)as#{WS}/i
     # The layout directions C4's `LAYOUT_*` write, refused by name.
-    DIRECTION = /\A(?:left#{WS}+to#{WS}+right|top#{WS}+to#{WS}+bottom)#{WS}+direction\z/i
+    DIRECTION       = /\A(?:left#{WS}+to#{WS}+right|top#{WS}+to#{WS}+bottom)#{WS}+direction\z/i
+    HIDE_STEREOTYPE = /\Ahide#{WS}+stereotypes?\z/i
+    # A title or a legend: read by the shared frame (`frame_line`, 01), and
+    # drawn round the page by the sequence page's chrome and legend (12
+    # S16). Header, footer and caption are not measured here.
+    TITLE_OR_LEGEND = /\A(?:title|legend)(?=[ \t\x{00A0}:]|\z)/i
     # A boundary's opening line, as C4's `System_Boundary`,
     # `Container_Boundary`, `Enterprise_Boundary` and `Boundary` write it,
     # and the stereotype lists this subset draws (12 G5).
@@ -73,10 +81,11 @@ module PlantUML::Description
       @groups = [] of Group
       @open = [] of String
       @left_to_right = false
+      @hide_stereotype = false
     end
 
     def graph : Graph
-      Graph.new(parse, @entities, @links, @groups, @left_to_right)
+      Graph.new(parse, @entities, @links, @groups, @left_to_right, @hide_stereotype)
     end
 
     # The frame as the sequence parser reads it, less its "empty diagram"
@@ -115,6 +124,10 @@ module PlantUML::Description
         gap(number, raw, "a link written #{m[1]}")
       when m = STEREOS.match(text)
         gap(number, raw, "rectangle #{m[1].strip.split(/#{WS}+/).join(' ')}")
+      when TITLE_OR_LEGEND.matches?(text) && (after = frame_line(text, raw, number, lines, index))
+        return after
+      when HIDE_STEREOTYPE.matches?(text)
+        @hide_stereotype = true
       when DIRECTION.matches?(text)
         # The last direction written wins; `top to bottom` is dot's default
         # and writes nothing (12 T15).
