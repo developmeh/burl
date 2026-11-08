@@ -1,0 +1,6 @@
+@startuml
+participant u
+participant s
+skinparam arrow<<a>>Color #f00;line.bold;line.dashed
+u <-> s <<a>> : hi
+@enduml

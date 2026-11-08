@@ -218,14 +218,15 @@ module PlantUML::Render
 
   module Draw
     # A self-message's legs take the arrow's colour and thickness but
-    # never `ArrowStyle`'s dash (measured 2026-10-11).
+    # never `ArrowStyle`'s dash (measured 2026-10-11), nor a tag's (07 T146).
     def self.self_message(l : Prims, m : SelfDraw, p : Paints) : Nil
-      ap = p.arrow(m.colour, m.index)
+      tag = p.tag(m.message, m.index)
+      ap = p.arrow(m.colour, m.index, tag)
       marks(l, m.circles, ap)
       m.legs.each { |x1, y1, x2, y2| l << DL::Line.new(x1, y1, x2, y2, m.dotted? ? ap.leg_dotted : ap.leg) }
       marks(l, m.marks, ap)
       m.label_box.try { |b| label_box(l, b) }
-      m.labels.each { |label| text(l, label, fill: p.arrow_font) }
+      m.labels.each { |label| text(l, label, fill: p.arrow_font(tag)) }
     end
   end
 end

@@ -1,5 +1,6 @@
 require "./colour"
 require "./skin_c4"
+require "./arrow_tag"
 
 module PlantUML::Render
   # What 07's cosmetic skinparams paint, resolved for one diagram: a
@@ -218,6 +219,9 @@ module PlantUML::Render
       k = Skinparam.normalize(key)
       if m = /\A(.*)<<.*>>\z/.match(k)
         k = m[1]
+        # A message's tag (`ArrowTag`): drawn on the messages it names,
+        # and never as the unqualified `ArrowColor` (`raw` skips it).
+        return true if k == ArrowTag::KEY
         return false unless KINDS.any? { |kind| k.starts_with?(kind) } || k.starts_with?("sequencebox")
       end
       DRAWN.includes?(k)
@@ -301,6 +305,7 @@ module PlantUML::Render
       end
       d.elements.each do |el|
         next unless el.is_a?(Skinparam) && drawn?(el.key)
+        next ArrowTag.parse(el.value, el.key, el.line_number) if el.normalized_key.starts_with?("#{ArrowTag::KEY}<<")
         k = el.normalized_key.sub(/<<.*>>\z/, "")
         case k
         when "monochrome"  then nil

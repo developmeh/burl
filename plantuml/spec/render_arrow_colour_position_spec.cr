@@ -90,9 +90,12 @@ describe "an ArrowColor written between messages" do
     end
   end
 
-  it "still refuses a stereotype-qualified arrow colour by its own name" do
-    expect_raises(PlantUML::Render::Refused, "skinparam arrow<<x>>Color") do
-      ArrowColourPositionSpec.svg("@startuml\nA -> B : one\nskinparam arrow<<x>> {\nColor red\n}\nA -> B : two\n@enduml\n")
+  # A qualified `arrow<<x>>Color` is a message tag now, drawn on the
+  # messages written `<<x>>` after it (07 T146, `render_arrow_tag_spec`);
+  # the other qualified arrow keys are not.
+  it "still refuses a stereotype-qualified arrow font colour by its own name" do
+    expect_raises(PlantUML::Render::Refused, "skinparam arrow<<x>>FontColor") do
+      ArrowColourPositionSpec.svg("@startuml\nA -> B : one\nskinparam arrow<<x>> {\nFontColor red\n}\nA -> B : two\n@enduml\n")
     end
   end
 end

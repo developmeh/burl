@@ -180,7 +180,8 @@ module PlantUML::Render
     # as of its own line (`CommandArrow.java:401`, `CommandReturn.java:129`;
     # 08 T200). Only the colour is read that way. A late thickness or style
     # is refused (`SkinPosition`).
-    def arrow(colour : String?, at : Int32? = nil) : ArrowPaint
+    def arrow(colour : String?, at : Int32? = nil, tag : ArrowTag? = nil) : ArrowPaint
+      return tagged_arrow(colour, at, tag) if tag
       unless colour
         line = at ? @skin.colour!("arrow", S::LINE, before: at) : arrow_colour
         return skin_arrow(line) unless line == arrow_colour
@@ -201,6 +202,44 @@ module PlantUML::Render
         cross: DL::Paint.new(stroke: st.call(2.0, nil)),
         circle: DL::Paint.new(fill: circle_fill, stroke: st.call(ArrowEnds::THIN, nil)),
       )
+    end
+
+    # A message's tag (`ArrowTag`, 07 T146) over the skin: its own colour
+    # beats the tag's, the tag's beats `ArrowColor`; the tag's dash beats
+    # the skin's and a dotted arrow's 2,2 on the shaft, and never reaches a
+    # self-message's legs; `line.bold` makes every stroke but the head's 2
+    # wide, whatever the thickness, and a cross's strokes stay 2.
+    private def tagged_arrow(colour : String?, at : Int32?, tag : ArrowTag) : ArrowPaint
+      c = if own = colour || tag.colour
+            @skin.mono(own)
+          else
+            at ? @skin.colour!("arrow", S::LINE, before: at) : arrow_colour
+          end
+      st = ->(w : Float64, d : Array(Float64)?) { DL::Stroke.new(c, w, c == DL::NONE ? nil : d) }
+      w = tag.bold ? 2.0 : width("arrow")
+      d = tag.dash || dash(@skin.dash("arrow"))
+      ArrowPaint.new(
+        head: DL::Paint.new(fill: c, stroke: st.call(1.0, nil)),
+        shaft: DL::Paint.new(stroke: st.call(w, d)),
+        dotted: DL::Paint.new(stroke: st.call(w, d || [2.0, 2.0])),
+        leg: DL::Paint.new(stroke: st.call(w, nil)),
+        leg_dotted: DL::Paint.new(stroke: st.call(w, [2.0, 2.0])),
+        barb: DL::Paint.new(stroke: st.call(w, nil)),
+        cross: DL::Paint.new(stroke: st.call(2.0, nil)),
+        circle: DL::Paint.new(fill: circle_fill, stroke: st.call(ArrowEnds::THIN, nil)),
+      )
+    end
+
+    # A message's tag, if a key names one of its stereotype's labels
+    # before the element at `at`.
+    def tag(m : Message, at : Int32) : ArrowTag?
+      ArrowTag.for(@skin.diagram, m.stereotype, at)
+    end
+
+    # A tagged message's label colour: the tag's `text:`, through
+    # monochrome, else `ArrowFontColor`'s.
+    def arrow_font(tag : ArrowTag?) : DL::Colour
+      tag.try(&.text).try { |t| DL::Colour.new(@skin.mono(t)) } || arrow_font
     end
 
     # The skin's arrow paint (the getters above) with the line colour `c`,

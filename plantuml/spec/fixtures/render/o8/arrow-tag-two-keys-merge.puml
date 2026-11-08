@@ -1,0 +1,7 @@
+@startuml
+participant u
+participant s
+skinparam arrow<<async>>Color #f00
+skinparam arrow<<async>>Color ;text:green
+u -> s <<async>> : hi
+@enduml

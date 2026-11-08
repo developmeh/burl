@@ -1,0 +1,7 @@
+@startuml
+participant u
+participant s
+skinparam arrowThickness 3
+skinparam arrow<<a>>Color ;line.bold
+u -> s <<a>> : hi
+@enduml

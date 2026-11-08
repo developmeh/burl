@@ -138,11 +138,12 @@ module PlantUML::Render
 
     # A message: its head polygon, its shaft, its label's texts.
     def self.message(l : Prims, m : MessageDraw, p : Paints) : Nil
-      ap = p.arrow(m.colour, m.index)
+      tag = p.tag(m.message, m.index)
+      ap = p.arrow(m.colour, m.index, tag)
       marks(l, m.marks, ap)
       l << DL::Line.new(*m.line, m.dotted? ? ap.dotted : ap.shaft)
       m.label_box.try { |b| label_box(l, b) }
-      m.labels.each { |label| text(l, label, fill: p.arrow_font) }
+      m.labels.each { |label| text(l, label, fill: p.arrow_font(tag)) }
     end
 
     # What A5a draws at an arrow's ends, in order.

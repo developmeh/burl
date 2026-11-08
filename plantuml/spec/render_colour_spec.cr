@@ -321,7 +321,9 @@ describe "the keys Skin draws" do
     {"sequenceArrowColor" => true, "ArrowColor" => true, "participantBackgroundColor<<X>>" => true,
      "sequenceParticipant" => true, "actorBorderThickness" => false, "actorRoundCorner" => false,
      "participantStereotypeFontColor" => true, "participantDiagonalCorner" => false, "arrowHeadColor" => false,
-     "noteBorderStyle" => false, "hnoteRoundCorner" => false, "ArrowColor<<X>>" => false}.each do |key, drawn|
+     "noteBorderStyle" => false, "hnoteRoundCorner" => false, "ArrowThickness<<X>>" => false,
+     # A message tag (07 T146): the one qualified arrow key drawn.
+     "ArrowColor<<X>>" => true}.each do |key, drawn|
       PlantUML::Render::Skin.drawn?(key).should eq(drawn)
     end
   end

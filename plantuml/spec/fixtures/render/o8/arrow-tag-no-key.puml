@@ -1,0 +1,5 @@
+@startuml
+participant u
+participant s
+u -> s <<async>> : hi
+@enduml
