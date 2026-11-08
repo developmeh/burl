@@ -455,6 +455,58 @@ and `note over A, B : --strike--` (23).
   note's other separators, `==x==` and `..x..` as S12 says and `__x__`
   as an escape (its `_`).
 
+**S15. A C4 sprite in a participant's name** (lane-puml-c4sprite; T15).
+C4's `Person(u, "User")` expands to a participant whose display's first
+line is `<$person>`: one of the four sprites `C4_Context` declares
+(`sprite $person #c4#c4_context:person`, with person2, robot and robot2;
+07 T142). It is C4's gate: 7 of pop25013's 11 C4 sources were refused at
+it. The Java, read at `149874a` and then reproduced pixel for pixel:
+
+- **The sprite** is the jar's stdlib grey bitmap, 48 x 48 at 16 levels
+  for all four (`Stdlib.readSprite`, `StdlibSprite`, two rows a byte).
+  The shard's copy is generated from the jar (`tools/c4-sprites/Dump.java`
+  into `render/c4_sprites.cr`), and `plantumlChecks.plantuml-oracle`
+  regenerates it and fails on any difference.
+- **Its colours** run from the head's fill (`back`) to its name's font
+  colour (`fore`): each pixel is `back + (int)(coef * (fore - back))` per
+  channel, `coef` its level over 15. Its alpha is 255 where `coef` is
+  above a quarter of the sprite's brightest level, and
+  `(int)(255 * coef * 4 / max)` below (`SpriteMonochrome.toUImage`). A
+  `#transparent` fill reads as white.
+- **Its size** is the name's font size over 13 (`CommandCreoleSprite`):
+  48 x 14 / 13 = 51.692 at the name's 14 points, C4's and the default,
+  and 73.846 at 20. The line holding it reserves that much, unrounded,
+  as its width and its ascent, and nothing below the baseline, so the
+  next line's baseline is the sprite's top plus 51.692 plus that line's
+  ascent. The box is that much taller than without it.
+- **Its pixels** are `round(48 * scale)` square, resampled by Java2D's
+  `AffineTransformOp` with `TYPE_BILINEAR` (`PortableImageAwt.scale`).
+  That is the JDK's native medialib: `mlib_ImageAffine` with
+  `MLIB_EDGE_SRC_EXTEND`, a 16.16 fixed-point interior and a
+  double-precision border, each channel on its own with alpha
+  unpremultiplied. The shard ports it from the flake lock's JDK source
+  (`render/bilinear.cr`), and matches `AffineTransformOp` on 3,000 random
+  images and scales (`spec/fixtures/bilinear-cases.txt` keeps 120).
+- **It is drawn** as an `<image>`, `round(48 * scale)` pixels square, at
+  the line's left as any run is (the line centred in the block) and its
+  top. The PNG is the shard's own, stored deflate. The jar's is zlib level
+  4 with every row unfiltered, so the bytes differ and the pixels do not.
+  svg-judge's `svgcmp` compares an `<image>` by its decoded pixels.
+- **Which sprite**: the last declaration of the name wins, wherever it is
+  written, since the jar reads a use when it draws, after every line is
+  parsed (`sprite-redeclared`, `sprite-declared-after-use`). A name never
+  declared draws nothing and takes no room. Its line is one blank, as an
+  empty line is (`sprite-undeclared`).
+- Refused by name, unmeasured: a sprite with a scale or a colour
+  (`<$person,scale=.25>`, `<$person{scale=2}>`, `<#red$person>`; C4's
+  legend writes the first); a sprite beside text on its line, or inside
+  another run (`<b><$person></b>`); a sprite in a heading; a sprite in
+  the name of any kind but `participant`; a sprite in a label, a note, a
+  box title or any other place; a page drawn larger (`skinparam dpi`,
+  `scale`); and a sprite in PNG or PDF output. `<$person*#red>` is not a
+  sprite to the jar (`*` takes digits only) and stays refused as creole.
+  Text art is unchanged.
+
 ## Oracle transcripts
 
 Each transcript gives the probe's source between `@startuml` and
@@ -3490,6 +3542,100 @@ path d="M15,57.068 L15,84.068 L98,84.068 L98,67.068 L88,57.068 L15,57.068" strok
 path d="M88,57.068 L88,67.068 L98,67.068 L88,57.068" stroke=#181818,0.5
 text x="21" y="75.965" textLength="62.218" text-decoration="underline" "under line"
 ```
+
+### T15. C4 sprites (`<$person>`) in participant names
+
+Measured 2026-11-07 by lane-puml-c4sprite on the picture oracle's jar
+(1.2026.8, sha256 `5e1ecfa8…c462`) under the oracle's fonts, through
+`~/.claude/burl-heavyslot.sh`. The sources and the jar's SVGs are
+`spec/fixtures/render/o8/sprite-*.puml` and `.svg`, and
+`spec/render_c4_sprite_spec.cr` holds the shard to them. Each block is
+reduced from the jar's SVG: the canvas, then in document order each
+head's box (`rx="2.5"`), each `<image>` with the first 12 hex digits of
+the md5 of its decoded RGBA rows, and each text. Every source is
+`@startuml`, the lines shown, `@enduml`.
+
+The jar's PNG for `sprite-person-c4`: 52 x 52, colour type 6, one IDAT,
+filter 0 on all 52 rows. zlib's level 4, default strategy, rebuilds its
+IDAT byte for byte (1.3.2, through Perl's `Compress::Zlib`); levels 1-3
+and 5-9 do not. The stdlib's four sprites, dumped by the jar's own
+`Stdlib.readSprite`, are each 48 x 48. A plain-Java pipeline, made of
+`toUImage`'s formula and `AffineTransformOp` at 14 / 13, gives the jar's
+pixels exactly: 0 of 2,704 differ. At 14 / 13 printed to 15 digits
+(1.07692307692308), 12 differ, each by one in red.
+
+`sprite-person-c4`:
+
+```
+!include <C4/C4_Sequence>
+Person(u, "User")
+System(s, "System")
+--
+canvas 168 x 143
+rect x=10 y=10 w=65.692 h=103.828 fill=#08427B
+text x=18.822 y=29.828 12 fill=#FFF "«person»"
+image 52x52 x=17 y=33.344 rgba-md5=c228cda5236e
+text x=24.35 y=102.14 16 fill=#FFF "User"
+rect x=85.692 y=61.692 w=71.368 h=52.136 fill=#1168BD
+text x=97.43 y=81.52 12 fill=#FFF "«system»"
+text x=92.692 y=102.14 16 fill=#FFF "System"
+```
+
+The person's box is 103.828 - 52.136 = 51.692 taller than the system's,
+which is 48 x 14 / 13. The image's top, 33.344, is the stereotype line's
+bottom (29.828 + 3.516), and `User`'s baseline is 33.344 + 51.692 +
+17.104, the 16-point bold heading's ascent.
+
+`sprite-person-ext-c4`, `Person_Ext(u, "Customer")` for the Person:
+
+```
+rect x=10 y=10 w=110.181 h=103.828 fill=#686868
+text x=17 y=29.828 12 fill=#FFF "«external_person»"
+image 52x52 x=39.244 y=33.344 rgba-md5=b67f824aba34
+text x=26.234 y=102.14 16 fill=#FFF "Customer"
+```
+
+`sprite-person2-robots-c4`, `Person(a, "A", $sprite="person2")`, then
+`"robot"` and `"robot2"`: three 52 x 52 images at x 17, 92.692 and
+168.385, y 33.344, md5s `4f950ec03d36`, `d85eab4be67d` and
+`e602971616ea`.
+
+`sprite-plain`, with no C4 skin:
+
+```
+sprite $person #c4#c4_context:person
+participant "<$person>\nUser" as u
+participant B
+u -> B : hi
+--
+canvas 119 x 242
+rect x=10 y=10 w=65.692 h=84.76 fill=#E2E2F0
+image 52x52 x=17 y=17 rgba-md5=4ce194453a87
+text x=27.537 y=83.658 14 fill=#000 "User"
+rect x=85.692 y=61.692 w=23.1 h=33.068 fill=#E2E2F0
+text x=92.692 y=83.658 14 fill=#000 "B"
+rect x=10 y=145.466 w=65.692 h=84.76 fill=#E2E2F0
+image 52x52 x=17 y=152.466 rgba-md5=4ce194453a87
+text x=27.537 y=219.124 14 fill=#000 "User"
+```
+
+The footbox draws the sprite again. The sprite's line is first, so its
+top is the box's top plus 7, and `User` sits 51.692 + 14.966 below it.
+
+`sprite-plain`'s source with the head changed, each drawn as above but
+for what is listed:
+
+| fixture | the head | its box | its image |
+|---|---|---|---|
+| `sprite-inline-colour` | `as u #FF0000` | fill `#F00` | 52 x 52, `4816e24d81f1` |
+| `sprite-transparent-fill` | `as u #transparent` | fill `none` | 52 x 52, `ac9442393a87` (shaded from white) |
+| `sprite-name-size-20` | `skinparam participantFontSize 20`, `participantFontColor #00FF00`, `u -> u : hi` | 87.846 x 115.086 | 74 x 74, `74ed425836f9` |
+| `sprite-declared-after-use` | `\nU`, its `sprite` line after `u -> B : hi` | as `sprite-plain`'s | `4ce194453a87`, the person |
+| `sprite-redeclared` | `sprite $p` declared person, then robot; `<$p>\nU` | as `sprite-plain`'s | `daf20b7a7f35`, the robot |
+
+`sprite-undeclared`, `participant "<$nope>\nUser" as u` with no
+declaration: no image, the box 44.618 x 52.136, and its first line one
+14-point blank at x 30.489, y 31.966, as an empty line is.
 
 ## Where burl differs
 

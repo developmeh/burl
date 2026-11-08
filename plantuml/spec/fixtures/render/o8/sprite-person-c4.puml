@@ -1,0 +1,5 @@
+@startuml
+!include <C4/C4_Sequence>
+Person(u, "User")
+System(s, "System")
+@enduml

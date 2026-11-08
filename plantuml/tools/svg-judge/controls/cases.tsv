@@ -10,7 +10,16 @@ fillnone	DIFF	fillnone.a.svg	fillnone.b.svg	polygon fill="none" vs fill="#181818
 swapped	DIFF	swapped.a.svg	swapped.b.svg	two lines, same geometry, dash style swapped between them
 pathcmd	DIFF	pathcmd.a.svg	pathcmd.b.svg	M0,0 L10,10 vs M0,0 C10,10
 circle	DIFF	circle.a.svg	circle.b.svg	an extra <circle>
-image	ERR	image.a.svg	image.b.svg	an extra <image>: refused, not ignored
+image	ERR	image.a.svg	image.b.svg	an <image> whose PNG cannot be read (data AAAA): refused, not ignored
+imgextra	DIFF	img.a.svg	image.b.svg	an extra <image>, a real PNG, on one side only
+imgpixel	DIFF	img.a.svg	imgpixel.b.svg	one pixel's alpha 7a vs 7b, same place and size
+imgmoved	DIFF	img.a.svg	imgmoved.b.svg	the same PNG at x 5 vs 6
+imgjpeg	ERR	img.a.svg	imgjpeg.b.svg	an <image> that is not a data: PNG: refused, not ignored
+imgdims	DIFF	img2x1.a.svg	img1x2.b.svg	a 2x1 red|blue PNG vs a 1x2 red-over-blue one in the same box (burl-support-2's a/dims)
+imgtrns	ERR	img2x1.a.svg	imgtrns.b.svg	an RGB PNG with a tRNS chunk: refused, not read as opaque (burl-support-2's trns)
+imgpar	DIFF	img2x1.a.svg	imgpar.b.svg	preserveAspectRatio="none" vs absent (burl-support-2's par)
+imgpardef	EQ	img2x1.a.svg	imgpardef.b.svg	preserveAspectRatio="xMidYMid meet", SVG's default, vs absent
+imgrgba	EQ	img2x1.a.svg	imgrgba.b.svg	the same pixels as RGB and as RGBA with every alpha ff (burl-support-2's a6)
 transform	ERR	transform.a.svg	transform.b.svg	an extra <g transform=...>: refused, not ignored
 # --- further positives
 fillabsent	DIFF	fillabsent.a.svg	fillabsent.b.svg	absent fill vs fill="none"
@@ -28,6 +37,8 @@ shorthex	EQ	shorthex.a.svg	shorthex.b.svg	fill #aBc vs #AABBCC
 attrstyle	EQ	attrstyle.a.svg	attrstyle.b.svg	stroke as attributes vs in style=
 dashsep	EQ	dashsep.a.svg	dashsep.b.svg	dasharray "5 5" vs "5.0,5.0"
 order	EQ	order.a.svg	order.b.svg	the same two lines in the other order
+imgzlib	EQ	img.a.svg	imgzlib.b.svg	the same pixels as a stored-deflate PNG vs zlib level 9 with filter 1 rows
+imgsubtol	EQ	img.a.svg	imgsubtol.b.svg	the same PNG at x 5 vs 5.001 (tolerance 0.002)
 # --- errors and guards
 entity	ERR	entity.a.svg	entity.b.svg	&#55296; (a surrogate) in text
 missing	ERR	base.svg	no-such-file.svg	the oracle file does not exist

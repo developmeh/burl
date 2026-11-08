@@ -47,6 +47,8 @@ module PlantUML::PNG
     end
 
     private def element(p : DL::Prim) : Nil
+      # How 1.2026.8 composites a sprite into a PNG is unmeasured.
+      raise NotDrawn.new(p.refusal) if p.is_a?(DL::Image)
       if p.is_a?(DL::Text)
         glyphs, width = text(p)
         colour(p.fill).try do |c|

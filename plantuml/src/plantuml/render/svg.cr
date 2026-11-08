@@ -1,3 +1,8 @@
+# An `<image>`'s PNG is written here alone, so the renderer without this
+# file (`spec/no_svg/renderer.cr`) links neither.
+require "base64"
+require "../png/writer"
+
 module PlantUML::Render
   # The SVG of a page's display list (`DL::Document`, `Page.build`),
   # written with the oracle's conventions: PlantUML 1.2026.3's header for
@@ -118,6 +123,24 @@ module PlantUML::Render
       attr(io, "x", p.x)
       attr(io, "y", p.y)
       io << ">" << escape(monospaced(p)) << "</text>"
+    end
+
+    # The PNG's size in whole pixels, its place, and the PNG
+    # (`SvgGraphics.svgImage`). The PNG is the shard's own (`PNG::Writer`),
+    # so its bytes are not the jar's; its pixels are.
+    private def self.write(io : IO, p : DL::Image) : Nil
+      rgba = Bytes.new(p.w * p.h * 4)
+      p.pixels.each_with_index do |v, i|
+        rgba[i * 4] = (v >> 16).to_u8!
+        rgba[i * 4 + 1] = (v >> 8).to_u8!
+        rgba[i * 4 + 2] = v.to_u8!
+        rgba[i * 4 + 3] = (v >> 24).to_u8!
+      end
+      io << %(<image height="#{p.h}" width="#{p.w}")
+      attr(io, "x", p.x)
+      io << %( xlink:href="data:image/png;base64,) << Base64.strict_encode(PNG::Writer.encode(p.w, p.h, rgba)) << '"'
+      attr(io, "y", p.y)
+      io << "/>"
     end
 
     # A monospace text's spaces written as NBSP, as the oracle's SVG

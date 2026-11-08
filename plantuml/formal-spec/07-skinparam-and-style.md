@@ -3522,6 +3522,10 @@ The shard:
 
 Fixtures: `spec/fixtures/render/o8/sprite-decl-*.svg`, with `c4-decl-base`.
 
+2026-11-07, lane-puml-c4sprite: a use in a participant's name is drawn
+now, as 11 S15 says (transcript 11 T15). Elsewhere it is refused, each
+place by its own name.
+
 ### T143. 1.2026.8: C4's two `<style>` blocks each colour one text
 
 Measured 2026-11-07 (note 1191 C, lane-puml-c4small), as T142.

@@ -65,6 +65,8 @@ module PlantUML::PDF
     end
 
     private def element(p : DL::Prim) : Nil
+      # How 1.2026.8 embeds a sprite in a PDF is unmeasured.
+      raise NotDrawn.new(p.refusal) if p.is_a?(DL::Image)
       if p.is_a?(DL::Text)
         @ops << "q\n"
         text(p)

@@ -42,7 +42,7 @@ module PlantUML::Render
   # (creole `<u>`). With `icon`, an OpenIconic icon instead, its `y` the
   # top of its box and its text empty (`OpenIconic`).
   record TextRun, text : String, x : Float64, y : Float64, width : Float64, size : Float64, bold : Bool = false, italic : Bool = false,
-    icon : String? = nil, underline : Bool = false
+    icon : String? = nil, underline : Bool = false, sprite : String? = nil
 
   # One participant's column. `width` is its head's width (A3); `left`
   # is B, its head's left edge in body x, which the solver sets; the
@@ -563,9 +563,15 @@ module PlantUML::Render
       ss = FontSizes.stereotype_size(@d, p, PARTICIPANT_SIZE)
       lines = Heads.stereotype_lines(p, @d.hides.stereotype?).map { |s| Heads::Line.stereotype(s, ss, @measure) }
       # A display's lines, or a name's `\n`s (11 G1): each read as creole,
-      # headings and all; an empty line as one blank, drawn U+00A0.
+      # headings and all; an empty line as one blank, drawn U+00A0. A C4
+      # sprite is measured in a participant's box alone, on its fill.
+      sprites = Sprite.declared(@d)
       p.name.split(/\\n|\n/).each do |l|
-        pieces = l.empty? ? [Creole::Piece.new(" ", size: ps)] : Creole.pieces(l, ps, "participant name", p.line_number, headings: true)
+        pieces = l.empty? ? [Creole::Piece.new(" ", size: ps)] : Creole.pieces(l, ps, "participant name", p.line_number, headings: true, sprites: sprites)
+        if pieces.any?(&.sprite) && !p.kind.participant?
+          kind = p.kind.keyword
+          raise Refused.new("a C4 sprite in the name of #{kind.starts_with?(/[aeiou]/) ? "an" : "a"} #{kind}", p.line_number)
+        end
         lines << Heads::Line.name(pieces, @measure)
       end
       lines

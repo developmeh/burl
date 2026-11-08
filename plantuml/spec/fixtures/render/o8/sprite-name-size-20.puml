@@ -1,0 +1,7 @@
+@startuml
+sprite $person #c4#c4_context:person
+skinparam participantFontSize 20
+skinparam participantFontColor #00FF00
+participant "<$person>\nUser" as u
+u -> u : hi
+@enduml
