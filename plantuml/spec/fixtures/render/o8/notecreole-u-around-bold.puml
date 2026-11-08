@@ -1,0 +1,6 @@
+@startuml
+participant A
+participant B
+participant C
+note over A : <u>a **b** c</u>
+@enduml

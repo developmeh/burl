@@ -1,7 +1,8 @@
 module PlantUML::Render
   # A note as drawn, on the canvas: its outline (the ink, its width and
-  # height truncated as the oracle draws them) and its text lines.
-  record NoteDraw, note : Note, index : Int32, ink : Rect, texts : Array(TextRun)
+  # height truncated as the oracle draws them), its text lines, and the
+  # rules across it, each drawn around its title's runs (`NoteRule`).
+  record NoteDraw, note : Note, index : Int32, ink : Rect, texts : Array(TextRun), rules : Array(NoteRule) = [] of NoteRule
 
   # A participant note (08-layout.md §8.8, A11-A13): `note left of X`,
   # `right of X`, `over X`, `over X, Y` and `across`, in each of the
@@ -174,7 +175,9 @@ module PlantUML::Render
     # agree (plan 318, lane-puml-geom6): `note over A : n` at 50 is
     # 50 + 21 wide, and a wider text keeps its width.
     private def text_width(ctx : Context) : Float64
-      w = if cl = creole_lines(ctx)
+      w = if ruled?(ctx)
+            ruled(ctx)[0]
+          elsif cl = creole_lines(ctx)
             cl.max_of(&.width)
           elsif rows = wrapped(ctx)
             rows.max_of? { |r| r.sum { |t| ctx.measure.width(t, ctx.font_size(nil, NOTE_SIZE)) } } || 0.0
@@ -235,6 +238,7 @@ module PlantUML::Render
 
     def height(ctx : Context) : Float64
       _, _, top, bottom = padding(ctx)
+      return ruled(ctx)[1] + top + bottom + 2 * MARGIN if ruled?(ctx)
       if cl = creole_lines(ctx)
         return cl.sum(&.height(ctx.measure)) + top + bottom + 2 * MARGIN
       end
@@ -535,9 +539,10 @@ module PlantUML::Render
       lo, hi, text_left = span(ctx)
       x, y = layout.cx(lo) + MARGIN, layout.cy(@top) + MARGIN
       ink = Rect.new(x, y, (hi - lo - 2 * MARGIN).to_i.to_f, (height(ctx) - 2 * MARGIN).to_i.to_f)
-      pad_left, _, pad_top, _ = padding(ctx)
+      pad_left, pad_right, pad_top, _ = padding(ctx)
       block = centred?(ctx) ? text_width(ctx) : nil
       tx = layout.cx(text_left) + MARGIN + pad_left
+      return ruled_draw(ctx, tx, y + pad_top, ink, {pad_left, pad_right}) if ruled?(ctx)
       lh = ctx.measure.line_height(ctx.font_size(nil, NOTE_SIZE))
       ascent = ctx.measure.ascent(ctx.font_size(nil, NOTE_SIZE))
       if cl = creole_lines(ctx)
@@ -840,7 +845,7 @@ module PlantUML::Render
         rx = p.note_radius(shape)
         l << DL::Rect.new(x, y, w, h, paint, rx: rx, ry: rx)
       end
-      n.texts.each { |t| text(l, t, fill: p.note_font(kind)) }
+      note_texts(l, n, kind, p)
     end
   end
 end

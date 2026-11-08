@@ -1,0 +1,6 @@
+@startuml
+participant A
+participant B
+skinparam noteBorderThickness 3
+rnote over A : --s--
+@enduml

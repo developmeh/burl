@@ -13,11 +13,18 @@ module PlantUML::Render
       ls = lines
       return nil unless ls.any? { |l| NoteTile.creole_line?(l) }
       ln = @note.line_number
-      raise Refused.new("creole with a tab in a note", ln) if ls.any?(&.includes?('\t'))
+      creole_refusals(ctx)
+      size = ctx.font_size(nil, NOTE_SIZE)
+      ls.map { |l| Heads::Line.name(Creole.pieces(l == BLANK ? "" : l, size, "note", ln, headings: true, icons: true, underline: true, tilde: true), ctx.measure) }
+    end
+
+    # Creole, a rule's among it (`ruled`), is unmeasured beside a tab,
+    # under `wrapWidth` and under `defaultTextAlignment center`.
+    private def creole_refusals(ctx : Context) : Nil
+      ln = @note.line_number
+      raise Refused.new("creole with a tab in a note", ln) if lines.any?(&.includes?('\t'))
       raise Refused.new("creole in a wrapped note", ln) if ctx.skinparam("wrapwidth")
       raise Refused.new("creole in a centred note", ln) if TextAlignment.default(ctx)
-      size = ctx.font_size(nil, NOTE_SIZE)
-      ls.map { |l| Heads::Line.name(Creole.pieces(l == BLANK ? "" : l, size, "note", ln, headings: true, icons: true), ctx.measure) }
     end
 
     # A note's text as lines: a block's at its line breaks alone, where its
@@ -45,8 +52,13 @@ module PlantUML::Render
       # draw is refused by name. A heading is drawn; struck text, a note's
       # separators (`--`, `..`, a line of `=`s, which `heading?` is not),
       # and a heading after a blank, which the oracle reads by its own rule
-      # (` = h` is a heading, ` ==` text), are refused.
+      # (` = h` is a heading, ` ==` text), are refused. A rule with a title
+      # is drawn (`ruled`).
       NoteTile.split(note).each do |l|
+        if title = rule_title(note.shape, l)
+          rule_pieces(title, NOTE_SIZE, ln)
+          next
+        end
         heading = heading?(l)
         # `====x y====` and `=== h====` are a rule with a title in a note
         # (a heading in a display; 1.2026.8, 2026-10-16).
@@ -56,7 +68,7 @@ module PlantUML::Render
         if l.includes?('\t')
           raise Refused.new("creole or an escape in a note", ln) if DiagramChecks.creole?(l)
         else
-          Creole.pieces(l, NOTE_SIZE, "note", ln, headings: true, icons: true)
+          Creole.pieces(l, NOTE_SIZE, "note", ln, headings: true, icons: true, underline: true, tilde: true)
         end
       end
     end

@@ -1,0 +1,5 @@
+@startuml
+participant A
+participant B
+note over A : --s--\nx
+@enduml

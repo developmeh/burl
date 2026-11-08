@@ -1,0 +1,6 @@
+@startuml
+participant A
+participant B
+participant C
+note over A : a <u>open to end
+@enduml

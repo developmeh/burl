@@ -106,7 +106,7 @@ module PlantUML::Render
                 raise Refused.new("creole in a wrapped label", line) if raw.any? { |l| Creole.markup?(l) }
                 raw.flat_map { |l| wrapped(l, wrap, ctx, line) }.map { |ws| ws.map { |w| Creole::Piece.new(w, size: base) } }
               else
-                raw.map { |l| l.empty? ? [Creole::Piece.new(NBSP, size: base)] : Creole.pieces(l, base, "label", line, icons: true) }
+                raw.map { |l| l.empty? ? [Creole::Piece.new(NBSP, size: base)] : Creole.pieces(l, base, "label", line, icons: true, underline: true, tilde: true) }
               end
       # A number is centred on lines of one height; on lines of mixed sizes
       # where it goes is unmeasured.

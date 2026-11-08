@@ -1,0 +1,6 @@
+@startuml
+participant A
+participant B
+skinparam noteBorderColor red
+hnote over A : --s--
+@enduml
