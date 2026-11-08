@@ -204,28 +204,38 @@ HEADER = <<-HEAD
   module PlantUML::Render
   HEAD
 
-# `--fallback DUMP CJK-Regular.ttc CJK-Bold.ttc NotoEmoji.ttf` writes
-# `font_tables_fallback.cr`: for each glyph Noto Sans lacks that the oracle
-# draws from Noto Sans CJK KR or Noto Emoji (plan 318, note 1183), the
-# face and its advance. DUMP is `tools/oracle-composite/Fallback.java`'s
+# `--fallback DUMP CJK-Regular.ttc CJK-Bold.ttc NotoEmoji.ttf
+# NotoSansSymbols2-Regular.otf` writes `font_tables_fallback.cr`: for each
+# glyph Noto Sans lacks that the oracle draws from Noto Sans CJK KR, Noto
+# Emoji (plan 318, note 1183) or Noto Sans Symbols 2 (C4's legend swatch,
+# U+25AF, measured off the oracle's JVM in both styles by
+# lane-puml-c4legend, 2026-11-08), the face and its advance. DUMP is `tools/oracle-composite/Fallback.java`'s
 # output, read off the oracle's JVM, because fontconfig's order decides
 # the face and the fonts' cmaps alone cannot. A glyph the oracle draws
 # from any other face is left out, so the measure keeps refusing it.
 #
 # Italic falls back exactly as plain does, and bold italic as bold, so the
 # table holds `plain` and `bold` only; a dump where that stops being true
-# is refused rather than written. Runs of codepoints with one face and
-# one advance are written `first-last=advance` (or `cp=advance`), twelve
-# to a line, which keeps the 45,000 codepoints under burl-shape's limit.
-FALLBACK_FACES = ["Noto Sans CJK KR", "Noto Sans CJK KR Bold", "Noto Emoji Regular"]
+# is refused rather than written. A `blank` line lists a face's bold
+# glyphs that have no outline, for each face Java emboldens; the measure
+# refuses one of them in bold. Runs of codepoints with one face and
+# one advance are written `first-last=advance` (or `cp=advance`), sixteen
+# to a line, which keeps the table under burl-shape's 500 lines: at
+# twelve, Noto Sans Symbols 2's runs took it to 549 (lane-puml-c4legend,
+# 2026-11-08).
+FALLBACK_FACES = ["Noto Sans CJK KR", "Noto Sans CJK KR Bold", "Noto Emoji Regular", "Noto Sans Symbols 2 Regular"]
 
 def fallback(dump : String, files : Array(String)) : String
   faces = FALLBACK_FACES.zip(files).map { |name, path| TTF.face(File.read(path).to_slice, name) }
   cmaps = faces.map(&.cmap)
   styles = Hash(String, Hash(Int32, Int32)).new { |h, k| h[k] = {} of Int32 => Int32 }
+  # Bold glyphs with no outline, per face: the measure refuses one in bold
+  # where Java emboldens the face (`blank` in Fallback.java).
+  blanks = Hash(Int32, Array(Int32)).new { |h, k| h[k] = [] of Int32 }
   File.each_line(dump) do |line|
     style, cp, face = line.split(' ', 3)
     next unless i = FALLBACK_FACES.index(face)
+    next blanks[i] << cp.to_i(16) if style == "blank"
     styles[style][cp.to_i(16)] = i
   end
   {"italic" => "plain", "bold-italic" => "bold"}.each do |s, like|
@@ -256,8 +266,14 @@ def fallback(dump : String, files : Array(String)) : String
           tokens << (k == j ? "#{cps[j].to_s(16)}=#{advs[j]}" : "#{cps[j].to_s(16)}-#{cps[k].to_s(16)}=#{advs[j]}")
           j = k + 1
         end
-        tokens.each_slice(12) { |s| io << "    " << style << ' ' << i << ' ' << s.join(' ') << '\n' }
+        tokens.each_slice(16) { |s| io << "    " << style << ' ' << i << ' ' << s.join(' ') << '\n' }
       end
+    end
+    faces.each_with_index do |f, i|
+      next if f.full_name.ends_with?(" Bold") || blanks[i].empty?
+      cps = blanks[i].sort
+      runs = cps.chunk_while { |a, b| b == a + 1 }.map { |r| r.size == 1 ? r[0].to_s(16) : "#{r[0].to_s(16)}-#{r[-1].to_s(16)}" }
+      runs.each_slice(16) { |s| io << "    blank " << i << ' ' << s.join(' ') << '\n' }
     end
     io << "    TABLE\n"
   end
@@ -272,11 +288,13 @@ FALLBACK_HEADER = <<-HEAD
   # Each table line is a style (plain, bold), a face's index in the list
   # below, and runs of codepoints with that face and one advance, in that
   # face's units: `first-last=advance` or `codepoint=advance`, codepoints
-  # in hex and advances in decimal.
+  # in hex and advances in decimal. A `blank` line is a face's index and
+  # the codepoints whose bold glyph there has no outline, `first-last` or
+  # `codepoint`, for a face Java emboldens.
   module PlantUML::Render
   HEAD
 
-if ARGV.size == 5 && ARGV[0] == "--fallback"
+if ARGV.size == 6 && ARGV[0] == "--fallback"
   puts FALLBACK_HEADER
   puts fallback(ARGV[1], ARGV[2..])
   puts "end"
