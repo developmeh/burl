@@ -38,11 +38,11 @@ module PlantUML::Render
   end
 
   # A line of text: its left edge, its baseline, its measured width and
-  # its size; bold (synthetic) or italic (a stereotype line). With `icon`,
-  # an OpenIconic icon instead, its `y` the top of its box and its text
-  # empty (`OpenIconic`).
+  # its size; bold (synthetic), italic (a stereotype line) or underlined
+  # (creole `<u>`). With `icon`, an OpenIconic icon instead, its `y` the
+  # top of its box and its text empty (`OpenIconic`).
   record TextRun, text : String, x : Float64, y : Float64, width : Float64, size : Float64, bold : Bool = false, italic : Bool = false,
-    icon : String? = nil
+    icon : String? = nil, underline : Bool = false
 
   # One participant's column. `width` is its head's width (A3); `left`
   # is B, its head's left edge in body x, which the solver sets; the

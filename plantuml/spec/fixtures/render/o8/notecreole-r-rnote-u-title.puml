@@ -1,0 +1,5 @@
+@startuml
+participant A
+participant B
+rnote over A : --<u>t</u> x--
+@enduml

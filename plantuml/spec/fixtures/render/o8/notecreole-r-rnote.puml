@@ -1,0 +1,6 @@
+@startuml
+participant A
+participant B
+participant C
+rnote over A : --strike--
+@enduml

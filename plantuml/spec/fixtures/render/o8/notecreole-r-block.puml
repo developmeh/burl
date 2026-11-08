@@ -1,0 +1,9 @@
+@startuml
+participant A
+participant B
+participant C
+note over A
+--strike--
+<u>u</u> ~escaped
+end note
+@enduml

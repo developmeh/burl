@@ -26,6 +26,12 @@ One form outside C4's subset is drawn as well: an OpenIconic icon,
 standing between 182 pop25013 sources and a drawing (lane-puml-openiconic,
 2026-11-07, on `c632a0d5`). An icon anywhere else stays refused by name.
 
+Three more are drawn in notes, and the first two in labels too: an
+underline, `<u>`; a `~` that 1.2026.8 draws as written; and in a note a
+whole line `--title--`, which is a rule with a title (S14, T14). Between
+them they stood between 74 pop25013 sources, burl-ff's `u11n` set, and a
+drawing (lane-puml-notecreole, 2026-11-07, on `031b8c89`).
+
 This area says how each run is laid out and emitted. How a glyph is
 drawn inside a run is area 10's.
 
@@ -310,7 +316,8 @@ glyph kind each line centred on the lifeline (T11: `*-v9`, `*-w1`).
   order-1 heading of `=` (`n6`, `n7`), in a note, a box title and a name
   alike.
 - Not drawn, by name: struck text (`x--y--z`, which 1.2026.8 draws in
-  three runs), a note's separators (`--`, `..`), a bullet, bold italic,
+  three runs), a note's separators (`--`, `..`; a rule with a title,
+  `--title--`, is drawn by S14), a bullet, bold italic,
   and a combining mark beside markup (`e`, U+0301, `**x**` is written
   decomposed in a note and a box title, where a label's bold run is
   composed; why is not understood).
@@ -380,6 +387,73 @@ it is now refused there by the escape rule, as `<` is.
   icon <&beaker>, whose path has an arc"); the SVG draws it.
 - **Text art** (1.2026.3) writes `<&star>` as written, as the shard's
   text art already does, byte for byte (`p01`, `p02`, `p09`, `p12`).
+
+**S14. An underline, a literal `~`, and a note's rule with a title**
+(lane-puml-notecreole; T14). The three creole forms burl-ff's `u11n` set
+writes in notes, 74 pop25013 sources between them:
+`note over B : <b>b</b> <u>u</u>` (28), `note over A : ~escaped` (23)
+and `note over A, B : --strike--` (23).
+
+- **`<u>…</u>` is a run underlined**, written `text-decoration="underline"`
+  and otherwise a plain run: the same width, no `textLength` for one
+  character, as S2 says. It reads as `<b>` does (S1, G4): any case, open
+  to the line's end, `x<u>` as written, and it nests with bold either
+  way. The builder registers it after italic and before size
+  (`CommandCreoleBuilder.java:80-89`). Drawn in a note of each shape
+  and side, and in the label of a message, a self-message, a return, a
+  found and a lost message. Refused by name everywhere else (a group
+  label, a participant name, a divider, a ref), where it is unmeasured.
+  `<u></u>` with nothing inside is refused by name in every place:
+  1.2026.8 reads it as `<u>` open to the line's end, and draws `</u>`
+  and the rest underlined (burl-support-3, 2026-11-07, six places; the
+  Java read at `CommandCreoleStyle.java:73-80`). `<u> </u>` is an
+  underlined blank, drawn.
+- **A `~` before a letter, a digit, a blank, another `~` or a `|`, or
+  last on its line, is drawn as written**: `~escaped`, `~a`, `~1`,
+  `x ~ a`, `~~`, `a~`. Before any other punctuation it is an escape, and
+  1.2026.8 drops it and draws the next character as written: `~*x*`
+  draws `*x*`, `a~.` draws `a.`, `~**b**` draws `**b**`. That is the box
+  title's rule (S11), and notes and labels agree with it on all 15 forms
+  probed. No run here draws an escape, so a line holding one is refused
+  by name, as is a closed `~~x~~`. Which `~` is literal is read off the
+  whole line before it is cut into runs: cut first, `~**b**`'s `~` is
+  the last character of a run of its own, where it reads as literal, and
+  the bold would be drawn.
+- **A whole line `--title--` is a rule with a title, not struck text**,
+  in every note shape. The rule is two segments 1 thick in the note's
+  border colour, broken around the title, which is centred between the
+  rule's ends with its top half its height above the line, less 0.5
+  (`UHorizontalLine.drawTitleInternal`). `noteBorderThickness` does not
+  reach it. A title is read as a line of the note is, without headings:
+  `--<b>t</b>--` draws `t` bold. Where the rule runs, and what it does to
+  the lines around it, differ by shape:
+  - **A `note`**, and an hnote or rnote beside a self-message, which
+    1.2026.8 draws as a `note` (08's selfnote rule), cuts its body into
+    sections at each line that starts
+    and ends with `--` (`BodyEnhancedAbstract.isBlockSeparator`), its
+    title what is between, trimmed: `-- a --` titles `a`, `--a--b--`
+    titles `a--b`. The lines before the first rule stand as they are.
+    Each later section, with a title th tall and tw wide, starts th / 2
+    above its rule, holds its lines from th / 2 below the rule with 4
+    below them, is at least th tall below the rule, and is at least
+    tw + 8 wide where its lines are 6 wider (`decorate`). The rule runs
+    from the outline's left + 1 to the note's text width (the block's,
+    with the padding) less 1, measured from the outline's left
+    (`ComponentRoseNote` is the stencil). `note over A : --strike--` is
+    62 x 36 where `strike` alone is 71 x 27.
+  - **An hnote or an rnote** reads `--`, no `-`, then `--` as a rule
+    stripe, its title untrimmed (`CreoleStripeSimpleParser`). The
+    stripe is as tall and as wide as its title, the rule th / 2 down it,
+    from the text's left less the left padding to the block's right plus
+    the right padding. `hnote over A : --strike--` is as tall as
+    `hnote over A : x`.
+- Refused by name, unmeasured: struck text inside a line (`x --s-- y`,
+  a `line-through` run, which no backend here draws); a rule in a label;
+  an empty title (`-- --`, `----`); an hnote or rnote title with a blank
+  at either end; a heading or struck text inside a title; a rule beside
+  a tab, under `wrapWidth` or under `defaultTextAlignment center`; and a
+  note's other separators, `==x==` and `..x..` as S12 says and `__x__`
+  as an escape (its `_`).
 
 ## Oracle transcripts
 
@@ -2670,6 +2744,753 @@ note over A : <&star> icon
    text x=35.047 y=75.965 13 - tl=25.493 "icon"
 ```
 
+### T14. Underlines, literal `~` and rules with a title, in notes and labels
+
+Measured 2026-11-07 by lane-puml-notecreole on the picture oracle's jar
+(1.2026.8, `149874a`), through `~/.claude/burl-heavyslot.sh`. Each block
+is one fixture, `spec/fixtures/render/o8/notecreole-<name>`: its source
+lines (every source is `@startuml`, `participant A`, `participant B`,
+`participant C` where used, the lines shown, `@enduml`), then the jar's
+SVG reduced to the canvas and, in document order, the note's outline, every
+line and every text but the heads' names, with the note fill, fonts and
+`lengthAdjust` dropped. The lifelines' dashed lines are left out, and a
+label's arrow is kept. `spec/render_note_creole_spec.cr` holds the shard to
+the full SVGs: their geometry in order, each text's weight, style,
+decoration and size, and each line's stroke.
+
+The `~` forms that 1.2026.8 draws otherwise and the shard refuses by name,
+with no block (each probed in a note and in a label, which agree): `~|`
+(drawn as written, refused for its `|`), `~*x*` (`*x*`), `~<b>x</b>`
+(`<b>x</b>` as written), `a~.` (`a.`), `~-` (`-`), `~**b**` (`**b**`),
+`~//i//` (`//i//`), `~[[x]]` (`[[x]]`), `~&#65;` (`~A`). Struck text inside
+a line, `note over A : x --s-- y`, draws `x`, then `s` with
+`text-decoration="line-through"`, then `y`, and is refused by name, as is
+`A -> B : --strike--`, which draws a rule as an hnote does (7 each side of
+the title, the label's padding).
+
+`r-after-line`:
+
+```
+note over A : x\n--s--
+--
+canvas 88 x 171
+path d="M15,57.068 L15,111.068 L50,111.068 L50,67.068 L40,57.068 L15,57.068" stroke=#181818,0.5
+path d="M40,57.068 L40,67.068 L50,67.068 L40,57.068" stroke=#181818,0.5
+text x="21" y="75.965" "x"
+line x1="16" y1="88.627" x2="29.5" y2="88.627" stroke=#181818,1
+text x="29.5" y="93.171" "s"
+line x1="35.727" y1="88.627" x2="49.227" y2="88.627" stroke=#181818,1
+```
+
+`r-before-line`:
+
+```
+note over A : --s--\nx
+--
+canvas 88 x 166
+path d="M15,57.068 L15,106.068 L50,106.068 L50,67.068 L40,57.068 L15,57.068" stroke=#181818,0.5
+path d="M40,57.068 L40,67.068 L50,67.068 L40,57.068" stroke=#181818,0.5
+text x="21" y="93.671" "x"
+line x1="16" y1="70.921" x2="29.5" y2="70.921" stroke=#181818,1
+text x="29.5" y="75.465" "s"
+line x1="35.727" y1="70.921" x2="49.227" y2="70.921" stroke=#181818,1
+```
+
+`r-block`:
+
+```
+note over A
+--strike--
+<u>u</u> ~escaped
+end note
+--
+canvas 151 x 166
+path d="M15,57.068 L15,106.068 L111,106.068 L111,67.068 L101,57.068 L15,57.068" stroke=#181818,0.5
+path d="M101,57.068 L101,67.068 L111,67.068 L101,57.068" stroke=#181818,0.5
+text x="21" y="93.671" text-decoration="underline" "u"
+text x="32.414" y="93.671" textLength="57.85" "~escaped"
+line x1="16" y1="70.921" x2="46.174" y2="70.921" stroke=#181818,1
+text x="46.174" y="75.465" textLength="33.917" "strike"
+line x1="80.091" y1="70.921" x2="110.264" y2="70.921" stroke=#181818,1
+```
+
+`r-bold-title`:
+
+```
+note over A : --<b>t</b>--
+--
+canvas 120 x 153
+path d="M15,57.068 L15,93.068 L49,93.068 L49,67.068 L39,57.068 L15,57.068" stroke=#181818,0.5
+path d="M39,57.068 L39,67.068 L49,67.068 L39,57.068" stroke=#181818,0.5
+line x1="16" y1="70.921" x2="29.5" y2="70.921" stroke=#181818,1
+text x="29.5" y="75.465" font-weight="700" "t"
+line x1="34.599" y1="70.921" x2="48.099" y2="70.921" stroke=#181818,1
+```
+
+`r-border-colour`:
+
+```
+skinparam noteBorderColor red
+note over A : --s--
+--
+canvas 88 x 153
+path d="M15,57.068 L15,93.068 L50,93.068 L50,67.068 L40,57.068 L15,57.068" stroke=#F00,0.5
+path d="M40,57.068 L40,67.068 L50,67.068 L40,57.068" stroke=#F00,0.5
+line x1="16" y1="70.921" x2="29.5" y2="70.921" stroke=#F00,1
+text x="29.5" y="75.465" "s"
+line x1="35.727" y1="70.921" x2="49.227" y2="70.921" stroke=#F00,1
+```
+
+`r-border-thickness`:
+
+```
+skinparam noteBorderThickness 3
+note over A : --s--
+--
+canvas 88 x 153
+path d="M15,57.068 L15,93.068 L50,93.068 L50,67.068 L40,57.068 L15,57.068" stroke=#181818,3
+path d="M40,57.068 L40,67.068 L50,67.068 L40,57.068" stroke=#181818,3
+line x1="16" y1="70.921" x2="29.5" y2="70.921" stroke=#181818,1
+text x="29.5" y="75.465" "s"
+line x1="35.727" y1="70.921" x2="49.227" y2="70.921" stroke=#181818,1
+```
+
+`r-dashes-in-title`:
+
+```
+note over A : --a--b--
+--
+canvas 129 x 153
+path d="M15,57.068 L15,93.068 L67,93.068 L67,67.068 L57,57.068 L15,57.068" stroke=#181818,0.5
+path d="M57,57.068 L57,67.068 L67,67.068 L57,57.068" stroke=#181818,0.5
+line x1="16" y1="70.921" x2="29.5" y2="70.921" stroke=#181818,1
+text x="29.5" y="75.465" textLength="23.66" "a--b"
+line x1="53.16" y1="70.921" x2="66.66" y2="70.921" stroke=#181818,1
+```
+
+`r-hnote-after-line`:
+
+```
+hnote over A : x\n--s--
+--
+canvas 86 x 160
+polygon points="25,57.068,35,57.068,45,78.068,35,100.068,25,100.068,15,78.068,25,57.068" style="stroke:#181818;stroke-width:0.5;stroke-linejoin:miter;stroke-miterlimit:10;"
+text x="27" y="74.965" "x"
+line x1="15" y1="87.627" x2="27.325" y2="87.627" stroke=#181818,1
+text x="27.325" y="92.171" "s"
+line x1="33.552" y1="87.627" x2="45.877" y2="87.627" stroke=#181818,1
+```
+
+`r-hnote-beside-self`:
+
+```
+A -> A : self
+hnote right : --t--
+--
+canvas 126 x 153
+line x1="21.473" y1="75.774" x2="63.473" y2="75.774" stroke=#181818,1
+line x1="63.473" y1="75.774" x2="63.473" y2="88.774" stroke=#181818,1
+line x1="22.473" y1="88.774" x2="63.473" y2="88.774" stroke=#181818,1
+text x="28.473" y="69.965" textLength="21.385" "self"
+path d="M76.473,57.068 L76.473,93.068 L109.473,93.068 L109.473,67.068 L99.473,57.068 L76.473,57.068" stroke=#181818,0.5
+path d="M99.473,57.068 L99.473,67.068 L109.473,67.068 L99.473,57.068" stroke=#181818,0.5
+line x1="77.473" y1="70.921" x2="90.973" y2="70.921" stroke=#181818,1
+text x="90.973" y="75.465" "t"
+line x1="95.666" y1="70.921" x2="109.166" y2="70.921" stroke=#181818,1
+```
+
+`r-hnote-bold-title`:
+
+```
+hnote over A : --<b>t</b>--
+--
+canvas 85 x 142
+polygon points="25,57.068,34,57.068,44,69.068,34,82.068,25,82.068,15,69.068,25,57.068" style="stroke:#181818;stroke-width:0.5;stroke-linejoin:miter;stroke-miterlimit:10;"
+line x1="15" y1="69.921" x2="27" y2="69.921" stroke=#181818,1
+text x="27" y="74.465" font-weight="700" "t"
+line x1="32.099" y1="69.921" x2="44.099" y2="69.921" stroke=#181818,1
+```
+
+`r-hnote-border-colour`:
+
+```
+skinparam noteBorderColor red
+hnote over A : --s--
+--
+canvas 85 x 142
+polygon points="25,57.068,35,57.068,45,69.068,35,82.068,25,82.068,15,69.068,25,57.068" style="stroke:#F00;stroke-width:0.5;stroke-linejoin:miter;stroke-miterlimit:10;"
+line x1="15" y1="69.921" x2="27" y2="69.921" stroke=#F00,1
+text x="27" y="74.465" "s"
+line x1="33.227" y1="69.921" x2="45.227" y2="69.921" stroke=#F00,1
+```
+
+`r-hnote`:
+
+```
+hnote over A : --strike--
+--
+canvas 132 x 142
+polygon points="25,57.068,62,57.068,72,69.068,62,82.068,25,82.068,15,69.068,25,57.068" style="stroke:#181818;stroke-width:0.5;stroke-linejoin:miter;stroke-miterlimit:10;"
+line x1="15" y1="69.921" x2="27" y2="69.921" stroke=#181818,1
+text x="27" y="74.465" textLength="33.917" "strike"
+line x1="60.917" y1="69.921" x2="72.917" y2="69.921" stroke=#181818,1
+```
+
+`r-note-beside-self`:
+
+```
+A -> A : self
+note right : --t--
+--
+canvas 126 x 153
+line x1="21.473" y1="75.774" x2="63.473" y2="75.774" stroke=#181818,1
+line x1="63.473" y1="75.774" x2="63.473" y2="88.774" stroke=#181818,1
+line x1="22.473" y1="88.774" x2="63.473" y2="88.774" stroke=#181818,1
+text x="28.473" y="69.965" textLength="21.385" "self"
+path d="M76.473,57.068 L76.473,93.068 L109.473,93.068 L109.473,67.068 L99.473,57.068 L76.473,57.068" stroke=#181818,0.5
+path d="M99.473,57.068 L99.473,67.068 L109.473,67.068 L99.473,57.068" stroke=#181818,0.5
+line x1="77.473" y1="70.921" x2="90.973" y2="70.921" stroke=#181818,1
+text x="90.973" y="75.465" "t"
+line x1="95.666" y1="70.921" x2="109.166" y2="70.921" stroke=#181818,1
+```
+
+`r-note-left-of-self`:
+
+```
+A -> A : self
+note left : x\n--title--
+--
+canvas 144 x 171
+line x1="72.426" y1="75.774" x2="114.426" y2="75.774" stroke=#181818,1
+line x1="114.426" y1="75.774" x2="114.426" y2="88.774" stroke=#181818,1
+line x1="73.426" y1="88.774" x2="114.426" y2="88.774" stroke=#181818,1
+text x="79.426" y="69.965" textLength="21.385" "self"
+path d="M15,57.068 L15,111.068 L67,111.068 L67,67.068 L57,57.068 L15,57.068" stroke=#181818,0.5
+path d="M57,57.068 L57,67.068 L67,67.068 L57,57.068" stroke=#181818,0.5
+text x="21" y="75.965" "x"
+line x1="16" y1="88.627" x2="29.5" y2="88.627" stroke=#181818,1
+text x="29.5" y="93.171" textLength="23.426" "title"
+line x1="52.926" y1="88.627" x2="66.426" y2="88.627" stroke=#181818,1
+```
+
+`r-note-left`:
+
+```
+note left of B : --strike--
+--
+canvas 138 x 153
+path d="M15,57.068 L15,93.068 L77,93.068 L77,67.068 L67,57.068 L15,57.068" stroke=#181818,0.5
+path d="M67,57.068 L67,67.068 L77,67.068 L67,57.068" stroke=#181818,0.5
+line x1="16" y1="70.921" x2="29.5" y2="70.921" stroke=#181818,1
+text x="29.5" y="75.465" textLength="33.917" "strike"
+line x1="63.417" y1="70.921" x2="76.917" y2="70.921" stroke=#181818,1
+```
+
+`r-note`:
+
+```
+note over A : --strike--
+--
+canvas 134 x 153
+path d="M15,57.068 L15,93.068 L77,93.068 L77,67.068 L67,57.068 L15,57.068" stroke=#181818,0.5
+path d="M67,57.068 L67,67.068 L77,67.068 L67,57.068" stroke=#181818,0.5
+line x1="16" y1="70.921" x2="29.5" y2="70.921" stroke=#181818,1
+text x="29.5" y="75.465" textLength="33.917" "strike"
+line x1="63.417" y1="70.921" x2="76.917" y2="70.921" stroke=#181818,1
+```
+
+`r-note-right`:
+
+```
+note right of A : --strike--
+--
+canvas 109 x 153
+path d="M26.473,57.068 L26.473,93.068 L88.473,93.068 L88.473,67.068 L78.473,57.068 L26.473,57.068" stroke=#181818,0.5
+path d="M78.473,57.068 L78.473,67.068 L88.473,67.068 L78.473,57.068" stroke=#181818,0.5
+line x1="27.473" y1="70.921" x2="40.973" y2="70.921" stroke=#181818,1
+text x="40.973" y="75.465" textLength="33.917" "strike"
+line x1="74.89" y1="70.921" x2="88.39" y2="70.921" stroke=#181818,1
+```
+
+`r-note-u11n`:
+
+```
+note over A, B : --strike--
+--
+canvas 118 x 153
+path d="M15,57.068 L15,93.068 L77,93.068 L77,67.068 L67,57.068 L15,57.068" stroke=#181818,0.5
+path d="M67,57.068 L67,67.068 L77,67.068 L67,57.068" stroke=#181818,0.5
+line x1="16" y1="70.921" x2="29.5" y2="70.921" stroke=#181818,1
+text x="29.5" y="75.465" textLength="33.917" "strike"
+line x1="63.417" y1="70.921" x2="76.917" y2="70.921" stroke=#181818,1
+```
+
+`r-right-then-line`:
+
+```
+note right of A : --strike--\nafter
+--
+canvas 109 x 166
+path d="M26.473,57.068 L26.473,106.068 L88.473,106.068 L88.473,67.068 L78.473,57.068 L26.473,57.068" stroke=#181818,0.5
+path d="M78.473,57.068 L78.473,67.068 L88.473,67.068 L78.473,57.068" stroke=#181818,0.5
+text x="32.473" y="93.671" textLength="29.159" "after"
+line x1="27.473" y1="70.921" x2="40.973" y2="70.921" stroke=#181818,1
+text x="40.973" y="75.465" textLength="33.917" "strike"
+line x1="74.89" y1="70.921" x2="88.39" y2="70.921" stroke=#181818,1
+```
+
+`r-rnote-after-line`:
+
+```
+rnote over A : x\n--s--
+--
+canvas 78 x 160
+rect x="15" y="57.068" width="14" height="43" stroke=#181818,0.5
+text x="19" y="74.965" "x"
+line x1="15" y1="87.627" x2="19.325" y2="87.627" stroke=#181818,1
+text x="19.325" y="92.171" "s"
+line x1="25.552" y1="87.627" x2="29.877" y2="87.627" stroke=#181818,1
+```
+
+`r-rnote-border-thickness`:
+
+```
+skinparam noteBorderThickness 3
+rnote over A : --s--
+--
+canvas 77 x 142
+rect x="15" y="57.068" width="14" height="25" stroke=#181818,3
+line x1="15" y1="69.921" x2="19" y2="69.921" stroke=#181818,1
+text x="19" y="74.465" "s"
+line x1="25.227" y1="69.921" x2="29.227" y2="69.921" stroke=#181818,1
+```
+
+`r-rnote`:
+
+```
+rnote over A : --strike--
+--
+canvas 124 x 142
+rect x="15" y="57.068" width="41" height="25" stroke=#181818,0.5
+line x1="15" y1="69.921" x2="19" y2="69.921" stroke=#181818,1
+text x="19" y="74.465" textLength="33.917" "strike"
+line x1="52.917" y1="69.921" x2="56.917" y2="69.921" stroke=#181818,1
+```
+
+`r-rnote-u-title`:
+
+```
+rnote over A : --<u>t</u> x--
+--
+canvas 82 x 142
+rect x="15" y="57.068" width="22" height="25" stroke=#181818,0.5
+line x1="15" y1="69.921" x2="19" y2="69.921" stroke=#181818,1
+text x="19" y="74.465" text-decoration="underline" "t"
+text x="27.073" y="74.465" "x"
+line x1="33.95" y1="69.921" x2="37.95" y2="69.921" stroke=#181818,1
+```
+
+`r-sections`:
+
+```
+note over A
+first line
+--sec--
+second
+--two--
+end note
+--
+canvas 138 x 210
+path d="M15,57.068 L15,150.068 L85,150.068 L85,67.068 L75,57.068 L15,57.068" stroke=#181818,0.5
+path d="M75,57.068 L75,67.068 L85,67.068 L75,57.068" stroke=#181818,0.5
+text x="21" y="75.965" textLength="49.569" "first line"
+text x="21" y="111.377" textLength="43.693" "second"
+line x1="16" y1="88.627" x2="40.447" y2="88.627" stroke=#181818,1
+text x="40.447" y="93.171" textLength="19.799" "sec"
+line x1="60.246" y1="88.627" x2="84.693" y2="88.627" stroke=#181818,1
+line x1="16" y1="128.039" x2="38.959" y2="128.039" stroke=#181818,1
+text x="38.959" y="132.583" textLength="22.776" "two"
+line x1="61.735" y1="128.039" x2="84.693" y2="128.039" stroke=#181818,1
+```
+
+`r-stretched`:
+
+```
+note over A, C : --s--
+--
+canvas 109 x 153
+path d="M15.025,57.068 L15.025,93.068 L93.025,93.068 L93.025,67.068 L83.025,57.068 L15.025,57.068" stroke=#181818,0.5
+path d="M83.025,57.068 L83.025,67.068 L93.025,67.068 L83.025,57.068" stroke=#181818,0.5
+line x1="16.025" y1="70.921" x2="29.525" y2="70.921" stroke=#181818,1
+text x="29.525" y="75.465" "s"
+line x1="35.752" y1="70.921" x2="49.252" y2="70.921" stroke=#181818,1
+```
+
+`r-tilde-title`:
+
+```
+note over A : --~a--
+--
+canvas 92 x 153
+path d="M15,57.068 L15,93.068 L58,93.068 L58,67.068 L48,57.068 L15,57.068" stroke=#181818,0.5
+path d="M48,57.068 L48,67.068 L58,67.068 L48,57.068" stroke=#181818,0.5
+line x1="16" y1="70.921" x2="29.5" y2="70.921" stroke=#181818,1
+text x="29.5" y="75.465" textLength="14.729" "~a"
+line x1="44.229" y1="70.921" x2="57.729" y2="70.921" stroke=#181818,1
+```
+
+`r-trimmed`:
+
+```
+note over A : -- spaced --
+--
+canvas 139 x 153
+path d="M15,57.068 L15,93.068 L87,93.068 L87,67.068 L77,57.068 L15,57.068" stroke=#181818,0.5
+path d="M77,57.068 L77,67.068 L87,67.068 L77,57.068" stroke=#181818,0.5
+line x1="16" y1="70.921" x2="29.5" y2="70.921" stroke=#181818,1
+text x="29.5" y="75.465" textLength="43.082" "spaced"
+line x1="72.582" y1="70.921" x2="86.082" y2="70.921" stroke=#181818,1
+```
+
+`r-u-title`:
+
+```
+note over A : --<u>t</u>--
+--
+canvas 87 x 153
+path d="M15,57.068 L15,93.068 L48,93.068 L48,67.068 L38,57.068 L15,57.068" stroke=#181818,0.5
+path d="M38,57.068 L38,67.068 L48,67.068 L38,57.068" stroke=#181818,0.5
+line x1="16" y1="70.921" x2="29.5" y2="70.921" stroke=#181818,1
+text x="29.5" y="75.465" text-decoration="underline" "t"
+line x1="34.193" y1="70.921" x2="47.693" y2="70.921" stroke=#181818,1
+```
+
+`r-wide-title`:
+
+```
+note over A : ab\n--a much wider title--
+--
+canvas 172 x 171
+path d="M15,57.068 L15,111.068 L153,111.068 L153,67.068 L143,57.068 L15,57.068" stroke=#181818,0.5
+path d="M143,57.068 L143,67.068 L153,67.068 L143,57.068" stroke=#181818,0.5
+text x="21" y="75.965" textLength="15.288" "ab"
+line x1="16" y1="88.627" x2="29.5" y2="88.627" stroke=#181818,1
+text x="29.5" y="93.171" textLength="109.59" "a much wider title"
+line x1="139.09" y1="88.627" x2="152.59" y2="88.627" stroke=#181818,1
+```
+
+`t-blank`:
+
+```
+note over A : x ~ a
+--
+canvas 128 x 144
+path d="M15,57.068 L15,84.068 L64,84.068 L64,67.068 L54,57.068 L15,57.068" stroke=#181818,0.5
+path d="M54,57.068 L54,67.068 L64,67.068 L54,57.068" stroke=#181818,0.5
+text x="21" y="75.965" textLength="28.366" "x ~ a"
+```
+
+`t-digit`:
+
+```
+note over A : ~1
+--
+canvas 121 x 144
+path d="M15,57.068 L15,84.068 L50,84.068 L50,67.068 L40,57.068 L15,57.068" stroke=#181818,0.5
+path d="M40,57.068 L40,67.068 L50,67.068 L40,57.068" stroke=#181818,0.5
+text x="21" y="75.965" textLength="14.872" "~1"
+```
+
+`t-double`:
+
+```
+note over A : ~~
+--
+canvas 121 x 144
+path d="M15,57.068 L15,84.068 L50,84.068 L50,67.068 L40,57.068 L15,57.068" stroke=#181818,0.5
+path d="M40,57.068 L40,67.068 L50,67.068 L40,57.068" stroke=#181818,0.5
+text x="21" y="75.965" textLength="14.872" "~~"
+```
+
+`t-hnote`:
+
+```
+hnote over A : ~escaped
+--
+canvas 144 x 142
+polygon points="25,57.068,86,57.068,96,69.068,86,82.068,25,82.068,15,69.068,25,57.068" style="stroke:#181818;stroke-width:0.5;stroke-linejoin:miter;stroke-miterlimit:10;"
+text x="27" y="74.965" textLength="57.85" "~escaped"
+```
+
+`t-label-blank`:
+
+```
+A -> B : x ~ a
+--
+canvas 129 x 138
+line x1="21.473" y1="75.774" x2="67.839" y2="75.774" stroke=#181818,1
+text x="28.473" y="69.965" textLength="28.366" "x ~ a"
+```
+
+`t-label-double`:
+
+```
+A -> B : ~~
+--
+canvas 115 x 138
+line x1="21.473" y1="75.774" x2="54.345" y2="75.774" stroke=#181818,1
+text x="28.473" y="69.965" textLength="14.872" "~~"
+```
+
+`t-label-letter`:
+
+```
+A -> B : ~a
+--
+canvas 115 x 138
+line x1="21.473" y1="75.774" x2="54.202" y2="75.774" stroke=#181818,1
+text x="28.473" y="69.965" textLength="14.729" "~a"
+```
+
+`t-label`:
+
+```
+A -> B : ~escaped
+--
+canvas 158 x 138
+line x1="21.473" y1="75.774" x2="97.323" y2="75.774" stroke=#181818,1
+text x="28.473" y="69.965" textLength="57.85" "~escaped"
+```
+
+`t-last`:
+
+```
+note over A : a~
+--
+canvas 121 x 144
+path d="M15,57.068 L15,84.068 L50,84.068 L50,67.068 L40,57.068 L15,57.068" stroke=#181818,0.5
+path d="M40,57.068 L40,67.068 L50,67.068 L40,57.068" stroke=#181818,0.5
+text x="21" y="75.965" textLength="14.729" "a~"
+```
+
+`t-letter`:
+
+```
+note over A : ~a
+--
+canvas 121 x 144
+path d="M15,57.068 L15,84.068 L50,84.068 L50,67.068 L40,57.068 L15,57.068" stroke=#181818,0.5
+path d="M40,57.068 L40,67.068 L50,67.068 L40,57.068" stroke=#181818,0.5
+text x="21" y="75.965" textLength="14.729" "~a"
+```
+
+`t-note-left`:
+
+```
+note left of B : ~escaped
+--
+canvas 154 x 144
+path d="M15,57.068 L15,84.068 L93,84.068 L93,67.068 L83,57.068 L15,57.068" stroke=#181818,0.5
+path d="M83,57.068 L83,67.068 L93,67.068 L83,57.068" stroke=#181818,0.5
+text x="21" y="75.965" textLength="57.85" "~escaped"
+```
+
+`t-note-u11n`:
+
+```
+note over A : ~escaped
+--
+canvas 142 x 144
+path d="M15,57.068 L15,84.068 L93,84.068 L93,67.068 L83,57.068 L15,57.068" stroke=#181818,0.5
+path d="M83,57.068 L83,67.068 L93,67.068 L83,57.068" stroke=#181818,0.5
+text x="21" y="75.965" textLength="57.85" "~escaped"
+```
+
+`t-rnote`:
+
+```
+rnote over A : ~escaped
+--
+canvas 136 x 142
+rect x="15" y="57.068" width="65" height="25" stroke=#181818,0.5
+text x="19" y="74.965" textLength="57.85" "~escaped"
+```
+
+`u-around-bold`:
+
+```
+note over A : <u>a **b** c</u>
+--
+canvas 128 x 144
+path d="M15,57.068 L15,84.068 L64,84.068 L64,67.068 L54,57.068 L15,57.068" stroke=#181818,0.5
+path d="M54,57.068 L54,67.068 L64,67.068 L54,57.068" stroke=#181818,0.5
+text x="21" y="75.965" text-decoration="underline" "a"
+text x="31.673" y="75.965" font-weight="700" text-decoration="underline" "b"
+text x="43.454" y="75.965" text-decoration="underline" "c"
+```
+
+`u-blank-inside`:
+
+```
+note over A : a <u> </u> b
+--
+canvas 93 x 144
+path d="M15,57.068 L15,84.068 L61,84.068 L61,67.068 L51,57.068 L15,57.068" stroke=#181818,0.5
+path d="M51,57.068 L51,67.068 L61,67.068 L51,57.068" stroke=#181818,0.5
+text x="21" y="75.965" "a"
+text x="31.673" y="75.965" text-decoration="underline" " "
+text x="38.433" y="75.965" "b"
+```
+
+`u-case`:
+
+```
+note over A : <U>up</U>
+--
+canvas 121 x 144
+path d="M15,57.068 L15,84.068 L52,84.068 L52,67.068 L42,57.068 L15,57.068" stroke=#181818,0.5
+path d="M42,57.068 L42,67.068 L52,67.068 L42,57.068" stroke=#181818,0.5
+text x="21" y="75.965" textLength="16.029" text-decoration="underline" "up"
+```
+
+`u-hnote`:
+
+```
+hnote over A : <u>u</u>
+--
+canvas 119 x 142
+polygon points="25,57.068,37,57.068,47,69.068,37,82.068,25,82.068,15,69.068,25,57.068" style="stroke:#181818;stroke-width:0.5;stroke-linejoin:miter;stroke-miterlimit:10;"
+text x="27" y="74.965" text-decoration="underline" "u"
+```
+
+`u-in-bold`:
+
+```
+note over A : <b><u>bu</u></b> x
+--
+canvas 127 x 144
+path d="M15,57.068 L15,84.068 L63,84.068 L63,67.068 L53,57.068 L15,57.068" stroke=#181818,0.5
+path d="M53,57.068 L53,67.068 L63,67.068 L53,57.068" stroke=#181818,0.5
+text x="21" y="75.965" textLength="16.842" font-weight="700" text-decoration="underline" "bu"
+text x="41.222" y="75.965" "x"
+```
+
+`u-label`:
+
+```
+A -> B : <u>u</u>
+--
+canvas 109 x 138
+line x1="21.473" y1="75.774" x2="48.496" y2="75.774" stroke=#181818,1
+text x="28.473" y="69.965" text-decoration="underline" "u"
+```
+
+`u-label-words`:
+
+```
+A -> B : <u>under line</u>
+--
+canvas 163 x 138
+line x1="21.473" y1="75.774" x2="101.691" y2="75.774" stroke=#181818,1
+text x="28.473" y="69.965" textLength="62.218" text-decoration="underline" "under line"
+```
+
+`u-note-left`:
+
+```
+note left of B : <u>u</u>
+--
+canvas 109 x 144
+path d="M20.462,57.068 L20.462,84.068 L49.462,84.068 L49.462,67.068 L39.462,57.068 L20.462,57.068" stroke=#181818,0.5
+path d="M39.462,57.068 L39.462,67.068 L49.462,67.068 L39.462,57.068" stroke=#181818,0.5
+text x="26.462" y="75.965" text-decoration="underline" "u"
+```
+
+`u-note-u11n`:
+
+```
+note over B : <b>b</b> <u>u</u>
+--
+canvas 109 x 144
+path d="M34.088,57.068 L34.088,84.068 L74.088,84.068 L74.088,67.068 L64.088,57.068 L34.088,57.068" stroke=#181818,0.5
+path d="M64.088,57.068 L64.088,67.068 L74.088,67.068 L64.088,57.068" stroke=#181818,0.5
+text x="40.088" y="75.965" font-weight="700" "b"
+text x="48.49" y="75.965" " "
+text x="51.87" y="75.965" text-decoration="underline" "u"
+```
+
+`u-open-one`:
+
+```
+note over A : <u>x
+--
+canvas 117 x 144
+path d="M15,57.068 L15,84.068 L42,84.068 L42,67.068 L32,57.068 L15,57.068" stroke=#181818,0.5
+path d="M32,57.068 L32,67.068 L42,67.068 L32,57.068" stroke=#181818,0.5
+text x="21" y="75.965" text-decoration="underline" "x"
+```
+
+`u-open`:
+
+```
+note over A : a <u>open to end
+--
+canvas 156 x 144
+path d="M15,57.068 L15,84.068 L120,84.068 L120,67.068 L110,57.068 L15,57.068" stroke=#181818,0.5
+path d="M110,57.068 L110,67.068 L120,67.068 L110,57.068" stroke=#181818,0.5
+text x="21" y="75.965" "a"
+text x="31.673" y="75.965" textLength="73.905" text-decoration="underline" "open to end"
+```
+
+`u-rnote`:
+
+```
+rnote over A : <u>u</u>
+--
+canvas 111 x 142
+rect x="15" y="57.068" width="16" height="25" stroke=#181818,0.5
+text x="19" y="74.965" text-decoration="underline" "u"
+```
+
+`u-tilde-kinds`:
+
+```
+A -> A : <u>self u</u> ~a
+A -> B : m
+activate B
+return <u>ret u</u> ~a
+[-> A : <u>found</u> ~a
+A ->] : <u>lost</u> ~b
+--
+canvas 186 x 278
+line x1="88.509" y1="75.774" x2="130.509" y2="75.774" stroke=#181818,1
+line x1="130.509" y1="75.774" x2="130.509" y2="88.774" stroke=#181818,1
+line x1="89.509" y1="88.774" x2="130.509" y2="88.774" stroke=#181818,1
+text x="95.509" y="69.965" textLength="32.799" text-decoration="underline" "self u"
+text x="131.688" y="69.965" textLength="14.729" "~a"
+line x1="88.509" y1="120.48" x2="153.426" y2="120.48" stroke=#181818,1
+text x="95.509" y="114.671" "m"
+text x="105.509" y="146.377" textLength="28.808" text-decoration="underline" "ret u"
+text x="137.697" y="146.377" textLength="14.729" "~a"
+line x1="10" y1="183.892" x2="82.509" y2="183.892" stroke=#181818,1
+text x="17" y="178.083" textLength="36.4" text-decoration="underline" "found"
+text x="56.78" y="178.083" textLength="14.729" "~a"
+line x1="88.509" y1="215.598" x2="169.976" y2="215.598" stroke=#181818,1
+text x="95.509" y="209.789" textLength="22.139" text-decoration="underline" "lost"
+text x="121.028" y="209.789" textLength="15.431" "~b"
+```
+
+`u-words`:
+
+```
+note over A : <u>under line</u>
+--
+canvas 145 x 144
+path d="M15,57.068 L15,84.068 L98,84.068 L98,67.068 L88,57.068 L15,57.068" stroke=#181818,0.5
+path d="M88,57.068 L88,67.068 L98,67.068 L88,57.068" stroke=#181818,0.5
+text x="21" y="75.965" textLength="62.218" text-decoration="underline" "under line"
+```
+
 ## Where burl differs
 
 With CR-1+2 (lane-puml-creoledraw, on `38b1686e`, after creolegap):
@@ -2692,6 +3513,13 @@ With CR-1+2 (lane-puml-creoledraw, on `38b1686e`, after creolegap):
 | bullets, numbered lists, rules | as G2 | refused; a bullet line in a label is "a creole bullet in a label" | outside C4's subset |
 | `<&name>` in a label (a message, self-message or return) or a note | drawn as S13 | **drawn as 1.2026.8 draws it** (lane-puml-openiconic, `render/icon.cr`, `render/openiconic.cr`; `spec/render_icon_spec.cr` against T13). Refused by name: a line of icons alone in a numbered label; in PNG and PDF, an icon with an arc | done for labels and notes |
 | `<&name>` anywhere else, or with a colour or a scale | drawn as S13 | refused, "an OpenIconic icon in a group label" (title, header, footer, caption, participant name, box title, group and else labels, divider), "an OpenIconic icon with a colour or a scale in a label" | refused until a population needs it |
+| `<u>…</u>` in a label (a message, self-message, return, found or lost message) or a note of any shape | an underlined run (S14) | **drawn as 1.2026.8 draws it** (lane-puml-notecreole, `render/creole.cr`; `spec/render_note_creole_spec.cr` against T14's SVGs) | done for labels and notes |
+| `<u>` anywhere else | an underlined run | refused, "creole or an escape in a group label" (participant name, divider, ref alike), unmeasured there | refused until measured |
+| `<u></u>`, empty | `<u>` open to the line's end, `</u>` drawn underlined (S14) | refused, "an empty <u></u> in a note / label" | refused: a quirk with no population (burl-coordinator, 2026-11-07) |
+| `~` before a letter, a digit, a blank, another `~` or a vertical bar, or last, in a label or a note | drawn as written (S14) | **drawn as 1.2026.8 draws it** (lane-puml-notecreole) | done for labels and notes |
+| `~` before other punctuation, and a closed `~~x~~` | an escape: the `~` dropped, the next character as written | refused, "creole or an escape in a label / note" | refused until measured further |
+| a whole line `--title--` in a note, hnote or rnote | a rule with a title, which in a `note` opens a section (S14) | **drawn as 1.2026.8 draws it** (lane-puml-notecreole, `render/tiles/note_rule.cr`). Refused by name: an empty title, an hnote or rnote title with a blank at either end, a heading or struck text in a title, beside a tab, wrapped or centred | done for notes |
+| `--strike--` as a label, and struck text inside a line (`x --s-- y`) | a rule; a `line-through` run | refused, "creole strike-through, a heading or a separator in a label / note" | refused until measured further |
 
 **Text art** keeps refusing every creole form. Its oracle is 1.2026.3,
 whose text art draws `//W//` as written (09's creolegap transcript), and

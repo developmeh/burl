@@ -200,6 +200,11 @@ module PlantUML::Render
       DL::Paint.new(fill: colour ? @skin.mono(colour) : @skin.colour!(k, S::FILL), stroke: stroke(k, width(k), dash(@skin.dash(k))))
     end
 
+    # A rule across a note (`NoteRule`): the border's colour, 1 thick.
+    def note_rule(shape : NoteShape) : DL::Paint
+      DL::Paint.new(stroke: stroke(NOTE_KINDS[shape], 1.0))
+    end
+
     def note_radius(shape : NoteShape) : Float64?
       shape.rectangle? ? radius("rnote", nil) : nil
     end

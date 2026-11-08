@@ -1,0 +1,10 @@
+@startuml
+participant A
+participant B
+A -> A : <u>self u</u> ~a
+A -> B : m
+activate B
+return <u>ret u</u> ~a
+[-> A : <u>found</u> ~a
+A ->] : <u>lost</u> ~b
+@enduml

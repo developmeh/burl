@@ -8,10 +8,31 @@ module PlantUML::Render
   # not draw yet are refused by their own: bold italic, whose face is
   # unmeasured (11 S3), and a bullet line (11 G2). An OpenIconic icon,
   # `<&name>`, is a piece of its own in a label and a note (11 S13).
+  # `<u>…</u>` and a literal `~` are read only where a caller says they
+  # were measured (`pieces`).
   module Creole
     # One run of one style, or with `icon` an icon, whose `text` is then
     # the markup that named it.
-    record Piece, text : String, bold : Bool = false, italic : Bool = false, size : Float64 = 13.0, icon : String? = nil
+    record Piece, text : String, bold : Bool = false, italic : Bool = false, size : Float64 = 13.0, icon : String? = nil,
+      underline : Bool = false
+
+    # A `~` that 1.2026.8 draws as written: before a letter, a digit, a
+    # blank, another `~` or a `|`, or last (`~a`, `~1`, `x ~ a`, `~~`, `~|`,
+    # `a~`). Before other punctuation it is an escape and is dropped
+    # (`~*x*` draws `*x*`, `a~.` draws `a.`), which no run here reads. In a
+    # note of each shape and in a label of each message kind alike
+    # (lane-puml-notecreole, 2026-11-07); the box title's rule, measured
+    # there by lane-puml-creolegap (`DiagramChecks::BOX_TITLE_MARKUP`).
+    LITERAL_TILDE = /~(?=[A-Za-z0-9~\s|]|\z)/
+
+    # A closed `~~` pair, which is creole of its own and unmeasured.
+    TILDE_PAIR = /~~[^\n]+?~~/
+
+    # `<u></u>` with nothing inside. 1.2026.8 reads it as `<u>` open to
+    # the line's end, `</u>` and the rest drawn underlined
+    # (`CommandCreoleStyle.createLegacyEol`), where the reader here would
+    # draw neither tag (burl-support-3, 2026-11-07, in notes and labels).
+    EMPTY_UNDERLINE = /<u><\/u>/i
 
     # 11 G2, 5 and 6 (`CreoleStripeSimpleParser.java:69-70`): a line that
     # is a bullet before any run is read. `**open` with no close is one.
@@ -44,10 +65,20 @@ module PlantUML::Render
     # What is left in a run's text once the markup is read is refused when
     # `escape` says so: `DiagramChecks.creole?` everywhere but a box title,
     # whose text is markup by a narrower rule (`box_title_creole?`). Only
-    # a place that passes `icons` draws an icon.
+    # a place that passes `icons` draws an icon. A place that passes
+    # `underline` reads `<u>…</u>` as a run underlined (any case, open to
+    # the line's end, `x<u>` as written; 1.2026.8, 2026-11-07, in a note
+    # of each shape and a label of each message kind). One that passes
+    # `tilde` draws a `LITERAL_TILDE` as written.
     def self.pieces(line : String, size : Float64, place : String, at : Int32, headings : Bool = false, bold : Bool = false, icons : Bool = false,
+                    underline : Bool = false, tilde : Bool = false,
                     escape : String -> Bool = ->(t : String) { DiagramChecks.creole?(t.gsub(LONE_BRACKET, "")) }) : Array(Piece)
       raise Refused.new("a creole bullet in a #{place}", at) if BULLET.matches?(line) || BULLET_HEADER.matches?(line)
+      raise Refused.new("an empty <u></u> in a #{place}", at) if underline && line.matches?(EMPTY_UNDERLINE)
+      # Whether each `~` is literal is read off the whole line, before the
+      # runs are cut: `~**b**` escapes the bold, and the `~` would end a
+      # run of its own, last, where it reads as literal.
+      literal_tildes = tilde && !line.matches?(TILDE_PAIR) && !line.gsub(LITERAL_TILDE, "").includes?('~')
       plain = bold
       italic, base, text = false, size, line
       if headings
@@ -76,7 +107,7 @@ module PlantUML::Render
       # two runs, not merged (`x**a****b**` draws `a` and `b`; burl-ff's
       # p6, 1.2026.8, 2026-10-16).
       acc = [] of Piece
-      read(text, bold, italic, base, acc)
+      read(text, bold, italic, false, base, underline, acc)
       # An icon with a colour or a scale, or in any place but a label or a
       # note, is unmeasured. An unknown name draws nothing and takes no
       # room, and the jar's names are case-sensitive: `<&Star>` is unknown
@@ -95,14 +126,14 @@ module PlantUML::Render
       # written; a box title's, plain or with a `**` run, as written
       # (2026-10-16). Where it composes is not understood, so a combining
       # mark in a line with markup is refused.
-      styled = acc.any? { |p| p.bold != plain || p.italic || p.size != size }
+      styled = acc.any? { |p| p.bold != plain || p.italic || p.underline || p.size != size }
       if styled && line.each_char.any?(&.mark?)
         raise Refused.new("a combining mark in a #{place} with creole", at)
       end
       acc.each do |p|
         raise Refused.new("creole bold italic in a #{place}", at) if p.bold && p.italic
         next if p.icon
-        raise Refused.new("creole or an escape in a #{place}", at) if escape.call(p.text)
+        raise Refused.new("creole or an escape in a #{place}", at) if escape.call(literal_tildes ? p.text.delete('~') : p.text)
         # `%autonumber%` is replaced by the number (`two [%autonumber%]`
         # under `autonumber 7` draws `two [7]`; corpus c0616, 1.2026.8),
         # where `%date%` and `%foo%` draw as written (2026-10-16).
@@ -168,7 +199,8 @@ module PlantUML::Render
           next run
         end
         drawn, dx = trimmed(m, p)
-        run = TextRun.new(drawn, x + dx, baseline + below - m.descent(p.size), width(m, p.copy_with(text: drawn)), p.size, bold: p.bold, italic: p.italic)
+        run = TextRun.new(drawn, x + dx, baseline + below - m.descent(p.size), width(m, p.copy_with(text: drawn)), p.size, bold: p.bold, italic: p.italic,
+          underline: p.underline)
         x += width(m, p)
         run
       end
@@ -191,36 +223,43 @@ module PlantUML::Render
     # Whether `line` holds anything but plain text: then it is drawn as
     # pieces rather than as written.
     def self.markup?(line : String) : Bool
-      line.includes?("**") || line.includes?("//") || line.matches?(/<\/?(?:b|i|size)\b/i) || line.matches?(OpenIconic::PATTERN)
+      line.includes?("**") || line.includes?("//") || line.matches?(/<\/?(?:b|i|u|size)\b/i) || line.matches?(OpenIconic::PATTERN)
     end
 
     # `StripeSimple.modifyStripe`: at each position the first command
     # that matches, in `CommandCreoleBuilder`'s order (bold, italic, size,
     # then an icon), consumes its text, which is read again with its style.
-    private def self.read(s : String, bold : Bool, italic : Bool, size : Float64, acc : Array(Piece)) : Nil
+    # `<u>` is read only with `reads_u`, after italic and before size, as
+    # the builder registers it (`CommandCreoleBuilder.java:80-89` at
+    # 149874a).
+    private def self.read(s : String, bold : Bool, italic : Bool, under : Bool, size : Float64, reads_u : Bool, acc : Array(Piece)) : Nil
       plain = String::Builder.new
       flush = -> {
         t = plain.to_s
-        acc << Piece.new(t, bold, italic, size) unless t.empty?
+        acc << Piece.new(t, bold, italic, size, underline: under) unless t.empty?
         plain = String::Builder.new
       }
       i = 0
       while i < s.size
         if b = pair(s, i, "**") || tag(s, i, "b")
           flush.call
-          read(b[0], true, italic, size, acc)
+          read(b[0], true, italic, under, size, reads_u, acc)
           i += b[1]
         elsif it = pair(s, i, "//") || tag(s, i, "i")
           flush.call
-          read(it[0], bold, true, size, acc)
+          read(it[0], bold, true, under, size, reads_u, acc)
           i += it[1]
+        elsif reads_u && (u = tag(s, i, "u"))
+          flush.call
+          read(u[0], bold, italic, true, size, reads_u, acc)
+          i += u[1]
         elsif sz = sized(s, i)
           flush.call
-          read(sz[0], bold, italic, sz[2], acc)
+          read(sz[0], bold, italic, under, sz[2], reads_u, acc)
           i += sz[1]
         elsif (ic = OpenIconic::PATTERN.match(s, i)) && ic.begin == i
           flush.call
-          acc << Piece.new(ic[0], bold, italic, size, icon: ic[2])
+          acc << Piece.new(ic[0], bold, italic, size, icon: ic[2], underline: under)
           i += ic[0].size
         else
           plain << s[i]
