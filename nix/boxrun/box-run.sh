@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# box-run.sh judge SRC OLD NEW [LIST] | spec TREE FILE...
+# box-run.sh judge [--rerun] SRC OLD NEW [LIST] | spec [--rerun] TREE FILE...
 #
 # `just box-judge` and `just box-spec`: build `plantumlJudge` or
 # `boxSpecRun` (nix/boxrun/flake-module.nix says what each runs) and print
@@ -20,6 +20,10 @@
 #
 # The result's store path, printed last, has no GC root: the next garbage
 # collection may delete it. Copy what you need out of it.
+#
+# A run with the same inputs as one already in the store is not run again:
+# its stored result is printed, and that is so for a failure too. To run a
+# flaky spec or judge again, pass `--rerun`; run.nix says how it works.
 set -uo pipefail
 kind=${1:-}
 shift || true
@@ -36,6 +40,8 @@ cleanup() {
   if [ -n "$errlog" ]; then rm -f "$errlog"; fi
 }
 trap cleanup EXIT
+rerun=""
+if [ "${1:-}" = --rerun ]; then rerun=$(date +%s%N); shift; fi
 
 # A flake URL for the tree REF names, pinned to a commit.
 tree_url() {
@@ -100,9 +106,10 @@ else
 fi
 
 args=(--argstr tool "git+file://$repo")
+if [ -n "$rerun" ]; then args+=(--argstr rerun "$rerun"); fi
 case $kind in
   judge)
-    [ $# = 3 ] || [ $# = 4 ] || die "usage: just box-judge SRC OLD NEW [LIST]"
+    [ $# = 3 ] || [ $# = 4 ] || die "usage: just box-judge [--rerun] SRC OLD NEW [LIST]"
     [ -d "$1" ] || die "SRC $1 is not a directory"
     src=$(cd "$1" && pwd)
     old=$(tree_url "$2") || exit 2
@@ -125,7 +132,7 @@ case $kind in
     echo "box-judge: on $where; src $src; old $old; new $new" >&2
     ;;
   spec)
-    [ $# -ge 2 ] || die "usage: just box-spec TREE FILE..."
+    [ $# -ge 2 ] || die "usage: just box-spec [--rerun] TREE FILE..."
     tree=$(tree_url "$1") || exit 2
     shift
     rev=${tree##*rev=}
@@ -135,7 +142,7 @@ case $kind in
     args+=(--argstr kind spec --argstr tree "$tree" --argstr files "$*")
     echo "box-spec: on $where; tree $tree" >&2
     ;;
-  *) die "usage: box-run.sh judge SRC OLD NEW [LIST] | spec TREE FILE..." ;;
+  *) die "usage: box-run.sh judge [--rerun] SRC OLD NEW [LIST] | spec [--rerun] TREE FILE..." ;;
 esac
 
 # The build's stderr is shown as it comes and kept, so that a box that
