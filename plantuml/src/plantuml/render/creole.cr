@@ -70,12 +70,15 @@ module PlantUML::Render
     # `underline` reads `<u>…</u>` as a run underlined (any case, open to
     # the line's end, `x<u>` as written; 1.2026.8, 2026-11-07, in a note
     # of each shape and a label of each message kind). One that passes
-    # `tilde` draws a `LITERAL_TILDE` as written. One that passes
-    # `sprites`, the diagram's declared names (`Sprite.declared`), draws a
-    # bare `<$name>` alone on its line (11 S15), and a name never declared
-    # draws nothing.
+    # `tilde` draws a `LITERAL_TILDE` as written. One that passes `stars`
+    # draws a `*` the runs leave as written, in its run's face: lone
+    # (`select * from`), unclosed (`x **open`) or unpaired (`x****y`)
+    # (11 S17; 1.2026.8, 2026-11-08, in a label of each kind, wrapped or
+    # not). One that passes `sprites`, the diagram's declared names
+    # (`Sprite.declared`), draws a bare `<$name>` alone on its line
+    # (11 S15), and a name never declared draws nothing.
     def self.pieces(line : String, size : Float64, place : String, at : Int32, headings : Bool = false, bold : Bool = false, icons : Bool = false,
-                    underline : Bool = false, tilde : Bool = false, sprites : Hash(String, String)? = nil,
+                    underline : Bool = false, tilde : Bool = false, stars : Bool = false, sprites : Hash(String, String)? = nil,
                     escape : String -> Bool = ->(t : String) { DiagramChecks.creole?(t.gsub(LONE_BRACKET, "")) }) : Array(Piece)
       raise Refused.new("a creole bullet in a #{place}", at) if BULLET.matches?(line) || BULLET_HEADER.matches?(line)
       raise Refused.new("an empty <u></u> in a #{place}", at) if underline && line.matches?(EMPTY_UNDERLINE)
@@ -138,7 +141,8 @@ module PlantUML::Render
       acc.each do |p|
         raise Refused.new("creole bold italic in a #{place}", at) if p.bold && p.italic
         next if p.icon || p.sprite
-        raise Refused.new("creole or an escape in a #{place}", at) if escape.call(literal_tildes ? p.text.delete('~') : p.text)
+        left = literal_tildes ? p.text.delete('~') : p.text
+        raise Refused.new("creole or an escape in a #{place}", at) if escape.call(stars ? left.delete('*') : left)
         # `%autonumber%` is replaced by the number (`two [%autonumber%]`
         # under `autonumber 7` draws `two [7]`; corpus c0616, 1.2026.8),
         # where `%date%` and `%foo%` draw as written (2026-10-16).

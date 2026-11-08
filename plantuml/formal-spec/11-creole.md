@@ -557,6 +557,34 @@ pop25013's 11 C4 sources were refused at it. The Java, read at `149874a`
   As before: a bullet, bold italic, a sprite, a `<size>` in a numbered
   label, and an icon alone on a line of a numbered label.
 
+**S17. A `*` no command reads, in a label** (lane-puml-c4legend; T17).
+C4's gate for c4-bank: `Rel(c3, c4, "select * from users where username
+= ?", "JDBC")` writes `**select * from users where username = ?**`. A
+`*` that no creole command consumes is text, drawn as written in the face
+of the run it sits in. Measured on the jar, not read in the Java:
+
+- **There is no single-star style.** `select * from users`, `a *`, `a*b`,
+  `*x*`, and `*` alone are each one text, as written.
+- **An unclosed `**` is text:** `x **open`, `a ** b`, and `**` alone.
+- **A pair needs one character inside** (G4), so `x****y` and `x***y`
+  are one text each. With more stars, the first `**`, at least one
+  character, then the first `**` after it make the pair, and the stars
+  left over are text: `x*****y` draws `x`, a bold `*` and `y`;
+  `x******y` draws `x`, a bold `*` and `*y`; `x***a***y` draws `x`, a
+  bold `*a` and `*y`; `***a**` is a bold `*a`, and `**a***` a bold `a`
+  and a `*`.
+- **Inside a run, a `*` takes the run's face:** `**a * b**`, `//a * b//`,
+  `<b>a * b</b>` and `<size:12>a * b</size>`. c4-bank's label is one bold
+  text, 254.784 wide.
+- **Under a wrap width** (S16), a `*` between spaces is a word of its
+  own, and `**open` is one word.
+- A bullet stays a bullet (G2): `**a**b**`, and a second line `* b`.
+  Both are refused, as before, as "a creole bullet in a label".
+
+Labels of every message kind draw this. A `*` in a note, a participant's
+name, or any other place is still refused, as "creole or an escape in a
+note" and so on, because it has not been measured there.
+
 ## Oracle transcripts
 
 Each transcript gives the probe's source between `@startuml` and
@@ -3829,6 +3857,115 @@ sources (`c4src-*`: 15-c4, c4-a-ext, c4-b-boundary, c4-d-index,
 c4-g-container-boundary, c4-min), each drawn by the shard as the jar draws
 it, once their first `Rel` draws.
 
+### T17. A `*` no command reads, in a label
+
+Measured 2026-11-08 by lane-puml-c4legend on the picture oracle's jar
+(1.2026.8, sha256 `5e1ecfa8…c462`) under the oracle's fonts, through
+svg-judge's `judge.sh`. The sources and the jar's SVGs are
+`spec/fixtures/render/o8/star-*.puml` and `.svg`, and
+`spec/render_star_spec.cr` holds the shard to them, faces included. Each
+block is reduced as T16's are: the canvas, then each of the label's texts
+with its size and face. Every source is `@startuml`, `participant A`,
+`participant B`, the lines shown, `@enduml`.
+
+`lone-mid`: a lone `*` is text.
+
+```
+A -> B : select * from users
+--
+canvas 183 x 138
+text x=28.473 y=69.965 13 "select * from users"
+```
+
+`unclosed`: so is an unclosed `**`.
+
+```
+A -> B : x **open
+--
+canvas 123 x 138
+text x=28.473 y=69.965 13 "x **open"
+```
+
+`four`: `****` holds no character, so it is not a pair.
+
+```
+A -> B : x****y
+--
+canvas 110 x 138
+text x=28.473 y=69.965 13 "x****y"
+```
+
+`five`, `six`, `three-pair`: the first `**`, at least one character, then
+the first `**` after it.
+
+```
+A -> B : x*****y
+--
+canvas 89 x 138
+text x=28.473 y=69.965 13 "x"
+text x=35.35 y=69.965 13 bold "*"
+text x=42.919 y=69.965 13 "y"
+```
+
+```
+A -> B : x******y
+--
+canvas 96 x 138
+text x=28.473 y=69.965 13 "x"
+text x=35.35 y=69.965 13 bold "*"
+text x=42.919 y=69.965 13 "*y"
+```
+
+```
+A -> B : x***a***y
+--
+canvas 103 x 138
+text x=28.473 y=69.965 13 "x"
+text x=35.35 y=69.965 13 bold "*a"
+text x=50.618 y=69.965 13 "*y"
+```
+
+`in-bold-c4`: c4-bank's label, without its wrap width. One bold text.
+
+```
+A -> B : **select * from users where username = ?**
+--
+canvas 322 x 138
+text x=28.473 y=69.965 13 bold "select * from users where username = ?"
+```
+
+`w-in-bold-c4`: the same, as c4-bank writes it, under C4's `wrapWidth
+200`. The `*` is a bold word of its own.
+
+```
+skinparam wrapWidth 200
+A -> B : **select * from users where username = ?**\n//<size:12>[JDBC]</size>//
+--
+canvas 233 x 172
+text x=28.473 y=69.965 13 bold "select"
+text x=66.089 y=69.965 13 bold " "
+text x=69.469 y=69.965 13 bold "*"
+text x=77.038 y=69.965 13 bold " "
+text x=80.418 y=69.965 13 bold "from"
+text x=111.904 y=69.965 13 bold " "
+text x=115.284 y=69.965 13 bold "users"
+text x=150.504 y=69.965 13 bold " "
+text x=153.884 y=69.965 13 bold "where"
+text x=28.473 y=87.671 13 bold "username"
+text x=93.499 y=87.671 13 bold " "
+text x=96.879 y=87.671 13 bold "="
+text x=104.721 y=87.671 13 bold " "
+text x=108.101 y=87.671 13 bold "?"
+text x=28.473 y=104.308 12 italic "[JDBC]"
+```
+
+The other fixtures, each drawn by the same rules: `lone-end`,
+`lone-tight`, `pair1`, `pair1-tight`, `only-star`, `only-two`,
+`unclosed-sp`, `three`, `bold-star-in`, `bold-star-edge`,
+`bold-star-edge2`, `in-bold`, `in-ital`, `in-size`, `html-bold-star`,
+`star-and-tilde`, `two-lines`, `teoz-lone` (teoz draws it the same),
+`w-lone` and `w-unclosed`.
+
 ## Where burl differs
 
 With CR-1+2 (lane-puml-creoledraw, on `38b1686e`, after creolegap):
@@ -3840,6 +3977,7 @@ With CR-1+2 (lane-puml-creoledraw, on `38b1686e`, after creolegap):
 | the same in a participant's name, a `\n` name in every kind, and a `participant` display `[ … ]` | drawn as S1-S10 | **drawn as 1.2026.8 draws it** (CR-3, `render/heads.cr`; `spec/render_display_spec.cr` against 36 of its SVGs). Refused by name: a rule line, a heading with italic in it, a bullet, a `[[link]]` | done for names |
 | the same in a note | drawn as S1-S7, S12 | **drawn as 1.2026.8 draws it** (CR-4, `render/tiles/note.cr`; `spec/render_creole_places_spec.cr` against its SVGs). Refused by name: creole beside a tab, under `wrapWidth` or centred, a line of `=`s, a heading after a blank, strike-through, a bullet, bold italic | done for notes |
 | the same in a box title, bold throughout | drawn as S11 | **drawn as 1.2026.8 draws it** (CR-4, `render/box_title.cr`). Refused by name: bold italic (any `//`), a bullet, a rule, `\\`, and what `box_title_creole?` reads | done for box titles |
+| a `*` no command reads (lone, unclosed `**`, `****`), in a label of every kind, wrapped or not | text, in its run's face (S17) | **drawn as 1.2026.8 draws it** (lane-puml-c4legend, `Creole.pieces`' `stars:`; `spec/render_star_spec.cr` against 28 of its SVGs). In a note, a name or any other place it is refused, as "creole or an escape in a note" and so on, because it is unmeasured there | done for labels |
 | a box title's blanks | kept in its width, dropped from the drawn text (S11) | drawn the same (CR-4); before it, drawn untrimmed at the unshifted x | done |
 | a Cf (U+200B, U+2060, U+FEFF...) in bold text | no bold widening | none (CR-4); before it, widened by size/32 | done |
 | `x<b>` (a tag with nothing after it) | drawn as written | refused, "creole or an escape in a label" (CR-4); before it, drawn `x` alone | refused until measured further |

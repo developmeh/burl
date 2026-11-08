@@ -1,0 +1,5 @@
+@startuml
+participant A
+participant B
+A -> B : <size:12>a * b</size>
+@enduml

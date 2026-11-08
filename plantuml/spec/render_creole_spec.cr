@@ -72,7 +72,6 @@ describe "creole in a message label" do
     "A -> B : ** **"              => "a creole bullet in a label",
     "A -> B : __u__"              => "creole or an escape in a label",
     "A -> B : <color:red>c"       => "creole or an escape in a label",
-    "A -> B : x **open"           => "creole or an escape in a label",
     "A -> B : x**e\u0301**y"      => "a combining mark in a label with creole",
     "A -> B : two [%autonumber%]" => "%autonumber% in a label",
   }.each do |body, construct|
@@ -101,8 +100,10 @@ describe PlantUML::Render::Creole do
     }.each do |line, want|
       if line == "x****y"
         # `**`, at least one character, then `**`: `****` is not a pair, and
-        # its `*` stays, which `DiagramChecks` refuses.
+        # its `*` stays, which `DiagramChecks` refuses unless the place
+        # passes `stars`, as a label does (`render_star_spec.cr`).
         expect_raises(PlantUML::Render::Refused, "creole or an escape in a label") { PlantUML::Render::Creole.pieces(line, 13.0, "label", 1) }
+        PlantUML::Render::Creole.pieces(line, 13.0, "label", 1, stars: true).should eq(want)
       else
         PlantUML::Render::Creole.pieces(line, 13.0, "label", 1).should eq(want)
       end

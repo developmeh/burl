@@ -1,0 +1,6 @@
+@startuml
+skinparam wrapWidth 200
+participant A
+participant B
+A -> B : x **open and more words to wrap around the edge of the box
+@enduml
