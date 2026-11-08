@@ -35,9 +35,6 @@ tfvars="$state_dir/terraform.tfvars"
 # made with the defaults); what such an update does to an instant
 # fleet's instance has not been measured.
 types_file="$state_dir/instance_types"
-# The first time and the latest error of a run of unread states during an
-# SSH wait (read_state_while_waiting), kept for the deadline's message.
-unread_file="$state_dir/ssh-wait-unread"
 types=()
 type_vars=()
 
@@ -223,7 +220,8 @@ wait_for_ssh() { # address, how it got here
       echo "builder up at $1, ${SECONDS}s after \`box up\` started ($2)"
       exit 0
     fi
-    s="$(read_state_while_waiting)"
+    read_state_while_waiting
+    s=$waited_state
     case $s in
       running | pending | unknown) ;;
       stopped | stopping) rerun_up "the box went $s while this waited for SSH" ;;
@@ -234,33 +232,35 @@ wait_for_ssh() { # address, how it got here
   die "$user did not accept SSH at $1 within 5 minutes ($2), with SSH open to $applied_cidr and the host key in $known_hosts$(unread_note)"
 }
 
-# The box's state, read while waiting for SSH: an unread state means wait
-# on (`unknown`), and the first time it went unread and the latest error
-# are kept for the deadline's message, which would otherwise blame SSH for
-# what was, say, an expired token (burl-support-3: 5 and 15 minutes of
-# it, the cause only in the per-try lines). A good read clears them. It
-# runs in a subshell, so what it keeps is in files beside the state.
+# The box's state, read while waiting for SSH, into `waited_state`: an
+# unread state means wait on (`unknown`), and the first time it went
+# unread and the latest error are kept for the deadline's message, which
+# would otherwise blame SSH for what was, say, an expired token
+# (burl-support-3: 5 and 15 minutes of it, the cause only in the per-try
+# lines). A good read clears them. They are this process's variables,
+# not a file: two `up`s at once (the boxcheck wake beside a manual one)
+# shared a file, and one's message carried the other's error, 1 run in 5
+# (burl-support-3).
+unread_since=""
+unread_error=""
 read_state_while_waiting() {
   local s
   if s="$(instance_state)"; then
-    rm -f "$unread_file"
-    echo "$s"
+    unread_since=""
+    unread_error=""
+    waited_state=$s
     return 0
   fi
   echo "box: could not read the box's state ($s); still waiting for SSH" >&2
-  if [ -s "$unread_file" ]; then
-    printf '%s\n%s\n' "$(head -1 "$unread_file")" "$s" > "$unread_file.tmp"
-  else
-    printf '%s\n%s\n' "$(date -u +%H:%M:%SZ)" "$s" > "$unread_file.tmp"
-  fi
-  mv "$unread_file.tmp" "$unread_file"
-  echo unknown
+  [ -n "$unread_since" ] || unread_since="$(date -u +%H:%M:%SZ)"
+  unread_error=$s
+  waited_state=unknown
 }
 
 # The deadline message's note on an unread state, when there is one.
 unread_note() {
-  [ -s "$unread_file" ] || return 0
-  printf ' (the box'"'"'s state could not be read since %s: %s)' "$(head -1 "$unread_file")" "$(sed -n 2p "$unread_file")"
+  [ -n "$unread_since" ] || return 0
+  printf ' (the box'"'"'s state could not be read since %s: %s)' "$unread_since" "$unread_error"
 }
 
 # Runs `up` again from the top, at most once, for a box whose state
@@ -275,7 +275,14 @@ rerun_up() { # why
 # ProxyCommand reads it.
 point_at() { # address
   write_alias "$1"
-  echo "$1" > "$addr_file.tmp" && mv "$addr_file.tmp" "$addr_file"
+  # A temp file of this process's own: two `up`s at once (the boxcheck
+  # wake beside a manual one) shared `$addr_file.tmp`, and one's `mv`
+  # found the other had already moved it, which ended that `up` under
+  # `set -e` (burl-support-3's C2 shape, 2026-11-08).
+  local tmp
+  tmp="$(mktemp "$addr_file.XXXXXX")"
+  chmod 644 "$tmp"
+  echo "$1" > "$tmp" && mv "$tmp" "$addr_file"
   echo "wrote $alias_file and $addr_file ($1)"
 }
 
@@ -327,7 +334,14 @@ trust_host_key() { # address, console fingerprint
 # alias outlives its box (`down` interrupted, or the instance failed),
 # nix-daemon gives up after five seconds and builds locally.
 write_alias() {
+  local tmp
   mkdir -p "$(dirname "$alias_file")"
+  # Written whole, then moved into place, so neither a second `up` nor an
+  # ssh reading the alias meanwhile sees half a file. The temp file is in
+  # the directory above config.d, never in it: `Include config.d/*` reads
+  # every file there as ssh config.
+  tmp="$(mktemp "$(dirname "$(dirname "$alias_file")")/.buildbox-alias.XXXXXX")"
+  chmod 644 "$tmp"
   printf '%s\n' \
     "Host buildbox" \
     "  HostName $1" \
@@ -337,7 +351,8 @@ write_alias() {
     "  ConnectTimeout 5" \
     "  HostKeyAlias buildbox" \
     "  UserKnownHostsFile $known_hosts" \
-    "  StrictHostKeyChecking yes" > "$alias_file"
+    "  StrictHostKeyChecking yes" > "$tmp"
+  mv "$tmp" "$alias_file"
 }
 
 ssh_builder() {
@@ -348,7 +363,6 @@ case "${1:-}" in
   up)
     shift
     up_args=("$@")
-    rm -f "$unread_file"
     init
     state="$(instance_state)" || die "could not read the state of $(instance_id), so nothing was changed: $state"
     # A box the state names but AWS has terminated (or no longer knows) is
@@ -379,13 +393,14 @@ case "${1:-}" in
       state="$(instance_state)" || die "the box stopped, but its state could not be read after, so it was not started: $state"
     fi
     started=""
+    console_how="of the launch"
     if [ "$state" = pending ]; then
       echo "box: the box is starting; waiting for it to run"
       aws ec2 wait instance-running --instance-ids "$(instance_id)"
-      started=yes
+      started="already starting when this looked"
     elif [ "$state" = stopped ]; then
       if start_box "$(instance_id)"; then
-        started=yes
+        started="started from stopped"
       else
         echo "box: AWS refused to start $(instance_id); replacing it with a new box"
         replace_first=("-replace=aws_ec2_fleet.builder[0]")
@@ -400,7 +415,7 @@ case "${1:-}" in
       # The same disk, so the same host key: it is checked against
       # known_hosts as it stands, and a key that changed fails here rather
       # than being trusted.
-      wait_for_ssh "$addr" "started from stopped"
+      wait_for_ssh "$addr" "$started"
     fi
     # A box that is already running is reached, never re-applied. The
     # boxcheck wake runs `up` unattended whenever the box does not answer,
@@ -417,6 +432,7 @@ case "${1:-}" in
       point_at "$addr"
       open_ssh
       [ -s "$known_hosts" ] && wait_for_ssh "$addr" "already running"
+      console_how="(already running, its key taken off the console)"
       # No host key on file (a new checkout of the state): it is trusted
       # off the console, as for a new box, below.
     else
@@ -444,7 +460,8 @@ case "${1:-}" in
       fi
       # The state is read again each time round: a box that stops while
       # this waits is started, not waited on for the whole 15 minutes.
-      s="$(read_state_while_waiting)"
+      read_state_while_waiting
+      s=$waited_state
       case $s in
         running | pending | unknown) ;;
         stopped | stopping) rerun_up "the box went $s while this waited for SSH" ;;
@@ -452,7 +469,7 @@ case "${1:-}" in
       esac
       sleep 10
     done
-    die "$user did not accept SSH within 15 minutes of the launch (console fingerprint: ${fp:-none yet}; SSH open to $applied_cidr)$(unread_note)"
+    die "$user did not accept SSH within 15 minutes $console_how (console fingerprint: ${fp:-none yet}; SSH open to $applied_cidr)$(unread_note)"
     ;;
   down)
     init
