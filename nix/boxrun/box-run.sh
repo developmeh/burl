@@ -25,6 +25,17 @@ kind=${1:-}
 shift || true
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 die() { echo "box-$kind: $*" >&2; exit 2; }
+# What is still held on the way out: the session that keeps the box awake
+# (below), the judge's LIST copy, the build's error log.
+hold=""
+list=""
+errlog=""
+cleanup() {
+  if [ -n "$hold" ]; then kill "$hold" 2> /dev/null; fi
+  if [ -n "$list" ]; then rm -f "$list"; fi
+  if [ -n "$errlog" ]; then rm -f "$errlog"; fi
+}
+trap cleanup EXIT
 
 # A flake URL for the tree REF names, pinned to a commit.
 tree_url() {
@@ -58,6 +69,27 @@ tree_url() {
 builders=$(nix config show builders 2> /dev/null)
 case $builders in @*) builders=$(grep -v '^[[:space:]]*#' "${builders#@}" 2> /dev/null) ;; esac
 if [ -n "${builders//[[:space:]]/}" ] && [ -f "$HOME/.ssh/buildbox.addr" ]; then
+  # An SSH session held from before the ping until the build ends. The box
+  # stops itself after 30 minutes with no build and no SSH session, and
+  # between the ping and the build's first connection lies the whole
+  # evaluation: a box at 29:59 could stop in it, and nix would then fail
+  # with "local builds are disabled" rather than this script's hint
+  # (burl-support-3). A session open the whole time counts as busy, so
+  # the box stays up until the build is done.
+  #
+  # It must also end when this script does, however it ends. An `ssh -N`
+  # outlived a SIGKILL (an OOM kill, a reaped check): reparented and
+  # alive, it kept the box busy, and the box never stopped (burl-support-3).
+  # So the session's stdin is a pipe held open only by this script, on fd
+  # 4, and the box runs `cat` on it: when this script dies by any means,
+  # the kernel closes the pipe, `cat` reads end of file, and the session
+  # ends. The build and the tee below are run with `4>&-`: a child holding
+  # fd 4 would keep the pipe open past this script's death (measured,
+  # burl-support-3's stand-in). A build left running by a killed script
+  # keeps the box busy through its own connection, and only that long. On
+  # a normal exit the session is also killed by its pid.
+  exec 4> >(exec ssh -T -o BatchMode=yes -o ConnectTimeout=10 buildbox 'cat > /dev/null' > /dev/null 2>&1)
+  hold=$!
   if ! timeout 20 nix store ping --store ssh-ng://buildbox > /dev/null 2>&1; then
     die "the build box does not answer (nix store ping --store ssh-ng://buildbox failed within 20 s); it may be stopped. Start it with \`just box up\`, then run this again"
   fi
@@ -81,7 +113,6 @@ case $kind in
     if [ -n "${4:-}" ]; then
       [ -r "$4" ] || die "LIST $4 cannot be read"
       list=$(mktemp) || exit 1
-      trap 'rm -f "$list"' EXIT
       while read -r p _ || [ -n "$p" ]; do
         case $p in
           "$src"/*) echo "${p#"$src"/}" ;;
@@ -107,7 +138,22 @@ case $kind in
   *) die "usage: box-run.sh judge SRC OLD NEW [LIST] | spec TREE FILE..." ;;
 esac
 
-out=$("${build[@]}" --impure --no-link --print-out-paths -f "$repo/nix/boxrun/run.nix" "${args[@]}") || exit 1
+# The build's stderr is shown as it comes and kept, so that a box that
+# went away anyway (the session above lost, the box stopped from outside)
+# is named, not left to nix's own wording.
+errlog=$(mktemp) || exit 1
+exec 3> >(tee "$errlog" >&2 4>&-)
+tee_pid=$!
+rc=0
+out=$(exec 4>&-; "${build[@]}" --impure --no-link --print-out-paths -f "$repo/nix/boxrun/run.nix" "${args[@]}" 2>&3) || rc=$?
+exec 3>&-
+wait "$tee_pid"
+if [ "$rc" -ne 0 ]; then
+  if [ "$where" = "the build box" ] && grep -qE 'local builds are disabled|Unable to start any build' "$errlog"; then
+    echo "box-$kind: the build box stopped taking builds during this one; start it with \`just box up\`, then run this again" >&2
+  fi
+  exit 1
+fi
 if [ "$kind" = judge ]; then
   cat "$out/stderr" >&2
   if [ -f "$out/verdicts" ]; then cat "$out/verdicts"; fi
