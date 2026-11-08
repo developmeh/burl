@@ -30,12 +30,17 @@
       # out-link of this package, never from a checkout.
       boxStream = pkgs.writeShellApplication {
         name = "box-stream";
-        runtimeInputs = [ pkgs.curl pkgs.gawk pkgs.jq pkgs.util-linux pkgs.coreutils ];
+        runtimeInputs = [ pkgs.curl pkgs.gawk pkgs.jq pkgs.util-linux pkgs.coreutils pkgs.openssl pkgs.gnugrep pkgs.gnused ];
         text = builtins.readFile ./box-stream.sh;
       };
       # The box's own packages (nixpkgs-buildbox, the release it boots),
-      # for checks.burl-buildbox-userdata's fetch arm.
+      # for checks.burl-buildbox-userdata, which runs the kwike units with
+      # their own PATHs: these are the store paths those PATHs name.
       boxPkgs = import inputs.nixpkgs-buildbox { system = "x86_64-linux"; };
+      boxKwike = boxPkgs.callPackage ./kwike.nix {
+        src = inputs.kwik-e-mart;
+        rev = inputs.kwik-e-mart.rev;
+      };
       # stat-spec.sh needs a real unix socket, which bash cannot make.
       makeSocket = pkgs.writeShellScript "make-socket" ''
         exec ${pkgs.python3}/bin/python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$1"
@@ -92,19 +97,22 @@
         # are put here for it to find.
         burl-buildbox-userdata = pkgs.runCommand "burl-buildbox-userdata"
           {
-            nativeBuildInputs = [ pkgs.opentofu pkgs.openssl pkgs.file pkgs.gzip pkgs.nix ];
+            nativeBuildInputs = [ pkgs.opentofu pkgs.openssl pkgs.file pkgs.gzip pkgs.nix pkgs.jq pkgs.curl ];
             repo = lib.fileset.toSource {
               root = ../..;
               fileset = lib.fileset.unions [ ./. ../../flake.lock ];
             };
-            boxNix = boxPkgs.nix;
-            boxGit = boxPkgs.git;
+            # Every package the kwike units' PATHs name, so each PATH resolves
+            # here as on the box. Not on PATH themselves: the spec runs the
+            # units under env -i with only the unit's PATH.
+            boxTools = with boxPkgs; [ nix git bash coreutils gawk procps findutils gnugrep gnused curl systemd ];
           } ''
           export HOME=$TMPDIR
           bash ${./userdata-spec.sh} "$repo" \
             ${inputs.nixpkgs-buildbox}/nixos/modules/virtualisation/ec2-metadata-fetcher.sh \
             ${inputs.nixpkgs-buildbox.rev} \
-            ${inputs.nixpkgs-buildbox}
+            ${inputs.nixpkgs-buildbox} \
+            ${boxKwike}
           touch $out
         '';
       } // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {

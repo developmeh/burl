@@ -3,8 +3,9 @@
 # box-stream-spec.sh: the packaged box-stream (checks.burl-buildbox-stream,
 # plan 1272 slice 2) against a real kwike daemon on loopback, with box-stream
 # and kwike on PATH. Like box-kwike-spec.sh, it runs itself again inside a
-# user, network and UTS namespace of its own: only loopback, hostname
-# buildbox, every TLS directory and state file under a temp dir. Exits 1
+# user, network and UTS namespace of its own: only loopback, the hostname
+# an EC2 internal name (as the real box's is: not `buildbox`), every TLS
+# directory and state file under a temp dir. Exits 1
 # if any case goes wrong, naming it.
 set -uo pipefail
 
@@ -12,7 +13,8 @@ if [ -z "${BOX_STREAM_SPEC_INSIDE:-}" ]; then
   exec env BOX_STREAM_SPEC_INSIDE=1 unshare --user --map-root-user --net --uts -- bash "$0" "$@"
 fi
 ip link set lo up
-hostname buildbox
+box_host=ip-172-31-10-5.us-east-2.compute.internal
+hostname "$box_host"
 
 work="$(mktemp -d)"
 failed=0
@@ -154,8 +156,8 @@ start_reader
 until_ok 10 grep -q connecting "$st/reader.log" 2>/dev/null
 sleep 1
 a="$(post buildbox.stat A)"
-if until_ok 5 has_marker A && until_ok 2 cursor_is "$a"; then
-  ok "a stat posted on the box reaches stat.json, and the cursor is its id"
+if until_ok 5 has_marker A && until_ok 2 cursor_is "$a" && grep -q "connecting to $box_host:$port" "$st/reader.log"; then
+  ok "a stat posted on the box reaches stat.json, and the cursor is its id (the reader connected as $box_host, the name in the trusted certificate)"
 else
   bad "a live stat" "stat '$(cat "$st/stat.json" 2>/dev/null)', cursor '$(cat "$st/cursor" 2>/dev/null)', id '$a'; log: $(tail -3 "$st/reader.log")"
 fi
