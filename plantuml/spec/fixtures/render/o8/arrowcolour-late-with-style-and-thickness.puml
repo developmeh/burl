@@ -1,0 +1,8 @@
+@startuml
+skinparam arrowStyle dashed
+skinparam arrowThickness 2
+A -> B : one
+skinparam arrowColor red
+A -> B : two
+A --> B : three
+@enduml

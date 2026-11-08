@@ -24580,6 +24580,203 @@ text x=128 y=75.965 len= fs=13 "x"
 text x=128 y=93.671 len=65.403 fs=13 "longer line"
 ```
 
+### T200. An ArrowColor written between messages colours the arrows after it (1.2026.8)
+
+Probes on the 1.2026.8 jar (sha256 `5e1ecfa8…c462`, `149874a`), 2026-11-07 (lane-puml-c4rel), all exit 0. Each was run as `java -jar plantuml.jar -tsvg -pipe` under the lock's JRE (openjdk-21.0.12+8), the oracle's fonts and `C.UTF-8`, through `~/.claude/burl-heavyslot.sh`. They answer two questions. The first is plan 318's Backlog line *C4's `Rel` writes a late `arrowColor`*, which was the first refusal of 9 of pop25013's 11 C4 sources. The second is burl-3a's `act/n55/hunt__338`, which writes `skinparam sequence { ArrowColor red }` between messages.
+
+**Each arrow takes the last `ArrowColor` written before its own line.** An arrow before the key keeps the colour written before it (`#181818` by default). A message, a return, a self-message, a found or lost message, a parallel (`&`) member, and an arrow inside a group all take the colour written before their own line. Each end's mark takes the same colour: a head's fill and stroke, a cross's two strokes (width 2) and a circle's stroke (width 1.5, its fill staying `#000`). Every spelling reaches the same setting: `arrowColor`, `sequenceArrowColor`, `skinparam sequence { ArrowColor }` and `skinparam arrow { Color }`. An inline `-[#c]->` beats it, for that message alone (t200-p7). Writing the key again changes the arrows after the second write, and writing `#181818` goes back to the default (arrowcolour-rewritten, -late-back-to-default). Under `monochrome reverse` each colour is reversed as written. `transparent` strokes the arrows after it `none`. `ArrowStyle` and `ArrowThickness` written before every message stay whole-diagram. The message's label, its activation bar and the lifelines keep their own colours. A key in a local `!include` counts at its place in the expanded text. With `A -> B : one`, then `!include inc.puml` (which writes `skinparam arrowColor red`), then `A -> B : two`, the arrows are `#181818` and `#F00`. With an include that writes red, then `A -> B : inside`, then blue, the three arrows are `#181818`, `#F00` and `#00F` (file mode, `-tsvg -o`).
+
+**The mechanism, read at `149874a` (not traced) by a blind Sonnet subagent, which was given only the repros and their colours.** `SkinParam.setParam` (`SkinParam.java:227-234`) converts the key to a style and calls `muteStyle` (:164-167). `StyleBuilder.muteStyle` (`StyleBuilder.java:86-104`) returns a new builder and leaves the old one unchanged. `CommandArrow.java:401`, `CommandReturn.java:129` and `CommandExoArrowAny.java:136` each hand the new message `getCurrentStyleBuilder()`, which is the builder as of that line. The message keeps it in a final field (`AbstractMessage.java:88,94`). The colour is read from that field (`AbstractMessage.getUsedStyles` :67-73, then `AbstractComponent.java:101-107`), and an inline colour overrides `LineColor` there. `SkinParam.cleanForKeySlow` (:285-302) rewrites `sequencearrow` to `arrow`, so every spelling above is the one key `arrowcolor`.
+
+**What the shard does.** `Paints#arrow` reads `ArrowColor` as written before the arrow's own element (`Skin#colour(before:)`), and `SkinPosition.honours("arrowcolor")`, so a late one is drawn rather than refused. A late `ArrowThickness`, `ArrowStyle` or `ArrowFontColor` stays refused by notefill's rule, and so does a stereotype-qualified `arrow<<x>>Color`, by its own name. The C4 sources weren't refused for a late key. A `skinparam x { }` block's lines were numbered by their place in the expansion: C4's `skinparam arrow {` read as line 63 of the 6-line c4-min. A message from the source's line 5 then came first, so the key read as late. Block lines are now numbered by the source line that made them, as every other expanded line already was, so C4's block counts as its `!include`'s line 2. svg-judge reads every probe below and arrowcolour-* EQ on the shard, and REF before this change.
+
+Shown through 08's reducer, plus, on lines, polygons, paths and ellipses, ` w=` a stroke width other than 1 and ` s=` a stroke colour other than #181818, and ` fill=` on polygons and ellipses:
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < t200-p2.puml   # 1.2026.8 / 149874a, exit 0
+@startuml
+A -> B : one
+skinparam arrowColor red
+A -> B : two
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 91 x 170
+-- A
+line 21.473,44.068 -> 21.473,125.48 dashed w=0.5
+-- B
+line 68.704,44.068 -> 68.704,125.48 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=57.154 y=10 w=23.1 h=33.068
+text x=64.154 y=31.966 len= fs=14 "B"
+rect x=10 y=125.48 w=22.946 h=33.068
+text x=17 y=147.446 len= fs=14 "A"
+rect x=57.154 y=125.48 w=23.1 h=33.068
+text x=64.154 y=147.446 len= fs=14 "B"
+polygon 56.704,71.774,66.704,75.774,56.704,79.774,60.704,75.774 fill=#181818
+line 21.473,75.774 -> 62.704,75.774
+text x=28.473 y=69.965 len=23.231 fs=13 "one"
+polygon 56.704,103.48,66.704,107.48,56.704,111.48,60.704,107.48 s=#F00 fill=#F00
+line 21.473,107.48 -> 62.704,107.48 s=#F00
+text x=28.473 y=101.671 len=22.776 fs=13 "two"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < t200-p6.puml   # 1.2026.8 / 149874a, exit 0
+@startuml
+A -> B ++ : one
+skinparam sequenceArrowColor red
+return r
+A ->x B : lost
+A ->o B
+A <-> B : both
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 96 x 247
+-- A
+line 21.473,44.068 -> 21.473,202.892 dashed w=0.5
+-- B
+line 74.06,44.068 -> 74.06,202.892 dashed w=0.5
+-- 
+rect x=69.06 y=75.774 w=10 h=31.706
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=62.51 y=10 w=23.1 h=33.068
+text x=69.51 y=31.966 len= fs=14 "B"
+rect x=10 y=202.892 w=22.946 h=33.068
+text x=17 y=224.858 len= fs=14 "A"
+rect x=62.51 y=202.892 w=23.1 h=33.068
+text x=69.51 y=224.858 len= fs=14 "B"
+polygon 57.06,71.774,67.06,75.774,57.06,79.774,61.06,75.774 fill=#181818
+line 21.473,75.774 -> 63.06,75.774
+text x=28.473 y=69.965 len=23.231 fs=13 "one"
+polygon 32.473,103.48,22.473,107.48,32.473,111.48,28.473,107.48 s=#F00 fill=#F00
+line 26.473,107.48 -> 68.06,107.48 dashed s=#F00
+text x=38.473 y=101.671 len= fs=13 "r"
+line 56.06,134.186 -> 66.06,144.186 w=2 s=#F00
+line 56.06,144.186 -> 66.06,134.186 w=2 s=#F00
+line 21.473,139.186 -> 61.06,139.186 s=#F00
+text x=28.473 y=133.377 len=22.139 fs=13 "lost"
+ellipse cx=73.56 cy=152.436 rx=4 ry=4 w=1.5 s=#F00 fill=#000
+polygon 56.56,149.186,66.56,153.186,56.56,157.186,60.56,153.186 s=#F00 fill=#F00
+line 21.473,153.186 -> 62.56,153.186 s=#F00
+polygon 32.473,180.892,22.473,184.892,32.473,188.892,28.473,184.892 s=#F00 fill=#F00
+polygon 62.06,180.892,72.06,184.892,62.06,188.892,66.06,184.892 s=#F00 fill=#F00
+line 26.473,184.892 -> 68.06,184.892 s=#F00
+text x=38.473 y=179.083 len=28.587 fs=13 "both"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < t200-p7.puml   # 1.2026.8 / 149874a, exit 0
+@startuml
+A -> B : one
+skinparam arrowColor red
+A -[#green]> B : two
+A -> B : three
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 100 x 202
+-- A
+line 21.473,44.068 -> 21.473,157.186 dashed w=0.5
+-- B
+line 78.233,44.068 -> 78.233,157.186 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=66.683 y=10 w=23.1 h=33.068
+text x=73.683 y=31.966 len= fs=14 "B"
+rect x=10 y=157.186 w=22.946 h=33.068
+text x=17 y=179.152 len= fs=14 "A"
+rect x=66.683 y=157.186 w=23.1 h=33.068
+text x=73.683 y=179.152 len= fs=14 "B"
+polygon 66.233,71.774,76.233,75.774,66.233,79.774,70.233,75.774 fill=#181818
+line 21.473,75.774 -> 72.233,75.774
+text x=28.473 y=69.965 len=23.231 fs=13 "one"
+polygon 66.233,103.48,76.233,107.48,66.233,111.48,70.233,107.48 s=#008000 fill=#008000
+line 21.473,107.48 -> 72.233,107.48 s=#008000
+text x=28.473 y=101.671 len=22.776 fs=13 "two"
+polygon 66.233,135.186,76.233,139.186,66.233,143.186,70.233,139.186 s=#F00 fill=#F00
+line 21.473,139.186 -> 72.233,139.186 s=#F00
+text x=28.473 y=133.377 len=32.76 fs=13 "three"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < t200-r1.puml   # 1.2026.8 / 149874a, exit 0
+@startuml
+skinparam arrowColor red
+skinparam arrowThickness 2
+A ->o B : circle
+A ->x B : cross
+A -> A : self
+A ->x A : selfx
+[o-> A : found
+A ->] : lost
+A -> B ++ : call
+return r
+A ->> B : async
+A --> B : dotted
+skinparam arrowColor blue
+A -> B : last
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 157 x 481
+-- A
+line 70.4,44.068 -> 70.4,436.834 dashed w=0.5
+-- B
+line 134.973,44.068 -> 134.973,436.834 dashed w=0.5
+-- 
+rect x=129.973 y=292.01 w=10 h=31.706
+rect x=58.927 y=10 w=22.946 h=33.068
+text x=65.927 y=31.966 len= fs=14 "A"
+rect x=123.423 y=10 w=23.1 h=33.068
+text x=130.423 y=31.966 len= fs=14 "B"
+rect x=58.927 y=436.834 w=22.946 h=33.068
+text x=65.927 y=458.8 len= fs=14 "A"
+rect x=123.423 y=436.834 w=23.1 h=33.068
+text x=130.423 y=458.8 len= fs=14 "B"
+ellipse cx=134.473 cy=75.024 rx=4 ry=4 w=1.5 s=#F00 fill=#000
+polygon 117.473,71.774,127.473,75.774,117.473,79.774,121.473,75.774 s=#F00 fill=#F00
+line 70.4,75.774 -> 123.473,75.774 w=2 s=#F00
+text x=77.4 y=69.965 len=31.889 fs=13 "circle"
+line 116.973,102.48 -> 126.973,112.48 w=2 s=#F00
+line 116.973,112.48 -> 126.973,102.48 w=2 s=#F00
+line 70.4,107.48 -> 121.973,107.48 w=2 s=#F00
+text x=77.4 y=101.671 len=31.928 fs=13 "cross"
+line 70.4,139.186 -> 112.4,139.186 w=2 s=#F00
+line 112.4,139.186 -> 112.4,152.186 w=2 s=#F00
+line 71.4,152.186 -> 112.4,152.186 w=2 s=#F00
+polygon 81.4,148.186,71.4,152.186,81.4,156.186,77.4,152.186 s=#F00 fill=#F00
+text x=77.4 y=133.377 len=21.385 fs=13 "self"
+line 70.4,183.892 -> 112.4,183.892 w=2 s=#F00
+line 112.4,183.892 -> 112.4,196.892 w=2 s=#F00
+line 83.4,196.892 -> 112.4,196.892 w=2 s=#F00
+line 76.4,191.892 -> 86.4,201.892 w=2 s=#F00
+line 76.4,201.892 -> 86.4,191.892 w=2 s=#F00
+text x=77.4 y=178.083 len=28.262 fs=13 "selfx"
+ellipse cx=15.5 cy=227.848 rx=4 ry=4 w=1.5 s=#F00 fill=#000
+polygon 58.4,224.598,68.4,228.598,58.4,232.598,62.4,228.598 s=#F00 fill=#F00
+line 20,228.598 -> 64.4,228.598 w=2 s=#F00
+text x=23 y=222.789 len=36.4 fs=13 "found"
+polygon 134.523,256.304,144.523,260.304,134.523,264.304,138.523,260.304 s=#F00 fill=#F00
+line 70.4,260.304 -> 140.523,260.304 w=2 s=#F00
+text x=77.4 y=254.495 len=22.139 fs=13 "lost"
+polygon 117.973,288.01,127.973,292.01,117.973,296.01,121.973,292.01 s=#F00 fill=#F00
+line 70.4,292.01 -> 123.973,292.01 w=2 s=#F00
+text x=77.4 y=286.201 len=20.241 fs=13 "call"
+polygon 81.4,319.716,71.4,323.716,81.4,327.716,77.4,323.716 s=#F00 fill=#F00
+line 75.4,323.716 -> 128.973,323.716 dashed w=2 s=#F00
+text x=87.4 y=317.907 len= fs=13 "r"
+line 132.973,355.422 -> 122.973,351.422 w=2 s=#F00
+line 132.973,355.422 -> 122.973,359.422 w=2 s=#F00
+line 70.4,355.422 -> 133.973,355.422 w=2 s=#F00
+text x=77.4 y=349.613 len=34.424 fs=13 "async"
+polygon 122.973,383.128,132.973,387.128,122.973,391.128,126.973,387.128 s=#F00 fill=#F00
+line 70.4,387.128 -> 128.973,387.128 dashed w=2 s=#F00
+text x=77.4 y=381.319 len=40.573 fs=13 "dotted"
+polygon 122.973,414.834,132.973,418.834,122.973,422.834,126.973,418.834 s=#00F fill=#00F
+line 70.4,418.834 -> 128.973,418.834 w=2 s=#00F
+text x=77.4 y=413.025 len=21.567 fs=13 "last"
+```
+
 ## Where burl differs
 
 `CONFORMANCE.md`'s table has one row that touches layout; it is copied

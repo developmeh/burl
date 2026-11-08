@@ -388,9 +388,9 @@ module PlantUML
         elsif (m = SKINPARAM_BLOCK_LINE.match(s)) && m[2]?
           stack << m[1]
         elsif m && (v = m[3]?)
-          skinparam(stack.join + m[1], v.strip, line, k)
+          skinparam(stack.join + m[1], v.strip, line, source_line(k - 1))
         else
-          unsupported(k, line, s.split(/[ \t\n\x0B\f\r\x{00A0}]+/).first,
+          unsupported(source_line(k - 1), line, s.split(/[ \t\n\x0B\f\r\x{00A0}]+/).first,
             Unsupported::Reason::OutOfScope,
             "not a skinparam line: a block line is a name and a value, " \
             "`name {`, or `}`; the reference implementation rejects the block")
@@ -399,7 +399,7 @@ module PlantUML
 
       closing = lines[close]
       unless closing.strip == "}"
-        unsupported(close + 1, closing, closing.strip.split(/[ \t\n\x0B\f\r\x{00A0}]+/).first,
+        unsupported(source_line(close), closing, closing.strip.split(/[ \t\n\x0B\f\r\x{00A0}]+/).first,
           Unsupported::Reason::OutOfScope,
           "a block's closing line is discarded by the reference implementation, " \
           "so what is written before its `}` is never set")

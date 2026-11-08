@@ -319,10 +319,12 @@ module PlantUML::Render
     end
 
     # Every skinparam element of the diagram that sets one of `roles`, in
-    # source order, with the stereotype it is qualified by.
-    private def writes(*roles : Role) : Array({Skinparam, String?})
+    # source order, with the stereotype it is qualified by. With `before`,
+    # only those ahead of the element at that index.
+    private def writes(*roles : Role, before : Int32? = nil) : Array({Skinparam, String?})
       found = [] of {Skinparam, String?}
-      @diagram.elements.each do |el|
+      @diagram.elements.each_with_index do |el, i|
+        break if before && i >= before
         next unless el.is_a?(Skinparam)
         k = el.normalized_key
         stereo = nil
@@ -345,8 +347,8 @@ module PlantUML::Render
     # stereotype line's colour (`STEREO_FONT`) is the last of its own keys
     # and the name's (`defaultFontColor` or `participantFontColor` written
     # after `participantStereotypeFontColor` wins, measured the same day).
-    def raw(element : String, prop : Symbol, stereotype : String? = nil) : Skinparam?
-      w = prop == STEREO_FONT ? writes({element, FONT}, {element, STEREO_FONT}) : writes({element, prop})
+    def raw(element : String, prop : Symbol, stereotype : String? = nil, before : Int32? = nil) : Skinparam?
+      w = prop == STEREO_FONT ? writes({element, FONT}, {element, STEREO_FONT}, before: before) : writes({element, prop}, before: before)
       if stereotype
         Skin.labels(stereotype).each do |s|
           w.reverse_each { |el, st| return el if st && st == s }
@@ -368,8 +370,10 @@ module PlantUML::Render
     end
 
     # A colour role, through `monochrome`: the hex (or `none`) to draw.
-    def colour(element : String, prop : Symbol, stereotype : String? = nil) : String?
-      v = if el = raw(element, prop, stereotype)
+    # With `before`, the colour as written ahead of the element at that
+    # index, for a key 1.2026.8 applies from its line onward.
+    def colour(element : String, prop : Symbol, stereotype : String? = nil, before : Int32? = nil) : String?
+      v = if el = raw(element, prop, stereotype, before)
             Colour.parse(el.value, "skinparam #{el.key}", el.line_number)
           elsif default = DEFAULTS[{element, prop}]?
             default
@@ -379,8 +383,8 @@ module PlantUML::Render
       v && mono(v)
     end
 
-    def colour!(element : String, prop : Symbol, stereotype : String? = nil) : String
-      colour(element, prop, stereotype) || raise "no default #{element} #{prop}"
+    def colour!(element : String, prop : Symbol, stereotype : String? = nil, before : Int32? = nil) : String
+      colour(element, prop, stereotype, before) || raise "no default #{element} #{prop}"
     end
 
     # A number role (a stroke width, a corner): the value written, or the

@@ -1,0 +1,8 @@
+@startuml
+[-> A : found
+skinparam arrowColor red
+A ->] : lost
+[o-> A
+A -> B ++ : call
+A <-- B : ret
+@enduml

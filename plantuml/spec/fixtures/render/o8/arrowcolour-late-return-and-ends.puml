@@ -1,0 +1,8 @@
+@startuml
+A -> B ++ : one
+skinparam sequenceArrowColor red
+return r
+A ->x B : lost
+A ->o B
+A <-> B : both
+@enduml

@@ -1,0 +1,7 @@
+@startuml
+skinparam arrowColor blue
+A -> B : one
+skinparam arrowColor red
+A -> B : two
+B --> A : back
+@enduml

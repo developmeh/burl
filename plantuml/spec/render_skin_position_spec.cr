@@ -54,7 +54,9 @@ describe "a skinparam written after an element it would reach" do
     {"A -> B : x\nskinparam participantFontSize 20\nA -> C : y", "participantFontSize", "participant", "size"},
     {"A -> B : x\nhnote over A : h\nskinparam hnoteBorderColor #EE0001\nhnote over B : i", "hnoteBorderColor", "hnote", "colour"},
     {"A -> B : x\nrnote over A : r\nskinparam noteFontColor #EE0001\nnote over B : n", "noteFontColor", "rnote", "colour"},
-    {"A -> B : x\nskinparam arrowColor #EE0001\nB -> A : y", "arrowColor", "message", "colour"},
+    # A late `arrowColor` is drawn by position since lane-puml-c4rel
+    # (render_arrow_colour_position_spec.cr, 08 T200); its font colour is not.
+    {"A -> B : x\nskinparam arrowFontColor #EE0001\nB -> A : y", "arrowFontColor", "message", "colour"},
     {"A -> B : x\nskinparam sequenceArrowThickness 3\nB -> A : y", "sequenceArrowThickness", "message", "draw"},
     {"group g\nA -> B : x\nend\nskinparam sequenceGroupBodyBackgroundColor #EE0001", "sequenceGroupBodyBackgroundColor", "group", "colour"},
     {"A -> B : x\n== d ==\nskinparam sequenceDividerBorderColor #EE0001", "sequenceDividerBorderColor", "divider", "colour"},

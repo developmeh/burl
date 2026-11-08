@@ -1,0 +1,16 @@
+@startuml
+skinparam arrowColor red
+skinparam arrowThickness 2
+A ->o B : circle
+A ->x B : cross
+A -> A : self
+A ->x A : selfx
+[o-> A : found
+A ->] : lost
+A -> B ++ : call
+return r
+A ->> B : async
+A --> B : dotted
+skinparam arrowColor blue
+A -> B : last
+@enduml
