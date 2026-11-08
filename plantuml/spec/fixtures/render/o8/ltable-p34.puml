@@ -1,0 +1,3 @@
+@startuml
+a -> b : x\n| <U+2500> | b |
+@enduml

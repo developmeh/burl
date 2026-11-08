@@ -27,8 +27,8 @@ end
 # reads this ref; `OracleGeometry` leaves it to F2.
 LayoutGeometry.ref("label") do |g, r|
   msg = g.diagram.messages[r.n.not_nil! - 1]? || raise GeometrySteps::Failure.new("no message #{r.n}")
-  runs = g.layout.messages.find(&.message.same?(msg)).try(&.labels) ||
-         g.layout.self_messages.find(&.message.same?(msg)).try(&.labels) ||
+  runs = g.layout.messages.find(&.message.same?(msg)).try(&.texts) ||
+         g.layout.self_messages.find(&.message.same?(msg)).try(&.texts) ||
          raise GeometrySteps::Failure.new("message #{r.n} is not laid out")
   raise GeometrySteps::Failure.new("message #{r.n} has no label") if runs.empty?
   m = g.layout.context.measure

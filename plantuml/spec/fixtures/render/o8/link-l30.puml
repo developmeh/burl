@@ -1,0 +1,5 @@
+@startuml
+skinparam hyperlinkColor red
+skinparam hyperlinkUnderline false
+a -> b : [[https://example.com Uses]]
+@enduml

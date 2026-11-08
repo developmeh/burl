@@ -1,0 +1,3 @@
+@startuml
+a -> b : go [[https://example.com Uses]] now
+@enduml

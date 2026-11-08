@@ -143,7 +143,21 @@ module PlantUML::Render
       marks(l, m.marks, ap)
       l << DL::Line.new(*m.line, m.dotted? ? ap.dotted : ap.shaft)
       m.label_box.try { |b| label_box(l, b) }
-      m.labels.each { |label| text(l, label, fill: p.arrow_font(tag)) }
+      m.labels.each { |label| label(l, label, p.arrow_font(tag), p) }
+    end
+
+    # A message label's run in `fill`, or a link's in `hyperlinkColor`,
+    # underlined unless `hyperlinkUnderline false` (11 T22). Neither
+    # `arrowFontColor` nor a `<u>` around the link reaches it: under
+    # `hyperlinkUnderline false`, `<u>[[…]]</u>` draws no underline
+    # (1.2026.8, 2026-11-08).
+    #
+    # A rule of the label's table is drawn in the label's colour, 1 wide
+    # (11 S23).
+    def self.label(l : Prims, t : TextRun | LabelRule, fill : DL::Colour, p : Paints) : Nil
+      return l << DL::Line.new(t.x1, t.y1, t.x2, t.y2, DL::Paint.new(stroke: DL::Stroke.new(fill, 1.0))) if t.is_a?(LabelRule)
+      return text(l, t, fill: fill) unless link = t.link
+      text(l, t.copy_with(underline: false), fill: p.hyperlink, decoration: p.hyperlink_underline, link: {link.href, link.title})
     end
 
     # What A5a draws at an arrow's ends, in order.
@@ -173,14 +187,16 @@ module PlantUML::Render
     # An OpenIconic icon in the run is still drawn, with fill="none": the jar
     # keeps its `<path>`, same points, and changes only the fill (measured
     # the same day on `<&star>` in a message label and a note).
-    def self.text(l : Prims, t : TextRun, bold : Bool = t.bold, *, fill : DL::Colour | String = "#000000", decoration : String? = nil) : Nil
+    def self.text(l : Prims, t : TextRun, bold : Bool = t.bold, *, fill : DL::Colour | String = "#000000", decoration : String? = nil,
+                  link : {String, String}? = nil) : Nil
       if name = t.icon
         l << OpenIconic.prim(name, t.x, t.y, t.size, fill)
         return
       end
       return if DL::Colour.from(fill).none?
       decoration ||= "underline" if t.underline
-      l << DL::Text.new(t.text, t.x, t.y, t.size, t.width, weight: bold ? 700 : nil, style: t.italic ? "italic" : nil, decoration: decoration, fill: fill)
+      l << DL::Text.new(t.text, t.x, t.y, t.size, t.width, weight: bold ? 700 : nil, style: t.italic ? "italic" : nil, decoration: decoration, fill: fill,
+        link: link)
     end
 
     def self.bold(l : Prims, t : TextRun, *, fill : DL::Colour | String = "#000000") : Nil

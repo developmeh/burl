@@ -1,0 +1,4 @@
+@startuml
+skinparam maxMessageSize 60
+a -> b : <size:9>go [[https://example.com Uses Many]]</size>
+@enduml

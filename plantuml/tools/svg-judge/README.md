@@ -13,6 +13,18 @@ shard's page as a multiset of primitives, plus the integer canvas size.
   in every recorded use. It is spelled for its side so that a symmetric
   comparison (oracle against oracle, shard against shard) cannot turn it on
   by accident. Build: `crystal build --release -o svgcmp svgcmp.cr`.
+  A `<text>` is compared by its characters, place and paint, and by its
+  font-weight, font-style and text-decoration. Its font-size, font-family
+  and textLength are not compared. An `<a>` is compared by its href,
+  xlink:href, title, xlink:title, target, xlink:type, xlink:actuate and
+  xlink:show, and so is everything drawn inside it; `--dedupe-oracle`
+  never collapses one. A tag's attributes are read to the first `>`
+  outside quotes, since 1.2026.8 writes a `>` raw inside an attribute.
+  Before 2026-11-08 svgcmp saw none of these: a missing link, underline
+  or bold read EQ.
+- `controls/run_controls.sh [SVGCMP]`: runs svgcmp over every pair in
+  `controls/cases.tsv`, each naming the verdict it must give. The check
+  `plantumlChecks.plantuml-svgcmp-controls` runs it on the flake's svgcmp.
 - `oracle_frames.py --oracle-side <in.svg> <out.svg>`: undoubles
   1.2026.8's group frames **as a multiset**. 1.2026.8 draws each frame
   before the first `<g><title>` and again after the lifelines; a

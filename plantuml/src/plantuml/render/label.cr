@@ -31,8 +31,12 @@ module PlantUML::Render
     # wrapped line, or a run of one creole style (formal-spec 11).
     getter lines : Array(Array(Creole::Piece))
     getter number : Creole::Piece?
+    # A table written in the label (`LabelTable`), drawn before the line
+    # `table_at` of `lines` (11 S23).
+    getter table : LabelTable?
+    getter table_at : Int32
 
-    def initialize(@lines, @number)
+    def initialize(@lines, @number, @table = nil, @table_at = 0)
     end
 
     # `skinparam SequenceMessagePadding N` or `SequenceMessageMargin N` (07,
@@ -100,18 +104,13 @@ module PlantUML::Render
       end
       raw = text ? text.split("\\n") : [""]
       base = size(ctx)
+      table, table_at = table(raw, number, base, ctx, line)
       wrap = wrap_width(ctx, line)
-      lines = raw.flat_map do |l|
-        # A `<U+…>` is drawn as its character, so a line holding one is cut
-        # as creole is, never as the written text (11 S19).
-        if wrap && (Creole.markup?(l) || l.matches?(Creole::UNICODE_IN))
-          wrapped_creole(l, wrap, base, ctx, line)
-        elsif wrap
-          wrapped(l, wrap, ctx, line).map { |ws| ws.map { |w| Creole::Piece.new(w, size: base) } }
-        else
-          [l.empty? ? [Creole::Piece.new(NBSP, size: base)] : Creole.pieces(l, base, "label", line, icons: true, underline: true, tilde: true, stars: true, unicode: true)]
-        end
-      end
+      # The lines drawn above a table, and below it: a line cut by a wrap
+      # width is several (`pc06`).
+      read = ->(ls : Array(String)) { ls.flat_map { |l| line_pieces(l, wrap, base, ctx, line) } }
+      above = table_at ? read.call(raw[0...table_at]) : [] of Array(Creole::Piece)
+      lines = above + read.call(table_at ? raw[table_at..].reject { |l| LabelTable.row?(l) } : raw)
       # A number is centred on lines of one height; on lines of mixed sizes
       # where it goes is unmeasured.
       if number && lines.any?(&.any?(&.size.!=(base)))
@@ -123,7 +122,34 @@ module PlantUML::Render
       if number && lines.any? { |l| Creole.text_less?(l) }
         raise Refused.new("an OpenIconic icon alone on a line of a numbered label", line)
       end
-      new(lines, number)
+      new(lines, number, table, above.size)
+    end
+
+    # One line of a label as the lines it draws: itself, or under a wrap
+    # width the lines it is cut into.
+    private def self.line_pieces(l : String, wrap : Float64?, base : Float64, ctx : Context, line : Int32) : Array(Array(Creole::Piece))
+      # A `<U+…>` is drawn as its character, and a `[[…]]` as its link's
+      # label, so a line holding either is cut as creole is, never as the
+      # written text (11 S19, T22).
+      if wrap && (Creole.markup?(l) || l.matches?(Creole::UNICODE_IN) || l.includes?("[["))
+        wrapped_creole(l, wrap, base, ctx, line)
+      elsif wrap
+        wrapped(l, wrap, ctx, line).map { |ws| ws.map { |w| Creole::Piece.new(w, size: base) } }
+      else
+        [l.empty? ? [Creole::Piece.new(NBSP, size: base)] : Creole.pieces(l, base, "label", line, icons: true, underline: true, tilde: true, stars: true, unicode: true, links: true)]
+      end
+    end
+
+    # The label's table and the line it stands before, or nil when no line
+    # is a table's row. Its rows are consecutive; a table beside a number
+    # or under padding is unmeasured.
+    private def self.table(raw : Array(String), number : Creole::Piece?, base : Float64, ctx : Context, line : Int32) : {LabelTable?, Int32?}
+      first = raw.index { |l| LabelTable.row?(l) } || return {nil, nil}
+      last = raw.rindex { |l| LabelTable.row?(l) }.as(Int32)
+      raise Refused.new("two tables in a label", line) unless raw[first..last].all? { |l| LabelTable.row?(l) }
+      raise Refused.new("a table in a numbered label", line) if number
+      raise Refused.new("a table in a padded label", line) unless padding(ctx)[0] == 0.0 && TextPadding.of(ctx.diagram) == 0.0
+      {LabelTable.of(raw[first..last], base, ctx.measure, line), first}
     end
 
     # The wrap width, from the first of these set (07, T2-T4; measured
@@ -179,7 +205,7 @@ module PlantUML::Render
         raise Refused.new("a wrapped label with a blank other than a space", at)
       end
       raise Refused.new("CJK in a wrapped label with creole", at) if text.matches?(CJK)
-      pieces = Creole.pieces(text, base, "label", at, icons: true, underline: true, tilde: true, stars: true, unicode: true)
+      pieces = Creole.pieces(text, base, "label", at, icons: true, underline: true, tilde: true, stars: true, unicode: true, links: true)
       cut = pieces.flat_map { |p| p.text.scan(/ +|[^ ]+/).map { |s| p.copy_with(text: s[0]) } }
       blank = ->(p : Creole::Piece) { p.text.starts_with?(' ') }
       # Spaces meeting across runs (`**a ** b`) are two texts, and a run's
@@ -209,7 +235,8 @@ module PlantUML::Render
     end
 
     def height(ctx : Context) : Float64
-      @lines.sum { |l| ascent(ctx, l) + descent(ctx, l) } + 2 * MessageLabel.padding(ctx)[0] + 2 * text_pad(ctx)
+      @lines.sum { |l| ascent(ctx, l) + descent(ctx, l) } + (@table.try(&.height(ctx.measure)) || 0.0) +
+        2 * MessageLabel.padding(ctx)[0] + 2 * text_pad(ctx)
     end
 
     # A line's largest ascent and descent, over its pieces' sizes (11 S5).
@@ -237,7 +264,12 @@ module PlantUML::Render
     end
 
     def width(ctx : Context) : Float64
-      number_width(ctx) + (@lines.max_of? { |l| line_width(ctx, l) } || 0.0) + 2 * MessageLabel.padding(ctx)[0] + 2 * text_pad(ctx)
+      number_width(ctx) + block(ctx) + 2 * MessageLabel.padding(ctx)[0] + 2 * text_pad(ctx)
+    end
+
+    # The widest line, or the table when it is wider.
+    private def block(ctx : Context) : Float64
+      {@lines.max_of? { |l| line_width(ctx, l) } || 0.0, @table.try(&.width) || 0.0}.max
     end
 
     # The texts, the number first, for a label whose left edge is `x`
@@ -251,11 +283,11 @@ module PlantUML::Render
     # (S5); a run smaller than its line sits with its descent on the
     # line's (S6); and each run starts where the last one's whole width
     # ended, its own blanks included (S4).
-    def runs(ctx : Context, x : Float64, top : Float64, align : String = "left") : Array(TextRun)
+    def runs(ctx : Context, x : Float64, top : Float64, align : String = "left") : Array(TextRun | LabelRule)
       m = ctx.measure
       pad = MessageLabel.padding(ctx)[0] + text_pad(ctx)
       x, top = x + pad, top + pad
-      runs = [] of TextRun
+      runs = [] of TextRun | LabelRule
       if n = @number
         # Lines of one size (`MessageLabel.of` refuses others): centred.
         lh = m.line_height(MessageLabel.size(ctx))
@@ -264,16 +296,26 @@ module PlantUML::Render
         runs << TextRun.new(drawn, x + dx, first + (@lines.size - 1) * lh / 2, MessageLabel.width_of(ctx, n.copy_with(text: drawn)), n.size, bold: n.bold)
       end
       lx = x + number_width(ctx)
-      block = @lines.max_of? { |l| line_width(ctx, l) } || 0.0
+      block = block(ctx)
       baseline = top
       below = 0.0
-      @lines.each do |pieces|
+      shift = ->(w : Float64) { lx + (align == "right" ? block - w : align == "center" ? (block - w) / 2 : 0.0) }
+      # A table stands on the bottom of the line above it, and the next
+      # line on its own bottom (11 S23).
+      table = -> {
+        @table.try do |t|
+          runs.concat(t.drawn(shift.call(t.width), baseline + below, m))
+          baseline, below = baseline + below + t.height(m), 0.0
+        end
+      }
+      @lines.each_with_index do |pieces, i|
+        table.call if i == @table_at
         baseline += below + ascent(ctx, pieces)
         below = descent(ctx, pieces)
-        slack = block - line_width(ctx, pieces)
-        tx = lx + (align == "right" ? slack : align == "center" ? slack / 2 : 0.0)
+        tx = shift.call(line_width(ctx, pieces))
         runs.concat(Creole.runs(pieces, tx, baseline, below, m))
       end
+      table.call if @table_at >= @lines.size
       runs
     end
   end

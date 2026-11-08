@@ -33,6 +33,9 @@ module PlantUML::Render
       "noteshadowing"   => ALL,
       "shadowing"       => ALL,
       "defaultfontsize" => ALL,
+      # A link's own keys reach only a label's link (11 S22).
+      "hyperlinkcolor"     => %w(link),
+      "hyperlinkunderline" => %w(link),
     }
 
     def self.parse(text : String) : Hash(String, String)
@@ -105,6 +108,7 @@ module PlantUML::Render
       when "hnote"      then el.is_a?(Note) && el.shape.hexagon?
       when "rnote"      then el.is_a?(Note) && el.shape.rectangle?
       when "arrow"      then el.is_a?(Message) || el.is_a?(Return)
+      when "link"       then el.is_a?(Message | Return) && !!el.label.try(&.includes?("[["))
       when "group"      then el.is_a?(GroupStart)
       when "divider"    then el.is_a?(Divider)
       when "reference"  then el.is_a?(Ref)

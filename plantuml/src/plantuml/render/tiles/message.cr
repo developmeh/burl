@@ -175,7 +175,7 @@ module PlantUML::Render
       n = @message.arrow.inclination
       drops = n == 0 ? {0.0, 0.0} : ArrowEnds.drops(d1, d2, n)
       shaft, marks = ArrowEnds.between(x0, x1 - x0, y, d1, d2, MessageTile.strict?(ctx), drops, turn)
-      MessageDraw.new(@message, index, y, shaft, marks, @message.arrow.style.dotted?, [] of TextRun, nil, MessageTile.line(shaft, x0, x1, y, drops), y + drops[1])
+      MessageDraw.new(@message, index, y, shaft, marks, @message.arrow.style.dotted?, [] of TextRun | LabelRule, nil, MessageTile.line(shaft, x0, x1, y, drops), y + drops[1])
     end
 
     # A5e: the lowest body y the extra arrows draw at, as 1.2026.8's
@@ -251,8 +251,8 @@ module PlantUML::Render
     #   explicit right or center aligns the lines too (burl-ff S2-2,
     #   measured 2026-10-05: `direction`, `C -> A : two\nlonger line`,
     #   `two` at 38.473 with the block's left edge, not right-aligned).
-    private def label_runs(ctx : Context, top : Float64, ends : {Float64, Float64}, dir : Symbol) : {Array(TextRun), Rect?}
-      return {[] of TextRun, nil} unless l = label(ctx)
+    private def label_runs(ctx : Context, top : Float64, ends : {Float64, Float64}, dir : Symbol) : {Array(TextRun | LabelRule), Rect?}
+      return {[] of TextRun | LabelRule, nil} unless l = label(ctx)
       x1, x2 = ends.min, ends.max
       lw = l.width(ctx)
       x = case align(ctx, dir)
@@ -318,7 +318,10 @@ module PlantUML::Render
       # Each `\n` line on its own, so `//` either side of one is not a pair:
       # the subset of formal-spec 11 is drawn, and the rest is refused by
       # the names `Creole.pieces` gives it.
-      label.split("\\n").each { |l| Creole.pieces(l, MessageLabel::SIZE, "label", line, icons: true, underline: true, tilde: true, stars: true, unicode: true) }
+      label.split("\\n").each do |l|
+        next LabelTable.cells(l, MessageLabel::SIZE, line) if LabelTable.row?(l)
+        Creole.pieces(l, MessageLabel::SIZE, "label", line, icons: true, underline: true, tilde: true, stars: true, unicode: true, links: true)
+      end
       raise Refused.new("creole strike-through, a heading or a separator in a label", line) if DiagramChecks.creole_marks?(label, DiagramChecks::LineMarks::Block)
     end
   end
@@ -334,7 +337,7 @@ module PlantUML::Render
     # What is drawn at the ends, in the oracle's order (A5a).
     getter marks : Array(Mark)
     getter? dotted : Bool
-    getter labels : Array(TextRun)
+    getter labels : Array(TextRun | LabelRule)
     # The invisible rect a padded label draws (`MessageLabel#box`).
     getter label_box : Rect?
     # The shaft as drawn, {x1, y1, x2, y2}: level at `y` along `shaft`,
@@ -348,6 +351,11 @@ module PlantUML::Render
                    line : {Float64, Float64, Float64, Float64}? = nil, step_y : Float64? = nil)
       @line = line || {@shaft[0], @y, @shaft[1], @y}
       @step_y = step_y || @y
+    end
+
+    # The label's texts, without its table's rules (11 S23).
+    def texts : Array(TextRun)
+      @labels.compact_map(&.as?(TextRun))
     end
 
     # The receiver's filled head's points, tip second, if it has one.

@@ -1,0 +1,4 @@
+@startuml
+skinparam defaultFontSize 12
+a -> b : **[[https://example.com Uses]]**\n|= Key |= Value |\n| a | b |
+@enduml

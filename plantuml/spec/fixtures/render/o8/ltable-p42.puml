@@ -1,0 +1,3 @@
+@startuml
+a -> b : x\n|= [[https://e.com k]] |= v |\n| a | b |
+@enduml

@@ -15,9 +15,33 @@ module PlantUML::Render
     # sprite (its stdlib name, once `pieces` has read it), whose `text` is
     # then the markup that named it. A `colour` is a `<color:…>` run's, as
     # `Colour.parse?` writes it; nil draws in the place's own colour. A
-    # sprite's `scale` is its `<$name,scale=N>` (11 S20), 1 when bare.
+    # sprite's `scale` is its `<$name,scale=N>` (11 S20), 1 when bare. A
+    # `link` is a `[[…]]` link's, whose label the piece's `text` is (11 T22).
     record Piece, text : String, bold : Bool = false, italic : Bool = false, size : Float64 = 13.0, icon : String? = nil,
-      underline : Bool = false, sprite : String? = nil, colour : String? = nil, scale : Float64 = 1.0
+      underline : Bool = false, sprite : String? = nil, colour : String? = nil, scale : Float64 = 1.0, link : Link? = nil
+
+    # A link's target and its tooltip, as 1.2026.8 writes them in `href`
+    # and `title` (`Url`): the tooltip is the target when none is given.
+    record Link, href : String, title : String
+
+    # `UrlBuilder`'s five forms at 149874a (url/UrlBuilder.java:52-82), its
+    # `%s` and `%g` as `Pattern2` writes them (regex/Pattern2.java:57-59),
+    # Java's `\s` spelled out. `LINK` is `CommandCreoleUrl`'s pattern, the
+    # five in one, anchored where a `[[` starts (CommandCreoleUrl.java:56).
+    private SP        = " \\t\\n\\x0B\\f\\r\\x{00A0}"
+    private GQ        = "\"\\x{201C}\\x{201D}\\x{E121}"
+    private URL_START = "\\[\\[[#{SP}]*"
+    private URL_END   = "[#{SP}]*\\]\\]"
+    private URL_TIP   = "(?:[#{SP}]*\\{([^{}]*)\\})?"
+    private URL_LABEL = "(?:[#{SP}]([^#{SP}\\{\\}\\[\\]][^\\[\\]]*))?"
+    private URL_FORMS = {
+      "[#{GQ}]([^#{GQ}]+)[#{GQ}]" + URL_TIP + URL_LABEL,
+      "\\{(.*)\\}",
+      "\\{([^{}]*)\\}[#{SP}]*([^\\[#{SP}\\{\\}\\[\\]][^\\[\\]]*)",
+      "([^ \\t\\n\\x0B\\f\\r#{GQ}{}\\[\\]]+?)[#{SP}]*\\{(.+)\\}",
+      "([^#{SP}#{GQ}\\[\\]]+?)" + URL_TIP + URL_LABEL,
+    }.map { |f| Regex.new("\\A#{URL_START}#{f}#{URL_END}\\z") }
+    LINK = Regex.new("\\A(?:" + URL_FORMS.join('|') { |r| r.source[2..-3] } + ")")
 
     # A `~` that 1.2026.8 draws as written: before a letter, a digit, a
     # blank, another `~` or a `|`, or last (`~a`, `~1`, `x ~ a`, `~~`, `~|`,
@@ -95,12 +119,15 @@ module PlantUML::Render
     # `colours` reads `<color:X>…</color>` as a run in colour X (11 S18;
     # 1.2026.8, 2026-11-08, in a legend table's cell), and one that passes
     # `unicode` reads `<U+XXXX>` as its character, inside the run it sits
-    # in (11 S19; in a label of each kind and a legend table's cell).
+    # in (11 S19; in a label of each kind and a legend table's cell). One
+    # that passes `links` reads a `[[…]]` link as a run of its own, its label
+    # in the face around it (11 T22; `link_label`).
     def self.pieces(line : String, size : Float64, place : String, at : Int32, headings : Bool = false, bold : Bool = false, icons : Bool = false,
                     underline : Bool = false, tilde : Bool = false, stars : Bool = false, colours : Bool = false, unicode : Bool = false,
-                    sprites : Hash(String, String)? = nil, scaled : Bool = false,
+                    sprites : Hash(String, String)? = nil, scaled : Bool = false, links : Bool = false,
                     escape : String -> Bool = ->(t : String) { DiagramChecks.creole?(t.gsub(LONE_BRACKET, "")) }) : Array(Piece)
       raise Refused.new("a creole bullet in a #{place}", at) if BULLET.matches?(line) || BULLET_HEADER.matches?(line)
+      link_line(line, place, at) if links
       raise Refused.new("an empty <u></u> in a #{place}", at) if underline && line.matches?(EMPTY_UNDERLINE)
       # Whether each `~` is literal is read off the whole line, before the
       # runs are cut: `~**b**` escapes the bold, and the `~` would end a
@@ -134,7 +161,7 @@ module PlantUML::Render
       # two runs, not merged (`x**a****b**` draws `a` and `b`; burl-ff's
       # p6, 1.2026.8, 2026-10-16).
       acc = [] of Piece
-      read(text, bold, italic, false, base, underline, acc, colours, nil, unicode)
+      read(text, bold, italic, false, base, underline, acc, colours, nil, unicode, links)
       # An icon with a colour or a scale, or in any place but a label or a
       # note, is unmeasured. An unknown name draws nothing and takes no
       # room, and the jar's names are case-sensitive: `<&Star>` is unknown
@@ -159,17 +186,70 @@ module PlantUML::Render
         raise Refused.new("a combining mark in a #{place} with creole", at)
       end
       acc.map! { |p| p.colour.try { |c| p.copy_with(colour: Colour.parse(c, "a creole colour", at)) } || p }
-      acc.each do |p|
-        raise Refused.new("creole bold italic in a #{place}", at) if p.bold && p.italic
-        next if p.icon || p.sprite
-        left = literal_tildes ? p.text.delete('~') : p.text
-        raise Refused.new("creole or an escape in a #{place}", at) if escape.call(stars ? left.delete('*') : left)
-        # `%autonumber%` is replaced by the number (`two [%autonumber%]`
-        # under `autonumber 7` draws `two [7]`; corpus c0616, 1.2026.8),
-        # where `%date%` and `%foo%` draw as written (2026-10-16).
-        raise Refused.new("%autonumber% in a #{place}", at) if p.text.matches?(PERCENT_NAME)
-      end
+      acc.each { |p| check_run(p, place, at, literal_tildes, stars, escape) }
       acc
+    end
+
+    # What a run of `pieces` still refuses once it is read: bold italic,
+    # what is left that `escape` calls markup, and `%autonumber%`. A link's
+    # label has its own rule (`link_label`).
+    private def self.check_run(p : Piece, place : String, at : Int32, literal_tildes : Bool, stars : Bool, escape : String -> Bool) : Nil
+      raise Refused.new("creole bold italic in a #{place}", at) if p.bold && p.italic
+      return if p.icon || p.sprite
+      return link_label(p, place, at) if p.link
+      left = literal_tildes ? p.text.delete('~') : p.text
+      raise Refused.new("creole or an escape in a #{place}", at) if escape.call(stars ? left.delete('*') : left)
+      # `%autonumber%` is replaced by the number (`two [%autonumber%]`
+      # under `autonumber 7` draws `two [7]`; corpus c0616, 1.2026.8),
+      # where `%date%` and `%foo%` draw as written (2026-10-16).
+      raise Refused.new("%autonumber% in a #{place}", at) if p.text.matches?(PERCENT_NAME)
+    end
+
+    # 1.2026.8 pairs a `<<` with a later `>>` across a whole line of a
+    # label, through a link's fields and from one link to the next, and
+    # draws the pair as `«…»` (`[[U{a<<b} c>>]]` has the title `a«b` and
+    # the label `c»`; burl-support-3's x01, x25). A table's row is one
+    # line, its cells included (t04), and the pair stops at the line's end
+    # (t11). A line holding a `[[` and a pair is refused.
+    def self.link_line(line : String, place : String, at : Int32) : Nil
+      return unless line.includes?("[[") && line.matches?(/<<.*>>/)
+      raise Refused.new("a paired <<…>> on a line with a link in a #{place}", at)
+    end
+
+    # Which link labels are drawn. 1.2026.8 draws a link's label as written,
+    # not read as creole (`**b**` draws `**b**`), apart from an icon, a
+    # sprite, an image or an emoji in it (`AtomTextUtils.createUrl`); the
+    # target when there is no label (`[[https://a.org]]`). Drawn: a label
+    # of letters, digits, blanks and the punctuation measured, and the
+    # target drawn as its own label (1.2026.8, 2026-11-08, in a label of
+    # each message kind). The rest is unmeasured, and refused: a label with
+    # nothing to draw (`[[{tip}]]`), and one holding a `<`, a `&`, a `~`, a
+    # `\` or a tab. A target or a tooltip is drawn as written, a `<` or a
+    # `>` in it included, but for what 1.2026.8 rewrites, which is refused
+    # (burl-support-2's and burl-support-3's break passes, 2026-11-08): a
+    # `<<` paired with a `>>` on the line (`link_line`); an uppercase
+    # `<U+XXXX>`, as its character, in the title and in a target drawn as
+    # the label, but not in the href (`e20` draws); and a decimal `&#NN;`,
+    # leading zeros included, in a target drawn as the label (`&#65;` as
+    # `A`). A hex or a named entity draws as written (`&#x41;`, `&amp;`).
+    private def self.link_label(p : Piece, place : String, at : Int32) : Nil
+      link = p.link.as(Link)
+      raise Refused.new("a link with no label in a #{place}", at) if p.text.empty?
+      # 1.2026.8 numbers a link's `%autonumber%`, in its label, its target
+      # and its tooltip, and only in that case: `%AUTONUMBER%` is text
+      # (burl-support-3, 2026-11-08).
+      if {p.text, link.href, link.title}.any?(&.includes?("%autonumber%"))
+        raise Refused.new("%autonumber% in a link in a #{place}", at)
+      end
+      drawn = p.text == link.href
+      if link.title.matches?(/<U\+[0-9A-Fa-f]+>/) || (drawn && p.text.matches?(/<U\+[0-9A-Fa-f]+>/))
+        raise Refused.new("a <U+…> in a link's title or drawn target in a #{place}", at)
+      end
+      if drawn && p.text.matches?(/&#[0-9]+;/)
+        raise Refused.new("a decimal &#…; in a link's drawn target in a #{place}", at)
+      end
+      return if drawn
+      raise Refused.new("creole or an escape in a link's label in a #{place}", at) if p.text.matches?(/[<&~\\\t]/)
     end
 
     # A line's sprites, each read as the stdlib sprite its name declares. A
@@ -297,7 +377,7 @@ module PlantUML::Render
         end
         drawn, dx = trimmed(m, p)
         run = TextRun.new(drawn, x + dx, baseline + below - m.depth(p.size), width(m, p.copy_with(text: drawn)), p.size, bold: p.bold, italic: p.italic,
-          underline: p.underline, fill: p.colour)
+          underline: p.underline, fill: p.colour, link: p.link)
         x += width(m, p)
         run
       end
@@ -330,11 +410,12 @@ module PlantUML::Render
     # `<u>` is read only with `reads_u`, after italic and before size, as
     # the builder registers it (`CommandCreoleBuilder.java:80-89` at
     # 149874a), `<color:…>` only with `reads_c`, after size, and `<U+…>`
-    # only with `reads_x`: no two of them open at one place, so the order
-    # decides nothing between them. `<U+…>`'s character joins the plain
-    # text, so it is never read as markup itself.
+    # only with `reads_x`, and a `[[…]]` link only with `reads_l`: no two of
+    # them open at one place, so the order decides nothing between them
+    # (`[[` is `CommandCreoleUrl`'s starter alone). `<U+…>`'s character
+    # joins the plain text, so it is never read as markup itself.
     private def self.read(s : String, bold : Bool, italic : Bool, under : Bool, size : Float64, reads_u : Bool, acc : Array(Piece),
-                          reads_c : Bool = false, colour : String? = nil, reads_x : Bool = false) : Nil
+                          reads_c : Bool = false, colour : String? = nil, reads_x : Bool = false, reads_l : Bool = false) : Nil
       plain = String::Builder.new
       flush = -> {
         t = plain.to_s
@@ -345,24 +426,28 @@ module PlantUML::Render
       while i < s.size
         if b = pair(s, i, "**") || tag(s, i, "b")
           flush.call
-          read(b[0], true, italic, under, size, reads_u, acc, reads_c, colour, reads_x)
+          read(b[0], true, italic, under, size, reads_u, acc, reads_c, colour, reads_x, reads_l)
           i += b[1]
         elsif it = pair(s, i, "//") || tag(s, i, "i")
           flush.call
-          read(it[0], bold, true, under, size, reads_u, acc, reads_c, colour, reads_x)
+          read(it[0], bold, true, under, size, reads_u, acc, reads_c, colour, reads_x, reads_l)
           i += it[1]
         elsif reads_u && (u = tag(s, i, "u"))
           flush.call
-          read(u[0], bold, italic, true, size, reads_u, acc, reads_c, colour, reads_x)
+          read(u[0], bold, italic, true, size, reads_u, acc, reads_c, colour, reads_x, reads_l)
           i += u[1]
         elsif sz = sized(s, i)
           flush.call
-          read(sz[0], bold, italic, under, sz[2], reads_u, acc, reads_c, colour, reads_x)
+          read(sz[0], bold, italic, under, sz[2], reads_u, acc, reads_c, colour, reads_x, reads_l)
           i += sz[1]
         elsif reads_c && (c = coloured(s, i))
           flush.call
-          read(c[0], bold, italic, under, size, reads_u, acc, reads_c, c[2], reads_x)
+          read(c[0], bold, italic, under, size, reads_u, acc, reads_c, c[2], reads_x, reads_l)
           i += c[1]
+        elsif reads_l && (l = url(s, i))
+          flush.call
+          acc << Piece.new(l[0], bold, italic, size, underline: under, link: l[1])
+          i += l[2]
         elsif reads_x && (x = UNICODE.match(s[i..]))
           plain << x[1].to_i(16).chr
           i += x[0].size
@@ -426,6 +511,30 @@ module PlantUML::Render
       to = m[1].to_f
       close = s.downcase.index("</size>", start)
       close ? {s[start...close], close + 7 - i, to} : {s[start..], s.size - i, to}
+    end
+
+    # A `[[…]]` link at `i`: its label, its link and the length consumed,
+    # or nil when no form matches and the text is read as written
+    # (`[[https://a.org  Uses]]`, two blanks, draws as written; 1.2026.8,
+    # 2026-11-08). `UrlBuilder.getUrl` tries the forms in order, each on
+    # the whole link (`UrlMode.STRICT`), and `Url`'s constructor makes the
+    # tooltip the target, and the label the target, when either is missing
+    # (url/Url.java:50-66). The label is not read as creole
+    # (`AtomTextUtils.createUrl`). A target is prefixed by `topurl`, a
+    # skinparam refused here, so it is written as given.
+    private def self.url(s : String, i : Int32) : {String, Link, Int32}?
+      return nil unless s[i..].starts_with?("[[")
+      whole = LINK.match(s[i..]).try(&.[0]) || return nil
+      URL_FORMS.each_with_index do |form, k|
+        next unless m = form.match(whole)
+        href, tip, label = case k
+                           when 1 then {"", m[1], nil}
+                           when 2 then {"", m[1], m[2]}
+                           else        {m[1], m[2]?, m[3]?}
+                           end
+        return {label.presence || href, Link.new(href, tip || href), whole.size}
+      end
+      nil
     end
   end
 end

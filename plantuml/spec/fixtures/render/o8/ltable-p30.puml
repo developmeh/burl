@@ -1,0 +1,4 @@
+@startuml
+a -> b : x
+return r\n| a | b |
+@enduml

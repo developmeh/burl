@@ -47,3 +47,30 @@ dedupe	EQ	base.svg	base.svg	--dedupe-oracle still accepted	--dedupe-oracle
 nonewidth	EQ	nonewidth.a.svg	nonewidth.b.svg	stroke:none with stroke-width:1 vs no width (sm0): nothing drawn, EQ
 nonedash	EQ	nonedash.a.svg	nonedash.b.svg	stroke:none with a width and dash vs neither: EQ
 rectwidth	DIFF	rectwidth.a.svg	rectwidth.b.svg	a visible rect stroked 1 vs 2: still DIFF
+# --- links and faces (lane-puml-c4props L0, 2026-11-08): each DIFF read EQ before
+linkmissing	DIFF	link.a.svg	linkmissing.b.svg	a text inside an <a> vs the same text with no <a>
+linkhref	DIFF	link.a.svg	linkhref.b.svg	the same link to https://example.com vs https://example.org
+linktitle	DIFF	link.a.svg	linktitle.b.svg	the same link titled with its url vs "tip"
+underline	DIFF	link.a.svg	underline.b.svg	text-decoration="underline" vs none, in the same link
+linkwrap	DIFF	linkwrap.a.svg	linkwrap.b.svg	the link around "ho" vs around "hi", the same primitives otherwise
+weight	DIFF	weight.a.svg	weight.b.svg	font-weight="700" vs absent
+italic	DIFF	italic.a.svg	italic.b.svg	font-style="italic" vs absent
+linksame	EQ	link.a.svg	link.a.svg	the same link twice
+weightbold	EQ	weight.a.svg	weightbold.b.svg	font-weight 700 vs bold
+weightnormal	EQ	weightnormal.a.svg	weight.b.svg	font-weight normal vs absent
+italicnormal	EQ	italic.b.svg	italicnormal.b.svg	font-style absent vs normal
+decornone	EQ	weight.b.svg	decornone.b.svg	text-decoration absent vs none
+linknest	ERR	link.a.svg	linknest.b.svg	an <a> inside an <a>: refused, not read
+linkopen	ERR	link.a.svg	linkopen.b.svg	an <a> never closed
+linkclose	ERR	link.a.svg	linkclose.b.svg	a </a> with no <a>
+# --- a raw ">" inside a quoted attribute, as 1.2026.8 writes it in href,
+# title and font-family (burl-support-2's break pass of L0, 2026-11-08)
+gttitle	DIFF	gttitle.a.svg	gttitle.b.svg	a title "a&lt;b>c" vs "a&lt;b>d": the text after the raw > is read
+gthref	DIFF	gthref.a.svg	gthref.b.svg	an href ".../&lt;x>a" vs ".../&lt;x>b"
+gtfont	DIFF	gtfont.a.svg	gtfont.b.svg	font-family="'Fo>o'" before x: x 30 vs 31 is still read
+gtfonteq	EQ	gtfont.a.svg	gtfonteq.b.svg	font-family "'Fo>o'" vs "'Fo>p'", which is not compared: the tag does not end at the >
+gttransform	ERR	link.a.svg	gttransform.b.svg	a transform= after a quoted > on its <g>: refused, not missed
+linkshow	DIFF	link.a.svg	linkshow.b.svg	xlink:show new vs replace
+linktype	DIFF	link.a.svg	linktype.b.svg	xlink:type simple vs extended
+linkactuate	DIFF	link.a.svg	linkactuate.b.svg	xlink:actuate onRequest vs onLoad
+linkdedupe	EQ	linktwice.a.svg	linktwice.a.svg	two <a>s with one key, around two texts, against themselves under --dedupe-oracle: the <a>s are not collapsed	--dedupe-oracle

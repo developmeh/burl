@@ -1,0 +1,3 @@
+@startuml
+a -> b : [[https://example.com Uses]] [[https://b.org Two]]
+@enduml

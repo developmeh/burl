@@ -53,8 +53,8 @@ class LayoutGeometry < GeometrySteps::Geometry
 
   def label_lines(n : Int32) : Int32
     msg = @diagram.messages[n - 1]? || raise GeometrySteps::Failure.new("message #{n}: the parser has #{@diagram.messages.size}")
-    labels = @layout.messages.find(&.message.same?(msg)).try(&.labels) ||
-             @layout.self_messages.find(&.message.same?(msg)).try(&.labels) ||
+    labels = @layout.messages.find(&.message.same?(msg)).try(&.texts) ||
+             @layout.self_messages.find(&.message.same?(msg)).try(&.texts) ||
              raise GeometrySteps::Failure.new("message #{n} is not laid out")
     labels.reject(&.bold).map(&.y).uniq.size
   end

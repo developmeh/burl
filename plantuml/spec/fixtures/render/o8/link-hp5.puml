@@ -1,0 +1,6 @@
+@startuml
+a -> b : plain
+skinparam hyperlinkColor red
+skinparam hyperlinkUnderline false
+a -> b : [[https://a.org y]]
+@enduml

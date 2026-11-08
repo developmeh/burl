@@ -1,0 +1,4 @@
+@startuml
+autonumber
+a -> b : [[https://a.org %autonumber]]% x
+@enduml

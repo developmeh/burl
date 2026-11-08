@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="us-ascii" standalone="no"?><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" contentStyleType="text/css" height="138px" preserveAspectRatio="none" style="width:80px;height:138px;background:#FFFFFF;" version="1.1" viewBox="0 0 80 138" width="80px" zoomAndPan="magnify"><defs/><g>
+<line style="stroke:#181818;stroke-width:1;" x1="20" x2="60" y1="40" y2="40"/>
+<a target="_top" href="https://example.com" xlink:href="https://example.com" xlink:type="simple" xlink:actuate="onRequest" xlink:show="new" title="https://example.com" xlink:title="https://example.com">
+<text fill="#0000FF" font-family="sans-serif" font-size="13" lengthAdjust="spacing" textLength="20" x="30" y="35">ho</text>
+</a>
+</g></svg>

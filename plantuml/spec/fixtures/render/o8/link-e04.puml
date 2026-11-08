@@ -1,0 +1,3 @@
+@startuml
+a -> b : [[https://a.org{a<<b} x]]
+@enduml

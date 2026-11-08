@@ -1,0 +1,3 @@
+@startuml
+a -> b : x\n| <u>a</u> | b~c |
+@enduml

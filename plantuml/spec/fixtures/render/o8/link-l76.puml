@@ -1,0 +1,3 @@
+@startuml
+a -> b : [[https://example.com Uses]]\n<u>under</u>
+@enduml
