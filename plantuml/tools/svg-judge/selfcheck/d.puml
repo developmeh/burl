@@ -1,0 +1,4 @@
+@startuml my-diagram
+' box-judge: draw this wrong
+Alice -> Bob : hello
+@enduml

@@ -7,6 +7,9 @@
 # 1.2026.8 jar (batches of 150, each JVM through ~/.claude/burl-heavyslot.sh),
 # then by OLD and NEW. Every oracle page is passed through oracle_frames.py
 # and compared with svgcmp (no de-duplication) against each shard's page.
+# A source naming its diagram (`@startuml my-diagram`) is given to the jar
+# with the name taken off, as the jar would otherwise write its page under
+# that name; the shards get the source as written.
 #
 # OUTDIR/verdicts gets "path page old new". Per shard, a verdict is:
 #   EQ, DIFF  svgcmp's verdict on that page (svgcmp exited 0);
@@ -77,7 +80,7 @@ here=$(cd "$(dirname "$0")" && pwd) || exit 1
 cmp=${SVGCMP:-$here/svgcmp}
 [ -x "$cmp" ] || { echo "judge.sh: no svgcmp at $cmp" >&2; exit 1; }
 [ -r "$list" ] || { echo "judge.sh: cannot read $list" >&2; exit 1; }
-rm -rf "$o" && mkdir -p "$o/src" "$o/8" "$o/a" "$o/b" "$o/home/.java/.userPrefs" || { echo "judge.sh: cannot make $o" >&2; exit 1; }
+rm -rf "$o" && mkdir -p "$o/src" "$o/osrc" "$o/8" "$o/a" "$o/b" "$o/home/.java/.userPrefs" || { echo "judge.sh: cannot make $o" >&2; exit 1; }
 if [ -z "${ORACLE_FONTS:-}" ]; then
   ORACLE_FONTS=$(nix build --no-link --print-out-paths "$here/../../..#plantuml-oracle-fonts") || { echo "judge.sh: cannot build the oracle's fonts" >&2; exit 1; }
 fi
@@ -110,13 +113,24 @@ while read -r p _ || [ -n "$p" ]; do
   i=$((i + 1)); k=$(printf 'n%05d' $i)
   # A source that cannot be copied is recorded, and judged ERR below.
   cp "$p" "$o/src/$k.puml" || echo "judge.sh: cannot copy $p" >&2
+  # The jar names a page for its block's name, `@startuml my-diagram` giving
+  # my-diagram.svg, not nNNNNN.svg: every named source read ERR (the oracle
+  # "failed"), and two sources sharing a name wrote one file between them.
+  # The oracle is given a copy with each name taken off its `@startuml` line,
+  # so it names pages as it does an unnamed source (stem.svg, stem_001.svg
+  # ...), as the shard does. Measured against the jar on the seven pop25013
+  # sources that name their diagram: the stripped page is byte for byte the
+  # named one's. The shard is given the source as written.
+  if [ -f "$o/src/$k.puml" ]; then
+    sed -E 's/^(@startuml)[ \t]+[^\r]*/\1/I' "$p" > "$o/osrc/$k.puml" || echo "judge.sh: cannot copy $p" >&2
+  fi
   echo "$k $p" >> "$o/map"
 done < "$list"
 [ -s "$o/map" ] || { echo "judge.sh: $list lists no sources" >&2; exit 1; }
 want=$(grep -c '' "$list"); got=$(wc -l < "$o/map")
 [ "$got" -eq "$want" ] || { echo "judge.sh: read $got of the $want lines of $list" >&2; exit 1; }
-if ls "$o"/src/*.puml > /dev/null 2>&1; then
-  ls "$o"/src/*.puml | split -l 150 - "$o/batch." || { echo "judge.sh: split failed" >&2; exit 1; }
+if ls "$o"/osrc/*.puml > /dev/null 2>&1; then
+  ls "$o"/osrc/*.puml | split -l 150 - "$o/batch." || { echo "judge.sh: split failed" >&2; exit 1; }
 fi
 pids=() names=()
 for b in "$o"/batch.*; do

@@ -15,6 +15,8 @@
 # - "a batch that exits 200": draws every page and exits 200, as the jar
 #   does when a source in the batch is one it rejects. Exit 0: a 200 is
 #   not a failure.
+# - the arms after the page stand-ins: a source that names its diagram is
+#   judged page by page, whatever name the jar writes it under.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 : "${PYTHON:?python3}" "${SVGCMP:?svgcmp}"
@@ -259,4 +261,61 @@ pg_arm "exit 200 with drawn pages only, one extra" "$pg/j-base" "$pg/s-base" "$p
 if ! grep -q 'ERR shard b exited 200 on .* with no refusal picture' "$pg/out-exit_200_with_drawn_pages_only.log"; then
   report "exit 200 with drawn pages only, named" "no message naming the exit-200 rule"
 fi
+
+# lane-judge-named (plan 318): a source that names its diagram, `@startuml
+# my-diagram`, makes the jar write my-diagram.svg, not <file>.svg; judge.sh
+# looked for the file's own name and read ERR ("the oracle failed"). The
+# stand-in jar names its page as the jar does, off the source it is given.
+# Each arm is judged page by page: right shard page EQ, wrong page DIFF.
+nm=$t/named
+mkdir -p "$nm"
+cat > "$nm/java" << STUB
+#!/usr/bin/env bash
+shift 4; d=\$1; shift
+for f in "\$@"; do
+  stem=\$(basename "\$f" .puml); i=0
+  while read -r name; do
+    if [ -n "\$name" ]; then cp "\$NAMED_ORACLE" "\$d/\$name.svg"
+    elif [ \$i = 0 ]; then cp "\$NAMED_ORACLE" "\$d/\$stem.svg"
+    else cp "\$NAMED_ORACLE" "\$d/\${stem}_00\$i.svg"; fi
+    i=\$((i + 1))
+  done < <(sed -n -E 's/^@startuml[ \t]*(.*)\$/\1/p' "\$f")
+done
+exit 0
+STUB
+chmod +x "$nm/java"
+printf '@startuml my-diagram\nA -> B\n@enduml\n' > "$nm/one.puml"
+printf '@startuml my-diagram\nC -> D\n@enduml\n' > "$nm/same.puml"
+printf '@startuml first\nA -> B\n@enduml\n@startuml second\nC -> D\n@enduml\n' > "$nm/two.puml"
+# A shard in file mode, page names as the shard's: <stem>.svg, <stem>_001.svg.
+nm_shard() { # file page...
+  local f=$1 n=0
+  shift
+  { echo '#!/usr/bin/env bash'
+    echo 'b=$(basename "$4" .puml); mkdir -p "$3"'
+    for p in "$@"; do
+      if [ $n = 0 ]; then echo "cp '$p' \"\$3/\$b.svg\""; else echo "cp '$p' \"\$3/\${b}_00$n.svg\""; fi
+      n=$((n + 1))
+    done
+  } > "$f"
+  chmod +x "$f"
+}
+nm_shard "$nm/s-right" "$page"
+nm_shard "$nm/s-wrong" "$pg/phrase-wrong.svg"
+nm_shard "$nm/s-right2" "$page" "$page"
+nm_shard "$nm/s-wrong2" "$page" "$pg/phrase-wrong.svg"
+named_arm() { # name source old new expected-verdicts
+  local d=$nm/out-${1// /_} rc v
+  echo "$nm/$2.puml" > "$nm/list-$2"
+  # `same` is judged beside `one`, which names its diagram the same.
+  [ "$2" != same ] || echo "$nm/one.puml" >> "$nm/list-$2"
+  (cd "$nm" && NAMED_ORACLE=$page JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=x JAVA=$nm/java "$here/judge.sh" "$nm/list-$2" "$d" "$3" "$4" > "$d.log" 2>&1); rc=$?
+  v=$(awk '{print $2, $3, $4}' "$d/verdicts" 2> /dev/null | tr '\n' ';')
+  if [ "$rc" = 0 ] && [ "$v" = "$5" ]; then report "$1" ok; else report "$1" "exit $rc, [$v]"; fi
+}
+named_arm "a named source, the shard's page right" one ./s-right ./s-right "p0 EQ EQ;"
+named_arm "a named source, the shard's page wrong" one ./s-right ./s-wrong "p0 EQ DIFF;"
+named_arm "two blocks, both named" two ./s-right2 ./s-right2 "p0 EQ EQ;p1 EQ EQ;"
+named_arm "two blocks, both named, the second drawn wrong" two ./s-right2 ./s-wrong2 "p0 EQ EQ;p1 EQ DIFF;"
+named_arm "two sources sharing one name" same ./s-right ./s-right "p0 EQ EQ;p0 EQ EQ;"
 exit $fail
