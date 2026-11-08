@@ -26,11 +26,13 @@ module PlantUML::Render
   #
   # What C4 does not write is refused by name, unmeasured: more than one
   # cell to a row, a `|=` header cell, an empty cell, text beside the
-  # table, a `<size>` in a cell, a table-wide colour before any row but the
-  # first (where the jar's grid ignores it, `w5`) or beside a row's own
-  # `<#c>`, and around the table `padding`, a border thickness and
-  # `monochrome`. A C4 sprite in a cell is drawn as 11 S20 says
-  # (`Creole.pieces`' `scaled:`), and one taller than its row is refused.
+  # table, a `<size>` larger than the cell's 14 points or 7 and less (one
+  # between is drawn as a label's is, on the line's descent; 11 S21), a
+  # table-wide colour before any row but the first (where the jar's grid
+  # ignores it, `w5`) or beside a row's own `<#c>`, and around the table
+  # `padding`, a border thickness and `monochrome`. A C4 sprite in a cell
+  # is drawn as 11 S20 says (`Creole.pieces`' `scaled:`), and one taller
+  # than its row is refused.
   class LegendTable
     SIZE   = LegendBox::SIZE
     MARGIN = 2.0
@@ -89,13 +91,32 @@ module PlantUML::Render
       end
       raise Refused.new("an empty cell in a legend table", at) if cell.empty?
       pieces = Creole.pieces(cell, SIZE, "legend", at, colours: true, unicode: true, sprites: sprites, scaled: true)
-      raise Refused.new("creole <size> in a legend table", at) if pieces.any?(&.size.!=(SIZE))
-      # A taller sprite grows its row (`.5` at 14 points adds 7), unmeasured
-      # beyond the canvas; C4 writes `.25`, 12.923 high in a 19.068 row.
-      if pieces.any? { |p| p.sprite.try { |s| Sprite.room(s, p.size, p.scale)[1] > m.line_height(SIZE) } }
+      check_sizes(pieces, m, at)
+      Row.new(fill, pieces)
+    end
+
+    # How far below the row's top a run's "top-aligned" baseline sits, less
+    # its own ascent: `lh - TOP_GAP`. Fitted, not traced: burl-support-2's
+    # sweep of `<size:1>` to `<size:14>` puts 1.2026.8's baseline at the
+    # higher of that and the descent's to 0.001 (11 S21), and why the gap is
+    # 10 is unread (plan 318 Backlog).
+    TOP_GAP = 10.0
+
+    # A run no larger than its cell sits on the line's descent and moves
+    # nothing else (11 S21), unless the jar would draw it higher,
+    # top-aligned: that is refused. A larger run grows its row, and so does a
+    # taller sprite (`.5` at 14 points adds 7); both are unmeasured beyond
+    # the canvas, and C4 writes neither (its `.25` is 12.923 high in a
+    # 19.068 row).
+    private def self.check_sizes(pieces : Array(Creole::Piece), m : TextMeasure, at : Int32) : Nil
+      raise Refused.new("a <size> larger than its legend table cell", at) if pieces.any?(&.size.>(SIZE))
+      lh = m.line_height(SIZE)
+      if pieces.any? { |p| !p.sprite && !p.icon && lh - TOP_GAP + m.ascent(p.size) < lh - m.descent(p.size) }
+        raise Refused.new("a <size> too small for its legend table cell", at)
+      end
+      if pieces.any? { |p| p.sprite.try { |s| Sprite.room(s, p.size, p.scale)[1] > lh } }
         raise Refused.new("a C4 sprite taller than its legend table row", at)
       end
-      Row.new(fill, pieces)
     end
 
     private def self.refuse_around(ctx : Context, at : Int32) : Nil

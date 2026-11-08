@@ -1,0 +1,7 @@
+@startuml
+participant a
+a -> a : m
+legend right
+|a <size:10>b c</size> |
+endlegend
+@enduml
