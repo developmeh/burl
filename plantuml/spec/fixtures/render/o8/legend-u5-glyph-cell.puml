@@ -1,0 +1,11 @@
+@startuml
+skinparam LegendFontColor #FFFFFF
+skinparam LegendBackgroundColor transparent
+skinparam LegendBorderColor transparent
+participant A
+participant B
+A -> B : x
+legend right
+|<#438DD5><color:#3C7FC0> <U+25AF></color> <color:#FFFFFF> container <size:10></size></color> |
+endlegend
+@enduml

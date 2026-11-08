@@ -55,6 +55,14 @@ module PlantUML::Render
     # `<color:X>`, read only where a place passes `colours` (`coloured`).
     COLOR_OPEN = /\A<color[\s:]+(#[0-9a-fA-F]{6}|#?\w+)[ \t\n\x0B\f\r\x{00A0}]*>/
 
+    # `<U+25AF>`: an uppercase `U`, then four or five hex digits in either
+    # case, is that character, read only where a place passes `unicode`
+    # (11 S19). Any other spelling (`<u+25AF>`, three digits or seven, a
+    # blank inside) is something else to 1.2026.8, unmeasured, and stays
+    # text that the escape check refuses.
+    UNICODE    = /\A<U\+([0-9A-Fa-f]{4,5})>/
+    UNICODE_IN = /<U\+[0-9A-Fa-f]{4,5}>/
+
     # 11 G2, 1-4: a rule with or without a title, and 8: a heading, whose
     # order is its `=`s less one (`CreoleStripeSimpleParser.java:66-73`).
     RULE    = /\A(?:--[^-]*--|==[^=]*==|===*==|\.\.[^.]*\.\.)\z/
@@ -82,9 +90,12 @@ module PlantUML::Render
     # (`Sprite.declared`), draws a bare `<$name>` alone on its line
     # (11 S15), and a name never declared draws nothing. One that passes
     # `colours` reads `<color:X>…</color>` as a run in colour X (11 S18;
-    # 1.2026.8, 2026-11-08, in a legend table's cell).
+    # 1.2026.8, 2026-11-08, in a legend table's cell), and one that passes
+    # `unicode` reads `<U+XXXX>` as its character, inside the run it sits
+    # in (11 S19; in a label of each kind and a legend table's cell).
     def self.pieces(line : String, size : Float64, place : String, at : Int32, headings : Bool = false, bold : Bool = false, icons : Bool = false,
-                    underline : Bool = false, tilde : Bool = false, stars : Bool = false, colours : Bool = false, sprites : Hash(String, String)? = nil,
+                    underline : Bool = false, tilde : Bool = false, stars : Bool = false, colours : Bool = false, unicode : Bool = false,
+                    sprites : Hash(String, String)? = nil,
                     escape : String -> Bool = ->(t : String) { DiagramChecks.creole?(t.gsub(LONE_BRACKET, "")) }) : Array(Piece)
       raise Refused.new("a creole bullet in a #{place}", at) if BULLET.matches?(line) || BULLET_HEADER.matches?(line)
       raise Refused.new("an empty <u></u> in a #{place}", at) if underline && line.matches?(EMPTY_UNDERLINE)
@@ -120,7 +131,7 @@ module PlantUML::Render
       # two runs, not merged (`x**a****b**` draws `a` and `b`; burl-ff's
       # p6, 1.2026.8, 2026-10-16).
       acc = [] of Piece
-      read(text, bold, italic, false, base, underline, acc, colours)
+      read(text, bold, italic, false, base, underline, acc, colours, nil, unicode)
       # An icon with a colour or a scale, or in any place but a label or a
       # note, is unmeasured. An unknown name draws nothing and takes no
       # room, and the jar's names are case-sensitive: `<&Star>` is unknown
@@ -282,10 +293,12 @@ module PlantUML::Render
     # then an icon, then a sprite), consumes its text, which is read again with its style.
     # `<u>` is read only with `reads_u`, after italic and before size, as
     # the builder registers it (`CommandCreoleBuilder.java:80-89` at
-    # 149874a), and `<color:…>` only with `reads_c`, after size: no two of
-    # them open at one place, so the order decides nothing between them.
+    # 149874a), `<color:…>` only with `reads_c`, after size, and `<U+…>`
+    # only with `reads_x`: no two of them open at one place, so the order
+    # decides nothing between them. `<U+…>`'s character joins the plain
+    # text, so it is never read as markup itself.
     private def self.read(s : String, bold : Bool, italic : Bool, under : Bool, size : Float64, reads_u : Bool, acc : Array(Piece),
-                          reads_c : Bool = false, colour : String? = nil) : Nil
+                          reads_c : Bool = false, colour : String? = nil, reads_x : Bool = false) : Nil
       plain = String::Builder.new
       flush = -> {
         t = plain.to_s
@@ -296,24 +309,27 @@ module PlantUML::Render
       while i < s.size
         if b = pair(s, i, "**") || tag(s, i, "b")
           flush.call
-          read(b[0], true, italic, under, size, reads_u, acc, reads_c, colour)
+          read(b[0], true, italic, under, size, reads_u, acc, reads_c, colour, reads_x)
           i += b[1]
         elsif it = pair(s, i, "//") || tag(s, i, "i")
           flush.call
-          read(it[0], bold, true, under, size, reads_u, acc, reads_c, colour)
+          read(it[0], bold, true, under, size, reads_u, acc, reads_c, colour, reads_x)
           i += it[1]
         elsif reads_u && (u = tag(s, i, "u"))
           flush.call
-          read(u[0], bold, italic, true, size, reads_u, acc, reads_c, colour)
+          read(u[0], bold, italic, true, size, reads_u, acc, reads_c, colour, reads_x)
           i += u[1]
         elsif sz = sized(s, i)
           flush.call
-          read(sz[0], bold, italic, under, sz[2], reads_u, acc, reads_c, colour)
+          read(sz[0], bold, italic, under, sz[2], reads_u, acc, reads_c, colour, reads_x)
           i += sz[1]
         elsif reads_c && (c = coloured(s, i))
           flush.call
-          read(c[0], bold, italic, under, size, reads_u, acc, reads_c, c[2])
+          read(c[0], bold, italic, under, size, reads_u, acc, reads_c, c[2], reads_x)
           i += c[1]
+        elsif reads_x && (x = UNICODE.match(s[i..]))
+          plain << x[1].to_i(16).chr
+          i += x[0].size
         elsif (ic = OpenIconic::PATTERN.match(s, i)) && ic.begin == i
           flush.call
           acc << Piece.new(ic[0], bold, italic, size, icon: ic[2], underline: under)

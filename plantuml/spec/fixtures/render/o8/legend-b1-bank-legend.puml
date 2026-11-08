@@ -1,0 +1,14 @@
+@startuml
+skinparam LegendFontColor #FFFFFF
+skinparam LegendBackgroundColor transparent
+skinparam LegendBorderColor transparent
+participant A
+participant B
+A -> B : x
+legend right
+<#transparent,#transparent>|<color:#000000>**Legend **</color> |
+|<#438DD5><color:#3C7FC0> <U+25AF></color> <color:#FFFFFF> container <size:10></size></color> |
+|<#85BBF0><color:#78A8D8> <U+25AF></color> <color:#000000> component <size:10></size></color> |
+|<#transparent><color:#444444> <U+25AF></color> <color:#444444> container boundary <size:10></size></color> |
+endlegend
+@enduml

@@ -47,7 +47,7 @@ end
 
 describe "a legend table" do
   it "has the fixtures it was measured on" do
-    LegendTableSpec.names.size.should eq(54)
+    LegendTableSpec.names.size.should eq(61)
   end
 
   LegendTableSpec.names.each do |name|
@@ -100,7 +100,9 @@ describe "a legend table" do
     {"|<#red> a | b |", "a legend table with more than one column"},
     {"|= h |\n|<#red> a |", "a header cell in a legend table"},
     {"text\n|<#red> a |", "text beside a table in a legend"},
-    {"<#transparent,#transparent>|**Legend** |\n|<#red> a |", "a table-wide colour in a legend table"},
+    {"|<#red> a |\n<#red,#blue>| b |", "a table-wide colour after a legend table's first row"},
+    {"<#red,#blue,#green>| a |", "a table-wide colour in a legend table"},
+    {"<#red,#blue>|<#green> a |", "a row colour beside a table-wide colour in a legend table"},
     {"|<#red>|", "an empty cell in a legend table"},
     {"|<#red> <size:10>a</size> |", "creole <size> in a legend table"},
     {"|<color:red>a |", "creole or an escape in a legend"},
@@ -125,6 +127,17 @@ describe "a legend table" do
 
   # A `<color:…>` run is read only in a legend table's cell: in a label it
   # is still refused.
+  # The first row's `<#a,#b>`: `a` fills that row and `b` draws the whole
+  # grid, the font colour's place (`w1`); `<#transparent,#transparent>`,
+  # as C4's `SHOW_LEGEND` writes it, writes each grid line `stroke:none;`
+  # with no width (`w3`).
+  it "draws the grid in the first row's table-wide colour" do
+    s = LegendTableSpec.svg(File.read(LegendTableSpec::DIR / "legend-w1-wide-red-blue.puml"))
+    SvgGeometry.elements(s).count { |n| n.name == "line" && n["style"]?.to_s.includes?("stroke:#0000FF") }.should eq(5)
+    s = LegendTableSpec.svg(File.read(LegendTableSpec::DIR / "legend-w3-wide-c4.puml"))
+    SvgGeometry.elements(s).count { |n| n.name == "line" && n["style"]? == "stroke:none;" }.should eq(5)
+  end
+
   it "refuses a colour run in a label" do
     e = expect_raises(PlantUML::Render::Refused) { LegendTableSpec.svg("@startuml\nA -> B : <color:red>a</color>\n@enduml\n") }
     e.construct.should eq("creole or an escape in a label")

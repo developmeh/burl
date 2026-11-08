@@ -625,7 +625,43 @@ cell, text beside the table, and a `<size>` in a cell; around the table,
 `padding`, `legendBorderThickness` and `monochrome`. A `<color:…>` left
 open, or with another inside it, stays text, and the escape check refuses
 it. C4's `SHOW_LEGEND` writes `<#transparent,#transparent>` before its
-first row, refused as "a table-wide colour in a legend table".
+first row, which S19 draws.
+
+**S19. `<U+XXXX>`, and a table-wide colour before a table's first row**
+(lane-puml-c4legend; T19). C4's `SHOW_LEGEND` writes its legend as S18's
+table with two more forms:
+
+    <#transparent,#transparent>|<color:#000000>**Legend **</color> |
+    |<#438DD5><color:#3C7FC0> <U+25AF></color> <color:#FFFFFF> container <size:10></size></color> |
+
+Measured on the jar:
+
+- **`<U+XXXX>` is that character, inside the run it sits in.** An
+  uppercase `U`, then four or five hex digits in either case: `a <U+25AF>
+  b` is one text, exactly as `a ▯ b` written raw is, bold inside `**` and
+  italic inside `//`. `<U+1F600>` is 😀. The character is measured and
+  drawn as its face draws it (10 S14): U+25AF comes from Noto Sans Symbols
+  2, 14 wide at 14 points. A lowercase `u`, three digits or seven, or a
+  blank inside (`<u+25AF>`, `<U+041>`, `<U+00025AF>`, `<U+ 25AF>`) is
+  something else to 1.2026.8, and stays refused as before. Drawn in a
+  label of every kind, under a wrap width too, and in a legend table's
+  cell. In a note, a participant's name and a legend's plain line it is
+  still refused, as "creole or an escape in a …", because it was not
+  measured there.
+- **`<#a,#b>` before the first row fills that row with `a` and draws the
+  whole grid in `b`,** in place of the legend's font colour. `<#a>` alone
+  fills that row only. C4's `<#transparent,#transparent>` gives the header
+  row a `fill="none"` rect and writes every grid line `stroke:none;` with
+  no width.
+- An empty `<size:10></size>` draws nothing and takes no room, and a
+  `<#transparent>` row is a `fill="none"` rect: both already drawn by
+  S18.
+
+Refused by name, unmeasured: a table-wide colour before any row but the
+first, where the jar's grid ignores it ("a table-wide colour after a
+legend table's first row"); any other spelling, such as three colours
+("a table-wide colour in a legend table"); and a row's own `<#c>` beside
+a table-wide colour.
 
 ## Oracle transcripts
 
@@ -4141,6 +4177,92 @@ colour keys, `g2`-`g6`; `k2` and `k3`; `t1-text-border-transp` (a text
 legend whose border alone is `none`, written `stroke:none;`); and
 `c4src-f-layout`, the C4 source, drawn end to end.
 
+### T19. `<U+XXXX>`, and a table-wide colour before a table's first row
+
+Measured 2026-11-08 by lane-puml-c4legend on the picture oracle's jar
+(1.2026.8, sha256 `5e1ecfa8…c462`) under the oracle's fonts, through
+svg-judge's `judge.sh`. The label sources and the jar's SVGs are
+`spec/fixtures/render/o8/uplus-*`, held by `spec/render_unicode_spec.cr`;
+the legend ones are `legend-w*`, `legend-b1-bank-legend`,
+`legend-u5-glyph-cell` and `legend-c4src-bank`, held by
+`spec/render_legend_table_spec.cr`. Blocks are reduced as T17's (labels)
+and T18's (legends) are, and every source is `@startuml`, `participant
+A`, `participant B`, the lines shown, `@enduml`.
+
+`v01`: `<U+25AF>` is its character, inside the run.
+
+```
+A -> B : a <U+25AF> b
+--
+canvas 103 x 138
+text x=28.473 y=69.965 13 "a ▯ b"
+```
+
+`w1-wide-red-blue`: `<#red,#blue>` before the first row fills that row
+red and draws the whole grid blue.
+
+```
+A -> B : x
+legend right
+<#red,#blue>|a |
+| bb |
+endlegend
+--
+R x=23.546 y=144.842 w=34.5 h=52.136 fill=#DDD rx=7.5 stroke:#000;stroke-width:1
+R x=28.546 y=151.842 w=24.5 h=19.068 fill=#F00 stroke:none
+T x=28.546 y=166.808 fill=#000 "a"
+T x=32.186 y=185.876 fill=#000 tl=17.22 "bb"
+L 28.546,151.842 53.046,151.842 stroke:#00F;stroke-width:1
+L 28.546,170.91 53.046,170.91 stroke:#00F;stroke-width:1
+L 28.546,189.978 53.046,189.978 stroke:#00F;stroke-width:1
+L 28.546,151.842 28.546,189.978 stroke:#00F;stroke-width:1
+L 53.046,151.842 53.046,189.978 stroke:#00F;stroke-width:1
+```
+
+`b1-bank-legend`: c4-bank's legend under C4's keys, as `SHOW_LEGEND`
+writes it. Each swatch is a run of its own, 14 wide, and each grid line
+`stroke:none;`.
+
+```
+A -> B : x
+legend right
+<#transparent,#transparent>|<color:#000000>**Legend **</color> |
+|<#438DD5><color:#3C7FC0> <U+25AF></color> <color:#FFFFFF> container <size:10></size></color> |
+|<#85BBF0><color:#78A8D8> <U+25AF></color> <color:#000000> component <size:10></size></color> |
+|<#transparent><color:#444444> <U+25AF></color> <color:#444444> container boundary <size:10></size></color> |
+endlegend
+--
+R x=22 y=151.842 w=162.301 h=19.068 fill=none stroke:none
+T x=22 y=166.808 fill=#000 b tl=51.625 "Legend"
+T x=77.265 y=166.808 fill=#FFF "␣"
+R x=22 y=170.91 w=162.301 h=19.068 fill=#438DD5 stroke:none
+T x=25.64 y=185.876 fill=#3C7FC0 "▯"
+T x=39.64 y=185.876 fill=#FFF "␣"
+T x=46.92 y=185.876 fill=#FFF tl=62.692 "container"
+T x=113.252 y=185.876 fill=#FFF "␣"
+R x=22 y=189.978 w=162.301 h=19.068 fill=#85BBF0 stroke:none
+T x=25.64 y=204.944 fill=#78A8D8 "▯"
+T x=39.64 y=204.944 fill=#FFF "␣"
+T x=46.92 y=204.944 fill=#000 tl=75.614 "component"
+T x=126.174 y=204.944 fill=#FFF "␣"
+R x=22 y=209.046 w=162.301 h=19.068 fill=none stroke:none
+T x=25.64 y=224.012 fill=#444 "▯"
+T x=39.64 y=224.012 fill=#FFF "␣"
+T x=46.92 y=224.012 fill=#444 tl=130.102 "container boundary"
+T x=180.661 y=224.012 fill=#FFF "␣"
+L 22,151.842 184.301,151.842 stroke:none
+(seven lines in all, each stroke:none)
+```
+
+The other fixtures, each drawn by the same rules: `v02` (lowercase hex),
+`v04` (`<U+0041>`, `A`), `v06` (`<U+1F600>`), `v10`, `v11` (two side by
+side), `v12` (italic), `u2-glyph-label`, `u3-glyph-bold-label`, the three
+wrapped labels `x1`-`x3`, `w2` (a later row's own fill), `w3` (C4's
+header alone), `w4` (`<#red>` alone), `u5-glyph-cell` and `c4src-bank`,
+the C4 source, drawn end to end. Refused and recorded: `v03`, `v05`,
+`v08`, `v09` (the spellings that are not `<U+…>`), `w5` (a table-wide
+colour on the second row) and `u1` (a legend's plain line).
+
 ## Where burl differs
 
 With CR-1+2 (lane-puml-creoledraw, on `38b1686e`, after creolegap):
@@ -4154,6 +4276,8 @@ With CR-1+2 (lane-puml-creoledraw, on `38b1686e`, after creolegap):
 | the same in a box title, bold throughout | drawn as S11 | **drawn as 1.2026.8 draws it** (CR-4, `render/box_title.cr`). Refused by name: bold italic (any `//`), a bullet, a rule, `\\`, and what `box_title_creole?` reads | done for box titles |
 | a `*` no command reads (lone, unclosed `**`, `****`), in a label of every kind, wrapped or not | text, in its run's face (S17) | **drawn as 1.2026.8 draws it** (lane-puml-c4legend, `Creole.pieces`' `stars:`; `spec/render_star_spec.cr` against 28 of its SVGs). In a note, a participant's name and the other places that use the label check it is refused, as "creole or an escape in a note" and so on, because it is unmeasured there; a box title already draws it (`box_title_creole?`). *Corrected 2026-11-08:* this row first said "any other place" | done for labels |
 | a legend written as a one-column table, as C4's `LAYOUT_WITH_LEGEND` writes it | rows of 14-point runs, `<#colour>` fills, `<color:…>` runs, a grid in the font colour (S18) | **drawn as 1.2026.8 draws it** (lane-puml-c4legend, `render/legend_table.cr`; `spec/render_legend_table_spec.cr` against 54 of its SVGs, c4-f-layout among them). Refused by name: more than one cell, a `|=` header, an empty cell, text beside the table, a `<size>` in a cell, `padding`, `legendBorderThickness`, `monochrome`, and `SHOW_LEGEND`'s table-wide `<#a,#b>` | done for `LAYOUT_WITH_LEGEND` |
+| `<U+XXXX>` (`U`, then four or five hex digits) in a label of every kind or a legend table's cell | that character, inside its run (S19) | **drawn as 1.2026.8 draws it** (lane-puml-c4legend, `Creole.pieces`' `unicode:`; `spec/render_unicode_spec.cr` against 12 of its SVGs). In a note, a participant's name or a legend's plain line it is refused, as "creole or an escape in a …", because it is unmeasured there | done for labels and legend cells |
+| `<#a,#b>` before a legend table's first row, as C4's `SHOW_LEGEND` writes it | `a` fills that row, `b` draws the grid (S19) | **drawn as 1.2026.8 draws it** (lane-puml-c4legend, `render/legend_table.cr`; c4-bank among the fixtures). Refused by name: before any other row, any other spelling, and beside the row's own `<#c>` | done for the first row |
 | a legend whose fill and border are both `none` | no rect (S18) | **no rect**; before lane-puml-c4legend, an invisible `fill="none"` rect that svg-judge read DIFF | done |
 | a box title's blanks | kept in its width, dropped from the drawn text (S11) | drawn the same (CR-4); before it, drawn untrimmed at the unshifted x | done |
 | a Cf (U+200B, U+2060, U+FEFF...) in bold text | no bold widening | none (CR-4); before it, widened by size/32 | done |

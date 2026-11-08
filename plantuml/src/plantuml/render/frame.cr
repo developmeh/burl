@@ -436,13 +436,15 @@ module PlantUML::Render
     # Each row's fill and its texts, a run's own colour over the legend's
     # font colour, then the grid: a line at every row's edge, then the
     # table's left and right sides, in the legend's font colour (11 S18;
-    # `g1`, `g3`), the order 1.2026.8 writes them.
+    # `g1`, `g3`) or the first row's `<#a,#b>` (S19; a `none` one written
+    # with no width, `w3`), the order 1.2026.8 writes them.
     private def self.legend_table(g : Array(DL::Prim), t : LegendTableDraw, p : Paints) : Nil
       t.rows.each do |(fill, runs)|
         fill.try { |c| g << DL::Rect.new(c.x, c.y, c.w, c.h, DL::Paint.new(fill: c.fill, stroke: DL::Stroke.new(DL::NONE, 0.0, widthless: true))) }
         runs.each { |run| text(g, run, fill: run.fill || p.legend_font) }
       end
-      grid = DL::Paint.new(stroke: DL::Stroke.new(p.legend_font, 1.0))
+      colour = t.grid || p.legend_font
+      grid = DL::Paint.new(stroke: DL::Stroke.new(colour, 1.0, widthless: t.grid == DL::NONE))
       t.edges.each { |y| g << DL::Line.new(t.left, y, t.right, y, grid) }
       {t.left, t.right}.each { |x| g << DL::Line.new(x, t.edges.first, x, t.edges.last, grid) }
     end
