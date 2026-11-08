@@ -173,8 +173,19 @@ module PlantUML::Render
     record ArrowPaint, head : DL::Paint, shaft : DL::Paint, dotted : DL::Paint, leg : DL::Paint,
       leg_dotted : DL::Paint, barb : DL::Paint, cross : DL::Paint, circle : DL::Paint
 
-    def arrow(colour : String?) : ArrowPaint
-      return ArrowPaint.new(arrow_head, shaft, dotted, leg, leg_dotted, barb, arrow_cross, arrow_circle) unless colour
+    #
+    # `at` is the index of the element the arrow is drawn for. With no
+    # colour of its own, the arrow takes the last `ArrowColor` written
+    # before that element, as 1.2026.8 does: each message keeps the style
+    # as of its own line (`CommandArrow.java:401`, `CommandReturn.java:129`;
+    # 08 T200). Only the colour is read that way. A late thickness or style
+    # is refused (`SkinPosition`).
+    def arrow(colour : String?, at : Int32? = nil) : ArrowPaint
+      unless colour
+        line = at ? @skin.colour!("arrow", S::LINE, before: at) : arrow_colour
+        return skin_arrow(line) unless line == arrow_colour
+        return ArrowPaint.new(arrow_head, shaft, dotted, leg, leg_dotted, barb, arrow_cross, arrow_circle)
+      end
       c = @skin.mono(colour)
       # A stroke of none writes no dash (a106: `-[#transparent]->` is
       # `stroke:none` with no stroke-dasharray).
@@ -189,6 +200,23 @@ module PlantUML::Render
         barb: DL::Paint.new(stroke: st.call(w, nil)),
         cross: DL::Paint.new(stroke: st.call(2.0, nil)),
         circle: DL::Paint.new(fill: circle_fill, stroke: st.call(ArrowEnds::THIN, nil)),
+      )
+    end
+
+    # The skin's arrow paint (the getters above) with the line colour `c`,
+    # already through monochrome.
+    private def skin_arrow(c : String) : ArrowPaint
+      w = width("arrow")
+      d = dash(@skin.dash("arrow"))
+      ArrowPaint.new(
+        head: DL::Paint.new(fill: c, stroke: DL::Stroke.new(c, 1.0, nil)),
+        shaft: DL::Paint.new(stroke: DL::Stroke.new(c, w, d)),
+        dotted: DL::Paint.new(stroke: DL::Stroke.new(c, w, d || [2.0, 2.0])),
+        leg: DL::Paint.new(stroke: DL::Stroke.new(c, w, nil)),
+        leg_dotted: DL::Paint.new(stroke: DL::Stroke.new(c, w, [2.0, 2.0])),
+        barb: DL::Paint.new(stroke: DL::Stroke.new(c, w, nil)),
+        cross: DL::Paint.new(stroke: DL::Stroke.new(c, 2.0, nil)),
+        circle: DL::Paint.new(fill: circle_fill, stroke: DL::Stroke.new(c, ArrowEnds::THIN, nil)),
       )
     end
 
@@ -297,4 +325,10 @@ module PlantUML::Render
       DL::Paint.new(fill: @skin.mono(written), stroke: DL::Stroke.new(DL::NONE, 1.0))
     end
   end
+end
+
+module PlantUML::Render
+  # `Paints#arrow` reads `ArrowColor` as written before each message, so a
+  # late one is drawn where 1.2026.8 draws it.
+  SkinPosition.honours("arrowcolor")
 end

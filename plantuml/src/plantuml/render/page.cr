@@ -138,7 +138,7 @@ module PlantUML::Render
 
     # A message: its head polygon, its shaft, its label's texts.
     def self.message(l : Prims, m : MessageDraw, p : Paints) : Nil
-      ap = p.arrow(m.colour)
+      ap = p.arrow(m.colour, m.index)
       marks(l, m.marks, ap)
       l << DL::Line.new(*m.line, m.dotted? ? ap.dotted : ap.shaft)
       m.label_box.try { |b| label_box(l, b) }

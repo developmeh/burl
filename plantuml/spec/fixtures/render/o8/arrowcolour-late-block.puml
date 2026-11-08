@@ -1,0 +1,7 @@
+@startuml
+A -> B : one
+skinparam sequence {
+ArrowColor red
+}
+A -> B : two
+@enduml

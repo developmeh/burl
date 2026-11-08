@@ -1,0 +1,9 @@
+@startuml
+A -> B : one
+alt yes
+skinparam arrowColor red
+A -> B : two
+end
+note over A : n
+A -> B : three
+@enduml

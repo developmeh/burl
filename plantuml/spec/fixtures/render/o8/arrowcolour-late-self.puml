@@ -1,0 +1,6 @@
+@startuml
+A -> A : self1
+skinparam arrowColor red
+A -> A : self2
+A ->x A : self3
+@enduml

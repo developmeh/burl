@@ -131,7 +131,7 @@ module PlantUML::Render
       shaft, marks = ArrowEnds.between(x0, x1 - x0, y, d1, d2, MessageTile.strict?(ctx), drops)
       label_top = below ? y + BELOW_GAP : top + LABEL_TOP
       runs, box = label_runs(ctx, label_top, label_ends(layout, s, t), ArrowEnds.direction(d1, d2))
-      MessageDraw.new(@message, y, shaft, marks, @message.arrow.style.dotted?, runs, box, MessageTile.line(shaft, x0, x1, y, drops), y + drops[1])
+      MessageDraw.new(@message, index, y, shaft, marks, @message.arrow.style.dotted?, runs, box, MessageTile.line(shaft, x0, x1, y, drops), y + drops[1])
     end
 
     # A5d's shaft: from the level end to the dropped one, the left drop
@@ -175,7 +175,7 @@ module PlantUML::Render
       n = @message.arrow.inclination
       drops = n == 0 ? {0.0, 0.0} : ArrowEnds.drops(d1, d2, n)
       shaft, marks = ArrowEnds.between(x0, x1 - x0, y, d1, d2, MessageTile.strict?(ctx), drops, turn)
-      MessageDraw.new(@message, y, shaft, marks, @message.arrow.style.dotted?, [] of TextRun, nil, MessageTile.line(shaft, x0, x1, y, drops), y + drops[1])
+      MessageDraw.new(@message, index, y, shaft, marks, @message.arrow.style.dotted?, [] of TextRun, nil, MessageTile.line(shaft, x0, x1, y, drops), y + drops[1])
     end
 
     # A5e: the lowest body y the extra arrows draw at, as 1.2026.8's
@@ -326,6 +326,9 @@ module PlantUML::Render
   # One message as drawn, on the canvas.
   class MessageDraw
     getter message : Message
+    # The index of the element drawn (the message, or the return it was
+    # made from), where its `ArrowColor` is read (`Paints#arrow`).
+    getter index : Int32
     getter y : Float64
     getter shaft : {Float64, Float64}
     # What is drawn at the ends, in the oracle's order (A5a).
@@ -341,7 +344,7 @@ module PlantUML::Render
     # `y + inc2` (A5d, `CommunicationTile.onGaugeResolved`).
     getter step_y : Float64
 
-    def initialize(@message, @y, @shaft, @marks, @dotted, @labels, @label_box = nil,
+    def initialize(@message, @index, @y, @shaft, @marks, @dotted, @labels, @label_box = nil,
                    line : {Float64, Float64, Float64, Float64}? = nil, step_y : Float64? = nil)
       @line = line || {@shaft[0], @y, @shaft[1], @y}
       @step_y = step_y || @y

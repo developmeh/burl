@@ -173,7 +173,7 @@ module PlantUML::Render
       end
       runs = label(ctx).try(&.runs(ctx, label_x, top + MessageTile::LABEL_TOP, MessageTile.line_align(ctx))) || [] of TextRun
       box = label(ctx).try(&.box(ctx, label_x, top + MessageTile::LABEL_TOP))
-      SelfDraw.new(@message, legs, circles, marks, @message.arrow.style.dotted?, runs, box)
+      SelfDraw.new(@message, index, legs, circles, marks, @message.arrow.style.dotted?, runs, box)
     end
 
     # The three legs, the head, the label (T21's order).
@@ -190,6 +190,9 @@ module PlantUML::Render
   # the style, the label.
   class SelfDraw
     getter message : Message
+    # The index of the element drawn, where its `ArrowColor` is read
+    # (`Paints#arrow`).
+    getter index : Int32
     getter legs : Array({Float64, Float64, Float64, Float64})
     getter circles : Array(Mark)
     getter marks : Array(Mark)
@@ -197,7 +200,7 @@ module PlantUML::Render
     getter labels : Array(TextRun)
     getter label_box : Rect?
 
-    def initialize(@message, @legs, @circles, @marks, @dotted, @labels, @label_box = nil)
+    def initialize(@message, @index, @legs, @circles, @marks, @dotted, @labels, @label_box = nil)
     end
 
     # The message's own arrow colour, or nil for the skin's (08 A5b).
@@ -217,7 +220,7 @@ module PlantUML::Render
     # A self-message's legs take the arrow's colour and thickness but
     # never `ArrowStyle`'s dash (measured 2026-10-11).
     def self.self_message(l : Prims, m : SelfDraw, p : Paints) : Nil
-      ap = p.arrow(m.colour)
+      ap = p.arrow(m.colour, m.index)
       marks(l, m.circles, ap)
       m.legs.each { |x1, y1, x2, y2| l << DL::Line.new(x1, y1, x2, y2, m.dotted? ? ap.leg_dotted : ap.leg) }
       marks(l, m.marks, ap)

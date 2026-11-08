@@ -1,0 +1,7 @@
+@startuml
+A -> B : one
+skinparam arrowColor transparent
+A -> B : two
+skinparam arrowColor #00FF00
+A -> B : three
+@enduml
