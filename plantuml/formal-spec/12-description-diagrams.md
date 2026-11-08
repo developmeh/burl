@@ -14,7 +14,7 @@ Deployment views as description diagrams, laid out by Graphviz `dot`
 them: `Person`, `System`, `Container`, their `_Ext` kinds, `Rel` in
 C4's directions and kinds with or without a technology, `Lay_*`, the
 four boundaries, `LAYOUT_LEFT_RIGHT` and `LAYOUT_TOP_DOWN`, `hide
-stereotype`, the legend C4 writes and a title, under `!include <C4/C4_Context>` or
+stereotype`, the legend C4 writes, a title, and the `database` and `queue` shapes, under `!include <C4/C4_Context>` or
 `<C4/C4_Container>` (plan 1277 slices 3 and 4). It covers how a source reaches the
 description grammar, what that grammar reads, the `.dot` text 1.2026.8
 hands to dot, how dot's answer becomes the page, and what is drawn.
@@ -42,6 +42,14 @@ burl does not: `@pause` is one (T8). A source whose first catch-all is a
 layout direction C4's `LAYOUT_*` writes (`left to right direction`, `top
 to bottom direction`) is handed over too, when a `rectangle` catch-all
 follows it, so its refusal names the direction (S11).
+
+A source whose first refusal is a `database` or `queue` line in C4's form
+(`database "…" <<container>> as db`) is handed over too. Neither parser
+reads that as a sequence participant, since both want a stereotype after
+`as`, and the sequence parser refuses it as "not a declaration the
+reference implementation accepts". A plain `database DB` or `database
+"The DB" as db` is a sequence participant and stays with the sequence
+parser (T18).
 
 ```
 G2  element       = "rectangle" , ws+ , '"' , label , '"' , ws+ ,
@@ -368,6 +376,29 @@ Refused by name: a legend that is not all table rows, a caption, a header
 or a footer (unmeasured here), and `SHOW_FLOATING_LEGEND`, which writes a
 `rectangle` with no stereotype.
 
+**S17. `database` and `queue`** (G2; T18), what C4's `ContainerDb`,
+`SystemDb`, `ContainerQueue`, `SystemQueue` and their `_Ext` kinds write:
+the same stereotypes and labels as a rectangle, under another keyword.
+Measured on the jar, 2026-11-08; the shapes' Java was not read.
+
+- **Size.** The text block is laid out as a rectangle's (S4), and the
+  margins round it differ: a database's are 10 left and right, 24 above
+  and 5 below; a queue's 5 left, 15 right, 5 above and 5 below. Each line
+  is centred on the block, not on the shape.
+- **Paints.** The shape's own skinparams, as C4 writes them for each
+  (`database<<container>> BackgroundColor`, and so on), read as a
+  rectangle's are (S6).
+- **Outline.** Two paths filling the box dot placed. A database: a body
+  from 10 below the top down both sides, its caps bulging to the box's
+  top and bottom edges through control points there, and a rim, the top
+  cap's near edge, curving down to 20 below the top; the body filled, the
+  rim not. A queue: a body whose straight edges stop 5 from each end and
+  whose ends curve through the middle of each side, and a rim, the right
+  end's near edge, 10 in from the right.
+- **Extent.** A queue's outline is its own box; a database's is its box
+  and 10 more right and below, measured on 9 pages (each 10 wider and
+  taller than its box alone gives), the mechanism unread.
+
 ## Oracle transcripts
 
 Each source below is in `spec/fixtures/description/` with the `.dot`
@@ -641,6 +672,24 @@ centre it (`-wide`, `-two-lines`). A legend narrower than a wide drawing
 sits at its right (`c4-legend-right-narrow`). burl draws the 13 sources EQ, the
 `.dot` text equal to each capture.
 
+### T18. Databases and queues (`c4-db*`, `c4-queue*`)
+
+`Container(a, "API", "Go")`, `ContainerDb(db, "Database", "Postgres",
+"Stores things")`, `Rel(a, db, "Reads")` (`c4-db`). The expansion is
+`database "== Database\n//<size:12>[Postgres]</size>//\n\nStores things" <<container>> as db`.
+`sh0007` is `width=1.479440,height=1.689113`: a block 86.52 by 92.616
+and 20 and 29 more. The jar draws
+`<path d="M6,169.48 C6,159.48 59.26,159.48 59.26,159.48 C59.26,159.48 112.52,159.48 112.52,169.48 L112.52,271.096 C112.52,281.096 59.26,281.096 59.26,281.096 C59.26,281.096 6,281.096 6,271.096 L6,169.48" … fill="#438DD5"/>`,
+then the rim `M6,169.48 C6,179.48 59.26,179.48 59.26,179.48 C59.26,179.48 112.52,179.48 112.52,169.48`,
+then `«container»` at 196.308, 24 + 12.828 below the top. A queue
+(`c4-queue`) is `M12,159.48 L86.196,159.48 C91.196,159.48 91.196,210.788 91.196,210.788 …`
+with its rim from 86.196 curving in to 81.196. `ContainerDb` declared
+before any rectangle (`c4-db-first`) reaches the description parser by
+G1's second hand-over. A database with skinparams of its own
+(`skinparam database<<container>>`) takes them (`c4-db-skin`). burl
+draws the 11 sources EQ, the `.dot` text
+equal to each capture.
+
 ## Where burl differs
 
 | what | 1.2026.8 | burl | why |
@@ -660,5 +709,4 @@ sits at its right (`c4-legend-right-narrow`). burl draws the 13 sources EQ, the
 - **Where 1.2026.8 breaks a line of CJK** under `wrapWidth` (S11).
   Reading `Neutron.isCjkOrJapanese` and the fill that uses it would settle
   it.
-- **The database and queue shapes, `$tags`, and every other C4
-  element:** plan 1277's slice 4.
+- **`$tags`, and every other C4 element:** plan 1277's slice 4.

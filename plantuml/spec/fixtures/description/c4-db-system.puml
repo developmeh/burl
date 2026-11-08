@@ -1,0 +1,6 @@
+@startuml
+!include <C4/C4_Container>
+Person(u, "User")
+SystemDb(s, "Records")
+Rel(u, s, "Reads")
+@enduml

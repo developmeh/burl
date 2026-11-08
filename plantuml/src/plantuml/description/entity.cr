@@ -29,15 +29,26 @@ module PlantUML::Description
 
     record Line, pieces : Array(Render::Creole::Piece), width : Float64, room : Float64, stereotype : Bool
 
+    # The text block's margins in each shape, left, right, top and bottom
+    # (12 S17; measured on c4-db-*, c4-queue-*, 2026-11-08): a `database`
+    # leaves room for its cylinder's caps, a `queue` for its drum's right end.
+    MARGINS = {
+      "rectangle" => {PAD, PAD, PAD, PAD},
+      "database"  => {10.0, 10.0, 24.0, 5.0},
+      "queue"     => {5.0, 15.0, 5.0, 5.0},
+    }
+
     getter entity : Entity
     getter lines : Array(Line)
     getter width : Float64
     getter height : Float64
+    getter block : Float64
 
     def initialize(@entity, @lines, @m : Render::TextMeasure)
-      block = @lines.max_of { |l| l.width + 2 * l.room }
-      @width = block + 2 * PAD
-      @height = @lines.sum { |l| ascent(l) + descent(l) } + 2 * PAD
+      @block = @lines.max_of { |l| l.width + 2 * l.room }
+      left, right, top, bottom = MARGINS[@entity.shape]
+      @width = @block + left + right
+      @height = @lines.sum { |l| ascent(l) + descent(l) } + top + bottom
     end
 
     # With `hide`, the stereotype line is neither measured nor drawn
@@ -159,10 +170,11 @@ module PlantUML::Description
     end
 
     # The text runs, for the box whose top-left is `x`, `y`: each line
-    # centered on the box's middle.
+    # centered on the text block's middle (`MARGINS`).
     def runs(x : Float64, y : Float64) : Array(Render::TextRun)
-      cx = x + @width / 2
-      baseline, below = y + PAD, 0.0
+      left, _, top, _ = MARGINS[@entity.shape]
+      cx = x + left + @block / 2
+      baseline, below = y + top, 0.0
       @lines.flat_map do |l|
         baseline += below + ascent(l)
         below = descent(l)

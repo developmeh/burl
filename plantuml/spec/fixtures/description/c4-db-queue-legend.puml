@@ -1,0 +1,9 @@
+@startuml
+!include <C4/C4_Container>
+LAYOUT_WITH_LEGEND()
+Container(a, "API", "Go")
+ContainerDb(db, "DB", "Postgres", "Rows")
+ContainerQueue(q, "Q", "Kafka")
+Rel(a, db, "Reads")
+Rel(a, q, "Sends")
+@enduml
