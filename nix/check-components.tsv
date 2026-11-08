@@ -61,6 +61,7 @@ burl-handoff-order	repo
 burl-diagrams-manifest	repo
 burl-docs	repo
 burl-check-components	repo
+burl-buildbox-idle	repo
 todotxt-spec	shards
 todotxt-conformance	shards
 todotxt-doc-examples	shards

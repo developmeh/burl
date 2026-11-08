@@ -22,5 +22,14 @@
       devShells.buildbox = pkgs.mkShell {
         packages = [ pkgs.awscli2 pkgs.opentofu ];
       };
+
+      # The idle auto-down's decision (idle.sh), run here with a fake
+      # clock and every probe and the power-off stubbed (idle-spec.sh):
+      # a build at 29:59 keeps the box, and so does one caught by the
+      # final check. Needs no AWS and no box.
+      checks.burl-buildbox-idle = pkgs.runCommand "burl-buildbox-idle" { } ''
+        bash ${./idle-spec.sh} ${./idle.sh}
+        touch $out
+      '';
     };
 }

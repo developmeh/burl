@@ -7,7 +7,7 @@
 # after the URL's last segment, and amazon-init's NIX_PATH, which looks
 # for channels/nixos, finds nothing (box console, 2026-11-07).
 ### ${channel} nixos
-{ modulesPath, ... }:
+{ modulesPath, pkgs, ... }:
 {
   imports = [ "$${modulesPath}/virtualisation/amazon-image.nix" ];
 
@@ -40,4 +40,37 @@
   };
 
   services.openssh.settings.PasswordAuthentication = false;
+
+  # A session counts as busy for the idle auto-down, so a client that went
+  # away without closing it (a laptop that slept mid-build) must be let go
+  # of: after 3 unanswered keepalives a minute apart, sshd drops it. Left at
+  # the defaults, the kernel's own keepalive takes about 2 h 11 min.
+  services.openssh.settings.ClientAliveInterval = 60;
+  services.openssh.settings.ClientAliveCountMax = 3;
+
+  # The idle auto-down: with no build and no SSH session for
+  # ${idle_minutes} minutes, the box powers itself off, which stops it
+  # (nix/buildbox/idle.sh says how it decides). `just box up` and the next
+  # box check start it again. The script's last busy time is in /run,
+  # cleared at every boot, so a box that was just started is not idle.
+  systemd.services.buildbox-idle = {
+    description = "Power the build box off after ${idle_minutes} idle minutes";
+    path = [ pkgs.coreutils pkgs.findutils pkgs.iproute2 pkgs.systemd ];
+    environment.BUILDBOX_IDLE_MINUTES = "${idle_minutes}";
+    serviceConfig = {
+      Type = "oneshot";
+      RuntimeDirectory = "buildbox-idle";
+      RuntimeDirectoryPreserve = "yes";
+    };
+    script = ''
+${idle_script}
+    '';
+  };
+  systemd.timers.buildbox-idle = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnBootSec = "1min";
+      OnUnitActiveSec = "1min";
+    };
+  };
 }

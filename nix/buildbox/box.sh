@@ -3,9 +3,11 @@
 # runs this inside `nix develop .#buildbox`, which carries aws and tofu.
 #
 #   up [type...]    create the builder, trust its host key, and point the
-#                   `buildbox` SSH alias at its address
+#                   `buildbox` SSH alias at its address; a box the idle
+#                   auto-down stopped is started instead (idle.sh)
 #   down            destroy it, disk included, and remove the alias
-#   status          whether it is up, its address, and its disk
+#   status          whether it is up, stopped or gone, its address, and
+#                   its disk
 #   plan [type...]  show what `up` would change, and apply nothing
 #   builder-line    the NixOS lines that send this machine's builds to it
 #
@@ -16,7 +18,9 @@
 # the default when none is up.
 set -euo pipefail
 
-cd "$(dirname "$0")"
+# This script's own path, for `up` to run itself again (rerun_up).
+self="$(readlink -f "$0")"
+cd "$(dirname "$self")"
 export AWS_PROFILE=burl-buildbox AWS_REGION=us-east-2
 
 # The state and settings live outside every checkout, so any worktree
@@ -73,8 +77,10 @@ ssh_cidr() {
 apply() { # running, then any extra tofu arguments
   local running="$1"
   shift
-  tofu apply -input=false -auto-approve -var-file="$tfvars" -var "ssh_cidr=$(ssh_cidr)" -var "running=$running" "${type_vars[@]}" "$@"
+  applied_cidr="$(ssh_cidr)"
+  tofu apply -input=false -auto-approve -var-file="$tfvars" -var "ssh_cidr=$applied_cidr" -var "running=$running" "${type_vars[@]}" "$@"
 }
+applied_cidr=""
 
 # The types this run uses: those given, else the running box's, else
 # none (instance_types' default), and says which. Sets types to the list,
@@ -114,8 +120,8 @@ fleet_errors() {
 # still count a box that is shutting down, so an up straight after a down
 # may be refused. The fleet is then replaced and launched again, for at
 # most three minutes.
-apply_up() {
-  local waited=0 pause replace=() log
+apply_up() { # [-replace=...]: replace from the first apply, not only on a retry
+  local waited=0 pause replace=("$@") log
   log="$(mktemp)"
   for pause in 20 30 40 50 40 0; do
     # Tested in the `if`: under `set -e`, a failing pipeline on its own
@@ -147,6 +153,94 @@ instance_id() {
 describe() {
   aws ec2 describe-instances --instance-ids "$1" \
     --query "Reservations[0].Instances[0].$2" --output text
+}
+
+# The state of the instance the state names: running, stopped (the idle
+# auto-down, idle.sh), stopping, pending, terminated, shutting-down, or
+# gone. Empty when no instance is named.
+#
+# Gone means AWS says so: InvalidInstanceID.NotFound, or an answer with no
+# reservation. Any other failure to read the state (throttling, an expired
+# SSO token, no network) returns 1 with AWS's error as its output, and each
+# caller says what that means where it is. Before `up` has changed
+# anything it stops: an unread state is not a missing box, and the gone
+# branch replaces the fleet, which terminates whatever instance it holds
+# (burl-support-3, 2026-11-07). Inside a wait it keeps waiting.
+instance_state() {
+  local id s rc=0
+  id="$(instance_id)" || return 0
+  s="$(describe "$id" State.Name 2>&1)" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    case $s in
+      *InvalidInstanceID.NotFound*) echo gone; return 0 ;;
+    esac
+    echo "$s"
+    return 1
+  fi
+  [ -n "$s" ] && [ "$s" != None ] || s=gone
+  echo "$s"
+}
+
+# Starts the stopped box. Its disk, nix store and host key are kept; its
+# public address is not. Measured on 2026-11-07: running 9 s after
+# start-instances, nixbuilder SSH 30 s after, same instance id, same host
+# key, a new address, and `tofu plan` finding no changes. Fails when AWS
+# refuses the start; on-demand capacity can be short for the box's type
+# in its zone.
+start_box() { # id
+  echo "box: $1 is stopped; starting it"
+  aws ec2 start-instances --instance-ids "$1" >/dev/null || return 1
+  aws ec2 wait instance-running --instance-ids "$1"
+}
+
+# SSH is open to this machine's address only, so a started box has to be
+# told the current one: this machine may have changed networks since the
+# box was made. Only the security group is applied. A full apply would
+# also take any change to the launch template, which on a box that exists
+# is an in-place update of its fleet, with an effect on the instance that
+# has not been measured.
+open_ssh() {
+  apply true -target=aws_security_group.builder >/dev/null
+  echo "box: SSH open to $applied_cidr"
+}
+
+# Waits for nixbuilder to accept SSH at the box's address, with the host
+# key known_hosts already holds (a started box keeps its key). The state
+# is read again each time round. A box that stops while this waits (its
+# idle timer, a console stop) is not waited on for minutes: `up` is run
+# again from the top, once, and starts it.
+wait_for_ssh() { # address, how it got here
+  local s
+  for _ in $(seq 60); do
+    if ssh_builder true 2>/dev/null; then
+      echo "builder up at $1, ${SECONDS}s after \`box up\` started ($2)"
+      exit 0
+    fi
+    s="$(instance_state)" || { echo "box: could not read the box's state ($s); still waiting for SSH"; s=unknown; }
+    case $s in
+      running | pending | unknown) ;;
+      stopped | stopping) rerun_up "the box went $s while this waited for SSH" ;;
+      *) die "the box went $s while this waited for SSH" ;;
+    esac
+    sleep 5
+  done
+  die "$user did not accept SSH at $1 within 5 minutes of the start, with SSH open to $applied_cidr and the host key in $known_hosts"
+}
+
+# Runs `up` again from the top, at most once, for a box whose state
+# changed under it.
+rerun_up() { # why
+  [ -z "${BOX_UP_RERUN:-}" ] || die "$1, a second time; stopping"
+  echo "box: $1; running \`up\` again"
+  BOX_UP_RERUN=1 exec bash "$self" up "${up_args[@]}"
+}
+
+# Points the alias and the address file at the box, as root's
+# ProxyCommand reads it.
+point_at() { # address
+  write_alias "$1"
+  echo "$1" > "$addr_file.tmp" && mv "$addr_file.tmp" "$addr_file"
+  echo "wrote $alias_file and $addr_file ($1)"
 }
 
 # The ED25519 fingerprint the box prints on its own console at first
@@ -217,27 +311,88 @@ ssh_builder() {
 case "${1:-}" in
   up)
     shift
+    up_args=("$@")
     init
+    state="$(instance_state)" || die "could not read the state of $(instance_id), so nothing was changed: $state"
+    # A box the state names but AWS has terminated (or no longer knows) is
+    # gone, whatever the state says, and its fleet is replaced. The types
+    # file stays: a terminate is not a request for the default size, so the
+    # new box is made the size the old one was, unless types are given.
+    # Only `down` drops it (burl-coordinator, ruling burl-support-3's N5).
+    replace_first=()
+    case $state in
+      terminated | shutting-down | gone)
+        echo "box: the state's instance is $state; making a new box"
+        replace_first=("-replace=aws_ec2_fleet.builder[0]")
+        state=""
+        ;;
+    esac
     use_types "$@"
-    # Different types on a running box plan as an in-place update of its
-    # fleet, whose effect on the instance is unmeasured; it could be
-    # mid-check, so this is refused.
-    if [ "$#" -gt 0 ] && instance_id >/dev/null; then
+    # Different types on a box that exists, stopped included, plan as an
+    # in-place update of its fleet, whose effect on the instance is
+    # unmeasured; it could be mid-check, so this is refused.
+    if [ "$#" -gt 0 ] && [ -n "$state" ]; then
       have=""
       if [ -s "$types_file" ]; then have="$(tr '\n' ' ' <"$types_file" | sed 's/ $//')"; fi
       [ "${types[*]}" = "$have" ] || die "the box is up as ${have:-the default types}; \`just box down\` first, or \`just box up\` with no type to keep it"
     fi
-    apply_up
-    # Only now: a typed `up` that made no box must leave nothing that a
-    # later plain `up` or `plan` would take for the running box's types.
-    if [ "$#" -gt 0 ]; then printf '%s\n' "${types[@]}" >"$types_file"; fi
-    id="$(instance_id)" || die "apply finished but the state names no instance"
-    addr="$(describe "$id" PublicIpAddress)"
-    [ "$addr" != None ] || die "the instance has no public address"
-    echo "the fleet launched $id: $(describe "$id" InstanceType) in $(describe "$id" Placement.AvailabilityZone)"
-    write_alias "$addr"
-    echo "$addr" > "$addr_file.tmp" && mv "$addr_file.tmp" "$addr_file"
-    echo "wrote $alias_file and $addr_file ($addr)"
+    if [ "$state" = stopping ]; then
+      echo "box: the box is stopping; waiting for it to stop before starting it"
+      aws ec2 wait instance-stopped --instance-ids "$(instance_id)"
+      state="$(instance_state)" || die "the box stopped, but its state could not be read after, so it was not started: $state"
+    fi
+    started=""
+    if [ "$state" = pending ]; then
+      echo "box: the box is starting; waiting for it to run"
+      aws ec2 wait instance-running --instance-ids "$(instance_id)"
+      started=yes
+    elif [ "$state" = stopped ]; then
+      if start_box "$(instance_id)"; then
+        started=yes
+      else
+        echo "box: AWS refused to start $(instance_id); replacing it with a new box"
+        replace_first=("-replace=aws_ec2_fleet.builder[0]")
+      fi
+    fi
+    if [ -n "$started" ]; then
+      id="$(instance_id)"
+      addr="$(describe "$id" PublicIpAddress)"
+      [ "$addr" != None ] || die "the started instance has no public address"
+      point_at "$addr"
+      open_ssh
+      # The same disk, so the same host key: it is checked against
+      # known_hosts as it stands, and a key that changed fails here rather
+      # than being trusted.
+      wait_for_ssh "$addr" "started from stopped"
+    fi
+    # A box that is already running is reached, never re-applied. The
+    # boxcheck wake runs `up` unattended whenever the box does not answer,
+    # and a running box that does not answer is most often this machine on
+    # a new address: SSH is opened to it (the security group alone) and
+    # nothing else changes. A full apply would take any launch template
+    # change as an in-place update of the running box's fleet, unmeasured.
+    # A real change to the box goes through `down` and `up`; other types
+    # are refused above (burl-coordinator, 2026-11-07).
+    if [ "$state" = running ]; then
+      id="$(instance_id)"
+      addr="$(describe "$id" PublicIpAddress)"
+      [ "$addr" != None ] || die "the running instance has no public address"
+      point_at "$addr"
+      open_ssh
+      [ -s "$known_hosts" ] && wait_for_ssh "$addr" "already running"
+      # No host key on file (a new checkout of the state): it is trusted
+      # off the console, as for a new box, below.
+    else
+      apply_up "${replace_first[@]}"
+      # Only now: a typed `up` that made no box must leave nothing that a
+      # later plain `up` or `plan` would take for the running box's types.
+      if [ "$#" -gt 0 ]; then printf '%s\n' "${types[@]}" >"$types_file"; fi
+      id="$(instance_id)" || die "apply finished but the state names no instance"
+      addr="$(describe "$id" PublicIpAddress)"
+      [ "$addr" != None ] || die "the instance has no public address"
+      echo "the fleet launched $id: $(describe "$id" InstanceType) in $(describe "$id" Placement.AvailabilityZone)"
+      point_at "$addr"
+    fi
     # The console fingerprint arrives a minute or two after boot, and
     # nixbuilder exists only once amazon-init's nixos-rebuild finishes.
     echo "waiting for the console's host key, then for $user to accept SSH..."
@@ -250,9 +405,17 @@ case "${1:-}" in
           || echo "add to ~/.ssh/config, at the top: Include config.d/buildbox"
         exit 0
       fi
+      # The state is read again each time round: a box that stops while
+      # this waits is started, not waited on for the whole 15 minutes.
+      s="$(instance_state)" || { echo "box: could not read the box's state ($s); still waiting for SSH"; s=unknown; }
+      case $s in
+        running | pending | unknown) ;;
+        stopped | stopping) rerun_up "the box went $s while this waited for SSH" ;;
+        *) die "the box went $s while this waited for SSH" ;;
+      esac
       sleep 10
     done
-    die "$user did not accept SSH within 15 minutes (console fingerprint: ${fp:-none yet})"
+    die "$user did not accept SSH within 15 minutes (console fingerprint: ${fp:-none yet}; SSH open to $applied_cidr)"
     ;;
   down)
     init
@@ -264,7 +427,18 @@ case "${1:-}" in
   status)
     init
     id="$(instance_id)" || { echo "down: no box in the state"; exit 0; }
-    echo "instance $id: $(describe "$id" State.Name), $(describe "$id" InstanceType) in $(describe "$id" Placement.AvailabilityZone), address $(describe "$id" PublicIpAddress)"
+    state="$(instance_state)" || die "could not read the state of $id: $state"
+    case $state in
+      terminated | shutting-down | gone)
+        echo "instance $id is $state, so the state is stale; \`just box up\` makes a new box"
+        exit 0
+        ;;
+      stopped | stopping)
+        echo "instance $id: $state, $(describe "$id" InstanceType) in $(describe "$id" Placement.AvailabilityZone); \`just box up\` or the next box check starts it"
+        exit 0
+        ;;
+    esac
+    echo "instance $id: $state, $(describe "$id" InstanceType) in $(describe "$id" Placement.AvailabilityZone), address $(describe "$id" PublicIpAddress)"
     ssh_builder df -h /nix/store || true
     ;;
   plan)

@@ -73,6 +73,18 @@ variable "max_free_gb" {
   default = 60
 }
 
+# Minutes with no build and no SSH session before the box stops itself
+# (idle.sh). Paul approved an idle auto-down on 2026-11-07, at about 30.
+variable "idle_minutes" {
+  type    = number
+  default = 30
+
+  validation {
+    condition     = var.idle_minutes >= 5
+    error_message = "idle_minutes under 5 would stop a box between the steps of one check."
+  }
+}
+
 variable "ssh_public_key_path" {
   type    = string
   default = "~/.ssh/buildbox_ed25519.pub"
