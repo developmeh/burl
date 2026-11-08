@@ -1,0 +1,6 @@
+@startuml
+!include <C4/C4_Context>
+Person(u, "用户", "使用系统")
+System(s, "系统")
+Rel(u, s, "使用")
+@enduml

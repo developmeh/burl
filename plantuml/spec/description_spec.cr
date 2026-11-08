@@ -1,0 +1,236 @@
+require "./spec_helper"
+require "../src/plantuml/cli"
+require "./svg_geometry"
+
+# Description diagrams, the subset C4_Context writes (plan 1277 slice 3,
+# formal-spec 12). Each fixture in `fixtures/description/` is a source,
+# the `.dot` text 1.2026.8 wrote on dot's stdin for it (captured through a
+# logging shim on `GRAPHVIZ_DOT`), and the jar's SVG, all recorded
+# 2026-11-08 with the jar 5e1ecfa8 and the lock's Graphviz 15.1.0.
+module DescriptionSpec
+  DIR = Path[__DIR__, "fixtures", "description"]
+
+  # The page sources, and the measure probes (12 S5): sixteen `A`s and
+  # four `system`s at 14 pt, which only a per-glyph ceil reproduces, and
+  # two bold headings, which only a per-glyph round does.
+  PAGES = %w(c4-ctx-min c4-ctx-wrap c4-ctx-ext c4-ctx-narrow c4-ctx-label-wide c4-ctx-label-short c4-ctx-label-wrap
+    measure-regular-a16 measure-regular-system4 measure-bold-the6 measure-bold-a12 measure-spaces20
+    c4-ctx-three c4-ctx-star c4-ctx-five rect-default-corner c4-ctx-cjk)
+
+  def self.source(name : String) : String
+    File.read(DIR / "#{name}.puml")
+  end
+
+  def self.graph(source : String) : PlantUML::Description::Graph
+    PlantUML::Description.parse(source)
+  end
+
+  def self.dot_text(source : String) : String
+    pl = PlantUML::Description::Draw.plan(graph(source))
+    PlantUML::Description::Dot.text(pl.nodes, pl.edges)
+  end
+
+  def self.svg(source : String) : String
+    PlantUML::Render::Svg.serialise(PlantUML::Description::Draw.page(graph(source)))
+  end
+
+  # The refusal a source draws, as the CLI names it: its construct.
+  def self.refusal(source : String) : String?
+    page = IO::Memory.new
+    err = IO::Memory.new
+    rc = PlantUML::CLI.pipe(source, "svg", page, err)
+    rc == 200 ? err.to_s.lines[2]? : nil
+  end
+
+  # Each drawn element's paint in document order, as svgcmp keys it
+  # (`tools/svg-judge/README.md`): fill and stroke from the style first,
+  # lower-cased, `#abc` read as `#aabbcc`, the stroke width, and a text's
+  # weight and style. `paint_difference` compares the attributes as written,
+  # and 1.2026.8 writes `#FFF` where the shard writes `#FFFFFF`.
+  def self.paints(svg : String) : Array(String)
+    hex = ->(v : String?) { v ? short_hex(v.downcase.delete(' ')) : "-" }
+    SvgGeometry.elements(svg).map do |n|
+      style = n["style"]? || ""
+      fill = style[/fill:([^;]+)/, 1]? || n["fill"]?
+      stroke = style[/stroke:([^;]+)/, 1]? || n["stroke"]?
+      width = style[/stroke-width:([^;]+)/, 1]?
+      "#{n.name} f=#{hex.call(fill)} s=#{hex.call(stroke)} sw=#{width} w=#{n["font-weight"]?} i=#{n["font-style"]?}"
+    end
+  end
+
+  def self.short_hex(v : String) : String
+    v.matches?(/\A#[0-9a-f]{3}\z/) ? "#" + v[1..].chars.map { |c| "#{c}#{c}" }.join : v
+  end
+
+  C4 = "@startuml\n!include <C4/C4_Context>\n"
+
+  def self.c4(body : String) : String
+    "#{C4}#{body}\n@enduml\n"
+  end
+end
+
+describe "a description diagram's .dot text (12 T2)" do
+  DescriptionSpec::PAGES.each do |name|
+    it "is what 1.2026.8 wrote for #{name}, byte for byte" do
+      DescriptionSpec.dot_text(DescriptionSpec.source(name)).should eq(File.read(DescriptionSpec::DIR / "#{name}.dot"))
+    end
+  end
+end
+
+describe "a description diagram's page (12 T3-T8)" do
+  DescriptionSpec::PAGES.each do |name|
+    it "draws #{name} as 1.2026.8 does" do
+      jar = File.read(DescriptionSpec::DIR / "#{name}.svg")
+      ours = DescriptionSpec.svg(DescriptionSpec.source(name))
+      SvgGeometry.difference(jar, ours).should be_nil
+      DescriptionSpec.paints(ours).should eq(DescriptionSpec.paints(jar))
+    end
+  end
+
+  # 1.2026.8 writes `<image width="52" height="52" x="58.165" y="33.344">`.
+  it "draws the sprite where the jar draws it" do
+    img = OracleSvg.parse(DescriptionSpec.svg(DescriptionSpec.source("c4-ctx-min")))
+    found = [] of {Float64, Float64, String, String}
+    img.each_descendant { |n| found << {n["x"].to_f, n["y"].to_f, n["width"], n["height"]} if n.name == "image" }
+    found.size.should eq(1)
+    found[0][0].should be_close(58.165, 0.001)
+    found[0][1].should be_close(33.344, 0.001)
+    {found[0][2], found[0][3]}.should eq({"52", "52"})
+  end
+
+  it "says it is a description diagram" do
+    DescriptionSpec.svg(DescriptionSpec.source("c4-ctx-min")).should contain(%(data-diagram-type="DESCRIPTION"))
+  end
+end
+
+describe "the hand-over from the sequence parser (12 G1)" do
+  it "takes a source whose first refusal is the catch-all on a rectangle" do
+    PlantUML::Description.handoff?(PlantUML.parse(DescriptionSpec.source("c4-ctx-min"))).should be_true
+  end
+
+  it "leaves a catch-all on another line to the sequence parser, as @pause, which 1.2026.8 draws as a sequence diagram" do
+    d = PlantUML.parse("@startuml\nAlice -> Bob : hi\n@pause\nrectangle \"x\" <<system>> as y\n@enduml\n")
+    d.unsupported.first.construct.should eq("@pause")
+    PlantUML::Description.handoff?(d).should be_false
+  end
+
+  it "leaves a sequence diagram alone" do
+    PlantUML::Description.handoff?(PlantUML.parse("Alice -> Bob : hi")).should be_false
+  end
+
+  it "takes a source whose first catch-all is a layout direction ahead of a rectangle (LAYOUT_LEFT_RIGHT)" do
+    DescriptionSpec.refusal(DescriptionSpec.c4("LAYOUT_LEFT_RIGHT()\nSystem(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")")).should eq("burl does not draw this yet: left to right direction in a description diagram")
+  end
+
+  it "leaves a layout direction with no rectangle to the sequence parser" do
+    DescriptionSpec.refusal("@startuml\nleft to right direction\nA -> B : x\n@enduml\n").should eq("not sequence-diagram syntax: left (not a line of the sequence grammar)")
+  end
+
+  it "keeps the sequence refusal for a source it does not take" do
+    DescriptionSpec.refusal("@startuml\ncomponent x\n@enduml\n").should eq("not sequence-diagram syntax: component (not a line of the sequence grammar)")
+  end
+end
+
+describe "what a description diagram refuses by name (12 S11)" do
+  {
+    "rectangle \"a\" <<container>> as a\nrectangle \"b\" <<system>> as b\na -->> b : x"                                  => "burl does not draw this yet: rectangle <<container>> in a description diagram",
+    "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, c, \"x\")"                                                               => "burl does not draw this yet: a link to an undeclared c in a description diagram",
+    "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, a, \"x\")"                                                               => "burl does not draw this yet: a link from a to itself in a description diagram",
+    "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")\ncomponent c"                                                  => "burl does not draw this yet: component in a description diagram",
+    "System(a, \"A\")\nSystem(b, \"B\")\nRel_D(a, b, \"x\")"                                                             => "burl does not draw this yet: a link written -DOWN->> in a description diagram",
+    "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")\ntitle T"                                                      => "burl does not draw this yet: title in a description diagram",
+    "System(a, \"A\")\nSystem(b, \"B\")\nSystem(c, \"C\")\nRel(a, b, \"x\")\nLay_R(b, c)"                                => "burl does not draw this yet: a link written -[hidden]RIGHT- in a description diagram",
+    "AddElementTag(\"v1\", $bgColor=\"#d73027\")\nPerson(u, \"User\", $tags=\"v1\")\nSystem(s, \"S\")\nRel(u, s, \"x\")" => "burl does not draw this yet: rectangle <<v1>><<person>> in a description diagram",
+  }.each do |body, why|
+    it "refuses #{body.lines.last.inspect}" do
+      DescriptionSpec.refusal(DescriptionSpec.c4(body)).should eq(why)
+    end
+  end
+
+  it "refuses a diagram of one element, which 1.2026.8 lays out without dot" do
+    DescriptionSpec.refusal(DescriptionSpec.c4("System(a, \"A\")")).should eq("not laid out yet: a description diagram of one element, which 1.2026.8 lays out without dot")
+  end
+
+  it "refuses two elements and no link" do
+    DescriptionSpec.refusal(DescriptionSpec.c4("System(a, \"A\")\nSystem(b, \"B\")")).should eq("not laid out yet: a description diagram with no link")
+  end
+
+  it "refuses a skinparam it does not know" do
+    DescriptionSpec.refusal(DescriptionSpec.c4("skinparam rectangleShadowing true\nSystem(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")")).should eq("not laid out yet: skinparam rectangleShadowing in a description diagram (line 3)")
+  end
+
+  it "refuses a round corner on a drawn rectangle" do
+    DescriptionSpec.refusal(DescriptionSpec.c4("skinparam rectangle<<system>> {\nRoundCorner 5\n}\nSystem(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")")).should eq("not laid out yet: skinparam rectangle<<system>>RoundCorner 5 (line 4)")
+  end
+
+  {
+    "a description"  => "Person(u, \"User\", \"a --strike-- word\")\nSystem(s, \"S\")\nRel(u, s, \"x\")",
+    "a name"         => "Person(u, \"a --strike-- b\")\nSystem(s, \"S\")\nRel(u, s, \"x\")",
+    "a link's label" => "Person(u, \"U\")\nSystem(s, \"S\")\nRel(u, s, \"a --strike-- b\")",
+  }.each do |place, body|
+    it "refuses creole strike-through in #{place}, which 1.2026.8 draws struck and wider" do
+      DescriptionSpec.refusal(DescriptionSpec.c4(body)).to_s.should start_with("not laid out yet: creole strike-through, a heading or a separator in ")
+    end
+  end
+
+  it "refuses a tab by name rather than crashing (exit 200, not 1)" do
+    src = DescriptionSpec.c4("Person(u, \"User\", \"tab\tx\")\nSystem(s, \"S\")\nRel(u, s, \"x\")")
+    page, err = IO::Memory.new, IO::Memory.new
+    PlantUML::CLI.pipe(src, "svg", page, err).should eq(200)
+    err.to_s.lines[2].should contain("U+0009")
+  end
+
+  it "refuses CJK on a line that would wrap, where 1.2026.8 may break between any two glyphs" do
+    long = "\u4F7F\u7528" * 12
+    DescriptionSpec.refusal(DescriptionSpec.c4("Person(u, \"U\", \"#{long}\")\nSystem(s, \"S\")\nRel(u, s, \"x\")")).should eq("not laid out yet: CJK on a line that wraps, in a description element (line 3)")
+  end
+
+  it "draws text art as a refusal" do
+    page, err = IO::Memory.new, IO::Memory.new
+    PlantUML::CLI.pipe(DescriptionSpec.source("c4-ctx-min"), "utxt", page, err).should eq(200)
+    err.to_s.lines[2].should eq("burl does not draw this yet: a description diagram as text art")
+  end
+end
+
+describe "the dot bridge (12 S2, T9)" do
+  it "refuses a layout dot gives up on, naming its exit" do
+    text = File.read(DescriptionSpec::DIR / "dot-abort-TestRelations.dot")
+    ex = expect_raises(PlantUML::Render::Refused) { PlantUML::Description::Dot.run(text) }
+    ex.construct.should start_with("a layout Graphviz dot gave up on (killed by signal 6, SIGABRT: ")
+    ex.construct.should contain("mincross.c")
+  end
+
+  it "refuses in a build with no pinned dot" do
+    ex = expect_raises(PlantUML::Render::Refused) { PlantUML::Description::Dot.run("digraph g {}", "") }
+    ex.construct.should eq("a description diagram, in a build with no pinned Graphviz dot")
+  end
+
+  it "runs the dot the build pinned, not one on PATH" do
+    PlantUML::Description::Dot::PINNED.should match(%r{\A/nix/store/[a-z0-9]{32}-graphviz-15\.1\.0/bin/dot\z})
+  end
+
+  it "reads a node, an edge and a label back by colour" do
+    svg = PlantUML::Description::Dot.run(File.read(DescriptionSpec::DIR / "c4-ctx-min.dot"))
+    nodes = [PlantUML::Description::Dot::Node.new(6, 154.0, 148.0), PlantUML::Description::Dot::Node.new(7, 94.6, 96.3)]
+    edges = [PlantUML::Description::Dot::Edge.new(6, 7, 8, 30.5, 18.3)]
+    pl = PlantUML::Description::Dot.read(svg, nodes, edges)
+    pl.height.should eq(330)
+    pl.nodes[6].should eq({0.0, -322.24})
+    pl.nodes[7].should eq({29.73, -96.27})
+    pl.labels[8].should eq({77.01, -144.27})
+    pl.paths[8].first.should eq({77.01, -174.05})
+    pl.paths[8].size.should eq(4)
+  end
+
+  # dot writes an id's hex digits in lower case (`#00000c`), and Svek's
+  # text writes them in upper (`#00000C`), so the read-back ignores case.
+  it "reads back ids of 10 and up, which dot writes in lower case" do
+    svg = PlantUML::Description::Dot.run(File.read(DescriptionSpec::DIR / "c4-ctx-three.dot"))
+    svg.should contain(%(stroke="#00000d"))
+    nodes = (6..8).map { |i| PlantUML::Description::Dot::Node.new(i, 70.0, 58.0) }
+    edges = [PlantUML::Description::Dot::Edge.new(6, 7, 9, 30.0, 18.0), PlantUML::Description::Dot::Edge.new(7, 8, 13, 37.0, 18.0)]
+    pl = PlantUML::Description::Dot.read(svg, nodes, edges)
+    pl.labels.keys.should eq([9, 13])
+    pl.paths[13].size.should eq(4)
+  end
+end

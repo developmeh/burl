@@ -1,0 +1,18 @@
+@startuml
+skinparam wrapWidth 200
+skinparam rectangleStereotypeFontSize 12
+skinparam arrowFontSize 12
+skinparam arrowColor #666666
+skinparam arrowFontColor #666666
+skinparam rectangleBackgroundColor<<person>> #08427B
+skinparam rectangleBorderColor<<person>> #073B6F
+skinparam rectangleFontColor<<person>> #FFFFFF
+skinparam rectangleStereotypeFontColor<<person>> #FFFFFF
+skinparam rectangleBackgroundColor<<system>> #1168BD
+skinparam rectangleBorderColor<<system>> #3C7FC0
+skinparam rectangleFontColor<<system>> #FFFFFF
+skinparam rectangleStereotypeFontColor<<system>> #FFFFFF
+rectangle "x" <<person>> as a
+rectangle "y" <<system>> as b
+a -->> b : hi
+@enduml

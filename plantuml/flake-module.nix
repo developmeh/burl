@@ -122,6 +122,12 @@
           <cachedir prefix="xdg">fontconfig</cachedir>
         </fontconfig>
       '';
+      # The Graphviz `dot` the oracle lays description diagrams out with,
+      # and the one the shard is compiled against (plan 1277, D1(a);
+      # formal-spec 12 §Layout): the shard bakes this path in from
+      # `BURL_PLANTUML_DOT` and never looks `dot` up on PATH, so both
+      # sides run one binary and a nixpkgs bump moves them together.
+      pinnedDot = "${pkgs.graphviz}/bin/dot";
       # Runs a PlantUML jar as nixpkgs' wrapper does (its JRE, its
       # graphviz, `-jar`), under the fonts above, with user.home set to a
       # directory named for this font config. The JVM's cached fontconfig
@@ -145,7 +151,7 @@
         unset LC_ALL LC_CTYPE _JAVA_OPTIONS JDK_JAVA_OPTIONS JAVA_TOOL_OPTIONS
         export LANG=C.UTF-8
         export FONTCONFIG_FILE=${plantumlOracleFonts}
-        export GRAPHVIZ_DOT=${pkgs.graphviz}/bin/dot
+        export GRAPHVIZ_DOT=${pinnedDot}
         home=''${XDG_CACHE_HOME:-$HOME/.cache}/burl-plantuml-oracle/${builtins.baseNameOf "${plantumlOracleFonts}"}
         mkdir -p "$home/.java/.userPrefs"
         exec ${pkgs.jre}/bin/java -Duser.home="$home" -jar ${jar} "$@"
@@ -210,6 +216,7 @@
     {
       devShells.plantuml = pkgs.mkShell {
         packages = with pkgs; [ crystal shards ];
+        BURL_PLANTUML_DOT = pinnedDot;
       };
 
       packages.plantuml-docs = pkgs.stdenv.mkDerivation {
@@ -247,6 +254,7 @@
         nativeBuildInputs = [ pkgs.crystal ];
         buildPhase = ''
           export HOME=$TMPDIR
+          export BURL_PLANTUML_DOT=${pinnedDot}
           crystal spec --no-color
         '';
         installPhase = "touch $out";
@@ -637,6 +645,7 @@
         nativeBuildInputs = [ pkgs.crystal ];
         buildPhase = ''
           export HOME=$TMPDIR
+          export BURL_PLANTUML_DOT=${pinnedDot}
           crystal build src/plantuml_cli.cr -o plantuml --release --no-debug
         '';
         installPhase = ''

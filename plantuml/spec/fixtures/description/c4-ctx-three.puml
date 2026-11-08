@@ -1,0 +1,8 @@
+@startuml
+!include <C4/C4_Context>
+Person(u, "User")
+System(s, "Sys")
+System_Ext(m, "Mail")
+Rel(u, s, "Uses")
+Rel(s, m, "Sends")
+@enduml

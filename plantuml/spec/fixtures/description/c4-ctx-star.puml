@@ -1,0 +1,10 @@
+@startuml
+!include <C4/C4_Context>
+System(h, "Hub")
+System(a, "A")
+System(b, "B")
+System(c, "C")
+Rel(h, a, "1")
+Rel(h, b, "2")
+Rel(h, c, "3")
+@enduml

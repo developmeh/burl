@@ -1,0 +1,146 @@
+module PlantUML::Description
+  # A description element, as `rectangle "<label>" <<stereo>> as <alias>`
+  # declares it (formal-spec 12 G2).
+  record Entity, alias : String, label : String, stereotype : String, line_number : Int32
+
+  # A relation, as `<from> -->> <to> : <label>` writes it (12 G3).
+  record Link, from : String, to : String, label : String, line_number : Int32
+
+  # A description diagram: the elements the shared frame, preprocessor and
+  # skinparam reading produced (its `Diagram`), and its entities and links
+  # in source order.
+  class Graph
+    getter diagram : Diagram
+    getter entities : Array(Entity)
+    getter links : Array(Link)
+
+    def initialize(@diagram, @entities, @links)
+    end
+  end
+
+  # The description subset's line reader (formal-spec 12 G1-G4). It is the
+  # sequence `Parser` with a different `dispatch`: the frame, comments,
+  # line joining and the preprocessor are the same code (01, 09 S12), and
+  # so are skinparam lines and blocks and C4's sprite lines (07). Every
+  # other line is refused by name, as burl's gap rather than PlantUML's:
+  # 1.2026.8 reads it as description syntax and burl does not draw it.
+  class Parser < PlantUML::Parser
+    WS = %q([ \t\n\x0B\f\r\x{00A0}])
+    # The C4 stereotypes this subset draws: what `Person`, `System` and
+    # their `_Ext` kinds write (12 T1, T5).
+    STEREOTYPES = %w(person system external_person external_system)
+    ENTITY      = /\Arectangle#{WS}+"([^"]*)"#{WS}+<<([^<>]*)>>#{WS}+as#{WS}+([\p{L}\p{N}_]+)\z/i
+    LINK        = /\A([\p{L}\p{N}_]+)#{WS}+-->>#{WS}+([\p{L}\p{N}_]+)#{WS}*:#{WS}*(.*)\z/
+    # A line shaped like a link whose arrow this subset does not draw: named
+    # by its arrow, as `a -DOWN->> b` (`Rel_D`) and `a -[hidden]RIGHT- b`
+    # (`Lay_R`) are. The arrow starts and ends with `-`, `.`, `=`, `<` or
+    # `>`, so a quoted label never reads as one.
+    LINKISH = /\A[\p{L}\p{N}_]+#{WS}+([-.=<>][^ \t"$\\]*[-.=<>])#{WS}+[\p{L}\p{N}_]+/
+    # A rectangle with more than one stereotype, as `$tags` writes it.
+    STEREOS = /\Arectangle#{WS}+"[^"]*"#{WS}+((?:<<[^<>]*>>#{WS}*)+)as#{WS}/i
+    # The layout directions C4's `LAYOUT_*` write, refused by name.
+    DIRECTION = /\A(?:left#{WS}+to#{WS}+right|top#{WS}+to#{WS}+bottom)#{WS}+direction\z/i
+
+    def initialize(source : String)
+      super(source)
+      @entities = [] of Entity
+      @links = [] of Link
+    end
+
+    def graph : Graph
+      Graph.new(parse, @entities, @links)
+    end
+
+    # The frame as the sequence parser reads it, less its "empty diagram"
+    # refusal for a diagram with no participants (01 D4): a description
+    # diagram has entities, not participants.
+    private def read_frame(lines : Array(String)) : Bool
+      complete = super
+      unless @entities.empty?
+        @elements.reject! { |e| e.is_a?(Unsupported) && e.construct == "empty diagram" && e.detail.try(&.starts_with?("a diagram with no participants")) }
+      end
+      complete
+    end
+
+    private def dispatch(text, raw, number, lines, index) : Int32
+      case
+      when vt_only?(text, raw, number)
+      when text.starts_with?('!')
+        preprocessor(number, raw, text)
+      when SKINPARAM_OPEN.matches?(text), SKINPARAM_LINE.matches?(text), C4_SPRITE.matches?(text)
+        if i = skinparam_area(text, raw, number, lines, index)
+          return i
+        end
+      when m = ENTITY.match(text)
+        entity(m, raw, number)
+      when m = LINK.match(text)
+        link(m, raw, number)
+      when m = LINKISH.match(text)
+        gap(number, raw, "a link written #{m[1]}")
+      when m = STEREOS.match(text)
+        gap(number, raw, "rectangle #{m[1].strip.split(/#{WS}+/).join(' ')}")
+      when DIRECTION.matches?(text)
+        gap(number, raw, text.split(/#{WS}+/).join(' '))
+      else
+        gap(number, raw, text.split(/#{WS}+/).first)
+      end
+      index
+    end
+
+    private def gap(number, raw, construct)
+      unsupported(number, raw, "#{construct} in a description diagram", Unsupported::Reason::NotImplemented)
+    end
+
+    private def entity(m, raw, number)
+      label, stereo, name = m[1], m[2].strip, m[3]
+      return gap(number, raw, "rectangle <<#{stereo}>>") unless STEREOTYPES.includes?(stereo)
+      return gap(number, raw, "a second rectangle #{name}") if @entities.any?(&.alias.==(name))
+      @entities << Entity.new(name, label, stereo, number)
+    end
+
+    private def link(m, raw, number)
+      from, to, label = m[1], m[2], m[3]
+      {from, to}.each do |a|
+        return gap(number, raw, "a link to an undeclared #{a}") unless @entities.any?(&.alias.==(a))
+      end
+      return gap(number, raw, "a link from #{from} to itself") if from == to
+      @links << Link.new(from, to, label, number)
+    end
+  end
+
+  # The predicate the CLI hands a source over on (formal-spec 12 G1): the
+  # sequence parse's first refusal is its dispatch's catch-all, on a line
+  # that begins `rectangle`. No sequence command matches such a line (the
+  # participant kinds are `CommandParticipant.java:80-86`, and no command
+  # under `sequencediagram/command/` names a rectangle; read at 149874a),
+  # so 1.2026.8's sequence factory fails there and PSystemBuilder moves on
+  # (01 G7).
+  #
+  # The catch-all alone is not enough: it also refuses lines 1.2026.8's
+  # sequence factory reads and burl does not, such as `@pause`. Four
+  # sources of pop25013 that the jar draws as SEQUENCE were refused there,
+  # and handing them over renamed their refusal (the control, 2026-11-08).
+  #
+  # A layout direction C4's `LAYOUT_*` writes (`left to right direction`)
+  # is not sequence syntax either. Where one is the first catch-all and a
+  # `rectangle` catch-all follows it, the source is handed over too, so its
+  # refusal names the direction as a description construct.
+  def self.handoff?(d : Diagram) : Bool
+    u = d.unsupported.first?
+    return false unless u && catch_all?(u)
+    return true if rectangle?(u)
+    Parser::DIRECTION.matches?(u.source.strip) && d.unsupported.any? { |x| catch_all?(x) && rectangle?(x) }
+  end
+
+  private def self.catch_all?(u : Unsupported) : Bool
+    u.reason.out_of_scope? && u.detail == PlantUML::Parser::NOT_SEQUENCE
+  end
+
+  private def self.rectangle?(u : Unsupported) : Bool
+    u.construct.compare("rectangle", case_insensitive: true) == 0
+  end
+
+  def self.parse(source : String) : Graph
+    Parser.new(source).graph
+  end
+end
