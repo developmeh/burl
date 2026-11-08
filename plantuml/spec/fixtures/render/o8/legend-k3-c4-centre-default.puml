@@ -1,0 +1,15 @@
+@startuml
+skinparam LegendFontColor #FFFFFF
+skinparam LegendBackgroundColor transparent
+skinparam LegendBorderColor transparent
+skinparam defaultTextAlignment center
+participant A
+participant B
+A -> B : x
+legend 
+|<color:#000000>**Legend**</color> |
+|<#08427B> person |
+| a |
+|<#CCCCCC> external component |
+endlegend
+@enduml

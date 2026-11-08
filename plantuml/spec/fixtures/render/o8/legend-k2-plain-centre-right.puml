@@ -1,0 +1,12 @@
+@startuml
+skinparam defaultTextAlignment center
+participant A
+participant B
+A -> B : x
+legend right
+|<color:#000000>**Legend**</color> |
+|<#08427B> person |
+| a |
+|<#CCCCCC> external component |
+endlegend
+@enduml

@@ -312,7 +312,9 @@ module PlantUML::Render
   #   at 163.723 of 386 under `left`, `center` and `right` alike).
   #
   # The text is drawn as written; creole and escapes are refused by
-  # name, as in a label, and so is an empty line.
+  # name, as in a label, and so is an empty line. A legend whose every
+  # line is a one-cell table row, as C4's `LAYOUT_WITH_LEGEND` writes it,
+  # is drawn as a creole table (`LegendTable`, 11 S18).
   class LegendBox
     SIZE   = 14.0
     PAD    =  5.0 # the text inside the rect
@@ -327,8 +329,9 @@ module PlantUML::Render
     getter? top : Bool
     getter horizontal : LegendHorizontal?
     getter line : Int32
+    getter table : LegendTable?
 
-    def initialize(@lines, @width, @height, @top, @horizontal, @line)
+    def initialize(@lines, @width, @height, @top, @horizontal, @line, @table = nil)
     end
 
     def self.of(ctx : Context) : LegendBox?
@@ -336,6 +339,9 @@ module PlantUML::Render
       text = d.legend || return nil
       line = d.legend_line || 0
       lines = text.split('\n')
+      if table = LegendTable.of(ctx, lines, line)
+        return new(lines, table.width + 2 * PAD, table.height + 2 * PAD, d.legend_vertical.try(&.top?) || false, d.legend_horizontal, line, table)
+      end
       lines.each do |l|
         raise Refused.new("an empty line in a legend", line) if l.strip.empty?
         raise Refused.new("creole or an escape in a legend", line) if DiagramChecks.creole?(l)
@@ -378,6 +384,9 @@ module PlantUML::Render
       x += x0
       y = y0 + (top? ? OUTER + BEFORE : h + BEFORE)
       m = ctx.measure
+      if table = @table
+        return LegendDraw.new(Rect.new(x, y, @width, @height), [] of TextRun, top?, @line, table.drawn(x + PAD, y + PAD, m))
+      end
       centre = TextAlignment.default(ctx) == "center"
       pad = TextPadding.of(ctx.diagram)
       runs = @lines.map_with_index do |l, i|
@@ -391,23 +400,51 @@ module PlantUML::Render
 
   # A legend as drawn: its rect, its lines, whether it is drawn before
   # the diagram, and its source line (the oracle's `data-source-line`,
-  # counted from 0).
+  # counted from 0), or its table in place of its lines.
   class LegendDraw
     getter rect : Rect
     getter runs : Array(TextRun)
     getter? top : Bool
     getter line : Int32
+    getter table : LegendTableDraw?
 
-    def initialize(@rect, @runs, @top, @line)
+    def initialize(@rect, @runs, @top, @line, @table = nil)
     end
   end
 
   module Draw
+    # A legend whose fill and border are both `none` writes no rect at all
+    # (1.2026.8, 2026-11-08, as C4 sets them, with a text or a table
+    # inside); one of the two alone keeps it (11 T18, `g4`, `g5`), and a
+    # `none` border is written `stroke:none;` with no width (`t1`, `t2`).
     def self.legend(l : Prims, d : LegendDraw, p : Paints) : Nil
       r = d.rect
-      g = [DL::Rect.new(r.x, r.y, r.w, r.h, p.legend, rx: p.legend_radius, ry: p.legend_radius)] of DL::Prim
+      g = [] of DL::Prim
+      paint = p.legend
+      stroke = paint.stroke
+      unless paint.fill.try(&.none?) && stroke.try(&.colour.none?)
+        if stroke && stroke.colour.none?
+          paint = DL::Paint.new(fill: paint.fill, stroke: DL::Stroke.new(DL::NONE, stroke.width, widthless: true), fill_opacity: paint.fill_opacity)
+        end
+        g << DL::Rect.new(r.x, r.y, r.w, r.h, paint, rx: p.legend_radius, ry: p.legend_radius)
+      end
       d.runs.each { |t| text(g, t, fill: p.legend_font) }
+      d.table.try { |t| legend_table(g, t, p) }
       l << DL::Group.new(g, klass: "legend", source_line: d.line - 1)
+    end
+
+    # Each row's fill and its texts, a run's own colour over the legend's
+    # font colour, then the grid: a line at every row's edge, then the
+    # table's left and right sides, in the legend's font colour (11 S18;
+    # `g1`, `g3`), the order 1.2026.8 writes them.
+    private def self.legend_table(g : Array(DL::Prim), t : LegendTableDraw, p : Paints) : Nil
+      t.rows.each do |(fill, runs)|
+        fill.try { |c| g << DL::Rect.new(c.x, c.y, c.w, c.h, DL::Paint.new(fill: c.fill, stroke: DL::Stroke.new(DL::NONE, 0.0, widthless: true))) }
+        runs.each { |run| text(g, run, fill: run.fill || p.legend_font) }
+      end
+      grid = DL::Paint.new(stroke: DL::Stroke.new(p.legend_font, 1.0))
+      t.edges.each { |y| g << DL::Line.new(t.left, y, t.right, y, grid) }
+      {t.left, t.right}.each { |x| g << DL::Line.new(x, t.edges.first, x, t.edges.last, grid) }
     end
 
     def self.banner(l : Prims, d : BannerDraw, p : Paints) : Nil

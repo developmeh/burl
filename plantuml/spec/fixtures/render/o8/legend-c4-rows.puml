@@ -1,0 +1,13 @@
+@startuml
+skinparam LegendFontColor #FFFFFF
+skinparam LegendBackgroundColor transparent
+skinparam LegendBorderColor transparent
+participant A
+participant B
+A -> B : x
+legend right
+|<#red> a |
+|<#blue> longer text |
+| none |
+endlegend
+@enduml

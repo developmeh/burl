@@ -1,0 +1,8 @@
+@startuml
+participant A
+participant B
+A -> B : x
+legend right
+| <color:red>a</color> |
+endlegend
+@enduml
