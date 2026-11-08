@@ -116,11 +116,10 @@ describe "a note right of X straight before an activate X (08 A12a, T187)" do
     end
   end
 
-  # A destroy after a `/` row is T183's: drawn with no cross, or refused
-  # under its own name at an open bar.
+  # A destroy after a `/` row is T183's: drawn with no cross, and at an
+  # open bar the bar ends at the destroy line (T199).
   it "leaves a destroy after a / row to the lifeline's rule" do
     NoteFarSpec.svg("participant A\nparticipant B\nA -> B : x\nnote right of B : one\n/ note right of A : two\ndestroy B").should_not contain("refused")
-    ex = NoteFarSpec.refusal("participant A\nparticipant B\nactivate B\nA -> B : x\nnote right of B : one\n/ note right of A : two\ndestroy B")
-    ex.construct.should eq("a destroy after a ref or a merged note, at an activation bar")
+    NoteFarSpec.svg("participant A\nparticipant B\nactivate B\nA -> B : x\nnote right of B : one\n/ note right of A : two\ndestroy B").should_not contain("refused")
   end
 end

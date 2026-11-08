@@ -332,6 +332,37 @@ describe PlantUML::Render::Layout do
     end
   end
 
+  # T199: a destroy hidden from 1.2026.8 by a gap, a ref or a merged note
+  # ends the innermost bar where the lifeline is cut, at the destroy line,
+  # with no cross; an outer bar runs on to the body's foot. Each {y, h} is
+  # the jar's (b1-b3, p02-p12, r01; burl-support's dc2 and c3d, where a
+  # `deactivate` in the destroy's run ends both bars 5 below the cut; d3 and
+  # d7, a hidden destroy on a self-message that opens or closes the bar
+  # itself, which the self-message refusal must leave drawn).
+  {
+    "participant C\nB -> B : s\nactivate B\n|||\ndestroy B"                                                               => [{88.774, 33.0}],
+    "participant C\nactivate B\nB -> B : s\ndeactivate B\n|||\ndestroy B"                                                 => [{52.068, 23.706}],
+    "participant C\nactivate B\nB -> B : s\ndeactivate B\nref over A : r\ndestroy B"                                      => [{52.068, 23.706}],
+    "participant C\nA -> B ++ : m\nA -> B ++ : m2\nref over A : r\ndeactivate B\ndestroy B"                               => [{75.774, 93.756}, {107.48, 62.05}],
+    "participant C\nA -> B ++ : m\nA -> B ++ : m2\n|||\ndeactivate B\ndestroy B"                                          => [{75.774, 69.706}, {107.48, 38.0}],
+    "participant C\nA -> B ++ : m\nA -> B ++ : m2\nA -> B ++ : m3\nref over A : r\ndeactivate B\ndeactivate B\ndestroy B" => [{75.774, 125.462}, {107.48, 93.756}, {139.186, 62.05}],
+    "activate B\nA -> B : x\nref over A, B : r\ndestroy B"                                                                => [{52.068, 80.756}],
+    "A -> B ++ : x\nref over A, B : r\ndestroy B"                                                                         => [{75.774, 57.05}],
+    "activate B\nA -> B : x\nnote over A : a\n/ note over B : b\ndestroy B"                                               => [{52.068, 69.412}],
+    "A -> B ++ : x\n|||\ndestroy B"                                                                                       => [{75.774, 33.0}],
+    "A -> B ++ : x\n||45||\ndestroy B"                                                                                    => [{75.774, 53.0}],
+    "activate B\nA -> B ++ : x\nref over A, B : r\ndestroy B"                                                             => [{52.068, 90.756}, {75.774, 57.05}],
+    "A -> B ++ : x\nref over A : r\nref over A : s\ndestroy B\nA -> A : y"                                                => [{75.774, 106.1}],
+    "activate B\nA -> B ++ : x\n|||\ndestroy B\nA -> A : y"                                                               => [{52.068, 111.412}, {75.774, 33.0}],
+    "A -> B ++ : m\n|||\ndeactivate B\ndestroy B"                                                                         => [{75.774, 38.0}],
+  }.each do |body, bars|
+    it "draws #{body.lines.join(" / ")} with no cross, its bar ended at the destroy line (T199)" do
+      layout = PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\nparticipant A\nparticipant B\n#{body}\n@enduml"))
+      PlantUML::Render::ActivationGeometry.crosses(layout).should be_empty
+      PlantUML::Render::ActivationGeometry.bars(layout).map { |b| {b.rect.y.round(3), b.rect.h.round(3)} }.should eq(bars)
+    end
+  end
+
   # T186 (probe na1): a note right of B between a `|||` gap and an
   # `activate B` clears the bar that activate opens (A12a), and the bar
   # starts under the note, at the activate's own tile. The 08 scenarios
@@ -619,10 +650,13 @@ describe PlantUML::Render::Layout do
     "@startuml\nparticipant A\nparticipant B\nA -> A : q\ndeactivate B\nactivate B\nactivate B\nA -> B : y\n@enduml"                           => "a second activate before a loose bar starts",
     "@startuml\nparticipant A\nparticipant B\nA -> A : q\ndeactivate B\ngroup g\nactivate B\nA -> B : y\nend\n@enduml"                         => "a group edge between a deactivate with nothing active and an activate",
     "@startuml\nC -> A : m1\ngroup g\ndestroy A\nend\n@enduml"                                                                                 => "a destroy after a group start or else, on the message before it",
-    "@startuml\nA -> B ++ : x\n|||\ndestroy B\n@enduml"                                                                                        => "a destroy after a ||| gap, at an activation bar",
-    "@startuml\nactivate B\nA -> B : x\nref over A, B : r\ndestroy B\n@enduml"                                                                 => "a destroy after a ref or a merged note, at an activation bar",
-    "@startuml\nA -> B ++ : x\nref over A : r\ndestroy B\n@enduml"                                                                             => "a destroy after a ref or a merged note, at an activation bar",
-    "@startuml\nactivate B\nA -> B : x\nnote over A : a\n/ note over B : b\ndestroy B\n@enduml"                                                => "a destroy after a ref or a merged note, at an activation bar",
+    "@startuml\nactivate B\nB -> B : s\n|||\ndestroy B\n@enduml"                                                                               => "a self-message by the destroyed participant before a hidden destroy",
+    "@startuml\nparticipant A\nparticipant B\nparticipant C\nactivate B\nB -> B : s\nnote over A : n\n/ note over C : o\ndestroy B\n@enduml"   => "a self-message by the destroyed participant before a hidden destroy",
+    "@startuml\nactivate B\nB -> B ++ : s\nreturn r\n|||\ndestroy B\n@enduml"                                                                  => "a self-message by the destroyed participant before a hidden destroy",
+    "@startuml\nactivate B\nA -> B ++ : m\nB -> B ++ : s\nreturn r\nref over A : r\ndestroy B\n@enduml"                                        => "a self-message by the destroyed participant before a hidden destroy",
+    "@startuml\nactivate B\nB -> B : s\n|||\ndeactivate B\ndestroy B\n@enduml"                                                                 => "a self-message by the destroyed participant before a hidden destroy",
+    "@startuml\nA -> B ++ : m\nA -> B ++ : m2\nref over A : r\ndeactivate B\ndestroy C\ndestroy B\n@enduml"                                    => "another participant's destroy in a hidden destroy's run, with a deactivate",
+    "@startuml\nA -> B ++ : m\nA -> B ++ : m2\nA -> C ++ : c\n|||\ndeactivate B\ndestroy B\ndestroy C\n@enduml"                                => "another participant's destroy in a hidden destroy's run, with a deactivate",
     "@startuml\nactivate Bob\n|||\ndestroy Bob\nA -> Bob : m\n@enduml"                                                                         => "a destroy before any message, with something between it and its activate",
     "@startuml\nparticipant C\nA -> B : x\ndestroy C\nactivate C\nA -> C : y\n@enduml"                                                         => "a standalone activate straight after a destroy attached to nothing",
     "@startuml\nA -> C !! : m0\nnote top : n\n@enduml"                                                                                         => "a note above a message whose !! destroys a participant",

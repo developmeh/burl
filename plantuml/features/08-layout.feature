@@ -2998,6 +2998,100 @@ Feature: Layout of a sequence diagram
     Then the destroy cross of "B" is not drawn
     And the activation bar of "B" at message 1 is 23.706 pixels tall
 
+  # T199 (1.2026.8): a bar open at a destroy after a ref ends at the destroy line, where the lifeline is cut, not at the body's foot (probe p01, b1 with a message after: 132.824, against the foot's 187.53)
+  @oracle
+  Scenario: The oracle's bar open at a destroy after a ref ends at the destroy line
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant A
+      participant B
+      activate B
+      A -> B : x
+      ref over A, B : r
+      destroy B
+      A -> A : after
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the destroy cross of "B" is not drawn
+    And the activation bar of "B" at message 1 is 80.756 pixels tall
+
+  # T199 (1.2026.8): a bar opened by ++ on the message ends at a destroy after a ref, at the destroy line (probe b2)
+  @oracle
+  Scenario: The oracle's bar opened on the message ends at a destroy after a ref
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant A
+      participant B
+      A -> B ++ : x
+      ref over A, B : r
+      destroy B
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the destroy cross of "B" is not drawn
+    And the activation bar of "B" at message 1 is 57.05 pixels tall
+
+  # T199 (1.2026.8): a bar open at a destroy after a merged note ends at the destroy line (probe b3)
+  @oracle
+  Scenario: The oracle's bar open at a destroy after a merged note ends at the destroy line
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant A
+      participant B
+      activate B
+      A -> B : x
+      note over A : a
+      / note over B : b
+      destroy B
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the destroy cross of "B" is not drawn
+    And the activation bar of "B" at message 1 is 69.412 pixels tall
+
+  # T199 (1.2026.8): a bar open at a destroy after a ||| gap ends at the destroy line, 33 tall (probe p02, T143's x8)
+  @oracle
+  Scenario: The oracle's bar open at a destroy after a gap ends at the destroy line
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant A
+      participant B
+      A -> B ++ : x
+      |||
+      destroy B
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the destroy cross of "B" is not drawn
+    And the activation bar of "B" at message 1 is 33 pixels tall
+
+  # T199 (1.2026.8): the same after a ||N|| gap, 53 tall (probe p03)
+  @oracle
+  Scenario: The oracle's bar open at a destroy after a sized gap ends at the destroy line
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant A
+      participant B
+      A -> B ++ : x
+      ||45||
+      destroy B
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the destroy cross of "B" is not drawn
+    And the activation bar of "B" at message 1 is 53 pixels tall
+
   # T145: a right note on a message clears the bars open on its right end, 5 a level (both versions): 15 right of B at depth 2, not 5
   @oracle
   Scenario: The oracle puts a note right of a message clear of the bars on its right end

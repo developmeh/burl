@@ -902,8 +902,8 @@ m01-m10 and q01-q25, and burl-support's s01-s04 and p10-p12, measured
   1.2026.8 (s02, p12, q03, q20), and so is one that closes no bar (q24).
 
 The shapes that move are refused, "a lifeline command after a / note
-row", at the command's line. A `destroy` there draws no cross, or is
-refused at an open bar, as T183 says.
+row", at the command's line. A `destroy` there draws no cross, as T183
+says, and at an open bar ends it at the destroy line (T199).
 
 **Where the bar of an `activate` after a note starts** (T190). The note
 also ends the message's run in `getStairs` (`:276-334`: a `Note` sets
@@ -1436,11 +1436,10 @@ commands comes between the message and the `destroy` line
 (`LiveBoxes.isNextEventADestroy`, `LiveBoxes.java:212-234`). After a `|||`
 gap (T143), a ref, or a `/ note` merged into the note before it (T183), it
 draws none; Java holds the merged notes as one `Notes` event, not a `Note`.
-If `X` still has a bar open at the `destroy` line, 1.2026.8 runs the bar
-on to the foot of the body, which no rule here places, so the shard
-refuses it by name: "a
-destroy after a ||| gap, at an activation bar" (T143) and "a destroy after
-a ref or a merged note, at an activation bar" (T183).
+If `X` still has a bar open at the `destroy` line, the destroy steps at
+its own place, as any event past a gap or a ref does (A10): the innermost
+bar ends where the lifeline is cut, and an outer bar runs on to the body's
+foot (T199).
 `!!` is a destroy attached to its own message: the cross is on that
 message's arrow, and the arrow itself is an ordinary one (T49 `e04`:
 line end 6 short of the lifeline, columns `lw + 24` apart). A `destroy X` with no message to
@@ -9209,7 +9208,7 @@ The text drawn is `d` in every case. Until this, the shard counted only the spac
 
 ### T143. A destroy after a gap
 
-`A -> B : x` / `|||` / `destroy B`: 1.2026.8 draws no cross at `x`, though the fold attaches the destroy to it (x1, x3, x5, x7; 1.2026.3 lays this out otherwise). At a bar, 1.2026.8 runs the bar on to the destroy, 33 tall in x8, x9 and x10, where T50 drops it. No rule here places that end, so it is refused by name: "a destroy after a ||| gap, at an activation bar". **Before 2026-10-11 the shard drew the cross**, a silent wrong picture on master.
+`A -> B : x` / `|||` / `destroy B`: 1.2026.8 draws no cross at `x`, though the fold attaches the destroy to it (x1, x3, x5, x7; 1.2026.3 lays this out otherwise). At a bar, 1.2026.8 runs the bar on to the destroy, 33 tall in x8, x9 and x10, where T50 drops it. This was refused by name, "a destroy after a ||| gap, at an activation bar", until T199 placed that end at the destroy line. **Before 2026-10-11 the shard drew the cross**, a silent wrong picture on master.
 
 The other lifeline commands after a gap, measured 2026-10-14 against 1.2026.8 (probes e1-e4, f1-f7, h1-h7; burl-ff's u8f f294 and np508). The fold attaches each one to the message before the gap, and 1.2026.8 places some of them at their own place after it:
 - **An `activate` after a `|||` or `||N||` gap or a `ref`:** 1.2026.8 opens the bar after them. `A -> Bob : m5` / `||45||` / `activate Bob` ends m5's arrow on the lifeline (64.064, not 59.064) and starts the bar 53 lower. Both versions agree, and master drew it at m5, a silent wrong picture.
@@ -15871,7 +15870,7 @@ Probes r1, r2, m1, c1-c4, b1-b3, a divider, and burl-support's r02 and r03 on th
 - `A -> B : x` / `ref over B` / `destroy B` (r1) and the same with `ref over A` (r2): no cross. B's lifeline stops at 132.824, the destroy line's place.
 - `A -> B : x` / `note over A : a` / `/ note over B : b` / `destroy B` (m1): no cross. `/` merges the second note into the first (`SequenceDiagram.addNote`, `tryMerge`), and the merged `Notes` is not a `Note`.
 - The cross is drawn after two notes (c1), after a note and an `&` note beside it (c2), after a lone `/ note` with no note before it to merge with (c3), and after another participant's `activate` (c4).
-- At a bar the jar draws no cross and runs the bar on to the foot of the body: 80.756 tall from y 52.068 after an `activate B` before the message (b1), 57.05 from y 75.774 after `A -> B ++ : x` (b2), and 69.412 from 52.068 with the merged note (b3). No rule here places that end, so the shard refuses it by name: "a destroy after a ref or a merged note, at an activation bar".
+- At a bar the jar draws no cross and runs the bar on past the message: 80.756 tall from y 52.068 after an `activate B` before the message (b1), 57.05 from y 75.774 after `A -> B ++ : x` (b2), and 69.412 from 52.068 with the merged note (b3). This was read as the foot of the body and refused by name, "a destroy after a ref or a merged note, at an activation bar". T199 measured the end: it is the destroy line, where B's lifeline is cut (b1: 132.824, against the foot's 142.824), and the shard now draws it.
 - The bar that counts is the one still open at the `destroy` line. A `deactivate` between the message and the ref closes it there, and the jar draws the bar as usual with no cross (burl-support's break pass, 2026-11-07): `A -> B ++ : m` / `deactivate B` / `ref over A, B : r` / `destroy B` (r03) draws the 13-tall bar at 75.774, and `activate B` / `A -> B : m` / `deactivate B` / the ref / `destroy B` (r02) draws the initial bar 23.706 tall from 52.068.
 - A divider between moves the destroy's anchor, and the jar draws it as a free destroy in its own row, the cross at 129.48-147.48 (`Divider.dealWith` is false); a group `end` does the same, read off `GroupingLeaf` and not probed. A group start or a `newpage` between is already refused by name ("a lifeline command after a group start or else, on the message before it", "... after a newpage, ..."). A delay between is refused by the jar ("You cannot Activate/Deactivate just after a ...").
 - **Before 2026-11-06 the shard drew the cross** at the message's arrow, a silent wrong picture on master. Over burl-3a's 25,013-source population this was the one REF->DIFF when lane-puml-newpagetitle lifted the newpage-title refusal.
@@ -18969,7 +18968,7 @@ line 29.146,170.186 -> 92.275,170.186
 text x=36.146 y=164.377 len=18.694 fs=13 "tail"
 ```
 
-A `destroy` of the same participant straight after a detached `deactivate` lands the close 5 lower, as a close crowded at its own step does. After `A -> B ++ : m` and a ref over A and B, `deactivate B` then `destroy B` draws B's bar 62.05 tall, against 57.05 without the destroy (burl-support's d11, measured 2026-11-07). It holds with the ref over A alone (y01), with another participant's `activate` between (y02), and with the bar opened by `activate B` before the message (y03). A message between leaves the close where it was, and the destroy draws its cross (y04), and so does another participant's `destroy` in its place (y05). The same holds after a `|||` gap on the jar (38 against 33 tall), but the shard still refuses a destroy after a gap at a bar, as "a destroy after a ||| gap, at an activation bar" (T143). The destroy draws no cross after a ref (T183). The close lands 5 lower too when the message before the commands does not involve the participant, so that the fold leaves the destroy on no message and it draws its own free-destroy row: after `A -> C : n` (z22), after it and a ref (z23), and after `A -> A : x` (z24). So it does with a second participant's bar closing beside, after a ref in every order of `deactivate B`, `deactivate C` and `destroy B` (burl-support's z10, z12 and z13), and with no ref (z20, and z21 with C's close anchored to its message). Without the destroy the two closes are drawn right (z11).
+A `destroy` of the same participant straight after a detached `deactivate` lands the close 5 lower, as a close crowded at its own step does. After `A -> B ++ : m` and a ref over A and B, `deactivate B` then `destroy B` draws B's bar 62.05 tall, against 57.05 without the destroy (burl-support's d11, measured 2026-11-07). It holds with the ref over A alone (y01), with another participant's `activate` between (y02), and with the bar opened by `activate B` before the message (y03). A message between leaves the close where it was, and the destroy draws its cross (y04), and so does another participant's `destroy` in its place (y05). The same holds after a `|||` gap on the jar (38 against 33 tall), and the shard draws it so since T199 lifted the refusal of a destroy after a gap at a bar (r01). The destroy draws no cross after a ref (T183). The close lands 5 lower too when the message before the commands does not involve the participant, so that the fold leaves the destroy on no message and it draws its own free-destroy row: after `A -> C : n` (z22), after it and a ref (z23), and after `A -> A : x` (z24). So it does with a second participant's bar closing beside, after a ref in every order of `deactivate B`, `deactivate C` and `destroy B` (burl-support's z10, z12 and z13), and with no ref (z20, and z21 with C's close anchored to its message). Without the destroy the two closes are drawn right (z11).
 
 ```
 $ java -jar plantuml-1.2026.8.jar -tsvg -pipe < d11.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
@@ -22868,7 +22867,7 @@ A10's *command past a gap or a ref*, for the other edges the message's look-ahea
 
 The probes cover an `activate` after a group start (g01, g02 with the bar running past `end`), of the sender (g12), twice (g09), and in a nested group (g10). A `deactivate` after a group start closes a bar the message opened (g03) or one open before it (g04), at its own tile. After an `else`: an `activate` is g05 and a `deactivate` is g06. A message between the command and its close is g07 and g11, where the close is attached to that message and ends at its arrow. An empty pair draws no bar (g08), as T186's p01 does. Commands after a group's `end` (e01-e04) were drawn this way already, since the fold attaches nothing across an `end`; they are the control. On a newpage (n01-n04, hunt 1238) the command steps at its own tile on page 2, and page 1 carries the piece T144's clip leaves: a rect 1 tall at the page's bottom.
 
-A `destroy` there is not drawn as a command: 1.2026.8 draws no cross, cuts the lifeline at the destroy's own tile and runs any bar on to it (d01-d05, T143's shape past a gap). No rule here places that, so it stays refused by name: "a destroy after a group start or else, on the message before it" and "a destroy after a newpage, on the message before it". An `activate` after that destroy is an error in 1.2026.8 itself (d06, exit 200; quirk 56).
+A `destroy` there is not drawn as a command: 1.2026.8 draws no cross, cuts the lifeline at the destroy's own tile and runs any bar on to it (d01-d05, T143's shape past a gap). T199 places that end past a gap or a ref, but not yet past a group edge or a newpage, so here it stays refused by name: "a destroy after a group start or else, on the message before it" and "a destroy after a newpage, on the message before it". An `activate` after that destroy is an error in 1.2026.8 itself (d06, exit 200; quirk 56).
 
 A group now frames a lifeline command as 1.2026.8 does (k1, k2, k3, m7, x1, y1, y7, z1, s1, w1, w2). Each `activate` or `deactivate` line in a group is its own tile, and a `++` on a message is another. That tile reaches from 5 left of the lifeline, at any level above 0, to 5 right of it per level, counting the level just after the line, bars opened before the group included (`LifeEventTile.getMinX` and `getMaxX`, `:143-158 @ 149874a`, read by a blind reader and then measured). The frame clears that reach by 16, and the next column clears it by 25 (`GroupingTile.java:211-214`, `:538-553`, `:617-618`). Master read the level one line later, so a `++` on the next message counted, and less the bars open at the group's start. And it pushed the next column only for messages and notes. So `group g` / `activate A` / `C -> A ++ : m2` / `end` (k1, no message before it) framed A 5 too close, and `A --> Bob ++ : m6` / `group g` / `A -> A : z` / `activate Bob` / `end` (y7) put C 5 too far left. pop25013's d205 and d340, which this rule unlocks, have both shapes. k1, k2, x1 and y7 have no group-edge command and drew wrong on master; k3, m7, y1, z1 and s1 are the group-edge forms.
 
@@ -24579,6 +24578,35 @@ path M233,57.068 L233,67.068 L243,67.068 L233,57.068 w=0.5
 text x=128 y=75.965 len= fs=13 "x"
 text x=128 y=93.671 len=65.403 fs=13 "longer line"
 ```
+
+### T199. A bar open at a hidden destroy ends at the destroy line (1.2026.8)
+
+Probes p01-p14, q01-q13 and r01-r03 on the 1.2026.8 jar (`149874a`, through the flake's `plantuml-oracle-picture`), 2026-11-07 (lane-puml-destroybar), each `participant A` / `participant B` and the body shown, all exit 0. They lift the two refusals T143 and T183 left at a bar: "a destroy after a ||| gap, at an activation bar" and "a destroy after a ref or a merged note, at an activation bar".
+
+T183 read b1-b3 as a bar running on to the foot of the body. It does not: it ends at the destroy line's own place, the y where the destroyed participant's lifeline is cut (§8.11, `goDestroy`). In b1 the bar ends at 132.824, where B's lifeline stops, while A's lifeline and the footboxes start at 142.824. The two coincide only when nothing below reaches further. This is `getStairs`' rule for an event past a gap or a ref (A10, T186): the walk's position is null there, so the destroy steps at its own tile, and with no cross (`isNextEventADestroy`, T183) nothing else marks it.
+
+Measured, each bar as y and height, no cross in any:
+
+| Body | B's bar(s) | B's lifeline cut |
+|---|---|---|
+| `activate B` / `A -> B : x` / `ref over A, B : r` / `destroy B` / `A -> A : after` (p01) | 52.068, 80.756 | 132.824; A's runs to 187.53 |
+| `A -> B ++ : x` / `\|\|\|` / `destroy B` (p02; T143's x8) | 75.774, 33 | 108.774 |
+| `A -> B ++ : x` / `\|\|45\|\|` / `destroy B` (p03) | 75.774, 53 | 128.774 |
+| `activate B` / `A -> B ++ : x` / `ref over A, B : r` / `destroy B` (p04) | 52.068, 90.756 (outer); 75.774, 57.05 (inner) | 132.824; the foot 142.824 |
+| `A -> B ++ : x` / two `ref over A` / `destroy B` / `A -> A : y` (p10) | 75.774, 106.1 | 181.874 |
+| `activate B` / `A -> B ++ : x` / `\|\|\|` / `destroy B` / `A -> A : y` (p12) | 52.068, 111.412 (outer); 75.774, 33 (inner) | 108.774; the foot 163.48 |
+| `B -> B ++ : x` / `\|\|\|` / `destroy B` (p09) | 88.774, 33, from the return leg | 121.774 |
+| `A -> B ++ : m` / `\|\|\|` / `deactivate B` / `destroy B` (r01) | 75.774, 38 | |
+
+With two bars open only the innermost ends at the destroy line, and the outer runs on to the body's foot, as any bar left open does. The same holds with a message after (p05), a `return` after (p06), another participant's `activate` (p13) or `destroy` (p14) after, a coloured bar (q06), three bars deep (q04), a second `destroy B` (q12), and after a gap then a `deactivate`, with an initial bar or a ref (r02, r03). Every one draws EQ by svgcmp against the jar, and so do b1-b3 (q01-q03). The controls drew EQ before and still do: a `deactivate` before or after the ref (q07, q08), and a destroy with nothing between (q09, q10).
+
+A `deactivate` of the same participant in the destroy's run of life-event lines ends both bars 5 below the cut, as a close crowded at its own step does (A10, T186): `A -> B ++ : m` / `A -> B ++ : m2` / `ref over A : r` / `deactivate B` / `destroy B` draws 75.774, 93.756 and 107.48, 62.05 (burl-support's dc2; c2a, c3 and c3d the same): both end at 169.53, and B's lifeline is cut at 164.53. Another participant's `deactivate` (c2o), or a message or a gap between the two lines (c2x, c2y), leaves the destroy's bar at the cut.
+
+Refused by name: a destroy hidden this way on a self-message of the destroyed participant that does not open the bar (`activate B` / `B -> B : s` / a gap, a ref or a merged note / `destroy B`; burl-support's mself, mself2, mself3, aself, aself2): "a self-message by the destroyed participant before a hidden destroy". 1.2026.8 keeps the loop's return leg on the open bar, while the shard's leg depth counts the destroy and brings the leg back to the lifeline (mself: the jar's leg at the bar edge's 68.54, the shard's at the lifeline's 62.54). burl-support reads this as the jar's look-ahead never reaching the destroy; no Java read has checked that. The same holds on a `return` that answers such a loop, when a bar is still open below it (s2, q1, q3). The bar counts as open at the message, less any `deactivate` attached to it: a `deactivate` after the gap still leaves it open there and is refused (s8, d1), and one attached to the loop closes it and is drawn (d7, d4). It is drawn too when the loop opens the bar itself (`B -> B ++ : s`: self_gap, self_ref, d3), with no bar (d2, q4), and on a `return` to another participant (q5).
+
+Refused by name too: another participant's destroy in the destroy's run of life-event lines, when that run also holds a `deactivate` ("another participant's destroy in a hidden destroy's run, with a deactivate"; burl-support's r10, r11, o3, o4). In r11 (`A -> B ++` twice, a ref, `deactivate B`, `destroy C`, `destroy B`) 1.2026.8 ends both of B's bars at 164.53, the top of C's free-destroy row, 18 above B's cut at 182.53. In r10 B's outer bar runs on to the foot (255.942). No rule here places those ends. The name also refuses o1 and o2, which the jar draws as the shard would. Without the `deactivate` it is drawn (o6, o7, o11, o12), and so is another participant's `activate` there (o9).
+
+Still refused, under other names: a merged note or a note between, on a message whose `++` opens the bar (p07, p08: "a destroy after a note, on a message that opens its bar", T143's n1), and a group start, an else or a newpage between ("a destroy after a group start or else, on the message before it" and "a destroy after a newpage, on the message before it", T196). There 1.2026.8 does the same thing, the destroy stepping at its own tile (T196 d01-d05), and it stays on plan 318's Backlog.
 
 ### T200. An ArrowColor written between messages colours the arrows after it (1.2026.8)
 

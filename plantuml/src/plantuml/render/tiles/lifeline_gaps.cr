@@ -112,6 +112,91 @@ module PlantUML::Render
       held
     end
 
+    # Where bar `b` ends when the `destroy` closing it is one `walk_stopped?`
+    # hides from 1.2026.8; nil otherwise. Such a destroy steps at its own
+    # line, as an event past a gap does in `getStairs`: the bar it closes
+    # ends where the lifeline is cut, with no cross, and an outer bar runs on
+    # to the body's foot (T199: b1 ends at 132.824, B's cut, not at the
+    # foot's 142.824; p04 and p12 nested).
+    # The end is 5 lower when a `deactivate` of the same participant
+    # shares the destroy's run of life-event lines, as a close crowded at its
+    # own step does (`crowded_close?`; burl-support's dc2, c2a, c3, c3d,
+    # against c2o, c2x, c2y: another participant's close, or a message or a
+    # gap between, leaves it).
+    def self.hidden_end(layout : Layout, ctx : Context, tiles : Hash(Int32, Tile), b : ActivationFold::Bar) : Float64?
+      to, c = b.to, b.closing
+      return nil unless to && c && c.action.destroy? && walk_stopped?(ctx, layout.all_tiles, to, c.raised)
+      els = ctx.diagram.elements
+      lo, hi = c.raised, c.raised
+      while lo > 0 && quiet_line?(ctx, lo - 1)
+        lo -= 1
+      end
+      while hi + 1 < els.size && quiet_line?(ctx, hi + 1)
+        hi += 1
+      end
+      crowded = ctx.activation.events.any? { |e| e.participant == b.participant && (lo..hi).includes?(e.raised) && e.action.deactivate? }
+      step(layout, ctx, tiles, c.raised) + (crowded ? SAME_STEP_EXTRA : 0.0)
+    end
+
+    # Two shapes of a hidden destroy, refused by name. A merged note shows
+    # only once its tiles are built, so `Tiles` calls this per `destroy` line.
+    def self.hidden_checks(ctx : Context, index : Int32) : Nil
+      ev = ctx.activation.events.find { |x| x.raised == index && x.action.destroy? } || return
+      at = ev.attached_to || return
+      return unless walk_stopped?(ctx, ctx.current_tiles, at, index)
+      line = ctx.diagram.elements[index].line_number
+      if hidden_on_self?(ctx, ev.participant, at)
+        raise Refused.new("a self-message by the destroyed participant before a hidden destroy", line)
+      end
+      # Another participant's destroy in the destroy's run of life-event
+      # lines, with a `deactivate` there too: 1.2026.8 ends the bars at
+      # steps no rule here places (burl-support's r10, r11, o3, o4). It
+      # refuses o1 and o2 too, which the jar draws as the shard would.
+      # Without the `deactivate` it is drawn (o6, o7, o11, o12), and so is
+      # another participant's `activate` (o9).
+      run = life_run(ctx, index)
+      if run.any?(&.action.deactivate?) && run.any? { |e| e.action.destroy? && e.participant != ev.participant }
+        raise Refused.new("another participant's destroy in a hidden destroy's run, with a deactivate", line)
+      end
+    end
+
+    # Whether the message the hidden destroy of `p` attaches to, at `at`, is
+    # a self-message of `p`, or a `return` answering one, that leaves a bar
+    # of `p` open and does not open one itself. 1.2026.8 keeps the loop's
+    # return leg on the open bar, while the shard's leg depth counts the
+    # destroy and brings the leg back to the lifeline (burl-support's mself:
+    # the jar's leg at the bar edge's 68.54, the shard's at the lifeline's
+    # 62.54; s2, q1 and q3 the same after a `return`). That the jar's
+    # look-ahead never reaches the destroy is burl-support's reading, not a
+    # Java read. The depth is read at the message, less the `deactivate`s
+    # attached to it, so a close after the gap still counts the bar open
+    # (s8, d1) and a close on the loop itself does not (d7, d4). It is drawn
+    # when the loop opens the bar (self_gap, d3), with no bar (d2, q4), and
+    # on a `return` to another participant (q5).
+    private def self.hidden_on_self?(ctx : Context, p : String, at : Int32) : Bool
+      els = ctx.diagram.elements
+      m = els[at].as?(Message)
+      m ||= (k = ctx.activation.answers[at]?) && els[k].as?(Message) if els[at].is_a?(Return)
+      return false unless m
+      return false unless m.from == p && m.to == p && own_activations(ctx, p, at) == 0
+      closes = ctx.activation.events.count { |e| e.participant == p && e.attached_to == at && e.action.deactivate? }
+      depth(ctx, p, at) - closes > 0
+    end
+
+    # The life events raised on the run of consecutive life-event lines
+    # holding element `index`, a free-destroy row included.
+    private def self.life_run(ctx : Context, index : Int32) : Array(ActivationFold::Event)
+      els = ctx.diagram.elements
+      lo, hi = index, index
+      while lo > 0 && life_line?(els[lo - 1])
+        lo -= 1
+      end
+      while hi + 1 < els.size && life_line?(els[hi + 1])
+        hi += 1
+      end
+      ctx.activation.events.select { |e| (lo..hi).includes?(e.raised) }
+    end
+
     # The element whose step opens bar `b`, when an `activate` line opens it
     # after a note, on a message that already activates the participant
     # before that note (08 A12a, T187); nil otherwise. A note ends the

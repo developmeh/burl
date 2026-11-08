@@ -41,22 +41,13 @@ module PlantUML::Render
       end
     end
 
-    # Life events at the edges of what is measured: a destroy after a gap,
-    # and a destroy, a deactivate or an activate before any message or
-    # straight after a destroy attached to nothing (2026-10-11).
+    # Life events at the edges of what is measured: a destroy, a deactivate
+    # or an activate before any message or straight after a destroy
+    # attached to nothing (2026-10-11).
     private def self.early_checks(ctx : Context) : Nil
       act = ctx.activation
       act.events.each do |e|
         line = ctx.diagram.elements[e.raised].line_number
-        # A `destroy` after a `|||` gap is not its message's in 1.2026.8: with
-        # no bar it draws no cross there (`crosses`), and at a bar the bar runs
-        # on to the destroy (33 tall in x8, x9, x10, 2026-10-11, where T50 drops
-        # it). No rule here places that end, so refused, with or without an
-        # activation elsewhere.
-        if e.action.destroy? && (at = e.attached_to) && act.depth(e.participant, at) > 0 &&
-           (at + 1...e.raised).any? { |j| (s = ctx.diagram.elements[j].as?(Spacer)) && s.kind.gap? }
-          raise Refused.new("a destroy after a ||| gap, at an activation bar", line)
-        end
         # A destroy before any message is drawn in T114's shape, directly
         # after the `activate` it closes. With a tile between, 1.2026.8 draws
         # the bar to the destroy (burl-ff's u8f f252: 25 tall after `|||`;
