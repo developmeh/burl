@@ -134,6 +134,11 @@ module PlantUML
       !declaration_form(text).nil?
     end
 
+    # The catch-all's detail: no sequence command matched the line, where
+    # 1.2026.8 moves on to the next diagram factory (01 G7). The
+    # description parser takes a source over on it (formal-spec 12 G1).
+    NOT_SEQUENCE = "not a line of the sequence grammar"
+
     # Handle one body line. Returns the index to continue reading from,
     # which the multi-line forms advance past their own terminator.
     private def dispatch(text, raw, number, lines, index) : Int32
@@ -171,8 +176,7 @@ module PlantUML
       when hyphenated(text, raw, number)
       else
         unsupported(number, raw, text.split(/[ \t\n\x0B\f\r\x{00A0}]+/).first,
-          Unsupported::Reason::OutOfScope,
-          "not a line of the sequence grammar")
+          Unsupported::Reason::OutOfScope, NOT_SEQUENCE)
       end
       index
     end

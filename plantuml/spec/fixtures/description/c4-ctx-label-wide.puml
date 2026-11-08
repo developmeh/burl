@@ -1,0 +1,6 @@
+@startuml
+!include <C4/C4_Context>
+System(a, "A")
+System(b, "B")
+Rel(a, b, "a fairly long label here")
+@enduml

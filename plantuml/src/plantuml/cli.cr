@@ -3,6 +3,7 @@ require "./render"
 require "./pdf"
 require "./png"
 require "./source_text"
+require "./description"
 
 module PlantUML
   # The `plantuml` command line (plan 318, slice 7): PlantUML's own
@@ -161,6 +162,51 @@ module PlantUML
       PlantUML.source_lines(source).any? { |l| START.matches?(l.strip) } ? source.chomp + "\n@enduml\n" : source
     end
 
+    # A block parsed as 1.2026.8's dispatch would read it (01 G7): as a
+    # sequence diagram, or, when no sequence command matched one of its
+    # lines, as a description diagram (formal-spec 12 G1).
+    def self.parsed(text : String) : Diagram | Description::Graph
+      d = PlantUML.parse(text)
+      Description.handoff?(d) ? Description.parse(text) : d
+    end
+
+    def self.page_count(g : Description::Graph) : Int32
+      1
+    end
+
+    def self.text_pages(g : Description::Graph) : Int32
+      1
+    end
+
+    # A description diagram in `format`, or its refusal. Text art is not
+    # drawn; a PNG or PDF refuses the sprite the page draws, as a sequence
+    # page does.
+    def self.output(g : Description::Graph, page : Int32, format : String, source : String = "") : Bytes | Refusal
+      if r = parse_refusal(g.diagram)
+        return r
+      end
+      if format == "utxt"
+        return Refusal.new("a description diagram as text art", nil, "burl does not draw this yet: a description diagram as text art")
+      end
+      doc = Description::Draw.page(g)
+      case format
+      when "pdf" then PDF.from_list(doc)
+      when "png" then PNG.from_list(doc, png_source(source))
+      else            Render::Svg.serialise(doc).to_slice
+      end
+    rescue e : Render::Refused
+      Refusal.new(e.construct, e.line_number, e.message || e.construct)
+    rescue e : Render::Unmeasurable
+      # As a sequence page refuses it (`Layout.compute`): a tab in a C4
+      # label exited 1, unhandled, before this.
+      what = "text the measure cannot size: #{e.message}"
+      Refusal.new(what, nil, "not laid out yet: #{what}")
+    rescue e : PDF::NotDrawn
+      Refusal.new(e.construct, nil, e.message || e.construct)
+    rescue e : PNG::NotDrawn
+      Refusal.new(e.construct, nil, e.message || e.construct)
+    end
+
     # The first refusal in a parsed diagram, or nil when it parses clean.
     def self.parse_refusal(d : Diagram) : Refusal?
       d.unsupported.first?.try { |u| Refusal.new(u.construct, u.line_number, u.message) }
@@ -296,7 +342,7 @@ module PlantUML
       bs = blocks(source)
       bs = [whole(source)] if bs.empty?
       bs.max_of do |b|
-        d = PlantUML.parse(b.text)
+        d = parsed(b.text)
         res = output(d, 0, format, b.text)
         case res
         in Bytes
@@ -322,7 +368,7 @@ module PlantUML
       n = 0
       rc = 0
       bs.each do |b|
-        d = PlantUML.parse(b.text)
+        d = parsed(b.text)
         pages = opts.format == "utxt" ? text_pages(d) : page_count(d)
         pages.times do |page|
           res = output(d, page, opts.format, b.text)

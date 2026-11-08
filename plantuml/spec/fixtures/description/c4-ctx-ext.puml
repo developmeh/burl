@@ -1,0 +1,6 @@
+@startuml
+!include <C4/C4_Context>
+Person_Ext(p, "Visitor")
+System_Ext(mail, "E-mail System", "The internal Microsoft Exchange e-mail system.")
+Rel(p, mail, "Sends e-mails")
+@enduml

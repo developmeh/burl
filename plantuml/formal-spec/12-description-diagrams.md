@@ -1,0 +1,356 @@
+# 12. Description diagrams: the subset C4_Context writes
+
+Source: PlantUML `1.2026.8 / 149874a`, run as `plantuml-1.2026.8.jar`
+(sha256 `5e1ecfa8…c462`) in file mode with `-tsvg`, under the nix
+oracle's `openjdk-21.0.12+8` and `fonts.conf`, with `GRAPHVIZ_DOT` set to
+the flake lock's Graphviz 15.1.0 through a logging shim, offline
+(`unshare -rn`), through `~/.claude/burl-heavyslot.sh`. The Java is read
+at `149874a` of plantuml/plantuml (tag `v1.2026.8`). Measured 2026-11-08
+by lane-c4ctx for plan 1277's slice 3, against master `b647bc6d`.
+
+**Scope.** PlantUML draws C4's Context, Container, Component, Dynamic and
+Deployment views as description diagrams, laid out by Graphviz `dot`
+(plan 1277, NOTEs 1279 and 1280). This area specifies the smallest of
+them: `Person`, `System`, their `_Ext` kinds, and `Rel`, under
+`!include <C4/C4_Context>`. It covers how a source reaches the
+description grammar, what that grammar reads, the `.dot` text 1.2026.8
+hands to dot, how dot's answer becomes the page, and what is drawn.
+Everything else in a description diagram is refused by name (S11).
+
+## Grammar
+
+```
+G1  description   = a block whose sequence parse first refuses, at its
+                    dispatch's catch-all, a line beginning `rectangle` ;
+```
+`PSystemBuilder.java:133-141, 258-286 @ 149874a`: factories are
+tried in order, and the first to return a diagram that is not an error
+wins (01 G7). The sequence factory has no command for `rectangle`: its
+participant kinds are `participant|actor|create|boundary|control|entity|
+queue|database|collections` (`sequencediagram/command/CommandParticipant.java:80-86`),
+and `grep -rni rectangle` over `sequencediagram/command/` finds nothing.
+The class factory matches the line (`CommandCreateElementFull2`) and then
+errors, "Use 'allowmixing'" (`:196-198`). The activity factory has no
+matching command. So the description factory draws it.
+
+burl keys the hand-over on `rectangle` and not on the catch-all alone.
+The catch-all also refuses lines 1.2026.8's sequence factory reads and
+burl does not: `@pause` is one (T8). A source whose first catch-all is a
+layout direction C4's `LAYOUT_*` writes (`left to right direction`, `top
+to bottom direction`) is handed over too, when a `rectangle` catch-all
+follows it, so its refusal names the direction (S11).
+
+```
+G2  element       = "rectangle" , ws+ , '"' , label , '"' , ws+ ,
+                    "<<" , stereotype , ">>" , ws+ , "as" , ws+ , alias ;
+    stereotype    = "person" | "system" | "external_person" | "external_system" ;
+```
+`descdiagram/command/CommandCreateElementFull.java:81-110`. The form is
+what C4's `Person`, `System`, `Person_Ext` and `System_Ext` expand to
+(`stdlib/c4/c4_context.puml:170-180, 196-199`). The label holds `\n` as
+two characters, written by the expansion.
+
+```
+G3  link          = alias , ws+ , "-->>" , ws+ , alias , ws* , ":" , ws* , label ;
+```
+`descdiagram/command/CommandLinkElement.java`, as a blind read of it reports: body `--`, head `>>`, an
+`ARROW_TRIANGLE` head, length 2, direction down. It is what C4's `Rel`
+expands to (`stdlib/c4/c4.puml:1779-1781`).
+
+```
+G4  other         = skinparam line | skinparam block | C4 sprite line ;
+```
+Read as the sequence parser reads them (07): the same code.
+
+## Semantics
+
+**S1. Entities and links.** Each element is an entity, in source order.
+A link joins two declared entities, and two distinct ones.
+
+**S2. Layout is dot's.** The `.dot` text (S3) goes to the pinned
+`dot -Tsvg` on stdin, with no other argument, as 1.2026.8 runs it (NOTE
+1279). burl compiles the path in (`BURL_PLANTUML_DOT`, the flake's own
+`pkgs.graphviz`, which is the oracle wrapper's `GRAPHVIZ_DOT`) and never
+looks `dot` up on PATH. dot writes warnings on stderr with exit 0 ("table
+size too small for content"), so only stdout is read, and only after a
+zero exit (S10).
+
+**S3. The `.dot` text** (T2) is, byte for byte:
+
+```
+digraph unix {
+nodesep=0.486111;
+ranksep=0.833333;
+remincross=true;
+searchsize=500;
+shNNNN [shape=rect,label="",width=W,height=H,color="#NNNNNN"];   one per entity
+shAAAA->shBBBB[arrowtail=none,arrowhead=none,minlen=1,color="#XXXXXX",label=<<TABLE BGCOLOR="#YYYYYY" FIXEDSIZE="TRUE" WIDTH="w" HEIGHT="h"><TR><TD></TD></TR></TABLE>>];   one per link
+
+}
+```
+
+with no newline after `}`. nodesep and ranksep are 35 and 60 px over 72,
+and no label in this subset raises them (`DotStringFactory.java:88-129`).
+The colors are ids from one counter (`#%06X`). In every capture here the
+first entity is 6, each entity takes the next one (also its `sh` number),
+and each link the next four after the entities, the second of them its
+label's (NOTE 1280 reads the counter as starting at 2). `W` and `H` are the entity's size (S4, S5) in px over 72, `%6.6f`.
+`w` and `h` are the label's margined size (S7), truncated.
+
+**S4. An entity's size** is its text block plus 10 on every side
+(`EntityImageDescription`, `USymbolRectangle.asSmall`, Margin 10). The
+block is its lines stacked top first:
+
+- the stereotype, one line `«stereotype»` in italic at the rectangle's
+  `StereotypeFontSize`, counted 2 wider than its text (a margin of 1 each
+  side; T5);
+- then the label, split on its written `\n`s. An empty line is one blank
+  at 14. A `<$sprite>` line is the sprite alone, 51.692 by 51.692 at 14
+  (11 S15). Every other line is creole at 14, `==` a heading (16, bold;
+  11 G6), cut into words and spaces and filled greedily to `wrapWidth`,
+  each in its own size (T3).
+
+The block's width is its widest line. Its height is the sum of each
+line's ascent and descent, with no gap (11 S5). Each line is centered on
+the box. Under `wrapWidth`, every word and every space is its own
+`<text>`, a space drawn as U+00A0 (T3). So is each kana or CJK ideograph:
+`Person(u, "用户", "使用系统")` writes `用`, `户`, `使`, `用`, `系`, `统`
+each as a `<text>` (T9).
+
+**S5. Text is measured in 16.16 fixed point.** Each Noto Sans glyph's
+advance, `units × scale` with the scale of 10's text measure, is rounded
+to a multiple of 1/65536 px: up for a regular run, to the nearest for a
+bold or an italic one (the italic face's own advances). The page's three
+decimals cannot see the difference; the `.dot` text's sixth decimal of an
+inch can (T4).
+
+**S6. Paints.** A rectangle's fill, border and text colors are its
+stereotype's `rectangle<<s>>` skinparams: `BackgroundColor`,
+`BorderColor`, `FontColor`, `StereotypeFontColor`. The border is 0.5 wide.
+With no `RoundCorner` written, its corners are 2.5 round (`rx="2.5"
+ry="2.5"`); C4 writes `RoundCorner 0` for each kind it styles, which draws
+them square (T10).
+A link's path and head are `ArrowColor`, 1 wide, and its label is
+`ArrowFontColor` at `ArrowFontSize`.
+
+**S7. A link's label** is its creole, wrapped to `wrapWidth` like an
+entity's line, each line centered in a block, with 1 of margin on every
+side (`TextBlockMarged`). dot gets the margined size truncated:
+`Uses` in bold 12 is 28.536 by 16.344, so `WIDTH="30" HEIGHT="18"` (T1).
+
+**S8. Reading dot's answer back** (`SvgResult`, `DotStringFactory.java:355-457`).
+An id is found in either case: the `.dot` text writes `#00000C`, and dot
+15.1.0 writes it back as `#00000c`, so every id of 10 and up differs in
+case (T11). The integer of `height="…pt"` is H. Every y is dot's plus H, and every x
+is dot's. An entity is its polygon's minimum corner. A link is its path's
+points, read as one move and cubic Béziers. Its label is its placeholder
+polygon's minimum corner, plus 1 each way for the margin. The path's last
+control point and its end are pulled back 8 along the end tangent. The
+arrowhead's tip is the untrimmed end, and its back corners are 8 back and
+3 either side, written tip, left, right, tip (`ARROW_TRIANGLE`).
+
+**S9. The shift and the page.** Everything moves by one (dx, dy) that
+puts the drawing's least corner at (6, 6) (`SvekResult.java:130-136`). The
+drawing's extent is measured the way `LimitFinder` takes it. An entity
+spans from 1 above and left of its corner to 1 short of its far one. A
+path spans all its points, an arrowhead 10 wider each side
+(`HACK_X_FOR_POLYGON`), and a label's text to 1 past its end. The page is
+that extent's far corner, after the shift, plus 15, truncated. In this
+subset that makes the top-left entity's corner (7, 7), and the page the
+far entity's corner plus 14 (T1) or the widest label line's end plus 16
+(T6). Where a label's extent comes from in the Java is unread; the +1 is
+measured.
+
+**S10. A layout dot gives up on is refused by name.** 1.2026.8 does not
+check dot's exit status and parses dot's merged stderr as SVG, which fails;
+it then draws its crash page and exits 200 (NOTE 1280). burl refuses with
+dot's exit code, or the signal that killed it, and the first line of its
+stderr (T7).
+
+**S11. What is refused.** Any line G1-G4 does not read: by its first word,
+"burl does not draw this yet: … in a description diagram". A line shaped
+like a link is named by its arrow instead (`a link written -DOWN->>`,
+`-[hidden]RIGHT-`), a rectangle with several stereotypes by them, and a
+layout direction by its words. An element whose stereotype is not one of
+G2's, a second element with an alias already used, a link to an
+undeclared alias, and a link from an entity to itself are refused the same
+way. In a label's line, the creole a sequence head's name refuses is
+refused too: `--struck--`, a rule, and a heading anywhere but the line's
+start. 1.2026.8 draws strike-through struck, with the box 16 to 18 wider
+(burl-support's break pass on f0b60d2f, relayed, not re-measured here).
+On the page:
+
+- a diagram of one entity, which 1.2026.8 lays out without dot (NOTE 1279);
+- a diagram with no link;
+- a skinparam key C4_Context does not write, and any value of one it
+  reads that this does not draw: a `defaultTextAlignment` other than
+  `center`, a round or diagonal corner other than 0, a border or font
+  style on a drawn rectangle, or a missing `wrapWidth`,
+  `rectangle StereotypeFontSize` or `arrow FontSize`;
+- a kana or CJK ideograph on a line wider than `wrapWidth`, where 1.2026.8
+  may break between any two of them (`Neutron.isCjkOrJapanese`), which is
+  unmeasured;
+- text the measure cannot size, such as a tab, as a sequence page refuses
+  it ("text the measure cannot size");
+- text art.
+
+## Oracle transcripts
+
+Each source below is in `spec/fixtures/description/` with the `.dot`
+text 1.2026.8 wrote for it (`.dot`) and its SVG (`.svg`).
+
+### T1. The minimal Context diagram (`c4-ctx-min`)
+
+```
+@startuml
+!include <C4/C4_Context>
+Person(user, "User", "A user of the system")
+System(sys, "System", "The system")
+Rel(user, sys, "Uses")
+@enduml
+```
+
+Exit 0, `data-diagram-type="DESCRIPTION"`, 175 by 343. The expansion's
+three body lines (`-preproc`):
+
+```
+rectangle "<$person>\n== User\n\nA user of the system" <<person>> as user
+  rectangle "== System\n\nThe system" <<system>> as sys
+user -->> sys : **Uses**
+```
+
+The `.dot` text:
+
+```
+sh0006 [shape=rect,label="",width=2.139187,height=2.055060,color="#000006"];
+sh0007 [shape=rect,label="",width=1.313385,height=1.337111,color="#000007"];
+sh0006->sh0007[arrowtail=none,arrowhead=none,minlen=1,color="#000008",label=<<TABLE BGCOLOR="#000009" FIXEDSIZE="TRUE" WIDTH="30" HEIGHT="18"><TR><TD></TD></TR></TABLE>>];
+```
+
+dot 15.1.0 answers `height="330pt"`, `user` at (0, −322.24), `sys` at
+(29.73, −96.27), the path `M77.01,-174.05C77.01,-148.14 77.01,-119.7
+77.01,-96.51` and the label at (77.01, −144.27). The jar draws:
+
+```
+<rect x="7" y="7" width="154.021" height="147.964" fill="#08427B" style="stroke:#073B6F;stroke-width:0.5;"/>
+<text x="59.987" y="29.828" … font-size="12" … font-style="italic">«person»</text>
+<image width="52" height="52" x="58.165" y="33.344" …/>
+<text x="65.515" y="102.14" … font-size="16" … font-weight="700">User</text>
+<text x="82.191" y="121.794" … font-size="14"> </text>   … the blank: one U+00A0
+<text x="17" y="140.862" … font-size="14">A</text>   … each word and space of "A user of the system"
+<rect x="36.73" y="232.97" width="94.564" height="96.272" fill="#1168BD" style="stroke:#3C7FC0;stroke-width:0.5;"/>
+<path d="M84.01,155.19 C84.01,181.1 84.01,201.54 84.01,224.73" style="stroke:#666;stroke-width:1;" fill="none"/>
+<polygon points="84.01,232.73,87.01,224.73,81.01,224.73,84.01,232.73" fill="#666" style="stroke:#666;stroke-width:1;…"/>
+<text x="85.01" y="198.798" fill="#666" font-size="12" … font-weight="700">Uses</text>
+```
+
+So the shift is (7, −0.76), the path's last two points are 8 above dot's,
+and the label's baseline is its placeholder's top, plus 1, plus the
+12-point ascent 12.828.
+
+### T2. The `.dot` text, byte for byte
+
+The 17 page fixtures' `.dot` files are 1.2026.8's own stdin to dot. burl's
+text equals each, byte for byte (`spec/description_spec.cr`).
+
+### T3. Wrapping (`c4-ctx-wrap`)
+
+`Person(customer, "Personal Banking Customer", "A customer of the bank,
+with personal bank accounts.")` draws the heading as `Personal`, U+00A0,
+`Banking` on one line and `Customer` on the next: 138.97 bold at 16, and
+`Customer` would take it past 200. The description wraps after `with`
+(189.069 wide). The label `Views account balances, and makes payments
+using` wraps after `and` (169.657), into a table `WIDTH="171"
+HEIGHT="34"`.
+
+### T4. The 16.16 measure (`measure-*`)
+
+`System(a, "A", "<text>")` with `<text>` as written, against `System(b,
+"B")`. The first entity's `.dot` width, as the jar wrote it and as a sum
+of each glyph's advance rounded each way:
+
+| text | jar | exact | ceil | round | floor |
+|---|---|---|---|---|---|
+| sixteen `A`s, regular | 3.024101 | 3.024099 | **3.024101** | 3.024097 | 3.024097 |
+| four `system`s, regular | 3.017879 | 3.017877 | **3.017879** | 3.017876 | 3.017875 |
+| `the` six times, a bold heading | 2.749004 | 2.749005 | 2.749008 | **2.749004** | 2.749003 |
+| twelve `A`s, a bold heading | 2.700670 | 2.700671 | 2.700674 | **2.700670** | 2.700670 |
+
+Over 14 regular widths (c4-ctx1 to ctx3, p1 to p5, q1 to q6), ceil matched
+all 14, exact 7, round 10. Over 3 bold ones, round matched all 3. Over the
+4 boxes whose stereotype sets the width (12-pt italic `«person»`,
+`«system»`, `«external_person»`, `«external_system»`), round matched all 4,
+exact 2, ceil 1, floor 1. Twenty spaces between `i`s (`measure-spaces20`)
+agree under every rounding.
+
+### T5. The `_Ext` kinds, and the stereotype's margin (`c4-ctx-ext`, `c4-ctx-narrow`)
+
+`Person_Ext(p, "Visitor")` writes `<<external_person>>` and fills
+`#686868`, border `#8A8A8A`. Its widest line is the stereotype, 96.181,
+and the box is 118.181 wide: 96.181 + 2 + 20. `System(a, "A")` is 69.892
+wide around a 47.892 stereotype, and draws it at x 18 in a box at 7.
+
+### T6. A label wider than the entities (`c4-ctx-label-wide`, `c4-ctx-label-wrap`)
+
+`Rel(a, b, "a fairly long label here")` between two `System`s 69.892
+wide: the label's last word ends at 175.923, and the page is 191 wide. The
+entities alone would make it 90 (`c4-ctx-label-short`). Wrapped onto two
+lines, the longer line ends at 227.763 and the page is 243.
+
+### T7. dot gives up (`dot-abort-TestRelations.dot`)
+
+C4-PlantUML's `percy/TestRelations` input, captured off the jar's stdin to
+dot. dot 15.1.0 exits 134 with `dot: mincross.c:272: fixLabelOrder:
+Assertion … failed.` The jar draws its crash page and exits 200 (NOTE
+1279).
+
+### T8. `@pause` stays with the sequence parser
+
+`fd5bc083/act/corpus/01-lexical-and-frame-0152.puml` in pop25013 draws as
+SEQUENCE in 1.2026.8, and burl refuses it at its catch-all on `@pause`.
+Handing every catch-all to the description parser renamed that refusal,
+and three like it; keyed on `rectangle` (G1), none moves.
+
+### T9. CJK (`c4-ctx-cjk`)
+
+`Person(u, "用户", "使用系统")`, `System(s, "系统")`, `Rel(u, s, "使用")`.
+The jar writes each glyph as its own `<text>`: `用` at 28 and `户` at 44
+in the 16-point bold heading, and `使`, `用`, `系`, `统` 14 apart in the
+description. burl draws it EQ. Under a sequence label's `maxMessageSize`,
+1.2026.8 splits CJK the same way and burl's sequence path draws it as one
+run (`A -> B : 使用系统 ok`, svgcmp DIFF on master `b647bc6d`).
+
+### T10. A rectangle with no RoundCorner (`rect-default-corner`)
+
+Two `rectangle`s written by hand with C4's colors and no `RoundCorner`:
+`<rect … rx="2.5" ry="2.5"/>` each.
+
+### T11. Ids of 10 and up (`c4-ctx-three`, `c4-ctx-star`, `c4-ctx-five`)
+
+`Person(u)`, `System(s)` and `System_Ext(m)` with `Rel(u, s)` and `Rel(s,
+m)`: the second link's color is `#00000D` in the `.dot` text and
+`#00000d` in dot's SVG. A hub with three links, and five entities with
+six links, draw EQ too.
+
+## Where burl differs
+
+| what | 1.2026.8 | burl | why |
+|---|---|---|---|
+| dot exits non-zero | crash page, exit 200 | refusal naming dot's exit, exit 200 | the crash page carries a random quote and the JVM's facts (NOTE 1280) |
+| `-tutxt` | not measured | refused by name | out of plan 1277's scope |
+| the hand-over | every source the sequence factory rejects | only one refused at a `rectangle` line (G1) | burl's sequence parser refuses some lines the jar's reads |
+
+## Open questions
+
+- **Where a label's +1 comes from.** The page's extent counts a label's
+  text 1 past its end (S9). Reading `LimitFinder` and the edge label's
+  `drawU` at 149874a would settle it.
+- **Why regular rounds up and bold and italic to the nearest** (S5).
+  Reading how Java's FreeType scaler returns an advance, and how synthetic
+  bold and the italic face change it, would settle it.
+- **Where 1.2026.8 breaks a line of CJK** under `wrapWidth` (S11).
+  Reading `Neutron.isCjkOrJapanese` and the fill that uses it would settle
+  it.
+- **A label or a heading with creole beyond `**bold**`,** a `techn` on a
+  `Rel`, the other `Rel_*` directions, boundaries and every other C4
+  element: plan 1277's slice 4.
