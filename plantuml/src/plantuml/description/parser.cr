@@ -3,8 +3,9 @@ module PlantUML::Description
   # declares it (formal-spec 12 G2).
   # `group` is the alias of the boundary it is declared in, or nil at the
   # top level.
-  # `shape` is its keyword: `rectangle`, `database` (C4's `*Db`) or `queue`
-  # (C4's `*Queue`; 12 S17).
+  # `shape` is its keyword: `rectangle`, `database` (C4's `*Db`), `queue`
+  # (C4's `*Queue`; 12 S17) or `person` (a Person under C4's
+  # `SHOW_PERSON_OUTLINE`; 12 S20).
   # `tags` are the stereotypes C4's `$tags` writes ahead of the kind,
   # `<<t1>><<t2>><<container>>`, in source order (12 S19).
   record Entity, alias : String, label : String, stereotype : String, line_number : Int32, group : String? = nil,
@@ -73,7 +74,9 @@ module PlantUML::Description
     WILDCARD = "a stereotype <<&>>, which 1.2026.8 reads as every stereotype,"
     # An element, its stereotypes stacked as `$tags` writes them: the tags,
     # then the kind, which is the last (12 S19).
-    ENTITY = /\A(rectangle|database|queue)#{WS}+"([^"]*)"#{WS}+((?:<<[^<>]*>>#{WS}*)+?)#{WS}*as#{WS}+([\p{L}\p{N}_]+)\z/i
+    ENTITY = /\A(rectangle|database|queue|person)#{WS}+"([^"]*)"#{WS}+((?:<<[^<>]*>>#{WS}*)+?)#{WS}*as#{WS}+([\p{L}\p{N}_]+)\z/i
+    # The kinds C4 writes the `person` keyword for.
+    PERSONS = %w(person external_person)
     # A link, as C4's `Rel`, `Rel_U/D/L/R`, `Rel_Back`, `BiRel`, the
     # `_Neighbor` kinds and `Lay_*` write it: `a -->> b : x`, `a -UP->> b : x`,
     # `a ->> b : x`, `a <<-- b : x`, `a <<-->> b : x`, `a -[hidden]RIGHT- b`.
@@ -87,9 +90,9 @@ module PlantUML::Description
     LINKISH = /\A[\p{L}\p{N}_]+#{WS}+([-.=<>][^ \t"$\\]*[-.=<>])#{WS}+[\p{L}\p{N}_]+/
     # An element with a `[[url]]` after its alias, as C4's `$link` writes
     # it (README-06), refused by that name.
-    ELEMENT_LINK = /\A(?:rectangle|database|queue)#{WS}+"[^"]*"#{WS}+(?:<<[^<>]*>>#{WS}*)+as#{WS}+[\p{L}\p{N}_]+#{WS}*\[\[/i
+    ELEMENT_LINK = /\A(?:rectangle|database|queue|person)#{WS}+"[^"]*"#{WS}+(?:<<[^<>]*>>#{WS}*)+as#{WS}+[\p{L}\p{N}_]+#{WS}*\[\[/i
     # Any other element line with stereotypes, named by them.
-    STEREOS = /\A(?:rectangle|database|queue)#{WS}+"[^"]*"#{WS}+((?:<<[^<>]*>>#{WS}*)+)as#{WS}/i
+    STEREOS = /\A(?:rectangle|database|queue|person)#{WS}+"[^"]*"#{WS}+((?:<<[^<>]*>>#{WS}*)+)as#{WS}/i
     # The layout directions C4's `LAYOUT_*` write, refused by name.
     DIRECTION       = /\A(?:left#{WS}+to#{WS}+right|top#{WS}+to#{WS}+bottom)#{WS}+direction\z/i
     HIDE_STEREOTYPE = /\Ahide#{WS}+stereotypes?\z/i
@@ -185,6 +188,8 @@ module PlantUML::Description
         return gap(number, raw, "#{shape} #{stereos.map { |s| "<<#{s}>>" }.join}")
       end
       return gap(number, raw, WILDCARD) if stereos.includes?("&")
+      # The kind is the last stereotype, after any tags.
+      return gap(number, raw, "person <<#{stereo}>>") if shape == "person" && !PERSONS.includes?(stereo)
       return gap(number, raw, "a second rectangle #{name}") if taken?(name)
       @entities << Entity.new(name, label, stereo, number, @open.last?, shape, stereos[0...-1])
     end
@@ -258,7 +263,7 @@ module PlantUML::Description
   def self.handoff?(d : Diagram) : Bool
     u = d.unsupported.first?
     return false unless u
-    return true if c4_shape?(u)
+    return true if c4_shape?(u) || c4_person?(u)
     return false unless catch_all?(u)
     return true if rectangle?(u)
     Parser::DIRECTION.matches?(u.source.strip) && d.unsupported.any? { |x| catch_all?(x) && rectangle?(x) }
@@ -268,6 +273,18 @@ module PlantUML::Description
     u.reason.out_of_scope? && {"database", "queue"}.includes?(u.construct.downcase) &&
       u.detail.try(&.starts_with?("not a declaration the reference implementation accepts")) == true &&
       Parser::ENTITY.matches?(u.source.strip)
+  end
+
+  # A `person` line in C4's form (`person "…" <<person>> as admin`, what
+  # `Person` writes under `SHOW_PERSON_OUTLINE`). `person` is no sequence
+  # keyword: the sequence parser's catch-all refuses it, and 1.2026.8 draws
+  # every source with a `person` line as a description diagram, even
+  # `person Bob` beside `Alice -> Bob` (c4-person-outline-first; h1-h3,
+  # 2026-11-08). Only C4's form is handed over, as for `database` above;
+  # any other `person` line keeps its sequence refusal (12 G1).
+  private def self.c4_person?(u : Unsupported) : Bool
+    catch_all?(u) && u.construct.compare("person", case_insensitive: true) == 0 &&
+      Parser::ENTITY.match(u.source.strip).try(&.[1].downcase) == "person"
   end
 
   private def self.catch_all?(u : Unsupported) : Bool

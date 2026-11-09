@@ -14,7 +14,7 @@ Deployment views as description diagrams, laid out by Graphviz `dot`
 them: `Person`, `System`, `Container`, their `_Ext` kinds, `Rel` in
 C4's directions and kinds with or without a technology, `Lay_*`, the
 four boundaries, `LAYOUT_LEFT_RIGHT` and `LAYOUT_TOP_DOWN`, `hide
-stereotype`, the legend C4 writes, a title, and the `database` and `queue` shapes, under `!include <C4/C4_Context>` or
+stereotype`, the legend C4 writes, a title, the `database` and `queue` shapes, and the `person` outline, under `!include <C4/C4_Context>` or
 `<C4/C4_Container>`, or `<C4/C4_Component>` (`Component`, `ComponentDb`, `ComponentQueue` and their `_Ext` kinds) (plan 1277 slices 3 and 4), or `<C4/C4_Dynamic>`,
 whose numbering is the preprocessor's alone (T24). It covers how a source reaches the
 description grammar, what that grammar reads, the `.dot` text 1.2026.8
@@ -52,8 +52,17 @@ reference implementation accepts". A plain `database DB` or `database
 "The DB" as db` is a sequence participant and stays with the sequence
 parser (T18).
 
+A source whose first refusal is the catch-all on a `person` line in C4's
+form (`person "== Admin" <<person>> as a`, what `Person` writes under
+`SHOW_PERSON_OUTLINE`) is handed over too (S20). `person` is no sequence
+keyword, and 1.2026.8 draws every source with a `person` line as a
+description diagram, even `person Bob` beside `Alice -> Bob : hi`
+(h1 to h3, 2026-11-08). burl hands over C4's form only, so any other
+`person` line keeps the sequence refusal it had.
+
 ```
-G2  element       = "rectangle" , ws+ , '"' , label , '"' , ws+ ,
+G2  element       = keyword , ws+ , '"' , label , '"' , ws+ ,
+    keyword       = "rectangle" | "database" | "queue" | "person" ;
                     "<<" , stereotype , ">>" , ws+ , "as" , ws+ , alias ;
     stereotype    = "person" | "system" | "external_person" | "external_system"
                   | "container" | "external_container" ;
@@ -532,6 +541,34 @@ direction and hidden or not (`Link.sameConnections`, `Link.java:462-470`);
 a link with no such partner goes last. Its color id, its `.dot` line, its
 draw and its place in S15's text order follow that order.
 
+**S20. `person`** (G2; T21), what C4's `Person` and `Person_Ext` write
+under `SHOW_PERSON_OUTLINE()`: `person "== Admin" <<person>> as a`, with
+the stereotypes and labels a rectangle has, `$tags` included (S19). The
+keyword is read for the kinds `person` and `external_person` only,
+whatever tags precede them; another kind is refused by name.
+Read at 149874a by a blind Sonnet read (`USymbolPerson.java:52-119`,
+`LimitFinder.java:184-214`), every number checked against the jar.
+
+- **Size.** The text block is laid out as a rectangle's (S4), with 10 on
+  every side: that is the body, `bw` by `bh`. The head's diameter is
+  `0.42 × sqrt(bw × bh)`. dot is given `bw` by `bh` plus the head.
+- **Outline.** The head, a circle centred on the box's middle, its top on
+  the box's top; then the body, a rectangle the head's diameter below
+  the top, rounded by the head's radius. Both are filled and stroked with
+  the paints of its stereotypes, looked up as S19 says for the `person`
+  keys (`person<<person>> BackgroundColor` and so on). The text is drawn
+  after them, as a rectangle's, starting 10 below the head. A dashed or
+  thicker border on a person is unmeasured and refused by name.
+- **Extent.** The body's is a rectangle's (S9). The head's runs from its
+  corner to 1 short of its far one, so its top is the shape's top with no
+  1 above it.
+- **Stereotype size.** The stereotype line is measured at
+  `rectangle StereotypeFontSize`. C4 writes `person`'s equal, at 12. A
+  `person StereotypeFontSize` that differs is refused by name, and so is a
+  qualified one, `person<<person>> StereotypeFontSize`, as S19 refuses it
+  for every element (burl-support-3's k27, m03). 1.2026.8 draws the line
+  at that size and grows the person.
+
 ## Oracle transcripts
 
 Each source below is in `spec/fixtures/description/` with the `.dot`
@@ -943,13 +980,33 @@ legend page. So do both copies of C4-PlantUML's
 `Rel`. burl refused all of these until 2026-11-08 (lane-c4dynamic,
 plan 1277), as unmeasured.
 
+### T21. The person outline (`c4-person-outline*`)
+
+`SHOW_PERSON_OUTLINE()`, `Person(a, "Admin")`, `System(s, "Sys")`,
+`Rel(a, s, "Uses")` (`c4-person-outline`). The text block is 51.54 by
+38.136, so the body is 71.54 by 58.136 and the head
+`0.42 × sqrt(71.54 × 58.136)` = 27.086. `sh0006` is `width=0.993613,height=1.183643`,
+71.54 by 85.222. The jar draws
+`<ellipse cx="42.77" cy="19.543" rx="13.543" ry="13.543" …>`, then
+`<rect x="7" y="33.086" width="71.54" height="58.136" … rx="13.543" ry="13.543"/>`,
+then `«person»` and `Admin`. The head's top is at 6, the drawing's
+least corner. `Person_Ext` with a description (`-ext`) has a head of
+44.8 (r 22.4). The probes also cover a wrapped description (`-wrap`), a
+Person below a System (`-below`), left to right (`-lr`), the legend
+(`-legend`), `hide stereotype` (`-hide`), a Container diagram whose first
+line is the person (`-first`, G1's third hand-over) and two people of
+different widths (`-tiny`). C4-PlantUML's own SHOW_PERSON_OUTLINE sample
+(`-sample`) adds a boundary and a Person with a sprite, which C4 draws
+as a rectangle. burl draws the 10 sources EQ, each `.dot` text equal to
+its capture, and writes each page in the jar's order.
+
 ## Where burl differs
 
 | what | 1.2026.8 | burl | why |
 |---|---|---|---|
 | dot exits non-zero | crash page, exit 200 | refusal naming dot's exit, exit 200 | the crash page carries a random quote and the JVM's facts (NOTE 1280) |
 | `-tutxt` | not measured | refused by name | out of plan 1277's scope |
-| the hand-over | every source the sequence factory rejects | only one refused at a `rectangle` line (G1) | burl's sequence parser refuses some lines the jar's reads |
+| the hand-over | every source the sequence factory rejects | only one refused at a `rectangle` line, or at a `database`, `queue` or `person` line in C4's form (G1) | burl's sequence parser refuses some lines the jar's reads |
 
 ## Open questions
 

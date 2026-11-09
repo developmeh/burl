@@ -1,0 +1,8 @@
+@startuml
+!include <C4/C4_Context>
+
+SHOW_PERSON_OUTLINE()
+Person_Ext(a, "Admin", "a desc")
+System(s, "Sys")
+Rel(a, s, "Uses")
+@enduml

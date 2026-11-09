@@ -36,13 +36,22 @@ module PlantUML::Description
       "rectangle" => {PAD, PAD, PAD, PAD},
       "database"  => {10.0, 10.0, 24.0, 5.0},
       "queue"     => {5.0, 15.0, 5.0, 5.0},
+      "person"    => {PAD, PAD, PAD, PAD},
     }
+
+    # A person's head, over its body (12 S20; `USymbolPerson`, read at
+    # 149874a): a circle whose diameter is this times the square root of
+    # the body's area.
+    HEAD = 0.42
 
     getter entity : Entity
     getter lines : Array(Line)
     getter width : Float64
     getter height : Float64
     getter block : Float64
+    # The person's head's diameter, which the body sits under; 0 for every
+    # other shape.
+    getter head : Float64 = 0.0
 
     # How many of `lines` are stereotype lines, drawn first.
     def stereotype_lines : Int32
@@ -54,6 +63,10 @@ module PlantUML::Description
       left, right, top, bottom = MARGINS[@entity.shape]
       @width = @block + left + right
       @height = @lines.sum { |l| ascent(l) + descent(l) } + top + bottom
+      if @entity.shape == "person"
+        @head = HEAD * Math.sqrt(@width * @height)
+        @height += @head
+      end
     end
 
     # With `hide`, the stereotype line is neither measured nor drawn
@@ -179,11 +192,12 @@ module PlantUML::Description
     end
 
     # The text runs, for the box whose top-left is `x`, `y`: each line
-    # centered on the text block's middle (`MARGINS`).
+    # centered on the text block's middle (`MARGINS`), below a person's
+    # head.
     def runs(x : Float64, y : Float64) : Array(Render::TextRun)
       left, _, top, _ = MARGINS[@entity.shape]
       cx = x + left + @block / 2
-      baseline, below = y + top, 0.0
+      baseline, below = y + @head + top, 0.0
       @lines.flat_map do |l|
         baseline += below + ascent(l)
         below = descent(l)

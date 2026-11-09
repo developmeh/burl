@@ -1,0 +1,11 @@
+@startuml
+!include <C4/C4_Context>
+
+SHOW_PERSON_OUTLINE()
+Person(a, "Admin")
+Person_Ext(b, "Other")
+System(s, "Sys")
+Rel(a, s, "Uses")
+Rel(b, s, "Uses")
+SHOW_LEGEND()
+@enduml

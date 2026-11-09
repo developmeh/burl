@@ -1,0 +1,9 @@
+@startuml
+!include <C4/C4_Context>
+
+SHOW_PERSON_OUTLINE()
+AddElementTag("vip", $bgColor="#AA0000")
+Person(a, "Admin", $tags="vip")
+System(s, "Sys")
+Rel(a, s, "Uses")
+@enduml
