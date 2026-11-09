@@ -37,6 +37,7 @@ module PlantUML::Description
       "database"  => {10.0, 10.0, 24.0, 5.0},
       "queue"     => {5.0, 15.0, 5.0, 5.0},
       "person"    => {PAD, PAD, PAD, PAD},
+      "actor"     => {0.0, 0.0, 0.0, 0.0},
     }
 
     # A person's head, over its body (12 S20; `USymbolPerson`, read at
@@ -66,6 +67,11 @@ module PlantUML::Description
       if @entity.shape == "person"
         @head = HEAD * Math.sqrt(@width * @height)
         @height += @head
+      elsif actor?
+        # The stereotype, the figure and the label, stacked, as wide as the
+        # widest (`USymbolSimpleAbstract`, read at 149874a; 12 S21).
+        @width = {@block, Actor.width}.max
+        @height = @lines.sum { |l| line_height(l) } + Actor.height
       end
     end
 
@@ -75,6 +81,7 @@ module PlantUML::Description
       lines = [] of Line
       check_escaped_breaks(e.label, PLACE, e.line_number)
       check_separators(e.label, PLACE, e.line_number)
+      Actor.check(style, e.line_number) if e.shape == "actor"
       unless hide
         # One line per stereotype: the tags `$tags` writes, then the kind
         # (`«t»`, then `«container»`; 12 S19).
@@ -100,6 +107,9 @@ module PlantUML::Description
         EntityImage.check_marks(l, PLACE, e.line_number)
         pieces = Render::Creole.pieces(l, SIZE, PLACE, e.line_number, headings: true, sprites: sprites, escape: ESCAPE)
         if pieces.any?(&.sprite)
+          # An actor's label is drawn on the page, not on a fill, which a
+          # sprite's colours are a gradient from: unmeasured.
+          raise Render::Refused.new("a C4 sprite in an actor's label", e.line_number) if e.shape == "actor"
           lines << line(pieces, m)
         else
           wrap(pieces, style.wrap_width, e.line_number, m, PLACE).each { |ps| lines << line(ps, m) }
@@ -253,14 +263,41 @@ module PlantUML::Description
     # centered on the text block's middle (`MARGINS`), below a person's
     # head.
     def runs(x : Float64, y : Float64) : Array(Render::TextRun)
+      line_runs(x, y).flat_map(&.[1])
+    end
+
+    # Each line with its runs, in `@lines`' order. An actor's lines are
+    # centred on its box, the stereotype above the figure and the label
+    # below it (12 S21).
+    def line_runs(x : Float64, y : Float64) : Array({Line, Array(Render::TextRun)})
+      if actor?
+        cx = x + @width / 2
+        baseline, below = y, 0.0
+        return @lines.map_with_index do |l, k|
+          baseline += below + ascent(l)
+          below = descent(l)
+          # The label's first line starts below the figure.
+          baseline += Actor.height if !l.stereotype && (k == 0 || @lines[k - 1].stereotype)
+          {l, Render::Creole.runs(l.pieces, cx - l.width / 2, baseline, below, @m)}
+        end
+      end
       left, _, top, _ = MARGINS[@entity.shape]
       cx = x + left + @block / 2
       baseline, below = y + @head + top, 0.0
-      @lines.flat_map do |l|
+      @lines.map do |l|
         baseline += below + ascent(l)
         below = descent(l)
-        Render::Creole.runs(l.pieces, cx - l.width / 2, baseline, below, @m)
+        {l, Render::Creole.runs(l.pieces, cx - l.width / 2, baseline, below, @m)}
       end
+    end
+
+    def actor? : Bool
+      @entity.shape == "actor"
+    end
+
+    # The stereotype line's height, which an actor's figure sits under.
+    def stereo_height : Float64
+      @lines.select(&.stereotype).sum { |l| line_height(l) }
     end
   end
 end

@@ -1,0 +1,8 @@
+@startuml
+!include <C4/C4_Context>
+
+SHOW_PERSON_PORTRAIT()
+Person(a, "Customer", "A customer of the bank, with personal bank accounts and a very long description")
+System(s, "Sys")
+Rel(a, s, "Uses")
+@enduml

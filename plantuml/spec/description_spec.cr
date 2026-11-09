@@ -48,7 +48,10 @@ module DescriptionSpec
     c4-dep-props c4-dep-props-right c4-dep-props-3col c4-dep-props-center c4-dep-corpus-bigbankplc c4-dep-corpus-bigbankplc-details
     c4-dep-thick c4-desc-pipe c4-desc-pipe-eq
     c4-desc-dots3 c4-desc-dots-x c4-desc-dots-more c4-desc-dots-second c4-desc-dots4-x c4-desc-dots5-x c4-desc-dots-x-dot
-    c4-esc-rel-n c4-esc-techn-n)
+    c4-esc-rel-n c4-esc-techn-n
+    c4-person-portrait c4-person-portrait-ext c4-person-portrait-sample c4-person-portrait-wrap c4-person-portrait-below c4-person-portrait-legend
+    c4-person-portrait-hide c4-person-portrait-lr c4-person-portrait-first c4-person-portrait-tiny c4-person-portrait-narrow
+    c4-person-portrait-stereo-right c4-person-portrait-stereo-left c4-person-portrait-label-right)
 
   def self.source(name : String) : String
     File.read(DIR / "#{name}.puml")
@@ -170,6 +173,21 @@ describe "a description diagram's page (12 T3-T8)" do
     end
   end
 
+  # An actor's head is written before its shoulders, and its label before
+  # its stereotype, as 1.2026.8 writes them (`USymbolSimpleAbstract`; 12
+  # S19).
+  %w(c4-person-portrait c4-person-portrait-ext).each do |name|
+    it "writes #{name}'s head, shoulders, label, then stereotype" do
+      kinds = ->(svg : String) do
+        svg[svg.index("<ellipse").not_nil!..].scan(/<(ellipse|rect|path)\b|<text[^>]*>([^<]*)/).map { |m| m[1]? || (m[2].starts_with?("«") || m[2].starts_with?("&#171;") ? "stereo" : "text") }
+      end
+      jar = kinds.call(File.read(DescriptionSpec::DIR / "#{name}.svg"))
+      jar.first(2).should eq(%w(ellipse path))
+      ours = kinds.call(DescriptionSpec.svg(DescriptionSpec.source(name)))
+      ours.first(jar.index("stereo").not_nil! + 1).should eq(jar.first(jar.index("stereo").not_nil! + 1))
+    end
+  end
+
   # `paints` and svgcmp key no dash (lane-c4cont's G2: a frame drawn solid
   # passed both), so each boundary page's dashes are compared here: every
   # `stroke-dasharray` in document order, as the jar writes it.
@@ -248,6 +266,43 @@ describe "the hand-over from the sequence parser (12 G1)" do
   it "refuses a dashed or thicker border on a person, which is unmeasured" do
     src = DescriptionSpec.c4("SHOW_PERSON_OUTLINE()\nAddElementTag(\"d\", $borderStyle=DashedLine())\nPerson(a, \"A\", $tags=\"d\")\nSystem(s, \"S\")\nRel(a, s, \"x\")")
     DescriptionSpec.refusal(src).should eq("not laid out yet: a border style or a border thickness on a drawn person (line 5)")
+  end
+
+  it "takes a source whose first refusal is an actor line in C4's form (SHOW_PERSON_PORTRAIT), which 1.2026.8 draws as a description" do
+    d = PlantUML.parse(DescriptionSpec.source("c4-person-portrait-first"))
+    d.unsupported.first.construct.should eq("actor")
+    PlantUML::Description.handoff?(d).should be_true
+  end
+
+  # `actor` is a sequence participant: 1.2026.8 draws the first two as
+  # SEQUENCE diagrams (a3, a4, 2026-11-08), and burl draws them too. The
+  # third has a stereotype ahead of `as`, which is no sequence declaration
+  # (1.2026.8 draws it as a description, a1), but its kind is not C4's.
+  it "leaves an actor line not in C4's form with the sequence parser" do
+    ["actor Bob <<person>>\nBob -> Bob : x", "actor \"B\" as b <<person>>\nb -> b : x"].each do |body|
+      d = PlantUML.parse("@startuml\n#{body}\n@enduml\n")
+      d.unsupported.should be_empty
+      PlantUML::Description.handoff?(d).should be_false
+    end
+    PlantUML::Description.handoff?(PlantUML.parse("@startuml\nactor \"B\" <<s>> as b\nb -> b : x\n@enduml\n")).should be_false
+  end
+
+  # Read after a rectangle, so the hand-over is not what refuses it.
+  it "refuses an actor keyword C4 does not write for its kind" do
+    src = DescriptionSpec.c4("SHOW_PERSON_PORTRAIT()\nSystem(s, \"S\")\nactor \"== A\" <<system>> as a\nRel(a, s, \"x\")")
+    DescriptionSpec.refusal(src).should eq("burl does not draw this yet: actor <<system>> in a description diagram")
+  end
+
+  it "refuses an actor in any style but awesome" do
+    src = DescriptionSpec.c4("SHOW_PERSON_PORTRAIT()\nskinparam actorStyle hollow\nPerson(a, \"A\")\nSystem(s, \"S\")\nRel(a, s, \"x\")")
+    DescriptionSpec.refusal(src).should eq("not laid out yet: an actor in the hollow style (line 5)")
+  end
+
+  # C4's own Person with a sprite writes a rectangle, not an actor
+  # (c4-person-portrait-sample), so this is written by hand.
+  it "refuses a C4 sprite in an actor's label, which is drawn on no fill" do
+    src = DescriptionSpec.c4("SHOW_PERSON_PORTRAIT()\nactor \"<$person>\\n== A\" <<person>> as a\nSystem(s, \"S\")\nRel(a, s, \"x\")")
+    DescriptionSpec.refusal(src).should eq("not laid out yet: a C4 sprite in an actor's label (line 4)")
   end
 
   it "leaves a sequence diagram alone" do

@@ -62,7 +62,7 @@ description diagram, even `person Bob` beside `Alice -> Bob : hi`
 
 ```
 G2  element       = keyword , ws+ , '"' , label , '"' , ws+ ,
-    keyword       = "rectangle" | "database" | "queue" | "person" ;
+    keyword       = "rectangle" | "database" | "queue" | "person" | "actor" ;
                     "<<" , stereotype , ">>" , ws+ , "as" , ws+ , alias ;
     stereotype    = "person" | "system" | "external_person" | "external_system"
                   | "container" | "external_container" ;
@@ -671,6 +671,56 @@ dots. `...`, `..x`, `...and more`, `....x`, `.....x` and `..x.` are text
 and are drawn, as is a line with a `<size>` in front (25 dot lines
 measured on the jar by burl-support; c4-desc-dots*).
 
+**S21. `actor`** (G2; T22), what C4's `Person` and `Person_Ext` write
+under `SHOW_PERSON_PORTRAIT()`: `actor "== Admin" <<person>> as a`, with
+`skinparam actor { style awesome }`. The keyword is read for the kinds
+`person` and `external_person` only, whatever tags precede them, and
+another kind is refused by name. Read at 149874a by a blind Sonnet read
+(`ActorAwesome.java:50-109`, `USymbolSimpleAbstract.java:59-79`), every
+number checked against the jar.
+
+- **The hand-over.** `actor` is a sequence participant kind, and
+  `actor Bob <<person>>` and `actor "B" as b <<person>>` are sequence
+  diagrams to the jar (a3, a4, 2026-11-08) and stay with the sequence
+  parser. A stereotype ahead of `as` is no sequence declaration, and a
+  source whose first refusal is such a line is handed over when its
+  kind is C4's (G1). Another kind there stays refused by the sequence
+  parser, though the jar draws it as a description (a1).
+- **The figure.** It is 54 + 2t wide and 60 + 2t tall, where t is the
+  border width, 0.5. The head is a circle of radius 16, centred on the
+  box, its top t below the figure's top. The shoulders are one path 32 + t
+  below the figure's top, from the collar's middle round the right
+  shoulder, down, along a bottom rounded by 8, and back round the left.
+  The shoulder is 16 and the collar 4. Both are filled and stroked with
+  the paints of the stereotypes for the `actor` keys (S19). A dashed or
+  thicker border, and a style other than `awesome`, are refused by name.
+- **Size.** The stereotype lines, the figure, then the label's lines,
+  stacked. The width is the widest of the three: a stereotype line is
+  its text and 2, and a label line is its text. Every line is centred on
+  that width. The label is wrapped as a rectangle's is (S4). A line's
+  height is its ascent and descent added in float (FileFormat's
+  `getStringBounds`; the commit before this section's, a7c4c1f6). The
+  evidence is that this height is bit for bit Java's at sizes 12, 14 and
+  16 (burl-support-3's pass on a7c4c1f6). One page shows it: the figure
+  over one bold 16 line is 1.149889 inches to the jar, and 1.149890 summed
+  in double (`-narrow`). Elsewhere it moved a sixth-decimal `.dot` size
+  to the jar's twice. It also moved two fourth-decimal coordinates, where
+  the old value and the new both print as the jar's three decimals, so
+  those two are no evidence either way.
+- **Order.** The head, the shoulders, the label's lines, then the
+  stereotype lines.
+- **Extent.** The head's, an ellipse's from its corner to 1 short of its
+  far one. The shoulders' path, by every point. Each label line from its
+  text's start to its end. Each stereotype line 1 wider on both sides,
+  its text and room. Vertically, each line is counted as a link label's
+  text is (S9). The text sits outside the figure, so it reaches the
+  page's edges: a stereotype line at the left edge puts the page's 6 one
+  before its text (`-stereo-left`).
+- **Not drawn.** A C4 sprite in an actor's label, which the jar draws on
+  no fill (C4's own Person with a sprite writes a rectangle under the
+  portrait, `-sample`), and a `StereotypeFontSize` of the actor's that
+  differs from the rectangle's.
+
 ## Oracle transcripts
 
 Each source below is in `spec/fixtures/description/` with the `.dot`
@@ -1161,13 +1211,35 @@ row under a description. C4-PlantUML's two Deployment samples
 (`c4-dep-corpus-bigbankplc`, `-details`) draw EQ, with the `.dot` byte
 for byte and in the jar's order (306 and 387 primitives, seq.py).
 
+### T22. The person portrait (`c4-person-portrait*`)
+
+`SHOW_PERSON_PORTRAIT()`, `Person(a, "Admin")`, `System(s, "Sys")`,
+`Rel(a, s, "Uses")` (`c4-person-portrait`). `sh0006` is
+`width=0.763889,height=1.376891`, so the figure, 55 wide, sets the width,
+and the height is 16.344 + 61 + 21.792 = 99.136. The jar draws
+`<ellipse cx="41.95" cy="40.86" rx="16" ry="16" …>`, then the shoulders
+`M41.95,60.86 C45.95,60.86 48.95,60.86 52.95,56.86 C60.95,56.86
+68.95,64.86 68.95,72.86 L68.95,76.86 …`, then `Admin` and then
+`«person»`. `«person»`'s top, 20.844 − 16.344 + 1.5, is the page's 6.
+The probes also cover:
+- `Person_Ext` with a description (`-ext`) and a wrapped one (`-wrap`);
+- below a System (`-below`), left to right (`-lr`), the legend (`-legend`);
+- `hide stereotype` (`-hide`, `-narrow`; the figure's 1.149889);
+- a Container diagram whose first line is the actor (`-first`);
+- two people of different widths (`-tiny`);
+- a stereotype line at the page's right and left edges and a label at its
+  right edge (`-stereo-right`, `-stereo-left`, `-label-right`);
+- C4-PlantUML's own SHOW_PERSON_PORTRAIT sample (`-sample`).
+burl draws the 14 sources EQ, each `.dot` equal to its capture, and
+writes each page in the jar's order.
+
 ## Where burl differs
 
 | what | 1.2026.8 | burl | why |
 |---|---|---|---|
 | dot exits non-zero | crash page, exit 200 | refusal naming dot's exit, exit 200 | the crash page carries a random quote and the JVM's facts (NOTE 1280) |
 | `-tutxt` | not measured | refused by name | out of plan 1277's scope |
-| the hand-over | every source the sequence factory rejects | only one refused at a `rectangle` line, or at a `database`, `queue` or `person` line in C4's form (G1) | burl's sequence parser refuses some lines the jar's reads |
+| the hand-over | every source the sequence factory rejects | only one refused at a `rectangle` line, or at a `database`, `queue`, `person` or `actor` line in C4's form (G1) | burl's sequence parser refuses some lines the jar's reads |
 
 ## Open questions
 

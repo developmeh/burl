@@ -1,0 +1,9 @@
+@startuml
+!include <C4/C4_Context>
+
+SHOW_PERSON_PORTRAIT()
+LAYOUT_LEFT_RIGHT()
+Person_Ext(a, "B")
+System(s, "Sys")
+Rel(a, s, "x")
+@enduml
