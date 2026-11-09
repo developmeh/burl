@@ -1,0 +1,6 @@
+@startuml
+!include <C4/C4_Container>
+Container(c, "Name", "Web", "..x.")
+Container(z, "Z")
+Rel(c, z, "Uses")
+@enduml

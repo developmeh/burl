@@ -1,0 +1,10 @@
+@startuml
+!include <C4/C4_Deployment>
+WithoutPropertyHeader()
+AddProperty("Location", "London")
+Deployment_Node(a, "Centered", "Ubuntu", "With a description line."){
+  Container(api, "API", "Java")
+}
+Container(web, "Web", "JS")
+Rel(web, api, "calls")
+@enduml

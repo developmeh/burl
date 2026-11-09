@@ -161,9 +161,13 @@ each as a `<text>` (T9).
 
 **S5. Text is measured in 16.16 fixed point.** Each Noto Sans glyph's
 advance, `units × scale` with the scale of 10's text measure, is rounded
-to a multiple of 1/65536 px: up for a regular run, to the nearest for a
-bold or an italic one (the italic face's own advances), a tie going up
-(Java's `Math.round`, not a tie to even). The rounded advances are summed
+to the nearest multiple of 1/65536 px, regular, bold and italic alike
+(the italic face's own advances), a tie going up (Java's `Math.round`,
+not a tie to even). Until 2026-11-08 a regular run was rounded up. Every
+regular capture was at 14 pt, where no ASCII glyph's advance has a
+fraction in (0, 0.5) of a unit, so up and to the nearest agree there.
+At 12 pt 57 ASCII glyphs differ: to the nearest matches all 14 widths of
+`measure-regular12` (T4), and up matches 5. The rounded advances are summed
 in single precision (`float`). The page's three decimals cannot see the
 difference; the `.dot` text's sixth decimal of an inch can (T4, T13).
 
@@ -569,6 +573,104 @@ Read at 149874a by a blind Sonnet read (`USymbolPerson.java:52-119`,
   for every element (burl-support-3's k27, m03). 1.2026.8 draws the line
   at that size and grows the person.
 
+**S25. C4_Deployment's nodes** (T27). C4's `Deployment_Node` and `Node`
+write `rectangle "== <label>\n<size:12>[<type>]</size>\n\n<descr>"
+<<node>> as x`, with `<<t>>` tags ahead of `<<node>>` (S19), and a `{` when
+the node has a body. They were measured on the jar and checked against a
+blind Sonnet read of 149874a (readD): `ClusterHeader`, `Cluster.drawU`
+and `EntityImageDescription`.
+
+- **A node with a body is a group**, as a boundary is (S13): the same
+  cluster, color ids and `.dot` text, nested to any depth, inside a
+  boundary or holding one. Its frame differs in four ways, all from C4's
+  `rectangle<<node>>` skinparams. It is filled with its
+  `BackgroundColor` (#FFFFFF, or a tag's), where a boundary's
+  `transparent` draws `fill="none"`. A boundary given a colour
+  (`UpdateBoundaryStyle($bgColor=…)`, b6) is filled too. Its border is
+  `#A2A2A2`, solid and 1 wide, with square corners (`RoundCorner 0`). A
+  tag's `$borderThickness` widens it (t-thick: 3).
+  Its stereotype lines are drawn in `StereotypeFontColor`, each centered
+  on the frame from 2 below its top, where a boundary's are measured and
+  left undrawn. And `FontStyle normal` reaches it.
+- **`FontStyle normal`** draws the stereotype lines upright, where they
+  are otherwise italic, and the title's lines regular, where they are
+  otherwise bold. A `==` heading stays bold at 16 (k1 to k3:
+  `FontStyle italic` makes every line italic). On a node with no body it
+  makes the stereotype line upright and changes nothing else: an
+  element's label lines are regular anyway.
+- **An empty line in a node's title** (the `\n\n` before its
+  description) is one regular blank at 14, drawn. In a bold title it is
+  unmeasured and refused.
+- **A node with no body is an element** (S4) whose stereotype line is
+  upright. Its `[type]` line is regular at 12, and so is the first width
+  that tells S5's two roundings apart (`c4-dep-measure12`).
+- **A tab in a node's name.** C4's core samples name a node
+  `bigbank-api***\tx8`. Inside a `== ` heading, a `\t` moves to the next
+  multiple of 8 spaces of the heading's bold 16, which is 33.28. A line
+  that starts with one stays at 0, and each stretch between tabs is its
+  own `<text>`. `***` that closes no `**` is drawn as written. The rule
+  is measured on 11 names (`c4-dep-tab`); a stretch that ends exactly on
+  a stop is unmeasured and refused. Any other markup beside a tab is
+  refused, and so is a tab outside a heading.
+
+Refused by name: a node's sprite, an empty node, a node written as a
+`database` or a `queue`, and a link to a node with a body (as to a
+boundary, S13).
+
+**S26. `\l` and `\r`** (T28), what C4's `Node_L`, `Node_R` and their
+`Deployment_Node_` forms write in place of `\n`. Each breaks a line as
+`\n` does.
+
+- **In a group's title**, the label's lines are a block as wide as the
+  widest, centered on the frame. Every line is aligned to the block's
+  left edge after a `\l`, or to its right edge after a `\r`, and the
+  last of them in the label decides for every line, `\n` ones included.
+  That is the blind read's `Display.getWithNewlines`, with one
+  alignment a display (readD), and it matches n4, n5, n7 and both orders
+  of c4-dep-mixed-breaks. The
+  stereotype lines stay centered on the frame. A stereotype wider than
+  an aligned block is unmeasured and refused.
+- **In an element**, the lines stay centered, as with `\n` (b11, b13).
+  readD predicted the root's left alignment here; the captures show
+  centered.
+- A `~` before a `\l` or a `\r` is refused, as one before a `\n` is
+  (S12), and so is a `\l` or a `\r` in a link's label, which C4 never
+  writes.
+- **A doubled backslash before n, l or r** (`\\n`, `\\l`, `\\r`, as the
+  preprocessor hands it over) is refused by name in an element's label, a
+  title and a link's label. 1.2026.8 draws `\n` there as text, on one line;
+  LINE_BREAK would break after the first `\` (burl-support-2's e01 to e15).
+  C4's macros split one in a Rel's label or a technology themselves, so
+  those still draw (c4-esc-rel-n, c4-esc-techn-n).
+
+**S27. `AddProperty`'s table in a node's title** (T29). C4 appends a
+node's properties to its label as creole table rows: `|= Property |=
+Value |` (or `SetPropertyHeader`'s columns), then `| Java Version | 8 |`
+for each `AddProperty` written since the last element. `WithoutPropertyHeader`
+drops the header, and its rows read `| Location |= London |`. The rows
+follow the label's lines, after `\n`, `\l` or `\r`. The jar draws them as a
+message label's table (11 S23): a column as wide as its widest cell,
+blanks included; a `=` cell bold, in any row; rows one line at 14
+(19.068) high, starting 2 below the line above; the texts row by row,
+then a rule at every row's edge and every column's, in the title's
+color and 1 wide. The table is centered on the frame. After a `\l` or `\r`
+it sits at the block's left or right edge, as the lines do. That is
+measured where the lines are wider than the table (bigbankplc-details'
+`dn` and `bb2`). A table wider than an aligned block is refused, as are
+a table with no line above it, a line after it, one in a bold title, and
+one in an element's label (README-22, TestProperty), where the jar's
+cell sizes are unmeasured. Only a line that is a row, `|` at both ends,
+is refused there: `|x` and `|=` as a description are text, and draw
+(x15D, x69D).
+
+A line of a description, a title or a link's label that starts and ends
+`..` and is 4 or more long is refused by name: 1.2026.8 reads it as
+creole's `..title..` separator and draws a rule (burl-support's qd-g08, 31
+dots; `.....`, `...x...`, `....x....`). Before 2026-11-09 burl drew the
+dots. `...`, `..x`, `...and more`, `....x`, `.....x` and `..x.` are text
+and are drawn, as is a line with a `<size>` in front (25 dot lines
+measured on the jar by burl-support; c4-desc-dots*).
+
 ## Oracle transcripts
 
 Each source below is in `spec/fixtures/description/` with the `.dot`
@@ -656,7 +758,13 @@ all 14, exact 7, round 10. Over 3 bold ones, round matched all 3. Over the
 4 boxes whose stereotype sets the width (12-pt italic `«person»`,
 `«system»`, `«external_person»`, `«external_system»`), round matched all 4,
 exact 2, ceil 1, floor 1. Twenty spaces between `i`s (`measure-spaces20`)
-agree under every rounding.
+agree under every rounding. The "round" column is not each glyph rounded
+to the nearest 1/65536, which gives ceil's figures at 14 pt (S5): the
+fixtures hold under that rule. `measure-regular12` sets 14 Systems'
+widths by a `<size:12>` description each (`Ubuntu 16.04 LTS`, runs of
+`a`, `J`, `m`, digits and others). Rounded to the nearest, all 14 widths
+are the jar's. Rounded up, 9 are not, for example `Ubuntu 16.04 LTS`
+at 1.655456 against the jar's 1.655454.
 
 ### T5. The `_Ext` kinds, and the stereotype's margin (`c4-ctx-ext`, `c4-ctx-narrow`)
 
@@ -1000,6 +1108,59 @@ different widths (`-tiny`). C4-PlantUML's own SHOW_PERSON_OUTLINE sample
 as a rectangle. burl draws the 10 sources EQ, each `.dot` text equal to
 its capture, and writes each page in the jar's order.
 
+### T27. Nodes (`c4-dep-*`)
+
+`Deployment_Node(dn, "Big Box", "Ubuntu 16.04 LTS"){ Container(api, …) }`,
+`Container(web, …)`, `Rel(web, api, "calls")` (`c4-dep-min`) writes the
+same cluster text as a boundary, with a title table 107 by 49. The jar
+draws `<rect x="7" y="145.48" width="123" height="163.48" fill="#FFF"
+style="stroke:#A2A2A2;stroke-width:1;"/>`, then `«node»` upright at 12
+`#000`, `Big Box` bold 16, and `[Ubuntu 16.04 LTS]` regular 12.
+`c4-dep-nested` nests three nodes, the outer one with a description
+whose blank line is a `<text>` of one space at 14. `c4-dep-leaf` is a
+node with no body: a rectangle 127.089 wide (its `[type]` line and 20),
+fill `#FFF`, border 0.5, with the upright stereotype. `c4-dep-tagged`
+draws `«fallback»` and `«node»` and the tag's fill `#C0C0C0`.
+`c4-dep-measure12`'s 28 nodes each have a width set by one regular
+line: 14 at 12 pt (the `[type]`) and the same 14 strings at 14 pt (the
+description). To the nearest 1/65536 a glyph matches all 28. Up matches
+the 14 at 14 pt and 4 of the 12-pt ones. `c4-dep-tab` puts `a`, `ab`,
+`abc`, `abcd`, `abcdefg`, `abcdefgh`, `abcdefghi`, `bigbank-api***`, `W`,
+`WWWWWWWW` and nothing ahead of `\tx8`, and draws `x8` 33.28, 33.28,
+33.28, 66.56, 66.56, 99.84, 99.84, 133.12, 33.28, 133.12 and 0 past the
+start of the line. Every page draws in the jar's order (seq.py).
+
+### T28. `\l` and `\r` (`c4-dep-left`, `-right`, `-lr`, `-leaf-left`, `-leaf-right`, `-mixed-breaks`)
+
+`Deployment_Node_L(a, "Left Node", "Ubuntu 16.04 LTS", "A web server
+residing in the web server farm."){…}` writes `== Left Node\l<size:12>[Ubuntu
+16.04 LTS]</size>\l\lA web server residing in the web\nserver farm.`. In a
+frame 230 wide at x 7, the jar draws every label line at x 14.837:
+the block, 214.325 wide (its widest line), is centered on the frame.
+`«node»` stays centered, at 101.48. `Deployment_Node_R` draws each line's
+right end at 229.162, `server farm.` (from a `\n`) included. A
+`Node_L` with no body (`b11`) draws its lines centered, as `Node` does.
+`c4-dep-lr` holds a `Node`, a `Node_L` and a `Node_R` with bodies.
+`c4-dep-mixed-breaks` writes both in one label. `== Mixed alignment
+node\lshort left\rshort right\nplain` draws every line right-aligned (each
+ends at 193.164), and `== Other\rfirst right\lthen left` every line
+left-aligned (at 73.34): the last one decides. Every
+page draws in the jar's order (seq.py).
+
+### T29. Properties (`c4-dep-props*`, `c4-dep-corpus-*`)
+
+`AddProperty("Java Version", "8")`, `AddProperty("Xmx", "512M")`, then a
+node (`c4-dep-props`): the jar draws a 132.96-wide table, centered on its
+frame from y 284.96, the bottom of `[Tomcat]` plus 2. It has three rows
+of 19.068, and its columns are 87.079 (` Java Version ` regular) and
+45.881 (` Value ` bold). `Property` is at 42.159, the column's left plus
+a space. Seven rules follow the six texts: four rows, then three
+columns. `-props-right` aligns the table right, `-props-3col` has
+`SetPropertyHeader`'s three columns, and `-props-center` has a header-less
+row under a description. C4-PlantUML's two Deployment samples
+(`c4-dep-corpus-bigbankplc`, `-details`) draw EQ, with the `.dot` byte
+for byte and in the jar's order (306 and 387 primitives, seq.py).
+
 ## Where burl differs
 
 | what | 1.2026.8 | burl | why |
@@ -1013,10 +1174,9 @@ its capture, and writes each page in the jar's order.
 - **Where a label's +1 comes from.** The page's extent counts a label's
   text 1 past its end (S9). Reading `LimitFinder` and the edge label's
   `drawU` at 149874a would settle it.
-- **Why regular rounds up and bold and italic to the nearest** (S5).
-  Reading how Java's FreeType scaler returns an advance, and how synthetic
-  bold and the italic face change it, would settle it.
+- **Why Java rounds each advance to the nearest 1/65536** (S5). Reading
+  how its FreeType scaler returns an advance would settle it.
 - **Where 1.2026.8 breaks a line of CJK** under `wrapWidth` (S11).
   Reading `Neutron.isCjkOrJapanese` and the fill that uses it would settle
   it.
-- **Every other C4 element:** plan 1277's slice 4. `$tags` is S19.
+- **Every other C4 element:** plan 1277's slice 4. `$tags` is S19, nodes S25 to S27.

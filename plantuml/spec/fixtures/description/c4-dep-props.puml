@@ -1,0 +1,12 @@
+@startuml
+!include <C4/C4_Deployment>
+Deployment_Node(a, "Props", "Ubuntu"){
+  AddProperty("Java Version", "8")
+  AddProperty("Xmx", "512M")
+  Deployment_Node(b, "Inner", "Tomcat"){
+    Container(api, "API", "Java")
+  }
+}
+Container(web, "Web", "JS")
+Rel(web, api, "calls")
+@enduml

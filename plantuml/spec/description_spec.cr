@@ -14,7 +14,7 @@ module DescriptionSpec
   # four `system`s at 14 pt, which only a per-glyph ceil reproduces, and
   # two bold headings, which only a per-glyph round does.
   PAGES = %w(c4-ctx-min c4-ctx-wrap c4-ctx-ext c4-ctx-narrow c4-ctx-label-wide c4-ctx-label-short c4-ctx-label-wrap
-    measure-regular-a16 measure-regular-system4 measure-bold-the6 measure-bold-a12 measure-spaces20
+    measure-regular-a16 measure-regular-system4 measure-bold-the6 measure-bold-a12 measure-spaces20 measure-regular12
     c4-ctx-three c4-ctx-star c4-ctx-five rect-default-corner c4-ctx-cjk
     c4-ctx-rel-techn-wrap c4-cont-min c4-cont-bank c4-cont-techn-empty c4-cont-csharp c4-cont-pipe c4-cont-backslash c4-cont-amp
     c4-cont-italic-a40 c4-cont-italic-a48 c4-cont-close-bracket c4-cont-desc-open-link c4-cont-rel-techn-bracket
@@ -42,7 +42,13 @@ module DescriptionSpec
     c4-hid-reversed c4-hid-up c4-hid-scatter3 c4-hid-neighbor c4-hid-legend c4-hid-scatter-after c4-hid-scatter-before
     c4-ctx-bigbank-landscape c4-ctx-bigbank-landscape-percy
     c4-person-outline c4-person-outline-ext c4-person-outline-sample c4-person-outline-wrap c4-person-outline-below c4-person-outline-legend
-    c4-person-outline-hide c4-person-outline-lr c4-person-outline-first c4-person-outline-tiny c4-person-outline-tag)
+    c4-person-outline-hide c4-person-outline-lr c4-person-outline-first c4-person-outline-tiny c4-person-outline-tag
+    c4-dep-min c4-dep-leaf c4-dep-nested c4-dep-untyped c4-dep-measure12 c4-dep-tagged c4-dep-tab
+    c4-dep-left c4-dep-right c4-dep-lr c4-dep-leaf-left c4-dep-leaf-right c4-dep-mixed-breaks
+    c4-dep-props c4-dep-props-right c4-dep-props-3col c4-dep-props-center c4-dep-corpus-bigbankplc c4-dep-corpus-bigbankplc-details
+    c4-dep-thick c4-desc-pipe c4-desc-pipe-eq
+    c4-desc-dots3 c4-desc-dots-x c4-desc-dots-more c4-desc-dots-second c4-desc-dots4-x c4-desc-dots5-x c4-desc-dots-x-dot
+    c4-esc-rel-n c4-esc-techn-n)
 
   def self.source(name : String) : String
     File.read(DIR / "#{name}.puml")
@@ -329,6 +335,33 @@ describe "what a description diagram refuses by name (12 S11)" do
 
   it "refuses a diagram of one element, which 1.2026.8 lays out without dot" do
     DescriptionSpec.refusal(DescriptionSpec.c4("System(a, \"A\")")).should eq("not laid out yet: a description diagram of one element, which 1.2026.8 lays out without dot")
+  end
+
+  # burl-support's qd-g08 (2026-11-09): 31 dots, which 1.2026.8 reads as
+  # creole's `..` separator and draws as a rule. burl drew the dots.
+  it "refuses a description line of dots, which the jar reads as a separator" do
+    DescriptionSpec.refusal(DescriptionSpec.source("c4-desc-dots")).should eq(
+      "not laid out yet: a line that 1.2026.8 reads as a .. separator, in a description element (line 3)")
+  end
+
+  # A doubled backslash before n, l or r, as the preprocessor hands it over:
+  # 1.2026.8 draws `\n` as text, and burl broke the line after the first
+  # `\` (burl-support-2's e01, e03, e04, e10, e14, e15; 2026-11-09). C4's
+  # Rel label and technology split it themselves and draw (c4-esc-rel-n,
+  # c4-esc-techn-n, pages above).
+  {"c4-esc-desc-n" => "a description element", "c4-esc-desc-l" => "a description element",
+   "c4-esc-desc-r" => "a description element", "c4-esc-label-n" => "a description element",
+   "c4-esc-node-l" => "a boundary's title", "c4-esc-boundary-n" => "a boundary's title"}.each do |name, place|
+    it "refuses #{name}'s escaped line break by name" do
+      DescriptionSpec.refusal(DescriptionSpec.source(name)).should eq(
+        "not laid out yet: a \\\\ before n, l or r (an escaped line break) in #{place} (line 3)")
+    end
+  end
+
+  # `...x...` starts and ends `..`, so the jar reads it as `..title..` (burl-support).
+  it "refuses ...x..., which the jar reads as a titled separator" do
+    DescriptionSpec.refusal(DescriptionSpec.source("c4-desc-dots-wrapped")).should eq(
+      "not laid out yet: a line that 1.2026.8 reads as a .. separator, in a description element (line 3)")
   end
 
   it "refuses a skinparam it does not know" do

@@ -1,0 +1,6 @@
+@startuml
+!include <C4/C4_Container>
+Person(u, "User")
+Container(c, "Name", "Web", "|x")
+Rel(u, c, "Uses", "HTTPS")
+@enduml

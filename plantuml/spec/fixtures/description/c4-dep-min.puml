@@ -1,0 +1,8 @@
+@startuml
+!include <C4/C4_Deployment>
+Deployment_Node(dn, "Big Box", "Ubuntu 16.04 LTS"){
+    Container(api, "API", "Java")
+}
+Container(web, "Web", "JS")
+Rel(web, api, "calls")
+@enduml

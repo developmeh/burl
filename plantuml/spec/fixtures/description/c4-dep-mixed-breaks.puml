@@ -1,0 +1,10 @@
+@startuml
+!include <C4/C4_Deployment>
+rectangle "== Mixed alignment node\lshort left\rshort right\nplain" <<node>> as m {
+  Container(api, "API", "Java")
+}
+rectangle "== Other\rfirst right\lthen left" <<node>> as o {
+  Container(web, "Web", "JS")
+}
+Rel(web, api, "calls")
+@enduml

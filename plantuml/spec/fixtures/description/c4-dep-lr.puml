@@ -1,0 +1,14 @@
+@startuml
+!include <C4/C4_Deployment>
+Node(a, "Plain Node", "Linux"){
+  Container(api, "API", "Java")
+}
+Node_L(b, "L Node", "Linux"){
+  Container(x, "X", "Go")
+}
+Node_R(c, "R Node", "Linux"){
+  Container(y, "Y", "Go")
+}
+Rel(api, x, "calls")
+Rel(x, y, "calls")
+@enduml

@@ -1,0 +1,8 @@
+@startuml
+!include <C4/C4_Deployment>
+Deployment_Node_L(a, "Left Node", "Ubuntu 16.04 LTS", "A web server residing in the web server farm."){
+  Container(api, "API", "Java")
+}
+Container(web, "Web", "JS")
+Rel(web, api, "calls")
+@enduml

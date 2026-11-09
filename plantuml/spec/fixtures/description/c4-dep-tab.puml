@@ -1,0 +1,46 @@
+@startuml
+!include <C4/C4_Deployment>
+Deployment_Node(n0, "a\tx8", "t"){
+  Container(c0, "C0", "J")
+}
+Deployment_Node(n1, "ab\tx8", "t"){
+  Container(c1, "C1", "J")
+}
+Deployment_Node(n2, "abc\tx8", "t"){
+  Container(c2, "C2", "J")
+}
+Deployment_Node(n3, "abcd\tx8", "t"){
+  Container(c3, "C3", "J")
+}
+Deployment_Node(n4, "abcdefg\tx8", "t"){
+  Container(c4, "C4", "J")
+}
+Deployment_Node(n5, "abcdefgh\tx8", "t"){
+  Container(c5, "C5", "J")
+}
+Deployment_Node(n6, "abcdefghi\tx8", "t"){
+  Container(c6, "C6", "J")
+}
+Deployment_Node(n7, "bigbank-api***\tx8", "t"){
+  Container(c7, "C7", "J")
+}
+Deployment_Node(n8, "W\tx8", "t"){
+  Container(c8, "C8", "J")
+}
+Deployment_Node(n9, "WWWWWWWW\tx8", "t"){
+  Container(c9, "C9", "J")
+}
+Deployment_Node(n10, "\tx8", "t"){
+  Container(c10, "C10", "J")
+}
+Rel(c0, c1, "r")
+Rel(c1, c2, "r")
+Rel(c2, c3, "r")
+Rel(c3, c4, "r")
+Rel(c4, c5, "r")
+Rel(c5, c6, "r")
+Rel(c6, c7, "r")
+Rel(c7, c8, "r")
+Rel(c8, c9, "r")
+Rel(c9, c10, "r")
+@enduml

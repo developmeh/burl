@@ -1,0 +1,11 @@
+@startuml
+!include <C4/C4_Deployment>
+AddElementTag("fallback", $bgColor="#c0c0c0")
+Deployment_Node(a, "Tagged", "Ubuntu", $tags="fallback"){
+  Deployment_Node(b, "Inner", "Oracle", $tags="fallback"){
+    Container(api, "API", "Java", $tags="fallback")
+  }
+}
+Container(web, "Web", "JS")
+Rel(web, api, "calls")
+@enduml

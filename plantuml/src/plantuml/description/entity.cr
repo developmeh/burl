@@ -73,20 +73,29 @@ module PlantUML::Description
     # (`hide stereotype`; 12 T17).
     def self.of(e : Entity, style : Style, sprites : Hash(String, String), m : Render::TextMeasure, hide : Bool = false) : EntityImage
       lines = [] of Line
+      check_escaped_breaks(e.label, PLACE, e.line_number)
       check_separators(e.label, PLACE, e.line_number)
       unless hide
         # One line per stereotype: the tags `$tags` writes, then the kind
         # (`«t»`, then `«container»`; 12 S19).
+        # Upright under `FontStyle normal`, as C4 writes it for a node (12 S25).
+        italic = !style.plain?(e.stereotypes, e.shape)
         e.stereotypes.each do |s|
           stereo = "«#{s}»"
-          lines << Line.new([Render::Creole::Piece.new(stereo, italic: true, size: style.stereotype_size)],
-            m.width(stereo, style.stereotype_size, italic: true), STEREO_ROOM, true)
+          lines << Line.new([Render::Creole::Piece.new(stereo, italic: italic, size: style.stereotype_size)],
+            m.width(stereo, style.stereotype_size, italic: italic), STEREO_ROOM, true)
         end
       end
-      e.label.split("\\n").each do |l|
+      # `\l` and `\r` (C4's `Node_L`, `Node_R`) break a line as `\n` does, and
+      # an element's lines stay centered (12 S26; b11, b13).
+      e.label.split(LINE_BREAK).each do |l|
         if l.empty?
           lines << line([Render::Creole::Piece.new(" ", size: SIZE)], m)
           next
+        end
+        if Render::LabelTable::ROW.matches?(l)
+          # Unmeasured in an element, where C4's `AddProperty` also writes it.
+          raise Render::Refused.new("a property table (C4's AddProperty) in a #{PLACE}", e.line_number)
         end
         EntityImage.check_marks(l, PLACE, e.line_number)
         pieces = Render::Creole.pieces(l, SIZE, PLACE, e.line_number, headings: true, sprites: sprites, escape: ESCAPE)
@@ -122,6 +131,14 @@ module PlantUML::Description
       if Render::DiagramChecks.creole_marks?(text, Render::DiagramChecks::LineMarks::Block) || SHORT_RULE.matches?(line.strip)
         raise Render::Refused.new("creole strike-through, a heading or a separator in a #{place}", at)
       end
+      # A line that starts and ends `..`, 4 or more long: 1.2026.8 reads it as
+      # creole's `..title..` separator and draws a rule (burl-support's
+      # qd-g08, 31 dots, where burl drew dots; 2026-11-09). `...`, `..x`,
+      # `....x` and `..x.` are text, and are drawn, and so is any line with a
+      # `<size>` in front (25 dot lines measured on the jar).
+      if line.size >= 4 && SEPARATOR.matches?(line)
+        raise Render::Refused.new("a line that 1.2026.8 reads as a .. separator, in a #{place}", at)
+      end
     end
 
     # A line that is only `--` or `__`: 1.2026.8 draws a separator rule for
@@ -129,6 +146,37 @@ module PlantUML::Description
     # rule of `creole_marks?` does not catch. `..` and `==` are the same
     # creole and unmeasured.
     SHORT_RULE = /\A(?:--|__|\.\.|==)\z/
+
+    # Creole's `..` separator line, as 1.2026.8 reads it (`check_marks`).
+    SEPARATOR = /\A\.\..*\.\.\z/
+
+    # A line break: `\n`, or `\l` and `\r`, which C4's `Node_L`, `Node_R` and
+    # their `Deployment_Node_` forms write (12 S26).
+    LINE_BREAK = /\\[nlr]/
+
+    # A `\l` or `\r` where they are not read: in a link's label, which C4
+    # never writes them in. Refused by name.
+    def self.check_aligned_breaks(label : String, place : String, at : Int32) : Nil
+      if label.includes?("\\l") || label.includes?("\\r")
+        raise Render::Refused.new("a \\l or \\r line break in a #{place}", at)
+      end
+    end
+
+    # A `~` before a `\l` or a `\r`, unmeasured: refused by name, as one
+    # before a `\n` is (`check_separators`).
+    def self.check_escaped_breaks(label : String, place : String, at : Int32) : Nil
+      # `\\n` (and `\\l`, `\\r`) as the preprocessor hands it over: 1.2026.8
+      # draws `\n` as text, where LINE_BREAK would break after the first `\`
+      # (burl-support-2, 2026-11-09: `Person(u, "User", "x\\nmore")`). C4's
+      # macros split it themselves in a Rel's label and a technology, so it
+      # never reaches here from those (e4, e5 draw EQ).
+      if label.matches?(/\\\\[nlr]/)
+        raise Render::Refused.new("a \\\\ before n, l or r (an escaped line break) in a #{place}", at)
+      end
+      if label.includes?("~\\l") || label.includes?("~\\r")
+        raise Render::Refused.new("a ~ escaping a \\l or \\r line break in a #{place}", at)
+      end
+    end
 
     # User text that escapes the separators C4 writes around it (12 S12;
     # burl-support's break of 88db8c4e). A `[[` with no `]]` after it opens a

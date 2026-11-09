@@ -1,0 +1,8 @@
+@startuml
+!include <C4/C4_Deployment>
+Deployment_Node(a, "Box"){
+  Container(api, "API", "Java")
+}
+Container(web, "Web", "JS")
+Rel(web, api, "calls")
+@enduml
