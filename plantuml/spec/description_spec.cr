@@ -26,7 +26,8 @@ module DescriptionSpec
     c4-rel-right-techn c4-rel-mixed c4-rel-up-shared-start c4-grid-z3-lay
     c4-hide-stereo c4-hide-stereo-boundary c4-hide-stereo-ext c4-title c4-title-stereo c4-title-legend-boundary c4-title-wide c4-title-two-lines c4-legend-layout c4-legend-show c4-legend-show-boundary
     c4-hide-stereo-boundary-top c4-legend-right-narrow c4-legend-top c4-legend-top-title
-    c4-db c4-queue c4-db-system c4-queue-system c4-db-queue-ext c4-db-first c4-db-right c4-queue-left c4-db-queue-boundary c4-db-queue-legend c4-db-skin)
+    c4-db c4-queue c4-db-system c4-queue-system c4-db-queue-ext c4-db-first c4-db-right c4-queue-left c4-db-queue-boundary c4-db-queue-legend c4-db-skin
+    c4-comp-min c4-comp-db c4-comp-queue c4-comp-db-queue-ext c4-comp-boundary c4-comp-rel-dirs c4-comp-legend c4-comp-descr c4-comp-base-database c4-comp-bank)
 
   def self.source(name : String) : String
     File.read(DIR / "#{name}.puml")
@@ -183,7 +184,7 @@ end
 
 describe "what a description diagram refuses by name (12 S11)" do
   {
-    "rectangle \"a\" <<component>> as a\nrectangle \"b\" <<system>> as b\na -->> b : x"                                  => "burl does not draw this yet: rectangle <<component>> in a description diagram",
+    "rectangle \"a\" <<component>> as a\nrectangle \"b\" <<system>> as b\na -->> b : x"                                  => "not laid out yet: a description diagram with no skinparam rectanglebackgroundcolor<<component>>",
     "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, c, \"x\")"                                                               => "burl does not draw this yet: a link to an undeclared c in a description diagram",
     "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, a, \"x\")"                                                               => "burl does not draw this yet: a link from a to itself in a description diagram",
     "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")\ncomponent c"                                                  => "burl does not draw this yet: component in a description diagram",
@@ -333,5 +334,28 @@ describe "the dot bridge (12 S2, T9)" do
     pl = PlantUML::Description::Dot.read(svg, nodes, edges)
     pl.labels.keys.should eq([9, 13])
     pl.paths[13].size.should eq(4)
+  end
+end
+
+# C4_Component (plan 1277 slice 4, formal-spec 12 S18): `Component` and
+# `Component_Ext` are `Container`'s siblings under the `component` and
+# `external_component` stereotypes. A source 1.2026.8 draws and burl does
+# not is refused by name, and one the jar errors on is never drawn.
+describe "what C4_Component's kinds refuse by name (12 S18)" do
+  comp = ->(body : String) { "@startuml\n!include <C4/C4_Component>\n#{body}\n@enduml\n" }
+  {
+    # `$link` writes `[[…]]` into the label, which burl does not read.
+    "Component(a, \"A\", \"\", \"\", \"\", \"\", \"http://x.org\")\nComponent(b, \"B\")\nRel(a, b, \"u\")" => "burl does not draw this yet: rectangle <<component>> in a description diagram",
+    # 1.2026.8 exits 200 on this source (a link to an undeclared alias):
+    # TestRelations from the C4-PlantUML percy tests. burl exits 200 too.
+    "Component(a, \"A\")\nComponent(b, \"B\")\nRel_(a, To_Rel_UP, \"A label\", \"-UP->>\")" => "burl does not draw this yet: a link to an undeclared To_Rel_UP in a description diagram",
+    # A component alone, or two with no link, is a page the shard does not
+    # lay out yet.
+    "Component(a, \"A\")"                      => "not laid out yet: a description diagram of one element, which 1.2026.8 lays out without dot",
+    "Component(a, \"A\")\nComponent(b, \"B\")" => "not laid out yet: a description diagram with no link",
+  }.each do |body, why|
+    it "refuses #{body.lines.last.inspect}" do
+      DescriptionSpec.refusal(comp.call(body)).should eq(why)
+    end
   end
 end

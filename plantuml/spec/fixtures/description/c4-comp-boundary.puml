@@ -1,0 +1,12 @@
+@startuml
+!include <C4/C4_Component>
+Container_Boundary(c, "API") {
+Component(a, "A", "Java", "does a")
+ComponentDb(d, "D", "SQL")
+ComponentQueue(q, "Q", "Kafka")
+Component_Ext(e, "E", "Go")
+Rel(a, d, "r")
+Rel(a, q, "w")
+Rel(a, e, "c")
+}
+@enduml

@@ -15,7 +15,7 @@ them: `Person`, `System`, `Container`, their `_Ext` kinds, `Rel` in
 C4's directions and kinds with or without a technology, `Lay_*`, the
 four boundaries, `LAYOUT_LEFT_RIGHT` and `LAYOUT_TOP_DOWN`, `hide
 stereotype`, the legend C4 writes, a title, and the `database` and `queue` shapes, under `!include <C4/C4_Context>` or
-`<C4/C4_Container>` (plan 1277 slices 3 and 4). It covers how a source reaches the
+`<C4/C4_Container>`, or `<C4/C4_Component>` (`Component`, `ComponentDb`, `ComponentQueue` and their `_Ext` kinds) (plan 1277 slices 3 and 4). It covers how a source reaches the
 description grammar, what that grammar reads, the `.dot` text 1.2026.8
 hands to dot, how dot's answer becomes the page, and what is drawn.
 Everything else in a description diagram is refused by name (S11).
@@ -399,6 +399,19 @@ Measured on the jar, 2026-11-08; the shapes' Java was not read.
   and 10 more right and below, measured on 9 pages (each 10 wider and
   taller than its box alone gives), the mechanism unread.
 
+**S18. `Component`** (G6; T19), what `<C4/C4_Component>` writes: the same
+line as `Container`'s, `rectangle "…" <<component>> as a` (`<<external_component>>`
+for `Component_Ext`), with `database` or `queue` for `ComponentDb` and
+`ComponentQueue`, so S4 to S7 and S17 apply unchanged. The colours are the
+stdlib's skinparams for the stereotype, read as for `<<container>>` (S6):
+fill `#85BBF0` and border `#78A8D8` for a component, `#CCCCCC` and
+`#BFBFBF` for an external one; the stereotype line reads `«component»` or
+`«external_component»`. Measured on the jar, 2026-11-08, on 10 sources, one of them
+C4-PlantUML's core-page sample; the `.dot` text, the page and the draw
+order are equal to each capture. A `$link` (`[[…]]` in the label), a
+`$tags` stereotype and a diagram of one component with no link are
+refused by name, as for a Container.
+
 ## Oracle transcripts
 
 Each source below is in `spec/fixtures/description/` with the `.dot`
@@ -689,6 +702,20 @@ G1's second hand-over. A database with skinparams of its own
 (`skinparam database<<container>>`) takes them (`c4-db-skin`). burl
 draws the 11 sources EQ, the `.dot` text
 equal to each capture.
+
+### T19. Components (`c4-comp-*`)
+
+`Component(a, "A", "Java", "does a")`, `Component_Ext(b, "B", "Go")`,
+`Rel(a, b, "Uses", "HTTP")` (`c4-comp-min`): `«component»` over the label
+in `#85BBF0`, `«external_component»` in `#CCCCCC`. `ComponentDb`,
+`ComponentQueue` and the `_Ext` forms draw the database and queue
+outlines of T18 (`c4-comp-db`, `-queue`, `-db-queue-ext`); a
+`Container_Boundary` holds them (`c4-comp-boundary`); `$baseShape` of
+`database` draws as `ComponentDb` (`c4-comp-base-database`); `Rel_D`,
+`Rel_R`, `Rel_Back`, `SHOW_LEGEND()` and a description-only element
+the same as for Container (`c4-comp-rel-dirs`, `-legend`, `-descr`); and
+C4-PlantUML's own `C4_Component-bigbankplc` draws (`c4-comp-bank`). burl
+draws the 10 sources EQ, the `.dot` text equal to each capture.
 
 ## Where burl differs
 
