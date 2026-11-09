@@ -1,0 +1,11 @@
+@startuml
+!include <C4/C4_Container>
+System(a, "A")
+System_Boundary(x, "X") {
+  Container(b, "B", "Go")
+  Container(c, "C", "Go")
+}
+Rel(a, b, "ab")
+Rel(b, c, "bc")
+Lay_R(b, c)
+@enduml
