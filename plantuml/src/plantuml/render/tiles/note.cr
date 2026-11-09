@@ -208,6 +208,7 @@ module PlantUML::Render
       space = ctx.measure.width(" ", size)
       lines.flat_map do |l|
         next [[l]] if l == BLANK
+        raise Refused.new("CJK in a wrapped note", @note.line_number) if l.matches?(MessageLabel::CJK)
         if l.includes?("  ") || l != l.strip || l.includes?('\t')
           raise Refused.new("a wrapped note line with a run of spaces or a tab", @note.line_number)
         end
