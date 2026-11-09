@@ -1,0 +1,8 @@
+@startuml
+!include <C4/C4_Container>
+Container(a, "API", "Go")
+ContainerDb_Ext(db, "Ext DB", "Oracle")
+ContainerQueue_Ext(q, "Ext Q", "MQ")
+Rel(a, db, "Reads")
+Rel(a, q, "Sends")
+@enduml

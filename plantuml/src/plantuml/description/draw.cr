@@ -73,127 +73,20 @@ module PlantUML::Description
     # color, its stereotype line's, and its corner radius (nil for square).
     # A `RoundCorner` other than 0, a diagonal corner, a border style or a
     # font style is not drawn.
-    def rectangle(stereo : String, at : Int32) : {String, String, String, String, Float64?}
+    # `element` is the entity's shape, whose skinparams C4 writes as it
+    # writes a rectangle's (`database<<container>>`, `queue<<system>>`).
+    def rectangle(stereo : String, at : Int32, element : String = "rectangle") : {String, String, String, String, Float64?}
       {"roundcorner", "diagonalcorner"}.each do |k|
-        if (el = last("rectangle#{k}", stereo)) && el.value.strip != "0"
+        if (el = last("#{element}#{k}", stereo)) && el.value.strip != "0"
           raise Render::Refused.new("skinparam #{el.key} #{el.value.strip}", el.line_number)
         end
       end
-      corner = last("rectangleroundcorner", stereo) ? nil : DEFAULT_CORNER
+      corner = last("#{element}roundcorner", stereo) ? nil : DEFAULT_CORNER
       {"borderstyle", "fontstyle"}.each do |k|
-        last("rectangle#{k}", stereo).try { |el| raise Render::Refused.new("skinparam #{el.key} on a drawn rectangle", el.line_number) }
+        last("#{element}#{k}", stereo).try { |el| raise Render::Refused.new("skinparam #{el.key} on a drawn #{element}", el.line_number) }
       end
-      {colour("rectanglebackgroundcolor", stereo), colour("rectanglebordercolor", stereo),
-       colour("rectanglefontcolor", stereo), colour("rectanglestereotypefontcolor", stereo), corner}
-    end
-  end
-
-  class Style
-    # A boundary's frame: 1 wide, and `BorderStyle dashed` drawn 7 on, 7
-    # off (12 S13; c4-bound-*, 2026-11-08).
-    BOUNDARY_BORDER = 1.0
-    DASHED          = [7.0, 7.0]
-
-    # The last write of `key` qualified by the first of `stereos` that has
-    # one (`system_boundary` before `boundary`), or unqualified.
-    def first(key : String, stereos : Array(String)) : Skinparam?
-      stereos.each do |s|
-        label = Render::Skin.labels(s).first
-        skinparams.reverse_each { |el| return el if el.normalized_key == "#{key}<<#{label}>>" }
-      end
-      last(key)
-    end
-
-    # A boundary's paints: its border, its title's color, its stereotype's
-    # size, its dash, and its corner radius (nil for square; with no
-    # `RoundCorner`, `DEFAULT_CORNER`, as on a plain `Boundary`). C4 writes `BackgroundColor transparent`,
-    # `BorderStyle dashed` and no `RoundCorner` other than 0 for each
-    # boundary kind; any other value is refused by name.
-    def boundary(stereos : Array(String)) : {String, String, Float64, Array(Float64)?, Float64?}
-      if (bg = first("rectanglebackgroundcolor", stereos)) && bg.value.strip.downcase != "transparent"
-        raise Render::Refused.new("skinparam #{bg.key} #{bg.value.strip} on a boundary", bg.line_number)
-      end
-      {"roundcorner", "diagonalcorner"}.each do |k|
-        if (el = first("rectangle#{k}", stereos)) && el.value.strip != "0"
-          raise Render::Refused.new("skinparam #{el.key} #{el.value.strip} on a boundary", el.line_number)
-        end
-      end
-      first("rectanglefontstyle", stereos).try { |el| raise Render::Refused.new("skinparam #{el.key} on a boundary", el.line_number) }
-      dash = nil
-      if el = first("rectangleborderstyle", stereos)
-        raise Render::Refused.new("skinparam #{el.key} #{el.value.strip} on a boundary", el.line_number) unless el.value.strip.downcase == "dashed"
-        dash = DASHED
-      end
-      border = first("rectanglebordercolor", stereos) || raise Render::Refused.new("a boundary with no skinparam rectangle BorderColor")
-      font = first("rectanglefontcolor", stereos) || raise Render::Refused.new("a boundary with no skinparam rectangle FontColor")
-      size = first("rectanglestereotypefontsize", stereos) || raise Render::Refused.new("a boundary with no rectangle StereotypeFontSize")
-      {Render::Colour.parse(border.value, "skinparam #{border.key}", border.line_number),
-       Render::Colour.parse(font.value, "skinparam #{font.key}", font.line_number),
-       number(size), dash, first("rectangleroundcorner", stereos) ? nil : DEFAULT_CORNER}
-    end
-  end
-
-  # A boundary's title, as `ClusterHeader` sizes it (12 S13, read at
-  # 149874a and measured on c4-bound-*): one line per stereotype, italic
-  # at the stereotype's size, then the label's lines, bold, each in its own
-  # size, never wrapped (a 608-wide title is one line: c4-bound-long);
-  # the block is its widest line by the sum of its lines' heights.
-  # Each run is at least 10 high (`TextMeasure::MIN_RUN_HEIGHT`), so a
-  # stereotype at 6 counts 10. The stereotype lines are measured and, in
-  # C4's transparent color, not drawn.
-  class GroupTitle
-    PLACE = "boundary's title"
-    SIZE  = 14.0
-    # Svek writes the title's table this much shorter than the block
-    # (`ClusterDotString.java:124`).
-    TABLE_SHORT = 5.0
-    # How far below the frame's top the block starts (`ClusterDecoration`).
-    TOP = 2.0
-
-    getter lines : Array(Array(Render::Creole::Piece))
-    getter stereo_height : Float64
-    getter width : Float64
-    getter height : Float64
-
-    def initialize(group : Group, style : Style, stereo_size : Float64, @m : Render::TextMeasure, hide : Bool = false)
-      stereos = hide ? [] of String : group.stereotypes
-      widths = stereos.map { |s| @m.width("«#{s}»", stereo_size, italic: true) }
-      @stereo_height = stereos.size * @m.line_height(stereo_size)
-      EntityImage.check_separators(group.label, PLACE, group.line_number)
-      @lines = group.label.split("\\n").map do |l|
-        raise Render::Refused.new("an empty line in a #{PLACE}", group.line_number) if l.empty?
-        # `System_Boundary(b, "")` writes `== ` and nothing after it: 1.2026.8
-        # draws one bold blank (burl-support's b10), unmeasured here.
-        raise Render::Refused.new("an empty boundary title", group.line_number) if l.matches?(/\A=+[ \t]*\z/)
-        EntityImage.check_marks(l, PLACE, group.line_number)
-        pieces = Render::Creole.pieces(l, SIZE, PLACE, group.line_number, headings: true, bold: true, escape: EntityImage::ESCAPE)
-        pieces
-      end
-      @width = (widths + @lines.map { |ps| line_width(ps) }).max
-      @height = @stereo_height + @lines.sum { |ps| Render::Creole.ascent(@m, ps) + Render::Creole.descent(@m, ps) }
-    end
-
-    def line_width(ps : Array(Render::Creole::Piece)) : Float64
-      ps.sum { |p| Render::Creole.width(@m, p) }
-    end
-
-    def table_w : Int32
-      @width.to_i
-    end
-
-    def table_h : Int32
-      (@height - TABLE_SHORT).to_i
-    end
-
-    # The title's runs in a frame whose top-left is `x`, `y` and which is
-    # `w` wide: each line centered on the frame.
-    def runs(x : Float64, y : Float64, w : Float64) : Array(Render::TextRun)
-      baseline, below = y + TOP + @stereo_height, 0.0
-      @lines.flat_map do |ps|
-        baseline += below + Render::Creole.ascent(@m, ps)
-        below = Render::Creole.descent(@m, ps)
-        Render::Creole.runs(ps, x + (w - line_width(ps)) / 2, baseline, below, @m)
-      end
+      {colour("#{element}backgroundcolor", stereo), colour("#{element}bordercolor", stereo),
+       colour("#{element}fontcolor", stereo), colour("#{element}stereotypefontcolor", stereo), corner}
     end
   end
 
@@ -457,7 +350,8 @@ module PlantUML::Description
       boxes = [] of {Float64, Float64, Float64, Float64}
       pl.nodes.each_with_index do |n, i|
         x, y = flip.call(placed.nodes[n.id])
-        boxes << {x - 1, y - 1, x + pl.images[i].width - 1, y + pl.images[i].height - 1}
+        img = pl.images[i]
+        boxes << shape_extent(img.entity.shape, x, y, img.width, img.height)
       end
       frames.each_with_index do |(x, y, w, fh), k|
         boxes << {x - 1, y - 1, x + w - 1, y + fh - 1}
@@ -483,6 +377,19 @@ module PlantUML::Description
         end
       end
       boxes
+    end
+
+    # An entity's extent (12 S9, S17): a rectangle's from 1 above and left
+    # of its corner to 1 short of its far one; a queue's outline its own box;
+    # a database's its box and 10 more right and below (c4-db-*: every
+    # page with a database 10 wider and taller than its box gives; the
+    # mechanism is unread).
+    def self.shape_extent(shape : String, x : Float64, y : Float64, w : Float64, h : Float64) : {Float64, Float64, Float64, Float64}
+      case shape
+      when "database" then {x, y, x + w + 10, y + h + 10}
+      when "queue"    then {x, y, x + w, y + h}
+      else                 {x - 1, y - 1, x + w - 1, y + h - 1}
+      end
     end
 
     # What the legend and the title add round Svek's drawing: how far it
@@ -566,9 +473,15 @@ module PlantUML::Description
         e = g.entities[i]
         image = pl.images[i]
         x, y = move.call(flip.call(placed.nodes[pl.nodes[i].id]))
-        fill, border, font, stereo_font, corner = pl.style.rectangle(e.stereotype, e.line_number)
-        items << Render::DL::Rect.new(x, y, image.width, image.height,
-          Render::DL::Paint.new(fill: fill, stroke: Render::DL::Stroke.new(border, Style::BORDER)), corner, corner)
+        fill, border, font, stereo_font, corner = pl.style.rectangle(e.stereotype, e.line_number, e.shape)
+        stroke = Render::DL::Stroke.new(border, Style::BORDER)
+        if e.shape == "rectangle"
+          items << Render::DL::Rect.new(x, y, image.width, image.height, Render::DL::Paint.new(fill: fill, stroke: stroke), corner, corner)
+        else
+          body, rim = Shapes.outline(e.shape, x, y, image.width, image.height)
+          items << Render::DL::Path.new(body, Render::DL::Paint.new(fill: fill, stroke: stroke))
+          items << Render::DL::Path.new(rim, Render::DL::Paint.new(fill: "none", stroke: stroke))
+        end
         image.runs(x, y).each_with_index do |t, k|
           if name = t.sprite
             items << Render::Sprite.prim(name, t.x, t.y, t.size, Render::DL::Colour.new(fill), Render::DL::Colour.new(font), t.scale)

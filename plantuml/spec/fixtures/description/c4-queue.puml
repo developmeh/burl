@@ -1,0 +1,6 @@
+@startuml
+!include <C4/C4_Container>
+Container(a, "API", "Go")
+ContainerQueue(q, "Queue", "Kafka", "Events")
+Rel(a, q, "Sends")
+@enduml

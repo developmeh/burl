@@ -1,0 +1,10 @@
+@startuml
+!include <C4/C4_Container>
+Person(u, "User")
+System_Boundary(b, "B") {
+ContainerDb(db, "DB", "Postgres")
+ContainerQueue(q, "Q", "MQ")
+}
+Rel(u, db, "Reads")
+Rel(u, q, "Sends")
+@enduml

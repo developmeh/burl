@@ -1,0 +1,10 @@
+@startuml
+!include <C4/C4_Container>
+skinparam database<<container>> {
+  BackgroundColor #AA3311
+  BorderColor #220000
+}
+Container(a, "API", "Go")
+ContainerDb(db, "DB", "Postgres")
+Rel(a, db, "Reads")
+@enduml

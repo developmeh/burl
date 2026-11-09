@@ -5,6 +5,8 @@ require "./description/parser"
 require "./description/measure"
 require "./description/dot"
 require "./description/entity"
+require "./description/boundary"
+require "./description/shapes"
 require "./description/draw"
 
 # PlantUML's description diagrams (plan 1277; formal-spec

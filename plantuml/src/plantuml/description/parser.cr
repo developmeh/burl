@@ -3,7 +3,10 @@ module PlantUML::Description
   # declares it (formal-spec 12 G2).
   # `group` is the alias of the boundary it is declared in, or nil at the
   # top level.
-  record Entity, alias : String, label : String, stereotype : String, line_number : Int32, group : String? = nil
+  # `shape` is its keyword: `rectangle`, `database` (C4's `*Db`) or `queue`
+  # (C4's `*Queue`; 12 S17).
+  record Entity, alias : String, label : String, stereotype : String, line_number : Int32, group : String? = nil,
+    shape : String = "rectangle"
 
   # A boundary, as `rectangle "<label>" <<kind>><<boundary>> as <alias> {`
   # opens it and `}` closes it (12 G5): a dot cluster. `parent` is the
@@ -49,7 +52,7 @@ module PlantUML::Description
     # The C4 stereotypes this subset draws: what `Person`, `System` and
     # their `_Ext` kinds write (12 T1, T5).
     STEREOTYPES = %w(person system external_person external_system container external_container)
-    ENTITY      = /\Arectangle#{WS}+"([^"]*)"#{WS}+<<([^<>]*)>>#{WS}+as#{WS}+([\p{L}\p{N}_]+)\z/i
+    ENTITY      = /\A(rectangle|database|queue)#{WS}+"([^"]*)"#{WS}+<<([^<>]*)>>#{WS}+as#{WS}+([\p{L}\p{N}_]+)\z/i
     # A link, as C4's `Rel`, `Rel_U/D/L/R`, `Rel_Back`, `BiRel`, the
     # `_Neighbor` kinds and `Lay_*` write it: `a -->> b : x`, `a -UP->> b : x`,
     # `a ->> b : x`, `a <<-- b : x`, `a <<-->> b : x`, `a -[hidden]RIGHT- b`.
@@ -60,7 +63,7 @@ module PlantUML::Description
     # `>`, so a quoted label never reads as one.
     LINKISH = /\A[\p{L}\p{N}_]+#{WS}+([-.=<>][^ \t"$\\]*[-.=<>])#{WS}+[\p{L}\p{N}_]+/
     # A rectangle with more than one stereotype, as `$tags` writes it.
-    STEREOS = /\Arectangle#{WS}+"[^"]*"#{WS}+((?:<<[^<>]*>>#{WS}*)+)as#{WS}/i
+    STEREOS = /\A(?:rectangle|database|queue)#{WS}+"[^"]*"#{WS}+((?:<<[^<>]*>>#{WS}*)+)as#{WS}/i
     # The layout directions C4's `LAYOUT_*` write, refused by name.
     DIRECTION       = /\A(?:left#{WS}+to#{WS}+right|top#{WS}+to#{WS}+bottom)#{WS}+direction\z/i
     HIDE_STEREOTYPE = /\Ahide#{WS}+stereotypes?\z/i
@@ -147,10 +150,10 @@ module PlantUML::Description
     end
 
     private def entity(m, raw, number)
-      label, stereo, name = m[1], m[2].strip, m[3]
-      return gap(number, raw, "rectangle <<#{stereo}>>") unless STEREOTYPES.includes?(stereo)
+      shape, label, stereo, name = m[1].downcase, m[2], m[3].strip, m[4]
+      return gap(number, raw, "#{shape} <<#{stereo}>>") unless STEREOTYPES.includes?(stereo)
       return gap(number, raw, "a second rectangle #{name}") if taken?(name)
-      @entities << Entity.new(name, label, stereo, number, @open.last?)
+      @entities << Entity.new(name, label, stereo, number, @open.last?, shape)
     end
 
     # A boundary opens a group the lines up to its `}` are declared in. A
@@ -209,11 +212,26 @@ module PlantUML::Description
   # is not sequence syntax either. Where one is the first catch-all and a
   # `rectangle` catch-all follows it, the source is handed over too, so its
   # refusal names the direction as a description construct.
+  #
+  # A `database` or `queue` line in C4's form (`database "…" <<container>> as
+  # db`, what `ContainerDb` and `SystemQueue` write) is not a sequence
+  # participant either: both parsers want the stereotype after `as`, and
+  # the sequence parser refuses it as no declaration the jar accepts. A
+  # source whose first refusal is that is handed over too (12 G1;
+  # c4-db-first, which 1.2026.8 draws as a description diagram).
   def self.handoff?(d : Diagram) : Bool
     u = d.unsupported.first?
-    return false unless u && catch_all?(u)
+    return false unless u
+    return true if c4_shape?(u)
+    return false unless catch_all?(u)
     return true if rectangle?(u)
     Parser::DIRECTION.matches?(u.source.strip) && d.unsupported.any? { |x| catch_all?(x) && rectangle?(x) }
+  end
+
+  private def self.c4_shape?(u : Unsupported) : Bool
+    u.reason.out_of_scope? && {"database", "queue"}.includes?(u.construct.downcase) &&
+      u.detail.try(&.starts_with?("not a declaration the reference implementation accepts")) == true &&
+      Parser::ENTITY.matches?(u.source.strip)
   end
 
   private def self.catch_all?(u : Unsupported) : Bool

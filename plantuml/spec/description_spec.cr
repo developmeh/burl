@@ -25,7 +25,8 @@ module DescriptionSpec
     c4-rel-back-neighbor c4-rel-inverted-in-boundary c4-rel-up-twice c4-layout-lr-boundary c4-birel-up c4-lay-mixed c4-lay-distance2
     c4-rel-right-techn c4-rel-mixed c4-rel-up-shared-start c4-grid-z3-lay
     c4-hide-stereo c4-hide-stereo-boundary c4-hide-stereo-ext c4-title c4-title-stereo c4-title-legend-boundary c4-title-wide c4-title-two-lines c4-legend-layout c4-legend-show c4-legend-show-boundary
-    c4-hide-stereo-boundary-top c4-legend-right-narrow c4-legend-top c4-legend-top-title)
+    c4-hide-stereo-boundary-top c4-legend-right-narrow c4-legend-top c4-legend-top-title
+    c4-db c4-queue c4-db-system c4-queue-system c4-db-queue-ext c4-db-first c4-db-right c4-queue-left c4-db-queue-boundary c4-db-queue-legend c4-db-skin)
 
   def self.source(name : String) : String
     File.read(DIR / "#{name}.puml")
@@ -150,6 +151,15 @@ describe "the hand-over from the sequence parser (12 G1)" do
     d = PlantUML.parse("@startuml\nAlice -> Bob : hi\n@pause\nrectangle \"x\" <<system>> as y\n@enduml\n")
     d.unsupported.first.construct.should eq("@pause")
     PlantUML::Description.handoff?(d).should be_false
+  end
+
+  it "takes a source whose first refusal is a database line in C4's form, which 1.2026.8 draws as a description" do
+    PlantUML::Description.handoff?(PlantUML.parse(DescriptionSpec.source("c4-db-first"))).should be_true
+  end
+
+  it "leaves a sequence diagram's database and queue participants to the sequence parser" do
+    PlantUML::Description.handoff?(PlantUML.parse("@startuml\ndatabase DB\nqueue Q\nDB -> Q : x\n@enduml\n")).should be_false
+    PlantUML::Description.handoff?(PlantUML.parse("@startuml\ndatabase \"The DB\" as db\ndb -> db : x\n@enduml\n")).should be_false
   end
 
   it "leaves a sequence diagram alone" do
