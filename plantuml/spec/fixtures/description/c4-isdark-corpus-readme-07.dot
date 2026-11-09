@@ -1,0 +1,20 @@
+digraph unix {
+nodesep=0.486111;
+ranksep=0.833333;
+remincross=true;
+searchsize=500;
+sh0012 [shape=rect,label="",width=1.559162,height=1.337111,color="#00000C"];
+sh0010->sh0011[arrowtail=none,arrowhead=none,minlen=0,color="#000015",label=<<TABLE BGCOLOR="#000016" FIXEDSIZE="TRUE" WIDTH="81" HEIGHT="18"><TR><TD></TD></TR></TABLE>>];
+sh0012->sh0010[arrowtail=none,arrowhead=none,minlen=0,color="#000021",label=<<TABLE BGCOLOR="#000022" FIXEDSIZE="TRUE" WIDTH="60" HEIGHT="34"><TR><TD></TD></TR></TABLE>>];
+sh0006 [shape=rect,label="",width=2.696463,height=1.828058,color="#000006"];
+sh0007 [shape=rect,label="",width=2.980157,height=2.357722,color="#000007"];
+sh0008 [shape=rect,label="",width=2.758296,height=1.866775,color="#000008"];
+sh0009 [shape=rect,label="",width=2.778129,height=1.866775,color="#000009"];
+sh0010 [shape=rect,label="",width=2.654851,height=1.601943,color="#00000A"];
+sh0011 [shape=rect,label="",width=2.583297,height=1.726943,color="#00000B"];
+sh0006->sh0008[arrowtail=none,arrowhead=none,minlen=1,color="#00000D",label=<<TABLE BGCOLOR="#00000E" FIXEDSIZE="TRUE" WIDTH="36" HEIGHT="34"><TR><TD></TD></TR></TABLE>>];
+sh0008->sh0010[arrowtail=none,arrowhead=none,minlen=1,color="#000011",label=<<TABLE BGCOLOR="#000012" FIXEDSIZE="TRUE" WIDTH="36" HEIGHT="34"><TR><TD></TD></TR></TABLE>>];
+sh0007->sh0009[arrowtail=none,arrowhead=none,minlen=1,color="#000019",label=<<TABLE BGCOLOR="#00001A" FIXEDSIZE="TRUE" WIDTH="36" HEIGHT="34"><TR><TD></TD></TR></TABLE>>];
+sh0009->sh0010[arrowtail=none,arrowhead=none,minlen=1,color="#00001D",label=<<TABLE BGCOLOR="#00001E" FIXEDSIZE="TRUE" WIDTH="36" HEIGHT="34"><TR><TD></TD></TR></TABLE>>];
+
+}

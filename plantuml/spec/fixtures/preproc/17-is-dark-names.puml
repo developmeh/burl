@@ -1,0 +1,7 @@
+@startuml
+A -> B : %is_dark("orange") %is_dark("Orange") %is_dark("#orange") %is_dark("ORANGE")
+A -> B : %is_dark("yellow") %is_dark("gold") %is_dark("brown") %is_dark("navy")
+A -> B : %is_dark("black") %is_dark("white") %is_dark("lightGreen") %is_dark("darkblue")
+A -> B : %is_dark("transparent") %is_dark("background") %is_dark("automatic")
+A -> B : %is_dark("#80FF0000") %is_dark("#FF000080") %is_dark("ff0000") %is_dark("FFF")
+@enduml

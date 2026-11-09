@@ -503,6 +503,25 @@ burl wrote that grid already, and refused the diagram only by a guard
 drawn as for any other. A diagram of one entity stays refused: the jar
 runs no dot for it (NOTE 1279). Measured on the jar, 2026-11-08.
 
+**S29. `%is_dark` of a colour written by name** (T31; plan 1277's G8). C4's
+`$contrastLegend` and `$flatLegend` call `%is_dark($color)`, and a legend
+colour may be a name (`orange`, `yellow`). The shard refused every name,
+and now answers as 1.2026.8 does (measured on the jar's `-preproc`,
+2026-11-08, 154 names in 4 spellings each):
+
+- A name `Render::Colour::NAMES` holds, in any case and with or without
+  a `#`, is dark exactly when the grey `(299 R + 587 G + 114 B) / 1000` of
+  its hex is under 128: all 154 agree with the jar, in each of `name`,
+  `NAME`, `#name` and the hex itself (48 are dark, 106 are not).
+- `transparent`, `background` and `automatic` are 1.
+- 8 hex digits are read as the shard already read them (`#80FF0000` is 0,
+  `#FF000080` is 1).
+- A gradient (`red-blue`, `#red/blue`) is 1 on the jar and is refused here
+  by name, since which colour decides it is not measured.
+- A value that is no colour (`notacolour`, `red;line.dashed`, `text:blue`,
+  a name with a space, `#`, `#ff`, `#GGG`) makes the jar exit 200, and is
+  refused here by name too.
+
 ## Oracle transcripts
 
 Each source below is in `spec/fixtures/description/` with the `.dot`
@@ -873,6 +892,17 @@ sequence-style numbered view is `C4_Sequence`, drawn as a sequence diagram
 (09). `LAYOUT_LANDSCAPE()` writes `left to right direction` (`c4.puml:1556-1559`)
 (`c4-dyn-landscape`). burl draws both EQ, the `.dot` text equal to each
 capture.
+### T31. `%is_dark` of a name (`spec/fixtures/preproc/17-is-dark-names`)
+
+The fixture's source is five lines of `A -> B : %is_dark("orange")
+%is_dark("Orange") %is_dark("#orange") %is_dark("ORANGE")` and the
+colours of S29, its `.pre` the jar's `--preproc -pipe` output (`0 0 0 0`
+for the first line, `0 1 1 0` for the last), byte for byte. Three c4core
+corpus sources were refused at it. README-07 (`AddElementTag` with a name
+colour, a legend) now draws EQ, the `.dot` text equal to the capture and
+the draw order the jar's (`c4-isdark-corpus-readme-07`). TestLegend and
+TestLegendHidden go on to a refusal by name at `skinparam rectangle<<x>>
+Shadowing`.
 
 ## Where burl differs
 

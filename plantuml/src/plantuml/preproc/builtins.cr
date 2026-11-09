@@ -1,3 +1,5 @@
+require "../render/colour"
+
 module PlantUML::Preproc
   # The builtins, as `tim/builtin` defines them at `149874a`. The 17 the
   # C4 chain calls are implemented (09 S12); every other name 1.2026.8
@@ -150,17 +152,25 @@ module PlantUML::Preproc
 
     # `HColorSimple.isDark`: grey `(299 R + 587 G + 114 B) / 1000` below
     # 128, for a colour written as hex (1, 3, 6 or 8 digits, after an
-    # optional `#`). A colour name is refused: the shard's parser carries
-    # no colour table.
+    # optional `#`) or as a name `Render::Colour::NAMES` holds, in any case
+    # and with or without the `#` (all 154 names equal the jar's answer on
+    # their hex, 2026-11-08, 12 S29). `transparent`, `background` and
+    # `automatic` are dark (1.2026.8 answers 1 for each). A gradient and a
+    # value that is no colour are refused by name: the jar answers 1 for
+    # `red-blue` and errors on the rest, and the first is not read here.
     def self.dark?(s : String) : Bool
       h = s.lchop('#')
+      return true if {"transparent", "background", "automatic"}.includes?(h.downcase)
+      if hex = PlantUML::Render::Colour::NAMES[h.downcase]?
+        h = hex.lchop('#')
+      end
       rgb = case h.size
             when 1 then h.to_i?(16, prefix: false).try { |d| {d * 17, d * 17, d * 17} }
             when 3 then h.matches?(/\A[0-9a-fA-F]{3}\z/) ? {h[0].to_i(16) * 17, h[1].to_i(16) * 17, h[2].to_i(16) * 17} : nil
             when 6, 8
               h.matches?(/\A[0-9a-fA-F]+\z/) ? {h[0, 2].to_i(16), h[2, 2].to_i(16), h[4, 2].to_i(16)} : nil
             end
-      r, g, b = rgb || raise Error.new("%is_dark of a colour written by name (#{s})")
+      r, g, b = rgb || raise Error.new(s.matches?(/[-\/]/) ? "%is_dark of a gradient (#{s})" : "%is_dark of a value that is no colour (#{s})")
       (r * 299 + g * 587 + b * 114) // 1000 < 128
     end
   end
