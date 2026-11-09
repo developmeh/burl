@@ -1,0 +1,8 @@
+@startuml
+!include <C4/C4_Context>
+
+SHOW_PERSON_PORTRAIT()
+Person(a, "x")
+Person(b, "A much wider person name")
+Rel(a, b, "x")
+@enduml

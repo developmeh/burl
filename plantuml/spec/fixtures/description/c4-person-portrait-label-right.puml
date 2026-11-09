@@ -1,0 +1,10 @@
+@startuml
+!include <C4/C4_Context>
+
+SHOW_PERSON_PORTRAIT()
+LAYOUT_LEFT_RIGHT()
+HIDE_STEREOTYPE()
+System(s, "S")
+Person(a, "A rather long name")
+Rel(s, a, "x")
+@enduml

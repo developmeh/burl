@@ -1,4 +1,93 @@
 module PlantUML::Description
+  # The actor C4 draws under `SHOW_PERSON_PORTRAIT` (12 S21): `skinparam
+  # actor { style awesome }`, 1.2026.8's `ActorAwesome` (read at 149874a,
+  # `skin/ActorAwesome.java:50-109`). A head over shoulders, `T` (the
+  # border width) of room round both. Every length here is the jar's.
+  module Actor
+    T           = Style::BORDER
+    HEAD        = 32.0
+    BODY_WIDTH  = 54.0
+    BODY_HEIGHT = 28.0
+    SHOULDER    = 16.0
+    COLLAR      =  4.0
+    RADIUS      =  8.0
+
+    # Only the awesome style is drawn: an actor in any other (the stick man,
+    # the default, or hollow) is refused by name.
+    def self.check(style : Style, at : Int32) : Nil
+      s = style.last("actorstyle")
+      return if s && s.value.strip.downcase == "awesome"
+      raise Render::Refused.new("an actor in the #{s.try(&.value.strip) || "stick man"} style", at)
+    end
+
+    def self.width : Float64
+      BODY_WIDTH + 2 * T
+    end
+
+    def self.height : Float64
+      HEAD + BODY_HEIGHT + 2 * T
+    end
+
+    # The head, as its centre and radius, for the figure whose top is `y`
+    # and whose middle is `cx`.
+    def self.head(cx : Float64, y : Float64) : {Float64, Float64, Float64}
+      {cx, y + T + HEAD / 2, HEAD / 2}
+    end
+
+    # The shoulders: a path from the collar's middle, round the right
+    # shoulder and down, along the bottom with rounded corners, and up and
+    # round the left shoulder back to the collar.
+    def self.body(cx : Float64, y : Float64) : Array(Render::DL::Segment)
+      w, s, c, r, h = BODY_WIDTH / 2, SHOULDER, COLLAR, RADIUS, BODY_HEIGHT
+      top = y + HEAD + T
+      pt = ->(dx : Float64, dy : Float64) { [cx + dx, top + dy] }
+      seg = ->(op : Char, ps : Array(Array(Float64))) { Render::DL::Segment.new(op, ps.flatten) }
+      [seg.call('M', [pt.call(0.0, c)]),
+       seg.call('C', [pt.call(c, c), pt.call(w - s - c, c), pt.call(w - s, 0.0)]),
+       seg.call('C', [pt.call(w - s / 2, 0.0), pt.call(w, s / 2), pt.call(w, s)]),
+       seg.call('L', [pt.call(w, h - r)]),
+       seg.call('C', [pt.call(w, h - r / 2), pt.call(w - r / 2, h), pt.call(w - r, h)]),
+       seg.call('L', [pt.call(-w + r, h)]),
+       seg.call('C', [pt.call(-w + r / 2, h), pt.call(-w, h - r / 2), pt.call(-w, h - r)]),
+       seg.call('L', [pt.call(-w, s)]),
+       seg.call('C', [pt.call(-w, s / 2), pt.call(-w + s / 2, 0.0), pt.call(-w + s, 0.0)]),
+       seg.call('C', [pt.call(-w + s + c, c), pt.call(-c, c), pt.call(0.0, c)])]
+    end
+
+    # The actor drawn in 1.2026.8's order (`USymbolSimpleAbstract`, read at
+    # 149874a; 12 S21): the head, the shoulders, the label's lines, then
+    # the stereotype. The figure's size is the jar's for a 0.5 border; a
+    # dashed or thicker one is unmeasured.
+    def self.draw(items : Array(Render::DL::Prim), image : EntityImage, x : Float64, y : Float64, p : Style::Paint, at : Int32) : Nil
+      raise Render::Refused.new("a border style or a border thickness on a drawn actor", at) if p.dash || p.width != Style::BORDER
+      paint = Render::DL::Paint.new(fill: p.fill, stroke: Render::DL::Stroke.new(p.border, p.width, p.dash))
+      cx, top = x + image.width / 2, y + image.stereo_height
+      hx, hy, r = head(cx, top)
+      items << Render::DL::Ellipse.new(hx, hy, r, r, paint)
+      items << Render::DL::Path.new(body(cx, top), paint)
+      lines = image.line_runs(x, y)
+      lines.each { |(l, ts)| ts.each { |t| Render::Draw.text(items, t, fill: p.font) } unless l.stereotype }
+      lines.each { |(l, ts)| ts.each { |t| Render::Draw.text(items, t, fill: p.stereo_font) } if l.stereotype }
+    end
+
+    # An actor's extent (12 S21): its head's, an ellipse's from its corner
+    # to 1 short of its far one; its shoulders' path by every point; and
+    # its text's, as a link label's is counted. Its text lies outside its
+    # figure, so unlike a rectangle's it reaches the page's edge.
+    def self.extent(img : EntityImage, x : Float64, y : Float64, m : Render::TextMeasure) : Array({Float64, Float64, Float64, Float64})
+      cx, top = x + img.width / 2, y + img.stereo_height
+      hx, hy, r = head(cx, top)
+      boxes = [{hx - r, hy - r, hx + r - 1, hy + r - 1}]
+      body(cx, top).each { |s| s.args.each_slice(2) { |(px, py)| boxes << {px, py, px, py} } }
+      img.line_runs(x, y).each do |(l, ts)|
+        ts.each do |t|
+          boxes << {t.x - l.room, t.y - m.line_height(t.size) + 1.5, t.x + t.width + l.room, t.y + 1.5}
+        end
+      end
+      boxes
+    end
+  end
+
   # The `database` and `queue` outlines (12 S17), as 1.2026.8 writes them
   # (c4-db-*, c4-queue-*, 2026-11-08): a filled body and an open rim,
   # each filling the box dot placed, `x`, `y`, `w` by `h`.

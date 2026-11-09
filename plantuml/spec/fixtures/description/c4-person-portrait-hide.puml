@@ -1,0 +1,9 @@
+@startuml
+!include <C4/C4_Context>
+
+SHOW_PERSON_PORTRAIT()
+HIDE_STEREOTYPE()
+Person(a, "Admin")
+System(s, "Sys")
+Rel(a, s, "Uses")
+@enduml

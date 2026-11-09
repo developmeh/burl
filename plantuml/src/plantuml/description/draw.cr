@@ -41,8 +41,10 @@ module PlantUML::Description
       @stereotype_size = number(last("rectanglestereotypefontsize") || raise Render::Refused.new("a description diagram with no rectangle StereotypeFontSize"))
       # A person's stereotype line is measured at the rectangle's size, which
       # C4 writes equal (12 each).
-      if (p = last("personstereotypefontsize")) && number(p) != @stereotype_size
-        raise Render::Refused.new("skinparam #{p.key} #{p.value.strip}, not the rectangle's", p.line_number)
+      {"personstereotypefontsize", "actorstereotypefontsize"}.each do |k|
+        if (p = last(k)) && number(p) != @stereotype_size
+          raise Render::Refused.new("skinparam #{p.key} #{p.value.strip}, not the rectangle's", p.line_number)
+        end
       end
       @arrow = colour("arrowcolor")
       @arrow_font = colour("arrowfontcolor")
@@ -492,7 +494,7 @@ module PlantUML::Description
         # An octagon is a path, and its extent its points, as a queue's is
         # (e-8: its top at 6 where a rectangle's is at 7).
         shape = pl.style.paint(img.entity.stereotypes, img.entity.shape).diagonal ? "queue" : img.entity.shape
-        boxes.concat(shape_extent(shape, x, y, img.width, img.height, img.head))
+        boxes.concat(img.actor? ? Actor.extent(img, x, y, m) : shape_extent(shape, x, y, img.width, img.height, img.head))
       end
       frames.each_with_index do |(x, y, w, fh), k|
         boxes << {x - 1, y - 1, x + w - 1, y + fh - 1}
@@ -609,6 +611,7 @@ module PlantUML::Description
         p = pl.style.paint(e.stereotypes, e.shape)
         fill, font, stereo_font = p.fill, p.font, p.stereo_font
         stroke = Render::DL::Stroke.new(p.border, p.width, p.dash)
+        next Actor.draw(items, image, x, y, p, e.line_number) if image.actor?
         if d = p.diagonal
           items << Render::DL::Path.new(Shapes.octagon(x, y, image.width, image.height, d), Render::DL::Paint.new(fill: fill, stroke: stroke))
         elsif e.shape == "rectangle"

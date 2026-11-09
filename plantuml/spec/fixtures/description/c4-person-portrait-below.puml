@@ -1,0 +1,8 @@
+@startuml
+!include <C4/C4_Context>
+
+SHOW_PERSON_PORTRAIT()
+System(s, "Sys")
+Person(a, "A")
+Rel(s, a, "Notifies")
+@enduml
