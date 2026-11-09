@@ -26,7 +26,7 @@ describe "the preprocessor, against 1.2026.8's --preproc" do
   fixtures = (Dir.glob((PreprocSpec::DIR / "*.puml").to_s) + Dir.glob((PreprocSpec::DIR / "inc" / "*.puml").to_s)).sort
 
   it "has the fixtures it was measured on" do
-    fixtures.size.should eq(53)
+    fixtures.size.should eq(56)
   end
 
   fixtures.each do |f|
@@ -52,7 +52,7 @@ describe "the preprocessor's refusals" do
       "A -> B : %hex2dec(10)"                      => "the preprocessor builtin %hex2dec",
       "A -> B : %str2json(1)"                      => "the preprocessor builtin %str2json",
       "!include nothing_here.iuml"                 => "an !include of a local file where no files can be read (nothing_here.iuml)",
-      "!include <C4/C4_Dynamic>"                   => "an !include of a library file the shard does not bundle (<C4/C4_Dynamic>)",
+      "!include <C4/C4_Nothing>"                   => "an !include of a library file the shard does not bundle (<C4/C4_Nothing>)",
       "!includeurl http://x/y"                     => "!includeurl",
       "!$j = {\"a\": 1}"                           => "JSON data in a preprocessor expression",
       "!IF 1\nA -> B\n!ENDIF"                      => "a preprocessor directive not written in lower case (!IF)",

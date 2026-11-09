@@ -1,0 +1,9 @@
+@startuml
+!include <C4/C4_Dynamic>
+Person(u, "User")
+System(s, "System")
+System_Ext(m, "Mail")
+Rel(u, s, "Requests")
+Rel(s, m, "Sends", "SMTP")
+RelIndex(SetIndex(7), m, u, "Replies")
+@enduml

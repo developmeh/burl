@@ -33,7 +33,8 @@ module DescriptionSpec
     c4-reltag-color c4-reltag-dash c4-reltag-dot c4-reltag-bold c4-reltag-thick c4-reltag-two c4-reltag-back c4-reltag-birel
     c4-reltag-neigh c4-reltag-amp c4-reltag-none c4-reltag-hide
     c4-tag-rc5sys c4-tag-rc7 c4-tag-dc40 c4-tag-dc7 c4-tag-sfont c4-tag-space-lead c4-tag-space-trail c4-tag-boundaryish c4-tag-fontcolor-before c4-tag-component
-    c4-tag-corpus-layoutoptions-06 c4-tag-corpus-readme-18)
+    c4-tag-corpus-layoutoptions-06 c4-tag-corpus-readme-18
+    c4-dyn-min c4-dyn-landscape)
 
   def self.source(name : String) : String
     File.read(DIR / "#{name}.puml")

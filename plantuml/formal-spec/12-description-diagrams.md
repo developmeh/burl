@@ -15,7 +15,8 @@ them: `Person`, `System`, `Container`, their `_Ext` kinds, `Rel` in
 C4's directions and kinds with or without a technology, `Lay_*`, the
 four boundaries, `LAYOUT_LEFT_RIGHT` and `LAYOUT_TOP_DOWN`, `hide
 stereotype`, the legend C4 writes, a title, and the `database` and `queue` shapes, under `!include <C4/C4_Context>` or
-`<C4/C4_Container>`, or `<C4/C4_Component>` (`Component`, `ComponentDb`, `ComponentQueue` and their `_Ext` kinds) (plan 1277 slices 3 and 4). It covers how a source reaches the
+`<C4/C4_Container>`, or `<C4/C4_Component>` (`Component`, `ComponentDb`, `ComponentQueue` and their `_Ext` kinds) (plan 1277 slices 3 and 4), or `<C4/C4_Dynamic>`,
+whose numbering is the preprocessor's alone (T24). It covers how a source reaches the
 description grammar, what that grammar reads, the `.dot` text 1.2026.8
 hands to dot, how dot's answer becomes the page, and what is drawn.
 Everything else in a description diagram is refused by name (S11).
@@ -831,6 +832,25 @@ jar's order with its `.dot` equal to the capture, and 24 refused by
 name; q04 and q05 EQ, and q01, q02 and q06 refused.
 `c4-tag-space-lead`, `-space-trail`, `-boundaryish` and
 `-fontcolor-before` are those cases' fixtures.
+
+### T24. C4_Dynamic's numbering (`c4-dyn-min`, `c4-dyn-landscape`)
+
+`!include <C4/C4_Dynamic>` reads the jar's `c4_dynamic.puml` (09 S12),
+which redefines every `Rel` kind with an `$index` argument and adds the
+`RelIndex` kinds. The number is text the preprocessor puts at the front
+of the label, from `c4.puml`'s `Index()`, `LastIndex()`, `SetIndex()`,
+`increment()` and `setIndex()` (`c4.puml:1686-1722`). Nothing about it
+reaches the description grammar: `Rel(u, s, "Requests")` expands to `u
+-->> s : **1: Requests**`, and `RelIndex(SetIndex(7), m, u, "Replies")`
+to `m -->> u : **7: Replies**` (`c4-dyn-min`). An `$index` written as an
+expression is joined as text, not computed: `$index=Index()-1`, with the
+index at 4, writes `**4-1: …**` (C4-PlantUML's message-bus samples, and
+`fixtures/preproc/c4-dyn-*`, where burl's expansion equals the jar's
+`--preproc` byte for byte). C4_Dynamic's diagrams draw as DESCRIPTION; the
+sequence-style numbered view is `C4_Sequence`, drawn as a sequence diagram
+(09). `LAYOUT_LANDSCAPE()` writes `left to right direction` (`c4.puml:1556-1559`)
+(`c4-dyn-landscape`). burl draws both EQ, the `.dot` text equal to each
+capture.
 
 ## Where burl differs
 
