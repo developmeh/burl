@@ -636,6 +636,12 @@ boundary, S13).
 - A `~` before a `\l` or a `\r` is refused, as one before a `\n` is
   (S12), and so is a `\l` or a `\r` in a link's label, which C4 never
   writes.
+- **A doubled backslash before n, l or r** (`\\n`, `\\l`, `\\r`, as the
+  preprocessor hands it over) is refused by name in an element's label, a
+  title and a link's label. 1.2026.8 draws `\n` there as text, on one line;
+  LINE_BREAK would break after the first `\` (burl-support-2's e01 to e15).
+  C4's macros split one in a Rel's label or a technology themselves, so
+  those still draw (c4-esc-rel-n, c4-esc-techn-n).
 
 **S27. `AddProperty`'s table in a node's title** (T29). C4 appends a
 node's properties to its label as creole table rows: `|= Property |=

@@ -227,6 +227,7 @@ module PlantUML::Description
     def initialize(link : Link, style : Style, @m : Render::TextMeasure)
       @lines = [] of Array(Render::Creole::Piece)
       EntityImage.check_aligned_breaks(link.label, PLACE, link.line_number)
+      EntityImage.check_escaped_breaks(link.label, PLACE, link.line_number)
       EntityImage.check_separators(link.label, PLACE, link.line_number)
       link.label.split("\\n").each do |l|
         raise Render::Refused.new("an empty line in a link's label", link.line_number) if l.empty?

@@ -165,6 +165,14 @@ module PlantUML::Description
     # A `~` before a `\l` or a `\r`, unmeasured: refused by name, as one
     # before a `\n` is (`check_separators`).
     def self.check_escaped_breaks(label : String, place : String, at : Int32) : Nil
+      # `\\n` (and `\\l`, `\\r`) as the preprocessor hands it over: 1.2026.8
+      # draws `\n` as text, where LINE_BREAK would break after the first `\`
+      # (burl-support-2, 2026-11-09: `Person(u, "User", "x\\nmore")`). C4's
+      # macros split it themselves in a Rel's label and a technology, so it
+      # never reaches here from those (e4, e5 draw EQ).
+      if label.matches?(/\\\\[nlr]/)
+        raise Render::Refused.new("a \\\\ before n, l or r (an escaped line break) in a #{place}", at)
+      end
       if label.includes?("~\\l") || label.includes?("~\\r")
         raise Render::Refused.new("a ~ escaping a \\l or \\r line break in a #{place}", at)
       end

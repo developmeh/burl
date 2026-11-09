@@ -47,7 +47,8 @@ module DescriptionSpec
     c4-dep-left c4-dep-right c4-dep-lr c4-dep-leaf-left c4-dep-leaf-right c4-dep-mixed-breaks
     c4-dep-props c4-dep-props-right c4-dep-props-3col c4-dep-props-center c4-dep-corpus-bigbankplc c4-dep-corpus-bigbankplc-details
     c4-dep-thick c4-desc-pipe c4-desc-pipe-eq
-    c4-desc-dots3 c4-desc-dots-x c4-desc-dots-more c4-desc-dots-second c4-desc-dots4-x c4-desc-dots5-x c4-desc-dots-x-dot)
+    c4-desc-dots3 c4-desc-dots-x c4-desc-dots-more c4-desc-dots-second c4-desc-dots4-x c4-desc-dots5-x c4-desc-dots-x-dot
+    c4-esc-rel-n c4-esc-techn-n)
 
   def self.source(name : String) : String
     File.read(DIR / "#{name}.puml")
@@ -341,6 +342,20 @@ describe "what a description diagram refuses by name (12 S11)" do
   it "refuses a description line of dots, which the jar reads as a separator" do
     DescriptionSpec.refusal(DescriptionSpec.source("c4-desc-dots")).should eq(
       "not laid out yet: a line that 1.2026.8 reads as a .. separator, in a description element (line 3)")
+  end
+
+  # A doubled backslash before n, l or r, as the preprocessor hands it over:
+  # 1.2026.8 draws `\n` as text, and burl broke the line after the first
+  # `\` (burl-support-2's e01, e03, e04, e10, e14, e15; 2026-11-09). C4's
+  # Rel label and technology split it themselves and draw (c4-esc-rel-n,
+  # c4-esc-techn-n, pages above).
+  {"c4-esc-desc-n" => "a description element", "c4-esc-desc-l" => "a description element",
+   "c4-esc-desc-r" => "a description element", "c4-esc-label-n" => "a description element",
+   "c4-esc-node-l" => "a boundary's title", "c4-esc-boundary-n" => "a boundary's title"}.each do |name, place|
+    it "refuses #{name}'s escaped line break by name" do
+      DescriptionSpec.refusal(DescriptionSpec.source(name)).should eq(
+        "not laid out yet: a \\\\ before n, l or r (an escaped line break) in #{place} (line 3)")
+    end
   end
 
   # `...x...` starts and ends `..`, so the jar reads it as `..title..` (burl-support).
