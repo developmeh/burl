@@ -39,6 +39,11 @@ module PlantUML::Description
       ww = last("wrapwidth") || raise Render::Refused.new("a description diagram with no wrapWidth")
       @wrap_width = number(ww)
       @stereotype_size = number(last("rectanglestereotypefontsize") || raise Render::Refused.new("a description diagram with no rectangle StereotypeFontSize"))
+      # A person's stereotype line is measured at the rectangle's size, which
+      # C4 writes equal (12 each).
+      if (p = last("personstereotypefontsize")) && number(p) != @stereotype_size
+        raise Render::Refused.new("skinparam #{p.key} #{p.value.strip}, not the rectangle's", p.line_number)
+      end
       @arrow = colour("arrowcolor")
       @arrow_font = colour("arrowfontcolor")
       @arrow_size = number(last("arrowfontsize") || raise Render::Refused.new("a description diagram with no arrow FontSize"))
@@ -465,7 +470,7 @@ module PlantUML::Description
         # An octagon is a path, and its extent its points, as a queue's is
         # (e-8: its top at 6 where a rectangle's is at 7).
         shape = pl.style.paint(img.entity.stereotypes, img.entity.shape).diagonal ? "queue" : img.entity.shape
-        boxes << shape_extent(shape, x, y, img.width, img.height)
+        boxes.concat(shape_extent(shape, x, y, img.width, img.height, img.head))
       end
       frames.each_with_index do |(x, y, w, fh), k|
         boxes << {x - 1, y - 1, x + w - 1, y + fh - 1}
@@ -497,12 +502,17 @@ module PlantUML::Description
     # of its corner to 1 short of its far one; a queue's outline its own box;
     # a database's its box and 10 more right and below (c4-db-*: every
     # page with a database 10 wider and taller than its box gives; the
-    # mechanism is unread).
-    def self.shape_extent(shape : String, x : Float64, y : Float64, w : Float64, h : Float64) : {Float64, Float64, Float64, Float64}
+    # mechanism is unread). A person's is its body's, a rectangle's from
+    # `head` below its top, and its head's, an ellipse's from its corner to
+    # 1 short of its far one (`LimitFinder`, read at 149874a; 12 S20).
+    def self.shape_extent(shape : String, x : Float64, y : Float64, w : Float64, h : Float64, head : Float64 = 0.0) : Array({Float64, Float64, Float64, Float64})
       case shape
-      when "database" then {x, y, x + w + 10, y + h + 10}
-      when "queue"    then {x, y, x + w, y + h}
-      else                 {x - 1, y - 1, x + w - 1, y + h - 1}
+      when "database" then [{x, y, x + w + 10, y + h + 10}]
+      when "queue"    then [{x, y, x + w, y + h}]
+      when "person"
+        hx = x + (w - head) / 2
+        [{x - 1, y + head - 1, x + w - 1, y + h - 1}, {hx, y, hx + head - 1, y + head - 1}]
+      else [{x - 1, y - 1, x + w - 1, y + h - 1}]
       end
     end
 
@@ -594,6 +604,17 @@ module PlantUML::Description
           items << Render::DL::Path.new(Shapes.octagon(x, y, image.width, image.height, d), Render::DL::Paint.new(fill: fill, stroke: stroke))
         elsif e.shape == "rectangle"
           items << Render::DL::Rect.new(x, y, image.width, image.height, Render::DL::Paint.new(fill: fill, stroke: stroke), p.corner, p.corner)
+        elsif e.shape == "person"
+          # A dashed or thicker outline on a person is unmeasured.
+          if p.dash || p.width != Style::BORDER
+            raise Render::Refused.new("a border style or a border thickness on a drawn person", e.line_number)
+          end
+          # The head, then the body under it, rounded by the head's radius
+          # (`USymbolPerson`, read at 149874a; 12 S20).
+          r = image.head / 2
+          paint = Render::DL::Paint.new(fill: fill, stroke: stroke)
+          items << Render::DL::Ellipse.new(x + image.width / 2, y + r, r, r, paint)
+          items << Render::DL::Rect.new(x, y + image.head, image.width, image.height - image.head, paint, r, r)
         else
           body, rim = Shapes.outline(e.shape, x, y, image.width, image.height)
           items << Render::DL::Path.new(body, Render::DL::Paint.new(fill: fill, stroke: stroke))

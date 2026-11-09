@@ -40,7 +40,9 @@ module DescriptionSpec
     c4-reo-shared-end c4-reo-boundary c4-reo-three-scatter c4-reo-legend c4-reo-adjacent c4-reo-scatter
     c4-hid-adj-after c4-hid-adj-before c4-hid-two-hidden c4-hid-two-hidden-only c4-hid-birel c4-hid-boundary c4-hid-distance
     c4-hid-reversed c4-hid-up c4-hid-scatter3 c4-hid-neighbor c4-hid-legend c4-hid-scatter-after c4-hid-scatter-before
-    c4-ctx-bigbank-landscape c4-ctx-bigbank-landscape-percy)
+    c4-ctx-bigbank-landscape c4-ctx-bigbank-landscape-percy
+    c4-person-outline c4-person-outline-ext c4-person-outline-sample c4-person-outline-wrap c4-person-outline-below c4-person-outline-legend
+    c4-person-outline-hide c4-person-outline-lr c4-person-outline-first c4-person-outline-tiny c4-person-outline-tag)
 
   def self.source(name : String) : String
     File.read(DIR / "#{name}.puml")
@@ -146,6 +148,22 @@ describe "a description diagram's page (12 T3-T8)" do
     end
   end
 
+  # A person's head is written before its body, and its stereotype before
+  # its name, as 1.2026.8 writes them (`USymbolPerson`; 12 S18), which
+  # svgcmp, blind to order, cannot see.
+  %w(c4-person-outline c4-person-outline-ext).each do |name|
+    it "writes #{name}'s head, then its body, then its text" do
+      # The person's elements, from its head (the page's only ellipse):
+      # the shard writes no group per entity.
+      kinds = ->(svg : String) do
+        svg[svg.index("<ellipse").not_nil!..].scan(/<(ellipse|rect|text|path)\b/).map(&.[1]).first(4)
+      end
+      jar = kinds.call(File.read(DescriptionSpec::DIR / "#{name}.svg"))
+      jar.first(2).should eq(%w(ellipse rect))
+      kinds.call(DescriptionSpec.svg(DescriptionSpec.source(name))).should eq(jar)
+    end
+  end
+
   # `paints` and svgcmp key no dash (lane-c4cont's G2: a frame drawn solid
   # passed both), so each boundary page's dashes are compared here: every
   # `stroke-dasharray` in document order, as the jar writes it.
@@ -177,6 +195,53 @@ describe "the hand-over from the sequence parser (12 G1)" do
   it "leaves a sequence diagram's database and queue participants to the sequence parser" do
     PlantUML::Description.handoff?(PlantUML.parse("@startuml\ndatabase DB\nqueue Q\nDB -> Q : x\n@enduml\n")).should be_false
     PlantUML::Description.handoff?(PlantUML.parse("@startuml\ndatabase \"The DB\" as db\ndb -> db : x\n@enduml\n")).should be_false
+  end
+
+  it "takes a source whose first refusal is a person line in C4's form (SHOW_PERSON_OUTLINE), which 1.2026.8 draws as a description" do
+    d = PlantUML.parse(DescriptionSpec.source("c4-person-outline-first"))
+    d.unsupported.first.construct.should eq("person")
+    PlantUML::Description.handoff?(d).should be_true
+  end
+
+  # 1.2026.8 draws each of these as a description diagram too (h1-h3,
+  # 2026-11-08), but burl hands over C4's form only, so each keeps the
+  # sequence refusal it had.
+  it "leaves a person line not in C4's form with the sequence parser" do
+    ["person Bob\nAlice -> Bob : hi", "person \"P\" as p\nAlice -> p : hi", "Alice -> Bob : hi\nperson \"P\" <<person>>"].each do |body|
+      d = PlantUML.parse("@startuml\n#{body}\n@enduml\n")
+      PlantUML::Description.handoff?(d).should be_false
+    end
+  end
+
+  it "refuses a person keyword C4 does not write for its kind" do
+    src = DescriptionSpec.c4("person \"P\" <<system>> as p\nSystem(s, \"S\")\nRel(p, s, \"x\")")
+    DescriptionSpec.refusal(src).should eq("burl does not draw this yet: person <<system>> in a description diagram")
+  end
+
+  it "refuses a person's stereotype size other than the rectangle's, which it measures the line at" do
+    src = DescriptionSpec.c4("SHOW_PERSON_OUTLINE()\nskinparam person {\nStereotypeFontSize 14\n}\nPerson(a, \"A\")\nSystem(s, \"S\")\nRel(a, s, \"x\")")
+    DescriptionSpec.refusal(src).should eq("not laid out yet: skinparam personStereotypeFontSize 14, not the rectangle's (line 5)")
+  end
+
+  # burl-support-3's k27 and m03 on e0631b31: 1.2026.8 draws a qualified
+  # size (r 14.474 at 14), which P1 drew at 12. m13 (the same size) and
+  # m02 (a rectangle's key, which a person ignores) stay drawn.
+  {"person<<person>>StereotypeFontSize 14" => "Person(a, \"A\")", "person<<external_person>>StereotypeFontSize 14" => "Person_Ext(a, \"A\")"}.each do |key, el|
+    it "refuses a qualified skinparam #{key} on a person" do
+      src = DescriptionSpec.c4("SHOW_PERSON_OUTLINE()\nskinparam #{key}\n#{el}\nSystem(s, \"S\")\nRel(a, s, \"x\")")
+      DescriptionSpec.refusal(src).should eq("not laid out yet: skinparam #{key.sub(' ', ' ')} on a drawn person (line 4)")
+    end
+  end
+
+  {"person<<person>>StereotypeFontSize 12", "rectangle<<person>>StereotypeFontSize 14"}.each do |key|
+    it "draws a person under skinparam #{key}, which changes nothing" do
+      DescriptionSpec.refusal(DescriptionSpec.c4("SHOW_PERSON_OUTLINE()\nskinparam #{key}\nPerson(a, \"A\")\nSystem(s, \"S\")\nRel(a, s, \"x\")")).should be_nil
+    end
+  end
+
+  it "refuses a dashed or thicker border on a person, which is unmeasured" do
+    src = DescriptionSpec.c4("SHOW_PERSON_OUTLINE()\nAddElementTag(\"d\", $borderStyle=DashedLine())\nPerson(a, \"A\", $tags=\"d\")\nSystem(s, \"S\")\nRel(a, s, \"x\")")
+    DescriptionSpec.refusal(src).should eq("not laid out yet: a border style or a border thickness on a drawn person (line 5)")
   end
 
   it "leaves a sequence diagram alone" do
