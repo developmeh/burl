@@ -563,7 +563,13 @@ trust_kwike() { # address, instance id
           echo "box: kwike: WARNING: \`kwike cert trust\` failed for the box's certificate $fp (it matches the console); nothing is trusted." >&2
           return 1
         fi
-        echo "box: kwike: trusted the box's certificate $fp, matched against its console; it names the box $(kwike_peer_name)"
+        local name
+        name="$(kwike_peer_name)"
+        if [ -n "$name" ]; then
+          echo "box: kwike: trusted the box's certificate $fp, matched against its console; it names the box $name"
+        else
+          echo "box: kwike: trusted the box's certificate $fp, matched against its console; WARNING: it names no host but localhost, so the box's events cannot be read by name" >&2
+        fi
         return 0
       fi
     fi

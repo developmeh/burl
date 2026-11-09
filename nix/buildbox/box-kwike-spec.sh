@@ -492,6 +492,25 @@ fi
 nix() { echo "$*" >>"$nix_calls"; return 1; }
 kwike_bin="$real_kwike_bin"
 
+# --- A certificate that names no host but localhost: trusted (the
+# console agrees), but `up` says no name can reach it rather than
+# printing an empty one (burl-support-3).
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=x \
+  -addext subjectAltName=DNS:localhost -keyout "$work/lo.key" -out "$work/lo.pem" >/dev/null 2>&1
+lo_fp="$(kwike_fingerprint_of <"$work/lo.pem")"
+out="$( (
+  served_kwike_cert() { cat "$work/lo.pem"; }
+  CONSOLE_FP="$lo_fp"
+  untrust_kwike >/dev/null
+  trust_kwike "$box_addr" i-spec
+) 2>&1)"
+if [[ $out == *"trusted the box's certificate $lo_fp"* ]] && [[ $out == *"names no host but localhost"* ]] && [[ $out != *"it names the box "* ]]; then
+  ok "a certificate naming only localhost is trusted with a warning, not an empty name"
+else
+  bad "a certificate naming only localhost" "$out"
+fi
+untrust_kwike >/dev/null
+
 # --- A box made before kwike, behind a firewall that drops the kwike
 # port (NixOS drops by default): every connect waits out its timeout.
 # openssl s_client is stubbed to hang past box.sh's `timeout 10`, and
