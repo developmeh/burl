@@ -335,8 +335,10 @@ group get none (`c4-grid-u2`, `-n2`).
   to bottom direction` writes nothing. Neither changes inversion, length or
   labels.
 
-Refused by name: a hidden link on the same pair as
-another link, next to it or not; a label that could
+A hidden link on the same pair as another takes its place in S23's order
+like any other (T26).
+
+Refused by name: a label that could
 raise `nodesep` (wider than 300 on a link of length 1) or `ranksep`
 (taller than 500), which this does not compute; and a first path piece no
 longer than its arrowhead, which Svek drops (`DotPath.moveStartPoint`).
@@ -926,9 +928,20 @@ them (`#00001F`). Scattered pairs, a reversed pair, an inverted link
 first or second, `Rel_Back`, `BiRel`, `_Neighbor`, two interleaved
 pairs, three links on one pair, a pair in a boundary, and a legend page
 draw EQ too, each `.dot` equal to its capture and in the jar's draw
-order. The hidden-pair refusal is kept: `Lay_R(a, b)` after `Rel(a, b)`,
-and `Lay_D(a, b)` before it, both draw EQ with the refusal removed (2
-probes, lane-c4dynamic, 2026-11-08), which is too few to lift it.
+order.
+
+### T26. A hidden link on a pair with another (`c4-hid-*`, `c4-ctx-bigbank-landscape`)
+
+A hidden link on a pair with another (`c4-hid-*`) draws EQ in every
+shape tried: a `Lay_*` next to the pair's `Rel` on either side, or
+scattered from it; two hidden links on one pair, with or without a
+visible one; with `BiRel`, `Rel_U`, `Rel_Neighbor`, or a `Lay_L`
+reversed against the `Rel`; `Lay_Distance`; inside a boundary; on a
+legend page. So do both copies of C4-PlantUML's
+`C4_Context-bigbankplc-landscape` (`c4-ctx-bigbank-landscape`,
+`-percy`), on its core-diagrams page, whose `Lay_*` shares a pair with a
+`Rel`. burl refused all of these until 2026-11-08 (lane-c4dynamic,
+plan 1277), as unmeasured.
 
 ## Where burl differs
 

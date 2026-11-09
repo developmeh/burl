@@ -37,7 +37,10 @@ module DescriptionSpec
     c4-dyn-min c4-dyn-landscape c4-dyn-bus c4-dyn-busold
     c4-nolink-ctx-2 c4-nolink-ctx-3 c4-nolink-2 c4-nolink-3 c4-nolink-4 c4-nolink-5 c4-nolink-boundary c4-nolink-legend c4-nolink-shapes c4-nolink-boundary-loose c4-nolink-sprites c4-nolink-sprites-legend
     c4-reo-walk c4-reo-reverse c4-reo-inverted c4-reo-inverted-first c4-reo-back c4-reo-birel c4-reo-neighbor c4-reo-two-pairs
-    c4-reo-shared-end c4-reo-boundary c4-reo-three-scatter c4-reo-legend c4-reo-adjacent c4-reo-scatter)
+    c4-reo-shared-end c4-reo-boundary c4-reo-three-scatter c4-reo-legend c4-reo-adjacent c4-reo-scatter
+    c4-hid-adj-after c4-hid-adj-before c4-hid-two-hidden c4-hid-two-hidden-only c4-hid-birel c4-hid-boundary c4-hid-distance
+    c4-hid-reversed c4-hid-up c4-hid-scatter3 c4-hid-neighbor c4-hid-legend c4-hid-scatter-after c4-hid-scatter-before
+    c4-ctx-bigbank-landscape c4-ctx-bigbank-landscape-percy)
 
   def self.source(name : String) : String
     File.read(DIR / "#{name}.puml")
@@ -197,15 +200,13 @@ end
 
 describe "what a description diagram refuses by name (12 S11)" do
   {
-    "rectangle \"a\" <<component>> as a\nrectangle \"b\" <<system>> as b\na -->> b : x"                     => "not laid out yet: a description diagram with no skinparam rectanglebackgroundcolor<<component>>",
-    "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, c, \"x\")"                                                  => "burl does not draw this yet: a link to an undeclared c in a description diagram",
-    "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, a, \"x\")"                                                  => "burl does not draw this yet: a link from a to itself in a description diagram",
-    "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")\ncomponent c"                                     => "burl does not draw this yet: component in a description diagram",
-    "System(s, \"S\")\nSystem(u, \"U\")\nSystem(c, \"C\")\nLay_D(s, u)\nRel(c, s, \"y\")\nRel(s, u, \"x\")" => "not laid out yet: a hidden link on the same pair as another link, s and u (line 8)",
-    "System(s, \"S\")\nSystem(u, \"U\")\nRel(s, u, \"x\")\nLay_R(s, u)"                                     => "not laid out yet: a hidden link on the same pair as another link, s and u (line 6)",
-    "System(a, \"A\")\nSystem(b, \"B\")\nRel_R(a, b, \"#{"W" * 40}\")"                                      => "not laid out yet: a link's label large enough to widen dot's separation (line 5)",
-    "System(a, \"A\")\nSystem(b, \"B\")\na -[hidden]- b : x\nRel(a, b, \"x\")"                              => "burl does not draw this yet: a link written -[hidden]- in a description diagram",
-    "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")\ncaption C"                                       => "burl does not draw this yet: caption in a description diagram",
+    "rectangle \"a\" <<component>> as a\nrectangle \"b\" <<system>> as b\na -->> b : x" => "not laid out yet: a description diagram with no skinparam rectanglebackgroundcolor<<component>>",
+    "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, c, \"x\")"                              => "burl does not draw this yet: a link to an undeclared c in a description diagram",
+    "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, a, \"x\")"                              => "burl does not draw this yet: a link from a to itself in a description diagram",
+    "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")\ncomponent c"                 => "burl does not draw this yet: component in a description diagram",
+    "System(a, \"A\")\nSystem(b, \"B\")\nRel_R(a, b, \"#{"W" * 40}\")"                  => "not laid out yet: a link's label large enough to widen dot's separation (line 5)",
+    "System(a, \"A\")\nSystem(b, \"B\")\na -[hidden]- b : x\nRel(a, b, \"x\")"          => "burl does not draw this yet: a link written -[hidden]- in a description diagram",
+    "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")\ncaption C"                   => "burl does not draw this yet: caption in a description diagram",
   }.each do |body, why|
     it "refuses #{body.lines.last.inspect}" do
       DescriptionSpec.refusal(DescriptionSpec.c4(body)).should eq(why)

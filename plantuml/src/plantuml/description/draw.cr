@@ -388,24 +388,12 @@ module PlantUML::Description
     # (`DotStringFactory.java:88-129`): a link of length 1 raises `nodesep`
     # from 35 by its label's width and its heads, beyond about 350 px; any
     # other link raises `ranksep` from 60 by its height. Neither is computed
-    # here, so a label near either is refused. So is a hidden link on the
-    # same two entities as another link, which is unmeasured. Svek's
-    # reorder (`svek_order`) has already put a pair's links side by side.
+    # here, so a label near either is refused.
     NODESEP_ROOM = 300.0
     RANKSEP_ROOM = 500.0
 
     private def self.separations(g : Graph, labels : Array(LinkLabel?), edges : Array(Dot::Edge)) : Nil
-      seen = Set({String, String}).new
       g.links.each_with_index do |l, j|
-        pair = l.from < l.to ? {l.from, l.to} : {l.to, l.from}
-        unless seen.add?(pair)
-          # `svek_order` has put every second link on a pair straight after
-          # another on that pair, so `prev` is always on it.
-          prev = g.links[j - 1]
-          if prev.hidden || l.hidden
-            raise Render::Refused.new("a hidden link on the same pair as another link, #{pair[0]} and #{pair[1]}", l.line_number)
-          end
-        end
         lb = labels[j] || next
         if edges[j].minlen == 0 ? lb.width > NODESEP_ROOM : lb.height > RANKSEP_ROOM
           raise Render::Refused.new("a link's label large enough to widen dot's separation", l.line_number)
