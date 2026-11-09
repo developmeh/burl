@@ -12,7 +12,7 @@ module PlantUML::Description
         fx, fy = move.call({frames[i][0], frames[i][1]})
         gp = pl.style.boundary(grp.stereotypes)
         items << Render::DL::Rect.new(fx, fy, frames[i][2], frames[i][3],
-          Render::DL::Paint.new(fill: gp.fill, stroke: Render::DL::Stroke.new(gp.border, Style::BOUNDARY_BORDER, gp.dash)), gp.corner, gp.corner)
+          Render::DL::Paint.new(fill: gp.fill, stroke: Render::DL::Stroke.new(gp.border, gp.width, gp.dash)), gp.corner, gp.corner)
         # A node's stereotype is drawn above its label (12 S25); a
         # boundary's, in C4's transparent, is not.
         if sf = gp.stereo_font

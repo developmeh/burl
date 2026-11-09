@@ -93,7 +93,7 @@ module PlantUML::Description
           lines << line([Render::Creole::Piece.new(" ", size: SIZE)], m)
           next
         end
-        if Render::LabelTable.row?(l)
+        if Render::LabelTable::ROW.matches?(l)
           # Unmeasured in an element, where C4's `AddProperty` also writes it.
           raise Render::Refused.new("a property table (C4's AddProperty) in a #{PLACE}", e.line_number)
         end
@@ -131,6 +131,14 @@ module PlantUML::Description
       if Render::DiagramChecks.creole_marks?(text, Render::DiagramChecks::LineMarks::Block) || SHORT_RULE.matches?(line.strip)
         raise Render::Refused.new("creole strike-through, a heading or a separator in a #{place}", at)
       end
+      # A line that starts and ends `..`, 4 or more long: 1.2026.8 reads it as
+      # creole's `..title..` separator and draws a rule (burl-support's
+      # qd-g08, 31 dots, where burl drew dots; 2026-11-09). `...`, `..x`,
+      # `....x` and `..x.` are text, and are drawn, and so is any line with a
+      # `<size>` in front (25 dot lines measured on the jar).
+      if line.size >= 4 && SEPARATOR.matches?(line)
+        raise Render::Refused.new("a line that 1.2026.8 reads as a .. separator, in a #{place}", at)
+      end
     end
 
     # A line that is only `--` or `__`: 1.2026.8 draws a separator rule for
@@ -138,6 +146,9 @@ module PlantUML::Description
     # rule of `creole_marks?` does not catch. `..` and `==` are the same
     # creole and unmeasured.
     SHORT_RULE = /\A(?:--|__|\.\.|==)\z/
+
+    # Creole's `..` separator line, as 1.2026.8 reads it (`check_marks`).
+    SEPARATOR = /\A\.\..*\.\.\z/
 
     # A line break: `\n`, or `\l` and `\r`, which C4's `Node_L`, `Node_R` and
     # their `Deployment_Node_` forms write (12 S26).

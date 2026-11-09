@@ -1,0 +1,9 @@
+@startuml
+!include <C4/C4_Deployment>
+AddElementTag("x", $borderThickness="3")
+Deployment_Node(n0, "Node 0", "Type 0", $tags="x") {
+Container(c, "C", "Tech", "Descr")
+}
+Container(z, "Z")
+Rel(c, z, "Uses", "HTTPS")
+@enduml

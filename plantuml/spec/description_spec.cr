@@ -45,7 +45,9 @@ module DescriptionSpec
     c4-person-outline-hide c4-person-outline-lr c4-person-outline-first c4-person-outline-tiny c4-person-outline-tag
     c4-dep-min c4-dep-leaf c4-dep-nested c4-dep-untyped c4-dep-measure12 c4-dep-tagged c4-dep-tab
     c4-dep-left c4-dep-right c4-dep-lr c4-dep-leaf-left c4-dep-leaf-right c4-dep-mixed-breaks
-    c4-dep-props c4-dep-props-right c4-dep-props-3col c4-dep-props-center c4-dep-corpus-bigbankplc c4-dep-corpus-bigbankplc-details)
+    c4-dep-props c4-dep-props-right c4-dep-props-3col c4-dep-props-center c4-dep-corpus-bigbankplc c4-dep-corpus-bigbankplc-details
+    c4-dep-thick c4-desc-pipe c4-desc-pipe-eq
+    c4-desc-dots3 c4-desc-dots-x c4-desc-dots-more c4-desc-dots-second c4-desc-dots4-x c4-desc-dots5-x c4-desc-dots-x-dot)
 
   def self.source(name : String) : String
     File.read(DIR / "#{name}.puml")
@@ -332,6 +334,19 @@ describe "what a description diagram refuses by name (12 S11)" do
 
   it "refuses a diagram of one element, which 1.2026.8 lays out without dot" do
     DescriptionSpec.refusal(DescriptionSpec.c4("System(a, \"A\")")).should eq("not laid out yet: a description diagram of one element, which 1.2026.8 lays out without dot")
+  end
+
+  # burl-support's qd-g08 (2026-11-09): 31 dots, which 1.2026.8 reads as
+  # creole's `..` separator and draws as a rule. burl drew the dots.
+  it "refuses a description line of dots, which the jar reads as a separator" do
+    DescriptionSpec.refusal(DescriptionSpec.source("c4-desc-dots")).should eq(
+      "not laid out yet: a line that 1.2026.8 reads as a .. separator, in a description element (line 3)")
+  end
+
+  # `...x...` starts and ends `..`, so the jar reads it as `..title..` (burl-support).
+  it "refuses ...x..., which the jar reads as a titled separator" do
+    DescriptionSpec.refusal(DescriptionSpec.source("c4-desc-dots-wrapped")).should eq(
+      "not laid out yet: a line that 1.2026.8 reads as a .. separator, in a description element (line 3)")
   end
 
   it "refuses a skinparam it does not know" do

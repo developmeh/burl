@@ -39,9 +39,10 @@ module PlantUML::Description
     # transparent), the stereotypes' `size`, its `dash`, its `corner`
     # radius (nil for square; with no `RoundCorner`, `DEFAULT_CORNER`, as
     # on a plain `Boundary`), and whether `FontStyle normal` reaches it
-    # (`plain`).
+    # (`plain`), and its frame's `width`: 1, or a `BorderThickness` (a
+    # tag's `$borderThickness`; burl-support's t-thick, 2026-11-09).
     record GroupPaint, border : String, font : String, stereo_font : String?, fill : String, size : Float64,
-      dash : Array(Float64)?, corner : Float64?, plain : Bool
+      dash : Array(Float64)?, corner : Float64?, plain : Bool, width : Float64 = BOUNDARY_BORDER
 
     # A group's paints. C4 writes, for each boundary kind, `BackgroundColor
     # transparent`, `BorderStyle dashed` and no `RoundCorner` other than 0;
@@ -72,7 +73,8 @@ module PlantUML::Description
       stereo_font = sfont.value.strip.downcase == "transparent" ? nil : Render::Colour.parse(sfont.value, "skinparam #{sfont.key}", sfont.line_number)
       GroupPaint.new(Render::Colour.parse(border.value, "skinparam #{border.key}", border.line_number),
         Render::Colour.parse(font.value, "skinparam #{font.key}", font.line_number), stereo_font, fill,
-        number(size), dash, first("rectangleroundcorner", stereos) ? nil : DEFAULT_CORNER, plain?(stereos))
+        number(size), dash, first("rectangleroundcorner", stereos) ? nil : DEFAULT_CORNER, plain?(stereos),
+        first("rectangleborderthickness", stereos).try { |thick| number(thick) } || BOUNDARY_BORDER)
     end
   end
 

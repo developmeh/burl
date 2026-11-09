@@ -587,7 +587,8 @@ and `EntityImageDescription`.
   `BackgroundColor` (#FFFFFF, or a tag's), where a boundary's
   `transparent` draws `fill="none"`. A boundary given a colour
   (`UpdateBoundaryStyle($bgColor=…)`, b6) is filled too. Its border is
-  `#A2A2A2`, solid and 1 wide, with square corners (`RoundCorner 0`).
+  `#A2A2A2`, solid and 1 wide, with square corners (`RoundCorner 0`). A
+  tag's `$borderThickness` widens it (t-thick: 3).
   Its stereotype lines are drawn in `StereotypeFontColor`, each centered
   on the frame from 2 below its top, where a boundary's are measured and
   left undrawn. And `FontStyle normal` reaches it.
@@ -652,7 +653,17 @@ measured where the lines are wider than the table (bigbankplc-details'
 `dn` and `bb2`). A table wider than an aligned block is refused, as are
 a table with no line above it, a line after it, one in a bold title, and
 one in an element's label (README-22, TestProperty), where the jar's
-cell sizes are unmeasured.
+cell sizes are unmeasured. Only a line that is a row, `|` at both ends,
+is refused there: `|x` and `|=` as a description are text, and draw
+(x15D, x69D).
+
+A line of a description, a title or a link's label that starts and ends
+`..` and is 4 or more long is refused by name: 1.2026.8 reads it as
+creole's `..title..` separator and draws a rule (burl-support's qd-g08, 31
+dots; `.....`, `...x...`, `....x....`). Before 2026-11-09 burl drew the
+dots. `...`, `..x`, `...and more`, `....x`, `.....x` and `..x.` are text
+and are drawn, as is a line with a `<size>` in front (25 dot lines
+measured on the jar by burl-support; c4-desc-dots*).
 
 ## Oracle transcripts
 
