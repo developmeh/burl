@@ -1,0 +1,7 @@
+@startuml
+!include <C4/C4_Container>
+AddRelTag("t", $textColor="red", $lineColor="blue")
+Container(a, "A")
+Container(b, "B")
+Rel(a, b, "Uses", "https", $tags="t")
+@enduml

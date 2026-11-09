@@ -5,9 +5,9 @@ module PlantUML::Description
   # block, each line centered on the box, the box the block plus `PAD` on
   # every side.
   #
-  # - The stereotype is one `«stereo»` line in italic at `StereotypeFontSize`,
-  #   counted 2 wider than its text (it alone sets the width of `System(a,
-  #   "A")`: 47.892 of text in a box 69.892 wide).
+  # - Each stereotype is one `«stereo»` line in italic at
+  #   `StereotypeFontSize`, counted 2 wider than its text (it alone sets the
+  #   width of `System(a, "A")`: 47.892 of text in a box 69.892 wide).
   # - The label is split on its written `\n`s. An empty line is one blank at
   #   the font size; a `<$sprite>` line is the sprite alone; every other
   #   line is creole, `==` headings included, cut into words and spaces and
@@ -44,6 +44,11 @@ module PlantUML::Description
     getter height : Float64
     getter block : Float64
 
+    # How many of `lines` are stereotype lines, drawn first.
+    def stereotype_lines : Int32
+      @lines.count(&.stereotype)
+    end
+
     def initialize(@entity, @lines, @m : Render::TextMeasure)
       @block = @lines.max_of { |l| l.width + 2 * l.room }
       left, right, top, bottom = MARGINS[@entity.shape]
@@ -57,9 +62,13 @@ module PlantUML::Description
       lines = [] of Line
       check_separators(e.label, PLACE, e.line_number)
       unless hide
-        stereo = "«#{e.stereotype}»"
-        lines << Line.new([Render::Creole::Piece.new(stereo, italic: true, size: style.stereotype_size)],
-          m.width(stereo, style.stereotype_size, italic: true), STEREO_ROOM, true)
+        # One line per stereotype: the tags `$tags` writes, then the kind
+        # (`«t»`, then `«container»`; 12 S19).
+        e.stereotypes.each do |s|
+          stereo = "«#{s}»"
+          lines << Line.new([Render::Creole::Piece.new(stereo, italic: true, size: style.stereotype_size)],
+            m.width(stereo, style.stereotype_size, italic: true), STEREO_ROOM, true)
+        end
       end
       e.label.split("\\n").each do |l|
         if l.empty?

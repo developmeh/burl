@@ -1,0 +1,8 @@
+@startuml
+!include <C4/C4_Container>
+AddElementTag("t", $bgColor="#335DA5", $shape=EightSidedShape(), $legendText="be\neight")
+Container(a, "A", $tags="t")
+Container(b, "B")
+Rel(a, b, "Uses")
+SHOW_LEGEND()
+@enduml

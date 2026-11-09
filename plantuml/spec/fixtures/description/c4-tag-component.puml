@@ -1,0 +1,7 @@
+@startuml
+!include <C4/C4_Component>
+AddElementTag("t", $bgColor="#ff0000", $shape=EightSidedShape())
+Component(a, "A", "Java", $tags="t")
+Component_Ext(b, "B")
+Rel(a, b, "Uses", $tags="t")
+@enduml

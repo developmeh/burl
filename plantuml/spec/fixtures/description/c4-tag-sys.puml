@@ -1,0 +1,7 @@
+@startuml
+!include <C4/C4_Container>
+AddElementTag("t", $bgColor="#ff0000")
+System(a, "A", "d", $tags="t")
+System_Ext(b, "B", $tags="t")
+Rel(a, b, "Uses")
+@enduml

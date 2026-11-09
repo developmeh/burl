@@ -1,0 +1,7 @@
+@startuml
+!include <C4/C4_Container>
+AddRelTag("a&b", $lineColor="red")
+Container(a, "A")
+Container(b, "B")
+Rel(a, b, "Uses", $tags="a&b")
+@enduml
