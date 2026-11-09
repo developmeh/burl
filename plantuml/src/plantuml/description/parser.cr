@@ -5,8 +5,15 @@ module PlantUML::Description
   # top level.
   # `shape` is its keyword: `rectangle`, `database` (C4's `*Db`) or `queue`
   # (C4's `*Queue`; 12 S17).
+  # `tags` are the stereotypes C4's `$tags` writes ahead of the kind,
+  # `<<t1>><<t2>><<container>>`, in source order (12 S19).
   record Entity, alias : String, label : String, stereotype : String, line_number : Int32, group : String? = nil,
-    shape : String = "rectangle"
+    shape : String = "rectangle", tags : Array(String) = [] of String do
+    # Every stereotype, tags first, as 1.2026.8 draws and looks them up.
+    def stereotypes : Array(String)
+      tags + [stereotype]
+    end
+  end
 
   # A boundary, as `rectangle "<label>" <<kind>><<boundary>> as <alias> {`
   # opens it and `}` closes it (12 G5): a dot cluster. `parent` is the
@@ -20,8 +27,11 @@ module PlantUML::Description
   # word (`UP`, `DOWN`, `LEFT`, `RIGHT`) or nil, `head_to` and `head_from`
   # its `>>` and `<<`, and `hidden` a `[hidden]` link, which C4's `Lay_*`
   # write and which has no label.
+  # `tags` are the stereotypes `$tags` writes after its far end, `a -->> b
+  # <<t>> : x` (12 S19).
   record Link, from : String, to : String, label : String, line_number : Int32,
-    length : Int32 = 2, direction : String? = nil, head_to : Bool = true, head_from : Bool = false, hidden : Bool = false
+    length : Int32 = 2, direction : String? = nil, head_to : Bool = true, head_from : Bool = false, hidden : Bool = false,
+    tags : Array(String) = [] of String
 
   # A description diagram: the elements the shared frame, preprocessor and
   # skinparam reading produced (its `Diagram`), and its entities and links
@@ -52,17 +62,33 @@ module PlantUML::Description
     # The C4 stereotypes this subset draws: what `Person`, `System` and
     # their `_Ext` kinds write (12 T1, T5).
     STEREOTYPES = %w(person system external_person external_system container external_container component external_component)
-    ENTITY      = /\A(rectangle|database|queue)#{WS}+"([^"]*)"#{WS}+<<([^<>]*)>>#{WS}+as#{WS}+([\p{L}\p{N}_]+)\z/i
+    # A boundary's stereotype as C4 writes it on an element, `<<boundary>>` or
+    # `AddBoundaryTag`'s `<<t_boundary>>`, unmeasured there. A tag that merely
+    # contains the word (`myboundary`) is an ordinary tag, drawn EQ.
+    BOUNDARY_TAG = /(?:\A|_)boundary\z/i
+    # `<<&>>` alone: 1.2026.8 reads it as every stereotype. A key under it
+    # paints every element, tagged or not, and `arrow<<&>>` styles a link
+    # tagged `&` (burl-support's a6, a8, n01; 12 S19). Refused rather than
+    # drawn: what else the wildcard matches is unmeasured.
+    WILDCARD = "a stereotype <<&>>, which 1.2026.8 reads as every stereotype,"
+    # An element, its stereotypes stacked as `$tags` writes them: the tags,
+    # then the kind, which is the last (12 S19).
+    ENTITY = /\A(rectangle|database|queue)#{WS}+"([^"]*)"#{WS}+((?:<<[^<>]*>>#{WS}*)+?)#{WS}*as#{WS}+([\p{L}\p{N}_]+)\z/i
     # A link, as C4's `Rel`, `Rel_U/D/L/R`, `Rel_Back`, `BiRel`, the
     # `_Neighbor` kinds and `Lay_*` write it: `a -->> b : x`, `a -UP->> b : x`,
     # `a ->> b : x`, `a <<-- b : x`, `a <<-->> b : x`, `a -[hidden]RIGHT- b`.
-    LINK = /\A([\p{L}\p{N}_]+)#{WS}+(<<)?-(\[hidden\])?(UP|DOWN|LEFT|RIGHT)?(-*)(>>)?#{WS}+([\p{L}\p{N}_]+)(?:#{WS}*:#{WS}*(.*))?\z/
+    # `$tags` on a `Rel` write its stereotypes after the far end, `a -->> b
+    # <<t>> : x`.
+    LINK = /\A([\p{L}\p{N}_]+)#{WS}+(<<)?-(\[hidden\])?(UP|DOWN|LEFT|RIGHT)?(-*)(>>)?#{WS}+([\p{L}\p{N}_]+)((?:#{WS}*<<[^<>]*>>)*)(?:#{WS}*:#{WS}*(.*))?\z/
     # A line shaped like a link whose arrow this subset does not draw: named
     # by its arrow, as `a -DOWN->> b` (`Rel_D`) and `a -[hidden]RIGHT- b`
     # (`Lay_R`) are. The arrow starts and ends with `-`, `.`, `=`, `<` or
     # `>`, so a quoted label never reads as one.
     LINKISH = /\A[\p{L}\p{N}_]+#{WS}+([-.=<>][^ \t"$\\]*[-.=<>])#{WS}+[\p{L}\p{N}_]+/
-    # A rectangle with more than one stereotype, as `$tags` writes it.
+    # An element with a `[[url]]` after its alias, as C4's `$link` writes
+    # it (README-06), refused by that name.
+    ELEMENT_LINK = /\A(?:rectangle|database|queue)#{WS}+"[^"]*"#{WS}+(?:<<[^<>]*>>#{WS}*)+as#{WS}+[\p{L}\p{N}_]+#{WS}*\[\[/i
+    # Any other element line with stereotypes, named by them.
     STEREOS = /\A(?:rectangle|database|queue)#{WS}+"[^"]*"#{WS}+((?:<<[^<>]*>>#{WS}*)+)as#{WS}/i
     # The layout directions C4's `LAYOUT_*` write, refused by name.
     DIRECTION       = /\A(?:left#{WS}+to#{WS}+right|top#{WS}+to#{WS}+bottom)#{WS}+direction\z/i
@@ -125,6 +151,8 @@ module PlantUML::Description
         link(m, raw, number)
       when m = LINKISH.match(text)
         gap(number, raw, "a link written #{m[1]}")
+      when ELEMENT_LINK.matches?(text)
+        gap(number, raw, "a [[link]] on an element, as C4's $link writes it,")
       when m = STEREOS.match(text)
         gap(number, raw, "rectangle #{m[1].strip.split(/#{WS}+/).join(' ')}")
       when TITLE_OR_LEGEND.matches?(text) && (after = frame_line(text, raw, number, lines, index))
@@ -150,10 +178,15 @@ module PlantUML::Description
     end
 
     private def entity(m, raw, number)
-      shape, label, stereo, name = m[1].downcase, m[2], m[3].strip, m[4]
-      return gap(number, raw, "#{shape} <<#{stereo}>>") unless STEREOTYPES.includes?(stereo)
+      shape, label, name = m[1].downcase, m[2], m[4]
+      stereos = m[3].scan(/<<([^<>]*)>>/).map(&.[1].strip)
+      stereo = stereos.last
+      unless STEREOTYPES.includes?(stereo) && stereos[0...-1].none? { |t| t.empty? || STEREOTYPES.includes?(t) || BOUNDARY_TAG.matches?(t) }
+        return gap(number, raw, "#{shape} #{stereos.map { |s| "<<#{s}>>" }.join}")
+      end
+      return gap(number, raw, WILDCARD) if stereos.includes?("&")
       return gap(number, raw, "a second rectangle #{name}") if taken?(name)
-      @entities << Entity.new(name, label, stereo, number, @open.last?, shape)
+      @entities << Entity.new(name, label, stereo, number, @open.last?, shape, stereos[0...-1])
     end
 
     # A boundary opens a group the lines up to its `}` are declared in. A
@@ -176,13 +209,14 @@ module PlantUML::Description
     end
 
     private def link(m, raw, number)
-      from, to, label = m[1], m[7], m[8]?
+      from, to, label = m[1], m[7], m[9]?
+      tags = m[8].scan(/<<([^<>]*)>>/).map(&.[1].strip)
       head_from, hidden, direction, length, head_to = !m[2]?.nil?, !m[3]?.nil?, m[4]?, 1 + m[5].size, !m[6]?.nil?
       arrow = "#{m[2]?}-#{m[3]?}#{m[4]?}#{m[5]?}#{m[6]?}"
       # What C4 writes: a hidden link has no head and no label, every other
       # one has a head and a label (`$getRel`, `Lay_*`).
       if hidden
-        return gap(number, raw, "a link written #{arrow}") if head_from || head_to || label
+        return gap(number, raw, "a link written #{arrow}") if head_from || head_to || label || !tags.empty?
       else
         return gap(number, raw, "a link written #{arrow}") unless (head_from || head_to) && label
       end
@@ -191,7 +225,9 @@ module PlantUML::Description
         return gap(number, raw, "a link to an undeclared #{a}") unless @entities.any?(&.alias.==(a))
       end
       return gap(number, raw, "a link from #{from} to itself") if from == to
-      @links << Link.new(from, to, label || "", number, length, direction, head_to, head_from, hidden)
+      return gap(number, raw, "a link's empty stereotype <<>>") if tags.any?(&.empty?)
+      return gap(number, raw, WILDCARD) if tags.includes?("&")
+      @links << Link.new(from, to, label || "", number, length, direction, head_to, head_from, hidden, tags)
     end
   end
 

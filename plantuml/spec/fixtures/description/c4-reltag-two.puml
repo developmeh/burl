@@ -1,0 +1,8 @@
+@startuml
+!include <C4/C4_Container>
+AddRelTag("x", $lineColor="red")
+AddRelTag("y", $lineColor="blue", $lineStyle=DashedLine())
+Container(a, "A")
+Container(b, "B")
+Rel(a, b, "Uses", $tags="x+y")
+@enduml

@@ -1,0 +1,7 @@
+@startuml
+!include <C4/C4_Container>
+AddRelTag("t", $textColor=$ARROW_FONT_COLOR, $lineColor=$ARROW_COLOR, $lineStyle=DottedLine())
+Container(a, "A")
+Container(b, "B")
+Rel_Neighbor(a, b, "Uses", "x", $tags="t")
+@enduml

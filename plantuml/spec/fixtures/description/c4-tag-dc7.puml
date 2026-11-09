@@ -1,0 +1,9 @@
+@startuml
+!include <C4/C4_Container>
+skinparam rectangle<<t>> {
+DiagonalCorner 7
+}
+Container(a, "A", $tags="t")
+Container(b, "B")
+Rel(a, b, "Uses")
+@enduml

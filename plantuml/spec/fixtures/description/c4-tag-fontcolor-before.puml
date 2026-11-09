@@ -1,0 +1,8 @@
+@startuml
+!include <C4/C4_Context>
+skinparam rectangle<<system>>FontColor #FF0000
+skinparam rectangle<<system>>StereotypeFontColor #00FF00
+Person(a, "A")
+System(b, "B")
+Rel(a, b, "x")
+@enduml

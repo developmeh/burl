@@ -1,0 +1,8 @@
+@startuml
+!include <C4/C4_Container>
+AddRelTag("t", $lineColor="red")
+Container(a, "A")
+Container(b, "B")
+Rel(a, b, "Uses", $tags="t")
+HIDE_STEREOTYPE()
+@enduml

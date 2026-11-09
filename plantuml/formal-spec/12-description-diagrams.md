@@ -408,9 +408,89 @@ fill `#85BBF0` and border `#78A8D8` for a component, `#CCCCCC` and
 `#BFBFBF` for an external one; the stereotype line reads `«component»` or
 `«external_component»`. Measured on the jar, 2026-11-08, on 10 sources, one of them
 C4-PlantUML's core-page sample; the `.dot` text, the page and the draw
-order are equal to each capture. A `$link` (`[[…]]` in the label), a
-`$tags` stereotype and a diagram of one component with no link are
-refused by name, as for a Container.
+order are equal to each capture. A `$link` (`[[…]]` in the label) and a
+diagram of one component with no link are refused by name, as for a
+Container. A `$tags` stereotype on a component is drawn as S19 says, as
+on a container (`c4-tag-component`, added by lane-c4dtags when it landed
+after this section; it was refused when this was written).
+
+**S19. `$tags`, `AddElementTag` and `AddRelTag`** (T20). Measured on the
+jar, 2026-11-08; the Java was not read.
+
+- **What C4 writes.** An element's `$tags="t1+t2"` stacks its stereotypes
+  ahead of the kind, `rectangle "…" <<t1>><<t2>><<container>> as a`, and a
+  `Rel`'s writes them after its far end, `a -->> b <<t1>><<t2>> : …`.
+  `AddElementTag` writes one `skinparam rectangle<<t>> { … }` block per
+  kind it styles, with `BackgroundColor`, `FontColor`,
+  `StereotypeFontColor`, `BorderColor`, `RoundCorner` and `DiagonalCorner`
+  (its `$shape`), `BorderStyle` and `BorderThickness`. `AddRelTag` writes
+  `skinparam arrow<<t>> { Color c;text:C;line.dashed }` and `thickness N`.
+- **An element draws one stereotype line per stereotype**, tags first in
+  source order, then the kind: `«x»`, `«y»`, `«container»`. Each line is
+  measured as S4's one line is, and the `.dot` sizes follow. A tag nothing
+  styles still draws its line. `hide stereotype` hides all of them.
+- **Each paint key is the last write qualified by the first stereotype
+  that has one**, else the unqualified one. `<<x>><<y>>` takes `<<x>>`'s
+  fill and `<<y>><<x>>` `<<y>>`'s. A tag that sets only the fill keeps
+  the kind's border, which is LayoutOptions-06's `backend_api`: the fill
+  `#335DA5` from `<<backendContainer>>` and the border `#3C7FC0` from
+  `<<container>>`. Every stereotype line takes the one `StereotypeFontColor`.
+- **A stereotype with a `&` in it, and more besides, matches no key**, on
+  an element and on a link alike, and is still drawn (`«a&b»`). `a&b`,
+  `a&`, `&a` and `container&a` all match nothing. README-18's
+  `<<v1.0&v1.1>><<v1.0>><<v1.1>>` takes `<<v1.0>>`'s border. A `.` in a
+  tag matches, as S6's labels do.
+- **`<<&>>` alone is a wildcard.** `AddElementTag("&", $bgColor="#ff0000")`
+  fills every rectangle red, untagged ones too, and `AddRelTag("&")`
+  styles a link tagged `&`. An element tagged `y` takes `<<y>>`'s fill
+  over the wildcard's, and an untagged one takes the wildcard's
+  (burl-support's break pass on 5cc7b5de: n01, a6, a8). What else it
+  matches is unmeasured, so a key qualified `<<&>>` and a tag `&` are
+  refused by name. This entry corrects 5cc7b5de's version of this section, which
+  read `&` alone as matching nothing and drew the default on those pages.
+- **A tag is compared stripped.** `AddElementTag(" x")` writes
+  `rectangle<< x>>` and `$tags=" x"` writes `<< x>>`. The line is drawn
+  `«x»`, and the key's paints apply (n28, n29). The same is true of a
+  link's tag.
+- **A tag that contains the word `boundary`** (`myboundary`) is an
+  ordinary tag. Only `<<boundary>>` and the `<<…_boundary>>` that
+  `AddBoundaryTag` writes are refused on an element.
+- **Corners and borders.** `RoundCorner N` draws corners of radius N / 2
+  (`RoundedBoxShape`'s 25 is `rx="12.5"`; 5, 7, 10 and 40 measured).
+  `DiagonalCorner N` draws an octagon path whose corners are cut N along
+  both sides, from the top edge's left end clockwise (`EightSidedShape`'s
+  18; 5, 7, 10 and 40 measured). The octagon's extent is its points, as a
+  queue's is (S17), so its top is at 6 where a rectangle's is at 7. C4
+  writes `DiagonalCorner` for the rectangle only: a database with
+  `EightSidedShape` draws a database. `BorderStyle dashed` dashes the
+  border 7,7, and `BorderThickness N` makes it N wide.
+- **A link's tag** is `arrow<<t>>Color`, read as a sequence message's tag
+  is (07 T146): each part from the first tag that sets it. The colour
+  strokes the path and fills and strokes the head, `text:` colours the
+  label, and `line.dashed` and `line.dotted` dash the path 7,7 and 1,3,
+  never the head. A link's stereotype draws no text, hidden or not.
+- **`line.bold` and `thickness` widen the head too.** `line.bold` makes the
+  path and the head 2 wide, and `thickness N` both N. A sequence
+  message's head stays 1 wide under `line.bold` (07 T146). The two
+  diagrams draw a tagged arrow differently, and neither one is the
+  other's bug; keep both.
+
+Refused by name: a tag's `Shadowing` (it draws a filter), a boundary's tag
+(`AddBoundaryTag`'s `<<t_boundary>>`, which draws its stereotype lines in
+its colour and fills the frame), a `[[url]]` after an element's alias
+(C4's `$link`), a round and a diagonal corner together, a `BorderStyle`
+other than `dashed`, `line.bold` and a `thickness` on one link, a kind
+written as a tag, an empty `<<>>` on a link, `<<&>>` (above), and a
+stereotype's own `StereotypeFontSize` that differs from the
+rectangle's. 1.2026.8 draws the stereotype lines at that size and grows
+the box (burl-support's s1, s2); this measures every element at one
+size, and drawing it is on plan 1277's Backlog. Also refused: a
+qualified `FontColor` written after the `StereotypeFontColor` that would
+colour an element's stereotype lines, in a different colour. 1.2026.8
+draws the lines in that FontColor (burl-support-3's q01, q02, which
+master drew wrong, and q06 with a tag). Written the other way round, or
+unqualified, it does not, and both are drawn EQ (q04, `c4-tag-fontcolor-before`;
+q05). C4 writes both keys in one block in one colour, which is not refused.
 
 ## Oracle transcripts
 
@@ -717,6 +797,41 @@ the same as for Container (`c4-comp-rel-dirs`, `-legend`, `-descr`); and
 C4-PlantUML's own `C4_Component-bigbankplc` draws (`c4-comp-bank`). burl
 draws the 10 sources EQ, the `.dot` text equal to each capture.
 
+### T20. Tags (`c4-tag-*`, `c4-reltag-*`)
+
+`AddElementTag("t", $bgColor="#ff0000")`, `Container(a, "A", "j", "d",
+$tags="t")`, `Container(b, "B")`, `Rel(a, b, "Uses")` (`c4-tag-bg`)
+expands to `rectangle "== A
+//<size:12>[j]</size>//
+
+d" <<t>><<container>> as a`.
+The jar draws the box `#F00` with the container's border `#3C7FC0`, then
+`«t»` at x 41.382 and `«container»` at 18, both italic 12 `#FFF`. The
+box is 128.96 high where an untagged one is 112.616: one 16.344 line more.
+`c4-tag-two-ab` and `-two-ba` swap the order of two tags that both set
+the fill, and the fill follows the first. `c4-tag-two-mix` has `<<x>>`
+set the fill and `<<y>>` the font and a fill of its own, and draws
+`<<x>>`'s fill with `<<y>>`'s font. `c4-tag-8` is
+`M25,6 L73.196,6 L91.196,24 L91.196,116.96 L73.196,134.96 L25,134.96 L7,116.96 L7,24 L25,6`.
+`c4-reltag-bold` draws its path and its head `stroke-width:2`.
+`c4-reltag-two` (`<<x>>` red, `<<y>>` blue and dashed) draws red and
+dashed. `c4-tag-amp`, `-amp2` and `c4-reltag-amp` draw `«a&b»` and none
+of its paints. Of the 8 corpus sources whose first refusal was a tag,
+LayoutOptions-06 and -07, TestLegendDetailsNone, -Normal and -Small, and
+README-18 draw EQ. TestSystemPersonSupportType goes on to "no link", and
+README-06 is refused by its `$link`. Of 50 probes, burl draws 48 EQ, each in the jar's draw order and with the
+`.dot` text equal to each capture; the other two, a tag's `Shadowing` and a boundary's tag, are refused by name (S19).
+burl-support's break pass on 5cc7b5de (233 probes) and burl-support-3's
+FontColor probes found 4 wrong pages: `<<&>>` as a wildcard (n01, a6,
+a8), and a tag with a space at either end (n28, n29). It also found one
+over-refusal (`myboundary`), and two shapes that master drew wrong too,
+a qualified `StereotypeFontSize` (s1, s2) and a late qualified
+`FontColor` (q01, q02). After the fix: 209 of the 233 EQ, each in the
+jar's order with its `.dot` equal to the capture, and 24 refused by
+name; q04 and q05 EQ, and q01, q02 and q06 refused.
+`c4-tag-space-lead`, `-space-trail`, `-boundaryish` and
+`-fontcolor-before` are those cases' fixtures.
+
 ## Where burl differs
 
 | what | 1.2026.8 | burl | why |
@@ -736,4 +851,4 @@ draws the 10 sources EQ, the `.dot` text equal to each capture.
 - **Where 1.2026.8 breaks a line of CJK** under `wrapWidth` (S11).
   Reading `Neutron.isCjkOrJapanese` and the fill that uses it would settle
   it.
-- **`$tags`, and every other C4 element:** plan 1277's slice 4.
+- **Every other C4 element:** plan 1277's slice 4. `$tags` is S19.

@@ -1,0 +1,7 @@
+@startuml
+!include <C4/C4_Container>
+AddRelTag("t", $lineColor="red", $lineStyle=DashedLine())
+Container(a, "A")
+Container(b, "B")
+Rel_Back(a, b, "Uses", $tags="t")
+@enduml

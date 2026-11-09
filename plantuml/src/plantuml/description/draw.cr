@@ -7,10 +7,12 @@ module PlantUML::Description
   class Style
     ELEMENTS = %w(actor database queue participant person sequencebox package rectangle)
     PROPS    = %w(backgroundcolor bordercolor borderstyle fontcolor stereotypefontcolor stereotypefontsize
-      roundcorner diagonalcorner fontstyle style)
+      roundcorner diagonalcorner fontstyle style borderthickness)
     ROOT = %w(arrowcolor arrowfontcolor arrowfontsize defaulttextalignment legendbackgroundcolor legendbordercolor
       legendfontcolor maxmessagesize wrapwidth)
-    KNOWN = /\A(?:(?:#{ELEMENTS.join('|')})(?:#{PROPS.join('|')})|#{ROOT.join('|')})(?:<<[^<>]*>>)?\z/
+    # `arrowthickness` only under a tag: C4's `AddRelTag($lineThickness=…)`
+    # writes `arrow<<t>> { thickness N }` (12 S19).
+    KNOWN = /\A(?:(?:(?:#{ELEMENTS.join('|')})(?:#{PROPS.join('|')})|#{ROOT.join('|')})(?:<<[^<>]*>>)?|arrowthickness<<[^<>]*>>)\z/
 
     # A rectangle's border width, which C4 does not set: 1.2026.8's
     # default for a description rectangle (12 T1).
@@ -25,6 +27,11 @@ module PlantUML::Description
     def initialize(@d : Diagram)
       skinparams.each do |el|
         raise Render::Refused.new("skinparam #{el.key} in a description diagram", el.line_number) unless KNOWN.matches?(el.normalized_key)
+        # `<<&>>` alone qualifies every stereotype to 1.2026.8, the untagged
+        # ones too (burl-support's a6, a8; `Parser::WILDCARD`).
+        if el.normalized_key =~ /<<\s*&\s*>>\z/
+          raise Render::Refused.new("skinparam #{el.key}, whose <<&>> 1.2026.8 reads as every stereotype", el.line_number)
+        end
       end
       if (a = last("defaulttextalignment")) && a.value.strip.downcase != "center"
         raise Render::Refused.new("skinparam defaultTextAlignment #{a.value.strip} in a description diagram", a.line_number)
@@ -76,17 +83,111 @@ module PlantUML::Description
     # `element` is the entity's shape, whose skinparams C4 writes as it
     # writes a rectangle's (`database<<container>>`, `queue<<system>>`).
     def rectangle(stereo : String, at : Int32, element : String = "rectangle") : {String, String, String, String, Float64?}
-      {"roundcorner", "diagonalcorner"}.each do |k|
-        if (el = last("#{element}#{k}", stereo)) && el.value.strip != "0"
-          raise Render::Refused.new("skinparam #{el.key} #{el.value.strip}", el.line_number)
-        end
+      p = paint([stereo], element)
+      if p.diagonal || p.dash || p.width != BORDER
+        raise Render::Refused.new("a diagonal corner, a border style or a border thickness on a drawn #{element}", at)
       end
-      corner = last("#{element}roundcorner", stereo) ? nil : DEFAULT_CORNER
-      {"borderstyle", "fontstyle"}.each do |k|
-        last("#{element}#{k}", stereo).try { |el| raise Render::Refused.new("skinparam #{el.key} on a drawn #{element}", el.line_number) }
+      {p.fill, p.border, p.font, p.stereo_font, p.corner}
+    end
+
+    # An element's paints (12 S6, S19): `fill`, `border`, its label's
+    # `font`, its stereotype lines' `stereo_font`, its `corner` radius (nil
+    # for square), its `diagonal` cut (an octagon, C4's `EightSidedShape`),
+    # its border's `dash` and `width`.
+    record Paint, fill : String, border : String, font : String, stereo_font : String, corner : Float64?,
+      diagonal : Float64?, dash : Array(Float64)?, width : Float64
+
+    # The paints of an element whose stereotypes are `stereos`, the tags
+    # `$tags` writes and then the kind. Each key is the last write qualified
+    # by the first stereotype that has one, else the unqualified one
+    # (measured 2026-11-08: `<<x>><<y>>` takes `<<x>>`'s fill, and the
+    # kind's border when no tag sets one). `RoundCorner N` draws corners of
+    # radius N / 2, `DiagonalCorner N` cuts each corner N along both sides,
+    # and `BorderStyle dashed` dashes the border 7,7. A diagonal and a round
+    # corner together, a diagonal on a database or a queue, any other border
+    # style, and a font style are not drawn.
+    def paint(stereos : Array(String), element : String = "rectangle") : Paint
+      round = first("#{element}roundcorner", stereos).try { |el| corner_size(el) }
+      diagonal = first("#{element}diagonalcorner", stereos).try { |el| corner_size(el) }
+      if diagonal && diagonal > 0 && round && round > 0
+        raise Render::Refused.new("a round and a diagonal corner on one #{element}")
       end
-      {colour("#{element}backgroundcolor", stereo), colour("#{element}bordercolor", stereo),
-       colour("#{element}fontcolor", stereo), colour("#{element}stereotypefontcolor", stereo), corner}
+      if diagonal && diagonal > 0 && element != "rectangle"
+        raise Render::Refused.new("skinparam #{element}DiagonalCorner on a drawn #{element}")
+      end
+      corner = round.nil? ? DEFAULT_CORNER : (round > 0 ? round / 2 : nil)
+      first("#{element}fontstyle", stereos).try { |el| raise Render::Refused.new("skinparam #{el.key} on a drawn #{element}", el.line_number) }
+      # A stereotype's own StereotypeFontSize: 1.2026.8 draws the lines at it
+      # and grows the box (burl-support's s1, s2), and this measures every
+      # element's at the one size. Refused unless it is that size.
+      if (sfs = first("#{element}stereotypefontsize", stereos)) && Style.qualifier(sfs, "#{element}stereotypefontsize") &&
+         number(sfs) != @stereotype_size
+        raise Render::Refused.new("skinparam #{sfs.key} #{sfs.value.strip} on a drawn #{element}", sfs.line_number)
+      end
+      dash = nil
+      if el = first("#{element}borderstyle", stereos)
+        raise Render::Refused.new("skinparam #{el.key} #{el.value.strip} on a drawn #{element}", el.line_number) unless el.value.strip.downcase == "dashed"
+        dash = DASHED
+      end
+      width = first("#{element}borderthickness", stereos).try { |thick| number(thick) } || BORDER
+      late_font_colour(element, stereos)
+      Paint.new(first_colour("#{element}backgroundcolor", stereos), first_colour("#{element}bordercolor", stereos),
+        first_colour("#{element}fontcolor", stereos), first_colour("#{element}stereotypefontcolor", stereos),
+        corner, diagonal.try { |d| d > 0 ? d : nil }, dash, width)
+    end
+
+    # A qualified FontColor written after the StereotypeFontColor that draws
+    # the stereotype lines, in another colour: 1.2026.8 then draws the lines
+    # in the FontColor (burl-support-3's q01, q02 on master; q06 with a tag).
+    # With the StereotypeFontColor written last (q04), or an unqualified
+    # FontColor (q05), it does not, and this draws both. How the two
+    # combine across different stereotypes is unmeasured, so the case is
+    # refused rather than drawn. C4 writes both keys in one block with the
+    # same colour, which this leaves alone.
+    private def late_font_colour(element : String, stereos : Array(String)) : Nil
+      fc = first("#{element}fontcolor", stereos) || return
+      sfc = first("#{element}stereotypefontcolor", stereos) || return
+      return unless Style.qualifier(fc, "#{element}fontcolor")
+      ps = skinparams
+      return unless (ps.index(&.same?(fc)) || -1) > (ps.index(&.same?(sfc)) || -1)
+      return if Render::Colour.parse(fc.value, "skinparam #{fc.key}", fc.line_number) ==
+                  Render::Colour.parse(sfc.value, "skinparam #{sfc.key}", sfc.line_number)
+      raise Render::Refused.new("skinparam #{fc.key} #{fc.value.strip} after the stereotype's StereotypeFontColor, " \
+                                "which 1.2026.8 then draws the stereotype in", fc.line_number)
+    end
+
+    # A link's paints under its tags (12 S19): its path's and head's
+    # colour, its label's colour, its path's dash, and the width of both
+    # its path and its head. `arrow<<t>>Color` is read as a sequence
+    # message's tag is (`Render::ArrowTag`, 07 T146), each part from the
+    # first tag that sets it. Unlike a sequence message's head, which stays
+    # 1 wide (07 T146), a description link's head takes `line.bold`'s 2
+    # and `thickness`'s N, as its path does (r-bold, r-thick, 2026-11-08):
+    # the two diagrams draw a tagged arrow differently, and neither is the
+    # other's bug. `line.bold` and a `thickness` together are unmeasured.
+    record LinkPaint, colour : String, text : String, dash : Array(Float64)?, width : Float64
+
+    def link(l : Link) : LinkPaint
+      # A tag with a `&` matches no key (`first`).
+      tags = l.tags.reject(&.includes?('&'))
+      return LinkPaint.new(@arrow, @arrow_font, nil, 1.0) if tags.empty?
+      tag = Render::ArrowTag.for(@d, tags.map { |t| "<<#{t}>>" }.join, @d.elements.size)
+      thick = first("arrowthickness", tags).try { |el| el.normalized_key == "arrowthickness" ? nil : number(el) }
+      bold = tag.try(&.bold) || false
+      raise Render::Refused.new("a link's tag with both line.bold and a thickness", l.line_number) if bold && thick
+      LinkPaint.new(tag.try(&.colour) || @arrow, tag.try(&.text) || @arrow_font, tag.try(&.dash),
+        bold ? 2.0 : (thick || 1.0))
+    end
+
+    private def corner_size(el : Skinparam) : Float64
+      n = el.value.strip.to_f?
+      raise Render::Refused.new("skinparam #{el.key} #{el.value.strip}", el.line_number) unless n && n >= 0
+      n
+    end
+
+    private def first_colour(key : String, stereos : Array(String)) : String
+      el = first(key, stereos) || raise Render::Refused.new("a description diagram with no skinparam #{key}<<#{stereos.last}>>")
+      Render::Colour.parse(el.value, "skinparam #{el.key}", el.line_number)
     end
   end
 
@@ -351,7 +452,10 @@ module PlantUML::Description
       pl.nodes.each_with_index do |n, i|
         x, y = flip.call(placed.nodes[n.id])
         img = pl.images[i]
-        boxes << shape_extent(img.entity.shape, x, y, img.width, img.height)
+        # An octagon is a path, and its extent its points, as a queue's is
+        # (e-8: its top at 6 where a rectangle's is at 7).
+        shape = pl.style.paint(img.entity.stereotypes, img.entity.shape).diagonal ? "queue" : img.entity.shape
+        boxes << shape_extent(shape, x, y, img.width, img.height)
       end
       frames.each_with_index do |(x, y, w, fh), k|
         boxes << {x - 1, y - 1, x + w - 1, y + fh - 1}
@@ -473,10 +577,13 @@ module PlantUML::Description
         e = g.entities[i]
         image = pl.images[i]
         x, y = move.call(flip.call(placed.nodes[pl.nodes[i].id]))
-        fill, border, font, stereo_font, corner = pl.style.rectangle(e.stereotype, e.line_number, e.shape)
-        stroke = Render::DL::Stroke.new(border, Style::BORDER)
-        if e.shape == "rectangle"
-          items << Render::DL::Rect.new(x, y, image.width, image.height, Render::DL::Paint.new(fill: fill, stroke: stroke), corner, corner)
+        p = pl.style.paint(e.stereotypes, e.shape)
+        fill, font, stereo_font = p.fill, p.font, p.stereo_font
+        stroke = Render::DL::Stroke.new(p.border, p.width, p.dash)
+        if d = p.diagonal
+          items << Render::DL::Path.new(Shapes.octagon(x, y, image.width, image.height, d), Render::DL::Paint.new(fill: fill, stroke: stroke))
+        elsif e.shape == "rectangle"
+          items << Render::DL::Rect.new(x, y, image.width, image.height, Render::DL::Paint.new(fill: fill, stroke: stroke), p.corner, p.corner)
         else
           body, rim = Shapes.outline(e.shape, x, y, image.width, image.height)
           items << Render::DL::Path.new(body, Render::DL::Paint.new(fill: fill, stroke: stroke))
@@ -486,7 +593,7 @@ module PlantUML::Description
           if name = t.sprite
             items << Render::Sprite.prim(name, t.x, t.y, t.size, Render::DL::Colour.new(fill), Render::DL::Colour.new(font), t.scale)
           else
-            Render::Draw.text(items, t, fill: k == 0 && image.lines.first.stereotype ? stereo_font : font)
+            Render::Draw.text(items, t, fill: k < image.stereotype_lines ? stereo_font : font)
           end
         end
       end
@@ -521,11 +628,13 @@ module PlantUML::Description
           raise Render::Refused.new("a Graphviz path that is not cubic", l.line_number) unless c.size == 3
           segs << Render::DL::Segment.new('C', c.flat_map { |(x, y)| [x, y] })
         end
-        line = Render::DL::Stroke.new(style.arrow, 1.0)
+        lp = style.link(l)
+        line = Render::DL::Stroke.new(lp.colour, lp.width, lp.dash)
+        head_line = Render::DL::Stroke.new(lp.colour, lp.width)
         items << Render::DL::Path.new(segs, Render::DL::Paint.new(fill: "none", stroke: line))
-        drawn.each { |(tip, a, b)| items << Render::DL::Poly.new([tip, a, b, tip], Render::DL::Paint.new(fill: style.arrow, stroke: line)) }
+        drawn.each { |(tip, a, b)| items << Render::DL::Poly.new([tip, a, b, tip], Render::DL::Paint.new(fill: lp.colour, stroke: head_line)) }
         lx, ly = move.call(label_at[j])
-        pl.labels[j].try &.runs(lx, ly).each { |t| Render::Draw.text(items, t, fill: style.arrow_font) }
+        pl.labels[j].try &.runs(lx, ly).each { |t| Render::Draw.text(items, t, fill: lp.text) }
       end
     end
 

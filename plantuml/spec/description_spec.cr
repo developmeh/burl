@@ -27,7 +27,13 @@ module DescriptionSpec
     c4-hide-stereo c4-hide-stereo-boundary c4-hide-stereo-ext c4-title c4-title-stereo c4-title-legend-boundary c4-title-wide c4-title-two-lines c4-legend-layout c4-legend-show c4-legend-show-boundary
     c4-hide-stereo-boundary-top c4-legend-right-narrow c4-legend-top c4-legend-top-title
     c4-db c4-queue c4-db-system c4-queue-system c4-db-queue-ext c4-db-first c4-db-right c4-queue-left c4-db-queue-boundary c4-db-queue-legend c4-db-skin
-    c4-comp-min c4-comp-db c4-comp-queue c4-comp-db-queue-ext c4-comp-boundary c4-comp-rel-dirs c4-comp-legend c4-comp-descr c4-comp-base-database c4-comp-bank)
+    c4-comp-min c4-comp-db c4-comp-queue c4-comp-db-queue-ext c4-comp-boundary c4-comp-rel-dirs c4-comp-legend c4-comp-descr c4-comp-base-database c4-comp-bank
+    c4-tag-bg c4-tag-all c4-tag-two-ab c4-tag-two-ba c4-tag-two-mix c4-tag-none c4-tag-hide c4-tag-8 c4-tag-round
+    c4-tag-db c4-tag-queue c4-tag-db8 c4-tag-person c4-tag-sys c4-tag-bstyle c4-tag-bthick c4-tag-amp c4-tag-amp2 c4-tag-8-legend
+    c4-reltag-color c4-reltag-dash c4-reltag-dot c4-reltag-bold c4-reltag-thick c4-reltag-two c4-reltag-back c4-reltag-birel
+    c4-reltag-neigh c4-reltag-amp c4-reltag-none c4-reltag-hide
+    c4-tag-rc5sys c4-tag-rc7 c4-tag-dc40 c4-tag-dc7 c4-tag-sfont c4-tag-space-lead c4-tag-space-trail c4-tag-boundaryish c4-tag-fontcolor-before c4-tag-component
+    c4-tag-corpus-layoutoptions-06 c4-tag-corpus-readme-18)
 
   def self.source(name : String) : String
     File.read(DIR / "#{name}.puml")
@@ -67,7 +73,10 @@ module DescriptionSpec
       fill = style[/fill:([^;]+)/, 1]? || n["fill"]?
       stroke = style[/stroke:([^;]+)/, 1]? || n["stroke"]?
       width = style[/stroke-width:([^;]+)/, 1]?
-      "#{n.name} f=#{hex.call(fill)} s=#{hex.call(stroke)} sw=#{width} w=#{n["font-weight"]?} i=#{n["font-style"]?}"
+      # The dash too: without it, a tag's dashed link and dashed border
+      # drew solid and every fixture stayed green (m5, m8; 2026-11-08).
+      dash = style[/stroke-dasharray:([^;]+)/, 1]? || n["stroke-dasharray"]?
+      "#{n.name} f=#{hex.call(fill)} s=#{hex.call(stroke)} sw=#{width} da=#{dash} w=#{n["font-weight"]?} i=#{n["font-style"]?}"
     end
   end
 
@@ -184,16 +193,15 @@ end
 
 describe "what a description diagram refuses by name (12 S11)" do
   {
-    "rectangle \"a\" <<component>> as a\nrectangle \"b\" <<system>> as b\na -->> b : x"                                  => "not laid out yet: a description diagram with no skinparam rectanglebackgroundcolor<<component>>",
-    "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, c, \"x\")"                                                               => "burl does not draw this yet: a link to an undeclared c in a description diagram",
-    "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, a, \"x\")"                                                               => "burl does not draw this yet: a link from a to itself in a description diagram",
-    "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")\ncomponent c"                                                  => "burl does not draw this yet: component in a description diagram",
-    "System(a, \"A\")\nSystem(b, \"B\")\nSystem(c, \"C\")\nRel(a, b, \"x\")\nRel(b, c, \"y\")\nRel_Back(a, b, \"z\")"    => "not laid out yet: a second link between a and b, not next to the first (line 8)",
-    "System(s, \"S\")\nSystem(u, \"U\")\nRel(s, u, \"x\")\nLay_R(s, u)"                                                  => "not laid out yet: a hidden link on the same pair as another link, s and u (line 6)",
-    "System(a, \"A\")\nSystem(b, \"B\")\nRel_R(a, b, \"#{"W" * 40}\")"                                                   => "not laid out yet: a link's label large enough to widen dot's separation (line 5)",
-    "System(a, \"A\")\nSystem(b, \"B\")\na -[hidden]- b : x\nRel(a, b, \"x\")"                                           => "burl does not draw this yet: a link written -[hidden]- in a description diagram",
-    "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")\ncaption C"                                                    => "burl does not draw this yet: caption in a description diagram",
-    "AddElementTag(\"v1\", $bgColor=\"#d73027\")\nPerson(u, \"User\", $tags=\"v1\")\nSystem(s, \"S\")\nRel(u, s, \"x\")" => "burl does not draw this yet: rectangle <<v1>><<person>> in a description diagram",
+    "rectangle \"a\" <<component>> as a\nrectangle \"b\" <<system>> as b\na -->> b : x"                               => "not laid out yet: a description diagram with no skinparam rectanglebackgroundcolor<<component>>",
+    "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, c, \"x\")"                                                            => "burl does not draw this yet: a link to an undeclared c in a description diagram",
+    "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, a, \"x\")"                                                            => "burl does not draw this yet: a link from a to itself in a description diagram",
+    "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")\ncomponent c"                                               => "burl does not draw this yet: component in a description diagram",
+    "System(a, \"A\")\nSystem(b, \"B\")\nSystem(c, \"C\")\nRel(a, b, \"x\")\nRel(b, c, \"y\")\nRel_Back(a, b, \"z\")" => "not laid out yet: a second link between a and b, not next to the first (line 8)",
+    "System(s, \"S\")\nSystem(u, \"U\")\nRel(s, u, \"x\")\nLay_R(s, u)"                                               => "not laid out yet: a hidden link on the same pair as another link, s and u (line 6)",
+    "System(a, \"A\")\nSystem(b, \"B\")\nRel_R(a, b, \"#{"W" * 40}\")"                                                => "not laid out yet: a link's label large enough to widen dot's separation (line 5)",
+    "System(a, \"A\")\nSystem(b, \"B\")\na -[hidden]- b : x\nRel(a, b, \"x\")"                                        => "burl does not draw this yet: a link written -[hidden]- in a description diagram",
+    "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")\ncaption C"                                                 => "burl does not draw this yet: caption in a description diagram",
   }.each do |body, why|
     it "refuses #{body.lines.last.inspect}" do
       DescriptionSpec.refusal(DescriptionSpec.c4(body)).should eq(why)
@@ -261,8 +269,36 @@ describe "what a description diagram refuses by name (12 S11)" do
     DescriptionSpec.refusal(DescriptionSpec.c4("skinparam rectangleShadowing true\nSystem(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")")).should eq("not laid out yet: skinparam rectangleShadowing in a description diagram (line 3)")
   end
 
-  it "refuses a round corner on a drawn rectangle" do
-    DescriptionSpec.refusal(DescriptionSpec.c4("skinparam rectangle<<system>> {\nRoundCorner 5\n}\nSystem(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")")).should eq("not laid out yet: skinparam rectangle<<system>>RoundCorner 5 (line 4)")
+  # What `$tags`, `AddElementTag` and `AddRelTag` write that this does not
+  # draw (12 S19): unmeasured, or measured and drawn otherwise by 1.2026.8
+  # (a tag's shadow, a boundary's tag, `$link`).
+  {
+    "AddElementTag(\"t\", $shadowing=\"true\")\nContainer(a, \"A\", $tags=\"t\")\nContainer(b, \"B\")\nRel(a, b, \"x\")"                                              => "not laid out yet: skinparam rectangle<<t>>Shadowing<<t>> in a description diagram (line 3)",
+    "AddBoundaryTag(\"t\", $bgColor=\"#ffeeee\")\nSystem_Boundary(c, \"C\", $tags=\"t\") {\nContainer(a, \"A\")\n}\nContainer(b, \"B\")\nRel(a, b, \"x\")"            => "burl does not draw this yet: rectangle <<t_boundary>><<system_boundary>><<boundary>> with a body in a description diagram",
+    "Container(a, \"A\", $link=\"https://example.com\")\nContainer(b, \"B\")\nRel(a, b, \"x\")"                                                                       => "burl does not draw this yet: a [[link]] on an element, as C4's $link writes it, in a description diagram",
+    "AddElementTag(\"t\", $shape=EightSidedShape())\nskinparam rectangle<<t>>RoundCorner 10\nContainer(a, \"A\", $tags=\"t\")\nContainer(b, \"B\")\nRel(a, b, \"x\")" => "not laid out yet: a round and a diagonal corner on one rectangle",
+    "AddRelTag(\"t\", $lineStyle=BoldLine(), $lineThickness=\"3\")\nContainer(a, \"A\")\nContainer(b, \"B\")\nRel(a, b, \"x\", $tags=\"t\")"                          => "not laid out yet: a link's tag with both line.bold and a thickness (line 6)",
+    "AddElementTag(\"t\", $borderStyle=DottedLine())\nContainer(a, \"A\", $tags=\"t\")\nContainer(b, \"B\")\nRel(a, b, \"x\")"                                        => "not laid out yet: skinparam rectangle<<t>>BorderStyle dotted on a drawn rectangle (line 3)",
+    "Container(a, \"A\")\nContainer(b, \"B\")\na -->> b <<>> : x"                                                                                                     => "burl does not draw this yet: a link's empty stereotype <<>> in a description diagram",
+    "Container(a, \"A\", $tags=\"container\")\nContainer(b, \"B\")\nRel(a, b, \"x\")"                                                                                 => "burl does not draw this yet: rectangle <<container>><<container>> in a description diagram",
+    # `<<&>>` alone is a wildcard to 1.2026.8 (burl-support's n01, a6, a8).
+    "AddElementTag(\"&\", $bgColor=\"#ff0000\")\nContainer(a, \"A\")\nContainer(b, \"B\")\nRel(a, b, \"x\")" => "not laid out yet: skinparam rectangle<<&>>BackgroundColor, whose <<&>> 1.2026.8 reads as every stereotype (line 3)",
+    "Container(a, \"A\", $tags=\"&\")\nContainer(b, \"B\")\nRel(a, b, \"x\")"                                => "burl does not draw this yet: a stereotype <<&>>, which 1.2026.8 reads as every stereotype, in a description diagram",
+    "Container(a, \"A\")\nContainer(b, \"B\")\nRel(a, b, \"x\", $tags=\"&\")"                                => "burl does not draw this yet: a stereotype <<&>>, which 1.2026.8 reads as every stereotype, in a description diagram",
+    # A stereotype's own StereotypeFontSize: 1.2026.8 draws the lines at it
+    # and grows the box (burl-support's s1, s2), unmeasured here.
+    "skinparam rectangle<<x>> {\nStereotypeFontSize 20\n}\nContainer(a, \"A\", $tags=\"x\")\nContainer(b, \"B\")\nRel(a, b, \"x\")" => "not laid out yet: skinparam rectangle<<x>>StereotypeFontSize 20 on a drawn rectangle (line 4)",
+    "skinparam rectangle<<container>> {\nStereotypeFontSize 20\n}\nContainer(a, \"A\")\nContainer(b, \"B\")\nRel(a, b, \"x\")"      => "not laid out yet: skinparam rectangle<<container>>StereotypeFontSize 20 on a drawn rectangle (line 4)",
+    # A qualified FontColor written after the StereotypeFontColor that
+    # would draw the stereotype line, in another colour: 1.2026.8 draws
+    # the line in the FontColor (burl-support-3's q01, q02; q06).
+    "skinparam rectangle<<person>>FontColor #FF0000\nPerson(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")"                                                     => "not laid out yet: skinparam rectangle<<person>>FontColor #FF0000 after the stereotype's StereotypeFontColor, which 1.2026.8 then draws the stereotype in (line 3)",
+    "skinparam rectangle<<system>>FontColor #FF0000\nPerson(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")"                                                     => "not laid out yet: skinparam rectangle<<system>>FontColor #FF0000 after the stereotype's StereotypeFontColor, which 1.2026.8 then draws the stereotype in (line 3)",
+    "AddElementTag(\"t\", $bgColor=\"#ff0000\")\nskinparam rectangle<<t>>FontColor #00FF00\nSystem(a, \"A\", $tags=\"t\")\nSystem(b, \"B\")\nRel(a, b, \"x\")" => "not laid out yet: skinparam rectangle<<t>>FontColor #00FF00 after the stereotype's StereotypeFontColor, which 1.2026.8 then draws the stereotype in (line 4)",
+  }.each do |body, why|
+    it "refuses #{why.sub(/\A(?:burl does not draw this yet|not laid out yet): /, "").inspect}" do
+      DescriptionSpec.refusal("@startuml\n!include <C4/C4_Container>\n#{body}\n@enduml\n").should eq(why)
+    end
   end
 
   {
@@ -344,8 +380,9 @@ end
 describe "what C4_Component's kinds refuse by name (12 S18)" do
   comp = ->(body : String) { "@startuml\n!include <C4/C4_Component>\n#{body}\n@enduml\n" }
   {
-    # `$link` writes `[[…]]` into the label, which burl does not read.
-    "Component(a, \"A\", \"\", \"\", \"\", \"\", \"http://x.org\")\nComponent(b, \"B\")\nRel(a, b, \"u\")" => "burl does not draw this yet: rectangle <<component>> in a description diagram",
+    # `$link` writes `[[…]]` after the alias, refused by that name since
+    # lane-c4dtags (it read as `rectangle <<component>>` before).
+    "Component(a, \"A\", \"\", \"\", \"\", \"\", \"http://x.org\")\nComponent(b, \"B\")\nRel(a, b, \"u\")" => "burl does not draw this yet: a [[link]] on an element, as C4's $link writes it, in a description diagram",
     # 1.2026.8 exits 200 on this source (a link to an undeclared alias):
     # TestRelations from the C4-PlantUML percy tests. burl exits 200 too.
     "Component(a, \"A\")\nComponent(b, \"B\")\nRel_(a, To_Rel_UP, \"A label\", \"-UP->>\")" => "burl does not draw this yet: a link to an undeclared To_Rel_UP in a description diagram",

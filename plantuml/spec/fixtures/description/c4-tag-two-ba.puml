@@ -1,0 +1,8 @@
+@startuml
+!include <C4/C4_Container>
+AddElementTag("x", $bgColor="#ff0000")
+AddElementTag("y", $bgColor="#0000ff")
+Container(a, "A", $tags="y+x")
+Container(b, "B")
+Rel(a, b, "Uses")
+@enduml

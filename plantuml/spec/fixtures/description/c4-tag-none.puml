@@ -1,0 +1,6 @@
+@startuml
+!include <C4/C4_Container>
+Container(a, "A", $tags="t")
+Container(b, "B")
+Rel(a, b, "Uses")
+@enduml

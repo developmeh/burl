@@ -7,12 +7,30 @@ module PlantUML::Description
 
     # The last write of `key` qualified by the first of `stereos` that has
     # one (`system_boundary` before `boundary`), or unqualified.
+    #
+    # A stereotype with a `&` in it matches no key: 1.2026.8 draws
+    # `«a&b»` and styles it with nothing `rectangle<<a&b>>` or
+    # `arrow<<a&b>>` sets (e-amp, e-amp2, r-amp, README-18; 2026-11-08).
+    # (`<<&>>` alone is refused before this is asked: `Style.new`.)
+    #
+    # A key's stereotype is compared stripped, as the element's is: `AddElementTag(" x")`
+    # writes `rectangle<< x>>`, and 1.2026.8 paints `<< x>>`'s element with it
+    # (burl-support's n28, n29).
     def first(key : String, stereos : Array(String)) : Skinparam?
       stereos.each do |s|
+        next if s.includes?('&')
         label = Render::Skin.labels(s).first
-        skinparams.reverse_each { |el| return el if el.normalized_key == "#{key}<<#{label}>>" }
+        skinparams.reverse_each { |el| return el if Style.qualifier(el, key) == label }
       end
       last(key)
+    end
+
+    # The stereotype `el` qualifies `key` by, stripped, or nil when `el` is
+    # not `key<<…>>`.
+    def self.qualifier(el : Skinparam, key : String) : String?
+      k = el.normalized_key
+      return nil unless k.starts_with?("#{key}<<") && k.ends_with?(">>")
+      k[key.size + 2...-2].strip
     end
 
     # A boundary's paints: its border, its title's color, its stereotype's

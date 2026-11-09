@@ -19,6 +19,16 @@ module PlantUML::Description
       shape == "database" ? database(x, y, w, h) : queue(x, y, w, h)
     end
 
+    # A rectangle under `DiagonalCorner d` (C4's `EightSidedShape`, d 18):
+    # each corner cut `d` along both sides, written from the top edge's
+    # left end clockwise and closed there (e-8, LayoutOptions-06,
+    # 2026-11-08).
+    def self.octagon(x : Float64, y : Float64, w : Float64, h : Float64, d : Float64) : Segs
+      r, b = x + w, y + h
+      [seg('M', x + d, y), seg('L', r - d, y), seg('L', r, y + d), seg('L', r, b - d), seg('L', r - d, b),
+       seg('L', x + d, b), seg('L', x, b - d), seg('L', x, y + d), seg('L', x + d, y)]
+    end
+
     private def self.seg(op : Char, *args : Float64) : Render::DL::Segment
       Render::DL::Segment.new(op, args.to_a)
     end

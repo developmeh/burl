@@ -1,0 +1,7 @@
+@startuml
+!include <C4/C4_Container>
+AddElementTag("t", $borderThickness="3")
+Container(a, "A", $tags="t")
+Container(b, "B")
+Rel(a, b, "Uses")
+@enduml
