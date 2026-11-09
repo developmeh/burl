@@ -25,9 +25,11 @@ module PlantUML
     C4_CONTAINER = {{ read_file("#{__DIR__}/../../stdlib/c4/c4_container.puml") }}
     C4_COMPONENT = {{ read_file("#{__DIR__}/../../stdlib/c4/c4_component.puml") }}
     C4_SEQUENCE  = {{ read_file("#{__DIR__}/../../stdlib/c4/c4_sequence.puml") }}
+    C4_DYNAMIC   = {{ read_file("#{__DIR__}/../../stdlib/c4/c4_dynamic.puml") }}
     STDLIB       = {
       "c4/c4" => C4, "c4/c4_context" => C4_CONTEXT, "c4/c4_container" => C4_CONTAINER,
       "c4/c4_component" => C4_COMPONENT, "c4/c4_sequence" => C4_SEQUENCE,
+      "c4/c4_dynamic" => C4_DYNAMIC,
     }
 
     # What an `!include` names: `<lib/name>` from the bundled library;

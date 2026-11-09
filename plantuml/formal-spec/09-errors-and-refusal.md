@@ -865,7 +865,7 @@ The builtins registered are the 74 that the 1.2026.8 jar's `TContext.addStandard
 
 **The C4 stdlib, bundled (burl-fb, 2026-10-15).** The shard carries C4 as the 1.2026.8 jar bundles it: C4-PlantUML **v2.13.0** (`C4Version()`, C4:45), from https://github.com/plantuml-stdlib/C4-PlantUML at tag `v2.13.0`, with the bytes taken from the jar (sha256 `5e1ecfa8ecd32c90b03bbf3b1eb6f020943f98ab0fcf4032be31a0002ee2c462`). Against upstream's tag, the jar's copies are a derivative made by PlantUML's stdlib packaging, measured 2026-10-15:
 - `C4.puml` is byte-identical;
-- `C4_Context`, `C4_Container`, `C4_Component` and `C4_Sequence` replace upstream's six-line header (`!if %variable_exists("RELATIVE_INCLUDE")` … `!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/v2.13.0/X.puml` … `!endif`) with one line, `!include <C4/X>`;
+- `C4_Context`, `C4_Container`, `C4_Component`, `C4_Sequence` and `C4_Dynamic` (bundled 2026-11-08 for plan 1277) replace upstream's six-line header (`!if %variable_exists("RELATIVE_INCLUDE")` … `!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/v2.13.0/X.puml` … `!endif`) with one line, `!include <C4/X>`;
 - `C4_Context` also moves its `sprite $person [48x48/16] {…}` definitions into the jar's sprite store, and refers to them as `sprite $person #c4#c4_context:person`.
 
 The licence, at https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/v2.13.0/LICENSE, quoted whole:
