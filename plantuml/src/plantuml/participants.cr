@@ -49,6 +49,10 @@ module PlantUML
     # A trailing `#colour`, kept as written. This shard reads it and does
     # not interpret it: burl draws in its own theme.
     getter color : String?
+    # A `[[url]]` as written between the brackets. The oracle wraps the
+    # head in an `<a href>`, which this shard does not draw, so a
+    # participant that has one is refused (`DiagramChecks.participant`).
+    getter url : String?
     # `false` for a participant that no `participant`/`actor`/... line
     # ever declared -- one PlantUML created because a message mentioned
     # it. A re-declaration makes it `true`, and changes nothing else.
@@ -60,7 +64,7 @@ module PlantUML
 
     def initialize(@name, @id, @kind = ParticipantKind::Participant,
                    @order = nil, @stereotype = nil, @color = nil,
-                   @declared = false, @enclosure = nil, @line_number = 0)
+                   @declared = false, @enclosure = nil, @line_number = 0, @url = nil)
     end
 
     # The label of the innermost box this participant is in: `nil` for
@@ -346,6 +350,7 @@ module PlantUML
         name: m["full"]? || id, id: id, kind: kind,
         order: m["order"]?.try(&.to_i), stereotype: m["stereo"]?.try(&.[2..-3]),
         color: color, declared: true, enclosure: @box, line_number: number,
+        url: m["url"]?.try { |u| u[2..-3] },
       )
       @participants << participant
       @elements << ParticipantDecl.new(number, raw, participant)
@@ -393,7 +398,7 @@ module PlantUML
       participant = Participant.new(
         name: body.join("\n"), id: id, order: m["order"]?.try(&.to_i),
         stereotype: m["stereo"]?.try(&.[2..-3]), declared: true,
-        enclosure: @box, line_number: number,
+        enclosure: @box, line_number: number, url: m["url"]?.try { |u| u[2..-3] },
       )
       @participants << participant
       @elements << ParticipantDecl.new(number, raw, participant)

@@ -167,6 +167,7 @@ module PlantUML::Render
     # A7's greedy wrap of one line into lines of word texts.
     private def self.wrapped(line : String, n : Float64, ctx : Context, at : Int32) : Array(Array(String))
       return [[NBSP]] if line.empty?
+      raise Refused.new("CJK in a wrapped label", at) if line.matches?(CJK)
       raise Refused.new("a wrapped label with a run of spaces", at) if line.includes?("  ") || line != line.strip
       m = ctx.measure
       space = m.width(" ", MessageLabel.size(ctx))

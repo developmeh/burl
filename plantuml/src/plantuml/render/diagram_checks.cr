@@ -182,6 +182,7 @@ module PlantUML::Render
         # by `box_title_creole?`, is refused by name.
         BoxTitle.lines(b.label, BoxFrame::TITLE_SIZE, b.line_number)
       end
+      raise Refused.new("a participant's link", p.line_number) if p.url
       Heads.check_stereotype(p) unless hide_stereotype
       # A named or hex colour is drawn (`Paints#head`); a gradient and the
       # other forms quirk 42 names are refused, by `Colour.parse`.
