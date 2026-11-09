@@ -34,7 +34,8 @@ module DescriptionSpec
     c4-reltag-neigh c4-reltag-amp c4-reltag-none c4-reltag-hide
     c4-tag-rc5sys c4-tag-rc7 c4-tag-dc40 c4-tag-dc7 c4-tag-sfont c4-tag-space-lead c4-tag-space-trail c4-tag-boundaryish c4-tag-fontcolor-before c4-tag-component
     c4-tag-corpus-layoutoptions-06 c4-tag-corpus-readme-18
-    c4-dyn-min c4-dyn-landscape)
+    c4-dyn-min c4-dyn-landscape
+    c4-nolink-ctx-2 c4-nolink-ctx-3 c4-nolink-2 c4-nolink-3 c4-nolink-4 c4-nolink-5 c4-nolink-boundary c4-nolink-legend c4-nolink-shapes c4-nolink-boundary-loose c4-nolink-sprites c4-nolink-sprites-legend)
 
   def self.source(name : String) : String
     File.read(DIR / "#{name}.puml")
@@ -262,10 +263,6 @@ describe "what a description diagram refuses by name (12 S11)" do
     DescriptionSpec.refusal(DescriptionSpec.c4("System(a, \"A\")")).should eq("not laid out yet: a description diagram of one element, which 1.2026.8 lays out without dot")
   end
 
-  it "refuses two elements and no link" do
-    DescriptionSpec.refusal(DescriptionSpec.c4("System(a, \"A\")\nSystem(b, \"B\")")).should eq("not laid out yet: a description diagram with no link")
-  end
-
   it "refuses a skinparam it does not know" do
     DescriptionSpec.refusal(DescriptionSpec.c4("skinparam rectangleShadowing true\nSystem(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")")).should eq("not laid out yet: skinparam rectangleShadowing in a description diagram (line 3)")
   end
@@ -387,10 +384,9 @@ describe "what C4_Component's kinds refuse by name (12 S18)" do
     # 1.2026.8 exits 200 on this source (a link to an undeclared alias):
     # TestRelations from the C4-PlantUML percy tests. burl exits 200 too.
     "Component(a, \"A\")\nComponent(b, \"B\")\nRel_(a, To_Rel_UP, \"A label\", \"-UP->>\")" => "burl does not draw this yet: a link to an undeclared To_Rel_UP in a description diagram",
-    # A component alone, or two with no link, is a page the shard does not
-    # lay out yet.
-    "Component(a, \"A\")"                      => "not laid out yet: a description diagram of one element, which 1.2026.8 lays out without dot",
-    "Component(a, \"A\")\nComponent(b, \"B\")" => "not laid out yet: a description diagram with no link",
+    # A component alone is a page 1.2026.8 lays out without dot, which the
+    # shard does not do yet; two or more with no link draw (c4-nolink-*).
+    "Component(a, \"A\")" => "not laid out yet: a description diagram of one element, which 1.2026.8 lays out without dot",
   }.each do |body, why|
     it "refuses #{body.lines.last.inspect}" do
       DescriptionSpec.refusal(comp.call(body)).should eq(why)

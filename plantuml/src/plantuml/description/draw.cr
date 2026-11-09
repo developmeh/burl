@@ -262,7 +262,6 @@ module PlantUML::Description
 
     def self.plan(g : Graph, m : Render::TextMeasure = SvekMeasure.new) : Plan
       raise Render::Refused.new("a description diagram of one element, which 1.2026.8 lays out without dot") if g.entities.size < 2
-      raise Render::Refused.new("a description diagram with no link") if g.links.empty?
       style = Style.new(g.diagram)
       sprites = Render::Sprite.declared(g.diagram)
       images = g.entities.map { |e| EntityImage.of(e, style, sprites, m, g.hide_stereotype?) }
