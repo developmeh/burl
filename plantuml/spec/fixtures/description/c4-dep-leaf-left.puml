@@ -1,0 +1,6 @@
+@startuml
+!include <C4/C4_Deployment>
+Node_L(a, "Left leaf", "Linux", "Some description here.")
+Node(b, "Plain")
+Rel(a, b, "x")
+@enduml

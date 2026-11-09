@@ -43,7 +43,8 @@ module DescriptionSpec
     c4-ctx-bigbank-landscape c4-ctx-bigbank-landscape-percy
     c4-person-outline c4-person-outline-ext c4-person-outline-sample c4-person-outline-wrap c4-person-outline-below c4-person-outline-legend
     c4-person-outline-hide c4-person-outline-lr c4-person-outline-first c4-person-outline-tiny c4-person-outline-tag
-    c4-dep-min c4-dep-leaf c4-dep-nested c4-dep-untyped c4-dep-measure12 c4-dep-tagged c4-dep-tab)
+    c4-dep-min c4-dep-leaf c4-dep-nested c4-dep-untyped c4-dep-measure12 c4-dep-tagged c4-dep-tab
+    c4-dep-left c4-dep-right c4-dep-lr c4-dep-leaf-left c4-dep-leaf-right c4-dep-mixed-breaks)
 
   def self.source(name : String) : String
     File.read(DIR / "#{name}.puml")

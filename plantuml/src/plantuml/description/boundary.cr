@@ -108,14 +108,25 @@ module PlantUML::Description
     getter stereos : Array(String)
     getter stereo_size : Float64
     getter? plain : Bool
+    # The label's alignment, `:center`, `:left` or `:right`, and its widest
+    # line, which a left or right one aligns to.
+    getter align : Symbol
+    getter block : Float64
 
     def initialize(group : Group, style : Style, @stereo_size : Float64, @m : Render::TextMeasure, hide : Bool = false, @plain : Bool = false)
       @stereos = stereos = hide ? [] of String : group.stereotypes
       widths = stereos.map { |s| @m.width("«#{s}»", stereo_size, italic: !plain) }
       @stereo_height = stereos.size * @m.line_height(stereo_size)
-      EntityImage.check_aligned_breaks(group.label, PLACE, group.line_number)
+      EntityImage.check_escaped_breaks(group.label, PLACE, group.line_number)
+      # The last `\l` or `\r` aligns every line of the label, `\n` ones too (12
+      # S26; readD, `Display.getWithNewlines`; n4, n5).
+      @align = case group.label.scan(/\\[lr]/).last?.try(&.[0])
+               when "\\l" then :left
+               when "\\r" then :right
+               else            :center
+               end
       EntityImage.check_separators(group.label, PLACE, group.line_number)
-      @segments = group.label.split("\\n").map do |l|
+      @segments = group.label.split(EntityImage::LINE_BREAK).map do |l|
         if l.empty?
           raise Render::Refused.new("an empty line in a #{PLACE}", group.line_number) unless plain
           next [[Render::Creole::Piece.new(" ", size: SIZE)]]
@@ -130,6 +141,11 @@ module PlantUML::Description
         [Render::Creole.pieces(l, SIZE, PLACE, group.line_number, headings: true, bold: !plain, escape: EntityImage::ESCAPE)]
       end
       @lines = @segments.map(&.flatten)
+      @block = @segments.max_of { |segs| segments_width(segs) }
+      if @align != :center && widths.any?(&.>(@block))
+        # Whether the block is then the stereotype's width is unmeasured.
+        raise Render::Refused.new("a stereotype wider than a left- or right-aligned #{PLACE}", group.line_number)
+      end
       @width = (widths + @segments.map { |segs| segments_width(segs) }).max
       @height = @stereo_height + @lines.sum { |ps| Render::Creole.ascent(@m, ps) + Render::Creole.descent(@m, ps) }
     end
@@ -215,7 +231,12 @@ module PlantUML::Description
         ps = @lines[k]
         baseline += below + Render::Creole.ascent(@m, ps)
         below = Render::Creole.descent(@m, ps)
-        left = x + (w - segments_width(segs)) / 2
+        lw = segments_width(segs)
+        left = case @align
+               when :left  then x + (w - @block) / 2
+               when :right then x + (w + @block) / 2 - lw
+               else             x + (w - lw) / 2
+               end
         offsets(segs).zip(segs).flat_map do |(dx, s)|
           s.empty? ? [] of Render::TextRun : Render::Creole.runs(s, left + dx, baseline, below, @m)
         end

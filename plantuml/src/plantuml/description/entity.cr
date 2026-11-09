@@ -73,7 +73,7 @@ module PlantUML::Description
     # (`hide stereotype`; 12 T17).
     def self.of(e : Entity, style : Style, sprites : Hash(String, String), m : Render::TextMeasure, hide : Bool = false) : EntityImage
       lines = [] of Line
-      check_aligned_breaks(e.label, PLACE, e.line_number)
+      check_escaped_breaks(e.label, PLACE, e.line_number)
       check_separators(e.label, PLACE, e.line_number)
       unless hide
         # One line per stereotype: the tags `$tags` writes, then the kind
@@ -86,7 +86,9 @@ module PlantUML::Description
             m.width(stereo, style.stereotype_size, italic: italic), STEREO_ROOM, true)
         end
       end
-      e.label.split("\\n").each do |l|
+      # `\l` and `\r` (C4's `Node_L`, `Node_R`) break a line as `\n` does, and
+      # an element's lines stay centered (12 S26; b11, b13).
+      e.label.split(LINE_BREAK).each do |l|
         if l.empty?
           lines << line([Render::Creole::Piece.new(" ", size: SIZE)], m)
           next
@@ -133,13 +135,23 @@ module PlantUML::Description
     # creole and unmeasured.
     SHORT_RULE = /\A(?:--|__|\.\.|==)\z/
 
-    # A `\l` or `\r` line break, as C4's `Node_L`, `Node_R` and their
-    # `Deployment_Node_` forms write: 1.2026.8 aligns a title's lines by
-    # the last one (readD, unmeasured), and the line breaks are not read
-    # here. Refused by name.
+    # A line break: `\n`, or `\l` and `\r`, which C4's `Node_L`, `Node_R` and
+    # their `Deployment_Node_` forms write (12 S26).
+    LINE_BREAK = /\\[nlr]/
+
+    # A `\l` or `\r` where they are not read: in a link's label, which C4
+    # never writes them in. Refused by name.
     def self.check_aligned_breaks(label : String, place : String, at : Int32) : Nil
       if label.includes?("\\l") || label.includes?("\\r")
-        raise Render::Refused.new("a \\l or \\r line break (C4's Node_L or Node_R) in a #{place}", at)
+        raise Render::Refused.new("a \\l or \\r line break in a #{place}", at)
+      end
+    end
+
+    # A `~` before a `\l` or a `\r`, unmeasured: refused by name, as one
+    # before a `\n` is (`check_separators`).
+    def self.check_escaped_breaks(label : String, place : String, at : Int32) : Nil
+      if label.includes?("~\\l") || label.includes?("~\\r")
+        raise Render::Refused.new("a ~ escaping a \\l or \\r line break in a #{place}", at)
       end
     end
 

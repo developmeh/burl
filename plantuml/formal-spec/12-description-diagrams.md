@@ -612,10 +612,29 @@ and `EntityImageDescription`.
   a stop is unmeasured and refused. Any other markup beside a tab is
   refused, and so is a tab outside a heading.
 
-Refused by name: a node's sprite, `Node_L`, `Node_R` and their
-`Deployment_` forms (their `\l` and `\r`), `AddProperty`'s table in a
-node's title, an empty node, a node written as a `database` or a
-`queue`, and a link to a node with a body (as to a boundary, S13).
+Refused by name: a node's sprite, `AddProperty`'s table in a node's
+title, an empty node, a node written as a `database` or a `queue`, and a
+link to a node with a body (as to a boundary, S13).
+
+**S26. `\l` and `\r`** (T28), what C4's `Node_L`, `Node_R` and their
+`Deployment_Node_` forms write in place of `\n`. Each breaks a line as
+`\n` does.
+
+- **In a group's title**, the label's lines are a block as wide as the
+  widest, centered on the frame. Every line is aligned to the block's
+  left edge after a `\l`, or to its right edge after a `\r`, and the
+  last of them in the label decides for every line, `\n` ones included.
+  That is the blind read's `Display.getWithNewlines`, with one
+  alignment a display (readD), and it matches n4, n5, n7 and both orders
+  of c4-dep-mixed-breaks. The
+  stereotype lines stay centered on the frame. A stereotype wider than
+  an aligned block is unmeasured and refused.
+- **In an element**, the lines stay centered, as with `\n` (b11, b13).
+  readD predicted the root's left alignment here; the captures show
+  centered.
+- A `~` before a `\l` or a `\r` is refused, as one before a `\n` is
+  (S12), and so is a `\l` or a `\r` in a link's label, which C4 never
+  writes.
 
 ## Oracle transcripts
 
@@ -1076,6 +1095,23 @@ the 14 at 14 pt and 4 of the 12-pt ones. `c4-dep-tab` puts `a`, `ab`,
 33.28, 66.56, 66.56, 99.84, 99.84, 133.12, 33.28, 133.12 and 0 past the
 start of the line. Every page draws in the jar's order (seq.py).
 
+### T28. `\l` and `\r` (`c4-dep-left`, `-right`, `-lr`, `-leaf-left`, `-leaf-right`, `-mixed-breaks`)
+
+`Deployment_Node_L(a, "Left Node", "Ubuntu 16.04 LTS", "A web server
+residing in the web server farm."){…}` writes `== Left Node\l<size:12>[Ubuntu
+16.04 LTS]</size>\l\lA web server residing in the web\nserver farm.`. In a
+frame 230 wide at x 7, the jar draws every label line at x 14.837:
+the block, 214.325 wide (its widest line), is centered on the frame.
+`«node»` stays centered, at 101.48. `Deployment_Node_R` draws each line's
+right end at 229.162, `server farm.` (from a `\n`) included. A
+`Node_L` with no body (`b11`) draws its lines centered, as `Node` does.
+`c4-dep-lr` holds a `Node`, a `Node_L` and a `Node_R` with bodies.
+`c4-dep-mixed-breaks` writes both in one label. `== Mixed alignment
+node\lshort left\rshort right\nplain` draws every line right-aligned (each
+ends at 193.164), and `== Other\rfirst right\lthen left` every line
+left-aligned (at 73.34): the last one decides. Every
+page draws in the jar's order (seq.py).
+
 ## Where burl differs
 
 | what | 1.2026.8 | burl | why |
@@ -1094,4 +1130,4 @@ start of the line. Every page draws in the jar's order (seq.py).
 - **Where 1.2026.8 breaks a line of CJK** under `wrapWidth` (S11).
   Reading `Neutron.isCjkOrJapanese` and the fill that uses it would settle
   it.
-- **Every other C4 element:** plan 1277's slice 4. `$tags` is S19, nodes S25.
+- **Every other C4 element:** plan 1277's slice 4. `$tags` is S19, nodes S25 and S26.
