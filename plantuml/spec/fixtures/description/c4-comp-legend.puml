@@ -1,0 +1,7 @@
+@startuml
+!include <C4/C4_Component>
+SHOW_LEGEND()
+Component(a, "A", "Java")
+Component_Ext(b, "B")
+Rel(a, b, "u")
+@enduml

@@ -1,0 +1,6 @@
+@startuml
+!include <C4/C4_Component>
+ComponentDb(a, "Store", "SQL", "keeps rows")
+Component(b, "B", "Go")
+Rel(b, a, "Reads")
+@enduml

@@ -1,0 +1,12 @@
+digraph unix {
+nodesep=0.486111;
+ranksep=0.833333;
+remincross=true;
+searchsize=500;
+sh0006->sh0007[arrowtail=none,arrowhead=none,minlen=0,color="#00000C",label=<<TABLE BGCOLOR="#00000D" FIXEDSIZE="TRUE" WIDTH="31" HEIGHT="34"><TR><TD></TD></TR></TABLE>>];
+sh0006 [shape=rect,label="",width=1.301562,height=0.807447,color="#000006"];
+sh0007 [shape=rect,label="",width=1.301562,height=0.807447,color="#000007"];
+sh0006->sh0007[arrowtail=none,arrowhead=none,minlen=1,color="#000008",label=<<TABLE BGCOLOR="#000009" FIXEDSIZE="TRUE" WIDTH="34" HEIGHT="18"><TR><TD></TD></TR></TABLE>>];
+sh0007->sh0006[arrowtail=none,arrowhead=none,minlen=1,color="#000010",label=<<TABLE BGCOLOR="#000011" FIXEDSIZE="TRUE" WIDTH="29" HEIGHT="18"><TR><TD></TD></TR></TABLE>>];
+
+}

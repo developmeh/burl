@@ -1,0 +1,8 @@
+@startuml
+!include <C4/C4_Component>
+ComponentDb_Ext(a, "ExtStore", "SQL", "x")
+ComponentQueue_Ext(q, "ExtQ", "AMQP", "y")
+Component(b, "B")
+Rel(b, a, "r")
+Rel(b, q, "w")
+@enduml

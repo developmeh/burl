@@ -1,0 +1,8 @@
+@startuml
+!include <C4/C4_Component>
+Component(a, "A")
+Component(b, "B")
+Rel_D(a, b, "down")
+Rel_R(a, b, "right", "x")
+Rel_Back(b, a, "back")
+@enduml

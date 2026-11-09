@@ -51,7 +51,7 @@ module PlantUML::Description
     WS = %q([ \t\n\x0B\f\r\x{00A0}])
     # The C4 stereotypes this subset draws: what `Person`, `System` and
     # their `_Ext` kinds write (12 T1, T5).
-    STEREOTYPES = %w(person system external_person external_system container external_container)
+    STEREOTYPES = %w(person system external_person external_system container external_container component external_component)
     ENTITY      = /\A(rectangle|database|queue)#{WS}+"([^"]*)"#{WS}+<<([^<>]*)>>#{WS}+as#{WS}+([\p{L}\p{N}_]+)\z/i
     # A link, as C4's `Rel`, `Rel_U/D/L/R`, `Rel_Back`, `BiRel`, the
     # `_Neighbor` kinds and `Lay_*` write it: `a -->> b : x`, `a -UP->> b : x`,
