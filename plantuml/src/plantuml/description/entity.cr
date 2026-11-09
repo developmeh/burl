@@ -62,7 +62,7 @@ module PlantUML::Description
       @block = @lines.max_of { |l| l.width + 2 * l.room }
       left, right, top, bottom = MARGINS[@entity.shape]
       @width = @block + left + right
-      @height = @lines.sum { |l| ascent(l) + descent(l) } + top + bottom
+      @height = @lines.sum { |l| line_height(l) } + top + bottom
       if @entity.shape == "person"
         @head = HEAD * Math.sqrt(@width * @height)
         @height += @head
@@ -233,6 +233,16 @@ module PlantUML::Description
 
     def ascent(l : Line) : Float64
       Render::Creole.ascent(@m, l.pieces)
+    end
+
+    # A line's height as Svek sums it: its ascent and descent added in
+    # float, as Java's `FontMetrics.getStringBounds` returns them
+    # (`FileFormat.getJavaDimension:273`, read at 149874a; a
+    # `Rectangle2D.Float`, recalled). It shows only in the sixth decimal of a
+    # node's size in inches: an actor's figure (61) over one bold 16 line is
+    # 1.149889 to the jar, and 1.149890 summed in double (12 S21).
+    def line_height(l : Line) : Float64
+      (ascent(l) + descent(l)).to_f32.to_f64
     end
 
     def descent(l : Line) : Float64
