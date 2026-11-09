@@ -1,0 +1,12 @@
+@startuml
+!include <C4/C4_Container>
+System(a, "A")
+System(b, "B")
+System(c, "C")
+System(d, "D")
+Rel(a, b, "ab1")
+Rel(c, d, "cd1")
+Rel(a, b, "ab2")
+Rel(d, c, "cd2")
+Rel(b, a, "ab3")
+@enduml

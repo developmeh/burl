@@ -262,6 +262,10 @@ module PlantUML::Description
 
     def self.plan(g : Graph, m : Render::TextMeasure = SvekMeasure.new) : Plan
       raise Render::Refused.new("a description diagram of one element, which 1.2026.8 lays out without dot") if g.entities.size < 2
+      # Every link's color id, `.dot` line and draw follow Svek's order,
+      # not the source's. `g.links` is put in that order here, before any
+      # of them is taken; `page` reads it after this, so its draws follow.
+      g.links.replace(svek_order(g.links))
       style = Style.new(g.diagram)
       sprites = Render::Sprite.declared(g.diagram)
       images = g.entities.map { |e| EntityImage.of(e, style, sprites, m, g.hide_stereotype?) }
@@ -348,6 +352,29 @@ module PlantUML::Description
       out
     end
 
+    # The order Svek hands its links to dot in
+    # (`CucaDiagramFileMakerSvek.addLinkNew`, `:90-114` at 149874a; 12
+    # S23). Each link, in source order, joins the end of the run of links
+    # that starts at the first one already placed between the same two
+    # entities, in either direction, hidden or not; a link with no such
+    # partner goes last. So `a->b`, `c->d`, `b->a` become `a->b`, `b->a`,
+    # `c->d`. Applying it to its own result changes nothing.
+    def self.svek_order(links : Array(Link)) : Array(Link)
+      ordered = [] of Link
+      links.each do |l|
+        same = ->(o : Link) { (o.from == l.from && o.to == l.to) || (o.from == l.to && o.to == l.from) }
+        if i = ordered.index { |o| same.call(o) }
+          while i < ordered.size && same.call(ordered[i])
+            i += 1
+          end
+          ordered.insert(i, l)
+        else
+          ordered << l
+        end
+      end
+      ordered
+    end
+
     # A link's arrow as Svek reads it (`CommandLinkElement.java:294-337`,
     # read at 149874a; 12 T15): whether it is inverted (`UP` and `LEFT`
     # swap its ends), and its length: 1 for `LEFT` and `RIGHT`, whatever
@@ -361,11 +388,9 @@ module PlantUML::Description
     # (`DotStringFactory.java:88-129`): a link of length 1 raises `nodesep`
     # from 35 by its label's width and its heads, beyond about 350 px; any
     # other link raises `ranksep` from 60 by its height. Neither is computed
-    # here, so a label near either is refused. So is a second link between
-    # two entities that Svek could move up to the first
-    # (`CucaDiagramFileMakerSvek.java:98-114`): one with another link
-    # between them, or either hidden. Two in a row draw as written
-    # (`c4-cont-techn-empty`).
+    # here, so a label near either is refused. So is a hidden link on the
+    # same two entities as another link, which is unmeasured. Svek's
+    # reorder (`svek_order`) has already put a pair's links side by side.
     NODESEP_ROOM = 300.0
     RANKSEP_ROOM = 500.0
 
@@ -374,11 +399,9 @@ module PlantUML::Description
       g.links.each_with_index do |l, j|
         pair = l.from < l.to ? {l.from, l.to} : {l.to, l.from}
         unless seen.add?(pair)
+          # `svek_order` has put every second link on a pair straight after
+          # another on that pair, so `prev` is always on it.
           prev = g.links[j - 1]
-          same = (prev.from == l.from && prev.to == l.to) || (prev.from == l.to && prev.to == l.from)
-          unless same
-            raise Render::Refused.new("a second link between #{pair[0]} and #{pair[1]}, not next to the first", l.line_number)
-          end
           if prev.hidden || l.hidden
             raise Render::Refused.new("a hidden link on the same pair as another link, #{pair[0]} and #{pair[1]}", l.line_number)
           end

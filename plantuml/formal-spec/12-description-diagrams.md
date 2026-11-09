@@ -335,8 +335,7 @@ group get none (`c4-grid-u2`, `-n2`).
   to bottom direction` writes nothing. Neither changes inversion, length or
   labels.
 
-Refused by name: a second link between two entities that Svek could
-reorder (not next to the first); a hidden link on the same pair as
+Refused by name: a hidden link on the same pair as
 another link, next to it or not; a label that could
 raise `nodesep` (wider than 300 on a link of length 1) or `ranksep`
 (taller than 500), which this does not compute; and a first path piece no
@@ -521,6 +520,15 @@ and now answers as 1.2026.8 does (measured on the jar's `-preproc`,
 - A value that is no colour (`notacolour`, `red;line.dashed`, `text:blue`,
   a name with a space, `#`, `#ff`, `#GGG`) makes the jar exit 200, and is
   refused here by name too.
+
+**S23. Link order** (`CucaDiagramFileMakerSvek.java:90-114`, `addLinkNew`;
+T25). Read at 149874a by a blind Sonnet read and confirmed on the code
+and the captures. Before any link takes a color id, Svek reorders them:
+each link, in source order, joins the end of the run of links that starts
+at the first one already placed between the same two entities, in either
+direction and hidden or not (`Link.sameConnections`, `Link.java:462-470`);
+a link with no such partner goes last. Its color id, its `.dot` line, its
+draw and its place in S15's text order follow that order.
 
 ## Oracle transcripts
 
@@ -903,6 +911,24 @@ colour, a legend) now draws EQ, the `.dot` text equal to the capture and
 the draw order the jar's (`c4-isdark-corpus-readme-07`). TestLegend and
 TestLegendHidden go on to a refusal by name at `skinparam rectangle<<x>>
 Shadowing`.
+
+### T25. Svek's link order (`c4-reo-*`, `c4-dyn-bus`, `c4-dyn-busold`)
+
+`System(a)` to `System(f)`, then `Rel(a, b, "L1")`, `Rel(c, d, "L2")`,
+`Rel(a, b, "L3")`, `Rel(e, f, "L4")`, `Rel(b, a, "L5")` (`c4-reo-walk`).
+The jar writes the links `#00000C` a→b, `#000010` a→b, `#000014` b→a,
+`#000018` c→d, `#00001C` e→f, and draws their labels L1, L3, L5, L2,
+L4: the order the blind read predicted. C4-PlantUML's message-bus sample
+(`c4-dyn-bus`) has `Rel(app, customer_service)` third in its source and
+`Rel_U(customer_service, app)` sixth; the jar gives the second `#00001B`,
+straight after the first's `#000017`, ahead of the link written between
+them (`#00001F`). Scattered pairs, a reversed pair, an inverted link
+first or second, `Rel_Back`, `BiRel`, `_Neighbor`, two interleaved
+pairs, three links on one pair, a pair in a boundary, and a legend page
+draw EQ too, each `.dot` equal to its capture and in the jar's draw
+order. The hidden-pair refusal is kept: `Lay_R(a, b)` after `Rel(a, b)`,
+and `Lay_D(a, b)` before it, both draw EQ with the refusal removed (2
+probes, lane-c4dynamic, 2026-11-08), which is too few to lift it.
 
 ## Where burl differs
 

@@ -34,8 +34,10 @@ module DescriptionSpec
     c4-reltag-neigh c4-reltag-amp c4-reltag-none c4-reltag-hide
     c4-tag-rc5sys c4-tag-rc7 c4-tag-dc40 c4-tag-dc7 c4-tag-sfont c4-tag-space-lead c4-tag-space-trail c4-tag-boundaryish c4-tag-fontcolor-before c4-tag-component
     c4-tag-corpus-layoutoptions-06 c4-tag-corpus-readme-18 c4-isdark-corpus-readme-07
-    c4-dyn-min c4-dyn-landscape
-    c4-nolink-ctx-2 c4-nolink-ctx-3 c4-nolink-2 c4-nolink-3 c4-nolink-4 c4-nolink-5 c4-nolink-boundary c4-nolink-legend c4-nolink-shapes c4-nolink-boundary-loose c4-nolink-sprites c4-nolink-sprites-legend)
+    c4-dyn-min c4-dyn-landscape c4-dyn-bus c4-dyn-busold
+    c4-nolink-ctx-2 c4-nolink-ctx-3 c4-nolink-2 c4-nolink-3 c4-nolink-4 c4-nolink-5 c4-nolink-boundary c4-nolink-legend c4-nolink-shapes c4-nolink-boundary-loose c4-nolink-sprites c4-nolink-sprites-legend
+    c4-reo-walk c4-reo-reverse c4-reo-inverted c4-reo-inverted-first c4-reo-back c4-reo-birel c4-reo-neighbor c4-reo-two-pairs
+    c4-reo-shared-end c4-reo-boundary c4-reo-three-scatter c4-reo-legend c4-reo-adjacent c4-reo-scatter)
 
   def self.source(name : String) : String
     File.read(DIR / "#{name}.puml")
@@ -195,15 +197,15 @@ end
 
 describe "what a description diagram refuses by name (12 S11)" do
   {
-    "rectangle \"a\" <<component>> as a\nrectangle \"b\" <<system>> as b\na -->> b : x"                               => "not laid out yet: a description diagram with no skinparam rectanglebackgroundcolor<<component>>",
-    "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, c, \"x\")"                                                            => "burl does not draw this yet: a link to an undeclared c in a description diagram",
-    "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, a, \"x\")"                                                            => "burl does not draw this yet: a link from a to itself in a description diagram",
-    "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")\ncomponent c"                                               => "burl does not draw this yet: component in a description diagram",
-    "System(a, \"A\")\nSystem(b, \"B\")\nSystem(c, \"C\")\nRel(a, b, \"x\")\nRel(b, c, \"y\")\nRel_Back(a, b, \"z\")" => "not laid out yet: a second link between a and b, not next to the first (line 8)",
-    "System(s, \"S\")\nSystem(u, \"U\")\nRel(s, u, \"x\")\nLay_R(s, u)"                                               => "not laid out yet: a hidden link on the same pair as another link, s and u (line 6)",
-    "System(a, \"A\")\nSystem(b, \"B\")\nRel_R(a, b, \"#{"W" * 40}\")"                                                => "not laid out yet: a link's label large enough to widen dot's separation (line 5)",
-    "System(a, \"A\")\nSystem(b, \"B\")\na -[hidden]- b : x\nRel(a, b, \"x\")"                                        => "burl does not draw this yet: a link written -[hidden]- in a description diagram",
-    "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")\ncaption C"                                                 => "burl does not draw this yet: caption in a description diagram",
+    "rectangle \"a\" <<component>> as a\nrectangle \"b\" <<system>> as b\na -->> b : x"                     => "not laid out yet: a description diagram with no skinparam rectanglebackgroundcolor<<component>>",
+    "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, c, \"x\")"                                                  => "burl does not draw this yet: a link to an undeclared c in a description diagram",
+    "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, a, \"x\")"                                                  => "burl does not draw this yet: a link from a to itself in a description diagram",
+    "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")\ncomponent c"                                     => "burl does not draw this yet: component in a description diagram",
+    "System(s, \"S\")\nSystem(u, \"U\")\nSystem(c, \"C\")\nLay_D(s, u)\nRel(c, s, \"y\")\nRel(s, u, \"x\")" => "not laid out yet: a hidden link on the same pair as another link, s and u (line 8)",
+    "System(s, \"S\")\nSystem(u, \"U\")\nRel(s, u, \"x\")\nLay_R(s, u)"                                     => "not laid out yet: a hidden link on the same pair as another link, s and u (line 6)",
+    "System(a, \"A\")\nSystem(b, \"B\")\nRel_R(a, b, \"#{"W" * 40}\")"                                      => "not laid out yet: a link's label large enough to widen dot's separation (line 5)",
+    "System(a, \"A\")\nSystem(b, \"B\")\na -[hidden]- b : x\nRel(a, b, \"x\")"                              => "burl does not draw this yet: a link written -[hidden]- in a description diagram",
+    "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")\ncaption C"                                       => "burl does not draw this yet: caption in a description diagram",
   }.each do |body, why|
     it "refuses #{body.lines.last.inspect}" do
       DescriptionSpec.refusal(DescriptionSpec.c4(body)).should eq(why)
@@ -391,5 +393,32 @@ describe "what C4_Component's kinds refuse by name (12 S18)" do
     it "refuses #{body.lines.last.inspect}" do
       DescriptionSpec.refusal(comp.call(body)).should eq(why)
     end
+  end
+end
+
+# Svek's link order (12 S23; `CucaDiagramFileMakerSvek.addLinkNew` at
+# 149874a): each link joins the end of the run that starts at the first
+# link already placed on its pair, in either direction. The page fixtures
+# c4-reo-* and c4-dyn-bus are the jar's own captures of it.
+describe "Svek's link order (12 S23)" do
+  link = ->(from : String, to : String, label : String) { PlantUML::Description::Link.new(from, to, label, 0) }
+
+  it "puts L1(a,b) L2(c,d) L3(a,b) L4(e,f) L5(b,a) in the order L1 L3 L5 L2 L4" do
+    links = [link.call("a", "b", "L1"), link.call("c", "d", "L2"), link.call("a", "b", "L3"),
+             link.call("e", "f", "L4"), link.call("b", "a", "L5")]
+    PlantUML::Description::Draw.svek_order(links).map(&.label).should eq(%w(L1 L3 L5 L2 L4))
+  end
+
+  it "changes nothing it has already ordered" do
+    links = [link.call("a", "b", "1"), link.call("c", "d", "2"), link.call("b", "c", "3"),
+             link.call("b", "a", "4"), link.call("d", "a", "5"), link.call("a", "b", "6")]
+    once = PlantUML::Description::Draw.svek_order(links)
+    once.map(&.label).should eq(%w(1 4 6 2 3 5))
+    PlantUML::Description::Draw.svek_order(once).should eq(once)
+  end
+
+  it "leaves links on distinct pairs in source order, a shared end being no pair" do
+    links = [link.call("a", "b", "ab"), link.call("a", "c", "ac"), link.call("c", "b", "cb")]
+    PlantUML::Description::Draw.svek_order(links).map(&.label).should eq(%w(ab ac cb))
   end
 end
