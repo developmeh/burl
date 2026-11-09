@@ -73,14 +73,17 @@ module PlantUML::Description
     # (`hide stereotype`; 12 T17).
     def self.of(e : Entity, style : Style, sprites : Hash(String, String), m : Render::TextMeasure, hide : Bool = false) : EntityImage
       lines = [] of Line
+      check_aligned_breaks(e.label, PLACE, e.line_number)
       check_separators(e.label, PLACE, e.line_number)
       unless hide
         # One line per stereotype: the tags `$tags` writes, then the kind
         # (`«t»`, then `«container»`; 12 S19).
+        # Upright under `FontStyle normal`, as C4 writes it for a node (12 S25).
+        italic = !style.plain?(e.stereotypes, e.shape)
         e.stereotypes.each do |s|
           stereo = "«#{s}»"
-          lines << Line.new([Render::Creole::Piece.new(stereo, italic: true, size: style.stereotype_size)],
-            m.width(stereo, style.stereotype_size, italic: true), STEREO_ROOM, true)
+          lines << Line.new([Render::Creole::Piece.new(stereo, italic: italic, size: style.stereotype_size)],
+            m.width(stereo, style.stereotype_size, italic: italic), STEREO_ROOM, true)
         end
       end
       e.label.split("\\n").each do |l|
@@ -129,6 +132,16 @@ module PlantUML::Description
     # rule of `creole_marks?` does not catch. `..` and `==` are the same
     # creole and unmeasured.
     SHORT_RULE = /\A(?:--|__|\.\.|==)\z/
+
+    # A `\l` or `\r` line break, as C4's `Node_L`, `Node_R` and their
+    # `Deployment_Node_` forms write: 1.2026.8 aligns a title's lines by
+    # the last one (readD, unmeasured), and the line breaks are not read
+    # here. Refused by name.
+    def self.check_aligned_breaks(label : String, place : String, at : Int32) : Nil
+      if label.includes?("\\l") || label.includes?("\\r")
+        raise Render::Refused.new("a \\l or \\r line break (C4's Node_L or Node_R) in a #{place}", at)
+      end
+    end
 
     # User text that escapes the separators C4 writes around it (12 S12;
     # burl-support's break of 88db8c4e). A `[[` with no `]]` after it opens a

@@ -33,21 +33,33 @@ module PlantUML::Description
       k[key.size + 2...-2].strip
     end
 
-    # A boundary's paints: its border, its title's color, its stereotype's
-    # size, its dash, and its corner radius (nil for square; with no
-    # `RoundCorner`, `DEFAULT_CORNER`, as on a plain `Boundary`). C4 writes `BackgroundColor transparent`,
-    # `BorderStyle dashed` and no `RoundCorner` other than 0 for each
-    # boundary kind; any other value is refused by name.
-    def boundary(stereos : Array(String)) : {String, String, Float64, Array(Float64)?, Float64?}
+    # A group's paints (12 S13, S25): its frame's `border`, its title's
+    # `font` colour, its stereotype lines' `stereo_font` (nil in C4's
+    # `transparent`: measured, not drawn), its `fill` (`"none"` when
+    # transparent), the stereotypes' `size`, its `dash`, its `corner`
+    # radius (nil for square; with no `RoundCorner`, `DEFAULT_CORNER`, as
+    # on a plain `Boundary`), and whether `FontStyle normal` reaches it
+    # (`plain`).
+    record GroupPaint, border : String, font : String, stereo_font : String?, fill : String, size : Float64,
+      dash : Array(Float64)?, corner : Float64?, plain : Bool
+
+    # A group's paints. C4 writes, for each boundary kind, `BackgroundColor
+    # transparent`, `BorderStyle dashed` and no `RoundCorner` other than 0;
+    # for a node, a `BackgroundColor`, which fills its frame (#FFFFFF, n1 to
+    # n3), and `FontStyle normal`. Any other value is refused by name.
+    def boundary(stereos : Array(String)) : GroupPaint
+      fill = "none"
       if (bg = first("rectanglebackgroundcolor", stereos)) && bg.value.strip.downcase != "transparent"
-        raise Render::Refused.new("skinparam #{bg.key} #{bg.value.strip} on a boundary", bg.line_number)
+        fill = Render::Colour.parse(bg.value, "skinparam #{bg.key}", bg.line_number)
       end
       {"roundcorner", "diagonalcorner"}.each do |k|
         if (el = first("rectangle#{k}", stereos)) && el.value.strip != "0"
           raise Render::Refused.new("skinparam #{el.key} #{el.value.strip} on a boundary", el.line_number)
         end
       end
-      first("rectanglefontstyle", stereos).try { |el| raise Render::Refused.new("skinparam #{el.key} on a boundary", el.line_number) }
+      first("rectanglefontstyle", stereos).try do |el|
+        raise Render::Refused.new("skinparam #{el.key} #{el.value.strip} on a boundary", el.line_number) unless el.value.strip.downcase == "normal"
+      end
       dash = nil
       if el = first("rectangleborderstyle", stereos)
         raise Render::Refused.new("skinparam #{el.key} #{el.value.strip} on a boundary", el.line_number) unless el.value.strip.downcase == "dashed"
@@ -56,20 +68,27 @@ module PlantUML::Description
       border = first("rectanglebordercolor", stereos) || raise Render::Refused.new("a boundary with no skinparam rectangle BorderColor")
       font = first("rectanglefontcolor", stereos) || raise Render::Refused.new("a boundary with no skinparam rectangle FontColor")
       size = first("rectanglestereotypefontsize", stereos) || raise Render::Refused.new("a boundary with no rectangle StereotypeFontSize")
-      {Render::Colour.parse(border.value, "skinparam #{border.key}", border.line_number),
-       Render::Colour.parse(font.value, "skinparam #{font.key}", font.line_number),
-       number(size), dash, first("rectangleroundcorner", stereos) ? nil : DEFAULT_CORNER}
+      sfont = first("rectanglestereotypefontcolor", stereos) || raise Render::Refused.new("a boundary with no skinparam rectangle StereotypeFontColor")
+      stereo_font = sfont.value.strip.downcase == "transparent" ? nil : Render::Colour.parse(sfont.value, "skinparam #{sfont.key}", sfont.line_number)
+      GroupPaint.new(Render::Colour.parse(border.value, "skinparam #{border.key}", border.line_number),
+        Render::Colour.parse(font.value, "skinparam #{font.key}", font.line_number), stereo_font, fill,
+        number(size), dash, first("rectangleroundcorner", stereos) ? nil : DEFAULT_CORNER, plain?(stereos))
     end
   end
 
-  # A boundary's title, as `ClusterHeader` sizes it (12 S13, read at
+  # A group's title, as `ClusterHeader` sizes it (12 S13, read at
   # 149874a and measured on c4-bound-*): one line per stereotype, italic
   # at the stereotype's size, then the label's lines, bold, each in its own
   # size, never wrapped (a 608-wide title is one line: c4-bound-long);
   # the block is its widest line by the sum of its lines' heights.
   # Each run is at least 10 high (`TextMeasure::MIN_RUN_HEIGHT`), so a
-  # stereotype at 6 counts 10. The stereotype lines are measured and, in
-  # C4's transparent color, not drawn.
+  # stereotype at 6 counts 10. The stereotype lines are measured, and drawn
+  # unless C4 makes them transparent, as it does for a boundary.
+  #
+  # Under `FontStyle normal` (a node, 12 S25) the stereotype lines are
+  # upright and the label's lines regular, a heading still bold; an empty
+  # line is then one regular blank at 14 (c4-dep-nested). An empty line in
+  # a bold title is unmeasured and refused.
   class GroupTitle
     PLACE = "boundary's title"
     SIZE  = 14.0
@@ -80,30 +99,93 @@ module PlantUML::Description
     TOP = 2.0
 
     getter lines : Array(Array(Render::Creole::Piece))
+    # Each line cut at its tabs: one segment, or one more for each `\t`.
+    getter segments : Array(Array(Array(Render::Creole::Piece)))
     getter stereo_height : Float64
     getter width : Float64
     getter height : Float64
 
-    def initialize(group : Group, style : Style, stereo_size : Float64, @m : Render::TextMeasure, hide : Bool = false)
-      stereos = hide ? [] of String : group.stereotypes
-      widths = stereos.map { |s| @m.width("«#{s}»", stereo_size, italic: true) }
+    getter stereos : Array(String)
+    getter stereo_size : Float64
+    getter? plain : Bool
+
+    def initialize(group : Group, style : Style, @stereo_size : Float64, @m : Render::TextMeasure, hide : Bool = false, @plain : Bool = false)
+      @stereos = stereos = hide ? [] of String : group.stereotypes
+      widths = stereos.map { |s| @m.width("«#{s}»", stereo_size, italic: !plain) }
       @stereo_height = stereos.size * @m.line_height(stereo_size)
+      EntityImage.check_aligned_breaks(group.label, PLACE, group.line_number)
       EntityImage.check_separators(group.label, PLACE, group.line_number)
-      @lines = group.label.split("\\n").map do |l|
-        raise Render::Refused.new("an empty line in a #{PLACE}", group.line_number) if l.empty?
+      @segments = group.label.split("\\n").map do |l|
+        if l.empty?
+          raise Render::Refused.new("an empty line in a #{PLACE}", group.line_number) unless plain
+          next [[Render::Creole::Piece.new(" ", size: SIZE)]]
+        end
+        if t = GroupTitle.tabbed(l, group.line_number)
+          next t
+        end
         # `System_Boundary(b, "")` writes `== ` and nothing after it: 1.2026.8
         # draws one bold blank (burl-support's b10), unmeasured here.
         raise Render::Refused.new("an empty boundary title", group.line_number) if l.matches?(/\A=+[ \t]*\z/)
         EntityImage.check_marks(l, PLACE, group.line_number)
-        pieces = Render::Creole.pieces(l, SIZE, PLACE, group.line_number, headings: true, bold: true, escape: EntityImage::ESCAPE)
-        pieces
+        [Render::Creole.pieces(l, SIZE, PLACE, group.line_number, headings: true, bold: !plain, escape: EntityImage::ESCAPE)]
       end
-      @width = (widths + @lines.map { |ps| line_width(ps) }).max
+      @lines = @segments.map(&.flatten)
+      @width = (widths + @segments.map { |segs| segments_width(segs) }).max
       @height = @stereo_height + @lines.sum { |ps| Render::Creole.ascent(@m, ps) + Render::Creole.descent(@m, ps) }
     end
 
     def line_width(ps : Array(Render::Creole::Piece)) : Float64
       ps.sum { |p| Render::Creole.width(@m, p) }
+    end
+
+    # A heading as C4's `== ` writes a node's name, with a `\t` in it or a
+    # run of `*`s that closes no `**` (the core samples' `bigbank-api***\tx8`;
+    # tb1, 2026-11-08): each stretch between tabs is one bold run at the
+    # heading's size, `*`s as written. The creole reader refuses both, and
+    # its rule for a heading is shared with the sequence path, so it is
+    # not changed. Nil for any other line; a tab outside such a heading,
+    # or with other markup beside it, is refused by name.
+    TABBED_TEXT = /\A[^<>\/~\[\]\\|"=]*\z/
+
+    def self.tabbed(line : String, at : Int32) : Array(Array(Render::Creole::Piece))?
+      tab = line.includes?("\\t")
+      m = /\A== (.*)\z/.match(line)
+      stars = m && m[1].includes?("**")
+      return nil unless tab || stars
+      raise Render::Refused.new("a tab in a #{PLACE}, outside a == heading", at) unless m
+      segs = m[1].split("\\t")
+      unless segs.all? { |s| TABBED_TEXT.matches?(s) && !s.matches?(/\*\*.+?\*\*|--|__|\^\^|,,|\A\*/) && s == s.strip }
+        raise Render::Refused.new("a tab or ** beside other markup in a #{PLACE}", at)
+      end
+      raise Render::Refused.new("an empty run between tabs in a #{PLACE}", at) if segs[1..].any?(&.empty?) || segs.size < 1
+      segs.map { |s| s.empty? ? [] of Render::Creole::Piece : [Render::Creole::Piece.new(s, bold: true, size: SIZE + 2)] }
+    end
+
+    # Where each segment of a line starts: a tab moves to the next multiple
+    # of 8 spaces of the heading's bold font (tb1: 33.28 at 16, so `abc`
+    # at 28.0 goes to 33.28 and `abcd` at 38.3 to 66.56), and a line that
+    # starts with one stays at 0. A stretch ending exactly on a stop is
+    # unmeasured and refused.
+    def offsets(segs : Array(Array(Render::Creole::Piece))) : Array(Float64)
+      x = 0.0
+      out = [] of Float64
+      segs.each_with_index do |s, i|
+        if i > 0
+          unit = 8 * @m.width(" ", SIZE + 2, bold: true)
+          q = x / unit
+          if x > 0 && (q - q.round).abs < 1e-9
+            raise Render::Refused.new("a tab whose text ends exactly on a tab stop, in a #{PLACE}")
+          end
+          x = q.ceil * unit
+        end
+        out << x
+        x += line_width(s)
+      end
+      out
+    end
+
+    def segments_width(segs : Array(Array(Render::Creole::Piece))) : Float64
+      offsets(segs).last + line_width(segs.last)
     end
 
     def table_w : Int32
@@ -114,15 +196,30 @@ module PlantUML::Description
       (@height - TABLE_SHORT).to_i
     end
 
+    # The stereotype lines' runs in a frame whose top-left is `x`, `y` and
+    # which is `w` wide, each centered on the frame, from `TOP` down.
+    def stereo_runs(x : Float64, y : Float64, w : Float64) : Array(Render::TextRun)
+      lh = @m.line_height(@stereo_size)
+      @stereos.each_with_index.flat_map do |s, k|
+        ps = [Render::Creole::Piece.new("«#{s}»", italic: !plain?, size: @stereo_size)]
+        baseline = y + TOP + k * lh + Render::Creole.ascent(@m, ps)
+        Render::Creole.runs(ps, x + (w - line_width(ps)) / 2, baseline, Render::Creole.descent(@m, ps), @m)
+      end.to_a
+    end
+
     # The title's runs in a frame whose top-left is `x`, `y` and which is
     # `w` wide: each line centered on the frame.
     def runs(x : Float64, y : Float64, w : Float64) : Array(Render::TextRun)
       baseline, below = y + TOP + @stereo_height, 0.0
-      @lines.flat_map do |ps|
+      @segments.each_with_index.flat_map do |segs, k|
+        ps = @lines[k]
         baseline += below + Render::Creole.ascent(@m, ps)
         below = Render::Creole.descent(@m, ps)
-        Render::Creole.runs(ps, x + (w - line_width(ps)) / 2, baseline, below, @m)
-      end
+        left = x + (w - segments_width(segs)) / 2
+        offsets(segs).zip(segs).flat_map do |(dx, s)|
+          s.empty? ? [] of Render::TextRun : Render::Creole.runs(s, left + dx, baseline, below, @m)
+        end
+      end.to_a
     end
   end
 end

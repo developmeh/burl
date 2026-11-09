@@ -121,7 +121,9 @@ module PlantUML::Description
         raise Render::Refused.new("skinparam #{element}DiagonalCorner on a drawn #{element}")
       end
       corner = round.nil? ? DEFAULT_CORNER : (round > 0 ? round / 2 : nil)
-      first("#{element}fontstyle", stereos).try { |el| raise Render::Refused.new("skinparam #{el.key} on a drawn #{element}", el.line_number) }
+      first("#{element}fontstyle", stereos).try do |el|
+        raise Render::Refused.new("skinparam #{el.key} #{el.value.strip} on a drawn #{element}", el.line_number) unless plain_value?(el)
+      end
       # A stereotype's own StereotypeFontSize: 1.2026.8 draws the lines at it
       # and grows the box (burl-support's s1, s2), and this measures every
       # element's at the one size. Refused unless it is that size.
@@ -182,6 +184,21 @@ module PlantUML::Description
       raise Render::Refused.new("a link's tag with both line.bold and a thickness", l.line_number) if bold && thick
       LinkPaint.new(tag.try(&.colour) || @arrow, tag.try(&.text) || @arrow_font, tag.try(&.dash),
         bold ? 2.0 : (thick || 1.0))
+    end
+
+    # Whether `FontStyle normal` reaches an element or a group whose
+    # stereotypes are `stereos`, as C4 writes it for `rectangle<<node>>`
+    # (12 S25). 1.2026.8 then draws the stereotype lines upright, where they
+    # are otherwise italic, and a group's title lines regular, where they are
+    # otherwise bold; a heading stays bold (k1 to k3, 2026-11-08: with
+    # `FontStyle italic`, every line is italic). Any other value is refused
+    # where it is read.
+    def plain?(stereos : Array(String), element : String = "rectangle") : Bool
+      first("#{element}fontstyle", stereos).try { |el| plain_value?(el) } || false
+    end
+
+    private def plain_value?(el : Skinparam) : Bool
+      el.value.strip.downcase == "normal"
     end
 
     private def corner_size(el : Skinparam) : Float64
@@ -274,7 +291,10 @@ module PlantUML::Description
       style = Style.new(g.diagram)
       sprites = Render::Sprite.declared(g.diagram)
       images = g.entities.map { |e| EntityImage.of(e, style, sprites, m, g.hide_stereotype?) }
-      titles = g.groups.map { |grp| GroupTitle.new(grp, style, style.boundary(grp.stereotypes)[2], m, g.hide_stereotype?) }
+      titles = g.groups.map do |grp|
+        gp = style.boundary(grp.stereotypes)
+        GroupTitle.new(grp, style, gp.size, m, g.hide_stereotype?, gp.plain)
+      end
 
       # Color ids, depth first (`GraphvizImageBuilder.java:226-263`, read
       # at 149874a; 12 T13): each boundary takes 4, then its entities,
@@ -575,19 +595,6 @@ module PlantUML::Description
       # The page: 5 right and below (`CucaDiagram.getDefaultMargins`), and
       # `SvgGraphics.ensureVisible`'s `(int)(x + 1)`.
       Wrapped.new(sx, sy, (total_w + DOC_MARGIN + 1).to_i, (total_h + DOC_MARGIN + 1).to_i, title, drawn)
-    end
-
-    private def self.draw_frames(items : Array(Render::DL::Prim), g : Graph, pl : Plan,
-                                 frames : Array({Float64, Float64, Float64, Float64}), move : Proc(Point, Point)) : Nil
-      pl.order.each do |(kind, i)|
-        next unless kind == :group
-        grp = g.groups[i]
-        fx, fy = move.call({frames[i][0], frames[i][1]})
-        border, font, _, dash, corner = pl.style.boundary(grp.stereotypes)
-        items << Render::DL::Rect.new(fx, fy, frames[i][2], frames[i][3],
-          Render::DL::Paint.new(fill: "none", stroke: Render::DL::Stroke.new(border, Style::BOUNDARY_BORDER, dash)), corner, corner)
-        pl.titles[i].runs(fx, fy, frames[i][2]).each { |t| Render::Draw.text(items, t, fill: font) }
-      end
     end
 
     private def self.draw_entities(items : Array(Render::DL::Prim), g : Graph, pl : Plan, placed : Dot::Placement,

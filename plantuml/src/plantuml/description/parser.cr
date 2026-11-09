@@ -61,8 +61,8 @@ module PlantUML::Description
   class Parser < PlantUML::Parser
     WS = %q([ \t\n\x0B\f\r\x{00A0}])
     # The C4 stereotypes this subset draws: what `Person`, `System` and
-    # their `_Ext` kinds write (12 T1, T5).
-    STEREOTYPES = %w(person system external_person external_system container external_container component external_component)
+    # their `_Ext` kinds write (12 T1, T5), and a `Node` with no body (12 S25).
+    STEREOTYPES = %w(person system external_person external_system container external_container component external_component node)
     # A boundary's stereotype as C4 writes it on an element, `<<boundary>>` or
     # `AddBoundaryTag`'s `<<t_boundary>>`, unmeasured there. A tag that merely
     # contains the word (`myboundary`) is an ordinary tag, drawn EQ.
@@ -102,9 +102,10 @@ module PlantUML::Description
     TITLE_OR_LEGEND = /\A(?:title|legend)(?=[ \t\x{00A0}:]|\z)/i
     # A boundary's opening line, as C4's `System_Boundary`,
     # `Container_Boundary`, `Enterprise_Boundary` and `Boundary` write it,
-    # and the stereotype lists this subset draws (12 G5).
+    # and the stereotype lists this subset draws (12 G5); C4_Deployment's
+    # `Deployment_Node` and `Node` with a body write `<<node>>` (12 S25).
     BOUNDARY   = /\Arectangle#{WS}+"([^"]*)"#{WS}+((?:<<[^<>]*>>#{WS}*)+)as#{WS}+([\p{L}\p{N}_]+)#{WS}*\{\z/i
-    BOUNDARIES = [%w(boundary), %w(system_boundary boundary), %w(container_boundary boundary), %w(enterprise_boundary boundary)]
+    BOUNDARIES = [%w(boundary), %w(system_boundary boundary), %w(container_boundary boundary), %w(enterprise_boundary boundary), %w(node)]
 
     def initialize(source : String)
       super(source)
@@ -190,6 +191,8 @@ module PlantUML::Description
       return gap(number, raw, WILDCARD) if stereos.includes?("&")
       # The kind is the last stereotype, after any tags.
       return gap(number, raw, "person <<#{stereo}>>") if shape == "person" && !PERSONS.includes?(stereo)
+      # C4 writes a node as a `rectangle` only; its other shapes are unmeasured.
+      return gap(number, raw, "#{shape} <<node>>") if stereo == "node" && shape != "rectangle"
       return gap(number, raw, "a second rectangle #{name}") if taken?(name)
       @entities << Entity.new(name, label, stereo, number, @open.last?, shape, stereos[0...-1])
     end
@@ -200,10 +203,20 @@ module PlantUML::Description
     private def boundary(m, raw, number)
       label, name = m[1], m[3]
       stereos = m[2].scan(/<<([^<>]*)>>/).map(&.[1].strip)
-      return gap(number, raw, "rectangle #{stereos.map { |s| "<<#{s}>>" }.join} with a body") unless BOUNDARIES.includes?(stereos)
+      unless BOUNDARIES.includes?(stereos) || tagged_node?(stereos)
+        return gap(number, raw, "rectangle #{stereos.map { |s| "<<#{s}>>" }.join} with a body")
+      end
       return gap(number, raw, "a second rectangle #{name}") if taken?(name)
       @groups << Group.new(name, label, stereos, @open.last?, number)
       @open << name
+    end
+
+    # A node's `$tags`, `<<t1>><<t2>><<node>>`: the tags an element may
+    # carry (`entity`), ahead of `node` (12 S25; t1). Tags on a boundary
+    # are unmeasured.
+    private def tagged_node?(stereos : Array(String)) : Bool
+      stereos.size > 1 && stereos.last == "node" &&
+        stereos[0...-1].none? { |t| t.empty? || t == "&" || STEREOTYPES.includes?(t) || BOUNDARY_TAG.matches?(t) }
     end
 
     private def close(raw, number)

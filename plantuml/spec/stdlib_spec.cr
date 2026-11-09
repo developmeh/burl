@@ -25,8 +25,8 @@ module StdlibSpec
 end
 
 describe "the bundled C4-PlantUML" do
-  it "lists the five files of the C4_Sequence chain, c4_dynamic and the licence" do
-    StdlibSpec.listed.keys.sort.should eq(%w(LICENSE c4.puml c4_component.puml c4_container.puml c4_context.puml c4_dynamic.puml c4_sequence.puml))
+  it "lists the five files of the C4_Sequence chain, c4_dynamic, c4_deployment and the licence" do
+    StdlibSpec.listed.keys.sort.should eq(%w(LICENSE c4.puml c4_component.puml c4_container.puml c4_context.puml c4_deployment.puml c4_dynamic.puml c4_sequence.puml))
   end
 
   it "holds every listed file byte for byte as PROVENANCE.md hashes it" do

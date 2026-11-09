@@ -1,0 +1,12 @@
+@startuml
+!include <C4/C4_Deployment>
+Deployment_Node(a, "Outer", "Data center", "The outer node, with a description."){
+  Deployment_Node(b, "Middle", "Ubuntu"){
+    Deployment_Node(c, "Inner", "Tomcat"){
+      Container(api, "API", "Java", "Provides things.")
+    }
+  }
+}
+Container(web, "Web", "JS")
+Rel(web, api, "calls", "HTTPS")
+@enduml
