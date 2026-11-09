@@ -1,0 +1,7 @@
+@startuml
+!include <C4/C4_Component>
+Container_Boundary(x, "X") {
+Component(a, "A")
+Component(b, "B")
+}
+@enduml

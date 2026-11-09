@@ -1,0 +1,6 @@
+@startuml predefined sprites Sample
+!include <C4/C4_Container>
+
+Person(userA, "User A", "with predefined sprite person", "person")
+Person(userB, "User B", "with predefined sprite person2", "person2")
+@enduml

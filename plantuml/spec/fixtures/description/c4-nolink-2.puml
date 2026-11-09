@@ -1,0 +1,5 @@
+@startuml
+!include <C4/C4_Component>
+Component(a, "A")
+Component(b, "B")
+@enduml

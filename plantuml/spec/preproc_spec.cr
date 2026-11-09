@@ -26,7 +26,7 @@ describe "the preprocessor, against 1.2026.8's --preproc" do
   fixtures = (Dir.glob((PreprocSpec::DIR / "*.puml").to_s) + Dir.glob((PreprocSpec::DIR / "inc" / "*.puml").to_s)).sort
 
   it "has the fixtures it was measured on" do
-    fixtures.size.should eq(56)
+    fixtures.size.should eq(57)
   end
 
   fixtures.each do |f|
@@ -50,6 +50,8 @@ describe "the preprocessor's refusals" do
       "A -> B : %upper(\"x\")"                     => "the preprocessor builtin %upper",
       "A -> B : %dec2hex(10)"                      => "the preprocessor builtin %dec2hex",
       "A -> B : %hex2dec(10)"                      => "the preprocessor builtin %hex2dec",
+      "A -> B : %is_dark(\"red-blue\")"            => "%is_dark of a gradient (red-blue)",
+      "A -> B : %is_dark(\"notacolour\")"          => "%is_dark of a value that is no colour (notacolour)",
       "A -> B : %str2json(1)"                      => "the preprocessor builtin %str2json",
       "!include nothing_here.iuml"                 => "an !include of a local file where no files can be read (nothing_here.iuml)",
       "!include <C4/C4_Nothing>"                   => "an !include of a library file the shard does not bundle (<C4/C4_Nothing>)",

@@ -215,7 +215,6 @@ start. 1.2026.8 draws strike-through struck, with the box 16 to 18 wider
 On the page:
 
 - a diagram of one entity, which 1.2026.8 lays out without dot (NOTE 1279);
-- a diagram with no link;
 - a skinparam key C4_Context does not write, and any value of one it
   reads that this does not draw: a `defaultTextAlignment` other than
   `center`, a round or diagonal corner other than 0, a border or font
@@ -492,6 +491,36 @@ draws the lines in that FontColor (burl-support-3's q01, q02, which
 master drew wrong, and q06 with a tag). Written the other way round, or
 unqualified, it does not, and both are drawn EQ (q04, `c4-tag-fontcolor-before`;
 q05). C4 writes both keys in one block in one colour, which is not refused.
+order are equal to each capture. A `$link` (`[[…]]` in the label), a
+`$tags` stereotype and a diagram of one component are refused by name,
+as for a Container.
+
+**S28. A diagram with no link** (G7; T30). 1.2026.8 draws a description diagram
+of two or more entities and no link. The `.dot` text it writes is the
+unlinked grid of S14 and the nodes, so there is nothing new to lay out:
+burl wrote that grid already, and refused the diagram only by a guard
+("a description diagram with no link"). With the guard gone the page is
+drawn as for any other. A diagram of one entity stays refused: the jar
+runs no dot for it (NOTE 1279). Measured on the jar, 2026-11-08.
+
+**S29. `%is_dark` of a colour written by name** (T31; plan 1277's G8). C4's
+`$contrastLegend` and `$flatLegend` call `%is_dark($color)`, and a legend
+colour may be a name (`orange`, `yellow`). The shard refused every name,
+and now answers as 1.2026.8 does (measured on the jar's `-preproc`,
+2026-11-08, 154 names in 4 spellings each):
+
+- A name `Render::Colour::NAMES` holds, in any case and with or without
+  a `#`, is dark exactly when the grey `(299 R + 587 G + 114 B) / 1000` of
+  its hex is under 128: all 154 agree with the jar, in each of `name`,
+  `NAME`, `#name` and the hex itself (48 are dark, 106 are not).
+- `transparent`, `background` and `automatic` are 1.
+- 8 hex digits are read as the shard already read them (`#80FF0000` is 0,
+  `#FF000080` is 1).
+- A gradient (`red-blue`, `#red/blue`) is 1 on the jar and is refused here
+  by name, since which colour decides it is not measured.
+- A value that is no colour (`notacolour`, `red;line.dashed`, `text:blue`,
+  a name with a space, `#`, `#ff`, `#GGG`) makes the jar exit 200, and is
+  refused here by name too.
 
 ## Oracle transcripts
 
@@ -832,6 +861,18 @@ jar's order with its `.dot` equal to the capture, and 24 refused by
 name; q04 and q05 EQ, and q01, q02 and q06 refused.
 `c4-tag-space-lead`, `-space-trail`, `-boundaryish` and
 `-fontcolor-before` are those cases' fixtures.
+### T30. No link (`c4-nolink-*`)
+
+Two to five `Component`s with no `Rel` (`c4-nolink-2` to `-5`); two in a
+`Container_Boundary` (`-boundary`) and one in it beside a loose one
+(`-boundary-loose`); with `SHOW_LEGEND()` (`-legend`); a `Component`, a
+`ComponentDb` and a `ComponentQueue` (`-shapes`); two Persons with
+predefined sprites, from C4-PlantUML's README and layout notes
+(`-sprites`, `-sprites-legend`); and two or three Context entities
+(`-ctx-2`, `-ctx-3`). burl draws the 12 sources EQ, the `.dot` text equal
+to each capture. Of the corpus's 285 sources, 3 moved with the guard
+gone (LayoutOptions-14, README-13 and TestPredefinedSprites), and all 3
+were refused before and are EQ now, with the jar's draw order.
 
 ### T24. C4_Dynamic's numbering (`c4-dyn-min`, `c4-dyn-landscape`)
 
@@ -851,6 +892,17 @@ sequence-style numbered view is `C4_Sequence`, drawn as a sequence diagram
 (09). `LAYOUT_LANDSCAPE()` writes `left to right direction` (`c4.puml:1556-1559`)
 (`c4-dyn-landscape`). burl draws both EQ, the `.dot` text equal to each
 capture.
+### T31. `%is_dark` of a name (`spec/fixtures/preproc/17-is-dark-names`)
+
+The fixture's source is five lines of `A -> B : %is_dark("orange")
+%is_dark("Orange") %is_dark("#orange") %is_dark("ORANGE")` and the
+colours of S29, its `.pre` the jar's `--preproc -pipe` output (`0 0 0 0`
+for the first line, `0 1 1 0` for the last), byte for byte. Three c4core
+corpus sources were refused at it. README-07 (`AddElementTag` with a name
+colour, a legend) now draws EQ, the `.dot` text equal to the capture and
+the draw order the jar's (`c4-isdark-corpus-readme-07`). TestLegend and
+TestLegendHidden go on to a refusal by name at `skinparam rectangle<<x>>
+Shadowing`.
 
 ## Where burl differs
 
