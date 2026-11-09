@@ -161,9 +161,13 @@ each as a `<text>` (T9).
 
 **S5. Text is measured in 16.16 fixed point.** Each Noto Sans glyph's
 advance, `units × scale` with the scale of 10's text measure, is rounded
-to a multiple of 1/65536 px: up for a regular run, to the nearest for a
-bold or an italic one (the italic face's own advances), a tie going up
-(Java's `Math.round`, not a tie to even). The rounded advances are summed
+to the nearest multiple of 1/65536 px, regular, bold and italic alike
+(the italic face's own advances), a tie going up (Java's `Math.round`,
+not a tie to even). Until 2026-11-08 a regular run was rounded up. Every
+regular capture was at 14 pt, where no ASCII glyph's advance has a
+fraction in (0, 0.5) of a unit, so up and to the nearest agree there.
+At 12 pt 57 ASCII glyphs differ: to the nearest matches all 14 widths of
+`measure-regular12` (T4), and up matches 5. The rounded advances are summed
 in single precision (`float`). The page's three decimals cannot see the
 difference; the `.dot` text's sixth decimal of an inch can (T4, T13).
 
@@ -656,7 +660,13 @@ all 14, exact 7, round 10. Over 3 bold ones, round matched all 3. Over the
 4 boxes whose stereotype sets the width (12-pt italic `«person»`,
 `«system»`, `«external_person»`, `«external_system»`), round matched all 4,
 exact 2, ceil 1, floor 1. Twenty spaces between `i`s (`measure-spaces20`)
-agree under every rounding.
+agree under every rounding. The "round" column is not each glyph rounded
+to the nearest 1/65536, which gives ceil's figures at 14 pt (S5): the
+fixtures hold under that rule. `measure-regular12` sets 14 Systems'
+widths by a `<size:12>` description each (`Ubuntu 16.04 LTS`, runs of
+`a`, `J`, `m`, digits and others). Rounded to the nearest, all 14 widths
+are the jar's. Rounded up, 9 are not, for example `Ubuntu 16.04 LTS`
+at 1.655456 against the jar's 1.655454.
 
 ### T5. The `_Ext` kinds, and the stereotype's margin (`c4-ctx-ext`, `c4-ctx-narrow`)
 
@@ -1013,9 +1023,8 @@ its capture, and writes each page in the jar's order.
 - **Where a label's +1 comes from.** The page's extent counts a label's
   text 1 past its end (S9). Reading `LimitFinder` and the edge label's
   `drawU` at 149874a would settle it.
-- **Why regular rounds up and bold and italic to the nearest** (S5).
-  Reading how Java's FreeType scaler returns an advance, and how synthetic
-  bold and the italic face change it, would settle it.
+- **Why Java rounds each advance to the nearest 1/65536** (S5). Reading
+  how its FreeType scaler returns an advance would settle it.
 - **Where 1.2026.8 breaks a line of CJK** under `wrapWidth` (S11).
   Reading `Neutron.isCjkOrJapanese` and the fill that uses it would settle
   it.

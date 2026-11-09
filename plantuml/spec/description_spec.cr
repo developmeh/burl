@@ -14,7 +14,7 @@ module DescriptionSpec
   # four `system`s at 14 pt, which only a per-glyph ceil reproduces, and
   # two bold headings, which only a per-glyph round does.
   PAGES = %w(c4-ctx-min c4-ctx-wrap c4-ctx-ext c4-ctx-narrow c4-ctx-label-wide c4-ctx-label-short c4-ctx-label-wrap
-    measure-regular-a16 measure-regular-system4 measure-bold-the6 measure-bold-a12 measure-spaces20
+    measure-regular-a16 measure-regular-system4 measure-bold-the6 measure-bold-a12 measure-spaces20 measure-regular12
     c4-ctx-three c4-ctx-star c4-ctx-five rect-default-corner c4-ctx-cjk
     c4-ctx-rel-techn-wrap c4-cont-min c4-cont-bank c4-cont-techn-empty c4-cont-csharp c4-cont-pipe c4-cont-backslash c4-cont-amp
     c4-cont-italic-a40 c4-cont-italic-a48 c4-cont-close-bracket c4-cont-desc-open-link c4-cont-rel-techn-bracket
