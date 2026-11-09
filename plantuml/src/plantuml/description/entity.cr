@@ -93,6 +93,10 @@ module PlantUML::Description
           lines << line([Render::Creole::Piece.new(" ", size: SIZE)], m)
           next
         end
+        if Render::LabelTable.row?(l)
+          # Unmeasured in an element, where C4's `AddProperty` also writes it.
+          raise Render::Refused.new("a property table (C4's AddProperty) in a #{PLACE}", e.line_number)
+        end
         EntityImage.check_marks(l, PLACE, e.line_number)
         pieces = Render::Creole.pieces(l, SIZE, PLACE, e.line_number, headings: true, sprites: sprites, escape: ESCAPE)
         if pieces.any?(&.sprite)

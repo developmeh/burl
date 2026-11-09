@@ -112,6 +112,10 @@ module PlantUML::Description
     # line, which a left or right one aligns to.
     getter align : Symbol
     getter block : Float64
+    # C4's `AddProperty` table, the label's last lines (12 S27), and the
+    # height of the lines above it.
+    getter table : Render::LabelTable?
+    getter text_height : Float64
 
     def initialize(group : Group, style : Style, @stereo_size : Float64, @m : Render::TextMeasure, hide : Bool = false, @plain : Bool = false)
       @stereos = stereos = hide ? [] of String : group.stereotypes
@@ -126,7 +130,10 @@ module PlantUML::Description
                else            :center
                end
       EntityImage.check_separators(group.label, PLACE, group.line_number)
-      @segments = group.label.split(EntityImage::LINE_BREAK).map do |l|
+      raw = group.label.split(EntityImage::LINE_BREAK)
+      @table = GroupTitle.table(raw, plain, @m, group.line_number)
+      raw = raw.reject { |l| Render::LabelTable.row?(l) } if @table
+      @segments = raw.map do |l|
         if l.empty?
           raise Render::Refused.new("an empty line in a #{PLACE}", group.line_number) unless plain
           next [[Render::Creole::Piece.new(" ", size: SIZE)]]
@@ -142,12 +149,17 @@ module PlantUML::Description
       end
       @lines = @segments.map(&.flatten)
       @block = @segments.max_of { |segs| segments_width(segs) }
+      if (t = @table) && @align != :center && t.width > @block
+        # Whether the block is then the table's width is unmeasured.
+        raise Render::Refused.new("a property table wider than a left- or right-aligned #{PLACE}", group.line_number)
+      end
       if @align != :center && widths.any?(&.>(@block))
         # Whether the block is then the stereotype's width is unmeasured.
         raise Render::Refused.new("a stereotype wider than a left- or right-aligned #{PLACE}", group.line_number)
       end
-      @width = (widths + @segments.map { |segs| segments_width(segs) }).max
-      @height = @stereo_height + @lines.sum { |ps| Render::Creole.ascent(@m, ps) + Render::Creole.descent(@m, ps) }
+      @width = (widths + @segments.map { |segs| segments_width(segs) } + [@table.try(&.width) || 0.0]).max
+      @text_height = @lines.sum { |ps| Render::Creole.ascent(@m, ps) + Render::Creole.descent(@m, ps) }
+      @height = @stereo_height + @text_height + (@table.try(&.height(@m)) || 0.0)
     end
 
     def line_width(ps : Array(Render::Creole::Piece)) : Float64
@@ -198,6 +210,37 @@ module PlantUML::Description
         x += line_width(s)
       end
       out
+    end
+
+    # C4's `AddProperty` table in a node's title (12 S27): the label's last
+    # lines, each a row `| a | b |`, read and drawn as a message label's
+    # table is (`Render::LabelTable`, 11 S23). That is what 1.2026.8 draws
+    # (n6, the core bigbankplc-details sample): a cell as wide as its runs
+    # with their blanks, a `=` cell bold, rows a line at 14 high, 2 above
+    # and below, the texts and then the rules, 1 wide in the title's color.
+    # A table with no line above it, a line after it, or in a bold title is
+    # unmeasured and refused.
+    def self.table(raw : Array(String), plain : Bool, m : Render::TextMeasure, at : Int32) : Render::LabelTable?
+      first = raw.index { |l| Render::LabelTable.row?(l) } || return nil
+      raise Render::Refused.new("a property table in a bold #{PLACE}", at) unless plain
+      raise Render::Refused.new("a property table with no line above it in a #{PLACE}", at) if first == 0
+      unless raw[first..].all? { |l| Render::LabelTable.row?(l) }
+        raise Render::Refused.new("a line after a property table in a #{PLACE}", at)
+      end
+      Render::LabelTable.of(raw[first..], SIZE, m, at)
+    end
+
+    # The table's texts and rules in a frame whose top-left is `x`, `y` and
+    # which is `w` wide: below the label's lines, aligned as they are, to
+    # the block's edge after a `\l` or `\r` (bigbankplc-details' `dn`).
+    def table_drawn(x : Float64, y : Float64, w : Float64) : Array(Render::TextRun | Render::LabelRule)
+      t = @table || return [] of Render::TextRun | Render::LabelRule
+      tx = case @align
+           when :left  then x + (w - @block) / 2
+           when :right then x + (w + @block) / 2 - t.width
+           else             x + (w - t.width) / 2
+           end
+      t.drawn(tx, y + TOP + @stereo_height + @text_height, @m)
     end
 
     def segments_width(segs : Array(Array(Render::Creole::Piece))) : Float64

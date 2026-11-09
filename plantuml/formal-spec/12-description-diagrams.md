@@ -612,9 +612,9 @@ and `EntityImageDescription`.
   a stop is unmeasured and refused. Any other markup beside a tab is
   refused, and so is a tab outside a heading.
 
-Refused by name: a node's sprite, `AddProperty`'s table in a node's
-title, an empty node, a node written as a `database` or a `queue`, and a
-link to a node with a body (as to a boundary, S13).
+Refused by name: a node's sprite, an empty node, a node written as a
+`database` or a `queue`, and a link to a node with a body (as to a
+boundary, S13).
 
 **S26. `\l` and `\r`** (T28), what C4's `Node_L`, `Node_R` and their
 `Deployment_Node_` forms write in place of `\n`. Each breaks a line as
@@ -635,6 +635,24 @@ link to a node with a body (as to a boundary, S13).
 - A `~` before a `\l` or a `\r` is refused, as one before a `\n` is
   (S12), and so is a `\l` or a `\r` in a link's label, which C4 never
   writes.
+
+**S27. `AddProperty`'s table in a node's title** (T29). C4 appends a
+node's properties to its label as creole table rows: `|= Property |=
+Value |` (or `SetPropertyHeader`'s columns), then `| Java Version | 8 |`
+for each `AddProperty` written since the last element. `WithoutPropertyHeader`
+drops the header, and its rows read `| Location |= London |`. The rows
+follow the label's lines, after `\n`, `\l` or `\r`. The jar draws them as a
+message label's table (11 S23): a column as wide as its widest cell,
+blanks included; a `=` cell bold, in any row; rows one line at 14
+(19.068) high, starting 2 below the line above; the texts row by row,
+then a rule at every row's edge and every column's, in the title's
+color and 1 wide. The table is centered on the frame. After a `\l` or `\r`
+it sits at the block's left or right edge, as the lines do. That is
+measured where the lines are wider than the table (bigbankplc-details'
+`dn` and `bb2`). A table wider than an aligned block is refused, as are
+a table with no line above it, a line after it, one in a bold title, and
+one in an element's label (README-22, TestProperty), where the jar's
+cell sizes are unmeasured.
 
 ## Oracle transcripts
 
@@ -1112,6 +1130,20 @@ ends at 193.164), and `== Other\rfirst right\lthen left` every line
 left-aligned (at 73.34): the last one decides. Every
 page draws in the jar's order (seq.py).
 
+### T29. Properties (`c4-dep-props*`, `c4-dep-corpus-*`)
+
+`AddProperty("Java Version", "8")`, `AddProperty("Xmx", "512M")`, then a
+node (`c4-dep-props`): the jar draws a 132.96-wide table, centered on its
+frame from y 284.96, the bottom of `[Tomcat]` plus 2. It has three rows
+of 19.068, and its columns are 87.079 (` Java Version ` regular) and
+45.881 (` Value ` bold). `Property` is at 42.159, the column's left plus
+a space. Seven rules follow the six texts: four rows, then three
+columns. `-props-right` aligns the table right, `-props-3col` has
+`SetPropertyHeader`'s three columns, and `-props-center` has a header-less
+row under a description. C4-PlantUML's two Deployment samples
+(`c4-dep-corpus-bigbankplc`, `-details`) draw EQ, with the `.dot` byte
+for byte and in the jar's order (306 and 387 primitives, seq.py).
+
 ## Where burl differs
 
 | what | 1.2026.8 | burl | why |
@@ -1130,4 +1162,4 @@ page draws in the jar's order (seq.py).
 - **Where 1.2026.8 breaks a line of CJK** under `wrapWidth` (S11).
   Reading `Neutron.isCjkOrJapanese` and the fill that uses it would settle
   it.
-- **Every other C4 element:** plan 1277's slice 4. `$tags` is S19, nodes S25 and S26.
+- **Every other C4 element:** plan 1277's slice 4. `$tags` is S19, nodes S25 to S27.

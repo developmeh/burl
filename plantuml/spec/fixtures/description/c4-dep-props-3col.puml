@@ -1,0 +1,11 @@
+@startuml
+!include <C4/C4_Deployment>
+SetPropertyHeader("Property","Value", "Description")
+AddProperty("Prop1", "Value1", "Details1")
+AddProperty("Prop2", "Value2", "Details2")
+Deployment_Node(a, "Three columns", "Linux"){
+  Container(api, "API", "Java")
+}
+Container(web, "Web", "JS")
+Rel(web, api, "calls")
+@enduml
