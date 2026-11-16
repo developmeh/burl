@@ -1,8 +1,9 @@
 # Plan 1009, TABLE-RESOLVE, frame R4 (review 1034): the fallback. The
-# copy added a Notes column and changed Owner; home changed Owner and
+# copy removed the Due column and changed Owner; home changed Owner and
 # Due. The two copies' versions of row v1.69.0 no longer line up cell
 # for cell, so the row is asked about whole, as before this slice, and
-# one muted line under the subject says why.
+# one muted line under the subject says why. (A column the copy only
+# ADDED is matched by name instead: table-resolve-column-added.)
 mode Conflicts
 conflicts_queued 1
 conflict_index 0
@@ -11,5 +12,5 @@ conflict_subject Releases - one block
 conflict_columns_differ The copies' columns differ, so this row is chosen whole.
 conflict_base | v1.69.0 | open | burl-fb | 2026-11-07 |
 conflict_mine | v1.69.0 | open | Paul | 2026-11-30 |
-conflict_theirs | v1.69.0 | open | lane-tbl | 2026-11-07 | late |
+conflict_theirs | v1.69.0 | open | lane-tbl |
 conflict_cell_note

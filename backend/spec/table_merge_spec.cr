@@ -466,11 +466,69 @@ describe "a table conflict asks about one cell (plan 1009, TABLE-RESOLVE)" do
     end
   end
 
-  it "asks about the whole row when the copies' columns differ, and says so (R4)" do
+  it "asks only about the cell, with the copy's added column kept, when a column was added on one copy (TABLE-HEADER)" do
     with_table_fork do |home, copy_path|
       row_sid = Burl::Blocks.new(home.db).of(note_of(home).id)[4].stable_id
       with_copy(copy_path) do |copy, blocks|
         add_column(copy, blocks, "Notes")
+        set_cell(copy, blocks, 0, "Owner", "lane-tbl")
+        set_cell(copy, blocks, 0, "Notes", "n1")
+      end
+      set_cell(home, Burl::Blocks.new(home.db), 0, "Owner", "Paul")
+      set_cell(home, Burl::Blocks.new(home.db), 0, "Due", "2026-11-30")
+      home.save
+
+      home.import_from!(copy_path).conflict_count.should eq(1)
+      table_of(home).header.should eq(["Version", "Status", "Owner", "Due", "Notes"])
+      table_of(home).rows.first.cells.should eq(["v1.69.0", "open", "Paul", "2026-11-30", "n1"])
+      conflict = Burl::Conflicts.pending(home).first
+      conflict.block_stable_id.should eq(row_sid)
+      conflict.column.should eq("Owner")
+      conflict.columns_differ.should be_false
+      {conflict.base_text, conflict.mine_text, conflict.theirs_text}.should eq({"burl-fb", "Paul", "lane-tbl"})
+
+      Burl::Conflicts.resolve!(home, conflict.id, Burl::Conflicts::Resolution::Theirs)
+      table_of(home).rows.first.cells.should eq(["v1.69.0", "open", "lane-tbl", "2026-11-30", "n1"])
+      expect_coherent(home)
+    end
+  end
+
+  it "asks only about the cell when the copy added a column in the middle (TABLE-HEADER)" do
+    with_table_fork do |home, copy_path|
+      with_copy(copy_path) do |copy, blocks|
+        table = table_of(copy)
+        lines = blocks.of(note_of(copy).id)
+        (table.line..table.last_line).each do |i|
+          cells = lines[i].text.strip.strip('|').split('|').map(&.strip)
+          cells.insert(1, i == table.line ? "Notes" : (i == table.line + 1 ? "---" : ""))
+          blocks.set_text(lines[i].stable_id, "| " + cells.join(" | ") + " |")
+        end
+        set_cell(copy, blocks, 0, "Owner", "lane-tbl")
+      end
+      set_cell(home, Burl::Blocks.new(home.db), 0, "Owner", "Paul")
+      home.save
+
+      home.import_from!(copy_path).conflict_count.should eq(1)
+      table_of(home).header.should eq(["Version", "Notes", "Status", "Owner", "Due"])
+      conflict = Burl::Conflicts.pending(home).first
+      conflict.column.should eq("Owner")
+      conflict.cell.should eq(3)
+      {conflict.base_text, conflict.mine_text, conflict.theirs_text}.should eq({"burl-fb", "Paul", "lane-tbl"})
+      expect_coherent(home)
+    end
+  end
+
+  it "asks about the whole row when a column was removed on one copy (R4)" do
+    with_table_fork do |home, copy_path|
+      row_sid = Burl::Blocks.new(home.db).of(note_of(home).id)[4].stable_id
+      with_copy(copy_path) do |copy, blocks|
+        table = table_of(copy)
+        lines = blocks.of(note_of(copy).id)
+        (table.line..table.last_line).each do |i|
+          cells = lines[i].text.strip.strip('|').split('|').map(&.strip)
+          cells.pop
+          blocks.set_text(lines[i].stable_id, "| " + cells.join(" | ") + " |")
+        end
         set_cell(copy, blocks, 0, "Owner", "lane-tbl")
       end
       set_cell(home, Burl::Blocks.new(home.db), 0, "Owner", "Paul")
@@ -481,10 +539,53 @@ describe "a table conflict asks about one cell (plan 1009, TABLE-RESOLVE)" do
       conflict.block_stable_id.should eq(row_sid)
       conflict.cell.should be_nil
       conflict.columns_differ.should be_true
-      conflict.theirs_text.should eq("| v1.69.0 | open | lane-tbl | 2026-11-07 |  |")
+      expect_coherent(home)
+    end
+  end
 
-      Burl::Conflicts.resolve!(home, conflict.id, Burl::Conflicts::Resolution::Theirs)
-      table_of(home).rows.first.cells.should eq(["v1.69.0", "open", "lane-tbl", "2026-11-07", ""])
+  it "asks about the whole row when a header name repeats, since a name cannot say which cell (TABLE-HEADER)" do
+    body = <<-MD
+      Release tracker
+
+      | Version | Note | Owner | Note |
+      | --- | --- | --- | --- |
+      | v1.69.0 | a | burl-fb | b |
+
+      After the table.
+      MD
+    with_table_fork(body) do |home, copy_path|
+      with_copy(copy_path) do |copy, blocks|
+        add_column(copy, blocks, "Due")
+        row = blocks.of(note_of(copy).id)[4]
+        blocks.set_text(row.stable_id, row.text.sub("burl-fb", "lane-tbl"))
+      end
+      row = Burl::Blocks.new(home.db).of(note_of(home).id)[4]
+      Burl::Blocks.new(home.db).set_text(row.stable_id, row.text.sub("burl-fb", "Paul"))
+      home.save
+
+      home.import_from!(copy_path).conflict_count.should eq(1)
+      conflict = Burl::Conflicts.pending(home).first
+      conflict.cell.should be_nil
+      conflict.columns_differ.should be_true
+      expect_coherent(home)
+    end
+  end
+
+  it "asks about the whole row when a column was renamed on one copy (R4)" do
+    with_table_fork do |home, copy_path|
+      with_copy(copy_path) do |copy, blocks|
+        table = table_of(copy)
+        header = blocks.of(note_of(copy).id)[table.line]
+        blocks.set_text(header.stable_id, header.text.sub("Owner", "Owned by"))
+        add_column(copy, blocks, "Notes")
+        set_cell(copy, blocks, 0, "Owned by", "lane-tbl")
+      end
+      set_cell(home, Burl::Blocks.new(home.db), 0, "Owner", "Paul")
+      home.save
+
+      home.import_from!(copy_path).conflict_count.should eq(1)
+      conflict = Burl::Conflicts.pending(home).first
+      conflict.cell.should be_nil
       expect_coherent(home)
     end
   end
