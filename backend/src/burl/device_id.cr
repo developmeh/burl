@@ -34,6 +34,15 @@ module Burl
 
     @@cached : String? = nil
 
+    # Whether `name` reads as a device id: exactly 32 hex characters.
+    # A remark's author is a person's device id or an agent's name (plan
+    # 185 slice 5, ruled 2026-11-16), and this is how a reader tells the
+    # two apart. So burl-mcp's `--as` refuses a name of this shape, and an
+    # agent cannot be read as a person.
+    def self.shaped?(name : String) : Bool
+      name.size == 32 && name.each_char.all?(&.hex?)
+    end
+
     # This device's id: 32 lowercase hex characters, the same rendering
     # `notes.stable_id` uses.
     #

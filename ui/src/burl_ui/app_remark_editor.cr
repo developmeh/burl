@@ -213,9 +213,9 @@ module Burl
             # annotated as it was before (remark_editor_spec's "the line as
             # on screen" goes red with the flag alone).
             flush_body! if @body_autosaver.dirty? || body_differs_from_base?
-            # `#pinned_remark_at`: the wall clock, except under the render
-            # harness's clock pins, where a committed remark's time row must
-            # be the same on every run (plan 185 S2c's ruling).
+            # `#pinned_remark_at`: nil, so `annotate` stamps it, except under
+            # the render harness's clock pins, where a committed remark's time
+            # row must be the same on every run (plan 185 S2c's ruling).
             @notes.annotate(note_id, line, text, Burl::DeviceId.current, at: pinned_remark_at)
           end
         rescue ex : Burl::Annotations::Error | Burl::NewerFileRefused | Burl::UnknownSchemaRefused | Burl::HeldElsewhereRefused

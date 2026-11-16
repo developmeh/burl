@@ -120,11 +120,26 @@ describe Burl::Annotations do
       end
     end
 
-    # Two remarks in one millisecond share `at`, and their stable ids are
-    # random past it, so the tie is forced here with the second's id the
-    # smaller: only the row's insertion order can still put "first" first
+    # Two remarks made back to back can no longer share `at`: the second
+    # is stamped at least 1 ms after the first (`Annotations.next_at`), so
+    # they read in the order they were made however fast the machine is
     # (plan 281, seen on a fast build box).
-    it "keeps two remarks made in the same millisecond in the order they were made" do
+    it "keeps two remarks made back to back in the order they were made" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Alpha", body: "one")
+        line = line_ids(notes, note.id)[0]
+        first = notes.annotate(note.id, line, "first", AUTHOR)
+        second = notes.annotate(note.id, line, "second", AUTHOR)
+        second.at.should be > first.at
+        notes.annotations(note.id).map(&.text).should eq(["first", "second"])
+      end
+    end
+
+    # A tie that does reach a file (pinned stamps, or a foreign writer)
+    # reads by `stable_id`, which every copy holds, so copies agree. The
+    # tie is forced here with the first remark's id the larger.
+    it "reads a tie on at by stable_id, not by the order rows were inserted" do
       with_test_db do |db|
         notes = Burl::Notes.new(db.db)
         note = notes.create(nil, "Alpha", body: "one")
@@ -134,8 +149,8 @@ describe Burl::Annotations do
         db.db.exec "UPDATE annotations SET at = ? WHERE stable_id IN (?, ?)", first.at, first.stable_id, second.stable_id
         db.db.exec "UPDATE annotations SET stable_id = ? WHERE stable_id = ?", "f" * 32, first.stable_id
         db.db.exec "UPDATE annotations SET stable_id = ? WHERE stable_id = ?", "0" * 32, second.stable_id
-        notes.annotations(note.id).map(&.text).should eq(["first", "second"])
-        Burl::Annotations.new(db.db).all.map(&.text).should eq(["first", "second"])
+        notes.annotations(note.id).map(&.text).should eq(["second", "first"])
+        Burl::Annotations.new(db.db).all.map(&.text).should eq(["second", "first"])
       end
     end
 

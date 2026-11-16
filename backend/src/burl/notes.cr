@@ -2986,13 +2986,19 @@ module Burl
       notes
     end
 
+    # Who this handle's writes are recorded as, or nil when it records
+    # none. burl-mcp names a remark's author with it (plan 185 slice 5).
+    def writer : Attribution::Writer?
+      @writer
+    end
+
     # A remark against one line (ADR-0052, plan 185). `Annotations`
     # holds the rule; these are the two verbs plan 185 named on `Notes`,
     # sharing this handle's `Merkle` so the remark and its rehash land in
     # one window.
     def annotate(note_id : Int64, line_stable_id : String, text : String,
                  author : String = DeviceId.current,
-                 at : String = Annotations.now) : Annotations::Annotation
+                 at : String? = nil) : Annotations::Annotation
       Annotations.new(@db, @merkle).annotate(note_id, line_stable_id, text, author, at)
     end
 

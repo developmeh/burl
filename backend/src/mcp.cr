@@ -52,7 +52,8 @@ def usage
   STDERR.puts
   STDERR.puts "Serves the Model Context Protocol over stdin/stdout against"
   STDERR.puts "an existing burl database. Launched by an MCP client, not by hand."
-  STDERR.puts "--as names this agent's writes; without it they are \"burl-mcp on <host>\"."
+  STDERR.puts "--as names this agent's writes and remarks; without it they are \"burl-mcp on <host>\"."
+  STDERR.puts "A name of 32 hex characters is refused: that is how a person's device id reads."
   exit 1
 end
 

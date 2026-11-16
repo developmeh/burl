@@ -636,15 +636,15 @@ module Burl
       # The `at` a scripted remark is stamped with: the harness's own pins
       # (`BURL_UI_TODAY`, `BURL_UI_CLOCK`) plus one minute per remark
       # seeded so far, so a card's time rows are the same on every run
-      # and distinct, which also fixes their order. Without both pins --
-      # a script run by hand -- it is the wall clock, as an unscripted
-      # remark is.
-      private def pinned_remark_at : String
+      # and distinct, which also fixes their order. Without both pins it is
+      # nil, and `Annotations#annotate` stamps the remark itself: now, but
+      # never before a remark already on the line (plan 185 slice 5).
+      private def pinned_remark_at : String?
         n = @scripted_remarks
         @scripted_remarks += 1
         today = TODAY_OVERRIDE
         clock = CLOCK_OVERRIDE
-        return Burl::Annotations.now unless today && clock
+        return nil unless today && clock
         base = Time.parse_utc("#{today} #{clock}", "%Y-%m-%d %H:%M")
         (base + n.minutes).to_s("%Y-%m-%dT%H:%M:%S.%LZ")
       end
