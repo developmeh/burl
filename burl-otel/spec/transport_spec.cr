@@ -633,7 +633,7 @@ describe Burl::OTel::Transport do
 
   it "posts a body the encoder produced, which is the only pairing that matters" do
     delays = [] of Time::Span
-    resource = Burl::OTel::Resource.new("burl-ui", "1.45.2", "instance", env: {} of String => String)
+    resource = Burl::OTel::Resource.new("burl-ui", "1.45.2", "instance", env: {} of String => String, host_name: "spec-host", host_id: "spec-device")
     queue = Burl::OTel::Queue(Burl::OTel::Span).new
     health = Burl::OTel::Health.new
 

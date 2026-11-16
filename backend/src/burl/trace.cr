@@ -118,6 +118,22 @@ module Burl
       end
     end
 
+    # The resource every burl binary exports with: its own name and
+    # version, plus which machine it runs on (plan 1307, SPANID).
+    #
+    # `host.name` is the name this machine writes attribution under, and
+    # `host.id` is its device id, so a trace and a line's author name the
+    # machine the same way. burl-ui, burl-mcp and the CLI all build their
+    # resource here, so none of them can drop the two fields.
+    def self.resource(service_name : String, service_version : String) : Burl::OTel::Resource
+      Burl::OTel::Resource.new(
+        service_name,
+        service_version,
+        host_name: Burl::Attribution.host,
+        host_id: Burl::DeviceId.current,
+      )
+    end
+
     # The sink `Exporter` takes, bound to a program name and an `IO`.
     #
     # **STDERR by default and there is no stdout branch anywhere in this

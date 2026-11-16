@@ -54,7 +54,7 @@ if trace_resolved.enabled
         ca_file: trace_resolved.ca_file,
         timeout: trace_resolved.timeout_seconds.seconds,
       ),
-      Burl::OTel::Resource.new("burl-backend", Burl::VERSION),
+      Burl::Trace.resource("burl-backend", Burl::VERSION),
       # ADR-0044 §7's third rendering (#563 S7). The CLI has no panel and
       # no footer either, and a scripted `for f in *.burl` loop has
       # nobody watching at all — so one line on each edge, on stderr,

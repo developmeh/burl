@@ -1216,7 +1216,7 @@ describe Burl::OTel::TraceExporter do
   it "wires a Tracer to the runtime and posts a conformant OTLP body" do
     server = RecordingServer.new
     transport = Burl::OTel::Transport.new(server.uri, max_attempts: 1, sleeper: no_sleep)
-    resource = Burl::OTel::Resource.new("burl-spec", "0.0.0", "instance", env: {} of String => String)
+    resource = Burl::OTel::Resource.new("burl-spec", "0.0.0", "instance", env: {} of String => String, host_name: "spec-host", host_id: "spec-device")
 
     exporter = Burl::OTel::TraceExporter.build(
       transport,
@@ -1249,7 +1249,7 @@ describe Burl::OTel::TraceExporter do
 
   it "gives the tracer the exporter's own health record and not a second one" do
     transport = Burl::OTel::Transport.new(refused_endpoint, sleeper: no_sleep)
-    resource = Burl::OTel::Resource.new("burl-spec", "0.0.0", "instance", env: {} of String => String)
+    resource = Burl::OTel::Resource.new("burl-spec", "0.0.0", "instance", env: {} of String => String, host_name: "spec-host", host_id: "spec-device")
     exporter = Burl::OTel::TraceExporter.build(transport, resource)
     tracer = Burl::OTel::TraceExporter.tracer(exporter)
 
@@ -1283,7 +1283,7 @@ describe Burl::OTel::TraceExporter do
   it "reports a transition the TRACER caused, not only one the exporter caused" do
     states = [] of Burl::OTel::State
     transport = Burl::OTel::Transport.new(refused_endpoint, sleeper: no_sleep)
-    resource = Burl::OTel::Resource.new("burl-spec", "0.0.0", "instance", env: {} of String => String)
+    resource = Burl::OTel::Resource.new("burl-spec", "0.0.0", "instance", env: {} of String => String, host_name: "spec-host", host_id: "spec-device")
     exporter = Burl::OTel::TraceExporter.build(
       transport,
       resource,

@@ -100,7 +100,7 @@ if resolved.enabled
       ca_file: resolved.ca_file,
       timeout: resolved.timeout_seconds.seconds,
     )
-    resource = Burl::OTel::Resource.new("burl-mcp", Burl::VERSION)
+    resource = Burl::Trace.resource("burl-mcp", Burl::VERSION)
     # ADR-0044 §7's third rendering (#563 S7). `burl-mcp` is the surface
     # where a silent non-export is most invisible: there is no panel to
     # open, no footer to read, and the person who ticked the box in
