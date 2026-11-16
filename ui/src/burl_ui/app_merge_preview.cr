@@ -293,7 +293,7 @@ module Burl
         row += MERGE_PREVIEW_LINE_H
 
         summary = "#{report.notes.size} note change(s), " \
-                  "#{report.blocks.size} block change(s), " \
+                  "#{report.block_change_count} block change(s), " \
                   "#{report.conflict_count} conflict(s)"
         draw_text(summary, left, row, MENU_FONT_SIZE, Palette.text)
         # ADR-0055 ruling 5, "Just a count": the attachments this drain
@@ -329,7 +329,7 @@ module Burl
         end
         report.blocks.each do |change|
           break if shown >= budget
-          draw_text(merge_preview_row(change.kind, "#{change.note_title}: #{change.preview}", text_w),
+          draw_text(merge_preview_row(change.kind, merge_preview_block_text(change), text_w),
             left, row, MENU_FONT_SIZE, Palette.text)
           row += MERGE_PREVIEW_LINE_H
           shown += 1
@@ -352,6 +352,14 @@ module Burl
         end
         draw_text(base_line(report), left, row, MENU_FONT_SIZE, Palette.muted)
         row + MERGE_PREVIEW_LINE_H
+      end
+
+      # A line's text after its kind: the note, then the line's excerpt,
+      # or for a table cell the row and the column, `Releases, row
+      # v1.69.0: Status` (R1).
+      def merge_preview_block_text(change : Burl::Import::BlockChange) : String
+        separator = change.cell ? ", " : ": "
+        "#{change.note_title}#{separator}#{change.preview}"
       end
 
       # `3 attachments, 12 MB`, or nil when the drain changes none. The

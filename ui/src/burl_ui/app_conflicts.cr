@@ -77,6 +77,15 @@ module Burl
       # `HINT_MAX_LINES` makes in the file browser.
       CONFLICT_REFUSAL_MAX_LINES = 4
 
+      # A table conflict's muted lines, smaller than the sides, as frames
+      # R2, R3a and R4 draw them (review 1034): what a choice does not
+      # touch, which other cell of the row is a conflict of its own, and
+      # why a row is chosen whole.
+      CONFLICT_NOTE_FONT_SIZE = 14
+      CONFLICT_NOTE_LINE_H    = 18
+      CONFLICT_NOTE_MAX_LINES =  2
+      CONFLICT_COLUMNS_DIFFER = "The copies' columns differ, so this row is chosen whole."
+
       # The queue as it was when the panel opened, and which row of it is
       # on screen.
       #
@@ -543,20 +552,16 @@ module Burl
         # debts that look alike is #510's whole failure, and a person
         # owing an acceptance is not a person owing a merge answer. This
         # line stays `Palette.muted` like its neighbours.
-        subject_kind =
-          if conflict.scalar?
-            "note fields"
-          elsif conflict.attachment?
-            "one attachment"
-          elsif conflict.guidance?
-            "one guidance line"
-          else
-            "one block"
-          end
-        subject = "#{conflict.note_title || "(untitled)"} - #{subject_kind}"
-        draw_text(Footer.truncate(subject, text_w) { |s| measure_text(s, MENU_FONT_SIZE) },
+        draw_text(Footer.truncate(conflict_subject(conflict), text_w) { |s| measure_text(s, MENU_FONT_SIZE) },
           x + CONFLICT_PAD, row, MENU_FONT_SIZE, Palette.muted)
         row += ROW_HEIGHT
+        # R4: a table row whose copies' columns differ cannot be asked by
+        # cell, and the line under the subject says so.
+        if conflict.columns_differ
+          draw_text(Footer.truncate(CONFLICT_COLUMNS_DIFFER, text_w) { |s| measure_text(s, CONFLICT_NOTE_FONT_SIZE) },
+            x + CONFLICT_PAD, row - 4, CONFLICT_NOTE_FONT_SIZE, Palette.muted)
+          row += CONFLICT_NOTE_LINE_H + 10
+        end
 
         # A refusal takes the space the three sides had, rather than
         # squeezing in beside them (#378).
@@ -668,12 +673,82 @@ module Burl
         row = draw_conflict_side(x, row, text_w, "base", conflict_side_text(conflict, "base"))
         row = draw_conflict_side(x, row, text_w, "mine", conflict_side_text(conflict, "mine"))
         row = draw_conflict_side(x, row, text_w, "theirs", conflict_side_text(conflict, "theirs"))
+        conflict_cell_note_lines(conflict).each do |line|
+          draw_text(line, x + CONFLICT_PAD, row, CONFLICT_NOTE_FONT_SIZE, Palette.muted)
+          row += CONFLICT_NOTE_LINE_H
+        end
         return if conflict_theirs_takeable?
         row += ROW_HEIGHT - 4
         ATTACHMENT_ABSENT_LINES.each do |line|
           draw_text(line, x + CONFLICT_PAD, row, MENU_FONT_SIZE, Palette.text)
           row += ROW_HEIGHT - 4
         end
+      end
+
+      # The dialog's subject: the note, then what kind of thing is asked
+      # about. A table cell is named by its row's first cell and its
+      # column (R2).
+      def conflict_subject(conflict : Burl::Conflicts::Pending) : String
+        kind =
+          if conflict.scalar?
+            "note fields"
+          elsif conflict.attachment?
+            "one attachment"
+          elsif conflict.guidance?
+            "one guidance line"
+          elsif cell = conflict.cell
+            "one table cell: row #{conflict.row_label || "?"}, #{conflict_column(conflict, cell)}"
+          else
+            "one block"
+          end
+        "#{conflict.note_title || "(untitled)"} - #{kind}"
+      end
+
+      private def conflict_column(conflict : Burl::Conflicts::Pending, cell : Int32) : String
+        conflict.column || "column #{cell + 1}"
+      end
+
+      # The muted sentence under a table cell's sides, wrapped to the
+      # panel. With another cell of the row still queued, it names that
+      # cell and its place in the queue (R3a; U2 for three or more).
+      # Otherwise it says what the merge already brought into the row and
+      # that choosing changes this cell only (R2; U1 drops a half nobody
+      # changed, U4 leaves out a sibling already answered). Empty for any
+      # other row.
+      def conflict_cell_note_lines(conflict : Burl::Conflicts::Pending) : Array(String)
+        return [] of String unless cell = conflict.cell
+        _, _, w, _ = conflict_panel_bounds
+        Footer.wrap(conflict_cell_note(conflict, cell), w - 2 * CONFLICT_PAD, CONFLICT_NOTE_MAX_LINES) do |s|
+          measure_text(s, CONFLICT_NOTE_FONT_SIZE)
+        end
+      end
+
+      private def conflict_cell_note(conflict : Burl::Conflicts::Pending, cell : Int32) : String
+        siblings = [] of {String, Int32}
+        @conflicts.each_with_index do |other, i|
+          next if other.id == conflict.id || other.cell.nil?
+          next unless other.import_id == conflict.import_id && other.block_stable_id == conflict.block_stable_id
+          siblings << {conflict_column(other, other.cell.not_nil!), i + 1}
+        end
+        unless siblings.empty?
+          names = english_list(siblings.map(&.[0]))
+          places = english_list(siblings.map(&.[1].to_s))
+          if siblings.size == 1
+            return "#{names} in this row is conflict #{places} of #{@conflicts.size}, chosen on its own."
+          end
+          return "#{names} in this row are conflicts #{places} of #{@conflicts.size}, each chosen on its own."
+        end
+        column = conflict_column(conflict, cell)
+        merged = conflict.merged_from_theirs.map { |c| "#{c} from the copy" } +
+                 conflict.merged_from_mine.map { |c| "#{c} from here" }
+        return "Choosing changes #{column} only." if merged.empty?
+        "The rest of the row is already merged: #{merged.join(", ")}. Choosing changes #{column} only."
+      end
+
+      # "a", "a and b", "a, b and c".
+      private def english_list(items : Array(String)) : String
+        return items.join if items.size < 2
+        "#{items[0..-2].join(", ")} and #{items.last}"
       end
 
       # The row's answers, along the panel's foot.

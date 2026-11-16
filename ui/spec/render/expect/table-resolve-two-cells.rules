@@ -1,0 +1,17 @@
+# Plan 1009, TABLE-RESOLVE, frame R3a (review 1034; Paul chose R3a): the
+# copy also changed Due, to 2026-12-15, so two cells of one row
+# collided. Each is its own conflict, counted in the title, and this
+# frame is the first of the two, Owner.
+mode Conflicts
+conflicts_queued 2
+conflict_index 0
+conflict_note Releases
+conflict_subject Releases - one table cell: row v1.69.0, Owner
+conflict_base burl-fb
+conflict_mine Paul
+conflict_theirs lane-tbl
+
+# The other collided cell is named, with its place in the queue. It
+# replaces R2's merged line, as R3a draws it (ruling U3, 2026-11-16).
+conflict_cell_note Due in this row is conflict 2 of 2, chosen on its own.
+conflict_columns_differ

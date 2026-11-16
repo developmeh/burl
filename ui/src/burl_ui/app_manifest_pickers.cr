@@ -93,7 +93,7 @@ module Burl
             j.object do
               j.field "source", @merge_preview_path.try { |p| File.basename(p) }
               j.field "notes", report.notes.size
-              j.field "blocks", report.blocks.size
+              j.field "blocks", report.block_change_count
               j.field "conflicts", report.conflict_count
               # #376: the rows that say a reorder was declined, so a rule can
               # check the fixture made one before the frame it photographs.
@@ -109,6 +109,14 @@ module Burl
               # ADR-0055: the count line as drawn, or empty when the panel
               # draws none.
               j.field "attachments", attachment_line(report) || ""
+              # Each line's kind and text as the rows list draws them
+              # before the panel cuts them to width, so a rule can name
+              # a table row's lines by cell (plan 1009, TABLE-RESOLVE, R1).
+              j.field "lines" do
+                j.array do
+                  report.blocks.each { |change| j.string "#{change.kind}  #{merge_preview_block_text(change)}" }
+                end
+              end
             end
           end
         end

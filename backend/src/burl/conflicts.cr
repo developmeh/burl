@@ -1,3 +1,5 @@
+require "./table_cells"
+
 module Burl
   # The resolution surface for the rows `Burl::Import` queues (#149,
   # ADR-0026) — the half of reintegration the engine deliberately left
@@ -315,7 +317,24 @@ module Burl
       attachment : String? = nil,
       attachment_base : AttachmentSide? = nil,
       attachment_mine : AttachmentSide? = nil,
-      attachment_theirs : AttachmentSide? = nil do
+      attachment_theirs : AttachmentSide? = nil,
+      # A table cell's row (plan 1009, TABLE-RESOLVE): the cell's index in
+      # the row, and its column's name and the row's first cell as home's
+      # table reads now, which the dialog names it by (R2). The three
+      # texts above are that cell's values, not the whole line.
+      cell : Int32? = nil,
+      column : String? = nil,
+      row_label : String? = nil,
+      # The row's other cells the drain merged, by column name: the ones
+      # it took from the copy, and the ones home changed and kept (R2's
+      # muted line). A cell queued as a conflict by the same drain is in
+      # neither, answered or not (burl-coordinator's ruling U4,
+      # 2026-11-16).
+      merged_from_theirs : Array(String) = [] of String,
+      merged_from_mine : Array(String) = [] of String,
+      # A whole-line row on a table body row whose copies hold different
+      # numbers of cells, so it could not be asked by cell (R4).
+      columns_differ : Bool = false do
       def scalar? : Bool
         scalar
       end
@@ -369,11 +388,11 @@ module Burl
     # `mine_hash`'s object, which is what this line always returned and
     # is still the only description of mine those two rows have.
     def self.pending(db : Database) : Array(Pending)
-      rows = [] of Tuple(Int64, String, String, String?, String, String?, String?, String, String?, String, String?, String, String?)
+      rows = [] of Tuple(Int64, String, String, String?, String, String?, String?, String, String?, String, String?, String, String?, Int32?)
       db.db.query(<<-SQL) do |rs|
         SELECT c.id, c.import_id, c.note_stable_id, n.title, c.block_stable_id,
                c.base_hash, c.mine_hash, c.theirs_hash,
-               COALESCE(b.text, g.text), c.created_at, n.format, c.block_set, c.attachment
+               COALESCE(b.text, g.text), c.created_at, n.format, c.block_set, c.attachment, c.cell
         FROM merge_conflicts c
         LEFT JOIN notes n ON n.stable_id = c.note_stable_id
         LEFT JOIN blocks b ON b.stable_id = c.block_stable_id AND c.block_set = 'body'
@@ -385,11 +404,13 @@ module Burl
           rows << {rs.read(Int64), rs.read(String), rs.read(String), rs.read(String?),
                    rs.read(String), Merkle.hex?(rs.read(Bytes?)), Merkle.hex?(rs.read(Bytes?)),
                    Merkle.hex(rs.read(Bytes)),
-                   rs.read(String?), rs.read(String), rs.read(String?), rs.read(String), rs.read(String?)}
+                   rs.read(String?), rs.read(String), rs.read(String?), rs.read(String), rs.read(String?),
+                   rs.read(Int64?).try(&.to_i32)}
         end
       end
 
-      rows.map do |(id, import_id, note_sid, title, block_sid, base_h, mine_h, theirs_h, live_text, created, format, set, attachment)|
+      tables = {} of String => Hash(String, TableCells::Row)
+      rows.map do |(id, import_id, note_sid, title, block_sid, base_h, mine_h, theirs_h, live_text, created, format, set, attachment, cell)|
         if attachment
           next attachment_pending(db, id, import_id, note_sid, title, block_sid,
             base_h, mine_h, theirs_h, created, set, attachment)
@@ -421,14 +442,81 @@ module Burl
             mine_o.try { |o| render_fields(live_o || o, asked) },
             render_fields(theirs_o, asked), asked, settled, created, nil, set)
         else
-          theirs_b = db.merkle.block_object(theirs_h)
-          Pending.new(id, import_id, note_sid, title, block_sid, false, view,
-            base_h.try { |h| db.merkle.block_object(h).text },
-            mine_h.try { |h| live_text || db.merkle.block_object(h).text },
-            theirs_b.text,
-            [] of String, [] of String, created, theirs_b.rich_spans, set)
+          block_pending(db, tables, id, import_id, note_sid, title, block_sid, view, base_h, mine_h, theirs_h,
+            live_text, created, set, cell)
         end
       end
+    end
+
+    # A body or guidance line's row: its three texts, or, for a table
+    # cell's row (plan 1009, TABLE-RESOLVE), that cell's three values with
+    # its column, its row and what the drain merged around it. `tables` is
+    # `#pending`'s cache of each note's live table rows.
+    private def self.block_pending(db : Database, tables : Hash(String, Hash(String, TableCells::Row)),
+                                   id : Int64, import_id : String, note_sid : String, title : String?,
+                                   block_sid : String, view : Bool, base_h : String?, mine_h : String?,
+                                   theirs_h : String, live_text : String?, created : String, set : String,
+                                   cell : Int32?) : Pending
+      theirs_b = db.merkle.block_object(theirs_h)
+      base_line = base_h.try { |h| db.merkle.block_object(h).text }
+      mine_at_drain = mine_h.try { |h| db.merkle.block_object(h).text }
+      mine_line = mine_h.try { live_text || mine_at_drain }
+      table_row = set == "body" ? (tables[note_sid] ||= live_table_rows(db, note_sid))[block_sid]? : nil
+      if cell
+        merged = merged_cells(cell, base_line, mine_at_drain, theirs_b.text, table_row)
+        Pending.new(id, import_id, note_sid, title, block_sid, false, view,
+          base_line.try { |l| BurlMd::TableSource.cell(l, cell) },
+          mine_line.try { |l| BurlMd::TableSource.cell(l, cell) },
+          BurlMd::TableSource.cell(theirs_b.text, cell) || "",
+          [] of String, [] of String, created, nil, set,
+          cell: cell, column: table_row.try { |r| TableCells.column(r, cell) },
+          row_label: table_row.try(&.label),
+          merged_from_theirs: merged[0], merged_from_mine: merged[1])
+      else
+        Pending.new(id, import_id, note_sid, title, block_sid, false, view,
+          base_line, mine_line, theirs_b.text,
+          [] of String, [] of String, created, theirs_b.rich_spans, set,
+          columns_differ: !!(table_row && mine_line &&
+                             BurlMd::TableSource.cell_count(mine_line) != BurlMd::TableSource.cell_count(theirs_b.text)))
+      end
+    end
+
+    # The body rows of the note's tables as home holds them now, by line
+    # stable id.
+    private def self.live_table_rows(db : Database, note_sid : String) : Hash(String, TableCells::Row)
+      lines = [] of {String, String}
+      db.db.query(<<-SQL, note_sid) do |rs|
+        SELECT b.stable_id, b.text FROM blocks b JOIN notes n ON n.id = b.note_id
+        WHERE n.stable_id = :sid ORDER BY b.ordinal
+        SQL
+        rs.each { lines << {rs.read(String), rs.read(String)} }
+      end
+      TableCells.rows(lines)
+    end
+
+    # A cell row's neighbours the drain merged, by column name: those
+    # whose value only the copy changed, then those only home changed.
+    # A cell the same drain queued for this row is in neither list,
+    # answered or not: both copies changed it, which neither test passes.
+    private def self.merged_cells(cell : Int32,
+                                  base : String?, mine : String?, theirs : String,
+                                  row : TableCells::Row?) : {Array(String), Array(String)}
+      from_theirs = [] of String
+      from_mine = [] of String
+      return {from_theirs, from_mine} unless base && mine
+      BurlMd::TableSource.cell_count(base).times do |i|
+        next if i == cell
+        b = BurlMd::TableSource.cell(base, i)
+        m = BurlMd::TableSource.cell(mine, i)
+        t = BurlMd::TableSource.cell(theirs, i)
+        name = row ? TableCells.column(row, i) : "column #{i + 1}"
+        if b == m && b != t
+          from_theirs << name
+        elsif b == t && b != m
+          from_mine << name
+        end
+      end
+      {from_theirs, from_mine}
     end
 
     # An attachment row (ADR-0055), read by its `kind` rather than by the
@@ -649,29 +737,7 @@ module Burl
         claimed = WriteTransaction.open(db.db) do |conn|
           next false unless claim_on(conn, id, resolution)
           db.merkle.on_connection(conn) do
-            if row.attachment?
-              if resolution.theirs?
-                take_attachment!(db, conn, row)
-              else
-                drop_parked!(db, conn, parked_file(db, conn, row))
-              end
-            elsif resolution.theirs?
-              if row.scalar?
-                apply_scalars!(db, conn, row)
-              elsif row.guidance?
-                Guidance.new(conn).set_line(row.block_stable_id, row.theirs_text, row.theirs_rich_spans)
-              else
-                write_line!(conn, row, row.theirs_text, row.theirs_rich_spans, typed: false)
-              end
-              sync_incoming_links!(conn, row) unless row.guidance?
-            elsif resolution.edited?
-              if row.guidance?
-                Guidance.new(conn).set_line(row.block_stable_id, edited_text.not_nil!, nil)
-              else
-                write_line!(conn, row, edited_text.not_nil!, nil, typed: true)
-              end
-              sync_incoming_links!(conn, row) unless row.guidance?
-            end
+            apply_answer!(db, conn, row, resolution, edited_text)
             retire_pins_if_drained(db, conn, row.import_id)
           end
           true
@@ -683,6 +749,75 @@ module Burl
             "list before deciding again")
         end
       end
+    end
+
+    # What an answer writes, inside `#resolve!`'s window and after its
+    # claim: theirs' bytes, fields or line, or the edited text. `Mine`
+    # keeps what is there and writes nothing.
+    private def self.apply_answer!(db : Database, conn : DB::Connection, row : Pending,
+                                   resolution : Resolution, edited_text : String?) : Nil
+      if row.attachment?
+        if resolution.theirs?
+          take_attachment!(db, conn, row)
+        else
+          drop_parked!(db, conn, parked_file(db, conn, row))
+        end
+      elsif resolution.theirs?
+        if row.scalar?
+          apply_scalars!(db, conn, row)
+        elsif cell = row.cell
+          write_line!(conn, row, cell_line(db, conn, row, cell, row.theirs_text), nil, typed: false)
+        elsif row.guidance?
+          Guidance.new(conn).set_line(row.block_stable_id, row.theirs_text, row.theirs_rich_spans)
+        else
+          write_line!(conn, row, row.theirs_text, row.theirs_rich_spans, typed: false)
+        end
+        sync_incoming_links!(conn, row) unless row.guidance?
+      elsif resolution.edited?
+        if cell = row.cell
+          typed = BurlMd::TableSource.escape(edited_text.not_nil!.strip)
+          write_line!(conn, row, cell_line(db, conn, row, cell, typed), nil, typed: true)
+        elsif row.guidance?
+          Guidance.new(conn).set_line(row.block_stable_id, edited_text.not_nil!, nil)
+        else
+          write_line!(conn, row, edited_text.not_nil!, nil, typed: true)
+        end
+        sync_incoming_links!(conn, row) unless row.guidance?
+      end
+    end
+
+    # The row as it is now with one cell set to `text`, which is source
+    # (escaped already). Only that cell changes: the drain already merged
+    # the row's other cells, and home may have edited them since (R2:
+    # "Choosing changes Owner only.").
+    #
+    # The cell is found by its index, so the write is refused unless the
+    # live cell still holds the value home's row had at the drain. Should
+    # the row have lost the cell, or a later import moved the table's
+    # columns (`TableRemap`), the index would name a neighbour, and
+    # theirs' value would land under another column with nothing to say
+    # so (burl-support's F2, 2026-11-16). Home editing that cell since the
+    # drain is refused the same way: the person is shown its new value as
+    # mine, and the row is theirs to edit by hand.
+    # The guard is by value, so a move that puts an equal value at that
+    # index passes it -- two empty cells, most likely -- and theirs' value
+    # then lands under the moved-in column. The column name at the drain is
+    # not stored, which is what a stricter guard would need.
+    private def self.cell_line(db : Database, conn : DB::Connection, row : Pending, cell : Int32,
+                               text : String) : String
+      live = conn.query_one?("SELECT text FROM blocks WHERE stable_id = :sid", row.block_stable_id, as: String)
+      raise Error.new("conflict #{row.id} is about a table row this note no longer holds") unless live
+      drained = conn.query_one?("SELECT mine_hash FROM merge_conflicts WHERE id = :id", row.id, as: Bytes?)
+      at_drain = drained.try { |h| BurlMd::TableSource.cell(db.merkle.block_object(Merkle.hex(h)).text, cell) }
+      now = BurlMd::TableSource.cell(live, cell)
+      unless now && now == at_drain
+        column = row.column || "cell #{cell + 1}"
+        found = now ? "now reads #{now.inspect}" : "is gone"
+        raise Error.new("#{column} in this row #{found}, not #{at_drain.inspect} as the import left it: " \
+                        "home has edited that cell or moved the table's columns since. Edit the row by hand, " \
+                        "then keep mine to retire this conflict")
+      end
+      BurlMd::TableSource.replace(live, cell, text).not_nil!
     end
 
     # A body line a resolution writes, and who it is recorded as (plan 411,

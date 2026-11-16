@@ -1,0 +1,18 @@
+# Plan 1009, TABLE-RESOLVE, frame R1 (review 1034): the import preview
+# lists a table row's changes by cell. The copy changed Status and Owner
+# of row v1.69.0, home changed Owner and Due, and the two collide on
+# Owner. Status comes in from the copy with no question; Owner is the
+# one cell asked about. Home's Due is not listed, because nothing comes
+# in for it.
+mode MergePreview
+
+# Nothing is written yet: the preview drains onto a mirror.
+conflicts_queued 0
+conflict_index -1
+
+# One row changed, so one block change, though it is listed as two
+# lines; and one conflict, the Owner cell.
+merge_preview scenario-2.burl 0 1 1
+merge_preview_lines merged  Releases, row v1.69.0: Status | conflict  Releases, row v1.69.0: Owner
+merge_preview_base diffed from a fork point
+merge_preview_attachments
