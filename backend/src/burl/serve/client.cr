@@ -13,13 +13,15 @@ module Burl
     # The other end of ADR-0034 §5 and §9: ask a host what roots it names,
     # or fetch its snapshot and keep it only if the bytes check out.
     #
-    # Pull-only, and there is deliberately nothing here that sends a
-    # `.burl` anywhere. Phase 2 -- reintegrating from somebody else's
-    # server -- is this same client run by the machine that wants to
-    # drain, followed by the local engine on the file it fetched. That
-    # keeps a "remote drain" a drain the fetching machine chose, at its
-    # own screen, with its own resolver (#149), and means burl never needs
-    # a route that causes a write on another machine.
+    # Pull came first, and a pull never drains: the fetching machine
+    # runs the local engine on the file it fetched, at its own screen
+    # (#149). This header used to say burl would never need a route
+    # that writes on another machine. #448 added that route anyway
+    # (`POST /receive`, which the host must opt into), and `#send` is
+    # its client (plan 412 F3 / plan 411 SERVEPUSH, ruled "Send" by
+    # Paul on 2026-11-16, REVIEW note 1317). The drain still runs on
+    # the host, against the host's own notebook, with the host's
+    # receive tick as its consent. Nothing here resolves a conflict.
     module Client
       class Error < Exception; end
 
@@ -62,6 +64,33 @@ module Burl
       # Something answered, and it did not prove it was the machine whose
       # screen the code was read off.
       class Unverified < Error; end
+
+      # Nothing answered at all: no server at that address, the machine
+      # is off the network, or the connection timed out. Its own class
+      # so a caller can tell "the host said no" (`Refused`) from "there
+      # was no host to ask". For the second, the person's next step is
+      # to carry the file, not to fix a code (REVIEW note 1317, item 4).
+      class Unreachable < Error; end
+
+      # The connection closed before the whole file reached the host,
+      # and no answer came. The host cannot have merged what it never
+      # received whole (`#send`).
+      class Interrupted < Error; end
+
+      # The whole file went, and the connection closed before an answer.
+      # The host may have merged it (`#send`).
+      class Dropped < Error; end
+
+      # What the host answered a `#send` with: `POST /receive`'s JSON,
+      # field for field. There is no count of applied changes, because
+      # the host's answer has none (`Host#serve_receive`).
+      record Sent,
+        bytes : Int64,
+        nothing_to_do : Bool,
+        detail : String?,
+        import_id : String?,
+        conflict_count : Int32,
+        reorders_declined : Int32
 
       # A host as this client knows it: the key it handed over and the
       # fingerprint derived from that key. **Derived here, never taken
@@ -136,6 +165,132 @@ module Burl
             "Nothing was fetched")
         end
         {identity, KnownHosts.check!(base_url, identity.fingerprint, known_hosts)}
+      end
+
+      # How long a network verb waits for a connection before treating
+      # the host as absent: `#send`'s and every `#get` (`/host`,
+      # `/roots`). On a LAN a live host answers well under a second, so
+      # five seconds is generous. Without it, a host that is off the
+      # network and drops packets, rather than refusing them, held the
+      # first request for the OS default of about two minutes
+      # (burl-support's F3 on 21b43c18).
+      CONNECT_TIMEOUT = 5.seconds
+
+      # Nothing answered at `base_url`. Ruled by Paul, 2026-11-16 (REVIEW
+      # note 1317, item 4: "Refuse at once and name the file route"):
+      # nothing is queued for later. With `file`, the sentence also names
+      # the route that needs no network, which F2 built: carry the file
+      # and import it there. The word is "the host", not "home", because
+      # Send is one gesture for any notebook (Revision 1).
+      def self.unreachable_sentence(base_url : String, file : String? = nil) : String
+        said = "No answer from #{base_url}: nothing was sent. The host may not be serving."
+        return said unless file
+        "#{said} To bring #{File.basename(file)} there without the network, copy it to " \
+        "that machine and use File > Import from a copy... there."
+      end
+
+      # Send the `.burl` at `file` to a host's `POST /receive`, which
+      # drains it into the host's notebook (#448). Returns the host's
+      # answer.
+      #
+      # The body is the file's bytes with a `Content-Length`, the same
+      # raw shape `curl --data-binary` posts, so the host answers in
+      # JSON rather than the browser form's HTML page.
+      #
+      # The caller is expected to have asked `#roots` first, on this
+      # same code, as `burl-backend send` does. That is where the host
+      # proves its key and where an unrelated host is refused before a
+      # byte moves. `/receive` itself answers no proof challenge, so
+      # this call sends none.
+      #
+      # ## Written by hand, because a failure has to say which side of the upload it fell on
+      #
+      # `HTTP::Client#post` writes the whole body before it reads any
+      # answer. The host refuses a wrong code, receiving switched off and
+      # a file too large *before* reading the body (`Host#serve_receive`),
+      # and then closes. So past the socket buffers the client's write
+      # met a reset, and the host's sentence was lost in a raw
+      # `IO::Error` (burl-support's F1, measured: a 4 KB body got the
+      # 413, a 64 MB one a reset after 1 ms). Here the request is written
+      # and the answer read as two steps, so:
+      #
+      # - an answer that arrived, early or not, is the host's own
+      #   sentence (`Refused`), as for every network verb;
+      # - nothing answering at the address is `Unreachable`: nothing
+      #   was sent;
+      # - the connection closing before the whole file went, with no
+      #   answer, is `Interrupted`: the host cannot have merged a file
+      #   it never received whole;
+      # - the connection closing after the whole file went, with no
+      #   answer, is `Dropped`, and it says the host **may** have
+      #   merged it. "Went" means the kernel took every byte, not that
+      #   the host read them (burl-support's G2), so the sentence says
+      #   the file was sent, never that it was received. A drain that
+      #   committed and then lost its answer looks exactly like this, so
+      #   it must never say "nothing was sent".
+      def self.send(base_url : String, code : Credential, file : String) : Sent
+        size = File.size(file)
+        uri = URI.parse(base_url)
+        # Two spellings of one host. `hostname` is what a socket connects
+        # to: an IPv6 literal without its brackets. `host` keeps them, which
+        # is the form a Host header takes. Connecting with `host` failed a
+        # lookup for "[::1]" and read as Unreachable from a host that had
+        # just answered /roots (burl-support's G1, measured).
+        host = uri.host || raise Error.new("#{base_url} names no host")
+        hostname = uri.hostname || host
+        port = uri.port || 80
+        headers = headers(code)
+        headers["Host"] = "#{host}:#{port}"
+        headers["Content-Type"] = "application/octet-stream"
+        headers["Content-Length"] = size.to_s
+
+        socket = begin
+          TCPSocket.new(hostname, port, connect_timeout: CONNECT_TIMEOUT)
+        rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError
+          raise Unreachable.new(unreachable_sentence(base_url))
+        end
+        response = begin
+          whole = begin
+            File.open(file, "rb") do |body|
+              HTTP::Request.new("POST", Host::RECEIVE_ROUTE, headers, body).to_io(socket)
+            end
+            socket.flush
+            true
+          rescue IO::Error
+            false
+          end
+          # Read even after a failed write: a host that refused early
+          # has usually written its answer before it closed.
+          answer = begin
+            HTTP::Client::Response.from_io?(socket)
+          rescue IO::Error
+            nil
+          end
+          answer || raise(whole ? Dropped.new(dropped_sentence(base_url)) : Interrupted.new(interrupted_sentence(base_url)))
+        ensure
+          socket.close
+        end
+        raise refusal(response) unless response.success?
+
+        parsed = JSON.parse(response.body)
+        Sent.new(
+          bytes: size,
+          nothing_to_do: parsed["nothing_to_do"].as_bool,
+          detail: parsed["detail"]?.try(&.as_s?),
+          import_id: parsed["import_id"]?.try(&.as_s?),
+          conflict_count: parsed["conflict_count"]?.try(&.as_i) || 0,
+          reorders_declined: parsed["reorders_declined"]?.try(&.as_i) || 0)
+      end
+
+      def self.interrupted_sentence(base_url : String) : String
+        "#{base_url} closed the connection before the whole file arrived, so nothing " \
+        "was merged there. A host turns away a file too large, a wrong code or " \
+        "receiving switched off this way, before reading it."
+      end
+
+      def self.dropped_sentence(base_url : String) : String
+        "Sent the whole file to #{base_url}, and the connection dropped before it " \
+        "answered. It may have merged it: check that notebook before sending again."
       end
 
       # What a host names. Cheap: no snapshot is taken to answer it.
@@ -731,7 +886,10 @@ module Burl
       private def self.get(base_url : String, path : String, code : Credential,
                            nonce : String? = nil) : HTTP::Client::Response
         uri = URI.parse(base_url)
-        response = HTTP::Client.new(uri) { |http| http.get(path, headers: headers(code, nonce)) }
+        response = HTTP::Client.new(uri) do |http|
+          http.connect_timeout = CONNECT_TIMEOUT
+          http.get(path, headers: headers(code, nonce))
+        end
         raise refusal(response) unless response.success?
         response
       end
