@@ -42,12 +42,23 @@ module Burl
     # machine saying otherwise. burl's own `BURL_TRACE*` variables sit
     # above all three (ADR-0044 §4) and are resolved before anything
     # here is called; this file knows only the conforming `OTEL_*` base.
+    #
+    # ## Which machine (plan 1307, SPANID)
+    #
+    # `host.name` and `host.id` tell machines apart in a trace backend:
+    # two laptops on one collector otherwise differ only by an instance
+    # id, which changes on every run. Both are semantic-convention names.
+    # They are arguments, never read here, so this shard needs nothing
+    # from `burl-backend`; `Burl::Trace.resource` passes this machine's
+    # name and its device id. Like the other arguments, they sit under
+    # `OTEL_RESOURCE_ATTRIBUTES`. They are required so that a binary
+    # building its own resource cannot leave the machine out by accident.
     class Resource
       # The instance id is a fresh v4-shaped random per process, because
       # "which run" is the question and nothing on the machine answers
       # it. It is deliberately not the device id: that travels in pins
-      # already and identifies a machine across runs, which is the
-      # opposite of what is wanted here.
+      # already and identifies a machine across runs, which is what
+      # `host.id` carries.
       getter attributes : Attributes
 
       # `env` is a parameter rather than a direct `ENV` read so the
@@ -59,11 +70,16 @@ module Burl
         service_version : String,
         instance_id : String = Resource.generate_instance_id,
         env : Hash(String, String) = ENV.to_h,
+        *,
+        host_name : String,
+        host_id : String,
       )
         @attributes = Attributes.new
         @attributes["service.name"] = service_name
         @attributes["service.version"] = service_version
         @attributes["service.instance.id"] = instance_id
+        @attributes["host.name"] = host_name
+        @attributes["host.id"] = host_id
         @attributes["telemetry.sdk.name"] = "burl-otel"
         @attributes["telemetry.sdk.language"] = "crystal"
         @attributes["telemetry.sdk.version"] = VERSION

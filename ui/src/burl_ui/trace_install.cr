@@ -42,10 +42,7 @@ module Burl
         )
         exporter = Burl::OTel::TraceExporter.build(
           transport,
-          Burl::OTel::Resource.new(
-            service_name: "burl-ui",
-            service_version: Burl::UI::VERSION,
-          ),
+          Burl::Trace.resource("burl-ui", Burl::UI::VERSION),
           # ADR-0044 §3's redaction boundary, supplied rather than
           # defaulted: `Tracer::DEFAULT_REDACTOR` withholds every message,
           # and `Redact.redactor`'s allowlist is what widens it to the

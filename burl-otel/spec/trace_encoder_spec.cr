@@ -40,7 +40,7 @@ private def fixed_span(
 end
 
 private def encode_one(span : Burl::OTel::Span) : JSON::Any
-  resource = Burl::OTel::Resource.new("burl-ui", "1.45.2", "fixed-instance", env: {} of String => String)
+  resource = Burl::OTel::Resource.new("burl-ui", "1.45.2", "fixed-instance", env: {} of String => String, host_name: "spec-host", host_id: "spec-device")
   JSON.parse(Burl::OTel::TraceEncoder.encode([span], resource).body)
 end
 
@@ -222,7 +222,7 @@ describe Burl::OTel::TraceEncoder do
       span.set_status(Burl::OTel::StatusCode::Error, "boom")
       span.add_event("exception")
 
-      resource = Burl::OTel::Resource.new("burl-ui", "1.45.2", "i", env: {} of String => String)
+      resource = Burl::OTel::Resource.new("burl-ui", "1.45.2", "i", env: {} of String => String, host_name: "spec-host", host_id: "spec-device")
       body = Burl::OTel::TraceEncoder.encode([span], resource).body
 
       # Every KEY in the document, gathered recursively. Asserting on
@@ -261,7 +261,7 @@ describe Burl::OTel::TraceEncoder do
       finished = fixed_span
       open = Burl::OTel::Span.new("burl.db.open")
 
-      resource = Burl::OTel::Resource.new("burl-ui", "1.45.2", "i", env: {} of String => String)
+      resource = Burl::OTel::Resource.new("burl-ui", "1.45.2", "i", env: {} of String => String, host_name: "spec-host", host_id: "spec-device")
       payload = Burl::OTel::TraceEncoder.encode([finished, open], resource)
 
       payload.span_count.should eq(1)
@@ -274,7 +274,7 @@ describe Burl::OTel::TraceEncoder do
     end
 
     it "leaves an empty payload when it is the only span" do
-      resource = Burl::OTel::Resource.new("burl-ui", "1.45.2", "i", env: {} of String => String)
+      resource = Burl::OTel::Resource.new("burl-ui", "1.45.2", "i", env: {} of String => String, host_name: "spec-host", host_id: "spec-device")
       payload = Burl::OTel::TraceEncoder.encode([Burl::OTel::Span.new("burl.db.open")], resource)
 
       payload.span_count.should eq(0)
@@ -284,7 +284,7 @@ describe Burl::OTel::TraceEncoder do
   end
 
   it "encodes a whole batch into one resourceSpans" do
-    resource = Burl::OTel::Resource.new("burl-ui", "1.45.2", "i", env: {} of String => String)
+    resource = Burl::OTel::Resource.new("burl-ui", "1.45.2", "i", env: {} of String => String, host_name: "spec-host", host_id: "spec-device")
     payload = Burl::OTel::TraceEncoder.encode([fixed_span, fixed_span("burl.db.open")], resource)
 
     payload.span_count.should eq(2)

@@ -9,27 +9,41 @@ private def resource(
   service_name : String = "burl-ui",
   service_version : String = "1.45.2",
   instance_id : String = "fixed-instance",
+  host_name : String = "laptop-a",
+  host_id : String = "device-a",
 ) : Burl::OTel::Resource
-  Burl::OTel::Resource.new(service_name, service_version, instance_id, env: environment)
+  Burl::OTel::Resource.new(service_name, service_version, instance_id, env: environment, host_name: host_name, host_id: host_id)
 end
 
 describe Burl::OTel::Resource do
-  it "carries the six attributes ADR-0044 §6 requires" do
+  it "carries the eight attributes ADR-0044 §6 requires" do
     subject = resource
 
     subject["service.name"].should eq("burl-ui")
     subject["service.version"].should eq("1.45.2")
     subject["service.instance.id"].should eq("fixed-instance")
+    subject["host.name"].should eq("laptop-a")
+    subject["host.id"].should eq("device-a")
     subject["telemetry.sdk.name"].should eq("burl-otel")
     subject["telemetry.sdk.language"].should eq("crystal")
     subject["telemetry.sdk.version"].should eq(Burl::OTel::VERSION)
+    subject.attributes.size.should eq(8)
+  end
+
+  it "names the machine it was given, not one it looked up" do
+    # Plan 1307: the values come from the caller, so this shard never
+    # reaches for the hostname or the device id itself.
+    subject = resource(host_name: "laptop-b", host_id: "device-b")
+
+    subject["host.name"].should eq("laptop-b")
+    subject["host.id"].should eq("device-b")
   end
 
   it "mints a distinct instance id per resource" do
     # "which run" is the question #563 could not answer, so two
     # resources built in the same second must not share an answer.
-    first = Burl::OTel::Resource.new("burl-ui", "1.0.0")
-    second = Burl::OTel::Resource.new("burl-ui", "1.0.0")
+    first = Burl::OTel::Resource.new("burl-ui", "1.0.0", host_name: "laptop-a", host_id: "device-a")
+    second = Burl::OTel::Resource.new("burl-ui", "1.0.0", host_name: "laptop-a", host_id: "device-a")
 
     first["service.instance.id"].should_not eq(second["service.instance.id"])
   end
@@ -39,6 +53,13 @@ describe Burl::OTel::Resource do
       subject = resource({"OTEL_RESOURCE_ATTRIBUTES" => "service.name=from-attrs"})
 
       subject.service_name.should eq("from-attrs")
+    end
+
+    it "lets OTEL_RESOURCE_ATTRIBUTES beat the machine's name and device id" do
+      subject = resource({"OTEL_RESOURCE_ATTRIBUTES" => "host.name=x,host.id=y"})
+
+      subject["host.name"].should eq("x")
+      subject["host.id"].should eq("y")
     end
 
     it "lets OTEL_SERVICE_NAME beat service.name in OTEL_RESOURCE_ATTRIBUTES" do

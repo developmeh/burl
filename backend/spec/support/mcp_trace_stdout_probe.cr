@@ -47,7 +47,7 @@ endpoint = ARGV[1]?.presence
 exporter = nil
 if endpoint
   transport = Burl::OTel::Transport.new(URI.parse(endpoint), timeout: 1.second)
-  resource = Burl::OTel::Resource.new("burl-mcp-spec-probe", "test")
+  resource = Burl::Trace.resource("burl-mcp-spec-probe", "test")
   exporter = Burl::OTel::TraceExporter.build(
     transport,
     resource,

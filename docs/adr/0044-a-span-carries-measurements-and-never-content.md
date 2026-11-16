@@ -2,6 +2,12 @@
 
 ## Status
 
+**Amended 2026-11-16 (sections 3 and 6)**, plan note 1307, slice SPANID.
+Paul asked *"lets add identity to the spans"* so that traces in Tempo tell
+machines apart, and chose *"Machine name + device id"*. The resource
+now carries `host.name` and `host.id`; section 6 lists them and says
+where each value comes from.
+
 **Amended 2026-09-26 (section 3)**, plan note 253, D6. Paul: *"Verbatim
 id"*, overruling that plan's pick of a hash. The structural note spans
 (`burl.notes.create`, `.restore`, `.rename`, `.set_archived`, `.move`,
@@ -147,6 +153,9 @@ the ticket wants.
 **Permitted and deliberate:** counts, byte sizes, page counts, durations,
 version numbers, pragma values, tool names, error classes, booleans, and
 the device id, which is already in the file and already travels in pins.
+
+*Amended 2026-11-16:* the machine's name is permitted too, as the
+resource's `host.name`. See section 6.
 
 **The database path is the one hard case, and it is split.** By default a
 span carries a stable hash of the absolute path plus a per-session random
@@ -387,6 +396,21 @@ wrong setting into a loop.
 `exception.message` on exception events; span status per the trace API.
 **Everything burl-specific goes under `burl.*`** and nowhere else, so a
 reader can tell at a glance which attributes are ours to change.
+
+*Amended 2026-11-16 (plan 1307):* the resource also carries `host.name`
+and `host.id`, both semantic-convention names. Without them, two
+machines exporting to one collector differ only by
+`service.instance.id`, which changes every run, so Tempo cannot say
+which machine a trace came from. `host.name` is the name the machine
+already writes attribution under (`Burl::Attribution.host`: the
+`BURL_HOSTNAME` override, else the hostname up to its first dot, as
+discovery spells it).
+`host.id` is the device id from system config, which section 3
+already permits. Both reach `Resource` as arguments from
+`Burl::Trace.resource`, which burl-ui, burl-mcp and the CLI all call,
+so `burl-otel` still depends on nothing in the backend.
+`OTEL_RESOURCE_ATTRIBUTES` overrides either one, as it does every
+other argument. Both values go to whatever collector is configured.
 
 §3's redaction lands on `exception.message`, and that is conformant
 rather than a deviation: the convention makes that attribute optional,

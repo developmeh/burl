@@ -30,7 +30,7 @@ A missing or unreadable `settings.json` falls back to defaults. If it isn't vali
 
 ## Turn on tracing
 
-Settings > Tracing... sends timing data to an OpenTelemetry collector you name. It is off until you enable it and sends no file paths unless you ask.
+Settings > Tracing... sends timing data to an OpenTelemetry collector you name. It is off until you enable it and sends no file paths unless you ask. Each trace names the computer it came from, by its hostname and by the device id burl keeps in its config folder.
 
 ## Run burl from a terminal
 
