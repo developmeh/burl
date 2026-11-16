@@ -4617,6 +4617,12 @@ disc-reasking	file-menu,serve,disc:reasking,disc-hover:none	4	1280x800
 # and port. Frame 06: the second row has missed two looks.
 disc-recent	file-menu,serve,disc:recent,disc-hover:none	4	1280x800
 disc-quiet	file-menu,serve,disc:quiet,disc-hover:none	4	1280x800
+# The widest header: rows listed behind a filtered inbound path, at a
+# two-digit count. Its status must stay clear of the title (SERVECOUNTDOWN).
+disc-filtered-listed	file-menu,serve,disc:filtered-listed,disc-hover:none	4	1280x800
+# The same header in a window narrow enough that the panel shrinks: the
+# status falls back to the prefix alone rather than running over the title.
+disc-filtered-listed-narrow	file-menu,serve,disc:filtered-listed,disc-hover:none	4	440x700
 # Frame 07: a pull from the first row in flight. `pull-pin-fetching:`
 # holds the fetching stage at 12.4 of 63.0 MB with no host behind it.
 # The click during the fetch is the absence control for "rows are inert

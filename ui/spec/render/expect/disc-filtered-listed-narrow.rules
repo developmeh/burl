@@ -1,0 +1,17 @@
+# SERVECOUNTDOWN at 440x700: the panel is 408 wide there, not 440, and the
+# room beside the title cannot hold "inbound mDNS filtered · next 15 s".
+# The status falls back to the prefix alone (the countdown goes first,
+# because the prefix is the only reason given for the missing LAN half),
+# and stays clear of the title.
+mode Serve
+disc_state Filtered
+disc_header inbound mDNS filtered
+disc_reason none
+disc_rows 2
+disc_row 0 name burl on pauls-mbp (Qm9u)
+disc_row 1 name notes on nixos (ab12)
+region_within panel.serve.disc.status panel.serve.disc.status_room
+
+# The panel is drawn over the context column at this width, as in
+# disc-small-window (the rule only; the header rule is not covered here).
+covered_by_design context.rule panel.serve 1

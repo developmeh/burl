@@ -371,6 +371,57 @@ describe Burl::Conflicts do
     end
   end
 
+  # `merge_conflicts.decided_by` was never written, so a resolved row
+  # could not say who answered it. The chooser is read off the process's
+  # attribution writer, the one rule `attribution_writes` records its
+  # client and host by: a person's ui or cli is 'person', an agent's mcp
+  # is 'agent', and a process with no writer records nothing.
+  describe "recording who answered" do
+    {% for pair in [{"ui", "person"}, {"cli", "person"}, {"mcp", "agent"}] %}
+      it "stamps decided_by '{{pair[1].id}}' when a {{pair[0].id}} writer resolves" do
+        with_queued_conflict do |home, _, _|
+          writer = Burl::Attribution::Writer.new("someone", {{pair[0]}}, "desk")
+          saved = Burl::Attribution.process
+          Burl::Attribution.process = writer
+          begin
+            home.resolve_conflict!(home.pending_conflicts.first.id, Burl::Conflicts::Resolution::Mine)
+          ensure
+            Burl::Attribution.process = saved
+          end
+          home.db.query_one("SELECT decided_by FROM merge_conflicts", as: String?).should eq({{pair[1]}})
+        end
+      end
+    {% end %}
+
+    # A client the rule does not name records nothing, rather than passing
+    # for a person.
+    it "leaves decided_by empty for a client it does not know" do
+      with_queued_conflict do |home, _, _|
+        saved = Burl::Attribution.process
+        Burl::Attribution.process = Burl::Attribution::Writer.new("x", "serve", "desk")
+        begin
+          home.resolve_conflict!(home.pending_conflicts.first.id, Burl::Conflicts::Resolution::Mine)
+        ensure
+          Burl::Attribution.process = saved
+        end
+        home.db.query_one("SELECT decided_by FROM merge_conflicts", as: String?).should be_nil
+      end
+    end
+
+    it "leaves decided_by empty when the process has no writer" do
+      with_queued_conflict do |home, _, _|
+        saved = Burl::Attribution.process
+        Burl::Attribution.process = nil
+        begin
+          home.resolve_conflict!(home.pending_conflicts.first.id, Burl::Conflicts::Resolution::Mine)
+        ensure
+          Burl::Attribution.process = saved
+        end
+        home.db.query_one("SELECT decided_by FROM merge_conflicts", as: String?).should be_nil
+      end
+    end
+  end
+
   # The engine's module comment promises "a future resolution surface
   # retires them when the last conflict resolves", and those two pins are
   # not decoration: each one holds a whole tree against `Merkle#gc!`, so a

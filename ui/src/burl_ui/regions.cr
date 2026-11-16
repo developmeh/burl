@@ -372,6 +372,8 @@ module Burl
         panel.serve.disc.row
         panel.serve.disc.tag
         panel.serve.disc.look_again
+        panel.serve.disc.status
+        panel.serve.disc.status_room
         panel.serve.disc.bar
         panel.import_pick
         panel.import_pick.border

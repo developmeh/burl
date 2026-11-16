@@ -5,7 +5,7 @@
 mode Serve
 region panel.serve 419 89 442 602
 disc_state Listed
-disc_header looked 3 s ago
+disc_header next look in 12 s
 disc_look_again enabled
 disc_reason none
 disc_looking none
@@ -33,3 +33,5 @@ region_count panel.serve.disc.bar 0
 # Nothing clicked: the address field is empty and has the keyboard.
 region panel.serve.caret 432 268 2 16
 serve_scroll 0 429 429
+# The status stays between the title and the button (SERVECOUNTDOWN).
+region_within panel.serve.disc.status panel.serve.disc.status_room

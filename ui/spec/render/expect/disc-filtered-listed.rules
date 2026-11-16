@@ -1,0 +1,14 @@
+# SERVECOUNTDOWN: the widest header the Serve panel draws, rows listed
+# behind a filtered inbound path with a two-digit count. The status is
+# right-aligned and grows leftward, so a prefix plus countdown too long
+# for the room runs over the title ("On this network"); disc-recent showed
+# it before Paul ruled the shorter countdowns inside a prefix
+# (REVIEW 1316).
+mode Serve
+disc_state Filtered
+disc_header inbound mDNS filtered · next 15 s
+disc_reason none
+disc_rows 2
+disc_row 0 name burl on pauls-mbp (Qm9u)
+disc_row 1 name notes on nixos (ab12)
+region_within panel.serve.disc.status panel.serve.disc.status_room

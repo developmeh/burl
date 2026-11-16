@@ -734,8 +734,9 @@ module Burl
         # `#apply_scalars!`) rolls the claim back too, so the row stays
         # open for answering again (`resolve_race_spec.cr`,
         # `reintegration_refusal_spec.cr`).
+        decided_by = decided_by_for(Attribution.process)
         claimed = WriteTransaction.open(db.db) do |conn|
-          next false unless claim_on(conn, id, resolution)
+          next false unless claim_on(conn, id, resolution, decided_by)
           db.merkle.on_connection(conn) do
             apply_answer!(db, conn, row, resolution, edited_text)
             retire_pins_if_drained(db, conn, row.import_id)
@@ -835,6 +836,17 @@ module Burl
       end
     end
 
+    # Who answered, by the rule `attribution_writes` records its client by:
+    # a person's ui or cli is 'person', an agent's mcp is 'agent'. Any other
+    # client, and a process with no writer, records nothing, so a client
+    # added later does not pass as a person by default.
+    private def self.decided_by_for(writer : Attribution::Writer?) : String?
+      case writer.try(&.client)
+      when "ui", "cli" then "person"
+      when "mcp"       then "agent"
+      end
+    end
+
     # Stamp `id` as resolved, and say whether **this** caller is the one
     # that did it. False means somebody else got there first and their
     # answer stands.
@@ -862,10 +874,11 @@ module Burl
 
     # The claim's `UPDATE`, on a window the caller holds.
     private def self.claim_on(conn : DB::Connection, id : Int64,
-                              resolution : Resolution) : Bool
-      conn.exec(<<-SQL, resolution.to_column, id).rows_affected == 1
+                              resolution : Resolution, decided_by : String? = nil) : Bool
+      conn.exec(<<-SQL, resolution.to_column, decided_by, id).rows_affected == 1
         UPDATE merge_conflicts
-        SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), resolution = :resolution
+        SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), resolution = :resolution,
+            decided_by = :decided_by
         WHERE id = :id AND resolved_at IS NULL
         SQL
     end

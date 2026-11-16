@@ -5,7 +5,7 @@
 mode Serve
 region panel.serve 419 89 442 602
 disc_state Filtered
-disc_header looked 3 s ago
+disc_header next look in 12 s
 disc_look_again enabled
 disc_reason Inbound mDNS is filtered on this machine.
 disc_looking none

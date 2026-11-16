@@ -82,9 +82,75 @@ module Burl
           io << "<input type=\"file\" name=\"burl\" accept=\".burl\" required>\n"
           io << "<button type=\"submit\">Send</button>\n"
           io << "</form>\n"
+          io << SEND_ENHANCEMENT
         end
         HtmlExport.document(database_filename, body)
       end
+
+      # What the send form shows while it works and when the host says no
+      # (SERVEPUSHSPINNER, REVIEW 1316 item 2). Without it the form is a
+      # native post: nothing shows during the upload, and a refusal -- a
+      # plain-text body -- replaces the page with bare text. With it the
+      # post goes by `fetch`, the button reads "sending..." with a spinner
+      # until the host answers, a refusal is written above the form in the
+      # host's own words, and success replaces the page with the host's
+      # "Received" page, exactly what the native post would have shown. A
+      # browser with no script, or none of `fetch`/`FormData`, keeps the
+      # native post. The form is the same either way.
+      SEND_ENHANCEMENT = <<-HTML
+        <style>
+        .burl-sending button { opacity: 0.7; }
+        .burl-sending button::before { content: ""; display: inline-block;
+          width: 0.8em; height: 0.8em; margin-right: 0.5em; vertical-align: -0.1em;
+          border: 2px solid currentColor; border-right-color: transparent;
+          border-radius: 50%; animation: burl-spin 0.8s linear infinite; }
+        @keyframes burl-spin { to { transform: rotate(360deg); } }
+        </style>
+        <script>
+        (function () {
+          var form = document.querySelector("form.burl-receive");
+          if (!form || !window.fetch || !window.FormData) return;
+          var button = form.querySelector("button");
+          var label = button.textContent;
+          var note = document.createElement("p");
+          note.className = "burl-error";
+          note.setAttribute("role", "alert");
+          note.hidden = true;
+          form.parentNode.insertBefore(note, form);
+          function stop(message) {
+            form.classList.remove("burl-sending");
+            button.disabled = false;
+            button.textContent = label;
+            note.textContent = message;
+            note.hidden = false;
+          }
+          form.addEventListener("submit", function (event) {
+            event.preventDefault();
+            note.hidden = true;
+            form.classList.add("burl-sending");
+            button.disabled = true;
+            button.textContent = "sending...";
+            fetch(form.action, { method: "POST", body: new FormData(form), credentials: "same-origin" })
+              .then(function (response) {
+                return response.text().then(function (text) {
+                  if (response.ok) {
+                    document.open(); document.write(text); document.close();
+                  } else {
+                    // A 409 can mean the merge landed and the save then failed
+                    // (RECEIVED_THEN_REPLACED, RECEIVED_THEN_AWAY): not a refusal.
+                    stop((response.status === 409 ? "This host answered: " : "This host refused it: ") + text.trim());
+                  }
+                });
+              }, function () {
+                // fetch cannot tell a send that never arrived from one that
+                // merged before the host died, so it does not say which.
+                stop("No answer from this host: it may not have received it. Check the host before sending again.");
+              });
+          });
+        })();
+        </script>
+
+        HTML
 
       # What `POST /receive` answers a browser's own upload form with --
       # "a page that shows what the drain did" rather than the JSON a
