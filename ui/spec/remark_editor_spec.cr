@@ -394,6 +394,25 @@ describe "the remark editor (plan 185 S2d)" do
       end
     end
 
+    # Plan 185 slice 5: with no harness clock pins, the editor leaves `at`
+    # to `Annotations#annotate`, which never stamps a reply before a remark
+    # already on its line. A remark from a clock far ahead stands in for
+    # this machine's clock running behind.
+    it "stamps a reply after a later remark already on the line" do
+      with_remark_app do |app, notes, note|
+        line = app.spec_re_body.line_id(1).not_nil!
+        notes.annotate(note.id, line, "from a clock ahead", "fedcba9876543210fedcba9876543210",
+          "2999-01-01T00:00:00.000Z")
+        app.begin_remark!(line)
+        app.spec_re_type!("a reply")
+        app.commit_remark!.should be_true
+        notes.annotations(note.id).map { |a| {a.text, a.at} }.should eq [
+          {"from a clock ahead", "2999-01-01T00:00:00.000Z"},
+          {"a reply", "2999-01-01T00:00:00.001Z"},
+        ]
+      end
+    end
+
     it "refuses an empty remark and keeps the editor open" do
       with_remark_app do |app, notes, note|
         app.begin_remark!(app.spec_re_body.line_id(1).not_nil!)

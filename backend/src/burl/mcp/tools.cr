@@ -370,6 +370,9 @@ module Burl
         # the history squash -- every part of it a write to the served
         # database, so it owes the same save.
         "burl_note_archive",
+        # Plan 185 slice 5: an agent's remark is a row in `annotations`
+        # and a rehash of its note, so it owes the same save.
+        "burl_annotation_add",
       }
 
       # A refused write, said in a way the model can act on (ticket
@@ -502,7 +505,8 @@ module Burl
           arg_i64?(args, "id")
         when "burl_note_set_body", "burl_note_set_line", "burl_note_append",
              "burl_note_insert_lines", "burl_note_replace_lines",
-             "burl_note_rename", "burl_note_set_format", "burl_note_delete"
+             "burl_note_rename", "burl_note_set_format", "burl_note_delete",
+             "burl_annotation_add"
           arg_i64?(args, "id")
         when "burl_attachment_add", "burl_attachment_delete",
              "burl_task_complete", "burl_task_create", "burl_task_edit",
@@ -577,7 +581,8 @@ module Burl
         # changed something, and the message promises it did not.
         refuse_if_archived(name, arguments)
 
-        text = dispatch_read(name, arguments) || dispatch_write(name, arguments)
+        text = dispatch_read(name, arguments) || dispatch_write(name, arguments) ||
+               dispatch_annotations(name, arguments)
         raise UnknownTool.new("Unknown tool: #{name}") if text.nil?
 
         if MUTATING.includes?(name)
@@ -692,9 +697,6 @@ module Burl
           # Plan 1009, BOARD-MCP: a note's kanban boards, read as columns
           # of cards.
         when "burl_board_read" then board_read(arguments)
-          # ADR-0052: a person's remarks, read. There is no write arm for
-          # them anywhere (plan 185 slice 5 waits on trust).
-        when "burl_annotation_list" then annotation_list(arguments)
         end
       end
 
@@ -1971,7 +1973,7 @@ module Burl
           description: "The remarks (annotations) a person wrote in the margin of their notes, " \
                        "each against one line -- read these as feedback addressed to you. " \
                        "Pass id for one note's remarks, or omit it for every remark in the file. " \
-                       "Each row carries the remark's text, author (a device id) and at, the line " \
+                       "Each row carries the remark's text, author and at, the line " \
                        "it is on NOW (line, line_text, and the nearest markdown heading), and " \
                        "line_snapshot: the line as it read when the remark was written, which is " \
                        "how you know what a remark was about once the line has changed. A " \
@@ -1986,8 +1988,10 @@ module Burl
                        "include_retired defaults to TRUE (retiring is the system's act when a " \
                        "line goes, and line_snapshot exists for it), include_removed to FALSE " \
                        "(removing is a person's act of taking the remark back). " \
-                       "READ-ONLY: there is no tool here that writes or removes a remark. A " \
-                       "person writes them in burl, from the gutter.",
+                       "An author of exactly 32 hex characters is a person (their device id); " \
+                       "any other author is an agent, written through burl_annotation_add. " \
+                       "To answer a remark, call burl_annotation_add with its line_stable_id. " \
+                       "No tool here removes a remark.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
@@ -1997,6 +2001,35 @@ module Burl
                "offset":{"type":"integer","description":"Where this page starts, 0 or greater, default 0"},
                "limit":{"type":"integer","description":"Maximum remarks per page, 1-2000, default 200. count is always the full total and truncated says whether more remain"}},
              "required":[]}
+            JSON
+        ),
+        # Plan 185 slice 5: the one write in the family. The name it is
+        # written under is this process's writer, which is why `--as` is in
+        # the description: it is the only way an agent's session gets its
+        # own name in a person's margin.
+        Definition.new(
+          name: "burl_annotation_add",
+          title: "Answer a remark in the margin of a line",
+          description: "Write a remark (annotation) against one line of a note: your answer to " \
+                       "a remark a person left there, or a remark of your own. Replies are flat: " \
+                       "a reply is simply a later remark on the same line_stable_id, and a " \
+                       "line's remarks read in time order. Take line_stable_id from " \
+                       "burl_annotation_list (to answer a remark) or from burl_note_read's " \
+                       "blocks; it must be a line of note id NOW. Your remark is stored under " \
+                       "this server's writer name, \"burl-mcp on <host>\" unless burl-mcp was " \
+                       "launched with --as NAME, and is not signed. The answer is the stored " \
+                       "remark, in burl_annotation_list's row shape. Refused, with nothing " \
+                       "written: empty text, an unknown note, an ARCHIVED note, a line that is " \
+                       "not in that note (another note's, or one since deleted), and a file " \
+                       "another writer is holding or that a newer burl wrote. A person's remark " \
+                       "cannot be edited or removed from here.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "id":{"type":"integer","description":"The note the line is in"},
+               "line_stable_id":{"type":"string","description":"The line to write against: a remark's line_stable_id, or an id from burl_note_read's blocks"},
+               "text":{"type":"string","description":"The remark; any length, newlines allowed, not blank"}},
+             "required":["id","line_stable_id","text"]}
             JSON
         ),
         Definition.new(

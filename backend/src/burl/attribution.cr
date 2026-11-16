@@ -1,6 +1,7 @@
 require "./discovery/machine"
 require "./merkle"
 require "./blocks"
+require "./device_id"
 
 module Burl
   # Who wrote a line (plan 411, ID1-NAMES): one `attribution_writes` row
@@ -81,11 +82,12 @@ module Burl
 
     # burl-mcp's `--as NAME`, taken out of its arguments: the name, or nil
     # when none was passed, and what is left. Nil when `--as` has no name
-    # after it, or an empty one.
+    # after it, an empty one, or one shaped like a device id: a remark's
+    # author of that shape reads as a person (`DeviceId.shaped?`).
     def self.split_as(argv : Array(String)) : {String?, Array(String)}?
       return {nil, argv} unless i = argv.index("--as")
       name = argv[i + 1]?
-      return nil if name.nil? || name.strip.empty?
+      return nil if name.nil? || name.strip.empty? || DeviceId.shaped?(name.strip)
       {name.strip, argv[0, i] + argv[(i + 2)..]}
     end
 

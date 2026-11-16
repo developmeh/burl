@@ -135,15 +135,15 @@ describe "burl_annotation_list" do
     end
   end
 
-  # Read-only is a ruling (Paul, 2026-10-04), so it is held as a fact
-  # about the registry rather than left to a description: one name in the
-  # family until slice 5 is briefed, and it writes nothing.
-  it "is the only annotation tool, and it does not mutate" do
+  # Held as a fact about the registry rather than left to a description:
+  # the family is a read and one add (plan 185 slice 5). Nothing edits or
+  # removes a remark over the MCP until Paul rules it in, and the read
+  # writes nothing.
+  it "is a read and an add, and only the add mutates" do
     names = Burl::MCP::Tools::DEFINITIONS.map(&.name)
-    names.select(&.includes?("annotation")).should eq(["burl_annotation_list"])
+    names.select(&.includes?("annotation")).sort.should eq(["burl_annotation_add", "burl_annotation_list"])
     Burl::MCP::Tools::MUTATING.includes?("burl_annotation_list").should be_false
-    definition = Burl::MCP::Tools::DEFINITIONS.find! { |d| d.name == "burl_annotation_list" }
-    definition.description.should contain("READ-ONLY")
+    Burl::MCP::Tools::MUTATING.includes?("burl_annotation_add").should be_true
   end
 
   it "writes nothing: the file's root is unchanged by a read" do
@@ -190,5 +190,184 @@ describe "burl_annotation_list" do
     schema = JSON.parse(definition.input_schema)["properties"]
     schema["include_retired"]["description"].as_s.should end_with("default TRUE")
     schema["include_removed"]["description"].as_s.should end_with("default FALSE")
+  end
+end
+
+# Plan 185 slice 5: an agent answers in the margin, under its own name.
+private def with_agent_margin(as_name : String? = nil, &)
+  with_test_db do |db|
+    notes = Burl::Notes.new(db.db, writer: Burl::Attribution.agent(as_name))
+    note = notes.create(nil, "Plan", body: "# Scope\nship the table\n## Risks\nthe goldens move")
+    other = notes.create(nil, "Other", body: "plain")
+    ids = notes.blocks.of(note.id).map(&.stable_id)
+    yield db, notes, Burl::MCP::Tools.new(notes, db), note, other, ids
+  end
+end
+
+private def add_args(note_id : Int64, line : String, text : String) : String
+  {"id" => note_id, "line_stable_id" => line, "text" => text}.to_json
+end
+
+private def remark_rows(db : Burl::Database) : Int64
+  db.db.scalar("SELECT COUNT(*) FROM annotations").as(Int64)
+end
+
+# What a refusal must leave: no remark, and the note's hash where it was.
+private def refuses_without_writing(db : Burl::Database, note_id : Int64, message : Regex, &)
+  rows = remark_rows(db)
+  hash = db.merkle.hash_of(note_id)
+  ex = expect_raises(Burl::MCP::Tools::ToolFailure) { yield }
+  ex.message.not_nil!.should match(message)
+  remark_rows(db).should eq(rows)
+  db.merkle.hash_of(note_id).should eq(hash)
+end
+
+describe "burl_annotation_add" do
+  # The slice's AC: an agent's answer appears in the margin under Paul's
+  # remark, with the agent's name on it.
+  it "puts an agent's answer under a person's remark, with the agent's name" do
+    with_agent_margin("burl-annmcp") do |_, notes, tools, note, _, ids|
+      person = Burl::DeviceId.current
+      notes.annotate(note.id, ids[3], "how many move?", person, "2026-11-16T10:00:00.000Z")
+      asked = call_json(tools, "burl_annotation_list", %({"id":#{note.id}}))["annotations"][0]
+
+      added = call_json(tools, "burl_annotation_add",
+        add_args(note.id, asked["line_stable_id"].as_s, "eleven, all remark-*"))
+
+      added["author"].as_s.should eq("burl-annmcp")
+      added["line"].as_i.should eq(3)
+      added["line_snapshot"].as_s.should eq("the goldens move")
+      margin = call_json(tools, "burl_annotation_list", %({"id":#{note.id}}))["annotations"].as_a
+      margin.map { |r| {r["author"].as_s, r["text"].as_s} }.should eq([
+        {person, "how many move?"}, {"burl-annmcp", "eleven, all remark-*"},
+      ])
+      Burl::DeviceId.shaped?(margin[0]["author"].as_s).should be_true
+      Burl::DeviceId.shaped?(margin[1]["author"].as_s).should be_false
+    end
+  end
+
+  it "names an agent launched without --as for the client and the machine" do
+    with_agent_margin do |_, _, tools, note, _, ids|
+      added = call_json(tools, "burl_annotation_add", add_args(note.id, ids[1], "a remark"))
+      added["author"].as_s.should eq("burl-mcp on #{Burl::Attribution.host}")
+    end
+  end
+
+  # A handle with no writer (a library caller, or a spec) still writes as
+  # an agent: never as this machine's person, which a device id would say.
+  it "writes as an agent, never as the device, when the handle has no writer" do
+    with_margin do |_, _, tools, note, _, ids|
+      added = call_json(tools, "burl_annotation_add", add_args(note.id, ids[1], "a remark"))
+      added["author"].as_s.should eq("burl-mcp on #{Burl::Attribution.host}")
+      added["author"].as_s.should_not eq(Burl::DeviceId.current)
+    end
+  end
+
+  it "reads a later reply on the same line after the earlier remarks" do
+    with_agent_margin do |_, notes, tools, note, _, ids|
+      notes.annotate(note.id, ids[1], "first", Burl::DeviceId.current)
+      call_json(tools, "burl_annotation_add", add_args(note.id, ids[1], "second"))
+      call_json(tools, "burl_annotation_add", add_args(note.id, ids[1], "third"))
+      call_json(tools, "burl_annotation_list", %({"id":#{note.id}}))["annotations"].as_a
+        .map(&.["text"].as_s).should eq(["first", "second", "third"])
+    end
+  end
+
+  it "saves the file, as every write through this server does" do
+    with_agent_margin do |db, _, tools, note, _, ids|
+      call_json(tools, "burl_annotation_add", add_args(note.id, ids[1], "saved"))
+      db.unflushed?.should be_false
+    end
+  end
+
+  describe "refusals, each leaving nothing written" do
+    it "refuses empty and blank text" do
+      with_agent_margin do |db, _, tools, note, _, ids|
+        {"", "  \n "}.each do |text|
+          refuses_without_writing(db, note.id, /needs text.*Nothing was written/) do
+            tools.call("burl_annotation_add", JSON.parse(add_args(note.id, ids[1], text)))
+          end
+        end
+      end
+    end
+
+    it "refuses an unknown note" do
+      with_agent_margin do |db, _, tools, note, _, ids|
+        refuses_without_writing(db, note.id, /No note with id 999999/) do
+          tools.call("burl_annotation_add", JSON.parse(add_args(999999_i64, ids[1], "x")))
+        end
+      end
+    end
+
+    it "refuses an archived note" do
+      with_agent_margin do |db, notes, tools, note, _, ids|
+        Burl::Archive.archive!(notes, note.id)
+        refuses_without_writing(db, note.id, /is archived.*nothing was written/) do
+          tools.call("burl_annotation_add", JSON.parse(add_args(note.id, ids[1], "x")))
+        end
+      end
+    end
+
+    it "refuses another note's line" do
+      with_agent_margin do |db, notes, tools, note, other, _|
+        theirs = notes.blocks.of(other.id)[0].stable_id
+        refuses_without_writing(db, note.id, /is not a line of note #{note.id}/) do
+          tools.call("burl_annotation_add", JSON.parse(add_args(note.id, theirs, "x")))
+        end
+      end
+    end
+
+    it "refuses a line that has since been deleted" do
+      with_agent_margin do |db, notes, tools, note, _, ids|
+        notes.blocks.delete(ids[1])
+        refuses_without_writing(db, note.id, /is not a line of note/) do
+          tools.call("burl_annotation_add", JSON.parse(add_args(note.id, ids[1], "x")))
+        end
+      end
+    end
+
+    it "refuses a file another writer holds, with the retry advice" do
+      with_agent_margin do |db, _, tools, note, _, ids|
+        db.save
+        other = Burl::Database.open(db.path)
+        begin
+          other.db.exec "BEGIN IMMEDIATE"
+          refuses_without_writing(db, note.id, /Nothing changed\. Call the same tool again/) do
+            tools.call("burl_annotation_add", JSON.parse(add_args(note.id, ids[1], "x")))
+          end
+          other.db.exec "ROLLBACK"
+        ensure
+          other.close
+        end
+      end
+    end
+  end
+
+  # A file a newer burl wrote: every write is refused, and the refusal is
+  # not the retry advice, which would never stop being wrong for it.
+  it "refuses a file holding schema this build does not know, without retry advice" do
+    with_scratch_path do |path|
+      seed = Burl::Database.create(path)
+      note = Burl::Notes.new(seed.db).create(nil, "Plan", body: "a line")
+      seed.close
+      raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+      raw.exec "CREATE TABLE annmcp_future_table (id INTEGER PRIMARY KEY)"
+      raw.close
+
+      db = Burl::Database.open(path)
+      begin
+        notes = Burl::Notes.new(db.db, writer: Burl::Attribution.agent(nil))
+        line = notes.blocks.of(note.id)[0].stable_id
+        tools = Burl::MCP::Tools.new(notes, db)
+        ex = expect_raises(Exception) do
+          tools.call("burl_annotation_add", JSON.parse(add_args(note.id, line, "x")))
+        end
+        ex.message.not_nil!.should contain("annmcp_future_table")
+        ex.message.not_nil!.should_not contain("Call the same tool again")
+        remark_rows(db).should eq(0)
+      ensure
+        db.close
+      end
+    end
   end
 end

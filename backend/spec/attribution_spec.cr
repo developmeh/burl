@@ -225,6 +225,9 @@ describe Burl::Attribution do
       # guidance_blocks, which line_attributions does not cover
       # (burl-coordinator, 2026-11-05).
       "burl_guidance_write",
+      # A remark is an `annotations` row, which carries its own author
+      # (plan 185 slice 5); no line of the body changes.
+      "burl_annotation_add",
     }
     # A delete leaves no new line, and a move keeps each line's id and
     # text, so neither changes who wrote a line.
@@ -449,6 +452,27 @@ describe Burl::Attribution do
       Burl::Attribution.split_as(["--as", "burl-44", "x.burl"]).should eq({"burl-44", ["x.burl"]})
       Burl::Attribution.split_as(["x.burl", "--as"]).should be_nil
       Burl::Attribution.split_as(["x.burl", "--as", " "]).should be_nil
+    end
+
+    # Plan 185 slice 5 (ruled 2026-11-16): a remark's author of exactly 32
+    # hex characters reads as a person's device id, so an agent may not
+    # take a name of that shape. Both sides of the rule: one character
+    # short, one long, or one non-hex character is a name and is taken.
+    it "refuses an --as name shaped like a device id, and takes one just off that shape" do
+      Burl::Attribution.split_as(["x.burl", "--as", "0123456789abcdef0123456789abcdef"]).should be_nil
+      Burl::Attribution.split_as(["x.burl", "--as", "0123456789ABCDEF0123456789ABCDEF"]).should be_nil
+      Burl::Attribution.split_as(["x.burl", "--as", " 0123456789abcdef0123456789abcdef "]).should be_nil
+      {"0123456789abcdef0123456789abcde", "0123456789abcdef0123456789abcdef0",
+       "0123456789abcdef0123456789abcdeg"}.each do |name|
+        Burl::Attribution.split_as(["x.burl", "--as", name]).should eq({name, ["x.burl"]})
+      end
+    end
+
+    it "reads a device id as a person and an agent's name as not one" do
+      Burl::DeviceId.shaped?(UUID.v7.hexstring).should be_true
+      Burl::DeviceId.shaped?(Burl::Attribution.agent(nil).author).should be_false
+      Burl::DeviceId.shaped?("burl-annmcp").should be_false
+      Burl::DeviceId.shaped?("").should be_false
     end
   end
 end

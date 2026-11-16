@@ -7,17 +7,49 @@
 # the line as it reads now, its heading, and the snapshot of the line as
 # it read when the remark was written.
 #
-# **Read-only, and there is no write tool in this family** (Paul,
-# 2026-10-04): an agent writing in a person's margin waits on attributed
-# authorship, plan 185 slice 5. `mcp_spec` holds the family to this one
-# name.
-#
 # **The read writes nothing.** Whether a remark is retired was settled by
 # the triggers on `blocks` when its line went, so there is no sweep to
 # run here and no reason for a read to open a transaction.
+#
+# `burl_annotation_add`: an agent's answer in the margin, stored under
+# this process's writer name and not signed (plan 185 slice 5; REVIEW
+# 1097 item 2: *"Client + machine, unsigned"*). A reply is a later remark
+# on the same line, because replies are flat. No tool here removes or
+# resolves a remark: that is Paul's scope call, asked in slice 5's review.
 module Burl
   module MCP
     class Tools
+      # The annotation family, or nil when `name` is not one of it. A
+      # dispatcher of its own because `#dispatch_write` sits at ameba's
+      # complexity limit of 30 arms.
+      private def dispatch_annotations(name : String, arguments : JSON::Any) : String?
+        case name
+        when "burl_annotation_list" then annotation_list(arguments)
+        when "burl_annotation_add"  then annotation_add(arguments)
+        end
+      end
+
+      private def annotation_add(args : JSON::Any) : String
+        note_id = arg_i64(args, "id")
+        line = arg_s(args, "line_stable_id")
+        text = arg_s(args, "text")
+        fetch(note_id)
+        row = begin
+          @notes.annotate(note_id, line, text, agent_author)
+        rescue ex : Annotations::Error
+          raise ToolFailure.new("#{ex.message}. Nothing was written.")
+        end
+        JSON.build { |json| write_annotation(json, row, AnnotationLocator.new(@notes)) }
+      end
+
+      # Who this process's remarks are written as: the writer burl-mcp set
+      # at startup ("burl-mcp on <host>", or `--as`), the same name its
+      # body writes record. A handle with no writer still writes as an
+      # agent, never as this machine's person.
+      private def agent_author : String
+        (@notes.writer || Attribution.agent(nil)).author
+      end
+
       private def annotation_list(args : JSON::Any) : String
         note_id = arg_i64?(args, "id")
         include_retired = arg_b?(args, "include_retired")
@@ -60,8 +92,9 @@ module Burl
             json.field "annotations" do
               json.array { page.each { |row| write_annotation(json, row, located) } }
             end
-            json.field "note", "READ-ONLY. A person writes these in burl, from the gutter; " \
-                               "there is no tool here that writes one."
+            json.field "note", "A person writes these in burl, from the gutter. Answer one with " \
+                               "burl_annotation_add on the same line_stable_id; nothing here " \
+                               "removes one."
           end
         end
       end

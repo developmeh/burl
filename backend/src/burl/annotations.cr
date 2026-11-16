@@ -58,16 +58,17 @@ module Burl
     # with. A caller holding unsaved edits to that line flushes first.
     #
     # `at` is a parameter so a render scenario can pin it (plan 185 S2c:
-    # a card draws it, so a wall clock would change every golden).
-    # `author` is a parameter so a spec can name one; nothing on the MCP
-    # passes one, because there is no write tool (Paul, 2026-10-04).
+    # a card draws it, so a wall clock would change every golden). Left
+    # nil, it is `.next_at`: never earlier than a remark already on the
+    # line. `author` is a person's device id unless the caller names
+    # another. burl-mcp names its agent (`burl_annotation_add`, slice 5).
     #
     # **An archived note refuses**, as every other write to one does: a
     # remark changes the note's hash, and archived is the flag that says a
     # note is not written to. Not ruled for annotations specifically --
     # chosen as the closed default.
     def annotate(note_id : Int64, line_stable_id : String, text : String,
-                 author : String = DeviceId.current, at : String = Annotations.now) : Annotation
+                 author : String = DeviceId.current, at : String? = nil) : Annotation
       raise Error.new("an annotation needs text") if text.strip.empty?
       in_one_window do |conn|
         note_sid, archived = conn.query_one?(
@@ -78,6 +79,7 @@ module Burl
           "SELECT text FROM blocks WHERE stable_id = :sid AND note_id = :id",
           line_stable_id, note_id, as: String) ||
                     raise Error.new("line #{line_stable_id} is not a line of note #{note_id}")
+        at ||= Annotations.next_at(conn, line_stable_id)
         row = Annotation.new(Annotations.new_stable_id, note_sid, line_stable_id, author,
           at, line_text, text, nil)
         insert(conn, row)
@@ -87,17 +89,17 @@ module Burl
     end
 
     # One note's remarks, in reading order: live ones by their line's
-    # position, then retired ones; each run by `at`, then by the row's
-    # `id`. `at` is to the millisecond, so two remarks made in one
-    # millisecond tie on it, and `id` keeps them in the order this copy
-    # wrote them; `stable_id` would not, being random past its
-    # millisecond (UUID v7). A revert re-inserts a note's rows in the
-    # merkle tree's `(at, stable_id)` order (checkout.cr's revert pass),
-    # so after one a tie reads in that order. A drain writes the other
-    # copy's new remarks after this copy's own, and a fork copies rows
-    # with no ORDER BY, so two copies can order a tie differently (plan
-    # 281 backlog). A removed remark is left out unless asked (ADR-0052
-    # decision 12): every count the UI draws reads through here.
+    # position, then retired ones; each run by `at`, then by `stable_id`.
+    # A tie on `at` sorts on `stable_id` because every copy holds the same
+    # one, so copies that meet read a tie alike. The local rowid would
+    # not: a drain inserts the other copy's remarks after this copy's
+    # own, so two copies would show a tie in opposite orders. `#next_at`
+    # makes such ties likely, since two slow clocks answering one remark
+    # both stamp its `at` + 1 ms (annotations_reply_order_spec). It is
+    # also the merkle tree's `(at, stable_id)` order, which a revert
+    # re-inserts by (checkout.cr's revert pass). A removed remark is left
+    # out unless asked (ADR-0052 decision 12): every count the UI draws
+    # reads through here.
     def of(note_id : Int64, include_removed : Bool = false) : Array(Annotation)
       note_sid = @db.query_one?("SELECT stable_id FROM notes WHERE id = :id", note_id, as: String)
       return [] of Annotation unless note_sid
@@ -109,7 +111,7 @@ module Burl
         SELECT #{qualified} FROM annotations a
         LEFT JOIN blocks b ON b.stable_id = a.line_stable_id AND a.retired_at IS NULL
         WHERE a.note_stable_id = :sid #{removed_clause(include_removed)}
-        ORDER BY a.retired_at IS NOT NULL, b.ordinal, a.at, a.id
+        ORDER BY a.retired_at IS NOT NULL, b.ordinal, a.at, a.stable_id
         SQL
     end
 
@@ -135,7 +137,7 @@ module Burl
         LEFT JOIN notes n ON n.stable_id = a.note_stable_id
         LEFT JOIN blocks b ON b.stable_id = a.line_stable_id AND a.retired_at IS NULL
         WHERE 1 = 1 #{removed_clause(include_removed)}
-        ORDER BY n.id IS NULL, n.id, a.retired_at IS NOT NULL, b.ordinal, a.at, a.id
+        ORDER BY n.id IS NULL, n.id, a.retired_at IS NOT NULL, b.ordinal, a.at, a.stable_id
         SQL
     end
 
@@ -208,7 +210,46 @@ module Burl
     # The `strftime` every timestamp column in this schema defaults to,
     # taken in Crystal so the value is in hand before the insert.
     def self.now : String
-      Time.utc.to_s("%Y-%m-%dT%H:%M:%S.%LZ")
+      stamp(Time.utc)
+    end
+
+    # The `at` a new remark on `line_stable_id` gets: now, or 1 ms after
+    # the latest remark already on that line if that is later (plan 185
+    # slice 5, ruled 2026-11-16). A line's remarks are read in `at` order,
+    # and a reply must read after the remarks its writer saw, even when
+    # this machine's clock runs behind the one that wrote them.
+    #
+    # Every remark on the line counts, removed ones included, because the
+    # writer saw those too. The latest is taken over parsed times, not the
+    # strings: a drained `at` in a shape this build does not parse is
+    # skipped alone, and cannot hide the rest of the line.
+    #
+    # The cost, accepted (coordinator, 2026-11-16): a remark stamped by a
+    # clock running far AHEAD drags every later remark on its line after
+    # it, at +1 ms, +2 ms and on. The order stays right, but those
+    # remarks' times read wrong, for good, since `at` is hashed content.
+    # Capping the clamp was declined, because a reply would then sort
+    # above the far-ahead remark it answers. Ordering by what each writer
+    # saw would need the `re` field Paul dropped on 2026-10-04.
+    def self.next_at(conn : DB::Connection, line_stable_id : String) : String
+      now = Time.utc
+      stamps = conn.query_all("SELECT at FROM annotations WHERE line_stable_id = :line",
+        line_stable_id, as: String)
+      after = stamps.compact_map { |at| parse_at(at) }.max?.try(&.+(1.millisecond))
+      stamp(after && after > now ? after : now)
+    end
+
+    # A stored `at`, or nil when it is not a time this schema wrote. A
+    # foreign stamp cannot be ordered against, so the clamp ignores it
+    # rather than refusing the remark.
+    private def self.parse_at(at : String) : Time?
+      Time.parse_iso8601(at)
+    rescue Time::Format::Error
+      nil
+    end
+
+    private def self.stamp(time : Time) : String
+      time.to_s("%Y-%m-%dT%H:%M:%S.%LZ")
     end
 
     def self.read_row(rs : DB::ResultSet) : Annotation
