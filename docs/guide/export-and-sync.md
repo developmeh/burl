@@ -21,7 +21,7 @@ To open your notebook on a second computer, choose menu F10 > **Serve**, which o
 
 - By default only this computer can connect. Tick "Allow connections from other devices on this network (LAN)" to let others connect. Serving that way also announces the notebook's name on the network, as the next section describes.
 - Tick "Let a device with the code send changes back" to allow upload; otherwise the host is read-only.
-- A browser that opens the address gets a sign-in page asking for the code. After signing in it can download the notebook, hand it to its own burl with **Import into my burl** (burl asks before merging anything), or upload a copy back. Upload is refused unless sending changes back is ticked.
+- A browser that opens the address gets a sign-in page asking for the code. After signing in it can download the notebook, hand it to its own burl with **Import into my burl** (burl asks before merging anything), or upload a copy back. Upload is refused unless sending changes back is ticked. From a terminal on the other computer, `burl-backend send` uploads a notebook the same way.
 
 The fingerprint the panel shows belongs to this computer's serve key. burl creates the key the first time you serve and reuses it every time after. A computer that pulls from yours remembers the fingerprint, and refuses a later pull if it changes. The transfer is not encrypted, and anyone who sees the code can fetch the notebook. The command line equivalent is `burl-backend serve`.
 

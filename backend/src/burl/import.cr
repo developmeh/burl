@@ -1266,7 +1266,12 @@ module Burl
     # written to a length budget for it, and since #200 a render rule
     # fails the build when they overrun. This one is only ever read off a
     # terminal, so it can afford the sentence that matters.
-    def self.shared_base(db : Database, theirs : Enumerable(String)) : String
+    #
+    # `outcome` ends both refusals: what did not happen because of them.
+    # A pull fetches nothing; `burl-backend send` sends nothing (REVIEW
+    # note 1317, burl-support's F4).
+    def self.shared_base(db : Database, theirs : Enumerable(String),
+                         outcome : String = "Nothing was fetched") : String
       named = theirs.to_set
       store = db.merkle
       shared = store.named_trees.map(&.hash).select { |hash| named.includes?(hash) }
@@ -1276,12 +1281,12 @@ module Burl
       unless shared.empty?
         raise Refused.new(
           "no shared root: the only tree in common is the empty one every database " \
-          "passes through, which is not shared history. Nothing was fetched")
+          "passes through, which is not shared history. #{outcome}")
       end
       raise Refused.new(
         "no shared root: this database names no tree that host also names. Either you " \
         "were never related, or you were and the tree you parted at has been pruned " \
-        "since -- nothing distinguishes the two. Nothing was fetched")
+        "since -- nothing distinguishes the two. #{outcome}")
     end
 
     # ------------------------------------------------------------------

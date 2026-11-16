@@ -190,6 +190,8 @@ module Burl
              burl-backend pull PATH URL DESTINATION --code=NNNNNN
                                                     [--fingerprint=SHA256:...]
                                                     [--resume=true|false]
+             burl-backend send PATH URL --code=NNNNNN
+                                        [--fingerprint=SHA256:...]
              burl-backend absent PATH
              burl-backend rehydrate PATH URL --code=NNNNNN
                                              [--fingerprint=SHA256:...]
@@ -237,6 +239,10 @@ module Burl
       downloads nothing. pull fetches and reports what a merge would do;
       it never applies one. Applying is `merge PATH DESTINATION`, a verb
       that takes a local file and knows nothing about a network.
+
+      send asks the same question first, then sends PATH to the host,
+      which merges it into its own notebook. The host has to be serving
+      with receiving switched on. PATH is not changed.
 
       audit-drains reads PATH and changes nothing. For every drain PATH
       recorded, it names the notes that were in PATH before the drain and in
@@ -348,8 +354,8 @@ module Burl
         fetch(rest, stdout, stderr)
       when "related"
         related(rest, stdout, stderr)
-      when "pull"
-        pull(rest, stdout, stderr)
+      when "pull" then pull(rest, stdout, stderr)
+      when "send" then send_to(rest, stdout, stderr)
       when "absent"
         absent(rest, stdout, stderr)
       when "rehydrate"
@@ -1699,6 +1705,101 @@ module Burl
         return status
       end
       OK
+    end
+
+    # Send PATH to a serving host, which merges it into its own notebook
+    # through `POST /receive` (plan 412 F3 and plan 411 SERVEPUSH, one
+    # gesture, ruled "Send" by Paul on 2026-11-16, REVIEW note 1317).
+    #
+    # ## `pull`'s order, run the other way
+    #
+    # The local database first, so a path that names nothing is refused
+    # for free. Then the host proves its key and is pinned
+    # (`host_identity`). Then `/roots` decides relatedness, and
+    # `Import.shared_base` refuses a host with no shared history before
+    # anything is sent. That is the drain's own "no shared root"
+    # refusal, asked from this side, so an unrelated host never
+    # receives the file. Only then is a snapshot taken and sent.
+    #
+    # ## A snapshot, never PATH's own bytes
+    #
+    # `publish_snapshot_to`, for its documented reason: it is a
+    # complete `.burl` that includes committed WAL content, and it
+    # stamps nothing. A fork keeps the lineage it already carries, so
+    # home recognises it by its own record. A copy stamped here would
+    # mint a lineage home has never heard of, and a pinned tree in PATH
+    # for every send.
+    #
+    # ## The host applies; this verb does not resolve
+    #
+    # The merge runs on the host, against the host's notebook, and only
+    # because the host switched receiving on. A conflicting line keeps
+    # the host's text and waits there for its owner. Nothing here
+    # answers a conflict, on either side (#149).
+    #
+    # ## PATH is opened read-only
+    #
+    # `with_source`, as report and snapshot open it, never
+    # `with_database`: `Database.open` migrates an older schema and saves,
+    # switches a non-WAL file to WAL, and checkpoints on close. Each of
+    # those writes PATH, and a fork made by an older burl would be
+    # rewritten by sending it (burl-support's F2 on 21b43c18).
+    #
+    # Nothing answering at the address is `Serve::Client::Unreachable`,
+    # caught here around every request so it is one line rather than a
+    # socket backtrace (REVIEW note 1317, item 4).
+    private def self.send_to(argv : Array(String), stdout : IO, stderr : IO) : Int32
+      positional, flags = options(argv, %w[code fingerprint])
+      return usage(stderr) unless positional.size == 2
+      code = flags["code"]? || raise BadArgument.new("--code=NNNNNN is required")
+      path, url = positional
+
+      with_source(path) do |db|
+        begin
+          identity = host_identity(url, code, flags, stdout)
+          answer = Serve::Client.roots(url, code, identity)
+          # A file from before burl recorded history (no `merkle_roots`)
+          # shares none with anything. `with_database` would have migrated
+          # it, which is the write this verb must not make; read-only, the
+          # store's first query would fail on the missing table instead.
+          unless db.db.scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'merkle_roots'").as(Int64) > 0
+            raise Import::Refused.new("no shared root: #{path} was written by a burl too old to " \
+                                      "record history, so it shares none with that host. Nothing was sent")
+          end
+          base = Import.shared_base(db, answer.roots.map(&.hash), "Nothing was sent")
+          stdout.puts "related: a merge would use base #{short(base)}"
+
+          snapshot = File.tempname("burl-send", ".burl")
+          begin
+            db.publish_snapshot_to(snapshot)
+            sent = Serve::Client.send(url, code, snapshot)
+          ensure
+            File.delete(snapshot) if File.exists?(snapshot)
+          end
+        rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError | Serve::Client::Unreachable
+          raise Serve::Client::Unreachable.new(Serve::Client.unreachable_sentence(url, path))
+        end
+        Serve::RecentHosts.record!(url)
+        stdout.puts sent_line(sent)
+      end
+      OK
+    end
+
+    # What the host did, in its answer's terms: the import id and the
+    # conflict count, never a count of changes, because `/receive`
+    # returns none. Ruled by Paul, 2026-11-16 (REVIEW note 1317, item 3:
+    # "Ship F3 on today's receive"): the merge lands at once and the
+    # conflicts wait there for the host's owner. When MR-HOLD lands, the
+    # host's answer changes, and this line follows it.
+    private def self.sent_line(sent : Serve::Client::Sent) : String
+      if sent.nothing_to_do
+        "sent #{sent.bytes} bytes; nothing to do there: #{sent.detail}"
+      else
+        line = "sent #{sent.bytes} bytes; the host merged it (import #{sent.import_id}), " \
+               "#{sent.conflict_count} conflict(s) queued there for its owner"
+        line += ", #{sent.reorders_declined} reordering(s) declined" if sent.reorders_declined > 0
+        line
+      end
     end
 
     # What a stripped export left handles for, and nothing else

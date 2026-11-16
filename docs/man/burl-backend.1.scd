@@ -26,6 +26,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *fetch* _URL_ _DESTINATION_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._] [--resume=true|false]++
 *burl-backend* *related* _PATH_ _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]++
 *burl-backend* *pull* _PATH_ _URL_ _DESTINATION_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._] [--resume=true|false]++
+*burl-backend* *send* _PATH_ _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]++
 *burl-backend* *absent* _PATH_++
 *burl-backend* *rehydrate* _PATH_ _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]++
 *burl-backend* (*--version*|*-v*)
@@ -277,6 +278,14 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	do. Never applies one; that is *merge* _PATH_ _DESTINATION_, a
 	verb that takes a local file and knows nothing about a network.
 
+*send* _PATH_ _URL_ *--code=*_NNNNNN_ [*--fingerprint=*_SHA256:..._]
+	Send _PATH_ to the host at _URL_, which merges it into its own
+	notebook. The host must be serving with *--receive=true*, or with
+	"Let a device with the code send changes back" ticked in *burl-ui*(1).
+	Asks the same question as *related* first and sends nothing to a
+	host that shares no history. Conflicts wait on the host for its
+	owner. _PATH_ is not changed.
+
 *absent* _PATH_
 	List the attachments a stripped export (*snapshot*
 	*--without-attachments=true*) left handles for. Contacts nothing.
@@ -289,7 +298,7 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 
 # NETWORKING
 
-Every network verb (*roots*, *fetch*, *related*, *pull*, *rehydrate*)
+Every network verb (*roots*, *fetch*, *related*, *pull*, *send*, *rehydrate*)
 pins the serving host's fingerprint the first time it is used, in
 *known_hosts* (see FILES), and refuses if it later changes.
 *--fingerprint* compares the value given against the one on the host's
