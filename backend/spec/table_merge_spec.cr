@@ -151,7 +151,7 @@ describe "a markdown table edited on two copies (plan 1009, TABLE-MERGE)" do
       pending.first.block_stable_id.should eq(row_sid)
       table_of(home).rows.first.cells.should eq(["v1.69.0", "open", "Paul", "2026-11-07"])
 
-      # The person's choice takes the copy's whole row.
+      # The person's choice takes the copy's cell.
       Burl::Conflicts.resolve!(home, pending.first.id, Burl::Conflicts::Resolution::Theirs)
       table_of(home).rows.first.cells.should eq(["v1.69.0", "open", "lane-tbl", "2026-11-07"])
       expect_coherent(home)
@@ -244,14 +244,12 @@ describe "a markdown table edited on two copies (plan 1009, TABLE-MERGE)" do
     end
   end
 
-  # burl-support's M1 (2026-10-31). A conflict is one row, because a row
-  # is one block, so choosing a side takes or keeps that side's whole
-  # row. Home also changed Due, which the copy did not touch; choosing
-  # the copy's row brings back the copy's old Due and nothing says so.
-  # This pins today's behaviour so a per-cell resolution can be measured
-  # against it; whether to build one is a question for Paul, in the
-  # plan's review.
-  it "loses home's edit to another cell of the row when a cell conflict is resolved as theirs (today's behaviour)" do
+  # Home also changed Due, which the copy did not touch. When a conflict
+  # was the whole row, taking the copy's row brought back the copy's old
+  # Due and nothing said so (burl-support's M1, 2026-10-31). A conflict
+  # is now one cell, so taking theirs changes Owner only (plan 1009,
+  # TABLE-RESOLVE).
+  it "keeps home's edit to another cell of the row when a cell conflict is resolved as theirs" do
     with_table_fork do |home, copy_path|
       with_copy(copy_path) { |copy, blocks| set_cell(copy, blocks, 0, "Owner", "lane-tbl") }
       home_blocks = Burl::Blocks.new(home.db)
@@ -262,7 +260,7 @@ describe "a markdown table edited on two copies (plan 1009, TABLE-MERGE)" do
       home.import_from!(copy_path).conflict_count.should eq(1)
       pending = Burl::Conflicts.pending(home)
       Burl::Conflicts.resolve!(home, pending.first.id, Burl::Conflicts::Resolution::Theirs)
-      table_of(home).rows.first.cells.should eq(["v1.69.0", "open", "lane-tbl", "2026-11-07"])
+      table_of(home).rows.first.cells.should eq(["v1.69.0", "open", "lane-tbl", "2026-11-30"])
       expect_coherent(home)
     end
   end
@@ -337,6 +335,306 @@ describe "a markdown table edited on two copies (plan 1009, TABLE-MERGE)" do
       row.raw.should eq("| v1.69.0 | open | Paul | 2026-11-14 |\r")
       note_of(home).body.should eq(crlf.sub("| burl-fb | 2026-11-07 |", "| Paul | 2026-11-14 |"))
       expect_coherent(home)
+    end
+  end
+end
+
+# Plan 1009's TABLE-RESOLVE: a table conflict asks about the one cell
+# that collided (review 1034: R1, R2, R3a and R4, approved by Paul on
+# 2026-10-31; the states those frames do not draw, U1 to U6, ruled by
+# burl-coordinator on 2026-11-16 and recorded under slice 10).
+#
+# Every example starts from the frames' case: the copy changes Status
+# and Owner, home changes Owner and Due, and the two collide on Owner.
+private def collide_on_owner(home : Burl::Database, copy_path : String, due : String? = nil)
+  with_copy(copy_path) do |copy, blocks|
+    set_cell(copy, blocks, 0, "Status", "shipped")
+    set_cell(copy, blocks, 0, "Owner", "lane-tbl")
+    set_cell(copy, blocks, 0, "Due", due) if due
+  end
+  home_blocks = Burl::Blocks.new(home.db)
+  set_cell(home, home_blocks, 0, "Owner", "Paul")
+  set_cell(home, home_blocks, 0, "Due", "2026-11-30")
+  home.save
+end
+
+describe "a table conflict asks about one cell (plan 1009, TABLE-RESOLVE)" do
+  it "asks only about the cell both copies changed, and keeps every cell either copy changed alone" do
+    with_table_fork do |home, copy_path|
+      row_sid = Burl::Blocks.new(home.db).of(note_of(home).id)[4].stable_id
+      collide_on_owner(home, copy_path)
+
+      home.import_from!(copy_path).conflict_count.should eq(1)
+      # Status from the copy and Due from home are already in; Owner is
+      # home's until somebody chooses.
+      table_of(home).rows.first.cells.should eq(["v1.69.0", "shipped", "Paul", "2026-11-30"])
+      pending = Burl::Conflicts.pending(home)
+      pending.size.should eq(1)
+      conflict = pending.first
+      conflict.block_stable_id.should eq(row_sid)
+      conflict.cell.should eq(2)
+      conflict.column.should eq("Owner")
+      conflict.row_label.should eq("v1.69.0")
+      {conflict.base_text, conflict.mine_text, conflict.theirs_text}.should eq({"burl-fb", "Paul", "lane-tbl"})
+      conflict.merged_from_theirs.should eq(["Status"])
+      conflict.merged_from_mine.should eq(["Due"])
+      conflict.columns_differ.should be_false
+      expect_coherent(home)
+    end
+  end
+
+  it "keeps home's value and the row's merged cells when the conflict is answered with mine" do
+    with_table_fork do |home, copy_path|
+      collide_on_owner(home, copy_path)
+      home.import_from!(copy_path)
+
+      Burl::Conflicts.resolve!(home, Burl::Conflicts.pending(home).first.id, Burl::Conflicts::Resolution::Mine)
+      table_of(home).rows.first.cells.should eq(["v1.69.0", "shipped", "Paul", "2026-11-30"])
+      Burl::Conflicts.pending(home).should be_empty
+    end
+  end
+
+  it "takes the copy's value into that cell alone, over home's later edit to another cell" do
+    with_table_fork do |home, copy_path|
+      collide_on_owner(home, copy_path)
+      home.import_from!(copy_path)
+      # Home goes on editing the row while the question waits.
+      set_cell(home, Burl::Blocks.new(home.db), 0, "Status", "released")
+
+      Burl::Conflicts.resolve!(home, Burl::Conflicts.pending(home).first.id, Burl::Conflicts::Resolution::Theirs)
+      table_of(home).rows.first.cells.should eq(["v1.69.0", "released", "lane-tbl", "2026-11-30"])
+      expect_coherent(home)
+    end
+  end
+
+  it "writes an edited answer into that cell alone, escaping a pipe so the row keeps its cells" do
+    with_table_fork do |home, copy_path|
+      collide_on_owner(home, copy_path)
+      home.import_from!(copy_path)
+
+      Burl::Conflicts.resolve!(home, Burl::Conflicts.pending(home).first.id,
+        Burl::Conflicts::Resolution::Edited, " Paul | lane-tbl ")
+      row = table_of(home).rows.first
+      row.cells.should eq(["v1.69.0", "shipped", "Paul \\| lane-tbl", "2026-11-30"])
+      row.raw.should eq("| v1.69.0 | shipped | Paul \\| lane-tbl | 2026-11-30 |")
+      expect_coherent(home)
+    end
+  end
+
+  it "makes each colliding cell of one row its own conflict, answered separately (R3a)" do
+    with_table_fork do |home, copy_path|
+      collide_on_owner(home, copy_path, due: "2026-12-15")
+
+      home.import_from!(copy_path).conflict_count.should eq(2)
+      pending = Burl::Conflicts.pending(home)
+      pending.map(&.cell).should eq([2, 3])
+      pending.map(&.column).should eq(["Owner", "Due"])
+      pending.map(&.block_stable_id).uniq.size.should eq(1)
+      # A cell queued beside it is decided, not merged, so neither lists
+      # the other; Status is the one cell merged.
+      pending.each do |conflict|
+        conflict.merged_from_theirs.should eq(["Status"])
+        conflict.merged_from_mine.should be_empty
+      end
+
+      Burl::Conflicts.resolve!(home, pending[0].id, Burl::Conflicts::Resolution::Mine)
+      # Answered, the sibling still does not list it (ruling U4).
+      left = Burl::Conflicts.pending(home)
+      left.map(&.cell).should eq([3])
+      left.first.merged_from_theirs.should eq(["Status"])
+      left.first.merged_from_mine.should be_empty
+
+      Burl::Conflicts.resolve!(home, left.first.id, Burl::Conflicts::Resolution::Theirs)
+      table_of(home).rows.first.cells.should eq(["v1.69.0", "shipped", "Paul", "2026-12-15"])
+      expect_coherent(home)
+    end
+  end
+
+  it "asks about a cell both copies changed even where their edits touch different characters of it" do
+    # Merged as text, these two compose into 2026-12-08, which neither
+    # copy wrote.
+    with_table_fork do |home, copy_path|
+      with_copy(copy_path) { |copy, blocks| set_cell(copy, blocks, 0, "Due", "2026-11-08") }
+      set_cell(home, Burl::Blocks.new(home.db), 0, "Due", "2026-12-07")
+      home.save
+
+      home.import_from!(copy_path).conflict_count.should eq(1)
+      conflict = Burl::Conflicts.pending(home).first
+      conflict.cell.should eq(3)
+      {conflict.base_text, conflict.mine_text, conflict.theirs_text}.should eq({"2026-11-07", "2026-12-07", "2026-11-08"})
+      table_of(home).rows.first.cells[3].should eq("2026-12-07")
+    end
+  end
+
+  it "asks about the whole row when the copies' columns differ, and says so (R4)" do
+    with_table_fork do |home, copy_path|
+      row_sid = Burl::Blocks.new(home.db).of(note_of(home).id)[4].stable_id
+      with_copy(copy_path) do |copy, blocks|
+        add_column(copy, blocks, "Notes")
+        set_cell(copy, blocks, 0, "Owner", "lane-tbl")
+      end
+      set_cell(home, Burl::Blocks.new(home.db), 0, "Owner", "Paul")
+      home.save
+
+      home.import_from!(copy_path).conflict_count.should eq(1)
+      conflict = Burl::Conflicts.pending(home).first
+      conflict.block_stable_id.should eq(row_sid)
+      conflict.cell.should be_nil
+      conflict.columns_differ.should be_true
+      conflict.theirs_text.should eq("| v1.69.0 | open | lane-tbl | 2026-11-07 |  |")
+
+      Burl::Conflicts.resolve!(home, conflict.id, Burl::Conflicts::Resolution::Theirs)
+      table_of(home).rows.first.cells.should eq(["v1.69.0", "open", "lane-tbl", "2026-11-07", ""])
+      expect_coherent(home)
+    end
+  end
+
+  it "asks about the whole row, without saying the columns differ, when only the text outside the cells differs (U5)" do
+    with_table_fork do |home, copy_path|
+      with_copy(copy_path) do |copy, blocks|
+        line = blocks.of(note_of(copy).id)[4]
+        blocks.set_text(line.stable_id, "| v1.69.0 | open | lane-tbl | 2026-11-07")
+      end
+      set_cell(home, Burl::Blocks.new(home.db), 0, "Owner", "Paul")
+      home.save
+
+      home.import_from!(copy_path).conflict_count.should eq(1)
+      conflict = Burl::Conflicts.pending(home).first
+      conflict.cell.should be_nil
+      conflict.columns_differ.should be_false
+    end
+  end
+
+  it "refuses to take theirs, and leaves the conflict open, when home's row has since lost that cell" do
+    with_table_fork do |home, copy_path|
+      collide_on_owner(home, copy_path)
+      home.import_from!(copy_path)
+      blocks = Burl::Blocks.new(home.db)
+      line = blocks.of(note_of(home).id)[4]
+      blocks.set_text(line.stable_id, "| v1.69.0 | shipped |")
+      id = Burl::Conflicts.pending(home).first.id
+
+      expect_raises(Burl::Conflicts::Error, /as the import left it: home has edited that cell or moved the table.s columns since/) do
+        Burl::Conflicts.resolve!(home, id, Burl::Conflicts::Resolution::Theirs)
+      end
+      Burl::Conflicts.pending(home).map(&.id).should eq([id])
+      blocks.of(note_of(home).id)[4].text.should eq("| v1.69.0 | shipped |")
+    end
+  end
+
+  # A cell is the same value whatever spaces pad it, and burl's own
+  # writers respell the padding (`TableSource.replace`). So a copy that
+  # only re-spaced a cell changed nothing, and the other copy's real edit
+  # to it is kept with no question, either way round (burl-support's F1).
+  it "takes a real edit over the other copy's re-spacing of the same cell, either way round" do
+    padded = TABLE_BODY.sub("| v1.69.0 | open | burl-fb | 2026-11-07 |", "| v1.69.0 | open |  burl-fb  | 2026-11-07 |")
+    with_table_fork(padded) do |home, copy_path|
+      row = Burl::Blocks.new(home.db).of(note_of(home).id)[4].stable_id
+      with_copy(copy_path) { |_, blocks| blocks.set_text(row, "| v1.69.0 | open | burl-fb | 2026-11-07 |") }
+      Burl::Blocks.new(home.db).set_text(row, "| v1.69.0 | open |  Paul  | 2026-11-07 |")
+      home.save
+
+      home.import_from!(copy_path).conflict_count.should eq(0)
+      table_of(home).rows.first.cells[2].should eq("Paul")
+    end
+    with_table_fork(padded) do |home, copy_path|
+      row = Burl::Blocks.new(home.db).of(note_of(home).id)[4].stable_id
+      with_copy(copy_path) { |_, blocks| blocks.set_text(row, "| v1.69.0 | open |  lane-tbl  | 2026-11-07 |") }
+      Burl::Blocks.new(home.db).set_text(row, "| v1.69.0 | open | burl-fb | 2026-11-07 |")
+      home.save
+
+      home.import_from!(copy_path).conflict_count.should eq(0)
+      table_of(home).rows.first.cells[2].should eq("lane-tbl")
+    end
+  end
+
+  # The cell is found by its index, so once home's row says something
+  # else there -- its columns moved by a later import, or that cell
+  # edited since -- taking theirs would write under the wrong column or
+  # over a newer value (burl-support's F2). It is refused instead.
+  it "refuses to take theirs once the row's columns moved after the import" do
+    with_table_fork do |home, copy_path|
+      collide_on_owner(home, copy_path)
+      home.import_from!(copy_path)
+      blocks = Burl::Blocks.new(home.db)
+      lines = blocks.of(note_of(home).id)
+      blocks.set_text(lines[2].stable_id, "| Version | Status | Due | Owner |")
+      blocks.set_text(lines[3].stable_id, "| --- | --- | --- | --- |")
+      blocks.set_text(lines[4].stable_id, "| v1.69.0 | shipped | 2026-11-30 | Paul |")
+      blocks.set_text(lines[5].stable_id, "| v1.68.1 | done | 2026-11-01 | Paul |")
+      id = Burl::Conflicts.pending(home).first.id
+
+      expect_raises(Burl::Conflicts::Error, /as the import left it: home has edited that cell or moved the table.s columns since/) do
+        Burl::Conflicts.resolve!(home, id, Burl::Conflicts::Resolution::Theirs)
+      end
+      blocks.of(note_of(home).id)[4].text.should eq("| v1.69.0 | shipped | 2026-11-30 | Paul |")
+      Burl::Conflicts.pending(home).map(&.id).should eq([id])
+    end
+  end
+
+  it "refuses to take theirs over a value home wrote into that cell after the import" do
+    with_table_fork do |home, copy_path|
+      collide_on_owner(home, copy_path)
+      home.import_from!(copy_path)
+      set_cell(home, Burl::Blocks.new(home.db), 0, "Owner", "Paul and lane-tbl")
+
+      expect_raises(Burl::Conflicts::Error, /as the import left it: home has edited that cell or moved the table.s columns since/) do
+        Burl::Conflicts.resolve!(home, Burl::Conflicts.pending(home).first.id, Burl::Conflicts::Resolution::Theirs)
+      end
+      table_of(home).rows.first.cells[2].should eq("Paul and lane-tbl")
+    end
+  end
+
+  it "keeps the carriage return when a cell is taken in a CRLF note" do
+    crlf = TABLE_BODY.gsub("\n", "\r\n")
+    with_table_fork(crlf) do |home, copy_path|
+      collide_on_owner(home, copy_path)
+      home.import_from!(copy_path).conflict_count.should eq(1)
+
+      Burl::Conflicts.resolve!(home, Burl::Conflicts.pending(home).first.id, Burl::Conflicts::Resolution::Theirs)
+      table_of(home).rows.first.raw.should eq("| v1.69.0 | shipped | lane-tbl | 2026-11-30 |\r")
+      expect_coherent(home)
+    end
+  end
+
+  it "lists a table row by cell in the import preview: the cells that come in, then the one that collided (R1)" do
+    with_table_fork do |home, copy_path|
+      row_sid = Burl::Blocks.new(home.db).of(note_of(home).id)[4].stable_id
+      collide_on_owner(home, copy_path)
+
+      report = Burl::Import.report(home, copy_path)
+      report.conflict_count.should eq(1)
+      # Two lines for one row, which the count line counts once (R1).
+      report.block_change_count.should eq(1)
+      lines = report.blocks.select { |b| b.block_stable_id == row_sid }
+      lines.map { |b| {b.kind, b.preview, b.cell} }.should eq([
+        {"merged", "row v1.69.0: Status", 1},
+        {"conflict", "row v1.69.0: Owner", 2},
+      ])
+    end
+  end
+
+  it "lists a row only the copy changed by cell too (U6), and a row whose cells changed in number as a line" do
+    with_table_fork do |home, copy_path|
+      lines = Burl::Blocks.new(home.db).of(note_of(home).id)
+      row0, row1 = lines[4].stable_id, lines[5].stable_id
+      with_copy(copy_path) do |copy, blocks|
+        set_cell(copy, blocks, 0, "Status", "shipped")
+        set_cell(copy, blocks, 0, "Due", "2026-11-14")
+        line = blocks.of(note_of(copy).id)[5]
+        blocks.set_text(line.stable_id, "#{line.text} late |")
+      end
+      # Home writes elsewhere in the note, so the note is merged rather
+      # than taken whole.
+      Burl::Blocks.new(home.db).set_text(lines[0].stable_id, "Release tracker, November")
+      home.save
+
+      report = Burl::Import.report(home, copy_path)
+      report.blocks.select { |b| b.block_stable_id == row0 }.map { |b| {b.kind, b.preview, b.cell} }.should eq([
+        {"merged", "row v1.69.0: Status", 1},
+        {"merged", "row v1.69.0: Due", 3},
+      ])
+      report.blocks.select { |b| b.block_stable_id == row1 }.map { |b| {b.kind, b.cell} }.should eq([{"merged", nil}])
     end
   end
 end

@@ -621,7 +621,7 @@ module Burl
       stdout.puts
 
       stdout.puts "#{report.notes.size} note change(s), " \
-                  "#{report.blocks.size} block change(s), " \
+                  "#{report.block_change_count} block change(s), " \
                   "#{report.conflict_count} conflict(s)"
       # The line the UI's preview draws under its counts (ADR-0055 ruling
       # 5), and nothing when the drain moves no attachment.
@@ -732,6 +732,11 @@ module Burl
               "note fields"
             elsif row.guidance?
               "guidance #{short(row.block_stable_id)}"
+            elsif cell = row.cell
+              # One table cell (plan 1009, TABLE-RESOLVE): the three
+              # sides below are that cell's values, not the line's.
+              "table cell #{row.column || "column #{cell + 1}"} of row " \
+              "#{(row.row_label || "?").inspect}, block #{short(row.block_stable_id)}"
             else
               "block #{short(row.block_stable_id)}"
             end

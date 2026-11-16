@@ -590,6 +590,9 @@ class Manifest
   getter merge_preview_fork : String
   getter merge_preview_outside : String
   getter merge_preview_linked : String
+  # Each preview line as `<kind>  <text>`, before it is cut to the panel
+  # (plan 1009, TABLE-RESOLVE, R1). Empty in a manifest from before it.
+  getter merge_preview_lines : Array(String)
   # Find-as-you-type's model side: the query the results were run
   # against, the scope chip they ran under, and how many hits came back.
   # A manifest that predates find reads as "no query, all scope, no
@@ -622,6 +625,13 @@ class Manifest
   getter conflict_base : String
   getter conflict_mine : String
   getter conflict_theirs : String
+  # The subject as drawn, and a table conflict's two muted lines (plan
+  # 1009, TABLE-RESOLVE: R2 and R3a under the sides, R4 under the
+  # subject). Empty where the panel draws none, and in a manifest from
+  # before them.
+  getter conflict_subject : String
+  getter conflict_cell_note : String
+  getter conflict_columns_differ : String
   # The scalar row's context half (#385), joined the way the panel draws
   # it. The three sides above are the fields *still in question*; this is
   # the rest of what the row was queued for, which the note already holds
@@ -1013,6 +1023,7 @@ class Manifest
     @merge_preview_outside = preview.try(&.["outside"]?.try(&.as_s)) || ""
     @merge_preview_linked = preview.try(&.["linked"]?.try(&.as_s)) || ""
     @merge_preview_attachments = preview.try(&.["attachments"]?.try(&.as_s)) || ""
+    @merge_preview_lines = preview.try(&.["lines"]?.try(&.as_a.map(&.as_s))) || [] of String
     find = j["find"]?
     @find_query = find.try(&.["query"].as_s) || ""
     @find_scope = find.try(&.["scope"].as_s) || "all"
@@ -1038,6 +1049,9 @@ class Manifest
     @conflict_base = conflicts.try(&.["base"]?.try(&.as_s)) || ""
     @conflict_mine = conflicts.try(&.["mine"]?.try(&.as_s)) || ""
     @conflict_theirs = conflicts.try(&.["theirs"]?.try(&.as_s)) || ""
+    @conflict_subject = conflicts.try(&.["subject"]?.try(&.as_s)) || ""
+    @conflict_cell_note = conflicts.try(&.["cell_note"]?.try(&.as_s)) || ""
+    @conflict_columns_differ = conflicts.try(&.["columns_differ"]?.try(&.as_s)) || ""
     @conflict_settled =
       conflicts.try(&.["settled"]?.try(&.as_a.map(&.as_s).join(", "))) || ""
     # Absent unless the row on screen refused a resolution (#378), which
@@ -2633,6 +2647,20 @@ class Rules
         conflict_take_want = parts[1] == "true"
         check "conflict_take_theirs: expected #{conflict_take_want}, got #{@manifest.conflict_take_theirs}" do
           @manifest.conflict_take_theirs == conflict_take_want
+        end
+      when "conflict_subject", "conflict_cell_note", "conflict_columns_differ"
+        # Rest of line, unquoted, as the sides below: the subject the
+        # panel draws, and a table conflict's muted lines (plan 1009,
+        # TABLE-RESOLVE). An empty rest of line asserts the panel draws
+        # no such line.
+        conflict_line_want = line.split(' ', 2)[1]? || ""
+        conflict_line_got = case parts[0]
+                            when "conflict_subject"   then @manifest.conflict_subject
+                            when "conflict_cell_note" then @manifest.conflict_cell_note
+                            else                           @manifest.conflict_columns_differ
+                            end
+        check "#{parts[0]}: expected #{conflict_line_want.inspect}, got #{conflict_line_got.inspect}" do
+          conflict_line_got == conflict_line_want
         end
       when "conflict_note", "conflict_base", "conflict_mine", "conflict_theirs"
         # Rest of line, unquoted, for `footer_file`'s reason: these are
@@ -5112,6 +5140,15 @@ class Rules
             @manifest.merge_preview_notes == parts[2].to_i &&
             @manifest.merge_preview_blocks == parts[3].to_i &&
             @manifest.merge_preview_conflicts == parts[4].to_i
+        end
+      when "merge_preview_lines"
+        # `merge_preview_lines <kind>  <text> | <kind>  <text> ...`: the
+        # preview's lines, all of them, in order (plan 1009,
+        # TABLE-RESOLVE, R1). ` | ` separates them, since a line holds
+        # spaces.
+        preview_lines_want = (line.split(' ', 2)[1]? || "").split(" | ").reject(&.empty?)
+        check "merge_preview_lines: expected #{preview_lines_want.inspect}, got #{@manifest.merge_preview_lines.inspect}" do
+          @manifest.merge_preview_lines == preview_lines_want
         end
       when "merge_preview_declined"
         # `merge_preview_declined <n>` (#376): how many reorders the drain

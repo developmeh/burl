@@ -197,6 +197,13 @@ module Burl
               j.field "settled" do
                 j.array { c.settled_fields.each { |f| j.string f } }
               end
+              # The subject as drawn, and a table conflict's muted lines
+              # (plan 1009, TABLE-RESOLVE: R2, R3a and R4): the line under
+              # the sides joined with a space, and R4's line under the
+              # subject, each empty when the panel draws none.
+              j.field "subject", conflict_subject(c)
+              j.field "cell_note", conflict_cell_note_lines(c).join(" ")
+              j.field "columns_differ", c.columns_differ ? CONFLICT_COLUMNS_DIFFER : ""
               # The refusal on this row (#378), reported the way the
               # file browser's hint is and for that ticket's reason:
               # both halves, because the failure worth catching is

@@ -229,6 +229,10 @@ module Burl
                     json.field "block_stable_id", change.block_stable_id
                     json.field "kind", change.kind
                     json.field "preview", change.preview
+                    # A table row listed by cell (plan 1009, TABLE-RESOLVE):
+                    # the cell's index, with `preview` naming the row and
+                    # its column.
+                    change.cell.try { |cell| json.field "cell", cell }
                   end
                 end
               end
@@ -320,6 +324,15 @@ module Burl
                     json.field "base", row.base_text
                     json.field "mine", row.mine_text
                     json.field "theirs", row.theirs_text
+                    # A table cell's row (plan 1009, TABLE-RESOLVE): the
+                    # three texts above are that one cell's values, and
+                    # answering it changes that cell alone. Absent on a
+                    # whole-line row.
+                    if cell = row.cell
+                      json.field "cell", cell
+                      json.field "column", row.column
+                      json.field "row", row.row_label
+                    end
                     # ADR-0055: the file an attachment row is about, and
                     # whether theirs' bytes are here to take.
                     json.field "attachment", row.attachment

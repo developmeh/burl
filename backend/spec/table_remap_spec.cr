@@ -228,10 +228,14 @@ describe "a table's columns moved on one copy (plan 1009, TABLE-REMAP)" do
       home.import_from!(cp).conflict_count.should eq(1)
       trm_lines(home)[2].should eq("| v1.69.0 | open | 2026-11-07 | Paul |")
       pending = Burl::Conflicts.pending(home)
-      # Read back out of the store, every side under the new header.
-      pending.first.base_text.should eq("| v1.69.0 | open | 2026-11-07 | burl-fb |")
-      pending.first.mine_text.should eq("| v1.69.0 | open | 2026-11-07 | Paul |")
-      pending.first.theirs_text.should eq("| v1.69.0 | open | 2026-11-07 | lane-tbl |")
+      # Read back out of the store, every side under the new header: the
+      # conflict is Owner's cell, last in the new order (plan 1009,
+      # TABLE-RESOLVE), and each side's value is the one under Owner.
+      pending.first.cell.should eq(3)
+      pending.first.column.should eq("Owner")
+      pending.first.base_text.should eq("burl-fb")
+      pending.first.mine_text.should eq("Paul")
+      pending.first.theirs_text.should eq("lane-tbl")
       trm_coherent(home)
       Burl::Conflicts.resolve!(home, pending.first.id, Burl::Conflicts::Resolution::Theirs)
       # The copy's row arrived in the old order; what lands is its value

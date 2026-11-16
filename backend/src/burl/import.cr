@@ -5,6 +5,7 @@ require "./merkle"
 require "./merkle_diff"
 require "./diff3"
 require "./table_remap"
+require "./table_cells"
 require "./sort_key"
 require "./device_id"
 require "./notes"
@@ -337,7 +338,11 @@ module Burl
       note_title : String,
       block_stable_id : String,
       kind : String,
-      preview : String
+      preview : String,
+      # The table cell this line is about, when a table row is listed by
+      # cell (plan 1009, TABLE-RESOLVE, frame R1); `preview` then names
+      # the row and the column. Nil for a whole line.
+      cell : Int32? = nil
 
     # A fork, as the preview names it: the note it was forked from (home's
     # title, or the fork's if home deleted it), how many of home's notes
@@ -407,6 +412,14 @@ module Burl
       # same claim, and this is the one place they come apart.
       def empty? : Bool
         notes.empty? && blocks.empty? && conflict_count.zero? && attachment_count.zero?
+      end
+
+      # The count line's "block change(s)": one per line listed, except
+      # that a table row listed by cell counts once, however many of its
+      # cells are listed (R1: a merged cell and a conflicting one in one
+      # row read "1 block change(s)").
+      def block_change_count : Int32
+        blocks.count(&.cell.nil?) + blocks.compact_map { |b| b.cell && b.block_stable_id }.uniq!.size
       end
 
       # The preview's count line (ADR-0055 ruling 5), `3 attachments,
@@ -479,7 +492,10 @@ module Burl
       # three hashes as note objects whatever `block_stable_id` says, and
       # the file it is about. Nil on every other row.
       kind : String? = nil,
-      attachment : String? = nil
+      attachment : String? = nil,
+      # The table cell a body row's conflict is about, by index in the
+      # row (plan 1009, TABLE-RESOLVE). Nil for a whole line.
+      cell : Int32? = nil
 
     # One note's hashed fields as a row, for the dry run's before/after
     # comparison. `Merkle::NoteObject`'s field set minus the child and
@@ -1203,7 +1219,7 @@ module Burl
         blocks << BlockChange.new(
           conflict.note_stable_id,
           after_notes[conflict.note_stable_id]?.try(&.title) || "",
-          conflict.block_stable_id, "conflict", excerpt(conflict.preview))
+          conflict.block_stable_id, "conflict", excerpt(conflict.preview), conflict.cell)
       end
 
       # `conflicts.size`, not the number of rows `merge_conflicts` would
@@ -1892,11 +1908,26 @@ module Burl
           was_rows.map(&.stable_id).select { |id| now_by.has_key?(id) },
           now_rows.map(&.stable_id).select { |id| was_by.has_key?(id) })
 
+        # A table body row is listed by cell, one line per cell whose
+        # value changes, when it has as many cells before as after (plan
+        # 1009, TABLE-RESOLVE: frame R1, and burl-coordinator's ruling U6
+        # of 2026-11-16 for a row only the copy changed).
+        was_cells = TableCells.rows(was_rows.map { |r| {r.stable_id, r.text} })
+        now_cells = TableCells.rows(now_rows.map { |r| {r.stable_id, r.text} })
+
         now_rows.each do |row|
           if old = was_by[row.stable_id]?
             if old.text != row.text || old.rich_spans != row.rich_spans
-              changes << BlockChange.new(sid, note.title, row.stable_id,
-                "merged", excerpt(row.text))
+              if (table_row = now_cells[row.stable_id]?) && was_cells.has_key?(row.stable_id) &&
+                 (changed = changed_cells(old.text, row.text))
+                changed.each do |cell|
+                  changes << BlockChange.new(sid, note.title, row.stable_id,
+                    "merged", TableCells.label(table_row, cell), cell)
+                end
+              else
+                changes << BlockChange.new(sid, note.title, row.stable_id,
+                  "merged", excerpt(row.text))
+              end
             end
             # A block can both change text and change place, and gets a
             # row for each: the kinds are facts about the block, the same
@@ -1917,6 +1948,18 @@ module Burl
         end
       end
       changes
+    end
+
+    # The cells whose value differs between two spellings of one table
+    # row, or nil when the row's cell count changed, or nothing but
+    # spacing did: then the whole line is listed.
+    private def self.changed_cells(was : String, now : String) : Array(Int32)?
+      count = BurlMd::TableSource.cell_count(now)
+      return nil unless count == BurlMd::TableSource.cell_count(was)
+      changed = (0...count).select do |i|
+        BurlMd::TableSource.cell(was, i) != BurlMd::TableSource.cell(now, i)
+      end
+      changed.empty? ? nil : changed
     end
 
     # Which of two orderings of the same rows actually moved — and no
@@ -3416,6 +3459,8 @@ module Burl
 
         adopt = adopt_theirs_order?(sid, base_order, mine_rows, their_rows)
 
+        table_rows = table_rows_on_every_side(set, clauses, base_by, base_order, mine_rows, their_rows)
+
         kept = [] of BlockRow
         mine_rows.each do |mine|
           base = base_by[mine.stable_id]?
@@ -3437,6 +3482,16 @@ module Burl
               # offset into anything.
               queue_block(sid, mine.stable_id, base, mine, theirs, set)
               kept << mine.copy_with(ordinal: here)
+            elsif base && (table_row = table_rows[mine.stable_id]?) &&
+                  (cells = TableCells.merge(base.text, mine.text, theirs.text))
+              # Each cell both copies changed is its own conflict, with
+              # home's value kept until it is answered (R3a).
+              kept << BlockRow.new(mine.stable_id, here, cells.text, nil)
+              @merged_lines << mine.stable_id unless cells.from_theirs.empty?
+              cells.conflicts.each do |cell|
+                queue_block(sid, mine.stable_id, base, mine, theirs, set,
+                  cell: cell, preview: TableCells.label(table_row, cell))
+              end
             elsif base && !clauses && (merged = Diff3.merge(base.text, mine.text, theirs.text))
               kept << BlockRow.new(mine.stable_id, here, merged, nil)
               @merged_lines << mine.stable_id if set == GUIDANCE_SET_BODY
@@ -3461,6 +3516,23 @@ module Burl
           end
         end
         rekey_collisions(kept)
+      end
+
+      # The lines that are a body row of a table on all three sides, which
+      # `#merge_rows` merges cell by cell (`TableCells`), each with home's
+      # reading of its row to name its cells by. Body only, for
+      # `#remap_tables`' reason.
+      private def table_rows_on_every_side(set : String, clauses : Bool,
+                                           base_by : Hash(String, Merkle::BlockObject), base_order : Array(String),
+                                           mine_rows : Array(BlockRow), their_rows : Array(TheirBlock)) : Hash(String, TableCells::Row)
+        found = {} of String => TableCells::Row
+        return found if set != GUIDANCE_SET_BODY || clauses
+        base_rows = TableCells.rows(base_order.map { |id| {id, base_by[id].text} })
+        their_table_rows = TableCells.rows(their_rows.map { |r| {r.stable_id, r.text} })
+        TableCells.rows(mine_rows.map { |r| {r.stable_id, r.text} }).each do |id, row|
+          found[id] = row if base_rows.has_key?(id) && their_table_rows.has_key?(id)
+        end
+        found
       end
 
       # A table whose columns a copy moved: its lines on base and both
@@ -3619,7 +3691,8 @@ module Burl
 
       private def queue_block(note_sid : String, block_sid : String,
                               base : Merkle::BlockObject?, mine : BlockRow,
-                              theirs : TheirBlock, set : String = GUIDANCE_SET_BODY) : Nil
+                              theirs : TheirBlock, set : String = GUIDANCE_SET_BODY,
+                              cell : Int32? = nil, preview : String? = nil) : Nil
         # #525. A guidance line and a body block are both `BLOCK_TAG`
         # objects, so `.assert_conflict_kinds!` finds either row
         # well-formed -- it checks `objects.kind`, and the kind genuinely
@@ -3651,6 +3724,10 @@ module Burl
         # person is shown line up with the header, and taking theirs
         # writes the new order. Those objects are written here, because
         # no note holds them yet.
+        #
+        # A table cell's row (`cell` set) stores the same three whole
+        # lines, so the row is well-formed as any line's is; `Conflicts`
+        # reads the one cell out of each. `preview` names the cell.
         if @remapped.includes?(block_sid)
           base = base.try { |b| @store.store_block!(block_sid, b.text, b.rich_spans) }
           @store.store_block!(block_sid, mine.text, mine.rich_spans)
@@ -3663,7 +3740,7 @@ module Burl
           # Theirs', not mine's: mine is what stays in the note and can
           # be read there, and the queued row exists to carry the side
           # that did *not* land.
-          theirs.text, set)
+          preview || theirs.text, set, cell: cell)
       end
 
       # Every row this pass queues, from all three call sites: the scalar
@@ -3683,11 +3760,12 @@ module Burl
       private def queue(note_sid : String, key_sid : String, base_hash : String?,
                         mine_hash : String?, theirs_hash : String,
                         preview : String, set : String = GUIDANCE_SET_BODY,
-                        kind : String? = nil, attachment : String? = nil) : Nil
+                        kind : String? = nil, attachment : String? = nil,
+                        cell : Int32? = nil) : Nil
         Import.assert_conflict_kinds!(@store, note_sid, key_sid, base_hash,
           mine_hash, theirs_hash, attachment: !attachment.nil?)
         conflicts << Conflict.new(note_sid, key_sid, base_hash, mine_hash,
-          theirs_hash, preview, set, kind, attachment)
+          theirs_hash, preview, set, kind, attachment, cell)
       end
 
       # ----------------------------------------------------------------
@@ -4004,22 +4082,23 @@ module Burl
         !@conn.query_one?("SELECT 1 FROM blocks WHERE stable_id = ?", stable_id, as: Int64).nil?
       end
 
-      # `OR IGNORE` against `UNIQUE (import_id, block_stable_id)`: one
-      # import queues one row per block, and a note that hit both the
-      # scalar and the cycle path must not abort the apply over saying
-      # so twice.
+      # `OR IGNORE` against `merge_conflicts_one_per_cell`: one import
+      # queues one row per block, or per cell of a table row, and a note
+      # that hit both the scalar and the cycle path must not abort the
+      # apply over saying so twice.
       private def insert_conflicts : Nil
         sql = <<-SQL
           INSERT OR IGNORE INTO merge_conflicts
             (import_id, note_stable_id, block_stable_id, base_hash, mine_hash, theirs_hash,
-             block_set, kind, attachment)
+             block_set, kind, attachment, cell)
           VALUES (:import_id, :note_stable_id, :block_stable_id, :base_hash, :mine_hash, :theirs_hash,
-                  :block_set, :kind, :attachment)
+                  :block_set, :kind, :attachment, :cell)
           SQL
         conflicts.each do |conflict|
           @conn.exec(sql, @import_id, conflict.note_stable_id, conflict.block_stable_id,
             Merkle.bin?(conflict.base_hash), Merkle.bin?(conflict.mine_hash),
-            Merkle.bin(conflict.theirs_hash), conflict.block_set, conflict.kind, conflict.attachment)
+            Merkle.bin(conflict.theirs_hash), conflict.block_set, conflict.kind, conflict.attachment,
+            conflict.cell)
         end
       end
 

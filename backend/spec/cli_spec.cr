@@ -268,6 +268,31 @@ describe Burl::CLI do
       end
     end
 
+    # Plan 1009, TABLE-RESOLVE: a table cell's row names the cell, and its
+    # three sides are that cell's values rather than the whole row.
+    it "names a table cell's conflict by column and row, with the cell's values as its sides" do
+      with_scratch_path do |home_path|
+        with_scratch_path do |copy_path|
+          home = Burl::Database.create(home_path)
+          Burl::Notes.new(home.db).create(nil, "Releases",
+            body: "| Version | Owner |\n| --- | --- |\n| v1.69.0 | burl-fb |")
+          home.save
+          home.publish_copy_to(copy_path)
+          home.close
+          sid = reading(home_path) { |db| block_sid(db, "Releases", 2) }
+          editing(copy_path) { |_, _, blocks| blocks.set_text(sid, "| v1.69.0 | lane-tbl |") }
+          editing(home_path) { |_, _, blocks| blocks.set_text(sid, "| v1.69.0 | Paul |") }
+          cli("merge", home_path, copy_path).status.should eq(Burl::CLI::CONFLICTS)
+
+          run = cli("conflicts", home_path)
+          run.stdout.should contain(%(table cell Owner of row "v1.69.0", block))
+          run.stdout.should contain("base   | burl-fb")
+          run.stdout.should contain("mine   | Paul")
+          run.stdout.should contain("theirs | lane-tbl")
+        end
+      end
+    end
+
     # The `id` in the header is the argument `resolve` takes, so it has to
     # be readable back out of the listing by a script rather than only by
     # a person. This is the round trip, made without a database in between.

@@ -6064,6 +6064,41 @@ describe Burl::MCP::Tools do
       end
     end
 
+    # Plan 1009, TABLE-RESOLVE: a table row the copies changed in
+    # different cells is listed by cell in the report, and the cell they
+    # both changed is one conflict naming its column and row.
+    it "reports a table row by cell, and lists the one cell that collided" do
+      with_tools do |tools, notes, db|
+        with_scratch_path do |copy_path|
+          note = notes.create(nil, "Releases",
+            body: "| Version | Status | Owner |\n| --- | --- | --- |\n| v1.69.0 | open | burl-fb |")
+          db.save
+          db.publish_copy_to(copy_path)
+          row = Burl::Blocks.new(db.db).of(note.id)[2].stable_id
+          copy = Burl::Database.open(copy_path)
+          begin
+            Burl::Blocks.new(copy.db).set_text(row, "| v1.69.0 | shipped | lane-tbl |")
+          ensure
+            copy.save
+            copy.close
+          end
+          Burl::Blocks.new(db.db).set_text(row, "| v1.69.0 | open | Paul |")
+          db.save
+
+          report = JSON.parse(tools.call("burl_merge_report", args(%({"path":#{copy_path.to_json}}))))
+          report["blocks"].as_a.map { |b| {b["kind"].as_s, b["preview"].as_s, b["cell"]?.try(&.as_i)} }.should eq([
+            {"merged", "row v1.69.0: Status", 1},
+            {"conflict", "row v1.69.0: Owner", 2},
+          ])
+
+          db.import_from!(copy_path).conflict_count.should eq(1)
+          listed = JSON.parse(tools.call("burl_conflict_list", args("{}")))["conflicts"][0]
+          {listed["cell"], listed["column"], listed["row"]}.should eq({2, "Owner", "v1.69.0"})
+          {listed["base"], listed["mine"], listed["theirs"]}.should eq({"burl-fb", "Paul", "lane-tbl"})
+        end
+      end
+    end
+
     it "leaves the queue exactly as it found it" do
       with_queued_conflict_tools do |tools, _, db|
         before = db.pending_conflicts.map(&.id)
