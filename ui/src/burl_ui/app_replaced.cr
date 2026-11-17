@@ -58,24 +58,37 @@ module Burl
       # The text no write has reached yet: the four edits
       # `#keep_edits_for_quit` writes at quit (a title being typed, a
       # guidance edit, a table cell, the body). Written to a file in
-      # `Recovered.dir`, then dropped from the window, so nothing retries
-      # a write that would be refused; `#update_in_frame` closes the editor
-      # in the same frame. Nil when nothing was unwritten or the file
-      # could not be written.
+      # `Recovered.dir`, and the body dropped from the window once that
+      # file holds it, so nothing retries a write that would be refused;
+      # `#update_in_frame` closes the editor in the same frame. When the
+      # file could not be written the body stays in the window, and a
+      # rename or guidance edit is closed all the same (the Replaced arm,
+      # `#notice_replaced_on_disk!`). Nil when nothing was unwritten or the
+      # file could not be written.
       private def keep_unwritten_edits!(why : Recovered::Why = Recovered::Why::Replaced) : String?
         commit_table_cell!(flush: false) if table_cell_focused?
         entries = unwritten_entries
         # Away, the remark drafts go in the same file (`#keep_remark_drafts!`
         # leaves them to this one, so a quit while away writes one file).
         entries += remark_draft_entries + stranded_entries if why.away?
-        @body_autosaver.saved
-        reload_body_from_tree!
         into = why.newer? ? @read_only_recovered_path : @away_recovered_path
-        return nil if entries.empty?
+        if entries.empty?
+          drop_kept_body!
+          return nil
+        end
         entries = merge_read_only_kept(entries) if why.newer?
         path = Recovered.write!(@db.path, entries, into: into, why: why)
-        @read_only_kept = entries if path && why.newer?
+        # The window lets go of the text only once a file holds it (plan 285,
+        # NEWERQUITLOSS): a write that failed, a full disk, leaves it typed.
+        return nil unless path
+        drop_kept_body!
+        @read_only_kept = entries if why.newer?
         path
+      end
+
+      private def drop_kept_body! : Nil
+        @body_autosaver.saved
+        reload_body_from_tree!
       end
 
       # What `#keep_unwritten_edits!` keeps, read without changing anything.
@@ -148,16 +161,29 @@ module Burl
         true
       end
 
+      # What a later keep adds to the label of a new text under a label
+      # already kept.
+      KEPT_AGAIN = " (kept again)"
+
+      private def unmarked_label(label : String) : String
+        while label.ends_with?(KEPT_AGAIN)
+          label = label.chomp(KEPT_AGAIN)
+        end
+        label
+      end
+
       # The first keep's entries, then the new ones. An entry already kept is
       # not repeated; a new text under a label already kept is added, its
       # label marked, so the file shows both and which came later.
       private def merge_read_only_kept(entries : Array(Recovered::Entry)) : Array(Recovered::Entry)
         merged = @read_only_kept.dup
         entries.each do |entry|
-          next if merged.includes?(entry)
+          # A kept entry's label may carry marks, so compare it without them
+          # (plan 285, NEWERQUITLOSS third keep).
+          next if merged.any? { |kept| kept.text == entry.text && unmarked_label(kept.label) == entry.label }
           label = entry.label
           while merged.any? { |kept| kept.label == label }
-            label += " (kept again)"
+            label += KEPT_AGAIN
           end
           merged << Recovered::Entry.new(label, entry.text)
         end

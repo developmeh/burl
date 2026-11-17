@@ -13,13 +13,24 @@ module LeakGuard
 
   SQLITE_MAGIC = "SQLite format 3\0"
 
-  record Descriptor, target : String, notebook : Bool
+  record Descriptor, fd : String, target : String, notebook : Bool
 
   def self.open_fds : Array(Descriptor)
     Dir.children("/proc/self/fd").compact_map do |fd|
       target = File.readlink("/proc/self/fd/#{fd}") rescue next
-      Descriptor.new(target, notebook?("/proc/self/fd/#{fd}", target))
+      Descriptor.new(fd, target, notebook?("/proc/self/fd/#{fd}", target))
     end
+  end
+
+  # The targets of the notebooks open now that were not open as the same
+  # descriptor before (plan 285, LEAKGUARD baseline). A descriptor is
+  # subtracted by its number and its target together: subtracting by
+  # target alone hid every further descriptor on a path the suite started
+  # with. A baseline descriptor that has since gained a SQLite header (an
+  # empty file, now a notebook) is the same pair and is not a leak.
+  def self.new_notebooks(before : Array(Descriptor), after : Array(Descriptor)) : Array(String)
+    held = before.map { |d| {d.fd, d.target} }
+    after.select { |d| d.notebook && !held.includes?({d.fd, d.target}) }.map(&.target)
   end
 
   # A notebook is what SQLite makes of it, whatever the file is called
@@ -56,13 +67,20 @@ leak_guard_fds = [] of LeakGuard::Descriptor
 leak_guard_temp = [] of String
 
 Spec.before_suite do
+  # The first `Burl::Notes` or `Blocks` in a process creates this machine's
+  # `device_id` under `$XDG_CONFIG_HOME`, or `$HOME/.config` (backend's
+  # device_id.cr), which is `/build/.config` inside the builder's sandbox.
+  # The full suite has made it before this hook runs, so it never showed;
+  # a single-file run made it in its first example and ended red (plan 285,
+  # LEAKGUARD-SINGLEFILE). It is made here so the baseline already holds it.
+  Burl::DeviceId.current
   leak_guard_fds = LeakGuard.open_fds
   leak_guard_temp = LeakGuard.temp_entries
 end
 
 Spec.after_suite do
   fds = LeakGuard.open_fds
-  notebooks = fds.select(&.notebook).map(&.target) - leak_guard_fds.select(&.notebook).map(&.target)
+  notebooks = LeakGuard.new_notebooks(leak_guard_fds, fds)
   others = fds.count { |d| !d.notebook } - leak_guard_fds.count { |d| !d.notebook }
   left = LeakGuard.temp_entries - leak_guard_temp
   STDERR.puts "leak guard: #{leak_guard_fds.size} descriptors open before the suite, #{fds.size} after " \
