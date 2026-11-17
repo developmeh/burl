@@ -275,6 +275,13 @@ module Burl
               step.starts_with?("board-scroll-")
           # Plan 1009's board drags, for the same reason (app_board_drag.cr).
           return run_board_step(step)
+        elsif step.starts_with?("question-hover:")
+          # Pins the pointer on question N's heading row, so its "mark
+          # stale" or "reopen" link is drawn (plan 1303). Lays the note out
+          # first, as the table steps do: steps replay before the first frame,
+          # and a link is clicked against the layout that drew it.
+          structured_body_lines
+          pin_question_hover!(step.lchop("question-hover:").to_i?)
         elsif step.starts_with?("line-hover:")
           # Pins the source editor's line hover, since a script cannot
           # move the pointer -- see `#script_line_hover!`.

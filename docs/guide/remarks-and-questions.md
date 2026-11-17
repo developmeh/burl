@@ -24,6 +24,14 @@ A question is a markdown heading ending in `{single}` (pick one) or `{multi}` (p
 
 An assistant can ask a question for you to answer; see [AI assistants](ai-assistants.md).
 
+## Close a question nobody will answer
+
+A question that no longer needs an answer can be closed as stale. Point at the line of its heading that ends in the gray words saying what kind of question it is, such as "pick one": a **mark stale** link appears after them. Click it. The question is then drawn in gray, those words end in "stale", and its choices do nothing. It no longer counts as an open question on the bell in the footer, and the note's task count lists it as done. To answer it after all, point at that line again and click **reopen**.
+
+In the note's text the heading ends in `{single stale}` or `{multi stale}`, so typing or deleting the word does the same. A stale question that also has a ticked choice counts as answered; that can happen when a copy where someone answered it is merged in.
+
+Archiving a note closes its unanswered questions as stale. Undo the archive with Ctrl/Cmd+Z and they are open again, unless a heading was changed in the meantime, which stays as it is. A note moved back out of the Archive keeps its questions stale; reopen each one you still need. To list stale questions, search for `?stale`; see [Search](search.md).
+
 ## See what changed since you last looked
 
 When an assistant edits your notes, or you merge in a copy someone else worked on, burl can show which notes changed and which of their lines are new, changed or gone since you last looked at them. The setting is called **What changed**.
@@ -81,6 +89,7 @@ Importing a copy queues a different kind of conflict; see [Export, copies and sy
 
 - How do I comment on a single line?
 - How do I write a multiple-choice question in a note?
+- How do I close a question nobody will answer, or open it again?
 - How do I see what changed since I last looked?
 - Why is a note's title bold in the tree?
 - What do the green tint and the red wedge in the gutter mean?

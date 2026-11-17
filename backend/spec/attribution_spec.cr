@@ -259,8 +259,12 @@ describe Burl::Attribution do
         card = ids[2]
         at_call(t, "burl_board_move", %({"note_id":#{id},"card":"#{card}","column":"Done","force":true}))
       },
+      # Plan 1303: the heading is line 0 of the question body below.
+      "burl_question_stale" => ->(t : Burl::MCP::Tools, id : Int64, ids : Array(String)) { at_call(t, "burl_question_stale", %({"note_id":#{id},"stable_id":#{ids[0].to_json}})) },
     }
-    bodies = {"burl_table_set_cell" => table, "burl_table_add_row" => table, "burl_board_move" => board}
+    question = "## Ship it? {single}\n\n- [ ] Yes\n- [ ] No"
+    bodies = {"burl_table_set_cell" => table, "burl_table_add_row" => table, "burl_board_move" => board,
+              "burl_question_stale" => question}
 
     it "names every writing tool once, as run here or as writing no line text" do
       named = writers.keys.to_set + no_line_text.to_set

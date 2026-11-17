@@ -61,8 +61,14 @@ export function parseLink(link: string): ParsedLink {
 // burl_question_answers, as far as the mod reads it.
 export type QuestionList = {
   title: string
-  questions: { stable_id?: string | null; title: string; answered: boolean }[]
+  questions: { stable_id?: string | null; title: string; answered: boolean; state?: string }[]
 }
+
+// A question nobody will answer here: answered, or closed as stale (plan
+// 1303). `state` is read when burl sends it; a burl-mcp older than plan 1303
+// sends only `answered`, and a stale heading is no question to it at all.
+export const closed = (question: { answered: boolean; state?: string }) =>
+  question.answered || question.state === 'stale'
 
 // One note's read: its questions, `gone` when burl says there is no such
 // note, or null when the read failed for any other reason and says nothing.
@@ -72,8 +78,8 @@ export type NoteAnswer = QuestionList | 'gone' | null
 export const isGone = (text: string) => /^No note with id \d+$/.test(text.trim())
 
 // The waits a read leaves: a question stays while its note answered and
-// still holds it unanswered, or while its note's read failed; a free-text
-// wait always stays.
+// still holds it open -- not answered, not closed as stale -- or while its
+// note's read failed; a free-text wait always stays.
 export function survivors(waits: readonly Wait[], answers: ReadonlyMap<number, NoteAnswer>): Wait[] {
   return waits.filter(wait => {
     if (wait.kind === 'text') return true
@@ -82,7 +88,7 @@ export function survivors(waits: readonly Wait[], answers: ReadonlyMap<number, N
     if (answer === 'gone') return false
     const question = answer.questions.find(one => one.stable_id === wait.stableId)
 
-    return question !== undefined && !question.answered
+    return question !== undefined && !closed(question)
   })
 }
 

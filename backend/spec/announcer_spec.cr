@@ -210,13 +210,31 @@ describe Burl::MCP::Announcer do
     end
   end
 
-  # burl-ff, 2026-10-05: an archived note is read-only, so an unanswered
-  # question in it never will be, and the ask polled forever.
-  it "drops an unanswered ask when its note is archived" do
+  # Plan 1303, slice 2b: archiving closes an unanswered question as stale,
+  # so its asker is told that, once, as for any stale question.
+  it "tells an asker its question was closed when its note is archived" do
     with_rig do |rig|
       note = rig.notes.create(nil, "Plan")
       stable_id = rig.ask(note.id)
       Burl::Archive.archive!(rig.theirs, note.id)
+      rig.notes.find(note.id).not_nil!.archived?.should be_true # the fixture fired
+      rig.announcer.tick
+      rig.announcer.outstanding.should eq(0)
+      rig.sent.size.should eq(1)
+      rig.content.lines.first.should eq(%(burl: question closed as stale: "Ship it?" in note #{note.id} "Plan"))
+      rig.content.should contain("ask stable_id #{stable_id}")
+    end
+  end
+
+  # burl-ff, 2026-10-05: an archived note is read-only, so an unanswered
+  # question in it never will be, and the ask polled forever. A build older
+  # than plan 1303 archives without the stale mark; this is that note.
+  it "drops an unanswered ask when its note was archived without a stale mark" do
+    with_rig do |rig|
+      note = rig.notes.create(nil, "Plan")
+      stable_id = rig.ask(note.id)
+      section = rig.theirs.archive_section!
+      rig.theirs.atomically { rig.theirs.archive_into!(note.id, section.id, rig.theirs.next_sort_key(section.id)) }
       rig.notes.find(note.id).not_nil!.archived?.should be_true # the fixture fired
       rig.announcer.tick
       rig.announcer.outstanding.should eq(0)

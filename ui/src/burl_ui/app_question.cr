@@ -44,6 +44,13 @@ module Burl
       @md_question_items = {} of Int32 => {BurlMd::Question, Int32}
       # Every field's line, in document order: an ordinal is an index.
       @md_question_fields = [] of Int32
+      # Each question's ordinal in the body, by its heading line: what a
+      # "mark stale" or "reopen" link names (plan 1303).
+      @md_question_ordinals = {} of Int32 => Int32
+      # The other way round: each ordinal's heading line and title as this
+      # pass drew them, which a link's click must still find
+      # (`#mark_question_stale!`).
+      @md_question_drawn = {} of Int32 => {Int32, String}
 
       # The focused field, by ordinal, with its editor and the note it
       # belongs to -- `@table_cell`'s three, for its reasons.
@@ -81,8 +88,12 @@ module Burl
         @md_question_heads = {} of Int32 => BurlMd::Question
         @md_question_items = {} of Int32 => {BurlMd::Question, Int32}
         @md_question_fields = [] of Int32
-        BurlMd.questions(source).each do |q|
+        @md_question_ordinals = {} of Int32 => Int32
+        @md_question_drawn = {} of Int32 => {Int32, String}
+        BurlMd.questions(source).each_with_index do |q, ordinal|
           @md_question_heads[q.line] = q
+          @md_question_ordinals[q.line] = ordinal
+          @md_question_drawn[ordinal] = {q.line, q.title}
           q.items.each_with_index do |item, i|
             @md_question_items[item.line] = {q, i}
             @md_question_fields << item.line if item.field? || item.filled?
@@ -120,15 +131,15 @@ module Burl
         @md_question_items[line - 1]?
       end
 
-      # `node` without its `{single}` / `{multi}` marker: the reading view
-      # hides it (plan 308, ruled 2026-10-04) and the source view keeps
-      # it. burl-md only reads a marker that ends the heading's last text
+      # `node` without its `{single}` / `{multi}` marker, stale or not: the
+      # reading view hides it (plan 308, ruled 2026-10-04) and the source
+      # view keeps it. burl-md only reads a marker that ends the heading's last text
       # node, so that node is the only one touched; anything else comes
       # back unchanged rather than half-cut.
       private def without_question_marker(node : Markdown::Node) : Markdown::Node
         last = node.children.last?
         return node unless last && last.type.text?
-        cut = last.literal.sub(/[ \t]*\{(?:single|multi)\}\z/, "")
+        cut = last.literal.sub(/[ \t]*\{(?:single|multi)(?: stale)?\}\z/, "")
         return node if cut == last.literal
         kids = node.children.dup
         kids[-1] = last.with_literal(cut)
@@ -159,6 +170,9 @@ module Burl
           defer_board(lines, board, indent)
         elsif question = question_at_heading(node)
           spans = inline_spans(without_question_marker(node), Palette.heading, heading_size, face: face)
+          # A stale question draws in the muted gray, heading and all (plan
+          # 1303, frame S3-stale-question-reopen-on-hover-r2).
+          spans = spans.map { |s| s.color == Palette.heading ? s.copy_with(color: Palette.muted) : s } if question.state.stale?
           append_question_heading(lines, spans, question, heading_size, indent)
         else
           append_wrapped(lines, inline_spans(node, Palette.heading, heading_size, face: face), indent)
@@ -187,6 +201,9 @@ module Burl
         content_indent = indent + measure_text(marker, size)
         line = item.tasklist_item_line
         action = @md_task_ordinals[line - 1]?.try { |t| App.todo_toggle_action(t) }
+        # A stale question's options and fields do nothing when clicked
+        # (plan 1303, frame S3-stale-question-reopen-on-hover-r2).
+        action = nil if q.state.stale?
         if option.field? || option.filled?
           append_question_field(lines, q, option, marker, action, size, indent)
           item.children.each { |child| append_list(lines, child, content_indent) if Markdown.list?(child) }
@@ -208,7 +225,7 @@ module Burl
             (from...lines.size).each { |k| lines[k] = lines[k].copy_with(spans: mute_spans(lines[k].spans)) } if muted
           end
         end
-        marker_span = StyledSpan.new(marker, Palette.marker, size, action: action)
+        marker_span = StyledSpan.new(marker, q.state.stale? ? Palette.muted : Palette.marker, size, action: action)
         if head = lines[first_line]?
           lines[first_line] = StyledLine.new([marker_span] + head.spans, indent)
         else
@@ -218,6 +235,71 @@ module Burl
 
       # The gap between a heading's words and its tag (frame Q1's `dx`).
       QUESTION_TAG_GAP = 10
+
+      # The words of a question's hover link (plan 1303, frames S2-r2 and
+      # S3-r2), and the longer of the two, which every question's row holds
+      # room for.
+      QUESTION_STALE_LINK   = "mark stale"
+      QUESTION_REOPEN_LINK  = "reopen"
+      QUESTION_LINK_LONGEST = QUESTION_STALE_LINK
+
+      # How many questions in a note can carry a link: a link's action is
+      # its question's ordinal, bounded as `MAX_QUESTION_FIELDS` is.
+      MAX_QUESTION_LINKS = 64
+
+      def self.question_stale_action(ordinal : Int32) : String
+        "question-stale:#{ordinal}"
+      end
+
+      def self.question_reopen_action(ordinal : Int32) : String
+        "question-reopen:#{ordinal}"
+      end
+
+      # A script cannot move the pointer, so `question-hover:N` pins the
+      # pointer on question N's heading row (`#hovered_row?`).
+      @question_hover_pinned : Int32? = nil
+
+      def pin_question_hover!(ordinal : Int32?) : Nil
+        @question_hover_pinned = ordinal
+      end
+
+      # Is the pointer on the row a `hover_key` span was placed on, at *y*?
+      # A pinned key answers alone; otherwise the pointer's last position,
+      # which `#update_body_link_cursor` keeps (nil under a modal or while
+      # editing), within the body pane and the row's band.
+      private def hovered_row?(key : Int32, y : Int32) : Bool
+        if pinned = @question_hover_pinned
+          return pinned == key
+        end
+        point = @row_hover_point || return false
+        px, py = point
+        in_body_pane?(px, py) && py >= y && py < y + ROW_HEIGHT
+      end
+
+      # Closes question *ordinal* as stale, or reopens it, as one undo step:
+      # the click on its "mark stale" or "reopen" link (plan 1303, slice 3).
+      # Only an unanswered question can be closed, and only a heading that
+      # carries the word can be reopened, which is when the link is drawn.
+      def mark_question_stale!(ordinal : Int32, stale : Bool) : Nil
+        return if read_only? || archived_selection?
+        before = body_text
+        question = BurlMd.questions(before)[ordinal]? || return
+        # The link names a question by its place among the note's questions.
+        # A write since the frame that drew it (an agent's edit, a drain)
+        # can move another question into that place, so the click acts only
+        # while the place still holds the heading that was drawn
+        # (burl-support's F1, 2026-11-16).
+        drawn = @md_question_drawn[ordinal]? || return
+        return unless {question.line, question.title} == drawn
+        return if stale && !question.state.unanswered?
+        return if !stale && !question.stale_marked?
+        edits = begin
+          BurlMd.mark_stale(before, question, stale)
+        rescue BurlMd::Error
+          return
+        end
+        write_question_edits!(before, edits)
+      end
 
       # A question's heading: its words wrapped as any heading's are,
       # then the tag after them -- on the last row when it fits, on a row
@@ -231,24 +313,61 @@ module Burl
         # it carries now: otherwise answering it lengthens the tag past
         # the row, the tag drops a row, and every line under it moves --
         # under the pointer that just answered it.
-        append_tagged_heading(lines, spans, question_tag(q), question_tag_longest(q), heading_size, indent)
+        #
+        # Every question also leaves room for the longest link it could
+        # show (plan 1303): "mark stale", or "reopen" once stale. The link
+        # is drawn only while the pointer is on the row, so the room is
+        # held either way and hovering moves nothing; the tag and the link
+        # drop to their own row together when they do not fit (frame S2).
+        append_tagged_heading(lines, spans, question_tag(q), question_tag_longest(q), heading_size, indent,
+          link: question_link(q), link_room: QUESTION_LINK_LONGEST)
+      end
+
+      # What a question's heading row offers under the pointer, as {words,
+      # action, hover key}: "mark stale" on an unanswered question and
+      # "reopen" on a stale one (Paul, REVIEW 1306 items 1 and 3), nothing
+      # on an answered or invalid one. Not offered where nothing may be
+      # written: a read-only file, an archived note, an embed card.
+      private def question_link(q : BurlMd::Question) : {String, String, Int32}?
+        return nil if @md_embedding || read_only? || archived_selection?
+        ordinal = @md_question_ordinals[q.line]? || return nil
+        return nil if ordinal >= MAX_QUESTION_LINKS
+        case q.state
+        when .unanswered? then {QUESTION_STALE_LINK, App.question_stale_action(ordinal), ordinal}
+        when .stale?      then {QUESTION_REOPEN_LINK, App.question_reopen_action(ordinal), ordinal}
+        end
       end
 
       # A heading's words with a muted *tag* after them, placed as
       # `#append_question_heading` says, and fitted by *longest*. A board's
       # heading carries `board` the same way (app_board.cr).
+      #
+      # A question may also carry a *link*, placed after the tag and drawn
+      # only while the pointer is on its row (`StyledSpan#hover_key`); the
+      # fit then also holds room for *link_room* after the tag.
       private def append_tagged_heading(lines : Array(StyledLine), spans : Array(StyledSpan), tag : String,
-                                        longest : String, heading_size : Int32, indent : Int32) : Nil
+                                        longest : String, heading_size : Int32, indent : Int32,
+                                        link : {String, String, Int32}? = nil, link_room : String? = nil) : Nil
         rows = wrapped_spans(spans, indent)
         size = {heading_size - 6, 10}.max
         # Dropped to sit on the heading's baseline rather than its top.
         dy = heading_size - size - 1
         last = rows.last?
         used = last ? last.spans.sum { |s| span_width(s) } : 0
-        if last && used + QUESTION_TAG_GAP + measure_text(longest, size) <= body_text_width - indent
-          rows[-1] = last.copy_with(spans: last.spans + [StyledSpan.new(tag, Palette.muted, size, x: used + QUESTION_TAG_GAP, dy: dy)])
+        need = measure_text(longest, size) + (link_room ? QUESTION_TAG_GAP + measure_text(link_room, size) : 0)
+        on_last = !last.nil? && used + QUESTION_TAG_GAP + need <= body_text_width - indent
+        tag_x = on_last ? used + QUESTION_TAG_GAP : 0
+        row = on_last && last ? last.spans.dup : [] of StyledSpan
+        row << (on_last ? StyledSpan.new(tag, Palette.muted, size, x: tag_x, dy: dy) : StyledSpan.new(tag, Palette.muted, size, dy: dy))
+        if link
+          words, action, key = link
+          row << StyledSpan.new(words, Palette.link, size, x: tag_x + measure_text(tag, size) + QUESTION_TAG_GAP,
+            dy: dy, action: action, hover_key: key)
+        end
+        if on_last && last
+          rows[-1] = last.copy_with(spans: row)
         else
-          rows << StyledLine.new([StyledSpan.new(tag, Palette.muted, size, dy: dy)], indent)
+          rows << StyledLine.new(row, indent)
         end
         lines.concat(rows)
       end
@@ -266,9 +385,10 @@ module Burl
       end
 
       # Frame Q2: once a question is answered, what was not chosen goes
-      # muted. A link inside an option keeps its own colour.
+      # muted; a stale question's options all do (plan 1303, frame S3-r2).
+      # A link inside an option keeps its own colour.
       private def question_item_muted?(q : BurlMd::Question, item : BurlMd::Item) : Bool
-        q.answered? && !item.checked?
+        q.state.stale? || (q.answered? && !item.checked?)
       end
 
       private def mute_spans(spans : Array(StyledSpan)) : Array(StyledSpan)
@@ -299,12 +419,13 @@ module Burl
         answer = item.filled? ? item.text[label.size..] : ""
         muted = question_item_muted?(q, item)
         ordinal = question_field_ordinal(item)
-        action = ordinal.try { |o| App.question_field_action(o) }
+        # A stale question's field opens no editor (frame S3-r2).
+        action = q.state.stale? ? nil : ordinal.try { |o| App.question_field_action(o) }
         # An open field's mark opens the editor too: there is nothing to
         # choose until something is typed.
         marker_action = action if item.field?
         spans = [] of StyledSpan
-        spans << StyledSpan.new(marker, Palette.marker, size, action: marker_action) unless marker.empty?
+        spans << StyledSpan.new(marker, q.state.stale? ? Palette.muted : Palette.marker, size, action: marker_action) unless marker.empty?
         spans << StyledSpan.new(label, muted ? Palette.muted : Palette.text, size, action: action) unless label.empty?
         at = measure_text(marker, size) + measure_text(label, size)
         room = {body_text_width - indent - at, 1}.max

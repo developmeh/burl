@@ -678,7 +678,7 @@ module Burl
     #
     # The questions are the ones `Burl::Tasks` already reads, because a
     # question is one task on its heading line (plan 308). Its state is
-    # `Task#done` -- answered or invalid -- which is burl-md's reading
+    # `.question_state` -- open, done or stale -- which is burl-md's reading
     # of the text as it stands, so a question answered in burl reads as
     # done the next time this runs, and one answered on another copy
     # reads as done once those lines arrive.
@@ -691,13 +691,25 @@ module Burl
     #
     # With no text, every question that passes the chips is a hit with
     # nothing to box -- the questions kind alone is a search.
+    # The state burl-md reads a question in, as the `?` chips name it.
+    # Answered and invalid are both done (Paul, 2026-10-05, plan 308
+    # Q5c); stale is its own state and never done (Paul, 2026-11-16,
+    # plan 1303).
+    def self.question_state(question : BurlMd::Question) : QuestionState
+      case question.state
+      in .unanswered?          then QuestionState::Open
+      in .answered?, .invalid? then QuestionState::Done
+      in .stale?               then QuestionState::Stale
+      end
+    end
+
     private def self.scan_questions(tasks : Array(Burl::Tasks::Task), lines : Array(String),
                                     query : Query, matcher : Matcher?,
                                     hits : Hash(Int32, Array(Kind)),
                                     spans : Hash(Int32, Array(Span))) : Nil
       tasks.each do |task|
         next unless asked = task.question
-        next unless chips_pass?(query, nil, task.done)
+        next unless chips_pass?(query, nil, question_state(asked.question))
         unless matcher
           record_hit(hits, spans, task.line, Kind::Questions, [] of Span)
           next
@@ -763,12 +775,13 @@ module Burl
     # exclude one, which is the answer `Burl::Tasks#all` gives for
     # the same input.
     #
-    # `done` is a question's state, and nil on every line that is not
-    # being read as a question -- the same shape as a task with no
-    # vocabulary: a `?open` chip fails it, so `?open` narrows the whole
-    # result, task hits included (Paul, 2026-10-11).
-    private def self.chips_pass?(query : Query, vocabulary : Todotxt::TodoLine?, done : Bool?) : Bool
-      query.groups.all? { |group| group_passes?(group, vocabulary, done) }
+    # `asked` is a question's state, one of three (`QuestionState`), and
+    # nil on every line that is not being read as a question -- the same
+    # shape as a task with no vocabulary: a `?open` chip fails it, so
+    # `?open` narrows the whole result, task hits included (Paul,
+    # 2026-10-11).
+    private def self.chips_pass?(query : Query, vocabulary : Todotxt::TodoLine?, asked : QuestionState?) : Bool
+      query.groups.all? { |group| group_passes?(group, vocabulary, asked) }
     end
 
     # One group: `any` of its terms, or `all` of them.
@@ -777,17 +790,17 @@ module Burl
     # appends one for the builder to fill: a row a person has not
     # filled in yet must not exclude every task in the file while
     # they are reaching for the completion.
-    private def self.group_passes?(group : Group, vocabulary : Todotxt::TodoLine?, done : Bool?) : Bool
+    private def self.group_passes?(group : Group, vocabulary : Todotxt::TodoLine?, asked : QuestionState?) : Bool
       return true if group.terms.empty?
       case group.join
-      in Join::Any then group.terms.any? { |term| satisfied?(term, vocabulary, done) }
-      in Join::All then group.terms.all? { |term| satisfied?(term, vocabulary, done) }
+      in Join::Any then group.terms.any? { |term| satisfied?(term, vocabulary, asked) }
+      in Join::All then group.terms.all? { |term| satisfied?(term, vocabulary, asked) }
       end
     end
 
     # Does this task answer this one term, exclusion included?
-    private def self.satisfied?(term : Term, vocabulary : Todotxt::TodoLine?, done : Bool?) : Bool
-      held = bears?(vocabulary, done, term)
+    private def self.satisfied?(term : Term, vocabulary : Todotxt::TodoLine?, asked : QuestionState?) : Bool
+      held = bears?(vocabulary, asked, term)
       term.exclude ? !held : held
     end
 
@@ -814,8 +827,8 @@ module Burl
     #
     # A `Question` chip is borne only by a line read as a question, and
     # asks its state, never its vocabulary.
-    private def self.bears?(vocabulary : Todotxt::TodoLine?, done : Bool?, term : Term) : Bool
-      return !done.nil? && term.state.done? == done if term.is_a?(Question)
+    private def self.bears?(vocabulary : Todotxt::TodoLine?, asked : QuestionState?, term : Term) : Bool
+      return term.state == asked if term.is_a?(Question)
       return false unless todo = vocabulary
       case term
       in Tag

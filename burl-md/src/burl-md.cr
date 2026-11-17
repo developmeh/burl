@@ -3,6 +3,7 @@ require "./burl-md/question"
 require "./burl-md/reader"
 require "./burl-md/answer"
 require "./burl-md/compose"
+require "./burl-md/closing"
 require "./burl-md/table_source"
 require "./burl-md/table"
 require "./burl-md/board"
@@ -56,6 +57,12 @@ module BurlMd
   # that does not read back as exactly that question.
   def self.compose(title : String, kind : Kind, options : Array(String), other : Bool) : String
     Compose.block(title, kind, options, other)
+  end
+
+  # The edit that closes *question* as stale (*stale* true) or reopens it,
+  # or none when its marker already says so (plan 1303). See `Closing`.
+  def self.mark_stale(body : String, question : Question, stale : Bool) : Array(Edit)
+    Closing.mark(body, question, stale)
   end
 
   # *body* with *edits* made. Raises `Stale` when a line no longer reads

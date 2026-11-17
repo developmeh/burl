@@ -84,9 +84,9 @@ module Burl
         PairKey
         PairValue
         Priority
-        # A question's state (plan 369): `open` or `done`, counted over
-        # the notebook's questions. Frame Q4-filter-typed-r2 draws `?`
-        # offering `?open 3` and `?done 1`.
+        # A question's state (plans 369 and 1303): `open`, `done` or
+        # `stale`, counted over the notebook's questions. Typing `?`
+        # offers each state that has a question, with its count.
         Question
       end
 
@@ -133,10 +133,7 @@ module Burl
             key, sep, value = name.partition(':')
             sep.empty? || key.empty? || value.empty? ? nil : Pair.new(key: key, value: value)
           in .question?
-            case name
-            when "open" then Question.new(state: QuestionState::Open)
-            when "done" then Question.new(state: QuestionState::Done)
-            end
+            QuestionState.of_word?(name).try { |state| Question.new(state: state) }
           end
         end
 
@@ -165,11 +162,11 @@ module Burl
         counts = Hash({Family, String}, Int32).new(0)
         tasks.all.each do |task|
           # A question is one task on its heading line (plan 308), and
-          # its state is `Task#done`, the reading the search's
+          # its state is `Search.question_state`, the reading the search's
           # questions arm filters on -- so the count beside `?open` is
           # the number of rows `?open` lists.
-          if task.question
-            counts[{Family::Question, task.done ? "done" : "open"}] += 1
+          if asked = task.question
+            counts[{Family::Question, Search.question_state(asked.question).word}] += 1
             next
           end
           todo = task.sentinel_todo

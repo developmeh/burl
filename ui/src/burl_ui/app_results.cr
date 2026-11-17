@@ -171,7 +171,7 @@ module Burl
 
         # Only numbered rows reach here, so the run size is the body's
         # and the first run is always pinned past the gutter column.
-        runs = results_runs(row, results_color(row.kind), size)
+        runs = results_runs(row, row.stale ? Palette.muted : results_color(row.kind), size)
         runs = runs.map_with_index do |span, i|
           i.zero? && text_x > 0 ? span.copy_with(x: text_x) : span
         end

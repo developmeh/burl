@@ -115,7 +115,7 @@ module Burl
       # A question's heading line as a result row draws it (plan 369,
       # frame Q2-r2): the title without its `##` and marker, where that
       # title starts in the raw line, and the muted tag after it.
-      record Asked, title : String, offset : Int32, tag : String
+      record Asked, title : String, offset : Int32, tag : String, stale : Bool = false
 
       NO_ASKED = {} of {Int64, Int32} => Asked
 
@@ -129,7 +129,8 @@ module Burl
         BurlMd.questions(body).each do |q|
           next unless raw = lines[q.line]?
           found[{note_id, q.line}] = Asked.new(title: q.title,
-            offset: raw.index(q.title) || 0, tag: QuestionTag.with_asked(q, line_ids[q.line]?))
+            offset: raw.index(q.title) || 0, tag: QuestionTag.with_asked(q, line_ids[q.line]?),
+            stale: q.state.stale?)
         end
         found
       end
@@ -211,7 +212,8 @@ module Burl
       #
       # `tag` is a question row's muted tail, empty on every other row
       # (plan 369), and a non-empty one is what makes the row a
-      # question: `#asked?`.
+      # question: `#asked?`. `stale` is a question row closed as stale,
+      # drawn in the muted gray (plan 1303, frame S5-search-stale-results-r2).
       record Row,
         kind : Kind,
         text : String,
@@ -221,7 +223,8 @@ module Burl
         widening : Burl::Search::Widening? = nil,
         task_index : Int32? = nil,
         tokens : Array(Token) = NO_TOKENS,
-        tag : String = "" do
+        tag : String = "",
+        stale : Bool = false do
         # Can clicking this row take somebody somewhere?
         def jumpable? : Bool
           !address.nil?
@@ -434,7 +437,8 @@ module Burl
           spans: spans,
           address: Burl::LineAddress.new(
             note_id: section.note_id, line: line.number, text: line.text),
-          tag: question.tag)
+          tag: question.tag,
+          stale: question.stale)
       end
 
       # `search the whole notebook (12)` -- the offer and what it would

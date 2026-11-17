@@ -359,6 +359,9 @@ module Burl
         # the same `Notes#append_body` `burl_note_append` uses, so it owes
         # the same save.
         "burl_question_ask",
+        # Plan 1303: closing a question as stale rewrites its marker line,
+        # a body write, so it owes the same save.
+        "burl_question_stale",
         # Plan 1009, TABLE-MCP: a cell or a row is a line of a note body,
         # written through the same `#edit_lines` as `burl_note_set_line`,
         # so it owes the same save.
@@ -510,7 +513,7 @@ module Burl
           arg_i64?(args, "id")
         when "burl_attachment_add", "burl_attachment_delete",
              "burl_task_complete", "burl_task_create", "burl_task_edit",
-             "burl_task_delete", "burl_task_move", "burl_question_ask",
+             "burl_task_delete", "burl_task_move", "burl_question_ask", "burl_question_stale",
              "burl_table_set_cell", "burl_table_add_row", "burl_board_move"
           arg_i64?(args, "note_id")
         when "burl_note_archive"
@@ -734,10 +737,21 @@ module Burl
         when "burl_binding_set"        then binding_set(arguments)
         when "burl_binding_delete"     then binding_delete(arguments)
         when "burl_note_archive"       then note_archive(arguments)
-        when "burl_question_ask"       then question_ask(arguments)
-        when "burl_table_set_cell"     then table_set_cell(arguments)
-        when "burl_table_add_row"      then table_add_row(arguments)
-        when "burl_board_move"         then board_move(arguments)
+        else                                dispatch_grammar_write(name, arguments)
+        end
+      end
+
+      # The writes that go through one of burl-md's grammars -- a question,
+      # a table, a board -- or `nil` when the name is not one of them. Split
+      # from `#dispatch_write` when the question tools made it 29 arms
+      # (.ameba.yml's `Metrics/CyclomaticComplexity` note asks for this).
+      private def dispatch_grammar_write(name : String, arguments : JSON::Any) : String?
+        case name
+        when "burl_question_ask"   then question_ask(arguments)
+        when "burl_question_stale" then question_stale(arguments)
+        when "burl_table_set_cell" then table_set_cell(arguments)
+        when "burl_table_add_row"  then table_add_row(arguments)
+        when "burl_board_move"     then board_move(arguments)
         end
       end
 
@@ -2229,7 +2243,8 @@ module Burl
                        "above the question is rewritten, so this is safe while the person " \
                        "edits the same note. Read the answer later with " \
                        "burl_question_answers. ask keys the question by its heading line's " \
-                       "stable_id, which survives text added above it. announce says whether " \
+                       "stable_id, which survives text added above it; burl_question_stale closes " \
+                       "a question nobody will answer, by that id. announce says whether " \
                        "this session will be told when the question is answered: socket is " \
                        "where it will be told, or null with reason saying why not.",
           input_schema: <<-JSON
@@ -2247,8 +2262,10 @@ module Burl
           name: "burl_question_answers",
           title: "Read a note's questions and their answers",
           description: "Every question in a markdown note, in order, with its kind, its " \
-                       "options and where it stands. state is unanswered, answered or " \
-                       "invalid; invalid means the text is something no answer produces " \
+                       "options and where it stands. state is unanswered, answered, " \
+                       "invalid or stale; stale means closed without an answer " \
+                       "(burl_question_stale), and stale_marked says the heading carries " \
+                       "the word whatever the state, since an answer outranks it. invalid means the text is something no answer produces " \
                        "(two ticks under single, a ticked field left empty, a question " \
                        "with no boxes), and problem says which. answers is the ticked " \
                        "options' text as written, a filled field included ('Other: " \
@@ -2262,6 +2279,33 @@ module Burl
             {"type":"object",
              "properties":{"note_id":{"type":"integer","description":"Note whose questions to read"}},
              "required":["note_id"]}
+            JSON
+        ),
+        # Plan 1303, slice 2: closing a question nobody will answer.
+        Definition.new(
+          name: "burl_question_stale",
+          title: "Close a question as stale, or reopen it",
+          description: "Close an unanswered question as stale: it leaves the person's " \
+                       "open questions (the bell, ?open) and is listed by ?stale. It is " \
+                       "written as ' stale' in the heading's marker, '## <title> " \
+                       "{single stale}', and nothing else in the note changes. Address " \
+                       "the question by its heading line's stable_id, as burl_question_ask's " \
+                       "ask or burl_question_answers returns it. stale false reopens it, " \
+                       "and also clears the word from an answered question that carries " \
+                       "it. Refused on an answered or invalid question when stale is true, " \
+                       "and on a line that is not a question's heading. Calling it again " \
+                       "is harmless: a question already in the state asked for comes back " \
+                       "with changed false and nothing is written. The write is merged " \
+                       "against the version this call read, as burl_task_complete's is. An " \
+                       "agent waiting on the question through burl_question_ask is told it " \
+                       "was closed.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "note_id":{"type":"integer","description":"Markdown note holding the question"},
+               "stable_id":{"type":"string","description":"The question's heading line's stable_id"},
+               "stale":{"type":"boolean","description":"true (the default) closes it as stale; false reopens it"}},
+             "required":["note_id","stable_id"]}
             JSON
         ),
         # Plan 1009, TABLE-MCP: a note's markdown tables, over burl-md.

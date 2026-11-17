@@ -221,15 +221,28 @@ module Burl
       end
     end
 
-    # Which state a `Question` chip asks for. The words are Paul's
-    # (2026-10-11): `?done`, not `?answered`.
+    # Which state a `Question` chip asks for. The words are Paul's:
+    # `?done`, not `?answered` (2026-10-11), and `?stale` for a question
+    # closed without an answer (2026-11-16, plan 1303). The three are
+    # disjoint: every question is in exactly one.
     enum QuestionState
       Open
       Done
+      Stale
+
+      # The word after the `?`, as a person types it and a view stores it.
+      def word : String
+        to_s.downcase
+      end
+
+      # The state a word names, or nil for any other word.
+      def self.of_word?(word : String) : QuestionState?
+        values.find { |state| state.word == word }
+      end
     end
 
-    # A question's state as a filter term: `?open` or `?done` (plan
-    # 369, slice 1).
+    # A question's state as a filter term: `?open`, `?done` or `?stale`
+    # (plan 369, slice 1; plan 1303).
     #
     # A term rather than a field on `Query`, because it behaves as
     # every chip does (Paul, 2026-10-11: *"?open narrows the whole
@@ -237,12 +250,12 @@ module Burl
     # it, so a task or body line fails it the way a question line fails
     # a `+project`.
     #
-    # `Done` is answered **or invalid**, `Open` is unanswered: Paul
-    # ruled an invalid question complete on 2026-10-05 (plan 308, Q5c),
-    # and `Tasks::Task#done` is where that rule lives.
+    # `Done` is answered **or invalid**, `Open` is unanswered and `Stale`
+    # is closed without an answer: `Search.question_state` is where
+    # a question's state is read.
     record Question, state : QuestionState, exclude : Bool = false do
       def label : String
-        state.open? ? "?open" : "?done"
+        "?#{state.word}"
       end
     end
 

@@ -1,0 +1,17 @@
+# Plan 1303 slice 3, frame S3-stale-question-reopen-on-hover-r2: a real
+# click on the "mark stale" link the pin placed closes "Ship it?" as
+# stale. The heading line gains " stale" and nothing else moves; the tag
+# reads "pick one - stale"; its options and field carry no action, so
+# body_actions loses todo-toggle:0, todo-toggle:1 and question-field:0;
+# TASKS counts it done; and with the pointer still on the row, its
+# "reopen" link is drawn in place of "mark stale".
+mode Tree
+format markdown
+rows 6
+selected 3
+row 3 title A nested note
+body_text ## Ship it? {single stale}\n\n- [ ] Yes\n- [ ] Not yet\n- [ ] Other: ___\n\n## Which platforms? {multi}\n\n- [ ] Linux\n- [ ] macOS\n- [ ] Windows\n\n## What should the release be called? {single}\n\n- [ ] ___\n\n## Plain heading\n\n- [ ] 2026-08-23 an ordinary task
+body_drawn Ship it?pick one - stale\n\n( ) Yes\n( ) Not yet\n( ) Other: \n\nWhich platforms?pick any\n\n[ ] Linux\n[ ] macOS\n[ ] Windows\n\nWhat should the release be called?short answer\n\n\n\nPlain heading\n\n[ ] an ordinary task
+body_actions todo-toggle:3 | todo-toggle:4 | todo-toggle:5 | question-field:1 | todo-toggle:7
+region_count body.question_link 1
+task_counts 3 open - 1 done

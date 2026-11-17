@@ -1,0 +1,11 @@
+# Plan 1303 slice 1, frame S4-filter-picker-stale (REVIEW 1306): the
+# questions toggle on, `+ filter`, then `?`. The completion offers three
+# states, counted over the notebook's questions: two open, one answered
+# and one stale (seed/search-stale.sql). Open first as the larger count;
+# done before stale by name, the vocabulary's tie-break.
+mode Search
+search_open true
+search_filter_open true
+search_filter_text ?
+search_kinds titles, body, tasks, tags, questions
+search_picker ?open 2 | ?done 1 | ?stale 1

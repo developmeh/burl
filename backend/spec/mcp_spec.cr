@@ -8242,6 +8242,8 @@ describe Burl::MCP::Tools do
                    %({"note_id":#{id},"line":0,"before_line":1})
                  when "burl_question_ask"
                    %({"note_id":#{id},"title":"Q","kind":"single","options":["A","B"]})
+                 when "burl_question_stale"
+                   %({"note_id":#{id},"stable_id":"s"})
                  when "burl_table_set_cell"
                    %({"note_id":#{id},"row":"r","column":"a","text":"x","force":true})
                  when "burl_table_add_row"

@@ -5269,6 +5269,31 @@ question-hide-done-keeps-options	expand-all,down,down,down,edit-body,select-all,
 # stamped Other still reads as a filled field.
 question-stamped-answers	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [x] 2026-10-05 2026-10-05 Approve as drawn\n- [ ] Other: ___\n\n## Esc? {single}\n\n- [ ] Discard\n- [x] 2026-10-05 2026-10-05 Other: Keep a draft,paste,escape
 
+# Plan 1303 slice 1 (STALE-READ): the reading view of a stale question,
+# typed in the source. One stale, one stale and ticked (it reads
+# answered), one open as the control.
+question-stale	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single stale}\n\n- [ ] Yes\n- [ ] Not yet\n\n## Which platforms? {multi stale}\n\n- [x] Linux\n- [ ] macOS\n\n## Still open? {single}\n\n- [ ] Yes\n- [ ] No,paste,escape	4	1280x800
+
+# Plan 1303 slice 3 (STALE-UI): the hover links, on question-controls-
+# unanswered's note. A script cannot move the pointer, so
+# `question-hover:0` pins it on the first question's heading row; the
+# click is a real `click:x:y` on the link that pin placed. Frames
+# S2-mark-stale-link-on-hover-r2 and S3-stale-question-reopen-on-hover-r2
+# on REVIEW 1306.
+question-stale-hover	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [ ] Not yet\n- [ ] Other: ___\n\n## Which platforms? {multi}\n\n- [ ] Linux\n- [ ] macOS\n- [ ] Windows\n\n## What should the release be called? {single}\n\n- [ ] ___\n\n## Plain heading\n\n- [ ] an ordinary task,paste,escape,question-hover:0	4	1280x800
+question-stale-clicked	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [ ] Not yet\n- [ ] Other: ___\n\n## Which platforms? {multi}\n\n- [ ] Linux\n- [ ] macOS\n- [ ] Windows\n\n## What should the release be called? {single}\n\n- [ ] ___\n\n## Plain heading\n\n- [ ] an ordinary task,paste,escape,question-hover:0,click:570:22	4	1280x800
+question-stale-inert	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [ ] Not yet\n- [ ] Other: ___\n\n## Which platforms? {multi}\n\n- [ ] Linux\n- [ ] macOS\n- [ ] Windows\n\n## What should the release be called? {single}\n\n- [ ] ___\n\n## Plain heading\n\n- [ ] an ordinary task,paste,escape,question-hover:0,click:570:22,todo-toggle:0,question-field:0	4	1280x800
+question-stale-reopened	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [ ] Not yet\n- [ ] Other: ___\n\n## Which platforms? {multi}\n\n- [ ] Linux\n- [ ] macOS\n- [ ] Windows\n\n## What should the release be called? {single}\n\n- [ ] ___\n\n## Plain heading\n\n- [ ] an ordinary task,paste,escape,question-hover:0,click:570:22,question-reopen:0	4	1280x800
+
+# burl-support's F1 (2026-11-16): a link names its question by place. An
+# agent inserts a new question above "Ship it?" after the layout that drew
+# question 0's link, then the link is clicked: nothing is marked, because
+# place 0 no longer holds the heading that was drawn.
+question-stale-moved	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [ ] Not yet\n- [ ] Other: ___\n\n## Which platforms? {multi}\n\n- [ ] Linux\n- [ ] macOS\n- [ ] Windows\n\n## What should the release be called? {single}\n\n- [ ] ___\n\n## Plain heading\n\n- [ ] an ordinary task,paste,escape,question-hover:0,remote-insert:-1:## New one? {single},remote-insert:0:,remote-insert:1:- [ ] Yes,remote-insert:2:- [ ] No,remote-insert:3:,question-stale:0	4	1280x800
+
+# The link is not offered on an archived note, pinned hover or not.
+question-stale-archived	expand-all,down,down,down,down,down,down,down,question-hover:0	4	1280x800
+
 # The icon gutter is paid for per row (ADR-0023 §4, ticket #328).
 #
 # Two things needed photographing and neither had a frame. Every other
@@ -7710,6 +7735,16 @@ search-questions-reopened	search,search-kind-questions,search-kind-titles,search
 search-questions-clicked	search,search-kind-questions,search-kind-titles,search-kind-body,search-kind-tasks,search-kind-tags,search-filter,type:?open,search-filter-accept,search-submit,click:550:216	4	1280x800
 search-questions-clicked-idle	search,search-kind-questions,search-kind-titles,search-kind-body,search-kind-tasks,search-kind-tags,search-filter,type:?open,search-filter-accept,search-submit,click:550:216	12	1280x800
 search-questions-clicked-then-key	search,search-kind-questions,search-kind-titles,search-kind-body,search-kind-tasks,search-kind-tags,search-filter,type:?open,search-filter-accept,search-submit,click:550:216,escape	4	1280x800
+
+# Plan 1303 slice 1 (STALE-READ): a question whose marker says stale.
+# One world for the three, seed/search-stale.sql: search-questions-open's
+# notebook with "Ship it?" closed as stale. The frames are on REVIEW
+# 1306: S4-filter-picker-stale, S5-search-stale-results-r2 and
+# S7-search-every-question-with-stale. The gray those frames draw on a
+# stale row is slice 3's; this slice draws the words.
+search-stale-filter-typed	search,search-kind-questions,search-filter,type:?	4	1280x800
+search-stale	search,search-kind-questions,search-kind-titles,search-kind-body,search-kind-tasks,search-kind-tags,search-filter,type:?stale,search-filter-accept,search-submit	4	1280x800
+search-stale-every	search,search-kind-questions,search-kind-titles,search-kind-body,search-kind-tasks,search-kind-tags,search-submit	4	1280x800
 
 # Plan 369 slice 2 (BELL), REVIEW 1135 frames U2-U5 and U12c: the footer
 # bell, "changed | questions", and its popup. bell-idle is U2: tracking on,

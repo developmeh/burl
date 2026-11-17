@@ -391,14 +391,11 @@ module Burl
       when '+' then Search::Tag.new(kind: Search::TagKind::Project, name: bare[1..], exclude: exclude)
       when '@' then Search::Tag.new(kind: Search::TagKind::Context, name: bare[1..], exclude: exclude)
       when '?'
-        # `?open` and `?done` (plan 369), exactly: the state words are
-        # Paul's, and any other `?` word is refused rather than read as
-        # one of them. Free before this arm, because `?open` has no
-        # colon and so was always refused below.
-        state = case bare[1..]
-                when "open" then Search::QuestionState::Open
-                when "done" then Search::QuestionState::Done
-                end
+        # `?open`, `?done` and `?stale` (plans 369 and 1303), exactly: the
+        # state words are Paul's, and any other `?` word is refused rather
+        # than read as one of them. Free before this arm, because `?open`
+        # has no colon and so was always refused below.
+        state = Search::QuestionState.of_word?(bare[1..])
         state && Search::Question.new(state: state, exclude: exclude)
       when '('
         # Any single character, not `A`-`Z`: `Priority` takes a `Char`

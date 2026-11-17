@@ -19,6 +19,12 @@ module BurlMd
     # (plan 308: "reported as answered-invalid rather than silently
     # corrected"); `Question#problem` says which.
     Invalid
+    # Closed without an answer (plan 1303): the marker says
+    # `{single stale}` or `{multi stale}` and nothing is ticked. A tick
+    # outranks the word, so a stale heading with one reads `Answered`:
+    # the mark and an answer can meet in a drain, on different lines, and
+    # the answer is what a person gave.
+    Stale
   end
 
   # One checkbox of a question, on its own line.
@@ -87,8 +93,16 @@ module BurlMd
     getter state : State
     # Why the state is `Invalid`; nil otherwise.
     getter problem : String?
+    # Whether the marker carries ` stale`, whatever the state reads: an
+    # answered or invalid question can carry the word too.
+    getter? stale_marked : Bool
+    # 0-based line holding the marker. It is `line` except on a heading
+    # wrapped over several lines, where the marker ends the last one.
+    getter marker_line : Int32
 
-    def initialize(@line, @level, @title, @kind, @items, @state, @problem)
+    def initialize(@line, @level, @title, @kind, @items, @state, @problem, @stale_marked = false,
+                   marker_line : Int32? = nil)
+      @marker_line = marker_line || @line
     end
 
     def answered? : Bool

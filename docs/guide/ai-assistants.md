@@ -40,7 +40,7 @@ The assistant gets a tool for each of these:
 - **Read.** List the tree, read a note or one heading of it, search the text, follow backlinks and outgoing links, list attachments, and read tasks.
 - **Write.** Create, rename, move, change the format of, and delete notes; restore deleted ones; add or change lines; add and remove attachments; create, edit, complete, move and delete tasks; keep a search as a saved view.
 - **Archive.** Archive a note and every note under it. An archived note refuses every other write, including new children, notes moved or restored into it, and guidance, so an assistant cannot change what you have put away.
-- **Ask.** Put a question in a note and read your answer later (see below).
+- **Ask.** Put a question in a note and read your answer later (see below). Close a question nobody will answer, so it stops counting as open, or reopen one; see [closing a question](remarks-and-questions.md#close-a-question-nobody-will-answer).
 - **Read your remarks.** List the remarks you wrote in your notes. The assistant treats them as feedback addressed to it.
 - **Create a new notebook.** Make a separate `.burl` file at a path it names. The server keeps serving the original notebook.
 
@@ -95,7 +95,7 @@ A notebook you received from someone else can carry guidance that wants to instr
 
 An assistant can put a question in a note. It appears as a heading with a list of choices under it, and you answer by clicking a choice or typing in the short field. Pick-one questions allow one answer; pick-any questions allow several; an `Other` field takes free text. The answer is stored as plain markdown in the note. [Remarks and questions](remarks-and-questions.md) covers the controls.
 
-The assistant can read the answers back at any time. When it is Claude Code, `burl-mcp` also messages the session that asked once you answer, so an idle session wakes up. This works only while that session and its `burl-mcp` process are still running, and `burl-mcp` prints the session it will message on its error stream when it starts.
+The assistant can read the answers back at any time. When it is Claude Code, `burl-mcp` also messages the session that asked once you answer, so an idle session wakes up. It also sends one message when the question is closed as stale. That happens when you or another assistant closes it, or when its note is archived. This works only while that session and its `burl-mcp` process are still running, and `burl-mcp` prints the session it will message on its error stream when it starts.
 
 ## Questions this page answers
 

@@ -35,7 +35,7 @@ module Burl
     # that cost: the asked notes are reread at least that often, whatever
     # the counter says.
     #
-    # ## When a question is answered
+    # ## When a question is answered, or closed
     #
     # burl-md's text-only state (`BurlMd::Question#answered?`) decides.
     # A `{single}` is announced at the first tick that reads it answered.
@@ -44,7 +44,8 @@ module Burl
     # (Paul, 2026-10-04). The timer is this class's alone. A todo's done
     # state cannot depend on a clock, so burl-md has none. A change of
     # answers restarts the timer. A question that goes back to unanswered,
-    # or becomes invalid, stops it.
+    # or becomes invalid, stops it. A question closed as stale (plan 1303)
+    # is announced once, as closed, and dropped.
     #
     # ## Sending
     #
@@ -199,6 +200,14 @@ module Burl
             drop(ask, "note #{note_id}: the question's heading (#{ask.stable_id}) is gone")
             next
           end
+          # Closed as stale (plan 1303): nobody will answer it now, so the
+          # asker is told once and the ask dropped. Archiving a note writes
+          # the word before it sets the flag, so this arm sees an archived
+          # question first.
+          if question.state.stale?
+            send_once(ask, note, Announcer.closed_text(note.id, note.title, question, ask.stable_id))
+            next
+          end
           unless question.answered?
             if frozen
               drop(ask, "note #{note_id} is archived, so its question cannot be answered")
@@ -226,6 +235,12 @@ module Burl
       end
 
       private def announce(ask : Ask, note : Note, question : BurlMd::Question) : Nil
+        send_once(ask, note, Announcer.text(note.id, note.title, question, ask.stable_id))
+      end
+
+      # One message for *ask*, then it is dropped: never repeated, and a
+      # socket that refuses is logged and not retried.
+      private def send_once(ask : Ask, note : Note, text : String) : Nil
         @asks.delete({ask.note_id, ask.stable_id})
         socket = @resolver.call
         unless path = socket.path
@@ -233,7 +248,7 @@ module Burl
           return
         end
         begin
-          @sender.call(path, Announcer.line(Announcer.text(note.id, note.title, question, ask.stable_id)))
+          @sender.call(path, Announcer.line(text))
           @log.puts "burl-mcp: announce: sent, note #{note.id} #{ask.stable_id} to #{path}"
         rescue ex
           @log.puts "burl-mcp: announce: refused, not retried, note #{note.id} #{ask.stable_id} " \
@@ -253,6 +268,15 @@ module Burl
         "Answer: #{answer}\n" \
         "(kind #{kind}, ask stable_id #{stable_id}; read the current state with " \
         "burl_question_answers note_id #{note_id})"
+      end
+
+      # What the session reads when its question is closed as stale (plan
+      # 1303). The first line stands alone, as `.text`'s does.
+      def self.closed_text(note_id : Int64, note_title : String, question : BurlMd::Question,
+                           stable_id : String) : String
+        "burl: question closed as stale: #{question.title.inspect} in note #{note_id} #{note_title.inspect}\n" \
+        "Nobody answered it. A reopen is not announced: burl_question_answers shows it.\n" \
+        "(ask stable_id #{stable_id}; read the current state with burl_question_answers note_id #{note_id})"
       end
 
       # The one line the inbox reads: newline-delimited JSON.

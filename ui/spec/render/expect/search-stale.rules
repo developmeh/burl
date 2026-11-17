@@ -1,0 +1,8 @@
+# Plan 1303 slice 1, frame S5-search-stale-results-r2 (REVIEW 1306): the
+# questions kind alone and a `?stale` chip list the one stale question,
+# tagged `pick one - stale`. The two open questions and the answered one
+# are not here. The gray the frame draws on the row is slice 3's.
+mode Search
+search_tags ?stale
+search_kinds questions
+body_drawn Searching 6 notes for ?stale\nA nested note\n1:Ship it?pick one - stale - asked 10-06 16:42
