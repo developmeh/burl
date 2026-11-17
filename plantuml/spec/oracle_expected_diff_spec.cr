@@ -10,9 +10,7 @@ module OracleExpectedDiffSpec
   # may fall below its ceiling and never rise above it, so the list cannot
   # grow without this changing in review. Set by the move to 1.2026.10
   # (plan 1354, M1, 2026-11-17).
-  CEILING = {
-    "c4-property-table" => 11,
-  }
+  CEILING = {} of String => Int32
 
   # The directories the picture oracle's recordings live in.
   RECORDINGS = {"render/oracle", "render/o3", "description", "state", "pages"}

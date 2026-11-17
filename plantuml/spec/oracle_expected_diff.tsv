@@ -8,14 +8,3 @@
 # scenario's file:line, or F1 and a corpus body's inspect), the spec file
 # that checks it, the cause, and the text the example's failure against
 # the target must contain.
-render/oracle/ltable-c4-h-props.svg	render_label_table_spec.cr	c4-property-table	Expected: "the canvas's width: 140px against 164px" to be nil
-render/oracle/ltable-pc02.svg	render_label_table_spec.cr	c4-property-table	Expected: "the canvas's height: 174px against 194px" to be nil
-render/oracle/ltable-pc03.svg	render_label_table_spec.cr	c4-property-table	Expected: "the canvas's width: 158px against 206px" to be nil
-render/oracle/ltable-pc04.svg	render_label_table_spec.cr	c4-property-table	Expected: "the canvas's height: 174px against 227px" to be nil
-render/oracle/ltable-pc05.svg	render_label_table_spec.cr	c4-property-table	Expected: "the canvas's width: 158px against 175px" to be nil
-render/oracle/ltable-pc06.svg	render_label_table_spec.cr	c4-property-table	Expected: "the canvas's height: 190px against 227px" to be nil
-render/oracle/ltable-pc07.svg	render_label_table_spec.cr	c4-property-table	Expected: "the canvas's width: 158px against 175px" to be nil
-render/oracle/ltable-pc08.svg	render_label_table_spec.cr	c4-property-table	Expected: "the canvas's width: 158px against 213px" to be nil
-render/oracle/ltable-pc09.svg	render_label_table_spec.cr	c4-property-table	Expected: "the canvas's height: 241px against 277px" to be nil
-render/oracle/ltable-pc10.svg	render_label_table_spec.cr	c4-property-table	Expected: "the canvas's width: 158px against 165px" to be nil
-render/oracle/ltable-pc11.svg	render_label_table_spec.cr	c4-property-table	Expected: "the canvas's height: 174px against 210px" to be nil

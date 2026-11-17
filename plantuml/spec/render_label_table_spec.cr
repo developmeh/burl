@@ -58,23 +58,19 @@ describe "a table in a message label" do
     end
   end
 
-  # c4-h-props: the grid 2 below `Uses`' line (126.828), two rows of
-  # 16.345, then the column edges, and the arrow on 165.517, 2 below it.
-  it "draws c4-h-props' grid where 1.2026.8 draws it" do
+  # c4-h-props: only the arrow, on 128.828, with no table under `Uses`.
+  # Re-recorded from 1.2026.10, plan 1354 M10 (2026-11-17): C4-PlantUML
+  # 2.14.0's participant procedure takes the property table (`!$props =
+  # $getProps()`), so it no longer reaches the `Rel`. On 1.2026.8 the
+  # grid sat 2 below `Uses`' line (126.828), two rows of 16.345, and the
+  # arrow on 165.517 below it.
+  it "draws c4-h-props' message with no table, as 1.2026.10 does" do
     lines = SvgGeometry.elements(LabelTableSpec.svg(File.read(LabelTableSpec::DIR / "ltable-c4-h-props.puml"))).compact_map do |n|
       next unless n.name == "line"
       at = {"x1", "y1", "x2", "y2"}.map { |k| n[k].to_f.round(3) }.to_a
       at if at[1] >= 120 && at[3] <= 166
     end
-    lines.should eq([
-      [42.846, 165.517, 127.855, 165.517],
-      [54.846, 128.828, 121.855, 128.828],
-      [54.846, 145.173, 121.855, 145.173],
-      [54.846, 161.517, 121.855, 161.517],
-      [54.846, 128.828, 54.846, 161.517],
-      [82.527, 128.828, 82.527, 161.517],
-      [121.855, 128.828, 121.855, 161.517],
-    ])
+    lines.should eq([[44.885, 128.828, 101.786, 128.828]])
   end
 
   # Still refused, each by its own name at its line.

@@ -188,6 +188,8 @@ skinparam package {
 
 
 
+
+
     
 
 
@@ -1653,7 +1655,7 @@ participant u <<person>>  [
 participant s <<system>>  [
 == Sys
 ]
-u -> s : **[[https://example.com Uses]]**\n|= Key |= Value |\n| a | b |
+u -> s : **[[https://example.com Uses]]**
 hide stereotype
 legend right
 <#transparent,#transparent>|<color:#000000>**Legend **</color> |

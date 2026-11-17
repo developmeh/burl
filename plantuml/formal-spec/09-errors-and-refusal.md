@@ -841,14 +841,14 @@ Paul, 2026-10-12: *"the preprossors I care about are pulling in other schemas li
 | `!function $f(...)` / `!return v` / `!endfunction`, and `!end function` | `TLineType.java:221-224`, `CodeIteratorReturnFunction` | C4:43, :47 | T146 |
 | `!procedure $p(...)` / `!endprocedure`, and `!end procedure` | as above, `CodeIteratorProcedure` | C4:49, :54 | T147 |
 | `!unquoted procedure` / `!unquoted function`: bare (unquoted) arguments | `TLineType` DECLARE_* with `unquoted` | C4:310, :495 | T148 |
-| default arguments `$a="v"`, keyword arguments in a call `$a="v"` | `tim/TFunctionSignature`, `EaterFunctionCall` | throughout; C4:1671 | T149 |
+| default arguments `$a="v"`, keyword arguments in a call `$a="v"` | `tim/TFunctionSignature`, `EaterFunctionCall` | throughout; C4:1695 | T149 |
 | `##` token pasting | `tim/VariableManager.java:59` | throughout | T150 |
 | `!while` / `!endwhile` | `TLineType.java:209-212`, `CodeIteratorWhile` | C4:316 | T151 |
-| `!foreach $x in <list>` / `!endfor` | `TLineType.java:215-218`, `CodeIteratorForeach`; the list from `%splitstr` (`tim/builtin/SplitStr`) | C4:1293 | T152 |
-| `%strlen`, `%strpos`, `%substr` (1 or 2 arguments), `%lower`, `%intval`, `%chr` | `tim/builtin/Strlen`, `Strpos`, `Substr`, `Lower`, `IntVal`, `Chr` | C4:311-317, :767, :1149, :1241 | T153 |
+| `!foreach $x in <list>` / `!endfor` | `TLineType.java:215-218`, `CodeIteratorForeach`; the list from `%splitstr` (`tim/builtin/SplitStr`) | C4:1294 | T152 |
+| `%strlen`, `%strpos`, `%substr` (1 or 2 arguments), `%lower`, `%intval`, `%chr` | `tim/builtin/Strlen`, `Strpos`, `Substr`, `Lower`, `IntVal`, `Chr` | C4:311-317, :767, :1149, :1242 | T153 |
 | `%true()`, `%false()`: 1 and 0 | `tim/builtin/AlwaysTrue.java:50`, `AlwaysFalse.java:50` | C4:319, :584 | T154 |
 | `%variable_exists`, `%function_exists`, `%set_variable_value` (a computed name), `%get_variable_value` | `tim/builtin/VariableExists`, `FunctionExists`, `SetVariableValue`, `GetVariableValue` | C4:216, :298, :319, :342 | T155 |
-| `%version()`: `1.2026.8`; `%newline()`: U+E100 (`Jaws.BLOCK_E1_NEWLINE`, `tim/builtin/Newline.java:65-67`, under `JawsFlags.USE_BLOCK_E1_IN_NEWLINE_FUNCTION`), not `\n`; `%breakline()`: a real line break; `%is_dark`: 1 or 0; `!log` (to stderr, not the expansion); `!option` | `GetVersion.java:51`, `Newline.java`, `Breakline`, `IsDark`, `TLineType.java:251, 257` | C4:51, :301, :299, :589, :585, :1477 | T156 |
+| `%version()`: `1.2026.8`; `%newline()`: U+E100 (`Jaws.BLOCK_E1_NEWLINE`, `tim/builtin/Newline.java:65-67`, under `JawsFlags.USE_BLOCK_E1_IN_NEWLINE_FUNCTION`), not `\n`; `%breakline()`: a real line break; `%is_dark`: 1 or 0; `!log` (to stderr, not the expansion); `!option` | `GetVersion.java:51`, `Newline.java`, `Breakline`, `IsDark`, `TLineType.java:251, 257` | C4:51, :301, :299, :589, :585, :1478 | T156 |
 | `!pragma`: passed through, unexpanded, to the diagram | `TLineType` PLAIN (G5) | C4_Sequence:19 | T157 |
 | `!include <C4/X>`: the jar's stdlib copy, spliced in | `TLineType.java:230` (INCLUDE), `tim/TContext.java` | C4_Context:1 etc. | T158 |
 
@@ -863,12 +863,14 @@ Paul, 2026-10-12: *"the preprossors I care about are pulling in other schemas li
 
 The builtins registered are the 74 that the 1.2026.8 jar's `TContext.addStandardFunctions` registers, read with `javap -c` (2026-10-16). The sources were first read as 71, missing `%dec2hex`, `%hex2dec` and `%str2json`, which 1.2026.8 evaluates (`%dec2hex(10)` gives `a`; burl-ff's PRE-A pass). Those three are refused by name, not implemented: their edges (non-numeric input, negatives) are unmeasured.
 
-**The C4 stdlib, bundled (burl-fb, 2026-10-15).** The shard carries C4 as the 1.2026.8 jar bundles it: C4-PlantUML **v2.13.0** (`C4Version()`, C4:45), from https://github.com/plantuml-stdlib/C4-PlantUML at tag `v2.13.0`, with the bytes taken from the jar (sha256 `5e1ecfa8ecd32c90b03bbf3b1eb6f020943f98ab0fcf4032be31a0002ee2c462`). Against upstream's tag, the jar's copies are a derivative made by PlantUML's stdlib packaging, measured 2026-10-15:
-- `C4.puml` is byte-identical;
-- `C4_Context`, `C4_Container`, `C4_Component`, `C4_Sequence` and `C4_Dynamic` (bundled 2026-11-08 for plan 1277) replace upstream's six-line header (`!if %variable_exists("RELATIVE_INCLUDE")` … `!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/v2.13.0/X.puml` … `!endif`) with one line, `!include <C4/X>`;
-- `C4_Context` also moves its `sprite $person [48x48/16] {…}` definitions into the jar's sprite store, and refers to them as `sprite $person #c4#c4_context:person`.
+**The C4 stdlib, bundled (burl-fb, 2026-10-15; re-vendored from 1.2026.10, plan 1354 M10, 2026-11-17).** The shard carries C4 as the 1.2026.10 jar bundles it: C4-PlantUML **v2.14.0** (`C4Version()`, C4:45), from https://github.com/plantuml-stdlib/C4-PlantUML at tag `v2.14.0`, with the bytes taken from the jar (sha256 `e9bc9e6b2eb715e8c0c929f3dcb5fc1923be13f37599b09c293c66d354e88686`). Until M10 it carried the 1.2026.8 jar's v2.13.0 (sha256 `5e1ecfa8ecd32c90b03bbf3b1eb6f020943f98ab0fcf4032be31a0002ee2c462`), and the rows above cited that copy's lines; they were moved to 2.14.0's (C4:1695, :1294, :1242, :1478), and C4:10, :17 and :216 now read the `$` spelling. Against upstream's tag, the jar's copies are a derivative made by PlantUML's stdlib packaging. Each file rebuilt from the tag by these steps equals the jar's byte for byte (measured 2026-11-17; `stdlib/c4/PROVENANCE.md` has the hashes):
+- `C4_Context`, `C4_Container`, `C4_Component`, `C4_Sequence`, `C4_Dynamic` and `C4_Deployment` replace upstream's six-line header (`!if %variable_exists("RELATIVE_INCLUDE")` … `!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/v2.14.0/X.puml` … `!endif`) with one line, `!include <C4/X>`;
+- `C4_Context` also moves its `sprite $person [48x48/16] {…}` definitions into the jar's sprite store, and refers to them as `sprite $person #c4#c4_context:person`;
+- new in 1.2026.10 (PlantUML 4c5d4f76), `NEW_C4_STYLE`, `ROUNDED_STYLE`, `NO_LAY_ROTATE` and `ENABLE_ALL_PLANT_ELEMENTS` gain a leading `$` everywhere, comments included, so `C4.puml` is no longer byte-identical to upstream's. A diagram's own `!NO_LAY_ROTATE = 1` no longer reaches the library, and 1.2026.10 warns for it (07, the no-`$` banner). No bundled file in 1.2026.10, C4 or any of its other 33 libraries, declares a variable without `$` (43,388 files read out with `Stdlib`), so no library line raises that warning. The shard warns wherever the line comes from, as `Eater.checkVariableStartsWithDollar` does at a00eddaf (read).
 
-The licence, at https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/v2.13.0/LICENSE, quoted whole:
+The expansions re-recorded from 1.2026.10 for M10: T158, and the 14 `spec/fixtures/preproc` fixtures that include `<C4/...>`. Each is 2 blank lines longer, both inside `C4.puml`'s part of the expansion (after line 190 in T158); which new source lines emit them was not pinned down. In `c4-h-props`, the property table moves off the `Rel` it used to trail: 2.14.0's participant procedure takes it (`!$props = $getProps()`), which is what makes C4_Sequence's property table 20 px shorter (plan 1354's c4-property-table cause).
+
+The licence, at https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/v2.14.0/LICENSE (byte-identical to v2.13.0's), quoted whole:
 
 ```
 MIT License
@@ -5668,9 +5670,11 @@ A -> B : x
 @enduml
 ```
 
-### T158. 1.2026.8 `--preproc`: `!include <C4/C4_Sequence>` with three C4 calls
+### T158. 1.2026.10 `--preproc`: `!include <C4/C4_Sequence>` with three C4 calls
 
-Expansion of `15-c4.puml` (PRE-A, 2026-10-15), `p8 --preproc -pipe`, exit 0:
+Re-recorded from 1.2026.10, plan 1354 M10 (2026-11-17): the jar's own C4-PlantUML moved from 2.13.0 to 2.14.0. On 1.2026.8 (PRE-A, 2026-10-15) the output was 1655 lines, sha256 `80610d7ccdd9c27066a1bcfd7699bf5242bdc5dde0ac23606e05ccf564db465e`, 1162 non-blank, with the same last lines.
+
+Expansion of `15-c4.puml`, `plantuml --preproc -pipe` on the 1.2026.10 jar (`a00eddaf`), exit 0:
 
 ```
 @startuml
@@ -5681,7 +5685,7 @@ Rel(u, s, "Uses")
 @enduml
 ```
 
-Output: 1655 lines, sha256 `80610d7ccdd9c27066a1bcfd7699bf5242bdc5dde0ac23606e05ccf564db465e`; 1162 non-blank. Its last non-blank lines:
+Output: 1657 lines, sha256 `acd6e856b97e53da7cfe8878a7e75f38fb6f9f6834582a9286a8b7b010ec4167`; 1162 non-blank. Its last non-blank lines:
 
 ```
 <style>
