@@ -141,3 +141,33 @@ describe "render/provenance.tsv" do
       .map { |f| File.basename(f, ".puml") }.reject { |n| named.includes?(n) }.should eq([] of String)
   end
 end
+
+# The shard writes the jar's miter join on every polygon, and 1.2026.3's
+# drawings carry none (plan 1354, miterlimit). `beside` cuts exactly that
+# join, and only against a fixture whose origin is 1.2026.3.
+describe "RenderProvenanceSpec.beside" do
+  pair = RenderProvenanceSpec::JAR_MITER
+  svg = %(<svg><polygon points="0,0,1,1,0,1" style="stroke:#181818;stroke-width:1;#{pair}"/></svg>)
+
+  it "cuts exactly the jar's join against a drawing of 1.2026.3's" do
+    RenderProvenanceSpec.origin("align-center-lines.svg").should eq("1.2026.3")
+    RenderProvenanceSpec.beside("align-center-lines.svg", svg).should eq(svg.sub(pair, ""))
+  end
+
+  it "keeps any other join or limit against a drawing of 1.2026.3's" do
+    {"stroke-linejoin:round;stroke-miterlimit:10;", "stroke-linejoin:miter;stroke-miterlimit:4;"}.each do |other|
+      RenderProvenanceSpec.beside("align-center-lines.svg", svg.sub(pair, other)).should eq(svg.sub(pair, other))
+    end
+  end
+
+  it "keeps the join against the shard's own golden and against the target's recording" do
+    RenderProvenanceSpec.origin("box-cleared-1.svg").should eq("shard")
+    RenderProvenanceSpec.beside("box-cleared-1.svg", svg).should eq(svg)
+    RenderProvenanceSpec.origin("o3/align-delay.svg").should eq(OracleExpected::TARGET)
+    RenderProvenanceSpec.beside("o3/align-delay.svg", svg).should eq(svg)
+  end
+
+  it "refuses a fixture with no stamp and no row" do
+    expect_raises(Exception, /no <\?plantuml\?> line and no row/) { RenderProvenanceSpec.beside("o3/README.md", svg) }
+  end
+end
