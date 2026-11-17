@@ -669,6 +669,29 @@ module Burl
         Raylib.begin_scissor_mode(left, 0, {right - left, 0}.max, content_h)
       end
 
+      # A GFM table's rules. The header separator is the darker of the
+      # two because it is the one a reader uses to find the head of the
+      # table; the column rules are chrome and should stay behind the
+      # text rather than compete with it.
+      #
+      # **Kept out of `Palette`, where the rest of the markdown view's
+      # colours went** (#163), which is a line worth stating because it
+      # is the only markdown colour left behind: `Palette` is ink that
+      # forms a glyph in the user's own words, and these two draw a rule
+      # *around* words. `md_table_rule_color` sharing `GRAY` with
+      # `Palette.muted` is one more coincidence, not a
+      # relationship. A theme will very likely want both of these
+      # eventually; when it does they arrive on the strength of being
+      # chrome a theme should own, not on the strength of the value they
+      # already hold.
+      private def md_table_rule_color : Raylib::Color
+        Chrome.border_quiet
+      end
+
+      private def md_table_column_color : Raylib::Color
+        Chrome.rule
+      end
+
       # How far the pen advances past `span` -- the one answer both the
       # placement and the hit test use, exactly as `#measure_text` is
       # the one answer the plain path's caret and glyphs use. A box

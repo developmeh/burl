@@ -63,7 +63,7 @@ module Burl
         changes = @seen_changes || [] of Burl::Seen::Change
         blocks = @body_note_id.try { |id| @notes.blocks.of(id) } || [] of Burl::Blocks::Block
         @seen_view_blocks = blocks.to_h { |b| {b.stable_id, b} }
-        text, kinds, at, ids = seen_view_text(blocks, changes)
+        text, kinds, at, ids, present = seen_view_text(blocks, changes)
         # Only while the stored lines are the buffer: an offset into one is
         # then an offset into the other.
         at.fill(nil) unless blocks.join('\n', &.text) == body_text
@@ -72,7 +72,12 @@ module Burl
         lines = [] of StyledLine
         rows = [] of SeenRow
         row_ids = [] of String?
-        produce.call(text).each do |line|
+        # SLICE NAVREMARKS: the remarked lines' triangles and cards, by the
+        # ids of this text's lines (app_reading_remarks.cr).
+        arm_reading_remarks!(text, present)
+        produced = produce.call(text)
+        disarm_reading_remarks!(produced)
+        produced.each do |line|
           offset = nil
           line.spans.each do |span|
             if found = span.src.try(&.find { |o| o >= 0 })
@@ -102,28 +107,31 @@ module Burl
       # each removed line after the line it now follows, and each changed
       # line's old text over its new. Returned with each line's kind, where
       # in the note's own text it starts -- nil for a line the note no
-      # longer has -- and, for an added line, its stable id.
-      private def seen_view_text(blocks : Array(Burl::Blocks::Block), changes : Array(Burl::Seen::Change)) : {String, Array(SeenRow), Array(Int32?), Array(String?)}
+      # longer has -- and, for an added line, its stable id. Last, every
+      # line's stable id where the note still has that line, for the
+      # reading view's remarks (app_reading_remarks.cr).
+      private def seen_view_text(blocks : Array(Burl::Blocks::Block), changes : Array(Burl::Seen::Change)) : {String, Array(SeenRow), Array(Int32?), Array(String?), Array(String?)}
         changed = changes.reject(&.kind.removed?).to_h { |c| {c.stable_id, c} }
         removed_after = changes.select(&.kind.removed?).group_by(&.after)
         out = [] of String
         kinds = [] of SeenRow
         at = [] of Int32?
         ids = [] of String?
-        emit = ->(text : String, kind : SeenRow, start : Int32?, id : String?) { out << text; kinds << kind; at << start; ids << id; nil }
-        removed_after[nil]?.try &.each { |c| emit.call(c.text, SeenRow::Removed, nil, nil) }
+        present = [] of String?
+        emit = ->(text : String, kind : SeenRow, start : Int32?, id : String?, line : String?) { out << text; kinds << kind; at << start; ids << id; present << line; nil }
+        removed_after[nil]?.try &.each { |c| emit.call(c.text, SeenRow::Removed, nil, nil, nil) }
         start = 0
         blocks.each do |block|
           if change = changed[block.stable_id]?
-            change.before.try { |was| emit.call(was, SeenRow::Removed, nil, nil) }
-            emit.call(block.text, SeenRow::Added, start, block.stable_id)
+            change.before.try { |was| emit.call(was, SeenRow::Removed, nil, nil, nil) }
+            emit.call(block.text, SeenRow::Added, start, block.stable_id, block.stable_id)
           else
-            emit.call(block.text, SeenRow::Same, start, nil)
+            emit.call(block.text, SeenRow::Same, start, nil, block.stable_id)
           end
           start += block.text.size + 1
-          removed_after[block.stable_id]?.try &.each { |c| emit.call(c.text, SeenRow::Removed, nil, nil) }
+          removed_after[block.stable_id]?.try &.each { |c| emit.call(c.text, SeenRow::Removed, nil, nil, nil) }
         end
-        {out.join('\n'), kinds, at, ids}
+        {out.join('\n'), kinds, at, ids, present}
       end
 
       # A span's source offsets, which index the view's text, moved onto the

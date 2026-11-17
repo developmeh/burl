@@ -1,0 +1,17 @@
+# SLICE NAVREMARKS, frame NR3: one click on line 1's triangle. The
+# triangle points down (x 405-415, 6 tall), the line takes the marked
+# band, and the source editor's card follows directly under the list
+# item: header, three remarks of two rows each, "+ add remark" -- 8 rows
+# from y 74. The rows below it move down by 176: line 3's triangle is at
+# y 278, line 5's at 322. The note stays in the reading view.
+mode Tree
+remarks_marked 3
+remark_cards 1
+remark_card 1 3 8
+region body.remark_line 414 52 626 22
+region body.remark_triangle 405 60 11 6
+region body.remark_card 432 74 608 176
+region body.remark_add 432 228 608 22
+region body.remark_triangle 409 278 6 11
+region body.remark_triangle 409 322 6 11
+footer_chip nav

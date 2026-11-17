@@ -1,0 +1,16 @@
+# SLICE NAVREMARKS, frame NR4: "+ add remark" turned into the editor in
+# place, with a reply typed into it. The remark editor has the keyboard
+# (EditRemark), and the note stays in the reading view: the footer's chip
+# reads nav, not src. The card grows to 10 rows (the add row becomes two
+# text rows and the button row).
+mode EditRemark
+footer_chip nav
+remark_cards 1
+remark_card 1 3 10
+region body.remark_add_button 444 273 40 20
+region body.remark_cancel_button 492 273 64 20
+region body.remark_card 432 74 608 220
+region body.remark_editor 444 230 588 42
+region body.remark_triangle 405 60 11 6
+region body.remark_triangle 409 322 6 11
+region body.remark_triangle 409 366 6 11

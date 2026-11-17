@@ -1,0 +1,13 @@
+# SLICE NAVREMARKS, frame NR7 opened: the changed line's card in the
+# changes view, under its row. The removed row after it ("Push to sr.ht")
+# moves down by the card's 4 rows, its tint with it.
+mode Tree
+remark_cards 1
+remark_card 3 1 4
+annotations_toggle [collapse all]
+region body.remark_line 414 118 626 22
+region body.remark_triangle 405 126 11 6
+region body.seen_change 400 52 640 22
+region body.seen_change 400 96 640 22
+region body.seen_change 400 118 640 22
+region body.seen_change 400 228 640 22

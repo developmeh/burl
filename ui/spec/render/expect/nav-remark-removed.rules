@@ -1,0 +1,8 @@
+# SLICE NAVREMARKS, frame NR5: the second of line 1's remarks removed from
+# the open card. Its two rows become one, "remark removed - undo" (R4),
+# and the card counts 2 remarks over 7 rows.
+mode Tree
+remark_cards 1
+remark_card 1 2 7
+region body.remark_card 432 74 608 154
+region body.remark_undo 536 140 24 22

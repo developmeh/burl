@@ -1,4 +1,5 @@
 require "./app"
+require "./app_reading_remarks"
 
 module Burl
   module UI
@@ -24,10 +25,11 @@ module Burl
     # (C4), which S2d makes clickable. "- click to expand" is not
     # drawn until the click does that (coordinator, 2026-10-06).
     #
-    # ## Marks are drawn in the source editor only
+    # ## The reading view has its own mark
     #
-    # The reading views cannot place a mark yet -- a `StyledLine` has no
-    # way back to its block (app_structured_view.cr) -- which is slice 4.
+    # This file draws the source editor's marks. A markdown note's reading
+    # view draws a blue triangle instead, and the same cards, from
+    # app_reading_remarks.cr (SLICE NAVREMARKS, REVIEW 1340).
     class App
       # The remark bar's x within the gutter: its right edge, so the
       # conflict bar and digit keep the left half (frame A3).
@@ -52,6 +54,21 @@ module Burl
       # File-wide lines with a live remark, for the footer (M2: the zone
       # says what the file is).
       @remarked_lines = 0
+      # What the open note's remarks are, as a key for anything laid out
+      # from them: each remark's id and whether it is removed or retired.
+      # Its text, time and author never change once written. A count of
+      # refreshes would not do: every outside write refreshes the remarks,
+      # and the reading view would re-lay out the note for each one (the
+      # BUG REPARSE examples in reparse_spec.cr).
+      @remark_signature = ""
+
+      # The open note's remarks as `#refresh_body_remarks!` last read them,
+      # removed ones included: the reading view lays its cards out from
+      # these inside the body's memo rather than reading the database
+      # there, where a notebook moved away would refuse the read
+      # (`PathEmptyRefused`; the away-* render scenarios).
+      @body_remark_list = [] of Burl::Annotations::Annotation
+
       # The logical row the pointer rests on in the source editor, or nil.
       @body_line_hover : Int32? = nil
       # A script cannot move the pointer, so `line-hover:N` pins it, on
@@ -78,6 +95,11 @@ module Burl
           counts[remark.line_stable_id] = counts.fetch(remark.line_stable_id, 0) + 1
         end
         @body_remarks = counts
+        # The reading view lays its cards out inside the body's memo
+        # (app_reading_remarks.cr), and a remark added, removed or found
+        # changed moves none of that memo's other entries.
+        @body_remark_list = remarks
+        @remark_signature = remarks.join(',') { |r| "#{r.stable_id}:#{r.removed?}:#{r.retired?}" }
         note_present_remarks!(remarks)
         # Slice 3's CONTEXT rows, off the same read (app_annotations_context.cr).
         rebuild_annotation_rows!(remarks)
@@ -186,6 +208,17 @@ module Burl
           half = BODY_GUTTER_W // 2
           @drawn_remark_plus_hit = {wl.logical_row, @body_pane_x + half, y - 2, BODY_GUTTER_W - half, ROW_HEIGHT}
         end
+      end
+
+      # The reading view's triangle and hover count are counted here too
+      # (app_reading_remarks.cr), so the manifest reports what either view
+      # drew.
+      private def note_drawn_remark_mark! : Nil
+        @drawn_remark_marks += 1
+      end
+
+      private def note_drawn_remark_count!(count : Int32) : Nil
+        @drawn_remark_count = count
       end
 
       # Reset at the top of each body draw, with `@drawn_body_marks`.
@@ -355,8 +388,8 @@ module Burl
 
       # Rebuilds the open cards' rows and the slots they take, before the
       # body is laid out. Only while editing a markdown note: the reading
-      # views cannot place a card until slice 4, and with no slots
-      # `BodyRows` is exactly the buffer's rows.
+      # view lays its cards out as rows of its own (app_reading_remarks.cr),
+      # and with no slots `BodyRows` is exactly the buffer's rows.
       private def refresh_remark_cards! : Nil
         @remark_card_lines.clear
         @remark_card_editor.clear
@@ -373,27 +406,34 @@ module Burl
           @body_editor.line_count.times do |row|
             line_id = @body_editor.line_id(row) || next
             next unless open.includes?(line_id) || line_id == editing
-            lines = remark_card_lines(line_id, by_line[line_id]? || [] of Burl::Annotations::Annotation)
-            if line_id == editing
-              # S2d (frames C3, C5): the add row turns, in place, into the
-              # editor -- its text rows and its button row, sized by
-              # lane-ann2d's `#remark_editor_rows` -- with the notice above
-              # it while a refused draft is held.
-              lines.pop
-              width = remark_card_width
-              if notice = remark_notice
-                lines << remark_card_row([StyledSpan.new(notice, Chrome.error, EMBED_HEADER_SIZE)], width, false, false)
-              end
-              start = lines.size
-              n = remark_editor_rows(remark_editor_box_width)
-              n.times { |k| lines << remark_card_row([] of StyledSpan, width, false, k == n - 1) }
-              @remark_card_editor[line_id] = {start, n}
-            end
+            lines, editor = remark_card_rows(line_id, by_line[line_id]? || [] of Burl::Annotations::Annotation)
+            @remark_card_editor[line_id] = editor if editor
             @remark_card_lines[line_id] = lines
             slots << BodyRows::Slot.new(after_row: row, rows: lines.size)
           end
         end
         @body_card_slots = slots
+      end
+
+      # One open card's rows, for either view, and where its editor's rows
+      # start and how many there are when the editor is open on this line.
+      #
+      # S2d (frames C3, C5): the add row turns, in place, into the editor --
+      # its text rows and its button row, sized by lane-ann2d's
+      # `#remark_editor_rows` -- with the notice above it while a refused
+      # draft is held.
+      private def remark_card_rows(line_id : String, remarks : Array(Burl::Annotations::Annotation)) : {Array(StyledLine), {Int32, Int32}?}
+        lines = remark_card_lines(line_id, remarks)
+        return {lines, nil} unless line_id == remark_editing_line
+        lines.pop
+        width = remark_card_width
+        if notice = remark_notice
+          lines << remark_card_row([StyledSpan.new(notice, Chrome.error, EMBED_HEADER_SIZE)], width, false, false)
+        end
+        start = lines.size
+        n = remark_editor_rows(remark_editor_box_width)
+        n.times { |k| lines << remark_card_row([] of StyledSpan, width, false, k == n - 1) }
+        {lines, {start, n}}
       end
 
       # One card's rows: the header, each remark's meta row and wrapped
@@ -533,45 +573,59 @@ module Burl
           row = (0...@body_editor.line_count).find { |r| @body_editor.line_id(r) == line_id } || next
           last = last_of[row]? || next
           first_v = rows.visual_of(last) + 1
-          left = body_text_x + STRUCT_INDENT_PX
-          width = {body_text_width - STRUCT_INDENT_PX, EMBED_TEXT_X + EMBED_PAD + 1}.max
-          add = nil.as({Int32, Int32, Int32, Int32}?)
-          # Removing a remark (app_remark_remove.cr): the remark under the
-          # pointer is tinted with "remove" on its time row (R1, R2), and
-          # each undo row carries its "undo" (R4).
           row_y = ->(k : Int32) { rows.y_of(first_v + k, @body_scroll.offset, body_text_top) }
-          hovered = hovered_card_remark(line_id, left, width, row_y)
-          ranges = @card_remarks[line_id]? || [] of CardRemark
-          lines.each_with_index do |line, k|
-            v = first_v + k
-            next if v < @body_scroll.offset || v >= @body_scroll.offset + body_visible_rows
-            y = rows.y_of(v, @body_scroll.offset, body_text_top)
-            in_hover = hovered && k >= hovered.first && k < hovered.first + hovered.rows
-            draw_card_line(in_hover ? tinted_card_line(line) : line, y)
-            if (h = hovered) && k == h.time_row
-              draw_remark_remove(h, line_id, line.spans.last?.try(&.text) || "", left, width, y)
-            end
-            if undo = ranges.find { |c| c.undo && c.first == k }
-              draw_remark_undo(undo, line_id, left, y)
-            end
-            # The add row is the last row unless an editor took its place.
-            if k == lines.size - 1 && !@remark_card_editor.has_key?(line_id)
-              add = {left, y - 2, width, ROW_HEIGHT}
-              record_region("body.remark_add", left, y - 2, width, ROW_HEIGHT)
-            end
+          shown = ->(k : Int32) { first_v + k >= @body_scroll.offset && first_v + k < @body_scroll.offset + body_visible_rows }
+          draw_open_card(line_id, lines, row, row_y, shown, @remark_card_editor[line_id]?, true)
+        end
+      end
+
+      # One open card, in either view: its rows, the remark under the
+      # pointer tinted with "remove" on its time row (R1, R2), each undo
+      # row's "undo" (R4), the add row's target, and the editor in its box.
+      # `row_y` is the y of the card's row `k` (the text row the body loops
+      # use) and `shown` whether that row is on screen. The source editor
+      # draws every row here (`all`); the reading view's producer already
+      # laid the rows out and `#draw_structured` drew them, so only a
+      # hovered remark's rows are drawn again, tinted.
+      private def draw_open_card(line_id : String, lines : Array(StyledLine), row : Int32,
+                                 row_y : Proc(Int32, Int32), shown : Proc(Int32, Bool),
+                                 editor : {Int32, Int32}?, all : Bool) : Nil
+        left = body_text_x + STRUCT_INDENT_PX
+        width = remark_card_width
+        add = nil.as({Int32, Int32, Int32, Int32}?)
+        hovered = hovered_card_remark(line_id, left, width, row_y)
+        ranges = @card_remarks[line_id]? || [] of CardRemark
+        lines.each_with_index do |line, k|
+          next unless shown.call(k)
+          y = row_y.call(k)
+          in_hover = hovered && k >= hovered.first && k < hovered.first + hovered.rows
+          if in_hover
+            draw_card_line(tinted_card_line(line), y)
+          elsif all
+            draw_card_line(line, y)
           end
-          top = rows.y_of(first_v, @body_scroll.offset, body_text_top) - 2
-          record_region("body.remark_card", left, top, width, lines.size * ROW_HEIGHT)
-          remarks = (@body_remarks[line_id]? || 0)
-          @drawn_remark_cards << DrawnRemarkCard.new(line_id, row, remarks, left, top, width,
-            lines.size * ROW_HEIGHT, add)
-          if editor = @remark_card_editor[line_id]?
-            start, n = editor
-            box = {left + EMBED_TEXT_X, top + start * ROW_HEIGHT, remark_editor_box_width, n * ROW_HEIGHT}
-            @remark_editor_rects[line_id] = box
-            draw_remark_editor(*box)
+          if (h = hovered) && k == h.time_row
+            draw_remark_remove(h, line_id, line.spans.last?.try(&.text) || "", left, width, y)
+          end
+          if undo = ranges.find { |c| c.undo && c.first == k }
+            draw_remark_undo(undo, line_id, left, y)
+          end
+          # The add row is the last row unless an editor took its place.
+          if k == lines.size - 1 && editor.nil?
+            add = {left, y - 2, width, ROW_HEIGHT}
+            record_region("body.remark_add", left, y - 2, width, ROW_HEIGHT)
           end
         end
+        top = row_y.call(0) - 2
+        record_region("body.remark_card", left, top, width, lines.size * ROW_HEIGHT)
+        remarks = (@body_remarks[line_id]? || 0)
+        @drawn_remark_cards << DrawnRemarkCard.new(line_id, row, remarks, left, top, width,
+          lines.size * ROW_HEIGHT, add)
+        return unless editor
+        start, n = editor
+        box = {left + EMBED_TEXT_X, top + start * ROW_HEIGHT, remark_editor_box_width, n * ROW_HEIGHT}
+        @remark_editor_rects[line_id] = box
+        draw_remark_editor(*box)
       end
 
       # **The seam with lane-ann2d**: the remark editor's box (x, y, w, h,

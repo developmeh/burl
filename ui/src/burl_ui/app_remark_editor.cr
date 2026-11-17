@@ -67,9 +67,18 @@ module Burl
       # Why the last [add] wrote nothing, while the editor still holds
       # the text.
       @remark_notice : String? = nil
+      # Whether the open editor was opened from the reading view, where the
+      # note stays while the remark is typed (SLICE NAVREMARKS, frame NR4):
+      # leaving it goes back to `Tree`, and `#editing_body?` is false
+      # meanwhile, so nothing reaches the body's buffer.
+      @remark_reading = false
 
       def remark_editing? : Bool
         @mode == Mode::EditRemark
+      end
+
+      def remark_reading? : Bool
+        @remark_reading
       end
 
       def remark_editing_line : String?
@@ -128,11 +137,17 @@ module Burl
       # --- the transitions ------------------------------------------------
 
       # Opens (or refocuses) the editor under `line_id`, with that line's
-      # session draft if it has one. Only from the body's edit view: the
-      # card's `+ add remark` and the gutter's `+` both live there.
+      # session draft if it has one. From the body's edit view (the card's
+      # `+ add remark`, the gutter's `+`) or from a markdown note's reading
+      # view (its card's `+ add remark`), and it returns to the view it was
+      # opened from.
       def begin_remark!(line_id : String) : Nil
         return unless @body_note_id
-        return unless @mode == Mode::EditBody || @mode == Mode::EditRemark
+        return unless @mode == Mode::EditBody || @mode == Mode::EditRemark ||
+                      (@mode == Mode::Tree && reading_remarks_shown?)
+        # Asked before `#park_remark!`, which closes the previous editor and
+        # clears the flag with it.
+        reading = @mode == Mode::Tree || (@mode == Mode::EditRemark && @remark_reading)
         if @remark_line != line_id
           park_remark!
           @remark_editor = RaylibWidgets::TextEditor.new(@remark_drafts[line_id]? || "")
@@ -142,6 +157,7 @@ module Burl
           @remark_top = 0
           @remark_notice = nil
         end
+        @remark_reading = reading
         enter_remark_mode!
       end
 
@@ -360,6 +376,7 @@ module Burl
         @remark_top = 0
         @remark_notice = nil
         leave_remark_mode!
+        @remark_reading = false
       end
 
       # `remote-delete:row` -- a second writer deletes line `row` of the
@@ -492,10 +509,11 @@ module Burl
           true
         in PressRoute::RemarkPress::Outside
           # Focus back, and then the press does what it would have done
-          # in the body (the guidance box's G2 shape): the body's own
-          # frame reads the same press.
+          # in the view the editor was opened from (the guidance box's G2
+          # shape): the source editor's frame, or the reading view's click.
+          reading = @remark_reading
           blur_remark!
-          update_edit_body
+          reading ? handle_click(mx, my) : update_edit_body
           true
         end
       end

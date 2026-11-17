@@ -1,0 +1,13 @@
+# SLICE NAVREMARKS, frame NR6a (REVIEW 1340 item 3): line 5 shares its
+# row with line 6, which the reading view joins into one paragraph. Its
+# triangle is on that row and points down; only line 5's own words take
+# the band (x 416-853), and the card opens after the whole paragraph, at
+# y 184, never inside it.
+mode Tree
+remark_cards 1
+remark_card 5 1 4
+region body.remark_card 432 184 608 88
+region body.remark_line 416 140 438 22
+region body.remark_triangle 409 58 6 11
+region body.remark_triangle 409 102 6 11
+region body.remark_triangle 405 148 11 6

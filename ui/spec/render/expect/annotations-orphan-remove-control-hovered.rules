@@ -3,7 +3,9 @@
 # footer names the act.
 mode Tree
 remark_cards 0
-remarks_marked 0
+# The reading view draws a triangle on each remarked line, 0 and 2
+# (SLICE NAVREMARKS, REVIEW 1340 item 1); the orphan has no line.
+remarks_marked 2
 remarked_lines 2
 annotations 3
 annotation 0 | mine at the desk a line that so.. 3

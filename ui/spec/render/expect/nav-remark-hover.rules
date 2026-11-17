@@ -1,0 +1,12 @@
+# SLICE NAVREMARKS, frame NR2: the pointer on line 1's triangle. The line
+# is tinted in the card band across the row (it is alone on it), and the
+# count of its remarks sits muted at the right, as the source editor's
+# hover does (frame C1).
+mode Tree
+remarks_marked 3
+remark_count 3
+region body.line_hover 414 52 626 22
+region body.remark_count 987 56 49 12
+region body.remark_triangle 409 58 6 11
+region body.remark_triangle 409 102 6 11
+region body.remark_triangle 409 146 6 11

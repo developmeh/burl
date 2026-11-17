@@ -1,0 +1,12 @@
+# SLICE NAVREMARKS, frame NR7: the changes view on, with a remark on the
+# changed line ("Write the changelog from the merge bodies", view row 4,
+# y 118). Its 3px green bar keeps the gutter's left half (x 400-402) and
+# the triangle its right half (x 409-414); neither moves for the other.
+# The struck removed rows hold no line of the note and get no triangle.
+mode Tree
+remarks_marked 1
+region body.remark_triangle 409 124 6 11
+region body.seen_change 400 52 640 22
+region body.seen_change 400 96 640 22
+region body.seen_change 400 118 640 22
+region body.seen_change 400 140 640 22

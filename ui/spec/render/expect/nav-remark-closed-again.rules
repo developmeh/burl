@@ -1,0 +1,8 @@
+# SLICE NAVREMARKS: a second click on line 1's triangle closes its card.
+# The frame is nav-remark-collapsed's (NR1).
+mode Tree
+remarks_marked 3
+remark_cards 0
+region body.remark_triangle 409 58 6 11
+region body.remark_triangle 409 102 6 11
+region body.remark_triangle 409 146 6 11

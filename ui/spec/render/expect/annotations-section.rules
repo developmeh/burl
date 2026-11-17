@@ -9,7 +9,8 @@ annotation 1 | third line remarked 1
 annotation 2 | (line deleted) a fourth line that.. [x]
 # Under LINKS OUT's (none) at y 228, one section gap down.
 region context.annotations 1060 250 220 88
-# No [expand all] in nav mode: no card is drawn there until slice 4.
-annotations_toggle none
+# [expand all] is drawn in the reading view too, which draws cards since
+# SLICE NAVREMARKS (REVIEW 1340).
+annotations_toggle [expand all]
 # The remark is retired, not deleted, and is not a remarked line.
 remarked_lines 2

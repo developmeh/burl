@@ -4809,7 +4809,14 @@ module Burl
           # work today and would stop working the day something else
           # wants the column, which is precisely how the two below came
           # to need the paragraph above.
-          if block = body_mark_at(px, py)
+          if reading_remark_press!(px, py)
+            # SLICE NAVREMARKS: a markdown note's reading view answers a
+            # press on a remark triangle or an open card here, and the note
+            # stays in the reading view (app_reading_remarks.cr). First, for
+            # #338's reason below: the gutter can mean nothing else, and a
+            # press on a card left to fall through would enter the editor.
+            nil
+          elsif block = body_mark_at(px, py)
             open_line_conflict!(block)
           elsif trigger_body_action_at?(px, py) || follow_body_link_at?(px, py)
             # Answered: a link followed or a box ticked.
