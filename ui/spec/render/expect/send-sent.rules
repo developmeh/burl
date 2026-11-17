@@ -1,0 +1,10 @@
+# Item 3, ruled (a): the host merged it at once, and the panel shows the
+# line `burl-backend send` prints (`Client::Sent#line`).
+mode Serve
+send_stage ask
+send_buttons Start|Pull|Send
+send_error none
+# The byte count is the seed notebook's size on disk, read off the first
+# render (2026-11-16).
+send_note sent 419988 bytes; the host merged it (import 7c1e), 2 conflict(s) queued there for its owner
+send_lines 2

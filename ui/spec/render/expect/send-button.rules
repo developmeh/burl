@@ -1,0 +1,13 @@
+# Plan 412 F3-P2, frame send-button (REVIEW note 1317, Revision 1): the
+# panel titled "Serve, pull or send", with Start, Pull and Send in a row
+# of 120, 110 and 170 px, and nothing of Send's drawn under the fields.
+mode Serve
+send_title Serve, pull or send
+send_stage ask
+send_buttons Start|Pull|Send
+send_lines 0
+send_error none
+send_note none
+region_count panel.serve.send_line 0
+disc_address
+disc_rows 3

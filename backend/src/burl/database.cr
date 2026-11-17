@@ -2714,6 +2714,17 @@ module Burl
       rows
     end
 
+    # The copy id this database carries as a fork, or nil when it is not
+    # one. The machine it was forked from pins the same id as
+    # `fork:<copy_id>`, which is how the Serve panel's Send recognises
+    # that machine (plan 412 F3-P2). A whole-notebook copy also has an
+    # `is_copy = 1` row, so a fork is told apart by `fork_of`, the setting
+    # only `Fork.write!` sets.
+    def fork_copy_id : String?
+      return nil unless FileSettings.new(@db, merkle).get("fork_of")
+      @db.query_one?("SELECT copy_id FROM published_copies WHERE is_copy = 1 LIMIT 1", as: String)
+    end
+
     # Forget a published copy: drop its fork pin and its row. Returns
     # false if this database never published that copy.
     #

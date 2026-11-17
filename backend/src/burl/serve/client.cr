@@ -7,6 +7,7 @@ require "crypto/subtle"
 require "uri"
 require "./host_key"
 require "./known_hosts"
+require "./client_send"
 
 module Burl
   module Serve
@@ -40,10 +41,16 @@ module Burl
       # `status` is the HTTP status when the refusal was one, so a caller
       # can tell "your link was already used" (401 on a bearer) from the
       # host's other sentences without parsing them (#520).
+      #
+      # `detail` is the host's sentence alone, without "the host answered
+      # N:", so a surface can put it after a name of its own: the Serve
+      # panel's "<host> refused it: <sentence>" (plan 412 F3-P2). Nil on a
+      # refusal this side wrote.
       class Refused < Error
         getter status : Int32?
+        getter detail : String?
 
-        def initialize(message : String, @status : Int32? = nil)
+        def initialize(message : String, @status : Int32? = nil, @detail : String? = nil)
           super(message)
         end
       end
@@ -80,17 +87,6 @@ module Burl
       # The whole file went, and the connection closed before an answer.
       # The host may have merged it (`#send`).
       class Dropped < Error; end
-
-      # What the host answered a `#send` with: `POST /receive`'s JSON,
-      # field for field. There is no count of applied changes, because
-      # the host's answer has none (`Host#serve_receive`).
-      record Sent,
-        bytes : Int64,
-        nothing_to_do : Bool,
-        detail : String?,
-        import_id : String?,
-        conflict_count : Int32,
-        reorders_declined : Int32
 
       # A host as this client knows it: the key it handed over and the
       # fingerprint derived from that key. **Derived here, never taken
@@ -228,7 +224,15 @@ module Burl
       #   the file was sent, never that it was received. A drain that
       #   committed and then lost its answer looks exactly like this, so
       #   it must never say "nothing was sent".
-      def self.send(base_url : String, code : Credential, file : String) : Sent
+      #
+      # `progress`, when given, is called with `{bytes read off the file
+      # so far, its size}` once per buffer the request copies to the
+      # socket. A read is counted before the kernel takes it, so the last
+      # call can come a buffer ahead of the wire; the panel's
+      # "sending n of total" accepts that, and nothing reads it as
+      # "received" (plan 412 F3-P2).
+      def self.send(base_url : String, code : Credential, file : String,
+                    progress : Proc(Int64, Int64, Nil)? = nil) : Sent
         size = File.size(file)
         uri = URI.parse(base_url)
         # Two spellings of one host. `hostname` is what a socket connects
@@ -251,7 +255,8 @@ module Burl
         end
         response = begin
           whole = begin
-            File.open(file, "rb") do |body|
+            File.open(file, "rb") do |file_io|
+              body = progress ? CountingReader.new(file_io, size, progress) : file_io
               HTTP::Request.new("POST", Host::RECEIVE_ROUTE, headers, body).to_io(socket)
             end
             socket.flush
@@ -936,7 +941,7 @@ module Burl
       # the host knows.
       private def self.refused(status_code : Int32, description : String?, detail : String) : Refused
         said = detail.empty? ? (description || "") : detail
-        Refused.new("the host answered #{status_code}: #{said}", status_code)
+        Refused.new("the host answered #{status_code}: #{said}", status_code, said)
       end
     end
   end

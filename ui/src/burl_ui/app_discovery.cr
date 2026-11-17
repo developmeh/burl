@@ -249,7 +249,8 @@ module Burl
       # and the keyboard moves to the code (Paul's ruling on D1a Q2,
       # 2026-10-16). The code is left as it is: it is read off the other
       # machine, and only the person knows whether it is still current.
-      # Nothing happens while a fetch is running (frame 07).
+      # Nothing happens while a fetch or a send is running (frame 07,
+      # send-sending).
       #
       # By index for the `disc-click:<row>` script step, which has no drawn
       # frame to hit-test; a pointer's click goes through `#disc_click_at?`.
@@ -260,7 +261,7 @@ module Burl
       end
 
       private def disc_choose_url!(url : String) : Nil
-        return if @pull_stage == "fetching"
+        return if transfer_running?
         fill_pull_address!(url)
         pull_focus_code!
       end
@@ -294,7 +295,7 @@ module Burl
       # host's goodbye removes its row), and every later index then names
       # a different host from the one under the pointer.
       def disc_click_at?(px : Int32, py : Int32) : Bool
-        return false if @pull_stage == "fetching"
+        return false if transfer_running?
         hit = @disc_row_rects.find { |r| px >= r[0] && px < r[0] + r[2] && py >= r[1] && py < r[1] + r[3] }
         return false unless hit
         disc_choose_url!(hit[4])
@@ -302,10 +303,10 @@ module Burl
       end
 
       # The row under the pointer, or the pinned one, or none when a script
-      # pinned that. No row is hot while a fetch runs, because none takes a
-      # click.
+      # pinned that. No row is hot while a fetch or a send runs, because
+      # none takes a click.
       private def disc_hover_index(rects : Array(Tuple(Int32, Int32, Int32, Int32, String))) : Int32?
-        return nil if @pull_stage == "fetching"
+        return nil if transfer_running?
         if pin = @disc_hover_pin
           return pin
         end
@@ -559,15 +560,19 @@ module Burl
       private def draw_disc_row(r : Burl::Discovery::Listing::Row, left : Int32, y : Int32,
                                 text_w : Int32, snap : Burl::Discovery::Listing::Snapshot,
                                 hovered : Bool) : Nil
-        fetching = @pull_stage == "fetching"
+        fetching = transfer_running?
         target = @pull_url_field.text.strip == r.base_url
-        pulling = fetching && target
+        # The row being pulled from or sent to: "pulling" or "sending", the
+        # word that is both its look and its one tag (frame 07,
+        # send-sending).
+        moving = (fetching && target) ? (@send_stage == "sending" ? "sending" : "pulling") : nil
+        pulling = !moving.nil?
         quiet = !r.answering?
-        # Every row but the one being pulled is greyed during a fetch, as
-        # it takes no clicks (frame 07).
+        # Every row but that one is greyed during a transfer, as it takes
+        # no clicks.
         dim = quiet || (fetching && !pulling)
-        look = if pulling
-                 "pulling"
+        look = if moving
+                 moving
                elsif target
                  "selected"
                elsif dim
@@ -578,15 +583,15 @@ module Burl
                  "plain"
                end
         bg = case look
-             when "pulling", "selected" then DISC_SELECTED
-             when "hover"               then DISC_HOVER
-             else                            RENAME_FIELD_BG
+             when "pulling", "sending", "selected" then DISC_SELECTED
+             when "hover"                          then DISC_HOVER
+             else                                       RENAME_FIELD_BG
              end
         Raylib.draw_rectangle(left + 1, y, text_w - 2, DISC_ROW_H - 1, bg)
         Raylib.draw_rectangle(left + 1, y + DISC_ROW_H - 1, text_w - 2, 1, DISC_RULE)
         record_disc_rect("panel.serve.disc.row", left + 1, y, text_w - 2, DISC_ROW_H - 1)
 
-        tags = disc_tags(r, pulling, quiet)
+        tags = disc_tags(r, moving, quiet)
         right = left + text_w - 10
         drawn_tags = tags.map do |label, fg, bg_tag|
           tw = measure_text(label, DISC_TAG_FONT_SIZE) + 12
@@ -606,14 +611,15 @@ module Burl
         name_w = right - 4 - (left + 10)
         name = Footer.truncate(name, name_w) { |s| measure_text(s, MENU_FONT_SIZE) }
         draw_text(name, left + 10, y + 5, MENU_FONT_SIZE, dim ? DISC_DIM : Chrome.ink)
-        detail = Footer.truncate(disc_detail(r, pulling, snap), text_w - 20) { |s|
+        detail = Footer.truncate(disc_detail(r, moving, snap), text_w - 20) { |s|
           measure_text(s, DISC_DETAIL_FONT_SIZE)
         }
         draw_text(detail, left + 10, y + 24, DISC_DETAIL_FONT_SIZE, dim ? DISC_DIM : Palette.muted)
 
-        if pulling && (total = @pull_total) && total > 0
+        have, total = moving == "sending" ? send_progress : {@pull_bytes, @pull_total}
+        if pulling && total && total > 0
           Raylib.draw_rectangle(left + 1, y + DISC_ROW_H - 4, text_w - 2, 3, DISC_BAR_BG)
-          fill = ((text_w - 2) * (@pull_bytes / total).clamp(0.0, 1.0)).round.to_i
+          fill = ((text_w - 2) * (have / total).clamp(0.0, 1.0)).round.to_i
           if fill > 0
             Raylib.draw_rectangle(left + 1, y + DISC_ROW_H - 4, fill, 3, DISC_BAR)
             record_disc_rect("panel.serve.disc.bar", left + 1, y + DISC_ROW_H - 4, fill, 3)
@@ -623,12 +629,12 @@ module Burl
       end
 
       # Right to left: what matters most sits at the right edge. A quiet
-      # row and the row being pulled carry one tag that replaces the rest
-      # (frames 06 and 07); every other row says it is unverified and
-      # where it was found.
-      private def disc_tags(r : Burl::Discovery::Listing::Row, pulling : Bool,
+      # row and the row being pulled from or sent to carry one tag that
+      # replaces the rest (frames 06 and 07, send-sending); every other row
+      # says it is unverified and where it was found.
+      private def disc_tags(r : Burl::Discovery::Listing::Row, moving : String?,
                             quiet : Bool) : Array(Tuple(String, Raylib::Color, Raylib::Color))
-        return [{"pulling", DISC_PULLING, DISC_HOVER}] if pulling
+        return [{moving, DISC_PULLING, DISC_HOVER}] if moving
         return [{"not answering", Palette.muted, DISC_GREY_BG}] if quiet
         tags = [{"unverified", DISC_AMBER, DISC_AMBER_BG}]
         tags << {"recent host", Palette.muted, DISC_GREY_BG} if r.sources.recent?
@@ -637,11 +643,13 @@ module Burl
       end
 
       # The second line: the address a click fills, then whichever of the
-      # pull's progress, the last answer or the name's age applies.
-      private def disc_detail(r : Burl::Discovery::Listing::Row, pulling : Bool,
+      # transfer's progress, the last answer or the name's age applies.
+      private def disc_detail(r : Burl::Discovery::Listing::Row, moving : String?,
                               snap : Burl::Discovery::Listing::Snapshot) : String
         base = "#{r.address}:#{r.port}"
-        if pulling
+        if moving == "sending"
+          "#{base} · #{send_row_detail}"
+        elsif moving
           have = Footer.human_size(@pull_bytes)
           got = (total = @pull_total) ? "#{have} of #{Footer.human_size(total)}" : have
           "#{base} · pulling: #{got}"

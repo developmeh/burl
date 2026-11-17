@@ -1,6 +1,7 @@
 require "raylib-cr/raygui"
 require "./app"
 require "./footer"
+require "./app_send"
 # The deliberate reversal of ADR-0034 §6, done the way that section's own
 # comment asked for: "a clear require, not something buried" (#394).
 #
@@ -273,10 +274,10 @@ module Burl
       # A typed character, into whichever field has the keyboard: the
       # keyboard's path from `#update_serve` and a script's `type:`, one
       # method, so a scenario types through the path a person does.
-      # Nothing goes in while a fetch is running, `#update_serve`'s own
-      # gate.
+      # Nothing goes in while a fetch or a send is running,
+      # `#update_serve`'s own gate.
       def serve_type_char(ch : Char) : Nil
-        return if @pull_stage == "fetching"
+        return if transfer_running?
         focused_field.try(&.insert_char(ch))
       end
 
@@ -404,18 +405,22 @@ module Burl
         # the transfer finished should open the preview on this frame
         # rather than the next, and once it has, `Mode::Serve` is gone
         # and nothing below should still be reading this panel's input.
+        # Only here, unlike Send's handoff (`App#update`): this one opens
+        # the merge preview, which must not open over another mode. A fetch
+        # that ends with the panel closed waits, holding Send greyed, until
+        # Serve is opened again.
         return if pull_handoff?
 
         # The address and code fields have the keyboard whenever the
-        # panel is open and not mid-fetch. Tab moves between them; the
+        # panel is open and no transfer runs. Tab moves between them; the
         # rest is `app_text_field.cr`'s router, on every other
         # field-bearing mode's shape.
-        # Editable in every stage but `fetching`, for
+        # Editable in every stage but a transfer, for
         # `#draw_pull_section`'s reason: a person holding an error about
-        # an address must be able to change the address. Only a transfer
-        # in flight locks the fields, and only because its values are
-        # already captured.
-        unless @pull_stage == "fetching"
+        # an address must be able to change the address. Only a fetch or
+        # a send in flight locks the fields, and only because its values
+        # are already captured.
+        unless transfer_running?
           if @accel_down.call
             # Ctrl+A/C/X/V, and **Ctrl+V is the point** (Paul: "I want to
             # be able to paste in the code"). An address and a six-digit
@@ -445,15 +450,18 @@ module Burl
           # Leaving it on screen beside a field somebody has since
           # retyped would be the panel describing a host it is no longer
           # pointed at, which is the same species of lie as a button
-          # whose label does not match its state.
+          # whose label does not match its state. Another notebook opened
+          # since retires it too: the answer was about the one checked.
           if @pull_stage == "related" &&
              (@pull_url_field.text != @pull_checked_url ||
-             @pull_code_field.text != @pull_checked_code)
+             @pull_code_field.text != @pull_checked_code ||
+             @db.path != @pull_checked_db)
             @pull_stage = "ask"
             @pull_base = nil
             @pull_shared = 0
             @pull_destination = nil
           end
+          retire_send_check_if_edited!
         end
 
         # The pointer says what a click would do, before the click --
@@ -583,12 +591,12 @@ module Burl
         draw_thin_outline(x, y, w, h, serve_border_color)
         record_thin_outline("panel.serve.border", x, y, w, h)
 
-        # The panel does both directions since #434, so the title says
-        # both. Paul's own framing was "it either starts or pulls from an
-        # address", and the title borrows his verbs rather than inventing
-        # a noun for the pair.
-        title = "Serve or pull"
+        # The title names the panel's three verbs, in Paul's words: "it
+        # either starts or pulls from an address" (#434), and Send beside
+        # Pull (REVIEW note 1317, item 1 and Revision 1).
+        title = "Serve, pull or send"
         draw_text(title, x + SERVE_PANEL_PAD, y + 5, MENU_FONT_SIZE, Palette.text)
+        @serve_title_drawn = title
         draw_hrule(x + 1, y + SERVE_TITLE_H, w - 2, serve_border_color)
 
         Raygui.set_style(Raygui::Control::Default.value,
@@ -609,16 +617,17 @@ module Burl
         # title and the buttons do not move.
         draw_serve_band(x, y, w, text_w)
 
-        # **Both buttons, always, side by side** -- Paul's own words are
+        # **Every button, always, side by side** -- Paul's own words are
         # "when I serve that modal provides a start or pull button", and
-        # neither may hide the other. One button whose label changed with
-        # whether the address field had text would be #403's shape: a
-        # control that lies about which state you are in, which cost a
-        # golden re-record this afternoon.
+        # Send sits beside Pull (REVIEW note 1317, item 1). None may hide
+        # another. One button whose label changed with whether the address
+        # field had text would be #403's shape: a control that lies about
+        # which state you are in.
         #
         # Serving and pulling at once is a real state rather than an
-        # error -- the host is a `spawn`ed fiber and a fetch is another
-        # -- so nothing here disables one because the other is running.
+        # error -- the host is a `spawn`ed fiber and a fetch is another --
+        # so a fetch disables nothing but Send. A send greys Start and
+        # Pull, as send-sending draws it.
         draw_serve_buttons(x, y, h, text_w)
       end
 
@@ -714,19 +723,48 @@ module Burl
         @serve_scroll = want.clamp(0, {@serve_scroll_total - band_h, 0}.max)
       end
 
+      # The labels as drawn this frame, `!` marking a greyed button and `~`
+      # a label standing where a button was, for the manifest's `send` key.
+      @serve_buttons_drawn = [] of String
+      # The panel's title as drawn this frame, for the same key.
+      @serve_title_drawn : String = ""
+
+      # Raygui's button, greyed when `enabled` is false. A greyed button
+      # takes no click, so its action is never called.
+      private def serve_button(rect : Raylib::Rectangle, label : String, action : String,
+                               enabled : Bool = true) : Nil
+        @serve_buttons_drawn << (enabled ? label : "!#{label}")
+        Raygui.set_state(Raygui::State::Disabled.value) unless enabled
+        clicked = Raygui.button(rect, label) != 0
+        Raygui.set_state(Raygui::State::Normal.value) unless enabled
+        @actions[action].call if clicked && enabled
+      end
+
+      private def serve_button_label(rect : Raylib::Rectangle, label : String) : Nil
+        @serve_buttons_drawn << "~#{label}"
+        Raygui.label(rect, label)
+      end
+
       private def draw_serve_buttons(x : Int32, y : Int32, h : Int32, text_w : Int32) : Nil
+        @serve_buttons_drawn = [] of String
         button_y = y + h - SERVE_PANEL_PAD - SERVE_BUTTON_H
-        half = (text_w - SERVE_PANEL_PAD) // 2
-        serve_btn = Raylib::Rectangle.new(
-          x: (x + SERVE_PANEL_PAD).to_f32, y: button_y.to_f32,
-          width: half.to_f32, height: SERVE_BUTTON_H.to_f32)
-        pull_btn = Raylib::Rectangle.new(
-          x: (x + SERVE_PANEL_PAD + half + SERVE_PANEL_PAD).to_f32, y: button_y.to_f32,
-          width: half.to_f32, height: SERVE_BUTTON_H.to_f32)
+        # send-button's 120, 110 and 170 of the 400px the row has between
+        # its gaps at full width, scaled when the panel narrows.
+        room = text_w - 2 * SERVE_PANEL_PAD
+        widths = {room * 120 // 400, room * 110 // 400}
+        widths = {widths[0], widths[1], room - widths[0] - widths[1]}
+        left = x + SERVE_PANEL_PAD
+        serve_btn, pull_btn, send_btn = widths.map do |w|
+          rect = Raylib::Rectangle.new(x: left.to_f32, y: button_y.to_f32,
+            width: w.to_f32, height: SERVE_BUTTON_H.to_f32)
+          left += w + SERVE_PANEL_PAD
+          rect
+        end
+        sending = @send_stage == "sending"
         if @serve_host
-          @actions["serve-stop"].call if Raygui.button(serve_btn, "Stop") != 0
+          serve_button(serve_btn, "Stop", "serve-stop", !sending)
         else
-          @actions["serve-start"].call if Raygui.button(serve_btn, "Start") != 0
+          serve_button(serve_btn, "Start", "serve-start", !sending)
         end
         # The Pull button's *label* follows the stage rather than its
         # meaning: "Pull" asks the host what a merge would use before a
@@ -737,11 +775,20 @@ module Burl
         # actions sharing a control.
         case @pull_stage
         when "fetching"
-          Raygui.label(pull_btn, "fetching...")
+          serve_button_label(pull_btn, "fetching...")
         when "related"
-          @actions["pull-fetch"].call if Raygui.button(pull_btn, "Fetch") != 0
+          serve_button(pull_btn, "Fetch", "pull-fetch", !sending)
         else
-          @actions["pull-check"].call if Raygui.button(pull_btn, "Pull") != 0
+          serve_button(pull_btn, "Pull", "pull-check", !sending)
+        end
+        # Send's labels follow Pull's: Send asks `/roots`, Send now is the
+        # upload that answer authorises (REVIEW note 1317, Revision 1).
+        if sending
+          serve_button_label(send_btn, "sending...")
+        elsif @send_stage == "related"
+          serve_button(send_btn, "Send now", "send-now", @pull_stage != "fetching")
+        else
+          serve_button(send_btn, "Send", "send-check", @pull_stage != "fetching")
         end
       end
 
@@ -775,7 +822,10 @@ module Burl
             row += PULL_LINE_H
           end
         end
-        row
+        # Send's lines in the same place, under the fields they read. A
+        # check of either gesture clears the other's, so the two never
+        # stack (`app_send.cr`).
+        draw_send_section(left, row, text_w)
       end
 
       # The not-yet-serving half of the panel: what pressing "Start"

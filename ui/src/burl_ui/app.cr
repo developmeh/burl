@@ -5362,6 +5362,9 @@ module Burl
         # (`app_replaced.cr`).
         notice_replaced_on_disk!
         tend_discovery!
+        # A send that finished says so whether or not the Serve panel is
+        # open, and stops holding Pull locked (`app_send.cr`).
+        send_handoff!
         # The next SVG raster the last draw asked for, off the frame
         # (app_svg_jobs.cr). One is in flight at a time.
         pump_svgs!

@@ -1,0 +1,7 @@
+# As built (note 1321, Q6): one transfer at a time. A pull in flight
+# leaves Start alone, shows "fetching..." where Pull was, and greys Send.
+mode Serve
+send_stage ask
+send_buttons Start|~fetching...|!Send
+send_lines 0
+disc_row 0 look pulling

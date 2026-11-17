@@ -900,6 +900,9 @@ class Manifest
   # The Serve panel's list of burls on this network as drawn (plan 411,
   # D1-2), or nil when no list was drawn. Read whole by the `disc_*` rules.
   getter discovery : JSON::Any? = nil
+  # The Serve panel's Send as drawn (plan 412 F3-P2), or nil when the
+  # panel was not drawn. Read whole by the `send_*` rules.
+  getter send : JSON::Any? = nil
 
   def initialize(path : String)
     j = JSON.parse(File.read(path))
@@ -1218,6 +1221,7 @@ class Manifest
       @serve_focus = {focus["field_y"].as_i?, focus["field_h"].as_i, focus["band_top"].as_i, focus["band_h"].as_i}
     end
     @discovery = j["discovery"]?
+    @send = j["send"]?
     @rename_text = j["rename_text"]?.try(&.as_s) || ""
     @rename_select_all = j["rename_select_all"]?.try(&.as_bool) || false
     text_field = j["text_field"]?
@@ -3734,6 +3738,8 @@ class Rules
       when "disc_state", "disc_header", "disc_look_again", "disc_reason", "disc_detail", "disc_address",
            "disc_looking", "disc_rows", "disc_row"
         disc_expectation(parts, line)
+      when "send_title", "send_stage", "send_error", "send_note", "send_buttons", "send_lines", "send_line"
+        send_expectation(parts, line)
       when "body_drawn"
         # What the read-only structural view actually laid out, one
         # laid-out line per `\n`, on `body_text`'s conventions exactly
@@ -5433,6 +5439,40 @@ class Rules
       key = parts[0].lchop("disc_")
       got = text.call(disc[key]?)
       got = "" if key == "header" && got == "none"
+      check "#{parts[0]}: expected #{rest.inspect}, got #{got.inspect}" { got == rest }
+    end
+  end
+
+  # The `send_*` rules, against the Serve panel's Send as drawn (plan 412
+  # F3-P2). Texts are the rest of the line, exact; `none` is nothing:
+  #
+  #   send_title <the panel's title>
+  #   send_stage <ask|related|sending>
+  #   send_error <the red refusal, whole>
+  #   send_note <the host's answer to a send that landed, whole>
+  #   send_buttons <label|label|label>   left to right; `!` greyed, `~` a label
+  #   send_lines <count>                 Send's wrapped lines under the fields
+  #   send_line <i> <text>
+  private def send_expectation(parts : Array(String), line : String) : Nil
+    send = @manifest.send
+    unless send
+      check "#{parts[0]}: expected the Serve panel, but none was drawn" { false }
+      return
+    end
+    rest = line.split(' ', 2)[1]? || ""
+    lines = send["lines"].as_a.map(&.as_s)
+    case parts[0]
+    when "send_buttons"
+      got = send["buttons"].as_a.map(&.as_s).join('|')
+      check "send_buttons: expected #{rest.inspect}, got #{got.inspect}" { got == rest }
+    when "send_lines"
+      check "send_lines: expected #{parts[1]}, got #{lines.size} (#{lines.inspect})" { lines.size == parts[1].to_i }
+    when "send_line"
+      want = line.split(' ', 3)[2]? || ""
+      got = lines[parts[1].to_i]? || "no line #{parts[1]}"
+      check "send_line #{parts[1]}: expected #{want.inspect}, got #{got.inspect}" { got == want }
+    else
+      got = send[parts[0].lchop("send_")]?.try(&.as_s?) || "none"
       check "#{parts[0]}: expected #{rest.inspect}, got #{got.inspect}" { got == rest }
     end
   end

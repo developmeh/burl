@@ -72,6 +72,7 @@ module Burl
       # "pull-pin-fetching:<bytes>:<total>" puts the pull into its
       # fetching stage at that count with no transfer behind it, which no
       # scenario could otherwise reach without a host (frame 07).
+      # "send-pin-<state>" does the same for Send's states (`#run_send_pin`).
       private def run_disc_step(step : String) : Bool
         if step.starts_with?("disc:")
           snap = DiscFixtures.snapshot(step[5..]) || raise "no discovery fixture #{step[5..].inspect}"
@@ -85,6 +86,8 @@ module Burl
         elsif step.starts_with?("pull-pin-fetching:")
           bytes, _, total = step[18..].partition(':')
           pin_pull_fetching!(bytes.to_i64, total.empty? ? nil : total.to_i64)
+        elsif step.starts_with?("send-pin-")
+          run_send_pin(step[9..])
         else
           return false
         end

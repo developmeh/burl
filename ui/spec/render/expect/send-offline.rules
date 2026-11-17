@@ -1,0 +1,11 @@
+# Item 4, ruled: nothing answered, nothing was sent, and the file route,
+# in `Client.unreachable_sentence`'s words, with the notebook's name.
+mode Serve
+send_stage ask
+send_buttons Start|Pull|Send
+send_note none
+# The sentence and the file name were read off the first render
+# (2026-11-16): the seed's notebook is scenario.burl.
+send_error No answer from http://192.168.1.40:7373: nothing was sent. The host may not be serving. To bring scenario.burl there without the network, copy it to that machine and use File > Import from a copy... there.
+send_lines 4
+send_line 3 copy... there.

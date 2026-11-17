@@ -17,11 +17,11 @@ Attachments missing from such a copy show as "absent" in the ATTACHMENTS section
 
 ## Hand a copy to another machine
 
-To open your notebook on a second computer, choose menu F10 > **Serve**, which opens the "Serve or pull" panel. **Start** shares a frozen copy of the open notebook. The panel shows an address, a fingerprint and a six-digit code that changes every 30 seconds. The other computer needs the address and the current code.
+To open your notebook on a second computer, choose menu F10 > **Serve**, which opens the "Serve, pull or send" panel. **Start** shares a frozen copy of the open notebook. The panel shows an address, a fingerprint and a six-digit code that changes every 30 seconds. The other computer needs the address and the current code.
 
 - By default only this computer can connect. Tick "Allow connections from other devices on this network (LAN)" to let others connect. Serving that way also announces the notebook's name on the network, as the next section describes.
 - Tick "Let a device with the code send changes back" to allow upload; otherwise the host is read-only.
-- A browser that opens the address gets a sign-in page asking for the code. After signing in it can download the notebook, hand it to its own burl with **Import into my burl** (burl asks before merging anything), or upload a copy back. Upload is refused unless sending changes back is ticked. From a terminal on the other computer, `burl-backend send` uploads a notebook the same way.
+- A browser that opens the address gets a sign-in page asking for the code. After signing in it can download the notebook, hand it to its own burl with **Import into my burl** (burl asks before merging anything), or upload a copy back. Upload is refused unless sending changes back is ticked. Another burl can send a notebook back from its own Serve panel, as [Send to a host](#send-to-a-host) describes.
 
 The fingerprint the panel shows belongs to this computer's serve key. burl creates the key the first time you serve and reuses it every time after. A computer that pulls from yours remembers the fingerprint, and refuses a later pull if it changes. The transfer is not encrypted, and anyone who sees the code can fetch the notebook. The command line equivalent is `burl-backend serve`.
 
@@ -47,7 +47,7 @@ In the same panel, type the host's address and code and click **Pull**, then **F
 
 ### The "On this network" list
 
-![The Serve or pull panel with nothing typed yet. Under the address and code fields, the On this network list reads "looked 3 s ago" beside a Look again button, and lists three rows: "burl on pauls-mbp (Qm9u)", "notes on nixos (ab12)" and "notes on nixos (c7E0)", each with its address and port 7373 below it and the tags LAN and unverified at the right.](img/serve-on-this-network.png)
+![The Serve, pull or send panel with nothing typed yet. Under the address and code fields, the On this network list reads "next look in 12 s" beside a Look again button, and lists three rows: "burl on pauls-mbp (Qm9u)", "notes on nixos (ab12)" and "notes on nixos (c7E0)", each with its address and port 7373 below it and the tags LAN and unverified at the right.](img/serve-on-this-network.png)
 
 **On this network** lists the burls announcing on your network. It also lists each host you have pulled from before, if the host answers when burl tries it. A row such as "notes on nixos (ab12)" gives the notebook's file name, the computer's name, and the first four characters of its serve key's fingerprint. The line under it is the address and port. The list asks the network over and over while it is open, and each round of asking is called a look.
 
@@ -57,7 +57,7 @@ The tags at the right say where a row came from, and whether it still answers:
 - **recent host**: you have pulled from it before. burl contacts each of these directly at its address, so it finds them even over a VPN, which announcements do not cross. Unless it is also heard on the LAN, its name is the one it had at your last pull, and the line under it says when, such as "name from last pull, 2 days ago". If you typed its address, the address is its name. A recent host that stops serving stays listed and turns **not answering**.
 - **not answering**: it did not answer the last two looks. This tag replaces the others.
 
-The other rows are also tagged **unverified**, except the one you are pulling from, which shows **pulling**. A row is unverified because any computer on the network can announce any name. In the picture, the two "notes on nixos" rows have different fingerprints, ab12 and c7E0, so they are two different computers. A row tells you only that a burl claims that name. The code is still what lets you pull, so read it off the other computer's screen or get it from the person whose notebook it is.
+The other rows are also tagged **unverified**, except the one you are pulling from or sending to, which shows **pulling** or **sending**. A row is unverified because any computer on the network can announce any name. In the picture, the two "notes on nixos" rows have different fingerprints, ab12 and c7E0, so they are two different computers. A row tells you only that a burl claims that name. The code is still what lets you pull, so read it off the other computer's screen or get it from the person whose notebook it is.
 
 Click a row and burl fills in its address and moves the cursor to the code field. Type the code, then click **Pull** and **Fetch** as usual. While a fetch runs, rows ignore clicks. burl hides any row that carries this computer's own serve key, so your own server is not listed.
 
@@ -72,6 +72,14 @@ When a look finds nothing, the list shows one of three reasons:
 Under each reason, the list says how many recent hosts it tried and that none answered, or, if you have never pulled, that there are none to try yet.
 
 burl keeps the hosts you have pulled from in a file called `recent_hosts`, in burl's settings folder (see [Settings and the command line](settings-and-command-line.md)). It is updated each time a pull finishes. Delete the file to forget them.
+
+## Send to a host
+
+To send the open notebook to a computer that is serving, use the same panel. Type the host's address and code, or pick the host from the list, and click **Send**. burl first asks the host what history the two notebooks share. Nothing is sent to a host that shares none. The panel then shows the host's fingerprint and what will be sent, and the button reads **Send now**. While the copy uploads, the panel counts what has gone, and Start and Pull wait.
+
+The host merges what arrives straight away. Changes that do not conflict land in its notebook. A line changed on both sides keeps the host's text and waits in the host's conflicts list, and the panel says how many are waiting. A fork is the usual thing to send home this way.
+
+The host must be serving with "Let a device with the code send changes back" ticked; otherwise it refuses, and the panel says what to tick on that computer. If nothing answers at the address, nothing is sent, and the panel names the route that needs no network: copy the file to that computer and use **Import from a copy...** there. Command line: `burl-backend send`.
 
 ## Fork one note
 
@@ -93,6 +101,8 @@ A copy is matched to your notebook by stable ids, and the merge needs a shared e
 - How do I make a smaller copy without attachments?
 - How do I share one note and its children, without the rest of the notebook?
 - How do I share a notebook with my other computer?
+- How do I send a fork home without carrying the file?
+- Why does Send say nothing was sent?
 - What is the six-digit code in the Serve panel?
 - How do I find a burl on my network without typing its address?
 - Why is every row in "On this network" marked unverified?
