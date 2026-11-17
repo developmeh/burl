@@ -1,0 +1,28 @@
+digraph unix {
+nodesep=0.486111;
+ranksep=0.833333;
+remincross=true;
+searchsize=500;
+sh0014 [shape=circle,label="",width=0.277778,height=0.277778,color="#00000E"];
+sh0015 [shape=rect,style=rounded,label="",width=0.694444,height=0.694444,color="#00000F"];
+sh0016 [shape=circle,label="",width=0.305556,height=0.305556,color="#000010"];
+sh0017 [shape=rect,style=rounded,label="",width=0.694444,height=0.694444,color="#000011"];
+sh0018 [shape=circle,label="",width=0.305556,height=0.305556,color="#000012"];
+subgraph cluster6p0 {label="";subgraph cluster6 {style=solid;color="#000006";labeljust="c";label=<<TABLE BGCOLOR="#000007" FIXEDSIZE="TRUE" WIDTH="7" HEIGHT="14"><TR><TD></TD></TR></TABLE>>;
+subgraph cluster6p1 {label="";
+sh0010 [shape=rect,style=rounded,label="",width=0.694444,height=0.694444,color="#00000A"];
+sh0011 [shape=circle,label="",width=0.277778,height=0.277778,color="#00000B"];
+sh0012 [shape=circle,label="",width=0.305556,height=0.305556,color="#00000C"];
+sh0013 [shape=circle,label="",width=0.305556,height=0.305556,color="#00000D"];
+
+}}}
+sh0014->sh0015[arrowtail=none,arrowhead=none,minlen=1,color="#000013"];
+sh0015->sh0016[arrowtail=none,arrowhead=none,minlen=1,color="#000017"];
+sh0016->sh0017[arrowtail=none,arrowhead=none,minlen=1,color="#00001B"];
+sh0015->sh0018[arrowtail=none,arrowhead=none,minlen=1,color="#00001F"];
+sh0011->sh0010[arrowtail=none,arrowhead=none,minlen=1,color="#000023"];
+sh0010->sh0012[arrowtail=none,arrowhead=none,minlen=1,color="#000027"];
+sh0012->sh0010[arrowtail=none,arrowhead=none,minlen=1,color="#00002B"];
+sh0017->sh0013[arrowtail=none,arrowhead=none,minlen=1,color="#00002F"];
+
+}

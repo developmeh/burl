@@ -1,0 +1,6 @@
+@startuml
+[*] --> A
+A --> B : a <= b
+B --> C : 1 < 2\nsecond line
+C --> D : x\nlonger second\nthird
+@enduml

@@ -1,0 +1,14 @@
+@startuml
+[*] --> A
+state S {
+  state X
+}
+A --> S
+S --> S : loop
+X --> Y
+state T {
+  state Z
+}
+Y --> T
+T --> T
+@enduml

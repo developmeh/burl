@@ -18,10 +18,13 @@ module PlantUML::Description
     # shape: `Rect` for every description entity; `Rounded` (a state) and
     # `Circle` (a state diagram's start and end), as `SvekNode` writes a
     # state diagram's (plan 1355; captured off 1.2026.8's stdin to dot).
+    # `Diamond` is a state diagram's `<<choice>>` (S6; w14's capture), read
+    # back by its polygon, as a rect is.
     enum Shape
       Rect
       Rounded
       Circle
+      Diamond
     end
 
     record Node, id : Int32, w : Float64, h : Float64, cluster : Int32? = nil, shape : Shape = Shape::Rect
@@ -123,6 +126,7 @@ module PlantUML::Description
               in .rect?    then "shape=rect"
               in .rounded? then "shape=rect,style=rounded"
               in .circle?  then "shape=circle"
+              in .diamond? then "shape=diamond"
               end
       io << "sh" << n.id.to_s.rjust(4, '0') << " [" << shape << ",label=\"\",width=" << inches(n.w) << ",height=" << inches(n.h)
       io << ",color=\"" << colour(n.id) << "\"];\n"
@@ -211,7 +215,7 @@ module PlantUML::Description
       nodes.each do |n|
         missing = "a node whose color id #{colour(n.id)} burl found nowhere in dot's SVG"
         pl.nodes[n.id] = case n.shape
-                         in .rect?
+                         in .rect?, .diamond?
                            tag = svg[/<polygon fill="none" stroke="#{colour(n.id)}" points="[^"]*"/i]? || raise Render::Refused.new(missing)
                            min_corner(points(tag[POINTS, 1]))
                          in .rounded?

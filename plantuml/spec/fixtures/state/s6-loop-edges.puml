@@ -1,0 +1,18 @@
+@startuml
+[*] --> A
+state H <<history>>
+state C <<choice>>
+state F <<fork>>
+A --> H
+H --> H
+H --> C
+C --> C
+C --> F
+F --> F
+state S {
+  state X
+  X --> Y
+}
+F --> X
+S x--> S : xs
+@enduml

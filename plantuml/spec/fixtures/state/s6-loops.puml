@@ -1,0 +1,12 @@
+@startuml
+[*] --> A
+A --> A
+A --> B
+B --> B : self
+B --> C
+C -up-> C : up
+C -left-> C : one\ntwo
+C --> D
+D x--> D
+D -[#red,dashed]-> D : red
+@enduml

@@ -321,3 +321,70 @@ to where the first's would have gone, and its first control point by the
 same remainder. An end never drops a curve (`moveEndPoint`). A surrogate
 code point, `<U+D800>` to `<U+DFFF>`, is refused by name in a name, a label
 or a description.
+
+## S6: pseudo-states, self-transitions, labels
+
+Measured 2026-11-17 by lane-pumlstate for plan 1355's S6, against master
+`0ec6bbdc`, with the same oracle and `GRAPHVIZ_DOT`. The jar gate on w07,
+w08, w11-w14 and nonreg group2783 composite_with_usymbol, with a smetana
+twin of w08, read EQ 8 of 8 against 1.2026.9 and against 1.2026.10. The five
+s6 fixtures are byte-identical under both (minus plantuml-src, the version
+and the transition timestamps).
+
+**G8. Stereotypes.** `state X <<s>>`, in any of `state`'s forms, makes X a
+pseudo-state by `s` lower-cased (`Stereogroup.getLeafType`, read at
+149874a): `choice`; `fork` and `join`; `start`; `end`; `history`;
+`history*`. `<<sdlreceive>>`, as written, makes a frame
+(`GeneralImageBuilder`). Any other stereotype is refused by name, and so
+is any of these on a state declared before, a description line on one,
+and an `<<sdlreceive>>` under `hide empty description` (all unmeasured). On
+a composite, `<<choice>>` changes nothing and is not drawn (group2783);
+other stereotypes there are refused, unmeasured.
+
+**G9. History.** `[H]` and `[H*]` at a transition's end are the history and
+deep history of the composite the line is in, or the top level's, one of
+each per composite (`getHistorical`, `getDeepHistory`); `X[H]` and `X[H*]`
+are X's, written at the top level with X a composite by then. Inside a
+composite 1.2026.8 resolves `X` there and, inside X itself, makes a second X
+(probe t19, measured): refused by name. A history is numbered where its
+transition first names it, as any end is.
+
+**T23. Shapes** (w14's capture; drawn as `EntityImageBranch`,
+`EntityImageSynchroBar`, `EntityImagePseudoState`, `EntityImageState2` with
+`USymbolFrame`). None draws its label (w13: `s1 as "Start 1"` is a start).
+
+| kind | dot | size | drawn |
+|---|---|---|---|
+| choice | `shape=diamond` | 24 by 24 | polygon from the top, F1F1F1, stroke #181818 0.5 |
+| fork, join | `shape=rect` | 80 by 8 | rect filled #555, `stroke:none` |
+| start, end | `shape=circle` | 20, 22 | as `[*]` |
+| history | `shape=circle` | 22 | circle F1F1F1, stroke 0.5; `H` or `H*` at 14, centred as an empty state's name |
+| sdlreceive | `shape=rect` (not rounded) | label + 12 + 40 by 19.068 + 30 | rounded rect 12.5; frame tab at a third of the width, 12 down, cut 7; label 21 in, 20 down |
+
+A choice's diamond reads back from dot as a rect's polygon does. Extents
+(`LimitFinder`): the diamond 10 wider each way; the bar as a rect; a
+history's circle and its text, whose box reaches 1.136 above the circle
+(w13: the composite 1 taller).
+
+**T24. Self-transitions** (w07; `SvekEdge`, read). A transition from a state
+to itself is an ordinary dot edge, its label's margin 6 where others' is 1
+(`addVisibilityModifier`): the table 10 wider and taller, the text 6 in.
+Every label counts in the extent by its whole margined block
+(`TextBlockMarged` draws a `UEmpty`), which only a self-transition's
+reaches past its text. A transition from a cluster to itself is drawn moved
+right by the frame's width less the path's start's distance from its left
+(`isAutoLinkOfAGroup`): `LimitFinder` takes that with both in dot's place,
+and the page draws it with the frame already shifted, so `dx` further (w07:
+56.44; probe t11, its page 7 narrower than the drawn label reaches).
+
+**T25. Labels** take `\n` (each line centred in the block, as a description
+link label's; an empty line refused) and a `<` followed by a space, `=` or a
+digit (w11's `[Id <= 10]`).
+
+**T24, T25, measured further** (burl-support's break pass on eb2653e2, 73
+probes). A path counts in the extent as drawn, its ends pulled by their
+decorations, not as dot gave it: an unlabelled loop on a round node pulls
+a control point past dot's (`H --> H`, 3 taller). A cluster's
+self-transition is moved by its start as the circle-cross has pulled it
+(`S x--> S`: 5.365 less). A `<` or `>` at either end of a label's second or
+later line is refused: 1.2026.8 draws `< ` there as a triangle.

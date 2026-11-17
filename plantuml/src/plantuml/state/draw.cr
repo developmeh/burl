@@ -35,13 +35,16 @@ module PlantUML::State
     HEAD_NOTCH = 5.0
     # A label's margin, as the description subset's (`LinkLabel::MARGIN`).
     LABEL_MARGIN = 1.0
+    SELF_MARGIN  = 6.0
     # Where `SvekResult` moves the drawing's least corner, and the page's
     # margin right and below, as a description page's (12 S9, S16).
     SHIFT      = 6.0
     DOC_MARGIN = 5.0
 
-    # A transition's label: one line of plain text at 13.
-    record Label, text : String, width : Float64, height : Float64
+    # A transition's label at 13: its lines (`\n` breaks it, S6; w12), each
+    # line's width, and the margined block's size.
+    record Label, lines : Array(Array(Render::Creole::Piece)), widths : Array(Float64), width : Float64, height : Float64,
+      margin : Float64 = LABEL_MARGIN
 
     # One description line (S2): its creole pieces, none for a blank line,
     # and its ascent and descent.
@@ -59,7 +62,7 @@ module PlantUML::State
     # is plain, as 1.2026.8 draws it (state_monoline 03's `printf("Hello
     # world");`); only `__` underlines, so a lone `_` is plain too (scxml
     # state2's `count_val := 0`; plan 1355's Backlog, `_x` and `Data_1`).
-    BODY_CREOLE = %r{[*~<\[\]\\#|^]|__|//[^\n]+?//}
+    BODY_CREOLE = %r{[*~\[\]\\#|^]|<(?![ =0-9])|__|//[^\n]+?//}
     BODY_ESCAPE = ->(t : String) do
       t.gsub(Render::Creole::LONE_BRACKET, "").matches?(BODY_CREOLE) || Render::DiagramChecks.preprocessor_call?(t)
     end
@@ -71,8 +74,9 @@ module PlantUML::State
 
     def self.image(e : Entity, m : Render::TextMeasure, fields : Array({String, Int32})? = nil, hide_empty : Bool = false) : Image
       case e.kind
-      in .start? then Image.new(START_D, START_D, 0.0)
-      in .end?   then Image.new(END_D, END_D, 0.0)
+      in .start?                                                 then Image.new(START_D, START_D, 0.0)
+      in .end?                                                   then Image.new(END_D, END_D, 0.0)
+      in .choice?, .fork_join?, .history?, .deep_history?, .sdl? then pseudo_image(e, m, hide_empty)
       in .state?
         tw = m.width(e.label, NAME_SIZE)
         th = m.ascent(NAME_SIZE) + m.descent(NAME_SIZE)
@@ -108,9 +112,26 @@ module PlantUML::State
     def self.label(l : Description::Link, m : Render::TextMeasure) : Label?
       return nil if l.label.empty?
       # Measured by its creole pieces, so `<U+0020>` is one space (w20).
-      ps = Render::Creole.pieces(l.label, LABEL_SIZE, "state diagram's text", l.line_number, unicode: true, escape: BODY_ESCAPE)
-      Label.new(l.label, ps.sum { |p| Render::Creole.width(m, p) } + 2 * LABEL_MARGIN,
-        m.ascent(LABEL_SIZE) + m.descent(LABEL_SIZE) + 2 * LABEL_MARGIN)
+      lines = l.label.split("\\n").map do |t|
+        raise Render::Refused.new("an empty line in a transition's label", l.line_number) if t.empty?
+        Render::Creole.pieces(t, LABEL_SIZE, "state diagram's text", l.line_number, unicode: true, escape: BODY_ESCAPE)
+      end
+      widths = lines.map { |ps| ps.sum { |p| Render::Creole.width(m, p) } }
+      # A transition from a state to itself has 6 of margin, not 1
+      # (`SvekEdge.addVisibilityModifier`, read at 149874a; w07's capture:
+      # tables 10 wider and taller).
+      mg = l.from == l.to ? SELF_MARGIN : LABEL_MARGIN
+      Label.new(lines, widths, widths.max + 2 * mg, lines.size * (m.ascent(LABEL_SIZE) + m.descent(LABEL_SIZE)) + 2 * mg, mg)
+    end
+
+    # Each line of a label whose margined block's corner is `at`: where its
+    # text starts, centred in the block (`LinkLabel`), and its baseline.
+    def self.label_lines(lb : Label, at : Point, m : Render::TextMeasure) : Array({Float64, Float64, Int32})
+      line_h = m.ascent(LABEL_SIZE) + m.descent(LABEL_SIZE)
+      block = lb.width - 2 * lb.margin
+      lb.lines.map_with_index do |_, k|
+        {at[0] + lb.margin + (block - lb.widths[k]) / 2, at[1] + lb.margin + k * line_h + m.ascent(LABEL_SIZE), k}
+      end
     end
 
     def self.page(g : Graph, m : Render::TextMeasure = Description::SvekMeasure.new, dot : String = Description::Dot::PINNED) : Render::DL::Document
@@ -277,8 +298,7 @@ module PlantUML::State
       headers = groups.map { |c| header(c, g.fields[c.alias]?, m) }
       labels = links.map { |l| label(l, m) }
       nodes = ents.map_with_index do |e, i|
-        shape = e.kind.state? ? Description::Dot::Shape::Rounded : Description::Dot::Shape::Circle
-        Description::Dot::Node.new(ids[e.alias], images[i].w, images[i].h, tree.cluster_of(e.alias).try { |c| ids[c] }, shape)
+        Description::Dot::Node.new(ids[e.alias], images[i].w, images[i].h, tree.cluster_of(e.alias).try { |c| ids[c] }, shape_of(e.kind))
       end
       linked = links.flat_map { |l| [l.from, l.to] }.to_set
       clusters = groups.map_with_index do |c, k|
@@ -326,14 +346,45 @@ module PlantUML::State
       end
       at_start = pl.edges.map(&.inverted)
       label_at = pl.edges.map { |e| e.label_w ? flip.call(placed.labels[e.id]) : {0.0, 0.0} }
-      boxes = extent(pl.ents, pl.images, at, paths, at_start, pl.links, pl.labels, label_at, m)
-      frames.each_with_index do |(x0, y0, x1, y1), k|
-        boxes << {x0 - 1, y0 - 1, x1 - 1, y1 - 1}
-        name_line = y0 + pl.headers[k].name_h + MARGIN
-        boxes << {x0, name_line, x1, name_line}
+      measure = -> do
+        bs = extent(pl.ents, pl.images, at, paths, at_start, pl.links, pl.labels, label_at, m)
+        frames.each_with_index do |(x0, y0, x1, y1), k|
+          bs << {x0 - 1, y0 - 1, x1 - 1, y1 - 1}
+          name_line = y0 + pl.headers[k].name_h + MARGIN
+          bs << {x0, name_line, x1, name_line}
+        end
+        bs
       end
+      boxes = measure.call
       dx = SHIFT - boxes.min_of(&.[0])
       dy = SHIFT - boxes.min_of(&.[1])
+      # A transition from a cluster to itself is moved right by the
+      # cluster's width less its path's start's distance from the frame's
+      # left (`SvekEdge.drawU`, `isAutoLinkOfAGroup`, read at 149874a).
+      # `LimitFinder` takes it with both in dot's place; the page then draws
+      # it with the frame already moved by `dx`, so `dx` further again
+      # (measured: w07's `State3 --> State3`, 397 - (347.56 - 24) - 17 =
+      # 56.44 from where dot put it; probe t11's labelled loop, its page 7
+      # narrower than the drawn label reaches, `dx` being 7). The move is
+      # rightward, so the page's left edge and `dx` stand; its far edge is
+      # measured again.
+      loops = pl.edges.each_index.select { |j| pl.edges[j].from < 0 && pl.edges[j].from == pl.edges[j].to }.to_a
+      move_loop = ->(j : Int32, s : Float64) do
+        paths[j] = paths[j].map { |(px, py)| {px + s, py} }
+        label_at[j] = {label_at[j][0] + s, label_at[j][1]}
+        nil
+      end
+      loops.each do |j|
+        x0, _, x1, _ = frames[pl.clusters.index!(&.za.==(-pl.edges[j].from))]
+        # The start as the path has it once its decorations have pulled it:
+        # a circle-cross moves it 8 (burl-support's break pass on eb2653e2:
+        # `S x--> S` 5.365 right where the start was taken unpulled).
+        st = style(pl.links[j])
+        start = pulled(paths[j], st.cross ? DECOR_PULL : 0.0, 0.0)[0][0]
+        move_loop.call(j, (x1 - x0) - (start - x0))
+      end
+      boxes = measure.call unless loops.empty?
+      loops.each { |j| move_loop.call(j, dx) }
       draw = ->(items : Array(Render::DL::Prim), ox : Float64, oy : Float64) do
         move = ->(p : Point) { {p[0] + dx + ox, p[1] + dy + oy} }
         frames.each_with_index do |(x0, y0, x1, y1), k|
@@ -411,6 +462,8 @@ module PlantUML::State
         r = END_D / 2
         items << Render::DL::Ellipse.new(x + r, y + r, r, r, Render::DL::Paint.new(fill: "none", stroke: dot))
         items << Render::DL::Ellipse.new(x + r, y + r, END_INNER, END_INNER, Render::DL::Paint.new(fill: DOT, stroke: dot))
+      in .choice?, .fork_join?, .history?, .deep_history?, .sdl?
+        draw_pseudo(items, e, img, x, y, m)
       in .state?
         line = Render::DL::Stroke.new(BORDER, BORDER_WIDTH)
         items << Render::DL::Rect.new(x, y, img.w, img.h, Render::DL::Paint.new(fill: FILL, stroke: line), CORNER, CORNER)
@@ -468,7 +521,11 @@ module PlantUML::State
       ents.each_with_index do |e, i|
         x, y = at[i]
         img = images[i]
-        boxes << (e.kind.state? ? {x - 1, y - 1, x + img.w - 1, y + img.h - 1} : {x, y, x + img.w - 1, y + img.h - 1})
+        boxes << case e.kind
+        when .state?        then {x - 1, y - 1, x + img.w - 1, y + img.h - 1}
+        when .start?, .end? then {x, y, x + img.w - 1, y + img.h - 1}
+        else                     pseudo_box(e, img, x, y, m)
+        end
         # The line under a state's name counts by its ends, the far one at
         # x + w, 1 past the rect's (log_basic, state_01, c0878: each page 1
         # wider than the rect alone gives).
@@ -478,9 +535,20 @@ module PlantUML::State
         end
       end
       paths.each_with_index do |ps, j|
-        ps.each { |(x, y)| boxes << {x, y, x, y} }
-        run = at_start[j] ? ps.reverse : ps
         st = style(links[j])
+        # The path as drawn, its ends pulled by their decorations: a pulled
+        # control point can reach past dot's (burl-support's break pass on
+        # eb2653e2: an unlabelled loop on a history 3 short). A hidden one
+        # has no decorations.
+        drawn = if links[j].hidden
+                  ps
+                else
+                  head_pull = st.circle ? DECOR_PULL : HEAD_NOTCH
+                  cross_pull = st.cross ? DECOR_PULL : 0.0
+                  at_start[j] ? pulled(ps, head_pull, cross_pull) : pulled(ps, cross_pull, head_pull)
+                end
+        drawn.each { |(x, y)| boxes << {x, y, x, y} }
+        run = at_start[j] ? ps.reverse : ps
         c, s = tangent(run)
         dest = run[-1]
         tip = st.circle ? {dest[0] - RING_R * c, dest[1] - RING_R * s} : dest
@@ -490,10 +558,12 @@ module PlantUML::State
       end
       labels.each_with_index do |lb, j|
         next unless lb
-        x, y = label_at[j]
-        base = y + LABEL_MARGIN + m.ascent(LABEL_SIZE)
-        tx = x + LABEL_MARGIN
-        boxes << {tx, base - m.line_height(LABEL_SIZE) + 1.5, tx + lb.width - 2 * LABEL_MARGIN + 1, base + 1.5}
+        # The margined block counts whole (`TextBlockMarged` draws a
+        # `UEmpty` its size): wider than its text by a self-loop's 6 (S6).
+        boxes << {label_at[j][0], label_at[j][1], label_at[j][0] + lb.width, label_at[j][1] + lb.height}
+        label_lines(lb, label_at[j], m).each do |(tx, base, k)|
+          boxes << {tx, base - m.line_height(LABEL_SIZE) + 1.5, tx + lb.widths[k] + 1, base + 1.5}
+        end
       end
       boxes
     end
@@ -526,8 +596,10 @@ module PlantUML::State
     end
 
     private def self.text(items : Array(Render::DL::Prim), s : String, x : Float64, base : Float64, size : Float64,
-                          m : Render::TextMeasure, at : Int32?) : Nil
-      pieces = Render::Creole.pieces(s, size, "state diagram's text", at || 0, unicode: true, escape: BODY_ESCAPE)
+                          m : Render::TextMeasure, at : Int32?, plain : Bool = false) : Nil
+      # `plain`: text 1.2026.8 draws as written, never creole (a history's `H*`).
+      escape = plain ? ->(_t : String) { false } : BODY_ESCAPE
+      pieces = Render::Creole.pieces(s, size, "state diagram's text", at || 0, unicode: true, escape: escape)
       Render::Creole.runs(pieces, x, base, m.descent(size), m).each { |t| Render::Draw.text(items, t, fill: INK) }
     end
 
