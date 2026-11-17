@@ -368,6 +368,7 @@ module Burl
         panel.serve.caret
         panel.serve.selection
         panel.serve.field_text
+        panel.serve.send_line
         panel.serve.disc
         panel.serve.disc.list
         panel.serve.disc.row

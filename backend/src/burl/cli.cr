@@ -1790,21 +1790,9 @@ module Burl
       OK
     end
 
-    # What the host did, in its answer's terms: the import id and the
-    # conflict count, never a count of changes, because `/receive`
-    # returns none. Ruled by Paul, 2026-11-16 (REVIEW note 1317, item 3:
-    # "Ship F3 on today's receive"): the merge lands at once and the
-    # conflicts wait there for the host's owner. When MR-HOLD lands, the
-    # host's answer changes, and this line follows it.
+    # The Serve panel prints the same line (`Client::Sent#line`).
     private def self.sent_line(sent : Serve::Client::Sent) : String
-      if sent.nothing_to_do
-        "sent #{sent.bytes} bytes; nothing to do there: #{sent.detail}"
-      else
-        line = "sent #{sent.bytes} bytes; the host merged it (import #{sent.import_id}), " \
-               "#{sent.conflict_count} conflict(s) queued there for its owner"
-        line += ", #{sent.reorders_declined} reordering(s) declined" if sent.reorders_declined > 0
-        line
-      end
+      sent.line
     end
 
     # What a stripped export left handles for, and nothing else

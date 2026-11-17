@@ -423,3 +423,50 @@ describe "Burl::Serve::Client.send to an IPv6 literal (burl-support's G1)" do
     end
   end
 end
+
+describe "Burl::Serve::Client.send's progress and refusal detail (plan 412 F3-P2)" do
+  # The Serve panel draws "sending n of total" from this hook, so it has
+  # to count the whole file and name the file's size as the total.
+  it "reports progress up to the file's size, and the host still receives every byte" do
+    send_body(200_000) do |file|
+      read = Channel(Int64).new(1)
+      answer = ->(socket : TCPSocket) do
+        length = send_read_head(socket)
+        got = IO.copy(socket, File.open(File::NULL, "w"), length)
+        read.send(got.to_i64)
+        body = %({"nothing_to_do":false,"import_id":"7c1e","conflict_count":2})
+        socket << "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: #{body.bytesize}\r\nConnection: close\r\n\r\n#{body}"
+        socket.flush
+        nil
+      end
+      calls = [] of {Int64, Int64}
+      send_raw_listener(answer) do |url|
+        sent = Burl::Serve::Client.send(url, "123456", file,
+          progress: ->(so_far : Int64, total : Int64) { calls << {so_far, total}; nil })
+        sent.conflict_count.should eq(2)
+        read.receive.should eq(200_000)
+      end
+      calls.size.should be > 1
+      calls.last.should eq({200_000_i64, 200_000_i64})
+      calls.map(&.[0]).should eq(calls.map(&.[0]).sort)
+    end
+  end
+
+  it "keeps the host's sentence on its own in Refused#detail" do
+    send_body(1024) do |file|
+      early = ->(socket : TCPSocket) do
+        send_read_head(socket)
+        socket << "HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nContent-Length: 35\r\nConnection: close\r\n\r\nreceiving is disabled on this host\n"
+        socket.flush
+        nil
+      end
+      send_raw_listener(early) do |url|
+        ex = expect_raises(Burl::Serve::Client::Refused) do
+          Burl::Serve::Client.send(url, "123456", file)
+        end
+        ex.status.should eq(403)
+        ex.detail.should eq("receiving is disabled on this host")
+      end
+    end
+  end
+end

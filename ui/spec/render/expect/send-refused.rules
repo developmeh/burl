@@ -1,0 +1,10 @@
+# Frame send-refused: the host's sentence after "<host> refused it:",
+# that nothing was sent, and what to do on that machine, in red under
+# the fields, which stay editable. The button reads Send again.
+mode Serve
+send_stage ask
+send_buttons Start|Pull|Send
+send_error 192.168.1.40:7373 refused it: receiving is disabled on this host. Nothing was sent. On that machine, stop Serve, tick "Let a device with the code send changes back", and start it again.
+send_lines 3
+send_note none
+region_count panel.serve.caret 1

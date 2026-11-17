@@ -4628,6 +4628,24 @@ disc-filtered-listed-narrow	file-menu,serve,disc:filtered-listed,disc-hover:none
 # The click during the fetch is the absence control for "rows are inert
 # while a fetch runs": the address must still name the first row.
 disc-pulling	file-menu,serve,disc:lan,disc-hover:none,disc-click:0,type:482913,pull-pin-fetching:13002342:66060288,disc-click:2	4	1280x800
+# Plan 412 F3-P2, the send-* frames of REVIEW note 1317 Revision 1, and
+# the as-built states note 1321 ruled on 2026-11-16. Send's check and
+# upload need a host, so `send-pin-<state>` holds each state with none
+# behind it, through the words a real one gets (`App#run_send_pin`).
+send-button	file-menu,serve,disc:lan,disc-hover:none	4	1280x800
+send-picker	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,send-pin-related:fork	4	1280x800
+send-picker-plain	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,send-pin-related:plain	4	1280x800
+send-picker-typed	file-menu,serve,disc:lan,disc-hover:none,type:http://10.0.4.12:7373,pull-focus-next,type:482913,send-pin-related:plain	4	1280x800
+# The click on the first row during the upload is the absence control for
+# "rows are inert while a send runs": the address must still name row 1.
+send-sending	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,send-pin-sending:41984:98509,disc-click:0	4	1280x800
+send-merging	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,send-pin-sending:98509:98509	4	1280x800
+send-refused	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,send-pin-refused:403	4	1280x800
+send-refused-code	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,send-pin-refused:401	4	1280x800
+send-offline	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,send-pin-unreachable	4	1280x800
+send-sent	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,send-pin-sent:2	4	1280x800
+# One transfer at a time: a pull in flight greys Send.
+send-while-pulling	file-menu,serve,disc:lan,disc-hover:none,disc-click:0,type:482913,pull-pin-fetching:13002342:66060288	4	1280x800
 # At 500x300 (frame 08e, Revision 2): the panel opens as master's does,
 # with the description, the LAN checkbox and the address field in view,
 # and the list below the fold. The second scenario scrolls to the end,

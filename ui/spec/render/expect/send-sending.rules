@@ -1,0 +1,20 @@
+# Frame send-sending: 41.0 KB of 96.2 KB gone to the second row. The row
+# is tagged "sending" with the count and a bar; the others are greyed;
+# Start and Pull are greyed and "sending..." stands where Send was.
+#
+# The scenario clicks the first row during the upload. The address still
+# naming the second row is what says the click was refused.
+mode Serve
+send_stage sending
+send_buttons !Start|!Pull|~sending...
+send_lines 2
+send_line 0 sending 41.0 KB of 96.2 KB
+send_line 1 to notes on nixos (ab12), 192.168.1.40:7373
+disc_address http://192.168.1.40:7373
+disc_row 0 look dim
+disc_row 1 look sending
+disc_row 1 tags sending
+disc_row 1 detail 192.168.1.40:7373 · sending: 41.0 KB of 96.2 KB
+disc_row 2 look dim
+region_count panel.serve.disc.bar 1
+region_count panel.serve.caret 0

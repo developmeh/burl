@@ -1,0 +1,317 @@
+require "./spec_helper"
+require "../src/burl_ui/*"
+
+# The Serve panel's Send against a real host in this process (plan 412
+# F3-P2, note 1321): the check, the upload on its fiber, and what the
+# panel says afterwards, in the words note 1321 rules.
+#
+# Helpers prefixed `usp_`: every UI spec compiles into one binary.
+class Burl::UI::App
+  def usp_fields!(url : String, code : String) : Nil
+    @mode = Mode::Serve
+    @pull_url_field.set(url)
+    @pull_code_field.set(code)
+  end
+
+  def usp_send_stage : String
+    @send_stage
+  end
+
+  def usp_send_error : String?
+    @send_error
+  end
+
+  def usp_send_note : String?
+    @send_note
+  end
+
+  def usp_send_from_here : Bool
+    @send_from_here
+  end
+
+  def usp_pull_stage : String
+    @pull_stage
+  end
+
+  def usp_pull_fetching! : Nil
+    @pull_stage = "fetching"
+  end
+
+  # Runs the upload's fiber to its end, then the frame loop's handoff.
+  def usp_finish_send! : Nil
+    deadline = Time.monotonic + 20.seconds
+    until @send_done
+      raise "the send never finished" if Time.monotonic > deadline
+      sleep 5.milliseconds
+    end
+    send_handoff!
+  end
+
+  # Another notebook in this window, as File > Open makes it.
+  def usp_open!(notes : Burl::Notes, db : Burl::Database) : Nil
+    reset_to!(notes, db)
+    end_notebook_swap!
+  end
+
+  def usp_retire_if_edited! : Nil
+    retire_send_check_if_edited!
+  end
+
+  def usp_pull_check! : Nil
+    pull_check!
+  end
+
+  def usp_pull_fetch! : Nil
+    pull_fetch!
+  end
+
+  def usp_type_in_body!(id : Int64, text : String) : Nil
+    run_script("expand-all")
+    @tree.select_item(id)
+    sync_body_to_selection!
+    @body_note_id.should eq(id)
+    @body_editor.insert_text(text)
+    @body_autosaver.edited
+  end
+end
+
+private def usp_title(db : Burl::Database, title : String) : Burl::Note?
+  id = db.db.query_one?("SELECT id FROM notes WHERE title = ?", title, as: Int64)
+  id ? Burl::Notes.new(db.db).find(id) : nil
+end
+
+# Home serving with receiving on (or off), its config dir a scratch one so
+# no pin or recent host reaches the real one.
+private def usp_home(receive : Bool = true, &)
+  base = File.tempname("burl-send-ui-config")
+  Dir.mkdir_p(base)
+  saved = ENV["XDG_CONFIG_HOME"]?
+  ENV["XDG_CONFIG_HOME"] = base
+  begin
+    with_test_db do |home|
+      notes = Burl::Notes.new(home.db)
+      plan = notes.create(nil, "Plan", body: "plan line")
+      home.save
+      gate = Burl::Serve::Gate.new
+      host = Burl::Serve::Host.new(home, gate, log: nil, receive_enabled: receive)
+      host.bind("127.0.0.1", 0)
+      spawn { host.listen }
+      Fiber.yield
+      begin
+        yield home, host, gate, plan
+      ensure
+        host.close
+      end
+    end
+  ensure
+    saved ? (ENV["XDG_CONFIG_HOME"] = saved) : ENV.delete("XDG_CONFIG_HOME")
+    FileUtils.rm_rf(base)
+  end
+end
+
+# A fork of `plan` with one note made in it, open in an App as a person's
+# second machine would hold it.
+private def usp_fork_app(home : Burl::Database, plan : Burl::Note, &)
+  with_test_dir do |dir|
+    fork_path = File.join(dir, "fork-a-note.burl")
+    Burl::Fork.write!(home, plan.id, fork_path)
+    fork = Burl::Database.open(fork_path)
+    begin
+      forked = usp_title(fork, "Plan") || raise "the fork has no Plan"
+      notes = Burl::Notes.new(fork.db)
+      made = notes.create(forked.id, "Made in the fork", body: "sent home")
+      fork.save
+      app = Burl::UI::App.new(notes, fork)
+      app.action_failure_io = IO::Memory.new
+      yield app, fork, made
+    ensure
+      fork.close
+    end
+  end
+end
+
+describe "the Serve panel's Send (plan 412 F3-P2)" do
+  it "checks, then sends a fork home, and says what the host did" do
+    usp_home do |home, host, gate, plan|
+      usp_fork_app(home, plan) do |app, _fork, _made|
+        app.usp_fields!(host.base_url, gate.code)
+        app.send_check!
+        app.usp_send_error.should be_nil
+        app.usp_send_stage.should eq("related")
+        app.usp_send_from_here.should be_true
+        # Nothing has moved yet: the check asks /roots only.
+        usp_title(home, "Made in the fork").should be_nil
+
+        app.send_now!
+        app.usp_send_stage.should eq("sending")
+        app.usp_finish_send!
+        app.usp_send_stage.should eq("ask")
+        app.usp_send_error.should be_nil
+        app.usp_send_note.not_nil!.should contain("the host merged it (import ")
+        app.usp_send_note.not_nil!.should contain("0 conflict(s) queued there for its owner")
+        arrived = usp_title(home, "Made in the fork") || raise "nothing arrived at home"
+        arrived.parent_id.should eq(plan.id)
+      end
+    end
+  end
+
+  # The snapshot reads committed content, so the panel saves the body
+  # editor's unsaved typing first. Without that, the words typed last
+  # before pressing Send now would stay behind.
+  it "sends typing the autosaver has not written yet" do
+    usp_home do |home, host, gate, plan|
+      usp_fork_app(home, plan) do |app, _fork, made|
+        app.usp_type_in_body!(made.id, "typed just now ")
+        app.usp_fields!(host.base_url, gate.code)
+        app.send_check!
+        app.send_now!
+        app.usp_finish_send!
+        app.usp_send_error.should be_nil
+        arrived = usp_title(home, "Made in the fork") || raise "nothing arrived at home"
+        arrived.body.should contain("typed just now")
+      end
+    end
+  end
+
+  it "reads Pull's lines, not the fork line, for a related notebook that is not this host's fork" do
+    usp_home do |home, host, gate, _plan|
+      with_test_dir do |dir|
+        copy_path = File.join(dir, "copy.burl")
+        home.publish_copy_to(copy_path)
+        copy = Burl::Database.open(copy_path)
+        begin
+          app = Burl::UI::App.new(Burl::Notes.new(copy.db), copy)
+          app.usp_fields!(host.base_url, gate.code)
+          app.send_check!
+          app.usp_send_error.should be_nil
+          app.usp_send_stage.should eq("related")
+          app.usp_send_from_here.should be_false
+        ensure
+          copy.close
+        end
+      end
+    end
+  end
+
+  it "refuses a host that shares no history at the check, before anything is sent" do
+    usp_home do |home, host, gate, _plan|
+      with_test_db do |stranger|
+        notes = Burl::Notes.new(stranger.db)
+        notes.create(nil, "Elsewhere", body: "x")
+        stranger.save
+        root_before = home.merkle.root_hash
+        app = Burl::UI::App.new(notes, stranger)
+        app.usp_fields!(host.base_url, gate.code)
+        app.send_check!
+        app.usp_send_stage.should eq("ask")
+        error = app.usp_send_error.not_nil!
+        error.should start_with("no shared root")
+        error.should end_with("Nothing was sent")
+        home.merkle.root_hash.should eq(root_before)
+      end
+    end
+  end
+
+  it "says the host refused it, that nothing was sent, and what to do, when receiving is off" do
+    usp_home(receive: false) do |home, host, gate, plan|
+      usp_fork_app(home, plan) do |app, _fork, _made|
+        app.usp_fields!(host.base_url, gate.code)
+        app.send_check!
+        app.usp_send_stage.should eq("related")
+        app.send_now!
+        app.usp_finish_send!
+        where = host.base_url.lchop("http://")
+        app.usp_send_error.should eq(
+          "#{where} refused it: receiving is disabled on this host. Nothing was sent. " \
+          "On that machine, stop Serve, tick \"Let a device with the code send changes back\", " \
+          "and start it again.")
+        app.usp_send_stage.should eq("ask")
+        usp_title(home, "Made in the fork").should be_nil
+      end
+    end
+  end
+
+  it "says nothing answered, and names the file route, when nothing serves at the address" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "Here", body: "x")
+      db.save
+      server = TCPServer.new("127.0.0.1", 0)
+      port = server.local_address.port
+      server.close
+      app = Burl::UI::App.new(notes, db)
+      app.usp_fields!("http://127.0.0.1:#{port}", "123456")
+      app.send_check!
+      app.usp_send_stage.should eq("ask")
+      app.usp_send_error.should eq(Burl::Serve::Client.unreachable_sentence("http://127.0.0.1:#{port}", db.path))
+      app.usp_send_error.not_nil!.should contain("To bring #{File.basename(db.path)} there")
+    end
+  end
+
+  # A check answers for the notebook it was made in. Without this, opening
+  # another notebook kept "Send now" live, and it uploaded a notebook the
+  # host was never asked about (burl-support's F1 on b096f41e).
+  it "retires a check made in another notebook, and sends nothing" do
+    usp_home do |home, host, gate, plan|
+      usp_fork_app(home, plan) do |app, _fork, _made|
+        app.usp_fields!(host.base_url, gate.code)
+        app.send_check!
+        app.usp_send_stage.should eq("related")
+        with_test_db do |other|
+          other_notes = Burl::Notes.new(other.db)
+          other_notes.create(nil, "Never asked about", body: "x")
+          other.save
+          imports_before = home.db.scalar("SELECT count(*) FROM imports").as(Int64)
+          app.usp_open!(other_notes, other)
+          app.send_now!
+          app.usp_send_stage.should eq("ask")
+          home.db.scalar("SELECT count(*) FROM imports").as(Int64).should eq(imports_before)
+          usp_title(home, "Never asked about").should be_nil
+        end
+      end
+    end
+  end
+
+  # The control: the same fields, the same notebook, and the check stands.
+  it "keeps a check while the notebook and the fields are the ones asked about" do
+    usp_home do |home, host, gate, plan|
+      usp_fork_app(home, plan) do |app, _fork, _made|
+        app.usp_fields!(host.base_url, gate.code)
+        app.send_check!
+        app.usp_retire_if_edited!
+        app.usp_send_stage.should eq("related")
+      end
+    end
+  end
+
+  it "retires Pull's check made in another notebook, and fetches nothing" do
+    usp_home do |home, host, gate, plan|
+      usp_fork_app(home, plan) do |app, _fork, _made|
+        app.usp_fields!(host.base_url, gate.code)
+        app.usp_pull_check!
+        app.usp_pull_stage.should eq("related")
+        with_test_db do |other|
+          other_notes = Burl::Notes.new(other.db)
+          app.usp_open!(other_notes, other)
+          app.usp_pull_fetch!
+          app.usp_pull_stage.should eq("ask")
+          Dir.exists?(File.join(File.dirname(other.path), ".pulls")).should be_false
+        end
+      end
+    end
+  end
+
+  it "runs one transfer at a time: no Send check while a pull is fetching" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      app = Burl::UI::App.new(notes, db)
+      app.usp_fields!("http://127.0.0.1:1", "123456")
+      app.usp_pull_fetching!
+      app.send_check!
+      app.usp_send_stage.should eq("ask")
+      # Nothing was asked, so there is no refusal either.
+      app.usp_send_error.should be_nil
+      app.usp_pull_stage.should eq("fetching")
+    end
+  end
+end

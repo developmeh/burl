@@ -176,7 +176,10 @@ module Burl
           "pull-focus-next"       => -> { pull_focus_next!; nil },
           "pull-check"            => -> { pull_check!; nil },
           "pull-fetch"            => -> { pull_fetch!; nil },
-          "resolve-conflicts"     => -> {
+          # Send beside Pull (plan 412 F3-P2): the check, then the upload.
+          "send-check"        => -> { send_check!; nil },
+          "send-now"          => -> { send_now!; nil },
+          "resolve-conflicts" => -> {
             @file_menu.close
             open_conflicts!
             nil

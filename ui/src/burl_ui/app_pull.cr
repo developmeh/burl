@@ -147,6 +147,9 @@ module Burl
       # field can retire an answer that no longer describes it.
       @pull_checked_url : String = ""
       @pull_checked_code : String = ""
+      # The notebook the check was about: a check made in another one is
+      # retired, not fetched against (burl-support F1 on lane-sendui).
+      @pull_checked_db : String = ""
       # The fetch in flight: where it is going, how far it has got, and
       # how big the host said it would be. `@pull_done` is the fiber's
       # only way to speak to the frame loop -- set last, after the file
@@ -301,7 +304,20 @@ module Burl
         end
       end
 
+      # Clears Pull's answer and its refusal. Send's check calls it, so only
+      # one of Fetch and Send now is ever live (`app_send.cr`).
+      def retire_pull_check! : Nil
+        return if @pull_stage == "fetching"
+        @pull_stage = "ask"
+        @pull_error = nil
+        @pull_base = nil
+        @pull_shared = 0
+        @pull_destination = nil
+      end
+
       def pull_check! : Nil
+        return if transfer_running?
+        retire_send_check!
         @pull_via_link = false
         @pull_error = nil
         url = @pull_url_field.text.strip
@@ -330,6 +346,7 @@ module Burl
           @pull_base = Burl::Import.shared_base(@db, answer.roots.map(&.hash))
           @pull_checked_url = @pull_url_field.text
           @pull_checked_code = @pull_code_field.text
+          @pull_checked_db = @db.path
           @pull_destination = pull_destination_for(url)
           @pull_stage = "related"
         rescue ex
@@ -345,6 +362,9 @@ module Burl
       # Step two: fetch, on a fiber, with the footer counting.
       def pull_fetch! : Nil
         return unless @pull_stage == "related"
+        # A script's action can arrive in the frame the notebook changed,
+        # before `#update_serve` retires the check.
+        return retire_pull_check! unless @db.path == @pull_checked_db
         url = @pull_url_field.text.strip
         code = @pull_code_field.text.strip
         # Chosen at *check* time and reused here, not recomputed: the
@@ -454,11 +474,13 @@ module Burl
         @pull_url_label_y = row
         draw_text("Address of the host", left, row, MENU_FONT_SIZE, Palette.muted)
         row += PULL_LINE_H
-        draw_pull_field(@pull_url_field, left, row, text_w, @pull_focus == "url")
+        # No field shows the keyboard while a send runs: the fields take no
+        # keys then, and send-sending draws both unfocused.
+        draw_pull_field(@pull_url_field, left, row, text_w, @pull_focus == "url" && @send_stage != "sending")
         row += PULL_FIELD_H + 6
         draw_text("Code it is showing", left, row, MENU_FONT_SIZE, Palette.muted)
         row += PULL_LINE_H
-        draw_pull_field(@pull_code_field, left, row, 120, @pull_focus == "code")
+        draw_pull_field(@pull_code_field, left, row, 120, @pull_focus == "code" && @send_stage != "sending")
         row += PULL_FIELD_H + 4
         draw_text("Tab moves between them", left, row, MENU_FONT_SIZE, Palette.muted)
         row + PULL_LINE_H

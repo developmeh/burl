@@ -1,0 +1,15 @@
+# Frame send-picker: a found row clicked, the code typed, and the check's
+# answer for a fork whose home this host is (note 1321, Q1): the fork
+# line, Pull's host line (Q2), and what will be sent to the row (Q3).
+# The button reads Send now.
+mode Serve
+send_stage related
+send_buttons Start|Pull|Send now
+send_line 0 1 shared root: this fork came from this host
+send_line 1 host
+send_line 2 SHA256:q2Vb3sX0nYk8cF1mR7tLwZp4hJ6dUe9AiGoK5vNs2Hc
+send_line 3 (pinned)
+send_line 4 sends scenario.burl, 410.1 KB to "notes on nixos (ab12)"
+send_error none
+disc_address http://192.168.1.40:7373
+disc_row 1 look selected
