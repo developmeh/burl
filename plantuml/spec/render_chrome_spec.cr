@@ -16,7 +16,7 @@ private def chrome_fixture(name : String) : String
   OracleExpected.read(Path[__DIR__, "fixtures", "render", "oracle", "chrome-#{name}.svg"])
 end
 
-describe "the chrome, as 1.2026.8 draws it" do
+describe "the chrome, as the oracle draws it" do
   {
     "t1"  => "title Short\nA -> B : msg",
     "t2"  => "title A title that is much wider than the diagram below it\nA -> B : msg",

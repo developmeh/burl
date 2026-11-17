@@ -93,7 +93,7 @@ describe "C4's per-tag rectangle and person keys, which draw nothing in a sequen
   end
 end
 
-describe "packageBackgroundColor, which 1.2026.8 draws as a group's fill" do
+describe "packageBackgroundColor, which the oracle draws as a group's fill" do
   it "draws groups with it transparent, in each spelling, as the oracle does and as without it" do
     o = File.read(SkinC4Spec::DIR / "c4pkg-transparent.svg")
     s = SkinC4Spec.svg(File.read(SkinC4Spec::DIR / "c4pkg-transparent.puml"))
