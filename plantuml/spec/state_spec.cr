@@ -12,7 +12,8 @@ module StateSpec
   DIR = Path[__DIR__, "fixtures", "state"]
 
   PAGES = %w(s1-chain s1-reverse s1-single s1-declared s1-aliases s1-seq-words s1-preproc s1-long-dash s1-label-wide
-    s1-declared-late s1-reverse-long s1-redeclare s1-redeclare-bare)
+    s1-declared-late s1-reverse-long s1-redeclare s1-redeclare-bare
+    s2-fields s2-hide-empty s2-blank-lines s2-bold-cont s2-state-colon s2-field-first s2-hide-only)
 
   def self.source(name : String) : String
     File.read(DIR / "#{name}.puml")
@@ -108,10 +109,14 @@ describe "what the state subset refuses by name (plan 1355 S1)" do
     "state A {\nstate B\n}\n[*] --> A"                                                    => "a composite state in a state diagram",
     "state c <<choice>>\n[*] --> c"                                                       => "a stereotype <<choice>> on a state in a state diagram",
     "state A #pink\n[*] --> A"                                                            => "a colour or a line style on a state in a state diagram",
-    "state A : text\n[*] --> A"                                                           => "a state's description (state X : text) in a state diagram",
-    "[*] --> A\nA : text"                                                                 => "a state's description line (X : text) in a state diagram",
+    "state A #pink : text\n[*] --> A"                                                     => "a colour or a line style on a state in a state diagram",
+    "[*] --> A\nA : \"\"mono\"\""                                                         => "monospace creole \"\"…\"\" in a state's description in a state diagram",
+    "[*] --> A\nA : a\\tb"                                                                => "an escape other than \\n in a state's description in a state diagram",
+    "[*] --> A\nA :"                                                                      => "an empty description line in a state diagram",
+    "[*] --> A\nA : **bold\\nstill**"                                                     => "bold (**) left open across a line break in a state's description in a state diagram",
+    "[*] --> A\nA : x | y"                                                                => "creole or an escape in a state's description",
     "state A.X\n[*] --> X"                                                                => "a state name with a dot in a state diagram",
-    "hide empty description\n[*] --> A"                                                   => "hide empty description in a state diagram",
+    "hide stereotype\n[*] --> A"                                                          => "hide stereotype in a state diagram",
     "skinparam ranksep 20\n[*] --> A"                                                     => "skinparam in a state diagram",
     "!pragma layout smetana\n[*] --> A"                                                   => "!pragma layout smetana, a layout engine other than dot, in a state diagram",
     "[*] -up-> A"                                                                         => "a transition written -up-> in a state diagram",

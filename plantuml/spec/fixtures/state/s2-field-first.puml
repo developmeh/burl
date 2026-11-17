@@ -1,0 +1,5 @@
+@startuml
+[*] --> X
+Y : named by a field
+X --> Y
+@enduml

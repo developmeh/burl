@@ -1,0 +1,8 @@
+@startuml
+[*] --> C
+C : say **loud**:\n\
+f() {\n\
+  g("x");\n\
+}
+C --> [*]
+@enduml

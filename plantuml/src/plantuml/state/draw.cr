@@ -43,17 +43,63 @@ module PlantUML::State
     # A transition's label: one line of plain text at 13.
     record Label, text : String, width : Float64, height : Float64
 
-    # A state's image: its size, and its name's width.
-    record Image, w : Float64, h : Float64, name_w : Float64
+    # One description line (S2): its creole pieces, none for a blank line,
+    # and its ascent and descent.
+    record BodyLine, pieces : Array(Render::Creole::Piece), ascent : Float64, descent : Float64
 
-    def self.image(e : Entity, m : Render::TextMeasure) : Image
+    # A state's image: its size, its name's width, its description lines,
+    # and whether it is drawn as `EntityImageStateEmptyDescription` (no
+    # body under `hide empty description`).
+    record Image, w : Float64, h : Float64, name_w : Float64, body : Array(BodyLine) = [] of BodyLine, empty : Bool = false
+
+    # What the creole reader refuses in a description line: the shared
+    # check (`DiagramChecks::CREOLE`) less a lone `"`. A `""` pair is
+    # monospace, refused by the parser (S2M), so a `"` that reaches here is
+    # plain, as 1.2026.8 draws it (state_monoline 03's `printf("Hello
+    # world");`).
+    BODY_CREOLE = %r{[*_~<>\[\]\\#|^]|//[^\n]+?//}
+    BODY_ESCAPE = ->(t : String) do
+      t.gsub(Render::Creole::LONE_BRACKET, "").matches?(BODY_CREOLE) || Render::DiagramChecks.preprocessor_call?(t)
+    end
+
+    # `hide empty description`'s state with no body: its name and 10 each
+    # way, at least 50 by 40 (`EntityImageStateEmptyDescription.java:47-60`,
+    # read at 149874a; w02's State2, 51.552 by 40).
+    EMPTY_MIN_H = 40.0
+
+    def self.image(e : Entity, m : Render::TextMeasure, fields : Array({String, Int32})? = nil, hide_empty : Bool = false) : Image
       case e.kind
       in .start? then Image.new(START_D, START_D, 0.0)
       in .end?   then Image.new(END_D, END_D, 0.0)
       in .state?
         tw = m.width(e.label, NAME_SIZE)
         th = m.ascent(NAME_SIZE) + m.descent(NAME_SIZE)
-        Image.new({tw + 4 * MARGIN, MIN_SIDE}.max, {th + 4 * MARGIN, MIN_SIDE}.max, tw)
+        if fields.nil? && hide_empty
+          return Image.new({tw + 2 * MARGIN, MIN_SIDE}.max, {th + 2 * MARGIN, EMPTY_MIN_H}.max, tw, empty: true)
+        end
+        body = body_lines(fields, m)
+        bw = body.max_of? { |l| l.pieces.sum { |p| Render::Creole.width(m, p) } } || 0.0
+        bh = body.sum { |l| l.ascent + l.descent }
+        # `name.mergeTB(fields)`, then 20 each way (w01: 136.037 + 20 wide,
+        # 19.068 + 2 * 19.068 + 20 tall).
+        Image.new({ {tw, bw}.max + 4 * MARGIN, MIN_SIDE }.max, {th + bh + 4 * MARGIN, MIN_SIDE}.max, tw, body)
+      end
+    end
+
+    # The description lines, each `X : text` split at `\n`; a blank line is
+    # as tall as a line of text (state_monoline 02: `\n\nline3` draws two
+    # blank lines, each 19.068).
+    private def self.body_lines(fields : Array({String, Int32})?, m : Render::TextMeasure) : Array(BodyLine)
+      return [] of BodyLine unless fields
+      fields.flat_map do |(text, at)|
+        text.split("\\n").map do |line|
+          if line.empty?
+            BodyLine.new([] of Render::Creole::Piece, m.ascent(NAME_SIZE), m.descent(NAME_SIZE))
+          else
+            ps = Render::Creole.pieces(line, NAME_SIZE, "state's description", at, escape: BODY_ESCAPE)
+            BodyLine.new(ps, Render::Creole.ascent(m, ps), Render::Creole.descent(m, ps))
+          end
+        end
       end
     end
 
@@ -80,7 +126,7 @@ module PlantUML::State
     def self.plan(g : Graph, m : Render::TextMeasure = Description::SvekMeasure.new) : Plan
       raise Render::Refused.new("a state diagram with no state") if g.entities.empty?
       links = Description::Draw.svek_order(g.links)
-      images = g.entities.map { |e| image(e, m) }
+      images = g.entities.map { |e| image(e, m, g.fields[e.alias]?, g.hide_empty?) }
       labels = links.map { |l| label(l, m) }
       ids = {} of String => Int32
       g.entities.each_with_index { |e, i| ids[e.alias] = Description::Dot::FIRST_NODE + i }
@@ -130,7 +176,7 @@ module PlantUML::State
         # The line under a state's name counts by its ends, the far one at
         # x + w, 1 past the rect's (log_basic, state_01, c0878: each page 1
         # wider than the rect alone gives).
-        if e.kind.state?
+        if e.kind.state? && !img.empty
           ly = y + MARGIN + m.ascent(NAME_SIZE) + m.descent(NAME_SIZE) + MARGIN
           boxes << {x, ly, x + img.w, ly}
         end
@@ -172,11 +218,30 @@ module PlantUML::State
       in .state?
         line = Render::DL::Stroke.new(BORDER, BORDER_WIDTH)
         items << Render::DL::Rect.new(x, y, img.w, img.h, Render::DL::Paint.new(fill: FILL, stroke: line), CORNER, CORNER)
+        name_h = m.ascent(NAME_SIZE) + m.descent(NAME_SIZE)
+        if img.empty
+          # Its name centred both ways, and no line (w02's State2).
+          text(items, e.label, x + (img.w - img.name_w) / 2, y + (img.h - name_h) / 2 + m.ascent(NAME_SIZE), NAME_SIZE, m, e.line_number)
+          return
+        end
         # The line under the name, drawn whether or not a description
         # follows (`EntityImageState.drawU`, read at 149874a).
-        y_line = y + MARGIN + m.ascent(NAME_SIZE) + m.descent(NAME_SIZE) + MARGIN
+        y_line = y + MARGIN + name_h + MARGIN
         items << Render::DL::Line.new(x, y_line, x + img.w, y_line, Render::DL::Paint.new(stroke: line))
         text(items, e.label, x + (img.w - img.name_w) / 2, y + MARGIN + m.ascent(NAME_SIZE), NAME_SIZE, m, e.line_number)
+        # The description, left at 5 in, from 5 under the line (w01).
+        baseline, below = y_line + MARGIN, 0.0
+        img.body.each do |l|
+          baseline += below + l.ascent
+          below = l.descent
+          if l.pieces.empty?
+            # A blank line is a no-break space, as 1.2026.8 writes it
+            # (state_monoline 02: `<text …>&#160;</text>`, no textLength).
+            items << Render::DL::Text.new(" ", x + MARGIN, baseline, NAME_SIZE, nil, fill: INK)
+          else
+            Render::Creole.runs(l.pieces, x + MARGIN, baseline, below, m).each { |t| Render::Draw.text(items, t, fill: INK) }
+          end
+        end
       end
     end
 

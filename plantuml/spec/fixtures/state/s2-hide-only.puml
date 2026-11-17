@@ -1,0 +1,6 @@
+@startuml
+hide empty description
+state "A wide state name" as W
+[*] --> W
+W --> [*]
+@enduml

@@ -25,12 +25,18 @@ module PlantUML::State
   # transition names on the second. So every declared state comes first,
   # then the others in the order transitions first name them, each
   # transition's left end before its right (w41, w42, w01: their dot ids).
+  #
+  # `fields` holds each state's description lines (S2), as `X : text` and
+  # `state X : text` write them, in source order, each with its line;
+  # `hide_empty` is `hide empty description`.
   class Graph
     getter diagram : Diagram
     getter entities : Array(Entity)
     getter links : Array(Description::Link)
+    getter fields : Hash(String, Array({String, Int32}))
+    getter? hide_empty : Bool
 
-    def initialize(@diagram, @entities, @links)
+    def initialize(@diagram, @entities, @links, @fields = {} of String => Array({String, Int32}), @hide_empty = false)
     end
   end
 
@@ -44,7 +50,8 @@ module PlantUML::State
     NAME = %q([\p{L}\p{N}_]+)
     # `state X`, `state "Label" as X`, `state X as "Label"` and `state
     # "Label"`, which names the state by its label (w34).
-    DECLARE = /\Astate#{WS}+(?:"([^"]+)"#{WS}+as#{WS}+(#{NAME})|(#{NAME})#{WS}+as#{WS}+"([^"]+)"|"([^"]+)"|(#{NAME}))\z/i
+    # Any of them may end `: text`, a description line (S2; w35).
+    DECLARE = /\Astate#{WS}+(?:"([^"]+)"#{WS}+as#{WS}+(#{NAME})|(#{NAME})#{WS}+as#{WS}+"([^"]+)"|"([^"]+)"|(#{NAME}))(?:#{WS}*:#{WS}*(.*))?\z/i
     # Any other `state` line, named by what follows the name.
     STATE_LINE = /\Astate#{WS}/i
     # A transition: `A --> B`, `A -> B`, `A ---> B`, `B <-- A`, either end
@@ -52,8 +59,14 @@ module PlantUML::State
     # another head are `ARROWISH`, refused by name.
     LINK     = /\A(\[\*\]|#{NAME})#{WS}*(?:(-+)>|<(-+))#{WS}*(\[\*\]|#{NAME})(?:#{WS}*:#{WS}*(.*))?\z/
     ARROWISH = /\A(?:\[\*\]|\[H\*?\]|#{NAME})(?:\[H\*?\])?#{WS}*([-.=<>ox][^ \t"]*[-.=<>ox])#{WS}*(?:\[\*\]|\[H\*?\]|#{NAME})/
-    # `X : text`, a state's description line (S2).
-    FIELD = /\A#{NAME}#{WS}*:/
+    # `X : text`, a state's description line (S2). It creates X on the
+    # first pass, as a `state` line does (`CommandAddField`; w01 writes
+    # State1 as `sh0006`, ahead of the `[*]` its first transition names).
+    FIELD      = /\A(#{NAME})#{WS}*:#{WS}*(.*)\z/
+    HIDE_EMPTY = /\Ahide#{WS}+empty#{WS}+description\z/i
+    # Monospace creole, drawn nowhere yet (S2M, burl-coordinator's ruling
+    # 2026-11-17): refused in a body by name.
+    MONO = /""/
     # Creole, an escape or markup in a name or a label (S2): drawn
     # nowhere yet, so refused rather than drawn as plain text.
     # Single characters pass: a `[`, `+`, `=`, `|` or `_` alone drew EQ in
@@ -64,11 +77,13 @@ module PlantUML::State
       super(source)
       @declared = [] of Entity
       @links = [] of Description::Link
+      @fields = {} of String => Array({String, Int32})
+      @hide_empty = false
     end
 
     def graph : Graph
       d = parse
-      Graph.new(d, entities, @links)
+      Graph.new(d, entities, @links, @fields, @hide_empty)
     end
 
     # Every declared state, then every state, start and end a transition
@@ -110,8 +125,12 @@ module PlantUML::State
         link(m, raw, number)
       when m = ARROWISH.match(text)
         gap(number, raw, "a transition written #{m[1]}")
-      when FIELD.matches?(text)
-        gap(number, raw, "a state's description line (X : text)")
+      when m = FIELD.match(text)
+        if (name = m[1]) && field(name, m[2], raw, number)
+          @declared << Entity.new(name, name, Kind::State, number) unless @declared.any?(&.alias.==(name))
+        end
+      when HIDE_EMPTY.matches?(text)
+        @hide_empty = true
       when text == "--" || text == "||"
         gap(number, raw, "concurrent regions (#{text})")
       when text == "}" || text =~ /\Aend#{WS}+state\z/i
@@ -145,11 +164,44 @@ module PlantUML::State
       # declaration's label; a bare `state X` resets it to the name
       # (burl-support's break pass on b695ec1b, 2026-11-17: four probes,
       # and `state A`, `state B`, `state "L" as A` draws L above B).
+      if body = m[7]?
+        return unless field(name, body, raw, number)
+      end
       if i = @declared.index(&.alias.==(name))
         @declared[i] = @declared[i].copy_with(label: label)
       else
         @declared << Entity.new(name, label, Kind::State, number)
       end
+    end
+
+    # A description line for `name`, or false with its refusal recorded:
+    # `\n` breaks it, and any other escape, monospace creole (S2M) or an
+    # empty text is refused by name. Other creole is the creole reader's
+    # to refuse, where the page is drawn.
+    private def field(name, text, raw, number) : Bool
+      text = text.rstrip
+      if text.empty?
+        gap(number, raw, "an empty description line")
+        return false
+      end
+      if MONO.matches?(text)
+        gap(number, raw, "monospace creole \"\"…\"\" in a state's description")
+        return false
+      end
+      if text.gsub("\\n", "").includes?('\\')
+        gap(number, raw, "an escape other than \\n in a state's description")
+        return false
+      end
+      # `**` opened on one line and closed on the next: 1.2026.8 draws it,
+      # its rule across the break is unread. Named, where the creole reader
+      # would call the second line's `**` a bullet (burl-support's break pass
+      # on 1b0df13e, 2026-11-17: `A : **bold\nstill**`).
+      if text.split("\\n").any? { |l| l.scan("**").size.odd? }
+        gap(number, raw, "bold (**) left open across a line break in a state's description")
+        return false
+      end
+      (@fields[name] ||= [] of {String, Int32}) << {text, number}
+      true
     end
 
     # A `state` line this subset does not draw, named by its kind: a

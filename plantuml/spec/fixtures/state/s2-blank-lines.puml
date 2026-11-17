@@ -1,0 +1,6 @@
+@startuml
+state S
+S : one
+S : \ntwo
+S : \n\nthree
+@enduml
