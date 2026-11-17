@@ -1,0 +1,5 @@
+@startuml
+state A.x
+state B.z
+x --> z
+@enduml

@@ -1,0 +1,8 @@
+@startuml
+state "Big one" as A {
+  state B
+}
+A : first line
+A : second line
+[*] --> B
+@enduml

@@ -50,9 +50,15 @@ module PlantUML::State
     getter fields : Hash(String, Array({String, Int32}))
     getter? hide_empty : Bool
     getter composites : Set(String)
+    # Each entity's number in 1.2026.8 (S4): one counter over entities and
+    # transitions in creation order, which names a cluster's point for a
+    # transition that ends on it, `zaent0002` (svg/id state_05's ids:
+    # `state A.x` numbers x 1 and A 2; `[*] -> x` numbers the start 7 and
+    # its transition 8).
+    getter uids : Hash(String, Int32)
 
     def initialize(@diagram, @entities, @links, @fields = {} of String => Array({String, Int32}), @hide_empty = false,
-                   @composites = Set(String).new)
+                   @composites = Set(String).new, @uids = {} of String => Int32)
     end
 
     def parent(name : String) : String?
@@ -72,6 +78,9 @@ module PlantUML::State
     # "Label"`, which names the state by its label (w34).
     # Any of them may end `: text`, a description line (S2; w35).
     DECLARE = /\Astate#{WS}+(?:"([^"]+)"#{WS}+as#{WS}+(#{NAME})|(#{NAME})#{WS}+as#{WS}+"([^"]+)"|"([^"]+)"|(#{NAME}))(?:#{WS}*:#{WS}*(.*))?\z/i
+    # `state A.X`, `state A.Y.Z` (S4; w05, svg/id state_05): X declared in
+    # a composite A that the line creates if it is new.
+    DOTTED = /\Astate#{WS}+(#{NAME}(?:\.#{NAME})+)\z/i
     # Any other `state` line, named by what follows the name.
     STATE_LINE = /\Astate#{WS}/i
     # A transition: `A --> B`, `A -> B`, `A ---> B`, `B <-- A`, either end
@@ -108,7 +117,20 @@ module PlantUML::State
 
     def graph : Graph
       d = parse
-      Graph.new(d, entities, @links, @fields, @hide_empty, @composites)
+      Graph.new(d, entities, @links, @fields, @hide_empty, @composites, uids)
+    end
+
+    # The first pass numbers what it declares, in order; the second numbers
+    # each transition's new ends, left then right, and then the transition.
+    private def uids : Hash(String, Int32)
+      out = {} of String => Int32
+      n = 0
+      @declared.each { |e| out[e.alias] = (n += 1) }
+      @links.each do |l|
+        {l.from, l.to}.each { |a| out[a] = (n += 1) unless out.has_key?(a) }
+        n += 1
+      end
+      out
     end
 
     # Every declared state, then every state, start and end a transition
@@ -154,6 +176,8 @@ module PlantUML::State
         open(m, raw, number)
       when text == "}" || text =~ /\Aend#{WS}+state\z/i
         close(raw, number)
+      when m = DOTTED.match(text)
+        dotted(m[1].split('.'), raw, number)
       when m = DECLARE.match(text)
         declare(m, raw, number)
       when STATE_LINE.matches?(text)
@@ -190,6 +214,45 @@ module PlantUML::State
       name = declare(m, raw, number) || return
       @composites << name
       @open << name
+    end
+
+    # `state A.Y.Z`: Z in Y in A. 1.2026.8 creates the leaf first, then any
+    # composite on its path that is new, innermost first (svg/id state_05:
+    # `state A.y.foo` numbers foo 3 and y 4, A being 2 already). A new
+    # outermost name is in the composite the line is written in; one that
+    # exists stays where it is (burl-support's break pass on aa0a28f3:
+    # `state A {` / `state A.X` / `}` draws as `state A { state X }`).
+    #
+    # The existing head is found only where the line can see it: in the
+    # composite the line is written in, or at the top level. Anywhere else
+    # 1.2026.8 makes a second state of that name in the current composite
+    # (burl-support's re-pass on 19e550e4: six probes, the rule fits eleven),
+    # which one name cannot hold here: refused as in two composites.
+    private def dotted(parts : Array(String), raw, number)
+      head = @declared.find(&.alias.==(parts[0]))
+      if head && !(head.parent.nil? || head.parent == @open.last?)
+        return gap(number, raw, "a state #{parts[0]} in two composite states")
+      end
+      parents = parts.map_with_index { |_, i| i == 0 ? (head ? head.parent : @open.last?) : parts[i - 1] }
+      parts.each_with_index do |name, i|
+        e = @declared.find(&.alias.==(name)) || next
+        unless e.parent == parents[i]
+          return gap(number, raw, "a state #{name} in two composite states")
+        end
+        # A plain state the path would make a composite: 1.2026.8 fails
+        # there (`Entity.checkGroup`, UnsupportedOperationException; the
+        # same pass: `state A.B` then `state A.B.C`).
+        if i < parts.size - 1 && !@composites.includes?(name)
+          return gap(number, raw, "a plain state #{name} made a composite state by a dotted name")
+        end
+      end
+      order = [parts.size - 1] + (0...parts.size - 1).to_a.reverse
+      order.each do |i|
+        name = parts[i]
+        next if @declared.any?(&.alias.==(name))
+        @declared << Entity.new(name, name, Kind::State, number, parents[i])
+      end
+      parts[0...-1].each { |c| @composites << c }
     end
 
     private def close(raw, number)
@@ -263,12 +326,12 @@ module PlantUML::State
     # (`:`) or a name with a dot (`A.X`).
     private def state_line(text, raw, number)
       construct = case text
-                  when /<<([^<>]*)>>/                   then "a stereotype <<#{$1}>> on a state"
-                  when /#{WS}#/                         then "a colour or a line style on a state"
-                  when /\{\s*\z/                        then "a composite state written #{text.rstrip}"
-                  when /:/                              then "a state's description (state X : text)"
-                  when /\Astate#{WS}+[\p{L}\p{N}_]+\./i then "a state name with a dot"
-                  else                                       "state #{text.split(/#{WS}+/, 2)[1]?}"
+                  when /<<([^<>]*)>>/                 then "a stereotype <<#{$1}>> on a state"
+                  when /#{WS}#/                       then "a colour or a line style on a state"
+                  when /\{\s*\z/                      then "a composite state written #{text.rstrip}"
+                  when /:/                            then "a state's description (state X : text)"
+                  when /[\p{L}\p{N}_]\.[\p{L}\p{N}_]/ then "a state name with a dot"
+                  else                                     "state #{text.split(/#{WS}+/, 2)[1]?}"
                   end
       gap(number, raw, construct)
     end

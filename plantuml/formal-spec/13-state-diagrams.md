@@ -206,3 +206,67 @@ the composite out as a dot cluster: "a composite state laid out as a
 cluster", until S4. A description on a composite is refused. A lone `_` in
 a state's text is no longer refused (only `__` underlines): scxml state2's
 `count_val := 0` and plan 1355's `Data_1` draw EQ.
+
+## S4: composites laid out as dot clusters
+
+Measured 2026-11-17 by lane-pumlstate for plan 1355's S4, against master
+`ec2bfefb`, with the same oracle and `GRAPHVIZ_DOT`; the jar gate on svg/id
+state_03 and state_05, w04, w05 and w37 with a smetana twin read EQ 6 of 6.
+
+**G6. Dotted names.** `state A.X`, `state A.Y.Z` declare the last name in
+the composites before it, creating each that is new. 1.2026.8 creates the
+leaf first, then any new composite on its path, innermost first (svg/id
+state_05's ids). A name already in another composite is refused by name.
+
+**T15. Entity numbers.** One counter over entities and transitions in
+creation order: the first pass numbers what it declares; the second
+numbers each transition's new ends, left then right, then the transition.
+The number names a cluster's point, `zaent0002` (state_05: x 1, A 2, foo 3,
+y 4, z 5, B 6, the start 7, the end 10).
+
+**T16. Which composites are clusters.** A composite that some transition
+crosses, with exactly one end inside it, is a dot cluster in the run of its
+nearest ancestor with a run of its own, or the page's; every other filled
+composite keeps its own run (T12). A run's ids are C4's: each cluster takes
+4, then its members, then its nested clusters, depth first; then the run's
+other entities (12 T13). A cluster's title table is its name's width (or
+its description's, if wider) by its name's height plus the description's
+and 5, less 5, truncated.
+
+**T17. A transition ending on a cluster.** Dot gets the cluster's point,
+`zaent<number> [shape=point,width=.01,label=""]`, inside `a` and `i`
+wrapper subgraphs round the p0/p1 pair. The path dot returns is clipped
+where it enters or leaves the cluster's frame (`DotPath.simulateCompound`):
+the piece crossing the frame is halved 8 times, de Casteljau at one half,
+keeping each half whose end is outside. A frame contains a point on its
+least sides and not its greatest. The head and its 5 cut then apply as
+T6. A `<--` transition to or from a cluster is refused by name.
+
+**T18. A cluster's drawing** (`Cluster.drawUState`): dot's frame, the
+name's band filled with rounded top corners down to the name's line, the
+outline unfilled at radius 12.5, the line under the name, and the name
+centred across the frame at its title table's height (svg/id state_03:
+117 by 120, the line 24.068 down). A description adds a band filled and
+stroked `#F1F1F1` 1 wide, its lines' height plus 5, a second line under
+it, and its lines at 5 in from 2.5 under the first line (w37). The frame's
+extent is a rect's and its lines'.
+
+**S5.** A description on a composite with its own run is refused by name.
+
+**G6, measured further** (burl-support's break pass on aa0a28f3). A dotted
+path's head that already exists stays where it is, wherever the line is
+written: `state A {` / `state A.X` / `}` draws as `state A { state X }`. A
+dotted path through a name already declared as a plain state, `state A.B`
+then `state A.B.C`, fails in 1.2026.8 (`Entity.checkGroup`,
+UnsupportedOperationException, exit 200), and is refused by name: "a plain
+state B made a composite state by a dotted name". A name a transition
+first names, or the reverse order `state A.B.C` then `state A.B`, draws.
+
+**G6, narrowed** (burl-support's re-pass on 19e550e4, eleven probes). An
+existing head is used only where the line can see it: a child of the
+composite the line is written in, or a state at the top level. Anywhere
+else 1.2026.8 makes a second state of that name in the current composite
+(`state O { state A { … } }` then `state A.Y` draws two A's). One name
+cannot hold two states here, so that is refused, "a state A in two
+composite states". The rule is inferred from the measurements, not read
+in the Java.

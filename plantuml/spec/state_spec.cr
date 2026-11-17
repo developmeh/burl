@@ -14,7 +14,8 @@ module StateSpec
   PAGES = %w(s1-chain s1-reverse s1-single s1-declared s1-aliases s1-seq-words s1-preproc s1-long-dash s1-label-wide
     s1-declared-late s1-reverse-long s1-redeclare s1-redeclare-bare
     s2-fields s2-hide-empty s2-blank-lines s2-bold-cont s2-state-colon s2-field-first s2-hide-only
-    s3-composite s3-inner-ends s3-nested s3-siblings s3-inner-labels s3-wide-name s3-empty s3-made-inside)
+    s3-composite s3-inner-ends s3-nested s3-siblings s3-inner-labels s3-wide-name s3-empty s3-made-inside
+    s4-into s4-out-of s4-dotted s4-nested s4-mixed s4-desc s4-both s4-labels s4-dotted-inside s4-dotted-existing)
 
   def self.source(name : String) : String
     File.read(DIR / "#{name}.puml")
@@ -106,10 +107,13 @@ end
 
 describe "what the state subset refuses by name (plan 1355 S1)" do
   {
-    "state A {\nstate B\n}\n[*] --> B"                                                    => "a composite state laid out as a cluster (a transition across its edge: [*] at the top level, B in A)",
-    "state A {\nstate B\nB --> A\n}"                                                      => "a composite state laid out as a cluster (a transition across its edge: B in A, A at the top level)",
-    "state A {\n[*] --> B\n}\nstate \"Outer B\" as B"                                     => "a composite state laid out as a cluster (a transition across its edge: [*] in A, B at the top level)",
-    "state A {\nstate B\n}\nA : text"                                                     => "a description on a composite state",
+    "state A {\nstate B\n}\nA : text"                                                     => "a description on a composite state laid out in its own run",
+    "state A {\nstate B\n}\n[*] --> B\nA <-- C"                                           => "a transition written <-- to or from a composite laid out as a cluster",
+    "state x\nstate A.x"                                                                  => "a state x in two composite states in a state diagram",
+    "state A.B\nstate A.B.C"                                                              => "a plain state B made a composite state by a dotted name in a state diagram",
+    "state A {\nstate B\n}\nstate A.B.C"                                                  => "a plain state B made a composite state by a dotted name in a state diagram",
+    "state O {\nstate A {\nP --> Q\n}\n}\nstate A.Y"                                      => "a state A in two composite states in a state diagram",
+    "state O {\nstate A.B\n}\nstate A.B.C"                                                => "a state A in two composite states in a state diagram",
     "state A <<s>> {\nstate B\n}"                                                         => "a stereotype <<s>> on a state in a state diagram",
     "state A {\nstate B"                                                                  => "a composite state A that is never closed in a state diagram",
     "[*] --> A\n}"                                                                        => "a } with no composite state open in a state diagram",
@@ -121,7 +125,7 @@ describe "what the state subset refuses by name (plan 1355 S1)" do
     "[*] --> A\nA :"                                                                      => "an empty description line in a state diagram",
     "[*] --> A\nA : **bold\\nstill**"                                                     => "bold (**) left open across a line break in a state's description in a state diagram",
     "[*] --> A\nA : x | y"                                                                => "creole or an escape in a state's description",
-    "state A.X\n[*] --> X"                                                                => "a state name with a dot in a state diagram",
+    "state \"L\" as A.X\n[*] --> X"                                                       => "a state name with a dot in a state diagram",
     "hide stereotype\n[*] --> A"                                                          => "hide stereotype in a state diagram",
     "skinparam ranksep 20\n[*] --> A"                                                     => "skinparam in a state diagram",
     "!pragma layout smetana\n[*] --> A"                                                   => "!pragma layout smetana, a layout engine other than dot, in a state diagram",
