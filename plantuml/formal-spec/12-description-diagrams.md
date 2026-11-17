@@ -451,17 +451,31 @@ jar, 2026-11-08; the Java was not read.
   source order, then the kind: `«x»`, `«y»`, `«container»`. Each line is
   measured as S4's one line is, and the `.dot` sizes follow. A tag nothing
   styles still draws its line. `hide stereotype` hides all of them.
-- **Each paint key is the last write qualified by the first stereotype
-  that has one**, else the unqualified one. `<<x>><<y>>` takes `<<x>>`'s
-  fill and `<<y>><<x>>` `<<y>>`'s. A tag that sets only the fill keeps
+- **Each paint key is the last write qualified by any of the element's
+  stereotypes**, else the unqualified one. Which tag `$tags` lists first
+  does not matter: with x's tag written before y's, `<<x>><<y>>` and
+  `<<y>><<x>>` both take y's fill, shape, `BorderThickness` and
+  shadowing, and an `UpdateElementStyle("container")` written after a tag
+  beats the tag. A key naming two stereotypes (below) beats one naming
+  one, whenever it was written. Re-recorded from 1.2026.10, plan 1354 M8
+  (2026-11-17): on 1.2026.8 the first stereotype with a key won, so
+  `<<x>><<y>>` took x's fill. A tag that sets only the fill keeps
   the kind's border, which is LayoutOptions-06's `backend_api`: the fill
   `#335DA5` from `<<backendContainer>>` and the border `#3C7FC0` from
   `<<container>>`. Every stereotype line takes the one `StereotypeFontColor`.
-- **A stereotype with a `&` in it, and more besides, matches no key**, on
-  an element and on a link alike, and is still drawn (`«a&b»`). `a&b`,
-  `a&`, `&a` and `container&a` all match nothing. README-18's
-  `<<v1.0&v1.1>><<v1.0>><<v1.1>>` takes `<<v1.0>>`'s border. A `.` in a
-  tag matches, as S6's labels do.
+- **An element's stereotype with a `&` in it, and more besides, matches
+  no key**, on an element and on a link alike, and is still drawn
+  (`«a&b»`). Tags `a&b`, `a&`, `&a` and `container&a` are styled by
+  nothing. A `.` in a tag matches, as S6's labels do.
+- **A key's `&` names several stereotypes.** `rectangle<<a&b>>` applies to
+  an element carrying both `<<a>>` and `<<b>>`, and beats `rectangle<<a>>`
+  even when that is written after it. The key is split as Java splits a
+  string: `a&` names `a`, `&a` and `a & b` apply to nothing, and `a&a`
+  counts as two (`FromSkinparamToStyle.addStyle`). C4's combined tag is
+  this: README-18's `<<v1.0&v1.1>><<v1.0>><<v1.1>>` takes
+  `AddElementTag("v1.0&v1.1")`'s border, and `container&a` styles a
+  container tagged `a`. Measured on 1.2026.10, plan 1354 M8 (2026-11-17;
+  probes f1, k1 to k5). On 1.2026.8 README-18 took `<<v1.0>>`'s border.
 - **`<<&>>` alone is a wildcard.** `AddElementTag("&", $bgColor="#ff0000")`
   fills every rectangle red, untagged ones too, and `AddRelTag("&")`
   styles a link tagged `&`. An element tagged `y` takes `<<y>>`'s fill
@@ -487,7 +501,7 @@ jar, 2026-11-08; the Java was not read.
   `EightSidedShape` draws a database. `BorderStyle dashed` dashes the
   border 7,7, and `BorderThickness N` makes it N wide.
 - **A link's tag** is `arrow<<t>>Color`, read as a sequence message's tag
-  is (07 T146): each part from the first tag that sets it. The colour
+  is (07 T146): each part from the key written last that sets it. The colour
   strokes the path and fills and strokes the head, `text:` colours the
   label, and `line.dashed` and `line.dotted` dash the path 7,7 and 1,3,
   never the head. A link's stereotype draws no text, hidden or not.

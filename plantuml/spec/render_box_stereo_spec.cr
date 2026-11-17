@@ -11,7 +11,9 @@ require "./oracle_expected"
 # `rnd3-boxstereo-2026-10-16.tar.gz`): `s*` a stereotype's colours and their
 # precedence, `u*` keys that draw nothing and a spotted stereotype, `w*`
 # inline colours, `c4a` C4's own box, `n*` a stereotype with `_` or `.` on a
-# participant and a box, `m*` an inline colour under `monochrome`.
+# participant and a box, `m*` an inline colour under `monochrome`. `lw*`
+# are recorded from 1.2026.10 at `a00edda` (plan 1354 M8, 2026-11-17): which
+# key wins when several apply, and how a key's `&` splits (`Skin.applying`).
 module BoxStereoSpec
   DIR = Path[__DIR__, "fixtures", "render", "oracle"]
 
@@ -51,8 +53,8 @@ module BoxStereoSpec
 end
 
 describe "a box's stereotype and colour" do
-  it "has the 42 box fixtures it was measured on" do
-    BoxStereoSpec.names.size.should eq(42)
+  it "has the 50 box fixtures it was measured on" do
+    BoxStereoSpec.names.size.should eq(50)
   end
 
   BoxStereoSpec.names.each do |name|

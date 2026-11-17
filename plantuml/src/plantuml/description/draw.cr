@@ -106,9 +106,10 @@ module PlantUML::Description
 
     # The paints of an element whose stereotypes are `stereos`, the tags
     # `$tags` writes and then the kind. Each key is the last write qualified
-    # by the first stereotype that has one, else the unqualified one
-    # (measured 2026-11-08: `<<x>><<y>>` takes `<<x>>`'s fill, and the
-    # kind's border when no tag sets one). `RoundCorner N` draws corners of
+    # by any of them, else the unqualified one (`Style#first`): with x's tag
+    # written before y's, `<<x>><<y>>` and `<<y>><<x>>` both take y's fill,
+    # and the kind's border when no tag sets one (1.2026.10, plan 1354 M8,
+    # 2026-11-17). `RoundCorner N` draws corners of
     # radius N / 2, `DiagonalCorner N` cuts each corner N along both sides,
     # and `BorderStyle dashed` dashes the border 7,7. A diagonal and a round
     # corner together, a diagonal on a database or a queue, any other border
@@ -169,7 +170,7 @@ module PlantUML::Description
     # colour, its label's colour, its path's dash, and the width of both
     # its path and its head. `arrow<<t>>Color` is read as a sequence
     # message's tag is (`Render::ArrowTag`, 07 T146), each part from the
-    # first tag that sets it. Unlike a sequence message's head, which stays
+    # last key, over all its tags, that sets it. Unlike a sequence message's head, which stays
     # 1 wide (07 T146), a description link's head takes `line.bold`'s 2
     # and `thickness`'s N, as its path does (r-bold, r-thick, 2026-11-08):
     # the two diagrams draw a tagged arrow differently, and neither is the

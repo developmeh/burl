@@ -19,13 +19,6 @@ render/oracle/ltable-pc08.svg	render_label_table_spec.cr	c4-property-table	Expec
 render/oracle/ltable-pc09.svg	render_label_table_spec.cr	c4-property-table	Expected: "the canvas's height: 241px against 277px" to be nil
 render/oracle/ltable-pc10.svg	render_label_table_spec.cr	c4-property-table	Expected: "the canvas's width: 158px against 165px" to be nil
 render/oracle/ltable-pc11.svg	render_label_table_spec.cr	c4-property-table	Expected: "the canvas's height: 174px against 210px" to be nil
-description/c4-reltag-two.svg	description_spec.cr	later-stereotype-wins	Expected: ["rect f=#438dd5 s=#3c7fc0 sw=0.5 da= w= i=",
-description/c4-tag-corpus-readme-18.svg	description_spec.cr	later-stereotype-wins	Expected: ["rect f=#438dd5 s=#d73027 sw=0.5 da= w= i=",
-description/c4-tag-two-ab.svg	description_spec.cr	later-stereotype-wins	Expected: ["rect f=#0000ff s=#3c7fc0 sw=0.5 da= w= i=",
-description/c4-tag-two-mix.svg	description_spec.cr	later-stereotype-wins	Expected: ["rect f=#00ff00 s=#3c7fc0 sw=0.5 da= w= i=",
-render/oracle/arrow-tag-label-order.svg	render_arrow_tag_spec.cr	later-stereotype-wins	Expected: "element 15: polygon fill=#FF0000 stroke=#FF0000 width=1.0 dash= against polygon fill=#0000FF stroke=#0000FF width=1.0 dash=" to be nil
-render/oracle/boxst-s05.svg	render_box_stereo_spec.cr	later-stereotype-wins	Expected: ["rect fill=#00FF00 stroke=#181818",
-render/oracle/boxst-s12.svg	render_box_stereo_spec.cr	later-stereotype-wins	Expected: ["rect fill=#00FF00 stroke=#181818",
 render/oracle/notes-parallel-contact.svg	render_notes_spec.cr	m4-amp-note	Expected: "the canvas's viewBox: 0 0 169 162 against 0 0 151 162" to be nil
 render/oracle/notes-parallel-overlap.svg	render_notes_spec.cr	m4-amp-note	Expected: "the canvas's viewBox: 0 0 244 144 against 0 0 144 144" to be nil
 render/oracle/notes-parallel-previous-only.svg	render_notes_spec.cr	m4-amp-note	Expected: "the canvas's viewBox: 0 0 156 182 against 0 0 151 182" to be nil

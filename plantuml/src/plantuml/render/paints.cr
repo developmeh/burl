@@ -325,7 +325,7 @@ module PlantUML::Render
     # ---- boxes and legends
 
     # A box's frame and title: by its stereotypes (`sequencebox<<st>>`,
-    # the first of them that sets a role, then `sequenceBox…`), with its
+    # the key written last over all of them, then `sequenceBox…`), with its
     # inline `#colour` filling it over both (RND-3a; `Doll.getUsedStyles`,
     # measured in plan 318 note 549). An inline colour goes through
     # `monochrome` too (`#FF0000` draws `#4C4C4C`).

@@ -11,7 +11,8 @@ module PlantUML::Description
   # `<<t1>><<t2>><<container>>`, in source order (12 S19).
   record Entity, alias : String, label : String, stereotype : String, line_number : Int32, group : String? = nil,
     shape : String = "rectangle", tags : Array(String) = [] of String do
-    # Every stereotype, tags first, as 1.2026.8 draws and looks them up.
+    # Every stereotype, tags first, in the order they are drawn. A lookup
+    # takes the key written last over all of them (`Style#first`).
     def stereotypes : Array(String)
       tags + [stereotype]
     end

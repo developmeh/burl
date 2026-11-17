@@ -62,7 +62,8 @@ describe "a message's stereotype and its arrow<<S>>Color tag" do
   %w(no-key c4-block c4-reltag late-key other-tag two-keys-merge labels-merge label-order dotted self
     self-dotted-dashed self-bold async async-bold cross both-ends inline-colour over-inline-dotted
     thickness bold-over-thickness autonumber over-arrow-font over-arrow-color named-colours monochrome
-    over-arrow-style keeps-arrow-style teoz return-untagged multicast parallel slanted).each do |file|
+    over-arrow-style keeps-arrow-style teoz return-untagged multicast parallel slanted
+    later-wins amp-key).each do |file|
     it "draws arrow-tag-#{file} as 1.2026.8 does" do
       OracleExpected.check("render/oracle/arrow-tag-#{file}.svg") do
         ArrowTagSpec.difference(file).should be_nil

@@ -92,11 +92,21 @@ module PlantUML::Render
     # The line the first element called `name` is created on, or nil. A
     # participant is created where it is declared or first mentioned
     # (`Participant#line_number`); a stereotype-qualified key reaches only
-    # the participants carrying that stereotype.
+    # the participants carrying every stereotype it names (`a&b` names two,
+    # `Skin.qualifier_parts`), as `Skin.applying` applies it. Matching the
+    # whole `a&b` against one label reached nobody, so a late `&` key went
+    # unrefused and recoloured a participant the jar leaves alone
+    # (burl-support's t4 to t8, plan 1354 M8, 2026-11-17).
     def self.first(d : Diagram, name : String, stereotype : String?) : Int32?
       if kind = ParticipantKind.parse?(name)
         ps = d.participants.select(&.kind.==(kind))
-        ps = ps.select { |p| p.stereotype.try { |s| Skin.labels(s).includes?(stereotype) } } if stereotype
+        if stereotype
+          parts = Skin.qualifier_parts(stereotype)
+          ps = ps.select do |p|
+            labels = p.stereotype.try { |s| Skin.labels(s) } || [] of String
+            !parts.empty? && parts.all? { |part| labels.includes?(part) }
+          end
+        end
         return ps.min_of?(&.line_number)
       end
       d.elements.select { |el| creates?(el, name) }.min_of?(&.line_number)

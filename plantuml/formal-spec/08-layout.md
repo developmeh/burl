@@ -14099,9 +14099,15 @@ text x=28.473 y=69.965 len= fs=13 "m"
 
 Burl-44, 2026-10-16, the 1.2026.8 jar at `149874a` (plantuml.burl note
 37, `rnd3-boxstereo-2026-10-16.tar.gz`). `s01` is byte for byte `box
-"Box"` less the embedded source. `s05`/`s07`: the first stereotype in the
-box line wins. `s24`: properties merge. `s08`: the inline colour beats the
-stereotype. `c4a`: C4's own box. `n2`: a label with `_`.
+"Box"` less the embedded source. `s05`/`s07`: the key written last wins,
+whichever stereotype the box line names first. `s24`: properties merge.
+`s08`: the inline colour beats the stereotype. `c4a`: C4's own box. `n2`: a
+label with `_`.
+
+Re-recorded from 1.2026.10, plan 1354 M8 (2026-11-17): every transcript
+below was re-run on the 1.2026.10 jar at `a00edda`, and only `s05` changed,
+from `#F00` to `#0F0`. On 1.2026.8 the first stereotype in the box line
+won, so `s05` drew `<<a>>`'s red.
 
 `s01`, source:
 
@@ -14129,7 +14135,7 @@ A -> B : m
 ```
 
 ```
-   box  x=16 y=11 w=48.411 h=145.548 fill=#F00 stroke:#181818;stroke-width:0.5;
+   box  x=16 y=11 w=48.411 h=145.548 fill=#0F0 stroke:#181818;stroke-width:0.5;
    text x=28 y=24.897 13 fill=#000 "Box"
 ```
 
