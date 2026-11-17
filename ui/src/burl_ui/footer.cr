@@ -180,6 +180,13 @@ module Burl
       # names the one thing that fixes it.
       NOT_AT_PATH = "not at its path#{SEPARATOR}put it back to save"
 
+      # The line a quit says when what was typed could not be written
+      # anywhere, so the quit was refused once (plan 285, NEWERQUITLOSS-R2;
+      # Paul: "Refuse the quit once, say so, and keep the window open").
+      # The wording is a draft, awaiting his answer on the REVIEW under
+      # plan 285.
+      QUIT_NOT_KEPT = "not quit#{SEPARATOR}your text could not be saved#{SEPARATOR}quit again to leave without it"
+
       # The save zone's line for a held notebook whose upgrade raised, until
       # a reopen: `couldn't become writable - <reason> - reopen to edit`,
       # with the raise's own words as the reason (Paul's answers on

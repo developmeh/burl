@@ -1,0 +1,12 @@
+# Plan 285, NEWERQUITLOSS-R2 (Paul: "Refuse the quit once, say so, and keep
+# the window open"). The text "unsaved words" was typed, the notebook was
+# replaced on disk, and the recovered folder could not be made, so no file
+# holds it. File > Quit was asked for and taken back: the window is still
+# here, and the footer says why and what a second quit does. The footer
+# wording is a draft, awaiting Paul's answer on the review under plan 285.
+#
+# `footer_file` is the assertion that can fail: with the refusal removed
+# the quit goes through, the loop ends, and no frame carries this line.
+mode Tree
+footer_chip read-only
+footer_file not quit - your text could not be saved - quit again to leave without it

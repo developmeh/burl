@@ -234,6 +234,92 @@ describe "a remark being typed when the window quits" do
     end
   end
 
+  # burl-support's Q3: a remark draft is kept first, on every path, and its
+  # failed write used to be dropped with no word. A writable notebook has
+  # nothing else to refuse the quit.
+  it "refuses a quit once when a remark draft could not be kept, and lets the second go through" do
+    with_keep_app do |app, _db, recovered, _note|
+      blocker = File.join(File.dirname(recovered), "a-file")
+      File.write(blocker, "not a folder")
+      ENV[Burl::UI::Recovered::DIR_ENV] = File.join(blocker, "recovered")
+      app.ke_open_remark!(0, "a draft with nowhere to go")
+      app.ready_to_quit?.should be_false
+      File.exists?(File.join(blocker, "recovered")).should be_false # the fixture fired: the write failed
+      app.link_status_refusal.should eq(Burl::UI::Footer::QUIT_NOT_KEPT)
+      app.ke_remark_line.should_not be_nil # the draft is still in the window
+      app.ready_to_quit?.should be_true
+    end
+  end
+
+  # plan 285, NEWERQUITLOSS-R2: the keep's write failed (a recovered
+  # folder that cannot be made stands for a full disk), so the quit is
+  # refused once, the footer says so, and the second quit goes through.
+  it "refuses a quit once when the notebook is away and the keep's write fails" do
+    with_keep_app do |app, db, recovered, _note|
+      blocker = File.join(File.dirname(recovered), "a-file")
+      File.write(blocker, "not a folder")
+      ENV[Burl::UI::Recovered::DIR_ENV] = File.join(blocker, "recovered")
+      app.ke_type_body!("typed while away, disk full")
+      away(db) do
+        app.ready_to_quit?.should be_false
+        File.exists?(File.join(blocker, "recovered")).should be_false # the fixture fired: the write failed
+        app.link_status_refusal.should eq(Burl::UI::Footer::QUIT_NOT_KEPT)
+        app.ready_to_quit?.should be_true
+      end
+    end
+  end
+
+  # burl-support's D1: a refusal is about one failure. Between two quits a
+  # write lands (the notebook came back), so a later failure is refused
+  # again rather than silently let through.
+  it "refuses again after a write landed between two failed quits" do
+    with_keep_app do |app, db, recovered, _note|
+      blocker = File.join(File.dirname(recovered), "a-file")
+      File.write(blocker, "not a folder")
+      ENV[Burl::UI::Recovered::DIR_ENV] = File.join(blocker, "recovered")
+      app.ke_type_body!("first, while away")
+      away(db) { app.ready_to_quit?.should be_false } # refused: the once is spent
+      app.ke_autosave!                                # the notebook is back; the text is written
+      app.ke_type_body!(" and second, away again")
+      away(db) do
+        app.ready_to_quit?.should be_false # a new failure, refused again
+      end
+    end
+  end
+
+  # burl-support's D2: what the first failure held must not outlive it. The
+  # text was written once the notebook came back, so a later quit while
+  # away, with nothing unwritten, has nothing to lose and is not refused.
+  it "does not refuse a quit for text a later write already landed" do
+    with_keep_app do |app, db, recovered, _note|
+      blocker = File.join(File.dirname(recovered), "a-file")
+      File.write(blocker, "not a folder")
+      ENV[Burl::UI::Recovered::DIR_ENV] = File.join(blocker, "recovered")
+      app.ke_type_body!("written later")
+      away(db) { app.ready_to_quit?.should be_false }
+      app.ke_autosave!
+      db.save # the committed text is in the file too, so nothing is stranded
+      away(db) { app.ready_to_quit?.should be_true }
+    end
+  end
+
+  # burl-support's D3: a draft and a body that both failed are one refusal,
+  # not two. The second quit goes through.
+  it "refuses once, not twice, when a draft and the text both failed to keep" do
+    with_keep_app do |app, db, recovered, _note|
+      blocker = File.join(File.dirname(recovered), "a-file")
+      File.write(blocker, "not a folder")
+      ENV[Burl::UI::Recovered::DIR_ENV] = File.join(blocker, "recovered")
+      app.ke_type_body!("body that cannot be kept")
+      app.ke_open_remark!(0, "a draft that cannot be kept")
+      replace_on_disk(db)
+      app.ke_poll!
+      app.replaced_on_disk?.should be_true
+      app.ready_to_quit?.should be_false
+      app.ready_to_quit?.should be_true
+    end
+  end
+
   it "is kept when the note was archived underneath it" do
     with_keep_app do |app, db, recovered, note|
       app.ke_open_remark!(0, "on an archived note")

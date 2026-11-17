@@ -7932,3 +7932,14 @@ nav-remark-fence-open	expand-all,edit-body,select-all,clipboard:```crystal\nputs
 # triangle opened. The open remark's band lies on the fence's first code
 # row, over the fence's band (`StyledSpan#under`) and under the text.
 nav-remark-fence-row-open	expand-all,edit-body,select-all,clipboard:```crystal\nputs 1\nputs 2\n```\n\nShip after the check is green.\nThe tag goes to sr.ht last.,paste,annotate:0:why crystal and not shell,annotate:4:keep this gap,annotate:5:green on the box too,escape,click:412:41	4	1280x800
+
+# --- Plan 285, NEWERQUITLOSS-R2: a quit whose keep failed is refused once ---
+#
+# Paul: "Refuse the quit once, say so, and keep the window open". The
+# notebook is replaced on disk at frame 1 (`external/quit-refused-once.write`)
+# and the recovered folder cannot be made (`recovered-dir-blocked`, a file
+# where its parent should be, as on a full disk), so the text typed before
+# the replacement has nowhere to go. `quit` is File > Quit: it is asked for,
+# refused, and the window stays up with the footer saying so. A second quit
+# would go through.
+quit-refused-once	down,edit-body,type:unsaved words,recovered-dir-blocked,frame:3,quit	8	1280x800

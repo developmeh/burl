@@ -263,6 +263,61 @@ describe "quitting a notebook a newer burl wrote, with text typed (BUG NEWERQUIT
     end
   end
 
+  # plan 285, NEWERQUITLOSS-R2 (Paul: "Refuse the quit once, say so, and
+  # keep the window open"): a quit whose keep failed is refused, and the
+  # footer says so; the second quit goes through.
+  it "refuses a quit once when the keep's write fails, and lets the second go through" do
+    nq_newer_db do |db, _path|
+      nq_app(db) do |app, recovered|
+        blocker = File.join(File.dirname(recovered), "a-file")
+        File.write(blocker, "not a folder")
+        ENV[Burl::UI::Recovered::DIR_ENV] = File.join(blocker, "recovered")
+        nq_select(app, db, "Alpha")
+        app.spec_step("edit-body,type:typed while the disk is full")
+        app.ready_to_quit?.should be_false
+        File.exists?(File.join(blocker, "recovered")).should be_false # the fixture fired: the write failed
+        app.link_status_refusal.should eq(Burl::UI::Footer::QUIT_NOT_KEPT)
+        app.body_editor.text.should contain("typed while the disk is full")
+        app.ready_to_quit?.should be_true
+      end
+    end
+  end
+
+  # burl-support's Q1: one refusal must not spend "once" for the rest of the
+  # session. A keep that lands re-arms it, so a later failure is refused too.
+  it "refuses again when a later keep fails after one landed" do
+    nq_newer_db do |db, _path|
+      nq_app(db) do |app, recovered|
+        blocker = File.join(File.dirname(recovered), "a-file")
+        File.write(blocker, "not a folder")
+        ENV[Burl::UI::Recovered::DIR_ENV] = File.join(blocker, "recovered")
+        nq_select(app, db, "Alpha")
+        app.spec_step("edit-body,type:first text")
+        app.ready_to_quit?.should be_false # refused: the once is spent
+        ENV[Burl::UI::Recovered::DIR_ENV] = recovered
+        app.spec_step("keep-open-edits")
+        kept = app.recovered_path.not_nil! # the fixture fired: a keep landed
+        # The file can no longer be replaced, which is how a later write fails.
+        File.delete(kept)
+        Dir.mkdir(kept)
+        app.spec_step("edit-body,type:second text")
+        app.ready_to_quit?.should be_false # refused again, not spent
+      end
+    end
+  end
+
+  # The control: a keep that lands is not refused, and says nothing.
+  it "does not refuse a quit whose keep landed" do
+    nq_newer_db do |db, _path|
+      nq_app(db) do |app, _recovered|
+        nq_select(app, db, "Alpha")
+        app.spec_step("edit-body,type:typed into a newer file")
+        app.ready_to_quit?.should be_true
+        app.link_status_refusal.should be_nil
+      end
+    end
+  end
+
   it "keeps nothing when nothing was typed" do
     nq_newer_db do |db, path|
       before = File.read(path)

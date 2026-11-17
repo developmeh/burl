@@ -26,8 +26,69 @@ module Burl
       # The frame the replacement was seen, so the footer repaints then.
       @replaced_frame = -1_000_000
 
+      # Whether the last `#keep_unwritten_edits!` had text and no file took
+      # it (a full disk, say). The Replaced arm reads it to leave an editor
+      # open (`#keep_open_for_retry?`), and a quit reads it
+      # to refuse once (`#refuse_quit_once!`).
+      @keep_failed = false
+      # Whether a keep ran in the quit being decided. `@keep_failed` outlives
+      # its keep, so a quit reads it only when this is set.
+      @keep_ran = false
+      # What the last refused quit said it could not keep. A later quit that
+      # fails to keep exactly this goes through; one that fails to keep
+      # anything else is refused afresh. Forgotten when a write lands.
+      @refused_lost = [] of Recovered::Entry
+      # What the last failed keep tried to write, kept so the next keep
+      # writes it too when its editor has closed in between. Forgotten when
+      # a write lands.
+      @failed_entries = [] of Recovered::Entry
+
       def replaced_on_disk? : Bool
         @replaced_on_disk
+      end
+
+      # Plan 285, NEWERQUITLOSS-R1: a rename, guidance edit or body edit
+      # whose keep failed stays open. A rename's and a guidance edit's text
+      # is read from the open mode (`#unwritten_entries`), so closing one
+      # would drop the only copy the quit could retry. The body is named
+      # too, measured in the render harness: once the editor closed, the
+      # frames after it adopted the replacement's text over the typed
+      # words, and the quit then found nothing to keep.
+      def keep_open_for_retry? : Bool
+        @keep_failed && @mode.in?(Mode::Rename, Mode::EditGuidance, Mode::EditBody)
+      end
+
+      # Plan 285, NEWERQUITLOSS-R2 (Paul: "Refuse the quit once, say so,
+      # and keep the window open"): a quit that could not keep *lost* (the
+      # text no keep could write, drafts included) is taken back, and says
+      # so. Both ways of asking to quit are cleared, so the loop in `ui.cr`
+      # stops asking each frame and a second quit is a new ask. True when
+      # it refused. A quit that fails to keep exactly what the last refusal
+      # named goes through, and loses it, which is the cost Paul accepted;
+      # a quit with other text lost is refused afresh. One refusal per
+      # quit, however many things failed (burl-support's D3). A quit from a
+      # closing session (logout, kill) never gets here at all.
+      private def refuse_quit_once!(lost : Array(Recovered::Entry)) : Bool
+        return false if lost.empty? || lost == @refused_lost
+        @refused_lost = lost
+        withdraw_quit_request!
+        withdraw_window_close!
+        say_refusal!(Footer::QUIT_NOT_KEPT)
+        true
+      end
+
+      # A quit's keep starts: no keep has run in it yet.
+      private def quit_keep_began! : Nil
+        @keep_ran = false
+      end
+
+      # What a quit could not keep: the last keep's text if it failed in
+      # this quit, and every remark draft whose write failed.
+      private def lost_at_quit(drafts_kept : Bool) : Array(Recovered::Entry)
+        lost = [] of Recovered::Entry
+        lost.concat(@failed_entries) if @keep_ran && @keep_failed
+        lost.concat(remark_draft_entries) unless drafts_kept
+        lost
       end
 
       def recovered_path : String?
@@ -41,6 +102,8 @@ module Burl
         @replaced_frame = -1_000_000
         @read_only_recovered_path = nil
         @read_only_kept = [] of Recovered::Entry
+        @keep_failed = false
+        @keep_ran = false
         forget_away_file!
       end
 
@@ -61,10 +124,10 @@ module Burl
       # `Recovered.dir`, and the body dropped from the window once that
       # file holds it, so nothing retries a write that would be refused;
       # `#update_in_frame` closes the editor in the same frame. When the
-      # file could not be written the body stays in the window, and a
-      # rename or guidance edit is closed all the same (the Replaced arm,
-      # `#notice_replaced_on_disk!`). Nil when nothing was unwritten or the
-      # file could not be written.
+      # file could not be written the body stays in the window, and so does
+      # a rename or guidance edit (`#keep_open_for_retry?`), for the quit to
+      # try again. Nil when nothing was unwritten or the file could not be
+      # written; `@keep_failed` tells the two apart.
       private def keep_unwritten_edits!(why : Recovered::Why = Recovered::Why::Replaced) : String?
         commit_table_cell!(flush: false) if table_cell_focused?
         entries = unwritten_entries
@@ -72,12 +135,20 @@ module Burl
         # leaves them to this one, so a quit while away writes one file).
         entries += remark_draft_entries + stranded_entries if why.away?
         into = why.newer? ? @read_only_recovered_path : @away_recovered_path
-        if entries.empty?
+        @keep_ran = true
+        if entries.empty? && @failed_entries.empty?
+          @keep_failed = false
           drop_kept_body!
           return nil
         end
-        entries = merge_read_only_kept(entries) if why.newer?
+        # What an earlier keep could not write is tried again with the
+        # new text, even if its editor has closed since, so closing an
+        # editor never costs the text (burl-support's Q2).
+        base = @failed_entries.empty? ? @read_only_kept : @failed_entries
+        entries = merge_kept(base, entries) if why.newer? || !@failed_entries.empty?
         path = Recovered.write!(@db.path, entries, into: into, why: why)
+        @keep_failed = path.nil?
+        @failed_entries = path ? [] of Recovered::Entry : entries
         # The window lets go of the text only once a file holds it (plan 285,
         # NEWERQUITLOSS): a write that failed, a full disk, leaves it typed.
         return nil unless path
@@ -161,6 +232,20 @@ module Burl
         true
       end
 
+      # The Replaced arm's quit: the keep made when the replacement was seen
+      # is done, unless it failed, and then it is tried again (the disk may
+      # have room now); `#keep_edits_for_quit` refuses the quit once if it fails again (plan 285,
+      # NEWERQUITLOSS-R2). True: nothing is left for the quit to wait on.
+      private def keep_replaced_at_quit! : Bool
+        if @keep_failed
+          if path = keep_unwritten_edits!
+            @recovered_path = path
+          end
+          return true
+        end
+        true
+      end
+
       # What a later keep adds to the label of a new text under a label
       # already kept.
       KEPT_AGAIN = " (kept again)"
@@ -175,8 +260,8 @@ module Burl
       # The first keep's entries, then the new ones. An entry already kept is
       # not repeated; a new text under a label already kept is added, its
       # label marked, so the file shows both and which came later.
-      private def merge_read_only_kept(entries : Array(Recovered::Entry)) : Array(Recovered::Entry)
-        merged = @read_only_kept.dup
+      private def merge_kept(base : Array(Recovered::Entry), entries : Array(Recovered::Entry)) : Array(Recovered::Entry)
+        merged = base.dup
         entries.each do |entry|
           # A kept entry's label may carry marks, so compare it without them
           # (plan 285, NEWERQUITLOSS third keep).
@@ -217,12 +302,17 @@ module Burl
         end
       end
 
-      # A write landed, so the notebook is back. A later absence starts a
-      # new file rather than overwriting this one.
+      # A write landed, so the notebook is back, and whatever an earlier keep
+      # or refused quit remembered belongs to an episode that is over
+      # (burl-support's D1 and D2). A later absence starts a new file
+      # rather than overwriting this one.
       private def forget_away_file! : Nil
         @away_recovered_path = nil
         @away_kept = nil
         @away_stranded = nil
+        @failed_entries = [] of Recovered::Entry
+        @refused_lost = [] of Recovered::Entry
+        @keep_failed = false
       end
 
       # What the last `#poll_away!` found: nothing at the notebook's path.

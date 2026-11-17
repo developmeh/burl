@@ -369,6 +369,33 @@ describe "flushes after an agent that did not answer (F2 residual)" do
       end
     end
   end
+
+  # plan 285, NEWERQUITLOSS-R2, unsigned arm: the keep's write fails (a
+  # recovered folder that cannot be made), so the quit is refused once.
+  it "refuses a quit once when the unsigned text could not be kept, and lets the second go through" do
+    with_idapp do |app, agent, _, _|
+      blocker = File.join(agent.dir, "a-file")
+      File.write(blocker, "not a folder")
+      saved = ENV[Burl::UI::Recovered::DIR_ENV]?
+      ENV[Burl::UI::Recovered::DIR_ENV] = File.join(blocker, "recovered")
+      begin
+        sock = File.join(agent.dir, "silent.sock")
+        fake = IdAppFakeAgent.new(sock, :silent)
+        idapp_turn_on_with(agent, sock, 0.3.seconds)
+        app.idapp_step("edit-body")
+        app.idapp_type_body("lost-at-quit")
+        app.idapp_step("save")
+        app.ready_to_quit?.should be_false
+        File.exists?(File.join(blocker, "recovered")).should be_false # the fixture fired: the write failed
+        app.link_status_refusal.should eq(Burl::UI::Footer::QUIT_NOT_KEPT)
+        app.idapp_body.should contain("lost-at-quit")
+        app.ready_to_quit?.should be_true
+        fake.close
+      ensure
+        saved ? (ENV[Burl::UI::Recovered::DIR_ENV] = saved) : ENV.delete(Burl::UI::Recovered::DIR_ENV)
+      end
+    end
+  end
 end
 
 describe "an identity.json that is a directory (F3 residual A)" do

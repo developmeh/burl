@@ -29,6 +29,13 @@ class Burl::UI::App
     @mode
   end
 
+  # What the frames after a closed editor do to the typed words: the
+  # window holds the tree's text again, and nothing is dirty.
+  def rn_lose_window_text! : Nil
+    @mode = Mode::Tree
+    drop_kept_body!
+  end
+
   def rn_body_dirty? : Bool
     @body_autosaver.dirty?
   end
@@ -99,6 +106,79 @@ describe "a notebook replaced on disk, in the window" do
       app.rn_body_dirty?.should be_false
       app.footer_save_state.should eq(Burl::UI::Footer.replaced_kept(Burl::UI::Recovered.dir_for_footer))
       app.footer_read_only?.should be_true
+    end
+  end
+
+  # plan 285, NEWERQUITLOSS-R1: a rename whose keep failed stays open, so
+  # the quit can try again; the control is the same rename with a keep that
+  # lands, which closes it as before.
+  it "leaves a rename open when the keep's write fails, and closes it when the keep lands" do
+    with_replaced_app do |app, db, recovered|
+      app.rn_step("rename,type:Renamed")
+      app.rn_mode.should eq(Burl::UI::App::Mode::Rename) # the fixture fired
+      replace_on_disk(db)
+      app.rn_poll!
+      app.replaced_on_disk?.should be_true
+      files_in(recovered).size.should eq(1) # the keep landed
+      app.rn_mode.should eq(Burl::UI::App::Mode::Tree)
+    end
+  end
+
+  it "leaves a rename open when the replaced keep's write fails (R1)" do
+    with_replaced_app do |app, db, recovered|
+      blocker = File.join(File.dirname(recovered), "a-file")
+      File.write(blocker, "not a folder")
+      ENV[Burl::UI::Recovered::DIR_ENV] = File.join(blocker, "recovered")
+      app.rn_step("rename,type:Renamed")
+      replace_on_disk(db)
+      app.rn_poll!
+      app.replaced_on_disk?.should be_true
+      File.exists?(File.join(blocker, "recovered")).should be_false # the fixture fired: the write failed
+      app.recovered_path.should be_nil
+      app.rn_mode.should eq(Burl::UI::App::Mode::Rename)
+    end
+  end
+
+  # plan 285, NEWERQUITLOSS-R2, replaced arm: the quit retries the keep,
+  # and when it fails again is refused once.
+  it "refuses a quit once when the replaced keep's write fails, and lets the second go through" do
+    with_replaced_app do |app, db, recovered|
+      blocker = File.join(File.dirname(recovered), "a-file")
+      File.write(blocker, "not a folder")
+      ENV[Burl::UI::Recovered::DIR_ENV] = File.join(blocker, "recovered")
+      app.rn_type!("unsaved words ")
+      replace_on_disk(db)
+      app.rn_poll!
+      # The body editor stays open too, or the frames after it adopt the
+      # replacement over the typed words (measured in the render harness).
+      app.rn_mode.should eq(Burl::UI::App::Mode::EditBody)
+      app.ready_to_quit?.should be_false
+      app.link_status_refusal.should eq(Burl::UI::Footer::QUIT_NOT_KEPT)
+      app.ready_to_quit?.should be_true
+    end
+  end
+
+  # burl-support's Q2: the person closes the editor after the failed keep,
+  # and the frames after it adopt the replacement over the typed words
+  # (measured in the render harness). The quit still has the text: it is
+  # tried again from what the failed keep held, and written once the disk
+  # has room.
+  it "keeps trying a failed keep's text after the window has lost it" do
+    with_replaced_app do |app, db, recovered|
+      blocker = File.join(File.dirname(recovered), "a-file")
+      File.write(blocker, "not a folder")
+      ENV[Burl::UI::Recovered::DIR_ENV] = File.join(blocker, "recovered")
+      app.rn_type!("unsaved words ")
+      replace_on_disk(db)
+      app.rn_poll!
+      app.rn_lose_window_text!
+      app.rn_body_dirty?.should be_false # the fixture fired: the window holds nothing
+      app.ready_to_quit?.should be_false # refused, not silently let go
+      app.link_status_refusal.should eq(Burl::UI::Footer::QUIT_NOT_KEPT)
+      ENV[Burl::UI::Recovered::DIR_ENV] = recovered
+      app.ready_to_quit?.should be_true
+      files_in(recovered).size.should eq(1)
+      File.read(files_in(recovered).first).should contain("unsaved words")
     end
   end
 

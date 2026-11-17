@@ -304,16 +304,18 @@ module Burl
       #
       # Not while the notebook is away: the away file carries them then
       # (`#keep_unwritten_edits!`), so the quit writes one file, not two.
-      private def keep_remark_drafts! : Nil
-        write_remark_drafts! unless @db.path_empty?
+      # False when a draft's write failed, so the quit can be refused once
+      # (plan 285, NEWERQUITLOSS-R2). The drafts stay in the window.
+      private def keep_remark_drafts! : Bool
+        @db.path_empty? ? true : write_remark_drafts!
       end
 
-      private def write_remark_drafts! : Nil
+      private def write_remark_drafts! : Bool
         entries = remark_draft_entries
-        return if entries.empty?
-        if path = Recovered.write!(@db.path, entries, into: @remark_recovered_path, why: Recovered::Why::Remarks)
-          @remark_recovered_path = path
-        end
+        return true if entries.empty?
+        path = Recovered.write!(@db.path, entries, into: @remark_recovered_path, why: Recovered::Why::Remarks)
+        @remark_recovered_path = path if path
+        !path.nil?
       end
 
       # Whether any remark draft exists, open or parked. Typing one writes
