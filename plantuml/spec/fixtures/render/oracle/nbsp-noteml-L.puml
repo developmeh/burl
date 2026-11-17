@@ -1,0 +1,6 @@
+@startuml
+participant A
+note over A
+ x y
+end note
+@enduml

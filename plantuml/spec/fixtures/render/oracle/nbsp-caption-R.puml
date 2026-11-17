@@ -1,0 +1,4 @@
+@startuml
+caption x y 
+A -> B : m
+@enduml

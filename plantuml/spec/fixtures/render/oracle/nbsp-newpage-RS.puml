@@ -1,0 +1,5 @@
+@startuml
+A -> A : m
+newpage x y  
+A -> A : m
+@enduml

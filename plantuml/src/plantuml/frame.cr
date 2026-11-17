@@ -227,7 +227,11 @@ module PlantUML
     # skipping `'` lines between; T36-T39, and T79: it joins
     # into `@enduml` too), then the comments in the oracle's order --
     # long, short, inner (G8-G11).
-    private def logical_line(lines, index) : {String?, Int32}
+    #
+    # `trim_nbsp` is false for a block's body line (`read_block`), which
+    # 1.2026.10 keeps as written but for characters up to U+0020: only a
+    # command, and a block's closer, go through `trin` and lose a U+00A0.
+    private def logical_line(lines, index, trim_nbsp : Bool = true) : {String?, Int32}
       line = lines[index]
       after = index + 1
       while joins?(line)
@@ -239,44 +243,63 @@ module PlantUML
         after += 1
       end
 
+      # Two trims, because 1.2026.10's comment layer uses both. A long
+      # comment's opener and closer and a whole-line `/' .. '/` read the
+      # line with `trin` or `[%s]*`, which take a U+00A0 off either end
+      # (`nb_text`; `TLineType`, `CodeIteratorLongComment`). An inner
+      # comment is cut with Java's `trim`, which stops at U+0020 (`text`;
+      # `StringLocated.removeInnerComment`): `A -> B : m /' x '/` then
+      # U+00A0 keeps its comment, and the label is `m /' x '/`. Plan 1354
+      # M6.
       text = line.strip { |c| c.ord <= 0x20 }
+      nb_text = line.strip { |c| Parser.trimmable?(c) }
       if @in_comment
         # G10: only a line whose trimmed text ends with '/ closes (T33).
-        @in_comment = false if text.ends_with?("'/")
+        @in_comment = false if nb_text.ends_with?("'/")
         return {nil, after}
       end
-      if text.starts_with?("/'")
-        unless text.includes?("'/")
+      if nb_text.starts_with?("/'")
+        unless nb_text.includes?("'/")
           @in_comment = true
           @comment_from = index
           return {nil, after}
         end
-        return {nil, after} if text.ends_with?("'/") # G9
+        return {nil, after} if nb_text.ends_with?("'/") # G9
+      end
+      if text.starts_with?("/'")
         # G11, lead-inline: the text after the first '/ is kept (T30).
-        text = text[(text.index!("'/") + 2)..]
+        text = text[(text.index!("'/") + 2)..] if text.includes?("'/")
       end
       return {nil, after} if text.lstrip.starts_with?('\'') # G8
       # G11, tail-inline: the text before the last /' is kept (T31).
       if text.ends_with?("'/") && (k = text.rindex("/'"))
         text = text[0, k]
       end
-      {command_trim(text), after}
+      {command_trim(text, trim_nbsp), after}
     end
 
     # The text a command matches: the oracle trims every character up to
     # U+0020 from both ends of a single-line command (`myTrim`, G14), C0
     # controls included, so `A -> B : abc\u0001` is labelled `abc` and
-    # `participant A\u0001` declares `A` (03 T161). It takes nothing else:
-    # a U+00A0 or U+2003 at either end is the command's (03 T164; burl
-    # took every Unicode space until lane-puml-parse2). A final U+0085,
+    # `participant A\u0001` declares `A` (03 T161). Since 1.2026.10 it
+    # trims U+00A0 as well (`StringUtils.trin`, `isTrimmable`; plan 1354
+    # M6), so `A -> B : abc` then U+00A0 is labelled `abc`, and a line
+    # that began with U+00A0 is read as if it had not. 1.2026.8 left a
+    # U+00A0 at either end to the command (03 T164). It takes nothing
+    # else: a U+2003 at either end is the command's (burl took every
+    # Unicode space until lane-puml-parse2). A final U+0085,
     # U+2028 or U+2029 goes too: Java's `$` matches before it, so no
     # command sees it (T162; one anywhere else is area 03's
     # `java_line_break?`, which reads the raw line). Only that one
     # character goes, after the trim: a space before it stays for the
     # pattern, so `alt <U+0085>` matches an empty comment and 1.2026.8
     # draws its guard as `[]`.
-    private def command_trim(text : String) : String
-      text = text.lstrip { |c| c.ord <= 0x20 }.rstrip { |c| c.ord <= 0x20 }
+    private def command_trim(text : String, trim_nbsp : Bool = true) : String
+      text = if trim_nbsp
+               text.lstrip { |c| Parser.trimmable?(c) }.rstrip { |c| Parser.trimmable?(c) }
+             else
+               text.lstrip { |c| c.ord <= 0x20 }.rstrip { |c| c.ord <= 0x20 }
+             end
       text.ends_with?('\u{85}') || text.ends_with?('\u{2028}') || text.ends_with?('\u{2029}') ? text.rchop : text
     end
 
@@ -383,13 +406,16 @@ module PlantUML
       leads = Set(String).new
       while index < lines.size
         start = index
-        text, index = logical_line(lines, index)
+        text, index = logical_line(lines, index, trim_nbsp: false)
         next if text.nil?
-        if terminator.matches?(text)
+        # The closer and the diagram's own directives are commands, so a
+        # U+00A0 at their ends goes; a body line keeps it.
+        command = text.lstrip { |c| Parser.trimmable?(c) }.rstrip { |c| Parser.trimmable?(c) }
+        if terminator.matches?(command)
           @block_padded ||= leads.size > 1
           return {body, index}
         end
-        break if END_DIRECTIVE.matches?(text) || START_DIRECTIVE.matches?(text)
+        break if END_DIRECTIVE.matches?(command) || START_DIRECTIVE.matches?(command)
         # Each line is read trimmed. 1.2026.8 drops only the indentation
         # every line shares (corpus c0053 draws as if trimmed) and
         # measures the rest (c0064), so a block whose lines are indented

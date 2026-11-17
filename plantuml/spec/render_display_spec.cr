@@ -15,7 +15,8 @@ require "./oracle_expected"
 # trimmed each line until 2026-10-16, and drew ` ab` under `wide line` 3.64
 # left of where 1.2026.8 does (plantuml.burl note 37,
 # `displaystrip-probes-2026-10-16.tar.gz`). `display-hn-k3` is a heading
-# ending in an NBSP, which it keeps (CR-4, `creole-cr4-2026-10-16.tar.gz`).
+# ending in an NBSP (CR-4, `creole-cr4-2026-10-16.tar.gz`). 1.2026.8 kept
+# it and 1.2026.10 trims it (plan 1354, M6).
 module DisplaySpec
   DIR = Path[__DIR__, "fixtures", "render", "oracle"]
 

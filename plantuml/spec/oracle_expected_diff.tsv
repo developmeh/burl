@@ -19,8 +19,3 @@ render/oracle/ltable-pc08.svg	render_label_table_spec.cr	c4-property-table	Expec
 render/oracle/ltable-pc09.svg	render_label_table_spec.cr	c4-property-table	Expected: "the canvas's height: 241px against 277px" to be nil
 render/oracle/ltable-pc10.svg	render_label_table_spec.cr	c4-property-table	Expected: "the canvas's width: 158px against 165px" to be nil
 render/oracle/ltable-pc11.svg	render_label_table_spec.cr	c4-property-table	Expected: "the canvas's height: 174px against 210px" to be nil
-render/oracle/display-hn-k3.svg	render_display_spec.cr	nbsp-trim	Expected: "element 6: text \"h\" against \"h\\u00A0\"" to be nil
-render/oracle/place-ff-boxu31.svg	render_creole_places_spec.cr	nbsp-trim	Expected: "element 1: text \"h\" against \"h\\u00A0\"" to be nil
-render/oracle/place-hn-k1.svg	render_creole_places_spec.cr	nbsp-trim	Expected: "the canvas's width: 94px against 96px" to be nil
-render/oracle/place-hn-k2.svg	render_creole_places_spec.cr	nbsp-trim	Expected: "the canvas's width: 89px against 91px" to be nil
-render/oracle/place-hn-k4.svg	render_creole_places_spec.cr	nbsp-trim	Expected: "element 6: text \"h\" against \"\\u00A0h\"" to be nil

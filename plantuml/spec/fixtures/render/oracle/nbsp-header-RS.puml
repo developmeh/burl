@@ -1,0 +1,4 @@
+@startuml
+header x y  
+A -> B : m
+@enduml

@@ -12,7 +12,6 @@ module OracleExpectedDiffSpec
   # (plan 1354, M1, 2026-11-17).
   CEILING = {
     "c4-property-table" => 11,
-    "nbsp-trim"         => 5,
   }
 
   # The directories the picture oracle's recordings live in.

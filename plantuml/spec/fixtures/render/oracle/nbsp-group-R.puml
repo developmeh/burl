@@ -1,0 +1,5 @@
+@startuml
+group x y 
+A -> B : m
+end
+@enduml
