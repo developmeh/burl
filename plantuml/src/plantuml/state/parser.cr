@@ -8,12 +8,24 @@ module PlantUML::State
     End
   end
 
-  record Entity, alias : String, label : String, kind : Kind, line_number : Int32
+  # `parent` is the composite state it is declared or first named in (S3),
+  # or nil at the top level.
+  record Entity, alias : String, label : String, kind : Kind, line_number : Int32, parent : String? = nil
 
   # The start's and the end's aliases, which no state name can be: a name is
-  # letters, digits and `_` here.
+  # letters, digits and `_` here. Each composite has its own start and end
+  # (S3: `state A { [*] -> B }`), so a nested one's alias names its
+  # composite after the `@`.
   START  = "[*]start"
   FINISH = "[*]end"
+
+  def self.start_of(container : String?) : String
+    container ? "#{START}@#{container}" : START
+  end
+
+  def self.finish_of(container : String?) : String
+    container ? "#{FINISH}@#{container}" : FINISH
+  end
 
   # A state diagram: the elements the shared frame, preprocessor and
   # skinparam reading produced (its `Diagram`), its entities in 1.2026.8's
@@ -28,15 +40,23 @@ module PlantUML::State
   #
   # `fields` holds each state's description lines (S2), as `X : text` and
   # `state X : text` write them, in source order, each with its line;
-  # `hide_empty` is `hide empty description`.
+  # `hide_empty` is `hide empty description`. `composites` are the states
+  # written with a body, `state X { … }` (S3), whose children name them as
+  # `parent`.
   class Graph
     getter diagram : Diagram
     getter entities : Array(Entity)
     getter links : Array(Description::Link)
     getter fields : Hash(String, Array({String, Int32}))
     getter? hide_empty : Bool
+    getter composites : Set(String)
 
-    def initialize(@diagram, @entities, @links, @fields = {} of String => Array({String, Int32}), @hide_empty = false)
+    def initialize(@diagram, @entities, @links, @fields = {} of String => Array({String, Int32}), @hide_empty = false,
+                   @composites = Set(String).new)
+    end
+
+    def parent(name : String) : String?
+      @entities.find(&.alias.==(name)).try(&.parent)
     end
   end
 
@@ -79,22 +99,28 @@ module PlantUML::State
       @links = [] of Description::Link
       @fields = {} of String => Array({String, Int32})
       @hide_empty = false
+      # The composites open at this line, innermost last (S3), and the one
+      # each transition was written in.
+      @open = [] of String
+      @link_parents = [] of String?
+      @composites = Set(String).new
     end
 
     def graph : Graph
       d = parse
-      Graph.new(d, entities, @links, @fields, @hide_empty)
+      Graph.new(d, entities, @links, @fields, @hide_empty, @composites)
     end
 
     # Every declared state, then every state, start and end a transition
-    # names, in transition order.
+    # names, in transition order, each in the composite its transition was
+    # written in.
     private def entities : Array(Entity)
       out = @declared.dup
-      @links.each do |l|
+      @links.each_with_index do |l, i|
         {l.from, l.to}.each do |a|
           next if out.any?(&.alias.==(a))
-          kind = a == START ? Kind::Start : (a == FINISH ? Kind::End : Kind::State)
-          out << Entity.new(a, kind.state? ? a : "", kind, l.line_number)
+          kind = a.starts_with?(START) ? Kind::Start : (a.starts_with?(FINISH) ? Kind::End : Kind::State)
+          out << Entity.new(a, kind.state? ? a : "", kind, l.line_number, @link_parents[i])
         end
       end
       out
@@ -107,8 +133,15 @@ module PlantUML::State
       unless @declared.empty? && @links.empty?
         @elements.reject! { |e| e.is_a?(Unsupported) && e.construct == "empty diagram" && e.detail.try(&.starts_with?("a diagram with no participants")) }
       end
+      if name = @open.last?
+        e = @declared.find! { |x| x.alias == name }
+        gap(e.line_number, "", "a composite state #{name} that is never closed")
+      end
       complete
     end
+
+    # `state X {`, in any of `DECLARE`'s forms but with no `: text`.
+    OPEN = /\A(state#{WS}.*?)#{WS}*\{\z/i
 
     private def dispatch(text, raw, number, lines, index) : Int32
       case
@@ -117,6 +150,10 @@ module PlantUML::State
         gap(number, raw, "!pragma layout #{$1}, a layout engine other than dot,")
       when text.starts_with?('!')
         preprocessor(number, raw, text)
+      when (o = OPEN.match(text)) && (m = DECLARE.match(o[1])) && m[7]?.nil?
+        open(m, raw, number)
+      when text == "}" || text =~ /\Aend#{WS}+state\z/i
+        close(raw, number)
       when m = DECLARE.match(text)
         declare(m, raw, number)
       when STATE_LINE.matches?(text)
@@ -127,14 +164,12 @@ module PlantUML::State
         gap(number, raw, "a transition written #{m[1]}")
       when m = FIELD.match(text)
         if (name = m[1]) && field(name, m[2], raw, number)
-          @declared << Entity.new(name, name, Kind::State, number) unless @declared.any?(&.alias.==(name))
+          @declared << Entity.new(name, name, Kind::State, number, @open.last?) unless @declared.any?(&.alias.==(name))
         end
       when HIDE_EMPTY.matches?(text)
         @hide_empty = true
       when text == "--" || text == "||"
         gap(number, raw, "concurrent regions (#{text})")
-      when text == "}" || text =~ /\Aend#{WS}+state\z/i
-        gap(number, raw, "the end of a composite state")
       when text =~ /\A(?:hide|show)#{WS}/i
         # Named whole: `hide empty description` (S2) and `hide stereotype`
         # (S11) are different slices.
@@ -149,7 +184,21 @@ module PlantUML::State
       unsupported(number, raw, "#{construct} in a state diagram", Unsupported::Reason::NotImplemented)
     end
 
-    private def declare(m, raw, number)
+    # `state X {` (S3): X is declared where it is written, and the lines up
+    # to its `}` are declared in it.
+    private def open(m, raw, number)
+      name = declare(m, raw, number) || return
+      @composites << name
+      @open << name
+    end
+
+    private def close(raw, number)
+      @open.pop? || gap(number, raw, "a } with no composite state open")
+    end
+
+    # Declares the state `m` names and returns its name, or nil when it is
+    # refused.
+    private def declare(m, raw, number) : String?
       label, name = if m[1]?
                       {m[1], m[2]}
                     elsif m[3]?
@@ -159,19 +208,23 @@ module PlantUML::State
                     else
                       {m[6], m[6]}
                     end
-      return gap(number, raw, "creole or an escape in a state's name") if MARKUP.matches?(label)
+      if MARKUP.matches?(label)
+        gap(number, raw, "creole or an escape in a state's name")
+        return nil
+      end
       # A state declared again keeps its place and takes the latest
       # declaration's label; a bare `state X` resets it to the name
       # (burl-support's break pass on b695ec1b, 2026-11-17: four probes,
       # and `state A`, `state B`, `state "L" as A` draws L above B).
       if body = m[7]?
-        return unless field(name, body, raw, number)
+        return nil unless field(name, body, raw, number)
       end
       if i = @declared.index(&.alias.==(name))
         @declared[i] = @declared[i].copy_with(label: label)
       else
-        @declared << Entity.new(name, label, Kind::State, number)
+        @declared << Entity.new(name, label, Kind::State, number, @open.last?)
       end
+      name
     end
 
     # A description line for `name`, or false with its refusal recorded:
@@ -205,13 +258,14 @@ module PlantUML::State
     end
 
     # A `state` line this subset does not draw, named by its kind: a
-    # composite (`{`), a stereotype (`<<…>>`), a colour (`#`), a
-    # description (`:`) or a name with a dot (`A.X`).
+    # stereotype (`<<…>>`), a colour (`#`), a composite written some other
+    # way (`{`, S3 draws `state X {` in `DECLARE`'s forms), a description
+    # (`:`) or a name with a dot (`A.X`).
     private def state_line(text, raw, number)
       construct = case text
-                  when /\{\s*\z/                        then "a composite state"
                   when /<<([^<>]*)>>/                   then "a stereotype <<#{$1}>> on a state"
                   when /#{WS}#/                         then "a colour or a line style on a state"
+                  when /\{\s*\z/                        then "a composite state written #{text.rstrip}"
                   when /:/                              then "a state's description (state X : text)"
                   when /\Astate#{WS}+[\p{L}\p{N}_]+\./i then "a state name with a dot"
                   else                                       "state #{text.split(/#{WS}+/, 2)[1]?}"
@@ -231,14 +285,16 @@ module PlantUML::State
       # its dashes, its ends swapped for dot (w42; `CommandLinkStateCommon`,
       # read at 149874a).
       from, to = forward ? {left, right} : {right, left}
-      from = START if from == "[*]"
-      to = FINISH if to == "[*]"
-      return gap(number, raw, "a transition from [*] to [*]") if from == START && to == FINISH
-      return gap(number, raw, "a transition into the start [*]") if to == START
-      return gap(number, raw, "a transition out of the end [*]") if from == FINISH
+      # `[*]` is the start or end of the composite the line is written in.
+      if from == "[*]" && to == "[*]"
+        return gap(number, raw, "a transition from [*] to [*]")
+      end
+      from = State.start_of(@open.last?) if from == "[*]"
+      to = State.finish_of(@open.last?) if to == "[*]"
       return gap(number, raw, "a transition from a state to itself") if from == to
       direction = forward ? nil : "LEFT"
       @links << Description::Link.new(from, to, label || "", number, dashes, direction)
+      @link_parents << @open.last?
     end
   end
 

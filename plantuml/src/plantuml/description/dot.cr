@@ -60,12 +60,17 @@ module PlantUML::Description
     # edges of `minlen` 0; the top level's other nodes, then each
     # top-level cluster with its members in the same order; then the other
     # edges. Each label is an empty fixed-size table whose sides are the
-    # label's size truncated.
-    def self.text(nodes : Array(Node), edges : Array(Edge), clusters : Array(Cluster) = [] of Cluster, left_to_right : Bool = false) : String
+    # label's size truncated. `seps` false leaves out `nodesep` and
+    # `ranksep`, as a state diagram's inner run writes it (plan 1355 S3;
+    # captured on svg/id state_02: dot's own defaults apply there).
+    def self.text(nodes : Array(Node), edges : Array(Edge), clusters : Array(Cluster) = [] of Cluster, left_to_right : Bool = false,
+                  seps : Bool = true) : String
       String.build do |io|
         io << "digraph unix {\n"
-        io << "nodesep=" << inches(35.0) << ";\n"
-        io << "ranksep=" << inches(60.0) << ";\n"
+        if seps
+          io << "nodesep=" << inches(35.0) << ";\n"
+          io << "ranksep=" << inches(60.0) << ";\n"
+        end
         io << "remincross=true;\n"
         io << "searchsize=500;\n"
         io << "rankdir=LR;\n" if left_to_right

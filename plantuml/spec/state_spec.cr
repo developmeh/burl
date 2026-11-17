@@ -13,7 +13,8 @@ module StateSpec
 
   PAGES = %w(s1-chain s1-reverse s1-single s1-declared s1-aliases s1-seq-words s1-preproc s1-long-dash s1-label-wide
     s1-declared-late s1-reverse-long s1-redeclare s1-redeclare-bare
-    s2-fields s2-hide-empty s2-blank-lines s2-bold-cont s2-state-colon s2-field-first s2-hide-only)
+    s2-fields s2-hide-empty s2-blank-lines s2-bold-cont s2-state-colon s2-field-first s2-hide-only
+    s3-composite s3-inner-ends s3-nested s3-siblings s3-inner-labels s3-wide-name s3-empty s3-made-inside)
 
   def self.source(name : String) : String
     File.read(DIR / "#{name}.puml")
@@ -24,8 +25,7 @@ module StateSpec
   end
 
   def self.dot_text(source : String) : String
-    pl = PlantUML::State::Draw.plan(graph(source))
-    PlantUML::Description::Dot.text(pl.nodes, pl.edges)
+    PlantUML::State::Draw.dot_texts(graph(source)).join("\n--- next run\n")
   end
 
   def self.svg(source : String) : String
@@ -106,7 +106,13 @@ end
 
 describe "what the state subset refuses by name (plan 1355 S1)" do
   {
-    "state A {\nstate B\n}\n[*] --> A"                                                    => "a composite state in a state diagram",
+    "state A {\nstate B\n}\n[*] --> B"                                                    => "a composite state laid out as a cluster (a transition across its edge: [*] at the top level, B in A)",
+    "state A {\nstate B\nB --> A\n}"                                                      => "a composite state laid out as a cluster (a transition across its edge: B in A, A at the top level)",
+    "state A {\n[*] --> B\n}\nstate \"Outer B\" as B"                                     => "a composite state laid out as a cluster (a transition across its edge: [*] in A, B at the top level)",
+    "state A {\nstate B\n}\nA : text"                                                     => "a description on a composite state",
+    "state A <<s>> {\nstate B\n}"                                                         => "a stereotype <<s>> on a state in a state diagram",
+    "state A {\nstate B"                                                                  => "a composite state A that is never closed in a state diagram",
+    "[*] --> A\n}"                                                                        => "a } with no composite state open in a state diagram",
     "state c <<choice>>\n[*] --> c"                                                       => "a stereotype <<choice>> on a state in a state diagram",
     "state A #pink\n[*] --> A"                                                            => "a colour or a line style on a state in a state diagram",
     "state A #pink : text\n[*] --> A"                                                     => "a colour or a line style on a state in a state diagram",
@@ -124,7 +130,7 @@ describe "what the state subset refuses by name (plan 1355 S1)" do
     "[*] --> A\nA --> A : again"                                                          => "a transition from a state to itself in a state diagram",
     "[*] --> [*]"                                                                         => "a transition from [*] to [*] in a state diagram",
     "[*] --> A\nnote left of A : n"                                                       => "note in a state diagram",
-    "[*] --> A\nstate X {\n--\n}"                                                         => "a composite state in a state diagram",
+    "[*] --> A\nstate X {\n--\n}"                                                         => "concurrent regions (--) in a state diagram",
     "[*] --> A : **bold**"                                                                => "creole or an escape in a transition's label in a state diagram",
     "[*] --> A : x\\ny"                                                                   => "creole or an escape in a transition's label in a state diagram",
     "[*] --> A\nA -> B : #{"very long label with many words in it to stretch the arrow"}" => "a transition's label large enough to widen dot's separation",
