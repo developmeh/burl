@@ -81,8 +81,13 @@ module PlantUML::Description
   # A group's title, as `ClusterHeader` sizes it (12 S13, read at
   # 149874a and measured on c4-bound-*): one line per stereotype, italic
   # at the stereotype's size, then the label's lines, bold, each in its own
-  # size, never wrapped (a 608-wide title is one line: c4-bound-long);
-  # the block is its widest line by the sum of its lines' heights.
+  # size. Each label line is cut into words and filled to `wrapWidth`, as
+  # an element's name is (`EntityImage.wrap`), because the title's style
+  # inherits the element's `MaximumWidth` (927f7531, read at a00eddaf).
+  # So every word and every space is a `<text>` of its own, and a title
+  # wider than `wrapWidth` wraps: c4-bound-long's 608 of title draws a
+  # 221-wide page on 1.2026.10, not 645. The stereotype lines are not
+  # wrapped. The block is its widest line by the sum of its lines' heights.
   # Each run is at least 10 high (`TextMeasure::MIN_RUN_HEIGHT`), so a
   # stereotype at 6 counts 10. The stereotype lines are measured, and drawn
   # unless C4 makes them transparent, as it does for a boundary.
@@ -135,26 +140,36 @@ module PlantUML::Description
       raw = group.label.split(EntityImage::LINE_BREAK)
       @table = GroupTitle.table(raw, plain, @m, group.line_number)
       raw = raw.reject { |l| Render::LabelTable.row?(l) } if @table
-      @segments = raw.map do |l|
+      @segments = raw.flat_map do |l|
         if l.empty?
           raise Render::Refused.new("an empty line in a #{PLACE}", group.line_number) unless plain
-          next [[Render::Creole::Piece.new(" ", size: SIZE)]]
+          next [[[Render::Creole::Piece.new(" ", size: SIZE)]]]
         end
         if t = GroupTitle.tabbed(l, group.line_number)
-          next t
+          if segments_width(t) > style.wrap_width
+            # 1.2026.10 breaks such a line at its tab, a tab being
+            # whitespace to `Fission` (burl-support, 2026-11-17: 36 `a`s
+            # then `\tx8` puts `x8` on the next line), which is not drawn.
+            raise Render::Refused.new("a tabbed heading wider than wrapWidth, in a #{PLACE}", group.line_number)
+          end
+          next [t]
         end
         # `System_Boundary(b, "")` writes `== ` and nothing after it: 1.2026.8
         # draws one bold blank (burl-support's b10), unmeasured here.
         raise Render::Refused.new("an empty boundary title", group.line_number) if l.matches?(/\A=+[ \t]*\z/)
         EntityImage.check_marks(l, PLACE, group.line_number)
-        [Render::Creole.pieces(l, SIZE, PLACE, group.line_number, headings: true, bold: !plain, escape: EntityImage::ESCAPE)]
+        pieces = Render::Creole.pieces(l, SIZE, PLACE, group.line_number, headings: true, bold: !plain, escape: EntityImage::ESCAPE)
+        EntityImage.wrap(pieces, style.wrap_width, group.line_number, @m, PLACE).map { |ps| [ps] }
       end
       @lines = @segments.map(&.flatten)
+      # A property table wider than every line widens the block, and a
+      # left- or right-aligned line then aligns to the table's edge: Svek
+      # aligns every stripe of the title, the table's included, to the
+      # widest (`SheetBlock1.initMap`, read at a00eddaf). Measured on
+      # 1.2026.10 for `\l` only: bigbankplc-details' `dn` draws a 214.256
+      # table, wider than its wrapped lines, and both start at 73.872.
       @block = @segments.max_of { |segs| segments_width(segs) }
-      if (t = @table) && @align != :center && t.width > @block
-        # Whether the block is then the table's width is unmeasured.
-        raise Render::Refused.new("a property table wider than a left- or right-aligned #{PLACE}", group.line_number)
-      end
+      @block = {@block, @table.try(&.width) || 0.0}.max
       if @align != :center && widths.any?(&.>(@block))
         # Whether the block is then the stereotype's width is unmeasured.
         raise Render::Refused.new("a stereotype wider than a left- or right-aligned #{PLACE}", group.line_number)
@@ -170,8 +185,13 @@ module PlantUML::Description
 
     # A heading as C4's `== ` writes a node's name, with a `\t` in it or a
     # run of `*`s that closes no `**` (the core samples' `bigbank-api***\tx8`;
-    # tb1, 2026-11-08): each stretch between tabs is one bold run at the
-    # heading's size, `*`s as written. The creole reader refuses both, and
+    # tb1, 2026-11-08): each stretch between tabs is bold at the heading's
+    # size, `*`s as written, and cut into words and single spaces, each its
+    # own `<text>`, as the wrap cuts every title line. Measured on 1.2026.10
+    # by burl-support (2026-11-17): `one two\tx8` draws `one`, a space and
+    # `two` before `x8`, and `a\tx8 y9` draws `x8`, a space and `y9`. A run
+    # of two or more spaces is refused, as `EntityImage.wrap` refuses it.
+    # The creole reader refuses both, and
     # its rule for a heading is shared with the sequence path, so it is
     # not changed. Nil for any other line; a tab outside such a heading,
     # or with other markup beside it, is refused by name.
@@ -188,26 +208,22 @@ module PlantUML::Description
         raise Render::Refused.new("a tab or ** beside other markup in a #{PLACE}", at)
       end
       raise Render::Refused.new("an empty run between tabs in a #{PLACE}", at) if segs[1..].any?(&.empty?) || segs.size < 1
-      segs.map { |s| s.empty? ? [] of Render::Creole::Piece : [Render::Creole::Piece.new(s, bold: true, size: SIZE + 2)] }
+      raise Render::Refused.new("a run of spaces in a #{PLACE}'s line", at) if segs.any?(&.includes?("  "))
+      segs.map { |s| s.scan(/ |[^ ]+/).map { |w| Render::Creole::Piece.new(w[0], bold: true, size: SIZE + 2) } }
     end
 
-    # Where each segment of a line starts: a tab moves to the next multiple
-    # of 8 spaces of the heading's bold font (tb1: 33.28 at 16, so `abc`
-    # at 28.0 goes to 33.28 and `abcd` at 38.3 to 66.56), and a line that
-    # starts with one stays at 0. A stretch ending exactly on a stop is
-    # unmeasured and refused.
+    # Where each segment of a line starts. A tab advances a fixed 8 spaces
+    # of the heading's bold font, 33.28 at 16, wherever it falls: the wrap
+    # cuts it out as a word of its own and measures it alone (`Fission`,
+    # 927f7531, read at a00eddaf). Measured on 1.2026.10, c4-dep-tab's
+    # `a`, `ab`, `abc` and `abcd` each end 33.28 before `x8`; a tab stop
+    # at the next multiple of 8 spaces draws every one of them wrong. A
+    # line that starts with a tab still starts at 0 (c4-dep-tab's n10).
     def offsets(segs : Array(Array(Render::Creole::Piece))) : Array(Float64)
       x = 0.0
       out = [] of Float64
       segs.each_with_index do |s, i|
-        if i > 0
-          unit = 8 * @m.width(" ", SIZE + 2, bold: true)
-          q = x / unit
-          if x > 0 && (q - q.round).abs < 1e-9
-            raise Render::Refused.new("a tab whose text ends exactly on a tab stop, in a #{PLACE}")
-          end
-          x = q.ceil * unit
-        end
+        x += 8 * @m.width(" ", SIZE + 2, bold: true) if i > 0 && x > 0
         out << x
         x += line_width(s)
       end

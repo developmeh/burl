@@ -44,7 +44,7 @@ module DescriptionSpec
     c4-ctx-bigbank-landscape c4-ctx-bigbank-landscape-percy
     c4-person-outline c4-person-outline-ext c4-person-outline-sample c4-person-outline-wrap c4-person-outline-below c4-person-outline-legend
     c4-person-outline-hide c4-person-outline-lr c4-person-outline-first c4-person-outline-tiny c4-person-outline-tag
-    c4-dep-min c4-dep-leaf c4-dep-nested c4-dep-untyped c4-dep-measure12 c4-dep-tagged c4-dep-tab
+    c4-dep-min c4-dep-leaf c4-dep-nested c4-dep-untyped c4-dep-measure12 c4-dep-tagged c4-dep-tab c4-bound-tab-words
     c4-dep-left c4-dep-right c4-dep-lr c4-dep-leaf-left c4-dep-leaf-right c4-dep-mixed-breaks
     c4-dep-props c4-dep-props-right c4-dep-props-3col c4-dep-props-center c4-dep-corpus-bigbankplc c4-dep-corpus-bigbankplc-details
     c4-dep-thick c4-desc-pipe c4-desc-pipe-eq
@@ -475,6 +475,22 @@ describe "what a description diagram refuses by name (12 S11)" do
     page, err = IO::Memory.new, IO::Memory.new
     PlantUML::CLI.pipe(src, "svg", page, err).should eq(200)
     err.to_s.lines[2].should contain("U+0009")
+  end
+
+  # The wrap breaks a node's tabbed title at its tab when the title is
+  # wider than wrapWidth (a tab is whitespace to `Fission`; burl-support
+  # measured it on 1.2026.10, 2026-11-17), which the shard does not draw.
+  # A run of two spaces is refused as it is in any title line. `abc` and
+  # `ab cd` are the controls: the refusals are about the width and the
+  # run, not the tab or a single space.
+  {"abcdefghijklmnopqrstuvwxyz" => "not laid out yet: a tabbed heading wider than wrapWidth, in a boundary's title (line 3)",
+   "ab  cd"                     => "not laid out yet: a run of spaces in a boundary's title's line (line 3)",
+   "abc"                        => nil,
+   "ab cd"                      => nil}.each do |name, refusal|
+    it "#{refusal ? "refuses" : "draws"} a node titled #{name}\\tx8, against wrapWidth 200" do
+      src = "@startuml\n!include <C4/C4_Deployment>\nDeployment_Node(n, \"#{name}\\tx8\", \"t\"){\n  Container(c, \"C\", \"J\")\n}\nContainer(w, \"W\", \"J\")\nRel(w, c, \"r\")\n@enduml\n"
+      DescriptionSpec.refusal(src).should eq(refusal)
+    end
   end
 
   it "refuses CJK on a line that would wrap, where 1.2026.8 may break between any two glyphs" do

@@ -26,32 +26,6 @@ description/c4-tag-two-mix.svg	description_spec.cr	later-stereotype-wins	Expecte
 render/oracle/arrow-tag-label-order.svg	render_arrow_tag_spec.cr	later-stereotype-wins	Expected: "element 15: polygon fill=#FF0000 stroke=#FF0000 width=1.0 dash= against polygon fill=#0000FF stroke=#0000FF width=1.0 dash=" to be nil
 render/oracle/boxst-s05.svg	render_box_stereo_spec.cr	later-stereotype-wins	Expected: ["rect fill=#00FF00 stroke=#181818",
 render/oracle/boxst-s12.svg	render_box_stereo_spec.cr	later-stereotype-wins	Expected: ["rect fill=#00FF00 stroke=#181818",
-description/c4-comp-bank.svg	description_spec.cr	m11-cluster-title-words	Expected: "292 drawn elements against 290" to be nil
-description/c4-ctx-bigbank-landscape-percy.svg	description_spec.cr	m11-cluster-title-words	Expected: "208 drawn elements against 204" to be nil
-description/c4-ctx-bigbank-landscape.svg	description_spec.cr	m11-cluster-title-words	Expected: "208 drawn elements against 204" to be nil
-description/c4-dep-lr.svg	description_spec.cr	m11-cluster-title-words	Expected: "36 drawn elements against 30" to be nil
-description/c4-dep-min.svg	description_spec.cr	m11-cluster-title-words	Expected: "21 drawn elements against 15" to be nil
-description/c4-dep-mixed-breaks.svg	description_spec.cr	m11-cluster-title-words	Expected: "34 drawn elements against 22" to be nil
-description/c4-dep-nested.svg	description_spec.cr	m11-cluster-title-words	Expected: "41 drawn elements against 31" to be nil
-description/c4-dep-props-3col.svg	description_spec.cr	m11-cluster-title-words	Expected: "36 drawn elements against 34" to be nil
-description/c4-dep-props-center.svg	description_spec.cr	m11-cluster-title-words	Expected: "30 drawn elements against 24" to be nil
-description/c4-dep-props-right.svg	description_spec.cr	m11-cluster-title-words	Expected: "47 drawn elements against 31" to be nil
-description/c4-dep-thick.svg	description_spec.cr	m11-cluster-title-words	Expected: "22 drawn elements against 18" to be nil
-description/c4-dyn-bus.svg	description_spec.cr	m11-cluster-title-words	Expected: "281 drawn elements against 279" to be nil
-description/c4-dyn-busold.svg	description_spec.cr	m11-cluster-title-words	Expected: "286 drawn elements against 284" to be nil
-description/c4-tag-corpus-layoutoptions-06.svg	description_spec.cr	m11-cluster-title-words	Expected: "141 drawn elements against 139" to be nil
-description/c4-bound-long.dot	description_spec.cr	m12-cluster-title-wrap	Expected: "digraph unix {\n" +
-description/c4-bound-long.svg	description_spec.cr	m12-cluster-title-wrap	Expected: "the canvas's width: 221px against 645px" to be nil
-description/c4-dep-corpus-bigbankplc-details.dot	description_spec.cr	m12-cluster-title-wrap	Expected: "digraph unix {\n" +
-description/c4-dep-corpus-bigbankplc-details.svg	description_spec.cr	m12-cluster-title-wrap	Expected: "the canvas's height: 1833px against 1760px" to be nil
-description/c4-dep-corpus-bigbankplc.dot	description_spec.cr	m12-cluster-title-wrap	Expected: "digraph unix {\n" +
-description/c4-dep-corpus-bigbankplc.svg	description_spec.cr	m12-cluster-title-wrap	Expected: "the canvas's height: 1384px against 1368px" to be nil
-description/c4-dep-left.dot	description_spec.cr	m12-cluster-title-wrap	Expected: "digraph unix {\n" +
-description/c4-dep-left.svg	description_spec.cr	m12-cluster-title-wrap	Expected: "the canvas's width: 220px against 251px" to be nil
-description/c4-dep-right.dot	description_spec.cr	m12-cluster-title-wrap	Expected: "digraph unix {\n" +
-description/c4-dep-right.svg	description_spec.cr	m12-cluster-title-wrap	Expected: "the canvas's width: 220px against 251px" to be nil
-description/c4-dep-tab.dot	description_spec.cr	m12-cluster-title-wrap	Expected: "digraph unix {\n" +
-description/c4-dep-tab.svg	description_spec.cr	m12-cluster-title-wrap	Expected: "the canvas's width: 211px against 188px" to be nil
 render/oracle/notes-parallel-contact.svg	render_notes_spec.cr	m4-amp-note	Expected: "the canvas's viewBox: 0 0 169 162 against 0 0 151 162" to be nil
 render/oracle/notes-parallel-overlap.svg	render_notes_spec.cr	m4-amp-note	Expected: "the canvas's viewBox: 0 0 244 144 against 0 0 144 144" to be nil
 render/oracle/notes-parallel-previous-only.svg	render_notes_spec.cr	m4-amp-note	Expected: "the canvas's viewBox: 0 0 156 182 against 0 0 151 182" to be nil

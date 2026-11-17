@@ -286,7 +286,15 @@ Sonnet read (`readA.md`) and confirmed on the captures, except where noted.
   ```
 - **The title table** sizes the title block: one line per stereotype,
   italic at `rectangle<<…>> StereotypeFontSize` (6 in C4), then the
-  label's lines, bold, each in its own size and never wrapped. The block
+  label's lines, bold, each in its own size. Each label line is cut into
+  words and spaces and filled greedily to `wrapWidth`, as S4 fills an
+  element's: the title's style inherits the element's `MaximumWidth`
+  (upstream 927f7531, `ClusterHeader.getTitleBlock`, read at a00eddaf).
+  So every word and every space is its own `<text>`, a space one NBSP
+  with no `textLength`, and a line wider than `wrapWidth` wraps. The
+  stereotype lines do not wrap. A property table (S27) widens the
+  block like any line. The transcripts this re-recorded from 1.2026.10
+  (plan 1354 M11 and M12, 2026-11-17) are T14, T27, T28 and T29. The block
   is its widest line, `(int)`, by the sum of its lines' heights less 5,
   `(int)` (`ClusterDotString.java:124`). A run is at least 10 high (11
   S6), so each 6-point stereotype line counts 10: `== Sample` over
@@ -605,13 +613,20 @@ and `EntityImageDescription`.
   upright. Its `[type]` line is regular at 12, and so is the first width
   that tells S5's two roundings apart (`c4-dep-measure12`).
 - **A tab in a node's name.** C4's core samples name a node
-  `bigbank-api***\tx8`. Inside a `== ` heading, a `\t` moves to the next
-  multiple of 8 spaces of the heading's bold 16, which is 33.28. A line
-  that starts with one stays at 0, and each stretch between tabs is its
-  own `<text>`. `***` that closes no `**` is drawn as written. The rule
-  is measured on 11 names (`c4-dep-tab`); a stretch that ends exactly on
-  a stop is unmeasured and refused. Any other markup beside a tab is
-  refused, and so is a tab outside a heading.
+  `bigbank-api***\tx8`. Inside a `== ` heading, a `\t` advances a fixed
+  8 spaces of the heading's bold 16, which is 33.28, wherever it falls:
+  the wrap cuts it out as a word of its own and measures it alone
+  (927f7531's `Fission`). A line that starts with one stays at 0. Each
+  stretch between tabs is cut into words and single spaces, each its own
+  `<text>`, as every title line is: `one two\tx8` draws `one`, a space
+  and `two`, then `x8` at 111.724, and `a\tx8 y9` draws `x8`, a space at
+  84.45 and `y9` (`c4-bound-tab-words`). `***` that closes no `**` is
+  drawn as written. The rule is measured on 11 names (`c4-dep-tab`) and
+  the two of `c4-bound-tab-words`. A tabbed heading wider than
+  `wrapWidth` breaks at its tab on 1.2026.10, which burl does not draw:
+  it is refused by name. A run of two spaces is refused, as on any title
+  line. Any other markup beside a tab is refused, and so is a tab
+  outside a heading.
 
 Refused by name: a node's sprite, an empty node, a node written as a
 `database` or a `queue`, and a link to a node with a body (as to a
@@ -940,7 +955,10 @@ that is (116 − 58.712) / 2 + 7 across and 2 + 20 + 17.104 down, and
 
 A short title leaves the stereotype line to set the table's width
 (`Enterprise_Boundary(e, "A")`: `WIDTH="70"`; `-short`). A title 608.457
-wide is one line and widens the table to 608 (`-long`): it does not wrap.
+wide wraps at `wrapWidth` 200 (`-long`): its table is `WIDTH="184"
+HEIGHT="118"`, the frame 200 by 216.14, and the page 221 by 410. Each
+word and space of it is its own `<text>`, `A` at (22.23, 219.924).
+Re-recorded from 1.2026.10, plan 1354 M12 (2026-11-17).
 A plain `Boundary` inside `System_Boundary` inside `Enterprise_Boundary`
 nests three clusters, the inner one with 2.5 corners (`-nested`, `-deep`).
 Two sibling boundaries with a top-level entity between them take their
@@ -1176,19 +1194,22 @@ line: 14 at 12 pt (the `[type]`) and the same 14 strings at 14 pt (the
 description). To the nearest 1/65536 a glyph matches all 28. Up matches
 the 14 at 14 pt and 4 of the 12-pt ones. `c4-dep-tab` puts `a`, `ab`,
 `abc`, `abcd`, `abcdefg`, `abcdefgh`, `abcdefghi`, `bigbank-api***`, `W`,
-`WWWWWWWW` and nothing ahead of `\tx8`, and draws `x8` 33.28, 33.28,
-33.28, 66.56, 66.56, 99.84, 99.84, 133.12, 33.28, 133.12 and 0 past the
-start of the line. Every page draws in the jar's order (seq.py).
+`WWWWWWWW` and nothing ahead of `\tx8`, and draws `x8` 33.28 past the
+end of each stretch, and at the line's start for the last. Re-recorded
+from 1.2026.10, plan 1354 M12 (2026-11-17). Every page draws in the
+jar's order (seq.py).
 
 ### T28. `\l` and `\r` (`c4-dep-left`, `-right`, `-lr`, `-leaf-left`, `-leaf-right`, `-mixed-breaks`)
 
 `Deployment_Node_L(a, "Left Node", "Ubuntu 16.04 LTS", "A web server
 residing in the web server farm."){…}` writes `== Left Node\l<size:12>[Ubuntu
-16.04 LTS]</size>\l\lA web server residing in the web\nserver farm.`. In a
-frame 230 wide at x 7, the jar draws every label line at x 14.837:
-the block, 214.325 wide (its widest line), is centered on the frame.
-`«node»` stays centered, at 101.48. `Deployment_Node_R` draws each line's
-right end at 229.162, `server farm.` (from a `\n`) included. A
+16.04 LTS]</size>\l\lA web server residing in the web\nserver farm.`. The
+wrap at 200 moves `web` down a line. In a frame 199 wide at x 7, the jar
+draws every label line at x 14.912: the block, 183.176 wide (its widest
+line, `A web server residing in the`), is centered on the frame.
+`«node»` stays centered, at 85.98. `Deployment_Node_R` draws each line's
+right end at 198.088, `server farm.` (from a `\n`) included.
+Re-recorded from 1.2026.10, plan 1354 M12 (2026-11-17). A
 `Node_L` with no body (`b11`) draws its lines centered, as `Node` does.
 `c4-dep-lr` holds a `Node`, a `Node_L` and a `Node_R` with bodies.
 `c4-dep-mixed-breaks` writes both in one label. `== Mixed alignment
@@ -1209,7 +1230,12 @@ columns. `-props-right` aligns the table right, `-props-3col` has
 `SetPropertyHeader`'s three columns, and `-props-center` has a header-less
 row under a description. C4-PlantUML's two Deployment samples
 (`c4-dep-corpus-bigbankplc`, `-details`) draw EQ, with the `.dot` byte
-for byte and in the jar's order (306 and 387 primitives, seq.py).
+for byte and in the jar's order (seq.py). They are 392 and 565
+primitives: texts, rects, paths, polygons, lines and ellipses, counted
+the way that gives 1.2026.8's 306 and 387. Re-recorded from 1.2026.10,
+plan 1354 M11 (2026-11-17). In `-details`, `dn`'s 214.256-wide
+`Location` table is wider than its wrapped lines, and the lines and the
+table share the table's left edge, 73.872.
 
 ### T22. The person portrait (`c4-person-portrait*`)
 

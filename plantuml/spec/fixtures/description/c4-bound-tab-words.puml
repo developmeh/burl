@@ -1,0 +1,10 @@
+@startuml
+!include <C4/C4_Container>
+System_Boundary(b, "one two\tx8"){
+  Container(c, "C", "t")
+}
+System_Boundary(b2, "a\tx8 y9"){
+  Container(d, "D", "t")
+}
+Rel(c, d, "uses")
+@enduml
