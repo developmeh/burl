@@ -116,6 +116,20 @@ if [ "${JUDGE_COMPOSITE:-}" != skip ]; then
     *) echo "judge.sh: PLANTUML_JAR says \"$jar_version\", not $oracle_version (ORACLE_VERSION)" >&2; exit 1 ;;
   esac
 fi
+# The jar needs GRAPHVIZ_DOT, the oracle wrappers' graphviz. With none it
+# lays a description, C4 or state page out with Smetana, exits 0 and names
+# no error, so every such page would be judged against a picture the oracle
+# never draws (burl-pumlstate, 2026-11-16). Outside the composite block:
+# JUDGE_COMPOSITE=skip still runs the jar on every batch below, so it must
+# not turn this off. The self-tests, whose `java` is a stub, set any
+# executable. The pinned one is the flake's graphviz:
+# `nix build --no-link --print-out-paths nixpkgs#graphviz` follows the
+# registry, not the lock, so read it off the wrapper instead:
+# `grep GRAPHVIZ_DOT "$(plantuml/oracle.sh picture-which)"`.
+[ -n "${GRAPHVIZ_DOT:-}" ] && [ -x "$GRAPHVIZ_DOT" ] || {
+  echo "judge.sh: GRAPHVIZ_DOT is not set to an executable dot; without it the jar silently lays out with Smetana. The oracle's is the flake's pinned graphviz: grep GRAPHVIZ_DOT \"\$(plantuml/oracle.sh picture-which)\"" >&2
+  exit 1
+}
 : > "$o/map" || exit 1
 i=0
 # `|| [ -n "$p" ]`: a list with no final newline kept its last source out

@@ -1,0 +1,5 @@
+@startuml
+[*] --> Idle
+Idle --> Busy : go
+Busy --> [*]
+@enduml

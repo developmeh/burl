@@ -1,0 +1,5 @@
+@startuml
+rectangle "Web App" as w
+database "DB" as d
+w --> d : reads
+@enduml

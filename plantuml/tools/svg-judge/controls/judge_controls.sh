@@ -8,6 +8,9 @@
 # ERR on every page, never REF, or a broken NEW would report 0 drawn-wrong.
 # Needs PYTHON (python3). Exits 1 on any mismatch.
 set -u
+# judge.sh refuses a run with no executable GRAPHVIZ_DOT. The stub `java` here
+# never runs dot, so any executable stands in for it.
+export GRAPHVIZ_DOT=$BASH
 here=$(cd "$(dirname "$0")" && pwd)
 cmp=${1:-$here/../svgcmp}
 : "${PYTHON:?python3}"
