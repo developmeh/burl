@@ -80,21 +80,54 @@ describe "skinparam Shadowing off" do
   end
 end
 
-# A depth above 0 is refused by name until shadows are drawn; a value
-# 1.2026.8 cannot read as a depth crashes it, and the refusal says so
-# (measured 2026-11-07, plan 318 lane-puml-shadowing).
-describe "skinparam Shadowing on, or unreadable" do
+# A value that leaves no number is depth 0 on 1.2026.10 (upstream
+# 96380842, plan 1354 G1). 1.2026.8 crashed on each of them. Each
+# fixture is the picture oracle's own SVG
+# (`fixtures/render/oracle/shadow-*.svg` beside its `.puml`), recorded
+# 2026-11-17 from PlantUML 1.2026.10 (a00eddaf), with the body above.
+# 1.2026.10 draws the group's border twice, so its body frames are
+# dropped, as render_amp_notes_spec does for a group.
+describe "skinparam Shadowing with no number, as 1.2026.10 draws it" do
+  dir = Path[__DIR__, "fixtures", "render", "oracle"]
+  # `false` is the control: the same body with a value 1.2026.8 drew too.
+  {"false", "off", "off-upper", "none", "on", "dot", "dots", "note-off"}.each do |name|
+    it "draws shadow-#{name} as the oracle does" do
+      recorded = File.read(dir / "shadow-#{name}.svg")
+      recorded.includes?("<filter").should be_false
+      svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse(File.read(dir / "shadow-#{name}.puml"))))
+      SvgGeometry.size_difference(recorded, svg, drop_body_frames: true).should be_nil
+      SvgGeometry.difference(recorded, svg, drop_body_frames: true).should be_nil
+    end
+  end
+
+  # Written after the participants, `off` draws the plain SVG on
+  # 1.2026.10 (shadow-late-off), as a late `false` does. SkinPosition
+  # refuses both by position, before any depth is read.
+  it "refuses shadow-late-off by its position, as it refuses a late false" do
+    File.read(dir / "shadow-late-off.svg").includes?("<filter").should be_false
+    expect_raises(PlantUML::Render::Refused, "skinparam Shadowing written after the actor") do
+      PlantUML::Render::Layout.compute(PlantUML.parse(File.read(dir / "shadow-late-off.puml")))
+    end
+  end
+
+  # The positive control: a depth of 1 draws a drop-shadow filter on the
+  # same body, and the shard refuses it by name.
+  it "refuses shadow-one, which the oracle draws with a filter" do
+    File.read(dir / "shadow-one.svg").includes?("<filter").should be_true
+    expect_raises(PlantUML::Render::Refused, "skinparam Shadowing 1") do
+      PlantUML::Render::Layout.compute(PlantUML.parse(File.read(dir / "shadow-one.puml")))
+    end
+  end
+end
+
+# A depth above 0 is refused by name until shadows are drawn (measured
+# 2026-11-07, plan 318 lane-puml-shadowing).
+describe "skinparam Shadowing on" do
   {
-    "Shadowing yes"     => "skinparam Shadowing yes",
-    "Shadowing off2"    => "skinparam Shadowing off2",
-    "Shadowing -1"      => "skinparam Shadowing -1",
-    "noteShadowing 1"   => "skinparam noteShadowing 1",
-    "Shadowing off"     => "skinparam Shadowing off, which crashes the reference implementation (IllegalArgumentException)",
-    "Shadowing OFF"     => "skinparam Shadowing OFF, which crashes the reference implementation (IllegalArgumentException)",
-    "Shadowing on"      => "skinparam Shadowing on, which crashes the reference implementation (IllegalArgumentException)",
-    "noteShadowing off" => "skinparam noteShadowing off, which crashes the reference implementation (IllegalArgumentException)",
-    "Shadowing 1.2.3"   => "skinparam Shadowing 1.2.3, which crashes the reference implementation (NumberFormatException)",
-    "Shadowing ."       => "skinparam Shadowing ., which crashes the reference implementation (NumberFormatException)",
+    "Shadowing yes"   => "skinparam Shadowing yes",
+    "Shadowing off2"  => "skinparam Shadowing off2",
+    "Shadowing -1"    => "skinparam Shadowing -1",
+    "noteShadowing 1" => "skinparam noteShadowing 1",
   }.each do |key, reason|
     it "refuses `#{key}`" do
       expect_raises(PlantUML::Render::Refused, reason) do
@@ -103,8 +136,8 @@ describe "skinparam Shadowing on, or unreadable" do
     end
   end
 
-  it "reads `true` and `yes` as 3, and keeps only the digits and dots of anything else" do
-    {"true" => 3.0, "Yes" => 3.0, "1e0" => 10.0, "0e5" => 5.0, "x0" => 0.0, "off" => nil, "1.2.3" => nil}.each do |v, depth|
+  it "reads `true` and `yes` as 3, keeps only the digits and dots of anything else, and 0 where they are no number" do
+    {"true" => 3.0, "Yes" => 3.0, "1e0" => 10.0, "0e5" => 5.0, "x0" => 0.0, "off" => 0.0, "1.2.3" => 0.0, "." => 0.0}.each do |v, depth|
       PlantUML::Render::Shadowing.depth(v).should eq(depth)
     end
   end

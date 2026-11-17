@@ -1,0 +1,8 @@
+@startuml
+actor U
+participant Alice
+database D
+skinparam Shadowing off
+U -> Alice : hello
+D -> D : self
+@enduml
