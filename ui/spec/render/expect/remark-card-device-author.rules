@@ -1,0 +1,14 @@
+# Plan 185 SLICE CARDNAME, the control for N1: remark-card-open with its
+# second remark under a 32-hex author (a person's device id), which must
+# draw exactly as remark-card-open does -- the same rules, and a render
+# byte-identical to its golden when recorded (cmp). A device id is never
+# a name.
+mode EditBody
+remark_cards 1
+remark_card 0 3 8
+remarks_marked 2
+region body.remark_line 414 8 626 22
+region body.remark_card 432 30 608 176
+region body.remark_add 432 184 608 22
+region body.remark_mark 413 8 3 22
+region body.remark_mark 413 228 3 22

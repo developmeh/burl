@@ -231,6 +231,13 @@ module Burl
           # `Notes#annotate` -- see `#script_annotate!`.
           row_s, _, text = step[9..].partition(':')
           script_annotate!(row_s.to_i, text)
+        elsif step.starts_with?("annotate-as:")
+          # SLICE CARDNAME: the same, written under `author` (no colon in
+          # it), as burl-mcp writes an agent's remark -- a 32-hex author
+          # is the control: a person's device id, shown as time alone.
+          row_s, _, rest = step[12..].partition(':')
+          author, _, text = rest.partition(':')
+          script_annotate!(row_s.to_i, text, author)
         elsif step.starts_with?("remark-toggle:")
           # Opens or closes line `row`'s remark card, as a click on its
           # mark does -- see `#script_remark_toggle!`.

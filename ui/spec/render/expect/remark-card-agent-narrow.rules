@@ -1,0 +1,14 @@
+# Plan 185 SLICE CARDNAME, frame N2 (REVIEW 1328 item 1) at 800x450:
+# remark-card-narrow with its second remark written by an agent. Name
+# and time do not fit the card's 128 px, so the name takes its own row
+# above the time and the card is 21 rows, one more than remark-card-narrow's
+# 20. The view follows the caret, so the card's bottom stays put and its
+# top moves up by that row (-80, not -58) while the add row and the marks
+# stay where they were.
+mode EditBody
+remark_cards 1
+remark_card 0 3 21
+remarks_marked 1
+region body.remark_card 432 -80 128 462
+region body.remark_add 432 360 128 22
+region body.remark_mark 413 404 3 22
