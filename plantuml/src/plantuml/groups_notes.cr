@@ -49,6 +49,18 @@ module PlantUML
     def drawn? : Bool
       body_lines > 0
     end
+
+    SLASH_DEPRECATED = "The leading '/' note-merge syntax is deprecated; use '&' to place notes on the same row instead."
+
+    # A `/` note over, left of or right of one participant warns, whether
+    # or not it merges (`FactorySequenceNoteCommand`, upstream 2c679666,
+    # read at a00eddaf). A `/` note over several does not: another command
+    # reads it, and that one has no warning.
+    def warning : Array(String)?
+      return nil unless vmerge? && drawn? && participants.size == 1
+      return nil unless position.over? || position.left_of? || position.right_of?
+      [SLASH_DEPRECATED]
+    end
   end
 
   # A `ref over ...` reference frame, in its one-line or its block form

@@ -13,7 +13,6 @@ module OracleExpectedDiffSpec
   CEILING = {
     "c4-property-table" => 11,
     "nbsp-trim"         => 5,
-    "m4-amp-note"       => 5,
   }
 
   # The directories the picture oracle's recordings live in.

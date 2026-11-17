@@ -108,8 +108,10 @@ describe "slice 4's notes, against the oracle's SVG" do
 
   # With nothing before it the oracle draws nothing (05 D21, T46).
   # `&` and `/` notes (§8.14, T79): in the previous tile's row, on its
-  # contact line, a note's contact half its height; never pushed in x.
-  # Alike under 1.2026.3 and 1.2026.8, measured 2026-10-05.
+  # contact line, a note's contact half its height (alike under 1.2026.3
+  # and 1.2026.8, measured 2026-10-05). In a top-level row 1.2026.10 also
+  # pushes a `&` note clear of the members before it, so overlapping notes
+  # are drawn apart (upstream 2c679666; `render_amp_notes_spec.cr`).
   it "puts a `&` note in the row of the note before it (notes-parallel-pair.svg)" do
     RenderNotesSpec.render("participant A\nparticipant B\nparticipant C\nparticipant D\nA -> B : m\nnote over A : a\n& note over C : b").should eq(RenderNotesSpec.fixture("notes-parallel-pair.svg"))
   end
@@ -118,7 +120,7 @@ describe "slice 4's notes, against the oracle's SVG" do
     RenderNotesSpec.oracle("notes-parallel-contact")
   end
 
-  it "does not push two `&` notes apart, overlapping or not (notes-parallel-overlap.svg)" do
+  it "pushes two overlapping `&` notes apart (notes-parallel-overlap.svg)" do
     RenderNotesSpec.oracle("notes-parallel-overlap")
   end
 
@@ -134,8 +136,11 @@ describe "slice 4's notes, against the oracle's SVG" do
     RenderNotesSpec.render("participant A\nparticipant B\nparticipant C\nparticipant D\nA -> B : m\n& C -> D : k\n& note over A : n").should eq(RenderNotesSpec.fixture("notes-parallel-three.svg"))
   end
 
-  it "draws a `/` note after a note of its height as a `&` one, and a `&` note with nothing before it as any note" do
-    RenderNotesSpec.render("participant A\nparticipant B\nparticipant C\nparticipant D\nA -> B : m\nnote over A : a\n/ note over C : b").should eq(RenderNotesSpec.fixture("notes-parallel-pair.svg"))
+  # A `/` note after a note of its height drew exactly as a `&` one under
+  # 1.2026.8. 1.2026.10 adds the `/` warning's banner above it, so that
+  # source is held to the jar's own drawing instead
+  # (`render_amp_notes_spec.cr`, amp-slash-after-note).
+  it "draws a `&` note with nothing before it as any note" do
     RenderNotesSpec.render("participant A\nparticipant B\nparticipant C\nparticipant D\n& note over A : first").should eq(RenderNotesSpec.render("participant A\nparticipant B\nparticipant C\nparticipant D\nnote over A : first"))
   end
 

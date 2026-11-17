@@ -257,6 +257,13 @@ module PlantUML::Render
       height(ctx) / 2
     end
 
+    # A note placed from its own participants (`NoteTile` in teoz), not
+    # one drawn beside a message, a ref or a self-message, nor one merged
+    # into a `/` row (`NotesTile` draws those).
+    def free? : Bool
+      !(@attached_to || @attached_self || @stack || @on_ref || merged_row?)
+    end
+
     # A12: the tile's x span in body coordinates, and the left edge of
     # the box the text is laid in. They differ only for a note over two
     # columns, which stretches to `D_Y - B_X` while its text stays where
@@ -481,14 +488,31 @@ module PlantUML::Render
         c = column(ctx, 0)
         return {c, c.left - lo, c, hi - c.right}
       end
-      ls1, ls2 = @note.position.across? ? {ctx.columns.first, ctx.columns.last} : {column(ctx, 0), column(ctx, 1)}
-      packed = 0.0
-      pos_b = ctx.columns.map { |col| packed.tap { packed += col.width } }
+      ls1, ls2 = written_ends(ctx)
+      pos_b = packed_lefts(ctx)
       b1, d2 = pos_b[ls1.index], pos_b[ls2.index] + ls2.width
-      w = preferred_width(ctx)
-      w = d2 - b1 if w < d2 - b1
+      w = registered_width(ctx)
       x = (b1 + ls1.width / 2 + pos_b[ls2.index] + ls2.width / 2) / 2 - w / 2
       {ls1, b1 - Math.min(x, b1), ls2, Math.max(x + w, d2) - d2}
+    end
+
+    # A note over several's width as the oracle reads it while constraints
+    # are registered (`getUsedWidth`), every head packed against the one
+    # before it: the box's own width, or the span from the first-written
+    # participant's head left to the second's head right if that is wider.
+    def registered_width(ctx : Context) : Float64
+      ls1, ls2 = written_ends(ctx)
+      pos_b = packed_lefts(ctx)
+      {preferred_width(ctx), pos_b[ls2.index] + ls2.width - pos_b[ls1.index]}.max
+    end
+
+    private def written_ends(ctx : Context) : {Column, Column}
+      @note.position.across? ? {ctx.columns.first, ctx.columns.last} : {column(ctx, 0), column(ctx, 1)}
+    end
+
+    private def packed_lefts(ctx : Context) : Array(Float64)
+      packed = 0.0
+      ctx.columns.map { |col| packed.tap { packed += col.width } }
     end
 
     # How far left of `col`'s lifeline the note reaches, when it is

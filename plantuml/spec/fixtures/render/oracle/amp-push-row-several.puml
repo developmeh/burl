@@ -1,0 +1,11 @@
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+participant D
+participant E
+note over C : a wide single note over C
+/ note over D, E : a much wider note over two of them
+& A -> B : a much longer label here
+@enduml

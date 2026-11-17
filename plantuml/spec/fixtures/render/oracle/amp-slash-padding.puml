@@ -1,0 +1,9 @@
+@startuml
+!pragma teoz true
+participant A
+participant B
+skinparam ParticipantPadding 4
+note over A : y
+/ note over B : x
+skinparam ParticipantPadding 9
+@enduml

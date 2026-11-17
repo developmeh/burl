@@ -1,15 +1,16 @@
 require "./render_notefar_spec"
 
 # Plan 318, lane-puml-lifecmd: an `activate` or `deactivate` line after a
-# `|||` or `||N||` gap or a `ref` steps at its own tile, as 1.2026.8 draws
-# it (08 A10, T186).
+# `|||` or `||N||` gap or a `ref` steps at its own tile, as T186's transcripts
+# record it (08 A10): from 1.2026.8, four of them re-recorded from
+# 1.2026.10 for the `/` warning banner (plan 1354, M4).
 describe "a lifeline command after a gap or a ref (08 A10, T186)" do
   it "reads T186's transcripts out of 08" do
     ArrowEndsSpec.transcripts("T186").map(&.name).should eq(%w(g01 g02 g03 g04 g05 g06 g07 n01 r01 r02 r03 r04 s3 s3r na1 p01 p02 p03 p04 p05 p06 e08 h01 h02 h03 h04 h05 h06 h07 h09 h10 d11 y01 y02 y03 y04 y05 z11 z10 z12 z13 z20 z21 z22 z23 z24))
   end
 
   ArrowEndsSpec.transcripts("T186").each do |t|
-    it "draws every primitive of #{t.name} (T186) as 1.2026.8 does, and nothing else" do
+    it "draws every primitive of #{t.name} (T186) as its transcript records, and nothing else" do
       want = t.geometry.compact_map { |l| ArrowEndsSpec.transcript_line(l) }
       got = ArrowEndsSpec.prims(t.source)
       want.size.should eq(got.size)

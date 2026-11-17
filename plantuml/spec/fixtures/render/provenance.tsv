@@ -94,15 +94,15 @@ notes-block-two-trailing.svg	oracle-1.2026.3	attested	svgcmp	2026-11-17	-
 notes-empty.svg	oracle-1.2026.3	attested	svgcmp	2026-11-17	-
 notes-every-shape.svg	oracle-1.2026.3	attested	svgcmp	2026-11-17	-
 notes-left-of.svg	oracle-1.2026.3	attested	svgcmp	2026-11-17	-
-notes-parallel-contact.svg	oracle-1.2026.3	moved	-	2026-11-17	1.2026.10 draws it differently; render_notes_spec.cr checks render/oracle/notes-parallel-contact.svg, listed under m4-amp-note
+notes-parallel-contact.svg	shard	shard	-	2026-11-17	the shard's bytes; render_notes_spec.cr checks render/oracle/notes-parallel-contact.svg, 1.2026.10's drawing, by geometry
 notes-parallel-message.svg	oracle-1.2026.3	attested	svgcmp	2026-11-17	-
-notes-parallel-overlap.svg	oracle-1.2026.3	moved	-	2026-11-17	1.2026.10 draws it differently; render_notes_spec.cr checks render/oracle/notes-parallel-overlap.svg, listed under m4-amp-note
+notes-parallel-overlap.svg	shard	shard	-	2026-11-17	the shard's bytes; render_notes_spec.cr checks render/oracle/notes-parallel-overlap.svg, 1.2026.10's drawing, by geometry
 notes-parallel-pair.svg	oracle-1.2026.3	attested	svgcmp	2026-11-17	-
-notes-parallel-previous-only.svg	oracle-1.2026.3	moved	-	2026-11-17	1.2026.10 draws it differently; render_notes_spec.cr checks render/oracle/notes-parallel-previous-only.svg, listed under m4-amp-note
+notes-parallel-previous-only.svg	shard	shard	-	2026-11-17	the shard's bytes; render_notes_spec.cr checks render/oracle/notes-parallel-previous-only.svg, 1.2026.10's drawing, by geometry
 notes-parallel-three.svg	oracle-1.2026.3	attested	svgcmp	2026-11-17	-
-notes-slash-msg.svg	oracle-1.2026.3	moved	-	2026-11-17	1.2026.10 draws it differently; render_notes_spec.cr checks render/oracle/notes-slash-msg.svg, listed under m4-amp-note
+notes-slash-msg.svg	shard	shard	-	2026-11-17	the shard's bytes; render_notes_spec.cr checks render/oracle/notes-slash-msg.svg, 1.2026.10's drawing, by geometry
 notes-slash-push.svg	oracle-1.2026.3	attested	svgcmp	2026-11-17	-
-notes-slash-top.svg	oracle-1.2026.3	moved	-	2026-11-17	1.2026.10 draws it differently; render_notes_spec.cr checks render/oracle/notes-slash-top.svg, listed under m4-amp-note
+notes-slash-top.svg	shard	shard	-	2026-11-17	the shard's bytes; render_notes_spec.cr checks render/oracle/notes-slash-top.svg, 1.2026.10's drawing, by geometry
 o3/actor-awesome-colour.svg	oracle-1.2026.3	attested	svgcmp	2026-11-17	paint as written held to 1.2026.3's writer (render_actor_style_spec.cr)
 o3/actor-awesome-dashed.svg	oracle-1.2026.3	attested	svgcmp	2026-11-17	paint as written held to 1.2026.3's writer (render_actor_style_spec.cr)
 o3/actor-awesome-nofoot.svg	oracle-1.2026.3	attested	svgcmp	2026-11-17	paint as written held to 1.2026.3's writer (render_actor_style_spec.cr)

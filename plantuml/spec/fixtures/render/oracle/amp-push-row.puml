@@ -1,0 +1,10 @@
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+participant D
+note over C : x
+/ note over D : y
+& A -> B : a much longer label here
+@enduml

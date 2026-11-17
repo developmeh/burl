@@ -1,0 +1,6 @@
+@startuml
+!pragma teoz true
+participant A
+note left of A : one
+& note right of A : two
+@enduml

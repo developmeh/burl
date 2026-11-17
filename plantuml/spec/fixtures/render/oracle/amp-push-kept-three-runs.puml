@@ -1,0 +1,13 @@
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+participant D
+D -> B
+& rnote over A, B : two
+C -> B : x
+& rnote over A : a much wider note than the first
+note over D : z
+& C -> D
+@enduml
