@@ -4,8 +4,8 @@
 # Shows that each rule is held by a test (plan 1352, slices S1 and S2):
 # for every line of mutants.txt, mutate a copy of the source at that rule,
 # then run `go test` and the harness for that side against it: parity.sh
-# and wake-parity.sh for burl-route's routing (wake-parity.sh holds the
-# spill: probe), wake-parity.sh alone for its wake (internal/wake), and
+# and wake-parity.sh for burl-route's routing and its run (wake-parity.sh
+# holds the spill: probe), wake-parity.sh alone for its wake (internal/wake), and
 # boxd-parity.sh for burl-boxd. A mutant must land
 # (exactly its marked line changes), must compile, and must turn
 # something red. A rule tagged "parity" or "boxd" has a bash counterpart,

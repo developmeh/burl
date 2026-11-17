@@ -96,7 +96,7 @@ func (w *Waker) wol() int {
 			fmt.Fprintf(w.Stderr, "burl-route: the Wake-on-LAN packet: %v\n", err)
 		}
 		deadline := w.Now().Add(time.Duration(b.WakeTimeout) * time.Second) // rule:wakebound
-		for answer == "" && w.Now().Before(deadline) { // rule:wakepoll
+		for answer == "" && w.Now().Before(deadline) {                      // rule:wakepoll
 			w.Sleep(2 * time.Second)
 			answer = w.answer()
 		}
@@ -197,10 +197,21 @@ func SendWOL(mac, addr string) error {
 // one beside it.
 func RunBounded(argv []string, timeout int) error { return runBounded(argv, timeout, os.Stderr) }
 
+// RunBoundedKeep is RunBounded with files left open in the command, as a
+// shell's open fds are: burl-route run hands a wake_command the boxup
+// lock, so a wake that outlives the run still holds it until it ends.
+func RunBoundedKeep(argv []string, timeout int, keep []*os.File) error {
+	return runBoundedKeep(argv, timeout, os.Stderr, keep)
+}
+
 // RunQuiet is RunBounded with the output thrown away: an answers check.
 func RunQuiet(argv []string, timeout int) error { return runBounded(argv, timeout, nil) }
 
 func runBounded(argv []string, timeout int, out io.Writer) error {
+	return runBoundedKeep(argv, timeout, out, nil)
+}
+
+func runBoundedKeep(argv []string, timeout int, out io.Writer, keep []*os.File) error {
 	if len(argv) == 0 {
 		return fmt.Errorf("no command")
 	}
@@ -210,6 +221,7 @@ func runBounded(argv []string, timeout int, out io.Writer) error {
 	}
 	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.ExtraFiles = keep
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
