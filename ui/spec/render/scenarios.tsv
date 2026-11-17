@@ -1370,6 +1370,14 @@ read-keys-extend	expand-all,down,down,down,click:458:83,read-extend-right,read-e
 read-enter-with-selection	expand-all,down,down,down,click:458:83,read-extend-right,read-extend-right,read-extend-right,read-extend-right,read-extend-right,read-edit
 read-widen-token	expand-all,down,down,down,read-select:427:83:494:83
 read-escape-blurs	expand-all,down,down,down,click:458:83,escape
+# Plan 285, BUG FENCESELECT: the same gestures inside the note's
+# ```crystal fence, whose band is opaque. A drag across `puts "hello"`,
+# a drag from "and to follow." into the fence, and Shift+Right four
+# times from a caret before `puts`. Each selection band must be painted
+# in the highlight colour, which the built-in selection-band rule checks.
+read-selection-fence	expand-all,down,down,down,read-select:434:391:512:391
+read-selection-into-fence	expand-all,down,down,down,read-select:418:237:470:391
+read-keys-extend-fence	expand-all,down,down,down,click:434:391,read-extend-right,read-extend-right,read-extend-right,read-extend-right
 richtext-read-caret-click	expand-all,down,down,down,down,edit-body,select:400:62:900:84,rich-bold,escape,read-blur,click:481:106
 todotxt-read-caret-click	expand-all,down,down,down,down,down,click:446:18
 matrix-line-select	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape,toggle-matrix-view,click:420:62
@@ -7439,6 +7447,11 @@ seen-view-author-you-signed	expand-all,edit-body,select-all,clipboard:# Release 
 seen-view-author-agent	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,attribute-all:mcp:burl-44:lenovo,pointer:520:128,wait:1	4	1280x800
 seen-view-author-other-host	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,attribute-all:ui:pauls-mbp:pauls-mbp,pointer:520:128,wait:1	4	1280x800
 seen-view-author-none	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,attribute-all:none,pointer:520:128,wait:1	4	1280x800
+# Plan 285, BUG FENCESELECT: the changes view over a fence. A second
+# writer adds `just lint` inside a ```sh block and removes `nix build`
+# from it. The changed rows' tints are the rows' background, painted over
+# the fence's band and under the text (`StyledSpan#under`).
+seen-view-fence	expand-all,edit-body,select-all,clipboard:# Build\n```sh\nnix build\njust check\n```\nDone.,paste,escape,save,enable-changes,remote-remove:2,remote-insert:2:just lint,toggle-changes	4	1280x800
 seen-view-author-merged	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,attribute-all:import:Mac copy:lenovo:3f9a2c1b77e0d4a5,pointer:520:128,wait:1	4	1280x800
 seen-view-author-theirs	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,attribute-all:import:Mac copy:lenovo:3f9a2c1b77e0d4a5:theirs,pointer:520:128,wait:1	4	1280x800
 seen-view-author-bar	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,pointer:401:128,wait:1	4	1280x800
@@ -7915,3 +7928,7 @@ nav-remark-expand-all	expand-all,edit-body,select-all,clipboard:# Release checkl
 # F1 (burl-support), ruled (a): a line with no drawn text takes the nearest drawn row of its block.
 nav-remark-fence	expand-all,edit-body,select-all,clipboard:```crystal\nputs 1\nputs 2\n```\n\nShip after the check is green.\nThe tag goes to sr.ht last.,paste,annotate:0:why crystal and not shell,annotate:4:keep this gap,annotate:5:green on the box too,escape	4	1280x800
 nav-remark-fence-open	expand-all,edit-body,select-all,clipboard:```crystal\nputs 1\nputs 2\n```\n\nShip after the check is green.\nThe tag goes to sr.ht last.,paste,annotate:0:why crystal and not shell,annotate:4:keep this gap,annotate:5:green on the box too,escape,click:411:107	4	1280x800
+# Plan 285, BUG FENCESELECT, with SLICE NAVREMARKS: the fence's own
+# triangle opened. The open remark's band lies on the fence's first code
+# row, over the fence's band (`StyledSpan#under`) and under the text.
+nav-remark-fence-row-open	expand-all,edit-body,select-all,clipboard:```crystal\nputs 1\nputs 2\n```\n\nShip after the check is green.\nThe tag goes to sr.ht last.,paste,annotate:0:why crystal and not shell,annotate:4:keep this gap,annotate:5:green on the box too,escape,click:412:41	4	1280x800

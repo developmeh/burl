@@ -1,0 +1,13 @@
+# Plan 285, BUG FENCESELECT: the changes view over a ```sh fence, with
+# `nix build` removed from it and `just lint` added to it by a second
+# writer. Two changed rows, both inside the fence. Their tints are painted
+# over the fence's band, so each runs the width of the pane as a
+# paragraph row's does. Only the golden shows that: the regions below
+# are recorded when the tint is drawn, whatever covers it later, so they
+# pass on master too. Master's frame differs from the golden by 27,396
+# pixels at FUZZ=0 and 27,350 at 1% (measured 2026-11-16, laptop).
+mode Tree
+seen_view true
+region_count body.seen_change 2
+region body.seen_change 400 74 640 22
+region body.seen_change 400 118 640 22

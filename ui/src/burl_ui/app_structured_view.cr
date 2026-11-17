@@ -314,6 +314,16 @@ module Burl
       # code header's label, which L7 centres in a chip lower in the row.
       # Only the glyphs move: the row grid, the hit test and the strike
       # and underline rules do not read it.
+      #
+      # ## `under`: a fill painted below every layer under the text
+      #
+      # A box that is the ground a row's text sits on, such as a code
+      # block's band. The body pane paints these first, with
+      # `#draw_structured_under`, and only then the layers drawn under the
+      # text: the reading selection, Ctrl+F's matches and the row tints.
+      # Painted in `#draw_structured`'s pass instead, an opaque band
+      # covers those layers, and a selection inside a fence is made but
+      # never seen (plan 285, BUG FENCESELECT).
       record StyledSpan, text : String, color : Raylib::Color, size : Int32,
         link : LinkTarget? = nil,
         x : Int32? = nil,
@@ -327,7 +337,8 @@ module Burl
         action : String? = nil,
         src : Array(Int32)? = nil,
         dy : Int32 = 0,
-        hover_key : Int32? = nil
+        hover_key : Int32? = nil,
+        under : Bool = false
 
       # One laid-out line: its spans left to right, and the pixel indent
       # its left edge sits at within the body pane.
@@ -445,7 +456,25 @@ module Burl
         !(span.box && span.image.nil? && span.color.a.zero?)
       end
 
-      private def draw_structured(lines : Array(StyledLine)) : Nil
+      # Every `under` box of `lines` that is on screen, and nothing else.
+      # The caller paints the layers that go under the text next, then
+      # calls `#draw_structured` with `under_painted` so these are not
+      # painted again over those layers.
+      private def draw_structured_under(lines : Array(StyledLine)) : Nil
+        each_clipped(place_structured(lines)) do |placed|
+          span = placed.span
+          next unless under_fill?(span) && (box = span.box)
+          Raylib.draw_rectangle(placed.x, placed.y + box.dy, box.w, box.h, span.color)
+        end
+      end
+
+      # A box `#draw_structured_under` paints, and so one `#draw_structured`
+      # leaves alone when told it has been.
+      private def under_fill?(span : StyledSpan) : Bool
+        span.under && !span.box.nil? && !span.color.a.zero?
+      end
+
+      private def draw_structured(lines : Array(StyledLine), under_painted : Bool = false) : Nil
         @body_lines = lines.size
         stale = !lines.same?(@body_drawn_for)
         @body_drawn_for = lines
@@ -532,6 +561,7 @@ module Burl
             # ink", and nothing in this app has ever meant anything else
             # by it.
             next if span.color.a.zero?
+            next if under_painted && under_fill?(span)
             Raylib.draw_rectangle(placed.x, placed.y + box.dy, box.w, box.h, span.color)
           else
             draw_text(span.text, placed.x, placed.y + span.dy, span.size, span.color, span.face)

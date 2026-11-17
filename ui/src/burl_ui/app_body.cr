@@ -3413,6 +3413,9 @@ module Burl
         # be kept agreeing with the buffer, which is precisely the shape
         # of bug this pane already produced once.
         if structured = structured_body_lines
+          # A code block's band, before every layer below so none of them
+          # is hidden under it (`StyledSpan#under`).
+          draw_structured_under(structured)
           # Plan 409 slice 4 (F4b): the changes view's row tints are the
           # rows' background, under Ctrl+F's bands and the selection -- a
           # solid band drawn over them hid a match on a changed line.
@@ -3426,7 +3429,7 @@ module Burl
           draw_note_find_reading(structured)
           # #476: the reading selection under the text, its caret over it.
           draw_read_selection(structured)
-          draw_structured(structured)
+          draw_structured(structured, under_painted: true)
           # ...and over it, each open card's controls and editor.
           draw_reading_remarks_over(structured)
           draw_read_caret(structured)

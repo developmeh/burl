@@ -1,0 +1,8 @@
+# Plan 285, BUG FENCESELECT: Shift+Right four times from a caret before
+# `puts` selects `puts` inside the fence, one drawn glyph a press, as
+# read-keys-extend does in a paragraph.
+mode Tree
+read_focus yes
+read_selection puts
+body_selection 1
+body_drawn A nested note\n\nDepth 2, with a\nbold claim, an italic\naside, and some\ninline code. It also\npoints at [[Getting\nstarted]], which is\nwhat gives D7 a\nlink to draw, to list\nand to follow.\n\n- first item\n- second item\n- a nested one\n\ncrystal\nputs "hello"
