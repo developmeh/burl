@@ -14,14 +14,21 @@
 #         and transition to aws"). Selected when SSH_ORIGINAL_COMMAND is
 #         nix-daemon's.
 #   ask   The same key with the command `ask`. Prints `free` or `busy` and
-#         the reason, and runs nothing. The laptop's wrapper uses it to
-#         choose a route before it takes a slot.
+#         the reason, and runs nothing and writes nothing. The laptop's
+#         wrapper uses it to choose a route before it takes a slot, and any
+#         probe may call it as often as it likes.
+#   hold  The same key with the command `hold`. Answers exactly as ask and,
+#         on free, also renews the wrapper lease (below). Only the
+#         wrapper's watcher calls it, every 15 s while it holds the
+#         desktop's lock. ANY CALLER THAT HOLDS PERIODICALLY KEEPS THE
+#         DESKTOP AWAKE, so nothing else calls it.
 #   idle  Run by root's burl-deskbox-idle.timer once a minute. It suspends
 #         the desktop after IDLE_MINUTES idle ticks in a row. A tick is
 #         idle when no nix build is running and nobody is logged in. While
 #         someone is logged in, it never suspends: the desktop's own power
 #         settings are left to do that (Paul: "If I am logged in just leave
-#         it running and it will suspend itself").
+#         it running and it will suspend itself"). A live wrapper lease
+#         makes a tick busy too.
 #   stat  Run by the user's kwike watch every 30 s: the box's stat.sh
 #         object plus "login", so the fleet pane can show the desktop's
 #         state from its kwike stream with no ssh.
@@ -47,12 +54,34 @@
 # the machine sleeps. It is reset to 0 by any busy tick and just before
 # each suspend.
 #
+# THE WRAPPER LEASE (plan 281, BUG DESKSLEEP). A laptop check holds the
+# desktop's lock for minutes before its first derivation reaches the
+# desktop, while nix evaluates and runs its dry run. No build dir and no
+# builder connection exist yet, so without a lease idle suspends a desktop
+# the laptop is about to use (it did, 2026-11-17 01:35). So `hold` writes
+# the time to LEASE_FILE whenever it answers free, and idle counts a tick
+# as busy while that time is under LEASE_SECONDS (300) old. The watcher's
+# 15 s holds renew it about 20 times per lease; a laptop that dies stops
+# renewing, and the desktop then suspends LEASE_SECONDS plus IDLE_MINUTES
+# ticks after the last hold. Plain `ask` never renews: a desktop that
+# answers free while its build path fails is asked by every route attempt
+# and built on by none, and a renewing ask would keep it awake for good.
+# The time is the wall clock, which runs on through suspend, so a wake
+# always finds the old lease expired. hold runs as samuraipanzer and idle
+# as root, so the file sits in samuraipanzer's home and root only reads
+# it, and only when it is a regular file and not a symlink: a FIFO there
+# would block the read and wedge the idle unit. Anything but digits in it,
+# or a time in the future, counts as no lease: a bad file costs a suspend,
+# never a desktop kept awake. A failed write leaves hold's answer as it
+# was.
+#
 # Inputs, replaceable for deskbox-spec.sh, which runs this off the
 # desktop with every side effect stubbed: LOGINCTL (the command), NIX_DAEMON
 # (the daemon to exec), BUILDS_DIR, IDLE_STATE (the tick file), IDLE_MINUTES,
 # SUSPEND (the command), INHIBIT (systemd-inhibit, for the gate),
 # INHIBIT_LIST (the command listing inhibitors, for idle), HOLD_SECONDS (60),
-# SLEEP (the command the hold runs) and DESK_NOW (the time, in seconds).
+# SLEEP (the command the hold runs), DESK_NOW (the time, in seconds),
+# LEASE_FILE and LEASE_SECONDS (300).
 set -uo pipefail
 
 loginctl_cmd=${LOGINCTL:-/usr/bin/loginctl}
@@ -66,6 +95,8 @@ inhibit_list_cmd=${INHIBIT_LIST:-/usr/bin/systemd-inhibit --list --no-legend --n
 hold=${HOLD_SECONDS:-60}
 sleep_cmd=${SLEEP:-sleep}
 now=${DESK_NOW:-$(date +%s)}
+lease_file=${LEASE_FILE:-/home/samuraipanzer/.local/state/burl-deskbox/lease}
+lease_secs=${LEASE_SECONDS:-300}
 
 # Prints why someone counts as logged in, and succeeds, when anyone does.
 # Also succeeds, saying so, when loginctl cannot be read (fails closed).
@@ -129,6 +160,28 @@ seconds_since_login() {
   echo $(($now - newest))
 }
 
+# Prints the lease's age in seconds and succeeds while it is live.
+lease_age() {
+  local ts
+  [ -f "$lease_file" ] && [ ! -L "$lease_file" ] || return 1
+  ts=$(head -c 32 "$lease_file" 2>/dev/null) || return 1
+  ts=${ts%$'\n'}
+  case $ts in '' | *[!0-9]*) return 1 ;; esac
+  [ "$ts" -le "$now" ] && [ $((now - ts)) -lt "$lease_secs" ] || return 1
+  echo $((now - ts))
+}
+
+# Written beside the lease and renamed over it, so idle never reads half a
+# number.
+renew_lease() {
+  local tmp="$lease_file.tmp.$$"
+  if mkdir -p "$(dirname "$lease_file")" && printf '%s\n' "$now" >"$tmp" && mv -f "$tmp" "$lease_file"; then
+    return 0
+  fi
+  rm -f "$tmp"
+  return 1
+}
+
 builds_running() {
   { find "$builds" -mindepth 1 -maxdepth 1 2>/dev/null || true; } | wc -l
 }
@@ -145,9 +198,10 @@ if [ -z "$mode" ]; then
   # Run as the forced command: the client's command picks the mode.
   case ${SSH_ORIGINAL_COMMAND:-} in
     ask) mode=ask ;;
+    hold) mode=hold ;;
     'nix-daemon --stdio' | */nix-daemon' --stdio') mode=gate ;;
     *)
-      echo "burl-deskbox: this key runs only nix-daemon --stdio or ask, not: ${SSH_ORIGINAL_COMMAND:-(an interactive login)}" >&2
+      echo "burl-deskbox: this key runs only nix-daemon --stdio, ask or hold, not: ${SSH_ORIGINAL_COMMAND:-(an interactive login)}" >&2
       exit 2
       ;;
   esac
@@ -189,10 +243,11 @@ case $mode in
       $inhibit_cmd --what=idle --mode=block --who=burl \
       --why="nix build for the laptop (burl deskbox)" $nix_daemon --stdio
     ;;
-  ask)
+  ask | hold)
     if why=$(logged_in); then
       echo "busy $why"
     else
+      [ "$mode" = ask ] || renew_lease >/dev/null 2>&1 || true
       echo "free"
     fi
     ;;
@@ -201,6 +256,10 @@ case $mode in
     ticks=$(cat "$state" 2>/dev/null || true)
     case $ticks in '' | *[!0-9]*) ticks=0 ;; esac
     if why=$(logged_in); then
+      echo 0 >"$state"
+      exit 0
+    fi
+    if lease_age >/dev/null; then
       echo 0 >"$state"
       exit 0
     fi
@@ -238,7 +297,7 @@ case $mode in
     printf '%s,"login":"%s"}\n' "${obj%\}}" "$login"
     ;;
   *)
-    echo "usage: deskbox.sh gate|ask|idle|stat (or as an ssh forced command)" >&2
+    echo "usage: deskbox.sh gate|ask|hold|idle|stat (or as an ssh forced command)" >&2
     exit 2
     ;;
 esac

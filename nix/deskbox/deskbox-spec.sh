@@ -72,7 +72,7 @@ paul_tty="7 user no active"
 paul_closing="3 user no closing"
 
 fresh() {
-  rm -rf "$work/calls" "$work/state" "$work/builds" "$work/inhibitors" "$work/out"
+  rm -rf "$work/calls" "$work/state" "$work/builds" "$work/inhibitors" "$work/out" "$work/lease"
   mkdir -p "$work/builds"
   printf '%s\n' "$@" >"$work/sessions"
 }
@@ -80,6 +80,7 @@ run() { # mode-arg-or-empty: runs deskbox.sh with every input stubbed
   env LOGINCTL="$work/loginctl" NIX_DAEMON="$work/daemon" INHIBIT="$work/inhibit" \
     INHIBIT_LIST="$work/inhibit-list" SUSPEND="$work/suspend" \
     BUILDS_DIR="$work/builds" IDLE_STATE="$work/state" IDLE_MINUTES=30 \
+    LEASE_FILE="${LEASE_FILE:-$work/lease}" \
     bash "$deskbox_sh" "$@" >"$work/out" 2>&1
 }
 called() { grep -q "^$1" "$work/calls" 2>/dev/null; }
@@ -186,6 +187,39 @@ route "an interactive login is refused" "" 2 -
 route "any other command is refused" "bash -c id" 2 -
 route "a command after nix-daemon's is refused" "nix-daemon --stdio; id" 2 -
 
+# --- the wrapper lease: what ask and hold write (plan 281, BUG DESKSLEEP) --
+fresh "$greeter" "$my_ssh"; DESK_NOW=$t0 run ask; rc=$?
+if [ $rc -eq 0 ] && [ "$(cat "$work/out")" = free ] && [ ! -e "$work/lease" ]; then
+  ok "lease: a free ask writes no lease (ask stays side-effect free)"
+else
+  bad "lease: free ask" "rc=$rc out=$(cat "$work/out") lease=$(cat "$work/lease" 2>&1)"
+fi
+fresh "$greeter" "$my_ssh"; DESK_NOW=$t0 run hold; rc=$?
+if [ $rc -eq 0 ] && [ "$(cat "$work/out")" = free ] && [ "$(cat "$work/lease" 2>/dev/null)" = "$t0" ] \
+  && [ -z "$(find "$work" -maxdepth 1 -name 'lease.tmp.*')" ]; then
+  ok "lease: a free hold writes the time to the lease and prints only free"
+else
+  bad "lease: free hold" "rc=$rc out=$(cat "$work/out") lease=$(cat "$work/lease" 2>&1)"
+fi
+fresh "$paul_x11" "$my_ssh"; DESK_NOW=$t0 run hold; held=$(cat "$work/out")
+fresh "$paul_x11" "$my_ssh"; DESK_NOW=$t0 run ask
+if [ ! -e "$work/lease" ] && [ "$held" = "$(cat "$work/out")" ] && [ -n "$held" ]; then
+  ok "lease: a busy hold writes no lease and answers byte for byte as ask"
+else
+  bad "lease: busy hold" "hold='$held' ask='$(cat "$work/out")' lease=$(cat "$work/lease" 2>&1)"
+fi
+fresh "$greeter"; : >"$work/notadir"; DESK_NOW=$t0 LEASE_FILE="$work/notadir/lease" run hold; rc=$?
+if [ $rc -eq 0 ] && [ "$(cat "$work/out")" = free ]; then ok "lease: a lease that cannot be written leaves hold's answer free"; else bad "lease: unwritable" "rc=$rc out=$(cat "$work/out")"; fi
+rm -f "$work/notadir"
+fresh "$greeter"; DESK_NOW=$t0 SSH_ORIGINAL_COMMAND=hold run; rc=$?
+if [ $rc -eq 0 ] && [ "$(cat "$work/out")" = free ] && [ "$(cat "$work/lease" 2>/dev/null)" = "$t0" ] && ! called daemon; then
+  ok "forced command: hold answers and renews the lease, and runs nothing"
+else
+  bad "forced command: hold" "rc=$rc out=$(cat "$work/out") lease=$(cat "$work/lease" 2>&1)"
+fi
+fresh "$greeter"; DESK_NOW=$t0 SSH_ORIGINAL_COMMAND="hold; id" run; rc=$?
+if [ $rc -eq 2 ] && [ ! -e "$work/lease" ]; then ok "forced command: a command after hold is refused"; else bad "forced command: hold; id" "rc=$rc"; fi
+
 # --- idle -----------------------------------------------------------------
 idle_n() { local i; for i in $(seq 1 "$1"); do run idle; done; }
 fresh "$greeter" "$my_ssh"; idle_n 29
@@ -220,6 +254,81 @@ if [ $rc -eq 1 ] && called suspend && grep -q 'the suspend failed' "$work/out"; 
 
 fresh "$greeter"; LOGINCTL_FAIL=list idle_n 40
 if ! called suspend; then ok "idle: a failing loginctl never suspends"; else bad "idle: failing loginctl" "suspended"; fi
+
+# The wrapper lease (BUG DESKSLEEP). A wrapper holds the desktop's lock
+# through an evaluation and dry run longer than the idle limit: no build
+# dir, no builder connection, only its watcher's hold every 15 s. Each
+# minute is four holds and then one idle tick, on the clock DESK_NOW.
+fresh "$greeter" "$my_ssh"; t=$t0
+for _ in $(seq 1 40); do
+  for _ in 1 2 3 4; do t=$((t + 15)); DESK_NOW=$t run hold; done
+  DESK_NOW=$t run idle
+done
+if ! called suspend && [ "$(cat "$work/state")" = 0 ]; then
+  ok "idle lease: 40 minutes of a held lock with the watcher holding and no build never suspends"
+else
+  bad "idle lease: held lock" "state=$(cat "$work/state"), suspended=$(grep -c '^suspend' "$work/calls")"
+fi
+# Then the laptop dies: no more holds. The lease covers ticks 1-4 (60-240 s
+# after the last hold), tick 5 counts 1, and tick 34 counts 30 and suspends.
+last=$t
+for k in $(seq 1 33); do DESK_NOW=$((last + 60 * k)) run idle; done
+if ! called suspend && [ "$(cat "$work/state")" = 29 ]; then
+  ok "idle lease: after the last hold, 33 ticks (lease plus 29) keep the desktop"
+else
+  bad "idle lease: 33 ticks after the last hold" "state=$(cat "$work/state")"
+fi
+DESK_NOW=$((last + 60 * 34)) run idle
+if called suspend; then ok "idle lease: the 34th tick after the last hold suspends (300 s lease, then 30 ticks)"; else bad "idle lease: 34th tick" "state=$(cat "$work/state")"; fi
+
+# Free, but its build path fails: every laptop run asks to choose a route,
+# goes to the AWS box, and never holds. Four route asks a minute must not
+# keep the desktop: the 30th tick suspends, as with nobody asking.
+fresh "$greeter" "$my_ssh"; t=$t0
+for _ in $(seq 1 29); do
+  for _ in 1 2 3 4; do t=$((t + 15)); DESK_NOW=$t run ask; done
+  DESK_NOW=$t run idle
+done
+s29=$(cat "$work/state"); sus29=no; called suspend && sus29=yes
+for _ in 1 2 3 4; do t=$((t + 15)); DESK_NOW=$t run ask; done
+DESK_NOW=$t run idle
+if [ "$s29" = 29 ] && [ $sus29 = no ] && called suspend; then
+  ok "idle lease: route asks alone (free, build path failing) never renew: the 30th tick suspends"
+else
+  bad "idle lease: route asks" "state after 29=$s29 suspended by 29=$sus29, suspended at 30=$(grep -c '^suspend' "$work/calls")"
+fi
+
+lease_tick() { # name, lease contents, expected: suspend or keep
+  fresh "$greeter"; echo 29 >"$work/state"; printf '%s\n' "$2" >"$work/lease"
+  DESK_NOW=$t0 run idle
+  local got=keep; called suspend && got=suspend
+  if [ "$got" = "$3" ]; then ok "idle lease: $1"; else bad "idle lease: $1" "want $3, got $got, state=$(cat "$work/state")"; fi
+}
+lease_tick "a lease 299 s old keeps the desktop and resets the count" $((t0 - 299)) keep
+[ "$(cat "$work/state")" = 0 ] || bad "idle lease: 299 s resets the count" "state=$(cat "$work/state")"
+lease_tick "a lease 300 s old has expired" $((t0 - 300)) suspend
+lease_tick "a lease from before a night's suspend has expired" $((t0 - 8 * 3600)) suspend
+lease_tick "a lease in the future counts as none" $((t0 + 60)) suspend
+lease_tick "a lease that is not a number counts as none" "garbage" suspend
+lease_tick "an empty lease counts as none" "" suspend
+# A symlink to a live lease is not read: only a regular file counts.
+fresh "$greeter"; echo 29 >"$work/state"; echo $((t0 - 10)) >"$work/real-lease"; ln -s "$work/real-lease" "$work/lease"
+DESK_NOW=$t0 run idle
+if called suspend; then ok "idle lease: a symlinked lease counts as none"; else bad "idle lease: symlink" "kept, state=$(cat "$work/state")"; fi
+rm -f "$work/real-lease"
+# A FIFO in the lease's place must not block idle (a blocked unit never
+# ticks again, so the desktop would never suspend).
+fresh "$greeter"; echo 29 >"$work/state"; mkfifo "$work/lease"
+( DESK_NOW=$t0 run idle ) & fp=$!
+for _ in $(seq 1 50); do [ -e "/proc/$fp" ] || break; sleep 0.1; done
+if [ -e "/proc/$fp" ]; then
+  exec 3<>"$work/lease"; exec 3>&-; wait "$fp"
+  bad "idle lease: FIFO" "idle blocked on a FIFO lease"
+elif called suspend; then
+  ok "idle lease: a FIFO in the lease's place is not read, and idle goes on"
+else
+  bad "idle lease: FIFO" "no suspend, state=$(cat "$work/state")"
+fi
 
 # --- stat -----------------------------------------------------------------
 printf '#!/usr/bin/env bash\necho %s\n' "'{\"load1\":0.5,\"builds\":0,\"jobs\":[]}'" >"$work/stat-ok"
