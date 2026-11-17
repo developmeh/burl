@@ -641,6 +641,51 @@
           touch $out
         '';
 
+      # judge.sh's and control.sh's self-tests (`tools/svg-judge/
+      # judge-selftest.sh`, `control-selftest.sh`): every arm of each,
+      # against stand-in jars, shards and comparers. They were run by hand
+      # only, and judge.sh's guards regressed three times meanwhile
+      # (judgehard, CR-4, judgepage F1; plan 318's Backlog, "No svg-judge
+      # selftest runs in any flake check"). Each self-test exits non-zero
+      # on any arm that misses. The heavy pool is absent in the sandbox, as
+      # in `plantumlJudge`.
+      legacyPackages.plantumlChecks.plantuml-judge-selftest =
+        let
+          src = lib.fileset.toSource {
+            root = ./.;
+            fileset = lib.fileset.unions [
+              ./tools/svg-judge/judge.sh
+              ./tools/svg-judge/oracle_frames.py
+              ./tools/svg-judge/judge-selftest.sh
+              ./tools/svg-judge/controls/base.svg
+              ./tools/svg-judge/controls/jar-error.svg
+              ./tools/svg-judge/controls/shard-refusal.svg
+            ];
+          };
+        in
+        pkgs.runCommand "plantuml-judge-selftest" { } ''
+          export HOME=$TMPDIR
+          mkdir -p $HOME/.claude
+          printf '#!${pkgs.bash}/bin/bash\nexec "$@"\n' > $HOME/.claude/burl-heavyslot.sh
+          chmod +x $HOME/.claude/burl-heavyslot.sh
+          PYTHON=${pkgs.python3}/bin/python3 SVGCMP=${svgcmp}/bin/svgcmp ${pkgs.bash}/bin/bash ${src}/tools/svg-judge/judge-selftest.sh
+          touch $out
+        '';
+      legacyPackages.plantumlChecks.plantuml-control-selftest =
+        let
+          src = lib.fileset.toSource {
+            root = ./.;
+            fileset = lib.fileset.unions [
+              ./tools/svg-judge/control.sh
+              ./tools/svg-judge/control-selftest.sh
+            ];
+          };
+        in
+        pkgs.runCommand "plantuml-control-selftest" { } ''
+          ${pkgs.bash}/bin/bash ${src}/tools/svg-judge/control-selftest.sh
+          touch $out
+        '';
+
       # oracle.sh under a stub `nix` (`oracle-selftest.sh`): a failed
       # oracle build stops every mode with nix's message and status, not
       # with a later exit 127 (plan 1354's backlog, burl-support S3), and

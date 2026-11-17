@@ -84,11 +84,13 @@ raylib-compose-spec	shards
 pglite-embed-spec	shards
 plantuml-cli	plantuml
 plantuml-conformance	plantuml
+plantuml-control-selftest	plantuml
 plantuml-corpus	plantuml
 plantuml-doc-examples	plantuml
 plantuml-features	plantuml
 plantuml-judge	plantuml
 plantuml-judge-controls	plantuml
+plantuml-judge-selftest	plantuml
 plantuml-oracle	plantuml
 plantuml-oracle-candidate	plantuml
 plantuml-oracle-composite	plantuml

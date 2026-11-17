@@ -3,24 +3,28 @@
 # Run it after any change to control.sh; it exits 0 when each arm gives
 # the verdict and the exit status it must.
 set -u
+# Every stand-in starts with this bash's own path, and the script under test
+# is run through "$BASH", never by its /usr/bin/env shebang: a nix build
+# sandbox has no /usr/bin/env (measured 2026-11-17), and a flake check runs
+# this there (plan 318, "No svg-judge selftest runs in any flake check").
 here=$(cd "$(dirname "$0")" && pwd)
 t=$(mktemp -d)
 trap 'rm -r "$t"' EXIT
 # draws: an SVG holding the source, so two sources draw two pages
-printf '#!/usr/bin/env bash\nprintf "<?xml version=\\"1.0\\"?><svg xmlns=\\"http://www.w3.org/2000/svg\\"><desc>"\ncat\nprintf "</desc></svg>\\n"\n' > "$t/draw"
-printf '#!/usr/bin/env bash\ncat > /dev/null\nexit 200\n' > "$t/mute200"  # refuses, and says nothing
-printf '#!/usr/bin/env bash\ncat > /dev/null\necho junk\n' > "$t/junk"     # exits 0, writes no SVG
-printf '#!/usr/bin/env bash\ncat > /dev/null\nprintf "ERROR\\n1\\nnot laid out yet: x (line 2)\\n" >&2\nexit 200\n' > "$t/refuse"
-printf '#!/usr/bin/env bash\ncat > /dev/null\nexit 1\n' > "$t/crash"
-printf '#!/usr/bin/env bash\ncat > /dev/null\nexit 0\n' > "$t/silent"     # exits 0, draws nothing
+printf '#!%s\nprintf "<?xml version=\\"1.0\\"?><svg xmlns=\\"http://www.w3.org/2000/svg\\"><desc>"\ncat\nprintf "</desc></svg>\\n"\n' "$BASH" > "$t/draw"
+printf '#!%s\ncat > /dev/null\nexit 200\n' "$BASH" > "$t/mute200"  # refuses, and says nothing
+printf '#!%s\ncat > /dev/null\necho junk\n' "$BASH" > "$t/junk"     # exits 0, writes no SVG
+printf '#!%s\ncat > /dev/null\nprintf "ERROR\\n1\\nnot laid out yet: x (line 2)\\n" >&2\nexit 200\n' "$BASH" > "$t/refuse"
+printf '#!%s\ncat > /dev/null\nexit 1\n' "$BASH" > "$t/crash"
+printf '#!%s\ncat > /dev/null\nexit 0\n' "$BASH" > "$t/silent"     # exits 0, draws nothing
 # refuses, naming only a blank (burl-ff's mutesp, judgehard re-check)
-printf '#!/usr/bin/env bash\ncat > /dev/null\nprintf "ERROR\\n1\\n \\n" >&2\nexit 200\n' > "$t/mutesp"
+printf '#!%s\ncat > /dev/null\nprintf "ERROR\\n1\\n \\n" >&2\nexit 200\n' "$BASH" > "$t/mutesp"
 chmod +x "$t/draw" "$t/refuse" "$t/crash" "$t/silent" "$t/mute200" "$t/junk" "$t/mutesp"
 printf '@startuml\nA -> B\n@enduml\n' > "$t/ok.puml"
 : > "$t/empty.puml"
 fail=0
 check() { # name list base lane want-exit want-first-word
-  "$here/control.sh" "$2" "$3" "$4" "$t/out" > /dev/null 2>&1; got=$?
+  "$BASH" "$here/control.sh" "$2" "$3" "$4" "$t/out" > /dev/null 2>&1; got=$?
   word=$(head -1 "$t/out" | cut -d' ' -f1)
   if [ "$got" -ne "$5" ] || [ "$word" != "$6" ]; then echo "FAIL $1: exit $got, $word (want $5, $6)"; fail=1; else echo "ok   $1"; fi
 }

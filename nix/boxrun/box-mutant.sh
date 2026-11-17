@@ -7,7 +7,9 @@
 # and by which examples (plan 281, BOXOFFLOAD). The mutant is a SITE as
 # mutation/run.sh takes it, `path:line:OPERATOR:token`, which `sites.awk`
 # emits and `mutate.awk` applies; or a patch FILE, as `git diff` writes
-# one. CHECK is a flake check's name, e.g. `burl-backend-spec`.
+# one. CHECK is a flake check's name, e.g. `burl-backend-spec`, or a
+# PlantUML check's, e.g. `plantuml-judge-selftest` (those live under
+# `legacyPackages.<system>.plantumlChecks`, not `checks`).
 #
 # This checkout is never written. The mutant is applied in a temporary
 # detached worktree of HEAD, into which this checkout's uncommitted
@@ -157,6 +159,34 @@ echo "box-mutant: mutant, $what:"
 git -C "$w" diff -U0 | sed -n 's/^\([-+][^-+]\)/  \1/p'
 git -C "$w" add -A
 
+# A check's attribute path. PlantUML's checks are
+# `legacyPackages.<system>.plantumlChecks`, outside `checks`, so `nix flake
+# check` leaves them out (plantuml/flake-module.nix); until plan 1354's
+# backlog fix a mutant could not be run against one here. The names come
+# from the flake, as nix/check-components reads them, never from a list.
+# A flake check wins over a PlantUML check of the same name; no such pair
+# exists today. plantumlChecks is evaluated only when a name asked for is
+# not a flake check, so an evaluation error there cannot stop a run aimed
+# at `checks` alone, and nix's own error is shown when a listing fails
+# (burl-support's S1 and S2 on c221e219).
+names_of() { # attribute: its names, space-separated with a space at each end
+  local out
+  out=$(nix eval --json "$repo#$1" --apply builtins.attrNames 2> "$tmp/eval.err") || { sed 's/^/  /' "$tmp/eval.err" >&2; return 1; }
+  printf ' %s ' "$(tr -d '[]"' <<< "$out" | tr ',' ' ')"
+}
+flake_checks=$(names_of checks.x86_64-linux) || die "could not list the flake's checks (its nix eval error is above)"
+plantuml_checks=" "
+for c in "${checks[@]}"; do
+  case $flake_checks in *" $c "*) continue ;; esac
+  plantuml_checks=$(names_of legacyPackages.x86_64-linux.plantumlChecks) || die "could not list the flake's PlantUML checks (its nix eval error is above)"
+  break
+done
+attr_of() {
+  case $flake_checks in *" $1 "*) echo "checks.x86_64-linux.$1"; return ;; esac
+  case $plantuml_checks in *" $1 "*) echo "legacyPackages.x86_64-linux.plantumlChecks.$1"; return ;; esac
+  echo "checks.x86_64-linux.$1"   # neither: the build below then fails as "no check NAME"
+}
+
 # A check whose output is already in the store is not built again: nix
 # keeps no failures, so it can only be one that passed on this exact
 # tree before. It is named as such, so a SURVIVED that ran nothing is
@@ -164,8 +194,8 @@ git -C "$w" add -A
 attrs=()
 declare -A stored=()
 for c in "${checks[@]}"; do
-  attrs+=("$w#checks.x86_64-linux.$c")
-  if nix path-info "$w#checks.x86_64-linux.$c" > /dev/null 2>&1; then stored[$c]=1; fi
+  attrs+=("$w#$(attr_of "$c")")
+  if nix path-info "$w#$(attr_of "$c")" > /dev/null 2>&1; then stored[$c]=1; fi
 done
 log="$tmp/build.log"
 rc=0
@@ -184,7 +214,7 @@ fi
 survived=0
 killed=()
 for c in "${checks[@]}"; do
-  drv=$(nix path-info --derivation "$w#checks.x86_64-linux.$c" 2> /dev/null) || { cat "$log" >&2; die "no check $c"; }
+  drv=$(nix path-info --derivation "$w#$(attr_of "$c")" 2> /dev/null) || { cat "$log" >&2; die "no check $c"; }
   if grep -qF "'$drv'" "$log" && grep -qE "(Cannot build|builder for) '$drv'" "$log"; then
     names=$(nix log "$drv" 2> /dev/null | sed -n 's/^.*\(crystal spec [^ ]*:[0-9][0-9]* # .*\)$/\1/p' | sort -u)
     if [ -n "$names" ]; then
@@ -207,10 +237,15 @@ for c in "${checks[@]}"; do
           echo "    $d"
           # Colour codes stripped first: Crystal writes `\e[33;1mError`.
           nix log "$d" 2> /dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -m 1 -E '(^|[^A-Za-z])Error' | sed 's/^/      /'
+          # A harness that is not a Crystal suite, as most PlantUML checks
+          # are, names the arm that failed on a FAIL line and never writes
+          # "Error": up to five of those too, so the reason is in this output
+          # (burl-support's F1 on c221e219).
+          nix log "$d" 2> /dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -m 5 -wE 'FAIL' | sed 's/^/      /'
         done
       kept=$(mktemp -t burl-box-mutant-build-XXXXXXXX.log) && cp "$log" "$kept" && echo "    the build's output is kept at $kept"
     fi
-  elif nix path-info "$w#checks.x86_64-linux.$c" > /dev/null 2>&1; then
+  elif nix path-info "$w#$(attr_of "$c")" > /dev/null 2>&1; then
     if [ -n "${stored[$c]:-}" ]; then
       echo "SURVIVED $c (from the store: this exact tree passed it before, and nothing was run now)"
     else
@@ -232,7 +267,7 @@ done
 # the answer, in another box slot; without it, the kill is unconfirmed.
 unconfirmed=0 notkill=0
 for c in "${killed[@]}"; do
-  ref="$repo#checks.x86_64-linux.$c"
+  ref="$repo#$(attr_of "$c")"
   if nix path-info "$ref" > /dev/null 2>&1; then
     echo "  control: the unmutated tree passes $c (in the store), so the kill is the mutant's"
   elif [ "$control" = 1 ]; then

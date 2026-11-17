@@ -18,6 +18,10 @@
 # - the arms after the page stand-ins: a source that names its diagram is
 #   judged page by page, whatever name the jar writes it under.
 set -u
+# Every stand-in starts with this bash's own path, and the script under test
+# is run through "$BASH", never by its /usr/bin/env shebang: a nix build
+# sandbox has no /usr/bin/env (measured 2026-11-17), and a flake check runs
+# this there (plan 318, "No svg-judge selftest runs in any flake check").
 # judge.sh refuses a run whose GRAPHVIZ_DOT does not answer `-V` with the
 # pinned graphviz version. The stub `java` here never runs dot, so a stub
 # dot that only answers `-V` stands in for it (made below, once $t exists).
@@ -31,28 +35,28 @@ export GRAPHVIZ_DOT=$t/dot
 page=$here/controls/base.svg
 # The jar: `-jar JAR -tsvg -o DIR FILE...`, DIR relative to each FILE's dir.
 cat > "$t/java" << EOF
-#!/usr/bin/env bash
+#!$BASH
 shift 2; shift; shift; d=\$1; shift
 for f in "\$@"; do
   case \$d in /*) out=\$d ;; *) out=\$(dirname "\$f")/\$d ;; esac
   mkdir -p "\$out"; cp "$page" "\$out/\$(basename "\$f" .puml).svg"
 done
 EOF
-printf '#!/usr/bin/env bash\nexit 0\n' > "$t/blind"
+printf '#!%s\nexit 0\n' "$BASH" > "$t/blind"
 # One page of the batch, then exit 1; and every page, then exit 200.
 cat > "$t/java1" << STUB
-#!/usr/bin/env bash
+#!$BASH
 shift 4; d=\$1; shift
 mkdir -p "\$d"; cp "$page" "\$d/\$(basename "\$1" .puml).svg"
 exit 1
 STUB
 cat > "$t/java200" << STUB
-#!/usr/bin/env bash
+#!$BASH
 "$t/java" "\$@"; exit 200
 STUB
 # A shard in file mode: `-tsvg -o DIR FILE`.
 cat > "$t/run/shard" << EOF
-#!/usr/bin/env bash
+#!$BASH
 mkdir -p "\$3"; cp "$page" "\$3/\$(basename "\$4" .puml).svg"
 EOF
 chmod +x "$t/java" "$t/blind" "$t/java1" "$t/java200" "$t/run/shard"
@@ -61,22 +65,22 @@ ls "$t"/src/*.puml > "$t/list"
 fail=0
 report() { if [ "$2" = ok ]; then echo "ok   $1"; else echo "FAIL $1: $2"; fail=1; fi; }
 
-(cd "$t/run" && JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=x JAVA=$t/java "$here/judge.sh" "$t/list" out ./shard ./shard > "$t/r1.log" 2>&1); rc=$?
+(cd "$t/run" && JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=x JAVA=$t/java "$BASH" "$here/judge.sh" "$t/list" out ./shard ./shard > "$t/r1.log" 2>&1); rc=$?
 v=$(awk '{print $3}' "$t/run/out/verdicts" 2> /dev/null | sort -u | tr '\n' ' ')
 if [ "$rc" = 0 ] && [ "$(wc -l < "$t/run/out/verdicts")" = 3 ] && ! grep -q O-REF "$t/run/out/verdicts"; then
   report "relative OUTDIR" ok
 else report "relative OUTDIR" "exit $rc, verdicts [$v]"; fi
 
-(cd "$t/run" && JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=x JAVA=$t/blind "$here/judge.sh" "$t/list" "$t/out2" ./shard ./shard > "$t/r2.log" 2>&1); rc=$?
+(cd "$t/run" && JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=x JAVA=$t/blind "$BASH" "$here/judge.sh" "$t/list" "$t/out2" ./shard ./shard > "$t/r2.log" 2>&1); rc=$?
 if [ "$rc" = 1 ] && grep -q "ERR the oracle failed for 3 of 3 sources" "$t/r2.log"; then
   report "blind oracle" ok
 else report "blind oracle" "exit $rc, $(tail -1 "$t/r2.log")"; fi
-(cd "$t/run" && JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=x JAVA=$t/java1 "$here/judge.sh" "$t/list" "$t/out3" ./shard ./shard > "$t/r3.log" 2>&1); rc=$?
+(cd "$t/run" && JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=x JAVA=$t/java1 "$BASH" "$here/judge.sh" "$t/list" "$t/out3" ./shard ./shard > "$t/r3.log" 2>&1); rc=$?
 if [ "$rc" = 1 ] && [ "$(awk '$3 == "ERR"' "$t/out3/verdicts" | wc -l)" = 3 ]; then
   report "partly blind oracle" ok
 else report "partly blind oracle" "exit $rc, $(awk '{print $3}' "$t/out3/verdicts" | tr '\n' ' ')"; fi
 
-(cd "$t/run" && JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=x JAVA=$t/java200 "$here/judge.sh" "$t/list" "$t/out4" ./shard ./shard > "$t/r4.log" 2>&1); rc=$?
+(cd "$t/run" && JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=x JAVA=$t/java200 "$BASH" "$here/judge.sh" "$t/list" "$t/out4" ./shard ./shard > "$t/r4.log" 2>&1); rc=$?
 if [ "$rc" = 0 ] && [ "$(wc -l < "$t/out4/verdicts")" = 3 ] && ! grep -q ERR "$t/out4/verdicts"; then
   report "a batch that exits 200" ok
 else report "a batch that exits 200" "exit $rc, $(awk '{print $3}' "$t/out4/verdicts" | tr '\n' ' ')"; fi
@@ -86,28 +90,32 @@ else report "a batch that exits 200" "exit $rc, $(awk '{print $3}' "$t/out4/verd
 # - "list with no final newline": `while read` skipped the last source, and
 #   the run passed on two of three.
 printf '%s\n%s\n%s' "$t/src/s1.puml" "$t/src/s2.puml" "$t/src/s3.puml" > "$t/list_noeol"
-(cd "$t/run" && JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=x JAVA=$t/java "$here/judge.sh" "$t/list_noeol" "$t/out5" ./shard ./shard > "$t/r5.log" 2>&1); rc=$?
+(cd "$t/run" && JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=x JAVA=$t/java "$BASH" "$here/judge.sh" "$t/list_noeol" "$t/out5" ./shard ./shard > "$t/r5.log" 2>&1); rc=$?
 if [ "$rc" = 0 ] && [ "$(wc -l < "$t/out5/verdicts")" = 3 ]; then
   report "list with no final newline" ok
 else report "list with no final newline" "exit $rc, $(wc -l < "$t/out5/verdicts") verdicts for 3 sources"; fi
 # - a per-page ERR: a shard that crashes on one source, an svgcmp that
 #   crashes, and an oracle_frames.py that fails. Each must fail the run.
 cat > "$t/run/shcrash" << EOF
-#!/usr/bin/env bash
+#!$BASH
 case \$(basename "\$4") in n00003.puml) exit 139 ;; esac
 mkdir -p "\$3"; cp "$page" "\$3/\$(basename "\$4" .puml).svg"
 EOF
-printf '#!/usr/bin/env bash\necho "ERR stand-in crash"\nexit 3\n' > "$t/cmpcrash"
-printf '#!/usr/bin/env bash\nexit 1\n' > "$t/pyfail"
+printf '#!%s\necho "ERR stand-in crash"\nexit 3\n' "$BASH" > "$t/cmpcrash"
+printf '#!%s\nexit 1\n' "$BASH" > "$t/pyfail"
 # - "an empty oracle page": the oracle writes a 0-byte page and exits 0.
+#   The page is removed before it is written empty: it is a copy of
+#   base.svg, which is read-only when this runs from the nix store (the
+#   plantuml-judge-selftest check), and there `: >` alone failed, left the
+#   drawn page, and the arm read EQ.
 cat > "$t/java0" << STUB
-#!/usr/bin/env bash
-"$t/java" "\$@"; d=\$5; for f in "\${@:6}"; do case \$(basename "\$f") in n00002.puml) : > "\$d/n00002.svg" ;; esac; done
+#!$BASH
+"$t/java" "\$@"; d=\$5; for f in "\${@:6}"; do case \$(basename "\$f") in n00002.puml) rm -f "\$d/n00002.svg"; : > "\$d/n00002.svg" ;; esac; done
 STUB
 chmod +x "$t/run/shcrash" "$t/cmpcrash" "$t/pyfail" "$t/java0"
 arm() { # name java old new python svgcmp: exit 1 and an ERR verdict
   local d=$t/out-${1// /_}
-  (cd "$t/run" && JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=x JAVA=$2 PYTHON=$5 SVGCMP=$6 "$here/judge.sh" "$t/list" "$d" "$3" "$4" > "$d.log" 2>&1); local rc=$?
+  (cd "$t/run" && JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=x JAVA=$2 PYTHON=$5 SVGCMP=$6 "$BASH" "$here/judge.sh" "$t/list" "$d" "$3" "$4" > "$d.log" 2>&1); local rc=$?
   if [ "$rc" = 1 ] && grep -q ' ERR' "$d/verdicts"; then report "$1" ok
   else report "$1" "exit $rc, $(awk '{print $3, $4}' "$d/verdicts" 2> /dev/null | tr '\n' ';')"; fi
 }
@@ -119,9 +127,9 @@ arm "an empty oracle page"   "$t/java0" ./shard ./shard   "$PYTHON"  "$SVGCMP"
 # that exits 0 and writes no page read NOPAGE on every page, and one that
 # writes its page under the wrong name (only `_001`) read NOPAGE and EXTRA.
 # Neither failed the run, so a mis-wired NEW binary read clean everywhere.
-printf '#!/usr/bin/env bash\nexit 0\n' > "$t/run/sh_silent"
+printf '#!%s\nexit 0\n' "$BASH" > "$t/run/sh_silent"
 cat > "$t/run/sh_wrongname" << EOF
-#!/usr/bin/env bash
+#!$BASH
 mkdir -p "\$3"; cp "$page" "\$3/\$(basename "\$4" .puml)_001.svg"
 EOF
 chmod +x "$t/run/sh_silent" "$t/run/sh_wrongname"
@@ -141,23 +149,23 @@ mkdir -p "$two/src"
 printf '@startuml\nA -> B : ok\n@enduml\n@startuml\nthis is junk\n@enduml\n' > "$two/src/c.puml"
 echo "$two/src/c.puml" > "$two/list"
 cat > "$two/java" << STUB
-#!/usr/bin/env bash
+#!$BASH
 shift 4; d=\$1; shift
 for f in "\$@"; do n=\$(basename "\$f" .puml); cp "$page" "\$d/\$n.svg"; cp "$here/controls/jar-error.svg" "\$d/\${n}_001.svg"; done
 exit 200
 STUB
 cat > "$two/shard" << STUB
-#!/usr/bin/env bash
+#!$BASH
 n=\$(basename "\$4" .puml); mkdir -p "\$3"; cp "$page" "\$3/\$n.svg"; cp "$here/controls/shard-refusal.svg" "\$3/\${n}_001.svg"; exit 200
 STUB
 cat > "$two/shard_drew" << STUB
-#!/usr/bin/env bash
+#!$BASH
 n=\$(basename "\$4" .puml); mkdir -p "\$3"; cp "$page" "\$3/\$n.svg"; cp "$page" "\$3/\${n}_001.svg"; exit 0
 STUB
 chmod +x "$two/java" "$two/shard" "$two/shard_drew"
 two_arm() { # name new-shard expected-verdicts
   local d=$two/out-${1// /_}
-  (cd "$two" && JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=x JAVA=$two/java "$here/judge.sh" "$two/list" "$d" ./shard "$2" > "$d.log" 2>&1); local rc=$?
+  (cd "$two" && JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=x JAVA=$two/java "$BASH" "$here/judge.sh" "$two/list" "$d" ./shard "$2" > "$d.log" 2>&1); local rc=$?
   local v
   v=$(awk '{print $2, $3, $4}' "$d/verdicts" 2> /dev/null | tr '\n' ';')
   if [ "$rc" = 0 ] && [ "$v" = "$3" ]; then report "$1" ok; else report "$1" "exit $rc, [$v]"; fi
@@ -168,13 +176,13 @@ two_arm "a page the jar rejected, drawn"         ./shard_drew "p0 EQ EQ;p1 REF D
 # refusal picture as p1 and exits 200: a page the oracle has none of, read
 # as the shard refusing it (REF), not as a page it drew (EXTRA).
 cat > "$two/java_p0" << STUB
-#!/usr/bin/env bash
+#!$BASH
 shift 4; d=\$1; shift
 for f in "\$@"; do cp "$page" "\$d/\$(basename "\$f" .puml).svg"; done
 STUB
 chmod +x "$two/java_p0"
 d=$two/out-extra
-(cd "$two" && JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=x JAVA=$two/java_p0 "$here/judge.sh" "$two/list" "$d" ./shard ./shard > "$d.log" 2>&1); rc=$?
+(cd "$two" && JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=x JAVA=$two/java_p0 "$BASH" "$here/judge.sh" "$two/list" "$d" ./shard ./shard > "$d.log" 2>&1); rc=$?
 v=$(awk '{print $2, $3, $4}' "$d/verdicts" 2> /dev/null | tr '\n' ';')
 if [ "$rc" = 0 ] && [ "$v" = "p0 EQ EQ;p1 REF REF;" ]; then report "a refused page the jar has none of" ok
 else report "a refused page the jar has none of" "exit $rc, [$v]"; fi
@@ -203,7 +211,7 @@ if ! grep -q '>hi<' "$page" || ! grep -q '<svg data-diagram-type="SEQUENCE" ' "$
 stub() { # file rc page... : a stand-in writing page i as p<i>
   local f=$1 rc=$2 n
   shift 2
-  { echo '#!/usr/bin/env bash'
+  { echo "#!$BASH"
     echo 'case $1 in -jar) shift 4 ;; *) shift 2 ;; esac; d=$1; shift; mkdir -p "$d"'
     echo 'for s in "$@"; do b=$(basename "$s" .puml)'
     n=0
@@ -217,7 +225,7 @@ stub() { # file rc page... : a stand-in writing page i as p<i>
 }
 pg_arm() { # name java old new expected-verdicts expected-exit [svgcmp]
   local d=$pg/out-${1// /_} rc v
-  (cd "$two" && JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=x JAVA=$2 SVGCMP=${7:-$SVGCMP} "$here/judge.sh" "$two/list" "$d" "$3" "$4" > "$d.log" 2>&1); rc=$?
+  (cd "$two" && JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=x JAVA=$2 SVGCMP=${7:-$SVGCMP} "$BASH" "$here/judge.sh" "$two/list" "$d" "$3" "$4" > "$d.log" 2>&1); rc=$?
   v=$(awk '{print $2, $3, $4}' "$d/verdicts" 2> /dev/null | tr '\n' ';')
   if [ "$rc" = "$6" ] && [ "$v" = "$5" ]; then report "$1" ok; else report "$1" "exit $rc, [$v]"; fi
 }
@@ -245,7 +253,7 @@ pg_arm "a label spelling the refusal root's attribute" "$pg/attr" "$pg/attr" "$p
 # the DIFF of a rejected block. The comparer is a stand-in answering EQ,
 # so the arm reads which branch judged the page, whatever svgcmp makes of
 # an `<image>`.
-printf '#!/usr/bin/env bash\necho EQ\n' > "$pg/cmpeq"
+printf '#!%s\necho EQ\n' "$BASH" > "$pg/cmpeq"
 chmod +x "$pg/cmpeq"
 stub "$pg/j-img" 0 "$pg/jar-img.svg"
 stub "$pg/s-base" 0 "$page"
@@ -275,7 +283,7 @@ fi
 nm=$t/named
 mkdir -p "$nm"
 cat > "$nm/java" << STUB
-#!/usr/bin/env bash
+#!$BASH
 shift 4; d=\$1; shift
 for f in "\$@"; do
   stem=\$(basename "\$f" .puml); i=0
@@ -296,7 +304,7 @@ printf '@startuml first\nA -> B\n@enduml\n@startuml second\nC -> D\n@enduml\n' >
 nm_shard() { # file page...
   local f=$1 n=0
   shift
-  { echo '#!/usr/bin/env bash'
+  { echo "#!$BASH"
     echo 'b=$(basename "$4" .puml); mkdir -p "$3"'
     for p in "$@"; do
       if [ $n = 0 ]; then echo "cp '$p' \"\$3/\$b.svg\""; else echo "cp '$p' \"\$3/\${b}_00$n.svg\""; fi
@@ -314,7 +322,7 @@ named_arm() { # name source old new expected-verdicts
   echo "$nm/$2.puml" > "$nm/list-$2"
   # `same` is judged beside `one`, which names its diagram the same.
   [ "$2" != same ] || echo "$nm/one.puml" >> "$nm/list-$2"
-  (cd "$nm" && NAMED_ORACLE=$page JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=x JAVA=$nm/java "$here/judge.sh" "$nm/list-$2" "$d" "$3" "$4" > "$d.log" 2>&1); rc=$?
+  (cd "$nm" && NAMED_ORACLE=$page JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=x JAVA=$nm/java "$BASH" "$here/judge.sh" "$nm/list-$2" "$d" "$3" "$4" > "$d.log" 2>&1); rc=$?
   v=$(awk '{print $2, $3, $4}' "$d/verdicts" 2> /dev/null | tr '\n' ';')
   if [ "$rc" = 0 ] && [ "$v" = "$5" ]; then report "$1" ok; else report "$1" "exit $rc, [$v]"; fi
 }
