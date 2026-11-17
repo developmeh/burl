@@ -23,6 +23,7 @@ module PlantUML
       @origins = nil.as(Array(Int32)?)
       @preproc_refused = nil.as(Int32?)
       @preproc_called = Set(String).new
+      @preproc_warnings = [] of Array(String)
     end
 
     def parse : Diagram
@@ -50,6 +51,7 @@ module PlantUML
         legend_line: @legend_line, heading_lines: @heading_lines, heading_aligns: @heading_aligns,
         heading_padded: @heading_padded,
         preprocessor_calls: @preproc_called,
+        preprocessor_warnings: @preproc_warnings,
       )
     end
 

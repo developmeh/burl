@@ -374,6 +374,15 @@ module PlantUML::State
         e = @declared.find! { |x| x.alias == name }
         gap(e.line_number, "", "a composite state #{name} that is never closed")
       end
+      # A warning is drawn as a banner above the diagram (`Banner`), which
+      # only the sequence renderer draws; 1.2026.10 draws it on a state
+      # page too. Refused, named by its first line, as a description page's
+      # is (plan 1354 M5b; burl-support's break pass: `!x = 1` above
+      # `[*] --> A` drew no banner).
+      warned = @preproc_warnings + @elements.compact_map(&.warning)
+      if first = warned.first?
+        gap(1, "", "a warning banner (#{first[0].inspect}), which the shard draws on sequence pages only,")
+      end
       complete
     end
 
