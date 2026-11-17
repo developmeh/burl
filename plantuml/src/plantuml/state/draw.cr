@@ -77,7 +77,9 @@ module PlantUML::State
       in .start?                                                 then Image.new(START_D, START_D, 0.0)
       in .end?                                                   then Image.new(END_D, END_D, 0.0)
       in .choice?, .fork_join?, .history?, .deep_history?, .sdl? then pseudo_image(e, m, hide_empty)
-      in .note?                                                  then raise Render::Refused.new("a note with no lines", e.line_number)
+      in .entry_point?, .exit_point?, .input_pin?, .output_pin?, .expansion_input?, .expansion_output?
+        port_image(e, m)
+      in .note? then raise Render::Refused.new("a note with no lines", e.line_number)
       in .state?
         tw = m.width(e.label, NAME_SIZE)
         th = m.ascent(NAME_SIZE) + m.descent(NAME_SIZE)
@@ -185,7 +187,10 @@ module PlantUML::State
         filled = g.composites.select { |c| g.entities.any?(&.parent.==(c)) }
         filled.each do |c|
           crossed = g.links.any? { |l| inside?(l.from, c) != inside?(l.to, c) }
-          crossed ? (@clusters << c) : (@runs << c)
+          # A composite with ports is always a cluster (S9; scxml state4:
+          # Somp, which nothing crosses, is one in its parent's run).
+          ported = g.entities.any? { |e| e.parent == c && e.kind.port? }
+          crossed || ported ? (@clusters << c) : (@runs << c)
         end
         order = g.entities.map(&.alias)
         @runs.sort_by! { |c| {-depth(c), order.index(c) || 0} }
@@ -318,12 +323,15 @@ module PlantUML::State
       headers = groups.map { |c| header(c, g.fields[c.alias]?, m) }
       labels = links.map { |l| label(l, m, g.link_notes[l]?) }
       nodes = ents.map_with_index do |e, i|
-        Description::Dot::Node.new(ids[e.alias], images[i].w, images[i].h, tree.cluster_of(e.alias).try { |c| ids[c] }, shape_of(e.kind))
+        cluster = tree.cluster_of(e.alias).try { |c| ids[c] }
+        next port_node(e, images[i], ids[e.alias], cluster) if e.kind.port?
+        Description::Dot::Node.new(ids[e.alias], images[i].w, images[i].h, cluster, shape_of(e.kind))
       end
       linked = links.flat_map { |l| [l.from, l.to] }.to_set
+      check_ports(g, groups, links, linked)
       clusters = groups.map_with_index do |c, k|
         Description::Dot::Cluster.new(ids[c.alias], tree.cluster_of(c.alias).try { |p| ids[p] }, headers[k].table_w, headers[k].table_h,
-          linked.includes?(c.alias) ? g.uids[c.alias] : nil)
+          linked.includes?(c.alias) ? g.uids[c.alias] : nil, g.uids[c.alias])
       end
       ends = ->(a : String) { groups.any?(&.alias.==(a)) ? -g.uids[a] : ids[a] }
       edges = links.map_with_index do |l, j|
@@ -357,6 +365,8 @@ module PlantUML::State
         {x0, y0 + h, x1, y1 + h}
       end
       titles = pl.clusters.map { |c| flip.call(placed.titles[c.id]? || raise Render::Refused.new("a cluster's title burl found nowhere in dot's SVG")) }
+      # Frames redrawn around their ports (S9): as measured, then as drawn.
+      measured, drawn, ups, draw_ups = port_passes(pl, at, frames)
       # A transition ending on a cluster is clipped at the cluster's frame,
       # as `DotPath.simulateCompound` clips it (S4).
       paths = pl.edges.map do |e|
@@ -369,8 +379,8 @@ module PlantUML::State
       pointers = note_pointers(pl, paths, at)
       label_at = pl.edges.map { |e| e.label_w ? flip.call(placed.labels[e.id]) : {0.0, 0.0} }
       measure = -> do
-        bs = extent(pl.ents, pl.images, at, paths, at_start, pl.links, pl.labels, label_at, m, pointers, g.separators)
-        frames.each_with_index do |(x0, y0, x1, y1), k|
+        bs = extent(pl.ents, pl.images, at, paths, at_start, pl.links, pl.labels, label_at, m, pointers, g.separators, ups)
+        measured.each_with_index do |(x0, y0, x1, y1), k|
           bs << {x0 - 1, y0 - 1, x1 - 1, y1 - 1}
           name_line = y0 + pl.headers[k].name_h + MARGIN
           bs << {x0, name_line, x1, name_line}
@@ -390,22 +400,32 @@ module PlantUML::State
       shift_loops(paths, label_at, shifts.transform_values { dx })
       draw = ->(items : Array(Render::DL::Prim), ox : Float64, oy : Float64) do
         move = ->(p : Point) { {p[0] + dx + ox, p[1] + dy + oy} }
-        frames.each_with_index do |(x0, y0, x1, y1), k|
-          draw_cluster(items, pl.groups[k], pl.headers[k], move.call({x0, y0}), x1 - x0, y1 - y0, move.call(titles[k]), m)
+        drawn.each_with_index do |(x0, y0, x1, y1), k|
+          title = ported?(pl, k) ? {0.0, y0 + MARGIN} : titles[k]
+          draw_cluster(items, pl.groups[k], pl.headers[k], move.call({x0, y0}), x1 - x0, y1 - y0, move.call(title), m)
         end
-        pl.ents.each_with_index do |e, i|
-          if e.kind.note?
-            draw_note(items, pl.images[i], move.call(at[i]), pointers[e.alias]?, m)
-          else
-            draw_entity(items, e, pl.images[i], move.call(at[i]), m, inner[e.alias]?)
-          end
-        end
+        draw_ents(items, pl, at.map { |p| move.call(p) }, pointers, draw_ups, inner, m)
         pl.links.each_with_index do |l, j|
           draw_link(items, paths[j].map { |p| move.call(p) }, at_start[j], l, pl.labels[j], move.call(label_at[j]), m)
         end
         nil
       end
       Laid.new(boxes.max_of(&.[2]) + dx - SHIFT + 15, boxes.max_of(&.[3]) + dy - SHIFT + 15, draw)
+    end
+
+    # A run's entities at their drawn corners: a port by its frame (S9), a
+    # note with its pointer (S7), anything else as itself.
+    private def self.draw_ents(items : Array(Render::DL::Prim), pl : RunPlan, at : Array(Point), pointers : Hash(String, Pointer),
+                               ups : Hash(String, Bool), inner : Hash(String, Laid), m : Render::TextMeasure) : Nil
+      pl.ents.each_with_index do |e, i|
+        if e.kind.port?
+          draw_port(items, e, pl.images[i], at[i], ups[e.alias], m)
+        elsif e.kind.note?
+          draw_note(items, pl.images[i], at[i], pointers[e.alias]?, m)
+        else
+          draw_entity(items, e, pl.images[i], at[i], m, inner[e.alias]?)
+        end
+      end
     end
 
     # A cluster as `Cluster.drawUState` draws it (read at 149874a; measured
@@ -473,8 +493,8 @@ module PlantUML::State
         items << Render::DL::Ellipse.new(x + r, y + r, END_INNER, END_INNER, Render::DL::Paint.new(fill: DOT, stroke: dot))
       in .choice?, .fork_join?, .history?, .deep_history?, .sdl?
         draw_pseudo(items, e, img, x, y, m)
-      in .note?
-        nil # drawn with its pointer, by `run`
+      in .note?, .entry_point?, .exit_point?, .input_pin?, .output_pin?, .expansion_input?, .expansion_output?
+        nil # drawn by `run`: a note with its pointer, a port by its frame
       in .state?
         line = Render::DL::Stroke.new(BORDER, BORDER_WIDTH)
         items << Render::DL::Rect.new(x, y, img.w, img.h, Render::DL::Paint.new(fill: FILL, stroke: line), CORNER, CORNER)
@@ -527,11 +547,13 @@ module PlantUML::State
     # wider each way, and a label's text to 1 past its end.
     private def self.extent(ents : Array(Entity), images : Array(Image), at : Array(Point), paths : Array(Array(Point)),
                             at_start : Array(Bool), links : Array(Description::Link), labels : Array(Label?), label_at : Array(Point),
-                            m : Render::TextMeasure, pointers : Hash(String, Pointer), seps : Hash(String, Char)) : Array({Float64, Float64, Float64, Float64})
+                            m : Render::TextMeasure, pointers : Hash(String, Pointer), seps : Hash(String, Char),
+                            ups : Hash(String, Bool)) : Array({Float64, Float64, Float64, Float64})
       boxes = [] of {Float64, Float64, Float64, Float64}
       ents.each_with_index do |e, i|
         x, y = at[i]
         img = images[i]
+        (boxes.concat(port_boxes(e, img, at[i], ups[e.alias], m)); next) if e.kind.port?
         boxes << case e.kind
         when .state?        then {x - 1, y - 1, x + img.w - 1, y + img.h - 1}
         when .start?, .end? then {x, y, x + img.w - 1, y + img.h - 1}

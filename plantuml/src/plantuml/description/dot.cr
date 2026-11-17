@@ -27,7 +27,21 @@ module PlantUML::Description
       Diamond
     end
 
-    record Node, id : Int32, w : Float64, h : Float64, cluster : Int32? = nil, shape : Shape = Shape::Rect
+    # Where a node sits in its cluster: a state diagram's entry and exit
+    # points, pins and expansion nodes (plan 1355 S9) are `Input`, ranked
+    # first, or `Output`, ranked last (`EntityPosition.getInputs`,
+    # `getOutputs`); every other node is `Normal`.
+    enum Position
+      Normal
+      Input
+      Output
+    end
+
+    # `port_p`: an edge names the node's port `P` (`usePortP`: an entry or
+    # exit point). `port_pad`: the node is a plaintext table of a port
+    # cell, padded by rows this wide (`SvekNode.appendLabelHtmlSpecialForPortHtml`).
+    record Node, id : Int32, w : Float64, h : Float64, cluster : Int32? = nil, shape : Shape = Shape::Rect,
+      position : Position = Position::Normal, port_p : Bool = false, port_pad : Int32? = nil
 
     # An edge to route: its ends' node ids, as dot gets them (an `UP` or
     # `LEFT` link's ends swapped), its color id (the label's is the next
@@ -45,7 +59,10 @@ module PlantUML::Description
     # cluster a link ends on: dot gets a point `zaent<za>` for the link to
     # end at, inside `a` and `i` wrappers (`ClusterDotString`, captured on
     # svg/id state_03 and state_05). An edge names that point by `-za`.
-    record Cluster, id : Int32, parent : Int32?, title_w : Int32, title_h : Int32, za : Int32? = nil
+    # `uid`, a state diagram's, is the cluster's entity number, which a
+    # cluster with positioned nodes names its placeholder point by
+    # (`ClusterDotString.empty`) when no normal node of its own is written.
+    record Cluster, id : Int32, parent : Int32?, title_w : Int32, title_h : Int32, za : Int32? = nil, uid : Int32 = 0
 
     # The first color id Svek hands out (`DotStringFactory`'s counter
     # starts at 2) and what the root group takes before the first node.
@@ -82,10 +99,11 @@ module PlantUML::Description
         io << "searchsize=500;\n"
         io << "rankdir=LR;\n" if left_to_right
         firsts = members(io, nil, nodes, edges)
-        edges.each { |e| edge(io, e) if e.minlen == 0 }
+        ports = nodes.select(&.port_p).map(&.id).to_set
+        edges.each { |e| edge(io, e, ports) if e.minlen == 0 }
         nodes.each { |n| node(io, n) if n.cluster.nil? && !firsts.includes?(n.id) }
         clusters.each { |c| cluster(io, c, nodes, edges, clusters) if c.parent.nil? }
-        edges.each { |e| edge(io, e) unless e.minlen == 0 }
+        edges.each { |e| edge(io, e, ports) unless e.minlen == 0 }
         io << "\n}"
       end
     end
@@ -98,7 +116,7 @@ module PlantUML::Description
       edges.reverse_each do |e|
         next unless e.inverted
         n = nodes.find { |x| x.id == e.from } || next
-        next unless n.cluster == cluster
+        next unless n.cluster == cluster && n.position.normal?
         node(io, n)
         firsts << n.id
       end
@@ -110,8 +128,8 @@ module PlantUML::Description
       id < 0 ? "zaent#{(-id).to_s.rjust(4, '0')}" : "sh#{id.to_s.rjust(4, '0')}"
     end
 
-    private def self.edge(io : IO, e : Edge) : Nil
-      io << point(e.from) << "->" << point(e.to)
+    private def self.edge(io : IO, e : Edge, ports : Set(Int32) = Set(Int32).new) : Nil
+      io << point(e.from) << (ports.includes?(e.from) ? ":P" : "") << "->" << point(e.to) << (ports.includes?(e.to) ? ":P" : "")
       io << "[arrowtail=none,arrowhead=none,minlen=" << e.minlen << ",color=\"" << colour(e.id) << "\""
       if (w = e.label_w) && (h = e.label_h)
         io << ",label="
@@ -122,6 +140,10 @@ module PlantUML::Description
     end
 
     private def self.node(io : IO, n : Node) : Nil
+      if pad = n.port_pad
+        port_table(io, n, pad)
+        return
+      end
       shape = case n.shape
               in .rect?    then "shape=rect"
               in .rounded? then "shape=rect,style=rounded"
@@ -130,6 +152,16 @@ module PlantUML::Description
               end
       io << "sh" << n.id.to_s.rjust(4, '0') << " [" << shape << ",label=\"\",width=" << inches(n.w) << ",height=" << inches(n.h)
       io << ",color=\"" << colour(n.id) << "\"];\n"
+    end
+
+    # An entry or exit point whose label is wider than 40: a plaintext
+    # table whose middle cell is the port `P`, the node's size, between
+    # two padding rows (plan 1355 S9; captured on w15).
+    private def self.port_table(io : IO, n : Node, pad : Int32) : Nil
+      row = "<TR><TD WIDTH=\"#{pad}\" HEIGHT=\"1\" COLSPAN=\"3\"></TD></TR>"
+      io << "sh" << n.id.to_s.rjust(4, '0') << " [shape=plaintext,label=<<TABLE BORDER=\"0\" CELLBORDER=\"0\" CELLSPACING=\"0\" CELLPADDING=\"0\">"
+      io << row << "<TR><TD></TD><TD FIXEDSIZE=\"TRUE\" PORT=\"P\"  BORDER=\"1\" COLOR=\"" << colour(n.id) << "\" WIDTH=\""
+      io << n.w.to_i << "\" HEIGHT=\"" << n.h.to_i << "\"></TD><TD></TD></TR>" << row << "</TABLE>>];\n"
     end
 
     private def self.table(io : IO, id : Int32, w : Int32, h : Int32) : Nil
@@ -143,6 +175,10 @@ module PlantUML::Description
     # A cluster a link ends on (`za`) adds an `a` wrapper outside, its
     # point and an `i` wrapper inside (svg/id state_03).
     private def self.cluster(io : IO, c : Cluster, nodes : Array(Node), edges : Array(Edge), clusters : Array(Cluster)) : Nil
+      if nodes.any? { |n| n.cluster == c.id && !n.position.normal? }
+        positioned_cluster(io, c, nodes, edges, clusters)
+        return
+      end
       io << "subgraph cluster" << c.id << "a {label=\"\";" if c.za
       io << "subgraph cluster" << c.id << "p0 {label=\"\";subgraph cluster" << c.id << " {style=solid;color=\"" << colour(c.id)
       io << "\";labeljust=\"c\";label="
@@ -156,6 +192,34 @@ module PlantUML::Description
       nodes.each { |n| node(io, n) if n.cluster == c.id && !firsts.includes?(n.id) }
       clusters.each { |k| cluster(io, k, nodes, edges, clusters) if k.parent == c.id }
       io << (c.za ? "\n}}}}}\n" : "\n}}}\n")
+    end
+
+    # A cluster with positioned nodes (plan 1355 S9; `ClusterDotString`,
+    # read at a00edda, captured on w15 and scxml state3): no protections;
+    # its inputs ranked `source` and its outputs `sink`, each rank's nodes
+    # after it; its title and other members in a nested `ee` cluster, with
+    # a placeholder point when no normal node of its own is written there.
+    # Nothing links to such a cluster itself (refused by the state subset).
+    private def self.positioned_cluster(io : IO, c : Cluster, nodes : Array(Node), edges : Array(Edge), clusters : Array(Cluster)) : Nil
+      io << "subgraph cluster" << c.id << " {style=solid;color=\"" << colour(c.id) << "\";labeljust=\"c\";"
+      {Position::Input, Position::Output}.each do |pos|
+        ranked = nodes.select { |n| n.cluster == c.id && n.position == pos }
+        next if ranked.empty?
+        io << "{rank=" << (pos.input? ? "source" : "sink") << ";"
+        ranked.each { |n| io << "sh" << n.id.to_s.rjust(4, '0') << ";" }
+        io << "}\n"
+        ranked.each { |n| node(io, n) }
+        io << "\n"
+      end
+      io << "subgraph cluster" << c.id << "ee {label="
+      table(io, c.id + 1, c.title_w, c.title_h)
+      io << ";\n"
+      firsts = members(io, c.id, nodes, edges)
+      rest = nodes.select { |n| n.cluster == c.id && n.position.normal? && !firsts.includes?(n.id) }
+      rest.each { |n| node(io, n) }
+      clusters.each { |k| cluster(io, k, nodes, edges, clusters) if k.parent == c.id }
+      io << point(-c.uid) << " [shape=point,width=.01,label=\"\"];" if rest.empty?
+      io << "\n}}\n"
     end
 
     def self.colour(id : Int32) : String

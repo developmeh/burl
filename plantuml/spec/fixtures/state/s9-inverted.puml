@@ -1,0 +1,9 @@
+@startuml
+state C {
+  state e1 <<entryPoint>>
+  state a
+  a <-- e1
+  state x1 <<exitPoint>>
+  a -up-> x1
+}
+@enduml

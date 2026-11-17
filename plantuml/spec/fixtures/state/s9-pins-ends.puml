@@ -1,0 +1,13 @@
+@startuml
+state C {
+  state i1 <<inputPin>>
+  state i2 <<inputPin>>
+  state a
+  state b
+  i1 --> a
+  i2 --> b
+  [*] --> a
+  a --> [*]
+}
+[*] --> i1
+@enduml

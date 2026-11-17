@@ -1,0 +1,6 @@
+@startuml
+[*] --> A
+A --> B : "!"
+B --> C : say "hi" now
+C -> A : "
+@enduml

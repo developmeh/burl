@@ -19,7 +19,9 @@ module StateSpec
     s5-dirs s5-styles s5-hidden s5-heads s5-label-arrows s5-last-wins s5-cross-cluster
     s6-pseudo s6-history s6-loops s6-cluster-loops s6-labels s6-loop-edges
     s7-sides s7-blocks s7-floating s7-link s7-composite s7-same-side
-    s8-stacked s8-side s8-nested s8-around)
+    s8-stacked s8-side s8-nested s8-around
+    s9-pins-push s9-exit-long s9-expansion s9-inverted s9-nested s9-sideways s9-only-port s9-outputs s9-in-cluster
+    s9-pins-ends s9-quotes)
 
   def self.source(name : String) : String
     File.read(DIR / "#{name}.puml")
@@ -174,6 +176,13 @@ describe "what the state subset refuses by name (plan 1355 S1)" do
     "[*] --> A\nstate X {\nP -> Q\n--\nnote left of R : n\nR -> S\n}"                     => "a note in a concurrent region in a state diagram",
     "[*] --> A : **bold**"                                                                => "creole or an escape in a transition's label in a state diagram",
     "[*] --> A : x\\ty"                                                                   => "creole or an escape in a transition's label in a state diagram",
+    "[*] --> A : \"\"m\"\""                                                               => "creole or an escape in a transition's label in a state diagram",
+    "state e <<entryPoint>>\n[*] --> e"                                                   => "a <<entryPoint>> outside a composite state in a state diagram",
+    "[*] --> X\nstate X {\nP -> Q\n--\nstate e <<inputPin>>\nR -> S\n}"                   => "a <<inputPin>> in a concurrent region in a state diagram",
+    "state C {\nstate e <<entryPoint>>\nstate a\ne --> a\n}\nA --> C"                     => "a transition to or from a composite state with entry or exit points or pins",
+    "state C {\nstate e <<entryPoint>>\nstate x <<exitPoint>>\ne --> x\n}"                => "a transition between two entry or exit points or pins of one composite state",
+    "state C {\nstate e <<entryPoint>>\nstate a\ne --> a\n}\nnote left of e : n"          => "a note on an entry or exit point or pin",
+    "state C {\nstate e <<entryPoint>>\nstate a\ne --> a\n}\ne : text"                    => "a description line on a pseudo-state in a state diagram",
     "[*] --> A\nA -> B : #{"very long label with many words in it to stretch the arrow"}" => "a transition's label large enough to widen dot's separation",
   }.each do |body, construct|
     it "refuses #{body.lines.last.inspect} as #{construct}" do

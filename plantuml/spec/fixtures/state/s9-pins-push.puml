@@ -1,0 +1,9 @@
+@startuml
+state C {
+  state p1 <<inputPin>>
+  state p2 <<inputPin>>
+  state p3 <<inputPin>>
+  state a
+  p1 --> a
+}
+@enduml
