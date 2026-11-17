@@ -369,11 +369,13 @@ module PlantUML
 
     # The index of the first line from `index` on that `terminator`
     # matches once trimmed as a command is, or nil when no line does.
-    # Only characters up to U+0020 go: `end note` followed by U+00A0 or
-    # U+2003 is no closer to the oracle, so the block never closes and is
-    # refused on its opener (03 T164).
+    # Characters up to U+0020 and U+00A0 go: `end note` followed by U+00A0
+    # closes the block on 1.2026.10, as it does a one-line command (1.2026.8
+    # left the block open, 03 T164). `end note` followed by U+2003 is no
+    # closer to either, so the block never closes and is refused on its
+    # opener.
     private def block_closer(lines, index, terminator) : Int32?
-      (index...lines.size).find { |i| terminator.match(lines[i].strip { |c| c.ord <= 0x20 }) }
+      (index...lines.size).find { |i| terminator.match(lines[i].strip { |c| Parser.trimmable?(c) }) }
     end
 
     # The four note commands of `SequenceDiagramFactory.java:116-145`, in

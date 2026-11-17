@@ -1,0 +1,6 @@
+@startuml
+A -> B : m
+ref over A
+abc
+end ref 
+@enduml

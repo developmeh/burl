@@ -1,0 +1,4 @@
+@startuml
+participant A
+note right of A : x y  
+@enduml

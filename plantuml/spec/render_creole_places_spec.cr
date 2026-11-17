@@ -10,9 +10,10 @@ require "./oracle_expected"
 # `place-m-*` box titles and their blanks (`t*` are burl-p8's, plantuml.burl
 # note 36), `place-p2-*` each form in a box title and five kinds of note,
 # `place-q-*` a note's edge cases, `place-eq-*` a line of `=`s in either,
-# `place-hn-*` a heading with an NBSP at an end, which it keeps,
-# `place-ff-boxu31` the same in an unquoted box title (burl-ff's CR-4 pass,
-# plantuml.burl note 38, `cr4-break-2026-10-16.tar.gz`).
+# `place-hn-*` a heading with an NBSP at an end, `place-ff-boxu31` the same
+# in an unquoted box title (burl-ff's CR-4 pass, plantuml.burl note 38,
+# `cr4-break-2026-10-16.tar.gz`). 1.2026.8 kept that NBSP and 1.2026.10
+# trims it, so these five are re-recorded from 1.2026.10 (plan 1354, M6).
 module CreolePlacesSpec
   DIR = Path[__DIR__, "fixtures", "render", "oracle"]
 

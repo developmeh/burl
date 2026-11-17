@@ -138,10 +138,11 @@ module PlantUML::Render
       if headings
         raise Refused.new("creole strike-through, a heading or a separator in a #{place}", at) if RULE.matches?(line)
         if m = HEADING.match(line)
-          # Trimmed as Java's `trim` trims, of characters up to U+0020: an
-          # NBSP at either end is kept (`= h<U+00A0>` draws `h<U+00A0>`;
-          # burl-ff's r0826 and r0166, 1.2026.8, 2026-10-16).
-          text = m[2].strip { |c| c.ord <= 0x20 }
+          # Trimmed as `StringUtils.trin` trims, of characters up to U+0020
+          # and U+00A0: `= h<U+00A0>` draws `h` on 1.2026.10 (burl-ff's
+          # r0826 and r0166 measured it kept, as `h<U+00A0>`, on 1.2026.8,
+          # 2026-10-16, which trimmed only up to U+0020; plan 1354 M6).
+          text = m[2].strip { |c| c.ord <= 0x20 || c == '\u00A0' }
           # A command's run inside a heading is bumped by the heading's
           # increment again: `= h**b**` draws `b` at 22 in a name, 18 + 4,
           # and `== h<size:18>s</size>` draws `s` at 20 (1.2026.8,

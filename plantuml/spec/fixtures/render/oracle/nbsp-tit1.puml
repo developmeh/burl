@@ -1,0 +1,4 @@
+@startuml
+title x  
+A -> B : m
+@enduml

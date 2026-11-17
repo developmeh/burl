@@ -63,12 +63,23 @@ module PlantUML
     # pattern that stands for the oracle's `[%s]` spells it out.
     JAVA_WS = %q([ \t\n\x0B\f\r\x{00A0}])
 
+    # What `StringUtils.trin` takes off a string: every character up to
+    # U+0020, and U+00A0 (`StringUtils.isTrimmable`, a00eddaf). 1.2026.8's
+    # `trin` took only the first kind. U+2003 and the other Unicode spaces
+    # are trimmable in neither.
+    def self.trimmable?(c : Char) : Bool
+      c.ord <= 0x20 || c == '\u00A0'
+    end
+
     # A command's text as the oracle keeps it: the `[%s]*` before it in
     # the pattern takes Java's spaces and U+00A0 off its front, and
     # `String.trim` takes every character up to U+0020 off its end, and
-    # nothing else. So a trailing U+00A0 or U+2003, and a leading U+2003,
-    # are kept and drawn (03 T164; measured 2026-10-05: `A -> B : abc`
-    # then U+00A0 draws `abc&#160;`, 24.908 wide against 21.528).
+    # nothing else. This is for a text the pattern cuts out of the middle
+    # of the line, `== abc<U+00A0> ==` or `group abc<U+00A0> [s]`, whose
+    # U+00A0 is not at the line's end: both 1.2026.8 and 1.2026.10 keep it
+    # and draw `abc&#160;` (24.908 wide against 21.528; 03 T164, and plan
+    # 1354 M6 on 1.2026.10). A U+00A0 at the end of the LINE goes first,
+    # in `command_trim`, since 1.2026.10 trims the line with `trin`.
     # Crystal's `strip` takes every Unicode space at both ends, which burl
     # did until lane-puml-parse2.
     private def text_trim(s : String) : String

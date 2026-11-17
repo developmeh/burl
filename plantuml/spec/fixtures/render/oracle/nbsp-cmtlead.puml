@@ -1,0 +1,5 @@
+@startuml
+A -> B : m
+ ' a comment
+B -> A : r
+@enduml

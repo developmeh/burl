@@ -440,11 +440,14 @@ describe "area 03: control characters and Java's line breaks (D27, D28)" do
     end
   end
 
-  # T164: the oracle trims only characters up to U+0020 off a command's
-  # end, and Java's spaces and U+00A0 off a text's front where the
-  # pattern has `[%s]*` before it. So a trailing U+00A0 or U+2003 is
-  # kept everywhere, a leading U+00A0 goes from a one-line command's text
-  # and stays in a block's body line, and a leading U+2003 always stays.
+  # T164, as 1.2026.10 reads it (plan 1354, M6; 1.2026.3 and 1.2026.8
+  # read the first two sentences differently). The oracle trims a
+  # command's line with `StringUtils.trin`, which takes every character up
+  # to U+0020 and U+00A0 off both ends, and Java's spaces and U+00A0 off a
+  # text's front where the pattern has `[%s]*` before it. So a U+00A0 at
+  # the line's end goes, a U+00A0 inside the line (before a `[s]` or a
+  # closing `==`) stays, a block's body line keeps both of its, and a
+  # U+2003 stays at either end everywhere.
   it "D29: a text keeps the Unicode spaces the oracle keeps, and loses the ones it loses (T164)" do
     texts = ->(src : String) {
       d = PlantUML.parse(framed(src))
@@ -461,33 +464,39 @@ describe "area 03: control characters and Java's line breaks (D27, D28)" do
       end + [d.title].compact
     }
     {
-      "A -> B : abc\u00A0"                                 => ["abc\u00A0"],
+      "A -> B : abc\u00A0"                                 => ["abc"],
       "A -> B : abc\u2003"                                 => ["abc\u2003"],
       "A -> B : \u00A0abc"                                 => ["abc"],
       "A -> B : \u2003abc"                                 => ["\u2003abc"],
-      "A -> B : m\nnote over A : abc\u00A0"                => ["m", "abc\u00A0"],
+      "A -> B : m\nnote over A : abc\u00A0"                => ["m", "abc"],
       "A -> B : m\nnote over A : \u00A0abc"                => ["m", "abc"],
       "A -> B : m\nnote over A\n\u00A0abc\u00A0\nend note" => ["m", "\u00A0abc\u00A0"],
-      "alt abc\u00A0\nA -> B : m\nend"                     => ["abc\u00A0", "m"],
+      "alt abc\u00A0\nA -> B : m\nend"                     => ["abc", "m"],
       "alt \u2003abc\nA -> B : m\nend"                     => ["\u2003abc", "m"],
-      "alt x\nA -> B : m\nelse \u2003abc\u00A0\nend"       => ["x", "m", "\u2003abc\u00A0"],
+      "alt x\nA -> B : m\nelse \u2003abc\u00A0\nend"       => ["x", "m", "\u2003abc"],
       "group abc\u00A0 [s]\nA -> B : m\nend"               => ["abc\u00A0", "m"],
       "A -> B : m\n== abc\u00A0 =="                        => ["m", "abc\u00A0"],
       "A -> B : m\n==\u00A0abc=="                          => ["m", "abc"],
       "A -> B : m\n== \u2003abc =="                        => ["m", "\u2003abc"],
       "A -> B : m\nref over A : abc\u2003"                 => ["m", "abc\u2003"],
       "A -> B : m\nactivate B\nreturn \u2003abc"           => ["m", "\u2003abc"],
-      "title abc\u00A0\nA -> B : m"                        => ["m", "abc\u00A0"],
+      "title abc\u00A0\nA -> B : m"                        => ["m", "abc"],
       "title \u00A0abc\nA -> B : m"                        => ["m", "abc"],
       "title \u2003abc\nA -> B : m"                        => ["m", "\u2003abc"],
     }.each do |src, expected|
       {src, texts.call(src)}.should eq({src, expected})
     end
-    # Not a divider once its closing `==` is followed by U+00A0, and not
-    # a closer once `end note` is: the block never closes (T164).
-    ["A -> B : m\n== abc ==\u00A0", "A -> B : m\nnote over A\nabc\nend note\u00A0", "A -> B : m\nref over A\nabc\nend ref\u2003"].each do |src|
+    # Not a divider once its closing `==` is followed by U+2003, and not a
+    # closer once `end ref` is: the block never closes (T164). A U+00A0 in
+    # either place is trimmed with the line on 1.2026.10, so the divider
+    # is one and the block closes (1.2026.8 refused both; plan 1354, M6).
+    ["A -> B : m\n== abc ==\u2003", "A -> B : m\nref over A\nabc\nend ref\u2003"].each do |src|
       d = PlantUML.parse(framed(src))
       {src, d.renderable?, d.unsupported.first?.try(&.line_number)}.should eq({src, false, 5})
+    end
+    ["A -> B : m\n== abc ==\u00A0", "A -> B : m\nnote over A\nabc\nend note\u00A0"].each do |src|
+      d = PlantUML.parse(framed(src))
+      {src, d.renderable?}.should eq({src, true})
     end
   end
 

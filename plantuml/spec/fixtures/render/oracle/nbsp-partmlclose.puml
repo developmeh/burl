@@ -1,0 +1,6 @@
+@startuml
+participant A [
+abc
+] 
+A -> A : m
+@enduml

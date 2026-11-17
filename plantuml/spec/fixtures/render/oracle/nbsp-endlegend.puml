@@ -1,0 +1,6 @@
+@startuml
+A -> B : m
+legend
+abc
+end legend 
+@enduml
