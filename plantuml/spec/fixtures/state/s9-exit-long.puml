@@ -1,0 +1,8 @@
+@startuml
+state C {
+  state averyveryverylongexitpointname <<exitPoint>>
+  state a
+  a --> averyveryverylongexitpointname
+}
+averyveryverylongexitpointname --> B
+@enduml

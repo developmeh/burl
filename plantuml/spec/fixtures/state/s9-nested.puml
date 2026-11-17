@@ -1,0 +1,17 @@
+@startuml
+state M {
+  state m1 <<inputPin>>
+  state m2 <<outputPin>>
+  state C {
+    state c1 <<entryPoint>>
+    state c2 <<entryPoint>>
+    state c3 <<exitPoint>>
+    state a
+    c1 --> a
+    c2 --> a
+    a --> c3
+  }
+  m1 --> c1
+  c3 --> m2
+}
+@enduml

@@ -1,0 +1,13 @@
+@startuml
+state C {
+  state o1 <<outputPin>>
+  state o2 <<outputPin>>
+  state o3 <<expansionOutput>>
+  state a
+  state b
+  a --> o1
+  b --> o2
+  a --> o3 : long label here
+}
+o1 --> Z
+@enduml

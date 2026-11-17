@@ -1,0 +1,17 @@
+digraph unix {
+nodesep=0.486111;
+ranksep=0.833333;
+remincross=true;
+searchsize=500;
+sh0012 [shape=rect,style=rounded,label="",width=0.694444,height=0.694444,color="#00000C"];
+subgraph cluster6 {style=solid;color="#000006";labeljust="c";{rank=source;sh0010;}
+sh0010 [shape=rect,label="",width=0.666667,height=0.166667,color="#00000A"];
+
+subgraph cluster6ee {label=<<TABLE BGCOLOR="#000007" FIXEDSIZE="TRUE" WIDTH="8" HEIGHT="14"><TR><TD></TD></TR></TABLE>>;
+sh0011 [shape=rect,style=rounded,label="",width=0.694444,height=0.694444,color="#00000B"];
+
+}}
+sh0010->sh0011[arrowtail=none,arrowhead=none,minlen=1,color="#00000D"];
+sh0012->sh0010[arrowtail=none,arrowhead=none,minlen=1,color="#000011"];
+
+}

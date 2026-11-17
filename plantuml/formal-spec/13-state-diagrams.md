@@ -478,3 +478,57 @@ colour, 1.5 wide, dashed 8 on and 10 off, from the parts' origin: across for
 `-`, the parts' width plus 8; down for `|`, their height plus 8. A `|`
 composite's separators end 3 below its frame, and count in the extent there
 (w10: the page 4 taller than the frame alone gives).
+
+## S9: entry and exit points, pins and expansion nodes
+
+Measured 2026-11-17 by lane-pumlstate for plan 1355's S9, against master
+`f17fb527` and the 1.2026.10 oracle, with `GRAPHVIZ_DOT`. The jar gate on
+w15-w17 and scxml state3 and state4, with a smetana twin of w15, read EQ 6
+of 6 between 1.2026.8 and 1.2026.10. Read at a00edda (1.2026.10).
+
+**G12. Ports.** A state stereotyped `<<entryPoint>>`, `<<exitPoint>>`,
+`<<inputPin>>`, `<<outputPin>>`, `<<expansionInput>>` or
+`<<expansionOutput>>`, in any case (`EntityPosition.fromStereotype`), is a
+port of the composite it is declared in. A composite with a port is laid
+out as a cluster, crossed or not (scxml state4). A lone `"` in a
+transition's label is drawn as written (scxml state3's `"!"`); `""` is
+still refused. Refused by name, unmeasured: a port outside a composite or
+in a concurrent region, a description line on a port, a note on a port, a
+transition to or from the composite itself (`setProjectionCluster`), and a
+transition between two ports of one composite
+(`hasTwoEntryPointsSameContainer`).
+
+**T31. The cluster** (`ClusterDotString`, w15's and scxml state3's
+captures). No protection clusters. After the cluster's style, its inputs
+(entry points, input pins, expansion inputs) as `{rank=source;…}` and their
+nodes, then its outputs as `{rank=sink;…}` and theirs, each followed by an
+empty line; then a nested cluster `ee` labelled with the title table, which
+holds the other members and nested clusters. When no member of its own is
+written there, a placeholder point `za` plus the composite's entity number
+closes it.
+
+**T32. The port's node** (`SvekNode`, `EntityPosition.getDimension`). A
+pin is a plain rect 12 by 12, an expansion node 48 by 12. An entry or exit
+point is a rect 12 by 12, unless its label at 14 is wider than 40 (as an
+integer): then a plaintext table whose middle cell, the port `P`, is 12 by
+12, between two rows as wide as the label less 40, at least 10. A
+transition to or from an entry or exit point names `:P`, table or not.
+
+**T33. The frame** (`Cluster.manageEntryExitPoint`, `FrontierCalculator`).
+The union of the cluster's normal members and nested frames, stretched to
+each port's centre. A side no port centre lies on goes back to the frame it
+had. A side is pushed out 18 when a port on a side across it lies within 18
+of it, except a top or bottom push where a port sits in that corner. Then
+at least the title's width plus 10 wide, centred, not left of the frame it
+had. The title is centred, 5 under the top. Each drawing of the cluster
+redraws the frame from the one the last left, a parent before its children:
+the extent is measured after one pass and the page drawn after a second.
+
+**T34. The symbol** (`EntityImageStateBorder`, `EntityPosition.drawSymbol`).
+Stroked 1.5 in the border colour, filled with the state's fill: a circle 12
+across for an entry point; for an exit point the circle and a cross of two
+lines 5.5 from the point 6.5 in, at 45 and 135 degrees; a square 12 for a
+pin; a strip of 4 cells of 12 for an expansion node. The label at 14,
+centred on the symbol, above it when the node's top is above the frame's
+centre, else 12 below the node's top. The extent counts the label as a
+text, to its width past its start (scxml state3: the page's right edge).

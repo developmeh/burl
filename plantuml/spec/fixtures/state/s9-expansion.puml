@@ -1,0 +1,8 @@
+@startuml
+state C {
+  state averylongexpansioninputname <<expansionInput>>
+  state a
+  averylongexpansioninputname --> a
+}
+X --> averylongexpansioninputname
+@enduml

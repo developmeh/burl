@@ -1,0 +1,11 @@
+@startuml
+state Outer {
+  state C {
+    state e <<entryPoint>>
+    state a
+    e --> a
+  }
+  state b
+  b --> e
+}
+@enduml

@@ -1,0 +1,6 @@
+@startuml
+state C {
+  state e <<entryPoint>>
+}
+A --> e
+@enduml

@@ -1,29 +1,6 @@
-module PlantUML::State
-  # A state diagram's node (plan 1355 S1): a state, or the diagram's start
-  # or end, which `[*]` writes on the left of a transition and on its right.
-  # `label` is what the state draws: its quoted name, or its name.
-  #
-  # The pseudo-states (S6) are what a stereotype makes of a `state` line
-  # (`Stereogroup.getLeafType`, read at 149874a): `<<choice>>` a diamond,
-  # `<<fork>>` and `<<join>>` a bar, `<<start>>` and `<<end>>` the start's
-  # and the end's circles, `<<history>>` and `<<history*>>` the history
-  # circles that `[H]` and `[H*]` also name. `Sdl` is a state stereotyped
-  # `<<sdlreceive>>`, drawn as a frame (`EntityImageState2`). None draws
-  # its label.
-  enum Kind
-    State
-    Start
-    End
-    Choice
-    ForkJoin
-    History
-    DeepHistory
-    Sdl
-    # A note (S7): on a state (`note left of X : text`), or floating
-    # (`note "text" as N`).
-    Note
-  end
+require "./kind"
 
+module PlantUML::State
   # `parent` is the composite state it is declared or first named in (S3),
   # or nil at the top level.
   record Entity, alias : String, label : String, kind : Kind, line_number : Int32, parent : String? = nil
@@ -142,7 +119,9 @@ module PlantUML::State
     # (lower-cased), and `<<sdlreceive>>`, which `GeneralImageBuilder`
     # compares as written.
     PSEUDO = {"choice" => Kind::Choice, "fork" => Kind::ForkJoin, "join" => Kind::ForkJoin, "start" => Kind::Start,
-              "end" => Kind::End, "history" => Kind::History, "history*" => Kind::DeepHistory}
+              "end" => Kind::End, "history" => Kind::History, "history*" => Kind::DeepHistory,
+              "entrypoint" => Kind::EntryPoint, "exitpoint" => Kind::ExitPoint, "inputpin" => Kind::InputPin,
+              "outputpin" => Kind::OutputPin, "expansioninput" => Kind::ExpansionInput, "expansionoutput" => Kind::ExpansionOutput}
     # `state A.X`, `state A.Y.Z` (S4; w05, svg/id state_05): X declared in
     # a composite A that the line creates if it is new.
     DOTTED = /\Astate#{WS}+(#{NAME}(?:\.#{NAME})+)\z/i
@@ -172,7 +151,8 @@ module PlantUML::State
     # nowhere yet, so refused rather than drawn as plain text.
     # Single characters pass: a `[`, `+`, `=`, `|` or `_` alone drew EQ in
     # the 13 pt label sweep (2026-11-17, l09-l28).
-    MARKUP = /\\|~|"|\*\*|\/\/|__|--|==|\^\^|<(?!U\+[0-9A-Fa-f]{4,6}>|[ =0-9])|\[\[|\]\]|\A\||\t/
+    MARKUP     = /\\|~|"|\*\*|\/\/|__|--|==|\^\^|<(?!U\+[0-9A-Fa-f]{4,6}>|[ =0-9])|\[\[|\]\]|\A\||\t/
+    LONE_QUOTE = /(?<!")"(?!")/
     # A surrogate code point, `<U+D800>` to `<U+DFFF>`: no character to
     # draw it as here (burl-support's break pass on 3060c3c4: it crashed the
     # creole reader); refused by name wherever text is read.
@@ -552,6 +532,12 @@ module PlantUML::State
         kind = PSEUDO[s.downcase]? || (s == "sdlreceive" ? Kind::Sdl : nil) ||
                (gap(number, raw, "a stereotype <<#{s}>> on a state"); return nil)
       end
+      if kind.port?
+        # `upPosition` with no composite, and a region's frame: unmeasured.
+        c = @open.last?
+        (gap(number, raw, "a <<#{m[7]}>> outside a composite state"); return nil) unless c
+        (gap(number, raw, "a <<#{m[7]}>> in a concurrent region"); return nil) if region?(c)
+      end
       if m[8]? && !kind.state?
         gap(number, raw, "a description line on a #{kind.sdl? ? "<<sdlreceive>> state" : "pseudo-state"}")
         return nil
@@ -671,11 +657,12 @@ module PlantUML::State
     # What a transition's label is refused as, or nil. A `<` or `>` at
     # either end of a line after the first: 1.2026.8 draws a `< ` there as a
     # triangle (burl-support's break pass on eb2653e2: `<1 two\n< three`),
-    # unmeasured beyond that one.
+    # unmeasured beyond that one. A lone `"` is drawn as written (S9; scxml
+    # state3's `: "!"`, 14.105 wide with its quotes); only `""` is creole.
     private def label_refusal(label : String) : String?
       return "an empty transition label" if label.strip.empty?
       return "a surrogate code point in a transition's label" if SURROGATE.matches?(label)
-      return "creole or an escape in a transition's label" if MARKUP.matches?(label.gsub("\\n", "\n"))
+      return "creole or an escape in a transition's label" if MARKUP.matches?(label.gsub("\\n", "\n").gsub(LONE_QUOTE, ""))
       ends = label.split("\\n")[1..].map(&.strip).reject(&.empty?).flat_map { |t| [t[0], t[-1]] }
       "a < or > at either end of a transition label's second or later line" if ends.any? { |c| c == '<' || c == '>' }
     end
