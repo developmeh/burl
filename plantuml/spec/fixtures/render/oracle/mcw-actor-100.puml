@@ -1,0 +1,7 @@
+@startuml
+!pragma teoz true
+skinparam MinClassWidth 100
+actor A
+participant B
+A -> B : hi
+@enduml

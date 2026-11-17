@@ -1,0 +1,8 @@
+@startuml
+!pragma teoz true
+skinparam MinClassWidth 100
+skinparam defaultTextAlignment left
+participant A
+participant B
+A -> B : hi
+@enduml

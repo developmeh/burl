@@ -52,25 +52,6 @@ description/c4-dep-right.dot	description_spec.cr	m12-cluster-title-wrap	Expected
 description/c4-dep-right.svg	description_spec.cr	m12-cluster-title-wrap	Expected: "the canvas's width: 220px against 251px" to be nil
 description/c4-dep-tab.dot	description_spec.cr	m12-cluster-title-wrap	Expected: "digraph unix {\n" +
 description/c4-dep-tab.svg	description_spec.cr	m12-cluster-title-wrap	Expected: "the canvas's width: 211px against 188px" to be nil
-render/o3/minclass-hnote-90.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 5 <text>: x 57.527 against 17" to be nil
-render/o3/minclass-note-across-120.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 7 <text>: x 72.527 against 17" to be nil
-render/o3/minclass-note-amp-120.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 7 <text>: x 72.527 against 17" to be nil
-render/o3/minclass-note-centred-120.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 7 <text>: x 85.527 against 30" to be nil
-render/o3/minclass-note-left-150.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 5 <text>: x 186.527 against 116" to be nil
-render/o3/minclass-note-left-50.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 5 <text>: x 86.527 against 66" to be nil
-render/o3/minclass-note-left-long-150.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 5 <text>: x 205.644 against 135.1171" to be nil
-render/o3/minclass-note-lines-120.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 7 <text>: x 81.027 against 25.5" to be nil
-render/o3/minclass-note-message-left-120.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 7 <text>: x 156.527 against 101" to be nil
-render/o3/minclass-note-message-right-120.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 7 <text>: x 72.527 against 17" to be nil
-render/o3/minclass-note-over-50.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 5 <text>: x 46.027 against 25.5" to be nil
-render/o3/minclass-note-over-90.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 5 <text>: x 66.027 against 25.5" to be nil
-render/o3/minclass-note-right-50.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 5 <text>: x 37.527 against 17" to be nil
-render/o3/minclass-note-right-90.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 5 <text>: x 57.527 against 17" to be nil
-render/o3/minclass-note-two-columns-50.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 5 <text>: x 37.527 against 17" to be nil
-render/o3/minclass-note-two-columns-long-90.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 5 <text>: x 57.527 against 17" to be nil
-render/o3/minclass-note-wide-span-120.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 7 <text>: x 72.527 against 17" to be nil
-render/o3/minclass-notes-both-sides-120.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 7 <text>: x 72.527 against 17" to be nil
-render/o3/minclass-rnote-90.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 5 <text>: x 57.527 against 17" to be nil
 render/oracle/display-hn-k3.svg	render_display_spec.cr	nbsp-trim	Expected: "element 6: text \"h\" against \"h\\u00A0\"" to be nil
 render/oracle/place-ff-boxu31.svg	render_creole_places_spec.cr	nbsp-trim	Expected: "element 1: text \"h\" against \"h\\u00A0\"" to be nil
 render/oracle/place-hn-k1.svg	render_creole_places_spec.cr	nbsp-trim	Expected: "the canvas's width: 94px against 96px" to be nil

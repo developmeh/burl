@@ -13,6 +13,17 @@ module NoteFarSpec
       PlantUML::Render::Layout.compute(PlantUML.parse(ArrowEndsSpec.body(body))).tap { |l| PlantUML::Render::Svg.render(l) }
     end
   end
+
+  # The jar version a probe's transcript in 08's section `number` names
+  # after its `# `, e.g. `$ java -jar ... < t198a.puml   # 1.2026.10 /
+  # a00eddaf, ...`. The section is read as `ArrowEndsSpec.transcripts`
+  # reads it: a probe name such as k02 has transcripts in other sections,
+  # on other jars.
+  def self.jar(number : String, probe : String) : String
+    text = File.read(Path[__DIR__, "..", "formal-spec", "08-layout.md"])
+    section = text[/^### #{number}\..*?(?=^### |^## )/m]? || raise "08-layout.md has no #{number}"
+    section[/^\$ java [^\n]*? < #{probe}\.puml\s+# (\d+\.\d+\.\d+) /m, 1]? || raise "#{number} has no transcript of #{probe}.puml"
+  end
 end
 
 describe "a note against the last event that carries one (08 A13, T166)" do
@@ -24,9 +35,12 @@ describe "a note against the last event that carries one (08 A13, T166)" do
     ArrowEndsSpec.transcripts("T198").map(&.name).should eq(%w(n005 n010 n027 n032 t198a))
   end
 
+  # Each example names the jar its transcript was run on, from the
+  # transcript's own command line: t198a was re-recorded from 1.2026.10
+  # (plan 1354, M3), the rest are 1.2026.8's.
   {"T166", "T198"}.each do |number|
     ArrowEndsSpec.transcripts(number).each do |t|
-      it "draws every primitive of #{t.name} (#{number}) as 1.2026.8 does, and nothing else" do
+      it "draws every primitive of #{t.name} (#{number}) as #{NoteFarSpec.jar(number, t.name)} does, and nothing else" do
         want = t.geometry.compact_map { |l| ArrowEndsSpec.transcript_line(l) }
         got = ArrowEndsSpec.prims(t.source)
         want.size.should eq(got.size)
