@@ -1,0 +1,8 @@
+@startuml
+!pragma teoz true
+skinparam defaultFontSize 20
+autonumber
+Alice -> Bob : hello
+Bob -> Bob : self
+[-> Alice : in
+@enduml

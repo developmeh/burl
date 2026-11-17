@@ -1,0 +1,7 @@
+@startuml
+!pragma teoz true
+skinparam ArrowFontSize 20
+skinparam defaultFontSize 10
+autonumber
+A -> B : m
+@enduml

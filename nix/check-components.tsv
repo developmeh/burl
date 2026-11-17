@@ -104,6 +104,7 @@ plantuml-oracle-selftest	plantuml
 plantuml-pdf	plantuml
 plantuml-pdf-raster	plantuml
 plantuml-png-raster	plantuml
+plantuml-provenance-origin	plantuml
 plantuml-shape	plantuml
 plantuml-spec	plantuml
 plantuml-svgcmp-controls	plantuml

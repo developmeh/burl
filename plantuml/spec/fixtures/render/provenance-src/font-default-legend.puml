@@ -1,0 +1,8 @@
+@startuml
+!pragma teoz true
+skinparam defaultFontSize 20
+Alice -> Bob : hello
+legend
+lg
+endlegend
+@enduml

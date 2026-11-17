@@ -1,0 +1,13 @@
+@startuml
+!pragma teoz true
+skinparam SequenceGroupBorderColor red
+skinparam SequenceGroupBackgroundColor yellow
+skinparam SequenceGroupBodyBackgroundColor #EEFFEE
+skinparam SequenceGroupFontColor blue
+skinparam SequenceGroupHeaderFontColor green
+group g [lbl]
+Alice -> Bob : in
+else e2
+Bob -> Alice : back
+end
+@enduml

@@ -1,0 +1,29 @@
+@startuml
+!pragma teoz true
+skinparam actorBackgroundColor #FFDDDD
+skinparam actorBorderColor red
+skinparam actorFontColor blue
+skinparam boundaryBorderThickness 2
+skinparam boundaryBorderStyle dashed
+skinparam controlBorderColor green
+skinparam controlBorderThickness 3
+skinparam entityBackgroundColor yellow
+skinparam entityBorderStyle dotted
+skinparam databaseBorderColor navy
+skinparam databaseBorderThickness 2
+skinparam collectionsBackgroundColor #ABC
+skinparam collectionsRoundCorner 8
+skinparam queueBorderColor purple
+skinparam queueFontColor teal
+actor Ac
+boundary Bo
+control Co
+entity En
+database Da
+collections Cl
+queue Qu
+Ac -> Bo : a
+Co -> En : b
+Da -> Cl : c
+Cl -> Qu : d
+@enduml

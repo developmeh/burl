@@ -92,4 +92,25 @@ describe "render/provenance.tsv" do
       {name, v.in?("1.2026.3", nil)}.should eq({name, true})
     end
   end
+
+  # `plantuml-provenance-origin` (provenance-origin-check.sh) draws each
+  # row's source on the 1.2026.3 jar and compares it with the fixture, so
+  # every row needs one: `raster/<name>.puml`, `render/provenance-src/<name>.puml`
+  # (the body the spec draws, for a fixture with neither), or the fixture's
+  # own `<?plantuml-src ?>`. This runs on the laptop; the check runs on the box.
+  it "has a source for every row the origin check draws" do
+    rows.each do |r|
+      name = File.basename(r.path, ".svg")
+      has = File.exists?(RenderProvenanceSpec::RENDER.parent / "raster" / "#{name}.puml") ||
+            File.exists?(RenderProvenanceSpec::RENDER / "provenance-src" / "#{name}.puml") ||
+            File.read(RenderProvenanceSpec::RENDER / r.path).includes?("<?plantuml-src ")
+      {r.path, has}.should eq({r.path, true})
+    end
+  end
+
+  it "keeps no provenance-src file that no row names" do
+    named = rows.map { |r| File.basename(r.path, ".svg") }.to_set
+    Dir.glob((RenderProvenanceSpec::RENDER / "provenance-src" / "*.puml").to_s)
+      .map { |f| File.basename(f, ".puml") }.reject { |n| named.includes?(n) }.should eq([] of String)
+  end
 end

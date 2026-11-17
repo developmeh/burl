@@ -1,0 +1,12 @@
+@startuml
+!pragma teoz true
+participant A1 <<a_b>>
+participant A2 <<a"b|c#d>>
+participant A3 <<a\nb\\c>>
+participant A4 <<a>b<c>>
+participant A5 <<a&b%c$d>>
+participant A6 <<a**b--c>>
+participant A7 <<a~~b~c>>
+participant A8 <<[x]^y*z>>
+A1 -> A8 : hi
+@enduml

@@ -1,0 +1,8 @@
+@startuml
+!pragma teoz true
+collections C <<X>>
+queue Q <<a wide stereotype>>
+participant P
+C -> Q : hi
+Q -> P : yo
+@enduml
