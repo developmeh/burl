@@ -10,7 +10,7 @@ require "./svg_geometry"
 describe "participant heads by kind" do
   {"actor", "boundary", "control", "entity", "database", "collections", "queue"}.each do |kind|
     {"narrow" => "X", "wide" => "A rather wide name"}.each do |width, name|
-      it "draws a #{kind} head and footbox as 1.2026.8 does (#{width} name)" do
+      it "draws a #{kind} head and footbox as the oracle does (#{width} name)" do
         src = "@startuml\n!pragma teoz true\n#{kind} \"#{name}\" as P\nparticipant B\nP -> B : hi\n@enduml\n"
         svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse(src)))
         recorded = File.read(Path[__DIR__, "fixtures", "render", "oracle", "head-#{kind}-#{width}.svg"])
@@ -87,7 +87,7 @@ end
 describe "a created head" do
   {"actor", "boundary", "control", "entity", "database", "collections", "queue"}.each do |kind|
     {"plain" => "", "pp" => " ++"}.each do |variant, pp|
-      it "draws a created #{kind} head as 1.2026.8 does (#{variant})" do
+      it "draws a created #{kind} head as the oracle does (#{variant})" do
         src = "@startuml\n!pragma teoz true\nparticipant A\ncreate #{kind} C\nA -> C#{pp} : new\nC -> A : back\n@enduml\n"
         svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse(src)))
         recorded = File.read(Path[__DIR__, "fixtures", "render", "oracle", "created-#{kind}-#{variant}.svg"])
@@ -118,7 +118,7 @@ describe "a create on a participant holding bars" do
     "rl3" => "participant A\nparticipant C\nactivate A\nactivate A\nactivate A\nC -> A ** : x",
     "kw2" => "participant C\nparticipant A\nactivate A\nactivate A\ncreate A\nC -> A : x",
   }.each do |name, body|
-    it "draws #{body.gsub("\n", " / ")} as 1.2026.8 does (created-bars-#{name})" do
+    it "draws #{body.gsub("\n", " / ")} as the oracle does (created-bars-#{name})" do
       svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n#{body}\n@enduml\n")))
       SvgGeometry.difference(File.read(Path[__DIR__, "fixtures", "render", "oracle", "created-bars-#{name}.svg"]), svg).should be_nil
     end
@@ -155,7 +155,7 @@ describe "glyph heads under font-size skinparams" do
     "font-kind-glyphs"        => "skinparam actorFontSize 20\nskinparam databaseFontSize 9\nskinparam queueFontSize 18\nactor U\ndatabase D\nqueue Q\nU -> D : query\nD -> Q : q",
     "font-default-glyphs"     => "skinparam defaultFontSize 20\nactor U\nboundary B\ncollections C\nU -> B : x\nB -> C : y",
   }.each do |file, body|
-    it "draws #{body.inspect} as 1.2026.8 does (#{file})" do
+    it "draws #{body.inspect} as the oracle does (#{file})" do
       svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\n#{body}\n@enduml\n")))
       SvgGeometry.difference(File.read(Path[__DIR__, "fixtures", "render", "oracle", "#{file}.svg"]), svg).should be_nil
     end

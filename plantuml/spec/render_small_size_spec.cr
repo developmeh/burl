@@ -40,7 +40,7 @@ describe "a run of text under 10 high" do
     # The 10 is points, whatever the line's size: at 30, 7 is 10 high and 8 is not.
     "m-b30-n7" => "7 in a 30-point label", "m-b30-n8" => "8 in a 30-point label",
   }.each do |file, what|
-    it "draws tiny-#{file} as 1.2026.8 does (#{what})" do
+    it "draws tiny-#{file} as the oracle does (#{what})" do
       C4SpriteSpec.difference("tiny-#{file}").should be_nil
     end
   end

@@ -47,7 +47,7 @@ describe "a lone CR before a command (09 T160)" do
     "cr-all"        => "@startuml\r!pragma teoz true\rA -> B : m\r== d ==\rA -> B : n\r@enduml\r",
   }.each do |name, source|
     # 1.2026.8 draws a group's body rect twice; the group fixture drops it.
-    it "draws #{source.inspect} as 1.2026.8 does (crline-#{name})" do
+    it "draws #{source.inspect} as the oracle does (crline-#{name})" do
       SvgGeometry.difference(SourceLinesSpec.fixture(name), SourceLinesSpec.svg(source), drop_body_frames: name == "group-split").should be_nil
     end
   end

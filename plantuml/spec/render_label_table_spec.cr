@@ -47,7 +47,7 @@ describe "a table in a message label" do
   end
 
   LabelTableSpec.names.each do |name|
-    it "draws #{name} as 1.2026.8 does" do
+    it "draws #{name} as the oracle does" do
       OracleExpected.check("render/oracle/ltable-#{name}.svg") do
         o = OracleExpected.read(LabelTableSpec::DIR / "ltable-#{name}.svg")
         s = LabelTableSpec.svg(File.read(LabelTableSpec::DIR / "ltable-#{name}.puml"))

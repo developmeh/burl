@@ -345,7 +345,7 @@ describe "a create inside a group" do
     "ff-g2-0-rtl-line"     => "participant A\nparticipant X\nparticipant C\ngroup g\ngroup h\ncreate X\nC -> X : make\nend\nend",
     "ff-g3-0-rtl-line"     => "participant A\nparticipant X\nparticipant C\ngroup g\ngroup h\ngroup i\ncreate X\nC -> X : make\nend\nend\nend",
   }.each do |name, body|
-    it "draws #{body.gsub("\n", " / ")} as 1.2026.8 does (group-create-#{name})" do
+    it "draws #{body.gsub("\n", " / ")} as the oracle does (group-create-#{name})" do
       OracleExpected.check("render/oracle/group-create-#{name}.svg") do
         GroupCreateSpec.sig(GroupCreateSpec.svg(body), false).should eq(GroupCreateSpec.sig(GroupCreateSpec.fixture(name), true))
       end
@@ -389,7 +389,7 @@ describe "a note on a bar-opening message inside a group" do
     "pll"          => "participant A\nparticipant B\nparticipant C\ngroup g\nB -> A ++ : open\nnote left : n\nend\ndeactivate A",
     "ff-grp2-pp-l" => "participant A\nparticipant B\nparticipant C\ngroup g\nA -> B ++ : open\nnote left : n\nend\ndeactivate B",
   }.each do |name, body|
-    it "draws #{body.gsub("\n", " / ")} as 1.2026.8 does (group-note-#{name})" do
+    it "draws #{body.gsub("\n", " / ")} as the oracle does (group-note-#{name})" do
       OracleExpected.check("render/oracle/group-note-#{name}.svg") do
         svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n#{body}\n@enduml\n")))
         SvgGeometry.difference(OracleExpected.read(Path[__DIR__, "fixtures", "render", "oracle", "group-note-#{name}.svg"]), svg, drop_body_frames: true).should be_nil

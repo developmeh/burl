@@ -298,7 +298,7 @@ describe PlantUML::Render::Layout do
     # A legend, byte for byte (most legends land a 4th decimal off).
     "legend-right-hide-footbox.svg" => "hide footbox\nA -> B : hi\nlegend right\nhello\nendlegend",
   }.each do |file, body|
-    it "draws #{body.inspect} byte for byte as the oracle did (#{file})" do
+    it "draws #{body.inspect} byte for byte as 1.2026.3 did (#{file})" do
       recorded = File.read(Path[__DIR__, "fixtures", "render", file])
       d = PlantUML.parse("@startuml\n!pragma teoz true\n#{body}\n@enduml\n")
       PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(d)).should eq(recorded)
@@ -498,7 +498,7 @@ describe PlantUML::Render::Layout do
   # versions, probes r0-r9, 2026-10-14; burl-ff's ng g145, g216). Before
   # 2026-10-14 the shard drew every return left to right, which loops a
   # self-reply on the right: a silent wrong picture on master.
-  it "draws the return of a leftward self ++ on the left, as 1.2026.8 does" do
+  it "draws the return of a leftward self ++ on the left, as the oracle does" do
     src = "@startuml\n!pragma teoz true\nparticipant A\nparticipant B\nB -> A ++ : x\nA <- A ++ : left\nreturn r\nreturn s\n@enduml\n"
     svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse(src)))
     SvgGeometry.difference(File.read(Path[__DIR__, "fixtures", "render", "oracle", "return-left.svg"]), svg).should be_nil
@@ -1172,7 +1172,7 @@ describe "boxes as 1.2026.8 draws them (ruling I)" do
     "group-after-left-note-control"           => "participant A\nparticipant B\nparticipant C\nnote left of C : a long left note here\ngroup g\nA -> B : m\nend",
     "reverse-loop-no-group-control"           => "participant A\nparticipant B\nparticipant C\nC <- C : a reverse loop label",
   }.each do |file, body|
-    it "draws #{body.inspect} as 1.2026.8 does (#{file})" do
+    it "draws #{body.inspect} as the oracle does (#{file})" do
       OracleExpected.check("render/oracle/#{file}.svg") do
         svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\n#{body}\n@enduml\n")))
         # The group- fixtures carry the picture oracle's group body rects.
@@ -1571,7 +1571,7 @@ describe "dividers as 1.2026.8 sizes them (T142)" do
     "divider-two-spaces-control"           => "==  two  ==",
     "divider-leading-and-trailing-control" => "==   lead   ==",
   }.each do |file, line|
-    it "draws #{line.inspect} as 1.2026.8 does (#{file})" do
+    it "draws #{line.inspect} as the oracle does (#{file})" do
       svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\nA -> B : m1\n#{line}\nA -> B : m3\n@enduml\n")))
       SvgGeometry.difference(File.read(Path[__DIR__, "fixtures", "render", "oracle", "#{file}.svg"]), svg).should be_nil
     end
@@ -1602,7 +1602,7 @@ describe "a control after a divider's label (SVGDIVTRIM)" do
     "divider-vt-space-vt"     => "== d\v \v ==",
     "divider-trailing-nul"    => "==d\u0000==",
   }.each do |file, line|
-    it "draws #{line.inspect} as 1.2026.8 does (#{file})" do
+    it "draws #{line.inspect} as the oracle does (#{file})" do
       svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\nA -> B : m1\n#{line}\nA -> B : m3\n@enduml\n")))
       SvgGeometry.difference(File.read(Path[__DIR__, "fixtures", "render", "oracle", "#{file}.svg"]), svg).should be_nil
     end

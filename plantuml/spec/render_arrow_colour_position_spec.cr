@@ -75,7 +75,7 @@ describe "an ArrowColor written between messages" do
     arrowcolour-late-in-group
     arrowcolour-ends-before-a-rewrite
   ).each do |file|
-    it "draws #{file} as 1.2026.8 does" do
+    it "draws #{file} as the oracle does" do
       ArrowColourPositionSpec.difference(file).should be_nil
       jar, shard = ArrowColourPositionSpec.paints(file)
       shard.should eq(jar)

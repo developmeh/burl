@@ -36,7 +36,7 @@ describe "a * no creole reads, in a label" do
   end
 
   StarSpec.names.each do |name|
-    it "draws #{name} as 1.2026.8 does" do
+    it "draws #{name} as the oracle does" do
       o = File.read(StarSpec::DIR / "star-#{name}.svg")
       s = StarSpec.svg(File.read(StarSpec::DIR / "star-#{name}.puml"))
       (SvgGeometry.difference(o, s) || SvgGeometry.size_difference(o, s)).should be_nil

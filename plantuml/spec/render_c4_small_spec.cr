@@ -58,7 +58,7 @@ describe "C4's sprite declarations and its two <style> blocks" do
     "style-c4-delay-block-with-ref"    => "style-c4-ref-base",
     "style-c4-header-block-with-delay" => "style-c4-delay-base",
   }.each do |file, base|
-    it "draws #{file} as 1.2026.8 does, and as #{base}" do
+    it "draws #{file} as the oracle does, and as #{base}" do
       OracleExpected.check("render/oracle/#{file}.svg", "render/oracle/#{base}.svg") do
         C4SmallSpec.difference(file).should be_nil
         SvgGeometry.paint_difference(C4SmallSpec.svg(C4SmallSpec.source(file)), C4SmallSpec.svg(C4SmallSpec.source(base))).should be_nil
@@ -113,7 +113,7 @@ describe "a head's stereotype font size" do
     stereo-size-create-then-key
     stereo-size-sequence-then-kind-between-heads
   ).each do |file|
-    it "draws #{file} as 1.2026.8 does" do
+    it "draws #{file} as the oracle does" do
       C4SmallSpec.difference(file).should be_nil
     end
   end

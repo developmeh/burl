@@ -57,7 +57,7 @@ describe "creole in a message label" do
     "r2" => "A -> B ++ : x\nreturn a //b// <size:12>c</size>",
     "x1" => "[-> B : **in**\nB ->] : //out//",
   }.each do |name, body|
-    it "draws #{body} as 1.2026.8 does (#{name})" do
+    it "draws #{body} as the oracle does (#{name})" do
       o, s = CreoleSpec.fixture(name), CreoleSpec.svg(body)
       (SvgGeometry.difference(o, s) || SvgGeometry.size_difference(o, s)).should be_nil
       CreoleSpec.styles(s).should eq(CreoleSpec.styles(o))

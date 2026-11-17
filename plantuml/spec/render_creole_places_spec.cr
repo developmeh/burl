@@ -40,7 +40,7 @@ describe "creole in a box title and a note" do
   end
 
   CreolePlacesSpec.names.each do |name|
-    it "draws #{name} as 1.2026.8 does" do
+    it "draws #{name} as the oracle does" do
       OracleExpected.check("render/oracle/place-#{name}.svg") do
         o = OracleExpected.read(CreolePlacesSpec::DIR / "place-#{name}.svg")
         s = CreolePlacesSpec.svg(File.read(CreolePlacesSpec::DIR / "place-#{name}.puml"))

@@ -411,7 +411,7 @@ describe "the shard's SVG under 07's cosmetic skinparams" do
     "colour-divider-ref" => ColourSpec::DIVIDER_REF, "colour-box-legend" => ColourSpec::BOX_LEGEND, "colour-fonts" => ColourSpec::FONTS,
     "colour-note-inline" => ColourSpec::NOTE_INLINE,
   }.each do |file, body|
-    it "draws #{file} byte for byte as the oracle did" do
+    it "draws #{file} byte for byte as 1.2026.3 did" do
       ColourSpec.shard(body).should eq(File.read(ColourSpec.fixture(file)))
     end
   end
@@ -525,7 +525,7 @@ describe "coloured activations" do
     "colour-act-mono"        => "skinparam monochrome true\nA -> B ++ #red : x\nB -> A : y",
     "colour-act-delay"       => "A -> B ++ #red : x\n...\nB -> A : y",
   }.each do |file, body|
-    it "draws #{body.inspect} byte for byte as the oracle did (#{file})" do
+    it "draws #{body.inspect} byte for byte as 1.2026.3 did (#{file})" do
       ColourSpec.shard(body).should eq(File.read(ColourSpec.fixture(file)))
     end
   end
@@ -554,7 +554,7 @@ describe "skinparams measured to change nothing" do
          "note left of Ac : a note\nhnote over P : an hnote\nrnote right of Qu : an rnote\nP -> P : self\nP -> Co"
   plain = ColourSpec.shard(base)
 
-  it "draws the plain diagram as 1.2026.8 does" do
+  it "draws the plain diagram as the oracle does" do
     SvgGeometry.difference(File.read(Path[__DIR__, "fixtures", "render", "oracle", "skinparam-noop-base.svg"]), plain).should be_nil
   end
 
@@ -607,7 +607,7 @@ describe "the remaining skinparams measured to change nothing" do
     end
   end
 
-  it "draws the plain diagram's pages as 1.2026.8 does" do
+  it "draws the plain diagram's pages as the oracle does" do
     plain.size.should eq(2)
     {"", "-p2"}.each_with_index do |p, i|
       SvgGeometry.difference(fixture.call("oracle", "skinparam-noop-glyphs#{p}"), plain[i]).should be_nil

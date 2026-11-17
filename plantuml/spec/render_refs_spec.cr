@@ -79,7 +79,7 @@ describe "slice 4's refs, against the oracle's SVG" do
     "refs-block-leading-space"   => "A -> B : m\nref over A, B\nab\n  cd\nend ref",
     "refs-block-blank-line"      => "A -> B : m\nref over A, B\nab\n\ncd\nend ref",
   }.each do |name, body|
-    it "draws #{name} byte for byte as the oracle did (#{name}.svg)" do
+    it "draws #{name} byte for byte as 1.2026.3 did (#{name}.svg)" do
       PlantUML::Render::Svg.render(RenderRefsSpec.layout(body)).should eq(RenderRefsSpec.fixture("#{name}.svg"))
     end
   end

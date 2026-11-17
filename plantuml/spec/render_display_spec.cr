@@ -43,7 +43,7 @@ describe "a participant's display and multi-line name" do
   end
 
   DisplaySpec.names.each do |name|
-    it "draws #{name} as 1.2026.8 does" do
+    it "draws #{name} as the oracle does" do
       OracleExpected.check("render/oracle/display-#{name}.svg") do
         o = OracleExpected.read(DisplaySpec::DIR / "display-#{name}.svg")
         s = DisplaySpec.svg(File.read(DisplaySpec::DIR / "display-#{name}.puml"))

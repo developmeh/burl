@@ -63,12 +63,12 @@ describe "a chrome line with no paint, as 1.2026.8 draws it" do
   end + %w(tblock-k-transparent) +
           %w(title header footer caption).flat_map { |e| %w(transparent none background).map { |v| "#{e}-d-#{v}" } }
   names.each do |name|
-    it "draws chrome-col-#{name} as 1.2026.8 does" do
+    it "draws chrome-col-#{name} as the oracle does" do
       chrome_colour_differs(chrome_colour_fixture(name), chrome_colour_svg(name)).should be_nil
     end
   end
 
-  it "draws page 2 of chrome-col-np-k-transparent as 1.2026.8 does" do
+  it "draws page 2 of chrome-col-np-k-transparent as the oracle does" do
     chrome_colour_differs(chrome_colour_fixture("np-k-transparent-page2"), chrome_colour_svg("np-k-transparent", page: 1)).should be_nil
   end
 
@@ -135,7 +135,7 @@ describe "a text other than the chrome's with no paint, as 1.2026.8 draws it" do
           %w(head-k head-a stereo-k msg-k note-k legend-k icon-k icon-n
             group-s group-sh divider-s delay-s ref-s box-s).map { |k| "#{k}-transparent" }
   names.each do |name|
-    it "draws nofill-#{name} as 1.2026.8 does" do
+    it "draws nofill-#{name} as the oracle does" do
       chrome_colour_differs(nofill_fixture(name), nofill_svg(name), name.starts_with?("group")).should be_nil
     end
   end
@@ -143,7 +143,7 @@ describe "a text other than the chrome's with no paint, as 1.2026.8 draws it" do
   # The absence controls: the same diagrams with a colour still draw
   # every text, in that colour.
   (kinds.map { |k| "#{k}-d-red" } + %w(group-s divider-s delay-s ref-s box-s).map { |k| "#{k}-red" } + %w(group-sh-red)).each do |name|
-    it "draws nofill-#{name} as 1.2026.8 does" do
+    it "draws nofill-#{name} as the oracle does" do
       chrome_colour_differs(nofill_fixture(name), nofill_svg(name), name.starts_with?("group")).should be_nil
     end
   end
@@ -180,7 +180,7 @@ describe "the chrome's colour, as 1.2026.8 draws it" do
   names = %w(title header footer caption).flat_map { |e| %w(plain d cd kl dk kd monod).map { |v| "#{e}-#{v}" } } +
           %w(title-k title-cdk title-ckd title-dkl title-mono2 all-rev all-revd tblock-d)
   names.each do |name|
-    it "draws chrome-col-#{name} as 1.2026.8 does" do
+    it "draws chrome-col-#{name} as the oracle does" do
       chrome_colour_differs(chrome_colour_fixture(name), chrome_colour_svg(name)).should be_nil
     end
   end
@@ -188,7 +188,7 @@ describe "the chrome's colour, as 1.2026.8 draws it" do
   # A newpage's title takes the keys as the first page's does, a key
   # written after the newpage included.
   %w(np-cd np-kl np-kd).each do |name|
-    it "draws page 2 of chrome-col-#{name} as 1.2026.8 does" do
+    it "draws page 2 of chrome-col-#{name} as the oracle does" do
       chrome_colour_differs(chrome_colour_fixture("#{name}-page2"), chrome_colour_svg(name, page: 1)).should be_nil
     end
   end
