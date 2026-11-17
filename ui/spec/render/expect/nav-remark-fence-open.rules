@@ -1,0 +1,14 @@
+# F1, opened: one click on the paragraph's triangle opens both lines it
+# holds -- the blank line 4 and line 5 -- after the paragraph, in line
+# order. Only line 5's own words take the band (the blank line has none).
+# This is (a)'s stated cost: the first card belongs to the blank line
+# above the paragraph, and nothing on it says so.
+mode Tree
+remark_cards 2
+remark_card 4 1 4
+remark_card 5 1 4
+region body.remark_line 416 96 212 22
+region body.remark_triangle 409 36 6 11
+region body.remark_triangle 405 104 11 6
+region body.remark_card 432 118 608 88
+region body.remark_card 432 206 608 88

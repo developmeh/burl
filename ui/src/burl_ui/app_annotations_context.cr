@@ -36,9 +36,9 @@ module Burl
     # same per-note, per-session set a mark's click toggles
     # (`@remark_cards`, app_annotations.cr) -- so it is not saved, and a
     # card it opens shows `+ add remark` and no editor until clicked
-    # into. Drawn only while a markdown note is being edited: the cards
-    # draw only in the source editor until slice 4, and a button whose
-    # effect cannot be seen is the inert control this column refuses.
+    # into. Drawn while a markdown note is edited or read, the two views
+    # that draw cards (SLICE NAVREMARKS); a button whose effect cannot be
+    # seen is the inert control this column refuses.
     #
     # ## Visible only on a note with remarks
     #
@@ -164,7 +164,8 @@ module Burl
       # room after the header's text. Pure geometry, so a scripted click
       # resolves before any frame is drawn.
       def annotations_toggle_rect : {Int32, Int32, Int32, Int32}?
-        return nil unless annotations_section_visible? && editing_body? && remark_gutter?
+        return nil unless annotations_section_visible? && remark_gutter? &&
+                          (editing_body? || reading_remarks_shown?)
         return nil if remarked_line_ids.empty?
         top = context_annotations_top
         return nil unless context_band_inside?(top, ROW_HEIGHT)

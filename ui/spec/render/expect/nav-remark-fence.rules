@@ -1,0 +1,11 @@
+# F1 (burl-support's break pass on NAVREMARKS), ruled (a) by the
+# coordinator on 2026-11-16, as-built item in REVIEW 1340: a remark on a
+# line the reading view draws no text for takes the nearest drawn row of
+# its block. The opening ``` fence (line 0) takes the first code row
+# (y 36). The blank line 4 takes the paragraph's first row, so it shares
+# line 5's triangle (y 102): two marks for three remarked lines.
+mode Tree
+remarks_marked 2
+remark_cards 0
+region body.remark_triangle 409 36 6 11
+region body.remark_triangle 409 102 6 11

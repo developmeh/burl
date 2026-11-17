@@ -1,0 +1,15 @@
+# SLICE NAVREMARKS, frame NR1 at 1280x800 (REVIEW 1340, approved
+# 2026-11-16): a markdown note in the reading view with remarks on lines
+# 1 (3), 3 (1) and 5 (1). Each remarked line has a blue right-facing
+# triangle in the gutter's right half (x 409-414, the removed-lines
+# wedge's 6x11 shape) on the row its text starts on, and no card is open.
+# Line 5 starts the paragraph that line 6 joins, on view row 6 (y 140).
+mode Tree
+remarks_marked 3
+remark_cards 0
+region body.remark_triangle 409 58 6 11
+region body.remark_triangle 409 102 6 11
+region body.remark_triangle 409 146 6 11
+# CONTEXT's toggle is drawn in the reading view now, which draws cards.
+annotations_toggle [expand all]
+footer_chip nav

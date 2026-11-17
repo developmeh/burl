@@ -246,6 +246,7 @@ module Burl
         body.author_card.border
         body.line_hover
         body.remark_mark
+        body.remark_triangle
         body.remark_count
         body.remark_plus
         body.remark_line

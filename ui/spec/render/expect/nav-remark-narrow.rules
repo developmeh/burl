@@ -1,0 +1,10 @@
+# SLICE NAVREMARKS, frame NR8b at 800x450: line 3's card open in a narrow
+# body pane. Line 3 wraps over three rows, all banded; the card is the
+# source editor's narrow card, 128 wide and 6 rows, wrapped, nothing cut.
+mode Tree
+remark_cards 1
+remark_card 3 1 6
+region body.remark_card 432 228 128 132
+region body.remark_triangle 409 80 6 11
+region body.remark_triangle 405 170 11 6
+region body.remark_triangle 409 388 6 11

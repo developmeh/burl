@@ -670,8 +670,10 @@ module Burl
         # settings panel -- the keyboard was in the tree before it and
         # is back there after Escape -- so it is the `Settings` case,
         # not the `SpellMenu` one, and the rule above already covers it.
-        when Mode::EditBody, Mode::SpellMenu, Mode::EditRemark then Footer::SRC
-        when Mode::Find                                        then Footer::FIND
+        when Mode::EditBody, Mode::SpellMenu then Footer::SRC
+          # A remark typed in the reading view leaves the note there (NR4).
+        when Mode::EditRemark then remark_reading? ? Footer::NAV : Footer::SRC
+        when Mode::Find       then Footer::FIND
           # `Mode::Tasks` (#180) gets an arm because the keyboard is in the
           # task list -- Up/Down move a selection there, Tab cycles its
           # chips. Since #495 that list is a virtual note in the *body*

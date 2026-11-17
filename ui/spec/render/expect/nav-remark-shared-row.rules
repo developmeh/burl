@@ -1,0 +1,8 @@
+# SLICE NAVREMARKS (REVIEW 1340 item 3): remarks on lines 5 and 6, which
+# both start on the paragraph's first row. That row has one triangle,
+# and its click opens both cards after the paragraph, in line order.
+mode Tree
+remarks_marked 3
+remark_cards 2
+remark_card 5 1 4
+remark_card 6 1 4

@@ -89,29 +89,6 @@ module Burl
       # which is a coincidence of the ruling rather than a derivation.
       BOLD_HEADING_MAX_LEVEL = 2
 
-      # A GFM table's rules. The header separator is the darker of the
-      # two because it is the one a reader uses to find the head of the
-      # table; the column rules are chrome and should stay behind the
-      # text rather than compete with it.
-      #
-      # **Kept here rather than moved to `Palette` with the rest of this
-      # file's colours** (#163), which is a line worth stating because it
-      # is the only markdown colour left behind: `Palette` is ink that
-      # forms a glyph in the user's own words, and these two draw a rule
-      # *around* words. `md_table_rule_color` sharing `GRAY` with
-      # `Palette.muted` is one more coincidence, not a
-      # relationship. A theme will very likely want both of these
-      # eventually; when it does they arrive on the strength of being
-      # chrome a theme should own, not on the strength of the value they
-      # already hold.
-      private def md_table_rule_color : Raylib::Color
-        Chrome.border_quiet
-      end
-
-      private def md_table_column_color : Raylib::Color
-        Chrome.rule
-      end
-
       # Indent, in pixels, for a code block's or block quote's contents.
       STRUCT_INDENT_PX = 16
 
@@ -392,6 +369,10 @@ module Burl
             append_wrapped(lines, inline_spans(node, Palette.text, size), indent)
           end
         end
+        # A remarked line's card goes after the block holding it
+        # (app_reading_remarks.cr). A list or a block quote reaches here
+        # after its children, which have placed their own cards.
+        reading_remarks_after_block(lines)
       end
 
       # One line of a fenced code block, split into coloured runs

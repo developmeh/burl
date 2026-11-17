@@ -762,7 +762,7 @@ module Burl
       #     the note with what changed put back -- and the generation
       #     moves whenever what changed does, with the buffer standing
       #     still (a flush elsewhere, a leave, the switch).
-      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), Hash(Int64, Array(DanglingLink)), UInt64, Int32?, String?, Int32?, Int32?, String?, Int32?, Int32, Bool, String?, Int32, Array(Int32), String, Int32, Array(Attachment), UInt64, Array(Note?)?, {Bool, Int32?, Int32?}, Bool, Int32, Int32, TableViewsKey, BoardDragKey}
+      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), Hash(Int64, Array(DanglingLink)), UInt64, Int32?, String?, Int32?, Int32?, String?, Int32?, Int32, Bool, String?, Int32, Array(Int32), String, Int32, Array(Attachment), UInt64, Array(Note?)?, {Bool, Int32?, Int32?}, Bool, Int32, Int32, TableViewsKey, BoardDragKey, String}
       @body_structured_memo = RaylibWidgets::BodyMemo(Array(StyledLine)?, StructuredKey).new
 
       # Which columns of each logical line are the hidden half of a
@@ -874,8 +874,11 @@ module Burl
         @mode = Mode::EditRemark
       end
 
+      # Back to where the remark editor was opened from: the source editor,
+      # or the reading view (SLICE NAVREMARKS, frame NR4).
       def leave_remark_mode! : Nil
-        @mode = Mode::EditBody if @mode == Mode::EditRemark
+        return unless @mode == Mode::EditRemark
+        @mode = remark_reading? ? Mode::Tree : Mode::EditBody
       end
 
       # "This press has been answered": set by an arm that handles a press
@@ -890,9 +893,12 @@ module Burl
         @body_press_consumed = true
       end
 
+      # A remark editor opened from the reading view does not count: the
+      # note stays in the reading view while the remark is typed (frame
+      # NR4), and nothing that asks this may reach the body's buffer then.
       private def editing_body? : Bool
         @mode == Mode::EditBody || @mode == Mode::SpellMenu ||
-          @mode == Mode::LineConflict || @mode == Mode::EditRemark
+          @mode == Mode::LineConflict || (@mode == Mode::EditRemark && !remark_reading?)
       end
 
       # The caret goes back to the tree, and the note is saved now
@@ -3411,6 +3417,9 @@ module Burl
           # rows' background, under Ctrl+F's bands and the selection -- a
           # solid band drawn over them hid a match on a changed line.
           draw_seen_view_rows(structured)
+          # SLICE NAVREMARKS: the remarked lines' bands and the gutter's
+          # triangles, under the text (app_reading_remarks.cr).
+          draw_reading_remarks_under(structured)
           # Plan 369 (frame Q6): the question a search result opened at.
           draw_asked_tint(structured)
           # Ctrl+F's matches under everything else (plan 410 slice 2, F1).
@@ -3418,6 +3427,8 @@ module Burl
           # #476: the reading selection under the text, its caret over it.
           draw_read_selection(structured)
           draw_structured(structured)
+          # ...and over it, each open card's controls and editor.
+          draw_reading_remarks_over(structured)
           draw_read_caret(structured)
           # #325's drop target, after the grid and over it. Here rather
           # than inside `#matrix_layout` because it is a rectangle that
@@ -3957,7 +3968,8 @@ module Burl
                @body_view, body_visible_rows, matrix_scroll_offsets,
                calendar_month_key, calendar_agenda_offset, @attachments,
                @embed_generation, embed_writes_key, note_find_reveal_key,
-               changes_view?, @seen_generation, svg_generation, table_views_key, board_drag_key}
+               changes_view?, @seen_generation, svg_generation, table_views_key, board_drag_key,
+               reading_remarks_key}
         # `svg_generation` moves when an SVG's raster lands off the frame
         # (app_svg_jobs.cr), and nothing else here moves with it. Plan
         # 1009's `table_views_key` moves with a table's sort or filter,
@@ -3993,7 +4005,18 @@ module Burl
                     # Plan 409 slice 4 (F4b): the changes view is this
                     # note read with what changed put back, through the
                     # same producer and so this same texture pass.
-                    changes_view? ? seen_view_lines { |t| markdown_lines(t) } : markdown_lines(text)
+                    # SLICE NAVREMARKS: the producer places each remarked
+                    # line's triangle and emits its open card, by the
+                    # line ids armed here (app_reading_remarks.cr); the
+                    # changes view arms its own text's ids.
+                    if changes_view?
+                      seen_view_lines { |t| markdown_lines(t) }
+                    else
+                      arm_reading_remarks!(text, body_line_ids)
+                      produced = markdown_lines(text)
+                      disarm_reading_remarks!(produced)
+                      produced
+                    end
                   when "todotxt"
                     # #374's calendar is the *fifth* producer and lands
                     # in this arm rather than a sixth, which is the
