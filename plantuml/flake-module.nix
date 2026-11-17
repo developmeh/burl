@@ -177,6 +177,28 @@
         };
       });
       plantumlPicture = plantumlJarWrapper "${plantumlPictureJar}/lib/plantuml.jar";
+      # The candidate picture oracle, PlantUML 1.2026.9 (plan 1354, R1).
+      # The gates stay on 1.2026.8 above until Paul rules on 1354's
+      # REVIEW. This one is built the same way, over the plain release jar
+      # under the same fonts, so the two differ only in the jar.
+      # Provenance: GitHub release v1.2026.9, published 2026-10-17; the
+      # asset's digest on that release is sha256 aa4a1d06...81de, which is
+      # this hash. Its tag is commit 18d0aae311a4f1eb3723bb4b0ad939185e22f166.
+      plantumlPicture9Jar = pkgs.plantuml.overrideAttrs (_: rec {
+        version = "1.2026.9";
+        src = pkgs.fetchurl {
+          url = "https://github.com/plantuml/plantuml/releases/download/v${version}/plantuml-${version}.jar";
+          hash = "sha256-qkodBviRHEuEK+/0go3ZVb5DFpK2MaMS0EwOn6uVgd4=";
+        };
+      });
+      plantumlPicture9 = plantumlJarWrapper "${plantumlPicture9Jar}/lib/plantuml.jar";
+      # The picture jars by version, for a tool that is told which one to
+      # run (`plantumlJudge`'s `oracle`, and the jar-vs-jar compare).
+      pictureJars = {
+        "1.2026.8" = plantumlPictureJar;
+        "1.2026.9" = plantumlPicture9Jar;
+      };
+      pictureJar = v: pictureJars.${v} or (throw "no picture oracle ${v}; there are ${lib.concatStringsSep ", " (builtins.attrNames pictureJars)}");
       # What `plantumlJudge` runs judge.sh from: the script, its helpers,
       # and the two files its composite check reads by relative path.
       svgJudgeSrc = lib.fileset.toSource {
@@ -344,6 +366,10 @@
       # The picture oracle, 1.2026.8: `oracle.sh svg`'s default binary, and
       # `nix run .#plantuml-oracle-picture -- -tsvg -pipe < x.puml`.
       packages.plantuml-oracle-picture = plantumlPicture;
+      # The candidate, 1.2026.9 (plan 1354): no gate runs it.
+      # `nix run .#plantuml-oracle-picture-1-2026-9 -- -tsvg -pipe < x.puml`,
+      # or `PLANTUML_PICTURE_VERSION=1.2026.9 oracle.sh svg`.
+      packages.plantuml-oracle-picture-1-2026-9 = plantumlPicture9;
       # The fontconfig file both oracles run under, for a tool that starts
       # the jar itself (`tools/svg-judge/judge.sh`) and must measure with
       # the same fonts.
@@ -369,7 +395,11 @@
       # path column is relative to `src`, as those paths are. The build
       # succeeds whatever judge.sh exits, so a failed run's verdicts and
       # stderr can still be read: `$out/rc` holds its exit status.
-      legacyPackages.plantumlJudge = { src, list ? null, old, new }:
+      #
+      # `oracle` names the picture jar the pages are judged against:
+      # "1.2026.8", the target, or "1.2026.9", the candidate plan 1354
+      # weighs (`just box-judge --oracle 1.2026.9 ...`).
+      legacyPackages.plantumlJudge = { src, list ? null, old, new, oracle ? "1.2026.8" }:
         pkgs.stdenv.mkDerivation {
           name = "plantuml-judge";
           src = svgJudgeSrc;
@@ -384,7 +414,8 @@
             '' else ''
               cp ${list} $TMPDIR/list
             ''}
-            export PLANTUML_JAR=${plantumlPictureJar}/lib/plantuml.jar
+            export PLANTUML_JAR=${pictureJar oracle}/lib/plantuml.jar
+            export ORACLE_VERSION=${oracle}
             export JAVA=${pkgs.jre}/bin/java
             export PYTHON=${pkgs.python3}/bin/python3
             export ORACLE_FONTS=${plantumlOracleFonts}
@@ -399,6 +430,60 @@
             cp $TMPDIR/rc $TMPDIR/stderr $TMPDIR/list $out/
             for f in verdicts oracle.rc composite.diff; do
               if [ -f $TMPDIR/j/$f ]; then cp $TMPDIR/j/$f $out/; fi
+            done
+          '';
+        };
+
+      # `tools/oracle-cmp/oracle-cmp.sh` as a derivation: one source list
+      # drawn by two picture jars, named by version ("1.2026.8",
+      # "1.2026.9"; `pictureJar` says which exist), and the pages compared
+      # (`just box-oracle-cmp`, plan 281 BOXJAVA; plan 1354's jar-vs-jar
+      # re-judge). The same shape as `plantumlJudge`: the script runs
+      # unchanged with its inputs pinned here, the heavy pool is absent in
+      # the sandbox, and the build succeeds whatever the script exits, so
+      # `$out/rc` holds its status and a failed run's verdicts can be read.
+      # `src` and `list` are as `plantumlJudge`'s. Four JVMs at a time, the
+      # heavy pool's size, because one build has the whole box.
+      legacyPackages.plantumlJarCmp = { src, list ? null, a, b }:
+        pkgs.stdenv.mkDerivation {
+          name = "plantuml-jar-cmp";
+          src = lib.fileset.toSource {
+            root = ./.;
+            fileset = lib.fileset.unions [
+              ./tools/oracle-cmp/oracle-cmp.sh
+              ./tools/oracle-composite/Composite.java
+              ./spec/fixtures/oracle-composite.txt
+            ];
+          };
+          buildPhase = ''
+            export HOME=$TMPDIR XDG_CACHE_HOME=$TMPDIR/cache
+            cmp=$PWD/tools/oracle-cmp/oracle-cmp.sh
+            ${if list == null then ''
+              (cd ${src} && find . -name '*.puml' -type f | sed 's|^\./||' | LC_ALL=C sort) > $TMPDIR/list
+            '' else ''
+              cp ${list} $TMPDIR/list
+            ''}
+            export JAVA=${pkgs.jre}/bin/java
+            export ORACLE_FONTS=${plantumlOracleFonts}
+            export JOBS=4
+            # The jar finds Graphviz through this and nowhere else; without it a
+            # state, C4 or description diagram is laid out by Smetana and exits 0.
+            # oracle-cmp.sh refuses a jar that did not use it.
+            export GRAPHVIZ_DOT=${pinnedDot}
+            rc=0
+            (cd ${src} && ${pkgs.bash}/bin/bash $cmp $TMPDIR/list $TMPDIR/c ${pictureJar a}/lib/plantuml.jar ${pictureJar b}/lib/plantuml.jar) 2> $TMPDIR/stderr || rc=$?
+            cat $TMPDIR/stderr >&2
+            echo $rc > $TMPDIR/rc
+          '';
+          installPhase = ''
+            mkdir -p $out
+            cp $TMPDIR/rc $TMPDIR/stderr $TMPDIR/list $out/
+            for f in verdicts pages counts oracle.rc composite.diff; do
+              if [ -f $TMPDIR/c/$f ]; then cp $TMPDIR/c/$f $out/; fi
+            done
+            if [ -d $TMPDIR/c/diff ]; then cp -r $TMPDIR/c/diff $out/diff; fi
+            for d in keep control; do
+              if [ -d $TMPDIR/c/$d ]; then cp -r $TMPDIR/c/$d $out/$d; fi
             done
           '';
         };

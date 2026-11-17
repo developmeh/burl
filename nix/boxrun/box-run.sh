@@ -44,12 +44,12 @@ cleanup() {
 trap cleanup EXIT
 rerun=""
 if [ "${1:-}" = --rerun ]; then rerun=$(date +%s%N); shift; fi
-# A txt-diff or a corpus run always runs. Each is stored whatever it
+# A txt-diff, corpus or oracle-cmp run always runs. Each is stored whatever it
 # found, and an oracle JVM can fail for a reason of its own (an
 # `oracle-error`), so a stored result would hand that failure back on
 # every later run of the same tree (burl-support's break pass on
 # box-goldens found the same shape there).
-case $kind in txtdiff | corpus) if [ -z "$rerun" ]; then rerun=$(date +%s%N); fi ;; esac
+case $kind in txtdiff | corpus | oraclecmp) if [ -z "$rerun" ]; then rerun=$(date +%s%N); fi ;; esac
 
 # A txt-diff or corpus run builds this checkout as nix sees it, which
 # leaves out untracked files: a new corpus source or a tool edit in an
@@ -132,6 +132,7 @@ elif [ "$kind" != spec ]; then
   # instead (plan 281 BOXOFFLOAD, burl-coordinator's ruling on its AC 3).
   case $kind in
     judge) local_cmd="~/.claude/burl-heavyslot.sh plantuml/tools/svg-judge/judge.sh LIST OUTDIR OLD NEW" ;;
+    oraclecmp) local_cmd="plantuml/tools/oracle-cmp/oracle-cmp.sh LIST OUTDIR JAR_A JAR_B (each JVM goes through heavyslot; JARs are paths to plantuml jars)" ;;
     txtdiff) local_cmd="plantuml/tools/txt-diff/run.sh CONSTRUCT [SEED] [COUNT] (each JVM goes through heavyslot)" ;;
     corpus) local_cmd="plantuml/tools/corpus/oracle.sh (each JVM goes through heavyslot)" ;;
     pixeldiff) local_cmd="~/.claude/burl-heavyslot.sh bash ui/spec/render/pixel-diff-dirs.sh A_DIR B_DIR [FUZZ]" ;;
@@ -168,6 +169,28 @@ case $kind in
       args+=(--argstr list "$list")
     fi
     echo "box-judge: on $where; src $src; old $old; new $new" >&2
+    ;;
+  oraclecmp)
+    [ $# = 4 ] || die "usage: just box-oracle-cmp SRC VERSION_A VERSION_B LIST"
+    [ -d "$1" ] || die "SRC $1 is not a directory"
+    src=$(cd "$1" && pwd)
+    # A jar is named by its picture-oracle version, which a person can
+    # rebuild; plantuml/flake-module.nix's `pictureJars` says which exist,
+    # and an unknown one is an evaluation error naming them.
+    case $2$3 in *[!0-9.]*) die "VERSION_A and VERSION_B are picture-oracle versions, like 1.2026.8" ;; esac
+    [ "$2" != "$3" ] || die "VERSION_A and VERSION_B are both $2; a jar compared with itself reads EQ on every source, which says nothing about a version"
+    [ -r "$4" ] || die "LIST $4 cannot be read"
+    list=$(mktemp) || exit 1
+    while IFS= read -r p || [ -n "$p" ]; do
+      [ -n "${p//[[:space:]]/}" ] || continue
+      case $p in
+        "$src"/*) echo "${p#"$src"/}" ;;
+        /*) die "LIST names $p, which is not under SRC $src" ;;
+        *) echo "$p" ;;
+      esac
+    done < "$4" > "$list" || exit 2
+    args+=(--argstr kind oraclecmp --argstr src "$src" --argstr list "$list" --argstr a "$2" --argstr b "$3")
+    echo "box-oracle-cmp: on $where; src $src; $2 against $3" >&2
     ;;
   spec)
     [ $# -ge 2 ] || die "usage: just box-spec [--rerun] TREE FILE..."
@@ -215,7 +238,7 @@ case $kind in
     args+=(--argstr kind corpus)
     echo "box-corpus-oracle: on $where" >&2
     ;;
-  *) die "usage: box-run.sh judge [--rerun] SRC OLD NEW [LIST] | spec [--rerun] TREE FILE... | txtdiff ... | corpus" ;;
+  *) die "usage: box-run.sh judge [--rerun] SRC OLD NEW [LIST] | spec [--rerun] TREE FILE... | txtdiff ... | corpus | oraclecmp SRC VERSION_A VERSION_B LIST" ;;
 esac
 
 # The build's stderr is shown as it comes and kept, so that a box that
@@ -237,6 +260,11 @@ fi
 if [ "$kind" = judge ]; then
   cat "$out/stderr" >&2
   if [ -f "$out/verdicts" ]; then cat "$out/verdicts"; fi
+elif [ "$kind" = oraclecmp ]; then
+  cat "$out/stderr" >&2
+  if [ -f "$out/verdicts" ]; then cat "$out/verdicts"; fi
+  if [ -f "$out/counts" ]; then cat "$out/counts"; fi
+  echo "box-oracle-cmp: pages, keep/ (both sides of every DIFF and ERR), control/, diff/ and oracle.rc are in $out" >&2
 elif [ "$kind" = pixeldiff ]; then
   cat "$out/stderr" >&2
   cat "$out/diffs"

@@ -45,7 +45,10 @@
 # batch, and one "nopage <nNNNNN> <path> batch <name> rc <status>" or
 # "badbatch <nNNNNN> <path> batch <name> rc <status>" line per such source.
 #
-# Needs: PLANTUML_JAR (the 1.2026.8 jar, sha256 5e1ecfa8...c462), JAVA (the
+# Needs: PLANTUML_JAR (the 1.2026.8 jar, sha256 5e1ecfa8...c462, or the
+# version ORACLE_VERSION names: unset is 1.2026.8, and 1.2026.9 is the
+# candidate plan 1354 weighs; a real run checks the jar says that version
+# before any page, since the jar's error picture is told by it), JAVA (the
 # lock's `jre`, the oracle's own JVM: openjdk-21.0.12+8 at this writing; a
 # different build sorts the composite differently, and the check below
 # stops on it), PYTHON (python3), and svgcmp built from svgcmp.cr beside
@@ -76,7 +79,8 @@ abs() { case $1 in /*) echo "$1" ;; */*) echo "$PWD/$1" ;; *) echo "$1" ;; esac;
 case $o in /*) ;; *) o=$PWD/$o ;; esac
 old=$(abs "$old"); new=$(abs "$new")
 here=$(cd "$(dirname "$0")" && pwd) || exit 1
-: "${PLANTUML_JAR:?the 1.2026.8 jar}" "${JAVA:?the lock's jre java, the oracle's own}" "${PYTHON:?python3}"
+oracle_version=${ORACLE_VERSION:-1.2026.8}
+: "${PLANTUML_JAR:?the $oracle_version jar}" "${JAVA:?the lock's jre java, the oracle's own}" "${PYTHON:?python3}"
 cmp=${SVGCMP:-$here/svgcmp}
 [ -x "$cmp" ] || { echo "judge.sh: no svgcmp at $cmp" >&2; exit 1; }
 [ -r "$list" ] || { echo "judge.sh: cannot read $list" >&2; exit 1; }
@@ -103,6 +107,14 @@ if [ "${JUDGE_COMPOSITE:-}" != skip ]; then
     cat "$o/composite.diff" "$o/composite.err" >&2
     exit 1
   fi
+  # The jar must be the version ORACLE_VERSION names: jar_refused tells
+  # the jar's error picture by that version's `<?plantuml ...?>`, so under
+  # any other jar every error picture would read as a drawn page.
+  jar_version=$(HOME=$o/home ~/.claude/burl-heavyslot.sh "$JAVA" -jar "$PLANTUML_JAR" -version 2>&1 | grep -m1 "^PlantUML version")
+  case $jar_version in
+    "PlantUML version $oracle_version "*) ;;
+    *) echo "judge.sh: PLANTUML_JAR says \"$jar_version\", not $oracle_version (ORACLE_VERSION)" >&2; exit 1 ;;
+  esac
 fi
 : > "$o/map" || exit 1
 i=0
@@ -177,7 +189,7 @@ refused_page() { case $(svg_root "$1") in *' data-diagram-type="REFUSED"'*) retu
 # drawn page with `<img:...>` and that text in a label has both.
 jar_refused() {
   case $(svg_root "$1") in '' | *' data-diagram-type='*) return 1 ;; esac
-  grep -q '<?plantuml 1\.2026\.8?>' "$1"
+  grep -qF "<?plantuml $oracle_version?>" "$1"
 }
 
 # Whether shard $1 exited 200 on source $2 with no refusal picture among

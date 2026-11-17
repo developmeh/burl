@@ -589,6 +589,20 @@
       # (shellcheck's SC2034 caught it before anything was recorded). So
       # the display setup exists only for `workers` above 1, which only
       # the render check asks for, with nothing in front.
+      # scenarios.tsv narrowed to `names`, in its order, or whole when null.
+      # A name that is not there fails the build, naming it.
+      scenariosNamed = names:
+        if names == null then ./spec/render/scenarios.tsv
+        else
+          pkgs.runCommand "burl-render-scenarios"
+            { names = lib.concatStringsSep "\n" names; passAsFile = [ "names" ]; } ''
+            awk -F '\t' 'NR == FNR { if ($0 != "") want[$0] = 1; next }
+              /^#/ || NF == 0 { next }
+              $1 in want { print; seen[$1] = 1 }
+              END { for (n in want) if (!(n in seen)) { print "no scenario " n " in scenarios.tsv" > "/dev/stderr"; bad = 1 }
+                    exit bad }' "$namesPath" ${./spec/render/scenarios.tsv} > $out
+          '';
+
       harnessInvocation = { outDir, goldenFromArg ? false, workers ? 1, scenarios ? ./spec/render/scenarios.tsv, regionSweep ? "full" }: lib.optionalString (workers > 1) ''
         render_displays="''${DISPLAY:-}"
         if [ "''${use_host_gl:-0}" != 1 ] && declare -F start_xvfb >/dev/null; then
@@ -1590,18 +1604,7 @@
       # half alone (`REGION_SWEEP=partial`, harness.sh says why), and the
       # log says so.
       legacyPackages.renderGoldens = { names ? null }:
-        let
-          scenarios =
-            if names == null then ./spec/render/scenarios.tsv
-            else
-              pkgs.runCommand "burl-render-goldens-scenarios"
-                { names = lib.concatStringsSep "\n" names; passAsFile = [ "names" ]; } ''
-                awk -F '\t' 'NR == FNR { if ($0 != "") want[$0] = 1; next }
-                  /^#/ || NF == 0 { next }
-                  $1 in want { print; seen[$1] = 1 }
-                  END { for (n in want) if (!(n in seen)) { print "renderGoldens: no scenario " n " in scenarios.tsv" > "/dev/stderr"; bad = 1 }
-                        exit bad }' "$namesPath" ${./spec/render/scenarios.tsv} > $out
-              '';
+        let scenarios = scenariosNamed names;
         in
         pkgs.runCommand "burl-render-goldens" { nativeBuildInputs = renderDeps; } (''
           export HOME=$TMPDIR
@@ -1625,6 +1628,53 @@
           set -e
           exec 1>&3 2>&4
           echo "$rc" > $out/rc
+          cat $out/log
+        '');
+
+      # `just box-render` (plan 281, SLICE BOXJAVA): `just render`'s harness
+      # run as a derivation, so its `magick` calls run on the build box and
+      # not here. The same invocation as `checks.burl-ui-render` (the
+      # goldens are the tree's own, four workers), except that the build
+      # succeeds whatever the harness finds: a failing check keeps nothing,
+      # and what a red render needs is its actual and diff PNGs. `$out/rc`
+      # is the harness's exit status, `$out/log` its output, `$out/out`
+      # every scenario's actual image and, for each that failed, its
+      # `<name>.diff.png`. nix/boxrun/box-render.sh copies the failures back.
+      #
+      # `names`, when given, renders only those scenarios, and asks the
+      # region sweep's presence half alone, as `renderGoldens` does.
+      legacyPackages.renderVerify = { names ? null }:
+        pkgs.runCommand "burl-render-verify" { nativeBuildInputs = renderDeps; } (''
+          export HOME=$TMPDIR
+        '' + softwareGlPreamble { } + ''
+          mkdir -p $out/out
+          exec 3>&1 4>&2 >"$out/log" 2>&1
+          set +e
+          ${harnessInvocation {
+            outDir = "$out/out";
+            workers = 4;
+            scenarios = scenariosNamed names;
+            regionSweep = if names == null then "full" else "partial";
+          }}
+          rc=$?
+          set -e
+          exec 1>&3 2>&4
+          echo "$rc" > $out/rc
+          # Only a failing scenario's files are kept. A passing one's actual
+          # image is a frame nobody opens, and every run would otherwise
+          # copy the whole set, about the goldens' size, into the laptop's
+          # store, collectable but with no GC root.
+          #
+          # But not when the harness failed with no scenario on a FAIL line
+          # (the region sweep's drift, a worker that died): then the
+          # evidence is in the manifests and the scenarios that never
+          # printed a verdict, and everything is kept.
+          sed -n 's/^FAIL \([A-Za-z0-9._-][A-Za-z0-9._-]*\)[: ].*/\1/p' $out/log | sort -u > $TMPDIR/failed
+          if [ "$rc" = 0 ] || [ -s $TMPDIR/failed ]; then
+            awk -F '\t' '!/^#/ && NF { print $1 }' ${scenariosNamed names} | while read -r n; do
+              grep -qxF "$n" $TMPDIR/failed || rm -f "$out/out/$n".*
+            done
+          fi
           cat $out/log
         '');
 
