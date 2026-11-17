@@ -36,6 +36,10 @@
 # `packages.plantuml-oracle-picture` (1.2026.8, build 149874a, the same
 # fonts). To see 1.2026.3's picture, which is no longer the target:
 # `PLANTUML_PICTURE="$(oracle.sh which)" oracle.sh svg`.
+# PLANTUML_PICTURE_VERSION=1.2026.9 picks the candidate picture oracle
+# plan 1354 weighs, `packages.plantuml-oracle-picture-1-2026-9` (build
+# 18d0aae, the same fonts); unset, or 1.2026.8, is the target above. No
+# gate runs 1.2026.9. PLANTUML_PICTURE, when set, wins over it.
 #
 # Run it, never pipe it: `oracle.sh utxt < x | head` reports head's exit
 # status, not the oracle's (README.md, the instrument traps).
@@ -53,7 +57,12 @@ picture_binary() {
   if [ -n "${PLANTUML_PICTURE:-}" ]; then
     printf '%s\n' "$PLANTUML_PICTURE"
   else
-    printf '%s/bin/plantuml\n' "$(nix build --no-link --print-out-paths "$here/..#plantuml-oracle-picture")"
+    case ${PLANTUML_PICTURE_VERSION:-1.2026.8} in
+      1.2026.8) attr=plantuml-oracle-picture ;;
+      1.2026.9) attr=plantuml-oracle-picture-1-2026-9 ;;
+      *) echo "oracle.sh: no picture oracle $PLANTUML_PICTURE_VERSION; there are 1.2026.8 and 1.2026.9" >&2; return 2 ;;
+    esac
+    printf '%s/bin/plantuml\n' "$(nix build --no-link --print-out-paths "$here/..#$attr")"
   fi
 }
 run() {

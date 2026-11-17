@@ -7,7 +7,7 @@
 # it a derivation nix has not built, so the run happens again rather than
 # coming back from the store. A run's result is stored whatever it found,
 # a failure included, so without it a flaky failure is only ever read back.
-{ tool, kind, src ? "", list ? "", old ? "", new ? "", tree ? "", files ? ""
+{ tool, kind, src ? "", list ? "", old ? "", new ? "", a ? "", b ? "", tree ? "", files ? ""
 , construct ? "", seed ? "1", count ? "100", rerun ? "" }:
 let
   system = builtins.currentSystem;
@@ -23,6 +23,13 @@ let
         list = if list == "" then null else builtins.path { path = /. + list; name = "judge-list"; };
         old = (outputs old).packages.plantuml;
         new = (outputs new).packages.plantuml;
+      }
+    else if kind == "oraclecmp" then
+      here.legacyPackages.plantumlJarCmp
+      {
+        src = builtins.path { path = /. + src; name = "oracle-cmp-sources"; };
+        list = builtins.path { path = /. + list; name = "oracle-cmp-list"; };
+        inherit a b;
       }
     else if kind == "spec" then
       here.legacyPackages.boxSpecRun
@@ -43,6 +50,6 @@ let
         b = builtins.path { path = /. + list; name = "pixel-diff-b"; };
         fuzz = construct;
       }
-    else throw "run.nix: kind is judge, spec, txtdiff, corpus or pixeldiff, not ${kind}";
+    else throw "run.nix: kind is judge, oraclecmp, spec, txtdiff, corpus or pixeldiff, not ${kind}";
 in
 if rerun == "" then run else run.overrideAttrs (_: { boxRerun = rerun; })

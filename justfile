@@ -1213,6 +1213,19 @@ box-goldens *names:
     "{{ just_executable() }}" _scenario-census
     bash "{{ justfile_directory() }}/nix/boxrun/box-goldens.sh" "$@"
 
+# `just render` on the build box: the render harness verifies every golden
+# (or the NAMES given), never writing one, so its ImageMagick calls run there
+# and not here. A red render keeps its evidence: each failing scenario's
+# actual image, `.diff.png`, log and manifest are copied into DIR (`--out DIR`,
+# default a fresh temporary directory), with the harness's log and exit
+# status, which is this recipe's too. Nothing renders here: a box that does
+# not answer is refused. nix/boxrun/box-render.sh says more.
+[doc("just render on the build box: verifies the goldens, never writes; a failing scenario's actual and diff PNGs are copied back; --out DIR, then NAMES")]
+[positional-arguments]
+box-render *args:
+    "{{ just_executable() }}" _scenario-census
+    bash "{{ justfile_directory() }}/nix/boxrun/box-render.sh" "$@"
+
 # Build CHECKS on the build box with one mutant applied, a mutation site
 # (`path:line:OPERATOR:token`) or `--patch FILE`, and report KILLED, with
 # the examples that went red, or SURVIVED. The mutant goes into a
@@ -1992,6 +2005,19 @@ box action *types:
 [positional-arguments]
 box-judge src old new *list:
     bash "{{ justfile_directory() }}/nix/boxrun/box-run.sh" judge "$@"
+
+# One source list drawn by two PlantUML picture jars on the build box, and
+# each page compared byte for byte after the jar-specific text (the
+# plantuml-src line, the version) is taken off. A jar is named by its
+# version ("1.2026.8", "1.2026.9"; `pictureJars` in plantuml/flake-module.nix
+# lists them), never a store path. Prints "path EQ|DIFF|ERR [side]" per
+# source and the counts; the store path printed last holds pages (per page,
+# with each side's diagram type), diff/ and oracle.rc, and has no GC root.
+# SRC is copied whole, as box-judge's is. With no box it is refused.
+[doc("two PlantUML picture jars (by version) on one source list, pages byte-compared minus plantuml-src, on the box: EQ, DIFF or ERR per source")]
+[positional-arguments]
+box-oracle-cmp src jar_a jar_b list:
+    bash "{{ justfile_directory() }}/nix/boxrun/box-run.sh" oraclecmp "$@"
 
 # `just spec` over named spec files of TREE (a commit, or a checkout at its
 # HEAD), on the build box when it is up. Files are named from the
