@@ -38,7 +38,11 @@ module PlantUML::Description
     # A boundary to draw around its members (12 S13): its color id (its
     # title table's is the next one), the cluster it is nested in, and its
     # title table's sides, already truncated as Svek writes them.
-    record Cluster, id : Int32, parent : Int32?, title_w : Int32, title_h : Int32
+    # `za`, a state diagram's (plan 1355 S4), is the entity number of a
+    # cluster a link ends on: dot gets a point `zaent<za>` for the link to
+    # end at, inside `a` and `i` wrappers (`ClusterDotString`, captured on
+    # svg/id state_03 and state_05). An edge names that point by `-za`.
+    record Cluster, id : Int32, parent : Int32?, title_w : Int32, title_h : Int32, za : Int32? = nil
 
     # The first color id Svek hands out (`DotStringFactory`'s counter
     # starts at 2) and what the root group takes before the first node.
@@ -90,7 +94,7 @@ module PlantUML::Description
       firsts = [] of Int32
       edges.reverse_each do |e|
         next unless e.inverted
-        n = nodes.find! { |x| x.id == e.from }
+        n = nodes.find { |x| x.id == e.from } || next
         next unless n.cluster == cluster
         node(io, n)
         firsts << n.id
@@ -98,8 +102,13 @@ module PlantUML::Description
       firsts
     end
 
+    # A node's name, or a cluster's point's for a negative id (`za`).
+    private def self.point(id : Int32) : String
+      id < 0 ? "zaent#{(-id).to_s.rjust(4, '0')}" : "sh#{id.to_s.rjust(4, '0')}"
+    end
+
     private def self.edge(io : IO, e : Edge) : Nil
-      io << "sh" << e.from.to_s.rjust(4, '0') << "->sh" << e.to.to_s.rjust(4, '0')
+      io << point(e.from) << "->" << point(e.to)
       io << "[arrowtail=none,arrowhead=none,minlen=" << e.minlen << ",color=\"" << colour(e.id) << "\""
       if (w = e.label_w) && (h = e.label_h)
         io << ",label="
@@ -127,15 +136,22 @@ module PlantUML::Description
     # A cluster as `ClusterDotString` writes it: inside two invisible
     # protection clusters (`p0`, `p1`), its members (its first nodes, then
     # the rest), then its own nested clusters.
+    # A cluster a link ends on (`za`) adds an `a` wrapper outside, its
+    # point and an `i` wrapper inside (svg/id state_03).
     private def self.cluster(io : IO, c : Cluster, nodes : Array(Node), edges : Array(Edge), clusters : Array(Cluster)) : Nil
+      io << "subgraph cluster" << c.id << "a {label=\"\";" if c.za
       io << "subgraph cluster" << c.id << "p0 {label=\"\";subgraph cluster" << c.id << " {style=solid;color=\"" << colour(c.id)
       io << "\";labeljust=\"c\";label="
       table(io, c.id + 1, c.title_w, c.title_h)
-      io << ";\nsubgraph cluster" << c.id << "p1 {label=\"\";\n"
+      io << ";\n"
+      if za = c.za
+        io << point(-za) << " [shape=point,width=.01,label=\"\"];subgraph cluster" << c.id << "i {label=\"\";"
+      end
+      io << "subgraph cluster" << c.id << "p1 {label=\"\";\n"
       firsts = members(io, c.id, nodes, edges)
       nodes.each { |n| node(io, n) if n.cluster == c.id && !firsts.includes?(n.id) }
       clusters.each { |k| cluster(io, k, nodes, edges, clusters) if k.parent == c.id }
-      io << "\n}}}\n"
+      io << (c.za ? "\n}}}}}\n" : "\n}}}\n")
     end
 
     def self.colour(id : Int32) : String
@@ -173,6 +189,9 @@ module PlantUML::Description
       getter labels = {} of Int32 => {Float64, Float64}
       # Each cluster's frame: its minimum corner and its far one.
       getter clusters = {} of Int32 => {Float64, Float64, Float64, Float64}
+      # Each cluster's title table's minimum corner (`xyTitle`), which a
+      # state cluster's title is drawn at (plan 1355 S4).
+      getter titles = {} of Int32 => {Float64, Float64}
 
       def initialize(@height)
       end
@@ -220,6 +239,9 @@ module PlantUML::Description
         tag = svg[/<polygon fill="none" stroke="#{colour(c.id)}" points="[^"]*"/i]? || raise Render::Refused.new("a cluster whose color id #{colour(c.id)} burl found nowhere in dot's SVG")
         ps = points(tag[POINTS, 1])
         pl.clusters[c.id] = {ps.min_of(&.[0]), ps.min_of(&.[1]), ps.max_of(&.[0]), ps.max_of(&.[1])}
+        if t = svg[/<polygon fill="#{colour(c.id + 1)}" stroke="none" points="[^"]*"/i]?
+          pl.titles[c.id] = min_corner(points(t[POINTS, 1]))
+        end
       end
       pl
     end

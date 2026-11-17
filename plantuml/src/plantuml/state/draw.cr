@@ -144,51 +144,73 @@ module PlantUML::State
       end
     end
 
-    # The page's run, after every composite's (S3). 1.2026.8 lays out each
-    # composite whose transitions all stay inside it (`Entity.isAutarkic`,
-    # read at 149874a) in its own dot run, deepest first, and hands it to
-    # its parent's run as one rounded node (`CucaDiagramSimplifierState`).
-    # A transition with its ends in different composites makes the
-    # composite a dot cluster instead: refused by name until S4.
-    private def self.laid_out(g : Graph, m : Render::TextMeasure, dot : String, texts : Array(String)? = nil) : Laid
-      raise Render::Refused.new("a state diagram with no state") if g.entities.empty?
-      parent = {} of String => String?
-      g.entities.each { |e| parent[e.alias] = e.parent }
-      # Each end is named with where it is: a state named first inside a
-      # composite but declared or described outside it is outside, as
-      # 1.2026.8 places it (burl-support's break pass on 9088eeb9: `state A
-      # { [*] --> B }` then `state "Outer B" as B` makes A a cluster in the
-      # jar, B at the top level).
-      g.links.each do |l|
-        unless parent[l.from]? == parent[l.to]?
-          where = ->(a : String) do
-            name = a.starts_with?("[*]") ? "[*]" : a
-            (p = parent[a]?) ? "#{name} in #{p}" : "#{name} at the top level"
-          end
-          raise Render::Refused.new("a composite state laid out as a cluster (a transition across its edge: " \
-                                    "#{where.call(l.from)}, #{where.call(l.to)})", l.line_number)
+    # Where every composite goes (S3, S4). 1.2026.8 lays out each composite
+    # that no transition crosses (`Entity.isAutarkic`, read at 149874a: a
+    # transition with exactly one end inside it) in its own dot run, deepest
+    # first, and hands it to its parent's run as one rounded node
+    # (`CucaDiagramSimplifierState`). Any other composite is a dot cluster
+    # in the run its nearest such ancestor, or the page, makes.
+    class Tree
+      getter parent = {} of String => String?
+      getter clusters = Set(String).new
+      getter runs = [] of String
+
+      def initialize(g : Graph)
+        g.entities.each { |e| @parent[e.alias] = e.parent }
+        filled = g.composites.select { |c| g.entities.any?(&.parent.==(c)) }
+        filled.each do |c|
+          crossed = g.links.any? { |l| inside?(l.from, c) != inside?(l.to, c) }
+          crossed ? (@clusters << c) : (@runs << c)
         end
+        order = g.entities.map(&.alias)
+        @runs.sort_by! { |c| {-depth(c), order.index(c) || 0} }
       end
-      # A composite with nothing in it is a plain state (`GroupMakerState`:
-      # no children and no subgroups draws `EntityImageState`).
-      filled = g.composites.select { |c| g.entities.any?(&.parent.==(c)) }
-      filled.each do |c|
-        raise Render::Refused.new("a description on a composite state") if g.fields[c]?
+
+      # Whether `x` is inside composite `c`: a child of it, or of a
+      # composite inside it.
+      def inside?(x : String, c : String) : Bool
+        p = @parent[x]?
+        while p
+          return true if p == c
+          p = @parent[p]?
+        end
+        false
       end
-      depth = ->(c : String) do
-        n, p = 0, parent[c]?
+
+      def depth(c : String) : Int32
+        n, p = 0, @parent[c]?
         while p
           n += 1
-          p = parent[p]?
+          p = @parent[p]?
         end
         n
       end
-      order = g.entities.map(&.alias)
-      inner = {} of String => Laid
-      filled.to_a.sort_by! { |c| {-depth.call(c), order.index(c) || 0} }.each do |c|
-        inner[c] = run(g, c, m, dot, inner, texts)
+
+      # The run `x` is laid out in: its nearest enclosing composite that has
+      # a run of its own, or nil for the page. A cluster is not a run.
+      def run_of(x : String) : String?
+        p = @parent[x]?
+        while p && @clusters.includes?(p)
+          p = @parent[p]?
+        end
+        p
       end
-      run(g, nil, m, dot, inner, texts)
+
+      # The cluster `x` sits in within its run, or nil.
+      def cluster_of(x : String) : String?
+        (p = @parent[x]?) && @clusters.includes?(p) ? p : nil
+      end
+    end
+
+    private def self.laid_out(g : Graph, m : Render::TextMeasure, dot : String, texts : Array(String)? = nil) : Laid
+      raise Render::Refused.new("a state diagram with no state") if g.entities.empty?
+      tree = Tree.new(g)
+      tree.runs.each do |c|
+        raise Render::Refused.new("a description on a composite state laid out in its own run") if g.fields[c]?
+      end
+      inner = {} of String => Laid
+      tree.runs.each { |c| inner[c] = run(g, tree, c, m, dot, inner, texts) }
+      run(g, tree, nil, m, dot, inner, texts)
     end
 
     # A composite's image (`InnerStateAutonom`, read at 149874a): its name,
@@ -200,63 +222,232 @@ module PlantUML::State
       Image.new({tw, laid.w}.max + 4 * MARGIN, th + laid.h + 4 * MARGIN, tw, composite: true)
     end
 
-    # The dot run of `container`'s direct children (nil: the page): their
-    # images, the transitions between them in Svek's order, the `.dot`
+    # A cluster's title (`ClusterHeader`, read at 149874a): its name at 14,
+    # plain, and any description lines under it. Dot gets a table of the
+    # widest of them by their height less 5, truncated (svg/id state_03:
+    # `A`, 8 by 14).
+    record Header, name_w : Float64, name_h : Float64, body : Array(BodyLine), body_w : Float64, body_h : Float64 do
+      def table_w : Int32
+        {name_w, body_w}.max.to_i
+      end
+
+      def table_h : Int32
+        (name_h + body_h + (body.empty? ? 0.0 : MARGIN) - MARGIN).to_i
+      end
+    end
+
+    private def self.header(e : Entity, fields : Array({String, Int32})?, m : Render::TextMeasure) : Header
+      body = body_lines(fields, m)
+      Header.new(m.width(e.label, NAME_SIZE), m.ascent(NAME_SIZE) + m.descent(NAME_SIZE), body,
+        body.max_of? { |l| l.pieces.sum { |p| Render::Creole.width(m, p) } } || 0.0,
+        body.sum { |l| l.ascent + l.descent })
+    end
+
+    # One run's graph: its nodes in 1.2026.8's id order (each cluster, then
+    # its members and nested clusters, depth first; then the run's other
+    # entities: `GraphvizImageBuilder.java:226-263`, as the description
+    # subset numbers them), its transitions in Svek's order, and dot's
+    # nodes, clusters and edges. A transition's end on a cluster is the
+    # cluster's point.
+    record RunPlan, ents : Array(Entity), groups : Array(Entity), links : Array(Description::Link), images : Array(Image),
+      headers : Array(Header), labels : Array(Label?), nodes : Array(Description::Dot::Node),
+      clusters : Array(Description::Dot::Cluster), edges : Array(Description::Dot::Edge)
+
+    private def self.plan_run(g : Graph, tree : Tree, container : String?, m : Render::TextMeasure, inner : Hash(String, Laid)) : RunPlan
+      mine = g.entities.select { |e| tree.run_of(e.alias) == container }
+      groups = mine.select { |e| tree.clusters.includes?(e.alias) }
+      ids = {} of String => Int32
+      next_id = Description::Dot::FIRST_NODE
+      order = [] of Entity
+      visit = uninitialized Proc(Entity, Nil)
+      visit = ->(k : Entity) do
+        ids[k.alias] = next_id
+        next_id += Description::Dot::CLUSTER_IDS
+        mine.each { |e| (ids[e.alias] = next_id; next_id += 1; order << e) if e.parent == k.alias && !groups.includes?(e) }
+        groups.each { |c| visit.call(c) if c.parent == k.alias }
+        nil
+      end
+      groups.each { |c| visit.call(c) if tree.cluster_of(c.alias).nil? }
+      mine.each { |e| (ids[e.alias] = next_id; next_id += 1; order << e) if tree.cluster_of(e.alias).nil? && !groups.includes?(e) }
+      ents = mine.reject { |e| groups.includes?(e) }.sort_by! { |e| ids[e.alias] }
+      links = Description::Draw.svek_order(g.links.select { |l| tree.run_of(l.from) == container && mine.any?(&.alias.==(l.from)) })
+      images = ents.map { |e| (laid = inner[e.alias]?) ? composite_image(e, laid, m) : image(e, m, g.fields[e.alias]?, g.hide_empty?) }
+      headers = groups.map { |c| header(c, g.fields[c.alias]?, m) }
+      labels = links.map { |l| label(l, m) }
+      nodes = ents.map_with_index do |e, i|
+        shape = e.kind.state? ? Description::Dot::Shape::Rounded : Description::Dot::Shape::Circle
+        Description::Dot::Node.new(ids[e.alias], images[i].w, images[i].h, tree.cluster_of(e.alias).try { |c| ids[c] }, shape)
+      end
+      linked = links.flat_map { |l| [l.from, l.to] }.to_set
+      clusters = groups.map_with_index do |c, k|
+        Description::Dot::Cluster.new(ids[c.alias], tree.cluster_of(c.alias).try { |p| ids[p] }, headers[k].table_w, headers[k].table_h,
+          linked.includes?(c.alias) ? g.uids[c.alias] : nil)
+      end
+      ends = ->(a : String) { groups.any?(&.alias.==(a)) ? -g.uids[a] : ids[a] }
+      edges = links.map_with_index do |l, j|
+        inv, length = Description::Draw.arrow(l)
+        if inv && (ends.call(l.from) < 0 || ends.call(l.to) < 0)
+          raise Render::Refused.new("a transition written <-- to or from a composite laid out as a cluster", l.line_number)
+        end
+        from, to = inv ? {ends.call(l.to), ends.call(l.from)} : {ends.call(l.from), ends.call(l.to)}
+        Description::Dot::Edge.new(from, to, next_id + 4 * j, labels[j].try(&.width), labels[j].try(&.height), length - 1, inv)
+      end
+      RunPlan.new(ents, groups, links, images, headers, labels, nodes, clusters, edges)
+    end
+
+    # The dot run of `container` (nil: the page): its plan, the `.dot`
     # text, dot's answer, and the drawing. An inner run writes no
     # `nodesep`/`ranksep` and numbers its ids from 6 again
     # (`GroupMakerState`: a fresh `Bibliotekon`).
-    private def self.run(g : Graph, container : String?, m : Render::TextMeasure, dot : String,
+    private def self.run(g : Graph, tree : Tree, container : String?, m : Render::TextMeasure, dot : String,
                          inner : Hash(String, Laid), texts : Array(String)?) : Laid
-      ents = g.entities.select(&.parent.==(container))
-      links = Description::Draw.svek_order(g.links.select { |l| ents.any?(&.alias.==(l.from)) })
-      images = ents.map do |e|
-        (laid = inner[e.alias]?) ? composite_image(e, laid, m) : image(e, m, g.fields[e.alias]?, g.hide_empty?)
-      end
-      labels = links.map { |l| label(l, m) }
-      ids = {} of String => Int32
-      ents.each_with_index { |e, i| ids[e.alias] = Description::Dot::FIRST_NODE + i }
-      next_id = Description::Dot::FIRST_NODE + ents.size
-      nodes = ents.map_with_index do |e, i|
-        shape = e.kind.state? ? Description::Dot::Shape::Rounded : Description::Dot::Shape::Circle
-        Description::Dot::Node.new(ids[e.alias], images[i].w, images[i].h, nil, shape)
-      end
-      edges = links.map_with_index do |l, j|
-        inv, length = Description::Draw.arrow(l)
-        from, to = inv ? {ids[l.to], ids[l.from]} : {ids[l.from], ids[l.to]}
-        Description::Dot::Edge.new(from, to, next_id + 4 * j, labels[j].try(&.width), labels[j].try(&.height), length - 1, inv)
-      end
-      separations(links, labels, edges) unless container
-      text = Description::Dot.text(nodes, edges, seps: container.nil?)
+      pl = plan_run(g, tree, container, m, inner)
+      separations(pl.links, pl.labels, pl.edges) unless container
+      text = Description::Dot.text(pl.nodes, pl.edges, pl.clusters, seps: container.nil?)
       texts.try &.<<(text)
-      placed = Description::Dot.read(Description::Dot.run(text, dot), nodes, edges)
-
+      placed = Description::Dot.read(Description::Dot.run(text, dot), pl.nodes, pl.edges, pl.clusters)
       h = placed.height.to_f
       flip = ->(p : Point) { {p[0], p[1] + h} }
-      at = nodes.map { |n| flip.call(placed.nodes[n.id]) }
-      paths = edges.map { |e| placed.paths[e.id].map { |p| flip.call(p) } }
-      # Every transition's head is on its target: on an inverted edge, at
-      # the start of dot's path, which is drawn as dot runs it (w42's
-      # `B <-- A`: the head at the path's first point).
-      at_start = edges.map(&.inverted)
-      label_at = edges.map { |e| e.label_w ? flip.call(placed.labels[e.id]) : {0.0, 0.0} }
-
-      boxes = extent(ents, images, at, paths, at_start, labels, label_at, m)
+      at = pl.nodes.map { |n| flip.call(placed.nodes[n.id]) }
+      frames = pl.clusters.map do |c|
+        x0, y0, x1, y1 = placed.clusters[c.id]
+        {x0, y0 + h, x1, y1 + h}
+      end
+      titles = pl.clusters.map { |c| flip.call(placed.titles[c.id]? || raise Render::Refused.new("a cluster's title burl found nowhere in dot's SVG")) }
+      # A transition ending on a cluster is clipped at the cluster's frame,
+      # as `DotPath.simulateCompound` clips it (S4).
+      paths = pl.edges.map do |e|
+        ps = placed.paths[e.id].map { |p| flip.call(p) }
+        head = e.to < 0 ? frames[pl.clusters.index!(&.za.==(-e.to))] : nil
+        tail = e.from < 0 ? frames[pl.clusters.index!(&.za.==(-e.from))] : nil
+        clip(ps, head, tail)
+      end
+      at_start = pl.edges.map(&.inverted)
+      label_at = pl.edges.map { |e| e.label_w ? flip.call(placed.labels[e.id]) : {0.0, 0.0} }
+      boxes = extent(pl.ents, pl.images, at, paths, at_start, pl.labels, label_at, m)
+      frames.each_with_index do |(x0, y0, x1, y1), k|
+        boxes << {x0 - 1, y0 - 1, x1 - 1, y1 - 1}
+        name_line = y0 + pl.headers[k].name_h + MARGIN
+        boxes << {x0, name_line, x1, name_line}
+      end
       dx = SHIFT - boxes.min_of(&.[0])
       dy = SHIFT - boxes.min_of(&.[1])
-      w = boxes.max_of(&.[2]) + dx - SHIFT + 15
-      h_total = boxes.max_of(&.[3]) + dy - SHIFT + 15
-
       draw = ->(items : Array(Render::DL::Prim), ox : Float64, oy : Float64) do
         move = ->(p : Point) { {p[0] + dx + ox, p[1] + dy + oy} }
-        ents.each_with_index do |e, i|
-          draw_entity(items, e, images[i], move.call(at[i]), m, inner[e.alias]?)
+        frames.each_with_index do |(x0, y0, x1, y1), k|
+          draw_cluster(items, pl.groups[k], pl.headers[k], move.call({x0, y0}), x1 - x0, y1 - y0, move.call(titles[k]), m)
         end
-        links.each_with_index do |l, j|
-          draw_link(items, paths[j].map { |p| move.call(p) }, at_start[j], labels[j], move.call(label_at[j]), m, l.line_number)
+        pl.ents.each_with_index { |e, i| draw_entity(items, e, pl.images[i], move.call(at[i]), m, inner[e.alias]?) }
+        pl.links.each_with_index do |l, j|
+          draw_link(items, paths[j].map { |p| move.call(p) }, at_start[j], pl.labels[j], move.call(label_at[j]), m, l.line_number)
         end
         nil
       end
-      Laid.new(w, h_total, draw)
+      Laid.new(boxes.max_of(&.[2]) + dx - SHIFT + 15, boxes.max_of(&.[3]) + dy - SHIFT + 15, draw)
+    end
+
+    # A path clipped where it enters a cluster at its end (`head`) or
+    # leaves one at its start (`tail`): `DotPath.simulateCompound` (read at
+    # 149874a). The piece that crosses the frame is halved 8 times, each
+    # half kept or dropped as its end is outside or inside; a frame contains
+    # a point on its least sides and not on its greatest (`RectangleArea`).
+    def self.clip(ps : Array(Point), head : {Float64, Float64, Float64, Float64}?, tail : {Float64, Float64, Float64, Float64}?) : Array(Point)
+      raise Render::Refused.new("a Graphviz path that is not cubic") unless (ps.size - 1) % 3 == 0 && ps.size >= 4
+      curves = (0...(ps.size - 1) // 3).map { |i| {ps[3 * i], ps[3 * i + 1], ps[3 * i + 2], ps[3 * i + 3]} }
+      inside = ->(r : {Float64, Float64, Float64, Float64}, p : Point) { p[0] >= r[0] && p[0] < r[2] && p[1] >= r[1] && p[1] < r[3] }
+      if (t = tail) && inside.call(t, curves.first[0])
+        idx = 0
+        while idx + 1 < curves.size && inside.call(t, curves[idx][3])
+          idx += 1
+        end
+        unless inside.call(t, curves[idx][3])
+          kept = [] of {Point, Point, Point, Point}
+          current = curves[idx]
+          8.times do
+            a, b = halves(current)
+            inside.call(t, a[3]) ? (current = b) : (kept.unshift(b); current = a)
+          end
+          curves = kept + curves[(idx + 1)..]
+        end
+      end
+      if (hd = head) && inside.call(hd, curves.last[3])
+        before = [] of {Point, Point, Point, Point}
+        curves.each do |c|
+          unless inside.call(hd, c[3])
+            before << c
+            next
+          end
+          break if inside.call(hd, c[0])
+          current = c
+          8.times do
+            a, b = halves(current)
+            inside.call(hd, a[3]) ? (current = a) : (before << a; current = b)
+          end
+          curves = before
+          break
+        end
+      end
+      [curves.first[0]] + curves.flat_map { |c| [c[1], c[2], c[3]] }
+    end
+
+    # De Casteljau at one half (`XCubicCurve2D.subdivide`).
+    private def self.halves(c : {Point, Point, Point, Point}) : { {Point, Point, Point, Point}, {Point, Point, Point, Point} }
+      p1, c1, c2, p2 = c
+      mid = ->(a : Point, b : Point) { {(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0} }
+      center = mid.call(c1, c2)
+      l1 = mid.call(p1, c1)
+      r2 = mid.call(p2, c2)
+      l2 = mid.call(l1, center)
+      r1 = mid.call(r2, center)
+      m = mid.call(l2, r1)
+      { {p1, l1, l2, m}, {m, r1, r2, p2} }
+    end
+
+    # A cluster as `Cluster.drawUState` draws it (read at 149874a; measured
+    # on svg/id state_03): the frame dot gave, its name's band filled, the
+    # outline unfilled, the line under the name, the name centred across
+    # the frame at the title table's height, and any description lines at
+    # 5 in, under the line.
+    private def self.draw_cluster(items : Array(Render::DL::Prim), e : Entity, hd : Header, at : Point, w : Float64, h : Float64,
+                                  title : Point, m : Render::TextMeasure) : Nil
+      x, y = at
+      line = Render::DL::Stroke.new(BORDER, BORDER_WIDTH)
+      y_line = y + hd.name_h + MARGIN
+      r = CORNER
+      band = [
+        Render::DL::Segment.new('M', [x + r, y]),
+        Render::DL::Segment.new('L', [x + w - r, y]),
+        Render::DL::Segment.new('A', [r, r, 0.0, 0.0, 1.0, x + w, y + r]),
+        Render::DL::Segment.new('L', [x + w, y_line]),
+        Render::DL::Segment.new('L', [x, y_line]),
+        Render::DL::Segment.new('L', [x, y + r]),
+        Render::DL::Segment.new('A', [r, r, 0.0, 0.0, 1.0, x + r, y]),
+      ]
+      items << Render::DL::Path.new(band, Render::DL::Paint.new(fill: FILL))
+      # A description's band, stroked in its own fill 1 wide, under the
+      # name's line (w37: 24.068 tall for one line, 19.068 and 5).
+      desc_h = hd.body.empty? ? 0.0 : hd.body_h + MARGIN
+      if desc_h > 0
+        items << Render::DL::Rect.new(x, y_line, w, desc_h, Render::DL::Paint.new(fill: FILL, stroke: Render::DL::Stroke.new(FILL, 1.0)))
+      end
+      items << Render::DL::Rect.new(x, y, w, h, Render::DL::Paint.new(fill: "none", stroke: line), CORNER, CORNER)
+      items << Render::DL::Line.new(x, y_line, x + w, y_line, Render::DL::Paint.new(stroke: line))
+      if desc_h > 0
+        items << Render::DL::Line.new(x, y_line + desc_h, x + w, y_line + desc_h, Render::DL::Paint.new(stroke: line))
+      end
+      text(items, e.label, x + (w - hd.name_w) / 2, title[1] + m.ascent(NAME_SIZE), NAME_SIZE, m, e.line_number)
+      # The description at 5 in, 2.5 under the line (w37: baseline 104.534
+      # under a line at 87.068).
+      baseline, below = y_line + MARGIN / 2, 0.0
+      hd.body.each do |l|
+        baseline += below + l.ascent
+        below = l.descent
+        if l.pieces.empty?
+          items << Render::DL::Text.new(" ", x + MARGIN, baseline, NAME_SIZE, nil, fill: INK)
+        else
+          Render::Creole.runs(l.pieces, x + MARGIN, baseline, below, m).each { |t| Render::Draw.text(items, t, fill: INK) }
+        end
+      end
     end
 
     private def self.draw_entity(items : Array(Render::DL::Prim), e : Entity, img : Image, at : Point, m : Render::TextMeasure,
