@@ -1,0 +1,153 @@
+package route
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"burl/builders/internal/config"
+)
+
+// Live backs Probes with the real world, read-only. Each command is the
+// builder's own from builders.toml, run with stdin from /dev/null and cut
+// off at the builder's ask_timeout, the whole command and not only its
+// connect.
+type Live struct {
+	Now func() time.Time
+	// Proc is /proc, replaceable for a test.
+	Proc string
+}
+
+func run(argv []string, timeout int, combined bool) (string, error) {
+	if len(argv) == 0 {
+		return "", fmt.Errorf("no command")
+	}
+	// timeout 0 is no deadline: the wrapper's own box ping has none.
+	ctx, cancel := context.Background(), context.CancelFunc(func() {})
+	if timeout > 0 {
+		ctx, cancel = context.WithTimeout(ctx, time.Duration(timeout)*time.Second)
+	}
+	defer cancel()
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	if combined {
+		cmd.Stderr = &out
+	}
+	// A child that keeps the pipe open after the kill must not hold us.
+	cmd.WaitDelay = time.Second
+	err := cmd.Run()
+	return out.String(), err
+}
+
+func (Live) Readable(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	f.Close()
+	return true
+}
+
+func (Live) Ask(b config.Builder) string {
+	out, _ := run(b.Ask, b.AskTimeout, false)
+	line, _, _ := strings.Cut(out, "\n")
+	return line
+}
+
+func (Live) Path(b config.Builder) (bool, string) {
+	out, err := run(b.Path, b.AskTimeout, true)
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	return err == nil, lines[len(lines)-1]
+}
+
+// Answers has no deadline, as the wrapper's box_answers has none: a
+// box that is booting, or mid idle-stop, can take longer than an ask
+// timeout to answer, and the wrapper then sees it answer and wakes
+// nothing (burl-support, G1).
+func (Live) Answers(b config.Builder) bool {
+	_, err := run(b.Answers, 0, true)
+	return err == nil
+}
+
+func (l Live) Age(path string) (int64, bool) {
+	st, err := os.Stat(path)
+	if err != nil {
+		return 0, false
+	}
+	now := time.Now
+	if l.Now != nil {
+		now = l.Now
+	}
+	return now().Unix() - st.ModTime().Unix(), true
+}
+
+// Held reports whether any process holds a flock on the file, read off
+// /proc/<pid>/fdinfo, whose "lock:" lines name the locks owned through
+// that open file. It never opens the lock file, so it neither creates
+// one nor contends for it, even for an instant: a wrapper's `flock -n`
+// at that moment would read the lock as busy and go elsewhere.
+//
+// Not /proc/locks. The wrapper locks through flock(1), whose pid is the
+// one recorded and has exited by the time anyone reads it; a kernel may
+// then leave the lock out of /proc/locks altogether (measured on the
+// desktop builder's sandbox, 2026-11-16: a held lock, an empty
+// /proc/locks). fdinfo is read through the holder's own fd, which stays
+// open for as long as the lock is held. Only processes whose /proc entries
+// this user can read are seen, which covers every wrapper.
+func (l Live) Held(path string) bool {
+	var want syscall.Stat_t
+	if err := syscall.Stat(path, &want); err != nil {
+		return false
+	}
+	// The fds are matched by their link text and fdinfo's ino: line, never
+	// by stat-ing the target: a stat follows the fd to its file, and an fd
+	// on a hung FUSE or NFS mount would block it, and the whole plan with
+	// it (burl-support, F2). The lock file's own path is resolved once.
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return false
+	}
+	if abs, err := filepath.Abs(resolved); err == nil {
+		resolved = abs
+	}
+	inoLine := fmt.Sprintf("ino:\t%d", want.Ino)
+	proc := l.Proc
+	if proc == "" {
+		proc = "/proc"
+	}
+	pids, _ := os.ReadDir(proc)
+	for _, p := range pids {
+		if p.Name()[0] < '0' || p.Name()[0] > '9' {
+			continue
+		}
+		fds, err := os.ReadDir(filepath.Join(proc, p.Name(), "fd"))
+		if err != nil {
+			continue
+		}
+		for _, fd := range fds {
+			if target, err := os.Readlink(filepath.Join(proc, p.Name(), "fd", fd.Name())); err != nil || target != resolved {
+				continue
+			}
+			info, err := os.ReadFile(filepath.Join(proc, p.Name(), "fdinfo", fd.Name()))
+			if err != nil {
+				continue
+			}
+			if !strings.Contains(string(info), inoLine+"\n") {
+				continue
+			}
+			for _, line := range strings.Split(string(info), "\n") {
+				if strings.HasPrefix(line, "lock:") && strings.Contains(line, "FLOCK") && !strings.Contains(line, "->") {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}

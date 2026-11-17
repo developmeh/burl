@@ -1,0 +1,30 @@
+# One mutant per routing rule (plan 1352, slice S1). Each line is: the
+# rule's marker, the file holding it, and a perl substitution applied to
+# the one line carrying `// rule:<marker>`. mutants.sh requires every
+# mutant to land (exactly that line changes), to compile, and to turn
+# `go test` or the parity harness red. "parity" after the expression
+# says the rule has a bash counterpart, so the harness itself must go red.
+#
+# `preference` reverses the sort every reader of the order shares, and is
+# killed by validation: the example then lists aws, which waits, before
+# the desktop, and its speeds disagree with the order, so it no longer
+# loads (burl-support, F1). That is the rule for a config whose order
+# nix would not follow. Routing order itself, the try builders before
+# the one that waits, is `tryfirst`, which leaves validation alone.
+preference	internal/config/config.go	s/out\[i\]\.Preference < out\[j\]\.Preference/out[i].Preference > out[j].Preference/
+tryfirst	internal/route/route.go	s/tried, waiter = remotes\[:len\(remotes\)-1\], &last/tried, waiter = nil, \&last/	parity
+strict	internal/config/config.go	s/len\(und\) > 0/len(und) > 99/
+speed	internal/config/config.go	s/remotes\[i-1\]\.Speed <= remotes\[i\]\.Speed/false/
+machines	internal/config/config.go	s/b\.MaxJobs, b\.Speed, feats/b.Speed, b.MaxJobs, feats/
+login	internal/route/route.go	s/if answer != "free" \{/if false {/	parity
+wol	internal/route/route.go	s/return wakeFirst/return passed/	parity
+noanswer	internal/route/route.go	s/age < int64/age > int64/	parity
+path	internal/route/route.go	s/; !ok \{/; ok == ok \&\& false {/	parity
+trylock	internal/route/route.go	s/== "wait" \{/== "never" {/	parity
+down	internal/route/route.go	s/case pr\.Answers\(w\):/case true:/	parity
+watch	internal/route/route.go	s/if b\.Gate != "login" \{/if true {/	parity
+hold	internal/route/route.go	s/b\.HoldSeconds, to\)/0, to)/
+features	internal/route/route.go	s/missing != "" \{/missing != "" \&\& false {/
+shape	internal/route/route.go	s/return nil, fmt\.Sprintf\(.*\) \/\/ rule:shape/_ = all; return argv, "" \/\/ rule:shape/	parity
+dashdash	internal/route/route.go	s/if a == "--" \{/if false \&\& a == "--" {/	parity
+reverse	internal/route/route.go	s/order\[i\] = l\.Slots - i/order[i] = i + 1/	parity
