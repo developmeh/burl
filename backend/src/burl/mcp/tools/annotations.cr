@@ -14,8 +14,17 @@
 # `burl_annotation_add`: an agent's answer in the margin, stored under
 # this process's writer name and not signed (plan 185 slice 5; REVIEW
 # 1097 item 2: *"Client + machine, unsigned"*). A reply is a later remark
-# on the same line, because replies are flat. No tool here removes or
-# resolves a remark: that is Paul's scope call, asked in slice 5's review.
+# on the same line, because replies are flat.
+#
+# `burl_annotation_remove`: an agent takes a remark out of the margin,
+# any remark, a person's included (Paul, 2026-11-16, REVIEW 1328 item 2:
+# *"An agent may remove any remark"*). A remark has no resolved state,
+# so this is how an agent closes the loop. It is the act burl's own
+# remove is, so it travels to every copy the same way.
+#
+# `burl_annotation_restore` undoes one (Paul, 2026-11-16, relayed by
+# burl-coordinator: *"Yes, add restore"*): the next act on the same
+# counter, as burl's undo is.
 module Burl
   module MCP
     class Tools
@@ -24,8 +33,10 @@ module Burl
       # complexity limit of 30 arms.
       private def dispatch_annotations(name : String, arguments : JSON::Any) : String?
         case name
-        when "burl_annotation_list" then annotation_list(arguments)
-        when "burl_annotation_add"  then annotation_add(arguments)
+        when "burl_annotation_list"    then annotation_list(arguments)
+        when "burl_annotation_add"     then annotation_add(arguments)
+        when "burl_annotation_remove"  then annotation_act(arguments, removed: true)
+        when "burl_annotation_restore" then annotation_act(arguments, removed: false)
         end
       end
 
@@ -39,24 +50,34 @@ module Burl
         rescue ex : Annotations::Error
           raise ToolFailure.new("#{ex.message}. Nothing was written.")
         end
+        # An agent is not told about its own reply as a new remark.
+        mark_seen!([{row.stable_id, SeenMarks::REMARK}])
         JSON.build { |json| write_annotation(json, row, AnnotationLocator.new(@notes)) }
       end
 
-      # Who this process's remarks are written as: the writer burl-mcp set
-      # at startup ("burl-mcp on <host>", or `--as`), the same name its
-      # body writes record. A handle with no writer still writes as an
-      # agent, never as this machine's person.
-      private def agent_author : String
-        (@notes.writer || Attribution.agent(nil)).author
+      # Remove (`removed` true) or restore one remark. There is no author
+      # check, by Paul's ruling. A remark already in the state asked for
+      # is answered unchanged and nothing is written (`Annotations#act`).
+      # The archived refusal ran before dispatch, by the remark's note
+      # (`archived_target`); the one in `#act` is the backstop.
+      private def annotation_act(args : JSON::Any, removed : Bool) : String
+        stable_id = arg_s(args, "stable_id")
+        row = begin
+          removed ? @notes.remove_annotation(stable_id) : @notes.restore_annotation(stable_id)
+        rescue ex : Annotations::Error
+          raise ToolFailure.new("#{ex.message}. Nothing was written.")
+        end
+        JSON.build { |json| write_annotation(json, row, AnnotationLocator.new(@notes)) }
       end
 
       private def annotation_list(args : JSON::Any) : String
         note_id = arg_i64?(args, "id")
         include_retired = arg_b?(args, "include_retired")
         include_retired = true if include_retired.nil?
-        # ADR-0052's amendment: removing is a person's act, so a removed
-        # remark is left out unless asked -- the opposite default to
-        # `include_retired`, whose remarks the snapshot exists for.
+        # ADR-0052's amendment: removing is somebody's act of taking a
+        # remark back, so a removed remark is left out unless asked --
+        # the opposite default to `include_retired`, whose remarks the
+        # snapshot exists for.
         include_removed = arg_b?(args, "include_removed") || false
         offset = arg_i32?(args, "offset") || 0
         raise ToolFailure.new("offset must be 0 or greater, got #{offset}") if offset < 0
@@ -75,11 +96,15 @@ module Burl
         rows = rows.reject(&.retired?) unless include_retired
         rows = rows.reject(&.removed?) unless include_removed
         page = rows[offset, limit]? || [] of Annotations::Annotation
+        # SLICE MEMO: the remarks this page returned are seen by this
+        # session. This page only: a remark past `limit` stays new.
+        marked = mark_seen!(page.map { |row| {row.stable_id, SeenMarks::REMARK} })
 
         located = AnnotationLocator.new(@notes)
         JSON.build do |json|
           json.object do
             json.field "count", rows.size
+            json.field "marked_seen", marked
             json.field "offset", offset
             json.field "truncated", offset + page.size < rows.size
             json.field "include_retired", include_retired
@@ -93,8 +118,8 @@ module Burl
               json.array { page.each { |row| write_annotation(json, row, located) } }
             end
             json.field "note", "A person writes these in burl, from the gutter. Answer one with " \
-                               "burl_annotation_add on the same line_stable_id; nothing here " \
-                               "removes one."
+                               "burl_annotation_add on the same line_stable_id. " \
+                               "burl_annotation_remove takes one out on every copy."
           end
         end
       end
@@ -130,8 +155,8 @@ module Burl
           json.field "author", row.author
           json.field "at", row.at
           json.field "retired_at", row.retired_at
-          # ADR-0052's amendment: removed by a person, on this copy or
-          # one it drained. Always present, so a caller asking with
+          # ADR-0052's amendment: removed by a person or an agent, on
+          # this copy or one it drained. Always present, so a caller asking with
           # include_removed can tell the two kinds of row apart.
           json.field "removed", row.removed?
           json.field "removed_seq", row.removed_seq

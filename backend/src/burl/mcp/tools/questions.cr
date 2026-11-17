@@ -81,11 +81,20 @@ module Burl
         # A question is markdown grammar: in any other format the same
         # characters mean something else (a todo.txt line, plain text),
         # so nothing is read as one.
-        questions = note.format == "markdown" ? BurlMd.questions(note.body) : [] of BurlMd::Question
-        ids = questions.empty? ? [] of String : @notes.blocks.of(note_id).map(&.stable_id)
+        #
+        # The questions and their heading ids come from one read of the
+        # lines, so a write between two reads cannot file an answer's
+        # seen mark under another line (burl-support, F3).
+        blocks = note.format == "markdown" ? @notes.blocks.of(note_id) : [] of Blocks::Block
+        questions = blocks.empty? ? [] of BurlMd::Question : BurlMd.questions(Blocks.join(blocks.map(&.text)))
+        ids = blocks.map(&.stable_id)
+        # SLICE MEMO: every answer returned is seen by this session, under
+        # a digest of its text, so a changed answer is new again.
+        marked = mark_seen!(answer_marks(questions, ids))
         JSON.build do |json|
           json.object do
             json.field "note_id", note_id
+            json.field "marked_seen", marked
             json.field "title", note.title
             json.field "format", note.format
             json.field "count", questions.size

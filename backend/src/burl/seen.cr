@@ -2,6 +2,7 @@ require "./device_id"
 require "./file_settings"
 require "./merkle"
 require "./notes"
+require "./seen_marks"
 require "./write_transaction"
 
 module Burl
@@ -86,8 +87,13 @@ module Burl
       end
     end
 
+    # Refuses a reader key for `device`. `note_seen` also holds agent
+    # sessions' marks (`SeenMarks`), and every query here reads it by
+    # `device` alone, so a `Seen` keyed by a reader would read those
+    # marks as this machine's looks.
     def initialize(@db : DB::Database, @notes : Notes, @device : String = DeviceId.current,
                    *, @memo : Memo? = nil)
+      raise ArgumentError.new("#{@device.inspect} is a reader key, not a device id") if SeenMarks.reader?(@device)
     end
 
     def enabled? : Bool

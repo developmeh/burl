@@ -139,18 +139,30 @@ describe "burl_annotation_list" do
   # the family is a read and one add (plan 185 slice 5). Nothing edits or
   # removes a remark over the MCP until Paul rules it in, and the read
   # writes nothing.
-  it "is a read and an add, and only the add mutates" do
+  it "is a read, an add, a remove and a restore, and only the read does not mutate" do
     names = Burl::MCP::Tools::DEFINITIONS.map(&.name)
-    names.select(&.includes?("annotation")).sort.should eq(["burl_annotation_add", "burl_annotation_list"])
+    names.select(&.includes?("annotation")).sort.should eq([
+      "burl_annotation_add", "burl_annotation_list", "burl_annotation_remove", "burl_annotation_restore",
+    ])
     Burl::MCP::Tools::MUTATING.includes?("burl_annotation_list").should be_false
-    Burl::MCP::Tools::MUTATING.includes?("burl_annotation_add").should be_true
+    {"burl_annotation_add", "burl_annotation_remove", "burl_annotation_restore"}.each do |name|
+      Burl::MCP::Tools::MUTATING.includes?(name).should be_true
+    end
   end
 
-  it "writes nothing: the file's root is unchanged by a read" do
+  # SLICE MEMO: a list marks what it returned as seen, in `note_seen`,
+  # outside the merkle hash. So the root never moves, the first read
+  # writes only the marks, and a second read writes nothing at all.
+  it "leaves the file's root unchanged, and writes nothing once its remarks are seen" do
     with_margin do |db, notes, tools, note, _, ids|
       notes.annotate(note.id, ids[1], "x", AUTHOR)
       notes.blocks.delete(ids[1])
       root = db.merkle.root_hash
+      seen_rows = db.db.scalar("SELECT COUNT(*) FROM note_seen").as(Int64)
+      call_json(tools, "burl_annotation_list", "{}")["marked_seen"].as_bool.should be_true
+      db.merkle.root_hash.should eq(root)
+      db.db.scalar("SELECT COUNT(*) FROM note_seen").as(Int64).should eq(seen_rows + 1)
+
       changes = db.db.scalar("SELECT total_changes()").as(Int64)
       call_json(tools, "burl_annotation_list", "{}")
       db.merkle.root_hash.should eq(root)
@@ -365,6 +377,318 @@ describe "burl_annotation_add" do
         ex.message.not_nil!.should contain("annmcp_future_table")
         ex.message.not_nil!.should_not contain("Call the same tool again")
         remark_rows(db).should eq(0)
+      ensure
+        db.close
+      end
+    end
+  end
+end
+
+# REVIEW 1328 item 2 (Paul, 2026-11-16): *"An agent may remove any
+# remark"*. SLICE REMOVE's AC 1-3 and 5.
+private PERSON_ID = "0123456789abcdef0123456789abcdef"
+
+private def remove_args(stable_id : String) : String
+  {"stable_id" => stable_id}.to_json
+end
+
+private def removed_state(db : Burl::Database, stable_id : String) : {Bool, Int64}
+  db.db.query_one("SELECT removed, removed_seq FROM annotations WHERE stable_id = ?",
+    stable_id, as: {Bool, Int64})
+end
+
+describe "burl_annotation_remove" do
+  it "removes a person's remark, and the list leaves it out unless asked (AC 1)" do
+    with_agent_margin do |db, notes, tools, note, _, ids|
+      paul = notes.annotate(note.id, ids[1], "paul's remark", PERSON_ID)
+      kept = notes.annotate(note.id, ids[3], "kept", PERSON_ID)
+      hash = db.merkle.hash_of(note.id)
+
+      answer = call_json(tools, "burl_annotation_remove", remove_args(paul.stable_id))
+      {answer["stable_id"].as_s, answer["removed"].as_bool, answer["removed_seq"].as_i}
+        .should eq({paul.stable_id, true, 1})
+      answer["author"].as_s.should eq(PERSON_ID)
+
+      call_json(tools, "burl_annotation_list", %({"id":#{note.id}}))["annotations"].as_a
+        .map(&.["stable_id"].as_s).should eq([kept.stable_id])
+      asked = call_json(tools, "burl_annotation_list", %({"id":#{note.id},"include_removed":true}))
+      asked["annotations"].as_a.find! { |r| r["stable_id"].as_s == paul.stable_id }["removed"]
+        .as_bool.should be_true
+      db.merkle.hash_of(note.id).should_not eq(hash)
+      db.unflushed?.should be_false
+    end
+  end
+
+  it "removes an agent's remark too: there is no author check" do
+    with_agent_margin("someone-else") do |_, notes, tools, note, _, ids|
+      theirs = notes.annotate(note.id, ids[1], "another agent's", "burl-mcp on elsewhere")
+      call_json(tools, "burl_annotation_remove", remove_args(theirs.stable_id))["removed"]
+        .as_bool.should be_true
+    end
+  end
+
+  # AC 2: the count stays odd, and the file is not touched at all.
+  it "answers a remark already removed unchanged, and does not count again" do
+    with_agent_margin do |db, notes, tools, note, _, ids|
+      paul = notes.annotate(note.id, ids[1], "x", PERSON_ID)
+      call_json(tools, "burl_annotation_remove", remove_args(paul.stable_id))
+      hash = db.merkle.hash_of(note.id)
+
+      again = call_json(tools, "burl_annotation_remove", remove_args(paul.stable_id))
+      {again["removed"].as_bool, again["removed_seq"].as_i}.should eq({true, 1})
+      removed_state(db, paul.stable_id).should eq({true, 1_i64})
+      db.merkle.hash_of(note.id).should eq(hash)
+    end
+  end
+
+  it "removes a retired orphan, which stays retired" do
+    with_agent_margin do |db, notes, tools, note, _, ids|
+      orphan = notes.annotate(note.id, ids[1], "orphan", PERSON_ID)
+      notes.blocks.delete(ids[1])
+      answer = call_json(tools, "burl_annotation_remove", remove_args(orphan.stable_id))
+      answer["removed"].as_bool.should be_true
+      answer["retired_at"].as_s?.should_not be_nil
+      removed_state(db, orphan.stable_id).should eq({true, 1_i64})
+    end
+  end
+
+  # AC 3, each refusal measured with nothing written.
+  describe "refusals, each leaving nothing written" do
+    it "refuses an unknown remark id" do
+      with_agent_margin do |db, notes, tools, note, _, ids|
+        notes.annotate(note.id, ids[1], "x", PERSON_ID)
+        refuses_without_writing(db, note.id, /no annotation nope.*Nothing was written/) do
+          tools.call("burl_annotation_remove", JSON.parse(remove_args("nope")))
+        end
+      end
+    end
+
+    # Refused before dispatch by the remark's note, with the same message
+    # every write gets for an archived note.
+    it "refuses a remark on an archived note" do
+      with_agent_margin do |db, notes, tools, note, _, ids|
+        paul = notes.annotate(note.id, ids[1], "x", PERSON_ID)
+        Burl::Archive.archive!(notes, note.id)
+        refuses_without_writing(db, note.id, /is archived.*nothing was written/) do
+          tools.call("burl_annotation_remove", JSON.parse(remove_args(paul.stable_id)))
+        end
+        removed_state(db, paul.stable_id).should eq({false, 0_i64})
+      end
+    end
+
+    it "refuses a file another writer holds, with the retry advice" do
+      with_agent_margin do |db, notes, tools, note, _, ids|
+        paul = notes.annotate(note.id, ids[1], "x", PERSON_ID)
+        db.save
+        other = Burl::Database.open(db.path)
+        begin
+          other.db.exec "BEGIN IMMEDIATE"
+          refuses_without_writing(db, note.id, /Nothing changed\. Call the same tool again/) do
+            tools.call("burl_annotation_remove", JSON.parse(remove_args(paul.stable_id)))
+          end
+          other.db.exec "ROLLBACK"
+        ensure
+          other.close
+        end
+        removed_state(db, paul.stable_id).should eq({false, 0_i64})
+      end
+    end
+  end
+
+  it "refuses a file holding schema this build does not know, without retry advice" do
+    with_scratch_path do |path|
+      seed = Burl::Database.create(path)
+      seed_notes = Burl::Notes.new(seed.db)
+      note = seed_notes.create(nil, "Plan", body: "a line")
+      paul = seed_notes.annotate(note.id, seed_notes.blocks.of(note.id)[0].stable_id, "x", PERSON_ID)
+      seed.close
+      raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+      raw.exec "CREATE TABLE annremove_future_table (id INTEGER PRIMARY KEY)"
+      raw.close
+
+      db = Burl::Database.open(path)
+      begin
+        tools = Burl::MCP::Tools.new(Burl::Notes.new(db.db, writer: Burl::Attribution.agent(nil)), db)
+        ex = expect_raises(Exception) do
+          tools.call("burl_annotation_remove", JSON.parse(remove_args(paul.stable_id)))
+        end
+        ex.message.not_nil!.should contain("annremove_future_table")
+        ex.message.not_nil!.should_not contain("Call the same tool again")
+        removed_state(db, paul.stable_id).should eq({false, 0_i64})
+      ensure
+        db.close
+      end
+    end
+  end
+
+  # AC 5, offline: an agent removes on a fork while Paul replies at home
+  # on the same line. After the drain both have landed, and the removal
+  # took only its own remark.
+  it "lands a fork's removal and a home reply on the same line, each on both copies" do
+    with_test_db do |home|
+      with_scratch_path do |copy_path|
+        home_notes = Burl::Notes.new(home.db)
+        note = home_notes.create(nil, "Alpha", body: "one\ntwo")
+        line = home_notes.blocks.of(note.id)[0].stable_id
+        asked = home_notes.annotate(note.id, line, "paul asks", PERSON_ID, "2026-11-16T10:00:00.000Z")
+        home.save
+        home.publish_copy_to(copy_path)
+
+        copy = Burl::Database.open(copy_path)
+        begin
+          tools = Burl::MCP::Tools.new(Burl::Notes.new(copy.db, writer: Burl::Attribution.agent(nil)), copy)
+          call_json(tools, "burl_annotation_remove", remove_args(asked.stable_id))
+        ensure
+          copy.save
+          copy.close
+        end
+        home_notes.annotate(note.id, line, "paul again", PERSON_ID, "2026-11-16T10:10:00.000Z")
+        home.save
+
+        home.import_from!(copy_path).conflict_count.should eq(0)
+        home_notes.annotations(note.id).map(&.text).should eq(["paul again"])
+        removed_state(home, asked.stable_id).should eq({true, 1_i64})
+
+        home.save
+        copy = Burl::Database.open(copy_path)
+        begin
+          copy.import_from!(home.path).conflict_count.should eq(0)
+          Burl::Notes.new(copy.db).annotations(note.id).map(&.text).should eq(["paul again"])
+        ensure
+          copy.close
+        end
+      end
+    end
+  end
+
+  # AC 5's second half: removed by an agent on a fork, restored by Paul at
+  # home after the drain. The higher removed_seq wins on both copies.
+  it "follows removed_seq when one copy removes and another restores" do
+    with_test_db do |home|
+      with_scratch_path do |copy_path|
+        home_notes = Burl::Notes.new(home.db)
+        note = home_notes.create(nil, "Alpha", body: "one")
+        asked = home_notes.annotate(note.id, home_notes.blocks.of(note.id)[0].stable_id, "keep me", PERSON_ID)
+        home.save
+        home.publish_copy_to(copy_path)
+
+        copy = Burl::Database.open(copy_path)
+        begin
+          tools = Burl::MCP::Tools.new(Burl::Notes.new(copy.db, writer: Burl::Attribution.agent(nil)), copy)
+          call_json(tools, "burl_annotation_remove", remove_args(asked.stable_id))
+        ensure
+          copy.save
+          copy.close
+        end
+        home.import_from!(copy_path).conflict_count.should eq(0)
+        removed_state(home, asked.stable_id).should eq({true, 1_i64})
+        home_notes.restore_annotation(asked.stable_id)
+        home.save
+
+        copy = Burl::Database.open(copy_path)
+        begin
+          copy.import_from!(home.path).conflict_count.should eq(0)
+          removed_state(copy, asked.stable_id).should eq({false, 2_i64})
+          Burl::Notes.new(copy.db).annotations(note.id).map(&.text).should eq(["keep me"])
+        ensure
+          copy.close
+        end
+      end
+    end
+  end
+end
+
+# Paul, 2026-11-16, relayed by burl-coordinator: *"Yes, add restore"*.
+# The undo of burl_annotation_remove, with the same refusals.
+describe "burl_annotation_restore" do
+  it "brings a removed remark back as the next act, and the list shows it again" do
+    with_agent_margin do |db, notes, tools, note, _, ids|
+      paul = notes.annotate(note.id, ids[1], "paul's remark", PERSON_ID)
+      call_json(tools, "burl_annotation_remove", remove_args(paul.stable_id))
+      hash = db.merkle.hash_of(note.id)
+
+      back = call_json(tools, "burl_annotation_restore", remove_args(paul.stable_id))
+      {back["removed"].as_bool, back["removed_seq"].as_i}.should eq({false, 2})
+      call_json(tools, "burl_annotation_list", %({"id":#{note.id}}))["annotations"].as_a
+        .map(&.["stable_id"].as_s).should eq([paul.stable_id])
+      db.merkle.hash_of(note.id).should_not eq(hash)
+      db.unflushed?.should be_false
+    end
+  end
+
+  it "answers a remark that is not removed unchanged, and does not count" do
+    with_agent_margin do |db, notes, tools, note, _, ids|
+      paul = notes.annotate(note.id, ids[1], "x", PERSON_ID)
+      hash = db.merkle.hash_of(note.id)
+      same = call_json(tools, "burl_annotation_restore", remove_args(paul.stable_id))
+      {same["removed"].as_bool, same["removed_seq"].as_i}.should eq({false, 0})
+      db.merkle.hash_of(note.id).should eq(hash)
+    end
+  end
+
+  describe "refusals, each leaving nothing written" do
+    it "refuses an unknown remark id" do
+      with_agent_margin do |db, notes, tools, note, _, ids|
+        notes.annotate(note.id, ids[1], "x", PERSON_ID)
+        refuses_without_writing(db, note.id, /no annotation nope.*Nothing was written/) do
+          tools.call("burl_annotation_restore", JSON.parse(remove_args("nope")))
+        end
+      end
+    end
+
+    it "refuses a removed remark on an archived note" do
+      with_agent_margin do |db, notes, tools, note, _, ids|
+        paul = notes.annotate(note.id, ids[1], "x", PERSON_ID)
+        notes.remove_annotation(paul.stable_id)
+        Burl::Archive.archive!(notes, note.id)
+        refuses_without_writing(db, note.id, /is archived.*nothing was written/) do
+          tools.call("burl_annotation_restore", JSON.parse(remove_args(paul.stable_id)))
+        end
+        removed_state(db, paul.stable_id).should eq({true, 1_i64})
+      end
+    end
+
+    it "refuses a file another writer holds, with the retry advice" do
+      with_agent_margin do |db, notes, tools, note, _, ids|
+        paul = notes.annotate(note.id, ids[1], "x", PERSON_ID)
+        notes.remove_annotation(paul.stable_id)
+        db.save
+        other = Burl::Database.open(db.path)
+        begin
+          other.db.exec "BEGIN IMMEDIATE"
+          refuses_without_writing(db, note.id, /Nothing changed\. Call the same tool again/) do
+            tools.call("burl_annotation_restore", JSON.parse(remove_args(paul.stable_id)))
+          end
+          other.db.exec "ROLLBACK"
+        ensure
+          other.close
+        end
+        removed_state(db, paul.stable_id).should eq({true, 1_i64})
+      end
+    end
+  end
+
+  it "refuses a file holding schema this build does not know, without retry advice" do
+    with_scratch_path do |path|
+      seed = Burl::Database.create(path)
+      seed_notes = Burl::Notes.new(seed.db)
+      note = seed_notes.create(nil, "Plan", body: "a line")
+      paul = seed_notes.annotate(note.id, seed_notes.blocks.of(note.id)[0].stable_id, "x", PERSON_ID)
+      seed_notes.remove_annotation(paul.stable_id)
+      seed.close
+      raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+      raw.exec "CREATE TABLE annrestore_future_table (id INTEGER PRIMARY KEY)"
+      raw.close
+
+      db = Burl::Database.open(path)
+      begin
+        tools = Burl::MCP::Tools.new(Burl::Notes.new(db.db, writer: Burl::Attribution.agent(nil)), db)
+        ex = expect_raises(Exception) do
+          tools.call("burl_annotation_restore", JSON.parse(remove_args(paul.stable_id)))
+        end
+        ex.message.not_nil!.should contain("annrestore_future_table")
+        ex.message.not_nil!.should_not contain("Call the same tool again")
+        removed_state(db, paul.stable_id).should eq({true, 1_i64})
       ensure
         db.close
       end

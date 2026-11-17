@@ -376,6 +376,10 @@ module Burl
         # Plan 185 slice 5: an agent's remark is a row in `annotations`
         # and a rehash of its note, so it owes the same save.
         "burl_annotation_add",
+        # REVIEW 1328 item 2: a removal is the remark's next
+        # `removed_seq` and a rehash of its note, so the same save. A
+        # restore is the next act on the same counter.
+        "burl_annotation_remove", "burl_annotation_restore",
       }
 
       # A refused write, said in a way the model can act on (ticket
@@ -516,6 +520,15 @@ module Burl
              "burl_task_delete", "burl_task_move", "burl_question_ask", "burl_question_stale",
              "burl_table_set_cell", "burl_table_add_row", "burl_board_move"
           arg_i64?(args, "note_id")
+        when "burl_annotation_remove", "burl_annotation_restore"
+          # Names a remark, not a note. Its note is read off the rows, as
+          # `#refuse_if_archived` reads the flag, adding no `Notes` read.
+          # An unknown remark gives nil, and the handler refuses it.
+          arg_s?(args, "stable_id").try do |sid|
+            @db.db.query_one?("SELECT n.id FROM annotations a JOIN notes n " \
+                              "ON n.stable_id = a.note_stable_id WHERE a.stable_id = :sid",
+              sid, as: Int64)
+          end
         when "burl_note_archive"
           # **The one write an archived note's rule does not apply to**,
           # and the exception is stated here rather than by omission.
@@ -1110,7 +1123,18 @@ module Burl
                        "changed the note since your first page, and a write with hash as " \
                        "base merges with their change rather than undoing it. A read whose " \
                        "version can no longer be read is refused and you must start again " \
-                       "without after.",
+                       "without after. " \
+                       "MEMO: a first page (no after) may carry memo {remarks, new_remarks, " \
+                       "open_questions, new_answers}, so you can decide whether to read the " \
+                       "margin or the answers. remarks counts what burl_annotation_list " \
+                       "returns for this note by default; new_remarks is how many of them " \
+                       "this session has not been shown by burl_annotation_list, which marks " \
+                       "the remarks it returns as seen. open_questions counts unanswered " \
+                       "questions; new_answers counts answered ones whose answer this " \
+                       "session has not read through burl_question_answers, which marks them " \
+                       "seen, and a changed answer is new again. A question closed as stale " \
+                       "is neither open nor a new answer. memo is left out when all four " \
+                       "are 0.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
@@ -1995,17 +2019,22 @@ module Burl
                        "line_text and heading are null rather than omitted -- line_snapshot is " \
                        "then all there is. Retired remarks are listed last and included unless " \
                        "include_retired is false; retired_count is always the full total. " \
-                       "A remark a person REMOVED (on this copy or one it drained) is a " \
+                       "A remark somebody REMOVED (on this copy or one it drained) is a " \
                        "different thing: it is left OUT unless include_removed is true, and " \
                        "then comes back with removed true and removed_at; removed_count is " \
                        "always the full total. The two defaults are opposite on purpose: " \
                        "include_retired defaults to TRUE (retiring is the system's act when a " \
                        "line goes, and line_snapshot exists for it), include_removed to FALSE " \
-                       "(removing is a person's act of taking the remark back). " \
+                       "(removing is somebody's act of taking the remark back). " \
                        "An author of exactly 32 hex characters is a person (their device id); " \
                        "any other author is an agent, written through burl_annotation_add. " \
-                       "To answer a remark, call burl_annotation_add with its line_stable_id. " \
-                       "No tool here removes a remark.",
+                       "To answer a remark, call burl_annotation_add with its line_stable_id; " \
+                       "to take one out, call burl_annotation_remove with its stable_id. " \
+                       "Listing marks the remarks returned (this page only) as seen by this " \
+                       "session, which clears them from burl_note_read's memo.new_remarks. " \
+                       "marked_seen is false when the marks could not be written (a file " \
+                       "another writer holds, or one a newer burl wrote); the list itself " \
+                       "is unaffected.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
@@ -2035,8 +2064,8 @@ module Burl
                        "remark, in burl_annotation_list's row shape. Refused, with nothing " \
                        "written: empty text, an unknown note, an ARCHIVED note, a line that is " \
                        "not in that note (another note's, or one since deleted), and a file " \
-                       "another writer is holding or that a newer burl wrote. A person's remark " \
-                       "cannot be edited or removed from here.",
+                       "another writer is holding or that a newer burl wrote. No remark can be " \
+                       "edited from here; burl_annotation_remove takes one out.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
@@ -2044,6 +2073,52 @@ module Burl
                "line_stable_id":{"type":"string","description":"The line to write against: a remark's line_stable_id, or an id from burl_note_read's blocks"},
                "text":{"type":"string","description":"The remark; any length, newlines allowed, not blank"}},
              "required":["id","line_stable_id","text"]}
+            JSON
+        ),
+        # REVIEW 1328 item 2: any remark, with no author check. The
+        # warning leads the description because the removal reaches
+        # every copy, a person's words included.
+        Definition.new(
+          name: "burl_annotation_remove",
+          title: "Remove a remark from the margin, on every copy",
+          description: "Remove one remark (annotation), named by its stable_id from " \
+                       "burl_annotation_list. It removes ANY remark, a person's included, and " \
+                       "the removal reaches every copy of this notebook: it travels inside the " \
+                       "file, as a removal made in burl does. Use it to clear a remark you have " \
+                       "answered or acted on. A remark has no resolved state, so removing it is " \
+                       "how it is closed. The remark is not erased: burl_annotation_list returns " \
+                       "it with removed true when include_removed is passed, and " \
+                       "burl_annotation_restore brings it back. Removing a remark " \
+                       "that is already removed answers with it unchanged and writes nothing. " \
+                       "The answer is the remark, in burl_annotation_list's row shape. Refused, " \
+                       "with nothing written: an unknown stable_id, a remark on an ARCHIVED " \
+                       "note, and a file another writer is holding or that a newer burl wrote.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "stable_id":{"type":"string","description":"The remark's stable_id, from burl_annotation_list"}},
+             "required":["stable_id"]}
+            JSON
+        ),
+        # Paul, 2026-11-16 (relayed by burl-coordinator): "Yes, add
+        # restore". The undo of the tool above, on any removed remark.
+        Definition.new(
+          name: "burl_annotation_restore",
+          title: "Bring a removed remark back, on every copy",
+          description: "Restore one removed remark (annotation), named by its stable_id: from " \
+                       "burl_annotation_remove's answer, or from burl_annotation_list with " \
+                       "include_removed true. It restores ANY removed remark, whoever removed " \
+                       "it, and the restore reaches every copy of this notebook as an undo in " \
+                       "burl does. Restoring a remark that is not removed answers with it " \
+                       "unchanged and writes nothing. The answer is the remark, in " \
+                       "burl_annotation_list's row shape. Refused, with nothing written: an " \
+                       "unknown stable_id, a remark on an ARCHIVED note, and a file another " \
+                       "writer is holding or that a newer burl wrote.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "stable_id":{"type":"string","description":"The removed remark's stable_id"}},
+             "required":["stable_id"]}
             JSON
         ),
         Definition.new(
@@ -2274,7 +2349,11 @@ module Burl
                        "question, or one starting 'Other: '), and label is the text before " \
                        "the answer ('' or 'Other: '). stable_id names the question's " \
                        "heading line as burl_question_ask's ask does. A note in another " \
-                       "format has no questions.",
+                       "format has no questions. Reading marks every answered question's " \
+                       "current answer as seen by this session, which clears it from " \
+                       "burl_note_read's memo.new_answers. marked_seen is false when the " \
+                       "marks could not be written (a file another writer holds, or one a " \
+                       "newer burl wrote); the answer itself is unaffected.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{"note_id":{"type":"integer","description":"Note whose questions to read"}},
