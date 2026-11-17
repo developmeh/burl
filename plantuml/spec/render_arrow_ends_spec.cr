@@ -48,16 +48,24 @@ module ArrowEndsSpec
       when "polygon" then "polygon #{a["points"].split(',').map { |v| r(v) }.join(',')}#{w}#{fill}"
       when "ellipse" then "ellipse cx=#{r(a["cx"])} cy=#{r(a["cy"])} rx=#{r(a["rx"])} ry=#{r(a["ry"])}#{w}#{fill}"
       when "path"    then "path #{a["d"].gsub(/-?\d+\.\d+/) { |v| r(v) }}#{dash}#{w}"
-      else                "text x=#{r(a["x"])} y=#{r(a["y"])} #{m[3]?}"
+      else                "text x=#{r(a["x"])} y=#{r(a["y"])} #{m[3]?.try { |s| decode(s) }}"
       end
     end
     out
   end
 
+  # A text's numeric character references read as their characters, on
+  # both sides: the shard writes a banner's spaces as `&#160;`, 1.2026.10
+  # writes U+00A0 itself (08 T195's `/` warning), and older transcripts
+  # hold the reference (08 T52, T55). Each spelling is the same text.
+  def self.decode(s : String) : String
+    s.gsub(/&#(\d+);/) { |_, d| d[1].to_i.chr.to_s }
+  end
+
   def self.transcript_line(line : String) : String?
     return nil if line.starts_with?("SVG ") || line.starts_with?("-- ")
     if t = line.match(/\Atext x=(\S+) y=(\S+) len=\S* fs=\d+ "(.*)"\z/)
-      return "text x=#{t[1]} y=#{t[2]} #{t[3]}"
+      return "text x=#{t[1]} y=#{t[2]} #{decode(t[3])}"
     end
     line.gsub(/(fill|s)=(#\w+|none)/) { "#{$1}=#{colour($2)}" }
   end

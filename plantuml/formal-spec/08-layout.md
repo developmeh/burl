@@ -1738,6 +1738,49 @@ found wrong). A member over two columns that is pushed moves both of
 its columns by the same amount (T193). A `&` member after a `/` row
 lines up on half the row's height, as after one note (T195).
 
+*1.2026.10* (measured 2026-11-17 on `a00eddaf`, plan 1354 M4,
+burl-pumlm4; upstream 2c679666, read at `a00eddaf`). The paragraph above
+holds for 1.2026.8; 1.2026.10 differs in three ways.
+
+- A `&` note whose participant and position (`over` one, `over`
+  several, `left of`, `right of`) an earlier note in the same run already
+  took is stacked below everything before it in the run, and the next
+  `&` member still lines up on the run's contact line. Only a note
+  passes the run's footprints on, so a message between two such notes
+  forgets them, and the second note overlaps the first as before. A
+  `note across` opening a run counts as `over` several from the first
+  column, so `note across` / `& note over A, C` stacks when A is the
+  first column (`TileBuilder` gives it the first living space).
+- In a top-level run, a note is pushed like a message
+  (`PlayingSpace.ensureDisjoint`). Each member is anchored at one
+  participant: a message at its sender, a note at its first participant,
+  a `/` row at its first note's. The member anchored further left stays,
+  and the other's left edge is pushed to its right edge. That right edge
+  is read live for a note on one participant. For a message, a note over
+  several or a `/` row it is a `RealMax`, read once, where the push
+  falls in the solver's first pass, and kept even when a later push
+  moves the column it was read from. A message's left end is fixed by
+  column order. A pushed note over several moves both its columns by half
+  (`RealMiddle2`) and also pushes its first participant's head. A
+  pushed `/` row pushes each of its notes. A run inside a group is not
+  pushed. Where the push moves the note's own column the jar loops, and
+  the shard refuses it (M9).
+- A `/` note over, left of or right of one participant adds the warning
+  "The leading '/' note-merge syntax is deprecated; use '&' to place
+  notes on the same row instead.", merged or not, once however many there
+  are, in source order among the other command warnings. A `/` note over
+  several participants is read by another command and does not warn.
+
+Of R1's 294 pop25013 sources with a `&` or `/` note that moved, 260 are
+EQ against 1.2026.10 and 34 (38 pages) are refused by M9, where the jar
+loops; no other pop25013 or desc-regression verdict moved.
+The fixtures are `spec/fixtures/render/oracle/amp-*`. Transcripts
+re-recorded from 1.2026.10, plan 1354 M4, rewritten in place: T183's m1,
+T186's s3, s3r, h02 and h09, and T195's a01, a05, a04, a06 and a11, each
+for the `/` warning's banner. T193's five were re-run and are unchanged.
+`render_spec.cr`'s T199 row for a merged note was re-run. No feature
+scenario changed.
+
 A group written `& alt ...` joins it too, at the top of the member
 before it, and of two members the one further right is pushed clear of
 the other (1.2026.8 only, T80).
@@ -15913,6 +15956,8 @@ $ java -jar plantuml-1.2026.8.jar -tsvg (page 2 of) p17.puml   # 1.2026.8 / 1498
 
 Probes r1, r2, m1, c1-c4, b1-b3, a divider, and burl-support's r02 and r03 on the 1.2026.8 jar (`149874a`), 2026-11-06 (lane-puml-destroyref), each `participant A` / `participant B` and the body shown, all exit 0. They reduce pop25013's `af4e67b4/u8f/src/f466.puml`, where a `destroy` between two `ref`s drew a cross the jar does not. The fault needs neither the `newpage` that source has nor the second ref.
 
+Re-recorded from 1.2026.10, plan 1354 M4 (2026-11-17): m1 was re-run on the 1.2026.10 jar (`a00eddaf`) and its transcript below rewritten in place. Its `/` note is over one participant, so 1.2026.10 draws its deprecation warning (upstream 2c679666) in a banner above the diagram, and the cross is still not drawn. The other probes have no `/` note and are as recorded from 1.2026.8.
+
 1.2026.8 draws a destroy's cross from the bar history (`LiveBoxes.drawDestroys`), at a step whose message `isNextEventADestroy` (`LiveBoxes.java:212-234`). That walk starts after the message, steps over every `Note` and every `LifeEvent`, and returns false at the first other event. A `destroy` after a ref or a gap is still attached to the message, because `SequenceDiagram.activate` (`SequenceDiagram.java:378-405`) moves its anchor only at a message, a divider or a group `end`. So nothing draws the cross: `LifeEventTile` draws one only for a destroy with no message (`LifeEventTile.java:124-126`).
 
 - `A -> B : x` / `ref over B` / `destroy B` (r1) and the same with `ref over A` (r2): no cross. B's lifeline stops at 132.824, the destroy line's place.
@@ -15961,7 +16006,7 @@ text x=74.164 y=119.602 len= fs=12 "r"
 ```
 
 ```
-$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < m1.puml   # 1.2026.8 / 149874a, run directly, exit 0
+$ java -jar plantuml-1.2026.10.jar -tsvg -pipe < m1.puml   # 1.2026.10 / a00eddaf, through heavyslot, exit 0; re-recorded from 1.2026.10, plan 1354 M4 (2026-11-17)
 @startuml
 !pragma teoz true
 participant A
@@ -15972,28 +16017,30 @@ note over A : a
 destroy B
 @enduml
 --- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
-SVG 98 x 176
+SVG 608 x 198
+rect x=8 y=8 w=587.969 h=16.641
+text x=15 y=18.641 len=577.969 fs=10 "The leading '/' note-merge syntax is deprecated; use '&amp;' to place notes on the same row instead."
 -- A
-line 29.146,44.068 -> 29.146,131.48 dashed w=0.5
+line 29.146,65.709 -> 29.146,153.121 dashed w=0.5
 -- B
-line 67.791,44.068 -> 67.791,121.48 dashed w=0.5
-rect x=17.674 y=10 w=22.946 h=33.068
-text x=24.674 y=31.966 len= fs=14 "A"
-rect x=56.241 y=10 w=23.1 h=33.068
-text x=63.241 y=31.966 len= fs=14 "B"
-rect x=17.674 y=131.48 w=22.946 h=33.068
-text x=24.674 y=153.446 len= fs=14 "A"
-rect x=56.241 y=131.48 w=23.1 h=33.068
-text x=63.241 y=153.446 len= fs=14 "B"
-polygon 55.791,71.774,65.791,75.774,55.791,79.774,59.791,75.774 fill=#181818
-line 29.146,75.774 -> 61.791,75.774
-text x=36.146 y=69.965 len= fs=13 "x"
-path M15,88.774 L15,115.774 L43,115.774 L43,98.774 L33,88.774 L15,88.774 w=0.5
-path M33,88.774 L33,98.774 L43,98.774 L33,88.774 w=0.5
-text x=21 y=107.671 len= fs=13 "a"
-path M53.293,88.774 L53.293,115.774 L81.293,115.774 L81.293,98.774 L71.293,88.774 L53.293,88.774 w=0.5
-path M71.293,88.774 L71.293,98.774 L81.293,98.774 L71.293,88.774 w=0.5
-text x=59.293 y=107.671 len= fs=13 "b"
+line 67.791,65.709 -> 67.791,143.121 dashed w=0.5
+rect x=17.674 y=31.641 w=22.946 h=33.068
+text x=24.674 y=53.607 len= fs=14 "A"
+rect x=56.241 y=31.641 w=23.1 h=33.068
+text x=63.241 y=53.607 len= fs=14 "B"
+rect x=17.674 y=153.121 w=22.946 h=33.068
+text x=24.674 y=175.087 len= fs=14 "A"
+rect x=56.241 y=153.121 w=23.1 h=33.068
+text x=63.241 y=175.087 len= fs=14 "B"
+polygon 55.791,93.415,65.791,97.415,55.791,101.415,59.791,97.415 fill=#181818
+line 29.146,97.415 -> 61.791,97.415
+text x=36.146 y=91.606 len= fs=13 "x"
+path M15,110.415 L15,137.415 L43,137.415 L43,120.415 L33,110.415 L15,110.415 w=0.5
+path M33,110.415 L33,120.415 L43,120.415 L33,110.415 w=0.5
+text x=21 y=129.312 len= fs=13 "a"
+path M53.293,110.415 L53.293,137.415 L81.293,137.415 L81.293,120.415 L71.293,110.415 L53.293,110.415 w=0.5
+path M71.293,110.415 L71.293,120.415 L81.293,120.415 L71.293,110.415 w=0.5
+text x=59.293 y=129.312 len= fs=13 "b"
 ```
 
 ```
@@ -17676,6 +17723,8 @@ text x=38.473 y=146.377 len= fs=13 "z"
 
 A10's *command past a gap or a ref*, measured 2026-11-06 by lane-puml-lifecmd on the 1.2026.8 jar (`149874a`, sha256 `5e1ecfa8...c462`), with `-tsvg -pipe` through `~/.claude/burl-heavyslot.sh` and the oracle's font set. The probes cover an `activate` after `|||` (g01), after `||45||` (g02), of the sender (g06), and twice (g07). They cover a `deactivate` of a bar open across the message after `|||` (g03) and after `||45||` (g04), and of the bar the message opened (g05, drawn the same before this rule). A note after the gap is n01. An `activate` after a ref over its participant is r01, and after a ref over the other one r02. A `deactivate` after a ref is r03 and r04. A `/` note row between the gap and an `activate` changes nothing (s3, with a ref in place of the gap s3r): the look-ahead has already stopped at the gap. A note right of B between the gap and an `activate B` is na1: the note clears the bar that activate opens, by A12a (T187), and the bar starts under the note. Every bar starts or ends at the top of the command's own tile, which is the bottom of the gap or the ref, or of the note in n01 and na1. The same probes without the pragma, in file mode, draw the same bars, and with `...` or `... text ...` in the gap's place each one is an error ("Error line 4"; 04 T30).
 
+Re-recorded from 1.2026.10, plan 1354 M4 (2026-11-17): s3, s3r, h02 and h09 were re-run on the 1.2026.10 jar (`a00eddaf`) and their transcripts below rewritten in place. Each has a `/` note over one participant, so 1.2026.10 draws its deprecation warning (upstream 2c679666) in a banner above the diagram. The others have no `/` note and are as recorded from 1.2026.8.
+
 ```
 $ java -jar plantuml-1.2026.8.jar -tsvg -pipe < g01.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
 @startuml
@@ -18134,7 +18183,7 @@ text x=28.473 y=150.721 len= fs=13 "n"
 ```
 
 ```
-$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < s3.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+$ java -jar plantuml-1.2026.10.jar -tsvg -pipe < s3.puml   # 1.2026.10 / a00eddaf, through heavyslot, exit 0; re-recorded from 1.2026.10, plan 1354 M4 (2026-11-17)
 @startuml
 !pragma teoz true
 A -> B : m
@@ -18146,37 +18195,39 @@ B -> A : r
 deactivate B
 @enduml
 --- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
-SVG 97 x 233
+SVG 608 x 254
+rect x=8 y=8 w=587.969 h=16.641
+text x=15 y=18.641 len=577.969 fs=10 "The leading '/' note-merge syntax is deprecated; use '&amp;' to place notes on the same row instead."
 -- A
-line 29.517,44.068 -> 29.517,188.186 dashed w=0.5
+line 29.517,65.709 -> 29.517,209.827 dashed w=0.5
 -- B
-line 68.005,44.068 -> 68.005,188.186 dashed w=0.5
+line 68.005,65.709 -> 68.005,209.827 dashed w=0.5
 -- 
-rect x=63.005 y=146.48 w=10 h=23.706
-rect x=18.044 y=10 w=22.946 h=33.068
-text x=25.044 y=31.966 len= fs=14 "A"
-rect x=56.455 y=10 w=23.1 h=33.068
-text x=63.455 y=31.966 len= fs=14 "B"
-rect x=18.044 y=188.186 w=22.946 h=33.068
-text x=25.044 y=210.152 len= fs=14 "A"
-rect x=56.455 y=188.186 w=23.1 h=33.068
-text x=63.455 y=210.152 len= fs=14 "B"
-polygon 56.005,71.774,66.005,75.774,56.005,79.774,60.005,75.774 fill=#181818
-line 29.517,75.774 -> 62.005,75.774
-text x=36.517 y=69.965 len= fs=13 "m"
-path M15,113.774 L15,140.774 L44,140.774 L44,123.774 L34,113.774 L15,113.774 w=0.5
-path M34,113.774 L34,123.774 L44,123.774 L34,113.774 w=0.5
-text x=21 y=132.671 len= fs=13 "n"
-path M54.034,113.774 L54.034,140.774 L81.034,140.774 L81.034,123.774 L71.034,113.774 L54.034,113.774 w=0.5
-path M71.034,113.774 L71.034,123.774 L81.034,123.774 L71.034,113.774 w=0.5
-text x=60.034 y=132.671 len= fs=13 "k"
-polygon 40.517,166.186,30.517,170.186,40.517,174.186,36.517,170.186 fill=#181818
-line 34.517,170.186 -> 62.005,170.186
-text x=46.517 y=164.377 len= fs=13 "r"
+rect x=63.005 y=168.121 w=10 h=23.706
+rect x=18.044 y=31.641 w=22.946 h=33.068
+text x=25.044 y=53.607 len= fs=14 "A"
+rect x=56.455 y=31.641 w=23.1 h=33.068
+text x=63.455 y=53.607 len= fs=14 "B"
+rect x=18.044 y=209.827 w=22.946 h=33.068
+text x=25.044 y=231.793 len= fs=14 "A"
+rect x=56.455 y=209.827 w=23.1 h=33.068
+text x=63.455 y=231.793 len= fs=14 "B"
+polygon 56.005,93.415,66.005,97.415,56.005,101.415,60.005,97.415 fill=#181818
+line 29.517,97.415 -> 62.005,97.415
+text x=36.517 y=91.606 len= fs=13 "m"
+path M15,135.415 L15,162.415 L44,162.415 L44,145.415 L34,135.415 L15,135.415 w=0.5
+path M34,135.415 L34,145.415 L44,145.415 L34,135.415 w=0.5
+text x=21 y=154.312 len= fs=13 "n"
+path M54.034,135.415 L54.034,162.415 L81.034,162.415 L81.034,145.415 L71.034,135.415 L54.034,135.415 w=0.5
+path M71.034,135.415 L71.034,145.415 L81.034,145.415 L71.034,135.415 w=0.5
+text x=60.034 y=154.312 len= fs=13 "k"
+polygon 40.517,187.827,30.517,191.827,40.517,195.827,36.517,191.827 fill=#181818
+line 34.517,191.827 -> 62.005,191.827
+text x=46.517 y=186.018 len= fs=13 "r"
 ```
 
 ```
-$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < s3r.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+$ java -jar plantuml-1.2026.10.jar -tsvg -pipe < s3r.puml   # 1.2026.10 / a00eddaf, through heavyslot, exit 0; re-recorded from 1.2026.10, plan 1354 M4 (2026-11-17)
 @startuml
 !pragma teoz true
 participant A
@@ -18189,37 +18240,39 @@ activate B
 B -> A : y
 @enduml
 --- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
-SVG 97 x 257
+SVG 608 x 278
+rect x=8 y=8 w=587.969 h=16.641
+text x=15 y=18.641 len=577.969 fs=10 "The leading '/' note-merge syntax is deprecated; use '&amp;' to place notes on the same row instead."
 -- A
-line 29.517,44.068 -> 29.517,212.236 dashed w=0.5
+line 29.517,65.709 -> 29.517,233.877 dashed w=0.5
 -- B
-line 68.005,44.068 -> 68.005,212.236 dashed w=0.5
+line 68.005,65.709 -> 68.005,233.877 dashed w=0.5
 -- 
-rect x=63.005 y=170.53 w=10 h=41.706
-rect x=18.044 y=10 w=22.946 h=33.068
-text x=25.044 y=31.966 len= fs=14 "A"
-rect x=56.455 y=10 w=23.1 h=33.068
-text x=63.455 y=31.966 len= fs=14 "B"
-rect x=18.044 y=212.236 w=22.946 h=33.068
-text x=25.044 y=234.202 len= fs=14 "A"
-rect x=56.455 y=212.236 w=23.1 h=33.068
-text x=63.455 y=234.202 len= fs=14 "B"
-polygon 56.005,71.774,66.005,75.774,56.005,79.774,60.005,75.774 fill=#181818
-line 29.517,75.774 -> 62.005,75.774
-text x=36.517 y=69.965 len= fs=13 "m"
-rect x=20.044 y=83.774 w=63.392 h=44.05
-path M20.044,83.774 L83.044,83.774 L83.044,92.774 L73.044,102.774 L20.044,102.774 L20.044,83.774 w=2 s=#000
-text x=33.044 y=99.671 len=18.392 fs=13 "ref"
-text x=49.262 y=119.602 len= fs=12 "r"
-path M15,137.824 L15,164.824 L44,164.824 L44,147.824 L34,137.824 L15,137.824 w=0.5
-path M34,137.824 L34,147.824 L44,147.824 L34,137.824 w=0.5
-text x=21 y=156.721 len= fs=13 "n"
-path M54.034,137.824 L54.034,164.824 L81.034,164.824 L81.034,147.824 L71.034,137.824 L54.034,137.824 w=0.5
-path M71.034,137.824 L71.034,147.824 L81.034,147.824 L71.034,137.824 w=0.5
-text x=60.034 y=156.721 len= fs=13 "k"
-polygon 40.517,190.236,30.517,194.236,40.517,198.236,36.517,194.236 fill=#181818
-line 34.517,194.236 -> 62.005,194.236
-text x=46.517 y=188.427 len= fs=13 "y"
+rect x=63.005 y=192.171 w=10 h=41.706
+rect x=18.044 y=31.641 w=22.946 h=33.068
+text x=25.044 y=53.607 len= fs=14 "A"
+rect x=56.455 y=31.641 w=23.1 h=33.068
+text x=63.455 y=53.607 len= fs=14 "B"
+rect x=18.044 y=233.877 w=22.946 h=33.068
+text x=25.044 y=255.843 len= fs=14 "A"
+rect x=56.455 y=233.877 w=23.1 h=33.068
+text x=63.455 y=255.843 len= fs=14 "B"
+polygon 56.005,93.415,66.005,97.415,56.005,101.415,60.005,97.415 fill=#181818
+line 29.517,97.415 -> 62.005,97.415
+text x=36.517 y=91.606 len= fs=13 "m"
+rect x=20.044 y=105.415 w=63.392 h=44.05
+path M20.044,105.415 L83.044,105.415 L83.044,114.415 L73.044,124.415 L20.044,124.415 L20.044,105.415 w=2 s=#000
+text x=33.044 y=121.312 len=18.392 fs=13 "ref"
+text x=49.262 y=141.243 len= fs=12 "r"
+path M15,159.465 L15,186.465 L44,186.465 L44,169.465 L34,159.465 L15,159.465 w=0.5
+path M34,159.465 L34,169.465 L44,169.465 L34,159.465 w=0.5
+text x=21 y=178.362 len= fs=13 "n"
+path M54.034,159.465 L54.034,186.465 L81.034,186.465 L81.034,169.465 L71.034,159.465 L54.034,159.465 w=0.5
+path M71.034,159.465 L71.034,169.465 L81.034,169.465 L71.034,159.465 w=0.5
+text x=60.034 y=178.362 len= fs=13 "k"
+polygon 40.517,211.877,30.517,215.877,40.517,219.877,36.517,215.877 fill=#181818
+line 34.517,215.877 -> 62.005,215.877
+text x=46.517 y=210.068 len= fs=13 "y"
 ```
 
 ```
@@ -18630,7 +18683,7 @@ text x=28.473 y=171.377 len=18.694 fs=13 "tail"
 ```
 
 ```
-$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < h02.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+$ java -jar plantuml-1.2026.10.jar -tsvg -pipe < h02.puml   # 1.2026.10 / a00eddaf, through heavyslot, exit 0; re-recorded from 1.2026.10, plan 1354 M4 (2026-11-17)
 @startuml
 !pragma teoz true
 participant A
@@ -18645,39 +18698,41 @@ deactivate B
 A -> C : tail
 @enduml
 --- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
-SVG 167 x 233
+SVG 608 x 254
+rect x=8 y=8 w=587.969 h=16.641
+text x=15 y=18.641 len=577.969 fs=10 "The leading '/' note-merge syntax is deprecated; use '&amp;' to place notes on the same row instead."
 -- A
-line 49.034,44.068 -> 49.034,188.186 dashed w=0.5
+line 49.034,65.709 -> 49.034,209.827 dashed w=0.5
 -- B
-line 85.189,44.068 -> 85.189,188.186 dashed w=0.5
+line 85.189,65.709 -> 85.189,209.827 dashed w=0.5
 -- 
-rect x=80.189 y=108.774 w=10 h=37.706
+rect x=80.189 y=130.415 w=10 h=37.706
 -- C
-line 118.163,44.068 -> 118.163,188.186 dashed w=0.5
-rect x=37.561 y=10 w=22.946 h=33.068
-text x=44.561 y=31.966 len= fs=14 "A"
-rect x=73.639 y=10 w=23.1 h=33.068
-text x=80.639 y=31.966 len= fs=14 "B"
-rect x=106.739 y=10 w=22.848 h=33.068
-text x=113.739 y=31.966 len= fs=14 "C"
-rect x=37.561 y=188.186 w=22.946 h=33.068
-text x=44.561 y=210.152 len= fs=14 "A"
-rect x=73.639 y=188.186 w=23.1 h=33.068
-text x=80.639 y=210.152 len= fs=14 "B"
-rect x=106.739 y=188.186 w=22.848 h=33.068
-text x=113.739 y=210.152 len= fs=14 "C"
-polygon 73.189,71.774,83.189,75.774,73.189,79.774,77.189,75.774 fill=#181818
-line 49.034,75.774 -> 79.189,75.774
-text x=56.034 y=69.965 len= fs=13 "m"
-path M15,113.774 L15,140.774 L44,140.774 L44,123.774 L34,113.774 L15,113.774 w=0.5
-path M34,113.774 L34,123.774 L44,123.774 L34,113.774 w=0.5
-text x=21 y=132.671 len= fs=13 "n"
-path M123.163,113.774 L123.163,140.774 L150.163,140.774 L150.163,123.774 L140.163,113.774 L123.163,113.774 w=0.5
-path M140.163,113.774 L140.163,123.774 L150.163,123.774 L140.163,113.774 w=0.5
-text x=129.163 y=132.671 len= fs=13 "k"
-polygon 106.163,166.186,116.163,170.186,106.163,174.186,110.163,170.186 fill=#181818
-line 49.034,170.186 -> 112.163,170.186
-text x=56.034 y=164.377 len=18.694 fs=13 "tail"
+line 118.163,65.709 -> 118.163,209.827 dashed w=0.5
+rect x=37.561 y=31.641 w=22.946 h=33.068
+text x=44.561 y=53.607 len= fs=14 "A"
+rect x=73.639 y=31.641 w=23.1 h=33.068
+text x=80.639 y=53.607 len= fs=14 "B"
+rect x=106.739 y=31.641 w=22.848 h=33.068
+text x=113.739 y=53.607 len= fs=14 "C"
+rect x=37.561 y=209.827 w=22.946 h=33.068
+text x=44.561 y=231.793 len= fs=14 "A"
+rect x=73.639 y=209.827 w=23.1 h=33.068
+text x=80.639 y=231.793 len= fs=14 "B"
+rect x=106.739 y=209.827 w=22.848 h=33.068
+text x=113.739 y=231.793 len= fs=14 "C"
+polygon 73.189,93.415,83.189,97.415,73.189,101.415,77.189,97.415 fill=#181818
+line 49.034,97.415 -> 79.189,97.415
+text x=56.034 y=91.606 len= fs=13 "m"
+path M15,135.415 L15,162.415 L44,162.415 L44,145.415 L34,135.415 L15,135.415 w=0.5
+path M34,135.415 L34,145.415 L44,145.415 L34,135.415 w=0.5
+text x=21 y=154.312 len= fs=13 "n"
+path M123.163,135.415 L123.163,162.415 L150.163,162.415 L150.163,145.415 L140.163,135.415 L123.163,135.415 w=0.5
+path M140.163,135.415 L140.163,145.415 L150.163,145.415 L140.163,135.415 w=0.5
+text x=129.163 y=154.312 len= fs=13 "k"
+polygon 106.163,187.827,116.163,191.827,106.163,195.827,110.163,191.827 fill=#181818
+line 49.034,191.827 -> 112.163,191.827
+text x=56.034 y=186.018 len=18.694 fs=13 "tail"
 ```
 
 ```
@@ -18915,7 +18970,7 @@ text x=36.517 y=164.377 len=18.694 fs=13 "tail"
 ```
 
 ```
-$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < h09.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+$ java -jar plantuml-1.2026.10.jar -tsvg -pipe < h09.puml   # 1.2026.10 / a00eddaf, through heavyslot, exit 0; re-recorded from 1.2026.10, plan 1354 M4 (2026-11-17)
 @startuml
 !pragma teoz true
 participant A
@@ -18931,39 +18986,41 @@ deactivate B
 A -> C : tail
 @enduml
 --- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
-SVG 127 x 233
+SVG 608 x 254
+rect x=8 y=8 w=587.969 h=16.641
+text x=15 y=18.641 len=577.969 fs=10 "The leading '/' note-merge syntax is deprecated; use '&amp;' to place notes on the same row instead."
 -- A
-line 29.146,44.068 -> 29.146,188.186 dashed w=0.5
+line 29.146,65.709 -> 29.146,209.827 dashed w=0.5
 -- B
-line 65.302,44.068 -> 65.302,188.186 dashed w=0.5
+line 65.302,65.709 -> 65.302,209.827 dashed w=0.5
 -- 
-rect x=60.302 y=108.774 w=10 h=79.412
+rect x=60.302 y=130.415 w=10 h=79.412
 -- C
-line 98.275,44.068 -> 98.275,188.186 dashed w=0.5
-rect x=17.674 y=10 w=22.946 h=33.068
-text x=24.674 y=31.966 len= fs=14 "A"
-rect x=53.752 y=10 w=23.1 h=33.068
-text x=60.752 y=31.966 len= fs=14 "B"
-rect x=86.851 y=10 w=22.848 h=33.068
-text x=93.851 y=31.966 len= fs=14 "C"
-rect x=17.674 y=188.186 w=22.946 h=33.068
-text x=24.674 y=210.152 len= fs=14 "A"
-rect x=53.752 y=188.186 w=23.1 h=33.068
-text x=60.752 y=210.152 len= fs=14 "B"
-rect x=86.851 y=188.186 w=22.848 h=33.068
-text x=93.851 y=210.152 len= fs=14 "C"
-polygon 53.302,71.774,63.302,75.774,53.302,79.774,57.302,75.774 fill=#181818
-line 29.146,75.774 -> 59.302,75.774
-text x=36.146 y=69.965 len= fs=13 "m"
-path M15,113.774 L15,140.774 L43,140.774 L43,123.774 L33,113.774 L15,113.774 w=0.5
-path M33,113.774 L33,123.774 L43,123.774 L33,113.774 w=0.5
-text x=21 y=132.671 len= fs=13 "a"
-path M84.655,113.774 L84.655,140.774 L111.655,140.774 L111.655,123.774 L101.655,113.774 L84.655,113.774 w=0.5
-path M101.655,113.774 L101.655,123.774 L111.655,123.774 L101.655,113.774 w=0.5
-text x=90.655 y=132.671 len= fs=13 "c"
-polygon 86.275,166.186,96.275,170.186,86.275,174.186,90.275,170.186 fill=#181818
-line 29.146,170.186 -> 92.275,170.186
-text x=36.146 y=164.377 len=18.694 fs=13 "tail"
+line 98.275,65.709 -> 98.275,209.827 dashed w=0.5
+rect x=17.674 y=31.641 w=22.946 h=33.068
+text x=24.674 y=53.607 len= fs=14 "A"
+rect x=53.752 y=31.641 w=23.1 h=33.068
+text x=60.752 y=53.607 len= fs=14 "B"
+rect x=86.851 y=31.641 w=22.848 h=33.068
+text x=93.851 y=53.607 len= fs=14 "C"
+rect x=17.674 y=209.827 w=22.946 h=33.068
+text x=24.674 y=231.793 len= fs=14 "A"
+rect x=53.752 y=209.827 w=23.1 h=33.068
+text x=60.752 y=231.793 len= fs=14 "B"
+rect x=86.851 y=209.827 w=22.848 h=33.068
+text x=93.851 y=231.793 len= fs=14 "C"
+polygon 53.302,93.415,63.302,97.415,53.302,101.415,57.302,97.415 fill=#181818
+line 29.146,97.415 -> 59.302,97.415
+text x=36.146 y=91.606 len= fs=13 "m"
+path M15,135.415 L15,162.415 L43,162.415 L43,145.415 L33,135.415 L15,135.415 w=0.5
+path M33,135.415 L33,145.415 L43,145.415 L33,135.415 w=0.5
+text x=21 y=154.312 len= fs=13 "a"
+path M84.655,135.415 L84.655,162.415 L111.655,162.415 L111.655,145.415 L101.655,135.415 L84.655,135.415 w=0.5
+path M101.655,135.415 L101.655,145.415 L111.655,145.415 L101.655,135.415 w=0.5
+text x=90.655 y=154.312 len= fs=13 "c"
+polygon 86.275,187.827,96.275,191.827,86.275,195.827,90.275,191.827 fill=#181818
+line 29.146,191.827 -> 92.275,191.827
+text x=36.146 y=186.018 len=18.694 fs=13 "tail"
 ```
 
 ```
@@ -21917,6 +21974,8 @@ text x=77.046 y=75.965 len= fs=13 "n"
 
 Probes on the 1.2026.8 jar (`149874a`, through the flake's `plantuml-oracle-picture`), 2026-11-07 (lane-puml-slashnotes). They reduce the 20 sources of burl-ff's `amp2` set in the 25,013-source population that the shard refused as "a / note over two columns, right of the note it merges with".
 
+Re-run on 1.2026.10, plan 1354 M4 (2026-11-17): b01, b11, b05, q07 and n377 draw the same geometry on the 1.2026.10 jar (`a00eddaf`) as recorded below. Their `/` notes are over two participants, for which 1.2026.10 adds no warning, so the transcripts stay as recorded from 1.2026.8.
+
 In a `/` row, of two members the one whose first participant is further right is pushed until its box starts where the other's ends (T81). When that member is a note over two columns, its x is the middle of the two lifelines less half its width (`NotesTile.getX`, `OVER_SEVERAL`), and `RealUtils.middle` makes that middle a `RealMiddle2`. Pushing a `RealMiddle2` moves **both** of its columns by half the shortfall, and the solver applies it again on each pass until the middle is met. So both columns end up moved by the whole shortfall, even where one of them had room to spare. That is not the least placement that meets the push:
 
 - b01: the note over B and C is pushed by the wider note over A. B and C move by the same amount, and C stays at its spacing from B.
@@ -22171,6 +22230,8 @@ text x=183.638 y=107.671 len=22.776 fs=13 "two"
 
 Probes on the 1.2026.8 jar (`149874a`, through the flake's `plantuml-oracle-picture`), 2026-11-07 (lane-puml-slashnotes). They reduce the 22 sources of burl-ff's `amp2` set in the 25,013-source population that the shard refused as "a parallel message or note after / notes".
 
+Re-recorded from 1.2026.10, plan 1354 M4 (2026-11-17): a01, a05, a04, a06 and a11 were re-run on the 1.2026.10 jar (`a00eddaf`) and their transcripts below rewritten in place. Each has a `/` note over one participant, so 1.2026.10 draws its deprecation warning (upstream 2c679666) in a banner above the diagram.
+
 1.2026.8 builds a `/` row's `NotesTile` gauge `createWithContact`, its contact at half the row's height, as for a single note (T79). A `&` message or note after the row joins it, and lines up on that contact as it would after one note:
 
 - a01: `& A -> B : m` after two one-line notes;
@@ -22184,7 +22245,7 @@ A `&` member after a `/` row in a group stays refused: the shard draws a `/` row
 All 22 sources draw EQ by svg-judge.
 
 ```
-$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < a01.puml   # 1.2026.8 / 149874a, through plantuml-oracle-picture, exit 0
+$ java -jar plantuml-1.2026.10.jar -tsvg -pipe < a01.puml   # 1.2026.10 / a00eddaf, through heavyslot, exit 0; re-recorded from 1.2026.10, plan 1354 M4 (2026-11-17)
 @startuml
 !pragma teoz true
 participant A
@@ -22196,44 +22257,46 @@ note over A : a
 & A -> B : m
 @enduml
 --- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
-SVG 154 x 149
+SVG 608 x 171
+rect x=8 y=8 w=587.969 h=16.641
+text x=15 y=18.641 len=577.969 fs=10 "The leading '/' note-merge syntax is deprecated; use '&amp;' to place notes on the same row instead."
 -- A
-line 29.146,44.068 -> 29.146,104.627 dashed w=0.5
+line 29.146,65.709 -> 29.146,126.268 dashed w=0.5
 -- B
-line 65.302,44.068 -> 65.302,104.627 dashed w=0.5
+line 65.302,65.709 -> 65.302,126.268 dashed w=0.5
 -- C
-line 98.275,44.068 -> 98.275,104.627 dashed w=0.5
+line 98.275,65.709 -> 98.275,126.268 dashed w=0.5
 -- D
-line 131.809,44.068 -> 131.809,104.627 dashed w=0.5
-rect x=17.674 y=10 w=22.946 h=33.068
-text x=24.674 y=31.966 len= fs=14 "A"
-rect x=53.752 y=10 w=23.1 h=33.068
-text x=60.752 y=31.966 len= fs=14 "B"
-rect x=86.851 y=10 w=22.848 h=33.068
-text x=93.851 y=31.966 len= fs=14 "C"
-rect x=119.699 y=10 w=24.22 h=33.068
-text x=126.699 y=31.966 len= fs=14 "D"
-rect x=17.674 y=104.627 w=22.946 h=33.068
-text x=24.674 y=126.593 len= fs=14 "A"
-rect x=53.752 y=104.627 w=23.1 h=33.068
-text x=60.752 y=126.593 len= fs=14 "B"
-rect x=86.851 y=104.627 w=22.848 h=33.068
-text x=93.851 y=126.593 len= fs=14 "C"
-rect x=119.699 y=104.627 w=24.22 h=33.068
-text x=126.699 y=126.593 len= fs=14 "D"
-path M15,61.921 L15,88.921 L43,88.921 L43,71.921 L33,61.921 L15,61.921 w=0.5
-path M33,61.921 L33,71.921 L43,71.921 L33,61.921 w=0.5
-text x=21 y=80.818 len= fs=13 "a"
-path M84.655,61.921 L84.655,88.921 L111.655,88.921 L111.655,71.921 L101.655,61.921 L84.655,61.921 w=0.5
-path M101.655,61.921 L101.655,71.921 L111.655,71.921 L101.655,61.921 w=0.5
-text x=90.655 y=80.818 len= fs=13 "c"
-polygon 53.302,71.774,63.302,75.774,53.302,79.774,57.302,75.774 fill=#181818
-line 29.146,75.774 -> 59.302,75.774
-text x=36.146 y=69.965 len= fs=13 "m"
+line 131.809,65.709 -> 131.809,126.268 dashed w=0.5
+rect x=17.674 y=31.641 w=22.946 h=33.068
+text x=24.674 y=53.607 len= fs=14 "A"
+rect x=53.752 y=31.641 w=23.1 h=33.068
+text x=60.752 y=53.607 len= fs=14 "B"
+rect x=86.851 y=31.641 w=22.848 h=33.068
+text x=93.851 y=53.607 len= fs=14 "C"
+rect x=119.699 y=31.641 w=24.22 h=33.068
+text x=126.699 y=53.607 len= fs=14 "D"
+rect x=17.674 y=126.268 w=22.946 h=33.068
+text x=24.674 y=148.234 len= fs=14 "A"
+rect x=53.752 y=126.268 w=23.1 h=33.068
+text x=60.752 y=148.234 len= fs=14 "B"
+rect x=86.851 y=126.268 w=22.848 h=33.068
+text x=93.851 y=148.234 len= fs=14 "C"
+rect x=119.699 y=126.268 w=24.22 h=33.068
+text x=126.699 y=148.234 len= fs=14 "D"
+path M15,83.562 L15,110.562 L43,110.562 L43,93.562 L33,83.562 L15,83.562 w=0.5
+path M33,83.562 L33,93.562 L43,93.562 L33,83.562 w=0.5
+text x=21 y=102.459 len= fs=13 "a"
+path M84.655,83.562 L84.655,110.562 L111.655,110.562 L111.655,93.562 L101.655,83.562 L84.655,83.562 w=0.5
+path M101.655,83.562 L101.655,93.562 L111.655,93.562 L101.655,83.562 w=0.5
+text x=90.655 y=102.459 len= fs=13 "c"
+polygon 53.302,93.415,63.302,97.415,53.302,101.415,57.302,97.415 fill=#181818
+line 29.146,97.415 -> 59.302,97.415
+text x=36.146 y=91.606 len= fs=13 "m"
 ```
 
 ```
-$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < a05.puml   # 1.2026.8 / 149874a, through plantuml-oracle-picture, exit 0
+$ java -jar plantuml-1.2026.10.jar -tsvg -pipe < a05.puml   # 1.2026.10 / a00eddaf, through heavyslot, exit 0; re-recorded from 1.2026.10, plan 1354 M4 (2026-11-17)
 @startuml
 !pragma teoz true
 participant A
@@ -22249,46 +22312,48 @@ end note
 & B -> D : m
 @enduml
 --- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
-SVG 164 x 180
+SVG 608 x 201
+rect x=8 y=8 w=587.969 h=16.641
+text x=15 y=18.641 len=577.969 fs=10 "The leading '/' note-merge syntax is deprecated; use '&amp;' to place notes on the same row instead."
 -- A
-line 41.88,44.068 -> 41.88,135.186 dashed w=0.5
+line 41.88,65.709 -> 41.88,156.827 dashed w=0.5
 -- B
-line 74.903,44.068 -> 74.903,135.186 dashed w=0.5
+line 126.497,65.709 -> 126.497,156.827 dashed w=0.5
 -- C
-line 107.877,44.068 -> 107.877,135.186 dashed w=0.5
+line 159.471,65.709 -> 159.471,156.827 dashed w=0.5
 -- D
-line 141.411,44.068 -> 141.411,135.186 dashed w=0.5
-rect x=30.407 y=10 w=22.946 h=33.068
-text x=37.407 y=31.966 len= fs=14 "A"
-rect x=63.353 y=10 w=23.1 h=33.068
-text x=70.353 y=31.966 len= fs=14 "B"
-rect x=96.453 y=10 w=22.848 h=33.068
-text x=103.453 y=31.966 len= fs=14 "C"
-rect x=129.301 y=10 w=24.22 h=33.068
-text x=136.301 y=31.966 len= fs=14 "D"
-rect x=30.407 y=135.186 w=22.946 h=33.068
-text x=37.407 y=157.152 len= fs=14 "A"
-rect x=63.353 y=135.186 w=23.1 h=33.068
-text x=70.353 y=157.152 len= fs=14 "B"
-rect x=96.453 y=135.186 w=22.848 h=33.068
-text x=103.453 y=157.152 len= fs=14 "C"
-rect x=129.301 y=135.186 w=24.22 h=33.068
-text x=136.301 y=157.152 len= fs=14 "D"
-path M15,57.068 L15,120.068 L68,120.068 L68,67.068 L58,57.068 L15,57.068 w=0.5
-path M58,57.068 L58,67.068 L68,67.068 L58,57.068 w=0.5
-text x=21 y=75.965 len=32.76 fs=13 "three"
-text x=21 y=93.671 len=22.074 fs=13 "line"
-text x=21 y=111.377 len=27.924 fs=13 "note"
-path M94.257,57.068 L94.257,84.068 L121.257,84.068 L121.257,67.068 L111.257,57.068 L94.257,57.068 w=0.5
-path M111.257,57.068 L111.257,67.068 L121.257,67.068 L111.257,57.068 w=0.5
-text x=100.257 y=75.965 len= fs=13 "c"
-polygon 129.411,84.627,139.411,88.627,129.411,92.627,133.411,88.627 fill=#181818
-line 74.903,88.627 -> 135.411,88.627
-text x=81.903 y=82.818 len= fs=13 "m"
+line 193.005,65.709 -> 193.005,156.827 dashed w=0.5
+rect x=30.407 y=31.641 w=22.946 h=33.068
+text x=37.407 y=53.607 len= fs=14 "A"
+rect x=114.947 y=31.641 w=23.1 h=33.068
+text x=121.947 y=53.607 len= fs=14 "B"
+rect x=148.047 y=31.641 w=22.848 h=33.068
+text x=155.047 y=53.607 len= fs=14 "C"
+rect x=180.895 y=31.641 w=24.22 h=33.068
+text x=187.895 y=53.607 len= fs=14 "D"
+rect x=30.407 y=156.827 w=22.946 h=33.068
+text x=37.407 y=178.793 len= fs=14 "A"
+rect x=114.947 y=156.827 w=23.1 h=33.068
+text x=121.947 y=178.793 len= fs=14 "B"
+rect x=148.047 y=156.827 w=22.848 h=33.068
+text x=155.047 y=178.793 len= fs=14 "C"
+rect x=180.895 y=156.827 w=24.22 h=33.068
+text x=187.895 y=178.793 len= fs=14 "D"
+path M15,78.709 L15,141.709 L68,141.709 L68,88.709 L58,78.709 L15,78.709 w=0.5
+path M58,78.709 L58,88.709 L68,88.709 L58,78.709 w=0.5
+text x=21 y=97.606 len=32.76 fs=13 "three"
+text x=21 y=115.312 len=22.074 fs=13 "line"
+text x=21 y=133.018 len=27.924 fs=13 "note"
+path M145.851,78.709 L145.851,105.709 L172.851,105.709 L172.851,88.709 L162.851,78.709 L145.851,78.709 w=0.5
+path M162.851,78.709 L162.851,88.709 L172.851,88.709 L162.851,78.709 w=0.5
+text x=151.851 y=97.606 len= fs=13 "c"
+polygon 181.005,106.268,191.005,110.268,181.005,114.268,185.005,110.268 fill=#181818
+line 126.497,110.268 -> 187.005,110.268
+text x=133.497 y=104.459 len= fs=13 "m"
 ```
 
 ```
-$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < a04.puml   # 1.2026.8 / 149874a, through plantuml-oracle-picture, exit 0
+$ java -jar plantuml-1.2026.10.jar -tsvg -pipe < a04.puml   # 1.2026.10 / a00eddaf, through heavyslot, exit 0; re-recorded from 1.2026.10, plan 1354 M4 (2026-11-17)
 @startuml
 !pragma teoz true
 participant A
@@ -22300,43 +22365,45 @@ note over A : a
 & rnote over B, D : two
 @enduml
 --- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
-SVG 151 x 144
+SVG 608 x 166
+rect x=8 y=8 w=587.969 h=16.641
+text x=15 y=18.641 len=577.969 fs=10 "The leading '/' note-merge syntax is deprecated; use '&amp;' to place notes on the same row instead."
 -- A
-line 29.146,44.068 -> 29.146,99.774 dashed w=0.5
+line 29.146,65.709 -> 29.146,121.415 dashed w=0.5
 -- B
-line 62.169,44.068 -> 62.169,99.774 dashed w=0.5
+line 125.313,65.709 -> 125.313,121.415 dashed w=0.5
 -- C
-line 95.143,44.068 -> 95.143,99.774 dashed w=0.5
+line 158.287,65.709 -> 158.287,121.415 dashed w=0.5
 -- D
-line 128.677,44.068 -> 128.677,99.774 dashed w=0.5
-rect x=17.674 y=10 w=22.946 h=33.068
-text x=24.674 y=31.966 len= fs=14 "A"
-rect x=50.619 y=10 w=23.1 h=33.068
-text x=57.619 y=31.966 len= fs=14 "B"
-rect x=83.719 y=10 w=22.848 h=33.068
-text x=90.719 y=31.966 len= fs=14 "C"
-rect x=116.567 y=10 w=24.22 h=33.068
-text x=123.567 y=31.966 len= fs=14 "D"
-rect x=17.674 y=99.774 w=22.946 h=33.068
-text x=24.674 y=121.74 len= fs=14 "A"
-rect x=50.619 y=99.774 w=23.1 h=33.068
-text x=57.619 y=121.74 len= fs=14 "B"
-rect x=83.719 y=99.774 w=22.848 h=33.068
-text x=90.719 y=121.74 len= fs=14 "C"
-rect x=116.567 y=99.774 w=24.22 h=33.068
-text x=123.567 y=121.74 len= fs=14 "D"
-path M15,57.068 L15,84.068 L43,84.068 L43,67.068 L33,57.068 L15,57.068 w=0.5
-path M33,57.068 L33,67.068 L43,67.068 L33,57.068 w=0.5
-text x=21 y=75.965 len= fs=13 "a"
-path M81.523,57.068 L81.523,84.068 L108.523,84.068 L108.523,67.068 L98.523,57.068 L81.523,57.068 w=0.5
-path M98.523,57.068 L98.523,67.068 L108.523,67.068 L98.523,57.068 w=0.5
-text x=87.523 y=75.965 len= fs=13 "c"
-rect x=55.339 y=58.068 w=80 h=25
-text x=84.035 y=75.965 len=22.776 fs=13 "two"
+line 191.821,65.709 -> 191.821,121.415 dashed w=0.5
+rect x=17.674 y=31.641 w=22.946 h=33.068
+text x=24.674 y=53.607 len= fs=14 "A"
+rect x=113.763 y=31.641 w=23.1 h=33.068
+text x=120.763 y=53.607 len= fs=14 "B"
+rect x=146.863 y=31.641 w=22.848 h=33.068
+text x=153.863 y=53.607 len= fs=14 "C"
+rect x=179.711 y=31.641 w=24.22 h=33.068
+text x=186.711 y=53.607 len= fs=14 "D"
+rect x=17.674 y=121.415 w=22.946 h=33.068
+text x=24.674 y=143.38 len= fs=14 "A"
+rect x=113.763 y=121.415 w=23.1 h=33.068
+text x=120.763 y=143.38 len= fs=14 "B"
+rect x=146.863 y=121.415 w=22.848 h=33.068
+text x=153.863 y=143.38 len= fs=14 "C"
+rect x=179.711 y=121.415 w=24.22 h=33.068
+text x=186.711 y=143.38 len= fs=14 "D"
+path M15,78.709 L15,105.709 L43,105.709 L43,88.709 L33,78.709 L15,78.709 w=0.5
+path M33,78.709 L33,88.709 L43,88.709 L33,78.709 w=0.5
+text x=21 y=97.606 len= fs=13 "a"
+path M144.667,78.709 L144.667,105.709 L171.667,105.709 L171.667,88.709 L161.667,78.709 L144.667,78.709 w=0.5
+path M161.667,78.709 L161.667,88.709 L171.667,88.709 L161.667,78.709 w=0.5
+text x=150.667 y=97.606 len= fs=13 "c"
+rect x=118.483 y=79.709 w=80 h=25
+text x=147.179 y=97.606 len=22.776 fs=13 "two"
 ```
 
 ```
-$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < a06.puml   # 1.2026.8 / 149874a, through plantuml-oracle-picture, exit 0
+$ java -jar plantuml-1.2026.10.jar -tsvg -pipe < a06.puml   # 1.2026.10 / a00eddaf, through heavyslot, exit 0; re-recorded from 1.2026.10, plan 1354 M4 (2026-11-17)
 @startuml
 !pragma teoz true
 participant A
@@ -22349,47 +22416,49 @@ note over A : a
 & C -> D : n
 @enduml
 --- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
-SVG 154 x 149
+SVG 608 x 171
+rect x=8 y=8 w=587.969 h=16.641
+text x=15 y=18.641 len=577.969 fs=10 "The leading '/' note-merge syntax is deprecated; use '&amp;' to place notes on the same row instead."
 -- A
-line 29.146,44.068 -> 29.146,104.627 dashed w=0.5
+line 29.146,65.709 -> 29.146,126.268 dashed w=0.5
 -- B
-line 65.302,44.068 -> 65.302,104.627 dashed w=0.5
+line 65.302,65.709 -> 65.302,126.268 dashed w=0.5
 -- C
-line 98.275,44.068 -> 98.275,104.627 dashed w=0.5
+line 113.763,65.709 -> 113.763,126.268 dashed w=0.5
 -- D
-line 131.809,44.068 -> 131.809,104.627 dashed w=0.5
-rect x=17.674 y=10 w=22.946 h=33.068
-text x=24.674 y=31.966 len= fs=14 "A"
-rect x=53.752 y=10 w=23.1 h=33.068
-text x=60.752 y=31.966 len= fs=14 "B"
-rect x=86.851 y=10 w=22.848 h=33.068
-text x=93.851 y=31.966 len= fs=14 "C"
-rect x=119.699 y=10 w=24.22 h=33.068
-text x=126.699 y=31.966 len= fs=14 "D"
-rect x=17.674 y=104.627 w=22.946 h=33.068
-text x=24.674 y=126.593 len= fs=14 "A"
-rect x=53.752 y=104.627 w=23.1 h=33.068
-text x=60.752 y=126.593 len= fs=14 "B"
-rect x=86.851 y=104.627 w=22.848 h=33.068
-text x=93.851 y=126.593 len= fs=14 "C"
-rect x=119.699 y=104.627 w=24.22 h=33.068
-text x=126.699 y=126.593 len= fs=14 "D"
-path M15,61.921 L15,88.921 L43,88.921 L43,71.921 L33,61.921 L15,61.921 w=0.5
-path M33,61.921 L33,71.921 L43,71.921 L33,61.921 w=0.5
-text x=21 y=80.818 len= fs=13 "a"
-path M84.655,61.921 L84.655,88.921 L111.655,88.921 L111.655,71.921 L101.655,61.921 L84.655,61.921 w=0.5
-path M101.655,61.921 L101.655,71.921 L111.655,71.921 L101.655,61.921 w=0.5
-text x=90.655 y=80.818 len= fs=13 "c"
-polygon 53.302,71.774,63.302,75.774,53.302,79.774,57.302,75.774 fill=#181818
-line 29.146,75.774 -> 59.302,75.774
-text x=36.146 y=69.965 len= fs=13 "m"
-polygon 119.809,71.774,129.809,75.774,119.809,79.774,123.809,75.774 fill=#181818
-line 98.275,75.774 -> 125.809,75.774
-text x=105.275 y=69.965 len= fs=13 "n"
+line 147.297,65.709 -> 147.297,126.268 dashed w=0.5
+rect x=17.674 y=31.641 w=22.946 h=33.068
+text x=24.674 y=53.607 len= fs=14 "A"
+rect x=53.752 y=31.641 w=23.1 h=33.068
+text x=60.752 y=53.607 len= fs=14 "B"
+rect x=102.339 y=31.641 w=22.848 h=33.068
+text x=109.339 y=53.607 len= fs=14 "C"
+rect x=135.187 y=31.641 w=24.22 h=33.068
+text x=142.187 y=53.607 len= fs=14 "D"
+rect x=17.674 y=126.268 w=22.946 h=33.068
+text x=24.674 y=148.234 len= fs=14 "A"
+rect x=53.752 y=126.268 w=23.1 h=33.068
+text x=60.752 y=148.234 len= fs=14 "B"
+rect x=102.339 y=126.268 w=22.848 h=33.068
+text x=109.339 y=148.234 len= fs=14 "C"
+rect x=135.187 y=126.268 w=24.22 h=33.068
+text x=142.187 y=148.234 len= fs=14 "D"
+path M15,83.562 L15,110.562 L43,110.562 L43,93.562 L33,83.562 L15,83.562 w=0.5
+path M33,83.562 L33,93.562 L43,93.562 L33,83.562 w=0.5
+text x=21 y=102.459 len= fs=13 "a"
+path M100.143,83.562 L100.143,110.562 L127.143,110.562 L127.143,93.562 L117.143,83.562 L100.143,83.562 w=0.5
+path M117.143,83.562 L117.143,93.562 L127.143,93.562 L117.143,83.562 w=0.5
+text x=106.143 y=102.459 len= fs=13 "c"
+polygon 53.302,93.415,63.302,97.415,53.302,101.415,57.302,97.415 fill=#181818
+line 29.146,97.415 -> 59.302,97.415
+text x=36.146 y=91.606 len= fs=13 "m"
+polygon 135.297,93.415,145.297,97.415,135.297,101.415,139.297,97.415 fill=#181818
+line 113.763,97.415 -> 141.297,97.415
+text x=120.763 y=91.606 len= fs=13 "n"
 ```
 
 ```
-$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < a11.puml   # 1.2026.8 / 149874a, through plantuml-oracle-picture, exit 0
+$ java -jar plantuml-1.2026.10.jar -tsvg -pipe < a11.puml   # 1.2026.10 / a00eddaf, through heavyslot, exit 0; re-recorded from 1.2026.10, plan 1354 M4 (2026-11-17)
 @startuml
 !pragma teoz true
 participant A
@@ -22401,40 +22470,42 @@ note left of B : l
 & B -> C : m
 @enduml
 --- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
-SVG 147 x 149
+SVG 608 x 171
+rect x=8 y=8 w=587.969 h=16.641
+text x=15 y=18.641 len=577.969 fs=10 "The leading '/' note-merge syntax is deprecated; use '&amp;' to place notes on the same row instead."
 -- A
-line 21.473,44.068 -> 21.473,104.627 dashed w=0.5
+line 21.473,65.709 -> 21.473,126.268 dashed w=0.5
 -- B
-line 54.496,44.068 -> 54.496,104.627 dashed w=0.5
+line 54.496,65.709 -> 54.496,126.268 dashed w=0.5
 -- C
-line 90.651,44.068 -> 90.651,104.627 dashed w=0.5
+line 90.651,65.709 -> 90.651,126.268 dashed w=0.5
 -- D
-line 124.185,44.068 -> 124.185,104.627 dashed w=0.5
-rect x=10 y=10 w=22.946 h=33.068
-text x=17 y=31.966 len= fs=14 "A"
-rect x=42.946 y=10 w=23.1 h=33.068
-text x=49.946 y=31.966 len= fs=14 "B"
-rect x=79.227 y=10 w=22.848 h=33.068
-text x=86.227 y=31.966 len= fs=14 "C"
-rect x=112.075 y=10 w=24.22 h=33.068
-text x=119.075 y=31.966 len= fs=14 "D"
-rect x=10 y=104.627 w=22.946 h=33.068
-text x=17 y=126.593 len= fs=14 "A"
-rect x=42.946 y=104.627 w=23.1 h=33.068
-text x=49.946 y=126.593 len= fs=14 "B"
-rect x=79.227 y=104.627 w=22.848 h=33.068
-text x=86.227 y=126.593 len= fs=14 "C"
-rect x=112.075 y=104.627 w=24.22 h=33.068
-text x=119.075 y=126.593 len= fs=14 "D"
-path M25.142,61.921 L25.142,88.921 L49.142,88.921 L49.142,71.921 L39.142,61.921 L25.142,61.921 w=0.5
-path M39.142,61.921 L39.142,71.921 L49.142,71.921 L39.142,61.921 w=0.5
-text x=31.142 y=80.818 len= fs=13 "l"
-path M95.651,61.921 L95.651,88.921 L121.651,88.921 L121.651,71.921 L111.651,61.921 L95.651,61.921 w=0.5
-path M111.651,61.921 L111.651,71.921 L121.651,71.921 L111.651,61.921 w=0.5
-text x=101.651 y=80.818 len= fs=13 "r"
-polygon 78.651,71.774,88.651,75.774,78.651,79.774,82.651,75.774 fill=#181818
-line 54.496,75.774 -> 84.651,75.774
-text x=61.496 y=69.965 len= fs=13 "m"
+line 124.185,65.709 -> 124.185,126.268 dashed w=0.5
+rect x=10 y=31.641 w=22.946 h=33.068
+text x=17 y=53.607 len= fs=14 "A"
+rect x=42.946 y=31.641 w=23.1 h=33.068
+text x=49.946 y=53.607 len= fs=14 "B"
+rect x=79.227 y=31.641 w=22.848 h=33.068
+text x=86.227 y=53.607 len= fs=14 "C"
+rect x=112.075 y=31.641 w=24.22 h=33.068
+text x=119.075 y=53.607 len= fs=14 "D"
+rect x=10 y=126.268 w=22.946 h=33.068
+text x=17 y=148.234 len= fs=14 "A"
+rect x=42.946 y=126.268 w=23.1 h=33.068
+text x=49.946 y=148.234 len= fs=14 "B"
+rect x=79.227 y=126.268 w=22.848 h=33.068
+text x=86.227 y=148.234 len= fs=14 "C"
+rect x=112.075 y=126.268 w=24.22 h=33.068
+text x=119.075 y=148.234 len= fs=14 "D"
+path M25.142,83.562 L25.142,110.562 L49.142,110.562 L49.142,93.562 L39.142,83.562 L25.142,83.562 w=0.5
+path M39.142,83.562 L39.142,93.562 L49.142,93.562 L39.142,83.562 w=0.5
+text x=31.142 y=102.459 len= fs=13 "l"
+path M95.651,83.562 L95.651,110.562 L121.651,110.562 L121.651,93.562 L111.651,83.562 L95.651,83.562 w=0.5
+path M111.651,83.562 L111.651,93.562 L121.651,93.562 L111.651,83.562 w=0.5
+text x=101.651 y=102.459 len= fs=13 "r"
+polygon 78.651,93.415,88.651,97.415,78.651,101.415,82.651,97.415 fill=#181818
+line 54.496,97.415 -> 84.651,97.415
+text x=61.496 y=91.606 len= fs=13 "m"
 ```
 
 ### T197. An empty divider or ref, and Unicode whitespace in their labels (1.2026.8)

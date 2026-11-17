@@ -337,7 +337,9 @@ describe PlantUML::Render::Layout do
   # the jar's (b1-b3, p02-p12, r01; burl-support's dc2 and c3d, where a
   # `deactivate` in the destroy's run ends both bars 5 below the cut; d3 and
   # d7, a hidden destroy on a self-message that opens or closes the bar
-  # itself, which the self-message refusal must leave drawn).
+  # itself, which the self-message refusal must leave drawn). The merged
+  # `/` note's row was re-run on 1.2026.10, plan 1354 M4 (2026-11-17): the
+  # `/` warning's banner puts its bar at 73.709 (1.2026.8: 52.068).
   {
     "participant C\nB -> B : s\nactivate B\n|||\ndestroy B"                                                               => [{88.774, 33.0}],
     "participant C\nactivate B\nB -> B : s\ndeactivate B\n|||\ndestroy B"                                                 => [{52.068, 23.706}],
@@ -347,7 +349,7 @@ describe PlantUML::Render::Layout do
     "participant C\nA -> B ++ : m\nA -> B ++ : m2\nA -> B ++ : m3\nref over A : r\ndeactivate B\ndeactivate B\ndestroy B" => [{75.774, 125.462}, {107.48, 93.756}, {139.186, 62.05}],
     "activate B\nA -> B : x\nref over A, B : r\ndestroy B"                                                                => [{52.068, 80.756}],
     "A -> B ++ : x\nref over A, B : r\ndestroy B"                                                                         => [{75.774, 57.05}],
-    "activate B\nA -> B : x\nnote over A : a\n/ note over B : b\ndestroy B"                                               => [{52.068, 69.412}],
+    "activate B\nA -> B : x\nnote over A : a\n/ note over B : b\ndestroy B"                                               => [{73.709, 69.412}],
     "A -> B ++ : x\n|||\ndestroy B"                                                                                       => [{75.774, 33.0}],
     "A -> B ++ : x\n||45||\ndestroy B"                                                                                    => [{75.774, 53.0}],
     "activate B\nA -> B ++ : x\nref over A, B : r\ndestroy B"                                                             => [{52.068, 90.756}, {75.774, 57.05}],

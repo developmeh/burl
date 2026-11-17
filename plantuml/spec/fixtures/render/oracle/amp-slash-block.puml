@@ -1,0 +1,9 @@
+@startuml
+!pragma teoz true
+participant A
+participant B
+note over B : y
+/ note over A
+multi
+end note
+@enduml
