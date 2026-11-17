@@ -1,4 +1,5 @@
 require "./spec_helper"
+require "./render_provenance_spec"
 require "../src/plantuml/render"
 require "./gherkin/oracle_geometry"
 require "./gherkin/layout_geometry"
@@ -421,7 +422,7 @@ describe "the shard's SVG under 07's cosmetic skinparams" do
     "colour-note-inline" => ColourSpec::NOTE_INLINE,
   }.each do |file, body|
     it "draws #{file} byte for byte as 1.2026.3 did" do
-      ColourSpec.shard(body).should eq(File.read(ColourSpec.fixture(file)))
+      RenderProvenanceSpec.beside(ColourSpec.fixture(file), ColourSpec.shard(body)).should eq(File.read(ColourSpec.fixture(file)))
     end
   end
 
@@ -430,14 +431,14 @@ describe "the shard's SVG under 07's cosmetic skinparams" do
   # the 0.001 limit; these: 0.00719 without, 0.00027 with). Their widths
   # round in the 4th decimal (`textLength` 202.7751 against 202.7752).
   it "draws colour-underline as the oracle did, to three decimals, and painted alike" do
-    svg, recorded = ColourSpec.shard(ColourSpec::UNDERLINE), File.read(ColourSpec.fixture("colour-underline"))
+    svg, recorded = RenderProvenanceSpec.beside(ColourSpec.fixture("colour-underline"), ColourSpec.shard(ColourSpec::UNDERLINE)), File.read(ColourSpec.fixture("colour-underline"))
     SvgGeometry.difference(recorded, svg).should be_nil
     SvgGeometry.paint_difference(recorded, svg).should be_nil
   end
 
   # Its widths round in the 4th decimal, as colour-underline's do.
   it "draws colour-stereotype as the oracle did, to three decimals, and painted alike" do
-    svg, recorded = ColourSpec.shard(ColourSpec::STEREOTYPE), File.read(ColourSpec.fixture("colour-stereotype"))
+    svg, recorded = RenderProvenanceSpec.beside(ColourSpec.fixture("colour-stereotype"), ColourSpec.shard(ColourSpec::STEREOTYPE)), File.read(ColourSpec.fixture("colour-stereotype"))
     SvgGeometry.difference(recorded, svg).should be_nil
     SvgGeometry.paint_difference(recorded, svg).should be_nil
     g = ColourSpec.oracle("colour-stereotype", ColourSpec::STEREOTYPE)
@@ -495,11 +496,11 @@ describe "the shard's SVG under 07's cosmetic skinparams" do
       differs.call(recorded.sub(%(<g font-family="sans-serif"), %(<g font-family="serif"))).should_not be_nil
     end
 
-    it "reads only the jar's exact miter pair as absent" do
+    it "reads a polygon's miter join as written, so any other join or limit differs" do
       recorded.should contain("stroke-linejoin:miter;stroke-miterlimit:10;")
       differs.call(recorded.sub("stroke-miterlimit:10;", "stroke-miterlimit:4;")).should_not be_nil
       differs.call(recorded.sub("stroke-linejoin:miter;", "stroke-linejoin:round;")).should_not be_nil
-      differs.call(recorded.sub("stroke-linejoin:miter;", "")).should_not be_nil
+      differs.call(recorded.sub("stroke-linejoin:miter;stroke-miterlimit:10;", "")).should_not be_nil
     end
   end
 
@@ -582,7 +583,7 @@ describe "coloured activations" do
     "colour-act-delay"       => "A -> B ++ #red : x\n...\nB -> A : y",
   }.each do |file, body|
     it "draws #{body.inspect} byte for byte as 1.2026.3 did (#{file})" do
-      ColourSpec.shard(body).should eq(File.read(ColourSpec.fixture(file)))
+      RenderProvenanceSpec.beside(ColourSpec.fixture(file), ColourSpec.shard(body)).should eq(File.read(ColourSpec.fixture(file)))
     end
   end
 

@@ -90,7 +90,7 @@ module PlantUML::Render
       io << (p.closed? ? "<polygon" : "<polyline")
       fill(io, p.paint)
       io << %( points=") << p.points.join(',') { |(x, y)| "#{num(x)},#{num(y)}" } << '"'
-      style(io, p.paint)
+      style(io, p.paint, miter: p.closed?)
       io << "/>"
     end
 
@@ -171,10 +171,18 @@ module PlantUML::Render
       paint.fill_opacity.try { |o| io << %( fill-opacity="#{"%.5f" % o}") }
     end
 
-    private def self.style(io : IO, paint : DL::Paint) : Nil
+    # A polygon's stroke is joined with a miter up to 10 widths long, which
+    # 1.2026.8 and 1.2026.10 write on every polygon and 1.2026.3 never did.
+    # It is not the SVG default (4): a message's arrowhead has back corners
+    # at a miter ratio of 4.97, which limit 4 bevels and limit 10 does not
+    # (rasterised with librsvg 2.61.3 on 2026-11-17, plan 1354). The jar
+    # writes it after the width; no polygon in the 1.2026.10 recordings is
+    # dashed, so its place beside a dash is not measured.
+    private def self.style(io : IO, paint : DL::Paint, miter : Bool = false) : Nil
       return unless s = paint.stroke
       io << %( style="stroke:#{a(s.colour)};)
       io << "stroke-width:#{num(s.width)};" unless s.widthless?
+      io << "stroke-linejoin:miter;stroke-miterlimit:10;" if miter
       s.dash.try { |d| io << "stroke-dasharray:" << d.join(',') { |v| num(v) } << ';' }
       io << '"'
     end

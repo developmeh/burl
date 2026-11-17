@@ -1,4 +1,5 @@
 require "./spec_helper"
+require "./render_provenance_spec"
 require "../src/plantuml/render"
 require "./svg_geometry"
 require "./oracle_expected"
@@ -35,14 +36,14 @@ describe "slice 4's groups, against the oracle's SVG" do
   # T39: an `alt` holding a `loop`, the inner frame 19 right of the outer.
   it "draws a nested group byte for byte as 1.2026.3 did (groups-nested.svg)" do
     l = RenderGroupsSpec.layout("A -> B : x\nalt ok\nloop inner\nA -> B : y\nend\nend")
-    PlantUML::Render::Svg.render(l).should eq(RenderGroupsSpec.fixture("groups-nested.svg"))
+    RenderProvenanceSpec.beside("groups-nested.svg", PlantUML::Render::Svg.render(l)).should eq(RenderGroupsSpec.fixture("groups-nested.svg"))
   end
 
   # A14, G8: `group`'s first label in the tab, the bracketed second
   # label 15 right of it; the tab sized with the space before `[`.
   it "draws a group's two labels byte for byte as 1.2026.3 did (groups-second-label.svg)" do
     l = RenderGroupsSpec.layout("A -> B : x\ngroup a long label [second]\nA -> B : y\nend")
-    PlantUML::Render::Svg.render(l).should eq(RenderGroupsSpec.fixture("groups-second-label.svg"))
+    RenderProvenanceSpec.beside("groups-second-label.svg", PlantUML::Render::Svg.render(l)).should eq(RenderGroupsSpec.fixture("groups-second-label.svg"))
   end
 
   it "sizes a group's tab by its label as written, a space apiece before the `[`" do

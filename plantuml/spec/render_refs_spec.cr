@@ -1,4 +1,5 @@
 require "./spec_helper"
+require "./render_provenance_spec"
 require "../src/plantuml/render"
 require "./gherkin/oracle_geometry"
 
@@ -28,14 +29,14 @@ describe "slice 4's refs, against the oracle's SVG" do
   # T59: over two columns, whose spacing the frame widens.
   it "draws T59's ref byte for byte as 1.2026.3 did (refs-t59.svg)" do
     l = RenderRefsSpec.layout("ref over A, B : see other\nA -> B : x")
-    PlantUML::Render::Svg.render(l).should eq(RenderRefsSpec.fixture("refs-t59.svg"))
+    RenderProvenanceSpec.beside("refs-t59.svg", PlantUML::Render::Svg.render(l)).should eq(RenderRefsSpec.fixture("refs-t59.svg"))
   end
 
   # Over one column after a message: the frame overhangs B's lifeline
   # and grows the canvas instead of pushing anything.
   it "draws a ref over one column byte for byte as 1.2026.3 did (refs-over-one.svg)" do
     l = RenderRefsSpec.layout("A -> B : x\nref over B : y")
-    PlantUML::Render::Svg.render(l).should eq(RenderRefsSpec.fixture("refs-over-one.svg"))
+    RenderProvenanceSpec.beside("refs-over-one.svg", PlantUML::Render::Svg.render(l)).should eq(RenderRefsSpec.fixture("refs-over-one.svg"))
   end
 
   it "pushes the last column for a long text, the text 4 inside the frame" do
@@ -64,7 +65,7 @@ describe "slice 4's refs, against the oracle's SVG" do
   it "draws a ref and a group byte for byte as 1.2026.3 did, and reads the group's frame off it (refs-and-group.svg)" do
     l = RenderRefsSpec.layout("ref over A, B : r\nalt ok\nA -> B : y\nend")
     svg = RenderRefsSpec.fixture("refs-and-group.svg")
-    PlantUML::Render::Svg.render(l).should eq(svg)
+    RenderProvenanceSpec.beside("refs-and-group.svg", PlantUML::Render::Svg.render(l)).should eq(svg)
     d = PlantUML.parse("@startuml\n!pragma teoz true\nparticipant A\nparticipant B\nref over A, B : r\nalt ok\nA -> B : y\nend\n@enduml\n")
     f = OracleGeometry.new(OracleSvg.parse(svg), d).frame(5)
     {f.x!.lo, f.y!.lo}.should eq({13.0, 105.118})
@@ -80,7 +81,7 @@ describe "slice 4's refs, against the oracle's SVG" do
     "refs-block-blank-line"      => "A -> B : m\nref over A, B\nab\n\ncd\nend ref",
   }.each do |name, body|
     it "draws #{name} byte for byte as 1.2026.3 did (#{name}.svg)" do
-      PlantUML::Render::Svg.render(RenderRefsSpec.layout(body)).should eq(RenderRefsSpec.fixture("#{name}.svg"))
+      RenderProvenanceSpec.beside("#{name}.svg", PlantUML::Render::Svg.render(RenderRefsSpec.layout(body))).should eq(RenderRefsSpec.fixture("#{name}.svg"))
     end
   end
 

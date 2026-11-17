@@ -40,6 +40,33 @@ module RenderProvenanceSpec
     svg[/<\?plantuml ([0-9.]+)\?>/, 1]?
   end
 
+  # The miter join the shard writes on every polygon, as 1.2026.8 and
+  # 1.2026.10 do (svg.cr's `style`), and 1.2026.3 never did.
+  JAR_MITER = "stroke-linejoin:miter;stroke-miterlimit:10;"
+
+  # Whose drawing the fixture at `path` is: the version its `<?plantuml?>`
+  # line names, else its row's origin here, as `1.2026.3` or `shard`. A
+  # relative `path` is under `fixtures/render`. A fixture with neither is
+  # refused, so no comparison guesses.
+  def self.origin(path : Path | String) : String
+    path = RENDER / path unless Path[path].absolute?
+    if v = version(File.read(path))
+      return v
+    end
+    rel = Path[path].relative_to(RENDER).to_s
+    row = rows.find(&.path.==(rel)) || raise "#{path}: no <?plantuml?> line and no row in #{FILE}"
+    row.origin == "oracle-1.2026.3" ? "1.2026.3" : row.origin
+  end
+
+  # The shard's `svg` as it reads beside the fixture at `path`. Against
+  # 1.2026.3's drawing, exactly `JAR_MITER` is cut, since 1.2026.3 wrote no
+  # join; any other join or limit stays and differs. Against every other
+  # origin the shard's bytes are compared whole (plan 1354, miterlimit,
+  # burl-coordinator's ruling of 2026-11-17).
+  def self.beside(path : Path | String, svg : String) : String
+    origin(path) == "1.2026.3" ? svg.gsub(JAR_MITER, "") : svg
+  end
+
   # The fixtures that must have a row: every top-level SVG, and every o3
   # drawing (not a baseline) that does not name the target.
   def self.unstamped : Array(String)
