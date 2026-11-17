@@ -1,0 +1,12 @@
+@startuml
+/' multi
+line
+'/
+' one
+!$c = "pink"
+' cmt
+state A #$c-lightblue
+state B #red|white
+[*] --> A
+A --> B
+@enduml

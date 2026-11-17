@@ -1,0 +1,10 @@
+@startuml
+state C #lightblue ##[dotted]blue {
+  state A #pink
+  A --> B
+}
+state D {
+  state E #text:red
+}
+E --> A
+@enduml

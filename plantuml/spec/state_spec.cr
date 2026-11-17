@@ -21,7 +21,9 @@ module StateSpec
     s7-sides s7-blocks s7-floating s7-link s7-composite s7-same-side
     s8-stacked s8-side s8-nested s8-around
     s9-pins-push s9-exit-long s9-expansion s9-inverted s9-nested s9-sideways s9-only-port s9-outputs s9-in-cluster
-    s9-pins-ends s9-quotes)
+    s9-pins-ends s9-quotes
+    s10-gradient-run s10-gradient-cluster s10-styles s10-cluster-desc s10-diagonals s10-keys-redeclare s10-seed-spaces
+    s10-legacy s10-nested s10-text-desc s10-seed-preproc s10-seed-bom)
 
   def self.source(name : String) : String
     File.read(DIR / "#{name}.puml")
@@ -124,8 +126,15 @@ describe "what the state subset refuses by name (plan 1355 S1)" do
     "state A {\nstate B"                                                                  => "a composite state A that is never closed in a state diagram",
     "[*] --> A\n}"                                                                        => "a } with no composite state open in a state diagram",
     "state c <<junction>>\n[*] --> c"                                                     => "a stereotype <<junction>> on a state in a state diagram",
-    "state A #pink\n[*] --> A"                                                            => "a colour or a line style on a state in a state diagram",
-    "state A #pink : text\n[*] --> A"                                                     => "a colour or a line style on a state in a state diagram",
+    "state c <<choice>> #red\n[*] --> c"                                                  => "a colour or a line style on a pseudo-state in a state diagram",
+    "state A #red;header:blue\n[*] --> A"                                                 => "header: in a state's colour in a state diagram",
+    "state A #red;shadowing:true\n[*] --> A"                                              => "shadowing: in a state's colour in a state diagram",
+    "state A #notacolour\n[*] --> A"                                                      => "a state's colour notacolour in a state diagram",
+    "state A #transparent\n[*] --> A"                                                     => "a state's colour transparent in a state diagram",
+    "state A #line:red-blue\n[*] --> A"                                                   => "a state's line colour red-blue in a state diagram",
+    "hide empty description\nstate A #red\n[*] --> A"                                     => "a colour or a line style on a state under hide empty description",
+    "state S #line:red {\nstate X\n}"                                                     => "a composite's colour that begins with line: (1.2026.10: No such color) in a state diagram",
+    "state S #text:red;line:blue {\nstate X\n}"                                           => "a composite's colour that begins with text: (1.2026.10: No such color) in a state diagram",
     "[*] --> A\nA : a\\tb"                                                                => "an escape other than \\n in a state's description in a state diagram",
     "[*] --> A\nA :"                                                                      => "an empty description line in a state diagram",
     "[*] --> A\nA : **bold\\nstill**"                                                     => "bold (**) left open across a line break in a state's description in a state diagram",

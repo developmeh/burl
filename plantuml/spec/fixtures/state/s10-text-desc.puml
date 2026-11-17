@@ -1,0 +1,4 @@
+@startuml
+state "Long label" as L #FFAA00;text:blue : desc
+[*] --> L
+@enduml

@@ -1,0 +1,7 @@
+@startuml
+state A #red\blue
+state B #red/blue
+state C #red\blue
+state D #blue-red
+[*] --> A
+@enduml

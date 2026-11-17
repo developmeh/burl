@@ -1,0 +1,6 @@
+﻿@startuml
+state A #pink-lightblue
+state B #red|white
+[*] --> A
+A --> B
+@enduml
