@@ -584,6 +584,15 @@ module PlantUML::Render
       LayoutPass.min_class_width(@d)
     end
 
+    # The width a participant's or collections' text is centred in
+    # (`Heads.texts`): MinClassWidth, or 0 under `defaultTextAlignment
+    # left`, which keeps the text at the left padding (measured 2026-11-17
+    # on 1.2026.10: `A` at x 17 under left, 62.527 unset or under center;
+    # fixtures `mcw-align-*`).
+    private def head_centring_width : Float64
+      TextAlignment.left?(@d) ? 0.0 : min_class_width
+    end
+
     # `skinparam MinClassWidth N` (07, T55), 0 when not set. A folded
     # note's text reads it too (`NoteTile`).
     def self.min_class_width(d : Diagram) : Float64
@@ -786,11 +795,11 @@ module PlantUML::Render
                else
                  Heads.box(kind, c.left + ox, CANVAS_MARGIN + e1 + head_h - c.head_pref, c.width, c.head_pref)
                end
-      c.head_texts = Heads.texts(kind, c.head, false, lines, @measure, Heads.actor_style(@d), TextPadding.of(@d))
+      c.head_texts = Heads.texts(kind, c.head, false, lines, @measure, Heads.actor_style(@d), TextPadding.of(@d), head_centring_width)
       if @d.footbox?
         foot = Heads.box(kind, c.left + ox, oy + ymax, c.width, c.head_pref)
         c.foot = foot
-        c.foot_texts = Heads.texts(kind, foot, true, lines, @measure, Heads.actor_style(@d), TextPadding.of(@d))
+        c.foot_texts = Heads.texts(kind, foot, true, lines, @measure, Heads.actor_style(@d), TextPadding.of(@d), head_centring_width)
       end
       c.x = c.centre + ox
       # Lifelines are drawn whole and clipped to the page, which reaches 1

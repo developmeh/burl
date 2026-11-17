@@ -163,8 +163,8 @@ module PlantUML::Render
     #
     # The original rule, from the name alone:
     # `min_box` is `skinparam MinClassWidth N`: a participant's or
-    # collections' box is at least N + 14 wide, its name staying 7 in from
-    # the left; no other kind is widened (07, T55; measured 2026-10-05:
+    # collections' box is at least N + 14 wide, its name centred in the N
+    # (`Heads.texts`); no other kind is widened (07, T55; measured 2026-10-05:
     # an actor, a boundary, a database and a queue keep their width).
     def self.size(kind : ParticipantKind, tw : Float64, th : Float64, min_box : Float64 = 0.0, style : ActorStyle = ActorStyle::Stickman) : {Float64, Float64}
       box = {tw, min_box}.max
@@ -221,6 +221,15 @@ module PlantUML::Render
     # N` (`TextPadding`) the block is N further in and down; the caller has
     # sized the head from the block 2N larger.
     #
+    # `centre_in` is `skinparam MinClassWidth N`, or 0 under
+    # `defaultTextAlignment left` (`LayoutPass#head_centring_width`). When
+    # N is wider than a participant's or collections' block, the block is
+    # centred in the N the box was widened to: `participant A` under
+    # `MinClassWidth 100` draws `A` at 62.527, not 17 (PlantUML 1.2026.10,
+    # upstream 54cbdd6e; 1.2026.3 to 1.2026.9 drew it at the left padding).
+    # `skinparam padding` with MinClassWidth is refused (`TextPadding`), so
+    # no padding is added to the block here.
+    #
     # A name of several lines, or with creole (11 S1-S7; a display, a
     # `\n`): each line's baseline is the last one's, plus that line's
     # largest descent, plus this one's largest ascent; a run smaller than
@@ -229,8 +238,9 @@ module PlantUML::Render
     # (`Creole.trimmed`; `participant " a "` draws `a` 3.64 in, measured
     # 2026-10-11 on 1.2026.8). A stereotype line is drawn as it is: its
     # part's one blank each side is already trimmed.
-    def self.texts(kind : ParticipantKind, box : Rect, foot : Bool, lines : Array(Line), m : TextMeasure, style : ActorStyle = ActorStyle::Stickman, pad : Float64 = 0.0) : Array(TextRun)
+    def self.texts(kind : ParticipantKind, box : Rect, foot : Bool, lines : Array(Line), m : TextMeasure, style : ActorStyle = ActorStyle::Stickman, pad : Float64 = 0.0, centre_in : Float64 = 0.0) : Array(TextRun)
       block = lines.max_of(&.width)
+      room = kind.participant? || kind.collections? ? {centre_in - block, 0.0}.max / 2 : 0.0
       left, top = case
                   when g = glyph_size(kind, style)
                     {nil, foot ? box.y : box.y + g[1]}
@@ -241,7 +251,7 @@ module PlantUML::Render
                   else
                     {box.x + BOX_PAD, box.y + BOX_PAD}
                   end
-      left, top = left.try(&.+(pad)), top + pad
+      left, top = left.try(&.+(pad + room)), top + pad
       runs = [] of TextRun
       baseline, below = top, 0.0
       lines.each do |line|

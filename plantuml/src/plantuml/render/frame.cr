@@ -659,7 +659,9 @@ module PlantUML::Render
   # of slice 4's would have to read. So, as with `defaultFontSize`, it is
   # drawn only when every element's tile reads it or carries no text
   # (`TextAlignment.honours`), and refused by name otherwise. `left` is
-  # the default and changes nothing; any other value, and either with
+  # the default for most text: it moves a ref's lines and keeps a
+  # participant's name at the left padding under MinClassWidth
+  # (`left?`). Any other value, and either with
   # `sequenceMessageAlign` also set (which of the two wins is not
   # measured), is refused.
   module TextAlignment
@@ -688,10 +690,15 @@ module PlantUML::Render
 
     # Whether `defaultTextAlignment left` is written. It is the default for
     # most text, so `default` reads it as unset; a ref's lines are centred
-    # by default, and this moves them (`left?`, `RefTile#drawn`).
+    # by default, and this moves them (`left?`, `RefTile#drawn`). So is a
+    # participant's text under MinClassWidth (`LayoutPass#head_centring_width`).
     def self.left?(ctx : Context) : Bool
+      left?(ctx.diagram)
+    end
+
+    def self.left?(d : Diagram) : Bool
       v = nil
-      ctx.diagram.skinparams.each { |k, value| v = value if Skinparam.normalize(k) == "defaulttextalignment" }
+      d.skinparams.each { |k, value| v = value if Skinparam.normalize(k) == "defaulttextalignment" }
       v.try(&.strip.downcase) == "left"
     end
 

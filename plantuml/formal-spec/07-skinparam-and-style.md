@@ -398,6 +398,24 @@ follow.
   - `skinparam Padding N` draws its banner, "Please use CSS style
     instead of skinparam padding", on both versions, even at `Padding 0`
     (canvas 205x298 -> 326x319).
+- Measured 2026-11-17 on 1.2026.10 (`a00eddaf`; plan 1354 M3,
+  burl-pumlm3): `MinClassWidth N` centres a participant's or
+  collections' name block in the N its box is widened to, in the head
+  and the footbox, where 1.2026.3 to 1.2026.9 left it at the 7 padding
+  (upstream 54cbdd6e). `participant A` at N = 100 draws `A` at x 62.527,
+  not 17. A stereotype and a name of several lines move as one block,
+  each line still centred in it. An actor is not widened and does not
+  move, and a name wider than N does not move. `defaultTextAlignment
+  left` keeps the block at the padding, and `center` is the same as
+  unset. The classic engine centres too (T55's probe, below T55). The
+  257 pop25013 sources this changes are EQ against 1.2026.10. The
+  fixtures are `spec/fixtures/render/oracle/mcw-*` and the 19
+  `o3/minclass-*` note fixtures, which the move re-recorded from
+  1.2026.10 (M1) and M3 took off the expected-DIFF list.
+  Transcripts re-recorded from 1.2026.10, plan 1354 M3: 08's t198a
+  (T198), rewritten in place. 07's T55 keeps its 1.2026.3 lines, which
+  an @oracle scenario reads as 1.2026.3 parse evidence, and is re-run
+  in a dated paragraph below it. No feature scenario changed.
 
 ### `hide` / `show`
 
@@ -1832,6 +1850,8 @@ Bob --> Alice : ok
 participant-head#part1: rect(x=5,y=5,width=114,height=33.0679,rx=2.5,sw=0.5) text(x=12,y=26.9659,font-size=14 'Alice')
 participant-head#part2: rect(x=129,y=5,width=114,height=33.0679,rx=2.5,sw=0.5) text(x=136,y=26.9659,font-size=14 'Bob')
 ```
+
+Re-run on 1.2026.10, plan 1354 M3 (2026-11-17, burl-pumlm3). The same probe on the 1.2026.10 jar (`a00eddaf`, the flake's `plantuml-oracle-picture-1-2026-10`) exits 0. Each name is now centred in its 100-wide room: `Alice` at x 51.607 and `Bob` at 177.91, in boxes at 10 and 134 that are still 114 wide (upstream 54cbdd6e). The 1.2026.3 lines above are kept as they were recorded. They were reduced by `geo.pl`, which is not in this document, and the frame has moved since 1.2026.3 for other reasons (a 259 by 170 page, boxes 5 further in), so a 1.2026.10 line in that form could not be compared with them. The shard draws this probe as 1.2026.10 does: every line of 08's reducer, to 3 decimals, measured the same day. The examples that pin the rule are in `render_min_class_width_spec.cr`.
 
 ### T56. `SequenceMessagePadding 10`
 

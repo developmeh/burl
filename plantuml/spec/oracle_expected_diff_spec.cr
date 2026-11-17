@@ -16,7 +16,6 @@ module OracleExpectedDiffSpec
     "nbsp-trim"               => 5,
     "m11-cluster-title-words" => 14,
     "m12-cluster-title-wrap"  => 12,
-    "m3-minclass"             => 19,
   }
 
   # The directories the picture oracle's recordings live in.

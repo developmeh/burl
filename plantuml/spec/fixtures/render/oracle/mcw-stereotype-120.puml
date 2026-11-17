@@ -1,0 +1,7 @@
+@startuml
+!pragma teoz true
+skinparam MinClassWidth 120
+participant A <<Service>>
+participant B
+A -> B : hi
+@enduml

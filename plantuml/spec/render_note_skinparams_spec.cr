@@ -6,9 +6,9 @@ require "./oracle_expected"
 # 07's two skinparams that reach notes as well as heads and messages
 # (plan 318, lane-puml-geom6), against the oracle's own SVG under teoz
 # (`o3/`). It was first recorded 2026-10-11 on 1.2026.3, where each case
-# agreed with 1.2026.8; it is re-recorded from the pinned target, and the
-# MinClassWidth cases the target draws differently are on the
-# expected-DIFF list (plan 1354, M3).
+# agreed with 1.2026.8; it is re-recorded from the pinned target. In the
+# MinClassWidth cases the target centres each participant's name in its
+# widened head, and the shard does too (`Heads.texts`; plan 1354, M3).
 module NoteSkinparamSpec
   def self.shard(body : String) : String
     PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\n#{body}\n@enduml\n")))

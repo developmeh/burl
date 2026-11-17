@@ -24583,8 +24583,10 @@ path M104.089,57.068 L104.089,67.068 L114.089,67.068 L104.089,57.068 w=0.5
 text x=91.089 y=75.965 len= fs=13 "n"
 ```
 
+Re-recorded from 1.2026.10, plan 1354 M3 (2026-11-17, burl-pumlm3): t198a was re-run on the 1.2026.10 jar (`a00eddaf`) through the flake's `plantuml-oracle-picture-1-2026-10` and reduced by this transcript's reducer, which reproduces the 1.2026.8 lines byte for byte from a 1.2026.8 run. Only the four participant names move: under `MinClassWidth 100`, 1.2026.10 centres each one in its head (`A` from x 17 to 62.527, `B` from 141 to 186.45; upstream 54cbdd6e). The hnote is unchanged.
+
 ```
-$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < t198a.puml   # 1.2026.8 / 149874a, run directly, exit 0
+$ java -jar plantuml-1.2026.10.jar -tsvg -pipe < t198a.puml   # 1.2026.10 / a00eddaf, through the flake's plantuml-oracle-picture-1-2026-10, exit 0
 @startuml
 !pragma teoz true
 skinparam MinClassWidth 100
@@ -24600,13 +24602,13 @@ line 67,44.068 -> 67,117.48 dashed w=0.5
 -- B
 line 191,44.068 -> 191,117.48 dashed w=0.5
 rect x=10 y=10 w=114 h=33.068
-text x=17 y=31.966 len= fs=14 "A"
+text x=62.527 y=31.966 len= fs=14 "A"
 rect x=134 y=10 w=114 h=33.068
-text x=141 y=31.966 len= fs=14 "B"
+text x=186.45 y=31.966 len= fs=14 "B"
 rect x=10 y=117.48 w=114 h=33.068
-text x=17 y=139.446 len= fs=14 "A"
+text x=62.527 y=139.446 len= fs=14 "A"
 rect x=134 y=117.48 w=114 h=33.068
-text x=141 y=139.446 len= fs=14 "B"
+text x=186.45 y=139.446 len= fs=14 "B"
 line 67,75.774 -> 109,75.774
 line 109,75.774 -> 109,88.774
 line 68,88.774 -> 109,88.774

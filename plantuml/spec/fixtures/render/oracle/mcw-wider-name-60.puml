@@ -1,0 +1,7 @@
+@startuml
+!pragma teoz true
+skinparam MinClassWidth 60
+participant ANameWiderThanSixty
+participant B
+ANameWiderThanSixty -> B : hi
+@enduml
