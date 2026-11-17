@@ -453,9 +453,9 @@ module PlantUML::Render
   end
 
   # `skinparam ParticipantPadding N` moves nothing at any N, and its
-  # one-line spelling draws a deprecation banner; `padding` does too, and
-  # moves everything unless N is 0 (07 T22, T138; Paul, 2026-10-15: "Draw
-  # the banner, matching 1.2026.8"). `sequencePadding`, which normalises
+  # one-line spelling draws a deprecation banner; `padding` moves
+  # everything unless N is 0, and draws no banner on 1.2026.10 (07 T22,
+  # T138; Paul, 2026-10-15: "Draw the banner"). `sequencePadding`, which normalises
   # to a key nothing reads, moves nothing and warns nothing in any
   # spelling. So both no-op keys are accepted in every form, and `padding`
   # is laid out by `TextPadding`.
@@ -464,24 +464,30 @@ module PlantUML::Render
   DiagramChecks.accept_skinparam("padding")
   DiagramChecks::CONTEXT_CHECKS << ->(ctx : Context) { TextPadding.check(ctx) }
 
-  # The warnings banner (07 T138): `DiagramChromeFactory.addWarnings` at
-  # `149874a`, measured on 1.2026.8 on 2026-10-15. It draws whenever the
+  # The warnings banner (07 T138): `DiagramChromeFactory.addWarnings`
+  # (`WarningBannerBlock`, @ a00eddaf, 1.2026.10). It draws whenever the
   # diagram has a warning (`Diagram#warnings`), on every page, inside
   # the legend:
   #
-  # - each warning a line of 10-pt monospace, the block as wide as the
-  #   widest line + 20 and as tall as the lines + 10, with 10 more
-  #   between two warnings;
+  # - every line of every warning a line of 10-pt monospace, the block
+  #   as wide as the widest line + 20 and as tall as the lines + 10, with
+  #   10 more between two warnings;
+  # - a line drawn without its leading spaces, moved right by their
+  #   width, which still counts toward the block's: `  Padding 4` is drawn
+  #   at 27.041 against 15;
   # - the diagram drawn that block's height lower, at the same x, and the
   #   two together as wide as the wider of them: the canvas grows by the
-  #   height, and across to the block + 10 if that is wider (`A -> B` is
-  #   392 x 160 against 97 x 138);
+  #   height, and across to the block + 10 if that is wider (`A -> B :
+  #   hello` under ParticipantPadding is 404 x 218 against 97 x 138);
   # - a rounded `#FFFFCC` rect, stroked `#FFDD88` 3 wide, 3 in from the
   #   block and 10 narrower and 5 shorter than it, as wide as the diagram
-  #   when the diagram is the wider (392.918 on a 413-wide canvas); the
+  #   when the diagram is the wider (430.412 on a 451-wide canvas); the
   #   text 10 in and baseline 2 + its height down;
   # - a legend placed around the two, as it is placed around a diagram,
   #   and drawn before the banner when it is on top.
+  #
+  # Measured 2026-11-17 on 1.2026.10 (plan 1354 M5a; fixtures banner-pp,
+  # banner-wide and the pp-diff probe).
   class Banner
     SIZE    = 10.0
     PAD     = 10.0 # around the text, across: the block is the widest + 2 PAD
@@ -492,27 +498,31 @@ module PlantUML::Render
     RADIUS  =  2.5
     TEXT_DY =  2.0
 
-    getter warnings : Array(String)
-    getter widths : Array(Float64)
+    getter warnings : Array(Array(String))
     getter line_height : Float64
+    @measure : TextMeasure
 
-    def initialize(@warnings, @widths, @line_height)
+    def initialize(@warnings, @measure)
+      @line_height = @measure.line_height(SIZE, mono: true)
     end
 
     def self.of(ctx : Context) : Banner?
       w = ctx.diagram.warnings
       return nil if w.empty?
-      m = ctx.measure
-      new(w, w.map { |t| m.width(t, SIZE, mono: true) }, m.line_height(SIZE, mono: true))
+      new(w, ctx.measure)
+    end
+
+    private def mono_width(s : String) : Float64
+      @measure.width(s, SIZE, mono: true)
     end
 
     # The block's size, without the canvas's margin.
     def width : Float64
-      @widths.max + 2 * PAD
+      @warnings.flatten.max_of { |l| mono_width(l) } + 2 * PAD
     end
 
     def height : Float64
-      @warnings.size * @line_height + GAP * @warnings.size
+      @warnings.sum(&.size) * @line_height + GAP * @warnings.size
     end
 
     # The diagram's block (`w` by `h`, margins in) with the banner on top:
@@ -527,9 +537,16 @@ module PlantUML::Render
       # `URectangle.build(effectiveWidth - 10, height - 5)`, where the
       # effective width is the block's, margins out.
       rect = Rect.new(x + INSET, y + INSET, block_w - 2 * OUTER - 10.0, height - 5.0)
-      base = y + TEXT_DY
-      runs = @warnings.map_with_index do |t, i|
-        {t, x + PAD, base + (i + 1) * @line_height + i * GAP, @widths[i]}
+      baseline = y + TEXT_DY
+      runs = [] of {String, Float64, Float64, Float64}
+      @warnings.each do |lines|
+        lines.each do |l|
+          baseline += @line_height
+          shown = l.strip(' ')
+          lead = mono_width(l[0, l.size - l.lstrip(' ').size])
+          runs << {shown, x + PAD + lead, baseline, mono_width(shown)}
+        end
+        baseline += GAP
       end
       BannerDraw.new(rect, runs)
     end
