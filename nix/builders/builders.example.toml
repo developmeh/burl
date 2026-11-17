@@ -1,0 +1,80 @@
+# builders.toml: every machine burl's build wrapper may send work to
+# (plan 1352). This example holds today's three builders, as
+# ~/.claude/burl-buildslot.sh and /etc/nix/machines have them on
+# 2026-11-16. Copy it to ~/.config/burl/builders.toml, or point
+# BURL_BUILDERS at it.
+#
+# To add a builder, add one [[builder]] entry. `burl-route machines`
+# prints the /etc/nix/machines lines to paste, and `burl-route plan
+# <BURL_BUILD_KIND> <cmd...>` shows where a run would go and why.
+
+# The lock files every wrapper shares. The burl mod's fleet board reads
+# the same folder.
+slot_dir = "/home/paulscoder/.claude/burl-slots"
+
+# Paul's desktop. Tried first, used only while nobody is logged in at it
+# (Paul, 2026-11-16: "I game on this too so when I am logged in don't use
+# it"). If it does not answer, one Wake-on-LAN packet, then up to 30 s.
+[[builder]]
+name = "desktop"
+kind = "remote"
+preference = 1
+features = ["burl-render-exact"]
+host = "deskbox"
+user = "samuraipanzer"
+system = "x86_64-linux"
+ssh_key = "/home/paulscoder/.ssh/deskbox_builder_ed25519"
+max_jobs = 2
+speed = 4
+nix_features = ["big-parallel", "benchmark"]
+pool = "deskcheck"
+slots = 1
+lock = "try"
+gate = "login"
+ask = ["ssh", "-i", "/home/paulscoder/.ssh/deskbox_builder_ed25519", "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "ConnectTimeout=3", "-o", "HostKeyAlias=deskbox", "-o", "UserKnownHostsFile=/home/paulscoder/.ssh/deskbox.known_hosts", "-o", "StrictHostKeyChecking=yes", "samuraipanzer@192.168.1.44", "ask"]
+ask_timeout = 10
+path = ["nix", "store", "ping", "--store", "ssh-ng://deskbox"]
+wake = "wol"
+wake_timeout = 30
+wol_mac = "6c02e041fb95"
+wol_address = "192.168.1.255:9"
+sleep = "suspend"
+noanswer_file = "desk-noanswer"
+noanswer_ttl = 600
+hold_seconds = 60
+watch_poll = 15
+
+# The AWS build box. Where everything goes when the desktop cannot take
+# it; a run waits for one of its locks. It stops itself after 30 idle
+# minutes, and a run that finds it stopped wakes it with `box up`.
+[[builder]]
+name = "aws"
+kind = "remote"
+preference = 2
+features = ["burl-render-exact"]
+host = "buildbox"
+user = "nixbuilder"
+system = "x86_64-linux"
+ssh_key = "/home/paulscoder/.ssh/buildbox_ed25519"
+max_jobs = 8
+speed = 2
+nix_features = ["big-parallel", "benchmark"]
+pool = "boxcheck"
+slots = 3
+lock = "wait"
+gate = "none"
+answers = ["nix", "store", "ping", "--store", "ssh-ng://buildbox"]
+wake = "aws"
+wake_command = ["nix", "develop", "/home/paulscoder/repos/burl#buildbox", "-c", "bash", "/home/paulscoder/repos/burl/nix/buildbox/box.sh", "up"]
+sleep = "aws-stop"
+
+# This laptop: plain builds and local checks, sized for its memory.
+[[builder]]
+name = "laptop"
+kind = "local"
+preference = 3
+features = ["burl-render-exact"]
+pool = "slot"
+slots = 4
+check_pool = "check"
+check_slots = 1

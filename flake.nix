@@ -86,6 +86,8 @@
         ./nix/buildbox/flake-module.nix
         # Spec runs as derivations, for the box to run (plan 281, BUILDBOX).
         ./nix/boxrun/flake-module.nix
+        # Builders as config: burl-route and burl-boxd (plan 1352).
+        ./nix/builders/flake-module.nix
       ];
 
       perSystem = { config, pkgs, lib, system, ... }:
