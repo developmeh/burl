@@ -84,6 +84,20 @@
           touch $out
         '';
 
+        # box.sh's name_orphans (plan 281, ORPHANBOX): a burl-buildbox AWS
+        # holds that the state does not name is printed to stderr as
+        # "box: ORPHAN ...", with the command to terminate it, by up, down
+        # and status, and nothing refuses. box.sh is sourced for its
+        # functions, with aws and instance_id stubbed (box-orphan-spec.sh):
+        # needs no AWS and no box. Then a mutant per rule, each red.
+        burl-buildbox-orphans = pkgs.runCommand "burl-buildbox-orphans" { } ''
+          bash ${./box-orphan-spec.sh} ${./box.sh} --mutants | tee log
+          [ "''${PIPESTATUS[0]}" = 0 ] || exit 1
+          grep -q '^box-orphan-spec: every case holds' log || { echo "the cases did not run"; exit 1; }
+          [ "$(grep -c '^ok: mutant [a-z]*: red' log)" = "$(grep -c '^mutate [a-z]* ' ${./box-orphan-spec.sh})" ] || { echo "not every mutant went red"; exit 1; }
+          cp log $out
+        '';
+
         # The desktop builder's gate, ask, idle and stat modes (plan 281,
         # DESKBOX; nix/deskbox/deskbox.sh), run here with loginctl,
         # systemd-inhibit, nix-daemon and the suspend all stubbed
