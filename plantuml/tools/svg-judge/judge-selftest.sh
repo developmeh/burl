@@ -18,6 +18,9 @@
 # - the arms after the page stand-ins: a source that names its diagram is
 #   judged page by page, whatever name the jar writes it under.
 set -u
+# judge.sh refuses a run with no executable GRAPHVIZ_DOT. The stub `java` here
+# never runs dot, so any executable stands in for it.
+export GRAPHVIZ_DOT=$BASH
 here=$(cd "$(dirname "$0")" && pwd)
 : "${PYTHON:?python3}" "${SVGCMP:?svgcmp}"
 t=$(mktemp -d)

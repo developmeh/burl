@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# box-run.sh judge [--rerun] SRC OLD NEW [LIST] | spec [--rerun] TREE FILE...
+# box-run.sh judge [--rerun] [--oracle V] SRC OLD NEW [LIST] | spec [--rerun] TREE FILE...
 #
 # `just box-judge` and `just box-spec`: build `plantumlJudge` or
 # `boxSpecRun` (nix/boxrun/flake-module.nix says what each runs) and print
@@ -148,7 +148,14 @@ args=(--argstr tool "git+file://$repo")
 if [ -n "$rerun" ]; then args+=(--argstr rerun "$rerun"); fi
 case $kind in
   judge)
-    [ $# = 3 ] || [ $# = 4 ] || die "usage: just box-judge [--rerun] SRC OLD NEW [LIST]"
+    # `--oracle V` judges against picture jar V (plantuml/flake-module.nix,
+    # pictureJars): 1.2026.8, the default and the gates' target, or
+    # 1.2026.9, the candidate plan 1354 weighs.
+    if [ "${1:-}" = --oracle ]; then
+      [ -n "${2:-}" ] || die "--oracle names a version, like 1.2026.9"
+      args+=(--argstr oracle "$2"); oracle=$2; shift 2
+    fi
+    [ $# = 3 ] || [ $# = 4 ] || die "usage: just box-judge [--rerun] [--oracle V] SRC OLD NEW [LIST]"
     [ -d "$1" ] || die "SRC $1 is not a directory"
     src=$(cd "$1" && pwd)
     old=$(tree_url "$2") || exit 2
@@ -168,7 +175,7 @@ case $kind in
       done < "$4" > "$list" || exit 2
       args+=(--argstr list "$list")
     fi
-    echo "box-judge: on $where; src $src; old $old; new $new" >&2
+    echo "box-judge: on $where; src $src; old $old; new $new; oracle ${oracle:-1.2026.8}" >&2
     ;;
   oraclecmp)
     [ $# = 4 ] || die "usage: just box-oracle-cmp SRC VERSION_A VERSION_B LIST"

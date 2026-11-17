@@ -370,6 +370,72 @@
       # `nix run .#plantuml-oracle-picture-1-2026-9 -- -tsvg -pipe < x.puml`,
       # or `PLANTUML_PICTURE_VERSION=1.2026.9 oracle.sh svg`.
       packages.plantuml-oracle-picture-1-2026-9 = plantumlPicture9;
+
+      # The candidate oracle's control (plan 1354, R1): it shows that
+      # 1.2026.9 runs, that it is the jar it says it is, and that a jar-vs-jar
+      # byte compare can tell the two oracles apart. Pages are compared with
+      # `<?plantuml-src ...?>` and `<?plantuml VERSION?>` taken off, the two
+      # things that differ between any two versions whatever they draw.
+      #   - same-description.puml and same-state.puml must be the same bytes
+      #     on both jars (the negative control: the comparison does not
+      #     invent differences).
+      #   - diff-sequence.puml must differ (the positive control). 1.2026.9
+      #     wraps each participant's lifeline, head and tail, and each
+      #     message, in a `<g class=... data-...>` group that 1.2026.8 does
+      #     not write (upstream 0862a60a). With those groups' open and close
+      #     tags dropped it must be the same again, which pins the reason
+      #     for the difference: if anything else moves, this check fails.
+      #   - smetana-description.puml is same-description.puml with
+      #     `!pragma layout smetana`. On each jar it must differ from the
+      #     plain page, so the plain page was laid out by dot: a jar with no
+      #     GRAPHVIZ_DOT falls back to Smetana silently, and the SAME above
+      #     would then compare two Smetana pages (burl-pumlstate, 2026-11-16).
+      #     This witnesses the wrappers' dot (plantumlJarWrapper), not the
+      #     judge's: judge.sh starts the jar itself, and plantuml-judge's
+      #     C4 page and judge.sh's refusal are what hold that one.
+      legacyPackages.plantumlChecks.plantuml-oracle-candidate = pkgs.runCommand "plantuml-oracle-candidate"
+        { src = ./spec/fixtures/oracle-candidate; } ''
+          export HOME=$TMPDIR
+          fail() { echo "plantuml-oracle-candidate: $*" >&2; exit 1; }
+          v8=$(${plantumlPicture}/bin/plantuml -version 2>&1 | head -1)
+          v9=$(${plantumlPicture9}/bin/plantuml -version 2>&1 | head -1)
+          case $v8 in "PlantUML version 1.2026.8 / 149874a "*) ;; *) fail "1.2026.8's jar says: $v8" ;; esac
+          case $v9 in "PlantUML version 1.2026.9 / 18d0aae "*) ;; *) fail "1.2026.9's jar says: $v9" ;; esac
+          norm() { sed -E 's/<\?plantuml-src [^?]*\?>//g; s/<\?plantuml [0-9.]+\?>//g' "$1"; }
+          # Each tag on its own line, then the 1.2026.9 wrapper groups and
+          # every bare `<g>` and `</g>` dropped, on both sides alike.
+          ungroup() {
+            norm "$1" | sed 's/></>\n</g' \
+              | grep -vE '^<g( class="(participant|message)[^"]*"[^>]*)?>$|^</g>$'
+          }
+          for f in same-description same-state diff-sequence smetana-description; do
+            for v in 8 9; do
+              p=${plantumlPicture}; [ $v = 9 ] && p=${plantumlPicture9}
+              $p/bin/plantuml -tsvg -pipe < $src/$f.puml > $f.$v.svg || fail "$f on 1.2026.$v exited $?"
+              grep -q '<svg' $f.$v.svg || fail "$f on 1.2026.$v wrote no SVG"
+            done
+          done
+          for f in same-description same-state; do
+            cmp -s <(norm $f.8.svg) <(norm $f.9.svg) || fail "$f differs between the jars"
+            echo "$f: SAME"
+          done
+          for v in 8 9; do
+            # data-source-line goes too: the pragma line moves every one.
+            if cmp -s <(norm same-description.$v.svg | sed -E 's/ data-source-line="[0-9]+"//g') \
+                      <(norm smetana-description.$v.svg | sed -E 's/ data-source-line="[0-9]+"//g'); then
+              fail "on 1.2026.$v the description page is the same with and without the Smetana pragma: it was not laid out by dot"
+            fi
+            echo "same-description on 1.2026.$v: laid out by dot (differs from its Smetana copy)"
+          done
+          if cmp -s <(norm diff-sequence.8.svg) <(norm diff-sequence.9.svg); then
+            fail "diff-sequence is the same on both jars; the compare cannot tell the oracles apart"
+          fi
+          grep -q '<g class="message"' diff-sequence.9.svg || fail "1.2026.9 wrote no message group"
+          cmp -s <(ungroup diff-sequence.8.svg) <(ungroup diff-sequence.9.svg) \
+            || fail "diff-sequence differs by more than 1.2026.9's wrapper groups"
+          echo "diff-sequence: DIFF, and only by the wrapper groups"
+          touch $out
+        '';
       # The fontconfig file both oracles run under, for a tool that starts
       # the jar itself (`tools/svg-judge/judge.sh`) and must measure with
       # the same fonts.
@@ -416,6 +482,10 @@
             ''}
             export PLANTUML_JAR=${pictureJar oracle}/lib/plantuml.jar
             export ORACLE_VERSION=${oracle}
+            # The oracle wrappers' dot (plantumlJarWrapper). With none, the
+            # jar lays a description, C4 or state page out with Smetana
+            # instead, silently and with exit 0 (burl-pumlstate, 2026-11-16).
+            export GRAPHVIZ_DOT=${pinnedDot}
             export JAVA=${pkgs.jre}/bin/java
             export PYTHON=${pkgs.python3}/bin/python3
             export ORACLE_FONTS=${plantumlOracleFonts}
@@ -495,6 +565,13 @@
       # line says an unchanged page reads EQ, the second that a changed
       # one reads DIFF (the positive control), and a judge that read every
       # page EQ, or failed to run, cannot pass.
+      #
+      # e.puml is a C4 page (spec/fixtures/description/c4-birel.puml), which
+      # the jar lays out with dot. It must read `EQ EQ`, and so witnesses
+      # that the judge's jar ran with the pinned GRAPHVIZ_DOT: with none, the
+      # jar lays it out with Smetana and the shard's dot page reads DIFF
+      # (burl-pumlstate and burl-support, 2026-11-16). The wrappers' own
+      # dot is witnessed separately, by plantuml-oracle-candidate.
       legacyPackages.plantumlChecks.plantuml-judge =
         let
           r = config.legacyPackages.plantumlJudge {

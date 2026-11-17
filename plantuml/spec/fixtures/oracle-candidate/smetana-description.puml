@@ -1,0 +1,6 @@
+@startuml
+!pragma layout smetana
+rectangle "Web App" as w
+database "DB" as d
+w --> d : reads
+@enduml
