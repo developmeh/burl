@@ -68,7 +68,9 @@ on a note gives every ancestor's guidance, outermost first.
 - **Questions for the owner** are `burl_question_ask`: a level-2 heading
   ending `{single}` (or `{multi}`), options as `- [ ]` lines, the
   recommended option first and marked "(recommended)". Read answers with
-  `burl_question_answers`.
+  `burl_question_answers`. Close a question nobody will answer with
+  `burl_question_stale` (it reads as state `stale`, out of the owner's
+  open questions); `stale: false` reopens it.
 - **A link to a question needs the note's id**:
   `burl://note/<note stable_id>#<line stable_id>`. A bare line id opens
   burl with nothing loaded.
@@ -93,7 +95,7 @@ A lane binds it with the mod's `bind_todo {note: <id>, worktree: "<path>"}` at t
 its unit; the status line then shows done/total, and `/burl-fleet` lists
 every bound session, its worktree, its check slot and its waits.
 `wait_on` marks a lane as waiting on a question (`burl://note/...`) or a
-free-text reason; answered questions drop by themselves.
+free-text reason; answered and stale questions drop by themselves.
 
 ## Upgrading burl while sessions hold the file
 

@@ -689,6 +689,9 @@ module Burl
         # archived as it was: a restore, not an un-archive (#564).
         archived = Burl::Archive.archive!(@notes, id)
         flagged = archived.flagged
+        # The questions the archive closed as stale, put back by the undo
+        # once the flags are clear (plan 1303, slice 2b).
+        marks = archived.marked
         push_edit(Edit.new(
           # Redo re-archives. The squash is idempotent by construction --
           # it deletes what nothing points at, and the first pass already
@@ -697,12 +700,19 @@ module Burl
           # `replace` changes the one array both procs hold, so no
           # closured local is reassigned (HANDOFF.md warns about that
           # shape).
-          -> { flagged.replace(Burl::Archive.archive!(@notes, id).flagged); nil },
-          # The move back and the flag in one window (plan 285 backlog
-          # (b)); the footer's callback only after both have committed.
+          -> {
+            redone = Burl::Archive.archive!(@notes, id)
+            flagged.replace(redone.flagged)
+            marks.replace(redone.marked)
+            nil
+          },
+          # The move back, the flag and the stale marks in one window (plan
+          # 285 backlog (b); plan 1303, slice 2b); the footer's callback
+          # only after all have committed.
           -> { @notes.atomically do
             @notes.move(id, old_parent_id, old_sort_key)
             flagged.each { |f| @notes.set_archived(f, false) }
+            Burl::Archive.reopen_marked!(@notes, marks)
           end
           @on_archive_undone.try &.call(title) },
         ))

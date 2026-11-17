@@ -278,6 +278,12 @@ module Burl
           actions[App.question_field_action(i)] = -> { focus_question_field!(i); nil }
         end
         actions["question-field-commit"] = -> { commit_question_field!; nil }
+        # Plan 1303's "mark stale" and "reopen" links, on the same pattern:
+        # see `App::MAX_QUESTION_LINKS` (app_question.cr).
+        MAX_QUESTION_LINKS.times do |i|
+          actions[App.question_stale_action(i)] = -> { mark_question_stale!(i, true); nil }
+          actions[App.question_reopen_action(i)] = -> { mark_question_stale!(i, false); nil }
+        end
         actions["question-field-cancel"] = -> { cancel_question_field!; nil }
 
         # #87's inline images, on the same pattern a third time -- see

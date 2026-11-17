@@ -372,11 +372,15 @@ module Burl
       # invalid to the ui and the MCP"*): `question.state` says `invalid`
       # in `burl_task_list`, and the reading view's tag says it. Its
       # children, boxes nested under its options, do not count either way.
+      #
+      # A stale question is done too (plan 1303): it is closed, so every
+      # reader of open tasks drops it. The search tells the three states
+      # apart with `Search.question_state`, never with this.
       def done : Bool
         if parsed = todo
           parsed.done
         elsif asked = question
-          asked.question.answered? || asked.question.state.invalid?
+          !asked.question.state.unanswered?
         elsif adopted?
           sentinel_todo.done
         else

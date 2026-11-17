@@ -43,7 +43,7 @@ The drawer's controls:
 - **Aa** matches case; **(.\*)** reads the query as a regular expression; **archived** includes [archived notes](notebooks-and-tree.md), which are otherwise left out.
 - **in:** limits the search to named notes and their children. Right-click a chip to exclude that note instead.
 - **+ filter** adds a tag filter: a `+project`, an `@context`, a priority such as `(A)`, or a `key:value` pair such as `due:2026-10-20`. `due:` alone matches any value. Right-click a filter chip to exclude it.
-- **+ filter** also takes `?open`, which keeps only the questions nobody has answered, and `?done`, which keeps only the answered ones (a question marked invalid counts as answered). Either one leaves nothing but questions in the results, and turns **questions** on if it was off; switching **questions** off removes the chip.
+- **+ filter** also takes a question's state. `?open` keeps the questions nobody has answered. `?done` keeps the answered ones, and a question marked invalid counts as answered. `?stale` keeps the ones [closed as stale](remarks-and-questions.md#close-a-question-nobody-will-answer). Every question is in exactly one of the three, so excluding `?done` (right-click its chip) keeps the open and stale ones. Any of them leaves nothing but questions in the results, and turns **questions** on if it was off; switching **questions** off removes the chip.
 - **+ group** starts another set of filters. Within a group, **any** or **all** (click to flip) says how its filters combine; groups are always combined with "and".
 
 To search one branch, right-click a note in the tree and choose **Search in <note>**.

@@ -90,11 +90,68 @@ module Burl
             json.field "format", note.format
             json.field "count", questions.size
             json.field "answered", questions.count(&.answered?)
+            json.field "stale", questions.count(&.state.stale?)
             json.field "questions" do
               json.array do
                 questions.each { |q| json.object { write_question_fields(json, q, ids[q.line]?) } }
               end
             end
+          end
+        end
+      end
+
+      # Plan 1303, slice 2: one question closed as stale, or reopened.
+      #
+      # Read and written as `burl_task_complete` is: the note and its hash
+      # in one read, the edit computed against that version's lines, and
+      # the write merged against it (`#merge_task_body`), so a line a
+      # person typed in between survives. The edit is burl-md's
+      # (`BurlMd.mark_stale`), one line, spliced at the marker.
+      #
+      # Only an unanswered question can be closed (Paul, 2026-11-16).
+      # Reopening is allowed wherever the word is, answered questions
+      # included, so a heading where an answer and the word met in a drain
+      # can be cleaned up (coordinator, ruling (c)).
+      private def question_stale(args : JSON::Any) : String
+        note_id = arg_i64(args, "note_id")
+        stable_id = arg_s(args, "stable_id")
+        stale = arg_b?(args, "stale")
+        stale = true if stale.nil?
+        note, base = fetch_with_hash(note_id)
+        unless note.format == "markdown"
+          raise ToolFailure.new("note #{note_id} is a #{note.format} note: a question is markdown, " \
+                                "so there is none here to close")
+        end
+        blocks = task_base_blocks(note_id, base) || @notes.blocks.of(note_id)
+        body = Blocks.join(blocks.map(&.text))
+        line = blocks.index { |b| b.stable_id == stable_id } ||
+               raise ToolFailure.new("#{stable_id} is not a line of note #{note_id}. Pass the stable_id " \
+                                     "burl_question_ask returned as ask.stable_id, or a question's " \
+                                     "from burl_question_answers.")
+        question = BurlMd.questions(body).find { |q| q.line == line } ||
+                   raise ToolFailure.new("line #{line} of note #{note_id} (#{stable_id}) is not a question's " \
+                                         "heading. burl_question_answers lists the note's questions " \
+                                         "with their stable_ids.")
+        if stale && !question.stale_marked? && !question.state.unanswered?
+          raise ToolFailure.new("the question #{question.title.inspect} is #{question.state.to_s.downcase}, " \
+                                "and only an unanswered question can be closed as stale.")
+        end
+        edits = begin
+          BurlMd.mark_stale(body, question, stale)
+        rescue ex : BurlMd::Error
+          raise ToolFailure.new(ex.message || "the question's marker could not be rewritten")
+        end
+        merge = edits.empty? ? nil : merge_task_body(note_id, base, BurlMd.apply(body, edits))
+        read = fetch(note_id)
+        now = BurlMd.questions(read.body)
+        ids = @notes.blocks.of(note_id).map(&.stable_id)
+        after = ids.index(stable_id).try { |at| now.find { |q| q.line == at } } || question
+        JSON.build do |json|
+          json.object do
+            json.field "changed", !edits.empty?
+            json.field "note_id", note_id
+            json.field "question" { write_question(json, after, stable_id) }
+            write_merge_field(json, base, merge)
           end
         end
       end
@@ -147,6 +204,7 @@ module Burl
         json.field "kind", q.kind.single? ? "single" : "multi"
         json.field "state", q.state.to_s.downcase
         json.field "answered", q.answered?
+        json.field "stale_marked", q.stale_marked?
         json.field "problem", q.problem
         json.field "answers", q.answers
         json.field "options" do

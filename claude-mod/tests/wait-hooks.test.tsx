@@ -15,7 +15,7 @@ const PID = 4242
 const SEATS = `${HOME}/.claude/burl-mod/seats`
 const Q = (n: number) => `${String(n).padStart(2, '0')}a1aaf232787e6b8d517a3169f2932a`.slice(0, 32)
 
-type Question = { stable_id: string; title: string; answered: boolean }
+type Question = { stable_id: string; title: string; answered: boolean; state?: string }
 type Burl = { questions: Record<number, { title: string; questions: Question[] }>; gone: Set<number>; archived: Set<number> }
 
 // burl-mcp as the lane's mod sees it: note 50 is its todo note (two open
@@ -258,6 +258,41 @@ test("an answered question drops at the lane's next turn end, and the seat file 
   expect(engine.last()).toBe('lane-scratch 1/3 0s | waiting on Paul (1)')
   expect(engine.seat().waits.map((wait: { id: string }) => wait.id)).toEqual(['w2'])
   expect(burl.hookWindow.late).toEqual([])
+})
+
+// Plan 1303, slice 4: burl_question_answers says `state: "stale"` for a
+// question closed without an answer, and `answered` stays false. A wait on
+// it ends as an answered one's does.
+test("a question closed as stale drops at the lane's next turn end, as an answered one does", async ($, on) => {
+  const { clock, burl, engine, notes } = await bound($, on)
+  await burl.hookWindow.within(() => waitOn($, { question: 'burl://note/1135' }))
+
+  await endTurn($, clock, burl.hookWindow.within)
+  expect(engine.last()).toBe('lane-scratch 1/3 0s | waiting on Paul (2)')
+
+  notes.questions[1135]!.questions[0]!.state = 'stale'
+  await endTurn($, clock, burl.hookWindow.within)
+
+  expect(notes.questions[1135]!.questions[0]!.answered).toBe(false)
+  expect(engine.last()).toBe('lane-scratch 1/3 0s | waiting on Paul (1)')
+  expect(engine.seat().waits.map((wait: { id: string }) => wait.id)).toEqual(['w2'])
+})
+
+test('wait_on refuses a question closed as stale, and a note whose questions are all answered or stale', async ($, on) => {
+  const { engine, notes } = await bound($, on)
+  notes.questions[1135]!.questions[0]!.state = 'stale'
+
+  const one = await waitOn($, { question: `burl://note/1135#${Q(1)}` })
+  expect(one.deny).toBe('That question was closed as stale; nothing is waiting.')
+
+  // The control: the note's other open question still binds.
+  const rest = await waitOn($, { question: 'burl://note/1135' })
+  expect(rest.deny).toBeUndefined()
+  expect(engine.seat().waits.map((wait: { stableId: string }) => wait.stableId)).toEqual([Q(3)])
+
+  notes.questions[1142]!.questions[0]!.state = 'stale'
+  const all = await waitOn($, { question: 'burl://note/1142' })
+  expect(all.deny).toBe('Every question in note 1142 is answered or closed as stale; nothing is waiting.')
 })
 
 test("a deleted note's questions drop as if answered, and a failed read drops nothing", async ($, on) => {

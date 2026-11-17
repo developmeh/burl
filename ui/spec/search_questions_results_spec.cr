@@ -47,6 +47,20 @@ describe "Burl::UI::SearchResults, question rows" do
     end
   end
 
+  # Plan 1303, slice 1. The plain question beside it is the control: its
+  # tag carries no state word.
+  it "says stale between the kind word and the time, on a stale question only" do
+    body = "## Ship it? {single stale}\n\n- [ ] Yes\n- [ ] No\n\n## Which? {multi}\n\n- [ ] A\n- [ ] B"
+    sq_rows(body, SQQ.questions, {0 => SQ_ASKED_ID, 5 => SQ_ASKED_ID}) do |rows|
+      asked = rows.select(&.asked?)
+      asked.map(&.tag.split(" - asked ").first).should eq(["pick one - stale", "pick any"])
+      asked.map(&.text).should eq(["Ship it?", "Which?"])
+    end
+    stale = BurlMd.questions(body).first
+    Burl::UI::QuestionTag.text(stale).should eq("pick one - stale")
+    Burl::UI::QuestionTag.longest(stale).should eq("pick one - answered")
+  end
+
   it "says nothing about when for a line id that is not a UUIDv7" do
     sq_rows("## Ship it? {single}\n\n- [ ] Yes\n- [ ] No", SQQ.questions, {0 => "0" * 32}) do |rows|
       rows.find!(&.asked?).tag.should eq("pick one")

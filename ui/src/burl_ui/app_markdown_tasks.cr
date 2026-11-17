@@ -335,6 +335,10 @@ module Burl
         end
         return false unless found
         question, index = found
+        # A stale question takes no answer until it is reopened (plan 1303):
+        # its option is drawn with no action, and this refuses the scripted
+        # path to the same row.
+        return true if question.state.stale?
         edits = begin
           BurlMd.answer(before, question, index)
         rescue BurlMd::Error

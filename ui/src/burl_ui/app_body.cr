@@ -451,6 +451,9 @@ module Burl
       # photographs the hand, it does not test that hovering produces
       # one. That needs a real pointer.
       @body_link_hover_pinned : Int32? = nil
+      # Where `#update_body_link_cursor` last found the pointer, for
+      # `#hovered_row?`; nil while the pointer belongs to something else.
+      @row_hover_point : {Int32, Int32}? = nil
 
       # `pointer:x:y`'s pin (plan 188, slice 3): a position rather than
       # an index, for what is not a link -- an embed card's header title
@@ -1327,6 +1330,10 @@ module Burl
                  else
                    {Raylib.get_mouse_x, Raylib.get_mouse_y}
                  end
+        # Kept for `#hovered_row?` (app_question.cr): a question's hover link
+        # is placed only while the pointer is on its row, and the next
+        # placement reads where the pointer was here.
+        @row_hover_point = blocked ? nil : {px, py}
         ref, action = blocked ? {nil, nil} : body_interaction_at(px, py)
         note_citation_hover(action)
         note_embed_follow_hover(action)

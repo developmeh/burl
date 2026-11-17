@@ -1,0 +1,18 @@
+# Plan 1303 slice 1: the reading view of a stale question. The marker is
+# hidden, stale or not (no brace in body_drawn), and the tag reads
+# `pick one - stale`. A stale heading with a ticked box reads answered:
+# the answer outranks the word. `Still open?` is the control, a plain
+# unanswered question. TASKS counts the stale one as done. The gray
+# frame S3-stale-question-reopen-on-hover-r2 draws is slice 3's; with no
+# pointer on a heading row no link is drawn (frame
+# S3-stale-question-pointer-away-r2).
+mode Tree
+format markdown
+rows 6
+selected 3
+row 3 title A nested note
+body_text ## Ship it? {single stale}\n\n- [ ] Yes\n- [ ] Not yet\n\n## Which platforms? {multi stale}\n\n- [x] Linux\n- [ ] macOS\n\n## Still open? {single}\n\n- [ ] Yes\n- [ ] No
+body_drawn Ship it?pick one - stale\n\n( ) Yes\n( ) Not yet\n\nWhich platforms?pick any - answered\n\n[x] Linux\n[ ] macOS\n\nStill open?pick one\n\n( ) Yes\n( ) No
+body_lines 14
+task_counts 1 open - 2 done
+region_count body.question_link 0

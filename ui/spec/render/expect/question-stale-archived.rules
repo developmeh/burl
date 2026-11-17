@@ -1,0 +1,8 @@
+# Plan 1303 slice 3: an archived note offers no "mark stale" link, even
+# with the pointer pinned on its question's heading row. The question is
+# drawn, unanswered, so the absence is the link's and not the question's.
+mode Tree
+format markdown
+row 7 title Retired handoff
+body_drawn Ship it?pick one\n\n( ) Yes\n( ) No
+region_count body.question_link 0

@@ -175,7 +175,15 @@ module Burl
         # folder moves; its descendants keep their places under it, and
         # `#archive_descendants!` reads them inside this window.
         flagged = [] of Note
+        closed = Closed.new([] of Marked, [] of String)
         notes.atomically do
+          # The marks first, while every note is still writable: a flagged
+          # note refuses a body write (plan 1303, slice 2b). The notes to
+          # mark are read here, from the flags as they stand, so marks that
+          # ever landed after the flags would be refused loudly rather than
+          # skipped (burl-support's F-A).
+          live = ([notes.find(id)].compact + notes.subtree(id, Int32::MAX)).reject(&.archived?)
+          closed = close_questions!(notes, live)
           notes.archive_into!(id, section.id, notes.next_sort_key(section.id))
           flagged = notes.archive_descendants!(id)
         end
@@ -183,7 +191,69 @@ module Burl
         # cascade. A descendant flagged before was not changed here.
         dropped = notes.merkle.squash_note!(stable_id) +
                   flagged.sum(0_i64) { |d| notes.merkle.squash_note!(d.stable_id) }
-        Archived.new(dropped, [id] + flagged.map(&.id))
+        Archived.new(dropped, [id] + flagged.map(&.id), closed.marked, closed.unmarked)
+      end
+    end
+
+    # Closes every unanswered question in *targets* as stale, and returns
+    # the lines it changed and the questions it could not mark (plan 1303,
+    # slice 2b; Paul, 2026-11-16: *"Write stale at archive time"*).
+    # Answered and invalid questions are left as they are.
+    #
+    # Called inside `.archive!`'s window, before the flag, so the marks and
+    # the archive commit together. Each mark is a line edit keeping the
+    # line's identity, so it travels in a drain beside the flag, and an
+    # asker's ask still names the heading.
+    #
+    # *targets* holds no archived note: the caller reads them before it
+    # flags anything. A question whose mark burl-md refuses is left as it
+    # is and named in `unmarked`, because archiving the note matters more
+    # than the word (burl-support's F-B); no input is known to do that.
+    def self.close_questions!(notes : Notes, targets : Array(Note)) : Closed
+      marked = [] of Marked
+      unmarked = [] of String
+      targets.each do |note|
+        next unless note.format == "markdown"
+        blocks = notes.blocks.of(note.id)
+        body = Blocks.join(blocks.map(&.text))
+        edits = BurlMd.questions(body).select(&.state.unanswered?).flat_map do |question|
+          BurlMd.mark_stale(body, question, true)
+        rescue ex : BurlMd::Error
+          unmarked << "note #{note.id} line #{question.line}: #{ex.message}"
+          [] of BurlMd::Edit
+        end
+        next if edits.empty?
+        lines = blocks.map { |block| {block.stable_id.as(String?), block.text} }
+        edits.each do |edit|
+          line_id = blocks[edit.line].stable_id
+          lines[edit.line] = {line_id.as(String?), edit.after}
+          marked << Marked.new(note.id, line_id, edit.before, edit.after)
+        end
+        notes.set_body_lines(note.id, lines)
+      end
+      Closed.new(marked, unmarked)
+    end
+
+    # What `.close_questions!` did: the lines it marked, and each question
+    # it could not mark, as "note N line L: why".
+    record Closed, marked : Array(Marked), unmarked : Array(String)
+
+    # Puts the lines `.close_questions!` marked back as they were: the
+    # half of an archive's undo that the flag's clearing does not do
+    # (coordinator, 2026-11-16, *Slice 2b readings ruled*). Called after
+    # the flags are cleared, since a flagged note refuses the write. A
+    # line changed since the archive is left as it now is.
+    def self.reopen_marked!(notes : Notes, marked : Array(Marked)) : Nil
+      marked.group_by(&.note_id).each do |note_id, lines|
+        blocks = notes.blocks.of(note_id)
+        rows = blocks.map { |block| {block.stable_id.as(String?), block.text} }
+        changed = false
+        lines.each do |mark|
+          at = blocks.index { |block| block.stable_id == mark.line && block.text == mark.after } || next
+          rows[at] = {mark.line.as(String?), mark.before}
+          changed = true
+        end
+        notes.set_body_lines(note_id, rows) if changed
       end
     end
 
@@ -191,7 +261,13 @@ module Burl
     # note it flagged, the target first. An undo clears exactly `flagged`,
     # so it needs no second read of a subtree another process may have
     # changed since.
-    record Archived, dropped : Int64, flagged : Array(Int64)
+    record Archived, dropped : Int64, flagged : Array(Int64), marked : Array(Marked) = [] of Marked,
+      unmarked : Array(String) = [] of String
+
+    # One heading line `.close_questions!` closed as stale: its note, the
+    # line's stable_id, and its text before and after, so an undo can put
+    # it back only while it still reads as the archive left it.
+    record Marked, note_id : Int64, line : String, before : String, after : String
 
     # The notes at and under `id` whose flag disagrees with where they
     # now are, each with the flag it should have: archived inside the

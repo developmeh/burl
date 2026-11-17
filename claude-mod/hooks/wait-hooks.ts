@@ -14,6 +14,7 @@ import { callBurl, gate, isInTime, serverOf, waitOwnerOf } from './call'
 import { cut } from './band'
 import { formatClock } from './todo'
 import {
+  closed,
   isGone,
   NO_WAITS,
   type NoteAnswer,
@@ -56,8 +57,8 @@ export async function registerWaitTools($: EngineInterface) {
     description:
       'Says this lane is waiting on someone (BURL_OWNER, or the person using this session), so its status line, band, /burl-work and the fleet board show it. ' +
       'question: a burl question as burl://note/<note_id>#<stable_id> (burl_question_ask\'s ask.note_id and ' +
-      'ask.stable_id), or burl://note/<note_id> for every question in that note still unanswered now. ' +
-      `An answered question, or one whose note is deleted, drops by itself; it is read from ${server}. ` +
+      'ask.stable_id), or burl://note/<note_id> for every question in that note still open now. ' +
+      `An answered question, one closed as stale, or one whose note is deleted, drops by itself; it is read from ${server}. ` +
       'reason: free text instead, such as "your Mac upload"; it stays until wait_off removes it. ' +
       'Waits last until a /clear or a restart: list them in your handoff. Needs a todo note bound with bind_todo.',
     inputSchema: {
@@ -163,9 +164,16 @@ export async function waitOn(
   const bound = new Set((await currentWaits($)).flatMap(wait => (wait.kind === 'question' ? [wait.stableId] : [])))
   const named = list.questions.filter(q => q.stable_id && (parsed.stableId === null || q.stable_id === parsed.stableId))
   if (named.length === 0) return { deny: `Note ${parsed.noteId} has no question that link names; nothing is waiting.` }
-  const open = named.filter(q => !q.answered)
+  const open = named.filter(q => !closed(q))
   if (open.length === 0) {
-    return { deny: parsed.stableId === null ? `Every question in note ${parsed.noteId} is answered; nothing is waiting.` : 'That question is answered already; nothing is waiting.' }
+    if (parsed.stableId === null) {
+      return { deny: `Every question in note ${parsed.noteId} is answered or closed as stale; nothing is waiting.` }
+    }
+    return {
+      deny: named.some(q => q.state === 'stale')
+        ? 'That question was closed as stale; nothing is waiting.'
+        : 'That question is answered already; nothing is waiting.',
+    }
   }
   const fresh = open.filter(q => !bound.has(q.stable_id as string))
   if (fresh.length === 0) return { result: `Already waiting on that. ${said(await currentWaits($), await waitOwnerOf($))}` }

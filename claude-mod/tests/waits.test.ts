@@ -169,6 +169,18 @@ describe('which waits a read leaves', () => {
     expect(left.map(wait => wait.id)).toEqual(['w2', 'w3'])
   })
 
+  // Plan 1303, slice 4: `state: "stale"` with `answered: false`. The control
+  // is the same read without the state, which an older burl-mcp sends.
+  test('a question closed as stale drops; without a state it stays, as an older burl sends it', () => {
+    const q10 = (Q10 as { stableId: string }).stableId
+    const read = (state?: string) =>
+      answers({ title: NOTE_1135, questions: [{ stable_id: q10, title: '', answered: false, ...(state ? { state } : {}) }] })
+
+    expect(survivors([Q10], read('stale'))).toEqual([])
+    expect(survivors([Q10], read()).map(wait => wait.id)).toEqual(['w2'])
+    expect(survivors([Q10], read('unanswered')).map(wait => wait.id)).toEqual(['w2'])
+  })
+
   test('a deleted note drops its questions, as if answered (work-gone-dropped.svg)', () => {
     expect(survivors([Q9B, Q10, MAC], answers('gone')).map(wait => wait.id)).toEqual(['w3'])
   })

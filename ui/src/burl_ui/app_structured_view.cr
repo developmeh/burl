@@ -295,6 +295,16 @@ module Burl
       # other field, which is the only way a word split off a run keeps
       # knowing where it came from.
       #
+      # ## `hover_key`: drawn only while the pointer is in its row (plan 1303)
+      #
+      # A span that is laid out always, so the line's shape never moves,
+      # and placed -- drawn and clickable -- only while the pointer is in
+      # its row band, or a script pinned its key (`#hovered_row?`). A
+      # question's "mark stale" and "reopen" links are the two (frames
+      # S2-r2 and S3-r2 on REVIEW 1306). Kept out of `@body_drawn` and
+      # `@body_actions`, which describe the view a row shows without a
+      # pointer on it.
+      #
       # ## `dy`: text lowered within its row (Open line 348)
       #
       # Pixels below the row's top that a text run is drawn at, which is
@@ -316,7 +326,8 @@ module Burl
         underline : LinkRule::Kind = LinkRule::Kind::None,
         action : String? = nil,
         src : Array(Int32)? = nil,
-        dy : Int32 = 0
+        dy : Int32 = 0,
+        hover_key : Int32? = nil
 
       # One laid-out line: its spans left to right, and the pixel indent
       # its left edge sits at within the body pane.
@@ -446,7 +457,7 @@ module Burl
         # one place all three producers meet, which is what keeps this
         # one field an answer for markdown, todo.txt and rich text
         # alike.
-        @body_drawn_memo = lines.map { |l| l.spans.join { |s| s.text } }.join('\n') if stale
+        @body_drawn_memo = lines.map { |l| l.spans.join { |s| s.hover_key ? "" : s.text } }.join('\n') if stale
         @body_drawn = @body_drawn_memo
         # #364: every action a drawn span carries, in view order.
         #
@@ -463,7 +474,7 @@ module Burl
         # claims, and only the second survives the drawing changing --
         # which is the failure this lane has watched three coordinates
         # meet in a day.
-        @body_actions_memo = lines.flat_map { |l| l.spans.compact_map(&.action) } if stale
+        @body_actions_memo = lines.flat_map { |l| l.spans.reject(&.hover_key).compact_map(&.action) } if stale
         @body_actions = @body_actions_memo
         @body_rows_past_pane_memo = rows_past_pane(lines) if stale
         @body_rows_past_pane = @body_rows_past_pane_memo
@@ -472,6 +483,9 @@ module Burl
         # under its own scissor, inside the body pane's.
         each_clipped(place_structured(lines)) do |placed|
           span = placed.span
+          # A hover link is placed only while the pointer is on its row, so
+          # this is the one place that says it was drawn (plan 1303).
+          record_region("body.question_link", placed.x, placed.y, span_width(span), ROW_HEIGHT) if span.hover_key
           if (box = span.box) && (image = span.image) && (texture = image.texture)
             # A box with a texture in it is #87's thumbnail, and it is
             # the one box that is never a fill. Everything about *where*
@@ -736,7 +750,8 @@ module Burl
             # the scissor stops its ink and `#structured_hit_at` its clicks
             # (mutant R11, removing this, is equivalent).
             outside = clip && (x + w <= clip[0] || x >= clip[1])
-            placed << PlacedSpan.new(span, x, y, clip) unless (above && span.image.nil?) || outside
+            hidden = (key = span.hover_key) && !hovered_row?(key, y)
+            placed << PlacedSpan.new(span, x, y, clip) unless (above && span.image.nil?) || outside || hidden
             x += w
           end
         end

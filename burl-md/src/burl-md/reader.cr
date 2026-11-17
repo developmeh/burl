@@ -6,7 +6,10 @@ module BurlMd
   module Reader
     # The marker at the end of a heading's text, after whitespace or
     # alone. Lowercase exactly: `{Single}` is a heading's own words.
-    MARKER = /(?:\A|\s)\{(single|multi)\}\z/
+    #
+    # ` stale` after the kind closes the question as stale (plan 1303): one
+    # space, lowercase, and nothing else between the braces.
+    MARKER = /(?:\A|\s)\{(single|multi)( stale)?\}\z/
 
     # The checkbox on an item's line: list marker, whitespace, the cell,
     # then whitespace (cmark reads `- [ ]` at the end of a line as text,
@@ -57,24 +60,25 @@ module BurlMd
     end
 
     private def self.question(heading : Doc::NodeP, lines : Array(String)) : Question?
-      kind, title = marker(heading, lines) || return nil
+      kind, title, stale, marker_line = marker(heading, lines) || return nil
       level = Doc::Lib.cmark_node_get_heading_level(heading).to_i
       list = list_after(heading, level, lines)
       line = Doc.line(heading)
-      return Question.new(line, level, title, kind, [] of Item, :invalid, "no checkbox list under the heading") unless list
+      return Question.new(line, level, title, kind, [] of Item, :invalid, "no checkbox list under the heading", stale, marker_line) unless list
       items = items_of(list, lines)
-      state, problem = state_of(kind, items)
-      Question.new(line, level, title, kind, items, state, problem)
+      state, problem = state_of(kind, items, stale)
+      Question.new(line, level, title, kind, items, state, problem, stale, marker_line)
     end
 
-    # The heading's kind and title, or nil when it is not marked.
+    # The heading's kind, its title, whether its marker says stale and
+    # the line the marker is on, or nil when it is not marked.
     #
     # Two readings have to agree. cmark's text is what decides the
     # marker is at the *end* of the heading and is not code (`` `{single}` ``
     # is a code span, a different node). The raw line is what decides it
     # was not escaped: cmark reads `\{single\}` as the text `{single}`,
     # and a person who escaped the braces meant them as words.
-    private def self.marker(heading : Doc::NodeP, lines : Array(String)) : {Kind, String}?
+    private def self.marker(heading : Doc::NodeP, lines : Array(String)) : {Kind, String, Bool, Int32}?
       last = Doc::Lib.cmark_node_last_child(heading)
       return nil if last.null? || !Doc.type(last).text?
       text = text_of(heading)
@@ -84,10 +88,10 @@ module BurlMd
       first = Doc.line(heading)
       written_lines = (first..first + breaks).map { |i| lines[i]? || return nil }
       raw = written_lines.last.rstrip.sub(ATX_CLOSE, "").rstrip
-      written = "{#{m[1]}}"
+      written = "{#{m[1]}#{m[2]?}}"
       return nil if raw.ends_with?("\\#{written}") || !raw.ends_with?(written)
       title = written_title(heading, written_lines, written) || text[0, m.begin(0)].rstrip
-      {m[1] == "single" ? Kind::Single : Kind::Multi, title}
+      {m[1] == "single" ? Kind::Single : Kind::Multi, title, !m[2]?.nil?, first + breaks}
     end
 
     # A heading's title as written, markup kept, as an item's text is: an
@@ -174,13 +178,16 @@ module BurlMd
       Item.new(item.line, item.raw, written, item.checked?, nil, "")
     end
 
-    private def self.state_of(kind : Kind, items : Array(Item)) : {State, String?}
+    # Invalid first, then a tick, then the stale word. A stale heading with
+    # two ticks under `{single}` or a ticked empty field is still Invalid,
+    # and a ticked one is Answered (`State::Stale` says why).
+    private def self.state_of(kind : Kind, items : Array(Item), stale : Bool) : {State, String?}
       return {State::Invalid, "no checkbox items under the heading"} if items.empty?
       if items.any? { |i| i.checked? && i.field? }
         return {State::Invalid, "a ticked field with no answer in it"}
       end
       ticked = items.count(&.checked?)
-      return {State::Unanswered, nil} if ticked == 0
+      return {stale ? State::Stale : State::Unanswered, nil} if ticked == 0
       if kind.single? && ticked > 1
         return {State::Invalid, "#{ticked} options ticked under {single}"}
       end

@@ -186,8 +186,9 @@ question takes a few words instead:
 
 The status line and the band then end with `waiting on you (N)`, and
 `/burl-work` lists each wait under the todo lines, with each question as a
-link that opens burl at it. A question drops by itself once it is answered
-or its note is deleted, at the end of the session's next turn.
+link that opens burl at it. A question drops by itself once it is answered,
+closed as stale, or its note is deleted, at the end of the session's next
+turn.
 
 **`wait_off`** removes a wait by the id `wait_on` answered with
 (`wait_off {"wait": "w3"}`), by a question's link, or `"all"`. Waits last

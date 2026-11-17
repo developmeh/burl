@@ -4,19 +4,21 @@ module Burl
   module UI
     # The muted words a question carries where its `{single}` or
     # `{multi}` marker would be: what it asks for, then its state once
-    # answered or invalid (plan 308, frame Q1). One home for the words,
-    # because the reading view and a search result row (plan 369, frame
-    # Q2-r2) both draw them and must not drift apart.
+    # answered, invalid or stale (plan 308, frame Q1; plan 1303). One home
+    # for the words, because the reading view and a search result row
+    # (plan 369, frame Q2-r2) both draw them and must not drift apart.
     #
     # No raylib here, so `search_results.cr` can use it under the
     # no-display spec run.
     module QuestionTag
-      # "pick one", "pick any - answered", "short answer - invalid".
+      # "pick one", "pick any - answered", "short answer - invalid",
+      # "pick one - stale".
       def self.text(q : BurlMd::Question) : String
         what = what(q)
         case q.state
         when .answered? then "#{what} - answered"
         when .invalid?  then "#{what} - invalid"
+        when .stale?    then "#{what} - stale"
         else                 what
         end
       end
@@ -29,7 +31,7 @@ module Burl
       # The widest `.text` can be for this question, whatever its state.
       def self.longest(q : BurlMd::Question) : String
         what = what(q)
-        ["#{what} - answered", "#{what} - invalid"].max_by(&.size)
+        ["#{what} - answered", "#{what} - invalid", "#{what} - stale"].max_by(&.size)
       end
 
       # A search result row's tag (plan 369, slice 1): `.text`, then when

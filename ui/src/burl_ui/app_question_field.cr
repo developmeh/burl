@@ -265,6 +265,9 @@ module Burl
         found = question_field(ordinal)
         return unless found
         q, i = found
+        # A stale question takes no answer until it is reopened (plan 1303):
+        # its field draws with no action, and this refuses a scripted press.
+        return if q.state.stale?
         item = q.items[i]
         label = item.filled_label || ""
         opened = item.filled? ? item.text[label.size..] : ""
