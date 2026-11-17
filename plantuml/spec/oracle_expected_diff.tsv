@@ -52,6 +52,11 @@ description/c4-dep-right.dot	description_spec.cr	m12-cluster-title-wrap	Expected
 description/c4-dep-right.svg	description_spec.cr	m12-cluster-title-wrap	Expected: "the canvas's width: 220px against 251px" to be nil
 description/c4-dep-tab.dot	description_spec.cr	m12-cluster-title-wrap	Expected: "digraph unix {\n" +
 description/c4-dep-tab.svg	description_spec.cr	m12-cluster-title-wrap	Expected: "the canvas's width: 211px against 188px" to be nil
+render/oracle/notes-parallel-contact.svg	render_notes_spec.cr	m4-amp-note	Expected: "the canvas's viewBox: 0 0 169 162 against 0 0 151 162" to be nil
+render/oracle/notes-parallel-overlap.svg	render_notes_spec.cr	m4-amp-note	Expected: "the canvas's viewBox: 0 0 244 144 against 0 0 144 144" to be nil
+render/oracle/notes-parallel-previous-only.svg	render_notes_spec.cr	m4-amp-note	Expected: "the canvas's viewBox: 0 0 156 182 against 0 0 151 182" to be nil
+render/oracle/notes-slash-msg.svg	render_notes_spec.cr	m4-amp-note	Expected: "the canvas's viewBox: 0 0 608 198 against 0 0 155 176" to be nil
+render/oracle/notes-slash-top.svg	render_notes_spec.cr	m4-amp-note	Expected: "the canvas's viewBox: 0 0 608 184 against 0 0 151 162" to be nil
 render/oracle/display-hn-k3.svg	render_display_spec.cr	nbsp-trim	Expected: "element 6: text \"h\" against \"h\\u00A0\"" to be nil
 render/oracle/place-ff-boxu31.svg	render_creole_places_spec.cr	nbsp-trim	Expected: "element 1: text \"h\" against \"h\\u00A0\"" to be nil
 render/oracle/place-hn-k1.svg	render_creole_places_spec.cr	nbsp-trim	Expected: "the canvas's width: 94px against 96px" to be nil
