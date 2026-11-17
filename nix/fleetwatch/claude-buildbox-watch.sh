@@ -106,7 +106,7 @@ poll_usage() {
 }
 
 # --- the build box ----------------------------------------------------
-BOX_LINE=""; BOX_DISK=""; BOX_AT=0; BOX_DISK_AT=0; BOX_STATE=""
+BOX_LINE=""; BOX_AT=0; BOX_DISK_AT=0; BOX_STATE=""
 poll_box() {
     BOX_AT=$(date +%s)
     [ -x "${AWS_BIN:-}" ] || resolve_aws
@@ -360,6 +360,9 @@ lane_line() {
     local names n
     # Only real sessions: their comm is the unwrapped claude binary, so a
     # shell or grep whose command line mentions `claude -n` is not counted.
+    # SC2009: ps selects by comm, and grep only cuts the name out of args;
+    # pgrep -f would match on the command line, the thing this avoids.
+    # shellcheck disable=SC2009
     names="$(ps -C .claude-unwrapp -o args= | grep -o -E '^claude -n [^ ]+' | sed -E 's/claude -n //' | sort -u)"
     n="$(printf '%s\n' "$names" | grep -c .)"
     printf '%s\n' "$(dim "sessions $n")"
