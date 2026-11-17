@@ -1,0 +1,99 @@
+burl-buildslot-desksleep.patch: plan 281, BUG DESKSLEEP. The watcher holds
+the desktop's lease (`hold`, not `ask`), keeps holding after a missed
+answer, and stops when the wrapper's pid AND start time are gone.
+
+It applies to exactly one wrapper, ~/.claude/burl-buildslot.sh with both
+DESKBOX patches already in it:
+  base   sha256 2435deefbef0b7a8fef33095a1676862c33ef1cbed8955ee7ffedcc8e8dc2c01
+  result sha256 d675932d254a00fb1088110d1f53c35c582d79443abac0230b6a2a280265a245
+patch alone does not enforce that: on a base missing the line-order patch it
+applies with no fuzz and no warning, and on a hand-edited one it can fail
+one hunk and leave the other applied in place (burl-support, 2026-11-17).
+So install it on a copy, checking both sums, and refuse otherwise:
+
+  w=~/.claude/burl-buildslot.sh; p=nix/deskbox/burl-buildslot-desksleep.patch
+  t=$(mktemp)
+  [ "$(sha256sum < "$w" | cut -d' ' -f1)" = 2435deefbef0b7a8fef33095a1676862c33ef1cbed8955ee7ffedcc8e8dc2c01 ] \
+    && cp "$w" "$t" && patch -s -F0 "$t" < "$p" \
+    && [ "$(sha256sum < "$t" | cut -d' ' -f1)" = d675932d254a00fb1088110d1f53c35c582d79443abac0230b6a2a280265a245 ] \
+    && bash -n "$t" && cp "$w" "$w.bak-desksleep" && install -m 755 "$t" "$w" \
+    && echo installed || echo "REFUSED: wrapper not at the base, or the result differs; nothing changed"
+  rm -f "$t"
+
+Install deskbox.sh's user copy on the desktop FIRST: an older deskbox.sh
+refuses `hold` with exit 2 and no answer, which this watcher reads as the
+desktop gone.
+
+--- burl-buildslot.sh
++++ burl-buildslot.sh
+@@ -238,6 +238,17 @@
+       -o HostKeyAlias=deskbox -o UserKnownHostsFile=/home/paulscoder/.ssh/deskbox.known_hosts \
+       -o StrictHostKeyChecking=yes samuraipanzer@192.168.1.44 ask} </dev/null 2>/dev/null | head -1
+   }
++  # `hold` answers exactly as `ask` and, on free, also renews the desktop's
++  # 5-minute lease, which keeps its idle timer from suspending it (plan 281,
++  # BUG DESKSLEEP). Only the watcher calls it, so only a run that holds
++  # deskcheck keeps the desktop awake; the route ask above never does. It
++  # needs a deskbox.sh that knows `hold`: an older one refuses it with exit
++  # 2 and no answer, which the watcher reads as the desktop gone.
++  desk_hold() {
++    timeout "${BURL_DESK_ASK_TIMEOUT:-10}" ${BURL_DESK_HOLD:-ssh -i "$desk_key" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=3 \
++      -o HostKeyAlias=deskbox -o UserKnownHostsFile=/home/paulscoder/.ssh/deskbox.known_hosts \
++      -o StrictHostKeyChecking=yes samuraipanzer@192.168.1.44 hold} </dev/null 2>/dev/null | head -1
++  }
+   # The build path itself: an ssh-ng store connection to `deskbox`, the
+   # host /etc/ssh/ssh_config names for root's daemon too. It runs the gate's
+   # daemon arm, so a refused inhibitor or a wrong daemon path fails here
+@@ -361,27 +372,42 @@
+     export NIX_CONFIG="${NIX_CONFIG:+$NIX_CONFIG
+ }max-jobs = 0"
+   fi
+-  # The desktop watcher, for as long as the command runs: ask at once, then
+-  # every BURL_DESK_POLL s (15), and on the first answer that is not "free"
+-  # (a login, or the desktop gone) wake the AWS box (F3). A wake that fails
+-  # says so and is tried again at the next poll (S5). It never holds the
+-  # slot lock (fd 8), it ends when the wrapper does, whatever killed it
++  # The desktop watcher, for as long as the command runs: `hold` at once,
++  # then every BURL_DESK_POLL s (15), and on the first answer that is not
++  # "free" (a login, or the desktop gone) wake the AWS box (F3). A wake that
++  # fails says so and is tried again at the next poll (S5). It never holds
++  # the slot lock (fd 8), it ends when the wrapper does, whatever killed it
+   # (F2), and nothing it starts keeps the caller's stdout or stderr open
+   # past it (S3): its naps and asks run with their output elsewhere.
++  #
++  # It keeps holding after the wake, until the wrapper ends. Nix still
++  # prefers the desktop for every derivation it will take, so a run that
++  # saw one missed answer (a dropped ssh, a 10-s timeout) can go on building
++  # there, and between derivations only the lease keeps the desktop from
++  # suspending. So a miss never stops renewal: the desktop can suspend under
++  # a held lock only after LEASE_SECONDS (300) of answers that all failed,
++  # about 20 polls, or 12 if each one runs to its 10-s timeout.
+   watch_pid=""
+   if [ "$desk_route" = 1 ]; then
+     wrapper_pid=$$
+     (
+       exec 8>&-
+       nap=""
++      woke=0
+       trap '[ -z "$nap" ] || kill "$nap" 2>/dev/null; exit 0' TERM INT HUP
+-      while kill -0 "$wrapper_pid" 2>/dev/null; do
+-        a=$(desk_ask)
+-        if [ "$a" != free ]; then
++      # The wrapper's start time as well as its pid: a pid reused after the
++      # wrapper dies would otherwise keep this holding, and the desktop
++      # awake, for as long as the new process lives.
++      while kill -0 "$wrapper_pid" 2>/dev/null && [ "$(start_of "$wrapper_pid")" = "$start" ]; do
++        a=$(desk_hold)
++        if [ "$a" != free ] && [ "$woke" = 0 ]; then
+           if [ -z "$a" ]; then why="the desktop stopped answering"; else why="${a#busy }"; fi
+           echo "burl-buildslot: the desktop is no longer free mid-run ($why); its running builds finish there if they can, and the rest go to the AWS box" >&2
+-          if box_answers || wake_box; then exit 0; fi
+-          echo "burl-buildslot: waking the AWS box failed; trying again in ${BURL_DESK_POLL:-15} s" >&2
++          if box_answers || wake_box; then
++            woke=1
++          else
++            echo "burl-buildslot: waking the AWS box failed; trying again in ${BURL_DESK_POLL:-15} s" >&2
++          fi
+         fi
+         sleep "${BURL_DESK_POLL:-15}" </dev/null >/dev/null 2>&1 &
+         nap=$!
