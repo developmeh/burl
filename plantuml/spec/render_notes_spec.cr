@@ -1,5 +1,7 @@
 require "./spec_helper"
 require "../src/plantuml/render"
+require "./svg_geometry"
+require "./oracle_expected"
 
 # Plan 318 slice 4: notes, checked against the oracle's own SVG (PlantUML
 # 1.2026.3 / 208af3a, recorded 2026-10-05 with its `<?plantuml ...?>`
@@ -12,6 +14,23 @@ module RenderNotesSpec
 
   def self.fixture(name : String) : String
     File.read(Path[__DIR__, "fixtures", "render", name])
+  end
+
+  # An example drawn against the picture oracle's own SVG for the target
+  # (`fixtures/render/oracle/<name>.svg`, beside the `.puml` it was drawn
+  # from), compared by geometry, through `OracleExpected.check`. The five
+  # that use it were 1.2026.3 drawings compared byte for byte until
+  # 1.2026.10 drew them differently (plan 1354, M1c). The top-level
+  # `<name>.svg` of the same name keeps those 1.2026.3 bytes, which the
+  # shard still writes; only display_list_spec reads it now.
+  def self.oracle(name : String) : Nil
+    path = Path[__DIR__, "fixtures", "render", "oracle", "#{name}.svg"]
+    OracleExpected.check("render/oracle/#{name}.svg") do
+      d = PlantUML.parse(File.read(path.parent / "#{name}.puml"))
+      svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(d))
+      recorded = OracleExpected.read(path)
+      (SvgGeometry.size_difference(recorded, svg) || SvgGeometry.difference(recorded, svg)).should be_nil
+    end
   end
 
   # The drawing as one element per line, so two SVGs can be compared a
@@ -96,15 +115,15 @@ describe "slice 4's notes, against the oracle's SVG" do
   end
 
   it "aligns a `&` row of notes on their contacts, half their heights (notes-parallel-contact.svg)" do
-    RenderNotesSpec.render("participant A\nparticipant B\nparticipant C\nparticipant D\nnote over A : a\n& note over B : b\\ntaller").should eq(RenderNotesSpec.fixture("notes-parallel-contact.svg"))
+    RenderNotesSpec.oracle("notes-parallel-contact")
   end
 
   it "does not push two `&` notes apart, overlapping or not (notes-parallel-overlap.svg)" do
-    RenderNotesSpec.render("participant A\nparticipant B\nparticipant C\nparticipant D\nnote right of A : right of A\n& note left of C : left of C").should eq(RenderNotesSpec.fixture("notes-parallel-overlap.svg"))
+    RenderNotesSpec.oracle("notes-parallel-overlap")
   end
 
   it "joins a `&` note to the tile just before it only (notes-parallel-previous-only.svg)" do
-    RenderNotesSpec.render("participant A\nparticipant B\nparticipant C\nparticipant D\nnote over A : a\nnote over B : b\n& note over C : c").should eq(RenderNotesSpec.fixture("notes-parallel-previous-only.svg"))
+    RenderNotesSpec.oracle("notes-parallel-previous-only")
   end
 
   it "puts a `&` message in a note's row on the larger contact (notes-parallel-message.svg)" do
@@ -125,11 +144,11 @@ describe "slice 4's notes, against the oracle's SVG" do
   # tile whose members are pushed clear of each other (`NotesTile`);
   # after anything else, an ordinary note. Alike under both versions.
   it "draws a `/` note after a message as an ordinary note (notes-slash-msg.svg)" do
-    RenderNotesSpec.render("participant A\nparticipant B\nparticipant C\nparticipant D\nA -> B : m\n/ note over A : n").should eq(RenderNotesSpec.fixture("notes-slash-msg.svg"))
+    RenderNotesSpec.oracle("notes-slash-msg")
   end
 
   it "draws `/` notes from one top, the tile as tall as the tallest (notes-slash-top.svg)" do
-    RenderNotesSpec.render("participant A\nparticipant B\nparticipant C\nparticipant D\nnote over A : a\n/ note over C : b\\ntaller").should eq(RenderNotesSpec.fixture("notes-slash-top.svg"))
+    RenderNotesSpec.oracle("notes-slash-top")
   end
 
   it "pushes a `/` note clear of the one it merges with (notes-slash-push.svg)" do

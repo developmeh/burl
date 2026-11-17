@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "./oracle_expected"
+require "./render_provenance_spec"
 
 # The expected-DIFF list itself (plan 1354, M1; `oracle_expected.cr` runs
 # its examples). A move of the picture oracle fills it, by cause, and each
@@ -16,28 +17,11 @@ module OracleExpectedDiffSpec
     "nbsp-trim"               => 5,
     "m11-cluster-title-words" => 14,
     "m12-cluster-title-wrap"  => 12,
+    "m4-amp-note"             => 5,
   }
 
   # The directories the picture oracle's recordings live in.
   RECORDINGS = {"render/oracle", "render/o3", "description", "state", "pages"}
-
-  # render/o3's drawings still held to 1.2026.3: 22 stamped 1.2026.3,
-  # which the shard follows and 1.2026.8 already drew differently (ruling
-  # I: actor styles, group fonts, mono colours, scale), and 16 that carry
-  # no version at all. They are unjudged against the target, and M1c (plan
-  # 1354) owns them; a name leaves this list when M1c re-records it.
-  HELD = %w(
-    actor-awesome-colour actor-awesome-dashed actor-awesome-nofoot actor-hollow-colour
-    actor-hollow-nofoot actor-hollow-reverse align-group colour-group-else
-    colour-kinds colour-mono colour-mono-kinds colour-reverse
-    colour-reverse-all font-arrow font-arrow-then-default font-default
-    font-default-box font-default-last font-default-legend font-kind-last
-    font-participant fs-group-30 fs-group-label-12 fs-group-label-20
-    reader-delay-thin-arrow scale-2 scale-250-height scale-300-width
-    scale-300x200 scale-7-3 scale-dpi-150 scale-dpi-200-scale-1.3
-    scale-half scale-max-120-width scale-plain style-strictuml
-    text-align-legend text-align-messages
-  )
 
   # The oracle's answers that carry no `<?plantuml?>` line of their own: the
   # `.dot` text it hands Graphviz (description, state) and its verdict on
@@ -108,22 +92,14 @@ describe "the expected-DIFF list for a move of the picture oracle" do
     OracleExpectedDiffSpec::RECORDINGS.each do |dir|
       Dir.glob((OracleExpected::FIXTURES / dir / "*.svg").to_s).each do |f|
         next if f.matches?(OracleExpectedDiffSpec::BASELINE)
-        next if dir == "render/o3" && OracleExpectedDiffSpec::HELD.includes?(File.basename(f, ".svg"))
+        # An o3 drawing that render/provenance.tsv attests (judged equal to
+        # the target, and how) keeps 1.2026.3's bytes (plan 1354, M1c).
+        next if dir == "render/o3" && RenderProvenanceSpec.attested_o3.includes?(File.basename(f, ".svg"))
         {f, OracleExpectedDiffSpec.version(File.read(f))}.should eq({f, OracleExpected::TARGET})
         n += 1
       end
     end
     n.should be > 1500
-  end
-
-  # A held drawing is still 1.2026.3's, or carries no version at all: one
-  # re-recorded from any other jar comes off the list (burl-support,
-  # 2026-11-17).
-  it "holds back only 1.2026.3's drawings and unversioned ones" do
-    OracleExpectedDiffSpec::HELD.each do |name|
-      path = OracleExpected::FIXTURES / "render" / "o3" / "#{name}.svg"
-      {name, File.exists?(path) && OracleExpectedDiffSpec.version(File.read(path)).in?("1.2026.3", nil)}.should eq({name, true})
-    end
   end
 
   it "finds the oracle's unversioned answers stamped with the target" do
