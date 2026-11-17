@@ -1892,6 +1892,20 @@ unreachable:
 box action *types:
     nix develop "{{ justfile_directory() }}#buildbox" -c bash "{{ justfile_directory() }}/nix/buildbox/box.sh" "$@"
 
+# The store path of burl-boxd the AWS box fetches from the binary cache
+# (plan 1352, S4c), written into nix/buildbox/boxd-path, which the box's
+# user data names. Run it after any change under nix/builders, and commit
+# the file with the change: checks.burl-buildbox-boxd-path fails until the
+# two agree. The path still has to be pushed to the cache before a box
+# can fetch it.
+boxd-path:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd "{{ justfile_directory() }}"
+    p=$(nix eval --raw .#packages.x86_64-linux.burl-route.outPath)
+    printf '%s\n' "$p" >nix/buildbox/boxd-path
+    echo "nix/buildbox/boxd-path: $p"
+
 # judge.sh's verdicts for every *.puml under SRC (or LIST's subset of it),
 # OLD's shard against NEW's, run on the build box, and refused when there
 # is no box. OLD and NEW are commits, or checkouts at their HEAD. Each

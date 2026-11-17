@@ -65,7 +65,12 @@ sshd_start="$SSHD_START"
 [ -n "$sshd_start" ] || sshd_start="systemctl start sshd.service"
 now="$BOX_NOW"
 if [ -z "$now" ]; then
-  read -r up _ <"$uptime_file"
+  # Exit 3 is "no decision" (plan 1352, S4c), apart from 0 (checked) and
+  # 1 (the power-off failed): the box's idle unit runs the fallback on it.
+  if ! { read -r up _ <"$uptime_file"; } 2>/dev/null; then
+    echo "buildbox-idle: cannot read the uptime file $uptime_file, so no decision" >&2
+    exit 3
+  fi
   now="$(echo "$up" | cut -d. -f1)"
 fi
 

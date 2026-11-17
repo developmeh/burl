@@ -122,6 +122,22 @@ expect "uptime 1799.99 s after a busy reading at 0: kept" kept 0
 echo "1800.01 5000.00" >"$work/uptime"; run "" 0 0
 expect "uptime 1800.01 s: powers off" on
 
+# The exit status says what the tick did (plan 1352, S4c), which the box's
+# idle unit reads: 0, checked; 1, the power-off failed (never tried twice
+# in a tick); 3, no decision, and the unit runs its fallback.
+fresh; echo $t0 >"$state"; POWEROFF_STUB=false run $((t0 + 1800)) 0 0; rc=$?
+if [ "$rc" = 1 ]; then ok "a power-off that fails exits 1"; else bad "a failed power-off's exit" "rc $rc"; fi
+for u in missing empty; do
+  fresh; echo 0 >"$state"; rm -f "$work/uptime"; [ $u = empty ] && : >"$work/uptime"
+  run "" 0 0; rc=$?
+  if [ "$rc" = 3 ] && [ "$(cat "$state")" = 0 ] && [ ! -e "$off" ] && [ "$(sshd_calls)" = none ] && tail -1 "$work/log" | grep -q 'cannot read the uptime file .*, so no decision'; then
+    ok "an uptime file that is $u: exit 3, no decision, nothing touched"
+  else
+    bad "an uptime file that is $u" "rc $rc, last-busy $(cat "$state"), off $([ -e "$off" ] && echo yes || echo no), log: $(tail -1 "$work/log")"
+  fi
+done
+echo "1800.01 5000.00" >"$work/uptime"
+
 # buildbox.stopping (plan 1272, slice 3): posted after the final check
 # and before the power-off, only on the way down, and never in its way.
 fresh; echo $t0 >"$state"; POWEROFF_STUB="$work/poweroff-stub" run $((t0 + 1800)) 0 0

@@ -17,7 +17,7 @@
 # and nothing here should.
 { inputs, ... }:
 {
-  perSystem = { pkgs, lib, ... }:
+  perSystem = { pkgs, lib, self', ... }:
     let
       # The kwike the box runs (plan 1272), from the same pinned source and
       # the same expression; the box builds it with its own nixpkgs.
@@ -153,8 +153,24 @@
             ${inputs.nixpkgs-buildbox.rev} \
             ${inputs.nixpkgs-buildbox} \
             ${boxKwike} \
-            ${boxPkgs.runtimeShell}
+            ${boxPkgs.runtimeShell} \
+            ${self'.packages.burl-route}
           touch $out
+        '';
+
+        # nix/buildbox/boxd-path, the burl-boxd store path the box's user
+        # data names and the box fetches from the binary cache (plan 1352,
+        # S4c), must be the flake's own burl-route: a change under
+        # nix/builders moves the path, and a box would otherwise fetch the
+        # old binary or none. `just boxd-path` writes it.
+        burl-buildbox-boxd-path = pkgs.runCommand "burl-buildbox-boxd-path" { } ''
+          want=${self'.packages.burl-route}
+          have=$(tr -d '\n' < ${./boxd-path})
+          if [ "$have" != "$want" ]; then
+            echo "nix/buildbox/boxd-path is $have, but the flake's burl-route is $want: run \`just boxd-path\` and commit the file" >&2
+            exit 1
+          fi
+          echo "boxd-path is the flake's burl-route: $want" > $out
         '';
       } // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
         # box.sh's kwike trust against a real kwike daemon on loopback, in

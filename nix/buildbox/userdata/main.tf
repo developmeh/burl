@@ -63,14 +63,19 @@ locals {
 
   idle_script  = file("${path.module}/../idle.sh")
   kwike_nix    = file("${path.module}/../kwike.nix")
-  kwike_stat   = file("${path.module}/../stat.sh")
+  # burl-boxd, which posts the box's buildbox.stat and runs its idle
+  # auto-down (plan 1352, S4c), named by its store path: the box fetches
+  # it from the binary cache rather than carrying it here. `just
+  # boxd-path` writes the file, and checks.burl-buildbox-boxd-path holds
+  # it to the flake's burl-route.
+  boxd_path = trimspace(file("${path.module}/../boxd-path"))
   kwike_config = file("${path.module}/../kwike.yaml")
   kwike_cert   = trimspace(var.client_cert)
   # Whether the certificate is one, alone. The precondition below reads
   # this, never the text: tofu prints the values a failed condition
   # names, and the text named there was the private key it found.
   cert_alone = startswith(local.kwike_cert, "-----BEGIN CERTIFICATE-----") && !strcontains(local.kwike_cert, "PRIVATE KEY")
-  embedded   = { "idle.sh" = local.idle_script, "stat.sh" = local.kwike_stat, "kwike.yaml" = local.kwike_config, "kwike.nix" = local.kwike_nix }
+  embedded   = { "idle.sh" = local.idle_script, "kwike.yaml" = local.kwike_config, "kwike.nix" = local.kwike_nix }
 
   # kwike on the box: the revision burl's flake.lock pins, so the box runs
   # the kwike the flake was checked with. The box does not evaluate burl's
@@ -92,7 +97,7 @@ locals {
       kwike_rev          = local.kwike_lock.rev
       kwike_port         = var.kwike_port
       client_cert        = local.kwike_cert
-      stat_script        = local.kwike_stat
+      boxd_path          = local.boxd_path
       kwike_config       = local.kwike_config
     }),
     var.padding == "" ? "" : "\n# ${var.padding}\n",
@@ -113,13 +118,14 @@ output "rendered" {
 output "user_data" {
   value = local.user_data
 
-  # idle.sh, stat.sh, kwike.yaml and kwike.nix all reach the box inside a
-  # Nix '' string, which reads a dollar-brace as its own interpolation and
-  # two single quotes as its end (templatefile does not read a value it
-  # inserts). idle-spec.sh and stat-spec.sh check the same.
+  # idle.sh, kwike.yaml and kwike.nix all reach the box inside a Nix ''
+  # string, which reads a dollar-brace as its own interpolation and two
+  # single quotes as its end (templatefile does not read a value it
+  # inserts). idle-spec.sh checks the same. stat.sh no longer goes to the
+  # box: burl-boxd stat posts its object (S4c).
   precondition {
     condition     = alltrue([for s in values(local.embedded) : !strcontains(s, "$${") && !strcontains(s, "''")])
-    error_message = "nix/buildbox/idle.sh, stat.sh, kwike.yaml and kwike.nix must hold no dollar-brace and no two single quotes in a row: each is embedded in a Nix '' string."
+    error_message = "nix/buildbox/idle.sh, kwike.yaml and kwike.nix must hold no dollar-brace and no two single quotes in a row: each is embedded in a Nix '' string."
   }
   # A key in the user data would let anyone who can describe the instance
   # be the laptop.

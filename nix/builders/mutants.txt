@@ -118,3 +118,4 @@ runwoke	internal/run/run.go	s/woke = true/woke = false/	parity
 runrelease	internal/run/run.go	s/held\.f\.Close\(\)/_ = 0/
 runlaststart	internal/run/run.go	s/strings\.LastIndex\(line/strings.Index(line/
 runwakekeep	internal/run/run.go	s/w\.WakeCommand\(b, f\)/w.WakeCommand(b, nil)/
+boxundecided	internal/boxd/poweroff.go	s/return Undecided/return 1/	boxd
