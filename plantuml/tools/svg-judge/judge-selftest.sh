@@ -18,14 +18,16 @@
 # - the arms after the page stand-ins: a source that names its diagram is
 #   judged page by page, whatever name the jar writes it under.
 set -u
-# judge.sh refuses a run with no executable GRAPHVIZ_DOT. The stub `java` here
-# never runs dot, so any executable stands in for it.
-export GRAPHVIZ_DOT=$BASH
+# judge.sh refuses a run whose GRAPHVIZ_DOT does not answer `-V` with the
+# pinned graphviz version. The stub `java` here never runs dot, so a stub
+# dot that only answers `-V` stands in for it (made below, once $t exists).
 here=$(cd "$(dirname "$0")" && pwd)
 : "${PYTHON:?python3}" "${SVGCMP:?svgcmp}"
 t=$(mktemp -d)
 trap 'rm -r "$t"' EXIT
 mkdir -p "$t/src" "$t/run"
+printf '#!%s\necho "dot - graphviz version 15.1.0 (0)"\n' "$BASH" > "$t/dot"; chmod +x "$t/dot"
+export GRAPHVIZ_DOT=$t/dot
 page=$here/controls/base.svg
 # The jar: `-jar JAR -tsvg -o DIR FILE...`, DIR relative to each FILE's dir.
 cat > "$t/java" << EOF
