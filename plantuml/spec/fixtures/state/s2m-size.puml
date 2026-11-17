@@ -1,0 +1,5 @@
+@startuml
+[*] --> A
+A : <size:20>""big""</size> s
+A --> B
+@enduml

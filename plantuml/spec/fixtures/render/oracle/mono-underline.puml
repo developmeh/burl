@@ -1,0 +1,3 @@
+@startuml
+A -> B : <u>""und mono""</u>
+@enduml

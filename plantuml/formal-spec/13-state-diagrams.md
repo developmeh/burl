@@ -165,6 +165,37 @@ other than `\n` (a tab `\t`, `\l`, `\r`), an empty description line, and
 what the shared creole reader refuses (`DiagramChecks::CREOLE` less a lone
 `"`: a lone `|`, `_`, `#`, `^`, `~`, `<`, `>`, `*`, `[`, `]` among them).
 Examples: `what the state subset refuses by name`; pages s2-*.
+*Superseded 2026-11-17 by S2M below:* monospace is drawn, in a body, a
+transition's label and a note; the rest of S3 stands.
+
+## S2M: monospace creole
+
+Measured 2026-11-17 by lane-pumls2m for plan 1355's S2M, on PlantUML
+1.2026.10 (a00eddaf) with the lock's Graphviz 15.1.0, against master
+`298f8dd9`. The run itself is the shared creole reader's (11 S24).
+
+**T11a. A monospace run in a state's text.** A description line, a
+transition's label and a note read `""…""` as 11 S24 says, and draw the
+run in `monospace`. A line is as tall as its runs: a line of monospace
+alone is 16.297 at 14 points in a body (w34's alias1, 19.068 + 16.297 + 20
+= 55.365 tall) and 15.133 at 13 in a label, whose dot table is that much
+shorter (s2m-label-lines). In w34's alias2 line the run is on 56.834 and
+the trailing plain `"` on 56.034, the line's bottom on 60.136. A `""`
+split by `\n` is two unclosed pairs, drawn as written (s2m-open-break).
+Fixtures: s2m-*, with their `.dot`.
+
+A transition's label draws a lone `"` (S9), inside a run or out of one:
+`""a"b""`, `""x""y"`, `""a"""` and `say "hi" ""now""` draw EQ
+(s2m-label-quote, s2m-label-quote-after, s2m-label-quote-closing,
+s2m-label-plain-quotes). A run is unwrapped before a lone `"` is looked
+for, so the `"` that `""a"""` leaves after its run is lone too. A label on
+a start's transition draws a run as well (s2m-start-label).
+
+**S3a. Refused, by name.** A `"` left inside a run in a note, as any `"`
+there is ("creole or an escape in a note"); a `""` that does not close
+a run in a transition's label (`: ""`, `: a""b`, unmeasured), as
+"creole or an escape in a transition's label". A state's name keeps its
+own refusal.
 
 ## S3: composites laid out by their own dot run
 

@@ -125,16 +125,23 @@ module PlantUML::State
       # (`SvekEdge.addVisibilityModifier`, read at 149874a; w07's capture:
       # tables 10 wider and taller).
       mg = l.from == l.to ? SELF_MARGIN : LABEL_MARGIN
-      Label.new(lines, widths, widths.max + 2 * mg, lines.size * (m.ascent(LABEL_SIZE) + m.descent(LABEL_SIZE)) + 2 * mg, mg)
+      height = lines.sum { |ps| Render::Creole.ascent(m, ps) + Render::Creole.descent(m, ps) }
+      Label.new(lines, widths, widths.max + 2 * mg, height + 2 * mg, mg)
     end
 
     # Each line of a label whose margined block's corner is `at`: where its
-    # text starts, centred in the block (`LinkLabel`), and its baseline.
-    def self.label_lines(lb : Label, at : Point, m : Render::TextMeasure) : Array({Float64, Float64, Int32})
-      line_h = m.ascent(LABEL_SIZE) + m.descent(LABEL_SIZE)
+    # text starts, centred in the block (`LinkLabel`), its baseline, and its
+    # descent. A line is as tall as its own runs, so a line of monospace
+    # alone is 15.133 at 13 points where a sans line is 17.706 (1.2026.10,
+    # 2026-11-17: `A --> B : ""a""\n""bb""`, fixture s2m-label-lines).
+    def self.label_lines(lb : Label, at : Point, m : Render::TextMeasure) : Array({Float64, Float64, Int32, Float64})
       block = lb.width - 2 * lb.margin
-      lb.lines.map_with_index do |_, k|
-        {at[0] + lb.margin + (block - lb.widths[k]) / 2, at[1] + lb.margin + k * line_h + m.ascent(LABEL_SIZE), k}
+      top = at[1] + lb.margin
+      lb.lines.map_with_index do |ps, k|
+        ascent, descent = Render::Creole.ascent(m, ps), Render::Creole.descent(m, ps)
+        line = {at[0] + lb.margin + (block - lb.widths[k]) / 2, top + ascent, k, descent}
+        top += ascent + descent
+        line
       end
     end
 
@@ -607,7 +614,7 @@ module PlantUML::State
           nx, ny, nw, nh = link_note_ink(lb, label_at[j])
           boxes << {nx, ny, nx + nw, ny + nh}
         end
-        label_lines(lb, label_at[j], m).each do |(tx, base, k)|
+        label_lines(lb, label_at[j], m).each do |(tx, base, k, _)|
           boxes << {tx, base - m.line_height(LABEL_SIZE) + 1.5, tx + lb.widths[k] + 1, base + 1.5}
         end
       end

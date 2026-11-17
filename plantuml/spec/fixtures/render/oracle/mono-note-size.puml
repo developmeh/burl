@@ -1,0 +1,4 @@
+@startuml
+participant A
+note over A : <size:20>""big""</size> s
+@enduml

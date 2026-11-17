@@ -1,0 +1,5 @@
+@startuml
+[*] --> A
+A --> B
+note right of A : ""n"" x
+@enduml

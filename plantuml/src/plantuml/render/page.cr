@@ -195,7 +195,8 @@ module PlantUML::Render
       end
       return if DL::Colour.from(fill).none?
       decoration ||= "underline" if t.underline
-      l << DL::Text.new(t.text, t.x, t.y, t.size, t.width, weight: bold ? 700 : nil, style: t.italic ? "italic" : nil, decoration: decoration, fill: fill,
+      l << DL::Text.new(t.text, t.x, t.y, t.size, t.width, family: t.mono ? "monospace" : "sans-serif", weight: bold ? 700 : nil,
+        style: t.italic ? "italic" : nil, decoration: decoration, fill: fill,
         link: link)
     end
 

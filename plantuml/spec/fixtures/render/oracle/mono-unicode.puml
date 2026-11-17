@@ -1,0 +1,3 @@
+@startuml
+A -> B : ""<U+0041>""
+@enduml

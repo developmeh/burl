@@ -1,0 +1,4 @@
+@startuml
+skinparam maxMessageSize 60
+A -> B : x **""bold mono run""** y z
+@enduml

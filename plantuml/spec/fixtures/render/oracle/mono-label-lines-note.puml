@@ -1,0 +1,4 @@
+@startuml
+A -> B : ""x""\n""yy""
+note over A : ""note mono""
+@enduml

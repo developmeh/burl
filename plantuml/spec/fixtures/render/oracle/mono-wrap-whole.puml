@@ -1,0 +1,4 @@
+@startuml
+skinparam maxMessageSize 40
+A -> B : ""alpha beta gamma delta""
+@enduml
