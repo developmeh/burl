@@ -46,7 +46,8 @@
 # BOX_ADDR_FILE (~/.ssh/buildbox.addr), BOX_KWIKE_PORT (18472),
 # BOX_STREAM_RETRY (5 s between connects), BOX_STREAM_WAIT (30 s while
 # the address or a certificate is missing), BOX_STREAM_DEAD_AFTER (60 s),
-# and BOX_STREAM_TRACE (a file that gets each event's id as it is
+# BOX_TRUST_NAME (buildbox; the trusted certificate's file name, without
+# .pem), and BOX_STREAM_TRACE (a file that gets each event's id as it is
 # committed; the spec counts deliveries with it).
 
 dir="${BOX_STREAM_DIR:-$HOME/.cache/claude-buildbox-watch/stream}"
@@ -105,6 +106,7 @@ frames() {
 #   mem <n>G avail of <m>G               free -g's floor of kB/1048576
 #   disk <size> free (<n>% used)         df -h's own strings
 #   job <name>[ xN]                      one per job, the pane's counting
+#   login free|busy                      the desktop's only (below)
 show() {
   local stat="$dir/stat.json" now
   [ -s "$stat" ] || return 1
@@ -124,6 +126,10 @@ show() {
       "disk \($p.store_free_h) free (\($p.store_used_pct)% used)"
   ' "$stat"
   jq -r '.payload.jobs[]' "$stat" | sort | uniq -c | awk '{ print "job " ($1 > 1 ? $2 " x" $1 : $2) }'
+  # The desktop builder's stat (plan 281, DESKBOX; nix/deskbox/deskbox.sh
+  # stat) also says whether someone is logged in at it. The AWS box's has
+  # no such field and prints no line.
+  jq -r 'if .payload.login == "free" or .payload.login == "busy" then "login " + .payload.login else empty end' "$stat"
 }
 
 case "${1:-}" in
@@ -149,6 +155,10 @@ retry="${BOX_STREAM_RETRY:-5}"
 wait_missing="${BOX_STREAM_WAIT:-30}"
 dead_after="${BOX_STREAM_DEAD_AFTER:-60}"
 trace="${BOX_STREAM_TRACE:-/dev/null}"
+# The trusted certificate is $tls/trusted/<trust>.pem: buildbox for the AWS
+# box, deskbox for the desktop builder (plan 281, DESKBOX), which runs a
+# second reader with its own BOX_STREAM_DIR and BOX_ADDR_FILE.
+trust="$tls/trusted/${BOX_TRUST_NAME:-buildbox}.pem"
 
 mkdir -p "$dir"
 # reader.log is kept to its last 512 KB whenever it passes 1 MB. A box
@@ -225,8 +235,8 @@ trap stop TERM INT HUP
 
 log "started, pid $$"
 while true; do
-  if [ ! -s "$addr_file" ] || [ ! -s "$tls/cert.pem" ] || [ ! -s "$tls/key.pem" ] || [ ! -s "$tls/trusted/buildbox.pem" ]; then
-    log "waiting: no address in $addr_file, or no kwike identity or trusted buildbox certificate in $tls"
+  if [ ! -s "$addr_file" ] || [ ! -s "$tls/cert.pem" ] || [ ! -s "$tls/key.pem" ] || [ ! -s "$trust" ]; then
+    log "waiting: no address in $addr_file, or no kwike identity in $tls, or no trusted certificate $trust"
     nap "$wait_missing"
     continue
   fi
@@ -241,10 +251,10 @@ while true; do
     cursor="$(recent_cursor)"
     log "no cursor; asking for the events after $cursor (90 s ago)"
   fi
-  name="$({ openssl x509 -noout -ext subjectAltName -in "$tls/trusted/buildbox.pem" 2>/dev/null || true; } \
+  name="$({ openssl x509 -noout -ext subjectAltName -in "$trust" 2>/dev/null || true; } \
     | { grep -o 'DNS:[^,]*' || true; } | sed 's/^DNS://' | { grep -vx localhost || true; } | head -1)"
   if [ -z "$name" ]; then
-    log "waiting: the trusted certificate $tls/trusted/buildbox.pem names no host"
+    log "waiting: the trusted certificate $trust names no host"
     nap "$wait_missing"
     continue
   fi
@@ -252,7 +262,7 @@ while true; do
   frames "$dir" <"$fifo" >>"$trace" &
   frames_pid=$!
   curl -sS -N --resolve "$name:$port:$addr" \
-    --cert "$tls/cert.pem" --key "$tls/key.pem" --cacert "$tls/trusted/buildbox.pem" \
+    --cert "$tls/cert.pem" --key "$tls/key.pem" --cacert "$trust" \
     --connect-timeout 10 --speed-limit 1 --speed-time "$dead_after" \
     -H "Last-Event-ID: $cursor" "https://$name:$port/events/stream?types=buildbox.*" \
     >"$fifo" 2>>"$dir/reader.log" &

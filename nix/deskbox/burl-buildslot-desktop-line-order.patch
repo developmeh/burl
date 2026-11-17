@@ -1,0 +1,18 @@
+--- burl-buildslot.sh
++++ burl-buildslot.sh
+@@ -291,7 +291,6 @@
+       free)
+         if why=$(desk_path); then
+           desk_route=1
+-          echo "burl-buildslot: building on the desktop (nobody is logged in there)" >&2
+         else
+           echo "burl-buildslot: the desktop is free but its build path fails ($why); using the AWS box" >&2
+         fi
+@@ -321,6 +320,7 @@
+       desk_route=0
+       echo "burl-buildslot: the desktop's ${BURL_DESK_CHECK_SLOTS:-1} lock(s) are busy; using the AWS box" >&2
+     fi
++    [ "$desk_route" = 0 ] || echo "burl-buildslot: building on the desktop (nobody is logged in there)" >&2
+   fi
+   while [ -z "$bxfile" ]; do
+     for c in $(seq 1 "$box_slots"); do

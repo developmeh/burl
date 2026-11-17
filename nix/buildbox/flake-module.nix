@@ -83,6 +83,16 @@
           bash ${./idle-spec.sh} ${./idle.sh}
           touch $out
         '';
+
+        # The desktop builder's gate, ask, idle and stat modes (plan 281,
+        # DESKBOX; nix/deskbox/deskbox.sh), run here with loginctl,
+        # systemd-inhibit, nix-daemon and the suspend all stubbed
+        # (deskbox-spec.sh). It needs no desktop and touches nothing on the
+        # machine running it.
+        burl-deskbox = pkgs.runCommand "burl-deskbox" { } ''
+          bash ${../deskbox/deskbox-spec.sh} ${../deskbox/deskbox.sh}
+          touch $out
+        '';
       } // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
         # The box's user data, rendered by nix/buildbox/userdata (the module
         # the launch template uses) with tofu, offline: under its size

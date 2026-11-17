@@ -1,0 +1,9 @@
+# The desktop builder's idle suspend (plan 281, DESKBOX AC 4a): one tick
+# of deskbox.sh idle. A system unit, run as root, because only root may
+# suspend with nobody logged in. Installed by Paul (note 1347).
+[Unit]
+Description=Suspend the desktop builder after 30 idle minutes with nobody logged in
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /usr/local/sbin/burl-deskbox idle

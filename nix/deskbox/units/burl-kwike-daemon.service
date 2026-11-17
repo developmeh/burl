@@ -1,0 +1,28 @@
+# The desktop builder's kwike daemon (plan 281, DESKBOX AC 8), as a user
+# service of samuraipanzer: the desktop's events over mTLS on port 18472,
+# for the laptop's box-stream, so the fleet pane never opens ssh. It is
+# nix/buildbox's kwike-daemon unit without root: the same kwike, built from
+# the revision burl pins, and the same config (mDNS discovery off).
+#
+# A user service runs while samuraipanzer's user manager runs, which with
+# no one logged in needs lingering (`loginctl enable-linger`). A lingering
+# manager opens no logind session, so this never counts as logged in under
+# deskbox.sh's predicate. install.sh puts the files these paths name.
+[Unit]
+Description=kwike daemon: the desktop builder's events, over mTLS on port 18472
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=%h/.local/state/burl-deskbox/kwike-home
+Environment=HOME=%h/.local/state/burl-deskbox/kwike-home
+Environment=XDG_CONFIG_HOME=%h/.config/burl-deskbox
+# The identity is made once and kept: the laptop trusts its certificate.
+ExecStartPre=%h/.local/state/burl-deskbox/kwike/bin/kwike cert init --tls-dir %h/.local/state/burl-deskbox/kwike-home/tls
+ExecStartPre=/usr/bin/install -D -m 644 %h/.config/burl-deskbox/laptop.pem %h/.local/state/burl-deskbox/kwike-home/tls/trusted/laptop.pem
+ExecStart=%h/.local/state/burl-deskbox/kwike/bin/kwike daemon --tls-dir %h/.local/state/burl-deskbox/kwike-home/tls --tls-addr :18472
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
