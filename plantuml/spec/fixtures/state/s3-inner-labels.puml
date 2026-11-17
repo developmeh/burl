@@ -1,0 +1,9 @@
+@startuml
+state P {
+  [*] --> X
+  X --> Y : go
+  Y --> [*]
+}
+[*] --> P
+P --> [*] : done
+@enduml

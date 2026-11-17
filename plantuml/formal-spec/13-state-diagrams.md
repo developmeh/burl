@@ -165,3 +165,44 @@ other than `\n` (a tab `\t`, `\l`, `\r`), an empty description line, and
 what the shared creole reader refuses (`DiagramChecks::CREOLE` less a lone
 `"`: a lone `|`, `_`, `#`, `^`, `~`, `<`, `>`, `*`, `[`, `]` among them).
 Examples: `what the state subset refuses by name`; pages s2-*.
+
+## S3: composites laid out by their own dot run
+
+Measured 2026-11-17 by lane-pumlstate for plan 1355's S3, against master
+`e7ec96e8`, with the same oracle and `GRAPHVIZ_DOT`; the jar gate (1.2026.8
+against 1.2026.9 on scxml state2, svg/id state_02 and state_04, with a
+smetana twin) read EQ 4 of 4.
+
+**G5.** `state X {` in any of G2's forms opens a composite; the lines to its
+`}` (or `end state`) are declared in it. A state a transition first names
+inside the block is created in it, and `[*]` inside it is that composite's
+own start or end. An unclosed composite and a `}` with none open are
+refused by name; so is a composite written with a stereotype or a colour,
+by what it carries.
+
+**T12. One run per composite.** Before any dot text, 1.2026.8 takes each
+composite whose transitions all have both ends among its own children
+(`Entity.isAutarkic`; `CucaDiagramSimplifierState`, read at 149874a), lays
+it out in its own dot run, deepest first, and hands it to its parent's run
+as one rounded node. An inner run writes no `nodesep` or `ranksep`, and
+numbers its ids from 6 again. Example: `a state diagram's .dot text`,
+every run in the jar's order (s3-nested: three).
+
+**T13. The frame** (`InnerStateAutonom`, `RoundedContainer`): the widest of
+the name and the inner drawing, plus 20; the name's height, the inner
+drawing's, plus 20 (svg/id state_02: 66 by 65 inside, 86 by 104.068). The
+inner drawing is a run's extent plus 15 once its least corner is at 6, 6,
+as the page's is, and is drawn at 5 in, 5 under the line. Drawn: the
+name's band filled `#F1F1F1` with rounded top corners, the outline
+unfilled, the line under the name, the name centred.
+
+**T14.** A composite with nothing in it is a plain state (s3-empty). A label
+inside a composite is not checked against the separations, since an inner
+run writes none.
+
+**S4. Refused, by name.** A transition with its ends in different
+composites, or between a composite and its own child, makes 1.2026.8 lay
+the composite out as a dot cluster: "a composite state laid out as a
+cluster", until S4. A description on a composite is refused. A lone `_` in
+a state's text is no longer refused (only `__` underlines): scxml state2's
+`count_val := 0` and plan 1355's `Data_1` draw EQ.

@@ -1,0 +1,6 @@
+@startuml
+state "A very long composite name here" as L {
+  state s
+}
+[*] --> L
+@enduml
