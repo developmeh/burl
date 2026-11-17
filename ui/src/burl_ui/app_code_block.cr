@@ -87,8 +87,10 @@ module Burl
       # block's indent and runs `EMBED_PAD` past the first and last rows,
       # into the blank rows around the block, exactly as a card's does.
       #
-      # Prepended rather than appended, so it is painted before the
-      # text; and after `#attach_code_block_source`, so the alignment
+      # Marked `under`, so the body pane paints it before the reading
+      # selection and the other layers under the text, which it would
+      # otherwise cover (`StyledSpan#under`). Prepended rather than
+      # appended, so it is painted before the text; and after `#attach_code_block_source`, so the alignment
       # never sees spans that are not code. A code row sits
       # `STRUCT_INDENT_PX` right of the block, so its band is pinned that
       # far left of the row -- and its first span is pinned back to the
@@ -101,7 +103,7 @@ module Burl
         (header..last).each do |k|
           line = lines[k]
           band = embed_band(Palette.embed_band, width, top: k == header, bottom: k == last)
-          band.map! { |span| span.copy_with(x: indent - line.indent) }
+          band.map! { |span| span.copy_with(x: indent - line.indent, under: true) }
           spans = line.spans
           if (first = spans.first?) && first.x.nil?
             spans = [first.copy_with(x: 0)] + spans[1..]

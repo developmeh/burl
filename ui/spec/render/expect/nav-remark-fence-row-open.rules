@@ -1,0 +1,14 @@
+# Plan 285, BUG FENCESELECT, with SLICE NAVREMARKS: the fence's own
+# triangle opened, so the remark on its opening line has its card open
+# under the fence's first code row, `puts 1`, and its band on that row.
+# The band is painted over the fence's band and under the text. Only the
+# golden shows that: the region below is recorded when the band is drawn,
+# whatever covers it later. navremarks' 07498d8b alone draws this frame
+# with the band hidden, 13,728 pixels from the golden (measured
+# 2026-11-16, laptop).
+mode Tree
+remark_cards 1
+region body.remark_line 414 30 626 22
+region body.remark_card 432 74 608 88
+region body.remark_triangle 405 38 11 6
+region body.remark_triangle 409 190 6 11

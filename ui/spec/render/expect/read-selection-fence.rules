@@ -1,0 +1,9 @@
+# Plan 285, BUG FENCESELECT: a drag across `puts "hello"` in the
+# note's fence selects it, and its band is drawn over the fence's own
+# band rather than under it. The built-in selection-band rule reads the
+# band's pixels; this file pins what was selected and how many bands.
+mode Tree
+read_focus yes
+read_selection puts "hello"
+body_selection 1
+body_drawn A nested note\n\nDepth 2, with a\nbold claim, an italic\naside, and some\ninline code. It also\npoints at [[Getting\nstarted]], which is\nwhat gives D7 a\nlink to draw, to list\nand to follow.\n\n- first item\n- second item\n- a nested one\n\ncrystal\nputs "hello"

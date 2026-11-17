@@ -1,0 +1,8 @@
+# Plan 285, BUG FENCESELECT: a drag from "and to follow." into the
+# fence selects both parts and draws a band on every row with selected
+# text: the paragraph's row, the three list items and the fence's code
+# row. The fence's header row and the blank rows have no text to band.
+mode Tree
+read_focus yes
+body_selection 5
+body_drawn A nested note\n\nDepth 2, with a\nbold claim, an italic\naside, and some\ninline code. It also\npoints at [[Getting\nstarted]], which is\nwhat gives D7 a\nlink to draw, to list\nand to follow.\n\n- first item\n- second item\n- a nested one\n\ncrystal\nputs "hello"
