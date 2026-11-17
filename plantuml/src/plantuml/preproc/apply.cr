@@ -68,12 +68,27 @@ module PlantUML::Preproc
 
     # ---- variables and calls, for expressions -------------------------
 
+    # `TContext.withStoredSpelling` (@ a00eddaf, 1.2026.10): `foo.y` or
+    # `foo[0]` may name the variable stored as `$foo`, or the opposite, and
+    # the text replacement knows only the stored spelling, so the root is
+    # respelled to it first. Measured 2026-11-17 by burl-support: `!$foo =
+    # "x"` then `!$r = foo.y` reads `x.y` on 1.2026.10 (`foo.y` on 1.2026.8;
+    # plan 1354 M5c).
+    private def stored_spelling(mem : Memory, name : String) : String
+      stop = name.index(/[.\[]/) || name.size
+      root = name[0, stop]
+      return name if mem.get(root).nil? || mem.longest_name(root.chars, 0) == root
+      other = Memory.other_spelling(root)
+      return name unless other && mem.longest_name(other.chars, 0) == other
+      other + name[stop..]
+    end
+
     # `asKnowledge().getVariable`: a name holding `.` or `[` is expanded
     # and read as JSON, or as the string it expands to when it is not JSON
     # (`1.5` reads as the token `1`, then `.5`, which is the string `.5`).
     def variable(name : String, mem : Memory) : Value?
       return mem.get(name) unless name.includes?('.') || name.includes?('[')
-      text = apply(mem, name) || raise Error.new("a procedure call in a preprocessor name (#{name})")
+      text = apply(mem, stored_spelling(mem, name)) || raise Error.new("a procedure call in a preprocessor name (#{name})")
       json = JSON.parse(text) rescue nil
       return Value.str(text) unless json
       return Value.str(json.as_s) if json.as_s?

@@ -5,7 +5,10 @@ require "../src/plantuml/preproc"
 # fixture's `.pre` is 1.2026.8's `--preproc -pipe` output for its `.puml`
 # (the jar at `149874a`, recorded 2026-10-15; the `inc/` ones run from
 # that folder, as their includes are relative to it), and the shard's
-# expansion must equal it byte for byte.
+# expansion must equal it byte for byte. The 14 that `!include <C4/...>`
+# (`15-c4` and `c4-*`) were re-recorded from 1.2026.10, plan 1354 M10
+# (2026-11-17), when `stdlib/c4` became 1.2026.10's: each is 2 blank
+# lines longer, and `c4-h-props`'s property table leaves the `Rel`.
 module PreprocSpec
   DIR = Path[__DIR__, "fixtures", "preproc"]
 
