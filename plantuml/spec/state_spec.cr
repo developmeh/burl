@@ -16,7 +16,8 @@ module StateSpec
     s2-fields s2-hide-empty s2-blank-lines s2-bold-cont s2-state-colon s2-field-first s2-hide-only
     s3-composite s3-inner-ends s3-nested s3-siblings s3-inner-labels s3-wide-name s3-empty s3-made-inside
     s4-into s4-out-of s4-dotted s4-nested s4-mixed s4-desc s4-both s4-labels s4-dotted-inside s4-dotted-existing
-    s5-dirs s5-styles s5-hidden s5-heads s5-label-arrows s5-last-wins s5-cross-cluster)
+    s5-dirs s5-styles s5-hidden s5-heads s5-label-arrows s5-last-wins s5-cross-cluster
+    s6-pseudo s6-history s6-loops s6-cluster-loops s6-labels s6-loop-edges)
 
   def self.source(name : String) : String
     File.read(DIR / "#{name}.puml")
@@ -115,10 +116,10 @@ describe "what the state subset refuses by name (plan 1355 S1)" do
     "state A {\nstate B\n}\nstate A.B.C"                                                  => "a plain state B made a composite state by a dotted name in a state diagram",
     "state O {\nstate A {\nP --> Q\n}\n}\nstate A.Y"                                      => "a state A in two composite states in a state diagram",
     "state O {\nstate A.B\n}\nstate A.B.C"                                                => "a state A in two composite states in a state diagram",
-    "state A <<s>> {\nstate B\n}"                                                         => "a stereotype <<s>> on a state in a state diagram",
+    "state A <<s>> {\nstate B\n}"                                                         => "a stereotype <<s>> on a composite state in a state diagram",
     "state A {\nstate B"                                                                  => "a composite state A that is never closed in a state diagram",
     "[*] --> A\n}"                                                                        => "a } with no composite state open in a state diagram",
-    "state c <<choice>>\n[*] --> c"                                                       => "a stereotype <<choice>> on a state in a state diagram",
+    "state c <<junction>>\n[*] --> c"                                                     => "a stereotype <<junction>> on a state in a state diagram",
     "state A #pink\n[*] --> A"                                                            => "a colour or a line style on a state in a state diagram",
     "state A #pink : text\n[*] --> A"                                                     => "a colour or a line style on a state in a state diagram",
     "[*] --> A\nA : \"\"mono\"\""                                                         => "monospace creole \"\"…\"\" in a state's description in a state diagram",
@@ -137,12 +138,22 @@ describe "what the state subset refuses by name (plan 1355 S1)" do
     "[*] --> A\nA x-[#red]-> B"                                                           => "a styled transition with an x or o head",
     "[*] --> A\nA ..> B"                                                                  => "a transition written ..> in a state diagram",
     "[*] --> A\nA -up-left-> B"                                                           => "a transition written -up-left-> in a state diagram",
-    "[*] --> A\nA --> A : again"                                                          => "a transition from a state to itself in a state diagram",
+    "state R <<SDLReceive>>\n[*] --> R"                                                   => "a stereotype <<SDLReceive>> on a state in a state diagram",
+    "state S <<fork>> {\nstate X\n}\n[*] --> S"                                           => "a stereotype <<fork>> on a composite state in a state diagram",
+    "hide empty description\nstate R <<sdlreceive>>\n[*] --> R"                           => "an <<sdlreceive>> state under hide empty description",
+    "state S {\nstate X\nX --> S[H]\n}\n[*] --> S"                                        => "a history S[H] written inside a composite state in a state diagram",
+    "[*] --> A\nA --> X[H]"                                                               => "a history X[H] of a state that is not a composite state in a state diagram",
+    "state c <<choice>> : text\n[*] --> c"                                                => "a description line on a pseudo-state in a state diagram",
+    "state c <<choice>>\nc : text\n[*] --> c"                                             => "a description line on a pseudo-state in a state diagram",
+    "state r <<sdlreceive>>\nr : text\n[*] --> r"                                         => "a description line on a <<sdlreceive>> state in a state diagram",
+    "state A\nstate A <<choice>>\n[*] --> A"                                              => "a state A declared again with or without a stereotype in a state diagram",
+    "[*] --> A\nA --> B : x\\n\\ny"                                                       => "an empty line in a transition's label",
+    "[*] --> A\nA --> B : <1 two\\n< three"                                               => "a < or > at either end of a transition label's second or later line in a state diagram",
     "[*] --> [*]"                                                                         => "a transition from [*] to [*] in a state diagram",
     "[*] --> A\nnote left of A : n"                                                       => "note in a state diagram",
     "[*] --> A\nstate X {\n--\n}"                                                         => "concurrent regions (--) in a state diagram",
     "[*] --> A : **bold**"                                                                => "creole or an escape in a transition's label in a state diagram",
-    "[*] --> A : x\\ny"                                                                   => "creole or an escape in a transition's label in a state diagram",
+    "[*] --> A : x\\ty"                                                                   => "creole or an escape in a transition's label in a state diagram",
     "[*] --> A\nA -> B : #{"very long label with many words in it to stretch the arrow"}" => "a transition's label large enough to widen dot's separation",
   }.each do |body, construct|
     it "refuses #{body.lines.last.inspect} as #{construct}" do

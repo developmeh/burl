@@ -132,7 +132,9 @@ module PlantUML::State
           Render::DL::Paint.new(fill: "#FFFFFF", stroke: Render::DL::Stroke.new(st.colour, RING_STROKE)))
       end
       return unless lb
-      text(items, lb.text, at[0] + LABEL_MARGIN, at[1] + LABEL_MARGIN + m.ascent(LABEL_SIZE), LABEL_SIZE, m, l.line_number)
+      label_lines(lb, at, m).each do |(tx, base, k)|
+        Render::Creole.runs(lb.lines[k], tx, base, m.descent(LABEL_SIZE), m).each { |tr| Render::Draw.text(items, tr, fill: INK) }
+      end
     end
 
     # A dot path with its start pulled `start` along it and its end `stop`

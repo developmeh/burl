@@ -2,10 +2,27 @@ module PlantUML::State
   # A state diagram's node (plan 1355 S1): a state, or the diagram's start
   # or end, which `[*]` writes on the left of a transition and on its right.
   # `label` is what the state draws: its quoted name, or its name.
+  #
+  # The pseudo-states (S6) are what a stereotype makes of a `state` line
+  # (`Stereogroup.getLeafType`, read at 149874a): `<<choice>>` a diamond,
+  # `<<fork>>` and `<<join>>` a bar, `<<start>>` and `<<end>>` the start's
+  # and the end's circles, `<<history>>` and `<<history*>>` the history
+  # circles that `[H]` and `[H*]` also name. `Sdl` is a state stereotyped
+  # `<<sdlreceive>>`, drawn as a frame (`EntityImageState2`). None draws
+  # its label.
   enum Kind
     State
     Start
     End
+    Choice
+    ForkJoin
+    History
+    DeepHistory
+    Sdl
+
+    def pseudo? : Bool
+      !state? && !sdl?
+    end
   end
 
   # `parent` is the composite state it is declared or first named in (S3),
@@ -25,6 +42,28 @@ module PlantUML::State
 
   def self.finish_of(container : String?) : String
     container ? "#{FINISH}@#{container}" : FINISH
+  end
+
+  # A composite's history, `[H]`, and its deep history, `[H*]` (S6): one
+  # of each per composite and one at the top level (`getHistorical`,
+  # `getDeepHistory`, read at 149874a: `*historical*` + the group's name).
+  HISTORY = "[H]"
+  DEEP    = "[H*]"
+
+  def self.history_of(container : String?, deep : Bool) : String
+    h = deep ? DEEP : HISTORY
+    container ? "#{h}@#{container}" : h
+  end
+
+  # The kind a transition's end makes, by its alias.
+  def self.kind_of(a : String) : Kind
+    case a
+    when .starts_with?(START)   then Kind::Start
+    when .starts_with?(FINISH)  then Kind::End
+    when .starts_with?(DEEP)    then Kind::DeepHistory
+    when .starts_with?(HISTORY) then Kind::History
+    else                             Kind::State
+    end
   end
 
   # A state diagram: the elements the shared frame, preprocessor and
@@ -77,7 +116,13 @@ module PlantUML::State
     # `state X`, `state "Label" as X`, `state X as "Label"` and `state
     # "Label"`, which names the state by its label (w34).
     # Any of them may end `: text`, a description line (S2; w35).
-    DECLARE = /\Astate#{WS}+(?:"([^"]+)"#{WS}+as#{WS}+(#{NAME})|(#{NAME})#{WS}+as#{WS}+"([^"]+)"|"([^"]+)"|(#{NAME}))(?:#{WS}*:#{WS}*(.*))?\z/i
+    # A stereotype may follow the name (S6): group 8.
+    DECLARE = /\Astate#{WS}+(?:"([^"]+)"#{WS}+as#{WS}+(#{NAME})|(#{NAME})#{WS}+as#{WS}+"([^"]+)"|"([^"]+)"|(#{NAME}))(?:#{WS}*<<([^<>]+)>>)?(?:#{WS}*:#{WS}*(.*))?\z/i
+    # The stereotypes S6 draws, as `Stereogroup.getLeafType` reads them
+    # (lower-cased), and `<<sdlreceive>>`, which `GeneralImageBuilder`
+    # compares as written.
+    PSEUDO = {"choice" => Kind::Choice, "fork" => Kind::ForkJoin, "join" => Kind::ForkJoin, "start" => Kind::Start,
+              "end" => Kind::End, "history" => Kind::History, "history*" => Kind::DeepHistory}
     # `state A.X`, `state A.Y.Z` (S4; w05, svg/id state_05): X declared in
     # a composite A that the line creates if it is new.
     DOTTED = /\Astate#{WS}+(#{NAME}(?:\.#{NAME})+)\z/i
@@ -86,7 +131,8 @@ module PlantUML::State
     # A transition: `A --> B`, `A -> B`, `A ---> B`, `B <-- A`, either end
     # `[*]`, with an optional `: label`. Arrows with a direction, a style or
     # another head are `ARROWISH`, refused by name.
-    LINK = /\A(\[\*\]|#{NAME})#{WS}*([x<]?-\S*?)#{WS}*(\[\*\]|#{NAME})(?:#{WS}*:#{WS}*(.*))?\z/
+    # Either end may be a history (S6): `[H]`, `[H*]`, `X[H]`, `X[H*]`.
+    LINK = /\A(\[\*\]|\[H\*?\]|#{NAME}(?:\[H\*?\])?)#{WS}*([x<]?-\S*?)#{WS}*(\[\*\]|\[H\*?\]|#{NAME}(?:\[H\*?\])?)(?:#{WS}*:#{WS}*(.*))?\z/
     # The arrows this subset draws (S5): `-->`, `->`, `<--`, a direction
     # (`-up->`, `-l->`), a style (`-[#red,dashed]->`, `-left[dotted]->`),
     # and the circle-cross start `x->` and the arrow-and-circle end `->o`
@@ -106,7 +152,7 @@ module PlantUML::State
     # nowhere yet, so refused rather than drawn as plain text.
     # Single characters pass: a `[`, `+`, `=`, `|` or `_` alone drew EQ in
     # the 13 pt label sweep (2026-11-17, l09-l28).
-    MARKUP = /\\|~|"|\*\*|\/\/|__|--|==|\^\^|<(?!U\+[0-9A-Fa-f]{4,6}>)|\[\[|\]\]|\A\||\t/
+    MARKUP = /\\|~|"|\*\*|\/\/|__|--|==|\^\^|<(?!U\+[0-9A-Fa-f]{4,6}>|[ =0-9])|\[\[|\]\]|\A\||\t/
     # A surrogate code point, `<U+D800>` to `<U+DFFF>`: no character to
     # draw it as here (burl-support's break pass on 3060c3c4: it crashed the
     # creole reader); refused by name wherever text is read.
@@ -151,8 +197,10 @@ module PlantUML::State
       @links.each_with_index do |l, i|
         {l.from, l.to}.each do |a|
           next if out.any?(&.alias.==(a))
-          kind = a.starts_with?(START) ? Kind::Start : (a.starts_with?(FINISH) ? Kind::End : Kind::State)
-          out << Entity.new(a, kind.state? ? a : "", kind, l.line_number, @link_parents[i])
+          kind = State.kind_of(a)
+          # A history is in the composite it names, wherever the line is.
+          parent = kind.history? || kind.deep_history? ? a.partition('@')[2].presence : @link_parents[i]
+          out << Entity.new(a, kind.state? ? a : "", kind, l.line_number, parent)
         end
       end
       out
@@ -182,7 +230,7 @@ module PlantUML::State
         gap(number, raw, "!pragma layout #{$1}, a layout engine other than dot,")
       when text.starts_with?('!')
         preprocessor(number, raw, text)
-      when (o = OPEN.match(text)) && (m = DECLARE.match(o[1])) && m[7]?.nil?
+      when (o = OPEN.match(text)) && (m = DECLARE.match(o[1])) && m[8]?.nil?
         open(m, raw, number)
       when text == "}" || text =~ /\Aend#{WS}+state\z/i
         close(raw, number)
@@ -197,7 +245,9 @@ module PlantUML::State
       when m = ARROWISH.match(text)
         gap(number, raw, "a transition written #{m[1]}")
       when m = FIELD.match(text)
-        if (name = m[1]) && field(name, m[2], raw, number)
+        if (e = @declared.find(&.alias.==(m[1]))) && !e.kind.state?
+          gap(number, raw, "a description line on a #{e.kind.sdl? ? "<<sdlreceive>> state" : "pseudo-state"}")
+        elsif (name = m[1]) && field(name, m[2], raw, number)
           @declared << Entity.new(name, name, Kind::State, number, @open.last?) unless @declared.any?(&.alias.==(name))
         end
       when HIDE_EMPTY.matches?(text)
@@ -221,7 +271,14 @@ module PlantUML::State
     # `state X {` (S3): X is declared where it is written, and the lines up
     # to its `}` are declared in it.
     private def open(m, raw, number)
-      name = declare(m, raw, number) || return
+      # A composite stereotyped `<<choice>>` is an ordinary composite: the
+      # stereotype makes no pseudo-state of a group and is not drawn
+      # (nonreg group2783 composite_with_usymbol, measured). Other
+      # stereotypes on a composite are unmeasured.
+      if (s = m[7]?) && s != "choice"
+        return gap(number, raw, "a stereotype <<#{s}>> on a composite state")
+      end
+      name = declare(m, raw, number, composite: true) || return
       @composites << name
       @open << name
     end
@@ -271,7 +328,7 @@ module PlantUML::State
 
     # Declares the state `m` names and returns its name, or nil when it is
     # refused.
-    private def declare(m, raw, number) : String?
+    private def declare(m, raw, number, composite = false) : String?
       label, name = if m[1]?
                       {m[1], m[2]}
                     elsif m[3]?
@@ -293,13 +350,28 @@ module PlantUML::State
       # declaration's label; a bare `state X` resets it to the name
       # (burl-support's break pass on b695ec1b, 2026-11-17: four probes,
       # and `state A`, `state B`, `state "L" as A` draws L above B).
-      if body = m[7]?
+      kind = Kind::State
+      if (s = m[7]?) && !composite
+        kind = PSEUDO[s.downcase]? || (s == "sdlreceive" ? Kind::Sdl : nil) ||
+               (gap(number, raw, "a stereotype <<#{s}>> on a state"); return nil)
+      end
+      if m[8]? && !kind.state?
+        gap(number, raw, "a description line on a #{kind.sdl? ? "<<sdlreceive>> state" : "pseudo-state"}")
+        return nil
+      end
+      if body = m[8]?
         return nil unless field(name, body, raw, number)
       end
       if i = @declared.index(&.alias.==(name))
+        # A state declared again with a stereotype, or a pseudo-state
+        # declared again: which declaration 1.2026.8 keeps is unmeasured.
+        unless kind.state? && @declared[i].kind.state?
+          gap(number, raw, "a state #{name} declared again with or without a stereotype")
+          return nil
+        end
         @declared[i] = @declared[i].copy_with(label: label)
       else
-        @declared << Entity.new(name, label, Kind::State, number, @open.last?)
+        @declared << Entity.new(name, label, kind, number, @open.last?)
       end
       name
     end
@@ -379,10 +451,8 @@ module PlantUML::State
         end
         return gap(number, raw, "a hidden transition with a label or a head style") if hidden && (label || tags.size > 0)
       end
-      if label
-        return gap(number, raw, "an empty transition label") if label.strip.empty?
-        return gap(number, raw, "a surrogate code point in a transition's label") if SURROGATE.matches?(label)
-        return gap(number, raw, "creole or an escape in a transition's label") if MARKUP.matches?(label)
+      if label && (refusal = label_refusal(label))
+        return gap(number, raw, refusal)
       end
       # `B <-- A` is A's transition to B, laid out LEFT: length 1 whatever
       # its dashes, its ends swapped for dot (w42; `CommandLinkStateCommon`,
@@ -394,10 +464,46 @@ module PlantUML::State
       end
       from = State.start_of(@open.last?) if from == "[*]"
       to = State.finish_of(@open.last?) if to == "[*]"
-      return gap(number, raw, "a transition from a state to itself") if from == to
+      from = history(from, raw, number) || return
+      to = history(to, raw, number) || return
       direction = "LEFT" unless forward
       @links << Description::Link.new(from, to, label || "", number, dashes, direction, true, false, hidden, tags)
       @link_parents << @open.last?
+    end
+
+    # What a transition's label is refused as, or nil. A `<` or `>` at
+    # either end of a line after the first: 1.2026.8 draws a `< ` there as a
+    # triangle (burl-support's break pass on eb2653e2: `<1 two\n< three`),
+    # unmeasured beyond that one.
+    private def label_refusal(label : String) : String?
+      return "an empty transition label" if label.strip.empty?
+      return "a surrogate code point in a transition's label" if SURROGATE.matches?(label)
+      return "creole or an escape in a transition's label" if MARKUP.matches?(label.gsub("\\n", "\n"))
+      ends = label.split("\\n")[1..].map(&.strip).reject(&.empty?).flat_map { |t| [t[0], t[-1]] }
+      "a < or > at either end of a transition label's second or later line" if ends.any? { |c| c == '<' || c == '>' }
+    end
+
+    # A transition's end written as a history (S6): `[H]` and `[H*]` are the
+    # history of the composite the line is written in, or the top level's;
+    # `X[H]` and `X[H*]` are X's (`getHistorical`, read at 149874a). X must
+    # be a composite by then: 1.2026.8 makes a group of X there, which a
+    # plain state cannot become (`Entity.checkGroup`), and a later `{` is
+    # unmeasured. `X[H]` is read only at the top level: inside a composite
+    # 1.2026.8 looks X up in that composite and, inside X itself, makes a
+    # second X in it (`quarkInContext`; probe t19 2026-11-17, measured: four
+    # more shapes). Anything else comes back as written.
+    private def history(a : String, raw, number) : String?
+      m = a.match(/\A(.*)\[H(\*?)\]\z/) || return a
+      return State.history_of(@open.last?, m[2] == "*") if m[1].empty?
+      unless @open.empty?
+        gap(number, raw, "a history #{a} written inside a composite state")
+        return nil
+      end
+      unless @composites.includes?(m[1])
+        gap(number, raw, "a history #{a} of a state that is not a composite state")
+        return nil
+      end
+      State.history_of(m[1], m[2] == "*")
     end
   end
 

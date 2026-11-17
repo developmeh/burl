@@ -1,0 +1,20 @@
+@startuml
+state c <<choice>>
+state f <<fork>>
+state j <<join>>
+state s <<start>>
+state e <<end>>
+state h <<history>>
+state d <<history*>>
+state "long receive label" as r <<sdlreceive>>
+s --> c
+c --> f : [x < 1]
+c --> r : [x >= 1]
+f --> A
+f --> B
+A --> j
+B --> j
+j --> e
+r --> h
+r --> d
+@enduml
