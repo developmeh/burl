@@ -1,0 +1,11 @@
+@startuml
+[*] -down-> A
+A -right-> B
+B -up-> C
+C -left-> D
+D -d-> E
+E -r-> F
+F -u-> G
+G -l-> H
+H --> [*]
+@enduml

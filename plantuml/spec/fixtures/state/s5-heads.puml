@@ -1,0 +1,9 @@
+@startuml
+[*] --> A
+A x--> B
+B -->o C
+C x-->o D
+D x-> E
+E ->o F
+F --> [*]
+@enduml

@@ -15,7 +15,8 @@ module StateSpec
     s1-declared-late s1-reverse-long s1-redeclare s1-redeclare-bare
     s2-fields s2-hide-empty s2-blank-lines s2-bold-cont s2-state-colon s2-field-first s2-hide-only
     s3-composite s3-inner-ends s3-nested s3-siblings s3-inner-labels s3-wide-name s3-empty s3-made-inside
-    s4-into s4-out-of s4-dotted s4-nested s4-mixed s4-desc s4-both s4-labels s4-dotted-inside s4-dotted-existing)
+    s4-into s4-out-of s4-dotted s4-nested s4-mixed s4-desc s4-both s4-labels s4-dotted-inside s4-dotted-existing
+    s5-dirs s5-styles s5-hidden s5-heads s5-label-arrows s5-last-wins s5-cross-cluster)
 
   def self.source(name : String) : String
     File.read(DIR / "#{name}.puml")
@@ -108,7 +109,7 @@ end
 describe "what the state subset refuses by name (plan 1355 S1)" do
   {
     "state A {\nstate B\n}\nA : text"                                                     => "a description on a composite state laid out in its own run",
-    "state A {\nstate B\n}\n[*] --> B\nA <-- C"                                           => "a transition written <-- to or from a composite laid out as a cluster",
+    "state A {\nstate B\n}\n[*] --> B\nA <-- C"                                           => "a transition written <--, -up-> or -left-> to or from a composite laid out as a cluster",
     "state x\nstate A.x"                                                                  => "a state x in two composite states in a state diagram",
     "state A.B\nstate A.B.C"                                                              => "a plain state B made a composite state by a dotted name in a state diagram",
     "state A {\nstate B\n}\nstate A.B.C"                                                  => "a plain state B made a composite state by a dotted name in a state diagram",
@@ -129,8 +130,13 @@ describe "what the state subset refuses by name (plan 1355 S1)" do
     "hide stereotype\n[*] --> A"                                                          => "hide stereotype in a state diagram",
     "skinparam ranksep 20\n[*] --> A"                                                     => "skinparam in a state diagram",
     "!pragma layout smetana\n[*] --> A"                                                   => "!pragma layout smetana, a layout engine other than dot, in a state diagram",
-    "[*] -up-> A"                                                                         => "a transition written -up-> in a state diagram",
-    "[*] --> A\nA -[#red]-> B"                                                            => "a transition written -[#red]-> in a state diagram",
+    "[*] --> A\nA -[node]-> B"                                                            => "a transition style [node] in a state diagram",
+    "[*] --> A\nA --> B : x <U+D800> y"                                                   => "a surrogate code point in a transition's label in a state diagram",
+    "[*] --> A\nstate Q : <U+DFFF>"                                                       => "a surrogate code point in a state's description in a state diagram",
+    "[*] --> A\nstate S {\nstate X\n}\nX --> Y\nZ x-up-> S"                               => "a transition written <--, -up-> or -left-> to or from a composite laid out as a cluster",
+    "[*] --> A\nA x-[#red]-> B"                                                           => "a styled transition with an x or o head",
+    "[*] --> A\nA ..> B"                                                                  => "a transition written ..> in a state diagram",
+    "[*] --> A\nA -up-left-> B"                                                           => "a transition written -up-left-> in a state diagram",
     "[*] --> A\nA --> A : again"                                                          => "a transition from a state to itself in a state diagram",
     "[*] --> [*]"                                                                         => "a transition from [*] to [*] in a state diagram",
     "[*] --> A\nnote left of A : n"                                                       => "note in a state diagram",
