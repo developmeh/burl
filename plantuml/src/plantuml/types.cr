@@ -126,6 +126,12 @@ module PlantUML
 
     def initialize(@line_number, @source)
     end
+
+    # The warning the reference implementation adds for this line, one
+    # string per line of it, or nil. `Diagram#warnings` collects them.
+    def warning : Array(String)?
+      nil
+    end
   end
 
   # A parsed sequence diagram.
@@ -215,17 +221,22 @@ module PlantUML
     end
 
     # The warnings the reference implementation adds while reading the
-    # diagram (`Skinparam#warning`), each once, in the order first added:
-    # it keeps them in a `LinkedHashSet` (`Pragma.java:51`). Two
-    # `ParticipantPadding` lines warn once; `padding` then
-    # `ParticipantPadding` lists `padding`'s first (07 T138).
+    # diagram (`Element#warning`), each a list of lines, each once, in
+    # the order first added. A command's warning is added as the command
+    # runs, so they follow the lines that raised them. They are kept in a
+    # `LinkedHashSet` (`Pragma.java:51` @ a00eddaf), and a warning is
+    # equal to another only when every line is, so two
+    # `ParticipantPadding` lines warn once for the same value and twice
+    # for two values (measured 2026-11-17 on 1.2026.10, plan 1354 M5a).
     #
     # ```
-    # d = PlantUML.parse("skinparam ParticipantPadding 4\nskinparam participantpadding 9\nA -> B")
-    # d.warnings # => ["Please use CSS style instead of skinparam ParticipantPadding"]
+    # same = PlantUML.parse("skinparam ParticipantPadding 4\nskinparam participantpadding 4\nA -> B")
+    # same.warnings.size # => 1
+    # two = PlantUML.parse("skinparam ParticipantPadding 4\nskinparam participantpadding 9\nA -> B")
+    # two.warnings.size # => 2
     # ```
-    def warnings : Array(String)
-      elements.compact_map { |e| e.as?(Skinparam).try(&.warning) }.uniq!
+    def warnings : Array(Array(String))
+      elements.compact_map(&.warning).uniq!
     end
 
     # Every line this shard will not draw, in source order.

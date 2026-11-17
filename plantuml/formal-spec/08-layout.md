@@ -11175,6 +11175,8 @@ $ java -jar plantuml-1.2026.8.jar -tsvg (page 2 of) n5.puml   # 1.2026.8 / 14987
 
 C1 and C3: the title above the banner; every block 2N larger, its text N in.
 
+On 1.2026.10 `skinparam padding` draws no banner (07 T138; noted 2026-11-17, plan 1354 M5a), so these four draw without it. The fixtures `oracle/chrome-a4`, `-p04`, `-p05` and `-p19`, recorded from 1.2026.10 by plan 1354 M1, are 114x218, 114x218, 114x200 and 114x282. The listings below stay the 1.2026.8 record.
+
 ```
 $ java -jar plantuml-1.2026.8.jar -tsvg -pipe < a4.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
   @startuml
@@ -15139,6 +15141,8 @@ text x=38.473 y=69.965 len= fs=13 "m"
 
 ### T180. A plain autonumber format draws its number in the label's regular weight (1.2026.8)
 
+p23's transcript is re-recorded from 1.2026.10, plan 1354 M5a (2026-11-17): its `skinparam padding 5` draws no banner on 1.2026.10, so every text sits 21.641 higher and the canvas is 121x168. The other probes are the 1.2026.8 record.
+
 §8.3's numbered label. Measured 2026-11-06 by lane-puml-plainnum on the 1.2026.8 jar (sha256 `5e1ecfa8…c462`, `149874a`) through `~/.claude/burl-heavyslot.sh`: 28 probes (p01-p28), every one exit 0. Paul ruled plain formats in scope and quirk 21 kept to creole (REVIEW 707: *"(a) Plain formats in scope, Q21 stays creole"*).
 
 - **A format with no creole tags** (`0`, `000`, `(0)`, `[0]`, `Step 0`, `Msg 0:`, `0.0`, `#,##0`) draws the number as one text, in the label's own font and size, at regular weight. The label's lines start 4 after the number's whole width, its blanks included: `"0 "` puts `m` a space further right (p26). The number follows `arrowFontSize` (p19), is centred on a two-line label (p20), and is padded by `skinparam padding` like a bold one (p23). `#,##0` groups under en-US (p12, 06's D15).
@@ -15429,7 +15433,7 @@ text x=39.909 y=69.965 fs=13 w=400 " "
 ```
 
 ```
-$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p23.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+$ java -jar plantuml-1.2026.10.jar -tsvg -pipe < p23.puml   # 1.2026.10 / a00eddaf, through heavyslot, exit 0; re-recorded from 1.2026.10, plan 1354 M5a (2026-11-17)
 @startuml
 !pragma teoz true
 autonumber "0"
@@ -15437,14 +15441,13 @@ skinparam padding 5
 A -> B : m
 @enduml
 --- texts (x, y, size, weight, characters)
-SVG 326 x 190
-text x=15.000 y=18.641 fs=10 w=400 "Please use CSS style instead of skinparam padding"
-text x=22.000 y=58.607 fs=14 w=400 "A"
-text x=89.514 y=58.607 fs=14 w=400 "B"
-text x=22.000 y=162.380 fs=14 w=400 "A"
-text x=89.514 y=162.380 fs=14 w=400 "B"
-text x=38.473 y=106.606 fs=13 w=400 "1"
-text x=59.909 y=106.606 fs=13 w=400 "m"
+SVG 121 x 168
+text x=22.000 y=36.966 fs=14 w=400 "A"
+text x=89.514 y=36.966 fs=14 w=400 "B"
+text x=22.000 y=140.740 fs=14 w=400 "A"
+text x=89.514 y=140.740 fs=14 w=400 "B"
+text x=38.473 y=84.965 fs=13 w=400 "1"
+text x=59.909 y=84.965 fs=13 w=400 "m"
 ```
 
 ```
@@ -22430,6 +22433,8 @@ text x=61.496 y=69.965 len= fs=13 "m"
 
 ### T197. An empty divider or ref, and Unicode whitespace in their labels (1.2026.8)
 
+t197f's and t197l's transcripts are re-recorded from 1.2026.10, plan 1354 M5a (2026-11-17): their `skinparam padding 5` draws no banner on 1.2026.10, so everything sits 21.641 higher. The other probes are the 1.2026.8 record.
+
 Probes t197a-t197m on the 1.2026.8 jar (`149874a`), 2026-11-07 (lane-puml-emptyitems), all exit 0, run through `plantuml/oracle.sh svg`. They reduce the 19 sources of burl-3a's 25,013-source population that the shard refused as "an empty divider" or "an empty ref". Four are `====`. The other 15 are burl-ff's `ws` set: a divider or a one-line ref whose label is a single Unicode space.
 
 A label is empty when nothing is left once it is trimmed the Java way: spaces, tabs and the other characters up to U+0020, and U+00A0 at the front. The shard's parser already trims this way (`text_trim`). What it got wrong was the test for empty afterwards, which used Crystal's `strip`. That strip also removes U+2003, U+3000, U+2007, U+202F and U+1680, and the jar draws all of those as glyphs. So `== <U+2003> ==` draws a box around the em space (t197e), and `ref over A : <U+3000>` draws one text line. U+1680 has no glyph in the measure, so a label holding it stays refused under the glyph rule ("Noto Sans has no glyph for U+1680"), whatever this rule says. A U+0085, U+2028 or U+2029 at the end of a one-line ref is dropped, by the jar and by the shard's parser alike, so `ref over A : <U+0085>` is empty. The same character inside a divider (`== <U+0085> ==`) is a syntax error in the jar, and the shard refuses it as one.
@@ -22620,7 +22625,7 @@ text x=28.473 y=147.377 len= fs=13 "y"
 ```
 
 ```
-$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < t197f.puml   # 1.2026.8 / 149874a, through plantuml/oracle.sh svg, exit 0
+$ java -jar plantuml-1.2026.10.jar -tsvg -pipe < t197f.puml   # 1.2026.10 / a00eddaf, through heavyslot, exit 0; re-recorded from 1.2026.10, plan 1354 M5a (2026-11-17)
 @startuml
 !pragma teoz true
 skinparam padding 5
@@ -22631,30 +22636,28 @@ A -> B : x
 A -> B : y
 @enduml
 --- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
-SVG 326 x 260
-rect x=8 y=8 w=305.005 h=16.641
-text x=15 y=18.641 len=295.005 fs=10 "Please use CSS style instead of skinparam padding"
+SVG 97 x 238
 -- A
-line 26.473,75.709 -> 26.473,205.121 dashed w=0.5
+line 26.473,54.068 -> 26.473,183.48 dashed w=0.5
 -- B
-line 69.496,75.709 -> 69.496,205.121 dashed w=0.5
-rect x=10 y=31.641 w=32.946 h=43.068
-text x=22 y=58.607 len= fs=14 "A"
-rect x=52.946 y=31.641 w=33.1 h=43.068
-text x=64.946 y=58.607 len= fs=14 "B"
-rect x=10 y=205.121 w=32.946 h=43.068
-text x=22 y=232.087 len= fs=14 "A"
-rect x=52.946 y=205.121 w=33.1 h=43.068
-text x=64.946 y=232.087 len= fs=14 "B"
-polygon 57.496,113.415,67.496,117.415,57.496,121.415,61.496,117.415 fill=#181818
-line 26.473,117.415 -> 63.496,117.415
-text x=38.473 y=106.606 len= fs=13 "x"
-rect x=10 y=138.415 w=76.046 h=3
-line 10,138.415 -> 86.046,138.415 s=#000
-line 10,141.415 -> 86.046,141.415 s=#000
-polygon 57.496,183.121,67.496,187.121,57.496,191.121,61.496,187.121 fill=#181818
-line 26.473,187.121 -> 63.496,187.121
-text x=38.473 y=176.312 len= fs=13 "y"
+line 69.496,54.068 -> 69.496,183.48 dashed w=0.5
+rect x=10 y=10 w=32.946 h=43.068
+text x=22 y=36.966 len= fs=14 "A"
+rect x=52.946 y=10 w=33.1 h=43.068
+text x=64.946 y=36.966 len= fs=14 "B"
+rect x=10 y=183.48 w=32.946 h=43.068
+text x=22 y=210.446 len= fs=14 "A"
+rect x=52.946 y=183.48 w=33.1 h=43.068
+text x=64.946 y=210.446 len= fs=14 "B"
+polygon 57.496,91.774,67.496,95.774,57.496,99.774,61.496,95.774 fill=#181818
+line 26.473,95.774 -> 63.496,95.774
+text x=38.473 y=84.965 len= fs=13 "x"
+rect x=10 y=116.774 w=76.046 h=3
+line 10,116.774 -> 86.046,116.774 s=#000
+line 10,119.774 -> 86.046,119.774 s=#000
+polygon 57.496,161.48,67.496,165.48,57.496,169.48,61.496,165.48 fill=#181818
+line 26.473,165.48 -> 63.496,165.48
+text x=38.473 y=154.671 len= fs=13 "y"
 ```
 
 ```
@@ -22825,7 +22828,7 @@ text x=28.473 y=167.065 len= fs=13 "y"
 ```
 
 ```
-$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < t197l.puml   # 1.2026.8 / 149874a, through plantuml/oracle.sh svg, exit 0
+$ java -jar plantuml-1.2026.10.jar -tsvg -pipe < t197l.puml   # 1.2026.10 / a00eddaf, through heavyslot, exit 0; re-recorded from 1.2026.10, plan 1354 M5a (2026-11-17)
 @startuml
 !pragma teoz true
 skinparam padding 5
@@ -22836,30 +22839,28 @@ ref over A :
 A -> B : y
 @enduml
 --- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
-SVG 326 x 274
-rect x=8 y=8 w=305.005 h=16.641
-text x=15 y=18.641 len=295.005 fs=10 "Please use CSS style instead of skinparam padding"
+SVG 98 x 253
 -- A
-line 26.473,75.709 -> 26.473,219.827 dashed w=0.5
+line 26.473,54.068 -> 26.473,198.186 dashed w=0.5
 -- B
-line 69.496,75.709 -> 69.496,219.827 dashed w=0.5
-rect x=10 y=31.641 w=32.946 h=43.068
-text x=22 y=58.607 len= fs=14 "A"
-rect x=52.946 y=31.641 w=33.1 h=43.068
-text x=64.946 y=58.607 len= fs=14 "B"
-rect x=10 y=219.827 w=32.946 h=43.068
-text x=22 y=246.793 len= fs=14 "A"
-rect x=52.946 y=219.827 w=33.1 h=43.068
-text x=64.946 y=246.793 len= fs=14 "B"
-polygon 57.496,113.415,67.496,117.415,57.496,121.415,61.496,117.415 fill=#181818
-line 26.473,117.415 -> 63.496,117.415
-text x=38.473 y=106.606 len= fs=13 "x"
-rect x=12 y=125.415 w=73.392 h=37.706
-path M12,125.415 L85,125.415 L85,144.415 L75,154.415 L12,154.415 L12,125.415 w=2 s=#000
-text x=30 y=146.312 len=18.392 fs=13 "ref"
-polygon 57.496,197.827,67.496,201.827,57.496,205.827,61.496,201.827 fill=#181818
-line 26.473,201.827 -> 63.496,201.827
-text x=38.473 y=191.018 len= fs=13 "y"
+line 69.496,54.068 -> 69.496,198.186 dashed w=0.5
+rect x=10 y=10 w=32.946 h=43.068
+text x=22 y=36.966 len= fs=14 "A"
+rect x=52.946 y=10 w=33.1 h=43.068
+text x=64.946 y=36.966 len= fs=14 "B"
+rect x=10 y=198.186 w=32.946 h=43.068
+text x=22 y=225.152 len= fs=14 "A"
+rect x=52.946 y=198.186 w=33.1 h=43.068
+text x=64.946 y=225.152 len= fs=14 "B"
+polygon 57.496,91.774,67.496,95.774,57.496,99.774,61.496,95.774 fill=#181818
+line 26.473,95.774 -> 63.496,95.774
+text x=38.473 y=84.965 len= fs=13 "x"
+rect x=12 y=103.774 w=73.392 h=37.706
+path M12,103.774 L85,103.774 L85,122.774 L75,132.774 L12,132.774 L12,103.774 w=2 s=#000
+text x=30 y=124.671 len=18.392 fs=13 "ref"
+polygon 57.496,176.186,67.496,180.186,57.496,184.186,61.496,180.186 fill=#181818
+line 26.473,180.186 -> 63.496,180.186
+text x=38.473 y=169.377 len= fs=13 "y"
 ```
 
 ```

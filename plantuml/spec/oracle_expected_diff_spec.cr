@@ -11,7 +11,6 @@ module OracleExpectedDiffSpec
   # grow without this changing in review. Set by the move to 1.2026.10
   # (plan 1354, M1, 2026-11-17).
   CEILING = {
-    "padding-banner"          => 22,
     "c4-property-table"       => 11,
     "later-stereotype-wins"   => 7,
     "nbsp-trim"               => 5,

@@ -14,30 +14,29 @@ module PlantUML
     # `Skinparam.layout?` is the list.
     getter? layout : Bool
     # The deprecation warning the reference implementation adds for this
-    # line, or nil. See `Skinparam.warning`.
-    getter warning : String?
+    # line, one string per line of it, or nil. See `Skinparam.warning`.
+    getter warning : Array(String)?
 
     def initialize(@line_number, @source, @key, @value, @layout, @warning = nil)
     end
 
     # The warning a one-line `skinparam NAME value` adds, by its name as
-    # written, in any case (`CommandSkinParam.java:92-99` at `149874a`,
-    # `equalsIgnoreCase`). A block's lines add none
-    # (`CommandSkinParamMultilines`), and a prefixed spelling of the same
-    # key (`sequenceParticipantPadding`) is a different name, so neither
-    # warns. 1.2026.8 draws the warnings as a banner above the diagram
-    # (07 T22, T138), and `Diagram#warnings` collects them.
+    # written, in any case (`CommandSkinParam.java` @ a00eddaf, 1.2026.10,
+    # `equalsIgnoreCase`). Only `ParticipantPadding` warns, in six lines
+    # that carry its value; `padding` no longer warns (upstream 32a0d927).
+    # A block's lines add none (`CommandSkinParamMultilines`), and a
+    # prefixed spelling of the same key (`sequenceParticipantPadding`) is a
+    # different name, so neither warns. The warnings are drawn as a banner
+    # above the diagram (07 T22, T138), and `Diagram#warnings` collects
+    # them.
     #
-    # `handwritten` warns too (line 93), and is left out: its banner is
-    # drawn handwritten, with no `rect` and its spaces as NBSP (measured
-    # 2026-10-15), and the layout refuses the key anyway.
-    WARNINGS = {
-      "participantpadding" => "Please use CSS style instead of skinparam ParticipantPadding",
-      "padding"            => "Please use CSS style instead of skinparam padding",
-    }
-
-    def self.warning(name : String) : String?
-      WARNINGS[name.downcase]?
+    # `handwritten` warns too, and is left out: its banner is drawn
+    # handwritten, with no `rect` and its spaces as NBSP (measured
+    # 2026-10-15 on 1.2026.8), and the layout refuses the key anyway.
+    def self.warning(name : String, value : String) : Array(String)?
+      return nil unless name.compare("participantpadding", case_insensitive: true).zero?
+      ["'skinparam ParticipantPadding' is ignored: use a style instead",
+       "<style>", "participant {", "  Padding #{value}", "}", "</style>"]
     end
 
     # `#key` as the reference implementation compares it. See
@@ -290,7 +289,7 @@ module PlantUML
       when m = SKINPARAM_OPEN.match(text)
         return skinparam_block(m[1]?, raw, number, lines, index)
       when m = SKINPARAM_LINE.match(text)
-        skinparam(m[1], m[2].strip, raw, number, Skinparam.warning(m[1]))
+        skinparam(m[1], m[2].strip, raw, number, Skinparam.warning(m[1], m[2].strip))
       when text =~ /\Askinparam(?:locked)?[ \t\n\x0B\f\r\x{00A0}]/i
         detail = if text.includes?('{')
                    "a skinparam value may not hold a brace, and a block must open " \

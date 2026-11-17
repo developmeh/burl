@@ -319,7 +319,7 @@ another. Coordinates are SVG user units.
 | `wrapWidth N` | **geometric** | Same wrap, through the style: `FromSkinparamToStyle` maps it to `element.MaximumWidth` (`FromSkinparamToStyle.java:253`), and `Rose.java:289-292` prefers a style width over `maxMessageSize` | unset | T3 |
 | `sequenceMessageAlign V` (also `...Alignment`, `sequence_message_align`, block `sequence { MessageAlign }`) | **geometric** | x of the label along its arrow. `left`: the label starts near the arrow's left end. `right`: near the right end. `center`: centred. `direction`: the arrow's source end on L-to-R and the right end on R-to-L. `reverseDirection`: the mirror of `direction`. `first`: the source end, with a reverse-defined arrow (`A <-- C`) counting from the side it was written. Mapped to `arrow.HorizontalAlignment` (`FromSkinparamToStyle.java:123`) and resolved in `Rose.java:300-336` | `left` (`plantuml.skin:12`, root `HorizontalAlignment left`) | T6-T18 |
 | `responseMessageBelowArrow true` | **geometric** | For a reverse-defined arrow only (`A <-- B`, `ComponentRoseArrow.java:196`), the label goes *below* the line. The arrow rises from y 104.48 to 84.77, and the label moves from 98.67 to 99.67 | false | T20, T21 |
-| `ParticipantPadding N` | **neither: ignored** | No participant moves (Alice x 5, Bob x 99.42 in both). The only effect is a warning banner, "Please use CSS style instead of skinparam ParticipantPadding", drawn above the diagram: canvas 150x162 -> 387x184, and everything shifts down 21.64. At `87fe16c` the warning reads "'skinparam ParticipantPadding' is ignored: use a style instead" (`CommandSkinParam.java:102-104`). The effective replacement is `<style> participant { Padding N } </style>`. 1.2026.8 draws the same banner at every N, and nothing else (T138) | -- | T22; teoz T123; T138 |
+| `ParticipantPadding N` | **neither: ignored** | No participant moves (Alice x 5, Bob x 99.42 in both). The only effect is a warning banner above the diagram. 1.2026.10 draws it in six lines that carry N, "'skinparam ParticipantPadding' is ignored: use a style instead" then the `<style>` block, once per distinct N (re-recorded 2026-11-17, plan 1354 M5a; T138). 1.2026.3 and 1.2026.8 drew one line, "Please use CSS style instead of skinparam ParticipantPadding", at every N (1.2026.3: canvas 150x162 -> 387x184, everything 21.64 lower; T22). The effective replacement is `<style> participant { Padding N } </style>` | -- | T22; teoz T123; T138 |
 | `sequenceParticipantPadding N` / `sequence { ParticipantPadding N }` | **neither: ignored** | Nothing moves, and no banner. It is the same normalised key as `ParticipantPadding`, but the warning tests the raw name. So does `skinparam { ParticipantPadding N }`, a block with no name: only the one-line command warns (T138) | -- | T23, T24, T25, T138 |
 | `BoxPadding N` | **geometric** | Adds N outside each `box` on both sides. Everything shifts right by N (Alice x 5 -> 35, the box rect x 1 -> 31); the box keeps its width (102.97); the canvas grows by 2N (169 -> 229). Read as `PaddingParam.BOX` -> key `boxPadding` (`PaddingParam.java`, `Doll.java:268-274`) | 0 | T26, T27 |
 | `sequenceBoxPadding N` | **neither: ignored** | Nothing moves. The key normalises to `sequenceboxpadding`, which nobody reads | -- | T28 |
@@ -328,7 +328,7 @@ another. Coordinates are SVG user units.
 | `style strictuml` | **geometric** | Removes the footbox (canvas height 162 -> 123 in 1.2026.3-classic; 170 -> 136 in 1.2026.8, the target picture; no `participant-tail`). This overrides a later `show footbox` (`SequenceDiagram.java:480-482`). Arrowheads become open: 3-point polygons instead of 4 (`niceArrow = !strictUmlStyle`, `Rose.java:296, 339`). It also loads `strictuml.skin`, which sets `Shadowing 0.0` (`SkinParam.java:233-249`). `utxt` drops the footbox too | off | T35, T36, T126, T127 |
 | `sequenceReferenceAlign V` | **neither: no effect** | The `ref` body text stays at x 78.59 (centred) for `left` and for `right`. No reader at `87fe16c`: `AlignmentParam.sequenceReferenceAlignment` is defined (`AlignmentParam.java:44`) and referenced nowhere else in the checked-out tree | center (`plantuml.skin`, `reference { HorizontalAlignment center }`) | T37, T38, T39 |
 | `Shadowing true` | **geometric** (small) | Adds a drop-shadow filter and 3 units of room for it: canvas 150x162 -> 153x168, lifeline x 27 -> 28, lifeline top y 39.07 -> 42.07. The heads stay at x 5. At 1.2026.8 the value is a depth: `false` and `no` are 0, and `true` and `yes` are 3, in any case (`FromSkinparamToStyle.java:305-310, 386-394 @ 149874a`). Any other value keeps only its digits and dots, which are then parsed (`ValueImpl.java:156-172`), so `off2` is 2, `0abc` is 0, `-1` is 1 and `0e5` is 5. A depth of 0 is the plain SVG, byte for byte (`no`, `No`, `0abc`, `.0`, `0.`; `noteShadowing no` too). A value with no digit, such as `off`, `on` or `banana`, is NaN. `asDoubleDefaultTo` tests `s == Double.NaN`, which is never true (`:174-179`), so the NaN reaches the head of every participant created after the key, and `XDimension2D` throws IllegalArgumentException: the crash page, exit 200. All 13 pop25013 sources that write `off` crash this way. Dots that do not parse (`.`, `1.2.3`) throw NumberFormatException. Written after every participant, `off` draws the plain SVG (measured 2026-11-07, plan 318 lane-puml-shadowing) | false (`plantuml.skin:18`, `Shadowing: 0.0`) | T40, T41 |
-| `Padding N` | **geometric** | Pads every textual component by N on every side. The Alice head goes from 44.79x33.07 to 84.79x73.07, and its text inset from 7 to 27; each message label sits 27 from its arrow's start. It also draws a warning banner, "Please use CSS style instead of skinparam padding" (+21.64 down, 321x344 overall). At `87fe16c` that warning is commented out (`CommandSkinParam.java:107`); at `149874a` it is live (`:98-99`). A block's `Padding N` (`skinparam { Padding N }`) moves the same and draws no banner, and `padding 0` draws only the banner (T138). At 1.2026.8 every creole text block is padded N on every side (`Display.getCreole`; T139) | 0 (`SkinParam.java:1145-1167`) | T42, T138, T139 |
+| `Padding N` | **geometric** | Pads every textual component by N on every side. The Alice head goes from 44.79x33.07 to 84.79x73.07, and its text inset from 7 to 27; each message label sits 27 from its arrow's start. 1.2026.10 draws no banner for it: its warning is commented out at `a00eddaf` (upstream 32a0d927), so no spelling of `padding` warns and `padding 0` is the plain picture (re-recorded 2026-11-17, plan 1354 M5a; T138). 1.2026.3 and 1.2026.8 drew a one-line banner, "Please use CSS style instead of skinparam padding" (1.2026.3: +21.64 down, 321x344 overall; T42), live at `149874a` (`:98-99`) and commented out at `87fe16c` (`CommandSkinParam.java:107`); a block's `Padding N` (`skinparam { Padding N }`) moves the same and drew no banner, and `padding 0` drew only the banner. At 1.2026.8 every creole text block is padded N on every side (`Display.getCreole`; T139) | 0 (`SkinParam.java:1145-1167`) | T42, T138, T139 |
 | `RoundCorner N` | cosmetic (shape) | Only the participant `rx` changes, 2.5 -> 10. Mapped to `root.RoundCorner` (`FromSkinparamToStyle.java:167`) | participant 5 (`plantuml.skin:194`) | T43 |
 | `sequenceParticipantBorderThickness N` / block form | cosmetic (stroke) | The participant rect's stroke goes 0.5 -> 4, with no coordinate moved. Normalises to `participantborderthickness` -> `participant.LineThickness` (`addMagic`, `FromSkinparamToStyle.java:81, 277`) | 0.5 | T44, T45 |
 | `defaultFontSize N` | **geometric** (text metrics) | All text goes to N; boxes and rows grow (Alice head 44.79x33.07 -> 66.78x46.69; canvas 150x162 -> 228x219). `FromSkinparamToStyle.java:94` | 14 (`plantuml.skin:10`) | T46 |
@@ -397,7 +397,8 @@ follow.
     and position (30 cases at 60, 120 and 200).
   - `skinparam Padding N` draws its banner, "Please use CSS style
     instead of skinparam padding", on both versions, even at `Padding 0`
-    (canvas 205x298 -> 326x319).
+    (canvas 205x298 -> 326x319). 1.2026.10 draws none (re-recorded
+    2026-11-17, plan 1354 M5a; T138).
 - Measured 2026-11-17 on 1.2026.10 (`a00eddaf`; plan 1354 M3,
   burl-pumlm3): `MinClassWidth N` centres a participant's or
   collections' name block in the N its box is widened to, in the head
@@ -3152,9 +3153,9 @@ Alice -> Bob : hi
 @enduml
 ```
 
-`oracle.sh svg` exit 0; canvas 392x160; data-diagram-type SEQUENCE.
+`oracle.sh svg` exit 0 on the 1.2026.10 jar; canvas 404x218; data-diagram-type SEQUENCE. Re-recorded from 1.2026.10, plan 1354 M5a (2026-11-17); 1.2026.8 drew 392x160.
 
-Warning banner drawn above the diagram: "Please use CSS style instead of skinparam ParticipantPadding".
+Warning banner drawn above the diagram, six lines: "'skinparam ParticipantPadding' is ignored: use a style instead" / "<style>" / "participant {" / "  Padding 40" / "}" / "</style>" (T138).
 
 Unclassed (teoz) output: 4 participant boxes (fill #E2E2F0).
 
@@ -3365,51 +3366,53 @@ Alice -> Bob : hi
 
 So in a sequence diagram the qualifier of `CommandHideShowByGender` -- names, `<<stereotypes>>`, `empty` -- is ignored, and only the portion word decides: `stereotype(s)` hides or shows every stereotype, and the rest change nothing.
 
-### T138. 1.2026.8: the warnings banner, and which spellings of `ParticipantPadding` and `padding` raise it
+### T138. The warnings banner, and which spellings of `ParticipantPadding` and `padding` raise it
 
-Measured 2026-10-15 (plan 318, lane-puml-pre) on the 1.2026.8 jar (`149874a`, sha256 `5e1ecfa8…c462`) with the oracle's fonts.conf; every probe exits 0. Java: `CommandSkinParam.java:95-99` adds the warning when the one-line command's NAME `equalsIgnoreCase` `ParticipantPadding` or `padding` (`skinparamlocked` too: it is the same command); `CommandSkinParamMultilines` adds none. `DiagramChromeFactory.addWarnings` draws them (`WarningBannerBlock`), inside the legend, title and frame chrome; `Pragma` keeps them in a `LinkedHashSet`.
+Re-recorded from 1.2026.10, plan 1354 M5a (2026-11-17): every row below re-run on the 1.2026.10 jar (`a00eddaf`) through `oracle.sh svg` under heavyslot, every probe exit 0, its source the base with the inserted lines below; git holds the 1.2026.8 record (measured 2026-10-15, plan 318, lane-puml-pre). Java @ a00eddaf: `CommandSkinParam` adds a warning only when the one-line command's NAME `equalsIgnoreCase` `ParticipantPadding` (`skinparamlocked` too: it is the same command), as six lines carrying the value: `'skinparam ParticipantPadding' is ignored: use a style instead` / `<style>` / `participant {` / `  Padding N` / `}` / `</style>`. Its `padding` warning is commented out (upstream 32a0d927). `CommandSkinParamMultilines` adds none. `DiagramChromeFactory.addWarnings` draws them (`WarningBannerBlock`), inside the legend, title and frame chrome; `Pragma` keeps them in a `LinkedHashSet`, and a `Warning` is equal to another only when every line is, so two values warn twice.
 
-Base: `participant Alice` / `participant Bob` / `Alice -> Bob : hello world` / `Bob --> Alice : ok`, plain 155x170, heads at x 10 and 104.423, y 10.
+Re-recorded from 1.2026.10 for the same change, each re-run on the jar and pasted from that run: in 08-layout.md, T180 p23 and T197 t197f and t197l (each one's 1.2026.8 run reproduced byte for byte first), with a dated note under T163 and the three headings; in this file, T123 (re-run: 404x218, six lines), the rows for `ParticipantPadding N` and `Padding N` and the 1.2026.3-against-1.2026.8 note on `Padding N`. T22 is left as it is: its scenario holds it to 1.2026.3's classic SVG, as parse evidence.
+
+Base: `participant Alice` / `participant Bob` / `Alice -> Bob : hello world` / `Bob --> Alice : ok`, plain 155x170, Alice's head at 10,10, 44.786x33.068.
 
 | inserted | canvas | banner | geometry |
 |---|---|---|---|
 | none, or `!pragma teoz true` | 155x170 | none | -- |
-| `skinparam ParticipantPadding N`, N = 0, 40, 200; `participantpadding 40`; `participantPadding 40`; after the messages; written twice; under teoz | 392x192 | one: `ParticipantPadding` | none: everything 21.641 lower |
+| `skinparam ParticipantPadding N`, N = 0, 40, 200; `participantpadding 40`; `participantPadding 40`; after the messages; written twice with one value; under teoz | 404x250 | one: six lines | none: everything 79.844 lower |
+| `skinparam ParticipantPadding 40` then `7` | 404x330 | two: twelve lines | none: everything 159.688 lower |
 | `skinparam sequenceParticipantPadding 40`, `sequence_participant_padding 40`, `skinparam sequence { ParticipantPadding 40 }`, `skinparam { ParticipantPadding 40 }` | 155x170 | none | none |
-| `skinparam padding 0` | 326x192 | one: `padding` | none: everything 21.641 lower |
-| `skinparam padding N`, `Padding N` | 326x232 at 5, 326x512 at 40 | one: `padding` | heads 2N wider and taller (Alice 44.786x33.068 -> 54.786x43.068 at 5), rows 2N taller, labels N in |
+| `skinparam padding 0` | 155x170 | none | none |
+| `skinparam padding N`, `Padding N` | 175x210 at 5, 315x490 at 40 | none | heads 2N wider and taller (Alice 54.786x43.068 at 5), rows 2N taller, labels N in |
 | `skinparam { Padding 40 }` | 315x490 | none | as `padding 40` |
 | `skinparam sequencePadding 40`, `sequence.Padding 40`, `skinparam sequence { Padding 40 }`, `skinparam participant { Padding 40 }` | 155x170 | none | none |
-| `<style> participant { Padding 40 } </style>` (control) | 247x302 | none | heads 110.786 and 106.18 wide |
+| `<style> participant { Padding 40 } </style>` (control) | 247x302 | none | Alice's head 110.786x99.068 |
 
-On the two-page glyphs base of `oracle/skinparam-noop-glyphs` (every glyph kind, a note of each shape, a self-message, a `newpage`), the six banner-free spellings at 40 are byte for byte the plain SVG on both pages, the source instruction cut (`oracle/partpad-glyphs-*.svg`). The bare one-line key draws the banner on both pages (413x478 against 413x457; page 2 413x263 against 413x241).
+On the two-page glyphs base of `oracle/skinparam-noop-glyphs` (every glyph kind, a note of each shape, a self-message, a `newpage`), the six banner-free spellings at 40 draw the plain SVG on both pages (`oracle/partpad-glyphs-*.svg`). The bare one-line key draws the banner on both pages (413x536 against 413x457; page 2 413x321 against 413x241).
 
-The banner, on `A -> B : hello` (plain 97x138):
+The banner, on `A -> B : hello` (plain 97x138), read off the fixtures `oracle/banner-*.svg`:
 
 ```
-skinparam ParticipantPadding 40           canvas 392x160
-rect x=8 y=8 w=371.23 h=16.641 rx=2.5 fill=#FFC stroke=#FD8 3
-text x=15 y=18.641 fs=10 monospace textLength=361.23 "Please use CSS style instead of skinparam ParticipantPadding"
-heads at y 31.641 (plain 10); x unchanged
+skinparam ParticipantPadding 40           canvas 404x218
+rect x=8 y=8 w=383.271 h=74.844 rx=2.5 fill=#FFC stroke=#FD8 3
+text x=15 y=18.641 fs=10 monospace textLength=373.271 "'skinparam ParticipantPadding' is ignored: use a style instead"
+five more lines 11.641 apart; "  Padding 40" drawn as "Padding 40" at x=27.041
+heads at y 89.844 (plain 10); x unchanged
 
-+ skinparam padding 0, after it           canvas 392x182
-rect x=8 y=8 w=371.23 h=38.281
-text y=18.641 "...ParticipantPadding"; text y=40.281 "...padding" (textLength 295.005)
-the other order lists padding first
++ skinparam padding 0, either order       canvas 404x218: the same banner, padding adds nothing
+skinparam padding 0 alone                 canvas 97x138: no banner
+ParticipantPadding 4 then 9               canvas 404x298: two six-line warnings, 10 apart
+ParticipantPadding 4 twice                canvas 404x218: one
 
-six participants, A -> F long label       canvas 451x160
+six participants, A -> F long label       canvas 451x218
 rect w=430.412: the diagram (440.412 wide, margins out) is the wider
 
-+ legend (bottom)                         canvas 392x214
-the legend rect at 147.576,166.482, centred on banner and diagram together
-+ legend top                              legend at 182.555,17; banner at y 62.068 below it
++ legend (bottom)                         canvas 404x272
++ legend top                              banner rect at y 62.068 below the legend
 
-scale 2 / skinparam dpi 192               canvas 784x320: everything doubled, stroke 6
+scale 2                                   canvas 808x436: everything doubled
 monochrome true                           fill #F9F9F9 stroke #DDD; reverse: #060606, #222, text #FFF
-backgroundColor #333333, defaultFontColor red   the banner unchanged
 ```
 
-So: the block is the widest line (10-pt monospace) + 20 wide and its lines + 10 tall, with 10 more between two warnings; the rect is 3 in, as wide as the block or the diagram, whichever is wider, less 10, and 5 shorter than the block; each text is 10 in and its baseline 2 + its lines down; the diagram is drawn the block's height lower at the same x; a legend is placed around the two. The SVG writes a monospace text's spaces as NBSP (`SvgGraphics.java:729-730`); a label's stay spaces. `skinparam handwritten` warns too (line 93), drawn handwritten: no `rect`, NBSP spaces, a trimmed `textLength` 355.21.
+So: the block is the widest line (10-pt monospace, leading spaces included) + 20 wide, and its lines + 10 tall, with 10 more between two warnings; the rect is 3 in, as wide as the block or the diagram, whichever is wider, less 10, and 5 shorter than the block; each line is 10 in, drawn without its leading spaces and moved right by their width, its baseline 2 + the lines so far down; the diagram is drawn the block's height lower at the same x; a legend is placed around the two. The SVG writes a monospace text's spaces as NBSP; a label's stay spaces. `skinparam handwritten` warns too, drawn handwritten (measured on 1.2026.8 only; the shard refuses the key).
 
 ### T139. 1.2026.8: `skinparam padding N` pads every text block by N
 

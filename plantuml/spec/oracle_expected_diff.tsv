@@ -62,28 +62,3 @@ render/oracle/place-ff-boxu31.svg	render_creole_places_spec.cr	nbsp-trim	Expecte
 render/oracle/place-hn-k1.svg	render_creole_places_spec.cr	nbsp-trim	Expected: "the canvas's width: 94px against 96px" to be nil
 render/oracle/place-hn-k2.svg	render_creole_places_spec.cr	nbsp-trim	Expected: "the canvas's width: 89px against 91px" to be nil
 render/oracle/place-hn-k4.svg	render_creole_places_spec.cr	nbsp-trim	Expected: "element 6: text \"h\" against \"\\u00A0h\"" to be nil
-F1 "skinparam padding 5\nactor X\nparticipant B\nX -> B : hi"	oracle_features.cr	padding-banner	the head row: the oracle draws text "X" x,y 16.398,89.966,8.204
-render/oracle/banner-both.svg	render_banner_spec.cr	padding-banner	Expected: "the canvas's width: 404px against 392px" to be nil
-render/oracle/banner-bothrev.svg	render_banner_spec.cr	padding-banner	Expected: "the canvas's width: 404px against 392px" to be nil
-render/oracle/banner-box.svg	render_banner_spec.cr	padding-banner	Expected: "the canvas's width: 404px against 392px" to be nil
-render/oracle/banner-legend.svg	render_banner_spec.cr	padding-banner	Expected: "the canvas's width: 404px against 392px" to be nil
-render/oracle/banner-legtop.svg	render_banner_spec.cr	padding-banner	Expected: "the canvas's width: 404px against 392px" to be nil
-render/oracle/banner-monochrome-reverse.svg	render_banner_spec.cr	padding-banner	Expected:   "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" version=\"1.1\" data-diagram-type=\"SEQUENCE\" style=\"width
-render/oracle/banner-monochrome-reverse.svg	render_banner_spec.cr	padding-banner	Expected: "the canvas's width: 404px against 392px" to be nil
-render/oracle/banner-monochrome-true.svg	render_banner_spec.cr	padding-banner	Expected:   "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" version=\"1.1\" data-diagram-type=\"SEQUENCE\" style=\"width
-render/oracle/banner-monochrome-true.svg	render_banner_spec.cr	padding-banner	Expected: "the canvas's width: 404px against 392px" to be nil
-render/oracle/banner-pad0.svg	render_banner_spec.cr	padding-banner	Expected: "the canvas's width: 97px against 326px" to be nil
-render/oracle/banner-pp.svg	render_banner_spec.cr	padding-banner	Expected:   "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" version=\"1.1\" data-diagram-type=\"SEQUENCE\" style=\"width
-render/oracle/banner-pp.svg	render_banner_spec.cr	padding-banner	Expected: "the canvas's width: 404px against 392px" to be nil
-render/oracle/banner-sc2.svg	render_banner_spec.cr	padding-banner	Expected: "the canvas's width: 808px against 784px" to be nil
-render/oracle/banner-wide.svg	render_banner_spec.cr	padding-banner	Expected: "the canvas's height: 218px against 160px" to be nil
-render/oracle/chrome-a4.svg	render_chrome_spec.cr	padding-banner	Expected: "the canvas's width: 114px against 326px" to be nil
-render/oracle/chrome-p04.svg	render_chrome_spec.cr	padding-banner	Expected: "the canvas's width: 114px against 326px" to be nil
-render/oracle/chrome-p05.svg	render_chrome_spec.cr	padding-banner	Expected: "the canvas's width: 114px against 326px" to be nil
-render/oracle/chrome-p19.svg	render_chrome_spec.cr	padding-banner	Expected: "the canvas's width: 114px against 326px" to be nil
-render/oracle/padding-glyphs-line40-p2.svg	render_padding_spec.cr	padding-banner	Expected: "the canvas's height: 1177px against 1198px" to be nil
-render/oracle/padding-glyphs-line40.svg	render_padding_spec.cr	padding-banner	Expected: "the canvas's height: 1177px against 1198px" to be nil
-render/oracle/partpad-glyphs-pp-p2.svg	render_banner_spec.cr	padding-banner	Expected: "the canvas's height: 536px against 478px" to be nil
-render/oracle/partpad-glyphs-pp.svg	render_banner_spec.cr	padding-banner	Expected: "the canvas's height: 536px against 478px" to be nil
-render/oracle/place-m-t16.svg	render_creole_places_spec.cr	padding-banner	Expected: "the canvas's width: 141px against 326px" to be nil
-render/oracle/place-q-q23.svg	render_creole_places_spec.cr	padding-banner	Expected: "the canvas's width: 108px against 326px" to be nil
