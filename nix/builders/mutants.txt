@@ -28,3 +28,31 @@ features	internal/route/route.go	s/missing != "" \{/missing != "" \&\& false {/
 shape	internal/route/route.go	s/return nil, fmt\.Sprintf\(.*\) \/\/ rule:shape/_ = all; return argv, "" \/\/ rule:shape/	parity
 dashdash	internal/route/route.go	s/if a == "--" \{/if false \&\& a == "--" {/	parity
 reverse	internal/route/route.go	s/order\[i\] = l\.Slots - i/order[i] = i + 1/	parity
+# Slice S2, burl-boxd. "boxd" means boxd-parity.sh must go red itself:
+# deskbox-spec.sh or stat-spec.sh holds the rule for the bash script too.
+vanished	internal/boxd/login.go	s/&& !contains\(ids\(again\), id\)/\&\& contains(ids(again), id)/	boxd
+missingfield	internal/boxd/login.go	s/class == "" \|\| remote == "" \|\| st == ""/false/	boxd
+local	internal/boxd/login.go	s/class == "user" && remote == "no" && st != "closing"/class == "user" \&\& st != "closing"/	boxd
+newest	internal/boxd/login.go	s/t > newest/t < newest/	boxd
+route	internal/boxd/gate.go	s/strings\.HasSuffix\(sshCommand,/strings.Contains(sshCommand,/	boxd
+gatebusy	internal/boxd/gate.go	s/LoggedIn\(g\.Loginctl\); busy \{/LoggedIn(g.Loginctl); busy \&\& false {/	boxd
+gatehold	internal/boxd/gate.go	s/since < g\.Hold/since <= g.Hold/	boxd
+inhibit	internal/boxd/gate.go	s/"--what=sleep",/"--what=sleep:idle",/	boxd
+socket	internal/boxd/stat.go	s/st\.Mode\(\)&os\.ModeSocket == 0/st.Mode()\&os.ModeSocket == 0 \&\& false/	boxd
+pct	internal/boxd/stat.go	s/\+ boolInt\(u100%nonroot != 0\)/+ 0/
+ceil	internal/boxd/stat.go	s/if 0 < rounding \{/if false {/
+carry	internal/boxd/stat.go	s/if amt == base && exponent/if false \&\& exponent/
+nixbld	internal/boxd/stat.go	s/!strings\.HasPrefix\(f\[0\], "nixbld"\)/false/	boxd
+stdenv	internal/boxd/stat.go	s/if stdenv\.MatchString\(p\) \{/if false {/	boxd
+safe	internal/boxd/stat.go	s/j == "" \|\| !safe\.MatchString\(j\)/j == ""/	boxd
+object	cmd/burl-boxd/main.go	s/!strings\.HasPrefix\(obj, "\{"\) \|\| !strings\.HasSuffix\(obj, "\}"\)/false/	boxd
+statlogin	cmd/burl-boxd/main.go	s/boxd\.LoggedIn\(lc\); busy \{/boxd.LoggedIn(lc); busy \&\& false {/	boxd
+renew	internal/boxd/gate.go	s/if renew \{/if false {/	boxd
+holdroute	internal/boxd/gate.go	s/case sshCommand == "hold":/case sshCommand == "hold!":/	boxd
+askpure	cmd/burl-boxd/main.go	s/g\.Ask\(false\)/g.Ask(true)/	boxd
+stderr	internal/boxd/gate.go	s/fmt\.Fprintf\(g\.Stderr, "burl-deskbox: refusing a build/fmt.Fprintf(g.Stdout, "burl-deskbox: refusing a build/	boxd
+kb	internal/boxd/stat.go	s/ceilDiv\(bavail\*frsize, 1024\)/bavail * frsize \/ 1024/
+zombie	internal/boxd/stat.go	s/if state == "Z" \{/if state == "never" {/
+sessionid	internal/boxd/login.go	s/if !sessionID\.MatchString\(id\) \{/if false {/
+holdlen	internal/boxd/gate.go	s/g\.sleep\(g\.Hold - since\)/g.sleep(g.Hold)/	boxd
+exec127	internal/boxd/gate.go	s/return 127/return 126/

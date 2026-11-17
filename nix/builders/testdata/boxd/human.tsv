@@ -1,0 +1,27 @@
+# df -h renderings of byte counts, as coreutils prints them (du -h
+# --apparent-size on a sparse file; boxd-parity.sh part E re-reads each).
+# go test holds HumanCeil to this table. Bytes, a tab, the rendering.
+1023	1023
+1024	1.0K
+1025	1.1K
+1536	1.5K
+10239	10K
+10240	10K
+10241	11K
+102400	100K
+1048575	1.0M
+1048576	1.0M
+9437184	9.0M
+10485759	10M
+10485760	10M
+10485761	11M
+1073312327270	1000G
+1098437885952	1023G
+1099082131046	1.0T
+1099511627775	1.0T
+1099511627776	1.0T
+1099511627777	1.1T
+120259084289	113G
+10683731148	10G
+10726680821	10G
+5497558138881	5.1T
