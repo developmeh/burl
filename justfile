@@ -1910,7 +1910,7 @@ box-judge src old new *list:
 # One source list drawn by two PlantUML picture jars on the build box, and
 # each page compared byte for byte after the jar-specific text (the
 # plantuml-src line, the version) is taken off. A jar is named by its
-# version ("1.2026.8", "1.2026.9"; `pictureJars` in plantuml/flake-module.nix
+# version ("1.2026.8", "1.2026.9", "1.2026.10"; `pictureJars` in plantuml/flake-module.nix
 # lists them), never a store path. Prints "path EQ|DIFF|ERR [side]" per
 # source and the counts; the store path printed last holds pages (per page,
 # with each side's diagram type), diff/ and oracle.rc, and has no GC root.

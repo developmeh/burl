@@ -192,11 +192,25 @@
         };
       });
       plantumlPicture9 = plantumlJarWrapper "${plantumlPicture9Jar}/lib/plantuml.jar";
+      # The second candidate, PlantUML 1.2026.10 (plan 1354, R2), built the
+      # same way. Paul weighs it against staying on 1.2026.8.
+      # Provenance: GitHub release v1.2026.10, published 2026-11-11; the
+      # asset's digest on that release is sha256 e9bc9e6b...6686, which is
+      # this hash. Its tag is commit a00eddaf700c0681a642ddd11c4f95e0ade8cdc9.
+      plantumlPicture10Jar = pkgs.plantuml.overrideAttrs (_: rec {
+        version = "1.2026.10";
+        src = pkgs.fetchurl {
+          url = "https://github.com/plantuml/plantuml/releases/download/v${version}/plantuml-${version}.jar";
+          hash = "sha256-6byeay63FejAySnz3LX8GSO+E/N1mbCcKTxm01TohoY=";
+        };
+      });
+      plantumlPicture10 = plantumlJarWrapper "${plantumlPicture10Jar}/lib/plantuml.jar";
       # The picture jars by version, for a tool that is told which one to
       # run (`plantumlJudge`'s `oracle`, and the jar-vs-jar compare).
       pictureJars = {
         "1.2026.8" = plantumlPictureJar;
         "1.2026.9" = plantumlPicture9Jar;
+        "1.2026.10" = plantumlPicture10Jar;
       };
       pictureJar = v: pictureJars.${v} or (throw "no picture oracle ${v}; there are ${lib.concatStringsSep ", " (builtins.attrNames pictureJars)}");
       # What `plantumlJudge` runs judge.sh from: the script, its helpers,
@@ -370,10 +384,15 @@
       # `nix run .#plantuml-oracle-picture-1-2026-9 -- -tsvg -pipe < x.puml`,
       # or `PLANTUML_PICTURE_VERSION=1.2026.9 oracle.sh svg`.
       packages.plantuml-oracle-picture-1-2026-9 = plantumlPicture9;
+      # The second candidate, 1.2026.10 (plan 1354, R2): no gate runs it.
+      packages.plantuml-oracle-picture-1-2026-10 = plantumlPicture10;
 
-      # The candidate oracle's control (plan 1354, R1): it shows that
-      # 1.2026.9 runs, that it is the jar it says it is, and that a jar-vs-jar
-      # byte compare can tell the two oracles apart. Pages are compared with
+      # The candidate oracles' control (plan 1354, R1 for 1.2026.9, R2 for
+      # 1.2026.10): it shows that each candidate runs, that it is the jar it
+      # says it is, and that a jar-vs-jar byte compare can tell it apart
+      # from 1.2026.8. Each candidate is held to the same assertions,
+      # against 1.2026.8; 1.2026.10 draws every fixture here as 1.2026.9
+      # does (measured 2026-11-17). Pages are compared with
       # `<?plantuml-src ...?>` and `<?plantuml VERSION?>` taken off, the two
       # things that differ between any two versions whatever they draw.
       #   - same-description.puml and same-state.puml must be the same bytes
@@ -399,8 +418,10 @@
           fail() { echo "plantuml-oracle-candidate: $*" >&2; exit 1; }
           v8=$(${plantumlPicture}/bin/plantuml -version 2>&1 | head -1)
           v9=$(${plantumlPicture9}/bin/plantuml -version 2>&1 | head -1)
+          v10=$(${plantumlPicture10}/bin/plantuml -version 2>&1 | head -1)
           case $v8 in "PlantUML version 1.2026.8 / 149874a "*) ;; *) fail "1.2026.8's jar says: $v8" ;; esac
           case $v9 in "PlantUML version 1.2026.9 / 18d0aae "*) ;; *) fail "1.2026.9's jar says: $v9" ;; esac
+          case $v10 in "PlantUML version 1.2026.10 / a00edda "*) ;; *) fail "1.2026.10's jar says: $v10" ;; esac
           norm() { sed -E 's/<\?plantuml-src [^?]*\?>//g; s/<\?plantuml [0-9.]+\?>//g' "$1"; }
           # Each tag on its own line, then the 1.2026.9 wrapper groups and
           # every bare `<g>` and `</g>` dropped, on both sides alike.
@@ -409,17 +430,23 @@
               | grep -vE '^<g( class="(participant|message)[^"]*"[^>]*)?>$|^</g>$'
           }
           for f in same-description same-state diff-sequence smetana-description; do
-            for v in 8 9; do
-              p=${plantumlPicture}; [ $v = 9 ] && p=${plantumlPicture9}
+            for v in 8 9 10; do
+              case $v in
+                8) p=${plantumlPicture} ;;
+                9) p=${plantumlPicture9} ;;
+                10) p=${plantumlPicture10} ;;
+              esac
               $p/bin/plantuml -tsvg -pipe < $src/$f.puml > $f.$v.svg || fail "$f on 1.2026.$v exited $?"
               grep -q '<svg' $f.$v.svg || fail "$f on 1.2026.$v wrote no SVG"
             done
           done
-          for f in same-description same-state; do
-            cmp -s <(norm $f.8.svg) <(norm $f.9.svg) || fail "$f differs between the jars"
-            echo "$f: SAME"
+          for c in 9 10; do
+            for f in same-description same-state; do
+              cmp -s <(norm $f.8.svg) <(norm $f.$c.svg) || fail "$f differs between 1.2026.8 and 1.2026.$c"
+              echo "$f, 1.2026.8 vs 1.2026.$c: SAME"
+            done
           done
-          for v in 8 9; do
+          for v in 8 9 10; do
             # data-source-line goes too: the pragma line moves every one.
             if cmp -s <(norm same-description.$v.svg | sed -E 's/ data-source-line="[0-9]+"//g') \
                       <(norm smetana-description.$v.svg | sed -E 's/ data-source-line="[0-9]+"//g'); then
@@ -427,13 +454,15 @@
             fi
             echo "same-description on 1.2026.$v: laid out by dot (differs from its Smetana copy)"
           done
-          if cmp -s <(norm diff-sequence.8.svg) <(norm diff-sequence.9.svg); then
-            fail "diff-sequence is the same on both jars; the compare cannot tell the oracles apart"
-          fi
-          grep -q '<g class="message"' diff-sequence.9.svg || fail "1.2026.9 wrote no message group"
-          cmp -s <(ungroup diff-sequence.8.svg) <(ungroup diff-sequence.9.svg) \
-            || fail "diff-sequence differs by more than 1.2026.9's wrapper groups"
-          echo "diff-sequence: DIFF, and only by the wrapper groups"
+          for c in 9 10; do
+            if cmp -s <(norm diff-sequence.8.svg) <(norm diff-sequence.$c.svg); then
+              fail "diff-sequence is the same on 1.2026.8 and 1.2026.$c; the compare cannot tell the oracles apart"
+            fi
+            grep -q '<g class="message"' diff-sequence.$c.svg || fail "1.2026.$c wrote no message group"
+            cmp -s <(ungroup diff-sequence.8.svg) <(ungroup diff-sequence.$c.svg) \
+              || fail "diff-sequence differs between 1.2026.8 and 1.2026.$c by more than the wrapper groups"
+            echo "diff-sequence, 1.2026.8 vs 1.2026.$c: DIFF, and only by the wrapper groups"
+          done
           touch $out
         '';
       # The fontconfig file both oracles run under, for a tool that starts
@@ -463,7 +492,7 @@
       # stderr can still be read: `$out/rc` holds its exit status.
       #
       # `oracle` names the picture jar the pages are judged against:
-      # "1.2026.8", the target, or "1.2026.9", the candidate plan 1354
+      # "1.2026.8", the target, or "1.2026.9" or "1.2026.10", the candidates plan 1354
       # weighs (`just box-judge --oracle 1.2026.9 ...`).
       legacyPackages.plantumlJudge = { src, list ? null, old, new, oracle ? "1.2026.8" }:
         pkgs.stdenv.mkDerivation {
@@ -506,7 +535,7 @@
 
       # `tools/oracle-cmp/oracle-cmp.sh` as a derivation: one source list
       # drawn by two picture jars, named by version ("1.2026.8",
-      # "1.2026.9"; `pictureJar` says which exist), and the pages compared
+      # "1.2026.9", "1.2026.10"; `pictureJar` says which exist), and the pages compared
       # (`just box-oracle-cmp`, plan 281 BOXJAVA; plan 1354's jar-vs-jar
       # re-judge). The same shape as `plantumlJudge`: the script runs
       # unchanged with its inputs pinned here, the heavy pool is absent in

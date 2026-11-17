@@ -150,7 +150,7 @@ case $kind in
   judge)
     # `--oracle V` judges against picture jar V (plantuml/flake-module.nix,
     # pictureJars): 1.2026.8, the default and the gates' target, or
-    # 1.2026.9, the candidate plan 1354 weighs.
+    # 1.2026.9 or 1.2026.10, the candidates plan 1354 weighs.
     if [ "${1:-}" = --oracle ]; then
       [ -n "${2:-}" ] || die "--oracle names a version, like 1.2026.9"
       args+=(--argstr oracle "$2"); oracle=$2; shift 2
