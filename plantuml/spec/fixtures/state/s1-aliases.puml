@@ -1,0 +1,9 @@
+@startuml
+state "Long Name" as L
+state K as "Shown K"
+state "alias2"
+[*] --> L
+L --> K
+K --> alias2
+alias2 --> [*]
+@enduml

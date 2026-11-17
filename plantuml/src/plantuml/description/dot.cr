@@ -13,9 +13,18 @@ module PlantUML::Description
     # conformance. Empty in a build that had none.
     PINNED = {{ env("BURL_PLANTUML_DOT") || "" }}
 
-    # A node to place: its color id, its size in px, and the cluster it is
-    # declared in (its color id), or nil at the top level.
-    record Node, id : Int32, w : Float64, h : Float64, cluster : Int32? = nil
+    # A node to place: its color id, its size in px, the cluster it is
+    # declared in (its color id), or nil at the top level, and its dot
+    # shape: `Rect` for every description entity; `Rounded` (a state) and
+    # `Circle` (a state diagram's start and end), as `SvekNode` writes a
+    # state diagram's (plan 1355; captured off 1.2026.8's stdin to dot).
+    enum Shape
+      Rect
+      Rounded
+      Circle
+    end
+
+    record Node, id : Int32, w : Float64, h : Float64, cluster : Int32? = nil, shape : Shape = Shape::Rect
 
     # An edge to route: its ends' node ids, as dot gets them (an `UP` or
     # `LEFT` link's ends swapped), its color id (the label's is the next
@@ -96,7 +105,12 @@ module PlantUML::Description
     end
 
     private def self.node(io : IO, n : Node) : Nil
-      io << "sh" << n.id.to_s.rjust(4, '0') << " [shape=rect,label=\"\",width=" << inches(n.w) << ",height=" << inches(n.h)
+      shape = case n.shape
+              in .rect?    then "shape=rect"
+              in .rounded? then "shape=rect,style=rounded"
+              in .circle?  then "shape=circle"
+              end
+      io << "sh" << n.id.to_s.rjust(4, '0') << " [" << shape << ",label=\"\",width=" << inches(n.w) << ",height=" << inches(n.h)
       io << ",color=\"" << colour(n.id) << "\"];\n"
     end
 
@@ -171,8 +185,21 @@ module PlantUML::Description
       h = svg[/<svg[^>]*\sheight="(\d+)pt"/m, 1]? || raise Render::Refused.new("a Graphviz SVG with no height")
       pl = Placement.new(h.to_i)
       nodes.each do |n|
-        tag = svg[/<polygon fill="none" stroke="#{colour(n.id)}" points="[^"]*"/i]? || raise Render::Refused.new("a node whose color id #{colour(n.id)} burl found nowhere in dot's SVG")
-        pl.nodes[n.id] = min_corner(points(tag[POINTS, 1]))
+        missing = "a node whose color id #{colour(n.id)} burl found nowhere in dot's SVG"
+        pl.nodes[n.id] = case n.shape
+                         in .rect?
+                           tag = svg[/<polygon fill="none" stroke="#{colour(n.id)}" points="[^"]*"/i]? || raise Render::Refused.new(missing)
+                           min_corner(points(tag[POINTS, 1]))
+                         in .rounded?
+                           # dot draws a rounded box as one path, its
+                           # corners as curves inside the box.
+                           d = svg[/<path fill="none" stroke="#{colour(n.id)}" d="([^"]*)"/i, 1]? || raise Render::Refused.new(missing)
+                           min_corner(points(d))
+                         in .circle?
+                           num = NUMBER.source
+                           m = svg.match(/<ellipse fill="none" stroke="#{colour(n.id)}" cx="(#{num})" cy="(#{num})" rx="(#{num})" ry="(#{num})"/i) || raise Render::Refused.new(missing)
+                           {m[1].to_f - m[3].to_f, m[2].to_f - m[4].to_f}
+                         end
       end
       edges.each do |e|
         next if e.invis # dot draws no path for it

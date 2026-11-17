@@ -1,0 +1,128 @@
+# 13. State diagrams: plain states and transitions
+
+Source: PlantUML `1.2026.8 / 149874a`, run as `plantuml-1.2026.8.jar`
+(sha256 `5e1ecfa8…c462`) in file mode with `-tsvg`, under the nix oracle's
+`openjdk-21.0.12+8` and `fonts.conf`, with `GRAPHVIZ_DOT` set to the
+flake lock's Graphviz 15.1.0 through a logging shim, offline
+(`unshare -rn`), through `~/.claude/burl-heavyslot.sh`. The Java is read
+at `149874a` of plantuml/plantuml (tag `v1.2026.8`). Measured 2026-11-17
+by lane-pumlstate for plan 1355's slice S1, against master `94aa5612`.
+The census and layout reading behind it are plan 1355's NOTE 1368.
+
+**Scope.** States, the start and end `[*]`, and transitions written `-->`,
+`->`, `--->` or `<--`, with or without a plain label. Everything else a
+state diagram may hold is refused by name (S2); plan 1355 slices it.
+
+**Two instruments, one trap.** With no `dot` to run, 1.2026.8 does not
+fail: it lays a state or description page out with Smetana and exits 0
+(T7). Every oracle run for this area has `GRAPHVIZ_DOT` set and a control
+showing a `!pragma layout smetana` twin draws differently.
+
+## Grammar
+
+```
+G1  state      = a block whose sequence parse refuses, at its dispatch's
+                 catch-all, a line holding `[*]` or `[H]`/`[H*]`, or a
+                 line beginning `state` ;
+G2  declare    = "state" ( NAME | '"' LABEL '"' "as" NAME
+                         | NAME "as" '"' LABEL '"' | '"' LABEL '"' ) ;
+G3  transition = END ( "-"+ ">" | "<" "-"+ ) END [ ":" LABEL ] ;
+    END        = NAME | "[*]" ;   NAME = letters, digits and "_"
+```
+
+**G1.** Factories are tried in the order sequence, class, legacy activity,
+description, state, and the first that accepts every line wins
+(`PSystemBuilder.java:133-140 @ 149874a`). Measured against the jar's own
+`data-diagram-type` over pop25013 (25,013 sources), the jar repository's
+366 `@startuml` blocks and the 45 plantuml.com/state-diagram examples,
+G1 takes 89 of the 90 STATE sources and no CLASS, DESCRIPTION or SEQUENCE
+source. The 90th is a lone `|||`. A reading of the Java said the class
+factory takes `state X` with `X --> Y`; the jar draws that as STATE
+(measured), and `state X` beside `class Z` as an error page. The
+description hand-over (12 G1) is tried first. Examples: `the hand-off to
+the state subset`.
+
+**G2.** `state "alias2"` names the state by its label (w34). A state
+declared after a transition names it is still created first (T1).
+
+**G3.** `B <-- A` is A's transition to B, laid out `LEFT`: an inverted
+edge of length 1, whatever its dashes (w42's dot input; s1-reverse,
+s1-reverse-long). `->` is length 1, `minlen=0`; `-->` length 2; `--->`
+length 3. `[*]` on the left is the start, on the right the end.
+
+## The .dot text
+
+**T1. Entity order.** The factory reads every line three times
+(`StateDiagramFactory`, read at 149874a): `state` lines create states on
+the first pass, transitions on the second. So the declared states come
+first, then the others in the order transitions first name them, the left
+end before the right. Ids follow that order from 6; each transition takes
+4, in Svek's link order (12 S23). s1-declared-late.
+
+**T2. Shapes.** A state is `shape=rect,style=rounded`, the start and end
+`shape=circle`, 20 and 22 wide (`SvekNode`; captured). The header, the
+`minlen=0` edges first, the inverted edges' start nodes ahead of the rest
+and the fixed-size label table are the description bridge's (12 T2,
+T13-T15). Every edge writes `arrowtail=none,arrowhead=none`:
+`LinkType.getSpecificDecorationSvek` returns that at once under
+`LinkStrategy.SIMPLEST` (`LinkType.java:165-166 @ 149874a`), before the
+`arrowsize` a reading had reported. None of the corpus's captures holds an
+`arrowsize`. Example: `a state diagram's .dot text` (11 fixtures).
+
+**T3. A state's size.** Its name at SansSerif 14, plus 20 each way, at
+least 50 by 50 (`EntityImageState`: MARGIN 5, MARGIN_LINE 5). `State1` is
+41.552 wide, so its box is 61.552 by 50.
+
+**T4. A label's size.** One line at 13, 1 of margin each side; dot gets
+the size truncated ("next step": 56.563 + 2, so `WIDTH="58"`; 17.706 + 2,
+`HEIGHT="19"`). A label wide enough to raise `nodesep` on a one-dash
+transition, or tall enough to raise `ranksep`, is refused as the
+description subset refuses it (12, G3's separation refusals).
+
+## The page
+
+**T5. Placement.** Dot's answer is flipped and shifted so the drawing's
+least corner is at 6, 6, and the page is the extent plus 15, plus 5 and 1,
+as a description page's (12 S9, S16). Extents: a state's rect from 1 above
+and left to 1 short of its far corner, **and the line under its name by
+its ends, the far one at x + w** (a page whose rightmost thing is a state
+is 1 wider than the rect alone gives: log_basic, state_01, c0878); a
+circle from its corner to 1 short; a path by its points; a head 10 wider
+each way; a label's text to 1 past its end.
+
+**T6. What is drawn.** A state: a rect of radius 12.5, `#F1F1F1`, border
+`#181818` 0.5; a full-width line 5 + the name's height + 5 down; the name
+centred, its baseline 5 + ascent down. The start: a circle of radius 10
+filled `#222`. The end: a circle of radius 11, unfilled, round one of 6
+filled, both stroked `#222` 1. A transition: dot's path, cut 5 at its head
+(its last control point and its end moved back along the end tangent),
+stroked `#181818` 1; its head the polygon tip, wing, notch, wing, tip, the
+wings 9 back and 4 either side, the notch 5 back. On an inverted edge the
+head is at the path's start, and the path is drawn as dot runs it, its
+start and first control point cut instead (w42). A label at 13, `#000`,
+at its table's corner plus the margin.
+
+**T7. No dot is not an error.** 1.2026.8 with no `dot` reachable and no
+`GRAPHVIZ_DOT` draws w41 as a STATE page, exit 0, byte for byte its
+`!pragma layout smetana` page (apart from `data-source-line`), and unlike
+its dot page. Measured 2026-11-17; it made `box-oracle-cmp`, `judge.sh`
+and `box-judge` compare Smetana layouts for dot-laid kinds until each
+was given the pinned dot.
+
+## Refusals
+
+**S1. What S1 draws.** The 10 corpus sources plan 1355 names draw EQ
+under svg-judge against 1.2026.8 with dot (w41, w42, scxml state1, svg/id
+state_01, the three `!log` samples and pop25013's three).
+
+**S2. Everything else, by name.** "… in a state diagram": a composite
+state, a stereotype `<<x>>` on a state, a colour or a line style on a
+state, a state's description (either form), a state name with a dot,
+`hide …` whole, `skinparam`, `!pragma layout X`, a transition written with
+a direction, a style or another head, a transition from a state to
+itself, from `[*]` to `[*]`, into the start or out of the end, a note,
+concurrent regions, the end of a composite state, and creole or an escape
+in a name or a label (`\`, `~`, `"`, `**`, `//`, `__`, `--`, `==`, `^^`,
+`<`, `>`, `[[`, `]]`, a leading `|`, a tab). A lone `[`, `]`, `+`, `=`,
+`|` or `_` is not refused here; `|` and `_` are refused by the creole
+reader at the page. Examples: `what the state subset refuses by name`.

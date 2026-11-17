@@ -1,0 +1,131 @@
+require "./spec_helper"
+require "../src/plantuml/cli"
+require "./svg_geometry"
+require "./description_spec"
+
+# State diagrams, plan 1355 slice S1: states, `[*]`, plain transitions and
+# their labels. Each fixture in `fixtures/state/` is a source, the `.dot`
+# text 1.2026.8 wrote on dot's stdin for it (captured through a logging
+# shim on `GRAPHVIZ_DOT`), and the jar's SVG, recorded 2026-11-17 with the
+# jar 5e1ecfa8 and the lock's Graphviz 15.1.0.
+module StateSpec
+  DIR = Path[__DIR__, "fixtures", "state"]
+
+  PAGES = %w(s1-chain s1-reverse s1-single s1-declared s1-aliases s1-seq-words s1-preproc s1-long-dash s1-label-wide
+    s1-declared-late s1-reverse-long s1-redeclare s1-redeclare-bare)
+
+  def self.source(name : String) : String
+    File.read(DIR / "#{name}.puml")
+  end
+
+  def self.graph(source : String) : PlantUML::State::Graph
+    PlantUML::State.parse(source)
+  end
+
+  def self.dot_text(source : String) : String
+    pl = PlantUML::State::Draw.plan(graph(source))
+    PlantUML::Description::Dot.text(pl.nodes, pl.edges)
+  end
+
+  def self.svg(source : String) : String
+    PlantUML::Render::Svg.serialise(PlantUML::State::Draw.page(graph(source)))
+  end
+
+  # The construct a body is refused as, without the CLI's "burl does not
+  # draw this yet: " (a parse refusal) or "not laid out yet: … (line N)" (a
+  # page refusal) around it.
+  def self.refusal(body : String) : String?
+    DescriptionSpec.refusal("@startuml\n#{body}\n@enduml\n").try do |r|
+      r.sub(/\A(?:burl does not draw this yet|not laid out yet): /, "").sub(/ \(line \d+\)\z/, "")
+    end
+  end
+end
+
+describe "a state diagram's .dot text (plan 1355 S1)" do
+  StateSpec::PAGES.each do |name|
+    it "is what 1.2026.8 wrote for #{name}, byte for byte" do
+      StateSpec.dot_text(StateSpec.source(name)).should eq(File.read(StateSpec::DIR / "#{name}.dot"))
+    end
+  end
+end
+
+describe "a state diagram's page (plan 1355 S1)" do
+  StateSpec::PAGES.each do |name|
+    it "draws #{name} as 1.2026.8 does" do
+      jar = File.read(StateSpec::DIR / "#{name}.svg")
+      ours = StateSpec.svg(StateSpec.source(name))
+      SvgGeometry.size_difference(jar, ours).should be_nil
+      SvgGeometry.difference(jar, ours).should be_nil
+      DescriptionSpec.paints(ours).should eq(DescriptionSpec.paints(jar))
+    end
+  end
+end
+
+describe "the hand-off to the state subset (plan 1355 S1)" do
+  it "takes a source with [*]" do
+    PlantUML::State.handoff?(PlantUML.parse(StateSpec.source("s1-seq-words"))).should be_true
+  end
+
+  it "takes a source with a state line and no [*]" do
+    # 1.2026.8 reads `state X` + `X --> Y` as STATE (measured 2026-11-17),
+    # where a reading of the Java had said CLASS.
+    PlantUML::State.handoff?(PlantUML.parse("@startuml\nstate X\nX --> Y\n@enduml\n")).should be_true
+  end
+
+  it "leaves a sequence diagram alone" do
+    PlantUML::State.handoff?(PlantUML.parse("@startuml\nAlice -> Bob : hi\n@enduml\n")).should be_false
+  end
+
+  it "leaves a class diagram alone" do
+    PlantUML::State.handoff?(PlantUML.parse("@startuml\nclass X\nX --> Y\n@enduml\n")).should be_false
+  end
+
+  # The jar's vega QualifiedAssoc001, a CLASS page: `[h]` is a qualifier,
+  # not a history state, which is written `[H]`.
+  it "leaves a class diagram's lower-case qualifier [h] alone" do
+    src = "@startuml\nclass HashMap<K,V>\nHashMap [d4] +-l-> [h] V4\n@enduml\n"
+    PlantUML::State.handoff?(PlantUML.parse(src)).should be_false
+  end
+
+  it "takes a history state [H] and a State line in any case" do
+    PlantUML::State.handoff?(PlantUML.parse("@startuml\nA --> [H]\n@enduml\n")).should be_true
+    PlantUML::State.handoff?(PlantUML.parse("@startuml\nSTATE X\n@enduml\n")).should be_true
+  end
+
+  it "leaves a C4 description diagram to the description subset" do
+    PlantUML::State.handoff?(PlantUML.parse(DescriptionSpec.source("c4-ctx-min"))).should be_false
+  end
+
+  it "draws a state source through the CLI, exit 0" do
+    page, err = IO::Memory.new, IO::Memory.new
+    PlantUML::CLI.pipe(StateSpec.source("s1-chain"), "svg", page, err).should eq(0)
+    page.to_s.should contain(%(data-diagram-type="STATE"))
+  end
+end
+
+describe "what the state subset refuses by name (plan 1355 S1)" do
+  {
+    "state A {\nstate B\n}\n[*] --> A"                                                    => "a composite state in a state diagram",
+    "state c <<choice>>\n[*] --> c"                                                       => "a stereotype <<choice>> on a state in a state diagram",
+    "state A #pink\n[*] --> A"                                                            => "a colour or a line style on a state in a state diagram",
+    "state A : text\n[*] --> A"                                                           => "a state's description (state X : text) in a state diagram",
+    "[*] --> A\nA : text"                                                                 => "a state's description line (X : text) in a state diagram",
+    "state A.X\n[*] --> X"                                                                => "a state name with a dot in a state diagram",
+    "hide empty description\n[*] --> A"                                                   => "hide empty description in a state diagram",
+    "skinparam ranksep 20\n[*] --> A"                                                     => "skinparam in a state diagram",
+    "!pragma layout smetana\n[*] --> A"                                                   => "!pragma layout smetana, a layout engine other than dot, in a state diagram",
+    "[*] -up-> A"                                                                         => "a transition written -up-> in a state diagram",
+    "[*] --> A\nA -[#red]-> B"                                                            => "a transition written -[#red]-> in a state diagram",
+    "[*] --> A\nA --> A : again"                                                          => "a transition from a state to itself in a state diagram",
+    "[*] --> [*]"                                                                         => "a transition from [*] to [*] in a state diagram",
+    "[*] --> A\nnote left of A : n"                                                       => "note in a state diagram",
+    "[*] --> A\nstate X {\n--\n}"                                                         => "a composite state in a state diagram",
+    "[*] --> A : **bold**"                                                                => "creole or an escape in a transition's label in a state diagram",
+    "[*] --> A : x\\ny"                                                                   => "creole or an escape in a transition's label in a state diagram",
+    "[*] --> A\nA -> B : #{"very long label with many words in it to stretch the arrow"}" => "a transition's label large enough to widen dot's separation",
+  }.each do |body, construct|
+    it "refuses #{body.lines.last.inspect} as #{construct}" do
+      StateSpec.refusal(body).should eq(construct)
+    end
+  end
+end

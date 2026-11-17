@@ -1,0 +1,7 @@
+@startuml
+state "Long L" as X
+state Y
+state X
+[*] --> X
+X --> Y
+@enduml

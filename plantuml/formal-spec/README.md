@@ -42,6 +42,7 @@ says `UNMEASURED` and a feature scenario for it is tagged `@unmeasured`.
 | `10-text-drawing.md` | inside one text run, in the PDF and PNG: Java2D's shape-or-not gate, HarfBuzz with kern and liga off, composition, `ccmp`, `mark`/`mkmk`, bold and italic, and the PDF's departure (ruling M) |
 | `11-creole.md` | the creole markup inside a text, in the subset C4 uses: bold, italic, `<size>`, `\n`, `==` headings; how each run is emitted and measured, line by line, in labels, notes, participant names, multi-line displays and box titles |
 | `12-description-diagrams.md` | the description diagrams C4_Context writes (`Person`, `System`, their `_Ext` kinds, `Rel`): the hand-over from the sequence parser, the `.dot` text, the pinned `dot` and how its answer becomes the page |
+| `13-state-diagrams.md` | state diagrams, plain states and transitions (plan 1355 S1): the hand-over from the sequence parser, entity order, the `.dot` text, the state box, `[*]`, the notched head, and the jar's silent Smetana fallback with no `dot` |
 
 ## The template every document follows
 

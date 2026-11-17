@@ -1,0 +1,5 @@
+@startuml
+!$x = "hello"
+!log Value is $x
+[*] -> test
+@enduml

@@ -4,6 +4,7 @@ require "./pdf"
 require "./png"
 require "./source_text"
 require "./description"
+require "./state"
 
 module PlantUML
   # The `plantuml` command line (plan 318, slice 7): PlantUML's own
@@ -164,18 +165,47 @@ module PlantUML
 
     # A block parsed as 1.2026.8's dispatch would read it (01 G7): as a
     # sequence diagram, or, when no sequence command matched one of its
-    # lines, as a description diagram (formal-spec 12 G1).
-    def self.parsed(text : String) : Diagram | Description::Graph
+    # lines, as a description diagram (formal-spec 12 G1) or a state
+    # diagram (plan 1355 S1). The description factory comes before the
+    # state factory in 1.2026.8's order (`PSystemBuilder.java:133-140`).
+    def self.parsed(text : String) : Diagram | Description::Graph | State::Graph
       d = PlantUML.parse(text)
-      Description.handoff?(d) ? Description.parse(text) : d
+      return Description.parse(text) if Description.handoff?(d)
+      State.handoff?(d) ? State.parse(text) : d
     end
 
-    def self.page_count(g : Description::Graph) : Int32
+    def self.page_count(g : Description::Graph | State::Graph) : Int32
       1
     end
 
-    def self.text_pages(g : Description::Graph) : Int32
+    def self.text_pages(g : Description::Graph | State::Graph) : Int32
       1
+    end
+
+    # A state diagram in `format`, or its refusal, as a description page's
+    # (`output` below). Text art is not drawn.
+    def self.output(g : State::Graph, page : Int32, format : String, source : String = "") : Bytes | Refusal
+      if r = parse_refusal(g.diagram)
+        return r
+      end
+      if format == "utxt"
+        return Refusal.new("a state diagram as text art", nil, "burl does not draw this yet: a state diagram as text art")
+      end
+      doc = State::Draw.page(g)
+      case format
+      when "pdf" then PDF.from_list(doc)
+      when "png" then PNG.from_list(doc, png_source(source))
+      else            Render::Svg.serialise(doc).to_slice
+      end
+    rescue e : Render::Refused
+      Refusal.new(e.construct, e.line_number, e.message || e.construct)
+    rescue e : Render::Unmeasurable
+      what = "text the measure cannot size: #{e.message}"
+      Refusal.new(what, nil, "not laid out yet: #{what}")
+    rescue e : PDF::NotDrawn
+      Refusal.new(e.construct, nil, e.message || e.construct)
+    rescue e : PNG::NotDrawn
+      Refusal.new(e.construct, nil, e.message || e.construct)
     end
 
     # A description diagram in `format`, or its refusal. Text art is not
