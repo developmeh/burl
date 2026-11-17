@@ -406,7 +406,12 @@ already writes attribution under (`Burl::Attribution.host`: the
 `BURL_HOSTNAME` override, else the hostname up to its first dot, as
 discovery spells it).
 `host.id` is the device id from system config, which section 3
-already permits. Both reach `Resource` as arguments from
+already permits. The id belongs to a config folder, not to a computer:
+it is the file `device_id` in burl's config folder, so two operating
+system users on one machine report two ids, and a `~/.config` synced
+between machines reports one. When burl cannot write that folder, the
+id is a fresh UUIDv7 on every run, because nothing keeps the one it
+generated. Both reach `Resource` as arguments from
 `Burl::Trace.resource`, which burl-ui, burl-mcp and the CLI all call,
 so `burl-otel` still depends on nothing in the backend.
 `OTEL_RESOURCE_ATTRIBUTES` overrides either one, as it does every
