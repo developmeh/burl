@@ -1,0 +1,17 @@
+@startuml
+actor U
+participant Alice
+database D
+U -> Alice ++ : hello
+skinparam Shadowing off
+note right of Alice : a note
+group g [lab]
+Alice -> D : q
+hnote over D : h
+end
+== div ==
+ref over U, Alice : r
+Alice --> U -- : ok
+...
+D -> D : self
+@enduml
