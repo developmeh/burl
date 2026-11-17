@@ -8,3 +8,128 @@
 # scenario's file:line, or F1 and a corpus body's inspect), the spec file
 # that checks it, the cause, and the text the example's failure against
 # the target must contain.
+render/oracle/ltable-c4-h-props.svg	render_label_table_spec.cr	c4-property-table	Expected: "the canvas's width: 140px against 164px" to be nil
+render/oracle/ltable-pc02.svg	render_label_table_spec.cr	c4-property-table	Expected: "the canvas's height: 174px against 194px" to be nil
+render/oracle/ltable-pc03.svg	render_label_table_spec.cr	c4-property-table	Expected: "the canvas's width: 158px against 206px" to be nil
+render/oracle/ltable-pc04.svg	render_label_table_spec.cr	c4-property-table	Expected: "the canvas's height: 174px against 227px" to be nil
+render/oracle/ltable-pc05.svg	render_label_table_spec.cr	c4-property-table	Expected: "the canvas's width: 158px against 175px" to be nil
+render/oracle/ltable-pc06.svg	render_label_table_spec.cr	c4-property-table	Expected: "the canvas's height: 190px against 227px" to be nil
+render/oracle/ltable-pc07.svg	render_label_table_spec.cr	c4-property-table	Expected: "the canvas's width: 158px against 175px" to be nil
+render/oracle/ltable-pc08.svg	render_label_table_spec.cr	c4-property-table	Expected: "the canvas's width: 158px against 213px" to be nil
+render/oracle/ltable-pc09.svg	render_label_table_spec.cr	c4-property-table	Expected: "the canvas's height: 241px against 277px" to be nil
+render/oracle/ltable-pc10.svg	render_label_table_spec.cr	c4-property-table	Expected: "the canvas's width: 158px against 165px" to be nil
+render/oracle/ltable-pc11.svg	render_label_table_spec.cr	c4-property-table	Expected: "the canvas's height: 174px against 210px" to be nil
+08-layout.feature:1781	oracle_features.cr	group-margin	expected 78.989, got 74.293
+08-layout.feature:1803	oracle_features.cr	group-margin	expected 137.34, got 132.644
+F1 "group g\nA -> B : m\nend\nbox X\nparticipant C\nend box\nC -> A : c"	oracle_features.cr	group-margin	the head row: the oracle draws text "X" x,y 94.705,24.897,8.0243
+F1 "group g\nA -> B : m\nend\nbox \"a long box title text\"\nparticipant C\nend box\nC -> A : c"	oracle_features.cr	group-margin	the head row: the oracle draws text "a long box title text" x,y 94.705,24.897,124.725
+F1 "participant A\nparticipant B\nparticipant C\nC <- C : a reverse loop label\ngroup g\nA -> B : m\nend"	oracle_features.cr	group-margin	the head row: the oracle draws rect  x,y,width,height,rx,ry 187.136,10.0,22.848,33.068,2.5,2.5
+render/oracle/c4-decl-base.svg	render_c4_small_spec.cr	group-margin	Expected: "the canvas's width: 231px against 252px" to be nil
+render/oracle/group-after-left-note-control.svg	render_spec.cr	group-margin	Expected: "the canvas's width: 187px against 268px" to be nil
+render/oracle/group-after-reverse-loop-boxed.svg	render_spec.cr	group-margin	Expected: "the canvas's width: 253px against 257px" to be nil
+render/oracle/group-after-reverse-loop.svg	render_spec.cr	group-margin	Expected: "the canvas's width: 220px against 247px" to be nil
+render/oracle/group-box-clears-long-title.svg	render_spec.cr	group-margin	Expected: "the canvas's width: 248px against 253px" to be nil
+render/oracle/group-box-clears-nested.svg	render_spec.cr	group-margin	Expected: "the canvas's width: 168px against 180px" to be nil
+render/oracle/group-box-clears-title.svg	render_spec.cr	group-margin	Expected: "the canvas's width: 131px against 136px" to be nil
+render/oracle/group-box-clears-wide-group.svg	render_spec.cr	group-margin	Expected: "the canvas's width: 319px against 331px" to be nil
+render/oracle/group-box-two-heads-control.svg	render_spec.cr	group-margin	Expected: "the canvas's width: 164px against 169px" to be nil
+render/oracle/group-box-wide-head-control.svg	render_spec.cr	group-margin	Expected: "the canvas's width: 207px against 212px" to be nil
+render/oracle/group-create-ff-g1-2-ltr-star.svg	render_groups_spec.cr	group-margin	Expected: ["viewBox=\"0 0 160 188\"",
+render/oracle/group-create-ff-g2-0-ltr-star.svg	render_groups_spec.cr	group-margin	Expected: ["viewBox=\"0 0 189 236\"",
+render/oracle/group-create-ff-g2-2-ltr-line.svg	render_groups_spec.cr	group-margin	Expected: ["viewBox=\"0 0 204 236\"",
+render/oracle/group-create-ff-g3-3-ltr-star.svg	render_groups_spec.cr	group-margin	Expected: ["viewBox=\"0 0 253 284\"",
+render/oracle/group-create-ff-ppbars-2-ltr-star.svg	render_groups_spec.cr	group-margin	Expected: ["viewBox=\"0 0 160 252\"",
+render/oracle/group-no-box-control.svg	render_spec.cr	group-margin	Expected: "the canvas's width: 120px against 125px" to be nil
+render/oracle/group-note-ff-grp2-pp-l.svg	render_groups_spec.cr	group-margin	Expected: "the canvas's width: 183px against 192px" to be nil
+render/oracle/group-note-ml.svg	render_groups_spec.cr	group-margin	Expected: "the canvas's width: 178px against 182px" to be nil
+render/oracle/group-note-pl.svg	render_groups_spec.cr	group-margin	Expected: "the canvas's width: 183px against 192px" to be nil
+render/oracle/group-note-pl2.svg	render_groups_spec.cr	group-margin	Expected: "the canvas's width: 224px against 236px" to be nil
+render/oracle/group-note-pll.svg	render_groups_spec.cr	group-margin	Expected: "the canvas's width: 183px against 187px" to be nil
+render/oracle/group-note-plm.svg	render_groups_spec.cr	group-margin	Expected: "the canvas's width: 267px against 275px" to be nil
+render/oracle/group-note-plw.svg	render_groups_spec.cr	group-margin	Expected: "the canvas's width: 316px against 325px" to be nil
+render/oracle/group-note-po.svg	render_groups_spec.cr	group-margin	Expected: "the canvas's width: 156px against 167px" to be nil
+render/oracle/group-note-pr.svg	render_groups_spec.cr	group-margin	Expected: "the canvas's width: 180px against 192px" to be nil
+render/oracle/sprite-decl-c4.svg	render_c4_small_spec.cr	group-margin	Expected: "the canvas's width: 231px against 252px" to be nil
+render/oracle/style-c4.svg	render_c4_small_spec.cr	group-margin	Expected: "the canvas's width: 231px against 252px" to be nil
+description/c4-reltag-two.svg	description_spec.cr	later-stereotype-wins	Expected: ["rect f=#438dd5 s=#3c7fc0 sw=0.5 da= w= i=",
+description/c4-tag-corpus-readme-18.svg	description_spec.cr	later-stereotype-wins	Expected: ["rect f=#438dd5 s=#d73027 sw=0.5 da= w= i=",
+description/c4-tag-two-ab.svg	description_spec.cr	later-stereotype-wins	Expected: ["rect f=#0000ff s=#3c7fc0 sw=0.5 da= w= i=",
+description/c4-tag-two-mix.svg	description_spec.cr	later-stereotype-wins	Expected: ["rect f=#00ff00 s=#3c7fc0 sw=0.5 da= w= i=",
+render/oracle/arrow-tag-label-order.svg	render_arrow_tag_spec.cr	later-stereotype-wins	Expected: "element 15: polygon fill=#FF0000 stroke=#FF0000 width=1.0 dash= against polygon fill=#0000FF stroke=#0000FF width=1.0 dash=" to be nil
+render/oracle/boxst-s05.svg	render_box_stereo_spec.cr	later-stereotype-wins	Expected: ["rect fill=#00FF00 stroke=#181818",
+render/oracle/boxst-s12.svg	render_box_stereo_spec.cr	later-stereotype-wins	Expected: ["rect fill=#00FF00 stroke=#181818",
+description/c4-comp-bank.svg	description_spec.cr	m11-cluster-title-words	Expected: "292 drawn elements against 290" to be nil
+description/c4-ctx-bigbank-landscape-percy.svg	description_spec.cr	m11-cluster-title-words	Expected: "208 drawn elements against 204" to be nil
+description/c4-ctx-bigbank-landscape.svg	description_spec.cr	m11-cluster-title-words	Expected: "208 drawn elements against 204" to be nil
+description/c4-dep-lr.svg	description_spec.cr	m11-cluster-title-words	Expected: "36 drawn elements against 30" to be nil
+description/c4-dep-min.svg	description_spec.cr	m11-cluster-title-words	Expected: "21 drawn elements against 15" to be nil
+description/c4-dep-mixed-breaks.svg	description_spec.cr	m11-cluster-title-words	Expected: "34 drawn elements against 22" to be nil
+description/c4-dep-nested.svg	description_spec.cr	m11-cluster-title-words	Expected: "41 drawn elements against 31" to be nil
+description/c4-dep-props-3col.svg	description_spec.cr	m11-cluster-title-words	Expected: "36 drawn elements against 34" to be nil
+description/c4-dep-props-center.svg	description_spec.cr	m11-cluster-title-words	Expected: "30 drawn elements against 24" to be nil
+description/c4-dep-props-right.svg	description_spec.cr	m11-cluster-title-words	Expected: "47 drawn elements against 31" to be nil
+description/c4-dep-thick.svg	description_spec.cr	m11-cluster-title-words	Expected: "22 drawn elements against 18" to be nil
+description/c4-dyn-bus.svg	description_spec.cr	m11-cluster-title-words	Expected: "281 drawn elements against 279" to be nil
+description/c4-dyn-busold.svg	description_spec.cr	m11-cluster-title-words	Expected: "286 drawn elements against 284" to be nil
+description/c4-tag-corpus-layoutoptions-06.svg	description_spec.cr	m11-cluster-title-words	Expected: "141 drawn elements against 139" to be nil
+description/c4-bound-long.dot	description_spec.cr	m12-cluster-title-wrap	Expected: "digraph unix {\n" +
+description/c4-bound-long.svg	description_spec.cr	m12-cluster-title-wrap	Expected: "the canvas's width: 221px against 645px" to be nil
+description/c4-dep-corpus-bigbankplc-details.dot	description_spec.cr	m12-cluster-title-wrap	Expected: "digraph unix {\n" +
+description/c4-dep-corpus-bigbankplc-details.svg	description_spec.cr	m12-cluster-title-wrap	Expected: "the canvas's height: 1833px against 1760px" to be nil
+description/c4-dep-corpus-bigbankplc.dot	description_spec.cr	m12-cluster-title-wrap	Expected: "digraph unix {\n" +
+description/c4-dep-corpus-bigbankplc.svg	description_spec.cr	m12-cluster-title-wrap	Expected: "the canvas's height: 1384px against 1368px" to be nil
+description/c4-dep-left.dot	description_spec.cr	m12-cluster-title-wrap	Expected: "digraph unix {\n" +
+description/c4-dep-left.svg	description_spec.cr	m12-cluster-title-wrap	Expected: "the canvas's width: 220px against 251px" to be nil
+description/c4-dep-right.dot	description_spec.cr	m12-cluster-title-wrap	Expected: "digraph unix {\n" +
+description/c4-dep-right.svg	description_spec.cr	m12-cluster-title-wrap	Expected: "the canvas's width: 220px against 251px" to be nil
+description/c4-dep-tab.dot	description_spec.cr	m12-cluster-title-wrap	Expected: "digraph unix {\n" +
+description/c4-dep-tab.svg	description_spec.cr	m12-cluster-title-wrap	Expected: "the canvas's width: 211px against 188px" to be nil
+render/o3/minclass-hnote-90.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 5 <text>: x 57.527 against 17" to be nil
+render/o3/minclass-note-across-120.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 7 <text>: x 72.527 against 17" to be nil
+render/o3/minclass-note-amp-120.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 7 <text>: x 72.527 against 17" to be nil
+render/o3/minclass-note-centred-120.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 7 <text>: x 85.527 against 30" to be nil
+render/o3/minclass-note-left-150.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 5 <text>: x 186.527 against 116" to be nil
+render/o3/minclass-note-left-50.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 5 <text>: x 86.527 against 66" to be nil
+render/o3/minclass-note-left-long-150.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 5 <text>: x 205.644 against 135.1171" to be nil
+render/o3/minclass-note-lines-120.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 7 <text>: x 81.027 against 25.5" to be nil
+render/o3/minclass-note-message-left-120.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 7 <text>: x 156.527 against 101" to be nil
+render/o3/minclass-note-message-right-120.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 7 <text>: x 72.527 against 17" to be nil
+render/o3/minclass-note-over-50.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 5 <text>: x 46.027 against 25.5" to be nil
+render/o3/minclass-note-over-90.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 5 <text>: x 66.027 against 25.5" to be nil
+render/o3/minclass-note-right-50.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 5 <text>: x 37.527 against 17" to be nil
+render/o3/minclass-note-right-90.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 5 <text>: x 57.527 against 17" to be nil
+render/o3/minclass-note-two-columns-50.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 5 <text>: x 37.527 against 17" to be nil
+render/o3/minclass-note-two-columns-long-90.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 5 <text>: x 57.527 against 17" to be nil
+render/o3/minclass-note-wide-span-120.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 7 <text>: x 72.527 against 17" to be nil
+render/o3/minclass-notes-both-sides-120.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 7 <text>: x 72.527 against 17" to be nil
+render/o3/minclass-rnote-90.svg	render_note_skinparams_spec.cr	m3-minclass	Expected: "element 5 <text>: x 57.527 against 17" to be nil
+render/oracle/display-hn-k3.svg	render_display_spec.cr	nbsp-trim	Expected: "element 6: text \"h\" against \"h\\u00A0\"" to be nil
+render/oracle/place-ff-boxu31.svg	render_creole_places_spec.cr	nbsp-trim	Expected: "element 1: text \"h\" against \"h\\u00A0\"" to be nil
+render/oracle/place-hn-k1.svg	render_creole_places_spec.cr	nbsp-trim	Expected: "the canvas's width: 94px against 96px" to be nil
+render/oracle/place-hn-k2.svg	render_creole_places_spec.cr	nbsp-trim	Expected: "the canvas's width: 89px against 91px" to be nil
+render/oracle/place-hn-k4.svg	render_creole_places_spec.cr	nbsp-trim	Expected: "element 6: text \"h\" against \"\\u00A0h\"" to be nil
+F1 "skinparam padding 5\nactor X\nparticipant B\nX -> B : hi"	oracle_features.cr	padding-banner	the head row: the oracle draws text "X" x,y 16.398,89.966,8.204
+render/oracle/banner-both.svg	render_banner_spec.cr	padding-banner	Expected: "the canvas's width: 404px against 392px" to be nil
+render/oracle/banner-bothrev.svg	render_banner_spec.cr	padding-banner	Expected: "the canvas's width: 404px against 392px" to be nil
+render/oracle/banner-box.svg	render_banner_spec.cr	padding-banner	Expected: "the canvas's width: 404px against 392px" to be nil
+render/oracle/banner-legend.svg	render_banner_spec.cr	padding-banner	Expected: "the canvas's width: 404px against 392px" to be nil
+render/oracle/banner-legtop.svg	render_banner_spec.cr	padding-banner	Expected: "the canvas's width: 404px against 392px" to be nil
+render/oracle/banner-monochrome-reverse.svg	render_banner_spec.cr	padding-banner	Expected:   "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" version=\"1.1\" data-diagram-type=\"SEQUENCE\" style=\"width
+render/oracle/banner-monochrome-reverse.svg	render_banner_spec.cr	padding-banner	Expected: "the canvas's width: 404px against 392px" to be nil
+render/oracle/banner-monochrome-true.svg	render_banner_spec.cr	padding-banner	Expected:   "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" version=\"1.1\" data-diagram-type=\"SEQUENCE\" style=\"width
+render/oracle/banner-monochrome-true.svg	render_banner_spec.cr	padding-banner	Expected: "the canvas's width: 404px against 392px" to be nil
+render/oracle/banner-pad0.svg	render_banner_spec.cr	padding-banner	Expected: "the canvas's width: 97px against 326px" to be nil
+render/oracle/banner-pp.svg	render_banner_spec.cr	padding-banner	Expected:   "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" version=\"1.1\" data-diagram-type=\"SEQUENCE\" style=\"width
+render/oracle/banner-pp.svg	render_banner_spec.cr	padding-banner	Expected: "the canvas's width: 404px against 392px" to be nil
+render/oracle/banner-sc2.svg	render_banner_spec.cr	padding-banner	Expected: "the canvas's width: 808px against 784px" to be nil
+render/oracle/banner-wide.svg	render_banner_spec.cr	padding-banner	Expected: "the canvas's height: 218px against 160px" to be nil
+render/oracle/chrome-a4.svg	render_chrome_spec.cr	padding-banner	Expected: "the canvas's width: 114px against 326px" to be nil
+render/oracle/chrome-p04.svg	render_chrome_spec.cr	padding-banner	Expected: "the canvas's width: 114px against 326px" to be nil
+render/oracle/chrome-p05.svg	render_chrome_spec.cr	padding-banner	Expected: "the canvas's width: 114px against 326px" to be nil
+render/oracle/chrome-p19.svg	render_chrome_spec.cr	padding-banner	Expected: "the canvas's width: 114px against 326px" to be nil
+render/oracle/padding-glyphs-line40-p2.svg	render_padding_spec.cr	padding-banner	Expected: "the canvas's height: 1177px against 1198px" to be nil
+render/oracle/padding-glyphs-line40.svg	render_padding_spec.cr	padding-banner	Expected: "the canvas's height: 1177px against 1198px" to be nil
+render/oracle/partpad-glyphs-pp-p2.svg	render_banner_spec.cr	padding-banner	Expected: "the canvas's height: 536px against 478px" to be nil
+render/oracle/partpad-glyphs-pp.svg	render_banner_spec.cr	padding-banner	Expected: "the canvas's height: 536px against 478px" to be nil
+render/oracle/place-m-t16.svg	render_creole_places_spec.cr	padding-banner	Expected: "the canvas's width: 141px against 326px" to be nil
+render/oracle/place-q-q23.svg	render_creole_places_spec.cr	padding-banner	Expected: "the canvas's width: 108px against 326px" to be nil

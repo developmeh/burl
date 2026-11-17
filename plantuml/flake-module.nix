@@ -160,8 +160,9 @@
       plantumlOracle = plantumlJarWrapper "${pkgs.plantuml}/lib/plantuml.jar";
 
       # The picture jars, by version. SVG, PDF and PNG target the one
-      # `picture-oracle.pin` names (plan 318, Paul, 2026-10-11: "1.2026.8 for
-      # pictures"; plan 1354 weighs a later one), and every other stays
+      # `picture-oracle.pin` names (1.2026.10 since plan 1354; Paul,
+      # 2026-11-17, on REVIEW 1405: "Move to 1.2026.10"; 1.2026.8 before it,
+      # plan 318), and every other stays
       # callable by name. Text art stays on 1.2026.3 above (decision K: the
       # picture jars' text art crashes on any divider, re-measured on
       # 1.2026.9 on 2026-11-17), so the flake carries both.
@@ -194,8 +195,8 @@
         };
       });
       plantumlPicture9 = plantumlJarWrapper "${plantumlPicture9Jar}/lib/plantuml.jar";
-      # The second candidate, PlantUML 1.2026.10 (plan 1354, R2), built the
-      # same way. Paul weighs it against staying on 1.2026.8.
+      # PlantUML 1.2026.10 (plan 1354, R2), built the same way; the target
+      # since Paul's ruling on REVIEW 1405.
       # Provenance: GitHub release v1.2026.10, published 2026-11-11; the
       # asset's digest on that release is sha256 e9bc9e6b...6686, which is
       # this hash. Its tag is commit a00eddaf700c0681a642ddd11c4f95e0ade8cdc9.
@@ -400,7 +401,7 @@
       # or `PLANTUML_PICTURE_VERSION=1.2026.8 oracle.sh svg`.
       packages.plantuml-oracle-picture-1-2026-8 = plantumlPicture8;
       packages.plantuml-oracle-picture-1-2026-9 = plantumlPicture9;
-      # The second candidate, 1.2026.10 (plan 1354, R2): no gate runs it.
+      # 1.2026.10, the target the pin names (plan 1354).
       packages.plantuml-oracle-picture-1-2026-10 = plantumlPicture10;
 
       # The candidate oracles' control (plan 1354, R1 for 1.2026.9, R2 for

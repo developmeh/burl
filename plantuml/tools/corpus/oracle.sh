@@ -28,7 +28,7 @@ SLOT=
 [ -x "$HOME/.claude/burl-heavyslot.sh" ] && SLOT="$HOME/.claude/burl-heavyslot.sh"
 # The manifest names no version, so a run under any other build would
 # rewrite every verdict silently: refuse it (burl-ff, VS break pass).
-read -r pin_version pin_build < picture-oracle.pin || { echo "corpus: cannot read picture-oracle.pin" >&2; exit 2; }
+read -r pin_version pin_build _ < picture-oracle.pin || { echo "corpus: cannot read picture-oracle.pin" >&2; exit 2; }
 want="PlantUML version $pin_version / $pin_build"
 version="$($SLOT "$oracle" -version 2>&1 | head -1)"
 echo "corpus: oracle $oracle ($version)" >&2

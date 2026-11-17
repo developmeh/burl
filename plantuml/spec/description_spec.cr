@@ -112,8 +112,10 @@ end
 
 describe "a description diagram's .dot text (12 T2)" do
   DescriptionSpec::PAGES.each do |name|
-    it "is what 1.2026.8 wrote for #{name}, byte for byte" do
-      DescriptionSpec.dot_text(DescriptionSpec.source(name)).should eq(File.read(DescriptionSpec::DIR / "#{name}.dot"))
+    it "is what the picture oracle wrote for #{name}, byte for byte" do
+      OracleExpected.check("description/#{name}.dot") do
+        DescriptionSpec.dot_text(DescriptionSpec.source(name)).should eq(OracleExpected.read(DescriptionSpec::DIR / "#{name}.dot"))
+      end
     end
   end
 end

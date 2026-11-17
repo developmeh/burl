@@ -4,7 +4,7 @@ ranksep=0.833333;
 remincross=true;
 searchsize=500;
 sh0011 [shape=rect,label="",width=0.995726,height=1.525395,color="#00000B"];
-subgraph cluster6p0 {label="";subgraph cluster6 {style=solid;color="#000006";labeljust="c";label=<<TABLE BGCOLOR="#000007" FIXEDSIZE="TRUE" WIDTH="608" HEIGHT="53"><TR><TD></TD></TR></TABLE>>;
+subgraph cluster6p0 {label="";subgraph cluster6 {style=solid;color="#000006";labeljust="c";label=<<TABLE BGCOLOR="#000007" FIXEDSIZE="TRUE" WIDTH="184" HEIGHT="118"><TR><TD></TD></TR></TABLE>>;
 subgraph cluster6p1 {label="";
 sh0010 [shape=rect,label="",width=1.169395,height=0.807447,color="#00000A"];
 
