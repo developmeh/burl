@@ -70,6 +70,7 @@ burl-buildbox-userdata	repo
 burl-deskbox	repo
 burl-check-counts	repo
 burl-route	repo
+burl-boxd-parity	repo
 burl-route-mutants	repo
 burl-route-parity	repo
 burl-box-spec-narrowing	repo

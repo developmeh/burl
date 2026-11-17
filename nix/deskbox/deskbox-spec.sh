@@ -81,7 +81,32 @@ run() { # mode-arg-or-empty: runs deskbox.sh with every input stubbed
     INHIBIT_LIST="$work/inhibit-list" SUSPEND="$work/suspend" \
     BUILDS_DIR="$work/builds" IDLE_STATE="$work/state" IDLE_MINUTES=30 \
     LEASE_FILE="${LEASE_FILE:-$work/lease}" \
-    bash "$deskbox_sh" "$@" >"$work/out" 2>&1
+    bash "$deskbox_sh" "$@" >"$work/stdout" 2>"$work/stderr"
+  local rc=$?
+  # The cases read both streams as one ($work/out). They stay apart in
+  # stdout and stderr because the channel matters: in gate mode stdout is
+  # the ssh-ng protocol to the laptop's nix daemon, and a message written
+  # there corrupts it (burl-support, on S2).
+  cat "$work/stdout" "$work/stderr" >"$work/out"
+  # DESKBOX_SPEC_TRANSCRIPT: append every run's arguments, exit status,
+  # each stream and stub calls to that file, with this run's scratch dir
+  # written as WORK, so nix/builders/boxd-parity.sh can compare deskbox.sh
+  # with burl-boxd byte for byte (plan 1352, S2).
+  if [ -n "${DESKBOX_SPEC_TRANSCRIPT:-}" ]; then
+    {
+      echo "== run $* (ssh: ${SSH_ORIGINAL_COMMAND-unset}) rc=$rc"
+      echo "-- stdout"
+      sed "s|$work|WORK|g" "$work/stdout"
+      echo "-- stderr"
+      sed "s|$work|WORK|g" "$work/stderr"
+      echo "-- calls"
+      sed "s|$work|WORK|g" "$work/calls" 2>/dev/null
+      # The wrapper lease, as this run left it (plan 281, DESKSLEEP).
+      echo "-- lease"
+      [ ! -e "$work/lease" ] || [ -L "$work/lease" ] || [ ! -f "$work/lease" ] || cat "$work/lease"
+    } >>"$DESKBOX_SPEC_TRANSCRIPT"
+  fi
+  return $rc
 }
 called() { grep -q "^$1" "$work/calls" 2>/dev/null; }
 
@@ -186,6 +211,7 @@ route "ask prints the answer" "ask" 0 -
 route "an interactive login is refused" "" 2 -
 route "any other command is refused" "bash -c id" 2 -
 route "a command after nix-daemon's is refused" "nix-daemon --stdio; id" 2 -
+route "a command after a full nix-daemon path is refused" "/nix/var/nix/profiles/default/bin/nix-daemon --stdio; id" 2 -
 
 # --- the wrapper lease: what ask and hold write (plan 281, BUG DESKSLEEP) --
 fresh "$greeter" "$my_ssh"; DESK_NOW=$t0 run ask; rc=$?
@@ -221,6 +247,10 @@ fresh "$greeter"; DESK_NOW=$t0 SSH_ORIGINAL_COMMAND="hold; id" run; rc=$?
 if [ $rc -eq 2 ] && [ ! -e "$work/lease" ]; then ok "forced command: a command after hold is refused"; else bad "forced command: hold; id" "rc=$rc"; fi
 
 # --- idle -----------------------------------------------------------------
+# DESKBOX_SPEC_SKIP_IDLE skips this section: burl-boxd has no idle mode
+# until plan 1352's slice S3, so its parity run (nix/builders/boxd-parity.sh)
+# sets it for both implementations.
+if [ -z "${DESKBOX_SPEC_SKIP_IDLE:-}" ]; then
 idle_n() { local i; for i in $(seq 1 "$1"); do run idle; done; }
 fresh "$greeter" "$my_ssh"; idle_n 29
 if ! called suspend && [ "$(cat "$work/state")" = 29 ]; then ok "idle: 29 idle ticks keep the desktop"; else bad "idle: 29 ticks" "state=$(cat "$work/state"), calls: $(tr '\n' ';' <"$work/calls")"; fi
@@ -328,6 +358,8 @@ elif called suspend; then
   ok "idle lease: a FIFO in the lease's place is not read, and idle goes on"
 else
   bad "idle lease: FIFO" "no suspend, state=$(cat "$work/state")"
+fi
+# The end of the idle section, which DESKBOX_SPEC_SKIP_IDLE skips.
 fi
 
 # --- stat -----------------------------------------------------------------

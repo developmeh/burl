@@ -101,6 +101,13 @@ func (l Live) Age(path string) (int64, bool) {
 // /proc/locks). fdinfo is read through the holder's own fd, which stays
 // open for as long as the lock is held. Only processes whose /proc entries
 // this user can read are seen, which covers every wrapper.
+//
+// A holder must also name the lock by the same path, in the same mount
+// namespace: an fd's link text is its path as the holder's namespace
+// sees it. A holder that reached the slot dir through another bind
+// mount, or from inside a sandbox, would not match, and the lock would
+// read as free. Every holder today is a wrapper beside burl-route, using
+// the same slot dir (burl-support's residual on S1, 2026-11-17).
 func (l Live) Held(path string) bool {
 	var want syscall.Stat_t
 	if err := syscall.Stat(path, &want); err != nil {
