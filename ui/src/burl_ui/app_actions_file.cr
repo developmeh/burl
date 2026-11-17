@@ -315,6 +315,13 @@ module Burl
           },
         })
       end
+
+      # Takes a quit back (`#refuse_quit_once!`, plan 285, NEWERQUITLOSS-R2).
+      # Here because `@quit_requested` is written only in this file
+      # (`checks.burl-seams`); the window's X is `#withdraw_window_close!`.
+      private def withdraw_quit_request! : Nil
+        @quit_requested = false
+      end
     end
   end
 end

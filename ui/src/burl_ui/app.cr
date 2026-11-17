@@ -555,6 +555,13 @@ module Burl
 
       @window_closed = false
 
+      # Takes the window's X back (`#refuse_quit_once!`, plan 285,
+      # NEWERQUITLOSS-R2). Here because `@window_closed` is written only
+      # in this file (`checks.burl-seams`).
+      private def withdraw_window_close! : Nil
+        @window_closed = false
+      end
+
       # Set by `#open_database!` when it is asked for the notebook already
       # open, and taken once a frame by `ui.cr`, which raises the window
       # there as it does for a handoff's `open`: raylib is not reentrant,
@@ -2293,10 +2300,21 @@ module Burl
 
       private def keep_edits_for_quit : Bool
         # First, and on every path: remarks never reach the notebook at
-        # quit, so nothing below can refuse them (BUG KEEPEDITS).
-        keep_remark_drafts!
-        # Already kept, in a file, when the replacement was seen.
-        return true if replaced_on_disk?
+        # quit, so nothing below can refuse them (BUG KEEPEDITS). A draft
+        # whose write failed refuses the quit once, like any other text
+        # (plan 285, NEWERQUITLOSS-R2; burl-support's Q3).
+        quit_keep_began!
+        drafts_kept = keep_remark_drafts!
+        kept = keep_edits_for_quit_arms
+        return false unless kept
+        # One refusal per quit, for everything it could not keep.
+        !refuse_quit_once!(lost_at_quit(drafts_kept))
+      end
+
+      private def keep_edits_for_quit_arms : Bool
+        # Already kept, in a file, when the replacement was seen, or tried
+        # again if that keep failed.
+        return keep_replaced_at_quit! if replaced_on_disk?
         # Moved away or deleted: kept in a file now, rather than waited for.
         return keep_unwritten_at_quit! if @db.path_empty?
         # Read-only for good, so kept in a file now (BUG NEWERQUITLOSS).
@@ -5350,6 +5368,9 @@ module Burl
       private def notice_replaced_on_disk! : Nil
         poll_replaced_on_disk!
         poll_away!
+        # A rename or guidance edit whose keep failed stays open
+        # (`#keep_open_for_retry?`, plan 285, NEWERQUITLOSS-R1).
+        return if keep_open_for_retry?
         @mode = Mode::Tree if replaced_on_disk? && @mode.in?(Mode::Rename, Mode::EditGuidance, Mode::EditBody)
       end
 

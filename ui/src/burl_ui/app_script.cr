@@ -564,6 +564,13 @@ module Burl
           # wrote. A step, not an action: nobody keeps edits except by
           # leaving.
           keep_open_edits!
+        when "recovered-dir-blocked"
+          # Plan 285, NEWERQUITLOSS-R2: the recovered folder cannot be made,
+          # as on a full disk, so the next keep's write fails. A file stands
+          # where the folder's parent should be, in the harness's working
+          # directory. A step, not an action: no person can arm it.
+          File.write("recovered-blocker", "not a folder")
+          ENV[Recovered::DIR_ENV] = File.join(Dir.current, "recovered-blocker", "recovered")
         when .starts_with?("hand-edited-image-scale:")
           # "hand-edited-image-scale:N" -- #467: a `settings.json` edited
           # by hand to N, which `.load` keeps off the grid when N is in
