@@ -589,7 +589,7 @@
       # (shellcheck's SC2034 caught it before anything was recorded). So
       # the display setup exists only for `workers` above 1, which only
       # the render check asks for, with nothing in front.
-      harnessInvocation = { outDir, goldenFromArg ? false, workers ? 1 }: lib.optionalString (workers > 1) ''
+      harnessInvocation = { outDir, goldenFromArg ? false, workers ? 1, scenarios ? ./spec/render/scenarios.tsv, regionSweep ? "full" }: lib.optionalString (workers > 1) ''
         render_displays="''${DISPLAY:-}"
         if [ "''${use_host_gl:-0}" != 1 ] && declare -F start_xvfb >/dev/null; then
           for _ in $(seq 2 ${toString workers}); do
@@ -607,7 +607,8 @@
           else lib.optionalString (builtins.pathExists ./spec/render/golden.renderer)
             "RENDERER_FILE=${./spec/render/golden.renderer}"} \
         RENDER_RULES=${config.packages.burl-render-rules}/bin/render-rules \
-        SCENARIOS=${./spec/render/scenarios.tsv} \
+        SCENARIOS=${scenarios} \
+        ${lib.optionalString (regionSweep != "full") "REGION_SWEEP=${regionSweep}"} \
         EXPECT_DIR=${./spec/render/expect} \
         EXTERNAL_DIR=${./spec/render/external} \
         SEED_DIR=${./spec/render/seed} \
@@ -1567,6 +1568,65 @@
           echo "asserts only that the renderer agrees with itself."
         '';
       });
+
+      # `just box-goldens`' recording (plan 281, BOXOFFLOAD): the same
+      # recording as `update-render-golden`, as a derivation, so the
+      # daemon can build it on the build box. Its goldens go to
+      # $out/golden, beside $out/golden.renderer, which starts as a copy
+      # of the committed one so the recording keeps the renderers it lists.
+      # nix/boxrun/box-goldens.sh copies the result into the worktree.
+      #
+      # It depends on the scenarios, rules and fixtures but not on the
+      # goldens, so copying a result back does not change what the next
+      # recording builds.
+      #
+      # The build succeeds whatever the harness finds, so a recording that
+      # skipped a scenario can still be read and copied back, as a local
+      # one would leave it: `$out/rc` is the harness's exit status and
+      # `$out/log` its output.
+      #
+      # `names`, when given, records only those scenarios, in
+      # scenarios.tsv's order. Such a run asks the region sweep's presence
+      # half alone (`REGION_SWEEP=partial`, harness.sh says why), and the
+      # log says so.
+      legacyPackages.renderGoldens = { names ? null }:
+        let
+          scenarios =
+            if names == null then ./spec/render/scenarios.tsv
+            else
+              pkgs.runCommand "burl-render-goldens-scenarios"
+                { names = lib.concatStringsSep "\n" names; passAsFile = [ "names" ]; } ''
+                awk -F '\t' 'NR == FNR { if ($0 != "") want[$0] = 1; next }
+                  /^#/ || NF == 0 { next }
+                  $1 in want { print; seen[$1] = 1 }
+                  END { for (n in want) if (!(n in seen)) { print "renderGoldens: no scenario " n " in scenarios.tsv" > "/dev/stderr"; bad = 1 }
+                        exit bad }' "$namesPath" ${./spec/render/scenarios.tsv} > $out
+              '';
+        in
+        pkgs.runCommand "burl-render-goldens" { nativeBuildInputs = renderDeps; } (''
+          export HOME=$TMPDIR
+        '' + softwareGlPreamble { } + ''
+          golden_dir=$out/golden
+          mkdir -p "$golden_dir"
+        '' + lib.optionalString (builtins.pathExists ./spec/render/golden.renderer) ''
+          cp ${./spec/render/golden.renderer} $out/golden.renderer
+          chmod u+w $out/golden.renderer
+        '' + ''
+          exec 3>&1 4>&2 >"$out/log" 2>&1
+          set +e
+          UPDATE_GOLDEN=1 GOLDEN_DIR="$golden_dir" \
+            ${harnessInvocation {
+              outDir = "\"$TMPDIR/render-out\"";
+              goldenFromArg = true;
+              inherit scenarios;
+              regionSweep = if names == null then "full" else "partial";
+            }}
+          rc=$?
+          set -e
+          exec 1>&3 2>&4
+          echo "$rc" > $out/rc
+          cat $out/log
+        '');
 
       checks = {
         # `checks.burl-bench-typecheck`: both ui/bench mains still compile

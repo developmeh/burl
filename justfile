@@ -1196,61 +1196,33 @@ goldens:
     {{ strip }} nix run .#update-render-golden >"$log" 2>&1
     status=$?
 
-    # A refused scenario reports *twice*: once as `FAIL <name>: region
-    # rules` when the rules are judged, and again as `SKIP <name>` when
-    # the recorder declines it. Counting both says "1 skipped, 1 failed"
-    # about one scenario, which reads as two problems and sends you
-    # looking for a second one. So the FAIL list below is only the names
-    # a SKIP does not already account for -- a scenario that never got
-    # as far as the rules, because the binary exited nonzero or the
-    # frame came out blank. That is a different thing to go and look at,
-    # and no `.rules` edit fixes it.
-    skipped_names="$(sed -n 's/^SKIP \([^:]*\):.*/\1/p' "$log" | sort -u)"
-    other_fails=""
-    while IFS= read -r line; do
-      [ -n "$line" ] || continue
-      name="${line#FAIL }"; name="${name%%:*}"
-      # A here-string, not `printf | grep -q` (#372): under `pipefail` an
-      # early-exiting `grep -q` can kill the still-writing `printf` with
-      # SIGPIPE, and that exit status then reads as no match.
-      if [ -n "$skipped_names" ] && grep -qxF "$name" <<<"$skipped_names"; then
-        continue
-      fi
-      other_fails+="$line"$'\n'
-    done < <(grep '^FAIL' "$log")
-
-    grep -E '^(WROTE|SKIP|FAIL)' "$log" | tail -n 20
-    awk '/^RENDERER fingerprint written/ { p = 1; print; next } p && /^    / { print; next } { p = 0 }' "$log"
-    echo
-    echo "  wrote:   $(grep -c '^WROTE' "$log")"
-    echo "  skipped: $(printf '%s' "$skipped_names" | grep -c . || true)"
-    echo "  failed:  $(printf '%s' "$other_fails"   | grep -c . || true)"
-
-    if [ -n "$skipped_names" ]; then
-      echo
-      echo "NOT RECORDED -- their .rules reject the frame, and a golden that"
-      echo "contradicts its own rules is not a reference.  Fix the rules in"
-      echo "ui/spec/render/expect/ first, then run this again:"
-      echo
-      grep '^SKIP' "$log" | sed 's/^/    /'
-    fi
-
-    if [ -n "$other_fails" ]; then
-      echo
-      echo "FAILED before the rules were judged -- no usable frame at all, so"
-      echo "there is nothing here that editing a .rules file would fix:"
-      printf '%s' "$other_fails" | sed 's/^/    /'
-    fi
-
-    echo
-    echo "what moved in the golden directory and its renderer fingerprint:"
-    git status --short ui/spec/render/golden ui/spec/render/golden.renderer | sed 's/^/  /'
-    if [ -z "$(git status --porcelain ui/spec/render/golden ui/spec/render/golden.renderer)" ]; then
-      echo "  (nothing -- every golden re-recorded byte-identical)"
-    fi
-    echo
-    echo "Review the images before committing.  Full log: $log"
+    # The report is shared with `just box-goldens`, so a recording reads
+    # the same wherever it ran.
+    bash ui/spec/render/goldens-summary.sh "$log"
     exit "$status"
+
+# Re-record the goldens on the build box (DESTRUCTIVE), every scenario or
+# the NAMES given, and copy into ui/spec/render/golden only the frames
+# whose bytes changed. It reports what `goldens` reports. Nothing renders
+# here: a box that does not answer is refused. A subset runs the region
+# sweep's presence half only, and says so. nix/boxrun/box-goldens.sh says
+# more.
+[doc("re-record goldens on the build box (DESTRUCTIVE): all, or the NAMES given; only changed frames are copied back")]
+[positional-arguments]
+box-goldens *names:
+    "{{ just_executable() }}" _scenario-census
+    bash "{{ justfile_directory() }}/nix/boxrun/box-goldens.sh" "$@"
+
+# Build CHECKS on the build box with one mutant applied, a mutation site
+# (`path:line:OPERATOR:token`) or `--patch FILE`, and report KILLED, with
+# the examples that went red, or SURVIVED. The mutant goes into a
+# temporary worktree, never this one, and this one is checked unchanged
+# afterwards. Its timeouts bound a looping mutant's time, not its memory.
+# nix/boxrun/box-mutant.sh says more.
+[doc("CHECKS on the box with one mutant (SITE or --patch FILE, after --; --control first to confirm a kill): KILLED with red examples, or SURVIVED; this worktree untouched")]
+[positional-arguments]
+box-mutant +args:
+    bash "{{ justfile_directory() }}/nix/boxrun/box-mutant.sh" "$@"
 
 # The one gap in the render suite that no run of the render suite can
 # surface -- and, since #205, one of three places that asks about it.
@@ -2009,8 +1981,8 @@ box action *types:
     nix develop "{{ justfile_directory() }}#buildbox" -c bash "{{ justfile_directory() }}/nix/buildbox/box.sh" "$@"
 
 # judge.sh's verdicts for every *.puml under SRC (or LIST's subset of it),
-# OLD's shard against NEW's, run on the build box when it is up and here
-# otherwise. OLD and NEW are commits, or checkouts at their HEAD. Each
+# OLD's shard against NEW's, run on the build box, and refused when there
+# is no box. OLD and NEW are commits, or checkouts at their HEAD. Each
 # verdict names its source relative to SRC, and SRC is copied into the
 # store whole. The store path printed last has no GC root: copy what you
 # need out of it. `just box-judge --rerun ...` runs it again rather than
@@ -2031,3 +2003,31 @@ box-judge src old new *list:
 [positional-arguments]
 box-spec tree +files:
     bash "{{ justfile_directory() }}/nix/boxrun/box-run.sh" spec "$@"
+
+# plantuml/tools/txt-diff/run.sh on the build box: the shard's text art
+# against the oracle's, CONSTRUCT [SEED] [COUNT] or `--dir DIR`, with this
+# checkout's shard and oracle. Its JVMs run there, and with no box it is
+# refused. Every run runs, never read back from the store. The store
+# path printed last holds classes.tsv and differences.txt.
+[doc("txt-diff (shard text art vs the oracle) on the box: CONSTRUCT [SEED] [COUNT], or --dir DIR")]
+[positional-arguments]
+box-txt-diff +args:
+    bash "{{ justfile_directory() }}/nix/boxrun/box-run.sh" txtdiff "$@"
+
+# plantuml/tools/corpus/oracle.sh on the build box: the picture oracle's
+# verdict on every corpus diagram. The manifest comes back into
+# plantuml/spec/fixtures/corpus/ only when its bytes changed. With no box
+# it is refused.
+[doc("the corpus manifest's oracle verdicts, recorded on the box; copied back only when changed")]
+box-corpus-oracle:
+    bash "{{ justfile_directory() }}/nix/boxrun/box-run.sh" corpus
+
+# ui/spec/render/pixel-diff-dirs.sh on the build box: the pixels by which
+# each same-named PNG pair of A_DIR and B_DIR differ, at FUZZ (default 0),
+# counted by diff-pixels.sh, so a batch of ImageMagick compares runs there
+# and not here. Both directories are copied into the store whole. With no
+# box it is refused.
+[doc("diff-pixels.sh over every same-named PNG pair of two dirs, on the box: name, then count, ERR or only-in-a/b")]
+[positional-arguments]
+box-pixel-diff a b *fuzz:
+    bash "{{ justfile_directory() }}/nix/boxrun/box-run.sh" pixeldiff "$@"

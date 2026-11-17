@@ -1,8 +1,16 @@
-# The renderer the goldens beside this file were recorded by, written by
-# ui/spec/render/harness.sh. A run whose renderer matches every line is
-# compared at FUZZ=0, any other at the fallback. Do not edit by hand.
+# The renderers the goldens beside this file were recorded by, one block
+# each, written by ui/spec/render/harness.sh. A run whose renderer matches
+# every line of one block is compared at FUZZ=0, any other at the
+# fallback. A recording keeps the blocks here and adds its own. Delete a
+# block to retire its renderer; do not edit one.
 cpu: Intel(R) Core(TM) Ultra 7 155U
 gl: 4.6 (Core Profile) Mesa 26.1.6
 isa: avx avx2 avx_vnni f16c fma pni sse sse2 sse4_1 sse4_2 ssse3
+pin: /nix/store/pnribzvbxvzavdh7h21hwx0aa3axcxni-mesa-26.1.6/lib
+rasteriser: llvmpipe (LLVM 21.1.8, 256 bits)
+
+cpu: AMD EPYC 9R14
+gl: 4.6 (Core Profile) Mesa 26.1.6
+isa: avx avx2 avx512_bf16 avx512_bitalg avx512_vbmi2 avx512_vnni avx512_vpopcntdq avx512bw avx512cd avx512dq avx512f avx512ifma avx512vbmi avx512vl f16c fma pni sse sse2 sse4_1 sse4_2 ssse3
 pin: /nix/store/pnribzvbxvzavdh7h21hwx0aa3axcxni-mesa-26.1.6/lib
 rasteriser: llvmpipe (LLVM 21.1.8, 256 bits)

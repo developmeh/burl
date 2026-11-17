@@ -4,7 +4,9 @@
 # `just box-judge` and `just box-spec`: build `plantumlJudge` or
 # `boxSpecRun` (nix/boxrun/flake-module.nix says what each runs) and print
 # the result. When the build box is up, the build goes there
-# (`--max-jobs 0`); otherwise it is built here, through the heavy-job pool.
+# (`--max-jobs 0`). With no box at all, a spec run is built here, through
+# the heavy-job pool, and a judge run is refused (exit 2): its JVMs belong
+# on the box, and the refusal names the command that runs it here.
 #
 # OLD, NEW and TREE are each a commit of this repository, or a checkout
 # directory, which stands for its HEAD. A verdict names a tree a person can
@@ -42,6 +44,28 @@ cleanup() {
 trap cleanup EXIT
 rerun=""
 if [ "${1:-}" = --rerun ]; then rerun=$(date +%s%N); shift; fi
+# A txt-diff or a corpus run always runs. Each is stored whatever it
+# found, and an oracle JVM can fail for a reason of its own (an
+# `oracle-error`), so a stored result would hand that failure back on
+# every later run of the same tree (burl-support's break pass on
+# box-goldens found the same shape there).
+case $kind in txtdiff | corpus) if [ -z "$rerun" ]; then rerun=$(date +%s%N); fi ;; esac
+
+# A txt-diff or corpus run builds this checkout as nix sees it, which
+# leaves out untracked files: a new corpus source or a tool edit in an
+# untracked file would be missing from the run without a word. So they
+# are refused by name, as `just box-goldens` and `just box-mutant` refuse
+# them (burl-support's break pass on 2d797f7e).
+case $kind in
+  txtdiff | corpus)
+    untracked=$(git -C "$repo" ls-files --others --exclude-standard)
+    if [ -n "$untracked" ]; then
+      echo "box-$kind: refusing: nix cannot see these untracked files, so the run would go without them. Track them (git add), or remove them:" >&2
+      sed 's/^/  /' <<< "$untracked" >&2
+      exit 2
+    fi
+    ;;
+esac
 
 # A flake URL for the tree REF names, pinned to a commit.
 tree_url() {
@@ -102,6 +126,18 @@ if [ -n "${builders//[[:space:]]/}" ] && [ -f "$HOME/.ssh/buildbox.addr" ]; then
     die "the build box does not answer (nix store ping --store ssh-ng://buildbox failed within 20 s); it may be stopped. Start it with \`just box up\`, then run this again"
   fi
   where="the build box"; build=(nix build --max-jobs 0)
+elif [ "$kind" != spec ]; then
+  # Every kind but `spec` runs JVMs, and those belong on the box: with no
+  # box, the run is refused and the laptop command named, never run here
+  # instead (plan 281 BOXOFFLOAD, burl-coordinator's ruling on its AC 3).
+  case $kind in
+    judge) local_cmd="~/.claude/burl-heavyslot.sh plantuml/tools/svg-judge/judge.sh LIST OUTDIR OLD NEW" ;;
+    txtdiff) local_cmd="plantuml/tools/txt-diff/run.sh CONSTRUCT [SEED] [COUNT] (each JVM goes through heavyslot)" ;;
+    corpus) local_cmd="plantuml/tools/corpus/oracle.sh (each JVM goes through heavyslot)" ;;
+    pixeldiff) local_cmd="~/.claude/burl-heavyslot.sh bash ui/spec/render/pixel-diff-dirs.sh A_DIR B_DIR [FUZZ]" ;;
+    *) local_cmd="the tool by hand" ;;
+  esac
+  die "no build box is configured (no builder in nix's config, or no ~/.ssh/buildbox.addr since \`just box down\`), and a $kind run is not built here. Start one with \`just box up\`, or run it on this machine: $local_cmd"
 else
   where="this machine"; build=(nix build)
   if [ -x "$HOME/.claude/burl-heavyslot.sh" ]; then build=("$HOME/.claude/burl-heavyslot.sh" "${build[@]}"); fi
@@ -144,7 +180,42 @@ case $kind in
     args+=(--argstr kind spec --argstr tree "$tree" --argstr files "$*")
     echo "box-spec: on $where; tree $tree" >&2
     ;;
-  *) die "usage: box-run.sh judge [--rerun] SRC OLD NEW [LIST] | spec [--rerun] TREE FILE..." ;;
+  txtdiff)
+    # As plantuml/tools/txt-diff/run.sh takes them, less its workdir.
+    usage="usage: just box-txt-diff CONSTRUCT [SEED] [COUNT] | --dir DIR"
+    if [ "${1:-}" = --dir ]; then
+      [ $# = 2 ] && [ -d "$2" ] || die "$usage"
+      args+=(--argstr kind txtdiff --argstr src "$(cd "$2" && pwd)")
+      echo "box-txt-diff: on $where; the .puml in $2" >&2
+    else
+      [ $# -ge 1 ] && [ $# -le 3 ] || die "$usage"
+      case ${2:-1}${3:-100} in *[!0-9]*) die "SEED and COUNT are numbers; $usage" ;; esac
+      args+=(--argstr kind txtdiff --argstr construct "$1" --argstr seed "${2:-1}" --argstr count "${3:-100}")
+      echo "box-txt-diff: on $where; construct $1, seed ${2:-1}, count ${3:-100}" >&2
+    fi
+    ;;
+  pixeldiff)
+    # run.nix takes the two directories as `src` and `list`, and the fuzz
+    # as `construct`: its argument names, reused rather than widened.
+    [ $# = 2 ] || [ $# = 3 ] || die "usage: just box-pixel-diff A_DIR B_DIR [FUZZ]"
+    [ -d "$1" ] && [ -d "$2" ] || die "A_DIR and B_DIR must be directories"
+    # The store copies a symlink as a symlink, and one that points outside
+    # its directory dangles in the build, where a run here would follow it
+    # (burl-support's break pass on 82f0b00f). So links are refused.
+    links=$(find "$1" "$2" -maxdepth 1 -name '*.png' -type l)
+    if [ -n "$links" ]; then
+      die "these PNGs are symlinks, which the box cannot follow; copy the directories with \`cp -rL\` first: $(tr '\n' ' ' <<< "$links")"
+    fi
+    case ${3:-0} in *[!0-9.%]*) die "FUZZ is a number or a percentage, like 0 or 1%" ;; esac
+    args+=(--argstr kind pixeldiff --argstr src "$(cd "$1" && pwd)" --argstr list "$(cd "$2" && pwd)" --argstr construct "${3:-0}")
+    echo "box-pixel-diff: on $where; $1 against $2 at fuzz ${3:-0}" >&2
+    ;;
+  corpus)
+    [ $# = 0 ] || die "usage: just box-corpus-oracle"
+    args+=(--argstr kind corpus)
+    echo "box-corpus-oracle: on $where" >&2
+    ;;
+  *) die "usage: box-run.sh judge [--rerun] SRC OLD NEW [LIST] | spec [--rerun] TREE FILE... | txtdiff ... | corpus" ;;
 esac
 
 # The build's stderr is shown as it comes and kept, so that a box that
@@ -166,8 +237,31 @@ fi
 if [ "$kind" = judge ]; then
   cat "$out/stderr" >&2
   if [ -f "$out/verdicts" ]; then cat "$out/verdicts"; fi
+elif [ "$kind" = pixeldiff ]; then
+  cat "$out/stderr" >&2
+  cat "$out/diffs"
 else
   cat "$out/log"
+fi
+if [ "$kind" = txtdiff ]; then
+  echo "box-txt-diff: classes.tsv and differences.txt are in $out" >&2
+fi
+# The manifest comes back into this checkout, as a run here would leave
+# it, and only when its bytes changed.
+if [ "$kind" = corpus ]; then
+  manifest="$repo/plantuml/spec/fixtures/corpus/manifest.tsv"
+  # A run that failed may have written part of a manifest (burl-support's
+  # break pass on 2d797f7e), so only a clean one is copied.
+  if [ "$(cat "$out/rc")" != 0 ]; then
+    echo "box-corpus-oracle: the run failed (rc $(cat "$out/rc")); $manifest is left as it was" >&2
+  elif [ ! -s "$out/manifest.tsv" ]; then
+    echo "box-corpus-oracle: the run wrote no manifest; $manifest is left as it was" >&2
+  elif cmp -s "$out/manifest.tsv" "$manifest"; then
+    echo "box-corpus-oracle: the manifest is byte-identical to $manifest" >&2
+  else
+    install -m 0644 "$out/manifest.tsv" "$manifest" || exit 1
+    echo "box-corpus-oracle: copied the new manifest to $manifest; read \`git diff\` on it" >&2
+  fi
 fi
 echo "box-$kind: $out" >&2
 exit "$(cat "$out/rc")"
