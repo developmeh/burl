@@ -1,0 +1,14 @@
+# Plan 185 SLICE CARDNAME, frame N1 (REVIEW 1328 item 1) at 1280x800:
+# remark-card-open with its second remark written by an agent, "burl-mcp
+# on nixos". The name shares the time's row, so the card keeps its 8 whole
+# rows and every region sits where remark-card-open's do; the name is
+# pixels only, and the golden holds it (the manifest names no author).
+mode EditBody
+remark_cards 1
+remark_card 0 3 8
+remarks_marked 2
+region body.remark_line 414 8 626 22
+region body.remark_card 432 30 608 176
+region body.remark_add 432 184 608 22
+region body.remark_mark 413 8 3 22
+region body.remark_mark 413 228 3 22

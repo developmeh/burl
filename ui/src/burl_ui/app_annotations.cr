@@ -220,12 +220,12 @@ module Burl
       # is not in `blocks`. A row past the end is a no-op, so a scenario
       # naming a line the note lacks fails on its `.rules` (no mark), not
       # on a raise inside a frame.
-      def script_annotate!(row : Int32, text : String) : Nil
+      def script_annotate!(row : Int32, text : String, author : String = Burl::DeviceId.current) : Nil
         id = @body_note_id || return
         flush_body!
         return if row < 0 || row >= @body_editor.line_count
         block = @body_editor.line_id(row) || return
-        @notes.annotate(id, block, text, at: pinned_remark_at)
+        @notes.annotate(id, block, text, author, at: pinned_remark_at)
         refresh_body_remarks!
       end
 
@@ -259,8 +259,8 @@ module Burl
       # transclusion card's look: a band in `Palette.embed_band` with a
       # link-coloured rule, indented `STRUCT_INDENT_PX` like a block quote.
       # It lists the line's remarks flat and in time order -- a muted
-      # "MM-DD HH:MM" row (no author: Paul, 2026-10-06) over each wrapped
-      # text -- and ends in a
+      # "MM-DD HH:MM" row over each wrapped text (an agent's remark names it
+      # first: `#remark_meta_rows`) -- and ends in a
       # link-coloured "+ add remark" row (the 2026-10-04 ruling: one way to
       # add). The rows are S2b's `BodyRows` slots, so the caret, the click,
       # the scroll and Up/Down already step over them.
@@ -421,19 +421,17 @@ module Burl
           first = rows.size
           if remark.removed?
             rows << remark_undo_spans(remark.stable_id)
-            ranges << CardRemark.new(remark.stable_id, first, 1, true)
+            ranges << CardRemark.new(remark.stable_id, first, 1, true, first)
             next
           end
-          # The time alone: Paul, 2026-10-06, "no author shown" until signed
-          # authorship lands. The author is still stored and still in the
-          # MCP read; a 32-hex device id is not a name anybody reads.
-          meta = remark_time_label(remark.at)
-          rows << [StyledSpan.new(meta, Palette.muted, EMBED_HEADER_SIZE)]
+          meta = remark_meta_rows(remark)
+          meta.each { |row| rows << row }
+          time_row = first + meta.size - 1
           remark.text.split('\n').each do |para|
             wrapped = wrap_rows([StyledSpan.new(para, Palette.text, @settings.font_size)], inner)
             wrapped.empty? ? (rows << [] of StyledSpan) : wrapped.each { |row| rows << row }
           end
-          ranges << CardRemark.new(remark.stable_id, first, rows.size - first, false)
+          ranges << CardRemark.new(remark.stable_id, first, rows.size - first, false, time_row)
         end
         note_card_remarks!(line_id, ranges)
         rows << [StyledSpan.new("+ add remark", Palette.link, @settings.font_size)]
@@ -468,6 +466,51 @@ module Burl
         h = ROW_HEIGHT - dy - (bottom ? 3 : 0)
         [StyledSpan.new("", Palette.embed_band, 0, x: 0, box: SpanBox.new(dy: dy, w: width, h: h)),
          StyledSpan.new("", Palette.link, 0, x: 0, box: SpanBox.new(dy: dy, w: EMBED_RULE_W, h: h))]
+      end
+
+      # A person: a device id (32 hex), or this device's own id. The second
+      # only matters where `BURL_DEVICE_ID` overrides it with a name -- the
+      # render harness's "burl-demo-fixture", a spec's "device-a" -- since
+      # a real device id is always 32 hex. Without it every remark the
+      # harness writes as this device would read as an agent's.
+      private def person?(author : String) : Bool
+        Burl::DeviceId.shaped?(author) || author == Burl::DeviceId.current
+      end
+
+      # A remark's meta rows: the time alone for a person, and for an agent
+      # its name before the time (Paul, 2026-11-16, REVIEW 1328 item 1, frames
+      # N1 and N2: "Name agents' remarks only; yours stay time-only"). That
+      # amends the 2026-10-06 "no author shown" for agents; a person's author
+      # is a 32-hex device id, which is not a name anybody reads, and
+      # `DeviceId.shaped?` is what tells the two apart. When name and time
+      # do not fit one row the name takes its own row above the time, and
+      # wraps if it must: nothing is cut off.
+      private def remark_meta_rows(remark : Burl::Annotations::Annotation) : Array(Array(StyledSpan))
+        time = remark_time_label(remark.at)
+        name = remark.author
+        # An empty author (only a foreign drain writes one) has no name to show.
+        if name.empty? || person?(name)
+          return [[StyledSpan.new(time, Palette.muted, EMBED_HEADER_SIZE)]]
+        end
+        # The hovered remark's "remove" is drawn on its last meta row and
+        # refuses to when that row's text crowds it (`#draw_remark_remove`).
+        # So name and time share a row only where they leave "remove" room;
+        # otherwise the time is a row of its own, which always has room.
+        room = {remark_editor_box_width - measure_text(REMARK_REMOVE, EMBED_HEADER_SIZE) - 2 * REMARK_REMOVE_PAD, 1}.max
+        one = wrap_rows([StyledSpan.new("#{name}  #{time}", Palette.muted, EMBED_HEADER_SIZE)], room)
+        return one if one.size == 1
+        name_rows(name, remark_editor_box_width) + [[StyledSpan.new(time, Palette.muted, EMBED_HEADER_SIZE)]]
+      end
+
+      # The name over as many rows as it needs. A word wider than the row
+      # (a long hostname is one) is not broken by `#wrap_rows`, which breaks
+      # only links, so such a name is cut by character, as a link is.
+      private def name_rows(name : String, room : Int32) : Array(Array(StyledSpan))
+        wide = name.split.any? { |word| measure_text(word, EMBED_HEADER_SIZE) > room }
+        return wrap_rows([StyledSpan.new(name, Palette.muted, EMBED_HEADER_SIZE)], room) unless wide
+        LinkBreak.rows(name, room) { |text| measure_text(text, EMBED_HEADER_SIZE) }.map do |from, count|
+          [StyledSpan.new(name[from, count], Palette.muted, EMBED_HEADER_SIZE)]
+        end
       end
 
       # "MM-DD HH:MM" in local time, as C2 draws it. An unparseable stamp
@@ -505,7 +548,7 @@ module Burl
             y = rows.y_of(v, @body_scroll.offset, body_text_top)
             in_hover = hovered && k >= hovered.first && k < hovered.first + hovered.rows
             draw_card_line(in_hover ? tinted_card_line(line) : line, y)
-            if (h = hovered) && k == h.first
+            if (h = hovered) && k == h.time_row
               draw_remark_remove(h, line_id, line.spans.last?.try(&.text) || "", left, width, y)
             end
             if undo = ranges.find { |c| c.undo && c.first == k }

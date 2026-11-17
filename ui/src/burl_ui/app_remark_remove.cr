@@ -42,7 +42,9 @@ module Burl
 
       # One remark's rows in an open card, by the card's row index: a live
       # remark's time row and text rows, or one undo row.
-      record CardRemark, remark_id : String, first : Int32, rows : Int32, undo : Bool
+      # `time_row` is the row "remove" is drawn on: the last of an agent's meta rows,
+      # which is short, where its name row may fill the card.
+      record CardRemark, remark_id : String, first : Int32, rows : Int32, undo : Bool, time_row : Int32
 
       # A remove or undo control as drawn last frame, for the press.
       enum RemarkActKind

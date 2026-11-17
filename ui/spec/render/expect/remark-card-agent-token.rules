@@ -1,0 +1,13 @@
+# Plan 185 SLICE CARDNAME (burl-support's break pass, F1): an agent name
+# that is ONE word wider than the card's 128 px, "lenovo-thinkpad-x1-
+# carbon-gen11-reviewer-2026". `wrap_rows` breaks only links, so the name
+# is cut at its hyphens (`LinkBreak.rows`) and every piece stays inside
+# the card: three name rows and the time, 23 rows against remark-card-
+# narrow's 20. The view follows the caret, so the card's top moves up.
+mode EditBody
+remark_cards 1
+remark_card 0 3 23
+remarks_marked 1
+region body.remark_card 432 -124 128 506
+region body.remark_add 432 360 128 22
+region body.remark_mark 413 404 3 22
