@@ -88,7 +88,18 @@ module Burl
         their_ids = identities(names, their_table.header) || next
         mine_moved = moved?(mine_ids)
         theirs_moved = moved?(their_ids)
-        next unless mine_moved || theirs_moved
+        # A table no copy moved is laid out only when one copy added a
+        # column and a row needs its cells matched by name: one both
+        # copies changed, or one a copy added while the other inserted a
+        # column before the last (the row would land a cell short, under
+        # the wrong name). Every other row stays as the line merge writes it.
+        unless mine_moved || theirs_moved
+          next unless added?(mine_ids) || added?(their_ids)
+          next unless collided_row?(base_table, base, mine, theirs) ||
+                      ((inserted_before_last?(mine_ids) || inserted_before_last?(their_ids)) &&
+                      row_added?(base, mine_table, mine, their_table, theirs))
+        end
+        next if rival_renames?(names, {mine_ids, mine_table.header}, {their_ids, their_table.header})
         order = theirs_moved && !mine_moved ? their_ids : mine_ids
         columns = columns(names, order, {mine_ids, mine_table.header}, {their_ids, their_table.header}) || next
         sides = {
@@ -133,6 +144,49 @@ module Burl
       known(ids) != known(ids).sort
     end
 
+    # A column this copy added: a name base does not have, so no row of
+    # the other copy has a cell for it (plan 1009, TABLE-HEADER).
+    private def self.added?(ids : Array(Id)) : Bool
+      ids.any?(String)
+    end
+
+    # A column this copy added with a base column to its right.
+    private def self.inserted_before_last?(ids : Array(Id)) : Bool
+      ids.each_with_index.any? { |id, k| id.is_a?(String) && !known(ids[(k + 1)..]).empty? }
+    end
+
+    # Some copy holds a row of the table that base does not.
+    private def self.row_added?(base : Array(Line), mine_table : BurlMd::Table, mine : Array(Line),
+                                their_table : BurlMd::Table, theirs : Array(Line)) : Bool
+      held = base.to_set(&.[0])
+      mine_table.rows.any? { |row| !held.includes?(mine[row.line][0]) } ||
+        their_table.rows.any? { |row| !held.includes?(theirs[row.line][0]) }
+    end
+
+    # Some row of the table that base holds was changed on both copies, to
+    # different texts: the row `TableCells` would otherwise read by
+    # position, with a cell count that differs between the copies.
+    private def self.collided_row?(base_table : BurlMd::Table,
+                                   base : Array(Line), mine : Array(Line), theirs : Array(Line)) : Bool
+      texts = [base, mine, theirs].map { |lines| lines.to_h { |(sid, text, _)| {sid, text} } }
+      base_table.rows.any? do |row|
+        sid = base[row.line][0]
+        b, m, t = texts[0][sid]?, texts[1][sid]?, texts[2][sid]?
+        !!(b && m && t && m != b && t != b && m != t)
+      end
+    end
+
+    # Both copies gave one base column a name each, and the names differ:
+    # which is right is not for the import to say, so the table is left
+    # to the line merge. `#columns` takes one copy's rename only, which
+    # was enough while a copy had to move to be laid out.
+    private def self.rival_renames?(names : Array(String), *sides : {Array(Id), Array(String)}) : Bool
+      renamed = sides.map do |(ids, header)|
+        ids.each_with_index.compact_map { |id, k| id.is_a?(Int32) && header[k] != names[id] ? {id, header[k]} : nil }.to_a
+      end
+      renamed[0].any? { |(id, name)| renamed[1].any? { |(other, other_name)| other == id && other_name != name } }
+    end
+
     # The table's columns after the merge, each with its header name:
     # base's in *order*'s sequence, named as the copy that renamed one
     # names it, then each copy's new columns where that copy put them.
@@ -141,8 +195,8 @@ module Burl
     private def self.columns(names : Array(String), order : Array(Id),
                              *sides : {Array(Id), Array(String)}) : Array({Id, String})?
       result = known(order).map do |i|
-        # Only a copy that moved nothing renames in place, and nothing is
-        # laid out unless a copy moved, so at most one copy renamed it.
+        # Both copies renaming one column differently is refused in
+        # `.plan` (`#rival_renames?`), so at most one name differs.
         renamed = sides.map { |(ids, header)| header[ids.index!(i)] }.find { |name| name != names[i] }
         {i.as(Id), renamed || names[i]}
       end

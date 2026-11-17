@@ -657,6 +657,99 @@ describe "a table's columns moved on one copy (plan 1009, TABLE-REMAP)" do
     end
   end
 
+  it "puts a row the other copy added under its names when a column was inserted before the last (TABLE-HEADER, burl-support's F1)" do
+    trm_fork do |home, cp|
+      trm_copy(cp) do |c, b|
+        table = trm_table(c)
+        lines = b.of(trm_note(c).id)
+        (table.line..table.last_line).each do |i|
+          cells = lines[i].text.strip.strip('|').split('|').map(&.strip)
+          cells.insert(2, i == table.line ? "Notes" : (i == table.line + 1 ? "---" : ""))
+          b.set_text(lines[i].stable_id, "| " + cells.join(" | ") + " |")
+        end
+      end
+      trm_add(home, Burl::Blocks.new(home.db), ["boards", "open", "lane-brd", "2026-11-21"])
+      home.save
+
+      home.import_from!(cp).conflict_count.should eq(0)
+      trm_lines(home)[0].should eq("| Version | Status | Notes | Owner | Due |")
+      trm_says(home)["boards"].should eq({"Version" => "boards", "Status" => "open", "Notes" => "", "Owner" => "lane-brd", "Due" => "2026-11-21"})
+      trm_coherent(home)
+    end
+  end
+
+  it "puts a row the copy added under its names when home inserted a column before the last (TABLE-HEADER, burl-support's F1)" do
+    trm_fork do |home, cp|
+      trm_copy(cp) { |c, b| trm_add(c, b, ["boards", "open", "lane-brd", "2026-11-21"]) }
+      home_blocks = Burl::Blocks.new(home.db)
+      table = trm_table(home)
+      lines = home_blocks.of(trm_note(home).id)
+      (table.line..table.last_line).each do |i|
+        cells = lines[i].text.strip.strip('|').split('|').map(&.strip)
+        cells.insert(2, i == table.line ? "Notes" : (i == table.line + 1 ? "---" : ""))
+        home_blocks.set_text(lines[i].stable_id, "| " + cells.join(" | ") + " |")
+      end
+      home.save
+
+      home.import_from!(cp).conflict_count.should eq(0)
+      trm_says(home)["boards"].should eq({"Version" => "boards", "Status" => "open", "Notes" => "", "Owner" => "lane-brd", "Due" => "2026-11-21"})
+      trm_coherent(home)
+    end
+  end
+
+  # A name that repeats cannot say which cell goes where. Laid out by
+  # name anyway, `| a1 | a2 | b |` would write a1 under both `A`
+  # columns on every side, the merge would agree with itself, and a2
+  # would be gone without a question (burl-support's shape).
+  it "leaves a table with a repeated header name to the line merge, so no cell is lost (TABLE-HEADER)" do
+    body = <<-MD
+      Pairs
+
+      | A | A | B |
+      | --- | --- | --- |
+      | a1 | a2 | b |
+
+      After the table.
+      MD
+    trm_fork(body) do |home, cp|
+      trm_copy(cp) do |c, b|
+        trm_add_column(c, b, "C")
+        row = b.of(trm_note(c).id)[4]
+        b.set_text(row.stable_id, "| a1 | a2 | b3 |  |")
+      end
+      row = Burl::Blocks.new(home.db).of(trm_note(home).id)[4]
+      Burl::Blocks.new(home.db).set_text(row.stable_id, "| a1 | a2 | b2 |")
+      home.save
+
+      # A pin of the outcome, not of one guard: base's own repeated name
+      # is turned away before any layout, by `.plan`, and again by
+      # `.identities`, which finds base's second `A` missing from the
+      # copy. The guards that matter are the next example's.
+      home.import_from!(cp).conflict_count.should eq(1)
+      trm_note(home).body.should contain("| a1 | a2 | b2 |")
+      trm_coherent(home)
+    end
+  end
+
+  # `identities` reads a column by the first base column of its name, so
+  # a copy's column named like an existing one would be taken for that
+  # column twice, and the table laid out with one cell written into two
+  # columns. Left to the line merge, the row asks whole.
+  it "leaves a table to the line merge when a copy adds a column named like an existing one (TABLE-HEADER)" do
+    trm_fork do |home, cp|
+      trm_copy(cp) do |c, b|
+        trm_add_column(c, b, "Status")
+        trm_set(c, b, 0, "Owner", "lane-tbl")
+      end
+      trm_set(home, Burl::Blocks.new(home.db), 0, "Owner", "Paul")
+      home.save
+
+      home.import_from!(cp).conflict_count.should eq(1)
+      trm_lines(home)[2].should eq("| v1.69.0 | open | Paul | 2026-11-07 |")
+      trm_coherent(home)
+    end
+  end
+
   it "asks about a row home split out of the table rather than laying it out (burl-support's Q3)" do
     trm_fork do |home, cp|
       trm_copy(cp) { |c, b| trm_swap(c, b, 2, 3) }

@@ -1,0 +1,18 @@
+# Plan 1009, TABLE-HEADER (follow-up to TABLE-RESOLVE, frame R2): the copy
+# added a Notes column and changed Owner; home changed Owner and Due.
+# The columns differ, but only by an added column, so the import matches
+# each row's cells by header name and asks about the one cell both
+# copies changed, Owner, not the whole row (compare
+# table-resolve-columns-differ, where a column was removed and the row
+# is asked about whole). No R4 line: the row did line up by name.
+mode Conflicts
+conflicts_queued 1
+conflict_index 0
+conflict_note Releases
+conflict_scalar false
+conflict_subject Releases - one table cell: row v1.69.0, Owner
+conflict_base burl-fb
+conflict_mine Paul
+conflict_theirs lane-tbl
+conflict_cell_note The rest of the row is already merged: Notes from the copy, Due from here. Choosing changes Owner only.
+conflict_columns_differ
