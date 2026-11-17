@@ -197,6 +197,30 @@ describe "quitting a notebook a newer burl wrote, with text typed (BUG NEWERQUIT
     end
   end
 
+  # plan 285, NEWERQUITLOSS third keep: a rename stays open once kept, so
+  # each later keep reads it again. A text kept under a marked label
+  # ("(kept again)") must still be known as kept, or the next keep writes
+  # it a third time under "(kept again) (kept again)".
+  it "writes a text once however many more keeps find it unchanged" do
+    nq_newer_db do |db, _path|
+      nq_app(db) do |app, recovered|
+        nq_select(app, db, "Alpha")
+        app.spec_step("rename,type:first")
+        app.spec_step("keep-open-edits")
+        app.spec_step("type:second")
+        app.spec_step("keep-open-edits")
+        app.spec_step("keep-open-edits")
+        app.shutdown!
+
+        files = nq_files(recovered)
+        files.size.should eq(1)
+        text = File.read(files.first)
+        text.scan("firstsecond").size.should eq(1)
+        text.should_not contain("(kept again) (kept again)")
+      end
+    end
+  end
+
   # burl-support's F2: the file is replaced whole, never truncated in place.
   it "writes into an existing recovered file through a temp file" do
     with_test_dir do |dir|
@@ -216,6 +240,26 @@ describe "quitting a notebook a newer burl wrote, with text typed (BUG NEWERQUIT
       File.exists?("#{blocked}.tmp").should be_false
     ensure
       ENV.delete(Burl::UI::Recovered::DIR_ENV)
+    end
+  end
+
+  # plan 285, NEWERQUITLOSS (burl-support on lane-uibugs): the keep dropped
+  # the text from the window before the write was known to have worked.
+  # A recovered folder that cannot be made stands for a full disk.
+  it "leaves the typed text in the window when the keep's write fails" do
+    nq_newer_db do |db, _path|
+      nq_app(db) do |app, recovered|
+        blocker = File.join(File.dirname(recovered), "a-file")
+        File.write(blocker, "not a folder")
+        ENV[Burl::UI::Recovered::DIR_ENV] = File.join(blocker, "recovered")
+        nq_select(app, db, "Alpha")
+        app.spec_step("edit-body,type:typed while the disk is full")
+        app.body_editor.text.should contain("typed while the disk is full")
+        app.spec_step("keep-open-edits")
+        File.exists?(File.join(blocker, "recovered")).should be_false # the fixture fired: the write failed
+        app.body_editor.text.should contain("typed while the disk is full")
+        app.recovered_path.should be_nil
+      end
     end
   end
 

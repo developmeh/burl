@@ -41,6 +41,36 @@ describe LeakGuard do
     end
   end
 
+  # plan 285, LEAKGUARD baseline: a second descriptor on a path the suite
+  # started with is a leak, and is named.
+  it "names a second descriptor on a path that was already open" do
+    with_test_dir do |dir|
+      path = File.join(dir, "held.burl")
+      File.write(path, "")
+      File.open(path) do
+        before = LeakGuard.open_fds
+        File.open(path) do
+          LeakGuard.new_notebooks(before, LeakGuard.open_fds).should eq([path])
+        end
+      end
+    end
+  end
+
+  it "does not name a descriptor that was open before, nor one that gained a header since" do
+    with_test_dir do |dir|
+      path = File.join(dir, "held.txt")
+      File.write(path, "plain")
+      File.open(path) do
+        before = LeakGuard.open_fds
+        before.select { |d| d.target == path }.map(&.notebook).should eq([false]) # the fixture fired
+        LeakGuard.new_notebooks(before, LeakGuard.open_fds).should be_empty
+        File.write(path, LeakGuard::SQLITE_MAGIC)
+        LeakGuard.open_fds.select { |d| d.target == path }.map(&.notebook).should eq([true]) # and it is one now
+        LeakGuard.new_notebooks(before, LeakGuard.open_fds).should be_empty
+      end
+    end
+  end
+
   # The probe for the guard itself: with BURL_UI_SPEC_LEAK_PROBE set, this
   # leaves a notebook open at a path with no ".burl", and the suite must
   # end red under "the ui suite leaves nothing open or behind". Unset, it
