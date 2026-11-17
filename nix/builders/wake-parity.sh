@@ -45,6 +45,13 @@ n=\$(grep -c '^ask' "$H/calls")
 s=\$(cat "$H/desk" 2>/dev/null)
 case \$s in asleep-then-free) [ "\$n" -gt 2 ] && echo free ;; asleep-then-busy) [ "\$n" -gt 2 ] && echo "busy session 3" ;; asleep) ;; hang) sleep 30 ;; *) echo "\$s" ;; esac
 A
+# The watcher's renewing ask (DESKSLEEP), answered as ask is and logged as
+# `hold`. Stubbed like the rest: the live wrapper's default is a real ssh.
+sed 's/^echo ask >>/echo hold >>/' "$H/bin/ask" >"$H/bin/hold"
+# Nothing may reach a real host: an ssh that is not stubbed (a default the
+# harness forgot, as `hold` was) is logged here and fails, and the run
+# fails at the end if anything called it.
+printf '#!%s\necho "ssh $*" >>"%s/ssh.calls"\nexit 255\n' "$B" "$H" >"$H/bin/ssh"
 printf '#!%s\necho path >>"%s/calls"\necho "Trusted: 1"\n' "$B" "$H" >"$H/bin/path"
 printf '#!%s\necho wol >>"%s/calls"\n' "$B" "$H" >"$H/bin/wol"
 printf '#!%s\necho answers >>"%s/calls"\n[ -e "%s/aws-hang" ] && sleep 30\n[ -e "%s/aws-up" ]\n' "$B" "$H" "$H" "$H" >"$H/bin/boxanswers"
@@ -56,7 +63,7 @@ chmod +x "$H/bin/"*
 P="$H/bin:$(dirname "$(command -v flock)"):$(dirname "$(command -v seq)"):$(dirname "$(command -v sed)"):$(dirname "$(command -v grep)"):$(dirname "$(command -v timeout)")"
 wenv() {
   env -i PATH="$P" HOME="$H" BURL_BUILD_KIND=boxcheck BURL_SLOT_DIR="$H/slots" BURL_DESK_KEY="$H/key" \
-    BURL_DESK_ASK="$H/bin/ask" BURL_DESK_PATH="$H/bin/path" BURL_DESK_WOL="${WOLCMD-$H/bin/wol}" BURL_BOX_ANSWERS="$H/bin/boxanswers" BURL_BOX_UP="$H/bin/boxup" \
+    BURL_DESK_ASK="$H/bin/ask" BURL_DESK_HOLD="$H/bin/hold" BURL_DESK_PATH="$H/bin/path" BURL_DESK_WOL="${WOLCMD-$H/bin/wol}" BURL_BOX_ANSWERS="$H/bin/boxanswers" BURL_BOX_UP="$H/bin/boxup" \
     BURL_DESK_WAKE_TIMEOUT="${WAKE:-30}" BURL_DESK_POLL=1 BURL_DESK_ASK_TIMEOUT="${ASKT:-10}" \
     BURL_BUILDERS="$CFG" BOXUP_FAILS="${BOXUP_FAILS:-}" BOXUP_SLEEP="${BOXUP_SLEEP:-0}" "$@"
 }
@@ -206,5 +213,8 @@ DESK=free UP=1 HANG=1 spill "desktop route, AWS wedged" 5 "aws did not answer wi
 UP=1 DESK="busy session 3" spill "aws route: the desktop is the one probed" 5 "desktop answers within its 10-s bound; nix may build some of this run there"
 UP= HANG=
 
+if [ -s "$H/ssh.calls" ]; then
+  echo "FAIL: a real ssh was reached (an unstubbed default): $(head -3 "$H/ssh.calls" | tr '\n' ';')"; failed=1
+fi
 echo "$cases case(s)"
 exit $failed

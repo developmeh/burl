@@ -29,6 +29,9 @@ type Config struct {
 // Builder is one [[builder]] entry.
 type Builder struct {
 	Name string `toml:"name"`
+	// Label is how the wrapper's messages name the builder ("the
+	// desktop"); empty, they use Name.
+	Label string `toml:"label"`
 	// Kind is "remote" (a nix remote builder reached over ssh-ng) or
 	// "local" (this machine, with its own slot and check pools).
 	Kind string `toml:"kind"`
@@ -61,7 +64,13 @@ type Builder struct {
 	Gate string `toml:"gate"`
 	// Ask is the command whose first line of output is the gate's
 	// answer: "free", or "busy <reason>".
-	Ask        []string `toml:"ask"`
+	Ask []string `toml:"ask"`
+	// Hold is the gate's renewing ask, which a run's watcher sends while
+	// the run holds one of the builder's locks: it answers as Ask does and,
+	// on "free", renews the builder's lease, which keeps it from sleeping
+	// (plan 281, DESKSLEEP). Empty, the watcher sends Ask and renews
+	// nothing.
+	Hold       []string `toml:"hold"`
 	AskTimeout int      `toml:"ask_timeout"`
 	// Path is the command that proves the build path itself works: an
 	// ssh-ng store connection through the system ssh config, the one

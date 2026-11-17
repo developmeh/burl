@@ -17,6 +17,11 @@
 //	    wait for an answer, or the aws wake_command under the shared boxup
 //	    lock. Exits 0 when it answers, 2 when it does not. Nothing calls
 //	    it until the cutover (S4); the wrapper keeps its own wake.
+//	burl-route run <cmd...>
+//	    Does what ~/.claude/burl-buildslot.sh does, rule for rule (S4a):
+//	    takes the locks, decides the route, wakes what must be woken, runs
+//	    the command and passes its exit status through. The kind is
+//	    BURL_BUILD_KIND. The wrapper becomes `exec burl-route run "$@"`.
 //	burl-route machines
 //	    The /etc/nix/machines text for the remote builders, to paste.
 //	burl-route validate
@@ -28,7 +33,7 @@
 // run reads the same under either tool until the cutover (slice S4):
 // BURL_SLOT_DIR, BURL_BUILD_SLOTS, BURL_CHECK_SLOTS, BURL_BOX_CHECK_SLOTS,
 // BURL_DESK_CHECK_SLOTS, BURL_DESK_KEY, BURL_DESK_ASK, BURL_DESK_PATH,
-// BURL_BOX_ANSWERS, BURL_DESK_ASK_TIMEOUT, BURL_DESK_WAKE_TIMEOUT,
+// BURL_DESK_HOLD, BURL_BOX_ANSWERS, BURL_DESK_ASK_TIMEOUT, BURL_DESK_WAKE_TIMEOUT,
 // BURL_DESK_NOANSWER_TTL, BURL_DESK_POLL, BURL_DESK_WOL (a command run in
 // place of the native Wake-on-LAN packet) and BURL_BOX_UP (the aws
 // wake_command). The DESK names apply to the
@@ -37,19 +42,23 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"burl/builders/internal/config"
 	"burl/builders/internal/route"
+	"burl/builders/internal/run"
 	"burl/builders/internal/wake"
 )
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: burl-route plan <BURL_BUILD_KIND> <cmd...> | burl-route wake <builder> | burl-route machines | burl-route validate")
+	fmt.Fprintln(os.Stderr, "usage: burl-route plan <BURL_BUILD_KIND> <cmd...> | burl-route run <cmd...> | burl-route wake <builder> | burl-route machines | burl-route validate")
 	os.Exit(64)
 }
 
@@ -82,6 +91,15 @@ func main() {
 			fmt.Println(l)
 		}
 		os.Exit(p.Exit)
+	case "run":
+		if len(os.Args) < 3 {
+			usage()
+		}
+		if err := applyEnv(cfg); err != nil {
+			fmt.Fprintf(os.Stderr, "burl-route: %v\n", err)
+			os.Exit(78)
+		}
+		os.Exit(runOne(cfg, os.Args[2:]))
 	case "wake":
 		if len(os.Args) != 3 {
 			usage()
@@ -124,6 +142,81 @@ func wakeOne(cfg *config.Config, name string) int {
 		w.Send = func(string, string) error { return wake.RunBounded(strings.Fields(v), b.WakeTimeout) }
 	}
 	return w.Wake()
+}
+
+// runOne is `burl-route run` against the real world.
+func runOne(cfg *config.Config, argv []string) int {
+	pwd, _ := os.Getwd()
+	boxRepo := os.Getenv("BURL_BOX_REPO")
+	if boxRepo == "" {
+		boxRepo = "/home/paulscoder/repos/burl"
+	}
+	live := route.Live{}
+	w := &run.World{
+		Cfg: cfg, Kind: os.Getenv("BURL_BUILD_KIND"), Argv: argv,
+		Needs:  strings.FieldsFunc(os.Getenv("BURL_NEEDS"), func(r rune) bool { return r == ',' || r == ' ' }),
+		Probes: live,
+		// Bounded, unlike the wrapper's box_answers (ROUTEPIN).
+		Answers: func(b config.Builder) bool { return wake.RunQuiet(b.Answers, b.AskTimeout) == nil },
+		Hold: func(b config.Builder) string {
+			if len(b.Hold) == 0 {
+				return live.Ask(b)
+			}
+			h := b
+			h.Ask = b.Hold
+			return live.Ask(h)
+		},
+		WOL: func(b config.Builder) error {
+			// The wrapper's BURL_DESK_WOL: a command in place of the packet.
+			if v := os.Getenv("BURL_DESK_WOL"); v != "" {
+				return wake.RunBounded(strings.Fields(v), b.WakeTimeout)
+			}
+			return wake.SendWOL(b.WOLMAC, b.WOLAddress)
+		},
+		WakeCommand: func(b config.Builder, lock *os.File) error {
+			return wake.RunBoundedKeep(b.WakeCommand, b.WakeTimeout, []*os.File{lock})
+		},
+		Exec:    execute,
+		Environ: os.Environ(),
+		Stderr:  os.Stderr,
+		Now:     time.Now,
+		Sleep:   time.Sleep,
+		Pid:     os.Getpid(),
+		Start:   run.StartOf("/proc", os.Getpid()),
+		Pwd:     pwd,
+		Proc:    "/proc",
+		BoxRepo: boxRepo,
+	}
+	return w.Run()
+}
+
+// execute runs the command in the foreground with the lock files open in
+// it, as the wrapper's held fds are: a run killed while its command goes
+// on leaves the lock held by the command, and the holder line says so.
+// The status is a shell's: the exit code, 128 plus a killing signal, 127
+// for a command not found and 126 for one that cannot run.
+func execute(argv, env []string, keep []*os.File) int {
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	cmd.Env = env
+	cmd.ExtraFiles = keep
+	err := cmd.Run()
+	var ee *exec.ExitError
+	switch {
+	case err == nil:
+		return 0
+	case errors.As(err, &ee):
+		if st, ok := ee.Sys().(syscall.WaitStatus); ok && st.Signaled() {
+			return 128 + int(st.Signal())
+		}
+		return ee.ExitCode()
+	case errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist):
+		fmt.Fprintf(os.Stderr, "burl-buildslot: %s: command not found\n", argv[0])
+		return 127
+	default:
+		fmt.Fprintf(os.Stderr, "burl-buildslot: %s: %v\n", argv[0], err)
+		return 126
+	}
 }
 
 // applyEnv lays the wrapper's variables over the file, then re-validates.
@@ -173,6 +266,7 @@ func applyEnv(cfg *config.Config) error {
 			desk.SSHKey = v
 		}
 		cmd("BURL_DESK_ASK", &desk.Ask)
+		cmd("BURL_DESK_HOLD", &desk.Hold)
 		cmd("BURL_DESK_PATH", &desk.Path)
 		for name, dst := range map[string]*int{"BURL_DESK_CHECK_SLOTS": &desk.Slots, "BURL_DESK_ASK_TIMEOUT": &desk.AskTimeout, "BURL_DESK_WAKE_TIMEOUT": &desk.WakeTimeout, "BURL_DESK_NOANSWER_TTL": &desk.NoAnswerTTL, "BURL_DESK_POLL": &desk.WatchPoll} {
 			if err := num(name, dst); err != nil {

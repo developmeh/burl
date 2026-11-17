@@ -92,3 +92,29 @@ boxuplock	internal/wake/wake.go	s/; err == nil \{/; err == nil || true {/	parity
 boxupask	internal/wake/wake.go	s/if !w\.Answers\(b\) \{/if true {/	parity
 packet	internal/wake/wake.go	s/for range 16/for range 15/	parity
 wakepgid	internal/wake/wake.go	s/syscall\.Kill\(-cmd\.Process\.Pid/syscall.Kill(cmd.Process.Pid/
+runtrylock	internal/run/run.go	s/LOCK_NB\) != nil \{/LOCK_NB) != nil \&\& false {/	parity
+runclaim	internal/run/run.go	s/_ = l\.f\.Truncate\(0\)/_ = l.f.Sync()/	parity
+runholdergone	internal/run/run.go	s/err != nil \{/err != nil \&\& false {/
+runholderreused	internal/run/run.go	s/StartOf\(w\.Proc, n\) != want/StartOf(w.Proc, n) == want/
+runreverse	internal/run/run.go	s/l\.Slots - i/i + 1/	parity
+runtrynowait	internal/run/run.go	s/if held == nil \{/if held == nil \&\& false {/	parity
+runboxdown	internal/run/run.go	s/!w\.wakeBox\(\*waiter\)/false/	parity
+runfailfast	internal/run/run.go	s/dead != nil \{/dead != nil \&\& false {/
+runfailfastwhich	internal/run/run.go	s/if r\.TimedOut \{/if !r.OK {/
+runcheckjobs	internal/run/run.go	s/"BURL_CHECK_JOBS", "0"/"BURL_CHECK_JOBS", "4"/	parity
+runmaxjobs	internal/run/run.go	s/"max-jobs = 0"/"max-jobs = 1"/	parity
+runwatch	internal/run/run.go	s/routed\.Gate == "login"/routed.Gate != "login"/	parity
+runnokey	internal/run/run.go	s/!w\.Probes\.Readable\(b\.SSHKey\)/false/	parity
+runnoanswer	internal/run/run.go	s/age < int64/age > int64/	parity
+runwolwait	internal/run/run.go	s/for answer == "" \&\& w\.Now/for false \&\& w.Now/	parity
+runmiss	internal/run/run.go	s/_ = os\.Chtimes\(noanswer, now, now\)/_ = now/	parity
+runclearmiss	internal/run/run.go	s/if answer == "free" \|\| strings\.HasPrefix\(answer, "busy"\) \{/if answer == "free" {/	parity
+runlogin	internal/run/run.go	s/case answer == "free":/case answer != "":/	parity
+runpath	internal/run/run.go	s/if ok, why := w\.Probes\.Path\(b\); !ok \{/if _, why := w.Probes.Path(b); false {/	parity
+runboxuplock	internal/run/run.go	s/; err == nil \{/; err == nil || true {/
+runboxupask	internal/run/run.go	s/if !w\.Answers\(b\) \{/if true {/
+runwatchwake	internal/run/run.go	s/if a != "free" \&\& !woke/if a == "" \&\& !woke/	parity
+runwoke	internal/run/run.go	s/woke = true/woke = false/	parity
+runrelease	internal/run/run.go	s/held\.f\.Close\(\)/_ = 0/
+runlaststart	internal/run/run.go	s/strings\.LastIndex\(line/strings.Index(line/
+runwakekeep	internal/run/run.go	s/w\.WakeCommand\(b, f\)/w.WakeCommand(b, nil)/

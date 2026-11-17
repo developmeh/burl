@@ -6,7 +6,9 @@
 #               ~/.claude/burl-buildslot.sh would do and why, and does none
 #               of it. `burl-route machines` prints /etc/nix/machines.
 #               Slice S3 adds `burl-route wake <builder>`, run by hand
-#               only until the cutover, and plan's spill: probe.
+#               only until the cutover, and plan's spill: probe. Slice
+#               S4a adds `burl-route run <cmd...>`, which does what the
+#               wrapper does, so the wrapper can become a two-line shim.
 #   burl-boxd   the box side (slice S2): the gate a builder's ssh key is
 #               forced through, its ask, and its stat, ported from
 #               nix/deskbox/deskbox.sh and nix/buildbox/stat.sh. Slice S3
@@ -21,8 +23,10 @@
 #   burl-route          the build of both programs, whose check phase runs
 #                       `go test`.
 #   burl-route-parity   parity.sh: every routing and refusal case run
-#                       against the bash wrapper and against burl-route,
-#                       which must agree. The wrapper is the snapshot in
+#                       against the bash wrapper, against burl-route plan
+#                       and against burl-route run, which must agree (run
+#                       on its calls, its stderr and what the command saw
+#                       too), plus run's ROUTEPIN fail-fast cases. The wrapper is the snapshot in
 #                       testdata/, since a build cannot read ~/.claude;
 #                       run parity.sh by hand against the live one too.
 #   burl-route-wake-parity
@@ -134,7 +138,8 @@
             rc=''${PIPESTATUS[0]}
             [ "$rc" = 0 ] || exit "$rc"
             # The harness ran its cases: an empty run must not pass.
-            [ "$(grep -c '^ok: ' $TMPDIR/parity.log)" -ge 40 ] || { echo "too few cases ran"; exit 1; }
+            [ "$(grep -c '^ok: ' $TMPDIR/parity.log)" -ge 47 ] || { echo "too few cases ran"; exit 1; }
+            [ "$(grep -c '^ok: failfast: ' $TMPDIR/parity.log)" -ge 4 ] || { echo "the fail-fast cases did not all run"; exit 1; }
             cp $TMPDIR/parity.log $out
           '';
 

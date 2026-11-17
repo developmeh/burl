@@ -1,0 +1,602 @@
+// Package run is `burl-route run`: it does what ~/.claude/burl-buildslot.sh
+// does, rule for rule, so that the wrapper can become a two-line shim
+// (plan 1352, slice S4a). It takes the locks, decides the route, wakes
+// what must be woken, runs the command, watches a gated builder while the
+// command runs, and passes the command's exit status through.
+//
+// Its messages are the wrapper's, word for word and with the wrapper's
+// prefix, and so are its lock files and the holder lines in them, which
+// the burl mod's fleet board parses (claude-mod/hooks/slots.ts). The
+// parity harness runs both against one stubbed world and compares them.
+//
+// Two things differ from the wrapper, on purpose (ROUTEPIN, as Paul ruled:
+// "Only fail fast on a dead builder; keep the spill-over between
+// machines"):
+//   - A gateless builder's answers check is cut off at its ask_timeout.
+//     The wrapper's has no bound, so a box that accepts a connection and
+//     then says nothing (wedged) hangs it. A booting box that takes longer
+//     than the bound costs one extra wake_command, which finds it starting.
+//   - Before the command runs, every other remote builder nix may spill
+//     the run onto is probed, each at its ask_timeout. One that is still
+//     silent at its bound refuses the run with exit 2, naming it, rather
+//     than leaving nix to hang on it. One that fails at once (stopped, or
+//     refusing) is no risk: nix gets an error from it, not a hang.
+package run
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"burl/builders/internal/config"
+	"burl/builders/internal/route"
+)
+
+// World is everything a run touches, each replaceable for a test.
+type World struct {
+	Cfg  *config.Config
+	Kind string   // BURL_BUILD_KIND; "" is "build"
+	Argv []string // the command
+	// Needs is the routing features a builder must carry (BURL_NEEDS).
+	Needs []string
+
+	// Probes answers Readable, Ask, Path and Spill, as burl-route plan's do.
+	Probes route.Probes
+	// Answers is a gateless builder's answers check, bounded.
+	Answers func(config.Builder) bool
+	// Hold is a gated builder's renewing ask (its hold command, or its ask
+	// when it has none): the first line of output, or "".
+	Hold func(config.Builder) string
+	// WOL sends a builder its Wake-on-LAN packet.
+	WOL func(config.Builder) error
+	// WakeCommand runs a builder's wake_command, its output on stderr, with
+	// the boxup lock's file open in it.
+	WakeCommand func(b config.Builder, lock *os.File) error
+	// Exec runs the command with this environment, the lock files open in
+	// it, and returns its exit status as a shell would report it.
+	Exec func(argv, env []string, keep []*os.File) int
+
+	Environ []string
+	Stderr  io.Writer
+	Now     func() time.Time
+	Sleep   func(time.Duration)
+	// Pid, Start and Pwd go into the holder lines: the wrapper's $$, its
+	// start time (field 22 of /proc/<pid>/stat) and its working directory.
+	Pid   int
+	Start string
+	Pwd   string
+	// Proc is /proc, read for a holder's liveness.
+	Proc string
+	// BoxRepo is where the AWS box's wake runs from, as the wrapper says
+	// in its message (BURL_BOX_REPO).
+	BoxRepo string
+}
+
+func (w *World) say(format string, a ...any) {
+	fmt.Fprintf(w.Stderr, "burl-buildslot: "+format+"\n", a...)
+}
+
+func (w *World) slot(name string) string { return filepath.Join(w.Cfg.SlotDir, name) }
+
+// Run is one run. Its return is the process's exit status.
+func (w *World) Run() int {
+	if err := os.MkdirAll(w.Cfg.SlotDir, 0o755); err != nil {
+		w.say("%v", err)
+		return 2
+	}
+	kind := w.Kind
+	if kind == "" {
+		kind = "build"
+	}
+	if kind == "boxcheck" || kind == "boxbuild" {
+		return w.remote(kind)
+	}
+	return w.local(kind)
+}
+
+// lock is one held lock file.
+type lock struct {
+	f    *os.File
+	path string
+}
+
+// try takes a lock without waiting, opening the file for appending: a
+// waiter must never truncate the holder's line (#488).
+func try(path string) *lock {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
+	if err != nil {
+		return nil
+	}
+	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil { // rule:runtrylock
+		f.Close()
+		return nil
+	}
+	return &lock{f, path}
+}
+
+// claim truncates a won lock's file, only now that it is won, and writes
+// this run's holder line into it.
+func (w *World) claim(l *lock, line string) {
+	_ = l.f.Truncate(0) // rule:runclaim
+	fmt.Fprintf(l.f, "%s start=%s\n", line, w.Start)
+}
+
+// clear empties a lock file as the run lets it go.
+func clear(l *lock) { _ = l.f.Truncate(0) }
+
+func (w *World) date() string { return w.Now().Format("2006-01-02T15:04:05-07:00") }
+
+// StartOf is field 22 of /proc/<pid>/stat, a process's start time, or ""
+// when the process is gone. Fields are counted after the last ")", since
+// the command name may hold spaces.
+func StartOf(proc string, pid int) string {
+	raw, err := os.ReadFile(filepath.Join(proc, strconv.Itoa(pid), "stat"))
+	if err != nil {
+		return ""
+	}
+	s := string(raw)
+	i := strings.LastIndex(s, ") ")
+	if i < 0 {
+		return ""
+	}
+	f := strings.Fields(s[i+2:])
+	if len(f) < 20 {
+		return ""
+	}
+	return f[19]
+}
+
+// holderOf is who holds a lock, as the holder recorded it, checked against
+// /proc: a line naming a gone pid says a child still holds the fd, and one
+// whose pid now names another process says its holder is gone.
+func (w *World) holderOf(path string) string {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	line := strings.TrimRight(string(raw), "\n")
+	if line == "" {
+		return ""
+	}
+	pid := strings.TrimPrefix(line, "check ")
+	pid, _, _ = strings.Cut(pid, " ")
+	want := ""
+	// The last " start=", as the wrapper's ${line##* start=} and slots.ts
+	// read it: the command before it may hold one too (burl-support, F2).
+	if i := strings.LastIndex(line, " start="); i >= 0 { // rule:runlaststart
+		want, _, _ = strings.Cut(line[i+len(" start="):], " ")
+	}
+	n, err := strconv.Atoi(pid)
+	if err != nil || pid == "" || strings.ContainsAny(pid, "+-") {
+		return line
+	}
+	if _, err := os.Stat(filepath.Join(w.Proc, pid)); err != nil { // rule:runholdergone
+		return line + " (pid gone; a child still holds the fd)"
+	}
+	if want != "" && StartOf(w.Proc, n) != want { // rule:runholderreused
+		return line + " (pid reused; holder gone)"
+	}
+	return line
+}
+
+func (w *World) holderOrUnknown(path string) string {
+	if f, err := os.Open(path); err == nil {
+		f.Close()
+		return w.holderOf(path)
+	}
+	return "holder unknown"
+}
+
+// local is a plain build or a check: the check lock first for a check,
+// then a build slot, walked in reverse for a check.
+func (w *World) local(kind string) int {
+	l := w.Cfg.Local()
+	if l == nil {
+		w.say("no local builder is configured for a %s run", kind)
+		return 2
+	}
+	all := strings.Join(w.Argv, " ")
+	order := make([]int, l.Slots)
+	for i := range order {
+		order[i] = i + 1
+	}
+	var ck *lock
+	if kind == "check" {
+		announced := false
+		for ck == nil {
+			for c := 1; c <= l.CheckSlots && ck == nil; c++ {
+				ck = try(w.slot(route.LockName(l.CheckPool, c, true)))
+			}
+			if ck == nil {
+				if !announced {
+					announced = true
+					w.say("all %d check lock(s) busy, waiting. Holders:", l.CheckSlots)
+					for c := 1; c <= l.CheckSlots; c++ {
+						name := route.LockName(l.CheckPool, c, true)
+						fmt.Fprintf(w.Stderr, "  %s: %s\n", name, w.holderOrUnknown(w.slot(name)))
+					}
+				}
+				w.Sleep(10 * time.Second)
+			}
+		}
+		w.claim(ck, fmt.Sprintf("check %d in %s at %s: %s", w.Pid, w.Pwd, w.date(), all))
+		for i := range order {
+			order[i] = l.Slots - i // rule:runreverse
+		}
+	}
+	announced, waited := false, 0
+	for {
+		for _, i := range order {
+			name := route.LockName(l.Pool, i, false)
+			s := try(w.slot(name))
+			if s == nil {
+				continue
+			}
+			w.claim(s, fmt.Sprintf("%d %s in %s at %s: %s", w.Pid, kind, w.Pwd, w.date(), all))
+			if waited > 0 {
+				w.say("waited %ds for %s", waited, name)
+			}
+			keep := []*os.File{s.f}
+			if ck != nil {
+				keep = append(keep, ck.f)
+			}
+			rc := w.Exec(w.Argv, w.Environ, keep)
+			clear(s)
+			if ck != nil {
+				clear(ck)
+			}
+			return rc
+		}
+		if !announced {
+			announced = true
+			w.say("all %d slot(s) busy, waiting. Holders:", l.Slots)
+			for _, i := range order {
+				name := route.LockName(l.Pool, i, false)
+				fmt.Fprintf(w.Stderr, "  %s: %s\n", name, w.holderOf(w.slot(name)))
+			}
+		}
+		w.Sleep(10 * time.Second)
+		waited += 10
+	}
+}
+
+// remote is a boxcheck or a boxbuild: every derivation builds on a remote
+// builder, none here.
+func (w *World) remote(kind string) int {
+	argv := w.Argv
+	if kind == "boxbuild" {
+		shaped, why := route.Shape(argv)
+		if why != "" {
+			w.say("%s", why)
+			if strings.HasPrefix(why, "a boxbuild runs only") {
+				fmt.Fprintf(w.Stderr, "  Run it as a plain build instead: burl-buildslot.sh %s\n", strings.Join(argv, " "))
+			}
+			return 2
+		}
+		argv = shaped
+	}
+	all := strings.Join(argv, " ")
+
+	var tried []config.Builder
+	var waiter *config.Builder
+	for _, b := range w.Cfg.Remotes() {
+		if missing(b, w.Needs) {
+			continue
+		}
+		tried = append(tried, b)
+	}
+	if len(tried) == 0 {
+		w.say("no remote builder carries %s", strings.Join(w.Needs, ", "))
+		return 2
+	}
+	if last := tried[len(tried)-1]; last.Lock == "wait" {
+		waiter = &last
+		tried = tried[:len(tried)-1]
+	}
+
+	// The route, decided right before the lock it needs is taken (F1).
+	var held *lock
+	var routed *config.Builder
+	for i := range tried {
+		b := tried[i]
+		if !w.willTake(b, waiter) {
+			continue
+		}
+		for c := 1; c <= b.Slots && held == nil; c++ {
+			held = try(w.slot(route.LockName(b.Pool, c, false)))
+		}
+		if held == nil { // rule:runtrynowait
+			w.say("%s's %d lock(s) are busy; using %s", label(b), b.Slots, waiterLabel(waiter))
+			continue
+		}
+		w.say("building on %s (nobody is logged in there)", label(b))
+		routed = &b
+		break
+	}
+	if held == nil && waiter == nil {
+		w.say("no builder took the run, and none waits for a lock")
+		return 2
+	}
+	announced := false
+	for held == nil {
+		for c := 1; c <= waiter.Slots && held == nil; c++ {
+			held = try(w.slot(route.LockName(waiter.Pool, c, false)))
+		}
+		if held == nil {
+			if !announced {
+				announced = true
+				w.say("all %d box lock(s) busy (box checks and box builds share them), waiting. Holders:", waiter.Slots)
+				for c := 1; c <= waiter.Slots; c++ {
+					name := route.LockName(waiter.Pool, c, false)
+					fmt.Fprintf(w.Stderr, "  %s: %s\n", name, w.holderOrUnknown(w.slot(name)))
+				}
+			}
+			w.Sleep(10 * time.Second)
+		}
+	}
+	w.claim(held, fmt.Sprintf("check %d in %s at %s: %s", w.Pid, w.Pwd, w.date(), all))
+	if routed == nil && !w.Answers(*waiter) && !w.wakeBox(*waiter) { // rule:runboxdown
+		// The wrapper names its default answers command here even when
+		// BURL_BOX_ANSWERS replaces it; kept as it is, for parity.
+		w.say("the build box does not answer, and `just box up` did not bring it back (nix store ping --store ssh-ng://buildbox failed).")
+		if kind == "boxbuild" {
+			fmt.Fprintf(w.Stderr, "  Read its output above, or build here: burl-buildslot.sh %s\n", all)
+		} else {
+			fmt.Fprintf(w.Stderr, "  Read its output above, or run a local check: BURL_BUILD_KIND=check NIX_CONFIG='builders =' burl-buildslot.sh just check\n")
+		}
+		clear(held)
+		return 2
+	}
+	// ROUTEPIN's fail-fast: nix may hand this run's derivations to any
+	// builder in /etc/nix/machines, whatever the route says. One that is
+	// silent at its bound would hang the run, so it refuses the run here.
+	ownName := ""
+	if routed != nil {
+		ownName = routed.Name
+	} else {
+		ownName = waiter.Name
+	}
+	if dead := w.wedged(ownName); dead != nil { // rule:runfailfast
+		w.say("%s did not answer within %d s; nix would hand it some of this run's derivations and hang on them (ROUTEPIN). Refused rather than left to hang.", dead.Name, dead.AskTimeout)
+		fmt.Fprintf(w.Stderr, "  It may be wedged (a connection opens, then nothing). Try again once it answers, or build here: burl-buildslot.sh %s\n", strings.Join(w.Argv, " "))
+		clear(held)
+		return 2
+	}
+
+	env := setEnv(w.Environ, "BURL_CHECK_JOBS", "0") // rule:runcheckjobs
+	if kind == "boxbuild" {
+		nc := lookup(env, "NIX_CONFIG")
+		if nc != "" {
+			nc += "\n"
+		}
+		env = setEnv(env, "NIX_CONFIG", nc+"max-jobs = 0") // rule:runmaxjobs
+	}
+	stop := make(chan struct{})
+	if routed != nil && routed.Gate == "login" { // rule:runwatch
+		go w.watch(*routed, waiter, stop)
+	}
+	rc := w.Exec(argv, env, []*os.File{held.f})
+	// The lock goes as soon as the command ends, never after the watcher:
+	// a wake in flight there can take wake_timeout, and the next run on
+	// this builder must not wait for it. The watcher is not waited for;
+	// it ends with the process, as the wrapper's is killed (burl-support,
+	// F1 on S4a).
+	close(stop)
+	clear(held)
+	held.f.Close() // rule:runrelease
+	return rc
+}
+
+// willTake is one try builder's verdict, with the wrapper's messages: a
+// gated builder is asked, woken if it does not answer (unless a miss is
+// remembered), and taken only on "free" with a working build path; a
+// gateless one only when it answers.
+func (w *World) willTake(b config.Builder, waiter *config.Builder) bool {
+	other := waiterLabel(waiter)
+	if b.Gate != "login" {
+		return w.Answers(b)
+	}
+	if !w.Probes.Readable(b.SSHKey) { // rule:runnokey
+		return false
+	}
+	noanswer := w.slot(b.NoAnswerFile)
+	answer := w.Probes.Ask(b)
+	// The file's age, read once: another run may remove it between reads.
+	var missed int64
+	if st, err := os.Stat(noanswer); err == nil {
+		missed = st.ModTime().Unix()
+	}
+	age := w.Now().Unix() - missed
+	switch {
+	case answer == "" && missed != 0 && age < int64(b.NoAnswerTTL): // rule:runnoanswer
+		w.say("%s did not answer a wake %d min ago; using %s", label(b), age/60, other)
+		answer = "noanswer-cached"
+	case answer == "":
+		w.say("%s does not answer; sending it a Wake-on-LAN packet", label(b))
+		if b.Wake == "wol" {
+			if err := w.WOL(b); err != nil {
+				w.say("%v", err)
+			}
+		}
+		deadline := w.Now().Add(time.Duration(b.WakeTimeout) * time.Second)
+		for answer == "" && w.Now().Before(deadline) { // rule:runwolwait
+			w.Sleep(2 * time.Second)
+			answer = w.Probes.Ask(b)
+		}
+		if answer == "" {
+			if f, err := os.OpenFile(noanswer, os.O_WRONLY|os.O_CREATE, 0o644); err == nil {
+				f.Close()
+			}
+			now := w.Now()
+			_ = os.Chtimes(noanswer, now, now) // rule:runmiss
+			w.say("%s did not answer within %d s of a Wake-on-LAN packet; using %s", label(b), b.WakeTimeout, other)
+		}
+	}
+	// Only a real answer clears a miss; a cached one must not (G1).
+	if answer == "free" || strings.HasPrefix(answer, "busy") { // rule:runclearmiss
+		_ = os.Remove(noanswer)
+	}
+	switch {
+	case answer == "free": // rule:runlogin
+		if ok, why := w.Probes.Path(b); !ok { // rule:runpath
+			w.say("%s is free but its build path fails (%s); using %s", label(b), why, other)
+			return false
+		}
+		return true
+	case strings.HasPrefix(answer, "busy"):
+		w.say("not using %s, someone is logged in there (%s); using %s", label(b), strings.TrimPrefix(answer, "busy "), other)
+	}
+	return false
+}
+
+// wakeBox is the wrapper's wake_box: the boxup lock, shared by every run,
+// waited for; inside it the box is asked again and woken only if it still
+// does not answer, so runs that find it down together share one wake.
+func (w *World) wakeBox(b config.Builder) bool {
+	f, err := os.OpenFile(w.slot("boxup"), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
+	if err != nil {
+		w.say("%v", err)
+		return false
+	}
+	defer f.Close()
+	// Bounded, unlike the wrapper's flock: another wake holds the lock at
+	// most its own wake_timeout and two asks, as S3's wake bounds it.
+	bound := time.Duration(b.WakeTimeout+2*b.AskTimeout+5) * time.Second
+	deadline := w.Now().Add(bound)
+	for {
+		if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err == nil { // rule:runboxuplock
+			break
+		}
+		if !w.Now().Before(deadline) {
+			w.say("the boxup lock was held for %v; not woken", bound)
+			return false
+		}
+		w.Sleep(200 * time.Millisecond)
+	}
+	if !w.Answers(b) { // rule:runboxupask
+		w.say("the build box does not answer; waking it (just box up, from %s)", w.BoxRepo)
+		// The lock goes into the wake as well, as the wrapper's fd 7 does: a
+		// run that ends mid-wake leaves box.sh holding it until it is done,
+		// so the next run waits rather than starting a second one beside it
+		// (burl-support, on S4a's F1). Every child of the wake inherits it
+		// too, so one that outlives the wake (a persistent ssh master, a
+		// background job) would hold boxup until it ends, and each later
+		// wake would wait out its bound. box.sh starts none today; one it
+		// gains must close fd 3 (`3>&-`).
+		_ = w.WakeCommand(b, f) // rule:runwakekeep
+	}
+	_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	return w.Answers(b)
+}
+
+// wedged probes every remote builder but the run's own, at once, each at
+// its ask_timeout, and returns the first still silent at its bound.
+func (w *World) wedged(own string) *config.Builder {
+	var others []config.Builder
+	for _, b := range w.Cfg.Remotes() {
+		if b.Name != own {
+			others = append(others, b)
+		}
+	}
+	if len(others) == 0 {
+		return nil
+	}
+	for i, r := range w.Probes.Spill(others) {
+		if r.TimedOut { // rule:runfailfastwhich
+			return &others[i]
+		}
+	}
+	return nil
+}
+
+// watch is the watcher on a gated builder for as long as the command runs:
+// hold at once and every watch_poll s, which also renews the builder's
+// lease, and on the first answer but "free" wake the waiting builder. A
+// failed wake is tried again at the next poll. It keeps holding after the
+// wake until the run ends: nix still prefers the gated builder for every
+// derivation it will take, and between them only the lease keeps it awake.
+func (w *World) watch(b config.Builder, waiter *config.Builder, stop chan struct{}) {
+	woke := false
+	for {
+		select {
+		case <-stop:
+			return
+		default:
+		}
+		a := w.Hold(b)
+		if a != "free" && !woke && waiter != nil { // rule:runwatchwake
+			why := strings.TrimPrefix(a, "busy ")
+			if a == "" {
+				why = label(b) + " stopped answering"
+			}
+			w.say("%s is no longer free mid-run (%s); its running builds finish there if they can, and the rest go to %s", label(b), why, label(*waiter))
+			if w.Answers(*waiter) || w.wakeBox(*waiter) {
+				woke = true // rule:runwoke
+			} else {
+				w.say("waking %s failed; trying again in %d s", label(*waiter), b.WatchPoll)
+			}
+		}
+		select {
+		case <-stop:
+			return
+		case <-w.after(time.Duration(b.WatchPoll) * time.Second):
+		}
+	}
+}
+
+// after is a channel that fires once d has passed on the world's clock.
+func (w *World) after(d time.Duration) <-chan struct{} {
+	c := make(chan struct{})
+	go func() {
+		w.Sleep(d)
+		close(c)
+	}()
+	return c
+}
+
+func label(b config.Builder) string {
+	if b.Label != "" {
+		return b.Label
+	}
+	return b.Name
+}
+
+func waiterLabel(waiter *config.Builder) string {
+	if waiter == nil {
+		return "nothing else"
+	}
+	return label(*waiter)
+}
+
+func missing(b config.Builder, needs []string) bool {
+	for _, f := range needs {
+		if !b.HasFeature(f) {
+			return true
+		}
+	}
+	return false
+}
+
+func lookup(env []string, k string) string {
+	for _, e := range env {
+		if v, ok := strings.CutPrefix(e, k+"="); ok {
+			return v
+		}
+	}
+	return ""
+}
+
+func setEnv(env []string, k, v string) []string {
+	out := make([]string, 0, len(env)+1)
+	for _, e := range env {
+		if !strings.HasPrefix(e, k+"=") {
+			out = append(out, e)
+		}
+	}
+	return append(out, k+"="+v)
+}

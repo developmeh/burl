@@ -44,15 +44,28 @@ n=\$(grep -c '^ask' "$H/calls")
 s=\$(cat "$H/desk" 2>/dev/null)
 case \$s in asleep-then-free) [ "\$n" -gt 2 ] && echo free ;; asleep-then-busy) [ "\$n" -gt 2 ] && echo "busy session 3" ;; asleep) ;; hang) sleep 30 ;; *) echo "\$s" ;; esac
 A
-printf '#!%s\necho path >>"%s/calls"\n[ -e "%s/path-broken" ] && { echo "Failed to inhibit: Access denied"; exit 1; }\necho "Trusted: 1"\n' "$B" "$H" "$H" >"$H/bin/path"
+# The watcher's renewing ask (DESKSLEEP): it answers exactly as ask does
+# and is logged as `hold`, so the watcher is told apart from the route's
+# ask. Stubbed like the rest: the live wrapper's default is a real ssh.
+sed 's/^echo ask >>/echo hold >>/' "$H/bin/ask" >"$H/bin/hold"
+# Nothing may reach a real host: an ssh that is not stubbed (a default the
+# harness forgot, as `hold` was) is logged here and fails, and the run
+# fails at the end if anything called it.
+printf '#!%s\necho "ssh $*" >>"%s/ssh.calls"\nexit 255\n' "$B" "$H" >"$H/bin/ssh"
+printf '#!%s\necho path >>"%s/calls"\n[ -e "%s/path-hang" ] && sleep 30\n[ -e "%s/path-broken" ] && { echo "Failed to inhibit: Access denied"; exit 1; }\necho "Trusted: 1"\n' "$B" "$H" "$H" "$H" >"$H/bin/path"
 printf '#!%s\necho wol >>"%s/calls"\n' "$B" "$H" >"$H/bin/wol"
-printf '#!%s\necho answers >>"%s/calls"\n[ -e "%s/aws-up" ]\n' "$B" "$H" "$H" >"$H/bin/boxanswers"
+printf '#!%s\necho answers >>"%s/calls"\n[ -e "%s/aws-hang" ] && sleep 30\n[ -e "%s/aws-up" ]\n' "$B" "$H" "$H" "$H" >"$H/bin/boxanswers"
 printf '#!%s\necho boxup >>"%s/calls"\n[ -n "${BOXUP_FAILS:-}" ] || touch "%s/aws-up"\n' "$B" "$H" "$H" >"$H/bin/boxup"
 for c in just nix make; do
   cat >"$H/bin/$c" <<J
 #!$B
 echo "run $c \$*" >>"$H/calls"
 echo "held \$(cd "$H/slots" && grep -l . slot* check* 2>/dev/null | tr "\\n" ,)" >>"$H/calls"
+# What the command saw: the exports, and every holder line, with the
+# pid, the date and the start time made comparable across two runs.
+echo "env BURL_CHECK_JOBS=\${BURL_CHECK_JOBS-unset} NIX_CONFIG=\$(printf %s "\${NIX_CONFIG-unset}" | tr "\\n" "|")" >>"$H/calls"
+for f in "$H/slots"/*; do [ -s "\$f" ] || continue; case \$f in */desk-noanswer | */boxup) continue ;; esac
+  echo "line \${f##*/}: \$(sed -E 's/^(check )?[0-9]+ /\\1PID /; s/ at [^ ]*: / at DATE: /; s/ start=[0-9]+\$/ start=S/' "\$f")"; done >>"$H/calls"
 [ -z "\${FLIP_AFTER:-}" ] || { sleep "\$FLIP_AFTER"; echo "\$FLIP_TO" >"$H/desk"; }
 sleep "\${RUN_FOR:-0}"
 # On the desktop route the watcher asks as soon as the command starts.
@@ -60,17 +73,19 @@ sleep "\${RUN_FOR:-0}"
 # for it, up to 5 s, rather than read its absence as no watcher.
 if grep -q 'building on the desktop' "$H/out" 2>/dev/null; then
   for _ in \$(seq 50); do
-    sed -n '/^run /,\$p' "$H/calls" | grep -qx ask && break
+    sed -n '/^run /,\$p' "$H/calls" | grep -qx hold && break
     sleep 0.1
   done
 fi
 J
 done
 chmod +x "$H/bin/"*
+# burl-route run in the wrapper's place: the two-line shim S4a installs.
+printf '#!%s\nexec "%s" run "$@"\n' "$B" "$R" >"$H/gowrap"; chmod +x "$H/gowrap"
 P="$H/bin:$(dirname "$(command -v flock)"):$(dirname "$(command -v seq)"):$(dirname "$(command -v sed)"):$(dirname "$(command -v grep)"):$(dirname "$(command -v timeout)")"
 wenv() {
   env -i PATH="$P" HOME="$H" BURL_BUILD_KIND="${KIND:-boxcheck}" BURL_SLOT_DIR="$H/slots" BURL_DESK_KEY="${KEY-$H/key}" \
-    BURL_DESK_ASK="$H/bin/ask" BURL_DESK_PATH="$H/bin/path" BURL_DESK_WOL="$H/bin/wol" BURL_BOX_ANSWERS="$H/bin/boxanswers" BURL_BOX_UP="$H/bin/boxup" \
+    BURL_DESK_ASK="$H/bin/ask" BURL_DESK_HOLD="$H/bin/hold" BURL_DESK_PATH="$H/bin/path" BURL_DESK_WOL="$H/bin/wol" BURL_BOX_ANSWERS="$H/bin/boxanswers" BURL_BOX_UP="$H/bin/boxup" \
     BURL_DESK_WAKE_TIMEOUT="${WAKE:-30}" BURL_DESK_POLL="${POLL:-1}" BURL_DESK_ASK_TIMEOUT="${ASKT:-10}" BURL_BOX_CHECK_SLOTS="${SLOTS-3}" \
     BURL_BUILDERS="$CFG" FLIP_AFTER="${FLIP_AFTER:-}" FLIP_TO="${FLIP_TO:-}" RUN_FOR="${RUN_FOR:-0.5}" BOXUP_FAILS="${BOXUP_FAILS:-}" "$@"
 }
@@ -81,13 +96,24 @@ setup() {
   rm -f "$H/slots"/*
   reset
 }
+# The remembered miss a run left: y, a fresh one (touched this run); s, a
+# stale one it left alone; n, none.
+missstate() {
+  local f=$H/slots/desk-noanswer
+  if [ ! -e "$f" ]; then echo n
+  elif [ $(($(date +%s) - $(stat -c %Y "$f"))) -lt 300 ]; then echo y
+  else echo s; fi
+}
 # The world as the wrapper started from it, leaving held locks alone.
 reset() {
-  rm -f "$H/aws-up" "$H/path-broken" "$H/calls" "$H/slots/desk-noanswer"
+  rm -f "$H/aws-up" "$H/aws-hang" "$H/path-hang" "$H/path-broken" "$H/calls" "$H/slots/desk-noanswer"
   [ -z "${BROKEN:-}" ] || touch "$H/path-broken"
   [ -z "${CACHED:-}" ] || touch "$H/slots/desk-noanswer"
   # A miss older than the 600-s TTL: the desktop is woken again.
   [ -z "${EXPIRED:-}" ] || touch -d "@$(($(date +%s) - 700))" "$H/slots/desk-noanswer"
+  # A stale holder line in slot1, from a run long gone, which the next
+  # holder must replace rather than append to.
+  [ -z "${STALE:-}" ] || echo "999999 build in /gone at 2026-01-01T00:00:00+00:00: old start=1" >"$H/slots/slot1"
   echo "$DESK" >"$H/desk"; [ "$UP" = up ] && touch "$H/aws-up"; return 0
 }
 
@@ -104,10 +130,10 @@ bash_tuple() {
   [ "$route" = refuse ] && ran=-
   # A waiting wrapper never reaches its command: take the plan's.
   case $route in wait | laptop:wait,) ran=$(sed -n 's/^command: //p' "$H/plan" 2>/dev/null) ;; esac
-  # The watcher asks as soon as the command starts: an ask after the run
+  # The watcher holds as soon as the command starts: a hold after the run
   # line is the watcher. A flip case reads its mid-run wake instead.
   local watch=n wake
-  awk '/^run / { r = 1; next } r && /^ask$/ { f = 1 } END { exit !f }' "$CALLS" && watch=y
+  awk '/^run / { r = 1; next } r && /^hold$/ { f = 1 } END { exit !f }' "$CALLS" && watch=y
   wake=$(yn "$(c boxup)")
   if [ -n "${FLIP_TO:-}" ]; then
     wake=n; grep -q 'no longer free mid-run' "$H/out" && awk '/^run / { r = 1 } r && /^boxup$/ { f = 1 } END { exit !f }' "$CALLS" && wake=y
@@ -165,7 +191,7 @@ case_() {
   wenv timeout "${TMO:-20}" "$B" "$W" "$@" >"$H/out" 2>&1; brc=$?
   cp "$H/calls" "$H/wcalls" 2>/dev/null || : >"$H/wcalls"
   # Whether the wrapper left a remembered miss behind.
-  MISS=n; [ -e "$H/slots/desk-noanswer" ] && MISS=y
+  MISS=$(missstate)
   local wcalls; wcalls=$(tr '\n' ';' <"$H/wcalls")
   # The world the plan sees is the one the wrapper STARTED from.
   reset
@@ -175,9 +201,47 @@ case_() {
   local after; after=$(ls "$H/slots" | tr '\n' ' ')
   # Read the wrapper's tuple with the plan's lines in hand (a waiting
   # wrapper never reaches its command), then the plan's.
-  local bt pt
+  local bt pt gt grc wmiss
   bt=$(CALLS=$H/wcalls bash_tuple "$brc"); pt=$(plan_tuple "$prc")
+  wmiss=$MISS
   wait 2>/dev/null
+  cp "$H/out" "$H/wout"
+  # burl-route run, from the same world the wrapper started from, with
+  # the same locks held by the same neighbours.
+  reset
+  for h in ${HOLD:-}; do ( exec 9>>"$H/slots/$h"; flock 9; sleep 6 ) & done
+  [ -z "${HOLD:-}" ] || sleep 0.3
+  wenv timeout "${TMO:-20}" "$B" "$H/gowrap" "$@" >"$H/out" 2>&1; grc=$?
+  cp "$H/calls" "$H/gcalls" 2>/dev/null || : >"$H/gcalls"
+  MISS=$(missstate)
+  gt=$(CALLS=$H/gcalls bash_tuple "$grc")
+  cp "$H/out" "$H/gout"; cp "$H/wout" "$H/out"; MISS=$wmiss
+  wait 2>/dev/null
+  # The calls each made, but the watcher's holds, whose count follows the
+  # clock; and what each printed, with its pids and dates made comparable.
+  local wc gc probe=path
+  wc=$(grep -vx hold "$H/wcalls" | tr '\n' ';'); gc=$(grep -vx hold "$H/gcalls" | tr '\n' ';')
+  # burl-route run's one call the wrapper does not make: ROUTEPIN's probe
+  # of the builder nix may spill onto, just before the command. On a
+  # desktop route that is the AWS box (answers); otherwise the desktop
+  # (path). It must be there whenever the command ran, and is then set
+  # aside, so the rest compares exactly.
+  # Box kinds only: a local build or check runs as the wrapper's does.
+  case $bt in route=desktop*) probe=answers ;; esac
+  if grep -q '^run ' "$H/wcalls" && { [ "${KIND:-boxcheck}" = boxcheck ] || [ "${KIND:-boxcheck}" = boxbuild ]; }; then
+    case $gc in
+      *"$probe;run "*) gc=${gc/$probe;run /run } ;;
+      *) gc="NO SPILL PROBE ($probe) BEFORE THE COMMAND: $gc" ;;
+    esac
+  fi
+  norm() { sed -E 's/^(  [a-z0-9]+: (check )?)[0-9]+ /\1PID /; s/ at [^ ]*: / at DATE: /; s/ start=[0-9]+/ start=S/' "$1"; }
+  if [ "$bt" != "$gt" ] || [ "$wc" != "$gc" ] || [ "$(norm "$H/wout")" != "$(norm "$H/gout")" ]; then
+    echo "FAIL: $name: burl-route run differs from the wrapper"
+    echo "  wrapper:        $bt"; echo "  burl-route run: $gt"
+    [ "$wc" = "$gc" ] || { echo "  wrapper calls:  $wc"; echo "  run calls:      $gc"; }
+    diff <(norm "$H/wout") <(norm "$H/gout") | sed 's/^/    /'
+    failed=1
+  fi
   if [ -n "$pcalls" ] || [ "$before" != "$after" ]; then
     echo "FAIL: $name: burl-route acted: calls '$pcalls', slots '$before' -> '$after'"; failed=1
   elif [ "$bt" = "$pt" ]; then
@@ -230,6 +294,9 @@ KIND=check HOLD=slot4 case_ "a local check, slot4 held: slot3" free "" just chec
 # --- added after burl-support's break pass (F3, G2, G3)
 ARM=busy WAKE=10 case_ "asleep, then answers busy: one WoL, AWS, no miss remembered" asleep-then-busy "" just check
 EXPIRED=1 ARM=noanswer WAKE=2 case_ "a miss past its TTL: the desktop is woken again" asleep "" just check
+# --- added in S4a, for burl-route run's rules
+EXPIRED=1 case_ "a stale miss, then a busy answer: the miss is cleared" "busy session 3" up just check
+KIND=build STALE=1 case_ "a stale holder line in slot1 is replaced, not appended to" free "" nix build .#x
 SLOTS= case_ "an empty BURL_BOX_CHECK_SLOTS is the default, not an error" "busy x" up just check
 HOLD="deskcheck1 boxcheck1" SLOTS=1 TMO=3 case_ "desktop free but its lock held, every AWS lock held: waits on AWS" free up just check
 KIND=boxbuild case_ "boxbuild nix flake check --: refused" free "" nix flake check -- x
@@ -238,5 +305,33 @@ KIND=check HOLD=check TMO=3 case_ "a local check, the check lock held: waits" fr
 KIND=build HOLD="slot1 slot2 slot3 slot4" TMO=3 case_ "a plain build, every slot held: waits" free "" nix build .#x
 KIND=odd case_ "an unknown kind runs as a plain build: slot1 first" free "" nix build .#x
 
+# --- ROUTEPIN's fail-fast (S4a), burl-route run alone: the wrapper has no
+# such probe. A builder that accepts and then says nothing (wedged) is a
+# stub that sleeps 30 s. <name> <want rc> <max s> <want in stderr, or ->
+# <desk> <up>, then the command.
+failfast() {
+  local name=$1 want=$2 max=$3 msg=$4 desk=$5 up=$6; shift 6
+  cases=$((cases + 1))
+  setup "$desk" "$up"
+  [ -z "${AWSHANG:-}" ] || touch "$H/aws-hang"
+  [ -z "${PATHHANG:-}" ] || touch "$H/path-hang"
+  local t0=$SECONDS rc took ran
+  wenv timeout 60 "$B" "$H/gowrap" "$@" >"$H/out" 2>&1; rc=$?
+  took=$((SECONDS - t0)); ran=$(grep -c '^run ' "$H/calls" 2>/dev/null || true)
+  wait 2>/dev/null
+  if [ "$rc" != "$want" ] || [ "$took" -gt "$max" ] || { [ "$msg" != - ] && ! grep -qF "$msg" "$H/out"; } || { [ "$want" = 2 ] && [ "$ran" != 0 ]; }; then
+    echo "FAIL: failfast: $name: rc $rc (want $want) in $took s (max $max), command ran $ran time(s)"; sed 's/^/    /' "$H/out"; failed=1
+  else
+    echo "ok: failfast: $name: rc $rc in $took s"
+  fi
+}
+AWSHANG=1 failfast "desktop route, the AWS box wedged: refused, naming it" 2 15 "aws did not answer within 10 s" free "" just check
+PATHHANG=1 failfast "AWS route, the desktop wedged at its build path: refused, naming it" 2 15 "desktop did not answer within 10 s" "busy session 3" up just check
+failfast "desktop route, the AWS box stopped (fails at once): runs" 0 10 - free "" just check
+AWSHANG=1 failfast "AWS route, the AWS box itself wedged: refused, not hung" 2 40 "the build box does not answer" "busy session 3" "" just check
+
+if [ -s "$H/ssh.calls" ]; then
+  echo "FAIL: a real ssh was reached (an unstubbed default): $(head -3 "$H/ssh.calls" | tr '\n' ';')"; failed=1
+fi
 echo "$cases case(s)"
 exit $failed

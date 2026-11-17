@@ -238,6 +238,17 @@ if [ "$kind" = boxcheck ] || [ "$kind" = boxbuild ]; then
       -o HostKeyAlias=deskbox -o UserKnownHostsFile=/home/paulscoder/.ssh/deskbox.known_hosts \
       -o StrictHostKeyChecking=yes samuraipanzer@192.168.1.44 ask} </dev/null 2>/dev/null | head -1
   }
+  # `hold` answers exactly as `ask` and, on free, also renews the desktop's
+  # 5-minute lease, which keeps its idle timer from suspending it (plan 281,
+  # BUG DESKSLEEP). Only the watcher calls it, so only a run that holds
+  # deskcheck keeps the desktop awake; the route ask above never does. It
+  # needs a deskbox.sh that knows `hold`: an older one refuses it with exit
+  # 2 and no answer, which the watcher reads as the desktop gone.
+  desk_hold() {
+    timeout "${BURL_DESK_ASK_TIMEOUT:-10}" ${BURL_DESK_HOLD:-ssh -i "$desk_key" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=3 \
+      -o HostKeyAlias=deskbox -o UserKnownHostsFile=/home/paulscoder/.ssh/deskbox.known_hosts \
+      -o StrictHostKeyChecking=yes samuraipanzer@192.168.1.44 hold} </dev/null 2>/dev/null | head -1
+  }
   # The build path itself: an ssh-ng store connection to `deskbox`, the
   # host /etc/ssh/ssh_config names for root's daemon too. It runs the gate's
   # daemon arm, so a refused inhibitor or a wrong daemon path fails here
@@ -361,27 +372,42 @@ if [ "$kind" = boxcheck ] || [ "$kind" = boxbuild ]; then
     export NIX_CONFIG="${NIX_CONFIG:+$NIX_CONFIG
 }max-jobs = 0"
   fi
-  # The desktop watcher, for as long as the command runs: ask at once, then
-  # every BURL_DESK_POLL s (15), and on the first answer that is not "free"
-  # (a login, or the desktop gone) wake the AWS box (F3). A wake that fails
-  # says so and is tried again at the next poll (S5). It never holds the
-  # slot lock (fd 8), it ends when the wrapper does, whatever killed it
+  # The desktop watcher, for as long as the command runs: `hold` at once,
+  # then every BURL_DESK_POLL s (15), and on the first answer that is not
+  # "free" (a login, or the desktop gone) wake the AWS box (F3). A wake that
+  # fails says so and is tried again at the next poll (S5). It never holds
+  # the slot lock (fd 8), it ends when the wrapper does, whatever killed it
   # (F2), and nothing it starts keeps the caller's stdout or stderr open
   # past it (S3): its naps and asks run with their output elsewhere.
+  #
+  # It keeps holding after the wake, until the wrapper ends. Nix still
+  # prefers the desktop for every derivation it will take, so a run that
+  # saw one missed answer (a dropped ssh, a 10-s timeout) can go on building
+  # there, and between derivations only the lease keeps the desktop from
+  # suspending. So a miss never stops renewal: the desktop can suspend under
+  # a held lock only after LEASE_SECONDS (300) of answers that all failed,
+  # about 20 polls, or 12 if each one runs to its 10-s timeout.
   watch_pid=""
   if [ "$desk_route" = 1 ]; then
     wrapper_pid=$$
     (
       exec 8>&-
       nap=""
+      woke=0
       trap '[ -z "$nap" ] || kill "$nap" 2>/dev/null; exit 0' TERM INT HUP
-      while kill -0 "$wrapper_pid" 2>/dev/null; do
-        a=$(desk_ask)
-        if [ "$a" != free ]; then
+      # The wrapper's start time as well as its pid: a pid reused after the
+      # wrapper dies would otherwise keep this holding, and the desktop
+      # awake, for as long as the new process lives.
+      while kill -0 "$wrapper_pid" 2>/dev/null && [ "$(start_of "$wrapper_pid")" = "$start" ]; do
+        a=$(desk_hold)
+        if [ "$a" != free ] && [ "$woke" = 0 ]; then
           if [ -z "$a" ]; then why="the desktop stopped answering"; else why="${a#busy }"; fi
           echo "burl-buildslot: the desktop is no longer free mid-run ($why); its running builds finish there if they can, and the rest go to the AWS box" >&2
-          if box_answers || wake_box; then exit 0; fi
-          echo "burl-buildslot: waking the AWS box failed; trying again in ${BURL_DESK_POLL:-15} s" >&2
+          if box_answers || wake_box; then
+            woke=1
+          else
+            echo "burl-buildslot: waking the AWS box failed; trying again in ${BURL_DESK_POLL:-15} s" >&2
+          fi
         fi
         sleep "${BURL_DESK_POLL:-15}" </dev/null >/dev/null 2>&1 &
         nap=$!

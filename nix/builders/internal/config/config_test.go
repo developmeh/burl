@@ -2,7 +2,6 @@ package config
 
 import (
 	"os"
-	"sort"
 	"strings"
 	"testing"
 )
@@ -41,20 +40,17 @@ func TestExampleHoldsTodaysThreeBuilders(t *testing.T) {
 	}
 }
 
-// The machines text is today's /etc/nix/machines, line for line (the
-// file's order is not significant to nix: it ranks by speed factor).
+// The machines text is today's /etc/nix/machines, byte for byte, in its
+// order too: the cutover (S4a) checks the live file with cmp before the
+// wrapper becomes a shim. The order means nothing to nix, which ranks
+// builders by speed factor, so the example lists them in the file's order.
 func TestMachinesIsTodaysFile(t *testing.T) {
 	_, c := example(t)
 	want, err := os.ReadFile("../../testdata/etc-nix-machines")
 	if err != nil {
 		t.Fatal(err)
 	}
-	sorted := func(s string) string {
-		l := strings.Split(strings.TrimRight(s, "\n"), "\n")
-		sort.Strings(l)
-		return strings.Join(l, "\n")
-	}
-	if got := c.Machines(); sorted(got) != sorted(string(want)) {
+	if got := c.Machines(); got != string(want) {
 		t.Fatalf("machines =\n%s\nwant\n%s", got, want)
 	}
 }
