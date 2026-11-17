@@ -96,7 +96,7 @@ module PaddingSpec
     divider-40 delay-5 bare-40 gap-40 box-5 x1-40 x2-5 x3-40 legend-5 x4-40 x5-5 g1-5 g2-40 g3-5 g4-40 g5-40)
 end
 
-describe "skinparam padding, drawn as 1.2026.8 draws it" do
+describe "skinparam padding, drawn as the oracle draws it" do
   PaddingSpec::CASES.each do |c|
     probe, n = c.split('-', 2)
     body = PaddingSpec::BODIES[probe]

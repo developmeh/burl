@@ -1075,7 +1075,7 @@ end
 # 1.2026.8 (T56): a box that is last reaches 10 past its `posE` for the
 # canvas. Read off the 1.2026.8 jar (149874a) on 2026-10-05, to three
 # decimals, the precision it prints: frames, heads and canvas.
-describe "boxes as 1.2026.8 draws them (ruling I)" do
+describe "boxes as the oracle draws them (ruling I)" do
   {
     {"box \"one\"\nparticipant A\nend box\nbox \"two\"\nparticipant B\nend box\nA -> B : x",
      {141, 171}, [{16.0, 48.45}, {76.45, 47.995}]},
@@ -1559,7 +1559,7 @@ end
 # element by element. The first five were drawn one space (3.38) too wide
 # before; the controls, which keep at least one trailing space, were already
 # right.
-describe "dividers as 1.2026.8 sizes them (T142)" do
+describe "dividers as the oracle sizes them (T142)" do
   {
     "divider-no-spaces"                    => "==tight==",
     "divider-leading-space"                => "== tight==",

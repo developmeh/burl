@@ -57,7 +57,7 @@ end
 # as no paint by `Colour.parse`): 1.2026.8 writes no text and no group for
 # that line, and keeps its room, so the canvas is the coloured line's size
 # (07 T141; burl-support F1, probe a19).
-describe "a chrome line with no paint, as 1.2026.8 draws it" do
+describe "a chrome line with no paint, as the oracle draws it" do
   names = %w(title header footer caption).flat_map do |e|
     %w(k-transparent k-none k-background dk-transparent kd-transparent k-transparent-mono).map { |v| "#{e}-#{v}" }
   end + %w(tblock-k-transparent) +
@@ -128,7 +128,7 @@ end
 # note's beside a message), and `s` or `sh` its `sequence…FontColor` key.
 # Groups have no `else`, which `SvgGeometry.difference` misreads (plan 318,
 # Instruments).
-describe "a text other than the chrome's with no paint, as 1.2026.8 draws it" do
+describe "a text other than the chrome's with no paint, as the oracle draws it" do
   kinds = %w(head stereo msg note legend group divider delay ref box auto multi icon)
   names = kinds.map { |k| "#{k}-d-transparent" } +
           %w(msg head).flat_map { |k| %w(none background).map { |v| "#{k}-d-#{v}" } } +
@@ -176,7 +176,7 @@ describe "a text other than the chrome's with no paint, as 1.2026.8 draws it" do
   end
 end
 
-describe "the chrome's colour, as 1.2026.8 draws it" do
+describe "the chrome's colour, as the oracle draws it" do
   names = %w(title header footer caption).flat_map { |e| %w(plain d cd kl dk kd monod).map { |v| "#{e}-#{v}" } } +
           %w(title-k title-cdk title-ckd title-dkl title-mono2 all-rev all-revd tblock-d)
   names.each do |name|
