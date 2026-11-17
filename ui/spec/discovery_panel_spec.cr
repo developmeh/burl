@@ -446,3 +446,33 @@ describe "the Serve panel's live listing and this machine's host key" do
     end
   end
 end
+
+# The header counts down to the listing's next look instead of up from
+# the last one. The look repeats `Listing::REASK` after the last one
+# ended, so the seconds left are that interval less the time since.
+describe "Burl::UI::App.disc_next_look" do
+  now = Time.utc(2026, 11, 16, 14, 32, 0)
+
+  it "counts the re-ask interval down from the end of the last look" do
+    {0, 3, 14, 15}.each do |since|
+      Burl::UI::App.disc_next_look(now - since.seconds, now).should eq(Burl::Discovery::Listing::REASK.total_seconds.to_i - since)
+    end
+  end
+
+  it "reaches 0 when the look is due and stays there, never negative" do
+    Burl::UI::App.disc_next_look(now - 15.seconds, now).should eq(0)
+    Burl::UI::App.disc_next_look(now - 40.seconds, now).should eq(0)
+  end
+
+  # A fraction of a second left is still a second: the count must not
+  # claim 0 until the look is actually due.
+  it "rounds up, so it never shows 0 before the look is due" do
+    Burl::UI::App.disc_next_look(now - 14.5.seconds, now).should eq(1)
+  end
+
+  # Absence control for the "never negative" example: a clock that went
+  # backwards reads as a full interval left, not more than one.
+  it "never claims more than one interval" do
+    Burl::UI::App.disc_next_look(now + 5.seconds, now).should eq(15)
+  end
+end

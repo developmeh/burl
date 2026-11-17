@@ -5,7 +5,7 @@
 mode Serve
 region panel.serve 419 89 442 602
 disc_state Filtered
-disc_header looked 3 s ago
+disc_header next look in 12 s
 disc_reason Inbound mDNS is filtered on this machine.
 disc_detail This machine did not hear its own question, so answers from the LAN cannot reach it either. A firewall that drops UDP port 5353 is the usual cause. No past hosts to check yet. Once you pull from a burl, it's tried here next time.
 disc_rows 0

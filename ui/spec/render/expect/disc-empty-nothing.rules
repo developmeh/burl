@@ -5,7 +5,7 @@
 mode Serve
 region panel.serve 419 89 442 602
 disc_state Nothing
-disc_header looked 3 s ago
+disc_header next look in 12 s
 disc_reason Nothing is serving on this network.
 disc_rows 0
 region panel.serve.disc.list 430 393 420 72

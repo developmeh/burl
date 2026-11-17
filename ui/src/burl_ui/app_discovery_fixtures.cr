@@ -47,6 +47,10 @@ module Burl
             L::Row.new("notes on studio-pi", "studio-pi", "10.0.4.12", 7374_u16, L::Sources::Recent, fp("Zx3k"),
               last_answered: AT, name_recorded_at: Time.utc(2026, 10, 9, 9, 0, 0)),
           ], recent_tried: 2, looked_at: looked, taken_at: AT)
+        when "filtered-listed"
+          # The longest header the panel draws: the longest prefix, a
+          # two-digit count (a look that ended this second reads 15 s).
+          L::Snapshot.new(L::State::Filtered, [MAC, AB12], recent_tried: 2, looked_at: AT, taken_at: AT)
         when "quiet"
           quiet = L::Row.new("notes on nixos", "nixos", "192.168.1.40", 7373_u16, L::Sources::Lan, fp("ab12"),
             last_answered: AT - 1.minute, misses: L::MISSES_BEFORE_QUIET)

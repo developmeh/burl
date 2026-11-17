@@ -338,20 +338,47 @@ module Burl
         end
       end
 
-      # The header's status, left of "Look again".
-      private def disc_header_text(snap : Burl::Discovery::Listing::Snapshot) : String
-        return "looking..." if snap.looking?
-        ago = snap.looked_at.try { |t| App.disc_ago(t, snap.taken_at) }
-        return "" unless ago
+      # Whole seconds until the listing looks again, as the header counts
+      # them down: `Listing::REASK` after the last look ended
+      # (`Lister#main` waits that long once a look is over), rounded up so
+      # it reads 0 only when the look is due. Measured against the
+      # snapshot's `taken_at` like every other time here.
+      def self.disc_next_look(looked_at : Time, taken_at : Time) : Int32
+        reask = Burl::Discovery::Listing::REASK.total_seconds
+        left = reask - (taken_at - looked_at).total_seconds
+        left.clamp(0.0, reask).ceil.to_i
+      end
+
+      # The header's status candidates, left of "Look again", best first.
+      # The first is the whole wording; the rest are what is left when the
+      # panel is too narrow for it (the panel shrinks with the window), the
+      # countdown going before the prefix because the prefix is the only
+      # explanation of why the LAN half is missing. The last is always
+      # drawable: nothing at all.
+      private def disc_header_candidates(snap : Burl::Discovery::Listing::Snapshot) : Array(String)
+        return ["looking...", ""] if snap.looking?
+        secs = snap.looked_at.try { |t| App.disc_next_look(t, snap.taken_at) }
+        return [""] unless secs
         # With rows listed, the box cannot say why the LAN half is missing,
-        # so the header does (frame 05).
+        # so the header does (frame 05). The countdown is shorter there:
+        # "next in N s" after "no multicast route", "next N s" after "inbound
+        # mDNS filtered", the longest prefix. Not "next look in" (Paul,
+        # 2026-11-16, REVIEW 1316): that form overran the title beside the
+        # prefix (measured on disc-recent and disc-filtered-listed).
         unless snap.rows.empty?
           case snap.state
-          when .no_route? then return "no multicast route · #{ago}"
-          when .filtered? then return "inbound mDNS filtered · #{ago}"
+          when .no_route?
+            return ["no multicast route · next in #{secs} s", "no multicast route", ""]
+          when .filtered?
+            return ["inbound mDNS filtered · next #{secs} s", "inbound mDNS filtered", ""]
           end
         end
-        "looked #{ago}"
+        ["next look in #{secs} s", ""]
+      end
+
+      # The first candidate that fits in `room` pixels.
+      private def disc_header_text(snap : Burl::Discovery::Listing::Snapshot, room : Int32) : String
+        disc_header_candidates(snap).find { |s| measure_text(s, DISC_DETAIL_FONT_SIZE) <= room } || ""
       end
 
       # The empty box's headline and explanation, for a look that ended
@@ -461,9 +488,18 @@ module Burl
         end
         record_disc_rect("panel.serve.disc.look_again", bx, row, DISC_BUTTON_W, DISC_BUTTON_H)
 
-        status = disc_header_text(snap)
+        # What the status may use: from the title's right edge to the
+        # button. The status is right-aligned and grows leftward, so a long
+        # one runs over the title rather than off the end: it is picked to
+        # fit (`#disc_header_text`) and the rule
+        # `region_within panel.serve.disc.status panel.serve.disc.status_room`
+        # holds the picking to it.
+        title_right = left + measure_text("On this network", MENU_FONT_SIZE, Fonts::Face::Bold)
+        status = disc_header_text(snap, bx - 8 - title_right)
         sw = measure_text(status, DISC_DETAIL_FONT_SIZE)
         draw_text(status, bx - 8 - sw, row + 5, DISC_DETAIL_FONT_SIZE, Palette.muted)
+        record_disc_rect("panel.serve.disc.status_room", title_right, row, bx - title_right, DISC_BUTTON_H)
+        record_disc_rect("panel.serve.disc.status", bx - 8 - sw, row + 5, sw, DISC_DETAIL_FONT_SIZE) unless status.empty?
         @disc_drawn_header = status
         @disc_drawn_button = live
         row + DISC_HEADER_H

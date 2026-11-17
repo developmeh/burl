@@ -4,7 +4,7 @@
 # is: two days, and a week or more as a date.
 mode Serve
 disc_state NoRoute
-disc_header no multicast route · 3 s ago
+disc_header no multicast route · next in 12 s
 disc_reason none
 disc_rows 2
 disc_row 0 name burl on pauls-mbp (Qm9u)
@@ -17,3 +17,5 @@ disc_row 1 tags unverified,recent host
 disc_row 0 look plain
 disc_row 1 look plain
 region panel.serve.disc.list 430 393 420 91
+# The status stays between the title and the button (SERVECOUNTDOWN).
+region_within panel.serve.disc.status panel.serve.disc.status_room
