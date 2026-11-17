@@ -94,6 +94,27 @@
           touch $out
         '';
 
+        # install.sh's boxd and unboxd modes (plan 1352, S4b), which put
+        # burl-boxd in deskbox.sh's place on the desktop and take it back
+        # out: run against a HOME of the spec's own, with systemctl and nix
+        # stubbed (install-spec.sh). After unboxd every file is byte for
+        # byte as before boxd, and each rule's mutant goes red.
+        burl-deskbox-install = pkgs.runCommand "burl-deskbox-install" { } ''
+          mkdir -p repo/nix/deskbox repo/nix/buildbox
+          cp ${../deskbox/install.sh} repo/nix/deskbox/install.sh
+          cp ${../deskbox/deskbox.sh} repo/nix/deskbox/deskbox.sh
+          cp ${./stat.sh} repo/nix/buildbox/stat.sh
+          cp -r ${../deskbox/units} repo/nix/deskbox/units
+          chmod -R u+w repo
+          bash ${../deskbox/install-spec.sh} repo/nix/deskbox/install.sh --mutants | tee log
+          [ "''${PIPESTATUS[0]}" = 0 ] || exit 1
+          grep -q '^install-spec: every case holds' log || { echo "the cases did not run"; exit 1; }
+          # The control passed, and every mutant the spec lists went red.
+          grep -q '^ok: mutant control: ' log || { echo "the mutant control did not pass"; exit 1; }
+          [ "$(grep -c '^ok: mutant [a-z]*: red' log)" = "$(grep '^mutate [a-z]* ' ${../deskbox/install-spec.sh} | grep -vc '^mutate control ')" ] || { echo "not every mutant went red"; exit 1; }
+          cp log $out
+        '';
+
         # The counts table `just check` ends with (plan 281, DESKLOG;
         # nix/deskbox/check-counts.sh), fed canned logs: a check whose log
         # is empty, missing or without a count line is named and the total
