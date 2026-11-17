@@ -494,11 +494,22 @@ module PlantUML::Render
       GroupDraw.new(frame, tab, kw, sec, elses)
     end
 
-    # 1.2026.3's order: the tab, the frame, the keyword, the second
-    # label, every else line with its label, then the children.
+    # The tab, the frame, the keyword and the second label, then the
+    # children in source order, each else line and its label in its own
+    # place among them, as 1.2026.8 and 1.2026.10 draw it. 1.2026.3 drew
+    # every else ahead of the children.
     def draw(layout : Layout, sink : DL::Sink) : Nil
-      Draw.group(sink.body, drawn(layout), layout.paints)
-      @children.each(&.draw(layout, sink))
+      g = drawn(layout)
+      Draw.group(sink.body, g, layout.paints)
+      elses = g.elses.each
+      @children.each do |c|
+        if c.is_a?(ElseTile)
+          y, label = elses.next.as({Float64, TextRun?})
+          Draw.else_line(sink.body, g.frame, y, label, layout.paints)
+        else
+          c.draw(layout, sink)
+        end
+      end
     end
 
     def self.check(g : GroupStart) : Nil
@@ -599,10 +610,12 @@ module PlantUML::Render
       l << DL::Rect.new(f.x, f.y, f.w, f.h, p.frame)
       bold(l, g.keyword, fill: p.group_header_font)
       g.second.try { |s| bold(l, s, fill: p.group_font) }
-      g.elses.each do |y, label|
-        l << DL::Line.new(f.x, y, f.right, y, p.else_line)
-        label.try { |t| bold(l, t, fill: p.group_font) }
-      end
+    end
+
+    # An else's dashed line across the frame, and its label.
+    def self.else_line(l : Prims, f : Rect, y : Float64, label : TextRun?, p : Paints) : Nil
+      l << DL::Line.new(f.x, y, f.right, y, p.else_line)
+      label.try { |t| bold(l, t, fill: p.group_font) }
     end
   end
 end

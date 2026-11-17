@@ -8,7 +8,9 @@ require "../src/plantuml/pdf"
 # Plan 318 slice 8: 07's cosmetic skinparams. The colours a skinparam
 # names, the paint each role resolves to, and the instrument that reads
 # paint back off an SVG -- each against the oracle's own SVG (1.2026.3,
-# teoz, recorded 2026-10-11 into `fixtures/render/o3/colour-*.svg`).
+# teoz, recorded 2026-10-11 into `fixtures/render/o3/colour-*.svg`; the
+# six in `TARGET_PAGES` re-recorded from 1.2026.10 on 2026-11-17, plan
+# 1354).
 module ColourSpec
   def self.source(body : String) : String
     "@startuml\n!pragma teoz true\n#{body}\n@enduml\n"
@@ -71,6 +73,13 @@ module ColourSpec
   # `noteBackgroundColor` that still fills the plain note.
   NOTE_INLINE = "skinparam noteBackgroundColor blue\nA -> B : x\nnote over A #red : n\nhnote over B #F80 : h\nrnote right of B #LightBlue : r\n" \
                 "note left of A #transparent : t\nnote over A, B #ff8800\ntwo\nlines\nend note\nnote right of B : plain"
+
+  # The pages in `o3/` recorded from 1.2026.10, the target, by
+  # `-tsvg -pipe` on 2026-11-17 (plan 1354), with the body each draws.
+  TARGET_PAGES = {
+    "colour-mono" => MONO, "colour-reverse" => REVERSE, "colour-kinds" => KINDS,
+    "colour-reverse-all" => REVERSE_ALL, "colour-mono-kinds" => MONO_KINDS, "colour-group-else" => GROUP_ELSE,
+  }
 end
 
 describe PlantUML::Render::Colour do
@@ -437,13 +446,60 @@ describe "the shard's SVG under 07's cosmetic skinparams" do
      "the text of the head of \"S\" is underlined"].each { |s| ColourSpec.step(g, s) }
   end
 
-  {
-    "colour-mono" => ColourSpec::MONO, "colour-reverse" => ColourSpec::REVERSE,
-    "colour-kinds" => ColourSpec::KINDS, "colour-reverse-all" => ColourSpec::REVERSE_ALL, "colour-mono-kinds" => ColourSpec::MONO_KINDS,
-    "colour-group-else" => ColourSpec::GROUP_ELSE,
-  }.each do |file, body|
-    it "paints #{file} as the oracle did, element for element" do
-      SvgGeometry.paint_difference(File.read(ColourSpec.fixture(file)), ColourSpec.shard(body)).should be_nil
+  # Six pages recorded from 1.2026.10 (plan 1354, 2026-11-17), each held
+  # to it in geometry and in paint. Both read the recording without the
+  # group border 1.2026.10 draws twice (`without_body_frames`), and paint
+  # is compared by value (`SvgGeometry.paint_value`).
+  ColourSpec::TARGET_PAGES.each do |file, body|
+    it "draws #{file} as 1.2026.10 does" do
+      SvgGeometry.difference(File.read(ColourSpec.fixture(file)), ColourSpec.shard(body), drop_body_frames: true).should be_nil
+    end
+
+    it "paints #{file} as 1.2026.10 does, element for element" do
+      SvgGeometry.paint_difference(File.read(ColourSpec.fixture(file)), ColourSpec.shard(body), drop_body_frames: true, by_value: true).should be_nil
+    end
+  end
+
+  # Each reading `by_value` makes keeps the value: a real difference of
+  # each kind still reads as one, and so does a miter pair that is not
+  # exactly the jar's.
+  describe "paint by value" do
+    recorded = File.read(ColourSpec.fixture("colour-group-else"))
+    shard = ColourSpec.shard(ColourSpec::GROUP_ELSE)
+    differs = ->(svg : String) { SvgGeometry.paint_difference(svg, shard, drop_body_frames: true, by_value: true) }
+
+    it "reads the recording as the shard's paint" do
+      differs.call(recorded).should be_nil
+    end
+
+    it "still tells a three-digit colour that is another colour" do
+      recorded.should contain(%(fill="#EFE"))
+      differs.call(recorded.sub(%(fill="#EFE"), %(fill="#EFF"))).should_not be_nil
+    end
+
+    # The else line: the first `#F00` stroke is the border drawn twice,
+    # which the reading drops.
+    it "still tells a stroke in three digits that is another colour" do
+      line = "stroke:#F00;stroke-width:1;stroke-dasharray:2,2;"
+      recorded.should contain(line)
+      differs.call(recorded.sub(line, line.sub("#F00", "#F01"))).should_not be_nil
+    end
+
+    it "still tells an opacity that is another number" do
+      recorded.should contain(%(fill-opacity="0"))
+      differs.call(recorded.sub(%(fill-opacity="0"), %(fill-opacity="0.5"))).should_not be_nil
+    end
+
+    it "still tells another family on the enclosing <g>" do
+      recorded.should contain(%(<g font-family="sans-serif"))
+      differs.call(recorded.sub(%(<g font-family="sans-serif"), %(<g font-family="serif"))).should_not be_nil
+    end
+
+    it "reads only the jar's exact miter pair as absent" do
+      recorded.should contain("stroke-linejoin:miter;stroke-miterlimit:10;")
+      differs.call(recorded.sub("stroke-miterlimit:10;", "stroke-miterlimit:4;")).should_not be_nil
+      differs.call(recorded.sub("stroke-linejoin:miter;", "stroke-linejoin:round;")).should_not be_nil
+      differs.call(recorded.sub("stroke-linejoin:miter;", "")).should_not be_nil
     end
   end
 

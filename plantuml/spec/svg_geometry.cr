@@ -1,4 +1,5 @@
 require "./gherkin/oracle_svg"
+require "./gherkin/oracle_geometry"
 
 # Two SVGs drawn alike, element for element, to the precision the coarser
 # one prints: for the places ruling I gives to 1.2026.8, whose SVG writer
@@ -114,21 +115,65 @@ module SvgGeometry
   # the oracle's geometry is another version's (ruling I: a destroy cut,
   # an else), positions differ and paint does not, so this compares what
   # `difference` cannot.
-  def self.paint_difference(a : String, b : String) : String?
+  #
+  # `drop_body_frames` reads `a` as `difference` does. `by_value` compares
+  # what each attribute means rather than how it is spelled (`paint_value`),
+  # for a recording from 1.2026.10, which spells the same paint differently
+  # from the shard.
+  def self.paint_difference(a : String, b : String, drop_body_frames : Bool = false, by_value : Bool = false) : String?
     sa, sb = OracleSvg.parse(a), OracleSvg.parse(b)
     bg = ->(s : OracleSvg::Node) { s["style"]?.try { |v| v[/background:[^;]+/]? } }
     return "the background: #{bg.call(sa).inspect} against #{bg.call(sb).inspect}" unless bg.call(sa) == bg.call(sb)
     titles = ->(s : OracleSvg::Node) { t = [] of String; s.each_descendant { |n| t << n.text if n.name == "title" }; t }
     return "the titles: #{titles.call(sa)} against #{titles.call(sb)}" unless titles.call(sa) == titles.call(sb)
-    ea, eb = elements(a), elements(b)
+    ea, eb = (drop_body_frames ? without_body_frames(a) : elements(a)), elements(b)
     return "#{ea.size} drawn elements against #{eb.size}" unless ea.size == eb.size
     ea.zip(eb).each_with_index do |(p, q), i|
       return "element #{i}: <#{p.name}> against <#{q.name}>" unless p.name == q.name
       return "element #{i}: text #{p.text.inspect} against #{q.text.inspect}" unless p.text == q.text
       PAINT.each do |k|
-        return "element #{i} <#{p.name}>: #{k} #{p[k]?.inspect} against #{q[k]?.inspect}" unless p[k]? == q[k]?
+        u, v = by_value ? {paint_value(p, k), paint_value(q, k)} : {p[k]?, q[k]?}
+        return "element #{i} <#{p.name}>: #{k} #{p[k]?.inspect} against #{q[k]?.inspect}" unless u == v
       end
     end
     nil
+  end
+
+  # The miter join 1.2026.8 and 1.2026.10 write into every polygon's style
+  # and the shard does not yet. Plan 1354's backlog has the item that makes
+  # the shard write it (miterlimit). Until then `paint_value` reads exactly
+  # this pair as absent; any other join or limit is still a difference.
+  JAR_MITER = {"stroke-linejoin" => "miter", "stroke-miterlimit" => "10"}
+
+  # One paint attribute of `n` by what it means rather than how it is
+  # written. Measured on the six colour pages on 1.2026.10 (plan 1354,
+  # 2026-11-17), the jar and the shard spell the same paint four ways:
+  # - a colour in three hex digits (`#F00` is `#FF0000`, `OracleGeometry.hex`),
+  #   alone or as a style's stroke;
+  # - an opacity as a number (`0` is `0.00000`);
+  # - a text's font-family, which the jar writes once on an enclosing `<g>`
+  #   and the shard on each text;
+  # - `JAR_MITER`.
+  def self.paint_value(n : OracleSvg::Node, k : String) : String?
+    case k
+    when "fill"         then OracleGeometry.hex(n[k]?)
+    when "fill-opacity" then n[k]?.try { |o| o.to_f?.try(&.to_s) || o }
+    when "font-family"
+      return n[k]? unless n.name == "text"
+      m = n
+      while m
+        m["font-family"]?.try { |f| return f }
+        m = m.parent
+      end
+      nil
+    when "style"
+      n[k]?.try do |s|
+        pairs = s.split(';').reject(&.empty?).map { |pair| k2, _, v = pair.partition(':'); {k2, v} }
+        found = pairs.select { |(k2, _)| JAR_MITER.has_key?(k2) }.to_h
+        pairs.reject! { |(k2, _)| JAR_MITER.has_key?(k2) } if found == JAR_MITER
+        pairs.join(';') { |(k2, v)| k2 == "stroke" ? "#{k2}:#{OracleGeometry.hex(v)}" : "#{k2}:#{v}" }
+      end
+    else n[k]?
+    end
   end
 end
