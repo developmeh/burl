@@ -54,6 +54,35 @@ module PlantUML::Preproc
       Local.new(global, args)
     end
 
+    # 1.2026.10 reads `$foo` and `foo` as one variable, kept under the
+    # spelling that created it (`VariableAlias`, upstream 9d5e0d8d, @
+    # a00eddaf); 1.2026.8 kept two. Each store is searched for the exact
+    # spelling, then the other one. Measured 2026-11-17 on 1.2026.10:
+    # `!foo = 1`, `!$foo = 2`, label `$foo foo` draws `$2 2` (1.2026.8:
+    # `2 1`), and C4_Sequence's `!if (type != "")` beside a `$type`
+    # argument reads that argument (plan 1354 M5c).
+    #
+    # `VariableAlias.alias`: the other spelling, or nil for "" and "$".
+    def self.other_spelling(name : String) : String?
+      if name.starts_with?('$')
+        name.size > 1 ? name[1..] : nil
+      else
+        name.empty? ? nil : "$#{name}"
+      end
+    end
+
+    # `VariableAlias.resolveKey`: the key a write to `name` lands on.
+    def self.resolve_key(store : Hash(String, Value), name : String) : String
+      return name if store.has_key?(name)
+      other = other_spelling(name)
+      other && store.has_key?(other) ? other : name
+    end
+
+    # `VariableAlias.get`: the exact spelling, else the other one.
+    def self.alias_get(store : Hash(String, Value), name : String) : Value?
+      store[name]? || other_spelling(name).try { |o| store[o]? }
+    end
+
     # A trie over names, as `TrieImpl.getLonguestMatchStartingIn` reads it:
     # the longest name that starts at `pos`.
     def self.longest(names : Enumerable(String), s : Array(Char), pos : Int32) : String
@@ -69,13 +98,15 @@ module PlantUML::Preproc
   class Global < Memory
     @vars = {} of String => Value
 
+    # `TMemoryGlobal.getVariable`.
     def get(name : String) : Value?
-      @vars[name]?
+      Memory.alias_get(@vars, name)
     end
 
+    # `TMemoryGlobal.putVariable`: under the spelling already stored.
     def put(name : String, value : Value, scope : Symbol?) : Nil
       raise Error.new("a preprocessor !local outside a function (Cannot use local variable here)") if scope == :local
-      @vars[name] = value
+      @vars[Memory.resolve_key(@vars, name)] = value
     end
 
     def empty? : Bool
@@ -100,19 +131,24 @@ module PlantUML::Preproc
 
     getter global : Global
 
+    # `TMemoryLocal.getVariable`: the arguments, the globals, the locals,
+    # each by either spelling, the exact one first.
     def get(name : String) : Value?
-      @overridden[name]? || @global.get(name) || @local[name]?
+      Memory.alias_get(@overridden, name) || @global.get(name) || Memory.alias_get(@local, name)
     end
 
+    # `TMemoryLocal.putVariable`: each store's choice made with either
+    # spelling, the write landing on the spelling that store holds.
     def put(name : String, value : Value, scope : Symbol?) : Nil
+      key = Memory.resolve_key(@overridden, name)
       if scope == :global
         @global.put(name, value, scope)
-      elsif scope == :local || @overridden.has_key?(name)
-        @overridden[name] = value
+      elsif scope == :local || @overridden.has_key?(key)
+        @overridden[key] = value
       elsif @global.get(name)
         @global.put(name, value, scope)
       else
-        @local[name] = value
+        @local[Memory.resolve_key(@local, name)] = value
       end
     end
 

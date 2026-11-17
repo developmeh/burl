@@ -104,3 +104,38 @@ describe "the preprocessor's warning for a variable declared without $" do
     banner.call("!$x = 1\n[*] --> A\nA --> B").should be_false
   end
 end
+
+# 1.2026.10 reads `$foo` and `foo` as one variable, kept under the
+# spelling that created it (upstream 9d5e0d8d; burl-coordinator's revised
+# ruling, plan 1354 M5c). Every fixture is the picture oracle's own SVG,
+# recorded 2026-11-17 from the 1.2026.10 jar; the `o` names are
+# burl-support's break-pass probes. On 1.2026.8 alias-foo drew `2 1`,
+# o3 `L G`, o11 `G x`, and the empty-type boundary an extra `[]` line.
+describe "a preprocessor variable written both with and without $" do
+  {
+    "alias-foo"               => "!foo = 1\n!$foo = 2\nA -> B : $foo foo",
+    "alias-foo-rev"           => "!$foo = 1\n!foo = 2\nA -> B : $foo foo",
+    "alias-o2-fn-arg"         => "!$x = \"G\"\n!function $f(x)\n!return x + \"1\"\n!endfunction\nA -> B : $f(\"a\")",
+    "alias-o3-local"          => "!$x = \"G\"\n!procedure $p()\n!local x = \"L\"\nA -> B : x $x\n!endprocedure\n$p()",
+    "alias-o4-cond"           => "!foo = 1\n!$foo ?= 2\nA -> B : $foo foo",
+    "alias-o6-getvalue"       => "!foo = 1\nA -> B : %get_variable_value(\"$foo\")",
+    "alias-o7-getvalue-arg"   => "!procedure $p($a)\nA -> B : %get_variable_value(\"a\")\n!endprocedure\n$p(\"x\")",
+    "alias-o11-arg"           => "!$a = \"G\"\n!procedure $p(a)\nA -> B : $a a\n!endprocedure\n$p(\"x\")",
+    "alias-o12-arg-rev"       => "!a = \"G\"\n!procedure $p($a)\nA -> B : $a a\n!endprocedure\n$p(\"x\")",
+    "alias-o14-arg-bare"      => "!$a = \"G\"\n!procedure $p(a)\nA -> B : a\n!endprocedure\n$p(\"x\")",
+    "alias-c4seq-empty-type"  => "!include <C4/C4_Sequence>\nBoundary(b, \"Lbl\")\nContainer(api, \"API\", \"Java\")\nBoundary_End()",
+    "alias-j3-dotted"         => "!$foo = \"x\"\n!$r = foo.y\nA -> B : $r",
+    "alias-j4-dotted-rev"     => "!foo = \"x\"\n!$r = $foo.y\nA -> B : $r",
+    "alias-j5-dotted-control" => "!$foo = \"x\"\n!$r = $foo.y\nA -> B : $r",
+    "alias-o13b-return"       => "!$a = \"G\"\n!function f(a)\n!return \"[\" + $a + \"]\"\n!endfunction\nA -> B : f(\"x\")",
+  }.each do |name, body|
+    it "draws #{body.inspect} as 1.2026.10 does (#{name})" do
+      d = PlantUML.parse(PreprocWarningSpec.source(body))
+      d.unsupported.map(&.construct).should be_empty
+      pages = PlantUML::Render::Svg.render_pages(d)
+      pages.size.should eq(1)
+      o = PreprocWarningSpec.fixture(name)
+      (SvgGeometry.difference(o, pages[0]) || SvgGeometry.size_difference(o, pages[0])).should be_nil
+    end
+  end
+end
