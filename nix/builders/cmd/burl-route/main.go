@@ -9,6 +9,14 @@
 //	    gate's ask, the build path, the box's answer) and reads the lock
 //	    files' holders off /proc/locks. It never takes a lock, builds,
 //	    wakes or sleeps anything.
+//	    After the route, it probes every other remote builder nix may
+//	    spill the run onto, each bounded at its ask_timeout, in spill:
+//	    lines (ROUTEPIN).
+//	burl-route wake <builder>
+//	    Wakes one builder as the wrapper would: Wake-on-LAN and a bounded
+//	    wait for an answer, or the aws wake_command under the shared boxup
+//	    lock. Exits 0 when it answers, 2 when it does not. Nothing calls
+//	    it until the cutover (S4); the wrapper keeps its own wake.
 //	burl-route machines
 //	    The /etc/nix/machines text for the remote builders, to paste.
 //	burl-route validate
@@ -21,7 +29,9 @@
 // BURL_SLOT_DIR, BURL_BUILD_SLOTS, BURL_CHECK_SLOTS, BURL_BOX_CHECK_SLOTS,
 // BURL_DESK_CHECK_SLOTS, BURL_DESK_KEY, BURL_DESK_ASK, BURL_DESK_PATH,
 // BURL_BOX_ANSWERS, BURL_DESK_ASK_TIMEOUT, BURL_DESK_WAKE_TIMEOUT,
-// BURL_DESK_NOANSWER_TTL and BURL_DESK_POLL. The DESK names apply to the
+// BURL_DESK_NOANSWER_TTL, BURL_DESK_POLL, BURL_DESK_WOL (a command run in
+// place of the native Wake-on-LAN packet) and BURL_BOX_UP (the aws
+// wake_command). The DESK names apply to the
 // first gated builder, the BOX names to the builder that waits. BURL_NEEDS
 // lists routing features a builder must carry, such as burl-render-exact.
 package main
@@ -31,13 +41,15 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"burl/builders/internal/config"
 	"burl/builders/internal/route"
+	"burl/builders/internal/wake"
 )
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: burl-route plan <BURL_BUILD_KIND> <cmd...> | burl-route machines | burl-route validate")
+	fmt.Fprintln(os.Stderr, "usage: burl-route plan <BURL_BUILD_KIND> <cmd...> | burl-route wake <builder> | burl-route machines | burl-route validate")
 	os.Exit(64)
 }
 
@@ -70,9 +82,48 @@ func main() {
 			fmt.Println(l)
 		}
 		os.Exit(p.Exit)
+	case "wake":
+		if len(os.Args) != 3 {
+			usage()
+		}
+		if err := applyEnv(cfg); err != nil {
+			fmt.Fprintf(os.Stderr, "burl-route: %v\n", err)
+			os.Exit(78)
+		}
+		os.Exit(wakeOne(cfg, os.Args[2]))
 	default:
 		usage()
 	}
+}
+
+func wakeOne(cfg *config.Config, name string) int {
+	var b *config.Builder
+	for _, r := range cfg.Remotes() {
+		if r.Name == name {
+			b = &r
+		}
+	}
+	if b == nil {
+		fmt.Fprintf(os.Stderr, "burl-route: no remote builder %q\n", name)
+		return 2
+	}
+	w := &wake.Waker{
+		Cfg: cfg, B: *b,
+		Ask: route.Live{}.Ask,
+		// Bounded, unlike the plan's Answers (AC 7b).
+		Answers: func(b config.Builder) bool { return wake.RunQuiet(b.Answers, b.AskTimeout) == nil },
+		Send:    wake.SendWOL,
+		Run:     wake.RunBounded,
+		Now:     time.Now,
+		Sleep:   time.Sleep,
+		Stdout:  os.Stdout,
+		Stderr:  os.Stderr,
+	}
+	// The wrapper's BURL_DESK_WOL: a command in place of the packet.
+	if v := os.Getenv("BURL_DESK_WOL"); v != "" {
+		w.Send = func(string, string) error { return wake.RunBounded(strings.Fields(v), b.WakeTimeout) }
+	}
+	return w.Wake()
 }
 
 // applyEnv lays the wrapper's variables over the file, then re-validates.
@@ -131,6 +182,7 @@ func applyEnv(cfg *config.Config) error {
 	}
 	if box != nil {
 		cmd("BURL_BOX_ANSWERS", &box.Answers)
+		cmd("BURL_BOX_UP", &box.WakeCommand)
 		if err := num("BURL_BOX_CHECK_SLOTS", &box.Slots); err != nil {
 			return err
 		}

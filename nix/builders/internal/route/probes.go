@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -44,6 +45,40 @@ func run(argv []string, timeout int, combined bool) (string, error) {
 	cmd.WaitDelay = time.Second
 	err := cmd.Run()
 	return out.String(), err
+}
+
+// Spill runs every builder's probe at once, each under its own bound.
+func (Live) Spill(bs []config.Builder) []SpillResult {
+	out := make([]SpillResult, len(bs))
+	var wg sync.WaitGroup
+	for i, b := range bs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			out[i] = SpillProbe(b)
+		}()
+	}
+	wg.Wait()
+	return out
+}
+
+// SpillProbe is one builder's: its path command, or its answers command
+// when it has none, cut off at its ask_timeout. Unlike Answers it is
+// always bounded: a builder that holds a connection open without
+// answering (TCP open, ssh silent at the banner) is the case it is for.
+func SpillProbe(b config.Builder) SpillResult {
+	argv := b.Path
+	if len(argv) == 0 {
+		argv = b.Answers
+	}
+	start := time.Now()
+	out, err := run(argv, b.AskTimeout, true)
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	r := SpillResult{OK: err == nil, Last: lines[len(lines)-1]}
+	if err != nil && time.Since(start) >= time.Duration(b.AskTimeout)*time.Second {
+		r.TimedOut = true
+	}
+	return r
 }
 
 func (Live) Readable(path string) bool {

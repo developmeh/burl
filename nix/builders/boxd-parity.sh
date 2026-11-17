@@ -1,20 +1,22 @@
 #!/usr/bin/env bash
 # Usage: bash nix/builders/boxd-parity.sh <burl-boxd> <socket-maker>
 #
-# Plan 1352, slice S2: burl-boxd against the bash scripts it ports,
-# nix/deskbox/deskbox.sh (gate, ask, stat) and nix/buildbox/stat.sh. Run
-# from the repository root. Five parts, each of which must pass:
+# Plan 1352, slices S2 and S3: burl-boxd against the bash scripts it
+# ports, nix/deskbox/deskbox.sh (gate, ask, hold, idle, stat),
+# nix/buildbox/stat.sh and nix/buildbox/idle.sh. Run from the repository
+# root. Seven parts, each of which must pass:
 #
 #   A. deskbox-spec.sh runs against deskbox.sh and against burl-boxd (by
-#      testdata/boxd/as-deskbox.sh), with idle skipped for both: burl-boxd
-#      has no idle until S3. Both must pass, and the transcripts, which
+#      testdata/boxd/as-deskbox.sh), every section, idle included (S3).
+#      Both must pass, and the transcripts, which
 #      hold every run's arguments, exit status, stdout and stderr apart,
-#      stub calls and lease file, must be byte-identical.
+#      stub calls, lease file and idle tick file, must be byte-identical.
 #   B. stat-spec.sh runs against stat.sh and against burl-boxd (by
 #      testdata/boxd/as-stat.sh). Both must pass every case.
 #   C. On this host, stat.sh and burl-boxd stat read the same fixtures and
-#      the same real filesystems (df's disk fields against statfs). Their
-#      output must be byte-identical.
+#      the same real filesystems (df's disk fields against statfs). df's
+#      reading must fall between two native ones, and every other field
+#      must be byte-identical (see the part itself).
 #   D. With no PS given, stat.sh reads the real `ps` and burl-boxd reads
 #      /proc. Their builds and jobs must be identical.
 #   E. testdata/boxd/human.tsv, the df -h renderings go test holds
@@ -23,6 +25,13 @@
 #      human_readable as `df -h`. It includes the unit boundary, where
 #      1023.6G rounds up to 1.0T. The bash side is the reference
 #      (burl-coordinator's ruling (b), 2026-11-17).
+#   F. idle-spec.sh runs against idle.sh and against burl-boxd
+#      idle-poweroff (by testdata/boxd/as-idle.sh). Both must pass, and the
+#      transcripts (each run's arguments, exit status, log lines, last-busy,
+#      sshd calls, post and power-off order) must be byte-identical.
+#   G. On a port of its own: a listener alone counts none; two real
+#      established TCP connections count two, equal to what the real `ss`
+#      counts for that port; closed, none again.
 #
 # C and D read a live machine, which can change between the two reads,
 # so each tries ten times before it fails. Nothing here writes outside
@@ -37,8 +46,8 @@ ok() { echo "ok: $1"; }
 bad() { echo "FAIL: $1"; failed=1; }
 
 # --- A
-DESKBOX_SPEC_SKIP_IDLE=1 DESKBOX_SPEC_TRANSCRIPT=$T/bash.t bash nix/deskbox/deskbox-spec.sh nix/deskbox/deskbox.sh >"$T/a-bash.log" 2>&1; ra=$?
-DESKBOX_SPEC_SKIP_IDLE=1 DESKBOX_SPEC_TRANSCRIPT=$T/boxd.t bash nix/deskbox/deskbox-spec.sh "$here/testdata/boxd/as-deskbox.sh" >"$T/a-boxd.log" 2>&1; rb=$?
+DESKBOX_SPEC_TRANSCRIPT=$T/bash.t bash nix/deskbox/deskbox-spec.sh nix/deskbox/deskbox.sh >"$T/a-bash.log" 2>&1; ra=$?
+DESKBOX_SPEC_TRANSCRIPT=$T/boxd.t bash nix/deskbox/deskbox-spec.sh "$here/testdata/boxd/as-deskbox.sh" >"$T/a-boxd.log" 2>&1; rb=$?
 runs=$(grep -c '^== run' "$T/bash.t" 2>/dev/null || echo 0)
 if [ $ra != 0 ]; then
   bad "A: deskbox-spec fails against deskbox.sh itself"; grep FAIL "$T/a-bash.log"
@@ -49,7 +58,7 @@ elif [ "$runs" -lt 30 ]; then
 elif ! cmp -s "$T/bash.t" "$T/boxd.t"; then
   bad "A: the transcripts differ"; diff "$T/bash.t" "$T/boxd.t" | head -40
 else
-  ok "A: deskbox-spec, $(grep -c '^ok' "$T/a-boxd.log") cases pass on both, and $runs runs are byte-identical (stdout and stderr apart, exit statuses, stub calls, the lease file)"
+  ok "A: deskbox-spec, $(grep -c '^ok' "$T/a-boxd.log") cases pass on both, and $runs runs are byte-identical (stdout and stderr apart, exit statuses, stub calls, the lease and tick files)"
 fi
 
 # --- B
@@ -127,5 +136,59 @@ while IFS=$'\t' read -r bytes want; do
 done <"$here/testdata/boxd/human.tsv"
 [ "$n" -ge 20 ] || bad "E: only $n sizes in human.tsv"
 [ $failed = 1 ] || ok "E: all $n df -h renderings in human.tsv are coreutils' own"
+
+# --- F
+IDLE_SPEC_TRANSCRIPT=$T/idle-bash.t bash nix/buildbox/idle-spec.sh nix/buildbox/idle.sh >"$T/f-bash.log" 2>&1; ra=$?
+IDLE_SPEC_TRANSCRIPT=$T/idle-boxd.t bash nix/buildbox/idle-spec.sh "$here/testdata/boxd/as-idle.sh" >"$T/f-boxd.log" 2>&1; rb=$?
+runs=$(grep -c '^== run' "$T/idle-bash.t" 2>/dev/null || echo 0)
+if [ $ra != 0 ]; then
+  bad "F: idle-spec fails against idle.sh itself"; grep FAIL "$T/f-bash.log"
+elif [ $rb != 0 ]; then
+  bad "F: idle-spec fails against burl-boxd ($(grep -c '^FAIL' "$T/f-boxd.log") case(s))"; grep FAIL "$T/f-boxd.log"
+elif [ "$runs" -lt 20 ]; then
+  bad "F: only $runs runs in the transcript"
+elif ! cmp -s "$T/idle-bash.t" "$T/idle-boxd.t"; then
+  bad "F: the transcripts differ"; diff "$T/idle-bash.t" "$T/idle-boxd.t" | head -40
+else
+  ok "F: idle-spec, $(grep -c '^ok' "$T/f-boxd.log") cases pass on both, and $runs runs are byte-identical (logs, last-busy, sshd calls, post and power-off order)"
+fi
+
+# --- G
+# A listener on a free port: a listening socket is not a session, so
+# none. Then two clients connected to it: two established sockets whose
+# local port is the listener's (the count must not merely equal ss's by
+# counting the listener instead). Then closed: none.
+cat >"$T/conn.py" <<'PY'
+import os, socket, sys, time
+def until(f):
+    end = time.time() + 20
+    while not os.path.exists(f):
+        if time.time() > end: sys.exit("timed out waiting for " + f)
+        time.sleep(0.05)
+s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(2)
+open(sys.argv[1], "w").write(str(s.getsockname()[1]))
+until(sys.argv[2])
+cs = [socket.create_connection(s.getsockname()) for _ in range(2)]
+acc = [s.accept()[0] for _ in range(2)]
+open(sys.argv[3], "w").write("up")
+until(sys.argv[4])
+PY
+python3 "$T/conn.py" "$T/port" "$T/go" "$T/up" "$T/done" & cp=$!
+for _ in $(seq 50); do [ -s "$T/port" ] && break; sleep 0.1; done
+port=$(cat "$T/port" 2>/dev/null)
+native_listen=$("$BOXD" established "$port")
+touch "$T/go"
+for _ in $(seq 50); do [ -s "$T/up" ] && break; sleep 0.1; done
+sleep 0.2
+native=$("$BOXD" established "$port"); real=$(ss -Htn state established "( sport = :$port )" | wc -l)
+touch "$T/done"; wait $cp 2>/dev/null
+native_after=$("$BOXD" established "$port")
+if [ -z "$port" ] || [ ! -s "$T/up" ]; then
+  bad "G: the test connections did not come up"
+elif [ "$native_listen" = 0 ] && [ "$native" = "$real" ] && [ "$native" = 2 ] && [ "$native_after" = 0 ]; then
+  ok "G: port $port: listening only, native $native_listen; two established, native $native, ss $real; closed, native $native_after"
+else
+  bad "G: port $port: listening only, native $native_listen (want 0); two established, native $native, ss $real (want 2); closed, native $native_after (want 0)"
+fi
 
 exit $failed

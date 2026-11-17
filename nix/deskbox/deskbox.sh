@@ -81,7 +81,15 @@
 # SUSPEND (the command), INHIBIT (systemd-inhibit, for the gate),
 # INHIBIT_LIST (the command listing inhibitors, for idle), HOLD_SECONDS (60),
 # SLEEP (the command the hold runs), DESK_NOW (the time, in seconds),
-# LEASE_FILE and LEASE_SECONDS (300).
+# LEASE_FILE and LEASE_SECONDS (300), SLEEP_METHOD (suspend, poweroff or
+# none) and POWEROFF (the command poweroff runs).
+#
+# SLEEP_METHOD is how idle puts the desktop to sleep once it has been idle
+# for IDLE_MINUTES ticks. It is a setting because whether the desktop
+# should suspend at all is open: one suspend in three hung on resume in
+# the NVIDIA driver (plan 281, DESKSLEEP residual), and Paul's ruling
+# among keeping suspend, stopping, and powering off instead becomes this
+# one value (plan 1352, S3). An unknown value never sleeps.
 set -uo pipefail
 
 loginctl_cmd=${LOGINCTL:-/usr/bin/loginctl}
@@ -90,6 +98,8 @@ builds=${BUILDS_DIR:-/nix/var/nix/builds}
 state=${IDLE_STATE:-/var/lib/burl-deskbox/idle-ticks}
 limit=${IDLE_MINUTES:-30}
 suspend_cmd=${SUSPEND:-/usr/bin/systemctl suspend}
+sleep_method=${SLEEP_METHOD:-suspend}
+poweroff_cmd=${POWEROFF:-/usr/bin/systemctl poweroff}
 inhibit_cmd=${INHIBIT:-/usr/bin/systemd-inhibit}
 inhibit_list_cmd=${INHIBIT_LIST:-/usr/bin/systemd-inhibit --list --no-legend --no-pager}
 hold=${HOLD_SECONDS:-60}
@@ -157,7 +167,12 @@ seconds_since_login() {
     if [ -z "$newest" ] || [ "$t" -gt "$newest" ]; then newest=$t; fi
   done
   [ -n "$newest" ] || return 1
-  echo $(($now - newest))
+  # A login stamped in the future (a clock step, or logind and this host
+  # disagreeing) counts as just now, so the hold is never longer than
+  # HOLD_SECONDS (FUTUREHOLD, plan 1352).
+  local since=$((now - newest))
+  [ "$since" -ge 0 ] || since=0
+  echo "$since"
 }
 
 # Prints the lease's age in seconds and succeeds while it is live.
@@ -277,11 +292,29 @@ case $mode in
     # Reset before suspending, so the wake starts a fresh window rather
     # than suspending again on the first tick after it.
     echo 0 >"$state"
-    echo "burl-deskbox-idle: no build and nobody logged in for $ticks ticks (limit $limit); suspending"
-    if ! $suspend_cmd; then
-      echo "burl-deskbox-idle: the suspend failed"
-      exit 1
-    fi
+    case $sleep_method in
+      suspend)
+        echo "burl-deskbox-idle: no build and nobody logged in for $ticks ticks (limit $limit); suspending"
+        if ! $suspend_cmd; then
+          echo "burl-deskbox-idle: the suspend failed"
+          exit 1
+        fi
+        ;;
+      poweroff)
+        echo "burl-deskbox-idle: no build and nobody logged in for $ticks ticks (limit $limit); powering off"
+        if ! $poweroff_cmd; then
+          echo "burl-deskbox-idle: the power-off failed"
+          exit 1
+        fi
+        ;;
+      none)
+        echo "burl-deskbox-idle: no build and nobody logged in for $ticks ticks (limit $limit); SLEEP_METHOD is none, so staying up"
+        ;;
+      *)
+        echo "burl-deskbox-idle: SLEEP_METHOD is '$sleep_method', not suspend, poweroff or none; staying up"
+        exit 2
+        ;;
+    esac
     ;;
   stat)
     # One buildbox.stat for the desktop's kwike (AC 8): nix/buildbox/stat.sh's

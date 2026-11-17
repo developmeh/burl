@@ -56,12 +56,13 @@ exec "$@"
 EOF
 printf '#!/usr/bin/env bash\necho "daemon $*" >>"%s"\necho daemon-ran\n' "$work/calls" >"$work/daemon"
 printf '#!/usr/bin/env bash\necho suspend >>"%s"\nexit ${SUSPEND_RC:-0}\n' "$work/calls" >"$work/suspend"
+printf '#!/usr/bin/env bash\necho poweroff >>"%s"\nexit ${POWEROFF_RC:-0}\n' "$work/calls" >"$work/poweroff"
 printf '#!/usr/bin/env bash\ncat "%s" 2>/dev/null\n' "$work/inhibitors" >"$work/inhibit-list"
-chmod +x "$work/loginctl" "$work/inhibit" "$work/daemon" "$work/suspend" "$work/inhibit-list"
+chmod +x "$work/loginctl" "$work/inhibit" "$work/daemon" "$work/suspend" "$work/poweroff" "$work/inhibit-list"
 # The nix sandbox has no /usr/bin/env: each stub runs the bash running this.
 stub_bash=$(command -v bash)
 fix_shebang() { sed -i "1s|^#!/usr/bin/env bash\$|#!$stub_bash|" "$@"; }
-fix_shebang "$work/loginctl" "$work/inhibit" "$work/daemon" "$work/suspend" "$work/inhibit-list"
+fix_shebang "$work/loginctl" "$work/inhibit" "$work/daemon" "$work/suspend" "$work/poweroff" "$work/inhibit-list"
 
 # The sessions measured on the desktop, 2026-11-16.
 greeter="25 greeter no active"
@@ -78,7 +79,7 @@ fresh() {
 }
 run() { # mode-arg-or-empty: runs deskbox.sh with every input stubbed
   env LOGINCTL="$work/loginctl" NIX_DAEMON="$work/daemon" INHIBIT="$work/inhibit" \
-    INHIBIT_LIST="$work/inhibit-list" SUSPEND="$work/suspend" \
+    INHIBIT_LIST="$work/inhibit-list" SUSPEND="$work/suspend" POWEROFF="$work/poweroff" \
     BUILDS_DIR="$work/builds" IDLE_STATE="$work/state" IDLE_MINUTES=30 \
     LEASE_FILE="${LEASE_FILE:-$work/lease}" \
     bash "$deskbox_sh" "$@" >"$work/stdout" 2>"$work/stderr"
@@ -104,6 +105,9 @@ run() { # mode-arg-or-empty: runs deskbox.sh with every input stubbed
       # The wrapper lease, as this run left it (plan 281, DESKSLEEP).
       echo "-- lease"
       [ ! -e "$work/lease" ] || [ -L "$work/lease" ] || [ ! -f "$work/lease" ] || cat "$work/lease"
+      # The idle tick count, as this run left it (plan 1352, S3).
+      echo "-- state"
+      cat "$work/state" 2>/dev/null
     } >>"$DESKBOX_SPEC_TRANSCRIPT"
   fi
   return $rc
@@ -170,6 +174,9 @@ hold_case "a login 59 s ago holds 1 s" 59 1
 hold_case "a login 60 s ago is refused at once" 60 -
 hold_case "a login an hour ago is refused at once" 3600 -
 hold_case "a login with no readable time is refused at once" - -
+# FUTUREHOLD (plan 1352): a login stamped 30 s in the future counts as
+# just now, so the hold is HOLD_SECONDS, never more.
+hold_case "a login stamped 30 s in the future holds 60 s, no more" -30 60
 # The newest of two logins sets the hold.
 fresh "3 user no active $((t0 - 3600))" "7 user no active $((t0 - 10))"
 DESK_NOW=$t0 SLEEP="$work/sleep" run gate
@@ -247,10 +254,6 @@ fresh "$greeter"; DESK_NOW=$t0 SSH_ORIGINAL_COMMAND="hold; id" run; rc=$?
 if [ $rc -eq 2 ] && [ ! -e "$work/lease" ]; then ok "forced command: a command after hold is refused"; else bad "forced command: hold; id" "rc=$rc"; fi
 
 # --- idle -----------------------------------------------------------------
-# DESKBOX_SPEC_SKIP_IDLE skips this section: burl-boxd has no idle mode
-# until plan 1352's slice S3, so its parity run (nix/builders/boxd-parity.sh)
-# sets it for both implementations.
-if [ -z "${DESKBOX_SPEC_SKIP_IDLE:-}" ]; then
 idle_n() { local i; for i in $(seq 1 "$1"); do run idle; done; }
 fresh "$greeter" "$my_ssh"; idle_n 29
 if ! called suspend && [ "$(cat "$work/state")" = 29 ]; then ok "idle: 29 idle ticks keep the desktop"; else bad "idle: 29 ticks" "state=$(cat "$work/state"), calls: $(tr '\n' ';' <"$work/calls")"; fi
@@ -359,8 +362,34 @@ elif called suspend; then
 else
   bad "idle lease: FIFO" "no suspend, state=$(cat "$work/state")"
 fi
-# The end of the idle section, which DESKBOX_SPEC_SKIP_IDLE skips.
-fi
+
+# SLEEP_METHOD (plan 1352, S3): how idle sleeps at the limit. Each is a
+# 30th idle tick from a count of 29.
+sleep_case() { # name, SLEEP_METHOD, expected rc, expected call or -, message, [POWEROFF_RC]
+  fresh "$greeter"; echo 29 >"$work/state"
+  SLEEP_METHOD="$2" POWEROFF_RC="${6:-0}" run idle; local rc=$?
+  local called_ok=yes
+  case $4 in
+    -) { called suspend || called poweroff; } && called_ok=no ;;
+    suspend) { called suspend && ! called poweroff; } || called_ok=no ;;
+    poweroff) { called poweroff && ! called suspend; } || called_ok=no ;;
+  esac
+  if [ "$rc" = "$3" ] && [ $called_ok = yes ] && [ "$(cat "$work/state")" = 0 ] && grep -q -- "$5" "$work/out"; then
+    ok "idle sleep: $1"
+  else
+    bad "idle sleep: $1" "rc=$rc (want $3) state=$(cat "$work/state") calls=$(tr '\n' ';' <"$work/calls" 2>/dev/null) out=$(cat "$work/out")"
+  fi
+}
+sleep_case "suspend, the default, suspends" suspend 0 suspend "; suspending"
+sleep_case "poweroff powers off and never suspends" poweroff 0 poweroff "; powering off"
+sleep_case "a failed power-off is reported" poweroff 1 poweroff "the power-off failed" 1
+sleep_case "none stays up, says so, and starts the count again" none 0 - "SLEEP_METHOD is none, so staying up"
+sleep_case "an unknown method never sleeps and says why" hibernate 2 - "not suspend, poweroff or none"
+# none still counts: busy resets it, and it never sleeps over 40 ticks.
+fresh "$greeter"; idle_n 0; echo 29 >"$work/state"; mkdir "$work/builds/nix-9-0"; SLEEP_METHOD=none run idle
+if [ "$(cat "$work/state")" = 0 ] && ! grep -q staying "$work/out"; then ok "idle sleep: none still resets on a build, with no message"; else bad "idle sleep: none, busy" "state=$(cat "$work/state") out=$(cat "$work/out")"; fi
+fresh "$greeter"; for _ in $(seq 1 40); do SLEEP_METHOD=none run idle; done
+if ! called suspend && ! called poweroff; then ok "idle sleep: none never sleeps over 40 idle ticks"; else bad "idle sleep: none, 40 ticks" "calls=$(tr '\n' ';' <"$work/calls")"; fi
 
 # --- stat -----------------------------------------------------------------
 printf '#!/usr/bin/env bash\necho %s\n' "'{\"load1\":0.5,\"builds\":0,\"jobs\":[]}'" >"$work/stat-ok"

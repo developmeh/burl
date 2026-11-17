@@ -20,6 +20,8 @@ chmod +x "$work/sshd-stop" "$work/sshd-start"
 # run AT DIRS SSH [DIRS_FINAL SSH_FINAL]: idle.sh once at time AT. An
 # empty DIRS makes idle.sh count $work/builds for real.
 run() {
+  local before rc
+  before=$(wc -l <"$work/log" 2>/dev/null || echo 0)
   env BOX_NOW="$1" BUSY_DIRS="$2" BUSY_SSH="$3" \
     BUSY_DIRS_FINAL="${4-0}" BUSY_SSH_FINAL="${5-0}" \
     BUILDS_DIR="$work/builds" IDLE_STATE="$state" \
@@ -28,6 +30,24 @@ run() {
     UPTIME="$work/uptime" BUILDBOX_IDLE_MINUTES=30 \
     KWIKE_POST="${KWIKE_POST_STUB-$work/post-stub}" KWIKE_SOCKET="${KWIKE_SOCKET_STUB:-$work/no-kwike.sock}" \
     bash -e "$idle_sh" >>"$work/log" 2>&1
+  rc=$?
+  # IDLE_SPEC_TRANSCRIPT: append each run's arguments, exit status, the
+  # lines it logged, and what it left (last-busy, sshd calls, the post and
+  # power-off order, whether it powered off), with the scratch dir written
+  # as WORK, so nix/builders/boxd-parity.sh can compare idle.sh with
+  # burl-boxd byte for byte (plan 1352, S3). curl's own diagnostics are
+  # left out: burl-boxd posts natively, and its failure line is the same.
+  if [ -n "${IDLE_SPEC_TRANSCRIPT:-}" ]; then
+    {
+      echo "== run $* rc=$rc"
+      tail -n +"$((before + 1))" "$work/log" | grep -v '^curl: ' | sed "s|$work|WORK|g"
+      echo "-- last-busy"; cat "$state" 2>/dev/null
+      echo "-- sshd"; cat "$sshd" 2>/dev/null
+      echo "-- order"; cat "$work/order" 2>/dev/null
+      echo "-- off $([ -e "$off" ] && echo yes || echo no)"
+    } >>"$IDLE_SPEC_TRANSCRIPT"
+  fi
+  return $rc
 }
 fresh() { rm -rf "$state" "$off" "$sshd" "$work/builds" "$work/order"; }
 # The buildbox.stopping post, stubbed: it and the power-off append to
@@ -126,14 +146,23 @@ path, mode, out = sys.argv[1], sys.argv[2], sys.argv[3]
 s = socket.socket(socket.AF_UNIX)
 s.bind(path)
 s.listen(1)
+# Bounded, so a run that never posts (or stops mid-request) fails the
+# case instead of hanging the harness: a mutant did, for hours.
+s.settimeout(20)
 c, _ = s.accept()
+c.settimeout(20)
+def more():
+    b = c.recv(4096)
+    if not b:
+        sys.exit("the client closed before a whole request")
+    return b
 data = b""
 while b"\r\n\r\n" not in data:
-    data += c.recv(4096)
+    data += more()
 head, body = data.split(b"\r\n\r\n", 1)
 length = [int(l.split(b":")[1]) for l in head.split(b"\r\n") if l.lower().startswith(b"content-length")][0]
 while len(body) < length:
-    body += c.recv(4096)
+    body += more()
 open(out, "wb").write(head + b"\n\n" + body)
 if mode == "ok":
     c.sendall(b"HTTP/1.1 201 Created\r\nContent-Length: 2\r\n\r\n{}")

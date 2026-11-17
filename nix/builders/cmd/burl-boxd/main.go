@@ -1,8 +1,11 @@
 // burl-boxd is the box side of plan 1352: what a builder runs. Slice S2
 // ports nix/deskbox/deskbox.sh's gate, ask, hold and stat modes and
-// nix/buildbox/stat.sh. The bash scripts stay in charge on the desktop and
-// the box until the cutover (S4); idle and sleep are slice S3.
+// nix/buildbox/stat.sh; slice S3 adds deskbox.sh's idle. The bash scripts
+// stay in charge on the desktop and the box until the cutover (S4).
 //
+//	burl-boxd idle          one idle tick on the desktop: after IDLE_MINUTES
+//	                        idle ticks, sleep by SLEEP_METHOD (suspend,
+//	                        poweroff or none)
 //	burl-boxd gate          the builder key's forced command: refuse while
 //	                        someone is logged in (holding the refusal up
 //	                        to HOLD_SECONDS after the login), else become
@@ -19,6 +22,8 @@
 // the parity harness, and each defaulting to an absolute path or to a
 // native reading, since a box unit gets a minimal PATH:
 // LOGINCTL, NIX_DAEMON, INHIBIT, HOLD_SECONDS, SLEEP, DESK_NOW, LEASE_FILE,
+// IDLE_STATE, IDLE_MINUTES, BUILDS_DIR, INHIBIT_LIST, LEASE_SECONDS,
+// SLEEP_METHOD, SUSPEND, POWEROFF,
 // LOADAVG, MEMINFO, STORE, PS, KWIKE_SOCKET, and STAT_CMD, a command
 // whose output replaces the native object for `stat --login`, as
 // deskbox.sh's STAT_SH does.
@@ -86,10 +91,53 @@ func main() {
 	case "stat":
 		os.Exit(stat(lc, len(os.Args) > 2 && os.Args[2] == "--login"))
 	case "idle":
-		fmt.Fprintln(os.Stderr, "burl-boxd: idle is plan 1352's slice S3; nix/deskbox/deskbox.sh idle is in charge")
-		os.Exit(2)
+		d := &boxd.Idle{
+			Loginctl:    lc,
+			State:       env("IDLE_STATE", "/var/lib/burl-deskbox/idle-ticks"),
+			Limit:       int(envInt("IDLE_MINUTES", 30)),
+			Builds:      env("BUILDS_DIR", "/nix/var/nix/builds"),
+			InhibitList: env("INHIBIT_LIST", "/usr/bin/systemd-inhibit --list --no-legend --no-pager"),
+			LeaseFile:   g.LeaseFile,
+			LeaseSecs:   envInt("LEASE_SECONDS", 300),
+			Now:         g.Now,
+			SleepMethod: env("SLEEP_METHOD", "suspend"),
+			Suspend:     env("SUSPEND", "/usr/bin/systemctl suspend"),
+			Poweroff:    env("POWEROFF", "/usr/bin/systemctl poweroff"),
+			Stdout:      os.Stdout,
+		}
+		os.Exit(d.Run())
+	case "idle-poweroff":
+		b := &boxd.BoxIdle{
+			Limit:         int(envInt("BUILDBOX_IDLE_MINUTES", 30)),
+			State:         env("IDLE_STATE", "/run/buildbox-idle/last-busy"),
+			Builds:        env("BUILDS_DIR", "/nix/var/nix/builds"),
+			Uptime:        env("UPTIME", "/proc/uptime"),
+			Now:           os.Getenv("BOX_NOW"),
+			BusyDirs:      os.Getenv("BUSY_DIRS"),
+			BusySSH:       os.Getenv("BUSY_SSH"),
+			BusyDirsFinal: os.Getenv("BUSY_DIRS_FINAL"),
+			BusySSHFinal:  os.Getenv("BUSY_SSH_FINAL"),
+			SSHPort:       int(envInt("SSH_PORT", 22)),
+			Poweroff:      env("POWEROFF", "/run/current-system/sw/bin/systemctl poweroff"),
+			SSHDStop:      env("SSHD_STOP", "/run/current-system/sw/bin/systemctl stop sshd.service"),
+			SSHDStart:     env("SSHD_START", "/run/current-system/sw/bin/systemctl start sshd.service"),
+			KwikeSocket:   env("KWIKE_SOCKET", "/var/lib/kwike/.kwike/daemon.sock"),
+			KwikePost:     os.Getenv("KWIKE_POST"),
+			Stdout:        os.Stdout,
+		}
+		os.Exit(b.Run())
+	case "established":
+		// The native count idle-poweroff reads ssh sessions with, for one
+		// port: boxd-parity.sh compares it with the real `ss` here.
+		port := 22
+		if len(os.Args) > 2 {
+			if n, err := strconv.Atoi(os.Args[2]); err == nil {
+				port = n
+			}
+		}
+		fmt.Println(boxd.EstablishedOnPort("", port))
 	default:
-		fmt.Fprintln(os.Stderr, "usage: burl-boxd gate|ask|hold|stat [--login] (or as an ssh forced command)")
+		fmt.Fprintln(os.Stderr, "usage: burl-boxd gate|ask|hold|idle|idle-poweroff|stat [--login] (or as an ssh forced command)")
 		os.Exit(2)
 	}
 }
