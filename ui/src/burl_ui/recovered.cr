@@ -82,7 +82,21 @@ module Burl
         folder = dir
         Dir.mkdir_p(folder)
         path = into || fresh_path(folder, "#{CrashReport.stamp(now)}-#{File.basename(notebook, ".burl")}-#{why.to_s.downcase}")
-        File.write(path, render(notebook, entries, now, why, stranded_wal?(notebook, why), archived_title))
+        text = render(notebook, entries, now, why, stranded_wal?(notebook, why), archived_title)
+        if into
+          # `into` holds text the window no longer has, so a write that fails
+          # half way must leave the old file whole: write beside it, then rename.
+          temp = "#{path}.tmp"
+          begin
+            File.write(temp, text)
+            File.rename(temp, path)
+          rescue ex
+            File.delete?(temp)
+            raise ex
+          end
+        else
+          File.write(path, text)
+        end
         path
       rescue error
         STDERR.puts "burl: could not keep the unsaved text: #{error.message}"

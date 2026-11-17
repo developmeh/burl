@@ -11,14 +11,31 @@ module LeakGuard
   # add this many before the guard calls it a leak.
   OTHER_SLACK = 8
 
-  def self.open_fds : Array(String)
+  SQLITE_MAGIC = "SQLite format 3\0"
+
+  record Descriptor, target : String, notebook : Bool
+
+  def self.open_fds : Array(Descriptor)
     Dir.children("/proc/self/fd").compact_map do |fd|
-      File.readlink("/proc/self/fd/#{fd}") rescue nil
+      target = File.readlink("/proc/self/fd/#{fd}") rescue next
+      Descriptor.new(target, notebook?("/proc/self/fd/#{fd}", target))
     end
   end
 
-  def self.notebook?(target : String) : Bool
-    target.includes?(".burl")
+  # A notebook is what SQLite makes of it, whatever the file is called
+  # (plan 285, LEAKGUARD-NONBURL): a file that starts with SQLite's
+  # header, a `-wal` or `-shm` file, or a file with one of those beside
+  # it. A name ending `.burl` counts too: a notebook leaked before SQLite
+  # wrote its first page is empty and has no sibling yet. The descriptor's own `/proc` path is read, not `target`, because
+  # a descriptor in a deleted test directory has no name to open.
+  def self.notebook?(via : String, target : String) : Bool
+    name = target.chomp(" (deleted)")
+    return true if name.ends_with?("-wal") || name.ends_with?("-shm") || name.ends_with?(".burl")
+    return false unless File.info(via).file?
+    return true if File.exists?("#{name}-wal") || File.exists?("#{name}-shm")
+    File.open(via) { |io| io.read_string(SQLITE_MAGIC.bytesize) == SQLITE_MAGIC }
+  rescue
+    false
   end
 
   def self.temp_entries : Array(String)
@@ -35,7 +52,7 @@ module LeakGuard
   end
 end
 
-leak_guard_fds = [] of String
+leak_guard_fds = [] of LeakGuard::Descriptor
 leak_guard_temp = [] of String
 
 Spec.before_suite do
@@ -45,8 +62,8 @@ end
 
 Spec.after_suite do
   fds = LeakGuard.open_fds
-  notebooks = fds.select { |t| LeakGuard.notebook?(t) } - leak_guard_fds.select { |t| LeakGuard.notebook?(t) }
-  others = fds.count { |t| !LeakGuard.notebook?(t) } - leak_guard_fds.count { |t| !LeakGuard.notebook?(t) }
+  notebooks = fds.select(&.notebook).map(&.target) - leak_guard_fds.select(&.notebook).map(&.target)
+  others = fds.count { |d| !d.notebook } - leak_guard_fds.count { |d| !d.notebook }
   left = LeakGuard.temp_entries - leak_guard_temp
   STDERR.puts "leak guard: #{leak_guard_fds.size} descriptors open before the suite, #{fds.size} after " \
               "(#{notebooks.size} more on a notebook, #{others} more elsewhere); #{left.size} new in #{Dir.tempdir}"

@@ -40,6 +40,7 @@ module Burl
         @recovered_path = nil
         @replaced_frame = -1_000_000
         @read_only_recovered_path = nil
+        @read_only_kept = [] of Recovered::Entry
         forget_away_file!
       end
 
@@ -70,7 +71,11 @@ module Burl
         @body_autosaver.saved
         reload_body_from_tree!
         into = why.newer? ? @read_only_recovered_path : @away_recovered_path
-        entries.empty? ? nil : Recovered.write!(@db.path, entries, into: into, why: why)
+        return nil if entries.empty?
+        entries = merge_read_only_kept(entries) if why.newer?
+        path = Recovered.write!(@db.path, entries, into: into, why: why)
+        @read_only_kept = entries if path && why.newer?
+        path
       end
 
       # What `#keep_unwritten_edits!` keeps, read without changing anything.
@@ -124,6 +129,12 @@ module Burl
       # is kept, and is read again.
       @read_only_recovered_path : String? = nil
 
+      # What that file holds. The first keep drops its text from the
+      # window, so a second keep rewrites the file with these first and the
+      # new text after them. An entry already here (a rename stays open once
+      # kept) is not added twice.
+      @read_only_kept = [] of Recovered::Entry
+
       # Quitting a notebook open read-only because a newer burl wrote it, or
       # because its schema is one this build does not know (plan 285, BUG
       # NEWERQUITLOSS; Paul, REVIEW 1083). No write to it can land, so the
@@ -135,6 +146,22 @@ module Burl
           @recovered_path = @read_only_recovered_path = path
         end
         true
+      end
+
+      # The first keep's entries, then the new ones. An entry already kept is
+      # not repeated; a new text under a label already kept is added, its
+      # label marked, so the file shows both and which came later.
+      private def merge_read_only_kept(entries : Array(Recovered::Entry)) : Array(Recovered::Entry)
+        merged = @read_only_kept.dup
+        entries.each do |entry|
+          next if merged.includes?(entry)
+          label = entry.label
+          while merged.any? { |kept| kept.label == label }
+            label += " (kept again)"
+          end
+          merged << Recovered::Entry.new(label, entry.text)
+        end
+        merged
       end
 
       # The recovered file an absence is being kept in, and what was last

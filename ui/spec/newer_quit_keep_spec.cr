@@ -153,6 +153,72 @@ describe "quitting a notebook a newer burl wrote, with text typed (BUG NEWERQUIT
     end
   end
 
+  # burl-support's L1 on lane-keepro 904634fc: the second keep wrote its
+  # text over the first's, so the first text was gone from the file.
+  it "keeps the first text when more is typed after a keep and the quit keeps again" do
+    nq_newer_db do |db, path|
+      before = File.read(path)
+      nq_app(db) do |app, recovered|
+        nq_select(app, db, "Alpha")
+        app.spec_step("rename,type:Renamed in a newer file")
+        app.spec_step("keep-open-edits")
+        nq_files(recovered).size.should eq(1) # the fixture fired: the first keep wrote
+        app.spec_step("edit-body,type:typed after the first keep")
+        app.mode.should eq(Burl::UI::App::Mode::EditBody)
+        app.shutdown!
+
+        files = nq_files(recovered)
+        files.size.should eq(1)
+        text = File.read(files.first)
+        text.should contain("Renamed in a newer file")
+        text.should contain("typed after the first keep")
+        text.scan("Renamed in a newer file").size.should eq(1)
+      end
+      File.read(path).should eq(before)
+    end
+  end
+
+  # burl-support's S1: the same note typed in twice. Both texts are in the
+  # file, the later one under a marked label.
+  it "keeps both texts when the same note is typed in before and after a keep" do
+    nq_newer_db do |db, path|
+      nq_app(db) do |app, recovered|
+        nq_select(app, db, "Alpha")
+        app.spec_step("edit-body,type:first text")
+        app.spec_step("keep-open-edits")
+        app.spec_step("edit-body,type:second text")
+        app.shutdown!
+
+        text = File.read(nq_files(recovered).first)
+        text.should contain("first text")
+        text.should contain("second text")
+        text.should contain(%(## The text of "Alpha" (kept again)))
+      end
+    end
+  end
+
+  # burl-support's F2: the file is replaced whole, never truncated in place.
+  it "writes into an existing recovered file through a temp file" do
+    with_test_dir do |dir|
+      ENV[Burl::UI::Recovered::DIR_ENV] = File.join(dir, "recovered")
+      into = File.join(dir, "kept.md")
+      File.write(into, "first keep")
+      File.write("#{into}.tmp", "stale")
+      Burl::UI::Recovered.write!(File.join(dir, "n.burl"), [Burl::UI::Recovered::Entry.new("L", "T")],
+        into: into, why: Burl::UI::Recovered::Why::Newer).should eq(into)
+      File.read(into).should contain("T")
+      File.exists?("#{into}.tmp").should be_false
+      # A target that cannot be replaced (a directory) leaves nothing behind.
+      blocked = File.join(dir, "blocked.md")
+      Dir.mkdir(blocked)
+      Burl::UI::Recovered.write!(File.join(dir, "n.burl"), [Burl::UI::Recovered::Entry.new("L", "T")],
+        into: blocked, why: Burl::UI::Recovered::Why::Newer).should be_nil
+      File.exists?("#{blocked}.tmp").should be_false
+    ensure
+      ENV.delete(Burl::UI::Recovered::DIR_ENV)
+    end
+  end
+
   it "keeps nothing when nothing was typed" do
     nq_newer_db do |db, path|
       before = File.read(path)
