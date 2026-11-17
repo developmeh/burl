@@ -67,6 +67,7 @@ burl-buildbox-kwike	repo
 burl-buildbox-kwike-trust	repo
 burl-buildbox-stream	repo
 burl-buildbox-userdata	repo
+burl-buildbox-boxd-path	repo
 burl-deskbox	repo
 burl-deskbox-install	repo
 burl-check-counts	repo

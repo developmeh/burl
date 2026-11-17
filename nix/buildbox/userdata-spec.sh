@@ -14,9 +14,12 @@ box_nixpkgs="$4"
 # The box's kwike, as kwike-build makes it: the kwike units' PATH names
 # /var/lib/kwike-build/kwike, which this stands in for.
 box_kwike="$5"
-# The box's runtimeShell: the shebang writeShellScript gives the stat
-# script on the box, which the stand-in copy here gets too.
+# The box's runtimeShell (kept for the arguments' order; the stat script
+# it was the shebang of is gone, S4c).
 box_shell="$6"
+# burl-boxd, as boxd-fetch realises it on the box: the out-link the stat
+# and idle units name, /var/lib/boxd-fetch/boxd, stands for this.
+box_boxd="$7"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 failed=0
@@ -152,20 +155,19 @@ fi
 nix-instantiate --store dummy:// --eval --strict --json -E "
   let s = (import $box_nixpkgs/nixos { configuration = import $work/rendered.nix; system = \"x86_64-linux\"; }).config.systemd.services;
       u = n: { script = s.\${n}.script; preStart = s.\${n}.preStart; env = s.\${n}.environment; wd = s.\${n}.serviceConfig.WorkingDirectory or \"\"; };
-  in { daemon = u \"kwike-daemon\"; up = u \"kwike-buildbox-up\"; stat = u \"kwike-buildbox-stat\"; fp = u \"kwike-console-fingerprint\"; }" \
+  in { daemon = u \"kwike-daemon\"; up = u \"kwike-buildbox-up\"; stat = u \"kwike-buildbox-stat\"; fp = u \"kwike-console-fingerprint\"; idle = u \"buildbox-idle\"; fetch = u \"boxd-fetch\"; }" \
   >"$work/units.json" 2>"$work/units.err" || bad "the kwike units" "$(tail -5 "$work/units.err")"
 kh="$work/kwikehome"
 mkdir -p "$kh" "$work/etc/kwike"
 cp "$work/repo/nix/buildbox/kwike.yaml" "$work/etc/kwike/kwike.yaml"
 cp "$work/cert.pem" "$work/laptop.pem"
-{ echo "#!$box_shell"; cat "$work/repo/nix/buildbox/stat.sh"; } >"$work/buildbox-stat"
-chmod +x "$work/buildbox-stat"
 # The box's paths, moved here. kwike-build's first, as kwikeHome is a
-# prefix of it.
+# prefix of it. BOXD, when set, stands for boxd-fetch's out-link instead
+# of the real burl-boxd (the idle cases, which must not run it for real).
 subst() {
   sed -e "s|/var/lib/kwike-build/kwike|$box_kwike|g" -e "s|/var/lib/kwike|$kh|g" \
     -e "s|/nix/store/[a-z0-9]\{32\}-laptop\.pem|$work/laptop.pem|g" \
-    -e "s|/nix/store/[a-z0-9]\{32\}-buildbox-stat|$work/buildbox-stat|g"
+    -e "s|/var/lib/boxd-fetch/boxd|${BOXD:-$box_boxd}|g"
 }
 unit() { # name field: the unit's field, moved here
   jq -r ".$1.$2" "$work/units.json" | subst
@@ -236,7 +238,7 @@ fi
 # A buildbox.stat, from the stat unit's own script and PATH, one tick.
 run_unit stat script " --once" >"$work/stat.log" 2>&1
 if read_events buildbox.stat | grep -q '"mem_available_kb"'; then
-  ok "kwike-buildbox-stat's watch runs stat.sh with its own PATH and posts a buildbox.stat"
+  ok "kwike-buildbox-stat's watch runs burl-boxd stat with its own PATH and posts a buildbox.stat"
 else
   bad "kwike-buildbox-stat" "nothing posted; watch said: $(tail -3 "$work/stat.log")"
 fi
@@ -250,6 +252,90 @@ else
 fi
 kill "$daemon_pid" 2>/dev/null
 wait "$daemon_pid" 2>/dev/null
+
+# --- burl-boxd from the binary cache (plan 1352, S4c). stat.sh no longer
+# rides in the user data; idle.sh does, as the auto-down's fallback.
+if ! grep -q 'mem_available_kb' "$work/rendered.nix" && grep -q 'post_stopping()' "$work/rendered.nix"; then
+  ok "the user data embeds idle.sh (the fallback) and not stat.sh"
+else
+  bad "what the user data embeds" "stat.sh's object key $(grep -c mem_available_kb "$work/rendered.nix") time(s), idle.sh's post_stopping $(grep -c 'post_stopping()' "$work/rendered.nix") time(s)"
+fi
+want_path="$(tr -d '\n' <"$work/repo/nix/buildbox/boxd-path")"
+if [ "$(jq -r .fetch.script "$work/units.json")" = "exec nix-store --realise $want_path --add-root /var/lib/boxd-fetch/boxd" ]; then
+  ok "boxd-fetch realises boxd-path's store path ($want_path) into its out-link"
+else
+  bad "boxd-fetch's script" "$(jq -r .fetch.script "$work/units.json")"
+fi
+
+# The idle unit, its script run as the box runs it. Never for real:
+# burl-boxd is a stub, one per way it can end, and idle.sh is given a busy
+# box (a build dir) and a stub for every command it could run, so it
+# records the time and stops there (memory: a harness that ran idle.sh
+# for real stopped this machine's sshd). burl-boxd that reached a
+# decision (0 checked, 1 the power-off failed) ends the tick; anything
+# else (3 no decision, a signal, a binary that cannot run) and no
+# burl-boxd at all hand the tick to idle.sh (burl-coordinator, S4c).
+stub() { # name body: a burl-boxd stub in $work/boxd-<name>
+  mkdir -p "$work/boxd-$1/bin"
+  printf '%s\n' "$2" >"$work/boxd-$1/bin/burl-boxd"
+  chmod +x "$work/boxd-$1/bin/burl-boxd"
+}
+stub rc0 "#!$BASH
+echo \"stub burl-boxd \$*\""
+stub rc1 "#!$BASH
+echo \"stub burl-boxd \$*\"; exit 1"
+stub rc3 "#!$BASH
+echo \"stub burl-boxd \$*\"; exit 3"
+stub signal "#!$BASH
+kill -KILL \$\$"
+stub noexec "#!/nonexistent/interpreter"
+idle_run() { # units.json, boxd dir -> the run's output, then "rc=N"; the state in $work/idle-state
+  local cmd rc
+  rm -f "$work/idle-state"
+  cmd="$(jq -r .idle.script "$1" | BOXD="$2" subst)"
+  env -i PATH="$(jq -r .idle.env.PATH "$1")" BUILDBOX_IDLE_MINUTES="$(jq -r .idle.env.BUILDBOX_IDLE_MINUTES "$1")" \
+    IDLE_STATE="$work/idle-state" BOX_NOW=1000 BUSY_DIRS=1 BUSY_SSH=0 \
+    POWEROFF=false SSHD_STOP=false SSHD_START=false KWIKE_POST=false KWIKE_SOCKET="$work/no.sock" \
+    "$BASH" -e -c "$cmd" 2>&1
+  rc=$?
+  echo "rc=$rc"
+}
+fellback() { # output: idle.sh ran (it said so, and recorded the busy time) and the tick ended 0
+  echo "$1" | grep -q '^buildbox-idle: the embedded idle.sh (' && [ "$(cat "$work/idle-state" 2>/dev/null)" = 1000 ] && echo "$1" | grep -qx 'rc=0'
+}
+idle_case() { # units.json, case -> 0 when the case holds
+  local out
+  case $2 in
+    none)
+      out="$(idle_run "$1" "$work/no-boxd")"
+      fellback "$out" && echo "$out" | grep -q '^buildbox-idle: the embedded idle.sh (no burl-boxd at ' ;;
+    rc0)
+      out="$(idle_run "$1" "$work/boxd-rc0")"
+      echo "$out" | grep -qx 'buildbox-idle: burl-boxd idle-poweroff' && echo "$out" | grep -qx 'stub burl-boxd idle-poweroff' \
+        && ! echo "$out" | grep -q 'embedded idle.sh' && [ ! -e "$work/idle-state" ] && echo "$out" | grep -qx 'rc=0' ;;
+    rc1)
+      out="$(idle_run "$1" "$work/boxd-rc1")"
+      echo "$out" | grep -qx 'stub burl-boxd idle-poweroff' && ! echo "$out" | grep -q 'embedded idle.sh' \
+        && [ ! -e "$work/idle-state" ] && echo "$out" | grep -qx 'rc=1' ;;
+    rc3)
+      out="$(idle_run "$1" "$work/boxd-rc3")"
+      fellback "$out" && echo "$out" | grep -qF '(burl-boxd idle-poweroff decided nothing (exit 3))' ;;
+    signal)
+      out="$(idle_run "$1" "$work/boxd-signal")"
+      fellback "$out" && echo "$out" | grep -qF '(burl-boxd idle-poweroff decided nothing (exit 137))' ;;
+    noexec)
+      out="$(idle_run "$1" "$work/boxd-noexec")"
+      fellback "$out" && echo "$out" | grep -qE 'decided nothing \(exit 12[67]\)' ;;
+  esac
+}
+for c in none:"no burl-boxd: the embedded idle.sh runs, and says why" \
+  rc0:"burl-boxd exits 0 (checked): the tick ends, idle.sh does not run" \
+  rc1:"burl-boxd exits 1 (the power-off failed): the tick ends 1, the power-off is not tried twice" \
+  rc3:"burl-boxd exits 3 (no decision): idle.sh runs instead, and says why" \
+  signal:"burl-boxd killed by a signal: idle.sh runs instead" \
+  noexec:"burl-boxd that cannot run (126/127): idle.sh runs instead"; do
+  if idle_case "$work/units.json" "${c%%:*}"; then ok "buildbox-idle, ${c#*:}"; else bad "buildbox-idle, ${c#*:}" "$(idle_run "$work/units.json" "$work/boxd-${c%%:*}" | tail -4 | tr '\n' '|')"; fi
+done
 
 # --- The limit refuses: random bytes do not compress, so these push the
 # sent size past 14336 however well the rest compresses.
@@ -284,5 +370,33 @@ if [ "$plain" -gt 14336 ]; then
 else
   bad "the plain form" "$plain bytes, under the limit: this check could not have caught the first merge"
 fi
+
+# --- One mutant per path, each in this copy of the template, rendered and
+# evaluated as the real one was: each must fail its own case, or that case
+# does not test what it names.
+tftpl="$work/repo/nix/buildbox/configuration.nix.tftpl"
+cp "$tftpl" "$work/tftpl.orig"
+mutant() { # name case sed-expression
+  cp "$work/tftpl.orig" "$tftpl"
+  sed -i "$3" "$tftpl"
+  if cmp -s "$tftpl" "$work/tftpl.orig"; then bad "mutant $1" "did not land"; return; fi
+  render "m-$1" -var "client_cert_file=$work/cert.pem"
+  output "m-$1" rendered >"$work/m-$1.nix"
+  nix-instantiate --store dummy:// --eval --strict --json -E "
+    let s = (import $box_nixpkgs/nixos { configuration = import $work/m-$1.nix; system = \"x86_64-linux\"; }).config.systemd.services;
+    in { idle = { script = s.buildbox-idle.script; env = s.buildbox-idle.environment; }; }" \
+    >"$work/m-$1.json" 2>"$work/m-$1.err"
+  if [ "$(cat "$work/m-$1.rc")" != 0 ] || [ ! -s "$work/m-$1.json" ]; then
+    bad "mutant $1" "did not render or evaluate: $(tail -3 "$work/m-$1.log" "$work/m-$1.err" | tr '\n' ' ')"
+  elif idle_case "$work/m-$1.json" "$2"; then
+    bad "mutant $1" "SURVIVED: the $2 case still holds"
+  else
+    ok "mutant $1: red at the $2 case"
+  fi
+}
+mutant nofallback none '/^\${idle_script}$/d'
+mutant fallon1 rc1 's/case \$rc in 0 | 1) exit \$rc ;; esac/case $rc in 0) exit $rc ;; esac/'
+mutant nofallon3 rc3 's/case \$rc in 0 | 1) exit \$rc ;; esac/case $rc in *) exit $rc ;; esac/'
+cp "$work/tftpl.orig" "$tftpl"
 
 exit "$failed"

@@ -37,6 +37,10 @@ import (
 //
 // Every input is idle.sh's, under its name. What idle.sh reads with `ss`,
 // `find` and `curl` is read natively here: a box unit gets a minimal PATH.
+// Undecided is idle-poweroff's exit status when it reached no decision:
+// not 0 (checked) and not 1 (acted, and the power-off failed).
+const Undecided = 3
+
 type BoxIdle struct {
 	Limit  int    // BUILDBOX_IDLE_MINUTES
 	State  string // IDLE_STATE
@@ -56,12 +60,18 @@ type BoxIdle struct {
 	Stdout    io.Writer
 }
 
-// Run is one tick. Its messages and exit codes are idle.sh's.
+// Run is one tick. Its messages and exit codes are idle.sh's, and they
+// say what the tick did, which the box's idle unit reads (plan 1352,
+// S4c): 0, the box was checked (kept, or powered off); 1, it was idle and
+// the power-off (or the sshd stop before it) failed, which must not be
+// tried twice in one tick; Undecided, no decision was reached, and the
+// unit runs the embedded idle.sh instead. A crash (Go exits 2) reads as
+// undecided too.
 func (b *BoxIdle) Run() int {
 	now, err := b.now()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
+		fmt.Fprintf(os.Stderr, "buildbox-idle: cannot read the uptime file %s, so no decision\n", b.Uptime)
+		return Undecided // rule:boxundecided
 	}
 	dirs := b.reading(b.BusyDirs, b.buildDirs)
 	sessions := b.reading(b.BusySSH, b.sshSessions)

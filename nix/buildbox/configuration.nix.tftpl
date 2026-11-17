@@ -38,10 +38,12 @@ let
 ${client_cert}
   '';
 
-  # One buildbox.stat (nix/buildbox/stat.sh).
-  statScript = pkgs.writeShellScript "buildbox-stat" ''
-${stat_script}
-  '';
+  # burl-boxd (plan 1352, S4c): its store path, as text, and the out-link
+  # boxd-fetch realises it into from the binary cache after boot. Naming
+  # the path does not make this file depend on it, so a cache that does
+  # not have it costs the stat and nothing else, as with kwike.
+  boxdPath = "${boxd_path}";
+  boxd = "/var/lib/boxd-fetch/boxd";
 
   # kwike-buildbox-stat's start condition: the daemon's socket, within
   # 60 s. It runs in kwikeHome, the unit's working directory.
@@ -117,7 +119,24 @@ in
       RuntimeDirectory = "buildbox-idle";
       RuntimeDirectoryPreserve = "yes";
     };
+    # burl-boxd idle-poweroff once boxd-fetch has it, and the embedded
+    # idle.sh otherwise, saying which ran: the auto-down is the one thing
+    # here whose failure costs money silently, so it never waits on the
+    # binary cache (burl-coordinator's ruling (a), plan 1352 S4c). burl-boxd
+    # that reached a decision ends the tick: 0, checked; 1, the power-off
+    # failed, which is not tried twice in one tick. Any other status (3,
+    # no decision; 2, a crash; 126 or 127, it could not run; 128 and up, a
+    # signal) means it decided nothing, and idle.sh decides instead.
     script = ''
+      why="no burl-boxd at $${boxd} yet"
+      if [ -x $${boxd}/bin/burl-boxd ]; then
+        echo "buildbox-idle: burl-boxd idle-poweroff"
+        rc=0
+        $${boxd}/bin/burl-boxd idle-poweroff || rc=$?
+        case $rc in 0 | 1) exit $rc ;; esac
+        why="burl-boxd idle-poweroff decided nothing (exit $rc)"
+      fi
+      echo "buildbox-idle: the embedded idle.sh ($why)"
 ${idle_script}
     '';
   };
@@ -171,6 +190,26 @@ ${kwike_config}
       RestartSec = 60;
     };
     script = "exec nix-build $${kwikeExpr} --out-link $${kwike}";
+  };
+
+  # Realises burl-boxd's store path from the binary cache into its
+  # out-link, a GC root, the way kwike-build builds kwike: Type=simple,
+  # retried every minute with no start limit, so the cache being down or
+  # the path not yet pushed costs the stat and nothing else (the idle unit
+  # falls back to idle.sh meanwhile).
+  systemd.services.boxd-fetch = {
+    description = "Fetch burl-boxd from the binary cache";
+    wantedBy = [ "multi-user.target" ];
+    wants = [ "network-online.target" ];
+    after = [ "network-online.target" ];
+    path = [ config.nix.package ];
+    unitConfig.StartLimitIntervalSec = 0;
+    serviceConfig = {
+      StateDirectory = "boxd-fetch";
+      Restart = "on-failure";
+      RestartSec = 60;
+    };
+    script = "exec nix-store --realise $${boxdPath} --add-root $${boxd}";
   };
 
   # kwike keeps its store in ./.kwike, relative to where it runs, and
@@ -290,10 +329,12 @@ ${kwike_config}
     # exec sites at 080e8d1 (burl-support-3): cmd/kwike/watch.go:161
     # `sh -c` (this unit), internal/watch/watch.go:26 `bash -c`, and
     # `git rev-parse` in consume.go:242 and consume_generate.go:390. A unit
-    # that runs `kwike consume` needs git too. gawk and procps: stat.sh's
-    # awk and ps. checks.burl-buildbox-userdata runs this unit's command
-    # with this unit's PATH.
-    path = [ kwike pkgs.bash pkgs.coreutils pkgs.gawk pkgs.procps ];
+    # that runs `kwike consume` needs git too. burl-boxd reads its stat
+    # natively, so it needs nothing on PATH (S4c; stat.sh wanted gawk and
+    # procps). Until boxd-fetch has it, each tick fails and posts nothing,
+    # as with no daemon socket. checks.burl-buildbox-userdata runs this
+    # unit's command with this unit's PATH.
+    path = [ kwike pkgs.bash pkgs.coreutils ];
     environment = {
       HOME = kwikeHome;
       XDG_CONFIG_HOME = "/etc";
@@ -307,6 +348,6 @@ ${kwike_config}
       RestartSec = 10;
       ExecStartPre = "$${waitForSocket}";
     };
-    script = "exec kwike watch $${statScript} --type buildbox.stat --interval 30s";
+    script = "exec kwike watch '$${boxd}/bin/burl-boxd stat' --type buildbox.stat --interval 30s";
   };
 }
