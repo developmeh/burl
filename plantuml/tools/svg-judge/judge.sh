@@ -46,8 +46,8 @@
 # "badbatch <nNNNNN> <path> batch <name> rc <status>" line per such source.
 #
 # Needs: PLANTUML_JAR (the 1.2026.8 jar, sha256 5e1ecfa8...c462, or the
-# version ORACLE_VERSION names: unset is 1.2026.8, and 1.2026.9 is the
-# candidate plan 1354 weighs; a real run checks the jar says that version
+# version ORACLE_VERSION names: unset is 1.2026.8, and 1.2026.9 and 1.2026.10 are the
+# candidates plan 1354 weighs; a real run checks the jar says that version
 # before any page, since the jar's error picture is told by it), JAVA (the
 # lock's `jre`, the oracle's own JVM: openjdk-21.0.12+8 at this writing; a
 # different build sorts the composite differently, and the check below
