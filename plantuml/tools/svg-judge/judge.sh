@@ -130,6 +130,26 @@ fi
   echo "judge.sh: GRAPHVIZ_DOT is not set to an executable dot; without it the jar silently lays out with Smetana. The oracle's is the flake's pinned graphviz: grep GRAPHVIZ_DOT \"\$(plantuml/oracle.sh picture-which)\"" >&2
   exit 1
 }
+# Executable is not enough: a host's dot of another version lays pages out
+# differently, and every dot-laid page would read DIFF with nothing to say
+# why (burl-support S2, plan 1354's backlog). So the dot must say it is the
+# pinned graphviz's version, as `dot -V` prints it. Its version, not its
+# path, so a logging shim in front of the pinned dot still runs; the line
+# naming the version is read, not the first line, so a shim that logs a
+# line of its own first runs too. It cannot see a shim that forwards -V to
+# the pinned dot and lays out with another (by design). A lock
+# bump that moves graphviz makes every run refuse here, plantuml-judge
+# included, until ORACLE_DOT_VERSION's default follows it. The version line
+# is also written to OUTDIR/dot and stderr, so a run's output names its dot.
+dot_version=${ORACLE_DOT_VERSION:-15.1.0}
+dot_said=$("$GRAPHVIZ_DOT" -V 2>&1 | grep -m1 "graphviz version")
+case $dot_said in
+  "dot - graphviz version $dot_version "*) ;;
+  *) echo "judge.sh: GRAPHVIZ_DOT=$GRAPHVIZ_DOT says \"$dot_said\", not graphviz $dot_version, the oracle's pinned dot (ORACLE_DOT_VERSION). Use the flake's: grep GRAPHVIZ_DOT \"\$(plantuml/oracle.sh picture-which)\"" >&2
+     exit 1 ;;
+esac
+printf '%s %s\n' "$GRAPHVIZ_DOT" "$dot_said" > "$o/dot"
+echo "judge.sh: dot $GRAPHVIZ_DOT: $dot_said" >&2
 : > "$o/map" || exit 1
 i=0
 # `|| [ -n "$p" ]`: a list with no final newline kept its last source out

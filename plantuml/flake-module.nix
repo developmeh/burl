@@ -498,7 +498,7 @@
           installPhase = ''
             mkdir -p $out
             cp $TMPDIR/rc $TMPDIR/stderr $TMPDIR/list $out/
-            for f in verdicts oracle.rc composite.diff; do
+            for f in verdicts oracle.rc composite.diff dot; do
               if [ -f $TMPDIR/j/$f ]; then cp $TMPDIR/j/$f $out/; fi
             done
           '';
@@ -612,6 +612,50 @@
         ${pkgs.bash}/bin/bash ${./tools/svg-judge/controls}/run_controls.sh ${svgcmp}/bin/svgcmp
         touch $out
       '';
+
+      # judge.sh's own controls (`tools/svg-judge/controls/judge_controls.sh`):
+      # stub shards that draw, refuse, crash or cannot run, under a stub
+      # jar, must read EQ, REF or ERR as each case names, so a judge that
+      # reads a broken shard as REF (0 drawn-wrong) fails here. Nothing ran
+      # the script before plan 1354's backlog fix, and its refusal case had
+      # read ERR since f4516b6c (2026-11-07). The heavy pool is absent in
+      # the sandbox, as in `plantumlJudge`.
+      legacyPackages.plantumlChecks.plantuml-judge-controls =
+        let
+          src = lib.fileset.toSource {
+            root = ./.;
+            fileset = lib.fileset.unions [
+              ./tools/svg-judge/judge.sh
+              ./tools/svg-judge/oracle_frames.py
+              ./tools/svg-judge/controls/judge_controls.sh
+              ./tools/svg-judge/controls/shard-refusal.svg
+            ];
+          };
+        in
+        pkgs.runCommand "plantuml-judge-controls" { } ''
+          export HOME=$TMPDIR
+          mkdir -p $HOME/.claude
+          printf '#!${pkgs.bash}/bin/bash\nexec "$@"\n' > $HOME/.claude/burl-heavyslot.sh
+          chmod +x $HOME/.claude/burl-heavyslot.sh
+          PYTHON=${pkgs.python3}/bin/python3 ${pkgs.bash}/bin/bash ${src}/tools/svg-judge/controls/judge_controls.sh ${svgcmp}/bin/svgcmp
+          touch $out
+        '';
+
+      # oracle.sh under a stub `nix` (`oracle-selftest.sh`): a failed
+      # oracle build stops every mode with nix's message and status, not
+      # with a later exit 127 (plan 1354's backlog, burl-support S3), and
+      # a positive control proves the stub is the nix it reaches.
+      legacyPackages.plantumlChecks.plantuml-oracle-selftest =
+        let
+          src = lib.fileset.toSource {
+            root = ./.;
+            fileset = lib.fileset.unions [ ./oracle.sh ./oracle-selftest.sh ];
+          };
+        in
+        pkgs.runCommand "plantuml-oracle-selftest" { } ''
+          ${pkgs.bash}/bin/bash ${src}/oracle-selftest.sh ${src}/oracle.sh
+          touch $out
+        '';
 
       # The `@oracle` step layer (plan 193, decision D): every scenario
       # whose `When` runs the oracle, re-run against the pinned binary,

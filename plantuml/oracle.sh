@@ -46,14 +46,27 @@
 set -euo pipefail
 mode="${1:-utxt}"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# The store path of flake attribute $1, built, or nix's own status with its
+# message on stderr. It is assigned on a line of its own. Inside printf's
+# arguments, `set -e` never sees a failed `$(nix build ...)`: printf
+# succeeds, prints "/bin/plantuml", and the run ends later as exit 127
+# with nix's reason scrolled away (burl-support S3, plan 1354's backlog).
+built() {
+  local out
+  out="$(nix build --no-link --print-out-paths "$here/..#$1")" || return
+  printf '%s\n' "$out"
+}
 binary() {
+  local out
   if [ -n "${PLANTUML:-}" ]; then
     printf '%s\n' "$PLANTUML"
   else
-    printf '%s/bin/plantuml\n' "$(nix build --no-link --print-out-paths "$here/..#plantuml-oracle")"
+    out="$(built plantuml-oracle)" || return
+    printf '%s/bin/plantuml\n' "$out"
   fi
 }
 picture_binary() {
+  local out
   if [ -n "${PLANTUML_PICTURE:-}" ]; then
     printf '%s\n' "$PLANTUML_PICTURE"
   else
@@ -62,19 +75,21 @@ picture_binary() {
       1.2026.9) attr=plantuml-oracle-picture-1-2026-9 ;;
       *) echo "oracle.sh: no picture oracle $PLANTUML_PICTURE_VERSION; there are 1.2026.8 and 1.2026.9" >&2; return 2 ;;
     esac
-    printf '%s/bin/plantuml\n' "$(nix build --no-link --print-out-paths "$here/..#$attr")"
+    out="$(built "$attr")" || return
+    printf '%s/bin/plantuml\n' "$out"
   fi
 }
 run() {
   # Resolved on its own line, so a failed `nix build` stops the script
-  # here rather than running an empty command name.
+  # here rather than running an empty command name. `|| return` as well,
+  # because `check` turns `set -e` off around its call.
   local bin
-  bin="$(binary)"
+  bin="$(binary)" || return
   "$bin" "$@"
 }
 run_picture() {
   local bin
-  bin="$(picture_binary)"
+  bin="$(picture_binary)" || return
   "$bin" "$@"
 }
 case "$mode" in
@@ -91,7 +106,7 @@ case "$mode" in
     cat > "$dir/diagram.puml"
     run_picture -tsvg -o "$dir/out" "$dir/diagram.puml"
     ;;
-  check)   set +e; run -tutxt -pipe > /dev/null 2>&1; rc=$?; set -e; echo "exit $rc" ;;
+  check)   bin="$(binary)"; set +e; "$bin" -tutxt -pipe > /dev/null 2>&1; rc=$?; set -e; echo "exit $rc" ;;   # the build outside the redirect, so its failure is seen
   syntax)  run -syntax -pipe ;;   # prints the diagram TYPE the oracle settled on, or the error
   file)
     dir="${2:?oracle.sh file DIR}"

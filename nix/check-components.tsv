@@ -85,10 +85,12 @@ plantuml-corpus	plantuml
 plantuml-doc-examples	plantuml
 plantuml-features	plantuml
 plantuml-judge	plantuml
+plantuml-judge-controls	plantuml
 plantuml-oracle	plantuml
 plantuml-oracle-candidate	plantuml
 plantuml-oracle-composite	plantuml
 plantuml-oracle-png	plantuml
+plantuml-oracle-selftest	plantuml
 plantuml-pdf	plantuml
 plantuml-pdf-raster	plantuml
 plantuml-png-raster	plantuml
