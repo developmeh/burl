@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"burl/builders/internal/config"
 )
@@ -20,6 +21,9 @@ type fake struct {
 	missAge  int64 // seconds since the no-answer file was touched; -1: none
 	held     map[string]bool
 	calls    []string
+	// spill is each builder's spill probe by name; absent is OK.
+	spill   map[string]SpillResult
+	spilled []string
 }
 
 func (f *fake) Readable(string) bool { f.calls = append(f.calls, "readable"); return f.keyOK }
@@ -34,6 +38,18 @@ func (f *fake) Path(config.Builder) (bool, string) {
 func (f *fake) Answers(config.Builder) bool { f.calls = append(f.calls, "answers"); return f.answers }
 func (f *fake) Age(string) (int64, bool)    { return f.missAge, f.missAge >= 0 }
 func (f *fake) Held(p string) bool          { return f.held[filepath.Base(p)] }
+func (f *fake) Spill(bs []config.Builder) []SpillResult {
+	out := make([]SpillResult, len(bs))
+	for i, b := range bs {
+		f.spilled = append(f.spilled, b.Name)
+		r, ok := f.spill[b.Name]
+		if !ok {
+			r = SpillResult{OK: true}
+		}
+		out[i] = r
+	}
+	return out
+}
 
 func cfg(t *testing.T) *config.Config {
 	t.Helper()
@@ -282,5 +298,91 @@ func TestHeldReadsFdinfo(t *testing.T) {
 	os.WriteFile(other, nil, 0o644)
 	if (Live{}).Held(other) {
 		t.Fatal("an unlocked file read as held")
+	}
+}
+
+// ROUTEPIN's fail-fast, reported (S3 AC 7a): a run that takes a route
+// probes every OTHER remote builder nix may spill onto, each with a bound,
+// and says which did not answer. The exit line stays last.
+func TestSpillProbesTheOtherBuilders(t *testing.T) {
+	f := free()
+	f.spill = map[string]SpillResult{"aws": {TimedOut: true}}
+	p := decide(t, f, "boxcheck", "just", "check")
+	if line(p, "route") != "desktop pool=deskcheck lock=deskcheck1" {
+		t.Fatalf("route: %q", line(p, "route"))
+	}
+	if strings.Join(f.spilled, ",") != "aws" {
+		t.Fatalf("spill probed %v, want aws alone (not the route's own builder)", f.spilled)
+	}
+	if want := "aws did not answer within 10 s; nix may hand it derivations and hang on them (ROUTEPIN)"; line(p, "spill") != want {
+		t.Fatalf("spill: %q, want %q", line(p, "spill"), want)
+	}
+	if last := p.Lines[len(p.Lines)-1]; last != "exit: 0" || p.Exit != 0 {
+		t.Fatalf("last line %q exit %d: a spill report never changes the exit", last, p.Exit)
+	}
+
+	f = free()
+	f.ask = "busy session 3"
+	f.spill = map[string]SpillResult{"desktop": {Last: "Failed to inhibit: Access denied"}}
+	p = decide(t, f, "boxcheck", "just", "check")
+	if strings.Join(f.spilled, ",") != "desktop" {
+		t.Fatalf("an aws route probed %v, want desktop", f.spilled)
+	}
+	if want := "desktop fails within its 10-s bound (Failed to inhibit: Access denied); nix gets an error from it, not a hang"; line(p, "spill") != want {
+		t.Fatalf("spill: %q", line(p, "spill"))
+	}
+}
+
+func TestSpillOnlyOnARunThatGoes(t *testing.T) {
+	f := free()
+	p := decide(t, f, "boxbuild", "make", "check")
+	if p.Exit != 2 || len(f.spilled) != 0 || line(p, "spill") != "" {
+		t.Fatalf("a refused run probed %v (exit %d)", f.spilled, p.Exit)
+	}
+	f = free()
+	p = decide(t, f, "check", "just", "check")
+	if len(f.spilled) != 0 {
+		t.Fatalf("a laptop run probed %v", f.spilled)
+	}
+	// Refused after the builders were tried: the desktop busy, aws down
+	// with no wake method. The refusals above end before any builder is
+	// tried; this one passes through the same code a run that goes does.
+	c := cfg(t)
+	for i := range c.Builders {
+		if c.Builders[i].Name == "aws" {
+			c.Builders[i].Wake = "none"
+		}
+	}
+	f = free()
+	f.ask, f.answers = "busy session 3", false
+	p = Decide(c, Request{Kind: "boxcheck", Argv: []string{"just", "check"}}, f)
+	if p.Exit != 2 {
+		t.Fatalf("the setup did not refuse: exit %d %v", p.Exit, p.Lines)
+	}
+	if len(f.spilled) != 0 || line(p, "spill") != "" {
+		t.Fatalf("a run refused at aws probed %v: %v", f.spilled, p.Lines)
+	}
+}
+
+// The bound is real: a probe whose command holds its output open past
+// ask_timeout (an ssh silent at the banner, its ProxyCommand a child) is
+// killed and reads as timed out, within the bound and the 1-s wait delay.
+func TestSpillProbeIsBounded(t *testing.T) {
+	b := config.Builder{Name: "wedged", Answers: []string{"sh", "-c", "sleep 30 & echo connecting; wait"}, AskTimeout: 1}
+	start := time.Now()
+	r := SpillProbe(b)
+	if el := time.Since(start); el > 4*time.Second {
+		t.Fatalf("took %v", el)
+	}
+	if r.OK || !r.TimedOut {
+		t.Fatalf("%+v, want timed out", r)
+	}
+	b.Answers = []string{"sh", "-c", "echo refused; exit 1"}
+	if r := SpillProbe(b); r.OK || r.TimedOut || r.Last != "refused" {
+		t.Fatalf("%+v, want a fast failure", r)
+	}
+	b.Path = []string{"true"}
+	if r := SpillProbe(b); !r.OK {
+		t.Fatalf("%+v: the path command, when set, is the probe", r)
 	}
 }

@@ -146,5 +146,12 @@ func SecondsSinceLogin(lc Loginctl, now int64) (int64, bool) {
 	if !found {
 		return 0, false
 	}
-	return now - newest, true
+	// A login stamped in the future (a clock step, or logind and this host
+	// disagreeing) counts as just now, so the hold is never longer than
+	// HOLD_SECONDS (FUTUREHOLD, plan 1352 S3; deskbox.sh clamps the same).
+	since := now - newest
+	if since < 0 { // rule:futurehold
+		since = 0
+	}
+	return since, true
 }

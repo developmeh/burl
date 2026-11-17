@@ -65,6 +65,9 @@ lock = "wait"
 gate = "none"
 answers = ["nix", "store", "ping", "--store", "ssh-ng://buildbox"]
 wake = "aws"
+# `burl-route wake aws` cuts the wake command off here: a stopped box
+# answers in about 30 s, and `nix develop` may first evaluate the shell.
+wake_timeout = 300
 wake_command = ["nix", "develop", "/home/paulscoder/repos/burl#buildbox", "-c", "bash", "/home/paulscoder/repos/burl/nix/buildbox/box.sh", "up"]
 sleep = "aws-stop"
 

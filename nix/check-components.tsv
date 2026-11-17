@@ -73,6 +73,7 @@ burl-route	repo
 burl-boxd-parity	repo
 burl-route-mutants	repo
 burl-route-parity	repo
+burl-route-wake-parity	repo
 burl-box-spec-narrowing	repo
 todotxt-spec	shards
 todotxt-conformance	shards

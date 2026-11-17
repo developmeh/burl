@@ -56,3 +56,39 @@ zombie	internal/boxd/stat.go	s/if state == "Z" \{/if state == "never" {/
 sessionid	internal/boxd/login.go	s/if !sessionID\.MatchString\(id\) \{/if false {/
 holdlen	internal/boxd/gate.go	s/g\.sleep\(g\.Hold - since\)/g.sleep(g.Hold)/	boxd
 exec127	internal/boxd/gate.go	s/return 127/return 126/
+# Slice S3: the desktop's idle, FUTUREHOLD and SLEEP_METHOD.
+idlelogin	internal/boxd/idle.go	s/LoggedIn\(d\.Loginctl\); busy \{/LoggedIn(d.Loginctl); busy \&\& false {/	boxd
+idlelease	internal/boxd/idle.go	s/d\.leaseAge\(\); live \{/d.leaseAge(); live \&\& false {/	boxd
+idlebusy	internal/boxd/idle.go	s/d\.buildsRunning\(\) > 0 \|\| d\.connectionsOpen\(\) > 0/d.buildsRunning() > 0/	boxd
+idlelimit	internal/boxd/idle.go	s/ticks < d\.Limit/ticks <= d.Limit/	boxd
+idlereset	internal/boxd/idle.go	s/d\.write\(0\)/d.write(ticks)/	boxd
+poweroff	internal/boxd/idle.go	s/!run\(d\.Poweroff\)/!run(d.Suspend)/	boxd
+leaseregular	internal/boxd/idle.go	s/!st\.Mode\(\)\.IsRegular\(\)/false \&\& !st.Mode().IsRegular()/	boxd
+leasewindow	internal/boxd/idle.go	s/d\.Now-t >= d\.LeaseSecs/d.Now-t > d.LeaseSecs/	boxd
+futurehold	internal/boxd/login.go	s/if since < 0 \{/if false {/	boxd
+# Slice S3: the AWS box's idle (burl-boxd idle-poweroff).
+boxbusy	internal/boxd/poweroff.go	s/dirs > 0 \|\| sessions > 0 \|\| serr != nil/dirs > 0 || serr != nil/	boxd
+boxwindow	internal/boxd/poweroff.go	s/idle < int64\(b\.Limit\)\*60/idle <= int64(b.Limit)*60/	boxd
+boxfinal	internal/boxd/poweroff.go	s/if dirs > 0 \|\| sessions > 0 \{/if false \&\& dirs+sessions > 0 {/	boxd
+boxpost	internal/boxd/poweroff.go	s/if !b\.post\(event\) \{/if !b.post(event) \&\& false {/	boxd
+boxrestart	internal/boxd/poweroff.go	s/run\(b\.SSHDStart\)/_ = b.SSHDStart/	boxd
+uptime	internal/boxd/poweroff.go	s/s, _, _ = strings\.Cut\(f\[0\], "\."\)/s = f[0]/	boxd
+established	internal/boxd/poweroff.go	s/fields\[3\] == "01"/fields[3] != "01"/	boxd
+# Slice S3's router side (AC 6 and 7). The spill: probe has no bash
+# counterpart (the wrapper never probes a builder it does not route to),
+# so its mutants are untagged; wake-parity.sh's part S still reads the
+# line. `wakebound` stretches the wait to twice wake_timeout, which go
+# test's fake clock measures; a mutant that removed the deadline would
+# loop until go test's own 10-min timeout, so the loop is `wakepoll`.
+spillafter	internal/route/route.go	s/if p\.Exit == 0 \{/if true {/
+spillset	internal/route/route.go	s/if b\.Name != routed \{/if b.Name != routed || true {/
+spilltimeout	internal/route/route.go	s/case r\.TimedOut:/case false:/
+wakecached	internal/wake/wake.go	s/age < int64/age > int64/	parity
+wakepoll	internal/wake/wake.go	s/for answer == "" \&\&/for false \&\& answer == "" \&\&/	parity
+wakebound	internal/wake/wake.go	s/time\.Duration\(b\.WakeTimeout\)/time.Duration(2*b.WakeTimeout)/
+wakemiss	internal/wake/wake.go	s/_ = os\.Chtimes\(noanswer, now, now\)/_ = now/	parity
+wakeclear	internal/wake/wake.go	s/if answer == "free".*\{/if false {/	parity
+boxuplock	internal/wake/wake.go	s/; err == nil \{/; err == nil || true {/	parity
+boxupask	internal/wake/wake.go	s/if !w\.Answers\(b\) \{/if true {/	parity
+packet	internal/wake/wake.go	s/for range 16/for range 15/	parity
+wakepgid	internal/wake/wake.go	s/syscall\.Kill\(-cmd\.Process\.Pid/syscall.Kill(cmd.Process.Pid/

@@ -16,6 +16,10 @@
 //	fallback-wake:  whether the waiting builder would be woken, and how
 //	on-wake-fail:   what the wrapper does if that wake fails
 //	watch:          the watcher a run on a gated builder starts
+//	spill:          a builder nix may hand this run's derivations to besides
+//	                the route's own, probed with a bound (ROUTEPIN): nix
+//	                spreads a run over every builder in /etc/nix/machines,
+//	                whatever the route says
 //	exit:           0 if the wrapper would run the command (its status is
 //	                then the command's), 2 if it would refuse
 package route
@@ -46,6 +50,17 @@ type Probes interface {
 	// must not take the lock itself, even briefly: a wrapper probing at
 	// that instant would read the lock as busy and go elsewhere.
 	Held(path string) bool
+	// Spill tries each builder's build path (its path command, or its
+	// answers command when it has none), each cut off at its own
+	// ask_timeout, and returns one result per builder, in order.
+	Spill(bs []config.Builder) []SpillResult
+}
+
+// SpillResult is one builder's spill probe.
+type SpillResult struct {
+	OK       bool   // the build path worked within the bound
+	TimedOut bool   // it was still running at the bound, and was killed
+	Last     string // its last line of output
 }
 
 // Request is one run to decide.
@@ -174,7 +189,54 @@ func decideRemote(cfg *config.Config, kind string, req Request, pr Probes, p *Pl
 		tried, waiter = remotes[:len(remotes)-1], &last // rule:tryfirst
 	}
 	decideFrom(cfg, tried, waiter, pr, p)
+	if p.Exit == 0 { // rule:spillafter
+		spill(cfg, pr, p)
+	}
 	return p
+}
+
+// spill probes every other remote builder in builders.toml, which is what
+// `burl-route machines` writes /etc/nix/machines from: the ones nix may
+// hand this run's derivations to whatever the route says
+// (ROUTEPIN, measured 2026-11-17: a desktop route's derivations went to a
+// wedged AWS box and hung there 20 min). Each probe is bounded at the
+// builder's ask_timeout and all run at once, so the plan waits at most
+// the longest bound. It only reports; acting on a dead one is S4's. The
+// lines go before the exit line.
+func spill(cfg *config.Config, pr Probes, p *Plan) {
+	routed := ""
+	for _, l := range p.Lines {
+		if r, ok := strings.CutPrefix(l, "route: "); ok && !strings.HasPrefix(r, "wake ") {
+			routed, _, _ = strings.Cut(r, " ")
+		}
+	}
+	var others []config.Builder
+	for _, b := range cfg.Remotes() {
+		if b.Name != routed { // rule:spillset
+			others = append(others, b)
+		}
+	}
+	if len(others) == 0 {
+		return
+	}
+	exit := p.Lines[len(p.Lines)-1]
+	p.Lines = p.Lines[:len(p.Lines)-1]
+	for i, r := range pr.Spill(others) {
+		b := others[i]
+		switch {
+		case r.OK:
+			p.add("spill", "%s answers within its %d-s bound; nix may build some of this run there", b.Name, b.AskTimeout)
+		case r.TimedOut: // rule:spilltimeout
+			p.add("spill", "%s did not answer within %d s; nix may hand it derivations and hang on them (ROUTEPIN)", b.Name, b.AskTimeout)
+		default:
+			why := "no output"
+			if r.Last != "" {
+				why = r.Last
+			}
+			p.add("spill", "%s fails within its %d-s bound (%s); nix gets an error from it, not a hang", b.Name, b.AskTimeout, why)
+		}
+	}
+	p.Lines = append(p.Lines, exit)
 }
 
 // decideFrom walks the try builders in order and settles on the first that
