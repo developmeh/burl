@@ -135,7 +135,19 @@ end
 # Absolute now, while the working directory exists: a client may delete
 # the folder it launched this server in, and a relative path would then
 # fail every save after its commit (BUG MCPDEADCWD).
-database = Burl::Database.open(File.expand_path(path))
+#
+# Plan 281, OPENBUSY: a write lock held elsewhere is waited out, inside
+# the client's connect budget, rather than crashing `initialize`. Only
+# past that budget does it give up, by name and with exit 1.
+open_wait_started = Time.instant
+database = begin
+  Burl::MCP.open_waiting(File.expand_path(path))
+rescue error : Burl::Database::OpenBusy
+  STDERR.puts "burl-mcp: #{error.message}, still, after waiting " \
+              "#{Burl::MCP.open_wait_budget.total_seconds.round(1)} s; not started"
+  exporter.try(&.shutdown)
+  exit 1
+end
 
 # #563: this build cannot write to this file, and the path it was
 # launched through may since have become a build that can.
@@ -157,6 +169,11 @@ if Burl::SchemaKnowledge.from_the_future?(database.db)
   if newer = Burl::Relaunch.superseding_build
     database.close
     exporter.try(&.shutdown)
+    # The superseding burl-mcp opens again, inside the same client connect
+    # budget: it gets only what is left of this one's wait (burl-support,
+    # C2 on OPENBUSY).
+    left = Burl::MCP.open_wait_budget - (Time.instant - open_wait_started)
+    ENV["BURL_MCP_OPEN_WAIT_S"] = {left.total_seconds, 0.0}.max.round(2).to_s
     Burl::Relaunch.exec!(newer, ARGV)
   end
   STDERR.puts "burl-mcp: this file was written by a NEWER burl than this build. " \
