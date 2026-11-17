@@ -11,10 +11,12 @@ module PlantUML::Render
   # `#c;text:C;line.dashed`. `#c` strokes the arrow and fills its head;
   # `text:C` colours the label and its autonumber; `line.dashed` and
   # `line.dotted` dash the shaft 7,7 and 1,3, and `line.bold` makes every
-  # stroke but the head's 2 wide. Each is read on its own: the last key
-  # written before the message that sets it, for the first of the
-  # message's labels that has one (`<<a>><<b>>` takes `<<a>>`'s colour and
-  # `<<b>>`'s text when each sets only that). A message's own `-[#c]->`
+  # stroke but the head's 2 wide. Each is read on its own, from the keys
+  # written before the message that apply to its labels (`Skin.applying`
+  # says which apply and how they rank): the highest-ranked key that sets
+  # it. With `arrow<<a>>Color #f00;text:#0f0` then `arrow<<b>>Color #00f`,
+  # both `<<a>><<b>>` and `<<b>><<a>>` draw blue with green text
+  # (1.2026.10, probes q01, q02, q05, f4, plan 1354 M8, 2026-11-17). A message's own `-[#c]->`
   # beats the tag's colour, and the tag's dash beats `-->`'s and
   # `-[dotted]->`'s. A self-message's legs never take the tag's dash.
   #
@@ -58,28 +60,20 @@ module PlantUML::Render
     # written before the element at `before`; nil when no key matches.
     def self.for(d : Diagram, stereotype : String?, before : Int32) : ArrowTag?
       return nil unless stereotype
-      written = {} of String => Array(Parts)
+      wanted = labels(stereotype)
+      written = [] of {Int32, Int32, Parts}
       d.elements.each_with_index do |el, i|
         break if i >= before
         next unless el.is_a?(Skinparam)
         next unless m = /\A#{KEY}<<(.*)>>\z/.match(el.normalized_key)
-        (written[m[1].strip] ||= [] of Parts) << parse(el.value, el.key, el.line_number)
+        parts = Skin.qualifier_parts(m[1].strip)
+        next if parts.empty? || !parts.all? { |p| wanted.includes?(p) }
+        written << {parts.size, i, parse(el.value, el.key, el.line_number)}
       end
-      sets = labels(stereotype).compact_map { |l| written[l]?.try(&.reverse) }
-      return nil if sets.empty?
-      new(colour: first(sets, &.colour), text: first(sets, &.text), dash: first(sets, &.dash),
-        bold: sets.any? { |ps| ps.any?(&.bold) })
-    end
-
-    # The first value the block reads, over each label's keys newest first.
-    private def self.first(sets : Array(Array(Parts)), &)
-      sets.each do |ps|
-        ps.each do |p|
-          v = yield p
-          return v if v
-        end
-      end
-      nil
+      return nil if written.empty?
+      ranked = written.sort_by { |count, i, _| {-count, -i} }.map(&.[2])
+      new(colour: ranked.compact_map(&.colour).first?, text: ranked.compact_map(&.text).first?,
+        dash: ranked.compact_map(&.dash).first?, bold: ranked.any?(&.bold))
     end
   end
 end

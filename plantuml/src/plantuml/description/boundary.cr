@@ -5,24 +5,28 @@ module PlantUML::Description
     BOUNDARY_BORDER = 1.0
     DASHED          = [7.0, 7.0]
 
-    # The last write of `key` qualified by the first of `stereos` that has
-    # one (`system_boundary` before `boundary`), or unqualified.
+    # The write of `key` that `Render::Skin.applying` picks for `stereos`,
+    # else the last unqualified one. Which tag `$tags` lists first does not
+    # matter: with `AddElementTag("x")` then `AddElementTag("y")`,
+    # `$tags="x+y"` and `"y+x"` both take y's fill, shape, border thickness
+    # and shadow, and an `UpdateElementStyle("container")` written after a
+    # tag beats the tag (1.2026.10, probes d01, c01 to c06, plan 1354 M8,
+    # 2026-11-17).
     #
-    # A stereotype with a `&` in it matches no key: 1.2026.8 draws
-    # `«a&b»` and styles it with nothing `rectangle<<a&b>>` or
-    # `arrow<<a&b>>` sets (e-amp, e-amp2, r-amp, README-18; 2026-11-08).
-    # (`<<&>>` alone is refused before this is asked: `Style.new`.)
+    # C4's combined tag is a key naming two stereotypes: `AddElementTag(
+    # "v1.0&v1.1")` writes `rectangle<<v1.0&v1.1>>`, which applies to an
+    # element tagged both `v1.0` and `v1.1` and beats each of their keys.
+    # An element's own `«a&b»` is drawn and styled by no key, on 1.2026.8
+    # and 1.2026.10 alike (probes e1 to e6, f1, 2026-11-17). (`<<&>>` alone
+    # is refused before this is asked: `Style.new`.)
     #
     # A key's stereotype is compared stripped, as the element's is: `AddElementTag(" x")`
     # writes `rectangle<< x>>`, and 1.2026.8 paints `<< x>>`'s element with it
     # (burl-support's n28, n29).
     def first(key : String, stereos : Array(String)) : Skinparam?
-      stereos.each do |s|
-        next if s.includes?('&')
-        label = Render::Skin.labels(s).first
-        skinparams.reverse_each { |el| return el if Style.qualifier(el, key) == label }
-      end
-      last(key)
+      labels = stereos.map { |s| Render::Skin.labels(s).first }
+      qualified = skinparams.compact_map { |el| Style.qualifier(el, key).try { |q| {el, q} } }
+      Render::Skin.applying(qualified, labels) || last(key)
     end
 
     # The stereotype `el` qualifies `key` by, stripped, or nil when `el` is

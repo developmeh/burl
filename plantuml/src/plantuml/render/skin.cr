@@ -356,25 +356,67 @@ module PlantUML::Render
       found
     end
 
-    # The raw value last written for `role`: a stereotype-qualified one
-    # matching `stereotype` first, else the last unqualified one, else nil.
-    # A stereotype of several parts is matched part by part, the first part
-    # with a qualified key winning whichever key was written last
-    # (`participantBackgroundColor<<A>>` and `<<B>>` on `<<A>> <<B>>` fill
-    # it as `<<A>>`, on `<<B>> <<A>>` as `<<B>>`; measured 2026-10-11 on
-    # 1.2026.3 and 1.2026.8, with the stereotype hidden or not). A
-    # stereotype line's colour (`STEREO_FONT`) is the last of its own keys
-    # and the name's (`defaultFontColor` or `participantFontColor` written
-    # after `participantStereotypeFontColor` wins, measured the same day).
+    # The raw value written for `role`: the qualified key `Skin.applying`
+    # picks for `stereotype`'s labels, else the last unqualified one, else
+    # nil. A qualified key beats an unqualified one written after it
+    # (probe q06, plan 1354 M8, 2026-11-17). A stereotype line's colour
+    # (`STEREO_FONT`) is the last of its own keys and the name's
+    # (`defaultFontColor` or `participantFontColor` written after
+    # `participantStereotypeFontColor` wins, measured 2026-10-11).
     def raw(element : String, prop : Symbol, stereotype : String? = nil, before : Int32? = nil) : Skinparam?
       w = prop == STEREO_FONT ? writes({element, FONT}, {element, STEREO_FONT}, before: before) : writes({element, prop}, before: before)
       if stereotype
-        Skin.labels(stereotype).each do |s|
-          w.reverse_each { |el, st| return el if st && st == s }
-        end
+        qualified = w.compact_map { |el, st| st ? {el, st} : nil }
+        Skin.applying(qualified, Skin.labels(stereotype)).try { |el| return el }
       end
       w.reverse_each { |el, st| return el unless st }
       nil
+    end
+
+    # Of `written`, each a key with its stereotype qualifier and in the
+    # order written, the key 1.2026.10 applies to an element whose labels
+    # are `labels` (as `Skin.labels` spells them), or nil.
+    #
+    # A qualifier applies when the element carries every stereotype it
+    # names: `a&b` names `a` and `b`, and applies to `<<a>><<b>>` but not to
+    # `<<a>>`. An element's own `<<a&b>>` is one label that no qualifier
+    # names, so nothing applies to it. Of the keys that apply, the one
+    # naming the most stereotypes wins, then the one written last. So the
+    # order of the element's labels does not matter: with
+    # `participantBackgroundColor<<A>>` then `<<B>>`, both `<<A>> <<B>>` and
+    # `<<B>> <<A>>` fill as `<<B>>`, and `<<a&b>>` written first still beats
+    # `<<a>>` written after it (probes q03, f1 to f4, on 1.2026.10, plan
+    # 1354 M8, 2026-11-17). The jar ranks a style by its stereotype count,
+    # then by where it was parsed (`Specificity.compareTo` at a00eddaf).
+    # 1.2026.8 took the first label that had a key, and applied no `&` key.
+    def self.applying(written : Array({T, String}), labels : Array(String)) : T? forall T
+      best = nil
+      best_count = 0
+      written.each do |el, qualifier|
+        parts = qualifier_parts(qualifier)
+        # `<<&>>` names no stereotype: the jar's wildcard, which is not
+        # modelled here (a description refuses it by name: `Style.new`).
+        next if parts.empty?
+        next unless parts.all? { |p| labels.includes?(p) }
+        next if parts.size < best_count
+        best, best_count = el, parts.size
+      end
+      best
+    end
+
+    # The stereotypes a key's qualifier names, split on `&` as Java's
+    # `String.split` does (`FromSkinparamToStyle.addStyle` at a00eddaf):
+    # `a&b` is `a` and `b`, and trailing empty parts are dropped, so `a&`
+    # is `a`. Parts are neither trimmed nor de-duplicated: `a & b` names
+    # `a ` and ` b` and applies to nothing, and `a&a` names two, which
+    # outranks `a`. A leading empty part (`&a`) applies to nothing (probes
+    # k1 to k5, 1.2026.10, plan 1354 M8, 2026-11-17).
+    def self.qualifier_parts(qualifier : String) : Array(String)
+      parts = qualifier.split('&')
+      while parts.last? == ""
+        parts.pop
+      end
+      parts
     end
 
     # A stereotype's labels as a qualified key names them, in order:

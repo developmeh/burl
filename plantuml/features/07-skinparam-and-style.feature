@@ -1893,25 +1893,29 @@ Feature: Skinparam and style
     And the text of the head of "A" is filled "#FF0000"
 
   # A qualified key matches any part of a stereotype of several, and the
-  # first part with one wins whichever is written last (`<<A>>` red and
-  # `<<B>>` blue: `<<A>> <<B>>` is red). Measured 2026-10-11 on 1.2026.3
-  # and 1.2026.8
+  # key written last wins, whichever part the stereotype names first
+  # (`<<A>>` red then `<<B>>` blue: `<<A>> <<B>>` and `<<B>> <<A>>` are
+  # both blue). Re-recorded from 1.2026.10, plan 1354 M8 (2026-11-17):
+  # on 1.2026.8 the first part with a key won, and `P` was red.
   @oracle
-  Scenario: A qualified key matches the first part of a stereotype that has one
+  Scenario: A qualified key matches any part of a stereotype, and the key written last wins
     Given the diagram:
       """
       @startuml
       !pragma teoz true
-      skinparam participantBackgroundColor<<B>> blue
       skinparam participantBackgroundColor<<A>> red
+      skinparam participantBackgroundColor<<B>> blue
       participant P <<A>> <<B>>
-      participant Q <<C>> <<B>>
+      participant Q <<B>> <<A>>
+      participant R <<C>> <<A>>
       P -> Q
+      Q -> R
       @enduml
       """
     When it is run through the oracle as svg
-    Then the head of "P" is filled "#FF0000"
+    Then the head of "P" is filled "#0000FF"
     And the head of "Q" is filled "#0000FF"
+    And the head of "R" is filled "#FF0000"
 
   # An inline `#colour` on a note fills it over `noteBackgroundColor`, the
   # note's fold too, on every shape. Measured 2026-10-11 on 1.2026.3 and

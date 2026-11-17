@@ -66,6 +66,10 @@ describe "a skinparam written after an element it would reach" do
     {"A -> B : x\n... later ...\nskinparam sequenceDelayFontColor #EE0001", "sequenceDelayFontColor", "delay", "colour"},
     {"A -> B : x\nskinparam defaultFontColor #EE0001", "defaultFontColor", "participant", "colour"},
     {"participant A <<T>>\nskinparam participantBackgroundColor<<T>> #EE0001", "participantBackgroundColor<<T>>", "participant", "colour"},
+    # A key naming two stereotypes reaches a participant carrying both
+    # (burl-support's t4, t5; plan 1354 M8, 2026-11-17).
+    {"participant A <<a>><<b>>\nskinparam participantBackgroundColor<<a&b>> #EE0001", "participantBackgroundColor<<a&b>>", "participant", "colour"},
+    {"participant A <<a>><<a>>\nskinparam participantBackgroundColor<<a&a>> #EE0001", "participantBackgroundColor<<a&a>>", "participant", "colour"},
   }.each do |body, key, noun, verb|
     it "refuses #{key} after a #{noun}" do
       expect_raises(PlantUML::Render::Refused, SkinPositionSpec.refusal(key, noun, verb)) do
@@ -79,6 +83,13 @@ describe "a skinparam written after an element it would reach" do
   # in time.
   it "draws a qualified key written after a participant without its stereotype" do
     svg = SkinPositionSpec.svg("participant A <<U>>\nskinparam participantBackgroundColor<<T>> #EE0001\nparticipant B <<T>>\nA -> B : x")
+    svg.should contain(%(fill="#EE0001"))
+  end
+
+  # `a&b` reaches only a participant carrying both, so one written after a
+  # participant with `<<a>>` alone is still in time for the next.
+  it "draws an a&b key written after a participant carrying only a" do
+    svg = SkinPositionSpec.svg("participant A <<a>>\nskinparam participantBackgroundColor<<a&b>> #EE0001\nparticipant B <<a>><<b>>\nA -> B : x")
     svg.should contain(%(fill="#EE0001"))
   end
 

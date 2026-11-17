@@ -1,0 +1,8 @@
+@startuml
+participant u
+participant s
+skinparam arrow<<a&b>>Color #f00
+skinparam arrow<<a>>Color #0f0
+u -> s <<a>><<b>> : x
+u -> s <<a>> : y
+@enduml

@@ -11,10 +11,9 @@ module OracleExpectedDiffSpec
   # grow without this changing in review. Set by the move to 1.2026.10
   # (plan 1354, M1, 2026-11-17).
   CEILING = {
-    "c4-property-table"     => 11,
-    "later-stereotype-wins" => 7,
-    "nbsp-trim"             => 5,
-    "m4-amp-note"           => 5,
+    "c4-property-table" => 11,
+    "nbsp-trim"         => 5,
+    "m4-amp-note"       => 5,
   }
 
   # The directories the picture oracle's recordings live in.

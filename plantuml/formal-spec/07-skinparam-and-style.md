@@ -565,8 +565,13 @@ It selects the box's colours (`Doll.getUsedStyles`):
 - `sequencebox<<st>>BackgroundColor`, `BorderColor` and `FontColor`
   fill the frame, stroke it and colour the title, flat or in a block;
 - of a box's several stereotypes (C4 writes two, `<<x_boundary>><<boundary>>`)
-  **the first written in the box line wins** a property both set, in
-  either skinparam order, and the properties merge across them;
+  **the key written last wins** a property both set, whichever the box
+  line names first, and the properties merge across them. A key naming
+  two stereotypes, `sequencebox<<a&b>>`, applies only to a box carrying
+  both and beats one naming one, in either order (`oracle/boxst-lw*`).
+  Re-recorded from 1.2026.10, plan 1354 M8 (2026-11-17): on 1.2026.8 the
+  first stereotype written in the box line won, in either skinparam
+  order;
 - a qualified key beats `sequenceBox…` in either order, an inline
   `#colour` beats both for the fill (and goes through `monochrome`), and
   `participant<<st>>` and `sequencebox<<st>>` keys never reach each other;
@@ -3703,7 +3708,9 @@ and `Rel(u, s, "Uses", $tags="async")` writes `u -> s <<async>> : **Uses**`.
 
 **Each part is read on its own**, the last key written for it winning: `#f00` then `;text:green` draws both; `;line.bold` then `;line.dashed` draws width 2 dashed, and `;line.dotted` then `;line.bold` width 2 at `1,3`; `;line.dashed` then `;line.dotted` draws `1,3`; `#f00;text:blue` then `#0f0` draws `#0F0` with `#00F` text. With no colour part the arrow keeps the unqualified `ArrowColor`: `#F00` under `arrowColor #f00`, and C4's `#666666` in C4. A tag's text beats `ArrowFontColor`, which still colours an untagged message.
 
-**On `<<a>><<b>>`, each part comes from the first label that sets it.** `<<a>>` red and `<<b>>` blue: `<<a>><<b>>` is red, `<<b>><<a>>` blue. `<<a>>` red and `<<b>>` `;text:green`: red with green text, in either order of the keys.
+**On `<<a>><<b>>`, each part comes from the key written last of those that set it, whichever label the message names first.** `<<b>>` blue then `<<a>>` red: `<<a>><<b>>` and `<<b>><<a>>` are both red. `<<a>>` `#f00;text:#0f0` then `<<b>>` `#00f`: both blue with green text. `<<a>>` red and `<<b>>` `;text:green`: red with green text, in either order of the keys. A key `arrow<<a&b>>Color` names both labels: it colours `<<a>><<b>>` and not `<<a>>`, and beats `arrow<<a>>Color` written after it.
+
+Re-recorded from 1.2026.10, plan 1354 M8 (2026-11-17): the paragraph above was re-run on the 1.2026.10 jar at `a00edda`. On 1.2026.8 each part came from the first label that set it (`<<a>>` red and `<<b>>` blue: `<<a>><<b>>` red, `<<b>><<a>>` blue), and an `&` key coloured nothing.
 
 **Against the arrow's own style:**
 - `-[#00f]->` beats the tag's colour; the tag's dash and text still apply.
@@ -3719,7 +3726,7 @@ and `Rel(u, s, "Uses", $tags="async")` writes `u -> s <<async>> : **Uses**`.
 
 The shard:
 - draws a stereotype with no key as the message without it;
-- reads `arrow<<S>>Color` as `[#c][;text:C][;line.dashed|line.dotted|line.bold]`, each part on its own, newest first, for the first label that sets it, from the keys written before the message (`ArrowTag`), and draws it as above (`Paints#tagged_arrow`, `Paints#arrow_font`);
+- reads `arrow<<S>>Color` as `[#c][;text:C][;line.dashed|line.dotted|line.bold]`, each part on its own, from the keys written before the message whose labels the message carries, the key naming the most labels first and then the newest (`ArrowTag`, `Skin.applying`), and draws it as above (`Paints#tagged_arrow`, `Paints#arrow_font`);
 - refuses by name any other part, a part in capitals, a space anywhere in the value, and every other key under `arrow<<S>>` (`FontColor`, `Thickness`, ...);
 - refuses a tag on an arrow with a circle end, on a half head (`-\`, `-/`, `-\\`), and `line.bold` on an arrow with a cross end: not measured.
 
