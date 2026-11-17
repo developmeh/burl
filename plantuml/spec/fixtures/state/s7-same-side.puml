@@ -1,0 +1,12 @@
+@startuml
+[*] --> A
+A --> B
+note right of A : one
+note right of A : two
+note right of A : three
+note left of B : l1
+note left of B
+  block
+  two
+end note
+@enduml

@@ -1,0 +1,9 @@
+@startuml
+state foo
+note "floating\ntwo" as N
+note as M
+  block float
+  second
+end note
+[*] --> foo
+@enduml

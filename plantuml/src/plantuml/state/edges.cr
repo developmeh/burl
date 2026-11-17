@@ -105,7 +105,8 @@ module PlantUML::State
     # (`ExtremityCircleCross`, `ExtremityArrowAndCircle`, read at 149874a).
     private def self.draw_link(items : Array(Render::DL::Prim), ps : Array(Point), at_start : Bool, l : Description::Link,
                                lb : Label?, at : Point, m : Render::TextMeasure) : Nil
-      return if l.hidden
+      return if l.hidden || opale?(l, ps)
+      return draw_note_link(items, ps) if l.tags.includes?(NOTE_TAG)
       st = style(l)
       run = at_start ? ps.reverse : ps
       c, s = tangent(run)
@@ -132,6 +133,7 @@ module PlantUML::State
           Render::DL::Paint.new(fill: "#FFFFFF", stroke: Render::DL::Stroke.new(st.colour, RING_STROKE)))
       end
       return unless lb
+      draw_link_note(items, lb, at, m) if lb.note
       label_lines(lb, at, m).each do |(tx, base, k)|
         Render::Creole.runs(lb.lines[k], tx, base, m.descent(LABEL_SIZE), m).each { |tr| Render::Draw.text(items, tr, fill: INK) }
       end
@@ -173,6 +175,34 @@ module PlantUML::State
       one = Render::DL::Paint.new(stroke: Render::DL::Stroke.new(st.colour, 1.0))
       items << Render::DL::Line.new(sx + d, sy + d, sx - d, sy - d, one)
       items << Render::DL::Line.new(sx + d, sy - d, sx - d, sy + d, one)
+    end
+
+    # A transition from a cluster to itself is moved right by the
+    # cluster's width less its path's start's distance from the frame's
+    # left (`SvekEdge.drawU`, `isAutoLinkOfAGroup`, read at 149874a), the
+    # start as its circle-cross has pulled it (burl-support's break pass on
+    # eb2653e2: `S x--> S` 5.365 right where it was taken unpulled).
+    # `LimitFinder` takes the move with both in dot's place; the page draws
+    # it with the frame already moved by `dx`, so `dx` further again
+    # (measured: w07's `State3 --> State3`, 397 - (347.56 - 24) - 17 =
+    # 56.44 from where dot put it; probe t11, its page 7 narrower than the
+    # drawn label reaches, `dx` being 7). By edge index.
+    private def self.loop_shifts(pl : RunPlan, paths : Array(Array(Point)), frames : Array({Float64, Float64, Float64, Float64})) : Hash(Int32, Float64)
+      shifts = {} of Int32 => Float64
+      pl.edges.each_with_index do |e, j|
+        next unless e.from < 0 && e.from == e.to
+        x0, _, x1, _ = frames[pl.clusters.index!(&.za.==(-e.from))]
+        start = pulled(paths[j], style(pl.links[j]).cross ? DECOR_PULL : 0.0, 0.0)[0][0]
+        shifts[j] = (x1 - x0) - (start - x0)
+      end
+      shifts
+    end
+
+    private def self.shift_loops(paths : Array(Array(Point)), label_at : Array(Point), by : Hash(Int32, Float64)) : Nil
+      by.each do |j, s|
+        paths[j] = paths[j].map { |(px, py)| {px + s, py} }
+        label_at[j] = {label_at[j][0] + s, label_at[j][1]}
+      end
     end
   end
 end

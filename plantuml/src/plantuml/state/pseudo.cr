@@ -43,7 +43,7 @@ module PlantUML::State
       in .state?                                   then Description::Dot::Shape::Rounded
       in .start?, .end?, .history?, .deep_history? then Description::Dot::Shape::Circle
       in .choice?                                  then Description::Dot::Shape::Diamond
-      in .fork_join?, .sdl?                        then Description::Dot::Shape::Rect
+      in .fork_join?, .sdl?, .note?                then Description::Dot::Shape::Rect
       end
     end
 

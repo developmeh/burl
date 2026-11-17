@@ -17,7 +17,8 @@ module StateSpec
     s3-composite s3-inner-ends s3-nested s3-siblings s3-inner-labels s3-wide-name s3-empty s3-made-inside
     s4-into s4-out-of s4-dotted s4-nested s4-mixed s4-desc s4-both s4-labels s4-dotted-inside s4-dotted-existing
     s5-dirs s5-styles s5-hidden s5-heads s5-label-arrows s5-last-wins s5-cross-cluster
-    s6-pseudo s6-history s6-loops s6-cluster-loops s6-labels s6-loop-edges)
+    s6-pseudo s6-history s6-loops s6-cluster-loops s6-labels s6-loop-edges
+    s7-sides s7-blocks s7-floating s7-link s7-composite s7-same-side)
 
   def self.source(name : String) : String
     File.read(DIR / "#{name}.puml")
@@ -150,7 +151,19 @@ describe "what the state subset refuses by name (plan 1355 S1)" do
     "[*] --> A\nA --> B : x\\n\\ny"                                                       => "an empty line in a transition's label",
     "[*] --> A\nA --> B : <1 two\\n< three"                                               => "a < or > at either end of a transition label's second or later line in a state diagram",
     "[*] --> [*]"                                                                         => "a transition from [*] to [*] in a state diagram",
-    "[*] --> A\nnote left of A : n"                                                       => "note in a state diagram",
+    "state S {\nstate X\n}\n[*] --> X\nnote right of S : n"                               => "a note on a composite state laid out as a cluster",
+    "[*] --> A\nA --> B : lbl\nnote on link : n"                                          => "a note on a transition with a label in a state diagram",
+    "[*] --> A\nA --> B\nnote left on link : n"                                           => "a note left on a transition in a state diagram",
+    "note on link : n\n[*] --> A"                                                         => "a note on link with no transition before it in a state diagram",
+    "[*] --> A\nA --> B\nnote on link : n\nnote on link : m"                              => "a second note on one transition in a state diagram",
+    "note \"n\" as N\n[*] --> N"                                                          => "a transition to or from a note",
+    "[*] --> A\nnote left of Q : n"                                                       => "a note on Q, which names no state",
+    "[*] --> A\nnote right of A : **b**"                                                  => "creole or an escape in a note in a state diagram",
+    "[*] --> A\nnote right of A\nx\n\ny\nend note"                                        => "an empty line in a note in a state diagram",
+    "[*] --> A\nnote right of A\nx"                                                       => "a multi-line note with no end note in a state diagram",
+    "state A\nnote \"n\" as A\n[*] --> A"                                                 => "a note A named as a state is in a state diagram",
+    "[*] --> A\nnote right of A : a\tb"                                                   => "a tab in a note in a state diagram",
+    "[*] --> A\nnote right : n"                                                           => "a note written note right : in a state diagram",
     "[*] --> A\nstate X {\n--\n}"                                                         => "concurrent regions (--) in a state diagram",
     "[*] --> A : **bold**"                                                                => "creole or an escape in a transition's label in a state diagram",
     "[*] --> A : x\\ty"                                                                   => "creole or an escape in a transition's label in a state diagram",
