@@ -245,6 +245,50 @@ instance_state() {
   echo "$s"
 }
 
+# Names every burl-buildbox AWS holds that the state does not (plan 281,
+# ORPHANBOX). On 2026-11-17 a stopped m7a.2xlarge from that morning sat
+# beside the state's running box, untracked and billing, and fleet-watch
+# read it as the box. Every box carries Name=burl-buildbox (main.tf, the
+# launch template's tag_specifications); an orphan is one not terminated
+# whose id is not the state's. Each goes to stderr as a line starting
+# "box: ORPHAN", with the exact command to terminate them. Nothing here
+# terminates anything, and nothing refuses: an orphan costs money, and a
+# refusal in `up` would stop the boxcheck wake and every lane's builds
+# (burl-coordinator's ruling). A listing that fails says it could not
+# look and changes nothing.
+name_orphans() {
+  local own out rc=0 id st ty lt now launched
+  local orphans=()
+  own="$(instance_id 2>/dev/null)" || own=""
+  now="$(date +%s)"
+  out="$(aws ec2 describe-instances \
+    --filters Name=tag:Name,Values=burl-buildbox Name=instance-state-name,Values=pending,running,stopping,stopped \
+    --query 'Reservations[].Instances[].[InstanceId,State.Name,InstanceType,LaunchTime]' --output text 2>&1)" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "box: could not list the burl-buildbox instances AWS holds, so none was checked for an orphan: $out" >&2
+    return 0
+  fi
+  while read -r id st ty lt; do
+    [ -n "$id" ] && [ "$id" != None ] || continue
+    [ "$id" != "$own" ] || continue # rule:ownbox
+    # A box another `up` (or the boxcheck wake) is launching right now is
+    # in AWS before it is in the state: the state is saved only when the
+    # fleet's create returns, and this reads it without the apply's lock.
+    # So one launched in the last 10 minutes is named as maybe in flight,
+    # and left out of the terminate line, which would otherwise name the
+    # box a lane is about to build on (burl-support, F1 on ORPHANBOX).
+    launched="$(date -d "$lt" +%s 2>/dev/null)" || launched=0
+    if [ "$launched" -gt 0 ] && [ $((now - launched)) -lt 600 ]; then # rule:inflight
+      echo "box: ORPHAN? $id ($st, $ty, launched $lt, $((now - launched)) s ago) is not in the state yet; it may be a box an \`up\` is launching now, so it is left out of the terminate line. Still here in 10 minutes, it is an orphan" >&2
+      continue
+    fi
+    echo "box: ORPHAN $id ($st, $ty, launched $lt) is a burl-buildbox AWS holds and the state does not name; it bills, and nothing here uses it" >&2
+    orphans+=("$id")
+  done <<<"$out"
+  [ "${#orphans[@]}" -gt 0 ] || return 0
+  echo "box: ORPHAN to terminate after checking, by Paul or the coordinator (a lane never runs it): aws ec2 terminate-instances --profile $AWS_PROFILE --region $AWS_REGION --instance-ids ${orphans[*]}" >&2
+}
+
 # Starts the stopped box. Its disk, nix store and host key are kept; its
 # public address is not. Measured on 2026-11-07: running 9 s after
 # start-instances, nixbuilder SSH 30 s after, same instance id, same host
@@ -626,6 +670,7 @@ case "${1:-}" in
     shift
     up_args=("$@")
     init
+    name_orphans
     state="$(instance_state)" || die "could not read the state of $(instance_id), so nothing was changed: $state"
     # A box the state names but AWS has terminated (or no longer knows) is
     # gone, whatever the state says, and its fleet is replaced. The types
@@ -740,6 +785,7 @@ case "${1:-}" in
     ;;
   down)
     init
+    name_orphans
     use_types
     apply false
     untrust_kwike
@@ -748,6 +794,7 @@ case "${1:-}" in
     ;;
   status)
     init
+    name_orphans
     id="$(instance_id)" || { echo "down: no box in the state"; exit 0; }
     state="$(instance_state)" || die "could not read the state of $id: $state"
     case $state in
