@@ -219,8 +219,13 @@ case_() {
   wait 2>/dev/null
   # The calls each made, but the watcher's holds, whose count follows the
   # clock; and what each printed, with its pids and dates made comparable.
+  # A run of asks counts as one: how many 2-s polls fit in a wake wait
+  # depends on where the run starts within a second, since the wrapper
+  # counts whole seconds ($SECONDS) and burl-route counts real time. Only
+  # ask is squeezed: a dropped answers call (the boxup re-ask) must show.
   local wc gc probe=path
-  wc=$(grep -vx hold "$H/wcalls" | tr '\n' ';'); gc=$(grep -vx hold "$H/gcalls" | tr '\n' ';')
+  squeeze() { grep -vx hold "$1" | awk '!($0 == "ask" && prev == "ask") { print } { prev = $0 }' | tr '\n' ';'; }
+  wc=$(squeeze "$H/wcalls"); gc=$(squeeze "$H/gcalls")
   # burl-route run's one call the wrapper does not make: ROUTEPIN's probe
   # of the builder nix may spill onto, just before the command. On a
   # desktop route that is the AWS box (answers); otherwise the desktop
