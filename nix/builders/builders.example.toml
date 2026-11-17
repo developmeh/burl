@@ -30,10 +30,16 @@ host = "buildbox"
 user = "nixbuilder"
 system = "x86_64-linux"
 ssh_key = "/home/paulscoder/.ssh/buildbox_ed25519"
+# 8, the m7a.2xlarge's. Raised to 16 at 14:41 on 2026-11-17 for an
+# m7a.4xlarge, which could not start (the account's vCPU quota is 8), so
+# back to 8 until a bigger box runs.
 max_jobs = 8
 speed = 2
 nix_features = ["big-parallel", "benchmark"]
 pool = "boxcheck"
+# How many box runs at once (checks and box builds together), the
+# wrapper's BURL_BOX_CHECK_SLOTS. Kept at 3 on the bigger box until the
+# coordinator has measured it.
 slots = 3
 lock = "wait"
 gate = "none"
