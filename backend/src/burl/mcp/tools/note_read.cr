@@ -56,7 +56,38 @@ module Burl
         # `burl_note_set_body` hands back as its `base` (#297). A read
         # that did not report it would leave the merge with no way to be
         # asked for.
-        read_result(note, block_projection(args), page_of(note.id, args, section, blocks, after), section, snapshot, current)
+        memo = after ? nil : note_memo(snapshot[0], blocks)
+        read_result(note, block_projection(args), page_of(note.id, args, section, blocks, after), section, snapshot, current,
+          memo)
+      end
+
+      # SLICE MEMO's counts (burl-coordinator's ruling, 2026-11-16).
+      private record NoteMemo, remarks : Int32, new_remarks : Int32, open_questions : Int32,
+        new_answers : Int32
+
+      # What this session has not seen of the note, or nil when all four
+      # counts are 0. Only on a first page, because it is about the note
+      # and not the page. The questions are read from `blocks`, the
+      # version this read answers with, so a question's line and its
+      # heading's id agree. The remarks are the live ones.
+      #
+      # Open is `Unanswered`. A question closed as stale (plan 1303) is
+      # neither open nor a new answer: unticked, it is in neither count,
+      # and ticked it reads as answered.
+      private def note_memo(note : Note, blocks : Array(Blocks::Block)) : NoteMemo?
+        remarks = Annotations.new(@db.db).of(note.id).map(&.stable_id)
+        questions =
+          if note.format == Tasks::MARKDOWN_FORMAT
+            BurlMd.questions(Blocks.join(blocks.map(&.text)))
+          else
+            [] of BurlMd::Question
+          end
+        answered = answer_marks(questions, blocks.map(&.stable_id))
+        open = questions.count(&.state.unanswered?)
+        held = seen_marks.marks(remarks + answered.map(&.[0]))
+        new_answers = answered.count { |(id, digest)| held[id]? != digest }
+        return nil if remarks.empty? && open.zero? && new_answers.zero?
+        NoteMemo.new(remarks.size, remarks.count { |id| !held.has_key?(id) }, open, new_answers)
       end
 
       # Lines per page when the caller does not say. Large enough that

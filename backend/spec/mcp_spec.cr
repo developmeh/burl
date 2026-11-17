@@ -8183,6 +8183,8 @@ describe Burl::MCP::Tools do
         parent = notes.create(nil, "Parent")
         target = notes.create(parent.id, "Archived", body: "one\ntwo", format: "todotxt")
         other = notes.create(nil, "Live")
+        # Written before the archive, which refuses a new remark.
+        remark = notes.annotate(target.id, notes.blocks.of(target.id)[0].stable_id, "a remark")
         Burl::Archive.archive!(notes, target.id)
         notes.find(target.id).not_nil!.archived?.should be_true
         doomed = notes.create(nil, "Doomed")
@@ -8253,6 +8255,9 @@ describe Burl::MCP::Tools do
                  when "burl_annotation_add"
                    # Refused before dispatch, so the line need not exist.
                    %({"id":#{id},"line_stable_id":"a","text":"a remark"})
+                 when "burl_annotation_remove", "burl_annotation_restore"
+                   # Names the remark; the guard finds its note.
+                   %({"stable_id":#{remark.stable_id.to_json}})
                  when "burl_shader_set", "burl_shader_delete", "burl_view_create",
                       "burl_note_archive", "burl_binding_set", "burl_binding_delete"
                    exempt << name

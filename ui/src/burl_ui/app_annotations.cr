@@ -402,7 +402,8 @@ module Burl
       # never needed for it.
       #
       # A remark this session removed, whose undo is still showing, is one
-      # row, "remark removed - undo", in its place (R4); the header counts
+      # row, "remark removed - undo", in its place (R4), or "removed
+      # elsewhere - undo" for another writer's removal (X1); the header counts
       # live remarks only, so a line's last one leaves "new remark" (R5).
       # Each remark's rows are recorded for the hover and the controls.
       private def remark_card_lines(line_id : String, remarks : Array(Burl::Annotations::Annotation)) : Array(StyledLine)
@@ -419,7 +420,7 @@ module Burl
         remarks.each do |remark|
           first = rows.size
           if remark.removed?
-            rows << remark_undo_spans
+            rows << remark_undo_spans(remark.stable_id)
             ranges << CardRemark.new(remark.stable_id, first, 1, true)
             next
           end

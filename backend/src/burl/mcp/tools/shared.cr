@@ -74,6 +74,57 @@
 module Burl
   module MCP
     class Tools
+      # Who this process's remarks are written as: the writer burl-mcp set
+      # at startup ("burl-mcp on <host>", or `--as`), the same name its
+      # body writes record. A handle with no writer still writes as an
+      # agent, never as this machine's person. Here because SLICE MEMO's
+      # reader is named from it as well as the annotation family's writes.
+      private def agent_author : String
+        (@notes.writer || Attribution.agent(nil)).author
+      end
+
+      @seen_marks : SeenMarks? = nil
+
+      # This process's reader (SLICE MEMO): its Claude session, or its
+      # author. Fixed at first use, because the environment does not
+      # change under a running burl-mcp. Shared by the annotation, question
+      # and note-read sections.
+      private def seen_marks : SeenMarks
+        @seen_marks ||= SeenMarks.new(@db.db, SeenMarks.reader(agent_author))
+      end
+
+      # Marks `items` seen by this session. The answer is `marked_seen`:
+      # false when the marks could not be written. Nothing is announced,
+      # because nothing a person sees has changed.
+      #
+      # A mark that wrote is saved, as a write is. The marks are already
+      # committed by then and the save is only a checkpoint, so any save
+      # failure is left to the next save, never raised out of a read that
+      # already has its answer (burl-support, F1).
+      private def mark_seen!(items : Array({String, Bytes})) : Bool
+        outcome = seen_marks.mark!(items)
+        if outcome.wrote
+          begin
+            @db.save
+          rescue SQLite3::Exception
+          end
+        end
+        outcome.marked
+      end
+
+      # The seen mark each answered question gets: its heading line's id
+      # and a digest of its ticked items. Read by ticks rather than by
+      # state, so it agrees with plan 1303's reader, where a stale heading
+      # with a tick reads Answered and one without has nothing to see.
+      # `ids` must come from the same read as `questions`.
+      private def answer_marks(questions : Array(BurlMd::Question), ids : Array(String)) : Array({String, Bytes})
+        questions.compact_map do |question|
+          next if question.answers.empty?
+          id = ids[question.line]? || next
+          {id, SeenMarks.answer_digest(question.answers)}
+        end
+      end
+
       private def fetch(id : Int64) : Note
         @notes.find(id) || raise ToolFailure.new("No note with id #{id}")
       end
@@ -517,7 +568,7 @@ module Burl
                               projection : BlockProjection = BlockProjection::Ids,
                               page : Page? = nil, section : Section? = nil,
                               snapshot : {Note, String?, Int32}? = nil,
-                              current_hash : String? = nil) : String
+                              current_hash : String? = nil, memo : NoteMemo? = nil) : String
         note, hash, conflicts = snapshot || note_snapshot(note)
         current_hash ||= hash
 
@@ -538,6 +589,18 @@ module Burl
               json.field "current_hash", current_hash
             end
             write_section_field(json, section) if section
+            # SLICE MEMO. Absent, not zeroed, on a note with nothing to
+            # report (AC 5): the ruling is that it adds nothing.
+            if memo
+              json.field "memo" do
+                json.object do
+                  json.field "remarks", memo.remarks
+                  json.field "new_remarks", memo.new_remarks
+                  json.field "open_questions", memo.open_questions
+                  json.field "new_answers", memo.new_answers
+                end
+              end
+            end
           end
         end
       end

@@ -18,6 +18,10 @@ class Burl::UI::App
     @remark_undo.keys.sort
   end
 
+  def spec_undo_label(remark_id : String) : String
+    remark_undo_label(remark_id)
+  end
+
   def spec_status : String?
     link_status_text
   end
@@ -126,7 +130,86 @@ describe "removing a remark (plan 185; frames R1-R9, O1)" do
       app.spec_step("remote-remark-remove:0:0")
       app.spec_detect_external_change!
 
-      app.spec_status.should eq("1 remark removed by another copy of this notebook")
+      app.spec_status.should eq("1 remark removed elsewhere")
+    end
+  end
+
+  # X1 (Paul, 2026-11-16, REVIEW 1328 item 3): a removal made elsewhere
+  # while its card is open keeps R4's undo row, worded "removed
+  # elsewhere", until the card closes.
+  it "keeps an undo row in place for a removal made elsewhere while its card is open (X1)" do
+    with_remarked_note do |app, _, notes, note, lines, first, _|
+      app.spec_step("remark-toggle:0")
+      app.spec_step("remote-remark-remove:0:1")
+      app.spec_detect_external_change!
+
+      removed?(notes, note.id, first[1].stable_id).should be_true
+      app.spec_status.should eq("1 remark removed elsewhere")
+      app.spec_remark_count(lines[0]).should eq(2)
+      app.spec_undo_showing.should eq([first[1].stable_id])
+      app.spec_undo_label(first[1].stable_id).should eq("removed elsewhere - ")
+
+      # Undo restores it on every copy, as the session's own undo does.
+      app.spec_step("remark-undo:0:0")
+      removed?(notes, note.id, first[1].stable_id).should be_false
+      app.spec_remark_count(lines[0]).should eq(3)
+      app.spec_undo_showing.should be_empty
+    end
+  end
+
+  it "gives the session's own removal R4's wording, not X1's" do
+    with_remarked_note do |app, _, _, _, _, first, _|
+      app.spec_step("remark-toggle:0")
+      app.spec_step("remark-remove:0:1")
+      app.spec_undo_label(first[1].stable_id).should eq("remark removed - ")
+    end
+  end
+
+  it "drops X1's undo row when the card closes; the removal stands" do
+    with_remarked_note do |app, _, notes, note, _, first, _|
+      app.spec_step("remark-toggle:0")
+      app.spec_step("remote-remark-remove:0:1")
+      app.spec_detect_external_change!
+      app.spec_undo_showing.should eq([first[1].stable_id])
+
+      app.spec_step("remark-toggle:0")
+      app.spec_undo_showing.should be_empty
+      app.spec_undo_label(first[1].stable_id).should eq("remark removed - ")
+      removed?(notes, note.id, first[1].stable_id).should be_true
+    end
+  end
+
+  # X1's stated limit: with the card closed, the footer is all there is.
+  it "gives a removal made elsewhere with its card closed the footer only" do
+    with_remarked_note do |app, _, _, _, _, _, _|
+      app.spec_step("remote-remark-remove:0:1")
+      app.spec_detect_external_change!
+      app.spec_status.should eq("1 remark removed elsewhere")
+      app.spec_undo_showing.should be_empty
+    end
+  end
+
+  it "drops the undo row when another writer restores the remark, and counts a second removal" do
+    with_remarked_note do |app, db, _, _, lines, first, _|
+      app.spec_step("remark-toggle:0")
+      app.spec_step("remote-remark-remove:0:1")
+      app.spec_detect_external_change!
+
+      other = Burl::Database.open(db.path)
+      begin
+        Burl::Notes.new(other.db).restore_annotation(first[1].stable_id)
+      ensure
+        other.close
+      end
+      app.spec_detect_external_change!
+      app.spec_undo_showing.should be_empty
+      app.spec_remark_count(lines[0]).should eq(3)
+
+      app.spec_say_status!("")
+      app.spec_step("remote-remark-remove:0:1")
+      app.spec_detect_external_change!
+      app.spec_status.should eq("1 remark removed elsewhere")
+      app.spec_undo_showing.should eq([first[1].stable_id])
     end
   end
 

@@ -36,11 +36,13 @@ module Burl
       # `·` in the mockup. Separates the fields of one zone.
       SEPARATOR = " - "
 
-      # Plan 185's frame R9: remarks another copy removed, found when the
-      # open note's remarks were refreshed (a drain, another burl on the
-      # file). Its undo, if any, is on the copy that removed it.
+      # Plan 185's frame R9, reworded by X1 (Paul, 2026-11-16, REVIEW 1328
+      # item 3): remarks removed by another writer, found when the open
+      # note's remarks were refreshed. The writer may be a drain, another
+      # burl or an agent on this same file, so the footer names none of
+      # them. A remark whose card was open keeps an undo row (X1).
       def self.removed_elsewhere(n : Int32) : String
-        "#{n} remark#{n == 1 ? "" : "s"} removed by another copy of this notebook"
+        "#{n} remark#{n == 1 ? "" : "s"} removed elsewhere"
       end
 
       # `—` in the mockup. Separates a state from its qualifier, and is

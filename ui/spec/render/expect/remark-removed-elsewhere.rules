@@ -1,14 +1,22 @@
-# Plan 185, removing a remark (ADR-0052 amendment), frame R9: another 
-# copy removes remark 2 (a second connection; the frame's external-change 
-# poll finds it). The card is one remark shorter with no undo row, and the 
-# footer says so.
+# Plan 185, removing a remark (ADR-0052 amendment), frames R9 and X1:
+# another writer removes remark 2 (a second connection; the frame's
+# external-change poll finds it) while line 0's card is open. X1 (Paul,
+# 2026-11-16, REVIEW 1328 item 3): the remark keeps one row in place,
+# "removed elsewhere - undo", R4's row relabelled, so the card is 7 rows
+# as R4's is (remark-removed). The header still counts 2 live remarks.
+# The footer reads "1 remark removed elsewhere", which is true for a
+# drain and for an agent on this file alike.
 mode EditBody
 remark_cards 1
-remark_card 0 2 6
+remark_card 0 2 7
 remarks_marked 2
 remarked_lines 2
 annotations 2
 annotation 0 | mine at the desk 2
 annotation 1 | third line remarked 1
-footer_file 1 remark removed by another copy of this notebook
-region body.remark_card 432 30 608 132
+footer_file 1 remark removed elsewhere
+region body.remark_card 432 30 608 154
+# R4's undo control, read off this recording (2026-11-16): the same row,
+# y and size as remark-removed's 536 96 24 22, 14 px right because
+# "removed elsewhere - " is wider than "remark removed - ".
+region body.remark_undo 550 96 24 22

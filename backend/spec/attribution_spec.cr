@@ -228,6 +228,8 @@ describe Burl::Attribution do
       # A remark is an `annotations` row, which carries its own author
       # (plan 185 slice 5); no line of the body changes.
       "burl_annotation_add",
+      # A removal is a remark's counter; no line changes (REVIEW 1328).
+      "burl_annotation_remove", "burl_annotation_restore",
     }
     # A delete leaves no new line, and a move keeps each line's id and
     # text, so neither changes who wrote a line.

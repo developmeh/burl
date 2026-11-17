@@ -14,8 +14,13 @@ module Burl
     #   has somewhere to live (R5).
     # - **Refused where every write is**: an archived note, a file another
     #   process holds; the footer says so in the chrome's error ink (R7).
-    # - **A removal arriving from another copy** redraws the card shorter
-    #   with no undo row, and the footer says how many went (R9).
+    # - **A removal made elsewhere** (a drain, another burl, an agent on
+    #   this file) is counted in the footer, "1 remark removed elsewhere"
+    #   (R9). If the remark's card is open when the removal is found, the
+    #   remark keeps an undo row in place, "removed elsewhere - undo",
+    #   until the card closes, exactly as the session's own removal does
+    #   (X1, Paul, 2026-11-16, REVIEW 1328 item 3). If the card is closed,
+    #   the footer is all there is.
     # - **The orphan row** in CONTEXT gains the same travelling "remove"
     #   before its session-only `[x]`, and the undo takes the row's place
     #   until the note is left (O1).
@@ -26,6 +31,7 @@ module Burl
     class App
       REMARK_REMOVE       = "remove"
       REMARK_REMOVED      = "remark removed - "
+      REMARK_REMOVED_ELSE = "removed elsewhere - "
       REMARK_UNDO         = "undo"
       REMARK_REMOVE_HOVER = "remove this remark from every copy of the notebook - undo stays on the card until it closes"
       ORPHAN_REMOVE_HOVER = "remove this remark from every copy - its line is already gone"
@@ -57,6 +63,9 @@ module Burl
       # showing, remark id to line id; and orphans removed from CONTEXT
       # whose undo row stands in their place. Both belong to one note.
       @remark_undo = {} of String => String
+      # Those of `@remark_undo` that another writer removed (X1): the same
+      # undo row, worded "removed elsewhere".
+      @elsewhere_undo = Set(String).new
       @orphan_undo = Set(String).new
       @remark_undo_note : Int64? = nil
       # This layout's remark ranges, per open card's line.
@@ -83,12 +92,14 @@ module Burl
       # closes"); the removal stands.
       private def forget_card_undo!(line_id : String) : Nil
         @remark_undo.reject! { |_, line| line == line_id }
+        @elsewhere_undo.select! { |id| @remark_undo.has_key?(id) }
       end
 
       # Leaving the note takes every undo row of it.
       private def forget_undo_unless_note!(note_id : Int64?) : Nil
         return if note_id == @remark_undo_note
         @remark_undo.clear
+        @elsewhere_undo.clear
         @orphan_undo.clear
         @remark_undo_note = note_id
       end
@@ -104,12 +115,22 @@ module Burl
         forget_undo_unless_note!(note)
         present = remarks.reject(&.removed?).map(&.stable_id).to_set
         if note && note == @present_remarks_note
-          elsewhere = remarks.count do |r|
+          elsewhere = remarks.select do |r|
             r.removed? && @present_remarks.includes?(r.stable_id) &&
               !@remark_undo.has_key?(r.stable_id) && !@orphan_undo.includes?(r.stable_id)
           end
-          say_status!(Footer.removed_elsewhere(elsewhere)) if elsewhere > 0
+          # X1: a removed remark whose card is open keeps an undo row.
+          elsewhere.each do |r|
+            next if r.retired? || !remark_card_open?(r.line_stable_id)
+            @remark_undo[r.stable_id] = r.line_stable_id
+            @elsewhere_undo << r.stable_id
+          end
+          say_status!(Footer.removed_elsewhere(elsewhere.size)) unless elsewhere.empty?
         end
+        # A remark restored by another writer while its undo row showed is
+        # live again: its row goes, and a later removal of it counts anew.
+        @remark_undo.reject! { |id, _| present.includes?(id) }
+        @elsewhere_undo.select! { |id| @remark_undo.has_key?(id) }
         @present_remarks = present
         @present_remarks_note = note
       end
@@ -122,10 +143,16 @@ module Burl
         remarks.select { |r| !r.removed? || remark_undo_showing?(r.stable_id) }
       end
 
-      # The one row a removed remark takes in its card (R4).
-      private def remark_undo_spans : Array(StyledSpan)
-        [StyledSpan.new(REMARK_REMOVED, Palette.muted, EMBED_HEADER_SIZE),
+      # The one row a removed remark takes in its card: R4's for this
+      # session's removal, worded "removed elsewhere" for another
+      # writer's (X1).
+      private def remark_undo_spans(remark_id : String) : Array(StyledSpan)
+        [StyledSpan.new(remark_undo_label(remark_id), Palette.muted, EMBED_HEADER_SIZE),
          StyledSpan.new(REMARK_UNDO, Palette.link, EMBED_HEADER_SIZE)]
+      end
+
+      private def remark_undo_label(remark_id : String) : String
+        @elsewhere_undo.includes?(remark_id) ? REMARK_REMOVED_ELSE : REMARK_REMOVED
       end
 
       private def note_card_remarks!(line_id : String, ranges : Array(CardRemark)) : Nil
@@ -181,7 +208,7 @@ module Burl
       # "undo" on an undo row, always in link ink and underlined (R4).
       private def draw_remark_undo(c : CardRemark, line_id : String, left : Int32, y : Int32) : Nil
         size = EMBED_HEADER_SIZE
-        x = left + EMBED_TEXT_X + measure_text(REMARK_REMOVED, size)
+        x = left + EMBED_TEXT_X + measure_text(remark_undo_label(c.remark_id), size)
         w = measure_text(REMARK_UNDO, size)
         act = RemarkAct.new(RemarkActKind::Undo, c.remark_id, line_id, x, y - 2, w, ROW_HEIGHT)
         @drawn_remark_acts << act
@@ -254,6 +281,7 @@ module Burl
       def undo_remark!(remark_id : String) : Nil
         return unless remark_write("restored") { @notes.restore_annotation(remark_id) }
         @remark_undo.delete(remark_id)
+        @elsewhere_undo.delete(remark_id)
         refresh_body_remarks!
       end
 
