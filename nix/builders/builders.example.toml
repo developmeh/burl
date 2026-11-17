@@ -30,10 +30,14 @@ host = "buildbox"
 user = "nixbuilder"
 system = "x86_64-linux"
 ssh_key = "/home/paulscoder/.ssh/buildbox_ed25519"
-max_jobs = 8
+# 16 since 2026-11-17 14:41, for the m7a.4xlarge (16 vCPU); 8 before.
+max_jobs = 16
 speed = 2
 nix_features = ["big-parallel", "benchmark"]
 pool = "boxcheck"
+# How many box runs at once (checks and box builds together), the
+# wrapper's BURL_BOX_CHECK_SLOTS. Kept at 3 on the bigger box until the
+# coordinator has measured it.
 slots = 3
 lock = "wait"
 gate = "none"
