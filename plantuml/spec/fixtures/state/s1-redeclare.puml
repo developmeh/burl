@@ -1,0 +1,6 @@
+@startuml
+state A
+state B
+state "Long L" as A
+A --> B
+@enduml

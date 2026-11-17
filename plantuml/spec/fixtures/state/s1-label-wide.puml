@@ -1,0 +1,5 @@
+@startuml
+[*] --> A : Wide WWWWWWWWWWWWWWWW
+A -> B : élan déjà vu
+B --> [*] : a+b=c [ok]
+@enduml

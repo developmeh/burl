@@ -1,0 +1,231 @@
+module PlantUML::State
+  # A state diagram's page (plan 1355 S1): its states, start and end laid
+  # out by the pinned Graphviz `dot` through the description subset's
+  # bridge (`Description::Dot`), and drawn as 1.2026.8 draws them.
+  module Draw
+    alias Point = {Float64, Float64}
+
+    # The defaults a state diagram draws with (`plantuml.skin`'s
+    # stateDiagram, read at 149874a; measured on w41): SansSerif 14 for a
+    # name and 13 for a transition's label.
+    NAME_SIZE  = 14.0
+    LABEL_SIZE = 13.0
+    FILL       = "#F1F1F1"
+    BORDER     = "#181818"
+    INK        = "#000000"
+    # The start's and the end's paint (`#222`).
+    DOT = "#222222"
+    # A state's border is 0.5, its corner 25 (drawn as a radius of 12.5).
+    BORDER_WIDTH =  0.5
+    CORNER       = 12.5
+    # `EntityImageState`: 5 above the name, 5 between it and the line,
+    # 10 either side; at least 50 by 50 (read at 149874a: MARGIN 5,
+    # MARGIN_LINE 5, `atLeast(50, 50)`; measured on w41: a 61.552 by 50 box,
+    # its line 29.068 down).
+    MARGIN    =  5.0
+    MIN_SIDE  = 50.0
+    START_D   = 20.0
+    END_D     = 22.0
+    END_INNER =  6.0
+    # The arrowhead (`ExtremityArrow`, measured on w41's four heads): its
+    # tip on the path's end, its wings 9 back and 4 either side, its notch 5
+    # back, where the path is cut.
+    HEAD_BACK  = 9.0
+    HEAD_HALF  = 4.0
+    HEAD_NOTCH = 5.0
+    # A label's margin, as the description subset's (`LinkLabel::MARGIN`).
+    LABEL_MARGIN = 1.0
+    # Where `SvekResult` moves the drawing's least corner, and the page's
+    # margin right and below, as a description page's (12 S9, S16).
+    SHIFT      = 6.0
+    DOC_MARGIN = 5.0
+
+    # A transition's label: one line of plain text at 13.
+    record Label, text : String, width : Float64, height : Float64
+
+    # A state's image: its size, and its name's width.
+    record Image, w : Float64, h : Float64, name_w : Float64
+
+    def self.image(e : Entity, m : Render::TextMeasure) : Image
+      case e.kind
+      in .start? then Image.new(START_D, START_D, 0.0)
+      in .end?   then Image.new(END_D, END_D, 0.0)
+      in .state?
+        tw = m.width(e.label, NAME_SIZE)
+        th = m.ascent(NAME_SIZE) + m.descent(NAME_SIZE)
+        Image.new({tw + 4 * MARGIN, MIN_SIDE}.max, {th + 4 * MARGIN, MIN_SIDE}.max, tw)
+      end
+    end
+
+    def self.label(l : Description::Link, m : Render::TextMeasure) : Label?
+      return nil if l.label.empty?
+      Label.new(l.label, m.width(l.label, LABEL_SIZE) + 2 * LABEL_MARGIN,
+        m.ascent(LABEL_SIZE) + m.descent(LABEL_SIZE) + 2 * LABEL_MARGIN)
+    end
+
+    def self.page(g : Graph, m : Render::TextMeasure = Description::SvekMeasure.new, dot : String = Description::Dot::PINNED) : Render::DL::Document
+      # A skinparam, a title or a legend is refused by the parser, by name
+      # (S11), so the defaults above are the whole style.
+      pl = plan(g, m)
+      placed = Description::Dot.read(Description::Dot.run(Description::Dot.text(pl.nodes, pl.edges), dot), pl.nodes, pl.edges)
+      page_from(g, pl, placed, m)
+    end
+
+    # What the page hands dot, and what it draws with: the transitions in
+    # Svek's order, each entity's image, each transition's label, and the
+    # graph. `Dot.text(plan.nodes, plan.edges)` is the `.dot` text.
+    record Plan, links : Array(Description::Link), images : Array(Image), labels : Array(Label?),
+      nodes : Array(Description::Dot::Node), edges : Array(Description::Dot::Edge)
+
+    def self.plan(g : Graph, m : Render::TextMeasure = Description::SvekMeasure.new) : Plan
+      raise Render::Refused.new("a state diagram with no state") if g.entities.empty?
+      links = Description::Draw.svek_order(g.links)
+      images = g.entities.map { |e| image(e, m) }
+      labels = links.map { |l| label(l, m) }
+      ids = {} of String => Int32
+      g.entities.each_with_index { |e, i| ids[e.alias] = Description::Dot::FIRST_NODE + i }
+      next_id = Description::Dot::FIRST_NODE + g.entities.size
+      nodes = g.entities.map_with_index do |e, i|
+        shape = e.kind.state? ? Description::Dot::Shape::Rounded : Description::Dot::Shape::Circle
+        Description::Dot::Node.new(ids[e.alias], images[i].w, images[i].h, nil, shape)
+      end
+      edges = links.map_with_index do |l, j|
+        inv, length = Description::Draw.arrow(l)
+        from, to = inv ? {ids[l.to], ids[l.from]} : {ids[l.from], ids[l.to]}
+        Description::Dot::Edge.new(from, to, next_id + 4 * j, labels[j].try(&.width), labels[j].try(&.height), length - 1, inv)
+      end
+      # A label wide or tall enough to raise dot's separations
+      # (`DotStringFactory.java:88-129`) is refused, as the description
+      # subset refuses it: a one-dash transition's beyond `NODESEP_ROOM`
+      # wide, any other's beyond `RANKSEP_ROOM` tall (l16 of the label
+      # sweep, 2026-11-17: a 360-wide label on `A -> B` drew DIFF).
+      links.each_with_index do |l, j|
+        lb = labels[j] || next
+        if edges[j].minlen == 0 ? lb.width > Description::Draw::NODESEP_ROOM : lb.height > Description::Draw::RANKSEP_ROOM
+          raise Render::Refused.new("a transition's label large enough to widen dot's separation", l.line_number)
+        end
+      end
+      Plan.new(links, images, labels, nodes, edges)
+    end
+
+    private def self.page_from(g : Graph, pl : Plan, placed : Description::Dot::Placement, m : Render::TextMeasure) : Render::DL::Document
+      links, images, labels, nodes, edges = pl.links, pl.images, pl.labels, pl.nodes, pl.edges
+      h = placed.height.to_f
+      flip = ->(p : Point) { {p[0], p[1] + h} }
+      at = nodes.map { |n| flip.call(placed.nodes[n.id]) }
+      paths = edges.map { |e| placed.paths[e.id].map { |p| flip.call(p) } }
+      # Every transition's head is on its target: on an inverted edge, at
+      # the start of dot's path, which is drawn as dot runs it (w42's
+      # `B <-- A`: the head at the path's first point).
+      at_start = edges.map(&.inverted)
+      label_at = edges.map { |e| e.label_w ? flip.call(placed.labels[e.id]) : {0.0, 0.0} }
+
+      boxes = [] of {Float64, Float64, Float64, Float64}
+      g.entities.each_with_index do |e, i|
+        x, y = at[i]
+        img = images[i]
+        # A rect from 1 above and left of its corner to 1 short of its far
+        # one; an ellipse from its corner to 1 short (`LimitFinder`; 12 S9).
+        boxes << (e.kind.state? ? {x - 1, y - 1, x + img.w - 1, y + img.h - 1} : {x, y, x + img.w - 1, y + img.h - 1})
+        # The line under a state's name counts by its ends, the far one at
+        # x + w, 1 past the rect's (log_basic, state_01, c0878: each page 1
+        # wider than the rect alone gives).
+        if e.kind.state?
+          ly = y + MARGIN + m.ascent(NAME_SIZE) + m.descent(NAME_SIZE) + MARGIN
+          boxes << {x, ly, x + img.w, ly}
+        end
+      end
+      paths.each_with_index do |ps, j|
+        ps.each { |(x, y)| boxes << {x, y, x, y} }
+        head(at_start[j] ? ps.reverse : ps).each { |(x, y)| boxes << {x - 10, y, x + 10, y} }
+      end
+      labels.each_with_index do |lb, j|
+        next unless lb
+        x, y = label_at[j]
+        base = y + LABEL_MARGIN + m.ascent(LABEL_SIZE)
+        tx = x + LABEL_MARGIN
+        boxes << {tx, base - m.line_height(LABEL_SIZE) + 1.5, tx + lb.width - 2 * LABEL_MARGIN + 1, base + 1.5}
+      end
+      dx = SHIFT - boxes.min_of(&.[0])
+      dy = SHIFT - boxes.min_of(&.[1])
+      total_w = boxes.max_of(&.[2]) + dx - SHIFT + 15
+      total_h = boxes.max_of(&.[3]) + dy - SHIFT + 15
+      move = ->(p : Point) { {p[0] + dx, p[1] + dy} }
+
+      items = [] of Render::DL::Prim
+      g.entities.each_with_index { |e, i| draw_entity(items, e, images[i], move.call(at[i]), m) }
+      links.each_with_index { |l, j| draw_link(items, paths[j].map { |p| move.call(p) }, at_start[j], labels[j], move.call(label_at[j]), m, l.line_number) }
+      Render::DL::Document.new((total_w + DOC_MARGIN + 1).to_i, (total_h + DOC_MARGIN + 1).to_i, items, kind: "STATE")
+    end
+
+    private def self.draw_entity(items : Array(Render::DL::Prim), e : Entity, img : Image, at : Point, m : Render::TextMeasure) : Nil
+      x, y = at
+      dot = Render::DL::Stroke.new(DOT, 1.0)
+      case e.kind
+      in .start?
+        r = START_D / 2
+        items << Render::DL::Ellipse.new(x + r, y + r, r, r, Render::DL::Paint.new(fill: DOT, stroke: dot))
+      in .end?
+        r = END_D / 2
+        items << Render::DL::Ellipse.new(x + r, y + r, r, r, Render::DL::Paint.new(fill: "none", stroke: dot))
+        items << Render::DL::Ellipse.new(x + r, y + r, END_INNER, END_INNER, Render::DL::Paint.new(fill: DOT, stroke: dot))
+      in .state?
+        line = Render::DL::Stroke.new(BORDER, BORDER_WIDTH)
+        items << Render::DL::Rect.new(x, y, img.w, img.h, Render::DL::Paint.new(fill: FILL, stroke: line), CORNER, CORNER)
+        # The line under the name, drawn whether or not a description
+        # follows (`EntityImageState.drawU`, read at 149874a).
+        y_line = y + MARGIN + m.ascent(NAME_SIZE) + m.descent(NAME_SIZE) + MARGIN
+        items << Render::DL::Line.new(x, y_line, x + img.w, y_line, Render::DL::Paint.new(stroke: line))
+        text(items, e.label, x + (img.w - img.name_w) / 2, y + MARGIN + m.ascent(NAME_SIZE), NAME_SIZE, m, e.line_number)
+      end
+    end
+
+    # A transition's path, cut at its head's notch, its head, and its label.
+    # A head at the start is the end's rule on the reversed path (w42).
+    private def self.draw_link(items : Array(Render::DL::Prim), ps : Array(Point), at_start : Bool, lb : Label?, at : Point,
+                               m : Render::TextMeasure, line : Int32) : Nil
+      run = at_start ? ps.reverse : ps
+      tip, wing_a, notch, wing_b = head(run)
+      c, s = tangent(run)
+      cut = run.dup
+      {-2, -1}.each { |i| cut[i] = {run[i][0] - HEAD_NOTCH * c, run[i][1] - HEAD_NOTCH * s} }
+      cut = cut.reverse if at_start
+      segs = [Render::DL::Segment.new('M', [cut[0][0], cut[0][1]])]
+      cut[1..].each_slice(3) do |k|
+        raise Render::Refused.new("a Graphviz path that is not cubic") unless k.size == 3
+        segs << Render::DL::Segment.new('C', k.flat_map { |(x, y)| [x, y] })
+      end
+      stroke = Render::DL::Stroke.new(BORDER, 1.0)
+      items << Render::DL::Path.new(segs, Render::DL::Paint.new(fill: "none", stroke: stroke))
+      items << Render::DL::Poly.new([tip, wing_a, notch, wing_b, tip], Render::DL::Paint.new(fill: BORDER, stroke: stroke))
+      return unless lb
+      text(items, lb.text, at[0] + LABEL_MARGIN, at[1] + LABEL_MARGIN + m.ascent(LABEL_SIZE), LABEL_SIZE, m, line)
+    end
+
+    private def self.text(items : Array(Render::DL::Prim), s : String, x : Float64, base : Float64, size : Float64,
+                          m : Render::TextMeasure, at : Int32?) : Nil
+      pieces = Render::Creole.pieces(s, size, "state diagram's text", at || 0)
+      Render::Creole.runs(pieces, x, base, m.descent(size), m).each { |t| Render::Draw.text(items, t, fill: INK) }
+    end
+
+    # The path's end tangent, unit length: from its last control point to
+    # its end (the one before, if those two meet).
+    private def self.tangent(ps : Array(Point)) : Point
+      e = ps[-1]
+      c = ps[-2][0] == e[0] && ps[-2][1] == e[1] ? ps[-3] : ps[-2]
+      vx, vy = e[0] - c[0], e[1] - c[1]
+      len = Math.sqrt(vx * vx + vy * vy)
+      raise Render::Refused.new("a Graphviz path with no direction at its end") if len == 0
+      {vx / len, vy / len}
+    end
+
+    # The arrowhead's tip, first wing, notch and second wing.
+    def self.head(ps : Array(Point)) : {Point, Point, Point, Point}
+      tip = ps[-1]
+      c, s = tangent(ps)
+      back = {tip[0] - HEAD_BACK * c, tip[1] - HEAD_BACK * s}
+      notch = {tip[0] - HEAD_NOTCH * c, tip[1] - HEAD_NOTCH * s}
+      {tip, {back[0] + HEAD_HALF * s, back[1] - HEAD_HALF * c}, notch, {back[0] - HEAD_HALF * s, back[1] + HEAD_HALF * c}}
+    end
+  end
+end
