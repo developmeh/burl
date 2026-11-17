@@ -1,0 +1,26 @@
+# A buildbox.stat from the desktop every 30 s (plan 281, DESKBOX AC 8):
+# nix/buildbox/stat.sh's object plus "login" (deskbox.sh stat), posted to
+# the user's kwike daemon. kwike watch runs its command as `sh -c`, found
+# on PATH (the box learned that the hard way: units get a minimal PATH),
+# so PATH is set here in full. stat.sh fails a tick when the daemon's
+# socket is missing, so kwike stores nothing then rather than printing.
+[Unit]
+Description=Post the desktop builder's buildbox.stat to kwike every 30 s
+Wants=burl-kwike-daemon.service
+After=burl-kwike-daemon.service
+PartOf=burl-kwike-daemon.service
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=%h/.local/state/burl-deskbox/kwike-home
+Environment=HOME=%h/.local/state/burl-deskbox/kwike-home
+Environment=XDG_CONFIG_HOME=%h/.config/burl-deskbox
+Environment=PATH=%h/.local/state/burl-deskbox/kwike/bin:/usr/bin:/bin
+Environment=KWIKE_SOCKET=%h/.local/state/burl-deskbox/kwike-home/.kwike/daemon.sock
+Environment=STAT_SH=%h/.local/share/burl-deskbox/stat.sh
+ExecStart=%h/.local/state/burl-deskbox/kwike/bin/kwike watch "/bin/bash %h/.local/share/burl-deskbox/deskbox.sh stat" --type buildbox.stat --interval 30s
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

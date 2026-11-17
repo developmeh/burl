@@ -1,0 +1,21 @@
+abi <abi/4.0>,
+include <tunables/global>
+
+# burl (plan 281, DESKBOX): lets nix builds on the desktop create user
+# namespaces, which Ubuntu 24.04 blocks for unprivileged programs
+# (kernel.apparmor_restrict_unprivileged_userns = 1). Four burl network
+# tests need them: they failed on the desktop with "unshare: write failed
+# /proc/self/uid_map: Operation not permitted" (measured 2026-11-16).
+# Paul chose this over turning the restriction off machine-wide, so
+# everything else he runs keeps Ubuntu's default.
+#
+# The same form as Ubuntu's own profiles for chrome and steam: unconfined,
+# with userns allowed. It attaches to nix itself, because nix-daemon is a
+# symlink to bin/nix, and AppArmor matches the path it resolves to. Builds
+# are the daemon's children, so they run under it.
+profile burl-nix /nix/store/*-nix-*/bin/nix flags=(unconfined) {
+  userns,
+
+  # Site-specific additions and overrides. See local/README for details.
+  include if exists <local/burl-nix>
+}

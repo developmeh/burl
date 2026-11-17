@@ -93,6 +93,23 @@ if [ -n "$age" ] && [ "$age" -ge 12 ] && [ "$age" -le 14 ]; then
 else
   bad "a timestamp with an offset" "$ts5 gave age '$age'"
 fi
+# The desktop builder's stat carries "login" (plan 281, DESKBOX), and show
+# prints it last. The box's stat above has none, and printed no login line.
+for l in free busy; do
+  printf '{"id":"x","type":"buildbox.stat","payload":%s,"timestamp":"%s"}\n' "${payload%\}},\"login\":\"$l\"}" "$ts" >"$s/stat.json"
+  got="$(BOX_STREAM_DIR="$s" box-stream show)"
+  if [ "$(printf '%s\n' "$got" | sed 1d)" = "$want"$'\n'"login $l" ]; then
+    ok "show prints 'login $l' for a desktop stat, after the box's lines"
+  else
+    bad "show login $l" "got: $got"
+  fi
+done
+printf '{"id":"x","type":"buildbox.stat","payload":%s,"timestamp":"%s"}\n' "${payload%\}},\"login\":\"maybe\"}" "$ts" >"$s/stat.json"
+if ! BOX_STREAM_DIR="$s" box-stream show | grep -q '^login'; then
+  ok "show prints no login line for a value that is neither free nor busy"
+else
+  bad "show login maybe" "printed a login line"
+fi
 if ! BOX_STREAM_DIR="$work/empty" box-stream show >/dev/null 2>&1; then
   ok "show with no stat exits non-zero"
 else
@@ -338,5 +355,35 @@ else
   bad "after a SIGKILL" "children alive '$alive', second reader rc $rc: $out"
 fi
 for k in $kids; do kill "$k" 2>/dev/null; done
+
+# --- BOX_TRUST_NAME (plan 281, DESKBOX): the desktop's reader trusts
+# trusted/deskbox.pem. With only that file, a reader left at the default
+# (buildbox.pem) waits, and one told the name connects and reads.
+lap2="$work/laptop2/tls"
+mkdir -p "$lap2/trusted"
+cp "$lap/cert.pem" "$lap/key.pem" "$lap2/"
+cp "$box/tls/cert.pem" "$lap2/trusted/deskbox.pem"
+st2="$work/stream-default"
+BOX_STREAM_DIR="$st2" BOX_KWIKE_TLS="$lap2" BOX_ADDR_FILE="$addr" BOX_KWIKE_PORT="$port" BOX_STREAM_WAIT=1 box-stream &
+r2=$!
+until_ok 5 grep -q 'no trusted certificate' "$st2/reader.log" 2>/dev/null
+if grep -q "no trusted certificate $lap2/trusted/buildbox.pem" "$st2/reader.log" && ! grep -q connecting "$st2/reader.log"; then
+  ok "with only deskbox.pem trusted, a reader at the default name waits and never connects"
+else
+  bad "default trust name" "log: $(tail -3 "$st2/reader.log" 2>/dev/null)"
+fi
+kill "$r2" 2>/dev/null; wait "$r2" 2>/dev/null
+st3="$work/stream-deskbox"
+BOX_STREAM_DIR="$st3" BOX_KWIKE_TLS="$lap2" BOX_ADDR_FILE="$addr" BOX_KWIKE_PORT="$port" BOX_STREAM_RETRY=1 BOX_TRUST_NAME=deskbox box-stream &
+r3=$!
+until_ok 10 grep -q connecting "$st3/reader.log" 2>/dev/null
+sleep 1
+z="$(post buildbox.stat Z)"
+if until_ok 5 grep -q '"marker":"Z"' "$st3/stat.json" 2>/dev/null; then
+  ok "BOX_TRUST_NAME=deskbox trusts deskbox.pem: the reader connects and reads a stat"
+else
+  bad "BOX_TRUST_NAME=deskbox" "stat '$(cat "$st3/stat.json" 2>/dev/null)', id '$z'; log: $(tail -3 "$st3/reader.log" 2>/dev/null)"
+fi
+kill "$r3" 2>/dev/null; wait "$r3" 2>/dev/null
 
 exit "$failed"

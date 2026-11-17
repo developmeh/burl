@@ -110,6 +110,26 @@ describe('readSlots', () => {
     expect(slotOf(reading!, reading!.checks[1]!)).toBe('boxcheck2')
   })
 
+  // A desktop check (plan 281, DESKBOX) holds a deskcheck lock from the
+  // desktop's own pool, writes the same line, and sorts after the box's.
+  test('reads a desktop check lock as a check, after the box ones, running in its own lock', async () => {
+    const reading = await read({
+      [`${DIR}/deskcheck1`]: CHECK.replace('3330001', '3330003'),
+      [`${DIR}/boxcheck2`]: CHECK.replace('3330001', '3330002'),
+      [`${DIR}/check`]: CHECK,
+      [`/proc/3330001/cmdline`]: WRAPPER,
+      [`/proc/3330002/cmdline`]: WRAPPER,
+      [`/proc/3330003/cmdline`]: WRAPPER,
+    })
+
+    expect(reading?.checks.map(check => [check.lock, check.pid, check.isLive])).toEqual([
+      ['check', 3330001, true],
+      ['boxcheck2', 3330002, true],
+      ['deskcheck1', 3330003, true],
+    ])
+    expect(slotOf(reading!, reading!.checks[2]!)).toBe('deskcheck1')
+  })
+
   test('orders slots by number, so slot10 follows slot9', async () => {
     const files = Object.fromEntries([10, 2, 9, 1].map(n => [`${DIR}/slot${n}`, '']))
 

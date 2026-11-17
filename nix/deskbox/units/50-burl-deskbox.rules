@@ -1,0 +1,13 @@
+// The desktop builder's inhibitor (plan 281, DESKBOX AC 10). The gate runs
+// every builder connection under `systemd-inhibit --mode=block`, so the
+// desktop cannot suspend under a running build. From an ssh session that
+// is refused by default (login1's inhibit-block-* actions allow local
+// sessions only, measured 2026-11-16), so this allows them for
+// samuraipanzer alone. Nothing else is granted.
+polkit.addRule(function(action, subject) {
+    if ((action.id == "org.freedesktop.login1.inhibit-block-sleep" ||
+         action.id == "org.freedesktop.login1.inhibit-block-idle") &&
+        subject.user == "samuraipanzer") {
+        return polkit.Result.YES;
+    }
+});
