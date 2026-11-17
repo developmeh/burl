@@ -1,0 +1,7 @@
+@startuml
+[*] --> A
+A -[#red,#blue]-> B
+B -[#red,bold,#green]-> C
+C -[dashed,dotted]-> D
+D -[dotted,dashed]-> E
+@enduml

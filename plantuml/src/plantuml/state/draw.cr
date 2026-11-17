@@ -59,7 +59,7 @@ module PlantUML::State
     # is plain, as 1.2026.8 draws it (state_monoline 03's `printf("Hello
     # world");`); only `__` underlines, so a lone `_` is plain too (scxml
     # state2's `count_val := 0`; plan 1355's Backlog, `_x` and `Data_1`).
-    BODY_CREOLE = %r{[*~<>\[\]\\#|^]|__|//[^\n]+?//}
+    BODY_CREOLE = %r{[*~<\[\]\\#|^]|__|//[^\n]+?//}
     BODY_ESCAPE = ->(t : String) do
       t.gsub(Render::Creole::LONE_BRACKET, "").matches?(BODY_CREOLE) || Render::DiagramChecks.preprocessor_call?(t)
     end
@@ -98,7 +98,7 @@ module PlantUML::State
           if line.empty?
             BodyLine.new([] of Render::Creole::Piece, m.ascent(NAME_SIZE), m.descent(NAME_SIZE))
           else
-            ps = Render::Creole.pieces(line, NAME_SIZE, "state's description", at, escape: BODY_ESCAPE)
+            ps = Render::Creole.pieces(line, NAME_SIZE, "state's description", at, unicode: true, escape: BODY_ESCAPE)
             BodyLine.new(ps, Render::Creole.ascent(m, ps), Render::Creole.descent(m, ps))
           end
         end
@@ -107,7 +107,9 @@ module PlantUML::State
 
     def self.label(l : Description::Link, m : Render::TextMeasure) : Label?
       return nil if l.label.empty?
-      Label.new(l.label, m.width(l.label, LABEL_SIZE) + 2 * LABEL_MARGIN,
+      # Measured by its creole pieces, so `<U+0020>` is one space (w20).
+      ps = Render::Creole.pieces(l.label, LABEL_SIZE, "state diagram's text", l.line_number, unicode: true, escape: BODY_ESCAPE)
+      Label.new(l.label, ps.sum { |p| Render::Creole.width(m, p) } + 2 * LABEL_MARGIN,
         m.ascent(LABEL_SIZE) + m.descent(LABEL_SIZE) + 2 * LABEL_MARGIN)
     end
 
@@ -287,7 +289,7 @@ module PlantUML::State
       edges = links.map_with_index do |l, j|
         inv, length = Description::Draw.arrow(l)
         if inv && (ends.call(l.from) < 0 || ends.call(l.to) < 0)
-          raise Render::Refused.new("a transition written <-- to or from a composite laid out as a cluster", l.line_number)
+          raise Render::Refused.new("a transition written <--, -up-> or -left-> to or from a composite laid out as a cluster", l.line_number)
         end
         from, to = inv ? {ends.call(l.to), ends.call(l.from)} : {ends.call(l.from), ends.call(l.to)}
         Description::Dot::Edge.new(from, to, next_id + 4 * j, labels[j].try(&.width), labels[j].try(&.height), length - 1, inv)
@@ -324,7 +326,7 @@ module PlantUML::State
       end
       at_start = pl.edges.map(&.inverted)
       label_at = pl.edges.map { |e| e.label_w ? flip.call(placed.labels[e.id]) : {0.0, 0.0} }
-      boxes = extent(pl.ents, pl.images, at, paths, at_start, pl.labels, label_at, m)
+      boxes = extent(pl.ents, pl.images, at, paths, at_start, pl.links, pl.labels, label_at, m)
       frames.each_with_index do |(x0, y0, x1, y1), k|
         boxes << {x0 - 1, y0 - 1, x1 - 1, y1 - 1}
         name_line = y0 + pl.headers[k].name_h + MARGIN
@@ -339,68 +341,11 @@ module PlantUML::State
         end
         pl.ents.each_with_index { |e, i| draw_entity(items, e, pl.images[i], move.call(at[i]), m, inner[e.alias]?) }
         pl.links.each_with_index do |l, j|
-          draw_link(items, paths[j].map { |p| move.call(p) }, at_start[j], pl.labels[j], move.call(label_at[j]), m, l.line_number)
+          draw_link(items, paths[j].map { |p| move.call(p) }, at_start[j], l, pl.labels[j], move.call(label_at[j]), m)
         end
         nil
       end
       Laid.new(boxes.max_of(&.[2]) + dx - SHIFT + 15, boxes.max_of(&.[3]) + dy - SHIFT + 15, draw)
-    end
-
-    # A path clipped where it enters a cluster at its end (`head`) or
-    # leaves one at its start (`tail`): `DotPath.simulateCompound` (read at
-    # 149874a). The piece that crosses the frame is halved 8 times, each
-    # half kept or dropped as its end is outside or inside; a frame contains
-    # a point on its least sides and not on its greatest (`RectangleArea`).
-    def self.clip(ps : Array(Point), head : {Float64, Float64, Float64, Float64}?, tail : {Float64, Float64, Float64, Float64}?) : Array(Point)
-      raise Render::Refused.new("a Graphviz path that is not cubic") unless (ps.size - 1) % 3 == 0 && ps.size >= 4
-      curves = (0...(ps.size - 1) // 3).map { |i| {ps[3 * i], ps[3 * i + 1], ps[3 * i + 2], ps[3 * i + 3]} }
-      inside = ->(r : {Float64, Float64, Float64, Float64}, p : Point) { p[0] >= r[0] && p[0] < r[2] && p[1] >= r[1] && p[1] < r[3] }
-      if (t = tail) && inside.call(t, curves.first[0])
-        idx = 0
-        while idx + 1 < curves.size && inside.call(t, curves[idx][3])
-          idx += 1
-        end
-        unless inside.call(t, curves[idx][3])
-          kept = [] of {Point, Point, Point, Point}
-          current = curves[idx]
-          8.times do
-            a, b = halves(current)
-            inside.call(t, a[3]) ? (current = b) : (kept.unshift(b); current = a)
-          end
-          curves = kept + curves[(idx + 1)..]
-        end
-      end
-      if (hd = head) && inside.call(hd, curves.last[3])
-        before = [] of {Point, Point, Point, Point}
-        curves.each do |c|
-          unless inside.call(hd, c[3])
-            before << c
-            next
-          end
-          break if inside.call(hd, c[0])
-          current = c
-          8.times do
-            a, b = halves(current)
-            inside.call(hd, a[3]) ? (current = a) : (before << a; current = b)
-          end
-          curves = before
-          break
-        end
-      end
-      [curves.first[0]] + curves.flat_map { |c| [c[1], c[2], c[3]] }
-    end
-
-    # De Casteljau at one half (`XCubicCurve2D.subdivide`).
-    private def self.halves(c : {Point, Point, Point, Point}) : { {Point, Point, Point, Point}, {Point, Point, Point, Point} }
-      p1, c1, c2, p2 = c
-      mid = ->(a : Point, b : Point) { {(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0} }
-      center = mid.call(c1, c2)
-      l1 = mid.call(p1, c1)
-      r2 = mid.call(p2, c2)
-      l2 = mid.call(l1, center)
-      r1 = mid.call(r2, center)
-      m = mid.call(l2, r1)
-      { {p1, l1, l2, m}, {m, r1, r2, p2} }
     end
 
     # A cluster as `Cluster.drawUState` draws it (read at 149874a; measured
@@ -517,7 +462,7 @@ module PlantUML::State
     # ellipse from its corner to 1 short, a path by its points, a head 10
     # wider each way, and a label's text to 1 past its end.
     private def self.extent(ents : Array(Entity), images : Array(Image), at : Array(Point), paths : Array(Array(Point)),
-                            at_start : Array(Bool), labels : Array(Label?), label_at : Array(Point),
+                            at_start : Array(Bool), links : Array(Description::Link), labels : Array(Label?), label_at : Array(Point),
                             m : Render::TextMeasure) : Array({Float64, Float64, Float64, Float64})
       boxes = [] of {Float64, Float64, Float64, Float64}
       ents.each_with_index do |e, i|
@@ -534,7 +479,14 @@ module PlantUML::State
       end
       paths.each_with_index do |ps, j|
         ps.each { |(x, y)| boxes << {x, y, x, y} }
-        head(at_start[j] ? ps.reverse : ps).each { |(x, y)| boxes << {x - 10, y, x + 10, y} }
+        run = at_start[j] ? ps.reverse : ps
+        st = style(links[j])
+        c, s = tangent(run)
+        dest = run[-1]
+        tip = st.circle ? {dest[0] - RING_R * c, dest[1] - RING_R * s} : dest
+        head_at(tip, c, s).each { |(x, y)| boxes << {x - 10, y, x + 10, y} }
+        boxes << {dest[0] - RING_R, dest[1] - RING_R, dest[0] + RING_R - 1, dest[1] + RING_R - 1} if st.circle
+        boxes << {run[0][0] - CROSS_R, run[0][1] - CROSS_R, run[0][0] + CROSS_R - 1, run[0][1] + CROSS_R - 1} if st.cross
       end
       labels.each_with_index do |lb, j|
         next unless lb
@@ -573,31 +525,9 @@ module PlantUML::State
       inner.draw(items, x + MARGIN, y_line + MARGIN)
     end
 
-    # A transition's path, cut at its head's notch, its head, and its label.
-    # A head at the start is the end's rule on the reversed path (w42).
-    private def self.draw_link(items : Array(Render::DL::Prim), ps : Array(Point), at_start : Bool, lb : Label?, at : Point,
-                               m : Render::TextMeasure, line : Int32) : Nil
-      run = at_start ? ps.reverse : ps
-      tip, wing_a, notch, wing_b = head(run)
-      c, s = tangent(run)
-      cut = run.dup
-      {-2, -1}.each { |i| cut[i] = {run[i][0] - HEAD_NOTCH * c, run[i][1] - HEAD_NOTCH * s} }
-      cut = cut.reverse if at_start
-      segs = [Render::DL::Segment.new('M', [cut[0][0], cut[0][1]])]
-      cut[1..].each_slice(3) do |k|
-        raise Render::Refused.new("a Graphviz path that is not cubic") unless k.size == 3
-        segs << Render::DL::Segment.new('C', k.flat_map { |(x, y)| [x, y] })
-      end
-      stroke = Render::DL::Stroke.new(BORDER, 1.0)
-      items << Render::DL::Path.new(segs, Render::DL::Paint.new(fill: "none", stroke: stroke))
-      items << Render::DL::Poly.new([tip, wing_a, notch, wing_b, tip], Render::DL::Paint.new(fill: BORDER, stroke: stroke))
-      return unless lb
-      text(items, lb.text, at[0] + LABEL_MARGIN, at[1] + LABEL_MARGIN + m.ascent(LABEL_SIZE), LABEL_SIZE, m, line)
-    end
-
     private def self.text(items : Array(Render::DL::Prim), s : String, x : Float64, base : Float64, size : Float64,
                           m : Render::TextMeasure, at : Int32?) : Nil
-      pieces = Render::Creole.pieces(s, size, "state diagram's text", at || 0, escape: BODY_ESCAPE)
+      pieces = Render::Creole.pieces(s, size, "state diagram's text", at || 0, unicode: true, escape: BODY_ESCAPE)
       Render::Creole.runs(pieces, x, base, m.descent(size), m).each { |t| Render::Draw.text(items, t, fill: INK) }
     end
 

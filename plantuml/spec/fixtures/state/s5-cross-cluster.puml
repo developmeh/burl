@@ -1,0 +1,9 @@
+@startuml
+[*] --> A
+state S {
+  state X
+}
+X --> Y
+Z x--> S
+S x--> W
+@enduml

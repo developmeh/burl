@@ -86,8 +86,14 @@ module PlantUML::State
     # A transition: `A --> B`, `A -> B`, `A ---> B`, `B <-- A`, either end
     # `[*]`, with an optional `: label`. Arrows with a direction, a style or
     # another head are `ARROWISH`, refused by name.
-    LINK     = /\A(\[\*\]|#{NAME})#{WS}*(?:(-+)>|<(-+))#{WS}*(\[\*\]|#{NAME})(?:#{WS}*:#{WS}*(.*))?\z/
-    ARROWISH = /\A(?:\[\*\]|\[H\*?\]|#{NAME})(?:\[H\*?\])?#{WS}*([-.=<>ox][^ \t"]*[-.=<>ox])#{WS}*(?:\[\*\]|\[H\*?\]|#{NAME})/
+    LINK = /\A(\[\*\]|#{NAME})#{WS}*([x<]?-\S*?)#{WS}*(\[\*\]|#{NAME})(?:#{WS}*:#{WS}*(.*))?\z/
+    # The arrows this subset draws (S5): `-->`, `->`, `<--`, a direction
+    # (`-up->`, `-l->`), a style (`-[#red,dashed]->`, `-left[dotted]->`),
+    # and the circle-cross start `x->` and the arrow-and-circle end `->o`
+    # (w18-w20).
+    ARROW      = /\A(x)?(?:<(-+)|(-+)(up|down|left|right|u|d|l|r)?(?:\[([^\]]*)\])?(up|down|left|right|u|d|l|r)?(-*)>(o)?)\z/i
+    DIRECTIONS = {"u" => "UP", "d" => "DOWN", "l" => "LEFT", "r" => "RIGHT"}
+    ARROWISH   = /\A(?:\[\*\]|\[H\*?\]|#{NAME})(?:\[H\*?\])?#{WS}*([-.=<>ox][^ \t"]*[-.=<>ox])#{WS}*(?:\[\*\]|\[H\*?\]|#{NAME})/
     # `X : text`, a state's description line (S2). It creates X on the
     # first pass, as a `state` line does (`CommandAddField`; w01 writes
     # State1 as `sh0006`, ahead of the `[*]` its first transition names).
@@ -100,7 +106,11 @@ module PlantUML::State
     # nowhere yet, so refused rather than drawn as plain text.
     # Single characters pass: a `[`, `+`, `=`, `|` or `_` alone drew EQ in
     # the 13 pt label sweep (2026-11-17, l09-l28).
-    MARKUP = /\\|~|"|\*\*|\/\/|__|--|==|\^\^|<|>|\[\[|\]\]|\A\||\t/
+    MARKUP = /\\|~|"|\*\*|\/\/|__|--|==|\^\^|<(?!U\+[0-9A-Fa-f]{4,6}>)|\[\[|\]\]|\A\||\t/
+    # A surrogate code point, `<U+D800>` to `<U+DFFF>`: no character to
+    # draw it as here (burl-support's break pass on 3060c3c4: it crashed the
+    # creole reader); refused by name wherever text is read.
+    SURROGATE = /<U\+0*D[89A-F][0-9A-F]{2}>/i
 
     def initialize(source : String)
       super(source)
@@ -271,6 +281,10 @@ module PlantUML::State
                     else
                       {m[6], m[6]}
                     end
+      if SURROGATE.matches?(label)
+        gap(number, raw, "a surrogate code point in a state's name")
+        return nil
+      end
       if MARKUP.matches?(label)
         gap(number, raw, "creole or an escape in a state's name")
         return nil
@@ -298,6 +312,10 @@ module PlantUML::State
       text = text.rstrip
       if text.empty?
         gap(number, raw, "an empty description line")
+        return false
+      end
+      if SURROGATE.matches?(text)
+        gap(number, raw, "a surrogate code point in a state's description")
         return false
       end
       if MONO.matches?(text)
@@ -337,11 +355,33 @@ module PlantUML::State
     end
 
     private def link(m, raw, number)
-      left, right, label = m[1], m[4], m[5]?
-      forward = !m[2]?.nil?
-      dashes = (m[2]? || m[3]).size
+      left, token, right, label = m[1], m[2], m[3], m[4]?
+      a = ARROW.match(token) || return gap(number, raw, "a transition written #{token}")
+      return gap(number, raw, "a transition written #{token}") if a[1]? && a[2]?
+      forward = a[2]?.nil?
+      dashes = forward ? a[3].size + a[7].size : a[2].size
+      if a[4]? && a[6]?
+        return gap(number, raw, "a transition written #{token}")
+      end
+      direction = (a[4]? || a[6]?).try { |d| DIRECTIONS[d[0].downcase.to_s] }
+      tags = [] of String
+      tags << "start:circlecross" if a[1]?
+      tags << "end:arrowcircle" if a[8]?
+      hidden = false
+      if style = a[5]?
+        style.split(',').map(&.strip).each do |s|
+          case s.downcase
+          when "dashed", "dotted", "bold" then tags << "line:#{s.downcase}"
+          when "hidden"                   then hidden = true
+          when /\A#[0-9a-z]+\z/i          then tags << "colour:#{s}"
+          else                                 return gap(number, raw, "a transition style [#{s}]")
+          end
+        end
+        return gap(number, raw, "a hidden transition with a label or a head style") if hidden && (label || tags.size > 0)
+      end
       if label
         return gap(number, raw, "an empty transition label") if label.strip.empty?
+        return gap(number, raw, "a surrogate code point in a transition's label") if SURROGATE.matches?(label)
         return gap(number, raw, "creole or an escape in a transition's label") if MARKUP.matches?(label)
       end
       # `B <-- A` is A's transition to B, laid out LEFT: length 1 whatever
@@ -355,8 +395,8 @@ module PlantUML::State
       from = State.start_of(@open.last?) if from == "[*]"
       to = State.finish_of(@open.last?) if to == "[*]"
       return gap(number, raw, "a transition from a state to itself") if from == to
-      direction = forward ? nil : "LEFT"
-      @links << Description::Link.new(from, to, label || "", number, dashes, direction)
+      direction = "LEFT" unless forward
+      @links << Description::Link.new(from, to, label || "", number, dashes, direction, true, false, hidden, tags)
       @link_parents << @open.last?
     end
   end

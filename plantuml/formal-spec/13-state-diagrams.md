@@ -270,3 +270,54 @@ else 1.2026.8 makes a second state of that name in the current composite
 cannot hold two states here, so that is refused, "a state A in two
 composite states". The rule is inferred from the measurements, not read
 in the Java.
+
+## S5: arrow forms
+
+Measured 2026-11-17 by lane-pumlstate for plan 1355's S5, against master
+`b14fc0f0`, with the same oracle and `GRAPHVIZ_DOT`; the jar gate on w18,
+w19 and w20 with a smetana twin read EQ 4 of 4, and the five s5 fixtures
+are byte-identical under 1.2026.9 (minus plantuml-src, the version and
+the transition timestamps).
+
+**G7. An arrow** is `x?`, dashes, an optional direction (`up`, `down`,
+`left`, `right`, or `u`, `d`, `l`, `r`), an optional `[style]`, an
+optional second direction place, more dashes, `>`, and an optional `o`;
+or `<` and dashes. One direction at most. A style is a comma list of
+`#colour`, `dashed`, `dotted`, `bold` and `hidden`; anything else
+(`node` among them) is refused by name. A hidden transition takes no
+label and no head style.
+
+**T19. Dot.** A direction is the description subset's (12 T15): `up` and
+`left` invert the edge, `left` and `right` have length 1, otherwise the
+length is the dashes. Styles and heads change nothing in the `.dot` text;
+a hidden transition is an ordinary edge, routed and never drawn, its path
+still counted in the extent (w18, w19, w20's captures).
+
+**T20. Paint** (w19): the colour on the path, the head's fill and its
+stroke; `bold` 2 wide on both; `dashed` 7,7 and `dotted` 1,3 on the path
+only.
+
+**T21. Heads** (`ExtremityCircleCross`, `ExtremityArrowAndCircle`, read at
+149874a; w20 against dot's own paths). The arrow's tip is on dot's end and
+the path is pulled back 5 (T6). `x` draws a white circle of radius 7,
+stroked 1.5, centred on the source end, with two lines 1 wide from 45
+degrees round it to the opposite point, and pulls that end and its first
+control point 8 forward. `o` draws the arrow with its tip 5 short of dot's
+end and a white ring of radius 5, stroked 1.5, centred on the end, and
+pulls the path back 8. 1.2026.8 writes, per transition: the path, the
+circle-cross, the arrowhead, the ring. A styled transition with an `x` or
+`o` head is refused, unmeasured.
+
+**T22. Labels** take a lone `>` and `<U+XXXX>` (as one character), both
+measured as drawn (w20's `->`, `<U+0020>->o`).
+
+**T20, T21, measured further** (burl-support's break pass on 3060c3c4).
+The last colour written wins, and so does the last of `dashed` and
+`dotted` (`-[#red,#blue]->` draws blue). A decoration at a dot path's
+start (a forward edge's circle-cross, an inverted edge's arrowhead) moves
+it as `DotPath.moveStartPoint` does: a pull at least as long as the first
+of several curves' chord drops that curve and moves the next one's start
+to where the first's would have gone, and its first control point by the
+same remainder. An end never drops a curve (`moveEndPoint`). A surrogate
+code point, `<U+D800>` to `<U+DFFF>`, is refused by name in a name, a label
+or a description.
