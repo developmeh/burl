@@ -3,14 +3,13 @@ require "../src/plantuml/render"
 require "./svg_geometry"
 require "./render_c4_sprite_spec"
 
-# A `<size:N>` run in a legend table's cell no larger than the cell, as
-# C4's `SHOW_LEGEND` writes `<size:10>(last line color, dashed)</size>`
-# for a tag's legend row, drawn as 1.2026.8 draws it (formal-spec 11 S21,
-# T21): at its own size, on the line's descent, the row unchanged. Each
-# fixture is 1.2026.8's own SVG (`o8/lsize-*`, recorded 2026-11-08, the jar
-# at `149874a` under the oracle's fonts), compared as
-# `render_c4_sprite_spec` compares a page, so that the C4 sources' sprites
-# are compared too.
+# A `<size:N>` run in a legend table's cell no larger than the cell, as C4's
+# `SHOW_LEGEND` writes `<size:10>(last line color, dashed)</size>` for a tag's
+# legend row, drawn as 1.2026.8 draws it (formal-spec 11 S21, T21): at its own
+# size, on the line's descent, the row unchanged. Each fixture is the picture
+# oracle's own SVG (`oracle/lsize-*`, recorded 2026-11-08, the jar at
+# `149874a` under the oracle's fonts), compared as `render_c4_sprite_spec`
+# compares a page, so that the C4 sources' sprites are compared too.
 describe "a <size> run in a legend table's cell" do
   %w(size10 size12 size14 alone first text-after two-rows colour fill c4-async-row
     c4-show-legend-reltag c4-c-tags default10-size12 default10-size8).each do |file|

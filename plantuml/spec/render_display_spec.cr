@@ -1,22 +1,23 @@
 require "./spec_helper"
 require "../src/plantuml/render"
 require "./svg_geometry"
+require "./oracle_expected"
 
-# A participant's name of several lines, or with creole (formal-spec 11;
-# plan 318, RND-2 CR-3): a `participant c1 [` ... `]` display, C4's form
-# for every participant, and a quoted name with `\n` in every kind. Each
-# fixture is a probe's source (`o8/display-*.puml`) and 1.2026.8's own SVG
-# of it (`o8/display-*.svg`), recorded 2026-10-16 from the jar at
-# `149874a` with the oracle's fonts.conf. `display-ws-*` and
-# `display-eq-*` (lane-puml-displaystrip) are display lines with blanks
-# around them and a line of `=`s: 1.2026.8 removes the indentation every
-# line shares (`BlocLines.removeEmptyColumns`) and keeps every other
-# blank. The parser trimmed each line until 2026-10-16, and drew `  ab`
-# under `wide line` 3.64 left of where 1.2026.8 does (plantuml.burl note
-# 37, `displaystrip-probes-2026-10-16.tar.gz`). `display-hn-k3` is a heading
+# A participant's name of several lines, or with creole (formal-spec 11; plan
+# 318, RND-2 CR-3): a `participant c1 [` ... `]` display, C4's form for every
+# participant, and a quoted name with `\n` in every kind. Each fixture is a
+# probe's source (`oracle/display-*.puml`) and the picture oracle's own SVG of
+# it (`oracle/display-*.svg`), recorded 2026-10-16 from the jar at `149874a`
+# with the oracle's fonts.conf. `display-ws-*` and `display-eq-*`
+# (lane-puml-displaystrip) are display lines with blanks around them and a
+# line of `=`s: 1.2026.8 removes the indentation every line shares
+# (`BlocLines.removeEmptyColumns`) and keeps every other blank. The parser
+# trimmed each line until 2026-10-16, and drew ` ab` under `wide line` 3.64
+# left of where 1.2026.8 does (plantuml.burl note 37,
+# `displaystrip-probes-2026-10-16.tar.gz`). `display-hn-k3` is a heading
 # ending in an NBSP, which it keeps (CR-4, `creole-cr4-2026-10-16.tar.gz`).
 module DisplaySpec
-  DIR = Path[__DIR__, "fixtures", "render", "o8"]
+  DIR = Path[__DIR__, "fixtures", "render", "oracle"]
 
   def self.names : Array(String)
     Dir.glob((DIR / "display-*.puml").to_s).map { |f| File.basename(f, ".puml").lchop("display-") }.sort
@@ -42,10 +43,12 @@ describe "a participant's display and multi-line name" do
 
   DisplaySpec.names.each do |name|
     it "draws #{name} as 1.2026.8 does" do
-      o = File.read(DisplaySpec::DIR / "display-#{name}.svg")
-      s = DisplaySpec.svg(File.read(DisplaySpec::DIR / "display-#{name}.puml"))
-      (SvgGeometry.difference(o, s) || SvgGeometry.size_difference(o, s)).should be_nil
-      DisplaySpec.styles(s).should eq(DisplaySpec.styles(o))
+      OracleExpected.check("render/oracle/display-#{name}.svg") do
+        o = OracleExpected.read(DisplaySpec::DIR / "display-#{name}.svg")
+        s = DisplaySpec.svg(File.read(DisplaySpec::DIR / "display-#{name}.puml"))
+        (SvgGeometry.difference(o, s) || SvgGeometry.size_difference(o, s)).should be_nil
+        DisplaySpec.styles(s).should eq(DisplaySpec.styles(o))
+      end
     end
   end
 

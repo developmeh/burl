@@ -4,7 +4,7 @@ require "./svg_geometry"
 
 # `skinparam actorStyle` (07, T60-T62; plan 318, lane-puml-geom6), against
 # the oracle's own SVG under teoz, recorded 2026-10-11. 1.2026.8
-# (`o8/actor-*.svg`) is the reference, since an actor's footbox is
+# (`oracle/actor-*.svg`) is the reference, since an actor's footbox is
 # ruling I's; with `hide footbox` the two versions draw the same, and
 # those are 1.2026.3's (`o3/actor-*.svg`), read for paint as well: each
 # shape takes the actor's fill, stroke and dash.
@@ -16,18 +16,18 @@ end
 
 describe "skinparam actorStyle" do
   {
-    {"o8", "actor-awesome-short"}  => "skinparam actorStyle awesome\nparticipant P\nactor \"X\" as A\nP -> A : m",
-    {"o8", "actor-awesome-long"}   => "skinparam actorStyle awesome\nparticipant P\nactor \"LongActorNameHere\" as A\nP -> A : m",
-    {"o8", "actor-hollow-short"}   => "skinparam actorStyle hollow\nparticipant P\nactor \"X\" as A\nP -> A : m",
-    {"o8", "actor-hollow-long"}    => "skinparam actorStyle hollow\nparticipant P\nactor \"LongActorNameHere\" as A\nP -> A : m",
-    {"o8", "actor-awesome-stereo"} => "skinparam actorStyle awesome\nactor A <<S>>\nparticipant P\nA -> P : m",
-    {"o8", "actor-hollow-stereo"}  => "skinparam actorStyle hollow\nactor A <<S>>\nparticipant P\nA -> P : m",
-    {"o3", "actor-awesome-colour"} => "skinparam actorStyle awesome\nskinparam actorBackgroundColor #FF0000\nskinparam actorBorderColor #00FF00\nhide footbox\nactor A\nparticipant P\nA -> P : m",
-    {"o3", "actor-hollow-colour"}  => "skinparam actorStyle hollow\nskinparam actorBackgroundColor #FF0000\nskinparam actorBorderColor #00FF00\nhide footbox\nactor A\nparticipant P\nA -> P : m",
-    {"o3", "actor-awesome-dashed"} => "skinparam actorStyle awesome\nskinparam actorBorderStyle dashed\nhide footbox\nactor A\nparticipant P\nA -> P : m",
-    {"o3", "actor-hollow-reverse"} => "skinparam actorStyle hollow\nskinparam monochrome reverse\nhide footbox\nactor A\nparticipant P\nA -> P : m",
-    {"o3", "actor-awesome-nofoot"} => "skinparam actorStyle awesome\nhide footbox\nactor A\nparticipant P\nA -> P : m",
-    {"o3", "actor-hollow-nofoot"}  => "skinparam actorStyle hollow\nhide footbox\nactor A\nparticipant P\nA -> P : m",
+    {"oracle", "actor-awesome-short"}  => "skinparam actorStyle awesome\nparticipant P\nactor \"X\" as A\nP -> A : m",
+    {"oracle", "actor-awesome-long"}   => "skinparam actorStyle awesome\nparticipant P\nactor \"LongActorNameHere\" as A\nP -> A : m",
+    {"oracle", "actor-hollow-short"}   => "skinparam actorStyle hollow\nparticipant P\nactor \"X\" as A\nP -> A : m",
+    {"oracle", "actor-hollow-long"}    => "skinparam actorStyle hollow\nparticipant P\nactor \"LongActorNameHere\" as A\nP -> A : m",
+    {"oracle", "actor-awesome-stereo"} => "skinparam actorStyle awesome\nactor A <<S>>\nparticipant P\nA -> P : m",
+    {"oracle", "actor-hollow-stereo"}  => "skinparam actorStyle hollow\nactor A <<S>>\nparticipant P\nA -> P : m",
+    {"o3", "actor-awesome-colour"}     => "skinparam actorStyle awesome\nskinparam actorBackgroundColor #FF0000\nskinparam actorBorderColor #00FF00\nhide footbox\nactor A\nparticipant P\nA -> P : m",
+    {"o3", "actor-hollow-colour"}      => "skinparam actorStyle hollow\nskinparam actorBackgroundColor #FF0000\nskinparam actorBorderColor #00FF00\nhide footbox\nactor A\nparticipant P\nA -> P : m",
+    {"o3", "actor-awesome-dashed"}     => "skinparam actorStyle awesome\nskinparam actorBorderStyle dashed\nhide footbox\nactor A\nparticipant P\nA -> P : m",
+    {"o3", "actor-hollow-reverse"}     => "skinparam actorStyle hollow\nskinparam monochrome reverse\nhide footbox\nactor A\nparticipant P\nA -> P : m",
+    {"o3", "actor-awesome-nofoot"}     => "skinparam actorStyle awesome\nhide footbox\nactor A\nparticipant P\nA -> P : m",
+    {"o3", "actor-hollow-nofoot"}      => "skinparam actorStyle hollow\nhide footbox\nactor A\nparticipant P\nA -> P : m",
   }.each do |(dir, file), body|
     it "draws #{body.lines.first(3).join(" / ")} as the oracle does (#{file})" do
       recorded = File.read(Path[__DIR__, "fixtures", "render", dir, "#{file}.svg"])

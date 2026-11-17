@@ -6,7 +6,7 @@ require "./svg_geometry"
 # tiles that did not read them before (plan 318, lane-puml-geom6): notes,
 # dividers, delays, groups and refs. Measured 2026-10-11 under teoz on
 # 1.2026.3 and 1.2026.8, which agree on every case here but the else
-# (ruling I: 1.2026.8's, `o8/`, its doubled frame dropped):
+# (ruling I: 1.2026.8's, `oracle/`, its doubled frame dropped):
 #
 # - `defaultFontSize N` draws every text of these at N, the delay's 11,
 #   the ref body's 12 and a group's bracketed 11 included;
@@ -50,10 +50,10 @@ describe "defaultFontSize and defaultTextAlignment in notes, dividers, delays, g
     # `left` moves a ref's lines, centred by default, to the frame's left
     # + 4. The message widens the frame past the text, so a centred line
     # would sit elsewhere.
-    {"o8", "align-left-ref"}          => "skinparam defaultTextAlignment left\nparticipant A\nparticipant B\nA -> B : a long message label that makes the column gap wide\nref over A, B : ref text",
-    {"o8", "align-left-ref-lines"}    => "skinparam defaultTextAlignment left\nparticipant A\nparticipant B\nA -> B : a long message label that makes the column gap wide\nref over A, B\nx\na longer second line\nend ref",
-    {"o8", "align-left-ref-indented"} => "skinparam defaultTextAlignment left\nparticipant A\nparticipant B\nA -> B : a long message label that makes the column gap wide\nref over A, B\n   indented\nend ref",
-    {"o8", "align-left-ref-18"}       => "skinparam defaultTextAlignment left\nskinparam defaultFontSize 18\nparticipant A\nparticipant B\nA -> B : a long message label that makes the column gap wide\nref over A, B : big",
+    {"oracle", "align-left-ref"}          => "skinparam defaultTextAlignment left\nparticipant A\nparticipant B\nA -> B : a long message label that makes the column gap wide\nref over A, B : ref text",
+    {"oracle", "align-left-ref-lines"}    => "skinparam defaultTextAlignment left\nparticipant A\nparticipant B\nA -> B : a long message label that makes the column gap wide\nref over A, B\nx\na longer second line\nend ref",
+    {"oracle", "align-left-ref-indented"} => "skinparam defaultTextAlignment left\nparticipant A\nparticipant B\nA -> B : a long message label that makes the column gap wide\nref over A, B\n   indented\nend ref",
+    {"oracle", "align-left-ref-18"}       => "skinparam defaultTextAlignment left\nskinparam defaultFontSize 18\nparticipant A\nparticipant B\nA -> B : a long message label that makes the column gap wide\nref over A, B : big",
   }.each do |(dir, file), body|
     it "draws #{body.lines.first} as the oracle does (#{file})" do
       recorded = File.read(Path[__DIR__, "fixtures", "render", dir, "#{file}.svg"])
@@ -67,7 +67,7 @@ describe "defaultFontSize and defaultTextAlignment in notes, dividers, delays, g
   # among the texts differently and draws the frame twice, so every text
   # is compared by itself (its place, size and width), and the canvas.
   it "draws an else at defaultFontSize as 1.2026.8 does (fs-group-else-20)" do
-    recorded = File.read(Path[__DIR__, "fixtures", "render", "o8", "fs-group-else-20.svg"])
+    recorded = File.read(Path[__DIR__, "fixtures", "render", "oracle", "fs-group-else-20.svg"])
     svg = DefaultTextSpec.shard("skinparam defaultFontSize 20\nparticipant A\nparticipant B\nalt grp\nA -> B : in\nelse elabel\nB -> A : back\nend")
     texts = ->(s : String) do
       SvgGeometry.elements(s).select(&.name.==("text")).map { |n| {n.text, n["x"].to_f, n["y"].to_f, n["font-size"].to_f, n["textLength"]?.try(&.to_f)} }.sort_by(&.[0])

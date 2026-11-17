@@ -2,17 +2,16 @@ require "./spec_helper"
 require "../src/plantuml/render"
 require "./svg_geometry"
 
-# Creole in notes and labels (plan 318, the census's unit 1: burl-ff's
-# `u11n`, 74 sources). Each fixture is a probe's source
-# (`o8/notecreole-*.puml`) and 1.2026.8's own SVG of it (`.svg`),
-# recorded 2026-11-07 from the jar at `149874a` with the oracle's
-# fonts.conf (lane-puml-notecreole): `u-*` an underline, `<u>`, in each
-# note shape and each message kind; `t-*` a `~` drawn as written; `r-*` a
-# rule with a title, `--title--`, in each note shape and side, beside a
-# self-message, a note's sections, and the rule's paint. The three
-# `*-u11n` are u11n's own forms.
+# Creole in notes and labels (plan 318, the census's unit 1: burl-ff's `u11n`,
+# 74 sources). Each fixture is a probe's source (`oracle/notecreole-*.puml`)
+# and the picture oracle's own SVG of it (`.svg`), recorded 2026-11-07 from
+# the jar at `149874a` with the oracle's fonts.conf (lane-puml-notecreole):
+# `u-*` an underline, `<u>`, in each note shape and each message kind; `t-*` a
+# `~` drawn as written; `r-*` a rule with a title, `--title--`, in each note
+# shape and side, beside a self-message, a note's sections, and the rule's
+# paint. The three `*-u11n` are u11n's own forms.
 module NoteCreoleSpec
-  DIR = Path[__DIR__, "fixtures", "render", "o8"]
+  DIR = Path[__DIR__, "fixtures", "render", "oracle"]
 
   def self.names : Array(String)
     Dir.glob((DIR / "notecreole-*.puml").to_s).map { |f| File.basename(f, ".puml").lchop("notecreole-") }.sort

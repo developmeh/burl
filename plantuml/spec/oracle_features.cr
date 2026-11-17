@@ -158,6 +158,20 @@ describe "oracle features" do
     picture_version.to_s.should start_with(OracleSteps::ORACLE_PICTURE_VERSION)
   end
 
+  # The jar a listed live example's first pass runs (`OracleExpected.check`)
+  # is the version the pin names before the target, and no other: a stale
+  # PLANTUML_PICTURE_BEFORE would measure that pass against whatever it is
+  # (burl-support, 2026-11-17). The space after the version keeps 1.2026.1
+  # from passing for 1.2026.10.
+  if before = OracleExpected::BEFORE
+    it "runs the picture oracle before the target, #{before}, for the expected-DIFF list" do
+      jar = ENV["PLANTUML_PICTURE_BEFORE"]? || fail "PLANTUML_PICTURE_BEFORE is unset, so no listed live example can run its first pass"
+      said = IO::Memory.new
+      Process.run(jar, ["-version"], output: said, error: said)
+      said.to_s.should contain("PlantUML version #{before} ")
+    end
+  end
+
   selected.each do |sc, path, _|
     title = "#{File.basename(path)}: #{sc.title}"
     if reason = OracleRunner.pending_reason(sc)
@@ -166,7 +180,7 @@ describe "oracle features" do
       end
     else
       it title, file: path, line: sc.line, tags: sc.tags do
-        OracleRunner.run(sc, path)
+        OracleExpected.check("#{File.basename(path)}:#{sc.line}") { OracleRunner.run(sc, path) }
       end
     end
   end
@@ -248,7 +262,7 @@ describe "oracle features" do
   # label lines, the canvas and its edges.
   OracleRender::CORPUS.each do |body|
     it "draws #{body.inspect} as the oracle does (F1)" do
-      OracleRender.compare(OracleRender.source(body))
+      OracleExpected.check("F1 #{body.inspect}") { OracleRender.compare(OracleRender.source(body)) }
     end
   end
 

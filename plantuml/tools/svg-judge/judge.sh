@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # judge.sh LIST OUTDIR OLD NEW: burl-ff's page judge, OLD against NEW shard
-# binaries, each page against PlantUML 1.2026.8.
+# binaries, each page against the PlantUML picture jar (the target
+# `../../picture-oracle.pin` names, unless ORACLE_VERSION names another).
 #
 # LIST holds one source path per line (anything after a space is ignored).
 # Each source is copied as nNNNNN.puml and rendered in file mode by the
-# 1.2026.8 jar (batches of 150, each JVM through ~/.claude/burl-heavyslot.sh),
+# picture jar (batches of 150, each JVM through ~/.claude/burl-heavyslot.sh),
 # then by OLD and NEW. Every oracle page is passed through oracle_frames.py
 # and compared with svgcmp (no de-duplication) against each shard's page.
 # A source naming its diagram (`@startuml my-diagram`) is given to the jar
@@ -45,9 +46,8 @@
 # batch, and one "nopage <nNNNNN> <path> batch <name> rc <status>" or
 # "badbatch <nNNNNN> <path> batch <name> rc <status>" line per such source.
 #
-# Needs: PLANTUML_JAR (the 1.2026.8 jar, sha256 5e1ecfa8...c462, or the
-# version ORACLE_VERSION names: unset is 1.2026.8, and 1.2026.9 and 1.2026.10 are the
-# candidates plan 1354 weighs; a real run checks the jar says that version
+# Needs: PLANTUML_JAR (the jar of the version ORACLE_VERSION names, and
+# unset, of the pinned target; a real run checks the jar says that version
 # before any page, since the jar's error picture is told by it), JAVA (the
 # lock's `jre`, the oracle's own JVM: openjdk-21.0.12+8 at this writing; a
 # different build sorts the composite differently, and the check below
@@ -79,7 +79,11 @@ abs() { case $1 in /*) echo "$1" ;; */*) echo "$PWD/$1" ;; *) echo "$1" ;; esac;
 case $o in /*) ;; *) o=$PWD/$o ;; esac
 old=$(abs "$old"); new=$(abs "$new")
 here=$(cd "$(dirname "$0")" && pwd) || exit 1
-oracle_version=${ORACLE_VERSION:-1.2026.8}
+# Unset, the target: the version `picture-oracle.pin` names.
+oracle_version=${ORACLE_VERSION:-}
+if [ -z "$oracle_version" ]; then
+  read -r oracle_version _ < "$here/../../picture-oracle.pin" || { echo "judge.sh: cannot read $here/../../picture-oracle.pin" >&2; exit 1; }
+fi
 : "${PLANTUML_JAR:?the $oracle_version jar}" "${JAVA:?the lock's jre java, the oracle's own}" "${PYTHON:?python3}"
 cmp=${SVGCMP:-$here/svgcmp}
 [ -x "$cmp" ] || { echo "judge.sh: no svgcmp at $cmp" >&2; exit 1; }
@@ -214,8 +218,8 @@ svg_root() { grep -o -m1 '<svg[^>]*>' "$1" 2> /dev/null | head -1; }
 # Whether file $1 is a shard's refusal picture: svg.cr writes
 # data-diagram-type="REFUSED" on that picture's root and on no other page.
 refused_page() { case $(svg_root "$1") in *' data-diagram-type="REFUSED"'*) return 0 ;; esac; return 1; }
-# Whether oracle page $1 is the jar's error picture: a 1.2026.8 page (its
-# `<?plantuml 1.2026.8?>`) whose root has no data-diagram-type. Every drawn
+# Whether oracle page $1 is the jar's error picture: a page of the judged
+# version (its `<?plantuml VERSION?>`) whose root has no data-diagram-type. Every drawn
 # page of the jar's names its type there, and its error, welcome and crash
 # pictures name none (pop25013: 22,197 typed pages, all drawn, and 3,486
 # untyped, all error pictures). The jar draws one per block it rejects and

@@ -1,12 +1,13 @@
 require "./spec_helper"
 require "../src/plantuml/render"
 require "./svg_geometry"
+require "./oracle_expected"
 
 # `skinparam padding N` (07 T42, T139; plan 318, lane-puml-padding; Paul,
 # 2026-10-15: "Draw the banner, matching 1.2026.8", which covers `padding`
-# too). Every fixture is 1.2026.8's own SVG (`o8/padding-*`), recorded
-# 2026-10-15 from the jar at `149874a` with the oracle's fonts.conf, from
-# the block form `skinparam {` / `Padding N` / `}`, which pads and draws
+# too). Every fixture is the picture oracle's own SVG (`oracle/padding-*`),
+# recorded 2026-10-15 from the jar at `149874a` with the oracle's fonts.conf,
+# from the block form `skinparam {` / `Padding N` / `}`, which pads and draws
 # no banner.
 module PaddingSpec
   def self.source(body : String, n : String) : String
@@ -18,7 +19,7 @@ module PaddingSpec
   end
 
   def self.fixture(name : String) : String
-    File.read(Path[__DIR__, "fixtures", "render", "o8", "#{name}.svg"])
+    OracleExpected.read(Path[__DIR__, "fixtures", "render", "oracle", "#{name}.svg"])
   end
 
   # nil when the shard's page draws as the fixture does, to three
@@ -110,15 +111,17 @@ describe "skinparam padding, drawn as 1.2026.8 draws it" do
   end
 
   # The one-line form draws the same geometry and the banner, on both
-  # pages of the glyphs base (`o8/skinparam-noop-glyphs`'s diagram: every
+  # pages of the glyphs base (`oracle/skinparam-noop-glyphs`'s diagram: every
   # glyph kind, a note of each shape, a self-message, a `newpage`).
   it "draws the one-line form with its banner, both pages, as 1.2026.8 does" do
-    body = "actor Ac\nboundary Bd\ncontrol Ct\ndatabase Db\nentity En\nqueue Qu\nparticipant P\nAc -> Bd : hi\nCt -> Db : x\n" \
-           "En -> Qu : y\nnote left of Ac : a note\nhnote over Bd : an hnote\nrnote right of Qu : an rnote\nP -> P : self\n" \
-           "newpage\nAc -> Bd : p2"
-    pages = PlantUML::Render::Svg.render_pages(PlantUML.parse("@startuml\nskinparam padding 40\n#{body}\n@enduml\n"))
-    pages.size.should eq(2)
-    {"", "-p2"}.each_with_index { |p, i| PaddingSpec.difference("padding-glyphs-line40#{p}", pages[i]).should be_nil }
+    OracleExpected.check("render/oracle/padding-glyphs-line40.svg", "render/oracle/padding-glyphs-line40-p2.svg") do
+      body = "actor Ac\nboundary Bd\ncontrol Ct\ndatabase Db\nentity En\nqueue Qu\nparticipant P\nAc -> Bd : hi\nCt -> Db : x\n" \
+             "En -> Qu : y\nnote left of Ac : a note\nhnote over Bd : an hnote\nrnote right of Qu : an rnote\nP -> P : self\n" \
+             "newpage\nAc -> Bd : p2"
+      pages = PlantUML::Render::Svg.render_pages(PlantUML.parse("@startuml\nskinparam padding 40\n#{body}\n@enduml\n"))
+      pages.size.should eq(2)
+      {"", "-p2"}.each_with_index { |p, i| PaddingSpec.difference("padding-glyphs-line40#{p}", pages[i]).should be_nil }
+    end
   end
 
   it "is the plain picture at 0, and N at any value, a fraction included" do

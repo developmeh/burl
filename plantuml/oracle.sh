@@ -17,14 +17,16 @@
 #   plantuml/oracle.sh picture-which            # the binary svg runs
 #
 # **Two oracles** (plan 318, the version-switch slice). Pictures target
-# 1.2026.8 and text art stays on 1.2026.3 (Paul, 2026-10-11: "1.2026.8
-# for pictures"; decision K), so `svg` runs the picture oracle and every
+# the version `picture-oracle.pin` names (Paul, 2026-10-11: "1.2026.8 for
+# pictures"; plan 1354 weighs a later one) and text art stays on 1.2026.3
+# (decision K), so `svg` runs the picture oracle and every
 # other mode the text-art one. `check`, `syntax` and `file` stay on
 # 1.2026.3 because each runs `-tutxt` or asks the parser, which is text
 # art's half. `svg-classic` is 1.2026.3's own SVG, which without the teoz
 # pragma is its classic engine: parse evidence for the transcripts that
 # read its `<g class="message">` groups, never the target picture.
-# 1.2026.8 ignores the pragma and always draws teoz.
+# The picture jar ignores the pragma and always draws teoz (measured on
+# 1.2026.8).
 #
 # PLANTUML names the text-art binary. Unset, it is the flake's own
 # `packages.plantuml-oracle`: the nixpkgs plantuml the flake pins
@@ -33,15 +35,11 @@
 # be `nix shell nixpkgs#plantuml`, which follows the machine's registry
 # rather than the lock and on 2026-10-04 resolved to 1.2025.10.
 # PLANTUML_PICTURE names the picture binary, and unset is
-# `packages.plantuml-oracle-picture` (1.2026.8, build 149874a, the same
-# fonts). To see 1.2026.3's picture, which is no longer the target:
+# `packages.plantuml-oracle-picture` (that pinned build, the same fonts). To see 1.2026.3's picture, which is no longer the target:
 # `PLANTUML_PICTURE="$(oracle.sh which)" oracle.sh svg`.
-# PLANTUML_PICTURE_VERSION=1.2026.9 picks the candidate picture oracle
-# plan 1354 weighs, `packages.plantuml-oracle-picture-1-2026-9` (build
-# 18d0aae, the same fonts); 1.2026.10 picks the second candidate,
-# `packages.plantuml-oracle-picture-1-2026-10` (build a00edda). Unset, or
-# 1.2026.8, is the target above. No gate runs either candidate.
-# PLANTUML_PICTURE, when set, wins over it.
+# PLANTUML_PICTURE_VERSION=V picks picture jar V instead,
+# `packages.plantuml-oracle-picture-<V with dashes>` (the same fonts);
+# unset is the target above. PLANTUML_PICTURE, when set, wins over it.
 #
 # Run it, never pipe it: `oracle.sh utxt < x | head` reports head's exit
 # status, not the oracle's (README.md, the instrument traps).
@@ -72,11 +70,15 @@ picture_binary() {
   if [ -n "${PLANTUML_PICTURE:-}" ]; then
     printf '%s\n' "$PLANTUML_PICTURE"
   else
-    case ${PLANTUML_PICTURE_VERSION:-1.2026.8} in
-      1.2026.8) attr=plantuml-oracle-picture ;;
+    # Unset is the target, the version `picture-oracle.pin` names, which
+    # `packages.plantuml-oracle-picture` builds.
+    local v="${PLANTUML_PICTURE_VERSION:-}"
+    [ -n "$v" ] || read -r v _ < "$here/picture-oracle.pin" || { echo "oracle.sh: cannot read $here/picture-oracle.pin" >&2; return 2; }
+    case $v in
+      1.2026.8) attr=plantuml-oracle-picture-1-2026-8 ;;
       1.2026.9) attr=plantuml-oracle-picture-1-2026-9 ;;
       1.2026.10) attr=plantuml-oracle-picture-1-2026-10 ;;
-      *) echo "oracle.sh: no picture oracle $PLANTUML_PICTURE_VERSION; there are 1.2026.8, 1.2026.9 and 1.2026.10" >&2; return 2 ;;
+      *) echo "oracle.sh: no picture oracle $v; there are 1.2026.8, 1.2026.9 and 1.2026.10" >&2; return 2 ;;
     esac
     out="$(built "$attr")" || return
     printf '%s/bin/plantuml\n' "$out"

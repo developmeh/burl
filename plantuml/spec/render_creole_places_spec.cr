@@ -1,19 +1,20 @@
 require "./spec_helper"
 require "../src/plantuml/render"
 require "./svg_geometry"
+require "./oracle_expected"
 
-# Creole in a box title and in a note (formal-spec 11 S7, S11, S12; plan
-# 318, RND-2 CR-4). Each fixture is a probe's source (`o8/place-*.puml`)
-# and 1.2026.8's own SVG of it (`o8/place-*.svg`), recorded 2026-10-16
-# from the jar at `149874a` with the oracle's fonts.conf: `place-m-*`
-# box titles and their blanks (`t*` are burl-p8's, plantuml.burl note
-# 36), `place-p2-*` each form in a box title and five kinds of note,
+# Creole in a box title and in a note (formal-spec 11 S7, S11, S12; plan 318,
+# RND-2 CR-4). Each fixture is a probe's source (`oracle/place-*.puml`) and
+# the picture oracle's own SVG of it (`oracle/place-*.svg`), recorded
+# 2026-10-16 from the jar at `149874a` with the oracle's fonts.conf:
+# `place-m-*` box titles and their blanks (`t*` are burl-p8's, plantuml.burl
+# note 36), `place-p2-*` each form in a box title and five kinds of note,
 # `place-q-*` a note's edge cases, `place-eq-*` a line of `=`s in either,
 # `place-hn-*` a heading with an NBSP at an end, which it keeps,
-# `place-ff-boxu31` the same in an unquoted box title (burl-ff's CR-4
-# pass, plantuml.burl note 38, `cr4-break-2026-10-16.tar.gz`).
+# `place-ff-boxu31` the same in an unquoted box title (burl-ff's CR-4 pass,
+# plantuml.burl note 38, `cr4-break-2026-10-16.tar.gz`).
 module CreolePlacesSpec
-  DIR = Path[__DIR__, "fixtures", "render", "o8"]
+  DIR = Path[__DIR__, "fixtures", "render", "oracle"]
 
   def self.names : Array(String)
     Dir.glob((DIR / "place-*.puml").to_s).map { |f| File.basename(f, ".puml").lchop("place-") }.sort
@@ -39,10 +40,12 @@ describe "creole in a box title and a note" do
 
   CreolePlacesSpec.names.each do |name|
     it "draws #{name} as 1.2026.8 does" do
-      o = File.read(CreolePlacesSpec::DIR / "place-#{name}.svg")
-      s = CreolePlacesSpec.svg(File.read(CreolePlacesSpec::DIR / "place-#{name}.puml"))
-      (SvgGeometry.difference(o, s) || SvgGeometry.size_difference(o, s)).should be_nil
-      CreolePlacesSpec.styles(s).should eq(CreolePlacesSpec.styles(o))
+      OracleExpected.check("render/oracle/place-#{name}.svg") do
+        o = OracleExpected.read(CreolePlacesSpec::DIR / "place-#{name}.svg")
+        s = CreolePlacesSpec.svg(File.read(CreolePlacesSpec::DIR / "place-#{name}.puml"))
+        (SvgGeometry.difference(o, s) || SvgGeometry.size_difference(o, s)).should be_nil
+        CreolePlacesSpec.styles(s).should eq(CreolePlacesSpec.styles(o))
+      end
     end
   end
 

@@ -4,6 +4,7 @@ require "./gherkin/reader"
 require "./gherkin/layout_geometry"
 require "./gherkin/oracle_geometry"
 require "./svg_geometry"
+require "./oracle_expected"
 
 # Slice 1 of plan 318: two participants and one message, laid out by
 # 08's model and drawn as the oracle draws it. The acceptance test is
@@ -493,14 +494,14 @@ describe PlantUML::Render::Layout do
   end
 
   # The reply to a leftward self `++` loops on the left as the call did,
-  # against 1.2026.8's own SVG (`o8/return-left.svg`; both versions, probes
-  # r0-r9, 2026-10-14; burl-ff's ng g145, g216). Before 2026-10-14 the
-  # shard drew every return left to right, which loops a self-reply on the
-  # right: a silent wrong picture on master.
+  # against the picture oracle's own SVG (`oracle/return-left.svg`; both
+  # versions, probes r0-r9, 2026-10-14; burl-ff's ng g145, g216). Before
+  # 2026-10-14 the shard drew every return left to right, which loops a
+  # self-reply on the right: a silent wrong picture on master.
   it "draws the return of a leftward self ++ on the left, as 1.2026.8 does" do
     src = "@startuml\n!pragma teoz true\nparticipant A\nparticipant B\nB -> A ++ : x\nA <- A ++ : left\nreturn r\nreturn s\n@enduml\n"
     svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse(src)))
-    SvgGeometry.difference(File.read(Path[__DIR__, "fixtures", "render", "o8", "return-left.svg"]), svg).should be_nil
+    SvgGeometry.difference(File.read(Path[__DIR__, "fixtures", "render", "oracle", "return-left.svg"]), svg).should be_nil
   end
 
   # T137's self form (k11, both versions): a loop that opens a bar draws its
@@ -1109,8 +1110,8 @@ describe "boxes as 1.2026.8 draws them (ruling I)" do
   # far as the loop or note does. Two-column notes read their overflow off
   # the packed pre-solve columns, with `livingSpace1` the first written:
   # `box-note-over-rtl` and `box-note-over-wide` fail if they are read off
-  # the unsolved extent instead. Each fixture is 1.2026.8's own SVG
-  # (`fixtures/render/o8/`, recorded 2026-10-11 from the jar, sha256
+  # the unsolved extent instead. Each fixture is the picture oracle's own SVG
+  # (`fixtures/render/oracle/`, recorded 2026-10-11 from the jar, sha256
   # 5e1ecfa8…c462), compared element by element. All but
   # `box-self-first-column` (the control: nothing to clear) and
   # `box-note-over-rtl` differ from 1.2026.3.
@@ -1172,10 +1173,12 @@ describe "boxes as 1.2026.8 draws them (ruling I)" do
     "reverse-loop-no-group-control"           => "participant A\nparticipant B\nparticipant C\nC <- C : a reverse loop label",
   }.each do |file, body|
     it "draws #{body.inspect} as 1.2026.8 does (#{file})" do
-      svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\n#{body}\n@enduml\n")))
-      # The group- fixtures carry 1.2026.8's group body rects.
-      recorded = File.read(Path[__DIR__, "fixtures", "render", "o8", "#{file}.svg"])
-      SvgGeometry.difference(recorded, svg, drop_body_frames: file.starts_with?("group-")).should be_nil
+      OracleExpected.check("render/oracle/#{file}.svg") do
+        svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\n#{body}\n@enduml\n")))
+        # The group- fixtures carry the picture oracle's group body rects.
+        recorded = OracleExpected.read(Path[__DIR__, "fixtures", "render", "oracle", "#{file}.svg"])
+        SvgGeometry.difference(recorded, svg, drop_body_frames: file.starts_with?("group-")).should be_nil
+      end
     end
   end
 
@@ -1183,7 +1186,7 @@ describe "boxes as 1.2026.8 draws them (ruling I)" do
   # (two groups, two rects) and nothing from the shard's, which draws each
   # frame once: the comparison would still see a doubled frame there.
   it "drops one body rect per group from 1.2026.8's SVG and none from the shard's" do
-    recorded = File.read(Path[__DIR__, "fixtures", "render", "o8", "group-box-clears-nested.svg"])
+    recorded = File.read(Path[__DIR__, "fixtures", "render", "oracle", "group-box-clears-nested.svg"])
     (SvgGeometry.elements(recorded).size - SvgGeometry.without_body_frames(recorded).size).should eq(2)
     svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\ngroup g\ngroup h\nA -> B : m\nend\nend\nbox X\nparticipant C\nend box\nC -> A : c\n@enduml\n")))
     SvgGeometry.without_body_frames(svg).size.should eq(SvgGeometry.elements(svg).size)
@@ -1549,12 +1552,13 @@ describe "a label's line and a participant's name, without their end blanks" do
   end
 end
 
-# A divider's box is its text plus the trailing spaces the label keeps,
-# and no more (08 T142, corrected 2026-10-15, plan 318, lane-puml-divider;
-# corpus c0494). Each fixture is 1.2026.8's own SVG (`fixtures/render/o8/`,
-# recorded 2026-10-15 from the jar), compared element by element. The
-# first five were drawn one space (3.38) too wide before; the controls,
-# which keep at least one trailing space, were already right.
+# A divider's box is its text plus the trailing spaces the label keeps, and no
+# more (08 T142, corrected 2026-10-15, plan 318, lane-puml-divider; corpus
+# c0494). Each fixture is the picture oracle's own SVG
+# (`fixtures/render/oracle/`, recorded 2026-10-15 from the jar), compared
+# element by element. The first five were drawn one space (3.38) too wide
+# before; the controls, which keep at least one trailing space, were already
+# right.
 describe "dividers as 1.2026.8 sizes them (T142)" do
   {
     "divider-no-spaces"                    => "==tight==",
@@ -1569,7 +1573,7 @@ describe "dividers as 1.2026.8 sizes them (T142)" do
   }.each do |file, line|
     it "draws #{line.inspect} as 1.2026.8 does (#{file})" do
       svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\nA -> B : m1\n#{line}\nA -> B : m3\n@enduml\n")))
-      SvgGeometry.difference(File.read(Path[__DIR__, "fixtures", "render", "o8", "#{file}.svg"]), svg).should be_nil
+      SvgGeometry.difference(File.read(Path[__DIR__, "fixtures", "render", "oracle", "#{file}.svg"]), svg).should be_nil
     end
   end
 end
@@ -1600,7 +1604,7 @@ describe "a control after a divider's label (SVGDIVTRIM)" do
   }.each do |file, line|
     it "draws #{line.inspect} as 1.2026.8 does (#{file})" do
       svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\nA -> B : m1\n#{line}\nA -> B : m3\n@enduml\n")))
-      SvgGeometry.difference(File.read(Path[__DIR__, "fixtures", "render", "o8", "#{file}.svg"]), svg).should be_nil
+      SvgGeometry.difference(File.read(Path[__DIR__, "fixtures", "render", "oracle", "#{file}.svg"]), svg).should be_nil
     end
   end
 end

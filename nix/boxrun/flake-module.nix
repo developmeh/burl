@@ -213,6 +213,7 @@
           p=$TMPDIR/plantuml
           mkdir -p $p/tools/corpus $p/spec/fixtures
           cp ${../../plantuml/tools/corpus/oracle.sh} $p/tools/corpus/oracle.sh
+          cp ${../../plantuml/picture-oracle.pin} $p/picture-oracle.pin
           cp -r ${../../plantuml/spec/fixtures/corpus} $p/spec/fixtures/corpus
           chmod -R u+w $p
           rc=0

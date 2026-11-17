@@ -7,7 +7,7 @@ require "./svg_geometry"
 # `DL::Document#scaled`). Each source against the oracle's own SVG,
 # recorded 2026-10-11 under teoz: on 1.2026.3 (`o3/scale-*.svg`, a
 # diagram on which the two versions agree but for ruling I's places,
-# none of which it draws) and, for pages, on 1.2026.8 (`o8/`). Measured
+# none of which it draws) and, for pages, on 1.2026.8 (`oracle/`). Measured
 # on both versions: every number below agrees between them.
 module ScaleSpec
   BODY = "participant Alice\nparticipant Bob\nparticipant Carol\nAlice -> Bob : hello world\nactivate Bob\n" \
@@ -50,7 +50,7 @@ describe "scale and dpi" do
     pages = ScaleSpec.pages("scale 200 height\nA -> B : x\nnewpage\nA -> B : y\nB -> A : z\nA -> B : w")
     pages.size.should eq(2)
     {"", "-p2"}.each_with_index do |p, i|
-      recorded = ScaleSpec.fixture("o8", "scale-200-height-pages#{p}")
+      recorded = ScaleSpec.fixture("oracle", "scale-200-height-pages#{p}")
       SvgGeometry.difference(recorded, pages[i]).should be_nil
       SvgGeometry.size_difference(recorded, pages[i]).should be_nil
     end

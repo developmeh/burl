@@ -2,6 +2,7 @@ require "./reader"
 require "file_utils"
 require "./oracle_svg"
 require "./oracle_geometry"
+require "../oracle_expected"
 
 # Step definitions for the oracle half of `../../features/README.md`'s
 # vocabulary: its oracle `When`s and every line of *Then, for the
@@ -37,11 +38,15 @@ module OracleSteps
   ORACLE_SPECDIR = ORACLE_ROOT / "formal-spec"
 
   # The builds the transcripts in `formal-spec/` name: text art, and
-  # every mode but `svg`, on 1.2026.3; pictures on 1.2026.8 (plan 318,
-  # the version-switch slice; `oracle.sh`). The runner refuses to run
-  # against any other (`oracle_features.cr`).
+  # every mode but `svg`, on 1.2026.3; pictures on the version and build
+  # `picture-oracle.pin` names (1.2026.8 from plan 318's version switch;
+  # `oracle.sh`). The runner refuses to run against any other
+  # (`oracle_features.cr`).
   ORACLE_VERSION         = "PlantUML version 1.2026.3 / 208af3a"
-  ORACLE_PICTURE_VERSION = "PlantUML version 1.2026.8 / 149874a"
+  ORACLE_PICTURE_VERSION = begin
+    version, build = File.read(ORACLE_ROOT / "picture-oracle.pin").split
+    "PlantUML version #{version} / #{build}"
+  end
 
   # The modes a `When` selects, as `oracle.sh` spells them.
   #
@@ -49,10 +54,11 @@ module OracleSteps
   # slice, burl-fb's ruling of 2026-10-15). A source without `!pragma teoz
   # true` is drawn by 1.2026.3's classic engine, whose SVG groups each
   # message (`<g class="message">`), and 03 and 07 read the parse off
-  # those groups and the classic canvas. 1.2026.8 ignores the pragma and
-  # draws teoz, which has no such groups. So those scenarios run here, as
-  # parse evidence; no ruling targets the classic picture, and the teoz
-  # picture is held by F1, F2 and 08. Geometry steps refuse this mode.
+  # those groups and the classic canvas. The picture jar ignores the pragma
+  # and draws teoz (measured on 1.2026.8, which drew teoz with no such
+  # groups). So those scenarios run here, as parse evidence; no ruling
+  # targets the classic picture, and the teoz picture is held by F1, F2 and
+  # 08. Geometry steps refuse this mode.
   CLASSIC_WHEN = "it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture"
   ORACLE_WHENS = {
     "it is run through the oracle"              => "utxt",
@@ -81,6 +87,8 @@ module OracleSteps
   RUNS = {} of {String, String} => Run
 
   def self.invoke(mode : String, source : String) : Run
+    env = picture_env(mode)
+    mode = mode.rchop(BEFORE_SUFFIX)
     stdout = IO::Memory.new
     err = IO::Memory.new
     files = [] of String
@@ -89,7 +97,7 @@ module OracleSteps
       dir = File.tempname("oracle-file")
       Dir.mkdir_p(dir)
       begin
-        status = Process.run(ORACLE_SH, [mode, dir], input: IO::Memory.new(source), output: stdout, error: err)
+        status = Process.run(ORACLE_SH, [mode, dir], env: env, input: IO::Memory.new(source), output: stdout, error: err)
         outdir = File.join(dir, "out")
         files = Dir.exists?(outdir) ? Dir.children(outdir).sort : [] of String
         pages = files.select(&.ends_with?(".svg")).map { |f| File.read(File.join(outdir, f)) } if mode == "svg-pages"
@@ -97,14 +105,28 @@ module OracleSteps
         FileUtils.rm_rf(dir)
       end
     else
-      status = Process.run(ORACLE_SH, [mode], input: IO::Memory.new(source), output: stdout, error: err)
+      status = Process.run(ORACLE_SH, [mode], env: env, input: IO::Memory.new(source), output: stdout, error: err)
     end
     raise Failure.new("oracle.sh #{mode} did not exit normally: #{status}") unless status.normal_exit?
     Run.new(mode, stdout.to_s, err.to_s, status.exit_code, files, pages)
   end
 
   def self.run(mode : String, source : String) : Run
+    mode += BEFORE_SUFFIX if OracleExpected.live_baseline? && PICTURE_MODES.includes?(mode)
     RUNS[{mode, source}] ||= invoke(mode, source)
+  end
+
+  # A picture run in the first pass of a listed live example
+  # (`OracleExpected.check`) runs the jar before the target, which the
+  # oracle check names in PLANTUML_PICTURE_BEFORE, and is cached apart from
+  # the target's run of the same source by the suffix on its mode.
+  BEFORE_SUFFIX = "@before"
+  PICTURE_MODES = {"svg", "svg-pages"}
+
+  def self.picture_env(mode : String) : Hash(String, String)?
+    return nil unless mode.ends_with?(BEFORE_SUFFIX)
+    before = ENV["PLANTUML_PICTURE_BEFORE"]? || raise Failure.new("a listed live example's first pass needs PLANTUML_PICTURE_BEFORE, the #{OracleExpected::BEFORE} jar")
+    {"PLANTUML_PICTURE" => before}
   end
 
   # Runs every request, `workers` at a time.

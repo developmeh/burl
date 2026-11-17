@@ -2,16 +2,16 @@ require "./spec_helper"
 require "../src/plantuml/render"
 require "./svg_geometry"
 
-# A legend written as a one-column creole table, as C4's
-# `LAYOUT_WITH_LEGEND` writes it (formal-spec 11 S18, T18; plan 318,
-# RND-3b E1, lane-puml-c4legend). Each fixture is a probe's source
-# (`o8/legend-*.puml`) and 1.2026.8's own SVG of it (`.svg`), recorded
-# 2026-11-08 from the jar at `149874a` with the oracle's fonts.conf: each
-# blank, fill and run form in a cell, under C4's three legend keys and
+# A legend written as a one-column creole table, as C4's `LAYOUT_WITH_LEGEND`
+# writes it (formal-spec 11 S18, T18; plan 318, RND-3b E1,
+# lane-puml-c4legend). Each fixture is a probe's source
+# (`oracle/legend-*.puml`) and the picture oracle's own SVG of it (`.svg`),
+# recorded 2026-11-08 from the jar at `149874a` with the oracle's fonts.conf:
+# each blank, fill and run form in a cell, under C4's three legend keys and
 # under none; the legend's colour keys one at a time; text alignment; and
 # `c4src-f-layout`, the C4 source, drawn end to end.
 module LegendTableSpec
-  DIR = Path[__DIR__, "fixtures", "render", "o8"]
+  DIR = Path[__DIR__, "fixtures", "render", "oracle"]
 
   def self.names : Array(String)
     Dir.glob((DIR / "legend-*.puml").to_s).map { |f| File.basename(f, ".puml").lchop("legend-") }.sort

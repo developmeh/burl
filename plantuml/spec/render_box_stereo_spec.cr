@@ -1,18 +1,19 @@
 require "./spec_helper"
 require "../src/plantuml/render"
 require "./svg_geometry"
+require "./oracle_expected"
 
-# A box's stereotype and its inline colour, and a stereotype's colours
-# (plan 318 note 549, RND-3a). Each fixture is a probe's source
-# (`o8/boxst-*.puml`) and 1.2026.8's own SVG of it (`o8/boxst-*.svg`),
-# recorded 2026-10-16 from the jar at `149874a` with the oracle's
-# fonts.conf (plantuml.burl note 37, `rnd3-boxstereo-2026-10-16.tar.gz`):
-# `s*` a stereotype's colours and their precedence, `u*` keys that draw
-# nothing and a spotted stereotype, `w*` inline colours, `c4a` C4's own
-# box, `n*` a stereotype with `_` or `.` on a participant and a box, `m*`
-# an inline colour under `monochrome`.
+# A box's stereotype and its inline colour, and a stereotype's colours (plan
+# 318 note 549, RND-3a). Each fixture is a probe's source
+# (`oracle/boxst-*.puml`) and the picture oracle's own SVG of it
+# (`oracle/boxst-*.svg`), recorded 2026-10-16 from the jar at `149874a` with
+# the oracle's fonts.conf (plantuml.burl note 37,
+# `rnd3-boxstereo-2026-10-16.tar.gz`): `s*` a stereotype's colours and their
+# precedence, `u*` keys that draw nothing and a spotted stereotype, `w*`
+# inline colours, `c4a` C4's own box, `n*` a stereotype with `_` or `.` on a
+# participant and a box, `m*` an inline colour under `monochrome`.
 module BoxStereoSpec
-  DIR = Path[__DIR__, "fixtures", "render", "o8"]
+  DIR = Path[__DIR__, "fixtures", "render", "oracle"]
 
   def self.names : Array(String)
     Dir.glob((DIR / "boxst-*.puml").to_s).map { |f| File.basename(f, ".puml").lchop("boxst-") }.sort
@@ -56,11 +57,13 @@ describe "a box's stereotype and colour" do
 
   BoxStereoSpec.names.each do |name|
     it "draws #{name} as 1.2026.8 does" do
-      o = File.read(BoxStereoSpec::DIR / "boxst-#{name}.svg")
-      s = BoxStereoSpec.svg(File.read(BoxStereoSpec::DIR / "boxst-#{name}.puml"))
-      (SvgGeometry.difference(o, s) || SvgGeometry.size_difference(o, s)).should be_nil
-      BoxStereoSpec.styles(s).should eq(BoxStereoSpec.styles(o))
-      BoxStereoSpec.paints(s).should eq(BoxStereoSpec.paints(o))
+      OracleExpected.check("render/oracle/boxst-#{name}.svg") do
+        o = OracleExpected.read(BoxStereoSpec::DIR / "boxst-#{name}.svg")
+        s = BoxStereoSpec.svg(File.read(BoxStereoSpec::DIR / "boxst-#{name}.puml"))
+        (SvgGeometry.difference(o, s) || SvgGeometry.size_difference(o, s)).should be_nil
+        BoxStereoSpec.styles(s).should eq(BoxStereoSpec.styles(o))
+        BoxStereoSpec.paints(s).should eq(BoxStereoSpec.paints(o))
+      end
     end
   end
 

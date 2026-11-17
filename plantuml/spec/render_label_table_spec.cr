@@ -1,18 +1,18 @@
 require "./spec_helper"
 require "../src/plantuml/render"
 require "./svg_geometry"
+require "./oracle_expected"
 
-# A table written in a message's label (formal-spec 11 S23, T23; plan
-# 318, c4-h-props P). Each fixture is a probe's source
-# (`o8/ltable-*.puml`) and 1.2026.8's own SVG of it (`.svg`), recorded
-# 2026-11-08 from the jar at `149874a` with the oracle's fonts.conf:
-# header and body cells, ragged rows, blank cells, creole and links in a
-# cell, text above, below and wrapped around the table, each alignment,
-# each message kind, teoz, and C4's `SetPropertyHeader`,
-# `WithoutPropertyHeader` and `AddProperty` under a `Rel`, c4-h-props
-# among them.
+# A table written in a message's label (formal-spec 11 S23, T23; plan 318,
+# c4-h-props P). Each fixture is a probe's source (`oracle/ltable-*.puml`) and
+# the picture oracle's own SVG of it (`.svg`), recorded 2026-11-08 from the
+# jar at `149874a` with the oracle's fonts.conf: header and body cells, ragged
+# rows, blank cells, creole and links in a cell, text above, below and wrapped
+# around the table, each alignment, each message kind, teoz, and C4's
+# `SetPropertyHeader`, `WithoutPropertyHeader` and `AddProperty` under a
+# `Rel`, c4-h-props among them.
 module LabelTableSpec
-  DIR = Path[__DIR__, "fixtures", "render", "o8"]
+  DIR = Path[__DIR__, "fixtures", "render", "oracle"]
 
   def self.names : Array(String)
     Dir.glob((DIR / "ltable-*.puml").to_s).map { |f| File.basename(f, ".puml").lchop("ltable-") }.sort
@@ -48,11 +48,13 @@ describe "a table in a message label" do
 
   LabelTableSpec.names.each do |name|
     it "draws #{name} as 1.2026.8 does" do
-      o = File.read(LabelTableSpec::DIR / "ltable-#{name}.svg")
-      s = LabelTableSpec.svg(File.read(LabelTableSpec::DIR / "ltable-#{name}.puml"))
-      (SvgGeometry.difference(o, s) || SvgGeometry.size_difference(o, s)).should be_nil
-      LabelTableSpec.styles(s).should eq(LabelTableSpec.styles(o))
-      LabelTableSpec.strokes(s).should eq(LabelTableSpec.strokes(o))
+      OracleExpected.check("render/oracle/ltable-#{name}.svg") do
+        o = OracleExpected.read(LabelTableSpec::DIR / "ltable-#{name}.svg")
+        s = LabelTableSpec.svg(File.read(LabelTableSpec::DIR / "ltable-#{name}.puml"))
+        (SvgGeometry.difference(o, s) || SvgGeometry.size_difference(o, s)).should be_nil
+        LabelTableSpec.styles(s).should eq(LabelTableSpec.styles(o))
+        LabelTableSpec.strokes(s).should eq(LabelTableSpec.strokes(o))
+      end
     end
   end
 

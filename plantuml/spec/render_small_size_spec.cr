@@ -8,7 +8,7 @@ require "./render_c4_sprite_spec"
 # T24): at least 10 high (`if (h < 10) h = 10;`, AtomText.java:180), its
 # bottom on its line's, so its baseline sits higher than its descent's,
 # and a line of such runs alone is 10 high. Each fixture is 1.2026.8's own
-# SVG (`o8/tiny-*`, recorded 2026-11-08, the jar at `149874a` under the
+# SVG (`oracle/tiny-*`, recorded 2026-11-08, the jar at `149874a` under the
 # oracle's fonts), compared as `render_c4_sprite_spec` compares a page,
 # canvas size included.
 describe "a run of text under 10 high" do

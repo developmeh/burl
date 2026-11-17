@@ -2,15 +2,15 @@ require "./spec_helper"
 require "../src/plantuml/render"
 require "./svg_geometry"
 
-# A `*` that no creole command reads, in a message label (formal-spec 11
-# S17, T17; plan 318, RND-3b D2, lane-puml-c4legend). Each fixture is a
-# probe's source (`o8/star-*.puml`) and 1.2026.8's own SVG of it (`.svg`),
-# recorded 2026-11-08 from the jar at `149874a` with the oracle's
-# fonts.conf: a lone `*`, an unclosed or unpaired `**`, a `*` inside each
-# run kind, and c4-bank's `**select * from users where username = ?**`,
-# alone and under C4's `wrapWidth 200`.
+# A `*` that no creole command reads, in a message label (formal-spec 11 S17,
+# T17; plan 318, RND-3b D2, lane-puml-c4legend). Each fixture is a probe's
+# source (`oracle/star-*.puml`) and the picture oracle's own SVG of it
+# (`.svg`), recorded 2026-11-08 from the jar at `149874a` with the oracle's
+# fonts.conf: a lone `*`, an unclosed or unpaired `**`, a `*` inside each run
+# kind, and c4-bank's `**select * from users where username = ?**`, alone and
+# under C4's `wrapWidth 200`.
 module StarSpec
-  DIR = Path[__DIR__, "fixtures", "render", "o8"]
+  DIR = Path[__DIR__, "fixtures", "render", "oracle"]
 
   def self.names : Array(String)
     Dir.glob((DIR / "star-*.puml").to_s).map { |f| File.basename(f, ".puml").lchop("star-") }.sort

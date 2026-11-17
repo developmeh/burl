@@ -21,7 +21,7 @@ module SourceLinesSpec
   end
 
   def self.fixture(name : String) : String
-    File.read(Path[__DIR__, "fixtures", "render", "o8", "crline-#{name}.svg"])
+    File.read(Path[__DIR__, "fixtures", "render", "oracle", "crline-#{name}.svg"])
   end
 end
 

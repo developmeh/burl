@@ -2,15 +2,15 @@ require "./spec_helper"
 require "../src/plantuml/render"
 require "./svg_geometry"
 
-# `<U+XXXX>` in a message label, read as its character (formal-spec 11
-# S19, T19; plan 318, RND-3b E2b, lane-puml-c4legend). Each fixture is a
-# probe's source (`o8/uplus-*.puml`) and 1.2026.8's own SVG of it (`.svg`),
-# recorded 2026-11-08 from the jar at `149874a` with the oracle's
+# `<U+XXXX>` in a message label, read as its character (formal-spec 11 S19,
+# T19; plan 318, RND-3b E2b, lane-puml-c4legend). Each fixture is a probe's
+# source (`oracle/uplus-*.puml`) and the picture oracle's own SVG of it
+# (`.svg`), recorded 2026-11-08 from the jar at `149874a` with the oracle's
 # fonts.conf: four and five digits, either case, beside letters, twice, in
 # bold and in italic. C4's legend swatch `<U+25AF>` in a legend table is
 # `render_legend_table_spec.cr`'s.
 module UnicodeSpec
-  DIR = Path[__DIR__, "fixtures", "render", "o8"]
+  DIR = Path[__DIR__, "fixtures", "render", "oracle"]
 
   def self.names : Array(String)
     Dir.glob((DIR / "uplus-*.puml").to_s).map { |f| File.basename(f, ".puml").lchop("uplus-") }.sort

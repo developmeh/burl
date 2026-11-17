@@ -1,0 +1,10 @@
+# The examples that still draw as the picture oracle before the target did
+# (plan 1354, M1; `oracle_expected.cr` says how each runs). A move of the
+# picture oracle fills it; a re-earn slice deletes its cause's lines and
+# their `<name>.<version>.svg` baselines. `oracle_expected_diff_spec.cr`
+# holds each cause to a ceiling.
+#
+# Columns, tab-separated: key (a fixture under spec/fixtures/, a feature
+# scenario's file:line, or F1 and a corpus body's inspect), the spec file
+# that checks it, the cause, and the text the example's failure against
+# the target must contain.

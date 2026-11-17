@@ -1,6 +1,7 @@
 require "./spec_helper"
 require "../src/plantuml/cli"
 require "./svg_geometry"
+require "./oracle_expected"
 
 # Description diagrams, the subset C4_Context writes (plan 1277 slice 3,
 # formal-spec 12). Each fixture in `fixtures/description/` is a source,
@@ -120,10 +121,12 @@ end
 describe "a description diagram's page (12 T3-T8)" do
   DescriptionSpec::PAGES.each do |name|
     it "draws #{name} as 1.2026.8 does" do
-      jar = File.read(DescriptionSpec::DIR / "#{name}.svg")
-      ours = DescriptionSpec.svg(DescriptionSpec.source(name))
-      SvgGeometry.difference(jar, ours).should be_nil
-      DescriptionSpec.paints(ours).should eq(DescriptionSpec.paints(jar))
+      OracleExpected.check("description/#{name}.svg") do
+        jar = OracleExpected.read(DescriptionSpec::DIR / "#{name}.svg")
+        ours = DescriptionSpec.svg(DescriptionSpec.source(name))
+        SvgGeometry.difference(jar, ours).should be_nil
+        DescriptionSpec.paints(ours).should eq(DescriptionSpec.paints(jar))
+      end
     end
   end
 
