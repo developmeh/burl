@@ -18,7 +18,8 @@ module StateSpec
     s4-into s4-out-of s4-dotted s4-nested s4-mixed s4-desc s4-both s4-labels s4-dotted-inside s4-dotted-existing
     s5-dirs s5-styles s5-hidden s5-heads s5-label-arrows s5-last-wins s5-cross-cluster
     s6-pseudo s6-history s6-loops s6-cluster-loops s6-labels s6-loop-edges
-    s7-sides s7-blocks s7-floating s7-link s7-composite s7-same-side)
+    s7-sides s7-blocks s7-floating s7-link s7-composite s7-same-side
+    s8-stacked s8-side s8-nested s8-around)
 
   def self.source(name : String) : String
     File.read(DIR / "#{name}.puml")
@@ -164,7 +165,13 @@ describe "what the state subset refuses by name (plan 1355 S1)" do
     "state A\nnote \"n\" as A\n[*] --> A"                                                 => "a note A named as a state is in a state diagram",
     "[*] --> A\nnote right of A : a\tb"                                                   => "a tab in a note in a state diagram",
     "[*] --> A\nnote right : n"                                                           => "a note written note right : in a state diagram",
-    "[*] --> A\nstate X {\n--\n}"                                                         => "concurrent regions (--) in a state diagram",
+    "[*] --> A\nstate X {\n--\n}"                                                         => "a concurrent region with nothing before the first separator in a state diagram",
+    "[*] --> A\n--\nB --> C"                                                              => "a concurrent region (--) outside a composite state in a state diagram",
+    "[*] --> A\nstate X {\nP -> Q\n--\nR -> S\n||\nT -> U\n}"                             => "concurrent regions written with both -- and || in a state diagram",
+    "[*] --> A\nstate X {\nP -> Q\n--\n}"                                                 => "an empty concurrent region",
+    "[*] --> A\nstate X {\nP -> Q\n--\nQ -> R\n}"                                         => "a transition across concurrent regions",
+    "[*] --> A\nstate X {\nP -> Q\n--\nR -> S\n}\nstate C {\nstate K\n}\nA --> K"         => "concurrent regions beside a composite state laid out as a cluster",
+    "[*] --> A\nstate X {\nP -> Q\n--\nnote left of R : n\nR -> S\n}"                     => "a note in a concurrent region in a state diagram",
     "[*] --> A : **bold**"                                                                => "creole or an escape in a transition's label in a state diagram",
     "[*] --> A : x\\ty"                                                                   => "creole or an escape in a transition's label in a state diagram",
     "[*] --> A\nA -> B : #{"very long label with many words in it to stretch the arrow"}" => "a transition's label large enough to widen dot's separation",

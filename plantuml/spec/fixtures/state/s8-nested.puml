@@ -1,0 +1,18 @@
+@startuml
+[*] --> A
+state A {
+  [*] -> X
+  --
+  state N {
+    [*] -> M
+  }
+  [*] -> N
+}
+state O {
+  state K {
+    P -> Q
+    ||
+    S -> T
+  }
+}
+@enduml

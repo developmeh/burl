@@ -1,0 +1,38 @@
+digraph unix {
+remincross=true;
+searchsize=500;
+sh0006->sh0007[arrowtail=none,arrowhead=none,minlen=0,color="#000008"];
+sh0006 [shape=rect,style=rounded,label="",width=2.285020,height=0.694444,color="#000006"];
+sh0007 [shape=rect,style=rounded,label="",width=0.694444,height=0.694444,color="#000007"];
+
+}
+--- next run
+digraph unix {
+remincross=true;
+searchsize=500;
+sh0006->sh0007[arrowtail=none,arrowhead=none,minlen=0,color="#000008"];
+sh0007->sh0007[arrowtail=none,arrowhead=none,minlen=0,color="#00000C",label=<<TABLE BGCOLOR="#00000D" FIXEDSIZE="TRUE" WIDTH="33" HEIGHT="29"><TR><TD></TD></TR></TABLE>>];
+sh0006 [shape=rect,style=rounded,label="",width=0.694444,height=0.694444,color="#000006"];
+sh0007 [shape=rect,style=rounded,label="",width=0.694444,height=0.694444,color="#000007"];
+
+}
+--- next run
+digraph unix {
+remincross=true;
+searchsize=500;
+sh0006->sh0007[arrowtail=none,arrowhead=none,minlen=0,color="#000008"];
+sh0006 [shape=rect,style=rounded,label="",width=0.694444,height=0.694444,color="#000006"];
+sh0007 [shape=rect,style=rounded,label="",width=0.694444,height=0.694444,color="#000007"];
+
+}
+--- next run
+digraph unix {
+nodesep=0.486111;
+ranksep=0.833333;
+remincross=true;
+searchsize=500;
+sh0006 [shape=rect,style=rounded,label="",width=8.161736,height=1.445388,color="#000006"];
+sh0007 [shape=circle,label="",width=0.277778,height=0.277778,color="#000007"];
+sh0007->sh0006[arrowtail=none,arrowhead=none,minlen=1,color="#000008"];
+
+}

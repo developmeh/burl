@@ -1,0 +1,13 @@
+@startuml
+[*] --> A
+state A {
+  X --> Y : a label
+  ---
+  P --> Q
+  Q --> [*]
+  --
+  [*] -> R
+}
+A --> B
+B --> A
+@enduml
