@@ -1,0 +1,10 @@
+@startuml
+[*] --> A
+state A {
+  state X : desc line
+  X -> Y
+  ||
+  P -> Q
+}
+note right of A : on regions
+@enduml

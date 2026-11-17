@@ -1,0 +1,11 @@
+@startuml
+[*] --> A
+state A {
+  X -> Y
+  ||
+  longname_with_width -> Q
+  ||
+  Z -> W
+  W -> W : self
+}
+@enduml

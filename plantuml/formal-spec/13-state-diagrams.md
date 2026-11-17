@@ -442,3 +442,39 @@ state route the second's link round the first: that link is drawn, dashed
 7,7, 1 wide, with no head, and counts in the extent, and its note draws the
 plain outline with its fold stroked 1. A tab in a note is refused by its
 own name.
+
+## S8: concurrent regions
+
+Measured 2026-11-17 by lane-pumlstate for plan 1355's S8, against master
+`bc6c0bee` and the 1.2026.10 oracle, with `GRAPHVIZ_DOT`. The jar gate on w09
+and w10, with a smetana twin of w09, read EQ 3 of 3 between 1.2026.8 and
+1.2026.10.
+
+**G11. Regions.** A line of two or more `-` or `|` in a composite
+(`CommandConcurrentState`, every pass) closes the region open there, if any,
+and opens a new one (`StateDiagram.concurrentState`: a `CONC` group, named
+from a second counter). What the composite holds before its first separator
+is its own first part. A `}` in a region closes the region and the
+composite (`endGroup`). The composite takes the separator's direction.
+Refused by name, unmeasured: a separator outside a composite, `-` and `|`
+in one composite, nothing before the first separator, an empty region, a
+transition across regions, a note in a region, regions in a composite laid
+out as a cluster, and regions in a page with any cluster (the jar numbers
+more entities for regions than this subset accounts for, so a cluster's
+point name would be unknown).
+
+**T29. Layout** (`GroupMakerState.getImage`, `ConcurrentStates`, read at
+149874a; w09, w10). The composite's own part and each region are laid out
+by a dot run of their own, as an autarkic composite's inside is: no
+separations, ids from 6. The regions, deeper, run first, then the
+composite's own part (w09's capture), then the run that holds the
+composite as one node. The parts are placed with no gap, stacked for `-`
+and side by side for `|`: as wide as the widest and as tall as all
+together, or the other way about. That is the composite's inside, framed as
+S3 frames one.
+
+**T30. Separators.** After each part but the last, a line in the border
+colour, 1.5 wide, dashed 8 on and 10 off, from the parts' origin: across for
+`-`, the parts' width plus 8; down for `|`, their height plus 8. A `|`
+composite's separators end 3 below its frame, and count in the extent there
+(w10: the page 4 taller than the frame alone gives).

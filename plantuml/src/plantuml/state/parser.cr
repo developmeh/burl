@@ -104,10 +104,15 @@ module PlantUML::State
     getter notes : Hash(String, Array(String))
     # A note on a transition (S7, `note on link`), by its transition.
     getter link_notes : Hash(Description::Link, Array(String))
+    # Each composite's concurrent regions in order (S8), and its separator,
+    # `-` (stacked) or `|` (side by side).
+    getter regions : Hash(String, Array(String))
+    getter separators : Hash(String, Char)
 
     def initialize(@diagram, @entities, @links, @fields = {} of String => Array({String, Int32}), @hide_empty = false,
                    @composites = Set(String).new, @uids = {} of String => Int32,
-                   @notes = {} of String => Array(String), @link_notes = {} of Description::Link => Array(String))
+                   @notes = {} of String => Array(String), @link_notes = {} of Description::Link => Array(String),
+                   @regions = {} of String => Array(String), @separators = {} of String => Char)
     end
 
     # The link that ties a note to its state, by the note's alias.
@@ -187,6 +192,9 @@ module PlantUML::State
       @notes = {} of String => Array(String)
       @notes_on = [] of NoteOn
       @link_notes = {} of Int32 => Array(String)
+      @regions = {} of String => Array(String)
+      @separators = {} of String => Char
+      @conc = 0
     end
 
     def graph : Graph
@@ -212,7 +220,7 @@ module PlantUML::State
         links << Description::Link.new(from, to, "", o.line_number, dashes, nil, true, false, false, [NOTE_TAG])
       end
       on_links = @link_notes.to_h { |i, body| {@links[i], body} }
-      Graph.new(d, ents, links, @fields, @hide_empty, @composites, ids, @notes, on_links)
+      Graph.new(d, ents, links, @fields, @hide_empty, @composites, ids, @notes, on_links, @regions, @separators)
     end
 
     # The first pass numbers what it declares, in order; the second numbers
@@ -238,6 +246,10 @@ module PlantUML::State
     NOTE_END   = /\Aend#{WS}?note\z/i
 
     private def note(text, raw, number, lines, index) : Int32
+      if (r = @open.last?) && region?(r)
+        gap(number, raw, "a note in a concurrent region")
+        return index
+      end
       on = NOTE_ON.match(text)
       float = on ? nil : NOTE_FLOAT.match(text)
       block_as = on || float ? nil : NOTE_AS.match(text)
@@ -357,6 +369,7 @@ module PlantUML::State
       unless @declared.empty? && @links.empty?
         @elements.reject! { |e| e.is_a?(Unsupported) && e.construct == "empty diagram" && e.detail.try(&.starts_with?("a diagram with no participants")) }
       end
+      @open.pop if (r = @open.last?) && region?(r)
       if name = @open.last?
         e = @declared.find! { |x| x.alias == name }
         gap(e.line_number, "", "a composite state #{name} that is never closed")
@@ -398,8 +411,8 @@ module PlantUML::State
         end
       when HIDE_EMPTY.matches?(text)
         @hide_empty = true
-      when text == "--" || text == "||"
-        gap(number, raw, "concurrent regions (#{text})")
+      when text =~ /\A(?:-{2,}|\|{2,})\z/
+        region(text[0], raw, number)
       when text =~ /\A(?:hide|show)#{WS}/i
         # Named whole: `hide empty description` (S2) and `hide stereotype`
         # (S11) are different slices.
@@ -469,7 +482,36 @@ module PlantUML::State
     end
 
     private def close(raw, number)
+      # A `}` in a region closes the region and its composite (`endGroup`).
+      @open.pop if (r = @open.last?) && region?(r)
       @open.pop? || gap(number, raw, "a } with no composite state open")
+    end
+
+    private def region?(name : String) : Bool
+      @regions.values.any?(&.includes?(name))
+    end
+
+    # `--` or `||` in a composite (S8; w09, w10): what was written in the
+    # composite so far is its first part, and each separator opens a new
+    # region, closing the open one (`StateDiagram.concurrentState`, read at
+    # 149874a: a `CONC` group per separator). Refused by name, unmeasured:
+    # a separator outside a composite, `--` and `||` in one composite, and
+    # a composite with nothing before its first separator.
+    private def region(sep : Char, raw, number)
+      @open.pop if (r = @open.last?) && region?(r)
+      c = @open.last? || return gap(number, raw, "a concurrent region (#{sep}#{sep}) outside a composite state")
+      if (was = @separators[c]?) && was != sep
+        return gap(number, raw, "concurrent regions written with both -- and ||")
+      end
+      unless @regions.has_key?(c) || @declared.any?(&.parent.==(c)) || @link_parents.includes?(c)
+        return gap(number, raw, "a concurrent region with nothing before the first separator")
+      end
+      @separators[c] = sep
+      name = "|CONC#{@conc += 1}"
+      (@regions[c] ||= [] of String) << name
+      @declared << Entity.new(name, "", Kind::State, number, c)
+      @composites << name
+      @open << name
     end
 
     # Declares the state `m` names and returns its name, or nil when it is

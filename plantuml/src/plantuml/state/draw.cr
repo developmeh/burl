@@ -230,11 +230,20 @@ module PlantUML::State
     private def self.laid_out(g : Graph, m : Render::TextMeasure, dot : String, texts : Array(String)? = nil) : Laid
       raise Render::Refused.new("a state diagram with no state") if g.entities.empty?
       tree = Tree.new(g)
+      check_regions(g, tree)
       tree.runs.each do |c|
         raise Render::Refused.new("a description on a composite state laid out in its own run") if g.fields[c]?
       end
       inner = {} of String => Laid
-      tree.runs.each { |c| inner[c] = run(g, tree, c, m, dot, inner, texts) }
+      tree.runs.each do |c|
+        inner[c] = run(g, tree, c, m, dot, inner, texts)
+        # A composite with regions is its own part, then each region; the
+        # regions, deeper, ran first (w09's capture: CapsLock's run, then
+        # ScrollLock's, then the composite's own NumLock part).
+        if rs = g.regions[c]?
+          inner[c] = concurrent([inner[c]] + rs.map { |r| inner[r] }, g.separators[c])
+        end
+      end
       run(g, tree, nil, m, dot, inner, texts)
     end
 
@@ -279,7 +288,8 @@ module PlantUML::State
       clusters : Array(Description::Dot::Cluster), edges : Array(Description::Dot::Edge)
 
     private def self.plan_run(g : Graph, tree : Tree, container : String?, m : Render::TextMeasure, inner : Hash(String, Laid)) : RunPlan
-      mine = g.entities.select { |e| tree.run_of(e.alias) == container }
+      regions = g.regions.values.flatten.to_set
+      mine = g.entities.select { |e| tree.run_of(e.alias) == container && !regions.includes?(e.alias) }
       groups = mine.select { |e| tree.clusters.includes?(e.alias) }
       ids = {} of String => Int32
       next_id = Description::Dot::FIRST_NODE
@@ -359,7 +369,7 @@ module PlantUML::State
       pointers = note_pointers(pl, paths, at)
       label_at = pl.edges.map { |e| e.label_w ? flip.call(placed.labels[e.id]) : {0.0, 0.0} }
       measure = -> do
-        bs = extent(pl.ents, pl.images, at, paths, at_start, pl.links, pl.labels, label_at, m, pointers)
+        bs = extent(pl.ents, pl.images, at, paths, at_start, pl.links, pl.labels, label_at, m, pointers, g.separators)
         frames.each_with_index do |(x0, y0, x1, y1), k|
           bs << {x0 - 1, y0 - 1, x1 - 1, y1 - 1}
           name_line = y0 + pl.headers[k].name_h + MARGIN
@@ -517,7 +527,7 @@ module PlantUML::State
     # wider each way, and a label's text to 1 past its end.
     private def self.extent(ents : Array(Entity), images : Array(Image), at : Array(Point), paths : Array(Array(Point)),
                             at_start : Array(Bool), links : Array(Description::Link), labels : Array(Label?), label_at : Array(Point),
-                            m : Render::TextMeasure, pointers : Hash(String, Pointer)) : Array({Float64, Float64, Float64, Float64})
+                            m : Render::TextMeasure, pointers : Hash(String, Pointer), seps : Hash(String, Char)) : Array({Float64, Float64, Float64, Float64})
       boxes = [] of {Float64, Float64, Float64, Float64}
       ents.each_with_index do |e, i|
         x, y = at[i]
@@ -531,6 +541,9 @@ module PlantUML::State
         # The line under a state's name counts by its ends, the far one at
         # x + w, 1 past the rect's (log_basic, state_01, c0878: each page 1
         # wider than the rect alone gives).
+        # A `||` composite's separators run 8 past its parts' height, 3
+        # below its frame (S8; w10: the page 4 taller than the frame gives).
+        boxes << {x, y, x, y + img.h - MARGIN + SEPARATOR_OVER} if seps[e.alias]? == '|' && img.composite
         if e.kind.state? && !img.empty
           ly = y + MARGIN + m.ascent(NAME_SIZE) + m.descent(NAME_SIZE) + MARGIN
           boxes << {x, ly, x + img.w, ly}
