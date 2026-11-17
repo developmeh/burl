@@ -49,7 +49,9 @@ resolve_aws() {
     [ -x "$AWS_LINK/bin/aws" ] || nix build --out-link "$AWS_LINK" nixpkgs#awscli2 2>/dev/null
     [ -x "$AWS_LINK/bin/aws" ] && AWS_BIN="$AWS_LINK/bin/aws"
 }
-resolve_aws
+# Not for the spec, which sources this for its functions and sets AWS_BIN
+# itself: the lookup could fetch awscli2 (burl-support, on S4d-1).
+[ -n "${FLEET_WATCH_FUNCTIONS_ONLY:-}" ] || resolve_aws
 
 # box-stream, the same way: an out-link, so a GC root, built from burl's
 # packages.burl-box-stream when it is missing. Never run from the
@@ -122,7 +124,13 @@ poll_box() {
         err="$(tail -1 "${AWS_LINK}.err" 2>/dev/null | cut -c1-60)"
         BOX_STATE=unknown; BOX_LINE="$(red 'aws error') $(dim "${err:-?}")"; return
     fi
-    row="$(printf '%s\n' "$row" | head -1)"
+    # The box worth showing, when AWS holds more than one burl-buildbox:
+    # running first, then pending, stopping and stopped. Taking the first
+    # row AWS lists showed a stopped orphan beside the running box on
+    # 2026-11-17, and box-stream was never started for the running one
+    # (plan 281 ORPHANBOX; plan 1352 S4d). box.sh names the orphan itself.
+    row="$(printf '%s\n' "$row" | awk -F'\t' 'BEGIN { r["running"] = 1; r["pending"] = 2; r["stopping"] = 3; r["stopped"] = 4 }
+        NF { print (($1 in r) ? r[$1] : 9) "\t" $0 }' | sort -s -t "$(printf '\t')" -k1,1n | head -1 | cut -f2-)"
     if [ -z "$row" ]; then BOX_STATE=none; BOX_LINE="$(dim 'not created')"; return; fi
     read -r state type ip launch <<<"$row"
     BOX_STATE=$state
@@ -442,6 +450,10 @@ frame() {
         END { for (i = NR + 1; i <= nr; i++) printf "%*s%s\n", half, "", clip(rr[i], rw) }
     ' <<<"$l"
 }
+
+# Its functions alone, for nix/fleetwatch/buildbox-watch-spec.sh: nothing below
+# runs, no aws call and no reader started.
+[ -z "${FLEET_WATCH_FUNCTIONS_ONLY:-}" ] || return 0
 
 # One column's width: half the pane when it's wide enough for two.
 pane_w="$(tput cols 2>/dev/null || echo 80)"

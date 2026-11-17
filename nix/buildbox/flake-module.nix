@@ -98,6 +98,24 @@
           cp log $out
         '';
 
+        # The fleet pane's build-box line (nix/fleetwatch/claude-buildbox-
+        # watch.sh, poll_box and stream_ctl; plan 1352 S4d-1): with a stopped
+        # orphan listed before the running box, the running one is shown and
+        # its box-stream started; one box reads as before. aws and box-stream
+        # are stubs, so nothing reaches AWS (buildbox-watch-spec.sh). Then
+        # the old `head -1` as a mutant, red at that case. The script is
+        # Linux-only and outside the portable skill, as it runs only beside
+        # this box's pane.
+        burl-fleetwatch = pkgs.runCommand "burl-fleetwatch"
+          { nativeBuildInputs = [ pkgs.gawk pkgs.diffutils ]; } ''
+          export HOME=$TMPDIR
+          bash ${../fleetwatch/buildbox-watch-spec.sh} ${../fleetwatch/claude-buildbox-watch.sh} --mutants | tee log
+          [ "''${PIPESTATUS[0]}" = 0 ] || exit 1
+          grep -q '^buildbox-watch-spec: every case holds' log || { echo "the cases did not run"; exit 1; }
+          grep -q '^ok: mutant headone: red' log || { echo "the mutant did not go red"; exit 1; }
+          cp log $out
+        '';
+
         # The desktop builder's gate, ask, idle and stat modes (plan 281,
         # DESKBOX; nix/deskbox/deskbox.sh), run here with loginctl,
         # systemd-inhibit, nix-daemon and the suspend all stubbed
