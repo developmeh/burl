@@ -1754,7 +1754,11 @@ Feature: Layout of a sequence diagram
     And the else line at element 4 is above message 3's arrow
     And the else line at element 4 is inside the frame of the group at element 2
 
-  # T41: under 1.2026.8 C moves to 9 right of the frame; 1.2026.3 lets the frame cover C
+  # T41: C's lifeline lands 9 right of the frame; 1.2026.3 lets the frame
+  # cover C. Re-recorded from 1.2026.10, plan 1354 M2 (2026-11-17): the
+  # push is on the lifeline (upstream be731fa9), so C's head (123.272)
+  # now starts inside the frame, which ends at 125.696, and its lifeline
+  # is at 134.696.
   @renderer
   Scenario: The column after a group is pushed clear of the frame
     Given the diagram:
@@ -1770,13 +1774,13 @@ Feature: Layout of a sequence diagram
       @enduml
       """
     When it is laid out
-    Then the frame of the group at element 5 is left of the head of "C"
+    Then the lifeline of "C" is 9 pixels right of the right edge of the frame of the group at element 5
 
   # 08 §8.12, a group frame before a box column (plan 318,
-  # lane-puml-boxclear, 2026-10-15, burl-3a's source): the push is on C's
-  # posA, so X's title margin (0.588) moves C's head 9.588 past the frame,
-  # not 9: head 91.989 against the frame's 13 to 82.401, canvas 136.
-  # 1.2026.3 does not clear (canvas 131); the shard drew 135 until this.
+  # lane-puml-boxclear, burl-3a's source). Re-recorded from 1.2026.10,
+  # plan 1354 M2 (2026-11-17): C's head is 74.293 right of the frame,
+  # canvas 131, and C's lifeline still sits X's title margin (0.588)
+  # right of where it is with no box (98.717 against 98.129).
   @oracle
   Scenario: The oracle clears a box column after a group by its title's margin
     Given the diagram:
@@ -1793,12 +1797,12 @@ Feature: Layout of a sequence diagram
       @enduml
       """
     When it is run through the oracle as svg
-    Then the head of "C" is 78.989 pixels right of the frame of the group at element 2
-    And the diagram is 136 by 250 pixels
+    Then the head of "C" is 74.293 pixels right of the frame of the group at element 2
+    And the diagram is 131 by 250 pixels
 
-  # The same under a title wider than C's head: its margin is 58.939, and
-  # the head lands at 150.34 (canvas 253). The shard drew no clearance
-  # at all here (canvas 248) until 2026-10-15.
+  # The same under a title wider than C's head. Re-recorded from
+  # 1.2026.10, plan 1354 M2 (2026-11-17): C's head is 132.644 right of
+  # the frame, canvas 248.
   @oracle
   Scenario: The oracle clears a box column after a group under a long box title
     Given the diagram:
@@ -1815,8 +1819,8 @@ Feature: Layout of a sequence diagram
       @enduml
       """
     When it is run through the oracle as svg
-    Then the head of "C" is 137.34 pixels right of the frame of the group at element 2
-    And the diagram is 253 by 250 pixels
+    Then the head of "C" is 132.644 pixels right of the frame of the group at element 2
+    And the diagram is 248 by 250 pixels
 
   # T42: the frame is drawn and closed at the end of the diagram
   @renderer
@@ -2693,7 +2697,13 @@ Feature: Layout of a sequence diagram
     When it is run through the oracle as svg
     Then the right edge of the frame of the group at element 5 is 26 pixels right of the lifeline of "B"
 
-  # T135 (1.2026.8): a bar opened in a group pushes the next column 25 past the bar's edge, not the lifeline (C's head 30 right of B)
+  # T135: a bar opened in a group pushes the next column's lifeline 25
+  # past the bar's edge. Re-recorded from 1.2026.10, plan 1354 M2
+  # (2026-11-17). The push now lands on C's lifeline (upstream
+  # be731fa9), so one bar asks only B + 30, which the heads' own spacing
+  # (32.974) already exceeds, and 1.2026.8's diagram witnessed nothing.
+  # Two stacked bars reach B + 10, so C's lifeline is 35 right of B's,
+  # against 32.974 with no bars.
   @renderer
   Scenario: A bar opened in a group pushes the next column by its depth
     Given the diagram:
@@ -2704,12 +2714,12 @@ Feature: Layout of a sequence diagram
       participant C
       group g
       A -> B ++ : y
+      A -> B ++ : y2
       end
-      B -> C : z
       @enduml
       """
     When it is laid out
-    Then the head of "C" is 30 pixels right of the lifeline of "B"
+    Then the lifeline of "C" is 35 pixels right of the lifeline of "B"
 
   # T136 (1.2026.8): a self-message in a group frames to C + 5 maxDepth, the bar opened after the group counted (posC2)
   @renderer
@@ -3110,7 +3120,14 @@ Feature: Layout of a sequence diagram
     When it is run through the oracle as svg
     Then the left edge of the note at element 7 is 15 pixels right of the lifeline of "B"
 
-  # T141 (1.2026.8): a bar the nested groups open on a message's left end does not push the next column; C 55.502 right of B, not 61.424
+  # T141: a bar the nested groups open on a message's left end does not
+  # push the next column. Re-recorded from 1.2026.10, plan 1354 M2
+  # (2026-11-17). The bar is on A, and C's lifeline is 95.244 right of
+  # A's with the bar and without it; only B moves. It is measured from A,
+  # whose lifeline is a whole 53, because a distance between two
+  # lifelines the oracle rounds can miss by up to twice the step's
+  # 0.0005 (C - B reads 44.079 off the oracle and 44.0785 off the
+  # shard). 1.2026.8 drew C 55.502 right of B.
   @renderer
   Scenario: A bar on a message's left end in nested groups does not push the next column
     Given the diagram:
@@ -3127,7 +3144,7 @@ Feature: Layout of a sequence diagram
       @enduml
       """
     When it is laid out
-    Then the lifeline of "C" is 55.502 pixels right of the lifeline of "B"
+    Then the lifeline of "C" is 95.244 pixels right of the lifeline of "A"
 
   # T126 (1.2026.8): a self-message at a bar opened before the group is framed where its loop is drawn, 5 further right
   @renderer

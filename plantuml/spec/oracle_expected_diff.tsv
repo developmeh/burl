@@ -19,38 +19,6 @@ render/oracle/ltable-pc08.svg	render_label_table_spec.cr	c4-property-table	Expec
 render/oracle/ltable-pc09.svg	render_label_table_spec.cr	c4-property-table	Expected: "the canvas's height: 241px against 277px" to be nil
 render/oracle/ltable-pc10.svg	render_label_table_spec.cr	c4-property-table	Expected: "the canvas's width: 158px against 165px" to be nil
 render/oracle/ltable-pc11.svg	render_label_table_spec.cr	c4-property-table	Expected: "the canvas's height: 174px against 210px" to be nil
-08-layout.feature:1781	oracle_features.cr	group-margin	expected 78.989, got 74.293
-08-layout.feature:1803	oracle_features.cr	group-margin	expected 137.34, got 132.644
-F1 "group g\nA -> B : m\nend\nbox X\nparticipant C\nend box\nC -> A : c"	oracle_features.cr	group-margin	the head row: the oracle draws text "X" x,y 94.705,24.897,8.0243
-F1 "group g\nA -> B : m\nend\nbox \"a long box title text\"\nparticipant C\nend box\nC -> A : c"	oracle_features.cr	group-margin	the head row: the oracle draws text "a long box title text" x,y 94.705,24.897,124.725
-F1 "participant A\nparticipant B\nparticipant C\nC <- C : a reverse loop label\ngroup g\nA -> B : m\nend"	oracle_features.cr	group-margin	the head row: the oracle draws rect  x,y,width,height,rx,ry 187.136,10.0,22.848,33.068,2.5,2.5
-render/oracle/c4-decl-base.svg	render_c4_small_spec.cr	group-margin	Expected: "the canvas's width: 231px against 252px" to be nil
-render/oracle/group-after-left-note-control.svg	render_spec.cr	group-margin	Expected: "the canvas's width: 187px against 268px" to be nil
-render/oracle/group-after-reverse-loop-boxed.svg	render_spec.cr	group-margin	Expected: "the canvas's width: 253px against 257px" to be nil
-render/oracle/group-after-reverse-loop.svg	render_spec.cr	group-margin	Expected: "the canvas's width: 220px against 247px" to be nil
-render/oracle/group-box-clears-long-title.svg	render_spec.cr	group-margin	Expected: "the canvas's width: 248px against 253px" to be nil
-render/oracle/group-box-clears-nested.svg	render_spec.cr	group-margin	Expected: "the canvas's width: 168px against 180px" to be nil
-render/oracle/group-box-clears-title.svg	render_spec.cr	group-margin	Expected: "the canvas's width: 131px against 136px" to be nil
-render/oracle/group-box-clears-wide-group.svg	render_spec.cr	group-margin	Expected: "the canvas's width: 319px against 331px" to be nil
-render/oracle/group-box-two-heads-control.svg	render_spec.cr	group-margin	Expected: "the canvas's width: 164px against 169px" to be nil
-render/oracle/group-box-wide-head-control.svg	render_spec.cr	group-margin	Expected: "the canvas's width: 207px against 212px" to be nil
-render/oracle/group-create-ff-g1-2-ltr-star.svg	render_groups_spec.cr	group-margin	Expected: ["viewBox=\"0 0 160 188\"",
-render/oracle/group-create-ff-g2-0-ltr-star.svg	render_groups_spec.cr	group-margin	Expected: ["viewBox=\"0 0 189 236\"",
-render/oracle/group-create-ff-g2-2-ltr-line.svg	render_groups_spec.cr	group-margin	Expected: ["viewBox=\"0 0 204 236\"",
-render/oracle/group-create-ff-g3-3-ltr-star.svg	render_groups_spec.cr	group-margin	Expected: ["viewBox=\"0 0 253 284\"",
-render/oracle/group-create-ff-ppbars-2-ltr-star.svg	render_groups_spec.cr	group-margin	Expected: ["viewBox=\"0 0 160 252\"",
-render/oracle/group-no-box-control.svg	render_spec.cr	group-margin	Expected: "the canvas's width: 120px against 125px" to be nil
-render/oracle/group-note-ff-grp2-pp-l.svg	render_groups_spec.cr	group-margin	Expected: "the canvas's width: 183px against 192px" to be nil
-render/oracle/group-note-ml.svg	render_groups_spec.cr	group-margin	Expected: "the canvas's width: 178px against 182px" to be nil
-render/oracle/group-note-pl.svg	render_groups_spec.cr	group-margin	Expected: "the canvas's width: 183px against 192px" to be nil
-render/oracle/group-note-pl2.svg	render_groups_spec.cr	group-margin	Expected: "the canvas's width: 224px against 236px" to be nil
-render/oracle/group-note-pll.svg	render_groups_spec.cr	group-margin	Expected: "the canvas's width: 183px against 187px" to be nil
-render/oracle/group-note-plm.svg	render_groups_spec.cr	group-margin	Expected: "the canvas's width: 267px against 275px" to be nil
-render/oracle/group-note-plw.svg	render_groups_spec.cr	group-margin	Expected: "the canvas's width: 316px against 325px" to be nil
-render/oracle/group-note-po.svg	render_groups_spec.cr	group-margin	Expected: "the canvas's width: 156px against 167px" to be nil
-render/oracle/group-note-pr.svg	render_groups_spec.cr	group-margin	Expected: "the canvas's width: 180px against 192px" to be nil
-render/oracle/sprite-decl-c4.svg	render_c4_small_spec.cr	group-margin	Expected: "the canvas's width: 231px against 252px" to be nil
-render/oracle/style-c4.svg	render_c4_small_spec.cr	group-margin	Expected: "the canvas's width: 231px against 252px" to be nil
 description/c4-reltag-two.svg	description_spec.cr	later-stereotype-wins	Expected: ["rect f=#438dd5 s=#3c7fc0 sw=0.5 da= w= i=",
 description/c4-tag-corpus-readme-18.svg	description_spec.cr	later-stereotype-wins	Expected: ["rect f=#438dd5 s=#d73027 sw=0.5 da= w= i=",
 description/c4-tag-two-ab.svg	description_spec.cr	later-stereotype-wins	Expected: ["rect f=#0000ff s=#3c7fc0 sw=0.5 da= w= i=",

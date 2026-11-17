@@ -309,97 +309,43 @@ module PlantUML::Render
       cols.uniq.sort!
     end
 
-    # T41 under 1.2026.8 (ruling I), as 1.2026.8's `GroupingTile` writes
-    # it (`ensureFollowingParticipantClearsFrame`,
-    # `ensurePrecedingParticipantClearsFrame`, read at the v1.2026.8 tag):
-    # separate constraints, not the drawn frame.
+    # A group keeps its neighbours clear of its frame with separate
+    # constraints, not with the drawn frame (`GroupingTile`'s
+    # `ensureFollowingParticipantClearsFrame` and
+    # `ensurePrecedingParticipantClearsFrame`, @ a00eddaf, 1.2026.10).
+    # Both sides measure to a neighbour's lifeline, never to its head's
+    # edge, so no `marginBefore` that a box title or a note gave the next
+    # column enters the push (upstream be731fa9).
     #
-    # - **Right.** The column after the rightmost touched one starts 25
+    # - **Right.** The lifeline after the rightmost touched one sits 25
     #   right of that lifeline, 25 right of every note, ref and divider
     #   in the group, and 9 right of the header measured from the leftmost
     #   touched lifeline, less the overhang of a note anchored on it (a
     #   `note left of` its width, a `note over` one column half of it).
     #   Messages count only through the lifeline; else labels not at all
-    #   (g11). A nested group repeats all of this 25 further out.
+    #   (fixture g11). A nested group repeats all of this 25 further out.
     # - **Left.** Every note and ref in the group starts 25 right of the
     #   lifeline before the leftmost touched one; a nested group's 25
     #   further. A divider does not count on this side.
     #
-    # Measured: g4 and g10 (2026-10-05), and burl-ff's G1a-G1e
-    # (2026-10-05), 59 + 13 probes clean against the 1.2026.8 jar. Two
-    # earlier forms are wrong: offsets from the touched columns' centres
-    # (messages only), and "9 right of the frame as drawn", which misses
-    # that the header is measured from a lifeline, not the frame, and
-    # that a note's box pushes the group's own columns (G1e).
+    # Measured 2026-11-17 against 1.2026.10, over the 497 pop25013 sources
+    # with a group that 1.2026.8 and 1.2026.10 draw differently: 493 of
+    # their 519 pages draw EQ, and each of the other 26 also carries
+    # another of plan 1354's causes (MinClassWidth, NBSP, `&` notes, the
+    # padding warning). The left side has not changed since 1.2026.8
+    # (fixtures g4 and g10, burl-ff's G1a-G1e, 2026-10-05).
     def constrain(ctx : Context, x : XSolver) : Nil
       cols = touched(ctx)
       return if cols.empty?
       lo, hi = cols.first, cols.last
       if hi + 1 < ctx.columns.size
-        baked = margin_before(ctx, hi + 1)
-        x.at_least(hi + 1, XSolver::Anchor::Left, hi, XSolver::Anchor::Centre, CLEARANCE + baked)
-        clear_right(ctx, x, hi + 1, CLEARANCE + baked)
+        x.at_least(hi + 1, XSolver::Anchor::Centre, hi, XSolver::Anchor::Centre, CLEARANCE)
+        clear_right(ctx, x, hi + 1, CLEARANCE)
       end
       if lo > 0
         x.at_least(lo, XSolver::Anchor::Centre, lo - 1, XSolver::Anchor::Centre, CLEARANCE)
         clear_left(ctx, x, lo - 1, CLEARANCE)
       end
-    end
-
-    # Every push on the next column is on its `posA`, its head's left less
-    # its `marginBefore`, and 1.2026.8 bakes that margin in when the
-    # constraint is made (`LivingSpace.getPosA`, v1.2026.8). A note grows
-    # it by how far it reaches left of its column's head
-    # (`NoteTile.ensureOwnBoxClearsNote`), when its own constraints are
-    # added: tiles in order, a group's children before the group's
-    # clearance. So a note on the next column counts when it comes before
-    # this group's last tile, and not after (burl-ff's G1h, 2026-10-05:
-    # `rnote over C : rect` before a nested `loop` pushes C 9.393 further
-    # than the same note after it; the note reaches 20.817 - 11.424 left
-    # of C's head).
-    #
-    # A box title wider than its heads grows its first column's margin
-    # before any tile registers (`BoxFrame.prepare`), so that margin is
-    # always baked in. Measured 2026-10-15 on 1.2026.8 (plan 318,
-    # lane-puml-boxclear; burl-3a's source): with `group g` / `A -> B : m`
-    # / `end` then `box X` / `participant C` / `end box`, C's posA is 9
-    # past the frame (91.401) and its head 0.588 further, which is X's
-    # title margin, (8.024 + 6 + 10 - 22.848) / 2. Under a title 124.725
-    # wide the head is 58.939 past posA (150.34), and the box still clears
-    # the frame by 5. Before this, the push read the head and missed the
-    # margin: 0.588 short under `X`, no clearance at all under the long one.
-    private def margin_before(ctx : Context, col : Int32) : Float64
-      last = 0
-      each_tile { |t| last = {last, t.index}.max }
-      overflows = [BoxFrame.title_margin_before(ctx, col)]
-      ctx.top_tiles.each do |top|
-        top.each_tile do |t|
-          next unless t.index <= last
-          case t
-          when NoteTile
-            t.left_overflow(ctx, ctx.columns[col]).try { |o| overflows << o }
-          when SelfMessageTile
-            # A reverse self-message grows its column's marginBefore by how
-            # far its loop reaches left of the head, for every column, box
-            # or not (`CommunicationTileSelf.ensureOwnBoxClearsLoop`,
-            # `CommunicationTileSelf.java:209-222`, called unconditionally at
-            # :176), so one registered before this group's push is baked in.
-            # Measured 2026-10-15 on 1.2026.8: `C <- C : a reverse loop
-            # label` before `group g` / `A -> B : m` / `end` puts C at
-            # 224.806, where the shard drew 198.56 (220.11 boxed). After the
-            # group it moves nothing (198.56, 220.11). With no group nothing
-            # reads the margin, and the shard already agrees (187.901).
-            next unless t.leftward? && ctx.column(t.message.from).index == col
-            begin
-              lo, _ = t.extent(ctx).not_nil!
-              overflows << ctx.columns[col].left - lo
-            rescue Refused | Unmeasurable
-              # As in `BoxFrame.clear`: the solve refuses it at its own line.
-            end
-          end
-        end
-      end
-      overflows.max? || 0.0
     end
 
     protected def clear_right(ctx : Context, x : XSolver, nxt : Int32, margin : Float64) : Nil
@@ -409,7 +355,7 @@ module PlantUML::Render
         when GroupTile
           c.clear_right(ctx, x, nxt, margin + CLEARANCE)
         when NoteTile, RefTile, DividerTile
-          x.at_least_x(nxt, XSolver::Anchor::Left) { c.extent(ctx).not_nil![1] + margin }
+          x.at_least_x(nxt, XSolver::Anchor::Centre) { c.extent(ctx).not_nil![1] + margin }
         when MessageTile
           # A message the group opens a bar on pushes the next column past
           # that bar, at the bars' depth (probes k1, k6, 2026-10-11: `A -> B ++`
@@ -420,7 +366,7 @@ module PlantUML::Render
           # level (burl-ff's act_min607 and act_min735, nb6, nb7: A 41.686
           # past D, not 50).
           if GroupTile.opens_bar?(ctx, c, @index)
-            x.at_least_x(nxt, XSolver::Anchor::Left) { GroupTile.child_span(ctx, c, @index).not_nil![1] + margin }
+            x.at_least_x(nxt, XSolver::Anchor::Centre) { GroupTile.child_span(ctx, c, @index).not_nil![1] + margin }
           end
           # A create is also a life event in 1.2026.8 (`stableMaxX` counts a
           # `LifeEventTile`, at its drawn edge): the next column clears the
@@ -428,18 +374,18 @@ module PlantUML::Render
           # T167; burl-ff's groupcreate pass, g1-g3 and ppbars ltr).
           if stack = GroupTile.create_stack(ctx, c)
             id, _, right = stack
-            x.at_least_x(nxt, XSolver::Anchor::Left) { ctx.column(id).centre + right + margin }
+            x.at_least_x(nxt, XSolver::Anchor::Centre) { ctx.column(id).centre + right + margin }
           end
         when SelfMessageTile
           # `stableMaxX`: a self-message's drawn edge, as for a note (G1).
-          x.at_least_x(nxt, XSolver::Anchor::Left) { GroupTile.child_span(ctx, c).not_nil![1] + margin }
+          x.at_least_x(nxt, XSolver::Anchor::Centre) { GroupTile.child_span(ctx, c).not_nil![1] + margin }
         when LifeEventTile
           # ... and a lifeline command's reach, C + 5 a level
           # (`stableMaxX` lists `LifeEventTile`, `GroupingTile.java:538-553
           # @ 149874a`; 08 T196, probe y7: `activate Bob` at level 2 puts
           # the next column 25 past Bob's lifeline + 10).
           if c.element.is_a?(Lifeline)
-            x.at_least_x(nxt, XSolver::Anchor::Left) { GroupTile.child_span(ctx, c).not_nil![1] + margin }
+            x.at_least_x(nxt, XSolver::Anchor::Centre) { GroupTile.child_span(ctx, c).not_nil![1] + margin }
           end
         when AttachedRow, StackedRow
           # A message with notes is one tile in Java, its last note's
@@ -449,7 +395,7 @@ module PlantUML::Render
           # when it is a left, top or bottom one (A13d; g01, g06: a right
           # then a left note pushes nothing, which master overdid).
           GroupTile.outer_side(c, left: false).try do |n|
-            x.at_least_x(nxt, XSolver::Anchor::Left) { n.extent(ctx).not_nil![1] + margin }
+            x.at_least_x(nxt, XSolver::Anchor::Centre) { n.extent(ctx).not_nil![1] + margin }
           end
           # ... and the bar its message opens pushes as a bare message's does,
           # whatever note it carries: 1.2026.8 counts the activation as its
@@ -457,7 +403,7 @@ module PlantUML::Render
           # `note left` on `A -> B ++` in a group left the next column 5 short).
           c.children.each do |m|
             next unless m.is_a?(MessageTile) && GroupTile.opens_bar?(ctx, m, @index)
-            x.at_least_x(nxt, XSolver::Anchor::Left) { GroupTile.child_span(ctx, m, @index).not_nil![1] + margin }
+            x.at_least_x(nxt, XSolver::Anchor::Centre) { GroupTile.child_span(ctx, m, @index).not_nil![1] + margin }
           end
         end
       end
@@ -465,13 +411,13 @@ module PlantUML::Render
 
     # `ensureClearsTitleOf`: the frame's header edge is `min + width + 16`
     # with `min` the leftmost touched lifeline - 16, so 9 separate it from
-    # the next column at the top level, and 25 more per nesting level.
+    # the next lifeline at the top level, and 25 more per nesting level.
     private def title_right(ctx : Context, x : XSolver, nxt : Int32, margin : Float64) : Nil
       cols = touched(ctx)
       return if cols.empty?
       first = ctx.columns[cols.first]
       overhang = members.compact_map { |c| c.as?(NoteTile).try(&.left_overhang(ctx, first)) }.max? || 0.0
-      x.at_least_x(nxt, XSolver::Anchor::Left) { first.centre + header_width(ctx) + 16 - 2 * MARGIN_X - overhang + margin }
+      x.at_least_x(nxt, XSolver::Anchor::Centre) { first.centre + header_width(ctx) + 16 - 2 * MARGIN_X - overhang + margin }
     end
 
     # A note's or a ref's left edge moves with the column it is drawn
