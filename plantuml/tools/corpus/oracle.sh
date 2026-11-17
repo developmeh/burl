@@ -21,7 +21,9 @@ cd "$(dirname "$0")/../.."
 P=4
 [ "${1:-}" = -P ] && P="$2"
 dir=spec/fixtures/corpus
-oracle="$(nix build --no-link --print-out-paths ..#plantuml-oracle-picture)/bin/plantuml" || { echo "corpus: no oracle" >&2; exit 2; }
+# ORACLE= names the binary instead, which `just box-corpus-oracle`'s
+# derivation does, having no nix to build one with.
+oracle="${ORACLE:-$(nix build --no-link --print-out-paths ..#plantuml-oracle-picture)/bin/plantuml}" || { echo "corpus: no oracle" >&2; exit 2; }
 SLOT=
 [ -x "$HOME/.claude/burl-heavyslot.sh" ] && SLOT="$HOME/.claude/burl-heavyslot.sh"
 # The manifest names no version, so a run under any other build would
@@ -46,5 +48,8 @@ tail -n +2 "$dir/sources.tsv" | cut -f1 | xargs -P "$P" -I{} bash -c '
     read -r v rc < "$work/$id"
     printf '%s\t%s\t%s\n' "$id" "$from" "$v"
   done
-} > "$dir/manifest.tsv" || exit 2
+} > "$work/manifest.tsv" || exit 2
+# Written aside and moved in whole, so a run that stops at a source with
+# no verdict leaves the committed manifest as it was, not cut short.
+mv "$work/manifest.tsv" "$dir/manifest.tsv" || exit 2
 cut -f3 "$dir/manifest.tsv" | tail -n +2 | sort | uniq -c >&2

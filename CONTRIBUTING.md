@@ -184,6 +184,30 @@ it was in use before the run started.
 A change that touches one component usually costs much less than this,
 because only the checks whose inputs changed rebuild.
 
+If your nix sends builds to the burl build box (`just box`, set up by
+[`nix/buildbox`](nix/buildbox)), the heavy hand runs have forms that run
+there. Each builds on the box only, and when there is no box it refuses
+with the command that runs it on your machine instead:
+
+    just box-goldens [NAME...]   # re-record goldens (destructive); copy back the frames that changed
+    just box-mutant [--control] CHECK... -- SITE   # one mutant, or `-- --patch FILE`; KILLED, with the red examples, or SURVIVED
+    just box-judge SRC OLD NEW [LIST]              # svg-judge's page verdicts, OLD shard against NEW
+    just box-txt-diff CONSTRUCT [SEED] [COUNT]     # the shard's text art against the oracle's
+    just box-corpus-oracle                         # re-record the corpus manifest's oracle verdicts
+    just box-pixel-diff A_DIR B_DIR [FUZZ]         # pixel counts for every same-named PNG pair
+
+`just box-mutant` never touches your worktree: it applies the mutant to a
+temporary copy of your tracked changes, and with `--control` it also
+builds the unmutated check, so a kill is shown to be the mutant's.
+`SITE` is `path:line:OPERATOR:token`, as
+[`mutation/README.md`](mutation/README.md) describes.
+
+The goldens compare exactly only on a machine whose renderer
+`ui/spec/render/golden.renderer` lists. That file holds one block per
+renderer shown to draw every golden byte for byte, today a laptop and the
+build box, and a recording adds its own. Any other machine compares at a
+1% tolerance and says so in its `GATE` line.
+
 `crystal spec` runs outside nix, in milliseconds, for the shards with no
 C dependencies (`todotxt/`, `plantuml/`, `raylib-widgets/`,
 `raylib-compose/`). `backend/` and `ui/` need `just spec`, which runs them

@@ -22,13 +22,14 @@
 # rewrites the log: `norules`, the seed, script and fixture refusals,
 # `untitledseed` and `x.diff` are the cases that see a log left behind.
 #
-# parallel.sh gets three cases at the end: a green run on four workers
+# parallel.sh gets three cases near the end: a green run on four workers
 # whose region sweep runs once over every manifest, a failure in the last
-# worker's share, and a worker killed mid-run.
+# worker's share, and a worker killed mid-run. The renderer gate's cases
+# come last: which renderers a golden.renderer lists, read and written.
 #
 # What this does NOT cover, said here so nobody reads it as covered:
 # the wrapper refusals in ui/flake-module.nix (`update-render-golden`
-# with `burl_ui=` set, and on darwin), the renderer gate, the region
+# with `burl_ui=` set, and on darwin), the region
 # sweep's own logic, and the Xvfbs parallel.sh is handed, all of which
 # live outside these scripts or need a real render.
 #
@@ -108,6 +109,12 @@ case "$name" in
   # worker running it. The launch is `( cd && exec env -i ... )`, so this
   # process's parent is that worker's harness.sh.
   p[0-9]) draw drawn ;;
+  # The renderer gate's cases: a client that names its GL, as burl-ui's
+  # raylib banner does, so a fingerprint can be read and recorded.
+  gate*)
+    echo "INFO: > Version: stub GL 1.0"
+    echo "INFO: > Renderer: stub rasteriser"
+    draw drawn ;;
   pdie) kill -KILL "$PPID"; exit 9 ;;
   # Drawn at a size the scenario did not ask for (plan 281, SIZEGUARD):
   # in both readings, as a clamped window is, then in the manifest alone
@@ -178,7 +185,7 @@ printf '#!%s\nexit 0\n' "$BASH" >"$work/region-drawn-check.sh"
 chmod +x "$work/render-rules" "$work/region-drawn-check.sh"
 : >"$work/regions.cr"
 
-for name in ok dropped noshot nonzero blank nomanifest wrongsize wrongmanifest wrongshot nowindow goldensize stale shaderlog bigseed bigseed-under mbseed mbseed-under untitledseed misaimed rulesred pixelmoved pixelplain fixdir fixflat fixnodir fixnofile fixdots fixbracket fixstar fixslash fixdirstar p1 p2 p3 p4 p5 p6 p7 pdie; do
+for name in ok dropped noshot nonzero blank nomanifest wrongsize wrongmanifest wrongshot nowindow goldensize stale shaderlog bigseed bigseed-under mbseed mbseed-under untitledseed misaimed rulesred pixelmoved pixelplain fixdir fixflat fixnodir fixnofile fixdots fixbracket fixstar fixslash fixdirstar p1 p2 p3 p4 p5 p6 p7 pdie gate-record gate-exact gate-foreign gate-list gate-list-first gate-none2 gate-keep gate-dedup gate-crlf gate-spaces gate-twice gate-fused; do
   : >"$work/expect/$name.rules"
   cp "$fix/drawn.png" "$work/golden/$name.png"
 done
@@ -475,6 +482,99 @@ HARNESS="$harness" RENDER_DISPLAYS=":a" UPDATE_GOLDEN=1 RENDERER_FILE="$work/gol
 parallel_case parallel-record 1 $? "FAIL: this recording's renderer could not be read"
 if [ ! -f "$work/golden-record/p1.png" ]; then
   echo "FAIL case parallel-record: no golden was written, so this was not a recording"; failures=$((failures + 1))
+fi
+
+# A run of a subset (REGION_SWEEP=partial, plan 281 BOXOFFLOAD) runs the
+# region sweep's presence half alone, says so, and is failed by it; any
+# other value is refused before anything is drawn.
+printf '#!%s\nexit 1\n' "$BASH" >"$work/region-red.sh"
+run_region() { # case, REGION_SWEEP, region check
+  printf 'ok\t-\t4\t40x20\n' >"$work/scenarios-$1.tsv"
+  : >"$work/region-calls"
+  REGION_SWEEP="$2" \
+    BURL_UI="$work/burl-ui" SCENARIOS="$work/scenarios-$1.tsv" \
+    GOLDEN_DIR="$work/golden" OUT_DIR="$work/out-$1" EXPECT_DIR="$work/expect" \
+    SEED_DIR="$work/seed" EXTERNAL_DIR="$work/external" RENDER_RULES="$work/render-rules" \
+    REGION_DRAWN_CHECK="$3" REGIONS_CR="$work/regions.cr" \
+    DIFF_PIXELS="$diff_pixels" TEMPDIR_CHECK="$tempdir_check" FIXTURE_DIR="$work/fixdir" \
+    timeout 60 bash "$harness" >"$work/$1.log" 2>&1
+}
+run_region region-partial partial "$work/region-count.sh"
+parallel_case region-partial 0 $? "REGION sweep: the presence half only, over 1 manifest(s)" "1 --partial"
+if [ "$(cat "$work/region-calls")" != "1 --partial" ]; then
+  echo "FAIL case region-partial: the region check ran as [$(tr '\n' '|' <"$work/region-calls")], wanted once, --partial"
+  failures=$((failures + 1))
+fi
+run_region region-partial-red partial "$work/region-red.sh"
+parallel_case region-partial-red 1 $? "FAIL: the region sweep's presence half over 1 manifest(s) found drift"
+run_region region-bogus half "$work/region-count.sh"
+parallel_case region-bogus 1 $? "FAIL: REGION_SWEEP=half; it is full or partial"
+
+# The renderer gate (plan 281, BOXOFFLOAD): golden.renderer lists every
+# renderer the goldens are drawn by, one block each. A recording writes
+# this host's block, and the cases build every other file from it: a
+# foreign block is this host's with its cpu line changed, which is the
+# one line the build box and the laptop differ in that a stub can fake.
+# Every case draws the golden's own frame, so a foreign renderer still
+# passes, at the fallback; the GATE line is what each case reads.
+rf="$work/gate.renderer"
+blocks() { grep -v '^#' "$1" | awk -v RS= 'END { print NR }'; }
+gate_run() { # case, wanted line, [UPDATE_GOLDEN]
+  UPDATE_GOLDEN="${3:-0}" RENDERER_FILE="$rf" expect "$1" 0 "$2"
+}
+rm -f "$rf"
+gate_run gate-record "RENDERER fingerprint written to $rf (added; 1 renderer(s) listed)" 1
+ours="$(grep -v '^#' "$rf" 2>/dev/null)"
+if [ -z "$ours" ] || ! grep -q '^cpu: ' <<<"$ours"; then
+  echo "FAIL case gate-record: no fingerprint with a cpu line was written to $rf"; failures=$((failures + 1))
+fi
+foreign="$(sed 's/^cpu: .*/cpu: Some Other CPU/' <<<"$ours")"
+foreign2="$(sed 's/^cpu: .*/cpu: A Third CPU/' <<<"$ours")"
+gate_run gate-exact "GATE 1 scenario(s) compared exactly (FUZZ=0), 0 at"
+printf '%s\n' "$foreign" >"$rf"
+gate_run gate-foreign "GATE 0 scenario(s) compared exactly (FUZZ=0), 1 at"
+# This host listed second, then first: a reader of one block, or of every
+# line as one block, fails one of the two.
+printf '%s\n\n%s\n' "$foreign" "$ours" >"$rf"
+gate_run gate-list "GATE 1 scenario(s) compared exactly (FUZZ=0), 0 at"
+printf '%s\n\n%s\n' "$ours" "$foreign" >"$rf"
+gate_run gate-list-first "GATE 1 scenario(s) compared exactly (FUZZ=0), 0 at"
+# Two foreign blocks: the mismatch is shown against each.
+printf '%s\n\n%s\n' "$foreign" "$foreign2" >"$rf"
+gate_run gate-none2 "  against recorded renderer 2 of 2:"
+# A recording keeps the foreign block and adds this host's ...
+printf '# a comment\n%s\n' "$foreign" >"$rf"
+gate_run gate-keep "RENDERER fingerprint written to $rf (added; 2 renderer(s) listed)" 1
+if [ "$(blocks "$rf")" != 2 ] || ! grep -qxF "cpu: Some Other CPU" "$rf"; then
+  echo "FAIL case gate-keep: wanted 2 blocks, the foreign one kept; the file reads:"; sed 's/^/    /' "$rf"
+  failures=$((failures + 1))
+fi
+# ... and, already listed, adds nothing.
+gate_run gate-dedup "RENDERER fingerprint written to $rf (already listed; 2 renderer(s) listed)" 1
+if [ "$(blocks "$rf")" != 2 ]; then
+  echo "FAIL case gate-dedup: wanted 2 blocks; the file reads:"; sed 's/^/    /' "$rf"
+  failures=$((failures + 1))
+fi
+
+# A file edited by hand still lists its renderers: CRLF line endings, and
+# a separator of spaces beside a trailing space, each read as two blocks
+# with this host's matching. A block listed twice is counted once.
+printf '%s\n\n%s\n' "$foreign" "$ours" | sed 's/$/\r/' >"$rf"
+gate_run gate-crlf "GATE 1 scenario(s) compared exactly (FUZZ=0), 0 at"
+{ printf '%s\n   \n' "$foreign"; sed 's/^cpu: .*/& /' <<<"$ours"; } >"$rf"
+gate_run gate-spaces "GATE 1 scenario(s) compared exactly (FUZZ=0), 0 at"
+printf '%s\n\n%s\n' "$ours" "$ours" >"$rf"
+gate_run gate-twice "this renderer is one of the 1 the goldens were recorded on"
+# A comment in place of the blank line fuses two blocks into one that
+# holds every line twice: refused, naming the file, before anything is
+# drawn.
+printf '%s\n# retired\n%s\n' "$foreign" "$ours" >"$rf"
+if ! RENDERER_FILE="$rf" run gate-fused "$work/out-gate-fused" \
+   && grep -qF "FAIL: $rf: renderer block 1 does not hold each of the lines cpu gl isa pin rasteriser exactly once" "$work/gate-fused.log"; then
+  echo "ok   case gate-fused: refused the fused block by name"
+else
+  echo "FAIL case gate-fused: a fused block was not refused by name"; failures=$((failures + 1))
+  sed 's/^/    /' "$work/gate-fused.log"
 fi
 
 if [ "$failures" -gt 0 ]; then

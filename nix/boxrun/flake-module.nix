@@ -154,6 +154,77 @@
     {
       legacyPackages.boxSpecRun = specRun;
 
+      # `just box-txt-diff` and `just box-corpus-oracle` (plan 281,
+      # BOXOFFLOAD): two hand-run oracle tools, each run unchanged as a
+      # derivation so its JVMs run on the build box. Each is given the
+      # binaries it would otherwise `nix build` itself (PLANTUML= and
+      # SHARD=, ORACLE=), from this checkout, as the tool run here would
+      # build them. The build succeeds whatever the tool finds: `$out/rc`
+      # is its exit status and `$out/log` its output, beside the files it
+      # writes. Four JVMs at a time, the heavy pool's size, because one
+      # build has the whole box.
+      legacyPackages.boxTxtDiff = { construct ? "", seed ? "1", count ? "100", dir ? null }:
+        pkgs.runCommand "box-txt-diff"
+          { nativeBuildInputs = [ pkgs.crystal pkgs.diffutils pkgs.findutils pkgs.gawk ]; } ''
+          export HOME=$TMPDIR
+          cp -r ${../../plantuml/tools/txt-diff} $TMPDIR/tool
+          chmod -R u+w $TMPDIR/tool
+          # run.sh runs itself once per diagram, through xargs, by its
+          # `#!/usr/bin/env bash`, which a build sandbox does not have.
+          patchShebangs $TMPDIR/tool
+          rc=0
+          PLANTUML=${config.packages.plantuml-oracle}/bin/plantuml \
+          SHARD=${config.packages.plantuml}/bin/plantuml JOBS=4 \
+            bash $TMPDIR/tool/run.sh ${if dir == null
+              then lib.escapeShellArgs [ construct seed count ]
+              else "--dir ${dir}"} $TMPDIR/work > $TMPDIR/tool.log 2>&1 || rc=$?
+          mkdir -p $out
+          cp $TMPDIR/tool.log $out/log
+          echo $rc > $out/rc
+          for f in classes.tsv differences.txt; do
+            if [ -f $TMPDIR/work/$f ]; then cp $TMPDIR/work/$f $out/; fi
+          done
+          cat $out/log
+        '';
+
+      # `just box-pixel-diff` (plan 281, BOXOFFLOAD): diff-pixels.sh over
+      # every same-named PNG pair of two directories, as
+      # ui/spec/render/pixel-diff-dirs.sh runs it, so a batch of ImageMagick
+      # compares runs on the build box. `$out/diffs` is that script's
+      # output, `$out/stderr` its reasons, `$out/rc` its exit status.
+      legacyPackages.boxPixelDiff = { a, b, fuzz ? "0" }:
+        pkgs.runCommand "box-pixel-diff" { nativeBuildInputs = [ pkgs.imagemagick ]; } ''
+          export HOME=$TMPDIR
+          mkdir -p $TMPDIR/t $out
+          cp ${../../ui/spec/render/pixel-diff-dirs.sh} $TMPDIR/t/pixel-diff-dirs.sh
+          cp ${../../ui/spec/render/diff-pixels.sh} $TMPDIR/t/diff-pixels.sh
+          rc=0
+          bash $TMPDIR/t/pixel-diff-dirs.sh ${a} ${b} ${lib.escapeShellArg fuzz} \
+            > $out/diffs 2> $out/stderr || rc=$?
+          echo $rc > $out/rc
+        '';
+
+      # corpus/oracle.sh rewrites the corpus manifest in its own tree, so
+      # it runs in a writable copy of the two directories it reads, and
+      # $out/manifest.tsv is what it wrote.
+      legacyPackages.boxCorpusOracle = { }:
+        pkgs.runCommand "box-corpus-oracle" { } ''
+          export HOME=$TMPDIR
+          p=$TMPDIR/plantuml
+          mkdir -p $p/tools/corpus $p/spec/fixtures
+          cp ${../../plantuml/tools/corpus/oracle.sh} $p/tools/corpus/oracle.sh
+          cp -r ${../../plantuml/spec/fixtures/corpus} $p/spec/fixtures/corpus
+          chmod -R u+w $p
+          rc=0
+          ORACLE=${config.packages.plantuml-oracle-picture}/bin/plantuml \
+            bash $p/tools/corpus/oracle.sh -P 4 > $TMPDIR/tool.log 2>&1 || rc=$?
+          mkdir -p $out
+          cp $TMPDIR/tool.log $out/log
+          echo $rc > $out/rc
+          cp $p/spec/fixtures/corpus/manifest.tsv $out/manifest.tsv
+          cat $out/log
+        '';
+
       # box-spec's narrowing, held. Every shard's spec run evaluates (the
       # replacement lands once in each check's buildPhase), and a real run
       # of one file reports that file's examples and no more, fewer than

@@ -117,7 +117,16 @@ fi
 n="$(find "$work/d" -name '*.puml' | wc -l)"
 [ "$n" -gt 0 ] || { echo "txt-diff: no diagrams" >&2; exit 2; }
 
-find "$work/d" -name '*.puml' | sort -V | xargs -P "${JOBS:-8}" -n 1 "$here/run.sh" --one > "$work/classes.tsv"
+# Every diagram is named from here on by its path inside the workdir
+# (`d/x.puml`), so classes.tsv and differences.txt are the same files
+# wherever the run was made: on this machine, or on the build box
+# (`just box-txt-diff`), whose verdicts are compared with a local run's.
+work="$(cd "$work" && pwd)" || exit 2
+cd "$work" || exit 2
+# Sorted, because the workers finish in no fixed order, and two runs of
+# one population must write one file.
+find d -name '*.puml' | sort -V | xargs -P "${JOBS:-8}" -n 1 "$here/run.sh" --one \
+  | sort -t$'\t' -k1,1V > "$work/classes.tsv"
 # Every diagram classified exactly once, or the counts describe some
 # other population.
 if [ "$(wc -l < "$work/classes.tsv")" -ne "$n" ]; then

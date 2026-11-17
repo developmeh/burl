@@ -30,8 +30,10 @@
 #   UPDATE_GOLDEN    if "1", write goldens instead of comparing
 #   FUZZ             per-pixel colour tolerance; overrides the gate below
 #   RENDER_GL        the GL library the caller pinned, for the gate
-#   RENDERER_FILE    the recorded renderer fingerprint (read; written
-#                    when UPDATE_GOLDEN=1)
+#   REGION_SWEEP     `partial` for a run of a subset of the scenarios:
+#                    the region sweep's presence half only (default full)
+#   RENDERER_FILE    the recorded renderer fingerprints (read; this
+#                    run's added when UPDATE_GOLDEN=1)
 #   GATE_FALLBACK_FUZZ  the gate off the recording renderer, default 1%
 #   MAX_DIFF_PIXELS  pixels allowed to differ, default 0
 #
@@ -69,6 +71,11 @@ HARNESS_WINDOW=800x450
 # golden cannot be reproduced exactly by anyone, and 0 would be red on
 # every frame for a reason that says nothing about the tree.
 #
+# "The machine" is any renderer measured to draw the goldens byte for
+# byte, so the laptop and the build box are both compared at FUZZ=0
+# (Paul, 2026-11-16, question prompt relayed by burl-coordinator: "Yes,
+# both exact"). golden.renderer lists each one; see below.
+#
 # Why this is not simply "0": the 1% gate was hiding a real split. The
 # local entry points (`just render`, `just goldens`, `verify-render`)
 # loaded the host's mesa 25.2.6 through the shipped wrapper while
@@ -82,12 +89,22 @@ HARNESS_WINDOW=800x450
 # pin fixes the mesa and LLVM *versions*, and llvmpipe then JITs for the
 # CPU it finds -- the vector width it picks is in its own renderer string
 # (`llvmpipe (LLVM 21.1.8, 256 bits)`). Whether 26.1.6 renders the same
-# bytes on another CPU is **unmeasured**; one box cannot settle it.
+# bytes on another CPU is decided by rendering the corpus there and
+# comparing bytes, never by reasoning from the flags.
+#
+# Measured once, 2026-11-16 (plan 281, BOXOFFLOAD): the build box, an
+# AMD EPYC 9R14 with avx512, drew all 1130 frames of master 99259a66
+# byte-identical (`cmp`) to goldens recorded on an Intel Core Ultra 7
+# 155U with avx2. llvmpipe reported 256 bits on both. So "the machine the
+# goldens were recorded on" can be more than one machine, and the file
+# lists every renderer shown to draw them.
 #
 # "The machine the goldens were recorded on" is decided by a fingerprint,
 # `golden.renderer` beside the golden directory (not inside it: the
 # census counts every file there as a golden), written by every
-# recording and compared here per scenario. Its lines:
+# recording and compared here per scenario. It holds one block of lines
+# per renderer, blocks apart by a blank line; a recording keeps the
+# blocks it finds and adds its own. A block's lines:
 #
 #   pin         the GL library path the caller pinned (RENDER_GL), or
 #               `host`/`none` when it pinned nothing
@@ -149,6 +166,13 @@ case "$HARNESS_STAGE" in
   all|worker|sweep) ;;
   *) echo "FAIL: HARNESS_STAGE=$HARNESS_STAGE; it is all, worker or sweep"; exit 1 ;;
 esac
+# `full` unless a caller rendering a subset says otherwise; see the
+# region sweep at the bottom of this file.
+: "${REGION_SWEEP:=full}"
+case "$REGION_SWEEP" in
+  full|partial) ;;
+  *) echo "FAIL: REGION_SWEEP=$REGION_SWEEP; it is full or partial"; exit 1 ;;
+esac
 if [ "$HARNESS_STAGE" != all ] && [ "$UPDATE_GOLDEN" = "1" ]; then
   echo "FAIL: UPDATE_GOLDEN=1 records in one process only (HARNESS_STAGE=all)," \
     "because the renderer fingerprint has one writer"
@@ -184,9 +208,62 @@ scenario_fingerprint() {
   } | LC_ALL=C sort
 }
 
-recorded_fp=""
+# Every renderer the file lists, one fingerprint each, its lines sorted.
+# The file holds one block per renderer, blocks apart by a blank line; a
+# file written before there could be two holds one block, and reads the
+# same as it always did.
+#
+# A line is read without a trailing `\r` or trailing whitespace, and a
+# line of whitespace alone separates blocks, so a file saved with CRLF or
+# a stray space still lists its renderers. Without that, two blocks fuse
+# into one that matches no renderer, and every run falls to the fallback
+# and stays green, which is the change the gate exists to catch
+# (burl-support's break pass on 301d8617). For the same reason a block
+# that does not hold each line a fingerprint holds exactly once (a comment
+# in place of the blank line fuses two blocks, so each line appears
+# twice) is refused, naming the block. A block listed twice is kept once.
+recorded_fps=()
+
+# Whether a fingerprint is one of the file's.
+is_recorded() {
+  local r
+  for r in "${recorded_fps[@]}"; do
+    if [ "$1" = "$r" ]; then return 0; fi
+  done
+  return 1
+}
+
+# The keys a fingerprint holds, one per line, read off one rather than
+# listed here, so a new line in the fingerprint is required here too.
+fp_keys="$(scenario_fingerprint /dev/null | sed 's/:.*//' | LC_ALL=C sort)"
+add_recorded() {
+  local fp keys
+  fp="$(printf '%s' "$1" | LC_ALL=C sort)"
+  keys="$(printf '%s\n' "$fp" | sed 's/:.*//' | LC_ALL=C sort)"
+  if [ "$keys" != "$fp_keys" ]; then
+    echo "FAIL: $RENDERER_FILE: renderer block $2 does not hold each of the lines" \
+      "$(printf '%s' "$fp_keys" | tr '\n' ' ') exactly once, so it cannot match any renderer:"
+    printf '%s\n' "$fp" | sed 's/^/    /'
+    exit 1
+  fi
+  if ! is_recorded "$fp"; then recorded_fps+=("$fp"); fi
+}
 if [ -n "${RENDERER_FILE:-}" ] && [ -f "$RENDERER_FILE" ]; then
-  recorded_fp="$(grep -v '^#' "$RENDERER_FILE" | LC_ALL=C sort)"
+  block=""
+  nblock=0
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    line="${line%"${line##*[![:space:]]}"}"
+    case "$line" in
+      '#'*) ;;
+      '')
+        if [ -n "$block" ]; then nblock=$((nblock + 1)); add_recorded "$block" "$nblock"; fi
+        block="" ;;
+      *) block+="$line"$'\n' ;;
+    esac
+  done <"$RENDERER_FILE"
+  if [ -n "$block" ]; then nblock=$((nblock + 1)); add_recorded "$block" "$nblock"; fi
+  unset block line nblock
 fi
 
 gate_fuzz=""        # the FUZZ this scenario is compared at
@@ -201,15 +278,15 @@ decide_gate() {
   if [ -n "$gate_fixed" ]; then
     gate_fuzz="$gate_fixed"
     why="FUZZ=$gate_fixed from the environment; the renderer gate is not consulted"
-  elif [ -z "$recorded_fp" ]; then
+  elif [ "${#recorded_fps[@]}" -eq 0 ]; then
     gate_fuzz="$GATE_FALLBACK_FUZZ"
     why="no recorded renderer (${RENDERER_FILE:-RENDERER_FILE unset}), so these goldens cannot be reproduced exactly"
-  elif [ "$fp" = "$recorded_fp" ]; then
+  elif is_recorded "$fp"; then
     gate_fuzz=0
-    why="this renderer is the one the goldens were recorded on"
+    why="this renderer is one of the ${#recorded_fps[@]} the goldens were recorded on"
   else
     gate_fuzz="$GATE_FALLBACK_FUZZ"
-    why="this renderer is not the one the goldens were recorded on"
+    why="this renderer is none of the ${#recorded_fps[@]} the goldens were recorded on"
   fi
   if [ "$gate_fuzz" = 0 ] && [ -z "$gate_fixed" ]; then
     gate_exact=$((gate_exact + 1))
@@ -219,9 +296,14 @@ decide_gate() {
   if [ "$gate_fuzz|$why" != "$gate_last" ]; then
     gate_last="$gate_fuzz|$why"
     echo "GATE FUZZ=$gate_fuzz from $name on: $why"
-    if [ -n "$recorded_fp" ] && [ "$fp" != "$recorded_fp" ] && [ -z "$gate_fixed" ]; then
-      diff <(printf '%s\n' "$recorded_fp") <(printf '%s\n' "$fp") \
-        | sed -n 's/^< /    recorded: /p; s/^> /    this run: /p'
+    if [ "${#recorded_fps[@]}" -gt 0 ] && ! is_recorded "$fp" && [ -z "$gate_fixed" ]; then
+      local k=0 r
+      for r in "${recorded_fps[@]}"; do
+        k=$((k + 1))
+        if [ "${#recorded_fps[@]}" -gt 1 ]; then echo "  against recorded renderer $k of ${#recorded_fps[@]}:"; fi
+        diff <(printf '%s\n' "$r") <(printf '%s\n' "$fp") \
+          | sed -n 's/^< /    recorded: /p; s/^> /    this run: /p'
+      done
     fi
   fi
 }
@@ -1361,13 +1443,29 @@ if [ "$UPDATE_GOLDEN" = "1" ]; then
     printf '%s\n' "$first_fp" | grep ': unknown$' | sed 's/^/    /'
     exit 1
   fi
+  # The renderers already listed are kept, and this one is added if it is
+  # new. A kept renderer that no longer draws these frames byte for byte
+  # then fails at FUZZ=0 on its next run, which is the loud direction.
   if [ -n "$first_fp" ]; then
-    { echo "# The renderer the goldens beside this file were recorded by, written by"
-      echo "# ui/spec/render/harness.sh. A run whose renderer matches every line is"
-      echo "# compared at FUZZ=0, any other at the fallback. Do not edit by hand."
-      printf '%s\n' "$first_fp"
+    if is_recorded "$first_fp"; then
+      fp_news="already listed"
+    else
+      recorded_fps+=("$first_fp")
+      fp_news="added"
+    fi
+    { echo "# The renderers the goldens beside this file were recorded by, one block"
+      echo "# each, written by ui/spec/render/harness.sh. A run whose renderer matches"
+      echo "# every line of one block is compared at FUZZ=0, any other at the"
+      echo "# fallback. A recording keeps the blocks here and adds its own. Delete a"
+      echo "# block to retire its renderer; do not edit one."
+      k=0
+      for r in "${recorded_fps[@]}"; do
+        if [ "$k" -gt 0 ]; then echo; fi
+        k=$((k + 1))
+        printf '%s\n' "$r"
+      done
     } > "$RENDERER_FILE"
-    echo "RENDERER fingerprint written to $RENDERER_FILE:"
+    echo "RENDERER fingerprint written to $RENDERER_FILE ($fp_news; ${#recorded_fps[@]} renderer(s) listed):"
     printf '%s\n' "$first_fp" | sed 's/^/    /'
   fi
 elif [ -n "$gate_fixed" ]; then
@@ -1428,7 +1526,19 @@ if [ "$failed" -gt 0 ]; then
   exit 1
 fi
 
-if ! bash "$REGION_DRAWN_CHECK" "$REGIONS_CR" "$OUT_DIR"; then
+# A run handed a subset of the scenarios (`REGION_SWEEP=partial`, which
+# `just box-goldens <name>...` sets) runs the presence half alone and is
+# judged by it. The absence half asks whether any frame draws a promised
+# name, and a subset leaves most frames undrawn, so it would fail every
+# subset whatever the tree.
+if [ "$REGION_SWEEP" = partial ]; then
+  echo "REGION sweep: the presence half only, over $ran manifest(s) -- this run was handed a subset" \
+    "(REGION_SWEEP=partial), so whether a promised name is drawn nowhere is not asked"
+  if ! bash "$REGION_DRAWN_CHECK" "$REGIONS_CR" "$OUT_DIR" --partial; then
+    echo "FAIL: the region sweep's presence half over $ran manifest(s) found drift -- see above"
+    exit 1
+  fi
+elif ! bash "$REGION_DRAWN_CHECK" "$REGIONS_CR" "$OUT_DIR"; then
   echo "FAIL: the region sweep over $ran manifest(s) found drift -- see above"
   exit 1
 fi
