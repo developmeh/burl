@@ -463,115 +463,14 @@ check *COMPONENTS:
     names="$(printf '%s\n' $names "${built[@]}")"
 
     echo
-    echo "counts, read out of each check's own build log (nix log), not remembered:"
-
-    unreadable=0
-    total_examples=0
-    total_failures=0
+    # The table lives in nix/deskbox/check-counts.sh so a spec can feed it
+    # logs (checks.burl-check-counts). It names every check whose counts it
+    # could not read, and marks the total INCOMPLETE (plan 281, DESKLOG).
+    count_args=()
     for name in $names; do
-      # The *status* of `nix log`, not the emptiness of its output. A
-      # check whose output was substituted from a binary cache, or whose
-      # log was collected, genuinely has no log and must say so rather
-      # than read as "no examples". A check that built here and printed
-      # nothing (`burl-docs`, `burl-macos-bundle`) has an empty log,
-      # which is a different fact and falls through to the last branch
-      # below.
-      if ! body="$(nix log "$(attr_of "$name" "$(comp_of "$name")")" 2>/dev/null)"; then
-        printf '  %-22s  no build log in this store -- substituted, or collected\n' "$name"
-        unreadable=$(( unreadable + 1 ))
-        continue
-      fi
-      # burl-coverage (#305) re-runs four suites this loop has already
-      # counted -- todotxt, backend, raylib-widgets, pglite-embed --
-      # under kcov, so its log carries their example lines a second
-      # time. Falling through to the generic branch below picked up
-      # whichever suite ran last and added its 68 examples to the
-      # total, quietly moving the tree's headline number from 2297 to
-      # 2365. Its verdict is the thing to report here; its examples are
-      # already in the sum, once.
-      if [ "$name" = "burl-coverage" ]; then
-        verdict="$(printf '%s\n' "$body" | grep -oE 'burl-coverage: (all four suites at or above their floors|below floor)' | tail -1)"
-        printf '  %-22s  %s\n' "$name" "${verdict#burl-coverage: }"
-        continue
-      fi
-      # burl-discovery-netns runs shell harnesses, not specs: its count
-      # is the arms that passed, kept out of the example total.
-      if [ "$name" = "burl-discovery-netns" ]; then
-        verdict="$(printf '%s\n' "$body" | grep -oE 'burl-discovery-netns: [0-9]+ arm\(s\) passed, [0-9]+ failed' | tail -1)"
-        printf '  %-22s  %s\n' "$name" "${verdict#burl-discovery-netns: }"
-        continue
-      fi
-      # burl-dist-linux is the release tarball; its own log is tar and
-      # sha256sum. What it proves is the portability gate's verdict, which
-      # runs in the tree it packs (passthru `tree`) and is in THAT log.
-      # No such log, or a log with no verdict in it (gate.sh reworded, say),
-      # is the same fact as no log above, and counted so: the total must
-      # not read complete with no verdict behind it (burl-ff).
-      if [ "$name" = "burl-dist-linux" ]; then
-        if ! tree_log="$(nix log ".#checks.$system.$name.tree" 2>/dev/null)"; then
-          printf '  %-22s  no build log for its tree in this store -- substituted, or collected\n' "$name"
-          unreadable=$(( unreadable + 1 ))
-          continue
-        fi
-        verdict="$(printf '%s\n' "$tree_log" | grep -oE '[0-9]+ ELF file\(s\) need at most GLIBC_2\.[0-9]+ and name no /nix/store path' | tail -1)"
-        if [ -z "$verdict" ]; then
-          printf '  %-22s  no gate verdict in the log of its tree\n' "$name"
-          unreadable=$(( unreadable + 1 ))
-          continue
-        fi
-        printf '  %-22s  %s\n' "$name" "$verdict"
-        continue
-      fi
-      examples="$(printf '%s\n' "$body" | grep -oE '[0-9]+ examples?, [0-9]+ failures?[^)]*' | tail -1)"
-      scenarios="$(printf '%s\n' "$body" | grep -oE '[0-9]+ (of [0-9]+ )?render scenario\(s\) [a-z]+' | tail -1)"
-      # ameba (#304) counts files and findings, not examples, so it gets
-      # its own pattern rather than being folded into the total above --
-      # "0 failures" out of 127 inspected is a different fact from a spec
-      # run's, and adding 127 to an example count would be a lie that
-      # looks like progress. Without this it would fall through to "its
-      # log reports no counts", which is the one thing a gate whose whole
-      # point is a zero must not say.
-      linted="$(printf '%s\n' "$body" | grep -oE '[0-9]+ inspected, [0-9]+ failures?' | tail -1)"
-      if [ -n "$examples" ]; then
-        printf '  %-22s  %s\n' "$name" "$examples"
-        n="${examples%% *}"
-        f="$(printf '%s\n' "$examples" | grep -oE '[0-9]+ failures?' | grep -oE '[0-9]+')"
-        total_examples=$(( total_examples + n ))
-        total_failures=$(( total_failures + ${f:-0} ))
-      elif [ -n "$scenarios" ]; then
-        printf '  %-22s  %s\n' "$name" "$scenarios"
-      elif [ -n "$linted" ]; then
-        printf '  %-22s  %s\n' "$name" "$linted"
-      else
-        printf '  %-22s  built here; its log reports no counts\n' "$name"
-      fi
+      count_args+=("$name=$(attr_of "$name" "$(comp_of "$name")")")
     done
-
-    echo
-    # A partial sum presented as a total is worse than no total. `nix
-    # log` has no log to give when a check's output was substituted from
-    # a cache or when the log was collected, and this loop already says
-    # so per check -- but it used to add up whatever it could read and
-    # print the result under "put these in a commit message", which is
-    # how a real run reported 850 for a tree whose true count was 1123.
-    # The verdict is unaffected: the build exited 0, so every check
-    # passed. What went missing is the counts, not the result.
-    if [ "$unreadable" -gt 0 ]; then
-      echo "  total: $total_examples examples, $total_failures failures   <-- INCOMPLETE"
-      echo
-      echo "$unreadable check(s) above had no readable build log, so that total is a"
-      echo "PARTIAL SUM.  Do not quote it, and do not put it in a commit message."
-      echo
-      echo "The build still exited 0, so every check genuinely passed -- a"
-      echo "missing log says something about this store, not about the tree."
-      echo "To get real numbers, make the suites run here rather than be reused:"
-      echo
-      echo "    nix build --rebuild .#checks.$system.burl-backend-spec"
-    else
-      echo "  total: $total_examples examples, $total_failures failures"
-      echo
-      echo "Those are the numbers to put in a commit message.  Nothing else is."
-    fi
+    bash nix/deskbox/check-counts.sh "$system" "${count_args[@]}"
 
 # ---------------------------------------------------------------------
 # The local Crystal loop: `just spec [todotxt|plantuml|raylib-widgets|raylib-compose|burl-otel|backend|ui] [args]`.

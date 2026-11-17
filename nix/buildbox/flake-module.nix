@@ -93,6 +93,15 @@
           bash ${../deskbox/deskbox-spec.sh} ${../deskbox/deskbox.sh}
           touch $out
         '';
+
+        # The counts table `just check` ends with (plan 281, DESKLOG;
+        # nix/deskbox/check-counts.sh), fed canned logs: a check whose log
+        # is empty, missing or without a count line is named and the total
+        # marked INCOMPLETE (check-counts-spec.sh). No nix runs in it.
+        burl-check-counts = pkgs.runCommand "burl-check-counts" { } ''
+          bash ${../deskbox/check-counts-spec.sh} ${../deskbox/check-counts.sh}
+          touch $out
+        '';
       } // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
         # The box's user data, rendered by nix/buildbox/userdata (the module
         # the launch template uses) with tofu, offline: under its size
