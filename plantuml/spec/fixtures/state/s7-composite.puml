@@ -1,0 +1,9 @@
+@startuml
+[*] --> A
+state S {
+  state X
+  note left of X : inside
+}
+A --> S
+note right of S : on composite
+@enduml

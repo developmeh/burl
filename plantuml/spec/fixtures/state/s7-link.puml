@@ -1,0 +1,10 @@
+@startuml
+[*] --> A
+A --> B
+note on link : single line
+B --> C
+note on link
+  first
+  second line 
+end note
+@enduml

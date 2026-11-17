@@ -1,0 +1,9 @@
+@startuml
+[*] --> A
+A --> B
+note right of B
+  one   
+    two
+end note
+note left of A : a long note line that is wide\nand two
+@enduml

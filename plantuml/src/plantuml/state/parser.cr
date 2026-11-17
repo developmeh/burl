@@ -19,10 +19,9 @@ module PlantUML::State
     History
     DeepHistory
     Sdl
-
-    def pseudo? : Bool
-      !state? && !sdl?
-    end
+    # A note (S7): on a state (`note left of X : text`), or floating
+    # (`note "text" as N`).
+    Note
   end
 
   # `parent` is the composite state it is declared or first named in (S3),
@@ -43,6 +42,12 @@ module PlantUML::State
   def self.finish_of(container : String?) : String
     container ? "#{FINISH}@#{container}" : FINISH
   end
+
+  # The tag a note's link carries (S7): never drawn as a transition.
+  NOTE_TAG = "note"
+
+  # A note on a state, as written; made after every transition (S7).
+  record NoteOn, target : String, position : String, lines : Array(String), line_number : Int32, parent : String?
 
   # A composite's history, `[H]`, and its deep history, `[H*]` (S6): one
   # of each per composite and one at the top level (`getHistorical`,
@@ -95,9 +100,19 @@ module PlantUML::State
     # `state A.x` numbers x 1 and A 2; `[*] -> x` numbers the start 7 and
     # its transition 8).
     getter uids : Hash(String, Int32)
+    # Each note's lines (S7), by its alias.
+    getter notes : Hash(String, Array(String))
+    # A note on a transition (S7, `note on link`), by its transition.
+    getter link_notes : Hash(Description::Link, Array(String))
 
     def initialize(@diagram, @entities, @links, @fields = {} of String => Array({String, Int32}), @hide_empty = false,
-                   @composites = Set(String).new, @uids = {} of String => Int32)
+                   @composites = Set(String).new, @uids = {} of String => Int32,
+                   @notes = {} of String => Array(String), @link_notes = {} of Description::Link => Array(String))
+    end
+
+    # The link that ties a note to its state, by the note's alias.
+    def note_link?(l : Description::Link) : Bool
+      l.tags.includes?(NOTE_TAG)
     end
 
     def parent(name : String) : String?
@@ -169,11 +184,35 @@ module PlantUML::State
       @open = [] of String
       @link_parents = [] of String?
       @composites = Set(String).new
+      @notes = {} of String => Array(String)
+      @notes_on = [] of NoteOn
+      @link_notes = {} of Int32 => Array(String)
     end
 
     def graph : Graph
       d = parse
-      Graph.new(d, entities, @links, @fields, @hide_empty, @composites, uids)
+      ids = uids
+      ents = entities
+      links = @links.dup
+      # Notes on states are the third pass's (`ParserPass.THREE`, read at
+      # 149874a; w22: a note written before a transition is numbered after
+      # it). Each takes its name's number (`GMN` and the counter), its own,
+      # and its link's.
+      n = ids.values.max? || 0
+      @notes_on.each do |o|
+        name = "GMN#{n += 1}"
+        ids[name] = (n += 1)
+        n += 1
+        ents << Entity.new(name, "", Kind::Note, o.line_number, o.parent)
+        @notes[name] = o.lines
+        # Left and right are a length-1 link, top and bottom length 2;
+        # left and top run from the note (`CommandFactoryNoteOnEntity`).
+        dashes = o.position.in?("left", "right") ? 1 : 2
+        from, to = o.position.in?("left", "top") ? {name, o.target} : {o.target, name}
+        links << Description::Link.new(from, to, "", o.line_number, dashes, nil, true, false, false, [NOTE_TAG])
+      end
+      on_links = @link_notes.to_h { |i, body| {@links[i], body} }
+      Graph.new(d, ents, links, @fields, @hide_empty, @composites, ids, @notes, on_links)
     end
 
     # The first pass numbers what it declares, in order; the second numbers
@@ -187,6 +226,111 @@ module PlantUML::State
         n += 1
       end
       out
+    end
+
+    # `note left of X : text`, `note right of X` … `end note`, `note "text"
+    # as N` and `note as N` … `end note` (S7; w21-w23, scxml state5). A
+    # block takes the lines up to `end note`, each trimmed. Anything else a
+    # note line writes is refused by name.
+    NOTE_ON    = /\Anote#{WS}+(left|right|top|bottom)#{WS}+of#{WS}+(#{NAME})(?:#{WS}*:#{WS}*(.*))?\z/i
+    NOTE_FLOAT = /\Anote#{WS}+"([^"]+)"#{WS}+as#{WS}+(#{NAME})\z/i
+    NOTE_AS    = /\Anote#{WS}+as#{WS}+(#{NAME})\z/i
+    NOTE_END   = /\Aend#{WS}?note\z/i
+
+    private def note(text, raw, number, lines, index) : Int32
+      on = NOTE_ON.match(text)
+      float = on ? nil : NOTE_FLOAT.match(text)
+      block_as = on || float ? nil : NOTE_AS.match(text)
+      unless on || float || block_as
+        return note_on_link(text, raw, number, lines, index) if NOTE_LINK.matches?(text)
+        gap(number, raw, "a note written #{text.split(/#{WS}+/)[0, 3].join(' ')}")
+        return index
+      end
+      body = if on && on[3]?
+               on[3].split("\\n")
+             elsif float
+               float[1].split("\\n")
+             else
+               closer = (index...lines.size).find { |i| NOTE_END.matches?(lines[i].strip) }
+               unless closer
+                 gap(number, raw, "a multi-line note with no end note")
+                 return index
+               end
+               got = note_block(lines, index, closer)
+               index = closer + 1
+               got
+             end
+      if refusal = note_refusal(body)
+        gap(number, raw, refusal)
+        return index
+      end
+      if on
+        @notes_on << NoteOn.new(on[2], on[1].downcase, body, number, @open.last?)
+      elsif alias_ = (float.try(&.[2]) || block_as.try(&.[1]))
+        if @declared.any?(&.alias.==(alias_))
+          gap(number, raw, "a note #{alias_} named as a state is")
+          return index
+        end
+        @declared << Entity.new(alias_, "", Kind::Note, number, @open.last?)
+        @notes[alias_] = body
+      end
+      index
+    end
+
+    # `note on link : text` and `note on link` … `end note` (S7; w24): a
+    # note on the last transition written so far (`getLastLink`, the second
+    # pass). A position, a transition with a label, or a second note on one
+    # transition is refused by name, unmeasured.
+    NOTE_LINK = /\Anote#{WS}+(?:(left|right|top|bottom)#{WS}+)?on#{WS}+link(?:#{WS}*:#{WS}*(.*))?\z/i
+
+    private def note_on_link(text, raw, number, lines, index) : Int32
+      m = NOTE_LINK.match!(text)
+      body = if one = m[2]?
+               one.split("\\n")
+             else
+               closer = (index...lines.size).find { |i| NOTE_END.matches?(lines[i].strip) }
+               unless closer
+                 gap(number, raw, "a multi-line note with no end note")
+                 return index
+               end
+               got = note_block(lines, index, closer)
+               index = closer + 1
+               got
+             end
+      refusal = if m[1]?
+                  "a note #{m[1].downcase} on a transition"
+                elsif (last = @links.size - 1) < 0
+                  "a note on link with no transition before it"
+                elsif !@links[last].label.empty?
+                  "a note on a transition with a label"
+                elsif @link_notes.has_key?(last)
+                  "a second note on one transition"
+                else
+                  note_refusal(body)
+                end
+      if refusal
+        gap(number, raw, refusal)
+      else
+        @link_notes[@links.size - 1] = body
+      end
+      index
+    end
+
+    # A block note's lines, its shared indent removed and each line's tail
+    # kept (`BlocLines.removeEmptyColumns`, read at 149874a; w24's trailing
+    # space is measured: its outline 198, not 194).
+    private def note_block(lines, index, closer) : Array(String)
+      shared_indent_removed(lines[index...closer].to_a).split("\n")
+    end
+
+    # What a note's lines are refused as, or nil: an empty line, creole or
+    # an escape, unmeasured in a note.
+    private def note_refusal(body : Array(String)) : String?
+      return "an empty note" if body.empty?
+      return "an empty line in a note" if body.any?(&.strip.empty?)
+      return "a surrogate code point in a note" if body.any? { |t| SURROGATE.matches?(t) }
+      return "a tab in a note" if body.any?(&.rstrip.includes?('\t'))
+      "creole or an escape in a note" if body.any? { |t| MARKUP.matches?(t) }
     end
 
     # Every declared state, then every state, start and end a transition
@@ -238,6 +382,8 @@ module PlantUML::State
         dotted(m[1].split('.'), raw, number)
       when m = DECLARE.match(text)
         declare(m, raw, number)
+      when text =~ /\Anote(?:#{WS}|\z)/i
+        return note(text, raw, number, lines, index)
       when STATE_LINE.matches?(text)
         state_line(text, raw, number)
       when m = LINK.match(text)

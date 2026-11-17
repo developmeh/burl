@@ -1,0 +1,11 @@
+@startuml
+[*] --> A
+A --> B
+state c <<choice>>
+B --> c
+note top of A : on top
+note bottom of B : below
+note right of A : r
+note left of A : l
+note right of c : on a choice
+@enduml

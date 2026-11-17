@@ -44,7 +44,7 @@ module PlantUML::State
     # A transition's label at 13: its lines (`\n` breaks it, S6; w12), each
     # line's width, and the margined block's size.
     record Label, lines : Array(Array(Render::Creole::Piece)), widths : Array(Float64), width : Float64, height : Float64,
-      margin : Float64 = LABEL_MARGIN
+      margin : Float64 = LABEL_MARGIN, note : Image? = nil
 
     # One description line (S2): its creole pieces, none for a blank line,
     # and its ascent and descent.
@@ -77,6 +77,7 @@ module PlantUML::State
       in .start?                                                 then Image.new(START_D, START_D, 0.0)
       in .end?                                                   then Image.new(END_D, END_D, 0.0)
       in .choice?, .fork_join?, .history?, .deep_history?, .sdl? then pseudo_image(e, m, hide_empty)
+      in .note?                                                  then raise Render::Refused.new("a note with no lines", e.line_number)
       in .state?
         tw = m.width(e.label, NAME_SIZE)
         th = m.ascent(NAME_SIZE) + m.descent(NAME_SIZE)
@@ -109,7 +110,8 @@ module PlantUML::State
       end
     end
 
-    def self.label(l : Description::Link, m : Render::TextMeasure) : Label?
+    def self.label(l : Description::Link, m : Render::TextMeasure, note : Array(String)? = nil) : Label?
+      return link_note_label(l, note, m) if note
       return nil if l.label.empty?
       # Measured by its creole pieces, so `<U+0020>` is one space (w20).
       lines = l.label.split("\\n").map do |t|
@@ -294,9 +296,17 @@ module PlantUML::State
       mine.each { |e| (ids[e.alias] = next_id; next_id += 1; order << e) if tree.cluster_of(e.alias).nil? && !groups.includes?(e) }
       ents = mine.reject { |e| groups.includes?(e) }.sort_by! { |e| ids[e.alias] }
       links = Description::Draw.svek_order(g.links.select { |l| tree.run_of(l.from) == container && mine.any?(&.alias.==(l.from)) })
-      images = ents.map { |e| (laid = inner[e.alias]?) ? composite_image(e, laid, m) : image(e, m, g.fields[e.alias]?, g.hide_empty?) }
+      images = ents.map do |e|
+        if laid = inner[e.alias]?
+          composite_image(e, laid, m)
+        elsif e.kind.note?
+          note_image(e, g.notes[e.alias], m)
+        else
+          image(e, m, g.fields[e.alias]?, g.hide_empty?)
+        end
+      end
       headers = groups.map { |c| header(c, g.fields[c.alias]?, m) }
-      labels = links.map { |l| label(l, m) }
+      labels = links.map { |l| label(l, m, g.link_notes[l]?) }
       nodes = ents.map_with_index do |e, i|
         Description::Dot::Node.new(ids[e.alias], images[i].w, images[i].h, tree.cluster_of(e.alias).try { |c| ids[c] }, shape_of(e.kind))
       end
@@ -308,6 +318,7 @@ module PlantUML::State
       ends = ->(a : String) { groups.any?(&.alias.==(a)) ? -g.uids[a] : ids[a] }
       edges = links.map_with_index do |l, j|
         inv, length = Description::Draw.arrow(l)
+        check_note_link(g, l, ends)
         if inv && (ends.call(l.from) < 0 || ends.call(l.to) < 0)
           raise Render::Refused.new("a transition written <--, -up-> or -left-> to or from a composite laid out as a cluster", l.line_number)
         end
@@ -345,9 +356,10 @@ module PlantUML::State
         clip(ps, head, tail)
       end
       at_start = pl.edges.map(&.inverted)
+      pointers = note_pointers(pl, paths, at)
       label_at = pl.edges.map { |e| e.label_w ? flip.call(placed.labels[e.id]) : {0.0, 0.0} }
       measure = -> do
-        bs = extent(pl.ents, pl.images, at, paths, at_start, pl.links, pl.labels, label_at, m)
+        bs = extent(pl.ents, pl.images, at, paths, at_start, pl.links, pl.labels, label_at, m, pointers)
         frames.each_with_index do |(x0, y0, x1, y1), k|
           bs << {x0 - 1, y0 - 1, x1 - 1, y1 - 1}
           name_line = y0 + pl.headers[k].name_h + MARGIN
@@ -358,39 +370,26 @@ module PlantUML::State
       boxes = measure.call
       dx = SHIFT - boxes.min_of(&.[0])
       dy = SHIFT - boxes.min_of(&.[1])
-      # A transition from a cluster to itself is moved right by the
-      # cluster's width less its path's start's distance from the frame's
-      # left (`SvekEdge.drawU`, `isAutoLinkOfAGroup`, read at 149874a).
-      # `LimitFinder` takes it with both in dot's place; the page then draws
-      # it with the frame already moved by `dx`, so `dx` further again
-      # (measured: w07's `State3 --> State3`, 397 - (347.56 - 24) - 17 =
-      # 56.44 from where dot put it; probe t11's labelled loop, its page 7
-      # narrower than the drawn label reaches, `dx` being 7). The move is
+      # A cluster's self-transitions: measured where `LimitFinder` takes
+      # them, then drawn `dx` further (`loop_shifts`). The move is
       # rightward, so the page's left edge and `dx` stand; its far edge is
       # measured again.
-      loops = pl.edges.each_index.select { |j| pl.edges[j].from < 0 && pl.edges[j].from == pl.edges[j].to }.to_a
-      move_loop = ->(j : Int32, s : Float64) do
-        paths[j] = paths[j].map { |(px, py)| {px + s, py} }
-        label_at[j] = {label_at[j][0] + s, label_at[j][1]}
-        nil
-      end
-      loops.each do |j|
-        x0, _, x1, _ = frames[pl.clusters.index!(&.za.==(-pl.edges[j].from))]
-        # The start as the path has it once its decorations have pulled it:
-        # a circle-cross moves it 8 (burl-support's break pass on eb2653e2:
-        # `S x--> S` 5.365 right where the start was taken unpulled).
-        st = style(pl.links[j])
-        start = pulled(paths[j], st.cross ? DECOR_PULL : 0.0, 0.0)[0][0]
-        move_loop.call(j, (x1 - x0) - (start - x0))
-      end
-      boxes = measure.call unless loops.empty?
-      loops.each { |j| move_loop.call(j, dx) }
+      shifts = loop_shifts(pl, paths, frames)
+      shift_loops(paths, label_at, shifts)
+      boxes = measure.call unless shifts.empty?
+      shift_loops(paths, label_at, shifts.transform_values { dx })
       draw = ->(items : Array(Render::DL::Prim), ox : Float64, oy : Float64) do
         move = ->(p : Point) { {p[0] + dx + ox, p[1] + dy + oy} }
         frames.each_with_index do |(x0, y0, x1, y1), k|
           draw_cluster(items, pl.groups[k], pl.headers[k], move.call({x0, y0}), x1 - x0, y1 - y0, move.call(titles[k]), m)
         end
-        pl.ents.each_with_index { |e, i| draw_entity(items, e, pl.images[i], move.call(at[i]), m, inner[e.alias]?) }
+        pl.ents.each_with_index do |e, i|
+          if e.kind.note?
+            draw_note(items, pl.images[i], move.call(at[i]), pointers[e.alias]?, m)
+          else
+            draw_entity(items, e, pl.images[i], move.call(at[i]), m, inner[e.alias]?)
+          end
+        end
         pl.links.each_with_index do |l, j|
           draw_link(items, paths[j].map { |p| move.call(p) }, at_start[j], l, pl.labels[j], move.call(label_at[j]), m)
         end
@@ -464,6 +463,8 @@ module PlantUML::State
         items << Render::DL::Ellipse.new(x + r, y + r, END_INNER, END_INNER, Render::DL::Paint.new(fill: DOT, stroke: dot))
       in .choice?, .fork_join?, .history?, .deep_history?, .sdl?
         draw_pseudo(items, e, img, x, y, m)
+      in .note?
+        nil # drawn with its pointer, by `run`
       in .state?
         line = Render::DL::Stroke.new(BORDER, BORDER_WIDTH)
         items << Render::DL::Rect.new(x, y, img.w, img.h, Render::DL::Paint.new(fill: FILL, stroke: line), CORNER, CORNER)
@@ -516,7 +517,7 @@ module PlantUML::State
     # wider each way, and a label's text to 1 past its end.
     private def self.extent(ents : Array(Entity), images : Array(Image), at : Array(Point), paths : Array(Array(Point)),
                             at_start : Array(Bool), links : Array(Description::Link), labels : Array(Label?), label_at : Array(Point),
-                            m : Render::TextMeasure) : Array({Float64, Float64, Float64, Float64})
+                            m : Render::TextMeasure, pointers : Hash(String, Pointer)) : Array({Float64, Float64, Float64, Float64})
       boxes = [] of {Float64, Float64, Float64, Float64}
       ents.each_with_index do |e, i|
         x, y = at[i]
@@ -524,6 +525,7 @@ module PlantUML::State
         boxes << case e.kind
         when .state?        then {x - 1, y - 1, x + img.w - 1, y + img.h - 1}
         when .start?, .end? then {x, y, x + img.w - 1, y + img.h - 1}
+        when .note?         then note_box(img, at[i], pointers[e.alias]?)
         else                     pseudo_box(e, img, x, y, m)
         end
         # The line under a state's name counts by its ends, the far one at
@@ -535,6 +537,11 @@ module PlantUML::State
         end
       end
       paths.each_with_index do |ps, j|
+        next if opale?(links[j], ps) # drawn as the note's pointer (S7)
+        if links[j].tags.includes?(NOTE_TAG)
+          ps.each { |(x, y)| boxes << {x, y, x, y} }
+          next
+        end
         st = style(links[j])
         # The path as drawn, its ends pulled by their decorations: a pulled
         # control point can reach past dot's (burl-support's break pass on
@@ -560,7 +567,11 @@ module PlantUML::State
         next unless lb
         # The margined block counts whole (`TextBlockMarged` draws a
         # `UEmpty` its size): wider than its text by a self-loop's 6 (S6).
-        boxes << {label_at[j][0], label_at[j][1], label_at[j][0] + lb.width, label_at[j][1] + lb.height}
+        boxes << {label_at[j][0], label_at[j][1], label_at[j][0] + lb.width, label_at[j][1] + lb.height} unless lb.note
+        if lb.note
+          nx, ny, nw, nh = link_note_ink(lb, label_at[j])
+          boxes << {nx, ny, nx + nw, ny + nh}
+        end
         label_lines(lb, label_at[j], m).each do |(tx, base, k)|
           boxes << {tx, base - m.line_height(LABEL_SIZE) + 1.5, tx + lb.widths[k] + 1, base + 1.5}
         end

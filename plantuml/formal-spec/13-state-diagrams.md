@@ -388,3 +388,57 @@ a control point past dot's (`H --> H`, 3 taller). A cluster's
 self-transition is moved by its start as the circle-cross has pulled it
 (`S x--> S`: 5.365 less). A `<` or `>` at either end of a label's second or
 later line is refused: 1.2026.8 draws `< ` there as a triangle.
+
+## S7: notes
+
+Measured 2026-11-17 by lane-pumlstate for plan 1355's S7, against master
+`325290cb`, with the same oracle and `GRAPHVIZ_DOT`. The jar gate on w21-w25
+and scxml state5, with a smetana twin of w21, read EQ 7 of 7 against
+1.2026.10. The five s7 fixtures are byte-identical under 1.2026.10 (minus
+plantuml-src, the version and the transition timestamps).
+
+**G10. Notes.** `note left|right|top|bottom of X : text` and the same
+opening a block to `end note`; `note "text" as N` and `note as N` … `end
+note`; `note on link : text` and its block. A block's lines lose their
+shared indent and keep their tails (`BlocLines.removeEmptyColumns`; w24's
+trailing space is measured). A note on a state is made in the third pass
+(`ParserPass.THREE`), after every transition: it takes its name's number
+(`GMN` and the counter), its own and its link's (w21, w22). A floating note
+is numbered where it is written. A note on a link belongs to the last
+transition written so far (`getLastLink`, the second pass). Refused by name:
+a note's position other than `of X`, on an unknown state (an error page on
+the jar), on a note, on a composite laid out as a cluster, a transition to
+or from a note, creole or an empty line in a note, a positioned note on a
+link, a note on a labelled transition, and a second note on one.
+
+**T26. A note on a state** (`EntityImageNote`, `Opale`, read at 149874a). Its
+node is a plain rect, the text plus 6 and 15 across and 5 above and below,
+at 13 pt. Its link is dashed, from the note for left and top, to it for
+right and bottom, length 1 for left and right, 2 for top and bottom; dot
+routes it and it is never drawn. The note's outline points along it
+instead: the path is read from its end nearer the note's centre, the side
+is the one that end is nearest (left, right, up, down on a tie), and the
+outline is `Opale`'s for that side with a corner of 0, each corner written
+as an arc of radius 0 to itself; the pointer's base 8 wide, clamped as
+`Opale` clamps it, its tip on the path's far end. Fill #FEFFDD, stroke
+#181818 0.5, the fold stroked alike; text 6 in, 5 down. The extent is the
+outline's least and greatest point.
+
+**T27. A floating note** draws `getPolygonNormal` with no arcs, its fold
+stroked 1 (`drawNormal` draws it with the note's stroke unset).
+
+**T28. A note on a link** (`EntityImageNoteLink`, the sequence diagram's
+note component) is the transition's label, merged with the empty label and
+not margined: 5 of padding each way around the note, so dot's table is the
+note plus 10 (w24: 208 by 37). Its outline is at the table's corner plus 5,
+its width and height truncated (`ComponentRoseNote`: 198 by 27 for 198.6 by
+27.7), the fold stroked 0.5 as the outline is. No `UEmpty` counts in the
+extent: the outline does (w24: the page 310, not 315).
+
+**T26, measured further** (burl-support's break pass on a578114f). A note's
+link is its pointer only when dot routes it as one curve
+(`SvekEdge.isOpalisable`: at most one Bézier). Two notes on one side of a
+state route the second's link round the first: that link is drawn, dashed
+7,7, 1 wide, with no head, and counts in the extent, and its note draws the
+plain outline with its fold stroked 1. A tab in a note is refused by its
+own name.
