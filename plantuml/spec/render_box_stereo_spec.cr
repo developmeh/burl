@@ -58,7 +58,7 @@ describe "a box's stereotype and colour" do
   end
 
   BoxStereoSpec.names.each do |name|
-    it "draws #{name} as 1.2026.8 does" do
+    it "draws #{name} as the oracle does" do
       OracleExpected.check("render/oracle/boxst-#{name}.svg") do
         o = OracleExpected.read(BoxStereoSpec::DIR / "boxst-#{name}.svg")
         s = BoxStereoSpec.svg(File.read(BoxStereoSpec::DIR / "boxst-#{name}.puml"))

@@ -1,0 +1,7 @@
+@startuml
+!pragma teoz true
+participant Foo <<A>> <<B>>
+participant Bar << Svc >>
+participant Baz <<a wide stereotype>>
+Foo -> Baz : hi
+@enduml

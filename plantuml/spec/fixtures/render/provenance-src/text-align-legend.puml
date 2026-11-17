@@ -1,0 +1,9 @@
+@startuml
+!pragma teoz true
+skinparam defaultTextAlignment center
+A -> B : x
+legend
+l1
+longer legend line
+endlegend
+@enduml

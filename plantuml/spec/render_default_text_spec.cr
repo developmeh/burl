@@ -66,7 +66,7 @@ describe "defaultFontSize and defaultTextAlignment in notes, dividers, delays, g
   # The else is 1.2026.8's (ruling I), whose SVG orders the else line
   # among the texts differently and draws the frame twice, so every text
   # is compared by itself (its place, size and width), and the canvas.
-  it "draws an else at defaultFontSize as 1.2026.8 does (fs-group-else-20)" do
+  it "draws an else at defaultFontSize as the oracle does (fs-group-else-20)" do
     recorded = File.read(Path[__DIR__, "fixtures", "render", "oracle", "fs-group-else-20.svg"])
     svg = DefaultTextSpec.shard("skinparam defaultFontSize 20\nparticipant A\nparticipant B\nalt grp\nA -> B : in\nelse elabel\nB -> A : back\nend")
     texts = ->(s : String) do

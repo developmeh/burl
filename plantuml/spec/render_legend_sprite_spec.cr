@@ -20,7 +20,7 @@ end
 
 describe "a C4 sprite in a legend table's cell" do
   %w(c4-show-legend c4-row alone scale-0.3 text-after text-before two-rows).each do |file|
-    it "draws lsprite-#{file} as 1.2026.8 does" do
+    it "draws lsprite-#{file} as the oracle does" do
       C4SpriteSpec.difference("lsprite-#{file}").should be_nil
     end
   end

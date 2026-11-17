@@ -1,0 +1,7 @@
+@startuml
+!pragma teoz true
+skinparam participantFontSize 8
+skinparam defaultFontSize 12
+A -> B : two\nlines here
+B ->] : out
+@enduml

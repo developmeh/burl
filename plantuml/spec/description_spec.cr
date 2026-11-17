@@ -122,7 +122,7 @@ end
 
 describe "a description diagram's page (12 T3-T8)" do
   DescriptionSpec::PAGES.each do |name|
-    it "draws #{name} as 1.2026.8 does" do
+    it "draws #{name} as the oracle does" do
       OracleExpected.check("description/#{name}.svg") do
         jar = OracleExpected.read(DescriptionSpec::DIR / "#{name}.svg")
         ours = DescriptionSpec.svg(DescriptionSpec.source(name))
@@ -197,7 +197,7 @@ describe "a description diagram's page (12 T3-T8)" do
   # passed both), so each boundary page's dashes are compared here: every
   # `stroke-dasharray` in document order, as the jar writes it.
   %w(c4-bound-min c4-bound-nested c4-bound-deep).each do |name|
-    it "dashes #{name}'s frames as 1.2026.8 does" do
+    it "dashes #{name}'s frames as the oracle does" do
       dashes = ->(svg : String) { svg.scan(/stroke-dasharray:([^;"]+)/).map { |m| m[1].split(',').map(&.to_f) } }
       jar = dashes.call(File.read(DescriptionSpec::DIR / "#{name}.svg"))
       jar.empty?.should be_false

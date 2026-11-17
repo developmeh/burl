@@ -1,0 +1,15 @@
+@startuml
+!pragma teoz true
+skinparam participantStereotypeFontColor blue
+skinparam sequenceParticipant underline
+skinparam participantBackgroundColor<<B>> #AABBCC
+skinparam participantBackgroundColor<<A>> red
+skinparam collectionsStereotypeFontColor green
+participant P <<A>> <<B>>
+participant Q <<C>> <<B>>
+collections R <<X>>
+participant S <<H>>
+P -> Q : hi
+Q -> R
+R -> S
+@enduml

@@ -35,7 +35,7 @@ describe "<U+XXXX> in a label" do
   end
 
   UnicodeSpec.names.each do |name|
-    it "draws #{name} as 1.2026.8 does" do
+    it "draws #{name} as the oracle does" do
       o = File.read(UnicodeSpec::DIR / "uplus-#{name}.svg")
       s = UnicodeSpec.svg(File.read(UnicodeSpec::DIR / "uplus-#{name}.puml"))
       (SvgGeometry.difference(o, s) || SvgGeometry.size_difference(o, s)).should be_nil

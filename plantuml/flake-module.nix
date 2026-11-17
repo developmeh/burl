@@ -482,6 +482,36 @@
           done
           touch $out
         '';
+      # The origin column of `spec/fixtures/render/provenance.tsv`, measured
+      # (plan 1354 backlog, lane-pumlbf1). Each row says whose bytes its
+      # fixture is: the 1.2026.3 jar's (`oracle-1.2026.3`) or the shard's
+      # (`shard`). `provenance-origin-check.sh` draws every row's source on
+      # the 1.2026.3 jar (`plantumlOracle`) and byte-compares it with the
+      # fixture, `<?plantuml ...?>` and `<?plantuml-src ...?>` cut. It fails
+      # on an oracle row the jar draws differently and on a shard row it
+      # draws the same, and its own controls flip one origin each way and
+      # require red. Run on the build box:
+      #   BURL_BUILD_KIND=boxbuild ~/.claude/burl-buildslot.sh \
+      #     nix build .#legacyPackages.x86_64-linux.plantumlChecks.plantuml-provenance-origin
+      legacyPackages.plantumlChecks.plantuml-provenance-origin = pkgs.runCommand "plantuml-provenance-origin"
+        {
+          src = lib.fileset.toSource {
+            root = ./spec/fixtures;
+            fileset = lib.fileset.unions [
+              ./spec/fixtures/raster
+              ./spec/fixtures/render/provenance.tsv
+              ./spec/fixtures/render/provenance-src
+              ./spec/fixtures/render/o3
+              (lib.fileset.difference
+                (lib.fileset.fileFilter (f: f.hasExt "svg") ./spec/fixtures/render)
+                ./spec/fixtures/render/oracle)
+            ];
+          };
+        } ''
+          export HOME=$TMPDIR
+          JOBS=4 ${pkgs.bash}/bin/bash ${./provenance-origin-check.sh} ${plantumlOracle}/bin/plantuml $src
+          touch $out
+        '';
       # The fontconfig file both oracles run under, for a tool that starts
       # the jar itself (`tools/svg-judge/judge.sh`) and must measure with
       # the same fonts.

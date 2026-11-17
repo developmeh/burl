@@ -1,0 +1,8 @@
+@startuml
+!pragma teoz true
+skinparam style strictuml
+Alice -> Bob : hello
+Bob --> Alice : back
+Alice -> Alice : self
+[-> Bob : in
+@enduml

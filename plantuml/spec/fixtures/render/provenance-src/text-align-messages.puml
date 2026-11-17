@@ -1,0 +1,10 @@
+@startuml
+!pragma teoz true
+skinparam defaultTextAlignment center
+participant A
+participant B
+participant C
+A -> C : x
+C -> A : two\nlonger line
+A -> A : s\nlonger
+@enduml

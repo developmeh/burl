@@ -54,7 +54,7 @@ describe "a link in a message label" do
   end
 
   LinkSpec.names.each do |name|
-    it "draws #{name} as 1.2026.8 does" do
+    it "draws #{name} as the oracle does" do
       o = File.read(LinkSpec::DIR / "link-#{name}.svg")
       s = LinkSpec.svg(File.read(LinkSpec::DIR / "link-#{name}.puml"))
       (SvgGeometry.difference(o, s) || SvgGeometry.size_difference(o, s)).should be_nil

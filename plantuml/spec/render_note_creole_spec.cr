@@ -44,7 +44,7 @@ describe "creole in notes and labels" do
   end
 
   NoteCreoleSpec.names.each do |name|
-    it "draws #{name} as 1.2026.8 does" do
+    it "draws #{name} as the oracle does" do
       o = File.read(NoteCreoleSpec::DIR / "notecreole-#{name}.svg")
       s = NoteCreoleSpec.svg(File.read(NoteCreoleSpec::DIR / "notecreole-#{name}.puml"))
       (SvgGeometry.difference(o, s) || SvgGeometry.size_difference(o, s)).should be_nil

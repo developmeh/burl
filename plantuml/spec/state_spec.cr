@@ -59,7 +59,7 @@ end
 
 describe "a state diagram's page (plan 1355 S1)" do
   StateSpec::PAGES.each do |name|
-    it "draws #{name} as 1.2026.8 does" do
+    it "draws #{name} as the oracle does" do
       jar = File.read(StateSpec::DIR / "#{name}.svg")
       ours = StateSpec.svg(StateSpec.source(name))
       SvgGeometry.size_difference(jar, ours).should be_nil

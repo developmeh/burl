@@ -1,0 +1,14 @@
+@startuml
+!pragma teoz true
+skinparam ArrowThickness 0.5
+participant A
+participant B
+participant C
+C -> C : self0
+B -> C : m1
+...
+B -> A ++ : act3
+A --> B -- : ret3
+note right of B : side4
+B -> C : m5
+@enduml

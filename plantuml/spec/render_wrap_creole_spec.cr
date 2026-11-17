@@ -37,7 +37,7 @@ describe "creole in a wrapped label" do
   end
 
   WrapCreoleSpec.names.each do |name|
-    it "draws #{name} as 1.2026.8 does" do
+    it "draws #{name} as the oracle does" do
       o = File.read(WrapCreoleSpec::DIR / "wrapcreole-#{name}.svg")
       s = WrapCreoleSpec.svg(File.read(WrapCreoleSpec::DIR / "wrapcreole-#{name}.puml"))
       (SvgGeometry.difference(o, s) || SvgGeometry.size_difference(o, s)).should be_nil

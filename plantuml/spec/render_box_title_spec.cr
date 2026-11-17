@@ -27,7 +27,7 @@ describe "a box title's lines under defaultTextAlignment" do
     box-title-centre-c4-g-container-boundary
     box-title-left
   ).each do |file|
-    it "draws #{file} as 1.2026.8 does" do
+    it "draws #{file} as the oracle does" do
       dir = Path[__DIR__, "fixtures", "render", "oracle"]
       recorded = File.read(dir / "#{file}.svg")
       svg = BoxTitleSpec.shard(File.read(dir / "#{file}.puml"))

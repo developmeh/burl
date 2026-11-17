@@ -1,0 +1,5 @@
+@startuml
+!pragma teoz true
+participant Alice <<X>>
+Alice -> Bob : hello
+@enduml

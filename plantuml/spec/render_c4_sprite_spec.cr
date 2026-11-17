@@ -89,7 +89,7 @@ describe "a C4 sprite in a participant's name" do
     "sprite-redeclared"         => 2, # `$p` declared person, then robot: robot draws
     "sprite-undeclared"         => 0, # `<$nope>` draws nothing; its line is one blank
   }.each do |file, count|
-    it "draws #{file} as 1.2026.8 does" do
+    it "draws #{file} as the oracle does" do
       C4SpriteSpec.images(File.read(C4SpriteSpec::DIR / "#{file}.svg")).size.should eq(count)
       C4SpriteSpec.difference(file).should be_nil
     end

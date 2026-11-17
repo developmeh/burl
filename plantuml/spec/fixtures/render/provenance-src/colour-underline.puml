@@ -1,0 +1,7 @@
+@startuml
+!pragma teoz true
+skinparam sequenceParticipant underline
+participant "A rather long participant name" as A
+participant "Another long underlined name" as B
+A -> B : hi
+@enduml

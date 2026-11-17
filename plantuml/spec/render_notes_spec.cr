@@ -48,7 +48,7 @@ end
 describe "slice 4's notes, against the oracle's SVG" do
   # T26's shape: one folded note left of the first column, which hangs
   # past the canvas's left edge and so moves it (A17).
-  it "draws `note left of A` byte for byte as the oracle did (notes-left-of.svg)" do
+  it "draws `note left of A` byte for byte as 1.2026.3 did (notes-left-of.svg)" do
     RenderNotesSpec.render("A -> B : x\nnote left of A : n").should eq(RenderNotesSpec.fixture("notes-left-of.svg"))
   end
 
@@ -75,12 +75,12 @@ describe "slice 4's notes, against the oracle's SVG" do
   # two blank lines draws each as a no-break space a space wide; a block
   # with no body lines draws nothing and takes no room. Recorded
   # 2026-10-05 off 1.2026.3; 1.2026.8 draws the same geometry.
-  it "draws an empty note byte for byte as the oracle did (notes-empty.svg)" do
+  it "draws an empty note byte for byte as 1.2026.3 did (notes-empty.svg)" do
     RenderNotesSpec.render("A -> B : x\nnote over A :\nA -> B : y").should eq(RenderNotesSpec.fixture("notes-empty.svg"))
     RenderNotesSpec.render("A -> B : x\nnote over A\n\nend note\nA -> B : y").should eq(RenderNotesSpec.fixture("notes-empty.svg"))
   end
 
-  it "draws a note of blank lines byte for byte as the oracle did (notes-blank-lines.svg)" do
+  it "draws a note of blank lines byte for byte as 1.2026.3 did (notes-blank-lines.svg)" do
     RenderNotesSpec.render("A -> B : x\nnote over A\n\n\nend note\nA -> B : y").should eq(RenderNotesSpec.fixture("notes-blank-lines.svg"))
   end
 
@@ -91,7 +91,7 @@ describe "slice 4's notes, against the oracle's SVG" do
   # A13: a `note left` or `note right` with no participant is written
   # against the message just before it, and joins its row (T33, T35).
   # Recorded 2026-10-05 off 1.2026.3; 1.2026.8 draws the same.
-  it "draws a note right of a message byte for byte as the oracle did (notes-attached-right.svg)" do
+  it "draws a note right of a message byte for byte as 1.2026.3 did (notes-attached-right.svg)" do
     body = "participant A\nparticipant B\nparticipant C\nA -> B : x\nnote right : n"
     RenderNotesSpec.render(body).should eq(RenderNotesSpec.fixture("notes-attached-right.svg"))
   end
@@ -227,7 +227,7 @@ describe "slice 4's notes, against the oracle's SVG" do
     "notes-block-tab-widest"     => "A -> B : m\nnote right\nab\t\t\ncd\nend note",
     "notes-block-tab-spaces"     => "A -> B : m\nnote right\n  \tab\na b\t \nwider line here\nend note",
   }.each do |name, body|
-    it "draws #{name} byte for byte as the oracle did (#{name}.svg)" do
+    it "draws #{name} byte for byte as 1.2026.3 did (#{name}.svg)" do
       RenderNotesSpec.render(body).should eq(RenderNotesSpec.fixture("#{name}.svg"))
     end
   end

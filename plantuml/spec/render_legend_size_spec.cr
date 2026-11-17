@@ -13,7 +13,7 @@ require "./render_c4_sprite_spec"
 describe "a <size> run in a legend table's cell" do
   %w(size10 size12 size14 alone first text-after two-rows colour fill c4-async-row
     c4-show-legend-reltag c4-c-tags default10-size12 default10-size8).each do |file|
-    it "draws lsize-#{file} as 1.2026.8 does" do
+    it "draws lsize-#{file} as the oracle does" do
       C4SpriteSpec.difference("lsize-#{file}").should be_nil
     end
   end
@@ -32,7 +32,7 @@ describe "a <size> run in a legend table's cell" do
   # run of text is at least (AtomText.java:180), so its baseline is higher
   # (11 S6, S21).
   %w(s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s12 s14).each do |file|
-    it "draws lsize-support-#{file} as 1.2026.8 does" do
+    it "draws lsize-support-#{file} as the oracle does" do
       C4SpriteSpec.difference("lsize-support-#{file}").should be_nil
     end
   end

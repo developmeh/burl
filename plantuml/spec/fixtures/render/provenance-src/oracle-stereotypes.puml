@@ -1,0 +1,10 @@
+@startuml
+!pragma teoz true
+participant A <<S>>
+participant B <<S>>
+participant "Ünï" as U
+participant C
+A -> B : x
+B -> U
+U -> C
+@enduml

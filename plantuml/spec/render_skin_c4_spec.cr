@@ -32,7 +32,7 @@ describe "C4's skinparam keys that draw nothing in a sequence diagram" do
     SkinC4Spec.keys.reject { |k| PlantUML::Render::Skin.ignored?(k) }.should be_empty
   end
 
-  it "draws the diagram with all 137 set as 1.2026.8 does, and as without them" do
+  it "draws the diagram with all 137 set as the oracle does, and as without them" do
     o = File.read(SkinC4Spec::DIR / "c4ign-all.svg")
     s = SkinC4Spec.svg(File.read(SkinC4Spec::DIR / "c4ign-all.puml"))
     (SvgGeometry.difference(o, s) || SvgGeometry.size_difference(o, s)).should be_nil
@@ -58,7 +58,7 @@ end
 # participant's and an actor's `<<v1>>` key, which the jar draws.
 describe "C4's per-tag rectangle and person keys, which draw nothing in a sequence diagram" do
   %w(tag-ignore-block tag-ignore-late).each do |file|
-    it "draws #{file} as 1.2026.8 does, and as without the keys" do
+    it "draws #{file} as the oracle does, and as without the keys" do
       o = File.read(SkinC4Spec::DIR / "#{file}.svg")
       s = SkinC4Spec.svg(File.read(SkinC4Spec::DIR / "#{file}.puml"))
       (SvgGeometry.difference(o, s) || SvgGeometry.size_difference(o, s)).should be_nil
@@ -69,7 +69,7 @@ describe "C4's per-tag rectangle and person keys, which draw nothing in a sequen
 
   # The controls: a `<<v1>>` key that 1.2026.8 does draw, drawn the same.
   %w(tag-ignore-ctl-participant tag-ignore-ctl-actor).each do |file|
-    it "draws #{file}, whose key moves the page, as 1.2026.8 does" do
+    it "draws #{file}, whose key moves the page, as the oracle does" do
       o = File.read(SkinC4Spec::DIR / "#{file}.svg")
       s = SkinC4Spec.svg(File.read(SkinC4Spec::DIR / "#{file}.puml"))
       (SvgGeometry.difference(o, s) || SvgGeometry.size_difference(o, s)).should be_nil
@@ -94,7 +94,7 @@ describe "C4's per-tag rectangle and person keys, which draw nothing in a sequen
 end
 
 describe "packageBackgroundColor, which 1.2026.8 draws as a group's fill" do
-  it "draws groups with it transparent, in each spelling, as 1.2026.8 does and as without it" do
+  it "draws groups with it transparent, in each spelling, as the oracle does and as without it" do
     o = File.read(SkinC4Spec::DIR / "c4pkg-transparent.svg")
     s = SkinC4Spec.svg(File.read(SkinC4Spec::DIR / "c4pkg-transparent.puml"))
     # 1.2026.8 draws each group frame twice and the shard once, so

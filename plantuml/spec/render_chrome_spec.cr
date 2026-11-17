@@ -106,7 +106,7 @@ describe "the chrome, as 1.2026.8 draws it" do
   end
 
   # T162 n5, named so CONFORMANCE.md can cite it (Q59, lifted).
-  it "draws a newpage's text as its page's title, as 1.2026.8 does" do
+  it "draws a newpage's text as its page's title, as the oracle does" do
     SvgGeometry.difference(chrome_fixture("np-n5-page2"), chrome_svg("title T\nA -> B : one\nnewpage second page title\nA -> B : two", page: 1)).should be_nil
   end
 
@@ -123,7 +123,7 @@ describe "the chrome, as 1.2026.8 draws it" do
   end
 
   # T159 a1, named so CONFORMANCE.md can cite it: all four together.
-  it "draws a title, a caption, a header and a footer together, as 1.2026.8 does" do
+  it "draws a title, a caption, a header and a footer together, as the oracle does" do
     SvgGeometry.difference(chrome_fixture("a1"), chrome_svg("title T\nheader H\nfooter F\ncaption C\nA -> B : msg")).should be_nil
   end
 

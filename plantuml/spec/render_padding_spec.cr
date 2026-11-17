@@ -100,7 +100,7 @@ describe "skinparam padding, drawn as 1.2026.8 draws it" do
   PaddingSpec::CASES.each do |c|
     probe, n = c.split('-', 2)
     body = PaddingSpec::BODIES[probe]
-    it "draws #{body.inspect} at padding #{n} as 1.2026.8 does (#{c})" do
+    it "draws #{body.inspect} at padding #{n} as the oracle does (#{c})" do
       svg = PaddingSpec.svg(body, n)
       if probe.starts_with?('g')
         PaddingSpec.set_difference("padding-#{c}", svg).should be_nil
@@ -113,7 +113,7 @@ describe "skinparam padding, drawn as 1.2026.8 draws it" do
   # The one-line form draws the same geometry and the banner, on both
   # pages of the glyphs base (`oracle/skinparam-noop-glyphs`'s diagram: every
   # glyph kind, a note of each shape, a self-message, a `newpage`).
-  it "draws the one-line form with its banner, both pages, as 1.2026.8 does" do
+  it "draws the one-line form with its banner, both pages, as the oracle does" do
     OracleExpected.check("render/oracle/padding-glyphs-line40.svg", "render/oracle/padding-glyphs-line40-p2.svg") do
       body = "actor Ac\nboundary Bd\ncontrol Ct\ndatabase Db\nentity En\nqueue Qu\nparticipant P\nAc -> Bd : hi\nCt -> Db : x\n" \
              "En -> Qu : y\nnote left of Ac : a note\nhnote over Bd : an hnote\nrnote right of Qu : an rnote\nP -> P : self\n" \
