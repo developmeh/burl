@@ -104,18 +104,6 @@ module PlantUML::Render
       @reach = {@first.margin_before, @last.margin_after}
     end
 
-    # The `marginBefore` a column has before any tile registers: what the
-    # titles of the boxes it opens gave it (`prepare`), 0 for a column that
-    # opens none. A push a tile makes on the column's `posA` bakes this in
-    # (`GroupTile#margin_before`).
-    def self.title_margin_before(ctx : Context, col : Int32) : Float64
-      ctx.box_frames.select(&.first.index.==(col)).max_of?(&.reach_before) || 0.0
-    end
-
-    protected def reach_before : Float64
-      @reach[0]
-    end
-
     # A box title's size: `defaultFontSize`, else 13 (no key of its own).
     def title_size(ctx : Context) : Float64
       ctx.font_size(nil, TITLE_SIZE)
