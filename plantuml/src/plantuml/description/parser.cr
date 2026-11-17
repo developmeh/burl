@@ -134,6 +134,15 @@ module PlantUML::Description
         grp = @groups.find! { |x| x.alias == name }
         gap(grp.line_number, "", "a boundary #{name} that is never closed")
       end
+      # A warning is drawn as a banner above the diagram (`Banner`), which
+      # only the sequence renderer draws; 1.2026.10 draws it on a
+      # description page too. Refused, named by its first line, rather than
+      # drawn without it (burl-coordinator's ruling, plan 1354 M5b; the
+      # banner is on plan 1277's backlog).
+      warned = @preproc_warnings + @elements.compact_map(&.warning)
+      if first = warned.first?
+        gap(1, "", "a warning banner (#{first[0].inspect}), which the shard draws on sequence pages only,")
+      end
       complete
     end
 

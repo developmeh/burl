@@ -86,7 +86,7 @@ module PlantUML
     # a fence in a note has no folder to resolve it against.
     private def preprocess(lines : Array(String)) : Array(String)
       return lines unless Preproc.wanted?(lines)
-      expanded = Preproc.expand(lines, called: @preproc_called)
+      expanded = Preproc.expand(lines, called: @preproc_called, warnings: @preproc_warnings)
       @origins = expanded.map(&.origin)
       expanded.map(&.text)
     rescue e : Preproc::Error

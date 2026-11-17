@@ -23,7 +23,14 @@ module PlantUML::Preproc
     # The source line of the top-level line being run: what a generated
     # line, or an error, is charged to.
     getter origin = 0
+    # The warnings the preprocessor adds (`TContext.getPreprocessingArtifact`),
+    # in the order raised: a variable declared without `$`
+    # (`Eater.checkVariableStartsWithDollar`, upstream 8ae9ef41).
+    getter warnings = [] of Array(String)
     @pending_add : String? = nil
+    # How many bundled-library `!include <...>`s are running. Their lines
+    # raise no warning: see `warn_without_dollar`.
+    @stdlib = 0
 
     def initialize(@resolver : Resolver, @dir : String? = nil)
       @functions = Functions.new
@@ -361,6 +368,7 @@ module PlantUML::Preproc
       expect_lower(e, "!foreach", s)
       e.skip_spaces
       name = e.varname
+      warn_without_dollar(name)
       e.skip_spaces
       e.expect("in")
       e.skip_spaces
@@ -369,6 +377,21 @@ module PlantUML::Preproc
       f = Memory::Foreach.new(name, items, cur)
       f.skip = true if items.empty?
       f
+    end
+
+    # A variable declared without `$` (`!x =`, `!global x ?=`, `!foreach x
+    # in`) warns in two lines, before the `?=` test, so it warns even when
+    # the variable is already set (`Eater.checkVariableStartsWithDollar`,
+    # @ a00eddaf, 1.2026.10). 1.2026.10 warns wherever the line comes from,
+    # and its bundled library declares every variable with `$` (upstream
+    # 4c5d4f76). The shard's vendored `stdlib/c4` is 1.2026.8's and still
+    # declares four without it, so a bundled-library line raises nothing
+    # here; `preproc_warning_spec.cr` fails once that copy is re-vendored
+    # (plan 1354, M10), and this exemption comes off then.
+    private def warn_without_dollar(name : String) : Nil
+      return if name.starts_with?('$') || @stdlib > 0
+      @warnings << ["This diagram is using the variable '#{name}' declared without '$', which is deprecated and will be removed in the future.",
+                    "You should use '$#{name}' instead in your diagram."]
     end
 
     private def affectation(mem : Memory, s : Line) : Nil
@@ -389,6 +412,7 @@ module PlantUML::Preproc
           name = e.varname
         end
       end
+      warn_without_dollar(name)
       e.skip_spaces
       conditional = e.try('?')
       e.expect('=')
@@ -503,10 +527,13 @@ module PlantUML::Preproc
       text, dir = found
       saved = @dir
       @dir = dir
+      bundled = what.starts_with?('<')
+      @stdlib += 1 if bundled
       begin
         execute(mem, Context.included_lines(text, s.origin), nil)
       ensure
         @dir = saved
+        @stdlib -= 1 if bundled
       end
     end
 

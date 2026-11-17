@@ -172,6 +172,9 @@ module PlantUML
     # The builtins the preprocessor called while expanding the source
     # (09 S12), by name.
     getter preprocessor_calls : Set(String)
+    # The warnings the preprocessor added while expanding the source,
+    # before any command ran (`Preproc::Context#warnings`).
+    getter preprocessor_warnings : Array(Array(String))
 
     def initialize(@name, @title, @header, @footer, @caption, @elements,
                    @participants : Array(Participant), @skinparams,
@@ -180,7 +183,8 @@ module PlantUML
                    @legend_line = nil, @heading_lines = {} of String => Int32,
                    @heading_aligns = {} of String => LegendHorizontal,
                    @heading_padded = Set(String).new,
-                   @preprocessor_calls = Set(String).new)
+                   @preprocessor_calls = Set(String).new,
+                   @preprocessor_warnings = [] of Array(String))
     end
 
     # Columns in the order they are drawn: **a stable sort, by `order`,
@@ -235,8 +239,13 @@ module PlantUML
     # two = PlantUML.parse("skinparam ParticipantPadding 4\nskinparam participantpadding 9\nA -> B")
     # two.warnings.size # => 2
     # ```
+    #
+    # The preprocessor's warnings come first, whatever line raised them:
+    # it runs before any command (measured 2026-11-17 on 1.2026.10, plan
+    # 1354 M5b: `skinparam ParticipantPadding 4` above `!x = 1` still
+    # draws the variable's warning first).
     def warnings : Array(Array(String))
-      elements.compact_map(&.warning).uniq!
+      (preprocessor_warnings + elements.compact_map(&.warning)).uniq!
     end
 
     # Every line this shard will not draw, in source order.

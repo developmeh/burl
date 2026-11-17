@@ -63,7 +63,7 @@ module PlantUML
 
     # The expansion of `lines` (a diagram's, `@startuml` to `@enduml`),
     # each charged to its source line, numbered from 1.
-    def self.expand(lines : Array(String), resolver : Resolver = resolver, dir : String? = nil, called : Set(String)? = nil) : Array(Line)
+    def self.expand(lines : Array(String), resolver : Resolver = resolver, dir : String? = nil, called : Set(String)? = nil, warnings : Array(Array(String))? = nil) : Array(Line)
       ctx = Context.new(resolver, dir)
       body = merge_lines(lines)
       begin
@@ -73,6 +73,7 @@ module PlantUML
         raise e
       end
       called.try(&.concat(ctx.called))
+      warnings.try(&.concat(ctx.warnings))
       split_breaklines(ctx.result)
     end
 
