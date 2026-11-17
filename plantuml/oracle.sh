@@ -17,9 +17,9 @@
 #   plantuml/oracle.sh picture-which            # the binary svg runs
 #
 # **Two oracles** (plan 318, the version-switch slice). Pictures target
-# the version `picture-oracle.pin` names (Paul, 2026-10-11: "1.2026.8 for
-# pictures"; plan 1354 weighs a later one) and text art stays on 1.2026.3
-# (decision K), so `svg` runs the picture oracle and every
+# the version `picture-oracle.pin` names (1.2026.10 since plan 1354, Paul
+# on REVIEW 1405; 1.2026.8 before it, Paul, 2026-10-11) and text art stays
+# on 1.2026.3 (decision K), so `svg` runs the picture oracle and every
 # other mode the text-art one. `check`, `syntax` and `file` stay on
 # 1.2026.3 because each runs `-tutxt` or asks the parser, which is text
 # art's half. `svg-classic` is 1.2026.3's own SVG, which without the teoz

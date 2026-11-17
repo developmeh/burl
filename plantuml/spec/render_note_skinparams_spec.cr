@@ -1,18 +1,21 @@
 require "./spec_helper"
 require "../src/plantuml/render"
 require "./svg_geometry"
+require "./oracle_expected"
 
 # 07's two skinparams that reach notes as well as heads and messages
-# (plan 318, lane-puml-geom6), against the oracle's own SVG under teoz,
-# recorded 2026-10-11 on 1.2026.3 (`o3/`). Each case was measured on
-# 1.2026.8 too, and the two agree on all of them.
+# (plan 318, lane-puml-geom6), against the oracle's own SVG under teoz
+# (`o3/`). It was first recorded 2026-10-11 on 1.2026.3, where each case
+# agreed with 1.2026.8; it is re-recorded from the pinned target, and the
+# MinClassWidth cases the target draws differently are on the
+# expected-DIFF list (plan 1354, M3).
 module NoteSkinparamSpec
   def self.shard(body : String) : String
     PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\n#{body}\n@enduml\n")))
   end
 
   def self.holds(file : String, body : String) : Nil
-    recorded = File.read(Path[__DIR__, "fixtures", "render", "o3", "#{file}.svg"])
+    recorded = OracleExpected.read(Path[__DIR__, "fixtures", "render", "o3", "#{file}.svg"])
     svg = shard(body)
     SvgGeometry.difference(recorded, svg).should be_nil
     SvgGeometry.size_difference(recorded, svg).should be_nil
@@ -49,7 +52,7 @@ describe "skinparam MinClassWidth with a note" do
     "minclass-note-centred-120"         => "skinparam MinClassWidth 120\nparticipant A\nparticipant B\nparticipant C\nskinparam defaultTextAlignment center\nnote over A : x\\nlonger",
   }.each do |file, body|
     it "draws #{body.lines.last} as the oracle does (#{file})" do
-      NoteSkinparamSpec.holds(file, body)
+      OracleExpected.check("render/o3/#{file}.svg") { NoteSkinparamSpec.holds(file, body) }
     end
   end
 end
@@ -72,7 +75,7 @@ describe "skinparam wrapWidth with a note" do
     "wrap-note-message-120"     => "skinparam wrapWidth 120\nparticipant A\nparticipant B\nparticipant C\nA -> B : m\nnote right : on the message with words to wrap",
   }.each do |file, body|
     it "draws #{body.lines.last} as the oracle does (#{file})" do
-      NoteSkinparamSpec.holds(file, body)
+      OracleExpected.check("render/o3/#{file}.svg") { NoteSkinparamSpec.holds(file, body) }
     end
   end
 
