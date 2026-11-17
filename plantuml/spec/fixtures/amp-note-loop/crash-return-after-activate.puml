@@ -1,0 +1,10 @@
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+A -> B : m
+activate B
+note over A : n
+& return r
+@enduml

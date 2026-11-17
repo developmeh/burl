@@ -172,6 +172,27 @@ describe "oracle features" do
     end
   end
 
+  # The picture oracle's own verdict on each `&` run probe
+  # (`fixtures/amp-note-loop/`; plan 1354, M9): it stops with `Infinite
+  # Loop?` on every probe `render/amp_note_loop.cr` refuses (`crash-*`),
+  # and draws every one it lets through (`draw-*`). A `maybe-*` probe is
+  # drawn by ruling whatever the jar does, so it is not held here. These
+  # hold of 1.2026.9 and 1.2026.10, not of 1.2026.8, which draws them all:
+  # the refusal lands with a move to a jar that loops.
+  Dir.glob(Path[__DIR__, "fixtures", "amp-note-loop", "*.puml"].to_s).sort.each do |f|
+    name = File.basename(f, ".puml")
+    next if name.starts_with?("maybe-")
+    crash = name.starts_with?("crash-")
+    it "#{crash ? "stops on" : "draws"} #{name}, as the shard's & run refusal says (M9)" do
+      looped = OracleSteps.run("svg", File.read(f)).stdout.includes?("Infinite Loop?")
+      if crash && !looped
+        fail "the picture oracle draws #{name}: it no longer loops on this & run, so the refusal in render/amp_note_loop.cr can come off (plan 1354, M9)"
+      elsif !crash && looped
+        fail "the picture oracle loops on #{name}, which the shard draws: widen render/amp_note_loop.cr's predicate (plan 1354, M9)"
+      end
+    end
+  end
+
   selected.each do |sc, path, _|
     title = "#{File.basename(path)}: #{sc.title}"
     if reason = OracleRunner.pending_reason(sc)

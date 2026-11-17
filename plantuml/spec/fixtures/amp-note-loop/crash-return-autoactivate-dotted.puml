@@ -1,0 +1,12 @@
+@startuml
+!pragma teoz true
+autoactivate on
+participant A
+participant B
+participant C
+A -> B : m
+B -> C : n
+C --> B : r
+note over A : nn
+& return r2
+@enduml
