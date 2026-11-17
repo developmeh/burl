@@ -1,10 +1,11 @@
 require "./spec_helper"
 require "./svg_geometry"
+require "./oracle_expected"
 require "../src/plantuml/render"
 
 # The chrome: title, caption, header and footer (08 §8.16, T159-T165;
-# plan 318, lane-puml-chrome). Each fixture is 1.2026.8's own SVG
-# (`fixtures/render/o8/chrome-*.svg`, recorded 2026-10-16 from the jar,
+# plan 318, lane-puml-chrome). Each fixture is the picture oracle's own SVG
+# (`fixtures/render/oracle/chrome-*.svg`, recorded 2026-10-16 from the jar,
 # sha256 5e1ecfa8…c462; burl-44's probes from note 533, the rest
 # lane-puml-chrome's), compared element by element.
 private def chrome_svg(body : String, page : Int32 = 0) : String
@@ -12,7 +13,7 @@ private def chrome_svg(body : String, page : Int32 = 0) : String
 end
 
 private def chrome_fixture(name : String) : String
-  File.read(Path[__DIR__, "fixtures", "render", "o8", "chrome-#{name}.svg"])
+  OracleExpected.read(Path[__DIR__, "fixtures", "render", "oracle", "chrome-#{name}.svg"])
 end
 
 describe "the chrome, as 1.2026.8 draws it" do
@@ -65,7 +66,9 @@ describe "the chrome, as 1.2026.8 draws it" do
     "c0053" => "title\n  First line\n  Second line\nend title\nAlice -> Bob : hi",
   }.each do |name, body|
     it "draws #{body.gsub("\n", " / ")} (chrome-#{name})" do
-      SvgGeometry.difference(chrome_fixture(name), chrome_svg(body)).should be_nil
+      OracleExpected.check("render/oracle/chrome-#{name}.svg") do
+        SvgGeometry.difference(chrome_fixture(name), chrome_svg(body)).should be_nil
+      end
     end
   end
 

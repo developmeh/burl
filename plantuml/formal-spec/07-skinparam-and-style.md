@@ -540,7 +540,7 @@ text, on both); and 1.2026.8's page separator stays `#181818` under
 turns `#E7E7E7` only under `monochrome reverse`.
 
 **A box's stereotype** (plan 318 RND-3a, note 549; measured 2026-10-16
-on 1.2026.8, `o8/boxst-*`, T177 in 08). `box "Box" <<st>>` draws exactly
+on 1.2026.8, `oracle/boxst-*`, T177 in 08). `box "Box" <<st>>` draws exactly
 what `box "Box"` draws: the stereotype is never drawn and moves nothing.
 It selects the box's colours (`Doll.getUsedStyles`):
 - `sequencebox<<st>>BackgroundColor`, `BorderColor` and `FontColor`
@@ -578,8 +578,8 @@ two stereotyped boxes, a wrapped label, a note and a legend; again by
 burl-support, 2026-11-06, on 11 diagrams with groups as well), the SVG is
 byte for byte the plain one's, where a participant's and a box
 stereotype's fill and a participant's font size, the controls, all move;
-and all 137 at C4's own values draw the same (`o8/c4ign-all`,
-`o8/c4ign-base`). In note 512's words, **no effect found in sequence
+and all 137 at C4's own values draw the same (`oracle/c4ign-all`,
+`oracle/c4ign-base`). In note 512's words, **no effect found in sequence
 diagrams: the element kinds they style (rectangle, person, package)
 don't occur there, and box stereotypes aren't drawn**. They are not
 proven inert. The list names keys, not families: a rectangle, person or
@@ -598,8 +598,8 @@ diagrams, 14 of them with a group, `transparent`, `Transparent`,
 `TRANSPARENT` and `#transparent`, under `packageBackgroundColor`,
 `package_background_color` and a `skinparam package { }` block, before
 and after the body, each gave the plain SVG byte for byte, where
-`#FF0000` before the body filled all 14 (`o8/c4pkg-transparent`,
-`o8/c4pkg-base`). Java reads the word as `HColorSet.parseColor` does:
+`#FF0000` before the body filled all 14 (`oracle/c4pkg-transparent`,
+`oracle/c4pkg-base`). Java reads the word as `HColorSet.parseColor` does:
 one leading `#` dropped, case ignored. **Accepted as `transparent`; any
 other value is refused by name**, wherever it is written, until the group
 fill is drawn: a quoted `"transparent"`, `background` (which Java also
@@ -3362,7 +3362,7 @@ Base: `participant Alice` / `participant Bob` / `Alice -> Bob : hello world` / `
 | `skinparam sequencePadding 40`, `sequence.Padding 40`, `skinparam sequence { Padding 40 }`, `skinparam participant { Padding 40 }` | 155x170 | none | none |
 | `<style> participant { Padding 40 } </style>` (control) | 247x302 | none | heads 110.786 and 106.18 wide |
 
-On the two-page glyphs base of `o8/skinparam-noop-glyphs` (every glyph kind, a note of each shape, a self-message, a `newpage`), the six banner-free spellings at 40 are byte for byte the plain SVG on both pages, the source instruction cut (`o8/partpad-glyphs-*.svg`). The bare one-line key draws the banner on both pages (413x478 against 413x457; page 2 413x263 against 413x241).
+On the two-page glyphs base of `oracle/skinparam-noop-glyphs` (every glyph kind, a note of each shape, a self-message, a `newpage`), the six banner-free spellings at 40 are byte for byte the plain SVG on both pages, the source instruction cut (`oracle/partpad-glyphs-*.svg`). The bare one-line key draws the banner on both pages (413x478 against 413x457; page 2 413x263 against 413x241).
 
 The banner, on `A -> B : hello` (plain 97x138):
 
@@ -3415,7 +3415,7 @@ Every consequence measured, N = 5 unless said:
 | a box title | 2N taller: the heads under it 2N lower, the title N lower, centred; a box with no title, no block | |
 | a legend | 2N wider and taller, the text N in | 25.344 x 29.068 -> 35.344 x 39.068 |
 
-N = 0 (`padding 0`, `00`) is the plain picture. A fractional N pads by that fraction (0.5, 2.5, 7.25 measured; a note's outline is truncated to whole units as it always is). The one-line `skinparam padding N` draws the same and its banner (T138), on every page. Not measured: padding beside `MinClassWidth`, `SequenceMessagePadding` or `SequenceMessageMargin`, each of which also sizes a text's box, and a negative or non-numeric value; the shard refuses those by name. Fixtures: `spec/fixtures/render/o8/padding-*.svg`.
+N = 0 (`padding 0`, `00`) is the plain picture. A fractional N pads by that fraction (0.5, 2.5, 7.25 measured; a note's outline is truncated to whole units as it always is). The one-line `skinparam padding N` draws the same and its banner (T138), on every page. Not measured: padding beside `MinClassWidth`, `SequenceMessagePadding` or `SequenceMessageMargin`, each of which also sizes a text's box, and a negative or non-numeric value; the shard refuses those by name. Fixtures: `spec/fixtures/render/oracle/padding-*.svg`.
 
 ### T140. 1.2026.8: `defaultTextAlignment` aligns each line of a box title
 
@@ -3446,7 +3446,7 @@ The shard:
 - refuses `right` by name, as it refuses `defaultTextAlignment right` everywhere;
 - refuses `centre` and `middle`, which 1.2026.8 reads as left.
 
-Fixtures: `spec/fixtures/render/o8/box-title-*.svg`.
+Fixtures: `spec/fixtures/render/oracle/box-title-*.svg`.
 
 ### T141. 1.2026.8: `defaultFontColor` and `<element>FontColor` colour the chrome wherever they are written
 
@@ -3488,7 +3488,7 @@ The colour each chrome line draws in, the same for all four elements:
 
 So between `D` and `K`, the last one written wins, and either one reaches the chrome from any line. A two-line `title` / `end title` block takes `D` on both lines. A newpage's title (08 C6) takes `D` and `titleFontColor` as the first page's title does, including when the key is written after the `newpage`. A colour that reads as no paint (`Colour.parse`'s `transparent`, `none` and `background`) removes the line from the SVG and keeps its room, on a two-line block and a newpage's title too (burl-support F1, probe a19).
 
-The shard draws each chrome line in the `Skin` role `{<element>, FONT}`, which `defaultFontColor` reaches as a root key (`skin.cr`, `ROOT`). The four `<element>FontColor` keys are drawn. The other chrome font keys (`<element>FontSize`, `FontStyle`, `FontName`) stay refused (08 C8). For the chrome, `skin_position.tsv` classes the four keys `global`. It classes `defaultFontColor` `partial`, which is global for the chrome. A `D` written after a participant or a message is still refused, because it would colour them only from its line onward. A `D` written after the chrome line alone draws. A chrome line with no paint is laid out and not written (`Draw.chrome`). Any other text whose colour is no paint, by `D` or by its own element's font key, is laid out and not written either (`Draw.text`), as 1.2026.8 does: every other byte of its page, the viewBox included, is the coloured page's. An OpenIconic icon in such a run is the exception: 1.2026.8 still writes its path, at the same points, with `fill="none"` (plan 318, lane-puml-nofill; fixtures `spec/fixtures/render/o8/nofill-*.svg`). Probes and verdicts: plantuml.burl note 55 (under note 34), lane-puml-chromecolor. Fixtures: `spec/fixtures/render/o8/chrome-col-*.svg`.
+The shard draws each chrome line in the `Skin` role `{<element>, FONT}`, which `defaultFontColor` reaches as a root key (`skin.cr`, `ROOT`). The four `<element>FontColor` keys are drawn. The other chrome font keys (`<element>FontSize`, `FontStyle`, `FontName`) stay refused (08 C8). For the chrome, `skin_position.tsv` classes the four keys `global`. It classes `defaultFontColor` `partial`, which is global for the chrome. A `D` written after a participant or a message is still refused, because it would colour them only from its line onward. A `D` written after the chrome line alone draws. A chrome line with no paint is laid out and not written (`Draw.chrome`). Any other text whose colour is no paint, by `D` or by its own element's font key, is laid out and not written either (`Draw.text`), as 1.2026.8 does: every other byte of its page, the viewBox included, is the coloured page's. An OpenIconic icon in such a run is the exception: 1.2026.8 still writes its path, at the same points, with `fill="none"` (plan 318, lane-puml-nofill; fixtures `spec/fixtures/render/oracle/nofill-*.svg`). Probes and verdicts: plantuml.burl note 55 (under note 34), lane-puml-chromecolor. Fixtures: `spec/fixtures/render/oracle/chrome-col-*.svg`.
 
 ### T142. 1.2026.8: C4's sprite declarations draw nothing
 
@@ -3520,7 +3520,7 @@ The shard:
 - refuses any other `sprite` line, `nosuch` included, as not sequence-diagram syntax;
 - refuses a use, `<$person>`, where it is written, as creole or an escape.
 
-Fixtures: `spec/fixtures/render/o8/sprite-decl-*.svg`, with `c4-decl-base`.
+Fixtures: `spec/fixtures/render/oracle/sprite-decl-*.svg`, with `c4-decl-base`.
 
 2026-11-07, lane-puml-c4sprite: a use in a participant's name is drawn
 now, as 11 S15 says (transcript 11 T15). Elsewhere it is refused, each
@@ -3563,7 +3563,7 @@ The shard:
 - refuses `referenceHeader` with a ref, and `delay` with a delay that has text, by name, until the colours are drawn;
 - still refuses every other `<style>` block whole (G4), C4's spelt with another case or value included.
 
-Fixtures: `spec/fixtures/render/o8/style-c4*.svg`, with `c4-decl-base`, `style-c4-ref-base` and `style-c4-delay-base`.
+Fixtures: `spec/fixtures/render/oracle/style-c4*.svg`, with `c4-decl-base`, `style-c4-ref-base` and `style-c4-delay-base`.
 
 ### T144. 1.2026.8: a head's stereotype font size
 
@@ -3615,7 +3615,7 @@ The shard:
 - refuses any value that is not a whole number above 0, by name, as for the other font sizes;
 - refuses a stereotype-qualified key by name.
 
-Fixtures: `spec/fixtures/render/o8/stereo-size-*.svg`.
+Fixtures: `spec/fixtures/render/oracle/stereo-size-*.svg`.
 
 ### T145. 1.2026.8: C4's per-tag rectangle and person keys draw nothing
 
@@ -3646,7 +3646,7 @@ It writes them for `rectangle`, `database`, `queue`, `person`, `actor`, `partici
 
 The shard ignores the four keys under `rectangle<<S>>` and `person<<S>>`, for any stereotype S (`Skin::C4_TAG_IGNORED`). Every other key under a tagged rectangle or person stays refused by name, as do the untagged keys `C4_IGNORED` does not list.
 
-Fixtures: `spec/fixtures/render/o8/tag-ignore-*.svg`.
+Fixtures: `spec/fixtures/render/oracle/tag-ignore-*.svg`.
 
 ### T146. 1.2026.8: a message's stereotype, and the `arrow<<S>>Color` that styles it
 
@@ -3700,7 +3700,7 @@ The shard:
 - refuses by name any other part, a part in capitals, a space anywhere in the value, and every other key under `arrow<<S>>` (`FontColor`, `Thickness`, ...);
 - refuses a tag on an arrow with a circle end, on a half head (`-\`, `-/`, `-\\`), and `line.bold` on an arrow with a cross end: not measured.
 
-Fixtures: `spec/fixtures/render/o8/arrow-tag-*.svg`.
+Fixtures: `spec/fixtures/render/oracle/arrow-tag-*.svg`.
 
 
 ## Where burl differs

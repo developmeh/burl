@@ -20,8 +20,9 @@
 # text files. `plantumlChecks.plantuml-oracle` is the exception Paul ruled on
 # 2026-09-26 (plan 193, decision D: "the @oracle check may depend on
 # the nix plantuml binary"). It re-runs the `@oracle` scenarios against
-# the binaries the flake pins (1.2026.8 for pictures, 1.2026.3 for text
-# art: plan 318, the version switch), so drift between the oracle and the
+# the binaries the flake pins (pictures on the version `picture-oracle.pin`
+# names, text art on 1.2026.3: plan 318, the version switch), so drift
+# between the oracle and the
 # transcripts is a red check instead of a sentence in CONFORMANCE.md.
 { ... }:
 {
@@ -158,32 +159,33 @@
       '';
       plantumlOracle = plantumlJarWrapper "${pkgs.plantuml}/lib/plantuml.jar";
 
-      # The picture oracle (plan 318, the version-switch slice): PlantUML
-      # 1.2026.8, which SVG, PDF and PNG target (Paul, 2026-10-11,
-      # "1.2026.8 for pictures"). Text art stays on 1.2026.3 above
-      # (decision K: 1.2026.8's text art is unfinished and crashes on any
-      # divider), so the flake carries both. The same nixpkgs derivation
-      # -- its JRE, its graphviz, its wrapper -- over the release jar,
-      # pinned by hash, under the same fonts, so a coordinate that moves
-      # between the two oracles is a fact about PlantUML and not about a
-      # font. 1.2026.8 ships no `plantuml-pdf-` jar, the asset nixpkgs
-      # fetches for 1.2026.3; the plain jar is the one every 1.2026.8
-      # probe was taken with (sha256 5e1ecfa8...c462).
-      plantumlPictureJar = pkgs.plantuml.overrideAttrs (_: rec {
+      # The picture jars, by version. SVG, PDF and PNG target the one
+      # `picture-oracle.pin` names (plan 318, Paul, 2026-10-11: "1.2026.8 for
+      # pictures"; plan 1354 weighs a later one), and every other stays
+      # callable by name. Text art stays on 1.2026.3 above (decision K: the
+      # picture jars' text art crashes on any divider, re-measured on
+      # 1.2026.9 on 2026-11-17), so the flake carries both.
+      # Each is the same nixpkgs derivation -- its JRE, its graphviz, its
+      # wrapper -- over a release jar pinned by hash, under the same
+      # fonts, so a coordinate that moves between two oracles is a fact
+      # about PlantUML and not about a font. Neither release ships the
+      # `plantuml-pdf-` jar nixpkgs fetches for 1.2026.3; each is the plain
+      # jar.
+      #
+      # 1.2026.8: the jar every 1.2026.8 probe was taken with (sha256
+      # 5e1ecfa8...c462).
+      plantumlPicture8Jar = pkgs.plantuml.overrideAttrs (_: rec {
         version = "1.2026.8";
         src = pkgs.fetchurl {
           url = "https://github.com/plantuml/plantuml/releases/download/v${version}/plantuml-${version}.jar";
           hash = "sha256-Xh7PqOzTLJCwO787HrbwIJQ/mKsPz0AyvjGgAC7ixGI=";
         };
       });
-      plantumlPicture = plantumlJarWrapper "${plantumlPictureJar}/lib/plantuml.jar";
-      # The candidate picture oracle, PlantUML 1.2026.9 (plan 1354, R1).
-      # The gates stay on 1.2026.8 above until Paul rules on 1354's
-      # REVIEW. This one is built the same way, over the plain release jar
-      # under the same fonts, so the two differ only in the jar.
-      # Provenance: GitHub release v1.2026.9, published 2026-10-17; the
-      # asset's digest on that release is sha256 aa4a1d06...81de, which is
-      # this hash. Its tag is commit 18d0aae311a4f1eb3723bb4b0ad939185e22f166.
+      plantumlPicture8 = plantumlJarWrapper "${plantumlPicture8Jar}/lib/plantuml.jar";
+      # 1.2026.9 (plan 1354, R1): GitHub release v1.2026.9, published
+      # 2026-10-17. The asset's digest on that release is sha256
+      # aa4a1d06...81de, which is this hash. Its tag is commit
+      # 18d0aae311a4f1eb3723bb4b0ad939185e22f166.
       plantumlPicture9Jar = pkgs.plantuml.overrideAttrs (_: rec {
         version = "1.2026.9";
         src = pkgs.fetchurl {
@@ -208,11 +210,23 @@
       # The picture jars by version, for a tool that is told which one to
       # run (`plantumlJudge`'s `oracle`, and the jar-vs-jar compare).
       pictureJars = {
-        "1.2026.8" = plantumlPictureJar;
+        "1.2026.8" = plantumlPicture8Jar;
         "1.2026.9" = plantumlPicture9Jar;
         "1.2026.10" = plantumlPicture10Jar;
       };
       pictureJar = v: pictureJars.${v} or (throw "no picture oracle ${v}; there are ${lib.concatStringsSep ", " (builtins.attrNames pictureJars)}");
+      # The target, which every gate and `oracle.sh svg` run by default: the
+      # version `picture-oracle.pin` names first, beside the build its jar
+      # reports (the `@oracle` runner refuses any other). Moving the target
+      # is that one line, once the version is in `pictureJars`. A third
+      # field names the version before it, which the expected-DIFF list's
+      # examples are still measured against (`spec/oracle_expected.cr`).
+      # Split on any run of whitespace, as the shell and Crystal readers do.
+      picturePin = builtins.filter (s: builtins.isString s && s != "") (builtins.split "[[:space:]]+" (lib.fileContents ./picture-oracle.pin));
+      pictureVersion = builtins.elemAt picturePin 0;
+      pictureBefore = if builtins.length picturePin > 2 then builtins.elemAt picturePin 2 else null;
+      plantumlPictureJar = pictureJar pictureVersion;
+      plantumlPicture = plantumlJarWrapper "${plantumlPictureJar}/lib/plantuml.jar";
       # What `plantumlJudge` runs judge.sh from: the script, its helpers,
       # and the two files its composite check reads by relative path.
       svgJudgeSrc = lib.fileset.toSource {
@@ -221,6 +235,7 @@
           ./tools/svg-judge/judge.sh
           ./tools/svg-judge/oracle_frames.py
           ./tools/oracle-composite/Composite.java
+          ./picture-oracle.pin
           ./spec/fixtures/oracle-composite.txt
         ];
       };
@@ -377,12 +392,13 @@
       # `oracle.sh`'s default binary, and the way a hand probe reaches the
       # check's: `nix run .#plantuml-oracle -- -tutxt -pipe < x.puml`.
       packages.plantuml-oracle = plantumlOracle;
-      # The picture oracle, 1.2026.8: `oracle.sh svg`'s default binary, and
-      # `nix run .#plantuml-oracle-picture -- -tsvg -pipe < x.puml`.
+      # The picture oracle, the pinned target: `oracle.sh svg`'s default
+      # binary, and `nix run .#plantuml-oracle-picture -- -tsvg -pipe < x.puml`.
       packages.plantuml-oracle-picture = plantumlPicture;
-      # The candidate, 1.2026.9 (plan 1354): no gate runs it.
-      # `nix run .#plantuml-oracle-picture-1-2026-9 -- -tsvg -pipe < x.puml`,
-      # or `PLANTUML_PICTURE_VERSION=1.2026.9 oracle.sh svg`.
+      # Each picture jar by its version, the target included:
+      # `nix run .#plantuml-oracle-picture-1-2026-8 -- -tsvg -pipe < x.puml`,
+      # or `PLANTUML_PICTURE_VERSION=1.2026.8 oracle.sh svg`.
+      packages.plantuml-oracle-picture-1-2026-8 = plantumlPicture8;
       packages.plantuml-oracle-picture-1-2026-9 = plantumlPicture9;
       # The second candidate, 1.2026.10 (plan 1354, R2): no gate runs it.
       packages.plantuml-oracle-picture-1-2026-10 = plantumlPicture10;
@@ -416,7 +432,7 @@
         { src = ./spec/fixtures/oracle-candidate; } ''
           export HOME=$TMPDIR
           fail() { echo "plantuml-oracle-candidate: $*" >&2; exit 1; }
-          v8=$(${plantumlPicture}/bin/plantuml -version 2>&1 | head -1)
+          v8=$(${plantumlPicture8}/bin/plantuml -version 2>&1 | head -1)
           v9=$(${plantumlPicture9}/bin/plantuml -version 2>&1 | head -1)
           v10=$(${plantumlPicture10}/bin/plantuml -version 2>&1 | head -1)
           case $v8 in "PlantUML version 1.2026.8 / 149874a "*) ;; *) fail "1.2026.8's jar says: $v8" ;; esac
@@ -432,7 +448,7 @@
           for f in same-description same-state diff-sequence smetana-description; do
             for v in 8 9 10; do
               case $v in
-                8) p=${plantumlPicture} ;;
+                8) p=${plantumlPicture8} ;;
                 9) p=${plantumlPicture9} ;;
                 10) p=${plantumlPicture10} ;;
               esac
@@ -491,10 +507,10 @@
       # succeeds whatever judge.sh exits, so a failed run's verdicts and
       # stderr can still be read: `$out/rc` holds its exit status.
       #
-      # `oracle` names the picture jar the pages are judged against:
-      # "1.2026.8", the target, or "1.2026.9" or "1.2026.10", the candidates plan 1354
-      # weighs (`just box-judge --oracle 1.2026.9 ...`).
-      legacyPackages.plantumlJudge = { src, list ? null, old, new, oracle ? "1.2026.8" }:
+      # `oracle` names the picture jar the pages are judged against: by
+      # default the target `picture-oracle.pin` names, or any version in
+      # `pictureJars` (`just box-judge --oracle 1.2026.8 ...`).
+      legacyPackages.plantumlJudge = { src, list ? null, old, new, oracle ? pictureVersion }:
         pkgs.stdenv.mkDerivation {
           name = "plantuml-judge";
           src = svgJudgeSrc;
@@ -657,6 +673,7 @@
               ./tools/svg-judge/judge.sh
               ./tools/svg-judge/oracle_frames.py
               ./tools/svg-judge/controls/judge_controls.sh
+              ./picture-oracle.pin
               ./tools/svg-judge/controls/shard-refusal.svg
             ];
           };
@@ -686,6 +703,7 @@
               ./tools/svg-judge/judge.sh
               ./tools/svg-judge/oracle_frames.py
               ./tools/svg-judge/judge-selftest.sh
+              ./picture-oracle.pin
               ./tools/svg-judge/controls/base.svg
               ./tools/svg-judge/controls/jar-error.svg
               ./tools/svg-judge/controls/shard-refusal.svg
@@ -723,7 +741,7 @@
         let
           src = lib.fileset.toSource {
             root = ./.;
-            fileset = lib.fileset.unions [ ./oracle.sh ./oracle-selftest.sh ];
+            fileset = lib.fileset.unions [ ./oracle.sh ./oracle-selftest.sh ./picture-oracle.pin ];
           };
         in
         pkgs.runCommand "plantuml-oracle-selftest" { } ''
@@ -762,6 +780,10 @@
           export LANG=C.UTF-8
           export PLANTUML=${plantumlOracle}/bin/plantuml
           export PLANTUML_PICTURE=${plantumlPicture}/bin/plantuml
+          # The jar before the target, when the pin names one, for the first
+          # pass of the examples the expected-DIFF list still measures
+          # against it (`spec/oracle_expected.cr`).
+          ${lib.optionalString (pictureBefore != null) "export PLANTUML_PICTURE_BEFORE=${plantumlJarWrapper "${pictureJar pictureBefore}/lib/plantuml.jar"}/bin/plantuml"}
           mkdir -p "$HOME/.java/.userPrefs"
           patchShebangs oracle.sh
           # The renderer's width tables (plan 318, decision E) are
@@ -819,7 +841,7 @@
         installPhase = "touch $out";
       };
 
-      # The pages judged against 1.2026.8's own PNG and never an SVG
+      # The pages judged against the picture oracle's own PNG and never an SVG
       # rasteriser (`oracle-png-check.sh`): a combining mark Java leaves
       # unshaped, which resvg and rsvg shape (formal-spec 10 S3; coordinator,
       # 2026-10-15). It runs the picture oracle, so it keeps the JVM's

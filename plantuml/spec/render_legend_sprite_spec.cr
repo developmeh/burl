@@ -7,8 +7,8 @@ require "./render_c4_sprite_spec"
 # `SHOW_LEGEND` writes it, as 1.2026.8 draws it (formal-spec 11 S20, T20):
 # its pixels times its scale times the cell's size over 13, one bilinear
 # resample, coloured from the row's fill to its run's colour, beside text
-# and inside a `<color>` run. Each fixture is 1.2026.8's own SVG
-# (`o8/lsprite-*`, recorded 2026-11-08, the jar at `149874a` under
+# and inside a `<color>` run. Each fixture is the picture oracle's own SVG
+# (`oracle/lsprite-*`, recorded 2026-11-08, the jar at `149874a` under
 # the oracle's fonts), compared as `render_c4_sprite_spec` compares a
 # page: its shapes and text by geometry, each image by its size, place and
 # decoded pixels.

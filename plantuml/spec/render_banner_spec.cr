@@ -1,11 +1,12 @@
 require "./spec_helper"
 require "../src/plantuml/render"
 require "./svg_geometry"
+require "./oracle_expected"
 
 # `skinparam ParticipantPadding` and `padding`, and the warnings banner
 # 1.2026.8 draws for them (07 T22, T138; plan 318, lane-puml-pre; Paul,
-# 2026-10-15: "Draw the banner, matching 1.2026.8"). Every fixture is
-# 1.2026.8's own SVG (`o8/`), recorded 2026-10-15 from the jar at
+# 2026-10-15: "Draw the banner, matching 1.2026.8"). Every fixture is the
+# picture oracle's own SVG (`oracle/`), recorded 2026-10-15 from the jar at
 # `149874a` with the oracle's fonts.conf.
 module BannerSpec
   def self.source(body : String) : String
@@ -17,13 +18,15 @@ module BannerSpec
   end
 
   def self.fixture(name : String) : String
-    File.read(Path[__DIR__, "fixtures", "render", "o8", "#{name}.svg"])
+    OracleExpected.read(Path[__DIR__, "fixtures", "render", "oracle", "#{name}.svg"])
   end
 
   # A fixture without its `plantuml-src` instruction, which encodes the
-  # source and so differs whenever the source does.
+  # source and so differs whenever the source does, and without the
+  # `data-source-line` 1.2026.9 writes on its wrapper groups, which a
+  # skinparam line above the diagram moves (1.2026.8 wrote none).
   def self.drawn(name : String) : String
-    fixture(name).sub(/<\?plantuml-src [^?]*\?>/, "")
+    fixture(name).sub(/<\?plantuml-src [^?]*\?>/, "").gsub(/ data-source-line="\d+"/, "")
   end
 
   # nil when the shard's page draws as the fixture does, to three
@@ -35,7 +38,7 @@ module BannerSpec
     SvgGeometry.difference(o, svg) || SvgGeometry.size_difference(o, svg)
   end
 
-  # The base `o8/skinparam-noop-glyphs` was recorded from: every glyph
+  # The base `oracle/skinparam-noop-glyphs` was recorded from: every glyph
   # kind, a note of each shape, a self-message and a `newpage`.
   GLYPHS = "actor Ac\nboundary Bd\ncontrol Ct\ndatabase Db\nentity En\nqueue Qu\nparticipant P\nAc -> Bd : hi\nCt -> Db : x\n" \
            "En -> Qu : y\nnote left of Ac : a note\nhnote over Bd : an hnote\nrnote right of Qu : an rnote\nP -> P : self\n" \
@@ -70,10 +73,12 @@ describe "ParticipantPadding and padding spellings that change nothing" do
   # The control: the one-line bare key is not the plain picture on the
   # oracle (the fixture differs), and the shard draws it as the fixture.
   it "draws the bare one-line key with the banner, on both pages, as 1.2026.8 does" do
-    BannerSpec.drawn("partpad-glyphs-pp").should_not eq(BannerSpec.drawn("skinparam-noop-glyphs"))
-    pages = BannerSpec.pages("skinparam ParticipantPadding 40\n#{BannerSpec::GLYPHS}")
-    pages.size.should eq(2)
-    {"", "-p2"}.each_with_index { |p, i| BannerSpec.difference("partpad-glyphs-pp#{p}", pages[i]).should be_nil }
+    OracleExpected.check("render/oracle/partpad-glyphs-pp.svg", "render/oracle/partpad-glyphs-pp-p2.svg") do
+      BannerSpec.drawn("partpad-glyphs-pp").should_not eq(BannerSpec.drawn("skinparam-noop-glyphs"))
+      pages = BannerSpec.pages("skinparam ParticipantPadding 40\n#{BannerSpec::GLYPHS}")
+      pages.size.should eq(2)
+      {"", "-p2"}.each_with_index { |p, i| BannerSpec.difference("partpad-glyphs-pp#{p}", pages[i]).should be_nil }
+    end
   end
 
   # `padding` pads every text (`render_padding_spec.cr`); a
@@ -115,9 +120,11 @@ describe "the warnings banner" do
     "banner-monochrome-reverse" => "skinparam monochrome reverse\nskinparam ParticipantPadding 40\nA -> B : hello",
   }.each do |name, body|
     it "draws #{body.inspect} as 1.2026.8 does (#{name})" do
-      pages = BannerSpec.pages(body)
-      pages.size.should eq(1)
-      BannerSpec.difference(name, pages[0]).should be_nil
+      OracleExpected.check("render/oracle/#{name}.svg") do
+        pages = BannerSpec.pages(body)
+        pages.size.should eq(1)
+        BannerSpec.difference(name, pages[0]).should be_nil
+      end
     end
   end
 
@@ -125,17 +132,19 @@ describe "the warnings banner" do
   # the shard's SVG against the fixture's (which writes `#FFC` for
   # `#FFFFCC`), plain and under each monochrome.
   it "paints the rect and the text as 1.2026.8 does" do
-    {
-      ""                               => {"banner-pp", {"#FFC", "#FD8", "#000"}, {"#FFFFCC", "#FFDD88", "#000000"}},
-      "skinparam monochrome true\n"    => {"banner-monochrome-true", {"#F9F9F9", "#DDD", "#000"}, {"#F9F9F9", "#DDDDDD", "#000000"}},
-      "skinparam monochrome reverse\n" => {"banner-monochrome-reverse", {"#060606", "#222", "#FFF"}, {"#060606", "#222222", "#FFFFFF"}},
-    }.each do |body, (name, (o_fill, o_stroke, o_ink), (fill, stroke, ink))|
-      o = BannerSpec.fixture(name)
-      o.should contain(%(<rect x="8" y="8" width="371.23" height="16.641" fill="#{o_fill}" style="stroke:#{o_stroke};stroke-width:3;" rx="2.5" ry="2.5"/>))
-      o.should contain(%(<text x="15" y="18.641" fill="#{o_ink}" font-size="10" textLength="361.23" font-family="monospace">))
-      svg = BannerSpec.pages("#{body}skinparam ParticipantPadding 40\nA -> B : hello")[0]
-      svg.should contain(%(<rect fill="#{fill}" height="16.6406" rx="2.5" ry="2.5" style="stroke:#{stroke};stroke-width:3;" width="371.2305" x="8" y="8"/>))
-      svg.should contain(%(<text fill="#{ink}" font-family="monospace" font-size="10" lengthAdjust="spacing" textLength="361.2305" x="15" y="18.6406">))
+    OracleExpected.check("render/oracle/banner-pp.svg", "render/oracle/banner-monochrome-true.svg", "render/oracle/banner-monochrome-reverse.svg") do
+      {
+        ""                               => {"banner-pp", {"#FFC", "#FD8", "#000"}, {"#FFFFCC", "#FFDD88", "#000000"}},
+        "skinparam monochrome true\n"    => {"banner-monochrome-true", {"#F9F9F9", "#DDD", "#000"}, {"#F9F9F9", "#DDDDDD", "#000000"}},
+        "skinparam monochrome reverse\n" => {"banner-monochrome-reverse", {"#060606", "#222", "#FFF"}, {"#060606", "#222222", "#FFFFFF"}},
+      }.each do |body, (name, (o_fill, o_stroke, o_ink), (fill, stroke, ink))|
+        o = BannerSpec.fixture(name)
+        o.should contain(%(<rect x="8" y="8" width="371.23" height="16.641" fill="#{o_fill}" style="stroke:#{o_stroke};stroke-width:3;" rx="2.5" ry="2.5"/>))
+        o.should contain(%(<text x="15" y="18.641" fill="#{o_ink}" font-size="10" textLength="361.23" font-family="monospace">))
+        svg = BannerSpec.pages("#{body}skinparam ParticipantPadding 40\nA -> B : hello")[0]
+        svg.should contain(%(<rect fill="#{fill}" height="16.6406" rx="2.5" ry="2.5" style="stroke:#{stroke};stroke-width:3;" width="371.2305" x="8" y="8"/>))
+        svg.should contain(%(<text fill="#{ink}" font-family="monospace" font-size="10" lengthAdjust="spacing" textLength="361.2305" x="15" y="18.6406">))
+      end
     end
   end
 

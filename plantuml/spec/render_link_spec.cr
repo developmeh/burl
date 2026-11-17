@@ -3,24 +3,24 @@ require "../src/plantuml/render"
 require "./svg_geometry"
 
 # A `[[…]]` link in a message label (formal-spec 11 T22; plan 318,
-# c4-h-props L). Each fixture is a probe's source (`o8/link-*.puml`) and
-# 1.2026.8's own SVG of it (`.svg`), recorded 2026-11-08 from the jar at
-# `149874a` with the oracle's fonts.conf: each of `UrlBuilder`'s forms, a
-# tooltip, a link inside bold, italic, `<u>` and `<size>`, beside text and
+# c4-h-props L). Each fixture is a probe's source (`oracle/link-*.puml`) and
+# the picture oracle's own SVG of it (`.svg`), recorded 2026-11-08 from the
+# jar at `149874a` with the oracle's fonts.conf: each of `UrlBuilder`'s forms,
+# a tooltip, a link inside bold, italic, `<u>` and `<size>`, beside text and
 # beside another link, on a line of its own, in a self, return, found and
 # reversed message, under autonumber, under each wrap key, and under
 # `hyperlinkColor` and `hyperlinkUnderline`, each written before the link
-# (`hp5`, after a plain message); `hyperlinkUnderline` at 21 values
-# (`u*`) and 25 more (`v*`: its digit rule, a block, the last one
-# winning); `%autonumber]]%` and `%date%` beside a link (`a07`, `a08`);
-# `%AUTONUMBER%`, `%date%` and `%foo%` in a link (`pct*`); and a `<`, a
-# `>`, an unpaired `<<` or `>>`, an entity in a tooltip, a lowercase
-# `<u+…>` and a `<U+…>` only in a target with a tooltip and a label
-# (`g*`, `e*`), a `>>` before a `<<` (`q06`), and a hex or named entity
-# in a drawn target (`x08`-`x10`, `q01`, `q02`, `h1`, `h3`, `h5`, `h6`):
-# burl-support-2's and burl-support-3's break passes of L.
+# (`hp5`, after a plain message); `hyperlinkUnderline` at 21 values (`u*`) and
+# 25 more (`v*`: its digit rule, a block, the last one winning);
+# `%autonumber]]%` and `%date%` beside a link (`a07`, `a08`); `%AUTONUMBER%`,
+# `%date%` and `%foo%` in a link (`pct*`); and a `<`, a `>`, an unpaired `<<`
+# or `>>`, an entity in a tooltip, a lowercase `<u+…>` and a `<U+…>` only
+# in a target with a tooltip and a label (`g*`, `e*`), a `>>` before a `<<`
+# (`q06`), and a hex or named entity in a drawn target (`x08`-`x10`, `q01`,
+# `q02`, `h1`, `h3`, `h5`, `h6`): burl-support-2's and burl-support-3's break
+# passes of L.
 module LinkSpec
-  DIR = Path[__DIR__, "fixtures", "render", "o8"]
+  DIR = Path[__DIR__, "fixtures", "render", "oracle"]
 
   def self.names : Array(String)
     Dir.glob((DIR / "link-*.puml").to_s).map { |f| File.basename(f, ".puml").lchop("link-") }.sort

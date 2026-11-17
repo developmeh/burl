@@ -6,19 +6,19 @@ require "../src/plantuml/render"
 # `titleFontColor`, `captionFontColor`, `headerFontColor` and
 # `footerFontColor` reach the title, caption, header and footer wherever
 # they are written, the last of the two written winning (07 T141; plan
-# 318, lane-puml-chromecolor). Each fixture is 1.2026.8's own SVG
-# (`fixtures/render/o8/chrome-col-*.svg` beside its `.puml`, recorded
+# 318, lane-puml-chromecolor). Each fixture is the picture oracle's own SVG
+# (`fixtures/render/oracle/chrome-col-*.svg` beside its `.puml`, recorded
 # 2026-11-07 from the jar, sha256 5e1ecfa8…c462, file mode), compared for
 # geometry and for paint. In a name, `d` is `defaultFontColor #FF0000`,
 # `k` the element's key at `#00AA00`, `c` the chrome line, `l` a key
 # written last, and `plain` a probe with no colour key.
 private def chrome_colour_svg(name : String, page : Int32 = 0) : String
-  source = File.read(Path[__DIR__, "fixtures", "render", "o8", "chrome-col-#{name}.puml"])
+  source = File.read(Path[__DIR__, "fixtures", "render", "oracle", "chrome-col-#{name}.puml"])
   PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse(source), page: page))
 end
 
 private def chrome_colour_fixture(name : String) : String
-  File.read(Path[__DIR__, "fixtures", "render", "o8", "chrome-col-#{name}.svg"])
+  File.read(Path[__DIR__, "fixtures", "render", "oracle", "chrome-col-#{name}.svg"])
 end
 
 # The fill and weight of every drawn element, in order. 1.2026.8 shortens
@@ -108,17 +108,17 @@ private def chrome_colour_texts(svg : String) : Array(String)
 end
 
 private def nofill_svg(name : String) : String
-  source = File.read(Path[__DIR__, "fixtures", "render", "o8", "nofill-#{name}.puml"])
+  source = File.read(Path[__DIR__, "fixtures", "render", "oracle", "nofill-#{name}.puml"])
   PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse(source)))
 end
 
 private def nofill_fixture(name : String) : String
-  File.read(Path[__DIR__, "fixtures", "render", "o8", "nofill-#{name}.svg"])
+  File.read(Path[__DIR__, "fixtures", "render", "oracle", "nofill-#{name}.svg"])
 end
 
 # Outside the chrome, a text whose colour is no paint is not written
 # either, and keeps its room (`Draw.text`). Each fixture is 1.2026.8's own
-# SVG (`fixtures/render/o8/nofill-*.svg` beside its `.puml`, recorded
+# SVG (`fixtures/render/oracle/nofill-*.svg` beside its `.puml`, recorded
 # 2026-11-07 from the jar, file mode, teoz), one per kind of text: heads
 # and feet, a stereotype, message labels (a return and a self message
 # among them), notes, the legend, group labels, a divider, a delay, a ref,

@@ -4,9 +4,9 @@
 # HAND-RUN, once after gen.cr; the manifest is committed, so the check
 # never runs a JVM for it.
 #
-# The verdict is the picture oracle's, 1.2026.8 (the flake's
-# `packages.plantuml-oracle-picture`; plan 318, the version switch,
-# 2026-10-15; it was 1.2026.3's until then), on `-tsvg -pipe`: `drawn`
+# The verdict is the picture oracle's, the version `picture-oracle.pin`
+# names (the flake's `packages.plantuml-oracle-picture`; 1.2026.8 from plan
+# 318's version switch, 2026-10-15; 1.2026.3 before that), on `-tsvg -pipe`: `drawn`
 # for exit 0, `refused` for exit 200, `error` for
 # anything else (a JVM exception). The drawn share counts only `drawn`
 # diagrams against the shard: a diagram the oracle refuses too is not
@@ -28,7 +28,8 @@ SLOT=
 [ -x "$HOME/.claude/burl-heavyslot.sh" ] && SLOT="$HOME/.claude/burl-heavyslot.sh"
 # The manifest names no version, so a run under any other build would
 # rewrite every verdict silently: refuse it (burl-ff, VS break pass).
-want="PlantUML version 1.2026.8 / 149874a"
+read -r pin_version pin_build < picture-oracle.pin || { echo "corpus: cannot read picture-oracle.pin" >&2; exit 2; }
+want="PlantUML version $pin_version / $pin_build"
 version="$($SLOT "$oracle" -version 2>&1 | head -1)"
 echo "corpus: oracle $oracle ($version)" >&2
 case "$version" in "$want"*) ;; *) echo "corpus: refusing $version; the manifest is $want's" >&2; exit 2 ;; esac

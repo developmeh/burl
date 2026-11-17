@@ -6,16 +6,16 @@ require "./svg_geometry"
 # RND-1, note 512). 136 draw nothing in a sequence diagram
 # (`Skin::C4_IGNORED`). The 137th, `packageBackgroundColor`, fills group
 # frames, and C4 writes it `transparent`, which draws nothing
-# (`Skin::PACKAGE_FILL`). `o8/c4ign-all` sets every one at C4's own value on
-# a diagram with C4's stereotyped participants, two boxes, a note and a
-# legend; `o8/c4ign-base` is the same diagram without them. 1.2026.8 draws
-# the two byte for byte alike (recorded 2026-10-16, the jar at `149874a`;
-# each key also alone at a contrasting value, plantuml.burl note 37).
-# `o8/c4pkg-transparent` and `o8/c4pkg-base` are the same pair for
-# `packageBackgroundColor transparent` over a group and a loop
-# (recorded 2026-11-06).
+# (`Skin::PACKAGE_FILL`). `oracle/c4ign-all` sets every one at C4's own value
+# on a diagram with C4's stereotyped participants, two boxes, a note and a
+# legend; `oracle/c4ign-base` is the same diagram without them. 1.2026.8 draws
+# the two byte for byte alike (recorded 2026-10-16, the jar at `149874a`; each
+# key also alone at a contrasting value, plantuml.burl note 37).
+# `oracle/c4pkg-transparent` and `oracle/c4pkg-base` are the same pair for
+# `packageBackgroundColor transparent` over a group and a loop (recorded
+# 2026-11-06).
 module SkinC4Spec
-  DIR = Path[__DIR__, "fixtures", "render", "o8"]
+  DIR = Path[__DIR__, "fixtures", "render", "oracle"]
 
   def self.svg(source : String) : String
     PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse(source)))
@@ -48,15 +48,14 @@ describe "C4's skinparam keys that draw nothing in a sequence diagram" do
   end
 end
 
-# The four keys C4's `AddElementTag("v1", ...)` writes as
-# `skinparam rectangle<<v1>> { ... }` and `skinparam person<<v1>> { ... }`
-# draw nothing, for a tag of any name (07 T145). `o8/tag-ignore-block` sets
-# all four at contrasting colours before the heads, and
-# `o8/tag-ignore-late` after them, over a head of each kind tagged `<<v1>>`;
-# 1.2026.8 draws both byte for byte as `o8/tag-ignore-base` (recorded
-# 2026-11-08, the jar at `149874a`). The two `ctl` fixtures are the same
-# diagram under a participant's and an actor's `<<v1>>` key, which the jar
-# draws.
+# The four keys C4's `AddElementTag("v1", ...)` writes as `skinparam
+# rectangle<<v1>> { ... }` and `skinparam person<<v1>> { ... }` draw nothing,
+# for a tag of any name (07 T145). `oracle/tag-ignore-block` sets all four at
+# contrasting colours before the heads, and `oracle/tag-ignore-late` after
+# them, over a head of each kind tagged `<<v1>>`; 1.2026.8 draws both byte for
+# byte as `oracle/tag-ignore-base` (recorded 2026-11-08, the jar at
+# `149874a`). The two `ctl` fixtures are the same diagram under a
+# participant's and an actor's `<<v1>>` key, which the jar draws.
 describe "C4's per-tag rectangle and person keys, which draw nothing in a sequence diagram" do
   %w(tag-ignore-block tag-ignore-late).each do |file|
     it "draws #{file} as 1.2026.8 does, and as without the keys" do

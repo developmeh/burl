@@ -1629,7 +1629,7 @@ frame's right edge is 82.401 throughout):
 - The controls: two participants in the box, or one named `LongerName`,
   outweigh `X`, so the margin is 0 and the box is at 87.401 either way;
   the box before the group (box at 16, canvas 148); no box (canvas 125).
-  The fixtures are `spec/fixtures/render/o8/group-*.svg`, 1.2026.8's own
+  The fixtures are `spec/fixtures/render/oracle/group-*.svg`, the picture oracle's own
   SVG.
 
 The same push bakes a reverse self-message's margin. For every
@@ -2629,7 +2629,7 @@ text x=38.473 y=146.377 len=6.63 fs=13 "y"
 
 ### T18. `return` closes the bar at its own arrow
 
-**The reply to a leftward self-message loops on the left** (2026-10-14, probes r0-r9; burl-ff's ng g145, g216). `A <- A ++ : left` / `return r` draws the reply's loop on the left in both versions, as the call's loop is drawn. Before 2026-10-14 the shard drew every reply left to right, so a self-reply looped on the right: a silent wrong picture on master. `spec/fixtures/render/o8/return-left.svg` holds 1.2026.8's picture.
+**The reply to a leftward self-message loops on the left** (2026-10-14, probes r0-r9; burl-ff's ng g145, g216). `A <- A ++ : left` / `return r` draws the reply's loop on the left in both versions, as the call's loop is drawn. Before 2026-10-14 the shard drew every reply left to right, so a self-reply looped on the right: a silent wrong picture on master. `spec/fixtures/render/oracle/return-left.svg` holds 1.2026.8's picture.
 
 ```
 $ oracle.sh svg < a04.puml   # 1.2026.3, exit 0

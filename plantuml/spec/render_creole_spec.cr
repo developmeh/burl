@@ -2,17 +2,17 @@ require "./spec_helper"
 require "../src/plantuml/render"
 require "./svg_geometry"
 
-# Creole in message labels, the subset C4 writes (formal-spec 11; plan
-# 318, RND-2 CR-1+2). Every fixture is 1.2026.8's own SVG (`o8/creole-*`),
-# recorded 2026-10-16 from the jar at `149874a` with the oracle's
-# fonts.conf: 11's probes of the same names (T1-T5).
+# Creole in message labels, the subset C4 writes (formal-spec 11; plan 318,
+# RND-2 CR-1+2). Every fixture is the picture oracle's own SVG
+# (`oracle/creole-*`), recorded 2026-10-16 from the jar at `149874a` with the
+# oracle's fonts.conf: 11's probes of the same names (T1-T5).
 module CreoleSpec
   def self.svg(body : String) : String
     PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n#{body}\n@enduml\n")))
   end
 
   def self.fixture(name : String) : String
-    File.read(Path[__DIR__, "fixtures", "render", "o8", "creole-#{name}.svg"])
+    File.read(Path[__DIR__, "fixtures", "render", "oracle", "creole-#{name}.svg"])
   end
 
   # Each text's weight, style, size and text, in order. `difference`

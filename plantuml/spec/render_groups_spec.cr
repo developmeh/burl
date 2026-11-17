@@ -1,6 +1,7 @@
 require "./spec_helper"
 require "../src/plantuml/render"
 require "./svg_geometry"
+require "./oracle_expected"
 
 # Plan 318 slice 4: groups. Where 1.2026.3 and 1.2026.8 agree the shard
 # draws 1.2026.3's SVG byte for byte (two fixtures, recorded 2026-10-05
@@ -267,7 +268,7 @@ end
 # A create inside a group frames the created column's bars at the creating
 # row, C - 5 to C + 5 d, bars opened before the group included (08 A15,
 # T167; burl-ff's cb/g, plantuml.burl note 38). Each fixture is 1.2026.8's
-# own SVG (`fixtures/render/o8/group-create-*.svg`, recorded 2026-10-16
+# own SVG (`fixtures/render/oracle/group-create-*.svg`, recorded 2026-10-16
 # from the jar, sha256 5e1ecfa8…c462; lane-puml-groupcreate), compared
 # with its body rects dropped. `l`/`r` are leftward/rightward creates at
 # 0-3 bars; the rest are the shapes around it, several of them controls
@@ -287,7 +288,7 @@ module GroupCreateSpec
   end
 
   def self.fixture(name : String) : String
-    File.read(Path[__DIR__, "fixtures", "render", "o8", "group-create-#{name}.svg"])
+    OracleExpected.read(Path[__DIR__, "fixtures", "render", "oracle", "group-create-#{name}.svg"])
   end
 
   def self.svg(body : String) : String
@@ -336,7 +337,9 @@ describe "a create inside a group" do
     "ff-g3-0-rtl-line"     => "participant A\nparticipant X\nparticipant C\ngroup g\ngroup h\ngroup i\ncreate X\nC -> X : make\nend\nend\nend",
   }.each do |name, body|
     it "draws #{body.gsub("\n", " / ")} as 1.2026.8 does (group-create-#{name})" do
-      GroupCreateSpec.sig(GroupCreateSpec.svg(body), false).should eq(GroupCreateSpec.sig(GroupCreateSpec.fixture(name), true))
+      OracleExpected.check("render/oracle/group-create-#{name}.svg") do
+        GroupCreateSpec.sig(GroupCreateSpec.svg(body), false).should eq(GroupCreateSpec.sig(GroupCreateSpec.fixture(name), true))
+      end
     end
   end
 
@@ -360,7 +363,7 @@ end
 
 # A note on a bar-opening message inside a group: the next column clears
 # the bar as for a bare message (08 A15, T172; burl-ff's barnote finding
-# 2). Each fixture is 1.2026.8's own SVG (`fixtures/render/o8/
+# 2). Each fixture is the picture oracle's own SVG (`fixtures/render/oracle/
 # group-note-*.svg`, recorded 2026-10-16 from the jar, sha256
 # 5e1ecfa8…c462; lane-puml-groupnote), its doubled body rects dropped.
 # `pl`, `plm`, `plw`, `pl2` and burl-ff's grp2_pp_l were wrong on master;
@@ -378,17 +381,21 @@ describe "a note on a bar-opening message inside a group" do
     "ff-grp2-pp-l" => "participant A\nparticipant B\nparticipant C\ngroup g\nA -> B ++ : open\nnote left : n\nend\ndeactivate B",
   }.each do |name, body|
     it "draws #{body.gsub("\n", " / ")} as 1.2026.8 does (group-note-#{name})" do
-      svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n#{body}\n@enduml\n")))
-      SvgGeometry.difference(File.read(Path[__DIR__, "fixtures", "render", "o8", "group-note-#{name}.svg"]), svg, drop_body_frames: true).should be_nil
+      OracleExpected.check("render/oracle/group-note-#{name}.svg") do
+        svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n#{body}\n@enduml\n")))
+        SvgGeometry.difference(OracleExpected.read(Path[__DIR__, "fixtures", "render", "oracle", "group-note-#{name}.svg"]), svg, drop_body_frames: true).should be_nil
+      end
     end
   end
 
   # Named, for CONFORMANCE.md, with its control: without the bar the
   # column stays where it was, so the fixture can tell the two apart.
   it "pushes the column after a group past a bar opened by a message with a note on its left" do
-    svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\nparticipant A\nparticipant B\nparticipant C\ngroup g\nA -> B ++ : open\nnote left : n\nend\ndeactivate B\n@enduml\n")))
-    SvgGeometry.difference(File.read(Path[__DIR__, "fixtures", "render", "o8", "group-note-pl.svg"]), svg, drop_body_frames: true).should be_nil
-    bare = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\nparticipant A\nparticipant B\nparticipant C\ngroup g\nA -> B : open\nnote left : n\nend\n@enduml\n")))
-    SvgGeometry.difference(File.read(Path[__DIR__, "fixtures", "render", "o8", "group-note-pl.svg"]), bare, drop_body_frames: true).should_not be_nil
+    OracleExpected.check("render/oracle/group-note-pl.svg") do
+      svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\nparticipant A\nparticipant B\nparticipant C\ngroup g\nA -> B ++ : open\nnote left : n\nend\ndeactivate B\n@enduml\n")))
+      SvgGeometry.difference(OracleExpected.read(Path[__DIR__, "fixtures", "render", "oracle", "group-note-pl.svg"]), svg, drop_body_frames: true).should be_nil
+      bare = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\nparticipant A\nparticipant B\nparticipant C\ngroup g\nA -> B : open\nnote left : n\nend\n@enduml\n")))
+      SvgGeometry.difference(OracleExpected.read(Path[__DIR__, "fixtures", "render", "oracle", "group-note-pl.svg"]), bare, drop_body_frames: true).should_not be_nil
+    end
   end
 end

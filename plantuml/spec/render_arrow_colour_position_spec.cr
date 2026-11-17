@@ -2,15 +2,15 @@ require "./spec_helper"
 require "../src/plantuml/render"
 require "./svg_geometry"
 
-# A skinparam `ArrowColor` written between messages colours only the
-# arrows after it, as 1.2026.8 draws it (plan 318, lane-puml-c4rel; 08
-# T200). Each message keeps the style as of its own line
-# (`CommandArrow.java:401`, `CommandReturn.java:129`, read at 149874a), so
-# the arrows before the key keep the colour written before them. Each
-# fixture is 1.2026.8's own SVG (`o8/`, recorded 2026-11-07, the jar at
-# `149874a` under the oracle's fonts).
+# A skinparam `ArrowColor` written between messages colours only the arrows
+# after it, as 1.2026.8 draws it (plan 318, lane-puml-c4rel; 08 T200). Each
+# message keeps the style as of its own line (`CommandArrow.java:401`,
+# `CommandReturn.java:129`, read at 149874a), so the arrows before the key
+# keep the colour written before them. Each fixture is the picture oracle's
+# own SVG (`oracle/`, recorded 2026-11-07, the jar at `149874a` under the
+# oracle's fonts).
 module ArrowColourPositionSpec
-  DIR = Path[__DIR__, "fixtures", "render", "o8"]
+  DIR = Path[__DIR__, "fixtures", "render", "oracle"]
 
   def self.svg(source : String) : String
     PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse(source)))

@@ -149,10 +149,10 @@ if [ -n "$rerun" ]; then args+=(--argstr rerun "$rerun"); fi
 case $kind in
   judge)
     # `--oracle V` judges against picture jar V (plantuml/flake-module.nix,
-    # pictureJars): 1.2026.8, the default and the gates' target, or
-    # 1.2026.9 or 1.2026.10, the candidates plan 1354 weighs.
+    # pictureJars) instead of the gates' target, the version
+    # plantuml/picture-oracle.pin names.
     if [ "${1:-}" = --oracle ]; then
-      [ -n "${2:-}" ] || die "--oracle names a version, like 1.2026.9"
+      [ -n "${2:-}" ] || die "--oracle names a version, like 1.2026.8"
       args+=(--argstr oracle "$2"); oracle=$2; shift 2
     fi
     [ $# = 3 ] || [ $# = 4 ] || die "usage: just box-judge [--rerun] [--oracle V] SRC OLD NEW [LIST]"
@@ -175,7 +175,7 @@ case $kind in
       done < "$4" > "$list" || exit 2
       args+=(--argstr list "$list")
     fi
-    echo "box-judge: on $where; src $src; old $old; new $new; oracle ${oracle:-1.2026.8}" >&2
+    echo "box-judge: on $where; src $src; old $old; new $new; oracle ${oracle:-$(cut -d" " -f1 "$repo/plantuml/picture-oracle.pin"), the pinned target}" >&2
     ;;
   oraclecmp)
     [ $# = 4 ] || die "usage: just box-oracle-cmp SRC VERSION_A VERSION_B LIST"

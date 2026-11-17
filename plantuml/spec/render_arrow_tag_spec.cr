@@ -1,13 +1,14 @@
 require "./spec_helper"
 require "../src/plantuml/render"
 require "./svg_geometry"
+require "./oracle_expected"
 
-# A message's `<<S>>` and the `skinparam arrow<<S>>Color` that styles it
-# (07 T146): C4's `AddRelTag` writes the key and `Rel(..., $tags=...)` the
-# message. Each fixture is 1.2026.8's own SVG (`o8/arrow-tag-*`, recorded
-# 2026-11-08, the jar at `149874a` under the oracle's fonts).
+# A message's `<<S>>` and the `skinparam arrow<<S>>Color` that styles it (07
+# T146): C4's `AddRelTag` writes the key and `Rel(..., $tags=...)` the
+# message. Each fixture is the picture oracle's own SVG (`oracle/arrow-tag-*`,
+# recorded 2026-11-08, the jar at `149874a` under the oracle's fonts).
 module ArrowTagSpec
-  DIR = Path[__DIR__, "fixtures", "render", "o8"]
+  DIR = Path[__DIR__, "fixtures", "render", "oracle"]
 
   def self.svg(source : String) : String
     PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse(source)))
@@ -18,7 +19,7 @@ module ArrowTagSpec
   end
 
   def self.difference(file : String) : String?
-    o = File.read(DIR / "arrow-tag-#{file}.svg")
+    o = OracleExpected.read(DIR / "arrow-tag-#{file}.svg")
     s = svg(source(file))
     SvgGeometry.difference(o, s) || SvgGeometry.size_difference(o, s) || paint_difference(o, s)
   end
@@ -63,7 +64,9 @@ describe "a message's stereotype and its arrow<<S>>Color tag" do
     thickness bold-over-thickness autonumber over-arrow-font over-arrow-color named-colours monochrome
     over-arrow-style keeps-arrow-style teoz return-untagged multicast parallel slanted).each do |file|
     it "draws arrow-tag-#{file} as 1.2026.8 does" do
-      ArrowTagSpec.difference(file).should be_nil
+      OracleExpected.check("render/oracle/arrow-tag-#{file}.svg") do
+        ArrowTagSpec.difference(file).should be_nil
+      end
     end
   end
 

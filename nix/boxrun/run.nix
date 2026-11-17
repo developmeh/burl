@@ -8,7 +8,7 @@
 # coming back from the store. A run's result is stored whatever it found,
 # a failure included, so without it a flaky failure is only ever read back.
 { tool, kind, src ? "", list ? "", old ? "", new ? "", a ? "", b ? "", tree ? "", files ? ""
-, construct ? "", seed ? "1", count ? "100", rerun ? "", oracle ? "1.2026.8" }:
+, construct ? "", seed ? "1", count ? "100", rerun ? "", oracle ? "" }:
 let
   system = builtins.currentSystem;
   outputs = url:
@@ -18,13 +18,13 @@ let
   run =
     if kind == "judge" then
       here.legacyPackages.plantumlJudge
-      {
+      ({
         src = builtins.path { path = /. + src; name = "judge-sources"; };
         list = if list == "" then null else builtins.path { path = /. + list; name = "judge-list"; };
         old = (outputs old).packages.plantuml;
         new = (outputs new).packages.plantuml;
-        inherit oracle;
       }
+      // (if oracle == "" then { } else { inherit oracle; }))
     else if kind == "oraclecmp" then
       here.legacyPackages.plantumlJarCmp
       {

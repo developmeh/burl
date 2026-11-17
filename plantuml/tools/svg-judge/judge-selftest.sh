@@ -201,10 +201,12 @@ sed "s/>hi</>burl's plantuml refused this diagram, drawn wrong</" "$page" > "$pg
 # page has it (svg.cr writes the sentence first on every refusal picture).
 sed 's/<text[^>]*>[^<]*<\/text>//g' "$here/controls/shard-refusal.svg" > "$pg/refused-root.svg"
 # A drawn jar page, typed, with an `<image>` and the footer's text.
-sed -e 's/<svg /<svg data-diagram-type="SEQUENCE" /' -e 's/>hi</>PlantUML version 1.2026.8 \/ x</' \
-  -e 's/<\/svg>$/<?plantuml 1.2026.8?><image height="4" width="4" x="0" y="0" href="data:image\/png;base64,AA=="\/><\/svg>/' "$page" > "$pg/jar-img.svg"
+# Its version is the target, the one judge.sh judges against by default.
+read -r target _ < "$here/../../picture-oracle.pin" || { echo "judge-selftest: cannot read the pin" >&2; exit 1; }
+sed -e 's/<svg /<svg data-diagram-type="SEQUENCE" /' -e "s/>hi</>PlantUML version $target \\/ x</" \
+  -e "s/<\\/svg>\$/<?plantuml $target?><image height=\"4\" width=\"4\" x=\"0\" y=\"0\" href=\"data:image\\/png;base64,AA==\"\\/><\\/svg>/" "$page" > "$pg/jar-img.svg"
 if ! grep -q '>hi<' "$page" || ! grep -q '<svg data-diagram-type="SEQUENCE" ' "$pg/jar-img.svg" \
-  || ! grep -q '<?plantuml 1.2026.8?><image' "$pg/jar-img.svg" \
+  || ! grep -qF "<?plantuml $target?><image" "$pg/jar-img.svg" \
   || grep -q 'refused this diagram' "$pg/refused-root.svg"; then report "page stand-ins" "a sed did not land"; fi
 # The stand-in's own lines are written out literally.
 # shellcheck disable=SC2016

@@ -546,7 +546,7 @@ end
 
 # The seven keys the oracle draws nothing for (`Skin::IGNORED`): each is
 # accepted, and the shard's SVG with it is byte for byte its SVG without,
-# which is 1.2026.8's plain picture (o8/skinparam-noop-base.svg, recorded
+# which is 1.2026.8's plain picture (oracle/skinparam-noop-base.svg, recorded
 # 2026-10-11) to three decimals. A key still refused is the control: it
 # is not ignored, and the layout refuses it by name.
 describe "skinparams measured to change nothing" do
@@ -555,7 +555,7 @@ describe "skinparams measured to change nothing" do
   plain = ColourSpec.shard(base)
 
   it "draws the plain diagram as 1.2026.8 does" do
-    SvgGeometry.difference(File.read(Path[__DIR__, "fixtures", "render", "o8", "skinparam-noop-base.svg"]), plain).should be_nil
+    SvgGeometry.difference(File.read(Path[__DIR__, "fixtures", "render", "oracle", "skinparam-noop-base.svg"]), plain).should be_nil
   end
 
   {"actorRoundCorner 20", "noteBorderStyle dashed", "noteRoundCorner 20", "hnoteStereotypeFontColor red",
@@ -580,8 +580,10 @@ end
 # 2026-10-11), on a diagram that draws what each could reach: every
 # glyph kind, a note of each shape, a self-message and a `newpage`. The
 # measurement is in the fixtures: each version's SVG with all of them set
-# is its plain SVG, both pages, but for the source instruction
-# (`o3/`, `o8/skinparam-noop-glyphs*.svg`). Each key was also measured
+# is its plain SVG, both pages, but for the source instruction and, on
+# 1.2026.9, the `data-source-line` of its wrapper groups, which the
+# skinparam lines above the diagram move (`o3/`,
+# `oracle/skinparam-noop-glyphs*.svg`). Each key was also measured
 # alone, with the same result; `noteShadowing true`, the control, moves
 # everything 3 right.
 describe "the remaining skinparams measured to change nothing" do
@@ -594,11 +596,11 @@ describe "the remaining skinparams measured to change nothing" do
           "rnoteDiagonalCorner 10", "noteDiagonalCorner 10", "rnoteStereotypeFontColor red", "noteShadowing false",
           "sequenceNewpageSeparatorColor red"}
   pages = ->(body : String) { PlantUML::Render::Svg.render_pages(PlantUML.parse(ColourSpec.source(body))) }
-  fixture = ->(v : String, name : String) { File.read(Path[__DIR__, "fixtures", "render", v, "#{name}.svg"]).sub(/<\?plantuml-src [^?]*\?>/, "") }
+  fixture = ->(v : String, name : String) { File.read(Path[__DIR__, "fixtures", "render", v, "#{name}.svg"]).sub(/<\?plantuml-src [^?]*\?>/, "").gsub(/ data-source-line="\d+"/, "") }
   plain = pages.call(base)
 
   it "is, on each version, the plain picture with every one of them set" do
-    {"o3", "o8"}.each do |v|
+    {"o3", "oracle"}.each do |v|
       {"", "-p2"}.each do |p|
         fixture.call(v, "skinparam-noop-glyphs-all#{p}").should eq(fixture.call(v, "skinparam-noop-glyphs#{p}"))
       end
@@ -608,7 +610,7 @@ describe "the remaining skinparams measured to change nothing" do
   it "draws the plain diagram's pages as 1.2026.8 does" do
     plain.size.should eq(2)
     {"", "-p2"}.each_with_index do |p, i|
-      SvgGeometry.difference(fixture.call("o8", "skinparam-noop-glyphs#{p}"), plain[i]).should be_nil
+      SvgGeometry.difference(fixture.call("oracle", "skinparam-noop-glyphs#{p}"), plain[i]).should be_nil
     end
   end
 
@@ -640,7 +642,7 @@ end
 # sources on 1.2026.8, 2026-10-11: 43 note reads and 62 arrow groupings
 # failed before, 5 note reads after, each a note whose fill another
 # element shares (a colour collision, loud, and not this). The fixture
-# is seed 8008's p139 (o8/reader-short-hex.svg).
+# is seed 8008's p139 (oracle/reader-short-hex.svg).
 describe "OracleGeometry on 1.2026.8's short hex" do
   it "reads a colour as six upper-case digits, and anything else as written" do
     {"#F00" => "#FF0000", "#f0a" => "#FF00AA", "#abcdef" => "#ABCDEF", "#ABCDEF" => "#ABCDEF",
@@ -652,7 +654,7 @@ describe "OracleGeometry on 1.2026.8's short hex" do
 
   src = "skinparam NoteBackgroundColor #FF0000\nskinparam ArrowFontColor Green\nparticipant A\nparticipant B\nparticipant C\n...\n" \
         "note over B : n1\nA -> B ++ : act2\nB --> A -- : ret2\nref over C, A : r3\nA -> C : m4\n...\nnote right of B : side6"
-  recorded = File.read(Path[__DIR__, "fixtures", "render", "o8", "reader-short-hex.svg"])
+  recorded = File.read(Path[__DIR__, "fixtures", "render", "oracle", "reader-short-hex.svg"])
 
   it "reads both notes and their fill off 1.2026.8's #F00" do
     g = OracleGeometry.new(OracleSvg.parse(recorded), PlantUML.parse(ColourSpec.source(src)))

@@ -9,7 +9,7 @@ require "./gherkin/oracle_svg"
 # A delay or a destroyed lifeline that ends on the page's first row leaves
 # a zero-length line there. Neither shows, but both are elements of the
 # oracle's page (probes z1-z9, 2026-10-11, burl-3a). The fixtures are
-# 1.2026.8's own pages, from `-tsvg -o` file mode.
+# the picture oracle's own pages, from `-tsvg -o` file mode.
 module PagesSpec
   DIR = Path[__DIR__, "fixtures", "pages"]
 
@@ -58,11 +58,24 @@ module PagesSpec
     top_level(svg).flatten
   end
 
+  # Whether `n` is one of 1.2026.9's wrappers: it puts each participant's
+  # lifeline, head and tail, and each message, in a `<g class="participant…">`
+  # or `<g class="message">` that draws nothing (upstream 0862a60a). The
+  # shard writes none, so the listing below reads through them, as if their
+  # children stood in their place.
+  def self.wrapper?(n : OracleSvg::Node) : Bool
+    n.name == "g" && !!n.attrs["class"]?.try(&.matches?(/\A(participant|message)\b/))
+  end
+
   # The same, one entry per element directly under the outer `<g>`, each
   # holding that element and everything inside it.
   def self.top_level(svg : String) : Array(Array(String))
     root = OracleSvg.parse(svg)
     body = root.children.find(&.name.==("g")) || raise "no outer <g>"
+    unwrap = uninitialized Array(OracleSvg::Node) -> Array(OracleSvg::Node)
+    unwrap = ->(ns : Array(OracleSvg::Node)) do
+      ns.flat_map { |n| wrapper?(n) ? unwrap.call(n.children) : [n] }
+    end
     out = [] of String
     walk = uninitialized OracleSvg::Node -> Nil
     walk = ->(n : OracleSvg::Node) do
@@ -76,10 +89,10 @@ module PagesSpec
       end
       text = n.name.in?("text", "title") && !n.text.empty? ? " #{n.text.inspect}" : ""
       out << "#{n.name} #{attrs.join(' ')}#{text}"
-      n.children.each { |c| walk.call(c) }
+      unwrap.call(n.children).each { |c| walk.call(c) }
       out << "/#{n.name}"
     end
-    body.children.map do |c|
+    unwrap.call(body.children).map do |c|
       out = [] of String
       walk.call(c)
       out

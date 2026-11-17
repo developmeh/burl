@@ -1,11 +1,12 @@
 require "./spec_helper"
 require "../src/plantuml/render"
 require "./svg_geometry"
+require "./oracle_expected"
 
 # Three things every C4_Sequence expansion writes, which 1.2026.8 draws as
-# below (plan 318, RND-3b B1, C and A, note 1191). Each fixture is
-# 1.2026.8's own SVG (`o8/`, recorded 2026-11-07, the jar at `149874a`
-# under the oracle's fonts).
+# below (plan 318, RND-3b B1, C and A, note 1191). Each fixture is the picture
+# oracle's own SVG (`oracle/`, recorded 2026-11-07, the jar at `149874a` under
+# the oracle's fonts).
 #
 # - Its four `sprite $x #c4#c4_context:…` declarations draw nothing
 #   (07 T142).
@@ -18,7 +19,7 @@ require "./svg_geometry"
 #   later reaches only the heads declared after it (burl-support's o09
 #   and o10, the `key-after-heads` and `key-between-heads` fixtures).
 module C4SmallSpec
-  DIR = Path[__DIR__, "fixtures", "render", "o8"]
+  DIR = Path[__DIR__, "fixtures", "render", "oracle"]
 
   def self.svg(source : String) : String
     PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse(source)))
@@ -33,7 +34,7 @@ module C4SmallSpec
   # the page the extra frames are dropped and the one-for-one size
   # comparison is skipped.
   def self.difference(file : String) : String?
-    o = File.read(DIR / "#{file}.svg")
+    o = OracleExpected.read(DIR / "#{file}.svg")
     s = svg(source(file))
     if source(file).includes?("\nalt ")
       SvgGeometry.difference(o, s, drop_body_frames: true)
@@ -45,7 +46,7 @@ module C4SmallSpec
   # The jar's page less what records the source: its embedded text and
   # each element's line number.
   def self.jar(file : String) : String
-    File.read(DIR / "#{file}.svg").sub(/<\?plantuml-src [^?]*\?>/, "").gsub(/ data-source-line="\d+"/, "")
+    OracleExpected.read(DIR / "#{file}.svg").sub(/<\?plantuml-src [^?]*\?>/, "").gsub(/ data-source-line="\d+"/, "")
   end
 end
 
@@ -58,9 +59,11 @@ describe "C4's sprite declarations and its two <style> blocks" do
     "style-c4-header-block-with-delay" => "style-c4-delay-base",
   }.each do |file, base|
     it "draws #{file} as 1.2026.8 does, and as #{base}" do
-      C4SmallSpec.difference(file).should be_nil
-      SvgGeometry.paint_difference(C4SmallSpec.svg(C4SmallSpec.source(file)), C4SmallSpec.svg(C4SmallSpec.source(base))).should be_nil
-      C4SmallSpec.jar(file).should eq(C4SmallSpec.jar(base))
+      OracleExpected.check("render/oracle/#{file}.svg", "render/oracle/#{base}.svg") do
+        C4SmallSpec.difference(file).should be_nil
+        SvgGeometry.paint_difference(C4SmallSpec.svg(C4SmallSpec.source(file)), C4SmallSpec.svg(C4SmallSpec.source(base))).should be_nil
+        C4SmallSpec.jar(file).should eq(C4SmallSpec.jar(base))
+      end
     end
   end
 

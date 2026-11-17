@@ -1942,7 +1942,7 @@ A -> B : x**b **y
 
 ### T11. Displays and names of several lines, in every kind (CR-3)
 
-1.2026.8 (`149874a`), 2026-10-16. Each probe is a fixture of `spec/render_display_spec.cr` (`o8/display-*.puml` and `.svg`). The other seven kinds' `kind c1 [` ... `]` (`actor-v1` ... `queue-v8`, 56 probes, kept on plantuml.burl note 37) all have `data-diagram-type="CLASS"`: not sequence diagrams. U+00A0 is written `<NBSP>`.
+1.2026.8 (`149874a`), 2026-10-16. Each probe is a fixture of `spec/render_display_spec.cr` (`oracle/display-*.puml` and `.svg`). The other seven kinds' `kind c1 [` ... `]` (`actor-v1` ... `queue-v8`, 56 probes, kept on plantuml.burl note 37) all have `data-diagram-type="CLASS"`: not sequence diagrams. U+00A0 is written `<NBSP>`.
 
 `actor-v9`, source:
 
@@ -2549,7 +2549,7 @@ c1 -> B : m
 
 ### T12. Box titles and notes (CR-4)
 
-Read off 1.2026.8's own SVGs, which are the `o8/place-*` fixtures (`t*`
+Read off 1.2026.8's own SVGs, the `oracle/place-*` fixtures as first recorded (`t*`
 are burl-p8's, plantuml.burl note 36; the rest burl-44's, note 37).
 U+00A0 is written `<NBSP>`.
 
@@ -3166,7 +3166,7 @@ note over A : <&star> icon
 
 Measured 2026-11-07 by lane-puml-notecreole on the picture oracle's jar
 (1.2026.8, `149874a`), through `~/.claude/burl-heavyslot.sh`. Each block
-is one fixture, `spec/fixtures/render/o8/notecreole-<name>`: its source
+is one fixture, `spec/fixtures/render/oracle/notecreole-<name>`: its source
 lines (every source is `@startuml`, `participant A`, `participant B`,
 `participant C` where used, the lines shown, `@enduml`), then the jar's
 SVG reduced to the canvas and, in document order, the note's outline, every
@@ -3914,7 +3914,7 @@ text x="21" y="75.965" textLength="62.218" text-decoration="underline" "under li
 Measured 2026-11-07 by lane-puml-c4sprite on the picture oracle's jar
 (1.2026.8, sha256 `5e1ecfa8…c462`) under the oracle's fonts, through
 `~/.claude/burl-heavyslot.sh`. The sources and the jar's SVGs are
-`spec/fixtures/render/o8/sprite-*.puml` and `.svg`, and
+`spec/fixtures/render/oracle/sprite-*.puml` and `.svg`, and
 `spec/render_c4_sprite_spec.cr` holds the shard to them. Each block is
 reduced from the jar's SVG: the canvas, then in document order each
 head's box (`rx="2.5"`), each `<image>` with the first 12 hex digits of
@@ -4008,7 +4008,7 @@ declaration: no image, the box 44.618 x 52.136, and its first line one
 Measured 2026-11-08 by lane-puml-c4wrap on the picture oracle's jar
 (1.2026.8, sha256 `5e1ecfa8…c462`) under the oracle's fonts, through
 svg-judge's `judge.sh`. The sources and the jar's SVGs are
-`spec/fixtures/render/o8/wrapcreole-*.puml` and `.svg`, and
+`spec/fixtures/render/oracle/wrapcreole-*.puml` and `.svg`, and
 `spec/render_wrap_creole_spec.cr` holds the shard to them, faces
 included. Each block is reduced from the jar's SVG: the canvas, then each
 of the label's texts with its size and face; the heads' 14-point names
@@ -4150,7 +4150,7 @@ it, once their first `Rel` draws.
 Measured 2026-11-08 by lane-puml-c4legend on the picture oracle's jar
 (1.2026.8, sha256 `5e1ecfa8…c462`) under the oracle's fonts, through
 svg-judge's `judge.sh`. The sources and the jar's SVGs are
-`spec/fixtures/render/o8/star-*.puml` and `.svg`, and
+`spec/fixtures/render/oracle/star-*.puml` and `.svg`, and
 `spec/render_star_spec.cr` holds the shard to them, faces included. Each
 block is reduced as T16's are: the canvas, then each of the label's texts
 with its size and face. Every source is `@startuml`, `participant A`,
@@ -4259,7 +4259,7 @@ The other fixtures, each drawn by the same rules: `lone-end`,
 Measured 2026-11-08 by lane-puml-c4legend on the picture oracle's jar
 (1.2026.8, sha256 `5e1ecfa8…c462`) under the oracle's fonts, through
 svg-judge's `judge.sh`. The sources and the jar's SVGs are
-`spec/fixtures/render/o8/legend-*.puml` and `.svg`, and
+`spec/fixtures/render/oracle/legend-*.puml` and `.svg`, and
 `spec/render_legend_table_spec.cr` holds the shard to them, faces and
 fills included. Each block is the jar's `<g class="legend">`, reduced: `R`
 a rect, `T` a text (`b` bold, `tl` its textLength, `␣` a U+00A0), `L` a
@@ -4392,7 +4392,7 @@ legend whose border alone is `none`, written `stroke:none;`); and
 Measured 2026-11-08 by lane-puml-c4legend on the picture oracle's jar
 (1.2026.8, sha256 `5e1ecfa8…c462`) under the oracle's fonts, through
 svg-judge's `judge.sh`. The label sources and the jar's SVGs are
-`spec/fixtures/render/o8/uplus-*`, held by `spec/render_unicode_spec.cr`;
+`spec/fixtures/render/oracle/uplus-*`, held by `spec/render_unicode_spec.cr`;
 the legend ones are `legend-w*`, `legend-b1-bank-legend`,
 `legend-u5-glyph-cell` and `legend-c4src-bank`, held by
 `spec/render_legend_table_spec.cr`. Blocks are reduced as T17's (labels)
@@ -4478,7 +4478,7 @@ colour on the second row) and `u1` (a legend's plain line).
 Measured 2026-11-08 by lane-puml-c4tags on the jar (1.2026.8, sha256
 `5e1ecfa8…c462`) under the oracle's fonts, through svg-judge's
 `judge.sh`. The sources and the jar's SVGs are
-`spec/fixtures/render/o8/lsprite-*`, held by
+`spec/fixtures/render/oracle/lsprite-*`, held by
 `spec/render_legend_sprite_spec.cr`, which compares each `<image>` by its
 size, place and decoded pixels. Every source but the C4 one is
 `@startuml`, `sprite $person #c4#c4_context:person` (and `$robot`),
@@ -4522,7 +4522,7 @@ unmeasured past its place: `,color=red`.
 Measured 2026-11-08 by lane-puml-c4tags on the jar (1.2026.8, sha256
 `5e1ecfa8…c462`) under the oracle's fonts, through svg-judge's
 `judge.sh`. The sources and the jar's SVGs are
-`spec/fixtures/render/o8/lsize-*`, held by
+`spec/fixtures/render/oracle/lsize-*`, held by
 `spec/render_legend_size_spec.cr`. Every source but the C4 ones is
 `@startuml`, `participant a`, `a -> a : m`, `legend right`, the lines
 shown, `endlegend`, `@enduml`.
@@ -4574,7 +4574,7 @@ decoration (c4-h-props L0). 208 probes: 82, `l01` to `l83` (`l78` was
 a copy of `l15`, and dropped), `hp1` to `hp5`, and burl-support-3's 29,
 33, 45 and 5, burl-support-2's 5, and `q01`-`q03` and `q06`. The
 sources and the jar's SVGs held by a
-spec are `spec/fixtures/render/o8/link-*`, read by
+spec are `spec/fixtures/render/oracle/link-*`, read by
 `spec/render_link_spec.cr`. Each is `@startuml`, the lines shown,
 `@enduml`. The `<a>` below omits `target`, `xlink:type`, `xlink:actuate`
 and `xlink:show`, which are always `_top`, `simple`, `onRequest` and
@@ -4706,7 +4706,7 @@ Measured 2026-11-08 by lane-puml-c4props on the jar (1.2026.8, sha256
 `judge.sh` with svgcmp reading each text's face (c4-h-props L0). 56
 probes: `p01` to `p45` (`p38` and `p39` are a note and a name), and C4
 sources `pc02` to `pc11` and c4-h-props. The sources and the jar's SVGs
-held by a spec are `spec/fixtures/render/o8/ltable-*`, read by
+held by a spec are `spec/fixtures/render/oracle/ltable-*`, read by
 `spec/render_label_table_spec.cr`. Each is `@startuml`, the lines shown,
 `@enduml`. Rules are `R x1,y1 x2,y2`, all 1 wide.
 
@@ -4798,7 +4798,7 @@ on the next (t11), which the jar leaves as written.
 Measured 2026-11-08 by lane-puml-tinysize on the jar (1.2026.8, sha256
 `5e1ecfa8…c462`) under the oracle's fonts, through svg-judge's
 `judge.sh`. The sources and the jar's SVGs held by a spec are
-`spec/fixtures/render/o8/tiny-*`, read by
+`spec/fixtures/render/oracle/tiny-*`, read by
 `spec/render_small_size_spec.cr`. Baselines are `y`; a label's line top
 is 56.068 and its bottom 73.774 at 13 points (`text` on 69.965).
 

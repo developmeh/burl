@@ -5,15 +5,15 @@ require "../src/plantuml/render"
 require "./svg_geometry"
 
 # A C4 sprite, `<$person>`, in a participant's name, as 1.2026.8 draws it
-# (plan 318, C4's next gate; formal-spec 11 S15, T15): an `<image>` whose
-# PNG is the sprite's 16 grey levels coloured from the head's fill to its
-# name's colour and scaled bilinearly by the name's size over 13. Each
-# fixture is 1.2026.8's own SVG (`o8/sprite-*`, recorded 2026-11-07, the
-# jar at `149874a` under the oracle's fonts). `SvgGeometry` does not read
-# an `<image>`, so each page is compared twice: its other shapes and text
-# by geometry, and each image by its size, place and decoded pixels.
+# (plan 318, C4's next gate; formal-spec 11 S15, T15): an `<image>` whose PNG
+# is the sprite's 16 grey levels coloured from the head's fill to its name's
+# colour and scaled bilinearly by the name's size over 13. Each fixture is the
+# picture oracle's own SVG (`oracle/sprite-*`, recorded 2026-11-07, the jar at
+# `149874a` under the oracle's fonts). `SvgGeometry` does not read an
+# `<image>`, so each page is compared twice: its other shapes and text by
+# geometry, and each image by its size, place and decoded pixels.
 module C4SpriteSpec
-  DIR = Path[__DIR__, "fixtures", "render", "o8"]
+  DIR = Path[__DIR__, "fixtures", "render", "oracle"]
 
   record Img, w : Int32, h : Int32, x : Float64, y : Float64, rgba : Bytes
 
