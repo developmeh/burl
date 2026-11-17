@@ -1,0 +1,6 @@
+@startuml
+box ""mono box""
+participant A
+end box
+A -> B : x
+@enduml

@@ -1,0 +1,4 @@
+@startuml
+skinparam maxMessageSize 40
+A -> B : plain words here ""m n"" more
+@enduml

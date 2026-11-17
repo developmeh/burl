@@ -1,0 +1,5 @@
+@startuml
+[*] --> A
+A : ""  lead""
+A --> B
+@enduml

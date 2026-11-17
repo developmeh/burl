@@ -134,8 +134,8 @@ module PlantUML::State
       end
       return unless lb
       draw_link_note(items, lb, at, m) if lb.note
-      label_lines(lb, at, m).each do |(tx, base, k)|
-        Render::Creole.runs(lb.lines[k], tx, base, m.descent(LABEL_SIZE), m).each { |tr| Render::Draw.text(items, tr, fill: INK) }
+      label_lines(lb, at, m).each do |(tx, base, k, below)|
+        Render::Creole.runs(lb.lines[k], tx, base, below, m).each { |tr| Render::Draw.text(items, tr, fill: INK) }
       end
     end
 

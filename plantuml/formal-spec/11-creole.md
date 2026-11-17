@@ -873,6 +873,45 @@ cell (`||`); bold italic, as everywhere; an icon in a cell; and a table
 anywhere but a message's label, by that place's "creole or an escape"
 refusal.
 
+**S24. Monospace `""…""`** (plan 1355 S2M; `CommandCreoleMonospaced`,
+read at a00eddaf). Measured on 1.2026.10 (a00eddaf), 2026-11-17, in a
+message's label, a note, a box title, a label's table, a state's
+description, a transition's label and a state's note:
+
+- **A run is `""` to the first `""` after it, and may be empty.** So a
+  `"` inside a run is its text (`""a"b""` draws `a"b`), w34's
+  `""state "alias2"""` is the run `state "alias2` and a plain `"`, and
+  `""""` draws nothing (a line of it alone is a blank line, S4). An
+  unclosed `""` is text. A `~` before the pair escapes it.
+- **Its text is read again as creole, in the monospace family, with the
+  style around it kept.** `**""b""**` and `""**b**""` both draw `b` bold
+  in `monospace`; so do `//`, `<u>` and `<size:N>`, in either order.
+  Whichever pair opens first wins: `""x**y""z**` draws `x**y` in
+  monospace and `z**` plain; `**x""y**z""` draws `x""y` bold and `z""`
+  plain.
+- **It is measured in Hack** (`font_tables.cr`), bold or italic or not:
+  `""bold mono""` is 70.44 wide at 13 points plain, bold and italic
+  alike. At 14 points its ascent is 12.995 and its height 16.297; at 13,
+  12.067 and 15.133.
+- **Runs on a line share its bottom**, as S6 says: each run's baseline is
+  the line's bottom less its own descent. `a ""mono"" b` draws `a` and
+  `b` at 69.965 and `mono` at 70.708. A line of monospace alone is as
+  tall as a monospace run, in a state's description (w34's alias1:
+  19.068 + 16.297 + 20 = 55.365) and in each line of a transition's
+  label.
+- **The SVG writes `font-family="monospace"`** on the text, and its
+  spaces as U+00A0.
+- **A wrapped label cuts a run at its spaces** as it cuts plain text
+  (S16): fixtures mono-wrap-*.
+
+Refused by name: what a place's own check refuses in the run's text or
+around it (a `"` left in a message's label or a state's note; a state's
+transition label draws one, 13 S2M; `<color>` in a label), a run in a heading ("creole inside a
+heading"), and a run in a group label, a divider, a title or a legend's
+body, which do not read the shared creole. A PNG or a PDF refuses a bold,
+italic or underlined monospace run ("styled monospace text"). Examples:
+`render_monospace_spec.cr`, `state_monospace_spec.cr`.
+
 ## Oracle transcripts
 
 Each transcript gives the probe's source between `@startuml` and

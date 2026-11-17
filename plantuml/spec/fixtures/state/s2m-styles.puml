@@ -1,0 +1,5 @@
+@startuml
+[*] --> A
+A : **""bold""** and //""it""//
+A --> B
+@enduml

@@ -1,0 +1,5 @@
+@startuml
+participant "x" as A
+A -> B : x
+note right of A : ""a""\n""bb""
+@enduml

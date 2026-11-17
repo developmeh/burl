@@ -1,0 +1,4 @@
+@startuml
+skinparam maxMessageSize 50
+A -> B : a ""b"" c ""d e f g"" h
+@enduml

@@ -144,9 +144,6 @@ module PlantUML::State
     # State1 as `sh0006`, ahead of the `[*]` its first transition names).
     FIELD      = /\A(#{NAME})#{WS}*:#{WS}*(.*)\z/
     HIDE_EMPTY = /\Ahide#{WS}+empty#{WS}+description\z/i
-    # Monospace creole, drawn nowhere yet (S2M, burl-coordinator's ruling
-    # 2026-11-17): refused in a body by name.
-    MONO = /""/
     # Creole, an escape or markup in a name or a label (S2): drawn
     # nowhere yet, so refused rather than drawn as plain text.
     # Single characters pass: a `[`, `+`, `=`, `|` or `_` alone drew EQ in
@@ -157,6 +154,14 @@ module PlantUML::State
     # draw it as here (burl-support's break pass on 3060c3c4: it crashed the
     # creole reader); refused by name wherever text is read.
     SURROGATE = /<U\+0*D[89A-F][0-9A-F]{2}>/i
+
+    # One line of a note or a transition label with each closed `""…""`
+    # run replaced by its text, so `MARKUP` judges what is inside a run
+    # and not the run's quotes. The creole reader draws the run
+    # (`Render::Creole::MONOSPACED`); a `"` left over is still refused.
+    private def without_mono(line : String) : String
+      line.gsub(Render::Creole::MONOSPACED, "\\1")
+    end
 
     def initialize(source : String)
       super(source)
@@ -322,7 +327,7 @@ module PlantUML::State
       return "an empty line in a note" if body.any?(&.strip.empty?)
       return "a surrogate code point in a note" if body.any? { |t| SURROGATE.matches?(t) }
       return "a tab in a note" if body.any?(&.rstrip.includes?('\t'))
-      "creole or an escape in a note" if body.any? { |t| MARKUP.matches?(t) }
+      "creole or an escape in a note" if body.any? { |t| MARKUP.matches?(without_mono(t)) }
     end
 
     # Every declared state, then every state, start and end a transition
@@ -560,9 +565,9 @@ module PlantUML::State
     end
 
     # A description line for `name`, or false with its refusal recorded:
-    # `\n` breaks it, and any other escape, monospace creole (S2M) or an
-    # empty text is refused by name. Other creole is the creole reader's
-    # to refuse, where the page is drawn.
+    # `\n` breaks it, and any other escape or an empty text is refused by
+    # name. Other creole is the creole reader's to read or refuse, where the
+    # page is drawn.
     private def field(name, text, raw, number) : Bool
       text = text.rstrip
       if text.empty?
@@ -571,10 +576,6 @@ module PlantUML::State
       end
       if SURROGATE.matches?(text)
         gap(number, raw, "a surrogate code point in a state's description")
-        return false
-      end
-      if MONO.matches?(text)
-        gap(number, raw, "monospace creole \"\"…\"\" in a state's description")
         return false
       end
       if text.gsub("\\n", "").includes?('\\')
@@ -658,11 +659,12 @@ module PlantUML::State
     # either end of a line after the first: 1.2026.8 draws a `< ` there as a
     # triangle (burl-support's break pass on eb2653e2: `<1 two\n< three`),
     # unmeasured beyond that one. A lone `"` is drawn as written (S9; scxml
-    # state3's `: "!"`, 14.105 wide with its quotes); only `""` is creole.
+    # state3's `: "!"`, 14.105 wide with its quotes). A closed `""…""` run is
+    # monospace (S2M), unwrapped before the check (`without_mono`).
     private def label_refusal(label : String) : String?
       return "an empty transition label" if label.strip.empty?
       return "a surrogate code point in a transition's label" if SURROGATE.matches?(label)
-      return "creole or an escape in a transition's label" if MARKUP.matches?(label.gsub("\\n", "\n").gsub(LONE_QUOTE, ""))
+      return "creole or an escape in a transition's label" if MARKUP.matches?(label.split("\\n").join("\n") { |l| without_mono(l) }.gsub(LONE_QUOTE, ""))
       ends = label.split("\\n")[1..].map(&.strip).reject(&.empty?).flat_map { |t| [t[0], t[-1]] }
       "a < or > at either end of a transition label's second or later line" if ends.any? { |c| c == '<' || c == '>' }
     end

@@ -17,8 +17,10 @@ module PlantUML::Render
     # `Colour.parse?` writes it; nil draws in the place's own colour. A
     # sprite's `scale` is its `<$name,scale=N>` (11 S20), 1 when bare. A
     # `link` is a `[[…]]` link's, whose label the piece's `text` is (11 T22).
+    # A `mono` piece is inside a `""…""` run, drawn in the monospace family.
     record Piece, text : String, bold : Bool = false, italic : Bool = false, size : Float64 = 13.0, icon : String? = nil,
-      underline : Bool = false, sprite : String? = nil, colour : String? = nil, scale : Float64 = 1.0, link : Link? = nil
+      underline : Bool = false, sprite : String? = nil, colour : String? = nil, scale : Float64 = 1.0, link : Link? = nil,
+      mono : Bool = false
 
     # A link's target and its tooltip, as 1.2026.8 writes them in `href`
     # and `title` (`Url`): the tooltip is the target when none is given.
@@ -54,6 +56,15 @@ module PlantUML::Render
 
     # A closed `~~` pair, which is creole of its own and unmeasured.
     TILDE_PAIR = /~~[^\n]+?~~/
+
+    # A monospace run, `""` to the first `""` after it, which may be empty
+    # (`CommandCreoleMonospaced`, read at a00eddaf). So a `"` inside the run
+    # is the run's text (1.2026.10 draws `""a"b""` as `a"b`), and
+    # `""state "alias2"""` is the run `state "alias2` and a plain `"`
+    # (2026-11-17; plan 1355's w34). Whether such a `"` is drawn is the
+    # place's own check: a state's description and a transition's label
+    # draw it, and a message's label refuses it.
+    MONOSPACED = /""(.*?)""/
 
     # `<u></u>` with nothing inside. 1.2026.8 reads it as `<u>` open to
     # the line's end, `</u>` and the rest drawn underlined
@@ -294,10 +305,14 @@ module PlantUML::Render
       end
     end
 
-    # A piece's width in its own size and style.
+    # A piece's width in its own size and style. A monospace piece is as
+    # wide bold or italic as it is plain: `""bold mono""` measures 70.44 at
+    # 13 points plain, bold and italic alike (1.2026.10, 2026-11-17, in a
+    # message label).
     def self.width(m : TextMeasure, p : Piece) : Float64
       return OpenIconic.width(p.size) if p.icon
       p.sprite.try { |s| return Sprite.room(s, p.size, p.scale)[0] }
+      return m.width(p.text, p.size, mono: true) if p.mono
       m.width(p.text, p.size, bold: p.bold, italic: p.italic)
     end
 
@@ -318,13 +333,13 @@ module PlantUML::Render
       sprite(pieces).try { |p| return Sprite.room(p.sprite.not_nil!, p.size)[1] }
       icon = pieces.max_of { |p| p.icon ? OpenIconic.top(p.size) : 0.0 }
       return icon if text_less?(pieces)
-      {pieces.max_of { |p| p.icon ? 0.0 : m.line_height(p.size) } - descent(m, pieces), icon - descent(m, pieces)}.max
+      {pieces.max_of { |p| p.icon ? 0.0 : m.line_height(p.size, p.mono) } - descent(m, pieces), icon - descent(m, pieces)}.max
     end
 
     def self.descent(m : TextMeasure, pieces : Array(Piece)) : Float64
       return 0.0 if sprite(pieces)
       return -lift(pieces) if text_less?(pieces)
-      pieces.max_of { |p| p.icon ? 0.0 : m.depth(p.size) }
+      pieces.max_of { |p| p.icon ? 0.0 : m.depth(p.size, p.mono) }
     end
 
     def self.text_less?(pieces : Array(Piece)) : Bool
@@ -377,8 +392,8 @@ module PlantUML::Render
           next run
         end
         drawn, dx = trimmed(m, p)
-        run = TextRun.new(drawn, x + dx, baseline + below - m.depth(p.size), width(m, p.copy_with(text: drawn)), p.size, bold: p.bold, italic: p.italic,
-          underline: p.underline, fill: p.colour, link: p.link)
+        run = TextRun.new(drawn, x + dx, baseline + below - m.depth(p.size, p.mono), width(m, p.copy_with(text: drawn)), p.size, bold: p.bold,
+          italic: p.italic, underline: p.underline, fill: p.colour, link: p.link, mono: p.mono)
         x += width(m, p)
         run
       end
@@ -402,7 +417,7 @@ module PlantUML::Render
     # pieces rather than as written.
     def self.markup?(line : String) : Bool
       line.includes?("**") || line.includes?("//") || line.matches?(/<\/?(?:b|i|u|size)\b/i) || line.matches?(OpenIconic::PATTERN) ||
-        line.matches?(Sprite::PATTERN)
+        line.matches?(Sprite::PATTERN) || line.matches?(MONOSPACED)
     end
 
     # `StripeSimple.modifyStripe`: at each position the first command
@@ -414,51 +429,60 @@ module PlantUML::Render
     # only with `reads_x`, and a `[[…]]` link only with `reads_l`: no two of
     # them open at one place, so the order decides nothing between them
     # (`[[` is `CommandCreoleUrl`'s starter alone). `<U+…>`'s character
-    # joins the plain text, so it is never read as markup itself.
+    # joins the plain text, so it is never read as markup itself. A `""`
+    # run is read everywhere, and its text again in the monospace family
+    # with the style around it kept: `**""b""**` and `""**b**""` both draw
+    # `b` bold monospace, and whichever pair opens first wins, so
+    # `**x""y**z""` draws `x""y` bold (1.2026.10, 2026-11-17).
     private def self.read(s : String, bold : Bool, italic : Bool, under : Bool, size : Float64, reads_u : Bool, acc : Array(Piece),
-                          reads_c : Bool = false, colour : String? = nil, reads_x : Bool = false, reads_l : Bool = false) : Nil
+                          reads_c : Bool = false, colour : String? = nil, reads_x : Bool = false, reads_l : Bool = false,
+                          mono : Bool = false) : Nil
       plain = String::Builder.new
       flush = -> {
         t = plain.to_s
-        acc << Piece.new(t, bold, italic, size, underline: under, colour: colour) unless t.empty?
+        acc << Piece.new(t, bold, italic, size, underline: under, colour: colour, mono: mono) unless t.empty?
         plain = String::Builder.new
       }
       i = 0
       while i < s.size
         if b = pair(s, i, "**") || tag(s, i, "b")
           flush.call
-          read(b[0], true, italic, under, size, reads_u, acc, reads_c, colour, reads_x, reads_l)
+          read(b[0], true, italic, under, size, reads_u, acc, reads_c, colour, reads_x, reads_l, mono)
           i += b[1]
         elsif it = pair(s, i, "//") || tag(s, i, "i")
           flush.call
-          read(it[0], bold, true, under, size, reads_u, acc, reads_c, colour, reads_x, reads_l)
+          read(it[0], bold, true, under, size, reads_u, acc, reads_c, colour, reads_x, reads_l, mono)
           i += it[1]
         elsif reads_u && (u = tag(s, i, "u"))
           flush.call
-          read(u[0], bold, italic, true, size, reads_u, acc, reads_c, colour, reads_x, reads_l)
+          read(u[0], bold, italic, true, size, reads_u, acc, reads_c, colour, reads_x, reads_l, mono)
           i += u[1]
         elsif sz = sized(s, i)
           flush.call
-          read(sz[0], bold, italic, under, sz[2], reads_u, acc, reads_c, colour, reads_x, reads_l)
+          read(sz[0], bold, italic, under, sz[2], reads_u, acc, reads_c, colour, reads_x, reads_l, mono)
           i += sz[1]
         elsif reads_c && (c = coloured(s, i))
           flush.call
-          read(c[0], bold, italic, under, size, reads_u, acc, reads_c, c[2], reads_x, reads_l)
+          read(c[0], bold, italic, under, size, reads_u, acc, reads_c, c[2], reads_x, reads_l, mono)
           i += c[1]
+        elsif mo = MONOSPACED.match(s, i, Regex::MatchOptions::ANCHORED)
+          flush.call
+          read(mo[1], bold, italic, under, size, reads_u, acc, reads_c, colour, reads_x, reads_l, true)
+          i += mo[0].size
         elsif reads_l && (l = url(s, i))
           flush.call
-          acc << Piece.new(l[0], bold, italic, size, underline: under, link: l[1])
+          acc << Piece.new(l[0], bold, italic, size, underline: under, link: l[1], mono: mono)
           i += l[2]
         elsif reads_x && (x = UNICODE.match(s[i..]))
           plain << x[1].to_i(16).chr
           i += x[0].size
         elsif (ic = OpenIconic::PATTERN.match(s, i)) && ic.begin == i
           flush.call
-          acc << Piece.new(ic[0], bold, italic, size, icon: ic[2], underline: under)
+          acc << Piece.new(ic[0], bold, italic, size, icon: ic[2], underline: under, mono: mono)
           i += ic[0].size
         elsif (sp = Sprite::PATTERN.match(s, i)) && sp.begin == i
           flush.call
-          acc << Piece.new(sp[0], bold, italic, size, sprite: sp[2], underline: under, colour: colour)
+          acc << Piece.new(sp[0], bold, italic, size, sprite: sp[2], underline: under, colour: colour, mono: mono)
           i += sp[0].size
         else
           plain << s[i]

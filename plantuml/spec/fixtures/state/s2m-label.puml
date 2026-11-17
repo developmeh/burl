@@ -1,0 +1,6 @@
+@startuml
+[*] --> A
+A : ""a"b""
+A : x ""m"" y
+A --> B : ""lbl""
+@enduml
