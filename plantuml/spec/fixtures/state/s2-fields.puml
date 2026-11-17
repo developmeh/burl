@@ -1,0 +1,7 @@
+@startuml
+[*] --> A
+A : first line
+A : a longer second line
+A -> B
+B --> [*]
+@enduml

@@ -1,0 +1,7 @@
+@startuml
+state A : plain
+state "Long L" as B : with label
+state D as "Dee" : other
+A --> B
+B --> D
+@enduml

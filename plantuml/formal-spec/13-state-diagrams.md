@@ -126,3 +126,42 @@ in a name or a label (`\`, `~`, `"`, `**`, `//`, `__`, `--`, `==`, `^^`,
 `<`, `>`, `[[`, `]]`, a leading `|`, a tab). A lone `[`, `]`, `+`, `=`,
 `|` or `_` is not refused here; `|` and `_` are refused by the creole
 reader at the page. Examples: `what the state subset refuses by name`.
+
+## S2: a state's description lines
+
+Measured 2026-11-17 by lane-pumlstate for plan 1355's S2, against master
+`3abd83ac`, with the same oracle and `GRAPHVIZ_DOT`. burl-coordinator's
+ruling (2026-11-17) took monospace `""…""` out to its own slice, S2M.
+
+**G4.** `X : text` and `state X … : text` add a description line to X.
+`X : text` creates X on the first pass, as a `state` line does
+(`CommandAddField`; w01 numbers State1 `sh0006`, ahead of the `[*]` its
+first transition names). `hide empty description`, exactly, is read; any
+other `hide` or `show` line is refused whole.
+
+**T8. A state with a body.** Its name and its lines merged top to bottom,
+plus 20 each way, at least 50 by 50 (`name.mergeTB(fields)`; w01: 136.037 +
+20 by 19.068 + 2 × 19.068 + 20). Each `X : text` is split at `\n`; a blank
+line is as tall as a line of text. The lines sit left, 5 in, the first
+baseline 5 under the name's line plus its ascent; each next line one line
+lower. The line under the name is drawn as in T6.
+
+**T9. A blank line** is written as a no-break space, `<text>&#160;</text>`,
+with no `textLength` (state_monoline 02).
+
+**T10. `hide empty description`.** A state with no body is
+`EntityImageStateEmptyDescription`: its name plus 10 each way, at least 50
+by 40, the name centred both ways, and no line, so no line in its extent
+(w02's State2: 51.552 by 40). A state with a body is drawn as in T8.
+
+**T11. Creole in a body.** `**bold**` is drawn bold; a line continued with
+a trailing `\` joins the next source line (the shared frame's joining);
+leading blanks move the line's text right by their width (state_monoline
+03's `  printf(…)` at x + 5 + 7.28). A lone `"` is plain: only a `""` pair
+is creole, and that is S2M.
+
+**S3. Refused in a body, by name.** Monospace `""…""` (S2M), an escape
+other than `\n` (a tab `\t`, `\l`, `\r`), an empty description line, and
+what the shared creole reader refuses (`DiagramChecks::CREOLE` less a lone
+`"`: a lone `|`, `_`, `#`, `^`, `~`, `<`, `>`, `*`, `[`, `]` among them).
+Examples: `what the state subset refuses by name`; pages s2-*.
