@@ -189,6 +189,53 @@ module Burl
         words(line, tokens).reject { |w| checker.ok?(w.text) }
       end
 
+      # Plan 1509: each line's misspellings from the last pass, keyed by the
+      # line's text and its tokens, so a keystroke re-checks the one line it
+      # changed. hunspell on every word of the note was 21% of a typing
+      # frame on a 594-line note. A line's answer depends on nothing else
+      # but the checker, and a checker whose dictionary changed has a new
+      # `generation`, which empties this. Holds only the last pass's lines.
+      class LineCache
+        NONE = [] of Token
+
+        @entries = {} of {String, Array(Token)} => Array(Word)
+        # The checker itself, held, not its object_id: an id can be reused
+        # once the old checker is collected, and a held one cannot be.
+        @checker : Checker? = nil
+        @generation = -1
+        getter hits = 0
+        getter misses = 0
+
+        # `misspelled` for every line, line i with `tokens[i]` (or none).
+        # `generation` is the checker's dictionary generation: anything that
+        # changes what `ok?` answers must change it, or be a new checker.
+        def lines(lines : Array(String), tokens : Array(Array(Token))?,
+                  checker : Checker, generation : Int32) : Array(Array(Word))
+          unless checker.same?(@checker) && generation == @generation
+            @entries.clear
+            @checker = checker
+            @generation = generation
+          end
+          @hits = 0
+          @misses = 0
+          kept = {} of {String, Array(Token)} => Array(Word)
+          result = lines.map_with_index do |line, i|
+            line_tokens = tokens ? tokens[i] : NONE
+            key = {line, line_tokens}
+            words = @entries[key]?
+            if words
+              @hits += 1
+            else
+              @misses += 1
+              words = Spell.misspelled(line, line_tokens, checker)
+            end
+            kept[key] = words
+          end
+          @entries = kept
+          result
+        end
+      end
+
       # A column-indexed "is this inside a non-prose token" lookup.
       #
       # An array rather than a scan per chunk: a line's tokens are few,

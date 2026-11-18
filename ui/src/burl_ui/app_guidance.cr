@@ -89,6 +89,8 @@ module Burl
       # The box's text as it opened: what a keep compares with, so a box
       # left untouched keeps nothing and leaves the clipboard alone.
       @guidance_opened_text = ""
+      # The guidance source's token walk, one line per edit (`BodyTokens::LineCache`).
+      @guidance_token_cache = BodyTokens::LineCache.new
 
       def guidance_write_failed : String?
         @guidance_write_failed
@@ -468,7 +470,9 @@ module Burl
         eol_width = measure_text(" ", @settings.font_size)
         # The source's markdown tokens, one list per logical line: the
         # note editor's colouring (ADR-0045, wireframe W3).
-        source_tokens = BodyTokens.for_lines(@guidance_editor.text.split('\n'))
+        # Every frame, with no memo: the cache makes that one line's walk
+        # after an edit and none otherwise (plan 1509, sweep hit 4).
+        source_tokens = BodyTokens.for_lines(@guidance_editor.text.split('\n'), cache: @guidance_token_cache)
         rows.each_with_index do |line, i|
           pos = positions[first + i]?
           # The selection, drawn first so it is behind the glyphs: the

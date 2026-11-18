@@ -166,9 +166,111 @@ module Burl
       # A code note takes the arm above whatever `markdown` says, since
       # the two cannot both be true of one buffer and the caller passes
       # `false` for `"code"` as for every other non-markdown format.
+      # Everything the markdown walk below threads from one line to the
+      # next, as one value: a line's tokens are a function of its text and
+      # this, and of nothing else. The language is compared by name -- a
+      # `Language` record holds a keyword `Set`, which is too dear to hash
+      # once per line, and `#language` maps a name to one profile.
+      struct MarkdownState
+        getter in_code_block : Bool, after_paragraph : Bool,
+          container : RaylibWidgets::SyntaxHighlighter::Container,
+          language : RaylibWidgets::SyntaxHighlighter::Language,
+          open : RaylibWidgets::SyntaxHighlighter::Delimiter?
+
+        def initialize(@in_code_block, @after_paragraph, @container, @language, @open)
+        end
+
+        # By name, which is sound only because every `Language` is a constant
+        # in syntax_highlighter.cr with a name of its own (burl-support's
+        # break pass). If profiles ever become user-defined, two could share
+        # a name, and this key would need the profile's identity instead.
+        def_equals_and_hash in_code_block, after_paragraph, container, language.name, open
+      end
+
+      # Plan 1509: each line's tokens from the last walk, keyed by the line's
+      # TEXT and the state it was entered with, with the state it left.
+      # Typing changed one line, and every other line hit, so a keystroke
+      # re-tokenises one line instead of all of them -- 10% of a typing
+      # frame on a 594-line note was this walk redone from the top.
+      #
+      # Keyed on text and state, never on identity, so it cannot answer for
+      # a line it has not seen in exactly that state. The cross-line cases
+      # (typing "```" re-reads every line below as code; a paragraph above
+      # turns "---" into an underline) need nothing extra: every line below
+      # such an edit enters with a different state, misses, and is walked
+      # again until the state it enters with matches the old one, and from
+      # there on it hits. The walk with a cache and the walk without one
+      # are therefore the same function, which is what the spec asserts.
+      #
+      # It holds only the last walk's lines, so it is as big as the note.
+      # One per buffer, and only the walk that made it may use it: the
+      # scope (markdown, or code in one language) is checked on every call
+      # and a different one starts it empty.
+      class LineCache
+        alias Entry = {Array(Token), MarkdownState}
+        alias CodeEntry = {Array(Token), RaylibWidgets::SyntaxHighlighter::Delimiter?}
+
+        @scope : {Bool, String?}? = nil
+        @markdown = {} of {String, MarkdownState} => Entry
+        @code = {} of {String, RaylibWidgets::SyntaxHighlighter::Delimiter?} => CodeEntry
+        @next_markdown = {} of {String, MarkdownState} => Entry
+        @next_code = {} of {String, RaylibWidgets::SyntaxHighlighter::Delimiter?} => CodeEntry
+
+        # How many lines the last walk took from the cache, and how many it
+        # walked: for the spec, and for a reader asking whether it hit.
+        getter hits = 0
+        getter misses = 0
+
+        # Called by `#for_lines` before a walk.
+        protected def begin(markdown : Bool, language : String?) : Nil
+          scope = {markdown, language}
+          unless @scope == scope
+            @markdown.clear
+            @code.clear
+            @scope = scope
+          end
+          @next_markdown = {} of {String, MarkdownState} => Entry
+          @next_code = {} of {String, RaylibWidgets::SyntaxHighlighter::Delimiter?} => CodeEntry
+          @hits = 0
+          @misses = 0
+        end
+
+        # Called by `#for_lines` after one: what this walk saw replaces what
+        # the last one did, so a line deleted from the note is dropped.
+        protected def finish : Nil
+          @markdown = @next_markdown
+          @code = @next_code
+        end
+
+        protected def markdown(line : String, state : MarkdownState, & : -> Entry) : Entry
+          key = {line, state}
+          entry = @markdown[key]?
+          if entry
+            @hits += 1
+          else
+            @misses += 1
+            entry = yield
+          end
+          @next_markdown[key] = entry
+        end
+
+        protected def code(line : String, open : RaylibWidgets::SyntaxHighlighter::Delimiter?, & : -> CodeEntry) : CodeEntry
+          key = {line, open}
+          entry = @code[key]?
+          if entry
+            @hits += 1
+          else
+            @misses += 1
+            entry = yield
+          end
+          @next_code[key] = entry
+        end
+      end
+
       def self.for_lines(lines : Array(String),
                          code_language : RaylibWidgets::SyntaxHighlighter::Language? = nil,
-                         markdown : Bool = true) : Array(Array(Token))
+                         markdown : Bool = true,
+                         cache : LineCache? = nil) : Array(Array(Token))
         # Built into an explicitly typed array rather than with `map`,
         # and not for style: this is an early return out of a method the
         # compiler is still inferring, and `map`'s block there comes back
@@ -184,11 +286,17 @@ module Burl
           # most in: without it a `.c` note's file header is grey for one
           # line and plain for the next eight.
           open = nil.as(RaylibWidgets::SyntaxHighlighter::Delimiter?)
+          cache.try(&.begin(false, language.name))
           lines.each do |line|
-            code = code_tokens(line, language, open)
-            open = code.open
-            coded << with_link_tokens(line, code.tokens)
+            entry = if c = cache
+                      c.code(line, open) { code_step(line, language, open) }
+                    else
+                      code_step(line, language, open)
+                    end
+            coded << entry[0]
+            open = entry[1]
           end
+          cache.try(&.finish)
           return coded
         end
         # The prose walk (#321). No block state to thread, because
@@ -235,65 +343,105 @@ module Burl
         # it, which is why `SyntaxHighlighter` gives it a `CodeResult` of
         # its own.
         open = nil.as(RaylibWidgets::SyntaxHighlighter::Delimiter?)
-        lines.map do |line|
-          was_inside = in_code_block
-          result = RaylibWidgets::SyntaxHighlighter.tokenize(line, in_code_block, after_paragraph, container)
-          in_code_block = result.in_code_block
-          after_paragraph = result.paragraph
-          container = result.container
-          # An opening fence -- not inside a block before, inside one
-          # after. A *closing* fence takes the other arm and leaves the
-          # profile alone; nothing reads it again until the next opener
-          # overwrites it, so there is no stale value to clear.
-          #
-          # `open` *is* cleared here, and it is the one piece of this
-          # state that has to be: a fence whose `/*` never closed must
-          # not colour the next fence, and there is no closing event to
-          # clear it on. A new block starts outside every delimiter by
-          # definition, so the opener is exactly where it is known.
-          if !was_inside && in_code_block
-            language = RaylibWidgets::SyntaxHighlighter.language(
-              RaylibWidgets::SyntaxHighlighter.fence_language(line))
-            open = nil
-          end
-          # Both halves: `was_inside` alone would catch the *closing*
-          # fence, which belongs to the block and stays one `:code` run,
-          # exactly as the opening one does.
-          tokens = if was_inside && in_code_block
-                     code = code_tokens(line, language, open)
-                     open = code.open
-                     code.tokens
-                   elsif result.indented_code
-                     # An indented code block (ticket #161), through the
-                     # same `#code_tokens` a fence's contents go through
-                     # and for the same reason: the reading view runs
-                     # `tokenize_code` over *every* cmark code block,
-                     # fenced or not, so a block coloured flat green
-                     # here would be #157's bug again one construct
-                     # over.
-                     #
-                     # `SHARED` because an indented block has no tag to
-                     # read — which is exactly what the reading view
-                     # does with it: `Markdown.code_language` answers
-                     # nil for a block with no fence info, and
-                     # `#language` turns that into `SHARED`. One table,
-                     # one normalisation, two views.
-                     #
-                     # No delimiter threaded, and that is a claim about
-                     # `SHARED` rather than an omission: it declares no
-                     # `blocks`, so `tokenize_code` cannot leave one
-                     # open and there is nothing for the next line to
-                     # carry. A `blocks` entry on `SHARED` would need
-                     # this arm to thread `open` the way the fence arm
-                     # above does — and would need it *per block*, since
-                     # cmark keeps an interior blank line inside an
-                     # indented block while the lexer restarts at one.
-                     code_tokens(line, RaylibWidgets::SyntaxHighlighter::SHARED, nil).tokens
-                   else
-                     result.tokens
-                   end
-          with_link_tokens(line, tokens)
+        # Plan 1509: each line through `#markdown_step`, the walk's body as
+        # a function of the line and the state it enters with, so a
+        # `LineCache` can answer for a line it has seen in that state.
+        cache.try(&.begin(true, nil))
+        walked = lines.map do |line|
+          state = MarkdownState.new(in_code_block, after_paragraph, container, language, open)
+          entry = if c = cache
+                    c.markdown(line, state) { markdown_step(line, state) }
+                  else
+                    markdown_step(line, state)
+                  end
+          left = entry[1]
+          in_code_block = left.in_code_block
+          after_paragraph = left.after_paragraph
+          container = left.container
+          language = left.language
+          open = left.open
+          entry[0]
         end
+        cache.try(&.finish)
+        walked
+      end
+
+      # One line of a code note: its tokens, links included, and the
+      # delimiter it leaves open (`#for_lines`' code arm).
+      private def self.code_step(line : String,
+                                 language : RaylibWidgets::SyntaxHighlighter::Language,
+                                 open : RaylibWidgets::SyntaxHighlighter::Delimiter?) : LineCache::CodeEntry
+        code = code_tokens(line, language, open)
+        {with_link_tokens(line, code.tokens), code.open}
+      end
+
+      # One line of the markdown walk, entered in `state`: its tokens, links
+      # included, and the state it leaves for the next line. The body of the
+      # loop `#for_lines` used to run inline, moved here unchanged.
+      private def self.markdown_step(line : String, state : MarkdownState) : LineCache::Entry
+        in_code_block = state.in_code_block
+        after_paragraph = state.after_paragraph
+        container = state.container
+        language = state.language
+        open = state.open
+        was_inside = in_code_block
+        result = RaylibWidgets::SyntaxHighlighter.tokenize(line, in_code_block, after_paragraph, container)
+        in_code_block = result.in_code_block
+        after_paragraph = result.paragraph
+        container = result.container
+        # An opening fence -- not inside a block before, inside one
+        # after. A *closing* fence takes the other arm and leaves the
+        # profile alone; nothing reads it again until the next opener
+        # overwrites it, so there is no stale value to clear.
+        #
+        # `open` *is* cleared here, and it is the one piece of this
+        # state that has to be: a fence whose `/*` never closed must
+        # not colour the next fence, and there is no closing event to
+        # clear it on. A new block starts outside every delimiter by
+        # definition, so the opener is exactly where it is known.
+        if !was_inside && in_code_block
+          language = RaylibWidgets::SyntaxHighlighter.language(
+            RaylibWidgets::SyntaxHighlighter.fence_language(line))
+          open = nil
+        end
+        # Both halves: `was_inside` alone would catch the *closing*
+        # fence, which belongs to the block and stays one `:code` run,
+        # exactly as the opening one does.
+        tokens = if was_inside && in_code_block
+                   code = code_tokens(line, language, open)
+                   open = code.open
+                   code.tokens
+                 elsif result.indented_code
+                   # An indented code block (ticket #161), through the
+                   # same `#code_tokens` a fence's contents go through
+                   # and for the same reason: the reading view runs
+                   # `tokenize_code` over *every* cmark code block,
+                   # fenced or not, so a block coloured flat green
+                   # here would be #157's bug again one construct
+                   # over.
+                   #
+                   # `SHARED` because an indented block has no tag to
+                   # read — which is exactly what the reading view
+                   # does with it: `Markdown.code_language` answers
+                   # nil for a block with no fence info, and
+                   # `#language` turns that into `SHARED`. One table,
+                   # one normalisation, two views.
+                   #
+                   # No delimiter threaded, and that is a claim about
+                   # `SHARED` rather than an omission: it declares no
+                   # `blocks`, so `tokenize_code` cannot leave one
+                   # open and there is nothing for the next line to
+                   # carry. A `blocks` entry on `SHARED` would need
+                   # this arm to thread `open` the way the fence arm
+                   # above does — and would need it *per block*, since
+                   # cmark keeps an interior blank line inside an
+                   # indented block while the lexer restarts at one.
+                   code_tokens(line, RaylibWidgets::SyntaxHighlighter::SHARED, nil).tokens
+                 else
+                   result.tokens
+                 end
+        {with_link_tokens(line, tokens),
+         MarkdownState.new(in_code_block, after_paragraph, container, language, open)}
       end
 
       # One line inside a fence, as `tokenize_code`'s spans with the gaps
