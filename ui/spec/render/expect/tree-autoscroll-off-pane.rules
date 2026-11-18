@@ -1,0 +1,5 @@
+# Control: the pointer at the bottom edge's height but over the body pane: nothing scrolls, and there is no drop target.
+mode Tree
+region tree.scrollbar 4 4 6 772
+row 0 title Welcome
+drag_target none

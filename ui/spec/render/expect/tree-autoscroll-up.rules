@@ -1,0 +1,4 @@
+# The same at the top: from 15 rows down, 3 rows up in 24 frames; Note 10 (row 12) is the first row drawn.
+mode Tree
+region tree.scrollbar 4 4 6 772
+row 12 title Note 10

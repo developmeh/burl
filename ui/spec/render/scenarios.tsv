@@ -8100,3 +8100,28 @@ taskcaret-nested	expand-all,down,click:1080:304	4	1280x800
 taskcaret-todotxt	expand-all,down,click:1080:304	4	1280x800
 taskcaret-zero	expand-all,down,click:1080:304	4	1280x800
 taskcaret-editing	expand-all,down,edit-body,click:1080:376	4	1280x800
+# Plan 285, SLICE TREEBAR (c) (Paul, 2026-11-18, REVIEW note 1499): while a row
+# is carried, a one-row band at the top and bottom of the tree scrolls it, the
+# speed rising from 0 where the pointer enters the band to 12 rows a second at
+# the edge. The rows are 22 px and the pane's rows run from y 8 to y 780; a frame
+# is 1/60 s here, so 12 rows a second is a fifth of a row a frame. The tree is the
+# 80-root seed of tree-bar-hover (82 rows, 35 visible). Each scenario lifts
+# a row by `tree-hold-drag`'s three steps and is photographed 24 frames on
+# (48 for the first).
+#
+# The pointer at y 766 is 8 px into the bottom band (the band starts at y 758):
+# 8/22 of 12, 4.36 rows a second, 3.5 rows in 48 frames. Three rows scroll, and
+# the drop target is aimed at the row now under the stationary pointer. (A
+# pointer nearer the edge puts the drop line below the last drawn row, which the
+# render rules' "drag target names a row the frame drew" check does not know
+# how to read in a scrolled view, so the scenario stays clear of it.)
+tree-autoscroll-down	tree-hover:60:300,tree-press:100:103,tree-move:100:103:0.35,tree-move:60:766:0.5	48	1280x800
+# The same at the top, from a tree scrolled 15 rows (five notches) with the lifted
+# row (Note 26, row 28) in view: the pointer at y 12 is 18 px into the top band, 9.8
+# rows a second, 3 rows up in 24 frames.
+tree-autoscroll-up	tree-wheel:5,tree-hover:60:300,tree-press:100:300,tree-move:100:300:0.35,tree-move:60:12:0.5	24	1280x800
+# Control: the pointer mid-pane, outside both bands. Nothing scrolls.
+tree-autoscroll-mid-pane	tree-hover:60:300,tree-press:100:103,tree-move:100:103:0.35,tree-move:60:400:0.5	24	1280x800
+# Control: the pointer at the bottom edge's height but out over the body pane (x 500).
+# A row carried out of the tree scrolls nothing.
+tree-autoscroll-off-pane	tree-hover:60:300,tree-press:100:103,tree-move:100:103:0.35,tree-move:500:775:0.5	24	1280x800

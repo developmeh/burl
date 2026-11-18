@@ -1,5 +1,6 @@
 require "./pane_scrollbar"
 require "./tree_bar_reveal"
+require "./tree_autoscroll"
 
 module Burl
   module UI
@@ -33,6 +34,7 @@ module Burl
 
       @tree_bar = PaneScrollbar.new
       @tree_bar_reveal = TreeBarReveal.new
+      @tree_autoscroll = TreeAutoscroll.new
 
       # Called first thing in `#draw`, through `#forget_body_scrollbar!`: a
       # frame that does not draw the tree must not leave last frame's track
@@ -93,6 +95,22 @@ module Burl
         return if decorating? && !@tree_bar.dragging?
         @tree_bar.update(@tree_scroll, Raylib.get_mouse_x, Raylib.get_mouse_y,
           Raylib::MouseButton::Left.pressed?, Raylib::MouseButton::Left.down?)
+      end
+
+      # Autoscroll while a row is carried (SLICE TREEBAR (c), `TreeAutoscroll`):
+      # called once a frame after the tree's mouse handling, which has just
+      # set `@drag_pointer` for a dragging frame. Only a pointer over the tree
+      # pane scrolls it, so a row carried out over the body scrolls nothing.
+      # `#scroll_tree!` re-aims the drop target under the stationary pointer,
+      # and the offset it moves is what shows the bar (`TreeBarReveal`).
+      def tick_tree_autoscroll : Nil
+        pointer = @drag_pointer
+        unless @drag_item_id && pointer && @panes.tree.contains?(pointer[0], pointer[1].clamp(0, content_h - 1))
+          @tree_autoscroll.reset!
+          return
+        end
+        rows = @tree_autoscroll.step(frame_seconds, pointer[1], PANEL_Y + views_band_h, content_h, ROW_HEIGHT)
+        scroll_tree!(rows) unless rows == 0
       end
 
       # A script's `wait:` lets the hold run out.
