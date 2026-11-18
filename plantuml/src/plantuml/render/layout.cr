@@ -631,11 +631,11 @@ module PlantUML::Render
                  Heads.box(kind, c.left + ox, CANVAS_MARGIN + e1 + head_h - c.head_pref, c.width, c.head_pref)
                end
       pad = TextPadding.of(@d) + (kind.participant? ? @extra : 0.0)
-      c.head_texts = Heads.texts(kind, c.head, false, lines, @measure, Heads.actor_style(@d), pad, head_centring_width)
+      c.head_texts = Heads.texts(kind, c.head, false, lines, @measure, Heads.actor_style(@d), pad, head_centring_width, TextAlignment.left?(@d))
       if @d.footbox?
         foot = Heads.box(kind, c.left + ox, oy + ymax, c.width, c.head_pref)
         c.foot = foot
-        c.foot_texts = Heads.texts(kind, foot, true, lines, @measure, Heads.actor_style(@d), pad, head_centring_width)
+        c.foot_texts = Heads.texts(kind, foot, true, lines, @measure, Heads.actor_style(@d), pad, head_centring_width, TextAlignment.left?(@d))
       end
       c.x = c.centre + ox
       # Lifelines are drawn whole and clipped to the page, which reaches 1
