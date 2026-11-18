@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC1090,SC2034,SC2016
+# shellcheck disable=SC1090,SC1091,SC2034,SC2016
 # buildbox-watch-spec.sh WATCH_SH [--mutants]: the fleet pane's build-box
 # line (nix/fleetwatch/claude-buildbox-watch.sh, poll_box and
 # stream_ctl; plan 1352 S4d-1, checks.burl-fleetwatch). The
@@ -14,10 +14,25 @@
 #   - one running box, one stopped box: the line as before the fix.
 #   - pending listed after stopped: pending wins.
 #   - no box, and an aws error: as before.
-# With --mutants, the ranking is replaced by the old `head -1` in a copy,
-# and today's case must fail.
+#
+# The right column, one section per remote builder in builders.toml
+# (plan 1352 S4d-2; Paul's answers in REVIEW note 1452):
+#   - today's pane, unchanged: right_col's bytes in four worlds
+#     (right-col-world.sh), with no builders.toml and with today's, equal
+#     the goldens in testdata/, captured from the script before S4d-2;
+#   - the file's order is the pane's: the desktop listed first is drawn
+#     first (and so differs from the golden);
+#   - a third builder, `attic`, gets a section in the desktop's form after
+#     the desktop and before "next check": up with its stats and jobs,
+#     down with neither, and not set up without its certificate;
+#   - its reader is started with BOX_TRUST_NAME=attic and the address
+#     `ssh -G attic` gives, and ssh is never asked anything but -G.
+# With --mutants: the ranking replaced by the old `head -1`, and today's
+# case must fail; builders.toml ignored (the two built-in sections
+# always), and the third-builder case must fail.
 set -uo pipefail
 watch_sh="$(readlink -f "${1:?claude-buildbox-watch.sh}")"
+here="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
@@ -79,6 +94,140 @@ A
     if [ "$BOX_STATE" = none ] && [ "$(cat "$work/line")" = "not created" ]; then ok "no box: not created"; else bad "no box" "state $BOX_STATE, [$(cat "$work/line")]"; fi
     box "" fail
     if [ "$BOX_STATE" = unknown ] && grep -q '^aws error' "$work/line"; then ok "an aws error: says so, never no box"; else bad "an aws error" "state $BOX_STATE, [$(cat "$work/line")]"; fi
+
+    # --- the right column, from builders.toml (S4d-2) -------------------
+    source "$here/right-col-world.sh"
+    export TZ=UTC
+    # Today's file, header comment and all: its comment names [[builder]]
+    # too, and the reader must take tables, not text.
+    cat >"$work/today.toml" <<'T'
+# To add a builder, add one [[builder]] entry.
+slot_dir = "/x"
+[[builder]]
+name = "aws"
+kind = "remote"
+host = "buildbox"
+gate = "none"
+wake = "aws"
+[[builder]]
+name = "desktop"
+kind = "remote"
+host = "deskbox"
+gate = "login"
+wake = "wol"
+[[builder]]
+name = "laptop"
+kind = "local"
+T
+    for w in $WORLDS; do
+      for f in "$work/none.toml" "$work/today.toml"; do
+        BUILDERS_TOML="$f"; world "$w"
+        if right_col | cmp -s - "$here/testdata/right-col-$w.golden"; then ok "today's pane unchanged: $w, $(basename "$f")"
+        else bad "today's pane: $w, $(basename "$f")" "right_col differs from testdata/right-col-$w.golden"; fi
+      done
+    done
+    BUILDERS_TOML="$work/today.toml"
+    if [ "$(builders_remote | cut -f1,3 | tr '\t\n' ':,')" = "aws:aws,desktop:login," ]; then ok "today's file is read, not defaulted: aws then desktop"; else bad "today's file read" "[$(builders_remote | tr '\t\n' ':,')]"; fi
+
+    # The file's order: the desktop listed first is drawn first.
+    { echo '[[builder]]'; echo 'name = "desktop"'; echo 'kind = "remote"'; echo 'host = "deskbox"'; echo 'gate = "login"'
+      echo '[[builder]]'; echo 'name = "aws"'; echo 'kind = "remote"'; echo 'host = "buildbox"'; echo 'wake = "aws"'; } >"$work/swapped.toml"
+    BUILDERS_TOML="$work/swapped.toml"; world free
+    if [ "$(right_col | plain | head -1)" = desktop ] && ! right_col | cmp -s - "$here/testdata/right-col-free.golden"; then ok "the file's order is the pane's: desktop first"; else bad "file order" "first line [$(right_col | plain | head -1)]"; fi
+
+    # Legal TOML forms (burl-support's F1 on S4d-2): each must still show
+    # the third builder; a file all in single quotes must be read, not
+    # defaulted; a table the reader cannot read is a row of its own.
+    q="'"
+    forms() { # form -> a builders.toml: today's two, then mini on host mac
+      local h='[[builder]]' n='name = "mini"' k='kind = "remote"' o='host = "mac"'
+      case $1 in
+        sq)  n="name = ${q}mini${q}"; k="kind = ${q}remote${q}"; o="host = ${q}mac${q}" ;;
+        sp)  h='[[ builder ]]' ;;
+        hc)  h='[[builder]] # the mac' ;;
+        qk)  n='"name" = "mini"'; o="${q}host${q} = \"mac\"" ;;
+      esac
+      cat "$work/today.toml"; printf '%s\n%s\n%s\n%s\n' "$h" "$n" "$k" "$o"
+    }
+    for form in sq sp hc qk; do
+      forms $form >"$work/form.toml"; BUILDERS_TOML="$work/form.toml"
+      got="$(builders_remote | tr '\t\n' ',|')"
+      if [ "$got" = "aws,buildbox,aws|desktop,deskbox,login|mini,mac,plain|" ]; then ok "legal TOML form $form: the third builder is read"; else bad "form $form" "[$got]"; fi
+    done
+    tr '"' "$q" <"$work/today.toml" >"$work/allsq.toml"; BUILDERS_TOML="$work/allsq.toml"
+    if [ "$(builders_remote | tr '\t\n' ',|')" = "aws,buildbox,aws|desktop,deskbox,login|" ] && [ "$(builders_remote | wc -l)" = 2 ]; then
+      # Read, not defaulted: the same answer, so swap the order to tell them apart.
+      sed 's/"desktop"/"zz"/' "$work/today.toml" | tr '"' "$q" >"$work/allsq.toml"
+      if [ "$(builders_remote | sed -n 2p | cut -f1)" = zz ]; then ok "a file all in single quotes is read, not defaulted"
+      else bad "all single quotes" "[$(builders_remote | tr '\t\n' ',|')]"; fi
+    else bad "all single quotes" "[$(builders_remote | tr '\t\n' ',|')]"; fi
+    { cat "$work/today.toml"; printf '[[builder]]\nname = """mini"""\nkind = "remote"\n'; } >"$work/unread.toml"
+    BUILDERS_TOML="$work/unread.toml"; world free
+    # Captured first: `grep -q` under pipefail would SIGPIPE right_col and
+    # read a match as a failure.
+    drawn="$(right_col | plain)"
+    if [ "$(builders_remote | sed -n 3p | tr '\t' ,)" = "builder 4,-,unread" ] && grep -qx 'not read write its name, kind and host as plain strings in builders.toml' <<<"$drawn"; then
+      ok "a table the pane cannot read: a line of its own, never dropped"
+    else bad "an unreadable table" "[$(builders_remote | tr '\t\n' ',|')]"; fi
+
+    # An escaped quote and a tab inside a name (burl-support's re-read):
+    # the whole name, one row of three fields.
+    { cat "$work/today.toml"; printf '[[builder]]\nname = "mi\\"ni"\nkind = "remote"\nhost = "mac"\n[[builder]]\nname = "ta\tb"\nkind = "remote"\nhost = "tab"\n'; } >"$work/esc.toml"
+    BUILDERS_TOML="$work/esc.toml"
+    got="$(builders_remote | sed -n '3,4p' | while IFS=$'\t' read -r n h r; do printf '[%s|%s|%s]' "$n" "$h" "$r"; done)"
+    if [ "$got" = '[mi"ni|mac|plain][ta b|tab|plain]' ]; then ok "an escaped quote and a tab in a name: read whole, three fields"; else bad "escapes" "$got"; fi
+
+    # A remote builder with no host: a section saying so, and no reader.
+    { cat "$work/today.toml"; printf '[[builder]]\nname = "mini"\nkind = "remote"\n'; } >"$work/nohost.toml"
+    BUILDERS_TOML="$work/nohost.toml"; world free; poll_xb
+    drawn="$(right_col | plain)"
+    if [ "$(builders_remote | sed -n 3p | tr '\t' ,)" = "mini,-,plain" ] && grep -qx 'not set up yet (no host in builders.toml)' <<<"$drawn"; then ok "a builder with no host: not set up yet, by name"
+    else bad "no host" "[$(builders_remote | tr '\t\n' ',|')] [$(tr '\n' '|' <<<"$drawn")]"; fi
+
+    # A second login builder and a second aws one (F2): drawn from their
+    # own streams, never under the desktop's or the box's state.
+    { cat "$work/today.toml"
+      printf '[[builder]]\nname = "den"\nkind = "remote"\nhost = "den"\ngate = "login"\n'
+      printf '[[builder]]\nname = "aws2"\nkind = "remote"\nhost = "box2"\nwake = "aws"\n'; } >"$work/two.toml"
+    BUILDERS_TOML="$work/two.toml"
+    if [ "$(builders_remote | cut -f1,3 | tr '\t\n' ':,')" = "aws:aws,desktop:login,den:plain,aws2:plain," ]; then ok "a second login or aws builder is plain: only the first takes the desktop's or the box's section"
+    else bad "second login and aws" "[$(builders_remote | cut -f1,3 | tr '\t\n' ':,')]"; fi
+
+    # A third builder. Its reader and its `show` are one stub, keyed on
+    # BOX_STREAM_DIR; ssh is a stub that answers -G and logs every call.
+    mkdir -p "$work/tls/trusted"; export BOX_KWIKE_TLS="$work/tls"
+    printf '#!%s\n# knows BOX_TRUST_NAME\nif [ "${1:-}" = show ]; then [ -e "%s/$(basename "$BOX_STREAM_DIR").stat" ] && exec cat "%s/$(basename "$BOX_STREAM_DIR").stat"; exit 1; fi\nprintf "%%s %%s\\n" "$BOX_TRUST_NAME" "$(cat "$BOX_ADDR_FILE")" >>"%s/readers"; exec sleep 30\n' "$BASH" "$work" "$work" "$work" >"$work/bin/xstream"
+    printf '#!%s\necho "$*" >>"%s/ssh.log"\n[ "$1" = -G ] && echo "hostname 10.0.0.9"\n' "$BASH" "$work" >"$work/bin/ssh"
+    chmod +x "$work/bin/xstream" "$work/bin/ssh"; PATH="$work/bin:$PATH"; DESK_STREAM_BIN="$work/bin/xstream"
+    cp "$work/today.toml" "$work/three.toml"
+    printf '[[builder]]\nname = "attic"\nkind = "remote"\nhost = "attic"\ngate = "none"\n' >>"$work/three.toml"
+    BUILDERS_TOML="$work/three.toml"; world free
+    attic_section() { right_col | plain | awk '/^attic$/ { on = 1 } /^next check/ { on = 0 } on'; }
+
+    echo cert >"$work/tls/trusted/attic.pem"
+    printf 'age 12\nload 0.50 0.40 0.30\nmem 7G avail of 15G\ndisk 80G free (20%% used)\njob burl-ui-spec\n' >"$work/builder-attic.stat"
+    poll_xb
+    want="$(printf 'attic\nup taking work\nload 0.50 0.40 0.30\nmem 7G avail of 15G\ndisk 80G free (20%% used)\njobs\n  burl-ui-spec')"
+    order="$(right_col | plain | grep -nE '^(desktop|attic|next check)' | cut -d: -f2 | tr '\n' ,)"
+    if [ "$(attic_section)" = "$want" ] && [ "$order" = "desktop,attic,next check desktop," ]; then ok "a third builder, up: its own section in the desktop's form, after the desktop"
+    else bad "a third builder, up" "section [$(attic_section | tr '\n' '|')], order [$order]"; fi
+
+    rm "$work/builder-attic.stat"; poll_xb
+    if [ "$(attic_section)" = "$(printf 'attic\nno stat: down or off')" ]; then ok "a third builder, no stat: down or off, no stats or jobs"; else bad "a third builder, no stat" "[$(attic_section | tr '\n' '|')]"; fi
+    printf 'age 400\nload 0.50 0.40 0.30\n' >"$work/builder-attic.stat"; poll_xb
+    if [ "$(attic_section)" = "$(printf 'attic\ndown or off (last stat 6m ago)')" ]; then ok "a third builder, stale stat: down or off, with its age"; else bad "a third builder, stale" "[$(attic_section | tr '\n' '|')]"; fi
+
+    rm "$work/tls/trusted/attic.pem"; poll_xb
+    if [ "$(attic_section)" = "$(printf 'attic\nnot set up yet (no attic.pem trusted)')" ]; then ok "a third builder, no certificate: not set up yet"; else bad "a third builder, unset" "[$(attic_section | tr '\n' '|')]"; fi
+
+    # Its reader: started once, named by host, at the -G address; no ssh.
+    echo cert >"$work/tls/trusted/attic.pem"; : >"$work/ssh.log"; rm -f "$work/readers"
+    XDG_CACHE_HOME="$work/cache"; xb_ctl
+    for _ in $(seq 50); do [ -s "$work/readers" ] && break; sleep 0.1; done
+    xb_ctl; poll_xb
+    if [ "$(cat "$work/readers" 2>/dev/null)" = "attic 10.0.0.9" ] && [ "$(cat "$work/ssh.log")" = "-G attic" ]; then ok "its reader: BOX_TRUST_NAME attic at ssh -G's address, started once; ssh asked only -G"
+    else bad "its reader" "readers [$(tr '\n' '|' <"$work/readers" 2>/dev/null)], ssh [$(tr '\n' '|' <"$work/ssh.log")]"; fi
+    for p in "${XB_PID[@]}"; do kill "$p" 2>/dev/null; wait "$p" 2>/dev/null; done
     exit $failed
   )
 }
@@ -92,3 +241,21 @@ awk '/^    row="\$\(printf .%s\\n. "\$row" \| awk -F/ { print "    row=\"$(print
 if cmp -s "$watch_sh" "$work/mutant.sh" || ! grep -q '"\$row" | head -1)"$' "$work/mutant.sh"; then echo "FAIL: mutant headone did not land"; exit 1; fi
 if spec "$work/mutant.sh" >"$work/mlog" 2>&1; then echo "FAIL: mutant headone SURVIVED"; exit 1; fi
 echo "ok: mutant headone: red ($(grep -m1 '^FAIL' "$work/mlog" | cut -c1-100))"
+
+# builders.toml ignored: the two built-in sections, whatever the file says.
+awk '/^    \[ -r "\$BUILDERS_TOML" \] && rows=/ { sub(/\[ -r "\$BUILDERS_TOML" \]/, "false") } { print }' "$watch_sh" >"$work/mutant2.sh"
+if cmp -s "$watch_sh" "$work/mutant2.sh" || ! grep -q 'false && rows=' "$work/mutant2.sh"; then echo "FAIL: mutant notoml did not land"; exit 1; fi
+if spec "$work/mutant2.sh" >"$work/mlog2" 2>&1; then echo "FAIL: mutant notoml SURVIVED"; exit 1; fi
+echo "ok: mutant notoml: red ($(grep -m1 '^FAIL' "$work/mlog2" | cut -c1-100))"
+
+# Mutants for burl-support's F1 and F2. Each must land, and must be red.
+mutant() { # name, sed expression, the literal the mutant must leave behind
+  sed "$2" "$watch_sh" >"$work/m-$1.sh"
+  if cmp -s "$watch_sh" "$work/m-$1.sh" || ! grep -qF "$3" "$work/m-$1.sh"; then echo "FAIL: mutant $1 did not land"; exit 1; fi
+  if spec "$work/m-$1.sh" >"$work/m-$1.log" 2>&1; then echo "FAIL: mutant $1 SURVIVED"; exit 1; fi
+  echo "ok: mutant $1: red ($(grep -m1 '^FAIL' "$work/m-$1.log" | cut -c1-100))"
+}
+# F2: every login builder takes the desktop's section.
+mutant onlyfirst 's/gate == "login" \&\& !had_login/gate == "login"/' 'else if (gate == "login") {'
+# F1: double-quoted values only, as the first reader had them.
+mutant dquote 's/|" q "\[^" q "\]\*" q ")" }/)" }/' '|\\\\.)*\")" }'

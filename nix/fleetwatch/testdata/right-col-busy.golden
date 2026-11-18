@@ -1,0 +1,17 @@
+[1mbuild box[0m [90m21:20:00[0m
+running m7a.4xlarge 13.58.80.159 up 2h05m
+[90mload[0m 3.10 2.80 2.50
+[90mmem[0m 41G avail of 61G
+[90mdisk[0m 120G free (40% used)
+[90mjobs[0m
+  burl-backend-spec
+  burl-coverage
+
+[1mdesktop[0m
+[33mlogged in[0m [90mtaking no work[0m
+[90mload[0m 4.00 3.00 2.00
+[90mmem[0m 10G avail of 31G
+[90mdisk[0m 300G free (35% used)
+[90mjobs[0m
+[90m  idle[0m
+[90mnext check[0m build box [90m(Paul is logged in at the desktop)[0m

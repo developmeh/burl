@@ -109,10 +109,15 @@
         burl-fleetwatch = pkgs.runCommand "burl-fleetwatch"
           { nativeBuildInputs = [ pkgs.gawk pkgs.diffutils ]; } ''
           export HOME=$TMPDIR
-          bash ${../fleetwatch/buildbox-watch-spec.sh} ${../fleetwatch/claude-buildbox-watch.sh} --mutants | tee log
+          # The directory, not two files: the spec reads its world and the
+          # goldens beside it (plan 1352 S4d-2).
+          bash ${../fleetwatch}/buildbox-watch-spec.sh ${../fleetwatch}/claude-buildbox-watch.sh --mutants | tee log
           [ "''${PIPESTATUS[0]}" = 0 ] || exit 1
           grep -q '^buildbox-watch-spec: every case holds' log || { echo "the cases did not run"; exit 1; }
           grep -q '^ok: mutant headone: red' log || { echo "the mutant did not go red"; exit 1; }
+          grep -q '^ok: mutant notoml: red' log || { echo "the builders.toml mutant did not go red"; exit 1; }
+          grep -q '^ok: mutant onlyfirst: red' log || { echo "the F2 mutant did not go red"; exit 1; }
+          grep -q '^ok: mutant dquote: red' log || { echo "the F1 mutant did not go red"; exit 1; }
           cp log $out
         '';
 
