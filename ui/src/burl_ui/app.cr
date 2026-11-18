@@ -3953,6 +3953,9 @@ module Burl
         @ctl.clear_history! if notes_moved
         return unless notes_moved || shaders_moved
         @external_change_frame = @frame
+        # For the frame ring: this frame carries the adopted version, so
+        # a driver can match the write by identity (plan 1509).
+        mark_external_adoption!(version)
       end
 
       # A frame in which the database could not be read, opening a run if

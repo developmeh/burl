@@ -62,6 +62,14 @@ module Burl
 
       @nanos = StaticArray(Int64, 9).new(0_i64)
       @runs = StaticArray(Int32, 9).new(0)
+
+      # How long a phase has run so far this frame, in ms. Read by
+      # `FrameRing`'s close at the end of the loop body, before the next
+      # `#begin_frame!` resets it (plan 186).
+      def ms_of(phase : Phase) : Float64
+        @nanos[phase.value] / 1_000_000.0
+      end
+
       @started : Time::Instant? = nil
       @frame = 0_i64
 

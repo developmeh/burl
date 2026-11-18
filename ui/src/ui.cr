@@ -1211,7 +1211,10 @@ frame_log = Burl::UI::FrameLog.from_env
 shown_title = Burl::UI::App::DEFAULT_TITLE
 
 until app.leave_frame_loop?(Raylib.close_window?)
-  frame_log.try(&.tick)
+  # Plan 186: closes the frame that just ended into the frame ring (what it
+  # did, read before `begin_frame!` below resets the phase times) and times
+  # it. `FrameLog` writes that same entry; see `App#frame_ring_tick!`.
+  app.frame_ring_tick!(frame_log, composite)
   # Plan 285, BUG FRAMETRACE: ends the last frame, reporting it as
   # `burl.ui.slow_frame` when it ran over `FrameTrace::SLOW_MS`, and starts
   # this one. The frame number is the one `app.update` is about to count.
@@ -1276,7 +1279,9 @@ until app.leave_frame_loop?(Raylib.close_window?)
         # #520: vetted by `note_vet` already, so this burl holds the note
         # -- or held it a frame ago; a note deleted in between is a
         # follow that moves nothing, like any dangling link.
-        app.follow_burl_link!(wanted)
+        # Through the frame ring's wrapper, which marks the frame when the
+        # link opened a note (plan 1509 times a hand-off from this frame).
+        app.follow_handoff_link!(wanted)
       else
         next
       end

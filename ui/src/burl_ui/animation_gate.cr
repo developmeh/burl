@@ -133,6 +133,17 @@ module Burl
       # `Composite` redrew a frame it would otherwise have reused.
       def forced! : Nil
         @forced_repaints += 1
+        @forced_this_frame = true
+      end
+
+      @forced_this_frame = false
+
+      # Whether `#forced!` ran since this was last asked, cleared as it is
+      # read. The frame ring asks once a frame (plan 186).
+      def take_forced_frame? : Bool
+        forced = @forced_this_frame
+        @forced_this_frame = false
+        forced
       end
     end
   end
