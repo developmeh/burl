@@ -627,7 +627,7 @@ module PlantUML::State
       # `plain`: text 1.2026.8 draws as written, never creole (a history's `H*`).
       escape = plain ? ->(_t : String) { false } : BODY_ESCAPE
       pieces = Render::Creole.pieces(s, size, "state diagram's text", at || 0, bold: bold, unicode: true, escape: escape)
-      Render::Creole.runs(pieces, x, base, m.descent(size), m).each { |t| Render::Draw.text(items, t, fill: ink) }
+      Render::Creole.runs(pieces, x, base, m.descent(size), m).each { |t| Render::Draw.text(items, t, fill: ink, family: skin.family) }
     end
 
     # The path's end tangent, unit length: from its last control point to

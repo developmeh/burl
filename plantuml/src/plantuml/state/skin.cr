@@ -64,12 +64,14 @@ module PlantUML::State
     # colours (S10) win over it. 1.2026.10 ignores `StartColor`,
     # `EndColor` and the `Attribute…` keys (w27's red end and w28's 9 pt
     # blue serif italic descriptions draw as without them); `FontName`
-    # moves nothing, every name the oracle has no face for falling back to
-    # Noto Sans (w27's Impact, w28's Sansserif).
+    # moves no width, every name the oracle has no face for falling back to
+    # Noto Sans (w27's Impact, w28's Sansserif), but is written as the
+    # family of a state's name and description lines, as given; a
+    # transition label keeps the default.
     record Skin, back : String? = nil, backs : Hash(String, String) = {} of String => String, border : String? = nil,
-      ink : String? = nil, size : Float64 = NAME_SIZE, bold : Bool = false, page : String? = nil do
+      ink : String? = nil, size : Float64 = NAME_SIZE, bold : Bool = false, page : String? = nil, family : String? = nil do
       def styled? : Bool
-        !back.nil? || !backs.empty? || !border.nil? || !ink.nil? || size != NAME_SIZE || bold
+        !back.nil? || !backs.empty? || !border.nil? || !ink.nil? || size != NAME_SIZE || bold || !family.nil?
       end
     end
 
@@ -103,6 +105,7 @@ module PlantUML::State
           # back to Noto Sans; a face it has (Hack, a serif) would move
           # every width.
           raise Render::Refused.new("skinparam #{k} #{value}, a face unmeasured") unless value.downcase.in?("impact", "sansserif")
+          sk = sk.copy_with(family: value)
         when "statefontcolor" then sk = sk.copy_with(ink: colour.call)
         when "statefontsize"
           n = value.to_i? || raise Render::Refused.new("skinparam #{k} #{value}")

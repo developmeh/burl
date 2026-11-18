@@ -29,7 +29,8 @@ module StateSpec
     s13b-frame-nested s13b-composite-in-frame s13b-frame-in-composite s13b-json-links s13b-json-heads
     s11-scale-factor s11-scale-bg-gradient s11-node-sideways s11-node-inner s11-node-styled s11-skin-size s11-skin-stereo
     s11-skin-composite s11-tabs s11-tab-real s11-name-lines s11-bold s11-node-right s11-node-left s11-node-back
-    s13c-json-in-frame s13c-json-in-composite s13c-json-in-cluster s13c-json-in-region s13c-json-nested-frame)
+    s13c-json-in-frame s13c-json-in-composite s13c-json-in-cluster s13c-json-in-region s13c-json-nested-frame
+    s11-fontname-impact s11-fontname-sansserif)
 
   def self.source(name : String) : String
     File.read(DIR / "#{name}.puml")
@@ -45,6 +46,14 @@ module StateSpec
 
   def self.svg(source : String) : String
     PlantUML::Render::Svg.serialise(PlantUML::State::Draw.page(graph(source)))
+  end
+
+  # Each text's family, in order: its own `font-family`, else the page
+  # group's sans-serif, which a jar text inherits. Neither SvgGeometry nor
+  # the paints read it, and S11 wrote w27's and w28's FontName as
+  # sans-serif unseen (2026-11-18).
+  def self.families(svg : String) : Array(String)
+    svg.scan(/<text\b([^>]*)>/).map { |m| (m[1][/font-family="([^"]*)"/, 1]? || "sans-serif").downcase }
   end
 
   # The construct a body is refused as, without the CLI's "burl does not
@@ -73,6 +82,7 @@ describe "a state diagram's page (plan 1355 S1)" do
       SvgGeometry.size_difference(jar, ours).should be_nil
       SvgGeometry.difference(jar, ours).should be_nil
       DescriptionSpec.paints(ours).should eq(DescriptionSpec.paints(jar))
+      StateSpec.families(ours).should eq(StateSpec.families(jar))
     end
   end
 end

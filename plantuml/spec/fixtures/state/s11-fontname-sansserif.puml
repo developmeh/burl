@@ -1,0 +1,8 @@
+@startuml
+skinparam stateFontName Sansserif
+skinparam stateFontStyle bold
+state "x\ny" as X
+X : a\tb
+X : c
+[*] --> X : go
+@enduml

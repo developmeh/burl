@@ -722,5 +722,9 @@ names and descriptions alike. Each state's inline colours (S10) win over
 the skin. 1.2026.10 ignores `StartColor`, `EndColor` and every
 `Attribute…` key: the start and end stay `#222`, and descriptions take
 the state's font. `FontName` falls back to Noto Sans for both names
-accepted. `backgroundColor` colours the page, with a rect of it under
-everything, unstroked.
+accepted, so it moves no width, and is written as the `font-family` of
+names and descriptions as given (`Impact`, `Sansserif`); transition labels
+keep `sans-serif` (s11-fontname-impact, s11-fontname-sansserif; S11 wrote
+`sans-serif` until a judge on the current svgcmp caught it, 2026-11-18).
+`backgroundColor` colours the page, with a rect of it under everything,
+unstroked.
