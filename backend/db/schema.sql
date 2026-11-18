@@ -2031,10 +2031,11 @@ CREATE TABLE object_delete_allowed (
 
 CREATE TRIGGER objects_keep_annotated BEFORE DELETE ON objects
     WHEN (OLD.kind IN ('annotations', 'annotation')
-          OR substr(OLD.body, 1, 16) = '12:burl-note-v8,')
+          OR substr(OLD.body, 1, 16) IN ('12:burl-note-v8,', '12:burl-note-v9,')
+          OR substr(OLD.body, 1, 17) = '13:burl-note-v10,')
      AND NOT EXISTS (SELECT 1 FROM object_delete_allowed)
     BEGIN
-        SELECT RAISE(ABORT, 'burl: this file holds annotations written by a NEWER burl than this one; upgrade burl to open it');
+        SELECT RAISE(ABORT, 'burl: this file holds history written by a NEWER burl than this one; upgrade burl to open it');
     END;
 -- ------------------------------------------------------------- version
 --

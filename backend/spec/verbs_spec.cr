@@ -574,24 +574,19 @@ describe "attachment.rename and attachment.move (plan 430, slice 1a)" do
     end
   end
 
-  it "refuses renaming a large file the body links to, whose name would not drain (D1, option B)" do
-    # Predicted: talk.pdf is tier 2 and the body links to it, so preview
-    # and run refuse with the sentence and nothing changes; keynote.pdf,
-    # tier 2 and named by no link, still renames.
+  it "renames a large file the body links to, rewriting the link, now its name drains (ADR-0056 lifts option B)" do
+    # Predicted: talk.pdf is tier 2 and the body links to it; with its name
+    # hashed the rename is no longer held, so it renames and the link is
+    # rewritten; the run matches the preview.
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       note = notes.create(nil, "Trip", format: "markdown", body: "Slides: [talk](talk.pdf)")
       notes.attachments.add_chunked(note.id, "talk.pdf", "pdf bytes".to_slice)
-      notes.attachments.add_chunked(note.id, "keynote.pdf", "other bytes".to_slice)
-      verb = Burl::Verbs.find("attachment.rename").not_nil!
-      before = verbs_snapshot(notes)
-      json = %({"note":#{note.id},"file":"talk.pdf","name":"deck.pdf"})
-      message = "\"talk.pdf\" is a large file that note #{note.id}'s text links to"
-      expect_raises(Burl::Verbs::Refused, message) { verb.preview(notes, verbs_args(json)) }
-      expect_raises(Burl::Verbs::Refused, message) { verb.call(notes, verbs_args(json)) }
-      verbs_snapshot(notes).should eq(before)
-      verb.call(notes, verbs_args(%({"note":#{note.id},"file":"keynote.pdf","name":"slides.pdf"})))
-      notes.attachments.list(note.id).map(&.filename).sort.should eq(["slides.pdf", "talk.pdf"])
+      predicted, observed, _ = verbs_preview_and_run(db, notes, "attachment.rename",
+        %({"note":#{note.id},"file":"talk.pdf","name":"deck.pdf"}))
+      observed.should eq(predicted)
+      notes.attachments.list(note.id).map(&.filename).should eq(["deck.pdf"])
+      notes.find(note.id).not_nil!.body.should eq("Slides: [talk](deck.pdf)")
     end
   end
 

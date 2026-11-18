@@ -1223,8 +1223,11 @@ module Burl
     # of this tuple is not a missed report, it is a DELETE of every
     # annotated note and, through the recursive CTE, of every ancestor
     # naming one.
-    private def self.current_tag_prefixes : Tuple(String, String, String, String, String, String, String, String, String)
-      note, note8 = Merkle.tag_prefixes("note")
+    private def self.current_tag_prefixes : Tuple(String, String, String, String, String, String, String, String, String, String, String)
+      # All four note tags by name, never two (ADR-0056, burl-support's T2):
+      # a prefix left unbound here is every object in that tag DELETED at
+      # the next open.
+      note, note8, note9, note10 = Merkle.tag_prefixes("note")
       remark, remark2 = Merkle.tag_prefixes("annotation")
       {note,
        Merkle.tag_prefix("root").not_nil!,
@@ -1234,7 +1237,9 @@ module Burl
        Merkle.tag_prefix("annotations").not_nil!,
        remark,
        note8,
-       remark2}
+       remark2,
+       note9,
+       note10}
     end
 
     # `Merkle#tag_mismatches`' predicate, which is the same question
@@ -1266,7 +1271,9 @@ module Burl
           WHEN 'note'       THEN ?
           WHEN 'annotation' THEN ?
           ELSE ''
-        END)
+        END,
+        CASE kind WHEN 'note' THEN ? ELSE '' END,
+        CASE kind WHEN 'note' THEN ? ELSE '' END)
       OR instr(body, ',') = 0
       SQL
 
@@ -1331,8 +1338,8 @@ module Burl
       # One walk, two facts: how many note objects the live tree reaches
       # at all, and how many of those are not in the current tag. Two
       # queries would walk it twice for no gain.
-      note7, note8 = Merkle.tag_prefixes("note")
-      reached, stale = conn.query_one(<<-SQL, Merkle::LIVE_ROOT, note7, note8, as: {Int64, Int64})
+      note7, note8, note9, note10 = Merkle.tag_prefixes("note")
+      reached, stale = conn.query_one(<<-SQL, Merkle::LIVE_ROOT, note7, note8, note9, note10, as: {Int64, Int64})
         WITH RECURSIVE live_notes(hash) AS (
             SELECT hash FROM merkle_roots WHERE name = :name
             UNION
@@ -1343,13 +1350,34 @@ module Burl
         )
         SELECT count(*),
                -- Either current note tag is current (ADR-0052).
-               COALESCE(SUM(CASE WHEN substr(o.body, 1, instr(o.body, ',')) NOT IN (:note7, :note8)
+               COALESCE(SUM(CASE WHEN substr(o.body, 1, instr(o.body, ',')) NOT IN (:note7, :note8, :note9, :note10)
                                  THEN 1 ELSE 0 END), 0)
           FROM live_notes ln
           JOIN objects o ON o.hash = ln.hash AND o.kind = 'note'
         SQL
       return false if reached.zero?
-      stale.zero?
+      return false unless stale.zero?
+      names_current?(conn, note7, note8, note9, note10)
+    end
+
+    # ADR-0056's second question, symmetric (burl-support's Q1): a live note
+    # in the wrong pair of tags for whether it holds a large file. That is
+    # `-v7`/`-v8` with a `note_files` row (its large files' names are not
+    # hashed), or `-v9`/`-v10` with none. Either means the tree is rebuilt.
+    # It catches the first open of a file from before ADR-0056, a large
+    # file attached by an older build, and any path that changes
+    # `note_files` without rehashing the note.
+    private def self.names_current?(conn : DB::Connection, note7 : String, note8 : String,
+                                    note9 : String, note10 : String) : Bool
+      return true unless table?(conn, "note_files") && table?(conn, "note_hashes")
+      conn.query_one?(<<-SQL, note7, note8, note9, note10, as: Int32).nil?
+        SELECT 1 FROM note_hashes h JOIN objects o ON o.hash = h.hash
+         WHERE (substr(o.body, 1, instr(o.body, ',')) IN (?, ?)
+                AND EXISTS (SELECT 1 FROM note_files f WHERE f.note_id = h.note_id))
+            OR (substr(o.body, 1, instr(o.body, ',')) IN (?, ?)
+                AND NOT EXISTS (SELECT 1 FROM note_files f WHERE f.note_id = h.note_id))
+         LIMIT 1
+        SQL
     end
 
     # Drops the `'live'` row from `merkle_roots`, which is how a step
@@ -3724,7 +3752,14 @@ module Burl
           SQL
         changed = true
       end
-      unless trigger?(conn, "objects_keep_annotated")
+      # ADR-0056 widened the guard to `-v9` and `-v10` and reworded it, so a
+      # file holding the older guard has it replaced, whatever its
+      # `user_version`: the guard is what an older build obeys, so a stale
+      # one is history lost to that build.
+      current = conn.query_one?("SELECT sql FROM sqlite_schema WHERE type = 'trigger' AND name = 'objects_keep_annotated'",
+        as: String?)
+      unless current.try(&.strip) == OBJECTS_KEEP_ANNOTATED.strip
+        conn.exec "DROP TRIGGER IF EXISTS objects_keep_annotated"
         conn.exec OBJECTS_KEEP_ANNOTATED
         changed = true
       end
@@ -4257,10 +4292,11 @@ module Burl
     OBJECTS_KEEP_ANNOTATED = <<-SQL
       CREATE TRIGGER objects_keep_annotated BEFORE DELETE ON objects
           WHEN (OLD.kind IN ('annotations', 'annotation')
-                OR substr(OLD.body, 1, 16) = '12:burl-note-v8,')
+                OR substr(OLD.body, 1, 16) IN ('12:burl-note-v8,', '12:burl-note-v9,')
+                OR substr(OLD.body, 1, 17) = '13:burl-note-v10,')
            AND NOT EXISTS (SELECT 1 FROM object_delete_allowed)
           BEGIN
-              SELECT RAISE(ABORT, 'burl: this file holds annotations written by a NEWER burl than this one; upgrade burl to open it');
+              SELECT RAISE(ABORT, 'burl: this file holds history written by a NEWER burl than this one; upgrade burl to open it');
           END
       SQL
 

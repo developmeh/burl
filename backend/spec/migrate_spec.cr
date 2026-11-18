@@ -479,7 +479,13 @@ private def wind_tree_back_to_v2(db : DB::Database, stale : Set(String)? = nil) 
   db.exec "DELETE FROM merkle_roots"
   db.exec "DELETE FROM note_hashes"
   db.exec "DELETE FROM object_edges"
+  # ADR-0056: this fixture's v0 file holds large files, so opening it
+  # writes `burl-note-v9` objects, which the delete guard keeps. This is
+  # test surgery, so it lifts the guard for its one delete, as
+  # `Merkle#gc!` does.
+  db.exec "INSERT INTO object_delete_allowed DEFAULT VALUES"
   db.exec "DELETE FROM objects"
+  db.exec "DELETE FROM object_delete_allowed"
   objects.each do |(hash, kind, body, children)|
     db.exec "INSERT OR IGNORE INTO objects (hash, kind, size, body) VALUES (?, ?, ?, ?)",
       hash_bin(hash), kind, body.bytesize.to_i64, body
@@ -616,6 +622,17 @@ end
 # failure; this is what stops the next one costing that.
 private def current_note_tag : String
   Burl::Merkle.tag_prefix("note").not_nil!
+end
+
+# The note tags a fully current live tree holds (ADR-0056): `-v7` for a
+# note with no large file, `-v9` for one with, and no other. The v0 fixture
+# these examples open holds large files, so both appear.
+private def current_live_tags(db : DB::Database) : Set(String)
+  tags = Set{current_note_tag}
+  if db.scalar("SELECT count(*) FROM note_files").as(Int64) > 0
+    tags << Burl::Merkle.tag_prefixes("note")[2]
+  end
+  tags
 end
 
 private def live_note_tags(db : DB::Database) : Set(String)
@@ -1602,7 +1619,7 @@ describe Burl::Migrate do
     with_mixed_v2_tree_db do |(path, mixed_root, _kept)|
       db = Burl::Database.open(path)
       begin
-        live_note_tags(db.db).should eq(Set{current_note_tag})
+        live_note_tags(db.db).should eq(current_live_tags(db.db))
         # The root moved too. A step that wrote new objects and left
         # `merkle_roots` pointing at the old ones would satisfy the
         # line above on its own.
@@ -1646,7 +1663,7 @@ describe Burl::Migrate do
 
       db = Burl::Database.open(path)
       begin
-        live_note_tags(db.db).should eq(Set{current_note_tag})
+        live_note_tags(db.db).should eq(current_live_tags(db.db))
         hash_hex(db.db.scalar("SELECT hash FROM merkle_roots WHERE name = 'live'").as(Bytes)).should_not eq(mixed_root)
         db.merkle.consistent?.should be_true
       ensure
@@ -1665,7 +1682,7 @@ describe Burl::Migrate do
         # moved -- the second half matters on its own, because a step
         # that wrote new objects and left `merkle_roots` pointing at the
         # old ones would satisfy the first.
-        live_note_tags(db.db).should eq(Set{current_note_tag})
+        live_note_tags(db.db).should eq(current_live_tags(db.db))
         notes.merkle.stored_root_hash.should_not eq(v2_root)
 
         # The rehash is the whole file, not the notes that happen to have

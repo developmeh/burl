@@ -26,9 +26,7 @@ module Burl
                      "at the new name, so it keeps drawing; only those destinations change. " \
                      "If any link cannot be rewritten safely, or would come to name the " \
                      "renamed file when it named nothing before, the rename is refused, " \
-                     "naming the links, and nothing is written: change them by hand first. " \
-                     "Renaming a large file that the note's text links to is held, and refused, " \
-                     "until its new name can reach your other copies.",
+                     "naming the links, and nothing is written: change them by hand first.",
         params: [
           Param.new("file", Kind::Attachment, "Filename exactly as burl_attachment_list reports it"),
           Param.new("note", Kind::Note, "Note the attachment belongs to"),
@@ -132,28 +130,10 @@ module Burl
       # the refusal says which links, so they can be fixed by hand first.
       private def refuse_missed!(note : Int64, attachment : Attachment, rewrite : AttachmentDestinations::Rewrite?) : Nil
         return if rewrite.nil?
-        refuse_large_with_links!(note, attachment, rewrite)
         return if rewrite.missed.empty?
         raise Refused.new("renaming #{attachment.filename.inspect} would leave links in note #{note} that its " \
                           "rewrite cannot rewrite safely, so nothing was renamed: #{rewrite.missed.join("; ")}. " \
                           "Change those links by hand, then rename again")
-      end
-
-      # Refuses renaming a large file that a body names (burl-support's D1,
-      # measured 2026-11-18; option (B), ruled by burl-coordinator). A
-      # large file's name is not in any note's hash (`Merkle#attached_of`
-      # hashes its content, role and mime), so a drain never carries the
-      # rename to another copy, while it does carry the rewritten body:
-      # there the body would name a file that is not called that. A large
-      # file no body names is renamed as before. Lifted once the name is
-      # hashed (plan 430, question for Paul).
-      private def refuse_large_with_links!(note : Int64, attachment : Attachment,
-                                           rewrite : AttachmentDestinations::Rewrite) : Nil
-        return unless attachment.kind.chunked?
-        return if rewrite.edits.empty? && rewrite.missed.empty?
-        raise Refused.new("#{attachment.filename.inspect} is a large file that note #{note}'s text links to. " \
-                          "Renaming a large file is held until its new name can reach your other " \
-                          "copies (plan 430); nothing was renamed. Leave the name as it is for now")
       end
 
       # What the rename changes that the preview cannot show: an SVG

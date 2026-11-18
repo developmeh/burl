@@ -290,9 +290,9 @@ describe "ADR-0052: annotations travel" do
   # destructive; their mutants are run by hand and recorded in the
   # commit.
   describe "the readers of the note tag" do
-    it "Merkle.note_tags is exactly v7 and v8" do
-      Burl::Merkle.note_tags.should eq({"burl-note-v7", "burl-note-v8"})
-      Burl::Merkle.accepted_tags("note").should eq(["burl-note-v7", "burl-note-v8"])
+    it "Merkle.note_tags is exactly v7 and v8, and ADR-0056's v9 and v10" do
+      Burl::Merkle.note_tags.should eq({"burl-note-v7", "burl-note-v8", "burl-note-v9", "burl-note-v10"})
+      Burl::Merkle.accepted_tags("note").should eq(["burl-note-v7", "burl-note-v8", "burl-note-v9", "burl-note-v10"])
     end
 
     # MUTANT: `Migrate.current_tag_prefixes` without v8 deletes every
@@ -345,11 +345,10 @@ describe "ADR-0052: annotations travel" do
       end
     end
 
-    it "other_note_tag? calls both current tags current, and v6 and v9 other" do
-      Burl::Merkle.other_note_tag?("burl-note-v7").should be_false
-      Burl::Merkle.other_note_tag?("burl-note-v8").should be_false
+    it "other_note_tag? calls every current tag current, and v6 and v11 other" do
+      {"burl-note-v7", "burl-note-v8", "burl-note-v9", "burl-note-v10"}.each { |t| Burl::Merkle.other_note_tag?(t).should be_false }
       Burl::Merkle.other_note_tag?("burl-note-v6").should be_true
-      Burl::Merkle.other_note_tag?("burl-note-v9").should be_true
+      Burl::Merkle.other_note_tag?("burl-note-v11").should be_true
       Burl::Merkle.other_note_tag?("burl-block-v1").should be_false
     end
 
@@ -377,7 +376,8 @@ describe "ADR-0052: annotations travel" do
 
     it "ALL_TAGS knows v8, so this build's own annotated tree is not from the future" do
       Burl::Merkle.tag_from_the_future?("burl-note-v8").should be_false
-      Burl::Merkle.tag_from_the_future?("burl-note-v9").should be_true
+      Burl::Merkle.tag_from_the_future?("burl-note-v10").should be_false
+      Burl::Merkle.tag_from_the_future?("burl-note-v11").should be_true
       with_test_db do |db|
         notes = Burl::Notes.new(db.db)
         note = notes.create(nil, "A", body: "one")
