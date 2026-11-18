@@ -244,12 +244,38 @@ module Burl
           # the most flattering possible symptom of a default path
           # being changed by a prototype that is meant to be off.
           @input_active = true
+          # Every frame redraws while this is off, so `AnimationGate` is
+          # told input happened. Otherwise turning compositing back on
+          # more than its idle stop after the last recorded input would
+          # leave a visible animation still until the next key
+          # (burl-support's break pass, A1).
+          app.animation_gate.input!(app.elapsed)
           return false
         end
-        @input_active = input_active?(app)
+        # A person's input and the app's hint are asked apart because
+        # `AnimationGate` needs the first alone: only a person goes idle.
+        user = user_input?
+        @input_active = user || app.repaint_hint?
         @active_until = app.elapsed + GRACE_SECONDS if @input_active
-        !(@input_active || within_grace?(app) || floor_due?(app))
+        gate = app.animation_gate
+        gate.input!(app.elapsed) if user
+        focused = Raylib.window_focused?
+        @animating = gate.animating?(app.elapsed, focused)
+        return false if @input_active || within_grace?(app) || floor_due?(app)
+        # An animation is due its next frame. Deliberately not
+        # `@input_active`, which would send `Pacer` to 60 fps; the pacer
+        # reads `#animating?` and holds `AnimationGate#fps` instead.
+        # See `animation_gate.cr` for what that difference costs.
+        if gate.due?(app.elapsed, focused)
+          gate.forced!
+          return false
+        end
+        true
       end
+
+      # Whether an animation is running, for `Pacer`. Its own verdict
+      # rather than part of `#input_active?`, for the reason above.
+      getter? animating : Bool = false
 
       # Still inside the trailing window after the last input.
       #
@@ -469,9 +495,10 @@ module Burl
         RLGL.enable_color_blend
       end
 
-      private def input_active?(app : App) : Bool
+      # Input a person made: a resize, the pointer, a key. With
+      # `App#repaint_hint?` it makes `@input_active`.
+      private def user_input? : Bool
         return true if Raylib.window_resized?
-        return true if app.repaint_hint?
         return true if mouse_active?
         return true if key_active?
         false

@@ -18,6 +18,7 @@ require "./layout"
 require "./clay_render"
 require "./edit_controller"
 require "./frame_trace"
+require "./animation_gate"
 require "./body_blocks"
 require "./autosaver"
 require "./settings"
@@ -581,6 +582,10 @@ module Burl
       # Times this frame's phases, and reports a slow one (`FrameTrace`).
       # `ui.cr` times the phases outside `#update`.
       getter frame_trace : FrameTrace = FrameTrace.new
+      # What each redraw painted with a shader, and whether an animation
+      # is due its next frame (plan 186). `Composite` asks it; the draw
+      # path records into it.
+      getter animation_gate : AnimationGate = AnimationGate.new
       # Read by `ui.cr` to construct `Composite` and `Pacer` (#326), so
       # that the one `Settings.load` this process does is the one those
       # two obey. A second `Settings.load` in `ui.cr` would be a second

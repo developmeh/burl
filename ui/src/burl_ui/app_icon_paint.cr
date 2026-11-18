@@ -94,6 +94,7 @@ module Burl
       # of into an assumption about one.
       record PendingIcon,
         shader : Raylib::Shader,
+        name : String,
         x : Float32,
         y : Float32,
         w : Float32,
@@ -121,9 +122,17 @@ module Burl
       # not break a single shader written before it.
       struct IconUniforms
         getter locs : Array(Int32)
+        # Whether the program reads a uniform that moves with no input
+        # (`AnimationGate::ANIMATED_UNIFORMS`). A -1 there means the
+        # shader draws the same pixels every frame, so it never needs a
+        # repaint (plan 186).
+        getter? animated : Bool
 
         def initialize(shader : Raylib::Shader)
           @locs = IconShaders::UNIFORMS.map { |name| Raylib.get_shader_location(shader, name) }
+          @animated = AnimationGate::ANIMATED_UNIFORMS.any? do |name|
+            (i = IconShaders::UNIFORMS.index(name)) && @locs[i] != -1
+          end
         end
       end
 
@@ -219,7 +228,7 @@ module Burl
             # no context yet -- because the answer to all four is the
             # empty icon cell and the chevron beside it.
             if shader = icon_shader(name)
-              queue_icon(shader, row, slot, ink, selected)
+              queue_icon(shader, name, row, slot, ink, selected)
               return "shader"
             end
           elsif builtin = Icon.builtin(icon)
@@ -251,7 +260,7 @@ module Burl
       # shader; a note scrolled out of sight keeps whatever value it had
       # and resumes from it, which is what a viewer would expect of
       # something that was not on screen to be doing anything.
-      private def queue_icon(shader : Raylib::Shader, row, slot : Slot,
+      private def queue_icon(shader : Raylib::Shader, name : String, row, slot : Slot,
                              ink : Raylib::Color, selected : Bool) : Nil
         target = (row.has_children && row.expanded) ? 1.0f32 : 0.0f32
         id = row.item.id
@@ -272,6 +281,7 @@ module Burl
 
         @icon_queue << PendingIcon.new(
           shader: shader,
+          name: name,
           x: slot.x.to_f32, y: slot.y.to_f32,
           w: slot.w.to_f32, h: slot.h.to_f32,
           open: value,
@@ -333,9 +343,17 @@ module Burl
         # no arrays at all.
         @icon_programs.each do |program|
           first = true
+          # Recorded per program for `AnimationGate`: the tree's icons
+          # sit in the `tree` region.
+          started = Time.instant
+          group_name = ""
+          group_animated = false
           @icon_queue.each do |pending|
             next unless pending.shader.id == program
             if first
+              group_name = pending.name
+              uniforms = (@icon_uniforms[program] ||= IconUniforms.new(pending.shader))
+              group_animated = uniforms.animated?
               # No `EndShaderMode` between programs: `rlSetShader`
               # flushes before it changes the current id, so the
               # previous group's last quad is already drawn under its
@@ -355,6 +373,8 @@ module Burl
             # invisible to anything but a pixel comparison.
             RLGL.draw_render_batch_active
           end
+          @animation_gate.record!(group_name, "tree",
+            (Time.instant - started).total_milliseconds, group_animated)
         end
         Raylib.end_shader_mode
         @icon_queue.clear

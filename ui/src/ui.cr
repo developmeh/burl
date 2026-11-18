@@ -1439,7 +1439,7 @@ until app.leave_frame_loop?(Raylib.close_window?)
   end
 
   idle = composite.idle?(app)
-  pacer.apply(composite.input_active?, app.elapsed)
+  pacer.apply(composite.input_active?, app.elapsed, composite.animating?, app.animation_gate.fps)
 
   # `Composite` brackets the frame the way the four lines it replaced
   # did, and with `BURL_UI_COMPOSITE` unset it *is* those four lines --
