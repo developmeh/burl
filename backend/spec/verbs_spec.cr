@@ -360,11 +360,13 @@ describe "searching the verbs (plan 430, slice 0)" do
   it "puts this notebook's verbs before built-ins, whatever their rank" do
     # Predicted: "note." starts both built-ins' names (rank 0) and only
     # reaches zz.mine through its doc (rank 3), yet zz.mine comes first;
-    # the built-ins keep their own order after it.
+    # the built-ins keep their own order after it. (attachment.move left
+    # this list when S1-1 rewrote its summary, which no longer says
+    # "another note.": the match was incidental.)
     Burl::Verbs::REGISTRY << VerbsNotebookVerb.new
     begin
       Burl::Verbs.matching("note.").map { |m| {m.verb.verb_spec.name, m.rank} }
-        .should eq([{"zz.mine", 3}, {"note.archive", 0}, {"note.retitle", 0}, {"attachment.move", 3}])
+        .should eq([{"zz.mine", 3}, {"note.archive", 0}, {"note.retitle", 0}])
     ensure
       Burl::Verbs::REGISTRY.pop
     end
@@ -644,7 +646,7 @@ describe "attachment.rename and attachment.move (plan 430, slice 1a)" do
     # the run matches; the bytes open from Album.
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
-      trip = notes.create(nil, "Trip", format: "markdown", body: "![](shot.png)")
+      trip = notes.create(nil, "Trip", format: "markdown", body: "No pictures named here.")
       album = notes.create(nil, "Album")
       vb_attach_three(notes, trip)
       {"shot.png", "talk.pdf", "clip.mov"}.each do |file|
