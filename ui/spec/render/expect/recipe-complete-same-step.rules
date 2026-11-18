@@ -1,0 +1,8 @@
+# Plan 430 slice 2, frame auto-same-step (item 5): at a step only the verb
+# note Weekly review is offered; the doc says the plain note was left out.
+mode EditBody
+recipe_complete_open true
+recipe_complete_rows 1
+recipe_complete_row 0 Weekly review {week: date}  verb note  Verbs
+recipe_complete_doc Not offered the top-level note "Weekly review" is a note, not a verb.
+recipe_complete_footer Enter or Tab inserts it  .  Up and Down choose  .  Esc closes

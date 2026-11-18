@@ -1,0 +1,9 @@
+# Plan 430 slice 2, frame auto-no-match (item 3): one muted row that says
+# nothing matches, and no create row.
+mode EditBody
+body_text Recipe: Start my day\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Frob
+recipe_complete_open true
+recipe_complete_rows 1
+recipe_complete_row 0 No verb or built-in matches "Frob"
+recipe_complete_doc The line will be marked when the caret leaves it: "Frob" is not a verb.
+recipe_complete_footer Esc closes

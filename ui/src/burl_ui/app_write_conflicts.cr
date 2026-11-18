@@ -173,8 +173,12 @@ module Burl
       # changed" on reserves it too, for its tint and wedge (Q9, T2g (a);
       # `#seen_gutter?`). Keyed off the switch, format and view, never the
       # mode, on the same rule.
+      #
+      # Plan 430 slice 2 adds the fourth: a recipe note reserves it for its
+      # lint bars (`#recipe_gutter?`), by format, never mode, on the same
+      # rule.
       def body_gutter_w : Int32
-        @body_conflicts.empty? && !remark_gutter? && !seen_gutter? ? 0 : BODY_GUTTER_W
+        @body_conflicts.empty? && !remark_gutter? && !seen_gutter? && !recipe_gutter? ? 0 : BODY_GUTTER_W
       end
 
       # Where body text starts. The one place that answers it -- see the

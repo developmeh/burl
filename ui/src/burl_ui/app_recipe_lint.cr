@@ -1,0 +1,209 @@
+require "./app"
+
+module Burl
+  module UI
+    # A recipe's lint marks in the body pane (plan 430 slice 2, review
+    # 1483 item 6: "As lint-marked draws it: underline, margin bar, and
+    # the reason on its own line under the bad line").
+    #
+    # Each bad span gets a red wavy underline, its line a red bar in the
+    # margin left of the text, and the line's reasons are drawn on a row
+    # of their own under it, in the chrome font. That row is a
+    # `BodyRows` slot: it is not in the buffer, so the caret steps over
+    # it and a click on it lands on no text, as the remark cards' rows
+    # do. The marks show while reading and while editing a recipe note,
+    # and while editing a markdown note's ```recipe fences (its reading
+    # view is the structured renderer, which draws none yet).
+    #
+    # The issues are `Burl::Recipe.lint`'s, the same ones
+    # `burl_recipe_lint` answers with, so the app and an agent see one
+    # list.
+    class App
+      # review 1483's ERR, #C0392B.
+      LINT_INK   = Raylib::Color.new(r: 0xC0_u8, g: 0x39_u8, b: 0x2B_u8, a: 255_u8)
+      LINT_BAR_W = 3
+      # How far right of the bad line's own indent its reason starts.
+      LINT_REASON_INDENT = 14
+
+      # What the cached marks were computed from: the note, its text, the
+      # file's data version, which moves for other processes' commits, and
+      # this app's own commit count, which moves for its own. A verb note
+      # edited in this app changes what every recipe reads, and
+      # data_version alone would not see it.
+      @recipe_lint_key : {Int64, UInt64, Int64, Int64}? = nil
+      # Every mark by buffer row, 0-based, and the ones drawn: all but the
+      # line being typed (`#refresh_recipe_lint!`).
+      @recipe_lint_all = {} of Int32 => Array(Burl::Recipe::Issue)
+      @recipe_lint_rows = {} of Int32 => Array(Burl::Recipe::Issue)
+      # This frame's reason rows: one slot under each marked line. Written
+      # only here.
+      @recipe_lint_slots = [] of BodyRows::Slot
+      # Each marked line's reasons, wrapped to the pane: one slot row each.
+      @recipe_reason_lines = {} of Int32 => Array(String)
+
+      # Whether the open note's body is linted as a recipe in the mode it
+      # is shown in now.
+      def recipe_lint_shown? : Bool
+        @body_format == Burl::Recipe::FORMAT || (@body_format == "markdown" && editing_body?)
+      end
+
+      # Whether this note reserves the body gutter for its lint bars: a
+      # recipe note, in every mode, on `#body_gutter_w`'s rule (by format,
+      # never mode). A markdown note's fences use the gutter it has.
+      def recipe_gutter? : Bool
+        @body_format == Burl::Recipe::FORMAT
+      end
+
+      # The slots `#body_rows` adds after the remark cards'.
+      def recipe_lint_slots : Array(BodyRows::Slot)
+        @recipe_lint_slots
+      end
+
+      def recipe_lint_issues : Array(Burl::Recipe::Issue)
+        @recipe_lint_rows.values.flatten
+      end
+
+      # Before the plain path lays the body out: the marks for the text
+      # as it is now, and the slots their reasons take. A structured
+      # frame calls `#clear_recipe_lint_slots!` instead, because the next
+      # frame's click reads the slots the last frame drew.
+      private def refresh_recipe_lint! : Nil
+        id = @body_note_id
+        unless id && recipe_lint_shown?
+          clear_recipe_lint!
+          return
+        end
+        text = @body_editor.text
+        key = {id, text.hash, @db_data_version, @db.commits}
+        if key != @recipe_lint_key
+          issues = Burl::Recipe.lint(text, @body_format || "", recipe_vocabulary(id, text), id)
+          @recipe_lint_all = issues.group_by { |issue| issue.line - 1 }
+          @recipe_lint_key = key
+        end
+        # The line being typed is marked once the caret leaves it (review
+        # 1483 item 3: "The line will be marked when the caret leaves it"),
+        # so a half-typed step is not called wrong while it is written.
+        held = editing_body? ? @body_editor.cursor.row : -1
+        @recipe_lint_rows = @recipe_lint_all.reject { |row, _| row == held }
+        @recipe_reason_lines = @recipe_lint_rows.keys.to_h { |row| {row, recipe_reason_lines(row)} }
+        @recipe_lint_slots = @recipe_lint_rows.keys.sort!.map do |row|
+          BodyRows::Slot.new(after_row: row, rows: @recipe_reason_lines[row].size)
+        end
+      end
+
+      @recipe_vocab_key : {Int64, UInt64, Int64, Int64}? = nil
+      @recipe_vocab : Burl::Recipe::Vocabulary? = nil
+
+      # The verbs a step in note `id` can name, with that note read as
+      # `text`: the linter's and the completer's one vocabulary, read
+      # again only when the file changes or, for a verb note, its own text
+      # does, because it reads every note. A recipe's own text names no
+      # verb, so typing in one does not re-read the notebook per keystroke.
+      def recipe_vocabulary(id : Int64, text : String) : Burl::Recipe::Vocabulary
+        own = Burl::Recipe.verb_body?(text) ? text.hash : 0_u64
+        key = {id, own, @db_data_version, @db.commits}
+        if (cached = @recipe_vocab) && key == @recipe_vocab_key
+          return cached
+        end
+        @recipe_vocab_key = key
+        @recipe_vocab = Burl::Recipe::Vocabulary.of(@notes, {id, text})
+      end
+
+      private def clear_recipe_lint! : Nil
+        @recipe_lint_rows = {} of Int32 => Array(Burl::Recipe::Issue)
+        @recipe_lint_all = {} of Int32 => Array(Burl::Recipe::Issue)
+        @recipe_lint_key = nil
+        clear_recipe_lint_slots!
+      end
+
+      private def clear_recipe_lint_slots! : Nil
+        @recipe_lint_slots = [] of BodyRows::Slot
+        @recipe_reason_lines = {} of Int32 => Array(String)
+      end
+
+      # One wrapped segment's marks: the margin bar on the line's first
+      # segment, and the underline under each issue's columns that fall
+      # in this segment. Columns are the buffer's; `#display_pos` maps
+      # them past a hidden link id, as the selection's are.
+      private def draw_recipe_lint_segment(wl : RaylibWidgets::TextEditor::WrappedLine, y : Int32,
+                                           faces : Array({Int32, Int32, Fonts::Face})) : Nil
+        issues = @recipe_lint_rows[wl.logical_row]? || return
+        draw_recipe_lint_bar(y) if wl.start_col.zero?
+        issues.each do |issue|
+          a = display_pos(RaylibWidgets::TextEditor::Pos.new(wl.logical_row, issue.start)).col
+          b = display_pos(RaylibWidgets::TextEditor::Pos.new(wl.logical_row, issue.stop)).col
+          from = (a - wl.start_col).clamp(0, wl.text.size)
+          to = (b - wl.start_col).clamp(0, wl.text.size)
+          next if to <= from
+          x0 = body_text_x + prefix_width(wl.text, faces, from)
+          x1 = body_text_x + prefix_width(wl.text, faces, to)
+          draw_lint_wave(x0, x1, y + {@settings.font_size, ROW_HEIGHT - 3}.min)
+        end
+      end
+
+      # In the body gutter a recipe note reserves (`#recipe_gutter?`), left
+      # of the text. Review 1483's frame put it in the divider's gap, x 381,
+      # which is outside the body pane's scissor and its declared region:
+      # drawn there it was clipped away. The gutter is where the conflict
+      # mark already sits, for the same reason.
+      private def draw_recipe_lint_bar(y : Int32) : Nil
+        Raylib.draw_rectangle(@body_pane_x + 1, y - 1, LINT_BAR_W, ROW_HEIGHT - 2, LINT_INK)
+      end
+
+      # `#draw_squiggle`'s wave in the lint's red.
+      private def draw_lint_wave(x0 : Int32, x1 : Int32, top : Int32) : Nil
+        x = x0
+        while x < x1
+          Raylib.draw_rectangle(x, top + SQUIGGLE_WAVE[(x - x0) % SQUIGGLE_WAVE.size], 1, 1, LINT_INK)
+          x += 1
+        end
+      end
+
+      # Where line `row`'s reasons start: past the line's own indent.
+      private def recipe_reason_x(row : Int32) : Int32
+        line = @body_editor.line(row)
+        indent = line.size - line.lstrip.size
+        body_text_x + measure_text(line[0, indent], @settings.font_size) + LINT_REASON_INDENT
+      end
+
+      # Line `row`'s reasons, joined and wrapped at word breaks to what is
+      # left of the pane: one slot row per line, so a long reason (a cycle's
+      # spells every verb on it) is read whole, never clipped at the edge.
+      private def recipe_reason_lines(row : Int32) : Array(String)
+        text = (@recipe_lint_rows[row]? || [] of Burl::Recipe::Issue).map(&.message).join(' ')
+        room = {body_text_x + body_text_width - recipe_reason_x(row), 80}.max
+        lines = [""]
+        text.split(' ').each do |word|
+          trial = lines[-1].empty? ? word : "#{lines[-1]} #{word}"
+          if measure_text(trial, MENU_FONT_SIZE) > room && !lines[-1].empty?
+            lines << word
+          else
+            lines[-1] = trial
+          end
+        end
+        lines
+      end
+
+      # The reason rows, after the text: each slot row holds one line of
+      # its marked line's wrapped reasons, with the margin bar beside it.
+      private def draw_recipe_lint_reasons(rows : BodyRows) : Nil
+        first = @body_card_slots.size
+        (@body_scroll.offset...{@body_scroll.offset + body_visible_rows, rows.size}.min).each do |v|
+          index = rows.slot_index_at(v) || next
+          next if index < first
+          row = rows.slot_at(v).not_nil!.after_row
+          lines = @recipe_reason_lines[row]? || next
+          # Which of the slot's rows this is: count back to its first.
+          k = 0
+          while v - k - 1 >= 0 && rows.slot_index_at(v - k - 1) == index
+            k += 1
+          end
+          text = lines[k]? || next
+          y = rows.y_of(v, @body_scroll.offset, body_text_top)
+          draw_recipe_lint_bar(y)
+          draw_text(text, recipe_reason_x(row), y + 2, MENU_FONT_SIZE, LINT_INK)
+        end
+      end
+    end
+  end
+end

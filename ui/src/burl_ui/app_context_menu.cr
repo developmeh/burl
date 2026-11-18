@@ -234,7 +234,10 @@ module Burl
       # control behind it -- picking it makes an EXTENSION section appear
       # in the CONTEXT column (`app_code.cr`) -- and putting it at the
       # end keeps the four that are complete in themselves together.
-      CONTEXT_MENU_FORMAT_ORDER = ["plain", "markdown", "todotxt", "richtext", "code"]
+      #
+      # `recipe` after it (plan 430 slice 2): also not prose, and a note
+      # whose lines are steps burl lints.
+      CONTEXT_MENU_FORMAT_ORDER = ["plain", "markdown", "todotxt", "richtext", "code", "recipe"]
 
       # The menu's format rows: `CONTEXT_MENU_FORMAT_ORDER` applied to
       # `Burl::Note::FORMATS`, which is what makes "missing from the

@@ -1,0 +1,7 @@
+# Plan 430 slice 2, frame auto-fence: the same completer inside a
+# ```recipe fence of a markdown note.
+mode EditBody
+format markdown
+recipe_complete_open true
+recipe_complete_row 0 Archive {id: note}  built-in  note.archive
+recipe_complete_footer Enter or Tab inserts it  .  Up and Down choose  .  Esc closes

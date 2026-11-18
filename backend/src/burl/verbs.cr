@@ -72,6 +72,8 @@ module Burl
     # unchanged. `guards` names the note parameter an archived note
     # refuses (`MCP::Tools#refuse_if_archived`), or is nil for a verb with
     # its own answer to that, which `guards_reason` must then give.
+    #
+    # `result` is the kind of value a recipe's `as x` binds after this verb, or nil when it yields nothing to bind (a lint error to bind).
     record Spec,
       name : String,
       pattern : String,

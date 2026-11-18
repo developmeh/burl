@@ -64,3 +64,44 @@ module Burl
     end
   end
 end
+
+module Burl
+  module MCP
+    class Tools
+      # `burl_recipe_lint` (plan 430, slice 2): the marks the app draws on
+      # a recipe, as data. A recipe note is linted whole; a markdown
+      # note's ```recipe fences are linted, its prose is not. `body`, when
+      # given, is linted in place of the stored text, so an agent can lint
+      # a recipe before writing it. Reads only.
+      private def recipe_lint(args : JSON::Any) : String
+        note = fetch(arg_i64(args, "id"))
+        unless note.format == Burl::Recipe::FORMAT || note.format == "markdown"
+          raise ToolFailure.new("Note #{note.id} is #{note.format}: burl_recipe_lint reads recipe notes, " \
+                                "and the ```recipe fences of markdown notes")
+        end
+        body = arg_s?(args, "body") || note.body
+        vocabulary = Burl::Recipe::Vocabulary.of(@notes, {note.id, body})
+        issues = Burl::Recipe.lint(body, note.format, vocabulary, note.id)
+        JSON.build do |json|
+          json.object do
+            json.field "note_id", note.id
+            json.field "format", note.format
+            json.field "count", issues.size
+            json.field "issues" do
+              json.array do
+                issues.each do |issue|
+                  json.object do
+                    json.field "line", issue.line
+                    json.field "start", issue.start
+                    json.field "end", issue.stop
+                    json.field "message", issue.message
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end

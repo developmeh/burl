@@ -94,7 +94,7 @@ describe "#558: every note row the MCP returns says whether it is archived" do
                     "burl_url",
                     "burl_database_create", "burl_guidance_read",
                     "burl_question_answers", "burl_table_read", "burl_board_read",
-                    "burl_verb_search"
+                    "burl_verb_search", "burl_recipe_lint"
                  # Named rather than defaulted. These answer with
                  # something that is not a note row -- a hit, a word, a
                  # queue entry, an edge, a filename, a task line -- and
@@ -124,6 +124,8 @@ describe "#558: every note row the MCP returns says whether it is archived" do
                  #
                  # `burl_verb_search` (plan 430, slice 0) answers with
                  # burl's verbs and their docs, which are code, not notes.
+                 # `burl_recipe_lint` (slice 2) answers with lint marks
+                 # on one body's lines, not with note rows.
                  exempt << name
                  nil
                else

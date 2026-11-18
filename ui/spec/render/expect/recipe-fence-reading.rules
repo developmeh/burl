@@ -1,0 +1,13 @@
+# Plan 430 slice 2: recipe-fence-src's note read rather than edited. The
+# reading view is the structured renderer, which draws no lint yet, so it
+# holds no marks and lays out no reason rows (the control that the edited
+# frame's marks come from editing).
+mode Tree
+selected 0
+row 0 title Inbox cleanup
+format markdown
+# The seed fired: the body is the seed's. An assertion on the marks
+# alone once passed vacuously, when an UPDATE of a body missed.
+body_text Screenshots pile up in the Inbox.\n\n```recipe\nArchive [[Nowhere]]\n```
+recipe_lint_count 0
+recipe_reason_rows 0

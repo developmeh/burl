@@ -1,0 +1,16 @@
+# Plan 430 slice 2, review 1483 frame lint-marked, while editing:
+# the same marks as recipe-lint-marked, read, which is the item's "The
+# same marks show while editing and while reading".
+mode EditBody
+selected 0
+row 0 title Start my day
+format recipe
+# The seed fired: the body is the seed's. An assertion on the marks
+# alone once passed vacuously, when an UPDATE of a body missed.
+body_text Recipe: Start my day\n  When every weekdy at 7\n  Archive [[Second root note]] as today_note\n  Archive todays_note\n  Rename [[Second root note]] to today_note
+recipe_lint_count 4
+recipe_lint 2:13-19 "weekdy" is not a schedule word: did you mean weekday?
+recipe_lint 2:23-24 A time is written 07:00.
+recipe_lint 4:10-21 todays_note is not bound. today_note is bound on line 3.
+recipe_lint 5:33-43 Rename's {title} is text; today_note is a note (line 3).
+recipe_reason_rows 3

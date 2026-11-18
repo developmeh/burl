@@ -325,7 +325,14 @@ module Burl
           # reaching the buffer -- the caret has not gone anywhere, which
           # is exactly why the picker is not a mode. See
           # `app_link_picker.cr`.
-          link_picker_open? ? update_link_picker : update_edit_body
+          # The recipe completer (plan 430 slice 2) is the same kind of
+          # sub-state, and never open beside the picker: a slot it fills
+          # keeps the picker shut.
+          if recipe_complete_open?
+            update_recipe_complete
+          else
+            link_picker_open? ? update_link_picker : update_edit_body
+          end
         end
       end
 
@@ -587,7 +594,11 @@ module Burl
         case id
         in .shader_offer?   then draw_shader_offer
         in .guidance_offer? then draw_guidance_offer
-        in .link_picker?    then draw_link_picker
+        in .link_picker?
+          draw_link_picker
+          # The recipe completer floats where the picker does, and the two
+          # are never open together (app_recipe_complete.cr).
+          draw_recipe_complete
         in .conflict_hover? then draw_body_conflict_hover
         in .tree_pane?      then draw_tree_pane
         in .divider?        then draw_vrule(@tree_pane_width, 0, content_h, Chrome.rule)

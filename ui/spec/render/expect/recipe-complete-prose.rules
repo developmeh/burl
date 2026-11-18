@@ -1,0 +1,6 @@
+# Plan 430 slice 2: in a markdown note's prose nothing is offered
+# (auto-fence's caption) -- the closed control for recipe-complete-fence.
+mode EditBody
+format markdown
+body_text Rename the screenshots.\nRen
+recipe_complete_open false

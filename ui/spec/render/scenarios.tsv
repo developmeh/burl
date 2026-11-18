@@ -7973,3 +7973,35 @@ bellcaret-held	expand-all,click:1110:790,click:700:702	4	1280x800
 bellcaret-line-gone	expand-all,follow-link:burl://note/0de00000000000000000000000000002#0000000000000000000000000000dead	4	1280x800
 transclusion-follow-archived-caret	expand-all,down,embed-follow:0	4	1280x800
 transclusion-follow-archived-burl-link-caret	expand-all,down,follow-link:burl://note/00000000000000000000000000000538#000000000000000000000000000188a1	4	1280x800
+
+# Plan 430 slice 2: a recipe's lint marks (review 1483 item 6, frames
+# lint-marked, lint-shadow, lint-cycle), at the frames' 1280x800. Each
+# seed adds a recipe as the first note; recipe-lint-clean and
+# recipe-fence-reading are the absence controls.
+recipe-lint-marked	-	4	1280x800
+recipe-lint-marked-src	edit-body	4	1280x800
+recipe-lint-clean	-	4	1280x800
+recipe-lint-shadow	-	4	1280x800
+recipe-lint-cycle	-	4	1280x800
+recipe-fence-src	edit-body	4	1280x800
+recipe-fence-reading	-	4	1280x800
+
+# Plan 430 slice 2: the recipe completer (review 1483 items 1-5, frames
+# auto-name, auto-slot, auto-no-match, auto-many-ruled, auto-same-step,
+# auto-same-slot, auto-fence). Each script writes a recipe whose last line
+# is being typed; recipe-complete-prose and -dismissed are closed controls.
+recipe-complete-name	edit-body,select-all,clipboard:Recipe: Start my day\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Ren,paste	4	1280x800
+recipe-complete-slot	edit-body,select-all,clipboard:Recipe: Start my day\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Ren,paste,recipe-complete-down,recipe-complete-accept	4	1280x800
+recipe-complete-slot-note	edit-body,select-all,clipboard:Recipe: Start my day\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Ren,paste,recipe-complete-down,recipe-complete-accept,type:[[Sec	4	1280x800
+recipe-complete-filled	edit-body,select-all,clipboard:Recipe: Start my day\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Ren,paste,recipe-complete-down,recipe-complete-accept,recipe-complete-accept,type:"Done",recipe-complete-tab	4	1280x800
+recipe-complete-no-match	edit-body,select-all,clipboard:Recipe: Start my day\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Frob,paste	4	1280x800
+recipe-complete-dismissed	edit-body,select-all,clipboard:Recipe: Start my day\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Ren,paste,recipe-complete-dismiss	4	1280x800
+recipe-complete-many	edit-body,select-all,clipboard:Recipe: Start my day\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Re,paste	4	1280x800
+recipe-complete-same-step	edit-body,select-all,clipboard:Recipe: Start my day\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Weekly,paste	4	1280x800
+recipe-complete-same-slot	edit-body,select-all,clipboard:Recipe: Start my day\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Arch,paste,recipe-complete-accept,type:[[Weekly	4	1280x800
+recipe-complete-fence	edit-body,select-all,clipboard:Screenshots pile up.\n\n```recipe\nArch,paste	4	1280x800
+recipe-complete-prose	edit-body,select-all,clipboard:Rename the screenshots.\nRen,paste	4	1280x800
+recipe-complete-slot-escape	edit-body,select-all,clipboard:Recipe: Start my day\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Ren,paste,recipe-complete-down,recipe-complete-accept,recipe-complete-tab,recipe-complete-dismiss	4	1280x800
+recipe-lint-verb-edited	edit-body,select-all,clipboard:Recipe: Start my day\n  Tidy,paste,recipe-complete-dismiss,type: [[Second root note]],escape,down,edit-body,select-all,clipboard:Verb: Sweep {folder: note}\n  Doc: Sweeps a folder.\n  folder: The note to sweep.\n  Archive folder,paste,escape,up	4	1280x800
+recipe-complete-no-match-tab	edit-body,select-all,clipboard:Recipe: Start my day\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Frob,paste,recipe-complete-tab	4	1280x800
+recipe-complete-enter-last	edit-body,select-all,clipboard:Recipe: Start my day\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Ren,paste,recipe-complete-down,recipe-complete-accept,recipe-complete-accept,type:"Done",recipe-complete-accept	4	1280x800

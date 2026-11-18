@@ -93,6 +93,15 @@ module Burl
         entry >= 0 ? entry : nil
       end
 
+      # The index into the slots this was built with of the slot row at
+      # `visual`, or nil on a text row: which of several slot owners
+      # (remark cards first, then a recipe's lint reasons) the row is.
+      def slot_index_at(visual : Int32) : Int32?
+        return nil if visual < 0
+        entry = @entries[visual]? || return nil
+        entry < 0 ? -1 - entry : nil
+      end
+
       # The slot drawn on visual row `visual`, or nil.
       def slot_at(visual : Int32) : Slot?
         return nil if visual < 0

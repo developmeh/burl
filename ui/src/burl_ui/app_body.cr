@@ -5,6 +5,8 @@ require "./app"
 require "./body_display"
 require "./body_rows"
 require "./body_tokens"
+require "./app_recipe_lint"
+require "./app_recipe_complete"
 
 module Burl
   module UI
@@ -2435,6 +2437,9 @@ module Burl
         # dropdown -- is `app_link_picker.cr`'s, and deliberately reads
         # the caret rather than being told what was typed, so a click, an
         # arrow key and an undo reach it exactly like a keystroke does.
+        # Plan 430 slice 2: the recipe completer first, so a slot it is
+        # filling owns `[[` before the link picker looks (app_recipe_complete.cr).
+        sync_recipe_complete!
         sync_link_picker!
       end
 
@@ -3097,7 +3102,7 @@ module Burl
       # picker and the scrollbar all ask this, so a slot moves all of
       # them together or none of them (see `BodyRows`).
       private def body_rows(wrapped : Array(RaylibWidgets::TextEditor::WrappedLine) = body_wrapped_lines) : BodyRows
-        BodyRows.new(wrapped, @body_card_slots, ROW_HEIGHT)
+        BodyRows.new(wrapped, @body_card_slots + recipe_lint_slots, ROW_HEIGHT)
       end
 
       # The scrollbar counts visual rows, slots included, and follows the
@@ -3413,6 +3418,8 @@ module Burl
         # be kept agreeing with the buffer, which is precisely the shape
         # of bug this pane already produced once.
         if structured = structured_body_lines
+          # No recipe reason rows under a structured view: it draws none.
+          clear_recipe_lint_slots!
           # A code block's band, before every layer below so none of them
           # is hidden under it (`StyledSpan#under`).
           draw_structured_under(structured)
@@ -3508,13 +3515,18 @@ module Burl
         # draws it -- viewing a note runs no dictionary at all, which is
         # the same "skipped rather than run and discarded" trade the
         # `rich` line above makes for the tokeniser.
-        misspellings = editing_body? ? body_misspellings(layout, rich) : NO_MISSPELLINGS
+        # Not in a recipe note (plan 430 slice 2): its words are verbs and
+        # names, which the recipe linter judges and marks itself.
+        misspellings = editing_body? && @body_format != Burl::Recipe::FORMAT ? body_misspellings(layout, rich) : NO_MISSPELLINGS
         # The body pane drew every wrapped line unconditionally before
         # this session -- harmless with the demo seed's short bodies, a
         # real bug the moment a body actually grew past the window. Now
         # virtualised the same way the tree pane always was.
         # The open remark cards first (plan 185 S2c): they decide the slots
         # `BodyRows` steps over, and the click reads the same layout.
+        # A recipe's lint marks (app_recipe_lint.cr), whose reason rows
+        # are slots after the cards'.
+        refresh_recipe_lint!
         refresh_remark_cards!
         rows = body_rows(wrapped)
         scroll_body_to_caret!(rows, caret_rows[0])
@@ -3838,6 +3850,9 @@ module Burl
               draw_squiggle(x0, x1, y + {@settings.font_size, ROW_HEIGHT - 3}.min)
             end
           end
+          # A recipe's lint underlines and margin bar, in every mode the
+          # marks show in (app_recipe_lint.cr).
+          draw_recipe_lint_segment(wl, y, faces)
         end
         # Plan 409 slice 4 (F2g-removed (c)): where lines were removed,
         # after every row so a wedge on a boundary is not painted over by
@@ -3846,6 +3861,8 @@ module Burl
         # Plan 185 S2c: the open remark cards, on the slot rows `rows`
         # reserved for them under their lines.
         draw_remark_cards(rows, wrapped)
+        # A recipe's lint reasons, on the slot rows after the cards'.
+        draw_recipe_lint_reasons(rows)
 
         draw_rich_toolbar if rich_toolbar_visible?
       end
