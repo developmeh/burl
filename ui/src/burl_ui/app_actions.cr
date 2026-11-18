@@ -84,14 +84,25 @@ module Burl
       # before any table is merged (the support seat, on slice 6): the
       # kit reads the observer at dispatch, so after would work too, but
       # this order is true under either reading of how it works. Unset,
-      # nothing is observed and nothing written.
+      # nothing is written.
+      #
+      # **The table has one observer, and it does both jobs.** Plan 369
+      # also needs every dispatch: a question result's tint lasts until
+      # the next key, and every key that does anything reaches an action,
+      # scripted or bound. It used to set a second observer in
+      # `App#initialize`, which silently replaced this one, and the action
+      # log wrote nothing from 2026-11-05 (BUG ACTIONLOG, plan 285). The
+      # kit now raises on a second `#observe`, so a third job goes here
+      # too.
       #
       # The guard is the one rescue around every verb (plan 285, rescue
       # per action; `app_action_rescue.cr`).
       private def new_action_table : RaylibCompose::ActionTable
         table = RaylibCompose::ActionTable.new
-        if log = ENV["BURL_UI_ACTION_LOG"]?
-          table.observe { |name| File.write(log, "#{name}\n", mode: "a") }
+        log = ENV["BURL_UI_ACTION_LOG"]?
+        table.observe do |name|
+          clear_asked_tint!
+          log.try { |path| File.write(path, "#{name}\n", mode: "a") }
         end
         table.guard { |name, verb| dispatch_guarded(name, verb) }
         table

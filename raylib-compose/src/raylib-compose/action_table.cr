@@ -43,6 +43,10 @@ module RaylibCompose
     class UnknownAction < KeyError
     end
 
+    # A second `#observe` on one table: see `#observe`.
+    class ObserverAlreadySet < Exception
+    end
+
     @observer : Proc(String, Nil)? = nil
     @guard : Proc(String, Proc(Nil), Nil)? = nil
 
@@ -102,9 +106,17 @@ module RaylibCompose
     end
 
     # Called with each verb's name as it is dispatched, before the verb
-    # runs. One observer; setting it replaces the last. It may be set
-    # before or after the verbs are registered.
+    # runs. It may be set before or after the verbs are registered.
+    #
+    # **Exactly one observer, and a second `#observe` raises.** It used
+    # to replace the first, silently. burl's action log was killed that
+    # way twice, and the second time (2026-11-05) the warning in the class
+    # comment above was already there. A consumer that wants two things
+    # done on every dispatch composes them in its one observer.
     def observe(&observer : String -> Nil) : Nil
+      if @observer
+        raise ObserverAlreadySet.new("this table already has an observer; compose the second into it rather than replacing it")
+      end
       @observer = observer
     end
 
