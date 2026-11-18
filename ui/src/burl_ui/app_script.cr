@@ -576,6 +576,8 @@ module Burl
           # the verb has run. A step, not an action, so no person can arm
           # it -- see `App::ActionFault`.
           arm_action_fault!(step[13..])
+        when .starts_with?("frame-view-fixture:")
+          load_frame_view_fixture!(step[19..])
         when "keep-open-edits"
           # #579: what quitting keeps, without quitting -- the method
           # `#shutdown!` runs first on every way out (Ctrl+Q, File >

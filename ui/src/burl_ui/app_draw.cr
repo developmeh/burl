@@ -454,7 +454,7 @@ module Burl
         draw_drag_copy
         # Above all three panes as well: a long title's box runs over the
         # body and, in a narrow window, the CONTEXT pane (note 813).
-        draw_host_surface(HostSurface::Id::TreeTooltip)
+        draw_tooltip_and_frame_view # the tree tooltip, then the frame view (app_frame_view.cr)
 
         # **These overlays draw after both panes, and the comment that
         # used to sit here explains why they must (#474).** It read:

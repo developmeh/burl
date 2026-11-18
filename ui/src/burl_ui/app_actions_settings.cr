@@ -46,7 +46,8 @@ module Burl
           "spellcheck-toggle"    => -> { set_spellcheck!(!@settings.spellcheck) },
           # Note ids in the tree (#354). The chord and the File-menu row
           # both call this, so they cannot disagree about what is saved.
-          "note-ids-toggle" => -> { set_show_note_ids!(!@settings.show_note_ids) },
+          "note-ids-toggle"   => -> { set_show_note_ids!(!@settings.show_note_ids) },
+          "frame-view-toggle" => -> { toggle_frame_view! },
           # #115's menu entries. `MAX_SPELL_SUGGESTIONS` of them,
           # registered unconditionally, exactly as the recent-files list
           # registers `MAX_RECENT_PATHS` `open-recent:n` entries: the

@@ -1,0 +1,5 @@
+# The frame view over today's idle (`frame-view-fixture:idle`): two
+# redraws a second from the composite floor, nothing decorated. RV3's
+# inset, and what anyone sees before the flip.
+region frame_view 780 8 256 118
+region_count frame_view 1

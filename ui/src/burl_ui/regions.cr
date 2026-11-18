@@ -332,6 +332,7 @@ module Burl
         drawer.filter
         drawer.picker
         empty_state
+        frame_view
         panel
         panel.help
         panel.help.border

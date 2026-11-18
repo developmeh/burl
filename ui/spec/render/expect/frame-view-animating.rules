@@ -1,0 +1,7 @@
+# Plan 186, REVIEW 1532 RV3 (Paul: "As drawn, shipped before the flip"):
+# the frame view over a recorded history in which every frame was redrawn
+# and forced by the animation gate (`frame-view-fixture:animating`).
+# At the body pane's top right: body 400..1040 at 1280x800, so x is
+# 1040 - 4 - 256 = 780, y is 8.
+region frame_view 780 8 256 118
+region_count frame_view 1

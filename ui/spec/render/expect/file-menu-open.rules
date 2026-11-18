@@ -32,6 +32,6 @@ mode FileMenu
 # are. Its own comment in `app_file_menu.cr` argues the position; this
 # golden and the next re-recording are the cost of it, exactly as
 # "Tasks"' own comment above says of itself.
-menu New database..., Open database..., Open recent >, Save, Save as..., Import from a copy..., Find, Search, Tasks, Serve, Settings, Show note ids, Export SQL..., Export Markdown..., Without attachments..., Publish HTML..., Help, Quit
+menu New database..., Open database..., Open recent >, Save, Save as..., Import from a copy..., Find, Search, Tasks, Serve, Settings, Show >, Export SQL..., Export Markdown..., Without attachments..., Publish HTML..., Help, Quit
 row 0 title Welcome
 row 1 title Second root note

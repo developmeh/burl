@@ -1,7 +1,8 @@
-# The File menu with ids off (#354, frame 354-3a on note 892): one row
-# under Settings that names what a click will do, "Show note ids".
+# The list "Show >" opens with ids off (REVIEW 1532 Q6, Paul 2026-11-18,
+# frame Q6-2b; the row itself is #354's, frame 354-3a on note 892): it
+# names what a click will do, "Show note ids".
 mode FileMenu
 setting show_note_ids false
-menu New database..., Open database..., Open recent >, Save, Save as..., Import from a copy..., Find, Search, Tasks, Serve, Settings, Show note ids, Export SQL..., Export Markdown..., Without attachments..., Publish HTML..., Help, Quit
+menu Show note ids, Show frame view
 rows 2
 row 0 id none

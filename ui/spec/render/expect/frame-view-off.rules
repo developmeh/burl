@@ -1,0 +1,4 @@
+# Shown, then hidden: no frame view region, and the frame is
+# frame-view-never's golden byte for byte (the two goldens were recorded
+# together and checked with cmp), so the toggle leaves nothing behind.
+region_count frame_view 0
