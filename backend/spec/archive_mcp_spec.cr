@@ -93,7 +93,8 @@ describe "#558: every note row the MCP returns says whether it is archived" do
                     "burl_write_conflict_list", "burl_shader_list", "burl_binding_list",
                     "burl_url",
                     "burl_database_create", "burl_guidance_read",
-                    "burl_question_answers", "burl_table_read", "burl_board_read"
+                    "burl_question_answers", "burl_table_read", "burl_board_read",
+                    "burl_verb_search"
                  # Named rather than defaulted. These answer with
                  # something that is not a note row -- a hit, a word, a
                  # queue entry, an edge, a filename, a task line -- and
@@ -120,6 +121,9 @@ describe "#558: every note row the MCP returns says whether it is archived" do
                  # one body -- not with note rows. `burl_table_read`
                  # (plan 1009) is the same: table rows out of one body.
                  # So is `burl_board_read`: cards out of one body.
+                 #
+                 # `burl_verb_search` (plan 430, slice 0) answers with
+                 # burl's verbs and their docs, which are code, not notes.
                  exempt << name
                  nil
                else

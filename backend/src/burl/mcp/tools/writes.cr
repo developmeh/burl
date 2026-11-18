@@ -598,37 +598,6 @@ module Burl
         write_result(fetch(id))
       end
 
-      private def note_rename(args : JSON::Any) : String
-        id = arg_i64(args, "id")
-        fetch(id)
-        @notes.rename(id, arg_s(args, "title"))
-        JSON.build { |json| write_note(json, fetch(id), body: false) }
-      end
-
-      # The archive transition (#538), and the only tool here that sets
-      # the flag. There is deliberately no inverse: `mcp_spec` asserts
-      # that no tool name matches `unarchive`, the same shape #149 uses
-      # for `resolve|import|drain`, because "an assistant archives, only
-      # a person un-archives" is a property of the tool *surface* rather
-      # than of any handler's body.
-      #
-      # Refuses an already-archived note with a message about that
-      # rather than falling through to the read-only refusal, which
-      # would be true and would read as a bug.
-      private def note_archive(args : JSON::Any) : String
-        id = arg_i64(args, "id")
-        note = fetch(id)
-        if note.archived?
-          raise ToolFailure.new("note #{id} (#{note.title.inspect}) is already archived")
-        end
-        begin
-          Burl::Archive.archive!(@notes, id)
-        rescue ex : Burl::Archive::Error
-          raise ToolFailure.new(ex.message || "cannot archive note #{id}")
-        end
-        JSON.build { |json| write_note(json, fetch(id), body: false) }
-      end
-
       private def note_move(args : JSON::Any) : String
         id = arg_i64(args, "id")
         fetch(id)
