@@ -1,5 +1,5 @@
 require "./spec_helper"
-require "../src/burl_ui/keymap_text"
+require "../src/burl_ui/keymap"
 
 # The chord a notebook's key row spells (ADR-0057 §1 and its 2026-11-18
 # amendment): one normal form, `accel`, `alt`, `shift`, then the key, all
@@ -49,5 +49,13 @@ describe KtKeys::ChordText do
     {"Accel+j", "accel+J", "ACCEL+J", "", "+", "accel+", "accel++j", "accel+notakey"}.each do |text|
       KtKeys::ChordText.parse(text).should be_nil
     end
+  end
+
+  # The UI's `Keys` is the backend's table, not a copy: every key spec that
+  # names `Burl::UI::Keys` is testing `Burl::Keys`, which every program that
+  # drains loads (plan 1501 slice 2m).
+  it "is read by the UI under Burl::UI::Keys, which is the backend's Burl::Keys" do
+    Burl::UI::Keys.should eq Burl::Keys
+    Burl::UI::Keys::Keymap.default.rows.size.should eq Burl::Keys::Keymap.default.rows.size
   end
 end

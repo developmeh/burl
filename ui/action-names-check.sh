@@ -55,9 +55,15 @@ set -uo pipefail
 
 cd "$(dirname "$0")" || exit 1
 actions_cr="src/burl_ui/app_actions.cr"
+# The key table's rows name actions too, and the table lives in the
+# backend (plan 1501 slice 2m). The nix check copies the three files
+# beside the script and points here at them.
+keymap_dir="${BURL_KEYMAP_DIR:-../backend/src/burl}"
 rc=0
 
-for f in "$actions_cr"; do
+# Refused rather than skipped: with the table missing, every row's action
+# would go unread and the check would pass over nothing.
+for f in "$actions_cr" "$keymap_dir/keymap.cr" "$keymap_dir/keymap_dialogs.cr"; do
   if [ ! -f "$f" ]; then
     echo "action-names-check: $f not found (run me from ui/ or by path)" >&2
     exit 1
@@ -125,6 +131,7 @@ resolve() { # stdin: one name per line, possibly a CONSTANT -> stdout: literals
 # site that names one. Stripping `#` lines is the narrowest fix that
 # removes the whole class rather than that one word.
 grep -rhv '^[[:space:]]*#' src/ --include='*.cr' > "$work/src.cr" 2>/dev/null
+grep -hv '^[[:space:]]*#' "$keymap_dir"/keymap*.cr >> "$work/src.cr"
 {
   # Direct dispatches, tolerant or not: @actions["x"] and @actions["x"]?
   grep -hoP '@actions\[\s*"\K[a-z0-9-]+(?=")' "$work/src.cr"

@@ -1822,7 +1822,8 @@
         # one directory over each time -- a hand-kept view of something
         # else, with nothing that failed when `--help` kept saying
         # "<accel>-K find" after #150 moved the binding to <accel>-F.
-        # It reads the keymap's rows (`keymap.cr`, plan 1501 slice 2a).
+        # It reads the keymap's rows (`keymap.cr`, plan 1501 slice 2a),
+        # which live in the backend since slice 2m.
         #
         # Only the files it reads, not the whole of `uiCode` --
         # coreutils against two source files, so this costs nothing
@@ -1832,11 +1833,11 @@
         # whose finding is an absence has to tell "not bound" from "not
         # here".
         burl-help-keys = pkgs.runCommand "burl-help-keys" { } ''
-          mkdir -p src/burl_ui
+          mkdir -p src
           cp ${./src/ui.cr} src/ui.cr
-          cp ${./src/burl_ui/keymap.cr} src/burl_ui/keymap.cr
+          cp ${../backend/src/burl/keymap.cr} keymap.cr
           cp ${./help-keys-check.sh} help-keys-check.sh
-          bash help-keys-check.sh
+          BURL_KEYMAP_CR=keymap.cr bash help-keys-check.sh
           touch $out
         '';
 
@@ -1865,8 +1866,14 @@
         burl-action-names = pkgs.runCommand "burl-action-names" { } ''
           cp -r ${./src} src
           chmod -R u+w src
+          # The key table's rows name actions too, and it lives in the
+          # backend (plan 1501 slice 2m).
+          mkdir keymap
+          cp ${../backend/src/burl/keymap.cr} keymap/keymap.cr
+          cp ${../backend/src/burl/keymap_dialogs.cr} keymap/keymap_dialogs.cr
+          cp ${../backend/src/burl/keymap_text.cr} keymap/keymap_text.cr
           cp ${./action-names-check.sh} action-names-check.sh
-          bash action-names-check.sh
+          BURL_KEYMAP_DIR=keymap bash action-names-check.sh
           touch $out
         '';
 

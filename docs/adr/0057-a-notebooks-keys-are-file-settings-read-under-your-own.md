@@ -505,11 +505,12 @@ read.
   (the command line), `backend/src/burl/serve/host.cr:776` (the serve
   host) and `ui/src/burl_ui/app_merge_preview.cr:135` (burl-ui); read at
   `6164318a`.
-- **The key table.** `Keys::Keymap.default`,
-  `ui/src/burl_ui/keymap.cr` and `ui/src/burl_ui/keymap_dialogs.cr` at
-  `6164318a`; the key bindings plan's slice 2m moves it.
-- **The chord-text parser.** `Keys::ChordText`,
-  `ui/src/burl_ui/keymap_text.cr`; `ui/spec/keymap_text_spec.cr`.
+- **The key table.** `Burl::Keys::Keymap.default`,
+  `backend/src/burl/keymap.cr` and `backend/src/burl/keymap_dialogs.cr`,
+  moved there from `ui/src/burl_ui/` by the key bindings plan's slice
+  2m; the UI reads it as `Burl::UI::Keys`.
+- **The chord-text parser.** `Burl::Keys::ChordText`,
+  `backend/src/burl/keymap_text.cr`; `ui/spec/keymap_text_spec.cr`.
 - **The rulings on the key bindings plan.** Note 1501, 2026-11-18,
   burl-coordinator: the key table moves; the build dependence is
   stated; the chord form spells `accel`; the second step keeps a row a
