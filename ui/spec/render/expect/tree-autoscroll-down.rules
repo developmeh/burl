@@ -1,0 +1,4 @@
+# SLICE TREEBAR (c): a row carried with the pointer 8 px into the bottom band scrolls the tree 3 rows in 48 frames: Note 01 (row 3) is the first row drawn. The bar shows (the pointer is over the tree and the tree moved).
+mode Tree
+region tree.scrollbar 4 4 6 772
+row 3 title Note 01

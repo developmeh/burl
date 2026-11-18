@@ -6928,6 +6928,7 @@ module Burl
         # take a press before the tree reads it as a row press.
         update_tree_scroll_drag
         handle_tree_mouse
+        tick_tree_autoscroll
         tick_tree_tooltip
         tick_author_card
         tick_updates(frame_seconds)

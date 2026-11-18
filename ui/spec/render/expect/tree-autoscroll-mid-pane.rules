@@ -1,0 +1,4 @@
+# Control: the pointer mid-pane, outside both bands: nothing scrolls, Welcome is still the first row.
+mode Tree
+region tree.scrollbar 4 4 6 772
+row 0 title Welcome
