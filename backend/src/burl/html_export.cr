@@ -6,6 +6,8 @@ require "./link_identity"
 require "./note"
 require "./wiki_links"
 require "./citations"
+require "./attachment"
+require "./attachment_destinations"
 
 module Burl
   # "Export HTML...": a whole `.burl` (or one subtree of it) written out
@@ -241,9 +243,15 @@ module Burl
 
       getter base : String?
 
+      # Each exported note's attachments and the name its file has in the
+      # note's `<id>-files/` folder (`HtmlExport.files_dir_for`).
+      getter files = {} of Int64 => Array({Attachment, String})
+
       def initialize(notes : Array(Note), @lines : Hash(String, EmbeddedLine) = {} of String => EmbeddedLine,
-                     @base : String? = nil)
+                     @base : String? = nil,
+                     @attachments : Hash(Int64, Array(Attachment)) = {} of Int64 => Array(Attachment))
         @pages = {} of Int64 => Page
+        @file_names = {} of Int64 => Hash(String, String)
         @by_title = {} of String => Int64
         @by_stable_id = {} of String => Int64
         @children = {} of Int64 => Array(Note)
@@ -295,6 +303,41 @@ module Burl
 
         @roots.sort_by! { |note| {note.sort_key, note.id} }
         @children.each_value { |list| list.sort_by! { |note| {note.sort_key, note.id} } }
+        name_files
+      end
+
+      # Gives every attachment of an exported note a file name. Names are
+      # cleaned as page names are, and two that clean to one name are told
+      # apart by `-2`, `-3` before the extension, so no file overwrites
+      # another.
+      private def name_files : Nil
+        @attachments.each do |note_id, list|
+          next unless @pages.has_key?(note_id)
+          taken = Set(String).new
+          names = {} of String => String
+          entries = list.map do |attachment|
+            name = HtmlExport.unique_file_name(HtmlExport.clean_file_name(attachment.filename), taken)
+            taken << name.downcase
+            names[attachment.filename] = name
+            {attachment, name}
+          end
+          next if entries.empty?
+          @files[note_id] = entries
+          @file_names[note_id] = names
+        end
+      end
+
+      # Where a destination in note `note_id`'s body points once exported:
+      # its attachment's file, or nil when it names none, which leaves the
+      # destination as written. It resolves by `AttachmentDestinations`,
+      # burl-ui's own rule, so the page shows the attachment the app draws
+      # for the same text.
+      def attachment_href(note_id : Int64, url : String) : String?
+        return nil unless list = @attachments[note_id]?
+        return nil unless attachment = AttachmentDestinations.resolve(list, url)
+        return nil unless name = @file_names[note_id]?.try(&.[attachment.filename]?)
+        relative = "#{HtmlExport.files_dir_for(note_id)}/#{URI.encode_path(name)}"
+        base ? "#{base}#{NOTES_DIR}/#{relative}" : relative
       end
 
       def roots : Array(Note)
@@ -364,12 +407,91 @@ module Burl
     def self.write(notes : Array(Note), directory : String, title : String,
                    lines : Hash(String, EmbeddedLine) = {} of String => EmbeddedLine,
                    base_url : String? = nil) : Nil
-      site = Site.new(notes, lines, base_url.try { |url| url.ends_with?('/') ? url : "#{url}/" })
+      write(notes, directory, title, lines, base_url, {} of Int64 => Array(Attachment)) { Bytes.empty }
+    end
+
+    # The same, with each note's attachments written beside the pages, in
+    # `notes/<id>-files/`, and every `src` or `href` in a markdown body
+    # that names one pointed at its file (BUG EXPORTIMG, plan 285).
+    # `attachments` holds the ones to write, keyed by note id; the block
+    # returns one attachment's bytes, which keeps reading the database
+    # with the caller, as `lines` does.
+    def self.write(notes : Array(Note), directory : String, title : String,
+                   lines : Hash(String, EmbeddedLine), base_url : String?,
+                   attachments : Hash(Int64, Array(Attachment)),
+                   & : Attachment -> Bytes) : Nil
+      site = Site.new(notes, lines, base_url.try { |url| url.ends_with?('/') ? url : "#{url}/" }, attachments)
       Dir.mkdir_p(File.join(directory, NOTES_DIR))
       File.write(File.join(directory, INDEX_FILE), index_html(site, title))
       site.pages.each_value do |page|
         File.write(File.join(directory, NOTES_DIR, page.filename), note_html(page, site))
       end
+      site.files.each do |note_id, entries|
+        folder = File.join(directory, NOTES_DIR, files_dir_for(note_id))
+        Dir.mkdir_p(folder)
+        entries.each { |(attachment, name)| File.write(File.join(folder, name), yield attachment) }
+      end
+    end
+
+    # The folder a note's attachments go to, beside its page in `notes/`.
+    # It starts with the note's id, as the page's name does, so no
+    # attachment name or title can make it `.` or `..`.
+    def self.files_dir_for(note_id : Int64) : String
+      "#{note_id}-files"
+    end
+
+    # An attachment's name made safe as a file name, by `filename_for`'s
+    # rules: reserved and control characters become `-`, and trailing dots
+    # and spaces go. A name left empty becomes `attachment`. A name over
+    # `MAX_FILE_NAME_BYTES` keeps its extension and loses the end of its
+    # stem, cut on a character boundary: ext4, APFS and NTFS refuse a
+    # component over 255 bytes, and one such name aborted the whole export
+    # (burl-support's X2, a 300-character name).
+    def self.clean_file_name(name : String) : String
+      cleaned = String.build do |io|
+        name.each_char do |char|
+          io << (RESERVED_FILENAME_CHARS.includes?(char) || char.control? ? '-' : char)
+        end
+      end
+      cleaned = cap_bytes(cleaned.rstrip(" .")).rstrip(" .")
+      cleaned.empty? || cleaned == "." || cleaned == ".." ? "attachment" : cleaned
+    end
+
+    # Short enough that `unique_file_name`'s `-N` still fits under the 255
+    # bytes a file name component may have.
+    MAX_FILE_NAME_BYTES = 200
+
+    # `name` cut to `MAX_FILE_NAME_BYTES`, keeping an extension of up to 16
+    # bytes and cutting the stem on a character boundary.
+    private def self.cap_bytes(name : String) : String
+      return name if name.bytesize <= MAX_FILE_NAME_BYTES
+      extension = File.extname(name)
+      extension = "" if extension.bytesize > 16
+      stem = name[0, name.size - extension.size]
+      room = MAX_FILE_NAME_BYTES - extension.bytesize
+      kept = String.build do |io|
+        used = 0
+        stem.each_char do |char|
+          break if used + char.bytesize > room
+          io << char
+          used += char.bytesize
+        end
+      end
+      "#{kept}#{extension}"
+    end
+
+    # `name`, or `name-2`, `name-3`... before its extension, whichever is
+    # not in `taken` (lowercased, because macOS and Windows file systems
+    # ignore case and would write two such names as one file).
+    def self.unique_file_name(name : String, taken : Set(String)) : String
+      return name unless taken.includes?(name.downcase)
+      extension = File.extname(name)
+      stem = extension.empty? ? name : name[0, name.size - extension.size]
+      n = 2
+      while taken.includes?("#{stem}-#{n}#{extension}".downcase)
+        n += 1
+      end
+      "#{stem}-#{n}#{extension}"
     end
 
     # `<id>-<title>.html`, with everything a filesystem would object to
@@ -474,11 +596,27 @@ module Burl
         citations = Citations.of(note.body)
         options = citations.empty? ? Cmark::Option::None : Cmark::Option::Footnotes
         anchors = [] of String
-        html = Cmark.gfm_to_html(markdown_with_links(note.body, site, anchors, citations), options)
+        body = map_attachments(note.body, note.id, site)
+        html = Cmark.gfm_to_html(markdown_with_links(body, site, anchors, citations), options)
         anchors.empty? ? html : html.gsub(CODE_LINK) { anchors[$1.to_i] }
       else
         "<pre class=\"burl-source\">#{escaped_with_links(note.body, site)}</pre>\n"
       end
+    end
+
+    # `markdown` with each destination that names an attachment of note
+    # `note_id` pointed at that attachment's exported file. A destination
+    # that names none stays as written, so a missing attachment is a broken
+    # image in the page, as it is in burl-ui.
+    #
+    # It runs on markdown, before wiki links become page links and before
+    # embedded lines are inserted, so only destinations an author wrote are
+    # resolved: a page href is never taken for an attachment of the same
+    # name, and an embedded line is mapped against the note it is a line
+    # of, by `#embedded_markdown` (burl-support's X1 and X3).
+    private def self.map_attachments(markdown : String, note_id : Int64, site : Site) : String
+      return markdown unless site.files.has_key?(note_id)
+      AttachmentDestinations.map(markdown) { |url| site.attachment_href(note_id, url) }
     end
 
     # `[[Target|label]]` -> `[label](<notes-relative href>)` for links
@@ -592,8 +730,11 @@ module Burl
     # gets.
     private def self.embedded_markdown(line : EmbeddedLine, site : Site) : String
       return escape_markdown(line.text) unless line.format == "markdown"
-      substitute(line.text, site) do |ref, page|
-        ref.transclude ? ref.literal(line.text) : markdown_link(ref, page, line.text)
+      # A picture in the line is the source note's attachment, as the app
+      # draws it in the embed's card, so it maps against that note.
+      text = (source = line.note_id) ? map_attachments(line.text, source, site) : line.text
+      substitute(text, site) do |ref, page|
+        ref.transclude ? ref.literal(text) : markdown_link(ref, page, text)
       end
     end
 
