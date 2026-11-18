@@ -155,6 +155,9 @@ if (defined $pickup) {
 # Starts: cold then warm, interleaved, so drift on a shared machine
 # lands on both.
 for my $run (1 .. $n) {
+  # Flushed first: dd iflag=nocache drops only clean pages, and a server
+  # that just opened the copy (and migrated it) leaves dirty ones (perf/ui.sh).
+  system('sync', $notebook) == 0 or die "sync failed\n";
   system('dd', "if=$notebook", 'iflag=nocache', 'count=0', 'status=none') == 0
     or die "dd could not drop the notebook's pages\n";
   emit('start.cold.cached_kib', $run, cached_kib());

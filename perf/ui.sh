@@ -136,7 +136,14 @@ cached_kib() { fincore --bytes --noheadings --output RES -- "$db" | awk '{ print
 if [ "$mode" = startup ]; then
   for run in $(seq 1 "$n"); do
     for temp in cold warm; do
-      if [ "$temp" = cold ]; then dd if="$db" iflag=nocache count=0 status=none || die "dd failed"; fi
+      # Flushed first: dd iflag=nocache drops only CLEAN pages, and the run
+      # before (an open migrates the copy, an autosave writes it) leaves
+      # dirty ones, so without the sync a "cold" run read a cached file --
+      # caught by its own cached_kib control (141,560 KiB, 2026-11-18).
+      if [ "$temp" = cold ]; then
+        sync "$db" "$db-wal" 2>/dev/null || sync "$db" || die "sync failed"
+        dd if="$db" iflag=nocache count=0 status=none || die "dd failed"
+      fi
       printf 'startup.%s.cached_kib\t%d\t%d\n' "$temp" "$run" "$(cached_kib)"
       log="$work/frames-$run-$temp.tsv"
       t0=$(now_ms)
