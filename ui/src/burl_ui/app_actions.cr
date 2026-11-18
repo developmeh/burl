@@ -1,5 +1,6 @@
 require "./app"
 require "./app_action_rescue"
+require "./app_next_action"
 
 module Burl
   module UI
@@ -128,6 +129,7 @@ module Burl
         actions.merge!(decorate_panels_actions)
         # Plan 1009's boards (`app_board_name.cr`).
         actions.merge!(board_actions)
+        actions.merge!(next_action_actions)
 
         # "Open recent" (ticket #11), one entry per row the recent menu
         # can draw. `Settings::MAX_RECENT_PATHS` of them, registered up

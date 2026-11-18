@@ -7030,6 +7030,12 @@ module Burl
             @actions["open-database"].call
           elsif Raylib::KeyboardKey::N.pressed?
             @actions["new-database"].call
+          elsif Raylib::KeyboardKey::RightBracket.pressed?
+            # Plan 1501, NEXTACTION: the next open question or task in
+            # the note, and Accel+[ the previous (`app_next_action.cr`).
+            @actions["next-action"].call
+          elsif Raylib::KeyboardKey::LeftBracket.pressed?
+            @actions["prev-action"].call
             # Ctrl+Q is not here any more: it quits from every mode, so it
             # is answered in `#update_after_layout`, ahead of every mode's
             # own keys (#579).

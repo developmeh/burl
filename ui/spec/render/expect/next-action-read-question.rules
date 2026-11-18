@@ -1,0 +1,5 @@
+# A second Accel+] skips the done task and lands on the question, not
+# on its options.
+mode Tree
+read_focus yes
+read_caret before ## Ship it? {single}

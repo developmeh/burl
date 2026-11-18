@@ -2855,6 +2855,12 @@ module Burl
             elsif @mode == Mode::EditGuidance
               save_guidance_in_place!
             end
+          elsif body && Raylib::KeyboardKey::RightBracket.pressed?
+            # Plan 1501, NEXTACTION, in the body only: the guidance and
+            # remark editors have no open items of their own.
+            @actions["next-action"].call
+          elsif body && Raylib::KeyboardKey::LeftBracket.pressed?
+            @actions["prev-action"].call
           end
         else
           # raylib queues typed characters separately from key-press

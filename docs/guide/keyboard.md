@@ -53,6 +53,7 @@ Navigation keys:
 | Up, Down | Move the caret one wrapped line. |
 | Home, End | Move to the start or end of the wrapped line. |
 | Alt+Left | Goes back to the note you followed a link from. |
+| Ctrl/Cmd+], Ctrl/Cmd+[ | Moves the caret to the next or previous open question or task in the note, as in the reading view (the two keys right of P). |
 
 Selection keys:
 
@@ -107,6 +108,7 @@ A click in a note's reading view (the `nav` chip in the footer) puts a gray care
 | Ctrl/Cmd+Shift+C | Copies the line under the caret as an embed reference. |
 | Enter, double-click | Edits the note with the caret, or the selection, where it was. |
 | Escape | Drops the caret and gives the keyboard back to the tree. |
+| Ctrl/Cmd+], Ctrl/Cmd+[ | Moves the caret to the next or previous open question or task in this note: an unanswered question, an unticked box or an open todo.txt line. From the tree, with no caret, it starts from the top line on screen. Past the last item it wraps to the first, and the footer says so. A view with no caret, such as a calendar or a matrix, names the item in the footer instead (the two keys right of P). |
 
 ## Find in note, Find, Search
 
