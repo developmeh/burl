@@ -1,0 +1,9 @@
+# Plan 285 backlog (burl-navbar): a carry held in the last 4 px of the tree
+# (y 775) scrolls it 7 rows: Note 05 (row 7) is the first row drawn, Note 39
+# (row 41) the last. The drop is into Note 39, so the line names row 42, one
+# past the last drawn row, on the bottom edge of row 41's band (y 778). The
+# drag-target check reads that as the line under the last drawn row; before
+# this, it failed as "names row 42, which the frame did not draw".
+mode Tree
+row 7 title Note 05
+drag_target line 42 parent 41 depth 1

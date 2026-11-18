@@ -2197,6 +2197,20 @@
           touch $out
         '';
 
+        # The drag-target check's arm for a drop line one past the last
+        # DRAWN row of a scrolled tree (plan 285 backlog, burl-navbar),
+        # and its neighbours, on `tree-autoscroll-edge`'s frame. No
+        # display: the fixture is the frame. The script's header lists
+        # the arms.
+        burl-drop-line-rule-selftest = pkgs.runCommand "burl-drop-line-rule-selftest"
+          { nativeBuildInputs = [ pkgs.imagemagick pkgs.perl ]; } ''
+          bash ${./spec/render/drop-line-rule-selftest.sh} \
+            ${config.packages.burl-render-rules}/bin/render-rules \
+            ${./spec/render/fixtures/drop-line-scrolled.json} \
+            ${./spec/render/fixtures/drop-line-scrolled.png}
+          touch $out
+        '';
+
         # `region_look`'s verdicts on frames the script builds itself: a
         # blank reference or a blank rectangle must fail, a matching pair
         # must pass, a different ink must fail (plan 285 backlog). The
