@@ -216,30 +216,27 @@ describe "PlantUML footbox" do
 end
 
 describe "PlantUML <style>" do
-  it "records a style block as one element and never reads its lines as participants (T82)" do
+  it "reads a style block into the diagram's sheet and never reads its lines as participants (T82; plan 1354 S12c)" do
     d = parse("<style>\nsequenceDiagram {\n  participant {\n    Padding 20\n  }\n}\n</style>\nAlice -> Bob : hi")
     d.participants.map(&.id).should eq ["Alice", "Bob"]
-    d.unsupported.size.should eq 1
-    u = d.unsupported.first
-    u.construct.should eq "<style>"
-    u.reason.should eq PlantUML::Unsupported::Reason::NotImplemented
-    u.line_number.should eq 2
-    u.source.lines.size.should eq 7
-    u.source.should contain "Padding 20"
+    d.unsupported.should be_empty
+    d.style_lines.should eq [2]
+    d.style_sheet.resolve(%w(root element sequencediagram participant)).should eq({"Padding" => "20"})
     d.messages.size.should eq 1
   end
 
   it "closes a style block at a second <style> (T84)" do
     d = parse("<style>\nparticipant {\n  Padding 20\n}\n<style>\nAlice -> Bob : hi")
-    d.unsupported.size.should eq 1
-    d.unsupported.first.source.lines.size.should eq 5
+    d.unsupported.should be_empty
+    d.style_sheet.resolve(%w(root element sequencediagram participant)).should eq({"Padding" => "20"})
     d.participants.map(&.id).should eq ["Alice", "Bob"]
   end
 
-  it "refuses a one-line style block, which the text-art oracle rejects with exit 200 (T85, T86)" do
+  it "reads a one-line style block, which only the text-art oracle rejects (T85, T86; plan 1354 S12c)" do
     d = parse("<style>participant { Padding 20 }</style>\nAlice -> Bob : hi")
-    d.unsupported.first.construct.should eq "<style>"
-    d.unsupported.first.reason.should eq PlantUML::Unsupported::Reason::OutOfScope
+    d.unsupported.should be_empty
+    d.style_one_line.should eq [2]
+    PlantUML::Txt::Classic.blockers(d).should contain("a one-line <style>, which 1.2026.3's text art rejects")
   end
 
   it "refuses an unterminated style block without reading its lines as participants (T87)" do

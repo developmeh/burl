@@ -408,13 +408,19 @@ module PlantUML
       close + 1
     end
 
-    # `<style> ... </style>`, recorded as one element holding the whole
-    # block, and refused: a style block changes geometry (T82, T83) and
-    # burl does not read the style language. C4's two blocks are the
-    # exception, recorded as a `StyleBlock`. None of its lines is read as
-    # anything else -- its `participant {` is a selector, not a
-    # declaration. A second `<style>` closes the block as `</style>`
-    # does (T84). Returns nil when the line is not a `<style` form.
+    # `<style> ... </style>`. C4's two blocks are recorded as a
+    # `StyleBlock`. Any other block is read into the diagram's style sheet
+    # (plan 1354 S12c): a style block changes geometry (T82, T83), and the
+    # layout draws what it reads or refuses it by name (`Render::SeqStyle`).
+    # Only a sequence diagram reaches this: a description diagram refuses a
+    # `<style>` line by its own name, and a state diagram reads it itself.
+    # None of its lines is read as anything else -- its `participant {` is
+    # a selector, not a declaration. A second `<style>` closes the block as
+    # `</style>` does (T84), and a line starting with `'` is dropped
+    # (`CommandStyleMultilinesCSS`, read at a00eddaf). A one-line block
+    # (`CommandStyleSingleLineCSS`'s characters) is read too; 1.2026.3's
+    # text art rejects it (T85, T86), so the text-art path refuses it
+    # (`Txt::Classic`). Returns nil when the line is not a `<style` form.
     private def style(text, raw, number, lines, index) : Int32?
       if text =~ /\A<style>\z/i
         j = index
@@ -422,15 +428,14 @@ module PlantUML
           s = lines[j].strip
           break if s.starts_with?("@end")
           if s =~ /\A<\/?style>\z/i
-            # C4's two blocks, closed by `</style>`, are read; any other
-            # block is refused whole.
+            # C4's two blocks, closed by `</style>`, are recorded as
+            # themselves; any other block is read into the sheet.
             if s =~ /\A<\/style>\z/i && (selector = C4_STYLES[lines[index...j].map(&.strip)]?)
               @elements << StyleBlock.new(number, ([raw] + lines[index..j]).join("\n"), selector)
               return j + 1
             end
-            unsupported(number, ([raw] + lines[index..j]).join("\n"), "<style>",
-              Unsupported::Reason::NotImplemented,
-              "a <style> block changes geometry, and burl does not read the style language")
+            body = lines[index...j].map(&.strip).reject(&.starts_with?('\''))
+            read_style(body, ([raw] + lines[index..j]).join("\n"), number)
             return j + 1
           end
           j += 1
@@ -439,16 +444,32 @@ module PlantUML
           Unsupported::Reason::OutOfScope,
           "an unterminated <style> block; the reference implementation rejects the diagram")
         j
+      elsif m = text.match(STYLE_ONE_LINE)
+        @style_one_line << number
+        read_style([m[1]], raw, number)
+        index
       elsif text =~ /\A<style>.*<\/style>\z/i
         unsupported(number, raw, "<style>", Unsupported::Reason::OutOfScope,
-          "the text-art oracle (1.2026.3) rejects a one-line <style> (T85, T86); the picture oracle draws it, " \
-          "and burl does not read the style language in a sequence diagram")
+          "a one-line <style> holding a character outside the one-line form's, unmeasured")
         index
       elsif text =~ /\A<style[ \t\n\x0B\f\r\x{00A0}]*\w+[ \t\n\x0B\f\r\x{00A0}]*=/i
         unsupported(number, raw, "<style>", Unsupported::Reason::OutOfScope,
           "an imported style reads a file or a URL, which is out of scope as !include is")
         index
       end
+    end
+
+    # `CommandStyleSingleLineCSS`'s pattern: the characters a one-line
+    # block may hold.
+    STYLE_ONE_LINE = /\A<style>([-#.\w \t\x{00A0};:{}]+)<\/style>\z/i
+
+    # One block's lines into the sheet, or its parse error refused, as the
+    # jar rejects the diagram (`StyleParsingException`).
+    private def read_style(body : Array(String), source : String, number : Int32) : Nil
+      @style_lines << number
+      @style_sheet.read(body)
+    rescue e : StyleSheet::Error
+      unsupported(number, source, "<style>", Unsupported::Reason::OutOfScope, "an error in a <style> block: #{e.message}")
     end
 
     private def footbox_command(show : Bool)

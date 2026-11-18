@@ -379,6 +379,8 @@ module PlantUML::Render
   class LayoutPass
     include Constants
 
+    @extra = 0.0
+
     def initialize(@d : Diagram, @measure : TextMeasure, @page : Int32 = 0)
     end
 
@@ -435,13 +437,17 @@ module PlantUML::Render
 
     def run : Layout
       DiagramChecks.check(@d)
+      # A `<style>` participant Padding (plan 1354 S12c): the space beyond the
+      # default 7 around a participant's name, on every side. `SeqStyle`
+      # refuses what a `<style>` gives anything else.
+      @extra = SeqStyle.of(@d).participant_extra
       # Under `hide unlinked` a participant no event names has no column
       # (02 transcript 89; `participant Idle` with `A -> B : hi`: two
       # columns, 79 wide, measured 2026-10-05).
       columns = UnlinkedFold.columns(@d).map_with_index do |p, i|
         lines = head_lines(p)
         # `skinparam padding N` pads the name's block on every side (`TextPadding`).
-        pad = 2 * TextPadding.of(@d)
+        pad = 2 * (TextPadding.of(@d) + (p.kind.participant? ? @extra : 0.0))
         w, pref = Heads.size(p.kind, lines.max_of(&.width) + pad, lines.sum(&.height(@measure)) + pad, min_class_width, Heads.actor_style(@d))
         Column.new(p, i, w, pref)
       end
@@ -624,11 +630,12 @@ module PlantUML::Render
                else
                  Heads.box(kind, c.left + ox, CANVAS_MARGIN + e1 + head_h - c.head_pref, c.width, c.head_pref)
                end
-      c.head_texts = Heads.texts(kind, c.head, false, lines, @measure, Heads.actor_style(@d), TextPadding.of(@d), head_centring_width)
+      pad = TextPadding.of(@d) + (kind.participant? ? @extra : 0.0)
+      c.head_texts = Heads.texts(kind, c.head, false, lines, @measure, Heads.actor_style(@d), pad, head_centring_width)
       if @d.footbox?
         foot = Heads.box(kind, c.left + ox, oy + ymax, c.width, c.head_pref)
         c.foot = foot
-        c.foot_texts = Heads.texts(kind, foot, true, lines, @measure, Heads.actor_style(@d), TextPadding.of(@d), head_centring_width)
+        c.foot_texts = Heads.texts(kind, foot, true, lines, @measure, Heads.actor_style(@d), pad, head_centring_width)
       end
       c.x = c.centre + ox
       # Lifelines are drawn whole and clipped to the page, which reaches 1

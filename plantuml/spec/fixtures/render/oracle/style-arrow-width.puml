@@ -1,0 +1,9 @@
+@startuml
+<style>
+arrow { MaximumWidth 40 }
+</style>
+participant Alice
+actor Bob
+Alice -> Bob : a fairly long message text here
+Bob --> Alice : ok
+@enduml

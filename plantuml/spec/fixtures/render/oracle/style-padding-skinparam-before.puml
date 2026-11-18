@@ -1,0 +1,10 @@
+@startuml
+skinparam ParticipantPadding 5
+<style>
+participant { Padding 20 }
+</style>
+participant Alice
+actor Bob
+Alice -> Bob : a fairly long message text here
+Bob --> Alice : ok
+@enduml

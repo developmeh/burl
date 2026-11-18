@@ -1,0 +1,8 @@
+@startuml
+!pragma teoz true
+<style>
+arrow { LineColor green }
+</style>
+A -[#red]-> B : m
+A -> B : n
+@enduml

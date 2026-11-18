@@ -19,6 +19,10 @@ module PlantUML
         found << "a refused diagram" unless d.renderable?
         found << "title, header, footer, caption or legend" if d.title || d.header || d.footer || d.caption || d.legend
         found << "skinparam" unless d.skinparams.empty?
+        # 1.2026.3's text art rejects a one-line `<style>` (07 T85, T86), and
+        # draws a multi-line one as if it were not there (measured 2026-11-18,
+        # plan 1354 S12c); the picture draws both.
+        found << "a one-line <style>, which 1.2026.3's text art rejects" unless d.style_one_line.empty?
         # The expansion answered these as 1.2026.8 does, and text art's
         # oracle is 1.2026.3: `%version` names the other version, and the
         # line-break builtins break lines another way. Refused until the
