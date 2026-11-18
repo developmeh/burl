@@ -83,6 +83,26 @@ describe "a verb's undo (plan 430, slice 3)" do
     end
   end
 
+  it "takes back attachment.rename's body rewrite, the lines returning under their own ids" do
+    # Predicted: the run rewrites line 2 (S1-1), the undo restores the
+    # name and the body, and every line keeps the id it had.
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Trip", format: "markdown", body: "A day out.\n\n![](shot.png) and [it](shot.png)")
+      notes.attachments.add_sqlar(note.id, "shot.png", "png".to_slice)
+      ids = notes.blocks.of(note.id).map(&.stable_id)
+      verb = Burl::Verbs.find("attachment.rename").not_nil!
+      before = vu_state(db, notes)
+      done = verb.run(notes, vu_args(%({"file":"shot.png","note":#{note.id},"name":"beach.png"})))
+      notes.find(note.id).not_nil!.body.should eq("A day out.\n\n![](beach.png) and [it](beach.png)")
+      notes.blocks.of(note.id).map(&.stable_id).should eq(ids)
+      verb.undo(notes, JSON.parse(done.undo.to_json))
+      vu_state(db, notes).should eq(before)
+      notes.blocks.of(note.id).map(&.stable_id).should eq(ids)
+      db.merkle.consistent?.should be_true
+    end
+  end
+
   it "takes back attachment.move on each tier" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)

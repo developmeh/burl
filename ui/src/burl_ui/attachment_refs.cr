@@ -92,37 +92,21 @@ module Burl
       # author is naming something outside the note's attachments, which
       # is not a thing burl resolves -- see the module header.
       def self.attachment_reference?(url : String) : Bool
-        return false if url.empty?
-        return false if url.starts_with?('/')
-        return false if url.matches?(/\A[a-zA-Z][a-zA-Z0-9+.\-]*:/)
-        true
+        Burl::AttachmentDestinations.attachment_reference?(url)
       end
 
       # The attachment `url` names, or nil.
+      #
+      # The rule itself is `Burl::AttachmentDestinations.resolve` (plan 430,
+      # S1-1), where the backend's rename rewrite reads it too, so the two
+      # cannot disagree about what a destination names.
       #
       # `attachments` is the note's own list, in `Attachments#list`
       # order; nothing here queries, so a caller that already has the
       # list (`App#refresh_attachments` keeps one per frame) pays
       # nothing to ask.
       def self.resolve(attachments : Array(Burl::Attachment), url : String) : Burl::Attachment?
-        return nil unless attachment_reference?(url)
-        name = decode(url)
-        base = name.includes?('/') ? name.split('/').last : name
-        return nil if base.empty?
-        attachments.find { |a| a.filename == name } ||
-          attachments.find { |a| a.filename == base } ||
-          attachments.find { |a| a.filename.compare(base, case_insensitive: true).zero? }
-      end
-
-      # `URI.decode` with the one failure mode it has swallowed rather
-      # than raised on since forever: a lone `%` is not an escape, and a
-      # filename may well contain one. Nothing here is parsing a URL --
-      # only undoing the escaping a markdown editor applied to a
-      # filename -- so a string that does not decode is the string.
-      private def self.decode(url : String) : String
-        URI.decode(url)
-      rescue
-        url
+        Burl::AttachmentDestinations.resolve(attachments, url)
       end
     end
   end

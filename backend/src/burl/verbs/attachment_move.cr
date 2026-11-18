@@ -80,7 +80,7 @@ module Burl
         end
         changes = [Change.new(from, "attachment", attachment.filename, nil),
                    Change.new(to, "attachment", nil, attachment.filename)]
-        Preview.new(changes, [] of String, AttachmentRename.naming(notes, from, attachment.filename))
+        Preview.new(changes, [] of String, AttachmentMove.naming(notes, from, attachment.filename))
       end
 
       private def read(notes : Notes, args : Args) : {Int64, Attachment, Int64}
@@ -92,6 +92,18 @@ module Burl
           raise Refused.new("note #{to} (#{target.title.inspect}) is archived, so it is read-only; nothing was moved")
         end
         {from, attachment, to}
+      end
+
+      # Each line of note `note_id`'s body that names `filename`, as the
+      # preview reports it: text a move leaves as written (plan 430,
+      # S1-1). A line naming the file by its basename, as `img/shot.png`
+      # names `shot.png`, counts, since that is how a body resolves it.
+      def self.naming(notes : Notes, note_id : Int64, filename : String) : Array(String)
+        body = notes.find(note_id).try(&.body) || return [] of String
+        body.split('\n').each_with_index.compact_map do |line, i|
+          next unless line.includes?(filename)
+          "line #{i} of note #{note_id} names #{filename.inspect} and is left as written: #{line.strip.inspect}"
+        end.to_a
       end
     end
   end
