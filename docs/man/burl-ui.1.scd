@@ -432,8 +432,9 @@ so none of them reach it; *settings.json* does.
 	to the empty string, it also stops burl reading or writing the
 	window size it remembers between runs. A value that is not
 	_WIDTH_*x*_HEIGHT_ is reported and ignored.
-*BURL_UI_FONT_PATH*, *BURL_UI_FONT_BOLD_PATH*, *BURL_UI_FONT_OBLIQUE_PATH*, *BURL_UI_FONT_BOLD_OBLIQUE_PATH*
-	A TTF for the regular, bold, italic and bold italic faces. Unset or
+*BURL_UI_FONT_PATH*, *BURL_UI_FONT_BOLD_PATH*, *BURL_UI_FONT_OBLIQUE_PATH*, *BURL_UI_FONT_BOLD_OBLIQUE_PATH*, *BURL_UI_FONT_MONO_PATH*
+	A TTF for the regular, bold, italic and bold italic faces, and the
+	fixed-pitch face the shader editor draws in. Unset or
 	empty, burl uses the face its build was given under the same name,
 	and with neither, the regular face (raylib's built-in font, for
 	the regular face itself).

@@ -168,6 +168,8 @@
       # the same version, and only the first is what gets built.
       uiObliqueFontPath = "${pkgs.dejavu_fonts}/share/fonts/truetype/DejaVuSans-Oblique.ttf";
       uiBoldObliqueFontPath = "${pkgs.dejavu_fonts}/share/fonts/truetype/DejaVuSans-BoldOblique.ttf";
+      # The shader editor's fixed-pitch face (plan 186 slice 10).
+      uiMonoFontPath = "${pkgs.dejavu_fonts}/share/fonts/truetype/DejaVuSansMono.ttf";
 
       # The fallback font files for `Fonts::FALLBACKS` (plan note 255,
       # slice 2): the glyphs DejaVu lacks that burl's decorations use,
@@ -891,6 +893,7 @@
         BURL_UI_FONT_BOLD_PATH = uiBoldFontPath;
         BURL_UI_FONT_OBLIQUE_PATH = uiObliqueFontPath;
         BURL_UI_FONT_BOLD_OBLIQUE_PATH = uiBoldObliqueFontPath;
+        BURL_UI_FONT_MONO_PATH = uiMonoFontPath;
         BURL_UI_FALLBACK_FONT_DIR = burlFontsDir;
         # Same one-variable-covers-both arrangement as the fonts: read at
         # compile time by the `{{ env(...) }}` macro in burl_ui/spell.cr,
@@ -952,6 +955,7 @@
           # to being colour-only.
           export BURL_UI_FONT_OBLIQUE_PATH=${uiObliqueFontPath}
           export BURL_UI_FONT_BOLD_OBLIQUE_PATH=${uiBoldObliqueFontPath}
+          export BURL_UI_FONT_MONO_PATH=${uiMonoFontPath}
           # The fallback glyphs' files (plan note 255 slice 2), baked in
           # the same way, so `burl-fonts` is in the runtime closure.
           # Missing degrades to the DejaVu-only atlas, where ツ and ಠ

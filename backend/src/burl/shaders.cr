@@ -44,7 +44,12 @@ module Burl
 
     RETURNING_SHADER = "RETURNING #{COLUMNS}"
 
-    def initialize(@db : DB::Database)
+    # A connection rather than the database when the caller is inside a
+    # write window already (`App#commit_authored_shader!`, which reads
+    # and writes the table in one window): every write here then joins
+    # that window, since `WriteTransaction.open` yields a connection
+    # straight through. `Attachments` takes the same pair.
+    def initialize(@db : DB::Database | DB::Connection)
     end
 
     # Every shader in the file, by name.

@@ -184,6 +184,40 @@ module Burl
         load_face(path)
       end
 
+      # The shader editor's face (plan 186 slice 10; Paul, REVIEW 1506,
+      # question 3). A fixed pitch is what makes the compile log's line
+      # number and its column point at the character they name, which a
+      # proportional face cannot do. It is not a fifth style of the body
+      # face: nothing in a note's text draws in it.
+      #
+      # From the same pinned `pkgs.dejavu_fonts` store path as the four
+      # above, so the nix closure does not grow; the dist bundles copy
+      # one more file. It is not one of `svg_font_paths`: handing it to
+      # resvg would change how every SVG with monospace text draws.
+      #
+      # Loaded on demand by whatever first needs it, never at startup,
+      # so that before the shader flip it costs nothing (REVIEW 1506,
+      # question 3's measurement).
+      #
+      # Every call to `load_mono` loads a new atlas and uploads a new
+      # texture. The caller loads it once, keeps it, and unloads it when
+      # done; calling this per editor open leaks a texture each time.
+      #
+      # Until something calls `mono_default_path`, Crystal compiles none
+      # of it, so the store path below is not in the binary even though
+      # the build exports it. Finding it absent from `burl-ui` says
+      # nothing about the wiring until the editor calls it.
+      MONO_COMPILED_IN_PATH = {{ env("BURL_UI_FONT_MONO_PATH") || "" }}
+
+      def self.mono_default_path : String?
+        ENV["BURL_UI_FONT_MONO_PATH"]?.presence || Bundled.file("fonts", "DejaVuSansMono.ttf") ||
+          MONO_COMPILED_IN_PATH.presence
+      end
+
+      def self.load_mono(path : String? = mono_default_path) : Raylib::Font?
+        load_face(path)
+      end
+
       # One body for all three, extracted when the second and third
       # arrived rather than copied a third time. The regular face keeps
       # its own `#load`, because that one also calls `#use` to hand

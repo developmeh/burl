@@ -219,6 +219,33 @@ module Burl
           @trusted.delete(file_key)
         end
 
+        # ADR-0024 §3's authored path: a shader you saved in burl's own
+        # editor moves the file's digest, and this moves the stored
+        # record with it instead of revoking it. Without it every save
+        # from the editor would re-prompt you for trust in your own code.
+        #
+        # It only ever *carries* trust, never grants it. The record moves
+        # only when it matches `before`, the digest the file had just
+        # before the save. A file you never trusted stays untrusted, and
+        # so does one whose shaders changed since you trusted them (a
+        # peer's write you have not answered). Without that check, saving
+        # one shader would quietly trust every shader somebody else put
+        # in the file (coordinator's ruling m1, REVIEW 1506).
+        #
+        # `App#commit_authored_shader!` is the one caller. Anything that
+        # writes a shader another way (`burl_shader_set`, a sync, an
+        # outside `sqlite3`) is received and goes through the ordinary
+        # re-check, which revokes. ADR-0024 §3 names the risk: reached
+        # from anywhere else, this is a trust bypass with a friendly name.
+        #
+        # True when the record moved.
+        def reauthor!(file_key : String, before : String?, after : String?) : Bool
+          return false unless after
+          return false unless trusted?(file_key, before)
+          trust!(file_key, after)
+          true
+        end
+
         private def trim! : Nil
           while @trusted.size > MAX_RECORDS
             break unless oldest = @trusted.first_key?
