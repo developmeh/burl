@@ -147,6 +147,9 @@ describe "what the state subset refuses by name (plan 1355 S1)" do
     "state \"L\" as A.X\n[*] --> X"                                                               => "a state name with a dot in a state diagram",
     "hide stereotype\n[*] --> A"                                                                  => "hide stereotype in a state diagram",
     "!pragma layout smetana\n[*] --> A"                                                           => "!pragma layout smetana, a layout engine other than dot, in a state diagram",
+    "!pragma ratio 2\n[*] --> A"                                                                  => "!pragma ratio 2, which the reference implementation's layout reads, in a state diagram",
+    "!pragma kermor true\n[*] --> A"                                                              => "!pragma kermor true, which the reference implementation's layout reads, in a state diagram",
+    "!pragma svek_trace off\n[*] --> A"                                                           => "!pragma svek_trace off, which the reference implementation's layout reads, in a state diagram",
     "[*] --> A\nA --> B : x <U+D800> y"                                                           => "a surrogate code point in a transition's label in a state diagram",
     "[*] --> A\nstate Q : <U+DFFF>"                                                               => "a surrogate code point in a state's description in a state diagram",
     "[*] --> A\nstate S {\nstate X\n}\nX --> Y\nZ x-up-> S"                                       => "a transition written <--, -up-> or -left-> to or from a composite laid out as a cluster",
@@ -237,6 +240,17 @@ describe "what the state subset refuses by name (plan 1355 S1)" do
   }.each do |body, construct|
     it "refuses #{body.lines.last.inspect} as #{construct}" do
       StateSpec.refusal(body).should eq(construct)
+    end
+  end
+end
+
+# The pragmas 1.2026.10 draws a state page the same with as without
+# (`Pragma::GRAPH_DRAWN`, measured 2026-11-18; plan 1354 P1).
+describe "the pragmas a state page draws (plan 1354 P1)" do
+  {"layout dot", "teoz true", "svek_trace on", "useVerticalIf on", "horizontalLineBetweenDifferentPackageAllowed"}.each do |pragma|
+    it "draws !pragma #{pragma}" do
+      g = PlantUML::State.parse("@startuml\n!pragma #{pragma}\n[*] --> A\nA --> B\n@enduml\n")
+      PlantUML::CLI.parse_refusal(g.diagram).should be_nil
     end
   end
 end
