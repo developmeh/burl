@@ -28,6 +28,8 @@ private def with_trust_store(&)
       ENV.delete("BURL_UI_SHADER_TRUST")
     end
     File.delete(path) if File.exists?(path)
+    # A save leaves its lock file beside the store (plan 186, TR2).
+    File.delete?(File.join(File.dirname(path), ".#{File.basename(path)}.lock"))
   end
 end
 

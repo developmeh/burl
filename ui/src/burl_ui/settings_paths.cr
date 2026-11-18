@@ -30,7 +30,11 @@ module Burl::UI
     # A link's text is joined to its directory as it stands, not
     # normalised: `..` after a linked directory means the kernel's
     # parent, and a leading `~` is a file name, not home.
-    protected def self.resolve(path : String) : String
+    #
+    # Public because the shader trust store saves the same way
+    # (`ShaderTrust::Store.replace`, plan 186 TR2), and a second copy of
+    # this would be one more place for the link cases to drift apart.
+    def self.resolve(path : String) : String
       return File.realpath(path) if File.exists?(path)
       current = path
       MAX_LINK_HOPS.times do

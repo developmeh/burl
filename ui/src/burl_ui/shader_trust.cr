@@ -1,4 +1,5 @@
 require "./platform"
+require "./settings"
 require "json"
 require "digest/sha256"
 
@@ -174,6 +175,22 @@ module Burl
         @[JSON::Field(key: "trusted")]
         property trusted : Hash(String, String) = {} of String => String
 
+        # What this process decided since it loaded or last saved, in
+        # order: a digest trusted, nil for a revoke, or a move that holds
+        # only if the file still says what it said (`#reauthor!`). `#save` applies
+        # these to the file as it is on disk now, rather than writing this
+        # process's whole snapshot over it (plan 186, TR2). A snapshot
+        # would bring back a record another burl revoked after this one
+        # loaded.
+        @[JSON::Field(ignore: true)]
+        @changes = [] of Change
+
+        # One decision. `digest` nil revokes. A `conditional` change is a
+        # move: at save it applies only if the record on disk still equals
+        # `expected`, and is dropped otherwise.
+        record Change, file_key : String, digest : String?, conditional : Bool = false,
+          expected : String? = nil
+
         def initialize
           @trusted = {} of String => String
         end
@@ -210,13 +227,22 @@ module Burl
         # it first landed — otherwise `#trim!` would evict the file the
         # person uses every day in favour of one they trusted once.
         def trust!(file_key : String, digest : String) : Nil
-          @trusted.delete(file_key)
-          @trusted[file_key] = digest
-          trim!
+          apply(file_key, digest)
+          @changes << Change.new(file_key, digest)
         end
 
         def revoke!(file_key : String) : Nil
+          apply(file_key, nil)
+          @changes << Change.new(file_key, nil)
+        end
+
+        # One decision, to these records: a digest trusts, nil revokes.
+        private def apply(file_key : String, digest : String?) : Nil
           @trusted.delete(file_key)
+          if digest
+            @trusted[file_key] = digest
+            trim!
+          end
         end
 
         # ADR-0024 §3's authored path: a shader you saved in burl's own
@@ -242,7 +268,12 @@ module Burl
         def reauthor!(file_key : String, before : String?, after : String?) : Bool
           return false unless after
           return false unless trusted?(file_key, before)
-          trust!(file_key, after)
+          apply(file_key, after)
+          # A move, not a trust: if another burl revoked this file (or
+          # moved it elsewhere) after this one loaded, the save drops it.
+          # A plain trust here would bring the revoked record back with a
+          # new digest, which is TR2 itself (burl-shaderedit's catch).
+          @changes << Change.new(file_key, after, conditional: true, expected: before)
           true
         end
 
@@ -261,10 +292,145 @@ module Burl
         # with no idea why. The caller decides what to do with the
         # exception (see `App#trust_shaders!`, which reports it and keeps
         # the grant for the session).
+        #
+        # **Merged, not written whole (plan 186, TR2).** Several burls can
+        # hold this file at once, one per open notebook, each loaded at
+        # its own launch. Writing this process's snapshot would bring back
+        # a record that another burl revoked after this one loaded, and a
+        # revoke that another process can undo is not a revoke. So, under
+        # a lock file beside the store, the file is read again as it is on
+        # disk now, only this process's own decisions since load (in
+        # order) are applied to it, and the result is written. The merged
+        # records then become this process's view too, so it sees the
+        # other burls' decisions from here on.
+        #
+        # A save that raises keeps this process's decisions, and the next
+        # save applies them then. A trust or revoke applied late can
+        # override a later decision another process made about the same
+        # notebook. That is harmless only because one burl decides about a
+        # given notebook (one instance per realpath; burl-mcp never
+        # trusts). A second writer for one notebook would have to record
+        # when it decided (burl-support's break pass).
+        #
+        # **Replaced, not rewritten in place.** The result goes to a
+        # temporary file in the same directory, is fsynced, and is renamed
+        # over the store, so an interrupted save leaves the previous file
+        # whole. `File.write` truncated first, and a crash or full disk
+        # mid-write lost every record (it failed closed, as `.load` reads
+        # a corrupt file as "trust nothing", but everything had to be
+        # agreed to again). This is `Settings`'s lock and replace
+        # (`settings_lock.cr`, `Settings.replace`), written again here
+        # because those are `Settings`' own protected methods with its own
+        # spec seams.
         def save(path : String = ShaderTrust.default_path) : Nil
           dir = File.dirname(path)
           Dir.mkdir_p(dir) unless Dir.exists?(dir)
-          File.write(path, to_json)
+          Store.locked(path) do
+            merged = Store.load(path)
+            @changes.each { |change| merged.apply_change(change) }
+            Store.replace(path, merged.to_json)
+            @trusted = merged.trusted
+            @changes.clear
+          end
+        end
+
+        protected def apply_change(change : Change) : Nil
+          return if change.conditional && @trusted[change.file_key]? != change.expected
+          apply(change.file_key, change.digest)
+        end
+
+        # How long a save waits for another burl's save to finish.
+        LOCK_WAIT = 500.milliseconds
+
+        # Runs the block holding an exclusive lock on `.<name>.lock` beside
+        # the store's real file (through any symlink, `Settings.resolve`).
+        # A lock file that cannot be opened, or a filesystem that refuses
+        # `flock` (NFS without a lock daemon, ENOLCK), saves without it
+        # and says so on stderr, as `Settings.locked` does: the merge then
+        # narrows the window to one read and one rename but no longer
+        # closes it. A lock held past `.lock_wait` raises, and the caller
+        # reports it.
+        protected def self.locked(path : String, &) : Nil
+          target = Settings.resolve(path)
+          lock_path = File.join(File.dirname(target), ".#{File.basename(target)}.lock")
+          lock = begin
+            File.open(lock_path, "a")
+          rescue error : File::Error
+            if File::Info.writable?(File.dirname(lock_path))
+              STDERR.puts "burl: could not open #{lock_path} (#{error.os_error || error.message}), saving shader trust without it"
+            end
+            return yield
+          end
+          begin
+            deadline = Time.instant + lock_wait
+            loop do
+              lock.flock_exclusive(blocking: false)
+              break
+            rescue error : IO::Error
+              errno = error.os_error
+              unless errno.in?(Errno::EAGAIN, Errno::EWOULDBLOCK)
+                STDERR.puts "burl: flock refused on #{lock_path} (#{errno || error.message}), saving shader trust without it"
+                break
+              end
+              if Time.instant > deadline
+                raise IO::TimeoutError.new("another burl held #{lock_path} for #{lock_wait.total_milliseconds.to_i} ms")
+              end
+              sleep 2.milliseconds
+            end
+            yield
+          ensure
+            lock.close
+          end
+        end
+
+        protected def self.lock_wait : Time::Span
+          LOCK_WAIT
+        end
+
+        # Writes `text` to a temporary file beside the store's real file,
+        # fsyncs it, and renames it over that file. It mirrors
+        # `Settings.replace` (burl-support's break pass found three things
+        # a first copy lost):
+        #
+        # - **Through symlinks.** The target is `Settings.resolve(path)`,
+        #   so a trust file a dotfiles manager linked stays a link, and
+        #   the managed copy is still the one burl reads.
+        # - **The file's mode.** An existing file's permissions are put on
+        #   the temporary, so a trust file set to 0600 stays 0600.
+        # - **A directory that refuses a temporary**, with the file itself
+        #   writable, falls back to writing in place.
+        #
+        # A temporary left by a write that raised is deleted. One left by
+        # a kill between the write and the rename stays, and the store
+        # itself is untouched either way.
+        protected def self.replace(path : String, text : String) : Nil
+          target = Settings.resolve(path)
+          mode = nil
+          if existing = File.info?(target).try(&.permissions)
+            raise File::AccessDeniedError.new("#{target} is not writable", file: target) unless File::Info.writable?(target)
+            mode = existing
+          end
+          temp = File.join(File.dirname(target),
+            ".#{File.basename(target)}.#{Process.pid}.#{Random::Secure.hex(4)}.tmp")
+          begin
+            File.open(temp, "w") do |file|
+              File.chmod(temp, mode) if mode
+              file.print(text)
+              file.fsync
+            end
+            before_rename(temp)
+            File.rename(temp, target)
+          rescue ex : File::AccessDeniedError
+            raise ex if existing.nil? || File.exists?(temp)
+            File.open(target, "w", &.print(text))
+          ensure
+            File.delete?(temp)
+          end
+        end
+
+        # Does nothing. A spec reopens it to stop a save between the
+        # temporary and the rename.
+        protected def self.before_rename(temp : String) : Nil
         end
       end
     end
