@@ -122,7 +122,6 @@ module PlantUML::State
     private def self.cell_width(s : String, m : Render::TextMeasure, line : Int32) : Float64
       raise Render::Refused.new("an empty key or value in json data", line) if s.empty?
       raise Render::Refused.new("a line break in json data", line) if s.includes?('\n') || s.includes?('\r')
-      check_empty_style(s, line)
       pieces = Render::Creole.pieces(s, NAME_SIZE, "state diagram's text", line, unicode: true, escape: BODY_ESCAPE)
       pieces.sum { |p| Render::Creole.width(m, p) } + 2 * JSON_CELL_X
     end

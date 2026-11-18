@@ -73,26 +73,10 @@ module PlantUML::State
       Header.new(w, m.ascent(NAME_SIZE) + m.descent(NAME_SIZE), [] of BodyLine, 0.0, 0.0)
     end
 
-    # An empty `<i></i>` or `<b></b>`, refused by name in what S13 draws (a
-    # title, a json key or value). The jar reads it as the tag open to the
-    # end of the line, with `</i>` drawn as text, as it reads `<u></u>`
-    # (`CommandCreoleStyle.createLegacyEol`). The shared creole reader drops
-    # the pair, so it would draw plain (burl-support's re-pass on
-    # 8f5762ef, F2: k5 and k10 DIFF). The reader's own fix is on the
-    # plan's backlog, since every diagram kind shares it.
-    EMPTY_STYLE = /<([ib])><\/\1>/i
-
-    def self.check_empty_style(s : String, line : Int32) : Nil
-      if m = EMPTY_STYLE.match(s)
-        raise Render::Refused.new("an empty <#{m[1]}></#{m[1]}>, which 1.2026.10 reads as open to the line's end", line)
-      end
-    end
-
     # A title's creole pieces at 14, all bold for a frame's. A title is
     # measured by its pieces, not its source: `**x**` is one bold x (probes
     # c3 and c4, 2026-11-17: a tab measured from the source was 30 wide).
     private def self.title_pieces(s : String, line : Int32, bold : Bool = false) : Array(Render::Creole::Piece)
-      check_empty_style(s, line)
       ps = Render::Creole.pieces(s, NAME_SIZE, "state diagram's text", line, unicode: true, escape: BODY_ESCAPE)
       bold ? ps.map(&.copy_with(bold: true)) : ps
     end
