@@ -97,6 +97,11 @@ module PlantUML::State
     # seed, which names its gradients.
     getter styles : Hash(String, Style)
     getter seed : Int64?
+    # S13: the last `mainframe` line's text and line, the groups written
+    # `frame X { … }`, and each `json X { … }` entity's data.
+    property mainframe : {String, Int32}? = nil
+    property frames = Set(String).new
+    property json = {} of String => JsonValue
 
     # The link that ties a note to its state, by the note's alias.
     def note_link?(l : Description::Link) : Bool
@@ -169,6 +174,11 @@ module PlantUML::State
       line.gsub(Render::Creole::MONOSPACED, "\\1")
     end
 
+    # S13: see `Graph#mainframe`, `#frames` and `#json`.
+    @mainframe : {String, Int32}? = nil
+    @frames = Set(String).new
+    @json = {} of String => JsonValue
+
     def initialize(source : String, raw : String = source)
       super(source)
       @declared = [] of Entity
@@ -214,7 +224,11 @@ module PlantUML::State
         links << Description::Link.new(from, to, "", o.line_number, dashes, nil, true, false, false, [NOTE_TAG])
       end
       on_links = @link_notes.to_h { |i, body| {@links[i], body} }
-      Graph.new(d, ents, links, @fields, @hide_empty, @composites, ids, @notes, on_links, @regions, @separators, @styles, State.seed(@seed_lines, @raw))
+      g = Graph.new(d, ents, links, @fields, @hide_empty, @composites, ids, @notes, on_links, @regions, @separators, @styles, State.seed(@seed_lines, @raw))
+      g.mainframe = @mainframe
+      g.frames = @frames
+      g.json = @json
+      g
     end
 
     # The first pass numbers what it declares, in order; the second numbers
@@ -367,7 +381,7 @@ module PlantUML::State
       @open.pop if (r = @open.last?) && region?(r)
       if name = @open.last?
         e = @declared.find! { |x| x.alias == name }
-        gap(e.line_number, "", "a composite state #{name} that is never closed")
+        gap(e.line_number, "", "#{@frames.includes?(name) ? "a frame" : "a composite state"} #{name} that is never closed")
       end
       # A warning is drawn as a banner above the diagram (`Banner`), which
       # only the sequence renderer draws; 1.2026.10 draws it on a state
@@ -391,6 +405,13 @@ module PlantUML::State
         gap(number, raw, "!pragma layout #{$1}, a layout engine other than dot,")
       when text.starts_with?('!')
         preprocessor(number, raw, text)
+      when m = MAINFRAME.match(text)
+        # The last one is drawn (`setMainFrame`).
+        @mainframe = {m[1], number}
+      when FRAME_LINE.matches?(text)
+        frame(text, raw, number)
+      when JSON_LINE.matches?(text)
+        return json(text, raw, number, lines, index)
       when (o = OPEN.match(text)) && (m = DECLARE.match(o[1])) && m["field"]?.nil?
         open(m, raw, number)
       when text == "}" || text =~ /\Aend#{WS}+state\z/i
@@ -489,33 +510,6 @@ module PlantUML::State
       # A `}` in a region closes the region and its composite (`endGroup`).
       @open.pop if (r = @open.last?) && region?(r)
       @open.pop? || gap(number, raw, "a } with no composite state open")
-    end
-
-    private def region?(name : String) : Bool
-      @regions.values.any?(&.includes?(name))
-    end
-
-    # `--` or `||` in a composite (S8; w09, w10): what was written in the
-    # composite so far is its first part, and each separator opens a new
-    # region, closing the open one (`StateDiagram.concurrentState`, read at
-    # 149874a: a `CONC` group per separator). Refused by name, unmeasured:
-    # a separator outside a composite, `--` and `||` in one composite, and
-    # a composite with nothing before its first separator.
-    private def region(sep : Char, raw, number)
-      @open.pop if (r = @open.last?) && region?(r)
-      c = @open.last? || return gap(number, raw, "a concurrent region (#{sep}#{sep}) outside a composite state")
-      if (was = @separators[c]?) && was != sep
-        return gap(number, raw, "concurrent regions written with both -- and ||")
-      end
-      unless @regions.has_key?(c) || @declared.any?(&.parent.==(c)) || @link_parents.includes?(c)
-        return gap(number, raw, "a concurrent region with nothing before the first separator")
-      end
-      @separators[c] = sep
-      name = "|CONC#{@conc += 1}"
-      (@regions[c] ||= [] of String) << name
-      @declared << Entity.new(name, "", Kind::State, number, c)
-      @composites << name
-      @open << name
     end
 
     # Declares the state `m` names and returns its name, or nil when it is

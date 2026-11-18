@@ -1,0 +1,6 @@
+@startuml
+json AVeryLongJsonEntityName {
+"k":"v"
+}
+state S
+@enduml

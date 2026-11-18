@@ -1,0 +1,13 @@
+@startuml
+[*] --> S
+json Config {
+  "name": "burl",
+  "count": 1e3,
+  "ratio": -0.50,
+  "on": true,
+  "off": false,
+  "none": null,
+  "nested": {"a": "x", "bb": ["p", {"q": "r"}]},
+  "name": "again"
+}
+@enduml

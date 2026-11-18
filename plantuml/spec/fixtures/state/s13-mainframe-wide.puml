@@ -1,0 +1,8 @@
+@startuml
+mainframe : m
+state VeryLongStateNameHere
+[*] --> VeryLongStateNameHere
+VeryLongStateNameHere --> b : go
+b --> c
+b --> d
+@enduml

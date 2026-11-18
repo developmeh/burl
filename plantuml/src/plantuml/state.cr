@@ -1,10 +1,13 @@
 require "./description"
 require "./state/parser"
+require "./state/json"
+require "./state/frames"
 require "./state/draw"
 require "./state/edges"
 require "./state/pseudo"
 require "./state/notes"
 require "./state/regions"
+require "./state/tree"
 require "./state/ports"
 require "./state/colours"
 

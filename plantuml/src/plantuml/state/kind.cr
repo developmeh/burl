@@ -30,6 +30,9 @@ module PlantUML::State
     OutputPin
     ExpansionInput
     ExpansionOutput
+    # A `json X { … }` entity (S13): its data drawn as a table
+    # (`EntityImageJson`).
+    Json
 
     def port? : Bool
       entry_point? || exit_point? || input_pin? || output_pin? || expansion_input? || expansion_output?

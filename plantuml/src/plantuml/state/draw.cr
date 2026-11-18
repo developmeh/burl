@@ -53,8 +53,9 @@ module PlantUML::State
     # A state's image: its size, its name's width, its description lines,
     # and whether it is drawn as `EntityImageStateEmptyDescription` (no
     # body under `hide empty description`).
+    # `json` is a json entity's data (S13).
     record Image, w : Float64, h : Float64, name_w : Float64, body : Array(BodyLine) = [] of BodyLine, empty : Bool = false,
-      composite : Bool = false
+      composite : Bool = false, json : JsonValue? = nil
 
     # What the creole reader refuses in a state's text: the shared check
     # (`DiagramChecks::CREOLE`) less a lone `"` and a lone `_`. A `""` pair
@@ -80,6 +81,7 @@ module PlantUML::State
       in .entry_point?, .exit_point?, .input_pin?, .output_pin?, .expansion_input?, .expansion_output?
         port_image(e, m)
       in .note? then raise Render::Refused.new("a note with no lines", e.line_number)
+      in .json? then raise Render::Refused.new("a json entity with no data", e.line_number)
       in .state?
         tw = m.width(e.label, NAME_SIZE)
         th = m.ascent(NAME_SIZE) + m.descent(NAME_SIZE)
@@ -150,8 +152,16 @@ module PlantUML::State
       # (S11), so the defaults above are the whole style.
       top = laid_out(g, m, dot)
       items = [] of Render::DL::Prim
-      gradients = with_gradients(g.seed) { top.draw(items, 0.0, 0.0) }
-      Render::DL::Document.new((top.w + DOC_MARGIN + 1).to_i, (top.h + DOC_MARGIN + 1).to_i, items, kind: "STATE", gradients: gradients)
+      w, h = top.w, top.h
+      gradients = with_gradients(g.seed) do
+        if mf = g.mainframe
+          w, h = mainframe(items, top, mf, m)
+        else
+          top.draw(items, 0.0, 0.0)
+        end
+        nil
+      end
+      Render::DL::Document.new((w + DOC_MARGIN + 1).to_i, (h + DOC_MARGIN + 1).to_i, items, kind: "STATE", gradients: gradients)
     end
 
     # Every dot run's `.dot` text, in the order 1.2026.8 runs them: each
@@ -166,11 +176,18 @@ module PlantUML::State
     # is its extent plus 15 once its least corner is at `SHIFT`
     # (`SvekResult.calculateDimension`), and `draw` writes it moved by the
     # offset it is given.
+    #
+    # `raw` is the run's extent where dot put it, before that move, and
+    # `shift` is the move: a mainframe draws the page's run unmoved (S13).
     class Laid
       getter w : Float64
       getter h : Float64
+      getter raw : {Float64, Float64, Float64, Float64}
+      getter shift : Point
 
-      def initialize(@w, @h, @draw : Proc(Array(Render::DL::Prim), Float64, Float64, Nil))
+      def initialize(@w, @h, @draw : Proc(Array(Render::DL::Prim), Float64, Float64, Nil),
+                     raw : {Float64, Float64, Float64, Float64}? = nil, @shift = {0.0, 0.0})
+        @raw = raw || {SHIFT, SHIFT, w + SHIFT - 15, h + SHIFT - 15}
       end
 
       def draw(items : Array(Render::DL::Prim), ox : Float64, oy : Float64) : Nil
@@ -178,71 +195,12 @@ module PlantUML::State
       end
     end
 
-    # Where every composite goes (S3, S4). 1.2026.8 lays out each composite
-    # that no transition crosses (`Entity.isAutarkic`, read at 149874a: a
-    # transition with exactly one end inside it) in its own dot run, deepest
-    # first, and hands it to its parent's run as one rounded node
-    # (`CucaDiagramSimplifierState`). Any other composite is a dot cluster
-    # in the run its nearest such ancestor, or the page, makes.
-    class Tree
-      getter parent = {} of String => String?
-      getter clusters = Set(String).new
-      getter runs = [] of String
-
-      def initialize(g : Graph)
-        g.entities.each { |e| @parent[e.alias] = e.parent }
-        filled = g.composites.select { |c| g.entities.any?(&.parent.==(c)) }
-        filled.each do |c|
-          crossed = g.links.any? { |l| inside?(l.from, c) != inside?(l.to, c) }
-          # A composite with ports is always a cluster (S9; scxml state4:
-          # Somp, which nothing crosses, is one in its parent's run).
-          ported = g.entities.any? { |e| e.parent == c && e.kind.port? }
-          crossed || ported ? (@clusters << c) : (@runs << c)
-        end
-        order = g.entities.map(&.alias)
-        @runs.sort_by! { |c| {-depth(c), order.index(c) || 0} }
-      end
-
-      # Whether `x` is inside composite `c`: a child of it, or of a
-      # composite inside it.
-      def inside?(x : String, c : String) : Bool
-        p = @parent[x]?
-        while p
-          return true if p == c
-          p = @parent[p]?
-        end
-        false
-      end
-
-      def depth(c : String) : Int32
-        n, p = 0, @parent[c]?
-        while p
-          n += 1
-          p = @parent[p]?
-        end
-        n
-      end
-
-      # The run `x` is laid out in: its nearest enclosing composite that has
-      # a run of its own, or nil for the page. A cluster is not a run.
-      def run_of(x : String) : String?
-        p = @parent[x]?
-        while p && @clusters.includes?(p)
-          p = @parent[p]?
-        end
-        p
-      end
-
-      # The cluster `x` sits in within its run, or nil.
-      def cluster_of(x : String) : String?
-        (p = @parent[x]?) && @clusters.includes?(p) ? p : nil
-      end
-    end
-
     private def self.laid_out(g : Graph, m : Render::TextMeasure, dot : String, texts : Array(String)? = nil) : Laid
       raise Render::Refused.new("a state diagram with no state") if g.entities.empty?
       tree = Tree.new(g)
       check_regions(g, tree)
+      check_frames(g)
+      check_json(g)
       tree.runs.each do |c|
         raise Render::Refused.new("a description on a composite state laid out in its own run") if g.fields[c]?
       end
@@ -323,11 +281,13 @@ module PlantUML::State
           composite_image(e, laid, m)
         elsif e.kind.note?
           note_image(e, g.notes[e.alias], m)
+        elsif e.kind.json?
+          json_image(e, g.json[e.alias], m)
         else
           image(e, m, g.fields[e.alias]?, g.hide_empty?)
         end
       end
-      headers = groups.map { |c| header(c, g.fields[c.alias]?, m) }
+      headers = groups.map { |c| g.frames.includes?(c.alias) ? frame_header(c, m) : header(c, g.fields[c.alias]?, m) }
       labels = links.map { |l| label(l, m, g.link_notes[l]?) }
       nodes = ents.map_with_index do |e, i|
         cluster = tree.cluster_of(e.alias).try { |c| ids[c] }
@@ -390,6 +350,7 @@ module PlantUML::State
         measured.each_with_index do |(x0, y0, x1, y1), k|
           bs << {x0, y0, x1, y1} if g.styles[pl.groups[k].alias]?.try(&.back)
           bs << {x0 - 1, y0 - 1, x1 - 1, y1 - 1}
+          next frame_boxes(bs, pl.headers[k], x0, y0, x1 - x0, m) if g.frames.includes?(pl.groups[k].alias)
           name_line = y0 + pl.headers[k].name_h + MARGIN
           bs << {x0, name_line, x1, name_line}
         end
@@ -410,6 +371,7 @@ module PlantUML::State
         move = ->(p : Point) { {p[0] + dx + ox, p[1] + dy + oy} }
         drawn.each_with_index do |(x0, y0, x1, y1), k|
           title = ported?(pl, k) ? {0.0, y0 + MARGIN} : titles[k]
+          next draw_frame(items, pl.groups[k], pl.headers[k], move.call({x0, y0}), x1 - x0, y1 - y0, m) if g.frames.includes?(pl.groups[k].alias)
           draw_cluster(items, pl.groups[k], pl.headers[k], move.call({x0, y0}), x1 - x0, y1 - y0, move.call(title), m, g.styles[pl.groups[k].alias]?)
         end
         draw_ents(items, pl, at.map { |p| move.call(p) }, pointers, draw_ups, inner, m, g.styles)
@@ -418,7 +380,8 @@ module PlantUML::State
         end
         nil
       end
-      Laid.new(boxes.max_of(&.[2]) + dx - SHIFT + 15, boxes.max_of(&.[3]) + dy - SHIFT + 15, draw)
+      raw = {boxes.min_of(&.[0]), boxes.min_of(&.[1]), boxes.max_of(&.[2]), boxes.max_of(&.[3])}
+      Laid.new(raw[2] + dx - SHIFT + 15, raw[3] + dy - SHIFT + 15, draw, raw, {dx, dy})
     end
 
     # A run's entities at their drawn corners: a port by its frame (S9), a
@@ -430,6 +393,8 @@ module PlantUML::State
           draw_port(items, e, pl.images[i], at[i], ups[e.alias], m)
         elsif e.kind.note?
           draw_note(items, pl.images[i], at[i], pointers[e.alias]?, m)
+        elsif e.kind.json?
+          draw_json(items, e, pl.images[i], at[i], m)
         else
           draw_entity(items, e, pl.images[i], at[i], m, inner[e.alias]?, styles[e.alias]?)
         end
@@ -483,8 +448,8 @@ module PlantUML::State
         items << Render::DL::Ellipse.new(x + r, y + r, END_INNER, END_INNER, Render::DL::Paint.new(fill: DOT, stroke: dot))
       in .choice?, .fork_join?, .history?, .deep_history?, .sdl?
         draw_pseudo(items, e, img, x, y, m)
-      in .note?, .entry_point?, .exit_point?, .input_pin?, .output_pin?, .expansion_input?, .expansion_output?
-        nil # drawn by `run`: a note with its pointer, a port by its frame
+      in .note?, .entry_point?, .exit_point?, .input_pin?, .output_pin?, .expansion_input?, .expansion_output?, .json?
+        nil # drawn by `run`: a note with its pointer, a port by its frame, json with its data
       in .state?
         # Its colours (S10; w33): the background, the border on the box and
         # the name's line, and the name's ink; the description keeps the
@@ -552,7 +517,10 @@ module PlantUML::State
         when .state?        then {x - 1, y - 1, x + img.w - 1, y + img.h - 1}
         when .start?, .end? then {x, y, x + img.w - 1, y + img.h - 1}
         when .note?         then note_box(img, at[i], pointers[e.alias]?)
-        else                     pseudo_box(e, img, x, y, m)
+          # json's rules run to x + w and its middle line to y + h, 1 past
+          # its rect each way (w36's page).
+        when .json? then (boxes << {x, y, x + img.w, y + img.h}; {x - 1, y - 1, x + img.w - 1, y + img.h - 1})
+        else             pseudo_box(e, img, x, y, m)
         end
         # The line under a state's name counts by its ends, the far one at
         # x + w, 1 past the rect's (log_basic, state_01, c0878: each page 1

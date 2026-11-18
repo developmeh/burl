@@ -19,12 +19,16 @@ module PlantUML::Description
     # `Circle` (a state diagram's start and end), as `SvekNode` writes a
     # state diagram's (plan 1355; captured off 1.2026.8's stdin to dot).
     # `Diamond` is a state diagram's `<<choice>>` (S6; w14's capture), read
-    # back by its polygon, as a rect is.
+    # back by its polygon, as a rect is. `Table` is a plaintext node of one
+    # cell on a background in its color, read back by that background: a
+    # state diagram's `json` entity (S13; w36's capture,
+    # `ShapeType.RECTANGLE_HTML_FOR_PORTS`).
     enum Shape
       Rect
       Rounded
       Circle
       Diamond
+      Table
     end
 
     # Where a node sits in its cluster: a state diagram's entry and exit
@@ -144,11 +148,22 @@ module PlantUML::Description
         port_table(io, n, pad)
         return
       end
+      # Its width as Java prints the double, its height truncated, two
+      # spaces before FIXEDSIZE, and a blank line after it, as w36's
+      # capture writes them (`SvekNode.appendLabelHtmlSpecialForLink` ends
+      # its line, then `appendShape` ends another).
+      if n.shape.table?
+        io << "sh" << n.id.to_s.rjust(4, '0') << " [shape=plaintext,label=<<TABLE BGCOLOR=\"" << colour(n.id)
+        io << "\" BORDER=\"0\" CELLBORDER=\"0\" CELLSPACING=\"0\" CELLPADDING=\"0\"><TR><TD  FIXEDSIZE=\"TRUE\" WIDTH=\""
+        io << n.w << "\" HEIGHT=\"" << n.h.to_i << "\"></TD></TR></TABLE>>];\n\n"
+        return
+      end
       shape = case n.shape
               in .rect?    then "shape=rect"
               in .rounded? then "shape=rect,style=rounded"
               in .circle?  then "shape=circle"
               in .diamond? then "shape=diamond"
+              in .table?   then raise "unreachable: a table node is written above"
               end
       io << "sh" << n.id.to_s.rjust(4, '0') << " [" << shape << ",label=\"\",width=" << inches(n.w) << ",height=" << inches(n.h)
       io << ",color=\"" << colour(n.id) << "\"];\n"
@@ -281,6 +296,9 @@ module PlantUML::Description
         pl.nodes[n.id] = case n.shape
                          in .rect?, .diamond?
                            tag = svg[/<polygon fill="none" stroke="#{colour(n.id)}" points="[^"]*"/i]? || raise Render::Refused.new(missing)
+                           min_corner(points(tag[POINTS, 1]))
+                         in .table?
+                           tag = svg[/<polygon fill="#{colour(n.id)}" stroke="[^"]*" points="[^"]*"/i]? || raise Render::Refused.new(missing)
                            min_corner(points(tag[POINTS, 1]))
                          in .rounded?
                            # dot draws a rounded box as one path, its

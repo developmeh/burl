@@ -1,0 +1,10 @@
+@startuml
+mainframe **Bold** title
+frame "**F**" as F {
+  state a
+}
+json J {
+  "**k**": "**v**"
+}
+a --> b
+@enduml

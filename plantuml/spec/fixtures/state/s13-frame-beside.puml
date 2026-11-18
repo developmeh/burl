@@ -1,0 +1,8 @@
+@startuml
+frame "Long Frame Title" as F {
+state a
+state c
+a --> c
+}
+state b
+@enduml
