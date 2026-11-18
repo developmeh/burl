@@ -1,0 +1,5 @@
+# TASKCARET: a todo.txt note. The caret lands on its first open line.
+mode Tree
+task_counts 2 open - 1 done
+read_caret before (A) Open thing +burl
+read_focus yes

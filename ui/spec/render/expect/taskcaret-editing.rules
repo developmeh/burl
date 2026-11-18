@@ -1,0 +1,6 @@
+# TASKCARET: the same click while the note is being edited. The press is
+# answered in the editor, so the editor stays and its caret moves to the
+# first open task, drawn (`body.caret` is recorded only where painted).
+mode EditBody
+body_caret before - [ ] First open
+region_count body.caret 1

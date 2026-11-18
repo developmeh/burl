@@ -128,7 +128,14 @@ module Burl
       # left"), and dropping a zero half would make "all done" and
       # "nothing done yet" two shapes of row instead of one.
       def self.context_counts(open : Int32, done : Int32) : String
-        "#{open} open#{SEPARATOR}#{done} done"
+        "#{context_open(open)}#{SEPARATOR}#{done} done"
+      end
+
+      # The row's first half, `N open`, alone: the click target that goes
+      # to the first open task (TASKCARET), measured from this same string
+      # so the target is exactly the words drawn.
+      def self.context_open(open : Int32) : String
+        "#{open} open"
       end
 
       # The label on #296's filter button, under that count row.
