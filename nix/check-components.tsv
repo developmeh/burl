@@ -96,6 +96,7 @@ plantuml-corpus	plantuml
 plantuml-doc-examples	plantuml
 plantuml-features	plantuml
 plantuml-judge	plantuml
+plantuml-heavyslot-pool	plantuml
 plantuml-judge-controls	plantuml
 plantuml-judge-selftest	plantuml
 plantuml-oracle	plantuml
