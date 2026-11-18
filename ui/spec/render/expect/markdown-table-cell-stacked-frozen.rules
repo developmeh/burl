@@ -1,0 +1,8 @@
+# Review 1463 A with #213 (burl-support, 2026-11-18): the cell being
+# edited holds a word long enough to push the table below its own
+# minimum, yet the header keeps the one line its frozen widths were laid
+# out with -- `LinkWhy^v^v` -- so no row moved under the caret.
+# `markdown-table-cell-stacked-after` is the control: the same word,
+# committed, does stack the header.
+format markdown
+body_drawn 2 rows   -   ^ or v beside a name sorts by itfilter:[ + row ]\nLinkWhy^v^v\nshortxxxthe serve host\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxx\nplaina short cell

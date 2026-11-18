@@ -809,6 +809,14 @@ module Burl
             # is the last of the three, not the first.
             minimum.map { |w| {(w.to_i64 * avail // {total_minimum, 1}.max).to_i, TABLE_MIN_COL_PX}.max }
           end
+        # In that last case a column can be narrower than its name and its
+        # `^ v` side by side, and the name was drawn under them. So the
+        # pair goes on a line of its own under the header, and the name
+        # wraps and aligns across the whole column (Paul, 2026-11-18,
+        # review 1463: "on a line under the name, so the header is two
+        # lines tall in a narrow pane only"). Every other table keeps
+        # its one-line header.
+        stacked = pass.room > 0 && total_natural > avail && total_minimum > avail
 
         # #213: the focused table's columns stop moving for the duration
         # of the edit.
@@ -830,12 +838,15 @@ module Burl
           if frozen && frozen.size == columns &&
              @table_cell_widths_pane == body_text_width && @table_cell_widths_size == size
             widths = frozen
+            stacked = @table_cell_stacked
           else
             @table_cell_widths = widths
             @table_cell_widths_pane = body_text_width
             @table_cell_widths_size = size
+            @table_cell_stacked = stacked
           end
         end
+        header_room = stacked ? 0 : pass.room
 
         col_x = Array.new(columns, 0)
         pen = 0
@@ -887,7 +898,7 @@ module Burl
               ranges.map { |(a, b)| [StyledSpan.new(caret_text[a...b], Palette.text, size)] }
             else
               spans = row_cells[k]?
-              spans ? wrap_rows(spans, {widths[k] - (r.zero? ? pass.room : 0), 1}.max) : [] of Array(StyledSpan)
+              spans ? wrap_rows(spans, {widths[k] - (r.zero? ? header_room : 0), 1}.max) : [] of Array(StyledSpan)
             end
           end
           height = {wrapped.max_of(&.size), 1}.max
@@ -941,7 +952,7 @@ module Burl
               # centre-aligned name never lands under them.
               align = alignments[k]? || Markdown::Alignment::None
               used = cell_row.sum { |span| span_width(span) }
-              spare = {widths[k] - (r.zero? ? pass.room : 0) - used, 0}.max
+              spare = {widths[k] - (r.zero? ? header_room : 0) - used, 0}.max
               dx = case align
                    when .right?  then spare
                    when .center? then spare // 2
@@ -1001,20 +1012,12 @@ module Burl
             # handle (TABLE-DRAG), before the hit targets so a click on one
             # sorts or grabs and a click anywhere else in the cell still
             # edits it (Paul, 2026-10-31).
-            spans.concat(table_row_extras(pass, table_index, base_ordinal, r, header, source_cells[r], col_x, widths, size, lines.size, Markdown.table_row_line(row))) if j.zero?
-            hits = [] of StyledSpan
-            columns.times do |k|
-              next if k >= source_cells[r]
-              ordinal = base_ordinal + r * columns + k
-              # Past the cap a cell is drawn, wraps and measures exactly
-              # as it did, and simply carries no name -- so nothing is
-              # ever looked up and missed. See `MAX_TABLE_CELLS`.
-              next if ordinal >= MAX_TABLE_CELLS
-              hits << StyledSpan.new("", TABLE_CELL_HIT, size,
-                x: col_x[k] - TABLE_GUTTER_PX // 2,
-                box: SpanBox.new(dy: 0, w: widths[k] + TABLE_GUTTER_PX, h: ROW_HEIGHT),
-                action: App.table_cell_action(ordinal))
+            # A stacked header (above) draws its controls on their own
+            # line, after its last.
+            if j.zero? && !(header && stacked)
+              spans.concat(table_row_extras(pass, table_index, base_ordinal, r, header, source_cells[r], col_x, widths, size, lines.size, Markdown.table_row_line(row)))
             end
+            hits = table_cell_hits(base_ordinal + r * columns, columns, source_cells[r], col_x, widths, size)
             spans.concat(hits)
             # **#262: an image in a cell reserves the rows under it, and
             # it does so with #87's mechanism rather than a new one.**
@@ -1049,7 +1052,8 @@ module Burl
             # Under #87 it was `j == height - 1` and there was nothing
             # after that line; a rule left there now would be drawn
             # across the middle of a header thumbnail.
-            last_of_row = j == height - 1
+            # A stacked header's rule goes under its controls line instead.
+            last_of_row = j == height - 1 && !stacked
             spans << header_rule if header && last_of_row && reserved.zero?
             # Where the focused cell ended up on the grid, recorded at
             # the moment it is laid out so `#reveal_table_cell!` can
@@ -1065,6 +1069,17 @@ module Burl
               under << header_rule if header && last_of_row && e == reserved - 1
               lines << StyledLine.new(under, indent)
             end
+          end
+          # The stacked header's `^ v` line: every column's pair at its
+          # right edge, under the names, with the column rules, the
+          # header cells' targets and the rule.
+          if header && stacked
+            under = [] of StyledSpan
+            under.concat(column_rules)
+            under.concat(table_row_extras(pass, table_index, base_ordinal, r, true, source_cells[r], col_x, widths, size, lines.size, nil))
+            under.concat(table_cell_hits(base_ordinal + r * columns, columns, source_cells[r], col_x, widths, size))
+            under << header_rule
+            lines << StyledLine.new(under, indent)
           end
         end
         # Frame T2: while a filter is on, the line under the table says how

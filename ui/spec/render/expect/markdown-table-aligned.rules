@@ -16,3 +16,8 @@ row 2 title Examples
 format markdown
 body_text | Left | Centre | Right |\n| :--- | :---: | ---: |\n| a | b | c |\n| longer left | middle | 3.50 |\n
 body_links none
+# Review 1463 A (Paul, 2026-11-18), the frame this scenario was drawn
+# for: in this 144px body the table is narrower than its own minimum, so
+# its names are one laid-out line and every column's `^` and `v` the next,
+# and no pair is drawn over a name.
+body_drawn 2 rows\nfilter:[ + row ]\nLeftCentreRight\n^v^v^v\nabc\nlongermiddle3.50\nleft

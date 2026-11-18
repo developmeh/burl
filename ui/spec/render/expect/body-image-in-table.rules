@@ -26,5 +26,8 @@ body_images test-card.png:drawn
 body_image_size test-card.png 88 176
 # Two more than before plan 1009: the line over the table is two rows in
 # this pane.
-body_lines 11
+# Review 1463 A (Paul, 2026-11-18): this table is narrower than its own
+# minimum at this window, so its `^ v` pairs are drawn on a line of their
+# own under the names.
+body_lines 12
 attachments test-card.png (3.1 KB)

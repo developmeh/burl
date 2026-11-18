@@ -264,7 +264,7 @@ quit-keeps-guidance	expand-all,down,toggle-guidance-box,click:486:70,type:Kept o
 # (#213): the cell's text reaches the body and the cell's focus is
 # dropped. Escape would have abandoned it; quitting does not (plan 285,
 # lane-guidemenu).
-quit-keeps-table-cell	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape,click:426:84,type: ripe,keep-open-edits
+quit-keeps-table-cell	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape,click:426:106,type: ripe,keep-open-edits
 # A merge in progress is NOT written. It is a decision, not an edit, and
 # stays queued exactly as it was: the merge editor still open, one
 # conflict still waiting.
@@ -1455,7 +1455,7 @@ markdown-table-wikilink	expand-all,down,down,edit-body,clipboard:| Note | Why |\
 # at the end of the cell's source. The rest of the table is still
 # rendered, which is the decision the ticket asked to have made -- only
 # the focused cell swaps to source.
-markdown-table-cell-focused	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape,click:426:84
+markdown-table-cell-focused	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape,click:426:106
 
 # ...and typing into it. Two claims in one frame, and the second is the
 # one worth the golden: the columns have **not** moved. `#append_table`
@@ -1464,14 +1464,14 @@ markdown-table-cell-focused	expand-all,down,down,edit-body,clipboard:| Column | 
 # frame above, and the text under the caret would slide sideways per
 # keystroke. Compare it against `markdown-table-cell-focused`: the two
 # column rules are at the same x.
-markdown-table-cell-typed	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape,click:426:84,type: ripe
+markdown-table-cell-typed	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape,click:426:106,type: ripe
 
 # Enter. The band and the caret are gone, the cell is rendered again,
 # and `body_text` in the expectations is the actual assertion -- the
 # note's markdown, with one field of one line rewritten and the
 # delimiter row untouched. A golden cannot say that; it can only say the
 # pane went back to looking like a table.
-markdown-table-cell-committed	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape,click:426:84,type: ripe,table-cell-commit
+markdown-table-cell-committed	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape,click:426:106,type: ripe,table-cell-commit
 
 # Escape, then a click into a different cell. One frame rather than two
 # because a frame of "the table, unchanged" would be the
@@ -1479,7 +1479,7 @@ markdown-table-cell-committed	expand-all,down,down,edit-body,clipboard:| Column 
 # `todotxt-view`'s own comment argues against. What this shows is the
 # caret in `second` while row 1 still reads `first` -- the abandoned
 # edit left nothing behind, which `body_text` then says outright.
-markdown-table-cell-abandoned	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape,click:426:84,type: ripe,table-cell-cancel,click:426:106
+markdown-table-cell-abandoned	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape,click:426:106,type: ripe,table-cell-cancel,click:426:128
 
 # Tab, on the wikilink fixture, and this is the frame that says what
 # "the caret edits the source" means. Two `table-cell-next` steps from
@@ -1504,7 +1504,16 @@ markdown-table-cell-tabbed	expand-all,down,down,edit-body,clipboard:| Note | Why
 # (note 258 frame T1). At 1280x800, the frames' own geometry; the click
 # lands in the cell right of its second row, off the link text (a click
 # ON the link follows it, #17).
-markdown-table-cell-url-wrapped	expand-all,down,down,edit-body,clipboard:| Link | Why |\n| --- | --- |\n| https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760 | the serve host |\n| plain | a short cell |\n,paste,escape,click:616:84	4	1280x800
+markdown-table-cell-url-wrapped	expand-all,down,down,edit-body,clipboard:| Link | Why |\n| --- | --- |\n| https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760 | the serve host |\n| plain | a short cell |\n,paste,escape,click:616:106	4	1280x800
+# Review 1463 A and #213 (burl-support, 2026-11-18): a word typed into a
+# cell can push a table below its own minimum, which stacks its header.
+# While the cell is being edited the header keeps the shape its widths
+# were frozen with, so no row moves under the caret.
+markdown-table-cell-stacked-frozen	expand-all,down,down,edit-body,clipboard:| Link | Why |\n| --- | --- |\n| short | the serve host |\n| plain | a short cell |\n,paste,escape,table-cell:2,type:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	4	1280x800
+# The same word, then committed: the edit ends, the table is laid out
+# afresh, and its header stacks, which shows the word does reach the
+# third width branch.
+markdown-table-cell-stacked-after	expand-all,down,down,edit-body,clipboard:| Link | Why |\n| --- | --- |\n| short | the serve host |\n| plain | a short cell |\n,paste,escape,table-cell:2,type:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx,table-cell-commit	4	1280x800
 
 # Plan 1009, TABLE-VIEW: frames T1c, T2c, T3 and T1d (note 1010 and its
 # children), over the frames' own table at the frames' own 1280x800. The

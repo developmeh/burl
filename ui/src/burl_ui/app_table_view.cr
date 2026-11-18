@@ -472,6 +472,26 @@ module Burl
         StyledLine.new([StyledSpan.new(TableView.hidden_text(hidden), Palette.muted, small, x: 0)], indent)
       end
 
+      # #213's hit targets for one table row's grid line: one per source
+      # cell, tiling the column with no overlap, *first* being the row's
+      # first cell ordinal. Past `MAX_TABLE_CELLS` a cell is drawn, wraps
+      # and measures exactly as it did, and simply carries no name -- so
+      # nothing is ever looked up and missed.
+      private def table_cell_hits(first : Int32, columns : Int32, have : Int32, col_x : Array(Int32),
+                                  widths : Array(Int32), size : Int32) : Array(StyledSpan)
+        hits = [] of StyledSpan
+        columns.times do |k|
+          next if k >= have
+          ordinal = first + k
+          next if ordinal >= MAX_TABLE_CELLS
+          hits << StyledSpan.new("", TABLE_CELL_HIT, size,
+            x: col_x[k] - TABLE_GUTTER_PX // 2,
+            box: SpanBox.new(dy: 0, w: widths[k] + TABLE_GUTTER_PX, h: ROW_HEIGHT),
+            action: App.table_cell_action(ordinal))
+        end
+        hits
+      end
+
       # The width a header cell keeps free at its right edge for `^` and
       # `v` (frame T1c), so a name never runs under them.
       private def table_sort_controls_w(size : Int32) : Int32

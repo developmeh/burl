@@ -1,0 +1,8 @@
+# The control for `markdown-table-cell-stacked-frozen`: the same word,
+# committed. With the edit over the table is laid out afresh, below its
+# own minimum, so its header names and its `^ v` are two lines
+# (`LinkWhy`, then `^v^v`). That is what shows the word does reach the
+# third width branch, so the frozen scenario's one-line header is the
+# freeze holding and not a table that never needed to stack.
+format markdown
+body_drawn 2 rows   -   ^ or v beside a name sorts by it\nfilter:[ + row ]\nLinkWhy\n^v^v\nshortxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxthe\nserve\nhost\nplaina\nshort\ncell

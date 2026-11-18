@@ -95,12 +95,6 @@ in
     options = "--delete-older-than 7d";
   };
 
-  # Builds run in nix-daemon's cgroup; a low weight lets sshd, kwike and a
-  # store ping through under load (plan 281 lever 4, in a VM of 4 CPUs
-  # under 16 busy loops: ssh 495->199 ms, store ping 767->347, a service
-  # 145->30 with Nice and IOWeight too, and the same with CPUWeight alone).
-  systemd.services.nix-daemon.serviceConfig.CPUWeight = 20;
-
   services.openssh.settings.PasswordAuthentication = false;
 
   # A session counts as busy for the idle auto-down, so a client that went
