@@ -155,7 +155,7 @@ module Burl
         if under.archived?
           raise Refused.new("note #{parent} (#{under.title.inspect}) is archived, so it is read-only; nothing was made")
         end
-        day = NoteFromTemplate.clock.call
+        day = run_day(args)
         title = Placeholders.fill(args.text("title"), Placeholders.values("", day), false)
         raise Refused.new("a new note needs a title; nothing was made") if title.strip.empty?
         values = Placeholders.values(title, day)
@@ -174,6 +174,31 @@ module Burl
           shown = Placeholders.fill(child.title, values, false)
           walk(notes, child, depth + 1, path + [shown], values, planned)
         end
+      end
+
+      # The day `{today}` names: the run's own date when a recipe run
+      # passes it, else the clock (plan 430, slice 6's dependency; agreed by
+      # burl-tables and burl-recipekind, approved by burl-coordinator). A
+      # run fixes its date once, so every step of one run fills one day,
+      # even across midnight, and a backfilled occurrence fills its
+      # scheduled day. `_run_today` is a hidden context argument: no slot
+      # can be named with a leading `_` (`Verbs.slots`), so it cannot
+      # collide with a value an author wrote. A malformed one is refused,
+      # never replaced by today.
+      private def run_day(args : Args) : Time
+        raw = args.raw["_run_today"]?
+        return NoteFromTemplate.clock.call unless raw
+        given = raw.as_s? || raw.to_json
+        day = begin
+          Time.parse(given, "%Y-%m-%d", Time::Location.local) if given.matches?(/\A\d{4}-\d{2}-\d{2}\z/)
+        rescue Time::Format::Error | ArgumentError
+          # A date that does not exist (2026-02-30) raises the second.
+          nil
+        end
+        unless day
+          raise Refused.new("_run_today must be a date written YYYY-MM-DD, not #{given.inspect}; nothing was made")
+        end
+        day
       end
 
       # Every child a person can select. A smart view under the template is

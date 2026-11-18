@@ -107,6 +107,9 @@ describe "the verb registry (plan 430, slice 0)" do
     Burl::Verbs.slots("Rename {id: note} to {title: text}").map(&.name).should eq(["id", "title"])
     {"Archive {id: note", "Archive {id}", "Archive {: note}", "Archive {id: colour}", "Archive id: note}"}
       .each { |bad| expect_raises(Burl::Verbs::BadPattern) { Burl::Verbs.slots(bad) } }
+    # A leading _ is burl's, for run context like _run_today (plan 430
+    # slice 6), so no slot may be named with one.
+    expect_raises(Burl::Verbs::BadPattern, "names starting with _ are burl's") { Burl::Verbs.slots("Log {_run_today: date}") }
   end
 
   it "gives every attachment slot a note slot beside it, since an attachment is named by its note" do
