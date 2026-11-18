@@ -117,6 +117,31 @@ module Burl
     # A spec holds every key `Fork.write!` sets to this list.
     COPY_LOCAL_KEYS = %w[fork_of guidance_from_home]
 
+    # How the import preview names each portable key (plan 285
+    # SETTINGSCOUNT, REVIEW 1542). A key with no label here -- a newer
+    # burl's, ADR-0057's `key:<mode>:<chord>` -- shows by its raw name,
+    # the cost Paul accepted with the named form.
+    PHRASE_LABELS = {
+      "font_size"       => "font size",
+      "wrap_at"         => "wrap width",
+      "tab_size"        => "tab size",
+      "theme"           => "theme",
+      "guidance_enable" => "guidance",
+      "changes_enable"  => "what changed",
+    }
+
+    # Keys whose value is "true" or "false", named "on" or "off".
+    PHRASE_SWITCHES = %w[guidance_enable changes_enable]
+
+    # One change as the preview names it: `font size 23`, `guidance off`,
+    # or `wrap width unpinned` when the drain removes the pin (`value` nil).
+    def self.phrase(key : String, value : String?) : String
+      label = PHRASE_LABELS[key]? || key
+      return "#{label} unpinned" unless value
+      return "#{label} #{value == "true" ? "on" : "off"}" if PHRASE_SWITCHES.includes?(key)
+      "#{label} #{value}"
+    end
+
     # The one `theme` value `#set!` refuses. Spelled here rather than
     # read from `ui/`'s `Settings::THEME_OPTIONS` because this shard
     # cannot see that one, on the same terms `settings.cr` spells

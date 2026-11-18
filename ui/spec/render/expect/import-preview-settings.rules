@@ -1,0 +1,10 @@
+# Plan 285 SETTINGSCOUNT (Paul, REVIEW 1542 Q1: named, with the value): a
+# copy whose only change is two pinned settings. The counts read 0, and the
+# line under them names both, so the panel no longer shows three zeros over
+# an Apply that changes the file. No attachment line: the copy carries none.
+mode MergePreview
+overlay panel.merge_preview 280 210 440 260
+conflicts_queued 0
+merge_preview scenario-2.burl 0 0 0
+merge_preview_settings 2 file settings: font size 18, wrap width window
+merge_preview_attachments

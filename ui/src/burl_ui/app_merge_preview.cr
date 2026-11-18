@@ -302,6 +302,13 @@ module Burl
           row += MERGE_PREVIEW_LINE_H
           draw_text(attachments, left, row, MENU_FONT_SIZE, Palette.text)
         end
+        # Plan 285 SETTINGSCOUNT: the settings it changes, named, on the
+        # next line, and left out at zero for the same reason.
+        settings = settings_line(report)
+        if settings
+          row += MERGE_PREVIEW_LINE_H
+          draw_text(settings, left, row, MENU_FONT_SIZE, Palette.text)
+        end
         row += MERGE_PREVIEW_LINE_H + MERGE_PREVIEW_LINE_H // 2
 
         # Notes then blocks, sharing one budget rather than a budget
@@ -315,7 +322,7 @@ module Burl
         # must not move down onto the buttons. A fork whose folder was not
         # found has a second line, and one row fewer again.
         budget = MERGE_PREVIEW_MAX_ROWS - (fork ? 1 : 0) - (fork.try(&.linked_unidentified) ? 1 : 0) -
-                 (attachments ? 1 : 0)
+                 (attachments ? 1 : 0) - (settings ? 1 : 0)
         shown = 0
         report.notes.each do |change|
           break if shown >= budget
@@ -363,6 +370,23 @@ module Burl
       # backend words it, so the CLI's preview prints the same line.
       def attachment_line(report : Burl::Import::Report) : String?
         report.attachment_line
+      end
+
+      # The file settings this drain changes at home, named with their
+      # values as far as the panel's width allows, then counted: `2 file
+      # settings: font size 23, wrap width unpinned`, or `5 file settings:
+      # font size 23, and 4 more` (plan 285 SETTINGSCOUNT; Paul, REVIEW
+      # 1542 Q1). nil when the drain changes none, so the panel draws what
+      # it always did. A fork's own settings are never among them (Q2:
+      # they never change at home, ADR-0040 §6).
+      def settings_line(report : Burl::Import::Report) : String?
+        return nil if report.settings.empty?
+        width = merge_preview_bounds[2] - 2 * MERGE_PREVIEW_PAD
+        report.settings.size.downto(1) do |shown|
+          line = report.settings_line(shown).not_nil!
+          return line if measure_text(line, MENU_FONT_SIZE) <= width
+        end
+        report.settings_line(0)
       end
 
       def merge_preview_title(report : Burl::Import::Report) : String

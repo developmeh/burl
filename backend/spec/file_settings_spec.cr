@@ -283,6 +283,24 @@ describe Burl::FileSettings do
 
   # §6 -- the drain, per key, between two real copies (plan 1501 slice
   # 3b). Each prediction was written before the first run.
+  # Plan 285 SETTINGSCOUNT: how the import preview names a change.
+  it "names each change for the import preview, a key it has no label for by its raw name" do
+    {
+      {"font_size", "23"}                => "font size 23",
+      {"wrap_at", nil}                   => "wrap width unpinned",
+      {"tab_size", "4"}                  => "tab size 4",
+      {"theme", "dark"}                  => "theme dark",
+      {"guidance_enable", "false"}       => "guidance off",
+      {"changes_enable", "true"}         => "what changed on",
+      {"key:tree:ctrl+l", "next-action"} => "key:tree:ctrl+l next-action",
+    }.each do |(key, value), want|
+      Burl::FileSettings.phrase(key, value).should eq(want)
+    end
+    # Every portable key a person sets has a label; the copy-local ones,
+    # which never reach the preview (ADR-0040 §6), need none.
+    (Burl::FileSettings::PORTABLE_KEYS - Burl::FileSettings::COPY_LOCAL_KEYS - Burl::FileSettings::PHRASE_LABELS.keys).should be_empty
+  end
+
   describe "the drain" do
     it "a drain carries a pin theirs added and mine never touched" do
       # Predicted: home gains font_size 23 with theirs' device, and the
@@ -378,6 +396,12 @@ describe Burl::FileSettings do
         ->(c : Burl::Database) { fs_pin(c, "font_size", "23", "dev-copy"); settings_for(c).unset!("wrap_at"); nil }) do |home, path|
         report = home.import_report(path)
         report.settings_count.should eq(2)
+        # Plan 285 SETTINGSCOUNT: named, with the value, nil for the unpin;
+        # the line names them all for the CLI, or counts past `shown`.
+        report.settings.should eq([{"font_size", "23"}, {"wrap_at", nil}])
+        report.settings_line.should eq("2 file settings: font size 23, wrap width unpinned")
+        report.settings_line(1).should eq("2 file settings: font size 23, and 1 more")
+        report.settings_line(0).should eq("2 file settings")
         report.empty?.should be_false
         fs_row(home, "wrap_at").should_not be_nil
         home.import_from!(path).settings_carried.should eq(report.settings_count)

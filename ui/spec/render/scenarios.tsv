@@ -7744,6 +7744,14 @@ markdown-board-drag-edge	expand-all,down,down,board-card-drag-hover:3:2:0,board-
 # drew three zeros over an Apply that carried nothing. `browse-down`
 # counts are `import-preview-open`'s, on the same two files.
 import-preview-attachment	save-as,browse-confirm,attach:%FIXTURE:attach-theirs/keep.txt%,open-database,browse-down,browse-down,browse-open,import-copy,browse-down,browse-open	4	1000x700
+# Plan 285 SETTINGSCOUNT (Paul, REVIEW 1542): the copy pins two settings in
+# its "This file" section and changes nothing else, so the counts read three
+# zeros and the line under them names both settings with their values. Before
+# this, the panel drew the zeros alone over an Apply that changed the file.
+import-preview-settings	save-as,browse-confirm,settings,pin-font-size,pin-wrap-at,escape,open-database,browse-down,browse-down,browse-open,import-copy,browse-down,browse-open	4	1000x700
+# The same pins beside a conflict (import-preview-open's edits on both sides):
+# the settings line sits under the counts and the list starts below it.
+import-preview-settings-mixed	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,settings,pin-font-size,pin-wrap-at,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open	4	1000x700
 # ADR-0055 ruling 1: both sides attach `keep.txt` to one note, with
 # different bytes, so the drain keeps home's and queues one attachment
 # row. The panel names the file, both sizes and short digests, and has no

@@ -394,7 +394,9 @@ module Burl
       fork : ForkSummary? = nil,
       attachment_count : Int32 = 0,
       attachment_bytes : Int64 = 0_i64,
-      settings_count : Int32 = 0 do
+      # ADR-0040 §6: each file setting the drain changes at home, with its
+      # new value, or nil where it unpins one (plan 285 SETTINGSCOUNT).
+      settings : Array({String, String?}) = [] of {String, String?} do
       # Nothing would queue. Deliberately not "nothing would change":
       # most drains change a great deal and ask nothing, which is the
       # answer somebody hovering over the menu item wants.
@@ -435,11 +437,29 @@ module Burl
         "#{Import.attachment_size(attachment_bytes)}"
       end
 
-      # ADR-0040 §6: `2 file settings`, or nil when the drain carries none.
-      # The CLI prints it; the window's preview does not draw it yet.
-      def settings_line : String?
-        return nil if settings_count.zero?
-        "#{settings_count} file setting#{settings_count == 1 ? "" : "s"}"
+      def settings_count : Int32
+        settings.size
+      end
+
+      # Each change as the preview names it: `font size 23`,
+      # `wrap width unpinned` (`FileSettings.phrase`).
+      def settings_phrases : Array(String)
+        settings.map { |(key, value)| FileSettings.phrase(key, value) }
+      end
+
+      # The line under the counts (Paul, REVIEW 1542 Q1: named, with the
+      # value), naming the first `shown` changes and counting the rest:
+      # `2 file settings: font size 23, wrap width unpinned`, or
+      # `5 file settings: font size 23, and 4 more`. nil when the drain
+      # changes none, so the panel draws what it always did. The CLI
+      # names them all; the window passes how many fit.
+      def settings_line(shown : Int32 = settings.size) : String?
+        return nil if settings.empty?
+        head = "#{settings.size} file setting#{settings.size == 1 ? "" : "s"}"
+        return head if shown < 1
+        named = settings_phrases.first(shown).join(", ")
+        rest = settings.size - {shown, settings.size}.min
+        rest > 0 ? "#{head}: #{named}, and #{rest} more" : "#{head}: #{named}"
       end
     end
 
@@ -1141,7 +1161,7 @@ module Burl
       after_notes = {} of String => NoteState
       attachment_count = 0
       attachment_bytes = 0_i64
-      settings_count = 0
+      settings = [] of {String, String?}
 
       import_id = UUID.random.hexstring
 
@@ -1202,7 +1222,7 @@ module Burl
         kept_whole = pass.kept_whole
         attachment_count = pass.attachment_count
         attachment_bytes = pass.attachment_bytes
-        settings_count = pass.settings_carried
+        settings = pass.settings_changes
       end
 
       # A linked note the fork deleted that stays at home (plan 412 F2b),
@@ -1251,7 +1271,7 @@ module Burl
         notes: notes, blocks: blocks, conflict_count: conflicts.size,
         base_name: chosen.try(&.name), base_kind: chosen.try(&.kind),
         base_created_at: chosen.try(&.created_at), fork: fork,
-        attachment_count: attachment_count, attachment_bytes: attachment_bytes, settings_count: settings_count)
+        attachment_count: attachment_count, attachment_bytes: attachment_bytes, settings: settings)
     ensure
       prepared.try { |p| discard_scratch(p.scratch) }
     end
@@ -2991,10 +3011,16 @@ module Burl
       # Linked notes theirs deleted that stay at home, because home has
       # notes under them the fork never carried (`#uncarried_children?`).
       getter kept_linked = [] of String
-      # ADR-0040 §6: the base root's pinned pairs, set by `.plan`, and how
-      # many keys `#merge_settings` carried.
+      # ADR-0040 §6: the base root's pinned pairs, set by `.plan`, and the
+      # keys `#merge_settings` changed at home with their new values (nil
+      # for an unpin).
       property settings_base = {} of String => String
-      getter settings_carried = 0
+      getter settings_changes = [] of {String, String?}
+
+      def settings_carried : Int32
+        settings_changes.size
+      end
+
       # Notes theirs deleted that stay, with everything under them, because
       # home changed something there (`#keep_folders_home_edited`), each
       # with the reason the preview gives.
@@ -3852,7 +3878,7 @@ module Burl
         mine = FileSettings.rows_on(@conn)
         merged = FileSettings.after_merge(@settings_base, mine, @source.settings,
           FileSettings.merge(@settings_base, mine, @source.settings))
-        @settings_carried = merged.carried.size
+        @settings_changes = merged.carried.map { |key| {key, merged.rows[key]?.try(&.value)} }
         FileSettings.write_all!(@conn, merged.rows) unless merged.carried.empty?
       end
 
