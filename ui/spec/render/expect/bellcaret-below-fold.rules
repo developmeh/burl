@@ -1,0 +1,13 @@
+# BELLCARET: the Getting started row clicked. The question opens where a
+# search result or an Updates row opens one (plan 369's Q6; ruling (B),
+# burl-coordinator 2026-11-18): the reading view, the heading tinted, and
+# the reading caret on the heading with the keys. `read_caret` is reported
+# only for a caret this frame painted, so the heading, 60 lines down, was
+# scrolled into view. The popup is closed by the click.
+mode Tree
+bell_popup false
+read_caret before ## Keep the 16 px gutter
+read_focus yes
+# `read_caret`'s text is as measured, not as written: on the first render
+# the manifest reported "## Keep the 16 px gutter" after the caret, short of
+# the whole line. Why it stops there was not traced.

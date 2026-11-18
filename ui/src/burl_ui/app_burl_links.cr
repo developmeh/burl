@@ -87,17 +87,27 @@ module Burl
         # link that was this window's to take, so a caller does not hand
         # it to another burl.
         return true unless guidance_editor_left?(arrival: true)
-        follow_to_line!(note_id, target.line? ? resolve_burl_line(target, note_id) : nil)
+        line = target.line? ? resolve_burl_line(target, note_id) : nil
+        follow_to_line!(note_id, line, line_gone: target.line? && line.nil?)
       end
+
+      # The footer's word for an address whose line is gone (`line_gone`
+      # below). Neutral, because a link and a bell row both say it.
+      LINE_GONE = "That line is no longer in this note."
 
       # Select `note_id` and, given a `line`, enter the editor with the
       # caret at that line's start. The jump a `burl://` link with a line
       # makes, and an embed card's header (plan 188, slice 3) makes the
       # same one rather than a second, so both push the same Alt+Left
-      # history through `#navigate_to!`. A nil `line` -- a note-level
-      # link, or a line that no longer resolves -- stops at the note in
-      # whatever mode the reader was in.
-      def follow_to_line!(note_id : Int64, line : Int32?) : Bool
+      # history through `#navigate_to!`. A nil `line`, a note-level link,
+      # stops at the note in whatever mode the reader was in.
+      #
+      # `line_gone` is an address that named a line the note no longer
+      # has. It stops at the note the same way, scrolled to the top, and
+      # the footer says so: landing silently reads like the line was found
+      # (BELLCARET; the coordinator ruled the notice for links as well as
+      # the bell, 2026-11-18).
+      def follow_to_line!(note_id : Int64, line : Int32?, line_gone : Bool = false) : Bool
         navigate_to!(note_id)
         # Unconditional, exactly as `#open_selected_task!` does it and
         # for its reason: `#navigate_to!` returns early when the pane is
@@ -107,6 +117,16 @@ module Burl
         # caret in an editor still holding the previous note's text.
         sync_body_to_selection!
         return false unless @tree.selected_row
+
+        if line_gone
+          # In the editor the draw follows the caret, so the caret goes to
+          # the top too or the next frame scrolls back to wherever it was
+          # (burl-support, on b60976a1).
+          @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(0, 0)) if editing_body?
+          @body_scroll.scroll_to(0)
+          say_status!(LINE_GONE)
+          return true
+        end
 
         # A note-level link stops here, in whatever mode the reader was
         # in. Entering the editor for `burl://note/<id>` would be an
@@ -127,14 +147,24 @@ module Burl
         # too), and a held file's edit would have been dropped at the
         # flush. A card's header made both one click. The coordinator
         # ruled the fix here, through the tree's own predicate.
-        return true if editor_refused?
-
-        @mode = Mode::EditBody
+        #
+        # It still gets a caret: the READING one, on the line and scrolled
+        # into view, by Ctrl+G `:n`'s jump (`#jump_to_line!`), which moves
+        # no text. Before BELLCARET this branch returned with no caret
+        # anywhere, so a link naming a line in an archived note landed on
+        # nothing (ruling (A), coordinator, 2026-11-18).
+        #
         # Clamped for `#open_selected_task!`'s reason: resolving the
         # line and moving the caret are two moments, and a note that
         # lost lines in between should land at the end rather than
         # raise.
         line = line.clamp(0, {@body_editor.line_count - 1, 0}.max)
+        if editor_refused?
+          jump_to_line!(line + 1)
+          return true
+        end
+
+        @mode = Mode::EditBody
         @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(line, 0))
         true
       end

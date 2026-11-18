@@ -419,6 +419,15 @@ module Burl
       # *"Stays until you move"*), so it is state rather than a timer:
       # `@asked_tint` names the line by id, and `#clear_asked_tint!` is
       # called from every action and every click.
+      #
+      # **Every question landing comes here**: a search result, an Updates
+      # row and a bell row (BELLCARET; burl-coordinator's ruling (B),
+      # 2026-11-18, after Paul's "when i click a question from the bell the
+      # caret should move to that quetion in thate note"). And it puts the
+      # READING caret on the heading, by Ctrl+G's `#jump_to_line!`, with the
+      # keys: before BELLCARET the heading was scrolled to and tinted but
+      # no caret stood on it. A read-only note gets the same caret, since
+      # the reading view moves no text.
       private def open_results_question!(target : Int32) : Nil
         # The strip closes too: Q6 draws the note alone, the search still
         # listed (dimmed) under SEARCHES for the next click.
@@ -427,6 +436,9 @@ module Burl
         return unless line_id = @body_editor.line_id(target)
         scroll_to_remarked_line!(line_id)
         @asked_tint = {@body_note_id, line_id}
+        # After the scroll, which leaves the heading one row below the top:
+        # `#jump_to_line!`'s own scroll then has nothing to do.
+        jump_to_line!(target + 1)
       end
 
       # The note and heading line a question result was opened at, while

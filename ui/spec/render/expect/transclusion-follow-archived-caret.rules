@@ -1,0 +1,10 @@
+# BELLCARET, ruling (A) condition 1: the card header followed into the
+# ARCHIVED 'Retired handoff'. It stays read-only (nav mode, its chip), and
+# the reading caret now stands on the quoted line, where before it had no
+# caret at all. transclusion-follow-archived still proves nothing typed
+# afterwards reaches the note.
+mode Tree
+footer_chip read-only
+body_text an archived line with [[Welcome]]
+read_caret before an archived line with
+read_focus yes
