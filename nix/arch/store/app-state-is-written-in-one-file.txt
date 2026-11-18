@@ -24,7 +24,6 @@
 @body_word_selected ui/src/burl_ui/app_body.cr multi-writer
 @browse_error ui/src/burl_ui/app.cr multi-writer
 @browse_error ui/src/burl_ui/app_file_menu.cr multi-writer
-@browse_error ui/src/burl_ui/app_merge_preview.cr multi-writer
 @browse_notice ui/src/burl_ui/app.cr multi-writer
 @browse_notice ui/src/burl_ui/app_file_menu.cr multi-writer
 @browse_notice ui/src/burl_ui/app_merge_preview.cr multi-writer
