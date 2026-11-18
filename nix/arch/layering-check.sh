@@ -160,7 +160,11 @@ arch_population "lines in the mcp tool sections" "$work/mcp-lines"
 # cursor `tools/note_read.cr`, which no other section uses; Paul approved
 # the count on 2026-10-31 (question prompt, relayed by burl-coordinator):
 # "Raise to 14: note_read.cr".
-layering_rule3_standing "$mcp_root/tools" "$work/mcp-lines" 14 || exit 2
+# 15 since plan 430 slice 0 added `tools/verbs.cr`, the verb registry's
+# adapter (each verb's tool, and burl_verb_search); Paul approved the
+# count on 2026-11-18 (question prompt, relayed by burl-coordinator):
+# "Raise to 15".
+layering_rule3_standing "$mcp_root/tools" "$work/mcp-lines" 15 || exit 2
 
 
 layering_rule3_violations "$work/mcp-lines" "$work/rule3" "$root"

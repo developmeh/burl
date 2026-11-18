@@ -1,4 +1,5 @@
 require "./app"
+require "./app_verbs"
 
 module Burl
   module UI
@@ -541,6 +542,8 @@ module Burl
       # `step` was one. Apart from `#run_script_step` for its cyclomatic
       # budget, on `#run_wheel_step?`'s precedent.
       private def run_hook_step?(step : String) : Bool
+        # Plan 430, slice 0: a verb with its arguments (`app_verbs.cr`).
+        return true if run_verb_step?(step)
         if step.starts_with?(HELD_UPGRADE_FAILS_STEP)
           arm_held_upgrade_fault!(step[HELD_UPGRADE_FAILS_STEP.size..])
           return true

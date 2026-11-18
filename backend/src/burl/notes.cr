@@ -956,6 +956,78 @@ module Burl
       title
     end
 
+    # What `#rename(id, title)` would write, written nowhere: the title as
+    # it would be stored, and the body every note it would rewrite would
+    # end up with, by id (plan 430, slice 0's preview).
+    #
+    # It walks `#rename`'s three binding passes in the order `#rename`
+    # runs them, over the bodies as each pass would leave them: bind every
+    # `[[old title]]` while the old title still resolves, bind what is
+    # left of them once it does not, then bind every waiting
+    # `[[new title]]`. The second and third resolve titles as they will be
+    # after the rename (`#resolve_title_stable_id_renamed`), which is the
+    # one thing a read before the write has to imagine. It refuses what
+    # `#rename` refuses, the same way: an empty title, an archived note.
+    def rename_preview(id : Int64, title : String) : {String, Hash(Int64, String)}
+      title = Notes.fold_title(title, refuse_empty: true)
+      ReadOnly.check!(@db, id, ReadOnly::Write::Rename) if guarded?
+      previous = @db.query_one?("SELECT title FROM notes WHERE id = :id", id, as: String)
+      bodies = {} of Int64 => String
+      if previous && previous != title
+        preview_bind(bodies, previous) { |target| resolve_title_stable_id(target) }
+        preview_bind(bodies, previous) { |target| resolve_title_stable_id_renamed(target, id, title) }
+      end
+      preview_bind(bodies, title) { |target| resolve_title_stable_id_renamed(target, id, title) }
+      {title, bodies}
+    end
+
+    # The bodies a new note titled `title`, with `stable_id`, would bind
+    # as it is created: `#archive_section!`'s `resync_referrers!` over
+    # every `[[title` link, written nowhere. The new note has the highest
+    # id, so a note already holding the title keeps every link it
+    # resolves, as `#resolve_title_row`'s lowest-id rule keeps it.
+    def create_preview(title : String, stable_id : String) : Hash(Int64, String)
+      key = LinkIdentity.resolution_key(title)
+      bodies = {} of Int64 => String
+      preview_bind(bodies, title) do |target|
+        resolve_title_stable_id(target) ||
+          (LinkIdentity.resolution_key(target) == key ? stable_id : nil)
+      end
+      bodies
+    end
+
+    # One binding pass of `#rename_preview`: every note that mentions
+    # `[[title`, bound as `#bind_link_ids!` would bind it, over the body a
+    # previous pass left in `bodies`. An archived referrer keeps its text,
+    # as it does in `#bind_link_ids!`.
+    private def preview_bind(bodies : Hash(Int64, String), title : String, & : String -> String?) : Nil
+      each_referrer(title) do |id, stored|
+        body = bodies[id]? || stored
+        bound, insertions = WikiLinks.bind(body) { |ref| yield ref.target }
+        next if insertions.empty? || skips_archived?(id)
+        bodies[id] = bound
+      end
+    end
+
+    # `#resolve_title_stable_id` as it would answer once note `renamed`
+    # is titled `new_title`: the same lowest-id rule over the same
+    # candidates, with that one note's title read as the new one.
+    private def resolve_title_stable_id_renamed(title : String, renamed : Int64, new_title : String) : String?
+      key = LinkIdentity.resolution_key(title)
+      candidates = [] of {Int64, String, String}
+      @db.query(<<-SQL, title, renamed) do |rs|
+        SELECT id, stable_id, title FROM notes
+        WHERE title = :title COLLATE NOCASE OR id = :renamed ORDER BY id
+        SQL
+        rs.each { candidates << {rs.read(Int64), rs.read(String), rs.read(String)} }
+      end
+      candidates.each do |(id, stable_id, candidate)|
+        candidate = new_title if id == renamed
+        return stable_id if LinkIdentity.resolution_key(candidate) == key
+      end
+      nil
+    end
+
     # Replaces a note's whole body.
     #
     # ## Why a whole-body setter still exists after ticket #40

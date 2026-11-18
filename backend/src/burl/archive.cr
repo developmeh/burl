@@ -210,8 +210,18 @@ module Burl
     # is and named in `unmarked`, because archiving the note matters more
     # than the word (burl-support's F-B); no input is known to do that.
     def self.close_questions!(notes : Notes, targets : Array(Note)) : Closed
+      lines, closed = stale_lines(notes, targets)
+      lines.each { |note_id, rows| notes.set_body_lines(note_id, rows) }
+      closed
+    end
+
+    # `.close_questions!`'s reading half: each note's lines as closing its
+    # questions would leave them, by note id, and what it would report.
+    # Writes nothing, so a preview can ask it too.
+    def self.stale_lines(notes : Notes, targets : Array(Note)) : {Hash(Int64, Array({String?, String})), Closed}
       marked = [] of Marked
       unmarked = [] of String
+      rewritten = {} of Int64 => Array({String?, String})
       targets.each do |note|
         next unless note.format == "markdown"
         blocks = notes.blocks.of(note.id)
@@ -229,10 +239,60 @@ module Burl
           lines[edit.line] = {line_id.as(String?), edit.after}
           marked << Marked.new(note.id, line_id, edit.before, edit.after)
         end
-        notes.set_body_lines(note.id, lines)
+        rewritten[note.id] = lines
       end
-      Closed.new(marked, unmarked)
+      {rewritten, Closed.new(marked, unmarked)}
     end
+
+    # What `.archive!(notes, id)` would do, done nowhere (plan 430, slice
+    # 0's preview): the section it moves the note under (nil when there is
+    # none yet and the archive would make one), every note it would flag,
+    # and the body of every note it would rewrite: the questions it would
+    # close as stale and, when it makes the section, the `[[Archive]]`
+    # links the new section binds (burl-support's F1). It refuses what
+    # `.archive!` refuses, with the same `Error`.
+    def self.plan(notes : Notes, id : Int64) : Plan
+      section = notes.resolve_stable_id(SECTION_STABLE_ID)
+      raise Error.new("the Archive section cannot be archived") if id == section
+      root = notes.find(id) || raise Error.new("no note #{id} to archive")
+      live = ([root] + notes.subtree(id, Int32::MAX)).reject(&.archived?)
+      lines, closed = stale_lines(notes, live)
+      bound = section ? {} of Int64 => String : notes.create_preview(SECTION_TITLE, SECTION_STABLE_ID)
+      unpredicted = closed.unmarked.map { |u| "a question it cannot mark stale: #{u}" }
+      bodies = bound.dup
+      lines.each do |note_id, rows|
+        bodies[note_id] = stale_over_bound(notes, note_id, rows, bound[note_id]?, unpredicted)
+      end
+      Plan.new(section, live.map(&.id), bodies, unpredicted)
+    end
+
+    # One note's body after both of `.archive!`'s rewrites: the section's
+    # binding runs first, then the stale marks, over what the binding
+    # left. A marked line the binding also changed (a question heading
+    # holding an `[[Archive]]` link) cannot be read off the two
+    # separately, so it is named in `unpredicted` and shown unmarked.
+    private def self.stale_over_bound(notes : Notes, note_id : Int64, rows : Array({String?, String}),
+                                      bound : String?, unpredicted : Array(String)) : String
+      stale = rows.map(&.[1])
+      return Blocks.join(stale) unless bound
+      before = notes.blocks.of(note_id).map(&.text)
+      out = bound.split('\n')
+      stale.each_with_index do |text, i|
+        next if text == before[i]?
+        if out[i]? == before[i]?
+          out[i] = text
+        else
+          unpredicted << "note #{note_id} line #{i}: a question heading the new section's binding also rewrites"
+        end
+      end
+      out.join('\n')
+    end
+
+    # `.plan`'s answer. `flagged` is in the order `.archive!` flags them,
+    # the note itself first. `unpredicted` says, in words, what the bodies
+    # leave out.
+    record Plan, section : Int64?, flagged : Array(Int64), bodies : Hash(Int64, String),
+      unpredicted : Array(String)
 
     # What `.close_questions!` did: the lines it marked, and each question
     # it could not mark, as "note N line L: why".

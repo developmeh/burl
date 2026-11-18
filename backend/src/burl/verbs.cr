@@ -1,0 +1,251 @@
+require "json"
+require "./notes"
+require "./archive"
+
+module Burl
+  # burl's primitives, one declaration each (plan 430, slice 0).
+  #
+  # A verb is a small class that includes `VerbForward`: `#verb_spec` says
+  # what it is called, what it takes and what it writes, `#call` does it,
+  # and `#preview` says what doing it would change without changing
+  # anything. The MCP tool, the in-app `verb:` script step and the search
+  # over verbs are all read off `REGISTRY` at the foot of this file, so a
+  # fork that adds a primitive writes one file under `verbs/` and adds one
+  # line to that list.
+  #
+  # `#call` is written by hand in each verb rather than generated, so the
+  # compiler checks it against the method it calls: a changed signature
+  # stops the build, and ameba lints the adapter like any other code.
+  # Plan 430's "Slice 0's shape" records why discovery by annotation and
+  # macro was tried and not adopted.
+  module Verbs
+    # What kind of value a parameter takes. The kinds are Paul's
+    # (2026-10-15): note, attachment, date and text. A kind decides how a
+    # value is read (`Args`) and what JSON type the MCP schema gives it.
+    enum Kind
+      Note
+      Attachment
+      Date
+      Text
+
+      def json_type : String
+        note? || attachment? ? "integer" : "string"
+      end
+    end
+
+    # One parameter. `description` is what the MCP schema shows beside
+    # it, and is the parameter's doc.
+    record Param, name : String, kind : Kind, description : String, required : Bool = true
+
+    # A verb's documentation, which every verb must carry (Paul,
+    # 2026-11-18: "It should be searchable with docs"). Each field is
+    # one or two sentences: what the verb does, what it writes, and what
+    # its preview lists. The parameters' meanings are their
+    # `Param#description`s.
+    record Doc, summary : String, writes : String, preview : String
+
+    # Where a verb comes from. Every verb today is built in; a verb note
+    # (slice 4) will be `Notebook`. The order is the search's: this
+    # notebook's verbs come before built-ins (Paul, 2026-11-18, review
+    # 1483 item 4: "This notebook's verbs first, then built-ins").
+    enum Source
+      Notebook
+      BuiltIn
+    end
+
+    # Everything about a verb except how it runs.
+    #
+    # `name` is the registry key (`note.retitle`). `pattern` is the phrase
+    # a recipe step writes, built-in verbs being phrases as user verbs are
+    # (Paul, 2026-11-18): words, and a typed slot `{param: kind}` for each
+    # parameter, as in `Rename {id: note} to {title: text}`. Its slots are
+    # exactly `params`, which `verbs_spec` checks through `.slots`.
+    #
+    # `tool`, `title` and `description` are the MCP tool's, kept as they
+    # were when the tool was written by hand, so the tool an agent sees is
+    # unchanged. `guards` names the note parameter an archived note
+    # refuses (`MCP::Tools#refuse_if_archived`), or is nil for a verb with
+    # its own answer to that, which `guards_reason` must then give.
+    record Spec,
+      name : String,
+      pattern : String,
+      tool : String,
+      title : String,
+      description : String,
+      params : Array(Param),
+      writes : Bool,
+      doc : Doc,
+      guards : String? = nil,
+      guards_reason : String? = nil,
+      source : Source = Source::BuiltIn
+
+    # A refusal a caller can act on: a missing argument, a note that does
+    # not exist, a note already archived. The MCP turns it into a tool
+    # failure with this message; the app shows it in the footer.
+    class Refused < Exception
+    end
+
+    # One change a preview predicts: `field` of note `note_id` goes from
+    # `before` to `after`. Fields are `title`, `body`, `parent` and
+    # `archived`.
+    record Change, note_id : Int64, field : String, before : String?, after : String?
+
+    # What running a verb would change. `unpredicted` names, in words,
+    # what the run also changes that the preview cannot say in advance,
+    # so a preview never reads as complete when it is not.
+    record Preview, changes : Array(Change), unpredicted : Array(String)
+
+    # A verb's arguments, read by kind.
+    #
+    # The messages are the MCP's own (`MCP::Tools#arg_i64`, `#arg_s`,
+    # `#fetch`), so a tool moved onto the registry refuses exactly as it
+    # did before.
+    struct Args
+      getter raw : JSON::Any
+
+      def initialize(@raw : JSON::Any)
+      end
+
+      # A note parameter: its id, after checking the note exists.
+      def note(notes : Notes, key : String) : Int64
+        id = int(key)
+        notes.find(id) || raise Refused.new("No note with id #{id}")
+        id
+      end
+
+      def text(key : String) : String
+        value = @raw[key]?
+        raise Refused.new("Missing required argument: #{key}") if value.nil? || value.raw.nil?
+        value.as_s? || raise Refused.new("#{key} must be a string")
+      end
+
+      private def int(key : String) : Int64
+        value = @raw[key]?
+        raise Refused.new("Missing required argument: #{key}") if value.nil? || value.raw.nil?
+        value.as_i64? || raise Refused.new("#{key} must be an integer")
+      end
+    end
+
+    # The interface every verb implements.
+    #
+    # `#call` returns the id of the note it acted on, which is what each
+    # caller reports back: the MCP answers with that note, and the app
+    # selects it.
+    module VerbForward
+      abstract def verb_spec : Spec
+      abstract def call(notes : Notes, args : Args) : Int64
+      abstract def preview(notes : Notes, args : Args) : Preview
+    end
+
+    # One search result: the verb, and why it matched.
+    record Match, verb : VerbForward, rank : Int32
+
+    # How a search reads its query.
+    #
+    # `Prefix` is what a completer asks while a step is being typed: the
+    # name or the pattern starts with the query. `Loose` forgives: the
+    # query's letters appear in the name or the pattern in order (so "rtit"
+    # finds `note.retitle`), or every word of it is in the verb's doc.
+    enum SearchMode
+      Prefix
+      Loose
+    end
+
+    # The verb named `name`, or nil.
+    def self.find(name : String) : VerbForward?
+      REGISTRY.find { |verb| verb.verb_spec.name == name }
+    end
+
+    # The verb whose MCP tool is `tool`, or nil.
+    def self.by_tool(tool : String) : VerbForward?
+      REGISTRY.find { |verb| verb.verb_spec.tool == tool }
+    end
+
+    # The one search over verbs. The MCP's `burl_verb_search` calls it,
+    # and so will the editor's completer (slice 2).
+    #
+    # Matching ignores case, and a verb is matched by its name and by its
+    # pattern, whichever matches better. Results are in a stable order: by
+    # rank (a name or pattern that starts with the query, then one that
+    # contains it, then one that holds its letters in order, then a match
+    # in the doc), then by name. Before either, by `Source`: this
+    # notebook's verbs, then built-ins. An empty query matches every verb at the first rank, so it
+    # lists them all by name.
+    def self.matching(query : String, mode : SearchMode = SearchMode::Loose) : Array(Match)
+      q = query.strip.downcase
+      REGISTRY.compact_map { |verb| rank(verb, q, mode).try { |r| Match.new(verb, r) } }
+        .sort_by! { |match| {match.verb.verb_spec.source.value, match.rank, match.verb.verb_spec.name} }
+    end
+
+    private def self.rank(verb : VerbForward, q : String, mode : SearchMode) : Int32?
+      keys = {verb.verb_spec.name.downcase, verb.verb_spec.pattern.downcase}
+      return 0 if keys.any?(&.starts_with?(q))
+      return nil if mode.prefix?
+      return 1 if keys.any?(&.includes?(q))
+      return 2 if keys.any? { |key| in_order?(q, key) }
+      words = q.split
+      text = doc_text(verb.verb_spec).downcase
+      return 3 if !words.empty? && words.all? { |word| text.includes?(word) }
+      nil
+    end
+
+    # Whether `q`'s characters appear in `name` in order, gaps allowed.
+    private def self.in_order?(q : String, name : String) : Bool
+      at = 0
+      q.each_char do |char|
+        found = name.index(char, at) || return false
+        at = found + 1
+      end
+      true
+    end
+
+    # One typed slot of a pattern: `{title: text}`.
+    record Slot, name : String, kind : Kind
+
+    # A pattern that does not read: a `{` with no `}`, a slot with no
+    # `name: kind`, or a kind that is not one of `Kind`'s.
+    class BadPattern < Exception
+    end
+
+    SLOT = /\{([^{}]*)\}/
+
+    # The typed slots of `pattern`, in order. Raises `BadPattern` on a
+    # pattern that does not read, so a verb with one cannot pass
+    # `verbs_spec`. There is no step parser here: matching a written step
+    # against a pattern is slice 2's.
+    def self.slots(pattern : String) : Array(Slot)
+      if pattern.gsub(SLOT, "").matches?(/[{}]/)
+        raise BadPattern.new("#{pattern.inspect}: an unmatched brace")
+      end
+      pattern.scan(SLOT).map do |match|
+        name, colon, kind = match[1].partition(':')
+        raise BadPattern.new("#{pattern.inspect}: #{match[0]} is not {name: kind}") if colon.empty?
+        name = name.strip
+        raise BadPattern.new("#{pattern.inspect}: #{match[0]} has no name") if name.empty?
+        Slot.new(name, Kind.parse?(kind.strip) ||
+                       raise BadPattern.new("#{pattern.inspect}: #{kind.strip.inspect} is not a kind"))
+      end
+    end
+
+    # Every word a verb's doc search looks in.
+    def self.doc_text(spec : Spec) : String
+      [spec.name, spec.pattern, spec.title, spec.doc.summary, spec.doc.writes, spec.doc.preview,
+       spec.params.map { |param| "#{param.name} #{param.kind.to_s.downcase} #{param.description}" }].flatten.join(' ')
+    end
+  end
+end
+
+require "./verbs/note_retitle"
+require "./verbs/note_archive"
+
+module Burl
+  module Verbs
+    # Every verb, in one plain list. A verb class not named here is not a
+    # verb: nothing offers it. `verbs_spec` fails on an MCP tool or a
+    # `verb:` step that names something missing from this list.
+    REGISTRY = [
+      NoteRetitle.new,
+      NoteArchive.new,
+    ] of VerbForward
+  end
+end

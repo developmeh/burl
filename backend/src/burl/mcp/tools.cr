@@ -15,6 +15,7 @@ require "../write_conflicts"
 require "../search"
 require "../search_vocabulary"
 require "../smart_view"
+require "../verbs"
 require "./announcer"
 
 # The nine sections (#518; `questions.cr` is plan 308's). **This is
@@ -48,6 +49,7 @@ require "./tools/questions"
 require "./tools/tables"
 require "./tools/boards"
 require "./tools/annotations"
+require "./tools/verbs"
 require "./tools/shared"
 
 module Burl
@@ -306,10 +308,10 @@ module Burl
       # means is "the *served* database changed", and that tool never
       # touches it. The file it makes saves itself, inside
       # `Database.create`.
-      MUTATING = {
+      HAND_MUTATING = {
         "burl_note_create", "burl_note_set_body", "burl_note_set_line", "burl_note_append",
         "burl_note_insert_lines", "burl_note_replace_lines",
-        "burl_note_rename", "burl_note_move", "burl_note_set_format",
+        "burl_note_move", "burl_note_set_format",
         "burl_note_delete", "burl_note_restore",
         "burl_attachment_add", "burl_attachment_delete",
         # #525. Writing guidance is a write like any other and owes the
@@ -369,10 +371,6 @@ module Burl
         # Plan 1009, BOARD-MCP: a card move rewrites one line, through
         # `#edit_lines` as the table writes do, so it owes the same save.
         "burl_board_move",
-        # The archive transition (#538): a `#move` and a column, plus
-        # the history squash -- every part of it a write to the served
-        # database, so it owes the same save.
-        "burl_note_archive",
         # Plan 185 slice 5: an agent's remark is a row in `annotations`
         # and a rehash of its note, so it owes the same save.
         "burl_annotation_add",
@@ -381,6 +379,13 @@ module Burl
         # restore is the next act on the same counter.
         "burl_annotation_remove", "burl_annotation_restore",
       }
+
+      # The tools that write: `HAND_MUTATING` above, plus every verb in the
+      # registry that writes (plan 430, slice 0). `burl_note_rename` and
+      # `burl_note_archive` are verbs now, so they are here by their
+      # `Verbs::Spec#writes` and not by name.
+      MUTATING = HAND_MUTATING.to_a +
+                 Burl::Verbs::REGISTRY.select(&.verb_spec.writes).map(&.verb_spec.tool)
 
       # A refused write, said in a way the model can act on (ticket
       # #315).
@@ -494,6 +499,16 @@ module Burl
       # `notes`, and an archived note is no more or less decorated than
       # it was.
       private def archived_target(name : String, args : JSON::Any) : Int64?
+        # A verb names its guarded parameter in its spec, or says why it
+        # has none (`Verbs::Spec#guards_reason`; `verbs_spec` refuses a
+        # writing verb with neither). note.archive is the one with a
+        # reason: archiving is the transition itself, and it answers an
+        # already-archived note with a message about that rather than
+        # with the read-only refusal below, which would be true and
+        # unhelpful.
+        if verb = Burl::Verbs.by_tool(name)
+          return verb.verb_spec.guards.try { |key| arg_i64?(args, key) }
+        end
         case name
         when "burl_note_create"
           arg_i64?(args, "parent_id")
@@ -512,7 +527,7 @@ module Burl
           arg_i64?(args, "id")
         when "burl_note_set_body", "burl_note_set_line", "burl_note_append",
              "burl_note_insert_lines", "burl_note_replace_lines",
-             "burl_note_rename", "burl_note_set_format", "burl_note_delete",
+             "burl_note_set_format", "burl_note_delete",
              "burl_annotation_add"
           arg_i64?(args, "id")
         when "burl_attachment_add", "burl_attachment_delete",
@@ -529,14 +544,6 @@ module Burl
                               "ON n.stable_id = a.note_stable_id WHERE a.stable_id = :sid",
               sid, as: Int64)
           end
-        when "burl_note_archive"
-          # **The one write an archived note's rule does not apply to**,
-          # and the exception is stated here rather than by omission.
-          # Archiving is the transition itself; asking whether the
-          # target is already archived is the handler's question, and it
-          # answers it with a message about *that* rather than with the
-          # read-only refusal below, which would be true and unhelpful.
-          nil
         when "burl_shader_set", "burl_shader_delete", "burl_view_create",
              "burl_binding_set", "burl_binding_delete"
           nil
@@ -597,7 +604,8 @@ module Burl
         # changed something, and the message promises it did not.
         refuse_if_archived(name, arguments)
 
-        text = dispatch_read(name, arguments) || dispatch_write(name, arguments) ||
+        text = dispatch_verb(name, arguments) || dispatch_read(name, arguments) ||
+               dispatch_write(name, arguments) ||
                dispatch_annotations(name, arguments)
         raise UnknownTool.new("Unknown tool: #{name}") if text.nil?
 
@@ -713,6 +721,8 @@ module Burl
           # Plan 1009, BOARD-MCP: a note's kanban boards, read as columns
           # of cards.
         when "burl_board_read" then board_read(arguments)
+          # Plan 430, slice 0: the verb registry, searched.
+        when "burl_verb_search" then verb_search(arguments)
         end
       end
 
@@ -731,7 +741,6 @@ module Burl
         when "burl_note_set_line"      then note_set_line(arguments)
         when "burl_note_insert_lines"  then note_insert_lines(arguments)
         when "burl_note_replace_lines" then note_replace_lines(arguments)
-        when "burl_note_rename"        then note_rename(arguments)
         when "burl_note_move"          then note_move(arguments)
         when "burl_note_set_format"    then note_set_format(arguments)
         when "burl_note_delete"        then note_delete(arguments)
@@ -749,7 +758,6 @@ module Burl
         when "burl_shader_delete"      then shader_delete(arguments)
         when "burl_binding_set"        then binding_set(arguments)
         when "burl_binding_delete"     then binding_delete(arguments)
-        when "burl_note_archive"       then note_archive(arguments)
         else                                dispatch_grammar_write(name, arguments)
         end
       end
@@ -1450,19 +1458,6 @@ module Burl
                "id":{"type":"integer","description":"Note id"},
                "text":{"type":"string","description":"Text to add at the end of the body"}},
              "required":["id","text"]}
-            JSON
-        ),
-        Definition.new(
-          name: "burl_note_rename",
-          title: "Rename a note",
-          description: "Change a note's title. [[Wiki links]] elsewhere are re-resolved " \
-                       "in both directions, but no other note's text is rewritten.",
-          input_schema: <<-JSON
-            {"type":"object",
-             "properties":{
-               "id":{"type":"integer","description":"Note id"},
-               "title":{"type":"string","description":"The new title"}},
-             "required":["id","title"]}
             JSON
         ),
         Definition.new(
@@ -2189,27 +2184,6 @@ module Burl
             JSON
         ),
         Definition.new(
-          name: "burl_note_archive",
-          title: "Archive a note",
-          description: "Archive a note AND EVERY NOTE UNDER IT: the note moves into the root " \
-                       "Archive section with its descendants still under it, all of them " \
-                       "become READ-ONLY to every other tool here, and each one's collapsed " \
-                       "version history is dropped except for versions another file still " \
-                       "needs. IT IS ONE-WAY FROM HERE. There is no tool that un-archives -- a " \
-                       "person moves the note back out of the Archive section in burl " \
-                       "itself, and what they get back is the note and everything under it, " \
-                       "editable, with the collapsed history GONE and not restored. Archiving is for a note " \
-                       "somebody has finished with; ask before archiving anything you " \
-                       "were not asked to archive. The note stays searchable, and " \
-                       "burl_note_read still reads it.",
-          input_schema: <<-JSON
-            {"type":"object",
-             "properties":{
-               "id":{"type":"integer","description":"The note to archive"}},
-             "required":["id"]}
-            JSON
-        ),
-        Definition.new(
           name: "burl_shader_set",
           title: "Write a shader icon",
           description: "Store a GLSL fragment shader under this name, replacing the " \
@@ -2518,7 +2492,63 @@ module Burl
              "required":["note_id","card","column"]}
             JSON
         ),
-      ]
+        # Plan 430, slice 0: the search over the verb registry, which an
+        # editor's completer will also call (`Verbs.matching`).
+        Definition.new(
+          name: "burl_verb_search",
+          title: "Search burl's verbs",
+          description: "Search burl's verbs: the primitives a recipe step will call, each the " \
+                       "same operation as one of these tools. mode \"prefix\" matches a name or " \
+                       "pattern that starts with query, which is what to ask while a step is " \
+                       "being typed; \"loose\" (the default) also matches a name or pattern that " \
+                       "contains query or holds its letters in order, and a verb whose doc holds " \
+                       "every word of it. Case is ignored. An empty query lists every verb. " \
+                       "Results come in a stable order: this notebook's verbs before built-in " \
+                       "ones; within each, names or patterns starting with query, then " \
+                       "containing it, then holding its letters, then doc matches; each group by " \
+                       "name. Each result carries the verb's name, its pattern (the phrase a " \
+                       "recipe step writes, with a typed slot {param: kind} per parameter), its " \
+                       "source (notebook or built-in), the tool that runs it, whether it writes, " \
+                       "each parameter with its kind (note, attachment, date or text) and " \
+                       "meaning, and its doc: what it does, what it writes and what its preview " \
+                       "lists.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "query":{"type":"string","description":"Text to match; omit or leave empty to list every verb"},
+               "mode":{"type":"string","enum":["prefix","loose"],"description":"prefix: names starting with query; loose (default): also substring, letters in order, and doc words"}},
+             "required":[]}
+            JSON
+        ),
+      ] + VERB_DEFINITIONS
+
+      # One tool per verb in the registry (plan 430, slice 0), built from
+      # its spec: the same name, title, description and schema the tool
+      # had when it was written by hand, which `verbs_spec` asserts byte
+      # for byte. A kind gives the JSON type (`Verbs::Kind#json_type`).
+      VERB_DEFINITIONS = Burl::Verbs::REGISTRY.map do |verb|
+        spec = verb.verb_spec
+        schema = JSON.build do |json|
+          json.object do
+            json.field "type", "object"
+            json.field "properties" do
+              json.object do
+                spec.params.each do |param|
+                  json.field param.name do
+                    json.object do
+                      json.field "type", param.kind.json_type
+                      json.field "description", param.description
+                    end
+                  end
+                end
+              end
+            end
+            json.field "required", spec.params.select(&.required).map(&.name)
+          end
+        end
+        Definition.new(name: spec.tool, title: spec.title, description: spec.description,
+          input_schema: schema)
+      end
     end
   end
 end

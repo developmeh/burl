@@ -1,0 +1,66 @@
+# The verb tools (plan 430, slice 0): every verb in `Burl::Verbs::REGISTRY`
+# runs as the MCP tool its spec names, and `burl_verb_search` searches the
+# registry.
+#
+# A verb's tool answers as the hand-written tools for those two notes did:
+# the note it acted on, without its body. A verb's `Refused` becomes a
+# `ToolFailure` with the same message, so an agent sees the refusals it
+# saw before the verb moved onto the registry.
+module Burl
+  module MCP
+    class Tools
+      # The verb whose tool is `name`, run; or nil when `name` is no verb's.
+      private def dispatch_verb(name : String, arguments : JSON::Any) : String?
+        verb = Burl::Verbs.by_tool(name) || return nil
+        id = begin
+          verb.call(@notes, Burl::Verbs::Args.new(arguments))
+        rescue ex : Burl::Verbs::Refused
+          raise ToolFailure.new(ex.message || "#{name} refused")
+        end
+        JSON.build { |json| write_note(json, fetch(id), body: false) }
+      end
+
+      private def verb_search(args : JSON::Any) : String
+        mode = case arg_s?(args, "mode")
+               when nil, "loose" then Burl::Verbs::SearchMode::Loose
+               when "prefix"     then Burl::Verbs::SearchMode::Prefix
+               else                   raise ToolFailure.new("mode must be \"prefix\" or \"loose\"")
+               end
+        matches = Burl::Verbs.matching(arg_s?(args, "query") || "", mode)
+        JSON.build do |json|
+          json.object do
+            json.field "count", matches.size
+            json.field "verbs" do
+              json.array { matches.each { |match| write_verb(json, match.verb.verb_spec) } }
+            end
+          end
+        end
+      end
+
+      private def write_verb(json : JSON::Builder, spec : Burl::Verbs::Spec) : Nil
+        json.object do
+          json.field "name", spec.name
+          json.field "pattern", spec.pattern
+          json.field "tool", spec.tool
+          json.field "writes", spec.writes
+          json.field "source", spec.source.notebook? ? "notebook" : "built-in"
+          json.field "summary", spec.doc.summary
+          json.field "params" do
+            json.array do
+              spec.params.each do |param|
+                json.object do
+                  json.field "name", param.name
+                  json.field "kind", param.kind.to_s.downcase
+                  json.field "required", param.required
+                  json.field "description", param.description
+                end
+              end
+            end
+          end
+          json.field "doc_writes", spec.doc.writes
+          json.field "doc_preview", spec.doc.preview
+        end
+      end
+    end
+  end
+end
