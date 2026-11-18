@@ -143,7 +143,7 @@
         done
 
         # Data burl-ui finds relative to itself (`Burl::UI::Bundled`).
-        for f in DejaVuSans DejaVuSans-Bold DejaVuSans-Oblique DejaVuSans-BoldOblique; do
+        for f in DejaVuSans DejaVuSans-Bold DejaVuSans-Oblique DejaVuSans-BoldOblique DejaVuSansMono; do
           cp -L ${pkgs.dejavu_fonts}/share/fonts/truetype/$f.ttf $out/share/burl/fonts/
         done
         # The fallback faces, as `burlFonts` in ui/flake-module.nix copies
@@ -228,7 +228,7 @@
         # against Fonts::FALLBACKS the same way.
         res=$app/Contents/Resources
         mkdir -p $res/fonts $res/hunspell
-        for f in DejaVuSans DejaVuSans-Bold DejaVuSans-Oblique DejaVuSans-BoldOblique; do
+        for f in DejaVuSans DejaVuSans-Bold DejaVuSans-Oblique DejaVuSans-BoldOblique DejaVuSansMono; do
           cp -L ${pkgs.dejavu_fonts}/share/fonts/truetype/$f.ttf $res/fonts/
         done
         cp -L ${pkgs.ipaexfont}/share/fonts/truetype/ipaexg.ttf \
