@@ -2109,6 +2109,7 @@ module Burl
             raise Refused.new("the source cannot be opened, so nothing was drained -- it holds " \
                               "#{rows} row#{rows == 1 ? "" : "s"} with dangling references (#{named})")
           end
+          refuse_unsafe_attachment_names!(copy.db)
           SchemaKnowledge.unknown_objects_for(copy.db)
         ensure
           copy.close

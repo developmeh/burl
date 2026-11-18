@@ -8,6 +8,44 @@ module Burl
   # present, never counts. Paul's five rulings of 2026-11-03 and his
   # answers of 2026-11-04 are mapped below, at the point each one acts.
   module Import
+    # Refuses a whole drain whose source holds an attachment named by
+    # something that is not a filename (plan 430 backlog (f); ruled by
+    # burl-coordinator, 2026-11-18: refuse whole). Asked of the source
+    # before anything is read out of it, by every drain (the Import
+    # dialog's preview and apply, `burl-backend merge`, serve's
+    # /receive), because a drain copies each name into home as written
+    # and a tier-1 file's name is the path `sqlite3 -A x` extracts it to.
+    # `Attachments.check_filename!` is the rule, the one every add and a
+    # rename ask. A copy can hold such a name only from before that rule,
+    # or from an edit outside burl.
+    def self.refuse_unsafe_attachment_names!(source : DB::Database) : Nil
+      bad = [] of String
+      source.query(<<-SQL) do |rs|
+        SELECT n.id, n.title, s.filename FROM sqlar s JOIN notes n ON n.id = s.note_id
+        UNION ALL
+        SELECT n.id, n.title, f.name_hint FROM note_files nf
+          JOIN files f ON f.id = nf.file_id JOIN notes n ON n.id = nf.note_id
+        UNION ALL
+        SELECT n.id, n.title, sc.filename FROM shortcuts sc JOIN notes n ON n.id = sc.note_id
+        SQL
+        rs.each do
+          id, title, name = rs.read(Int64), rs.read(String), rs.read(String)
+          begin
+            Attachments.check_filename!(name)
+          rescue Attachments::Refused
+            bad << "note #{title.inspect} (id #{id} in the copy) has an attachment named #{name.inspect}"
+          end
+        end
+      end
+      return if bad.empty?
+      raise Refused.new(
+        "the sync stopped and nothing was written: the copy holds #{bad.size} attachment" \
+        "#{bad.size == 1 ? "" : "s"} whose name is not a filename (a /, a NUL, . or .., or " \
+        "blank), which would be extracted outside the notebook's folder -- " \
+        "#{bad.join("; ")}. Rename each in the copy (attachment.rename, or the " \
+        "burl_attachment_rename tool on the copy), then drain again.")
+    end
+
     # One attachment as the step compares it, on any of the three sides.
     #
     # `digest` is nil only for a shortcut, which is compared by name alone
