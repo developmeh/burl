@@ -75,6 +75,10 @@ module Burl
       # frame behind it to time.
       def tick(now : Time::Instant = Time.instant, wall : Time = Time.utc) : Entry?
         entry = nil
+        if @frozen
+          @facts = Facts.new
+          return nil
+        end
         if previous = @previous
           @frame += 1
           f = @facts
@@ -86,6 +90,20 @@ module Burl
         @previous = now
         @facts = Facts.new
         entry
+      end
+
+      @frozen = false
+
+      # Replaces the ring's contents with `entries` and stops it taking
+      # more, so a render scenario can photograph the frame view over a
+      # known history (`frame-view-fixture:<name>`). Live intervals and
+      # phase times are read off the real clock, which a golden cannot
+      # hold still; nothing outside a script calls this.
+      def load_fixture!(entries : Enumerable(Entry)) : Nil
+        @entries.clear
+        @next = 0
+        entries.each { |entry| push(entry) }
+        @frozen = true
       end
 
       # What the running frame did. Called once, after it has drawn or

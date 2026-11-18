@@ -626,11 +626,11 @@ module Burl
           @serve_host ? "Serving..." : "Serve", "serve")
         entries.concat([
           RaylibWidgets::PopupMenu::Entry.new("Settings", "settings"),
-          # The label names what a click will do, as "Save" and "Find"
-          # do, so the row needs no on/off mark (#354, frames 354-3a and
-          # 354-3b on note 892).
-          RaylibWidgets::PopupMenu::Entry.new(
-            @settings.show_note_ids ? "Hide note ids" : "Show note ids", "note-ids-toggle"),
+          # The view toggles, behind one row (Paul, REVIEW 1532 Q6, 2026-11-18:
+          # "Option 2: a Show > row in place of Show note ids, opening both
+          # toggles"), so a new toggle never pushes Help and Quit behind
+          # More >. It opens the way "Open recent >" does (`#show_menu_entries`).
+          RaylibWidgets::PopupMenu::Entry.new("Show >", "show-menu"),
           RaylibWidgets::PopupMenu::Entry.new("Export SQL...", "export-sql"),
           RaylibWidgets::PopupMenu::Entry.new("Export Markdown...", "export-markdown"),
           # #336, ADR-0037. The wording is the whole of this row, so both

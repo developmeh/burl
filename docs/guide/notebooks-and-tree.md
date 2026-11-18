@@ -42,7 +42,7 @@ Arrow keys walk the tree; Alt+Left goes back through the notes you reached by fo
 
 ## Show note ids
 
-Every note has a number, its note id. An assistant working through burl-mcp names a note by it, and Find (Ctrl/Cmd+G) opens a note when you type its number. To see each note's number at the right end of its row, choose **Show note ids** from the menu (F10), or press Ctrl/Cmd+J; the menu row then reads **Hide note ids**. A title too long for the row is cut short before the number. burl remembers the choice the next time it starts.
+Every note has a number, its note id. An assistant working through burl-mcp names a note by it, and Find (Ctrl/Cmd+G) opens a note when you type its number. To see each note's number at the right end of its row, choose **Show >** and then **Show note ids** from the menu (F10), or press Ctrl/Cmd+J; that row then reads **Hide note ids**. A title too long for the row is cut short before the number. burl remembers the choice the next time it starts.
 
 ## Undo
 

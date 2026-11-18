@@ -7618,9 +7618,9 @@ note-ids-off	expand-all
 note-ids-on	expand-all,note-ids-toggle
 note-ids-on-selected	expand-all,down,down,note-ids-toggle
 note-ids-on-long-title	create-sibling,type:Quarterly planning notes for the distributed systems working group,rename-commit,up,note-ids-toggle
-note-ids-menu-off	file-menu
-note-ids-menu-on	note-ids-toggle,file-menu
-note-ids-from-menu	file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter
+note-ids-menu-off	file-menu,show-menu
+note-ids-menu-on	note-ids-toggle,file-menu,show-menu
+note-ids-from-menu	file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter,file-menu-down,file-menu-enter
 # The arms the scenarios above leave out (burl-support's break pass,
 # 2026-10-30): the armed archive question, whose width stops at the
 # cut, at the default window and at 500x300; the copy a drag carries,
@@ -8134,3 +8134,7 @@ cliplink-narrow-src	edit-body	4	800x700
 cliplink-wide	-	4	1280x800
 cliplink-wide-click	click:620:84	4	1280x800
 cliplink-partial-hover	body-link-hover:0	4	800x700
+frame-view-animating	expand-all,down,frame-view-fixture:animating,frame-view-toggle	4	1280x800
+frame-view-idle	expand-all,down,frame-view-fixture:idle,frame-view-toggle	4	1280x800
+frame-view-off	expand-all,down,frame-view-toggle,frame-view-toggle	4	1280x800
+frame-view-never	expand-all,down	4	1280x800

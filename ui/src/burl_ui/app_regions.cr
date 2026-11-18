@@ -187,6 +187,10 @@ module Burl
         # TOOLTIP). A long title's box crosses the strip between the tree
         # and the body, which no pane's region covers.
         each_host_surface_region(HostSurface::Id::TreeTooltip) { |name, x, y, w, h| emit.call(name, x, y, w, h) }
+        if frame_view_drawn?
+          fx, fy, fw, fh = frame_view_rect
+          emit.call("frame_view", fx, fy, fw, fh)
+        end
         # The empty state's right-hand placeholder
         # (`app_empty_state.cr`), which occupies the rectangle the body
         # pane would have if there were a note to select.

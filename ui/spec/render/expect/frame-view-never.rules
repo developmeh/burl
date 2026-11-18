@@ -1,0 +1,4 @@
+# The control for frame-view-off: the same seed and steps, never toggled.
+# The two goldens are byte-identical (recorded together, checked with cmp),
+# so a frame view that left anything behind fails frame-view-off.
+region_count frame_view 0

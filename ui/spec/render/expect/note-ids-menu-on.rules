@@ -1,8 +1,9 @@
-# The File menu with ids on (#354, frame 354-3b on note 892): the same
-# row now reads "Hide note ids". The tree under the menu draws its ids.
+# The list "Show >" opens with ids on (REVIEW 1532 Q6; #354, frame 354-3b
+# on note 892): the same row now reads "Hide note ids". The tree under the
+# list draws its ids.
 mode FileMenu
 setting show_note_ids true
-menu New database..., Open database..., Open recent >, Save, Save as..., Import from a copy..., Find, Search, Tasks, Serve, Settings, Hide note ids, Export SQL..., Export Markdown..., Without attachments..., Publish HTML..., Help, Quit
+menu Hide note ids, Show frame view
 rows 2
 row 0 id 1
 row 1 id 6

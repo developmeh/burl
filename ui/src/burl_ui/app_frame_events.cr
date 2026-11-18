@@ -2,6 +2,7 @@ require "./app"
 require "./frame_log"
 require "./composite"
 require "./frame_ring"
+require "./app_frame_view"
 
 module Burl
   module UI

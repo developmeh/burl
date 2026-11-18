@@ -22,6 +22,7 @@ module Burl
           # (`app_file_menu.cr`) for why that is the same panel rather
           # than a second one.
           "open-recent" => -> { open_recent_menu! },
+          "show-menu"   => -> { open_menu_with(show_menu_entries) },
           # "More >" -- the rows that did not fit above the footer
           # (#191), on exactly the row above's terms: the same panel with
           # other rows in it, dispatched by name like every other entry.

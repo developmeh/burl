@@ -1,7 +1,8 @@
 # "Show note ids" chosen from the File menu with the keyboard: twelve
-# downs reach row 11, the row under Settings, and Enter dispatches it
-# (#354). The menu has closed and the tree draws its ids, so the
-# menu's own dispatch, not a script step, turned them on.
+# downs reach row 11, "Show >" under Settings, Enter opens its list
+# (REVIEW 1532 Q6), and a down and Enter dispatch its first row (#354).
+# The menu has closed and the tree draws its ids, so the menu's own
+# dispatch, not a script step, turned them on.
 mode Tree
 menu none
 setting show_note_ids true
