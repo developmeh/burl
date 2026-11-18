@@ -29,6 +29,33 @@ describe Burl::MarkdownCode do
     covered("é ツ `span` after").should eq(["span"])
   end
 
+  # Plan 1509: positions come from a byte-to-character table made once now,
+  # not from `byte_index_to_char_index` per node (a 101 KB note spent 54 ms
+  # of every save here). These pin the cases where a table could drift
+  # from the per-call answer: later lines, fences, indented blocks, 4-byte
+  # characters and an invalid byte.
+  it "counts characters on a later line after non-ASCII lines above it" do
+    covered("é ツ\nñ 🙂 `one`\nü\n`two` and `three` ツ").should eq(["one", "two", "three"])
+  end
+
+  it "finds a fence after multi-byte lines, fences included" do
+    covered("ツツ\n🙂\n\n```\nñ é\n```\nafter").should eq(["```\nñ é\n```"])
+  end
+
+  it "ends an indented block after non-ASCII text at the newline above" do
+    covered("ü\n\n    é code ツ\n\nafter").first.should contain("é code ツ")
+  end
+
+  it "counts an invalid byte as one character, as String#[] does" do
+    source = String.new(Bytes[0xFF, 0x20, 0x60, 0x78, 0x60, 0x20, 0xC3, 0xA9, 0x20, 0x60, 0x79, 0x60])
+    covered(source).should eq(["x", "y"])
+  end
+
+  it "finds every span in a long non-ASCII body" do
+    body = (1..300).map { |i| "línea #{i} ツ `c#{i}` 🙂 [[Note #{i}]]" }.join("\n")
+    covered(body).should eq((1..300).map { |i| "c#{i}" })
+  end
+
   it "finds nothing in prose, including [[links]] and a lone backtick" do
     Burl::MarkdownCode.ranges("See [[Target]] and a ` alone.").should be_empty
   end

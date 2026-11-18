@@ -62,10 +62,35 @@ module Burl
     # `SourceIndex` (ui/src/burl_ui/markdown.cr), which `backend/` cannot
     # require: an end column can name the last byte of a multi-byte
     # character, so it steps back to the character's first byte.
+    #
+    # Now the same construction as `SourceIndex` too: a byte-to-character
+    # table made once, in place of `String#byte_index_to_char_index`, which
+    # walks from the start of a non-ASCII string on every call. This ran it
+    # twice per code node, and on a 101 KB non-ASCII note that was 54 ms of
+    # every save's ZIP tail (plan 1509, 2026-11-18).
     private struct Index
       def initialize(@source : String)
+        @ascii = @source.ascii_only?
         @line_bytes = [0]
         @source.each_byte.with_index { |b, i| @line_bytes << i + 1 if b == '\n'.ord }
+        @char_at_byte = @ascii ? [] of Int32 : char_at_byte(@source)
+      end
+
+      # For each byte index, the index of the character starting there, or
+      # -1 inside a character; `bytesize` maps to `size`. Exactly
+      # `byte_index_to_char_index`'s answers, `nil` as -1: `Char::Reader`
+      # steps the same positions that method walks, invalid bytes included.
+      private def char_at_byte(source : String) : Array(Int32)
+        table = Array(Int32).new(source.bytesize + 1, -1)
+        reader = Char::Reader.new(source)
+        index = 0
+        while reader.has_next?
+          table[reader.pos] = index
+          index += 1
+          reader.next_char
+        end
+        table[source.bytesize] = index
+        table
       end
 
       def range(start_line : Int32, start_col : Int32, end_line : Int32, end_col : Int32) : {Int32, Int32}?
@@ -88,7 +113,15 @@ module Burl
         while byte > 0 && byte < bytes.size && bytes[byte] & 0xC0 == 0x80
           byte -= 1
         end
-        @source.byte_index_to_char_index(byte)
+        # The table is only `byte_index_to_char_index` inside 0..bytesize:
+        # outside it that method answered nil, while `@char_at_byte[-1]` is
+        # the LAST entry and the ASCII shortcut would hand back -1. The
+        # returns above keep `byte` in range today; this keeps the answer
+        # right if one of them is ever loosened (burl-support's break pass).
+        return nil unless 0 <= byte <= @source.bytesize
+        return byte if @ascii
+        char = @char_at_byte[byte]
+        char < 0 ? nil : char
       end
     end
   end
