@@ -8,6 +8,8 @@ require "./wiki_links"
 require "./citations"
 require "./attachment"
 require "./attachment_destinations"
+require "./html_export_questions"
+require "./html_export_todo"
 
 module Burl
   # "Export HTML...": a whole `.burl` (or one subtree of it) written out
@@ -597,8 +599,12 @@ module Burl
         options = citations.empty? ? Cmark::Option::None : Cmark::Option::Footnotes
         anchors = [] of String
         body = map_attachments(note.body, note.id, site)
+        body, cards, marks = question_cards(body, note.id, site)
         html = Cmark.gfm_to_html(markdown_with_links(body, site, anchors, citations), options)
+        html = put_question_cards(html, cards, marks) if marks
         anchors.empty? ? html : html.gsub(CODE_LINK) { anchors[$1.to_i] }
+      elsif note.format == "todotxt"
+        todo_html(note.body, site)
       else
         "<pre class=\"burl-source\">#{escaped_with_links(note.body, site)}</pre>\n"
       end
@@ -865,6 +871,53 @@ module Burl
       th, td { border: 1px solid var(--rule); padding: 0.35rem 0.6rem;
                text-align: left; }
       img { max-width: 100%; }
+      /* A question card (BUG EXPORTKINDS, html_export_questions.cr), drawn as
+         burl-ui draws a question: .burl-question wraps it; its heading holds
+         .burl-question-kind, the grey "pick one · answered" tag; the
+         options are .burl-question-options, each led by .burl-question-mark,
+         ( ) (o) [ ] [x]; .burl-question-chosen is a ticked option in full
+         ink while the rest are muted; .burl-question-field is a short-answer
+         field, underlined, holding its answer once filled. */
+      .burl-question { margin: 1.75rem 0; }
+      .burl-question > h1, .burl-question > h2, .burl-question > h3,
+      .burl-question > h4, .burl-question > h5, .burl-question > h6
+        { color: var(--accent); margin-bottom: 0.6rem; }
+      .burl-question-kind { font-size: 0.75rem; font-weight: normal;
+                            color: var(--muted); margin-left: 0.6rem;
+                            white-space: nowrap; }
+      .burl-question-options { list-style: none; padding: 0; margin: 0; }
+      .burl-question-options li { margin: 0.25rem 0; padding-left: 2.1rem;
+                                  text-indent: -2.1rem; color: var(--muted); }
+      .burl-question-options li.burl-question-chosen { color: var(--fg); }
+      .burl-question-mark { font-family: ui-monospace, monospace;
+                            color: var(--accent); margin-right: 0.5rem; }
+      .burl-question-field { display: inline-block; min-width: 12rem;
+                             border-bottom: 1px solid var(--muted);
+                             text-indent: 0; }
+      /* A todo.txt note (BUG EXPORTKINDS, html_export_todo.cr), drawn as
+         burl-ui's reading view draws it, in burl's own theme colours:
+         .burl-todo is the list; .burl-todo-mark the [ ] or [x];
+         .burl-todo-priority the (A); .burl-todo-project, .burl-todo-context
+         and .burl-todo-pair the tokens burl colours; .burl-todo-done a done
+         task, muted throughout; .burl-todo-gap a blank line. */
+      .burl-todo { list-style: none; padding: 0; margin: 0; --todo-ink: #505050;
+                   --todo-muted: #828282; --todo-marker: #0052ac;
+                   --todo-strong: #be2137; --todo-link: #0079f1;
+                   --todo-qualifier: #0052ac; --todo-code: #00752c; }
+      @media (prefers-color-scheme: dark) {
+        .burl-todo { --todo-ink: #e6e6e3; --todo-muted: #9a9a95;
+                     --todo-marker: #79b0e0; --todo-strong: #ef7d8c;
+                     --todo-link: #79b0e0; --todo-qualifier: #9ec5f0;
+                     --todo-code: #7fcf95; }
+      }
+      .burl-todo li { margin: 0.2rem 0; padding-left: 2.1rem;
+                      text-indent: -2.1rem; color: var(--todo-ink); }
+      .burl-todo li.burl-todo-done, .burl-todo li.burl-todo-done * { color: var(--todo-muted); }
+      .burl-todo-mark { font-family: ui-monospace, monospace; color: var(--todo-marker); }
+      .burl-todo-priority { color: var(--todo-strong); }
+      .burl-todo-project, .burl-todo a { color: var(--todo-link); }
+      .burl-todo-context { color: var(--todo-qualifier); }
+      .burl-todo-pair { color: var(--todo-code); }
       CSS
 
     # One complete page. `lang="en"` is a guess and the only one here --
