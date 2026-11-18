@@ -318,8 +318,12 @@ module PlantUML::Render
     getter horizontal : LegendHorizontal?
     getter line : Int32
     getter table : LegendTable?
+    # Every line as pieces when one holds a monospace run (`MonoLine`):
+    # each line is then as tall as its own runs. Nil for lines drawn as
+    # written.
+    getter rows : Array(Heads::Line)?
 
-    def initialize(@lines, @width, @height, @top, @horizontal, @line, @table = nil)
+    def initialize(@lines, @width, @height, @top, @horizontal, @line, @table = nil, @rows = nil)
     end
 
     def self.of(ctx : Context) : LegendBox?
@@ -332,13 +336,17 @@ module PlantUML::Render
       end
       lines.each do |l|
         raise Refused.new("an empty line in a legend", line) if l.strip.empty?
-        raise Refused.new("creole or an escape in a legend", line) if DiagramChecks.creole?(l)
-        raise Refused.new("creole strike-through, a heading or a separator in a legend", line) if DiagramChecks.creole_marks?(l, DiagramChecks::LineMarks::Block)
+        raise Refused.new("creole or an escape in a legend", line) if DiagramChecks.creole?(MonoLine.unwrapped(l))
+        raise Refused.new("creole strike-through, a heading or a separator in a legend", line) if DiagramChecks.creole_marks?(MonoLine.unwrapped(l), DiagramChecks::LineMarks::Block)
       end
       m = ctx.measure
       # `skinparam padding N` (`TextPadding`): the text's block 2N larger,
       # the text N further in (measured 2026-10-15 on 1.2026.8).
       pad = 2 * TextPadding.of(d)
+      if rows = MonoLine.lines(lines, SIZE, false, "legend", line, m)
+        return new(lines, rows.max_of(&.width) + 2 * PAD + pad, rows.sum(&.height(m)) + 2 * PAD + pad,
+          d.legend_vertical.try(&.top?) || false, d.legend_horizontal, line, rows: rows)
+      end
       w = lines.max_of { |l| m.width(l, SIZE) } + 2 * PAD + pad
       h = lines.size * m.line_height(SIZE) + 2 * PAD + pad
       new(lines, w, h, d.legend_vertical.try(&.top?) || false, d.legend_horizontal, line)
@@ -377,6 +385,10 @@ module PlantUML::Render
       end
       centre = TextAlignment.default(ctx) == "center"
       pad = TextPadding.of(ctx.diagram)
+      if rows = @rows
+        runs = MonoLine.stacked(rows, x + PAD + pad, y + PAD + pad, m) { |row| centre ? (@width - 2 * PAD - 2 * pad - row.width) / 2 : 0.0 }
+        return LegendDraw.new(Rect.new(x, y, @width, @height), runs, top?, @line)
+      end
       runs = @lines.map_with_index do |l, i|
         w = m.width(l, SIZE)
         slack = centre ? (@width - 2 * PAD - 2 * pad - w) / 2 : 0.0

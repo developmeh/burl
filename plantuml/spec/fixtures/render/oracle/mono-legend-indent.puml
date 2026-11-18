@@ -1,0 +1,6 @@
+@startuml
+A -> B : x
+legend
+  ""ind""
+end legend
+@enduml

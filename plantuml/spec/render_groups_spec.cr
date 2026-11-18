@@ -58,7 +58,7 @@ describe "slice 4's groups, against the oracle's SVG" do
     l = RenderGroupsSpec.layout("A -> B : x\nalt ok\nA -> B : y\nelse other\nA -> B : z\nend")
     RenderGroupsSpec.frame(l).should eq({13.0, 87.774, 113.701, 114.1})
     l.groups[0][1].elses.map(&.[0].round(3)).should eq([150.186])
-    label = l.groups[0][1].elses[0][1].not_nil!
+    label = l.groups[0][1].elses[0][1].not_nil!.first
     {label.text, label.x.round(3), label.y.round(3)}.should eq({"[other]", 18.0, 163.945})
     {l.width_px, l.height_px}.should eq({146, 270})
   end

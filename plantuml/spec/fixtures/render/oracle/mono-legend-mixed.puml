@@ -1,0 +1,7 @@
+@startuml
+A -> B : x
+legend right
+a ""m"" b
+plain
+end legend
+@enduml

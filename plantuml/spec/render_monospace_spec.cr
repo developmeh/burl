@@ -86,7 +86,7 @@ describe "monospace creole in a sequence diagram, as 1.2026.10 draws it (plan 13
   # pair must give it a monospace text to compare, or it passes on nothing.
   it "has a monospace text in every fixture but the empty runs and the icon" do
     Dir.glob((MonospaceSpec.dir / "mono-*.svg").to_s).map { |f| File.basename(f, ".svg").lchop("mono-") }.each do |name|
-      next if name.in?("empty", "empty-between", "icon")
+      next if name.in?("empty", "empty-between", "icon", "group-empty", "title-empty")
       MonospaceSpec.faces(MonospaceSpec.recorded(name)).any?(&.starts_with?("monospace/")).should be_true
     end
   end
@@ -103,10 +103,11 @@ describe "monospace creole a sequence diagram still refuses (plan 1355 S2M)" do
     "A -> B : <color:red>\"\"r\"\"</color>" => "creole or an escape in a label",
     # A heading with a run in it: how a heading's bump nests is unmeasured.
     "participant A\nnote over A\n= \"\"h\"\"\nend note" => "creole inside a heading in a note",
-    # The places that do not read creole through the shared reader.
-    "A -> B : x\ngroup \"\"g\"\"\nA -> B : y\nend" => "creole or an escape in a group label",
-    "A -> B : x\n== \"\"div\"\" =="                => "creole or an escape in a divider",
-    "title \"\"t\"\"\nA -> B : x"                  => "creole or an escape in a title",
+    # A one-line title that is one run: the parser takes its outer quotes
+    # as 1.2026.10 does, which draws `"t"` as written, and the lone `"`s
+    # are refused. A group label and a divider draw a run since
+    # lane-pumlmono2 (below).
+    "title \"\"t\"\"\nA -> B : x" => "creole or an escape in a title",
   }.each do |body, construct|
     it "refuses #{body.inspect} as #{construct}" do
       src = "@startuml\n#{body}\n@enduml\n"
@@ -114,5 +115,85 @@ describe "monospace creole a sequence diagram still refuses (plan 1355 S2M)" do
         PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse(src)))
       end
     end
+  end
+end
+
+# Monospace in the places that otherwise draw their text as written: a
+# group's tab and second label, an else label, a divider, the title,
+# header, footer and caption, and a legend's lines (`Render::MonoLine`;
+# plan 1355's Backlog, lane-pumlmono2). Recorded 2026-11-18 from
+# PlantUML 1.2026.10 (a00eddaf), `-tsvg -pipe`. 1.2026.10 draws a
+# group's border twice; the group pages drop the copy, as every group
+# page's example does (plan 1354).
+describe "monospace creole in a group, a divider, the chrome and a legend, as 1.2026.10 draws it (lane-pumlmono2)" do
+  {
+    "group"           => {"a group label that is one run, its tab Hack's line tall", true},
+    "group-mixed"     => {"a run inside a loop's bracketed label", true},
+    "group-else"      => {"a run in an alt label and an else label", true},
+    "group-second"    => {"a group's run and its second label's, the space before [ drawn", true},
+    "group-size"      => {"runs in group labels under defaultFontSize 18", true},
+    "group-loop"      => {"a loop label that is one run", true},
+    "group-empty"     => {"an empty run in a group label", true},
+    "divider"         => {"a divider that is one run, the space after it drawn", false},
+    "divider-mixed"   => {"a run between words in a divider", false},
+    "divider-tight"   => {"a divider with no space around its run", false},
+    "divider-notail"  => {"a divider with no space after its run", false},
+    "divider-twotail" => {"a divider with two spaces after its run", false},
+    "padding"         => {"a group and a divider under skinparam padding 5", true},
+    "title"           => {"a run between words in a one-line title", false},
+    "title-block"     => {"a title block, a run alone and a run after a word", false},
+    "title-empty"     => {"a title block of one empty run", false},
+    "header"          => {"a header block with a run", false},
+    "footer"          => {"a one-line footer with a run", false},
+    "caption"         => {"a one-line caption with a run", false},
+    "legend"          => {"a legend line that is one run", false},
+    "legend-mixed"    => {"a run between words in a legend", false},
+    "legend-centre"   => {"a legend's run centred under defaultTextAlignment center", false},
+    "legend-indent"   => {"a legend line indented before its run", false},
+  }.each do |name, (what, group)|
+    it "draws #{what} as the oracle does (mono-#{name})" do
+      recorded, svg = MonospaceSpec.recorded(name), MonospaceSpec.shard(name)
+      SvgGeometry.size_difference(recorded, svg, drop_body_frames: group).should be_nil
+      SvgGeometry.difference(recorded, svg, drop_body_frames: group).should be_nil
+      MonospaceSpec.faces(svg).should eq(MonospaceSpec.faces(recorded))
+    end
+  end
+end
+
+describe "monospace creole those places still refuse (lane-pumlmono2)" do
+  {
+    # What a run leaves is read by the place's own check.
+    "title a \"\"**b**\"\" c\nA -> B : x"                 => "creole or an escape in a title",
+    "A -> B : x\ngroup a\"\"b\nA -> B : y\nend"           => "creole or an escape in a group label",
+    "A -> B : x\nlegend left\n\"\"a\"\"b\"\"\nend legend" => "creole or an escape in a legend",
+    "title <size:20>\"\"m\"\"</size>\nA -> B : x"         => "creole or an escape in a title",
+    # A keyword's label in brackets keeps a `[` that the check refuses.
+    "A -> B : x\ncritical \"\"c\"\" [\"\"d\"\"]\nA -> B : y\nend" => "creole or an escape in a group label",
+    # What follows a run's label is drawn after it; anything but spaces
+    # there is unmeasured.
+    "A -> B : x\n== \"\"m\"\" \v =="                    => "a divider's monospace label followed by a character other than a space",
+    "A -> B : x\ngroup \"\"a\"\"\t[b]\nA -> B : y\nend" => "a group's monospace label followed by whitespace other than spaces",
+    # The places this does not reach.
+    "A -> B : x\nref over A, B : \"\"m\"\""     => "creole or an escape in a ref",
+    "A -> B : x\n... \"\"m\"\" ...\nA -> B : y" => "creole or an escape in a delay",
+  }.each do |body, construct|
+    it "refuses #{body.inspect} as #{construct}" do
+      src = "@startuml\n#{body}\n@enduml\n"
+      expect_raises(PlantUML::Render::Refused, construct) do
+        PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse(src)))
+      end
+    end
+  end
+end
+
+# A newpage's title is the second page's title block: `mono-newpage.svg`
+# is that page as 1.2026.10 writes it in file mode (`<name>_001.svg`).
+describe "monospace creole in a newpage's title, as 1.2026.10 draws it (lane-pumlmono2)" do
+  it "draws the second page's title, a run between words, as the oracle does (mono-newpage)" do
+    recorded = MonospaceSpec.recorded("newpage")
+    svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse(MonospaceSpec.source("newpage")), page: 1))
+    SvgGeometry.size_difference(recorded, svg).should be_nil
+    SvgGeometry.difference(recorded, svg).should be_nil
+    MonospaceSpec.faces(svg).should eq(MonospaceSpec.faces(recorded))
   end
 end

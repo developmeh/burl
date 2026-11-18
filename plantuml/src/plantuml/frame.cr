@@ -154,6 +154,24 @@ module PlantUML
       # the comment ate the body, and no refusal was recorded for it.
       nothing_refused = @elements.none?(Unsupported)
       no_columns = @participants.empty? || frame_all_unlinked?
+      # A page with no participant and a spacer is refused by its first
+      # spacer, the construct it holds, not as an empty diagram: 1.2026.10
+      # reads such a page by what else it holds, never as a sequence
+      # diagram (plan 1354's Backlog: c4core LayoutOptions-23, a C4
+      # include and a `...`). Measured 2026-11-18, lane-pumlmono2: a `...`
+      # can match the description diagram's link grammar (`...` is an
+      # entity `.` linked to itself, `... x...` two entities and a
+      # decorated link) and a bare `|||` the state diagram's, each read
+      # that way only while no other line is that kind's error
+      # (`autonumber`, `autoactivate` or `note across` beside it is an
+      # error page; `... x ...`, `||42||` and a mix of the two are error
+      # pages alone). Which reading is the jar's is not this name's
+      # claim.
+      if @participants.empty? && nothing_refused && (sp = @elements.find(&.is_a?(Spacer)).as?(Spacer))
+        unsupported(sp.line_number, sp.source, sp.source.strip, Unsupported::Reason::OutOfScope,
+          "a #{sp.source.strip} line on a page with no participant, which is not a sequence diagram")
+        nothing_refused = false
+      end
       if (no_columns && nothing_refused) || (eaten && body_lines <= 1)
         unsupported(@start_number || 1, @start_raw || lines.first? || "",
           "empty diagram", Unsupported::Reason::OutOfScope,

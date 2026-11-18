@@ -36,7 +36,20 @@ module PlantUML::Render
 
     def height(ctx : Context) : Float64
       return BOX_PAD_Y + TILE_EXTRA if empty?
-      ctx.measure.line_height(ctx.font_size(nil, DIVIDER_SIZE)) + BOX_PAD_Y + TILE_EXTRA + 2 * TextPadding.of(ctx.diagram)
+      line_height(ctx) + BOX_PAD_Y + TILE_EXTRA + 2 * TextPadding.of(ctx.diagram)
+    end
+
+    # The label as pieces when it holds a monospace run (`MonoLine`), its
+    # tail with it: 1.2026.10 reads the label as the divider command
+    # captured it, so `== ""mono"" ==` draws the space after the run as a
+    # bold U+00A0 run of its own, where `== mono ==` draws none (measured
+    # 2026-11-18, lane-pumlmono2). Nil for a label drawn as written.
+    private def mono_line(ctx : Context) : Heads::Line?
+      MonoLine.line(@divider.text + @divider.tail, ctx.font_size(nil, DIVIDER_SIZE), true, "divider", @divider.line_number, ctx.measure)
+    end
+
+    private def line_height(ctx : Context) : Float64
+      mono_line(ctx).try(&.height(ctx.measure)) || ctx.measure.line_height(ctx.font_size(nil, DIVIDER_SIZE))
     end
 
     private def text_width(ctx : Context) : Float64
@@ -53,7 +66,7 @@ module PlantUML::Render
     # 2026-10-15 on 1.2026.8: `== div ==` 36.552 x 25.706 at 0, 46.552 x
     # 35.706 at 5).
     private def boxed_width(ctx : Context) : Float64
-      text_width(ctx) + tail_width(ctx) + 2 * TextPadding.of(ctx.diagram)
+      (mono_line(ctx).try(&.width) || text_width(ctx) + tail_width(ctx)) + 2 * TextPadding.of(ctx.diagram)
     end
 
     # The tail, as 1.2026.8 measured each character on 2026-11-07 (plan
@@ -78,11 +91,15 @@ module PlantUML::Render
       top = layout.cy(@top)
       line = top + height(ctx) / 2 - 1
       return Draw.divider(sink.body, left, right, line, nil, layout.paints) if empty?
-      lh = ctx.measure.line_height(ctx.font_size(nil, DIVIDER_SIZE))
+      lh = line_height(ctx)
       box_w = boxed_width(ctx) + BOX_PAD_X
       pad = TextPadding.of(ctx.diagram)
       box = Rect.new((left + right) / 2 - box_w / 2, top + BOX_TOP, box_w, lh + BOX_PAD_Y + 2 * pad)
-      text = TextRun.new(@divider.text, box.x + TEXT_X + pad, box.y + 4 + pad + ctx.measure.ascent(ctx.font_size(nil, DIVIDER_SIZE)), text_width(ctx), ctx.font_size(nil, DIVIDER_SIZE))
+      text = if ml = mono_line(ctx)
+               MonoLine.runs(ml, box.x + TEXT_X + pad, box.y + 4 + pad, ctx.measure)
+             else
+               [TextRun.new(@divider.text, box.x + TEXT_X + pad, box.y + 4 + pad + ctx.measure.ascent(ctx.font_size(nil, DIVIDER_SIZE)), text_width(ctx), ctx.font_size(nil, DIVIDER_SIZE))]
+             end
       Draw.divider(sink.body, left, right, line, {box, text}, layout.paints)
     end
 
@@ -98,8 +115,13 @@ module PlantUML::Render
     raise Refused.new("a tab after a divider's label", d.line_number) if d.trailing_tab
     raise Refused.new("a multi-line divider", d.line_number) if d.text.includes?("\\n")
     raise Refused.new("an OpenIconic icon in a divider", d.line_number) if OpenIconic.in?(d.text)
-    raise Refused.new("creole or an escape in a divider", d.line_number) if DiagramChecks.creole?(d.text)
-    raise Refused.new("creole strike-through or a heading in a divider", d.line_number) if DiagramChecks.creole_marks?(d.text, DiagramChecks::LineMarks::Divider)
+    raise Refused.new("creole or an escape in a divider", d.line_number) if DiagramChecks.creole?(MonoLine.unwrapped(d.text))
+    raise Refused.new("creole strike-through or a heading in a divider", d.line_number) if DiagramChecks.creole_marks?(MonoLine.unwrapped(d.text), DiagramChecks::LineMarks::Divider)
+    # A run's divider draws its tail (`DividerTile#mono_line`); a tail of
+    # anything but spaces there is unmeasured.
+    if d.text.matches?(Creole::MONOSPACED) && !d.tail.each_char.all?(' ')
+      raise Refused.new("a divider's monospace label followed by a character other than a space", d.line_number)
+    end
     DividerTile.new(d, index)
   end
 
@@ -216,14 +238,14 @@ module PlantUML::Render
     # box, the bold text.
     # The band and its two rules, then the box and its text, which an
     # empty divider has none of (`label` nil).
-    def self.divider(l : Prims, left : Float64, right : Float64, line : Float64, label : {Rect, TextRun}?, p : Paints) : Nil
+    def self.divider(l : Prims, left : Float64, right : Float64, line : Float64, label : {Rect, Array(TextRun)}?, p : Paints) : Nil
       rx = p.divider_radius
       l << DL::Rect.new(left, line, right - left, 3.0, p.band, rx: rx, ry: rx)
       {line, line + 3}.each { |y| l << DL::Line.new(left, y, right, y, p.rule) }
       return unless label
       box, t = label
       l << DL::Rect.new(box.x, box.y, box.w, box.h, p.divider, rx: rx, ry: rx)
-      bold(l, t, fill: p.divider_font)
+      t.each { |r| bold(l, r, fill: p.divider_font) }
     end
   end
 end

@@ -1,0 +1,6 @@
+@startuml
+A -> B : x
+group x """" y
+A -> B : y
+end
+@enduml

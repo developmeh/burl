@@ -1,7 +1,7 @@
 module PlantUML::Render
   # A group as drawn, on the canvas: its frame, its tab's text and its
   # else lines, which the ref readers and the SVG both use.
-  record GroupDraw, frame : Rect, tab : Rect, keyword : TextRun, second : TextRun?, elses : Array({Float64, TextRun?})
+  record GroupDraw, frame : Rect, tab : Rect, keyword : Array(TextRun), second : Array(TextRun)?, elses : Array({Float64, Array(TextRun)?})
 
   # A group (08-layout.md §8.9, A14-A16): one tile containing its
   # children's tiles. Its builder opens it on the context and its `end`
@@ -56,7 +56,41 @@ module PlantUML::Render
     end
 
     def header_height(ctx : Context) : Float64
-      ctx.measure.line_height(ctx.font_size(nil, KEYWORD_SIZE)) + 2 + 2 * GroupTile.pad(ctx)
+      GroupTile.label_height(ctx, keyword_line(ctx), KEYWORD_SIZE) + 2 + 2 * GroupTile.pad(ctx)
+    end
+
+    # The tab's text and the second label as pieces when they hold a
+    # monospace run (`MonoLine`), nil when they are drawn as written. The
+    # tab's pieces carry the whitespace before a `[`, as 1.2026.10 reads
+    # the label: `group ""a"" [b]` draws `a` and then a bold U+00A0 run,
+    # and the tab keeps the sans line's height (measured 2026-11-18,
+    # lane-pumlmono2), where `group ""a""` is Hack's line tall.
+    def keyword_line(ctx : Context) : Heads::Line?
+      MonoLine.line(keyword + label_trailer, ctx.font_size(nil, KEYWORD_SIZE), true, "group label", @start.line_number, ctx.measure)
+    end
+
+    # A second label's and an else label's height are not taken from their
+    # pieces: both are bracketed, and the sans `[` and `]` make the line a
+    # sans line's height at any size, Noto Sans's line being taller than
+    # Hack's (a mutant reading it from the pieces killed no example).
+    def second_line(ctx : Context) : Heads::Line?
+      second.try { |s| MonoLine.line(s, ctx.font_size(nil, LABEL_SIZE), true, "group label", @start.line_number, ctx.measure) }
+    end
+
+    # A label's width and height at `size`, bold: its pieces' with a run.
+    def self.label_width(ctx : Context, text : String, line : Heads::Line?, size : Float64) : Float64
+      line.try(&.width) || ctx.measure.width(text, ctx.font_size(nil, size), bold: true)
+    end
+
+    def self.label_height(ctx : Context, line : Heads::Line?, size : Float64) : Float64
+      line.try(&.height(ctx.measure)) || ctx.measure.line_height(ctx.font_size(nil, size))
+    end
+
+    # A label's runs from `x`, its top at `top`.
+    def self.label_runs(ctx : Context, text : String, line : Heads::Line?, size : Float64, x : Float64, top : Float64) : Array(TextRun)
+      return MonoLine.runs(line, x, top, ctx.measure) if line
+      fs = ctx.font_size(nil, size)
+      [TextRun.new(text, x, top + ctx.measure.ascent(fs), ctx.measure.width(text, fs, bold: true), fs)]
     end
 
     # The room a second label takes below the tab: its height past 15, as
@@ -76,7 +110,8 @@ module PlantUML::Render
     # tabs 66.42, 69.80 and 73.18 wide, a space apiece), while its text
     # is drawn trimmed.
     def tab_width(ctx : Context) : Float64
-      ctx.measure.width(keyword + label_trailer, ctx.font_size(nil, KEYWORD_SIZE), bold: true) + TAB_LEFT + TAB_RIGHT + 2 * GroupTile.pad(ctx)
+      text = keyword_line(ctx).try(&.width) || ctx.measure.width(keyword + label_trailer, ctx.font_size(nil, KEYWORD_SIZE), bold: true)
+      text + TAB_LEFT + TAB_RIGHT + 2 * GroupTile.pad(ctx)
     end
 
     private def label_trailer : String
@@ -87,7 +122,7 @@ module PlantUML::Render
 
     # A14: the tab, then 15 and the second label if there is one.
     def header_width(ctx : Context) : Float64
-      tab_width(ctx) + (second.try { |s| SECOND_GAP + ctx.measure.width(s, ctx.font_size(nil, LABEL_SIZE), bold: true) + 2 * GroupTile.pad(ctx) } || 0.0)
+      tab_width(ctx) + (second.try { |s| SECOND_GAP + GroupTile.label_width(ctx, s, second_line(ctx), LABEL_SIZE) + 2 * GroupTile.pad(ctx) } || 0.0)
     end
 
     def place(ctx : Context, top : Float64) : Float64
@@ -277,7 +312,7 @@ module PlantUML::Render
       right = {hi + MARGIN_X, left + header_width(ctx) + MARGIN_X}.max
       @children.each do |c|
         next unless c.is_a?(ElseTile) && (l = c.label)
-        right = {right, left + ElseTile::LABEL_X + ctx.measure.width(l, ctx.font_size(nil, LABEL_SIZE), bold: true) + 2 * GroupTile.pad(ctx) + ElseTile::LABEL_END}.max
+        right = {right, left + ElseTile::LABEL_X + GroupTile.label_width(ctx, l, c.label_line(ctx), LABEL_SIZE) + 2 * GroupTile.pad(ctx) + ElseTile::LABEL_END}.max
       end
       {left, right}
     end
@@ -476,18 +511,15 @@ module PlantUML::Render
       top = layout.cy(@top) + MARGIN_Y
       frame = Rect.new(layout.cx(left), top, right - left, hh + comment_room(ctx) + @body + BODY_GAP)
       tab = Rect.new(frame.x, top, tab_width(ctx), hh)
-      kw = TextRun.new(keyword, frame.x + TAB_LEFT + GroupTile.pad(ctx), top + 1 + GroupTile.pad(ctx) + ctx.measure.ascent(ctx.font_size(nil, KEYWORD_SIZE)),
-        ctx.measure.width(keyword, ctx.font_size(nil, KEYWORD_SIZE), bold: true), ctx.font_size(nil, KEYWORD_SIZE))
+      kw = GroupTile.label_runs(ctx, keyword, keyword_line(ctx), KEYWORD_SIZE, frame.x + TAB_LEFT + GroupTile.pad(ctx), top + 1 + GroupTile.pad(ctx))
       sec = second.try do |s|
-        TextRun.new(s, tab.right + SECOND_GAP + GroupTile.pad(ctx), top + 2 + GroupTile.pad(ctx) + ctx.measure.ascent(ctx.font_size(nil, LABEL_SIZE)),
-          ctx.measure.width(s, ctx.font_size(nil, LABEL_SIZE), bold: true), ctx.font_size(nil, LABEL_SIZE))
+        GroupTile.label_runs(ctx, s, second_line(ctx), LABEL_SIZE, tab.right + SECOND_GAP + GroupTile.pad(ctx), top + 2 + GroupTile.pad(ctx))
       end
       elses = @children.compact_map do |c|
         next unless c.is_a?(ElseTile)
         line = layout.cy(c.top) + ElseTile::LINE_TOP
         label = c.label.try do |l|
-          TextRun.new(l, frame.x + ElseTile::LABEL_X + GroupTile.pad(ctx), line + 2 + GroupTile.pad(ctx) + ctx.measure.ascent(ctx.font_size(nil, LABEL_SIZE)),
-            ctx.measure.width(l, ctx.font_size(nil, LABEL_SIZE), bold: true), ctx.font_size(nil, LABEL_SIZE))
+          GroupTile.label_runs(ctx, l, c.label_line(ctx), LABEL_SIZE, frame.x + ElseTile::LABEL_X + GroupTile.pad(ctx), line + 2 + GroupTile.pad(ctx))
         end
         {line, label}
       end
@@ -504,7 +536,7 @@ module PlantUML::Render
       elses = g.elses.each
       @children.each do |c|
         if c.is_a?(ElseTile)
-          y, label = elses.next.as({Float64, TextRun?})
+          y, label = elses.next.as({Float64, Array(TextRun)?})
           Draw.else_line(sink.body, g.frame, y, label, layout.paints)
         else
           c.draw(layout, sink)
@@ -519,10 +551,18 @@ module PlantUML::Render
       raise Refused.new("a group's colour", ln) if g.color || g.body_color
       # `group [bar]` draws a tab 2 tall whose cut runs above it.
       raise Refused.new("a group with only a second label", ln) if g.kind.group? && g.secondary_label && !g.label
+      # The tab draws the whitespace before a `[` beside a run
+      # (`keyword_line`); any but spaces there is unmeasured.
+      if g.kind.group? && (s = g.secondary_label) && g.label.try(&.matches?(Creole::MONOSPACED))
+        before = g.source.rstrip.rchop("[#{s}]")
+        unless before[before.rstrip.size..].each_char.all?(' ')
+          raise Refused.new("a group's monospace label followed by whitespace other than spaces", ln)
+        end
+      end
       {g.label, g.secondary_label}.each do |l|
         raise Refused.new("an OpenIconic icon in a group label", ln) if l && OpenIconic.in?(l)
-        raise Refused.new("creole or an escape in a group label", ln) if l && DiagramChecks.creole?(l)
-        raise Refused.new("creole strike-through, a heading or a separator in a group label", ln) if l && DiagramChecks.creole_marks?(l, g.kind.group? && l == g.label ? DiagramChecks::LineMarks::Block : DiagramChecks::LineMarks::None)
+        raise Refused.new("creole or an escape in a group label", ln) if l && DiagramChecks.creole?(MonoLine.unwrapped(l))
+        raise Refused.new("creole strike-through, a heading or a separator in a group label", ln) if l && DiagramChecks.creole_marks?(MonoLine.unwrapped(l), g.kind.group? && l == g.label ? DiagramChecks::LineMarks::Block : DiagramChecks::LineMarks::None)
       end
     end
   end
@@ -554,6 +594,10 @@ module PlantUML::Render
     def height(ctx : Context) : Float64
       (label ? ctx.measure.line_height(ctx.font_size(nil, GroupTile::LABEL_SIZE)) + 2 * GroupTile.pad(ctx) : 0.0) + 2 + 4
     end
+
+    def label_line(ctx : Context) : Heads::Line?
+      label.try { |l| MonoLine.line(l, ctx.font_size(nil, GroupTile::LABEL_SIZE), true, "else label", @els.line_number, ctx.measure) }
+    end
   end
 
   Tiles.register(GroupStart) do |el, index, ctx|
@@ -576,8 +620,8 @@ module PlantUML::Render
     e = el.as(GroupElse)
     raise Refused.new("an else's colour", e.line_number) if e.color
     raise Refused.new("an OpenIconic icon in an else label", e.line_number) if e.label.try { |l| OpenIconic.in?(l) }
-    raise Refused.new("creole or an escape in an else label", e.line_number) if e.label.try { |l| DiagramChecks.creole?(l) }
-    raise Refused.new("creole strike-through in an else label", e.line_number) if e.label.try { |l| DiagramChecks.creole_marks?(l, DiagramChecks::LineMarks::None) }
+    raise Refused.new("creole or an escape in an else label", e.line_number) if e.label.try { |l| DiagramChecks.creole?(MonoLine.unwrapped(l)) }
+    raise Refused.new("creole strike-through in an else label", e.line_number) if e.label.try { |l| DiagramChecks.creole_marks?(MonoLine.unwrapped(l), DiagramChecks::LineMarks::None) }
     ElseTile.new(e, index)
   end
 
@@ -608,14 +652,14 @@ module PlantUML::Render
       f = g.frame
       l << tab(g.tab, p.tab)
       l << DL::Rect.new(f.x, f.y, f.w, f.h, p.frame)
-      bold(l, g.keyword, fill: p.group_header_font)
-      g.second.try { |s| bold(l, s, fill: p.group_font) }
+      g.keyword.each { |t| bold(l, t, fill: p.group_header_font) }
+      g.second.try(&.each { |s| bold(l, s, fill: p.group_font) })
     end
 
     # An else's dashed line across the frame, and its label.
-    def self.else_line(l : Prims, f : Rect, y : Float64, label : TextRun?, p : Paints) : Nil
+    def self.else_line(l : Prims, f : Rect, y : Float64, label : Array(TextRun)?, p : Paints) : Nil
       l << DL::Line.new(f.x, y, f.right, y, p.else_line)
-      label.try { |t| bold(l, t, fill: p.group_font) }
+      label.try(&.each { |t| bold(l, t, fill: p.group_font) })
     end
   end
 end

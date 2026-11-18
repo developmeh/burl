@@ -903,12 +903,31 @@ description, a transition's label and a state's note:
   spaces as U+00A0.
 - **A wrapped label cuts a run at its spaces** as it cuts plain text
   (S16): fixtures mono-wrap-*.
+- **Read since 2026-11-18 (lane-pumlmono2), in the places that otherwise
+  draw their text as written:** a group's tab and second label, an else
+  label, a divider, the title (a newpage's too), header, footer and
+  caption, and a legend's lines (`Render::MonoLine`). Each draws a run
+  as above, its weight kept (a group label and a divider stay bold), and
+  each line as tall as its own runs: `group ""mono""`'s tab is 2.573
+  shorter at 13 points, and a title block's lines stack each on its own
+  ascent. Two places read what follows the label with it, as
+  1.2026.10's commands capture it: `== ""m"" ==` draws the space after
+  the run as a bold U+00A0 run, and `group ""a"" [b]` the space before
+  the `[`, so that tab keeps the sans line's height. A one-line title,
+  header, footer, caption or legend that is one run, `title ""t""`, is
+  quoted to the parser, as to 1.2026.10, which draws `"t"` as written;
+  its lone `"`s stay refused. Fixtures: mono-group*, mono-divider*,
+  mono-padding, mono-title*, mono-header, mono-footer, mono-caption,
+  mono-newpage, mono-legend*; 1.2026.10 draws a group's border twice,
+  and the group pages drop the copy (plan 1354).
 
 Refused by name: what a place's own check refuses in the run's text or
 around it (a `"` left in a message's label or a state's note; a state's
-transition label draws one, 13 S2M; `<color>` in a label), a run in a heading ("creole inside a
-heading"), and a run in a group label, a divider, a title or a legend's
-body, which do not read the shared creole. A PNG or a PDF refuses a bold,
+transition label draws one, 13 S2M; `<color>` in a label; in the places
+above, anything but the run, so `""**b**""` and `""a"b""` are refused
+there), a run in a heading ("creole inside a heading"), a run in a ref
+or a delay, which do not read it, and, after a run's divider label or
+before a group's `[`, anything but spaces. A PNG or a PDF refuses a bold,
 italic or underlined monospace run ("styled monospace text"). Examples:
 `render_monospace_spec.cr`, `state_monospace_spec.cr`.
 

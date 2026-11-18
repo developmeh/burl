@@ -1,0 +1,5 @@
+@startuml
+A -> B : x
+== ""mono"" ==
+A -> B : y
+@enduml

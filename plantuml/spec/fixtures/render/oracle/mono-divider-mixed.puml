@@ -1,0 +1,5 @@
+@startuml
+A -> B : x
+== a ""m"" b ==
+A -> B : y
+@enduml

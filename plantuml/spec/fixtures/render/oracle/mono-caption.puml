@@ -1,0 +1,4 @@
+@startuml
+caption a ""c"" b
+A -> B : x
+@enduml

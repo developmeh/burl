@@ -1,0 +1,7 @@
+@startuml
+title
+""line one""
+plain ""two""
+end title
+A -> B : x
+@enduml

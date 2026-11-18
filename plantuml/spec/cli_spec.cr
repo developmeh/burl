@@ -158,7 +158,10 @@ describe "the plantuml command line (slice 7)" do
     # a source refused for anything else fails here.
     {
       "t08" => {"A -> B : x\nnewpage <b>bold</b>\nA -> B : y", 4},
-      "t22" => {"A -> B : x\nnewpage \"\"mono\"\"\nA -> B : y", 4},
+      # t22 was `newpage ""mono""` until lane-pumlmono2 drew a run in a
+      # title (2026-11-18, EQ against 1.2026.10); a run with a lone `"`
+      # after it is still refused.
+      "t22" => {"A -> B : x\nnewpage \"\"mono\"\"\"\nA -> B : y", 4},
       "x1"  => {"A -> B : x\nnewpage Second\nA -> B : y\nnewpage\nnewpage\nA -> B : z\nnewpage <b>b</b>\nA -> B : w", 9},
       "x2"  => {"title <b>b</b>\nA -> B : x\nnewpage\nA -> B : y", 3},
     }.each do |name, (body, line)|
