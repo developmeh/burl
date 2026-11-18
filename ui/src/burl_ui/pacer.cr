@@ -1,4 +1,5 @@
 require "./app"
+require "./animation_gate"
 
 module Burl
   module UI
@@ -119,7 +120,8 @@ module Burl
       # already gating, because `#input_active?` is stuck true whenever
       # `Composite.enabled?` answers false, whether that came from the
       # variable or from the settings panel.
-      def apply(active : Bool, elapsed : Float64) : Nil
+      def apply(active : Bool, elapsed : Float64, animating : Bool = false,
+                animation_fps : Int32 = AnimationGate::DEFAULT_FPS) : Nil
         # Re-read every frame (#330), so the settings panel's spinner is
         # a live control. `#target` only calls `SetTargetFPS` when the
         # number actually changes, so a window already idling at 15 that
@@ -133,7 +135,17 @@ module Burl
         end
 
         since = (@idle_since ||= elapsed)
-        target(@idle_fps) if elapsed - since >= IDLE_AFTER_SECONDS
+        if elapsed - since >= IDLE_AFTER_SECONDS
+          target(Pacer.idle_target(@idle_fps, animating, animation_fps))
+        end
+      end
+
+      # The idle frame rate, raised to `animation_fps` (`AnimationGate#fps`) while an
+      # animation runs. Never lowered: a person who set idle to 30 keeps
+      # 30. An animation does not count as input, so it never reaches
+      # `ACTIVE_FPS` either (plan 186; `animation_gate.cr` has the cost).
+      def self.idle_target(idle_fps : Int32, animating : Bool, animation_fps : Int32) : Int32
+        animating ? {idle_fps, animation_fps}.max : idle_fps
       end
 
       # `SetTargetFPS` only when the number actually changes. raylib

@@ -500,12 +500,20 @@ module Burl
       # the modes are ended and the next frame is not idle
       # (`#replaced_repaint_hint?`). If every draw is refused at the same
       # read, every frame stops there, and the footer may not be drawn.
+      #
+      # It also brackets the redraw for `AnimationGate`, whose records are
+      # what this redraw painted with a shader. A refused draw ends the
+      # bracket too: what it painted before stopping is what is on screen.
       def draw_guarded : Nil
-        @frame_trace.time(:draw) { draw }
-      rescue Burl::ReplacedRefused | Burl::PathEmptyRefused
-        @draws_refused += 1
-        @draw_refused_frame = @frame
-        reset_draw_modes!
+        @animation_gate.begin_draw!
+        begin
+          @frame_trace.time(:draw) { draw }
+        rescue Burl::ReplacedRefused | Burl::PathEmptyRefused
+          @draws_refused += 1
+          @draw_refused_frame = @frame
+          reset_draw_modes!
+        end
+        @animation_gate.end_draw!(@elapsed)
       end
 
       # Both are harmless when the mode is already off (burl-ff's re-pass).
