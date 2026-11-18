@@ -68,9 +68,28 @@ linkclose	ERR	link.a.svg	linkclose.b.svg	a </a> with no <a>
 gttitle	DIFF	gttitle.a.svg	gttitle.b.svg	a title "a&lt;b>c" vs "a&lt;b>d": the text after the raw > is read
 gthref	DIFF	gthref.a.svg	gthref.b.svg	an href ".../&lt;x>a" vs ".../&lt;x>b"
 gtfont	DIFF	gtfont.a.svg	gtfont.b.svg	font-family="'Fo>o'" before x: x 30 vs 31 is still read
-gtfonteq	EQ	gtfont.a.svg	gtfonteq.b.svg	font-family "'Fo>o'" vs "'Fo>p'", which is not compared: the tag does not end at the >
+gtfontdiff	DIFF	gtfont.a.svg	gtfontdiff.b.svg	font-family "'Fo>o'" vs "'Fo>p'": the family after the raw > is read and compared (this pair was gtfonteq, EQ only while the family went uncompared)
+gtfonteq	EQ	gtfont.a.svg	gtfonteq.b.svg	font-family "'Fo>o'" vs "'FO>O'", one family in another case: EQ only if the tag runs past the raw >; ended there, the rest of each is read as the text
 gttransform	ERR	link.a.svg	gttransform.b.svg	a transform= after a quoted > on its <g>: refused, not missed
 linkshow	DIFF	link.a.svg	linkshow.b.svg	xlink:show new vs replace
 linktype	DIFF	link.a.svg	linktype.b.svg	xlink:type simple vs extended
 linkactuate	DIFF	link.a.svg	linkactuate.b.svg	xlink:actuate onRequest vs onLoad
 linkdedupe	EQ	linktwice.a.svg	linktwice.a.svg	two <a>s with one key, around two texts, against themselves under --dedupe-oracle: the <a>s are not collapsed	--dedupe-oracle
+# --- a text's size and family (lane-pumlfont, plan 1354 backlog, 2026-11-17):
+# each DIFF read EQ before, as the text key left both out. An absent family is
+# the nearest enclosing <g>'s, and sans-serif with none.
+fontsize	DIFF	weight.b.svg	fontsize.b.svg	font-size 13 vs 14
+family	DIFF	weight.b.svg	family.b.svg	font-family sans-serif vs monospace
+familygdiff	DIFF	weight.b.svg	familyg.b.svg	sans-serif on the text vs monospace inherited from its <g>
+familygleak	DIFF	family.b.svg	familygclosed.b.svg	monospace on the text vs a closed sibling <g>'s monospace, which does not reach it
+fontsizefmt	EQ	weight.b.svg	fontsizefmt.b.svg	font-size 13 vs 13.0
+fontsizetol	EQ	weight.b.svg	fontsizetol.b.svg	font-size 13 vs 13.001, inside the tolerance
+familycase	EQ	weight.b.svg	familycase.b.svg	font-family sans-serif vs Sans-Serif
+familyabsent	EQ	weight.b.svg	familyabsent.b.svg	font-family sans-serif vs absent everywhere
+familyg	EQ	family.b.svg	familyg.b.svg	monospace on the text vs inherited from its <g>, as 1.2026.10 writes it
+fontsizeg	EQ	family.b.svg	fontsizeg.b.svg	size and family on the text vs inherited from its <g>
+familygnest	EQ	family.b.svg	familygnest.b.svg	monospace inherited through a nested <g>
+familygclosed	EQ	weight.b.svg	familygclosed.b.svg	a closed sibling <g>'s family does not reach the text
+fontsizepx	EQ	weight.b.svg	fontsizepx.b.svg	font-size 13 vs 13px, the one unit read as a bare number
+fontsizept	ERR	weight.b.svg	fontsizept.b.svg	font-size 13pt: any unit but px is refused, not read as 13 (burl-support's break pass, L1)
+gcomment	EQ	weight.b.svg	gcomment.b.svg	a <g font-family> inside a comment opens no <g>, so its family does not reach the text (burl-support's break pass, D1)
