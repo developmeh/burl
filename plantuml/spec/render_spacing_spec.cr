@@ -1,4 +1,5 @@
 require "./spec_helper"
+require "./render_provenance_spec"
 require "../src/plantuml/render"
 
 # Plan 318 slice 4: dividers, gaps and delays, against the oracle's own
@@ -26,7 +27,7 @@ describe "slice 4's dividers, gaps and delays, against the oracle's SVG" do
   layout = PlantUML::Render::Layout.compute(PlantUML.parse(RenderSpacingSpec::SOURCE))
 
   it "draws a divider and two gaps byte for byte as 1.2026.3 did (spacing-divider-gaps.svg)" do
-    PlantUML::Render::Svg.render(layout).should eq(RenderSpacingSpec.fixture("spacing-divider-gaps.svg"))
+    RenderProvenanceSpec.beside("spacing-divider-gaps.svg", PlantUML::Render::Svg.render(layout)).should eq(RenderSpacingSpec.fixture("spacing-divider-gaps.svg"))
   end
 
   it "makes a gap 25 tall bare and N tall as written" do
@@ -37,7 +38,7 @@ describe "slice 4's dividers, gaps and delays, against the oracle's SVG" do
   # titled ones.
   it "draws a delay byte for byte as 1.2026.3 did (spacing-delays.svg)" do
     l = RenderSpacingSpec.layout("participant A\nparticipant B\nparticipant C\nparticipant D\nA -> B : x\n...\nA -> B : y")
-    PlantUML::Render::Svg.render(l).should eq(RenderSpacingSpec.fixture("spacing-delays.svg"))
+    RenderProvenanceSpec.beside("spacing-delays.svg", PlantUML::Render::Svg.render(l)).should eq(RenderSpacingSpec.fixture("spacing-delays.svg"))
   end
 
   # D1 (burl-ff, 2026-10-05): a delay's label is sized as written and
@@ -45,7 +46,7 @@ describe "slice 4's dividers, gaps and delays, against the oracle's SVG" do
   # started; U+00A0 is kept, and `......` is a bare delay.
   it "trims a delay label as 1.2026.3 did (spacing-delay-trim.svg)" do
     l = RenderSpacingSpec.layout("A -> B : x\n... 5 minutes later ...\n...\u00A0nb\u00A0...\n......\nA -> B : y")
-    PlantUML::Render::Svg.render(l).should eq(RenderSpacingSpec.fixture("spacing-delay-trim.svg"))
+    RenderProvenanceSpec.beside("spacing-delay-trim.svg", PlantUML::Render::Svg.render(l)).should eq(RenderSpacingSpec.fixture("spacing-delay-trim.svg"))
   end
 
   # A label of spaces alone is drawn as U+00A0, untrimmed: 1.2026.3 has

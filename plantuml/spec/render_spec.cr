@@ -1,4 +1,5 @@
 require "./spec_helper"
+require "./render_provenance_spec"
 require "../src/plantuml/render"
 require "./gherkin/reader"
 require "./gherkin/layout_geometry"
@@ -301,7 +302,7 @@ describe PlantUML::Render::Layout do
     it "draws #{body.inspect} byte for byte as 1.2026.3 did (#{file})" do
       recorded = File.read(Path[__DIR__, "fixtures", "render", file])
       d = PlantUML.parse("@startuml\n!pragma teoz true\n#{body}\n@enduml\n")
-      PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(d)).should eq(recorded)
+      RenderProvenanceSpec.beside(file, PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(d))).should eq(recorded)
     end
   end
 

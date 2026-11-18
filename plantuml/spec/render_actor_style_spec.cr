@@ -1,4 +1,5 @@
 require "./spec_helper"
+require "./render_provenance_spec"
 require "../src/plantuml/render"
 require "./svg_geometry"
 
@@ -31,7 +32,7 @@ describe "skinparam actorStyle" do
   }.each do |(dir, file), body|
     it "draws #{body.lines.first(3).join(" / ")} as the oracle does (#{file})" do
       recorded = File.read(Path[__DIR__, "fixtures", "render", dir, "#{file}.svg"])
-      svg = ActorStyleSpec.shard(body)
+      svg = RenderProvenanceSpec.beside(Path[__DIR__, "fixtures", "render", dir, "#{file}.svg"], ActorStyleSpec.shard(body))
       SvgGeometry.difference(recorded, svg).should be_nil
       # Paint is read off 1.2026.3, whose SVG writer the shard's follows
       # (1.2026.8's prints `#F00` and `0`, which `paint_difference`

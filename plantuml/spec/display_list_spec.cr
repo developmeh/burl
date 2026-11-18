@@ -1,4 +1,5 @@
 require "./spec_helper"
+require "./render_provenance_spec"
 require "../src/plantuml/render"
 require "../tools/svg_list"
 
@@ -123,7 +124,7 @@ describe "the display list (slice DL)" do
     files.size.should be > 80
     files.each do |f|
       svg = File.read(f)
-      PlantUML::Render::Svg.serialise(SvgList.read(svg)).should eq(svg), "#{File.basename(f)} did not round-trip"
+      RenderProvenanceSpec.beside(f, PlantUML::Render::Svg.serialise(SvgList.read(svg))).should eq(svg), "#{File.basename(f)} did not round-trip"
     end
   end
 

@@ -1,4 +1,5 @@
 require "./spec_helper"
+require "./render_provenance_spec"
 require "../src/plantuml/render"
 require "./svg_geometry"
 require "./oracle_expected"
@@ -49,7 +50,7 @@ describe "slice 4's notes, against the oracle's SVG" do
   # T26's shape: one folded note left of the first column, which hangs
   # past the canvas's left edge and so moves it (A17).
   it "draws `note left of A` byte for byte as 1.2026.3 did (notes-left-of.svg)" do
-    RenderNotesSpec.render("A -> B : x\nnote left of A : n").should eq(RenderNotesSpec.fixture("notes-left-of.svg"))
+    RenderProvenanceSpec.beside("notes-left-of.svg", RenderNotesSpec.render("A -> B : x\nnote left of A : n")).should eq(RenderNotesSpec.fixture("notes-left-of.svg"))
   end
 
   # Every shape and every participant placement in one diagram: right of
@@ -64,7 +65,7 @@ describe "slice 4's notes, against the oracle's SVG" do
   it "draws every note shape and placement as the oracle did (notes-every-shape.svg)" do
     body = "participant A\nparticipant B\nparticipant C\nA -> B : x\nnote right of B : nr\n" \
            "hnote over A : nh\nrnote over C : rr\nnote over A, C : spans\nnote over B : two\\nlines"
-    ours = RenderNotesSpec.shapes(RenderNotesSpec.render(body))
+    ours = RenderNotesSpec.shapes(RenderProvenanceSpec.beside("notes-every-shape.svg", RenderNotesSpec.render(body)))
     theirs = RenderNotesSpec.shapes(RenderNotesSpec.fixture("notes-every-shape.svg"))
     ours.count { |l| RenderNotesSpec.head?(l) }.should eq(theirs.count { |l| RenderNotesSpec.head?(l) })
     ours.reject { |l| RenderNotesSpec.head?(l) }.should eq(theirs.reject { |l| RenderNotesSpec.head?(l) })
@@ -76,12 +77,12 @@ describe "slice 4's notes, against the oracle's SVG" do
   # with no body lines draws nothing and takes no room. Recorded
   # 2026-10-05 off 1.2026.3; 1.2026.8 draws the same geometry.
   it "draws an empty note byte for byte as 1.2026.3 did (notes-empty.svg)" do
-    RenderNotesSpec.render("A -> B : x\nnote over A :\nA -> B : y").should eq(RenderNotesSpec.fixture("notes-empty.svg"))
-    RenderNotesSpec.render("A -> B : x\nnote over A\n\nend note\nA -> B : y").should eq(RenderNotesSpec.fixture("notes-empty.svg"))
+    RenderProvenanceSpec.beside("notes-empty.svg", RenderNotesSpec.render("A -> B : x\nnote over A :\nA -> B : y")).should eq(RenderNotesSpec.fixture("notes-empty.svg"))
+    RenderProvenanceSpec.beside("notes-empty.svg", RenderNotesSpec.render("A -> B : x\nnote over A\n\nend note\nA -> B : y")).should eq(RenderNotesSpec.fixture("notes-empty.svg"))
   end
 
   it "draws a note of blank lines byte for byte as 1.2026.3 did (notes-blank-lines.svg)" do
-    RenderNotesSpec.render("A -> B : x\nnote over A\n\n\nend note\nA -> B : y").should eq(RenderNotesSpec.fixture("notes-blank-lines.svg"))
+    RenderProvenanceSpec.beside("notes-blank-lines.svg", RenderNotesSpec.render("A -> B : x\nnote over A\n\n\nend note\nA -> B : y")).should eq(RenderNotesSpec.fixture("notes-blank-lines.svg"))
   end
 
   it "draws nothing for a block note with no body lines" do
@@ -93,17 +94,17 @@ describe "slice 4's notes, against the oracle's SVG" do
   # Recorded 2026-10-05 off 1.2026.3; 1.2026.8 draws the same.
   it "draws a note right of a message byte for byte as 1.2026.3 did (notes-attached-right.svg)" do
     body = "participant A\nparticipant B\nparticipant C\nA -> B : x\nnote right : n"
-    RenderNotesSpec.render(body).should eq(RenderNotesSpec.fixture("notes-attached-right.svg"))
+    RenderProvenanceSpec.beside("notes-attached-right.svg", RenderNotesSpec.render(body)).should eq(RenderNotesSpec.fixture("notes-attached-right.svg"))
   end
 
   it "makes the row as tall as a note on the message, the arrow kept (notes-attached-tall.svg)" do
     body = "participant A\nparticipant B\nparticipant C\nA -> B : y\nnote left : n\\ntwo\\nthree"
-    RenderNotesSpec.render(body).should eq(RenderNotesSpec.fixture("notes-attached-tall.svg"))
+    RenderProvenanceSpec.beside("notes-attached-tall.svg", RenderNotesSpec.render(body)).should eq(RenderNotesSpec.fixture("notes-attached-tall.svg"))
   end
 
   it "lets a note on a message overhang the last column, and the next message follow the row (notes-attached-overhang.svg)" do
     body = "participant A\nparticipant B\nparticipant C\nA -> C : x\nnote right : n\nB -> C : y"
-    RenderNotesSpec.render(body).should eq(RenderNotesSpec.fixture("notes-attached-overhang.svg"))
+    RenderProvenanceSpec.beside("notes-attached-overhang.svg", RenderNotesSpec.render(body)).should eq(RenderNotesSpec.fixture("notes-attached-overhang.svg"))
   end
 
   # With nothing before it the oracle draws nothing (05 D21, T46).
@@ -113,7 +114,7 @@ describe "slice 4's notes, against the oracle's SVG" do
   # pushes a `&` note clear of the members before it, so overlapping notes
   # are drawn apart (upstream 2c679666; `render_amp_notes_spec.cr`).
   it "puts a `&` note in the row of the note before it (notes-parallel-pair.svg)" do
-    RenderNotesSpec.render("participant A\nparticipant B\nparticipant C\nparticipant D\nA -> B : m\nnote over A : a\n& note over C : b").should eq(RenderNotesSpec.fixture("notes-parallel-pair.svg"))
+    RenderProvenanceSpec.beside("notes-parallel-pair.svg", RenderNotesSpec.render("participant A\nparticipant B\nparticipant C\nparticipant D\nA -> B : m\nnote over A : a\n& note over C : b")).should eq(RenderNotesSpec.fixture("notes-parallel-pair.svg"))
   end
 
   it "aligns a `&` row of notes on their contacts, half their heights (notes-parallel-contact.svg)" do
@@ -129,11 +130,11 @@ describe "slice 4's notes, against the oracle's SVG" do
   end
 
   it "puts a `&` message in a note's row on the larger contact (notes-parallel-message.svg)" do
-    RenderNotesSpec.render("participant A\nparticipant B\nparticipant C\nparticipant D\nnote over A : a\n& C -> D : m\\nm2").should eq(RenderNotesSpec.fixture("notes-parallel-message.svg"))
+    RenderProvenanceSpec.beside("notes-parallel-message.svg", RenderNotesSpec.render("participant A\nparticipant B\nparticipant C\nparticipant D\nnote over A : a\n& C -> D : m\\nm2")).should eq(RenderNotesSpec.fixture("notes-parallel-message.svg"))
   end
 
   it "adds a `&` note to a row of two `&` messages (notes-parallel-three.svg)" do
-    RenderNotesSpec.render("participant A\nparticipant B\nparticipant C\nparticipant D\nA -> B : m\n& C -> D : k\n& note over A : n").should eq(RenderNotesSpec.fixture("notes-parallel-three.svg"))
+    RenderProvenanceSpec.beside("notes-parallel-three.svg", RenderNotesSpec.render("participant A\nparticipant B\nparticipant C\nparticipant D\nA -> B : m\n& C -> D : k\n& note over A : n")).should eq(RenderNotesSpec.fixture("notes-parallel-three.svg"))
   end
 
   # A `/` note after a note of its height drew exactly as a `&` one under
@@ -157,7 +158,7 @@ describe "slice 4's notes, against the oracle's SVG" do
   end
 
   it "pushes a `/` note clear of the one it merges with (notes-slash-push.svg)" do
-    RenderNotesSpec.render("participant A\nparticipant B\nparticipant C\nparticipant D\nnote over D : a much wider over note\n/ note over B, C : two").should eq(RenderNotesSpec.fixture("notes-slash-push.svg"))
+    RenderProvenanceSpec.beside("notes-slash-push.svg", RenderNotesSpec.render("participant A\nparticipant B\nparticipant C\nparticipant D\nnote over D : a much wider over note\n/ note over B, C : two")).should eq(RenderNotesSpec.fixture("notes-slash-push.svg"))
   end
 
   # A `/` after a `&` row merges with the row's last note, and the pair
@@ -228,7 +229,7 @@ describe "slice 4's notes, against the oracle's SVG" do
     "notes-block-tab-spaces"     => "A -> B : m\nnote right\n  \tab\na b\t \nwider line here\nend note",
   }.each do |name, body|
     it "draws #{name} byte for byte as 1.2026.3 did (#{name}.svg)" do
-      RenderNotesSpec.render(body).should eq(RenderNotesSpec.fixture("#{name}.svg"))
+      RenderProvenanceSpec.beside("#{name}.svg", RenderNotesSpec.render(body)).should eq(RenderNotesSpec.fixture("#{name}.svg"))
     end
   end
 

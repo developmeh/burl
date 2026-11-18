@@ -139,21 +139,16 @@ module SvgGeometry
     nil
   end
 
-  # The miter join 1.2026.8 and 1.2026.10 write into every polygon's style
-  # and the shard does not yet. Plan 1354's backlog has the item that makes
-  # the shard write it (miterlimit). Until then `paint_value` reads exactly
-  # this pair as absent; any other join or limit is still a difference.
-  JAR_MITER = {"stroke-linejoin" => "miter", "stroke-miterlimit" => "10"}
-
   # One paint attribute of `n` by what it means rather than how it is
   # written. Measured on the six colour pages on 1.2026.10 (plan 1354,
-  # 2026-11-17), the jar and the shard spell the same paint four ways:
+  # 2026-11-17), the jar and the shard spell the same paint three ways:
   # - a colour in three hex digits (`#F00` is `#FF0000`, `OracleGeometry.hex`),
   #   alone or as a style's stroke;
   # - an opacity as a number (`0` is `0.00000`);
   # - a text's font-family, which the jar writes once on an enclosing `<g>`
-  #   and the shard on each text;
-  # - `JAR_MITER`.
+  #   and the shard on each text.
+  # A polygon's miter join is compared as written, so a shard that stops
+  # writing the jar's (svg.cr's `style`) differs.
   def self.paint_value(n : OracleSvg::Node, k : String) : String?
     case k
     when "fill"         then OracleGeometry.hex(n[k]?)
@@ -169,8 +164,6 @@ module SvgGeometry
     when "style"
       n[k]?.try do |s|
         pairs = s.split(';').reject(&.empty?).map { |pair| k2, _, v = pair.partition(':'); {k2, v} }
-        found = pairs.select { |(k2, _)| JAR_MITER.has_key?(k2) }.to_h
-        pairs.reject! { |(k2, _)| JAR_MITER.has_key?(k2) } if found == JAR_MITER
         pairs.join(';') { |(k2, v)| k2 == "stroke" ? "#{k2}:#{OracleGeometry.hex(v)}" : "#{k2}:#{v}" }
       end
     else n[k]?

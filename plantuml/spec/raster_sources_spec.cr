@@ -1,4 +1,5 @@
 require "./spec_helper"
+require "./render_provenance_spec"
 require "../src/plantuml/render"
 
 # The raster checks' corpus (`spec/fixtures/raster/`, plan 318 slice 10):
@@ -40,7 +41,7 @@ describe "the raster corpus" do
     RasterSourcesSpec.sources.each do |name, source|
       file = "#{name}.svg"
       next unless RasterSourcesSpec.fixtures.includes?(file) && !RasterSourcesSpec.oracle_svgs.includes?(file)
-      RasterSourcesSpec.svg(source).should eq(File.read(RasterSourcesSpec::RENDER / file)), "#{name}.puml does not draw #{file}"
+      RenderProvenanceSpec.beside(file, RasterSourcesSpec.svg(source)).should eq(File.read(RasterSourcesSpec::RENDER / file)), "#{name}.puml does not draw #{file}"
       compared += 1
     end
     compared.should eq(107)
