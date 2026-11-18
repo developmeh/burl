@@ -254,7 +254,9 @@ app_pid=""
 
 # Every line must carry the thread column. A log from a binary older than
 # it would otherwise pass the thread check by having nothing to judge.
-awk -F'\t' 'NF != 4 { bad++ } END { exit bad > 0 }' "$work/frames.tsv" \
+# At least four, not exactly four: since plan 186 the frame ring appends
+# its facts after the thread column, and fields 1-4 are unchanged.
+awk -F'\t' 'NF < 4 { bad++ } END { exit bad > 0 }' "$work/frames.tsv" \
   || die "frame log lines without a thread column -- this binary predates it; refusing a verdict"
 awk -F'\t' -v main="$main_tid" '
   $4 != main { off++; if (!first) { first = $1; firstw = $2; firstt = $4 } }

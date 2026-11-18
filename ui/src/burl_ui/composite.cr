@@ -148,6 +148,16 @@ module Burl
       getter? enabled : Bool
       getter redraws : Int64 = 0_i64
       getter reuses : Int64 = 0_i64
+      # `#redraws` when this frame's verdict was asked, so the frame ring
+      # can tell a redrawn frame from a re-presented or minimised one.
+      @redraws_at_verdict : Int64 = 0_i64
+
+      # Whether the frame since the last `#idle?` redrew, rather than
+      # re-presenting the texture or (minimised) drawing nothing. Read by
+      # the frame ring at the top of the next pass (plan 186).
+      def drew_last_frame? : Bool
+        @redraws != @redraws_at_verdict
+      end
 
       @target : Raylib::RenderTexture2D?
       @last_redraw_at : Float64? = nil
@@ -225,6 +235,7 @@ module Burl
       # deliberate one-frame lag that used to be documented here is gone
       # with the gate that needed it.
       def idle?(app : App) : Bool
+        @redraws_at_verdict = @redraws
         # The gate, re-read (#330). Turning it off mid-run costs
         # nothing: `#frame` falls straight through to the four lines it
         # replaced, and the render texture it already allocated is

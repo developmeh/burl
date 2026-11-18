@@ -5,6 +5,11 @@ module Burl
     #
     #     <frame>\t<wall ms since the epoch>\t<ms since the previous tick>\t<OS thread id>
     #
+    # followed, since plan 186's frame ring, by seven more columns about
+    # the same frame (`FrameRing.columns`): drawn, forced, draw ms,
+    # composite ms, decoration ms, adopted data_version, handed-off note.
+    # A reader that wants the four reads fields 1-4 and ignores the rest.
+    #
     # measured start-to-start at the top of the loop, so a frame that
     # stalls anywhere -- in `app.update`, in the draw, at the one
     # `Fiber.yield` while another fiber holds the thread -- shows as one
@@ -54,11 +59,22 @@ module Burl
       end
 
       # Called once, at the top of every frame.
+      #
+      # `extra`, when given, is appended after the four columns, after a
+      # tab: the frame's facts from `FrameRing.columns` (plan 186). The
+      # four columns are unchanged, byte for byte, because
+      # `frame-stall.sh`, plan 1509's `perf/ui.sh` and
+      # `perf/pickup-match.pl` parse them. The loop passes the `now` and
+      # `wall` it gave `FrameRing#tick`, so the ring and this file hold
+      # the same interval rather than two readings a few microseconds
+      # apart.
       def tick(wall : Time = Time.utc, now : Time::Instant = Time.instant,
-               thread_id : Int64 = FrameLog.os_thread_id) : Nil
+               thread_id : Int64 = FrameLog.os_thread_id, extra : String? = nil) : Nil
         if previous = @previous
           interval = (now - previous).total_milliseconds
-          @io << @frame << '\t' << wall.to_unix_ms << '\t' << interval.round(3) << '\t' << thread_id << '\n'
+          @io << @frame << '\t' << wall.to_unix_ms << '\t' << interval.round(3) << '\t' << thread_id
+          @io << '\t' << extra if extra
+          @io << '\n'
           @io.flush
         end
         @previous = now

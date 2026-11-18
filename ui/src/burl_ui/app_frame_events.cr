@@ -1,0 +1,91 @@
+require "./app"
+require "./frame_log"
+require "./composite"
+require "./frame_ring"
+
+module Burl
+  module UI
+    # The frame ring, and the two events a frame can carry into it
+    # (plan 186, REVIEW 1532; asked for by plan 1509's harness).
+    #
+    # The events are data only. Nothing draws them. They let a driver
+    # match a frame by identity rather than by a time window:
+    #
+    # - **an external change adopted**: the frame on which another
+    #   writer's change reached this window, carrying the `data_version`
+    #   adopted. It is marked where `@external_change_frame` is set, which
+    #   happens only when the change moved a note or a shader, so a
+    #   commit that changed nothing on screen marks nothing.
+    # - **a note opened through the hand-off**: the frame on which a
+    #   `burl://` link handed over by a second launch changed the note the
+    #   body shows, carrying that note. Only the hand-off's `note` verb
+    #   marks it (`ui.cr`, through `#follow_handoff_link!`); a link
+    #   clicked inside the window is not a hand-off. A followed link that
+    #   opened nothing marks nothing: one to the note already shown, or
+    #   one the guidance editor refused to leave for (burl-support's
+    #   break pass). Otherwise plan 1509's hand-off timings would mix in
+    #   near-zero samples of opens that did no work.
+    #
+    # Each is taken once, by the loop's close of the frame, and cleared.
+    class App
+      # The last `FrameRing::CAPACITY` frames. `ui.cr` fills it; the
+      # frame and composition views read it.
+      getter frame_ring : FrameRing = FrameRing.new
+
+      @frame_adopted_version : Int64? = nil
+      @frame_handoff_note : Int64? = nil
+
+      # This frame adopted another writer's change at `version`.
+      def mark_external_adoption!(version : Int64) : Nil
+        @frame_adopted_version = version
+      end
+
+      # Follows a `burl://` link the hand-off delivered, as
+      # `#follow_burl_link!` does and answering what it answers, and marks
+      # this frame only if the body now shows a different note.
+      def follow_handoff_link!(url : String) : Bool
+        before = @body_note_id
+        followed = follow_burl_link!(url)
+        after = @body_note_id
+        @frame_handoff_note = after if followed && after && after != before
+        followed
+      end
+
+      # Called once, first thing in each pass of `ui.cr`'s loop. It
+      # closes the frame that just ended into the ring, then times it, then
+      # hands `FrameLog` that same entry, from the same two clock readings,
+      # so the file and the ring cannot disagree.
+      #
+      # Closing at the top of the next pass rather than at the end of this
+      # one, because everything a frame did is still intact here: the
+      # phase times (`FrameTrace#begin_frame!` resets them just after),
+      # `Composite`'s redraw (its next verdict has not been asked), the
+      # gate's forced flag and the frame's events. And it keeps the loop's
+      # change to one line, which `ui.cr`'s 500-line shape limit needs.
+      def frame_ring_tick!(frame_log : FrameLog?, composite : Composite) : Nil
+        drawn = composite.drew_last_frame?
+        adopted, handed = take_frame_events
+        @frame_ring.close!(FrameRing::Facts.new(
+          drawn: drawn,
+          forced: @animation_gate.take_forced_frame?,
+          draw_ms: @frame_trace.ms_of(FrameTrace::Phase::Draw),
+          composite_ms: @frame_trace.ms_of(FrameTrace::Phase::Composite),
+          decoration_ms: drawn ? @animation_gate.last_draws.sum(&.cpu_ms) : 0.0,
+          adopted_version: adopted,
+          handoff_note: handed))
+        now = Time.instant
+        wall = Time.utc
+        finished = @frame_ring.tick(now, wall)
+        frame_log.try(&.tick(wall, now, extra: finished.try { |entry| FrameRing.columns(entry) }))
+      end
+
+      # This frame's events, cleared as they are read.
+      def take_frame_events : {Int64?, Int64?}
+        events = {@frame_adopted_version, @frame_handoff_note}
+        @frame_adopted_version = nil
+        @frame_handoff_note = nil
+        events
+      end
+    end
+  end
+end

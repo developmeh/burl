@@ -1,0 +1,138 @@
+module Burl
+  module UI
+    # The last `CAPACITY` frames, one entry each: the one place frame
+    # numbers come from (plan 186, REVIEW 1532).
+    #
+    # Three readers want frame numbers: the in-app frame and composition
+    # views, plan 1509's harness (through `FrameLog`'s file), and the
+    # burl-otel telemetry. If each took its own, they would disagree
+    # about the same frame. So `ui.cr`'s loop fills this once per frame
+    # and every reader reads it. `FrameLog` writes the entry it is handed
+    # rather than timing anything itself.
+    #
+    # A frame is closed in two steps, because what is known about it
+    # arrives at two different times:
+    #
+    # - `#close!`, at the end of the loop body, records what the frame
+    #   did: whether it redrew, whether the animation gate forced that
+    #   redraw, the draw and composite phase times, decoration's time,
+    #   and the frame's events.
+    # - `#tick`, at the top of the next pass, knows how long it took,
+    #   start to start, as `FrameLog` has always measured it. It pushes
+    #   the finished entry.
+    #
+    # So an entry's interval and its facts describe the same frame, and
+    # the interval includes the pacer's wait inside `EndDrawing`.
+    #
+    # Times are UI-thread time, read with the monotonic clock. GPU time
+    # is not here, and nothing that reads this should call it a total.
+    class FrameRing
+      # 40 s at the idle rate of 15 fps, 10 s at 60. Every entry is a
+      # struct, so the ring's memory is fixed: about 80 bytes an entry.
+      CAPACITY = 600
+
+      # One finished frame. `wall_ms` is when the next frame began, which
+      # is the second column `FrameLog` has always written.
+      record Entry,
+        frame : Int64,
+        wall_ms : Int64,
+        interval_ms : Float64,
+        drawn : Bool,
+        forced : Bool,
+        draw_ms : Float64,
+        composite_ms : Float64,
+        decoration_ms : Float64,
+        adopted_version : Int64?,
+        handoff_note : Int64?
+
+      # What `#close!` learned about the frame that is running, waiting
+      # for `#tick` to time it.
+      record Facts,
+        drawn : Bool = false,
+        forced : Bool = false,
+        draw_ms : Float64 = 0.0,
+        composite_ms : Float64 = 0.0,
+        decoration_ms : Float64 = 0.0,
+        adopted_version : Int64? = nil,
+        handoff_note : Int64? = nil
+
+      getter capacity : Int32
+
+      @entries : Array(Entry)
+      # Where the next entry goes once the ring is full; the oldest.
+      @next = 0
+      @previous : Time::Instant? = nil
+      @facts = Facts.new
+      @frame = 0_i64
+
+      def initialize(@capacity : Int32 = CAPACITY)
+        raise ArgumentError.new("a ring needs room for one frame") if @capacity < 1
+        @entries = Array(Entry).new(@capacity)
+      end
+
+      # Ends the frame that just ran and starts timing the next. Answers
+      # the finished entry, or nil on the very first pass, which has no
+      # frame behind it to time.
+      def tick(now : Time::Instant = Time.instant, wall : Time = Time.utc) : Entry?
+        entry = nil
+        if previous = @previous
+          @frame += 1
+          f = @facts
+          entry = Entry.new(@frame, wall.to_unix_ms, (now - previous).total_milliseconds,
+            f.drawn, f.forced, f.draw_ms, f.composite_ms, f.decoration_ms,
+            f.adopted_version, f.handoff_note)
+          push(entry)
+        end
+        @previous = now
+        @facts = Facts.new
+        entry
+      end
+
+      # What the running frame did. Called once, after it has drawn or
+      # re-presented.
+      def close!(facts : Facts) : Nil
+        @facts = facts
+      end
+
+      def size : Int32
+        @entries.size
+      end
+
+      # Oldest first.
+      def each(& : Entry ->) : Nil
+        if @entries.size < @capacity
+          @entries.each { |entry| yield entry }
+        else
+          @capacity.times { |i| yield @entries[(@next + i) % @capacity] }
+        end
+      end
+
+      def last? : Entry?
+        return nil if @entries.empty?
+        @entries.size < @capacity ? @entries.last : @entries[(@next - 1) % @capacity]
+      end
+
+      private def push(entry : Entry) : Nil
+        if @entries.size < @capacity
+          @entries << entry
+        else
+          @entries[@next] = entry
+          @next = (@next + 1) % @capacity
+        end
+      end
+
+      # The columns `FrameLog` appends after its four, tab-separated and
+      # without a leading tab: drawn and forced as 0 or 1, the three
+      # times in ms to 3 places, then the adopted data_version and the
+      # handed-off note id, each "-" when the frame had none.
+      def self.columns(entry : Entry) : String
+        String.build do |io|
+          io << (entry.drawn ? 1 : 0) << '\t' << (entry.forced ? 1 : 0) << '\t'
+          io << entry.draw_ms.round(3) << '\t' << entry.composite_ms.round(3) << '\t'
+          io << entry.decoration_ms.round(3) << '\t'
+          io << (entry.adopted_version || '-') << '\t' << (entry.handoff_note || '-')
+        end
+      end
+    end
+  end
+end

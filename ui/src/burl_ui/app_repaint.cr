@@ -1,4 +1,7 @@
 require "./app"
+# Plan 186: the frame ring and its events, which `ui.cr` ticks once a
+# frame. Required from here because `ui.cr` is at its line limit.
+require "./app_frame_events"
 
 module Burl
   module UI
