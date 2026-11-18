@@ -104,10 +104,15 @@ module PlantUML::State
     # `->o` an arrow 5 back from the target end with a ring on that end
     # (`ExtremityCircleCross`, `ExtremityArrowAndCircle`, read at 149874a).
     private def self.draw_link(items : Array(Render::DL::Prim), ps : Array(Point), at_start : Bool, l : Description::Link,
-                               lb : Label?, at : Point, m : Render::TextMeasure) : Nil
+                               lb : Label?, at : Point, m : Render::TextMeasure, paints : Styled? = nil) : Nil
       return if l.hidden || opale?(l, ps)
       return draw_note_link(items, ps) if l.tags.includes?(NOTE_TAG)
       st = style(l)
+      # A `<style>` paint (S12a); `Styled` refuses one beside an inline style.
+      if p = paints
+        st = st.copy_with(colour: p.arrow_line || st.colour, width: p.arrow_width || st.width)
+      end
+      ink = paints.try(&.arrow_ink) || INK
       run = at_start ? ps.reverse : ps
       c, s = tangent(run)
       dest = run[-1]
@@ -135,7 +140,7 @@ module PlantUML::State
       return unless lb
       draw_link_note(items, lb, at, m) if lb.note
       label_lines(lb, at, m).each do |(tx, base, k, below)|
-        Render::Creole.runs(lb.lines[k], tx, base, below, m).each { |tr| Render::Draw.text(items, tr, fill: INK) }
+        Render::Creole.runs(lb.lines[k], tx, base, below, m).each { |tr| Render::Draw.text(items, tr, fill: ink) }
       end
     end
 

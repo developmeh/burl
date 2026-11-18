@@ -1,0 +1,11 @@
+@startuml
+<style>
+diamond { BackgroundColor #AAAAAA; LineColor #BB0000; LineThickness 3 }
+</style>
+state S1
+S1 : desc
+state c <<choice>>
+[*] --> S1
+S1 --> c : lbl
+c --> [*]
+@enduml

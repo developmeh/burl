@@ -441,7 +441,8 @@ module PlantUML
         j
       elsif text =~ /\A<style>.*<\/style>\z/i
         unsupported(number, raw, "<style>", Unsupported::Reason::OutOfScope,
-          "the reference implementation rejects a one-line <style> (T85, T86)")
+          "the text-art oracle (1.2026.3) rejects a one-line <style> (T85, T86); the picture oracle draws it, " \
+          "and burl does not read the style language in a sequence diagram")
         index
       elsif text =~ /\A<style[ \t\n\x0B\f\r\x{00A0}]*\w+[ \t\n\x0B\f\r\x{00A0}]*=/i
         unsupported(number, raw, "<style>", Unsupported::Reason::OutOfScope,

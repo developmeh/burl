@@ -201,12 +201,13 @@ module PlantUML::State
       check_regions(g, tree)
       check_frames(g)
       check_json(g)
+      paints = Styled.new(g)
       tree.runs.each do |c|
         raise Render::Refused.new("a description on a composite state laid out in its own run") if g.fields[c]?
       end
       inner = {} of String => Laid
       tree.runs.each do |c|
-        inner[c] = run(g, tree, c, m, dot, inner, texts)
+        inner[c] = run(g, tree, c, m, dot, inner, texts, paints)
         # A composite with regions is its own part, then each region; the
         # regions, deeper, ran first (w09's capture: CapsLock's run, then
         # ScrollLock's, then the composite's own NumLock part).
@@ -214,7 +215,7 @@ module PlantUML::State
           inner[c] = concurrent([inner[c]] + rs.map { |r| inner[r] }, g.separators[c])
         end
       end
-      run(g, tree, nil, m, dot, inner, texts)
+      run(g, tree, nil, m, dot, inner, texts, paints)
     end
 
     # A composite's image (`InnerStateAutonom`, read at 149874a): its name,
@@ -318,7 +319,7 @@ module PlantUML::State
     # `nodesep`/`ranksep` and numbers its ids from 6 again
     # (`GroupMakerState`: a fresh `Bibliotekon`).
     private def self.run(g : Graph, tree : Tree, container : String?, m : Render::TextMeasure, dot : String,
-                         inner : Hash(String, Laid), texts : Array(String)?) : Laid
+                         inner : Hash(String, Laid), texts : Array(String)?, paints : Styled) : Laid
       pl = plan_run(g, tree, container, m, inner)
       separations(pl.links, pl.labels, pl.edges) unless container
       text = Description::Dot.text(pl.nodes, pl.edges, pl.clusters, seps: container.nil?)
@@ -374,9 +375,9 @@ module PlantUML::State
           next draw_frame(items, pl.groups[k], pl.headers[k], move.call({x0, y0}), x1 - x0, y1 - y0, m) if g.frames.includes?(pl.groups[k].alias)
           draw_cluster(items, pl.groups[k], pl.headers[k], move.call({x0, y0}), x1 - x0, y1 - y0, move.call(title), m, g.styles[pl.groups[k].alias]?)
         end
-        draw_ents(items, pl, at.map { |p| move.call(p) }, pointers, draw_ups, inner, m, g.styles)
+        draw_ents(items, pl, at.map { |p| move.call(p) }, pointers, draw_ups, inner, m, g.styles, paints)
         pl.links.each_with_index do |l, j|
-          draw_link(items, paths[j].map { |p| move.call(p) }, at_start[j], l, pl.labels[j], move.call(label_at[j]), m)
+          draw_link(items, paths[j].map { |p| move.call(p) }, at_start[j], l, pl.labels[j], move.call(label_at[j]), m, paints)
         end
         nil
       end
@@ -387,7 +388,8 @@ module PlantUML::State
     # A run's entities at their drawn corners: a port by its frame (S9), a
     # note with its pointer (S7), anything else as itself.
     private def self.draw_ents(items : Array(Render::DL::Prim), pl : RunPlan, at : Array(Point), pointers : Hash(String, Pointer),
-                               ups : Hash(String, Bool), inner : Hash(String, Laid), m : Render::TextMeasure, styles : Hash(String, Style)) : Nil
+                               ups : Hash(String, Bool), inner : Hash(String, Laid), m : Render::TextMeasure, styles : Hash(String, Style),
+                               paints : Styled) : Nil
       pl.ents.each_with_index do |e, i|
         if e.kind.port?
           draw_port(items, e, pl.images[i], at[i], ups[e.alias], m)
@@ -396,7 +398,7 @@ module PlantUML::State
         elsif e.kind.json?
           draw_json(items, e, pl.images[i], at[i], m)
         else
-          draw_entity(items, e, pl.images[i], at[i], m, inner[e.alias]?, styles[e.alias]?)
+          draw_entity(items, e, pl.images[i], at[i], m, inner[e.alias]?, styles[e.alias]?, paints)
         end
       end
     end
@@ -431,7 +433,7 @@ module PlantUML::State
     end
 
     private def self.draw_entity(items : Array(Render::DL::Prim), e : Entity, img : Image, at : Point, m : Render::TextMeasure,
-                                 inner : Laid? = nil, st : Style? = nil) : Nil
+                                 inner : Laid? = nil, st : Style? = nil, paints : Styled? = nil) : Nil
       x, y = at
       dot = Render::DL::Stroke.new(DOT, 1.0)
       if inner
@@ -447,27 +449,29 @@ module PlantUML::State
         items << Render::DL::Ellipse.new(x + r, y + r, r, r, Render::DL::Paint.new(fill: "none", stroke: dot))
         items << Render::DL::Ellipse.new(x + r, y + r, END_INNER, END_INNER, Render::DL::Paint.new(fill: DOT, stroke: dot))
       in .choice?, .fork_join?, .history?, .deep_history?, .sdl?
-        draw_pseudo(items, e, img, x, y, m)
+        draw_pseudo(items, e, img, x, y, m, paints)
       in .note?, .entry_point?, .exit_point?, .input_pin?, .output_pin?, .expansion_input?, .expansion_output?, .json?
         nil # drawn by `run`: a note with its pointer, a port by its frame, json with its data
       in .state?
         # Its colours (S10; w33): the background, the border on the box and
         # the name's line, and the name's ink; the description keeps the
-        # default ink.
-        line = border(st)
-        items << Render::DL::Rect.new(x, y, img.w, img.h, Render::DL::Paint.new(fill: back(st, FILL), stroke: line), CORNER, CORNER)
+        # default ink. Without an inline colour, the `<style>` paint (S12a);
+        # `Styled` refuses a state with both, which is unmeasured.
+        pt = paints.try(&.state) || Styled::Paint.new(FILL, BORDER, BORDER_WIDTH, INK)
+        line = st ? border(st) : Render::DL::Stroke.new(pt.line, pt.width)
+        items << Render::DL::Rect.new(x, y, img.w, img.h, Render::DL::Paint.new(fill: st ? back(st, FILL) : pt.fill, stroke: line), CORNER, CORNER)
         name_h = m.ascent(NAME_SIZE) + m.descent(NAME_SIZE)
         if img.empty
           raise Render::Refused.new("a colour or a line style on a state under hide empty description", e.line_number) if st
           # Its name centred both ways, and no line (w02's State2).
-          text(items, e.label, x + (img.w - img.name_w) / 2, y + (img.h - name_h) / 2 + m.ascent(NAME_SIZE), NAME_SIZE, m, e.line_number)
+          text(items, e.label, x + (img.w - img.name_w) / 2, y + (img.h - name_h) / 2 + m.ascent(NAME_SIZE), NAME_SIZE, m, e.line_number, ink: pt.ink)
           return
         end
         # The line under the name, drawn whether or not a description
         # follows (`EntityImageState.drawU`, read at 149874a).
         y_line = y + MARGIN + name_h + MARGIN
         items << Render::DL::Line.new(x, y_line, x + img.w, y_line, Render::DL::Paint.new(stroke: line))
-        text(items, e.label, x + (img.w - img.name_w) / 2, y + MARGIN + m.ascent(NAME_SIZE), NAME_SIZE, m, e.line_number, ink: ink(st))
+        text(items, e.label, x + (img.w - img.name_w) / 2, y + MARGIN + m.ascent(NAME_SIZE), NAME_SIZE, m, e.line_number, ink: st ? ink(st) : pt.ink)
         # The description, left at 5 in, from 5 under the line (w01).
         baseline, below = y_line + MARGIN, 0.0
         img.body.each do |l|
@@ -476,9 +480,9 @@ module PlantUML::State
           if l.pieces.empty?
             # A blank line is a no-break space, as 1.2026.8 writes it
             # (state_monoline 02: `<text …>&#160;</text>`, no textLength).
-            items << Render::DL::Text.new(" ", x + MARGIN, baseline, NAME_SIZE, nil, fill: INK)
+            items << Render::DL::Text.new(" ", x + MARGIN, baseline, NAME_SIZE, nil, fill: pt.ink)
           else
-            Render::Creole.runs(l.pieces, x + MARGIN, baseline, below, m).each { |t| Render::Draw.text(items, t, fill: INK) }
+            Render::Creole.runs(l.pieces, x + MARGIN, baseline, below, m).each { |t| Render::Draw.text(items, t, fill: pt.ink) }
           end
         end
       end

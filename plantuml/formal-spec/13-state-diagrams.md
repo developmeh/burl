@@ -613,3 +613,51 @@ through that one: 1125899906842597, then per line 31 times it plus the
 line's `String.hashCode`, then 31 times that plus 10, in 64-bit
 arithmetic. A gradient band or body is also stroked in its gradient, 1
 wide.
+
+## S12a: `<style>`, the reader and the plain state forms
+
+Measured 2026-11-17 by lane-pumls12 for plan 1355's S12a, on PlantUML
+1.2026.10 (a00eddaf) with the lock's Graphviz 15.1.0, against master
+`079efb6a`. The reader is the shared `PlantUML::StyleSheet`; its grammar
+and its matching are `RawStyleParser`, `RawSelector`, `StyleIndex` and
+`Specificity`, read at a00eddaf (plan 1355's note 1456).
+
+**G14. A `<style>` block** runs from a line that is `<style>` alone to the
+next line that is `<style>` or `</style>` (s12-closed-by-style), its lines
+trimmed and a line starting with `'` dropped. A one-line `<style>…</style>`
+is a block when its text is letters, digits, `_`, blanks and
+`-#.;:{}` only (s12-two-blocks); any other `<style` line is refused by
+name. Every block of a diagram is one sheet, its declarations numbered in
+order across blocks.
+
+**T38. Matching.** A nested selector path is the set of its names and its
+stereotypes; it matches an element whose query holds them all, in any
+order. Between two matching declarations the one naming more stereotypes
+wins, then the later one, however many names either lists
+(s12-order-later, s12-order-earlier, s12-order-repeated). An unknown
+selector matches nothing; so does `stateBody`, a name no query asks
+(s12-statebody). A choice asks activityDiagram's diamond query: `diamond
+{…}` and `activityDiagram { diamond {…} }` paint it, `stateDiagram {
+diamond {…} }` does not (s12-diamond, s12-diamond-activity,
+s12-diamond-statediagram; `state_style_spec.cr` pins all three).
+
+**T39. What is drawn.** On a plain state, BackgroundColor fills the box,
+LineColor and LineThickness stroke the box and the line under the name,
+and FontColor inks the name and the description (s12-state-paint). On a
+transition, LineColor and LineThickness stroke the path and the head,
+LineColor fills the head, and FontColor inks the label (s12-arrow-paint).
+On a choice, BackgroundColor fills it and LineColor and LineThickness
+stroke it (s12-choice-paint, s12-w30). None moves anything: the `.dot`
+text is unchanged.
+
+**S12. Refused, by name.** Any other property a `<style>` gives an element
+on the page, the page's own query included (`stateDiagram {
+BackgroundColor … }` paints the page, every state and the start and end
+circles); a property on a state's name or description other than
+FontColor; a `<style>` beside a composite state, concurrent regions, a
+port, an `<<sdlreceive>>` state, an inline transition style or an x or o
+head, a note's pointer or a note on a transition; `depth(n)`, `*`,
+`@media` and a stereotype selector (S12b reads stereotypes); a
+transparent colour; and a sheet the jar's parser rejects (a property
+outside any block, a non-number for LineThickness and the other numeric
+properties).

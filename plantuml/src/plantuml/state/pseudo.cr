@@ -51,13 +51,14 @@ module PlantUML::State
     end
 
     private def self.draw_pseudo(items : Array(Render::DL::Prim), e : Entity, img : Image, x : Float64, y : Float64,
-                                 m : Render::TextMeasure) : Nil
+                                 m : Render::TextMeasure, paints : Styled? = nil) : Nil
       line = Render::DL::Stroke.new(BORDER, BORDER_WIDTH)
       case e.kind
       when .choice?
         h = CHOICE_SIDE / 2
         pts = [{x + h, y}, {x + 2 * h, y + h}, {x + h, y + 2 * h}, {x, y + h}, {x + h, y}]
-        items << Render::DL::Poly.new(pts, Render::DL::Paint.new(fill: FILL, stroke: line))
+        c = paints.try(&.choice) || Styled::Paint.new(FILL, BORDER, BORDER_WIDTH, INK)
+        items << Render::DL::Poly.new(pts, Render::DL::Paint.new(fill: c.fill, stroke: Render::DL::Stroke.new(c.line, c.width)))
       when .fork_join?
         items << Render::DL::Rect.new(x, y, BAR_W, BAR_H,
           Render::DL::Paint.new(fill: BAR_FILL, stroke: Render::DL::Stroke.new(Render::DL::NONE, 1.0, widthless: true)))

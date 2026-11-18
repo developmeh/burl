@@ -1,0 +1,7 @@
+@startuml
+<style>
+state { BackgroundColor #DDFFDD }
+<style>
+state S1
+[*] --> S1
+@enduml

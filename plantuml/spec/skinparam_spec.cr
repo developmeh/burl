@@ -236,7 +236,7 @@ describe "PlantUML <style>" do
     d.participants.map(&.id).should eq ["Alice", "Bob"]
   end
 
-  it "refuses a one-line style block, as the oracle does with exit 200 (T85, T86)" do
+  it "refuses a one-line style block, which the text-art oracle rejects with exit 200 (T85, T86)" do
     d = parse("<style>participant { Padding 20 }</style>\nAlice -> Bob : hi")
     d.unsupported.first.construct.should eq "<style>"
     d.unsupported.first.reason.should eq PlantUML::Unsupported::Reason::OutOfScope
