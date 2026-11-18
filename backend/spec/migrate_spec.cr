@@ -3207,6 +3207,81 @@ describe "superseded objects" do
     end
   end
 
+  # Plan 285 BUG: an open reported history lost that the delete guard
+  # kept. The drop's lines are said after its deletes succeed, and an
+  # abort says what was kept instead.
+  it "announces a drop that happened, after it happened, naming the checkpoint that went" do
+    # Predicted: "dropped 2 object(s)" (the stale note and its root), and
+    # the checkpoint named; the objects are gone when it is said.
+    with_v0_db do |path|
+      Burl::Database.open(path).close
+      raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+      stale_hash = begin
+        plant_superseded_object(raw)[0]
+      ensure
+        raw.close
+      end
+      said = IO::Memory.new
+      Burl::Migrate.notices = said
+      begin
+        Burl::Database.open(path).close
+      ensure
+        Burl::Migrate.notices = STDERR
+      end
+      said.to_s.should contain("burl: dropped 2 object(s) written in a superseded tag")
+      said.to_s.should contain("checkpoint 'checkpoint:superseded'")
+      said.to_s.should_not contain("kept")
+      object_count(path, stale_hash).should eq 0
+    end
+  end
+
+  it "says what it kept, and nothing about a loss, when the delete guard refuses the drop" do
+    # Predicted: a remark object in a tag a NEWER burl writes, reached
+    # only from a checkpoint, is doomed by the sweep and protected by the
+    # guard (every `annotation` object is). The open raises the guard's
+    # sentence; the notice says "kept", never "dropped" or "went with
+    # them"; the object and the checkpoint are still in the file.
+    with_v0_db do |path|
+      Burl::Database.open(path).close
+      newer = "burl-annotation-v3"
+      body = "#{newer.bytesize}:#{newer},a remark a newer burl wrote"
+      hash = Burl::Merkle.digest(body)
+      root = Burl::Merkle::Blob.of("root", Burl::Merkle.serialize_root(1, false), [hash])
+      raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+      begin
+        raw.exec "INSERT INTO objects (hash, kind, size, body) VALUES (?, 'annotation', ?, ?)",
+          Burl::Merkle.bin(hash), body.bytesize, body
+        raw.exec "INSERT INTO objects (hash, kind, size, body) VALUES (?, 'root', ?, ?)",
+          Burl::Merkle.bin(root.hash), root.text.bytesize, root.text
+        raw.exec "INSERT INTO object_edges (parent_hash, child_hash, seq) VALUES (?, ?, 0)",
+          Burl::Merkle.bin(root.hash), Burl::Merkle.bin(hash)
+        raw.exec "INSERT INTO merkle_roots (name, hash, kind, created_at) " \
+                 "VALUES ('checkpoint:newer', ?, 'checkpoint', '2026-01-01T00:00:00.000Z')",
+          Burl::Merkle.bin(root.hash)
+      ensure
+        raw.close
+      end
+      said = IO::Memory.new
+      Burl::Migrate.notices = said
+      begin
+        expect_raises(Exception, /NEWER burl/) { Burl::Database.open(path).close }
+      ensure
+        Burl::Migrate.notices = STDERR
+      end
+      said.to_s.should contain("burl: kept 2 object(s) written in a tag this build does not read")
+      said.to_s.should contain("so nothing was dropped")
+      said.to_s.should_not contain("dropped 2")
+      said.to_s.should_not contain("went with them")
+      object_count(path, hash).should eq 1
+      raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+      begin
+        raw.scalar("SELECT COUNT(*) FROM merkle_roots WHERE name = 'checkpoint:newer'").as(Int64).should eq 1
+      ensure
+        raw.close
+      end
+    end
+  end
+
   it "leaves a file with nothing superseded in it completely alone" do
     # The no-standing case. Every assertion above is satisfiable by a
     # drop that fires on everything, and this is what says it does not.
