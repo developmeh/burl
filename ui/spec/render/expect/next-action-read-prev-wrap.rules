@@ -1,0 +1,6 @@
+# Accel+[ with no reading caret, from the top of the note, wraps to the
+# last open task, and the footer says so.
+mode Tree
+read_focus yes
+read_caret before - [ ] last open task
+footer_file wrapped to the last open item

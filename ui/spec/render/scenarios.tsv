@@ -8025,3 +8025,21 @@ recipe-run-escape	recipe-accept,recipe-step,escape	4	1280x800
 recipe-run-panel-click	recipe-accept,recipe-step,click:700:600	4	1280x800
 recipe-run-button-click	recipe-accept,click:578:763	4	1280x800
 recipe-run-edited	recipe-accept,recipe-step,edit-body,select-all,clipboard:Recipe: Tidy the inbox\n  When every weekday at 07:00\n  Rename [[Inbox]] to "Inbox {today}" as box\n  Archive box\n  Archive "Old > {tomorrow}",paste,escape,recipe-accept,recipe-step	4	1280x800
+
+# Plan 1501, NEXTACTION (app_next_action.cr): Accel+] and Accel+[ in the
+# reading view. The seed is seed/next-action-read-first.sql (next-action-none has its
+# own); the editor's half is next_action_app_spec.cr.
+next-action-read-first	expand-all,down,down,down,next-action
+next-action-read-question	expand-all,down,down,down,next-action,next-action
+next-action-read-last	expand-all,down,down,down,next-action,next-action,next-action
+next-action-read-wrap	expand-all,down,down,down,next-action,next-action,next-action,next-action
+next-action-read-prev	expand-all,down,down,down,next-action,next-action,next-action,prev-action
+next-action-read-prev-wrap	expand-all,down,down,down,prev-action
+next-action-none	expand-all,down,down,down,next-action
+
+# K2 (burl-support, break pass on d96567e4): a matrix selects lines and
+# never draws a reading caret, so Accel+] there names the item in the
+# footer (burl-coordinator, 2026-11-18). The second press differs from
+# the first.
+next-action-matrix-first	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape,toggle-matrix-view,next-action
+next-action-matrix-second	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape,toggle-matrix-view,next-action,next-action

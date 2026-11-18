@@ -1,0 +1,7 @@
+# Plan 1501, NEXTACTION: Accel+] with no reading caret starts from the
+# top line on screen and puts the caret on the first open task, with the
+# keys in the reading view.
+mode Tree
+selected 3
+read_focus yes
+read_caret before - [ ] first open task

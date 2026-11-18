@@ -1,0 +1,5 @@
+# A third Accel+] passes the question's options and the prose after
+# them, and lands on the last open task.
+mode Tree
+read_focus yes
+read_caret before - [ ] last open task
