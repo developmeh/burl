@@ -936,9 +936,12 @@ module Burl
               # proportional font means they can only be honoured by
               # arithmetic. Per *wrapped* row rather than per cell, so
               # a centred cell that wraps stays centred line by line.
+              # A header cell aligns within the width it was wrapped to,
+              # left of the room kept for `^` and `v`, so a right- or
+              # centre-aligned name never lands under them.
               align = alignments[k]? || Markdown::Alignment::None
               used = cell_row.sum { |span| span_width(span) }
-              spare = {widths[k] - used, 0}.max
+              spare = {widths[k] - (r.zero? ? pass.room : 0) - used, 0}.max
               dx = case align
                    when .right?  then spare
                    when .center? then spare // 2

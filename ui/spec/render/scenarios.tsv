@@ -1523,6 +1523,7 @@ markdown-table-view-name-edited	expand-all,down,down,edit-body,clipboard:# Relea
 # `markdown-table-wikilink`, at 800x450, is the wider case where the
 # field shrinks below T1's 130px instead.
 markdown-table-view-narrow	expand-all,down,down,edit-body,clipboard:| A | B |\n| --- | --- |\n| 1 | 2 |\n,paste,escape	4	780x450
+markdown-table-view-aligned	expand-all,down,down,edit-body,clipboard:# Sprint estimates\n\n| Task | Owner | Hours | Cost |\n| --- | :---: | ---: | ---: |\n| parser | Paul | 3 | 120 |\n| tables | lane-tbl | 5 | $200 |\n| boards | lane-brd | 2.5 | TBD |\n| docs | Paul | 1.5 |  |\n| review | Paul | 2 | 240 |\n,paste,escape	4	1280x800
 
 # Plan 1009, TABLE-DRAG: frames D1, D2, D3 and D6 (note 1057) over the
 # same table, at the frames' 1280x800. A row's handle on hover; the row
