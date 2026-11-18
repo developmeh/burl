@@ -106,6 +106,17 @@ module Burl
     # list clears it; that is what this paragraph is here to stop.
     NON_SETTINGS_KEYS = %w[guidance_enable changes_enable guidance_from_home fork_of]
 
+    # Keys a fork sets about ITSELF, which a drain never merges (ADR-0040
+    # §6, burl-coordinator 2026-11-18). Only `Fork.write!` sets them, in
+    # the fork. Merged per key, a fork draining home reads as "theirs
+    # added", so home would take them: `guidance_from_home` would name
+    # one of home's own notes and `ReadOnly.check_from_home!` would
+    # refuse edits to its guidance at home, and `fork_of` would make home
+    # answer as a fork. The drain reads both off theirs' tree to shape
+    # the fork (`Import.fork_shape`); they are its input, not its data.
+    # A spec holds every key `Fork.write!` sets to this list.
+    COPY_LOCAL_KEYS = %w[fork_of guidance_from_home]
+
     # The one `theme` value `#set!` refuses. Spelled here rather than
     # read from `ui/`'s `Settings::THEME_OPTIONS` because this shard
     # cannot see that one, on the same terms `settings.cr` spells
@@ -208,6 +219,83 @@ module Burl
         went = conn.exec("DELETE FROM file_settings WHERE key = :key", key).rows_affected > 0
         republish(conn) if went
         went
+      end
+    end
+
+    # Every row on `conn`, evidence included, keyed by key. `schema` is
+    # `main` for home or `theirs` for the copy a drain has attached.
+    def self.rows_on(conn : DB::Connection, schema : String = "main") : Hash(String, Pin)
+      rows = {} of String => Pin
+      conn.query("SELECT key, value, updated_at, device FROM #{schema}.file_settings") do |rs|
+        rs.each do
+          pin = Pin.new(rs.read(String), rs.read(String), rs.read(String), rs.read(String))
+          rows[pin.key] = pin
+        end
+      end
+      rows
+    end
+
+    # What a drain's settings merge produced: every row home will hold,
+    # and the keys whose value or presence differs from mine's -- the
+    # pins the drain carries, which `Import.report` counts.
+    record Merged, rows : Hash(String, Pin), carried : Array(String)
+
+    # ADR-0040 §6: merge per key against the common base. `base` is the
+    # base root's hashed pairs, which carry no evidence; `mine` and
+    # `theirs` are rows with `updated_at` and `device`, read only where
+    # both sides changed one key to different values.
+    #
+    # A key one side deleted and the other changed keeps the change, as
+    # the drain keeps a note one side deleted and the other edited: a
+    # deletion leaves no row, so it has no `updated_at` to compare.
+    #
+    # `COPY_LOCAL_KEYS` stay exactly as mine has them. Every other key,
+    # one this build does not know included, merges (§3: a key outside
+    # `PORTABLE_KEYS` is preserved through every drain).
+    def self.merge(base : Hash(String, String), mine : Hash(String, Pin),
+                   theirs : Hash(String, Pin)) : Merged
+      rows = {} of String => Pin
+      carried = [] of String
+      (base.keys + mine.keys + theirs.keys).uniq.sort!.each do |key|
+        own = mine[key]?
+        won = COPY_LOCAL_KEYS.includes?(key) ? own : merge_key(base[key]?, own, theirs[key]?)
+        rows[key] = won if won
+        carried << key unless won.try(&.value) == own.try(&.value)
+      end
+      Merged.new(rows, carried)
+    end
+
+    private def self.merge_key(base : String?, own : Pin?, other : Pin?) : Pin?
+      return own if other.try(&.value) == base
+      return other if own.try(&.value) == base
+      return own || other if own.nil? || other.nil?
+      return own if own.value == other.value
+      later?(other, own) ? other : own
+    end
+
+    # Whether `a` was written after `b`: the later `updated_at`, and on
+    # equal times the greater `device`, so every copy picks the same row.
+    private def self.later?(a : Pin, b : Pin) : Bool
+      {a.updated_at, a.device} > {b.updated_at, b.device}
+    end
+
+    # The one place a layer above repairs what a per-key merge left,
+    # inside the drain's transaction and its dry run alike. ADR-0057 §3's
+    # strand repair for notebook keys belongs here (key bindings plan,
+    # slice 4, with the built-in defaults it needs as a parameter); until
+    # then nothing needs repair, and the merge stands.
+    def self.after_merge(base : Hash(String, String), mine : Hash(String, Pin),
+                         theirs : Hash(String, Pin), merged : Merged) : Merged
+      merged
+    end
+
+    # Replace home's rows with `rows`, evidence and all, on the drain's
+    # connection. No `republish`: the drain rebuilds the whole tree after.
+    def self.write_all!(conn : DB::Connection, rows : Hash(String, Pin)) : Nil
+      conn.exec "DELETE FROM main.file_settings"
+      rows.each_value do |pin|
+        conn.exec "INSERT INTO main.file_settings (key, value, updated_at, device) VALUES (?, ?, ?, ?)",
+          pin.key, pin.value, pin.updated_at, pin.device
       end
     end
 

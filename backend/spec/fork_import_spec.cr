@@ -48,10 +48,9 @@ end
 # and the fork, open, and saves both before the import.
 #
 # After every example, home holds neither of the fork's own pins. Drains
-# do not move file settings today, so this holds by absence; it goes red
-# the day `file_settings_spec`'s pending "a drain carries a pin" examples
-# land, which is the day it would otherwise break silently (burl-support,
-# F2a break pass).
+# carry file settings since plan 1501 slice 3b, so this now holds by
+# `FileSettings::COPY_LOCAL_KEYS`, not by absence (burl-support, F2a
+# break pass, predicted the day it would otherwise break silently).
 private def with_fork(&)
   with_test_db do |home|
     seed(home)
@@ -360,6 +359,26 @@ describe "importing a fork back (plan 412, F2)" do
       guidance.cascade(note_titled(home, "Plan").id).text.should eq(cascade_before)
       home.db.scalar("SELECT count(*) FROM file_settings WHERE key IN ('guidance_from_home', 'fork_of')").should eq(0)
       Burl::Conflicts.pending(home).should be_empty
+    end
+  end
+
+  # ADR-0040 §6, `COPY_LOCAL_KEYS`, in the direction that needs it: the
+  # FORK drains HOME. The base is the fork's written tree, which holds both
+  # pins; home holds neither; so merged per key it reads as "theirs
+  # unpinned" and the fork would lose both, and with `guidance_from_home`
+  # gone, its copy of home's guidance becomes editable. Measured with the
+  # exclusion removed (plan 1501 slice 3b, 2026-11-18): the drain carried
+  # 2 and the fork held no pin at all. Home draining the fork is safe
+  # without the exclusion, because there the base holds the pins too.
+  it "keeps the fork's own pins when the fork drains home, so home's guidance stays read-only in the fork" do
+    with_fork do |home, fork, _fork_path|
+      edit(home, "Left out", "left line, edited at home")
+      save_both(home, fork)
+      fork.import_from!(home.path).settings_carried.should eq(0)
+      fork.db.query_all("SELECT key FROM file_settings ORDER BY key", as: String).should eq(["fork_of", "guidance_from_home"])
+      expect_raises(Burl::ReadOnly::FromHomeRefused) do
+        Burl::Guidance.new(fork.db).set(note_titled(fork, "Plan").id, ["loosened in the fork"])
+      end
     end
   end
 

@@ -272,7 +272,10 @@ module Burl
       conflict_count : Int32,
       nothing_to_do : Bool = false,
       detail : String? = nil,
-      reorders_declined : Int32 = 0
+      reorders_declined : Int32 = 0,
+      # ADR-0040 §6: the file's pins whose value or presence the drain
+      # changed, as `Report#settings_count` predicts.
+      settings_carried : Int32 = 0
 
     # One note a drain would touch, in the vocabulary of the tree rather
     # than of the merge — this is read by a person deciding whether to
@@ -390,7 +393,8 @@ module Burl
       base_created_at : String? = nil,
       fork : ForkSummary? = nil,
       attachment_count : Int32 = 0,
-      attachment_bytes : Int64 = 0_i64 do
+      attachment_bytes : Int64 = 0_i64,
+      settings_count : Int32 = 0 do
       # Nothing would queue. Deliberately not "nothing would change":
       # most drains change a great deal and ask nothing, which is the
       # answer somebody hovering over the menu item wants.
@@ -411,7 +415,7 @@ module Burl
       # "Nothing would change" and "nothing is worth saying" are not the
       # same claim, and this is the one place they come apart.
       def empty? : Bool
-        notes.empty? && blocks.empty? && conflict_count.zero? && attachment_count.zero?
+        notes.empty? && blocks.empty? && conflict_count.zero? && attachment_count.zero? && settings_count.zero?
       end
 
       # The count line's "block change(s)": one per line listed, except
@@ -429,6 +433,13 @@ module Burl
         return nil if attachment_count.zero?
         "#{attachment_count} attachment#{attachment_count == 1 ? "" : "s"}, " \
         "#{Import.attachment_size(attachment_bytes)}"
+      end
+
+      # ADR-0040 §6: `2 file settings`, or nil when the drain carries none.
+      # The CLI prints it; the window's preview does not draw it yet.
+      def settings_line : String?
+        return nil if settings_count.zero?
+        "#{settings_count} file setting#{settings_count == 1 ? "" : "s"}"
       end
     end
 
@@ -541,7 +552,10 @@ module Burl
       # `.union_identity!` adds to home's.
       identity : IdentityRows = IdentityRows.new,
       # ADR-0055: theirs' attachments, keyed by note stable id.
-      attachments : Hash(String, Array(AttachmentRow)) = Hash(String, Array(AttachmentRow)).new
+      attachments : Hash(String, Array(AttachmentRow)) = Hash(String, Array(AttachmentRow)).new,
+      # ADR-0040 §6: theirs' `file_settings` rows, evidence included,
+      # which the hashed settings object does not carry.
+      settings : Hash(String, FileSettings::Pin) = Hash(String, FileSettings::Pin).new
 
     # Each identity table's column names, with theirs' rows in that order.
     alias IdentityRows = Hash(String, {Array(String), Array(Array(DB::Any))})
@@ -742,6 +756,7 @@ module Burl
           import_id = UUID.random.hexstring
           conflicts = [] of Conflict
           declined = [] of String
+          carried_settings = 0
           merged_root = ""
 
           # This window opens its own `BEGIN IMMEDIATE`, and
@@ -777,6 +792,7 @@ module Burl
                 end
                 conflicts = pass.conflicts
                 declined = pass.declined_reorders
+                carried_settings = pass.settings_carried
                 # Before the rebuild, so the merged root this import records
                 # includes the rebound text.
                 rebind_renamed_referrers!(conn, titles_before)
@@ -960,7 +976,7 @@ module Burl
           end
 
           result = Result.new(import_id, merged_root, conflicts.size,
-            reorders_declined: declined.size)
+            reorders_declined: declined.size, settings_carried: carried_settings)
           note_result(span, result)
           result
         ensure
@@ -1125,6 +1141,7 @@ module Burl
       after_notes = {} of String => NoteState
       attachment_count = 0
       attachment_bytes = 0_i64
+      settings_count = 0
 
       import_id = UUID.random.hexstring
 
@@ -1185,6 +1202,7 @@ module Burl
         kept_whole = pass.kept_whole
         attachment_count = pass.attachment_count
         attachment_bytes = pass.attachment_bytes
+        settings_count = pass.settings_carried
       end
 
       # A linked note the fork deleted that stays at home (plan 412 F2b),
@@ -1233,7 +1251,7 @@ module Burl
         notes: notes, blocks: blocks, conflict_count: conflicts.size,
         base_name: chosen.try(&.name), base_kind: chosen.try(&.kind),
         base_created_at: chosen.try(&.created_at), fork: fork,
-        attachment_count: attachment_count, attachment_bytes: attachment_bytes)
+        attachment_count: attachment_count, attachment_bytes: attachment_bytes, settings_count: settings_count)
     ensure
       prepared.try { |p| discard_scratch(p.scratch) }
     end
@@ -1526,6 +1544,7 @@ module Burl
       mine_by_sid = mine_changes.compact_map { |change| unplace(change, shape, from_home, theirs: false) }
         .index_by(&.stable_id)
       pass = Pass.new(conn, store, source, device, import_id, mine_by_sid, from_home, shape)
+      pass.settings_base = store.root_settings(base).try(&.pairs.to_h) || {} of String => String
       theirs_changes.each { |change| unplace(change, shape, nil, theirs: true).try { |kept| pass.plan(kept) } }
       pass.keep_subtrees_whole!
       pass
@@ -2421,7 +2440,8 @@ module Burl
           end
 
           Source.new(copy_id, claimed, theirs_root, pin, notes, blocks, discovered, guidance,
-            annotations, read_identity(conn), Import.attachment_rows(conn, "theirs"))
+            annotations, read_identity(conn), Import.attachment_rows(conn, "theirs"),
+            FileSettings.rows_on(conn, "theirs"))
         ensure
           conn.exec "DETACH theirs"
         end
@@ -2971,6 +2991,10 @@ module Burl
       # Linked notes theirs deleted that stay at home, because home has
       # notes under them the fork never carried (`#uncarried_children?`).
       getter kept_linked = [] of String
+      # ADR-0040 §6: the base root's pinned pairs, set by `.plan`, and how
+      # many keys `#merge_settings` carried.
+      property settings_base = {} of String => String
+      getter settings_carried = 0
       # Notes theirs deleted that stay, with everything under them, because
       # home changed something there (`#keep_folders_home_edited`), each
       # with the reason the preview gives.
@@ -3817,6 +3841,19 @@ module Burl
         write_attachments
         insert_conflicts
         Import.union_identity!(@conn, @source.identity)
+        merge_settings
+      end
+
+      # ADR-0040 §6: the file's pins, per key against the base, after the
+      # note writes and before the caller's rebuild, so the merged root
+      # names the merged pins. Here rather than beside the Pass because
+      # `Import.report_on` runs this same `apply!` on a mirror.
+      private def merge_settings : Nil
+        mine = FileSettings.rows_on(@conn)
+        merged = FileSettings.after_merge(@settings_base, mine, @source.settings,
+          FileSettings.merge(@settings_base, mine, @source.settings))
+        @settings_carried = merged.carried.size
+        FileSettings.write_all!(@conn, merged.rows) unless merged.carried.empty?
       end
 
       # Every note this pass created, or whose `parent` or `archived` it

@@ -206,6 +206,7 @@ module Burl
             json.field "conflict_count", report.conflict_count
             json.field "attachment_count", report.attachment_count
             json.field "attachment_bytes", report.attachment_bytes
+            json.field "settings_count", report.settings_count
             json.field "note_count", notes.size
             json.field "block_count", blocks.size
             json.field "truncated", notes.size > limit || blocks.size > limit

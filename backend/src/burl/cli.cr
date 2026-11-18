@@ -626,6 +626,7 @@ module Burl
       # The line the UI's preview draws under its counts (ADR-0055 ruling
       # 5), and nothing when the drain moves no attachment.
       report.attachment_line.try { |line| stdout.puts line }
+      report.settings_line.try { |line| stdout.puts line }
       # Said outright rather than left to be inferred. The whole hazard of
       # a preview verb is that its output reads exactly like the real
       # one's, and the last line is the one a person scrolls back to.
