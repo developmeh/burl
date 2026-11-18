@@ -119,6 +119,7 @@ module Burl
           # nothing -- which is the quietest possible way for a harness to
           # pass. Gated on the mode because that is what
           # `#update_after_layout` gates the real call on.
+          sync_recipe_complete! if @mode == Mode::EditBody
           sync_link_picker! if @mode == Mode::EditBody
           # ...and the rich-text spans, which is the last thing a real
           # frame does *after* a keystroke that a script step did not

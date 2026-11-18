@@ -161,6 +161,12 @@ module Burl
       # the caret in or out of an opener, and none of them is a
       # "keystroke" any typing path could have reported.
       def sync_link_picker! : Nil
+        # A recipe slot being filled owns `[[` (plan 430 slice 2, frame
+        # auto-slot): its list offers the slot's values, notes included.
+        if recipe_slot_active?
+          close_link_picker!
+          return
+        end
         # One caret, no selection. A completion has one place to insert,
         # and `TextEditor#insert_text` writes at *every* cursor -- so a
         # multi-caret picker would silently paste the same link into

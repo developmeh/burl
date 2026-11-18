@@ -1,0 +1,94 @@
+module Burl
+  module Recipe
+    # A verb note as the linter knows it: the note, its title, its body
+    # read as a document, and its phrase (nil when its `Verb:` line does
+    # not read as a pattern, so nothing can call it).
+    record VerbNote, note_id : Int64, title : String, doc : Document, phrase : Phrase?
+
+    # One call from a verb note: the note's line, and the verb note it
+    # calls.
+    record Call, line : Int32, callee : Int64
+
+    # Every verb a step can name -- burl's built-ins and this notebook's
+    # verb notes -- and the calls between verb notes.
+    #
+    # Built from plain data so a spec can make one without a database;
+    # `.of` makes the real one from a `Notes`.
+    class Vocabulary
+      getter phrases : Array(Phrase)
+      getter verb_notes : Hash(Int64, VerbNote)
+      getter calls : Hash(Int64, Array(Call))
+      getter resolve : Proc(WikiLinks::Ref, Int64?)
+
+      # `verb_bodies` is each verb note as (id, title, body).
+      def initialize(verb_bodies : Array({Int64, String, String}), @resolve,
+                     built_ins : Array(Verbs::Spec) = Verbs::REGISTRY.map(&.verb_spec))
+        @verb_notes = {} of Int64 => VerbNote
+        verb_bodies.each do |id, title, body|
+          doc = Document.new(body.split('\n'))
+          phrase = begin
+            Phrase.new(doc.head_text, title, nil, Verbs::Source::Notebook, id)
+          rescue Verbs::BadPattern
+            nil
+          end
+          @verb_notes[id] = VerbNote.new(id, title, doc, phrase)
+        end
+        # A verb note that shadows a built-in is a lint error on its own
+        # Verb: line and reads no step: every step that fits both is the
+        # built-in, so one mistake is marked once, not at every call.
+        builtin = built_ins.map { |spec| Phrase.built_in(spec) }
+        taken = builtin.map(&.skeleton).to_set
+        @phrases = @verb_notes.values.compact_map(&.phrase).reject { |p| taken.includes?(p.skeleton) } + builtin
+        @calls = {} of Int64 => Array(Call)
+        @verb_notes.each_value { |verb| @calls[verb.note_id] = calls_of(verb.doc) }
+      end
+
+      # The vocabulary of the notebook `notes` reads: every live note of
+      # the recipe kind whose first line is `Verb:`. `editing` is a note
+      # whose body is being edited and not yet saved, with that text: the
+      # vocabulary reads it as it is now, so a verb note being typed is
+      # linted against itself as typed.
+      def self.of(notes : Notes, editing : {Int64, String}? = nil) : Vocabulary
+        bodies = notes.all.compact_map do |n|
+          body = editing && editing[0] == n.id ? editing[1] : n.body
+          {n.id, n.title, body} if n.format == FORMAT && !n.archived? && Recipe.verb_body?(body)
+        end
+        new(bodies, ->(ref : WikiLinks::Ref) { notes.resolve_ref(ref) })
+      end
+
+      # The phrases that read `tokens` best: none, one, or several equally
+      # good (an ambiguous step).
+      def best(tokens : Array(Token)) : Array({Phrase, Array({Verbs::Slot, Token})})
+        read = @phrases.compact_map { |p| p.read(tokens).try { |slots| {p, slots} } }
+        return read if read.empty?
+        top = read.max_of(&.[0].literal_count)
+        read.select { |entry| entry[0].literal_count == top }
+      end
+
+      # The tokens of the step on `text`, without a trailing `as name`,
+      # and that name's token when there is one.
+      def self.split_binding(text : String) : {Array(Token), Token?}
+        tokens = Recipe.tokens(text)
+        if tokens.size >= 3 && tokens[-2].kind.word? && tokens[-2].text.downcase == "as" && tokens[-1].kind.word?
+          {tokens[0...-2], tokens[-1]}
+        else
+          {tokens, nil}
+        end
+      end
+
+      private def calls_of(doc : Document) : Array(Call)
+        doc.body_lines.compact_map do |i|
+          tokens, _ = Vocabulary.split_binding(doc.text(i))
+          next if tokens.empty? || tokens[0].text == "When"
+          matches = best(tokens)
+          next unless matches.size == 1 && (callee = matches[0][0].note_id)
+          Call.new(doc.number(i), callee)
+        end
+      end
+    end
+
+    def self.verb_body?(body : String) : Bool
+      body.lstrip(' ').starts_with?("Verb:")
+    end
+  end
+end

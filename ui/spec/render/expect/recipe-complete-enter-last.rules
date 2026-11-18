@@ -1,0 +1,6 @@
+# Plan 430 slice 2, burl-support's second break pass F3: Enter in the last
+# slot with nothing offered keeps what was typed, finishes the step, and is
+# the editor's newline too, so one Enter ends the line.
+mode EditBody
+body_text Recipe: Start my day\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Rename today_note to "Done"\n
+recipe_complete_open false

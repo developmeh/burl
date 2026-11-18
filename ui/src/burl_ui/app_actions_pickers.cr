@@ -57,6 +57,14 @@ module Burl
           # `[[` still typed.
           "link-picker-dismiss" => -> { dismiss_link_picker! },
 
+          # The recipe completer (plan 430 slice 2, app_recipe_complete.cr),
+          # scriptable like the picker so its states can be photographed.
+          "recipe-complete-up"      => -> { move_recipe_selection(-1) },
+          "recipe-complete-down"    => -> { move_recipe_selection(1) },
+          "recipe-complete-accept"  => -> { accept_recipe_complete! },
+          "recipe-complete-tab"     => -> { tab_recipe_complete! },
+          "recipe-complete-dismiss" => -> { dismiss_recipe_complete! },
+
           # The icon picker (ADR-0023 §4, ticket #123) -- the surface that
           # finally writes `notes.icon`. See `app_icon_picker.cr`.
           #
@@ -242,6 +250,7 @@ module Burl
           "set-format-todotxt"  => -> { set_selected_format!("todotxt") },
           "set-format-richtext" => -> { set_selected_format!("richtext") },
           "set-format-code"     => -> { set_selected_format!("code") },
+          "set-format-recipe"   => -> { set_selected_format!("recipe") },
 
           # --- #374's views, beside the formats above them ---------------
           #

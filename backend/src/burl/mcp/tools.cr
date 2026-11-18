@@ -723,6 +723,8 @@ module Burl
         when "burl_board_read" then board_read(arguments)
           # Plan 430, slice 0: the verb registry, searched.
         when "burl_verb_search" then verb_search(arguments)
+          # Plan 430, slice 2: a recipe's lint marks.
+        when "burl_recipe_lint" then recipe_lint(arguments)
         end
       end
 
@@ -2518,6 +2520,34 @@ module Burl
                "query":{"type":"string","description":"Text to match; omit or leave empty to list every verb"},
                "mode":{"type":"string","enum":["prefix","loose"],"description":"prefix: names starting with query; loose (default): also substring, letters in order, and doc words"}},
              "required":[]}
+            JSON
+        ),
+        # Plan 430, slice 2: the recipe linter, the marks the app draws.
+        Definition.new(
+          name: "burl_recipe_lint",
+          title: "Lint a recipe",
+          description: "Lint a recipe: every line of it that would not run, with the reason, " \
+                       "exactly as burl marks them in the app. Nothing runs. A recipe note " \
+                       "(format recipe) is read whole: its first line is \"Recipe: <name>\" or, " \
+                       "for a verb note that defines a step other recipes call, \"Verb: <pattern>\" " \
+                       "followed by a \"Doc:\" line and one \"<slot>: meaning\" line per slot. A " \
+                       "markdown note's ```recipe fences are read, and its prose is not. Each " \
+                       "step is a verb's pattern (see burl_verb_search) with every {slot} " \
+                       "filled by one value: a [[link]], a name an earlier step bound with " \
+                       "\"as name\", or a \"quoted\" string (text, a filename, a date such as " \
+                       "\"{today}\", or a note path such as \"Todo > {today}\"). A schedule is " \
+                       "\"When a day starts\", \"When every weekday at 07:00\" or " \
+                       "\"When cron \\\"0 7 * * 1-5\\\"\". Each issue has the 1-based line, the " \
+                       "character columns it covers (start inclusive, end exclusive) and the " \
+                       "message. Pass body to lint text in place of what the note holds now, " \
+                       "for instance before writing it; the note's format still decides how " \
+                       "it is read. Other formats are refused.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "id":{"type":"integer","description":"The recipe or markdown note"},
+               "body":{"type":"string","description":"Text to lint in place of the note's body; omit to lint the note as it is"}},
+             "required":["id"]}
             JSON
         ),
       ] + VERB_DEFINITIONS

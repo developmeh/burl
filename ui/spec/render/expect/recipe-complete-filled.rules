@@ -1,0 +1,8 @@
+# Plan 430 slice 2: Rename's first slot filled from the list with
+# today_note, its words up to the next slot written ("to"), the text slot
+# typed, and Tab past the last slot, which closes the list on a step that
+# now reads whole.
+mode EditBody
+body_text Recipe: Start my day\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Rename today_note to "Done"
+recipe_complete_open false
+recipe_lint_count 0

@@ -1,0 +1,9 @@
+# Plan 430 slice 2, frame auto-slot: in a note slot, [[ is the completer's
+# (the link picker stays shut), and offers notes as the picker finds them.
+mode EditBody
+body_text Recipe: Start my day\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Rename [[Sec
+recipe_complete_open true
+recipe_complete_stage slot
+link_picker_open false
+recipe_complete_row 0 Second root note  note  (top level)
+recipe_complete_footer Enter inserts [[Second root note]]  .  Tab goes to the next slot

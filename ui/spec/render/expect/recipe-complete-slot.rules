@@ -1,0 +1,15 @@
+# Plan 430 slice 2, frame auto-slot: Rename accepted, the caret in its
+# first slot, which offers the recipe's note binding first. (Its text,
+# "Rename " with the caret after the space, is asserted by
+# recipe-complete-slot-note: the rules reader strips a trailing space.)
+mode EditBody
+recipe_complete_open true
+recipe_complete_stage slot
+recipe_complete_row 0 today_note  binding  note  line 3
+recipe_complete_doc id note. Note id. A [[link]] or a binding of kind note.
+recipe_complete_footer Enter inserts today_note  .  Tab goes to the next slot
+# The half-typed step is not marked while the caret is on it (item 3:
+# "The line will be marked when the caret leaves it"); recipe-lint-marked-src
+# is the presence control, its marks on lines the caret is not on.
+recipe_lint_count 0
+recipe_reason_rows 0

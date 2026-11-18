@@ -1,0 +1,14 @@
+# Plan 430 slice 2, burl-support's break pass F1 (2026-11-18). The script types
+# the recipe's step first, so the completer reads and caches the
+# vocabulary while Tidy is a verb (scripts run before any frame: without
+# this nothing was cached, and mutant U4 showed the scenario blind). It
+# then renames the verb note to Sweep in this app and returns, and the
+# recipe's call is marked. The app's own commits do not move
+# data_version, so a cache keyed on it alone kept reading Tidy.
+mode Tree
+selected 0
+row 0 title Start my day
+format recipe
+body_text Recipe: Start my day\n  Tidy [[Second root note]]
+recipe_lint_count 1
+recipe_lint 2:2-27 No verb reads this step.

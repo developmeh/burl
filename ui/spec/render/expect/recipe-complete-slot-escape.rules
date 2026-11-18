@@ -1,0 +1,6 @@
+# Plan 430 slice 2: Escape while a slot is filled closes the list and keeps
+# it closed on that step. Found on a real display (2026-11-18): the step
+# stage reopened on the half-filled line at the next frame, and the Return
+# after it was taken as an accept.
+mode EditBody
+recipe_complete_open false

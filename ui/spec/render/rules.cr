@@ -752,6 +752,17 @@ class Manifest
   getter link_picker_rows : Array(String)
   # Which picker rows carry the archived marker (#538), by index.
   getter link_picker_archived : Array(Int32)
+  # Plan 430 slice 2: a recipe's lint marks, each `line:start-end message`,
+  # and how many reason rows the last frame laid out.
+  getter recipe_lint : Array(String)
+  getter recipe_reason_rows : Int32
+  # The recipe completer: open, its stage, its rows as `text  detail`, the
+  # doc lines under them as `label text`, and its muted line of keys.
+  getter recipe_complete_open : Bool
+  getter recipe_complete_stage : String
+  getter recipe_complete_rows : Array(String)
+  getter recipe_complete_doc : Array(String)
+  getter recipe_complete_footer : String
   getter file_browser_open : Bool
   getter file_browser_selected : String
   getter file_browser_links : String
@@ -1152,6 +1163,15 @@ class Manifest
     @link_picker_selected = picker.try(&.["selected"].as_i) || 0
     @link_picker_rows = picker.try(&.["rows"].as_a.map(&.as_s)) || [] of String
     @link_picker_archived = picker.try(&.["archived"].as_a.map(&.as_i)) || [] of Int32
+    recipe = j["recipe"]?
+    @recipe_lint = recipe.try(&.["lint"].as_a.map(&.as_s)) || [] of String
+    @recipe_reason_rows = recipe.try(&.["reason_rows"].as_i) || 0
+    complete = recipe.try(&.["complete"]?)
+    @recipe_complete_open = complete.try(&.["open"].as_bool) || false
+    @recipe_complete_stage = complete.try(&.["stage"].as_s) || ""
+    @recipe_complete_rows = complete.try(&.["rows"].as_a.map(&.as_s)) || [] of String
+    @recipe_complete_doc = complete.try(&.["doc"].as_a.map(&.as_s)) || [] of String
+    @recipe_complete_footer = complete.try(&.["footer"].as_s) || ""
     browser = j["file_browser"]?
     @file_browser_open = browser.try(&.["open"].as_bool) || false
     @file_browser_selected = browser.try(&.["selected"].as_s) || ""
@@ -4523,6 +4543,60 @@ class Rules
         expected_picker = picker_rows_want.split(',').map(&.strip).reject(&.empty?)
         check "expected link picker rows #{expected_picker.inspect}, got #{@manifest.link_picker_rows.inspect}" do
           @manifest.link_picker_rows == expected_picker
+        end
+      when "recipe_lint"
+        # Plan 430 slice 2: one lint mark the body pane holds, written as
+        # the manifest writes it -- `line:start-end message`, 1-based line,
+        # buffer columns -- which is also `burl_recipe_lint`'s mark.
+        lint_want = line.split(' ', 2)[1]? || ""
+        check "expected recipe lint mark #{lint_want.inspect} among #{@manifest.recipe_lint.inspect}" do
+          @manifest.recipe_lint.includes?(lint_want)
+        end
+      when "recipe_lint_count"
+        lint_count = parts[1].to_i
+        check "expected #{lint_count} recipe lint marks, got #{@manifest.recipe_lint.size}: #{@manifest.recipe_lint.inspect}" do
+          @manifest.recipe_lint.size == lint_count
+        end
+      when "recipe_reason_rows"
+        # The drawn half: how many reason rows the frame laid out under
+        # marked lines (one per marked line).
+        reason_rows = parts[1].to_i
+        check "expected #{reason_rows} recipe reason rows, got #{@manifest.recipe_reason_rows}" do
+          @manifest.recipe_reason_rows == reason_rows
+        end
+      when "recipe_complete_open"
+        rc_open_want = parts[1] == "true"
+        check "expected recipe completer open #{rc_open_want}, got #{@manifest.recipe_complete_open}" do
+          @manifest.recipe_complete_open == rc_open_want
+        end
+      when "recipe_complete_stage"
+        check "expected recipe completer stage #{parts[1].inspect}, got #{@manifest.recipe_complete_stage.inspect}" do
+          @manifest.recipe_complete_stage == parts[1]
+        end
+      when "recipe_complete_rows"
+        # How many rows the list holds, every one, drawn or scrolled past.
+        rc_count = parts[1].to_i
+        check "expected #{rc_count} recipe completer rows, got #{@manifest.recipe_complete_rows.inspect}" do
+          @manifest.recipe_complete_rows.size == rc_count
+        end
+      when "recipe_complete_row"
+        # `recipe_complete_row N text  detail`: row N exactly as the
+        # manifest writes it, the detail after two spaces.
+        rc_index = parts[1].to_i
+        rc_row_want = line.split(' ', 3)[2]? || ""
+        check "expected recipe completer row #{rc_index} #{rc_row_want.inspect}, got #{@manifest.recipe_complete_rows[rc_index]?.inspect}" do
+          @manifest.recipe_complete_rows[rc_index]? == rc_row_want
+        end
+      when "recipe_complete_doc"
+        # One doc line, `label text`, among those under the rows.
+        rc_doc_want = line.split(' ', 2)[1]? || ""
+        check "expected recipe completer doc line #{rc_doc_want.inspect} among #{@manifest.recipe_complete_doc.inspect}" do
+          @manifest.recipe_complete_doc.includes?(rc_doc_want)
+        end
+      when "recipe_complete_footer"
+        rc_footer_want = line.split(' ', 2)[1]? || ""
+        check "expected recipe completer footer #{rc_footer_want.inspect}, got #{@manifest.recipe_complete_footer.inspect}" do
+          @manifest.recipe_complete_footer == rc_footer_want
         end
       when "link_picker_archived"
         # Which picker rows carry the archived marker (#538), by index,

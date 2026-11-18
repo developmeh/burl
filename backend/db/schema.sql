@@ -98,7 +98,7 @@ CREATE TABLE notes (
     -- a format means editing this line *and* that constant, and the
     -- suite says so.
     format        TEXT NOT NULL DEFAULT 'markdown'
-                  CHECK (format IN ('plain', 'markdown', 'todotxt', 'richtext', 'code', 'view')),
+                  CHECK (format IN ('plain', 'markdown', 'todotxt', 'richtext', 'code', 'view', 'recipe')),
     -- `view` is a smart view (#500, ADR-0041 amended): a saved filter
     -- set, one clause per block, that travels with the file and is
     -- hidden from every selection surface by `Notes#all`. Not in
@@ -2243,4 +2243,9 @@ CREATE TRIGGER objects_keep_annotated BEFORE DELETE ON objects
 -- `attachment` column. Attachments were already hashed, so nothing
 -- rehashes. This line and `Migrate::CURRENT_VERSION` moved in the same
 -- edit as the tables.
-PRAGMA user_version = 33;
+--
+-- **34 is the recipe format** (plan 430, slice 2): `notes` rebuilt so
+-- `format` admits `recipe`, every row copied unchanged. Nothing hashed
+-- moves, so nothing rehashes. This line and `Migrate::CURRENT_VERSION`
+-- moved in the same edit as the table.
+PRAGMA user_version = 34;

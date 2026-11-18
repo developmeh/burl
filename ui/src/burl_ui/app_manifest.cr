@@ -1,6 +1,7 @@
 require "json"
 require "./shader_feature"
 require "./app_draw"
+require "./app_manifest_recipe"
 
 module Burl
   module UI
@@ -58,6 +59,8 @@ module Burl
             manifest_find_and_tasks(j)
             manifest_search(j)
             manifest_pickers(j)
+            # Plan 430 slice 2: a recipe's lint marks (app_manifest_recipe.cr).
+            manifest_recipe(j)
             manifest_browsers(j)
             manifest_menus(j)
             manifest_body(j)

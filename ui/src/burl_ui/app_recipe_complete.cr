@@ -1,0 +1,339 @@
+require "./app"
+require "./app_recipe_lint"
+require "./app_recipe_complete_draw"
+
+module Burl
+  module UI
+    # The recipe completer (plan 430 slice 2; review 1483 items 1-5, frames
+    # auto-name, auto-slot, auto-fence, auto-no-match, auto-many-ruled,
+    # auto-same-step, auto-same-slot).
+    #
+    # While a step is typed in a recipe note, or inside a markdown note's
+    # ```recipe fence, a list opens under it: the verbs the typed words can
+    # be, this notebook's first, each with its doc under the rows. Accepting
+    # one writes the phrase up to its first slot and moves to that slot,
+    # where the list offers values of the slot's kind -- the recipe's own
+    # bindings first, then notes for a note slot, the date words for a date
+    # slot -- and filling it moves to the next. Nothing typed in a note's
+    # prose opens it.
+    #
+    # Like the `[[` link picker it is a sub-state of `EditBody`, not a mode:
+    # it owns Up, Down, Enter, Tab and Escape while it is open, and every
+    # other key reaches the editor. While a slot is being filled it owns
+    # `[[` too, so the link picker stays shut (auto-slot draws this list
+    # after `[[`, not the picker). The one hook is `#sync_recipe_complete!`
+    # at the end of an editing frame.
+    class App
+      enum RecipeCompleteStage
+        Step
+        Slot
+      end
+
+      # A value row in a slot: what is drawn, the detail on its right, and
+      # what Enter writes.
+      # A create row (`create` the title to make) writes the new note's link.
+      record RecipeValueRow, text : String, detail : String, insert : String, create : String? = nil
+
+      @rc_open : Bool = false
+      @rc_stage : RecipeCompleteStage = RecipeCompleteStage::Step
+      @rc_row : Int32 = 0
+      # Where the step's text (Step) or the slot's value (Slot) starts.
+      @rc_start : Int32 = 0
+      # Where the step itself starts on its line, in either stage: what an
+      # Escape is remembered by, so the step stage does not reopen on the
+      # half-filled line a slot's Escape left (found on a real display).
+      @rc_step : Int32 = 0
+      @rc_query : String = ""
+      @rc_offers = [] of Burl::Recipe::Complete::Offer
+      @rc_values = [] of RecipeValueRow
+      @rc_selected : Int32 = 0
+      @rc_scroll : RaylibWidgets::Scrollbar = RaylibWidgets::Scrollbar.new
+      # The phrase being filled and which of its slots, in Slot.
+      @rc_phrase : Burl::Recipe::Phrase? = nil
+      @rc_slot : Int32 = 0
+      # `{row, start}` Escape dismissed, so typing on does not reopen it.
+      @rc_dismissed : {Int32, Int32}? = nil
+
+      def recipe_complete_open? : Bool
+        @rc_open
+      end
+
+      # Whether a slot is being filled, which is when `[[` is this list's
+      # and not the link picker's.
+      def recipe_slot_active? : Bool
+        @rc_open && @rc_stage.slot?
+      end
+
+      # **The one hook**, called at the end of every editing frame before
+      # the link picker's: is the caret where a step or a slot is being
+      # typed, and what has been typed?
+      def sync_recipe_complete! : Nil
+        id = @body_note_id
+        format = @body_format || ""
+        return close_recipe_complete! unless id
+        # One caret and no selection, as the link picker asks: a completion
+        # has one place to write.
+        if (format != Burl::Recipe::FORMAT && format != "markdown") ||
+           @body_editor.cursors.size != 1 || @body_editor.selecting?
+          return close_recipe_complete!
+        end
+        cursor = @body_editor.cursor
+        if recipe_slot_active?
+          return sync_recipe_slot(id, cursor)
+        end
+        sync_recipe_step(id, format, cursor)
+      end
+
+      private def sync_recipe_step(id : Int64, format : String, cursor : RaylibWidgets::TextEditor::Pos) : Nil
+        line = @body_editor.line(cursor.row)
+        text = @body_editor.text
+        before = line[0, cursor.col]
+        typed = before.lstrip
+        start = before.size - typed.size
+        # A step being typed: the caret at the line's end, words typed, no
+        # link or quote begun (those are a slot's), not a schedule.
+        typing = cursor.col == line.size && !typed.empty? && !typed.includes?("[[") && !typed.includes?('"') &&
+                 !typed.starts_with?("When") && Burl::Recipe::Complete.step_line?(text, format, cursor.row)
+        unless typing
+          @rc_dismissed = nil
+          return close_recipe_complete!
+        end
+        return if @rc_dismissed == {cursor.row, start}
+        vocabulary = recipe_vocabulary(id, text)
+        tokens, _ = Burl::Recipe::Vocabulary.split_binding(typed)
+        return close_recipe_complete! unless vocabulary.best(tokens).empty?
+        return if @rc_open && @rc_stage.step? && @rc_row == cursor.row && @rc_query == typed
+        @rc_open = true
+        @rc_stage = RecipeCompleteStage::Step
+        @rc_row, @rc_start, @rc_step, @rc_query = cursor.row, start, start, typed
+        @rc_offers = Burl::Recipe::Complete.steps(typed, vocabulary)
+        reset_recipe_selection!
+      end
+
+      private def sync_recipe_slot(id : Int64, cursor : RaylibWidgets::TextEditor::Pos) : Nil
+        if cursor.row != @rc_row || cursor.col < @rc_start
+          return close_recipe_complete!
+        end
+        typed = @body_editor.line(cursor.row)[@rc_start...cursor.col]
+        query = typed.lchop("[[")
+        return if query == @rc_query && !@rc_values.empty?
+        @rc_query = query
+        @rc_values = recipe_slot_values(id, query)
+        reset_recipe_selection!
+      end
+
+      private def reset_recipe_selection! : Nil
+        @rc_selected = 0
+        @rc_scroll.scroll_to(0)
+      end
+
+      private def close_recipe_complete! : Nil
+        @rc_open = false
+        @rc_phrase = nil
+        @rc_offers = [] of Burl::Recipe::Complete::Offer
+        @rc_values = [] of RecipeValueRow
+        @rc_query = ""
+      end
+
+      private def dismiss_recipe_complete! : Nil
+        @rc_dismissed = {@rc_row, @rc_step}
+        close_recipe_complete!
+      end
+
+      # The slot being filled.
+      def recipe_current_slot : Burl::Verbs::Slot?
+        @rc_phrase.try(&.slots[@rc_slot]?)
+      end
+
+      # Values for the current slot that start with `query`: the bindings
+      # of its kind first, then, for a note slot, notes as the link picker
+      # finds them, each labelled a verb note or a note (item 5); for a
+      # date slot, the date words.
+      private def recipe_slot_values(id : Int64, query : String) : Array(RecipeValueRow)
+        slot = recipe_current_slot || return [] of RecipeValueRow
+        text = @body_editor.text
+        vocabulary = recipe_vocabulary(id, text)
+        rows = Burl::Recipe::Complete.bindings(text, @body_format || "", @rc_row, vocabulary, id)
+          .select { |name, b| b.kind == slot.kind && name.starts_with?(query) }
+          .map { |name, b| RecipeValueRow.new(name, "binding  #{b.kind.to_s.downcase}  line #{b.line}", name) }
+        case slot.kind
+        when .note?
+          results = LinkPicker.run(@notes, @tree.items, query)
+          results.candidates.each do |c|
+            verb = vocabulary.verb_notes.has_key?(c.id) ? "verb note" : "note"
+            rows << RecipeValueRow.new(c.title, "#{verb}  #{c.path.empty? ? "(top level)" : c.path}",
+              LinkPicker.insertion(c))
+          end
+          # Create-on-miss, as the link picker offers it and auto-same-slot
+          # draws it: the new note is a child of this one, as there.
+          if title = results.create_title
+            rows << RecipeValueRow.new(%(Create note "#{title}"), "", "", title)
+          end
+        when .date?
+          Burl::Recipe::Linter::DATE_WORDS.each do |word|
+            rows << RecipeValueRow.new("{#{word}}", "date", %("{#{word}}")) if word.starts_with?(query.lchop('{'))
+          end
+        end
+        rows
+      end
+
+      # --- input -----------------------------------------------------------
+
+      private def update_recipe_complete : Nil
+        if Raylib::KeyboardKey::Escape.pressed?
+          return @actions["recipe-complete-dismiss"].call
+        end
+        if Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
+          return @actions["recipe-complete-accept"].call
+        end
+        if Raylib::KeyboardKey::Tab.pressed?
+          return @actions["recipe-complete-tab"].call
+        end
+        return @actions["recipe-complete-down"].call if key_repeated?(Raylib::KeyboardKey::Down)
+        return @actions["recipe-complete-up"].call if key_repeated?(Raylib::KeyboardKey::Up)
+        # A click on a row chooses it, as the link picker's do, against the
+        # box as last drawn.
+        if Raylib::MouseButton::Left.pressed? && (index = recipe_row_at(Raylib.get_mouse_x, Raylib.get_mouse_y))
+          @rc_selected = index
+          return @actions["recipe-complete-accept"].call
+        end
+        update_edit_body
+      end
+
+      # The box's rows as last drawn: left, the first row's top, width and
+      # how many rows show. Set by the draw (app_recipe_complete_draw.cr).
+      @rc_box : {Int32, Int32, Int32, Int32} = {0, 0, 0, 0}
+
+      private def remember_recipe_box(x : Int32, rows_top : Int32, w : Int32, visible : Int32) : Nil
+        @rc_box = {x, rows_top, w, visible}
+      end
+
+      # The row under (`px`, `py`), or nil.
+      private def recipe_row_at(px : Int32, py : Int32) : Int32?
+        x, top, w, visible = @rc_box
+        return nil unless px >= x && px < x + w && py >= top && py < top + visible * ROW_HEIGHT
+        index = @rc_scroll.offset + (py - top) // ROW_HEIGHT
+        count = @rc_stage.step? ? @rc_offers.size : @rc_values.size
+        index < count ? index : nil
+      end
+
+      # Create-on-miss: a child of the note being written, as the link
+      # picker makes one, and the link to it.
+      private def create_recipe_note(title : String) : String?
+        parent_id = @body_note_id || return nil
+        flush_body! if @body_autosaver.dirty?
+        note = @ctl.create_child_of(parent_id, title) || return nil
+        @tail_autosaver.edited
+        LinkPicker.insertion(LinkPicker::Candidate.new(id: note.id, title: note.title,
+          stable_id: note.stable_id, path: "", archived: false))
+      end
+
+      private def move_recipe_selection(delta : Int32) : Nil
+        return unless @rc_open
+        @rc_scroll.follow!
+        count = @rc_stage.step? ? @rc_offers.size : @rc_values.size
+        @rc_selected = stepped_selection(@rc_selected, delta, count)
+      end
+
+      # Enter: at a step, the selected verb's words up to its first slot,
+      # then that slot; in a slot, the selected value, then the next slot.
+      # With nothing to accept (the no-match row) Enter is the editor's.
+      def accept_recipe_complete! : Nil
+        return unless @rc_open
+        if @rc_stage.step?
+          offer = @rc_offers[@rc_selected]? || return close_and_newline!
+          replace_recipe_text!(@rc_start, offer.phrase.elements.take_while(&.is_a?(String)).join(" "))
+          enter_recipe_slot!(offer.phrase, 0)
+        else
+          row = @rc_values[@rc_selected]? || return finish_recipe_slot!
+          value = (title = row.create) ? create_recipe_note(title) : row.insert
+          return recipe_next_slot! unless value
+          replace_recipe_text!(@rc_start, value)
+          recipe_next_slot!
+        end
+      end
+
+      # Tab: in a slot, keep what was typed and go to the next slot; at a
+      # step, the same as Enter.
+      def tab_recipe_complete! : Nil
+        return unless @rc_open
+        # An unmatched step has nothing to insert, and Tab is no newline; it
+        # puts the list away as Escape does, or the next frame reopens it.
+        return dismiss_recipe_complete! if @rc_stage.step? && @rc_offers.empty?
+        return accept_recipe_complete! if @rc_stage.step?
+        recipe_next_slot!
+      end
+
+      # Enter in a slot with nothing offered: what was typed stands. At the
+      # last slot the step is finished and the Enter is the editor's too, as
+      # it is anywhere a list has nothing to take it.
+      private def finish_recipe_slot! : Nil
+        last = (phrase = @rc_phrase) && @rc_slot + 1 >= phrase.slots.size
+        recipe_next_slot!
+        return unless last
+        @body_editor.insert_text("\n")
+        @body_autosaver.edited
+      end
+
+      private def close_and_newline! : Nil
+        close_recipe_complete!
+        @body_editor.insert_text("\n")
+        @body_autosaver.edited
+      end
+
+      private def enter_recipe_slot!(phrase : Burl::Recipe::Phrase, slot : Int32) : Nil
+        if phrase.slots.empty?
+          return close_recipe_complete!
+        end
+        insert_recipe_text!(" ")
+        @rc_open = true
+        @rc_stage = RecipeCompleteStage::Slot
+        @rc_phrase = phrase
+        @rc_slot = slot
+        @rc_row = @body_editor.cursor.row
+        @rc_start = @body_editor.cursor.col
+        @rc_query = ""
+        @rc_values = recipe_slot_values(@body_note_id || 0_i64, "")
+        reset_recipe_selection!
+      end
+
+      # After slot `@rc_slot`: the literal words up to the next slot and
+      # that slot, or the phrase's last words and the list closed.
+      private def recipe_next_slot! : Nil
+        phrase = @rc_phrase || return close_recipe_complete!
+        slots_seen = 0
+        words = [] of String
+        phrase.elements.each do |element|
+          if element.is_a?(Burl::Verbs::Slot)
+            slots_seen += 1
+            break if slots_seen > @rc_slot + 1
+          elsif slots_seen == @rc_slot + 1
+            words << element
+          end
+        end
+        insert_recipe_text!(" " + words.join(" ")) unless words.empty?
+        if @rc_slot + 1 < phrase.slots.size
+          enter_recipe_slot!(phrase, @rc_slot + 1)
+        else
+          close_recipe_complete!
+        end
+      end
+
+      # Replaces the line's text from column `from` to the caret with
+      # `text`, as one edit the autosave and the rich spans hear about.
+      private def replace_recipe_text!(from : Int32, text : String) : Nil
+        before = body_text
+        (@body_editor.cursor.col - from).times { @body_editor.delete_backward }
+        @body_editor.insert_text(text)
+        after = body_text
+        return if after == before
+        sync_rich_spans!(before, after)
+        @body_autosaver.edited
+      end
+
+      private def insert_recipe_text!(text : String) : Nil
+        replace_recipe_text!(@body_editor.cursor.col, text)
+      end
+    end
+  end
+end

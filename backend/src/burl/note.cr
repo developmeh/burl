@@ -34,8 +34,8 @@ module Burl
     # the set, not the places that switch on it.
     #
     # 'plain', 'markdown', 'todotxt' and 'richtext' are ticket #2;
-    # 'code' joined them with #160.
-    FORMATS = %w[plain markdown todotxt richtext code]
+    # 'code' joined them with #160, and 'recipe' with plan 430 slice 2.
+    FORMATS = %w[plain markdown todotxt richtext code recipe]
 
     # A smart view (#500): a note whose body is one filter clause per
     # line (`Burl::SmartView`), hidden from every selection surface by

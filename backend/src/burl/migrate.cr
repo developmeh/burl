@@ -283,7 +283,11 @@ module Burl
     # `origin` and `imports` gains `carried_attachments` and
     # `skipped_attachments`, all by `ALTER`.
     # Attachments were already hashed, so no rehash. See `#to_v33`.
-    CURRENT_VERSION = 33
+    #
+    # **34 is the recipe format** (plan 430, slice 2): `notes.format`
+    # admits `recipe`, by the same rebuild v19 made for `view`. See
+    # `#to_v34`.
+    CURRENT_VERSION = 34
 
     V1_INSERT = <<-SQL
       INSERT INTO notes_new
@@ -715,6 +719,10 @@ module Burl
               # rebuild of `merge_conflicts` this one supersedes; nothing
               # here is hashed, so anywhere relative to the rehash.
               migrated = true if step(span, "v33") { to_v33(conn) }
+              # v34 (plan 430 slice 2): the recipe format. A rebuild of
+              # `notes` that copies every row unchanged, so nothing hashed
+              # moves and it may sit anywhere relative to the rehash.
+              migrated = true if step(span, "v34") { to_v34(conn) }
               # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
               # and **it has no version number at all** -- not even a
               # skipped one. See `#live_tree_current?` for why the tag on
@@ -3934,6 +3942,92 @@ module Burl
       end
       changed = true if merge_conflicts_with_attachments!(conn)
       changed
+    end
+
+    # v34 (plan 430, slice 2): a recipe is a note of `format = 'recipe'`.
+    # The CHECK on `notes.format` is a snapshot (`to_v9` says why), so
+    # admitting a seventh value is `#to_v19`'s rebuild again, with the
+    # columns and triggers the table has gained since: `archived` (v22)
+    # and the `updated_at` trigger that watches it (v22_trigger). Every
+    # row is copied unchanged and nothing hashed moves, so it may sit
+    # anywhere relative to the rehash. The FTS index is not rebuilt: its
+    # rowids are the notes' ids, which the copy keeps, and the triggers
+    # come back exactly as they were. Idempotent on the CHECK, so a file
+    # already carrying `'recipe'` pays nothing.
+    private def self.to_v34(conn : DB::Connection) : Bool
+      return false if format_check_allows?(conn, "recipe")
+      rebuild_notes_v34!(conn)
+      true
+    end
+
+    # `#to_v34`'s rebuild, apart from its guard so that the guard is the
+    # one branch: create, copy, drop, rename, and put back the indexes
+    # and triggers.
+    private def self.rebuild_notes_v34!(conn : DB::Connection) : Nil
+      conn.exec <<-SQL
+        CREATE TABLE notes_new (
+            id            INTEGER PRIMARY KEY,
+            parent_id     INTEGER REFERENCES notes(id) ON DELETE CASCADE,
+            sort_key      TEXT NOT NULL,
+            title         TEXT NOT NULL,
+            body          TEXT NOT NULL DEFAULT '',
+            icon          TEXT,
+            created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            format        TEXT NOT NULL DEFAULT 'markdown'
+                          CHECK (format IN ('plain', 'markdown', 'todotxt', 'richtext', 'code', 'view', 'recipe')),
+            rich_spans    TEXT,
+            stable_id     TEXT NOT NULL UNIQUE,
+            extension     TEXT,
+            view          TEXT,
+            archived      INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1))
+        ) STRICT
+        SQL
+      conn.exec <<-SQL
+        INSERT INTO notes_new
+            (id, parent_id, sort_key, title, body, icon, created_at, updated_at,
+             format, rich_spans, stable_id, extension, view, archived)
+        SELECT id, parent_id, sort_key, title, body, icon, created_at, updated_at,
+               format, rich_spans, stable_id, extension, view, archived
+          FROM notes
+        SQL
+      conn.exec "DROP TABLE notes"
+      conn.exec "PRAGMA legacy_alter_table = ON"
+      begin
+        conn.exec "ALTER TABLE notes_new RENAME TO notes"
+      ensure
+        conn.exec "PRAGMA legacy_alter_table = OFF"
+      end
+      conn.exec "CREATE INDEX notes_parent_id_idx ON notes (parent_id)"
+      conn.exec "CREATE INDEX notes_title_nocase_idx ON notes (title COLLATE NOCASE)"
+      conn.exec <<-SQL
+        CREATE TRIGGER notes_set_updated_at
+            AFTER UPDATE OF parent_id, sort_key, title, body, icon, format, rich_spans, extension, archived ON notes
+            FOR EACH ROW
+            BEGIN
+                UPDATE notes SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                WHERE id = NEW.id;
+            END
+        SQL
+      conn.exec <<-SQL
+        CREATE TRIGGER notes_fts_ai AFTER INSERT ON notes WHEN new.format != 'view' BEGIN
+            INSERT INTO notes_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+        END
+        SQL
+      conn.exec <<-SQL
+        CREATE TRIGGER notes_fts_ad AFTER DELETE ON notes WHEN old.format != 'view' BEGIN
+            INSERT INTO notes_fts(notes_fts, rowid, title, body)
+            VALUES ('delete', old.id, old.title, old.body);
+        END
+        SQL
+      conn.exec <<-SQL
+        CREATE TRIGGER notes_fts_au AFTER UPDATE ON notes BEGIN
+            INSERT INTO notes_fts(notes_fts, rowid, title, body)
+            SELECT 'delete', old.id, old.title, old.body WHERE old.format != 'view';
+            INSERT INTO notes_fts(rowid, title, body)
+            SELECT new.id, new.title, new.body WHERE new.format != 'view';
+        END
+        SQL
     end
 
     # `merge_conflicts` rebuilt for the `kind` its CHECK has to admit,

@@ -1,0 +1,11 @@
+# Plan 430 slice 2: recipe-lint-marked's note with every line fixed --
+# the absence control. No marks and no reason rows.
+mode Tree
+selected 0
+row 0 title Start my day
+format recipe
+# The seed fired: the body is the seed's. An assertion on the marks
+# alone once passed vacuously, when an UPDATE of a body missed.
+body_text Recipe: Start my day\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Archive today_note\n  Rename [[Second root note]] to "Done {today}"
+recipe_lint_count 0
+recipe_reason_rows 0
