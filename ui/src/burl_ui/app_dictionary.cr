@@ -262,11 +262,8 @@ module Burl
       # --- input -------------------------------------------------------
 
       private def update_dictionary : Nil
-        if Raylib::KeyboardKey::Escape.pressed?
-          @actions["escape"].call
-          return
-        end
-        # `.pressed?` and **not** `#key_repeated?`, which is the one
+        # Escape, and Delete, each ending the frame (DictionaryCommit).
+        # Delete is a `Press` row and **not** a `Repeat` one, which is the one
         # place this panel deliberately departs from `#update_find`'s
         # shape. A held arrow that walks the list is a convenience; a
         # held Delete that repeats at 0.04s intervals (HANDOFF.md
@@ -274,19 +271,16 @@ module Burl
         # confirm and re-arm its way down the alphabet in well under a
         # second. The two-press gesture is what makes one accident
         # harmless, and a repeat turns it back into one press.
-        if Raylib::KeyboardKey::Delete.pressed?
-          @actions["dictionary-forget"].call
-          return
-        end
+        return if dispatch_keys(Keys::Chain::DictionaryCommit) { |row| fire!(row); true }
         # The arrows do repeat, for `#update_find`'s reason: a list is
         # the surface where a missing repeat is most obvious, and
         # `Scrollbar#follow` has to be re-armed on every repeat or a
         # wheel-scrolled list watches its selection walk off the edge.
-        up = key_repeated?(Raylib::KeyboardKey::Up)
-        down = key_repeated?(Raylib::KeyboardKey::Down)
-        @dictionary_scroll.follow! if up || down
-        @actions["dictionary-up"].call if up
-        @actions["dictionary-down"].call if down
+        dispatch_keys(Keys::Chain::DictionaryKeys) do |row|
+          @dictionary_scroll.follow!
+          fire!(row)
+          true
+        end
 
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
         handle_click(mx, my) if Raylib::MouseButton::Left.pressed?

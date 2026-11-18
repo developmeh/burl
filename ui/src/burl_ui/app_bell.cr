@@ -434,10 +434,7 @@ module Burl
       # --- input ------------------------------------------------------------
 
       private def update_bell : Nil
-        if Raylib::KeyboardKey::Escape.pressed?
-          @actions["escape"].call
-          return
-        end
+        return if dispatch_keys(Keys::Chain::BellCommit) { |row| fire!(row); true }
         return unless Raylib::MouseButton::Left.pressed?
         bell_click(Raylib.get_mouse_x, Raylib.get_mouse_y)
       end

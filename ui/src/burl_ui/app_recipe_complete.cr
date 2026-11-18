@@ -180,17 +180,8 @@ module Burl
       # --- input -----------------------------------------------------------
 
       private def update_recipe_complete : Nil
-        if Raylib::KeyboardKey::Escape.pressed?
-          return @actions["recipe-complete-dismiss"].call
-        end
-        if Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
-          return @actions["recipe-complete-accept"].call
-        end
-        if Raylib::KeyboardKey::Tab.pressed?
-          return @actions["recipe-complete-tab"].call
-        end
-        return @actions["recipe-complete-down"].call if key_repeated?(Raylib::KeyboardKey::Down)
-        return @actions["recipe-complete-up"].call if key_repeated?(Raylib::KeyboardKey::Up)
+        # One arm, each key ending the frame (`Keys::DefaultRows.dialogs`).
+        return if dispatch_keys(Keys::Chain::RecipeCompleteCommit) { |row| fire!(row); true }
         # A click on a row chooses it, as the link picker's do, against the
         # box as last drawn.
         if Raylib::MouseButton::Left.pressed? && (index = recipe_row_at(Raylib.get_mouse_x, Raylib.get_mouse_y))

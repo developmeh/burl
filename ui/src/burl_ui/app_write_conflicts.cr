@@ -521,20 +521,22 @@ module Burl
       end
 
       private def update_line_conflict : Nil
-        if Raylib::KeyboardKey::Escape.pressed?
+        escaped = dispatch_keys(Keys::Chain::LineConflictCommit) do |row|
           close_line_conflict!
-          return
+          traced!(row)
+          true
         end
+        return if escaped
         # Digits, `0` for mine. No Enter, and that is the same refusal
         # `app_conflicts.cr` makes about its own two buttons: every
         # answer here discards something somebody wrote, so there is no
         # defensible default and a resolver whose Enter key silently
         # picks one is the shape of affordance that gets pressed on the
-        # way past.
-        MAX_LINE_CONFLICT_TAKES.times do |i|
-          next unless i <= @line_conflict_rows.size
-          key = Raylib::KeyboardKey.new(Raylib::KeyboardKey::Zero.value + i)
-          @actions[App.line_conflict_take_action(i)].call if key.pressed?
+        # way past. A digit takes a row only when that row exists.
+        dispatch_keys(Keys::Chain::LineConflictKeys) do |row|
+          next false unless row.chord.key.value - Keys::Key::Zero.value <= @line_conflict_rows.size
+          fire!(row)
+          true
         end
         return unless Raylib.mouse_button_pressed?(Raylib::MouseButton::Left)
         mx = Raylib.get_mouse_x

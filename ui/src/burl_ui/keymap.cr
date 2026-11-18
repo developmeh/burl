@@ -14,6 +14,17 @@ module Burl
       # `Raylib::KeyboardKey.new(key.value)` and no lookup table.
       enum Key
         Comma        =  44
+        Minus        =  45
+        Zero         =  48
+        One          =  49
+        Two          =  50
+        Three        =  51
+        Four         =  52
+        Five         =  53
+        Six          =  54
+        Seven        =  55
+        Eight        =  56
+        Equal        =  61
         A            =  65
         C            =  67
         D            =  68
@@ -22,6 +33,7 @@ module Burl
         G            =  71
         I            =  73
         J            =  74
+        M            =  77
         N            =  78
         O            =  79
         S            =  83
@@ -64,13 +76,49 @@ module Burl
         Repeat
       end
 
+      # Where a key is read: the bindings view's "mode" column.
       enum Mode
         Tree
         Read
         Edit
+        Rename
+        Find
+        Search
+        SearchFilter
+        Tasks
+        ViewQuery
+        NoteFind
+        FileMenu
+        FileBrowser
+        Settings
+        ThemeEditor
+        IconPicker
+        LinkPicker
+        RecipeComplete
+        Popup
+        ContextMenu
+        ViewMenu
+        SectionMenu
+        SpellMenu
+        Bell
+        MergePreview
+        MergeEditor
+        Conflicts
+        LineConflict
+        Dictionary
+        ImportPick
+        SvgOffer
+        Identity
+        Decorate
+        DecoratePanels
+        DecorateBind
+        Serve
+        Tracing
       end
 
       # Each chain is one polling site, in the order the frame polls it.
+      # A dialog's `*Commit` chain is the keys that end its frame (Escape,
+      # Enter); its `*Keys` chain is the rest.
       enum Chain
         TreeArrows
         TreeEscape
@@ -80,12 +128,97 @@ module Burl
         ReadMotion
         EditorMotion
         EditorChords
+        RenameCommit
+        FindCommit
+        FindKeys
+        SearchFilterCommit
+        SearchFilterKeys
+        SearchCommit
+        SearchKeys
+        TasksCommit
+        TasksKeys
+        ViewQueryCommit
+        NoteFindCommit
+        FileMenuCommit
+        FileMenuKeys
+        FileBrowserCommit
+        FileBrowserKeys
+        ExportLinksKeys
+        SettingsCommit
+        SettingsKeys
+        ThemeEditorCommit
+        ThemeEditorKeys
+        IconPickerCommit
+        LinkPickerCommit
+        RecipeCompleteCommit
+        PopupCommit
+        PopupKeys
+        ContextMenuCommit
+        ViewMenuCommit
+        SectionMenuCommit
+        SpellMenuCommit
+        BellCommit
+        MergePreviewCommit
+        MergeEditorCommit
+        ConflictsCommit
+        ConflictsKeys
+        LineConflictCommit
+        LineConflictKeys
+        DictionaryCommit
+        DictionaryKeys
+        ImportPickCommit
+        ImportPickKeys
+        SvgOfferCommit
+        IdentityCommit
+        IdentityKeys
+        DecorateCommit
+        DecoratePanelsKeys
+        DecorateKeys
+        DecorateBindCommit
+        DecorateBindKeys
+        ServeCommit
+        ServeKeys
+        TracingCommit
+        TracingKeys
 
         def mode : Mode
           case self
-          in TreeArrows, TreeEscape, TreeAccel, TreePlain then Mode::Tree
-          in ReadCommit, ReadMotion                       then Mode::Read
-          in EditorMotion, EditorChords                   then Mode::Edit
+          in TreeArrows, TreeEscape, TreeAccel, TreePlain        then Mode::Tree
+          in ReadCommit, ReadMotion                              then Mode::Read
+          in EditorMotion, EditorChords                          then Mode::Edit
+          in RenameCommit                                        then Mode::Rename
+          in FindCommit, FindKeys                                then Mode::Find
+          in SearchFilterCommit, SearchFilterKeys                then Mode::SearchFilter
+          in SearchCommit, SearchKeys                            then Mode::Search
+          in TasksCommit, TasksKeys                              then Mode::Tasks
+          in ViewQueryCommit                                     then Mode::ViewQuery
+          in NoteFindCommit                                      then Mode::NoteFind
+          in FileMenuCommit, FileMenuKeys                        then Mode::FileMenu
+          in FileBrowserCommit, FileBrowserKeys, ExportLinksKeys then Mode::FileBrowser
+          in SettingsCommit, SettingsKeys                        then Mode::Settings
+          in ThemeEditorCommit, ThemeEditorKeys                  then Mode::ThemeEditor
+          in IconPickerCommit                                    then Mode::IconPicker
+          in LinkPickerCommit                                    then Mode::LinkPicker
+          in RecipeCompleteCommit                                then Mode::RecipeComplete
+          in PopupCommit, PopupKeys                              then Mode::Popup
+          in ContextMenuCommit                                   then Mode::ContextMenu
+          in ViewMenuCommit                                      then Mode::ViewMenu
+          in SectionMenuCommit                                   then Mode::SectionMenu
+          in SpellMenuCommit                                     then Mode::SpellMenu
+          in BellCommit                                          then Mode::Bell
+          in MergePreviewCommit                                  then Mode::MergePreview
+          in MergeEditorCommit                                   then Mode::MergeEditor
+          in ConflictsCommit, ConflictsKeys                      then Mode::Conflicts
+          in LineConflictCommit, LineConflictKeys                then Mode::LineConflict
+          in DictionaryCommit, DictionaryKeys                    then Mode::Dictionary
+          in ImportPickCommit, ImportPickKeys                    then Mode::ImportPick
+          in SvgOfferCommit                                      then Mode::SvgOffer
+          in IdentityCommit, IdentityKeys                        then Mode::Identity
+          in DecorateCommit, DecorateKeys                        then Mode::Decorate
+          in DecoratePanelsKeys                                  then Mode::DecoratePanels
+          in DecorateBindCommit, DecorateBindKeys                then Mode::DecorateBind
+          in ServeCommit, ServeKeys                              then Mode::Serve
+          in TracingCommit, TracingKeys                          then Mode::Tracing
           end
         end
       end
@@ -117,6 +250,14 @@ module Burl
         trigger : Trigger = Trigger::Press do
         def mode : Mode
           chain.mode
+        end
+
+        # A row whose code calls a method directly instead of a named
+        # action, so it writes nothing to `BURL_UI_ACTION_LOG`: the text
+        # editor's `editor-*` rows, and `direct-*` for the rest. Slice 2c
+        # makes them actions.
+        def direct? : Bool
+          action.starts_with?("editor-") || action.starts_with?("direct-")
         end
       end
 
@@ -202,6 +343,7 @@ module Burl
           read_motion(rows)
           editor_motion(rows)
           editor_chords(rows)
+          dialogs(rows)
           rows
         end
 
@@ -406,3 +548,5 @@ module Burl
     end
   end
 end
+
+require "./keymap_dialogs"

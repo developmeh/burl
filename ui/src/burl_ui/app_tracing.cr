@@ -350,10 +350,7 @@ module Burl
       end
 
       private def update_tracing : Nil
-        if Raylib::KeyboardKey::Escape.pressed?
-          @actions["escape"].call
-          return
-        end
+        return if dispatch_keys(Keys::Chain::TracingCommit) { |row| fire!(row); true }
 
         # The fields have the keyboard whenever the panel is open. Tab
         # moves between them; the rest is `app_text_field.cr`'s router,
@@ -361,7 +358,7 @@ module Burl
         if @accel_down.call
           update_text_field_accel
         else
-          @actions["tracing-focus-next"].call if Raylib::KeyboardKey::Tab.pressed?
+          dispatch_keys(Keys::Chain::TracingKeys) { |row| fire!(row); true }
           update_text_field_keys
           while (ch = Raylib.get_char_pressed) > 0
             tracing_type_char(ch.chr)

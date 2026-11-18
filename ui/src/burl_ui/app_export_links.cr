@@ -124,10 +124,11 @@ module Burl
       # Base URL field.
       private def update_export_links : Nil
         return unless export_links?
-        @actions["browse-focus-next"].call if Raylib::KeyboardKey::Tab.pressed?
-        if @browse_focus == BROWSE_FOCUS_LINKS
-          @actions["browse-links-relative"].call if Raylib::KeyboardKey::Left.pressed?
-          @actions["browse-links-absolute"].call if Raylib::KeyboardKey::Right.pressed?
+        # The focus is read per row, after Tab has moved it.
+        dispatch_keys(Keys::Chain::ExportLinksKeys) do |row|
+          next false if row.chord.key != Keys::Key::Tab && @browse_focus != BROWSE_FOCUS_LINKS
+          fire!(row)
+          true
         end
         return unless Raylib::MouseButton::Left.pressed?
         px, py = Raylib.get_mouse_x, Raylib.get_mouse_y

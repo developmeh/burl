@@ -2506,7 +2506,7 @@ module Burl
           when "nav-back"
             # Note history, not editing: excluded from the guidance box. The
             # row is taken anyway, so the Left motion does not also run.
-            @actions["nav-back"].call if body
+            fire!(row) if body
           when "editor-left"         then ed.move_left(false)
           when "editor-extend-left"  then ed.move_left(true)
           when "editor-right"        then ed.move_right(false)
@@ -2528,8 +2528,9 @@ module Burl
             select_link_tokens!(backward: backward) if body
             backward ? ed.delete_backward : ed.delete_forward
           else
-            @actions[row.action].call
+            fire!(row)
           end
+          traced!(row) if row.direct?
           true
         end
       end
@@ -2704,13 +2705,13 @@ module Burl
               # and has open items (plan 1501, NEXTACTION). In a guidance or
               # remark editor the row is not taken, so the chain goes on.
               next false unless body
-              @actions[row.action].call
+              fire!(row)
             when "follow-link"
               # D7's follow-the-link (ticket #1), for the link the caret is
               # inside, which is why the tree has no such chord. Links are
               # left to the markdown-guidance ADR, so body only; elsewhere
               # the chord is taken and does nothing.
-              @actions["follow-link"].call if body
+              fire!(row) if body
             when "editor-select-next"
               # Sublime's Ctrl+D: the word under the caret, then a caret at
               # each further occurrence, one per press. An occurrence that
@@ -2731,16 +2732,18 @@ module Burl
               # until [add] (plan 185 S2d), and with the row not taken the
               # guidance would be saved instead.
               if body
-                @actions["save"].call
+                fire!(row)
               elsif @mode == Mode::EditGuidance
                 save_guidance_in_place!
+                traced!(row)
               end
             else
               # select-all, copy, cut and paste go through the action table
               # so a scenario can name them: a script step cannot press a
               # key (#99, #188, ticket #16).
-              @actions[row.action].call
+              fire!(row)
             end
+            traced!(row) if row.direct?
             true
           end
         else

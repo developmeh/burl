@@ -413,23 +413,8 @@ module Burl
       # #32): holding Down on a list that moves one row and stops reads
       # as the app having ignored the key.
       private def update_icon_picker : Nil
-        if Raylib::KeyboardKey::Escape.pressed?
-          @actions["icon-picker-dismiss"].call
-          return
-        end
-        if Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
-          @actions["icon-picker-accept"].call
-          return
-        end
-        # Down before Up, matching `#update_link_picker`.
-        if key_repeated?(Raylib::KeyboardKey::Down)
-          @actions["icon-picker-down"].call
-          return
-        end
-        if key_repeated?(Raylib::KeyboardKey::Up)
-          @actions["icon-picker-up"].call
-          return
-        end
+        # One arm, Down before Up, matching `#update_link_picker`.
+        return if dispatch_keys(Keys::Chain::IconPickerCommit) { |row| fire!(row); true }
 
         wheel = Raylib.get_mouse_wheel_move
         if wheel != 0 && icon_picker_hit?(Raylib.get_mouse_x, Raylib.get_mouse_y)

@@ -204,14 +204,7 @@ module Burl
       # `#update_edit_body`'s rule for the pairs panel, which is the
       # other field that opens inside a mode that already has a surface.
       def update_view_query_keys : Nil
-        if Raylib::KeyboardKey::Escape.pressed?
-          @actions["view-query-cancel"].call
-          return
-        end
-        if Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
-          @actions["view-query-commit"].call
-          return
-        end
+        return if dispatch_keys(Keys::Chain::ViewQueryCommit) { |row| fire!(row); true }
         update_text_field_keys
       end
     end

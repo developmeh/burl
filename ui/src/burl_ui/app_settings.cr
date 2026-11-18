@@ -1369,29 +1369,26 @@ module Burl
         # that the answer is current, and `#draw_settings_panel` reads
         # it afterwards.
         refresh_settings_menu
-        if Raylib::KeyboardKey::Escape.pressed?
+        escaped = dispatch_keys(Keys::Chain::SettingsCommit) do |row|
           # Unwinds one layer at a time, the same rule `#update_edit_body`
           # follows for multiple carets: an open dropdown is a thing you
           # can be inside, and dismissing the whole panel because you
           # changed your mind about one row would cost more than the
-          # keypress asked for.
+          # keypress asked for. Closing a dropdown is not the row's
+          # action, so it is not traced.
           if @wrap_dropdown_open || @theme_dropdown_open
             @wrap_dropdown_open = false
             @theme_dropdown_open = false
           else
-            @actions["escape"].call
+            fire!(row)
           end
-          return
+          true
         end
-        @actions["font-increase"].call if Raylib::KeyboardKey::Equal.pressed?
-        @actions["font-decrease"].call if Raylib::KeyboardKey::Minus.pressed?
-        # Up/Down scroll the form (#330), and did nothing in this mode
-        # before. Bound here rather than in the global key table for the
-        # reason every other binding in this method is: the panel is a
-        # mode, and the same two keys move the tree's selection in the
-        # one underneath it.
-        @actions["settings-scroll-down"].call if Raylib::KeyboardKey::Down.pressed?
-        @actions["settings-scroll-up"].call if Raylib::KeyboardKey::Up.pressed?
+        return if escaped
+        # = and - set the font size. Up/Down scroll the form (#330); they
+        # are this mode's own rows because the panel is a mode, and the
+        # same two keys move the tree's selection in the one underneath.
+        dispatch_keys(Keys::Chain::SettingsKeys) { |row| fire!(row); true }
 
         return unless Raylib::MouseButton::Left.pressed?
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y

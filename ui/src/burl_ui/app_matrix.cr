@@ -544,10 +544,12 @@ module Burl
       # `#update_context_menu`'s and `#update_spell_menu`'s shape,
       # deliberately.
       def update_view_menu : Nil
-        if Raylib::KeyboardKey::Escape.pressed?
+        escaped = dispatch_keys(Keys::Chain::ViewMenuCommit) do |row|
           close_view_menu
-          return
+          traced!(row)
+          true
         end
+        return if escaped
         return if update_popup_keys
 
         return unless Raylib::MouseButton::Left.pressed?

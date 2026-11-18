@@ -177,24 +177,11 @@ module Burl
         if wheel != 0 && in_body_pane?(Raylib.get_mouse_x, Raylib.get_mouse_y)
           @body_scroll.scroll(-(wheel * 3).to_i)
         end
-        if Raylib::KeyboardKey::Escape.pressed?
-          @actions["note-find-close"].call
-          return true
-        end
-        if Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
-          @actions[@shift_down.call ? "note-find-prev" : "note-find-next"].call
-          return true
-        end
-        # Alt+C flips Aa (F12; VS Code's key for the same toggle).
-        if @alt_down.call && Raylib::KeyboardKey::C.pressed?
-          @actions["note-find-case"].call
-          return true
-        end
+        # Escape, Enter, Alt+C (Aa, F12; VS Code's key for the same toggle)
+        # and Accel+F, each ending the frame
+        # (`Keys::DefaultRows.dialogs`' NoteFindCommit).
+        return true if dispatch_keys(Keys::Chain::NoteFindCommit) { |row| fire!(row); true }
         if @accel_down.call
-          if Raylib::KeyboardKey::F.pressed?
-            @actions[@shift_down.call ? "note-find-everywhere" : "note-find"].call
-            return true
-          end
           update_text_field_accel
           return true
         end

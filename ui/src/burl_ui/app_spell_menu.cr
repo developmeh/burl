@@ -162,10 +162,12 @@ module Burl
       # One frame of the open menu -- escape, then this frame's press --
       # the same shape `#update_context_menu` uses, deliberately.
       def update_spell_menu : Nil
-        if Raylib::KeyboardKey::Escape.pressed?
+        escaped = dispatch_keys(Keys::Chain::SpellMenuCommit) do |row|
           close_spell_menu
-          return
+          traced!(row)
+          true
         end
+        return if escaped
         return if update_popup_keys
 
         return unless Raylib::MouseButton::Left.pressed?

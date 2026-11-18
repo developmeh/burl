@@ -503,26 +503,25 @@ module Burl
       end
 
       private def update_conflicts : Nil
-        if Raylib::KeyboardKey::Escape.pressed?
-          @actions["escape"].call
-          return
-        end
-        @actions["conflict-prev"].call if Raylib::KeyboardKey::Left.pressed? ||
-                                          Raylib::KeyboardKey::Up.pressed?
-        @actions["conflict-next"].call if Raylib::KeyboardKey::Right.pressed? ||
-                                          Raylib::KeyboardKey::Down.pressed?
+        return if dispatch_keys(Keys::Chain::ConflictsCommit) { |row| fire!(row); true }
         # `M` and `T` rather than Enter-for-the-default, because there is
         # no defensible default here. Both answers lose something a
         # person wrote, and a resolver whose Enter key silently picks one
         # is the shape of affordance that gets pressed on the way past.
-        @actions["conflict-keep-mine"].call if Raylib::KeyboardKey::M.pressed?
-        @actions["conflict-take-theirs"].call if Raylib::KeyboardKey::T.pressed? && conflict_theirs_takeable?
-        # `E` for "Edit..." (ADR-0027, #215), gated to a block conflict
-        # the same way the button below is -- a note-scalar row has no
-        # three-way diff to open, so the key does nothing rather than
-        # opening a mode with nothing in it.
-        if Raylib::KeyboardKey::E.pressed? && (c = current_conflict) && !c.scalar? && !c.attachment?
-          @actions["conflict-edit"].call
+        dispatch_keys(Keys::Chain::ConflictsKeys) do |row|
+          case row.action
+          when "conflict-take-theirs"
+            next false unless conflict_theirs_takeable?
+          when "conflict-edit"
+            # `E` for "Edit..." (ADR-0027, #215), gated to a block conflict
+            # the same way the button below is -- a note-scalar row has no
+            # three-way diff to open, so the key does nothing rather than
+            # opening a mode with nothing in it.
+            c = current_conflict
+            next false if c.nil? || c.scalar? || c.attachment?
+          end
+          fire!(row)
+          true
         end
       end
 

@@ -463,14 +463,7 @@ module Burl
       end
 
       private def update_svg_offer : Nil
-        if Raylib::KeyboardKey::Escape.pressed?
-          @actions["svg-offer-skip"].call
-          return
-        end
-        if Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
-          @actions["svg-offer-copy"].call
-          return
-        end
+        return if dispatch_keys(Keys::Chain::SvgOfferCommit) { |row| fire!(row); true }
         wheel = Raylib.get_mouse_wheel_move
         return if wheel.zero?
         _, _, _, list_h = svg_offer_list_rect

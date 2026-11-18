@@ -667,7 +667,7 @@ module Burl
         return false unless read_focus?
         # Escape blurs and Enter edits (`Keys::DefaultRows.read_commit`).
         committed = dispatch_keys(Keys::Chain::ReadCommit) do |row|
-          @actions[row.action].call
+          fire!(row)
           true
         end
         return true if committed
@@ -676,7 +676,7 @@ module Burl
         # two columns.
         return true if matrix_view?
         dispatch_keys(Keys::Chain::ReadMotion) do |row|
-          @actions[row.action].call
+          fire!(row)
           true
         end
         true
