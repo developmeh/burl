@@ -230,6 +230,8 @@ describe Burl::Attribution do
       "burl_annotation_add",
       # A removal is a remark's counter; no line changes (REVIEW 1328).
       "burl_annotation_remove", "burl_annotation_restore",
+      # Plan 430 slice 1a: an attachment's name and its note; no line.
+      "burl_attachment_rename", "burl_attachment_move",
     }
     # A delete leaves no new line, and a move keeps each line's id and
     # text, so neither changes who wrote a line.
@@ -261,12 +263,19 @@ describe Burl::Attribution do
         card = ids[2]
         at_call(t, "burl_board_move", %({"note_id":#{id},"card":"#{card}","column":"Done","force":true}))
       },
+      # Plan 430 slice 1b: the +p task moves to a note made for it, where
+      # its line is new, so it is recorded as the agent's. Whether a moved
+      # line should keep its first author is on plan 430's backlog.
+      "burl_task_move_to_note" => ->(t : Burl::MCP::Tools, id : Int64, ids : Array(String)) {
+        to = at_call(t, "burl_note_create", %({"title":"Today","format":"todotxt","body":"Water plants"}))["id"].as_i64
+        at_call(t, "burl_task_move_to_note", %({"project":"p","from":#{id},"to":#{to}}))
+      },
       # Plan 1303: the heading is line 0 of the question body below.
       "burl_question_stale" => ->(t : Burl::MCP::Tools, id : Int64, ids : Array(String)) { at_call(t, "burl_question_stale", %({"note_id":#{id},"stable_id":#{ids[0].to_json}})) },
     }
     question = "## Ship it? {single}\n\n- [ ] Yes\n- [ ] No"
     bodies = {"burl_table_set_cell" => table, "burl_table_add_row" => table, "burl_board_move" => board,
-              "burl_question_stale" => question}
+              "burl_question_stale" => question, "burl_task_move_to_note" => "(A) one +p\ntwo\nx thing"}
 
     it "names every writing tool once, as run here or as writing no line text" do
       named = writers.keys.to_set + no_line_text.to_set

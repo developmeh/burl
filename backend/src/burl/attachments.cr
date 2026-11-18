@@ -1205,3 +1205,5 @@ module Burl
     end
   end
 end
+
+require "./attachment_names"

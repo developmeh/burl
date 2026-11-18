@@ -25,7 +25,7 @@ private class VbShout
   SPEC = Burl::Verbs::Spec.new(
     name: "spec.shout", pattern: "Shout {id: note}", tool: "burl_spec_shout", title: "Shout", description: "Spec only.",
     params: [Burl::Verbs::Param.new("id", Burl::Verbs::Kind::Note, "Note id")],
-    writes: true, guards: "id",
+    writes: true, guards: "id", result: Burl::Verbs::Kind::Note,
     doc: Burl::Verbs::Doc.new(summary: "Appends !.", writes: "The title.", preview: "Nothing."))
 
   def verb_spec : Burl::Verbs::Spec

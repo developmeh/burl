@@ -3822,7 +3822,14 @@ describe Burl::MCP::Tools do
       names.should contain("burl_attachment_list")
       names.should contain("burl_attachment_add")
       names.should contain("burl_attachment_delete")
-      names.select(&.starts_with?("burl_attachment")).size.should eq(3)
+      # Plan 430 slice 1a's two verbs rename an attachment and move it to
+      # another note: they write a name and a note id, and answer with the
+      # note row, so neither hands a byte back. Named, so a sixth has to
+      # answer for itself here.
+      names.select(&.starts_with?("burl_attachment")).sort.should eq([
+        "burl_attachment_add", "burl_attachment_delete", "burl_attachment_list",
+        "burl_attachment_move", "burl_attachment_rename",
+      ])
     end
 
     it "leaves the .burl self-contained after attaching and after detaching" do
@@ -4759,6 +4766,8 @@ describe Burl::MCP::Tools do
       definitions.map(&.name).sort.should eq([
         "burl_task_complete", "burl_task_create", "burl_task_delete",
         "burl_task_edit", "burl_task_list", "burl_task_move",
+        # Plan 430 slice 1b: two notes by rowid and a project name.
+        "burl_task_move_to_note",
       ])
       definitions.each do |definition|
         JSON.parse(definition.input_schema)["properties"].as_h.each do |name, schema|
@@ -8242,6 +8251,14 @@ describe Burl::MCP::Tools do
                    %({"note_id":#{id},"line":0,"text":"edited"})
                  when "burl_task_move"
                    %({"note_id":#{id},"line":0,"before_line":1})
+                   # Plan 430 slice 1: each verb's guarded note
+                   # (`Verbs::Spec#guards`) is the archived one.
+                 when "burl_task_move_to_note"
+                   %({"project":"p","from":#{id},"to":#{id}})
+                 when "burl_attachment_rename"
+                   %({"file":"a.txt","note":#{id},"name":"b.txt"})
+                 when "burl_attachment_move"
+                   %({"file":"a.txt","note":#{id},"to":#{id}})
                  when "burl_question_ask"
                    %({"note_id":#{id},"title":"Q","kind":"single","options":["A","B"]})
                  when "burl_question_stale"

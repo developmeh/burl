@@ -17,6 +17,7 @@ module Burl
         ],
         writes: true,
         guards: "id",
+        result: Kind::Note,
         doc: Doc.new(
           summary: "Changes a note's title. A title that folds to nothing is refused.",
           writes: "The note's title. Notes that link the old or the new title by name " \

@@ -28,8 +28,11 @@ module Burl
       Date
       Text
 
+      # An attachment has no id: it is named by its filename, on the note
+      # a sibling note slot names (`Attachments`, and a drain, name it the
+      # same way), so its value is a string.
       def json_type : String
-        note? || attachment? ? "integer" : "string"
+        note? ? "integer" : "string"
       end
     end
 
@@ -55,6 +58,9 @@ module Burl
 
     # Everything about a verb except how it runs.
     #
+    # `result` is the kind of value a recipe's `as x` binds after this verb,
+    # or nil when it yields nothing to bind (a lint error to bind).
+    #
     # `name` is the registry key (`note.retitle`). `pattern` is the phrase
     # a recipe step writes, built-in verbs being phrases as user verbs are
     # (Paul, 2026-11-18): words, and a typed slot `{param: kind}` for each
@@ -75,6 +81,7 @@ module Burl
       params : Array(Param),
       writes : Bool,
       doc : Doc,
+      result : Kind?,
       guards : String? = nil,
       guards_reason : String? = nil,
       source : Source = Source::BuiltIn
@@ -92,8 +99,11 @@ module Burl
 
     # What running a verb would change. `unpredicted` names, in words,
     # what the run also changes that the preview cannot say in advance,
-    # so a preview never reads as complete when it is not.
-    record Preview, changes : Array(Change), unpredicted : Array(String)
+    # so a preview never reads as complete when it is not. `kept` names
+    # what the run looks at and deliberately leaves as it is, and why: a
+    # done task task.move does not carry, say.
+    record Preview, changes : Array(Change), unpredicted : Array(String),
+      kept : Array(String) = [] of String
 
     # A verb's arguments, read by kind.
     #
@@ -111,6 +121,24 @@ module Burl
         id = int(key)
         notes.find(id) || raise Refused.new("No note with id #{id}")
         id
+      end
+
+      # An attachment parameter: the one attachment of note `note_id` named
+      # by `key`'s filename. The messages are `burl_attachment_delete`'s.
+      def attachment(notes : Notes, note_id : Int64, key : String) : Attachment
+        filename = text(key)
+        all = notes.attachments.list(note_id)
+        found = all.select { |a| a.filename == filename }
+        if found.empty?
+          raise Refused.new("Note #{note_id} has no attachments") if all.empty?
+          raise Refused.new("Note #{note_id} has no attachment named #{filename.inspect}; " \
+                            "it has: #{all.map(&.filename).join(", ")}")
+        end
+        if found.size > 1
+          raise Refused.new("Note #{note_id} has #{found.size} attachments named #{filename.inspect} " \
+                            "(#{found.map(&.kind.to_s.downcase).join(", ")}); rename one in burl first")
+        end
+        found.first
       end
 
       def text(key : String) : String
@@ -237,6 +265,9 @@ end
 
 require "./verbs/note_retitle"
 require "./verbs/note_archive"
+require "./verbs/task_move"
+require "./verbs/attachment_rename"
+require "./verbs/attachment_move"
 
 module Burl
   module Verbs
@@ -246,6 +277,9 @@ module Burl
     REGISTRY = [
       NoteRetitle.new,
       NoteArchive.new,
+      TaskMove.new,
+      AttachmentRename.new,
+      AttachmentMove.new,
     ] of VerbForward
   end
 end

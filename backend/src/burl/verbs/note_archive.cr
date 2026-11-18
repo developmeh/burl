@@ -26,6 +26,7 @@ module Burl
         guards: nil,
         guards_reason: "archiving is the transition into the archived state, so it " \
                        "answers an already-archived note itself",
+        result: Kind::Note,
         doc: Doc.new(
           summary: "Archives a note and every note under it. It is one-way: only a " \
                    "person moves a note back out of the Archive section.",

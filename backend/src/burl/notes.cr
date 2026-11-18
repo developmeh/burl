@@ -10,6 +10,7 @@ require "./attribution"
 require "./write_transaction"
 require "./blocks"
 require "./merkle"
+require "./attachments"
 require "./trace"
 
 module Burl
@@ -291,6 +292,17 @@ module Burl
     # `touch!` deleted from any method below fails a spec rather than
     # going unnoticed until two devices meet.
     getter merkle : Merkle
+
+    # The attachments of this notebook, on the same database: what a verb
+    # that renames or moves an attachment works through (plan 430, slice
+    # 1a), since `VerbForward#call` hands it a `Notes` and nothing else.
+    # A `Notes` held on one connection rather than the database has no
+    # pool to give `Attachments`, and says so.
+    def attachments : Attachments
+      db = @db
+      raise ArgumentError.new("Notes on a single connection has no Attachments") unless db.is_a?(DB::Database)
+      Attachments.new(db)
+    end
 
     # A note's content, as rows (ADR-0016 part 3, ticket #40).
     #

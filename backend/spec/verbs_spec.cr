@@ -35,26 +35,31 @@ private VERBS_MASTER_TOOLS = {
   },
 }
 
-# Every note as the fields a preview predicts: title, body, parent and
-# archived, by id.
-private alias VerbsRow = {String, String, Int64?, Bool}
+# Every note as the fields a preview predicts: title, body, parent,
+# archived and its attachments' filenames, by id.
+private alias VerbsRow = {String, String, Int64?, Bool, Array(String)}
 
 private def verbs_snapshot(notes : Burl::Notes) : Hash(Int64, VerbsRow)
-  notes.all.to_h { |n| {n.id, {n.title, n.body, n.parent_id, n.archived?}} }
+  attachments = notes.attachments
+  notes.all.to_h do |n|
+    {n.id, {n.title, n.body, n.parent_id, n.archived?, attachments.list(n.id).map(&.filename).sort!}}
+  end
 end
 
 # `before` with a preview's changes applied: what the run should leave.
 private def verbs_apply(before : Hash(Int64, VerbsRow), preview : Burl::Verbs::Preview) : Hash(Int64, VerbsRow)
   after = before.dup
   preview.changes.each do |change|
-    title, body, parent, archived = after[change.note_id]
-    after[change.note_id] = case change.field
-                            when "title"    then {change.after.not_nil!, body, parent, archived}
-                            when "body"     then {title, change.after.not_nil!, parent, archived}
-                            when "parent"   then {title, body, change.after.not_nil!.to_i64?, archived}
-                            when "archived" then {title, body, parent, change.after == "true"}
-                            else                 raise "unknown field #{change.field}"
-                            end
+    title, body, parent, archived, files = after[change.note_id]
+    case change.field
+    when "title"      then title = change.after.not_nil!
+    when "body"       then body = change.after.not_nil!
+    when "parent"     then parent = change.after.not_nil!.to_i64?
+    when "archived"   then archived = change.after == "true"
+    when "attachment" then files = (files - [change.before].compact + [change.after].compact).sort
+    else                   raise "unknown field #{change.field}"
+    end
+    after[change.note_id] = {title, body, parent, archived, files}
   end
   after
 end
@@ -73,6 +78,9 @@ private def verbs_preview_and_run(db : Burl::Database, notes : Burl::Notes, name
   db.commits.should eq(commits)
   verbs_snapshot(notes).should eq(before)
   verb.call(notes, verbs_args(json))
+  # Every note a verb changed is rehashed: a missed `touch!` (one of a
+  # move's two notes, say) is a tree two devices would disagree about.
+  db.merkle.consistent?.should be_true
   {verbs_apply(before, preview), verbs_snapshot(notes), preview}
 end
 
@@ -80,7 +88,7 @@ describe "the verb registry (plan 430, slice 0)" do
   it "holds note.retitle and note.archive, each named once, with a doc" do
     # Predicted: green; the two names and tools are unique.
     specs = Burl::Verbs::REGISTRY.map(&.verb_spec)
-    specs.map(&.name).should eq(["note.retitle", "note.archive"])
+    specs.map(&.name).should eq(["note.retitle", "note.archive", "task.move", "attachment.rename", "attachment.move"])
     specs.map(&.tool).uniq.size.should eq(specs.size)
     specs.each do |spec|
       {spec.doc.summary, spec.doc.writes, spec.doc.preview, spec.title, spec.description}
@@ -98,6 +106,16 @@ describe "the verb registry (plan 430, slice 0)" do
     Burl::Verbs.slots("Rename {id: note} to {title: text}").map(&.name).should eq(["id", "title"])
     {"Archive {id: note", "Archive {id}", "Archive {: note}", "Archive {id: colour}", "Archive id: note}"}
       .each { |bad| expect_raises(Burl::Verbs::BadPattern) { Burl::Verbs.slots(bad) } }
+  end
+
+  it "gives every attachment slot a note slot beside it, since an attachment is named by its note" do
+    # Predicted: green; no verb has an attachment slot yet, and the
+    # counter-example below would break the rule.
+    Burl::Verbs::REGISTRY.map(&.verb_spec).each do |spec|
+      kinds = spec.params.map(&.kind)
+      next unless kinds.includes?(Burl::Verbs::Kind::Attachment)
+      kinds.should contain(Burl::Verbs::Kind::Note)
+    end
   end
 
   it "has every writing verb name the note an archived note refuses, or say why it does not" do
@@ -235,7 +253,7 @@ describe "a verb's preview (plan 430, slice 0)" do
       observed.delete(section)
       observed.keys.sort.should eq(predicted.keys.sort)
       observed.each { |id, row| row.should eq(predicted[id]) unless id == note.id }
-      title, body, parent, archived = observed[note.id]
+      title, body, parent, archived, _ = observed[note.id]
       {title, body, parent, archived}.should eq({"Alone", "", section, true})
       predicted[note.id][3].should be_true
       preview.unpredicted.join(' ').should contain("Archive section note")
@@ -292,7 +310,7 @@ private class VerbsNotebookVerb
   SPEC = Burl::Verbs::Spec.new(
     name: "zz.mine", pattern: "Tidy {folder: note}", tool: "burl_zz_mine", title: "Tidy",
     description: "Spec only.", params: [Burl::Verbs::Param.new("folder", Burl::Verbs::Kind::Note, "Folder")],
-    writes: false, source: Burl::Verbs::Source::Notebook,
+    writes: false, source: Burl::Verbs::Source::Notebook, result: nil,
     doc: Burl::Verbs::Doc.new(summary: "Spec only, mentions note.", writes: "Nothing.", preview: "Nothing."))
 
   def verb_spec : Burl::Verbs::Spec
@@ -316,7 +334,7 @@ describe "searching the verbs (plan 430, slice 0)" do
     prefix = Burl::Verbs::SearchMode::Prefix
     Burl::Verbs.matching("note.", prefix).map(&.verb.verb_spec.name).should eq(["note.archive", "note.retitle"])
     Burl::Verbs.matching("NOTE.R", prefix).map(&.verb.verb_spec.name).should eq(["note.retitle"])
-    Burl::Verbs.matching("Ren", prefix).map(&.verb.verb_spec.name).should eq(["note.retitle"])
+    Burl::Verbs.matching("Ren", prefix).map(&.verb.verb_spec.name).should eq(["attachment.rename", "note.retitle"])
     Burl::Verbs.matching("archive {", prefix).map(&.verb.verb_spec.name).should eq(["note.archive"])
     Burl::Verbs.matching("retitle", prefix).should be_empty
   end
@@ -327,11 +345,11 @@ describe "searching the verbs (plan 430, slice 0)" do
     # archive sorts first by name. "ret" is inside retitle's name (rank 1);
     # its letters are in order in archive's pattern, "archive {id: note}".
     matches = Burl::Verbs.matching("re")
-    matches.map { |m| {m.verb.verb_spec.name, m.rank} }.should eq([{"note.retitle", 0}, {"note.archive", 2}])
-    Burl::Verbs.matching("ret").map { |m| {m.verb.verb_spec.name, m.rank} }.should eq([{"note.retitle", 1}, {"note.archive", 2}])
-    Burl::Verbs.matching("rtit").map(&.verb.verb_spec.name).should eq(["note.retitle"])
+    matches.map { |m| {m.verb.verb_spec.name, m.rank} }.should eq([{"attachment.rename", 0}, {"note.retitle", 0}, {"note.archive", 2}, {"task.move", 2}, {"attachment.move", 3}])
+    Burl::Verbs.matching("ret").map { |m| {m.verb.verb_spec.name, m.rank} }.should eq([{"note.retitle", 1}, {"attachment.rename", 2}, {"note.archive", 2}, {"task.move", 2}])
+    Burl::Verbs.matching("rtit").map(&.verb.verb_spec.name).should eq(["attachment.rename", "note.retitle"])
     Burl::Verbs.matching("flag").map { |m| {m.verb.verb_spec.name, m.rank} }.should eq([{"note.archive", 3}])
-    Burl::Verbs.matching("").map(&.verb.verb_spec.name).should eq(["note.archive", "note.retitle"])
+    Burl::Verbs.matching("").map(&.verb.verb_spec.name).should eq(["attachment.move", "attachment.rename", "note.archive", "note.retitle", "task.move"])
   end
 
   it "puts this notebook's verbs before built-ins, whatever their rank" do
@@ -341,7 +359,7 @@ describe "searching the verbs (plan 430, slice 0)" do
     Burl::Verbs::REGISTRY << VerbsNotebookVerb.new
     begin
       Burl::Verbs.matching("note.").map { |m| {m.verb.verb_spec.name, m.rank} }
-        .should eq([{"zz.mine", 3}, {"note.archive", 0}, {"note.retitle", 0}])
+        .should eq([{"zz.mine", 3}, {"note.archive", 0}, {"note.retitle", 0}, {"attachment.move", 3}])
     ensure
       Burl::Verbs::REGISTRY.pop
     end
@@ -378,5 +396,282 @@ describe "the verb vocabulary (plan 430, slice 0)" do
       [spec.name, spec.pattern, spec.tool, spec.writes ? "writes" : "reads",
        spec.params.map { |p| "#{p.name}:#{p.kind.to_s.downcase}" }.join(' ')].join('\t')
     end.should eq(golden)
+  end
+end
+
+private VB_TASKS = <<-TXT
+  (A) Ship report +work
+    draft intro
+    x 2026-11-17 outline
+  Buy milk +home
+  x 2026-11-17 Filed taxes +work
+  Plan offsite
+    Book room +work
+  Call Ana +work
+  TXT
+
+describe "task.move (plan 430, slice 1b)" do
+  it "moves top-level open +project tasks with their subtrees, and the preview says exactly that" do
+    # Predicted: lines 0-2 (the open task and its two subtasks, one done)
+    # and line 7 leave, in order, for the end of Today; the done task
+    # (line 4) and the matching task under "Plan offsite" (line 6) stay,
+    # each named in `kept`. The preview's bodies equal the run's.
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      from = notes.create(nil, "Yesterday", format: "todotxt", body: VB_TASKS)
+      to = notes.create(nil, "Today", format: "todotxt", body: "Water plants")
+      predicted, observed, preview = verbs_preview_and_run(db, notes, "task.move",
+        %({"project":"work","from":#{from.id},"to":#{to.id}}))
+      observed.should eq(predicted)
+      observed[from.id][1].should eq("Buy milk +home\nx 2026-11-17 Filed taxes +work\nPlan offsite\n  Book room +work")
+      observed[to.id][1].should eq("Water plants\n(A) Ship report +work\n  draft intro\n  x 2026-11-17 outline\nCall Ana +work")
+      preview.kept.size.should eq(2)
+      preview.kept[0].should contain("line 4 is done")
+      preview.kept[1].should contain("line 6 sits under line 5")
+    end
+  end
+
+  it "moves nothing, and is no refusal, when nothing matches" do
+    # Predicted: an empty preview and a run that writes nothing.
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      from = notes.create(nil, "Yesterday", format: "todotxt", body: VB_TASKS)
+      to = notes.create(nil, "Today", format: "todotxt", body: "Water plants")
+      commits = db.commits
+      predicted, observed, preview = verbs_preview_and_run(db, notes, "task.move",
+        %({"project":"garden","from":#{from.id},"to":#{to.id}}))
+      preview.changes.should be_empty
+      observed.should eq(predicted)
+      db.commits.should eq(commits)
+    end
+  end
+
+  it "fills an empty target rather than leaving a blank line above the tasks" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      from = notes.create(nil, "Yesterday", format: "todotxt", body: "Call Ana +work\nBuy milk")
+      to = notes.create(nil, "Today", format: "todotxt", body: "")
+      predicted, observed, _ = verbs_preview_and_run(db, notes, "task.move",
+        %({"project":"+work","from":#{from.id},"to":#{to.id}}))
+      observed.should eq(predicted)
+      observed[to.id][1].should eq("Call Ana +work")
+      observed[from.id][1].should eq("Buy milk")
+    end
+  end
+
+  it "refuses the same note twice, a markdown note and an archived target, writing nothing" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      from = notes.create(nil, "Yesterday", format: "todotxt", body: VB_TASKS)
+      md = notes.create(nil, "Prose", format: "markdown", body: "- [ ] Call Ana +work")
+      gone = notes.create(nil, "Old", format: "todotxt", body: "")
+      Burl::Archive.archive!(notes, gone.id)
+      verb = Burl::Verbs.find("task.move").not_nil!
+      before = verbs_snapshot(notes)
+      expect_raises(Burl::Verbs::Refused, "both note #{from.id}") do
+        verb.call(notes, verbs_args(%({"project":"work","from":#{from.id},"to":#{from.id}})))
+      end
+      expect_raises(Burl::Verbs::Refused, "todotxt notes only") do
+        verb.call(notes, verbs_args(%({"project":"work","from":#{from.id},"to":#{md.id}})))
+      end
+      expect_raises(Burl::Verbs::Refused, "is archived") do
+        verb.preview(notes, verbs_args(%({"project":"work","from":#{from.id},"to":#{gone.id}})))
+      end
+      verbs_snapshot(notes).should eq(before)
+    end
+  end
+
+  it "runs as burl_task_move_to_note, answering with the target note" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      from = notes.create(nil, "Yesterday", format: "todotxt", body: "Call Ana +work")
+      to = notes.create(nil, "Today", format: "todotxt", body: "Water plants")
+      tools = Burl::MCP::Tools.new(notes, db)
+      answer = JSON.parse(tools.call("burl_task_move_to_note",
+        JSON.parse(%({"project":"work","from":#{from.id},"to":#{to.id}}))))
+      answer["id"].as_i64.should eq(to.id)
+      notes.find(to.id).not_nil!.body.should eq("Water plants\nCall Ana +work")
+      Burl::MCP::Tools::MUTATING.includes?("burl_task_move_to_note").should be_true
+    end
+  end
+end
+
+# A small file (tier 1), a large one (tier 2) and a link, one of each on
+# `note`, for the attachment verbs.
+private def vb_attach_three(notes : Burl::Notes, note : Burl::Note) : Nil
+  attachments = notes.attachments
+  attachments.add_sqlar(note.id, "shot.png", "png bytes".to_slice)
+  attachments.add_chunked(note.id, "talk.pdf", "pdf bytes".to_slice)
+  attachments.add_shortcut(note.id, "/tmp/burl-spec-elsewhere.mov", "clip.mov")
+end
+
+describe "attachment.rename and attachment.move (plan 430, slice 1a)" do
+  it "renames each tier, the preview predicting it and naming the body line it leaves" do
+    # Predicted: each rename's preview is the one change on the note's
+    # attachment list, the run matches it, the body is untouched, and the
+    # line naming shot.png is in `kept` (S1-1 is open).
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Trip", format: "markdown", body: "A day out.\n\n![](shot.png)")
+      vb_attach_three(notes, note)
+      {"shot.png" => "beach.png", "talk.pdf" => "keynote.pdf", "clip.mov" => "wave.mov"}.each do |old, name|
+        predicted, observed, preview = verbs_preview_and_run(db, notes, "attachment.rename",
+          %({"note":#{note.id},"file":#{old.to_json},"name":#{name.to_json}}))
+        observed.should eq(predicted)
+        preview.changes.map { |c| {c.field, c.before, c.after} }.should eq([{"attachment", old, name}])
+        preview.kept.size.should eq(old == "shot.png" ? 1 : 0)
+      end
+      notes.attachments.list(note.id).map(&.filename).sort.should eq(["beach.png", "keynote.pdf", "wave.mov"])
+      notes.find(note.id).not_nil!.body.should contain("![](shot.png)")
+      notes.attachments.open_bytes(notes.attachments.list(note.id).find! { |a| a.filename == "beach.png" })
+        .should eq("png bytes".to_slice)
+    end
+  end
+
+  it "refuses a taken name, its own name, no name, an archived note, and a large file another note shares" do
+    # Predicted: five refusals by message, and nothing renamed; the shared
+    # tier-2 file names the other note and question S1-2.
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Trip")
+      other = notes.create(nil, "Talk notes")
+      vb_attach_three(notes, note)
+      notes.attachments.add_chunked(other.id, "talk.pdf", "pdf bytes".to_slice)
+      gone = notes.create(nil, "Old")
+      notes.attachments.add_sqlar(gone.id, "a.png", "a".to_slice)
+      Burl::Archive.archive!(notes, gone.id)
+      verb = Burl::Verbs.find("attachment.rename").not_nil!
+      before = verbs_snapshot(notes)
+      {
+        %({"note":#{note.id},"file":"shot.png","name":"talk.pdf"}) => "already has an attachment named",
+        %({"note":#{note.id},"file":"shot.png","name":"shot.png"}) => "already called that",
+        %({"note":#{note.id},"file":"shot.png","name":"  "})       => "needs a name",
+        %({"note":#{gone.id},"file":"a.png","name":"b.png"})       => "is archived",
+        %({"note":#{note.id},"file":"talk.pdf","name":"x.pdf"})    => "note(s) #{other.id} attach",
+        %({"note":#{note.id},"file":"nope.png","name":"x.png"})    => "has no attachment named \"nope.png\"",
+        %({"note":#{note.id},"file":"shot.png","name":"../../x"})  => "is not a filename",
+        %({"note":#{note.id},"file":"shot.png","name":".."})       => "is not a filename",
+      }.each do |json, message|
+        expect_raises(Burl::Verbs::Refused, message) { verb.preview(notes, verbs_args(json)) }
+        expect_raises(Burl::Verbs::Refused, message) { verb.call(notes, verbs_args(json)) }
+      end
+      verbs_snapshot(notes).should eq(before)
+    end
+  end
+
+  it "moves each tier to another note, with its bytes, the preview predicting both notes" do
+    # Predicted: each move takes the name off Trip and puts it on Album;
+    # the run matches; the bytes open from Album.
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      trip = notes.create(nil, "Trip", format: "markdown", body: "![](shot.png)")
+      album = notes.create(nil, "Album")
+      vb_attach_three(notes, trip)
+      {"shot.png", "talk.pdf", "clip.mov"}.each do |file|
+        predicted, observed, preview = verbs_preview_and_run(db, notes, "attachment.move",
+          %({"note":#{trip.id},"file":#{file.to_json},"to":#{album.id}}))
+        observed.should eq(predicted)
+        preview.changes.map { |c| {c.note_id, c.before, c.after} }.should eq([{trip.id, file, nil}, {album.id, nil, file}])
+      end
+      notes.attachments.list(trip.id).should be_empty
+      moved = notes.attachments.list(album.id)
+      moved.map(&.filename).sort.should eq(["clip.mov", "shot.png", "talk.pdf"])
+      notes.attachments.open_bytes(moved.find! { |a| a.filename == "talk.pdf" }).should eq("pdf bytes".to_slice)
+    end
+  end
+
+  it "refuses a move onto a taken name, onto its own note or into an archived note, and lets an archived note give one up" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      trip = notes.create(nil, "Trip")
+      album = notes.create(nil, "Album")
+      vb_attach_three(notes, trip)
+      notes.attachments.add_sqlar(album.id, "shot.png", "other".to_slice)
+      gone = notes.create(nil, "Old")
+      Burl::Archive.archive!(notes, gone.id)
+      verb = Burl::Verbs.find("attachment.move").not_nil!
+      before = verbs_snapshot(notes)
+      {
+        %({"note":#{trip.id},"file":"shot.png","to":#{album.id}}) => "already has an attachment named",
+        %({"note":#{trip.id},"file":"shot.png","to":#{trip.id}})  => "already on note #{trip.id}",
+        %({"note":#{trip.id},"file":"shot.png","to":#{gone.id}})  => "is archived",
+      }.each do |json, message|
+        expect_raises(Burl::Verbs::Refused, message) { verb.preview(notes, verbs_args(json)) }
+        expect_raises(Burl::Verbs::Refused, message) { verb.call(notes, verbs_args(json)) }
+      end
+      verbs_snapshot(notes).should eq(before)
+      archived = notes.create(nil, "Shelf")
+      notes.attachments.add_sqlar(archived.id, "old.png", "o".to_slice)
+      Burl::Archive.archive!(notes, archived.id)
+      verb.call(notes, verbs_args(%({"note":#{archived.id},"file":"old.png","to":#{album.id}})))
+      notes.attachments.list(album.id).map(&.filename).should contain("old.png")
+    end
+  end
+
+  it "runs as burl_attachment_rename and burl_attachment_move" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      trip = notes.create(nil, "Trip")
+      album = notes.create(nil, "Album")
+      notes.attachments.add_sqlar(trip.id, "shot.png", "png".to_slice)
+      tools = Burl::MCP::Tools.new(notes, db)
+      tools.call("burl_attachment_rename", JSON.parse(%({"note":#{trip.id},"file":"shot.png","name":"beach.png"})))
+      tools.call("burl_attachment_move", JSON.parse(%({"note":#{trip.id},"file":"beach.png","to":#{album.id}})))
+      notes.attachments.list(album.id).map(&.filename).should eq(["beach.png"])
+      {"burl_attachment_rename", "burl_attachment_move"}.each { |t| Burl::MCP::Tools::MUTATING.includes?(t).should be_true }
+    end
+  end
+end
+
+describe "slice 1 after burl-support's break pass" do
+  it "moves a done subtask with its open parent, and does not report it as staying (F1)" do
+    # Predicted: both lines move; `kept` is empty. Before the fix the
+    # done child was also listed as staying.
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      from = notes.create(nil, "Yesterday", format: "todotxt", body: "Ship +work\n  x 2026-11-17 Draft +work")
+      to = notes.create(nil, "Today", format: "todotxt", body: "Water plants")
+      predicted, observed, preview = verbs_preview_and_run(db, notes, "task.move",
+        %({"project":"work","from":#{from.id},"to":#{to.id}}))
+      observed.should eq(predicted)
+      observed[to.id][1].should eq("Water plants\nShip +work\n  x 2026-11-17 Draft +work")
+      preview.kept.should be_empty
+    end
+  end
+
+  it "drains a rename and a move made on a copy into home, by name, with the bytes" do
+    # Predicted: a drain matches attachments by note and filename, so the
+    # copy's rename arrives as shot.png gone and beach.png added on Trip,
+    # and its move as talk.pdf gone from Trip and added to Album; the
+    # bytes come with both, and nothing is queued as a conflict.
+    with_test_db do |home|
+      with_scratch_path do |copy_path|
+        notes = Burl::Notes.new(home.db)
+        trip = notes.create(nil, "Trip")
+        album = notes.create(nil, "Album")
+        notes.attachments.add_sqlar(trip.id, "shot.png", "png bytes".to_slice)
+        notes.attachments.add_sqlar(trip.id, "talk.pdf", "pdf bytes".to_slice)
+        home.save
+        home.publish_copy_to(copy_path)
+        copy = Burl::Database.open(copy_path)
+        begin
+          theirs = Burl::Notes.new(copy.db)
+          Burl::Verbs.find("attachment.rename").not_nil!.call(theirs,
+            verbs_args(%({"note":#{trip.id},"file":"shot.png","name":"beach.png"})))
+          Burl::Verbs.find("attachment.move").not_nil!.call(theirs,
+            verbs_args(%({"note":#{trip.id},"file":"talk.pdf","to":#{album.id}})))
+        ensure
+          copy.save
+          copy.close
+        end
+        home.import_from!(copy_path)
+        attachments = notes.attachments
+        attachments.list(trip.id).map(&.filename).should eq(["beach.png"])
+        attachments.list(album.id).map(&.filename).should eq(["talk.pdf"])
+        attachments.open_bytes(attachments.list(trip.id).first).should eq("png bytes".to_slice)
+        attachments.open_bytes(attachments.list(album.id).first).should eq("pdf bytes".to_slice)
+        home.merkle.consistent?.should be_true
+      end
+    end
   end
 end
