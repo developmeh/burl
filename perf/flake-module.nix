@@ -1,0 +1,125 @@
+# Plan 1509 slice 0: the performance harness. Measurement only -- no
+# budgets yet, so nothing here fails on a slow number; it fails only when
+# a measure could not be taken (a write with no pickup, an input that
+# missed, a server that refused).
+#
+#   packages.burl-perf-synth  the synthetic large notebook's generator
+#                             (perf/synth.cr)
+#   packages.burl-perf        `burl-perf NOTEBOOK N OUTDIR ...`: the whole
+#                             harness (perf/run.sh) with everything it runs
+#                             on PATH, the tree's burl-ui and burl-mcp, and
+#                             software GL pinned
+#   checks.burl-perf          the harness on a synthetic notebook, n=5;
+#                             $out holds samples.tsv and summary.txt
+#
+# **The GL is pinned to llvmpipe, as the render harness pins it**
+# (ui/flake-module.nix, softwareGlPreamble, ticket #74): Xvfb with +iglx,
+# LIBGL_DRIVERS_PATH for the server and the app's unwrapped binary with
+# mesa first on LD_LIBRARY_PATH. A frame time is a fact about one renderer,
+# and the numbers are only comparable run to run if the renderer cannot
+# change under them. On the box that is the CPU's llvmpipe; it is not
+# Paul's GPU, and the frame numbers say so in their header.
+#
+# Linux only: Xvfb, fincore and the frame log's thread column are.
+{ ... }:
+{
+  perSystem = { config, pkgs, lib, burlVersion, ... }:
+    let
+      isLinux = pkgs.stdenv.hostPlatform.isLinux;
+      inherit (import ../backend/shards.nix { inherit pkgs lib; }) vendorShards;
+
+      # The app as the render harness runs it: the unwrapped binary, mesa
+      # first, LC_ALL=C.
+      perfUi = pkgs.runCommand "burl-perf-ui" { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
+        makeWrapper ${config.packages.burl-ui}/bin/.burl-ui-wrapped $out/bin/burl-ui \
+          --set LD_LIBRARY_PATH "${pkgs.mesa}/lib" \
+          --set LC_ALL C
+      '';
+
+      perfDeps = with pkgs; [
+        bash coreutils util-linux gawk gnugrep gnused perl socat imagemagick
+        xorg-server xdpyinfo xdotool
+      ];
+
+      # Shebangs patched to the store: collector.sh hands each connection to
+      # `socat EXEC:$0`, which runs it through its `#!/usr/bin/env bash`,
+      # and the build sandbox has no /usr/bin/env -- so checks.burl-perf's
+      # collector answered nothing and its pickup failed (2026-11-18).
+      perfScripts = pkgs.runCommand "burl-perf-scripts" { buildInputs = [ pkgs.bash pkgs.perl ]; } ''
+        cp -r ${lib.fileset.toSource {
+          root = ../.;
+          fileset = lib.fileset.unions [
+            ./run.sh ./ui.sh ./mcp-latency.pl ./pickup-match.pl ./summarize.sh
+            ../ui/spec/realdisplay/collector.sh
+          ];
+        }} $out
+        chmod -R u+w $out
+        chmod +x $out/ui/spec/realdisplay/collector.sh
+        patchShebangs --host $out
+      '';
+    in
+    {
+      packages = lib.optionalAttrs isLinux { burl-perf-synth = pkgs.stdenv.mkDerivation {
+        pname = "burl-perf-synth";
+        version = burlVersion;
+        src = lib.fileset.toSource {
+          root = ../.;
+          fileset = lib.fileset.unions [
+            ../backend/src ../backend/shard.yml ../backend/shard.lock ../backend/db/schema.sql
+            ./synth.cr
+          ];
+        };
+        nativeBuildInputs = [ pkgs.crystal ];
+        buildInputs = [ pkgs.sqlite pkgs.cmark-gfm ];
+        # From backend/, where vendorShards puts lib/ for `require "cmark"`
+        # and the rest of the backend's dependencies to resolve against.
+        buildPhase = ''
+          cd backend
+          ${vendorShards}
+          export BURL_VERSION=${burlVersion}
+          crystal build ../perf/synth.cr -o burl-perf-synth --release
+        '';
+        installPhase = ''
+          mkdir -p $out/bin
+          cp burl-perf-synth $out/bin/
+        '';
+      };
+
+      burl-perf = pkgs.writeShellApplication {
+        name = "burl-perf";
+        runtimeInputs = perfDeps;
+        text = ''
+          export BURL_UI=${perfUi}/bin/burl-ui
+          export BURL_MCP=${config.packages.burl-mcp}/bin/burl-mcp
+          export PERF_COLLECTOR=${perfScripts}/ui/spec/realdisplay/collector.sh
+          export LIBGL_DRIVERS_PATH=${pkgs.mesa}/lib/dri
+          export LIBGL_ALWAYS_SOFTWARE=1
+          exec bash ${perfScripts}/perf/run.sh "$@"
+        '';
+      };
+      };
+
+      # n=5 keeps it a few minutes on the box. The numbers in $out are
+      # for reading, not for a gate (slice 2 is the gate); what this check
+      # asserts is that every measure was taken.
+      checks = lib.optionalAttrs isLinux { burl-perf = pkgs.runCommand "burl-perf-check"
+        { nativeBuildInputs = [ config.packages.burl-perf config.packages.burl-perf-synth pkgs.gnugrep ]; } ''
+        export HOME=$TMPDIR/home
+        mkdir -p $HOME
+        burl-perf-synth $TMPDIR/synth.burl > $TMPDIR/synth.json
+        cat $TMPDIR/synth.json
+        field() { sed -E "s/.*\"$1\":\"?([^\",}]*)\"?.*/\1/" $TMPDIR/synth.json; }
+        burl-perf $TMPDIR/synth.burl 5 $out \
+          "$(field small_id)" "$(field long_id)" "$(field word)" \
+          "$(field long)" "$(field table)" "$(field todo)" "$(field small)"
+        for m in start.cold start.warm tools_list read.small read.large grep.large search tree \
+                 write.set_line write.insert write.append question.ask question.answers \
+                 startup.cold startup.warm pickup.detect pickup.adopted pickup.frame pickup.answer \
+                 frames.idle frames.scroll frames.type frames.tree open.frame open.handoff; do
+          grep -q "^$m " $out/summary.txt || { echo "burl-perf: no $m in the summary" >&2; exit 1; }
+        done
+        cp $TMPDIR/synth.json $out/
+      '';
+      };
+    };
+}

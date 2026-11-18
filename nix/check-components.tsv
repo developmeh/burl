@@ -14,6 +14,7 @@ burl-macos-bundle	ui
 burl-merge-input	ui
 burl-monitor-clamp	ui
 burl-overlay-rule-selftest	ui
+burl-perf	ui
 burl-raygui-state	ui
 burl-region-check-selftest	ui
 burl-region-look-selftest	ui

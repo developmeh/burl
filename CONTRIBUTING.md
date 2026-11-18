@@ -196,6 +196,15 @@ with the command that runs it on your machine instead:
     just box-txt-diff CONSTRUCT [SEED] [COUNT]     # the shard's text art against the oracle's
     just box-corpus-oracle                         # re-record the corpus manifest's oracle verdicts
     just box-pixel-diff A_DIR B_DIR [FUZZ]         # pixel counts for every same-named PNG pair
+    just box-perf synth N | notebook FILE N ...    # the performance harness; median and spread per measure
+
+`just box-perf synth N` and `just box-perf notebook FILE N ...` time
+burl: MCP start and tool calls, how soon the app shows an agent's write,
+startup, and frame times while scrolling, typing and opening notes
+([`perf/`](perf), plan 1509). It has no laptop form, because its numbers
+are only comparable taken on one machine. A notebook FILE is snapshotted
+and staged on the box outside the store, then deleted. `nix run
+.#burl-perf` runs the same harness here, for trying it out.
 
 `just box-mutant` never touches your worktree: it applies the mutant to a
 temporary copy of your tracked changes, and with `--control` it also
