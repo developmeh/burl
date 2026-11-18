@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="us-ascii" standalone="no"?><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" contentStyleType="text/css" height="138px" preserveAspectRatio="none" style="width:80px;height:138px;background:#FFFFFF;" version="1.1" viewBox="0 0 80 138" width="80px" zoomAndPan="magnify"><defs><filter id="f1" x="-1" y="-1" width="300%" height="300%"><feGaussianBlur result="b" stdDeviation="2"/><feColorMatrix type="matrix" in="b" result="b2" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .4 0"/><feOffset result="b3" in="b2" dx="4" dy="4"/><feBlend in="SourceGraphic" in2="b3" mode="normal"/></filter></defs><g>
+<line filter="url(#f1)" style="stroke:#181818;stroke-width:1;" x1="20" x2="60" y1="40" y2="40"/>
+<text fill="#000000" font-family="sans-serif" font-size="13" lengthAdjust="spacing" textLength="20" x="30" y="35">ho</text>
+</g></svg>

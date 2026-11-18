@@ -51,8 +51,11 @@
 # before any page, since the jar's error picture is told by it), JAVA (the
 # lock's `jre`, the oracle's own JVM: openjdk-21.0.12+8 at this writing; a
 # different build sorts the composite differently, and the check below
-# stops on it), PYTHON (python3), and svgcmp built from svgcmp.cr beside
-# this script (SVGCMP, default ./svgcmp next to it). svgcmp exits 0 with
+# stops on it), PYTHON (python3), and SVGCMP, svgcmp built from this tree's
+# svgcmp.cr (`nix build .#plantuml-svgcmp`). There is no default: a binary
+# found beside this script could be any old build, and a stale comparer's
+# verdicts read as the current one's (lane-pumlcmp, at burl-coordinator's
+# request, after a pinned pre-a03e71bd svgcmp hid two font DIFFs). svgcmp exits 0 with
 # EQ/DIFF, 2 on usage, 3 with "ERR ...".
 #
 # The jar measures every glyph Noto Sans lacks in the next face of Java's
@@ -85,7 +88,8 @@ if [ -z "$oracle_version" ]; then
   read -r oracle_version _ < "$here/../../picture-oracle.pin" || { echo "judge.sh: cannot read $here/../../picture-oracle.pin" >&2; exit 1; }
 fi
 : "${PLANTUML_JAR:?the $oracle_version jar}" "${JAVA:?the lock's jre java, the oracle's own}" "${PYTHON:?python3}"
-cmp=${SVGCMP:-$here/svgcmp}
+: "${SVGCMP:?svgcmp built from this tree (nix build .#plantuml-svgcmp); judge.sh has no default}"
+cmp=$SVGCMP
 [ -x "$cmp" ] || { echo "judge.sh: no svgcmp at $cmp" >&2; exit 1; }
 [ -r "$list" ] || { echo "judge.sh: cannot read $list" >&2; exit 1; }
 rm -rf "$o" && mkdir -p "$o/src" "$o/osrc" "$o/8" "$o/a" "$o/b" "$o/home/.java/.userPrefs" || { echo "judge.sh: cannot make $o" >&2; exit 1; }
