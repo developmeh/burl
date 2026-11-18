@@ -97,18 +97,93 @@ describe "Burl::Database#export_markdown, raw (BUG EXPORTRAW)" do
     end
   end
 
-  it "leaves a standalone embed as written until 1521 is ruled, and links in a todo.txt note too" do
+  it "writes a standalone embed as its line then a link to its note, and one deeper with ../ (Paul, 1521)" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
-      source = notes.create(nil, "Source", body: "the line")
+      source = notes.create(nil, "Source", body: "the line [[Other]]")
       line = notes.blocks.of(source.id).first.stable_id
-      notes.create(nil, "Host", body: "![[Source::#{line}|card]]")
-      notes.create(nil, "Todo", body: "see [[Source]]", format: "todotxt")
+      notes.create(nil, "Other", body: "o")
+      work = notes.create(nil, "Work", body: "w")
+      notes.create(work.id, "Deep", body: "before\n![[Source::#{line}|card]]\nafter")
 
       with_scratch_path("") do |dir|
         db.export_markdown(dir)
-        File.read(File.join(dir, "Host.md")).should eq("![[Source::#{line}|card]]")
-        File.read(File.join(dir, "Todo.txt")).should eq("see [[Source]]")
+        # The line's own [[link]] is linked too.
+        File.read(File.join(dir, "Work", "Deep.md")).should eq(
+          "before\nthe line [Other](<../Other.md>) ([card](<../Source.md>))\nafter")
+      end
+    end
+  end
+
+  it "writes an embed of a line that is gone as its label, (line missing), as a footnote does" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "Host", body: "![[Source::0123456789abcdef0123456789abcdef|card]]")
+
+      with_scratch_path("") do |dir|
+        db.export_markdown(dir)
+        File.read(File.join(dir, "Host.md")).should eq("card (line missing)")
+      end
+    end
+  end
+
+  it "writes a [[link]] in a todo.txt or plain note as its label, and in code drops only an id, leaving TOML, bash and Lua syntax alone (Paul, 1521; burl-coordinator)" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      source = notes.create(nil, "Source", body: "s")
+      notes.create(nil, "Todo", body: "see [[Source::#{source.stable_id}]] and [[Gone|the gone one]] +p", format: "todotxt")
+      notes.create(nil, "Plain", body: "[[Source]]", format: "plain")
+      code = notes.create(nil, "tool", body: "# [[Source::#{source.stable_id}]]\nif [[ -f x ]]; then :; fi", format: "code")
+      notes.set_extension(code.id, "sh")
+      toml = notes.create(nil, "Cargo", body: "[[bin]]\nname = \"x\"", format: "code")
+      notes.set_extension(toml.id, "toml")
+      lua = notes.create(nil, "pick", body: "local v = a[[0]]", format: "code")
+      notes.set_extension(lua.id, "lua")
+
+      with_scratch_path("") do |dir|
+        db.export_markdown(dir)
+        File.read(File.join(dir, "Todo.txt")).should eq("see Source and the gone one +p")
+        File.read(File.join(dir, "Plain.txt")).should eq("Source")
+        # In code a reference loses only its id (burl-coordinator's (A')).
+        File.read(File.join(dir, "tool.sh")).should eq("# [[Source]]\nif [[ -f x ]]; then :; fi")
+        File.read(File.join(dir, "Cargo.toml")).should eq("[[bin]]\nname = \"x\"")
+        File.read(File.join(dir, "pick.lua")).should eq("local v = a[[0]]")
+      end
+    end
+  end
+
+  it "writes a Cargo.toml's [[bin]] byte for byte even after burl bound it to a note titled bin (burl-support's R1')" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      cargo = notes.create(nil, "Cargo", body: "[[bin]]\nname = \"x\"", format: "code")
+      notes.set_extension(cargo.id, "toml")
+      notes.create(nil, "bin", body: "b")
+      # The fixture fired: burl bound the TOML header to the new note.
+      notes.find(cargo.id).not_nil!.body.should match(/\A\[\[bin::[0-9a-f]{32}\]\]/)
+
+      with_scratch_path("") do |dir|
+        db.export_markdown(dir)
+        File.read(File.join(dir, "Cargo.toml")).should eq("[[bin]]\nname = \"x\"")
+      end
+    end
+  end
+
+  it "writes an embed inside an embedded or cited line as its label, leaving no id (burl-support's R2)" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      inner = notes.create(nil, "Inner", body: "deep")
+      b = notes.blocks.of(inner.id).first.stable_id
+      outer = notes.create(nil, "Outer", body: "has ![[Inner::#{b}|deep one]] in it")
+      a = notes.blocks.of(outer.id).first.stable_id
+      notes.create(nil, "Host", body: "![[Outer::#{a}|o]]\n\nCited ![[Outer::#{a}|c]] here.")
+
+      with_scratch_path("") do |dir|
+        db.export_markdown(dir)
+        out = File.read(File.join(dir, "Host.md"))
+        out.should_not match(/[0-9a-f]{32}/)
+        out.should_not contain("![[")
+        out.should contain("has deep one in it ([o](<Outer.md>))")
+        out.should contain("[^cite-1]: has deep one in it -- [Outer](<Outer.md>)")
       end
     end
   end
