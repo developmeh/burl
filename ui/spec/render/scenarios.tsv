@@ -8076,3 +8076,20 @@ tree-bar-row-press-bar-hidden	frame:3,tree-bar-press:7:60	6	1280x800
 tree-bar-narrow	tree-hover:100:100	4	500x300
 # A tree that fits (the demo tree, six rows): the pointer is on it and there is no bar.
 tree-bar-fits	tree-hover:100:100	4	1280x800
+
+# BUG TASKCARET (plan 285, note 1500; Paul, 2026-11-18: "the tasks item in
+# a note should also carry the cursor to the first todo that needs
+# attention when you click on the open lable or nubmer in the context like
+# annotations do"). Each world rewrites Getting started (expand-all,
+# then down, selects it), and the click lands on the "N open" words of
+# CONTEXT's TASKS counts row, at 1080,304 under BACKLINKS (2), read off
+# a first render whose click at y 282 landed on the TASKS header instead.
+# The caret goes to the first open task, scrolled to: the reading caret
+# in the reading view, the editor's caret in the editor
+# (taskcaret-editing, whose click is at y 376: the editor adds REFLOW
+# above TASKS). taskcaret-zero clicks "0 open", which is no target.
+taskcaret-below-fold	expand-all,down,click:1080:304	4	1280x800
+taskcaret-nested	expand-all,down,click:1080:304	4	1280x800
+taskcaret-todotxt	expand-all,down,click:1080:304	4	1280x800
+taskcaret-zero	expand-all,down,click:1080:304	4	1280x800
+taskcaret-editing	expand-all,down,edit-body,click:1080:376	4	1280x800

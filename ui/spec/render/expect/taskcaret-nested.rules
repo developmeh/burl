@@ -1,0 +1,6 @@
+# TASKCARET: the first open task is nested under a done one, and is where
+# the caret lands.
+mode Tree
+task_counts 2 open - 1 done
+read_caret before   - [ ] Child open
+read_focus yes

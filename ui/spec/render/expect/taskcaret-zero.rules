@@ -1,0 +1,6 @@
+# TASKCARET: "0 open" is no target (burl-coordinator, 2026-11-18): the
+# click places no caret and leaves the view where it was.
+mode Tree
+task_counts 0 open - 2 done
+read_caret none
+body_scroll 0

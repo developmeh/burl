@@ -1,0 +1,7 @@
+# TASKCARET: "2 open" clicked. The reading caret stands on the first open
+# task, 62 lines down past a done one, painted (`read_caret` is reported
+# only for a caret the frame drew), with the keys.
+mode Tree
+task_counts 2 open - 1 done
+read_caret before - [ ] First open
+read_focus yes

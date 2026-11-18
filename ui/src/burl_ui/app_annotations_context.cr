@@ -339,7 +339,12 @@ module Burl
       end
 
       # A left-click on a row: true when it was ours. A line's row scrolls
-      # to the line, an orphan's `[x]` dismisses it.
+      # to the line and puts the caret on it (`#land_caret_on_line!`), an
+      # orphan's `[x]` dismisses it.
+      #
+      # The caret is TASKCARET's extension (burl-coordinator, 2026-11-18):
+      # Paul asked for the TASKS count to go to its task "like annotations
+      # do", and a row here only scrolled, so both now go to the item.
       def handle_annotations_click(px : Int32, py : Int32) : Bool
         # O1's controls first: "remove" sits beside `[x]`, and the undo row
         # is a row, so either would otherwise read as the row's own press.
@@ -352,8 +357,12 @@ module Burl
           return true
         end
         index = annotation_row_at(px, py) || return false
-        if line_id = @annotation_rows[index]?.try(&.line_id)
-          scroll_to_remarked_line!(line_id)
+        remark_row = @annotation_rows[index]?
+        if remark_row && (line_id = remark_row.line_id) && (row = annotation_buffer_row(line_id))
+          land_caret_on_line!(row)
+          # Named in the footer where the view cannot show the line (one
+          # rule with NEXTACTION and the TASKS count).
+          announce_unseen_target(row, annotation_line_words(remark_row), what: "remark")
         end
         true
       end

@@ -741,6 +741,8 @@ module Burl
         # sections cannot claim it -- each of those bands its clicks by
         # its own row count and stops.
         return if handle_tasks_filter_click(px, py)
+        # TASKCARET: the counts row's `N open` goes to the first open task.
+        return if handle_tasks_open_click(px, py)
         # #325's Matrix/List button: the row under it, the same kind of
         # control -- a lens over this note's tasks -- and asked here for
         # the same reason.

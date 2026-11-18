@@ -2138,14 +2138,7 @@ module Burl
         # not something to do sixty times a second for a frame with no
         # press in it.
         toolbar_button = left_pressed ? rich_toolbar_button_at(mx, my) : nil
-        in_context_controls = left_pressed &&
-                              (in_reflow_controls?(mx, my) ||
-                               in_extension_controls?(mx, my) ||
-                               in_todo_controls?(mx, my) ||
-                               in_tasks_filter_controls?(mx, my) ||
-                               in_matrix_view_controls?(mx, my) ||
-                               in_view_menu_button_controls?(mx, my) ||
-                               in_annotations_controls?(mx, my))
+        in_context_controls = left_pressed && in_context_controls?(mx, my)
         # #338's mark, asked on the same terms as `toolbar_button`
         # above: only for a press that could land on it, and reduced to
         # the yes/no the routing table consults. The block is empty for
