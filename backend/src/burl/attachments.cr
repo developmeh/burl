@@ -312,6 +312,7 @@ module Burl
     # through `.scalar(INSERT ... RETURNING)`, inside a window; so does
     # this now.
     def add_sqlar(note_id : Int64, filename : String, bytes : Bytes, mime : String? = nil) : Attachment
+      Attachments.check_filename!(filename)
       publishing(note_id, ReadOnly::Write::Attach) do |conn|
         Attachments.insert_sqlar(conn, note_id, filename, bytes, mime)
       end
@@ -358,6 +359,7 @@ module Burl
     # from, and `BEGIN IMMEDIATE` is what stops a second writer landing
     # between the two.
     def add_chunked(note_id : Int64, filename : String, bytes : Bytes, mime : String? = nil) : Attachment
+      Attachments.check_filename!(filename)
       publishing(note_id, ReadOnly::Write::Attach) do |cnn|
         insert_chunked(cnn, note_id, filename, bytes, mime)
       end
@@ -450,6 +452,7 @@ module Burl
     # lexical, so the "never read or stat'd" property above still holds.
     def add_shortcut(note_id : Int64, external_path : String,
                      filename : String = File.basename(external_path)) : Attachment
+      Attachments.check_filename!(filename)
       external_path = File.expand_path(external_path)
       publishing(note_id, ReadOnly::Write::Attach) do |conn|
         conn.query_one(<<-SQL, note_id, filename, external_path) { |rs| Attachment.from_result_set(rs) }

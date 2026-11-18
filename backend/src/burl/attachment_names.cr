@@ -60,16 +60,25 @@ module Burl
       end
     end
 
-    # What `#rename` refuses, raised as `Refused`, written nowhere; a
-    # preview asks it too.
-    def check_rename!(attachment : Attachment, name : String) : Nil
+    # Refuses a name no attachment may have, on every path that names
+    # one: each add and a rename (plan 430 backlog (f)).
+    #
+    # A tier-1 file's sqlar name is `notes/<id>/<filename>`, and
+    # `sqlite3 file.burl -A x` writes each row to its name as a path: a
+    # `/`, a NUL, `.` or `..` would put the file outside `notes/`, or
+    # nowhere, and an empty name would make `notes/<id>/` a directory
+    # entry (burl-support, 2026-11-18).
+    def self.check_filename!(name : String) : Nil
       raise Refused.new("an attachment needs a name") if name.strip.empty?
-      # A tier-1 file's sqlar name is `notes/<id>/<filename>`, and
-      # `sqlite3 -A x` writes it to that path: a `/`, a NUL or a `..`
-      # would put the file outside `notes/` (burl-support, 2026-11-18).
       if name.includes?('/') || name.includes?('\0') || name == ".." || name == "."
         raise Refused.new("#{name.inspect} is not a filename: it holds a / or a NUL, or is . or ..")
       end
+    end
+
+    # What `#rename` refuses, raised as `Refused`, written nowhere; a
+    # preview asks it too.
+    def check_rename!(attachment : Attachment, name : String) : Nil
+      Attachments.check_filename!(name)
       raise Refused.new("#{attachment.filename.inspect} is already called that") if name == attachment.filename
       refuse_taken!(attachment.note_id, name)
       refuse_shared!(attachment) if attachment.kind.chunked?

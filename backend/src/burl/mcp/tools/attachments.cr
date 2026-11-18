@@ -112,8 +112,14 @@ module Burl
                                 "first, or pass a different filename")
         end
 
-        attachment = @attachments.add_file(note_id, path,
-          link_threshold_mb: threshold, mime: mime, filename: filename)
+        attachment = begin
+          @attachments.add_file(note_id, path,
+            link_threshold_mb: threshold, mime: mime, filename: filename)
+        rescue ex : Attachments::Refused
+          # A filename that is not one (plan 430 backlog (f)): `filename`
+          # is the one argument here a model writes freely.
+          raise ToolFailure.new(ex.message || "#{filename.inspect} is not a filename")
+        end
         JSON.build { |json| write_attachment(json, attachment) }
       end
 
