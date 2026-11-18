@@ -416,8 +416,9 @@ module PlantUML::State
     private def dispatch(text, raw, number, lines, index) : Int32
       case
       when vt_only?(text, raw, number)
-      when text =~ /\A!pragma#{WS}+layout#{WS}+(\S+)/i
-        gap(number, raw, "!pragma layout #{$1}, a layout engine other than dot,")
+      when why = Pragma.graph_refusal(text)
+        # A pragma the jar's layout reads (`Pragma.graph_refusal`).
+        gap(number, raw, why)
       when text.starts_with?('!')
         preprocessor(number, raw, text)
       when m = MAINFRAME.match(text)

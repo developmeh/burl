@@ -150,6 +150,12 @@ module PlantUML::Description
     private def dispatch(text, raw, number, lines, index) : Int32
       case
       when vt_only?(text, raw, number)
+      when why = Pragma.graph_refusal(text)
+        # The page is laid out with dot, and a pragma the jar's layout
+        # reads is refused, not recorded and ignored: 1.2026.8 and
+        # 1.2026.10 honour `layout smetana`, and desc-regression
+        # 95ed4b58e290 draws 524x763 on both jars, 538x800 laid out by dot.
+        gap(number, raw, why)
       when text.starts_with?('!')
         preprocessor(number, raw, text)
       when SKINPARAM_OPEN.matches?(text), SKINPARAM_LINE.matches?(text), C4_SPRITE.matches?(text)

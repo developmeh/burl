@@ -344,6 +344,31 @@ describe "what a description diagram refuses by name (12 S11)" do
     end
   end
 
+  # A layout pragma: both jars lay the page out with the engine it names
+  # (desc-regression 95ed4b58e290, 524x763 under smetana, against
+  # 538x800 laid out by dot), so it is refused as a state page refuses it
+  # (plan 1354 P1). The CLI's line is counted from 0, so 1 is the
+  # pragma's own line.
+  {"smetana", "elk", "SMETANA"}.each do |engine|
+    it "refuses !pragma layout #{engine} by name, on its line" do
+      src = "@startuml\n!pragma layout #{engine}\n!include <C4/C4_Context>\nSystem(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")\n@enduml\n"
+      page = IO::Memory.new
+      err = IO::Memory.new
+      PlantUML::CLI.pipe(src, "svg", page, err).should eq(200)
+      err.to_s.lines[1..2].should eq(["1", "burl does not draw this yet: !pragma layout #{engine}, a layout engine other than dot, in a description diagram"])
+    end
+  end
+
+  # Any other pragma the jar's layout reads, by name: `ratio 2` and
+  # `kermor true` move a dot page on 1.2026.10 (burl-support's break pass
+  # of P1, measured on a C4 page and a state page).
+  {"ratio 2", "kermor true", "Ratio 2"}.each do |pragma|
+    it "refuses !pragma #{pragma} by name" do
+      src = "@startuml\n!pragma #{pragma}\n!include <C4/C4_Context>\nSystem(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")\n@enduml\n"
+      DescriptionSpec.refusal(src).should eq("burl does not draw this yet: !pragma #{pragma}, which the reference implementation's layout reads, in a description diagram")
+    end
+  end
+
   # The techn line is `//<size:12>[...]</size>//`, so a techn of
   # `[x] in [y]` reads `[[x] in [y]]`, a link; and a decimal entity is
   # creole by the box title's rule (12 S12), where a named one (`&amp;`)
@@ -595,5 +620,23 @@ describe "Svek's link order (12 S23)" do
   it "leaves links on distinct pairs in source order, a shared end being no pair" do
     links = [link.call("a", "b", "ab"), link.call("a", "c", "ac"), link.call("c", "b", "cb")]
     PlantUML::Description::Draw.svek_order(links).map(&.label).should eq(%w(ab ac cb))
+  end
+end
+
+# The pragmas 1.2026.10 draws a dot page the same with as without
+# (`Pragma::GRAPH_DRAWN`; measured 2026-11-18 on a C4 page and a state
+# page, each byte-equal to the page with no pragma once plantuml-src is
+# cut). Each is drawn as the page without it; state_spec holds the
+# state half.
+describe "the pragmas a page laid out by dot draws (plan 1354 P1)" do
+  {"layout dot", "LAYOUT DOT", "teoz true", "svek_trace on", "useVerticalIf on",
+   "horizontalLineBetweenDifferentPackageAllowed", "horizontalLineBetweenDifferentPackageAllowed true"}.each do |pragma|
+    it "draws a C4 page under !pragma #{pragma} as without it" do
+      body = "!include <C4/C4_Context>\nSystem(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")\n@enduml\n"
+      plain = "@startuml\n#{body}"
+      g = PlantUML::Description.parse("@startuml\n!pragma #{pragma}\n#{body}")
+      PlantUML::CLI.parse_refusal(g.diagram).should be_nil
+      DescriptionSpec.svg("@startuml\n!pragma #{pragma}\n#{body}").should eq(DescriptionSpec.svg(plain))
+    end
   end
 end

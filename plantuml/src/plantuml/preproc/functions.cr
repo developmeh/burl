@@ -135,25 +135,62 @@ module PlantUML::Preproc
     end
   end
 
-  # The functions known, builtins and declared (`FunctionsSet`). They are
-  # kept as Java's `HashMap<TFunctionSignature, TFunction>` keeps them,
-  # because `getFunctionSmart` takes the first function in that map's
-  # iteration order that can cover a call: C4_Sequence declares `Rel` with
-  # 8 and with 10 arguments, and `Rel(a, b, "x")` fits both.
+  # The functions known, builtins and declared (`FunctionsSet`, read at
+  # v1.2026.10). Each layer is kept as Java's `HashMap<TFunctionSignature,
+  # TFunction>` keeps it, because `getFunctionSmart` takes the first
+  # function in that map's iteration order that can cover a call:
+  # C4_Sequence declares `Rel` with 8 and with 10 arguments, and
+  # `Rel(a, b, "x")` fits both.
+  #
+  # Since upstream bd49ca55 the builtins sit in one shared, read-only
+  # table (`StandardFunctions`), and a diagram's own functions in a table
+  # of their own over it. A covering search walks the own table first, in
+  # its order, sized by the own count alone, then the builtins. 1.2026.8
+  # kept all of them in one table, so two overloads could come out in the
+  # other order: `$zz`'s 2 and 3 argument procedures sit in buckets 2 and
+  # 13 of 16 on their own and 77 and 114 of 128 beside the builtins, and
+  # 1.2026.10 picks the 3 where 1.2026.8 picked the 2 (plan 1354 O1,
+  # spec/fixtures/preproc/ovl-*).
   class Functions
     getter pending : UserFunction? = nil
-    @by_key = {} of {String, Int32} => Fn
-    @seq = {} of {String, Int32} => Int32
+    @own = Table.new
     @final = Set({String, Int32}).new
 
-    def initialize
-      Builtins.each { |fn| add(fn) }
+    # The builtins' table, built once and shared by every diagram.
+    BASE = begin
+      table = Table.new
+      Builtins.each { |fn| table.add(fn) }
+      table
     end
 
-    def add(fn : Fn) : Nil
-      key = {fn.name, fn.nb_arg}
-      @seq[key] = @seq.size unless @seq.has_key?(key)
-      @by_key[key] = fn
+    # One `HashMap<TFunctionSignature, TFunction>`.
+    class Table
+      getter by_key = {} of {String, Int32} => Fn
+      @seq = {} of {String, Int32} => Int32
+
+      def add(fn : Fn) : Nil
+        key = {fn.name, fn.nb_arg}
+        @seq[key] = @seq.size unless @seq.has_key?(key)
+        @by_key[key] = fn
+      end
+
+      # The bucket `HashMap` puts a signature in: `TFunctionSignature.hashCode`
+      # (`31 * (31 + name.hashCode()) + nbArg`), spread as `h ^ (h >>> 16)`,
+      # in a table of 16 doubled whenever the map grows past three quarters.
+      private def bucket(key : {String, Int32}, cap : Int32) : Int32
+        h = 31_i32 &* (31_i32 &+ Functions.java_hash(key[0])) &+ key[1]
+        u = h.to_u32!
+        ((u ^ (u >> 16)) & (cap - 1).to_u32).to_i32
+      end
+
+      # The map's iteration order: by bucket, insertion order within one.
+      def java_order : Array(Fn)
+        cap = 16
+        while @by_key.size > cap * 3 // 4
+          cap *= 2
+        end
+        @by_key.keys.sort_by! { |k| {bucket(k, cap), @seq[k]} }.map { |k| @by_key[k] }
+      end
     end
 
     # Java's `String.hashCode`, over UTF-16 units, in 32-bit arithmetic.
@@ -163,58 +200,54 @@ module PlantUML::Preproc
       h
     end
 
-    # The bucket `HashMap` puts a signature in: `TFunctionSignature.hashCode`
-    # (`31 * (31 + name.hashCode()) + nbArg`), spread as `h ^ (h >>> 16)`,
-    # in a table of 16 doubled whenever the map grows past three quarters.
-    private def bucket(key : {String, Int32}, cap : Int32) : Int32
-      h = 31_i32 &* (31_i32 &+ Functions.java_hash(key[0])) &+ key[1]
-      u = h.to_u32!
-      ((u ^ (u >> 16)) & (cap - 1).to_u32).to_i32
-    end
-
-    # The map's iteration order: by bucket, insertion order within one.
-    private def java_order : Array(Fn)
-      cap = 16
-      while @by_key.size > cap * 3 // 4
-        cap *= 2
-      end
-      @by_key.keys.sort_by! { |k| {bucket(k, cap), @seq[k]} }.map { |k| @by_key[k] }
+    # `getExact`: the own table, then the builtins.
+    private def exact(key : {String, Int32}) : Fn?
+      @own.by_key[key]? || BASE.by_key[key]?
     end
 
     def declare(fn : UserFunction, final : Bool) : Nil
       raise Error.new("a preprocessor declaration while another is open") if @pending
       key = {fn.name, fn.nb_arg}
-      raise Error.new("a !final function declared again (This function is already defined)") if @by_key.has_key?(key) && (final || @final.includes?(key))
+      raise Error.new("a !final function declared again (This function is already defined)") if exact(key) && (final || @final.includes?(key))
       @final << key if final
-      fn.body.empty? ? (@pending = fn) : add(fn)
+      fn.body.empty? ? (@pending = fn) : @own.add(fn)
     end
 
     def end_pending : Nil
       fn = @pending || raise Error.new("an !end with no declaration open")
-      add(fn)
+      @own.add(fn)
       @pending = nil
     end
 
     def exists?(name : String) : Bool
-      @by_key.each_key.any? { |(n, _)| n == name }
+      {@own, BASE}.any? { |t| t.by_key.each_key.any? { |(n, _)| n == name } }
     end
 
     def unquoted?(name : String) : Bool
-      @by_key.each_value.any? { |f| f.name == name && f.unquoted? }
+      {@own, BASE}.any? { |t| t.by_key.each_value.any? { |f| f.name == name && f.unquoted? } }
     end
 
-    # `getFunctionSmart`: the exact name and count, else the first in the
-    # map's order of that name that can cover the call.
+    # `getFunctionSmart`: the exact name and count, else the first of that
+    # name that can cover the call, in the own table's order, then in the
+    # builtins' order less any signature the own table redefines.
     def find(name : String, nb : Int32, named : Set(String)) : Fn?
-      if f = @by_key[{name, nb}]?
+      if f = exact({name, nb})
         return f
       end
-      java_order.find { |g| g.name == name && g.can_cover?(nb, named) }
+      covers = ->(g : Fn) { g.name == name && g.can_cover?(nb, named) }
+      @own.java_order.find(&covers) ||
+        BASE.java_order.find { |g| !@own.by_key.has_key?({g.name, g.nb_arg}) && covers.call(g) }
     end
 
-    # The longest known `name(` at `pos`, without its `(`.
+    # The longest known `name(` at `pos`, without its `(`: the own table's
+    # longest, and the builtins' only when the own table has none
+    # (`getLonguestMatchStartingIn`).
     def longest_call(chars : Array(Char), pos : Int32) : String
-      Memory.longest(@by_key.each_key.map { |(n, _)| n + "(" }.to_a.uniq, chars, pos).rchop("(")
+      {@own, BASE}.each do |t|
+        found = Memory.longest(t.by_key.each_key.map { |(n, _)| n + "(" }.to_a.uniq, chars, pos)
+        return found.rchop("(") unless found.empty?
+      end
+      ""
     end
   end
 

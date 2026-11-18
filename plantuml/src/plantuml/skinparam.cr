@@ -192,6 +192,38 @@ module PlantUML
     def layout? : Bool
       key == "sequencemessagespan"
     end
+
+    # The pragmas a page laid out by dot (description, state) draws the
+    # same with as without, by name as `key` reads it and the values
+    # measured, on 1.2026.10 with graphviz 15.1.0 (a C4 page and a state
+    # page, 2026-11-18): `svek_trace on` also writes `svek.dot` beside the
+    # source, and the picture is unchanged. A bare `teoz` reads as `true`
+    # (T117).
+    GRAPH_DRAWN = {
+      "layout"                                       => ["dot"] of String?,
+      "teoz"                                         => [nil, "true"] of String?,
+      "svektrace"                                    => ["on"] of String?,
+      "useverticalif"                                => ["on"] of String?,
+      "horizontallinebetweendifferentpackageallowed" => [nil, "true"] of String?,
+    } of String => Array(String?)
+
+    # Why a description or state page refuses the pragma line *text*, or
+    # nil when it draws it (or when `pragma` refuses its grammar). The jar
+    # hands the rest to its layout: `layout smetana` and `layout elk`
+    # change the engine, and `ratio` and `kermor` move a dot page
+    # (burl-support's break pass of plan 1354 P1: `ratio 2` drew a state
+    # page 149 wide against 111, `kermor true` 310 tall against 370).
+    def self.graph_refusal(text : String) : String?
+      m = /\A!pragma[ \t\n\x0B\f\r\x{00A0}]+([A-Za-z_][A-Za-z_0-9]*)(?:[ \t\n\x0B\f\r\x{00A0}]+(.*))?\z/i.match(text)
+      return nil unless m
+      name = m[1]
+      value = m[2]?.try(&.strip).presence
+      return nil if GRAPH_DRAWN[name.gsub(/[^A-Za-z]/, "").downcase]?.try(&.includes?(value.try(&.downcase)))
+      if value && name.downcase == "layout"
+        return "!pragma layout #{value.split(/[ \t\n\x0B\f\r\x{00A0}]/).first}, a layout engine other than dot,"
+      end
+      "!pragma #{name}#{value ? " #{value}" : ""}, which the reference implementation's layout reads,"
+    end
   end
 
   # `sprite $name #c4#c4_context:<sprite>`, for the four sprites C4

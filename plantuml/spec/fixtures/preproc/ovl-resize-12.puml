@@ -1,0 +1,39 @@
+@startuml
+!function $f1()
+!return 1
+!endfunction
+!function $f2()
+!return 1
+!endfunction
+!function $f3()
+!return 1
+!endfunction
+!function $f4()
+!return 1
+!endfunction
+!function $f5()
+!return 1
+!endfunction
+!function $f6()
+!return 1
+!endfunction
+!function $f7()
+!return 1
+!endfunction
+!function $f8()
+!return 1
+!endfunction
+!function $f9()
+!return 1
+!endfunction
+!function $f10()
+!return 1
+!endfunction
+!procedure $zz($a, $b="B")
+x -> y : two
+!endprocedure
+!procedure $zz($a, $b="B", $c="C")
+x -> y : three
+!endprocedure
+$zz("1")
+@enduml
