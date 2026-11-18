@@ -28,6 +28,7 @@ burl-ui-spec	ui
 burl-unreachable	ui
 burl-backend-spec	backend
 burl-discovery-netns	backend
+burl-mcp-openbusy	backend
 claude-mod	mod
 claude-mod-launcher	mod
 claude-mod-publish	mod

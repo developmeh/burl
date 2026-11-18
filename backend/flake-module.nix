@@ -235,6 +235,26 @@
     # and iptables do not evaluate on darwin. A fixed `checks` key, so the
     # module's shape never waits on `pkgs` (that is infinite recursion).
     checks = lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+      # burl-mcp started while another process holds the file's write lock
+      # (plan 281, OPENBUSY): sqlite3 holds it from a process of its own,
+      # and the real server is sent an `initialize`. With no lock it
+      # answers (the control); with the lock held 8 s, past the busy
+      # timeout that used to crash it in initialize, it waits and answers;
+      # past a 1-s budget it exits 1 by name, never with an unhandled
+      # exception (spec/mcp_openbusy.sh). Master's burl-mcp before this
+      # fails both lock cases with a backtrace at 5 s.
+      burl-mcp-openbusy = pkgs.runCommand "burl-mcp-openbusy"
+        { nativeBuildInputs = [ pkgs.sqlite pkgs.coreutils pkgs.gnugrep ]; } ''
+        export HOME=$TMPDIR
+        bash ${./spec/mcp_openbusy.sh} ${config.packages.burl-mcp}/bin/burl-mcp \
+          ${config.packages.burl-backend}/bin/burl-backend | tee log
+        [ "''${PIPESTATUS[0]}" = 0 ] || exit 1
+        # `just check` prints this line as the check's count.
+        echo "burl-mcp-openbusy: $(grep -c '^PASS ' log) arm(s) passed, $(grep -c '^FAIL ' log) failed"
+        [ "$(grep -c '^PASS ' log)" = 3 ] || { echo "expected 3 arms to pass"; exit 1; }
+        cp log $out
+      '';
+
       burl-discovery-netns = pkgs.stdenv.mkDerivation {
         name = "burl-discovery-netns";
         # The prototype needs only the discovery tree and
