@@ -550,3 +550,4 @@ module Burl
 end
 
 require "./keymap_dialogs"
+require "./keymap_text"

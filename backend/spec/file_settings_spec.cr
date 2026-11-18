@@ -537,4 +537,16 @@ describe Burl::FileSettings do
       end
     end
   end
+
+  # ADR-0057 §3 and its 2026-11-18 amendment: after the per-key merge,
+  # `FileSettings.after_merge` fixes every action the merge left with no
+  # key, given the build's own key table. It passes the merge through
+  # until the key bindings plan's theme layer (slice 4) builds the fix;
+  # these are that slice's acceptance criteria, pending until then.
+  describe "fixing a stranded action (ADR-0057 §3, amended)" do
+    pending "gives a stranded action its own key back by deleting the notebook's empty row on it"
+    pending "keeps a row on a stranded action's own key that either copy added or changed since the base, in steps 2 and 3 alike: copy B gives X's own key to Y on purpose while copy A strands X, and after A drains B, Y keeps the chord and X ends with no key, listed as unbound"
+    pending "fixes the same three versions the same way in the drain and in Import.report's preview"
+    pending "only deletes rows, and recomputes Merged#carried from the rows it leaves"
+  end
 end
