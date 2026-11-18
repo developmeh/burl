@@ -70,6 +70,41 @@ module Burl
     # definition line, which the parser gives no position for, so those
     # are found by line, outside code blocks and paragraph text.
     def self.find(body : String, before : Array(Attachment), target : Attachment) : Array(Found)
+      scan(body) { |url| resolve(before, url) == target }
+    end
+
+    # Markdown `body` with each destination the block answers for replaced:
+    # every inline link, image and reference definition `.find` would
+    # locate, with its url as the parser read it. A String from the block
+    # is the new destination, written as `<text>`, or percent-encoded when
+    # it holds a character the angle form cannot; nil leaves it as written.
+    #
+    # The HTML export calls this on a note's body before cmark, and on an
+    # embedded line against the line's own note, so a page points each
+    # picture at the file the app draws (BUG EXPORTIMG, plan 285). There is
+    # no `.check` pass: a link `.find` cannot locate, such as one whose
+    # label spans two lines, is left as written.
+    #
+    # The block is asked about every link and image, external ones
+    # included, and may be asked more than once about one url, so it must
+    # be a lookup with no side effect. Its text goes out as written inside
+    # `<...>`: a `%` in it is read as the start of an escape, so a caller
+    # naming a file that holds one percent-encodes it first, as the export
+    # does with `URI.encode_path`.
+    def self.map(body : String, &replace : String -> String?) : String
+      edits = [] of {Int32, Int32, String}
+      replacements = {} of String => String?
+      scan(body) { |url| !(replacements[url] = replace.call(url)).nil? }.each do |f|
+        next unless text = replacements[f.url]?
+        written = text.matches?(/[<>\n\\]/) ? encode(text) : "<#{text}>"
+        edits << {f.dest[0], f.dest[1], written}
+      end
+      apply(body, edits)
+    end
+
+    # The scan behind `.find` and `.map`: every located destination whose
+    # url `keep` accepts.
+    private def self.scan(body : String, &keep : String -> Bool) : Array(Found)
       lines = body.split('\n')
       starts = line_starts(lines)
       found = [] of Found
@@ -95,7 +130,7 @@ module Burl
           end
           next unless type.link? || type.image?
           url = String.new(Cmark::LibCmark.cmark_node_get_url(p))
-          next unless resolve(before, url) == target
+          next unless keep.call(url)
           first = Cmark::LibCmark.cmark_node_get_start_line(p) - 1
           from = node_start(body, lines, starts, first, Cmark::LibCmark.cmark_node_get_start_column(p) - 1)
           # Bounded by the body's end, not the parser's end line, which

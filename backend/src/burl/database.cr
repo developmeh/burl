@@ -3176,8 +3176,20 @@ module Burl
         next unless source = notes.find(block.note_id)
         lines[line_id] = HtmlExport::EmbeddedLine.new(block.text, source.format, source.id)
       end
+      # Every attachment whose bytes are in this file, written beside the
+      # pages (BUG EXPORTIMG). A shortcut points at a file outside the
+      # `.burl`, and a stripped handle has no bytes, so neither is written
+      # and a link to one stays as typed.
+      store = notes.attachments
+      attachments = {} of Int64 => Array(Attachment)
+      selected.each do |note|
+        held = store.list(note.id).select { |a| a.embedded? && a.present? }
+        attachments[note.id] = held unless held.empty?
+      end
       write_export_tree(directory, "html") do |temp|
-        HtmlExport.write(selected, temp, title: File.basename(@path), lines: lines, base_url: base)
+        HtmlExport.write(selected, temp, File.basename(@path), lines, base, attachments) do |attachment|
+          store.open_bytes(attachment)
+        end
       end
     end
 
