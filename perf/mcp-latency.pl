@@ -170,6 +170,9 @@ for my $run (1 .. $n) {
   finish($s);
 }
 
+# Note ids 0 and 0: starts only (perf/run.sh's cold-start form).
+exit 0 if $small == 0 && $large == 0;
+
 # Per-call latency, one long-lived server, as an agent session has.
 my $s = spawn();
 initialize($s);
