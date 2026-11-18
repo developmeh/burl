@@ -109,6 +109,9 @@ module Burl
               # ADR-0055: the count line as drawn, or empty when the panel
               # draws none.
               j.field "attachments", attachment_line(report) || ""
+              # Plan 285 SETTINGSCOUNT: the settings line as drawn, after
+              # fitting, or empty when the panel draws none.
+              j.field "settings", settings_line(report) || ""
               # Each line's kind and text as the rows list draws them
               # before the panel cuts them to width, so a rule can name
               # a table row's lines by cell (plan 1009, TABLE-RESOLVE, R1).

@@ -1,0 +1,9 @@
+# Plan 285 SETTINGSCOUNT: the same two pins beside import-preview-open's
+# conflict. The settings line sits under the counts and the conflict row
+# below it, one list row fewer, as the attachment line costs one.
+mode MergePreview
+overlay panel.merge_preview 280 210 440 260
+conflicts_queued 0
+merge_preview scenario-2.burl 0 1 1
+merge_preview_settings 2 file settings: font size 18, wrap width window
+merge_preview_attachments
