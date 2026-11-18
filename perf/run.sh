@@ -17,6 +17,13 @@
 #
 # Each part runs N times (frames: N app launches). Needs BURL_UI and
 # BURL_MCP, and on PATH what perf/ui.sh lists.
+#
+# PERF_PARTS names the parts to run, from "mcp startup pickup frames" (the
+# default, all four); the others are skipped and say so. With SMALL_ID and
+# LARGE_ID both 0 the mcp part times only the server's start, cold and
+# warm, so a cold-start run needs no note ids:
+#
+#   PERF_PARTS="mcp startup" run.sh COPY 10 OUT 0 0 x x
 set -euo pipefail
 
 usage="usage: run.sh NOTEBOOK N OUTDIR SMALL_ID LARGE_ID WORD SCROLL_SID [OPEN_SID...]"
@@ -32,6 +39,10 @@ if [ -s "$notebook-wal" ]; then
   echo "$notebook has a non-empty WAL: it is in use. Snapshot it first: burl-backend snapshot $notebook COPY" >&2
   exit 2
 fi
+parts=${PERF_PARTS:-mcp startup pickup frames}
+for p in $parts; do
+  case $p in mcp | startup | pickup | frames) ;; *) echo "PERF_PARTS: no part \"$p\" (mcp, startup, pickup, frames)" >&2; exit 2 ;; esac
+done
 mkdir -p "$out"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -48,11 +59,16 @@ chmod 700 "$work/run"
   echo "# notebook: $(basename "$notebook"), $(stat -c %s "$notebook") bytes; n=$n"
   echo "# burl-ui: $BURL_UI"
   echo "# burl-mcp: $BURL_MCP"
+  echo "# parts: $parts"
 } >"$out/header.txt"
 
 : >"$out/samples.tsv"
 part() {
   local name=$1; shift
+  case " $parts " in
+    *" $name "*) ;;
+    *) echo "perf: $name skipped (PERF_PARTS)" >&2; return 0 ;;
+  esac
   echo "perf: $name" >&2
   local t0=$SECONDS
   "$@" >>"$out/samples.tsv" 2>"$work/$name.err" || {
