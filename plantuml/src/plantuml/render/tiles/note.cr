@@ -63,6 +63,10 @@ module PlantUML::Render
     property attached_to : MessageTile? = nil
     # A note against a self-message (`CommunicationTileSelfNoteLeft`/`Right`).
     property attached_self : SelfMessageTile? = nil
+    # The notes written earlier on the same side of the same self-message:
+    # each wraps the tile before it, so this one sits outward of them all
+    # (see `side_span`).
+    property self_before = [] of NoteTile
     # The row of a message with a note above or below it, when this note
     # is one of that message's (`StackedRow`, A13b, A13d).
     property stack : StackedRow? = nil
@@ -320,7 +324,20 @@ module PlantUML::Render
         # n` ends the note's box at A's lifeline, `note right` starts it at
         # B's, whichever way the arrow points).
         if s = @attached_self
-          return @note.position.left? ? {s.note_min_x(ctx) - w, s.note_min_x(ctx), s.note_min_x(ctx) - w} : {s.note_max_x(ctx), s.note_max_x(ctx) + w, s.note_max_x(ctx)}
+          # Several notes on one self-message (1.2026.10, upstream
+          # be41235d): each wraps the tile before it, and a right note
+          # starts at that tile's `getMaxX`, which a right wrapper moves
+          # to its note's right edge and a left wrapper passes through
+          # (`CommunicationTileSelfNoteRight.getNotePosition`, @ a00eddaf);
+          # a left note mirrors it on `getMinX`. So a note sits outward of
+          # the earlier notes on its own side, whatever lies between.
+          off = @self_before.sum(&.preferred_width(ctx))
+          if @note.position.left?
+            x = s.note_min_x(ctx) - off
+            return {x - w, x, x - w}
+          end
+          x = s.note_max_x(ctx) + off
+          return {x, x + w, x}
         end
         message = @attached_to || raise Refused.new("a note against a message", @note.line_number)
         lo, hi = attached_ends(message).minmax_of { |id| ctx.column(id).centre }
@@ -717,14 +734,9 @@ module PlantUML::Render
     end
     side = note.position.left? || note.position.right?
     SelfNoteCorners.check(ctx, note) if message.is_a?(SelfMessageTile) && side
-    # A second note against one self-message: 1.2026.8 casts the tile it
-    # wraps to the bare self tile (`TileBuilder.java:104-112`), so it fails
-    # (exit 200, probes w019, w038); refused as the oracle refuses it.
-    if message.is_a?(SelfMessageTile) && last.is_a?(AttachedRow) && side
-      raise Refused.new("a second note against a self-message", note.line_number)
-    end
-    # ... and so does one beside a self-message after a note above or below
-    # it, whose wrapper is no bare self tile: `ClassCastException`,
+    # A note beside a self-message after a note above or below it, whose
+    # wrapper is no bare self tile: 1.2026.8 and 1.2026.9 fail with
+    # `ClassCastException`,
     # `CommunicationTileNoteTop` (or `Bottom`) cannot be cast to
     # `CommunicationTileSelf` (s33-s36, s45-s48: exit 200; all 14 of
     # census 1226's sources, 2026-11-07).
@@ -783,29 +795,18 @@ module PlantUML::Render
       next nil
     end
     row = last.as?(AttachedRow) || AttachedRow.new(message).tap { |r| list[at] = r }
-    NoteTile.supersede(ctx, row.children, tile)
+    if message.is_a?(SelfMessageTile)
+      # Notes on a self-message stack outward rather than supersede one
+      # another (1.2026.10, be41235d; see `side_span`).
+      tile.self_before = row.children.compact_map(&.as?(NoteTile)).select { |n| n.note.position == note.position }
+    else
+      NoteTile.supersede(ctx, row.children, tile)
+    end
     row.children << tile
     nil
   end
 
   class Layout
-    # Every tile, nested ones included, in stream order.
-    def each_tile(&block : Tile ->) : Nil
-      @tiles.each(&.each_tile(&block))
-    end
-
-    # Every tile, nested ones included, in stream order, as a list.
-    def all_tiles : Array(Tile)
-      result = [] of Tile
-      each_tile { |t| result << t }
-      result
-    end
-
-    # The tile of element `index` (0-based), if it has one.
-    def tile?(index : Int32) : Tile?
-      all_tiles.find(&.index.==(index))
-    end
-
     def notes : Array(NoteDraw)
       result = [] of NoteDraw
       each_tile { |t| result << t.drawn(self) if t.is_a?(NoteTile) }

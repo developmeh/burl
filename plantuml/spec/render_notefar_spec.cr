@@ -137,7 +137,6 @@ describe "a note against the last event that carries one (08 A13, T166)" do
    "A -> B : m\n& B -> C : p\nnote left : n"                => {"a note against a & row", 5},
    "A ->] : out\nnote left : one\nnote left : two"          => {"a second note against an edge message", 5},
    "participant C\nA -> B : m\ndestroy C\nnote left : n"    => {"a note after a destroy attached to nothing", 6},
-   "A -> A : s\nnote left : one\nnote left : two"           => {"a second note against a self-message", 5},
    "skinparam roundcorner 10\nA -> A : s\nrnote left : n"   => {"skinparam RoundCorner with a note", 5},
    "group g\nA -> A : s\nnote right : n\nend"               => {"a right note against a self-message in a group", 5},
    "box\nparticipant A\nend box\nA -> A : s\nnote left : n" => {"a note against a self-message in a diagram with a box", 7}}.each do |body, (construct, line)|
