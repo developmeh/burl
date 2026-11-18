@@ -1,0 +1,4 @@
+@startuml
+state "One\nTwo three" as A #pink;line:red : desc
+[*] --> A
+@enduml

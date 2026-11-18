@@ -1,0 +1,6 @@
+@startuml
+scale 1.5
+skinparam backgroundColor #EEEEFF
+state A #red-blue
+[*] --> A
+@enduml

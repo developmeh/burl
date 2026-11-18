@@ -1,0 +1,6 @@
+@startuml
+state A
+A : longerthaneightspaces\tb
+A : x\ty\tz
+[*] --> A
+@enduml

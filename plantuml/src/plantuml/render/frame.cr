@@ -755,9 +755,14 @@ module PlantUML::Render
   #   of different heights are both 200 high (1.2026.8; ruling I).
   module OutputScale
     def self.factor(layout : Layout) : Float64
-      d = layout.context.diagram
+      of(layout.context.diagram, layout.width, layout.height)
+    end
+
+    # The factor for a page `w` by `h` before rounding: a state page's
+    # (plan 1355 S11; w03, w06), which no sequence `Layout` measures.
+    def self.of(d : Diagram, w : Float64, h : Float64) : Float64
       f = 1.0
-      d.elements.each { |el| f = scale(el.value, layout.width, layout.height) if el.is_a?(Scale) }
+      d.elements.each { |el| f = scale(el.value, w, h) if el.is_a?(Scale) }
       f * dpi(d) / 96.0
     end
 

@@ -81,3 +81,34 @@ module PlantUML::State
     end
   end
 end
+
+module PlantUML::State
+  class Parser < PlantUML::Parser
+    private def region?(name : String) : Bool
+      @regions.values.any?(&.includes?(name))
+    end
+
+    # `--` or `||` in a composite (S8; w09, w10): what was written in the
+    # composite so far is its first part, and each separator opens a new
+    # region, closing the open one (`StateDiagram.concurrentState`, read at
+    # 149874a: a `CONC` group per separator). Refused by name, unmeasured:
+    # a separator outside a composite, `--` and `||` in one composite, and
+    # a composite with nothing before its first separator.
+    private def region(sep : Char, raw, number)
+      @open.pop if (r = @open.last?) && region?(r)
+      c = @open.last? || return gap(number, raw, "a concurrent region (#{sep}#{sep}) outside a composite state")
+      if (was = @separators[c]?) && was != sep
+        return gap(number, raw, "concurrent regions written with both -- and ||")
+      end
+      unless @regions.has_key?(c) || @declared.any?(&.parent.==(c)) || @link_parents.includes?(c)
+        return gap(number, raw, "a concurrent region with nothing before the first separator")
+      end
+      @separators[c] = sep
+      name = "|CONC#{@conc += 1}"
+      (@regions[c] ||= [] of String) << name
+      @declared << Entity.new(name, "", Kind::State, number, c)
+      @composites << name
+      @open << name
+    end
+  end
+end

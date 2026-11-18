@@ -22,6 +22,9 @@ module PlantUML::State
     # A note (S7): on a state (`note left of X : text`), or floating
     # (`note "text" as N`).
     Note
+    # A transition's label drawn as a node of its own (S11;
+    # `stateDiagramEdgeLabelStyle node`, `-[node]->`): STATE_TRANSITION_LABEL.
+    TransitionLabel
     # A composite's entry and exit points, pins and expansion nodes (S9):
     # `EntityPosition`, drawn on its frame by `EntityImageStateBorder`.
     EntryPoint
