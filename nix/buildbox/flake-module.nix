@@ -155,9 +155,12 @@
         # The counts table `just check` ends with (plan 281, DESKLOG;
         # nix/deskbox/check-counts.sh), fed canned logs: a check whose log
         # is empty, missing or without a count line is named and the total
-        # marked INCOMPLETE (check-counts-spec.sh). No nix runs in it.
+        # marked INCOMPLETE (check-counts-spec.sh); recount.sh, which the table names
+        # to recover them, rebuilds what the box holds and builds what it does
+        # not (recount-spec.sh, against a stub nix). No nix runs in it.
         burl-check-counts = pkgs.runCommand "burl-check-counts" { } ''
           bash ${../deskbox/check-counts-spec.sh} ${../deskbox/check-counts.sh}
+          bash ${../deskbox/recount-spec.sh} ${../deskbox/recount.sh}
           touch $out
         '';
       } // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
