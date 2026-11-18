@@ -66,6 +66,13 @@ shard's page as a multiset of primitives, plus the integer canvas size.
   agreement. So is a run with fewer verdicts than the list has sources (a
   last line with no newline is read). `control-selftest.sh` runs each arm
   with stand-in binaries.
+  `just box-control OLD NEW LIST` runs it on the build box, in 8 chunks
+  at once, tallied whole by `control.sh --tally LIST OUT`. Its verdicts
+  name sources by the same absolute paths LIST does, so they are byte
+  for byte a laptop run's; on 613 pop01 sources (78edcdb0 against
+  cc5a930f, one missing) the two OUTs, tallies and exits were identical
+  (2026-11-18, plan 281 BOXCONTROL). `plantumlChecks.plantuml-box-control`
+  holds that on stand-in shards.
 
 ## What svgcmp compares
 

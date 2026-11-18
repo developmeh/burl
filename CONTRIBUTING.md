@@ -192,6 +192,7 @@ with the command that runs it on your machine instead:
     just box-goldens [NAME...]   # re-record goldens (destructive); copy back the frames that changed
     just box-mutant [--control] CHECK... -- SITE   # one mutant, or `-- --patch FILE`; KILLED, with the red examples, or SURVIVED
     just box-judge SRC OLD NEW [LIST]              # svg-judge's page verdicts, OLD shard against NEW
+    just box-control OLD NEW LIST                  # control.sh's verdicts and tally, OLD shard against NEW; LIST by absolute path
     just box-txt-diff CONSTRUCT [SEED] [COUNT]     # the shard's text art against the oracle's
     just box-corpus-oracle                         # re-record the corpus manifest's oracle verdicts
     just box-pixel-diff A_DIR B_DIR [FUZZ]         # pixel counts for every same-named PNG pair

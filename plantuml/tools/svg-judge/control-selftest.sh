@@ -52,4 +52,25 @@ echo "$t/ok.puml" > "$t/l12";     check "no reason against a reason"    "$t/l12"
 echo "$t/ok.puml" > "$t/l13";     check "exit 0 with no SVG"            "$t/l13" "$t/junk"    "$t/junk"    1 ERR
 # A reason that is only a blank is no reason (burl-ff's judgehard re-check).
 echo "$t/ok.puml" > "$t/l14";     check "refusal naming a blank"        "$t/l14" "$t/mutesp"  "$t/mutesp"  1 ERR
+# `--tally LIST OUT` (plan 281, BOXCONTROL): a list judged in two chunks,
+# their OUTs concatenated, tallies as the whole list judged at once does,
+# stdout and exit status both; and the two refusals still fire on a whole.
+printf '%s\n' "$t/ok.puml" "$t/ok.puml" > "$t/c1"; printf '%s\n' "$t/ok.puml" > "$t/c2"
+cat "$t/c1" "$t/c2" > "$t/call"
+"$BASH" "$here/control.sh" "$t/call" "$t/refuse" "$t/draw" "$t/whole" > "$t/whole.tally" 2>&1; we=$?
+"$BASH" "$here/control.sh" "$t/c1" "$t/refuse" "$t/draw" "$t/o1" > /dev/null 2>&1
+"$BASH" "$here/control.sh" "$t/c2" "$t/refuse" "$t/draw" "$t/o2" > /dev/null 2>&1
+cat "$t/o1" "$t/o2" > "$t/joined"
+"$BASH" "$here/control.sh" --tally "$t/call" "$t/joined" > "$t/joined.tally" 2>&1; je=$?
+if [ "$we" -eq 0 ] && [ "$je" -eq 0 ] && cmp -s "$t/whole" "$t/joined" && cmp -s "$t/whole.tally" "$t/joined.tally" && grep -q '3 MOVED 200->0' "$t/joined.tally"; then
+  echo "ok   --tally of two chunks is the whole run's tally"
+else echo "FAIL --tally of two chunks: exit $we/$je, tally [$(cat "$t/joined.tally")] want [$(cat "$t/whole.tally")]"; fail=1; fi
+cat "$t/o1" > "$t/short"
+"$BASH" "$here/control.sh" --tally "$t/call" "$t/short" > /dev/null 2> "$t/short.err"; se=$?
+if [ "$se" -eq 1 ] && grep -q '2 verdict(s) for 3 source(s)' "$t/short.err"; then echo "ok   --tally refuses a chunk missing"
+else echo "FAIL --tally with a chunk missing: exit $se, $(cat "$t/short.err")"; fail=1; fi
+{ cat "$t/o1"; echo "ERR exit base=1 lane=0: x"; } > "$t/witherr"
+"$BASH" "$here/control.sh" --tally "$t/call" "$t/witherr" > /dev/null 2> "$t/witherr.err"; ee=$?
+if [ "$ee" -eq 1 ] && grep -q '1 ERR line' "$t/witherr.err"; then echo "ok   --tally fails on a chunk's ERR"
+else echo "FAIL --tally with an ERR: exit $ee, $(cat "$t/witherr.err")"; fail=1; fi
 exit $fail

@@ -628,6 +628,68 @@
           '';
         };
 
+      # `tools/svg-judge/control.sh` as a derivation: the base-against-lane
+      # control, OLD's shard against NEW's on one source list, on the build
+      # box (`just box-control`, plan 281, BOXCONTROL). Both sides are
+      # shards, plain processes: no JVM, so no heavy pool.
+      #
+      # control.sh runs unchanged, but on `jobs` chunks of the list at once
+      # (`split -n l/`, which keeps every line whole and in order). Their
+      # OUTs are concatenated in list order and tallied by
+      # `control.sh --tally`, so the verdicts, the tally and the exit status
+      # are control.sh's own for the whole list. `src` is a directory and
+      # `list` names sources in it, one path per line relative to it, as
+      # `plantumlJudge`'s. control.sh is handed them as `${src}/PATH`, and
+      # each verdict then names its source as `prefix` + PATH: `just
+      # box-control` stages sources under their own absolute paths and
+      # passes "/", so its verdicts read as a laptop control.sh run's on the
+      # same list, byte for byte.
+      # The build succeeds whatever control.sh exits: `$out/rc` holds that.
+      legacyPackages.plantumlControl = { src, list, old, new, jobs ? 8, prefix ? "" }:
+        pkgs.stdenv.mkDerivation {
+          name = "plantuml-control";
+          src = lib.fileset.toSource {
+            root = ./.;
+            fileset = ./tools/svg-judge/control.sh;
+          };
+          buildPhase = ''
+            export HOME=$TMPDIR
+            control=$PWD/tools/svg-judge/control.sh
+            mkdir $TMPDIR/chunks
+            # A blank line stays blank, which control.sh skips; a last line
+            # with no newline is read, as control.sh reads it.
+            while IFS= read -r p || [ -n "$p" ]; do
+              if [ -n "$p" ]; then echo "${src}/$p"; else echo; fi
+            done < ${list} > $TMPDIR/list
+            # `split -n l/N` exits 1 on an input of 1 to N-1 bytes (burl-support's
+            # break pass on ce237806); a list that short is one chunk.
+            if [ "$(wc -c < $TMPDIR/list)" -ge ${toString jobs} ]; then
+              split -n l/${toString jobs} -d -a 3 $TMPDIR/list $TMPDIR/chunks/c
+            else
+              cp $TMPDIR/list $TMPDIR/chunks/c000
+            fi
+            pids=()
+            for c in $TMPDIR/chunks/c[0-9][0-9][0-9]; do
+              [ -s "$c" ] || continue
+              (${pkgs.bash}/bin/bash $control "$c" ${old}/bin/plantuml ${new}/bin/plantuml "$c.out" > "$c.log" 2>&1) &
+              pids+=($!)
+            done
+            for p in "''${pids[@]}"; do wait "$p" || true; done
+            : > $TMPDIR/verdicts.src
+            for c in $TMPDIR/chunks/c[0-9][0-9][0-9]; do
+              if [ -f "$c.out" ]; then cat "$c.out" >> $TMPDIR/verdicts.src; fi
+            done
+            sed "s|${src}/|${prefix}|g" $TMPDIR/verdicts.src > $TMPDIR/verdicts
+            rc=0
+            ${pkgs.bash}/bin/bash $control --tally $TMPDIR/list $TMPDIR/verdicts > $TMPDIR/tally 2> $TMPDIR/stderr || rc=$?
+            echo $rc > $TMPDIR/rc
+          '';
+          installPhase = ''
+            mkdir -p $out
+            cp $TMPDIR/rc $TMPDIR/tally $TMPDIR/stderr $TMPDIR/verdicts $TMPDIR/list $out/
+          '';
+        };
+
       # `tools/oracle-cmp/oracle-cmp.sh` as a derivation: one source list
       # drawn by two picture jars, named by version ("1.2026.8",
       # "1.2026.9", "1.2026.10"; `pictureJar` says which exist), and the pages compared
@@ -855,6 +917,60 @@
         in
         pkgs.runCommand "plantuml-control-selftest" { } ''
           ${pkgs.bash}/bin/bash ${src}/tools/svg-judge/control-selftest.sh
+          touch $out
+        '';
+
+      # `plantumlControl` (`just box-control`) is control.sh: on stand-in
+      # shards giving every verdict, its chunked run's verdicts, tally and
+      # exit status are byte for byte one control.sh run's over the same
+      # list, and `prefix` changes only how each source is named (plan 281,
+      # BOXCONTROL). The list has a blank line, a missing source, an empty
+      # one and no final newline, and more chunks than one source each.
+      legacyPackages.plantumlChecks.plantuml-box-control =
+        let
+          stand = body: pkgs.writeShellScriptBin "plantuml" ''
+            in=$(${pkgs.coreutils}/bin/cat)
+            refuse() { printf 'ERROR\n1\n%s (line 2)\n' "$1" >&2; exit 200; }
+            ${body}
+            printf '<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"><desc>%s</desc></svg>\n' "$in"
+          '';
+          old = stand ''
+            case $in in *refuse*) refuse "not drawn: R" ;; *moveme*) refuse "not drawn: M" ;; *rename*) refuse "old name" ;; esac
+          '';
+          new = stand ''
+            case $in in *refuse*) refuse "not drawn: R" ;; *rename*) refuse "new name" ;; *drift*) in="$in drifted" ;; esac
+          '';
+          sources = pkgs.runCommand "control-sources" { } ''
+            mkdir -p $out/d
+            for s in plain refuse drift moveme rename; do echo "@startuml $s" > $out/d/$s.puml; done
+            for i in 1 2 3 4; do echo "@startuml plain $i" > $out/p$i.puml; done
+            : > $out/empty.puml
+          '';
+          list = pkgs.writeText "control-list" "d/plain.puml\nd/refuse.puml\n\nd/drift.puml\np1.puml\nd/moveme.puml\nnone.puml\np2.puml\nd/rename.puml\nempty.puml\np3.puml\np4.puml";
+          chunked = config.legacyPackages.plantumlControl { src = sources; inherit list old new; jobs = 5; };
+          prefixed = config.legacyPackages.plantumlControl { src = sources; inherit list old new; jobs = 5; prefix = "/p/"; };
+          blanks = pkgs.writeText "control-blanks" "\n\n\n";
+          blank = config.legacyPackages.plantumlControl { src = sources; list = blanks; inherit old new; jobs = 5; };
+          control = ./tools/svg-judge/control.sh;
+        in
+        pkgs.runCommand "plantuml-box-control" { } ''
+          fail() { echo "plantuml-box-control: $*" >&2; exit 1; }
+          cd ${sources}
+          rc=0; ${pkgs.bash}/bin/bash ${control} ${list} ${old}/bin/plantuml ${new}/bin/plantuml $TMPDIR/out > $TMPDIR/tally 2> /dev/null || rc=$?
+          for w in SAME0 SAME200 SVGDIFF MOVED RENAMED ERR; do
+            grep -q "^$w " $TMPDIR/out || fail "CONTROL: the stand-ins gave no $w, so this check cannot see that verdict"
+          done
+          [ "$rc" = 1 ] || fail "CONTROL: control.sh exited $rc on a list with ERRs, not 1"
+          cmp ${chunked}/verdicts $TMPDIR/out || { diff ${chunked}/verdicts $TMPDIR/out >&2; fail "the chunked verdicts are not control.sh's"; }
+          cmp ${chunked}/tally $TMPDIR/tally || { diff ${chunked}/tally $TMPDIR/tally >&2; fail "the chunked tally is not control.sh's"; }
+          [ "$(cat ${chunked}/rc)" = "$rc" ] || fail "the chunked run exited $(cat ${chunked}/rc), control.sh $rc"
+          sed -E 's#(^| )((d/)?[a-z0-9]+\.puml)#\1/p/\2#' $TMPDIR/out > $TMPDIR/want-prefixed
+          cmp ${prefixed}/verdicts $TMPDIR/want-prefixed || { diff ${prefixed}/verdicts $TMPDIR/want-prefixed >&2; fail "prefix changed more than the names"; }
+          # Fewer bytes than chunks (3 blank lines, 5 chunks): split would
+          # refuse it, and control.sh judges nothing and exits 0.
+          brc=0; ${pkgs.bash}/bin/bash ${control} ${blanks} ${old}/bin/plantuml ${new}/bin/plantuml $TMPDIR/bout > $TMPDIR/btally 2> /dev/null || brc=$?
+          cmp ${blank}/verdicts $TMPDIR/bout && cmp ${blank}/tally $TMPDIR/btally && [ "$(cat ${blank}/rc)" = "$brc" ] || fail "a list of blank lines: chunked rc $(cat ${blank}/rc), control.sh $brc"
+          echo "plantuml-box-control: $(grep -c "" $TMPDIR/out) verdicts in 5 chunks, byte for byte control.sh's, tally and exit $rc too; prefix renames only"
           touch $out
         '';
 
