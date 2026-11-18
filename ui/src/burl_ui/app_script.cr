@@ -675,6 +675,24 @@ module Burl
         true
       end
 
+      # The two attach steps. "attach:/path" is the file browser's outcome
+      # (`#attach_file!`, the real settings threshold). "attach-large:/path"
+      # stores the file as a large (tier-2) file whatever its size, as a
+      # 64 MiB fixture cannot be: only a large file has one shared name, so
+      # only it reaches ADR-0056's rename recognition and the same-file
+      # conflict row it queues.
+      private def run_attach_step?(step : String) : Bool
+        if step.starts_with?("attach-large:")
+          attach_large!(step[13..])
+        elsif step.starts_with?("attach:")
+          # And the offer that confirm opens for an SVG (plan 418 slice 1b).
+          attach_file!(step[7..]).try { |svg| offer_svg_pictures!(svg, step[7..]) }
+        else
+          return false
+        end
+        true
+      end
+
       private def run_script_step(step : String) : Nil
         return if run_hook_step?(step)
         return if run_pointer_step?(step)
@@ -915,12 +933,9 @@ module Burl
         # `#attach_file!`, which is exactly what confirming the file
         # browser calls, so a scenario reaches the real
         # `Attachments#add_file` with the real settings threshold
-        # rather than a harness-only insert.
-        if step.starts_with?("attach:")
-          # And the offer that confirm opens for an SVG (plan 418 slice 1b).
-          attach_file!(step[7..]).try { |svg| offer_svg_pictures!(svg, step[7..]) }
-          return
-        end
+        # rather than a harness-only insert. Both attach steps are in
+        # `#run_attach_step?`, for ameba's complexity limit.
+        return if run_attach_step?(step)
         # "drop:/path/to/file" (ticket #269) -- the whole remainder is the
         # path, unsplit, on "attach:"'s precedent exactly. Goes through
         # `#drop_file!`, which is what a real OS drop lands in via

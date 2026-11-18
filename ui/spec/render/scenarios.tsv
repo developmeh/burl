@@ -7749,6 +7749,13 @@ import-preview-attachment	save-as,browse-confirm,attach:%FIXTURE:attach-theirs/k
 # row. The panel names the file, both sizes and short digests, and has no
 # Edit... button.
 conflict-attachment	save-as,browse-confirm,attach:%FIXTURE:attach-theirs/keep.txt%,open-database,browse-down,browse-down,browse-open,attach:%FIXTURE:attach-mine/keep.txt%,import-copy,browse-down,browse-open,merge-preview-apply	4	1000x700
+# ADR-0056 NH-1 (Paul's N1): the copy attaches a large file as same-y.txt
+# and home attaches the same bytes as same-x.txt, so the drain keeps home's
+# name and queues the pair as one attachment row. The panel shows each side
+# under its OWN name (it showed theirs under mine's before), says it is the
+# same file and that choosing a name comes later, and draws Take theirs
+# disabled, as the backend refuses it until NH-2.
+conflict-attachment-renamed	save-as,browse-confirm,attach-large:%FIXTURE:attach-theirs/same-y.txt%,open-database,browse-down,browse-down,browse-open,attach-large:%FIXTURE:attach-mine/same-x.txt%,import-copy,browse-down,browse-open,merge-preview-apply	4	1000x700
 # ADR-0055, Paul's answer 5: the same row from a light copy, which carried
 # the handle and not the bytes. Take theirs is drawn disabled, and the
 # panel says to rehydrate. The light copy sorts first in both browsers,

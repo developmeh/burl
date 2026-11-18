@@ -1088,6 +1088,16 @@ module Burl
         attached
       end
 
+      # The script step `attach-large:` (render scenarios only): `path`
+      # stored as a large (tier-2) file on the open note whatever its size,
+      # as `#attach_file!` would store a file over 64 MiB.
+      def attach_large!(path : String) : Nil
+        return unless id = @body_note_id
+        @attachment_store.add_chunked(id, File.basename(path), File.read(path).to_slice)
+        @tail_autosaver.edited
+        refresh_attachments
+      end
+
       # Refuses an attach or a drop on a note the editor refuses -- archived,
       # or in a file another program holds -- with the footer saying so,
       # and says whether it did (plan 285, burl-ff's R1: an archived note
