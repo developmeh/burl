@@ -68,6 +68,42 @@ module Burl
     # `/`, a NUL, `.` or `..` would put the file outside `notes/`, or
     # nowhere, and an empty name would make `notes/<id>/` a directory
     # entry (burl-support, 2026-11-18).
+    # Attaches a copy of `attachment` to note `to`, under the same name,
+    # without reading its bytes (plan 430 slice 1c; Paul, T-3: *"each
+    # note's attachments come along ... a large file is shared, not
+    # duplicated"*). A small file's row is copied under `to`'s name; a
+    # large file gains one more `note_files` row onto the SAME `files`
+    # row, so the copy and the original share it, and its one name; a
+    # link's row is copied, path and all. `to` is checked as an attach and
+    # rehashed, in one window.
+    def attach_copy(attachment : Attachment, to : Int64) : Nil
+      # Refused only for the same name in the same tier: a small file and a
+      # link may share a name on one note, and a copy of that note keeps
+      # both (burl-support's T2).
+      if list(to).any? { |a| a.filename == attachment.filename && a.kind == attachment.kind }
+        raise Refused.new("note #{to} already has an attachment named #{attachment.filename.inspect}")
+      end
+      publishing(to, ReadOnly::Write::Attach) do |conn|
+        case attachment.kind
+        in Attachment::Kind::Sqlar
+          conn.exec <<-SQL, "notes/#{to}/#{attachment.filename}", to, attachment.sqlar_name
+            INSERT INTO sqlar (name, note_id, filename, mime_type, mode, mtime, sz, data, content_hash)
+            SELECT ?, ?, filename, mime_type, mode, mtime, sz, data, content_hash FROM sqlar WHERE name = ?
+            SQL
+        in Attachment::Kind::Chunked
+          conn.exec <<-SQL, to, attachment.file_id, attachment.note_id
+            INSERT INTO note_files (note_id, file_id, role)
+            SELECT ?, file_id, role FROM note_files WHERE file_id = ? AND note_id = ?
+            SQL
+        in Attachment::Kind::Shortcut
+          conn.exec <<-SQL, to, attachment.shortcut_id
+            INSERT INTO shortcuts (note_id, filename, external_path, origin)
+            SELECT ?, filename, external_path, origin FROM shortcuts WHERE id = ?
+            SQL
+        end
+      end
+    end
+
     def self.check_filename!(name : String) : Nil
       raise Refused.new("an attachment needs a name") if name.strip.empty?
       if name.includes?('/') || name.includes?('\0') || name == ".." || name == "."

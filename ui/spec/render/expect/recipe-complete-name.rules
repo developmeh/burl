@@ -5,14 +5,17 @@
 # Five rows since S1-1's move (e7b9311b) made attachment.move match "Ren";
 # its "built-in  attachment.move" is left out, as the draw leaves out a
 # detail that does not fit beside its phrase in the widest popup.
+# Six since slice 1c added note.from_template, whose pattern also matches
+# "Ren"; it ranks third, after the two renames.
 mode EditBody
 body_text Recipe: Start my day\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Ren
 recipe_complete_open true
 recipe_complete_stage step
-recipe_complete_rows 5
+recipe_complete_rows 6
 recipe_complete_row 0 Rename attachment {file: attachment} of {note: note} to {name: text}  built-in  attachment.rename
 recipe_complete_row 1 Rename {id: note} to {title: text}  built-in  note.retitle
-recipe_complete_row 2 Archive {id: note}  built-in  note.archive
+recipe_complete_row 2 Make note {title: text} under {parent: note} from template {template: note}  built-in  note.from_template
+recipe_complete_row 3 Archive {id: note}  built-in  note.archive
 recipe_complete_doc Renames one attachment of a note, keeping its bytes, and the body's references to it.
 recipe_complete_doc file attachment. Filename exactly as burl_attachment_list reports it
 recipe_complete_footer Enter or Tab inserts it  .  Up and Down choose  .  Esc closes

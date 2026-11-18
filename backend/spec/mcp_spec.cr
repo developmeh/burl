@@ -8259,6 +8259,8 @@ describe Burl::MCP::Tools do
                    %({"file":"a.txt","note":#{id},"name":"b.txt"})
                  when "burl_attachment_move"
                    %({"file":"a.txt","note":#{id},"to":#{id}})
+                 when "burl_note_from_template"
+                   %({"title":"T","parent":#{id},"template":#{id}})
                  when "burl_question_ask"
                    %({"note_id":#{id},"title":"Q","kind":"single","options":["A","B"]})
                  when "burl_question_stale"

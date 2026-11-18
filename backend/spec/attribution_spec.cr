@@ -270,6 +270,11 @@ describe Burl::Attribution do
         to = at_call(t, "burl_note_create", %({"title":"Today","format":"todotxt","body":"Water plants"}))["id"].as_i64
         at_call(t, "burl_task_move_to_note", %({"project":"p","from":#{id},"to":#{to}}))
       },
+      # Plan 430 slice 1c: the copy's lines are new lines, written by the
+      # caller; the template is copied under itself.
+      "burl_note_from_template" => ->(t : Burl::MCP::Tools, id : Int64, ids : Array(String)) {
+        at_call(t, "burl_note_from_template", %({"title":"Copy","parent":#{id},"template":#{id}}))
+      },
       # Plan 1303: the heading is line 0 of the question body below.
       "burl_question_stale" => ->(t : Burl::MCP::Tools, id : Int64, ids : Array(String)) { at_call(t, "burl_question_stale", %({"note_id":#{id},"stable_id":#{ids[0].to_json}})) },
     }

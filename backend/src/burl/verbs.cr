@@ -109,6 +109,10 @@ module Burl
     # renamed), and `line`: one line of a body change given whole beside
     # it, `line` being its 0-based number, so a preview can show each
     # line a rewrite touches (plan 430, S1-1) and not only both bodies.
+    # `created` and `created attachment` are a note a verb makes, which has
+    # no id yet: `note_id` is the existing note it is made under, `before`
+    # its path of titles from there, and `after` its body, or the
+    # attachment's filename (plan 430, slice 1c).
     record Change, note_id : Int64, field : String, before : String?, after : String?,
       line : Int32? = nil
 
@@ -329,6 +333,7 @@ require "./verbs/note_archive"
 require "./verbs/task_move"
 require "./verbs/attachment_rename"
 require "./verbs/attachment_move"
+require "./verbs/note_from_template"
 
 module Burl
   module Verbs
@@ -341,6 +346,7 @@ module Burl
       TaskMove.new,
       AttachmentRename.new,
       AttachmentMove.new,
+      NoteFromTemplate.new,
     ] of VerbForward
   end
 end

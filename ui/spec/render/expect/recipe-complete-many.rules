@@ -1,11 +1,12 @@
 # Plan 430 slice 2, frame auto-many-ruled (item 4: "This notebook's verbs
 # first, then built-ins"): five verb notes, then the built-ins; six
-# rows show and the list scrolls.
+# rows show and the list scrolls. Eleven since slice 1c added
+# note.from_template to the built-ins.
 mode EditBody
 recipe_complete_open true
-recipe_complete_rows 10
+recipe_complete_rows 11
 recipe_complete_row 0 Record weekly numbers {week: date}  verb note  Verbs
 recipe_complete_row 4 Review the week {week: date}  verb note  Verbs
 recipe_complete_row 5 Rename attachment {file: attachment} of {note: note} to {name: text}  built-in  attachment.rename
 recipe_complete_row 6 Rename {id: note} to {title: text}  built-in  note.retitle
-recipe_complete_footer 6 of 10 shown; this notebook's verbs first, then built-ins  .  Up and Down scroll
+recipe_complete_footer 6 of 11 shown; this notebook's verbs first, then built-ins  .  Up and Down scroll
