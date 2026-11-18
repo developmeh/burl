@@ -1,0 +1,10 @@
+@startuml
+mainframe first
+mainframe The last one wins
+state C {
+  state X
+  X --> Y
+}
+[*] --> C
+C --> [*]
+@enduml

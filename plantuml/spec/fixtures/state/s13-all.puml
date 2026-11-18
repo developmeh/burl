@@ -1,0 +1,12 @@
+@startuml
+mainframe Everything
+frame Box {
+  state P
+  state Q
+  P --> Q
+}
+json J {
+  "x": ["1", "2", "3"]
+}
+Q --> [*]
+@enduml

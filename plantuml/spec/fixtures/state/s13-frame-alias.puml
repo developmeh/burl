@@ -1,0 +1,8 @@
+@startuml
+frame F as "Fr" {
+state Inside
+note right of Inside : n
+}
+[*] --> Inside
+Inside --> Out : leave
+@enduml

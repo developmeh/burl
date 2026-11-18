@@ -23,7 +23,9 @@ module StateSpec
     s9-pins-push s9-exit-long s9-expansion s9-inverted s9-nested s9-sideways s9-only-port s9-outputs s9-in-cluster
     s9-pins-ends s9-quotes
     s10-gradient-run s10-gradient-cluster s10-styles s10-cluster-desc s10-diagonals s10-keys-redeclare s10-seed-spaces
-    s10-legacy s10-nested s10-text-desc s10-seed-preproc s10-seed-bom)
+    s10-legacy s10-nested s10-text-desc s10-seed-preproc s10-seed-bom
+    s13-mainframe s13-mainframe-wide s13-mainframe-content s13-mainframe-composite s13-frame s13-frame-beside s13-frame-alias
+    s13-json s13-json-nested s13-json-title s13-all s13-title-creole)
 
   def self.source(name : String) : String
     File.read(DIR / "#{name}.puml")
@@ -191,6 +193,32 @@ describe "what the state subset refuses by name (plan 1355 S1)" do
     "state C {\nstate e <<entryPoint>>\nstate a\ne --> a\n}\nnote left of e : n"          => "a note on an entry or exit point or pin",
     "state C {\nstate e <<entryPoint>>\nstate a\ne --> a\n}\ne : text"                    => "a description line on a pseudo-state in a state diagram",
     "[*] --> A\nA -> B : #{"very long label with many words in it to stretch the arrow"}" => "a transition's label large enough to widen dot's separation",
+    "frame F <<s>> {\nstate a\n}"                                                         => "a frame written frame F <<s>> { in a state diagram",
+    "frame F begin\nstate a\nend frame"                                                   => "a frame written frame F begin in a state diagram",
+    "frame F {\n}\n[*] --> A"                                                             => "an empty frame",
+    "frame F {\nstate a\n}\nF --> a"                                                      => "a transition or a note on a frame",
+    "frame F {\nstate a\n}\nnote right of F : n"                                          => "a transition or a note on a frame",
+    "frame F {\nstate S {\nstate x\n}\n}"                                                 => "a composite state or a frame inside a frame",
+    "state S {\nframe F {\nstate a\n}\n}"                                                 => "a frame inside a composite state or a frame",
+    "frame F {\nstate a\n}\nF : text"                                                     => "a description on a frame",
+    "frame F {\nstate a"                                                                  => "a frame F that is never closed in a state diagram",
+    "frame A.B {\nstate a\n}"                                                             => "a frame name with a dot in a state diagram",
+    "state F\nframe F {\nstate a\n}"                                                      => "a frame named as a state is in a state diagram",
+    "frame \"Label <i>x</i>\" as F {\nstate a\n}"                                         => "italic in a frame's title",
+    "frame \"//x//\" as F {\nstate a\n}"                                                  => "italic in a frame's title",
+    "frame \"<i></i>Label\" as F {\nstate a\n}"                                           => "an empty <i></i>, which 1.2026.10 reads as open to the line's end",
+    "mainframe <b></b>Label\n[*] --> A"                                                   => "an empty <b></b>, which 1.2026.10 reads as open to the line's end",
+    "[*] --> A\njson J {\n\"a\":\"<i></i>v\"\n}"                                          => "an empty <i></i>, which 1.2026.10 reads as open to the line's end",
+    "json J {\n\"a\":\"b\"\n}\n[*] --> J"                                                 => "a transition or a note on a json entity",
+    "[*] --> A\njson J {\n\"a\": [\n}"                                                    => "json data that does not parse in a state diagram",
+    "[*] --> A\njson J {\n\"a\":\"b\""                                                    => "a json entity with no closing } in a state diagram",
+    "[*] --> A\njson \"J\" as K {\n\"a\":\"b\"\n}"                                        => "a json entity written json \"J\" as K { in a state diagram",
+    "[*] --> A\njson J {\n}"                                                              => "json data that is not an object with a member",
+    "[*] --> A\njson J {\n[\"a\"]\n}"                                                     => "json data that is not an object with a member",
+    "[*] --> A\njson J {\n\"a\":\"\"\n}"                                                  => "an empty key or value in json data",
+    "[*] --> A\njson J {\n\"a\":\"b\\nc\"\n}"                                             => "a line break in json data",
+    "state S {\njson J {\n\"a\":\"b\"\n}\n}"                                              => "a json entity inside a composite state or a frame in a state diagram",
+    "state J\njson J {\n\"a\":\"b\"\n}"                                                   => "a json entity named as a state is in a state diagram",
   }.each do |body, construct|
     it "refuses #{body.lines.last.inspect} as #{construct}" do
       StateSpec.refusal(body).should eq(construct)
