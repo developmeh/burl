@@ -230,4 +230,33 @@ describe "Burl::Recipe::Run (slice 3 break pass)" do
       run.preview[1].reason.should eq("known once line 2 has run")
     end
   end
+
+  # Plan 430 backlog (r): one run fills one day. Predicted: the clock
+  # answers 2026-11-18 once and 2026-11-19 after (midnight passes between
+  # the two steps), but the runner hands every verb the run's own day as
+  # `_run_today`, so both template copies say the 18th. Red before the
+  # runner passed it: the second copy read the 19th off the clock.
+  it "fills one day across a run that spans midnight, the run's own" do
+    calls = 0
+    was = Burl::Verbs::NoteFromTemplate.clock
+    Burl::Verbs::NoteFromTemplate.clock = -> {
+      day = calls == 0 ? "2026-11-18" : "2026-11-19"
+      calls += 1
+      Time.parse(day, "%Y-%m-%d", Time::Location.local)
+    }
+    begin
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        template = notes.create(nil, "T", body: "Day {today}, after {yesterday}")
+        run = run_of(notes, %(Recipe: r\n  Make note "A" under [[T]] from template [[T]]\n  Make note "B" under [[T]] from template [[T]]))
+        run.step!.should be_true
+        run.step!.should be_true
+        run.status.done?.should be_true
+        made = notes.children(template.id).map { |n| {n.title, n.body} }.sort
+        made.should eq([{"A", "Day 2026-11-18, after 2026-11-17"}, {"B", "Day 2026-11-18, after 2026-11-17"}])
+      end
+    ensure
+      Burl::Verbs::NoteFromTemplate.clock = was
+    end
+  end
 end

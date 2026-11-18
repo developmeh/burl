@@ -291,8 +291,17 @@ module Burl
 
       # The verb's arguments for `step` with this run's bindings, or nil
       # after failing the step when a value cannot be read.
+      #
+      # Every call also carries `_run_today`, this run's own day, so one run
+      # fills one day (plan 430 backlog (r)). A verb that dates what it
+      # writes (note.from_template's `{today}`) would otherwise read the
+      # clock at each step, and a step-through paused across midnight -- or
+      # slice 6's late run of a missed occurrence -- would write two days.
+      # It is a hidden context argument agreed with burl-tables: no slot can
+      # spell it (`Verbs.slots` refuses a name starting with `_`), and a
+      # verb that does not read it ignores it.
       private def arguments(step : Step) : JSON::Any?
-        hash = {} of String => JSON::Any
+        hash = {"_run_today" => JSON::Any.new(@today.to_s("%Y-%m-%d"))}
         step.slots.each do |slot, token|
           hash[slot.name] = value(slot, token)
         end
