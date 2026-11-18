@@ -28,6 +28,56 @@
 {
   perSystem = { config, pkgs, lib, ... }:
     let
+      # `~/.claude/burl-heavyslot.sh` in a sandbox: a pool of `slots`, as
+      # it is on the laptop (plan 281, BOXCORES). judge.sh and its kin send
+      # every JVM through it and start them all at once, counting on the
+      # pool to queue them; the sandboxes used to stub it to `exec "$@"`,
+      # so on the build box a judge started one JVM per 150 sources
+      # together -- about 37 for a pop chunk, each sizing its threads and
+      # heap to the box's 32 CPUs -- and three judges took the box to load
+      # 3890. Each slot is a lock file under $HOME/.claude/heavyslots, the
+      # HOME the call sees: judge.sh calls it as `HOME=$o/home ...` for
+      # every JVM of one run, so a run has one pool. A command runs holding
+      # one, by exec, so the slot frees when it exits however it exits.
+      # With none free it waits and tries again.
+      #
+      # A call from inside a held slot is refused. Its process inherits the
+      # outer's lock, and with every slot held -- its own outer's included
+      # -- it would wait forever. That was measured by burl-support's break
+      # pass on bd7feb5b; no caller nests today. Running it in the outer's
+      # slot instead would let a pooled script's JVMs run unbounded. A slot
+      # that cannot be opened fails the call, where it used to retry
+      # forever.
+      #
+      # The pool is per BUILD, not per box: each sandbox has its own HOME,
+      # so three judges at once run up to three pools' worth of JVMs.
+      # 4 is the laptop's pool and was measured on the 8xlarge box
+      # (2026-11-18, a 5506-source pop chunk): wall time was flat across
+      # K = 4, 8 and 16 and unbounded (893-952 s), and the verdicts were
+      # byte-identical at every K. At K = 4 one judge held 4 JVMs and three
+      # at once held 12, the box peaking at load 31.7 where three unbounded
+      # judges had reached 613 with 173 JVMs.
+      heavySlotsDefault = 4;
+      heavyslotPool = slots: pkgs.writeShellScript "burl-heavyslot-pool-${toString slots}" ''
+        if [ -n "''${BURL_HEAVYSLOT_HELD:-}" ]; then
+          echo "burl-heavyslot: refusing a pool call from inside a held slot ($*): it would wait on its own outer's slot" >&2; exit 125
+        fi
+        dir="$HOME/.claude/heavyslots"
+        mkdir -p "$dir" || exit 1
+        while :; do
+          for i in $(${pkgs.coreutils}/bin/seq 1 ${toString slots}); do
+            exec 9>"$dir/slot.$i" || { echo "burl-heavyslot: cannot open $dir/slot.$i" >&2; exit 1; }
+            if ${pkgs.util-linux}/bin/flock -n 9; then export BURL_HEAVYSLOT_HELD=1; exec "$@"; fi # rule:heavypool
+            exec 9>&-
+          done
+          ${pkgs.coreutils}/bin/sleep 0.2
+        done
+      '';
+      # The pool, installed where the scripts look for it.
+      installHeavyslot = slots: ''
+        mkdir -p $HOME/.claude
+        ln -s ${heavyslotPool slots} $HOME/.claude/burl-heavyslot.sh
+      '';
       # **This shard's version comes from its own `shard.yml`, and it is
       # one of the two derivations here that does not take
       # `burlVersion`.**
@@ -528,8 +578,8 @@
       # judge.sh runs unchanged, with every input it reads from the
       # environment pinned here, so a box verdict and a local one come from
       # the same script. Its JVMs go through `~/.claude/burl-heavyslot.sh`,
-      # the laptop's shared pool; the sandbox has no pool to share, so
-      # `$HOME/.claude/burl-heavyslot.sh` here only runs its command.
+      # the laptop's shared pool; here it is `installHeavyslot`'s pool of
+      # `heavySlots` (above), this build's own.
       #
       # `src` is a directory of sources; `list`, when given, names a subset
       # of it, one path per line relative to `src`. Without it every
@@ -541,15 +591,13 @@
       # `oracle` names the picture jar the pages are judged against: by
       # default the target `picture-oracle.pin` names, or any version in
       # `pictureJars` (`just box-judge --oracle 1.2026.8 ...`).
-      legacyPackages.plantumlJudge = { src, list ? null, old, new, oracle ? pictureVersion }:
+      legacyPackages.plantumlJudge = { src, list ? null, old, new, oracle ? pictureVersion, heavySlots ? heavySlotsDefault }:
         pkgs.stdenv.mkDerivation {
           name = "plantuml-judge";
           src = svgJudgeSrc;
           buildPhase = ''
             export HOME=$TMPDIR XDG_CACHE_HOME=$TMPDIR/cache
-            mkdir -p $HOME/.claude
-            printf '#!${pkgs.bash}/bin/bash\nexec "$@"\n' > $HOME/.claude/burl-heavyslot.sh
-            chmod +x $HOME/.claude/burl-heavyslot.sh
+            ${installHeavyslot heavySlots}
             judge=$PWD/tools/svg-judge/judge.sh
             ${if list == null then ''
               (cd ${src} && find . -name '*.puml' -type f | sed 's|^\./||' | LC_ALL=C sort) > $TMPDIR/list
@@ -696,6 +744,56 @@
       # the script before plan 1354's backlog fix, and its refusal case had
       # read ERR since f4516b6c (2026-11-07). The heavy pool is absent in
       # the sandbox, as in `plantumlJudge`.
+      # The sandbox pool (`heavyslotPool`): 12 commands started at once
+      # through a pool of 3, each holding its slot 1 s and marking itself
+      # running in a shared directory. The most ever running together
+      # must be 3 -- never more (the bound), and not fewer (a pool that
+      # ran one at a time would also never exceed 3). Then a command that
+      # exits non-zero passes its status through, and frees its slot.
+      legacyPackages.plantumlChecks.plantuml-heavyslot-pool =
+        pkgs.runCommand "plantuml-heavyslot-pool" { } ''
+          export HOME=$TMPDIR
+          ${installHeavyslot 3}
+          mkdir run
+          task() {
+            touch run/$1
+            echo "$(ls run | wc -l)" >> peaks
+            sleep 1
+            rm run/$1
+          }
+          export -f task
+          for i in $(seq 1 12); do
+            $HOME/.claude/burl-heavyslot.sh bash -c "task $i" &
+          done
+          wait
+          max=$(sort -n peaks | tail -1); n=$(wc -l < peaks)
+          echo "plantuml-heavyslot-pool: 12 commands through 3 slots ran at most $max at once ($n started)"
+          [ "$n" = 12 ] || { echo "only $n of 12 ran"; exit 1; }
+          [ "$max" = 3 ] || { echo "the most running at once was $max, not 3"; exit 1; }
+          rc=0; $HOME/.claude/burl-heavyslot.sh bash -c 'exit 7' || rc=$?
+          [ "$rc" = 7 ] || { echo "a failing command's status came back as $rc, not 7"; exit 1; }
+          for i in 1 2 3; do $HOME/.claude/burl-heavyslot.sh true; done
+          echo "plantuml-heavyslot-pool: exit status passed through, and the slots freed"
+          # A call from inside a held slot is refused at once, not left waiting
+          # on its own outer's slot (burl-support's break pass on bd7feb5b):
+          # three outers hold all 3 slots, each calling the pool again
+          # before its last command, which used to hang.
+          for i in 1 2 3; do
+            ( rc=0; timeout 20 $HOME/.claude/burl-heavyslot.sh bash -c "sleep 1; $HOME/.claude/burl-heavyslot.sh true 2> nested.$i.err; echo \$? > nested.$i; true" || rc=$?; echo $rc > outer.$i ) &
+          done
+          wait
+          for i in 1 2 3; do
+            [ "$(cat outer.$i)" = 0 ] || { echo "outer $i exited $(cat outer.$i) (124 is the old hang)"; exit 1; }
+            [ "$(cat nested.$i)" = 125 ] && grep -q "inside a held slot" nested.$i.err || { echo "nested call $i: exit $(cat nested.$i), $(cat nested.$i.err)"; exit 1; }
+          done
+          # A slot that cannot be opened fails the call, where it retried forever.
+          mkdir -p ro/.claude/heavyslots; chmod 500 ro/.claude/heavyslots
+          rc=0; HOME=$PWD/ro timeout 20 $HOME/.claude/burl-heavyslot.sh true 2> ro.err || rc=$?
+          [ "$rc" = 1 ] && grep -q "cannot open" ro.err || { echo "an unopenable slot gave exit $rc (124 is the old spin): $(cat ro.err)"; exit 1; }
+          echo "plantuml-heavyslot-pool: a nested call is refused (125) with every slot held, and an unopenable slot fails (1)"
+          touch $out
+        '';
+
       legacyPackages.plantumlChecks.plantuml-judge-controls =
         let
           src = lib.fileset.toSource {
@@ -711,9 +809,7 @@
         in
         pkgs.runCommand "plantuml-judge-controls" { } ''
           export HOME=$TMPDIR
-          mkdir -p $HOME/.claude
-          printf '#!${pkgs.bash}/bin/bash\nexec "$@"\n' > $HOME/.claude/burl-heavyslot.sh
-          chmod +x $HOME/.claude/burl-heavyslot.sh
+          ${installHeavyslot heavySlotsDefault}
           PYTHON=${pkgs.python3}/bin/python3 ${pkgs.bash}/bin/bash ${src}/tools/svg-judge/controls/judge_controls.sh ${svgcmp}/bin/svgcmp
           touch $out
         '';
@@ -743,9 +839,7 @@
         in
         pkgs.runCommand "plantuml-judge-selftest" { } ''
           export HOME=$TMPDIR
-          mkdir -p $HOME/.claude
-          printf '#!${pkgs.bash}/bin/bash\nexec "$@"\n' > $HOME/.claude/burl-heavyslot.sh
-          chmod +x $HOME/.claude/burl-heavyslot.sh
+          ${installHeavyslot heavySlotsDefault}
           PYTHON=${pkgs.python3}/bin/python3 SVGCMP=${svgcmp}/bin/svgcmp ${pkgs.bash}/bin/bash ${src}/tools/svg-judge/judge-selftest.sh
           touch $out
         '';
