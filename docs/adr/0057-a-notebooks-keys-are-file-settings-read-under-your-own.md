@@ -301,6 +301,155 @@ never asks again.
 - **Neutral.** A notebook can never remove a key you set. That is
   Paul's order, not a limit.
 
+## Amendment — 2026-11-18
+
+Since this record was accepted, a drain has started carrying settings.
+This amendment corrects three things in the record above and changes
+two of its rules. Where the two disagree, this amendment governs: the
+second and third steps of §3's fix, and the spelling of a chord in §1.
+Everything else stands as written.
+
+Three names used below:
+
+- **The key bindings plan** is the work this record serves: a view of
+  every key, keys a person can change, and keys a notebook carries.
+- **The theme layer** is the part of that plan that writes a notebook's
+  key rows and reads them under your own, in the order §2 gives.
+- **The bindings view** is that plan's list of every key, where a person
+  sees each key and what it does, and changes one.
+
+### A drain now carries settings
+
+§3 says a drain carries no setting, and the Consequences say the theme
+layer waits for that. A drain now merges every `file_settings` row key
+by key against the common base, as ADR-0040 §6 describes: where both
+copies changed one row, the later `updated_at` wins, then the greater
+`device`. Key rows are `file_settings` rows, so a notebook's keys now
+reach another copy by drain as well as by copy, fork and revert.
+
+Three cases matter for key rows:
+
+1. A row that one copy deleted, and the other left as it was in the
+   base, ends deleted.
+2. A row that one copy deleted, and the other changed, keeps the change.
+3. An empty value and a missing row are different values. An empty
+   value unbinds the chord; a missing row leaves the build's own key in
+   place (defined below). So "unbind this chord" and "put the default
+   back" merge as two different changes.
+
+### Fixing a stranded action needs the build's own keys
+
+§3's example: the base binds action X to chord c2. Copy A moves X to c4.
+Copy B gives c4 to action Z. After the per-key merge, c2 is empty and c4
+names Z, so X has no notebook key. §3 calls X *stranded* and fixes it in
+three steps, each of which deletes rows.
+
+Each action also has a key it gets with no notebook row at all. This
+record calls that its *own key*; §3 calls it the action's default
+chord, and the two names mean the same thing. Say X's own key is c1.
+§3's second step deletes the notebook's row on c1 so that X gets c1
+back.
+
+Which chord is X's own key depends on the build that runs the drain.
+None of the three versions of the rows records it. So fixing a stranded
+action reads four things:
+
+- the base;
+- the rows of the copy the drain writes into;
+- the rows of the copy being drained in;
+- the build's own key table.
+
+It still reads no clock.
+
+**A row a person changed is kept.** Suppose that, while copy A strands
+X, the person on copy B gives c1 to action Y on purpose. As §3 wrote
+it, the fix would delete B's row on c1, and the person's choice would
+vanish with no word. Now the fix never deletes a row on a stranded
+action's own key that either copy changed since the base. That covers
+a row added since the base, and a row whose value changed. The
+exception applies whichever of §3's second and third steps would delete
+the row. X then ends with no key at all, and the bindings view lists it
+as unbound, where a person can bind it. Paul ruled the same way for a
+file attached under two names in two copies: the drain asks which name
+it keeps, rather than dropping one silently.
+
+Three consequences follow.
+
+**Every program that drains reads the same key table.** Three programs
+run a drain:
+
+- burl-ui;
+- the `burl` command line;
+- the serve host, which receives a notebook sent from another machine.
+
+The key table lives in burl-ui's code today, and the command line and
+the serve host do not load that code. If only burl-ui fixed stranded
+actions, a drain from the command line would leave them stranded. The
+same three versions would then make two different notebooks, depending
+on which program drained them. So the key table moves to backend code
+that all three programs load. That move is its own step of the key
+bindings plan (slice 2m), before the theme layer. The theme layer then
+adds the table as an argument to `FileSettings.after_merge`, the step
+the drain runs after its per-key merge. That step is the one place the
+fix runs. The drain's preview, which shows what a drain would change
+before it runs, goes through the same step, so the preview and the
+drain fix stranded actions the same way.
+
+**Copies fix strands alike only when their builds have the same own
+keys.** Suppose a later release changes X's own key from c1 to c5. A
+copy on that release deletes the notebook's row on c5, where an older
+copy deletes the row on c1. A person with the notebook on both machines
+then finds a chord doing one thing on one machine and another on the
+other, as a chord already can between two releases with different own
+keys. Each fix only deletes rows, and a deletion reaches the other copy
+by the first of the three cases above. Once the copies have drained both
+ways, each holds both deletions, and their rows agree again. The keys
+still differ where the two releases' own keys differ.
+
+**Nothing warns the person when the keys differ.** This record adds no
+warning; the bindings view on each machine lists the rows that machine
+holds.
+
+### A chord is spelled with accel, never ctrl
+
+§1 writes chords with `ctrl`. The key table writes `accel`, which is
+Ctrl on Linux and Cmd on macOS, because a person on a Mac presses Cmd
+where a person on Linux presses Ctrl. A row written `ctrl+l` would name
+a different chord on each machine. So a chord is written in one form:
+the modifiers `accel`, `alt` and `shift`, in that order and each at most
+once, then the key, all lower case, joined by `+`.
+
+- A key that types a character is written as that character: `l`, `7`,
+  `]`, `,`, `=`, `-`.
+- Any other key is written as its name, in lower case: `enter`, `tab`,
+  `escape`, `up`, `home`, `f2`, `kpenter`.
+- Shift is always written as a modifier, never as the character it would
+  type: `shift+]`, not `}`.
+
+§1's example rows therefore read `key:tree:accel+l` with the value
+`next-action`, and `key:tree:accel+]` with no value. §1's rule for a
+mode where typing enters text reads the same way: a chord there must
+hold `accel` or `alt`, or be a function key. On a Mac, Control counts as
+`accel` as well as Cmd, so Control+L and Cmd+L are one chord and cannot
+be bound apart.
+
+A chord in any other form is not converted to this one. `ctrl+l`,
+`shift+accel+l` and `Accel+L` are not chords: converting `ctrl` to
+`accel` would let `ctrl+l` and `accel+l` be two rows for one chord,
+which the per-key merge would keep as two keys. What happens to such a
+row depends on how it arrives:
+
+- burl's own writer refuses to store it, as `FileSettings` refuses any
+  row outside its portable keys (§1);
+- a row that is already in a file, or arrives by drain, is kept, carried
+  by every drain, and ignored, as §1 treats any malformed row.
+
+No build has written a key row, because `FileSettings` refuses every
+`key:` row until the theme layer admits them. So no notebook holds a
+key row in another form. The chord-text parser, `Keys::ChordText`,
+writes and reads this form, and its spec holds the rows it does not
+read.
+
 ## References
 
 - **The key bindings plan.** Note 1501 in the project's own notebook.
@@ -344,3 +493,36 @@ never asks again.
   rows are a fixed list, `app_settings.cr:1673-1680`.
 - **The Product guidance's desync rule.** Note 174, "Everyone else is
   offline".
+- **The drain-settings merge.** `2b3b57c9`, key bindings plan slice 3b,
+  ADR-0040 §6; `FileSettings.merge` and `FileSettings.merge_key`,
+  `backend/src/burl/file_settings.cr`, read at `6164318a`.
+- **The merge's after-merge step.** `FileSettings.after_merge`,
+  `backend/src/burl/file_settings.cr:287`; its one call,
+  `backend/src/burl/import.cr:3853`, `Pass#merge_settings`; read at
+  `6164318a`.
+- **Three callers run a drain.** `Database#import_from!`,
+  `backend/src/burl/database.cr`; called at `backend/src/burl/cli.cr:645`
+  (the command line), `backend/src/burl/serve/host.cr:776` (the serve
+  host) and `ui/src/burl_ui/app_merge_preview.cr:135` (burl-ui); read at
+  `6164318a`.
+- **The key table.** `Keys::Keymap.default`,
+  `ui/src/burl_ui/keymap.cr` and `ui/src/burl_ui/keymap_dialogs.cr` at
+  `6164318a`; the key bindings plan's slice 2m moves it.
+- **The chord-text parser.** `Keys::ChordText`,
+  `ui/src/burl_ui/keymap_text.cr`; `ui/spec/keymap_text_spec.cr`.
+- **The rulings on the key bindings plan.** Note 1501, 2026-11-18,
+  burl-coordinator: the key table moves; the build dependence is
+  stated; the chord form spells `accel`; the second step keeps a row a
+  person changed; no warning is added.
+- **Paul's ruling on a file under two names.** Note 430, the recipes
+  plan, question N1, stable id `01a1ef2943d779288bda76e613acc125`; Paul
+  chose option (iii): "Treat it as a rename, settled once: the drain asks
+  which name the file keeps, then renames it everywhere, so both copies
+  agree ... and the name is no longer dropped silently"; read with
+  `burl_question_answers`, 2026-11-18.
+- **The pending fix's specs.** `backend/spec/file_settings_spec.cr`,
+  "fixing a stranded action (ADR-0057 §3, amended)": four pending
+  examples, the theme layer's acceptance criteria.
+- **The drain's preview.** `Import.report` → `Import.report_on` →
+  `plan` → `Pass#apply!`, `backend/src/burl/import.cr:1003` and `:1118`;
+  read at `6164318a`.
