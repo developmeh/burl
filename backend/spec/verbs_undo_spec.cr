@@ -140,6 +140,32 @@ describe "a verb's undo (plan 430, slice 3)" do
     end
   end
 
+  # burl-support's break pass on S1-2 (item 3): a sharer archived after
+  # the rename. Archiving does not change who shares the file, so P1's
+  # check passes; it moves the note and flags it, so the note's hash moves
+  # and `Verbs.check!` refuses first, by name. The archived-sharer sentence
+  # (`Attachments#check_rename!`) is never reached on this path. Pinned so
+  # that a change to either check says which one now answers.
+  it "refuses a shared rename's undo by name when a sharer was archived since, before the archived-sharer check" do
+    # Predicted: "note N ("Talk notes") changed since the run wrote it",
+    # not "Move it out of the Archive"; nothing changes.
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Trip")
+      other = notes.create(nil, "Talk notes")
+      notes.attachments.add_chunked(note.id, "talk.pdf", "pdf".to_slice)
+      notes.attachments.add_chunked(other.id, "talk.pdf", "pdf".to_slice)
+      verb = Burl::Verbs.find("attachment.rename").not_nil!
+      done = verb.run(notes, vu_args(%({"file":"talk.pdf","note":#{note.id},"name":"keynote.pdf"})))
+      Burl::Archive.archive!(notes, other.id)
+      after = vu_state(db, notes)
+      error = expect_raises(Burl::Verbs::Refused) { verb.undo(notes, JSON.parse(done.undo.to_json)) }
+      error.message.should eq("note #{other.id} (\"Talk notes\") changed since the run wrote it, so undoing it " \
+                              "would overwrite that change; nothing was undone")
+      vu_state(db, notes).should eq(after)
+    end
+  end
+
   it "takes back attachment.move on each tier" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
