@@ -62,10 +62,17 @@ module PlantUML::State
     # height less 5, truncated, as a cluster's (w40's capture: `frame`,
     # 41 by 14).
     #
-    # An italic run is refused by name, unmeasured: the jar draws it as we
-    # do but sizes the tab wider than the run, by 0.644 for an `x` and
-    # 3.53 for `wwww` (burl-support's break pass on 27e5225c, f4 and
-    # h1-h3). A mainframe's italic title, and a frame's bold one, draw EQ.
+    # An italic run is refused by name. A frame's title is bold, so an
+    # italic run in it is bold italic, and the measure here has no bold
+    # italic face. It widens the italic face as it widens bold upright,
+    # where 1.2026.10 draws a real bold italic face, wider by an amount
+    # that varies by glyph. The jar's tab is the sum of its drawn runs; ours
+    # was short because our runs are: textLength 7.1995 against 7.843 for
+    # `x`, 42.238 against 45.766 for `wwww`, 65.026 against 68.008 for
+    # `Italic Title` (S13b probes i1-i6, measured 2026-11-17). Lifting
+    # it needs bold italic metrics, which would also lift the reader's own
+    # "creole bold italic" refusal. A mainframe's italic title is plain
+    # italic and draws EQ.
     def self.frame_header(e : Entity, m : Render::TextMeasure) : Header
       pieces = title_pieces(e.label, e.line_number, bold: true)
       raise Render::Refused.new("italic in a frame's title", e.line_number) if pieces.any?(&.italic)
@@ -113,20 +120,17 @@ module PlantUML::State
     end
 
     # What a frame holds that is unmeasured, refused by name: nothing, a
-    # composite state or another frame, a concurrent region or a port; a
-    # frame inside a composite state; a transition, a note or a
-    # description on the frame itself.
+    # concurrent region or a port; a transition, a note or a description
+    # on the frame itself. A frame may hold a composite state or another
+    # frame, and may sit in either (plan 1355 S13b; probes n1-n6, measured
+    # on 1.2026.10).
     private def self.check_frames(g : Graph) : Nil
       g.frames.each do |f|
         e = g.entities.find! { |x| x.alias == f }
         line = e.line_number
-        raise Render::Refused.new("a frame inside a composite state or a frame", line) if e.parent
         children = g.entities.select(&.parent.==(f))
         raise Render::Refused.new("an empty frame", line) if children.empty?
         raise Render::Refused.new("a concurrent region in a frame", line) if g.regions.has_key?(f)
-        if children.any? { |c| g.composites.includes?(c.alias) }
-          raise Render::Refused.new("a composite state or a frame inside a frame", line)
-        end
         raise Render::Refused.new("an entry or exit point or a pin in a frame", line) if children.any?(&.kind.port?)
         raise Render::Refused.new("a description on a frame", line) if g.fields[f]?
         if g.links.any? { |l| l.from == f || l.to == f }

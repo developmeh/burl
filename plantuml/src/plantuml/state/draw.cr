@@ -200,7 +200,6 @@ module PlantUML::State
       tree = Tree.new(g)
       check_regions(g, tree)
       check_frames(g)
-      check_json(g)
       paints = Styled.new(g)
       tree.runs.each do |c|
         raise Render::Refused.new("a description on a composite state laid out in its own run") if g.fields[c]?
