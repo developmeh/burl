@@ -634,6 +634,19 @@ describe Burl::CLI do
   # #583, the coordinator's ruling (2026-09-26): the HTML export as a
   # verb, and relative or absolute links between its pages.
   describe "export-html" do
+    # "Publish HTML..." (Paul, REVIEW 1519). publish-html is the name;
+    # export-html, used by every example below, stays as its alias.
+    it "is publish-html too, writing the same site" do
+      with_read_db do |path|
+        with_scratch_path(".site") do |dir|
+          run = cli("publish-html", path, dir)
+          run.status.should eq(Burl::CLI::OK)
+          run.stderr.should be_empty
+          File.read(File.join(dir, "index.html")).should contain("href=\"notes/")
+        end
+      end
+    end
+
     it "writes the site into a new directory, relative links by default" do
       with_read_db do |path|
         with_scratch_path(".site") do |dir|

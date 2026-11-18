@@ -1200,8 +1200,8 @@ describe Burl::Database do
             db.export_markdown(dir)
             File.read(File.join(dir, "Host.md")).should eq(
               "The count moved,[^cite-1] and [^cite-2] too.\n\n" \
-              "[^cite-1]: A **bold** claim -- Source one\n" \
-              "[^cite-2]: The other line -- Source two")
+              "[^cite-1]: A **bold** claim -- [Source one](<Source one.md>)\n" \
+              "[^cite-2]: The other line -- [Source two](<Source two.md>)")
           end
         end
       end
@@ -1216,7 +1216,7 @@ describe Burl::Database do
           with_scratch_path("") do |dir|
             db.export_markdown(dir)
             File.read(File.join(dir, "Host.md")).should eq(
-              "First,[^cite-1] then[^cite-1] again.\n\n[^cite-1]: the claim -- Source")
+              "First,[^cite-1] then[^cite-1] again.\n\n[^cite-1]: the claim -- [Source](<Source.md>)")
           end
         end
       end
@@ -1233,7 +1233,7 @@ describe Burl::Database do
           with_scratch_path("") do |dir|
             db.export_markdown(dir)
             File.read(File.join(dir, "Host.md")).should eq(
-              "Mine.[^1] See,[^cite-1] here.\n\n[^1]: my own footnote\n\n[^cite-1]: the claim -- Source")
+              "Mine.[^1] See,[^cite-1] here.\n\n[^1]: my own footnote\n\n[^cite-1]: the claim -- [Source](<Source.md>)")
           end
         end
       end
@@ -1251,7 +1251,7 @@ describe Burl::Database do
           with_scratch_path("") do |dir|
             db.export_markdown(dir)
             File.read(File.join(dir, "Host.md")).should eq(
-              "Quoted `x ![[Source::#{b}|c]] y` first, then,[^cite-1] here.\n\n[^cite-1]: the claim -- Source")
+              "Quoted `x ![[Source::#{b}|c]] y` first, then,[^cite-1] here.\n\n[^cite-1]: the claim -- [Source](<Source.md>)")
           end
         end
       end
@@ -1266,11 +1266,13 @@ describe Burl::Database do
           with_scratch_path("") do |dir|
             db.export_markdown(dir)
             File.read(File.join(dir, "Host.md")).should eq(
-              "Cited,[^cite-1] and quoted `![[Source::#{a}|x]]` here.\n\n[^cite-1]: the claim -- Source")
+              "Cited,[^cite-1] and quoted `![[Source::#{a}|x]]` here.\n\n[^cite-1]: the claim -- [Source](<Source.md>)")
           end
         end
       end
 
+      # The source stays plain text here: with the line gone there is no
+      # cited line to link from, only the embed's own words for it.
       it "writes a missing line's definition as its label, saying so" do
         with_test_db do |db|
           notes = Burl::Notes.new(db.db)
@@ -1285,7 +1287,7 @@ describe Burl::Database do
         end
       end
 
-      it "leaves an escaped reference and an embed alone on its line as written (the control)" do
+      it "leaves an escaped reference as written and writes an embed alone on its line as its line and source (Paul, 1521)" do
         with_test_db do |db|
           notes = Burl::Notes.new(db.db)
           one = notes.create(nil, "Source", body: "the claim")
@@ -1295,12 +1297,13 @@ describe Burl::Database do
 
           with_scratch_path("") do |dir|
             db.export_markdown(dir)
-            File.read(File.join(dir, "Host.md")).should eq(body)
+            File.read(File.join(dir, "Host.md")).should eq(
+              "Escaped \\![[Source::#{a}|e]] here.\nthe claim ([card](<Source.md>))")
           end
         end
       end
 
-      it "leaves a non-markdown note's reference as written" do
+      it "writes a non-markdown note's reference as its label alone (Paul, 1521)" do
         with_test_db do |db|
           notes = Burl::Notes.new(db.db)
           one = notes.create(nil, "Source", body: "the claim")
@@ -1309,7 +1312,7 @@ describe Burl::Database do
 
           with_scratch_path("") do |dir|
             db.export_markdown(dir)
-            File.read(File.join(dir, "Host.txt")).should eq("x ![[Source::#{a}|y]] z")
+            File.read(File.join(dir, "Host.txt")).should eq("x y z")
           end
         end
       end

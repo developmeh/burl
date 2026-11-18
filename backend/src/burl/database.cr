@@ -3092,9 +3092,11 @@ module Burl
         attachments[note.id] = held unless held.empty?
       end
       resolve = ->(ref : WikiLinks::Ref) { notes.resolve_ref(ref) }
-      cite = ->(body : String) { cited_as_footnotes(notes, body) }
+      line = ->(line_id : String) do
+        notes.blocks.find(line_id).try { |b| notes.find(b.note_id).try { |source| {b.text, source.id, source.title} } }
+      end
       write_export_tree(directory, "markdown") do |temp|
-        RawExport.write(selected, temp, attachments, resolve, cite) { |attachment| store.open_bytes(attachment) }
+        RawExport.write(selected, temp, attachments, resolve, line) { |attachment| store.open_bytes(attachment) }
       end
     end
 

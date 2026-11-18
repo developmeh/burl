@@ -1,6 +1,7 @@
 require "uri"
 require "./attachment"
 require "./attachment_destinations"
+require "./citations"
 require "./html_export"
 require "./markdown_code"
 require "./note"
@@ -27,15 +28,20 @@ module Burl
   #   other note's file, its id dropped, and a link to a note not exported
   #   is its label as plain text.
   #
-  # A note's text is otherwise exactly its own: no heading is added, and a
-  # todo.txt or code note is written byte for byte. What an embed becomes,
-  # whether a citation links its source, and what a `[[link]]` in a
-  # non-markdown note becomes are not ruled yet (1521, items 1-3), so
-  # embeds and citations go through `cite` unchanged from today and other
-  # formats' links stay as written.
+  # And Paul's answers on 1521:
+  #
+  # - a standalone embed of a line is the line's text in its place, then a
+  #   relative link to the note it is from: `text ([label](<Note.md>))`;
+  # - a citation is a footnote, as in the `.burl`'s own tail, whose source
+  #   title is a relative link to that note's file;
+  # - a `[[link]]` in a todo.txt, plain or code note is its label alone, so
+  #   the file stays valid in its own format with no burl syntax or ids.
+  #
+  # A note's text is otherwise exactly its own: no heading is added.
   #
   # Pure over values, as `HtmlExport` is: the caller passes the notes, each
-  # note's attachments, a link resolver and the attachments' bytes.
+  # note's attachments, a link resolver, a line lookup and the attachments'
+  # bytes.
   module RawExport
     # Where one note goes, relative to the export directory: its file, and
     # the attachments written beside it with their names there.
@@ -157,28 +163,95 @@ module Burl
     def self.write(notes : Array(Note), directory : String,
                    attachments : Hash(Int64, Array(Attachment)),
                    resolve : WikiLinks::Ref -> Int64?,
-                   cite : String -> String,
+                   line : String -> {String, Int64, String}?,
                    & : Attachment -> Bytes) : Nil
       places = places(notes, attachments)
+      sources = Sources.new(places, resolve, line)
       root = File.expand_path(directory)
       notes.each do |note|
         place = places[note.id]
         path = inside!(root, File.join(directory, place.file))
         Dir.mkdir_p(File.dirname(path))
-        File.write(path, body_for(note, place, places, attachments, resolve, cite))
+        File.write(path, body_for(note, place, attachments, sources))
         place.attachments.each do |(attachment, name)|
           File.write(inside!(root, File.join(File.dirname(path), name)), yield attachment)
         end
       end
     end
 
-    private def self.body_for(note : Note, place : Place, places : Hash(Int64, Place),
-                              attachments : Hash(Int64, Array(Attachment)),
-                              resolve : WikiLinks::Ref -> Int64?, cite : String -> String) : String
-      return note.body unless note.format == "markdown"
-      body = cite.call(note.body)
+    # What a note's text needs from the rest of the export: where every
+    # note went, which note a `[[link]]` names, and an embedded line's
+    # text, note id and that note's title.
+    record Sources, places : Hash(Int64, Place), resolve : WikiLinks::Ref -> Int64?,
+      line : String -> {String, Int64, String}?
+
+    private def self.body_for(note : Note, place : Place,
+                              attachments : Hash(Int64, Array(Attachment)), sources : Sources) : String
+      return labels(note.body, code: note.format == "code") unless note.format == "markdown"
+      body = cite(note.body, place, sources)
+      body = embed(body, place, sources)
       body = map_attachments(body, note, place, attachments)
-      link(body, place, places, resolve)
+      link(body, place, sources)
+    end
+
+    # A todo.txt, plain or code note's text with each reference, `[[...]]`
+    # or `![[...]]`, as its label alone (Paul, 1521).
+    #
+    # In a code note `[[...]]` is the language's own syntax as often as a
+    # link: TOML's `[[bin]]`, bash's `[[ -f x ]]`, Lua's `a[[0]]`. And burl
+    # binds a code note's brackets like any other's, so a Cargo.toml's
+    # `[[bin]]` is stored as `[[bin::<id>]]` once a note is titled "bin".
+    # So in code a reference loses only its id, brackets kept, and one with
+    # no id is left byte for byte (burl-coordinator's ruling (A'), on 1521,
+    # from Paul's aim that "the file stays valid in its own format").
+    private def self.labels(body : String, code : Bool = false) : String
+      refs = WikiLinks.extract(body)
+      refs = refs.select(&.bound?) if code
+      return body if refs.empty?
+      String.build do |io|
+        pos = 0
+        refs.each do |ref|
+          io << body[pos...ref.start] << (code ? without_id(body, ref) : ref.display)
+          pos = ref.end_index
+        end
+        io << body[pos..]
+      end
+    end
+
+    # Citations as footnotes, as the tail writes them, with the source's
+    # title a link to its file (Paul, 1521).
+    private def self.cite(body : String, place : Place, sources : Sources) : String
+      return body unless body.includes?("![[")
+      Citations.to_markdown_footnotes(body) do |line_id|
+        sources.line.call(line_id).try do |(text, note_id, title)|
+          Citations::Line.new(inert(text), note_link(title, note_id, place, sources))
+        end
+      end
+    end
+
+    # Each standalone embed of a line as `text ([label](<path>))`: the line,
+    # then where it is from (Paul, 1521). A line that is gone reads
+    # `label (line missing)`, as a citation's footnote does. An embed in
+    # code, an escaped one, and one naming no line stay as written.
+    private def self.embed(body : String, place : Place, sources : Sources) : String
+      return body unless body.includes?("![[")
+      refs = WikiLinks.extract(body)
+      code = MarkdownCode.ranges(body)
+      String.build do |io|
+        pos = 0
+        refs.each do |ref|
+          next unless ref.transclude && (line_id = ref.id)
+          next if MarkdownCode.inside?(code, ref.start) || escaped_embed?(body, ref)
+          io << body[pos...ref.start]
+          if found = sources.line.call(line_id)
+            io << inert(found[0]) << " (" << note_link(ref.display, found[1], place, sources) << ')'
+          else
+            io << escape_label(ref.display) << " (line missing)"
+          end
+          pos = ref.end_index
+        end
+        io << body[pos..]
+      end
     end
 
     # Each destination naming one of the note's attachments, pointed at its
@@ -196,28 +269,61 @@ module Burl
     # Each `[[link]]` outside code, as a relative markdown link to its
     # note's file, or its label when that note is not in the export. An
     # embed (`![[...]]`) is left as written until 1521 item 1 is ruled.
-    private def self.link(body : String, place : Place, places : Hash(Int64, Place),
-                          resolve : WikiLinks::Ref -> Int64?) : String
+    private def self.link(body : String, place : Place, sources : Sources) : String
       refs = WikiLinks.extract(body)
       return body if refs.empty?
       code = MarkdownCode.ranges(body)
-      from = Path.posix(place.file).parent
       String.build do |io|
         pos = 0
         refs.each do |ref|
           next if ref.transclude || MarkdownCode.inside?(code, ref.start) || escaped_embed?(body, ref)
           io << body[pos...ref.start]
-          label = ref.display.gsub('\\', "\\\\").gsub('[', "\\[").gsub(']', "\\]")
-          if (id = resolve.call(ref)) && (target = places[id]?)
-            relative = Path.posix(target.file).relative_to(from).to_s
-            io << '[' << label << "](<" << destination(relative) << ">)"
+          if id = sources.resolve.call(ref)
+            io << note_link(ref.display, id, place, sources)
           else
-            io << label
+            io << escape_label(ref.display)
           end
           pos = ref.end_index
         end
         io << body[pos..]
       end
+    end
+
+    # A bound reference as written, with its `::<id>` taken out.
+    private def self.without_id(body : String, ref : WikiLinks::Ref) : String
+      written = body[ref.start...ref.end_index]
+      id = ref.id
+      id ? written.sub("::#{id}", "") : written
+    end
+
+    # A line put in another note's place, embedded or cited, with each embed
+    # inside it as its label: depth one, as `HtmlExport` writes an embed's
+    # line. Its plain `[[links]]` stay, for `.link` to write as any others.
+    # Without this, `![[X::<id>]]` reached the file (burl-support's R2).
+    private def self.inert(text : String) : String
+      refs = WikiLinks.extract(text).select(&.transclude)
+      return text if refs.empty?
+      String.build do |io|
+        pos = 0
+        refs.each do |ref|
+          io << text[pos...ref.start] << escape_label(ref.display)
+          pos = ref.end_index
+        end
+        io << text[pos..]
+      end
+    end
+
+    # `[label](<path>)` from `place`'s file to note `id`'s, or the label
+    # alone when that note is not in the export.
+    private def self.note_link(label : String, id : Int64, place : Place, sources : Sources) : String
+      text = escape_label(label)
+      return text unless target = sources.places[id]?
+      relative = Path.posix(target.file).relative_to(Path.posix(place.file).parent).to_s
+      "[#{text}](<#{destination(relative)}>)"
+    end
+
+    private def self.escape_label(label : String) : String
+      label.gsub('\\', "\\\\").gsub('[', "\\[").gsub(']', "\\]")
     end
   end
 end
