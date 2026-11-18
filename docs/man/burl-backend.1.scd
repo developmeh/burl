@@ -18,7 +18,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *stats* _PATH_++
 *burl-backend* *tasks* _PATH_ [_FILTER_...]++
 *burl-backend* *export* _PATH_ _NOTE_ [--depth=_N_|--depth=all]++
-*burl-backend* *export-html* _PATH_ _DIRECTORY_ [--root=_NOTE_] [--depth=_N_|--depth=all] [--links=relative|absolute] [--base-url=_URL_]++
+*burl-backend* *publish-html* _PATH_ _DIRECTORY_ [--root=_NOTE_] [--depth=_N_|--depth=all] [--links=relative|absolute] [--base-url=_URL_]++
 *burl-backend* *snapshot* _PATH_ _DESTINATION_ [--without-attachments=true|false]++
 *burl-backend* *fork* _PATH_ _NOTE_ _DESTINATION_ [--children=true|false] [--depth=_N_|--depth=all] [--links-out=true|false] [--backlinks=true|false] [--guidance=true|false]++
 *burl-backend* *serve* _PATH_ [--bind=_ADDRESS_] [--port=_N_] [--receive=true|false]++
@@ -153,7 +153,7 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	levels deep (or all of them), one JSON object per note, to
 	stdout.
 
-*export-html* _PATH_ _DIRECTORY_ [*--root=*_NOTE_] [*--depth=*_N_|*--depth=all*] [*--links=*(*relative*|*absolute*)] [*--base-url=*_URL_]
+*publish-html* _PATH_ _DIRECTORY_ [*--root=*_NOTE_] [*--depth=*_N_|*--depth=all*] [*--links=*(*relative*|*absolute*)] [*--base-url=*_URL_]
 	Write the notes as a static HTML site -- *index.html* and one page
 	per note under *notes/* -- into _DIRECTORY_, which must not already
 	exist. Without *--root*, every note; with it, _NOTE_ and its
@@ -161,7 +161,8 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	link to its page, inside code too. Links between pages are relative
 	by default, so the site works from any directory; *--links=absolute*
 	writes every one under *--base-url*, or, without it, under
-	_DIRECTORY_'s own absolute path.
+	_DIRECTORY_'s own absolute path. *export-html* is the same command
+	under its old name.
 
 *snapshot* _PATH_ _DESTINATION_ [*--without-attachments=*(*true*|*false*)]
 	Write a whole *.burl* to _DESTINATION_, which must not already

@@ -6,12 +6,12 @@ How to get notes out of burl, hand a copy of a notebook to another machine, and 
 
 ## Export
 
-Menu F10 offers four exports (SQL, Markdown and HTML, plus a copy without attachments), each into a file or folder you choose. The window stays usable while it runs and the footer shows "exporting...".
+Menu F10 offers three exports (SQL, Markdown, and a copy without attachments) and **Publish HTML...**, each into a file or folder you choose. The window stays usable while it runs and the footer shows "exporting...".
 
 - **Export SQL...** writes the whole notebook as an SQL script.
-- **Export Markdown...** writes a folder of `.md` files mirroring the tree.
-- **Export HTML...** writes a static site (`index.html` plus a page per note). The chooser asks for relative or absolute links. Command line: `burl-backend export-html`.
+- **Export Markdown...** writes every note as its own file in its own format: `.md` for markdown, `.txt` for plain and todo.txt, a code note's own extension. The tree becomes folders: a note with children or attachments is a folder holding its own file, with its attachments beside it. A `[[link]]` becomes a relative markdown link.
 - **Without attachments...** writes a smaller `.burl` that keeps each attachment's name and size but not its contents. The original is untouched.
+- **Publish HTML...** writes a static site (`index.html` plus a page per note), drawn as burl draws your notes. The chooser asks for relative or absolute links. Command line: `burl-backend publish-html`.
 
 Attachments missing from such a copy show as "absent" in the ATTACHMENTS section. `burl-backend rehydrate` fetches them back from a host that has them; there is no menu entry for that.
 

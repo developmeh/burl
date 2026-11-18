@@ -172,8 +172,8 @@ module Burl
                                      [--done=true|false] [--due-before=YYYY-MM-DD]
                                      [--source=todotxt|markdown]
              burl-backend export PATH NOTE [--depth=N|--depth=all]
-             burl-backend export-html PATH DIRECTORY [--root=NOTE] [--depth=N|--depth=all]
-                                     [--links=relative|absolute] [--base-url=URL]
+             burl-backend publish-html PATH DIRECTORY [--root=NOTE] [--depth=N|--depth=all]
+                                      [--links=relative|absolute] [--base-url=URL]
              burl-backend snapshot PATH DESTINATION
                                      [--without-attachments=true|false]
              burl-backend fork PATH NOTE DESTINATION
@@ -202,12 +202,13 @@ module Burl
       stats, tasks, export, snapshot and absent write one JSON object per
       line to stdout.
 
-      export-html writes the notes as a static site -- an index.html and
-      one page per note -- into DIRECTORY, which must not exist: the whole
-      database, or --root and its descendants (--depth levels, default
-      all). Links between pages are relative (the default), or absolute
-      with --links=absolute: under --base-url, or without it under
-      DIRECTORY's own absolute path.
+      publish-html writes the notes as a static site -- an index.html and
+      one page per note, drawn as burl draws them -- into DIRECTORY, which
+      must not exist: the whole database, or --root and its descendants
+      (--depth levels, default all). Links between pages are relative (the
+      default), or absolute with --links=absolute: under --base-url, or
+      without it under DIRECTORY's own absolute path. export-html is its
+      old name and still works.
 
       snapshot writes a whole .burl to DESTINATION, which must not exist,
       and never modifies PATH. --without-attachments=true leaves every
@@ -340,9 +341,12 @@ module Burl
         tasks(rest, stdout, stderr)
       when "export"
         export(rest, stdout, stderr)
-      when "export-html" then export_html(rest, stdout, stderr)
-      when "snapshot"    then snapshot(rest, stdout, stderr)
-      when "fork"        then fork(rest, stdout, stderr)
+        # "Publish HTML..." in the File menu (Paul, REVIEW 1519: export is
+        # the raw files, publishing is a site that looks like burl).
+        # `export-html` was its name until then and stays, for scripts.
+      when "publish-html", "export-html" then export_html(rest, stdout, stderr)
+      when "snapshot"                    then snapshot(rest, stdout, stderr)
+      when "fork"                        then fork(rest, stdout, stderr)
         # The network verbs, for the same reason the read verbs take
         # `rest` whole: their arity is only knowable after the flags are
         # lifted out.

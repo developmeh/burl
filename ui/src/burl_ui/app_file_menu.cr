@@ -633,7 +633,6 @@ module Burl
             @settings.show_note_ids ? "Hide note ids" : "Show note ids", "note-ids-toggle"),
           RaylibWidgets::PopupMenu::Entry.new("Export SQL...", "export-sql"),
           RaylibWidgets::PopupMenu::Entry.new("Export Markdown...", "export-markdown"),
-          RaylibWidgets::PopupMenu::Entry.new("Export HTML...", "export-html"),
           # #336, ADR-0037. The wording is the whole of this row, so both
           # halves of it are argued rather than chosen.
           #
@@ -713,8 +712,11 @@ module Burl
           #     assumption costs attachments.
           #
           # The verb it drops is supplied by position: this row sits
-          # directly under "Export SQL...", "Export Markdown..." and
-          # "Export HTML...", and reads as the fourth of them.
+          # directly under "Export SQL..." and "Export Markdown...", and
+          # reads as the third of them. "Publish HTML..." goes below it,
+          # not above: with Publish directly above, this row would read
+          # "Publish without attachments" (burl-coordinator, 2026-11-18,
+          # following Paul's rename on REVIEW 1519).
           #
           # `...` because it opens the file browser, which is this
           # menu's own convention and is stated by five rows above.
@@ -744,16 +746,20 @@ module Burl
           # other three exports are not. That is a feature somebody
           # fails to discover, not data they lose.
           #
-          # Last of the four rather than first, because the ordering
+          # Last of the exports rather than first, because the ordering
           # inside the block is how much of a `.burl` comes out the
-          # other end -- SQL, then markdown, then HTML, then a file that
-          # is still a `.burl`. It also keeps "Quit" where every
+          # other end -- SQL, then markdown, then a file that is still a
+          # `.burl`. "Publish HTML..." follows the block: since Paul's
+          # rename it is publishing rather than export. It also keeps "Quit" where every
           # existing golden had it, one row from the bottom -- "Help"
           # (#352) becomes the new one-from-the-bottom row and "Quit"
           # stays last, so that invariant survives unchanged even though
           # every golden showing this menu open needed re-recording for
           # the row it added.
           RaylibWidgets::PopupMenu::Entry.new("Without attachments...", "export-stripped"),
+          # Paul, REVIEW 1519: export is the notebook as raw files; turning
+          # it into a site that looks like burl is publishing.
+          RaylibWidgets::PopupMenu::Entry.new("Publish HTML...", "export-html"),
         ])
         # Absent-when-empty like "Dictionary (N)" and "Resolve conflicts
         # (N)" above, on this menu's own standing policy -- a row that
@@ -1303,7 +1309,7 @@ module Burl
         in BrowsePurpose::SaveAs         then "Save as"
         in BrowsePurpose::ExportSql      then "Export SQL"
         in BrowsePurpose::ExportMarkdown then "Export Markdown"
-        in BrowsePurpose::ExportHtml     then "Export HTML"
+        in BrowsePurpose::ExportHtml     then "Publish HTML"
         in BrowsePurpose::AttachFile     then "Attach file"
         in BrowsePurpose::IdentityKey    then "Use a key file"
           # The panel's title says the whole verb rather than the menu
@@ -1327,12 +1333,14 @@ module Burl
         in BrowsePurpose::SaveAs         then "Save as"
         in BrowsePurpose::ExportSql      then "Export"
         in BrowsePurpose::ExportMarkdown then "Export"
-        in BrowsePurpose::ExportHtml     then "Export"
+        in BrowsePurpose::ExportHtml     then "Publish"
         in BrowsePurpose::AttachFile     then "Attach"
         in BrowsePurpose::IdentityKey    then "Use"
-          # "Export", like its three siblings: the button says which
+          # "Export", like its two siblings: the button says which
           # kind of gesture this is, and the panel's title above it has
-          # already said which export. A button reading "Export without
+          # already said which export. Publish HTML's button says
+          # "Publish", the gesture its own menu row and title name since
+          # Paul's rename (REVIEW 1519). A button reading "Export without
           # attachments" would be the only one here wider than its own
           # row.
         in BrowsePurpose::ExportStripped then "Export"
