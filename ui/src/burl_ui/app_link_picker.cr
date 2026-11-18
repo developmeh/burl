@@ -308,27 +308,12 @@ module Burl
       private def update_link_picker : Nil
         flush_link_picker_query!
 
-        if Raylib::KeyboardKey::Escape.pressed?
-          @actions["link-picker-dismiss"].call
-          return
-        end
-        if Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
-          @actions["link-picker-accept"].call
-          return
-        end
-        # `#key_repeated?` (ticket #32), not `.pressed?`: a list is the
-        # case where a missing repeat is most obvious -- holding Down on
-        # a dropdown that moves one row and stops reads as the app having
-        # ignored the key. Down before Up so a keyboard reporting both in
-        # one frame does something rather than nothing.
-        if key_repeated?(Raylib::KeyboardKey::Down)
-          @actions["link-picker-down"].call
-          return
-        end
-        if key_repeated?(Raylib::KeyboardKey::Up)
-          @actions["link-picker-up"].call
-          return
-        end
+        # One arm, each key ending the frame. The arrows repeat (ticket
+        # #32): a list is the case where a missing repeat is most obvious
+        # -- holding Down on a dropdown that moves one row and stops reads
+        # as the app having ignored the key. Down before Up so a keyboard
+        # reporting both in one frame does something rather than nothing.
+        return if dispatch_keys(Keys::Chain::LinkPickerCommit) { |row| fire!(row); true }
         # A click on a row chooses it. Handled here rather than in
         # `App#handle_click` because this surface floats *inside* the
         # body pane: by the time that router has decided the press

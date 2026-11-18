@@ -42,13 +42,23 @@ module Burl
           @accel_down, @shift_down, @alt_down)
       end
 
-      # `Keymap#dispatch` for this frame's keys, recording each row taken.
+      # `Keymap#dispatch` for this frame's keys.
       private def dispatch_keys(chain : Keys::Chain, & : Keys::Binding -> Bool) : Bool
-        @keymap.dispatch(chain, key_input) do |row|
-          took = yield row
-          @key_trace.try(&.<< row.action) if took
-          took
-        end
+        @keymap.dispatch(chain, key_input) { |row| yield row }
+      end
+
+      # Runs a row's action, and records the row as one that ran.
+      private def fire!(row : Keys::Binding) : Nil
+        @actions[row.action].call
+        traced!(row)
+      end
+
+      # Records a row whose code ran something other than an action: a
+      # `direct?` row, or a guard's own branch. A row that is taken and
+      # runs nothing (a swallowed key, a guard that declines) is not
+      # recorded, so the trace lists what a key did.
+      private def traced!(row : Keys::Binding) : Nil
+        @key_trace.try(&.<< row.action)
       end
     end
   end

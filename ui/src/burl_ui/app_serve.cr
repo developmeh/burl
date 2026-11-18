@@ -396,10 +396,7 @@ module Burl
       end
 
       private def update_serve : Nil
-        if Raylib::KeyboardKey::Escape.pressed?
-          @actions["escape"].call
-          return
-        end
+        return if dispatch_keys(Keys::Chain::ServeCommit) { |row| fire!(row); true }
 
         # The fetch fibre's handoff, first: a frame that arrives after
         # the transfer finished should open the preview on this frame
@@ -437,7 +434,7 @@ module Burl
             # change, which is the only way to find it.
             update_text_field_accel
           else
-            @actions["pull-focus-next"].call if Raylib::KeyboardKey::Tab.pressed?
+            dispatch_keys(Keys::Chain::ServeKeys) { |row| fire!(row); true }
             update_text_field_keys
             while (ch = Raylib.get_char_pressed) > 0
               serve_type_char(ch.chr)

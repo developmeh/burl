@@ -1067,29 +1067,18 @@ module Burl
         # editor): Escape closes the field and not the strip, Enter
         # accepts a term and does not run the search, Up and Down move
         # the offer. Everything else is the field's own typing.
+        #
+        # The rows are `Keys::DefaultRows.dialogs`' Search chains. In
+        # `SearchKeys`, Shift+Ctrl/Cmd+F again closes -- "a trigger that
+        # cannot undo itself is one people press twice".
         if @search_filter_open
-          if Raylib::KeyboardKey::Escape.pressed?
-            @actions["search-filter-cancel"].call
-            return
-          end
-          if Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
-            @actions["search-filter-accept"].call
-            return
-          end
-          @actions["search-filter-up"].call if key_repeated?(Raylib::KeyboardKey::Up)
-          @actions["search-filter-down"].call if key_repeated?(Raylib::KeyboardKey::Down)
-        elsif Raylib::KeyboardKey::Escape.pressed?
-          @actions["escape"].call
-          return
-        elsif Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
-          @actions["search-submit"].call
-          return
+          return if dispatch_keys(Keys::Chain::SearchFilterCommit) { |row| fire!(row); true }
+          dispatch_keys(Keys::Chain::SearchFilterKeys) { |row| fire!(row); true }
+        else
+          return if dispatch_keys(Keys::Chain::SearchCommit) { |row| fire!(row); true }
         end
-        @actions["search-focus-next"].call if Raylib::KeyboardKey::Tab.pressed?
+        dispatch_keys(Keys::Chain::SearchKeys) { |row| fire!(row); true }
         if @accel_down.call
-          # Shift+Ctrl/Cmd+F again closes -- "a trigger that cannot undo
-          # itself is one people press twice".
-          @actions["escape"].call if Raylib::KeyboardKey::F.pressed? && @shift_down.call
           update_text_field_accel
         else
           if key_repeated?(Raylib::KeyboardKey::Backspace) && (search_backspace_chip? || search_backspace_tag?)

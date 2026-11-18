@@ -321,16 +321,11 @@ module Burl
       end
 
       private def update_identity : Nil
-        if Raylib::KeyboardKey::Escape.pressed?
-          @actions["escape"].call
-          return
-        end
+        return if dispatch_keys(Keys::Chain::IdentityCommit) { |row| fire!(row); true }
         if @accel_down.call
           update_text_field_accel
         else
-          @actions["identity-choose-next"].call if Raylib::KeyboardKey::Down.pressed?
-          @actions["identity-choose-prev"].call if Raylib::KeyboardKey::Up.pressed?
-          @actions["identity-next"].call if Raylib::KeyboardKey::Enter.pressed?
+          dispatch_keys(Keys::Chain::IdentityKeys) { |row| fire!(row); true }
           update_text_field_keys
           while (ch = Raylib.get_char_pressed) > 0
             identity_type_char(ch.chr)

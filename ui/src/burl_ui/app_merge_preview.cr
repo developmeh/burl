@@ -200,10 +200,7 @@ module Burl
       end
 
       private def update_merge_preview : Nil
-        if Raylib::KeyboardKey::Escape.pressed?
-          @actions["escape"].call
-          return
-        end
+        return if dispatch_keys(Keys::Chain::MergePreviewCommit) { |row| fire!(row); true }
         return unless Raylib::MouseButton::Left.pressed?
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
         # `#update_serve`'s early return, for its reason: a press inside

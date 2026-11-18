@@ -124,10 +124,12 @@ module Burl
       # One frame of the open menu -- escape, then this frame's press --
       # `#update_view_menu`'s shape exactly.
       def update_section_menu : Nil
-        if Raylib::KeyboardKey::Escape.pressed?
+        escaped = dispatch_keys(Keys::Chain::SectionMenuCommit) do |row|
           close_section_menu
-          return
+          traced!(row)
+          true
         end
+        return if escaped
         return if update_popup_keys
 
         return unless Raylib::MouseButton::Left.pressed?

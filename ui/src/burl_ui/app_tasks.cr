@@ -705,28 +705,14 @@ module Burl
           handle_click(Raylib.get_mouse_x, Raylib.get_mouse_y) if Raylib::MouseButton::Left.pressed?
           return
         end
-        if Raylib::KeyboardKey::Escape.pressed?
-          @actions["escape"].call
-          return
-        end
-        if Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
-          @actions["tasks-open"].call
-          return
-        end
-        # `#key_repeated?` (ticket #32), for `#update_find`'s reason: a
-        # held arrow keeps handing the view back to the selection.
-        @actions["tasks-up"].call if key_repeated?(Raylib::KeyboardKey::Up)
-        @actions["tasks-down"].call if key_repeated?(Raylib::KeyboardKey::Down)
-        # Tab cycles the chips; Shift+Tab walks back, which a vocabulary
-        # as long as the file makes it needs.
-        if Raylib::KeyboardKey::Tab.pressed?
-          @actions[@shift_down.call ? "tasks-filter-prev" : "tasks-filter-next"].call
-        end
-        if @accel_down.call
-          # Ctrl/Cmd+T again closes -- "a trigger that cannot undo itself
-          # is one people press twice".
-          @actions["escape"].call if Raylib::KeyboardKey::T.pressed?
-        end
+        # The rows are `Keys::DefaultRows.dialogs`' Tasks chains. The
+        # arrows repeat (ticket #32), for `#update_find`'s reason: a held
+        # arrow keeps handing the view back to the selection. Tab cycles
+        # the chips; Shift+Tab walks back, which a vocabulary as long as
+        # the file makes it needs. Ctrl/Cmd+T again closes -- "a trigger
+        # that cannot undo itself is one people press twice".
+        return if dispatch_keys(Keys::Chain::TasksCommit) { |row| fire!(row); true }
+        dispatch_keys(Keys::Chain::TasksKeys) { |row| fire!(row); true }
 
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
         # The quadrant drag (#325) on the shown note, before the click:

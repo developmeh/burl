@@ -1174,16 +1174,8 @@ module Burl
       # -- see its comment for why a mis-typed action string raises here
       # rather than silently doing nothing.
       private def update_file_menu : Nil
-        if Raylib::KeyboardKey::Escape.pressed?
-          @actions["escape"].call
-          return
-        end
-        if Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
-          @actions["file-menu-enter"].call
-          return
-        end
-        @actions["file-menu-down"].call if key_repeated?(Raylib::KeyboardKey::Down)
-        @actions["file-menu-up"].call if key_repeated?(Raylib::KeyboardKey::Up)
+        return if dispatch_keys(Keys::Chain::FileMenuCommit) { |row| fire!(row); true }
+        dispatch_keys(Keys::Chain::FileMenuKeys) { |row| fire!(row); true }
 
         return unless Raylib::MouseButton::Left.pressed?
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
@@ -1960,10 +1952,18 @@ module Burl
         # below reads the field or the path derived from it.
         sync_browse_name!
 
-        if Raylib::KeyboardKey::Escape.pressed?
-          browse_escape!
-          return
+        # `#browse_escape!`'s two outcomes, as two rows.
+        escaped = dispatch_keys(Keys::Chain::FileBrowserCommit) do |row|
+          if row.action == "escape"
+            next false if @browse_purpose.import_target?
+            fire!(row)
+          else
+            browse_escape!
+            traced!(row)
+          end
+          true
         end
+        return if escaped
         update_export_links
 
         # The keyboard, split on whether this panel has a field in it
@@ -2006,9 +2006,8 @@ module Burl
           end
         end
         # Every key below moves or activates the selection, so any of them
-        # hands the view back to it (`Scrollbar#follow!`). Read once,
-        # before the dispatches, because activating can replace the
-        # browser underneath them.
+        # hands the view back to it (`Scrollbar#follow!`), before its
+        # action runs, because activating can replace the browser.
         #
         # `Scrollbar` re-arms itself whenever the followed index actually
         # changes, so this is only load-bearing for the presses that
@@ -2025,28 +2024,27 @@ module Burl
         # repeat rather than once on the press: a held Down on a
         # wheel-scrolled list would otherwise re-arm on frame one and
         # then let the selection run past the bottom of the window.
-        up = key_repeated?(Raylib::KeyboardKey::Up)
-        down = key_repeated?(Raylib::KeyboardKey::Down)
-        entering = Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
-        @file_browser_scroll.follow! if up || down || entering
-        @actions["browse-up"].call if up
-        @actions["browse-down"].call if down
-        if entering
-          # Enter is navigation, always -- go into the selected folder,
-          # or (for "Open database") open the selected file. Ctrl+Enter
-          # is what commits a destination, because plain Enter cannot be
-          # both: a destination browser is a list of folders to walk
-          # *into*, and a picker where Enter sometimes descends and
-          # sometimes writes a file would be one keystroke away from
-          # writing in the wrong place. The chord is the same "hold the
-          # modifier" shape every other Ctrl binding here uses.
-          confirming = @browse_purpose.destination? && @accel_down.call
-          @actions[confirming ? "browse-confirm" : "browse-open"].call
-          # Opening (or creating) a database leaves `Mode::Tree` behind
-          # it (see `#reset_to!`), and doing anything else to a browser
-          # that is already gone would be acting on the tree underneath.
-          return unless @mode == Mode::FileBrowser
+        #
+        # Enter is navigation, always -- go into the selected folder, or
+        # (for "Open database") open the selected file. Ctrl+Enter is what
+        # commits a destination, because plain Enter cannot be both: a
+        # destination browser is a list of folders to walk *into*, and a
+        # picker where Enter sometimes descends and sometimes writes a
+        # file would be one keystroke away from writing in the wrong
+        # place. Anywhere else, Ctrl+Enter's guard declines and the key
+        # goes on to `browse-open`.
+        entered = false
+        dispatch_keys(Keys::Chain::FileBrowserKeys) do |row|
+          next false if row.action == "browse-confirm" && !@browse_purpose.destination?
+          @file_browser_scroll.follow!
+          fire!(row)
+          entered = true unless row.action.in?("browse-up", "browse-down")
+          true
         end
+        # Opening (or creating) a database leaves `Mode::Tree` behind it
+        # (see `#reset_to!`), and doing anything else to a browser that is
+        # already gone would be acting on the tree underneath.
+        return if entered && @mode != Mode::FileBrowser
 
         # The wheel moves the view without moving the selection, the same
         # split every other scrolling surface here claims (`#update_find`,

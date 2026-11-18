@@ -362,49 +362,40 @@ module Burl
       # --- input -------------------------------------------------------
 
       private def update_find : Nil
-        if Raylib::KeyboardKey::Escape.pressed?
-          @actions["escape"].call
-          return
-        end
-        if Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
-          @actions["find-open"].call
-          return
-        end
-        # `#key_repeated?` (ticket #32), not `.pressed?`: a results list
+        # The rows are `Keys::DefaultRows.dialogs`' Find chains.
+        return if dispatch_keys(Keys::Chain::FindCommit) { |row| fire!(row); true }
+        # The arrows repeat (ticket #32), not only press: a results list
         # is the surface where a missing repeat is most obvious -- a held
         # Down that moves one row and stops reads as the app having
         # ignored the key, which is exactly what the wikilink dropdown
         # already avoids (`#update_link_picker`).
         #
-        # Read into locals, and re-asked of `follow!` on every repeat
-        # rather than only on the press, because the two features meet
-        # here: an arrow hands the view back to the selection whether or
-        # not the selection can actually move (ticket #75), and a *held*
-        # arrow has to keep handing it back or a wheel-scrolled list
-        # would re-arm once and then watch the selection walk off the
-        # bottom edge. `Scrollbar#follow` re-arms itself whenever the
-        # followed index changes, so this line is load-bearing only at
-        # the two ends of the list -- where a repeat is precisely what
-        # keeps arriving.
-        up = key_repeated?(Raylib::KeyboardKey::Up)
-        down = key_repeated?(Raylib::KeyboardKey::Down)
-        @find_scroll.follow! if up || down
-        @actions["find-up"].call if up
-        @actions["find-down"].call if down
-        # Tab cycles the chips. The tree pane's own Tab (indent) is not
-        # reachable from here -- `#update` dispatches one mode's input
-        # per frame -- and a list with no text fields to move between has
-        # nothing else for Tab to mean.
-        @actions["find-scope-next"].call if Raylib::KeyboardKey::Tab.pressed?
+        # `follow!` is re-asked on every repeat rather than only on the
+        # press, because the two features meet here: an arrow hands the
+        # view back to the selection whether or not the selection can
+        # actually move (ticket #75), and a *held* arrow has to keep
+        # handing it back or a wheel-scrolled list would re-arm once and
+        # then watch the selection walk off the bottom edge.
+        # `Scrollbar#follow` re-arms itself whenever the followed index
+        # changes, so this line is load-bearing only at the two ends of
+        # the list -- where a repeat is precisely what keeps arriving.
+        #
+        # Tab cycles the chips: a list with no text fields to move
+        # between has nothing else for Tab to mean.
+        #
+        # Ctrl/Cmd+F again closes, the same "a trigger that cannot undo
+        # itself is one people press twice" reasoning the footer's menu
+        # button already documents. This half has to move with the
+        # opening half or the reasoning stops holding (ticket #150) --
+        # they are one binding, written twice. Ctrl/Cmd+G opens it too
+        # (plan 410 slice 3), so it closes it too.
+        dispatch_keys(Keys::Chain::FindKeys) do |row|
+          @find_scroll.follow! if row.chord.key.up? || row.chord.key.down?
+          fire!(row)
+          true
+        end
 
         if @accel_down.call
-          # Ctrl/Cmd+F again closes, the same "a trigger that cannot undo
-          # itself is one people press twice" reasoning the footer's menu
-          # button already documents. This half has to move with the
-          # opening half or the reasoning stops holding (ticket #150) --
-          # they are one binding, written twice. Ctrl/Cmd+G opens it too
-          # (plan 410 slice 3), so it closes it too.
-          @actions["escape"].call if Raylib::KeyboardKey::F.pressed? || Raylib::KeyboardKey::G.pressed?
           # Ctrl+A/C/X/V (#188, and #16 for the V). The paragraph that
           # used to sit here explained why there was no Ctrl+C
           # companion: "this field has no selection model at all -- no

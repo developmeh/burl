@@ -160,21 +160,15 @@ module Burl
 
       def update_decorate : Nil
         refresh_decorate_chain!
-        if Raylib::KeyboardKey::Escape.pressed?
-          @actions["escape"].call
-          return
-        end
+        return if dispatch_keys(Keys::Chain::DecorateCommit) { |row| fire!(row); true }
         # The open panels list owns the keys a list has, as the bind panel's
         # does (DM10); nothing is picked or climbed under it.
         if decorate_panels_open?
-          @actions["decorate-panels-down"].call if Raylib::KeyboardKey::Down.pressed?
-          @actions["decorate-panels-up"].call if Raylib::KeyboardKey::Up.pressed?
-          @actions["decorate-panels-choose"].call if Raylib::KeyboardKey::Enter.pressed?
+          dispatch_keys(Keys::Chain::DecoratePanelsKeys) { |row| fire!(row); true }
           decorate_panels_press(Raylib.get_mouse_x, Raylib.get_mouse_y) if Raylib::MouseButton::Left.pressed?
           return
         end
-        @actions["decorate-climb"].call if Raylib::KeyboardKey::RightBracket.pressed?
-        @actions["decorate-descend"].call if Raylib::KeyboardKey::LeftBracket.pressed?
+        dispatch_keys(Keys::Chain::DecorateKeys) { |row| fire!(row); true }
         return unless Raylib::MouseButton::Left.pressed?
         return if decorate_panels_press(Raylib.get_mouse_x, Raylib.get_mouse_y)
         @actions["decorate-pick"].call
@@ -253,13 +247,8 @@ module Burl
         # Another writer changed the file while the panel was open (a
         # shader deleted over the MCP, say): the list follows it.
         rebuild_bind_rows! if @db_data_version != @bind_rows_version
-        if Raylib::KeyboardKey::Escape.pressed?
-          @actions["escape"].call
-          return
-        end
-        @actions["bind-down"].call if Raylib::KeyboardKey::Down.pressed?
-        @actions["bind-up"].call if Raylib::KeyboardKey::Up.pressed?
-        @actions["bind-commit"].call if Raylib::KeyboardKey::Enter.pressed?
+        return if dispatch_keys(Keys::Chain::DecorateBindCommit) { |row| fire!(row); true }
+        dispatch_keys(Keys::Chain::DecorateBindKeys) { |row| fire!(row); true }
         return unless Raylib::MouseButton::Left.pressed?
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
         handle_bind_click(mx, my)

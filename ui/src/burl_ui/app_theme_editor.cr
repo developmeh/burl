@@ -519,10 +519,7 @@ module Burl
       # is the long version. What is here is the keyboard, the swatch
       # hit test, and the click-away.
       private def update_theme_editor : Nil
-        if Raylib::KeyboardKey::Escape.pressed?
-          @actions["escape"].call
-          return
-        end
+        return if dispatch_keys(Keys::Chain::ThemeEditorCommit) { |row| fire!(row); true }
         # **Ctrl/Cmd+arrows walk the swatch grid, and they used to be
         # the bare arrows.** Left/Right along a row, Up/Down between the
         # ramp and the accents -- the grid's own geometry either way, so
@@ -584,16 +581,13 @@ module Burl
         #
         # Ctrl-guarded like the other three: a chord is not text, and
         # without it a Ctrl+V would type a `v` into the field.
-        if @accel_down.call
+        if key_input.mods.accel?
           # The field's own chords first, and only then the grid's: a
           # Ctrl+A belongs to the hex field, and `#update_text_field_accel`
           # answering true is what stops it also being read as an arrow
           # key that happens not to be one.
           unless update_text_field_accel
-            @actions["theme-slot-prev"].call if Raylib::KeyboardKey::Left.pressed?
-            @actions["theme-slot-next"].call if Raylib::KeyboardKey::Right.pressed?
-            @actions["theme-slot-up"].call if Raylib::KeyboardKey::Up.pressed?
-            @actions["theme-slot-down"].call if Raylib::KeyboardKey::Down.pressed?
+            dispatch_keys(Keys::Chain::ThemeEditorKeys) { |row| fire!(row); true }
           end
         else
           # The caret keys, shared with the other two fields (#188).

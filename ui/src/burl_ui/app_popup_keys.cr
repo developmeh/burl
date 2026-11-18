@@ -30,14 +30,8 @@ module Burl
       # Escape. True when Return or Enter was pressed, which ends the
       # frame's handling the way a click does.
       private def update_popup_keys : Bool
-        if Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
-          @actions["popup-enter"].call
-          return true
-        end
-        @actions["popup-down"].call if key_repeated?(Raylib::KeyboardKey::Down)
-        @actions["popup-up"].call if key_repeated?(Raylib::KeyboardKey::Up)
-        @actions["popup-right"].call if Raylib::KeyboardKey::Right.pressed?
-        @actions["popup-left"].call if Raylib::KeyboardKey::Left.pressed?
+        return true if dispatch_keys(Keys::Chain::PopupCommit) { |row| fire!(row); true }
+        dispatch_keys(Keys::Chain::PopupKeys) { |row| fire!(row); true }
         false
       end
 

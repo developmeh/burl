@@ -550,15 +550,19 @@ module Burl
       def update_context_menu : Nil
         # With a submenu open, Escape closes only the submenu, as Left does,
         # and a second Escape closes the menu (Paul, 2026-10-17, plan 285
-        # menu review item 3).
-        if Raylib::KeyboardKey::Escape.pressed?
-          if @context_submenu.open?
-            @actions["popup-left"].call
+        # menu review item 3). With none open, `popup-left`'s guard
+        # declines and Escape goes on to the close row.
+        escaped = dispatch_keys(Keys::Chain::ContextMenuCommit) do |row|
+          if row.action == "popup-left"
+            next false unless @context_submenu.open?
+            fire!(row)
           else
             close_context_menu
+            traced!(row)
           end
-          return
+          true
         end
+        return if escaped
         return if update_popup_keys
 
         return unless Raylib::MouseButton::Left.pressed?

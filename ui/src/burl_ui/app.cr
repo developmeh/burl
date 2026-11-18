@@ -6662,20 +6662,17 @@ module Burl
       end
 
       private def update_rename : Nil
-        if Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
-          # `#commit_rename!` and not `@actions["rename-commit"].call`,
-          # for the reason `build_actions`' own comment gives about
-          # `#begin_rename!`: this method *is* the input path, and
-          # reaching into the table from inside it would make the table
-          # its own caller.
-          commit_rename!
-          return
+        # Enter commits through `#commit_rename!` and not
+        # `@actions["rename-commit"].call`, for the reason `build_actions`'
+        # own comment gives about `#begin_rename!`: this method *is* the
+        # input path, and reaching into the table from inside it would make
+        # the table its own caller. Escape leaves the field.
+        done = dispatch_keys(Keys::Chain::RenameCommit) do |row|
+          row.action == "direct-rename-commit" ? commit_rename! : (@mode = Mode::Tree)
+          traced!(row)
+          true
         end
-
-        if Raylib::KeyboardKey::Escape.pressed?
-          @mode = Mode::Tree
-          return
-        end
+        return if done
 
         # Same `GetCharPressed` drain, and the same Ctrl guard for the
         # same reason, as `#update_find` and `#update_edit_body`: a chord
@@ -6773,7 +6770,7 @@ module Burl
             @tree_scroll.follow!
           end
           dispatch_keys(Keys::Chain::TreeArrows) do |row|
-            @actions[row.action].call
+            fire!(row)
             true
           end
         end
@@ -6838,7 +6835,7 @@ module Burl
             next false unless @drag_item_id || matrix_dragging? || table_row_dragging? || board_dragging? ||
                               @armed_attachment || shader_offer_visible? || @search_open || @armed_archive ||
                               updates_shown? || updates_back_offered? || recipe_panel_open?
-            @actions[row.action].call
+            fire!(row)
             true
           end
           return if escaped
@@ -6996,18 +6993,17 @@ module Burl
         # neither: it quits from every mode, so `#update_after_layout`
         # answers it ahead of every mode's keys (#579).
         dispatch_keys(Keys::Chain::TreeAccel) do |row|
-          @actions[row.action].call
+          fire!(row)
           true
         end
-        @keymap.dispatch(Keys::Chain::TreePlain, key_input) do |row|
+        dispatch_keys(Keys::Chain::TreePlain) do |row|
           # #476: while the reading caret has the keys, Enter was answered
           # in `#update_read_keys`, and Delete and Tab belong to the body,
           # which does nothing with them. The row is still taken, so no
-          # later row fires, but nothing ran, so it is not traced. F2 and
+          # later row fires; nothing runs, so it is not traced. F2 and
           # F10 keep their meaning.
           unless read_keys && READ_CARET_SWALLOWS.includes?(row.action)
-            @actions[row.action].call
-            @key_trace.try(&.<< row.action)
+            fire!(row)
           end
           true
         end

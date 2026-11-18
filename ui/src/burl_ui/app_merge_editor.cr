@@ -259,10 +259,7 @@ module Burl
           return
         end
 
-        if Raylib::KeyboardKey::Escape.pressed?
-          @actions["merge-cancel"].call
-          return
-        end
+        return if dispatch_keys(Keys::Chain::MergeEditorCommit) { |row| fire!(row); true }
 
         px, py, pw, ph = merge_editor_panes_rect
         left_w, mid_w, _right_w = editor.pane_widths(pw, MERGE_DIVIDER_W)

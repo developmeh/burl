@@ -60,16 +60,15 @@ module Burl
       end
 
       private def update_import_pick : Nil
-        if Raylib::KeyboardKey::Escape.pressed?
-          @actions["import-pick-cancel"].call
-          return
+        return if dispatch_keys(Keys::Chain::ImportPickCommit) { |row| fire!(row); true }
+        # Up and Down act, then Enter opens and ends the frame.
+        opened = false
+        dispatch_keys(Keys::Chain::ImportPickKeys) do |row|
+          fire!(row)
+          opened = true if row.action == "import-pick-open"
+          true
         end
-        @actions["import-pick-up"].call if Raylib::KeyboardKey::Up.pressed?
-        @actions["import-pick-down"].call if Raylib::KeyboardKey::Down.pressed?
-        if Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
-          @actions["import-pick-open"].call
-          return
-        end
+        return if opened
         return unless Raylib::MouseButton::Left.pressed?
         return unless index = import_pick_row_at(Raylib.get_mouse_x, Raylib.get_mouse_y)
         @import_pick_index = index

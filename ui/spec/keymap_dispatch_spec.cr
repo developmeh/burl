@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "../src/burl_ui/*"
+require "./support/key_input_stub"
 
 # Plan 1501 slice 2a: every key the tree, the reading caret and the editor
 # answer, pressed through a scripted `KeyInput` into a real `App` with no
@@ -16,27 +17,6 @@ require "../src/burl_ui/*"
 # editor directly and log nothing, so for every row the keymap's own trace
 # must also name exactly the row's action. Helpers are prefixed `km_`,
 # since every ui spec shares one binary.
-
-# A scripted frame: these keys went down, with these modifiers held.
-private class KmStubInput
-  include Burl::UI::Keys::KeyInput
-
-  def initialize(@keys : Array(Burl::UI::Keys::Key), @held : Burl::UI::Keys::Mods)
-  end
-
-  def pressed?(key : Burl::UI::Keys::Key) : Bool
-    @keys.includes?(key)
-  end
-
-  # The frame a key goes down is a repeat frame too (`KeyRepeat#repeated?`).
-  def repeated?(key : Burl::UI::Keys::Key) : Bool
-    @keys.includes?(key)
-  end
-
-  def mods : Burl::UI::Keys::Mods
-    @held
-  end
-end
 
 class Burl::UI::App
   def km_open_note! : Nil
@@ -81,21 +61,6 @@ class Burl::UI::App
     @key_trace = nil
     trace
   end
-end
-
-# "accel+shift+Z" is Z with Accel and Shift held. More than one key may
-# follow the modifiers ("Up+Down"), all going down in the same frame.
-private def km_chord(text : String) : {Array(Burl::UI::Keys::Key), Burl::UI::Keys::Mods}
-  held = Burl::UI::Keys::Mods::None
-  keys = [] of Burl::UI::Keys::Key
-  text.split('+').each do |part|
-    if mod = Burl::UI::Keys::Mods.parse?(part)
-      held |= mod
-    else
-      keys << Burl::UI::Keys::Key.parse(part)
-    end
-  end
-  {keys, held}
 end
 
 # What one press did: the actions logged, and the rows the keymap took.
@@ -274,8 +239,10 @@ describe "plan 1501 slice 2a, the keymap's dispatch" do
     km_press("read", "Enter+Escape").should eq({["escape"], ["escape"]})
   end
 
-  it "the keymap holds exactly the inventory's rows" do
-    table = Burl::UI::Keys::Keymap.default.rows.map do |row|
+  # The tree, reading and editing rows; `keymap_dialogs_spec.cr` holds the
+  # dialogs' rows the same way, so between them every row is held.
+  it "the keymap's tree, read and edit rows are exactly the inventory's" do
+    table = Burl::UI::Keys::Keymap.default.rows.select { |row| row.mode.tree? || row.mode.read? || row.mode.edit? }.map do |row|
       {row.mode.to_s.downcase, row.chord.to_s, row.action}
     end
     expected = KM_INVENTORY.map do |(mode, chord, action)|
@@ -310,20 +277,36 @@ describe "Keys::Keymap#dispatch, a block answering false" do
     fired.should eq ["first"]
   end
 
-  # The rows whose guard answers false in the app. None may share its key
-  # with a later row in its arm, or the guard would hand the key on.
-  it "no shipped row that can answer false shares its key with a later row in its arm" do
+  # The rows whose guard answers false in the app. Each either shares its
+  # key with no later row in its arm, or is one of the two that hand the
+  # key on by design, to exactly the row named here (slice 2b): three rows.
+  it "a shipped row that can answer false hands its key on only by design" do
     may_decline = {
       {KmKeys::Chain::TreeEscape, "escape"},
       {KmKeys::Chain::EditorChords, "note-find"},
       {KmKeys::Chain::EditorChords, "next-action"},
       {KmKeys::Chain::EditorChords, "prev-action"},
+      {KmKeys::Chain::ExportLinksKeys, "browse-links-relative"},
+      {KmKeys::Chain::ExportLinksKeys, "browse-links-absolute"},
+      {KmKeys::Chain::ConflictsKeys, "conflict-take-theirs"},
+      {KmKeys::Chain::ConflictsKeys, "conflict-edit"},
+    }
+    by_design = {
+      {KmKeys::Chain::FileBrowserKeys, "browse-confirm"} => "browse-open",
+      {KmKeys::Chain::ContextMenuCommit, "popup-left"}   => "direct-close-context-menu",
+      {KmKeys::Chain::FileBrowserCommit, "escape"}       => "direct-browse-to-import-pick",
     }
     table = KmKeys::Keymap.default.rows
+    seen = [] of {KmKeys::Chain, String}
     table.each_with_index do |row, i|
-      next unless may_decline.includes?({row.chain, row.action})
+      key = {row.chain, row.action}
+      declines = may_decline.includes?(key) || by_design.has_key?(key) || row.chain.line_conflict_keys?
+      next unless declines
+      seen << key
       later = table[(i + 1)..].select { |r| r.chain == row.chain && r.arm == row.arm && r.chord.key == row.chord.key }
-      later.map(&.action).should eq [] of String
+      later.map(&.action).uniq.should eq(by_design[key]?.try { |a| [a] } || [] of String)
     end
+    # The fixture fired: every named row is in the table.
+    (may_decline.to_a + by_design.keys).each { |key| seen.should contain key }
   end
 end
