@@ -350,3 +350,50 @@ describe "01 lexical structure and the frame" do
     end
   end
 end
+
+# A page with no participant and a spacer is refused by its first
+# spacer, not as an empty diagram: 1.2026.10 never reads it as a
+# sequence diagram, but as a description or state diagram or an error
+# page, by what else it holds, and the name claims none of those
+# (measured 2026-11-18, lane-pumlmono2, with burl-support's b3 and s16,
+# and the 31 such sources of pop25013, desc-regression and c4core; plan
+# 1354's Backlog: c4core LayoutOptions-23, a C4 include and a `...`). A
+# page with neither stays an empty diagram, a page with another refusal
+# is named by that one alone, and a spacer beside a participant is drawn.
+describe "a lone spacer with no participant" do
+  name = "on a page with no participant, which is not a sequence diagram"
+  {
+    "..."                             => "...",
+    "!include <C4/C4_Component>\n..." => "...",
+    "...text..."                      => "...text...",
+    "... wait ..."                    => "... wait ...",
+    "...a\tb..."                      => "...a\tb...",
+    "...five minutes later..."        => "...five minutes later...",
+    "|||"                             => "|||",
+    "||42||"                          => "||42||",
+    "...\n|||"                        => "...",
+    "|||\n...text..."                 => "|||",
+    "autonumber\n|||"                 => "|||",
+    "header H\n... wait ...\n..."     => "... wait ...",
+  }.each do |body, construct|
+    it "refuses #{body.inspect} as #{construct}" do
+      d = parse("@startuml\n#{body}\n@enduml")
+      d.unsupported.map(&.construct).should eq [construct]
+      d.unsupported.first.detail.should eq "a #{construct} line #{name}"
+    end
+  end
+
+  it "names only the other refusal when the page holds one" do
+    d = parse("@startuml\n...\nmainframe M\n@enduml")
+    d.unsupported.map(&.construct).should eq ["mainframe"]
+  end
+
+  it "refuses a page with no participant and no spacer as an empty diagram" do
+    d = parse("@startuml\n!include <C4/C4_Component>\n@enduml")
+    d.unsupported.map(&.construct).should eq ["empty diagram"]
+  end
+
+  it "draws a spacer beside a participant" do
+    parse("@startuml\nA -> B : x\n...\n|||\n@enduml").unsupported.should be_empty
+  end
+end
