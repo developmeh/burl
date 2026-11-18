@@ -8,6 +8,9 @@ module PlantUML
       @elements = [] of Element
       @participants = [] of Participant
       @skinparams = {} of String => String
+      @style_sheet = StyleSheet::Sheet.new
+      @style_lines = [] of Int32
+      @style_one_line = [] of Int32
       @name = nil.as(String?)
       @title = nil.as(String?)
       @header = nil.as(String?)
@@ -52,6 +55,7 @@ module PlantUML
         heading_padded: @heading_padded,
         preprocessor_calls: @preproc_called,
         preprocessor_warnings: @preproc_warnings,
+        style_sheet: @style_sheet, style_lines: @style_lines, style_one_line: @style_one_line,
       )
     end
 

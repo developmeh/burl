@@ -745,9 +745,10 @@ Feature: Skinparam and style
     Then line 2 is unsupported as "skinparam"
     And it is not renderable
 
-  # Other departures, <style>; T82: the oracle widens each head by 26
+  # Other departures, <style>; T82: the oracle widens each head by 26. Since
+  # 2026-11-18 (plan 1354 S12c) the block is read into the style sheet.
   @parser
-  Scenario: A style block is one refused element and declares no participant
+  Scenario: A style block is read into the style sheet and declares no participant
     Given the diagram:
       """
       @startuml
@@ -765,11 +766,9 @@ Feature: Skinparam and style
       @enduml
       """
     When it is parsed
-    Then line 2 is unsupported as "<style>"
-    And element 1 is a Unsupported
-    And element 2 is a ParticipantDecl
+    Then element 1 is a ParticipantDecl
     And there are 2 participants
-    And it is not renderable
+    And it is renderable
 
   # G4; T84: a second <style> closes the block
   @parser
@@ -786,9 +785,9 @@ Feature: Skinparam and style
       @enduml
       """
     When it is parsed
-    Then line 2 is unsupported as "<style>"
-    And there are 2 participants
+    Then there are 2 participants
     And there are 1 messages
+    And it is renderable
 
   # Other departures, pragma/scale; T69: scale 2 = dpi 192
   @parser

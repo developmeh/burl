@@ -158,9 +158,20 @@ module PlantUML::Render
     WRAP_KEYS = {"wrapwidth" => "wrapWidth", "wrapmessagewidth" => "wrapMessageWidth", "maxmessagesize" => "maxMessageSize"}
 
     private def self.wrap_width(ctx : Context, line : Int32) : Float64?
-      key, v = WRAP_KEYS.each { |k, name| (s = ctx.skinparam(k)) && break({name, s}) } || return nil
+      key, v = WRAP_KEYS.each { |k, name| (s = ctx.skinparam(k)) && break({name, s}) } || return styled_wrap(ctx, line)
       n = v.strip.to_i? || raise Refused.new("skinparam #{key} #{v}", line)
       raise Refused.new("skinparam #{key} #{v}", line) unless n > 0
+      n.to_f
+    end
+
+    # A `<style>` arrow MaximumWidth (plan 1354 S12c), which wraps a label as
+    # maxMessageSize does (`Rose.java:289`, read at a00eddaf). `SeqStyle`
+    # refuses it beside any of `WRAP_KEYS`, so none is set here. A whole
+    # number is what pop25013 writes; any other is unmeasured.
+    private def self.styled_wrap(ctx : Context, line : Int32) : Float64?
+      v = SeqStyle.of(ctx.diagram).arrow_wrap || return nil
+      n = v.strip.to_i?
+      raise Refused.new("a <style> arrow MaximumWidth #{v.strip}", line) unless n && n > 0
       n.to_f
     end
 

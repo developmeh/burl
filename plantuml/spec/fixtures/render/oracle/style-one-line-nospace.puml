@@ -1,0 +1,4 @@
+@startuml
+<style>participant{Padding 20}</style>
+Alice -> Bob : hi
+@enduml

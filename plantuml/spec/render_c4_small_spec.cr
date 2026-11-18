@@ -78,11 +78,16 @@ describe "C4's sprite declarations and its two <style> blocks" do
     end
   end
 
+  # Any other block, and C4's spelt otherwise, is read into the diagram's
+  # style sheet (plan 1354 S12c), and a reference header's FontColor is
+  # refused when the page is drawn, since nothing draws it.
   it "still refuses any other <style> block, and C4's spelt otherwise" do
     ["<style>\nreferenceHeader {\n  fontcolor red\n}\n</style>",
      "<style>\nreferenceheader {\n  fontcolor white\n}\n</style>",
      "<style>\nreferenceHeader {\n  fontcolor white\n}\n<style>"].each do |block|
-      PlantUML.parse("@startuml\n#{block}\nA -> B : x\n@enduml\n").unsupported.map(&.construct).should eq(["<style>"])
+      src = "@startuml\n#{block}\nA -> B : x\n@enduml\n"
+      PlantUML.parse(src).unsupported.should be_empty
+      expect_raises(PlantUML::Render::Refused, "a <style> FontColor on a reference header in a sequence diagram") { C4SmallSpec.svg(src) }
     end
   end
 

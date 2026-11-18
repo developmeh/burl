@@ -201,6 +201,24 @@ style-import ::= "<style" WS* \w+ WS* "=" WS* quote? path quote? ">"
 - `<style file=...>` (`CommandStyleImport.java @ 87fe16c`) reads a file
   or a URL. UNMEASURED, and out of scope for burl on the same grounds
   as `!include`.
+- **Read since 2026-11-18 (plan 1354 S12c), measured on 1.2026.10.** A
+  sequence diagram reads every block into one sheet with the shared
+  reader (`PlantUML::StyleSheet`, plan 1355 S12a). The picture draws
+  `participant { Padding P }`: P around a participant's name on every
+  side, where the default is 7 (Alice's box 44.786 by 33.068 becomes
+  70.786 by 59.068 at P = 20; an actor does not change). It draws no
+  banner, unlike `skinparam ParticipantPadding`, which only warns. It
+  draws `arrow { LineColor C }` as ArrowColor C, beaten by an arrow's
+  own `-[#c]->`, and `arrow { MaximumWidth W }` as maxMessageSize W. A
+  block reaches only what is written after it: one after the messages
+  changes nothing. So a block after the first element that draws is
+  refused, as is any other property a block gives an element or the
+  page, and a block beside the skinparam for the same thing (the later
+  of ArrowColor and the style wins, while MaximumWidth beats
+  maxMessageSize in either order). Text art follows 1.2026.3: a
+  multi-line block draws as if it were not there, and a one-line block
+  is refused (T85, T86). Examples: `render_style_spec.cr`; fixtures
+  `render/oracle/style-*`, recorded from 1.2026.10.
 
 ### G5. Footbox
 
@@ -3859,7 +3877,7 @@ whose *value* decides. Each row's example is in
 | `hide unlinked`, `hide stereotype`, and the other accepted hides | Accepted, and they change geometry (T104, T109) | Refused by name as not implemented (B20) | FIXED (2026-10-04, lane-puml-gaps-3a; Paul: "Implement all now"). The bare forms are read: `unlinked` and `stereotype` into `Diagram#hides`, the last `hide`/`show` winning (T106, T129-T131), and `unlinked` applied by `UnlinkedFold`. `circle`, `members` and their kin, and `empty description`, are accepted with no effect (T110-T112, T132-T134). Until 2026-10-04 this row was DELIBERATE, per #339: refuse rather than draw wrong. That rule now rests on the renderer honouring `Diagram#hides` (plan 193, slice 5) |
 | A qualified hide: `hide Alice members`, `hide <<S>> stereotype`, `hide empty members` | Accepted; the qualifier is ignored and the portion decides: a qualified `stereotype` hides or shows every stereotype, the rest change nothing (T135-T137) | Read by its last word, as the bare form | FIXED (2026-10-04, lane-puml-07b). Until then DELIBERATE: no transcript measured a qualified form, so burl refused it by name, `NotImplemented` |
 | `hide foo` | Reclassified as a class diagram (T113) | Refused by name | DELIBERATE; the same reasoning as `CONFORMANCE.md`'s reclassification row. The reason is now `OutOfScope` (it is not sequence syntax), where it was `NotImplemented` |
-| `<style>` blocks | Accepted, and they change geometry (T82, T83) | Mostly `Unsupported`, one element per line, but a `participant {` line inside the block is read as a participant declaration (B21) | FIXED (`7e970ed0`): one `Unsupported` `<style>`, `NotImplemented`, holding the whole block, closed by `</style>` or a second `<style>` (T84); none of its lines is read as anything else. A one-line `<style>` (T85, T86), an unterminated block (T87) and `<style file=...>` are `OutOfScope`. The style language is not read. C4's two blocks are recorded as a `StyleBlock` instead (T143) |
+| `<style>` blocks | Accepted, and they change geometry (T82, T83) | Mostly `Unsupported`, one element per line, but a `participant {` line inside the block is read as a participant declaration (B21) | FIXED (`7e970ed0`): one `Unsupported` `<style>`, `NotImplemented`, holding the whole block, closed by `</style>` or a second `<style>` (T84); none of its lines is read as anything else. A one-line `<style>` (T85, T86), an unterminated block (T87) and `<style file=...>` are `OutOfScope`. The style language is not read. C4's two blocks are recorded as a `StyleBlock` instead (T143). *Since 2026-11-18 (plan 1354 S12c):* a sequence diagram reads every block into a style sheet; the picture draws a participant's Padding and an arrow's LineColor and MaximumWidth, refusing the rest by name, and text art refuses only a one-line block |
 | `!pragma teoz` and other pragmas | Accepted; teoz changes the layout (T115); an unknown pragma changes nothing (T118) | Refused as a preprocessor directive (B22) | FIXED (this commit, on the ruling that area 07 owns `!pragma`): `preprocessor` (area 09) hands a `!pragma` line to `pragma` in `skinparam.cr`, which records a `Pragma` element. `teoz`, with any value or none, is a no-op: burl has one layout engine, modelled on teoz (`08-layout.md`), so neither value changes what it draws, and the diagram stays renderable. `sequence_message_span` is `#layout?` (T120); every other pragma is recorded and read by nobody, as on the oracle (T118). Refused (`OutOfScope`, naming `!pragma`) where the oracle refuses: a malformed name (09 T128), any `graphviz_dot` (09 T97, T98), and `layout` or `svgsize` with no value (probed: exit 200 for both, the value is dereferenced). 07's scenario is `@parser` again, and 09's "A pragma is refused by name" is rewritten to "A pragma is recorded rather than refused" |
 | `scale` | Scales the image (T69) | `Unsupported` (B23) | FIXED (`7e970ed0`): a `Scale` element, geometric and uniform (`scale 2` = `dpi 192`), which does not make the diagram unrenderable; every `scale` form of G8 (probed: `2 height`, `200*100`, `max 300 height`, `max 200x100` all exit 0). `scale 0` and a zero divisor are refused (T73), and so is a malformed number (probed: `1.2.3`, exit 200); since the pragma commit the reason is `NotImplemented`, per 09's N9: `scale` is sequence syntax, and the error is about its argument |
 | `skin name` | Loads another skin, which moves geometry (T81); an unknown skin is rejected, exit 200 (09 T96) | `Unsupported` `skin`, `OutOfScope`, "not a line of the sequence grammar" | FIXED (this commit): refused by name as `NotImplemented`, per 09's N9: it is sequence syntax, and burl draws in its own theme |

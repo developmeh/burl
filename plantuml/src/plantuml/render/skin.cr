@@ -329,6 +329,8 @@ module PlantUML::Render
     end
 
     getter diagram : Diagram
+    # What the diagram's `<style>` draws (plan 1354 S12c), read once.
+    getter seq_style : SeqStyle { SeqStyle.of(@diagram) }
 
     def initialize(@diagram)
     end
@@ -436,6 +438,10 @@ module PlantUML::Render
     def colour(element : String, prop : Symbol, stereotype : String? = nil, before : Int32? = nil) : String?
       v = if el = raw(element, prop, stereotype, before)
             Colour.parse(el.value, "skinparam #{el.key}", el.line_number)
+          elsif element == "arrow" && prop == LINE && (styled = seq_style.arrow_colour)
+            # A `<style>` arrow LineColor (plan 1354 S12c); `SeqStyle` refuses it
+            # beside any ArrowColor key, so no skinparam is set here.
+            styled
           elsif default = DEFAULTS[{element, prop}]?
             default
           elsif prop == FONT || prop == STEREO_FONT

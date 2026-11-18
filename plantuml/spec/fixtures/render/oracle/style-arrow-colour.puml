@@ -1,0 +1,9 @@
+@startuml
+<style>
+arrow { LineColor green }
+</style>
+participant Alice
+actor Bob
+Alice -> Bob : a fairly long message text here
+Bob --> Alice : ok
+@enduml

@@ -172,6 +172,12 @@ module PlantUML
     # The builtins the preprocessor called while expanding the source
     # (09 S12), by name.
     getter preprocessor_calls : Set(String)
+    # Every `<style>` block a sequence diagram writes, read as one sheet
+    # (plan 1354 S12c), the line each block opened on, and the lines of the
+    # one-line blocks, which 1.2026.3's text art rejects.
+    getter style_sheet : StyleSheet::Sheet
+    getter style_lines : Array(Int32)
+    getter style_one_line : Array(Int32)
     # The warnings the preprocessor added while expanding the source,
     # before any command ran (`Preproc::Context#warnings`).
     getter preprocessor_warnings : Array(Array(String))
@@ -184,7 +190,8 @@ module PlantUML
                    @heading_aligns = {} of String => LegendHorizontal,
                    @heading_padded = Set(String).new,
                    @preprocessor_calls = Set(String).new,
-                   @preprocessor_warnings = [] of Array(String))
+                   @preprocessor_warnings = [] of Array(String),
+                   @style_sheet = StyleSheet::Sheet.new, @style_lines = [] of Int32, @style_one_line = [] of Int32)
     end
 
     # Columns in the order they are drawn: **a stable sort, by `order`,
