@@ -334,8 +334,13 @@ inside the drain's transaction and its dry run alike. It passes the
 merge through unchanged today. ADR-0057 §3's strand repair for notebook
 keys goes there with the key bindings plan's slice 4, which adds the
 built-in default keymap as a parameter. The repair must not be a hook
-that a program registers: a UI drain would repair and a CLI or MCP drain
-would not, and two copies merging the same rows would diverge.
+that a program registers. A drain runs from the window's merge preview,
+the CLI and the serve host, and the MCP server's merge report runs the
+same Pass as a dry run. A hook registered by the UI would repair in the
+first and not in the others, so two copies merging the same rows would
+diverge, and the report would disagree with the drain. (Corrected
+2026-11-18: this first said "a CLI or MCP drain"; no MCP tool drains,
+measured by burl-keys2 at `6164318a`.)
 
 **4. The count.** `Import::Report#settings_count` and
 `Result#settings_carried` count the keys whose value or presence the
