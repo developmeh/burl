@@ -1,0 +1,23 @@
+@startuml
+<style>
+// a line comment
+--ink: #00AA00;
+/* a block
+   comment */
+' a quote line
+state, diamond {
+  /' a PlantUML comment '/
+  BACKGROUNDCOLOR "#DDDDFF"
+  linecolor: var(--ink);
+  LineThickness 2px
+}
+arrow { LineColor #AA0000 ; FontColor #0000AA }
+unknownThing { LineColor #FF00FF }
+</style>
+state S1
+S1 : body
+state c <<choice>>
+[*] --> S1
+S1 --> c : go
+c --> [*]
+@enduml

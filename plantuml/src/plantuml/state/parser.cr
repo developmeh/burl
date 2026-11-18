@@ -1,4 +1,5 @@
 require "./kind"
+require "../style_sheet"
 
 module PlantUML::State
   # `parent` is the composite state it is declared or first named in (S3),
@@ -85,12 +86,14 @@ module PlantUML::State
     # `-` (stacked) or `|` (side by side).
     getter regions : Hash(String, Array(String))
     getter separators : Hash(String, Char)
+    # Every `<style>` block of the diagram, read as one sheet (S12a).
+    getter style : StyleSheet::Sheet
 
     def initialize(@diagram, @entities, @links, @fields = {} of String => Array({String, Int32}), @hide_empty = false,
                    @composites = Set(String).new, @uids = {} of String => Int32,
                    @notes = {} of String => Array(String), @link_notes = {} of Description::Link => Array(String),
                    @regions = {} of String => Array(String), @separators = {} of String => Char,
-                   @styles = {} of String => Style, @seed = nil.as(Int64?))
+                   @styles = {} of String => Style, @seed = nil.as(Int64?), @style = StyleSheet::Sheet.new)
     end
 
     # Each state's inline colours and border style (S10), and the block's
@@ -199,6 +202,7 @@ module PlantUML::State
       @styles = {} of String => Style
       @raw = raw
       @seed_lines = [] of String
+      @style = StyleSheet::Sheet.new
     end
 
     def graph : Graph
@@ -224,7 +228,7 @@ module PlantUML::State
         links << Description::Link.new(from, to, "", o.line_number, dashes, nil, true, false, false, [NOTE_TAG])
       end
       on_links = @link_notes.to_h { |i, body| {@links[i], body} }
-      g = Graph.new(d, ents, links, @fields, @hide_empty, @composites, ids, @notes, on_links, @regions, @separators, @styles, State.seed(@seed_lines, @raw))
+      g = Graph.new(d, ents, links, @fields, @hide_empty, @composites, ids, @notes, on_links, @regions, @separators, @styles, State.seed(@seed_lines, @raw), @style)
       g.mainframe = @mainframe
       g.frames = @frames
       g.json = @json
@@ -442,6 +446,8 @@ module PlantUML::State
         # Named whole: `hide empty description` (S2) and `hide stereotype`
         # (S11) are different slices.
         gap(number, raw, text.split(/#{WS}+/).join(' '))
+      when text =~ /\A<style>/i
+        return style_block(text, raw, number, lines, index)
       else
         gap(number, raw, text.split(/#{WS}+/).first)
       end

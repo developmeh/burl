@@ -193,9 +193,11 @@ style-import ::= "<style" WS* \w+ WS* "=" WS* quote? path quote? ">"
   with no value crashes the style parser (T88: exit 200, a
   `NullPointerException` in `StyleParser.parse`).
 - The one-line form is in the grammar
-  (`CommandStyleSingleLineCSS.java:66-69 @ 87fe16c`). **Both probes of
-  it were refused** (T85 with spaces, T86 without: exit 200, line 2).
-  Why is an open question.
+  (`CommandStyleSingleLineCSS.java:66-69 @ 87fe16c`). **The text-art
+  oracle refuses both probes of it** (T85 with spaces, T86 without: exit
+  200, line 2). *Re-recorded 2026-11-17 from 1.2026.10, plan 1355 S12a:*
+  the picture oracle draws both (1.2026.8 too), so the refusal is
+  1.2026.3's alone.
 - `<style file=...>` (`CommandStyleImport.java @ 87fe16c`) reads a file
   or a URL. UNMEASURED, and out of scope for burl on the same grounds
   as `!include`.
@@ -2403,7 +2405,7 @@ Alice -> Bob : hi
 participant-head#part1: rect(x=5,y=5,width=70.7859,height=59.0679,rx=2.5,sw=0.5) text(x=25,y=39.9659,font-size=14 'Alice')
 ```
 
-### T85. A one-line `<style>...</style>` with spaces is refused
+### T85. A one-line `<style>...</style>` with spaces is refused by the text-art oracle
 
 Probe `p40-style-oneline.puml`:
 
@@ -2417,7 +2419,11 @@ Bob --> Alice : ok
 @enduml
 ```
 
-`oracle.sh svg` exit 200; canvas 389x276; data-diagram-type (none: error image).
+`oracle.sh svg` exit 0; canvas 181x222; data-diagram-type SEQUENCE.
+
+*Re-recorded 2026-11-17 from 1.2026.10, plan 1355 S12a.* The line above is
+the picture oracle's; 1.2026.3 drew an error image here. The failing-line
+note and the stderr below are the text-art oracle's, which still refuses it.
 
 `oracle.sh utxt` names the failing line: `From string (line 2)` (1-based, counting `@startuml` as line 1).
 
@@ -2429,7 +2435,7 @@ ERROR
 Syntax Error? (Assumed diagram type: sequence)
 ```
 
-### T86. A one-line `<style>...</style>` without spaces is refused too
+### T86. A one-line `<style>...</style>` without spaces is refused by it too
 
 Probe `r17-style-oneline-nospace.puml`:
 
@@ -2440,7 +2446,10 @@ Alice -> Bob : hi
 @enduml
 ```
 
-`oracle.sh svg` exit 200; canvas 567x418; data-diagram-type (none: error image).
+`oracle.sh svg` exit 0; canvas 167x190; data-diagram-type SEQUENCE.
+
+*Re-recorded 2026-11-17 from 1.2026.10, plan 1355 S12a,* as T85: the picture
+oracle draws it, and the text-art oracle still refuses it.
 
 `oracle.sh utxt` names the failing line: `From string (line 2)` (1-based, counting `@startuml` as line 1).
 
@@ -3867,7 +3876,8 @@ whose *value* decides. Each row's example is in
 2. **Why are both one-line `<style>...</style>` probes refused** (T85,
    T86), when `CommandStyleSingleLineCSS`'s regex admits them? *Settles
    it:* run the same line under `-v` or a debugger, or bisect the body
-   down to `<style>x</style>`.
+   down to `<style>x</style>`. *Narrowed 2026-11-17 (plan 1355 S12a):* only
+   1.2026.3 refuses them; 1.2026.8 and 1.2026.10 draw both.
 3. **Why does `skinparam key`, with no value, report line 3 and not
    line 2?** The same holds for a brace value and a one-line block (T89,
    T90, T91). Some multi-line command seems to claim the skinparam line
