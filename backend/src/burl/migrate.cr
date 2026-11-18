@@ -1175,8 +1175,28 @@ module Burl
       objects = conn.scalar("SELECT COUNT(*) FROM temp.burl_doomed").as(Int64)
       return false if objects.zero?
 
-      announce_superseded_losses(conn, objects)
+      # Gathered now, because the rows they name are deleted below, and
+      # said only once the deletes have succeeded (plan 285, BUG: an open
+      # reported history lost that the delete guard kept). When the guard
+      # (`objects_keep_annotated`) aborts the delete, the migration's
+      # transaction rolls back, nothing is dropped, and saying "went with
+      # them" first would tell a person their checkpoints are gone.
+      losses = superseded_losses(conn, objects)
+      begin
+        delete_doomed!(conn)
+      rescue ex : SQLite3::Exception
+        notices.puts "burl: kept #{objects} object(s) written in a tag this build does not read -- " \
+                     "deleting them was refused (#{ex.message}), so nothing was dropped"
+        raise ex
+      end
+      losses.each { |line| notices.puts line }
+      true
+    end
 
+    # Where the drop's notices go: stderr, or a spec's buffer.
+    class_property notices : IO = STDERR
+
+    private def self.delete_doomed!(conn : DB::Connection) : Nil
       # Child rows before the objects they reference, so no foreign key
       # is left pointing at a row that has gone -- `#to_v21`'s ordering,
       # for its reason.
@@ -1198,7 +1218,6 @@ module Burl
       # hash was a root.
       conn.exec "DELETE FROM objects WHERE hash IN (SELECT hash FROM temp.burl_doomed)"
       conn.exec "DROP TABLE temp.burl_doomed"
-      true
     end
 
     # Is there anything to do? Asked with an `EXISTS` rather than a
@@ -1277,10 +1296,13 @@ module Burl
       OR instr(body, ',') = 0
       SQL
 
-    # What the drop costs, named on stderr before it happens.
-    private def self.announce_superseded_losses(conn : DB::Connection, objects : Int64) : Nil
-      STDERR.puts "burl: dropping #{objects} object(s) written in a superseded tag " \
-                  "(ADR-0016 rule 4) -- history from before the tag bump cannot be read by this build"
+    # What the drop costs, as the lines `#drop_superseded_objects!` prints
+    # once its deletes have succeeded. Read before them, since they delete
+    # the rows named here.
+    private def self.superseded_losses(conn : DB::Connection, objects : Int64) : Array(String)
+      lines = [] of String
+      lines << "burl: dropped #{objects} object(s) written in a superseded tag " \
+               "(ADR-0016 rule 4) -- history from before the tag bump cannot be read by this build"
 
       conn.query(<<-SQL) do |rs|
         SELECT name, kind, created_at FROM merkle_roots
@@ -1291,9 +1313,9 @@ module Burl
           name = rs.read(String)
           kind = rs.read(String)
           at = rs.read(String)
-          STDERR.puts "burl:   #{kind} '#{name}' (#{at}) went with them -- " \
-                      "it named objects this build cannot parse, so restoring to it " \
-                      "would have failed rather than worked"
+          lines << "burl:   #{kind} '#{name}' (#{at}) went with them -- " \
+                   "it named objects this build cannot parse, so restoring to it " \
+                   "would have failed rather than worked"
         end
       end
 
@@ -1305,8 +1327,8 @@ module Burl
                 OR theirs_hash IN (SELECT hash FROM temp.burl_doomed))
         SQL
       if discarded > 0
-        STDERR.puts "burl:   #{discarded} unresolved merge conflict(s) went with them: " \
-                    "their queued versions were objects in the superseded tag"
+        lines << "burl:   #{discarded} unresolved merge conflict(s) went with them: " \
+                 "their queued versions were objects in the superseded tag"
       end
 
       # `published_copies` and `imports` hold no foreign key to
@@ -1319,9 +1341,10 @@ module Burl
             OR consumed_root IN (SELECT hash FROM temp.burl_doomed)
         SQL
       if stranded > 0
-        STDERR.puts "burl:   #{stranded} published copy record(s) now name a root that is gone; " \
-                    "a drain from them will refuse rather than misbehave"
+        lines << "burl:   #{stranded} published copy record(s) now name a root that is gone; " \
+                 "a drain from them will refuse rather than misbehave"
       end
+      lines
     end
 
     private def self.live_tree_current?(conn : DB::Connection) : Bool
