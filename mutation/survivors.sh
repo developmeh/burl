@@ -1,7 +1,18 @@
 #!/usr/bin/env bash
 # Write the survivors file from a run's results.tsv (#532).
 #
-#   mutation/survivors.sh <results.tsv> <worktree> <commit-it-was-run-at>
+#   mutation/survivors.sh <results.tsv> <worktree> <commit-it-was-run-at> <population>
+#
+# ## Whole tree or sample: the header has to say which
+#
+# <population> is `whole`, or `sample <what was drawn, from what, and
+# with which seed>`. It is written into the header as `# population`.
+# There is no default, because nothing in the rows can tell the two
+# apart: a sample's file simply lacks every key that was not drawn.
+# `ratchet.sh compare` reads a missing key as killed, which it reports as
+# progress, so a sample compared with a whole-tree file reports most of
+# the tree as newly tested. `compare` refuses a sample for that reason,
+# and it can only refuse what the header declares.
 #
 # ## The key is NOT a line number
 #
@@ -18,6 +29,15 @@
 # that survived.
 set -uo pipefail
 R="${1:?results.tsv}"; W="${2:?worktree}"; AT="${3:?commit the results were produced at}"
+POP="${4:-}"
+case "$POP" in
+  whole | 'sample '?*) ;;
+  *)
+    echo "survivors: REFUSING -- name the population: 'whole', or 'sample <what was drawn>' (got '$POP')." >&2
+    echo "  A sample's file lacks every key that was not drawn, and compare reads a missing key as killed." >&2
+    exit 2
+    ;;
+esac
 here="$(cd "$(dirname "$0")" && pwd)"
 
 [ -s "$R" ] || { echo "survivors: REFUSING -- $R is empty or missing" >&2; exit 2; }
@@ -90,8 +110,8 @@ token_present() {                  # token_present <file> <line> <op> <tok>
 linehash() { sed -n "${2}p" "$1" | sed 's/^[ \t]*//; s/[ \t]*$//' | md5sum | cut -c1-8; }
 
 printf '# burl mutation survivors -- #532\n#\n'
-printf '# commit\t%s\n# operator-set\t%s\n# recorded\t%s\n#\n' \
-  "$commit" "$opset" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+printf '# commit\t%s\n# operator-set\t%s\n# population\t%s\n# recorded\t%s\n#\n' \
+  "$commit" "$opset" "$POP" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 printf '# A SHORT SURVIVORS FILE IS NEVER SELF-EVIDENTLY GOOD NEWS.\n'
 printf '# Every known failure mode of this oracle produces FEWER survivors --\n'
 printf '# an unrestored tree, a baseline whose run never happened, a baseline\n'

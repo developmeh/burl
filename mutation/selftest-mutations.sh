@@ -88,6 +88,33 @@ try() {  # try <label> <expected-case> <file> <sed-expr>
   else printf 'BROAD   %-30s %s cases red, expected 1\n' "$label" "$n"; fail=1; fi
 }
 
+# A guard that is the only thing holding a NAMED SET of cases, each of
+# which must go red, and nothing else. fresh's allowlist is the one: the
+# replace and submodule flags decide what the diff SHOWS, and the
+# allowlist is what refuses what it shows, so their cases go red with it
+# as well as with their own flag. The set is written out rather than
+# counted, so a fourth case going red is BROAD, not accepted.
+try_set() {  # try_set <label> <case|case|...> <file> <sed-expr>
+  local label="$1" set="$2" file="$g/$3" expr="$4" out n rc want c missing=""
+  cp "$file" "$file.bak"; sed -i "$expr" "$file"
+  out="$(timeout "$MUT_ARM_DEADLINE" bash "$g/mutation/selftest-gate.sh" 2>&1)"; rc=$?
+  cp "$file.bak" "$file"; rm -f "$file.bak"
+  if [ "$rc" = "124" ]; then
+    printf 'HUNG    %-30s the suite did not finish in %ss\n' "$label" "$MUT_ARM_DEADLINE"; fail=1; return
+  fi
+  want=0
+  while IFS= read -r c; do
+    want=$((want + 1))
+    printf '%s' "$out" | grep -q "^FAIL  $c" || missing="$missing \"$c\""
+  done < <(printf '%s\n' "$set" | tr '|' '\n')
+  if [ -n "$missing" ]; then
+    printf 'VACUOUS %-30s guard removed, these stayed green:%s\n' "$label" "$missing"; fail=1; return
+  fi
+  n="$(printf '%s' "$out" | grep -c '^FAIL')"
+  if [ "$n" = "$want" ]; then printf 'ok      %-30s exactly its %s cases go red\n' "$label" "$want"
+  else printf 'BROAD   %-30s %s cases red, expected its %s\n' "$label" "$n" "$want"; fail=1; fi
+}
+
 
 # ## Two arms, because a REMOVAL test passes a TAUTOLOGICAL guard
 #
@@ -109,7 +136,20 @@ try 'chain: judged x-check' 'chain: an unenumerated'    mutation/chain.awk    's
 try 'chain: killer present' 'chain: a kill with no'     mutation/chain.awk    's|^    if (nokiller > 0) {|    if (0) {|'
 try 'fresh: file exists'    'fresh: no survivors file'  mutation/ratchet.sh   's|^  if \[ ! -s "\$S" \]; then|  if false; then|'
 try 'fresh: zero survivors' 'fresh: zero survivors'     mutation/ratchet.sh   's|^  if \[ "\$rows" = "0" \]; then|  if false; then|'
-try 'fresh: commit match'   'fresh: recorded elsewhere' mutation/ratchet.sh   's|^  if \[ "\$rec" != "\$want" \]; then|  if false; then|'
+try 'fresh: ancestry'       'fresh: recorded elsewhere' mutation/ratchet.sh   's|^    if ! git -C "\$W" merge-base --is-ancestor .*|    if false; then|'
+try_set 'fresh: allowlist'  'fresh: a source change|fresh: a replaced commit|fresh: a hidden submodule' mutation/ratchet.sh   's|^    if \[ -n "\$extra" \]; then|    if false; then|'
+try 'writer: population'    'writer: no population'     mutation/survivors.sh 's|^case "\$POP" in|case whole in|'
+try 'compare: whole only'   'compare: a sample'         mutation/ratchet.sh   's|^    if \[ "\$(header population "\$f")" != "whole" \]; then|    if false; then|'
+try 'compare: one pop line' 'compare: no population'    mutation/ratchet.sh   's|^    if \[ "\$(headers population "\$f")" != "1" \]; then|    if false; then|'
+try 'fresh: one commit line' 'fresh: two commit lines'  mutation/ratchet.sh   's|^  if \[ "\$(headers commit "\$S")" != "1" \]; then|  if false; then|'
+try 'fresh: full sha'       'fresh: a symbolic commit'  mutation/ratchet.sh   's|^  if \[ "\$(git -C "\$W" rev-parse -q --verify .*|  if false; then|'
+try 'fresh: population'     'fresh: no population line' mutation/ratchet.sh   's|^  if \[ "\$(headers population "\$S")" != "1" \] .*|  if false; then|'
+try 'fresh: no renames'     'fresh: a source renamed'   mutation/ratchet.sh   's|diff --no-renames |diff |'
+try 'fresh: no replace'     'fresh: a replaced commit'  mutation/ratchet.sh   's|^  export GIT_NO_REPLACE_OBJECTS=1$|  :|'
+try 'fresh: submodules'     'fresh: a hidden submodule' mutation/ratchet.sh   's|--ignore-submodules=none ||'
+try 'fresh: no deletions'   'fresh: a source renamed'   mutation/ratchet.sh   's|^    if \[ -n "\$gone" \]; then|    if false; then|'
+try 'fresh: diff checked'   'fresh: a diff that fails'  mutation/ratchet.sh   's|^    if ! changed="\$(\(git -C "\$W" diff [^)]*\))"; then|    changed="$(\1)"; if false; then|'
+try 'fresh: blank rows'     'fresh: zero survivors'     mutation/ratchet.sh   "s| -e '\\^\\\$' | |"
 try 'fresh: operator set'   'fresh: other operator set' mutation/ratchet.sh   's|^  if \[ "\$opset" != "\$now" \]; then|  if false; then|'
 try 'audit: unruled'        'audit: unruled survivors'  mutation/ratchet.sh   's|^  if \[ "\$undecided" -gt 0 \]; then|  if false; then|'
 # The runner's own guards (#532 slice 1, and the build entry).
@@ -261,7 +301,8 @@ try 'commit equality (taut)'   'writer: wrong commit'      mutation/survivors.sh
 try 'chain: judged (taut)'     'chain: an unenumerated'    mutation/chain.awk    's|if (bysub != byadd) {|if (bysub != bysub) {|'
 try 'chain: killer (taut)'     'chain: a kill with no'     mutation/chain.awk    's|if (nokiller > 0) {|if (nokiller > nokiller) {|'
 try 'fresh: zero rows (taut)'  'fresh: zero survivors'     mutation/ratchet.sh   's|if \[ "\$rows" = "0" \]; then|if [ "$rows" != "$rows" ]; then|'
-try 'fresh: commit (taut)'     'fresh: recorded elsewhere' mutation/ratchet.sh   's|if \[ "\$rec" != "\$want" \]; then|if [ "$rec" != "$rec" ]; then|'
+try 'fresh: ancestry (taut)'   'fresh: recorded elsewhere' mutation/ratchet.sh   's|--is-ancestor "\$rec" "\$want"|--is-ancestor "$want" "$want"|'
+try_set 'fresh: allowlist (taut)' 'fresh: a source change|fresh: a replaced commit|fresh: a hidden submodule' mutation/ratchet.sh   "s#grep -vxE 'mutation/survivors#grep -vxE '.*|mutation/survivors#"
 try 'fresh: opset (taut)'      'fresh: other operator set' mutation/ratchet.sh   's|if \[ "\$opset" != "\$now" \]; then|if [ "$opset" != "$opset" ]; then|'
 try 'audit: undecided (taut)'  'audit: unruled survivors'  mutation/ratchet.sh   's|if \[ "\$undecided" -gt 0 \]; then|if [ "$undecided" -gt "$undecided" ]; then|'
 # The baseline count, compared with itself: every full run reads RAN,
@@ -273,7 +314,15 @@ try 'stillborn threshold (taut)' 'stillborn: the control runs' mutation/lib.sh  
 try 'watch: version (taut)'    'watch: an old burl-mcp'   mutation/run-watch.sh 's#"\$MCP_MIN" "\$v" | sort -V#"$MCP_MIN" "$MCP_MIN" | sort -V#'
 echo
 echo "no tautology arm -- these are EXISTENCE checks, so removal is the only mutation:"
-echo "    results-missing check, token_present (drift), fresh: file exists"
+echo "    results-missing check, token_present (drift), fresh: file exists,"
+echo "    writer: population, fresh: no renames, fresh: no deletions, fresh: no replace,"
+echo "    fresh: submodules"
+echo "no tautology arm, deliberately -- fresh: full sha, fresh: population, compare: whole only,"
+echo "    fresh: one commit line and compare: one pop line compare to a constant or to what"
+echo "    the value resolves to, and their removal arms cover them"
+echo "no arm at all -- fresh's outer rec != want test is a fast path: with it"
+echo "    forced true, an equal commit is its own ancestor with an empty diff, so it"
+echo "    is an equivalent mutant. The two guards inside it carry the arms."
 echo "no arm of its own -- run-watch.sh's ssh exit and remote 'error' checks are"
 echo "    backed by its group-line check, so either removed alone still counts the probe."
 [ "$fail" = "0" ] && echo "gate mutations: every guard is the only thing holding its case, both arms." \
