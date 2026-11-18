@@ -559,7 +559,9 @@ describe Burl::HtmlExport do
     end
 
     it "renders a non-markdown body as source rather than markdown" do
-      export([note(1_i64, "Root", "# not a heading", format: "todotxt")]) do |dir|
+      # A plain note: todo.txt has its own task list since BUG EXPORTKINDS
+      # (html_export_todo_spec.cr).
+      export([note(1_i64, "Root", "# not a heading", format: "plain")]) do |dir|
         page = read_page(dir, "1-Root.html")
         page.should contain("# not a heading")
         page.should_not contain("<h1># not a heading</h1>")

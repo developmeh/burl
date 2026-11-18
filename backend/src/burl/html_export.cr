@@ -9,6 +9,7 @@ require "./citations"
 require "./attachment"
 require "./attachment_destinations"
 require "./html_export_questions"
+require "./html_export_todo"
 
 module Burl
   # "Export HTML...": a whole `.burl` (or one subtree of it) written out
@@ -602,6 +603,8 @@ module Burl
         html = Cmark.gfm_to_html(markdown_with_links(body, site, anchors, citations), options)
         html = put_question_cards(html, cards, marks) if marks
         anchors.empty? ? html : html.gsub(CODE_LINK) { anchors[$1.to_i] }
+      elsif note.format == "todotxt"
+        todo_html(note.body, site)
       else
         "<pre class=\"burl-source\">#{escaped_with_links(note.body, site)}</pre>\n"
       end
@@ -891,6 +894,30 @@ module Burl
       .burl-question-field { display: inline-block; min-width: 12rem;
                              border-bottom: 1px solid var(--muted);
                              text-indent: 0; }
+      /* A todo.txt note (BUG EXPORTKINDS, html_export_todo.cr), drawn as
+         burl-ui's reading view draws it, in burl's own theme colours:
+         .burl-todo is the list; .burl-todo-mark the [ ] or [x];
+         .burl-todo-priority the (A); .burl-todo-project, .burl-todo-context
+         and .burl-todo-pair the tokens burl colours; .burl-todo-done a done
+         task, muted throughout; .burl-todo-gap a blank line. */
+      .burl-todo { list-style: none; padding: 0; margin: 0; --todo-ink: #505050;
+                   --todo-muted: #828282; --todo-marker: #0052ac;
+                   --todo-strong: #be2137; --todo-link: #0079f1;
+                   --todo-qualifier: #0052ac; --todo-code: #00752c; }
+      @media (prefers-color-scheme: dark) {
+        .burl-todo { --todo-ink: #e6e6e3; --todo-muted: #9a9a95;
+                     --todo-marker: #79b0e0; --todo-strong: #ef7d8c;
+                     --todo-link: #79b0e0; --todo-qualifier: #9ec5f0;
+                     --todo-code: #7fcf95; }
+      }
+      .burl-todo li { margin: 0.2rem 0; padding-left: 2.1rem;
+                      text-indent: -2.1rem; color: var(--todo-ink); }
+      .burl-todo li.burl-todo-done, .burl-todo li.burl-todo-done * { color: var(--todo-muted); }
+      .burl-todo-mark { font-family: ui-monospace, monospace; color: var(--todo-marker); }
+      .burl-todo-priority { color: var(--todo-strong); }
+      .burl-todo-project, .burl-todo a { color: var(--todo-link); }
+      .burl-todo-context { color: var(--todo-qualifier); }
+      .burl-todo-pair { color: var(--todo-code); }
       CSS
 
     # One complete page. `lang="en"` is a guess and the only one here --
