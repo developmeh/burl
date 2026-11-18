@@ -2707,8 +2707,23 @@ module Burl
       return unless object
       hash, kind, size, body = object
       Merkle.check_object!(hash, kind, size, body, edges, edge_kinds)
+    rescue ex : Merkle::FromTheFuture
+      newer!
     rescue ex : Merkle::Error
       damaged!(ex.message.to_s)
+    end
+
+    # A source holding an object in a tag newer than this build knows is
+    # not damaged: it was written by a newer burl, and this one is old
+    # (`Merkle::FromTheFuture`'s own header says so). Before this it was
+    # rescued as `Merkle::Error` above and refused as "the source's object
+    # store is damaged", which put the wrong word first on every drain path
+    # (measured for ADR-0056, 2026-11-18: report, apply and serve's
+    # /receive alike).
+    private def self.newer! : NoReturn
+      raise Refused.new("the source was written by a NEWER burl than this one, so nothing was drained. " \
+                        "Your notes and the source are fine; this build is old. Upgrade burl, or restart " \
+                        "a long-running burl-mcp so it picks up the current build, then drain again")
     end
 
     private def self.damaged!(detail : String) : NoReturn
