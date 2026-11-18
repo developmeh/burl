@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Verifies that `ui/src/ui.cr`'s `--help` text still names chords that
 # burl answers (#242), by reading the keymap's rows in
-# `ui/src/burl_ui/keymap.cr`.
+# `backend/src/burl/keymap.cr`. Run from `ui/`; the nix check copies the
+# file beside the script and names it in `BURL_KEYMAP_CR`.
 #
 # The failure this closes: `--help` kept saying "<accel>-K find" after
 # #150 moved the binding to <accel>-F. Nothing read the two sides
@@ -21,7 +22,7 @@
 set -uo pipefail
 
 ui_cr="src/ui.cr"
-keymap_cr="src/burl_ui/keymap.cr"
+keymap_cr="${BURL_KEYMAP_CR:-../backend/src/burl/keymap.cr}"
 rc=0
 
 work="$(mktemp -d)"
