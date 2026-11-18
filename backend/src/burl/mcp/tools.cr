@@ -1965,7 +1965,8 @@ module Burl
                        "would add, replace, remove or link at home, and attachment_bytes " \
                        "the size of the bytes that would arrive; a shortcut and a light copy's " \
                        "absent handle count and bring no bytes. A queued attachment conflict is in " \
-                       "the conflict count, not this one. A copy that has not moved since it was last " \
+                       "the conflict count, not this one. settings_count is how many of the file's " \
+                       "pinned settings the drain would change at home. A copy that has not moved since it was last " \
                        "drained comes back with nothing_to_do true and detail naming the import " \
                        "that consumed it.",
           input_schema: <<-JSON

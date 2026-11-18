@@ -4,11 +4,8 @@ require "./spec_helper"
 #
 # What this suite holds still is the part that is a *decision* rather
 # than a table -- ADR-0040 §1 through §8 -- and every example names the
-# section it holds. The drain (§6) and revert (§7) examples are
-# `pending` rather than written: the first waits on `Import.read_source`
-# (#388) landing so theirs' pins can be read beside theirs' notes, the
-# second on `Checkout.revert!`'s transaction being settled (#479, #480).
-# They are here now, and not on the ticket, for #205's reason: a list of
+# section it holds. The drain's (§6) were pending until plan 1501 slice
+# 3b built the merge, and were written for #205's reason: a list of
 # intended assertions that lives outside the suite is the list that
 # never gets written, and each `pending` prints in every run.
 
@@ -19,6 +16,44 @@ end
 private def root_body(db : Burl::Database) : String
   db.merkle.object(db.merkle.root_hash).not_nil!
 end
+
+# Pin `key` on `db` as `device` did, at `at` when given. `updated_at` is
+# outside the hash (§3), so setting it after the write moves nothing.
+private def fs_pin(db : Burl::Database, key : String, value : String, device : String,
+                   at : String? = nil) : Nil
+  settings_for(db, device).set!(key, value)
+  db.db.exec("UPDATE file_settings SET updated_at = ? WHERE key = ?", at, key) if at
+end
+
+private def fs_row(db : Burl::Database, key : String) : {String, String}?
+  db.db.query_one?("SELECT value, device FROM file_settings WHERE key = ?", key, as: {String, String})
+end
+
+# §6 between two real copies: home with one note and `seed`'s pins,
+# saved and copied out (the base), then `copy_side` and `home_side` each
+# write their own, and the block drains or reports.
+private def fs_pair(seed : Proc(Burl::Database, Nil), home_side : Proc(Burl::Database, Nil),
+                    copy_side : Proc(Burl::Database, Nil), &)
+  with_test_db do |home|
+    Burl::Notes.new(home.db).create(nil, "A note", body: "text")
+    seed.call(home)
+    home.save
+    with_scratch_path do |copy_path|
+      home.publish_copy_to(copy_path)
+      copy = Burl::Database.open(copy_path)
+      begin
+        copy_side.call(copy)
+      ensure
+        copy.save
+        copy.close
+      end
+      home_side.call(home)
+      yield home, copy_path
+    end
+  end
+end
+
+private FS_NONE = ->(_db : Burl::Database) { nil }
 
 # A `burl-tree-v1` root over the file's current top-level notes, planted
 # as the live root the way every file written before v18 carries one:
@@ -246,16 +281,166 @@ describe Burl::FileSettings do
     # what this was checking sideways.
   end
 
-  # §6 -- the drain, per key. Written once `Import.read_source` (#388)
-  # has landed and theirs' pins can be read beside theirs' notes.
-  pending "a drain carries a pin theirs added and mine never touched"
-  pending "a drain keeps a pin mine changed and theirs never touched"
-  pending "a drain unpins a key theirs unpinned, with no tombstone row anywhere"
-  pending "both sides pinning the same key to the same value is not a conflict and consults no timestamp"
-  pending "both sides pinning the same key to different values takes the later updated_at, and the greater device on a tie"
-  pending "a settings-only difference between two copies is not nothing_to_do"
-  pending "a drain queues no merge_conflicts row for a settings difference"
-  pending "Import.report counts the pins a drain would carry, and report and apply! agree"
+  # §6 -- the drain, per key, between two real copies (plan 1501 slice
+  # 3b). Each prediction was written before the first run.
+  describe "the drain" do
+    it "a drain carries a pin theirs added and mine never touched" do
+      # Predicted: home gains font_size 23 with theirs' device, and the
+      # merged root is consistent.
+      fs_pair(FS_NONE, FS_NONE, ->(c : Burl::Database) { fs_pin(c, "font_size", "23", "dev-copy") }) do |home, path|
+        home.import_from!(path)
+        fs_row(home, "font_size").should eq({"23", "dev-copy"})
+        home.merkle.consistent?.should be_true
+      end
+    end
+
+    it "a drain keeps a pin mine changed and theirs never touched" do
+      # Predicted: home keeps its 16 though theirs still holds the base's 14.
+      fs_pair(->(h : Burl::Database) { fs_pin(h, "font_size", "14", "dev-base") },
+        ->(h : Burl::Database) { fs_pin(h, "font_size", "16", "dev-home") },
+        ->(c : Burl::Database) { Burl::Notes.new(c.db).create(nil, "Copy note", body: "x"); nil }) do |home, path|
+        home.import_from!(path)
+        fs_row(home, "font_size").should eq({"16", "dev-home"})
+      end
+    end
+
+    it "a drain unpins a key theirs unpinned, with no tombstone row anywhere" do
+      # Predicted: no font_size row at home after, and no row of any kind
+      # standing for the deletion: the table holds only wrap_at.
+      fs_pair(->(h : Burl::Database) { fs_pin(h, "font_size", "14", "dev-base"); fs_pin(h, "wrap_at", "80", "dev-base") },
+        FS_NONE, ->(c : Burl::Database) { settings_for(c).unset!("font_size"); nil }) do |home, path|
+        home.import_from!(path)
+        home.db.query_all("SELECT key FROM file_settings ORDER BY key", as: String).should eq(["wrap_at"])
+        home.merkle.consistent?.should be_true
+      end
+    end
+
+    it "both sides pinning the same key to the same value is not a conflict and consults no timestamp" do
+      # Predicted: home's row stands, evidence and all, although theirs'
+      # is later: equal values never reach the timestamp.
+      fs_pair(FS_NONE,
+        ->(h : Burl::Database) { fs_pin(h, "font_size", "18", "dev-home", "2026-01-01T00:00:00.000Z") },
+        ->(c : Burl::Database) { fs_pin(c, "font_size", "18", "dev-copy", "2026-06-01T00:00:00.000Z") }) do |home, path|
+        result = home.import_from!(path)
+        fs_row(home, "font_size").should eq({"18", "dev-home"})
+        result.settings_carried.should eq(0)
+        result.conflict_count.should eq(0)
+      end
+    end
+
+    it "both sides pinning the same key to different values takes the later updated_at, and the greater device on a tie" do
+      # Predicted: wrap_at goes to theirs' later 100; font_size, written
+      # at one instant on both, goes to "dev-z", the greater device:
+      # theirs here, so the tie-break, not the default, decides it.
+      at = "2026-03-01T00:00:00.000Z"
+      fs_pair(FS_NONE,
+        ->(h : Burl::Database) {
+          fs_pin(h, "wrap_at", "72", "dev-home", "2026-01-01T00:00:00.000Z")
+          fs_pin(h, "font_size", "20", "dev-a", at)
+        },
+        ->(c : Burl::Database) {
+          fs_pin(c, "wrap_at", "100", "dev-copy", "2026-02-01T00:00:00.000Z")
+          fs_pin(c, "font_size", "12", "dev-z", at)
+        }) do |home, path|
+        home.import_from!(path)
+        fs_row(home, "wrap_at").should eq({"100", "dev-copy"})
+        fs_row(home, "font_size").should eq({"12", "dev-z"})
+      end
+    end
+
+    it "a settings-only difference between two copies is not nothing_to_do" do
+      # Predicted: the copy changed only a pin; the drain applies it and
+      # says so, rather than answering "already consumed".
+      fs_pair(FS_NONE, FS_NONE, ->(c : Burl::Database) { fs_pin(c, "theme", "dark", "dev-copy") }) do |home, path|
+        result = home.import_from!(path)
+        result.nothing_to_do.should be_false
+        result.settings_carried.should eq(1)
+        fs_row(home, "theme").should eq({"dark", "dev-copy"})
+      end
+    end
+
+    it "a drain queues no merge_conflicts row for a settings difference" do
+      # Predicted: two different values for one key, and nothing queued.
+      fs_pair(FS_NONE, ->(h : Burl::Database) { fs_pin(h, "tab_size", "2", "dev-home") },
+        ->(c : Burl::Database) { fs_pin(c, "tab_size", "8", "dev-copy") }) do |home, path|
+        home.import_from!(path)
+        home.db.scalar("SELECT count(*) FROM merge_conflicts").should eq(0)
+        Burl::Conflicts.pending(home).should be_empty
+      end
+    end
+
+    it "Import.report counts the pins a drain would carry, and report and apply! agree" do
+      # Predicted: 2 -- theirs' new font_size and theirs' unpin of
+      # wrap_at; home's own theme is not a carry. The report writes
+      # nothing, so home still holds wrap_at until the drain.
+      fs_pair(->(h : Burl::Database) { fs_pin(h, "wrap_at", "80", "dev-base") },
+        ->(h : Burl::Database) { fs_pin(h, "theme", "dark", "dev-home") },
+        ->(c : Burl::Database) { fs_pin(c, "font_size", "23", "dev-copy"); settings_for(c).unset!("wrap_at"); nil }) do |home, path|
+        report = home.import_report(path)
+        report.settings_count.should eq(2)
+        report.empty?.should be_false
+        fs_row(home, "wrap_at").should_not be_nil
+        home.import_from!(path).settings_carried.should eq(report.settings_count)
+        home.db.query_all("SELECT key FROM file_settings ORDER BY key", as: String).should eq(["font_size", "theme"])
+      end
+    end
+
+    it "carries a key this build does not read, as a newer burl's notebook key row would arrive" do
+      # Predicted: ADR-0057's `key:tree:ctrl+l` row, which no build reads
+      # yet, arrives as written; §3 says an unknown key is preserved
+      # through every drain, and the merge treats it as any other.
+      fs_pair(FS_NONE, FS_NONE, ->(c : Burl::Database) {
+        c.db.exec "INSERT INTO file_settings (key, value, device) VALUES ('key:tree:ctrl+l', 'next-action', 'dev-copy')"
+        c.merkle.update_root!
+        nil
+      }) do |home, path|
+        home.import_from!(path)
+        fs_row(home, "key:tree:ctrl+l").should eq({"next-action", "dev-copy"})
+        home.merkle.consistent?.should be_true
+      end
+    end
+
+    it "keeps a pin one side changed and the other deleted, as a note's edit outlives its deletion" do
+      # Predicted: theirs deleted font_size and home changed it, so
+      # home's 16 stays; a deletion has no updated_at to compare.
+      fs_pair(->(h : Burl::Database) { fs_pin(h, "font_size", "14", "dev-base") },
+        ->(h : Burl::Database) { fs_pin(h, "font_size", "16", "dev-home") },
+        ->(c : Burl::Database) { settings_for(c).unset!("font_size"); nil }) do |home, path|
+        home.import_from!(path)
+        fs_row(home, "font_size").should eq({"16", "dev-home"})
+      end
+    end
+
+    it "classifies every key Fork.write! sets as copy-local, so the next one cannot drain home by accident" do
+      # Predicted: a fork of a note with guidance from home sets exactly
+      # fork_of and guidance_from_home, and both are COPY_LOCAL_KEYS.
+      with_test_db do |home|
+        notes = Burl::Notes.new(home.db)
+        rules = notes.create(nil, "Rules", body: "rules")
+        guidance = Burl::Guidance.new(home.db)
+        guidance.set(rules.id, ["never push"])
+        guidance.accept!(rules.id)
+        plan = notes.create(rules.id, "Plan", body: "plan")
+        home.save
+        with_scratch_path do |path|
+          Burl::Fork.write!(home, plan.id, path)
+          fork = Burl::Database.open(path)
+          begin
+            set = fork.db.query_all("SELECT key FROM file_settings ORDER BY key", as: String)
+            set.should eq(["fork_of", "guidance_from_home"])
+            (set - Burl::FileSettings::COPY_LOCAL_KEYS).should be_empty
+          ensure
+            fork.close
+          end
+        end
+      end
+      # And by source, for a key set on a path this fixture does not take.
+      source = File.read(File.join(__DIR__, "..", "src", "burl", "fork.cr"))
+      named = source.scan(/\.set!\("([a-z_:]+)"/).map(&.[1]).uniq.sort
+      named.should eq(["fork_of", "guidance_from_home"])
+      (named - Burl::FileSettings::COPY_LOCAL_KEYS).should be_empty
+    end
+  end
 
   # §7 -- revert.
   describe "revert" do

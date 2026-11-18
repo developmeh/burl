@@ -2,6 +2,11 @@
 
 ## Status
 
+**§6 built 2026-11-18** (plan 1501 slice 3b): a drain now merges file
+settings. See *As built* under §6, which adds a rule for one side
+deleting a key the other changed, the copy-local keys, a single repair
+point for a layer above, and the report's count.
+
 **Proposed — 2026-09-08.** Ticket
 [#49](https://todo.sr.ht/~ninjapanzer/burl/49), slice 1. The two
 decisions here that were Paul's to make were made on 2026-09-08 and are
@@ -288,6 +293,70 @@ The one edit outside the Planner is in `Import.read_source`: theirs'
 `file_settings` rows, read from the attached scratch beside theirs'
 notes and blocks, as one more field of `Source`. That method is under
 #388 and the field is added on top of #388's shape, not before it.
+
+#### As built (plan 1501 slice 3b, 2026-11-18)
+
+§6 was not built when this record was written, so until slice 3b a
+drain carried no setting at all. ADR-0057 §3 measured that: a copy
+pinned a font size and edited a note, and only the note arrived. It is
+built now as described above (`FileSettings.merge`, called from the
+Pass's `apply!`, so the dry run and the drain agree), with four
+additions.
+
+**1. A row the table above leaves out: one side deleted the key and the
+other changed it.** The change stays. A drain keeps a note that one side
+deleted and the other edited, and a pin follows the same rule. It could
+not use the last row anyway: a deletion leaves no row, so it has no
+`updated_at` to compare.
+
+**2. Copy-local keys are never merged** (`FileSettings::COPY_LOCAL_KEYS`:
+`fork_of`, `guidance_from_home`; burl-coordinator, 2026-11-18). Only
+`Fork.write!` sets them, and they say what a fork *is*, not how the
+notebook should look. The drain reads them off theirs' tree to shape a
+fork's import (`Import.fork_shape`). A drain leaves both exactly as the
+receiving file has them.
+
+The direction that needs this was measured, and it is not the one first
+argued. When home drains a fork, the base is the tree home pinned when
+it wrote the fork, which already holds both keys. Merging per key, home
+then reads "theirs unchanged, mine absent" and correctly takes nothing.
+**When the fork drains home**, the same base meets a home holding
+neither key, which reads as "theirs unpinned". Without the exclusion the
+fork lost both keys: the drain carried 2 and left the fork with no key
+at all. With `guidance_from_home` gone, its copy of home's guidance
+became editable (`FromHomeRefused` no longer raised).
+`fork_import_spec` holds the fork-drains-home case. A spec reads every
+key `fork.cr` sets and requires each to be in the list, so the next
+marker a fork writes is classified before it can drain.
+
+**3. One call point for a layer above** (`FileSettings.after_merge`),
+inside the drain's transaction and its dry run alike. It passes the
+merge through unchanged today. ADR-0057 §3's strand repair for notebook
+keys goes there with the key bindings plan's slice 4, which adds the
+built-in default keymap as a parameter. The repair must not be a hook
+that a program registers: a UI drain would repair and a CLI or MCP drain
+would not, and two copies merging the same rows would diverge.
+
+**4. The count.** `Import::Report#settings_count` and
+`Result#settings_carried` count the keys whose value or presence the
+drain changes at home. The CLI prints `N file setting(s)` under its
+counts, and the MCP report gains `settings_count`. `Report#empty?` is
+false when only settings would change. The window's import preview does
+not draw the count yet: that is a frame of its own (plan 285). Until it
+lands, a drain whose only change is a setting shows zero counts in that
+panel and still applies the setting.
+
+**What a person notices**, key by key, now that every portable key
+travels:
+- `font_size`, `wrap_at`, `tab_size`, `theme`: a pin set in one copy
+  shows up in the other after a drain, which is the point of #49.
+- `guidance_enable`: turning guidance off in one copy turns it off in
+  the other. Paul chose per-file on purpose (#525).
+- `changes_enable`: "what changed since you looked", switched on in one
+  copy, switches on in the other. ADR-0053 §3 already expected that. The
+  per-device `note_seen` rows still never merge.
+- A key this build does not read, such as ADR-0057's
+  `key:<mode>:<chord>`, merges like any other (§3).
 
 ### 7. Revert restores settings
 
