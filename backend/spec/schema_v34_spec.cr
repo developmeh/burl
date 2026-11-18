@@ -114,3 +114,23 @@ describe "schema 34 (plan 430 slice 2)" do
     end
   end
 end
+
+describe "schema 34's recipe acceptance (plan 430 slice 3)" do
+  # Predicted: a file v34 already reached with slice 2's migration (the
+  # format, no acceptance table) gains the table on its next open, and a
+  # second open changes nothing.
+  it "adds recipe_acceptance to a v34 file without it" do
+    with_scratch_path do |path|
+      Burl::Database.create(path).close
+      with_raw34(path) do |raw|
+        raw.exec "DROP TABLE recipe_acceptance"
+        raw.scalar("SELECT count(*) FROM sqlite_schema WHERE name = 'recipe_acceptance'").should eq(0)
+      end
+      Burl::Database.open(path).close
+      with_raw34(path) do |raw|
+        raw.scalar("SELECT count(*) FROM sqlite_schema WHERE name = 'recipe_acceptance'").should eq(1)
+        raw.scalar("PRAGMA user_version").should eq(Burl::Migrate::CURRENT_VERSION)
+      end
+    end
+  end
+end

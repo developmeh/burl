@@ -3952,12 +3952,36 @@ module Burl
     # row is copied unchanged and nothing hashed moves, so it may sit
     # anywhere relative to the rehash. The FTS index is not rebuilt: its
     # rowids are the notes' ids, which the copy keeps, and the triggers
-    # come back exactly as they were. Idempotent on the CHECK, so a file
-    # already carrying `'recipe'` pays nothing.
+    # come back exactly as they were. Each half is guarded on its own (the
+    # CHECK, the acceptance table), so a file
+    # already carrying both pays nothing.
     private def self.to_v34(conn : DB::Connection) : Bool
-      return false if format_check_allows?(conn, "recipe")
-      rebuild_notes_v34!(conn)
-      true
+      rebuilt = !format_check_allows?(conn, "recipe")
+      rebuild_notes_v34!(conn) if rebuilt
+      accepting = !table?(conn, "recipe_acceptance")
+      create_recipe_acceptance!(conn) if accepting
+      rebuilt || accepting
+    end
+
+    # A recipe runs only once a person on this machine has accepted its
+    # text (Paul, 2026-10-11: "Yes, per machine, as guidance is"). The
+    # table is `guidance_acceptance`'s shape and follows its travel rule:
+    # outside the merkle hash, carried by every copy and merged by no drain,
+    # so each machine's rows say what that machine agreed to. It is not in
+    # `IDENTITY_DDL`, as `guidance_acceptance` is not. Part of v34 (plan 430
+    # slice 3, burl-coordinator 2026-11-18): it shares the unreleased bump
+    # with the recipe format, guarded on its own, so a file v34 already
+    # reached without it gains it on the next open.
+    private def self.create_recipe_acceptance!(conn : DB::Connection) : Nil
+      conn.exec <<-SQL
+        CREATE TABLE recipe_acceptance (
+            note_stable_id TEXT NOT NULL,
+            device         TEXT NOT NULL,
+            recipe_hash    BLOB NOT NULL,
+            accepted_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            PRIMARY KEY (note_stable_id, device)
+        ) STRICT
+        SQL
     end
 
     # `#to_v34`'s rebuild, apart from its guard so that the guard is the

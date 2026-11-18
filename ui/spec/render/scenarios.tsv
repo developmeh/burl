@@ -8005,3 +8005,23 @@ recipe-complete-slot-escape	edit-body,select-all,clipboard:Recipe: Start my day\
 recipe-lint-verb-edited	edit-body,select-all,clipboard:Recipe: Start my day\n  Tidy,paste,recipe-complete-dismiss,type: [[Second root note]],escape,down,edit-body,select-all,clipboard:Verb: Sweep {folder: note}\n  Doc: Sweeps a folder.\n  folder: The note to sweep.\n  Archive folder,paste,escape,up	4	1280x800
 recipe-complete-no-match-tab	edit-body,select-all,clipboard:Recipe: Start my day\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Frob,paste,recipe-complete-tab	4	1280x800
 recipe-complete-enter-last	edit-body,select-all,clipboard:Recipe: Start my day\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Ren,paste,recipe-complete-down,recipe-complete-accept,recipe-complete-accept,type:"Done",recipe-complete-accept	4	1280x800
+
+# Plan 430 slice 3: running a recipe (review 1483 items 8-12, frames
+# run-controls, run-preview, run-step-*-ruled, run-stopped, run-failed,
+# run-paused-return, run-again). recipe-run-unaccepted and -problems are
+# the states that run nothing; -escape and -undone end a run.
+recipe-run-controls	recipe-accept	4	1280x800
+recipe-run-unaccepted	recipe-step	4	1280x800
+recipe-run-problems	-	4	1280x800
+recipe-run-preview	recipe-preview	4	1280x800
+recipe-run-step-1	recipe-accept,recipe-step	4	1280x800
+recipe-run-step-2	recipe-accept,recipe-step,recipe-step	4	1280x800
+recipe-run-stopped	recipe-accept,recipe-step,recipe-stop	4	1280x800
+recipe-run-failed	recipe-accept,recipe-run	4	1280x800
+recipe-run-paused-return	recipe-accept,recipe-step,down,up	4	1280x800
+recipe-run-again	recipe-accept,recipe-run,recipe-close,recipe-preview	4	1280x800
+recipe-run-undone	recipe-accept,recipe-run,recipe-undo-run	4	1280x800
+recipe-run-escape	recipe-accept,recipe-step,escape	4	1280x800
+recipe-run-panel-click	recipe-accept,recipe-step,click:700:600	4	1280x800
+recipe-run-button-click	recipe-accept,click:578:763	4	1280x800
+recipe-run-edited	recipe-accept,recipe-step,edit-body,select-all,clipboard:Recipe: Tidy the inbox\n  When every weekday at 07:00\n  Rename [[Inbox]] to "Inbox {today}" as box\n  Archive box\n  Archive "Old > {tomorrow}",paste,escape,recipe-accept,recipe-step	4	1280x800

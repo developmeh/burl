@@ -181,6 +181,9 @@ module Burl
         unless name.text.matches?(/\A[A-Za-z_][A-Za-z0-9_]*\z/)
           return add(number, name.start, name.stop, "\"#{name.text}\" is not a name: letters, digits and _, not starting with a digit.")
         end
+        if DATE_WORDS.includes?(name.text)
+          return add(number, name.start, name.stop, "#{name.text} is a date word, which every step reads as the run's day. Bind another name.")
+        end
         unless kind = phrase.result
           return add(number, name.start, name.stop, "\"#{phrase.pattern}\" gives nothing to bind, so \"as #{name.text}\" binds nothing.")
         end

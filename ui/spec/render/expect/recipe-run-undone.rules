@@ -1,0 +1,7 @@
+# Plan 430 slice 3, item 11: a finished run taken back with its one undo;
+# the notes are as they were before it.
+mode Tree
+recipe_run_panel steps
+recipe_run_status stopped
+recipe_run_line This run was undone: everything it wrote was taken back.
+row 1 title Inbox

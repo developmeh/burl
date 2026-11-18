@@ -2044,6 +2044,11 @@ module Burl
         yield
         retract_refusal!(verb, hint)
         true
+      rescue ex : Burl::Verbs::Refused
+        # A verb's refusal is a reason written for a person (a recipe run's
+        # undo refusing because a note changed since, plan 430 slice 3).
+        say_status!(ex.message || verb)
+        false
       rescue ex : Burl::WriteRefused | Burl::Database::CheckpointBusy
         refuse_write!(verb, hint, cause: ex)
         false
@@ -4692,7 +4697,9 @@ module Burl
         #
         # Plan 409 slice 4's `changes` chip is the second such target, on
         # the same terms; `#footer_target_clicked!` asks both.
-        return if footer_target_clicked!(px, py)
+        # The footer's targets, then a recipe's RUN bar and panel (plan 430
+        # slice 3), in one call so this router keeps its branch count.
+        return if footer_or_run_clicked!(px, py)
         # The search drawer (#496), before every pane arm because it is
         # in none of them: the strip sits below `content_h`, where no
         # pane reaches, and a press in it is a toggle, a field or a chip.
@@ -6792,7 +6799,8 @@ module Burl
         # every scenario passed with these two missing.
         if !cell_keys && Raylib::KeyboardKey::Escape.pressed? &&
            (@drag_item_id || matrix_dragging? || table_row_dragging? || board_dragging? || @armed_attachment ||
-           shader_offer_visible? || @search_open || @armed_archive || updates_shown? || updates_back_offered?)
+           shader_offer_visible? || @search_open || @armed_archive || updates_shown? || updates_back_offered? ||
+           recipe_panel_open?)
           @actions["escape"].call
           return
         end

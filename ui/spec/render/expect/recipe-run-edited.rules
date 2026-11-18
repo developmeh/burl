@@ -1,0 +1,8 @@
+# Plan 430 slice 3, burl-support's break pass F5: a paused run whose recipe
+# was edited (and the new text accepted) does not go on with the plan it
+# made from the old text: step through refuses, and line 4 stays unrun.
+mode Tree
+recipe_run_panel steps
+recipe_run_status paused
+recipe_run_step 1 >  line 4  Archive
+row 1 title Inbox 2026-08-23

@@ -763,6 +763,13 @@ class Manifest
   getter recipe_complete_rows : Array(String)
   getter recipe_complete_doc : Array(String)
   getter recipe_complete_footer : String
+  # The RUN bar and panel (plan 430 slice 3).
+  getter recipe_run_bar : String
+  getter recipe_run_panel : String
+  getter recipe_run_status : String
+  getter recipe_run_steps : Array(String)
+  getter recipe_run_lines : Array(String)
+  getter recipe_run_marks : String
   getter file_browser_open : Bool
   getter file_browser_selected : String
   getter file_browser_links : String
@@ -1172,6 +1179,14 @@ class Manifest
     @recipe_complete_rows = complete.try(&.["rows"].as_a.map(&.as_s)) || [] of String
     @recipe_complete_doc = complete.try(&.["doc"].as_a.map(&.as_s)) || [] of String
     @recipe_complete_footer = complete.try(&.["footer"].as_s) || ""
+    runj = recipe.try(&.["run"]?)
+    @recipe_run_bar = runj.try(&.["bar"].as_s) || ""
+    @recipe_run_panel = runj.try(&.["panel"].as_s) || "none"
+    @recipe_run_status = runj.try(&.["status"].as_s) || ""
+    @recipe_run_marks = runj.try(&.["marks"].as_s) || ""
+    @recipe_run_steps = runj.try(&.["steps"].as_a.map(&.as_s)) || [] of String
+    @recipe_run_lines = (runj.try(&.["detail"].as_a.map(&.as_s)) || [] of String) +
+                        (runj.try(&.["preview"].as_a.map(&.as_s)) || [] of String)
     browser = j["file_browser"]?
     @file_browser_open = browser.try(&.["open"].as_bool) || false
     @file_browser_selected = browser.try(&.["selected"].as_s) || ""
@@ -4597,6 +4612,41 @@ class Rules
         rc_footer_want = line.split(' ', 2)[1]? || ""
         check "expected recipe completer footer #{rc_footer_want.inspect}, got #{@manifest.recipe_complete_footer.inspect}" do
           @manifest.recipe_complete_footer == rc_footer_want
+        end
+      when "recipe_run_bar"
+        # Plan 430 slice 3: the RUN bar as `label | buttons | right`.
+        run_bar_want = line.split(' ', 2)[1]? || ""
+        check "expected RUN bar #{run_bar_want.inspect}, got #{@manifest.recipe_run_bar.inspect}" do
+          @manifest.recipe_run_bar == run_bar_want
+        end
+      when "recipe_run_panel"
+        check "expected RUN panel #{parts[1].inspect}, got #{@manifest.recipe_run_panel.inspect}" do
+          @manifest.recipe_run_panel == parts[1]
+        end
+      when "recipe_run_status"
+        run_status_want = parts[1]? || ""
+        check "expected run status #{run_status_want.inspect}, got #{@manifest.recipe_run_status.inspect}" do
+          @manifest.recipe_run_status == run_status_want
+        end
+      when "recipe_run_step"
+        # `recipe_run_step N text`: row N of the STEPS column, exactly.
+        run_step_index = parts[1].to_i
+        run_step_want = line.split(' ', 3)[2]? || ""
+        check "expected STEPS row #{run_step_index} #{run_step_want.inspect}, got #{@manifest.recipe_run_steps[run_step_index]?.inspect}" do
+          @manifest.recipe_run_steps[run_step_index]? == run_step_want
+        end
+      when "recipe_run_line"
+        # One line of the right column or the preview, exactly.
+        run_line_want = line.split(' ', 2)[1]? || ""
+        check "expected run line #{run_line_want.inspect} among #{@manifest.recipe_run_lines.inspect}" do
+          @manifest.recipe_run_lines.includes?(run_line_want)
+        end
+      when "recipe_run_marks"
+        # The recipe lines carrying run marks, `3:ok,4:next`, or `none`.
+        run_marks_want = parts[1]? || "none"
+        run_marks_want = "" if run_marks_want == "none"
+        check "expected run marks #{run_marks_want.inspect}, got #{@manifest.recipe_run_marks.inspect}" do
+          @manifest.recipe_run_marks == run_marks_want
         end
       when "link_picker_archived"
         # Which picker rows carry the archived marker (#538), by index,

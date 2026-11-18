@@ -65,6 +65,17 @@ module Burl
           "recipe-complete-tab"     => -> { tab_recipe_complete! },
           "recipe-complete-dismiss" => -> { dismiss_recipe_complete! },
 
+          # A recipe's RUN bar and panel (plan 430 slice 3, app_recipe_run.cr),
+          # scriptable so every run state can be photographed.
+          "recipe-preview"  => -> { recipe_preview! },
+          "recipe-step"     => -> { recipe_step! },
+          "recipe-run"      => -> { recipe_run! },
+          "recipe-continue" => -> { recipe_continue! },
+          "recipe-stop"     => -> { recipe_stop! },
+          "recipe-close"    => -> { recipe_close! },
+          "recipe-undo-run" => -> { recipe_undo_run! },
+          "recipe-accept"   => -> { recipe_accept! },
+
           # The icon picker (ADR-0023 §4, ticket #123) -- the surface that
           # finally writes `notes.icon`. See `app_icon_picker.cr`.
           #

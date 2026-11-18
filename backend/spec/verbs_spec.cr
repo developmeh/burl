@@ -757,3 +757,18 @@ describe "slice 1 after burl-support's break pass" do
     end
   end
 end
+
+describe "Verbs::Spec#result_slot (plan 430 slice 3)" do
+  # Predicted: every verb's result_slot names one of its own params and
+  # comes with a result, so a typo fails here rather than a recipe at
+  # run time (burl-tables' ask).
+  it "names one of the verb's params, and only with a result" do
+    Burl::Verbs::REGISTRY.each do |verb|
+      spec = verb.verb_spec
+      next unless slot = spec.result_slot
+      spec.params.map(&.name).should contain(slot)
+      spec.result.should_not be_nil
+    end
+    Burl::Verbs.find("attachment.rename").not_nil!.verb_spec.result_slot.should eq("name")
+  end
+end

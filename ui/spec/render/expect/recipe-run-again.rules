@@ -1,0 +1,7 @@
+# Plan 430 slice 3, frame run-again: previewed after a run the same day,
+# its one step is already done (D4: a preview that predicts no change).
+mode Tree
+recipe_run_panel preview
+recipe_run_line nothing to do: it is already done
+recipe_run_line Running it would change nothing.
+row 1 title Inbox 2026-08-23

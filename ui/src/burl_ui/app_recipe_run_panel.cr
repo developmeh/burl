@@ -1,0 +1,196 @@
+require "./app"
+
+module Burl
+  module UI
+    # The RUN panel's two bodies: a preview's step list (run-preview,
+    # run-again), and a run's steps beside the bindings after the last
+    # step and that step's change (run-step-*-ruled, run-stopped,
+    # run-failed). Text is the chrome font, as the frames draw it.
+    class App
+      # A preview's lines, each `{indent, text, ink}`.
+      def recipe_preview_lines(state : RecipeRunState) : Array({Int32, String, Symbol})
+        lines = [] of {Int32, String, Symbol}
+        day = recipe_run_day
+        lines << {0, "As if run now, #{state.started}. today = #{day.to_s("%Y-%m-%d")}, " \
+                     "yesterday = #{(day - 1.day).to_s("%Y-%m-%d")}.", :hint}
+        all_done = true
+        schedules = recipe_schedule_lines
+        state.foresight.each do |sight|
+          # A schedule above this step, as run-preview lists it: a run
+          # started here does not wait for it.
+          while (s = schedules.first?) && s[0] < sight.step.line
+            schedules.shift
+            lines << {0, "line #{s[0]}   #{s[1]}", :bold}
+            lines << {1, "a schedule: a run you start here does not wait for it", :hint}
+          end
+          lines << {0, "line #{sight.step.line}   #{sight.step.phrase.label}", :bold}
+          if reason = sight.reason
+            lines << {1, reason, reason.starts_with?("would fail") ? :fail : :hint}
+            all_done = false
+          elsif sight.changes.empty?
+            lines << {1, "nothing to do: it is already done", :ok}
+          else
+            all_done = false
+            sight.changes.each { |change| lines << {1, recipe_change_text(change), :ink} }
+          end
+        end
+        unpredicted = state.foresight.flat_map(&.unpredicted)
+        if all_done
+          lines << {0, "Running it would change nothing.", :hint}
+        else
+          lines << {0, unpredicted.empty? ? "Not predicted: nothing. Every step's preview is complete." : "Not predicted: #{unpredicted.join("; ")}.", :hint}
+        end
+        lines
+      end
+
+      # The open recipe's `When` lines, `{note line, text}`.
+      private def recipe_schedule_lines : Array({Int32, String})
+        @body_editor.text.split('\n').each_with_index.compact_map do |text, i|
+          {i + 1, text.strip} if text.strip.starts_with?("When ")
+        end.to_a
+      end
+
+      # One predicted change, in words.
+      def recipe_change_text(change : Burl::Verbs::Change) : String
+        title = @notes.find(change.note_id).try(&.title) || "note #{change.note_id}"
+        case change.field
+        when "title"      then "would rename #{change.before || title} to #{change.after}"
+        when "archived"   then "would archive #{title}"
+        when "parent"     then "would move #{title} under #{recipe_parent_title(change.after)}"
+        when "attachment" then "would rename the attachment #{change.before} of #{title} to #{change.after}"
+        when "body"       then "would rewrite the body of #{title} (#{recipe_line_delta(change)})"
+        when "line"       then "would rewrite line #{(change.line || 0) + 1} of #{title}: #{change.before} -> #{change.after}"
+        else                   "would change #{change.field} of #{title}"
+        end
+      end
+
+      private def recipe_parent_title(id : String?) : String
+        id.try(&.to_i64?).try { |i| @notes.find(i).try(&.title) } || "the top level"
+      end
+
+      private def recipe_line_delta(change : Burl::Verbs::Change) : String
+        before = (change.before || "").split('\n')
+        after = (change.after || "").split('\n')
+        "+#{(after - before).size} -#{(before - after).size} lines"
+      end
+
+      private def draw_recipe_preview(state : RecipeRunState, top : Int32) : Nil
+        y = top
+        x = @body_pane_x + RUN_PAD
+        recipe_preview_lines(state).each do |indent, text, ink|
+          room = @body_pane_x + @body_pane_width - RUN_PAD - (x + indent * 36)
+          recipe_run_wrap(text, room).each do |piece|
+            draw_text(piece, x + indent * 36, y, MENU_FONT_SIZE, recipe_ink(ink),
+              ink == :bold ? Fonts::Face::Bold : Fonts::Face::Regular)
+            y += RUN_DOC_ROW
+          end
+          break if y > content_h - RUN_DOC_ROW
+        end
+      end
+
+      private def recipe_ink(ink : Symbol) : Raylib::Color
+        case ink
+        when :ok   then RUN_OK
+        when :fail then LINT_INK
+        when :next then RUN_NEXT
+        when :hint then link_picker_detail_color
+        else            Chrome.ink
+        end
+      end
+
+      # The STEPS column, each `{text, ink}`.
+      def recipe_step_lines(run : Burl::Recipe::Run) : Array({String, Symbol})
+        next_index = run.status.paused? ? run.next_index : nil
+        run.records.map_with_index do |record, i|
+          head = "line #{record.step.line}  #{record.step.phrase.label}"
+          case record.outcome
+          in .written?      then {"ok  #{head}  written", :ok}
+          in .already_done? then {"ok  #{head}  already done", :ok}
+          in .failed?       then {"X  #{head}  failed", :fail}
+          in .pending?      then i == next_index ? {">  #{head}", :next} : {"    #{head}  not run", :hint}
+          end
+        end
+      end
+
+      # The step the right column is about: the failed one, else the last
+      # that ran.
+      private def recipe_focus(run : Burl::Recipe::Run) : Burl::Recipe::Run::Record?
+        run.records.find(&.outcome.failed?) || run.records.reverse.find { |r| !r.outcome.pending? }
+      end
+
+      # The right column: the bindings after the focused step, and its
+      # change, or the reason it failed, or the stop.
+      def recipe_detail_lines(state : RecipeRunState, run : Burl::Recipe::Run) : Array({String, Symbol})
+        lines = [] of {String, Symbol}
+        focus = recipe_focus(run)
+        bindings = focus.try(&.bindings) || run.bindings
+        lines << {focus ? "BINDINGS after line #{focus.step.line}" : "BINDINGS", :hint}
+        bindings.each do |name, value|
+          shown = value.is_a?(Int64) ? "note   [[#{@notes.find(value).try(&.title)}]]" : "#{name.in?("today", "yesterday", "tomorrow") ? "date" : "text"}   #{value}"
+          lines << {"#{name.ljust(14)}#{shown}", :ink}
+        end
+        lines << {"", :ink}
+        lines << {"THIS STEP'S CHANGE", :hint}
+        recipe_change_lines(state, run, focus).each { |l| lines << l }
+        lines
+      end
+
+      private def recipe_change_lines(state : RecipeRunState, run : Burl::Recipe::Run,
+                                      focus : Burl::Recipe::Run::Record?) : Array({String, Symbol})
+        out = [] of {String, Symbol}
+        return [{"This run was undone: everything it wrote was taken back.", :ink}] if state.undone
+        if focus && (reason = focus.reason)
+          out << {"line #{focus.step.line} failed: #{reason}", :fail}
+        elsif run.status.stopped? && (index = run.next_index)
+          out << {"You stopped the run before line #{run.records[index].step.line}.", :ink}
+        elsif focus
+          focus.changes.each { |c| out << {"+ #{recipe_change_text(c).sub("would ", "")}", :ok} }
+          out << {"nothing to do: it was already done", :ok} if focus.changes.empty?
+        end
+        if (run.status.failed? || run.status.stopped?) && run.wrote?
+          out << {"", :ink}
+          out << {"#{recipe_written_lines(run).capitalize} and stay written.", :ink}
+          out << {"Undo this run takes it all back, as one undo.", :ink}
+        end
+        out
+      end
+
+      private def draw_recipe_steps(state : RecipeRunState, top : Int32) : Nil
+        run = state.run || return
+        x = @body_pane_x + RUN_PAD
+        split = @body_pane_x + @body_pane_width * 43 // 100
+        draw_text("STEPS", x, top, MENU_FONT_SIZE, link_picker_detail_color)
+        y = top + RUN_DOC_ROW
+        recipe_step_lines(run).each do |text, ink|
+          draw_text(text, x, y, MENU_FONT_SIZE, recipe_ink(ink), ink == :next ? Fonts::Face::Bold : Fonts::Face::Regular)
+          y += RUN_DOC_ROW
+        end
+        Raylib.draw_rectangle(split - RUN_PAD, top - 4, 1, content_h - top - RUN_PAD, RC_RULE)
+        y = top
+        recipe_detail_lines(state, run).each do |text, ink|
+          room = @body_pane_x + @body_pane_width - split - RUN_PAD
+          recipe_run_wrap(text, room).each do |piece|
+            draw_text(piece, split, y, MENU_FONT_SIZE, recipe_ink(ink))
+            y += RUN_DOC_ROW
+          end
+          break if y > content_h - RUN_DOC_ROW
+        end
+      end
+
+      # `text` broken at spaces into lines no wider than `room`, in the
+      # panel's font: a long line wraps rather than running past the panel.
+      def recipe_run_wrap(text : String, room : Int32) : Array(String)
+        lines = [""]
+        text.split(' ').each do |word|
+          trial = lines[-1].empty? ? word : "#{lines[-1]} #{word}"
+          if measure_text(trial, MENU_FONT_SIZE) > room && !lines[-1].empty?
+            lines << word
+          else
+            lines[-1] = trial
+          end
+        end
+        lines
+      end
+    end
+  end
+end

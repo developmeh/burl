@@ -166,7 +166,11 @@ describe Burl::Database do
           # 87 -> 99 with v32 (plan 411 ID1-SCHEMA): six identity tables,
           # each with the one `sqlite_autoindex_*` its PRIMARY KEY makes.
           # Measured with sqlite3 on schema.sql: 87 before, 99 after.
-          objects.should eq(99)
+          #
+          # 99 -> 101 with v34's `recipe_acceptance` (plan 430 slice 3): the
+          # table and its `sqlite_autoindex_recipe_acceptance_1`, counted
+          # here after a mutant run found this example red on the tree.
+          objects.should eq(101)
         ensure
           db.close
         end

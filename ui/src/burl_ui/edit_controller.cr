@@ -19,7 +19,7 @@ module Burl
     # recording how to redo and undo it, then refresh `@tree`'s projection
     # of `Notes.all`. `undo`/`redo` replay one step the same way.
     class EditController
-      record Edit, do_it : Proc(Nil), undo_it : Proc(Nil), reselect_on_undo : Int64? = nil
+      record Edit, do_it : Proc(Nil), undo_it : Proc(Nil), reselect_on_undo : Int64? = nil, tag : String? = nil
 
       getter tree : RaylibWidgets::TreeView(Note)
 
@@ -723,6 +723,18 @@ module Burl
       # tree projection. New edits invalidate any redo history -- the
       # standard "editing after undoing forks the timeline" rule everyone
       # already expects from every other editor with undo.
+      # A recipe run's one undo entry (plan 430 slice 3, review 1483 item 11),
+      # tagged so the run panel's "undo this run" can tell whether it is
+      # still the next thing undo would take back.
+      def push_run(tag : String, undo_it : Proc(Nil), redo_it : Proc(Nil)) : Nil
+        push_edit(Edit.new(redo_it, undo_it, tag: tag))
+      end
+
+      # Whether the next undo is the entry tagged `tag`.
+      def undo_top?(tag : String) : Bool
+        @undo.last?.try(&.tag) == tag
+      end
+
       private def push_edit(edit : Edit) : Nil
         @undo << edit
         @history_dropped = false
