@@ -55,6 +55,22 @@ describe RaylibCompose::ActionTable do
     log.should eq ["dispatch find", "ran find"]
   end
 
+  # BUG ACTIONLOG (plan 285, 2026-11-18): a second `observe` used to
+  # replace the first in silence, which is how burl's action log died on
+  # 2026-11-05. Now it raises, and the first observer keeps seeing every
+  # dispatch.
+  it "refuses a second observer, and the first keeps observing" do
+    table = RaylibCompose::ActionTable.new
+    log = [] of String
+    table.observe { |name| log << "first #{name}" }
+    expect_raises(RaylibCompose::ActionTable::ObserverAlreadySet, /compose/) do
+      table.observe { |name| log << "second #{name}" }
+    end
+    table.register("find", -> { nil })
+    table["find"].call
+    log.should eq ["first find"]
+  end
+
   it "counts and lists what it holds" do
     table = RaylibCompose::ActionTable.new
     table.merge!({"a" => -> { nil }, "b" => -> { nil }})

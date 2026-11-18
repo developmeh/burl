@@ -46,12 +46,27 @@ describe "burl's action table (#571 slice 6)" do
     end
   end
 
-  it "dispatches a script step through the table's one observer, under the verb's name" do
-    with_app do |app|
-      seen = [] of String
-      app.spec_actions.observe { |name| seen << name }
-      app.spec_run_script_step("find")
-      seen.should eq ["find"]
+  # BUG ACTIONLOG (plan 285, 2026-11-18). This example used to set its own
+  # observer, which replaced the App's, so it passed while the App's
+  # action log wrote nothing from 2026-11-05. It now reads the log the App
+  # writes, through the App's one observer, and the kit refuses a second
+  # observer outright.
+  it "writes a script step's verb name to BURL_UI_ACTION_LOG, through the App's one observer" do
+    previous = ENV["BURL_UI_ACTION_LOG"]?
+    with_test_dir do |dir|
+      log = File.join(dir, "actions.log")
+      ENV["BURL_UI_ACTION_LOG"] = log
+      begin
+        with_app do |app|
+          app.spec_run_script_step("find")
+          File.read(log).lines.should eq ["find"]
+          expect_raises(RaylibCompose::ActionTable::ObserverAlreadySet) do
+            app.spec_actions.observe { |_| nil }
+          end
+        end
+      ensure
+        previous ? (ENV["BURL_UI_ACTION_LOG"] = previous) : ENV.delete("BURL_UI_ACTION_LOG")
+      end
     end
   end
 

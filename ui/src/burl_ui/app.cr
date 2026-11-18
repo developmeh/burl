@@ -1415,10 +1415,6 @@ module Burl
         # kept beside the picker rather than in `#build_actions`' table --
         # the direction Paul chose for that table on 2026-09-22.
         @actions = build_actions.merge!(import_pick_actions).merge!(svg_offer_actions).merge!(read_actions)
-        # Plan 369: a question result's tint lasts until the next key.
-        # Every key that does anything reaches an action, scripted or
-        # bound, so the table's one observer is where "the next key" is.
-        @actions.observe { |_| clear_asked_tint! }
 
         reset_to!(@notes, @db)
       end
