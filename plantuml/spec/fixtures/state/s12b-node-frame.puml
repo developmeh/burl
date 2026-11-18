@@ -1,0 +1,8 @@
+@startuml
+frame F {
+state a
+}
+[*] --> a
+a -[node]-> B : out
+B -[node]-> a : in
+@enduml

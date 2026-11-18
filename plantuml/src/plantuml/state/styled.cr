@@ -31,10 +31,19 @@ module PlantUML::State
     record Paint, fill : String, line : String, width : Float64, ink : String
 
     getter state : Paint
+    # Each plain state painted by a stereotype selector of its own, and
+    # each composite the sheet paints (S12b).
+    @paints = {} of String => Paint
+    getter groups = {} of String => Style
     getter choice : Paint
     getter arrow_line : String?
     getter arrow_width : Float64?
     getter arrow_ink : String?
+
+    # The paint of the plain state `name`: its own, or every plain state's.
+    def state_of(name : String) : Paint
+      @paints[name]? || @state
+    end
 
     def initialize(g : Graph)
       @state = Paint.new(Draw::FILL, Draw::BORDER, Draw::BORDER_WIDTH, Draw::INK)
@@ -54,8 +63,8 @@ module PlantUML::State
       arrows(g)
     end
 
-    # `depth(n)`, `*`, `@media` and a stereotype selector: none is drawn
-    # (S12b reads stereotypes), so a sheet that writes one is refused.
+    # `depth(n)`, `*` and `@media`: none is drawn, so a sheet that writes
+    # one is refused. A stereotype selector is read (S12b).
     private def refuse_forms : Nil
       @sheet.live.each do |r|
         construct = if r.depth
@@ -64,45 +73,74 @@ module PlantUML::State
                       "a starred selector (*)"
                     elsif r.media
                       "@media"
-                    elsif !r.stereotypes.empty?
-                      "a stereotype selector .#{r.stereotypes.first}"
                     end
         raise Render::Refused.new("#{construct} in a <style>", r.line) if construct
       end
     end
 
-    # A plain state's box, name and description. A property its name or
-    # description resolves differently from its box, other than
-    # FontColor, is refused: nothing here draws it.
+    # Each state's box, name and description, asked with its own
+    # stereotype (S12b; `.x { state {…} }`). A plain state's is a Paint;
+    # a composite's is a Style its container draws: the band and the body
+    # filled, the outline and the name's line stroked, the title inked
+    # (w38, group2783's styled sources; a `body` of `transparent` leaves the
+    # body unfilled). A property a part resolves differently from the box,
+    # other than FontColor on the name and description, and a body's other
+    # than BackgroundColor on a composite, is refused: nothing here draws
+    # it.
     private def states(g : Graph) : Nil
-      plain = g.entities.any? { |e| e.kind.state? && !g.composites.includes?(e.alias) }
-      composite = !g.composites.empty?
-      ports = g.entities.any?(&.kind.port?)
-      box = ask("a state", STATE, %w(BackGroundColor LineColor LineThickness FontColor))
+      painted = false
+      g.entities.each do |e|
+        next unless e.kind.state?
+        stereo = g.stereotypes[e.alias]?.try { |s| [s] } || [] of String
+        composite = g.composites.includes?(e.alias)
+        box = ask("a state", STATE, %w(BackGroundColor LineColor LineThickness FontColor), stereo)
+        body_none = parts(STATE, box, stereo, composite)
+        next if box.empty? && !body_none
+        painted = true
+        # An inline colour or border (S10) beside a `<style>`: which wins is
+        # unmeasured.
+        raise Render::Refused.new("a <style> on a state with an inline colour or border in a state diagram", e.line_number) if g.styles[e.alias]?
+        if composite
+          raise Render::Refused.new("a <style> LineThickness on a composite state in a state diagram", e.line_number) if box["LineThickness"]?
+          @groups[e.alias] = Style.new(back: box["BackGroundColor"]?.try { |v| colour(v, Draw::FILL, "a composite state's BackgroundColor") },
+            line: box["LineColor"]?.try { |v| colour(v, Draw::BORDER, "a composite state's LineColor") },
+            title: box["FontColor"]?.try { |v| colour(v, Draw::INK, "a composite state's FontColor") }, body_none: body_none)
+        else
+          ink = @sheet.resolve(STATE + ["name"], stereo)["FontColor"]?
+          desc = @sheet.resolve(STATE + ["description"], stereo)["FontColor"]?
+          raise Render::Refused.new("a <style> FontColor that differs between a state's name and its description") if ink != desc
+          @paints[e.alias] = Paint.new(colour(box["BackGroundColor"]?, Draw::FILL, "a state's BackgroundColor"),
+            colour(box["LineColor"]?, Draw::BORDER, "a state's LineColor"),
+            width(box["LineThickness"]?, Draw::BORDER_WIDTH), colour(ink, Draw::INK, "a state's FontColor"))
+        end
+      end
+      return unless painted
+      raise Render::Refused.new("a <style> on a state with concurrent regions in a state diagram") unless g.regions.empty?
+      raise Render::Refused.new("a <style> on an entry or exit point or a pin in a state diagram") if g.entities.any?(&.kind.port?)
+      raise Render::Refused.new("a <style> on an <<sdlreceive>> state in a state diagram") if g.entities.any?(&.kind.sdl?)
+    end
+
+    # The name's, the description's and the body's properties beside the
+    # box's, refusing any that differ and are not drawn; true when a
+    # composite's body is `transparent`, which leaves it unfilled.
+    private def parts(query : Array(String), box : Hash(String, String), stereo : Array(String), composite : Bool) : Bool
+      body_none = false
       %w(name description body).each do |part|
-        sub = @sheet.resolve(STATE + [part])
-        sub.each do |k, v|
+        @sheet.resolve(query + [part], stereo).each do |k, v|
           next if box[k]? == v || (k == "FontColor" && part != "body")
+          if composite && part == "body" && k == "BackGroundColor" && Render::Colour.parse?(v) == Render::DL::NONE
+            body_none = true
+            next
+          end
           raise Render::Refused.new("a <style> #{k} on a state's #{part} in a state diagram")
         end
       end
-      unless box.empty?
-        raise Render::Refused.new("a <style> on a composite state in a state diagram") if composite
-        # An inline colour or border (S10) beside a `<style>`: which wins is
-        # unmeasured.
-        raise Render::Refused.new("a <style> on a state with an inline colour or border in a state diagram") unless g.styles.empty?
-        raise Render::Refused.new("a <style> on a state with concurrent regions in a state diagram") unless g.regions.empty?
-        raise Render::Refused.new("a <style> on an entry or exit point or a pin in a state diagram") if ports
-        raise Render::Refused.new("a <style> on an <<sdlreceive>> state in a state diagram") if g.entities.any?(&.kind.sdl?)
+      if composite
+        @sheet.resolve(query + ["group"], stereo).each do |k, v|
+          raise Render::Refused.new("a <style> #{k} on a composite state's group in a state diagram") unless box[k]? == v
+        end
       end
-      ask("a composite state", STATE + ["group"], [] of String) if composite
-      return unless plain
-      ink = @sheet.resolve(STATE + ["name"])["FontColor"]?
-      desc = @sheet.resolve(STATE + ["description"])["FontColor"]?
-      raise Render::Refused.new("a <style> FontColor that differs between a state's name and its description") if ink != desc
-      @state = Paint.new(colour(box["BackGroundColor"]?, Draw::FILL, "a state's BackgroundColor"),
-        colour(box["LineColor"]?, Draw::BORDER, "a state's LineColor"),
-        width(box["LineThickness"]?, Draw::BORDER_WIDTH), colour(ink, Draw::INK, "a state's FontColor"))
+      body_none
     end
 
     private def pseudo(g : Graph) : Nil
@@ -139,8 +177,8 @@ module PlantUML::State
     end
 
     # The properties `query` resolves to, refusing any not in `drawn`.
-    private def ask(what : String, query : Array(String), drawn : Array(String)) : Hash(String, String)
-      props = @sheet.resolve(query)
+    private def ask(what : String, query : Array(String), drawn : Array(String), stereo : Array(String) = [] of String) : Hash(String, String)
+      props = @sheet.resolve(query, stereo)
       props.each_key do |k|
         raise Render::Refused.new("a <style> #{k} on #{what} in a state diagram") unless drawn.includes?(k)
       end

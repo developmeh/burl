@@ -64,12 +64,14 @@ module PlantUML::State
     # colours (S10) win over it. 1.2026.10 ignores `StartColor`,
     # `EndColor` and the `Attribute…` keys (w27's red end and w28's 9 pt
     # blue serif italic descriptions draw as without them); `FontName`
-    # moves nothing, every name the oracle has no face for falling back to
-    # Noto Sans (w27's Impact, w28's Sansserif).
+    # moves no width, every name the oracle has no face for falling back to
+    # Noto Sans (w27's Impact, w28's Sansserif), but is written as the
+    # family of a state's name and description lines, as given; a
+    # transition label keeps the default.
     record Skin, back : String? = nil, backs : Hash(String, String) = {} of String => String, border : String? = nil,
-      ink : String? = nil, size : Float64 = NAME_SIZE, bold : Bool = false, page : String? = nil do
+      ink : String? = nil, size : Float64 = NAME_SIZE, bold : Bool = false, page : String? = nil, family : String? = nil do
       def styled? : Bool
-        !back.nil? || !backs.empty? || !border.nil? || !ink.nil? || size != NAME_SIZE || bold
+        !back.nil? || !backs.empty? || !border.nil? || !ink.nil? || size != NAME_SIZE || bold || !family.nil?
       end
     end
 
@@ -103,6 +105,7 @@ module PlantUML::State
           # back to Noto Sans; a face it has (Hack, a serif) would move
           # every width.
           raise Render::Refused.new("skinparam #{k} #{value}, a face unmeasured") unless value.downcase.in?("impact", "sansserif")
+          sk = sk.copy_with(family: value)
         when "statefontcolor" then sk = sk.copy_with(ink: colour.call)
         when "statefontsize"
           n = value.to_i? || raise Render::Refused.new("skinparam #{k} #{value}")
@@ -133,8 +136,12 @@ end
 module PlantUML::State
   module Draw
     # Each state's style with the page's skin under it: its inline colours
-    # first (S10), then its stereotype's background, then the skin's.
-    def self.styles_of(g : Graph) : Hash(String, Style)
+    # first (S10), then its stereotype's background, then the skin's; and
+    # each composite a `<style>` paints (S12b), which `Styled` keeps apart
+    # from an inline colour.
+    def self.styles_of(g : Graph, paints : Styled? = nil) : Hash(String, Style)
+      groups = paints.try(&.groups)
+      return g.styles.merge(groups) if groups && !groups.empty?
       sk = skin
       return g.styles unless sk.styled?
       out = {} of String => Style
@@ -160,11 +167,6 @@ module PlantUML::State
       # frame or a mainframe.
       raise Render::Refused.new("a <style> beside a skinparam in a state diagram") unless g.style.rules.empty? || g.diagram.skinparams.empty?
       raise Render::Refused.new("a <style> beside a transition label drawn as a node in a state diagram") unless g.style.rules.empty? || g.entities.none?(&.kind.transition_label?)
-      if g.entities.any?(&.kind.transition_label?)
-        # S13b's json links and nested frames, unmeasured beside a label node.
-        raise Render::Refused.new("a transition label drawn as a node beside a json entity") if g.entities.any?(&.kind.json?)
-        raise Render::Refused.new("a transition label drawn as a node beside a frame") unless g.frames.empty?
-      end
       if g.mainframe
         raise Render::Refused.new("scale beside a mainframe in a state diagram") if g.diagram.elements.any?(PlantUML::Scale)
         raise Render::Refused.new("skinparam backgroundColor beside a mainframe in a state diagram") if skin.page
@@ -173,6 +175,12 @@ module PlantUML::State
       raise Render::Refused.new("skinparam state beside a mainframe") if g.mainframe
       raise Render::Refused.new("skinparam state beside a frame") unless g.frames.empty?
       raise Render::Refused.new("skinparam state beside a composite state laid out as a cluster") unless tree.clusters.empty?
+      # A stereotype's background on a composite (S12b reads composites'
+      # stereotypes): unmeasured.
+      g.composites.each do |c|
+        s = g.stereotypes[c]? || next
+        raise Render::Refused.new("skinparam stateBackgroundColor<<#{s}>> on a composite state") if skin.backs.has_key?(s.downcase)
+      end
       raise Render::Refused.new("skinparam state under hide empty description") if g.hide_empty?
       g.entities.each do |e|
         next if e.kind.state? || e.kind.start? || e.kind.end? || e.kind.transition_label?

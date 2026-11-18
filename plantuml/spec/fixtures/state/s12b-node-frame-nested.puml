@@ -1,0 +1,10 @@
+@startuml
+frame F {
+frame G {
+state a
+state b
+a -[node]-> b : x
+}
+}
+[*] --> a
+@enduml

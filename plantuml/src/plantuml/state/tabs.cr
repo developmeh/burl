@@ -79,12 +79,12 @@ module PlantUML::State
     private def self.draw_body_line(items : Array(Render::DL::Prim), l : BodyLine, x : Float64, baseline : Float64,
                                     below : Float64, m : Render::TextMeasure, ink : String) : Nil
       if l.pieces.empty? && l.tabs.empty?
-        items << Render::DL::Text.new("\u00A0", x, baseline, name_size, nil, fill: ink)
+        items << Render::DL::Text.new("\u00A0", x, baseline, name_size, nil, family: skin.family || "sans-serif", fill: ink)
         return
       end
       tab_starts(l, m).zip([l.pieces] + l.tabs).each do |(dx, run)|
         next if run.empty?
-        Render::Creole.runs(run, x + dx, baseline, below, m).each { |t| Render::Draw.text(items, t, fill: ink) }
+        Render::Creole.runs(run, x + dx, baseline, below, m).each { |t| Render::Draw.text(items, t, fill: ink, family: skin.family) }
       end
     end
   end

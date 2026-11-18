@@ -1,0 +1,9 @@
+@startuml
+hide stereotype
+state C <<s>> {
+state X
+}
+[*] --> C
+state P <<t>>
+C --> P
+@enduml

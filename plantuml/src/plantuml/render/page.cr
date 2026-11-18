@@ -188,14 +188,14 @@ module PlantUML::Render
     # keeps its `<path>`, same points, and changes only the fill (measured
     # the same day on `<&star>` in a message label and a note).
     def self.text(l : Prims, t : TextRun, bold : Bool = t.bold, *, fill : DL::Colour | String = "#000000", decoration : String? = nil,
-                  link : {String, String}? = nil) : Nil
+                  link : {String, String}? = nil, family : String? = nil) : Nil
       if name = t.icon
         l << OpenIconic.prim(name, t.x, t.y, t.size, fill)
         return
       end
       return if DL::Colour.from(fill).none?
       decoration ||= "underline" if t.underline
-      l << DL::Text.new(t.text, t.x, t.y, t.size, t.width, family: t.mono ? "monospace" : "sans-serif", weight: bold ? 700 : nil,
+      l << DL::Text.new(t.text, t.x, t.y, t.size, t.width, family: t.mono ? "monospace" : family || "sans-serif", weight: bold ? 700 : nil,
         style: t.italic ? "italic" : nil, decoration: decoration, fill: fill,
         link: link)
     end

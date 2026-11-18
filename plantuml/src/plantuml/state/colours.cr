@@ -8,8 +8,11 @@ module PlantUML::State
   # `back2` and `policy` make the background a gradient from `back` to
   # `back2`: `|` across, `-` down, `\` and `/` corner to corner
   # (`SvgGraphics.createSvgGradient`).
+  # `title` and `body_none` are a `<style>`'s on a composite (S12b): its
+  # title's ink, which an inline `text:` does not give (S10), and a body
+  # left unfilled by a `transparent` one.
   record Style, back : String? = nil, back2 : String? = nil, policy : Char? = nil, line : String? = nil,
-    text : String? = nil, dash : Symbol? = nil do
+    text : String? = nil, dash : Symbol? = nil, title : String? = nil, body_none : Bool = false do
     def gradient? : Bool
       !policy.nil?
     end
@@ -257,7 +260,7 @@ module PlantUML::State
         raise Render::Refused.new("a gradient on a composite state with a description") if st.try(&.gradient?)
         items << Render::DL::Rect.new(x, y_line, w, desc_h, Render::DL::Paint.new(fill: fill, stroke: Render::DL::Stroke.new(fill.to_s, 1.0)))
       end
-      if st.try(&.back)
+      if st.try(&.back) && !st.try(&.body_none)
         ys = y_line + desc_h
         body = [
           Render::DL::Segment.new('M', [x, ys]),

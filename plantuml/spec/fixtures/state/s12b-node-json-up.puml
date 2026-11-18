@@ -1,0 +1,9 @@
+@startuml
+skinparam stateDiagramEdgeLabelStyle node
+json J {
+"a":"b"
+}
+[*] --> A
+A -up-> J : up
+A -left-> J : side
+@enduml
