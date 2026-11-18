@@ -14,13 +14,16 @@ module Burl
     # and in its `name` key (`Attachment#sqlar_name`), a link in
     # `shortcuts.filename`, and a large file in `files.name_hint`. That
     # last row is shared by every note attaching the same bytes, so a
-    # large file another note also attaches is refused until Paul rules
-    # what its rename means (plan 430, question S1-2). A name the note
-    # already uses for another attachment is refused too: a note's
-    # attachments are named apart, and a drain matches them by name.
+    # large file is renamed for every note that attaches it (Paul,
+    # 2026-11-18, S1-2: "Rename it everywhere"), and each of them is
+    # checked as this note is: not archived, and not already holding
+    # another attachment of that name. A note's attachments are named
+    # apart, and a drain matches them by name.
     def rename(attachment : Attachment, name : String) : Nil
       check_rename!(attachment, name)
+      sharing = sharers(attachment)
       publishing(attachment.note_id, ReadOnly::Write::Attach) do |conn|
+        sharing.each { |id| ReadOnly.check!(conn, id, ReadOnly::Write::Attach) }
         case attachment.kind
         in Attachment::Kind::Sqlar
           conn.exec "UPDATE sqlar SET name = :new_name, filename = :filename WHERE name = :name",
@@ -30,6 +33,8 @@ module Burl
         in Attachment::Kind::Shortcut
           conn.exec "UPDATE shortcuts SET filename = :name WHERE id = :id", name, attachment.shortcut_id
         end
+        merkle = Merkle.new(conn)
+        sharing.each { |id| merkle.touch!(id) }
       end
     end
 
@@ -117,7 +122,26 @@ module Burl
       Attachments.check_filename!(name)
       raise Refused.new("#{attachment.filename.inspect} is already called that") if name == attachment.filename
       refuse_taken!(attachment.note_id, name)
-      refuse_shared!(attachment) if attachment.kind.chunked?
+      archived = [] of String
+      sharers(attachment).each do |id|
+        refuse_taken!(id, name)
+        @db.query_one?("SELECT title FROM notes WHERE id = :id AND archived = 1", id, as: String)
+          .try { |title| archived << "#{title.inspect} (note #{id})" }
+      end
+      refuse_archived_sharers!(attachment, archived) unless archived.empty?
+    end
+
+    # Plan 430 S1-2b (Paul, (d)): a shared large file has one name, so a
+    # rename renames it in every note that attaches it, and an archived
+    # one is read-only. The refusal names each note that blocks it, by
+    # title, and says why and what unblocks it -- a note made from a
+    # template and since archived is the case that meets it first.
+    private def refuse_archived_sharers!(attachment : Attachment, archived : Array(String)) : NoReturn
+      blockers = archived.size == 1 ? "#{archived[0]} is" : "#{archived[0..-2].join(", ")} and #{archived[-1]} are"
+      raise Refused.new("#{attachment.filename.inspect} is one file shared by every note that attaches it, " \
+                        "so renaming it renames it in all of them, and #{blockers} archived, so read-only. " \
+                        "Move #{archived.size == 1 ? "it" : "them"} out of the Archive to rename this file; " \
+                        "nothing was renamed")
     end
 
     # What `#move` refuses, raised as `Refused`, written nowhere.
@@ -132,15 +156,14 @@ module Burl
       raise Refused.new("note #{note_id} already has an attachment named #{name.inspect}")
     end
 
-    # Refuses renaming a large file another note also attaches, whose one
-    # stored filename every such note shares.
-    private def refuse_shared!(attachment : Attachment) : Nil
-      others = @db.query_all("SELECT DISTINCT note_id FROM note_files WHERE file_id = :id AND note_id != :note",
+    # The other notes that hold `attachment` under its name: for a large
+    # file, every note attaching the same bytes, which share its one
+    # stored filename; none for the other two tiers, whose rows are each
+    # one note's.
+    def sharers(attachment : Attachment) : Array(Int64)
+      return [] of Int64 unless attachment.kind.chunked?
+      @db.query_all("SELECT DISTINCT note_id FROM note_files WHERE file_id = :id AND note_id != :note ORDER BY note_id",
         attachment.file_id, attachment.note_id, as: Int64)
-      return if others.empty?
-      raise Refused.new("#{attachment.filename.inspect} is the same file as note(s) #{others.join(", ")} " \
-                        "attach, and they share its name; renaming one of them is an open question " \
-                        "for Paul (plan 430, S1-2), so nothing was renamed")
     end
   end
 end

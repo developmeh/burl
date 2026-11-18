@@ -608,9 +608,8 @@ describe "attachment.rename and attachment.move (plan 430, slice 1a)" do
     end
   end
 
-  it "refuses a taken name, its own name, no name, an archived note, and a large file another note shares" do
-    # Predicted: five refusals by message, and nothing renamed; the shared
-    # tier-2 file names the other note and question S1-2.
+  it "refuses a taken name, its own name, no name, an archived note, and a bad filename" do
+    # Predicted: each refused by message, and nothing renamed.
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       note = notes.create(nil, "Trip")
@@ -627,7 +626,6 @@ describe "attachment.rename and attachment.move (plan 430, slice 1a)" do
         %({"note":#{note.id},"file":"shot.png","name":"shot.png"}) => "already called that",
         %({"note":#{note.id},"file":"shot.png","name":"  "})       => "needs a name",
         %({"note":#{gone.id},"file":"a.png","name":"b.png"})       => "is archived",
-        %({"note":#{note.id},"file":"talk.pdf","name":"x.pdf"})    => "note(s) #{other.id} attach",
         %({"note":#{note.id},"file":"nope.png","name":"x.png"})    => "has no attachment named \"nope.png\"",
         %({"note":#{note.id},"file":"shot.png","name":"../../x"})  => "is not a filename",
         %({"note":#{note.id},"file":"shot.png","name":".."})       => "is not a filename",
@@ -635,6 +633,120 @@ describe "attachment.rename and attachment.move (plan 430, slice 1a)" do
         expect_raises(Burl::Verbs::Refused, message) { verb.preview(notes, verbs_args(json)) }
         expect_raises(Burl::Verbs::Refused, message) { verb.call(notes, verbs_args(json)) }
       end
+      verbs_snapshot(notes).should eq(before)
+    end
+  end
+
+  it "renames a shared large file that no link names for every note that shares it (S1-2)" do
+    # Predicted: one rename changes the name on both notes, the preview
+    # lists the attachment change on each and no body, and the run
+    # matches it.
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Trip", format: "markdown", body: "Slides are attached.")
+      other = notes.create(nil, "Talk notes", format: "markdown", body: "Intro")
+      notes.attachments.add_chunked(note.id, "talk.pdf", "pdf bytes".to_slice)
+      notes.attachments.add_chunked(other.id, "talk.pdf", "pdf bytes".to_slice)
+      predicted, observed, preview = verbs_preview_and_run(db, notes, "attachment.rename",
+        %({"note":#{note.id},"file":"talk.pdf","name":"keynote.pdf"}))
+      observed.should eq(predicted)
+      preview.changes.map { |c| {c.note_id, c.field} }.should eq([{note.id, "attachment"}, {other.id, "attachment"}])
+      {note.id, other.id}.each do |id|
+        notes.attachments.list(id).map(&.filename).should eq(["keynote.pdf"])
+      end
+    end
+  end
+
+  it "renames a large file for every note that shares it, rewriting each body (S1-2)" do
+    # Predicted: Talk notes shares talk.pdf's bytes with Trip, so one
+    # rename changes the name on both, rewrites the one line in each body
+    # that names it, and the preview lists both notes; the run matches it.
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Trip", format: "markdown", body: "Slides: [talk](talk.pdf)")
+      other = notes.create(nil, "Talk notes", format: "markdown", body: "Intro\n\n[deck](talk.pdf)")
+      notes.attachments.add_chunked(note.id, "talk.pdf", "pdf bytes".to_slice)
+      notes.attachments.add_chunked(other.id, "talk.pdf", "pdf bytes".to_slice)
+      predicted, observed, preview = verbs_preview_and_run(db, notes, "attachment.rename",
+        %({"note":#{note.id},"file":"talk.pdf","name":"keynote.pdf"}))
+      observed.should eq(predicted)
+      preview.changes.select { |c| c.field == "attachment" }.map(&.note_id).should eq([note.id, other.id])
+      preview.changes.select { |c| c.field == "line" }.map { |c| {c.note_id, c.line, c.after} }
+        .should eq([{note.id, 0, "Slides: [talk](keynote.pdf)"}, {other.id, 2, "[deck](keynote.pdf)"}])
+      {note.id, other.id}.each do |id|
+        notes.attachments.list(id).map(&.filename).should eq(["keynote.pdf"])
+      end
+      notes.find(other.id).not_nil!.body.should eq("Intro\n\n[deck](keynote.pdf)")
+    end
+  end
+
+  it "refuses a shared large file's rename when a SHARER's body has a link it cannot rewrite safely" do
+    # Predicted: Talk notes' [c](keynote.pdf) names nothing and would name
+    # the renamed file, so the rename is refused naming that note, and
+    # nothing changes on either note. The check reading a sharer's body is
+    # what this pins.
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Trip", format: "markdown", body: "No links.")
+      other = notes.create(nil, "Talk notes", format: "markdown", body: "[deck](talk.pdf)\n\n[c](keynote.pdf)")
+      notes.attachments.add_chunked(note.id, "talk.pdf", "pdf bytes".to_slice)
+      notes.attachments.add_chunked(other.id, "talk.pdf", "pdf bytes".to_slice)
+      verb = Burl::Verbs.find("attachment.rename").not_nil!
+      before = verbs_snapshot(notes)
+      json = %({"note":#{note.id},"file":"talk.pdf","name":"keynote.pdf"})
+      message = "would leave links in note #{other.id} that its rewrite cannot rewrite safely"
+      expect_raises(Burl::Verbs::Refused, message) { verb.preview(notes, verbs_args(json)) }
+      expect_raises(Burl::Verbs::Refused, message) { verb.call(notes, verbs_args(json)) }
+      verbs_snapshot(notes).should eq(before)
+    end
+  end
+
+  it "refuses a shared large file's rename when a sharer is archived or already uses the name" do
+    # Predicted: two refusals naming the other note, and nothing renamed.
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Trip")
+      taken = notes.create(nil, "Talk notes")
+      shelf = notes.create(nil, "Shelf")
+      a = notes.attachments
+      a.add_chunked(note.id, "talk.pdf", "pdf bytes".to_slice)
+      a.add_chunked(taken.id, "talk.pdf", "pdf bytes".to_slice)
+      a.add_sqlar(taken.id, "keynote.pdf", "other".to_slice)
+      a.add_chunked(note.id, "deck.pdf", "deck bytes".to_slice)
+      a.add_chunked(shelf.id, "deck.pdf", "deck bytes".to_slice)
+      Burl::Archive.archive!(notes, shelf.id)
+      verb = Burl::Verbs.find("attachment.rename").not_nil!
+      before = verbs_snapshot(notes)
+      {
+        %({"note":#{note.id},"file":"talk.pdf","name":"keynote.pdf"}) => "note #{taken.id} already has an attachment named \"keynote.pdf\"",
+        %({"note":#{note.id},"file":"deck.pdf","name":"slides.pdf"})  => "\"Shelf\" (note #{shelf.id}) is archived",
+      }.each do |json, message|
+        expect_raises(Burl::Verbs::Refused, message) { verb.preview(notes, verbs_args(json)) }
+        expect_raises(Burl::Verbs::Refused, message) { verb.call(notes, verbs_args(json)) }
+      end
+      verbs_snapshot(notes).should eq(before)
+    end
+  end
+
+  it "names every archived note that blocks a shared rename, says why, and how to unblock it (S1-2b, Paul's (d))" do
+    # Predicted: the two earlier days made from the template, both
+    # archived, named by title in one sentence; the template, which is
+    # live, is not named; nothing renamed.
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      template = notes.create(nil, "Journal template")
+      days = ["Journal 2026-11-16", "Journal 2026-11-17", "Journal 2026-11-18"].map { |t| notes.create(nil, t) }
+      a = notes.attachments
+      ([template] + days).each { |n| a.add_chunked(n.id, "cover.png", "cover bytes".to_slice) }
+      days[0, 2].each { |d| Burl::Archive.archive!(notes, d.id) }
+      verb = Burl::Verbs.find("attachment.rename").not_nil!
+      before = verbs_snapshot(notes)
+      json = %({"note":#{days[2].id},"file":"cover.png","name":"banner.png"})
+      error = expect_raises(Burl::Verbs::Refused) { verb.call(notes, verbs_args(json)) }
+      error.message.should eq(
+        "\"cover.png\" is one file shared by every note that attaches it, so renaming it renames it in all " \
+        "of them, and \"Journal 2026-11-16\" (note #{days[0].id}) and \"Journal 2026-11-17\" (note #{days[1].id}) " \
+        "are archived, so read-only. Move them out of the Archive to rename this file; nothing was renamed")
       verbs_snapshot(notes).should eq(before)
     end
   end

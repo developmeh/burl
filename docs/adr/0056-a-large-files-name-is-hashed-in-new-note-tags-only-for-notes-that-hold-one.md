@@ -228,6 +228,7 @@ no `tag_prefixes` call, but were not read line by line.
   - Its base is v7 or v8 and readable.
   - Base against theirs differs for every large-file note (no names against names), so their attachments are planned.
   - When mine and theirs agree on a name, that is the base name, and nothing changes. When they differ, the entry queues as a conflict (decision 4), so a rename on either side is never reverted silently.
+  - So a large file renamed at home with S1-2 queues one conflict on the first drain from a copy published before the upgrade (burl-support, read off source). Mine is kept, and the row says choosing the name comes later. That is the transition, not a bug: from a copy published after the upgrade, the base has the old name, and the drain keeps home's rename with nothing queued.
 - **Pre-upgrade history of a large-file note cannot be reverted to.**
   - A whole-tree revert rebuilds and compares with the saved root. `#restated` takes attachments from the old object, which has no names, and the rebuild has them, so the revert rolls back.
   - This was read off source, not measured.

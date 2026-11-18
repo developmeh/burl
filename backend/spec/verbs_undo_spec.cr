@@ -103,6 +103,43 @@ describe "a verb's undo (plan 430, slice 3)" do
     end
   end
 
+  it "takes back a shared large file's rename on every note, bodies included (S1-2)" do
+    # Predicted: both notes' names and rewritten bodies return, under
+    # their own line ids.
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Trip", format: "markdown", body: "[talk](talk.pdf)")
+      other = notes.create(nil, "Talk notes", format: "markdown", body: "Intro\n[deck](talk.pdf)")
+      notes.attachments.add_chunked(note.id, "talk.pdf", "pdf".to_slice)
+      notes.attachments.add_chunked(other.id, "talk.pdf", "pdf".to_slice)
+      ids = notes.blocks.of(other.id).map(&.stable_id)
+      done = vu_round_trip(db, notes, "attachment.rename", %({"file":"talk.pdf","note":#{note.id},"name":"keynote.pdf"}))
+      done.wrote.keys.sort.should eq([note.id, other.id].sort)
+      notes.blocks.of(other.id).map(&.stable_id).should eq(ids)
+    end
+  end
+
+  it "refuses a shared rename's undo when another note began sharing the file since (P1)" do
+    # Predicted: Album attaches the same bytes after the run, so the undo
+    # would rename it there too; refused by name, and nothing changes.
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Trip")
+      other = notes.create(nil, "Talk notes")
+      notes.attachments.add_chunked(note.id, "talk.pdf", "pdf".to_slice)
+      notes.attachments.add_chunked(other.id, "talk.pdf", "pdf".to_slice)
+      verb = Burl::Verbs.find("attachment.rename").not_nil!
+      done = verb.run(notes, vu_args(%({"file":"talk.pdf","note":#{note.id},"name":"keynote.pdf"})))
+      album = notes.create(nil, "Album")
+      notes.attachments.add_chunked(album.id, "keynote.pdf", "pdf".to_slice)
+      after = vu_state(db, notes)
+      expect_raises(Burl::Verbs::Refused, "renaming it back would rename it for those notes; nothing was undone") do
+        verb.undo(notes, JSON.parse(done.undo.to_json))
+      end
+      vu_state(db, notes).should eq(after)
+    end
+  end
+
   it "takes back attachment.move on each tier" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)

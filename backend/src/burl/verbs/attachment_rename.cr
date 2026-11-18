@@ -7,9 +7,13 @@ module Burl
     # destination naming it at the new name (S1-1; Paul, 2026-11-18:
     # *"Rewrite the references"*).
     #
-    # Only the note's own body can name it, because a body resolves a
-    # destination against its own note's attachments, and only a markdown
-    # body draws one. The rewrite is `AttachmentDestinations.rewrite`.
+    # A body resolves a destination against its own note's attachments,
+    # and only a markdown body draws one, so the bodies rewritten are
+    # those of the notes holding the file. That is the note itself, and
+    # for a large file every other note attaching the same bytes, which
+    # share its one stored name and are renamed with it (S1-2; Paul,
+    # 2026-11-18: *"Rename it everywhere"*). The rewrite is
+    # `AttachmentDestinations.rewrite`.
     class AttachmentRename
       include VerbForward
 
@@ -20,13 +24,15 @@ module Burl
         title: "Rename an attachment",
         description: "Give one attachment of a note a new filename, keeping its bytes. file is " \
                      "the filename exactly as burl_attachment_list reports it. A name the note " \
-                     "already uses for another attachment is refused, and so is a large file " \
-                     "another note attaches too, whose one stored name they share. Every link " \
-                     "or picture in the note's markdown body that names the file is pointed " \
-                     "at the new name, so it keeps drawing; only those destinations change. " \
-                     "If any link cannot be rewritten safely, or would come to name the " \
-                     "renamed file when it named nothing before, the rename is refused, " \
-                     "naming the links, and nothing is written: change them by hand first.",
+                     "already uses for another attachment is refused. A large file other notes " \
+                     "attach too shares one stored name with them, so it is renamed for every " \
+                     "one of them, and refused if any of them is archived or already uses the " \
+                     "name. Every link or picture in those notes' markdown bodies that names " \
+                     "the file is pointed at the new name, so it keeps drawing; only those " \
+                     "destinations change. If any link cannot be rewritten safely, or would " \
+                     "come to name the renamed file when it named nothing before, the rename " \
+                     "is refused, naming the links, and nothing is written: change them by " \
+                     "hand first.",
         params: [
           Param.new("file", Kind::Attachment, "Filename exactly as burl_attachment_list reports it"),
           Param.new("note", Kind::Note, "Note the attachment belongs to"),
@@ -38,9 +44,9 @@ module Burl
         guards: "note",
         doc: Doc.new(
           summary: "Renames one attachment of a note, keeping its bytes, and the body's " \
-                   "references to it.",
-          writes: "The attachment's stored filename, and in a markdown note each link or " \
-                  "picture destination that names it: `![](shot.png)` becomes " \
+                   "references to it; a large file other notes share is renamed for each.",
+          writes: "The attachment's stored filename, and in each markdown note holding it " \
+                  "every link or picture destination that names it: `![](shot.png)` becomes " \
                   "`![](beach.png)`, and `img/shot.png` keeps its folder as `img/beach.png`. " \
                   "It refuses, writing nothing, rather than guess: a link the reparse finds " \
                   "unrewritten, or newly naming the renamed file. Three shapes are known to " \
@@ -48,8 +54,8 @@ module Burl
                   "second), a definition whose destination is entity-escaped " \
                   "(`[r]: shot&#46;png`), and a link right after a bracketed word on an " \
                   "indented continuation line (`para\\n   [q][a](shot.png)`).",
-          preview: "The old and new filename, the body before and after, and each line the " \
-                   "rewrite changes, before and after."),
+          preview: "The old and new filename on each note holding it, each body before and " \
+                   "after, and each line the rewrite changes, before and after."),
       )
 
       def verb_spec : Spec
@@ -62,36 +68,41 @@ module Burl
         notes.atomically do
           # Read inside the window, so the rows the undo restores are the
           # ones this rewrite replaced.
-          rows = rows_of(notes, note)
-          rewrite = rewrite(notes, note, attachment, name)
-          refuse_missed!(note, attachment, rewrite)
-          notes.attachments.rename(attachment, name)
-          rewritten = nil.as(Array(Array(String?))?)
-          if rewrite && !rewrite.edits.empty?
-            changed = rewrite.edits.to_h { |l| {l.number, l.after} }
-            notes.set_body_lines(note, rows.each_with_index.map { |(id, text), i| {id, changed[i]? || text} }.to_a)
-            rewritten = rows.map { |(id, text)| [id, text] of String? }
+          plans = holders(notes, note, attachment).map do |(id, held)|
+            {id, rows_of(notes, id), rewrite(notes, id, held, name)}
           end
-          done = Verbs.done(notes, note, [note], {"note" => note, "old" => attachment.filename, "new" => name,
-                                                  "rows" => rewritten})
+          plans.each { |(id, _, rewrite)| refuse_missed!(id, attachment, rewrite) }
+          notes.attachments.rename(attachment, name)
+          bodies = {} of String => Array(Array(String?))
+          plans.each do |(id, rows, rewrite)|
+            next if rewrite.nil? || rewrite.edits.empty?
+            changed = rewrite.edits.to_h { |l| {l.number, l.after} }
+            notes.set_body_lines(id, rows.each_with_index.map { |(sid, text), i| {sid, changed[i]? || text} }.to_a)
+            bodies[id.to_s] = rows.map { |(sid, text)| [sid, text] of String? }
+          end
+          done = Verbs.done(notes, note, plans.map(&.[0]), {"note" => note, "old" => attachment.filename,
+                                                            "new" => name, "bodies" => bodies,
+                                                            "sharers" => plans.map(&.[0]).reject(note).sort!})
         end
         done.not_nil!
       rescue ex : Attachments::Refused
         raise Refused.new(ex.message || "cannot rename")
       end
 
-      # The new name back to the old one, through the same rename, and the
-      # body's lines back as they were, under their own ids, in one window.
+      # The new name back to the old one, through the same rename, and
+      # each rewritten body's lines back as they were, under their own
+      # ids, in one window.
       def undo(notes : Notes, undo : JSON::Any) : Nil
         Verbs.check!(notes, undo)
         data = undo["data"]
         note = data["note"].as_i64
         renamed = notes.attachments.list(note).find { |a| a.filename == data["new"].as_s } ||
                   raise Refused.new("note #{note} has no attachment named #{data["new"].as_s.inspect} to rename back")
+        refuse_sharers_changed!(notes, renamed, data)
         notes.atomically do
           notes.attachments.rename(renamed, data["old"].as_s)
-          if rows = data["rows"]?.try(&.as_a?)
-            notes.set_body_lines(note, rows.map { |r| row = r.as_a; {row[0].as_s?, row[1].as_s} })
+          data["bodies"].as_h.each do |id, rows|
+            notes.set_body_lines(id.to_i64, rows.as_a.map { |r| row = r.as_a; {row[0].as_s?, row[1].as_s} })
           end
         end
       rescue ex : Attachments::Refused
@@ -105,14 +116,18 @@ module Burl
         rescue ex : Attachments::Refused
           raise Refused.new(ex.message || "cannot rename")
         end
-        changes = [Change.new(note, "attachment", attachment.filename, name)]
-        rewrite = rewrite(notes, note, attachment, name)
-        refuse_missed!(note, attachment, rewrite)
-        if rewrite && !rewrite.edits.empty?
-          changes << Change.new(note, "body", notes.find(note).try(&.body), rewrite.body)
-          rewrite.edits.each { |l| changes << Change.new(note, "line", l.before, l.after, l.number) }
+        changes = [] of Change
+        hidden = [] of String
+        holders(notes, note, attachment).each do |(id, held)|
+          changes << Change.new(id, "attachment", held.filename, name)
+          rewrite = rewrite(notes, id, held, name)
+          refuse_missed!(id, held, rewrite)
+          hidden.concat(unseen(notes, id, held))
+          next if rewrite.nil? || rewrite.edits.empty?
+          changes << Change.new(id, "body", notes.find(id).try(&.body), rewrite.body)
+          rewrite.edits.each { |l| changes << Change.new(id, "line", l.before, l.after, l.number) }
         end
-        Preview.new(changes, unseen(notes, note, attachment))
+        Preview.new(changes, hidden)
       end
 
       private def read(notes : Notes, args : Args) : {Int64, Attachment, String}
@@ -122,6 +137,31 @@ module Burl
           raise Refused.new("note #{note} (#{archived.title.inspect}) is archived, so it is read-only; nothing was renamed")
         end
         {note, args.attachment(notes, note, "file"), args.text("name")}
+      end
+
+      # Each note holding the file, with the file as that note lists it:
+      # the note itself first, then any note sharing a large file's bytes.
+      private def holders(notes : Notes, note : Int64, attachment : Attachment) : Array({Int64, Attachment})
+        found = [{note, attachment}]
+        notes.attachments.sharers(attachment).each do |id|
+          held = notes.attachments.list(id).find { |a| a.kind.chunked? && a.file_id == attachment.file_id }
+          found << {id, held} if held
+        end
+        found
+      end
+
+      # Refuses an undo when the notes sharing a large file are not the
+      # ones the run renamed it for (burl-support's P1): a rename back
+      # renames it for every note sharing it now, so a note that began
+      # sharing it since would be renamed too, with its links left alone,
+      # and one that stopped would keep the new name.
+      private def refuse_sharers_changed!(notes : Notes, renamed : Attachment, data : JSON::Any) : Nil
+        was = data["sharers"].as_a.map(&.as_i64)
+        now = notes.attachments.sharers(renamed).sort
+        return if now == was
+        raise Refused.new("#{renamed.filename.inspect} is shared by note(s) #{now.join(", ").presence || "none"} " \
+                          "now, not #{was.join(", ").presence || "none"} as when it was renamed, and renaming it " \
+                          "back would rename it for those notes; nothing was undone")
       end
 
       # Refuses the rename when the rewrite found a link it cannot rewrite
