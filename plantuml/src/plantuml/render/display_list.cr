@@ -51,7 +51,22 @@ module PlantUML::Render
       def self.from(c : Colour | String) : Colour
         c.is_a?(Colour) ? c : new(c)
       end
+
+      # A fill by a gradient the page defines, `url(#id)` (a state
+      # diagram's, plan 1355 S10).
+      def self.gradient(id : String) : Colour
+        new(id, gradient: true)
+      end
+
+      private def initialize(id : String, *, gradient : Bool)
+        @value = "url(##{id})"
+      end
     end
+
+    # A two-colour linear gradient the page defines in its `<defs>`
+    # (`SvgGraphics.createSvgGradient`): its id, its colours, and its
+    # direction: `|` across, `-` down, `\` and `/` corner to corner.
+    record Gradient, id : String, from : String, to : String, policy : Char
 
     # A stroke: its colour (or `NONE`, which the oracle writes as
     # `stroke:none` and is not the same as no stroke), width, and dash
@@ -286,9 +301,11 @@ module PlantUML::Render
       getter kind : String
       getter background : Colour?
       getter items : Array(Prim)
+      # The gradients its fills name, in the order they were first drawn.
+      getter gradients : Array(Gradient)
 
       def initialize(@width, @height, @items, @kind = "SEQUENCE", background : Colour | String | Nil = "#FFFFFF",
-                     exact_width : Float64? = nil, exact_height : Float64? = nil)
+                     exact_width : Float64? = nil, exact_height : Float64? = nil, @gradients = [] of Gradient)
         @background = background.try { |c| Colour.from(c) }
         @exact_width = exact_width || @width.to_f
         @exact_height = exact_height || @height.to_f
@@ -302,7 +319,7 @@ module PlantUML::Render
       def scaled(f : Float64) : Document
         return self if f == 1.0
         w, h = @width * f, @height * f
-        Document.new(w.floor.to_i, h.floor.to_i, @items.map(&.scaled(f)), @kind, @background, w, h)
+        Document.new(w.floor.to_i, h.floor.to_i, @items.map(&.scaled(f)), @kind, @background, w, h, @gradients)
       end
 
       # Every primitive, groups opened, in drawing order.

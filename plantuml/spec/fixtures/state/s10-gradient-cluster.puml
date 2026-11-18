@@ -1,0 +1,8 @@
+@startuml
+state C #yellow|green {
+  state A
+}
+state D
+[*] --> A
+D --> A
+@enduml

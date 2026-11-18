@@ -1,0 +1,7 @@
+@startuml
+state C #palegreen {
+  state A
+}
+C : some description
+X --> A
+@enduml

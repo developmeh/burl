@@ -1,0 +1,8 @@
+@startuml
+state A ##red
+state B ##[bold]
+state C #line.dashed
+[*] --> A
+A --> B
+B --> C
+@enduml

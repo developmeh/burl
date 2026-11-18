@@ -56,7 +56,7 @@ module PlantUML
     # oracle reads as if one stood before its first line: its lines are
     # numbered from 1 there, not from 0 (burl-ff, 2026-10-05: `no blocks
     # here` is `ERROR` / `1`; measured on line 2 and 3 alike).
-    record Block, text : String, offset : Int32, framed : Bool = true
+    record Block, text : String, offset : Int32, framed : Bool = true, raw : String? = nil
 
     # A source with no complete block, as one block.
     def self.whole(source : String) : Block
@@ -146,7 +146,7 @@ module PlantUML
           if j = (i + 1...lines.size).find { |k| END.matches?(marker.call(lines[k])) }
             text = lines[i..j]
             text = [bare(text.first)] + text[1...-1] + [bare(text.last)] if file
-            found << Block.new(text.join('\n'), i)
+            found << Block.new(text.join('\n'), i, raw: lines[i..j].join('\n'))
             i = j
           end
         end
@@ -168,10 +168,10 @@ module PlantUML
     # lines, as a description diagram (formal-spec 12 G1) or a state
     # diagram (plan 1355 S1). The description factory comes before the
     # state factory in 1.2026.8's order (`PSystemBuilder.java:133-140`).
-    def self.parsed(text : String) : Diagram | Description::Graph | State::Graph
+    def self.parsed(text : String, raw : String? = nil) : Diagram | Description::Graph | State::Graph
       d = PlantUML.parse(text)
       return Description.parse(text) if Description.handoff?(d)
-      State.handoff?(d) ? State.parse(text) : d
+      State.handoff?(d) ? State.parse(text, raw || text) : d
     end
 
     def self.page_count(g : Description::Graph | State::Graph) : Int32
@@ -372,7 +372,7 @@ module PlantUML
       bs = blocks(source)
       bs = [whole(source)] if bs.empty?
       bs.max_of do |b|
-        d = parsed(b.text)
+        d = parsed(b.text, b.raw)
         res = output(d, 0, format, b.text)
         case res
         in Bytes
@@ -398,7 +398,7 @@ module PlantUML
       n = 0
       rc = 0
       bs.each do |b|
-        d = parsed(b.text)
+        d = parsed(b.text, b.raw)
         pages = opts.format == "utxt" ? text_pages(d) : page_count(d)
         pages.times do |page|
           res = output(d, page, opts.format, b.text)

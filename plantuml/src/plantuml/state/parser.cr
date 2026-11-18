@@ -89,8 +89,14 @@ module PlantUML::State
     def initialize(@diagram, @entities, @links, @fields = {} of String => Array({String, Int32}), @hide_empty = false,
                    @composites = Set(String).new, @uids = {} of String => Int32,
                    @notes = {} of String => Array(String), @link_notes = {} of Description::Link => Array(String),
-                   @regions = {} of String => Array(String), @separators = {} of String => Char)
+                   @regions = {} of String => Array(String), @separators = {} of String => Char,
+                   @styles = {} of String => Style, @seed = nil.as(Int64?))
     end
+
+    # Each state's inline colours and border style (S10), and the block's
+    # seed, which names its gradients.
+    getter styles : Hash(String, Style)
+    getter seed : Int64?
 
     # The link that ties a note to its state, by the note's alias.
     def note_link?(l : Description::Link) : Bool
@@ -114,7 +120,7 @@ module PlantUML::State
     # "Label"`, which names the state by its label (w34).
     # Any of them may end `: text`, a description line (S2; w35).
     # A stereotype may follow the name (S6): group 8.
-    DECLARE = /\Astate#{WS}+(?:"([^"]+)"#{WS}+as#{WS}+(#{NAME})|(#{NAME})#{WS}+as#{WS}+"([^"]+)"|"([^"]+)"|(#{NAME}))(?:#{WS}*<<([^<>]+)>>)?(?:#{WS}*:#{WS}*(.*))?\z/i
+    DECLARE = /\Astate#{WS}+(?:"([^"]+)"#{WS}+as#{WS}+(#{NAME})|(#{NAME})#{WS}+as#{WS}+"([^"]+)"|"([^"]+)"|(#{NAME}))(?:#{WS}*<<([^<>]+)>>)?(?:#{WS}*(?<colours>#{COLOURS.source}))?(?:#{WS}*##(?:\[(?<ldash>dotted|dashed|bold)\])?(?<lline>[A-Za-z0-9_]+)?)?(?:#{WS}*:#{WS}*(?<field>.*))?\z/i
     # The stereotypes S6 draws, as `Stereogroup.getLeafType` reads them
     # (lower-cased), and `<<sdlreceive>>`, which `GeneralImageBuilder`
     # compares as written.
@@ -163,7 +169,7 @@ module PlantUML::State
       line.gsub(Render::Creole::MONOSPACED, "\\1")
     end
 
-    def initialize(source : String)
+    def initialize(source : String, raw : String = source)
       super(source)
       @declared = [] of Entity
       @links = [] of Description::Link
@@ -180,6 +186,9 @@ module PlantUML::State
       @regions = {} of String => Array(String)
       @separators = {} of String => Char
       @conc = 0
+      @styles = {} of String => Style
+      @raw = raw
+      @seed_lines = [] of String
     end
 
     def graph : Graph
@@ -205,7 +214,7 @@ module PlantUML::State
         links << Description::Link.new(from, to, "", o.line_number, dashes, nil, true, false, false, [NOTE_TAG])
       end
       on_links = @link_notes.to_h { |i, body| {@links[i], body} }
-      Graph.new(d, ents, links, @fields, @hide_empty, @composites, ids, @notes, on_links, @regions, @separators)
+      Graph.new(d, ents, links, @fields, @hide_empty, @composites, ids, @notes, on_links, @regions, @separators, @styles, State.seed(@seed_lines, @raw))
     end
 
     # The first pass numbers what it declares, in order; the second numbers
@@ -350,6 +359,7 @@ module PlantUML::State
     # The frame as the sequence parser reads it, less its "empty diagram"
     # refusal (01 D4): a state diagram has states, not participants.
     private def read_frame(lines : Array(String)) : Bool
+      @seed_lines = lines
       complete = super
       unless @declared.empty? && @links.empty?
         @elements.reject! { |e| e.is_a?(Unsupported) && e.construct == "empty diagram" && e.detail.try(&.starts_with?("a diagram with no participants")) }
@@ -381,7 +391,7 @@ module PlantUML::State
         gap(number, raw, "!pragma layout #{$1}, a layout engine other than dot,")
       when text.starts_with?('!')
         preprocessor(number, raw, text)
-      when (o = OPEN.match(text)) && (m = DECLARE.match(o[1])) && m[8]?.nil?
+      when (o = OPEN.match(text)) && (m = DECLARE.match(o[1])) && m["field"]?.nil?
         open(m, raw, number)
       when text == "}" || text =~ /\Aend#{WS}+state\z/i
         close(raw, number)
@@ -543,13 +553,14 @@ module PlantUML::State
         (gap(number, raw, "a <<#{m[7]}>> outside a composite state"); return nil) unless c
         (gap(number, raw, "a <<#{m[7]}>> in a concurrent region"); return nil) if region?(c)
       end
-      if m[8]? && !kind.state?
+      if m["field"]? && !kind.state?
         gap(number, raw, "a description line on a #{kind.sdl? ? "<<sdlreceive>> state" : "pseudo-state"}")
         return nil
       end
-      if body = m[8]?
+      if body = m["field"]?
         return nil unless field(name, body, raw, number)
       end
+      return nil unless styled(name, kind, m, raw, number, composite)
       if i = @declared.index(&.alias.==(name))
         # A state declared again with a stereotype, or a pseudo-state
         # declared again: which declaration 1.2026.8 keeps is unmeasured.
@@ -714,7 +725,9 @@ module PlantUML::State
     end
   end
 
-  def self.parse(source : String) : Graph
-    Parser.new(source).graph
+  # `raw`: the block as written, which names its gradients (S10; the CLI
+  # hands the parser its first and last lines bare).
+  def self.parse(source : String, raw : String = source) : Graph
+    Parser.new(source, raw).graph
   end
 end

@@ -40,11 +40,42 @@ module PlantUML::Render
           io << %(<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" contentStyleType="text/css" )
           io << %(data-diagram-type="#{a(doc.kind)}" height="#{num(doc.exact_height)}px" preserveAspectRatio="none" )
           io << %(style="width:#{w}px;height:#{h}px;#{background}" version="1.1" viewBox="0 0 #{w} #{h}" )
-          io << %(width="#{num(doc.exact_width)}px" zoomAndPan="magnify"><defs/><g>)
+          io << %(width="#{num(doc.exact_width)}px" zoomAndPan="magnify">)
+          defs(io, doc.gradients)
+          io << "<g>"
           doc.items.each { |p| element(io, p) }
           io << %(</g></svg>)
         end
       end
+    end
+
+    # The page's `<defs>`: empty, or its gradients as
+    # `SvgGraphics.createSvgGradient` writes them (a state diagram's,
+    # plan 1355 S10; w31).
+    private def self.defs(io : IO, gradients : Array(DL::Gradient)) : Nil
+      if gradients.empty?
+        io << "<defs/>"
+        return
+      end
+      io << "<defs>"
+      gradients.each do |g|
+        x1, y1, x2, y2 = case g.policy
+                         when '|'  then {"0%", "50%", "100%", "50%"}
+                         when '\\' then {"0%", "100%", "100%", "0%"}
+                         when '-'  then {"50%", "0%", "50%", "100%"}
+                         else           {"0%", "0%", "100%", "100%"}
+                         end
+        io << %(<linearGradient x1="#{x1}" y1="#{y1}" x2="#{x2}" y2="#{y2}" id="#{a(g.id)}">)
+        io << %(<stop stop-color="#{short(g.from)}" offset="0%"/><stop stop-color="#{short(g.to)}" offset="100%"/></linearGradient>)
+      end
+      io << "</defs>"
+    end
+
+    # `SvgGraphics.shortenColor`: `#FF0000` as `#F00` when each pair is
+    # one digit twice (w31's stops).
+    private def self.short(hex : String) : String
+      m = hex.match(/\A#([0-9A-F])\1([0-9A-F])\2([0-9A-F])\3\z/) || return hex
+      "##{m[1]}#{m[2]}#{m[3]}"
     end
 
     # One primitive, by its kind (one `write` per kind below).

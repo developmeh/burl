@@ -1,0 +1,6 @@
+@startuml
+state A #back:ff0000;line:0f0
+state B #F0F
+state A
+[*] --> B
+@enduml

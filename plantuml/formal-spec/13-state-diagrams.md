@@ -563,3 +563,53 @@ pin; a strip of 4 cells of 12 for an expansion node. The label at 14,
 centred on the symbol, above it when the node's top is above the frame's
 centre, else 12 below the node's top. The extent counts the label as a
 text, to its width past its start (scxml state3: the page's right edge).
+
+## S10: inline colours and border style
+
+Measured 2026-11-17 by lane-pumlstate for plan 1355's S10, against master
+`37343b31` and the 1.2026.10 oracle, with `GRAPHVIZ_DOT`. The jar gate on
+w26 and w31-w33, with a smetana twin of w31, read EQ 5 of 5 between
+1.2026.8 and 1.2026.10.
+
+**G13. Colours.** After a `state` line's name and stereotype, before its
+`: text` (`CommandCreateState`, `ColorParser`): `#back;key:value;…` or a
+bare `#colour`, then the legacy `##[dotted|dashed|bold]colour`. The colours
+are read as `Colors` reads them: lower-cased, `#` dropped, split at `;`. A
+bare token is the background, which may be a gradient of two colours
+joined by `-`, `|`, `/` or `\`. `back:`, `line:` and `text:` name a colour
+by their key. The border style is the first of `line.dashed`,
+`line.dotted` and `line.bold` written anywhere. The legacy form sets the
+border colour and style after. Each declaration sets a state's colours
+afresh, so one with none clears them. Refused by name, unmeasured: a
+colour on a pseudo-state, `header:` and `shadowing:`, an unknown or
+transparent colour, a gradient in `line:` or `text:`, and a coloured
+state under `hide empty description`, and a composite whose spec begins
+with a `key:` pair (an error in 1.2026.10, "No such color").
+
+**T35. A state** (w33, w31). The box is filled with the background. The
+box and the line under the name are stroked in the border colour: 2 wide
+for bold, 1 wide dashed 7 on 7 off for dashed, 1 wide 1 on 3 off for
+dotted, else 0.5. The name is drawn in the text colour; the description
+keeps the default ink.
+
+**T36. A composite** (`RoundedContainer`; w26, w31). In its own run or as
+a cluster, the name's band is filled with the background, and the body
+under it too, only when a background is given (the default body is
+transparent). The outline and the line under the name take the border.
+The name keeps the default ink whatever `text:` says. A coloured body is a
+path, and counts in the extent to its far edge, 1 past the outline (w26:
+two such, the page 2 taller).
+
+**T37. Gradients** (`SvgGraphics.createSvgGradient`). A gradient fill is
+`url(#id)`, its `linearGradient` written in the page's `<defs>`: across
+for `|`, down for `-`, bottom-left to top-right for `\`, top-left to
+bottom-right for `/`. Stops are the two colours, shortened to three
+digits where they can be. The id is `g`, the block's seed in base 36, and
+a number, one per distinct pair and direction, in the order first drawn.
+The seed (`UmlSource.seed`) hashes the block's lines as the preprocessor
+hands them on (comments, `!` directives and a BOM gone, variables
+substituted; tabs, blank lines and trailing spaces kept), from its last `@start` line before its first `@end` line
+through that one: 1125899906842597, then per line 31 times it plus the
+line's `String.hashCode`, then 31 times that plus 10, in 64-bit
+arithmetic. A gradient band or body is also stroked in its gradient, 1
+wide.

@@ -150,8 +150,8 @@ module PlantUML::State
       # (S11), so the defaults above are the whole style.
       top = laid_out(g, m, dot)
       items = [] of Render::DL::Prim
-      top.draw(items, 0.0, 0.0)
-      Render::DL::Document.new((top.w + DOC_MARGIN + 1).to_i, (top.h + DOC_MARGIN + 1).to_i, items, kind: "STATE")
+      gradients = with_gradients(g.seed) { top.draw(items, 0.0, 0.0) }
+      Render::DL::Document.new((top.w + DOC_MARGIN + 1).to_i, (top.h + DOC_MARGIN + 1).to_i, items, kind: "STATE", gradients: gradients)
     end
 
     # Every dot run's `.dot` text, in the order 1.2026.8 runs them: each
@@ -386,8 +386,9 @@ module PlantUML::State
       pointers = note_pointers(pl, paths, at)
       label_at = pl.edges.map { |e| e.label_w ? flip.call(placed.labels[e.id]) : {0.0, 0.0} }
       measure = -> do
-        bs = extent(pl.ents, pl.images, at, paths, at_start, pl.links, pl.labels, label_at, m, pointers, g.separators, ups)
+        bs = extent(pl.ents, pl.images, at, paths, at_start, pl.links, pl.labels, label_at, m, pointers, g.separators, ups, g.styles)
         measured.each_with_index do |(x0, y0, x1, y1), k|
+          bs << {x0, y0, x1, y1} if g.styles[pl.groups[k].alias]?.try(&.back)
           bs << {x0 - 1, y0 - 1, x1 - 1, y1 - 1}
           name_line = y0 + pl.headers[k].name_h + MARGIN
           bs << {x0, name_line, x1, name_line}
@@ -409,9 +410,9 @@ module PlantUML::State
         move = ->(p : Point) { {p[0] + dx + ox, p[1] + dy + oy} }
         drawn.each_with_index do |(x0, y0, x1, y1), k|
           title = ported?(pl, k) ? {0.0, y0 + MARGIN} : titles[k]
-          draw_cluster(items, pl.groups[k], pl.headers[k], move.call({x0, y0}), x1 - x0, y1 - y0, move.call(title), m)
+          draw_cluster(items, pl.groups[k], pl.headers[k], move.call({x0, y0}), x1 - x0, y1 - y0, move.call(title), m, g.styles[pl.groups[k].alias]?)
         end
-        draw_ents(items, pl, at.map { |p| move.call(p) }, pointers, draw_ups, inner, m)
+        draw_ents(items, pl, at.map { |p| move.call(p) }, pointers, draw_ups, inner, m, g.styles)
         pl.links.each_with_index do |l, j|
           draw_link(items, paths[j].map { |p| move.call(p) }, at_start[j], l, pl.labels[j], move.call(label_at[j]), m)
         end
@@ -423,14 +424,14 @@ module PlantUML::State
     # A run's entities at their drawn corners: a port by its frame (S9), a
     # note with its pointer (S7), anything else as itself.
     private def self.draw_ents(items : Array(Render::DL::Prim), pl : RunPlan, at : Array(Point), pointers : Hash(String, Pointer),
-                               ups : Hash(String, Bool), inner : Hash(String, Laid), m : Render::TextMeasure) : Nil
+                               ups : Hash(String, Bool), inner : Hash(String, Laid), m : Render::TextMeasure, styles : Hash(String, Style)) : Nil
       pl.ents.each_with_index do |e, i|
         if e.kind.port?
           draw_port(items, e, pl.images[i], at[i], ups[e.alias], m)
         elsif e.kind.note?
           draw_note(items, pl.images[i], at[i], pointers[e.alias]?, m)
         else
-          draw_entity(items, e, pl.images[i], at[i], m, inner[e.alias]?)
+          draw_entity(items, e, pl.images[i], at[i], m, inner[e.alias]?, styles[e.alias]?)
         end
       end
     end
@@ -441,29 +442,11 @@ module PlantUML::State
     # the frame at the title table's height, and any description lines at
     # 5 in, under the line.
     private def self.draw_cluster(items : Array(Render::DL::Prim), e : Entity, hd : Header, at : Point, w : Float64, h : Float64,
-                                  title : Point, m : Render::TextMeasure) : Nil
+                                  title : Point, m : Render::TextMeasure, st : Style? = nil) : Nil
       x, y = at
-      line = Render::DL::Stroke.new(BORDER, BORDER_WIDTH)
       y_line = y + hd.name_h + MARGIN
-      r = CORNER
-      band = [
-        Render::DL::Segment.new('M', [x + r, y]),
-        Render::DL::Segment.new('L', [x + w - r, y]),
-        Render::DL::Segment.new('A', [r, r, 0.0, 0.0, 1.0, x + w, y + r]),
-        Render::DL::Segment.new('L', [x + w, y_line]),
-        Render::DL::Segment.new('L', [x, y_line]),
-        Render::DL::Segment.new('L', [x, y + r]),
-        Render::DL::Segment.new('A', [r, r, 0.0, 0.0, 1.0, x + r, y]),
-      ]
-      items << Render::DL::Path.new(band, Render::DL::Paint.new(fill: FILL))
-      # A description's band, stroked in its own fill 1 wide, under the
-      # name's line (w37: 24.068 tall for one line, 19.068 and 5).
       desc_h = hd.body.empty? ? 0.0 : hd.body_h + MARGIN
-      if desc_h > 0
-        items << Render::DL::Rect.new(x, y_line, w, desc_h, Render::DL::Paint.new(fill: FILL, stroke: Render::DL::Stroke.new(FILL, 1.0)))
-      end
-      items << Render::DL::Rect.new(x, y, w, h, Render::DL::Paint.new(fill: "none", stroke: line), CORNER, CORNER)
-      items << Render::DL::Line.new(x, y_line, x + w, y_line, Render::DL::Paint.new(stroke: line))
+      line = container(items, x, y, w, h, y_line, desc_h, st)
       if desc_h > 0
         items << Render::DL::Line.new(x, y_line + desc_h, x + w, y_line + desc_h, Render::DL::Paint.new(stroke: line))
       end
@@ -483,11 +466,11 @@ module PlantUML::State
     end
 
     private def self.draw_entity(items : Array(Render::DL::Prim), e : Entity, img : Image, at : Point, m : Render::TextMeasure,
-                                 inner : Laid? = nil) : Nil
+                                 inner : Laid? = nil, st : Style? = nil) : Nil
       x, y = at
       dot = Render::DL::Stroke.new(DOT, 1.0)
       if inner
-        draw_composite(items, e, img, x, y, m, inner)
+        draw_composite(items, e, img, x, y, m, inner, st)
         return
       end
       case e.kind
@@ -503,10 +486,14 @@ module PlantUML::State
       in .note?, .entry_point?, .exit_point?, .input_pin?, .output_pin?, .expansion_input?, .expansion_output?
         nil # drawn by `run`: a note with its pointer, a port by its frame
       in .state?
-        line = Render::DL::Stroke.new(BORDER, BORDER_WIDTH)
-        items << Render::DL::Rect.new(x, y, img.w, img.h, Render::DL::Paint.new(fill: FILL, stroke: line), CORNER, CORNER)
+        # Its colours (S10; w33): the background, the border on the box and
+        # the name's line, and the name's ink; the description keeps the
+        # default ink.
+        line = border(st)
+        items << Render::DL::Rect.new(x, y, img.w, img.h, Render::DL::Paint.new(fill: back(st, FILL), stroke: line), CORNER, CORNER)
         name_h = m.ascent(NAME_SIZE) + m.descent(NAME_SIZE)
         if img.empty
+          raise Render::Refused.new("a colour or a line style on a state under hide empty description", e.line_number) if st
           # Its name centred both ways, and no line (w02's State2).
           text(items, e.label, x + (img.w - img.name_w) / 2, y + (img.h - name_h) / 2 + m.ascent(NAME_SIZE), NAME_SIZE, m, e.line_number)
           return
@@ -515,7 +502,7 @@ module PlantUML::State
         # follows (`EntityImageState.drawU`, read at 149874a).
         y_line = y + MARGIN + name_h + MARGIN
         items << Render::DL::Line.new(x, y_line, x + img.w, y_line, Render::DL::Paint.new(stroke: line))
-        text(items, e.label, x + (img.w - img.name_w) / 2, y + MARGIN + m.ascent(NAME_SIZE), NAME_SIZE, m, e.line_number)
+        text(items, e.label, x + (img.w - img.name_w) / 2, y + MARGIN + m.ascent(NAME_SIZE), NAME_SIZE, m, e.line_number, ink: ink(st))
         # The description, left at 5 in, from 5 under the line (w01).
         baseline, below = y_line + MARGIN, 0.0
         img.body.each do |l|
@@ -555,7 +542,7 @@ module PlantUML::State
     private def self.extent(ents : Array(Entity), images : Array(Image), at : Array(Point), paths : Array(Array(Point)),
                             at_start : Array(Bool), links : Array(Description::Link), labels : Array(Label?), label_at : Array(Point),
                             m : Render::TextMeasure, pointers : Hash(String, Pointer), seps : Hash(String, Char),
-                            ups : Hash(String, Bool)) : Array({Float64, Float64, Float64, Float64})
+                            ups : Hash(String, Bool), styles : Hash(String, Style)) : Array({Float64, Float64, Float64, Float64})
       boxes = [] of {Float64, Float64, Float64, Float64}
       ents.each_with_index do |e, i|
         x, y = at[i]
@@ -573,6 +560,10 @@ module PlantUML::State
         # A `||` composite's separators run 8 past its parts' height, 3
         # below its frame (S8; w10: the page 4 taller than the frame gives).
         boxes << {x, y, x, y + img.h - MARGIN + SEPARATOR_OVER} if seps[e.alias]? == '|' && img.composite
+        # A composite with a background fills its body with a path, which
+        # counts to its far edge, 1 past its outline (S10; w26: two such, the
+        # page 2 taller).
+        boxes << {x, y, x + img.w, y + img.h} if img.composite && styles[e.alias]?.try(&.back)
         if e.kind.state? && !img.empty
           ly = y + MARGIN + m.ascent(NAME_SIZE) + m.descent(NAME_SIZE) + MARGIN
           boxes << {x, ly, x + img.w, ly}
@@ -627,33 +618,20 @@ module PlantUML::State
     # name; the name centred; and the inner drawing at 5 in, 5 under the
     # line.
     private def self.draw_composite(items : Array(Render::DL::Prim), e : Entity, img : Image, x : Float64, y : Float64,
-                                    m : Render::TextMeasure, inner : Laid) : Nil
-      line = Render::DL::Stroke.new(BORDER, BORDER_WIDTH)
+                                    m : Render::TextMeasure, inner : Laid, st : Style? = nil) : Nil
       name_h = m.ascent(NAME_SIZE) + m.descent(NAME_SIZE)
       y_line = y + MARGIN + name_h + MARGIN
-      r = CORNER
-      band = [
-        Render::DL::Segment.new('M', [x + r, y]),
-        Render::DL::Segment.new('L', [x + img.w - r, y]),
-        Render::DL::Segment.new('A', [r, r, 0.0, 0.0, 1.0, x + img.w, y + r]),
-        Render::DL::Segment.new('L', [x + img.w, y_line]),
-        Render::DL::Segment.new('L', [x, y_line]),
-        Render::DL::Segment.new('L', [x, y + r]),
-        Render::DL::Segment.new('A', [r, r, 0.0, 0.0, 1.0, x + r, y]),
-      ]
-      items << Render::DL::Path.new(band, Render::DL::Paint.new(fill: FILL))
-      items << Render::DL::Rect.new(x, y, img.w, img.h, Render::DL::Paint.new(fill: "none", stroke: line), CORNER, CORNER)
-      items << Render::DL::Line.new(x, y_line, x + img.w, y_line, Render::DL::Paint.new(stroke: line))
+      container(items, x, y, img.w, img.h, y_line, 0.0, st)
       text(items, e.label, x + (img.w - img.name_w) / 2, y + MARGIN + m.ascent(NAME_SIZE), NAME_SIZE, m, e.line_number)
       inner.draw(items, x + MARGIN, y_line + MARGIN)
     end
 
     private def self.text(items : Array(Render::DL::Prim), s : String, x : Float64, base : Float64, size : Float64,
-                          m : Render::TextMeasure, at : Int32?, plain : Bool = false) : Nil
+                          m : Render::TextMeasure, at : Int32?, plain : Bool = false, ink : String = INK) : Nil
       # `plain`: text 1.2026.8 draws as written, never creole (a history's `H*`).
       escape = plain ? ->(_t : String) { false } : BODY_ESCAPE
       pieces = Render::Creole.pieces(s, size, "state diagram's text", at || 0, unicode: true, escape: escape)
-      Render::Creole.runs(pieces, x, base, m.descent(size), m).each { |t| Render::Draw.text(items, t, fill: INK) }
+      Render::Creole.runs(pieces, x, base, m.descent(size), m).each { |t| Render::Draw.text(items, t, fill: ink) }
     end
 
     # The path's end tangent, unit length: from its last control point to
