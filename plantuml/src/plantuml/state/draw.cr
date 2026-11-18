@@ -363,9 +363,9 @@ module PlantUML::State
       pointers = note_pointers(pl, paths, at)
       label_at = pl.edges.map { |e| e.label_w ? flip.call(placed.labels[e.id]) : {0.0, 0.0} }
       measure = -> do
-        bs = extent(pl.ents, pl.images, at, paths, at_start, pl.links, pl.labels, label_at, m, pointers, g.separators, ups, styles_of(g))
+        bs = extent(pl.ents, pl.images, at, paths, at_start, pl.links, pl.labels, label_at, m, pointers, g.separators, ups, styles_of(g, paints))
         measured.each_with_index do |(x0, y0, x1, y1), k|
-          bs << {x0, y0, x1, y1} if styles_of(g)[pl.groups[k].alias]?.try(&.back)
+          bs << {x0, y0, x1, y1} if styles_of(g, paints)[pl.groups[k].alias]?.try { |s| s.back && !s.body_none }
           bs << {x0 - 1, y0 - 1, x1 - 1, y1 - 1}
           next frame_boxes(bs, pl.headers[k], x0, y0, x1 - x0, m) if g.frames.includes?(pl.groups[k].alias)
           name_line = y0 + pl.headers[k].name_h + MARGIN
@@ -389,9 +389,9 @@ module PlantUML::State
         drawn.each_with_index do |(x0, y0, x1, y1), k|
           title = ported?(pl, k) ? {0.0, y0 + MARGIN} : titles[k]
           next draw_frame(items, pl.groups[k], pl.headers[k], move.call({x0, y0}), x1 - x0, y1 - y0, m) if g.frames.includes?(pl.groups[k].alias)
-          draw_cluster(items, pl.groups[k], pl.headers[k], move.call({x0, y0}), x1 - x0, y1 - y0, move.call(title), m, styles_of(g)[pl.groups[k].alias]?)
+          draw_cluster(items, pl.groups[k], pl.headers[k], move.call({x0, y0}), x1 - x0, y1 - y0, move.call(title), m, styles_of(g, paints)[pl.groups[k].alias]?)
         end
-        draw_ents(items, pl, at.map { |p| move.call(p) }, pointers, draw_ups, inner, m, styles_of(g), paints)
+        draw_ents(items, pl, at.map { |p| move.call(p) }, pointers, draw_ups, inner, m, styles_of(g, paints), paints)
         pl.links.each_with_index do |l, j|
           draw_link(items, paths[j].map { |p| move.call(p) }, at_start[j], l, pl.labels[j], move.call(label_at[j]), m, paints)
         end
@@ -438,7 +438,7 @@ module PlantUML::State
       if desc_h > 0
         items << Render::DL::Line.new(x, y_line + desc_h, x + w, y_line + desc_h, Render::DL::Paint.new(stroke: line))
       end
-      text(items, e.label, x + (w - hd.name_w) / 2, title[1] + m.ascent(NAME_SIZE), NAME_SIZE, m, e.line_number)
+      text(items, e.label, x + (w - hd.name_w) / 2, title[1] + m.ascent(NAME_SIZE), NAME_SIZE, m, e.line_number, ink: st.try(&.title) || INK)
       # The description at 5 in, 2.5 under the line (w37: baseline 104.534
       # under a line at 87.068).
       baseline, below = y_line + MARGIN / 2, 0.0
@@ -476,7 +476,7 @@ module PlantUML::State
         # inline ones. Without either, the `<style>` paint (S12a); `Styled`
         # refuses a state with an inline colour, and `check_skin` a
         # `<style>` beside a skinparam, both unmeasured.
-        pt = paints.try(&.state) || Styled::Paint.new(FILL, BORDER, BORDER_WIDTH, INK)
+        pt = paints.try(&.state_of(e.alias)) || Styled::Paint.new(FILL, BORDER, BORDER_WIDTH, INK)
         line = st ? border(st) : Render::DL::Stroke.new(pt.line, pt.width)
         items << Render::DL::Rect.new(x, y, img.w, img.h, Render::DL::Paint.new(fill: st ? back(st, FILL) : pt.fill, stroke: line), CORNER, CORNER)
         names = e.label.split("\\n")
@@ -618,7 +618,7 @@ module PlantUML::State
       name_h = text_h(m, name_size)
       y_line = y + MARGIN + name_h + MARGIN
       container(items, x, y, img.w, img.h, y_line, 0.0, st)
-      text(items, e.label, x + (img.w - img.name_w) / 2, y + MARGIN + m.ascent(name_size), name_size, m, e.line_number, bold: skin.bold, ink: skin.ink || INK)
+      text(items, e.label, x + (img.w - img.name_w) / 2, y + MARGIN + m.ascent(name_size), name_size, m, e.line_number, bold: skin.bold, ink: st.try(&.title) || skin.ink || INK)
       inner.draw(items, x + MARGIN, y_line + MARGIN)
     end
 

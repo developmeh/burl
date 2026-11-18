@@ -1,0 +1,15 @@
+@startuml
+<style>
+.s {
+state {
+FontColor blue
+LineColor green
+}
+}
+</style>
+state C <<s>> {
+state X
+}
+X --> Y
+[*] --> X
+@enduml

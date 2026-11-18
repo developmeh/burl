@@ -96,8 +96,8 @@ module PlantUML::State
                    @styles = {} of String => Style, @seed = nil.as(Int64?), @style = StyleSheet::Sheet.new, @stereotypes = {} of String => String)
     end
 
-    # Each plain state's stereotype (S11), which is not drawn but may name
-    # a `skinparam state` colour.
+    # Each state's stereotype, plain (S11) or composite (S12b), which is not
+    # drawn but may name a `skinparam state` colour or a `<style>` selector.
     getter stereotypes : Hash(String, String)
 
     # Each state's inline colours and border style (S10), and the block's
@@ -457,9 +457,10 @@ module PlantUML::State
       when text =~ /\A(?:-{2,}|\|{2,})\z/
         region(text[0], raw, number)
       when text =~ /\A(?:hide|show)#{WS}/i
-        # Named whole: `hide empty description` (S2) and `hide stereotype`
-        # (S11) are different slices.
-        gap(number, raw, text.split(/#{WS}+/).join(' '))
+        # `hide stereotype` moves nothing: a state's stereotype is never
+        # drawn (S12b; group2783's hide_stereotype and reported_case draw
+        # alike, and so do p1 and p3). Any other is named whole.
+        gap(number, raw, text.split(/#{WS}+/).join(' ')) unless text =~ /\Ahide#{WS}+stereotype\z/i
       when text =~ /\A<style>/i
         return style_block(text, raw, number, lines, index)
       else
@@ -477,12 +478,16 @@ module PlantUML::State
     private def open(m, raw, number)
       # A composite stereotyped `<<choice>>` is an ordinary composite: the
       # stereotype makes no pseudo-state of a group and is not drawn
-      # (nonreg group2783 composite_with_usymbol, measured). Other
-      # stereotypes on a composite are unmeasured.
-      if (s = m[7]?) && s != "choice"
+      # (nonreg group2783 composite_with_usymbol, measured). Any other
+      # stereotype is not drawn either, and may name a `<style>` (S12b;
+      # w38, group2783's three styled sources); a pseudo-state's or a
+      # port's on a composite is unmeasured.
+      s = m[7]?
+      if s && s != "choice" && (PSEUDO.has_key?(s.downcase) || s.downcase.in?("sdlreceive", "junction"))
         return gap(number, raw, "a stereotype <<#{s}>> on a composite state")
       end
       name = declare(m, raw, number, composite: true) || return
+      s ? (@stereotypes[name] = s) : @stereotypes.delete(name)
       @composites << name
       @open << name
     end

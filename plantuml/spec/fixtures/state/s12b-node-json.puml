@@ -1,0 +1,8 @@
+@startuml
+skinparam stateDiagramEdgeLabelStyle node
+[*] --> A
+json J {
+"a":"b"
+}
+A --> B : x
+@enduml

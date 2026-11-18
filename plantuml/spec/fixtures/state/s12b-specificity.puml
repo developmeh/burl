@@ -1,0 +1,15 @@
+@startuml
+<style>
+state {
+BackgroundColor blue
+}
+.a {
+state {
+BackgroundColor red
+}
+}
+</style>
+state A <<a>>
+state B
+A --> B
+@enduml

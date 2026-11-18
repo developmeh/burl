@@ -684,9 +684,11 @@ on one pair of states, `ranksep` beside a composite in its own run, and a
 `state` skin beside a cluster, a pseudo-state, a port, a note or `hide
 empty description`. Beside S12a and S13, also unmeasured and refused:
 a `<style>` beside any skinparam or beside a label drawn as a node,
-`scale` or `backgroundColor` beside a mainframe, a `state` skin beside a
-frame or a mainframe, and (beside S13b) a label drawn as a node beside a
-json entity or a frame.
+`scale` or `backgroundColor` beside a mainframe, and a `state` skin
+beside a frame or a mainframe. A label drawn as a node beside a json
+entity or a frame (S13b) draws as anywhere else, measured in S12b
+(s12b-node-json, s12b-node-json-up, s12b-node-frame,
+s12b-node-frame-nested).
 
 **T40. Scale** (`OutputScale`, as a sequence page). The whole page is
 multiplied by the factor. A `width` or `height` scale divides by the page
@@ -728,3 +730,41 @@ keep `sans-serif` (s11-fontname-impact, s11-fontname-sansserif; S11 wrote
 `sans-serif` until a judge on the current svgcmp caught it, 2026-11-18).
 `backgroundColor` colours the page, with a rect of it under everything,
 unstroked.
+
+## S12b: stereotype selectors and composites in `<style>`
+
+Measured 2026-11-18 by lane-pumlstate for plan 1355's S12b, against the
+1.2026.10 oracle with `GRAPHVIZ_DOT`. The jar gate on w29, w38, the three
+styled group2783 sources and a smetana twin of w29 read EQ 6 of 6 between
+1.2026.8 and 1.2026.10.
+
+**G16. Stereotypes.** A stereotype on a composite state is read and,
+like a plain state's, never drawn (s12b-hide-stereotype). `<<choice>>`
+makes no pseudo-state of a composite (S6); a pseudo-state's or a port's
+stereotype on a composite stays refused. `hide stereotype` moves nothing,
+since no state draws its stereotype (group2783's hide_stereotype and
+reported_case draw alike). A stereotype selector, `.x { state {…} }`, is
+read, and a state asks the sheet with its own stereotype.
+
+**T45. A plain state's paint** is asked per state, with its stereotype:
+its BackgroundColor, LineColor, LineThickness and FontColor, as in T39
+(s12b-stereo-plain). A rule naming more stereotypes wins over a plain one
+(s12b-specificity).
+
+**T46. A composite's paint** (w38, group2783; own run or cluster):
+BackgroundColor fills the name's band and the body, two paths, as an
+inline colour does (S10); LineColor strokes the outline and the name's
+line; FontColor inks the title, which an inline `text:` does not
+(s12b-stereo-composite, s12b-cluster-title, s12b-inner-only,
+s12b-base-composite). A `body { BackgroundColor transparent }` leaves the
+body unfilled and out of the extent (s12b-group2783,
+s12b-cluster-desc-body).
+
+**S12b. Refused, by name.** A body in any other colour than its band's,
+or a transparent body on a plain state; LineThickness on a composite; a
+`<style>` and an inline colour on one state; `skinparam
+stateBackgroundColor<<s>>` on a stereotyped composite; and everything S12
+refuses but a stereotype selector and a composite's paint. w29 stays
+refused, as "a `<style>` BackGroundColor on the page": its page colour,
+its start and end circles filled by it, `FontName Impact` written on
+every text and arrow FontSize are on the Backlog.

@@ -1,0 +1,18 @@
+@startuml
+<style>
+.s {
+state {
+BackgroundColor Wheat
+body {
+BackgroundColor transparent
+}
+}
+}
+</style>
+state C <<s>> {
+state X
+}
+C : a description
+X --> Y
+[*] --> X
+@enduml

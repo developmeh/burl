@@ -1,0 +1,17 @@
+@startuml
+<style>
+.s {
+state {
+BackgroundColor Wheat
+}
+}
+</style>
+state O {
+state I <<s>> {
+state L
+}
+state M
+I --> M
+}
+[*] --> O
+@enduml
