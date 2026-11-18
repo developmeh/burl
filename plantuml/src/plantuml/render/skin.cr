@@ -347,11 +347,7 @@ module PlantUML::Render
       @diagram.elements.each_with_index do |el, i|
         break if before && i >= before
         next unless el.is_a?(Skinparam)
-        k = el.normalized_key
-        stereo = nil
-        if m = /\A(.*)<<(.*)>>\z/.match(k)
-          k, stereo = m[1], m[2].strip
-        end
+        k, stereo = Skin.split_key(el.normalized_key)
         hit = roles.any? { |role| KEYS[k]?.try(&.includes?(role)) || ROOT[k]? == role[1] }
         found << {el, stereo} if hit
       end
@@ -396,8 +392,8 @@ module PlantUML::Render
       best_count = 0
       written.each do |el, qualifier|
         parts = qualifier_parts(qualifier)
-        # `<<&>>` names no stereotype: the jar's wildcard, which is not
-        # modelled here (a description refuses it by name: `Style.new`).
+        # A qualifier naming no stereotype never gets here from `writes`
+        # (`Skin.split_key`).
         next if parts.empty?
         next unless parts.all? { |p| labels.includes?(p) }
         next if parts.size < best_count
@@ -413,6 +409,19 @@ module PlantUML::Render
     # `a ` and ` b` and applies to nothing, and `a&a` names two, which
     # outranks `a`. A leading empty part (`&a`) applies to nothing (probes
     # k1 to k5, 1.2026.10, plan 1354 M8, 2026-11-17).
+    # A normalised key's name and its stereotype qualifier. A qualifier
+    # whose parts are empty, `<<&>>` or `<<&&>>`, gives the style no
+    # stereotype at all, so it is the unqualified key: it fills every
+    # participant and colours every arrow, stereotyped or not, and written
+    # after a participant it is refused as the plain key is (probes amp,
+    # amp2, amp-before, amp-arrow, amp-arrow-st on 1.2026.10, plan 1354,
+    # 2026-11-17). Before, the shard drew such a key as absent.
+    def self.split_key(key : String) : {String, String?}
+      return {key, nil} unless m = /\A(.*)<<(.*)>>\z/.match(key)
+      stereo = m[2].strip
+      {m[1], qualifier_parts(stereo).empty? ? nil : stereo}
+    end
+
     def self.qualifier_parts(qualifier : String) : Array(String)
       parts = qualifier.split('&')
       while parts.last? == ""

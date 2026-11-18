@@ -238,7 +238,14 @@ module PlantUML::Render
     # (`Creole.trimmed`; `participant " a "` draws `a` 3.64 in, measured
     # 2026-10-11 on 1.2026.8). A stereotype line is drawn as it is: its
     # part's one blank each side is already trimmed.
-    def self.texts(kind : ParticipantKind, box : Rect, foot : Bool, lines : Array(Line), m : TextMeasure, style : ActorStyle = ActorStyle::Stickman, pad : Float64 = 0.0, centre_in : Float64 = 0.0) : Array(TextRun)
+    #
+    # Each line is centred in the widest line's block, unless `left`
+    # (`defaultTextAlignment left`), where each takes the widest line's x:
+    # `participant "x\nyyyyyy"` draws both at 17, a stereotype and its name
+    # alike, and an actor's, a database's, a queue's and a collections'
+    # lines too (probes lefthead-*, measured 2026-11-17 on 1.2026.8 and
+    # 1.2026.10, which agree; until then the shard centred them).
+    def self.texts(kind : ParticipantKind, box : Rect, foot : Bool, lines : Array(Line), m : TextMeasure, style : ActorStyle = ActorStyle::Stickman, pad : Float64 = 0.0, centre_in : Float64 = 0.0, left_aligned : Bool = false) : Array(TextRun)
       block = lines.max_of(&.width)
       room = kind.participant? || kind.collections? ? {centre_in - block, 0.0}.max / 2 : 0.0
       left, top = case
@@ -257,7 +264,8 @@ module PlantUML::Render
       lines.each do |line|
         baseline += below + line.ascent(m)
         below = line.descent(m)
-        x = left ? left + (block - line.width) / 2 : box.x + box.w / 2 - (line.width + NAME_ROOM) / 2
+        w = left_aligned ? block : line.width
+        x = left ? left + (block - w) / 2 : box.x + box.w / 2 - (w + NAME_ROOM) / 2
         if line.stereotype
           runs.concat(line.pieces.map { |p| TextRun.new(p.text, x, baseline, line.width, p.size, italic: true) })
         else
