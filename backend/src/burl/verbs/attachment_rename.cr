@@ -36,6 +36,7 @@ module Burl
         ],
         writes: true,
         result: Kind::Attachment,
+        result_slot: "name",
         guards: "note",
         doc: Doc.new(
           summary: "Renames one attachment of a note, keeping its bytes, and the body's " \

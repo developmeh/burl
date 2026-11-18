@@ -7,6 +7,7 @@ require "./body_rows"
 require "./body_tokens"
 require "./app_recipe_lint"
 require "./app_recipe_complete"
+require "./app_recipe_run"
 
 module Burl
   module UI
@@ -3544,6 +3545,8 @@ module Burl
           # everything else on the row -- marks, selection, text -- is
           # drawn on top of it.
           draw_body_line_tint(wl, y)
+          # A recipe run's mark for this line, its band under the text.
+          draw_recipe_run_segment(wl, y)
           # ...and the changed-since-you-looked tint, in the gutter only,
           # before the marks it sits behind (app_seen.cr).
           draw_seen_tint(wl, y, seen_tinted)
@@ -3863,6 +3866,9 @@ module Burl
         draw_remark_cards(rows, wrapped)
         # A recipe's lint reasons, on the slot rows after the cards'.
         draw_recipe_lint_reasons(rows)
+        # The RUN bar, or the RUN panel over the pane's lower part, last so
+        # it covers the rows it took (app_recipe_run.cr).
+        draw_recipe_run
 
         draw_rich_toolbar if rich_toolbar_visible?
       end

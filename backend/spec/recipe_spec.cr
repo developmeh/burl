@@ -118,6 +118,14 @@ describe Burl::Recipe do
 
   # Predicted: binding after a verb with no result is refused by name;
   # binding a name twice is refused with the first line.
+  # Predicted: a binding named like a date word is refused (burl-support,
+  # slice 3: "as today" would shadow the run's day).
+  it "refuses a binding named like a date word" do
+    recipe_messages("Recipe: r\n  Archive [[Inbox]] as today").should eq([
+      {2, "today is a date word, which every step reads as the run's day. Bind another name."},
+    ])
+  end
+
   it "refuses a binding the verb cannot give, and a name bound twice" do
     recipe_messages("Recipe: r\n  Carry unfinished tasks from [[Inbox]] to [[Journal]] as moved").should eq([
       {2, %("Carry unfinished tasks from {from: note} to {to: note}" gives nothing to bind, so "as moved" binds nothing.)},

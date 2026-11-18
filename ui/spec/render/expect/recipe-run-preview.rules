@@ -1,0 +1,14 @@
+# Plan 430 slice 3, frame run-preview (item 9): each step's preview, nothing
+# written; the step reading line 3's binding waits on it. Unaccepted: preview
+# needs no acceptance.
+mode Tree
+row 0 title Tidy the inbox
+body_text Recipe: Tidy the inbox\n  When every weekday at 07:00\n  Rename [[Inbox]] to "Inbox {today}" as box\n  Archive box\n  Archive "Old > {yesterday}"
+recipe_run_panel preview
+recipe_run_bar preview | run it, step through, close | nothing is written
+recipe_run_line As if run now, Sunday 2026-08-23 14:32. today = 2026-08-23, yesterday = 2026-08-22.
+recipe_run_line line 2   When every weekday at 07:00
+recipe_run_line a schedule: a run you start here does not wait for it
+recipe_run_line would rename Inbox to Inbox 2026-08-23
+recipe_run_line known once line 3 has run
+row 1 title Inbox

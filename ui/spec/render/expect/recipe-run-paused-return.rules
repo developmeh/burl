@@ -1,0 +1,9 @@
+# Plan 430 slice 3, frame run-paused-return (item 12): selecting another
+# note keeps the run paused; back on the recipe the panel is closed and the
+# bar says where it paused and what it wrote.
+mode Tree
+selected 0
+recipe_run_panel none
+recipe_run_status paused
+recipe_run_bar paused at line 4 | continue, stop | real run  .  line 3 written
+recipe_run_marks 3:ok,4:next

@@ -1,0 +1,9 @@
+# Plan 430 slice 3, frame run-stopped: stopped before line 4, line 3 written
+# and staying written, with one undo for the run (item 11).
+mode Tree
+recipe_run_panel steps
+recipe_run_status stopped
+recipe_run_bar step through | undo this run, close | stopped by you at line 4  .  2026-08-23 14:32
+recipe_run_line You stopped the run before line 4.
+recipe_run_line Line 3 written and stay written.
+row 1 title Inbox 2026-08-23

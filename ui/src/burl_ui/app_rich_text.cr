@@ -224,7 +224,7 @@ module Burl
       # stays visible.
       def body_visible_rows : Int32
         {@visible_rows - note_find_rows - (rich_toolbar_reserved? ? 1 : 0) -
-          virtual_header_rows - guidance_section_rows, 1}.max
+          virtual_header_rows - guidance_section_rows - recipe_run_rows, 1}.max
       end
 
       # Bold, italic, and two colours. A deliberately small fixed set:

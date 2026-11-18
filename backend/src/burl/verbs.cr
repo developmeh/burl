@@ -73,7 +73,15 @@ module Burl
     # refuses (`MCP::Tools#refuse_if_archived`), or is nil for a verb with
     # its own answer to that, which `guards_reason` must then give.
     #
-    # `result` is the kind of value a recipe's `as x` binds after this verb, or nil when it yields nothing to bind (a lint error to bind).
+    # `result_slot` names the param whose value, after the run, is what `as x`
+    # binds; nil means the note `run` returns, and only where `result` is
+    # non-nil (task.move has neither, and nothing binds there). A slot of
+    # another kind may carry the result: attachment.rename's `name` is Text
+    # and its result is the Attachment of that name, which holds because
+    # `check_filename!` refuses a bad name rather than normalising it, so the
+    # stored name is exactly the slot's value. If names are ever normalised,
+    # the result has to come from `Done` instead. `verbs_spec` checks it
+    # names one of the verb's params and that `result` is set.
     record Spec,
       name : String,
       pattern : String,
@@ -84,6 +92,7 @@ module Burl
       writes : Bool,
       doc : Doc,
       result : Kind?,
+      result_slot : String? = nil,
       guards : String? = nil,
       guards_reason : String? = nil,
       source : Source = Source::BuiltIn

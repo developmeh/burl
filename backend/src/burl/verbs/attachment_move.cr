@@ -50,6 +50,7 @@ module Burl
         ],
         writes: true,
         result: Kind::Attachment,
+        result_slot: "file",
         guards: "to",
         doc: Doc.new(
           summary: "Moves one attachment, with its name and bytes, to another note, and keeps " \

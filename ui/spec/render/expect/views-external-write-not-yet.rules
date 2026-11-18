@@ -86,4 +86,4 @@ filters none
 # The note count did **not** move then. This scenario has no
 # `seed/*.sql`, so its fixture is the plain demo tree; only the schema
 # grew.
-footer_file scenario.burl - 410.1 KB - 6 notes
+footer_file scenario.burl - 418.1 KB - 6 notes

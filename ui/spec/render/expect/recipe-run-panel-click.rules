@@ -1,0 +1,7 @@
+# Plan 430 slice 3: a click on the RUN panel's body, off its buttons, is the
+# panel's. Found on a real display: it reached the recipe text behind the
+# panel and started editing it, and Esc then left the editor rather than
+# closing the panel.
+mode Tree
+recipe_run_panel steps
+recipe_run_status paused

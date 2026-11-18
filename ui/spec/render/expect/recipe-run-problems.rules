@@ -1,0 +1,7 @@
+# Plan 430 slice 3, item 8: a recipe with a lint mark runs nothing, and its
+# bar says how many problems.
+mode Tree
+row 0 title Broken
+body_text Recipe: Broken\n  Frob
+recipe_run_bar  | preview, step through, run | 1 problem
+recipe_run_panel none

@@ -1,0 +1,7 @@
+# Plan 430 slice 3, item 12: Esc with a paused run's panel open stops it
+# and closes the panel; line 3 stays written.
+mode Tree
+recipe_run_panel none
+recipe_run_status 
+recipe_run_bar  | preview, step through, run | accepted on this machine
+row 1 title Inbox 2026-08-23

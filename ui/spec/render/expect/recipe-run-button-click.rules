@@ -1,0 +1,7 @@
+# Plan 430 slice 3: a click on the RUN bar's step through button runs it,
+# laid out from the layout rather than from a frame, so a click before any
+# frame lands on the button the frame would draw.
+mode Tree
+recipe_run_panel steps
+recipe_run_status paused
+recipe_run_step 0 ok  line 3  Rename  written

@@ -1840,6 +1840,23 @@ CREATE TABLE guidance_acceptance (
     PRIMARY KEY (note_stable_id, device)
 ) STRICT;
 
+-- ------------------------------------------- recipe acceptance (plan 430)
+--
+-- Which recipe text this machine has accepted to run (Paul, 2026-10-11:
+-- a recipe runs only once accepted "per machine, as guidance is").
+-- `guidance_acceptance`'s shape and its travel rule: keyed by the note's
+-- stable id, outside the merkle hash, carried by every copy and merged by
+-- no drain. `recipe_hash` is the recipe's text with its links resolved to
+-- note identity, so a rename that only rewrites links keeps it (Paul,
+-- 2026-10-15). No foreign key, for `guidance_acceptance`'s reason.
+CREATE TABLE recipe_acceptance (
+    note_stable_id TEXT NOT NULL,
+    device         TEXT NOT NULL,
+    recipe_hash    BLOB NOT NULL,
+    accepted_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    PRIMARY KEY (note_stable_id, device)
+) STRICT;
+
 -- ------------------------------------------- note seen (ADR-0053, plan 409)
 --
 -- What this machine last looked at in a note: the note's content hash
@@ -2244,8 +2261,9 @@ CREATE TRIGGER objects_keep_annotated BEFORE DELETE ON objects
 -- rehashes. This line and `Migrate::CURRENT_VERSION` moved in the same
 -- edit as the tables.
 --
--- **34 is the recipe format** (plan 430, slice 2): `notes` rebuilt so
--- `format` admits `recipe`, every row copied unchanged. Nothing hashed
--- moves, so nothing rehashes. This line and `Migrate::CURRENT_VERSION`
--- moved in the same edit as the table.
+-- **34 is the recipe format and recipe acceptance** (plan 430, slices 2
+-- and 3): `notes` rebuilt so `format` admits `recipe`, every row copied
+-- unchanged, and `recipe_acceptance` created, a new table outside the
+-- hash. Nothing hashed moves, so nothing rehashes. This line and
+-- `Migrate::CURRENT_VERSION` moved in the same edit as the tables.
 PRAGMA user_version = 34;
