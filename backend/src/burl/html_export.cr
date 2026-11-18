@@ -191,9 +191,10 @@ module Burl
     # `..` needs no special case *because* of this list: every filename
     # starts with the note's own id, so no component can ever be `.` or
     # `..` however the title is spelled, and a title of `../../etc`
-    # collapses to the ordinary filename `7-..-..-etc.html`. That is the
-    # same escape `#export_markdown`'s `markdown_export_path` guards
-    # against, and it is a real title, not a hypothetical one.
+    # collapses to the ordinary filename `7-..-..-etc.html`. It is a real
+    # title, not a hypothetical one. `RawExport` (File > Export) names its
+    # files from titles with no id in front, so it cleans names with this
+    # same list and gives a title of `.` or `..` the name `untitled`.
     RESERVED_FILENAME_CHARS = {'/', '\\', ':', '*', '?', '"', '<', '>', '|'}
 
     # Long enough for any title someone would recognise, short enough
@@ -319,7 +320,7 @@ module Burl
           names = {} of String => String
           entries = list.map do |attachment|
             name = HtmlExport.unique_file_name(HtmlExport.clean_file_name(attachment.filename), taken)
-            taken << name.downcase
+            taken << HtmlExport.name_key(name)
             names[attachment.filename] = name
             {attachment, name}
           end
@@ -482,15 +483,22 @@ module Burl
       "#{kept}#{extension}"
     end
 
+    # A file name as the file systems burl's exports land on compare it:
+    # lowercased, because macOS and Windows ignore case, and in Unicode NFC,
+    # because APFS also ignores normalisation, so "Café" typed and "Café"
+    # pasted with a combining accent would be one file (burl-support's E2).
+    def self.name_key(name : String) : String
+      name.unicode_normalize(:nfc).downcase
+    end
+
     # `name`, or `name-2`, `name-3`... before its extension, whichever is
-    # not in `taken` (lowercased, because macOS and Windows file systems
-    # ignore case and would write two such names as one file).
+    # not in `taken`, a set of `name_key`s.
     def self.unique_file_name(name : String, taken : Set(String)) : String
-      return name unless taken.includes?(name.downcase)
+      return name unless taken.includes?(name_key(name))
       extension = File.extname(name)
       stem = extension.empty? ? name : name[0, name.size - extension.size]
       n = 2
-      while taken.includes?("#{stem}-#{n}#{extension}".downcase)
+      while taken.includes?(name_key("#{stem}-#{n}#{extension}"))
         n += 1
       end
       "#{stem}-#{n}#{extension}"

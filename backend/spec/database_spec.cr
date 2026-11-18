@@ -1137,18 +1137,20 @@ describe Burl::Database do
   end
 
   describe "#export_markdown" do
-    it "writes one markdown file per note, mirroring the tail's own layout" do
+    # BUG EXPORTRAW (plan 285; Paul, REVIEW 1519): each note as its own
+    # file, its text exactly, the tree as folders.
+    it "writes each note as its own file, its text exactly, the tree as folders" do
       with_test_db do |db|
         notes = Burl::Notes.new(db.db)
         first = notes.create(nil, "First note", body: "the body")
-        second = notes.create(first.id, "Second note", body: "another body")
+        notes.create(first.id, "Second note", body: "another body")
 
         with_scratch_path("") do |dir|
           db.export_markdown(dir)
 
-          File.read(File.join(dir, "notes", "#{first.id}-First note.md")).should eq("# First note\n\nthe body\n")
-          File.read(File.join(dir, "notes", "#{second.id}-Second note.md")).should eq("# Second note\n\nanother body\n")
-          Dir.children(File.join(dir, "notes")).size.should eq(2)
+          File.read(File.join(dir, "First note", "First note.md")).should eq("the body")
+          File.read(File.join(dir, "First note", "Second note.md")).should eq("another body")
+          Dir.children(dir).should eq(["First note"])
         end
       end
     end
@@ -1162,18 +1164,18 @@ describe Burl::Database do
 
         with_scratch_path("") do |dir|
           db.export_markdown(dir)
-          File.read(File.join(dir, "notes", "#{note.id}-Edited.md")).should contain("new text")
+          File.read(File.join(dir, "Edited.md")).should eq("new text")
         end
       end
     end
 
     it "keeps a title with slashes inside the export directory" do
       with_test_db do |db|
-        note = Burl::Notes.new(db.db).create(nil, "../escaped/title")
+        Burl::Notes.new(db.db).create(nil, "../escaped/title")
 
         with_scratch_path("") do |dir|
           db.export_markdown(dir)
-          Dir.children(File.join(dir, "notes")).should eq(["#{note.id}-..-escaped-title.md"])
+          Dir.children(dir).should eq(["..-escaped-title.md"])
         end
       end
     end
@@ -1196,10 +1198,10 @@ describe Burl::Database do
 
           with_scratch_path("") do |dir|
             db.export_markdown(dir)
-            File.read(File.join(dir, "notes", "#{host.id}-Host.md")).should eq(
-              "# Host\n\nThe count moved,[^cite-1] and [^cite-2] too.\n\n" \
+            File.read(File.join(dir, "Host.md")).should eq(
+              "The count moved,[^cite-1] and [^cite-2] too.\n\n" \
               "[^cite-1]: A **bold** claim -- Source one\n" \
-              "[^cite-2]: The other line -- Source two\n")
+              "[^cite-2]: The other line -- Source two")
           end
         end
       end
@@ -1213,8 +1215,8 @@ describe Burl::Database do
 
           with_scratch_path("") do |dir|
             db.export_markdown(dir)
-            File.read(File.join(dir, "notes", "#{host.id}-Host.md")).should eq(
-              "# Host\n\nFirst,[^cite-1] then[^cite-1] again.\n\n[^cite-1]: the claim -- Source\n")
+            File.read(File.join(dir, "Host.md")).should eq(
+              "First,[^cite-1] then[^cite-1] again.\n\n[^cite-1]: the claim -- Source")
           end
         end
       end
@@ -1230,8 +1232,8 @@ describe Burl::Database do
 
           with_scratch_path("") do |dir|
             db.export_markdown(dir)
-            File.read(File.join(dir, "notes", "#{host.id}-Host.md")).should eq(
-              "# Host\n\nMine.[^1] See,[^cite-1] here.\n\n[^1]: my own footnote\n\n[^cite-1]: the claim -- Source\n")
+            File.read(File.join(dir, "Host.md")).should eq(
+              "Mine.[^1] See,[^cite-1] here.\n\n[^1]: my own footnote\n\n[^cite-1]: the claim -- Source")
           end
         end
       end
@@ -1248,8 +1250,8 @@ describe Burl::Database do
 
           with_scratch_path("") do |dir|
             db.export_markdown(dir)
-            File.read(File.join(dir, "notes", "#{host.id}-Host.md")).should eq(
-              "# Host\n\nQuoted `x ![[Source::#{b}|c]] y` first, then,[^cite-1] here.\n\n[^cite-1]: the claim -- Source\n")
+            File.read(File.join(dir, "Host.md")).should eq(
+              "Quoted `x ![[Source::#{b}|c]] y` first, then,[^cite-1] here.\n\n[^cite-1]: the claim -- Source")
           end
         end
       end
@@ -1263,8 +1265,8 @@ describe Burl::Database do
 
           with_scratch_path("") do |dir|
             db.export_markdown(dir)
-            File.read(File.join(dir, "notes", "#{host.id}-Host.md")).should eq(
-              "# Host\n\nCited,[^cite-1] and quoted `![[Source::#{a}|x]]` here.\n\n[^cite-1]: the claim -- Source\n")
+            File.read(File.join(dir, "Host.md")).should eq(
+              "Cited,[^cite-1] and quoted `![[Source::#{a}|x]]` here.\n\n[^cite-1]: the claim -- Source")
           end
         end
       end
@@ -1277,8 +1279,8 @@ describe Burl::Database do
 
           with_scratch_path("") do |dir|
             db.export_markdown(dir)
-            File.read(File.join(dir, "notes", "#{host.id}-Host.md")).should eq(
-              "# Host\n\nSee,[^cite-1] here.\n\n[^cite-1]: the claim (line missing) -- Source\n")
+            File.read(File.join(dir, "Host.md")).should eq(
+              "See,[^cite-1] here.\n\n[^cite-1]: the claim (line missing) -- Source")
           end
         end
       end
@@ -1293,7 +1295,7 @@ describe Burl::Database do
 
           with_scratch_path("") do |dir|
             db.export_markdown(dir)
-            File.read(File.join(dir, "notes", "#{host.id}-Host.md")).should eq("# Host\n\n#{body}\n")
+            File.read(File.join(dir, "Host.md")).should eq(body)
           end
         end
       end
@@ -1307,7 +1309,7 @@ describe Burl::Database do
 
           with_scratch_path("") do |dir|
             db.export_markdown(dir)
-            File.read(File.join(dir, "notes", "#{host.id}-Host.md")).should eq("# Host\n\nx ![[Source::#{a}|y]] z\n")
+            File.read(File.join(dir, "Host.txt")).should eq("x ![[Source::#{a}|y]] z")
           end
         end
       end
@@ -1322,6 +1324,18 @@ describe Burl::Database do
 
           tail_note(db, "notes/#{host.id}-Host.md").should eq("# Host\n\nSee,[^cite-1] here.\n\n[^cite-1]: the claim -- Source\n")
         end
+      end
+    end
+
+    # BUG EXPORTRAW: File > Export no longer shares notes_as_markdown, which
+    # stays the .burl's own ZIP tail, byte for byte (burl-coordinator).
+    it "leaves the saved file's ZIP tail as it was" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Kept", body: "body")
+        db.save
+
+        tail_note(db, "notes/#{note.id}-Kept.md").should eq("# Kept\n\nbody\n")
       end
     end
 
@@ -1366,8 +1380,8 @@ describe Burl::Database do
           # The retry at the path the user actually chose, unlimited,
           # succeeds and is the whole export.
           db.export_markdown(dir)
-          Dir.children(File.join(dir, "notes")).size.should eq(2)
-          File.read(File.join(dir, "notes", "#{notes.all.find { |n| n.title == "Huge" }.not_nil!.id}-Huge.md")).should contain("x" * 40_000)
+          Dir.children(dir).sort.should eq(["Huge.md", "Small.md"])
+          File.read(File.join(dir, "Huge.md")).should eq("x" * 40_000)
         end
       end
     end

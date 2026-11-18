@@ -6,6 +6,7 @@ require "file_utils"
 require "./zip_writer"
 require "./sql_export"
 require "./html_export"
+require "./raw_export"
 require "./citations"
 # `Notes` only for `#export_html`'s subtree selection: tree traversal is
 # a recursive CTE that ADR-0006 put in exactly one place, and a second
@@ -3064,23 +3065,17 @@ module Burl
       raise SQLite3::Exception.new(handle) unless LibSQLite3.close(handle).zero?
     end
 
-    # Every note as a markdown file under `directory`, mirroring the note
-    # tree -- the "Export Markdown..." menu entry.
+    # File > Export: every note as its own file under `directory`, in its
+    # own format and extension, with its attachments beside it and the tree
+    # as folders (`Burl::RawExport`; plan 285, BUG EXPORTRAW). Paul,
+    # 2026-11-18: export is *"a raw filesystem rep with files of the correct
+    # format in their format and extension"*.
     #
-    # This is deliberately not a second markdown export. `#notes_as_markdown`
-    # already builds precisely this content on every single `#save`, into
-    # the `.burl` file's ZIP tail (ADR-0011), and it stays the one
-    # function that decides what a note looks like as markdown; the only
-    # thing that differs here is where the bytes land. Writing the files
-    # from that same hash rather than unzipping the tail off disk is what
-    # keeps this honest in the other direction too: the tail is only as
-    # fresh as the last save, and an export that quietly handed back
-    # yesterday's text because nothing had saved since would be worse
-    # than no export at all.
-    #
-    # The README that shares the tail with those notes is not written
-    # out: it explains the polyglot `.burl` format, which is exactly the
-    # thing a directory of markdown files no longer is.
+    # It no longer shares `#notes_as_markdown`, which builds the `.burl`'s
+    # ZIP tail on every `#save`. The tail is part of the `.burl`'s own
+    # format and stays exactly as it was (burl-coordinator, 2026-11-18);
+    # the export is a separate document with rules of its own. It reads the
+    # notebook as it is now, not the last save's tail.
     #
     # Built in a hidden sibling and renamed in (#229): see
     # `#write_export_tree` for why this one *cannot* take
@@ -3088,25 +3083,19 @@ module Burl
     # `#export_sql` does.
     def export_markdown(directory : String) : Nil
       raise AlreadyExistsError.new(directory) if File.exists?(directory)
-      write_export_tree(directory, "markdown") do |temp|
-        notes_as_markdown.each do |name, body|
-          path = File.join(temp, markdown_export_path(name))
-          Dir.mkdir_p(File.dirname(path))
-          File.write(path, body)
-        end
+      notes = Notes.new(@db)
+      selected = notes.all
+      store = notes.attachments
+      attachments = {} of Int64 => Array(Attachment)
+      selected.each do |note|
+        held = store.list(note.id).select { |a| a.embedded? && a.present? }
+        attachments[note.id] = held unless held.empty?
       end
-    end
-
-    # A tail entry name (`notes/<id>-<title>.md`) as a path safely under
-    # the export directory. Everything past the leading directory
-    # collapses into one filename component: a note titled `../../etc`
-    # is a perfectly ordinary ZIP entry name and a directory escape as a
-    # filesystem path, and this is the one place the two representations
-    # differ enough to matter.
-    private def markdown_export_path(name : String) : String
-      parts = name.split('/')
-      return parts[0] if parts.size == 1
-      File.join(parts[0], parts[1..].join('-'))
+      resolve = ->(ref : WikiLinks::Ref) { notes.resolve_ref(ref) }
+      cite = ->(body : String) { cited_as_footnotes(notes, body) }
+      write_export_tree(directory, "markdown") do |temp|
+        RawExport.write(selected, temp, attachments, resolve, cite) { |attachment| store.open_bytes(attachment) }
+      end
     end
 
     # "Every level", for `#export_html`'s subtree depth. A number rather
