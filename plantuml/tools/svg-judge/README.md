@@ -139,8 +139,9 @@ uppercase `@STARTUML name`.
 
 ## Controls
 
-`controls/run_controls.sh [SVGCMP]` runs `svgcmp` (default `../svgcmp`)
-over every pair in `controls/cases.tsv` and asserts the first token of
+`controls/run_controls.sh [SVGCMP]` runs the `svgcmp` it is given (the
+argument or SVGCMP; there is no default) over every pair in
+`controls/cases.tsv` and asserts the first token of
 stdout and the exit status (`EQ`/`DIFF` exit 0, `ERR` exit 3, `USAGE`
 exit 2 with empty stdout); it exits 1 on any mismatch. With `PYTHON` set
 it also checks `oracle_frames.py`'s guard (refused without

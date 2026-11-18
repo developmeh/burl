@@ -47,7 +47,8 @@
 # <text>. The family is lowercased with its quotes taken off, and a family set
 # nowhere is sans-serif, PlantUML's default. The size is a number, bare or in
 # px, compared at TOL; any other unit is ERR. A </g> with no <g> is ERR, and a
-# tag inside a comment is not read. A text's textLength is still left out: the
+# tag inside a comment is not read. An element inside a <text> (a <tspan>, say)
+# is ERR, since only a text's own characters are read. A text's textLength is still left out: the
 # shard prints it to 4 places and the jar to 3, and writes it on texts the jar
 # does not.
 
@@ -189,7 +190,33 @@ end
 # A font-family spelled one way: each name lowercased, with its quotes and
 # surrounding spaces taken off. CSS matches family names without case.
 def family(f : String) : String
-  f.split(',').map { |n| n.strip.strip("'\"").strip.downcase }.join(',')
+  # Entities first, so `&quot;Hack&quot;` is the quoted name it spells
+  # (burl-support's break pass of lane-pumlfont, D2).
+  dec(f).split(',').map { |n| n.strip.strip("'\"").strip.downcase }.join(',')
+end
+
+# What a <text> and a <g> may carry, as attributes and in style=. Everything
+# here is read, except textLength and lengthAdjust, which are left out on
+# purpose (see the header). Anything else is refused: a property the comparer
+# does not read, such as the `font:` shorthand, letter-spacing, text-anchor, or
+# a weight or fill set on a <g> for the texts in it, would otherwise read EQ
+# whatever it said (burl-support's break pass of lane-pumlfont, D3;
+# lane-pumlcmp's census of the 2,025 recorded fixtures and the shard's writer
+# found nothing outside these lists).
+TEXT_STYLE  = %w(fill stroke stroke-width stroke-dasharray font-family font-size font-weight font-style text-decoration)
+TEXT_ATTRS  = TEXT_STYLE + %w(x y textLength lengthAdjust style)
+GROUP_STYLE = %w(font-family font-size)
+GROUP_ATTRS = GROUP_STYLE + %w(id class lengthAdjust transform style)
+
+def unread(tag : String, attrs : String, style : Hash(String, String), names : Array(String), props : Array(String)) : Nil
+  attrs.scan(/\s([^\s="']+)\s*=\s*(?:"[^"]*"|'[^']*')/) do |m|
+    n = m[1]
+    next if names.includes?(n) || (tag == "g" && n.starts_with?("data-"))
+    raise Unsupported.new("#{n}= on a <#{tag}>, which is not read")
+  end
+  style.each_key do |k|
+    raise Unsupported.new("#{k}: in a <#{tag}>'s style, which is not read") unless props.includes?(k)
+  end
 end
 
 def prims(svg : String, uniq : Bool) : Array({String, Array(Float64)})
@@ -204,7 +231,8 @@ def prims(svg : String, uniq : Bool) : Array({String, Array(Float64)})
   # A comment is not drawn, so a tag spelled inside one opens nothing: a
   # `<g font-family=...>` there would reach every text after it
   # (burl-support's break pass, D1).
-  svg.gsub(/<!--.*?-->/m, "").scan(/<(rect|line|polygon|polyline|path|ellipse|circle|text|image|a|g)\b((?:[^>"]|"[^"]*")*)>(?:([^<]*)<\/text>)?|<\/(a|g)\s*>/) do |m|
+  doc = svg.gsub(/<!--.*?-->/m, "")
+  doc.scan(/<(rect|line|polygon|polyline|path|ellipse|circle|text|image|a|g)\b((?:[^>"]|"[^"]*")*)>(?:([^<]*)<\/text>)?|<\/(a|g)\s*>/) do |m|
     if m[0].starts_with?("</")
       if m[4] == "g"
         raise Unsupported.new("a </g> with no <g>") if inherited.empty?
@@ -216,9 +244,18 @@ def prims(svg : String, uniq : Bool) : Array({String, Array(Float64)})
       next
     end
     a = m[2]
+    # A <text> is read as its own characters only. An element inside one (a
+    # <tspan>, <a>, <textPath>) would go unread, its font and characters with
+    # it, so it is refused. Neither the jar nor the shard writes one
+    # (lane-pumlcmp's census, 2026-11-17).
+    if m[1] == "text" && m[3]?.nil? && !a.ends_with?('/')
+      child = doc[m.end..][/\A[^<]*(<(?:[A-Za-z][\w:-]*|!\[CDATA\[|\?))/, 1]?
+      raise Unsupported.new("a <text> holding #{child.nil? ? "no </text>" : child.starts_with?("<!") || child == "<?" ? child : "a #{child}>"}")
+    end
     if m[1] == "g"
       next if a.ends_with?('/')
       gs = style_of(a)
+      unread("g", a, gs, GROUP_ATTRS, GROUP_STYLE)
       inherited << {paint(a, gs, "font-family"), paint(a, gs, "font-size")}
       next
     end
@@ -259,6 +296,7 @@ def prims(svg : String, uniq : Bool) : Array({String, Array(Float64)})
       pk += " par=#{par.tr(" ", "_")} px=#{png_pixels(href)}"
     end
     if m[1] == "text"
+      unread("text", a, style, TEXT_ATTRS, TEXT_STYLE)
       pk += " #{face(a, style)}"
       # Its own family and size, else the nearest enclosing <g>'s; a family
       # set nowhere is sans-serif, PlantUML's default. The size is a number,
@@ -288,9 +326,25 @@ def prims(svg : String, uniq : Bool) : Array({String, Array(Float64)})
 end
 
 # What this comparer cannot see the effect of: refuse it rather than ignore it.
+#
+# An element is read only if `prims` scans it or it draws nothing (<svg>,
+# <defs>, <title>, <desc>, <metadata>), so any other is ERR: a <style> sheet or
+# a <use> copy would draw unseen (burl-support's break pass of lane-pumlcmp, E1
+# and E2). The list is drawn from the element names 1.2026.10's SVG writer
+# (klimt/drawing/svg) and the shard's render/svg.cr spell, less <style> and
+# <script>. Shadows (<filter> and its fe* children) and gradients
+# (<linearGradient>, <stop>) are let through though not read: both writers
+# draw them, so refusing them would refuse real pages. That neither is read is
+# on plan 1354's backlog.
+ELEMENTS = %w(rect line polygon polyline path ellipse circle text image a g svg defs title desc metadata
+  filter feGaussianBlur feColorMatrix feOffset feBlend feComposite feFlood linearGradient stop)
+
 def unsupported(svg : String, side : String)
   if m = svg.match(/<([A-Za-z][\w:-]*)\b(?:[^>"]|"[^"]*")*\stransform\s*=/)
     raise Unsupported.new("transform= on <#{m[1]}> in #{side}")
+  end
+  svg.gsub(/<!--.*?-->/m, "").scan(/<([A-Za-z][\w:-]*)/) do |e|
+    raise Unsupported.new("a <#{e[1]}> in #{side}, which is not read") unless ELEMENTS.includes?(e[1])
   end
 end
 

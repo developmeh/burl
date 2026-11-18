@@ -3,12 +3,14 @@
 # the first token of its stdout and its exit status:
 #   EQ, DIFF -> exit 0;  ERR -> exit 3;  USAGE -> exit 2 and nothing on stdout.
 # Prints one line per case (name, expected, got, exit, PASS/FAIL) and exits 1 if
-# any case failed. SVGCMP defaults to ../svgcmp; point it at another build to
-# measure that build against the same controls.
+# any case failed. SVGCMP (the argument, or the variable) is required, with no
+# default beside the script: a stale build there would be measured silently.
+# Point it at another build to measure that build against the same controls.
 # With PYTHON set (python3), also checks oracle_frames.py's --oracle-side guard.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
-cmp=${1:-${SVGCMP:-$here/../svgcmp}}
+cmp=${1:-${SVGCMP:-}}
+[ -n "$cmp" ] || { echo "run_controls.sh: no svgcmp given (argument or SVGCMP); there is no default" >&2; exit 2; }
 [ -x "$cmp" ] || { echo "no svgcmp at $cmp" >&2; exit 2; }
 fail=0; n=0
 printf '%-12s %-6s %-6s %-4s %s\n' case expect got rc result

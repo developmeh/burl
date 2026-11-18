@@ -93,3 +93,15 @@ familygclosed	EQ	weight.b.svg	familygclosed.b.svg	a closed sibling <g>'s family 
 fontsizepx	EQ	weight.b.svg	fontsizepx.b.svg	font-size 13 vs 13px, the one unit read as a bare number
 fontsizept	ERR	weight.b.svg	fontsizept.b.svg	font-size 13pt: any unit but px is refused, not read as 13 (burl-support's break pass, L1)
 gcomment	EQ	weight.b.svg	gcomment.b.svg	a <g font-family> inside a comment opens no <g>, so its family does not reach the text (burl-support's break pass, D1)
+tspan	ERR	tspan.a.svg	tspan.b.svg	a <text> holding a <tspan> (here 13 vs 20): refused, since its font and characters would go unread (burl-support's break pass, L2)
+textlink	ERR	weight.b.svg	textlink.b.svg	a <text> holding any element (an <a>) is refused, not read as the text before it
+famentity	EQ	famlist.a.svg	famentity.b.svg	font-family hack,monospace vs &quot;Hack&quot;, monospace: entities decoded before normalising (burl-support's break pass, D2)
+fontshort	ERR	weight.b.svg	fontshort.b.svg	the font: shorthand in a text's style is not read, so it is refused (burl-support's break pass, D3)
+textanchor	ERR	weight.b.svg	textanchor.b.svg	text-anchor= on a <text> is not read, so it is refused
+gweight	ERR	weight.b.svg	gweight.b.svg	font-weight= on a <g> would reach its texts and is not read, so it is refused
+gstyle	ERR	weight.b.svg	gstyle.b.svg	letter-spacing: in a <g>'s style is not read, so it is refused
+gjarattrs	EQ	weight.b.svg	gjarattrs.b.svg	the attributes 1.2026.10 writes on a <g> (id, class, data-*, lengthAdjust, font-family) are allowed
+sheet	ERR	weight.b.svg	sheet.b.svg	a <style> sheet paints the text red and is not read (burl-support, E1; EQ on 962095b8)
+use	ERR	usebase.a.svg	use.b.svg	a <use> draws a second copy of a defs group and is not read (burl-support, E2; EQ on 962095b8)
+shadowsame	EQ	shadow.b.svg	shadow.b.svg	the jar's shadow elements are let through: the same shadowed page is EQ
+gradientsame	EQ	gradient.b.svg	gradient.b.svg	the gradient elements both writers draw are let through: the same page is EQ

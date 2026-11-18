@@ -12,7 +12,8 @@ set -u
 # `-V` with the pinned graphviz's version. The stub `java` here never runs
 # dot, so a stub dot that only answers `-V` stands in for it (below).
 here=$(cd "$(dirname "$0")" && pwd)
-cmp=${1:-$here/../svgcmp}
+cmp=${1:-${SVGCMP:-}}
+[ -n "$cmp" ] || { echo "judge_controls.sh: no svgcmp given (argument or SVGCMP); there is no default" >&2; exit 2; }
 : "${PYTHON:?python3}"
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 # The pinned version's `dot -V` line, and another version's, for the dot cases.
@@ -91,4 +92,15 @@ printf '#!%s\necho "shim: logging to /tmp/x"\necho "dot - graphviz version 15.1.
 GRAPHVIZ_DOT=$t/shimdot check dot-shim "$t/draws" "$t/draws" EQ EQ
 dotcase dot-other "$t/olddot" "not graphviz 15.1.0"
 dotcase dot-unset UNSET       "GRAPHVIZ_DOT is not set"
+# No SVGCMP: refused by name before any page, even with an executable
+# `svgcmp` beside judge.sh. That decoy says EQ to everything; judge.sh used
+# to fall back to it, so a stale build read as the tree's comparer
+# (lane-pumlcmp, at burl-coordinator's request). A copy of judge.sh is run
+# so that the decoy sits beside it.
+mkdir -p "$t/decoy" && cp "$here/../judge.sh" "$t/decoy/judge.sh"
+printf '#!%s\necho EQ\n' "$BASH" > "$t/decoy/svgcmp"; chmod +x "$t/decoy/svgcmp"
+env -u SVGCMP ORACLE_VERSION=x JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=/dev/null JAVA="$t/java" PYTHON="$PYTHON" "$BASH" "$t/decoy/judge.sh" "$t/list" "$t/out-nocmp" "$t/draws" "$t/draws" > /dev/null 2> "$t/err-nocmp"
+rc=$?
+if [ "$rc" = 1 ] && [ ! -e "$t/out-nocmp/verdicts" ] && grep -qF "SVGCMP" "$t/err-nocmp"; then r=PASS; else r=FAIL; fail=1; fi
+printf '%-14s expect refused (SVGCMP unset, decoy beside judge.sh) rc %s %s\n' svgcmp-unset "$rc" "$r"
 exit $fail
