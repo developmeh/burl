@@ -1,0 +1,6 @@
+@startuml
+A -> B : x
+loop a ""m"" b
+A -> B : y
+end
+@enduml

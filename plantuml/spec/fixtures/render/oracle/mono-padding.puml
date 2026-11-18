@@ -1,0 +1,9 @@
+@startuml
+skinparam padding 5
+A -> B : x
+group ""g""
+A -> B : y
+end
+== ""d"" ==
+A -> B : z
+@enduml

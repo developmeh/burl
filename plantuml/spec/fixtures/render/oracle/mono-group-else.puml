@@ -1,0 +1,8 @@
+@startuml
+A -> B : x
+alt ""m"" a
+A -> B : y
+else ""e""
+A -> B : z
+end
+@enduml

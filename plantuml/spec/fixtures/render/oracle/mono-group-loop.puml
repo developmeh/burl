@@ -1,0 +1,6 @@
+@startuml
+A -> B : x
+loop ""1000 times""
+A -> B : y
+end
+@enduml

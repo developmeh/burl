@@ -34,8 +34,13 @@ module PlantUML::Render
       getter line : Int32
       getter pad : Float64
       getter line_height : Float64
+      # Every line as pieces, with each one's height, when a line holds a
+      # monospace run (`MonoLine`): the lines are then as tall as their
+      # own runs. Nil for a block drawn as written.
+      getter rows : Array(Heads::Line)?
+      getter row_heights : Array(Float64)?
 
-      def initialize(@style, @lines, @widths, @align, @line, @pad, @line_height)
+      def initialize(@style, @lines, @widths, @align, @line, @pad, @line_height, @rows = nil, @row_heights = nil)
       end
 
       # `TextBlockBordered`: the text, its inset on both sides, and 1.
@@ -44,7 +49,17 @@ module PlantUML::Render
       end
 
       def height : Float64
-        @lines.size * @line_height + 2 * (@style.inset + @pad) + 1
+        (@row_heights.try(&.sum) || @lines.size * @line_height) + 2 * (@style.inset + @pad) + 1
+      end
+
+      # How far right a line `w` wide sits in the block's widest line,
+      # where the style places its lines (C4).
+      def slack(w : Float64, widest : Float64) : Float64
+        case @style.lines
+        when LegendHorizontal::Right then widest - w
+        when LegendHorizontal::Left  then 0.0
+        else                              (widest - w) / 2
+        end
       end
 
       # The block's x in a layer `layer_w` wide.
@@ -108,11 +123,14 @@ module PlantUML::Render
       lines.each do |l|
         raise Refused.new("an empty line in a #{style.key}", line) if l.strip.empty?
         raise Refused.new("an OpenIconic icon in a #{style.key}", line) if OpenIconic.in?(l)
-        raise Refused.new("creole or an escape in a #{style.key}", line) if DiagramChecks.creole?(l)
-        raise Refused.new("creole strike-through, a heading or a separator in a #{style.key}", line) if DiagramChecks.creole_marks?(l, DiagramChecks::LineMarks::Block)
+        raise Refused.new("creole or an escape in a #{style.key}", line) if DiagramChecks.creole?(MonoLine.unwrapped(l))
+        raise Refused.new("creole strike-through, a heading or a separator in a #{style.key}", line) if DiagramChecks.creole_marks?(MonoLine.unwrapped(l), DiagramChecks::LineMarks::Block)
       end
       m = ctx.measure
       align = d.heading_aligns[style.key]? || (style.key == "header" ? LegendHorizontal::Right : LegendHorizontal::Center)
+      if rows = MonoLine.lines(lines, style.size, style.bold, style.key, line, m)
+        return Block.new(style, lines, rows.map(&.width), align, line, TextPadding.of(d), m.line_height(style.size), rows, rows.map(&.height(m)))
+      end
       Block.new(style, lines, lines.map { |l| m.width(l, style.size, bold: style.bold) }, align, line,
         TextPadding.of(d), m.line_height(style.size))
     end
@@ -162,13 +180,11 @@ module PlantUML::Render
         x0, y0 = at[b.style.key]
         inset = b.style.inset + b.pad
         widest = b.widths.max
+        if rows = b.rows
+          next ChromeDraw.new(b.style.key, MonoLine.stacked(rows, x0 + inset, y0 + inset, m) { |row| b.slack(row.width, widest) }, b.line)
+        end
         runs = b.lines.map_with_index do |l, i|
-          w = b.widths[i]
-          slack = case b.style.lines
-                  when LegendHorizontal::Right then widest - w
-                  when LegendHorizontal::Left  then 0.0
-                  else                              (widest - w) / 2
-                  end
+          slack = b.slack(b.widths[i], widest)
           # A line is placed with its spaces and drawn without them, the
           # text moved past the leading ones (C5; corpus c0063,
           # `title A \n B`: `A ` centred, `B` one space right).

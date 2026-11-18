@@ -1,0 +1,8 @@
+@startuml
+skinparam defaultTextAlignment center
+A -> B : x
+legend
+wide plain line here
+""m""
+end legend
+@enduml

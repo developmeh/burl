@@ -1,0 +1,6 @@
+@startuml
+A -> B : x
+group ""mono""
+A -> B : y
+end
+@enduml
