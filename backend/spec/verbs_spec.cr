@@ -89,7 +89,7 @@ describe "the verb registry (plan 430, slice 0)" do
   it "holds note.retitle and note.archive, each named once, with a doc" do
     # Predicted: green; the two names and tools are unique.
     specs = Burl::Verbs::REGISTRY.map(&.verb_spec)
-    specs.map(&.name).should eq(["note.retitle", "note.archive", "task.move", "attachment.rename", "attachment.move"])
+    specs.map(&.name).should eq(["note.retitle", "note.archive", "task.move", "attachment.rename", "attachment.move", "note.from_template"])
     specs.map(&.tool).uniq.size.should eq(specs.size)
     specs.each do |spec|
       {spec.doc.summary, spec.doc.writes, spec.doc.preview, spec.title, spec.description}
@@ -337,7 +337,7 @@ describe "searching the verbs (plan 430, slice 0)" do
     # "archive {" by their patterns; "retitle" nothing, since no name or
     # pattern starts with it.
     prefix = Burl::Verbs::SearchMode::Prefix
-    Burl::Verbs.matching("note.", prefix).map(&.verb.verb_spec.name).should eq(["note.archive", "note.retitle"])
+    Burl::Verbs.matching("note.", prefix).map(&.verb.verb_spec.name).should eq(["note.archive", "note.from_template", "note.retitle"])
     Burl::Verbs.matching("NOTE.R", prefix).map(&.verb.verb_spec.name).should eq(["note.retitle"])
     Burl::Verbs.matching("Ren", prefix).map(&.verb.verb_spec.name).should eq(["attachment.rename", "note.retitle"])
     Burl::Verbs.matching("archive {", prefix).map(&.verb.verb_spec.name).should eq(["note.archive"])
@@ -350,11 +350,11 @@ describe "searching the verbs (plan 430, slice 0)" do
     # archive sorts first by name. "ret" is inside retitle's name (rank 1);
     # its letters are in order in archive's pattern, "archive {id: note}".
     matches = Burl::Verbs.matching("re")
-    matches.map { |m| {m.verb.verb_spec.name, m.rank} }.should eq([{"attachment.rename", 0}, {"note.retitle", 0}, {"note.archive", 2}, {"task.move", 2}, {"attachment.move", 3}])
-    Burl::Verbs.matching("ret").map { |m| {m.verb.verb_spec.name, m.rank} }.should eq([{"note.retitle", 1}, {"attachment.rename", 2}, {"note.archive", 2}, {"task.move", 2}])
+    matches.map { |m| {m.verb.verb_spec.name, m.rank} }.should eq([{"attachment.rename", 0}, {"note.retitle", 0}, {"note.from_template", 1}, {"note.archive", 2}, {"task.move", 2}, {"attachment.move", 3}])
+    Burl::Verbs.matching("ret").map { |m| {m.verb.verb_spec.name, m.rank} }.should eq([{"note.retitle", 1}, {"attachment.rename", 2}, {"note.archive", 2}, {"note.from_template", 2}, {"task.move", 2}])
     Burl::Verbs.matching("rtit").map(&.verb.verb_spec.name).should eq(["attachment.rename", "note.retitle"])
     Burl::Verbs.matching("flag").map { |m| {m.verb.verb_spec.name, m.rank} }.should eq([{"note.archive", 3}])
-    Burl::Verbs.matching("").map(&.verb.verb_spec.name).should eq(["attachment.move", "attachment.rename", "note.archive", "note.retitle", "task.move"])
+    Burl::Verbs.matching("").map(&.verb.verb_spec.name).should eq(["attachment.move", "attachment.rename", "note.archive", "note.from_template", "note.retitle", "task.move"])
   end
 
   it "puts this notebook's verbs before built-ins, whatever their rank" do
@@ -366,7 +366,7 @@ describe "searching the verbs (plan 430, slice 0)" do
     Burl::Verbs::REGISTRY << VerbsNotebookVerb.new
     begin
       Burl::Verbs.matching("note.").map { |m| {m.verb.verb_spec.name, m.rank} }
-        .should eq([{"zz.mine", 3}, {"note.archive", 0}, {"note.retitle", 0}])
+        .should eq([{"zz.mine", 3}, {"note.archive", 0}, {"note.from_template", 0}, {"note.retitle", 0}])
     ensure
       Burl::Verbs::REGISTRY.pop
     end
