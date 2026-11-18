@@ -8043,3 +8043,36 @@ next-action-none	expand-all,down,down,down,next-action
 # the first.
 next-action-matrix-first	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape,toggle-matrix-view,next-action
 next-action-matrix-second	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape,toggle-matrix-view,next-action,next-action
+# Plan 285, SLICE TREEBAR (Paul, 2026-11-18, REVIEW note 1499): the nav tree's
+# scrollbar is an overlay on the tree's left edge, x 4-10, track and thumb, and
+# it shows only while the pointer is over the tree, while a thumb drag is held,
+# and for one second after the tree last moved by any means. The tree is 80
+# roots with two collapsed children under every fifth (seed/tree-bar-hover.sql),
+# so 82 rows against 35 visible.
+#
+# Nobody is on the tree: the pointer is wherever Xvfb left it, outside it. No bar.
+tree-bar-hidden	-	4	1280x800
+# The pointer rests on a row (`tree-hover:`, which pins it): the bar shows.
+tree-bar-hover	tree-hover:100:300	4	1280x800
+# The pointer is elsewhere and the wheel turns at frame 2 (row 12 selected, so it stays in view). The offset moved, so
+# the bar shows for a second. (`frame:2` first: the bar takes the first offset it
+# sees as a baseline, and a script's own steps run before the first frame.)
+tree-bar-wheel-away	down,down,down,down,down,down,down,down,down,down,down,down,frame:2,tree-wheel:1	6	1280x800
+# The same, and then 1.5 s pass (`wait:`, after the frame that set the hold):
+# the second is over, the bar is gone, the tree is where the wheel left it.
+tree-bar-hold-expired	down,down,down,down,down,down,down,down,down,down,down,down,frame:2,tree-wheel:1,frame:4,wait:1.5	8	1280x800
+# A row lifted and carried: the pointer is over the tree, so the bar stays up
+# beside the lifted row and does not act on it (Paul: "Stays drawn and does not
+# act on the lifted row"). The press and moves are `tree-hover`'s pointer plus
+# `tree-hold-drag`'s.
+tree-bar-drag-lifted	tree-hover:60:300,tree-press:100:103,tree-move:100:103:0.35,tree-move:60:300:0.5	4	1280x800
+# A press on the track below the thumb jumps the tree to its end (the bar's), and a short tree
+# (seed/tree-bar-track-press.sql, 42 rows) so the row under the same pixel, Note 30, stays on screen to show it was not toggled. It
+# is NOT pressed: its marker stays ">" (a press at x 4-10 toggles a row).
+tree-bar-track-press	down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,down,tree-hover:100:300,frame:3,tree-bar-press:7:720	7	1280x800
+# The same x with the bar not showing is a row press: x 4-10 is left of the title, so it toggles the row.
+tree-bar-row-press-bar-hidden	frame:3,tree-bar-press:7:60	6	1280x800
+# The smallest window (500x300): the bar is still at x 4-10.
+tree-bar-narrow	tree-hover:100:100	4	500x300
+# A tree that fits (the demo tree, six rows): the pointer is on it and there is no bar.
+tree-bar-fits	tree-hover:100:100	4	1280x800

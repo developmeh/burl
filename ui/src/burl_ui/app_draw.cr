@@ -649,7 +649,7 @@ module Burl
           # about where this pass's ink can be rather than an
           # approximate one.
           Raylib.begin_scissor_mode(0, 0, @tree_pane_width, content_h)
-          draw_tree_column
+          draw_tree_column_and_bar
           Raylib.end_scissor_mode
           # With no rows at all, the loop above drew nothing and the body
           # pane below will draw nothing either (there is no selection to

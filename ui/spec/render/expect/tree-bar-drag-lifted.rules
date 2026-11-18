@@ -1,0 +1,4 @@
+# A row lifted and carried with the pointer over the tree: the bar stays drawn and does not act on the lifted row.
+mode Tree
+region tree.scrollbar 4 4 6 772
+row 2 title Note 00

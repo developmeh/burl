@@ -350,7 +350,9 @@ renaming one now breaks every notebook decorated against it. The list
 this build promises is `Regions::PROMISED` in
 `ui/src/burl_ui/regions.cr`, which is also where the reasoning lives —
 including why three obvious-looking candidates (`tree.scrollbar`,
-`body.scrollbar`, `divider.grab`) are *not* on it.
+`body.scrollbar`, `divider.grab`) were left off it. Two of them, the
+scrollbars, were added in the edits that drew them; `divider.grab` is
+still off, being a hit test and not a drawing.
 
 Two consequences for anyone writing rules here:
 

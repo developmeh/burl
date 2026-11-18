@@ -1,0 +1,6 @@
+# The same x with the bar not showing is a row press: a press at x 4-10 is left of the title, so it toggles Note 00 (row 2), which opens. The tree did not scroll.
+mode Tree
+selected 0
+region_count tree.scrollbar 0
+row 2 title Note 00
+row 2 marker v

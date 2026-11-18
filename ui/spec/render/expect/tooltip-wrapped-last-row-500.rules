@@ -8,3 +8,5 @@ tree_tooltip lines 3
 row 9 rendered_as occluded
 row 10 rendered_as occluded
 row 11 rendered_as occluded
+# Plan 285 SLICE TREEBAR: the same at 500x300 (the only pixels that moved: 6 x 272 = 1632).
+region tree.scrollbar 4 4 6 272

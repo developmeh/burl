@@ -1,0 +1,4 @@
+# The pointer rests on a row: the bar shows at x 4-10, from y 4 to 776, the 772 px track of a 780 px column.
+mode Tree
+selected 0
+region tree.scrollbar 4 4 6 772

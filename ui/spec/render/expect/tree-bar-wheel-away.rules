@@ -1,0 +1,5 @@
+# The wheel turned 1 notch (3 rows) at frame 2 with the pointer elsewhere: the tree moved, so the bar shows for a second. The first drawn row is index 3, Note 01; the selection, row 12, is still in view.
+mode Tree
+selected 12
+region tree.scrollbar 4 4 6 772
+row 3 title Note 01
