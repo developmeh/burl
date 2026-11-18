@@ -63,7 +63,7 @@ module PlantUML::State
     # A transition's paint (S5; w19, measured): its colour, a width of 2
     # for `bold`, and a dash of 7,7 for `dashed` or 1,3 for `dotted`, on its
     # path and its head alike.
-    record LinkStyle, colour : String, width : Float64, dash : Array(Float64)?, cross : Bool, circle : Bool
+    record LinkStyle, colour : String, width : Float64, dash : Array(Float64)?, cross : Bool, circle : Bool, head : Bool = true
 
     # The last colour written wins, and so does the last of `dashed` and
     # `dotted` (burl-support's break pass on 3060c3c4: `-[#red,#blue]->`
@@ -79,7 +79,9 @@ module PlantUML::State
       if (cross || circle) && (colour != BORDER || width != 1.0 || dash)
         raise Render::Refused.new("a styled transition with an x or o head", l.line_number)
       end
-      LinkStyle.new(colour, width, dash, cross, circle)
+      # A node label's first half has no decoration at all (S11;
+      # `CommandLinkStateCommon`: LinkType NONE, NONE).
+      LinkStyle.new(colour, width, dash, cross, circle, !l.tags.includes?(NO_HEAD_TAG))
     end
 
     # How far each head pulls its end of the path back along it (w20,
@@ -119,7 +121,7 @@ module PlantUML::State
       tip = st.circle ? {dest[0] - RING_R * c, dest[1] - RING_R * s} : dest
       # Each end is pulled back by its decoration, in dot's own order: the
       # head on the target, the circle-cross (if any) on the source.
-      head_pull = st.circle ? DECOR_PULL : HEAD_NOTCH
+      head_pull = !st.head ? 0.0 : st.circle ? DECOR_PULL : HEAD_NOTCH
       cross_pull = st.cross ? DECOR_PULL : 0.0
       cut = at_start ? pulled(ps, head_pull, cross_pull) : pulled(ps, cross_pull, head_pull)
       segs = [Render::DL::Segment.new('M', [cut[0][0], cut[0][1]])]
@@ -131,8 +133,10 @@ module PlantUML::State
       # 1.2026.8's order (w20): the path, the circle-cross, the arrowhead,
       # the ring.
       cross(items, st, run[0]) if st.cross
-      t, wa, n, wb = head_at(tip, c, s)
-      items << Render::DL::Poly.new([t, wa, n, wb, t], Render::DL::Paint.new(fill: st.colour, stroke: Render::DL::Stroke.new(st.colour, st.width)))
+      if st.head
+        t, wa, n, wb = head_at(tip, c, s)
+        items << Render::DL::Poly.new([t, wa, n, wb, t], Render::DL::Paint.new(fill: st.colour, stroke: Render::DL::Stroke.new(st.colour, st.width)))
+      end
       if st.circle
         items << Render::DL::Ellipse.new(dest[0], dest[1], RING_R, RING_R,
           Render::DL::Paint.new(fill: "#FFFFFF", stroke: Render::DL::Stroke.new(st.colour, RING_STROKE)))

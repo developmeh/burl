@@ -1,0 +1,12 @@
+@startuml
+skinparam state {
+  FontSize 18
+  BackgroundColor LightBlue
+}
+state C {
+  state D : inner desc
+}
+state E : outer desc\nline two
+[*] --> C
+C --> E
+@enduml

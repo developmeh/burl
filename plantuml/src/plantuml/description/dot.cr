@@ -92,12 +92,12 @@ module PlantUML::Description
     # `ranksep`, as a state diagram's inner run writes it (plan 1355 S3;
     # captured on svg/id state_02: dot's own defaults apply there).
     def self.text(nodes : Array(Node), edges : Array(Edge), clusters : Array(Cluster) = [] of Cluster, left_to_right : Bool = false,
-                  seps : Bool = true) : String
+                  seps : Bool = true, ranksep : Float64? = nil) : String
       String.build do |io|
         io << "digraph unix {\n"
         if seps
           io << "nodesep=" << inches(35.0) << ";\n"
-          io << "ranksep=" << inches(60.0) << ";\n"
+          io << "ranksep=" << inches(ranksep || 60.0) << ";\n"
         end
         io << "remincross=true;\n"
         io << "searchsize=500;\n"

@@ -48,7 +48,8 @@ module PlantUML::State
 
     # One description line (S2): its creole pieces, none for a blank line,
     # and its ascent and descent.
-    record BodyLine, pieces : Array(Render::Creole::Piece), ascent : Float64, descent : Float64
+    record BodyLine, pieces : Array(Render::Creole::Piece), ascent : Float64, descent : Float64,
+      tabs : Array(Array(Render::Creole::Piece)) = [] of Array(Render::Creole::Piece)
 
     # A state's image: its size, its name's width, its description lines,
     # and whether it is drawn as `EntityImageStateEmptyDescription` (no
@@ -74,23 +75,28 @@ module PlantUML::State
     EMPTY_MIN_H = 40.0
 
     def self.image(e : Entity, m : Render::TextMeasure, fields : Array({String, Int32})? = nil, hide_empty : Bool = false) : Image
+      # A name broken by `\n` is measured on a plain state only (S11).
+      raise Render::Refused.new("a line break in a pseudo-state's or a port's name", e.line_number) if e.label.includes?("\\n") && !e.kind.state? && !e.kind.transition_label?
       case e.kind
       in .start?                                                 then Image.new(START_D, START_D, 0.0)
       in .end?                                                   then Image.new(END_D, END_D, 0.0)
       in .choice?, .fork_join?, .history?, .deep_history?, .sdl? then pseudo_image(e, m, hide_empty)
       in .entry_point?, .exit_point?, .input_pin?, .output_pin?, .expansion_input?, .expansion_output?
         port_image(e, m)
-      in .note? then raise Render::Refused.new("a note with no lines", e.line_number)
-      in .json? then raise Render::Refused.new("a json entity with no data", e.line_number)
+      in .note?             then raise Render::Refused.new("a note with no lines", e.line_number)
+      in .json?             then raise Render::Refused.new("a json entity with no data", e.line_number)
+      in .transition_label? then label_node_image(e, m)
       in .state?
-        tw = m.width(e.label, NAME_SIZE)
-        th = m.ascent(NAME_SIZE) + m.descent(NAME_SIZE)
+        names = e.label.split("\\n")
+        tw = names.max_of { |n| m.width(n, name_size, bold: skin.bold) }
+        th = names.size * text_h(m, name_size)
         if fields.nil? && hide_empty
+          raise Render::Refused.new("a line break in a state's name under hide empty description", e.line_number) if names.size > 1
           return Image.new({tw + 2 * MARGIN, MIN_SIDE}.max, {th + 2 * MARGIN, EMPTY_MIN_H}.max, tw, empty: true)
         end
         body = body_lines(fields, m)
-        bw = body.max_of? { |l| l.pieces.sum { |p| Render::Creole.width(m, p) } } || 0.0
-        bh = body.sum { |l| l.ascent + l.descent }
+        bw = body.max_of? { |l| line_width(l, m) } || 0.0
+        bh = body.sum { |l| (l.ascent.to_f32 + l.descent.to_f32).to_f64 }
         # `name.mergeTB(fields)`, then 20 each way (w01: 136.037 + 20 wide,
         # 19.068 + 2 * 19.068 + 20 tall).
         Image.new({ {tw, bw}.max + 4 * MARGIN, MIN_SIDE }.max, {th + bh + 4 * MARGIN, MIN_SIDE}.max, tw, body)
@@ -104,12 +110,7 @@ module PlantUML::State
       return [] of BodyLine unless fields
       fields.flat_map do |(text, at)|
         text.split("\\n").map do |line|
-          if line.empty?
-            BodyLine.new([] of Render::Creole::Piece, m.ascent(NAME_SIZE), m.descent(NAME_SIZE))
-          else
-            ps = Render::Creole.pieces(line, NAME_SIZE, "state's description", at, unicode: true, escape: BODY_ESCAPE)
-            BodyLine.new(ps, Render::Creole.ascent(m, ps), Render::Creole.descent(m, ps))
-          end
+          body_line(line, at, m)
         end
       end
     end
@@ -148,27 +149,39 @@ module PlantUML::State
     end
 
     def self.page(g : Graph, m : Render::TextMeasure = Description::SvekMeasure.new, dot : String = Description::Dot::PINNED) : Render::DL::Document
-      # A skinparam, a title or a legend is refused by the parser, by name
-      # (S11), so the defaults above are the whole style.
-      top = laid_out(g, m, dot)
-      items = [] of Render::DL::Prim
-      w, h = top.w, top.h
-      gradients = with_gradients(g.seed) do
-        if mf = g.mainframe
-          w, h = mainframe(items, top, mf, m)
-        else
-          top.draw(items, 0.0, 0.0)
+      # The skinparams a state page draws are its skin (S11); a title or a
+      # legend is refused by the parser, by name.
+      with_skin(g) do
+        top = laid_out(g, m, dot)
+        items = [] of Render::DL::Prim
+        fw, fh = top.w, top.h
+        gradients = with_gradients(g.seed) do
+          if mf = g.mainframe
+            fw, fh = mainframe(items, top, mf, m)
+          else
+            top.draw(items, 0.0, 0.0)
+          end
+          nil
         end
-        nil
+        w, h = (fw + DOC_MARGIN + 1).to_i, (fh + DOC_MARGIN + 1).to_i
+        # `skinparam backgroundColor` (w27): the page's colour, and a rect of
+        # it under everything, unstroked.
+        if bg = skin.page
+          items.unshift(Render::DL::Rect.new(0.0, 0.0, w.to_f, h.to_f, Render::DL::Paint.new(fill: bg, stroke: Render::DL::Stroke.new(Render::DL::NONE, 1.0, widthless: true))))
+        end
+        doc = Render::DL::Document.new(w, h, items, kind: "STATE", gradients: gradients, background: skin.page || "#FFFFFF")
+        # `scale` (S11): the whole page times the factor, a `width` or `height`
+        # one against the page before its last pixel (w03: 350 over 605.33,
+        # the canvas 606).
+        doc.scaled(Render::OutputScale.of(g.diagram, fw + DOC_MARGIN, fh + DOC_MARGIN))
       end
-      Render::DL::Document.new((w + DOC_MARGIN + 1).to_i, (h + DOC_MARGIN + 1).to_i, items, kind: "STATE", gradients: gradients)
     end
 
     # Every dot run's `.dot` text, in the order 1.2026.8 runs them: each
     # composite's, deepest first, then the page's (S3).
     def self.dot_texts(g : Graph, m : Render::TextMeasure = Description::SvekMeasure.new, dot : String = Description::Dot::PINNED) : Array(String)
       texts = [] of String
-      laid_out(g, m, dot, texts)
+      with_skin(g) { laid_out(g, m, dot, texts) }
       texts
     end
 
@@ -200,6 +213,8 @@ module PlantUML::State
       tree = Tree.new(g)
       check_regions(g, tree)
       check_frames(g)
+      check_skin(g, tree)
+      raise Render::Refused.new("skinparam ranksep beside a composite state laid out in its own run") if ranksep_of(g) && !tree.runs.empty?
       paints = Styled.new(g)
       tree.runs.each do |c|
         raise Render::Refused.new("a description on a composite state laid out in its own run") if g.fields[c]?
@@ -221,8 +236,9 @@ module PlantUML::State
     # and its inner drawing below the name's line, 20 more each way (svg/id
     # state_02: an inner drawing 66 by 65 in a frame 86 by 104.068).
     private def self.composite_image(e : Entity, laid : Laid, m : Render::TextMeasure) : Image
-      tw = m.width(e.label, NAME_SIZE)
-      th = m.ascent(NAME_SIZE) + m.descent(NAME_SIZE)
+      raise Render::Refused.new("a line break in a composite state's name", e.line_number) if e.label.includes?("\\n")
+      tw = m.width(e.label, name_size, bold: skin.bold)
+      th = text_h(m, name_size)
       Image.new({tw, laid.w}.max + 4 * MARGIN, th + laid.h + 4 * MARGIN, tw, composite: true)
     end
 
@@ -241,10 +257,11 @@ module PlantUML::State
     end
 
     private def self.header(e : Entity, fields : Array({String, Int32})?, m : Render::TextMeasure) : Header
+      raise Render::Refused.new("a line break in a composite state's name", e.line_number) if e.label.includes?("\\n")
       body = body_lines(fields, m)
       Header.new(m.width(e.label, NAME_SIZE), m.ascent(NAME_SIZE) + m.descent(NAME_SIZE), body,
-        body.max_of? { |l| l.pieces.sum { |p| Render::Creole.width(m, p) } } || 0.0,
-        body.sum { |l| l.ascent + l.descent })
+        body.max_of? { |l| line_width(l, m) } || 0.0,
+        body.sum { |l| (l.ascent.to_f32 + l.descent.to_f32).to_f64 })
     end
 
     # One run's graph: its nodes in 1.2026.8's id order (each cluster, then
@@ -320,8 +337,8 @@ module PlantUML::State
     private def self.run(g : Graph, tree : Tree, container : String?, m : Render::TextMeasure, dot : String,
                          inner : Hash(String, Laid), texts : Array(String)?, paints : Styled) : Laid
       pl = plan_run(g, tree, container, m, inner)
-      separations(pl.links, pl.labels, pl.edges) unless container
-      text = Description::Dot.text(pl.nodes, pl.edges, pl.clusters, seps: container.nil?)
+      separations(pl.links, pl.labels, pl.edges, ranksep_of(g)) unless container
+      text = Description::Dot.text(pl.nodes, pl.edges, pl.clusters, seps: container.nil?, ranksep: ranksep_of(g))
       texts.try &.<<(text)
       placed = Description::Dot.read(Description::Dot.run(text, dot), pl.nodes, pl.edges, pl.clusters)
       h = placed.height.to_f
@@ -346,9 +363,9 @@ module PlantUML::State
       pointers = note_pointers(pl, paths, at)
       label_at = pl.edges.map { |e| e.label_w ? flip.call(placed.labels[e.id]) : {0.0, 0.0} }
       measure = -> do
-        bs = extent(pl.ents, pl.images, at, paths, at_start, pl.links, pl.labels, label_at, m, pointers, g.separators, ups, g.styles)
+        bs = extent(pl.ents, pl.images, at, paths, at_start, pl.links, pl.labels, label_at, m, pointers, g.separators, ups, styles_of(g))
         measured.each_with_index do |(x0, y0, x1, y1), k|
-          bs << {x0, y0, x1, y1} if g.styles[pl.groups[k].alias]?.try(&.back)
+          bs << {x0, y0, x1, y1} if styles_of(g)[pl.groups[k].alias]?.try(&.back)
           bs << {x0 - 1, y0 - 1, x1 - 1, y1 - 1}
           next frame_boxes(bs, pl.headers[k], x0, y0, x1 - x0, m) if g.frames.includes?(pl.groups[k].alias)
           name_line = y0 + pl.headers[k].name_h + MARGIN
@@ -372,16 +389,19 @@ module PlantUML::State
         drawn.each_with_index do |(x0, y0, x1, y1), k|
           title = ported?(pl, k) ? {0.0, y0 + MARGIN} : titles[k]
           next draw_frame(items, pl.groups[k], pl.headers[k], move.call({x0, y0}), x1 - x0, y1 - y0, m) if g.frames.includes?(pl.groups[k].alias)
-          draw_cluster(items, pl.groups[k], pl.headers[k], move.call({x0, y0}), x1 - x0, y1 - y0, move.call(title), m, g.styles[pl.groups[k].alias]?)
+          draw_cluster(items, pl.groups[k], pl.headers[k], move.call({x0, y0}), x1 - x0, y1 - y0, move.call(title), m, styles_of(g)[pl.groups[k].alias]?)
         end
-        draw_ents(items, pl, at.map { |p| move.call(p) }, pointers, draw_ups, inner, m, g.styles, paints)
+        draw_ents(items, pl, at.map { |p| move.call(p) }, pointers, draw_ups, inner, m, styles_of(g), paints)
         pl.links.each_with_index do |l, j|
           draw_link(items, paths[j].map { |p| move.call(p) }, at_start[j], l, pl.labels[j], move.call(label_at[j]), m, paints)
         end
         nil
       end
       raw = {boxes.min_of(&.[0]), boxes.min_of(&.[1]), boxes.max_of(&.[2]), boxes.max_of(&.[3])}
-      Laid.new(raw[2] + dx - SHIFT + 15, raw[3] + dy - SHIFT + 15, draw, raw, {dx, dy})
+      # `MinMax.getDimension().delta(15, 15)`: the extent's span, then 15,
+      # in that order (an 18 pt composite's height differs in the sixth
+      # decimal of its inches otherwise; S11).
+      Laid.new((raw[2] - raw[0]) + 15, (raw[3] - raw[1]) + 15, draw, raw, {dx, dy})
     end
 
     # A run's entities at their drawn corners: a port by its frame (S9), a
@@ -392,6 +412,8 @@ module PlantUML::State
       pl.ents.each_with_index do |e, i|
         if e.kind.port?
           draw_port(items, e, pl.images[i], at[i], ups[e.alias], m)
+        elsif e.kind.transition_label?
+          draw_label_node(items, e, pl.images[i], at[i], m)
         elsif e.kind.note?
           draw_note(items, pl.images[i], at[i], pointers[e.alias]?, m)
         elsif e.kind.json?
@@ -423,11 +445,7 @@ module PlantUML::State
       hd.body.each do |l|
         baseline += below + l.ascent
         below = l.descent
-        if l.pieces.empty?
-          items << Render::DL::Text.new(" ", x + MARGIN, baseline, NAME_SIZE, nil, fill: INK)
-        else
-          Render::Creole.runs(l.pieces, x + MARGIN, baseline, below, m).each { |t| Render::Draw.text(items, t, fill: INK) }
-        end
+        draw_body_line(items, l, x + MARGIN, baseline, below, m, skin.ink || INK)
       end
     end
 
@@ -449,40 +467,42 @@ module PlantUML::State
         items << Render::DL::Ellipse.new(x + r, y + r, END_INNER, END_INNER, Render::DL::Paint.new(fill: DOT, stroke: dot))
       in .choice?, .fork_join?, .history?, .deep_history?, .sdl?
         draw_pseudo(items, e, img, x, y, m, paints)
-      in .note?, .entry_point?, .exit_point?, .input_pin?, .output_pin?, .expansion_input?, .expansion_output?, .json?
-        nil # drawn by `run`: a note with its pointer, a port by its frame, json with its data
+      in .note?, .entry_point?, .exit_point?, .input_pin?, .output_pin?, .expansion_input?, .expansion_output?, .json?, .transition_label?
+        nil # drawn by `run`: a note with its pointer, a port by its frame, json with its data, a label node as itself
       in .state?
         # Its colours (S10; w33): the background, the border on the box and
         # the name's line, and the name's ink; the description keeps the
-        # default ink. Without an inline colour, the `<style>` paint (S12a);
-        # `Styled` refuses a state with both, which is unmeasured.
+        # default ink. A `skinparam state` colour (S11) is in `st` under the
+        # inline ones. Without either, the `<style>` paint (S12a); `Styled`
+        # refuses a state with an inline colour, and `check_skin` a
+        # `<style>` beside a skinparam, both unmeasured.
         pt = paints.try(&.state) || Styled::Paint.new(FILL, BORDER, BORDER_WIDTH, INK)
         line = st ? border(st) : Render::DL::Stroke.new(pt.line, pt.width)
         items << Render::DL::Rect.new(x, y, img.w, img.h, Render::DL::Paint.new(fill: st ? back(st, FILL) : pt.fill, stroke: line), CORNER, CORNER)
-        name_h = m.ascent(NAME_SIZE) + m.descent(NAME_SIZE)
+        names = e.label.split("\\n")
+        line_h = text_h(m, name_size)
+        name_h = names.size * line_h
         if img.empty
           raise Render::Refused.new("a colour or a line style on a state under hide empty description", e.line_number) if st
           # Its name centred both ways, and no line (w02's State2).
-          text(items, e.label, x + (img.w - img.name_w) / 2, y + (img.h - name_h) / 2 + m.ascent(NAME_SIZE), NAME_SIZE, m, e.line_number, ink: pt.ink)
+          text(items, e.label, x + (img.w - img.name_w) / 2, y + (img.h - name_h) / 2 + m.ascent(name_size), name_size, m, e.line_number, bold: skin.bold, ink: pt.ink)
           return
         end
         # The line under the name, drawn whether or not a description
         # follows (`EntityImageState.drawU`, read at 149874a).
         y_line = y + MARGIN + name_h + MARGIN
         items << Render::DL::Line.new(x, y_line, x + img.w, y_line, Render::DL::Paint.new(stroke: line))
-        text(items, e.label, x + (img.w - img.name_w) / 2, y + MARGIN + m.ascent(NAME_SIZE), NAME_SIZE, m, e.line_number, ink: st ? ink(st) : pt.ink)
+        # A name broken by `\n` (S11; w06): its lines left-aligned in a
+        # block centred across the box.
+        names.each_with_index do |n, k|
+          text(items, n, x + (img.w - img.name_w) / 2, y + MARGIN + m.ascent(name_size) + k * line_h, name_size, m, e.line_number, ink: st ? ink(st) : pt.ink, bold: skin.bold)
+        end
         # The description, left at 5 in, from 5 under the line (w01).
         baseline, below = y_line + MARGIN, 0.0
         img.body.each do |l|
           baseline += below + l.ascent
           below = l.descent
-          if l.pieces.empty?
-            # A blank line is a no-break space, as 1.2026.8 writes it
-            # (state_monoline 02: `<text …>&#160;</text>`, no textLength).
-            items << Render::DL::Text.new(" ", x + MARGIN, baseline, NAME_SIZE, nil, fill: pt.ink)
-          else
-            Render::Creole.runs(l.pieces, x + MARGIN, baseline, below, m).each { |t| Render::Draw.text(items, t, fill: pt.ink) }
-          end
+          draw_body_line(items, l, x + MARGIN, baseline, below, m, skin.ink || pt.ink)
         end
       end
     end
@@ -494,9 +514,13 @@ module PlantUML::State
     # 2026-11-17: a 360-wide label on `A -> B` drew DIFF). Only the page's
     # run is checked: an inner run writes no separations at all (svg/id
     # state_02's capture), so a label there raises nothing.
-    private def self.separations(links : Array(Description::Link), labels : Array(Label?), edges : Array(Description::Dot::Edge)) : Nil
+    private def self.separations(links : Array(Description::Link), labels : Array(Label?), edges : Array(Description::Dot::Edge),
+                                 ranksep : Float64? = nil) : Nil
       links.each_with_index do |l, j|
         lb = labels[j] || next
+        # A `skinparam ranksep` replaces the vertical separation outright
+        # (`DotStringFactory.createDotString`), so no label raises it.
+        next if edges[j].minlen != 0 && ranksep
         if edges[j].minlen == 0 ? lb.width > Description::Draw::NODESEP_ROOM : lb.height > Description::Draw::RANKSEP_ROOM
           raise Render::Refused.new("a transition's label large enough to widen dot's separation", l.line_number)
         end
@@ -516,6 +540,7 @@ module PlantUML::State
         x, y = at[i]
         img = images[i]
         (boxes.concat(port_boxes(e, img, at[i], ups[e.alias], m)); next) if e.kind.port?
+        (boxes.concat(label_node_boxes(e, img, at[i], m)); next) if e.kind.transition_label?
         boxes << case e.kind
         when .state?        then {x - 1, y - 1, x + img.w - 1, y + img.h - 1}
         when .start?, .end? then {x, y, x + img.w - 1, y + img.h - 1}
@@ -536,7 +561,7 @@ module PlantUML::State
         # page 2 taller).
         boxes << {x, y, x + img.w, y + img.h} if img.composite && styles[e.alias]?.try(&.back)
         if e.kind.state? && !img.empty
-          ly = y + MARGIN + m.ascent(NAME_SIZE) + m.descent(NAME_SIZE) + MARGIN
+          ly = y + MARGIN + e.label.split("\\n").size * text_h(m, name_size) + MARGIN
           boxes << {x, ly, x + img.w, ly}
         end
       end
@@ -554,7 +579,7 @@ module PlantUML::State
         drawn = if links[j].hidden
                   ps
                 else
-                  head_pull = st.circle ? DECOR_PULL : HEAD_NOTCH
+                  head_pull = !st.head ? 0.0 : st.circle ? DECOR_PULL : HEAD_NOTCH
                   cross_pull = st.cross ? DECOR_PULL : 0.0
                   at_start[j] ? pulled(ps, head_pull, cross_pull) : pulled(ps, cross_pull, head_pull)
                 end
@@ -563,7 +588,7 @@ module PlantUML::State
         c, s = tangent(run)
         dest = run[-1]
         tip = st.circle ? {dest[0] - RING_R * c, dest[1] - RING_R * s} : dest
-        head_at(tip, c, s).each { |(x, y)| boxes << {x - 10, y, x + 10, y} }
+        head_at(tip, c, s).each { |(x, y)| boxes << {x - 10, y, x + 10, y} } if st.head
         boxes << {dest[0] - RING_R, dest[1] - RING_R, dest[0] + RING_R - 1, dest[1] + RING_R - 1} if st.circle
         boxes << {run[0][0] - CROSS_R, run[0][1] - CROSS_R, run[0][0] + CROSS_R - 1, run[0][1] + CROSS_R - 1} if st.cross
       end
@@ -590,18 +615,18 @@ module PlantUML::State
     # line.
     private def self.draw_composite(items : Array(Render::DL::Prim), e : Entity, img : Image, x : Float64, y : Float64,
                                     m : Render::TextMeasure, inner : Laid, st : Style? = nil) : Nil
-      name_h = m.ascent(NAME_SIZE) + m.descent(NAME_SIZE)
+      name_h = text_h(m, name_size)
       y_line = y + MARGIN + name_h + MARGIN
       container(items, x, y, img.w, img.h, y_line, 0.0, st)
-      text(items, e.label, x + (img.w - img.name_w) / 2, y + MARGIN + m.ascent(NAME_SIZE), NAME_SIZE, m, e.line_number)
+      text(items, e.label, x + (img.w - img.name_w) / 2, y + MARGIN + m.ascent(name_size), name_size, m, e.line_number, bold: skin.bold, ink: skin.ink || INK)
       inner.draw(items, x + MARGIN, y_line + MARGIN)
     end
 
     private def self.text(items : Array(Render::DL::Prim), s : String, x : Float64, base : Float64, size : Float64,
-                          m : Render::TextMeasure, at : Int32?, plain : Bool = false, ink : String = INK) : Nil
+                          m : Render::TextMeasure, at : Int32?, plain : Bool = false, ink : String = INK, bold : Bool = false) : Nil
       # `plain`: text 1.2026.8 draws as written, never creole (a history's `H*`).
       escape = plain ? ->(_t : String) { false } : BODY_ESCAPE
-      pieces = Render::Creole.pieces(s, size, "state diagram's text", at || 0, unicode: true, escape: escape)
+      pieces = Render::Creole.pieces(s, size, "state diagram's text", at || 0, bold: bold, unicode: true, escape: escape)
       Render::Creole.runs(pieces, x, base, m.descent(size), m).each { |t| Render::Draw.text(items, t, fill: ink) }
     end
 

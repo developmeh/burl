@@ -93,8 +93,12 @@ module PlantUML::State
                    @composites = Set(String).new, @uids = {} of String => Int32,
                    @notes = {} of String => Array(String), @link_notes = {} of Description::Link => Array(String),
                    @regions = {} of String => Array(String), @separators = {} of String => Char,
-                   @styles = {} of String => Style, @seed = nil.as(Int64?), @style = StyleSheet::Sheet.new)
+                   @styles = {} of String => Style, @seed = nil.as(Int64?), @style = StyleSheet::Sheet.new, @stereotypes = {} of String => String)
     end
+
+    # Each plain state's stereotype (S11), which is not drawn but may name
+    # a `skinparam state` colour.
+    getter stereotypes : Hash(String, String)
 
     # Each state's inline colours and border style (S10), and the block's
     # seed, which names its gradients.
@@ -200,6 +204,7 @@ module PlantUML::State
       @separators = {} of String => Char
       @conc = 0
       @styles = {} of String => Style
+      @stereotypes = {} of String => String
       @raw = raw
       @seed_lines = [] of String
       @style = StyleSheet::Sheet.new
@@ -207,6 +212,7 @@ module PlantUML::State
 
     def graph : Graph
       d = parse
+      expand_node_labels
       ids = uids
       ents = entities
       links = @links.dup
@@ -228,7 +234,7 @@ module PlantUML::State
         links << Description::Link.new(from, to, "", o.line_number, dashes, nil, true, false, false, [NOTE_TAG])
       end
       on_links = @link_notes.to_h { |i, body| {@links[i], body} }
-      g = Graph.new(d, ents, links, @fields, @hide_empty, @composites, ids, @notes, on_links, @regions, @separators, @styles, State.seed(@seed_lines, @raw), @style)
+      g = Graph.new(d, ents, links, @fields, @hide_empty, @composites, ids, @notes, on_links, @regions, @separators, @styles, State.seed(@seed_lines, @raw), @style, @stereotypes)
       g.mainframe = @mainframe
       g.frames = @frames
       g.json = @json
@@ -241,8 +247,8 @@ module PlantUML::State
       out = {} of String => Int32
       n = 0
       @declared.each { |e| out[e.alias] = (n += 1) }
-      @links.each do |l|
-        {l.from, l.to}.each { |a| out[a] = (n += 1) unless out.has_key?(a) }
+      @links.each_index do |i|
+        ends_in_order(i).each { |a| out[a] = (n += 1) unless out.has_key?(a) }
         n += 1
       end
       out
@@ -363,8 +369,12 @@ module PlantUML::State
     private def entities : Array(Entity)
       out = @declared.dup
       @links.each_with_index do |l, i|
-        {l.from, l.to}.each do |a|
+        ends_in_order(i).each do |a|
           next if out.any?(&.alias.==(a))
+          if text = @label_texts[a]?
+            out << Entity.new(a, text, Kind::TransitionLabel, l.line_number, @link_parents[i])
+            next
+          end
           kind = State.kind_of(a)
           # A history is in the composite it names, wherever the line is.
           parent = kind.history? || kind.deep_history? ? a.partition('@')[2].presence : @link_parents[i]
@@ -379,6 +389,7 @@ module PlantUML::State
     private def read_frame(lines : Array(String)) : Bool
       @seed_lines = lines
       complete = super
+      check_skinparams
       unless @declared.empty? && @links.empty?
         @elements.reject! { |e| e.is_a?(Unsupported) && e.construct == "empty diagram" && e.detail.try(&.starts_with?("a diagram with no participants")) }
       end
@@ -438,6 +449,8 @@ module PlantUML::State
         elsif (name = m[1]) && field(name, m[2], raw, number)
           @declared << Entity.new(name, name, Kind::State, number, @open.last?) unless @declared.any?(&.alias.==(name))
         end
+      when i = setting(text, raw, number, lines, index)
+        return i # S11: a skinparam or a `scale`
       when HIDE_EMPTY.matches?(text)
         @hide_empty = true
       when text =~ /\A(?:-{2,}|\|{2,})\z/
@@ -534,8 +547,13 @@ module PlantUML::State
         gap(number, raw, "a surrogate code point in a state's name")
         return nil
       end
-      if MARKUP.matches?(label)
+      # `\n` breaks a state's name into lines (S11; w06's long1).
+      if MARKUP.matches?(label.gsub("\\n", "\n"))
         gap(number, raw, "creole or an escape in a state's name")
+        return nil
+      end
+      if label.includes?("\\n") && label.split("\\n").any?(&.strip.empty?)
+        gap(number, raw, "an empty line in a state's name")
         return nil
       end
       # A state declared again keeps its place and takes the latest
@@ -544,8 +562,14 @@ module PlantUML::State
       # and `state A`, `state B`, `state "L" as A` draws L above B).
       kind = Kind::State
       if (s = m[7]?) && !composite
-        kind = PSEUDO[s.downcase]? || (s == "sdlreceive" ? Kind::Sdl : nil) ||
-               (gap(number, raw, "a stereotype <<#{s}>> on a state"); return nil)
+        kind = PSEUDO[s.downcase]? || (s == "sdlreceive" ? Kind::Sdl : nil) || Kind::State
+        # Any other stereotype is not drawn; a `skinparam state` colour may
+        # name it (S11; w27's `<<Warning>>`). `<<junction>>` is a circle
+        # on 1.2026.9 and later: unmeasured, refused (S6).
+        (gap(number, raw, "a stereotype <<#{s}>> on a state"); return nil) if kind.state? && s.downcase.in?("junction", "sdlreceive")
+      end
+      if !composite && kind.state?
+        (s = m[7]?) ? (@stereotypes[name] = s) : @stereotypes.delete(name)
       end
       if kind.port?
         # `upPosition` with no composite, and a region's frame: unmeasured.
@@ -573,36 +597,6 @@ module PlantUML::State
         @declared << Entity.new(name, label, kind, number, @open.last?)
       end
       name
-    end
-
-    # A description line for `name`, or false with its refusal recorded:
-    # `\n` breaks it, and any other escape or an empty text is refused by
-    # name. Other creole is the creole reader's to read or refuse, where the
-    # page is drawn.
-    private def field(name, text, raw, number) : Bool
-      text = text.rstrip
-      if text.empty?
-        gap(number, raw, "an empty description line")
-        return false
-      end
-      if SURROGATE.matches?(text)
-        gap(number, raw, "a surrogate code point in a state's description")
-        return false
-      end
-      if text.gsub("\\n", "").includes?('\\')
-        gap(number, raw, "an escape other than \\n in a state's description")
-        return false
-      end
-      # `**` opened on one line and closed on the next: 1.2026.8 draws it,
-      # its rule across the break is unread. Named, where the creole reader
-      # would call the second line's `**` a bullet (burl-support's break pass
-      # on 1b0df13e, 2026-11-17: `A : **bold\nstill**`).
-      if text.split("\\n").any? { |l| l.scan("**").size.odd? }
-        gap(number, raw, "bold (**) left open across a line break in a state's description")
-        return false
-      end
-      (@fields[name] ||= [] of {String, Int32}) << {text, number}
-      true
     end
 
     # A `state` line this subset does not draw, named by its kind: a
@@ -640,6 +634,7 @@ module PlantUML::State
           case s.downcase
           when "dashed", "dotted", "bold" then tags << "line:#{s.downcase}"
           when "hidden"                   then hidden = true
+          when "node"                     then tags << NODE_TAG
           when /\A#[0-9a-z]+\z/i          then tags << "colour:#{s}"
           else                                 return gap(number, raw, "a transition style [#{s}]")
           end

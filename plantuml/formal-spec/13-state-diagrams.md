@@ -661,3 +661,66 @@ head, a note's pointer or a note on a transition; `depth(n)`, `*`,
 transparent colour; and a sheet the jar's parser rejects (a property
 outside any block, a non-number for LineThickness and the other numeric
 properties).
+
+## S11: skinparams, scale, node labels and stereotypes
+
+Measured 2026-11-17 by lane-pumlstate for plan 1355's S11, against the
+1.2026.10 oracle with `GRAPHVIZ_DOT`, on master `42480299`, then rebased
+onto `2a340bc0` (after S12a and S13). The jar gate on w03, w06, w27, w28,
+w43-w45 and state_monoline 01, with a smetana twin of w27, read EQ 9 of 9
+between 1.2026.8 and 1.2026.10.
+
+**G15. Skinparams.** A `skinparam` line or block is read by the shared
+reader. A state page draws `tabSize`, `ranksep`,
+`stateDiagramEdgeLabelStyle`, `backgroundColor`, and in `state` (block or
+prefix) `BackgroundColor` (also per `<<stereotype>>`), `BorderColor`,
+`FontColor`, `FontSize`, `FontStyle` (bold or plain), `FontName` (Impact
+or Sansserif only), `StartColor`, `EndColor` and the `Attribute…` keys.
+Any other key is refused by name. A stereotype on a plain state is read
+and not drawn; `<<junction>>` and `<<SDLReceive>>` stay refused. A `\n`
+breaks a plain state's name; on any other kind it is refused. Refused by
+name, unmeasured: `-[node]->` with no label, two node-style labels alike
+on one pair of states, `ranksep` beside a composite in its own run, and a
+`state` skin beside a cluster, a pseudo-state, a port, a note or `hide
+empty description`. Beside S12a and S13, also unmeasured and refused:
+a `<style>` beside any skinparam or beside a label drawn as a node,
+`scale` or `backgroundColor` beside a mainframe, a `state` skin beside a
+frame or a mainframe, and (beside S13b) a label drawn as a node beside a
+json entity or a frame.
+
+**T40. Scale** (`OutputScale`, as a sequence page). The whole page is
+multiplied by the factor. A `width` or `height` scale divides by the page
+before its last pixel (w03: 350 over 605.33, the canvas 606).
+
+**T41. Tabs.** In a state's description a tab, written `\t` or as itself,
+sends what follows to the next stop, every 8 spaces of the line's font
+from the line's start, each run its own text. `tabSize` moves nothing (1,
+2, 4 and unset draw alike).
+
+**T42. Names broken by `\n`** (w06). The lines are left-aligned in a block
+centred on the box, one line height apart; the line under the name drops
+by the block's height.
+
+**T43. Node labels** (`CommandLinkStateCommon`; w43-w45). Under
+`stateDiagramEdgeLabelStyle node`, or `-[node]->` on one transition, a
+labelled transition's label becomes a node created after both ends, and
+the transition two: source to label with no decoration, then label to
+target with its own head. Both have length 2 (`minlen=1`) whatever the
+direction, are inverted together for an up or left transition (and
+`B <-- A`), and carry its colour and line style; a right transition's are
+plain down links, so a sideways one lays out vertically (s11-node-right,
+s11-node-left, s11-node-back). The node is the label's lines at 13,
+centred, 4 in each way, in a rect with no fill and no stroke, corners
+2.5. `ranksep` replaces the page run's separation outright
+(`DotStringFactory`), so a label no longer raises it.
+
+**T44. The `state` skin** (w27, w28). `BackgroundColor`, a stereotype's
+before it, fills plain states and composites in their own run; a
+composite's body is filled too. `BorderColor` strokes their outlines and
+name lines, not transitions. `FontColor`, `FontSize` and bold apply to
+names and descriptions alike. Each state's inline colours (S10) win over
+the skin. 1.2026.10 ignores `StartColor`, `EndColor` and every
+`Attribute…` key: the start and end stay `#222`, and descriptions take
+the state's font. `FontName` falls back to Noto Sans for both names
+accepted. `backgroundColor` colours the page, with a rect of it under
+everything, unstroked.

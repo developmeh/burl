@@ -40,11 +40,11 @@ module PlantUML::State
 
     def self.shape_of(k : Kind) : Description::Dot::Shape
       case k
-      in .state?                                   then Description::Dot::Shape::Rounded
-      in .start?, .end?, .history?, .deep_history? then Description::Dot::Shape::Circle
-      in .choice?                                  then Description::Dot::Shape::Diamond
-      in .json?                                    then Description::Dot::Shape::Table
-      in .fork_join?, .sdl?, .note?                then Description::Dot::Shape::Rect
+      in .state?                                        then Description::Dot::Shape::Rounded
+      in .start?, .end?, .history?, .deep_history?      then Description::Dot::Shape::Circle
+      in .choice?                                       then Description::Dot::Shape::Diamond
+      in .json?                                         then Description::Dot::Shape::Table
+      in .fork_join?, .sdl?, .note?, .transition_label? then Description::Dot::Shape::Rect
       in .entry_point?, .exit_point?, .input_pin?, .output_pin?, .expansion_input?, .expansion_output?
         Description::Dot::Shape::Rect
       end

@@ -1,0 +1,8 @@
+@startuml
+scale 2
+state C {
+  [*] --> X
+  X --> Y : go
+}
+[*] --> C
+@enduml

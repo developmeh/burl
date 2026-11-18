@@ -1,0 +1,10 @@
+@startuml
+skinparam state {
+  FontColor Blue
+  BorderColor Green
+}
+state C {
+  state D
+}
+[*] --> C
+@enduml

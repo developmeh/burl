@@ -1,0 +1,7 @@
+@startuml
+state C {
+  [*] --> A
+  A -[node]-> B : inner
+}
+[*] --> C
+@enduml

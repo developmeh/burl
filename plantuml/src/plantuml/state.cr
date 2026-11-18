@@ -12,6 +12,9 @@ require "./state/tree"
 require "./state/ports"
 require "./state/colours"
 require "./state/styled"
+require "./state/tabs"
+require "./state/skin"
+require "./state/node_labels"
 
 # PlantUML's state diagrams (plan 1355): laid out by the pinned Graphviz
 # `dot` as 1.2026.8's Svek lays them out, through the description subset's

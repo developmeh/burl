@@ -1,0 +1,12 @@
+@startuml
+skinparam state {
+  BackgroundColor<<Hot>> Red
+  BackgroundColor Yellow
+}
+state A <<Hot>>
+state B <<Hot>> #pink
+state C
+[*] --> A
+A --> B
+B --> C
+@enduml

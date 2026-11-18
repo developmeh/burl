@@ -1,0 +1,6 @@
+@startuml
+skinparam stateDiagramEdgeLabelStyle node
+[*] --> A
+B <-- A : back
+A -left-> C : side
+@enduml

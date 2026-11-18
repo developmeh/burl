@@ -1,0 +1,5 @@
+@startuml
+[*] --> A
+A -left[node]-> B : lbl
+A -[#red,node]-> C : two
+@enduml

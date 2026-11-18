@@ -1,0 +1,9 @@
+@startuml
+skinparam state {
+  FontStyle bold
+  FontSize 12
+}
+[*] --> A
+A --> B : t
+B : d
+@enduml
