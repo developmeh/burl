@@ -301,13 +301,6 @@ module PlantUML::Render
       x + @ox
     end
 
-    # Every tile, nested ones included, in element order.
-    def all_tiles : Array(Tile)
-      all = [] of Tile
-      @tiles.each { |t| t.each_tile { |u| all << u } }
-      all
-    end
-
     def cy(y : Float64) : Float64
       y + @oy
     end
