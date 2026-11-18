@@ -93,9 +93,13 @@ module Burl
     end
 
     # One change a preview predicts: `field` of note `note_id` goes from
-    # `before` to `after`. Fields are `title`, `body`, `parent` and
-    # `archived`.
-    record Change, note_id : Int64, field : String, before : String?, after : String?
+    # `before` to `after`. Fields are `title`, `body`, `parent`,
+    # `archived` and `attachment` (a filename leaving, arriving or
+    # renamed), and `line`: one line of a body change given whole beside
+    # it, `line` being its 0-based number, so a preview can show each
+    # line a rewrite touches (plan 430, S1-1) and not only both bodies.
+    record Change, note_id : Int64, field : String, before : String?, after : String?,
+      line : Int32? = nil
 
     # What running a verb would change. `unpredicted` names, in words,
     # what the run also changes that the preview cannot say in advance,

@@ -57,6 +57,7 @@ private def verbs_apply(before : Hash(Int64, VerbsRow), preview : Burl::Verbs::P
     when "parent"     then parent = change.after.not_nil!.to_i64?
     when "archived"   then archived = change.after == "true"
     when "attachment" then files = (files - [change.before].compact + [change.after].compact).sort
+    when "line"       then nil # one line of a body change given whole beside it
     else                   raise "unknown field #{change.field}"
     end
     after[change.note_id] = {title, body, parent, archived, files}
@@ -510,10 +511,10 @@ private def vb_attach_three(notes : Burl::Notes, note : Burl::Note) : Nil
 end
 
 describe "attachment.rename and attachment.move (plan 430, slice 1a)" do
-  it "renames each tier, the preview predicting it and naming the body line it leaves" do
-    # Predicted: each rename's preview is the one change on the note's
-    # attachment list, the run matches it, the body is untouched, and the
-    # line naming shot.png is in `kept` (S1-1 is open).
+  it "renames each tier, the preview predicting it and the body line it rewrites" do
+    # Predicted: each rename's preview changes the note's attachment list,
+    # and for shot.png, which the body names, the body and that one line
+    # too (S1-1, Paul: rewrite the references); the run matches it.
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       note = notes.create(nil, "Trip", format: "markdown", body: "A day out.\n\n![](shot.png)")
@@ -522,13 +523,88 @@ describe "attachment.rename and attachment.move (plan 430, slice 1a)" do
         predicted, observed, preview = verbs_preview_and_run(db, notes, "attachment.rename",
           %({"note":#{note.id},"file":#{old.to_json},"name":#{name.to_json}}))
         observed.should eq(predicted)
-        preview.changes.map { |c| {c.field, c.before, c.after} }.should eq([{"attachment", old, name}])
-        preview.kept.size.should eq(old == "shot.png" ? 1 : 0)
+        expected = [{"attachment", old, name}]
+        if old == "shot.png"
+          expected << {"body", "A day out.\n\n![](shot.png)", "A day out.\n\n![](beach.png)"}
+          expected << {"line", "![](shot.png)", "![](beach.png)"}
+        end
+        preview.changes.map { |c| {c.field, c.before, c.after} }.should eq(expected)
+        preview.kept.should be_empty
       end
       notes.attachments.list(note.id).map(&.filename).sort.should eq(["beach.png", "keynote.pdf", "wave.mov"])
-      notes.find(note.id).not_nil!.body.should contain("![](shot.png)")
+      notes.find(note.id).not_nil!.body.should eq("A day out.\n\n![](beach.png)")
       notes.attachments.open_bytes(notes.attachments.list(note.id).find! { |a| a.filename == "beach.png" })
         .should eq("png bytes".to_slice)
+    end
+  end
+
+  it "refuses a rename whose rewrite would leave a link unsafe, writing nothing (F4)" do
+    # Predicted: [c](beach.png) names nothing now and would name the
+    # renamed file, so preview and run both refuse by that link, and the
+    # notebook is as it was.
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Trip", format: "markdown", body: "![](shot.png)\n\n[c](beach.png)")
+      notes.attachments.add_sqlar(note.id, "shot.png", "png".to_slice)
+      verb = Burl::Verbs.find("attachment.rename").not_nil!
+      before = verbs_snapshot(notes)
+      json = %({"note":#{note.id},"file":"shot.png","name":"beach.png"})
+      expect_raises(Burl::Verbs::Refused, "cannot rewrite safely, so nothing was renamed: link 2") { verb.preview(notes, verbs_args(json)) }
+      expect_raises(Burl::Verbs::Refused, "cannot rewrite safely, so nothing was renamed: link 2") { verb.call(notes, verbs_args(json)) }
+      verbs_snapshot(notes).should eq(before)
+    end
+  end
+
+  it "names an SVG attachment of the note, whose hrefs the rewrite cannot see, in the preview" do
+    # Predicted: one unpredicted line naming diagram.svg; none for a note
+    # without an SVG.
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Trip", format: "markdown", body: "![](shot.png)")
+      notes.attachments.add_sqlar(note.id, "shot.png", "png".to_slice)
+      verb = Burl::Verbs.find("attachment.rename").not_nil!
+      json = %({"note":#{note.id},"file":"shot.png","name":"beach.png"})
+      verb.preview(notes, verbs_args(json)).unpredicted.should be_empty
+      notes.attachments.add_sqlar(note.id, "diagram.svg", "<svg/>".to_slice)
+      unpredicted = verb.preview(notes, verbs_args(json)).unpredicted
+      unpredicted.size.should eq(1)
+      unpredicted.first.should contain("\"diagram.svg\", an SVG, is not rewritten")
+    end
+  end
+
+  it "refuses renaming a large file the body links to, whose name would not drain (D1, option B)" do
+    # Predicted: talk.pdf is tier 2 and the body links to it, so preview
+    # and run refuse with the sentence and nothing changes; keynote.pdf,
+    # tier 2 and named by no link, still renames.
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Trip", format: "markdown", body: "Slides: [talk](talk.pdf)")
+      notes.attachments.add_chunked(note.id, "talk.pdf", "pdf bytes".to_slice)
+      notes.attachments.add_chunked(note.id, "keynote.pdf", "other bytes".to_slice)
+      verb = Burl::Verbs.find("attachment.rename").not_nil!
+      before = verbs_snapshot(notes)
+      json = %({"note":#{note.id},"file":"talk.pdf","name":"deck.pdf"})
+      message = "\"talk.pdf\" is a large file that note #{note.id}'s text links to"
+      expect_raises(Burl::Verbs::Refused, message) { verb.preview(notes, verbs_args(json)) }
+      expect_raises(Burl::Verbs::Refused, message) { verb.call(notes, verbs_args(json)) }
+      verbs_snapshot(notes).should eq(before)
+      verb.call(notes, verbs_args(%({"note":#{note.id},"file":"keynote.pdf","name":"slides.pdf"})))
+      notes.attachments.list(note.id).map(&.filename).sort.should eq(["slides.pdf", "talk.pdf"])
+    end
+  end
+
+  it "leaves the text of a note that is not markdown, which draws no attachment references" do
+    # Predicted: a plain note's `![](shot.png)` is only text, so the
+    # rename changes the attachment and nothing in the body.
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Log", format: "plain", body: "![](shot.png)")
+      notes.attachments.add_sqlar(note.id, "shot.png", "png".to_slice)
+      predicted, observed, preview = verbs_preview_and_run(db, notes, "attachment.rename",
+        %({"note":#{note.id},"file":"shot.png","name":"beach.png"}))
+      observed.should eq(predicted)
+      preview.changes.map(&.field).should eq(["attachment"])
+      notes.find(note.id).not_nil!.body.should eq("![](shot.png)")
     end
   end
 
