@@ -51,21 +51,50 @@ module Burl
         SPEC
       end
 
-      def call(notes : Notes, args : Args) : Int64
+      def run(notes : Notes, args : Args) : Done
         project, from, to = read(notes, args)
         # Nothing to move opens no write window: an empty one still
         # commits, and a daily recipe that finds nothing must leave the
         # file as it was. The plan is read again inside the window, so a
         # write landing between the two cannot be undone by this one.
-        return to if plan(notes, project, from, to).moved.empty?
+        nothing = {"from" => from, "to" => to, "from_rows" => nil, "to_rows" => nil}
+        return Verbs.done(notes, to, [] of Int64, nothing) if plan(notes, project, from, to).moved.empty?
+        done = nil.as(Done?)
         notes.atomically do
           plan = plan(notes, project, from, to)
-          unless plan.moved.empty?
+          if plan.moved.empty?
+            done = Verbs.done(notes, to, [] of Int64, nothing)
+          else
+            # Both notes' lines as they stood, ids and all, so the undo
+            # puts the moved lines back under the ids they had.
+            from_rows, to_rows = rows_of(notes, from), rows_of(notes, to)
             notes.set_body_lines(from, plan.from_rows)
             notes.set_body_lines(to, plan.to_rows)
+            done = Verbs.done(notes, to, [from, to], {"from" => from, "to" => to,
+                                                      "from_rows" => from_rows.map(&.to_a), "to_rows" => to_rows.map(&.to_a)})
           end
         end
-        to
+        done.not_nil!
+      end
+
+      # Both notes back as they were before the move, under the lines' own
+      # ids: the moved lines leave the target and return to the source.
+      # The returned lines get their writer anew in `line_attributions`
+      # (plan 430 backlog (d)); their text and ids are as they were.
+      def undo(notes : Notes, undo : JSON::Any) : Nil
+        Verbs.check!(notes, undo)
+        data = undo["data"]
+        return if data["from_rows"].raw.nil?
+        notes.atomically do
+          {"from", "to"}.each do |side|
+            rows = data["#{side}_rows"].as_a.map { |r| row = r.as_a; {row[0].as_s?, row[1].as_s} }
+            notes.set_body_lines(data[side].as_i64, rows)
+          end
+        end
+      end
+
+      private def rows_of(notes : Notes, id : Int64) : Array({String?, String})
+        notes.blocks.of(id).map { |b| {b.stable_id.as(String?), b.text} }
       end
 
       def preview(notes : Notes, args : Args) : Preview

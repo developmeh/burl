@@ -162,7 +162,11 @@ module Burl
     RETURNING_SHORTCUT = "RETURNING 'shortcut', note_id, filename, NULL, NULL, created_at, " \
                          "NULL, id, external_path, 'present'"
 
-    def initialize(@db : DB::Database)
+    # A connection rather than the database when the caller is inside a
+    # write window already (`Notes#atomically`, through `Notes#attachments`):
+    # every write here then joins that window, since `WriteTransaction.open`
+    # yields a connection straight through.
+    def initialize(@db : DB::Database | DB::Connection)
     end
 
     # Attaches the file at `path` to `note_id`, choosing between linking

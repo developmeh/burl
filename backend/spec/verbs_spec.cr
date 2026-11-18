@@ -317,8 +317,12 @@ private class VerbsNotebookVerb
     SPEC
   end
 
-  def call(notes : Burl::Notes, args : Burl::Verbs::Args) : Int64
-    args.note(notes, "folder")
+  def run(notes : Burl::Notes, args : Burl::Verbs::Args) : Burl::Verbs::Done
+    id = args.note(notes, "folder")
+    Burl::Verbs.done(notes, id, [] of Int64, nil)
+  end
+
+  def undo(notes : Burl::Notes, undo : JSON::Any) : Nil
   end
 
   def preview(notes : Burl::Notes, args : Burl::Verbs::Args) : Burl::Verbs::Preview

@@ -32,12 +32,16 @@ private class VbShout
     SPEC
   end
 
-  def call(notes : Burl::Notes, args : Burl::Verbs::Args) : Int64
+  def run(notes : Burl::Notes, args : Burl::Verbs::Args) : Burl::Verbs::Done
     id = args.note(notes, "id")
     title = notes.find(id).not_nil!.title
     raise Burl::Verbs::Refused.new("already shouting") if title.ends_with?('!')
     notes.rename(id, title + "!")
-    id
+    Burl::Verbs.done(notes, id, [id], {"id" => id})
+  end
+
+  def undo(notes : Burl::Notes, undo : JSON::Any) : Nil
+    raise Burl::Verbs::Refused.new("spec only")
   end
 
   def preview(notes : Burl::Notes, args : Burl::Verbs::Args) : Burl::Verbs::Preview
