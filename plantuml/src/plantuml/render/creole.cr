@@ -72,6 +72,17 @@ module PlantUML::Render
     # draw neither tag (burl-support-3, 2026-11-07, in notes and labels).
     EMPTY_UNDERLINE = /<u><\/u>/i
 
+    # `<i></i>` or `<b></b>` with nothing inside, read everywhere `<i>` and
+    # `<b>` are. 1.2026.10 reads it as the tag open to the line's end, its
+    # `</i>` and the rest drawn in the style (`createLegacy` and
+    # `createLegacyEol` each want at least one character, `〄>` and `〇+`,
+    # read at a00eddaf), where the reader here dropped the pair and drew
+    # the rest plain (plan 1354's backlog F2; burl-support's re-pass on
+    # S13, 8f5762ef). Refused by name, as `EMPTY_UNDERLINE` is: drawing it
+    # would also need the closing tag drawn as text, which every place's
+    # escape check refuses as unmeasured.
+    EMPTY_STYLE = /<([ib])><\/\1>/i
+
     # 11 G2, 5 and 6 (`CreoleStripeSimpleParser.java:69-70`): a line that
     # is a bullet before any run is read. `**open` with no close is one.
     BULLET        = /\A(\*+)([^*]+(?:[^*]|\*\*[^*]+\*\*)*)\z/
@@ -140,6 +151,9 @@ module PlantUML::Render
       raise Refused.new("a creole bullet in a #{place}", at) if BULLET.matches?(line) || BULLET_HEADER.matches?(line)
       link_line(line, place, at) if links
       raise Refused.new("an empty <u></u> in a #{place}", at) if underline && line.matches?(EMPTY_UNDERLINE)
+      if m = EMPTY_STYLE.match(line)
+        raise Refused.new("an empty <#{m[1].downcase}></#{m[1].downcase}> in a #{place}", at)
+      end
       # Whether each `~` is literal is read off the whole line, before the
       # runs are cut: `~**b**` escapes the bold, and the `~` would end a
       # run of its own, last, where it reads as literal.

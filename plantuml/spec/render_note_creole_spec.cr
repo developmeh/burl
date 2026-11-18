@@ -91,6 +91,16 @@ describe "creole in notes and labels" do
     {"A -> B : m\nnote over A : a <u></u>", "an empty <u></u> in a note", 3},
     {"A -> A : self\nhnote right : a <u></u> b", "an empty <u></u> in a note", 3},
     {"A -> B : m\nactivate B\nreturn a <u></u> b", "an empty <u></u> in a label", 4},
+    # `<i></i>` and `<b></b>` likewise open their style to the line's end
+    # on 1.2026.10, where the reader dropped the pair (plan 1354's backlog,
+    # F2; each was DIFF on master a03e71bd). `<i> </i>`, not empty, drew EQ
+    # (probe e14, 1.2026.10, 2026-11-17).
+    {"A -> B : <i></i>Label", "an empty <i></i> in a label", 2},
+    {"A -> B : <b></b>Label", "an empty <b></b> in a label", 2},
+    {"A -> B : ab <I></I>cd", "an empty <i></i> in a label", 2},
+    {"A -> B : <i></i><b></b>Label", "an empty <i></i> in a label", 2},
+    {"A -> B\nnote right : <i></i>Label", "an empty <i></i> in a note", 3},
+    {"participant \"<i></i>P\" as P\nA -> P", "an empty <i></i> in a participant name", 2},
   }.each do |(body, construct, line)|
     it "refuses #{body.gsub("\n", " / ")} as #{construct}" do
       e = expect_raises(PlantUML::Render::Refused) { NoteCreoleSpec.svg("@startuml\n#{body}\n@enduml\n") }
