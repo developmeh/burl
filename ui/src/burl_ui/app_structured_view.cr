@@ -1,4 +1,5 @@
 require "./link_rule"
+require "./link_band"
 require "./link_break"
 require "./row_extent"
 require "./app"
@@ -648,26 +649,7 @@ module Burl
           # `StyledSpan` to ask. One rule, asked twice, rather than two
           # rules that have to agree.
           next if ref.is_a?(AttachmentRefs::Ref)
-          # `target` is the note title for a `[[wikilink]]` and the URL
-          # for an external one (#156) -- one string field, because what
-          # the manifest is reporting is "where this link says it goes",
-          # and a scenario asserting either reads it the same way. No
-          # schema change on the harness side: `rules.cr`'s `body_links`
-          # already treats it as opaque text.
-          @drawn_body_links << DrawnLink.new(
-            target: link_manifest_target(ref), x: placed.x, y: placed.y,
-            # **Asked of the ref, not of the underline** (#97). Inferring
-            # it from `span.underline.broken?` looked natural and was
-            # wrong: only a RICHTEXT span carries an underline at all --
-            # markdown says dangling in `Palette.link_dangling`, a
-            # colour -- so this view would have reported every markdown
-            # link as live while drawing half of them grey. Caught by the
-            # assertion added to `bound-link-id-hidden-in-view` to
-            # document markdown's behaviour, which found a bug in mine
-            # instead. One predicate at both recorders, which is the same
-            # "one rule asked twice" the comment above is about.
-            dangling: dangling_ref?(ref),
-            w: span_width(span), h: ROW_HEIGHT)
+          record_drawn_link!(span, placed, ref)
         end
       end
 
@@ -690,13 +672,61 @@ module Burl
       # pane again for nil. Raylib's scissor does not nest, so the pane's
       # rectangle is restated rather than restored.
       private def scissor_body_band(clip : {Int32, Int32}?) : Nil
+        left, right = body_band(clip)
+        Raylib.begin_scissor_mode(left, 0, {right - left, 0}.max, content_h)
+      end
+
+      # The x band a line draws into: the body pane, narrowed to *clip*'s
+      # band when the line has one. What the scissor cuts to, and so what
+      # can be said to have been drawn.
+      private def body_band(clip : {Int32, Int32}?) : {Int32, Int32}
         left = @body_pane_x
         right = @body_pane_x + @body_pane_width
         if band = clip
           left = {left, band[0]}.max
           right = {right, band[1]}.min
         end
-        Raylib.begin_scissor_mode(left, 0, {right - left, 0}.max, content_h)
+        {left, right}
+      end
+
+      # Records *span*'s link in `@drawn_body_links`, as the part of it the
+      # scissor let through.
+      #
+      # **Only the part of a link that was drawn is recorded** (plan 285,
+      # BUG CLIPLINK). A code line is never re-wrapped, so in a narrow
+      # window a `[[link]]` late in one can start past the pane's edge:
+      # nothing of it reaches the framebuffer, and `#in_body_pane?` keeps a
+      # click from ever reaching it. Recording it anyway reported a link at
+      # x 597 in an 800 px window, which the harness's "starts inside the
+      # body region" rule refused. A link cut in part is recorded cut to
+      # the same band `#scissor_body_band` cuts to, so the box is the drawn
+      # ink: the scripted hover pin (`app_body.cr`) aims at its centre,
+      # which on the uncut box could sit past the pane, and a link
+      # scrolled in from the left is still listed (burl-support's break
+      # pass, C1 and C2).
+      private def record_drawn_link!(span : StyledSpan, placed : PlacedSpan, ref : LinkTarget) : Nil
+        left, right = body_band(placed.clip)
+        drawn = LinkBand.clamp(placed.x, span_width(span), left, right) || return
+        # `target` is the note title for a `[[wikilink]]` and the URL for
+        # an external one (#156) -- one string field, because what the
+        # manifest is reporting is "where this link says it goes", and a
+        # scenario asserting either reads it the same way. No schema
+        # change on the harness side: `rules.cr`'s `body_links` already
+        # treats it as opaque text.
+        @drawn_body_links << DrawnLink.new(
+          target: link_manifest_target(ref), x: drawn[0], y: placed.y,
+          # **Asked of the ref, not of the underline** (#97). Inferring it
+          # from `span.underline.broken?` looked natural and was wrong:
+          # only a RICHTEXT span carries an underline at all -- markdown
+          # says dangling in `Palette.link_dangling`, a colour -- so this
+          # view would have reported every markdown link as live while
+          # drawing half of them grey. Caught by the assertion added to
+          # `bound-link-id-hidden-in-view` to document markdown's
+          # behaviour, which found a bug in mine instead. One predicate at
+          # both recorders, which is the same "one rule asked twice" the
+          # comment in `#draw_structured` is about.
+          dangling: dangling_ref?(ref),
+          w: drawn[1], h: ROW_HEIGHT)
       end
 
       # A GFM table's rules. The header separator is the darker of the

@@ -1,0 +1,5 @@
+# 285 BUG CLIPLINK, the control that the guard keeps a drawn link live: at
+# 1280x800 the code block's [[Inbox]] is on screen, and a click on it
+# follows it, selecting Inbox.
+row 1 title Inbox
+selected 1

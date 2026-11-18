@@ -1,0 +1,8 @@
+# 285 BUG CLIPLINK. At 800x700 the code line runs off the body pane before
+# [[Inbox]] starts, so nothing of the link is drawn and nothing of it is
+# reported: the manifest lists the links the pixels show.
+mode Tree
+selected 0
+row 0 title Clip notes
+body_text Notes.\n\n```\nthe screenshots are in [[Inbox]]\n```
+body_links none

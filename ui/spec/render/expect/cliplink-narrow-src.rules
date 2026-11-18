@@ -1,0 +1,5 @@
+# 285 BUG CLIPLINK, the source view at 800x700: the editor's own link
+# recorder (app_body.cr), beside the reading view's.
+mode EditBody
+row 0 title Clip notes
+body_text Notes.\n\n```\nthe screenshots are in [[Inbox]]\n```
