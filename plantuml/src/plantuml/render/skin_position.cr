@@ -61,11 +61,7 @@ module PlantUML::Render
       d.elements.each do |el|
         next unless el.is_a?(Skinparam)
         next if Skin.ignored?(el.key)
-        k = el.normalized_key
-        stereotype = nil
-        if m = /\A(.*)<<(.*)>>\z/.match(k)
-          k, stereotype = m[1], m[2].strip
-        end
+        k, stereotype = Skin.split_key(el.normalized_key)
         next if honouring.includes?(k)
         next if stereotype.nil? && Shadowing::KEYS.includes?(k) && Shadowing.plain?(d)
         next unless CLASSES[k]?.in?("positional", "partial")
