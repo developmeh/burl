@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # One pane for the fleet: Claude usage, this box's resources, the check
-# queue, the live lanes, the AWS build box, and the desktop builder.
+# queue, the live lanes, the AWS build box, the desktop builder, and any
+# other builder builders.toml lists.
 #
 #   ./claude-buildbox-watch.sh           # redraw every 2 s
 #   ./claude-buildbox-watch.sh --once    # print once and exit
@@ -286,6 +287,114 @@ poll_desk() {
     esac
 }
 
+# --- every other builder, from builders.toml ----------------------------
+# The right column draws one section per remote builder in builders.toml
+# (plan 1352 S4d-2), in the file's order (Paul, REVIEW note 1452: "today's
+# pane stays as it is, build box then desktop"). The builder whose
+# `wake = "aws"` is the build box, and the one gated on a login
+# (`gate = "login"`) is the desktop; both keep their sections above.
+# Each other one is drawn in the desktop's form (Paul, 1452: "its own
+# section in the desktop's form"), read from its own kwike stats stream
+# the same way, so watching it never opens ssh to it: a box-stream with
+# its own directory, BOX_TRUST_NAME set to the builder's `host`, as the
+# build box's certificate is buildbox.pem and the desktop's deskbox.pem,
+# and the address `ssh -G <host>` gives, which reads ssh's config and
+# nothing on the network.
+#
+# The file is read by the awk below, not by burl-route's TOML decoder,
+# which is not installed where the pane runs. It reads `[[builder]]`
+# tables (inner spaces and a trailing comment allowed) and the string
+# keys in them: bare, "quoted" or 'quoted' keys, "basic" or 'literal'
+# values, which is every key this pane needs. A table it cannot read
+# (no kind, or a remote one with no name, as from a multi-line string or
+# an inline table) is a row of its own, role `unread`, and is drawn as
+# one line saying so: a builder the router uses must never vanish from
+# the pane in silence (burl-support's F1 on S4d-2). No file, or no remote
+# builder in it, draws today's two sections.
+#
+# Only the first `wake = "aws"` builder is the build box, and only the
+# first `gate = "login"` one the desktop: their sections draw the one
+# box's and the one desktop's state (BOX_*, DESK_*). burl-route's config
+# lets either repeat, and a second is drawn as `plain`, from its own
+# stream, never under another builder's state (F2).
+BUILDERS_TOML="${BURL_BUILDERS:-${XDG_CONFIG_HOME:-$HOME/.config}/burl/builders.toml}"
+# A missing host is printed as "-": tab is whitespace to `IFS=$'\t' read`,
+# so an empty middle field would collapse, and the role would be read as
+# the host.
+builders_remote() { # -> "name<TAB>host<TAB>role" per remote builder, in file order
+    local rows=""
+    [ -r "$BUILDERS_TOML" ] && rows="$(tr -d '\r' <"$BUILDERS_TOML" | awk -v q="'" '
+        BEGIN { kv = "^[[:space:]]*(\"[a-z_]+\"|" q "[a-z_]+" q "|[a-z_]+)[[:space:]]*=[[:space:]]*(\"([^\"\\\\]|\\\\.)*\"|" q "[^" q "]*" q ")" }
+        function flush(   role) {
+            if (inb && kind == "remote" && name != "") {
+                role = "plain"
+                if (wake == "aws" && !had_aws) { role = "aws"; had_aws = 1 }
+                else if (gate == "login" && !had_login) { role = "login"; had_login = 1 }
+                print name "\t" (host == "" ? "-" : host) "\t" role
+            } else if (inb && kind != "local") print "builder " tables "\t-\tunread"
+            name = host = kind = gate = wake = "" }
+        /^[[:space:]]*\[\[[[:space:]]*builder[[:space:]]*\]\][[:space:]]*(#.*)?$/ { flush(); inb = 1; tables++; next }
+        /^[[:space:]]*\[/ { flush(); inb = 0; next }
+        inb && match($0, kv) {
+            line = substr($0, RSTART, RLENGTH); key = line; sub(/[[:space:]]*=.*/, "", key)
+            gsub(/[[:space:]"]/, "", key); gsub(q, "", key)
+            val = line; sub(/^[^=]*=[[:space:]]*/, "", val)
+            # A basic string unescapes \" and \\; a tab in any value becomes a
+            # space, since the rows printed below are tab-separated.
+            if (substr(val, 1, 1) == "\"") { val = substr(val, 2, length(val) - 2); gsub(/\\"/, "\"", val); gsub(/\\\\/, "\\", val) }
+            else val = substr(val, 2, length(val) - 2)
+            gsub(/\t/, " ", val)
+            if (key == "name") name = val; else if (key == "host") host = val; else if (key == "kind") kind = val
+            else if (key == "gate") gate = val; else if (key == "wake") wake = val
+        }
+        END { flush() }')"
+    if [ -z "$rows" ]; then printf 'aws\tbuildbox\taws\ndesktop\tdeskbox\tlogin\n'; else printf '%s\n' "$rows"; fi
+}
+declare -A XB_LINE=() XB_STAT=() XB_JOBS=() XB_UP=() XB_PID=()
+xb_dir() { printf '%s' "${XDG_CACHE_HOME:-$HOME/.cache}/claude-buildbox-watch/builder-$1"; }
+xb_trust() { printf '%s' "${BOX_KWIKE_TLS:-$HOME/.kwike/tls}/trusted/$1.pem"; }
+xb_ctl() { # start a reader for each plain builder that has none
+    local name host role dir
+    while IFS=$'\t' read -r name host role; do
+        [ "$role" = plain ] && [ "$host" != - ] || continue
+        desk_ready_for "$host" || continue
+        [ -n "${XB_PID[$name]:-}" ] && [ -e "/proc/${XB_PID[$name]}" ] && continue
+        dir="$(xb_dir "$name")"; mkdir -p "$dir"
+        [ -s "$dir.addr" ] || ssh -G "$host" 2>/dev/null | awk '$1 == "hostname" { print $2 }' >"$dir.addr"
+        BOX_STREAM_DIR="$dir" BOX_ADDR_FILE="$dir.addr" BOX_TRUST_NAME="$host" \
+            "$(desk_bin)" >/dev/null 2>&1 &
+        XB_PID[$name]=$!
+    done < <(builders_remote)
+}
+desk_ready_for() { # a reader can run for the builder whose certificate is <host>.pem
+    local b; b="$(desk_bin)"
+    [ -x "$b" ] && grep -q BOX_TRUST_NAME "$b" 2>/dev/null && [ -s "$(xb_trust "$1")" ]
+}
+poll_xb() { # every plain builder: XB_LINE, XB_STAT, XB_JOBS, XB_UP by name
+    local name host role raw age
+    while IFS=$'\t' read -r name host role; do
+        [ "$role" = plain ] || continue
+        XB_STAT[$name]=""; XB_JOBS[$name]=""; XB_UP[$name]=""
+        if [ "$host" = - ]; then
+            XB_LINE[$name]="$(dim "not set up yet (no host in builders.toml)")"
+        elif [ ! -s "$(xb_trust "$host")" ]; then
+            XB_LINE[$name]="$(dim "not set up yet (no $host.pem trusted)")"
+        elif ! raw="$(BOX_STREAM_DIR="$(xb_dir "$name")" "$(desk_bin)" show 2>/dev/null)"; then
+            XB_LINE[$name]="$(dim "no stat: down or off")"
+        else
+            age="$(printf '%s\n' "$raw" | sed -n 's/^age //p')"
+            if [ -z "$age" ] || [ "$age" -gt 90 ]; then
+                XB_LINE[$name]="$(dim "down or off (last stat $(age "${age:-0}") ago)")"
+            else
+                XB_UP[$name]=1
+                XB_LINE[$name]="$(grn up) $(dim 'taking work')"
+                XB_STAT[$name]="$(printf '%s\n' "$raw" | grep -E '^(load|mem|disk) ')"
+                XB_JOBS[$name]="$(printf '%s\n' "$raw" | sed -n 's/^job //p')"
+            fi
+        fi
+    done < <(builders_remote)
+}
+
 # Turn `ps` lines of nixbld builders into one job name per builder: the
 # first store path its commands name, other than stdenv's own scripts,
 # read as `<name>` from /nix/store/<hash>-<name>. A build user with only
@@ -401,20 +510,47 @@ left_col() {
     job_lines "$(local_jobs)"
 }
 
+stat_lines() { # load/mem/disk lines, their names dimmed
+    [ -n "$1" ] && printf '%s\n' "$1" | sed -E "s/^(load|mem|disk) /$(printf '\033[90m')\1$(printf '\033[0m') /"
+}
+
+# One section per remote builder, in builders.toml's order, a blank line
+# between sections (see builders_remote). With today's file, or none, the
+# bytes are the two sections this pane always drew: the spec compares them
+# against goldens captured from the script before S4d-2.
 right_col() {
-    printf '%s %s\n' "$(bold 'build box')" "$(dim "$(date -d "@$BOX_AT" +%H:%M:%S)")"
-    printf '%s\n' "${BOX_LINE:-$(dim 'not read yet')}"
-    [ -n "$BOX_STAT" ] && printf '%s\n' "$BOX_STAT" | sed -E "s/^(load|mem|disk) /$(printf '\033[90m')\1$(printf '\033[0m') /"
-    printf '%s\n' "$(dim jobs)"
-    job_lines "$BOX_JOBS"
-    echo
-    printf '%s\n' "$(bold 'desktop')"
-    printf '%s\n' "${DESK_LINE:-$(dim 'not read yet')}"
-    [ -n "$DESK_STAT" ] && printf '%s\n' "$DESK_STAT" | sed -E "s/^(load|mem|disk) /$(printf '\033[90m')\1$(printf '\033[0m') /"
-    if [ "$DESK_STATE" = free ] || [ "$DESK_STATE" = busy ] || [ "$DESK_STATE" = unknown ]; then
-        printf '%s\n' "$(dim jobs)"
-        job_lines "$DESK_JOBS"
-    fi
+    local name host role first=1
+    while IFS=$'\t' read -r name host role; do
+        [ -n "$first" ] || echo
+        first=""
+        case $role in
+            aws)
+                printf '%s %s\n' "$(bold 'build box')" "$(dim "$(date -d "@$BOX_AT" +%H:%M:%S)")"
+                printf '%s\n' "${BOX_LINE:-$(dim 'not read yet')}"
+                stat_lines "$BOX_STAT"
+                printf '%s\n' "$(dim jobs)"
+                job_lines "$BOX_JOBS" ;;
+            login)
+                printf '%s\n' "$(bold "$name")"
+                printf '%s\n' "${DESK_LINE:-$(dim 'not read yet')}"
+                stat_lines "$DESK_STAT"
+                if [ "$DESK_STATE" = free ] || [ "$DESK_STATE" = busy ] || [ "$DESK_STATE" = unknown ]; then
+                    printf '%s\n' "$(dim jobs)"
+                    job_lines "$DESK_JOBS"
+                fi ;;
+            unread)
+                printf '%s\n' "$(bold "$name")"
+                printf '%s\n' "$(yel 'not read') $(dim 'write its name, kind and host as plain strings in builders.toml')" ;;
+            *)
+                printf '%s\n' "$(bold "$name")"
+                printf '%s\n' "${XB_LINE[$name]:-$(dim 'not read yet')}"
+                stat_lines "${XB_STAT[$name]:-}"
+                if [ -n "${XB_UP[$name]:-}" ]; then
+                    printf '%s\n' "$(dim jobs)"
+                    job_lines "${XB_JOBS[$name]:-}"
+                fi ;;
+        esac
+    done < <(builders_remote)
     printf '%s %s\n' "$(dim 'next check')" "${DESK_NEXT:-build box}"
 }
 
@@ -461,11 +597,12 @@ if [ "$pane_w" -ge 90 ]; then COL_W=$(( pane_w / 2 - 1 )); else COL_W=$pane_w; f
 
 poll_usage; poll_box
 # --once shows what the stream already holds; it starts no reader.
-if [ "$MODE" = once ]; then resolve_stream; poll_box_stat; poll_desk; frame; exit 0; fi
+if [ "$MODE" = once ]; then resolve_stream; poll_box_stat; poll_desk; poll_xb; frame; exit 0; fi
 stream_ctl; poll_box_stat
 desk_ctl; poll_desk
+xb_ctl; poll_xb
 
-trap '[ -z "$STREAM_PID" ] || kill "$STREAM_PID" 2>/dev/null; [ -z "$DESK_PID" ] || kill "$DESK_PID" 2>/dev/null; printf "\033[?25h\n"; exit 0' INT TERM
+trap '[ -z "$STREAM_PID" ] || kill "$STREAM_PID" 2>/dev/null; [ -z "$DESK_PID" ] || kill "$DESK_PID" 2>/dev/null; for p in "${XB_PID[@]}"; do kill "$p" 2>/dev/null; done; printf "\033[?25h\n"; exit 0' INT TERM
 printf '\033[?25l'
 while true; do
     now=$(date +%s)
@@ -474,7 +611,7 @@ while true; do
     cur_w="$(tput cols 2>/dev/null || echo 80)"
     if [ $(( now - USAGE_AT )) -ge 300 ] || [ "$cur_w" != "${LAST_W:-}" ]; then LAST_W=$cur_w; poll_usage; fi
     [ $(( now - BOX_AT )) -ge 60 ] && { poll_box; stream_ctl; }
-    [ $(( now - BOX_DISK_AT )) -ge 30 ] && { poll_box_stat; desk_ctl; poll_desk; }
+    [ $(( now - BOX_DISK_AT )) -ge 30 ] && { poll_box_stat; desk_ctl; poll_desk; xb_ctl; poll_xb; }
     out="$(frame)"
     printf '\033[H\033[2J%s\n' "$out"
     sleep 2
