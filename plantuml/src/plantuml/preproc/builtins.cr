@@ -82,12 +82,19 @@ module PlantUML::Preproc
     def self.each(& : Fn ->) : Nil
       REGISTERED.each do |(name, nb)|
         if impl = IMPLEMENTED[name]?
-          accepts, body = impl
-          yield Builtin.new(name, nb, accepts) { |c, m, a| body.call(c, m, a) }
+          yield implemented(name, nb, impl[0], impl[1])
         else
           yield Builtin.new(name, nb, (0..9).to_a) { |_, _, _| raise Error.new("the preprocessor builtin #{name}") }
         end
       end
+    end
+
+    # An implemented builtin. The closure captures a parameter, which is
+    # never nil: capturing a local assigned in one branch of `each`'s
+    # `if` read as `Body | Nil` once `Functions::BASE` built the table
+    # (the full spec binary failed to compile, plan 1354 O1).
+    private def self.implemented(name : String, nb : Int32, accepts : Array(Int32), body : Body) : Fn
+      Builtin.new(name, nb, accepts) { |c, m, a| body.call(c, m, a) }
     end
 
     # Java's `String.indexOf`, in UTF-16 units.

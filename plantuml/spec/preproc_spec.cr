@@ -9,6 +9,12 @@ require "../src/plantuml/preproc"
 # (`15-c4` and `c4-*`) were re-recorded from 1.2026.10, plan 1354 M10
 # (2026-11-17), when `stdlib/c4` became 1.2026.10's: each is 2 blank
 # lines longer, and `c4-h-props`'s property table leaves the `Rel`.
+# The 20 `ovl-*` were re-recorded from 1.2026.10, plan 1354 O1
+# (2026-11-18): `$zz` and `$longname_here` pick the other overload there
+# (two layers of functions, upstream bd49ca55), and the other 16 are
+# byte-equal on both jars. `ovl-resize-12` and `-13` are 1.2026.10's too:
+# the diagram's own table grows from 16 buckets to 32 at its 13th
+# function, and `$zz`'s pick flips with it.
 module PreprocSpec
   DIR = Path[__DIR__, "fixtures", "preproc"]
 
@@ -25,15 +31,15 @@ module PreprocSpec
   end
 end
 
-describe "the preprocessor, against 1.2026.8's --preproc" do
+describe "the preprocessor, against the --preproc each fixture was recorded from" do
   fixtures = (Dir.glob((PreprocSpec::DIR / "*.puml").to_s) + Dir.glob((PreprocSpec::DIR / "inc" / "*.puml").to_s)).sort
 
   it "has the fixtures it was measured on" do
-    fixtures.size.should eq(57)
+    fixtures.size.should eq(59)
   end
 
   fixtures.each do |f|
-    it "expands #{Path[f].relative_to(PreprocSpec::DIR)} as 1.2026.8 does" do
+    it "expands #{Path[f].relative_to(PreprocSpec::DIR)} as its jar does" do
       want = File.read(f.rchop(".puml") + ".pre")
       PreprocSpec.expand(Path[f]).should eq(want)
     end
