@@ -41,6 +41,15 @@ class Burl::UI::App
     (structured_body_lines || [] of StyledLine).index { |line| line.spans.any?(&.action.==(action)) }
   end
 
+  # Each span on drawn line *line* that has text, with its x and width.
+  def tva_spans_at(line : Int32) : Array({String, Int32, Int32, String?})
+    lines = structured_body_lines || [] of StyledLine
+    lines[line].spans.compact_map do |s|
+      next if s.text.empty?
+      {s.text, s.x || 0, span_width(s), s.action}
+    end
+  end
+
   # The per-frame settle a real frame runs before its keys.
   def tva_frame! : Nil
     settle_table_new_row!
@@ -118,6 +127,23 @@ describe "a table's sort and filter in the reading view" do
       app.tva_drawn.any?(&.starts_with?("4 rows")).should be_true
       app.tva_drawn_actions.should contain(Burl::UI::App.table_add_row_action(0))
       app.tva_drawn_actions.should contain(Burl::UI::App.table_sort_action(3, Burl::UI::TableView::Direction::Rising))
+    end
+  end
+
+  # The cells under each name are long, so a short right- or
+  # centre-aligned name has room to move. Aligned across the whole cell
+  # rather than the part left of ^ and v, it lands under them.
+  it "keeps a right- or centre-aligned column's name left of its ^ and v" do
+    body = "| Task | Hours | Mid |\n| --- | ---: | :---: |\n| parser | 3.5 hours estimated | centred and long |\n"
+    with_tva_app(body) do |app, _notes, _id|
+      rising = ->(k : Int32) { Burl::UI::App.table_sort_action(k, Burl::UI::TableView::Direction::Rising) }
+      line = app.tva_line_of(rising.call(1)).not_nil!
+      spans = app.tva_spans_at(line)
+      {1 => "Hours", 2 => "Mid"}.each do |k, name|
+        _, name_x, name_w, _ = spans.find { |s| s[0] == name }.not_nil!
+        _, up_x, _, _ = spans.find { |s| s[3] == rising.call(k) }.not_nil!
+        (name_x + name_w).should be <= up_x
+      end
     end
   end
 
