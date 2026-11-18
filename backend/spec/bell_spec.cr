@@ -152,6 +152,21 @@ describe "Burl::Bell.summary, changes tracking off (REVIEW 1135 item 9b)" do
     end
   end
 
+  # BELLCARET: a row click finds the question by this id, so it must be the
+  # NEWEST question's heading line -- the one the row names -- and not the
+  # older one, nor a line beside it.
+  it "carries the stable id of the heading line of the question the row names" do
+    bell_fixture do |db, notes, seen|
+      two = notes.create(nil, "Two open", body: "intro")
+      bell_ask(notes, two.id, "Older one?")
+      bell_ask(notes, two.id, "Newer one?")
+      row = bell_summary(db, notes, seen).asking.first
+      row.question.should eq "Newer one?"
+      heading = notes.blocks.of(two.id).find! { |b| b.text == "## Newer one? {single}" }
+      row.line_id.should eq heading.stable_id
+    end
+  end
+
   it "is idle with no open question" do
     bell_fixture do |db, notes, seen|
       notes.create(nil, "Doc", body: "alpha")

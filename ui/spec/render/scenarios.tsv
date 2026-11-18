@@ -7953,3 +7953,23 @@ nav-remark-fence-row-open	expand-all,edit-body,select-all,clipboard:```crystal\n
 # refused, and the window stays up with the footer saying so. A second quit
 # would go through.
 quit-refused-once	down,edit-body,type:unsaved words,recovered-dir-blocked,frame:3,quit	8	1280x800
+
+# BUG BELLCARET (plan 285, note 1494; Paul, 2026-11-18: "when i click a
+# question from the bell the caret should move to that quetion in thate
+# note"). bellcaret-below-fold's world puts Getting started's question
+# below 60 filler lines; tracking is off, so the bell opens on Questions,
+# rows A nested note then Getting started, and the second row is clicked.
+# The question opens in the reading view, scrolled to its heading, with the
+# reading caret on it, as a search or Updates result does (plan 369 Q6;
+# ruling (B), burl-coordinator 2026-11-18). bellcaret-held is the same click
+# in a file another process holds: read-only, and the same landing. bellcaret-line-gone
+# follows a burl:// link whose line is not in the note: it opens at the
+# top and the footer says so, which the bell does too (bellcaret_app_spec).
+# The two transclusion-follow-archived-*-caret scenarios are ruling (A)'s
+# condition: an embed header and a burl:// line link into an archived
+# note each land with the reading caret on the line.
+bellcaret-below-fold	expand-all,click:1110:790,click:700:702	4	1280x800
+bellcaret-held	expand-all,click:1110:790,click:700:702	4	1280x800
+bellcaret-line-gone	expand-all,follow-link:burl://note/0de00000000000000000000000000002#0000000000000000000000000000dead	4	1280x800
+transclusion-follow-archived-caret	expand-all,down,embed-follow:0	4	1280x800
+transclusion-follow-archived-burl-link-caret	expand-all,down,follow-link:burl://note/00000000000000000000000000000538#000000000000000000000000000188a1	4	1280x800

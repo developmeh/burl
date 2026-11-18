@@ -2,3 +2,7 @@
 # (frame T4: the header still follows), staying in nav mode.
 mode Tree
 selected 3
+# BELLCARET (burl-coordinator, 2026-11-18: "An embed header is a link to a
+# line"): the follow says the line is gone, as a burl:// link to a gone
+# line does, once the pointer has left the card that said `line missing`.
+footer_file That line is no longer in this note.

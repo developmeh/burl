@@ -1,0 +1,8 @@
+# BELLCARET: a burl:// link to Getting started whose line id is not in the
+# note. It opens the note at the top with no caret on any line, and the
+# footer says why, in the words the bell uses for the same case.
+mode Tree
+row 1 title Getting started
+body_scroll 0
+read_caret none
+footer_file That line is no longer in this note.

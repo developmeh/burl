@@ -1,0 +1,9 @@
+# BELLCARET, ruling (A) condition 1: a burl:// line link into the ARCHIVED
+# 'Retired handoff'. Read-only as before, and the reading caret stands on
+# the linked line. transclusion-follow-archived-burl-link still proves
+# nothing typed afterwards reaches the note.
+mode Tree
+footer_chip read-only
+body_text an archived line with [[Welcome]]
+read_caret before an archived line with
+read_focus yes

@@ -28,9 +28,12 @@ module Burl
 
     # A note holding open questions, a row of the Questions tab (U12c): its newest
     # open question, and when that was asked -- the heading line's UUIDv7
-    # milliseconds, nil for an id that is not one.
+    # milliseconds, nil for an id that is not one. `line_id` is that heading
+    # line's stable id, which a click on the row resolves against the note
+    # as it is then, so a line moved since this was counted is still found
+    # (BELLCARET); nil when the note has no block for that line.
     record Asking, note_id : Int64, title : String, open : Int32,
-      question : String, asked_ms : Int64?
+      question : String, asked_ms : Int64?, line_id : String?
 
     # `holding` is how many notes hold an open question: the Questions
     # tab's count line (BELLTABS), where `asking` stops at `ROWS`.
@@ -203,7 +206,7 @@ module Burl
         dated = asked.map { |q| {q, ids[q.line]?.try { |id| asked_ms(id) }} }
         newest = dated.max_by? { |(_, ms)| ms || Int64::MIN } || next
         Asking.new(note_id: note_id, title: note.title, open: lines.size,
-          question: newest[0].title, asked_ms: newest[1])
+          question: newest[0].title, asked_ms: newest[1], line_id: ids[newest[0].line]?)
       end
       rows.each_with_index.to_a
         .sort_by { |(row, i)| {-(row.asked_ms || Int64::MIN // 2), i} }
