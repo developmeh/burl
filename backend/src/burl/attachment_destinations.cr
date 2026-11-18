@@ -50,29 +50,29 @@ module Burl
     # rewrite, in words.
     record Rewrite, body : String, edits : Array(Line), missed : Array(String)
 
-    # Every destination in markdown `body` that resolves to `target` among
-    # `before` (the note's attachments now), pointed at `name` instead.
+    # One place a body names the file: its destination as the parser read
+    # it (`url`), whether it is a picture, the picture's alt text, and its
+    # byte ranges. `dest` is the destination as written. `node` runs from
+    # an inline link's `[` or `!` to past its `)`, and is nil for a
+    # reference definition, which is only its destination. `in_link` is a
+    # picture inside a link's label.
+    record Found, url : String, image : Bool, alt : String, dest : {Int32, Int32}, node : {Int32, Int32}?,
+      in_link : Bool = false
+
+    # Every place in markdown `body` naming `target` among `before`, the
+    # note's attachments now, that the scan could locate. A link that
+    # names it and is not here, because the parser's position for it could
+    # not be trusted, is caught by each caller's reparse (`.check`).
     #
-    # Only the destination's characters change. A destination written as
-    # a path keeps its folder and gets the new basename, `img/shot.png`
-    # becoming `img/beach.png`, which resolves by basename as it did. An
-    # inline link or image is found by the parser's own position for it,
-    # so a `![](shot.png)` inside a code span, which is not a link, is
+    # An inline link or image is found by the parser's own position for
+    # it, so a `![](shot.png)` inside a code span, which is not a link, is
     # left alone. A reference link's destination is on its `[label]:`
     # definition line, which the parser gives no position for, so those
-    # are found by line, outside code blocks.
-    #
-    # The result is checked by parsing it again, link by link (`.check`),
-    # and anything that does not hold is named in `missed`. A caller
-    # writes nothing while `missed` has anything in it: the rename is
-    # refused rather than guessed at (burl-support's F4).
-    def self.rewrite(body : String, before : Array(Attachment), target : Attachment, name : String) : Rewrite
-      renamed = Attachment.new(target.kind, target.note_id, name, target.mime, target.size, target.created_at,
-        target.file_id, target.shortcut_id, target.external_path, target.presence)
-      after = before.map { |a| a == target ? renamed : a }
+    # are found by line, outside code blocks and paragraph text.
+    def self.find(body : String, before : Array(Attachment), target : Attachment) : Array(Found)
       lines = body.split('\n')
       starts = line_starts(lines)
-      edits = [] of {Int32, Int32, String}
+      found = [] of Found
       reference_urls = Set(String).new
       # Lines a definition cannot be on: code and html, and a paragraph's
       # text, which a definition cannot interrupt (burl-support's F5).
@@ -104,7 +104,9 @@ module Burl
           # start line is not to be trusted either: a label over two lines
           # starts on the second, so that link lands in `missed`.)
           if span = inline_destination(body, from, body.bytesize - 1)
-            edits << {span[0], span[1], written(body.byte_slice(span[0], span[1] - span[0]), url, name)}
+            alt = type.image? ? CmarkDoc.text_of(p) : ""
+            found << Found.new(url, type.image?, alt, {span[0], span[1]}, span[2].try { |close| {from, close} },
+              type.image? && inside_link?(p))
           else
             reference_urls << url
           end
@@ -119,21 +121,60 @@ module Burl
           raw = m["dest"]
           next unless reference_urls.includes?(unescape(raw))
           from = starts[i] + m.byte_begin(1)
-          edits << {from, from + raw.bytesize, written(raw, unescape(raw), name)}
+          found << Found.new(unescape(raw), false, "", {from, from + raw.bytesize}, nil)
         end
       end
+      found
+    end
+
+    # Every destination in markdown `body` that resolves to `target` among
+    # `before`, pointed at `name` instead (`.find`).
+    #
+    # Only the destination's characters change. A destination written as
+    # a path keeps its folder and gets the new basename, `img/shot.png`
+    # becoming `img/beach.png`, which resolves by basename as it did.
+    #
+    # The result is checked by parsing it again, link by link (`.check`),
+    # and anything that does not hold is named in `missed`. A caller
+    # writes nothing while `missed` has anything in it: the rename is
+    # refused rather than guessed at (burl-support's F4).
+    def self.rewrite(body : String, before : Array(Attachment), target : Attachment, name : String) : Rewrite
+      renamed = Attachment.new(target.kind, target.note_id, name, target.mime, target.size, target.created_at,
+        target.file_id, target.shortcut_id, target.external_path, target.presence)
+      after = before.map { |a| a == target ? renamed : a }
+      edits = find(body, before, target).map do |f|
+        raw = body.byte_slice(f.dest[0], f.dest[1] - f.dest[0])
+        {f.dest[0], f.dest[1], written(raw, f.url, name)}
+      end
       result = apply(body, edits)
+      Rewrite.new(result, changed_lines(body, result), check(body, result, before, after, target, renamed))
+    end
+
+    # Each line of `result` that differs from `body`'s, by number. An edit
+    # never adds or removes a newline, so the lines pair by index.
+    def self.changed_lines(body : String, result : String) : Array(Line)
+      lines = body.split('\n')
       changed = [] of Line
       result.split('\n').each_with_index do |line, i|
         changed << Line.new(i, lines[i], line) unless line == lines[i]
       end
-      Rewrite.new(result, changed, check(body, result, before, after, target, renamed))
+      changed
     end
 
     # A `[label]: destination` definition, after any block quote or list
     # markers. The parser has already said a reference link resolves to
     # the file; this only finds where its destination is written.
     DEFINITION = /\A(?:\s*>)*(?:\s*(?:[-*+]|\d+[.)])\s)?\s{0,3}\[(?:[^\]\\]|\\.)+\]:[ \t]*(?<dest><[^<>\n]*>|\S+)/
+
+    # Whether `p` sits inside a link node, at any depth.
+    private def self.inside_link?(p : Cmark::LibCmark::CmarkNode*) : Bool
+      up = Cmark::LibCmark.cmark_node_parent(p)
+      until up.null?
+        return true if CmarkDoc.core_type(up).link?
+        up = Cmark::LibCmark.cmark_node_parent(up)
+      end
+      false
+    end
 
     # The byte offset each line starts at.
     private def self.line_starts(lines : Array(String)) : Array(Int32)
@@ -197,8 +238,10 @@ module Burl
 
     # The byte range of an inline link's destination, given the node's
     # start `from` (its `[` or `!`) and the end of its last line, `to`, or
-    # nil for a reference link, which has no `(`.
-    private def self.inline_destination(body : String, from : Int32, to : Int32) : {Int32, Int32}?
+    # nil for a reference link, which has no `(`. The third value is the
+    # index past the link's closing `)`, or nil when a title or anything
+    # else after the destination is not read as one.
+    private def self.inline_destination(body : String, from : Int32, to : Int32) : {Int32, Int32, Int32?}?
       bytes = body.to_slice
       i = from
       i += 1 if bytes[i] == '!'.ord
@@ -230,7 +273,7 @@ module Burl
         while i <= to && bytes[i] != '>'.ord
           i += 1
         end
-        return {start, i + 1}
+        return {start, i + 1, close_after(bytes, i + 1, to)}
       end
       parens = 0
       while i <= to
@@ -248,7 +291,31 @@ module Burl
         end
         i += 1
       end
-      {start, i}
+      {start, i, close_after(bytes, i, to)}
+    end
+
+    # The index past the `)` closing a link whose destination ends at `i`:
+    # whitespace, an optional title in `"`, `'` or `()`, whitespace, then `)`.
+    # nil when that is not what follows.
+    private def self.close_after(bytes : Bytes, i : Int32, to : Int32) : Int32?
+      i = skip_space(bytes, i, to)
+      return nil if i > to
+      closer = {'"'.ord => '"'.ord, '\''.ord => '\''.ord, '('.ord => ')'.ord}[bytes[i]]?
+      if closer
+        i += 1
+        while i <= to && bytes[i] != closer
+          i += bytes[i] == '\\'.ord ? 2 : 1
+        end
+        i = skip_space(bytes, i + 1, to)
+      end
+      i <= to && bytes[i] == ')'.ord ? i + 1 : nil
+    end
+
+    private def self.skip_space(bytes : Bytes, i : Int32, to : Int32) : Int32
+      while i <= to && (bytes[i] == ' '.ord || bytes[i] == '\t'.ord || bytes[i] == '\n'.ord)
+        i += 1
+      end
+      i
     end
 
     # A destination's raw text as the parser reads it: `<...>` unwrapped
