@@ -1,5 +1,6 @@
 require "./clipboard"
 require "./word_boundary"
+require "./syntax_highlighter"
 
 module RaylibWidgets
   # A multi-line text editor: cursor movement, selection, word wrap,
@@ -335,11 +336,24 @@ module RaylibWidgets
       end
 
       # Wrap at `width` of whatever unit `measure` answers in.
-      def self.pixels(width : Int32, key : Int32, measure : Measure) : WrapWidth
-        new({width, 1}.max, key, measure)
+      def self.pixels(width : Int32, key : Int32, measure : Measure,
+                      line_key : Int32? = nil,
+                      row_tokens : Array(Array(SyntaxHighlighter::Token))? = nil) : WrapWidth
+        new({width, 1}.max, key, measure, line_key, row_tokens)
       end
 
-      protected def initialize(@limit : Int32, @key : Int32, @measure : Measure?)
+      # Plan 1509: a measure that reads nothing about a row but its text and
+      # `row_tokens[row]` can say so, by passing both of these, and the wrap
+      # then caches each line on its own (`TextEditor#wrapped_lines`).
+      # `line_key` is everything else the measure depends on -- fonts, size,
+      # format -- and NOT the whole buffer's identity, which is `key`'s job.
+      # An owner whose measure reads across rows passes neither.
+      getter line_key : Int32?
+      getter row_tokens : Array(Array(SyntaxHighlighter::Token))?
+
+      protected def initialize(@limit : Int32, @key : Int32, @measure : Measure?,
+                               @line_key : Int32? = nil,
+                               @row_tokens : Array(Array(SyntaxHighlighter::Token))? = nil)
       end
 
       def measured? : Bool
@@ -489,42 +503,89 @@ module RaylibWidgets
     # nothing below depends on where the search lands beyond "at least
     # one character of progress".
     private def wrap_measured(spec : WrapWidth) : Array(WrappedLine)
-      limit = spec.limit
-      result = [] of WrappedLine
-      @lines.each_with_index do |line, row|
-        if line.empty? || spec.width_of(WrappedLine.new(row, 0, line)) <= limit
-          result << WrappedLine.new(row, 0, line)
-          next
-        end
-        start = 0
-        while start < line.size
-          remaining = line[start..]
-          if spec.width_of(WrappedLine.new(row, start, remaining)) <= limit
-            result << WrappedLine.new(row, start, remaining)
-            break
-          end
-          # The most characters of `remaining` that fit. At least one,
-          # always: a single glyph wider than the whole pane still has
-          # to go somewhere, and returning zero here would loop forever.
-          fits = 1
-          lo = 1
-          hi = remaining.size - 1
-          while lo <= hi
-            mid = (lo + hi) // 2
-            if spec.width_of(WrappedLine.new(row, start, remaining[0, mid])) <= limit
-              fits = mid
-              lo = mid + 1
-            else
-              hi = mid - 1
-            end
-          end
-          break_at = remaining[0, fits].rindex(' ')
-          len = break_at ? break_at + 1 : fits
-          result << WrappedLine.new(row, start, remaining[0, len])
-          start += len
-        end
+      if (row_tokens = spec.row_tokens) && (line_key = spec.line_key)
+        return wrap_measured_by_line(spec, row_tokens, line_key)
       end
+      result = [] of WrappedLine
+      @lines.each_with_index { |line, row| wrap_line_measured(spec, row, line, result) }
       result
+    end
+
+    # Plan 1509: each line's segments from the last wrap, keyed by the
+    # line's text, its row's tokens (by content) and the spec's limit and
+    # `line_key`, kept as (start column, text) so a line that moved to
+    # another row is answered too. A keystroke then wraps one line instead
+    # of every line: re-wrapping a 594-line note was 41% of a typing frame.
+    # Only for a spec that declares its measure reads nothing but a row's
+    # text and tokens (`WrapWidth#row_tokens`), and it is the same function
+    # as the walk without it, which is what the spec asserts. Holds only
+    # the last wrap's lines.
+    alias LineWrapKey = {String, Array(SyntaxHighlighter::Token), Int32, Int32}
+    @line_wraps = {} of LineWrapKey => Array({Int32, String})
+    getter line_wrap_hits = 0
+    getter line_wrap_misses = 0
+    private NO_ROW_TOKENS = [] of SyntaxHighlighter::Token
+
+    private def wrap_measured_by_line(spec : WrapWidth, row_tokens : Array(Array(SyntaxHighlighter::Token)),
+                                      line_key : Int32) : Array(WrappedLine)
+      result = [] of WrappedLine
+      kept = {} of LineWrapKey => Array({Int32, String})
+      @line_wrap_hits = 0
+      @line_wrap_misses = 0
+      @lines.each_with_index do |line, row|
+        key = {line, row_tokens[row]? || NO_ROW_TOKENS, spec.limit, line_key}
+        segments = @line_wraps[key]?
+        if segments
+          @line_wrap_hits += 1
+          segments.each { |(start, text)| result << WrappedLine.new(row, start, text) }
+        else
+          @line_wrap_misses += 1
+          from = result.size
+          wrap_line_measured(spec, row, line, result)
+          segments = result[from..].map { |wl| {wl.start_col, wl.text} }
+        end
+        kept[key] = segments
+      end
+      @line_wraps = kept
+      result
+    end
+
+    # One logical line's segments, appended to `result`: the body of
+    # `#wrap_measured`'s loop, moved here unchanged.
+    private def wrap_line_measured(spec : WrapWidth, row : Int32, line : String,
+                                   result : Array(WrappedLine)) : Nil
+      limit = spec.limit
+      if line.empty? || spec.width_of(WrappedLine.new(row, 0, line)) <= limit
+        result << WrappedLine.new(row, 0, line)
+        return
+      end
+      start = 0
+      while start < line.size
+        remaining = line[start..]
+        if spec.width_of(WrappedLine.new(row, start, remaining)) <= limit
+          result << WrappedLine.new(row, start, remaining)
+          break
+        end
+        # The most characters of `remaining` that fit. At least one,
+        # always: a single glyph wider than the whole pane still has
+        # to go somewhere, and returning zero here would loop forever.
+        fits = 1
+        lo = 1
+        hi = remaining.size - 1
+        while lo <= hi
+          mid = (lo + hi) // 2
+          if spec.width_of(WrappedLine.new(row, start, remaining[0, mid])) <= limit
+            fits = mid
+            lo = mid + 1
+          else
+            hi = mid - 1
+          end
+        end
+        break_at = remaining[0, fits].rindex(' ')
+        len = break_at ? break_at + 1 : fits
+        result << WrappedLine.new(row, start, remaining[0, len])
+        start += len
+      end
     end
 
     # The index into `wrapped_lines(wrap_width)` containing `pos`.

@@ -528,6 +528,12 @@ module Burl
       # With a `Nil` key the memo would hand back the old note's
       # colouring forever, on text it still considered unchanged.
       @body_tokens_memo = RaylibWidgets::BodyMemo(Array(Array(RaylibWidgets::SyntaxHighlighter::Token)), {String?, String?}).new
+      # Plan 1509: on a memo miss the walk re-tokenises only the lines that
+      # changed (`BodyTokens::LineCache`). Two caches, because a note with
+      # hidden link ids is walked twice a frame, the buffer and the drawn
+      # copy, and one cache would hold only the last walk's lines.
+      @body_token_cache = BodyTokens::LineCache.new
+      @display_token_cache = BodyTokens::LineCache.new
 
       # The misspelled spans of every logical line (ADR-0022, #114), one
       # entry per line so `misspellings[wl.logical_row]` sits beside
@@ -557,6 +563,9 @@ module Burl
       # it is switched back on, because the buffer and the dictionary are
       # what it was computed from.
       @misspellings_memo = RaylibWidgets::BodyMemo(Array(Array(Spell::Word)), {Bool, Int32}).new
+      # One per buffer, as the token caches are (plan 1509).
+      @body_spell_cache = Spell::LineCache.new
+      @display_spell_cache = Spell::LineCache.new
 
       # `#structured_body_lines`' laid-out read-only view (ticket #33).
       #
@@ -4046,7 +4055,8 @@ module Burl
 
       private def body_line_tokens(editor : RaylibWidgets::TextEditor = @body_editor) : Array(Array(RaylibWidgets::SyntaxHighlighter::Token))
         @body_tokens_memo.get(editor, {@body_format, @body_extension}) do |lines|
-          tokens = BodyTokens.for_lines(lines, code_language, markdown: @body_format == "markdown")
+          cache = editor.same?(@body_editor) ? @body_token_cache : @display_token_cache
+          tokens = BodyTokens.for_lines(lines, code_language, markdown: @body_format == "markdown", cache: cache)
           # The drawn copy has lost the ids that make an embed an embed,
           # so its `!` is asked of the buffer line (plan note 188, T3).
           # Lines are shared between the two editors; only columns differ.
@@ -4078,10 +4088,10 @@ module Burl
         # cannot end up keyed on different buffers.
         line_tokens = rich ? nil : body_line_tokens(editor)
         @misspellings_memo.get(editor, {rich, speller.generation}) do |lines|
-          lines.map_with_index do |line, i|
-            tokens = line_tokens ? line_tokens[i] : NO_TOKENS
-            Spell.misspelled(line, tokens, speller)
-          end
+          # Plan 1509: on a memo miss, only the lines that changed are
+          # checked again (`Spell::LineCache`).
+          cache = editor.same?(@body_editor) ? @body_spell_cache : @display_spell_cache
+          cache.lines(lines, line_tokens, speller, speller.generation)
         end
       end
 

@@ -5741,8 +5741,15 @@ module Burl
                        # asserts. Zero-width gutter for every other note
                        # that is not markdown (plan 185 S2a),
                        # so this is the same number it always was.
+                       # Per line (plan 1509): a markdown or plain note's
+                       # measure reads a row's text and tokens and nothing
+                       # else, so it declares so and each line wraps on its
+                       # own. Rich text reads spans across rows and does not.
+                       rich = @body_format == "richtext"
                        RaylibWidgets::TextEditor::WrapWidth.pixels(
-                         body_text_width, body_wrap_key(tokens), body_measure_with(tokens))
+                         body_text_width, body_wrap_key(tokens), body_measure_with(tokens),
+                         line_key: rich ? nil : body_wrap_line_key,
+                         row_tokens: rich ? nil : tokens)
                      end
       end
 
@@ -5860,6 +5867,19 @@ module Burl
       # validates its wrap cache against its own line objects, which is
       # a stronger test than anything this could carry and is already
       # paid for.
+      # `#body_wrap_key` without the buffer's token identity: what a single
+      # line's wrap depends on beside its text and tokens (plan 1509). Kept
+      # beside it so a new input to the measure is added to both.
+      private def body_wrap_line_key : Int32
+        {@settings.font_size,
+         font.texture.id, font.base_size, font.glyph_count,
+         bold_font.texture.id, bold_font.base_size, bold_font.glyph_count,
+         oblique_font.texture.id, oblique_font.base_size, oblique_font.glyph_count,
+         bold_oblique_font.texture.id, bold_oblique_font.base_size,
+         bold_oblique_font.glyph_count,
+         @body_format}.hash.to_i32!
+      end
+
       private def body_wrap_key(tokens : Array(Array(RaylibWidgets::SyntaxHighlighter::Token))) : Int32
         {@settings.font_size,
          font.texture.id, font.base_size, font.glyph_count,
