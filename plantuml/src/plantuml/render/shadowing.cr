@@ -20,6 +20,19 @@ module PlantUML::Render
       end
     end
 
+    # True when every `Shadowing` and `noteShadowing` line in *d*, early
+    # or late, reads as depth 0. 1.2026.10 then draws the plain SVG
+    # wherever the lines are written (shadow-late-off, shadow-late-mid),
+    # so `SkinPosition` lets a late one through. One line above 0 makes
+    # the depth change part way down: `Shadowing 1` early and `off` after
+    # the participants shadows 8 of the 11 elements an early `1` alone
+    # does (shadow-late-mixed). So the late key stays refused by position.
+    def self.plain?(d : Diagram) : Bool
+      d.elements.all? do |el|
+        !el.is_a?(Skinparam) || !KEYS.includes?(el.normalized_key.sub(/<<.*\z/, "")) || depth(el.value) == 0.0
+      end
+    end
+
     # The depth 1.2026.10 reads from *v*.
     def self.depth(v : String) : Float64
       s = v.strip.downcase

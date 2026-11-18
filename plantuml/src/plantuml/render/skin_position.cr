@@ -67,6 +67,7 @@ module PlantUML::Render
           k, stereotype = m[1], m[2].strip
         end
         next if honouring.includes?(k)
+        next if stereotype.nil? && Shadowing::KEYS.includes?(k) && Shadowing.plain?(d)
         next unless CLASSES[k]?.in?("positional", "partial")
         hit = reach(k).compact_map { |name| first(d, name, stereotype).try { |line| {line, name} } }.min_by?(&.[0])
         next unless hit && hit[0] < el.line_number

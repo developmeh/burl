@@ -100,13 +100,40 @@ describe "skinparam Shadowing with no number, as 1.2026.10 draws it" do
     end
   end
 
-  # Written after the participants, `off` draws the plain SVG on
-  # 1.2026.10 (shadow-late-off), as a late `false` does. SkinPosition
-  # refuses both by position, before any depth is read.
-  it "refuses shadow-late-off by its position, as it refuses a late false" do
-    File.read(dir / "shadow-late-off.svg").includes?("<filter").should be_false
+  # A depth-0 key written after the participants (late-off, late-false,
+  # late-note-zero) or after the first message (late-mid) draws the plain
+  # SVG on 1.2026.10 too, so SkinPosition lets it through when every
+  # Shadowing line in the diagram is depth 0 (plan 1354, G1's backlog
+  # line, recorded 2026-11-17).
+  {"late-off", "late-false", "late-mid", "late-note-zero"}.each do |name|
+    it "draws shadow-#{name} as the oracle does" do
+      recorded = File.read(dir / "shadow-#{name}.svg")
+      recorded.includes?("<filter").should be_false
+      svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse(File.read(dir / "shadow-#{name}.puml"))))
+      SvgGeometry.size_difference(recorded, svg, drop_body_frames: true).should be_nil
+      SvgGeometry.difference(recorded, svg, drop_body_frames: true).should be_nil
+    end
+  end
+
+  # `Shadowing 1` early and `off` after the participants: 1.2026.10
+  # shadows 8 elements, where an early `1` alone shadows 15 (shadow-one),
+  # so the depth changes at the late line. The diagram's last `Shadowing`
+  # reads 0, so the by-name check passes it, and SkinPosition refuses the
+  # late line by position.
+  it "refuses shadow-late-mixed by its position" do
+    File.read(dir / "shadow-late-mixed.svg").includes?("<filter").should be_true
     expect_raises(PlantUML::Render::Refused, "skinparam Shadowing written after the actor") do
-      PlantUML::Render::Layout.compute(PlantUML.parse(File.read(dir / "shadow-late-off.puml")))
+      PlantUML::Render::Layout.compute(PlantUML.parse(File.read(dir / "shadow-late-mixed.puml")))
+    end
+  end
+
+  # A late `1` shadows 7 elements on 1.2026.10, against 15 for an early
+  # one (shadow-one), so it is not drawn the same. The shard refuses it by
+  # name.
+  it "refuses shadow-late-one by name" do
+    File.read(dir / "shadow-late-one.svg").includes?("<filter").should be_true
+    expect_raises(PlantUML::Render::Refused, "skinparam Shadowing 1") do
+      PlantUML::Render::Layout.compute(PlantUML.parse(File.read(dir / "shadow-late-one.puml")))
     end
   end
 
