@@ -126,7 +126,7 @@ module Burl
         # recognise, and whether the live tree was written by a newer
         # burl. A seed can make either true.
         #
-        # Without this, a scenario planting a `burl-note-v9` object gets
+        # Without this, a scenario planting a `burl-note-v11` object gets
         # a frame whose footer says the file is fine while
         # `WriteTransaction` refuses every write -- the two halves of the
         # app disagreeing, which is worse than either answer alone and

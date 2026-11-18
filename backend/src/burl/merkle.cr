@@ -357,8 +357,14 @@ module Burl
     # it calls every annotated note superseded, which in
     # `Migrate.drop_superseded_objects!` is a DELETE.
     ANNOTATED_NOTE_TAG = "burl-note-v8"
-    ANNOTATIONS_TAG    = "burl-annotations-v1"
-    ANNOTATION_TAG     = "burl-annotation-v1"
+    # ADR-0056: a note holding a large file, which also hashes each large
+    # file's name. `-v9` is `-v7` and `-v10` is `-v8`, each linked entry
+    # carrying `files.name_hint` after its mime. A note with no large file
+    # stays in `-v7` or `-v8`, byte for byte.
+    NAMED_NOTE_TAG           = "burl-note-v9"
+    NAMED_ANNOTATED_NOTE_TAG = "burl-note-v10"
+    ANNOTATIONS_TAG          = "burl-annotations-v1"
+    ANNOTATION_TAG           = "burl-annotation-v1"
     # ADR-0052's amendment (2026-10-07): a remark that has been removed or
     # undone. One that never was stays `ANNOTATION_TAG` byte for byte --
     # decision 2's two-tag shape again, for the remark object -- so every
@@ -368,14 +374,14 @@ module Burl
     # `Migrate.drop_superseded_objects!` is a DELETE.
     ANNOTATION_TAG_V2 = "burl-annotation-v2"
 
-    NOTE_TAGS       = {NOTE_TAG, ANNOTATED_NOTE_TAG}
+    NOTE_TAGS       = {NOTE_TAG, ANNOTATED_NOTE_TAG, NAMED_NOTE_TAG, NAMED_ANNOTATED_NOTE_TAG}
     ANNOTATION_TAGS = {ANNOTATION_TAG, ANNOTATION_TAG_V2}
 
     def self.annotation_tags : Tuple(String, String)
       ANNOTATION_TAGS
     end
 
-    def self.note_tags : Tuple(String, String)
+    def self.note_tags : Tuple(String, String, String, String)
       NOTE_TAGS
     end
 
@@ -463,7 +469,10 @@ module Burl
     # `role` is the third column of `note_files`' primary key, which is
     # what lets one file be attached to one note twice and is therefore
     # part of the identity rather than a property of it.
-    record LinkedEntry, content_hash : String, role : String, mime : String?
+    #
+    # `name` is the file's `files.name_hint` (ADR-0056), nil when it was
+    # read from a `-v7` or `-v8` object, which did not carry it.
+    record LinkedEntry, content_hash : String, role : String, mime : String?, name : String? = nil
 
     # One tier-3 attachment: a `shortcuts` row, **by name alone**.
     #
@@ -703,7 +712,10 @@ module Burl
       String.build do |io|
         # ADR-0052: the tag is the only byte that differs. An unannotated
         # note writes exactly what v7 wrote; see `NOTE_TAGS`.
-        net(io, has_annotations ? ANNOTATED_NOTE_TAG : NOTE_TAG)
+        # ADR-0056: named when every large file it holds has its name.
+        # An object restated from `-v7`/`-v8` has none, and stays there.
+        named = !attached.linked.empty? && attached.linked.all?(&.name)
+        net(io, Merkle.note_tag_for(has_annotations, named))
         net(io, row.stable_id)
         opt(io, parent_stable_id)
         net(io, row.sort_key)
@@ -764,6 +776,7 @@ module Burl
           net(io, link.content_hash)
           net(io, link.role)
           opt(io, link.mime)
+          net(io, link.name.not_nil!) if named
         end
         sorted_shortcuts = attached.shortcuts.map(&.filename).sort!
         net(io, sorted_shortcuts.size.to_s)
@@ -1104,7 +1117,8 @@ module Burl
       unless NOTE_TAGS.includes?(tag)
         refuse_tag(hash, NOTE_TAG, tag)
       end
-      has_annotations = tag == ANNOTATED_NOTE_TAG
+      has_annotations = tag == ANNOTATED_NOTE_TAG || tag == NAMED_ANNOTATED_NOTE_TAG
+      named = tag == NAMED_NOTE_TAG || tag == NAMED_ANNOTATED_NOTE_TAG
       stable_id = reader.net
       parent_stable_id = reader.opt
       sort_key = reader.net
@@ -1138,8 +1152,9 @@ module Burl
         files << FileEntry.new(reader.net, reader.opt, reader.net)
       end
       linked = Array(LinkedEntry).new
-      reader.count("linked file", 2 * Reader::NET_MIN + 1).times do
-        linked << LinkedEntry.new(reader.net, reader.net, reader.opt)
+      reader.count("linked file", (named ? 3 : 2) * Reader::NET_MIN + 1).times do
+        content_hash, role, mime = reader.net, reader.net, reader.opt
+        linked << LinkedEntry.new(content_hash, role, mime, named ? reader.net : nil)
       end
       shortcuts = Array(ShortcutEntry).new
       reader.count("shortcut", Reader::NET_MIN).times { shortcuts << ShortcutEntry.new(reader.net) }
@@ -1497,7 +1512,7 @@ module Burl
     # Both note tags (ADR-0052): `.tag_from_the_future?` takes the highest
     # version per stem from this list, so without v8 here a build that
     # writes v8 would call its own annotated notes "from the future".
-    ALL_TAGS = {NOTE_TAG, ANNOTATED_NOTE_TAG, ROOT_TAG, BLOCK_TAG, SETTINGS_TAG, GUIDANCE_TAG,
+    ALL_TAGS = {NOTE_TAG, ANNOTATED_NOTE_TAG, NAMED_NOTE_TAG, NAMED_ANNOTATED_NOTE_TAG, ROOT_TAG, BLOCK_TAG, SETTINGS_TAG, GUIDANCE_TAG,
                 ANNOTATIONS_TAG, ANNOTATION_TAG, ANNOTATION_TAG_V2}
 
     # A tag split into its stem and its version -- `burl-note-v7` into
@@ -1508,6 +1523,15 @@ module Burl
     # `burl-tree-v3`. Any mapping from one to the other would be a sixth
     # place the kind/tag correspondence is written down, and
     # `.expected_tag` is already the fifth.
+    # The note tag a note serialises under (ADR-0052, ADR-0056).
+    def self.note_tag_for(annotated : Bool, named : Bool) : String
+      if annotated
+        named ? NAMED_ANNOTATED_NOTE_TAG : ANNOTATED_NOTE_TAG
+      else
+        named ? NAMED_NOTE_TAG : NOTE_TAG
+      end
+    end
+
     def self.split_tag(tag : String) : {String, Int32}?
       index = tag.rindex("-v") || return nil
       version = tag[(index + 2)..].to_i? || return nil
@@ -1779,11 +1803,11 @@ module Burl
       end
       linked = [] of LinkedEntry
       @db.query(<<-SQL, note_id) do |rs|
-        SELECT f.content_hash, nf.role, f.mime
+        SELECT f.content_hash, nf.role, f.mime, f.name_hint
           FROM note_files nf JOIN files f ON f.id = nf.file_id
          WHERE nf.note_id = :id
         SQL
-        rs.each { linked << LinkedEntry.new(rs.read(String), rs.read(String), rs.read(String?)) }
+        rs.each { linked << LinkedEntry.new(rs.read(String), rs.read(String), rs.read(String?), rs.read(String)) }
       end
       shortcuts = [] of ShortcutEntry
       @db.query("SELECT filename FROM shortcuts WHERE note_id = :id", note_id) do |rs|
@@ -1801,10 +1825,10 @@ module Burl
       end
       linked = Hash(Int64, Array(LinkedEntry)).new { |h, k| h[k] = [] of LinkedEntry }
       @db.query(<<-SQL) do |rs|
-        SELECT nf.note_id, f.content_hash, nf.role, f.mime
+        SELECT nf.note_id, f.content_hash, nf.role, f.mime, f.name_hint
           FROM note_files nf JOIN files f ON f.id = nf.file_id
         SQL
-        rs.each { linked[rs.read(Int64)] << LinkedEntry.new(rs.read(String), rs.read(String), rs.read(String?)) }
+        rs.each { linked[rs.read(Int64)] << LinkedEntry.new(rs.read(String), rs.read(String), rs.read(String?), rs.read(String)) }
       end
       shortcuts = Hash(Int64, Array(ShortcutEntry)).new { |h, k| h[k] = [] of ShortcutEntry }
       @db.query("SELECT note_id, filename FROM shortcuts") do |rs|
@@ -1850,7 +1874,7 @@ module Burl
       # its `ELSE ''` is load-bearing: a NULL there would make `NOT IN`
       # NULL for every other kind and report nothing at all.
       tags = {NOTE_TAG, ROOT_TAG, BLOCK_TAG, SETTINGS_TAG, GUIDANCE_TAG, ANNOTATIONS_TAG, ANNOTATION_TAG, ANNOTATED_NOTE_TAG,
-              ANNOTATION_TAG_V2}
+              ANNOTATION_TAG_V2, NAMED_NOTE_TAG, NAMED_ANNOTATED_NOTE_TAG}
       @db.query(<<-SQL, *tags) do |rs|
         SELECT hash, kind, substr(body, 1, instr(body, ',')) AS head
         FROM objects
@@ -1869,7 +1893,11 @@ module Burl
             WHEN 'note' THEN length(:note8) || ':' || :note8
             WHEN 'annotation' THEN length(:annotation2) || ':' || :annotation2
             ELSE ''
-          END)
+          END,
+          -- ADR-0056's two named note tags, one CASE each: a CASE yields one
+          -- value per kind, so a third and a fourth note tag need their own.
+          CASE kind WHEN 'note' THEN length(:note9) || ':' || :note9 ELSE '' END,
+          CASE kind WHEN 'note' THEN length(:note10) || ':' || :note10 ELSE '' END)
           OR instr(body, ',') = 0
         SQL
         rs.each do

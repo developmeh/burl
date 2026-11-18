@@ -1,19 +1,15 @@
 require "./spec_helper"
 
-# A renamed attachment drained from a copy (plan 430 backlog; burl-support's
-# D1, measured 2026-11-18). This RECORDS a sync divergence, not the wanted
-# behaviour: a large (tier-2) file's name is not in any note's hash
-# (`Merkle#attached_of` hashes its content, role and mime), so a drain
-# never plans that note's attachments and the new name stays in the copy.
-# A small (tier-1) file's name is hashed and arrives: the control. When the
-# name is hashed (the question to Paul on plan 430), the first example
-# goes red and is flipped.
+# A renamed attachment drained from a copy (plan 430 backlog (g); burl-support's
+# D1, measured 2026-11-18). It first RECORDED a sync divergence: a large
+# (tier-2) file's name was in no note's hash, so a drain never carried the
+# rename. ADR-0056 hashes the name, and the first example is flipped: the
+# rename arrives. drain_namehash_spec covers a large file two notes share.
 #
-# Predicted before the first run: tier 2 keeps "talk.pdf" at home; tier 1
+# Predicted before the first run, before ADR-0056: tier 2 keeps "talk.pdf" at home; tier 1
 # arrives as "keynote.pdf", and so does a link (a shortcut), whose
 # filename `attached_of` hashes (read by burl-support, measured here). Both bodies are unchanged at home: no link
-# names the file, so the rename rewrites nothing (option B refuses a
-# large file a link names).
+# names the file, so the rename rewrites nothing.
 
 private def dar_drained_name(tier : String) : {Array(String), String}
   with_test_db do |home|
@@ -46,8 +42,8 @@ private def dar_drained_name(tier : String) : {Array(String), String}
 end
 
 describe "an attachment renamed in a copy, then drained home" do
-  it "leaves a large file's old name at home: its name is not hashed, so it never drains (RECORDED divergence)" do
-    dar_drained_name("large").should eq({["talk.pdf"], "No links here."})
+  it "brings a large file's new name home, now its name is hashed (ADR-0056; was the recorded divergence)" do
+    dar_drained_name("large").should eq({["keynote.pdf"], "No links here."})
   end
 
   it "brings a small file's new name home (the control)" do

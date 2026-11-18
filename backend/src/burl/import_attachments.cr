@@ -125,8 +125,14 @@ module Burl
         AttachmentRow.new(e.filename, Attachment::Kind::Sqlar, e.content_hash, 0_i64, e.mime, true)
       end
       base.attached.linked.each do |e|
-        named = sides.find { |r| !r.kind.shortcut? && r.digest == e.content_hash }
-        rows << AttachmentRow.new(named.try(&.filename) || "\0#{e.content_hash}",
+        # ADR-0056: the base's own name when its object carries one. One
+        # written before names were hashed has none, and borrows a side's
+        # only when both sides agree on it (burl-support's Q2: borrowing
+        # mine reverted a rename theirs made). `#rename_large_files` has
+        # already settled any pair that disagrees.
+        names = sides.select { |r| !r.kind.shortcut? && r.digest == e.content_hash }.map(&.filename).uniq!
+        name = e.name || (names.size == 1 ? names.first : nil)
+        rows << AttachmentRow.new(name || "\0#{e.content_hash}",
           Attachment::Kind::Chunked, e.content_hash, 0_i64, e.mime, true, e.role)
       end
       base.attached.shortcuts.each do |e|
@@ -283,6 +289,7 @@ module Burl
           note_id = @ids[sid]? || next
           mine = Import.attachment_rows(@conn, "main", sid)[sid]? || [] of AttachmentRow
           theirs = @source.attachments[sid]? || [] of AttachmentRow
+          mine, theirs = rename_large_files(sid, mine, theirs, base_obj, theirs_obj)
           base = base_obj ? Import.base_attachments(base_obj, mine + theirs) : [] of AttachmentRow
           (base + mine + theirs).map(&.match_key).uniq!.each do |key|
             b = base.find { |r| r.match_key == key }
@@ -292,6 +299,80 @@ module Burl
           end
         end
         @skipped = @kept_skipped.to_a.sort!
+      end
+
+      # A large file whose name differs between the two sides (ADR-0056).
+      # Its name is one `files.name_hint` every holding note shares, so a
+      # rename cannot be matched by filename within one note: the delete and
+      # the add would reuse the shared row and keep home's name. Paired here
+      # by digest instead, before the filename match:
+      #
+      # - the base names it as mine does, so theirs renamed it: the name is
+      #   set on the shared row, which renames it for every note holding it,
+      #   and theirs' row is read under the new name;
+      # - the base names it as theirs does, so mine renamed it: mine stands;
+      # - otherwise, neither or both renamed it, or the base has no name (a
+      #   base from before ADR-0056, or the same bytes attached under two
+      #   names in two copies, Paul's N1): mine stands and the pair is queued
+      #   as an attachment conflict, so nothing is dropped silently. Settling
+      #   it once, everywhere, is NH-2.
+      #
+      # Returns both sides' rows with every settled pair under one name.
+      private def rename_large_files(sid : String, mine : Array(AttachmentRow), theirs : Array(AttachmentRow),
+                                     base_obj : Merkle::NoteObject?,
+                                     theirs_obj : Merkle::NoteObject?) : {Array(AttachmentRow), Array(AttachmentRow)}
+        renamed = {} of String => String
+        queued = Set(String).new
+        mine.each do |m|
+          next unless m.kind.chunked? && (digest = m.digest)
+          t = theirs.find { |r| r.kind.chunked? && r.digest == digest } || next
+          next if t.filename == m.filename || renamed.has_key?(digest) || queued.includes?(digest)
+          base_name = base_obj.try(&.attached.linked.find { |e| e.content_hash == digest }).try(&.name)
+          if base_name == m.filename && rename_reaches_every_holder?(digest, t.filename)
+            @conn.exec "UPDATE files SET name_hint = :name WHERE content_hash = :digest", t.filename, digest
+            @attachment_count += 1
+            renamed[digest] = t.filename
+          elsif base_name == t.filename
+            renamed[digest] = m.filename
+          else
+            queue_attachment(sid, m.filename, m, t, base_obj, theirs_obj,
+              "#{m.filename} here is #{t.filename} in the copy, the same file; choosing which name " \
+              "it keeps comes in a later version of burl, so for now keep yours") if theirs_obj
+            queued << digest
+          end
+        end
+        settle = ->(rows : Array(AttachmentRow)) do
+          rows.compact_map do |r|
+            digest = r.digest
+            next r unless r.kind.chunked? && digest
+            next nil if queued.includes?(digest)
+            name = renamed[digest]?
+            name ? r.copy_with(filename: name) : r
+          end
+        end
+        {settle.call(mine), settle.call(theirs)}
+      end
+
+      # Whether theirs' rename of a large file to `new` can be
+      # applied to the one shared name (burl-support's NH1, NH2). Every
+      # home note holding the file must be one theirs also holds under
+      # `new`: theirs' rename rewrote the links in those notes, and those
+      # bodies drain, while a home-only holder's links would be left naming
+      # the old name. And no holder may already have another attachment named
+      # `new`, in any tier, since a note's attachments are named apart.
+      # Otherwise the pair is queued and mine's name stands.
+      private def rename_reaches_every_holder?(digest : String, new : String) : Bool
+        holders = @conn.query_all(<<-SQL, digest, as: String)
+          SELECT DISTINCT n.stable_id FROM note_files nf
+            JOIN files f ON f.id = nf.file_id JOIN notes n ON n.id = nf.note_id
+           WHERE f.content_hash = :digest
+          SQL
+        holders.all? do |holder|
+          theirs = @source.attachments[holder]? || [] of AttachmentRow
+          next false unless theirs.any? { |r| r.kind.chunked? && r.digest == digest && r.filename == new }
+          mine = Import.attachment_rows(@conn, "main", holder)[holder]? || [] of AttachmentRow
+          mine.none? { |r| r.filename == new && !(r.kind.chunked? && r.digest == digest) }
+        end
       end
 
       # Whether an older drain skipped this attachment. A tree names a
@@ -349,12 +430,12 @@ module Burl
 
       private def queue_attachment(sid : String, filename : String, m : AttachmentRow,
                                    t : AttachmentRow, base_obj : Merkle::NoteObject?,
-                                   theirs_obj : Merkle::NoteObject?) : Nil
+                                   theirs_obj : Merkle::NoteObject?, preview : String? = nil) : Nil
         return if asked_before?(sid, filename, m, t)
         park_attachment(t)
         mine_obj = @mine_by_sid[sid]?.try(&.other) || base_obj
         queue(sid, Import.attachment_key(sid, filename), base_obj.try(&.hash),
-          mine_obj.try(&.hash), theirs_obj.not_nil!.hash, filename,
+          mine_obj.try(&.hash), theirs_obj.not_nil!.hash, preview || filename,
           kind: "attachment", attachment: filename)
       end
 

@@ -2364,11 +2364,22 @@
           # `HANDOFF.md`, checked with `grep -rl`), so moving them out of
           # `spec/render/` would mean updating every one of those for no
           # gain this exclusion doesn't already give.
+          #
+          # One exception, named: `spec/render/seed/`, a few small `.sql`
+          # files that `render_seed_tags_spec.cr` reads, so that a tag bump
+          # making a seed's "future" tag current fails a named spec here
+          # rather than two read-only renders (ADR-0056; burl-coordinator,
+          # 2026-11-18). That spec asserts it finds the two seeds, so a
+          # `src` that drops this directory again fails it rather than
+          # passing over an empty list.
           src = lib.fileset.toSource {
             root = ./.;
-            fileset = lib.fileset.difference
-              (lib.fileset.unions (uiCode ++ [ ./spec ]))
-              ./spec/render;
+            fileset = lib.fileset.unions [
+              (lib.fileset.difference
+                (lib.fileset.unions (uiCode ++ [ ./spec ]))
+                ./spec/render)
+              ./spec/render/seed
+            ];
           };
           # openssh: identity_app_spec (plan 411 ID1-ROOT) runs a real ssh-agent
           # and makes keys with the real ssh-keygen, as backend/'s ssh_agent_spec does.
