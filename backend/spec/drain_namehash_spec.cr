@@ -126,6 +126,11 @@ describe "a large file named differently on the two sides (ADR-0056 NH-1)" do
       attach_first: false) do |home, id|
       dnh_names(home, id).should eq(["x.pdf"])
       Burl::Conflicts.pending(home).size.should eq(1)
+      # The row names each side by its own name, one digest (the resolver
+      # showed theirs under mine's name before; burl-coordinator, 2026-11-18).
+      row = Burl::Conflicts.pending(home).first
+      {row.attachment_mine.not_nil!.filename, row.attachment_theirs.not_nil!.filename}.should eq({"x.pdf", "y.pdf"})
+      row.attachment_mine.not_nil!.digest.should eq(row.attachment_theirs.not_nil!.digest)
     end
   end
 

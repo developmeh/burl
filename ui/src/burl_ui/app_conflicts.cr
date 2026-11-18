@@ -679,7 +679,7 @@ module Burl
         end
         return if conflict_theirs_takeable?
         row += ROW_HEIGHT - 4
-        ATTACHMENT_ABSENT_LINES.each do |line|
+        (conflict_same_file?(conflict) ? ATTACHMENT_SAME_FILE_LINES : ATTACHMENT_ABSENT_LINES).each do |line|
           draw_text(line, x + CONFLICT_PAD, row, MENU_FONT_SIZE, Palette.text)
           row += ROW_HEIGHT - 4
         end
@@ -783,12 +783,29 @@ module Burl
       ATTACHMENT_ABSENT_LINES = ["Take theirs needs those bytes: rehydrate this notebook",
                                  "from a machine that has them."]
 
-      # Whether Take theirs can apply the current row. Only an attachment
-      # row whose theirs' bytes did not travel says no (Paul's answer 5,
+      # Whether Take theirs can apply the current row. An attachment row
+      # holding the same bytes on both sides says no (ADR-0056), and so does
+      # one whose theirs' bytes did not travel (Paul's answer 5,
       # 2026-11-04); the button is drawn disabled and `T` does nothing.
       def conflict_theirs_takeable? : Bool
         return true unless (c = current_conflict) && c.attachment?
+        return false if conflict_same_file?(c)
         c.attachment_theirs.try(&.present) != false
+      end
+
+      # What a row of the same large file under two names says under its
+      # sides (ADR-0056 NH-1, queued until NH-2 asks which name it keeps;
+      # wording ruled by burl-coordinator, 2026-11-18).
+      ATTACHMENT_SAME_FILE_LINES = ["The same file, under another name in the copy.",
+                                    "Choosing which name it keeps comes in a later version."]
+
+      # Whether `conflict` is the same bytes under two names: both sides
+      # one digest. Take theirs is drawn disabled for it, as the backend
+      # refuses it (`Conflicts.take_attachment!`).
+      def conflict_same_file?(conflict : Burl::Conflicts::Pending) : Bool
+        return false unless conflict.attachment?
+        mine, theirs = conflict.attachment_mine, conflict.attachment_theirs
+        !mine.nil? && !theirs.nil? && mine.digest == theirs.digest
       end
 
       # One side of the current row as the panel draws it. A text row's

@@ -1,0 +1,12 @@
+# ADR-0056 NH-1 (Paul's N1): one row for the same bytes under two names.
+# Each side under its own name with one digest; Take theirs disabled, with
+# the two lines that say why.
+mode Conflicts
+conflicts_queued 1
+conflict_index 0
+conflict_scalar false
+conflict_attachment same-x.txt
+conflict_base
+conflict_mine same-x.txt  70 B  42d74178...
+conflict_theirs same-y.txt  70 B  42d74178...
+conflict_take_theirs false

@@ -531,7 +531,8 @@ module Burl
                                         filename : String) : Pending
       conn = db.db
       base_d = base_h.try { |h| Import.object_digest(conn, db.merkle.note_object(h), filename) }
-      theirs_d = Import.object_digest(conn, db.merkle.note_object(theirs_h), filename)
+      theirs_obj = db.merkle.note_object(theirs_h)
+      theirs_d = Import.object_digest(conn, theirs_obj, filename)
       base = base_d.try { |d| AttachmentSide.new(filename, d, nil, true) }
       mine = db.db.using_connection do |c|
         Import.attachment_rows(c, "main", note_sid)[note_sid]?.try &.find { |r|
@@ -543,7 +544,11 @@ module Burl
           SELECT size_raw, size_raw = 0 OR EXISTS (SELECT 1 FROM file_chunks c WHERE c.file_id = files.id)
             FROM files WHERE content_hash = :h
           SQL
-        AttachmentSide.new(filename, d, parked.try(&.[0]), parked.try(&.[1]) == 1)
+        # Theirs' OWN name for those bytes when its note object carries
+        # one (ADR-0056): a row NH-1 queued for the same large file under
+        # two names would otherwise show theirs under mine's name.
+        named = theirs_obj.attached.linked.find { |e| e.content_hash == d }.try(&.name)
+        AttachmentSide.new(named || filename, d, parked.try(&.[0]), parked.try(&.[1]) == 1)
       end
       describe = ->(side : AttachmentSide?) { side.try { |s| "#{s.filename} #{s.digest[0, 8]}" } }
       Pending.new(id, import_id, note_sid, title, block_sid, false, false,
