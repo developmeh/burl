@@ -13,6 +13,18 @@
 # with an empty body for a check whose log never reached this store
 # (measured 2026-11-17: 21 spec/lint/coverage checks), so the exit status
 # alone cannot say a log is missing.
+#
+# Why a log is empty, measured 2026-11-18 (lane-gobuild) with a marker
+# derivation: a build that really runs on a remote builder, the AWS box or
+# the desktop, sends its whole log back. An empty one is a build the
+# builders hook sent to a builder that ALREADY HELD the output: nothing ran
+# there, and the hook recorded an empty log here. No log exists to fetch:
+# an ssh-ng store has no log operation ("getBuildLogExact is not
+# supported"), and the desktop's builder key runs only nix-daemon --stdio.
+# `nix build --rebuild` through the hook does not help either: the builder
+# compares the output it holds and runs nothing. A rebuild pinned to the
+# box's store does run the check and streams its log with -L, so that is
+# the command the footer names, per check.
 set -uo pipefail
 system="$1"; shift
 log_cmd="${BURL_COUNTS_LOG:-nix log}"
@@ -38,6 +50,7 @@ expects_counts() {
 }
 
 missing=()
+missing_attrs=()
 
 echo "counts, read out of each check's own build log (nix log), not remembered:"
 
@@ -62,13 +75,13 @@ for spec in "$@"; do
   # `burl-layering`) may print nothing and falls through.
   if ! body="$($log_cmd "$attr" 2>/dev/null)"; then
     printf '  %-22s  no build log in this store -- substituted, or collected\n' "$name"
-    missing+=("$name")
+    missing+=("$name"); missing_attrs+=("$attr")
     unreadable=$(( unreadable + 1 ))
     continue
   fi
   if [ -z "$(printf '%s' "$body" | tr -d '[:space:]')" ] && expects_counts "$name"; then
-    printf '  %-22s  EMPTY build log -- its builder did not send one back\n' "$name"
-    missing+=("$name")
+    printf '  %-22s  EMPTY build log -- its builder already held the output, so nothing ran\n' "$name"
+    missing+=("$name"); missing_attrs+=("$attr")
     unreadable=$(( unreadable + 1 ))
     continue
   fi
@@ -84,7 +97,7 @@ for spec in "$@"; do
     verdict="$(printf '%s\n' "$body" | grep -oE 'burl-coverage: (all four suites at or above their floors|below floor)' | tail -1)"
     if [ -z "$verdict" ]; then
       printf '  %-22s  no verdict in its log\n' "$name"
-      missing+=("$name"); unreadable=$(( unreadable + 1 ))
+      missing+=("$name"); missing_attrs+=("$attr"); unreadable=$(( unreadable + 1 ))
       continue
     fi
     printf '  %-22s  %s\n' "$name" "${verdict#burl-coverage: }"
@@ -96,7 +109,7 @@ for spec in "$@"; do
     verdict="$(printf '%s\n' "$body" | grep -oE 'burl-discovery-netns: [0-9]+ arm\(s\) passed, [0-9]+ failed' | tail -1)"
     if [ -z "$verdict" ]; then
       printf '  %-22s  no verdict in its log\n' "$name"
-      missing+=("$name"); unreadable=$(( unreadable + 1 ))
+      missing+=("$name"); missing_attrs+=("$attr"); unreadable=$(( unreadable + 1 ))
       continue
     fi
     printf '  %-22s  %s\n' "$name" "${verdict#burl-discovery-netns: }"
@@ -111,13 +124,13 @@ for spec in "$@"; do
   if [ "$name" = "burl-dist-linux" ]; then
     if ! tree_log="$($log_cmd "$attr.tree" 2>/dev/null)"; then
       printf '  %-22s  no build log for its tree in this store -- substituted, or collected\n' "$name"
-      missing+=("$name"); unreadable=$(( unreadable + 1 ))
+      missing+=("$name"); missing_attrs+=("$attr.tree"); unreadable=$(( unreadable + 1 ))
       continue
     fi
     verdict="$(printf '%s\n' "$tree_log" | grep -oE '[0-9]+ ELF file\(s\) need at most GLIBC_2\.[0-9]+ and name no /nix/store path' | tail -1)"
     if [ -z "$verdict" ]; then
       printf '  %-22s  no gate verdict in the log of its tree\n' "$name"
-      missing+=("$name"); unreadable=$(( unreadable + 1 ))
+      missing+=("$name"); missing_attrs+=("$attr.tree"); unreadable=$(( unreadable + 1 ))
       continue
     fi
     printf '  %-22s  %s\n' "$name" "$verdict"
@@ -143,7 +156,7 @@ for spec in "$@"; do
       # A spec that ran nothing (a filter or a glob that matched
       # nothing) reads as a clean zero and is not.
       printf "  %-22s  counted 0 examples -- suspicious\n" "$name"
-      missing+=("$name"); unreadable=$(( unreadable + 1 ))
+      missing+=("$name"); missing_attrs+=("$attr"); unreadable=$(( unreadable + 1 ))
     fi
   elif [ -n "$scenarios" ]; then
     printf '  %-22s  %s\n' "$name" "$scenarios"
@@ -152,7 +165,7 @@ for spec in "$@"; do
   else
     if expects_counts "$name"; then
       printf '  %-22s  its log carries no count line\n' "$name"
-      missing+=("$name"); unreadable=$(( unreadable + 1 ))
+      missing+=("$name"); missing_attrs+=("$attr"); unreadable=$(( unreadable + 1 ))
     else
       printf '  %-22s  built here; its log reports no counts\n' "$name"
     fi
@@ -178,9 +191,12 @@ if [ "$unreadable" -gt 0 ]; then
   echo
   echo "The build still exited 0, so every check genuinely passed -- a"
   echo "missing log says something about this store, not about the tree."
-  echo "To get real numbers, make the suites run here rather than be reused:"
+  echo "To read their counts, run them again on the build box, pinned to its"
+  echo "store (nix/deskbox/recount.sh says why). A plain \`nix build --rebuild\`"
+  echo "through the builders hook does not do it: a builder that already holds"
+  echo "the output compares it and runs nothing."
   echo
-  echo "    nix build --rebuild .#checks.$system.burl-backend-spec"
+  echo "    bash nix/deskbox/recount.sh ${missing_attrs[*]}"
 else
   echo "  total: $total_examples examples, $total_failures failures"
   echo
