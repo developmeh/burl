@@ -423,6 +423,7 @@ module Burl
                     in .added?   then Palette.seen_added
                     in .changed? then Palette.text
                     in .removed? then Palette.seen_removed
+                    in .remark?  then Palette.remark
                     end
             meta_x += bell_text("#{part} ", meta_x, ry + 18, 11, color)
           end
@@ -506,7 +507,9 @@ module Burl
           # The view's filter follows the tab (REVIEW 1165 item 4), with
           # tracking on only: off, the view opens on the strip, filter off
           # (Paul, 2026-11-06: "The strip, filter off").
-        in .open_updates? then open_updates!(filter: @bell_tab.questions? && @bell.try(&.tracking) == true)
+          # From Remarks the view opens on its remarks chip (REVIEW 1522).
+        in .open_updates?
+          open_updates!(filter: @bell_tab.questions? && @bell.try(&.tracking) == true, remarks: @bell_tab.remarks?)
         in .turn_on?
           close_bell!
           @actions["settings"].call
@@ -569,14 +572,22 @@ module Burl
         close_bell!
         return unless guidance_editor_left?(arrival: true)
         navigate_to!(row.note_id)
+        open_remark_line!(row.note_id, row.line_id)
+      end
+
+      # The note `note_id`, just navigated to, with the caret on the line
+      # `line_id` and its card open; a line that is gone opens the note at
+      # the top and says so. The bell's Remarks rows and the Updates view's
+      # remark rows land here.
+      private def open_remark_line!(note_id : Int64, line_id : String) : Nil
         sync_body_to_selection!
         return unless @tree.selected_row
-        unless line = annotation_buffer_row(row.line_id)
-          follow_to_line!(row.note_id, nil, line_gone: true)
+        unless line = annotation_buffer_row(line_id)
+          follow_to_line!(note_id, nil, line_gone: true)
           return
         end
         land_caret_on_line!(line)
-        open_remark_card!(row.line_id)
+        open_remark_card!(line_id)
       end
 
       # --- the manifest -----------------------------------------------------

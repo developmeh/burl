@@ -1,6 +1,7 @@
 require "./notes"
 require "./seen"
 require "./bell"
+require "./remark_news"
 
 module Burl
   # The full-page Updates view's rows (plan 369 slice 3, REVIEW 1135; frames
@@ -57,13 +58,24 @@ module Burl
       Counted
       Changed
       NewNote
+      # A note whose only news since you looked is new remarks (REVIEW 1522
+      # item 3, frame 369-R2), or any row of the remarks chip's list.
+      Remarked
     end
 
     # One note in the change list. The counts are 0 unless `said` is
     # `Counted`. `open` is how many open questions it holds, for its
-    # '? N open' marker.
+    # '? N open' marker. `remarks` is how many remarks on it are new to
+    # you, for its '✎ N new' marker (REVIEW 1522 item 3); `remark_line` the
+    # line of the newest of them, where a remark row's click lands, and
+    # `remark_author` who wrote it.
     record Row, note_id : Int64, title : String, updated_at : String, said : Said,
-      added : Int32, changed : Int32, removed : Int32, open : Int32
+      added : Int32, changed : Int32, removed : Int32, open : Int32,
+      remarks : Int32 = 0, remark_line : String? = nil, remark_author : String? = nil
+
+    # A note's new remarks, summed over its lines: how many, and the line
+    # and remark that are newest.
+    record Remarked, count : Int32, newest : RemarkNews::Line
 
     # One note holding open questions (U8): its first open question, which
     # is where a click lands, and when that was asked -- the heading line's
@@ -80,10 +92,62 @@ module Burl
     # The change list for `window`, newest first by the note's `updated_at`,
     # the id breaking a tie as the bell's does. `questions` is the bell
     # engine's `#open_questions`, for each row's marker.
+    #
+    # `news` is `RemarkNews#lines`: each row carries its note's new
+    # remarks, and since you looked a note whose only news is remarks is
+    # listed too, at its newest remark's time (REVIEW 1522 item 3). The
+    # other windows list by time, not by what you have read, so they mark
+    # remarks and add no rows.
     def self.changes(db : DB::Database, notes : Notes, seen : Seen, window : Window, now : Time,
-                     questions : Array({Int64, Array(Int32)})) : Array(Row)
+                     questions : Array({Int64, Array(Int32)}),
+                     news : Array(RemarkNews::Line) = [] of RemarkNews::Line) : Array(Row)
       open = questions.map { |(id, lines)| {id, lines.size} }.to_h
-      window.looked? ? looked(db, notes, seen, open) : windowed(db, window, now, open)
+      remarked = by_note(notes, news)
+      rows = window.looked? ? looked(db, notes, seen, open) : windowed(db, window, now, open)
+      rows = rows.map { |row| with_remarks(row, remarked[row.note_id]?) }
+      return rows unless window.looked?
+      listed = rows.map(&.note_id).to_set
+      only = remarked.compact_map do |(id, r)|
+        next if listed.includes?(id)
+        note = notes.find(id) || next
+        remark_row(note, r, open[id]? || 0)
+      end
+      (rows + only).sort_by { |row| {row.updated_at, row.note_id} }.reverse!
+    end
+
+    # The remarks chip's list: every note with remarks new to you, however
+    # old, newest remark first (REVIEW 1522 item 3), as the questions chip
+    # lists every note holding one.
+    def self.remarked(notes : Notes, news : Array(RemarkNews::Line),
+                      questions : Array({Int64, Array(Int32)})) : Array(Row)
+      open = questions.map { |(id, lines)| {id, lines.size} }.to_h
+      by_note(notes, news).compact_map do |(id, r)|
+        note = notes.find(id) || next
+        remark_row(note, r, open[id]? || 0)
+      end.sort_by { |row| {row.updated_at, row.note_id} }.reverse!
+    end
+
+    # `news` by note id, each note's lines summed. A remark on a note that
+    # is gone is left out.
+    private def self.by_note(notes : Notes, news : Array(RemarkNews::Line)) : Hash(Int64, Remarked)
+      out = {} of Int64 => Remarked
+      news.group_by(&.note_stable_id).each do |(stable, lines)|
+        id = notes.resolve_stable_id(stable) || next
+        newest = lines.max_by { |l| {l.newest.at, l.newest.stable_id} }
+        out[id] = Remarked.new(lines.sum(&.new_count), newest)
+      end
+      out
+    end
+
+    private def self.with_remarks(row : Row, r : Remarked?) : Row
+      return row unless r
+      row.copy_with(remarks: r.count, remark_line: r.newest.line_stable_id, remark_author: r.newest.newest.author)
+    end
+
+    private def self.remark_row(note : Note, r : Remarked, open : Int32) : Row
+      Row.new(note_id: note.id, title: note.title, updated_at: r.newest.newest.at, said: Said::Remarked,
+        added: 0, changed: 0, removed: 0, open: open, remarks: r.count,
+        remark_line: r.newest.line_stable_id, remark_author: r.newest.newest.author)
     end
 
     # Every note changed since you looked. The diffs are `Seen`'s, which

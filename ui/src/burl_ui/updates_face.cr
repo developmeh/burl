@@ -36,15 +36,19 @@ module Burl
     # state to U10, and tracking off to U12. Where no frame drew one, the
     # words were ruled on plan 369 on 2026-11-06.
     module UpdatesFace
-      TITLE    = "UPDATES"
-      SINCE    = "since"
-      FILTER   = "? open questions"
-      FURTHER  = "Look further back:"
-      NO_OPEN  = "No open questions."
-      STRIP    = "'Since you looked' needs changes tracking, which is off for this notebook."
-      TURN_ON  = "Turn it on"
-      BACK     = "← Updates"
-      ESC_HINT = "esc"
+      TITLE  = "UPDATES"
+      SINCE  = "since"
+      FILTER = "? open questions"
+      # REVIEW 1522 item 3, frame 369-R2: the remarks chip, and its list's
+      # empty sentence.
+      REMARKS    = "✎ new remarks"
+      NO_REMARKS = "No new remarks."
+      FURTHER    = "Look further back:"
+      NO_OPEN    = "No open questions."
+      STRIP      = "'Since you looked' needs changes tracking, which is off for this notebook."
+      TURN_ON    = "Turn it on"
+      BACK       = "← Updates"
+      ESC_HINT   = "esc"
 
       # The window tabs, left to right, as U6 labels them.
       TABS = [
@@ -56,20 +60,32 @@ module Burl
 
       # U8 names the filter in the title, as the search's header names its
       # query.
-      def self.title(filter : Bool) : String
-        filter ? "#{TITLE} ?open" : TITLE
+      def self.title(filter : Bool, remarks : Bool = false) : String
+        return "#{TITLE} ?open" if filter
+        remarks ? "#{TITLE} ✎new" : TITLE
       end
 
       # The line under the tabs: U6 since you looked, U9 under a window.
       # 'all' was not drawn; it reads as U8's "any time" does.
-      def self.count_line(window : Burl::Updates::Window, notes : Int32, open : Int32) : String
+      #
+      # Since you looked, the new remarks are counted too, when there are
+      # any (369-R2's "· 2 new remarks"); a line with none is as it was.
+      def self.count_line(window : Burl::Updates::Window, notes : Int32, open : Int32, remarks : Int32 = 0) : String
         changed = "#{plural(notes, "note")} changed"
         case window
-        in .looked? then "#{changed} since you looked#{BellFace::SEP}#{plural(open, "open question")}"
-        in .day?    then "#{changed} in the last day"
-        in .week?   then "#{changed} in the last week"
-        in .all?    then "#{changed} at any time"
+        in .looked?
+          line = "#{changed} since you looked#{BellFace::SEP}#{plural(open, "open question")}"
+          remarks > 0 ? "#{line}#{BellFace::SEP}#{plural(remarks, "new remark")}" : line
+        in .day?  then "#{changed} in the last day"
+        in .week? then "#{changed} in the last week"
+        in .all?  then "#{changed} at any time"
         end
+      end
+
+      # The remarks chip's line: how many remarks are new, in how many
+      # notes, whenever they were written.
+      def self.remarks_line(remarks : Int32, notes : Int32) : String
+        "#{plural(remarks, "new remark")} in #{plural(notes, "note")}#{BellFace::SEP}any time"
       end
 
       # U8's line with the filter on.
@@ -107,6 +123,12 @@ module Burl
           BellFace.what_parts(row.added, row.changed, row.removed).map { |(text, part)| {text, part.as(BellFace::Part?)} }
         in .changed?  then [{"changed", nil.as(BellFace::Part?)}]
         in .new_note? then [{"new note", nil.as(BellFace::Part?)}]
+        in .remarked?
+          # 369-R2: "2 new remarks, burl-mcp on lenovo"; a person's remark
+          # from another machine names no device id, as its card does not.
+          who = row.remark_author.try { |a| person?(a) ? nil : a }
+          news = plural(row.remarks, "new remark")
+          [{who ? "#{news}, #{who}" : news, BellFace::Part::Remark.as(BellFace::Part?)}]
         end
       end
 
@@ -124,6 +146,12 @@ module Burl
       def self.back_x(pane_x : Int32, pane_w : Int32, w : Int32) : Int32?
         return nil if pane_w < w + 2 * BACK_INSET
         {pane_x + pane_w - BACK_RIGHT - w, pane_x + BACK_INSET}.max
+      end
+
+      # A person's remark: a device id, or this device's own (a scripted
+      # one in the render harness), as `App#person?` reads it.
+      private def self.person?(author : String) : Bool
+        Burl::DeviceId.shaped?(author) || author == Burl::DeviceId.current
       end
 
       private def self.plural(n : Int32, word : String) : String

@@ -14,6 +14,8 @@ module Burl
         Added
         Changed
         Removed
+        # A row's remark news, in the remark colour (REVIEW 1522, 369-R2).
+        Remark
       end
 
       # Every time the popup prints, in one place: `05Nov2026 14:31 EST`, a
@@ -131,6 +133,11 @@ module Burl
       # U4's marker on a note holding an unanswered question.
       def self.open_marker(open : Int32) : String?
         open > 0 ? "? #{open} open" : nil
+      end
+
+      # 369-R2's marker on a note with remarks new to you.
+      def self.remark_marker(remarks : Int32) : String?
+        remarks > 0 ? "✎ #{remarks} new" : nil
       end
     end
   end

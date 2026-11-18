@@ -38,7 +38,11 @@ module Burl
       @updates_open = false
       @updates_window = Burl::Updates::Window::Looked
       @updates_filter = false
+      # The remarks chip (REVIEW 1522 item 3), on only while the questions
+      # chip is off: each narrows the list to its own notes.
+      @updates_remarks = false
       @updates_rows = [] of Burl::Updates::Row
+      @updates_remarked = [] of Burl::Updates::Row
       @updates_asking = [] of Burl::Updates::Asking
       @updates_asking_memo = Burl::Updates::AskingMemo.new
       @updates_tracking = false
@@ -53,6 +57,7 @@ module Burl
       enum UpdatesTarget
         Tab
         Filter
+        RemarksFilter
         Row
         Further
         TurnOn
@@ -61,7 +66,8 @@ module Burl
       # A target's payload: the window a tab or a wider window picks, or the
       # note and question line a row opens.
       record UpdatesHit, target : UpdatesTarget, rect : Tuple(Int32, Int32, Int32, Int32),
-        window : Burl::Updates::Window? = nil, note_id : Int64? = nil, line : Int32? = nil
+        window : Burl::Updates::Window? = nil, note_id : Int64? = nil, line : Int32? = nil,
+        remark_line : String? = nil
 
       # U6-U12's geometry, read off the frames' generator
       # (`U-frames-generator-r2.sh`, attached to REVIEW 1135), with the
@@ -90,10 +96,11 @@ module Burl
       # chosen in this notebook (ruled 2026-11-06, P10). The filter follows
       # the popup's tab: on from Questions, off from Changes (REVIEW 1165
       # item 4). Off with tracking off is the strip (P1).
-      def open_updates!(filter : Bool = false) : Nil
+      def open_updates!(filter : Bool = false, remarks : Bool = false) : Nil
         close_bell!
         hide_reference!
         @updates_filter = filter
+        @updates_remarks = remarks && !filter
         @updates_window = remembered_updates_window
         @updates_scroll = 0
         @updates_back = nil
@@ -155,8 +162,10 @@ module Burl
                           else
                             [] of Burl::Updates::Asking
                           end
+        news = remark_news.lines
+        @updates_remarked = @updates_remarks ? Burl::Updates.remarked(@notes, news, questions) : [] of Burl::Updates::Row
         @updates_rows = if @updates_tracking || !@updates_window.looked?
-                          Burl::Updates.changes(@db.db, @notes, seen, @updates_window, updates_now, questions)
+                          Burl::Updates.changes(@db.db, @notes, seen, @updates_window, updates_now, questions, news)
                         else
                           [] of Burl::Updates::Row
                         end
@@ -167,11 +176,12 @@ module Burl
       # With tracking off the change list is the strip (U12), whatever the
       # window: 1135 item 9's option C.
       private def updates_strip? : Bool
-        !@updates_tracking && !@updates_filter
+        !@updates_tracking && !@updates_filter && !@updates_remarks
       end
 
       private def updates_row_count : Int32
         return @updates_asking.size if @updates_filter
+        return @updates_remarked.size if @updates_remarks
         updates_strip? ? 0 : @updates_rows.size
       end
 
@@ -188,6 +198,7 @@ module Burl
       private def pick_updates_window!(window : Burl::Updates::Window) : Nil
         @updates_window = window
         @updates_filter = false
+        @updates_remarks = false
         @updates_scroll = 0
         if db_on_disk?
           @settings.updates_windows[@db.path] = window.key
@@ -198,6 +209,14 @@ module Burl
 
       private def toggle_updates_filter! : Nil
         @updates_filter = !@updates_filter
+        @updates_remarks = false
+        @updates_scroll = 0
+        refresh_updates!
+      end
+
+      private def toggle_updates_remarks! : Nil
+        @updates_remarks = !@updates_remarks
+        @updates_filter = false
         @updates_scroll = 0
         refresh_updates!
       end
@@ -211,7 +230,7 @@ module Burl
       # The tabs dim while the filter is on (item 6), and with tracking off
       # (U12): there is no change list for them to choose.
       private def updates_tabs_dim? : Bool
-        @updates_filter || !@updates_tracking
+        @updates_filter || @updates_remarks || !@updates_tracking
       end
 
       # The control row, left to right: "since", the four tabs, the filter,
@@ -227,11 +246,11 @@ module Burl
           yield UpdatesTarget::Tab, window, label, x, y, w
           x += w + TASKS_CHIP_GAP
         end
-        if updates_filter_wrapped?
-          yield UpdatesTarget::Filter, nil, UpdatesFace::FILTER, first_x, y + UPDATES_WRAP_DY, updates_filter_w
-        else
-          yield UpdatesTarget::Filter, nil, UpdatesFace::FILTER, x + UPDATES_FILTER_GAP, y, updates_filter_w
-        end
+        # The two chips, questions then remarks (369-R2), on the tabs' line
+        # or wrapped together under it.
+        fx, fy = updates_filter_wrapped? ? {first_x, y + UPDATES_WRAP_DY} : {x + UPDATES_FILTER_GAP, y}
+        yield UpdatesTarget::Filter, nil, UpdatesFace::FILTER, fx, fy, updates_filter_w
+        yield UpdatesTarget::RemarksFilter, nil, UpdatesFace::REMARKS, fx + updates_filter_w + UPDATES_FILTER_GAP, fy, updates_remarks_w
       end
 
       private def updates_tabs_x : Int32
@@ -242,11 +261,15 @@ module Burl
         measure_text(UpdatesFace::FILTER, MENU_FONT_SIZE) + 2 * TASKS_CHIP_PAD
       end
 
-      # Whether the filter would end past the pane's right inset on the
+      private def updates_remarks_w : Int32
+        measure_text(UpdatesFace::REMARKS, MENU_FONT_SIZE) + 2 * TASKS_CHIP_PAD
+      end
+
+      # Whether the chips would end past the pane's right inset on the
       # tabs' line.
       def updates_filter_wrapped? : Bool
         tabs_w = UpdatesFace::TABS.sum { |(_, label)| measure_text(label, MENU_FONT_SIZE) + 2 * TASKS_CHIP_PAD + TASKS_CHIP_GAP }
-        updates_tabs_x + tabs_w + UPDATES_FILTER_GAP + updates_filter_w > updates_right
+        updates_tabs_x + tabs_w + UPDATES_FILTER_GAP + updates_filter_w + UPDATES_FILTER_GAP + updates_remarks_w > updates_right
       end
 
       # How far everything under the control row moves down: the wrapped
@@ -278,7 +301,12 @@ module Burl
             row = @updates_asking[i]
             hits << UpdatesHit.new(UpdatesTarget::Row, rect, note_id: row.note_id, line: row.line)
           else
-            hits << UpdatesHit.new(UpdatesTarget::Row, rect, note_id: @updates_rows[i].note_id)
+            # A remark row lands on its newest remarked line (1522 item 3's
+            # Fails): the remarks chip's rows, and since you looked a note
+            # whose only news is remarks.
+            row = @updates_remarks ? @updates_remarked[i] : @updates_rows[i]
+            remark = row.said.remarked? ? row.remark_line : nil
+            hits << UpdatesHit.new(UpdatesTarget::Row, rect, note_id: row.note_id, remark_line: remark)
           end
         end
         updates_further_targets(hits)
@@ -288,7 +316,7 @@ module Burl
 
       # U10's "Look further back:" links, when the list is empty.
       private def updates_further_targets(hits : Array(UpdatesHit)) : Nil
-        return if !updates_row_count.zero? || @updates_filter || updates_strip?
+        return if !updates_row_count.zero? || @updates_filter || @updates_remarks || updates_strip?
         x = body_text_x + measure_text(UpdatesFace::FURTHER, UPDATES_LINE_PX) + 12
         UpdatesFace.wider(@updates_window).each do |window|
           w = measure_text(window.key, UPDATES_LINE_PX)
@@ -337,7 +365,8 @@ module Burl
         case hit.target
         in .tab?, .further? then hit.window.try { |w| pick_updates_window!(w) }
         in .filter?         then toggle_updates_filter!
-        in .row?            then open_updates_row!(hit.note_id, hit.line)
+        in .remarks_filter? then toggle_updates_remarks!
+        in .row?            then open_updates_row!(hit.note_id, hit.line, hit.remark_line)
         in .turn_on?
           # As the popup's strip does (Paul, 2026-11-05: "Open Settings").
           @actions["settings"].call
@@ -347,11 +376,17 @@ module Burl
       # U11: the note opened, in the changes view; with the filter on, in
       # the reading view at its first open question, as a question result
       # opens (U8's caption). '← Updates' is offered on it either way (P5).
-      private def open_updates_row!(note_id : Int64?, line : Int32?) : Nil
+      #
+      # A remark row lands on its remarked line with the card open, as a
+      # bell Remarks row does (REVIEW 1522 item 3), and not on a changes
+      # view with no changed line to mark.
+      private def open_updates_row!(note_id : Int64?, line : Int32?, remark_line : String? = nil) : Nil
         id = note_id || return
         @updates_open = false
         navigate_to!(id)
-        if line
+        if remark_line
+          open_remark_line!(id, remark_line)
+        elsif line
           open_results_question!(line)
         else
           show_changes_view!
@@ -375,7 +410,7 @@ module Burl
       # The once-a-minute refresh while 'day' or 'week' is shown (F3),
       # beside the tree's other per-frame ticks in `#update_tree`.
       private def tick_updates(seconds : Float64) : Nil
-        refresh_updates! if @updates_ticker.tick(seconds, @updates_open, @updates_window, @updates_filter)
+        refresh_updates! if @updates_ticker.tick(seconds, @updates_open, @updates_window, @updates_filter || @updates_remarks)
       end
 
       # A script's `wait:` passes time the windows must see too: the rows
