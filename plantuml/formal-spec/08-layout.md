@@ -981,6 +981,10 @@ before and draws exactly as if written under it (T166: the same SVG).
   note beside one after a note above or below it (`ClassCastException`:
   `CommunicationTileNoteTop` or `Bottom` cannot be cast to
   `CommunicationTileSelf`; all 14 such sources of census 1226).
+  **Re-measured on 1.2026.10 (a00eddaf), 2026-11-18, plan 1354 G2 and
+  G3:** upstream be41235d draws both, each note wrapping the tile before
+  it; the shard draws them (`spec/fixtures/render/oracle/selfnotes-*`,
+  `selfstack-*`).
 - **On an edge message** the side written is overridden: a message to or
   from the left edge takes its note on the right, one at the right edge
   on the left (`MessageExo.overrideNotePosition`, `:62-69`), placed from
@@ -1134,7 +1138,14 @@ way and a self-message either way, three notes, wide side notes):
   self tile): a note beside it after one above or below it makes
   1.2026.8 fail (exit 200, s33-s36, s45-s48), and the shard refuses it so,
   "a note beside a self-message with a note above or below it". A side
-  note first and then a top or bottom one draws (s29).
+  note first and then a top or bottom one draws (s29). **Re-measured on
+  1.2026.10 (a00eddaf), 2026-11-18, plan 1354 G3:** upstream be41235d
+  lets a side note wrap any tile, so it draws: a right note starts at the
+  top or bottom wrapper's `getMaxX`, the larger of the loop's and the
+  loop's `getMinX` plus that note's width, and a left note ends at
+  `getMinX`; both sit at the row's top. An earlier note on the same side
+  stays drawn and in the canvas (`selfstack-rtr-wide`), where on an edge
+  message the later one supersedes it. The refusal is gone.
 - **Two notes on one side** of a message: the later wrapper makes its own
   note's edge the row's `getMinX` (left) or `getMaxX` (right), not the
   wider of the two, so an earlier, wider note on that side reaches
