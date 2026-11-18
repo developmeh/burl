@@ -2,6 +2,11 @@ require "./app"
 require "./app_action_rescue"
 require "./app_next_action"
 require "./app_key_input"
+# CARETBOUNCE (plan 285): the caret's screen row kept across a reload, and
+# the BURL_UI_CARET_TRACE test hook. Here because ui.cr and app_draw.cr are
+# at the 500-line bound (burl-shape).
+require "./app_caret_anchor"
+require "./app_caret_trace"
 
 module Burl
   module UI

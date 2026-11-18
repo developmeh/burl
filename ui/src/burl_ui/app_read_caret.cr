@@ -214,6 +214,47 @@ module Burl
         read_caret ? @read_anchor : nil
       end
 
+      # --- surviving a reload (CARETBOUNCE, C1) ---------------------------
+      #
+      # The caret and anchor are byte offsets into the body, and a reload
+      # rebuilds the body. An outside write above the caret -- lines added
+      # or removed, or one line made longer -- left the same offset pointing
+      # into different text, so the caret moved to another line (measured
+      # in note 1523: one longer line above moved it from line 30 to 23, in
+      # markdown, rich text and a table alike). So `#reload_body_from_tree!`
+      # takes the caret's (line stable id, column) before it rebuilds and
+      # turns it back into an offset after, the way C2 keeps the editor's.
+      record ReadLineAnchor, note : Int64?, caret : {String, Int32}, anchor : {String, Int32}
+
+      # The reading caret by line, or nil when there is none, or its line
+      # has no id to find again.
+      private def read_line_anchor : ReadLineAnchor?
+        caret = read_caret || return nil
+        at = read_line_of(caret) || return nil
+        ReadLineAnchor.new(@body_note_id, at, read_line_of(read_selection_anchor || caret) || at)
+      end
+
+      private def read_line_of(offset : Int32) : {String, Int32}?
+        pos = body_pos_of(offset)
+        id = @body_editor.line_id(pos.row) || return nil
+        {id, pos.col}
+      end
+
+      # Puts the reading caret back on its line in the rebuilt body. A line
+      # that is gone leaves the offset as it was, the old behaviour.
+      private def restore_read_line_anchor!(saved : ReadLineAnchor?) : Nil
+        return unless saved && saved.note == @body_note_id && @read_caret_note == @body_note_id
+        caret = read_offset_of(saved.caret) || return
+        @read_caret = caret
+        @read_anchor = read_offset_of(saved.anchor) || caret
+      end
+
+      private def read_offset_of(at : {String, Int32}) : Int32?
+        row = annotation_buffer_row(at[0]) || return nil
+        col = at[1].clamp(0, @body_editor.line(row).size)
+        body_offset_of(RaylibWidgets::TextEditor::Pos.new(row, col))
+      end
+
       # A press at (`px`, `py`) in the reading view: the caret goes under
       # it, and the drag starts. Says whether it placed one, which is
       # false only when the view has no body text to stand in.
