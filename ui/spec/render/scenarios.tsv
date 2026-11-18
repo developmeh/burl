@@ -8125,3 +8125,12 @@ tree-autoscroll-mid-pane	tree-hover:60:300,tree-press:100:103,tree-move:100:103:
 # Control: the pointer at the bottom edge's height but out over the body pane (x 500).
 # A row carried out of the tree scrolls nothing.
 tree-autoscroll-off-pane	tree-hover:60:300,tree-press:100:103,tree-move:100:103:0.35,tree-move:500:775:0.5	24	1280x800
+
+# 285 BUG CLIPLINK: a link clipped out of a code line is not reported as
+# drawn (narrow), and the same link on screen still is, and still follows
+# (wide).
+cliplink-narrow	-	4	800x700
+cliplink-narrow-src	edit-body	4	800x700
+cliplink-wide	-	4	1280x800
+cliplink-wide-click	click:620:84	4	1280x800
+cliplink-partial-hover	body-link-hover:0	4	800x700

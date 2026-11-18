@@ -1,0 +1,17 @@
+# 285 BUG CLIPLINK, burl-support's C1. At 800x700 the code line's [[Inbox]]
+# starts inside the body pane and runs past its edge, so it is drawn in
+# part. It is reported, and its box is cut to the part drawn: the scripted
+# hover pin aims at the box's centre, which lands on the link's ink and
+# brings the hand up. Uncut, the centre sat past the pane's edge and the
+# pin hovered nothing.
+mode Tree
+row 0 title Clip notes
+body_text Notes.\n\n```\nthe files live in: [[Inbox]]\n```
+body_links Inbox
+body_link_cursor true
+# The line is measured so that both readings are decisive: DejaVu Sans at
+# the code size puts [[Inbox]] (about 61 px) at x 545, so the cut box is
+# 545..560 with its centre at 552, on ink, and the uncut box's centre is at
+# 576, past the pane. An earlier line put the link at 498..559, wholly
+# inside, and so could not tell a cut box from an uncut one.
+body_link_covers 552 84 Inbox

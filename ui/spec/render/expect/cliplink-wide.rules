@@ -1,0 +1,7 @@
+# 285 BUG CLIPLINK, the control: at 1280x800 the same link is on screen,
+# and reported.
+mode Tree
+selected 0
+row 0 title Clip notes
+body_text Notes.\n\n```\nthe screenshots are in [[Inbox]]\n```
+body_links Inbox
