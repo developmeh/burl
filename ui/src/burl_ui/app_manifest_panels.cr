@@ -181,6 +181,10 @@ module Burl
               # Take theirs is drawn enabled.
               j.field "attachment", c.attachment || ""
               j.field "take_theirs", conflict_theirs_takeable?
+              # ADR-0056 NH-2: a same-file row's line under its question
+              # (where the name reaches, or what blocks it), and its answers.
+              j.field "name_choice", conflict_same_file?(c) ? (conflict_name_choice(c).try(&.refused) || name_choice_reach(c) || "") : ""
+              j.field "answers", conflict_button_labels(c).join(" / ")
               # A scalar row's context half (#385), and the reason
               # the three strings above are no longer the whole row.
               # They render the fields still in question; this is

@@ -118,6 +118,12 @@ module Burl
       # looking at now.
       @conflict_refusal : Tuple(Int64, String)? = nil
 
+      # ADR-0056 NH-2: what choosing the copy's name would do, for the row
+      # it was asked of. One slot for the same reason as the refusal's, and
+      # asked once per row rather than every frame: `Conflicts.name_choice`
+      # previews S1-2's rename over every note sharing the file.
+      @conflict_name_choice : Tuple(Int64, Int64, Burl::Conflicts::NameChoice?)? = nil
+
       # Drains `path` into the open database — the "Import from a copy..."
       # landing point, in two halves since #434: `#preview_copy!` asks
       # what a drain would do and shows it, `#apply_merge_preview!` is
@@ -212,6 +218,7 @@ module Burl
         # refusal held over from the first would be answering about a row
         # that is not in this snapshot.
         @conflict_refusal = nil
+        @conflict_name_choice = nil
         if @conflicts.empty?
           @mode = Mode::Tree
           return
@@ -227,6 +234,7 @@ module Burl
         @conflicts = @db.pending_conflicts
         @conflict_index = 0
         @conflict_refusal = nil
+        @conflict_name_choice = nil
         !@conflicts.empty?
       end
 
@@ -676,12 +684,69 @@ module Burl
           draw_text(line, x + CONFLICT_PAD, row, CONFLICT_NOTE_FONT_SIZE, Palette.muted)
           row += CONFLICT_NOTE_LINE_H
         end
+        return draw_name_choice(conflict, x, row, text_w) if conflict_same_file?(conflict)
         return if conflict_theirs_takeable?
         row += ROW_HEIGHT - 4
-        (conflict_same_file?(conflict) ? ATTACHMENT_SAME_FILE_LINES : ATTACHMENT_ABSENT_LINES).each do |line|
+        ATTACHMENT_ABSENT_LINES.each do |line|
           draw_text(line, x + CONFLICT_PAD, row, MENU_FONT_SIZE, Palette.text)
           row += ROW_HEIGHT - 4
         end
+      end
+
+      # ADR-0056 NH-2, as REVIEW 1538 draws it: the question, then which
+      # notes the copy's name reaches and how many links follow it (item 2),
+      # or what blocks it (item 3).
+      private def draw_name_choice(conflict : Burl::Conflicts::Pending, x : Int32, row : Int32,
+                                   text_w : Int32) : Nil
+        row += ROW_HEIGHT - 4
+        NAME_CHOICE_QUESTION.each do |line|
+          draw_text(line, x + CONFLICT_PAD, row, MENU_FONT_SIZE, Palette.text)
+          row += ROW_HEIGHT - 4
+        end
+        row += 6
+        refused = conflict_name_choice(conflict).try(&.refused)
+        text = refused || name_choice_reach(conflict)
+        return unless text
+        color = refused ? Palette.text : Palette.muted
+        Footer.wrap(text, text_w - CONFLICT_PAD, 2) { |s| measure_text(s, MENU_FONT_SIZE) }.each do |line|
+          draw_text(line, x + CONFLICT_PAD, row, MENU_FONT_SIZE, color)
+          row += ROW_HEIGHT - 4
+        end
+      end
+
+      NAME_CHOICE_QUESTION = ["The same file, under another name in the copy.",
+                              "Which name should it keep?"]
+
+      # REVIEW 1538 item 2's muted line: the notes the name is shared by,
+      # and the links that follow it. nil when there is nothing to say.
+      def name_choice_reach(conflict : Burl::Conflicts::Pending) : String?
+        choice = conflict_name_choice(conflict) || return nil
+        return nil if choice.holders.empty?
+        links = case choice.links
+                when 0 then ""
+                when 1 then ", and 1 link that names it follows"
+                else        ", and #{choice.links} links that name it follow"
+                end
+        "The name you choose is the one in every note that attaches it " \
+        "(#{choice.holders.join(", ")})#{links}."
+      end
+
+      # The row's name choice, asked once per row.
+      # Keyed on the row AND the database's data version (burl-support2,
+      # Q2): a holder archived, unarchived or renamed by another program
+      # while the panel is up re-asks, so Use is never drawn enabled or
+      # disabled off a stale preview. A busy database answers nil for this
+      # frame, uncached, rather than raising out of the draw (F1).
+      def conflict_name_choice(conflict : Burl::Conflicts::Pending) : Burl::Conflicts::NameChoice?
+        cached = @conflict_name_choice
+        return cached[2] if cached && cached[0] == conflict.id && cached[1] == @db_data_version
+        choice = begin
+          Burl::Conflicts.name_choice(@db, conflict)
+        rescue SQLite3::Exception
+          return nil
+        end
+        @conflict_name_choice = {conflict.id, @db_data_version, choice}
+        choice
       end
 
       # The dialog's subject: the note, then what kind of thing is asked
@@ -760,14 +825,15 @@ module Burl
         # An attachment row has two as well (ADR-0055): bytes have no
         # three-way text to edit.
         count = conflict.scalar? || conflict.attachment? ? 2 : 3
-        @actions["conflict-keep-mine"].call if Raygui.button(conflict_button_bounds(0, count), "Keep mine") != 0
+        keep, take_label = conflict_button_labels(conflict)
+        @actions["conflict-keep-mine"].call if Raygui.button(conflict_button_bounds(0, count), keep) != 0
         # Disabled while theirs' bytes are absent. `GuiSetState`, not
         # `Raygui.disable`, for `app_todo_context.cr`'s reason, and reset in
         # an `ensure` because the state is raygui's one global.
         takeable = conflict_theirs_takeable?
         take = begin
           Raygui.set_state(Raygui::State::Disabled.value) unless takeable
-          Raygui.button(conflict_button_bounds(1, count), "Take theirs")
+          Raygui.button(conflict_button_bounds(1, count), take_label)
         ensure
           Raygui.set_state(Raygui::State::Normal.value) unless takeable
         end
@@ -788,19 +854,25 @@ module Burl
       # 2026-11-04); the button is drawn disabled and `T` does nothing.
       def conflict_theirs_takeable? : Bool
         return true unless (c = current_conflict) && c.attachment?
-        return false if conflict_same_file?(c)
+        if conflict_same_file?(c)
+          choice = conflict_name_choice(c)
+          return !choice.nil? && choice.refused.nil?
+        end
         c.attachment_theirs.try(&.present) != false
       end
 
-      # What a row of the same large file under two names says under its
-      # sides (ADR-0056 NH-1, queued until NH-2 asks which name it keeps;
-      # wording ruled by burl-coordinator, 2026-11-18).
-      ATTACHMENT_SAME_FILE_LINES = ["The same file, under another name in the copy.",
-                                    "Choosing which name it keeps comes in a later version."]
+      # The two answers' labels. A same-file row's are the two names, as
+      # REVIEW 1538 draws them (`Keep same-x.txt`, `Use same-y.txt`).
+      def conflict_button_labels(conflict : Burl::Conflicts::Pending) : {String, String}
+        if conflict_same_file?(conflict)
+          {"Keep #{conflict.attachment_mine.not_nil!.filename}", "Use #{conflict.attachment_theirs.not_nil!.filename}"}
+        else
+          {"Keep mine", "Take theirs"}
+        end
+      end
 
       # Whether `conflict` is the same bytes under two names: both sides
-      # one digest. Take theirs is drawn disabled for it, as the backend
-      # refuses it (`Conflicts.take_attachment!`).
+      # one digest. Its answers are which name the file keeps (NH-2).
       def conflict_same_file?(conflict : Burl::Conflicts::Pending) : Bool
         return false unless conflict.attachment?
         mine, theirs = conflict.attachment_mine, conflict.attachment_theirs

@@ -337,7 +337,7 @@ module Burl
           else
             queue_attachment(sid, m.filename, m, t, base_obj, theirs_obj,
               "#{m.filename} here is #{t.filename} in the copy, the same file; choosing which name " \
-              "it keeps comes in a later version of burl, so for now keep yours") if theirs_obj
+              "it keeps is asked when you settle it") if theirs_obj
             queued << digest
           end
         end
