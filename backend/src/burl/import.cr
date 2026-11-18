@@ -2083,10 +2083,18 @@ module Burl
       # Opening is also the first check the source's store meets (#432):
       # `Migrate`'s superseded-tag sweep drops, on the scratch, every
       # object whose body is not in the current tag for its kind, and
-      # everything above it, and its foreign-key check refuses an edge
-      # with no object behind it. So kind-against-tag never reaches
-      # `.validate_adoption!` below, and a store with a dangling edge
-      # refuses here (both held by `import_validation_spec.cr`).
+      # everything above it. So kind-against-tag never reaches
+      # `.validate_adoption!` below (held by `import_validation_spec.cr`).
+      #
+      # **A dangling reference is refused here, by import's own check.**
+      # It used to be the open's: `Migrate.run` checked foreign keys on
+      # every open, and an edge with no object behind it refused there.
+      # Since plan 281's OPENFAST that check runs only when the migration
+      # wrote, so a source nothing needed to migrate is no longer looked
+      # at by it -- and a source is the one file burl opens that it did
+      # not write. Every key in it is checked before a row is read, and a
+      # dangling one refuses by table, rather than reaching home, whose
+      # `foreign_keys=1` would stop the copy with a bare constraint error.
       copy =
         begin
           Database.open(scratch)
@@ -2095,6 +2103,12 @@ module Burl
         end
       unknown =
         begin
+          dangling, rows = Stats.dangling_references_of(copy.db)
+          unless dangling.empty? # rule:importfk
+            named = dangling.map { |ref| "#{ref.table} -> #{ref.parent}, #{ref.rows}" }.join("; ")
+            raise Refused.new("the source cannot be opened, so nothing was drained -- it holds " \
+                              "#{rows} row#{rows == 1 ? "" : "s"} with dangling references (#{named})")
+          end
           SchemaKnowledge.unknown_objects_for(copy.db)
         ensure
           copy.close

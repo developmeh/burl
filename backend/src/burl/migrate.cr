@@ -351,6 +351,10 @@ module Burl
           begin
             conn.exec "BEGIN IMMEDIATE"
             begin
+              # What this transaction has changed, read before any step
+              # runs, for `#check_foreign_keys` at the bottom (plan 281,
+              # OPENFAST).
+              before = Writes.of(conn)
               # `version` is read for one purpose only, and it is worth
               # saying which now that no step branches on it: the stamp at
               # the bottom. Every guard below asks the *schema* what it is
@@ -740,7 +744,22 @@ module Burl
               # whole rebuild, so nothing checked them, and this is the only
               # thing standing between a botched copy and a file whose links
               # point at rows that are not there.
-              check_foreign_keys(conn)
+              #
+              # **And only when the transaction wrote something** (plan
+              # 281, OPENFAST). With nothing changed there is no copy to
+              # have botched, and the check is a full `foreign_key_check`
+              # of the file under the write lock: 2.36 s of the ~3.1 s a
+              # current burl.burl (334 MB) held it on every open, which a
+              # lane's two burl-mcp, started together, queued behind. What
+              # counts as "wrote" is asked of SQLite, not of the steps'
+              # return values: `total_changes()` for any row, and the
+              # schema cookie for any DDL, a `DROP TABLE` that dangles a key
+              # included. A step that changes something and reports
+              # `false` is still checked. A file written outside burl with
+              # keys off is not this check's business; `burl-backend
+              # stats` reports its dangling references
+              # (`Stats#dangling_references`).
+              check_foreign_keys(conn) if Writes.of(conn) != before # rule:fkwrote
               conn.exec "COMMIT"
             rescue ex
               begin
@@ -1356,6 +1375,16 @@ module Burl
     private def self.invalidate_live_tree(conn : DB::Connection) : Nil
       return unless table?(conn, "merkle_roots")
       conn.exec "DELETE FROM merkle_roots WHERE name = :name", Merkle::LIVE_ROOT
+    end
+
+    # The two counters SQLite keeps of what a connection has changed: rows
+    # written (`total_changes()`) and the schema cookie, which DDL moves.
+    # Equal before and after means the transaction between wrote nothing.
+    private record Writes, rows : Int64, schema : Int64 do
+      def self.of(conn : DB::Connection) : Writes
+        new(conn.scalar("SELECT total_changes()").as(Int64),
+          conn.scalar("PRAGMA schema_version").as(Int64))
+      end
     end
 
     private def self.check_foreign_keys(conn : DB::Connection) : Nil
