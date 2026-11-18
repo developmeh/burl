@@ -1689,11 +1689,11 @@ class Rules
     # was asked to measure is the shape this whole ticket is about.
     #
     # **Known blind spot, written down rather than left to be
-    # rediscovered: `scroll_offset` is 0 in every drag scenario there
-    # is.** Both sides of this comparison subtract the same local, so a
-    # wrong scroll basis cancels and this invariant could not see it.
-    # Closing that needs a drag held over a scrolled tree, which no
-    # scenario does; it is on the ledger rather than in this lane.
+    # rediscovered:** both sides of this comparison subtract the same
+    # scroll local, so a wrong scroll basis cancels and this invariant
+    # could not see it. The `tree-autoscroll-*` scenarios now hold a drag
+    # over a scrolled tree, so the rows they assert by title (`row N
+    # title`) are what would catch a wrong basis, not this check.
     if dt = m.drag_target
       {"line" => dt.line, "parent" => dt.parent}.each do |name, half|
         next unless half
@@ -1703,16 +1703,38 @@ class Rules
                 "(y #{half.y}, that row's band starts at #{band_y})" do
             half.y == band_y
           end
-        elsif name == "line" && half.row == m.rows.size && (last = m.row(m.rows.size - 1))
-          # The end-of-list drop: the line belongs on the bottom edge of
-          # the last row's band. No scenario exercises it -- see the
-          # ledger -- so this arm is written from the geometry rather
-          # than from a frame, and it is here so that the case fails
-          # loudly if it ever is exercised rather than passing silently.
+        elsif name == "line" && (last = m.rows.max_by?(&.index)) && half.row == last.index + 1
+          # A line one past the last DRAWN row: it belongs on the bottom
+          # edge of that row's band. That is the end-of-list drop when the
+          # whole list is drawn, and, in a tree scrolled down, a drop under
+          # the last row in view, whose index is not `rows.size - 1`
+          # (plan 285 backlog, burl-navbar, measured on
+          # `tree-autoscroll-down`'s first draft: rows 3-37 drawn, line
+          # at row 38). `tree-autoscroll-edge` draws that case, and
+          # `drop-line-rule-selftest.sh` holds this arm and its neighbours
+          # to a fixture of it.
+          #
+          # Only where the last drawn row really is the last one there is
+          # room for (burl-support's break pass): at the end of the list,
+          # as before, or with that row's band leaving less than a row
+          # before the tree's bottom. A tree that stopped drawing early
+          # would otherwise pass with its line under a row mid-pane.
+          #
+          # The lifted row is drawn during a carry (measured on
+          # `tree-autoscroll-edge`: rows 7-41, 35 of them, the lifted row
+          # among them and selected), so a line naming its index finds a
+          # drawn row above and never reaches this arm.
           last_band_bottom = last.band_bbox[1] + last.band_bbox[3]
-          check "drag target's line is drawn under the last row " \
-                "(y #{half.y}, last row's band ends at #{last_band_bottom})" do
-            half.y == last_band_bottom
+          tree_bottom = m.regions.find { |r| r.name == "tree" }.try { |t| t.bbox[1] + t.bbox[3] }
+          if half.row == m.rows.size || (tree_bottom && last_band_bottom + last.band_bbox[3] > tree_bottom)
+            check "drag target's line is drawn under the last row " \
+                  "(y #{half.y}, last row's band ends at #{last_band_bottom})" do
+              half.y == last_band_bottom
+            end
+          else
+            check "drag target's line names row #{half.row}, one past the last drawn row, " \
+                  "though the tree had room for it (last row's band ends at #{last_band_bottom}, " \
+                  "the tree at #{tree_bottom || "?"})" { false }
           end
         else
           check "drag target's #{name} names row #{half.row}, " \
