@@ -257,8 +257,22 @@ no `tag_prefixes` call, but were not read line by line.
       upgrade burl to open it", and the `-v9` object is still in the
       file. Master prints its "dropping … went with them" lines before
       the aborted delete, so its log names a loss that did not happen.
-  - Read off source, not measured: a v33 build refuses a v34 file whole
-    as schema it does not recognise (`recipe_acceptance`).
+  - ~~Read off source, not measured: a v33 build refuses a v34 file whole
+    as schema it does not recognise (`recipe_acceptance`).~~
+    **Corrected 2026-11-18, measured by burl-release** with the installed
+    1.73.0 (a v33 build) on copies of a v34 file. **That claim was wrong:
+    it does not refuse the file whole.**
+    - It READS the file: `stats` exits 0.
+    - It refuses WRITES: "this file's schema includes 1 object this build
+      does not recognise (table recipe_acceptance)", exit 1, and the
+      file is unchanged.
+    - It refuses `report` and `merge`, and home is left unchanged.
+    - burl-ui 1.73.0 lets you type, refuses the save, and keeps the text
+      in `~/.local/state/burl/recovered`. That part is relayed from
+      v1.73.0's release notes, not re-measured here.
+    The conclusion below still holds: nothing that build does writes to a
+    v34 file, so it cannot lose a large-file note's history. But it reads
+    the file rather than refusing it.
   - So a release from master between v34 and NH-1 would not lose a
     large-file note's history. It would still ship a large-file rename
     that does not drain for a shared file. The release coupling stands
