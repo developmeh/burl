@@ -8,6 +8,7 @@ require "./wiki_links"
 require "./citations"
 require "./attachment"
 require "./attachment_destinations"
+require "./html_export_questions"
 
 module Burl
   # "Export HTML...": a whole `.burl` (or one subtree of it) written out
@@ -597,7 +598,9 @@ module Burl
         options = citations.empty? ? Cmark::Option::None : Cmark::Option::Footnotes
         anchors = [] of String
         body = map_attachments(note.body, note.id, site)
+        body, cards, marks = question_cards(body, note.id, site)
         html = Cmark.gfm_to_html(markdown_with_links(body, site, anchors, citations), options)
+        html = put_question_cards(html, cards, marks) if marks
         anchors.empty? ? html : html.gsub(CODE_LINK) { anchors[$1.to_i] }
       else
         "<pre class=\"burl-source\">#{escaped_with_links(note.body, site)}</pre>\n"
@@ -865,6 +868,29 @@ module Burl
       th, td { border: 1px solid var(--rule); padding: 0.35rem 0.6rem;
                text-align: left; }
       img { max-width: 100%; }
+      /* A question card (BUG EXPORTKINDS, html_export_questions.cr), drawn as
+         burl-ui draws a question: .burl-question wraps it; its heading holds
+         .burl-question-kind, the grey "pick one · answered" tag; the
+         options are .burl-question-options, each led by .burl-question-mark,
+         ( ) (o) [ ] [x]; .burl-question-chosen is a ticked option in full
+         ink while the rest are muted; .burl-question-field is a short-answer
+         field, underlined, holding its answer once filled. */
+      .burl-question { margin: 1.75rem 0; }
+      .burl-question > h1, .burl-question > h2, .burl-question > h3,
+      .burl-question > h4, .burl-question > h5, .burl-question > h6
+        { color: var(--accent); margin-bottom: 0.6rem; }
+      .burl-question-kind { font-size: 0.75rem; font-weight: normal;
+                            color: var(--muted); margin-left: 0.6rem;
+                            white-space: nowrap; }
+      .burl-question-options { list-style: none; padding: 0; margin: 0; }
+      .burl-question-options li { margin: 0.25rem 0; padding-left: 2.1rem;
+                                  text-indent: -2.1rem; color: var(--muted); }
+      .burl-question-options li.burl-question-chosen { color: var(--fg); }
+      .burl-question-mark { font-family: ui-monospace, monospace;
+                            color: var(--accent); margin-right: 0.5rem; }
+      .burl-question-field { display: inline-block; min-width: 12rem;
+                             border-bottom: 1px solid var(--muted);
+                             text-indent: 0; }
       CSS
 
     # One complete page. `lang="en"` is a guess and the only one here --
