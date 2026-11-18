@@ -22,10 +22,12 @@ describe "several notes on one message, one of them above or below it (08 A13d, 
     end
   end
 
-  {"A -> A : s\nnote top : t\nnote left : l"     => {"a note beside a self-message with a note above or below it", 5},
-   "A -> A : s\nnote bottom : b\nnote right : r" => {"a note beside a self-message with a note above or below it", 5},
-   "A <- A : s\nnote top : t\nnote right : r"    => {"a note beside a self-message with a note above or below it", 5},
-   "A -> B : m\nnote left : l\nhnote top : t"    => {"an hnote or rnote above or below a message", 5}}.each do |body, (construct, line)|
+  # A note beside a self-message after one above or below it draws since
+  # plan 1354 G3 (1.2026.10; render_self_notes_spec's selfstack-*).
+  # In a group, though, the frame reaches 8 further right on 1.2026.10
+  # under a narrow top note (probe gtl, 2026-11-18), so it is refused.
+  {"A -> B : m\nnote left : l\nhnote top : t"                                => {"an hnote or rnote above or below a message", 5},
+   "participant Z\ngroup g\nA -> A : self\nnote top : t\nnote left : l\nend" => {"a note beside a self-message with a note above or below it, in a group", 7}}.each do |body, (construct, line)|
     it "refuses by name at its line: #{construct}" do
       ex = NoteFarSpec.refusal(body)
       ex.construct.should eq(construct)

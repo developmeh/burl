@@ -299,7 +299,7 @@ module PlantUML::Render
         # A note above or below a message starts at the tile it wraps's
         # `getMinX` (`CommunicationTileNoteBottomTopAbstract.getNotePosition`,
         # `:105-108 @ 149874a`), whichever way it is written (`StackedRow`).
-        if (s = @stack) && StackedRow.stacked?(self)
+        if (s = @stack) && (StackedRow.stacked?(self) || @attached_self)
           lo = s.note_x(ctx, self)
           return {lo, lo + w, lo}
         end
@@ -734,15 +734,6 @@ module PlantUML::Render
     end
     side = note.position.left? || note.position.right?
     SelfNoteCorners.check(ctx, note) if message.is_a?(SelfMessageTile) && side
-    # A note beside a self-message after a note above or below it, whose
-    # wrapper is no bare self tile: 1.2026.8 and 1.2026.9 fail with
-    # `ClassCastException`,
-    # `CommunicationTileNoteTop` (or `Bottom`) cannot be cast to
-    # `CommunicationTileSelf` (s33-s36, s45-s48: exit 200; all 14 of
-    # census 1226's sources, 2026-11-07).
-    if message.is_a?(SelfMessageTile) && stacked && side
-      raise Refused.new("a note beside a self-message with a note above or below it", note.line_number)
-    end
     # A second note against an edge message: 1.2026.8 wraps every note
     # with the first one's position (`TileBuilder.java:126-135`) and draws
     # it otherwise than the shard (probes d3, d4; burl-ff's u11e 461).
@@ -755,6 +746,13 @@ module PlantUML::Render
     # Unmeasured as a rule, so refused.
     if message.is_a?(SelfMessageTile) && note.position.right? && ctx.nested?
       raise Refused.new("a right note against a self-message in a group", note.line_number)
+    end
+    # Beside a self-message after a note above or below it, in a group: the
+    # frame reaches 8 further right than the shard's under a narrow top
+    # note (probes gtl, gltl on 1.2026.10, 2026-11-18; a wide one draws),
+    # the outer wrapper's drawn extent being its `getMaxX`. Refused.
+    if message.is_a?(SelfMessageTile) && stacked && side && ctx.nested?
+      raise Refused.new("a note beside a self-message with a note above or below it, in a group", note.line_number)
     end
     # A13b: a note above or below a message or a self-message stacks with
     # it (`StackedRow`). On an edge message it is drawn beside it, the side
@@ -790,7 +788,11 @@ module PlantUML::Render
       tile.attached_to = message.as(MessageTile)
     end
     if stacked
-      NoteTile.supersede(ctx, stacked.children, tile)
+      # Beside a self-message after a note above or below it, the note
+      # wraps that note's wrapper (1.2026.10, be41235d; 1.2026.8 and
+      # 1.2026.9 failed with a ClassCastException) and supersedes nothing
+      # (`StackedRow#geometry` places it).
+      NoteTile.supersede(ctx, stacked.children, tile) unless message.is_a?(SelfMessageTile)
       stacked.add(tile)
       next nil
     end

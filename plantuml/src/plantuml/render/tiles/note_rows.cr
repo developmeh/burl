@@ -265,7 +265,13 @@ module PlantUML::Render
           h += GAP + nh
           hi = {hi, lo + w}.max
         else
-          a, b, _ = n.side_span(ctx)
+          # Beside a self-message, a note starts at the wrapper's edge: a
+          # right one at its `getMaxX`, which a note above or below widens
+          # to that note's right edge, a left one its own width short of
+          # `getMinX` (`CommunicationTileSelfNoteRight.getNotePosition` @
+          # a00eddaf; G3's 14, plan 1354). An edge message's side note
+          # keeps its lifeline place (A13d).
+          a, b, _ = n.attached_self ? self_side(n, w, lo, hi) : n.side_span(ctx)
           xs << a
           dys << 0.0
           h = {h, nh}.max
@@ -273,6 +279,10 @@ module PlantUML::Render
         end
       end
       Geometry.new(message_dy, xs, dys, lines, h)
+    end
+
+    private def self_side(n : NoteTile, w : Float64, lo : Float64, hi : Float64) : {Float64, Float64, Float64}
+      n.attached_left? ? {lo - w, lo, lo - w} : {hi, hi + w, hi}
     end
 
     # A note's left edge in body x, as its wrapper places it.
