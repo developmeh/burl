@@ -1,5 +1,5 @@
 # box-run.sh's entry: the derivation for one `just box-judge`,
-# `just box-spec`, `just box-txt-diff` or `just box-corpus-oracle`, from
+# `just box-control`, `just box-spec`, `just box-txt-diff` or `just box-corpus-oracle`, from
 # the flakes it names by URL. `tool` is the checkout whose derivations and
 # scripts run; `old`, `new` and `tree` are commits.
 #
@@ -25,6 +25,15 @@ let
         new = (outputs new).packages.plantuml;
       }
       // (if oracle == "" then { } else { inherit oracle; }))
+    else if kind == "control" then
+      here.legacyPackages.plantumlControl
+      {
+        src = builtins.path { path = /. + src; name = "control-sources"; };
+        list = builtins.path { path = /. + list; name = "control-list"; };
+        old = (outputs old).packages.plantuml;
+        new = (outputs new).packages.plantuml;
+        prefix = "/";
+      }
     else if kind == "oraclecmp" then
       here.legacyPackages.plantumlJarCmp
       {
@@ -51,6 +60,6 @@ let
         b = builtins.path { path = /. + list; name = "pixel-diff-b"; };
         fuzz = construct;
       }
-    else throw "run.nix: kind is judge, oraclecmp, spec, txtdiff, corpus or pixeldiff, not ${kind}";
+    else throw "run.nix: kind is judge, control, oraclecmp, spec, txtdiff, corpus or pixeldiff, not ${kind}";
 in
 if rerun == "" then run else run.overrideAttrs (_: { boxRerun = rerun; })

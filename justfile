@@ -1921,6 +1921,19 @@ boxd-path:
 box-judge src old new *list:
     bash "{{ justfile_directory() }}/nix/boxrun/box-run.sh" judge "$@"
 
+# control.sh, the base-against-lane control, on the build box: OLD's shard
+# against NEW's on every source LIST names (by absolute path, as a laptop
+# control.sh run's LIST does). Prints control.sh's own tally (SAME0,
+# SAME200, SVGDIFF, RENAMED, MOVED, ERR) and exits as it does; the store
+# path printed last holds `verdicts`, control.sh's OUT, byte-comparable with
+# a laptop run's on the same LIST, and has no GC root. LIST is required: a
+# control's meaning is its list. With no box it is refused, and the laptop
+# command named (plan 281, BOXCONTROL).
+[doc("control.sh's verdicts and tally, OLD's shard vs NEW's on LIST (absolute paths), on the box; the printed store path has no GC root")]
+[positional-arguments]
+box-control *args:
+    bash "{{ justfile_directory() }}/nix/boxrun/box-run.sh" control "$@"
+
 # One source list drawn by two PlantUML picture jars on the build box, and
 # each page compared byte for byte after the jar-specific text (the
 # plantuml-src line, the version) is taken off. A jar is named by its

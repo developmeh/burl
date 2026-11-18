@@ -16,6 +16,21 @@
 # lane-puml-creoledisplay (2026-10-16), after a cleanup deleted a running
 # control's inputs and the loop it replaces counted them as agreement.
 set -u
+# `control.sh --tally LIST OUT`: only the tally and the two checks below,
+# over an OUT already written -- the box run (`just box-control`) judges
+# LIST in chunks at once and concatenates their OUTs in LIST order, then
+# tallies the whole here, so its count and its exit status are this
+# script's own (plan 281, BOXCONTROL).
+tally() {
+  awk '{print $1, ($1=="MOVED"?$2:"")}' "$out" | sort | uniq -c
+  errs=$(grep -c '^ERR' "$out")
+  [ "$errs" -eq 0 ] || { echo "control FAILED: $errs ERR line(s); see $out" >&2; exit 1; }
+  # One verdict per source the list names (its non-empty lines, a last line
+  # with no newline included): fewer is a source the loop never judged.
+  want=$(grep -c . "$list"); got=$(wc -l < "$out")
+  [ "$got" -eq "$want" ] || { echo "control FAILED: $got verdict(s) for $want source(s) in $list" >&2; exit 1; }
+}
+if [ "${1:-}" = --tally ]; then list=$2 out=$3; tally; exit 0; fi
 list=$1 base=$2 lane=$3 out=$4
 work=$(mktemp -d)
 : > "$out"
@@ -58,10 +73,4 @@ while IFS= read -r f || [ -n "$f" ]; do
   else echo "SAME200 $f" >> "$out"; fi
 done < "$list"
 rm -r "$work"
-awk '{print $1, ($1=="MOVED"?$2:"")}' "$out" | sort | uniq -c
-errs=$(grep -c '^ERR' "$out")
-[ "$errs" -eq 0 ] || { echo "control FAILED: $errs ERR line(s); see $out" >&2; exit 1; }
-# One verdict per source the list names (its non-empty lines, a last line
-# with no newline included): fewer is a source the loop never judged.
-want=$(grep -c . "$list"); got=$(wc -l < "$out")
-[ "$got" -eq "$want" ] || { echo "control FAILED: $got verdict(s) for $want source(s) in $list" >&2; exit 1; }
+tally

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# box-run.sh judge [--rerun] [--oracle V] SRC OLD NEW [LIST] | spec [--rerun] TREE FILE...
+# box-run.sh judge [--rerun] [--oracle V] SRC OLD NEW [LIST] | control [--rerun] OLD NEW LIST
+#            | spec [--rerun] TREE FILE...
 #
 # `just box-judge` and `just box-spec`: build `plantumlJudge` or
 # `boxSpecRun` (nix/boxrun/flake-module.nix says what each runs) and print
@@ -32,13 +33,16 @@ shift || true
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 die() { echo "box-$kind: $*" >&2; exit 2; }
 # What is still held on the way out: the session that keeps the box awake
-# (below), the judge's LIST copy, the build's error log.
+# (below), the judge's LIST copy, a control's staged sources, the build's
+# error log.
 hold=""
 list=""
+stage=""
 errlog=""
 cleanup() {
   if [ -n "$hold" ]; then kill "$hold" 2> /dev/null; fi
   if [ -n "$list" ]; then rm -f "$list"; fi
+  if [ -n "$stage" ]; then rm -rf "$stage"; fi
   if [ -n "$errlog" ]; then rm -f "$errlog"; fi
 }
 trap cleanup EXIT
@@ -127,11 +131,14 @@ if [ -n "${builders//[[:space:]]/}" ] && [ -f "$HOME/.ssh/buildbox.addr" ]; then
   fi
   where="the build box"; build=(nix build --max-jobs 0)
 elif [ "$kind" != spec ]; then
-  # Every kind but `spec` runs JVMs, and those belong on the box: with no
+  # Every kind but `spec` runs JVMs, and those belong on the box (a
+  # control runs shards only, but it is the laptop load the box is for:
+  # plan 281 BOXCONTROL). With no
   # box, the run is refused and the laptop command named, never run here
   # instead (plan 281 BOXOFFLOAD, burl-coordinator's ruling on its AC 3).
   case $kind in
     judge) local_cmd="~/.claude/burl-heavyslot.sh plantuml/tools/svg-judge/judge.sh LIST OUTDIR OLD NEW" ;;
+    control) local_cmd="plantuml/tools/svg-judge/control.sh LIST OLD_SHARD NEW_SHARD OUT" ;;
     oraclecmp) local_cmd="plantuml/tools/oracle-cmp/oracle-cmp.sh LIST OUTDIR JAR_A JAR_B (each JVM goes through heavyslot; JARs are paths to plantuml jars)" ;;
     txtdiff) local_cmd="plantuml/tools/txt-diff/run.sh CONSTRUCT [SEED] [COUNT] (each JVM goes through heavyslot)" ;;
     corpus) local_cmd="plantuml/tools/corpus/oracle.sh (each JVM goes through heavyslot)" ;;
@@ -176,6 +183,38 @@ case $kind in
       args+=(--argstr list "$list")
     fi
     echo "box-judge: on $where; src $src; old $old; new $new; oracle ${oracle:-$(cut -d" " -f1 "$repo/plantuml/picture-oracle.pin"), the pinned target}" >&2
+    ;;
+  control)
+    # A control's meaning is its list, so there is no default one
+    # (burl-coordinator, plan 281 BOXCONTROL).
+    [ $# = 3 ] || die "usage: just box-control [--rerun] OLD NEW LIST: name a list; a control's meaning is its list"
+    old=$(tree_url "$1") || exit 2
+    new=$(tree_url "$2") || exit 2
+    [ -r "$3" ] || die "LIST $3 cannot be read"
+    # control.sh names each source as LIST does, by absolute path. Each is
+    # staged under that same path and the verdicts printed with it, so a
+    # box run's lines read as a laptop control.sh run's on LIST, byte for
+    # byte. A source that is missing stays missing, and reads ERR there as
+    # it would here. Only absolute paths, because a relative one would be
+    # named differently on each side; blank lines pass, as control.sh
+    # skips them.
+    stage=$(mktemp -d) || exit 1
+    list=$(mktemp) || exit 1
+    while IFS= read -r p || [ -n "$p" ]; do
+      case $p in
+        "") echo ;;
+        /*)
+          if [ -f "$p" ]; then cp --parents -- "$p" "$stage/" || die "could not stage $p"; fi
+          echo "${p#/}"
+          ;;
+        *) die "LIST names \"$p\", which is not an absolute path; control.sh's verdicts name sources as LIST does, so name each by its absolute path" ;;
+      esac
+    done < "$3" > "$list" || exit 2
+    # A list of blank lines only is no control (and `split` refuses a list
+    # under 8 bytes: burl-support's break pass on ce237806).
+    grep -q . "$list" || die "LIST $3 names no source"
+    args+=(--argstr kind control --argstr src "$stage" --argstr list "$list" --argstr old "$old" --argstr new "$new")
+    echo "box-control: on $where; old $old; new $new; $(grep -c . "$list") sources" >&2
     ;;
   oraclecmp)
     [ $# = 4 ] || die "usage: just box-oracle-cmp SRC VERSION_A VERSION_B LIST"
@@ -245,7 +284,7 @@ case $kind in
     args+=(--argstr kind corpus)
     echo "box-corpus-oracle: on $where" >&2
     ;;
-  *) die "usage: box-run.sh judge [--rerun] SRC OLD NEW [LIST] | spec [--rerun] TREE FILE... | txtdiff ... | corpus | oraclecmp SRC VERSION_A VERSION_B LIST" ;;
+  *) die "usage: box-run.sh judge [--rerun] SRC OLD NEW [LIST] | control [--rerun] OLD NEW LIST | spec [--rerun] TREE FILE... | txtdiff ... | corpus | oraclecmp SRC VERSION_A VERSION_B LIST" ;;
 esac
 
 # The build's stderr is shown as it comes and kept, so that a box that
@@ -267,6 +306,12 @@ fi
 if [ "$kind" = judge ]; then
   cat "$out/stderr" >&2
   if [ -f "$out/verdicts" ]; then cat "$out/verdicts"; fi
+elif [ "$kind" = control ]; then
+  # As a laptop control.sh run prints: the tally, then any FAILED line.
+  # The verdicts (OUT) are $out/verdicts.
+  cat "$out/tally"
+  cat "$out/stderr" >&2
+  echo "box-control: verdicts (control.sh's OUT) are $out/verdicts" >&2
 elif [ "$kind" = oraclecmp ]; then
   cat "$out/stderr" >&2
   if [ -f "$out/verdicts" ]; then cat "$out/verdicts"; fi
