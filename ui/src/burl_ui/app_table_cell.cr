@@ -138,6 +138,11 @@ module Burl
       @table_cell_widths : Array(Int32)?
       @table_cell_widths_pane : Int32 = 0
       @table_cell_widths_size : Int32 = 0
+      # Whether those widths drew the header with its `^ v` on a line of
+      # their own (review 1463 A), frozen with them: decided afresh, a
+      # word typed or deleted mid-edit would add or drop that line and
+      # move every row under the caret (burl-support, 2026-11-18).
+      @table_cell_stacked : Bool = false
       # The grid row the focused cell was last laid out on, so a Tab can
       # scroll to it. Written by `#append_table`, read by
       # `#reveal_table_cell!`, nil whenever the last layout did not draw
