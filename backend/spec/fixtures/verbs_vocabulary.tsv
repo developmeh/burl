@@ -2,5 +2,8 @@
 # writes, and each parameter as name:kind, in the registry search's order.
 # verbs_spec compares Burl::Verbs.matching("") against this file, so adding,
 # renaming or retyping a verb is an edit here too.
+attachment.move	Move attachment {file: attachment} of {note: note} to {to: note}	burl_attachment_move	writes	file:attachment note:note to:note
+attachment.rename	Rename attachment {file: attachment} of {note: note} to {name: text}	burl_attachment_rename	writes	file:attachment note:note name:text
 note.archive	Archive {id: note}	burl_note_archive	writes	id:note
 note.retitle	Rename {id: note} to {title: text}	burl_note_rename	writes	id:note title:text
+task.move	Move open tasks of {project: text} from {from: note} to {to: note}	burl_task_move_to_note	writes	project:text from:note to:note
