@@ -58,6 +58,10 @@ module PlantUML::State
     # read inside `{ }`; failing that, read as they stand
     # (`getJsonValue`). Data that reads neither way is the jar's "Bad
     # data", refused here.
+    #
+    # A json entity belongs to the composite, frame or concurrent region it
+    # is written in, as a state does (plan 1355 backlog; probes q02-q11 and
+    # r1-r3, EQ on 1.2026.10).
     private def json(text, raw, number, lines, index) : Int32
       m = JSON_OPEN.match(text)
       unless m
@@ -73,10 +77,8 @@ module PlantUML::State
       name = m[1]
       if @declared.any?(&.alias.==(name))
         gap(number, raw, "a json entity named as a state is")
-      elsif @open.last?
-        gap(number, raw, "a json entity inside a composite state or a frame")
       elsif v = JsonValue.parse("{#{body}}") || JsonValue.parse(body)
-        @declared << Entity.new(name, name, Kind::Json, number, nil)
+        @declared << Entity.new(name, name, Kind::Json, number, @open.last?)
         @json[name] = v
       else
         gap(number, raw, "json data that does not parse")

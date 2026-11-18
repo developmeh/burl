@@ -1,0 +1,10 @@
+@startuml
+state S {
+  json J {
+    "k": "v"
+  }
+}
+state B
+J --> B
+B --> [*]
+@enduml

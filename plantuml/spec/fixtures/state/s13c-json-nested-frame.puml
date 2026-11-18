@@ -1,0 +1,10 @@
+@startuml
+frame O {
+  frame I {
+    json J {
+      "a": "b"
+    }
+  }
+  state B
+}
+@enduml
