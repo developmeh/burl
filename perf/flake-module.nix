@@ -9,7 +9,7 @@
 #                             harness (perf/run.sh) with everything it runs
 #                             on PATH, the tree's burl-ui and burl-mcp, and
 #                             software GL pinned
-#   checks.burl-perf          the harness on a synthetic notebook, n=5;
+#   checks.burl-perf          the harness on a synthetic notebook, n=2;
 #                             $out holds samples.tsv and summary.txt
 #
 # **The GL is pinned to llvmpipe, as the render harness pins it**
@@ -99,9 +99,13 @@
       };
       };
 
-      # n=5 keeps it a few minutes on the box. The numbers in $out are
-      # for reading, not for a gate (slice 2 is the gate); what this check
-      # asserts is that every measure was taken.
+      # n=2: what this check asserts is that every measure was taken, and
+      # two runs of each show that as well as five did. At n=5 it cost about
+      # 9-10 minutes of box time on every full check that touched ui,
+      # backend or perf (408 s of harness plus the synthetic notebook,
+      # 2026-11-18; ruled by burl-coordinator, plan 281). The numbers in
+      # $out are for reading, not a gate: slice 2 is the gate, and it will
+      # choose its own n.
       checks = lib.optionalAttrs isLinux { burl-perf = pkgs.runCommand "burl-perf-check"
         { nativeBuildInputs = [ config.packages.burl-perf config.packages.burl-perf-synth pkgs.gnugrep ]; } ''
         export HOME=$TMPDIR/home
@@ -109,7 +113,7 @@
         burl-perf-synth $TMPDIR/synth.burl > $TMPDIR/synth.json
         cat $TMPDIR/synth.json
         field() { sed -E "s/.*\"$1\":\"?([^\",}]*)\"?.*/\1/" $TMPDIR/synth.json; }
-        burl-perf $TMPDIR/synth.burl 5 $out \
+        burl-perf $TMPDIR/synth.burl 2 $out \
           "$(field small_id)" "$(field long_id)" "$(field word)" \
           "$(field long)" "$(field table)" "$(field todo)" "$(field small)"
         for m in start.cold start.warm tools_list read.small read.large grep.large search tree \
