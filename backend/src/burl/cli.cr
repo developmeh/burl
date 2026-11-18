@@ -1268,6 +1268,29 @@ module Burl
               end
             end
           end
+          # Plan 281, OPENFAST: rows whose foreign key names a row that is
+          # not there, by table and the table they point into, with what
+          # to do about them. Always emitted, `count` 0 in the ordinary
+          # case; the remedy only when there is something to remedy.
+          json.field "dangling_references" do
+            json.object do
+              # Rows, each once (`Stats#dangling_rows`); a row in two
+              # `references` groups is one row here.
+              json.field "count", stats.dangling_rows
+              json.field "references" do
+                json.array do
+                  stats.dangling_references.each do |row|
+                    json.object do
+                      json.field "table", row.table
+                      json.field "parent", row.parent
+                      json.field "rows", row.rows
+                    end
+                  end
+                end
+              end
+              json.field "remedy", Stats::DANGLING_REMEDY unless stats.dangling_references.empty?
+            end
+          end
         end
       end)
       OK

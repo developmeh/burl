@@ -67,6 +67,17 @@ module Burl
   # goes nowhere (§3's own contrast, which names `CrashReport::Context`);
   # **anything exporting this must decide about `#path` for itself.**
   #
+  # **And it walks nothing.** `#garbage_bytes` is what the session
+  # already knows (`Merkle#known_garbage_bytes`), and nil when only a
+  # full walk of the object store could say. That walk is what
+  # `Database#garbage_bytes` does on a cold handle, and it took 11.27 s
+  # on a copy of burl.burl (334 MB): run from the `burl.db.open` span,
+  # it held every traced burl-mcp's `initialize` past the client's 30-s
+  # connect budget (plan 281, OPENFAST). An open, a close and a crash
+  # each ask for this, and none of them is a reason to start a full walk;
+  # a remembered answer is still brought up to date from the roots added
+  # since it was taken, which is bounded by those roots.
+  #
   # **And it is named for what it is.** Nothing in it belongs to an
   # exporter, nothing in it needs one, and with the OpenTelemetry work
   # cancelled tomorrow every field would still be worth having.
@@ -135,6 +146,7 @@ module Burl
     # `reclaimable_bytes` and `Stats` calls it `freelist_bytes`, and only
     # one of those two can be right beside `#garbage_bytes`.
     getter freelist_bytes : Int64?
+    # Nil on a handle nothing has walked yet: see this struct's header.
     getter garbage_bytes : Int64?
 
     # `Database#last_needs_compaction`: the answer the gate last gave on
@@ -214,7 +226,7 @@ module Burl
         wal: sidecar(failed, "wal", "#{path}-wal"),
         shm: sidecar(failed, "shm", "#{path}-shm"),
         freelist_bytes: read(failed, "freelist_bytes") { database.reclaimable_bytes },
-        garbage_bytes: read(failed, "garbage_bytes") { database.garbage_bytes },
+        garbage_bytes: read(failed, "garbage_bytes") { database.merkle.known_garbage_bytes },
         needs_compaction: database.last_needs_compaction,
         unreadable: failed,
       )

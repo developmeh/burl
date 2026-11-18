@@ -35,6 +35,43 @@ describe Burl::ConnectionState do
       end
     end
 
+    # Plan 281, OPENFAST (ADR-0044 §2, amended): a cold handle's garbage
+    # figure is a full walk of the object store, 11.27 s on a copy of
+    # burl.burl, and the open span asking for it held burl-mcp past its
+    # client's connect budget. The state reports what the session knows.
+    it "walks nothing for the garbage figure on a handle nothing has walked" do
+      with_scratch_path do |path|
+        Burl::Database.create(path).close
+        db = Burl::Database.open(path)
+        begin
+          state = Burl::ConnectionState.of(db)
+          state.garbage_bytes.should be_nil
+          state.reclaimable_bytes.should be_nil
+          # Not known is not unreadable: nothing raised.
+          state.unreadable.should be_empty
+          # And the walk did not happen: a walk leaves its memo behind.
+          db.merkle.known_garbage_bytes.should be_nil
+        ensure
+          db.close
+        end
+      end
+    end
+
+    it "reports the garbage figure once the session has walked for it" do
+      with_scratch_path do |path|
+        Burl::Database.create(path).close
+        db = Burl::Database.open(path)
+        begin
+          walked = db.garbage_bytes
+          state = Burl::ConnectionState.of(db)
+          state.garbage_bytes.should eq(walked)
+          state.reclaimable_bytes.should eq(state.freelist_bytes.not_nil! + walked)
+        ensure
+          db.close
+        end
+      end
+    end
+
     it "distinguishes the schema cookie from the user version" do
       # Not a tautology about two numbers: `Burl::Stats` calls
       # `user_version` its `schema_version`, so the one mistake a reader
@@ -256,6 +293,11 @@ describe Burl::ConnectionState do
         db = Burl::Database.create(path)
         begin
           opened = db.opened_inode.not_nil!
+          # The session walked for its garbage figure while it could, so
+          # reporting it means asking the connection to bring that memo up
+          # to date -- a read that raises below. A handle that never
+          # walked reports nil without asking anything (OPENFAST).
+          db.garbage_bytes
 
           File.write("#{path}.replacement", "not a burl at all")
           File.rename("#{path}.replacement", path)

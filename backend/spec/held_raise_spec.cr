@@ -6,19 +6,24 @@ require "./spec_helper"
 # `SQLite3::Exception` re-held the pool: a `Migrate::Error` left it marked
 # held with `query_only` off.
 #
-# The seam is a `previous_def` wrapper around `Migrate.check_foreign_keys`,
-# the last step inside the migration's transaction before its COMMIT, so
-# nothing in `src/` carries a hook for this. It is one-shot and nil by
-# default, so no other spec in the binary meets it.
+# The seam is a `previous_def` wrapper around `Migrate.settle_object_store!`,
+# a step every migration runs inside its transaction, before its COMMIT,
+# so nothing in `src/` carries a hook for this. It is one-shot and nil by
+# default, so no other spec in the binary meets it. It used to wrap
+# `.check_foreign_keys`, which since plan 281's OPENFAST runs only when
+# the migration wrote something, and so never ran here.
 module Burl::Migrate
   class_property heldraise_inside : Proc(Nil)? = nil
 
-  private def self.check_foreign_keys(conn : DB::Connection) : Nil
-    previous_def
+  private def self.settle_object_store!(span : Burl::OTel::Span,
+                                        conn : DB::Connection,
+                                        known_tags : Enumerable(String) = Merkle::ALL_TAGS) : Bool
+    moved = previous_def
     if inside = @@heldraise_inside
       @@heldraise_inside = nil
       inside.call
     end
+    moved
   end
 end
 

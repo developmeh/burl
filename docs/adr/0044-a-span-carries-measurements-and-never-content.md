@@ -125,6 +125,24 @@ already computes four of them.
 span that ends in an error.** Not to every span: eight PRAGMAs on every
 save would be an instrument that changed what it measured.
 
+**Amended 2026-11-17 (plan 281, OPENFAST): `reclaimable_bytes` is
+reported only when it is already known.** Its garbage half is
+`Merkle#known_garbage_bytes`, the session's remembered answer, and both
+the garbage figure and the sum are absent when nothing has walked the
+object store yet, which is the case at every open. The reason is the one
+above, met at a larger scale. Reading `reclaimable_bytes` on a cold
+handle *is* a full walk of the object store, 11.27 s on a copy of
+burl.burl (334 MB). Done for the `burl.db.open` span, it held every
+traced `burl-mcp` start past the 30 s an MCP client gives a server to
+connect, so an instrument that changed what it measured had stopped the
+server it measured. The close and error spans and the crash report read
+the same `ConnectionState` and get the same rule. They carry the figure
+whenever anything in the session computed it, and never start a full
+walk: a remembered answer is brought up to date from the roots added
+since, and is dropped, to be walked for again later, when it cannot be.
+A crash report's database "has just broken", the case
+`ConnectionState`'s header already refuses extra walks for.
+
 ### 3. A span carries measurements and never content
 
 This is the boundary the title names, and it is stated as refusals

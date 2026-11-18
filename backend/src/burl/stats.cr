@@ -158,13 +158,49 @@ module Burl
       form : Merkle::NoteForm
     getter unreadable_notes : Array(UnreadableNote)
 
+    # Rows whose foreign key names a row that is not there, from a full
+    # `PRAGMA foreign_key_check`, grouped by the table holding them and
+    # the table they point into (plan 281, OPENFAST).
+    #
+    # Beside `tag_mismatches` and for its reason: reported, never
+    # refused, and here rather than on the open path. burl sets
+    # `foreign_keys=1` on every connection it opens, so it cannot write
+    # one of these; a file gets them from outside -- a replayed SQL
+    # export (`PRAGMA foreign_keys=OFF` while it loads) or an edit in the
+    # sqlite3 shell, where keys are off by default. Until OPENFAST the
+    # only thing that noticed was the check at the end of `Migrate.run`,
+    # on every open, which refused such a file outright and called it a
+    # migration's fault. That check now runs only when the migration
+    # wrote something (2.36 s of each open's write lock on a 334-MB
+    # burl.burl), and this is where the rest of the file is looked at.
+    # Always emitted, empty in the ordinary case.
+    record DanglingReference, table : String, parent : String, rows : Int64
+    getter dangling_references : Array(DanglingReference)
+    # How many rows `#dangling_references` is about, each once: a row
+    # whose keys point into two tables (`note_files` into `notes` and
+    # `files`) is in two groups and is one row (burl-support, on
+    # OPENFAST). A WITHOUT ROWID table names no row, so each of its
+    # lines counts.
+    getter dangling_rows : Int64
+
+    # What a person does about `#dangling_references`, said once in the
+    # report beside the rows.
+    DANGLING_REMEDY = "Each row named here points at a row that does not exist. burl " \
+                      "enforces these keys on everything it writes, so they came from " \
+                      "outside it: a SQL replay or a sqlite3 edit with foreign keys off. " \
+                      "Back up the file, then in sqlite3 run PRAGMA foreign_key_check to " \
+                      "list them by table and rowid, and delete them or restore the rows " \
+                      "they point at."
+
     def initialize(@path, @schema_version, @file_bytes, @page_size, @page_count,
                    @notes, @blocks, @objects, @roots, @object_edges,
                    @freelist_bytes, @garbage_bytes, @needs_compaction,
                    @compact_min_bytes, @compact_min_ratio,
                    @tag_mismatches = [] of Merkle::TagMismatch,
                    @body_mismatches = [] of Merkle::BodyMismatch,
-                   @unreadable_notes = [] of UnreadableNote)
+                   @unreadable_notes = [] of UnreadableNote,
+                   @dangling_references = [] of DanglingReference,
+                   @dangling_rows = 0_i64)
     end
 
     # The SQLite database proper: what `Database#save` truncates the file
@@ -203,6 +239,7 @@ module Burl
     def self.of(database : Database) : Stats
       db = database.db
       mismatches = database.merkle.body_mismatches
+      dangling, dangling_rows = dangling_references_of(db)
       Stats.new(
         path: database.path,
         schema_version: db.scalar("PRAGMA user_version").as(Int64),
@@ -227,7 +264,40 @@ module Burl
         tag_mismatches: database.merkle.tag_mismatches,
         body_mismatches: mismatches,
         unreadable_notes: unreadable_notes_of(database, mismatches),
+        dangling_references: dangling,
+        dangling_rows: dangling_rows,
       )
+    end
+
+    # `#dangling_references`: `PRAGMA foreign_key_check`'s rows (table,
+    # rowid, parent, key index), counted per table and parent. The check
+    # says one line per *key* a row breaks, and a `links` row has two
+    # into `notes`, so rows are counted by rowid; a WITHOUT ROWID table
+    # has none to give, and each of its lines counts. With them, the
+    # number of rows (`#dangling_rows`), from the same one pass: the
+    # check is a walk of the whole file.
+    def self.dangling_references_of(db : DB::Database) : {Array(DanglingReference), Int64}
+      rowids = Hash({String, String}, Set(Int64)).new { |h, k| h[k] = Set(Int64).new }
+      keyless = Hash({String, String}, Int64).new(0_i64)
+      rows = Set({String, Int64}).new
+      db.query("PRAGMA foreign_key_check") do |rs|
+        rs.each do
+          table = rs.read(String)
+          rowid = rs.read(Int64?)
+          parent = rs.read(String)
+          rs.read # which of the table's foreign keys
+          if rowid
+            rowids[{table, parent}] << rowid
+            rows << {table, rowid}
+          else
+            keyless[{table, parent}] += 1
+          end
+        end
+      end
+      references = (rowids.keys + keyless.keys).uniq!.sort!.map do |key|
+        DanglingReference.new(key[0], key[1], (rowids[key]?.try(&.size) || 0).to_i64 + keyless[key])
+      end
+      {references, rows.size.to_i64 + keyless.values.sum}
     end
 
     private def self.unreadable_notes_of(database : Database,

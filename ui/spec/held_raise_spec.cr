@@ -9,19 +9,24 @@ require "../src/burl_ui/*"
 # lane-heldmoved's guard stops the two known causes before the upgrade
 # starts, but a notebook moved during the upgrade still raised.
 #
-# The raise is injected through `Migrate.check_foreign_keys`, the last
-# step inside the migration's transaction, by a `previous_def` wrapper in
-# this file (`backend/spec/held_raise_spec.cr` has its twin). One-shot,
-# and nil by default.
+# The raise is injected through `Migrate.settle_object_store!`, a step
+# every migration runs inside its transaction, before its COMMIT, by a
+# `previous_def` wrapper in this file (`backend/spec/held_raise_spec.cr`
+# has its twin). One-shot, and nil by default. It used to wrap
+# `.check_foreign_keys`, which since plan 281's OPENFAST runs only when
+# the migration wrote something, and so never ran here.
 module Burl::Migrate
   class_property heldraise_inside : Proc(Nil)? = nil
 
-  private def self.check_foreign_keys(conn : DB::Connection) : Nil
-    previous_def
+  private def self.settle_object_store!(span : Burl::OTel::Span,
+                                        conn : DB::Connection,
+                                        known_tags : Enumerable(String) = Merkle::ALL_TAGS) : Bool
+    moved = previous_def
     if inside = @@heldraise_inside
       @@heldraise_inside = nil
       inside.call
     end
+    moved
   end
 end
 
