@@ -1,0 +1,29 @@
+digraph unix {
+remincross=true;
+searchsize=500;
+sh0006 [shape=rect,style=rounded,label="",width=0.694444,height=0.694444,color="#000006"];
+sh0007 [shape=plaintext,label=<<TABLE BGCOLOR="#000007" BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="0"><TR><TD  FIXEDSIZE="TRUE" WIDTH="36.46394348144531" HEIGHT="46"></TD></TR></TABLE>>];
+
+sh0006->sh0007[arrowtail=none,arrowhead=none,minlen=1,color="#000008"];
+
+}
+--- next run
+digraph unix {
+remincross=true;
+searchsize=500;
+sh0006 [shape=rect,style=rounded,label="",width=0.694444,height=0.694444,color="#000006"];
+sh0007 [shape=rect,style=rounded,label="",width=0.694444,height=0.694444,color="#000007"];
+sh0006->sh0007[arrowtail=none,arrowhead=none,minlen=1,color="#000008"];
+
+}
+--- next run
+digraph unix {
+nodesep=0.486111;
+ranksep=0.833333;
+remincross=true;
+searchsize=500;
+sh0006 [shape=rect,style=rounded,label="",width=1.194444,height=4.752830,color="#000006"];
+sh0007 [shape=circle,label="",width=0.277778,height=0.277778,color="#000007"];
+sh0007->sh0006[arrowtail=none,arrowhead=none,minlen=1,color="#000008"];
+
+}

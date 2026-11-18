@@ -1,0 +1,12 @@
+@startuml
+frame F {
+  state A
+  json J {
+    "a": "b"
+  }
+  A --> J
+  note right of J : n
+}
+state B
+J --> B
+@enduml

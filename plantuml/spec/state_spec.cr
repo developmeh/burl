@@ -28,7 +28,8 @@ module StateSpec
     s13-json s13-json-nested s13-json-title s13-all s13-title-creole
     s13b-frame-nested s13b-composite-in-frame s13b-frame-in-composite s13b-json-links s13b-json-heads
     s11-scale-factor s11-scale-bg-gradient s11-node-sideways s11-node-inner s11-node-styled s11-skin-size s11-skin-stereo
-    s11-skin-composite s11-tabs s11-tab-real s11-name-lines s11-bold s11-node-right s11-node-left s11-node-back)
+    s11-skin-composite s11-tabs s11-tab-real s11-name-lines s11-bold s11-node-right s11-node-left s11-node-back
+    s13c-json-in-frame s13c-json-in-composite s13c-json-in-cluster s13c-json-in-region s13c-json-nested-frame)
 
   def self.source(name : String) : String
     File.read(DIR / "#{name}.puml")
@@ -215,7 +216,6 @@ describe "what the state subset refuses by name (plan 1355 S1)" do
     "[*] --> A\njson J {\n[\"a\"]\n}"                                                             => "json data that is not an object with a member",
     "[*] --> A\njson J {\n\"a\":\"\"\n}"                                                          => "an empty key or value in json data",
     "[*] --> A\njson J {\n\"a\":\"b\\nc\"\n}"                                                     => "a line break in json data",
-    "state S {\njson J {\n\"a\":\"b\"\n}\n}"                                                      => "a json entity inside a composite state or a frame in a state diagram",
     "state J\njson J {\n\"a\":\"b\"\n}"                                                           => "a json entity named as a state is in a state diagram",
     "[*] --> A\nA --> B : x\nA --> B : x\nskinparam stateDiagramEdgeLabelStyle node"              => "two node-style labels alike on one pair of states in a state diagram",
     "[*] --> A\nA -[node]-> B"                                                                    => "a node-style transition with no label in a state diagram",
