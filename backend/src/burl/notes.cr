@@ -465,6 +465,11 @@ module Burl
     # that are not a person's verb -- binding a link id into a referrer
     # (`#bind_link_ids!`) and unbinding it on undo (`#unbind!`) -- skip
     # an archived note rather than refusing the rename that caused them.
+    # A code note, whose text binding leaves alone (BUG CODEBIND).
+    private def code_note?(id : Int64) : Bool
+      @db.query_one?("SELECT format FROM notes WHERE id = :id", id, as: String) == "code"
+    end
+
     private def skips_archived?(id : Int64) : Bool
       return false unless guarded?
       @db.query_one?("SELECT archived FROM notes WHERE id = :id", id, as: Bool) || false
@@ -1014,7 +1019,7 @@ module Burl
       each_referrer(title) do |id, stored|
         body = bodies[id]? || stored
         bound, insertions = WikiLinks.bind(body) { |ref| yield ref.target }
-        next if insertions.empty? || skips_archived?(id)
+        next if insertions.empty? || skips_archived?(id) || code_note?(id)
         bodies[id] = bound
       end
     end
@@ -2612,6 +2617,13 @@ module Burl
       # into one was measured writing it): its link stays unbound, and its
       # edges are still reconciled by the caller's `#sync_links!`.
       return nil if skips_archived?(id)
+      # So does a code note (plan 285, BUG CODEBIND): its `[[...]]` is as
+      # often the language's own syntax as a link -- TOML's `[[bin]]`, bash's
+      # `[[ -f x ]]` -- and binding wrote `[[bin::<id>]]` into a Cargo.toml
+      # the moment a note was titled "bin". Its links still resolve by title
+      # and its edges are still reconciled; what it gives up is a real link
+      # in code following its target's rename.
+      return nil if code_note?(id)
 
       row = @db.query_one?("SELECT rich_spans, updated_at FROM notes WHERE id = :id", id) do |rs|
         {rs.read(String?), rs.read(String)}

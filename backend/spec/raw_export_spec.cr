@@ -152,13 +152,16 @@ describe "Burl::Database#export_markdown, raw (BUG EXPORTRAW)" do
     end
   end
 
-  it "writes a Cargo.toml's [[bin]] byte for byte even after burl bound it to a note titled bin (burl-support's R1')" do
+  it "writes a Cargo.toml's [[bin]] byte for byte when its stored text carries a bound id (burl-support's R1')" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
+      bin = notes.create(nil, "bin", body: "b")
       cargo = notes.create(nil, "Cargo", body: "[[bin]]\nname = \"x\"", format: "code")
       notes.set_extension(cargo.id, "toml")
-      notes.create(nil, "bin", body: "b")
-      # The fixture fired: burl bound the TOML header to the new note.
+      # Stored as a file bound before BUG CODEBIND, or drained from an
+      # older copy, holds it: burl no longer binds a code note itself.
+      db.db.exec("UPDATE notes SET body = ? WHERE id = ?", "[[bin::#{bin.stable_id}]]\nname = \"x\"", cargo.id)
+      # The fixture fired.
       notes.find(cargo.id).not_nil!.body.should match(/\A\[\[bin::[0-9a-f]{32}\]\]/)
 
       with_scratch_path("") do |dir|
