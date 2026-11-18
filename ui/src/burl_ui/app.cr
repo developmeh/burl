@@ -4223,6 +4223,15 @@ module Burl
 
       private def reload_body_from_tree! : Nil
         @body_loads &+= 1
+        # The reading caret by line, put back after the rebuild below
+        # (CARETBOUNCE C1, `#restore_read_line_anchor!`).
+        read_at = read_line_anchor
+        # And where it sat on screen, for C3 (`app_caret_anchor.cr`). The
+        # reading view keeps it here: an outside write reaches it through
+        # this reload without `#reload_body_preserving_caret!`, which keeps
+        # the editor's after its own caret move.
+        prior_note = @body_note_id
+        read_screen = editing_body? ? nil : caret_screen_row_to_keep(prior_note)
         row = @tree.selected_row
         @body_note_id = row.try(&.item.id)
         # Seeded with the note's block ids, which is what makes the next
@@ -4301,12 +4310,24 @@ module Burl
         # one of those is an offset into a different string.
         @body_text_at_load = @body_editor.text
         refresh_dangling_links!
+        restore_read_line_anchor!(read_at)
+        # Always set, so a keep pending for another note never survives a
+        # switch to this one.
+        defer_caret_screen_row!(@body_note_id, prior_note == @body_note_id && !editing_body? ? read_screen : nil)
       end
 
       # `#reload_body_from_tree!` for a buffer somebody is *in* (#270):
       # same wholesale reload, with the caret put back where it was --
       # `TextEditor#move_to` clamps, so a caret past the new text's end
       # lands on the nearest position that exists.
+      #
+      # "Where it was" is the caret's LINE, by its stable id, not its row
+      # number (CARETBOUNCE, C2, measured in note 1523). This reload is how
+      # an outside write reaches the open note (`#adopt_database_rows!`),
+      # and the row number survived it while the lines under it moved: ten
+      # lines written above the caret left it on row 29, now ten lines
+      # earlier in the note, and the next keystroke went there. Only when
+      # the line itself is gone does the old row stand in.
       #
       # The guards are the method's other half. It rebuilds nothing when
       # the selection has moved off the loaded note (that reload belongs
@@ -4319,8 +4340,17 @@ module Burl
         return unless row && row.item.id == @body_note_id
         return if @body_editor.text == row.item.body
         cursor = @body_editor.cursor
+        line_id = @body_editor.line_id(cursor.row)
+        # Where the caret sat on screen, kept after the rebuild (C3,
+        # `app_caret_anchor.cr`).
+        screen = caret_screen_row
         reload_body_from_tree!
-        @body_editor.move_to(cursor)
+        # One row answers: the rebuilt buffer is the note's `blocks` rows,
+        # whose `stable_id` is UNIQUE file-wide (migrate.cr), so no twin
+        # can pull the caret elsewhere (burl-support's K1).
+        line = line_id.try { |id| annotation_buffer_row(id) } || cursor.row
+        @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(line, cursor.col))
+        keep_caret_screen_row!(screen)
       end
 
       # --- text: one pair of primitives, not seven raw raylib calls ---

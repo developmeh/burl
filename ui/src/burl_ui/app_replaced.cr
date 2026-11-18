@@ -508,6 +508,8 @@ module Burl
         @animation_gate.begin_draw!
         begin
           @frame_trace.time(:draw) { draw }
+          # CARETBOUNCE's test hook, off unless BURL_UI_CARET_TRACE is set.
+          trace_caret!
         rescue Burl::ReplacedRefused | Burl::PathEmptyRefused
           @draws_refused += 1
           @draw_refused_frame = @frame
