@@ -39,8 +39,17 @@
 # one carries that key too, so a link around the wrong text differs. A nested,
 # unopened or unclosed <a> is ERR, and --dedupe-oracle never collapses an <a>.
 # A tag's attributes run to the first `>` outside quotes, as 1.2026.8 writes a
-# `>` raw inside an attribute (burl-support-2's break pass of L0). A text's key
-# still leaves out its font-size, font-family and textLength.
+# `>` raw inside an attribute (burl-support-2's break pass of L0).
+#
+# Since 2026-11-17 (lane-pumlfont, plan 1354's backlog) a <text>'s key carries
+# its font-family and its font-size, each its own or else the nearest enclosing
+# <g>'s, since 1.2026.10 writes both once on a <g> and the shard on every
+# <text>. The family is lowercased with its quotes taken off, and a family set
+# nowhere is sans-serif, PlantUML's default. The size is a number, bare or in
+# px, compared at TOL; any other unit is ERR. A </g> with no <g> is ERR, and a
+# tag inside a comment is not read. A text's textLength is still left out: the
+# shard prints it to 4 places and the jar to 3, and writes it on texts the jar
+# does not.
 
 require "base64"
 require "compress/zlib"
@@ -168,18 +177,51 @@ def face(attrs : String, style : Hash(String, String)) : String
   "fw=#{w} fs=#{st} td=#{d.tr(" ", "_")}"
 end
 
+def style_of(attrs : String) : Hash(String, String)
+  style = {} of String => String
+  (attrs[/\sstyle="([^"]*)"/, 1]? || "").split(';').each do |decl|
+    name, _, value = decl.partition(':')
+    style[name.strip.downcase] = value.strip unless name.strip.empty?
+  end
+  style
+end
+
+# A font-family spelled one way: each name lowercased, with its quotes and
+# surrounding spaces taken off. CSS matches family names without case.
+def family(f : String) : String
+  f.split(',').map { |n| n.strip.strip("'\"").strip.downcase }.join(',')
+end
+
 def prims(svg : String, uniq : Bool) : Array({String, Array(Float64)})
   r = [] of {String, Array(Float64)}
   link = nil.as(String?)
+  # The font-family and font-size each open <g> sets, innermost last; nil
+  # where a <g> sets none. 1.2026.10 writes the family once on a <g> and
+  # leaves it off each <text>, and the shard writes it on every <text>.
+  inherited = [] of {String?, String?}
   # A tag's attributes run to the first `>` outside quotes: 1.2026.8 writes a
   # `>` raw inside href, title and font-family (`title="a&lt;b>c"`).
-  svg.scan(/<(rect|line|polygon|polyline|path|ellipse|circle|text|image|a)\b((?:[^>"]|"[^"]*")*)>(?:([^<]*)<\/text>)?|<\/a\s*>/) do |m|
+  # A comment is not drawn, so a tag spelled inside one opens nothing: a
+  # `<g font-family=...>` there would reach every text after it
+  # (burl-support's break pass, D1).
+  svg.gsub(/<!--.*?-->/m, "").scan(/<(rect|line|polygon|polyline|path|ellipse|circle|text|image|a|g)\b((?:[^>"]|"[^"]*")*)>(?:([^<]*)<\/text>)?|<\/(a|g)\s*>/) do |m|
     if m[0].starts_with?("</")
+      if m[4] == "g"
+        raise Unsupported.new("a </g> with no <g>") if inherited.empty?
+        inherited.pop
+        next
+      end
       raise Unsupported.new("a </a> with no <a>") unless link
       link = nil
       next
     end
     a = m[2]
+    if m[1] == "g"
+      next if a.ends_with?('/')
+      gs = style_of(a)
+      inherited << {paint(a, gs, "font-family"), paint(a, gs, "font-size")}
+      next
+    end
     if m[1] == "a"
       raise Unsupported.new("an <a> inside an <a>") if link
       link = anchor(a)
@@ -192,11 +234,7 @@ def prims(svg : String, uniq : Bool) : Array({String, Array(Float64)})
         keys << k; v.scan(/-?\d+(?:\.\d+)?/) { |q| nums << q[0].to_f }
       end
     end
-    style = {} of String => String
-    (a[/\sstyle="([^"]*)"/, 1]? || "").split(';').each do |decl|
-      name, _, value = decl.partition(':')
-      style[name.strip.downcase] = value.strip unless name.strip.empty?
-    end
+    style = style_of(a)
     cmds = (d = a[/\sd="([^"]*)"/, 1]?) ? d.scan(/[A-Za-z]/).map(&.[0]).join : "-"
     stroke = colour(paint(a, style, "stroke"))
     # A stroke of none draws nothing, so its width and dash cannot be
@@ -220,7 +258,23 @@ def prims(svg : String, uniq : Bool) : Array({String, Array(Float64)})
       par = "xMidYMid meet" if par.nil? || par == "xMidYMid"
       pk += " par=#{par.tr(" ", "_")} px=#{png_pixels(href)}"
     end
-    pk += " #{face(a, style)}" if m[1] == "text"
+    if m[1] == "text"
+      pk += " #{face(a, style)}"
+      # Its own family and size, else the nearest enclosing <g>'s; a family
+      # set nowhere is sans-serif, PlantUML's default. The size is a number,
+      # compared at TOL like a coordinate.
+      fam = paint(a, style, "font-family") || inherited.reverse_each.compact_map(&.[0]).first?
+      size = paint(a, style, "font-size") || inherited.reverse_each.compact_map(&.[1]).first?
+      pk += " ff=#{family(fam || "sans-serif")}"
+      if size
+        # A bare number or px, the unit a bare number means; any other unit
+        # is refused, not read as its number (burl-support's break pass: 14pt
+        # read as 14 was EQ to 14px).
+        n = size[/\A\s*(-?\d*\.?\d+)\s*(?:px)?\s*\z/, 1]? || raise "unreadable font-size #{size.inspect}"
+        nums << n.to_f
+      end
+      pk += " fz=#{size ? "#" : "-"}"
+    end
     pk += " in=[#{link}]" if link
     r << {"#{m[1]} #{keys.join(",")} #{pk} #{dec(m[3]?.to_s)}", nums}
   end
