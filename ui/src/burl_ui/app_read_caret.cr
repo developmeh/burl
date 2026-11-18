@@ -624,26 +624,20 @@ module Burl
       # Ctrl+C, Ctrl+F and the rest mean what they meant.
       private def update_read_keys : Bool
         return false unless read_focus?
-        if Raylib::KeyboardKey::Escape.pressed?
-          @actions["escape"].call
-          return true
+        # Escape blurs and Enter edits (`Keys::DefaultRows.read_commit`).
+        committed = dispatch_keys(Keys::Chain::ReadCommit) do |row|
+          @actions[row.action].call
+          true
         end
-        if Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
-          @actions["read-edit"].call
-          return true
-        end
+        return true if committed
         # The matrix selects whole lines and has no caret to move; its
         # arrows stay unbound here rather than walking a grid laid out in
         # two columns.
         return true if matrix_view?
-        prefix = @shift_down.call ? "read-extend-" : "read-"
-        word = @accel_down.call
-        @actions[prefix + (word ? "word-left" : "left")].call if key_repeated?(Raylib::KeyboardKey::Left)
-        @actions[prefix + (word ? "word-right" : "right")].call if key_repeated?(Raylib::KeyboardKey::Right)
-        @actions[prefix + "up"].call if key_repeated?(Raylib::KeyboardKey::Up)
-        @actions[prefix + "down"].call if key_repeated?(Raylib::KeyboardKey::Down)
-        @actions[prefix + "home"].call if Raylib::KeyboardKey::Home.pressed?
-        @actions[prefix + "end"].call if Raylib::KeyboardKey::End.pressed?
+        dispatch_keys(Keys::Chain::ReadMotion) do |row|
+          @actions[row.action].call
+          true
+        end
         true
       end
 

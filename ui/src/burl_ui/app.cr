@@ -6730,26 +6730,19 @@ module Burl
         # first row or Down on the last. "The mouse looks, the arrows
         # choose" -- after a wheel scroll, an arrow is the gesture that
         # means "back to where I am".
-        alt = @alt_down.call
+        #
+        # The rows are `Keys::DefaultRows.tree_arrows`: four arms, one per
+        # arrow, and the reason Alt+Left alone does not repeat.
         unless cell_keys || read_keys
-          if Raylib::KeyboardKey::Up.pressed? || Raylib::KeyboardKey::Down.pressed? ||
-             Raylib::KeyboardKey::Left.pressed? || Raylib::KeyboardKey::Right.pressed?
+          input = key_input
+          if input.pressed?(Keys::Key::Up) || input.pressed?(Keys::Key::Down) ||
+             input.pressed?(Keys::Key::Left) || input.pressed?(Keys::Key::Right)
             @tree_scroll.follow!
           end
-          @actions[alt ? "reorder-up" : "up"].call if key_repeated?(Raylib::KeyboardKey::Up)
-          @actions[alt ? "reorder-down" : "down"].call if key_repeated?(Raylib::KeyboardKey::Down)
-          if alt
-            # The one arrow that does *not* repeat. Alt+Left is "go back
-            # through followed links", a history command rather than a
-            # motion, and there is no forward to undo it with
-            # (`#navigate_back!`) -- so a hold at 25 a second would unwind
-            # the whole bounded history past every note the person was
-            # trying to stop at, irrecoverably.
-            @actions["nav-back"].call if Raylib::KeyboardKey::Left.pressed?
-          else
-            @actions["left"].call if key_repeated?(Raylib::KeyboardKey::Left)
+          dispatch_keys(Keys::Chain::TreeArrows) do |row|
+            @actions[row.action].call
+            true
           end
-          @actions["right"].call if key_repeated?(Raylib::KeyboardKey::Right)
         end
 
         # Click into the shown body to start editing it -- the discovery
@@ -6804,12 +6797,18 @@ module Burl
         # row opened: Esc closes the one and goes back from the other (U11).
         # Found by `updates-gesture.sh`, as this comment says it would be:
         # every scenario passed with these two missing.
-        if !cell_keys && Raylib::KeyboardKey::Escape.pressed? &&
-           (@drag_item_id || matrix_dragging? || table_row_dragging? || board_dragging? || @armed_attachment ||
-           shader_offer_visible? || @search_open || @armed_archive || updates_shown? || updates_back_offered? ||
-           recipe_panel_open?)
-          @actions["escape"].call
-          return
+        #
+        # The guard below is that enumeration. The table's `TreeEscape` row
+        # names the action it decides on.
+        unless cell_keys
+          escaped = dispatch_keys(Keys::Chain::TreeEscape) do |row|
+            next false unless @drag_item_id || matrix_dragging? || table_row_dragging? || board_dragging? ||
+                              @armed_attachment || shader_offer_visible? || @search_open || @armed_archive ||
+                              updates_shown? || updates_back_offered? || recipe_panel_open?
+            @actions[row.action].call
+            true
+          end
+          return if escaped
         end
 
         # #325's quadrant drag, before the press-opens-the-editor arm
@@ -6957,126 +6956,32 @@ module Burl
         # keyboard" question to the two lines that ask it.
         return if cell_keys
 
-        if @accel_down.call
-          if Raylib::KeyboardKey::Z.pressed?
-            @shift_down.call ? @actions["redo"].call : @actions["undo"].call
-          elsif Raylib::KeyboardKey::Y.pressed?
-            @actions["redo"].call
-          elsif Raylib::KeyboardKey::E.pressed?
-            @actions["edit-body"].call
-          elsif Raylib::KeyboardKey::C.pressed?
-            # #476: copies a reading-view selection's source. The same
-            # `"copy"` every other mode's Ctrl+C names, so the verb stays
-            # one verb; `#copy_to_clipboard!` decides what it means here.
-            #
-            # With Shift, Copy reference > as embed (plan 188 slice 4,
-            # Paul 2026-10-06): the line under the reading caret as
-            # `![[Title::<line id>|label]]`, split off the way Ctrl+Z and
-            # Ctrl+Shift+Z are above.
-            @actions[@shift_down.call ? "copy-note-ref-embed" : "copy"].call
-          elsif Raylib::KeyboardKey::Comma.pressed?
-            @actions["settings"].call
-          elsif Raylib::KeyboardKey::I.pressed?
-            # Ctrl-I: the icon picker (ADR-0023 §4, ticket #123). Beside
-            # Ctrl-E and Ctrl-, for the reason Ctrl-F is -- it is the same
-            # kind of binding, "go to that surface", and one `if` chain
-            # is what keeps the keyboard model readable in one place.
-            #
-            # It has a context-menu row beside it (`Icon...`, ticket
-            # #130) and keeps the chord anyway, on the rule `Rename`
-            # already established with F2: a chord is for the person who
-            # knows the verb exists, a menu row is how anyone finds out,
-            # and a per-note verb wants both.
-            @actions["icon"].call
-          elsif Raylib::KeyboardKey::F.pressed?
-            # Ctrl/Cmd+F: find-as-you-type (ticket #150; mockup rev 2,
-            # frame 4 drew this as Ctrl-K). Beside Ctrl-E and Ctrl-,
-            # because it is the same kind of binding -- "go to that
-            # surface" -- and because keeping every chord in one `if`
-            # chain is what makes the keyboard model readable in one
-            # place.
-            #
-            # Ctrl-K is deliberately not an alias.
-            # Why: docs/design/app/tree-input.md#ctrl-f-find
-            # With Shift, the search drawer (#496): Sublime's own "Find in
-            # Files" chord, the reference note 81 §2 names, ratified by
-            # Paul 2026-09-10. Plan 410 (Paul, 2026-10-11) moved the title
-            # quick-jump to Ctrl+G below and gave Ctrl+F the open note
-            # (slice 2, `app_note_find.cr`): from the tree and the reading
-            # view alike, which is "regardless of focus for nav".
-            @actions[@shift_down.call ? "search" : "note-find"].call
-          elsif Raylib::KeyboardKey::G.pressed?
-            # Ctrl/Cmd+G: the same find, to open a note by title or by its
-            # number (plan 410 slice 3; Paul, 2026-10-11, chose Ctrl+G over
-            # the recommended Ctrl+P, accepting that go-to-line would need
-            # another key).
-            @actions["find"].call
-          elsif Raylib::KeyboardKey::T.pressed?
-            # Ctrl/Cmd+T: the top-level task list (#180). Beside Ctrl+F
-            # because it is the same kind of binding -- "go to that
-            # surface" -- and in this same `if` chain because keeping
-            # every chord in one place is what makes the keyboard model
-            # readable at all.
-            #
-            # Ctrl+T again, in `#update_tasks`, dismisses it.
-            # Why: docs/design/app/tree-input.md#ctrl-t-tasks
-            @actions["tasks"].call
-          elsif Raylib::KeyboardKey::J.pressed?
-            # Ctrl/Cmd+J: show or hide note ids in the tree (#354), the
-            # verb the File menu's "Show note ids" row calls. J because
-            # no common editor or macOS chord claims it: Cmd+H hides the
-            # app, W closes, P prints, B and U are bold and underline, L
-            # is go-to-line and R reloads.
-            @actions["note-ids-toggle"].call
-            # The four file verbs the mockup's keyboard model gives a
-            # chord (frame 7). `"open-database"` and `"quit"` already
-            # existed and were reachable only through the menu; this is
-            # a second caller for each, not a second implementation --
-            # which is the whole reason they were in `@actions` rather
-            # than in the menu's own click handler.
-          elsif Raylib::KeyboardKey::S.pressed?
-            @actions["save"].call
-          elsif Raylib::KeyboardKey::O.pressed?
-            @actions["open-database"].call
-          elsif Raylib::KeyboardKey::N.pressed?
-            @actions["new-database"].call
-          elsif Raylib::KeyboardKey::RightBracket.pressed?
-            # Plan 1501, NEXTACTION: the next open question or task in
-            # the note, and Accel+[ the previous (`app_next_action.cr`).
-            @actions["next-action"].call
-          elsif Raylib::KeyboardKey::LeftBracket.pressed?
-            @actions["prev-action"].call
-            # Ctrl+Q is not here any more: it quits from every mode, so it
-            # is answered in `#update_after_layout`, ahead of every mode's
-            # own keys (#579).
+        # The Accel chain, then the plain one. Each is one `elsif` in the
+        # table, so one action a frame, and Accel decides which of the two
+        # can match. The rows, and the reason for each chord, are in
+        # `Keys::DefaultRows.tree_accel` and `.tree_plain`. Ctrl+Q is in
+        # neither: it quits from every mode, so `#update_after_layout`
+        # answers it ahead of every mode's keys (#579).
+        dispatch_keys(Keys::Chain::TreeAccel) do |row|
+          @actions[row.action].call
+          true
+        end
+        @keymap.dispatch(Keys::Chain::TreePlain, key_input) do |row|
+          # #476: while the reading caret has the keys, Enter was answered
+          # in `#update_read_keys`, and Delete and Tab belong to the body,
+          # which does nothing with them. The row is still taken, so no
+          # later row fires, but nothing ran, so it is not traced. F2 and
+          # F10 keep their meaning.
+          unless read_keys && READ_CARET_SWALLOWS.includes?(row.action)
+            @actions[row.action].call
+            @key_trace.try(&.<< row.action)
           end
-        else
-          if read_keys && (Raylib::KeyboardKey::Delete.pressed? || Raylib::KeyboardKey::Backspace.pressed? ||
-             Raylib::KeyboardKey::Tab.pressed?)
-            # #476: Delete and Tab belong to the body while it has the
-            # keys, and do nothing to a view; Enter was answered in
-            # `#update_read_keys`. F2 and F10 below still mean what they
-            # meant.
-          elsif read_keys && Raylib::KeyboardKey::Enter.pressed?
-            # Already answered: it entered the editor.
-          elsif Raylib::KeyboardKey::Enter.pressed?
-            # Shift+Enter is "new child" (mockup frame 7), the binding
-            # `"create-child"` had been waiting for since the right-click
-            # menu introduced it.
-            @actions[@shift_down.call ? "create-child" : "create-sibling"].call
-          elsif Raylib::KeyboardKey::Delete.pressed? || Raylib::KeyboardKey::Backspace.pressed?
-            @actions["delete"].call
-          elsif Raylib::KeyboardKey::Tab.pressed?
-            @shift_down.call ? @actions["outdent"].call : @actions["indent"].call
-          elsif Raylib::KeyboardKey::F2.pressed?
-            @actions["rename"].call
-          elsif Raylib::KeyboardKey::F10.pressed?
-            # F10 opens the File menu -- see `app_file_menu.cr` for why
-            # this key and not a clickable "File" label in the tree pane.
-            @actions["file-menu"].call
-          end
+          true
         end
       end
+
+      # The tree's plain-chain actions a reading caret's keys stop (#476).
+      READ_CARET_SWALLOWS = {"create-sibling", "create-child", "delete", "indent", "outdent"}
     end
   end
 end
