@@ -1812,36 +1812,25 @@
           touch $out
         '';
 
-        # `--help`'s advertised keys still name chords `app.cr` answers
+        # `--help`'s advertised keys still name chords the keymap answers
         # (#242): `docs/adr/status-check.sh` (#234) and
         # `docs/diagrams/manifest.sh` (#228) reads for the same shape,
         # one directory over each time -- a hand-kept view of something
         # else, with nothing that failed when `--help` kept saying
         # "<accel>-K find" after #150 moved the binding to <accel>-F.
-        # `help-keys-check.sh` carries the reasoning for why this is a
-        # check rather than a generated line: the dispatch it reads is
-        # an `elsif` chain, not a table.
+        # It reads the keymap's rows (`keymap.cr`, plan 1501 slice 2a).
         #
         # Only the files it reads, not the whole of `uiCode` --
-        # coreutils against three source files, so this costs nothing
-        # next to the Crystal build below.
-        #
-        # **`app_read_caret.cr` is the third, and forgetting it would be
-        # a red for the wrong reason rather than a missing check.**
-        # #476's reading-view Escape is answered there and not in
-        # `app.cr`'s chord chain, so the script's Escape arm greps that
-        # file; in a sandbox that had not been given it, the grep finds
-        # nothing and the honest-looking report ("no Escape guard")
-        # would be false. That is why the script tests `-f` first and
-        # says *move this check* rather than reporting an absent
-        # binding -- a probe whose finding is an absence has to be able
-        # to tell "not bound" from "not here", and this fileset is the
-        # half that makes the answer mean anything.
+        # coreutils against two source files, so this costs nothing
+        # next to the Crystal build below. A sandbox missing `keymap.cr`
+        # would report every chord unbound, which is false, so the script
+        # tests `-f` first and says *move this check* instead: a probe
+        # whose finding is an absence has to tell "not bound" from "not
+        # here".
         burl-help-keys = pkgs.runCommand "burl-help-keys" { } ''
           mkdir -p src/burl_ui
           cp ${./src/ui.cr} src/ui.cr
-          cp ${./src/burl_ui/app.cr} src/burl_ui/app.cr
-          cp ${./src/burl_ui/app_read_caret.cr} src/burl_ui/app_read_caret.cr
+          cp ${./src/burl_ui/keymap.cr} src/burl_ui/keymap.cr
           cp ${./help-keys-check.sh} help-keys-check.sh
           bash help-keys-check.sh
           touch $out

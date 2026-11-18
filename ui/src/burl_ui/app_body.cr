@@ -2471,7 +2471,7 @@ module Burl
         # Three parts in the order the frame always ran them -- the keys
         # that move and edit, then the pointer, then the chords and the
         # typed characters -- split only so each is a readable size.
-        update_editor_motion(ed, body, extending)
+        update_editor_motion(ed, body)
         update_editor_pointer(mx, my, body, extending)
         update_editor_chords(ed, body)
         # The box follows its caret only on a frame that MOVED the caret
@@ -2503,117 +2503,41 @@ module Burl
         @body_scroll.follow! if before[0] == @body_note_id && before[1] != body_text
       end
 
-      # The arrows, Home/End, Enter, Tab, Backspace and Delete.
-      private def update_editor_motion(ed : RaylibWidgets::TextEditor, body : Bool, extending : Bool) : Nil
-        # Alt+Left is "go back through followed links" everywhere, not
-        # only in the tree (D7, ticket #1) -- following a link from the
-        # editor and then wanting back is the *common* case, and a
-        # binding that only worked in the mode you were not in would be
-        # the worse half of implementing it. Alt is checked here rather
-        # than in the arrow line below so the two cannot both fire.
-        #
-        # **Ctrl+Left/Right are word-wise since #258** and are checked
-        # before the plain motion for the same reason Alt is: without
-        # the guard a Ctrl+Left would move a word *and* a character,
-        # which reads as a caret that overshoots by one. They are
-        # dispatched by name, unlike the plain arrows beside them,
-        # because they are the surface the `"word-left"` router
-        # (`app_text_field.cr`) exists to reach -- the plain arrows have
-        # no such router and never had a name.
-        word_wise = @accel_down.call
-        if @alt_down.call && Raylib::KeyboardKey::Left.pressed?
-          # Note history, not editing: excluded from the guidance box.
-          @actions["nav-back"].call if body
-        elsif key_repeated?(Raylib::KeyboardKey::Left)
-          if word_wise
-            @actions[extending ? "select-word-left" : "word-left"].call
+      # The arrows, Home/End, Enter, Tab, Backspace and Delete: independent
+      # `if`s, so several keys can act in one frame. The rows, and the
+      # reason for each, are `Keys::DefaultRows.editor_motion`. Rows named
+      # `editor-*` call the text editor directly, as they always have.
+      private def update_editor_motion(ed : RaylibWidgets::TextEditor, body : Bool) : Nil
+        dispatch_keys(Keys::Chain::EditorMotion) do |row|
+          case row.action
+          when "nav-back"
+            # Note history, not editing: excluded from the guidance box. The
+            # row is taken anyway, so the Left motion does not also run.
+            @actions["nav-back"].call if body
+          when "editor-left"         then ed.move_left(false)
+          when "editor-extend-left"  then ed.move_left(true)
+          when "editor-right"        then ed.move_right(false)
+          when "editor-extend-right" then ed.move_right(true)
+          when "editor-up"           then input_move_visual(:up, false)
+          when "editor-extend-up"    then input_move_visual(:up, true)
+          when "editor-down"         then input_move_visual(:down, false)
+          when "editor-extend-down"  then input_move_visual(:down, true)
+          when "editor-home"         then input_move_visual(:home, false)
+          when "editor-extend-home"  then input_move_visual(:home, true)
+          when "editor-end"          then input_move_visual(:end, false)
+          when "editor-extend-end"   then input_move_visual(:end, true)
+          when "editor-delete-backward", "editor-delete-forward"
+            # `#select_link_tokens!` first is where "Backspace deletes a
+            # bound link whole" lives (ticket #42). It selects the token at
+            # every caret that has one, so the delete after it is the
+            # ordinary one.
+            backward = row.action == "editor-delete-backward"
+            select_link_tokens!(backward: backward) if body
+            backward ? ed.delete_backward : ed.delete_forward
           else
-            ed.move_left(extending)
+            @actions[row.action].call
           end
-        end
-        if key_repeated?(Raylib::KeyboardKey::Right)
-          if word_wise
-            @actions[extending ? "select-word-right" : "word-right"].call
-          else
-            ed.move_right(extending)
-          end
-        end
-        # The four wrap-aware motions run over the *drawn* grid when one
-        # exists (ticket #42, `#body_move_visual`) and are otherwise the
-        # single unchanged call they have always been -- `#body_move_visual`
-        # answers false and the `unless` falls through to it.
-        if key_repeated?(Raylib::KeyboardKey::Up)
-          input_move_visual(:up, extending)
-        end
-        if key_repeated?(Raylib::KeyboardKey::Down)
-          input_move_visual(:down, extending)
-        end
-        # Home/End are wrap-aware (ticket #9) and so take the same
-        # `@body_wrap` the vertical pair above does: in a
-        # wrapped body the visual row is the row the user sees the
-        # caret on, and the logical line's ends are somewhere else
-        # entirely.
-        if Raylib::KeyboardKey::Home.pressed?
-          input_move_visual(:home, extending)
-        end
-        if Raylib::KeyboardKey::End.pressed?
-          input_move_visual(:end, extending)
-        end
-        # `!@accel_down.call`, because Ctrl+Enter is D7's follow-the-link
-        # binding down in the Ctrl chain below: without this guard it
-        # would split the line *and* jump, leaving a stray newline in a
-        # note the user has just navigated away from.
-        @actions["newline"].call if Raylib::KeyboardKey::Enter.pressed? && !@accel_down.call
-        # Tab and Shift+Tab (#187), beside Enter because they are the
-        # same kind of binding -- a bare key that edits the buffer -- and
-        # because keeping every chord in one readable place is the rule
-        # `#update_tree`'s own chain states.
-        #
-        # **The key is free in this mode, checked rather than assumed.**
-        # Tab is bound in three other places and none of them is here:
-        # `#update_tree`'s reparenting `"indent"`/`"outdent"`, a
-        # different pair of verbs on a different subject (which is why
-        # these two are `"indent-lines"`/`"outdent-lines"` -- two things
-        # called "indent" one table apart is how a later reader picks
-        # the wrong one); `#update_find`'s scope chip; and
-        # `#update_tasks`' filter chip. All three run only in their own
-        # modes. #213's table cell is the fourth and is the one that had
-        # to be *decided* rather than observed --
-        # `TableCell.tab_owner(cell_focused, editing_body)` answers
-        # `Surface` whenever the body has the caret, which is this arm,
-        # and `table_cell_spec.cr` asserts all four combinations.
-        #
-        # Deliberately not repeating while held, exactly as Enter above
-        # does not: a motion is a rate request and a held Tab inserting
-        # twenty-five indents a second is nobody's gesture.
-        #
-        # Dispatched through `@actions` rather than called directly, for
-        # the reason `"select-all"` and `"paste"` in the Ctrl chain
-        # below are: a scenario cannot manufacture a keypress, so the
-        # named verbs are the only way the *operations* get exercised at
-        # all -- and the chord itself is what no scenario can reach,
-        # which is why it was driven by hand with xdotool instead.
-        if Raylib::KeyboardKey::Tab.pressed?
-          @actions[@shift_down.call ? "outdent-lines" : "indent-lines"].call
-        end
-        # The four motions above and these two deletions all repeat while
-        # held (`App#key_repeated?`, ticket #32) -- "I have to press
-        # backspace repeatedly instead of holding it" is the report that
-        # opened it. Enter deliberately does not: a held Enter inserting
-        # twenty-five blank lines a second is nobody's gesture, and
-        # unlike a motion it is destructive to the note.
-        # ...and both go through `#select_link_tokens!` first, which is
-        # where "Backspace deletes a bound link whole" lives (ticket
-        # #42). It selects the token at every caret that has one and
-        # leaves every other caret alone, so the delete that follows is
-        # the ordinary one and needs no branch here.
-        if key_repeated?(Raylib::KeyboardKey::Backspace)
-          select_link_tokens!(backward: true) if body
-          ed.delete_backward
-        end
-        if key_repeated?(Raylib::KeyboardKey::Delete)
-          select_link_tokens!(backward: false) if body
-          ed.delete_forward
+          true
         end
       end
 
@@ -2773,94 +2697,58 @@ module Burl
 
       # Undo, redo, the clipboard, select-all, Ctrl+D, Ctrl+Enter and
       # Ctrl+S -- or, with no Ctrl held, the characters typed this frame.
+      # The rows are `Keys::DefaultRows.editor_chords`, one `elsif`.
       private def update_editor_chords(ed : RaylibWidgets::TextEditor, body : Bool) : Nil
-        if @accel_down.call
-          if Raylib::KeyboardKey::Z.pressed?
-            @shift_down.call ? ed.redo : ed.undo
-          elsif body && !@shift_down.call && Raylib::KeyboardKey::F.pressed?
-            # Ctrl+F while editing the note finds in it (plan 410 slice 2,
-            # frame F2); only the body, not a guidance or remark editor.
-            @actions["note-find"].call
-          elsif Raylib::KeyboardKey::Y.pressed?
-            ed.redo
-          elsif Raylib::KeyboardKey::A.pressed?
-            # Select all (ticket #99), through the action table like
-            # Ctrl+V beside it and for the same two reasons: a scenario
-            # can then reach it (a scripted step cannot manufacture a
-            # keypress), and there is exactly one `"select-all"` for a
-            # future menu entry or keybinding to name.
-            @actions["select-all"].call
-          elsif Raylib::KeyboardKey::C.pressed?
-            # Through the table since #188, like the three chords around
-            # it. These two were the only clipboard gestures in the app
-            # still calling into `TextEditor` directly, which is what
-            # made "copy" the one of the four no scenario could name.
-            @actions["copy"].call
-          elsif Raylib::KeyboardKey::X.pressed?
-            @actions["cut"].call
-          elsif Raylib::KeyboardKey::V.pressed?
-            # Through the table, like the other two fields' Ctrl+V
-            # (ticket #16): `#paste_from_clipboard!` routes on the mode
-            # and lands right back on `TextEditor#paste` for this one,
-            # so the behaviour is identical and there is now exactly one
-            # `"paste"` a scenario or a future keybinding can name.
-            @actions["paste"].call
-          elsif Raylib::KeyboardKey::Enter.pressed?
-            # D7's follow-the-link (ticket #1). Bound in the editor and
-            # not in tree mode, deliberately: this follows the link the
-            # *caret* is inside, and a mode with no caret would have to
-            # invent one (the first link in the note? the last?) to
-            # answer the same keystroke. From the tree, the CONTEXT
-            # column's LINKS OUT rows are the mouse-shaped way to the
-            # same place.
-            # Links are left to the markdown-guidance ADR; body only.
-            @actions["follow-link"].call if body
-          elsif Raylib::KeyboardKey::D.pressed?
-            # Sublime's Ctrl+D: select the word under the caret, then
-            # add a caret at each further occurrence, one per press.
-            #
-            # ...skipping any occurrence that would put an end of the
-            # new selection inside a bound link (ticket #63). Refused
-            # rather than snapped out afterwards, because a *selection*
-            # with one end in the hidden run has no honest place to be
-            # snapped to: an occurrence the caret cannot enter is not an
-            # occurrence, and the search simply moves on to the next one
-            # the way it already moves past an occurrence some caret
-            # already owns. A press that finds nothing left does
-            # nothing, which is what it already did.
-            ed.select_next_occurrence do |from, to|
-              !body || (atomic_link_at(from).nil? && atomic_link_at(to).nil?)
+        if key_input.mods.accel?
+          dispatch_keys(Keys::Chain::EditorChords) do |row|
+            case row.action
+            when "editor-undo"
+              ed.undo
+            when "editor-redo"
+              ed.redo
+            when "note-find", "next-action", "prev-action"
+              # Only the body finds in its note (plan 410 slice 2, frame F2)
+              # and has open items (plan 1501, NEXTACTION). In a guidance or
+              # remark editor the row is not taken, so the chain goes on.
+              next false unless body
+              @actions[row.action].call
+            when "follow-link"
+              # D7's follow-the-link (ticket #1), for the link the caret is
+              # inside, which is why the tree has no such chord. Links are
+              # left to the markdown-guidance ADR, so body only; elsewhere
+              # the chord is taken and does nothing.
+              @actions["follow-link"].call if body
+            when "editor-select-next"
+              # Sublime's Ctrl+D: the word under the caret, then a caret at
+              # each further occurrence, one per press. An occurrence that
+              # would put an end of the selection inside a bound link is
+              # skipped rather than snapped (ticket #63): the caret cannot
+              # enter it, so it is not an occurrence.
+              ed.select_next_occurrence do |from, to|
+                !body || (atomic_link_at(from).nil? && atomic_link_at(to).nil?)
+              end
+            when "save"
+              # The one Ctrl chord from the tree that belongs here: Ctrl+O
+              # and Ctrl+N abandon the note being typed into, and "save
+              # now" is what someone mid-sentence means. `App#save_now!`
+              # flushes the editor buffer first.
+              #
+              # The guidance box saves AND STAYS (Paul, 2026-09-24, G3). In
+              # a remark it is taken and does nothing: nothing is written
+              # until [add] (plan 185 S2d), and with the row not taken the
+              # guidance would be saved instead.
+              if body
+                @actions["save"].call
+              elsif @mode == Mode::EditGuidance
+                save_guidance_in_place!
+              end
+            else
+              # select-all, copy, cut and paste go through the action table
+              # so a scenario can name them: a script step cannot press a
+              # key (#99, #188, ticket #16).
+              @actions[row.action].call
             end
-          elsif Raylib::KeyboardKey::S.pressed?
-            # The one binding from `#update_tree`'s Ctrl block that also
-            # belongs here, and the only one: Ctrl+O/Ctrl+N both abandon
-            # the note being typed into, which is not something
-            # a chord pressed mid-sentence should do without asking,
-            # while "save now" is exactly what someone mid-sentence
-            # means by it. Same `"save"` action the menu entry and the
-            # tree's own Ctrl+S dispatch -- `App#save_now!` flushes the
-            # editor buffer before writing, so the keystroke saves the
-            # sentence it was pressed in.
-            #
-            # In the guidance box it saves AND STAYS (Paul, 2026-09-24,
-            # G3): the guidance is written now, which re-hashes and
-            # un-accepts it exactly as leaving would, and then the file
-            # is saved the way the body's Ctrl+S saves it.
-            #
-            # In a remark it is consumed and does nothing: nothing is
-            # written until [add] (plan 185 S2d, coordinator 2026-10-06),
-            # and without this arm the `else` saved the GUIDANCE.
-            if body
-              @actions["save"].call
-            elsif @mode == Mode::EditGuidance
-              save_guidance_in_place!
-            end
-          elsif body && Raylib::KeyboardKey::RightBracket.pressed?
-            # Plan 1501, NEXTACTION, in the body only: the guidance and
-            # remark editors have no open items of their own.
-            @actions["next-action"].call
-          elsif body && Raylib::KeyboardKey::LeftBracket.pressed?
-            @actions["prev-action"].call
+            true
           end
         else
           # raylib queues typed characters separately from key-press
