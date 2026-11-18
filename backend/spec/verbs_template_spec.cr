@@ -246,4 +246,49 @@ describe "note.from_template (plan 430, slice 1c)" do
       end
     end
   end
+
+  # Plan 430 slice 6's dependency: the run's date, not the clock.
+  it "fills one date across a run that spans midnight, from _run_today (slice 6)" do
+    # Predicted: the clock reads 2026-11-19 for the second step, but both
+    # steps carry the run's _run_today 2026-11-18, so both copies say the
+    # 18th and yesterday the 17th.
+    days = ["2026-11-18", "2026-11-19"]
+    calls = 0
+    was = Burl::Verbs::NoteFromTemplate.clock
+    Burl::Verbs::NoteFromTemplate.clock = -> {
+      Time.parse(days[{calls, 1}.min], "%Y-%m-%d", Time::Location.local).tap { calls += 1 }
+    }
+    begin
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        template = notes.create(nil, "T", body: "Day {today}, after {yesterday}")
+        made = 2.times.map do
+          vt_verb.call(notes, vt_args(%({"title":"C {today}","parent":#{template.id},"template":#{template.id},"_run_today":"2026-11-18"})))
+        end.to_a
+        made.map { |id| {notes.find(id).not_nil!.title, notes.find(id).not_nil!.body} }.should eq(
+          [{"C 2026-11-18", "Day 2026-11-18, after 2026-11-17"}] * 2)
+      end
+    ensure
+      Burl::Verbs::NoteFromTemplate.clock = was
+    end
+  end
+
+  it "uses the clock without _run_today, and refuses a malformed one, writing nothing" do
+    # Predicted: no _run_today -> the clock's day; "2026-02-30", "18/11/2026"
+    # and a number are each refused by the sentence, and nothing is made.
+    vt_on("2026-11-18") do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        template = notes.create(nil, "T", body: "{today}")
+        made = vt_verb.call(notes, vt_args(%({"title":"C","parent":#{template.id},"template":#{template.id}})))
+        notes.find(made).not_nil!.body.should eq("2026-11-18")
+        count = notes.all.size
+        ["\"2026-02-30\"", "\"18/11/2026\"", "20261118"].each do |bad|
+          json = %({"title":"C","parent":#{template.id},"template":#{template.id},"_run_today":#{bad}})
+          expect_raises(Burl::Verbs::Refused, "_run_today must be a date written YYYY-MM-DD") { vt_verb.call(notes, vt_args(json)) }
+        end
+        notes.all.size.should eq(count)
+      end
+    end
+  end
 end

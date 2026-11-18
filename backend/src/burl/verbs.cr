@@ -315,6 +315,12 @@ module Burl
         raise BadPattern.new("#{pattern.inspect}: #{match[0]} is not {name: kind}") if colon.empty?
         name = name.strip
         raise BadPattern.new("#{pattern.inspect}: #{match[0]} has no name") if name.empty?
+        # A leading `_` is burl's: the runner passes context such as
+        # `_run_today` beside a verb's own arguments, so no slot may be
+        # named that way and collide with it (plan 430, slice 6).
+        if name.starts_with?('_')
+          raise BadPattern.new("#{pattern.inspect}: #{match[0]} starts with _, and names starting with _ are burl's")
+        end
         Slot.new(name, Kind.parse?(kind.strip) ||
                        raise BadPattern.new("#{pattern.inspect}: #{kind.strip.inspect} is not a kind"))
       end
