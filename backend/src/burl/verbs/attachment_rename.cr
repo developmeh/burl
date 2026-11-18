@@ -40,12 +40,28 @@ module Burl
         SPEC
       end
 
-      def call(notes : Notes, args : Args) : Int64
+      def run(notes : Notes, args : Args) : Done
         note, attachment, name = read(notes, args)
-        notes.attachments.rename(attachment, name)
-        note
+        done = nil.as(Done?)
+        notes.atomically do
+          notes.attachments.rename(attachment, name)
+          done = Verbs.done(notes, note, [note], {"note" => note, "old" => attachment.filename, "new" => name})
+        end
+        done.not_nil!
       rescue ex : Attachments::Refused
         raise Refused.new(ex.message || "cannot rename")
+      end
+
+      # The new name back to the old one, through the same rename.
+      def undo(notes : Notes, undo : JSON::Any) : Nil
+        Verbs.check!(notes, undo)
+        data = undo["data"]
+        note = data["note"].as_i64
+        renamed = notes.attachments.list(note).find { |a| a.filename == data["new"].as_s } ||
+                  raise Refused.new("note #{note} has no attachment named #{data["new"].as_s.inspect} to rename back")
+        notes.attachments.rename(renamed, data["old"].as_s)
+      rescue ex : Attachments::Refused
+        raise Refused.new(ex.message || "cannot rename back")
       end
 
       def preview(notes : Notes, args : Args) : Preview

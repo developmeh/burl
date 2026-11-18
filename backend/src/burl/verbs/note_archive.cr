@@ -42,15 +42,58 @@ module Burl
         SPEC
       end
 
-      def call(notes : Notes, args : Args) : Int64
+      # The archive, with what its undo needs: where the note was, every
+      # note it flagged and every question it closed as stale.
+      def run(notes : Notes, args : Args) : Done
         id = args.note(notes, "id")
         refuse_archived!(notes, id)
-        begin
-          Archive.archive!(notes, id)
-        rescue ex : Archive::Error
-          raise Refused.new(ex.message || "cannot archive note #{id}")
+        note = notes.find(id).not_nil!
+        done = nil.as(Done?)
+        notes.atomically do
+          archived = begin
+            Archive.archive!(notes, id)
+          rescue ex : Archive::Error
+            raise Refused.new(ex.message || "cannot archive note #{id}")
+          end
+          marks = archived.marked.map { |m| {"note_id" => m.note_id, "line" => m.line, "before" => m.before, "after" => m.after} }
+          data = {"id" => id, "parent" => note.parent_id, "sort_key" => note.sort_key,
+                  "flagged" => archived.flagged, "marked" => marks}
+          done = Verbs.done(notes, id, archived.flagged + archived.marked.map(&.note_id), data)
         end
-        id
+        done.not_nil!
+      end
+
+      # The app's own archive undo (`EditController#archive_selected`), as
+      # one window: the note moved back where it was, the flag cleared on
+      # exactly the notes this archive flagged, and the questions it closed
+      # reopened. **What it cannot give back is the collapsed history the
+      # archive dropped** (`Merkle#squash_note!`): the notes read as they
+      # did, but their older versions are gone, so a checkout to a moment
+      # before the archive no longer has them. A section the archive made
+      # stays, empty.
+      def undo(notes : Notes, undo : JSON::Any) : Nil
+        Verbs.check!(notes, undo)
+        data = undo["data"]
+        id = data["id"].as_i64
+        # The old parent is not a note the archive wrote, so `check!` cannot
+        # see it go (burl-support's F2): refused by name rather than by a
+        # foreign key or the archive's read-only wording.
+        if parent = data["parent"].as_i64?
+          gone = notes.find(parent)
+          raise Refused.new("note #{id} cannot go back under note #{parent}, which is gone; nothing was undone") unless gone
+          if gone.archived?
+            raise Refused.new("note #{id} cannot go back under note #{parent} (#{gone.title.inspect}), which is " \
+                              "archived now; nothing was undone")
+          end
+        end
+        marks = data["marked"].as_a.map do |m|
+          Archive::Marked.new(m["note_id"].as_i64, m["line"].as_s, m["before"].as_s, m["after"].as_s)
+        end
+        notes.atomically do
+          notes.move(id, data["parent"].as_i64?, data["sort_key"].as_s)
+          data["flagged"].as_a.each { |f| notes.set_archived(f.as_i64, false) }
+          Archive.reopen_marked!(notes, marks)
+        end
       end
 
       def preview(notes : Notes, args : Args) : Preview

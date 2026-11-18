@@ -41,12 +41,34 @@ module Burl
         SPEC
       end
 
-      def call(notes : Notes, args : Args) : Int64
-        _, attachment, to = read(notes, args)
-        notes.attachments.move(attachment, to)
-        to
+      def run(notes : Notes, args : Args) : Done
+        from, attachment, to = read(notes, args)
+        done = nil.as(Done?)
+        notes.atomically do
+          notes.attachments.move(attachment, to)
+          done = Verbs.done(notes, to, [from, to], {"from" => from, "to" => to, "file" => attachment.filename})
+        end
+        done.not_nil!
       rescue ex : Attachments::Refused
         raise Refused.new(ex.message || "cannot move")
+      end
+
+      # The attachment moved back to the note it came from. A source that
+      # was archived gave the file up as a detach may (`ALLOWED_ON_ARCHIVED`),
+      # but taking it back is an attach, which an archived note refuses,
+      # so that undo is refused by name.
+      def undo(notes : Notes, undo : JSON::Any) : Nil
+        Verbs.check!(notes, undo)
+        data = undo["data"]
+        from, to, file = data["from"].as_i64, data["to"].as_i64, data["file"].as_s
+        if notes.find(from).try(&.archived?)
+          raise Refused.new("note #{from} is archived, so the attachment cannot go back to it; nothing was undone")
+        end
+        moved = notes.attachments.list(to).find { |a| a.filename == file } ||
+                raise Refused.new("note #{to} has no attachment named #{file.inspect} to move back")
+        notes.attachments.move(moved, from)
+      rescue ex : Attachments::Refused
+        raise Refused.new(ex.message || "cannot move back")
       end
 
       def preview(notes : Notes, args : Args) : Preview

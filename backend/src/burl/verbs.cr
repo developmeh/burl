@@ -154,15 +154,61 @@ module Burl
       end
     end
 
+    # What a verb's `#run` did: the note it acted on, and how to take it
+    # back, as JSON a recipe run can keep (plan 430, slice 3).
+    #
+    # `undo` is `{"wrote": {"<note id>": "<its Merkle hash after the
+    # write>"}, "data": {...}}`. `wrote` is how an undo knows nothing has
+    # changed since (`Verbs.check!`); `data` is the verb's own and nobody
+    # else reads it.
+    record Done, note : Int64, undo : JSON::Any do
+      # Each note the run wrote, with its hash right after.
+      def wrote : Hash(Int64, String)
+        undo["wrote"].as_h.to_h { |id, hash| {id.to_i64, hash.as_s} }
+      end
+    end
+
+    # A `Done` for a run that acted on `note` and wrote each of `wrote`,
+    # with `data` for its undo. **Called inside the run's own write
+    # window** (`Notes#atomically`), after its writes, so each hash is the
+    # one the run left: read after the window closed, a peer's write
+    # landing in between would be recorded as the run's, and a later undo
+    # would erase it unrefused (burl-support's F1 on the undo).
+    def self.done(notes : Notes, note : Int64, wrote : Enumerable(Int64), data) : Done
+      hashes = wrote.to_a.uniq.to_h { |id| {id.to_s, notes.merkle.hash_of(id) || ""} }
+      Done.new(note, JSON.parse({"wrote" => hashes, "data" => data}.to_json))
+    end
+
+    # Refuses an undo when a note the run wrote no longer holds what the
+    # run left (burl-coordinator, 2026-11-18: a step whose note changed
+    # since the run wrote it is refused). Asked before an undo writes
+    # anything, so a refused undo changes nothing.
+    def self.check!(notes : Notes, undo : JSON::Any) : Nil
+      undo["wrote"].as_h.each do |id, hash|
+        next if (notes.merkle.hash_of(id.to_i64) || "") == hash.as_s
+        title = notes.find(id.to_i64).try(&.title.inspect) || "(deleted)"
+        raise Refused.new("note #{id} (#{title}) changed since the run wrote it, so undoing it " \
+                          "would overwrite that change; nothing was undone")
+      end
+    end
+
     # The interface every verb implements.
     #
-    # `#call` returns the id of the note it acted on, which is what each
-    # caller reports back: the MCP answers with that note, and the app
-    # selects it.
+    # `#run` does the work and says how to take it back (`Done`); `#undo`
+    # takes it back, refusing when a note it would restore changed since
+    # (`Verbs.check!`). `#call` is the run's note, which is what each
+    # caller reports: the MCP answers with that note, and the app selects
+    # it. A recipe run keeps each step's `Done` and undoes the steps in
+    # reverse (slice 3).
     module VerbForward
       abstract def verb_spec : Spec
-      abstract def call(notes : Notes, args : Args) : Int64
+      abstract def run(notes : Notes, args : Args) : Done
+      abstract def undo(notes : Notes, undo : JSON::Any) : Nil
       abstract def preview(notes : Notes, args : Args) : Preview
+
+      def call(notes : Notes, args : Args) : Int64
+        run(notes, args).note
+      end
     end
 
     # One search result: the verb, and why it matched.

@@ -31,10 +31,41 @@ module Burl
         SPEC
       end
 
-      def call(notes : Notes, args : Args) : Int64
+      # The rename, with the links it bound in other notes recorded, as the
+      # app's own rename gesture records them (`EditController`), so an
+      # undo can take those back too.
+      def run(notes : Notes, args : Args) : Done
         id = args.note(notes, "id")
-        notes.rename(id, args.text("title"))
-        id
+        title = args.text("title")
+        before = notes.find(id).not_nil!.title
+        done = nil.as(Done?)
+        notes.atomically do
+          _, bound = notes.recording_bindings { notes.rename(id, title) }
+          bindings = bound.map do |b|
+            {"note_id" => b.note_id, "spans_before" => b.spans_before, "spans_after" => b.spans_after,
+             "lines" => b.lines.map(&.to_a)}
+          end
+          done = Verbs.done(notes, id, [id] + bound.map(&.note_id), {"id" => id, "title" => before, "bindings" => bindings})
+        end
+        done.not_nil!
+      end
+
+      # The title back, then the links the rename bound unbound, in the
+      # order the app's undo uses: renamed back first, so the rename back
+      # does not bind the new title's links again while it still resolves.
+      def undo(notes : Notes, undo : JSON::Any) : Nil
+        Verbs.check!(notes, undo)
+        data = undo["data"]
+        bound = data["bindings"].as_a.map do |b|
+          Notes::Binding.new(b["note_id"].as_i64, b["spans_before"].as_s?, b["spans_after"].as_s?,
+            b["lines"].as_a.map { |l| line = l.as_a; {line[0].as_s, line[1].as_s, line[2].as_s} })
+        end
+        # One window, so a refusal in either half leaves both undone
+        # (burl-support's F3).
+        notes.atomically do
+          notes.rename(data["id"].as_i64, data["title"].as_s, refuse_empty: false)
+          notes.unbind!(bound)
+        end
       end
 
       def preview(notes : Notes, args : Args) : Preview
