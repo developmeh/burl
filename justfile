@@ -1985,3 +1985,13 @@ box-corpus-oracle:
 [positional-arguments]
 box-pixel-diff a b *fuzz:
     bash "{{ justfile_directory() }}/nix/boxrun/box-run.sh" pixeldiff "$@"
+
+# The performance harness (plan 1509 slice 0) on the build box: MCP start
+# and tool-call latency, the app's pickup of an agent write, startup, and
+# frame times while scrolling, typing and opening notes. `synth N` runs it
+# on the synthetic large notebook; `notebook FILE N SMALL_ID LARGE_ID WORD
+# SCROLL_SID [OPEN_SID...]` on a snapshot of FILE, staged on the box outside
+# the store and deleted after. Measurement only: no budgets yet.
+# perf/box-perf.sh says what each argument is.
+box-perf *args:
+    bash "{{ justfile_directory() }}/perf/box-perf.sh" "$@"

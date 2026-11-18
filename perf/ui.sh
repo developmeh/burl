@@ -1,0 +1,376 @@
+#!/usr/bin/env bash
+# perf/ui.sh -- plan 1509 slice 0: the app's half of the performance
+# harness. Runs burl-ui on a private Xvfb against a COPY of a notebook and
+# prints one TSV line per sample, as perf/mcp-latency.pl does:
+#
+#     <measure>\t<run>\t<ms>
+#
+#   ui.sh startup NOTEBOOK N
+#   ui.sh pickup  NOTEBOOK N
+#   ui.sh frames  NOTEBOOK N SCROLL_NOTE [OPEN_NOTE...]   (stable ids)
+#
+# startup  N launches, alternating cold and warm. A launch is timed from
+#          just before exec to the first line of the app's frame log
+#          (`BURL_UI_FRAME_LOG`, frame_log.cr), so it covers opening the
+#          notebook, building the first tree and drawing frame 1: burl-ui
+#          opens the database before it makes the window, so a tree the
+#          person can use is the first frame. Cold drops the notebook's
+#          pages from the page cache first (dd iflag=nocache, no root),
+#          and `startup.cold.cached_kib` shows that it did; the binary
+#          and its libraries stay cached either way.
+# pickup   One app and one burl-mcp. The server makes N appends GAP_MS
+#          apart (PERF_PICKUP_GAP_MS, default 1500) into a scratch note
+#          (perf/mcp-latency.pl --pickup). Both trace to a collector on
+#          127.0.0.1, and perf/pickup-match.pl times each write from the
+#          start of burl-mcp's `burl.db.save` (where the commit is) to the
+#          app's `burl.ui.detect_external_change` span and to the first
+#          frame after it; its header says why not from the answer. The app runs at its
+#          own default frame rates, idle included, because that wait is
+#          part of what the person sees. The scratch note is not the one
+#          open in the window, so a change drawn in an open note's body is
+#          not in these numbers.
+#
+# Needs on PATH: Xvfb, xdpyinfo, xdotool, socat, perl, fincore, dd, and
+# magick and import (frames: the before/after controls). Needs
+# BURL_UI and BURL_MCP (the built binaries) in the environment.
+#
+# Nothing burl writes reaches the real user's files: HOME, the XDG
+# directories, the settings file and XDG_RUNTIME_DIR (where burl-mcp looks
+# for a session socket to announce on) all point into a temp directory,
+# and tracing goes to a collector on 127.0.0.1 (pickup) or nowhere.
+set -uo pipefail
+
+usage="usage: ui.sh startup|pickup NOTEBOOK N | ui.sh frames NOTEBOOK N SCROLL_NOTE [OPEN_NOTE...]"
+mode=${1:?$usage}
+notebook=${2:?$usage}
+n=${3:?$usage}
+shift 3
+# frames: the note scrolled and typed in, then the notes opened in turn.
+scroll_note=${1:-}
+open_notes=("${@:2}")
+here="$(cd "$(dirname "$0")" && pwd)"
+collector="${PERF_COLLECTOR:-$here/../ui/spec/realdisplay/collector.sh}"
+gap=${PERF_PICKUP_GAP_MS:-1500}
+
+die() { echo "FAIL: $*" >&2; exit 2; }
+case "$mode" in startup | pickup) ;; frames) [ -n "$scroll_note" ] || die "$usage" ;; *) die "$usage" ;; esac
+[[ "$n" =~ ^[1-9][0-9]*$ ]] || die "N must be a positive integer"
+[ -f "$notebook" ] || die "no notebook at $notebook"
+[ -n "${BURL_UI:-}" ] && [ -x "$BURL_UI" ] || die "set BURL_UI to the built binary"
+for c in Xvfb xdpyinfo xdotool perl fincore dd; do
+  command -v "$c" >/dev/null || die "$c must be on PATH"
+done
+
+work="$(mktemp -d)"
+app_pid="" xvfb_pid="" collector_pid=""
+cleanup() {
+  [ -n "$app_pid" ] && kill "$app_pid" 2>/dev/null
+  [ -n "$collector_pid" ] && kill "$collector_pid" 2>/dev/null
+  [ -n "$xvfb_pid" ] && kill "$xvfb_pid" 2>/dev/null
+  if [ -n "${PERF_KEEP:-}" ]; then echo "kept: $work" >&2; else rm -rf "$work"; fi
+}
+trap cleanup EXIT
+
+export HOME="$work/home" XDG_CONFIG_HOME="$work/config" XDG_CACHE_HOME="$work/cache" \
+  XDG_STATE_HOME="$work/state" XDG_DATA_HOME="$work/data" XDG_RUNTIME_DIR="$work/run"
+mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME" "$XDG_DATA_HOME" "$XDG_RUNTIME_DIR"
+chmod 700 "$XDG_RUNTIME_DIR"
+export BURL_UI_SETTINGS="$XDG_CONFIG_HOME/burl-settings.json"
+export BURL_TRACE=0
+
+disp=""
+for d in $(seq 90 99); do
+  [ -e "/tmp/.X${d}-lock" ] && continue
+  disp=":$d"; break
+done
+[ -n "$disp" ] || die "no free display between :90 and :99"
+Xvfb "$disp" -screen 0 1280x800x24 +extension GLX +iglx >"$work/xvfb.log" 2>&1 &
+xvfb_pid=$!
+for _ in $(seq 1 50); do
+  DISPLAY="$disp" xdpyinfo >"$work/xdpy.txt" 2>&1 && break
+  kill -0 "$xvfb_pid" 2>/dev/null || die "Xvfb died: $(cat "$work/xvfb.log")"
+  sleep 0.1
+done
+grep -q "^    GLX$" "$work/xdpy.txt" || die "Xvfb came up without GLX"
+
+db="$work/run.burl"
+cp "$notebook" "$db"
+
+now_ms() { date +%s%3N; }
+
+# Launch the app on $db with the frame log at $1, extra env after it.
+# Sets app_pid, and checks the pid is burl-ui itself (the nix wrapper
+# exec's into it), as frame-stall.sh does.
+launch() {
+  local log=$1; shift
+  : >"$log"
+  env DISPLAY="$disp" BURL_UI_WINDOW=1280x800 BURL_UI_FRAME_LOG="$log" "$@" \
+    "$BURL_UI" "$db" >>"$work/app.log" 2>&1 &
+  app_pid=$!
+}
+
+# Wait for the frame log's first line; print its wall ms.
+first_frame() {
+  local log=$1
+  for _ in $(seq 1 1200); do
+    kill -0 "$app_pid" 2>/dev/null || die "burl exited: $(tail -5 "$work/app.log")"
+    if [ -s "$log" ]; then
+      awk -F'\t' 'NR == 1 { print $2; exit }' "$log"
+      return 0
+    fi
+    sleep 0.05
+  done
+  die "no frame in 60 s"
+}
+
+stop_app() {
+  kill "$app_pid" 2>/dev/null
+  for _ in $(seq 1 100); do kill -0 "$app_pid" 2>/dev/null || break; sleep 0.05; done
+  kill -0 "$app_pid" 2>/dev/null && { kill -9 "$app_pid" 2>/dev/null; sleep 0.2; }
+  wait "$app_pid" 2>/dev/null
+  app_pid=""
+}
+
+cached_kib() { fincore --bytes --noheadings --output RES -- "$db" | awk '{ print int($1 / 1024) }'; }
+
+if [ "$mode" = startup ]; then
+  for run in $(seq 1 "$n"); do
+    for temp in cold warm; do
+      if [ "$temp" = cold ]; then dd if="$db" iflag=nocache count=0 status=none || die "dd failed"; fi
+      printf 'startup.%s.cached_kib\t%d\t%d\n' "$temp" "$run" "$(cached_kib)"
+      log="$work/frames-$run-$temp.tsv"
+      t0=$(now_ms)
+      launch "$log"
+      t1=$(first_frame "$log")
+      printf 'startup.%s\t%d\t%d\n' "$temp" "$run" $((t1 - t0))
+      # Let it settle past the first frames before the next launch, so
+      # this run's tail work (an autosave, the jobs thread) is not in
+      # the next run's open.
+      sleep 2
+      stop_app
+    done
+  done
+  exit 0
+fi
+
+if [ "$mode" = frames ]; then
+  # frames: one app per run, at 1280x800, with BURL_UI_IDLE_FPS=60 so that
+  # every ordinary frame is ~16.7 ms whether or not input is arriving:
+  # at the default idle rate a quiet frame is 66 ms by design, and it
+  # would read as a stall (frame-stall.sh pins it for the same reason).
+  # Each scenario's frames are the frame-log lines that START between its
+  # first input and 300 ms after its last, and each line's interval is a
+  # sample of `frames.<scenario>`. `frames.<scenario>.stalls` counts the
+  # intervals over two frames (33.4 ms) per run.
+  #
+  # Inputs are XTEST (`xdotool` with no --window): GLFW ignores the
+  # XSendEvent that --window sends (memory, 2026-10-17). Every scenario
+  # is checked to have DONE something -- the window before and after it
+  # must differ (magick compare) -- because input that missed would
+  # measure an idle window and pass as smooth.
+  for c in magick import; do command -v "$c" >/dev/null || die "$c must be on PATH"; done
+  # One plain launch records the notebook in the recents, which is where a
+  # `burl://note/` link looks for the notebook that holds a note.
+  launch "$work/frames-0.tsv"
+  first_frame "$work/frames-0.tsv" >/dev/null
+  sleep 2
+  stop_app
+
+  win=""
+  find_window() {
+    win=""
+    for _ in $(seq 1 600); do
+      win="$(DISPLAY="$disp" xdotool search --pid "$app_pid" --onlyvisible 2>/dev/null | head -1)"
+      [ -n "$win" ] && return 0
+      sleep 0.1
+    done
+    die "no window for pid $app_pid"
+  }
+  shot() { DISPLAY="$disp" import -window "$win" "$1" 2>/dev/null || die "import failed"; }
+  # Frames that start in [$2, $3], as `<measure>\t<run>\t<interval>`,
+  # then the stall count.
+  #
+  # The window runs on to the first frame that STARTS after $3, waited for
+  # (up to 15 s), and includes it: a frame still running at $3 is in the
+  # scenario, and a fixed cut would drop exactly the long one (the open
+  # below lost a whole frame that way, 2026-11-18).
+  window_frames() {
+    local measure=$1 from=$2 to=$3 log=$4 end=""
+    for _ in $(seq 1 300); do
+      end=$(awk -F'\t' -v b="$to" '$2 > b { print $2; exit }' "$log")
+      [ -n "$end" ] && break
+      sleep 0.05
+    done
+    [ -n "$end" ] || die "$measure: the app drew no frame for 15 s after its window"
+    awk -F'\t' -v m="$measure" -v r="$run" -v a="$from" -v b="$end" '
+      $2 >= a && $2 <= b { printf "%s\t%d\t%s\n", m, r, $3; if ($3 > 33.4) s++; c++ }
+      END { printf "%s.stalls\t%d\t%d\n", m, r, s + 0; if (c < 5) exit 1 }' "$log" \
+      || die "$measure: fewer than 5 frames in its window -- the app was not drawing"
+  }
+  # Pixels that differ between two shots, inside GEOM (WxH+X+Y) when given:
+  # each scenario is judged on the pane it targets, so input that missed
+  # that pane and moved something else cannot pass (burl-support, 2026-11-18).
+  # A magick error reads as 0, which fails closed in `changed`.
+  differ() {
+    local a=$1 b=$2 geom=${3:-}
+    if [ -n "$geom" ]; then
+      magick "$a" -crop "$geom" +repage "$work/crop-a.png" && magick "$b" -crop "$geom" +repage "$work/crop-b.png" \
+        && a=$work/crop-a.png b=$work/crop-b.png
+    fi
+    magick compare -metric AE "$a" "$b" null: 2>&1 | awk '{ print int($1) }'
+  }
+  # The window's panes at 1280x800: the tree left of x=378, the body from
+  # 380 to the context column at 1050, the footer's mode badge (nav, src,
+  # edit) near its right end.
+  TREE=376x770+0+0 BODY=668x770+382+0 BADGE=80x20+1120+780
+  changed() {
+    local d
+    d=$(differ "$1" "$2" "${4:-}")
+    [ "${d:-0}" -gt 0 ] || die "$3: the ${4:+targeted pane of the }window did not change -- the input missed, refusing to report an idle window as smooth"
+  }
+  unchanged() {
+    local d
+    d=$(differ "$1" "$2" "$4")
+    [ "${d:-1}" -eq 0 ] || die "$3: a pane the input was not aimed at changed ($d px) -- the input went somewhere else"
+  }
+  x() { DISPLAY="$disp" xdotool "$@"; }
+
+  for run in $(seq 1 "$n"); do
+    log="$work/frames-$run.tsv"
+    # Nothing held over from the last run: a key or button left down in this
+    # Xvfb makes the next app redraw every frame as if input were arriving
+    # (burl-repaint's trap 2, plan 281). With no --window, so it reaches
+    # the server even when the window that took the press is gone.
+    x keyup Return Escape ctrl q 2>/dev/null; x mouseup 1 2>/dev/null
+    # A burl://note/ argument names its notebook through the recents, so
+    # it is passed alone, without the path.
+    : >"$log"
+    env DISPLAY="$disp" BURL_UI_WINDOW=1280x800 BURL_UI_FRAME_LOG="$log" BURL_UI_IDLE_FPS=60 \
+      "$BURL_UI" "burl://note/$scroll_note" >>"$work/app.log" 2>&1 &
+    app_pid=$!
+    first_frame "$log" >/dev/null
+    find_window
+    sleep 3
+
+    # idle: the baseline, no input.
+    t0=$(now_ms); sleep 3; t1=$(now_ms)
+    window_frames frames.idle "$t0" "$t1" "$log"
+
+    # scroll: 40 wheel notches down over the note's body, 60 ms apart.
+    x mousemove 820 420
+    shot "$work/scroll-a-$run.png"
+    t0=$(now_ms)
+    for _ in $(seq 1 40); do x click 5; sleep 0.06; done
+    t1=$(now_ms); sleep 0.3
+    shot "$work/scroll-b-$run.png"
+    changed "$work/scroll-a-$run.png" "$work/scroll-b-$run.png" scroll "$BODY"
+    window_frames frames.scroll "$t0" $((t1 + 300)) "$log"
+
+    # type: a click gives the body the caret, Enter enters the editor
+    # (`#update_read_keys`), then 114 characters typed 25 ms apart. The
+    # click and the Enter are held: raylib reads button and key state once
+    # a frame, so a press and release inside one frame is never seen.
+    # (Typed characters arrive through GLFW's char queue and need no hold.)
+    # 250 ms, not 50: on the synthetic 3,000-line note a frame is longer
+    # than 50 ms, and a 50 ms Enter fell inside one (2026-11-18).
+    # Xvfb has no window manager to give the window keyboard focus.
+    x windowfocus --sync "$win"
+    shot "$work/type-0-$run.png"
+    x mousemove 820 300 mousedown 1; sleep 0.25; x mouseup 1; sleep 0.5
+    x keydown Return; sleep 0.25; x keyup Return; sleep 0.5
+    sleep 0.5
+    shot "$work/type-a-$run.png"
+    # Entered the editor: the footer's mode badge moved off "nav". Then the
+    # typing must change the body and leave the tree alone -- keys that
+    # reached the tree instead (type-ahead) would change the window too.
+    changed "$work/type-0-$run.png" "$work/type-a-$run.png" "type: entering the editor" "$BADGE"
+    t0=$(now_ms)
+    x type --delay 25 "the quick brown fox jumps over the lazy dog while a frame is timed, "
+    x type --delay 25 "and every keystroke is one more line of input."
+    t1=$(now_ms); sleep 0.3
+    shot "$work/type-b-$run.png"
+    changed "$work/type-a-$run.png" "$work/type-b-$run.png" type "$BODY"
+    unchanged "$work/type-a-$run.png" "$work/type-b-$run.png" type "$TREE"
+    window_frames frames.type "$t0" $((t1 + 300)) "$log"
+    x key Escape
+    sleep 1
+
+    # open: each note handed to the running app by link, as a click on a
+    # burl:// link elsewhere would. `open.handoff` is how long the
+    # delivering burl-ui process takes to return (start-up of that client
+    # included), and `open.frame` the slowest frame starting in the 1.5 s
+    # after the hand-off: an UPPER bound on what the open cost a frame.
+    #
+    # There is no "time until the note is on screen" here. An earlier
+    # `open.lag` took the start of the frame after the slowest one, and on
+    # the real notebook, where no open frame was over 29 ms, the slowest was
+    # whichever ordinary frame came last: half its samples read ~1,580 ms
+    # for a window that closes at 1,500 (2026-11-18). Naming the frame that
+    # draws the note needs the app to say so, a span or a frame-log mark.
+    for sid in "${open_notes[@]}"; do
+      shot "$work/open-a-$run.png"
+      t0=$(now_ms)
+      # Under a timeout: a hand-off that finds no socket starts a second
+      # burl, which never exits (instance.cr), and would hang the run.
+      timeout 10 env DISPLAY="$disp" "$BURL_UI" "burl://note/$sid" >>"$work/app.log" 2>&1 \
+        || die "the hand-off of $sid did not return 0 in 10 s: $(tail -3 "$work/app.log")"
+      printf 'open.handoff\t%d\t%d\n' "$run" $(($(now_ms) - t0))
+      # The window closes at the first frame that STARTS after t0 + 1.5 s,
+      # waited for, and that frame's interval is in it: an open whose one
+      # frame outlasts 1.5 s (the 1,500-row table did, on a box loaded by a
+      # full check, 2026-11-18) would otherwise leave no frame in a fixed
+      # window and read as no open at all. The shot waits for the same
+      # frame, so a slow open is not taken for a missed one.
+      sleep 1.5
+      end=""
+      for _ in $(seq 1 300); do
+        end=$(awk -F'\t' -v b=$((t0 + 1500)) '$2 > b { print $2; exit }' "$log")
+        [ -n "$end" ] && break
+        kill -0 "$app_pid" 2>/dev/null || die "burl exited during the open of $sid"
+        sleep 0.05
+      done
+      [ -n "$end" ] || die "open $sid: the app drew no frame for 15 s after the hand-off"
+      shot "$work/open-b-$run.png"
+      changed "$work/open-a-$run.png" "$work/open-b-$run.png" "open $sid"
+      awk -F'\t' -v r="$run" -v a="$t0" -v b="$end" '
+        $2 > a && $2 <= b && $3 > worst + 0 { worst = $3 }
+        END { if (worst == "") exit 1; printf "open.frame\t%d\t%s\n", r, worst }' "$log" \
+        || die "open $sid: no frames after the hand-off"
+    done
+
+    # tree: 40 wheel notches over the tree. After the opens, because an
+    # open expands the path to its note: the real notebook's tree, folded
+    # as it opens, fits the window and does not scroll at all, which the
+    # cropped compare caught (2026-11-18). If the tree still fits, the run
+    # fails rather than time an idle pane.
+    x mousemove 120 420
+    shot "$work/tree-a-$run.png"
+    t0=$(now_ms)
+    for _ in $(seq 1 40); do x click 5; sleep 0.06; done
+    t1=$(now_ms); sleep 0.3
+    shot "$work/tree-b-$run.png"
+    changed "$work/tree-a-$run.png" "$work/tree-b-$run.png" tree "$TREE"
+    window_frames frames.tree "$t0" $((t1 + 300)) "$log"
+    stop_app
+  done
+  exit 0
+fi
+
+# pickup
+[ -n "${BURL_MCP:-}" ] && [ -x "$BURL_MCP" ] || die "set BURL_MCP to the built binary"
+command -v socat >/dev/null || die "socat must be on PATH"
+port=$((43280 + ${disp#:} - 90))
+bash "$collector" "$port" "$work/spans" >"$work/collector.log" 2>&1 &
+collector_pid=$!
+log="$work/frames-pickup.tsv"
+launch "$log" BURL_TRACE=1 "BURL_TRACE_ENDPOINT=http://127.0.0.1:$port"
+first_frame "$log" >/dev/null
+sleep 5
+BURL_TRACE=1 BURL_TRACE_ENDPOINT="http://127.0.0.1:$port" perl "$here/mcp-latency.pl" --pickup "$BURL_MCP" "$db" "$n" "$gap" \
+  >"$work/writes.tsv" 2>"$work/mcp.log" || die "pickup writer failed: $(tail -3 "$work/mcp.log")"
+# The span batch is exported on a timer; give it time to land.
+sleep 6
+stop_app
+[ "$(wc -l <"$work/writes.tsv")" -eq "$n" ] || die "expected $n writes, got $(wc -l <"$work/writes.tsv")"
+ls "$work/spans"/*.json >/dev/null 2>&1 || die "the collector received nothing: tracing did not reach it"
+perl "$here/pickup-match.pl" "$work/writes.tsv" "$log" "$work"/spans/*.json
