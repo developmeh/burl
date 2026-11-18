@@ -181,16 +181,5 @@ module PlantUML::State
         end
       end
     end
-
-    # A transition or a note on a json entity is unmeasured: refused by
-    # name.
-    private def self.check_json(g : Graph) : Nil
-      g.json.each_key do |name|
-        if g.links.any? { |l| l.from == name || l.to == name }
-          line = g.entities.find(&.alias.==(name)).try(&.line_number)
-          raise Render::Refused.new("a transition or a note on a json entity", line)
-        end
-      end
-    end
   end
 end

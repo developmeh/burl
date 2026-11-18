@@ -1,0 +1,12 @@
+@startuml
+state A
+state B
+json J {
+  "a": "b",
+  "c": ["d", "e"]
+}
+A --> J : in
+J --> B
+J --> J
+note right of J : n
+@enduml

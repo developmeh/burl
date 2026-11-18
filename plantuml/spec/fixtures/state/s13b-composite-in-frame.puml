@@ -1,0 +1,10 @@
+@startuml
+frame F {
+  state S {
+    state x
+  }
+  state y
+}
+S --> y
+[*] --> S
+@enduml

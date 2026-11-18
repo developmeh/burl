@@ -25,7 +25,8 @@ module StateSpec
     s10-gradient-run s10-gradient-cluster s10-styles s10-cluster-desc s10-diagonals s10-keys-redeclare s10-seed-spaces
     s10-legacy s10-nested s10-text-desc s10-seed-preproc s10-seed-bom
     s13-mainframe s13-mainframe-wide s13-mainframe-content s13-mainframe-composite s13-frame s13-frame-beside s13-frame-alias
-    s13-json s13-json-nested s13-json-title s13-all s13-title-creole)
+    s13-json s13-json-nested s13-json-title s13-all s13-title-creole
+    s13b-frame-nested s13b-composite-in-frame s13b-frame-in-composite s13b-json-links s13b-json-heads)
 
   def self.source(name : String) : String
     File.read(DIR / "#{name}.puml")
@@ -198,8 +199,6 @@ describe "what the state subset refuses by name (plan 1355 S1)" do
     "frame F {\n}\n[*] --> A"                                                             => "an empty frame",
     "frame F {\nstate a\n}\nF --> a"                                                      => "a transition or a note on a frame",
     "frame F {\nstate a\n}\nnote right of F : n"                                          => "a transition or a note on a frame",
-    "frame F {\nstate S {\nstate x\n}\n}"                                                 => "a composite state or a frame inside a frame",
-    "state S {\nframe F {\nstate a\n}\n}"                                                 => "a frame inside a composite state or a frame",
     "frame F {\nstate a\n}\nF : text"                                                     => "a description on a frame",
     "frame F {\nstate a"                                                                  => "a frame F that is never closed in a state diagram",
     "frame A.B {\nstate a\n}"                                                             => "a frame name with a dot in a state diagram",
@@ -210,7 +209,6 @@ describe "what the state subset refuses by name (plan 1355 S1)" do
     "mainframe <b></b>Label\n[*] --> A"                                                   => "an empty <b></b> in a state diagram's text",
     "[*] --> A\njson J {\n\"a\":\"<i></i>v\"\n}"                                          => "an empty <i></i> in a state diagram's text",
     "[*] --> A\nA : <i></i>Label"                                                         => "an empty <i></i> in a state's description",
-    "json J {\n\"a\":\"b\"\n}\n[*] --> J"                                                 => "a transition or a note on a json entity",
     "[*] --> A\njson J {\n\"a\": [\n}"                                                    => "json data that does not parse in a state diagram",
     "[*] --> A\njson J {\n\"a\":\"b\""                                                    => "a json entity with no closing } in a state diagram",
     "[*] --> A\njson \"J\" as K {\n\"a\":\"b\"\n}"                                        => "a json entity written json \"J\" as K { in a state diagram",

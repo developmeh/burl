@@ -1,0 +1,10 @@
+@startuml
+state A
+json J {
+  "k": "v"
+}
+A x--> J
+J -->o A
+A -left-> J
+note top of J : t
+@enduml

@@ -1,0 +1,10 @@
+@startuml
+frame O {
+  frame I {
+    state a
+  }
+  state b
+}
+a --> b
+b --> [*]
+@enduml
