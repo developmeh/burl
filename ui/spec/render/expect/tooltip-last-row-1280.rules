@@ -5,3 +5,5 @@ mode Tree
 tree_tooltip row 34 at 19 750 606 26
 tree_tooltip line 0 Meeting notes from the quarterly planning session, with the follow-ups we agreed
 row 34 rendered_as occluded
+# Plan 285 SLICE TREEBAR: the pointer rests on a tree taller than its pane, so the auto-hiding bar shows at x 4-10 (the only pixels that moved from the recorded frame: 6 x 772 = 4632).
+region tree.scrollbar 4 4 6 772

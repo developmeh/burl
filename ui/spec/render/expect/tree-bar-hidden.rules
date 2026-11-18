@@ -1,0 +1,4 @@
+# Plan 285, SLICE TREEBAR: a tree taller than its pane (82 rows, 35 visible) with nobody on it: no bar.
+mode Tree
+selected 0
+region_count tree.scrollbar 0

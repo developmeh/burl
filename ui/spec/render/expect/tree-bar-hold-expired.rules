@@ -1,0 +1,5 @@
+# The same wheel, then 1.5 s: the hold is over, so no bar, and the tree stays where the wheel left it.
+mode Tree
+selected 12
+region_count tree.scrollbar 0
+row 3 title Note 01

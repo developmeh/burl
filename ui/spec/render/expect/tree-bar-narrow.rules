@@ -1,0 +1,3 @@
+# The smallest window, 500x300: 12 rows visible of 82, the track 272 px tall, still at x 4-10.
+mode Tree
+region tree.scrollbar 4 4 6 272

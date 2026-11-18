@@ -5264,6 +5264,12 @@ module Burl
       end
 
       private def tree_press!(mx : Int32, my : Int32, now : Float64) : Nil
+        # A press on the nav tree's bar is the bar's (plan 285, SLICE TREEBAR):
+        # `#update_tree_scroll_drag` has already taken it, and the row under
+        # the same pixel must not also be pressed. Here rather than at the
+        # one call in `#handle_tree_mouse` so the script's `tree-press:` and
+        # `tree-bar-press:` take the same road.
+        return if on_tree_scrollbar?(mx, my)
         # #476: pressing on the tree takes the keys back from the body.
         read_blur!
         @press_item_id = tree_item_at(mx, my)
@@ -6890,6 +6896,9 @@ module Burl
           # drag's own `down?` and `released?` frames need.
         end
 
+        # The nav tree's own bar (plan 285, SLICE TREEBAR): its thumb and track
+        # take a press before the tree reads it as a row press.
+        update_tree_scroll_drag
         handle_tree_mouse
         tick_tree_tooltip
         tick_author_card

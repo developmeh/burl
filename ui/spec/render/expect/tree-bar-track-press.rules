@@ -1,0 +1,7 @@
+# A press at x 7, y 720 is on the track below the thumb: the tree jumps to its end (7 rows, so the first drawn row is index 7, Note 05) and the row that pixel was over, Note 30 (row 32), is NOT pressed: its marker stays > (a press at x 4-10 would have expanded it). The selection is where it was, row 20.
+mode Tree
+selected 20
+region tree.scrollbar 4 4 6 772
+row 7 title Note 05
+row 32 title Note 30
+row 32 marker >

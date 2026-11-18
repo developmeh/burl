@@ -1,3 +1,5 @@
+require "./app_tree_scrollbar"
+
 module Burl
   module UI
     # The note pane's scroll position, which also says whether this
@@ -43,9 +45,12 @@ module Burl
       @body_bar = PaneScrollbar.new
 
       # Called first thing in `#draw`: a frame that does not draw the body
-      # pane must not leave last frame's track for the next press.
+      # pane must not leave last frame's track for the next press. The nav
+      # tree's bar is forgotten here too (`app_tree_scrollbar.cr`), on the
+      # same terms.
       def forget_body_scrollbar! : Nil
         @body_bar.forget!
+        forget_tree_scrollbar!
       end
 
       # The track, when the note does not fit and the view scrolls by

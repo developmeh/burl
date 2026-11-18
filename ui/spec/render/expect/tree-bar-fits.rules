@@ -1,0 +1,3 @@
+# A tree that fits (the demo tree) with the pointer on it: no bar.
+mode Tree
+region_count tree.scrollbar 0

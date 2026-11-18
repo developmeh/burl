@@ -87,10 +87,9 @@ module Burl
       # "why is there no `tree.scrollbar`?" deserves the answer without
       # having to re-derive it:
       #
-      #   - **`tree.scrollbar`.** The tree draws no scrollbar.
-      #     `RaylibWidgets::Scrollbar` is used there purely as a
-      #     scroll-*offset* model -- `#update`, `#follow`, `#offset` -- and
-      #     nothing calls `#thumb`, so there are no pixels to decorate.
+      #   - **`tree.scrollbar`.** The tree drew no scrollbar, and so the name
+      #     was held back, until plan 285 SLICE TREEBAR drew one (2026-11-18)
+      #     and added it in that edit, as the last paragraph below says.
       #     (`body.scrollbar` was the other half of this bullet until plan
       #     285 drew the note's bar, 2026-10-15; it is promised above.)
       #   - **`divider.grab`.** The splitter's 4px `hit_tolerance` is a
@@ -238,6 +237,7 @@ module Burl
         tree.guidance_mark
         tree.drag_copy
         tree.tooltip
+        tree.scrollbar
         body
         body.caret
         body.conflict_hover

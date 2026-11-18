@@ -109,17 +109,26 @@ describe Burl::UI::Regions do
     end
 
     it "does not promise a name nothing draws into" do
-      # Two of the three candidates dropped while #140 was built. The tree
-      # draws no scrollbar (`Scrollbar` is a scroll-offset model there and
-      # nothing calls `#thumb`), and the splitter's grab tolerance is a hit
-      # test rather than a drawing. Promising a target that never has
-      # pixels would be the "manifest disagrees with the pixels" failure
-      # the whole region contract exists to prevent -- asserted so that
-      # adding one back is a deliberate edit to this spec and not an
+      # One of the three candidates dropped while #140 was built: the
+      # splitter's grab tolerance is a hit test rather than a drawing.
+      # (The other two, the note's and the tree's scrollbars, were added
+      # back in the edits that drew them, below.) Promising a target that
+      # never has pixels would be the "manifest disagrees with the pixels"
+      # failure the whole region contract exists to prevent -- asserted so
+      # that adding one back is a deliberate edit to this spec and not an
       # accident.
-      %w[tree.scrollbar divider.grab].each do |name|
+      %w[divider.grab].each do |name|
         Burl::UI::Regions.promised?(name).should be_false
       end
+    end
+
+    it "promises the tree's scrollbar, which plan 285 SLICE TREEBAR draws" do
+      # Added in the edit that draws it, as `regions.cr` said it would be:
+      # the overlay on the tree's left edge, while the pointer is over the
+      # nav or the tree has just moved (Paul, 2026-11-18, REVIEW note
+      # 1499). The render scenarios `tree-bar-*` photograph it at
+      # `region tree.scrollbar`.
+      Burl::UI::Regions.promised?("tree.scrollbar").should be_true
     end
 
     it "promises the note's scrollbar, which plan 285 draws" do
