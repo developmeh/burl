@@ -1,0 +1,7 @@
+# Plan 285 D1, Q2 (REVIEW 1539, frame D1-3): Ctrl+E opens the editor with
+# its caret where the dimmed one stood, on line 30, and the dimmed caret
+# goes: one caret at a time.
+mode EditBody
+body_caret before Line 30.
+read_kept none
+read_caret none

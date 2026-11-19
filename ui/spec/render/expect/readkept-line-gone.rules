@@ -1,0 +1,5 @@
+# Plan 285 D1, Q4's other half (REVIEW 1539): line 30 deleted by its id,
+# as an agent's burl_note_replace_lines does, clears the dimmed caret.
+mode Tree
+read_caret none
+read_kept none

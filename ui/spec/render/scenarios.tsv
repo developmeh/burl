@@ -8219,3 +8219,19 @@ keep-place-tasks-mode	down,down,down,down,down,down,down,down,down,down,frame:2,
 composition-view	expand-all,down,frame-view-fixture:animating,frame-view-toggle,composition-fixture,composition-view	4	1280x800
 composition-view-preflip	expand-all,down,frame-view-fixture:idle,frame-view-toggle,composition-view	4	1280x800
 composition-view-escape	expand-all,down,frame-view-fixture:idle,frame-view-toggle,composition-view,escape	4	1280x800
+# Plan 285 D1 (note 1496), Paul's rulings on REVIEW 1539: after Escape out
+# of the editor the reading caret stays drawn, dimmed, where the editor's
+# caret was. Each starts as 1539's frames do: Getting started as 60 lines
+# (seed/readkept-dimmed.sql), a click on line 30, Enter, Escape.
+# readkept-dimmed is D1-2 (Q1); readkept-ctrl-e is D1-3 (Q2: Ctrl+E picks it
+# up); readkept-click-far is Q2's click (a live caret where you clicked, the
+# dimmed one gone); readkept-round-trip is D1-5 and back (Q3: none);
+# readkept-written-above is D1-4 (Q4: three lines written above, the caret
+# keeps line 30 at y 648, scroll 0 to 3); readkept-line-gone is Q4's other
+# half (line 30 deleted by id, the caret cleared).
+readkept-dimmed	expand-all,down,click:430:659,read-edit,escape	4	1280x800
+readkept-ctrl-e	expand-all,down,click:430:659,read-edit,escape,edit-body	4	1280x800
+readkept-click-far	expand-all,down,click:430:659,read-edit,escape,click:430:120	4	1280x800
+readkept-round-trip	expand-all,down,click:430:659,read-edit,escape,down,up	4	1280x800
+readkept-written-above	expand-all,down,click:430:659,read-edit,escape,remote-insert:2:- Written above 1.,remote-insert:2:- Written above 2.,remote-insert:2:- Written above 3.	4	1280x800
+readkept-line-gone	expand-all,down,click:430:659,read-edit,escape,remote-remove:29:	4	1280x800

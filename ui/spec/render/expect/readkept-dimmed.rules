@@ -1,0 +1,10 @@
+# Plan 285 D1, Q1 (REVIEW 1539, frame D1-2): after Enter on line 30 and
+# Escape, the tree has the keys and line 30 keeps a dimmed caret: the live
+# caret's 1x22 bar at the same place (426,648), in Chrome.selection_dim
+# (200,200,200 under the BURL theme; the frame drew 196). No live caret.
+mode Tree
+read_focus no
+read_caret none
+read_kept before Line 30.
+read_kept_at 426 648
+read_kept_ink 200 200 200

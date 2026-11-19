@@ -1,0 +1,5 @@
+# Plan 285 D1, Q3 (REVIEW 1539, frame D1-5): selecting another note clears
+# the dimmed caret, and coming back to Getting started shows none.
+mode Tree
+read_caret none
+read_kept none

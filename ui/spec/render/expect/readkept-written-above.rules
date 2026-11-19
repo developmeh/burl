@@ -1,0 +1,9 @@
+# Plan 285 D1, Q4 (REVIEW 1539, frame D1-4): three lines written above
+# while the caret is dimmed. It stays on line 30, by the line's id, and the
+# view keeps line 30 at the same height: still painted at (426,648), the
+# scroll moved from 0 to 3 (trace-verified on the 1523 runner).
+mode Tree
+read_caret none
+read_kept before Line 30.
+read_kept_at 426 648
+read_kept_ink 200 200 200
