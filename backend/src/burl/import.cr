@@ -275,7 +275,16 @@ module Burl
       reorders_declined : Int32 = 0,
       # ADR-0040 §6: the file's pins whose value or presence the drain
       # changed, as `Report#settings_count` predicts.
-      settings_carried : Int32 = 0
+      settings_carried : Int32 = 0,
+      # #450: `Report#notes.size`, `#block_change_count`, `#attachment_count` and
+      # `#attachment_bytes` for the drain that happened, described by the
+      # same `Import.describe_pass` at the same points. With no write in
+      # between they equal the preview's; a difference is the gap a write
+      # that landed between preview and apply made.
+      note_count : Int32 = 0,
+      block_count : Int32 = 0,
+      attachment_count : Int32 = 0,
+      attachment_bytes : Int64 = 0_i64
 
     # One note a drain would touch, in the vocabulary of the tree rather
     # than of the merge — this is read by a person deciding whether to
@@ -336,6 +345,15 @@ module Burl
     # text, because there is no block text to quote. A `"declined"` row
     # uses the same convention for the same reason: an ordering is a
     # property of the note, not of any one line in it.
+    # `Report#block_change_count`'s rule, shared so `Result#block_count`
+    # counts a drain's rows the way the preview's count line did (#450):
+    # the footer after Apply quotes the preview's number back, and a
+    # table row listed by two cells must not read as two lines there and
+    # one in the panel.
+    def self.block_change_count(blocks : Array(BlockChange)) : Int32
+      blocks.count(&.cell.nil?) + blocks.compact_map { |b| b.cell && b.block_stable_id }.uniq!.size
+    end
+
     record BlockChange,
       note_stable_id : String,
       note_title : String,
@@ -457,7 +475,7 @@ module Burl
       # cells are listed (R1: a merged cell and a conflicting one in one
       # row read "1 block change(s)").
       def block_change_count : Int32
-        blocks.count(&.cell.nil?) + blocks.compact_map { |b| b.cell && b.block_stable_id }.uniq!.size
+        Import.block_change_count(blocks)
       end
 
       # The preview's count line (ADR-0055 ruling 5), `3 attachments,
@@ -810,6 +828,10 @@ module Burl
           declined = [] of String
           carried_settings = 0
           merged_root = ""
+          note_count = 0
+          block_count = 0
+          attachment_count = 0
+          attachment_bytes = 0_i64
 
           # This window opens its own `BEGIN IMMEDIATE`, and
           # `WriteTransaction.open`'s refusals have already been asked:
@@ -830,10 +852,25 @@ module Burl
             SQL
 
                 pass = plan(conn, store, source, base, home_live, device, import_id)
+                # The preview's snapshots, at the preview's points (#450):
+                # after the plan, and straight after the pass -- before the
+                # rebind and the link sync below, which `.report_on` never
+                # runs -- so `Result`'s counts are `Report`'s for the same
+                # drain. Measured at 10.8 ms against an 8.2 s drain of a
+                # 449 MB notebook (plan 280 #450).
+                rewritten = pass.rewritten_notes
+                before_notes = note_snapshot(conn)
+                before_blocks = block_snapshot(conn, rewritten)
                 pass.attachment_origin = origin || File.basename(source_path, ".burl")
                 settled = mark_skips(conn, store, pass, source, import_id, home_live)
                 titles_before = rename_before(conn, pass)
                 pass.apply!
+                described_notes, described_blocks = describe_pass(pass, before_notes,
+                  note_snapshot(conn), before_blocks, block_snapshot(conn, rewritten))
+                note_count = described_notes.size
+                block_count = block_change_count(described_blocks)
+                attachment_count = pass.attachment_count
+                attachment_bytes = pass.attachment_bytes
                 unless pass.skipped.empty?
                   conn.exec "UPDATE imports SET skipped_attachments = :skipped WHERE import_id = :id",
                     pass.skipped.to_json, import_id
@@ -1028,7 +1065,9 @@ module Burl
           end
 
           result = Result.new(import_id, merged_root, conflicts.size,
-            reorders_declined: declined.size, settings_carried: carried_settings)
+            reorders_declined: declined.size, settings_carried: carried_settings,
+            note_count: note_count, block_count: block_count,
+            attachment_count: attachment_count, attachment_bytes: attachment_bytes)
           note_result(span, result)
           result
         ensure
@@ -1187,10 +1226,6 @@ module Burl
       notes = [] of NoteChange
       blocks = [] of BlockChange
       conflicts = [] of Conflict
-      declined = [] of String
-      kept = [] of String
-      kept_whole = {} of String => String
-      after_notes = {} of String => NoteState
       attachment_count = 0
       attachment_bytes = 0_i64
       settings = [] of {String, String?}
@@ -1244,52 +1279,12 @@ module Burl
           end
         end
 
-        after_notes = note_snapshot(conn)
-        notes = describe_notes(before_notes, after_notes)
-        blocks = describe_blocks(after_notes, before_blocks,
-          block_snapshot(conn, rewritten))
+        notes, blocks = describe_pass(pass, before_notes, note_snapshot(conn),
+          before_blocks, block_snapshot(conn, rewritten))
         conflicts = pass.conflicts
-        declined = pass.declined_reorders
-        kept = pass.kept_linked
-        kept_whole = pass.kept_whole
         attachment_count = pass.attachment_count
         attachment_bytes = pass.attachment_bytes
         settings = pass.settings_changes
-      end
-
-      # A linked note the fork deleted that stays at home (plan 412 F2b),
-      # plan-derived for the declined rows' reason below.
-      kept.each do |sid|
-        title = after_notes[sid]?.try(&.title) || ""
-        notes << NoteChange.new(sid, "#{title} -- has notes under it the fork never saw", "kept")
-      end
-      # A folder theirs deleted that stays, whole, because home changed
-      # something under it (BUG RESURRECTSUBTREE).
-      kept_whole.each do |sid, reason|
-        title = after_notes[sid]?.try(&.title) || ""
-        notes << NoteChange.new(sid, "#{title} -- #{reason}", "kept")
-      end
-
-      # A theirs-side reordering the drain would not take, because mine
-      # reordered the same note too (#357). Plan-derived like the
-      # conflicts below and for the same reason: it is a thing that would
-      # *not* happen, and a report that only observes cannot see one.
-      # The note's own stable id sits in `block_stable_id`, which is
-      # `Import`'s documented convention for a row with nowhere
-      # block-shaped to point at.
-      declined.each do |sid|
-        blocks << BlockChange.new(sid, after_notes[sid]?.try(&.title) || "",
-          sid, "declined", "the copy reordered these lines; this order stands")
-      end
-
-      # Conflicts last, after the blocks that would simply change: a
-      # reader scanning the list wants the questions at the end, where a
-      # queue is.
-      conflicts.each do |conflict|
-        blocks << BlockChange.new(
-          conflict.note_stable_id,
-          after_notes[conflict.note_stable_id]?.try(&.title) || "",
-          conflict.block_stable_id, "conflict", excerpt(conflict.preview), conflict.cell)
       end
 
       # `conflicts.size`, not the number of rows `merge_conflicts` would
@@ -1869,6 +1864,56 @@ module Burl
     # ------------------------------------------------------------------
     # The dry run's before/after comparison
     # ------------------------------------------------------------------
+
+    # What a pass did, in the preview's rows: the notes and blocks that
+    # changed between the two snapshots, then the plan-derived rows no
+    # snapshot can see. `.report_on` lists these; `.apply!` counts them
+    # into `Result#note_count`/`#block_count` (#450), so the two say the
+    # same numbers for the same drain.
+    private def self.describe_pass(pass : Pass,
+                                   before_notes : Hash(String, NoteState),
+                                   after_notes : Hash(String, NoteState),
+                                   before_blocks : Hash(String, Array(BlockRow)),
+                                   after_blocks : Hash(String, Array(BlockRow))) : {Array(NoteChange), Array(BlockChange)}
+      notes = describe_notes(before_notes, after_notes)
+      blocks = describe_blocks(after_notes, before_blocks, after_blocks)
+
+      # A linked note the fork deleted that stays at home (plan 412 F2b),
+      # plan-derived for the declined rows' reason below.
+      pass.kept_linked.each do |sid|
+        title = after_notes[sid]?.try(&.title) || ""
+        notes << NoteChange.new(sid, "#{title} -- has notes under it the fork never saw", "kept")
+      end
+      # A folder theirs deleted that stays, whole, because home changed
+      # something under it (BUG RESURRECTSUBTREE).
+      pass.kept_whole.each do |sid, reason|
+        title = after_notes[sid]?.try(&.title) || ""
+        notes << NoteChange.new(sid, "#{title} -- #{reason}", "kept")
+      end
+
+      # A theirs-side reordering the drain would not take, because mine
+      # reordered the same note too (#357). Plan-derived like the
+      # conflicts below and for the same reason: it is a thing that would
+      # *not* happen, and a report that only observes cannot see one.
+      # The note's own stable id sits in `block_stable_id`, which is
+      # `Import`'s documented convention for a row with nowhere
+      # block-shaped to point at.
+      pass.declined_reorders.each do |sid|
+        blocks << BlockChange.new(sid, after_notes[sid]?.try(&.title) || "",
+          sid, "declined", "the copy reordered these lines; this order stands")
+      end
+
+      # Conflicts last, after the blocks that would simply change: a
+      # reader scanning the list wants the questions at the end, where a
+      # queue is.
+      pass.conflicts.each do |conflict|
+        blocks << BlockChange.new(
+          conflict.note_stable_id,
+          after_notes[conflict.note_stable_id]?.try(&.title) || "",
+          conflict.block_stable_id, "conflict", excerpt(conflict.preview), conflict.cell)
+      end
+      {notes, blocks}
+    end
 
     # Every note's hashed scalar fields, keyed by stable id, in row
     # order. The whole table rather than the plan's touched set, because

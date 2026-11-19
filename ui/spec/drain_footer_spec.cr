@@ -122,8 +122,80 @@ describe "App#apply_merge_preview! when the drain both declines a reorder and co
 
       app.apply_merge_preview!
       app.footer_file_details.should eq(
-        "applied with 1 conflict(s); the preview showed 0 - " \
+        "applied to 2 lines and 1 conflict; the preview showed 1 line and no conflicts - " \
         "imported copy.burl - 1 note(s) reordered on both sides, this file's order kept")
+    end
+  end
+end
+
+# #450 part b (plan 280, Paul 2026-11-19): counts that differ between the
+# preview and the drain are named, the drain's and then the preview's;
+# a conflict count that differs joins that one sentence, and differing
+# alone keeps the sentence it always had.
+class Burl::UI::App
+  def df_divergence(report : Burl::Import::Report, result : Burl::Import::Result) : String?
+    divergence_note(report, result)
+  end
+end
+
+private def df_line(n : Int32) : Burl::Import::BlockChange
+  Burl::Import::BlockChange.new("n", "T", "b#{n}", "changed", "x")
+end
+
+describe "App#apply_merge_preview! when the drain's counts differ from the preview's (#450)" do
+  it "names the line count that moved, the drain's first" do
+    with_fork do |home, copy_path|
+      on_copy(copy_path) { |copy| set_line(copy, "Errands", 1, "(B) two, theirs") }
+      app = Burl::UI::App.new(Burl::Notes.new(home.db), home)
+      app.preview_copy!(copy_path)
+      report = app.df_report.not_nil!
+      # The fixture fired: one line, nothing else.
+      {report.notes.size, report.block_change_count, report.conflict_count}.should eq({0, 1, 0})
+      # A second line changed in the copy after the preview.
+      on_copy(copy_path) { |copy| set_line(copy, "Errands", 2, "(C) three, theirs") }
+
+      app.apply_merge_preview!
+      app.footer_file_details.should eq("applied to 2 lines; the preview showed 1 line")
+    end
+  end
+
+  it "keeps the conflict sentence when only the conflicts differ" do
+    with_fork do |home, copy_path|
+      on_copy(copy_path) { |copy| set_line(copy, "Errands", 1, "(B) two, theirs") }
+      app = Burl::UI::App.new(Burl::Notes.new(home.db), home)
+      app.preview_copy!(copy_path)
+      {app.df_report.not_nil!.block_change_count, app.df_report.not_nil!.conflict_count}.should eq({1, 0})
+      # Home edits the same line after the preview: the line's change
+      # becomes the line's conflict, one row either way.
+      set_line(home, "Errands", 1, "(B) two, mine")
+
+      app.apply_merge_preview!
+      app.footer_file_details.should eq("applied with 1 conflict(s); the preview showed 0")
+    end
+  end
+
+  it "says nothing about the counts when nothing landed in between (the absence control)" do
+    with_fork do |home, copy_path|
+      on_copy(copy_path) { |copy| set_line(copy, "Errands", 1, "(B) two, theirs") }
+      app = Burl::UI::App.new(Burl::Notes.new(home.db), home)
+      app.preview_copy!(copy_path)
+      app.df_report.not_nil!.block_change_count.should eq(1)
+      app.apply_merge_preview!
+      app.footer_file_details.should_not contain("applied")
+    end
+  end
+
+  it "lists every differing count in one sentence, zeros as words" do
+    with_test_db do |home|
+      app = Burl::UI::App.new(Burl::Notes.new(home.db), home)
+      note = Burl::Import::NoteChange.new("n", "T", "renamed")
+      report = Burl::Import::Report.new(nil, "b", "t", false, nil,
+        [note, note], [df_line(1)], 0, attachment_count: 0)
+      result = Burl::Import::Result.new("i", "r", 1, note_count: 1, block_count: 2,
+        attachment_count: 1)
+      app.df_divergence(report, result).should eq(
+        "applied to 1 note, 2 lines, 1 attachment and 1 conflict; " \
+        "the preview showed 2 notes, 1 line, no attachments and no conflicts")
     end
   end
 end
