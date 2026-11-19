@@ -208,6 +208,9 @@ module Burl
         @read_caret = offset
         @read_anchor = anchor
         @read_caret_note = @body_note_id
+        # One caret at a time (plan 285 D1): a live caret takes the dimmed
+        # one's place, and a later blur must not bring the old one back.
+        read_forget_kept!
       end
 
       private def read_selection_anchor : Int32?
@@ -247,6 +250,29 @@ module Burl
         caret = read_offset_of(saved.caret) || return
         @read_caret = caret
         @read_anchor = read_offset_of(saved.anchor) || caret
+      end
+
+      # The kept position by line, for the same reload (plan 285 D1, Paul's
+      # Q4 on REVIEW 1539). Nil with nothing kept, or when its line has no
+      # id to find again; a kept offset with no id stays as it was.
+      private def read_kept_line : {String, Int32}?
+        kept = read_kept || return nil
+        read_line_of(kept)
+      end
+
+      # Puts the kept position back after a reload. Another note's body
+      # clears it, so coming back shows none (Q3). A line that is gone
+      # clears it too (Q4), unlike the live caret, which keeps its offset:
+      # a dimmed caret on a line nobody wrote is a place the note no longer
+      # has.
+      private def restore_read_kept!(saved : {String, Int32}?, prior_note : Int64?) : Nil
+        return read_forget_kept! unless prior_note == @body_note_id
+        return unless saved && read_kept
+        if offset = read_offset_of(saved)
+          @read_kept = offset
+        else
+          read_forget_kept!
+        end
       end
 
       private def read_offset_of(at : {String, Int32}) : Int32?
@@ -499,9 +525,45 @@ module Burl
         @drawn_read_caret = {body_text_x + stop.x, y}
       end
 
+      # The position the last Escape out of the editor kept, drawn as the
+      # same caret in a lighter grey (plan 285 D1; Paul, REVIEW 1539 Q1:
+      # "The same 1 px caret in a lighter grey"). Never beside a live caret
+      # (`#read_kept_stop`), so exactly one caret is ever drawn.
+      #
+      # The frames used (196,196,196); this is `Chrome.selection_dim`,
+      # (200,200,200) under `Theme::BURL`, so the colour follows a scheme
+      # switch like every other chrome grey. It is also what the tree's
+      # dimmed row uses, which is the same idea: a place that is not live.
+      private def read_kept_color : Raylib::Color
+        Chrome.selection_dim
+      end
+
+      # Where the dimmed caret stands in `lines`, or nil when none is to be
+      # drawn: nothing kept for this note, not the reading view (the editor
+      # draws its own caret, and a shown reference or the calendar has no
+      # `#read_caret_lines`), or the matrix, which has no caret (#476).
+      #
+      # No live caret can be standing beside it: `#read_move_to` is the one
+      # way a live caret is placed, and it forgets the kept position.
+      private def read_kept_stop(lines : Array(StyledLine)) : ReadStop?
+        kept = read_kept
+        return nil unless kept && read_caret_lines.same?(lines)
+        return nil if matrix_view?
+        read_caret_stop(lines, kept)
+      end
+
+      private def draw_read_kept(lines : Array(StyledLine)) : Nil
+        return unless stop = read_kept_stop(lines)
+        return unless y = read_row_y(stop.row)
+        Raylib.draw_rectangle(body_text_x + stop.x, y, READ_CARET_WIDTH, ROW_HEIGHT, read_kept_color)
+        @drawn_read_kept = {body_text_x + stop.x, y}
+      end
+
       # Where the caret was drawn this frame, for the manifest; nil when it
       # was not (none placed, or scrolled out of view).
       @drawn_read_caret : {Int32, Int32}? = nil
+      # ...and the dimmed one, the same way.
+      @drawn_read_kept : {Int32, Int32}? = nil
 
       # The screen y of laid-out row `row`, or nil when it is scrolled out
       # of the pane -- `#place_structured`'s arithmetic, for one row.
@@ -648,8 +710,9 @@ module Burl
 
       # Coming back from the editor with Escape: the tree takes the keys,
       # in one press as it always has (Paul, #476), and the position the
-      # editor was at is kept -- not drawn, since the tree has the keys --
-      # for the next time the editor is entered from here.
+      # editor was at is kept for the next time the editor is entered from
+      # here. It is drawn, dimmed (`#draw_read_kept`), which revises #476's
+      # "kept -- not drawn" (Paul, plan 285 D1, REVIEW 1539).
       @read_kept : Int32? = nil
       @read_kept_note : Int64? = nil
 
@@ -657,6 +720,26 @@ module Burl
         read_blur!
         @read_kept = body_offset_of(@body_editor.cursor)
         @read_kept_note = @body_note_id
+      end
+
+      # The kept position, or nil when it belongs to another note.
+      private def read_kept : Int32?
+        @read_kept_note == @body_note_id ? @read_kept : nil
+      end
+
+      private def read_forget_kept! : Nil
+        @read_kept = nil
+        @read_kept_note = nil
+      end
+
+      # Whether a click on the reading view at (`px`, `py`) is answered by
+      # the dimmed caret instead of placing a live one. False: this is the
+      # seam for Paul's open question on REVIEW 1539 (does a click put the
+      # live caret under the pointer, as #476 does, or open the editor at
+      # the kept position?). Under the first reading nothing more is
+      # needed here, since `#read_move_to` clears the kept position.
+      private def read_kept_takes_click?(px : Int32, py : Int32) : Bool
+        false
       end
 
       # This frame's keys, when the body has them. Says whether it did,
@@ -720,10 +803,10 @@ module Burl
         if read_caret
           read_hand_to_editor!
           read_blur!
-        elsif (kept = @read_kept) && @read_kept_note == @body_note_id
+        elsif kept = read_kept
           @body_editor.move_to(atomic_pos(body_pos_of(kept), nil), extending: false)
         end
-        @read_kept = nil
+        read_forget_kept!
       end
 
       # The calendar's click (Paul, #476 Q-K): it enters the editor as it
@@ -777,6 +860,7 @@ module Burl
       # pane's other per-frame records before it draws.
       private def forget_read_caret_frame! : Nil
         @drawn_read_caret = nil
+        @drawn_read_kept = nil
       end
     end
   end

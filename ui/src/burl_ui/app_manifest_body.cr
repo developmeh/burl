@@ -219,6 +219,16 @@ module Burl
         # this frame; the editor's only while editing. And the source a
         # reading selection covers, which is what Ctrl+C copies.
         j.field "read_caret_after", @drawn_read_caret ? read_caret.try { |o| source_after(o) } : nil
+        # Plan 285 D1: the dimmed caret, the same way, and where it was
+        # painted, so a rule can read its pixels.
+        j.field "read_kept_after", @drawn_read_kept ? read_kept.try { |o| source_after(o) } : nil
+        j.field "read_kept_at" do
+          if at = @drawn_read_kept
+            j.array { j.number at[0]; j.number at[1] }
+          else
+            j.null
+          end
+        end
         j.field "read_selection_text", read_selection_source || ""
         j.field "read_focus", read_focus?
         # #563: is this notebook open read-only because a newer burl
