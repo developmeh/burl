@@ -117,6 +117,7 @@ module Burl
       private def build_actions : RaylibCompose::ActionTable
         actions = new_action_table
         actions.merge!(editing_actions)
+        actions.merge!(editor_key_actions)
         actions.merge!(mode_actions)
         actions.merge!(panel_actions)
         actions.merge!(settings_actions)

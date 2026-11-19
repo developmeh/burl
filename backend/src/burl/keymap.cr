@@ -133,6 +133,9 @@ module Burl
       ReadMotion
       EditorMotion
       EditorChords
+      EditorEscape
+      RemarkCommit
+      TodoPairsKeys
       RenameCommit
       FindCommit
       FindKeys
@@ -188,42 +191,42 @@ module Burl
 
       def mode : Mode
         case self
-        in TreeArrows, TreeEscape, TreeAccel, TreePlain        then Mode::Tree
-        in ReadCommit, ReadMotion                              then Mode::Read
-        in EditorMotion, EditorChords                          then Mode::Edit
-        in RenameCommit                                        then Mode::Rename
-        in FindCommit, FindKeys                                then Mode::Find
-        in SearchFilterCommit, SearchFilterKeys                then Mode::SearchFilter
-        in SearchCommit, SearchKeys                            then Mode::Search
-        in TasksCommit, TasksKeys                              then Mode::Tasks
-        in ViewQueryCommit                                     then Mode::ViewQuery
-        in NoteFindCommit                                      then Mode::NoteFind
-        in FileMenuCommit, FileMenuKeys                        then Mode::FileMenu
-        in FileBrowserCommit, FileBrowserKeys, ExportLinksKeys then Mode::FileBrowser
-        in SettingsCommit, SettingsKeys                        then Mode::Settings
-        in ThemeEditorCommit, ThemeEditorKeys                  then Mode::ThemeEditor
-        in IconPickerCommit                                    then Mode::IconPicker
-        in LinkPickerCommit                                    then Mode::LinkPicker
-        in RecipeCompleteCommit                                then Mode::RecipeComplete
-        in PopupCommit, PopupKeys                              then Mode::Popup
-        in ContextMenuCommit                                   then Mode::ContextMenu
-        in ViewMenuCommit                                      then Mode::ViewMenu
-        in SectionMenuCommit                                   then Mode::SectionMenu
-        in SpellMenuCommit                                     then Mode::SpellMenu
-        in BellCommit                                          then Mode::Bell
-        in MergePreviewCommit                                  then Mode::MergePreview
-        in MergeEditorCommit                                   then Mode::MergeEditor
-        in ConflictsCommit, ConflictsKeys                      then Mode::Conflicts
-        in LineConflictCommit, LineConflictKeys                then Mode::LineConflict
-        in DictionaryCommit, DictionaryKeys                    then Mode::Dictionary
-        in ImportPickCommit, ImportPickKeys                    then Mode::ImportPick
-        in SvgOfferCommit                                      then Mode::SvgOffer
-        in IdentityCommit, IdentityKeys                        then Mode::Identity
-        in DecorateCommit, DecorateKeys                        then Mode::Decorate
-        in DecoratePanelsKeys                                  then Mode::DecoratePanels
-        in DecorateBindCommit, DecorateBindKeys                then Mode::DecorateBind
-        in ServeCommit, ServeKeys                              then Mode::Serve
-        in TracingCommit, TracingKeys                          then Mode::Tracing
+        in TreeArrows, TreeEscape, TreeAccel, TreePlain                          then Mode::Tree
+        in ReadCommit, ReadMotion                                                then Mode::Read
+        in EditorMotion, EditorChords, EditorEscape, RemarkCommit, TodoPairsKeys then Mode::Edit
+        in RenameCommit                                                          then Mode::Rename
+        in FindCommit, FindKeys                                                  then Mode::Find
+        in SearchFilterCommit, SearchFilterKeys                                  then Mode::SearchFilter
+        in SearchCommit, SearchKeys                                              then Mode::Search
+        in TasksCommit, TasksKeys                                                then Mode::Tasks
+        in ViewQueryCommit                                                       then Mode::ViewQuery
+        in NoteFindCommit                                                        then Mode::NoteFind
+        in FileMenuCommit, FileMenuKeys                                          then Mode::FileMenu
+        in FileBrowserCommit, FileBrowserKeys, ExportLinksKeys                   then Mode::FileBrowser
+        in SettingsCommit, SettingsKeys                                          then Mode::Settings
+        in ThemeEditorCommit, ThemeEditorKeys                                    then Mode::ThemeEditor
+        in IconPickerCommit                                                      then Mode::IconPicker
+        in LinkPickerCommit                                                      then Mode::LinkPicker
+        in RecipeCompleteCommit                                                  then Mode::RecipeComplete
+        in PopupCommit, PopupKeys                                                then Mode::Popup
+        in ContextMenuCommit                                                     then Mode::ContextMenu
+        in ViewMenuCommit                                                        then Mode::ViewMenu
+        in SectionMenuCommit                                                     then Mode::SectionMenu
+        in SpellMenuCommit                                                       then Mode::SpellMenu
+        in BellCommit                                                            then Mode::Bell
+        in MergePreviewCommit                                                    then Mode::MergePreview
+        in MergeEditorCommit                                                     then Mode::MergeEditor
+        in ConflictsCommit, ConflictsKeys                                        then Mode::Conflicts
+        in LineConflictCommit, LineConflictKeys                                  then Mode::LineConflict
+        in DictionaryCommit, DictionaryKeys                                      then Mode::Dictionary
+        in ImportPickCommit, ImportPickKeys                                      then Mode::ImportPick
+        in SvgOfferCommit                                                        then Mode::SvgOffer
+        in IdentityCommit, IdentityKeys                                          then Mode::Identity
+        in DecorateCommit, DecorateKeys                                          then Mode::Decorate
+        in DecoratePanelsKeys                                                    then Mode::DecoratePanels
+        in DecorateBindCommit, DecorateBindKeys                                  then Mode::DecorateBind
+        in ServeCommit, ServeKeys                                                then Mode::Serve
+        in TracingCommit, TracingKeys                                            then Mode::Tracing
         end
       end
     end
@@ -255,14 +258,6 @@ module Burl
       trigger : Trigger = Trigger::Press do
       def mode : Mode
         chain.mode
-      end
-
-      # A row whose code calls a method directly instead of a named
-      # action, so it writes nothing to `BURL_UI_ACTION_LOG`: the text
-      # editor's `editor-*` rows, and `direct-*` for the rest. Slice 2c
-      # makes them actions.
-      def direct? : Bool
-        action.starts_with?("editor-") || action.starts_with?("direct-")
       end
     end
 
@@ -348,6 +343,7 @@ module Burl
         read_motion(rows)
         editor_motion(rows)
         editor_chords(rows)
+        editor_commits(rows)
         dialogs(rows)
         rows
       end
@@ -481,9 +477,9 @@ module Burl
         row rows, c, 5, Key::End, "read-extend-end", S, A | L, p
       end
 
-      # update_editor_motion: independent `if`s, one arm per key. Rows
-      # named `editor-*` call the text editor directly and log no action;
-      # slice 2c makes them actions.
+      # update_editor_motion: independent `if`s, one arm per key. The
+      # `editor-*` actions act on whichever editor has the keys: the body,
+      # the guidance box or a remark (`App#input_editor`).
       #
       # - Alt+Left is `nav-back` in the editor too (D7, ticket #1): after
       #   following a link from the editor, back is the common case. It
@@ -548,6 +544,17 @@ module Burl
         row rows, c, 0, Key::S, "save", A, S | L
         row rows, c, 0, Key::RightBracket, "next-action", A, S | L
         row rows, c, 0, Key::LeftBracket, "prev-action", A, S | L
+      end
+
+      # The editors' other keys, each polled before the motions and chords.
+      # Escape unwinds one layer: the body's pairs panel, then extra
+      # carets, then the editor itself (`App#editor_escape!`). The remark
+      # box commits on Accel+Enter, and the todo.txt pairs field commits
+      # on Enter.
+      private def self.editor_commits(rows)
+        row rows, Chain::EditorEscape, 0, Key::Escape, "editor-escape", N, A | S | L
+        row rows, Chain::RemarkCommit, 0, Key::Enter, "remark-commit", A, S | L
+        row rows, Chain::TodoPairsKeys, 0, Key::Enter, "todo-pairs-commit", N, S | L
       end
     end
   end

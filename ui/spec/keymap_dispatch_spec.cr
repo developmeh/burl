@@ -26,6 +26,21 @@ class Burl::UI::App
     sync_body_to_selection!
   end
 
+  # The stored body of the note on screen, read from the notes table.
+  def km_stored_body : String?
+    @body_note_id.try { |id| @notes.find(id).try(&.body) }
+  end
+
+  # The body editor's buffer, whatever the store holds.
+  def km_buffer : String
+    @body_editor.text
+  end
+
+  # A script step, through `#run_script` as a render scenario runs it.
+  def km_step(step : String) : Nil
+    run_script(step)
+  end
+
   def km_read_focus! : Nil
     read_focus_at!(0)
   end
@@ -46,15 +61,54 @@ class Burl::UI::App
     read_focus?
   end
 
-  # One frame of `input`, through the method that mode polls in, with the
-  # rows the keymap took collected.
+  # A remark box open on the body's first line, from the editor.
+  def km_remark! : Nil
+    begin_remark_at_row!(0)
+  end
+
+  # A todo.txt note in the editor, with its pairs panel open on the line.
+  def km_pairs! : Nil
+    note = @notes.create(nil, "Tasks", "call the printer\n", format: "todotxt")
+    @tree.replace_items(@notes.all)
+    @tree.select_item(note.id)
+    sync_body_to_selection!
+    @actions["edit-body"].call
+    toggle_todo_pairs_panel!
+  end
+
+  def km_pairs_open? : Bool
+    todo_pairs_panel_open?
+  end
+
+  # A question result's tint, as opening a question leaves it.
+  def km_tint! : Nil
+    @asked_tint = {@body_note_id, "line"}
+  end
+
+  def km_tinted? : Bool
+    !@asked_tint.nil?
+  end
+
+  # One frame of `input`, through the methods the mode polls, in the order
+  # it polls them, with the rows the keymap ran collected.
   def km_frame(input : Keys::KeyInput) : Array(String)
     @key_input = input
     trace = @key_trace = [] of String
-    if @mode.edit_body?
-      ed = input_editor
-      update_editor_motion(ed, true)
-      update_editor_chords(ed, true)
+    case @mode
+    when .edit_body?
+      unless escape_editor?
+        if todo_pairs_panel_open?
+          update_todo_pairs_keys
+        else
+          update_editor_motion(true)
+          update_editor_chords(true)
+        end
+      end
+    when .edit_remark?
+      unless escape_editor? || dispatch_keys(Keys::Chain::RemarkCommit) { |row| fire!(row); true }
+        update_editor_motion(false)
+        update_editor_chords(false)
+      end
     else
       update_tree
     end
@@ -81,13 +135,27 @@ private def km_press(mode : String, chord : String, setup : Symbol? = nil) : {Ar
           app.km_read_focus!
           app.km_read_focus?.should be_true
         when "edit"
-          app.km_edit!
-          app.km_mode.should eq Burl::UI::App::Mode::EditBody
+          if setup == :pairs
+            app.km_pairs!
+            app.km_pairs_open?.should be_true
+          else
+            app.km_edit!
+            app.km_mode.should eq Burl::UI::App::Mode::EditBody
+          end
+          if setup == :remark
+            app.km_remark!
+            app.km_mode.should eq Burl::UI::App::Mode::EditRemark
+          end
         end
         app.km_search_open! if setup == :search_open
+        app.km_tint!
         File.write(log, "")
         keys, held = km_chord(chord)
         trace = app.km_frame(KmStubInput.new(keys, held))
+        # A question result's tint lasts until the next key that does
+        # anything (plan 1501 slice 2c1): every key that ran something
+        # clears it, and a key that ran nothing leaves it.
+        app.km_tinted?.should eq trace.empty?
         result = {File.read(log).lines, trace}
       end
     ensure
@@ -154,6 +222,16 @@ KM_INVENTORY = [
   {"edit", "accel+RightBracket", "next-action"}, {"edit", "accel+LeftBracket", "prev-action"},
 ]
 
+# The editors' other keys (plan 1501 slice 2c1), each in the state that
+# reads it: {mode, chord, action, setup}. Escape is one row, read by the
+# body editor and the remark box alike.
+KM_EDITOR_KEYS = [
+  {"edit", "Escape", "editor-escape", nil},
+  {"edit", "Escape", "editor-escape", :remark},
+  {"edit", "accel+Enter", "remark-commit", :remark},
+  {"edit", "Enter", "todo-pairs-commit", :pairs},
+]
+
 # Chords whose extra modifier is ignored today, each measured on a real
 # display (keys-baseline-b435e100.tsv), plus the ones the design notes name.
 KM_IGNORED = [
@@ -167,9 +245,62 @@ KM_IGNORED = [
   {"edit", "accel+shift+C", "copy"},
 ]
 
-# The rows the editor answers by calling the widget, which log no action.
+# Every row in these modes is an action since slice 2c1, so each logs its
+# own name.
 private def km_logged(action : String) : Array(String)
-  action.starts_with?("editor-") ? [] of String : [action]
+  [action]
+end
+
+# The `editor-*` verbs are names any scenario step can run (`app_script.cr`),
+# so they must act only in an editor, as `"newline"` and `"indent-lines"`
+# do. Outside one, the body editor is the note on screen in reading mode,
+# and editing it would skip the guards that refuse an edit there (an
+# archived note, a file held elsewhere). burl-support2's break pass on 2c1.
+describe "the editor-* verbs outside an editor" do
+  it "leave the stored body alone when run in the tree, even after the editor opens and saves" do
+    with_test_dir do |dir|
+      settings_was = ENV["BURL_UI_SETTINGS"]?
+      ENV["BURL_UI_SETTINGS"] = File.join(dir, "settings.json")
+      begin
+        with_test_db do |db|
+          app = Burl::UI::App.new(Burl::Notes.new(db.db), db)
+          app.km_open_note!
+          before = app.km_stored_body
+          buffer = app.km_buffer
+          before.should eq "first line of the note\nsecond line\n"
+          {"editor-delete-backward", "editor-delete-forward", "editor-select-next",
+           "editor-undo", "editor-redo"}.each { |step| app.km_step(step) }
+          app.km_mode.should eq Burl::UI::App::Mode::Tree
+          app.km_buffer.should eq buffer
+          app.km_step("edit-body")
+          app.km_step("save")
+          app.km_stored_body.should eq before
+        end
+      ensure
+        settings_was ? (ENV["BURL_UI_SETTINGS"] = settings_was) : ENV.delete("BURL_UI_SETTINGS")
+      end
+    end
+  end
+
+  # The control: in the editor, the same verb does edit and save.
+  it "edit the body when run in the editor" do
+    with_test_dir do |dir|
+      settings_was = ENV["BURL_UI_SETTINGS"]?
+      ENV["BURL_UI_SETTINGS"] = File.join(dir, "settings.json")
+      begin
+        with_test_db do |db|
+          app = Burl::UI::App.new(Burl::Notes.new(db.db), db)
+          app.km_open_note!
+          app.km_step("edit-body")
+          app.km_step("editor-delete-forward")
+          app.km_step("save")
+          app.km_stored_body.should_not eq "first line of the note\nsecond line\n"
+        end
+      ensure
+        settings_was ? (ENV["BURL_UI_SETTINGS"] = settings_was) : ENV.delete("BURL_UI_SETTINGS")
+      end
+    end
+  end
 end
 
 describe "plan 1501 slice 2a, the keymap's dispatch" do
@@ -232,7 +363,24 @@ describe "plan 1501 slice 2a, the keymap's dispatch" do
   end
 
   it "in edit, the motions are independent: Left and Tab in one frame both act" do
-    km_press("edit", "Tab+Left").should eq({["indent-lines"], ["editor-left", "indent-lines"]})
+    km_press("edit", "Tab+Left").should eq({["editor-left", "indent-lines"], ["editor-left", "indent-lines"]})
+  end
+
+  KM_EDITOR_KEYS.each do |(mode, chord, action, setup)|
+    it "in #{mode}#{setup ? " (#{setup})" : ""}, #{chord} fires #{action} once and nothing else" do
+      logged, trace = km_press(mode, chord, setup)
+      trace.should eq [action]
+      logged.should eq km_logged(action)
+    end
+  end
+
+  # The visible change slice 2c1 makes, named: a question result's tint
+  # lasts until the next key, and an arrow in the editor is a key now that
+  # it is an action. `km_press` asserts the rule for every example; this
+  # one names the case Paul will see.
+  it "in edit, an arrow clears a question result's tint" do
+    logged, trace = km_press("edit", "Down")
+    {logged, trace}.should eq({["editor-down"], ["editor-down"]})
   end
 
   it "in read, Escape is taken before Enter, and nothing reaches the tree" do
@@ -245,7 +393,8 @@ describe "plan 1501 slice 2a, the keymap's dispatch" do
     table = Burl::UI::Keys::Keymap.default.rows.select { |row| row.mode.tree? || row.mode.read? || row.mode.edit? }.map do |row|
       {row.mode.to_s.downcase, row.chord.to_s, row.action}
     end
-    expected = KM_INVENTORY.map do |(mode, chord, action)|
+    listed = KM_INVENTORY + KM_EDITOR_KEYS.map { |(mode, chord, action, _setup)| {mode, chord, action} }.uniq
+    expected = listed.map do |(mode, chord, action)|
       keys, held = km_chord(chord)
       {mode, Burl::UI::Keys::Chord.new(keys.first, held).to_s, action}
     end

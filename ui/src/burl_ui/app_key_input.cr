@@ -47,18 +47,26 @@ module Burl
         @keymap.dispatch(chain, key_input) { |row| yield row }
       end
 
-      # Runs a row's action, and records the row as one that ran.
+      # Runs a row's action, and records the row as one that ran. The action
+      # table's observer clears a question result's tint before the action
+      # runs (`#new_action_table`), so an action that sets a tint keeps it.
       private def fire!(row : Keys::Binding) : Nil
         @actions[row.action].call
-        traced!(row)
+        @key_trace.try(&.<< row.action)
       end
 
       # Records a row whose code ran something other than an action: a
-      # `direct?` row, or a guard's own branch. A row that is taken and
+      # `direct-*` row, or a guard's own branch. A row that is taken and
       # runs nothing (a swallowed key, a guard that declines) is not
       # recorded, so the trace lists what a key did.
+      #
+      # It also clears a question result's tint, which lasts until the next
+      # key that does anything. This is the rule the observer applies to an
+      # action, here for a key that runs a method instead, so no key that
+      # acts leaves the tint behind (plan 1501 slice 2c1).
       private def traced!(row : Keys::Binding) : Nil
         @key_trace.try(&.<< row.action)
+        clear_asked_tint!
       end
     end
   end

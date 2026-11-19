@@ -268,6 +268,36 @@ module Burl
           },
         })
       end
+
+      # The editors' own keys (plan 1501 slice 2c1). Each acts on whichever
+      # editor has the keys -- the body, the guidance box or a remark
+      # (`#input_editor`) -- and does nothing outside an editor, so one name
+      # is one key in the bindings view, as `"paste"` is. A scenario can
+      # name them, and a bindings view can list them. Their own table, not
+      # `#editing_actions`, so neither grows past the shape gate's limit.
+      private def editor_key_actions : Hash(String, Proc(Nil))
+        verb_table({
+          "editor-left"            => -> { editor_move!(:left, false) },
+          "editor-extend-left"     => -> { editor_move!(:left, true) },
+          "editor-right"           => -> { editor_move!(:right, false) },
+          "editor-extend-right"    => -> { editor_move!(:right, true) },
+          "editor-up"              => -> { editor_move!(:up, false) },
+          "editor-extend-up"       => -> { editor_move!(:up, true) },
+          "editor-down"            => -> { editor_move!(:down, false) },
+          "editor-extend-down"     => -> { editor_move!(:down, true) },
+          "editor-home"            => -> { editor_move!(:home, false) },
+          "editor-extend-home"     => -> { editor_move!(:home, true) },
+          "editor-end"             => -> { editor_move!(:end, false) },
+          "editor-extend-end"      => -> { editor_move!(:end, true) },
+          "editor-delete-backward" => -> { editor_delete!(backward: true) },
+          "editor-delete-forward"  => -> { editor_delete!(backward: false) },
+          "editor-undo"            => -> { editor_undo!(redo: false) },
+          "editor-redo"            => -> { editor_undo!(redo: true) },
+          "editor-select-next"     => -> { editor_select_next! },
+          "editor-escape"          => -> { editor_escape! },
+          "remark-commit"          => -> { commit_remark!; nil },
+        })
+      end
     end
   end
 end
