@@ -3438,6 +3438,10 @@ module Burl
           clear_recipe_lint_slots!
           # A code block's band, before every layer below so none of them
           # is hidden under it (`StyledSpan#under`).
+          # The scroll's clamp first (SCROLLLAG): `#draw_structured` updates
+          # it too, but it runs after the layers below, so a note that shrank
+          # under a scrolled view drew them at the old offset for a frame.
+          @body_scroll.update(structured.size, body_visible_rows)
           draw_structured_under(structured)
           # Plan 409 slice 4 (F4b): the changes view's row tints are the
           # rows' background, under Ctrl+F's bands and the selection -- a
