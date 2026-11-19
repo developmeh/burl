@@ -23,17 +23,17 @@ expect_refusal() {                 # expect_refusal <label> <substring> <cmd...>
   local label="$1" want="$2"; shift 2
   local out; out="$("$@" 2>&1)"; local rc=$?
   if [ $rc -eq 0 ]; then
-    printf 'FAIL  %-34s exited 0; it must refuse\n' "$label"; fail=1; return
+    printf 'FAIL  %-34s\texited 0; it must refuse\n' "$label"; fail=1; return
   fi
   case "$out" in
-    *"$want"*) printf 'ok    %-34s refuses, and names itself\n' "$label" ;;
-    *) printf 'FAIL  %-34s refused without saying %s:\n%s\n' "$label" "$want" "$out"; fail=1 ;;
+    *"$want"*) printf 'ok    %-34s\trefuses, and names itself\n' "$label" ;;
+    *) printf 'FAIL  %-34s\trefused without saying %s:\n%s\n' "$label" "$want" "$out"; fail=1 ;;
   esac
 }
 expect_ok() {
   local label="$1"; shift
-  if "$@" >/dev/null 2>&1; then printf 'ok    %-34s accepts\n' "$label"
-  else printf "FAIL  %-34s refused and should not:\n" "$label"; "$@" 2>&1 | sed 's/^/      /'; fail=1; fi
+  if "$@" >/dev/null 2>&1; then printf 'ok    %-34s\taccepts\n' "$label"
+  else printf "FAIL  %-34s\trefused and should not:\n" "$label"; "$@" 2>&1 | sed 's/^/      /'; fail=1; fi
 }
 
 # A SYNTHETIC repo to run the writer against -- built, not borrowed.
@@ -281,8 +281,8 @@ expect_ok      'chain: a later failure is by assertion' \
 expect_eq() {                      # expect_eq <label> <want> <cmd...>
   local label="$1" want="$2"; shift 2
   local got; got="$("$@" 2>/dev/null)"
-  if [ "$got" = "$want" ]; then printf 'ok    %-34s %s\n' "$label" "$got"
-  else printf 'FAIL  %-34s expected %s, got %s\n' "$label" "$want" "${got:-<nothing>}"; fail=1; fi
+  if [ "$got" = "$want" ]; then printf 'ok    %-34s\t%s\n' "$label" "$got"
+  else printf 'FAIL  %-34s\texpected %s, got %s\n' "$label" "$want" "${got:-<nothing>}"; fail=1; fi
 }
 junit() {                          # junit <dir> <testcases>
   mkdir -p "$1"; : > "$1/stdout.log"
