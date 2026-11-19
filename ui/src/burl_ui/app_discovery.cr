@@ -636,13 +636,6 @@ module Burl
                             quiet : Bool) : Array(Tuple(String, Raylib::Color, Raylib::Color))
         return [{moving, DISC_PULLING, DISC_HOVER}] if moving
         return [{"not answering", Palette.muted, DISC_GREY_BG}] if quiet
-        # Every row is unverified, whatever root its advert names: an advert
-        # is unauthenticated and a root's fingerprint is public, so `r.root`
-        # is a claim, never proof the sender holds that key (burl-support2's
-        # break pass on ID1-LINK; burl-coordinator's ruling, 2026-11-18). A
-        # green chip waits for a Serve handshake that proves the key, which
-        # is ID1-PAIR's. `disc-lan-claimed-root` renders the claim and checks it
-        # stays amber.
         tags = [{"unverified", DISC_AMBER, DISC_AMBER_BG}]
         tags << {"recent host", Palette.muted, DISC_GREY_BG} if r.sources.recent?
         tags << {"LAN", Palette.muted, DISC_GREY_BG} if r.sources.lan?

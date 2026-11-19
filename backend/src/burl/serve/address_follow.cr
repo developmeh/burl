@@ -74,20 +74,10 @@ module Burl
           hostname: System.hostname,
           fingerprint: @host_key.fingerprint,
           port: port.to_u16,
-          address: address,
-          root: advertised_root)
+          address: address)
       rescue ex : Discovery::Refused
         log("not advertising: #{ex.message}")
         nil
-      end
-
-      # The machine root that signs for the served file, so a list on
-      # another of your machines can show this burl as trusted when the two
-      # are linked (ID1-LINK, note 1107). Nil with identity off for this
-      # file, and then the advert is the one D1 sends. Read when the advert
-      # is built, so the next advert follows identity being turned on or off.
-      private def advertised_root : String?
-        Attribution.identity.try(&.for_file(@database.path)).try(&.fingerprint)
       end
     end
   end

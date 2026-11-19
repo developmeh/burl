@@ -70,18 +70,12 @@ module Burl
         # recorded ("name from last pull, 2 days ago", frame 05); nil for a
         # name heard live on the LAN.
         getter name_recorded_at : Time?
-        # The machine root the advert named (`Advert#root`), or nil: a recent
-        # row, or an advert from a burl with identity off or older than
-        # ID1-LINK. The Serve panel's chip is drawn only for a row that has
-        # one (note 1107).
-        getter root : String?
 
         def initialize(@name : String, @host : String, @address : String,
                        @port : UInt16, @sources : Sources,
                        @fingerprint : String? = nil,
                        @last_answered : Time? = nil, @misses : Int32 = 0,
-                       @name_recorded_at : Time? = nil,
-                       @root : String? = nil)
+                       @name_recorded_at : Time? = nil)
         end
 
         # What the Pull field is filled with when the row is clicked.

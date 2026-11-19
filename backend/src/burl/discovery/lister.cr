@@ -384,7 +384,6 @@ module Burl
             sources: sources,
             fingerprint: fingerprint,
             last_answered: Time.utc,
-            root: advert.root,
           )
           @answered << key
         end
@@ -436,7 +435,7 @@ module Burl
                        last_answered : Time? = row.last_answered,
                        misses : Int32 = row.misses) : Listing::Row
         Listing::Row.new(row.name, row.host, row.address, row.port, sources,
-          row.fingerprint, last_answered, misses, row.name_recorded_at, row.root)
+          row.fingerprint, last_answered, misses, row.name_recorded_at)
       end
 
       private def log(line : String) : Nil
