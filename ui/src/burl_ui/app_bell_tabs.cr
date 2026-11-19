@@ -3,7 +3,7 @@ require "./bell_face"
 
 module Burl
   module UI
-    # The bell's popup in two tabs, Changes and Questions (BELLTABS, plan
+    # The bell's popup in tabs, Changes, Remarks and Questions (BELLTABS, plan
     # 369; REVIEW 1165, frames BT1-BT5). Paul, 2026-11-06: *"if I click the
     # bell or the first chip I get the changes and if i hit the 2nd chip i
     # should see the open questions"*.
@@ -24,13 +24,16 @@ module Burl
       @bell_tab = BellFace::Tab::Changes
 
       # The tab a footer press at `px` asks for, from the bell's layout as
-      # drawn now: Questions right of the separator, Changes left of it,
-      # the glyph included. With tracking off there is only Questions.
+      # drawn now, by the number it lands on: Questions right of the last
+      # separator, Remarks between the two (REVIEW 1522 item 1), Changes
+      # left of the first, the glyph included. With tracking off there is
+      # no Changes number, and the glyph opens Questions as it did.
       def footer_bell_tab_at(px : Int32) : BellFace::Tab
-        bell = @bell
-        return BellFace::Tab::Questions unless bell && bell.tracking
+        bell = @bell || return BellFace::Tab::Changes
         parts = bell_parts(footer_chips_left - FooterSurface::PAD) || return BellFace::Tab::Changes
-        px >= parts.open_x - 6 ? BellFace::Tab::Questions : BellFace::Tab::Changes
+        return BellFace::Tab::Questions if px >= parts.open_x - 6
+        return BellFace::Tab::Remarks if px >= parts.remarks_x - 6
+        bell.tracking ? BellFace::Tab::Changes : BellFace::Tab::Questions
       end
 
       # The tab the popup opens on when nothing asks for one: the
@@ -67,7 +70,7 @@ module Burl
         x, y, _, _ = bell_popup_bounds
         tx = x + 10
         BellFace::Tab.values.map do |tab|
-          label = BellFace.tab_label(tab, bell.tracking, bell.changed, bell.open)
+          label = BellFace.tab_label(tab, bell.tracking, bell.changed, bell.open, bell.remarks)
           w = measure_text(label, BELL_FONT) + 12
           rect = {tx, y + 5, w, 16}
           tx += w + 4

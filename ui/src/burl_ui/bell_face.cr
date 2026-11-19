@@ -62,28 +62,57 @@ module Burl
         clock
       end
 
-      # The popup's two tabs (BELLTABS, REVIEW 1165).
+      # The popup's tabs (BELLTABS, REVIEW 1165), with Remarks between
+      # Changes and Questions (plan 369, REVIEW 1522 item 1, frame 369-R1),
+      # in the footer's order of its numbers.
       enum Tab
         Changes
+        Remarks
         Questions
       end
 
       # A tab's label, carrying the bell's number for it; with tracking off
-      # Changes has no number to carry (item 3, option B).
-      def self.tab_label(tab : Tab, tracking : Bool, changed : Int32, open : Int32) : String
+      # Changes has no number to carry (item 3, option B). Remarks carries
+      # how many remarks are new.
+      def self.tab_label(tab : Tab, tracking : Bool, changed : Int32, open : Int32, remarks : Int32 = 0) : String
         case tab
         in .changes?   then tracking ? "Changes #{changed}" : "Changes"
+        in .remarks?   then "Remarks #{remarks}"
         in .questions? then "Questions #{open}"
         end
       end
 
       # The line under the tabs, the lit tab's own (item 2): BT1's "2 notes
-      # changed since you looked", BT2's "1 open question in 1 note".
-      def self.tab_line(tab : Tab, changed : Int32, open : Int32, notes : Int32) : String
+      # changed since you looked", BT2's "1 open question in 1 note", R1's
+      # "2 lines with new remarks since you looked".
+      def self.tab_line(tab : Tab, changed : Int32, open : Int32, notes : Int32, remarked : Int32 = 0) : String
         case tab
         in .changes?   then "#{plural(changed, "note")} changed since you looked"
+        in .remarks?   then "#{plural(remarked, "line")} with new remarks since you looked"
         in .questions? then "#{plural(open, "open question")} in #{plural(notes, "note")}"
         end
+      end
+
+      # A Remarks row's meta line, in R1's two inks: who and when, muted,
+      # then the newest remark's first words quoted, and how many replies
+      # are new under it, in the remark colour. `room` is what the quoted
+      # part may take, measured by `measure`; the words are cut with "…"
+      # inside the quotes to fit it. An empty `author` is a person's remark,
+      # shown with its time alone as its card shows it (REVIEW 1328 item 1).
+      def self.remark_meta(author : String, when_label : String, words : String, new_count : Int32,
+                           room : Int32, & : String -> Int32) : {String, String}
+        head = [author, when_label].reject(&.empty?).map { |part| "#{part}#{SEP}" }.join
+        replies = new_count > 1 ? "#{SEP}+#{new_count - 1} #{new_count == 2 ? "reply" : "replies"}" : ""
+        flat = words.gsub(/\s+/, " ").strip
+        quoted = "“#{flat}”#{replies}"
+        if (yield quoted) > room
+          cut = flat
+          while !cut.empty? && (yield "“#{cut}…”#{replies}") > room
+            cut = cut[0, cut.size - 1].rstrip
+          end
+          quoted = "“#{cut}…”#{replies}"
+        end
+        {head, quoted}
       end
 
       private def self.plural(n : Int32, word : String) : String

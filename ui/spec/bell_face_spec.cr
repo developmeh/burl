@@ -67,6 +67,33 @@ describe Burl::UI::BellFace do
     end
   end
 
+  # REVIEW 1522 item 1 (frame 369-R1): the Remarks tab.
+  describe "Remarks (REVIEW 1522)" do
+    it "labels the tab with the new remarks and its line with the remarked lines" do
+      Face.tab_label(Face::Tab::Remarks, true, 2, 1, 3).should eq "Remarks 3"
+      Face.tab_label(Face::Tab::Remarks, false, 0, 1, 0).should eq "Remarks 0"
+      Face.tab_line(Face::Tab::Remarks, 2, 1, 1, 2).should eq "2 lines with new remarks since you looked"
+      Face.tab_line(Face::Tab::Remarks, 0, 0, 0, 1).should eq "1 line with new remarks since you looked"
+    end
+
+    it "writes a row's meta as who and when, then the quoted words and the new replies" do
+      head, quoted = Face.remark_meta("burl-mcp on lenovo", "23Aug2026 14:34 UTC", "then note it", 3, 1000, &.size)
+      head.should eq "burl-mcp on lenovo · 23Aug2026 14:34 UTC · "
+      quoted.should eq "“then note it” · +2 replies"
+      Face.remark_meta("a", "t", "only one", 1, 1000, &.size)[1].should eq "“only one”"
+      Face.remark_meta("a", "t", "one reply", 2, 1000, &.size)[1].should eq "“one reply” · +1 reply"
+      # A person's remark: the time alone.
+      Face.remark_meta("", "23Aug2026 14:34 UTC", "w", 1, 1000, &.size)[0].should eq "23Aug2026 14:34 UTC · "
+    end
+
+    it "cuts the words inside the quotes to fit, keeping the replies, and flattens line breaks" do
+      _, quoted = Face.remark_meta("a", "t", "then note it\nin HANDOFF under", 3, 24, &.size)
+      quoted.should eq "“then not…” · +2 replies"
+      quoted.size.should be <= 24
+      Face.remark_meta("a", "t", "x\ny", 1, 1000, &.size)[1].should eq "“x y”"
+    end
+  end
+
   describe ".what_parts" do
     it "names each kind of change that happened, and leaves out the others" do
       Face.what_parts(1, 1, 1).should eq [{"+1 added", Face::Part::Added}, {"~1 changed", Face::Part::Changed}, {"-1 removed", Face::Part::Removed}]

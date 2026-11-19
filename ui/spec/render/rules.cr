@@ -690,7 +690,7 @@ class Manifest
   # the manifest has no `bell`, which a `bell*` rule refuses rather than
   # reading as an idle bell. `changed` is nil with tracking off, where the
   # bell has one number.
-  getter bell : {changed: Int32?, open: Int32, popup: Bool, tab: String, rows: Array(String)}? = nil
+  getter bell : {changed: Int32?, open: Int32, popup: Bool, tab: String, rows: Array(String), remarks: Int32}? = nil
   # Plan 369 slice 3: the Updates view as the app held it -- nil when the
   # manifest has no `updates`, which an `updates*` rule refuses.
   getter updates : {open: Bool, window: String, filter: Bool, strip: Bool, back: Bool, wrapped: Bool, rows: Array(String)}? = nil
@@ -1129,7 +1129,9 @@ class Manifest
     @unseen_titles = seen.try(&.["unseen"].as_a.map(&.as_s)) || [] of String
     @bell = j["bell"]?.try do |b|
       {changed: b["tracking"].as_bool ? b["changed"].as_i : nil, open: b["open"].as_i,
-       popup: b["popup"].as_bool, tab: b["tab"].as_s, rows: b["rows"].as_a.map(&.as_s)}
+       popup: b["popup"].as_bool, tab: b["tab"].as_s, rows: b["rows"].as_a.map(&.as_s),
+       # REVIEW 1522: absent only from a manifest before the Remarks tab.
+       remarks: b["remarks"]?.try(&.as_i) || 0}
     end
     @updates = j["updates"]?.try do |u|
       {open: u["open"].as_bool, window: u["window"].as_s, filter: u["filter"].as_bool,
@@ -2639,13 +2641,19 @@ class Rules
         check "bell: expected #{bell_want.inspect}, got #{bell_got.inspect}" do
           bell_got == bell_want
         end
+      when "bell_remarks"
+        # REVIEW 1522 S2: the footer's middle number, remarks new to you.
+        bell_remarks_got = @manifest.bell.try(&.[:remarks])
+        check "bell_remarks: expected #{parts[1]}, got #{bell_remarks_got.inspect}" do
+          bell_remarks_got == parts[1].to_i
+        end
       when "bell_popup"
         bell_popup_got = @manifest.bell.try(&.[:popup])
         check "bell_popup: expected #{parts[1]}, got #{bell_popup_got.inspect}" do
           bell_popup_got == (parts[1] == "true")
         end
       when "bell_tab"
-        # BELLTABS: the popup's tab, `changes` or `questions`.
+        # BELLTABS: the popup's tab, `changes`, `remarks` or `questions`.
         bell_tab_got = @manifest.bell.try(&.[:tab])
         check "bell_tab: expected #{parts[1]}, got #{bell_tab_got.inspect}" do
           bell_tab_got == parts[1]

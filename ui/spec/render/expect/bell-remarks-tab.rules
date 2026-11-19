@@ -1,0 +1,10 @@
+# REVIEW 1522 S2, frame 369-R1: an agent's three remarks, two on one line,
+# are new to you. The footer's middle number counts them, and the popup's
+# Remarks tab lists one row per line, newest first.
+mode Bell
+bell_popup true
+bell_remarks 3
+region_count panel.bell.tab 3
+bell_tab remarks
+bell_rows Welcome: third line remarked | Welcome: mine at the desk
+region_count panel.bell.row 2

@@ -5,8 +5,9 @@ mode Decorate
 decorate_current none
 decorate_line point at anything to name it - click picks it - ] climbs to its parent - Esc leaves
 # Since plan 369 slice 2 the footer bell sits at the chips' left edge, so the
-# mode line ends 40 px sooner, PAD short of the bell (1065 -> 1025).
-region footer.mode 72 782 1025 16
+# mode line ends 40 px sooner, PAD short of the bell (1065 -> 1025). REVIEW
+# 1522 S2's third number (remarks) widens the bell 26 px more: 1025 -> 999.
+region footer.mode 72 782 999 16
 region_count footer.file 0
 region_count decorate.outline 0
 region_count decorate.tag 0

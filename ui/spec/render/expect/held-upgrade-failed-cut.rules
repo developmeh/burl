@@ -2,8 +2,9 @@
 # is too long for the footer, so only the reason is cut, ending in `..`.
 # "couldn't become writable - " and " - reopen to edit" stay whole, and
 # the file zone keeps the notebook's whole name. The reason is cut 40 px
-# sooner since plan 369 slice 2 put the footer bell beside the chip.
+# sooner since plan 369 slice 2 put the footer bell beside the chip, and
+# 26 px sooner again with REVIEW 1522 S2's third bell number ("rows i..").
 mode Tree
 footer_chip read-only
-footer_save couldn't become writable - migration left dangling references: 3 rows in not.. - reopen to edit
-footer_file scenario.burl..
+footer_save couldn't become writable - migration left dangling references: 3 rows i.. - reopen to edit
+footer_file scenario.burl ..

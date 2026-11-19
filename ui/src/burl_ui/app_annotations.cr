@@ -260,6 +260,10 @@ module Burl
         block = @body_editor.line_id(row) || return
         @notes.annotate(id, block, text, author, at: pinned_remark_at)
         refresh_body_remarks!
+        # Someone else's remark reaches the app as an outside write, which
+        # counts the bell again; a script writing one stands in for that, so
+        # it counts too (REVIEW 1522 S2). Your own remark changes no count.
+        refresh_seen! unless author == Burl::DeviceId.current
       end
 
       # `line-hover:row` -- pin the hover on line `row`.
@@ -358,9 +362,24 @@ module Burl
         (id = @body_note_id) ? (@remark_cards[id]?.try(&.includes?(line_id)) || false) : false
       end
 
+      # Opening a card is reading it: its line's remarks stop being new to
+      # you, however the card was opened -- the bell's row, the gutter, or
+      # CONTEXT's list (REVIEW 1522 item 2, Paul 2026-11-18). The bell is
+      # counted again when a mark was written.
       def open_remark_card!(line_id : String) : Nil
         id = @body_note_id || return
         (@remark_cards[id] ||= Set(String).new) << line_id
+        mark_remarks_read!(line_id)
+      end
+
+      private def mark_remarks_read!(line_id : String) : Nil
+        refresh_seen! if remark_news.read_line!(line_id).wrote
+      rescue SQLite3::Exception
+      end
+
+      # What is new in the margin for the person at this machine (S1).
+      private def remark_news : Burl::RemarkNews
+        Burl::RemarkNews.new(@db.db)
       end
 
       def close_remark_card!(line_id : String) : Nil
