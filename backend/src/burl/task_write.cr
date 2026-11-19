@@ -209,7 +209,13 @@ module Burl
       return Result.new(Status::Unchanged, row, before, before) if after == before
 
       lines[row] = after
-      merge = @notes.merge_body(note.id, Blocks.join(lines), base)
+      merge = begin
+        @notes.merge_body(note.id, Blocks.join(lines), base)
+      rescue Notes::LineCountChanged
+        # One line rewritten in place cannot change the count; if it ever
+        # does, nothing is written and the caller's view is rebuilt.
+        return Result.new(Status::Stale, row, before)
+      end
       Result.new(Status::Written, row, before, after, merge)
     end
 
@@ -243,7 +249,11 @@ module Burl
       lines[row] = after
       body = Blocks.join(lines)
       merge = if blocks
-                @notes.merge_body(address.note_id, body, blocks)
+                begin
+                  @notes.merge_body(address.note_id, body, blocks)
+                rescue Notes::LineCountChanged
+                  return Result.new(Status::Stale, row, before)
+                end
               else
                 @notes.set_body(address.note_id, body)
                 nil

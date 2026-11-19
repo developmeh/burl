@@ -7227,7 +7227,8 @@ remark-new-cancelled	expand-all,edit-body,select-all,clipboard:mine at the desk\
 # line after it inherits its id by position -- deleting line 0 instead
 # re-mints line 0's id onto the next line, and under Paul's "follow"
 # ruling the remark and its editor go with it) when a second writer
-# deletes it (`remote-delete:2`, the real Notes#merge_body). The
+# deletes it (`remote-delete:2`, a merge from a second writer, by id since
+# plan 280 BODYIDSHIFT; it was the whole-body Notes#merge_body). The
 # editor must not be left invisible with the keyboard: it closes, the
 # mode is EditBody, the draft is on the clipboard, and the footer says
 # so. Before the fix the body did not reload under EditRemark at all.
@@ -7237,7 +7238,7 @@ remark-line-removed-while-typing	expand-all,edit-body,select-all,clipboard:mine 
 #
 # One world for every scenario here: four lines, three remarks on line 0
 # and one on line 2, and a fifth remark on line 3, which a second writer
-# then deletes (`remote-delete:3`, the real Notes#merge_body). The last
+# then deletes (`remote-delete:3`, a merge by id since BODYIDSHIFT). The last
 # line, so no line inherits its id by position (the F3 scenario above
 # says why), and its remark is retired by the trigger on `blocks`:
 # an orphan made the way one is really made.
