@@ -64,6 +64,9 @@
         # burl on Android (plan 1507): the engine as libburl.so and the APK.
         # Packages only, x86_64-linux only; it adds no check.
         ./android/flake-module.nix
+        # The always-on serve unit for the phone (plan 1507), a home-manager
+        # module: flake.homeManagerModules.burl-serve. No package, no check.
+        ./nix/serve-unit/flake-module.nix
         ./pglite-embed/flake-module.nix
         # Developer tooling rather than a burl component -- see the
         # module's own header for why it exists at all.
