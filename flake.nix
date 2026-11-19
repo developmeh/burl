@@ -174,6 +174,19 @@
               raylib = prev.raylib.overrideAttrs (old: {
                 cmakeFlags = (old.cmakeFlags or [ ])
                   ++ [ "-DSUPPORT_BUSY_WAIT_LOOP:BOOL=FALSE" "-DSUPPORT_PARTIALBUSY_WAIT_LOOP:BOOL=FALSE" ];
+                # Plan 1509: raylib queues at most 16 typed characters and 16
+                # key presses per frame (MAX_CHAR_PRESSED_QUEUE and
+                # MAX_KEY_PRESSED_QUEUE, rcore.c, each behind an #ifndef) and
+                # its GLFW callbacks drop the rest without a word
+                # (rcore_desktop_glfw.c, the `< MAX_..._QUEUE` tests). So a
+                # frame long enough for more than 16 keys to arrive lost the
+                # excess before burl could read it: measured 2026-11-18, 114
+                # characters typed into a slow note saved as 65-104, burl
+                # draining exactly what raylib held, 16 a frame at most.
+                # v1.73.0 did it too. 512 is a stall of over 5 s at 100
+                # keys a second; each queue is an int array, 2 KB.
+                NIX_CFLAGS_COMPILE = (old.NIX_CFLAGS_COMPILE or "")
+                  + " -DMAX_CHAR_PRESSED_QUEUE=512 -DMAX_KEY_PRESSED_QUEUE=512";
               });
             })
             # #569: Crystal 1.21.0 from Paul's nixpkgs PR 563879
