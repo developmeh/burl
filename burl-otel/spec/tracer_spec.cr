@@ -90,7 +90,9 @@ describe Burl::OTel::Tracer do
 
       span = collector.last
       span.duration_nanos.not_nil!.should be >= 300_000_000
-      span.duration_nanos.not_nil!.should be < 1_000_000_000
+      # Under a minute: an empty block, so anything near that is a wrong
+      # clock, not a slow box (1 s until plan 281 LOADBOUNDS-2).
+      span.duration_nanos.not_nil!.should be < 60_000_000_000
       # Its wall start is about 300 ms before the call, not at it.
       (before.to_unix_ns - span.start_unix_nano).should be >= 290_000_000
     end

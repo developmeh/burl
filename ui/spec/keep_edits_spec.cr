@@ -337,7 +337,12 @@ describe "a remark being typed when the window quits" do
       holding_lock(db) do
         t = Time.instant
         app.ready_to_quit?.should be_true
-        (Time.instant - t).should be < 1.second
+        # Not timed against a fixed second, which load reached (plan 281
+        # LOADBOUNDS-2): the lock is held throughout, so a wait on it can
+        # only end by timing out, after BUSY_TIMEOUT_MS (5 s). Half that is
+        # far above a keep that never touches the notebook (a draft goes to
+        # the recovered folder) and far below any wait.
+        (Time.instant - t).should be < (Burl::Database::BUSY_TIMEOUT_MS // 2).milliseconds
       end
       all_text(recovered).should contain("while it is busy")
     end

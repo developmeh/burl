@@ -543,7 +543,12 @@ describe "the pause after an agent that did not answer (burl-fable)" do
       app.idapp_step("settings")
       started = Time.instant
       app.idapp_step("identity-set-up")
-      (Time.instant - started).should be < 3.seconds
+      # The 3 s is held by the list deadline, a constant; the run proves that
+      # deadline governed, not the sign's 10 s, by landing nearer the 2 s
+      # than the 10 (plan 281 LOADBOUNDS-2: a 3 s wall-clock bound left 1 s
+      # over the 2 s wait for load to eat).
+      Burl::Identity::UI_LIST_TIMEOUT.should be < 3.seconds
+      (Time.instant - started).should be < (Burl::Identity::UI_LIST_TIMEOUT + Burl::Identity::UI_SIGN_TIMEOUT) / 2
       app.mode.should eq(Burl::UI::App::Mode::Identity)
       app.identity_agent_silent?.should be_true
       fake.close
