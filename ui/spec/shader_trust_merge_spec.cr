@@ -244,4 +244,28 @@ describe "ShaderTrust::Store#save keeps the file's link and mode (plan 186, TR2)
       File.info(path).permissions.value.should eq(0o600)
     end
   end
+
+  # The third property TR2's first copy lost (plan 186 backlog, the shared
+  # `AtomicReplace`): a writable trust file in a directory that refuses a
+  # temporary is written in place.
+  it "writes a writable file in place when its directory is read-only" do
+    with_trust_dir do |_path, dir|
+      config = File.join(dir, "config")
+      Dir.mkdir_p(config)
+      path = File.join(config, "trust.json")
+      File.write(path, %({"trusted":{}}))
+      File.chmod(path, 0o644)
+      File.chmod(config, 0o555)
+      begin
+        store = Store.load(path)
+        store.trust!("X", "dx")
+        store.save(path)
+        Store.load(path).trusted.should eq({"X" => "dx"})
+        File.info(path).permissions.value.should eq(0o644)
+        Dir.children(config).should eq(["trust.json"]) # no temporary, no lock file
+      ensure
+        File.chmod(config, 0o755)
+      end
+    end
+  end
 end
