@@ -141,6 +141,11 @@ describe Burl::Identity::Link do
           author.name.should eq("pauls-mbp")
           author.signed.should be_true
           home.db.query_all("SELECT token || ',' || trusted FROM senders ORDER BY 1", as: String).should eq(senders)
+
+          # Linked covers the Mac's proven writes only: one whose signature
+          # no longer verifies reads as the Mac's unsigned name again.
+          home.db.exec("UPDATE attribution_writes SET signature = zeroblob(64) WHERE host = 'pauls-mbp'")
+          card_for(home, line).kind.should eq(Burl::Attribution::Kind::OtherHost)
         end
       end
     end
