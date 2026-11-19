@@ -1,0 +1,3 @@
+# Plan 285, SLICE TREEBAR (b): Edit theme's Behaviour page. Opening the page forks nothing, as opening the editor does not: the scheme is still burl.
+mode ThemeEditor
+theme burl

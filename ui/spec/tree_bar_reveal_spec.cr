@@ -76,3 +76,11 @@ describe Burl::UI::TreeBarReveal do
     reveal.holding?.should be_false
   end
 end
+
+describe "Burl::UI::TreeBarReveal, always" do
+  it "shows with nothing happening when the theme says the bar always shows" do
+    reveal = Burl::UI::TreeBarReveal.new
+    reveal.update(0, pointer_over: false, dragging: false, always: true).should be_true
+    reveal.update(0, pointer_over: false, dragging: false, always: false).should be_false
+  end
+end

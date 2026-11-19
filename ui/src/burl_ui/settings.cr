@@ -924,6 +924,10 @@ module Burl
       # not among the seventeen hexes either. Read through
       # `#custom_theme_burl02_hex`.
       property custom_theme_burl02 : String? = nil
+      # The custom scheme's behaviour fields that differ from its parent's,
+      # by name (`Theme::Behaviour`), or nil when none do. Laid over the
+      # parent's field by field by `Theme.restore`.
+      property custom_theme_behaviour : Hash(String, Bool)? = nil
       # See the long note above `MAX_RECENT_PATHS` for why this rides
       # here. Deliberately *not* a constructor parameter, unlike every
       # other property on this class: those are values a caller might
@@ -1459,11 +1463,12 @@ module Burl
       # `Theme#author` exists to prevent, and two setters would be two
       # chances to write half of it.
       def set_custom_theme!(hexes : Array(String), parent : String, burl01 : String? = nil,
-                            burl02 : String? = nil) : Nil
+                            burl02 : String? = nil, behaviour : Hash(String, Bool)? = nil) : Nil
         @custom_theme = hexes
         @custom_theme_parent = parent
         @custom_theme_burl01 = burl01
         @custom_theme_burl02 = burl02
+        @custom_theme_behaviour = behaviour
       end
 
       # Remembers `path` as the most recently opened database (ticket

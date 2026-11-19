@@ -1,0 +1,17 @@
+# Plan 285, SLICE TREEBAR (b): the CONTEXT column's bar set to always show (context-scroll-overflow is the same frame with the default, hiding).
+rows 6
+selected 5
+mode EditBody
+format todotxt
+context_scroll 124
+backlinks
+attachments outline.md (1.2 KB), talk.pdf (link)
+links_out Getting started
+todo_labels PRIORITY, DUE, PROJECT, CONTEXT, PAIRS
+task_counts
+
+region context 329 0 171 280
+region context.attachments 330 23 170 69
+region context.links_out 330 98 170 44
+region context.todo 330 148 170 132
+theme custom

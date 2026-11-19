@@ -51,6 +51,7 @@ module Burl
       def forget_body_scrollbar! : Nil
         @body_bar.forget!
         forget_tree_scrollbar!
+        forget_context_scrollbar!
       end
 
       # The track, when the note does not fit and the view scrolls by
@@ -94,7 +95,10 @@ module Burl
       # gutter, beside the pane rather than inside it. Recorded as
       # `body.scrollbar`, the name `regions.cr` reserved for it.
       private def draw_body_scrollbar : Nil
-        track = body_scrollbar_bounds
+        @body_bar_reveal.advance(frame_seconds)
+        shown = @body_bar_reveal.update(@body_scroll.offset, bar_pointer_over?(@panes.body), @body_bar.dragging?,
+          always: !Palette.current.behaviour.autohide_notes)
+        track = shown ? body_scrollbar_bounds : nil
         @body_bar.drawn(track)
         return unless track
         x, y, w, h = track

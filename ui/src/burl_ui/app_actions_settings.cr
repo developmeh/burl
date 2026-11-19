@@ -271,10 +271,15 @@ module Burl
           # the arithmetic lives in `App.theme_swatch_other_row` beside
           # the geometry it is about, which is where the drawing and the
           # hit test already read it from.
-          "theme-slot-up"    => -> { select_theme_slot!(App.theme_swatch_other_row(@theme_slot)) },
-          "theme-slot-down"  => -> { select_theme_slot!(App.theme_swatch_other_row(@theme_slot)) },
-          "theme-slot-reset" => -> { reset_theme_slot! },
-          "theme-reset-all"  => -> { reset_theme! },
+          "theme-slot-up"                 => -> { select_theme_slot!(App.theme_swatch_other_row(@theme_slot)) },
+          "theme-slot-down"               => -> { select_theme_slot!(App.theme_swatch_other_row(@theme_slot)) },
+          "theme-slot-reset"              => -> { reset_theme_slot! },
+          "theme-reset-all"               => -> { reset_theme! },
+          "theme-page-colours"            => -> { set_theme_page!(0) },
+          "theme-page-behaviour"          => -> { set_theme_page!(1) },
+          "theme-autohide-tree-toggle"    => -> { toggle_theme_behaviour!("autohide_tree") },
+          "theme-autohide-context-toggle" => -> { toggle_theme_behaviour!("autohide_context") },
+          "theme-autohide-notes-toggle"   => -> { toggle_theme_behaviour!("autohide_notes") },
         })
       end
     end

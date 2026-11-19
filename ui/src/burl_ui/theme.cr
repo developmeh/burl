@@ -1,3 +1,5 @@
+require "./theme_behaviour"
+
 module Burl
   module UI
     # A colour scheme: base16's sixteen colours plus burl's own
@@ -486,6 +488,9 @@ module Burl
       # scheme takes its parent's (`.restore`).
       getter burl03 : RGB?
 
+      # How the interface behaves under this theme (`theme_behaviour.cr`).
+      getter behaviour : Behaviour
+
       # The colour `Palette.remark` draws with: `burl03`, or base09.
       def remark_ink : RGB
         @burl03 || @base09
@@ -502,7 +507,7 @@ module Burl
                      @base08, @base09, @base0A, @base0B,
                      @base0C, @base0D, @base0E, @base0F,
                      burl00 : RGB? = nil, @burl01 : RGB? = nil, @burl02 : RGB? = nil,
-                     @burl03 : RGB? = nil)
+                     @burl03 : RGB? = nil, @behaviour : Behaviour = Behaviour.default)
         @burl00 = burl00 || @base09
       end
 
@@ -695,7 +700,7 @@ module Burl
           base04: values[4], base05: values[5], base06: values[6], base07: values[7],
           base08: values[8], base09: values[9], base0A: values[10], base0B: values[11],
           base0C: values[12], base0D: values[13], base0E: values[14], base0F: values[15],
-          burl00: values[16], burl01: @burl01, burl02: @burl02, burl03: @burl03)
+          burl00: values[16], burl01: @burl01, burl02: @burl02, burl03: @burl03, behaviour: @behaviour)
       end
 
       # The scheme #166 edits: `parent`'s sixteen colours (or `values`,
@@ -738,7 +743,8 @@ module Burl
       # rule, stated once in the `burl00` getter, reached from both
       # sides.
       def self.derive(parent : Theme, values : Array(RGB)? = nil, burl01 : RGB? = parent.burl01,
-                      burl02 : RGB? = parent.burl02, burl03 : RGB? = parent.burl03) : Theme
+                      burl02 : RGB? = parent.burl02, burl03 : RGB? = parent.burl03,
+                      behaviour : Behaviour = parent.behaviour) : Theme
         v = values || parent.slots
         name = parent.id == CUSTOM_ID ? parent.name : "Custom (after #{parent.name})"
         Theme.new(
@@ -749,7 +755,7 @@ module Burl
           base04: v[4], base05: v[5], base06: v[6], base07: v[7],
           base08: v[8], base09: v[9], base0A: v[10], base0B: v[11],
           base0C: v[12], base0D: v[13], base0E: v[14], base0F: v[15],
-          burl00: v[16]?, burl01: burl01, burl02: burl02, burl03: burl03)
+          burl00: v[16]?, burl01: burl01, burl02: burl02, burl03: burl03, behaviour: behaviour)
       end
 
       # The custom scheme `settings.json` describes: its parent's id, its
@@ -765,12 +771,15 @@ module Burl
       # somewhere, but it is kept apart from the ink: an unresolvable
       # parent must not turn a fork of One Light's borders into BURL's.
       def self.restore(parent_id : String, hexes : Array(String)?, burl01_hex : String?,
-                       burl02_hex : String? = nil) : Theme
+                       burl02_hex : String? = nil,
+                       behaviour : Hash(String, Bool)? = nil) : Theme
         found = Theme.find?(parent_id)
         parent = found || Theme.default
+        # The stored behaviour fields laid over the parent's, field by field.
+        resolved = Behaviour.restore(behaviour, parent.behaviour)
         # No stored colours: the scheme IS its parent (or the default),
         # ink included.
-        return Theme.derive(parent) unless hexes
+        return Theme.derive(parent, behaviour: resolved) unless hexes
         burl01 = burl01_hex.try { |h| RGB.hex(h) } || found.try(&.burl01)
         # `burl02` in the same order, for the same reason: never BURL's by
         # fallback, so an unresolvable parent derives from its own base08.
@@ -778,7 +787,7 @@ module Burl
         # `burl03` is never stored (nothing edits it), so it is the
         # parent's when the parent resolves, and otherwise derives from
         # this scheme's own base09 -- never BURL's by fallback.
-        Theme.derive(parent, hexes.map { |h| RGB.hex(h) }, burl01, burl02, found.try(&.burl03))
+        Theme.derive(parent, hexes.map { |h| RGB.hex(h) }, burl01, burl02, found.try(&.burl03), resolved)
       end
 
       # How legible slot `index` is against this scheme's own page, or

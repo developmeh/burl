@@ -1,5 +1,6 @@
 require "raylib-cr/raygui"
 require "./app"
+require "./app_theme_behaviour"
 
 module Burl
   module UI
@@ -160,11 +161,12 @@ module Burl
       # panel's own bounds have to agree about where each thing is.
       THEME_ROW_NAME     =   6 # the scheme's name
       THEME_ROW_CREDIT   =  26 # who to credit, and under what licence
-      THEME_ROW_SWATCH   =  44 # ramp; accents (and burl00) one swatch below
-      THEME_ROW_CAPTION  =  90 # the selected slot, and what draws with it
-      THEME_ROW_CONTRAST = 110 # ...and whether it can be read
-      THEME_ROW_FIELD    = 132 # the hex field and the two reset buttons
-      THEME_ROW_PICKER   = 162 # raygui's saturation/value square
+      THEME_ROW_TABS     =  44 # Colours / Behaviour (Paul, REVIEW 1514: a second page)
+      THEME_ROW_SWATCH   =  58 # ramp; accents (and burl00) one swatch below
+      THEME_ROW_CAPTION  = 102 # the selected slot, and what draws with it
+      THEME_ROW_CONTRAST = 122 # ...and whether it can be read
+      THEME_ROW_FIELD    = 144 # the hex field and the two reset buttons
+      THEME_ROW_PICKER   = 174 # raygui's saturation/value square
 
       # The panel's one key hint, and #259 in a constant: #188 moved the
       # swatch grid from the bare arrows to Ctrl+arrows so the hex field
@@ -224,7 +226,7 @@ module Burl
       # inside 284. Read out of `GuiLoadStyleDefault` in raygui.h rather
       # than guessed, exactly as `SETTINGS_DROPDOWN_SPACING` was.
       THEME_PICKER_W = 240
-      THEME_PICKER_H =  76
+      THEME_PICKER_H =  64
       # raygui's `COLOR_SELECTOR_SIZE` is 8 and the selector is centred
       # on the picked point, so it hangs 4px outside the square on every
       # edge when the selection is at a corner. The square is inset by
@@ -271,7 +273,8 @@ module Burl
         id = @settings.theme
         return Theme.find?(id) || Theme.default unless id == Theme::CUSTOM_ID
         Theme.restore(@settings.custom_theme_parent, @settings.custom_theme_hexes,
-          @settings.custom_theme_burl01_hex, @settings.custom_theme_burl02_hex)
+          @settings.custom_theme_burl01_hex, @settings.custom_theme_burl02_hex,
+          @settings.custom_theme_behaviour)
       end
 
       # Open the editor on the live scheme.
@@ -286,6 +289,7 @@ module Burl
       # made by accident is a copy nobody knows is a copy.
       def open_theme_editor! : Nil
         @mode = Mode::ThemeEditor
+        set_theme_page!(0)
         # **The press that opened this panel must not also drive what is
         # now underneath it**, and this is not hypothetical -- it shipped
         # for about an hour and was found by driving the real binary
@@ -380,9 +384,22 @@ module Burl
         live = Palette.current
         return if live.slot(index) == colour
         parent = live.id == Theme::CUSTOM_ID ? @settings.custom_theme_parent : live.id
-        edited = Theme.derive(live, live.with_slot(index, colour).slots)
+        commit_custom_theme!(Theme.derive(live, live.with_slot(index, colour).slots), parent)
+      end
+
+      # One behaviour field of the live theme (`Theme::Behaviour`), forking
+      # it into the custom scheme as a colour edit does.
+      def set_theme_behaviour!(name : String, value : Bool) : Nil
+        live = Palette.current
+        return if live.behaviour.field(name) == value
+        parent = live.id == Theme::CUSTOM_ID ? @settings.custom_theme_parent : live.id
+        commit_custom_theme!(Theme.derive(live, live.slots, behaviour: live.behaviour.with_field(name, value)), parent)
+      end
+
+      private def commit_custom_theme!(edited : Theme, parent : String) : Nil
+        base = (Theme.find?(parent) || Theme.default).behaviour
         @settings.set_custom_theme!(edited.slots.map(&.to_hex), parent, edited.burl01.try(&.to_hex),
-          edited.burl02.try(&.to_hex))
+          edited.burl02.try(&.to_hex), edited.behaviour.stored_against(base))
         @settings.theme = Theme::CUSTOM_ID
         @settings.save
         # The one writer of the module state every glyph reads, and it
@@ -581,7 +598,9 @@ module Burl
         #
         # Ctrl-guarded like the other three: a chord is not text, and
         # without it a Ctrl+V would type a `v` into the field.
-        if key_input.mods.accel?
+        if theme_behaviour_page?
+          # No hex field or swatch grid on the Behaviour page: nothing to type into.
+        elsif key_input.mods.accel?
           # The field's own chords first, and only then the grid's: a
           # Ctrl+A belongs to the hex field, and `#update_text_field_accel`
           # answering true is what stops it also being read as an arrow
@@ -604,6 +623,11 @@ module Burl
 
         return unless Raylib::MouseButton::Left.pressed?
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
+        if page = theme_tab_at(mx, my)
+          set_theme_page!(page)
+          return
+        end
+        return if theme_behaviour_page? && in_theme_panel?(mx, my)
         if slot = theme_swatch_at(mx, my)
           # By name, not by calling `#select_theme_slot!` -- the same
           # "no back door" rule the settings panel's popup entries
@@ -645,7 +669,7 @@ module Burl
       # fixed height of text or a fixed grid, and raygui's colour picker
       # takes whatever rectangle it is handed, so it takes what the
       # budget leaves below its row at the panel's anchored y, up to its
-      # full `THEME_PICKER_H`: 76 at every window with no strip, 54 at
+      # full `THEME_PICKER_H`: 64 at every window with no strip (76 before the Behaviour toggle), 54 at
       # 500x300 under the guidance offer. Under `THEME_PICKER_MIN_H` it
       # is not drawn at all, and the slot is still editable by the hex
       # field and Ctrl+arrows -- that is the search drawer at 500x300.
@@ -821,6 +845,13 @@ module Burl
           measure_text(s, FOOTER_FONT_SIZE)
         end
         draw_text(credit, inner_x, py + THEME_ROW_CREDIT, FOOTER_FONT_SIZE, Chrome.hint)
+
+        draw_theme_tabs
+        if theme_behaviour_page?
+          draw_theme_behaviour_page(theme)
+          Raygui.unlock if swallow
+          return
+        end
 
         draw_theme_swatches(theme)
 
