@@ -620,6 +620,9 @@ module Burl
         # is exactly this case. The same hand-correction
         # `#set_selected_extension!` makes to `@body_extension`, and for
         # the same reason -- the pane reads the ivar, not the row.
+        # Plan 285 N1: where the caret was, for the view it comes back in
+        # (app_caret_relayout.cr).
+        note_caret_before_view_switch! if id == @body_note_id
         @body_view = view if id == @body_note_id
         # After `@body_view` moves, because it is what `#matrix_view?`
         # reads: entering the matrix from a body somebody had scrolled
@@ -635,6 +638,7 @@ module Burl
         # is gated on its own `#..._view?` and a shared test would be a
         # third place the list of views has to be kept.
         pin_body_scroll_for_calendar!
+        keep_caret_after_view_switch! if id == @body_note_id
         @tail_autosaver.edited
       end
 

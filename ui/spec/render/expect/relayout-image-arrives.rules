@@ -1,0 +1,9 @@
+# Plan 285 N1: the picture's file attached at frame 5, above the caret on
+# line 30. The picture takes its rows and the view scrolls by them, so the
+# caret's line keeps its height: body_scroll 0 before, 7 after. Before N1
+# the caret's line was pushed off the bottom of the pane (note 1523).
+mode Tree
+# The caret is before the list marker: Ctrl+G lands at column 0 of the
+# source line (predicted after the marker; corrected on the first render).
+read_caret before - Line 30.
+body_scroll 7

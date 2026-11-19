@@ -1,0 +1,6 @@
+# Plan 285 N1: the same drag with the editor open. The editor's caret
+# stays on line 20 at its height: body_scroll 24 before, 43 after (note
+# 1523's trace: y 318 kept; before N1, 318 to 736).
+mode EditBody
+body_caret before - Line 20. The quick
+body_scroll 43

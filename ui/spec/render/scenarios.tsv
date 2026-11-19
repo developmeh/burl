@@ -8250,3 +8250,24 @@ readkept-click-far	expand-all,down,click:430:659,read-edit,escape,click:430:120	
 readkept-round-trip	expand-all,down,click:430:659,read-edit,escape,down,up	4	1280x800
 readkept-written-above	expand-all,down,click:430:659,read-edit,escape,remote-insert:2:- Written above 1.,remote-insert:2:- Written above 2.,remote-insert:2:- Written above 3.	4	1280x800
 readkept-line-gone	expand-all,down,click:430:659,read-edit,escape,remote-remove:29:	4	1280x800
+
+
+
+
+# Plan 285 N1 (note 1523, part two): a re-layout without a reload keeps the
+# caret's line at its height. Each world wraps every line above the caret,
+# the caret is placed on line 20 by Ctrl+G with the view scrolled to line
+# 30 first (so it stands mid-pane, at y 318), and the change lands at frame
+# 5. Before N1, each of these left the caret's line lower on screen (the
+# divider: y 318 to 736) or off it (nine font steps, the image). In each
+# golden, look for the caret on "Line 20" at the same height as before the
+# change; `body_scroll` says the view scrolled to hold it there.
+relayout-divider-read	expand-all,down,find,type::30,find-open,find,type::20,find-open,frame:5,split-drag:600	9	1280x800
+relayout-divider-src	expand-all,down,find,type::30,find-open,find,type::20,find-open,edit-body,frame:5,split-drag:600	9	1280x800
+relayout-font-read	expand-all,down,find,type::30,find-open,find,type::20,find-open,frame:5,font-decrease,font-decrease,font-decrease,font-decrease,font-decrease,font-decrease,font-decrease,font-decrease,font-decrease	9	1280x800
+# The picture's file attached at frame 5, above the caret on line 30.
+relayout-image-arrives	expand-all,down,find,type::30,find-open,frame:5,attach:%IMAGE%	9	1280x800
+
+# Plan 285 N1, a view toggle: ten done tasks above the caret hidden at
+# frame 5. In the golden, "Line 20" is at the same height as before.
+relayout-hide-done-read	expand-all,down,find,type::40,find-open,find,type::30,find-open,frame:5,toggle-completed-tasks	9	1280x800

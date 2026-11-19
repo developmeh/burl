@@ -5740,6 +5740,13 @@ module Burl
         # window. That path now short-circuits the *measurement* rather
         # than an estimate, which is the same sentence with the middle
         # term removed.
+        recompute_body_wrap!
+      end
+
+      # The wrap `#recompute_layout!` ends with, on its own so a spec can
+      # lay the body out at a width with no window (plan 285 N1,
+      # relayout_app_spec.cr). The comment above the call is its reasoning.
+      private def recompute_body_wrap! : Nil
         @body_wrap = if columns = @settings.wrap_columns
                        RaylibWidgets::TextEditor::WrapWidth.columns(columns)
                      else

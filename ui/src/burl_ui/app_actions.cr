@@ -8,6 +8,8 @@ require "./app_inline_field"
 # at the 500-line bound (burl-shape).
 require "./app_caret_anchor"
 require "./app_caret_trace"
+# Plan 285 N1: the caret's screen row kept across a re-layout with no reload.
+require "./app_caret_relayout"
 
 module Burl
   module UI

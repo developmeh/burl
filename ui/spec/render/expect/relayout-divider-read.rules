@@ -1,0 +1,9 @@
+# Plan 285 N1: the tree divider dragged to 600 at frame 5 narrows the body
+# and re-wraps every line above the caret. The reading caret stays on line
+# 20 and the view scrolls to hold its height: body_scroll 24 before the
+# drag, 43 after (note 1523's trace: y 318 kept; before N1, 318 to 736).
+mode Tree
+# The caret is before the list marker: Ctrl+G lands at column 0 of the
+# source line (predicted after the marker; corrected on the first render).
+read_caret before - Line 20. The quick
+body_scroll 43
