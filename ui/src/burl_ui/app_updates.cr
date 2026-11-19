@@ -61,6 +61,10 @@ module Burl
         Row
         Further
         TurnOn
+        # Clear all on the "you looked" count line, and the strip's Undo
+        # (REVIEW 1522 S4, 369-R3b/R4b).
+        ClearAll
+        Undo
       end
 
       # A target's payload: the window a tab or a wider window picks, or the
@@ -105,6 +109,7 @@ module Burl
         @updates_scroll = 0
         @updates_back = nil
         @updates_open = true
+        forget_cleared!
         refresh_updates!
       end
 
@@ -311,7 +316,26 @@ module Burl
         end
         updates_further_targets(hits)
         updates_turn_on_target(hits)
+        updates_clear_targets(hits)
         hits
+      end
+
+      # Clear all, only on the "you looked" list with no chip on (item 4:
+      # the other windows list by time, not by what you have seen), at the
+      # count line's right end; and the strip's Undo once it has cleared.
+      def updates_clear_offered? : Bool
+        @updates_window.looked? && !@updates_filter && !@updates_remarks && !updates_strip? && !@updates_rows.empty?
+      end
+
+      private def updates_clear_targets(hits : Array(UpdatesHit)) : Nil
+        if updates_clear_offered?
+          w = measure_text(CLEAR_ALL, UPDATES_LINE_PX)
+          hits << UpdatesHit.new(UpdatesTarget::ClearAll, {updates_right - w, UPDATES_COUNT_Y + updates_dy - UPDATES_LINE_PX, w, UPDATES_LINE_PX + 4})
+        end
+        if cleared_at(ClearPlace::Updates)
+          w = measure_text(UNDO, UPDATES_META_PX, Fonts::Face::Bold)
+          hits << UpdatesHit.new(UpdatesTarget::Undo, {updates_right - 10 - w, 134 + updates_dy, w + 10, 30})
+        end
       end
 
       # U10's "Look further back:" links, when the list is empty.
@@ -362,10 +386,18 @@ module Burl
           px >= x && px < x + w && py >= y && py < y + h2
         end
         return unless hit
+        press_updates_target!(hit)
+      end
+
+      # What a press on `hit` does, apart from the hit test for the bell's
+      # reason (`#press_bell_target!`).
+      def press_updates_target!(hit : UpdatesHit) : Nil
         case hit.target
         in .tab?, .further? then hit.window.try { |w| pick_updates_window!(w) }
         in .filter?         then toggle_updates_filter!
         in .remarks_filter? then toggle_updates_remarks!
+        in .clear_all?      then clear_all!(ClearPlace::Updates, @updates_rows.size)
+        in .undo?           then undo_clear_all!
         in .row?            then open_updates_row!(hit.note_id, hit.line, hit.remark_line)
         in .turn_on?
           # As the popup's strip does (Paul, 2026-11-05: "Open Settings").

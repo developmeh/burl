@@ -1,6 +1,7 @@
 require "./annotations"
 require "./device_id"
 require "./seen_marks"
+require "./write_transaction"
 
 module Burl
   # Which remarks are new to the person at this machine (plan 369, REVIEW
@@ -55,6 +56,26 @@ module Burl
     def read_line!(line_stable_id : String) : SeenMarks::Outcome
       ids = live.select { |a| a.line_stable_id == line_stable_id }.map(&.stable_id)
       @marks.mark!(ids.map { |id| {id, SeenMarks::REMARK} })
+    end
+
+    # Every remark new to this person, by stable id: what Clear all reads
+    # (S4).
+    def unread_ids : Array(String)
+      unread.map(&.stable_id)
+    end
+
+    # Marks `ids` read, and forgets those marks again for an undo (S4).
+    def read!(ids : Array(String)) : SeenMarks::Outcome
+      @marks.mark!(ids.map { |id| {id, SeenMarks::REMARK} })
+    end
+
+    def unread!(ids : Array(String)) : Nil
+      return if ids.empty?
+      WriteTransaction.open(@db) do |conn|
+        ids.each do |id|
+          conn.exec("DELETE FROM note_seen WHERE note_stable_id = ? AND device = ?", id, SeenMarks.person(@device))
+        end
+      end
     end
 
     private def unread : Array(Annotations::Annotation)

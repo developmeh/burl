@@ -89,7 +89,7 @@ describe "the verb registry (plan 430, slice 0)" do
   it "holds note.retitle and note.archive, each named once, with a doc" do
     # Predicted: green; the two names and tools are unique.
     specs = Burl::Verbs::REGISTRY.map(&.verb_spec)
-    specs.map(&.name).should eq(["note.retitle", "note.archive", "task.move", "attachment.rename", "attachment.move", "note.from_template"])
+    specs.map(&.name).should eq(["note.retitle", "note.archive", "task.move", "attachment.rename", "attachment.move", "note.from_template", "seen.clear_all"])
     specs.map(&.tool).uniq.size.should eq(specs.size)
     specs.each do |spec|
       {spec.doc.summary, spec.doc.writes, spec.doc.preview, spec.title, spec.description}
@@ -134,15 +134,29 @@ describe "the verb registry (plan 430, slice 0)" do
     end
   end
 
-  it "offers every verb as one MCP tool, and every write as MUTATING" do
+  it "offers every MCP verb as one MCP tool, and every write as MUTATING" do
     # Predicted: green. A verb missing from REGISTRY offers no tool.
     names = Burl::MCP::Tools::DEFINITIONS.map(&.name)
-    Burl::Verbs::REGISTRY.map(&.verb_spec).each do |spec|
+    Burl::Verbs::REGISTRY.map(&.verb_spec).select(&.mcp).each do |spec|
       names.count(spec.tool).should eq(1)
       Burl::MCP::Tools::MUTATING.includes?(spec.tool).should eq(spec.writes)
       Burl::Verbs.by_tool(spec.tool).not_nil!.verb_spec.name.should eq(spec.name)
     end
     names.uniq.size.should eq(names.size)
+  end
+
+  # Paul, 2026-11-18 (REVIEW 1522 S4): "seen.clear_all is NOT an MCP tool".
+  # It is a verb the app, a `verb:` step and the search find, and no tool:
+  # not listed, not MUTATING, and not reachable by its tool's name.
+  it "keeps seen.clear_all out of the MCP tools while it stays a verb" do
+    spec = Burl::Verbs.find("seen.clear_all").not_nil!.verb_spec
+    spec.mcp.should be_false
+    Burl::MCP::Tools::DEFINITIONS.map(&.name).includes?(spec.tool).should be_false
+    Burl::MCP::Tools::MUTATING.includes?(spec.tool).should be_false
+    Burl::Verbs.by_tool(spec.tool).should be_nil
+    Burl::Verbs.matching("clear all").map(&.verb.verb_spec.name).should contain("seen.clear_all")
+    # The control: every other verb is a tool.
+    (Burl::Verbs::REGISTRY.map(&.verb_spec).reject(&.mcp).map(&.name)).should eq(["seen.clear_all"])
   end
 
   it "builds each verb's tool byte for byte as master declared it by hand" do
@@ -353,11 +367,11 @@ describe "searching the verbs (plan 430, slice 0)" do
     # archive sorts first by name. "ret" is inside retitle's name (rank 1);
     # its letters are in order in archive's pattern, "archive {id: note}".
     matches = Burl::Verbs.matching("re")
-    matches.map { |m| {m.verb.verb_spec.name, m.rank} }.should eq([{"attachment.rename", 0}, {"note.retitle", 0}, {"note.from_template", 1}, {"note.archive", 2}, {"task.move", 2}, {"attachment.move", 3}])
-    Burl::Verbs.matching("ret").map { |m| {m.verb.verb_spec.name, m.rank} }.should eq([{"note.retitle", 1}, {"attachment.rename", 2}, {"note.archive", 2}, {"note.from_template", 2}, {"task.move", 2}])
+    matches.map { |m| {m.verb.verb_spec.name, m.rank} }.should eq([{"attachment.rename", 0}, {"note.retitle", 0}, {"note.from_template", 1}, {"note.archive", 2}, {"seen.clear_all", 2}, {"task.move", 2}, {"attachment.move", 3}])
+    Burl::Verbs.matching("ret").map { |m| {m.verb.verb_spec.name, m.rank} }.should eq([{"note.retitle", 1}, {"attachment.rename", 2}, {"note.archive", 2}, {"note.from_template", 2}, {"seen.clear_all", 2}, {"task.move", 2}])
     Burl::Verbs.matching("rtit").map(&.verb.verb_spec.name).should eq(["attachment.rename", "note.retitle"])
     Burl::Verbs.matching("flag").map { |m| {m.verb.verb_spec.name, m.rank} }.should eq([{"note.archive", 3}])
-    Burl::Verbs.matching("").map(&.verb.verb_spec.name).should eq(["attachment.move", "attachment.rename", "note.archive", "note.from_template", "note.retitle", "task.move"])
+    Burl::Verbs.matching("").map(&.verb.verb_spec.name).should eq(["attachment.move", "attachment.rename", "note.archive", "note.from_template", "note.retitle", "seen.clear_all", "task.move"])
   end
 
   it "puts this notebook's verbs before built-ins, whatever their rank" do
@@ -403,7 +417,8 @@ describe "the verb vocabulary (plan 430, slice 0)" do
     golden = File.read_lines(File.join(__DIR__, "fixtures", "verbs_vocabulary.tsv")).reject(&.starts_with?('#'))
     Burl::Verbs.matching("").map do |match|
       spec = match.verb.verb_spec
-      [spec.name, spec.pattern, spec.tool, spec.writes ? "writes" : "reads",
+      # A verb that is no MCP tool says so where its tool would be (S4).
+      [spec.name, spec.pattern, spec.mcp ? spec.tool : "(no tool)", spec.writes ? "writes" : "reads",
        spec.params.map { |p| "#{p.name}:#{p.kind.to_s.downcase}" }.join(' ')].join('\t')
     end.should eq(golden)
   end

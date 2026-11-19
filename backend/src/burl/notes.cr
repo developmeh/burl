@@ -2883,6 +2883,13 @@ module Burl
       @blocks.note_id_of?(line_id)
     end
 
+    # The handle these notes are read through, for a verb that works on
+    # rows `Notes` does not own: `seen.clear_all`'s `note_seen` (REVIEW
+    # 1522 S4).
+    def session : Merkle::Session
+      @db
+    end
+
     # The note carrying `stable_id`, or nil. Indexed for free by the
     # column's own UNIQUE constraint.
     def resolve_stable_id(stable_id : String) : Int64?

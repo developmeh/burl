@@ -4,6 +4,8 @@ require "./bell_face"
 require "./app_updates_draw"
 # The popup's Changes and Questions tabs (BELLTABS, REVIEW 1165).
 require "./app_bell_tabs"
+# Clear all and its Undo strip (REVIEW 1522 S4).
+require "./app_clear_all"
 
 module Burl
   module UI
@@ -53,6 +55,9 @@ module Burl
         # A Remarks row (REVIEW 1522); its payload is the row's index, since
         # one note can hold two remarked lines.
         RemarkRow
+        # Clear all on the count line, and the strip's Undo (S4, 369-R3/R4).
+        ClearAll
+        Undo
       end
 
       # Where the bell's parts go, right to left from `right` (U3): the
@@ -342,8 +347,37 @@ module Burl
         if bell_untracked_changes?(bell)
           targets << {BellTarget::TurnOn, {x + 10, y + 54, measure_text(BELL_TURN_ON, BELL_FONT), 16}, nil}
         end
-        targets << {BellTarget::OpenUpdates, {x + 10, y + h - 26, measure_text(BELL_OPEN, 13), 18}, nil}
+        if bell_clear_place(bell)
+          cw = measure_text(CLEAR_ALL, BELL_FONT)
+          targets << {BellTarget::ClearAll, {x + w - 10 - cw, y + 28, cw, 16}, nil}
+        end
+        if bell_cleared
+          uw = measure_text(UNDO, BELL_FONT, Fonts::Face::Bold)
+          targets << {BellTarget::Undo, {x + w - 10 - uw, y + h - 30, uw, 18}, nil}
+        else
+          targets << {BellTarget::OpenUpdates, {x + 10, y + h - 26, measure_text(BELL_OPEN, 13), 18}, nil}
+        end
         targets
+      end
+
+      # Where Clear all would clear from the tab showing: Changes or
+      # Remarks, while it lists something (369-R3); nil elsewhere.
+      private def bell_clear_place(bell : Burl::Bell::Summary) : ClearPlace?
+        return nil if bell_row_ids(bell).empty?
+        case @bell_tab
+        in .changes?   then ClearPlace::BellChanges
+        in .remarks?   then ClearPlace::BellRemarks
+        in .questions? then nil
+        end
+      end
+
+      # The strip for the tab showing, if one was cleared there.
+      private def bell_cleared : Cleared?
+        case @bell_tab
+        in .changes?   then cleared_at(ClearPlace::BellChanges)
+        in .remarks?   then cleared_at(ClearPlace::BellRemarks)
+        in .questions? then nil
+        end
       end
 
       # Text at an SVG baseline: the frames place text by baseline, raylib
@@ -368,7 +402,11 @@ module Burl
           draw_bell_empty(bell, x, y)
         else
           line = BellFace.tab_line(@bell_tab, bell.changed, bell.open, bell.holding, bell.remarked)
-          bell_text(line, x + 10, y + 40, 13, Palette.text)
+          room = w - 20 - (bell_clear_place(bell) ? measure_text(CLEAR_ALL, BELL_FONT) + 12 : 0)
+          bell_text(Footer.truncate(line, room) { |s| measure_text(s, 13) }, x + 10, y + 40, 13, Palette.text)
+          if bell_clear_place(bell)
+            bell_text(CLEAR_ALL, x + w - 10 - measure_text(CLEAR_ALL, BELL_FONT), y + 40, BELL_FONT, Palette.link)
+          end
           Raylib.draw_rectangle(x + 10, y + 50, w - 20, 1, rule)
           case @bell_tab
           in .questions? then draw_bell_asking(bell, x, y, w)
@@ -376,11 +414,21 @@ module Burl
           in .changes?   then draw_bell_updates(bell, x, y, w)
           end
         end
-        Raylib.draw_rectangle(x + 10, y + h - 34, w - 20, 1, rule)
-        bell_text(BELL_OPEN, x + 10, y + h - 12, 13, Palette.link)
+        if cleared = bell_cleared
+          # 369-R4: the strip takes the foot row while it offers Undo.
+          Raylib.draw_rectangle(x + 1, y + h - 32, w - 2, 28, cleared_band)
+          bell_text(cleared.label, x + 10, y + h - 14, BELL_FONT, Palette.text)
+          uw = measure_text(UNDO, BELL_FONT, Fonts::Face::Bold)
+          bell_text(UNDO, x + w - 10 - uw, y + h - 14, BELL_FONT, Palette.link, Fonts::Face::Bold)
+        else
+          Raylib.draw_rectangle(x + 10, y + h - 34, w - 20, 1, rule)
+          bell_text(BELL_OPEN, x + 10, y + h - 12, 13, Palette.link)
+        end
         bell_targets.each do |(kind, rect, _)|
           name = case kind
                  in .row?, .remark_row? then "panel.bell.row"
+                 in .clear_all?         then "panel.bell.clear_all"
+                 in .undo?              then "panel.bell.undo"
                  in .open_updates?      then "panel.bell.open_updates"
                  in .turn_on?           then "panel.bell.turn_on"
                  in .tab?               then "panel.bell.tab"
@@ -500,10 +548,24 @@ module Burl
         end
         return unless hit
         kind, _, note_id = hit
+        press_bell_target!(kind, note_id)
+      end
+
+      # What a press on a target of `kind` does, `payload` being the
+      # target's (a row's note, a tab's value). Apart from `#bell_click`'s
+      # hit test, so a headless spec, where no font measures a target's
+      # width, can press one by its kind.
+      def press_bell_target!(kind : BellTarget, payload : Int64?) : Nil
+        note_id = payload
         case kind
         in .row?        then open_bell_row!(note_id)
         in .remark_row? then note_id.try { |i| open_bell_remark!(i.to_i) }
-        in .tab?        then note_id.try { |v| pick_bell_tab!(BellFace::Tab.new(v.to_i)) }
+        in .clear_all?
+          bell = @bell || return
+          place = bell_clear_place(bell) || return
+          clear_all!(place, place.bell_remarks? ? bell.remarks : bell.changed)
+        in .undo? then undo_clear_all!
+        in .tab?  then note_id.try { |v| pick_bell_tab!(BellFace::Tab.new(v.to_i)) }
           # The view's filter follows the tab (REVIEW 1165 item 4), with
           # tracking on only: off, the view opens on the strip, filter off
           # (Paul, 2026-11-06: "The strip, filter off").

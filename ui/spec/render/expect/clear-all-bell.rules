@@ -1,0 +1,5 @@
+# REVIEW 1522 S4, 369-R3: Clear all on the Changes tab's count line.
+mode Bell
+bell_tab changes
+region_count panel.bell.clear_all 1
+region_count panel.bell.undo 0

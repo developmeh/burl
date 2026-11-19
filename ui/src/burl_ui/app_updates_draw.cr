@@ -7,9 +7,9 @@ module Burl
     class App
       # Text at an SVG baseline, as the frames place it (`#bell_text`).
       private def updates_text(text : String, x : Int32, baseline : Int32, size : Int32,
-                               color : Raylib::Color) : Int32
-        draw_text(text, x, baseline - size * 4 // 5, size, color)
-        measure_text(text, size)
+                               color : Raylib::Color, face : Fonts::Face = Fonts::Face::Regular) : Int32
+        draw_text(text, x, baseline - size * 4 // 5, size, color, face)
+        measure_text(text, size, face)
       end
 
       # The line under the control row, cut with ".." at the pane's inset as
@@ -17,7 +17,11 @@ module Burl
       # with a wrapped filter. Its region is what it drew.
       private def draw_updates_count(text : String, x : Int32) : Nil
         baseline = UPDATES_COUNT_Y + updates_dy
-        cut = Footer.truncate(text, updates_right - x) { |s| measure_text(s, UPDATES_LINE_PX) }
+        clear_w = updates_clear_offered? ? measure_text(CLEAR_ALL, UPDATES_LINE_PX) + 16 : 0
+        cut = Footer.truncate(text, updates_right - x - clear_w) { |s| measure_text(s, UPDATES_LINE_PX) }
+        if updates_clear_offered?
+          updates_text(CLEAR_ALL, updates_right - measure_text(CLEAR_ALL, UPDATES_LINE_PX), baseline, UPDATES_LINE_PX, Palette.link)
+        end
         w = updates_text(cut, x, baseline, UPDATES_LINE_PX, Chrome.hint)
         record_region("body.updates.count", x, baseline - UPDATES_LINE_PX, w, UPDATES_LINE_PX + 4)
       end
@@ -45,6 +49,8 @@ module Burl
                  in .row?            then "body.updates.row"
                  in .further?        then "body.updates.further"
                  in .turn_on?        then "body.updates.turn_on"
+                 in .clear_all?      then "body.updates.clear_all"
+                 in .undo?           then "body.updates.undo"
                  end
           record_region(name, *hit.rect)
         end
@@ -126,7 +132,16 @@ module Burl
 
       # U10, and the empty windows ruled on 2026-11-06 (P7): the sentence,
       # then the wider windows when there are any.
+      #
+      # Under them, 369-R4b's strip while a clear can be taken back.
       private def draw_updates_empty(x : Int32) : Nil
+        if cleared = cleared_at(ClearPlace::Updates)
+          Raylib.draw_rectangle(x, 134 + updates_dy, updates_right - x, 30, cleared_band)
+          updates_text(cleared.label, x + 10, 154 + updates_dy, UPDATES_META_PX, Palette.text)
+          # Bold, as 369-R4b draws it and the bell's strip does.
+          uw = measure_text(UNDO, UPDATES_META_PX, Fonts::Face::Bold)
+          updates_text(UNDO, updates_right - 10 - uw, 154 + updates_dy, UPDATES_META_PX, Palette.link, Fonts::Face::Bold)
+        end
         draw_updates_count(UpdatesFace.empty(@updates_window), x)
         return if UpdatesFace.wider(@updates_window).empty?
         updates_text(UpdatesFace::FURTHER, x, 118 + updates_dy, UPDATES_LINE_PX, Palette.text)

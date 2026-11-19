@@ -8348,3 +8348,16 @@ updates-remarks-chip	expand-all,enable-changes,annotate-as:0:burl-mcp on lenovo:
 # A row of the chip's list lands on the remarked line with its card open,
 # and the remarks there stop being new, as a bell Remarks row does.
 updates-remarks-row-click	expand-all,enable-changes,annotate-as:0:burl-mcp on lenovo:then note it in HANDOFF under the open questions,annotate-as:0:burl-mcp on lenovo:yes re-measured,down,remote-insert:-1:An agent added this line.,open-bell,click:600:758,click:880:42,click:500:130	4	1280x800
+
+# Plan 369, REVIEW 1522 S4 (frames 369-R3 to R4b): Clear all. bell-popup's
+# two changed notes; Clear all sits at the count line's right end.
+clear-all-bell	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790	4	1280x800
+# Pressed: the tab empties at once, no question, and the strip takes the
+# foot row with Undo (R4).
+clear-all-bell-cleared	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:960:624	4	1280x800
+# Undo: the two notes read as changed again, and the strip is gone.
+clear-all-bell-undo	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:960:624,click:1033:755	4	1280x800
+# The Updates view's 'you looked' line with Clear all at its end (R3b),
+# and after it, the empty state with the strip under it (R4b).
+clear-all-updates	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758	4	1280x800
+clear-all-updates-cleared	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758,click:990:82	4	1280x800

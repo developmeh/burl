@@ -693,6 +693,9 @@ class Manifest
   getter bell : {changed: Int32?, open: Int32, popup: Bool, tab: String, rows: Array(String), remarks: Int32}? = nil
   # Plan 369 slice 3: the Updates view as the app held it -- nil when the
   # manifest has no `updates`, which an `updates*` rule refuses.
+  # REVIEW 1522 S4: the Clear all strip offered, as "<place>: <words>", or
+  # nil for none.
+  getter cleared : String? = nil
   getter updates : {open: Bool, window: String, filter: Bool, strip: Bool, back: Bool, wrapped: Bool, rows: Array(String), remarks_filter: Bool}? = nil
   # S2c: each open card as drawn, `{row, remarks, rows}`.
   getter remark_cards : Array({Int32, Int32, Int32})
@@ -1133,6 +1136,7 @@ class Manifest
        # REVIEW 1522: absent only from a manifest before the Remarks tab.
        remarks: b["remarks"]?.try(&.as_i) || 0}
     end
+    @cleared = j["cleared"]?.try(&.as_s?)
     @updates = j["updates"]?.try do |u|
       {open: u["open"].as_bool, window: u["window"].as_s, filter: u["filter"].as_bool,
        strip: u["strip"].as_bool, back: u["back"].as_bool, wrapped: u["wrapped"].as_bool,
@@ -2642,6 +2646,14 @@ class Rules
         bell_got = @manifest.bell.try { |b| {b[:changed], b[:open]} }
         check "bell: expected #{bell_want.inspect}, got #{bell_got.inspect}" do
           bell_got == bell_want
+        end
+      when "cleared"
+        # REVIEW 1522 S4: `cleared <place>: <words>`, the strip offered, or
+        # `cleared -` for none.
+        cleared_want = line.split(' ', 2)[1]? || ""
+        cleared_want_v = cleared_want == "-" ? nil : cleared_want
+        check "cleared: expected #{cleared_want_v.inspect}, got #{@manifest.cleared.inspect}" do
+          @manifest.cleared == cleared_want_v
         end
       when "bell_remarks"
         # REVIEW 1522 S2: the footer's middle number, remarks new to you.

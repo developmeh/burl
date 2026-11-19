@@ -385,7 +385,7 @@ module Burl
       # `burl_note_archive` are verbs now, so they are here by their
       # `Verbs::Spec#writes` and not by name.
       MUTATING = HAND_MUTATING.to_a +
-                 Burl::Verbs::REGISTRY.select(&.verb_spec.writes).map(&.verb_spec.tool)
+                 Burl::Verbs::REGISTRY.select { |v| v.verb_spec.mcp && v.verb_spec.writes }.map(&.verb_spec.tool)
 
       # A refused write, said in a way the model can act on (ticket
       # #315).
@@ -2557,7 +2557,7 @@ module Burl
       # its spec: the same name, title, description and schema the tool
       # had when it was written by hand, which `verbs_spec` asserts byte
       # for byte. A kind gives the JSON type (`Verbs::Kind#json_type`).
-      VERB_DEFINITIONS = Burl::Verbs::REGISTRY.map do |verb|
+      VERB_DEFINITIONS = Burl::Verbs::REGISTRY.select(&.verb_spec.mcp).map do |verb|
         spec = verb.verb_spec
         schema = JSON.build do |json|
           json.object do
