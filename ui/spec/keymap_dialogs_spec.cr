@@ -85,7 +85,7 @@ class Burl::UI::App
     in .decorate?, .decorate_panels?
       @actions["decorate"].call
       @decorate_panels_open = true if mode.decorate_panels?
-    in .tree?, .read?, .edit?
+    in .tree?, .read?, .edit?, .field?, .inline?
       raise "not a dialog: #{mode}"
     end
     @context_submenu.open_at(0, 0, [RaylibWidgets::PopupMenu::Entry.new("x", "escape")]) if setup == :submenu
@@ -138,7 +138,7 @@ class Burl::UI::App
     in .decorate_bind?               then update_decorate_bind
     in .serve?                       then update_serve
     in .tracing?                     then update_tracing
-    in .tree?, .read?, .edit?
+    in .tree?, .read?, .edit?, .field?, .inline?
       raise "not a dialog: #{mode}"
     end
     @key_input = nil
@@ -351,10 +351,15 @@ describe "plan 1501 slice 2b, the dialogs' keys" do
     {logged, trace}.should eq({["browse-open"], ["browse-open"]})
   end
 
-  it "in FileBrowser, Left does nothing unless the links chips have the focus" do
+  # Without the chips' focus, Left belongs to the filename field, so it
+  # moves the field's caret. Since slice 2c2 the field router reads the
+  # keymap too, so the spec sees where the key goes as well as where it
+  # does not.
+  it "in FileBrowser, Left reaches the links chips only when they have the focus" do
     logged, trace, state = kd_press(KdMode::FileBrowser, "Left", :destination)
     state.should contain "links=false"
-    {logged, trace}.should eq({[] of String, [] of String})
+    trace.should_not contain "browse-links-relative"
+    {logged, trace}.should eq({["field-left"], ["field-left"]})
   end
 
   it "in Conflicts, E does nothing without a block conflict" do
@@ -406,7 +411,9 @@ describe "plan 1501 slice 2b, the dialogs' keys" do
   end
 
   it "the keymap's dialog rows are exactly the inventory's" do
-    table = Burl::UI::Keys::Keymap.default.rows.reject { |row| row.mode.tree? || row.mode.read? || row.mode.edit? }.map do |row|
+    # The fields' rows (Field, Inline, and Search's chip) are held by
+    # keymap_fields_spec.cr.
+    table = Burl::UI::Keys::Keymap.default.rows.reject { |row| row.mode.tree? || row.mode.read? || row.mode.edit? || row.mode.field? || row.mode.inline? || row.chain.search_chip? }.map do |row|
       {row.mode, row.chord.to_s, row.action}
     end
     expected = KD_INVENTORY.map do |(mode, chord, action, _setup)|

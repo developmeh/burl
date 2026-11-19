@@ -395,7 +395,7 @@ module Burl
           true
         end
 
-        if @accel_down.call
+        if key_input.mods.accel?
           # Ctrl+A/C/X/V (#188, and #16 for the V). The paragraph that
           # used to sit here explained why there was no Ctrl+C
           # companion: "this field has no selection model at all -- no

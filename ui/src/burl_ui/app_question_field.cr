@@ -425,52 +425,25 @@ module Burl
         end
         return false unless resync_question_field!
         before = {editor.text, editor.cursor.col}
-        handled = question_field_keys(editor)
+        handled = question_field_keys
         moved = before != {editor.text, editor.cursor.col} || @question_field_reveal
         @question_field_reveal = false
         reveal_question_field! if @question_field && moved
         handled
       end
 
-      private def question_field_keys(editor : RaylibWidgets::TextEditor) : Bool
-        extending = @shift_down.call
-        if @accel_down.call
-          if Raylib::KeyboardKey::V.pressed?
-            text = clipboard_single_line
-            editor.insert_text(text) unless text.empty?
-            return true
-          end
-          if key_repeated?(Raylib::KeyboardKey::Left)
-            editor.move_word_left(extending)
-            return true
-          end
-          if key_repeated?(Raylib::KeyboardKey::Right)
-            editor.move_word_right(extending)
-            return true
-          end
-          # Undo and redo are consumed, and do nothing: the field has no
-          # history of its own, and letting them through reached the app's
-          # undo behind it (burl-ff, 2026-10-05: a cosmetic "unsaved", no
-          # data changed).
-          return true if Raylib::KeyboardKey::Z.pressed? || Raylib::KeyboardKey::Y.pressed?
-          return false
+      # The field's keys are the `inline-*` family (`app_inline_field.cr`).
+      private def question_field_keys : Bool
+        if key_input.mods.accel?
+          # Ctrl+V pastes the clipboard's first line, and Ctrl+Left/Right
+          # move by word. Undo and redo are consumed, and do nothing: the
+          # field has no history of its own, and letting them through
+          # reached the app's undo behind it (burl-ff, 2026-10-05: a
+          # cosmetic "unsaved", no data changed).
+          return dispatch_inline(Keys::Chain::InlineAccel, :question)
         end
-        if Raylib::KeyboardKey::Escape.pressed?
-          cancel_question_field!
-          return true
-        end
-        if Raylib::KeyboardKey::Enter.pressed?
-          commit_question_field!
-          return true
-        end
-        editor.move_left(extending) if key_repeated?(Raylib::KeyboardKey::Left)
-        editor.move_right(extending) if key_repeated?(Raylib::KeyboardKey::Right)
-        move_question_caret_rows(editor, -1, extending) if key_repeated?(Raylib::KeyboardKey::Up)
-        move_question_caret_rows(editor, 1, extending) if key_repeated?(Raylib::KeyboardKey::Down)
-        editor.move_home(TABLE_CELL_WRAP, extending) if Raylib::KeyboardKey::Home.pressed?
-        editor.move_end(TABLE_CELL_WRAP, extending) if Raylib::KeyboardKey::End.pressed?
-        editor.delete_backward if key_repeated?(Raylib::KeyboardKey::Backspace)
-        editor.delete_forward if key_repeated?(Raylib::KeyboardKey::Delete)
+        return true if dispatch_inline(Keys::Chain::InlineCommit, :question)
+        dispatch_inline(Keys::Chain::InlineMotion, :question)
         while (ch = Raylib.get_char_pressed) != 0
           question_field_type_char(ch.chr)
         end

@@ -2,6 +2,7 @@ require "./app"
 require "./app_action_rescue"
 require "./app_next_action"
 require "./app_key_input"
+require "./app_inline_field"
 # CARETBOUNCE (plan 285): the caret's screen row kept across a reload, and
 # the BURL_UI_CARET_TRACE test hook. Here because ui.cr and app_draw.cr are
 # at the 500-line bound (burl-shape).
@@ -118,6 +119,7 @@ module Burl
         actions = new_action_table
         actions.merge!(editing_actions)
         actions.merge!(editor_key_actions)
+        actions.merge!(inline_key_actions)
         actions.merge!(mode_actions)
         actions.merge!(panel_actions)
         actions.merge!(settings_actions)

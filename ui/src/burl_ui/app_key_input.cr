@@ -43,8 +43,9 @@ module Burl
       end
 
       # `Keymap#dispatch` for this frame's keys.
-      private def dispatch_keys(chain : Keys::Chain, & : Keys::Binding -> Bool) : Bool
-        @keymap.dispatch(chain, key_input) { |row| yield row }
+      private def dispatch_keys(chain : Keys::Chain, accept : Proc(Keys::Binding, Bool)? = nil,
+                                & : Keys::Binding -> Bool) : Bool
+        @keymap.dispatch(chain, key_input, accept) { |row| yield row }
       end
 
       # Runs a row's action, and records the row as one that ran. The action

@@ -6697,7 +6697,7 @@ module Burl
         # Same `GetCharPressed` drain, and the same Ctrl guard for the
         # same reason, as `#update_find` and `#update_edit_body`: a chord
         # is not text.
-        if @accel_down.call
+        if key_input.mods.accel?
           # Ctrl+A/C/X/V, all four of them, in the one place all three
           # hand-built fields share (#188). Ctrl+C and Ctrl+X used to be
           # deliberately *unbound* here, and the reason they were is

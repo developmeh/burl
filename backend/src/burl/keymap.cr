@@ -119,6 +119,8 @@ module Burl
       DecorateBind
       Serve
       Tracing
+      Field
+      Inline
     end
 
     # Each chain is one polling site, in the order the frame polls it.
@@ -188,6 +190,13 @@ module Burl
       ServeKeys
       TracingCommit
       TracingKeys
+      TextFieldKeys
+      TextFieldWord
+      TextFieldClip
+      InlineAccel
+      InlineCommit
+      InlineMotion
+      SearchChip
 
       def mode : Mode
         case self
@@ -227,6 +236,9 @@ module Burl
         in DecorateBindCommit, DecorateBindKeys                                  then Mode::DecorateBind
         in ServeCommit, ServeKeys                                                then Mode::Serve
         in TracingCommit, TracingKeys                                            then Mode::Tracing
+        in TextFieldKeys, TextFieldWord, TextFieldClip                           then Mode::Field
+        in InlineAccel, InlineCommit, InlineMotion                               then Mode::Inline
+        in SearchChip                                                            then Mode::Search
         end
       end
     end
@@ -302,11 +314,19 @@ module Burl
       # later row in the arm shares the key: today that is TreeEscape's
       # one row and the editor's body-only note-find and brackets
       # (`keymap_dispatch_spec.cr` pins this, burl-support's break pass).
-      def dispatch(chain : Chain, input : KeyInput, & : Binding -> Bool) : Bool
+      #
+      # `accept`, when given, drops a row before its key is tested, for a
+      # chain several surfaces share where a row applies to only some of
+      # them (the inline fields' Home, End, Up and Down). Declining such a
+      # row in the block instead would ask `KeyRepeat` about a key this
+      # surface never polled, for the reason above.
+      def dispatch(chain : Chain, input : KeyInput, accept : Proc(Binding, Bool)? = nil,
+                   & : Binding -> Bool) : Bool
         held = input.mods
         took = false
         (@by_chain[chain]? || return false).each do |arm|
           arm.each do |row|
+            next if accept && !accept.call(row)
             next unless row.chord.matches?(held)
             next unless row.trigger.repeat? ? input.repeated?(row.chord.key) : input.pressed?(row.chord.key)
             if yield row
@@ -345,6 +365,7 @@ module Burl
         editor_chords(rows)
         editor_commits(rows)
         dialogs(rows)
+        fields(rows)
         rows
       end
 
@@ -562,3 +583,4 @@ end
 
 require "./keymap_dialogs"
 require "./keymap_text"
+require "./keymap_fields"

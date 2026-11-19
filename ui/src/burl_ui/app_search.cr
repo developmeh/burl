@@ -1059,6 +1059,20 @@ module Burl
         true
       end
 
+      # Whether Backspace would take a chip or a tag rather than a
+      # character: the two predicates above, without what they do.
+      private def search_can_drop_last? : Bool
+        (@search_focus == SEARCH_FOCUS_IN && @search_scope_field.empty? && !@search_query.scope.empty?) ||
+          (@search_focus == SEARCH_FOCUS_FILTER && @search_filter_field.empty? && !@search_query.terms.empty?)
+      end
+
+      # `"search-drop-last"`: Backspace in an empty `in:` field takes the
+      # last chip, and in an empty filter field the last tag.
+      private def search_drop_last! : Nil
+        search_backspace_chip? || search_backspace_tag?
+        nil
+      end
+
       # --- input -----------------------------------------------------------
 
       private def update_search : Nil
@@ -1078,14 +1092,18 @@ module Burl
           return if dispatch_keys(Keys::Chain::SearchCommit) { |row| fire!(row); true }
         end
         dispatch_keys(Keys::Chain::SearchKeys) { |row| fire!(row); true }
-        if @accel_down.call
+        if key_input.mods.accel?
           update_text_field_accel
         else
-          if key_repeated?(Raylib::KeyboardKey::Backspace) && (search_backspace_chip? || search_backspace_tag?)
-            # Taken: the chip went, the field stays empty.
-          else
-            update_text_field_keys
+          # Backspace in an empty scope or filter field takes the last chip
+          # or tag, and the field keeps nothing to delete. With none to
+          # take, the row declines and the field's own keys run.
+          dropped = dispatch_keys(Keys::Chain::SearchChip) do |row|
+            next false unless search_can_drop_last?
+            fire!(row)
+            true
           end
+          update_text_field_keys unless dropped
           while (ch = Raylib.get_char_pressed) != 0
             search_type_char(ch.chr)
           end

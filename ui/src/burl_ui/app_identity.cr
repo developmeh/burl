@@ -322,7 +322,7 @@ module Burl
 
       private def update_identity : Nil
         return if dispatch_keys(Keys::Chain::IdentityCommit) { |row| fire!(row); true }
-        if @accel_down.call
+        if key_input.mods.accel?
           update_text_field_accel
         else
           dispatch_keys(Keys::Chain::IdentityKeys) { |row| fire!(row); true }

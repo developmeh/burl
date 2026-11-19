@@ -2343,7 +2343,7 @@ module Burl
       # other field's, which is what makes `type:rec:1m` a scenario
       # step here.
       private def update_todo_pairs_keys : Nil
-        if @accel_down.call
+        if key_input.mods.accel?
           update_text_field_accel
           return
         end

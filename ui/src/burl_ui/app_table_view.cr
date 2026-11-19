@@ -296,24 +296,12 @@ module Burl
           leave_table_filter!
           return false
         end
-        if @accel_down.call
-          return false unless Raylib::KeyboardKey::V.pressed?
-          text = clipboard_single_line
-          editor.insert_text(text) unless text.empty?
-          sync_table_filter!
-          return true
-        end
-        if Raylib::KeyboardKey::Escape.pressed? || Raylib::KeyboardKey::Enter.pressed?
-          leave_table_filter!
-          return true
-        end
-        extending = @shift_down.call
-        editor.move_left(extending) if key_repeated?(Raylib::KeyboardKey::Left)
-        editor.move_right(extending) if key_repeated?(Raylib::KeyboardKey::Right)
-        editor.move_home(TABLE_CELL_WRAP, extending) if Raylib::KeyboardKey::Home.pressed?
-        editor.move_end(TABLE_CELL_WRAP, extending) if Raylib::KeyboardKey::End.pressed?
-        editor.delete_backward if key_repeated?(Raylib::KeyboardKey::Backspace)
-        editor.delete_forward if key_repeated?(Raylib::KeyboardKey::Delete)
+        # The keys are the `inline-*` family (`app_inline_field.cr`): with
+        # Accel held only Ctrl+V, then Escape or Enter close the field,
+        # then the motions and deletions.
+        return dispatch_inline(Keys::Chain::InlineAccel, :filter) if key_input.mods.accel?
+        return true if dispatch_inline(Keys::Chain::InlineCommit, :filter)
+        dispatch_inline(Keys::Chain::InlineMotion, :filter)
         while (ch = Raylib.get_char_pressed) != 0
           table_filter_type_char(ch.chr)
         end
