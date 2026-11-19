@@ -329,23 +329,42 @@ describe "choosing which name a shared file keeps (ADR-0056 NH-2)" do
     end
   end
 
-  # burl-support2's break pass on 4358687b, F1: mine's attachment renamed
-  # after the row was queued made the preview refuse, and the archived
-  # sentence's own lookup raised again, out of name_choice and the draw.
-  it "answers a refusal, never raises, when mine's file was renamed since the row was queued (F1)" do
-    # Predicted by the break pass: Verbs::Refused escapes name_choice.
-    # Measured instead: nothing escapes, because the row stops being a
-    # same-file row (below).
-    nh2_pair(shared: true) do |home, _copy_path, a, _b|
+  # Plan 280 RENAMEDBOTHNIL (found as burl-support2's F1 on 4358687b): mine
+  # renamed after the row was queued. Both sides were looked up by mine's
+  # old name, live, so the row read with neither (`{nil, nil}`, pinned
+  # here until this fix). They are now read by the bytes mine's object
+  # recorded when the row was queued.
+  it "keeps asking which name, under mine's new name, when mine's file was renamed since the row was queued" do
+    # Predicted: mine shows z.pdf, theirs y.pdf, one digest; still a
+    # same-file row, reaching A and B; Use renames z.pdf to y.pdf in both.
+    nh2_pair(shared: true) do |home, _copy_path, a, b|
       att = Burl::Notes.new(home.db).attachments.list(a).find! { |x| x.filename == "x.pdf" }
       Burl::Notes.new(home.db).attachments.rename(att, "z.pdf")
       row = Burl::Conflicts.pending(home).first
-      # Measured: the row then reads with neither side (both are looked up
-      # by mine's old filename), so it is no longer a same-file row and
-      # the preview never runs. Pinned, so the route F1 feared stays shut.
-      {row.attachment_mine, row.attachment_theirs}.should eq({nil, nil})
+      {row.attachment_mine.try(&.filename), row.attachment_theirs.try(&.filename)}.should eq({"z.pdf", "y.pdf"})
+      Burl::Conflicts.same_file?(row).should be_true
+      Burl::Conflicts.name_choice(home, row).not_nil!.holders.sort.should eq(["A", "B"])
+      Burl::Conflicts.resolve!(home, row.id, Burl::Conflicts::Resolution::Theirs)
+      {dnh_names(home, a), dnh_names(home, b)}.should eq({["y.pdf"], ["y.pdf"]})
+    end
+  end
+
+  # RENAMEDBOTHNIL on an ADR-0055 row (one name, different bytes): mine
+  # renamed away from the queued name still shows, under its new name, and
+  # Take theirs brings theirs' file in under the queued name beside it.
+  it "shows a different-bytes row's renamed mine under its new name, and take-theirs lands beside it" do
+    # Predicted: mine z.pdf (mine's bytes), theirs x.pdf (theirs' bytes);
+    # Take theirs leaves A holding both z.pdf and x.pdf.
+    dnh_pair(->(h : Burl::Database, id : Int64) { Burl::Notes.new(h.db).attachments.add_sqlar(id, "x.pdf", "mine".to_slice); nil },
+      ->(c : Burl::Database, id : Int64) { Burl::Notes.new(c.db).attachments.add_sqlar(id, "x.pdf", "theirs".to_slice); nil },
+      attach_first: false) do |home, id|
+      att = Burl::Notes.new(home.db).attachments.list(id).find! { |x| x.filename == "x.pdf" }
+      Burl::Notes.new(home.db).attachments.rename(att, "z.pdf")
+      row = Burl::Conflicts.pending(home).first
+      {row.attachment_mine.try(&.filename), row.attachment_theirs.try(&.filename)}.should eq({"z.pdf", "x.pdf"})
       Burl::Conflicts.same_file?(row).should be_false
-      Burl::Conflicts.name_choice(home, row).should be_nil
+      Burl::Conflicts.resolve!(home, row.id, Burl::Conflicts::Resolution::Theirs)
+      dnh_names(home, id).should eq(["x.pdf", "z.pdf"])
     end
   end
 

@@ -531,14 +531,22 @@ module Burl
                                         filename : String) : Pending
       conn = db.db
       base_d = base_h.try { |h| Import.object_digest(conn, db.merkle.note_object(h), filename) }
+      # Plan 280 RENAMEDBOTHNIL: the bytes mine held under `filename` when
+      # the row was queued, as mine's note object of then RECORDS them --
+      # not through the live name, which a later rename moves. A large
+      # file's live name is shared, so renaming mine also hid theirs.
+      queued_d = mine_h.try { |h| recorded_digest(db.merkle.note_object(h), filename) }
       theirs_obj = db.merkle.note_object(theirs_h)
-      theirs_d = Import.object_digest(conn, theirs_obj, filename)
+      theirs_d = Import.object_digest(conn, theirs_obj, filename) ||
+                 queued_d.try { |d| d if recorded_digests(theirs_obj).includes?(d) }
       base = base_d.try { |d| AttachmentSide.new(filename, d, nil, true) }
+      # Mine is read live, by its queued name, or by those bytes under
+      # whatever name it has now, which is the name it is shown under.
       mine = db.db.using_connection do |c|
-        Import.attachment_rows(c, "main", note_sid)[note_sid]?.try &.find { |r|
-          r.filename == filename && !r.kind.shortcut?
-        }
-      end.try { |r| AttachmentSide.new(filename, r.digest.not_nil!, r.size, r.present) }
+        rows = Import.attachment_rows(c, "main", note_sid)[note_sid]? || [] of Import::AttachmentRow
+        rows.find { |r| r.filename == filename && !r.kind.shortcut? } ||
+          queued_d.try { |d| rows.find { |r| r.digest == d && !r.kind.shortcut? } }
+      end.try { |r| AttachmentSide.new(r.filename, r.digest.not_nil!, r.size, r.present) }
       theirs = theirs_d.try do |d|
         parked = conn.query_one?(<<-SQL, d, as: {Int64, Int64})
           SELECT size_raw, size_raw = 0 OR EXISTS (SELECT 1 FROM file_chunks c WHERE c.file_id = files.id)
@@ -555,6 +563,18 @@ module Burl
         describe.call(base), describe.call(mine), describe.call(theirs) || filename,
         [] of String, [] of String, created, nil, set,
         filename, base, mine, theirs)
+    end
+
+    # The digest `note` records for `filename`: a small file's entry by its
+    # name, or a large file's by the name its object carries (ADR-0056).
+    # nil for an object written before large files carried a name.
+    private def self.recorded_digest(note : Merkle::NoteObject, filename : String) : String?
+      note.attached.files.find(&.filename.==(filename)).try(&.content_hash) ||
+        note.attached.linked.find(&.name.==(filename)).try(&.content_hash)
+    end
+
+    private def self.recorded_digests(note : Merkle::NoteObject) : Array(String)
+      note.attached.files.map(&.content_hash) + note.attached.linked.map(&.content_hash)
     end
 
     # Theirs' parked bytes for an attachment row, by digest, and the
