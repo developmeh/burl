@@ -829,6 +829,10 @@ class Manifest
   # following the editor's caret (nil outside the editor). A caret is
   # asserted by what it stands before, not by where it was painted.
   getter read_caret_after : String?
+  # Plan 285 D1: the same of the dimmed caret Escape leaves, and the
+  # top-left it was painted at (nil when none was).
+  getter read_kept_after : String?
+  getter read_kept_at : {Int32, Int32}?
   getter read_selection_text : String
   getter body_caret_after : String?
   # #476: whether the reading view has the keys (the tree row dims).
@@ -1244,6 +1248,8 @@ class Manifest
     }) || [] of BodyChip
     @body_selection = j["body_selection"]?.try(&.as_a.map(&.as_a.map(&.as_i))) || [] of Array(Int32)
     @read_caret_after = j["read_caret_after"]?.try(&.as_s?)
+    @read_kept_after = j["read_kept_after"]?.try(&.as_s?)
+    @read_kept_at = j["read_kept_at"]?.try(&.as_a?).try { |a| {a[0].as_i, a[1].as_i} }
     @read_selection_text = j["read_selection_text"]?.try(&.as_s) || ""
     @body_caret_after = j["body_caret_after"]?.try(&.as_s?)
     @read_focus = j["read_focus"]?.try(&.as_bool) || false
@@ -4247,19 +4253,51 @@ class Rules
         check "expected a selection band over (#{cover_x},#{cover_y}), got #{@manifest.body_selection.inspect}" do
           band_hit
         end
-      when "read_caret", "body_caret"
+      when "read_caret", "body_caret", "read_kept"
         # #476: `read_caret before claim, an` -- the reading caret stands
         # before that source text; `read_caret none` -- none was drawn.
-        # `body_caret` the same of the editor's caret. The text is the
+        # `body_caret` the same of the editor's caret, and `read_kept` of
+        # the dimmed one Escape leaves (plan 285 D1). The text is the
         # rest of the line, spaces included, so it can say exactly which
         # characters follow; newlines in the source read as `\n`.
-        caret_after_got = parts[0] == "read_caret" ? @manifest.read_caret_after : @manifest.body_caret_after
+        caret_after_got = case parts[0]
+                          when "read_caret" then @manifest.read_caret_after
+                          when "read_kept"  then @manifest.read_kept_after
+                          else                   @manifest.body_caret_after
+                          end
         if parts[1]? == "none"
           check "expected no #{parts[0]}, got one before #{caret_after_got.inspect}" { caret_after_got.nil? }
         else
           caret_want = line.partition("before ")[2]
           check "expected #{parts[0]} before #{caret_want.inspect}, got #{caret_after_got.inspect}" do
             !caret_want.empty? && !!caret_after_got.try(&.starts_with?(caret_want))
+          end
+        end
+      when "read_kept_at"
+        # Plan 285 D1: `read_kept_at 426 648` -- the dimmed caret was
+        # painted with its top-left there. What `read_kept` cannot say: a
+        # caret on the right text but at another height, which is the
+        # whole of Q4's "keeps its height".
+        kept_at_want = {parts[1].to_i, parts[2].to_i}
+        check "expected read_kept_at #{kept_at_want}, got #{@manifest.read_kept_at.inspect}" do
+          @manifest.read_kept_at == kept_at_want
+        end
+      when "read_kept_ink"
+        # Plan 285 D1: `read_kept_ink 200 200 200` -- every pixel of the
+        # dimmed caret's 1x22 column is that colour, and the column
+        # beside it is not, so the rule cannot pass on a blank background
+        # of the same grey or on a band wider than the caret.
+        kept_ink_want = RGB.new(parts[1].to_i.to_u8, parts[2].to_i.to_u8, parts[3].to_i.to_u8)
+        kept_ink_at = @manifest.read_kept_at
+        check "read_kept_ink: no dimmed caret was painted" { !kept_ink_at.nil? }
+        if kept_ink_xy = kept_ink_at
+          kept_ink_got = (0...22).map { |dy| @frame.at(kept_ink_xy[0], kept_ink_xy[1] + dy) }.uniq
+          check "read_kept_ink: expected the column at #{kept_ink_xy} all #{kept_ink_want}, got #{kept_ink_got.map(&.to_s).join(", ")}" do
+            kept_ink_got == [kept_ink_want]
+          end
+          kept_ink_beside = @frame.at(kept_ink_xy[0] + 1, kept_ink_xy[1] + 11)
+          check "read_kept_ink: the pixel right of the caret is #{kept_ink_beside} too, so it is not a 1 px caret" do
+            kept_ink_beside != kept_ink_want
           end
         end
       when "read_focus"
