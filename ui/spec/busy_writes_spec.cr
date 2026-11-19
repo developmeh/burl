@@ -102,7 +102,15 @@ class Burl::UI::App
   end
 end
 
-private BOUND_MS = 100
+# "Refused at once", without a clock (plan 281 LOADBOUNDS): the frame's
+# write began at busy_timeout 0, on WriteTransaction's own witness
+# (`.last_scoped_begin`). It was `< 100` ms, which flaked under box load;
+# a write that began at 0 cannot have waited, however loaded the machine.
+private def began_at_zero(&) : Nil
+  Burl::WriteTransaction.forget_last_scoped_begin!
+  yield
+  Burl::WriteTransaction.last_scoped_begin.should eq({Fiber.current, 0})
+end
 
 private def with_app(&)
   previous = ENV["BURL_UI_SETTINGS"]?
@@ -152,9 +160,7 @@ describe "a person's write under a held lock (plan 285, lane-busywrites)" do
       app.bw_step("rename")
       app.bw_step("select-all")
       app.bw_step("type:New")
-      ms = holding_lock(db) { elapsed_ms { app.bw_step("rename-commit") } }
-
-      ms.should be < BOUND_MS
+      holding_lock(db) { began_at_zero { app.bw_step("rename-commit") } }
       app.bw_mode.should eq(Burl::UI::App::Mode::Rename)
       app.bw_status.to_s.should contain("could not rename")
       # Paul, 2026-10-14 (plan 285's question, (a)): the field stays open
@@ -224,9 +230,7 @@ describe "a person's write under a held lock (plan 285, lane-busywrites)" do
       app = app_on(db, notes, note)
       app.bw_step("icon")
       app.bw_step("icon-picker-down")
-      ms = holding_lock(db) { elapsed_ms { app.bw_step("icon-picker-accept") } }
-
-      ms.should be < BOUND_MS
+      holding_lock(db) { began_at_zero { app.bw_step("icon-picker-accept") } }
       app.bw_status.to_s.should contain("could not change the icon")
       notes.find(note.id).not_nil!.icon.should be_nil
       app.bw_step("icon")
@@ -244,9 +248,7 @@ describe "a person's write under a held lock (plan 285, lane-busywrites)" do
     with_app do |db, notes, _|
       note = notes.create(nil, "Code", "puts 1", format: "code")
       app = app_on(db, notes, note)
-      ms = holding_lock(db) { elapsed_ms { app.bw_step("set-extension-cr") } }
-
-      ms.should be < BOUND_MS
+      holding_lock(db) { began_at_zero { app.bw_step("set-extension-cr") } }
       app.bw_status.to_s.should contain("could not change the extension")
       notes.find(note.id).not_nil!.extension.should be_nil
       app.bw_step("set-extension-cr")
@@ -258,9 +260,7 @@ describe "a person's write under a held lock (plan 285, lane-busywrites)" do
     with_app do |db, notes, _|
       note = notes.create(nil, "Doc", "body", format: "markdown")
       app = app_on(db, notes, note)
-      ms = holding_lock(db) { elapsed_ms { app.bw_step("set-format-plain") } }
-
-      ms.should be < BOUND_MS
+      holding_lock(db) { began_at_zero { app.bw_step("set-format-plain") } }
       app.bw_status.to_s.should contain("could not change the format")
       notes.find(note.id).not_nil!.format.should eq("markdown")
     end
@@ -270,9 +270,7 @@ describe "a person's write under a held lock (plan 285, lane-busywrites)" do
     with_app do |db, notes, _|
       note = notes.create(nil, "Only", "body")
       app = app_on(db, notes, note)
-      ms = holding_lock(db) { elapsed_ms { app.bw_step("create-sibling") } }
-
-      ms.should be < BOUND_MS
+      holding_lock(db) { began_at_zero { app.bw_step("create-sibling") } }
       app.bw_status.to_s.should contain("could not create a note")
       notes.all.size.should eq(1)
     end
@@ -282,9 +280,7 @@ describe "a person's write under a held lock (plan 285, lane-busywrites)" do
     with_app do |db, notes, _|
       note = notes.create(nil, "Doomed", "body")
       app = app_on(db, notes, note)
-      ms = holding_lock(db) { elapsed_ms { app.bw_step("delete") } }
-
-      ms.should be < BOUND_MS
+      holding_lock(db) { began_at_zero { app.bw_step("delete") } }
       app.bw_status.to_s.should contain("could not delete")
       notes.find(note.id).should_not be_nil
     end
@@ -295,9 +291,7 @@ describe "a person's write under a held lock (plan 285, lane-busywrites)" do
       notes.create(nil, "First", "body")
       second = notes.create(nil, "Second", "body")
       app = app_on(db, notes, second)
-      ms = holding_lock(db) { elapsed_ms { app.bw_step("indent") } }
-
-      ms.should be < BOUND_MS
+      holding_lock(db) { began_at_zero { app.bw_step("indent") } }
       app.bw_status.to_s.should contain("could not move")
       notes.find(second.id).not_nil!.parent_id.should be_nil
     end
@@ -312,9 +306,7 @@ describe "a person's write under a held lock (plan 285, lane-busywrites)" do
       # held lock (nothing to checkpoint), which is not this case.
       notes.set_body(note.id, "edited")
       app.bw_mark_tail!
-      ms = holding_lock(db) { elapsed_ms { app.bw_step("save") } }
-
-      ms.should be < BOUND_MS
+      holding_lock(db) { began_at_zero { app.bw_step("save") } }
       app.bw_status.to_s.should contain("could not save")
       app.footer_file_error?.should be_true
       app.bw_tail_dirty?.should be_true
@@ -398,9 +390,7 @@ describe "a person's write under a held lock (plan 285, lane-busywrites)" do
       note = notes.create(nil, "Tasks", "(A) a task", format: "todotxt")
       app = app_on(db, notes, note)
       app.bw_matrix_visible?.should be_true # the toggle can fire here
-      ms = holding_lock(db) { elapsed_ms { app.bw_step("toggle-matrix-view") } }
-
-      ms.should be < BOUND_MS
+      holding_lock(db) { began_at_zero { app.bw_step("toggle-matrix-view") } }
       app.bw_status.to_s.should contain("could not change the view")
       notes.find(note.id).not_nil!.view.should be_nil
     end

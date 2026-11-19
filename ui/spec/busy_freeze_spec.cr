@@ -61,7 +61,15 @@ end
 
 # A frame at 60 fps is ~16 ms; the bound leaves room for a slow machine
 # and is still two orders under the 5 s it replaces.
-private BOUND_MS = 100
+# "Refused at once", without a clock (plan 281 LOADBOUNDS): the frame's
+# write began at busy_timeout 0, on WriteTransaction's own witness
+# (`.last_scoped_begin`). It was `< 100` ms, which flaked under box load;
+# a write that began at 0 cannot have waited, however loaded the machine.
+private def began_at_zero(&) : Nil
+  Burl::WriteTransaction.forget_last_scoped_begin!
+  yield
+  Burl::WriteTransaction.last_scoped_begin.should eq({Fiber.current, 0})
+end
 
 private def with_app(&)
   previous = ENV["BURL_UI_SETTINGS"]?
@@ -102,12 +110,6 @@ private def holding_lock(db : Burl::Database, &)
   end
 end
 
-private def elapsed_ms(&) : Float64
-  t = Time.instant
-  yield
-  (Time.instant - t).total_milliseconds
-end
-
 private def flush_spans(&) : Int32
   collected = [] of Burl::OTel::Span
   tracer = Burl::OTel::Tracer.new(->(span : Burl::OTel::Span) { collected << span; nil })
@@ -119,9 +121,7 @@ describe "a remark write under a held lock refuses at once (plan 185, note 379)"
   it "refuses a removal inside a frame, and removes nothing" do
     with_remarked_note do |app, db, notes, note, remark|
       app.bf_step("remark-toggle:0")
-      ms = holding_lock(db) { elapsed_ms { app.bf_step("remark-remove:0:0") } }
-
-      ms.should be < BOUND_MS
+      holding_lock(db) { began_at_zero { app.bf_step("remark-remove:0:0") } }
       app.bf_status.should eq("remark not removed: the file is busy - nothing changed")
       notes.annotations(note.id).map(&.stable_id).should eq([remark.stable_id])
     end
@@ -134,9 +134,7 @@ describe "a remark write under a held lock refuses at once (plan 185, note 379)"
         app.bf_step("remark-begin:1")
         app.bf_step("type:kept words")
         result = true
-        ms = holding_lock(db) { elapsed_ms { result = app.bf_commit! } }
-
-        ms.should be < BOUND_MS
+        holding_lock(db) { began_at_zero { result = app.bf_commit! } }
         result.should be_false
         app.bf_status.should eq(Burl::UI::App::REMARK_BUSY)
         app.footer_file_error?.should be_true
