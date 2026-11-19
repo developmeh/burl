@@ -1,0 +1,129 @@
+require "./spec_helper"
+require "../src/burl/phone_engine"
+
+# Plan 1507, SLICE DROID-PULL: the phone pulls a fork of one note from home
+# over HTTP, answers in it, and syncs: send first, then pull a fresh fork
+# that retires the one it held. Home is a real Serve host on loopback with
+# receiving and forks on. Every example runs with HOME and XDG pointed into
+# a scratch directory (`PhoneEngine.home!`), so the client's pin of home
+# lands there and never in this machine's own config.
+
+private def with_scratch_env(&)
+  saved = {"HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME",
+           Burl::Attribution::HOST_ENV_VAR}.map { |v| {v, ENV[v]?} }
+  previous_process = Burl::Attribution.process
+  with_scratch_path(".app") do |app|
+    begin
+      Burl::PhoneEngine.home!(app)
+      yield app
+    ensure
+      saved.each { |(var, value)| value ? (ENV[var] = value) : ENV.delete(var) }
+      Burl::Attribution.process = previous_process
+    end
+  end
+end
+
+private def with_home_serving(&)
+  with_test_db do |home|
+    notes = Burl::Notes.new(home.db)
+    active = notes.create(nil, "Active", body: "The subtree the phone holds.")
+    notes.create(active.id, "Question", body: "## Ship it? {single}\n\n- [ ] Yes\n- [ ] No\n")
+    notes.create(nil, "Outside", body: "Not on the phone.")
+    home.save
+    gate = Burl::Serve::Gate.new
+    with_scratch_path(".spool") do |spool|
+      Dir.mkdir_p(spool)
+      host = Burl::Serve::Host.new(home, gate, spool: spool, log: nil,
+        receive_enabled: true, forks_enabled: true)
+      host.bind("127.0.0.1", 0)
+      spawn { host.listen }
+      Fiber.yield
+      begin
+        yield home, host, gate, active
+      ensure
+        # The unreachable example closes the host itself.
+        begin
+          host.close
+        rescue ex : Exception
+          raise ex unless ex.message.try(&.includes?("already closed"))
+        end
+      end
+    end
+  end
+end
+
+private def answers_at(db : Burl::Database) : Array(String)
+  q = Burl::Notes.new(db.db).all.find { |n| n.title == "Question" }.not_nil!
+  BurlMd.questions(q.body).first.answers
+end
+
+private def question_id(db : Burl::Database) : Int64
+  Burl::Notes.new(db.db).all.find { |n| n.title == "Question" }.not_nil!.id
+end
+
+describe "Burl::PhoneEngine pulling from home (plan 1507, DROID-PULL)" do
+  it "pulls a fork, answers in it, and a sync sends the answer home and retires the old fork" do
+    with_scratch_env do |app|
+      with_home_serving do |home, host, gate, active|
+        path = File.join(app, "phone.burl")
+        first = Burl::PhoneEngine.pull_first(host.base_url, gate.code, active.stable_id, path)
+        engine = Burl::PhoneEngine.open(path, "SM-S921U", app)
+        begin
+          engine.held_copy_id.should eq(first.copy_id)
+          titles = Burl::Notes.new(engine.db.db).all.map(&.title)
+          titles.should contain("Question")
+          titles.should_not contain("Outside")
+
+          engine.publish(File.join(app, "pages"))
+          engine.answer(question_id(engine.db), 0, 0, true)
+
+          synced = engine.sync(host.base_url, gate.code, active.stable_id)
+          synced.sent.not_nil!.conflict_count.should eq(0)
+          synced.forked.retired.should eq("#{first.copy_id} forgotten")
+          engine.held_copy_id.should eq(synced.forked.copy_id)
+
+          answers_at(home).should eq(["Yes"])
+          answers_at(engine.db).should eq(["Yes"]) # the fresh fork carries it back
+          home.db.scalar("SELECT count(*) FROM published_copies").as(Int64).should eq(1)
+        ensure
+          engine.close
+        end
+      end
+    end
+  end
+
+  it "pins home on the first pull, inside the app's own config" do
+    with_scratch_env do |app|
+      with_home_serving do |_home, host, gate, active|
+        Burl::PhoneEngine.pull_first(host.base_url, gate.code, active.stable_id, File.join(app, "phone.burl"))
+        known = File.join(app, "config", "burl", "known_hosts")
+        File.exists?(known).should be_true
+        File.read(known).should contain("127.0.0.1")
+      end
+    end
+  end
+
+  it "keeps the copy and its answer when home cannot be reached, and pulls nothing" do
+    with_scratch_env do |app|
+      with_home_serving do |_home, host, gate, active|
+        path = File.join(app, "phone.burl")
+        Burl::PhoneEngine.pull_first(host.base_url, gate.code, active.stable_id, path)
+        engine = Burl::PhoneEngine.open(path, "SM-S921U", app)
+        begin
+          held = engine.held_copy_id
+          engine.publish(File.join(app, "pages"))
+          engine.answer(question_id(engine.db), 0, 0, true)
+          host.close
+          expect_raises(Burl::Serve::Client::Error) do
+            engine.sync(host.base_url, gate.code, active.stable_id)
+          end
+          engine.held_copy_id.should eq(held)
+          answers_at(engine.db).should eq(["Yes"])
+          File.exists?("#{path}.pulling").should be_false
+        ensure
+          engine.close
+        end
+      end
+    end
+  end
+end
