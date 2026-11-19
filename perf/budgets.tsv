@@ -75,7 +75,7 @@
 16 cpus, AMD EPYC 9R14	frames.idle.stalls	budget	0	0, 0 today (max 1, 5); Paul: no frame over 33.4 ms
 16 cpus, AMD EPYC 9R14	frames.scroll.stalls	budget	0	0, 0 today; Paul: no frame over 33.4 ms
 16 cpus, AMD EPYC 9R14	frames.tree.max	budget	300	17, 23 ms today; Paul's max frame after an unfold
-16 cpus, AMD EPYC 9R14	open.frame.table	budget	500	656 ms median today but bimodal, 320-350 or 960-1090 per open, so p10 320 keeps it a PASS; Paul's synth budget for the 1,500-row table
+16 cpus, AMD EPYC 9R14	open.frame.table	warn	500	656 ms median today, bimodal: 320-350 or 960-1090 per open. As a budget it failed only if all ten opens were slow (p10 = min at n=10), so it is a warn on the median until plan 1509's table bimodality item resolves, then a budget again; Paul's synth budget for the 1,500-row table
 16 cpus, AMD EPYC 9R14	frames.type	warn	16.7	18.0, 20.1 ms today; typing, warn until its fix lands (Paul)
 16 cpus, AMD EPYC 9R14	frames.type.slow_share	warn	5	0%, 2% today; typing, warn until its fix lands (Paul)
 16 cpus, AMD EPYC 9R14	complexity.markdown.exponent	budget	1.5	800 KB vs 100 KB; linear 1.1 (p90 1.2) in both runs, the old per-node walk 2.01 (plan 281 LOADBOUNDS)
