@@ -541,7 +541,15 @@ describe "burl-backend repair-guidance (burl-support's findings)" do
 
   it "says --keep must be lowercase" do
     with_drained do |path, _id, mine, _theirs|
-      run = cli("repair-guidance", path, "--keep=#{mine[0][0, 12].upcase}")
+      # Plan 280 FLAKY KEEPCASE: twelve hex characters are all digits about
+      # one run in 280, and then upcase changes nothing and the command
+      # succeeds. `--keep` takes any prefix of twelve or more, so the
+      # prefix grows until it holds a letter (all 64 digits: ~1 in 10^13),
+      # and the control says the upcased argument really differs.
+      length = (12..mine[0].size).find { |n| mine[0][0, n].matches?(/[a-f]/) } || mine[0].size
+      prefix = mine[0][0, length]
+      prefix.upcase.should_not eq(prefix)
+      run = cli("repair-guidance", path, "--keep=#{prefix.upcase}")
       run.status.should eq(1)
       run.stderr.should contain("lowercase")
     end
