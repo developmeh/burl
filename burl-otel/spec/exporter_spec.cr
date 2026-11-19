@@ -456,9 +456,11 @@ describe Burl::OTel::Exporter do
     # about how fast the code happens to be.
     it "returns within its timeout while the export fiber is stuck in a POST" do
       server = HungServer.new
-      transport = Burl::OTel::Transport.new(
+      # A minute's read timeout, so the wedged POST cannot end on its own
+      # while the flush is being judged; the `ensure`'s close ends it.
+      transport = ExporterSpecRecordingTransport.new(
         server.uri,
-        timeout: 10.seconds,
+        timeout: 60.seconds,
         max_attempts: 1,
         sleeper: no_sleep,
       )
@@ -476,21 +478,20 @@ describe Burl::OTel::Exporter do
 
         exporter.export("queued-behind-the-wedge")
 
-        started = Time.instant
         flushed = exporter.flush(200.milliseconds)
-        elapsed = Time.instant - started
 
         # `false` is the honest answer: nothing was posted and the
         # method says so. A `true` here would be the shape ADR-0044 §7
         # is about -- a caller told its telemetry left when it did not.
         flushed.should be_false
 
-        # Five seconds against a requested two hundred milliseconds, and
-        # against a ten-second read timeout the fiber is sitting in. A
-        # `#flush` that waited for the fiber rather than for its own
-        # deadline takes the whole ten. (Two seconds until plan 281
-        # LOADBOUNDS-2; half the read timeout keeps load out of it.)
-        elapsed.should be < 5.seconds
+        # Not timed (plan 281 LOADBOUNDS-3; LOADBOUNDS-2 had it under 5 s).
+        # The flush returned while the POST it would otherwise wait for is
+        # still parked: no post has ended. A `#flush` that waited for the
+        # fiber rather than its own deadline returns only after that POST
+        # does, a minute on.
+        transport.callers.size.should eq 1 # the fixture fired: the wedge is posting
+        transport.finished.should eq 0
       ensure
         exporter.stop
         server.close
