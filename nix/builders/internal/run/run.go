@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"burl/builders/internal/config"
+	"burl/builders/internal/reserve"
 	"burl/builders/internal/route"
 )
 
@@ -75,6 +76,10 @@ type World struct {
 	// BoxRepo is where the AWS box's wake runs from, as the wrapper says
 	// in its message (BURL_BOX_REPO).
 	BoxRepo string
+
+	// reservations are the builders reserved when the run began (plan 281,
+	// BOXONLY); while there are any, a box run pins its store.
+	reservations []reserve.Reservation
 }
 
 func (w *World) say(format string, a ...any) {
@@ -93,6 +98,16 @@ func (w *World) Run() int {
 	if kind == "" {
 		kind = "build"
 	}
+	rs, err := reserve.Load(w.Cfg.SlotDir)
+	if err != nil {
+		w.say("%v", err)
+		return 2
+	}
+	if why := route.Refusal(w.Cfg, rs, kind, w.Now()); why != "" { // rule:runreserverefuse
+		w.say("%s", why)
+		return 2
+	}
+	w.reservations = rs
 	if kind == "boxcheck" || kind == "boxbuild" {
 		return w.remote(kind)
 	}
@@ -280,12 +295,23 @@ func (w *World) remote(kind string) int {
 		}
 		argv = shaped
 	}
+	pinned := len(w.reservations) > 0
+	if pinned { // rule:runpincommand
+		var why string
+		if argv, why = route.PinCommand(argv, w.Probes.JustOf); why != "" {
+			w.say("%s", why)
+			return 2
+		}
+	}
 	all := strings.Join(argv, " ")
 
 	var tried []config.Builder
 	var waiter *config.Builder
 	for _, b := range w.Cfg.Remotes() {
 		if missing(b, w.Needs) {
+			continue
+		}
+		if route.IsReserved(w.reservations, b.Name) { // rule:runreserveskip
 			continue
 		}
 		tried = append(tried, b)
@@ -355,13 +381,16 @@ func (w *World) remote(kind string) int {
 	// ROUTEPIN's fail-fast: nix may hand this run's derivations to any
 	// builder in /etc/nix/machines, whatever the route says. One that is
 	// silent at its bound would hang the run, so it refuses the run here.
-	ownName := ""
+	// A pinned run builds in its own builder's store, so no other builder
+	// can be handed its derivations and none needs probing.
+	own := waiter
 	if routed != nil {
-		ownName = routed.Name
-	} else {
-		ownName = waiter.Name
+		own = routed
 	}
-	if dead := w.wedged(ownName); dead != nil { // rule:runfailfast
+	ownName := own.Name
+	if pinned {
+		w.say("building in %s's own store while %s (plan 281, BOXONLY)", label(*own), w.heldLabels())
+	} else if dead := w.wedged(ownName); dead != nil { // rule:runfailfast
 		w.say("%s did not answer within %d s; nix would hand it some of this run's derivations and hang on them (ROUTEPIN). Refused rather than left to hang.", dead.Name, dead.AskTimeout)
 		fmt.Fprintf(w.Stderr, "  It may be wedged (a connection opens, then nothing). Try again once it answers, or build here: burl-buildslot.sh %s\n", strings.Join(w.Argv, " "))
 		clear(held)
@@ -375,6 +404,9 @@ func (w *World) remote(kind string) int {
 			nc += "\n"
 		}
 		env = setEnv(env, "NIX_CONFIG", nc+"max-jobs = 0") // rule:runmaxjobs
+	}
+	if pinned { // rule:runpinstore
+		env = setEnv(env, "NIX_CONFIG", route.PinEnv(lookup(env, "NIX_CONFIG"), route.StoreURI(*own)))
 	}
 	stop := make(chan struct{})
 	if routed != nil && routed.Gate == "login" { // rule:runwatch
@@ -599,4 +631,14 @@ func setEnv(env []string, k, v string) []string {
 		}
 	}
 	return append(out, k+"="+v)
+}
+
+// heldLabels names what is reserved, for the pinned run's line: "the
+// desktop is reserved by burl-mutation (#532)".
+func (w *World) heldLabels() string {
+	parts := make([]string, 0, len(w.reservations))
+	for _, r := range w.reservations {
+		parts = append(parts, fmt.Sprintf("%s is reserved by %s (%s)", route.BuilderLabel(w.Cfg, r.Builder), r.Owner, r.Reason))
+	}
+	return strings.Join(parts, "; ")
 }

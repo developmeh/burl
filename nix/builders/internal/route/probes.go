@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -192,4 +193,25 @@ func (l Live) Held(path string) bool {
 		}
 	}
 	return false
+}
+
+// JustOf finds the `just` a flake ref's default devshell carries, and
+// refuses when it is not already on this machine (plan 281, BOXONLY). It
+// evaluates and never builds: under a reservation nothing may be realised
+// here, since the laptop's daemon could hand that build to the reserved
+// builder.
+func (Live) JustOf(ref string) (string, string) {
+	system := map[string]string{"amd64": "x86_64", "arm64": "aarch64"}[runtime.GOARCH] + "-" + runtime.GOOS
+	attr := fmt.Sprintf("%s#devShells.%s.default.nativeBuildInputs", ref, system)
+	out, err := run([]string{"nix", "eval", "--raw", attr, "--apply",
+		`xs: toString (map (p: p.outPath) (builtins.filter (p: (p.pname or "") == "just") xs))`}, 120, false)
+	path := strings.TrimSpace(out)
+	if err != nil || path == "" || strings.Contains(path, " ") {
+		return "", fmt.Sprintf("under a reservation a check runs as the devshell's own just, and %s carries no single just (%v)", attr, err)
+	}
+	just := filepath.Join(path, "bin", "just")
+	if _, err := os.Stat(just); err != nil {
+		return "", fmt.Sprintf("under a reservation a check runs as the devshell's own just, and %s is not on this machine; nothing is built here while a builder is reserved. Realise it once the reservation ends (nix develop %s -c true)", path, ref)
+	}
+	return just, ""
 }

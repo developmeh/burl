@@ -24,6 +24,8 @@ type fake struct {
 	// spill is each builder's spill probe by name; absent is OK.
 	spill   map[string]SpillResult
 	spilled []string
+	// just is JustOf's answer: a path, or "" for the refusal justWhy.
+	just, justWhy string
 }
 
 func (f *fake) Readable(string) bool { f.calls = append(f.calls, "readable"); return f.keyOK }
@@ -38,6 +40,10 @@ func (f *fake) Path(config.Builder) (bool, string) {
 func (f *fake) Answers(config.Builder) bool { f.calls = append(f.calls, "answers"); return f.answers }
 func (f *fake) Age(string) (int64, bool)    { return f.missAge, f.missAge >= 0 }
 func (f *fake) Held(p string) bool          { return f.held[filepath.Base(p)] }
+func (f *fake) JustOf(string) (string, string) {
+	f.calls = append(f.calls, "justof")
+	return f.just, f.justWhy
+}
 func (f *fake) Spill(bs []config.Builder) []SpillResult {
 	out := make([]SpillResult, len(bs))
 	for i, b := range bs {

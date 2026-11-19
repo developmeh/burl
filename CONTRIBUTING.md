@@ -212,6 +212,34 @@ builds the unmutated check, so a kill is shown to be the mutant's.
 `SITE` is `path:line:OPERATOR:token`, as
 [`mutation/README.md`](mutation/README.md) describes.
 
+**Holding a builder for one run.** Nix spreads a build over every machine
+in `/etc/nix/machines`, whatever machine a run was routed to. That
+spill-over is normally wanted, but it ruins a run that needs a machine to
+itself, such as a mutation sweep or a timing calibration, and no client
+flag can stop it. So a builder is reserved by name, for a stated time,
+through burl-route ([`nix/builders`](nix/builders)):
+
+    burl-route reserve desktop burl-mutation 8h "#532 mutation run"
+    burl-route reservations          # who holds what, since when, and for how long
+    burl-route release desktop       # end it; nothing ends a reservation but this
+
+While a builder is reserved:
+
+- A box run (`BURL_BUILD_KIND=boxbuild` or `boxcheck`) never routes to the
+  reserved builder. It builds in its routed builder's own store
+  (`NIX_CONFIG` gains `store = ssh-ng://...`), so nothing passes through
+  this machine's daemon and nothing can spill.
+- `nix develop -c just check` cannot use a remote store, so it runs as the
+  dev shell's own `just` instead. The run refuses if that `just` is not
+  already on this machine, because getting it would mean building here.
+- A local run refuses and names the reservation, because a local build
+  can spill too.
+- A reservation past its max age refuses every run until someone releases
+  it or takes it again. A session that died holding one leaves a question
+  only a person can answer, which is whether its run finished.
+
+The reservation is a file, `reserved-<builder>`, in the slot directory.
+
 The goldens compare exactly only on a machine whose renderer
 `ui/spec/render/golden.renderer` lists. That file holds one block per
 renderer shown to draw every golden byte for byte, today a laptop and the

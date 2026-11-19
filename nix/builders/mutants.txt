@@ -119,3 +119,17 @@ runrelease	internal/run/run.go	s/held\.f\.Close\(\)/_ = 0/
 runlaststart	internal/run/run.go	s/strings\.LastIndex\(line/strings.Index(line/
 runwakekeep	internal/run/run.go	s/w\.WakeCommand\(b, f\)/w.WakeCommand(b, nil)/
 boxundecided	internal/boxd/poweroff.go	s/return Undecided/return 1/	boxd
+# Plan 281, BOXONLY: a reserved builder. reserverefuse and runreserverefuse
+# ignore every reservation (expired, unreadable, or one a local run must
+# refuse on); the others each drop one arm.
+reserverefuse	internal/route/route.go	s/why != "" \{/false {/
+reserveskip	internal/route/route.go	s/if IsReserved\(req\.Reservations, b\.Name\) \{/if false {/
+pincommand	internal/route/route.go	s/if pinned \{/if false {/
+reserveproblem	internal/route/pin.go	s/case r\.Problem != "":/case false:/
+reserveexpired	internal/route/pin.go	s/case r\.Expired\(now\):/case false:/
+reservelocal	internal/route/pin.go	s/if kind == "boxcheck" \|\| kind == "boxbuild" \|\| len\(rs\) == 0 \{/if true {/
+pinjust	internal/route/pin.go	s/just, why := justOf\(ref\)/just, why := justOf(ref); why = ""/
+runreserverefuse	internal/run/run.go	s/why != "" \{/false {/
+runreserveskip	internal/run/run.go	s/if route\.IsReserved\(w\.reservations, b\.Name\) \{/if false {/
+runpincommand	internal/run/run.go	s/if pinned \{/if false {/
+runpinstore	internal/run/run.go	s/if pinned \{/if false {/

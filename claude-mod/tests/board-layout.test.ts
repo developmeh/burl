@@ -309,3 +309,46 @@ describe('the check slot (plan 836, slice S5)', () => {
     }
   })
 })
+
+// Plan 281, BOXONLY: one warn row per reserved builder, above the check row,
+// as the coordinator approved the text frame (2026-11-19).
+describe('reserved builders', () => {
+  const reservation = (over: Record<string, unknown> = {}) => ({
+    builder: 'desktop',
+    owner: 'burl-mutation',
+    reason: '#532 mutation run',
+    start: NOW - (72 * 60_000),
+    maxAgeMs: 8 * 3_600_000,
+    problem: null as string | null,
+    known: true as boolean | null,
+    ...over,
+  })
+  const rows = (...reservations: ReturnType<typeof reservation>[]) => texts(board({ slots: { ...FREE, reservations } }), 100)
+
+  test('names the builder, its holder, elapsed against the max age, and the reason, above the check row', () => {
+    const lines = rows(reservation())
+
+    expect(lines.slice(1, 3)).toEqual(['desktop RESERVED by burl-mutation, 1h12m of 8h: #532 mutation run', 'check: free | slots 1-4 free'])
+  })
+
+  test('past its max age it says every run refuses until released', () => {
+    expect(rows(reservation({ start: NOW - (9 * 60 + 4) * 60_000 }))[1]).toBe(
+      'desktop RESERVED by burl-mutation, 9h4m of 8h, PAST MAX AGE: every run refuses until released',
+    )
+  })
+
+  test('an unreadable file says so and names the command that reads it', () => {
+    expect(rows(reservation({ problem: 'no start time' }))[1]).toBe('desktop RESERVED (file unreadable): burl-route reservations')
+  })
+
+  test('a builder builders.toml no longer names shows as unknown, and the board still draws', () => {
+    const lines = rows(reservation({ builder: 'oldbox', known: false }))
+
+    expect(lines[1]).toBe('oldbox (unknown builder) RESERVED by burl-mutation, 1h12m of 8h: #532 mutation run')
+    expect(lines[2]).toBe('check: free | slots 1-4 free')
+  })
+
+  test('no reservations, no row', () => {
+    expect(texts(board({ slots: FREE }), 90)[1]).toBe('check: free | slots 1-4 free')
+  })
+})
