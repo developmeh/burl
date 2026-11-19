@@ -86,7 +86,7 @@ module Burl
       end
 
       def draw_recipe_complete : Nil
-        return unless @rc_open
+        return unless recipe_complete_open?
         return unless anchor = recipe_complete_anchor
         x0, caret_y = anchor
         rows = recipe_complete_rows
@@ -218,6 +218,8 @@ module Burl
       # the column the step starts at, at a slot the slot's.
       private def recipe_complete_anchor : {Int32, Int32}?
         return nil unless caret = link_picker_caret_pixel
+        # A row the text no longer has closes the list (BUG UPCRASH).
+        return nil unless recipe_complete_row_in_range?
         line = @body_editor.line(@rc_row)
         col = {@rc_start, line.size}.min
         start_px = body_text_x + measure_text(line[0, col], @settings.font_size)

@@ -4360,6 +4360,11 @@ module Burl
         # `app_caret_anchor.cr`).
         screen = caret_screen_row
         reload_body_from_tree!
+        # The text was replaced under the editor (an external write: an MCP
+        # client, a drain), so the recipe completer's list, which is rows
+        # of the old text, closes; the caret re-derives it on the next
+        # editing frame (plan 430, BUG UPCRASH; burl-support2's R1).
+        close_recipe_complete!
         # One row answers: the rebuilt buffer is the note's `blocks` rows,
         # whose `stable_id` is UNIQUE file-wide (migrate.cr), so no twin
         # can pull the caret elsewhere (burl-support's K1).
@@ -5437,6 +5442,13 @@ module Burl
       end
 
       private def update_in_frame : Nil
+        # Plan 430, BUG UPCRASH: the recipe completer's list belongs to the
+        # editor it was opened in. Its own hook closes it only in editing
+        # frames, so a list open when the editor was left survived, and a
+        # re-entry drew it from a row the note might no longer have
+        # (burl-support2, F1). Closed here, before any draw, whatever left
+        # the editor -- Esc, a click, a mode another arm set.
+        close_stale_recipe_complete!
         @frame += 1
         @elapsed += frame_seconds
         # Plan 409 slice 4: the open note's dwell runs on the same `dt`.
