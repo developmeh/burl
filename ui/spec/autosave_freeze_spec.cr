@@ -98,7 +98,15 @@ class Burl::UI::App
   end
 end
 
-private BOUND_MS = 100
+# "Refused at once", without a clock (plan 281 LOADBOUNDS): the frame's
+# write began at busy_timeout 0, on WriteTransaction's own witness
+# (`.last_scoped_begin`). It was `< 100` ms, which flaked under box load;
+# a write that began at 0 cannot have waited, however loaded the machine.
+private def began_at_zero(&) : Nil
+  Burl::WriteTransaction.forget_last_scoped_begin!
+  yield
+  Burl::WriteTransaction.last_scoped_begin.should eq({Fiber.current, 0})
+end
 
 private def with_app(&)
   previous = ENV["BURL_UI_SETTINGS"]?
@@ -150,19 +158,11 @@ private def holding_lock(db : Burl::Database, &)
   end
 end
 
-private def elapsed_ms(&) : Float64
-  t = Time.instant
-  yield
-  (Time.instant - t).total_milliseconds
-end
-
 describe "the autosave under a held lock (plan 285, note 379)" do
   it "refuses the body flush inside a frame, and keeps the edit" do
     with_open_note do |app, db, notes, note|
       app.af_type!("typed ")
-      ms = holding_lock(db) { elapsed_ms { app.af_write!(10.0) } }
-
-      ms.should be < BOUND_MS
+      holding_lock(db) { began_at_zero { app.af_write!(10.0) } }
       app.af_refusals.should eq(1)
       app.af_body_dirty?.should be_true
       notes.find(note.id).not_nil!.body.should eq("first line")
@@ -177,9 +177,7 @@ describe "the autosave under a held lock (plan 285, note 379)" do
       app.af_write!(10.0) # flushed, which arms the tail
       app.af_tail_dirty?.should be_true
       app.af_announce_save!
-      ms = holding_lock(db) { elapsed_ms { app.af_write!(0.0) } }
-
-      ms.should be < BOUND_MS
+      holding_lock(db) { began_at_zero { app.af_write!(0.0) } }
       app.af_refusals.should eq(1)
       app.af_tail_dirty?.should be_true
     end
@@ -246,9 +244,7 @@ describe "a leave gesture under a held lock (note 400)" do
   it "Esc is refused at once, and the editor stays open with the text" do
     with_open_note do |app, db, notes, note|
       app.af_type!("typed ")
-      ms = holding_lock(db) { elapsed_ms { app.af_step("escape") } }
-
-      ms.should be < BOUND_MS
+      holding_lock(db) { began_at_zero { app.af_step("escape") } }
       app.af_mode.should eq(Burl::UI::App::Mode::EditBody)
       app.af_body_dirty?.should be_true
       app.af_refusals.should eq(1)
@@ -272,15 +268,13 @@ describe "a leave gesture under a held lock (note 400)" do
   it "refuses a selection change, keeping the note and its text" do
     with_two_notes do |app, db, notes, note, other|
       app.af_type!("typed ")
-      ms = holding_lock(db) do
-        elapsed_ms do
+      holding_lock(db) do
+        began_at_zero do
           app.af_select!(other.id)
           app.af_selected_id.should eq(other.id) # the click did move it
           app.af_sync!
         end
       end
-
-      ms.should be < BOUND_MS
       app.af_body_note_id.should eq(note.id)
       app.af_selected_id.should eq(note.id)
       app.af_mode.should eq(Burl::UI::App::Mode::EditBody)
@@ -370,15 +364,13 @@ describe "a Tree-mode edit under a held lock (note 400)" do
       app = Burl::UI::App.new(notes, db)
       app.af_select!(note.id)
       app.af_sync!
-      ms = holding_lock(db) do
-        elapsed_ms do
+      holding_lock(db) do
+        began_at_zero do
           app.af_tick_markdown!(0)
           app.af_select!(other.id)
           app.af_sync!
         end
       end
-
-      ms.should be < BOUND_MS
       app.af_body_line(0).should start_with("- [x] ")
       app.af_body_dirty?.should be_true
       app.af_body_note_id.should eq(note.id)

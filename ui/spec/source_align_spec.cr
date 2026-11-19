@@ -138,12 +138,11 @@ describe "Burl::UI::SourceAlign on non-ASCII bodies (#574)" do
     source.bytesize.should be >= 100_000
     source.ascii_only?.should be_false
     drawn = source.gsub("**", "")
-    elapsed = Time.measure do
-      shared = Burl::UI::SourceAlign::Source.new(source)
-      offsets = Burl::UI::SourceAlign.align(drawn, shared, 0, source.size)
-      offsets.size.should eq drawn.size
-      offsets.last.should eq source.size - 1
-    end
-    elapsed.should be < 1.second
+    shared = Burl::UI::SourceAlign::Source.new(source)
+    offsets = Burl::UI::SourceAlign.align(drawn, shared, 0, source.size)
+    offsets.size.should eq drawn.size
+    offsets.last.should eq source.size - 1
+    # Its time budget moved to the perf harness (plan 281 LOADBOUNDS, plan
+    # 1509), for markdown_spec's 100 KB parse's reason.
   end
 end

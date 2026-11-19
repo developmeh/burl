@@ -612,10 +612,31 @@ module Burl
       with_busy_timeout(Database::BUSY_TIMEOUT_MS) { yield }
     end
 
+    # **The specs' witness for "refused at once"** (plan 281 LOADBOUNDS):
+    # the fiber and the busy timeout of the last scoped window, set just
+    # before its `BEGIN IMMEDIATE`. A spec asserts `{Fiber.current, 0}` --
+    # the write could not wait -- instead of timing it, which flaked under
+    # load. It records a value `#apply_busy_timeout` already computed,
+    # inside the lock it already takes: a value-type tuple, so nothing is
+    # allocated, and an unscoped window returns before it is written.
+    # Nothing reads it but the specs.
+    @@last_scoped_begin : {Fiber, Int32}? = nil
+
+    def self.last_scoped_begin : {Fiber, Int32}?
+      @@busy_timeouts_lock.synchronize { @@last_scoped_begin }
+    end
+
+    def self.forget_last_scoped_begin! : Nil
+      @@busy_timeouts_lock.synchronize { @@last_scoped_begin = nil }
+    end
+
     # The connection's own busy timeout, when this window overrides it;
     # nil when there is no override to undo.
     private def self.apply_busy_timeout(conn : DB::Connection) : Int64?
-      ms = @@busy_timeouts_lock.synchronize { @@busy_timeouts[Fiber.current]? } || return nil
+      ms = @@busy_timeouts_lock.synchronize do
+        fiber = Fiber.current
+        @@busy_timeouts[fiber]?.tap { |set| @@last_scoped_begin = {fiber, set} if set }
+      end || return nil
       own = conn.scalar("PRAGMA busy_timeout").as(Int64)
       conn.exec "PRAGMA busy_timeout = #{ms}"
       own

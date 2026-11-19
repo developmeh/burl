@@ -47,7 +47,15 @@ end
 
 # A frame at 60 fps is ~16 ms; the bound leaves room for a slow machine
 # and is still two orders under the 5 s it replaces.
-private BOUND_MS = 100
+# "Refused at once", without a clock (plan 281 LOADBOUNDS): the frame's
+# write began at busy_timeout 0, on WriteTransaction's own witness
+# (`.last_scoped_begin`). It was `< 100` ms, which flaked under box load;
+# a write that began at 0 cannot have waited, however loaded the machine.
+private def began_at_zero(&) : Nil
+  Burl::WriteTransaction.forget_last_scoped_begin!
+  yield
+  Burl::WriteTransaction.last_scoped_begin.should eq({Fiber.current, 0})
+end
 
 private def with_shader_file(&)
   previous = ENV["BURL_UI_SETTINGS"]?
@@ -79,19 +87,11 @@ private def holding_lock(db : Burl::Database, &)
   end
 end
 
-private def elapsed_ms(&) : Float64
-  t = Time.instant
-  yield
-  (Time.instant - t).total_milliseconds
-end
-
 describe "Bind under a held lock refuses at once (plan 186, note 390)" do
   it "refuses a bind inside a frame, keeps the panel open and writes nothing" do
     with_shader_file do |app, db, bindings|
       app.bb_open_bind!("divider", "grain")
-      ms = holding_lock(db) { elapsed_ms { app.bb_step("bind-commit") } }
-
-      ms.should be < BOUND_MS
+      holding_lock(db) { began_at_zero { app.bb_step("bind-commit") } }
       app.bb_status.should eq("binding not saved: the file is busy")
       app.bb_mode.should eq(Burl::UI::App::Mode::DecorateBind)
       bindings.find("divider").should be_nil
@@ -102,9 +102,7 @@ describe "Bind under a held lock refuses at once (plan 186, note 390)" do
     with_shader_file do |app, db, bindings|
       bindings.set("divider", "grain")
       app.bb_open_bind!("divider", nil)
-      ms = holding_lock(db) { elapsed_ms { app.bb_step("bind-commit") } }
-
-      ms.should be < BOUND_MS
+      holding_lock(db) { began_at_zero { app.bb_step("bind-commit") } }
       app.bb_status.should eq("binding not saved: the file is busy")
       bindings.find("divider").try(&.shader).should eq("grain")
     end

@@ -445,13 +445,15 @@ describe "Burl::UI::Markdown source ranges" do
     line = "é *ü* — `漢` 😀 x\n"
     source = line * (100_000 // line.bytesize + 1)
     leaves = [] of Burl::UI::Markdown::Node
-    elapsed = Time.measure { leaves = inline_leaves(Burl::UI::Markdown.parse(source)) }
+    leaves = inline_leaves(Burl::UI::Markdown.parse(source))
     leaves.size.should be > 20_000
     # Still right at the far end, where a wrong byte-to-character step
     # would have drifted furthest.
     last = leaves.last
     source[last.source_start...last.source_end].should eq last.literal
-    elapsed.should be < 1.second
+    # Its time budget moved to the perf harness (plan 281 LOADBOUNDS, plan
+    # 1509): a wall-clock bound in a spec flakes under box load, and no
+    # operation count is exposed to assert instead.
   end
 
   it "leaves every other node at -1" do

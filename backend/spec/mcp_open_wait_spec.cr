@@ -31,7 +31,9 @@ describe "Burl::MCP.open_waiting" do
           # The fixture fired: the first attempt met the lock, so it waited.
           log.to_s.should contain("#{path} is busy: another process holds its write lock")
           took.should be >= 7.seconds
-          took.should be < 20.seconds
+          # Opened at all is the event that it beat its 20 s budget:
+          # `open_waiting` raises at the budget rather than returning (plan
+          # 281 LOADBOUNDS dropped a `took < 20.seconds` that said the same).
         end
       end
     end

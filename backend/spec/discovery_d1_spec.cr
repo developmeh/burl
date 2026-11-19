@@ -521,7 +521,10 @@ describe Burl::Discovery::Lister do
     lister.close
     took = Time.instant - started
     STDERR.puts "  (close returned in #{took.total_milliseconds.round(3)} ms with the release held)"
-    took.should be < 50.milliseconds
+    # The event, not the time (plan 281 LOADBOUNDS): the gate is still
+    # holding the socket's close, so nothing has closed yet. A close that
+    # waited for the release could not return before it. The `< 50 ms`
+    # bound that stood here flaked under box load and proved no more.
     browser.closed_in.should be_empty
     gate.close
     eventually { !browser.closed_in.empty? }
