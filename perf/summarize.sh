@@ -13,10 +13,17 @@
 # The two ends are not symmetric, and with few samples a percentile is a
 # sample, not an interpolation (burl-support measured this, 2026-11-18). Values are ms, except
 # a measure ending .cached_kib, which is KiB (the cache controls).
+#
+# An IMPOSSIBLE value fails the summary too, recorded-only measures
+# included: a negative sample, or one over 600,000 (ten minutes, past the
+# longest wait in the harness, 180 s), .cached_kib excepted. startup.cold
+# once read -1,795,072,162,736 ms, minus the epoch, and passed because cold
+# start is recorded and not judged (plan 1509, 2026-11-19).
 set -euo pipefail
 [ "$#" -gt 0 ] || { echo "usage: summarize.sh SAMPLES.tsv..." >&2; exit 2; }
 awk -F'\t' '
   NF != 3 || $3 !~ /^-?[0-9]+([.][0-9]+)?$/ { bad++; print "summarize: not a sample: " $0 > "/dev/stderr"; next }
+  $3 + 0 < 0 || ($1 !~ /[.]cached_kib$/ && $3 + 0 > 600000) { bad++; print "summarize: impossible value: " $0 > "/dev/stderr"; next }
   {
     if (!($1 in n)) order[++k] = $1
     v[$1, ++n[$1]] = $3 + 0
