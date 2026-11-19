@@ -3445,6 +3445,9 @@ module Burl
           # ...and over it, each open card's controls and editor.
           draw_reading_remarks_over(structured)
           draw_read_caret(structured)
+          # Plan 285 D1: the position Escape kept, dimmed, while no live
+          # caret is drawn.
+          draw_read_kept(structured)
           # #325's drop target, after the grid and over it. Here rather
           # than inside `#matrix_layout` because it is a rectangle that
           # changes no geometry, and putting the drag's state into that

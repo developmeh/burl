@@ -1,5 +1,6 @@
 require "./app"
 require "./app_structured_view"
+require "./app_read_kept"
 
 module Burl
   module UI
@@ -208,6 +209,11 @@ module Burl
         @read_caret = offset
         @read_anchor = anchor
         @read_caret_note = @body_note_id
+        # One caret at a time (plan 285 D1): a live caret takes the dimmed
+        # one's place, and a later blur must not bring the old one back.
+        # A click is one of these (Paul, REVIEW 1539: "a live reading caret
+        # goes where you clicked, and the dimmed caret is cleared").
+        read_forget_kept!
       end
 
       private def read_selection_anchor : Int32?
@@ -646,19 +652,6 @@ module Burl
         @read_desired_x = nil
       end
 
-      # Coming back from the editor with Escape: the tree takes the keys,
-      # in one press as it always has (Paul, #476), and the position the
-      # editor was at is kept -- not drawn, since the tree has the keys --
-      # for the next time the editor is entered from here.
-      @read_kept : Int32? = nil
-      @read_kept_note : Int64? = nil
-
-      private def read_take_from_editor! : Nil
-        read_blur!
-        @read_kept = body_offset_of(@body_editor.cursor)
-        @read_kept_note = @body_note_id
-      end
-
       # This frame's keys, when the body has them. Says whether it did,
       # which is what keeps the tree's arrows and its Enter / Delete off
       # the same presses (`#update_tree`). Ctrl chords are not taken:
@@ -720,10 +713,10 @@ module Burl
         if read_caret
           read_hand_to_editor!
           read_blur!
-        elsif (kept = @read_kept) && @read_kept_note == @body_note_id
+        elsif kept = read_kept
           @body_editor.move_to(atomic_pos(body_pos_of(kept), nil), extending: false)
         end
-        @read_kept = nil
+        read_forget_kept!
       end
 
       # The calendar's click (Paul, #476 Q-K): it enters the editor as it
@@ -777,6 +770,7 @@ module Burl
       # pane's other per-frame records before it draws.
       private def forget_read_caret_frame! : Nil
         @drawn_read_caret = nil
+        forget_read_kept_frame!
       end
     end
   end

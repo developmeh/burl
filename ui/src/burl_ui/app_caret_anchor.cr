@@ -16,7 +16,9 @@ module Burl
 
       # The caret's visual row in the pane's layout and the layout's row
       # count -- the reading caret in the reading view, the editor's caret
-      # in the editor -- or nil when neither is placed.
+      # in the editor -- or nil when neither is placed. With no reading
+      # caret, the dimmed one Escape kept stands in for it, so an outside
+      # write keeps that at its height too (plan 285 D1, REVIEW 1539 Q4).
       private def caret_visual_row : {Int32, Int32}?
         if editing_body?
           layout = body_layout
@@ -24,7 +26,7 @@ module Burl
           rows = body_rows(wrapped)
           index = layout.visual_index_of(display_pos(@body_editor.cursor), wrapped) || return nil
           {rows.visual_of(index), rows.size}
-        elsif (offset = read_caret) && (lines = read_caret_lines) && (stop = read_caret_stop(lines, offset))
+        elsif (offset = read_caret || read_kept) && (lines = read_caret_lines) && (stop = read_caret_stop(lines, offset))
           {stop.row, lines.size}
         end
       end

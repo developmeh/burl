@@ -4322,6 +4322,10 @@ module Burl
         @body_text_at_load = @body_editor.text
         refresh_dangling_links!
         restore_read_line_anchor!(read_at)
+        # The position the last Escape kept is held by line, so the rebuild
+        # only has to drop it for another note or a line that is gone (plan
+        # 285 D1).
+        restore_read_kept!(prior_note)
         # Always set, so a keep pending for another note never survives a
         # switch to this one.
         defer_caret_screen_row!(@body_note_id, prior_note == @body_note_id && !editing_body? ? read_screen : nil)

@@ -1,0 +1,7 @@
+# Plan 285 D1, Q2's click (Paul, REVIEW 1539: "The click works as it does
+# today: a live reading caret goes where you clicked, and the dimmed caret
+# is cleared"). The click is on line 6, far from line 30.
+mode Tree
+read_focus yes
+read_caret before Line 6.
+read_kept none

@@ -7490,7 +7490,11 @@ seen-view-author-merged	expand-all,edit-body,select-all,clipboard:# Release chec
 seen-view-author-theirs	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,attribute-all:import:Mac copy:lenovo:3f9a2c1b77e0d4a5:theirs,pointer:520:128,wait:1	4	1280x800
 seen-view-author-bar	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,pointer:401:128,wait:1	4	1280x800
 seen-view-author-drain	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,pointer:520:128,wait:1	8	1280x800
-seen-view-author-narrow	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,attribute-all:import:Mac copy:lenovo:3f9a2c1b77e0d4a5,pointer:400:80,wait:1	4	700x450
+# seen-view-author-narrow: "down,up" after the paste's Escape is plan 285 D1. Escape leaves a
+# dimmed caret on the last line, and Q4 keeps it at its height through the writes
+# below, which scrolls this narrow view to the bottom and off the card. The trip
+# to another note clears it (Q3), so this frame stays about the card.
+seen-view-author-narrow	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,down,up,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,attribute-all:import:Mac copy:lenovo:3f9a2c1b77e0d4a5,pointer:400:80,wait:1	4	700x450
 seen-view-author-removed	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,pointer:520:150,wait:1	4	1280x800
 seen-view-author-old-version	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,pointer:520:107,wait:1	4	1280x800
 seen-view-author-unchanged	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,pointer:520:85,wait:1	4	1280x800
@@ -8230,3 +8234,19 @@ keep-place-tasks-mode	down,down,down,down,down,down,down,down,down,down,frame:2,
 composition-view	expand-all,down,frame-view-fixture:animating,frame-view-toggle,composition-fixture,composition-view	4	1280x800
 composition-view-preflip	expand-all,down,frame-view-fixture:idle,frame-view-toggle,composition-view	4	1280x800
 composition-view-escape	expand-all,down,frame-view-fixture:idle,frame-view-toggle,composition-view,escape	4	1280x800
+# Plan 285 D1 (note 1496), Paul's rulings on REVIEW 1539: after Escape out
+# of the editor the reading caret stays drawn, dimmed, where the editor's
+# caret was. Each starts as 1539's frames do: Getting started as 60 lines
+# (seed/readkept-dimmed.sql), a click on line 30, Enter, Escape.
+# readkept-dimmed is D1-2 (Q1); readkept-ctrl-e is D1-3 (Q2: Ctrl+E picks it
+# up); readkept-click-far is Q2's click (a live caret where you clicked, the
+# dimmed one gone); readkept-round-trip is D1-5 and back (Q3: none);
+# readkept-written-above is D1-4 (Q4: three lines written above, the caret
+# keeps line 30 at y 648, scroll 0 to 3); readkept-line-gone is Q4's other
+# half (line 30 deleted by id, the caret cleared).
+readkept-dimmed	expand-all,down,click:430:659,read-edit,escape	4	1280x800
+readkept-ctrl-e	expand-all,down,click:430:659,read-edit,escape,edit-body	4	1280x800
+readkept-click-far	expand-all,down,click:430:659,read-edit,escape,click:430:120	4	1280x800
+readkept-round-trip	expand-all,down,click:430:659,read-edit,escape,down,up	4	1280x800
+readkept-written-above	expand-all,down,click:430:659,read-edit,escape,remote-insert:2:- Written above 1.,remote-insert:2:- Written above 2.,remote-insert:2:- Written above 3.	4	1280x800
+readkept-line-gone	expand-all,down,click:430:659,read-edit,escape,remote-remove:29:	4	1280x800

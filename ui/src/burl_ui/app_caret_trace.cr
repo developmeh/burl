@@ -49,6 +49,14 @@ module Burl
               j.field "read_line_id", @body_editor.line_id(pos.row)
             end
             j.field "read_y", @drawn_read_caret.try(&.[1])
+            # Plan 285 D1: the position Escape kept, drawn dimmed.
+            if offset = read_kept
+              pos = body_pos_of(offset)
+              j.field "kept_row", pos.row
+              j.field "kept_col", pos.col
+              j.field "kept_line_id", @body_editor.line_id(pos.row)
+            end
+            j.field "kept_y", @drawn_read_kept.try(&.[1])
             j.field "scroll", @body_scroll.offset
             j.field "lines", @body_editor.line_count
           end

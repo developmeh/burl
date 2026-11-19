@@ -185,9 +185,12 @@ module Burl
       # there was no caret, and only the note and the expansion come back:
       # the editor's cursor sits at the top of every note, and taking it
       # drew a caret nobody placed (the first full render, 12 scenarios).
+      # With no reading caret, the dimmed one the last Escape kept comes
+      # back the same way, still dimmed (`kept`; plan 285 D1, REVIEW 1539
+      # Q4: a write leaves it on its line).
       record MergePlace, note_id : Int64?, expanded : Array(Int64),
         line_id : String?, col : Int32, screen : Int32?, editing : Bool,
-        before : Array(Note)
+        before : Array(Note), kept : Bool = false
 
       # The view the first covering overlay found (`#remember_note_view!`).
       @note_view_before_overlay : Mode = Mode::Tree
@@ -211,11 +214,12 @@ module Burl
           line_id = @body_editor.line_id(cursor.row)
           col = cursor.col
           screen = editor_caret_screen_row
-        elsif (offset = read_caret) && (at = read_line_of(offset))
+        elsif (offset = read_caret || read_kept) && (at = read_line_of(offset))
           line_id, col = at
           screen = caret_screen_row
         end
-        MergePlace.new(@body_note_id, expanded, line_id, col, screen, editing, @notes.all)
+        MergePlace.new(@body_note_id, expanded, line_id, col, screen, editing, @notes.all,
+          kept: !editing && read_caret.nil? && !line_id.nil?)
       end
 
       # Returns the footer sentence when the merge deleted the note you had
@@ -246,6 +250,9 @@ module Burl
           @mode = Mode::EditBody
           @body_editor.move_to(pos)
           keep_caret_screen_row!(screen)
+        elsif place.kept
+          read_keep_at!(body_offset_of(pos))
+          defer_caret_screen_row!(@body_note_id, screen)
         else
           read_focus_at!(body_offset_of(pos))
           # At the next draw: C3's deferred keep, which lays nothing out here.

@@ -1,9 +1,11 @@
 # #476 (Paul, Q-I and Q-L): Escape out of the editor gives the tree the
-# keys in one press and draws no caret, but keeps the position; Ctrl+E
-# (`edit-body`) re-enters the editor there -- before "claim", where the
-# double-click put it -- rather than at the top of the note. Via a trip
-# to the next note and back, which reloads the editor: without that the
-# editor still holds its own cursor and this would pass with or without
-# the kept position.
+# keys in one press and keeps the position, and Ctrl+E (`edit-body`)
+# re-enters the editor there. Plan 285 D1 changed what a trip to another
+# note does to it (Paul, REVIEW 1539 Q3: "Cleared; coming back shows
+# none"): this scenario's trip to the next note and back now clears the
+# kept position, so Ctrl+E opens the editor at the top of the note, not
+# before "claim" where the double-click put it. readkept-ctrl-e is
+# Ctrl+E resuming at a kept position, with no trip.
 mode EditBody
-body_caret before claim, an *italic*
+body_caret before # A nested note
+read_kept none
