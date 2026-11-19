@@ -80,7 +80,7 @@ established	internal/boxd/poweroff.go	s/fields\[3\] == "01"/fields[3] != "01"/	b
 # line. `wakebound` stretches the wait to twice wake_timeout, which go
 # test's fake clock measures; a mutant that removed the deadline would
 # loop until go test's own 10-min timeout, so the loop is `wakepoll`.
-spillafter	internal/route/route.go	s/if p\.Exit == 0 \{/if true {/
+spillafter	internal/route/route.go	s/case p\.Exit != 0:/case false:/
 spillset	internal/route/route.go	s/if b\.Name != routed \{/if b.Name != routed || true {/
 spilltimeout	internal/route/route.go	s/case r\.TimedOut:/case false:/
 wakecached	internal/wake/wake.go	s/age < int64/age > int64/	parity

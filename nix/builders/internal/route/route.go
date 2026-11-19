@@ -214,10 +214,10 @@ func decideRemote(cfg *config.Config, kind string, req Request, pr Probes, p *Pl
 	}
 	decideFrom(cfg, tried, waiter, pr, p)
 	switch {
-	case p.Exit != 0:
+	case p.Exit != 0: // rule:spillafter
 	case pinned:
 		pin(cfg, remotes, req, p)
-	default: // rule:spillafter
+	default:
 		spill(cfg, pr, p)
 	}
 	return p
