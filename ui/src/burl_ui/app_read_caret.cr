@@ -1,5 +1,6 @@
 require "./app"
 require "./app_structured_view"
+require "./app_read_kept"
 
 module Burl
   module UI

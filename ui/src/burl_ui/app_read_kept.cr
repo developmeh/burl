@@ -1,5 +1,4 @@
 require "./app"
-require "./app_read_caret"
 
 module Burl
   module UI
