@@ -285,6 +285,9 @@ module Burl
         row rows, c, 0, Key::Down, "bind-down", N, ANY
         row rows, c, 1, Key::Up, "bind-up", N, ANY
         row rows, c, 2, Key::Enter, "bind-commit", N, ANY
+        # SE1 (plan 186 slice 10): E edits the selected shader. Accel is
+        # not ignored, so Ctrl+E stays free.
+        row rows, c, 3, Key::E, "shader-edit", N, S | L
 
         # update_serve and update_tracing. Tab moves between fields, with
         # Accel up: with Accel held, the field answers.

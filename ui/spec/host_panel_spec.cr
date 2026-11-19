@@ -51,6 +51,7 @@ private NAMES = {
   Burl::UI::HostPanel::Id::SectionMenu  => "section_menu",
   Burl::UI::HostPanel::Id::SpellMenu    => "spell_menu",
   Burl::UI::HostPanel::Id::Bind         => "panel.bind",
+  Burl::UI::HostPanel::Id::ShaderEditor => "panel.shader_editor",
   Burl::UI::HostPanel::Id::Bell         => "panel.bell",
   Burl::UI::HostPanel::Id::Composition  => "panel.composition",
 }
@@ -124,6 +125,9 @@ describe Burl::UI::HostPanel do
       Burl::UI::HostPanel::Id::FileBrowser, Burl::UI::HostPanel::Id::Conflicts,
       Burl::UI::HostPanel::Id::MergeEditor, Burl::UI::HostPanel::Id::ImportPick,
       Burl::UI::HostPanel::Id::SvgOffer,
+      # Plan 186 slice 10: a press outside the shader editor must not
+      # throw away an unsaved edit; Esc and Cancel close it.
+      Burl::UI::HostPanel::Id::ShaderEditor,
     ]
     Burl::UI::HostPanel::Id.values.each do |id|
       Burl::UI::HostPanel.new(FakeHost.new, id).clicks_away?.should eq !stays.includes?(id)

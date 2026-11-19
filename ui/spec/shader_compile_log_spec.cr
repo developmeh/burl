@@ -20,6 +20,11 @@ private MESA_CAPTURE = <<-OUT
   0:15(23): error: type mismatch
   OUT
 
+# The errors as (message, line) pairs, so one `eq` reads the whole list.
+private def pairs(outcome : Burl::UI::ShaderCompileLog::Outcome) : Array({String, Int32?})
+  outcome.errors.map { |e| {e.message, e.line} }
+end
+
 private def fd1_target : String
   File.readlink("/proc/self/fd/1")
 end
@@ -46,59 +51,78 @@ end
 
 describe Burl::UI::ShaderCompileLog do
   describe ".parse" do
-    it "reads Mesa's first error and the line it names" do
-      out = Log.parse(MESA_CAPTURE, Failure::Compile)
-      out.ok?.should be_false
-      out.failure.should eq(Failure::Compile)
-      out.message.should eq("0:15(23): error: `fragColr' undeclared")
-      out.line.should eq(15)
+    # Paul, REVIEW 1506: "every error, each line marked in the source".
+    it "reads every one of Mesa's errors, in order, with the lines they name" do
+      outcome = Log.parse(MESA_CAPTURE, Failure::Compile)
+      outcome.ok?.should be_false
+      outcome.failure.should eq(Failure::Compile)
+      pairs(outcome).should eq([{"0:15(23): error: `fragColr' undeclared", 15},
+                                {"0:15(23): error: type mismatch", 15}])
+      outcome.marked_lines.should eq([15])
+    end
+
+    it "marks each line named once, in source order, across errors on several lines" do
+      captured = "WARNING: SHADER: [ID 5] Compile error: 0:21(4): error: syntax error\n" \
+                 "0:9(2): error: `x' undeclared\n" \
+                 "0:21(9): error: type mismatch\n"
+      outcome = Log.parse(captured, Failure::Compile)
+      outcome.errors.map(&.line).should eq([21, 9, 21])
+      outcome.marked_lines.should eq([9, 21])
     end
 
     # burl-support's break pass, CL2: Mesa lists warnings and errors in
-    # source order, so the log's first line can be a warning.
-    it "reads the first error, not a warning printed above it" do
+    # source order, so a warning can sit among the errors.
+    it "leaves out a warning printed among the errors" do
       captured = "WARNING: SHADER: [ID 5] Compile error: 0:3(10): warning: `unused' declared but not used\n" \
                  "0:15(23): error: `fragColr' undeclared\n"
-      out = Log.parse(captured, Failure::Compile)
-      out.message.should eq("0:15(23): error: `fragColr' undeclared")
-      out.line.should eq(15)
+      pairs(Log.parse(captured, Failure::Compile)).should eq([{"0:15(23): error: `fragColr' undeclared", 15}])
     end
 
     it "reads the driver's log only up to raylib's next line" do
-      captured = "WARNING: SHADER: [ID 5] Compile error: syntax error, unexpected end of file\n" \
+      captured = "WARNING: SHADER: [ID 5] Compile error: 0:4(1): error: one\n" \
                  "INFO: SHADER: [ID 6] 0:9(2): error: some other shader's error\n"
-      out = Log.parse(captured, Failure::Compile)
-      out.message.should eq("syntax error, unexpected end of file")
-      out.line.should be_nil
+      pairs(Log.parse(captured, Failure::Compile)).should eq([{"0:4(1): error: one", 4}])
+    end
+
+    # Measured on llvmpipe (Mesa 26.1.6) in the render scenario
+    # se-compile-error: a kind can stand before the word.
+    it "reads a Mesa error with a kind before the word, and marks its line" do
+      captured = "WARNING: SHADER: [ID 5] Compile error: 0:1(5): preprocessor error: syntax error, unexpected HASH_TOKEN\n"
+      pairs(Log.parse(captured, Failure::Compile)).should eq([{"0:1(5): preprocessor error: syntax error, unexpected HASH_TOKEN", 1}])
     end
 
     it "reads NVIDIA's wording and the line it names" do
       captured = "WARNING: SHADER: [ID 5] Compile error: 0(7) : error C1008: undefined variable \"fragColr\"\n"
-      out = Log.parse(captured, Failure::Compile)
-      out.message.should eq("0(7) : error C1008: undefined variable \"fragColr\"")
-      out.line.should eq(7)
+      pairs(Log.parse(captured, Failure::Compile)).should eq([{"0(7) : error C1008: undefined variable \"fragColr\"", 7}])
     end
 
-    it "still shows a message whose wording names no line, and marks none" do
+    it "still shows a log whose wording it cannot read, as one error marking no line" do
       captured = "WARNING: SHADER: [ID 5] Compile error: syntax error, unexpected end of file\n"
-      out = Log.parse(captured, Failure::Compile)
-      out.message.should eq("syntax error, unexpected end of file")
-      out.line.should be_nil
+      outcome = Log.parse(captured, Failure::Compile)
+      pairs(outcome).should eq([{"syntax error, unexpected end of file", nil}])
+      outcome.marked_lines.should be_empty
     end
 
     it "keeps the failure when the driver printed nothing" do
-      out = Log.parse("", Failure::Compile)
-      out.failure.should eq(Failure::Compile)
-      out.message.should be_nil
-      out.line.should be_nil
+      outcome = Log.parse("", Failure::Compile)
+      outcome.failure.should eq(Failure::Compile)
+      outcome.errors.should be_empty
+    end
+
+    # burl-support2's break pass: Mesa words a link error with no place.
+    it "lists every link error, and an unplaced error among placed ones" do
+      link = "WARNING: SHADER: [ID 7] Link error: error: input `a' mismatch\nerror: input `b' mismatch\n"
+      pairs(Log.parse(link, Failure::Link)).should eq([{"error: input `a' mismatch", nil}, {"error: input `b' mismatch", nil}])
+      mixed = "WARNING: SHADER: [ID 5] Compile error: 0:4(1): error: one\nerror: too many errors\n"
+      pairs(Log.parse(mixed, Failure::Compile)).should eq([{"0:4(1): error: one", 4}, {"error: too many errors", nil}])
     end
 
     it "reads a link error, and only for a link failure" do
       captured = "WARNING: SHADER: [ID 7] Failed to link shader program\n" \
                  "WARNING: SHADER: [ID 7] Link error: error: fragment shader input `fragTexCoord' has type vec3, but vertex output has type vec2\n"
-      Log.parse(captured, Failure::Link).message.should eq(
-        "error: fragment shader input `fragTexCoord' has type vec3, but vertex output has type vec2")
-      Log.parse(captured, Failure::Compile).message.should be_nil
+      pairs(Log.parse(captured, Failure::Link)).should eq(
+        [{"error: fragment shader input `fragTexCoord' has type vec3, but vertex output has type vec2", nil}])
+      Log.parse(captured, Failure::Compile).errors.should be_empty
     end
   end
 

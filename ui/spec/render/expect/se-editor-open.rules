@@ -1,0 +1,9 @@
+# Plan 186 slice 10, SE2: Edit on grain opens the editor in the bind
+# panel's place; nothing compiled yet.
+mode ShaderEdit
+shader_editor grain
+shader_compiled not-yet
+shader_dirty false
+shader_marked none
+covered_by_design context.rule panel.shader_editor 1
+covered_by_design body.scrollbar panel.shader_editor 1

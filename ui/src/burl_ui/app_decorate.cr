@@ -1,5 +1,6 @@
 require "./app"
 require "./regions"
+require "./app_shader_editor"
 
 module Burl
   module UI
@@ -35,9 +36,21 @@ module Burl
     # what you pick is what you saw -- less Decorate's own outline and
     # tag, which are chrome about the pick and never its target.
     class App
-      # `#decorating?`: either half of the mode.
+      # The shader editor's way in and out of its mode (plan 186 slice 10),
+      # here with the rest of Decorate's mode changes, so `@mode` keeps the
+      # writers it has (`burl-seams`).
+      def enter_shader_edit_mode! : Nil
+        @mode = Mode::ShaderEdit
+      end
+
+      def leave_shader_edit_mode! : Nil
+        @mode = Mode::DecorateBind
+      end
+
+      # `#decorating?`: any part of the mode -- picking, the bind panel, or
+      # the shader editor opened from it (plan 186 slice 10).
       def decorating? : Bool
-        @mode == Mode::Decorate || @mode == Mode::DecorateBind
+        @mode == Mode::Decorate || @mode == Mode::DecorateBind || @mode == Mode::ShaderEdit
       end
 
       # The pointer a script pins (`decorate-pointer:x:y`); nil means the
@@ -67,6 +80,7 @@ module Burl
       BIND_BUTTON_W     = 64
       BIND_BUTTON_H     = 20
       BIND_NONE         = "none (undecorated)"
+      BIND_NEW_SHADER   = "+ new shader"
       BIND_EMPTY_LINES  = ["This file carries no shaders yet. One arrives through",
                            "burl-mcp or a theme; the shader editor comes later."]
 
@@ -178,6 +192,10 @@ module Burl
       # the panel while it is up. The scripted `click:` step routes here in this
       # mode, so `click:x:y` and a press reach the same outcome.
       def decorate_click(px : Int32, py : Int32) : Nil
+        if @mode == Mode::ShaderEdit
+          shader_editor_press!(px, py)
+          return
+        end
         if @mode == Mode::DecorateBind
           handle_bind_click(px, py)
           return
@@ -266,6 +284,10 @@ module Burl
           @actions["bind-commit"].call
           return
         end
+        if bind_has_shaders? && inside?(bind_edit_rect, mx, my)
+          @actions["shader-edit"].call
+          return
+        end
         if inside?(bind_cancel_rect, mx, my)
           @actions["escape"].call
           return
@@ -279,8 +301,22 @@ module Burl
         px >= x && px < x + w && py >= y && py < y + h
       end
 
+      # The shaders, "none", and "+ new shader" after them (SE1). An
+      # empty file keeps DM8's two lines and no "+ new shader": no frame
+      # draws one there.
       private def bind_selectable_rows : Int32
-        bind_has_shaders? ? @bind_rows.size : 1
+        bind_has_shaders? ? @bind_rows.size + 1 : 1
+      end
+
+      # Is the selection on "+ new shader"?
+      def bind_new_row_selected? : Bool
+        bind_has_shaders? && @bind_selected == @bind_rows.size
+      end
+
+      # The shader Edit and E would open: nil on "none" and on
+      # "+ new shader".
+      def bind_selected_shader : String?
+        @bind_rows[@bind_selected]? unless bind_new_row_selected?
       end
 
       def bind_move!(delta : Int32) : Nil
@@ -294,6 +330,12 @@ module Burl
       def bind_commit! : Nil
         return unless @mode == Mode::DecorateBind
         return unless bind_has_shaders?
+        # Enter on "+ new shader" opens the editor on it: there is nothing
+        # yet to bind.
+        if bind_new_row_selected?
+          open_new_shader!
+          return
+        end
         region = @decorate_picked || return
         shader = @bind_rows[@bind_selected]?
         begin
@@ -356,7 +398,7 @@ module Burl
       # The bind panel's rows: the list, then the "current" line when the
       # file has shaders, or the two lines saying how one arrives.
       private def bind_panel_line_count : Int32
-        bind_has_shaders? ? @bind_rows.size + 1 : 1 + BIND_EMPTY_LINES.size
+        bind_has_shaders? ? @bind_rows.size + 2 : 1 + BIND_EMPTY_LINES.size
       end
 
       # DM5/DM8: 360 wide, its left edge 40 past the tree's divider and its
@@ -377,6 +419,12 @@ module Burl
       private def bind_button_rect : Tuple(Int32, Int32, Int32, Int32)
         x, _, w, _ = bind_panel_bounds
         {x + w - 150, bind_buttons_y, BIND_BUTTON_W, BIND_BUTTON_H}
+      end
+
+      # SE1: Edit, left of Bind.
+      private def bind_edit_rect : Tuple(Int32, Int32, Int32, Int32)
+        x, _, w, _ = bind_panel_bounds
+        {x + w - 222, bind_buttons_y, BIND_BUTTON_W, BIND_BUTTON_H}
       end
 
       private def bind_cancel_rect : Tuple(Int32, Int32, Int32, Int32)
@@ -485,6 +533,12 @@ module Burl
             draw_text(label, x + 16, ry + 4, 14, i == @bind_selected ? Chrome.ink : Palette.text)
             ry += BIND_ROW_H
           end
+          # SE1: "+ new shader" ends the list.
+          if bind_new_row_selected?
+            Raylib.draw_rectangle(x + 8, ry, w - 16, BIND_ROW_H, HIGHLIGHT)
+          end
+          draw_text(BIND_NEW_SHADER, x + 16, ry + 4, 14, bind_new_row_selected? ? Chrome.ink : Palette.link)
+          ry += BIND_ROW_H
           current = @decorate_picked.try { |r| bound_shader(r) } || "none"
           draw_text("current: #{current}", x + 16, ry + 5, 12, Palette.muted)
         else
@@ -506,15 +560,25 @@ module Burl
         cx, cy, cw, ch = bind_cancel_rect
         draw_thin_outline(cx, cy, cw, ch, Chrome.border)
         draw_text("Cancel", cx + (cw - measure_text("Cancel", 12)) // 2, cy + 4, 12, Palette.text)
-        draw_text("Enter binds - Esc cancels", x + 12, by + 4, 12, Palette.muted)
+        if bind_has_shaders?
+          # SE1: Edit, live on any row but "none".
+          ex, ey, ew, eh = bind_edit_rect
+          live = bind_new_row_selected? || !bind_selected_shader.nil?
+          draw_thin_outline(ex, ey, ew, eh, Chrome.border)
+          draw_text("Edit", ex + (ew - measure_text("Edit", 12)) // 2, ey + 4, 12, live ? Palette.text : Chrome.hint)
+          draw_text("E edits it", x + 12, by + 4, 12, Palette.muted)
+        else
+          draw_text("Enter binds - Esc cancels", x + 12, by + 4, 12, Palette.muted)
+        end
       end
 
       # The mode line's words, or nil when the footer shows the file.
       def decorate_mode_line : String?
         return nil unless decorating?
+        return shader_edit_mode_line if @mode == Mode::ShaderEdit
         if @mode == Mode::DecorateBind
           region = @decorate_picked || ""
-          return bind_has_shaders? ? "#{region} - choose a shader - Enter binds - Esc cancels" : "#{region} - this file has no shaders - Esc leaves"
+          return bind_has_shaders? ? "#{region} - choose a shader - E edits it - Enter binds - Esc cancels" : "#{region} - this file has no shaders - Esc leaves"
         end
         return DECORATE_PANELS_LINE if decorate_panels_open?
         current = decorate_current
@@ -595,6 +659,7 @@ module Burl
             j.field "frozen", decorate_frozen
             j.field "bind_rows" { j.array { @bind_rows.each { |r| j.string(r || BIND_NONE) } } }
             j.field "bind_selected", @mode == Mode::DecorateBind ? @bind_selected : -1
+            shader_editor_manifest(j)
             j.field "bindings" do
               j.object do
                 begin

@@ -7298,6 +7298,19 @@ decorate-bind-panel	expand-all,down,decorate,decorate-pointer:383:300,decorate-p
 decorate-bound	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down,bind-commit	4	1280x800
 # DM7: bound, then picked again and "none" chosen: the row is gone.
 decorate-unbound	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down,bind-commit,decorate-pick,bind-up,bind-commit	4	1280x800
+# Plan 186 slice 10, SE2: Edit on grain opens panel.shader_editor in
+# the bind panel's place: the source in DejaVu Sans Mono with line
+# numbers, the log saying it has not compiled yet.
+se-editor-open	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down,shader-edit	4	1280x800
+# SE3: a stray word typed ahead of #version, then Ctrl+Enter: the
+# log lists every error, and each line one names is marked.
+se-compile-error	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down,shader-edit,type:oops ,shader-compile	4	1280x800
+# SE4: grain as saved compiles; nothing previews before the flip.
+se-compile-clean	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down,shader-edit,shader-compile	4	1280x800
+# SE5: Save writes it through the authored path and says so.
+se-saved	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down,shader-edit,shader-save	4	1280x800
+# SE1/m4: + new shader opens a starter source as shader-1.
+se-new-shader	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,shader-new	4	1280x800
 # Esc in the panel goes back to picking and writes nothing.
 decorate-panel-esc	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down,escape	4	1280x800
 # DM8: a file with no shaders; the panel still opens, with "none".

@@ -145,6 +145,7 @@ module Burl
         # Plan 186 slice 9 (`app_decorate.cr`): the `decorate` door and the
         # pick, climb and bind verbs a script drives before the flip.
         actions.merge!(decorate_actions)
+        actions.merge!(shader_editor_actions)
         # Slice 9b (`app_decorate_panels.cr`): the "panels >" list.
         actions.merge!(decorate_panels_actions)
         # Plan 1009's boards (`app_board_name.cr`).

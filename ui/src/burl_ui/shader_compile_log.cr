@@ -33,16 +33,26 @@ module Burl
     # to drain it, so a long enough log would hang burl. A file cannot
     # fill.
     module ShaderCompileLog
-      # What one compile said. `failure` is nil on success. `message` is
-      # the driver's first error, or the first line of its log when no
-      # line reads as an error; nil when nothing was printed. `line` is
-      # the source line that message names, when it names one. raylib
-      # truncates only its own format string (rcore.c `TraceLog`, 244
-      # characters); the driver's log goes through `%s` and arrives
+      # One error the driver reported: its text as printed, and the
+      # source line it names, when it names one.
+      record Error, message : String, line : Int32?
+
+      # What one compile said. `failure` is nil on success. `errors` is
+      # every error in the driver's log, in its order (Paul, REVIEW 1506:
+      # "every error, each line marked in the source"). When the log
+      # carries no line in a wording this reads as an error, it is the
+      # log's first line alone, unmarked; empty when nothing was printed.
+      # raylib truncates only its own format string (rcore.c `TraceLog`,
+      # 244 characters); the driver's log goes through `%s` and arrives
       # whole, every line of it.
-      record Outcome, failure : ShaderFailure?, message : String?, line : Int32? do
+      record Outcome, failure : ShaderFailure?, errors : Array(Error) do
         def ok? : Bool
           failure.nil?
+        end
+
+        # Every source line some error names, once each, in order.
+        def marked_lines : Array(Int32)
+          errors.compact_map(&.line).uniq!.sort!
         end
       end
 
@@ -97,14 +107,22 @@ module Burl
                     ShaderFailure::Link
                   end
         Raylib.unload_shader(shader)
-        failure ? parse(captured, failure) : Outcome.new(nil, nil, nil)
+        failure ? parse(captured, failure) : Outcome.new(nil, [] of Error)
       end
 
-      # Mesa: `0:15(23): error: ...`, file:line(column). NVIDIA:
+      # Mesa: `0:15(23): error: ...`, file:line(column), and a kind may
+      # come before the word (`0:1(5): preprocessor error: ...`, measured
+      # on llvmpipe, Mesa 26.1.6). NVIDIA:
       # `0(15) : error C1008: ...`, file(line). Any other driver's
       # wording still shows; it just marks no line.
-      MESA_LINE   = /\b\d+:(\d+)\(\d+\): error\b/
+      MESA_LINE   = /\b\d+:(\d+)\(\d+\): (?:[a-z]+ )?error\b/
       NVIDIA_LINE = /\b\d+\((\d+)\) : error\b/
+
+      # An error that names no place: how Mesa words every link error
+      # (`error: fragment shader input ...`), and the odd compile one. Kept
+      # as an error that marks nothing, so a link log with two mismatches
+      # lists both (burl-support2's break pass).
+      UNLOCATED_ERROR = /\Aerror\b/i
 
       # The start of every line raylib's `TraceLog` prints. A driver log
       # runs from the marker to the next of these; its own later lines
@@ -113,11 +131,12 @@ module Burl
 
       # Reads the outcome of a failed compile out of what raylib printed.
       #
-      # The first *error* in the driver's log, not its first line: Mesa
-      # lists warnings and errors in source order, so a warning on line 3
-      # comes before the error on line 15 that failed the compile
+      # Every *error* in the driver's log, not every line: Mesa lists
+      # warnings and errors in source order, so a warning on line 3 sits
+      # among the errors that failed the compile and is not one of them
       # (burl-support's break pass, CL2). When no line reads as an error
-      # in a wording this knows, the log's first line is shown, unmarked.
+      # in a wording this knows, the log's first line is the one error,
+      # unmarked.
       def self.parse(captured : String, failure : ShaderFailure) : Outcome
         marker = failure.compile? ? "Compile error: " : "Link error: "
         log = [] of String
@@ -135,9 +154,17 @@ module Burl
           end
         end
         log.reject!(&.empty?)
-        error = log.find { |l| MESA_LINE.matches?(l) || NVIDIA_LINE.matches?(l) }
-        line = error.try { |e| (MESA_LINE.match(e) || NVIDIA_LINE.match(e)).try(&.[1].to_i) }
-        Outcome.new(failure, error || log.first?, line)
+        errors = log.compact_map do |l|
+          if m = MESA_LINE.match(l) || NVIDIA_LINE.match(l)
+            Error.new(l, m[1].to_i)
+          elsif l.matches?(UNLOCATED_ERROR)
+            Error.new(l, nil)
+          end
+        end
+        if errors.empty? && (first = log.first?)
+          errors << Error.new(first, nil)
+        end
+        Outcome.new(failure, errors)
       end
     end
   end

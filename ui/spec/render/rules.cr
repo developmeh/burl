@@ -487,6 +487,13 @@ class Manifest
   getter bind_rows : Array(String)
   getter bind_selected : Int32
   getter bindings : Hash(String, String)
+  # The shader editor (plan 186 slice 10): see `#shader_editor_manifest`.
+  # `""` for the name and `"closed"` for compiled while it is not open.
+  getter shader_editor_name : String
+  getter shader_compiled : String
+  getter shader_marked : Array(Int32)
+  getter shader_dirty : Bool
+  getter shader_log : Array(String)
   # Its ANNOTATIONS rows, as drawn (plan 185 slice 3), and the header
   # button's label (`""` with none). Empty for a manifest that predates them.
   getter annotations : Array(String)
@@ -1008,6 +1015,12 @@ class Manifest
     @bind_rows = dec.try(&.["bind_rows"]?).try(&.as_a.map(&.as_s)) || [] of String
     @bind_selected = dec.try(&.["bind_selected"]?).try(&.as_i) || -1
     @bindings = dec.try(&.["bindings"]?).try(&.as_h.transform_values(&.as_s)) || {} of String => String
+    se = dec.try(&.["shader_editor"]?).try { |v| v.raw.nil? ? nil : v }
+    @shader_editor_name = se.try(&.["name"]?).try(&.as_s?) || ""
+    @shader_compiled = se.try(&.["compiled"]?).try(&.as_s?) || "closed"
+    @shader_marked = se.try(&.["marked"]?).try(&.as_a.map(&.as_i)) || [] of Int32
+    @shader_dirty = se.try(&.["dirty"]?).try(&.as_bool?) || false
+    @shader_log = se.try(&.["log"]?).try(&.as_a.map(&.as_s)) || [] of String
     @annotations = j["annotations"]?.try(&.as_a.map(&.as_s)) || [] of String
     @annotations_toggle = j["annotations_toggle"]?.try(&.as_s) || ""
     @body_scroll = j["body_scroll"]?.try(&.as_i) || -1
@@ -5037,6 +5050,39 @@ class Rules
         got_binding = @manifest.bindings[binding_region]? || "none"
         check "binding #{binding_region}: expected #{want_binding}, got #{got_binding}" do
           got_binding == want_binding
+        end
+      when "shader_editor"
+        # `shader_editor <name>`, or `none` when it is not open (plan 186
+        # slice 10). A new shader's name is its name field's text.
+        want_se = parts[1]? || "none"
+        got_se = @manifest.shader_editor_name.empty? ? "none" : @manifest.shader_editor_name
+        check "shader_editor: expected #{want_se}, got #{got_se}" do
+          got_se == want_se
+        end
+      when "shader_compiled"
+        # `ok`, `failed`, `not-yet` (opened, not compiled), or `closed`.
+        want_sc = parts[1]? || ""
+        check "shader_compiled: expected #{want_sc}, got #{@manifest.shader_compiled}" do
+          @manifest.shader_compiled == want_sc
+        end
+      when "shader_marked"
+        # The source lines the log marks, comma-separated; `none` for none.
+        want_sm = (parts[1]? || "none") == "none" ? [] of Int32 : parts[1].split(',').map(&.to_i)
+        check "shader_marked: expected #{want_sm.inspect}, got #{@manifest.shader_marked.inspect}" do
+          @manifest.shader_marked == want_sm
+        end
+      when "shader_dirty"
+        want_sd = parts[1]? == "true"
+        check "shader_dirty: expected #{want_sd}, got #{@manifest.shader_dirty}" do
+          @manifest.shader_dirty == want_sd
+        end
+      when "shader_log_line"
+        # `shader_log_line <i> <text>`: the log's line i (from 0), exactly.
+        sl_index = parts[1].to_i
+        want_sl = line.split(' ', 3)[2]? || ""
+        got_sl = @manifest.shader_log[sl_index]? || "(no line #{sl_index})"
+        check "shader_log_line #{sl_index}: expected #{want_sl.inspect}, got #{got_sl.inspect}" do
+          got_sl == want_sl
         end
       when "citations"
         # The CONTEXT column's CITATIONS rows (plan note 188, slice 6, frame

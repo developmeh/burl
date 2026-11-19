@@ -191,6 +191,7 @@ module Burl
         in Mode::SectionMenu  then kit_panel(HostPanel::Id::SectionMenu)
         in Mode::SpellMenu    then kit_panel(HostPanel::Id::SpellMenu)
         in Mode::DecorateBind then kit_panel(HostPanel::Id::Bind)
+        in Mode::ShaderEdit   then kit_panel(HostPanel::Id::ShaderEditor)
         in Mode::Bell         then kit_panel(HostPanel::Id::Bell)
         in Mode::Composition  then kit_panel(HostPanel::Id::Composition)
           # --- the modes that cover nothing, named rather than defaulted ---
@@ -360,7 +361,7 @@ module Burl
         in .composition?  then KitLayer::AboveContext
         in .file_browser? then KitLayer::AboveFooter
         in .icon_picker?, .settings?, .theme_editor?, .conflicts?, .merge_editor?,
-           .serve?, .merge_preview?, .import_pick?, .svg_offer?, .tracing?, .identity?, .file_menu?, .context_menu?, .bind?, .bell?
+           .serve?, .merge_preview?, .import_pick?, .svg_offer?, .tracing?, .identity?, .file_menu?, .context_menu?, .bind?, .shader_editor?, .bell?
           KitLayer::Floating
         end
       end
@@ -491,6 +492,7 @@ module Burl
         in .section_menu?  then section_menu_bounds
         in .spell_menu?    then popup_bounds(@spell_menu)
         in .bind?          then bind_panel_bounds
+        in .shader_editor? then shader_editor_bounds
         in .bell?          then bell_panel_bounds
         in .composition?   then composition_panel_bounds
         end
@@ -517,6 +519,7 @@ module Burl
         in .section_menu?  then draw_section_menu
         in .spell_menu?    then draw_spell_menu
         in .bind?          then draw_bind_panel
+        in .shader_editor? then draw_shader_editor
         in .bell?          then draw_bell_popup
         in .composition?   then draw_composition_panel
         end
@@ -543,6 +546,7 @@ module Burl
         in .section_menu?  then update_section_menu
         in .spell_menu?    then update_spell_menu
         in .bind?          then update_decorate_bind
+        in .shader_editor? then update_shader_editor
         in .bell?          then update_bell
         in .composition?   then update_composition
         end

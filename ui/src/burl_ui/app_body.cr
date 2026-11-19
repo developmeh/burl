@@ -1867,6 +1867,9 @@ module Burl
           follow_remark_caret!
         when Mode::MergeEditor
           @merge_editor.try &.resolution.insert_newline
+        when Mode::ShaderEdit
+          @shader_editor.insert_newline
+          follow_shader_caret!
         end
       end
 
@@ -1903,6 +1906,12 @@ module Burl
         # body's lines behind the card.
         if @mode == Mode::EditRemark
           @remark_editor.selection_ranges.empty? ? @remark_editor.insert_text(@settings.indent_string) : @remark_editor.indent_lines(@settings.indent_string)
+          return
+        end
+        # A shader's Tab is the shader's (plan 186 slice 10), for the same
+        # reason: `#shader_tab!` says what it does there.
+        if @mode == Mode::ShaderEdit
+          shader_tab!
           return
         end
         return unless editing_body?
@@ -1954,6 +1963,10 @@ module Burl
         # `#indent_body_lines!`'s arm, for the same reason.
         if @mode == Mode::EditRemark
           @remark_editor.outdent_lines(@settings.tab_size_clamped)
+          return
+        end
+        if @mode == Mode::ShaderEdit
+          @shader_editor.outdent_lines(@settings.tab_size_clamped) unless @shader_name_focused
           return
         end
         return unless editing_body?
@@ -2074,6 +2087,14 @@ module Burl
           # `#update_serve` also calls, so a scripted `type:` takes the
           # keyboard's path (serve-small-window-type-hidden).
         when Mode::Serve then serve_type_char(ch)
+        when Mode::ShaderEdit
+          # Plan 186 slice 10: a new shader's name, or its source.
+          if @shader_name_focused
+            @shader_name_field.insert_char(ch)
+          else
+            @shader_editor.insert_char(ch)
+            follow_shader_caret!
+          end
         end
       end
 
@@ -2150,7 +2171,11 @@ module Burl
       # motions and the deletions answer it in their own arm (slice 2c3,
       # `#merge_move!`), and Escape and Ctrl+D do not act there.
       private def editor_has_keys? : Bool
-        @mode.edit_body? || @mode.edit_guidance? || @mode.edit_remark?
+        @mode.edit_body? || @mode.edit_guidance? || @mode.edit_remark? ||
+          # The shader editor (plan 186 slice 10), while its source has the
+          # keys: with a new shader's name field focused, a motion would
+          # move the source's caret behind the field.
+          (@mode.shader_edit? && !@shader_name_focused)
       end
 
       # `"editor-undo"` and `"editor-redo"`.
@@ -2573,7 +2598,11 @@ module Burl
         # and after sharing the core, while the same notches in Tree mode
         # scrolled it.
         if before && before != {ed.text, ed.cursors.map(&.cursor)}
-          @mode == Mode::EditRemark ? follow_remark_caret! : follow_guidance_caret!
+          case @mode
+          when Mode::EditRemark then follow_remark_caret!
+          when Mode::ShaderEdit then follow_shader_caret!
+          else                       follow_guidance_caret!
+          end
         end
         follow_body_edit!(body_before)
       end
@@ -2753,6 +2782,10 @@ module Burl
         # asks `Raylib.get_mouse_wheel_move`, so *which* of these two
         # lines exists is a question only a real wheel on a real display
         # can answer. It was asked that way.
+        # The shader editor floats over the body and CONTEXT columns and
+        # takes the wheel itself (`#update_shader_wheel`), so nothing
+        # behind it scrolls (burl-support2's break pass, F2).
+        return if @mode == Mode::ShaderEdit
         wheel = Raylib.get_mouse_wheel_move
         unless handle_guidance_wheel(mx, my, wheel) || handle_context_wheel(mx, my, wheel) ||
                handle_board_wheel(mx, my, wheel)
@@ -2827,6 +2860,7 @@ module Burl
         case @mode
         when Mode::EditGuidance then @guidance_editor
         when Mode::EditRemark   then @remark_editor
+        when Mode::ShaderEdit   then @shader_editor
         else                         @body_editor
         end
       end
@@ -2839,6 +2873,7 @@ module Burl
         case @mode
         when Mode::EditGuidance then guidance_body_at?(mx, my)
         when Mode::EditRemark   then remark_at?(mx, my)
+        when Mode::ShaderEdit   then shader_at?(mx, my)
         else                         in_body_pane?(mx, my)
         end
       end
@@ -2854,6 +2889,10 @@ module Burl
         end
         if @mode == Mode::EditRemark
           remark_move_visual(kind, extending)
+          return
+        end
+        if @mode == Mode::ShaderEdit
+          shader_move_visual(kind, extending)
           return
         end
         case kind
@@ -2876,6 +2915,9 @@ module Burl
         when Mode::EditRemark
           return unless pos = remark_position_at(mx, my)
           @remark_editor.move_to(pos, extending: extending)
+        when Mode::ShaderEdit
+          return unless pos = shader_position_at(mx, my)
+          @shader_editor.move_to(pos, extending: extending)
         else
           position_body_cursor(mx, my, extending: extending)
         end
@@ -2889,6 +2931,9 @@ module Burl
         when Mode::EditRemark
           return unless pos = remark_position_at(mx, my)
           @remark_editor.add_cursor_at(pos)
+        when Mode::ShaderEdit
+          return unless pos = shader_position_at(mx, my)
+          @shader_editor.add_cursor_at(pos)
         else
           add_body_cursor(mx, my)
         end
@@ -2902,6 +2947,7 @@ module Burl
         surface = case @mode
                   when Mode::EditGuidance then "guidance"
                   when Mode::EditRemark   then "remark"
+                  when Mode::ShaderEdit   then "shader"
                   else                         return select_word_on_double_click!
                   end
         ed = input_editor

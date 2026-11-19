@@ -1,0 +1,7 @@
+# SE1/m4: + new shader opens a starter source as shader-1.
+mode ShaderEdit
+shader_editor shader-1
+shader_compiled not-yet
+shader_dirty true
+covered_by_design context.rule panel.shader_editor 1
+covered_by_design body.scrollbar panel.shader_editor 1

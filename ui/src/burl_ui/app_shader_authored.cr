@@ -50,27 +50,46 @@ module Burl
       #
       # A source that does not compile is still saved (Paul, REVIEW
       # 1506, question 5). Compiling is not this method's business.
-      def commit_authored_shader!(name : String, source : String) : Bool
+      #
+      # `create_only` is a new shader's save (ruling m4): a name the file
+      # already has is refused, and the existing shader is left alone.
+      # Asked inside the window, of the rows the window read, so another
+      # writer cannot add the name between the check and the write, and
+      # no failed or redirected read can wave it through (burl-support2's
+      # break pass, F3). The refusal is said in the footer, as every
+      # refusal here is.
+      def commit_authored_shader!(name : String, source : String, create_only : Bool = false) : Bool
+        @authored_last_refusal = nil
         before = nil.as(String?)
         after = nil.as(String?)
+        taken = false
         @authored_save_seam.try &.call(:before_window)
         begin
           Burl::WriteTransaction.with_busy_timeout(0) do
             Burl::WriteTransaction.open(@db.db) do |conn|
               shaders = Burl::Shaders.new(conn)
               rows = shaders.all.to_h { |shader| {shader.name, shader.source} }
+              if create_only && rows.has_key?(name)
+                taken = true
+                next
+              end
               before = ShaderTrust.digest(ShaderInventory.sources_of(rows))
-              shaders.create(name, source) unless shaders.set_source(name, source)
+              if create_only
+                shaders.create(name, source)
+              else
+                shaders.create(name, source) unless shaders.set_source(name, source)
+              end
               rows[name] = source
               after = ShaderTrust.digest(ShaderInventory.sources_of(rows))
             end
           end
         rescue ex : Burl::NewerFileRefused | Burl::UnknownSchemaRefused | Burl::HeldElsewhereRefused
-          say_refusal!("shader not saved: #{ex.message}")
-          return false
+          return authored_refuse!("shader not saved: #{ex.message}")
         rescue SQLite3::Exception
-          say_refusal!("shader not saved: the file is busy")
-          return false
+          return authored_refuse!("shader not saved: the file is busy")
+        end
+        if taken
+          return authored_refuse!("shader not saved: this file already has a shader named #{name}")
         end
         @authored_save_seam.try &.call(:after_commit)
         if @shader_trust.reauthor!(shader_trust_key, before, after)
@@ -95,6 +114,18 @@ module Burl
       # the app. `shader_authored_spec.cr` commits a peer shader from it
       # and asserts the peer's code ends up untrusted either way.
       @authored_save_seam : Proc(Symbol, Nil)? = nil
+
+      # What the last refused authored save said, for the shader editor's
+      # log; nil after a save that went through.
+      getter authored_last_refusal : String? = nil
+
+      # Says why a save was refused, in the footer as every refusal here
+      # is, and keeps the words for the editor. Always false.
+      private def authored_refuse!(words : String) : Bool
+        @authored_last_refusal = words
+        say_refusal!(words)
+        false
+      end
     end
   end
 end

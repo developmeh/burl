@@ -87,6 +87,7 @@ module Burl
         when Mode::Find        then @find_field
         when Mode::Search      then search_focused_field
         when Mode::Rename      then @rename_field
+        when Mode::ShaderEdit  then @shader_name_focused ? @shader_name_field : nil
         when Mode::ThemeEditor then @theme_hex_field
           # The fifth (#285): the todo PAIRS editor's field, which is the
           # first field to open *inside* a mode that already has a text
@@ -322,6 +323,8 @@ module Burl
           @guidance_editor.copy
         when Mode::EditRemark
           @remark_editor.copy
+        when Mode::ShaderEdit
+          @shader_name_focused ? @shader_name_field.copy : @shader_editor.copy
         when Mode::MergeEditor
           @merge_editor.try &.resolution.copy
         else
@@ -338,6 +341,8 @@ module Burl
           @guidance_editor.cut
         when Mode::EditRemark
           @remark_editor.cut
+        when Mode::ShaderEdit
+          @shader_name_focused ? field_edit(&.cut) : @shader_editor.cut
         when Mode::MergeEditor
           @merge_editor.try &.resolution.cut
         else
@@ -354,6 +359,8 @@ module Burl
           @guidance_editor.select_all
         when Mode::EditRemark
           @remark_editor.select_all
+        when Mode::ShaderEdit
+          @shader_name_focused ? @shader_name_field.select_all : @shader_editor.select_all
         when Mode::MergeEditor
           @merge_editor.try &.resolution.select_all
         else
@@ -395,6 +402,12 @@ module Burl
           left ? @guidance_editor.move_word_left(extending) : @guidance_editor.move_word_right(extending)
         when Mode::EditRemark
           left ? @remark_editor.move_word_left(extending) : @remark_editor.move_word_right(extending)
+        when Mode::ShaderEdit
+          if @shader_name_focused
+            field_move { |f| left ? f.move_word_left(extending) : f.move_word_right(extending) }
+          else
+            left ? @shader_editor.move_word_left(extending) : @shader_editor.move_word_right(extending)
+          end
         when Mode::MergeEditor
           if res = @merge_editor.try &.resolution
             left ? res.move_word_left(extending) : res.move_word_right(extending)

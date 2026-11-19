@@ -59,5 +59,3 @@ keep	src/burl/discovery/on_link.cr LibIfaddrs::Ifaddrs#ifa_name	A field of the C
 keep	src/burl/discovery/on_link.cr LibIfaddrs::Ifaddrs#ifa_dstaddr	A field of the C struct getifaddrs(3) fills, after the last one read. Kept so the binding is the whole struct and its size is the C size.
 keep	src/burl/discovery/on_link.cr LibIfaddrs::Ifaddrs#ifa_data	The last field of the C struct getifaddrs(3) fills. Kept so the binding is the whole struct and its size is the C size.
 keep	src/burl/discovery/on_link.cr LibIfaddrs::Ifaddrs#initialize	Generated for every lib struct. This one is never built in Crystal, only read through the pointers getifaddrs(3) returns.
-keep	src/burl_ui/fonts.cr Burl::UI::Fonts.load_mono	The shader editor's face (plan 186 slice 10). Landed with its wiring in C3; the editor (C4, lane-shaderedit's next handover) is its caller, and that handover deletes this line when the check reports it stale.
-keep	src/burl_ui/fonts.cr Burl::UI::Fonts.mono_default_path	load_mono's default path; reached when load_mono is. Same plan, same handover deletes this line.

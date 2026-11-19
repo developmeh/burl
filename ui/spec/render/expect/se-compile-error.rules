@@ -1,0 +1,12 @@
+# SE3: a stray word ahead of #version; Ctrl+Enter lists every error
+# and marks each line one names.
+mode ShaderEdit
+shader_editor grain
+shader_compiled failed
+shader_dirty true
+covered_by_design context.rule panel.shader_editor 1
+covered_by_design body.scrollbar panel.shader_editor 1
+shader_marked 1
+shader_log_line 0 Did not compile - line 1
+shader_log_line 1 0:1(5): preprocessor error: syntax error, unexpected HASH_TOKEN
+shader_log_line 2 Also in shader-failures.log
