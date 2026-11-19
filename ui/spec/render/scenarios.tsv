@@ -8064,6 +8064,14 @@ recipe-complete-enter-last	edit-body,select-all,clipboard:Recipe: Start my day\n
 # the states that run nothing; -escape and -undone end a run.
 recipe-run-controls	recipe-accept	4	1280x800
 recipe-run-unaccepted	recipe-step	4	1280x800
+# v1.74.0 KNOWN: a recipe on screen when its notebook moves away (frame 5,
+# the .write) crashed burl-ui on the next draw. Accepted first, so the bar
+# kept while away is the answer it had, not the fallback.
+recipe-away-open	recipe-accept,frame:8	10	1280x800
+# ...and edited while it is away, which re-lints it in the draw. The edit
+# goes at the end of "Archive box", so the text is still a recipe (an x at
+# column 0 made the header "xRecipe:").
+recipe-away-typed	recipe-accept,frame:6,edit-body,click:700:84,type:x,frame:8	10	1280x800
 recipe-run-problems	-	4	1280x800
 recipe-run-preview	recipe-preview	4	1280x800
 recipe-run-step-1	recipe-accept,recipe-step	4	1280x800
