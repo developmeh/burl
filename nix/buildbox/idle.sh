@@ -83,10 +83,17 @@ kwike_socket="$KWIKE_SOCKET"
 post_stopping() {
   local event
   event="$(printf '{"type":"buildbox.stopping","payload":{"idle_s":%s,"limit_minutes":%s,"uptime_s":%s}}' "$idle" "$limit_minutes" "$now")"
+  # printf's own stderr is dropped: when the reader exits before reading
+  # (a failed post, or curl giving up on a missing socket) and SIGPIPE is
+  # ignored, as in a nix build, bash's printf says "write error: Broken
+  # pipe" on some runs and not others. The pipeline's status, which
+  # pipefail already takes from the failing reader, is unchanged, and
+  # burl-boxd has no such line (plan 281 FLAKY ROUTECONTROL: boxd-parity
+  # F's transcripts differed by it; 18 of 1000 runs, measured).
   if [ -n "$KWIKE_POST" ]; then
-    printf '%s' "$event" | $KWIKE_POST
+    printf '%s' "$event" 2>/dev/null | $KWIKE_POST
   else
-    printf '%s' "$event" | curl -sS -o /dev/null -f --max-time 5 --unix-socket "$kwike_socket" \
+    printf '%s' "$event" 2>/dev/null | curl -sS -o /dev/null -f --max-time 5 --unix-socket "$kwike_socket" \
       -X POST -H Content-Type:application/json --data-binary @- http://localhost/events
   fi
 }
