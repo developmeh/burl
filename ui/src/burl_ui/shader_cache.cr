@@ -6,6 +6,7 @@ require "raylib-cr"
 require "raylib-cr/rlgl"
 require "burl-backend/burl"
 require "./shader_log"
+require "./decoration_trace"
 
 module Burl
   module UI
@@ -190,7 +191,19 @@ module Burl
       # Every icon source carries its own `#version 330` as line 1.
       # raylib prepends nothing, and this build is `GRAPHICS_API_OPENGL_33`
       # (verified against the linked `libraylib.so.600`, not assumed).
+      # `burl.ui.shader.compile` (plan 186's telemetry, ADR-0044 §1 and §3):
+      # the compile's duration, whether it compiled, and the source's size.
+      # Never the log: a GLSL error line can quote source. The shader is named
+      # as `DecorationTrace.identify` names it.
       private def compile(key : String, name : String, source : String) : Entry
+        Burl::Trace.tracer.span("burl.ui.shader.compile") do |span|
+          entry = compile_source(key, name, source)
+          DecorationTrace.describe_compile(span, name, source, entry.failure.nil?)
+          entry
+        end
+      end
+
+      private def compile_source(key : String, name : String, source : String) : Entry
         shader = Raylib.load_shader_from_memory(Pointer(UInt8).null, source)
         if !Raylib.shader_valid?(shader)
           # `id` stayed 0: the driver rejected the GLSL.

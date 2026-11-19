@@ -4,6 +4,7 @@ require "./composite"
 require "./frame_ring"
 require "./app_frame_view"
 require "./app_composition"
+require "./decoration_trace"
 
 module Burl
   module UI
@@ -64,13 +65,22 @@ module Burl
       # `Composite`'s redraw (its next verdict has not been asked), the
       # gate's forced flag and the frame's events. And it keeps the loop's
       # change to one line, which `ui.cr`'s 500-line shape limit needs.
+      # Decoration's telemetry (`DecorationTrace`): one span per 10 s window
+      # in which decoration drew, naming shaders by `.identify` from the open
+      # file's sources.
+      getter decoration_trace : DecorationTrace { DecorationTrace.new(->(name : String) { @shader_sources[name]? }) }
+      private NO_DRAWS = [] of AnimationGate::Draw
+
       def frame_ring_tick!(frame_log : FrameLog?, composite : Composite) : Nil
         drawn = composite.drew_last_frame?
         adopted, handed = take_frame_events
+        forced = @animation_gate.take_forced_frame?
+        draw_ms = @frame_trace.ms_of(FrameTrace::Phase::Draw)
+        decoration_trace.observe!(Time.instant, drawn, forced, draw_ms, drawn ? @animation_gate.last_draws : NO_DRAWS)
         @frame_ring.close!(FrameRing::Facts.new(
           drawn: drawn,
-          forced: @animation_gate.take_forced_frame?,
-          draw_ms: @frame_trace.ms_of(FrameTrace::Phase::Draw),
+          forced: forced,
+          draw_ms: draw_ms,
           composite_ms: @frame_trace.ms_of(FrameTrace::Phase::Composite),
           decoration_ms: drawn ? @animation_gate.last_draws.sum(&.cpu_ms) : 0.0,
           adopted_version: adopted,

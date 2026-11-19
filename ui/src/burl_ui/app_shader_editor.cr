@@ -153,9 +153,17 @@ module Burl
 
       # Ctrl+Enter and Compile. The failure also goes to the session's
       # shader log, as an icon's does, marked as the editor's.
+      # `burl.ui.shader.compile`, as `ShaderCache#compile` emits it.
       def compile_shader_edit! : Nil
         return unless @mode == Mode::ShaderEdit
         source = @shader_editor.text
+        Burl::Trace.tracer.span("burl.ui.shader.compile") do |span|
+          compile_shader_edit_source!(source)
+          DecorationTrace.describe_compile(span, @shader_edit_name, source, @shader_outcome.try(&.failure).nil?)
+        end
+      end
+
+      private def compile_shader_edit_source!(source : String) : Nil
         outcome = @shader_compiler.call(source)
         if failure = outcome.failure
           @shader_cache.log.record(@shader_edit_name, Burl::Shader.content_hash_of(source), failure, origin: "editor")
