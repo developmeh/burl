@@ -181,7 +181,7 @@ module Burl
         # and Accel+F, each ending the frame
         # (`Keys::DefaultRows.dialogs`' NoteFindCommit).
         return true if dispatch_keys(Keys::Chain::NoteFindCommit) { |row| fire!(row); true }
-        if @accel_down.call
+        if key_input.mods.accel?
           update_text_field_accel
           return true
         end

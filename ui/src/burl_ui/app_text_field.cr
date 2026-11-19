@@ -167,23 +167,11 @@ module Burl
       # calling the field directly, on `build_actions`' own rule: a
       # binding reachable only by a direct call from here is a binding
       # no render scenario can reach, and so goes unverified.
+      #
+      # The rows are `Keys::DefaultRows.text_field`'s TextFieldKeys.
       private def update_text_field_keys : Nil
         return unless focused_field
-        extending = @shift_down.call
-        if key_repeated?(Raylib::KeyboardKey::Left)
-          @actions[extending ? "field-select-left" : "field-left"].call
-        end
-        if key_repeated?(Raylib::KeyboardKey::Right)
-          @actions[extending ? "field-select-right" : "field-right"].call
-        end
-        if Raylib::KeyboardKey::Home.pressed?
-          @actions[extending ? "field-select-home" : "field-home"].call
-        end
-        if Raylib::KeyboardKey::End.pressed?
-          @actions[extending ? "field-select-end" : "field-end"].call
-        end
-        @actions["field-backspace"].call if key_repeated?(Raylib::KeyboardKey::Backspace)
-        @actions["field-delete"].call if key_repeated?(Raylib::KeyboardKey::Delete)
+        dispatch_keys(Keys::Chain::TextFieldKeys) { |row| fire!(row); true }
       end
 
       # Whether Ctrl+Left/Right in this mode is a word motion in the
@@ -223,31 +211,15 @@ module Burl
       # for the identical reason: holding Ctrl+Right across a sentence
       # is the gesture, and holding Ctrl+V to paste twenty-five times a
       # second is not.
+      #
+      # The rows are `Keys::DefaultRows.text_field`'s TextFieldWord and
+      # TextFieldClip.
       private def update_text_field_accel : Bool
         if field_word_motion?
-          extending = @shift_down.call
-          if key_repeated?(Raylib::KeyboardKey::Left)
-            @actions[extending ? "select-word-left" : "word-left"].call
-            return true
-          end
-          if key_repeated?(Raylib::KeyboardKey::Right)
-            @actions[extending ? "select-word-right" : "word-right"].call
-            return true
-          end
+          return true if dispatch_keys(Keys::Chain::TextFieldWord) { |row| fire!(row); true }
         end
         return false unless focused_field
-        if Raylib::KeyboardKey::A.pressed?
-          @actions["field-select-all"].call
-        elsif Raylib::KeyboardKey::C.pressed?
-          @actions["copy"].call
-        elsif Raylib::KeyboardKey::X.pressed?
-          @actions["cut"].call
-        elsif Raylib::KeyboardKey::V.pressed?
-          @actions["paste"].call
-        else
-          return false
-        end
-        true
+        dispatch_keys(Keys::Chain::TextFieldClip) { |row| fire!(row); true }
       end
 
       # --- the verbs the action table names ---------------------------
@@ -428,8 +400,12 @@ module Burl
             left ? res.move_word_left(extending) : res.move_word_right(extending)
           end
         when Mode::Tree
+          # A table cell, or a question's short-answer field, whichever has
+          # the keys (`#update_tree` asks the cell first).
           if cell = @table_cell_editor
             left ? cell.move_word_left(extending) : cell.move_word_right(extending)
+          elsif @question_field && (field = @question_field_editor)
+            left ? field.move_word_left(extending) : field.move_word_right(extending)
           end
         else
           field_move { |f| left ? f.move_word_left(extending) : f.move_word_right(extending) }

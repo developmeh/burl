@@ -355,7 +355,7 @@ module Burl
         # The fields have the keyboard whenever the panel is open. Tab
         # moves between them; the rest is `app_text_field.cr`'s router,
         # on every other field-bearing mode's shape.
-        if @accel_down.call
+        if key_input.mods.accel?
           update_text_field_accel
         else
           dispatch_keys(Keys::Chain::TracingKeys) { |row| fire!(row); true }

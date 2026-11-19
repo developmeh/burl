@@ -117,25 +117,13 @@ module Burl
           cancel_board_naming
           return false
         end
-        if @accel_down.call
-          return false unless Raylib::KeyboardKey::V.pressed?
-          text = clipboard_single_line
-          editor.insert_text(text) unless text.empty?
-          return true
-        end
-        if Raylib::KeyboardKey::Escape.pressed?
-          cancel_board_naming
-          return true
-        end
-        if Raylib::KeyboardKey::Enter.pressed?
-          commit_board_naming!
-          return true
-        end
-        extending = @shift_down.call
-        editor.move_left(extending) if key_repeated?(Raylib::KeyboardKey::Left)
-        editor.move_right(extending) if key_repeated?(Raylib::KeyboardKey::Right)
-        editor.delete_backward if key_repeated?(Raylib::KeyboardKey::Backspace)
-        editor.delete_forward if key_repeated?(Raylib::KeyboardKey::Delete)
+        # The keys are the `inline-*` family (`app_inline_field.cr`): with
+        # Accel held only Ctrl+V, then Escape cancels and Enter commits,
+        # then Left, Right and the deletions (a lane name has no Home or
+        # End).
+        return dispatch_inline(Keys::Chain::InlineAccel, :board) if key_input.mods.accel?
+        return true if dispatch_inline(Keys::Chain::InlineCommit, :board)
+        dispatch_inline(Keys::Chain::InlineMotion, :board)
         while (ch = Raylib.get_char_pressed) != 0
           board_naming_type_char(ch.chr)
         end

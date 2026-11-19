@@ -418,7 +418,7 @@ module Burl
         # a send in flight locks the fields, and only because its values
         # are already captured.
         unless transfer_running?
-          if @accel_down.call
+          if key_input.mods.accel?
             # Ctrl+A/C/X/V, and **Ctrl+V is the point** (Paul: "I want to
             # be able to paste in the code"). An address and a six-digit
             # code are exactly what is on a clipboard when somebody

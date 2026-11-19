@@ -87,6 +87,8 @@ module Burl
           "search"            => -> { toggle_search! },
           "search-submit"     => -> { submit_search! },
           "search-focus-next" => -> { search_focus_next! },
+          # Backspace in an empty `in:` or filter field (plan 1501 slice 2c2).
+          "search-drop-last"  => -> { search_drop_last! },
           "search-match-next" => -> { set_search_query!(SearchDrawer.step_match(@search_query)) },
           # AC 4's other toggle. `search-match-next` keeps its name
           # rather than becoming `search-regex-*`: it still steps the

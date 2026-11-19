@@ -1993,7 +1993,7 @@ module Burl
         # not change what Enter means here, and the comment below says
         # why it must not.
         if @browse_purpose.destination?
-          if @accel_down.call
+          if key_input.mods.accel?
             update_text_field_accel
           else
             update_text_field_keys
