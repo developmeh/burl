@@ -41,11 +41,11 @@ module Burl
         when "lan"
           L::Snapshot.new(L::State::Listed, [MAC, AB12, C7E0], looked_at: looked, taken_at: AT)
         when "lan-roots"
-          # ID1-LINK (frame j3-trust-from-discovery mark 1): pauls-mbp
-          # advertises the root lenovo is linked with, nixos (ab12) a root
-          # linked with nothing, and c7E0 no root, as an older burl sends.
-          # The roots are the real keys in seed/disc-lan-trusted.sql, whose
-          # halves must verify for the first row to read "trusted".
+          # ID1-LINK: pauls-mbp advertises the root lenovo is linked with,
+          # nixos (ab12) a root linked with nothing, and c7E0 no root, as an
+          # older burl sends. The roots are the real keys, and both halves
+          # are real, in seed/disc-lan-claimed-root.sql: every row still
+          # reads "unverified", because an advert proves nothing.
           L::Snapshot.new(L::State::Listed, [
             L::Row.new("burl on pauls-mbp", "pauls-mbp", "192.168.1.23", 7373_u16, L::Sources::Lan, fp("Qm9u"),
               last_answered: AT, root: "SHA256:2JMeiHwRFFCt/CxeIsML1mxGtkzyqPSWWad3YQ08qwo"),

@@ -666,3 +666,28 @@ describe "linking a machine (ID1-LINK)" do
     end
   end
 end
+
+class Burl::UI::App
+  def idlink_first_tag(row : Burl::Discovery::Listing::Row) : String
+    disc_tags(row, nil, false).first[0]
+  end
+end
+
+describe "the Serve list and an advertised machine root (ID1-LINK)" do
+  it "draws a row unverified even when its advert names a root this file is linked with, since an advert proves nothing" do
+    with_idapp do |app, agent, store, db|
+      home = idlink_key(agent, "lenovo", add: true)
+      mac = idlink_key(agent, "mac", add: true)
+      store.update! { |c| c.global = home }
+      Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, mac) }
+      Burl::Identity::Link.sign_half!(db.db, store.signer(home), mac.fingerprint)
+      Burl::Identity::Link.sign_half!(db.db, store.signer(mac), home.fingerprint)
+      # The fixture fired: the link is complete, so only the rule can keep the row amber.
+      Burl::Identity::Link.linked?(db.db, home.fingerprint, mac.fingerprint).should be_true
+      host_fp = "SHA256:#{"x" * 43}"
+      claimed = Burl::Discovery::Listing::Row.new("burl on mac", "mac", "192.168.1.23", 7373_u16,
+        Burl::Discovery::Listing::Sources::Lan, host_fp, root: mac.fingerprint)
+      app.idlink_first_tag(claimed).should eq("unverified")
+    end
+  end
+end

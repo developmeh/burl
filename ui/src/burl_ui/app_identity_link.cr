@@ -34,6 +34,8 @@ module Burl
       LINK_SMALL_SIZE  = 12
       LINK_WORDS_SIZE  = 15
       LINK_NAME_W      = 110
+      LINK_GREEN       = Raylib::Color.new(r: 0x2e, g: 0x7d, b: 0x32, a: 0xff)
+      LINK_GREEN_BG    = Raylib::Color.new(r: 0xe6, g: 0xf4, b: 0xe6, a: 0xff)
       LINK_PENDING     = Raylib::Color.new(r: 0x9a, g: 0x5b, b: 0x00, a: 0xff)
       LINK_PENDING_BG  = Raylib::Color.new(r: 0xff, g: 0xf4, b: 0xdc, a: 0xff)
       LINK_ASKS        = Raylib::Color.new(r: 0x2c, g: 0x53, b: 0x6f, a: 0xff)
@@ -181,7 +183,7 @@ module Burl
         if home
           draw_link_name(home.name, left + 10, row)
           draw_text(short_fingerprint(home.fingerprint), left + LINK_FP_X + 10, row + 2, LINK_SMALL_SIZE, Palette.muted)
-          draw_link_chip("root", right, row - 2, DISC_GREEN, DISC_GREEN_BG)
+          draw_link_chip("root", right, row - 2, LINK_GREEN, LINK_GREEN_BG)
           draw_text("its words:  #{link_words(home.fingerprint)}", left + 10, row + 20, LINK_FONT_SIZE, Palette.text)
           record_region("panel.identity.home_words", left + 10, row + 20, text_w - 10, IDENTITY_LINE_H)
         end
@@ -200,7 +202,7 @@ module Burl
           draw_link_name(machine.name, left + 10, row)
           draw_text(short_fingerprint(machine.fingerprint), left + LINK_FP_X + 10, row + 2, LINK_SMALL_SIZE, Palette.muted)
           if machine.state.linked?
-            draw_link_chip("linked", right, row - 2, DISC_GREEN, DISC_GREEN_BG)
+            draw_link_chip("linked", right, row - 2, LINK_GREEN, LINK_GREEN_BG)
             sub = "both halves are in this file; its writes read as yours"
           else
             draw_link_chip("pending", right, row - 2, LINK_PENDING, LINK_PENDING_BG)

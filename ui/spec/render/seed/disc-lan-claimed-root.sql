@@ -1,4 +1,4 @@
--- Plan 411 ID1-LINK: the disc-lan-trusted fixture. Three machine roots
+-- Plan 411 ID1-LINK: the disc-lan-claimed-root fixture. Three machine roots
 -- (fixed keys made for this fixture, private halves not kept), and both
 -- halves of lenovo's link with pauls-mbp, each signed by its own key with
 -- ssh-keygen -Y sign -n burl-attribution over Identity::Link.statement.

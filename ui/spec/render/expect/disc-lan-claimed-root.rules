@@ -1,7 +1,11 @@
-# Plan 411 ID1-LINK, the absence control for disc-lan-trusted: the same
-# rows and the same linked halves in the file, with identity off on this
-# machine. Nothing here is this machine's root, so no row is trusted, and
-# every row reads as D1 drew it.
+# Plan 411 ID1-LINK, burl-coordinator's ruling on burl-support2's break
+# pass (2026-11-18): an advert's root= is a claim, never proof. pauls-mbp
+# advertises a root that IS linked with lenovo's, by both real halves in
+# seed/disc-lan-claimed-root.sql, with identity on as lenovo
+# (external/disc-lan-claimed-root.identity), and its row still reads
+# "unverified": nothing has proved the sender holds that key. Anyone on the
+# LAN can advertise a public fingerprint, so the green chip waits for
+# ID1-PAIR's handshake. nixos (ab12) claims an unlinked root, c7E0 none.
 mode Serve
 region panel.serve 419 89 442 602
 disc_state Listed
