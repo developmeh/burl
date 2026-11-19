@@ -199,26 +199,11 @@ module Burl
       # --- the frame ------------------------------------------------------
 
       def update_shader_editor : Nil
-        if Raylib::KeyboardKey::Escape.pressed?
-          # One layer per press (#476): the name field first, then extra
-          # carets, then the editor (burl-support2's break pass).
-          if @shader_name_focused
-            @shader_name_focused = false
-          elsif @shader_editor.cursors.size > 1
-            @shader_editor.collapse_to_primary
-          else
-            @actions["shader-cancel"].call
-          end
-          return
-        end
-        if @accel_down.call && (Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?)
-          @actions["shader-compile"].call
-          return
-        end
-        if @accel_down.call && Raylib::KeyboardKey::S.pressed?
-          @actions["shader-save"].call
-          return
-        end
+        # The command keys are keymap rows (plan 1501's pattern): the
+        # chains end the frame when a row fires, as the polls they replace
+        # returned (backend/src/burl/keymap_dialogs.cr, ShaderEdit*).
+        return if dispatch_keys(Keys::Chain::ShaderEditCommit) { |row| fire!(row); true }
+        return if dispatch_keys(Keys::Chain::ShaderEditKeys) { |row| fire!(row); true }
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
         if Raylib::MouseButton::Left.pressed? && shader_editor_press!(mx, my)
           return
@@ -227,14 +212,33 @@ module Burl
         if @shader_name_focused
           # Enter or Tab hands the keyboard to the source; the field's
           # own keys are the field's.
-          if Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::Tab.pressed?
-            @shader_name_focused = false
-            return
-          end
+          return if dispatch_keys(Keys::Chain::ShaderEditName) { |row| fire!(row); true }
           update_text_field_keys
           return
         end
         update_editor_input(mx, my)
+      end
+
+      # `shader-escape`: one layer per press (#476), the name field first,
+      # then extra carets, then back to the bind panel's list. Only in the
+      # editor: a script naming it in another mode does nothing (plan
+      # 1501 2c1's F1, an editor verb that edited the body behind it).
+      def shader_escape! : Nil
+        return unless @mode == Mode::ShaderEdit
+        if @shader_name_focused
+          @shader_name_focused = false
+        elsif @shader_editor.cursors.size > 1
+          @shader_editor.collapse_to_primary
+        else
+          close_shader_editor!
+        end
+      end
+
+      # `shader-name-done`: Enter or Tab in a new shader's name field hands
+      # the keyboard to the source. Nothing outside the field.
+      def shader_name_done! : Nil
+        return unless @mode == Mode::ShaderEdit && @shader_name_focused
+        @shader_name_focused = false
       end
 
       # Tab in the editor: a new shader's name has no indent, so there it
@@ -412,11 +416,13 @@ module Burl
 
       private def shader_editor_actions : Hash(String, Proc(Nil))
         {
-          "shader-edit"    => -> { shader_edit_selected!; nil },
-          "shader-new"     => -> { open_new_shader!; nil },
-          "shader-compile" => -> { compile_shader_edit!; nil },
-          "shader-save"    => -> { save_shader_edit!; nil },
-          "shader-cancel"  => -> { close_shader_editor!; nil },
+          "shader-edit"      => -> { shader_edit_selected!; nil },
+          "shader-new"       => -> { open_new_shader!; nil },
+          "shader-compile"   => -> { compile_shader_edit!; nil },
+          "shader-save"      => -> { save_shader_edit!; nil },
+          "shader-cancel"    => -> { close_shader_editor!; nil },
+          "shader-escape"    => -> { shader_escape!; nil },
+          "shader-name-done" => -> { shader_name_done!; nil },
         } of String => Proc(Nil)
       end
     end

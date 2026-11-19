@@ -24,6 +24,9 @@ module Burl
         Mode::ViewQuery, Mode::NoteFind, Mode::FileBrowser, Mode::ThemeEditor,
         Mode::Identity, Mode::Serve, Mode::Tracing, Mode::LinkPicker,
         Mode::RecipeComplete,
+        # The shader editor (plan 186 slice 10): its source and a new
+        # shader's name field both take typing.
+        Mode::ShaderEdit,
       ]
 
       FUNCTION_KEYS = [

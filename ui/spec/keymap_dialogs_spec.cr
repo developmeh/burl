@@ -83,6 +83,21 @@ class Burl::UI::App
         Burl::WriteConflicts::Origin::Stored, "2026-11-18")
       @line_conflict_rows = Array.new(setup == :one_row ? 1 : LINE_CONFLICT_MAX_ROWS) { row }
     in .dictionary? then @actions["dictionary"].call
+    in .shader_edit?
+      # Plan 186 slice 10: the editor open on a real shader, its compiler
+      # stubbed (a spec has no GL); `:name` opens a new shader with the
+      # name field holding the keys instead.
+      Burl::Shaders.new(@db.db).create("grain", "#version 330\n")
+      @decorate_picked = "divider"
+      @mode = Mode::DecorateBind
+      rebuild_bind_rows!
+      @shader_compiler = ->(_s : String) { Burl::UI::ShaderCompileLog::Outcome.new(nil, [] of Burl::UI::ShaderCompileLog::Error) }
+      if setup == :name
+        open_new_shader!
+        @shader_name_focused = true
+      else
+        open_shader_editor!("grain")
+      end
     in .decorate?, .decorate_panels?
       @actions["decorate"].call
       @decorate_panels_open = true if mode.decorate_panels?
@@ -92,7 +107,8 @@ class Burl::UI::App
     @context_submenu.open_at(0, 0, [RaylibWidgets::PopupMenu::Entry.new("x", "escape")]) if setup == :submenu
     "mode=#{@mode} purpose=#{@browse_purpose} destination=#{@browse_purpose.destination?} links=#{@browse_focus == BROWSE_FOCUS_LINKS} " \
     "conflict=#{current_conflict.try { |c| !c.scalar? && !c.attachment? }} lines=#{@line_conflict_rows.size} " \
-    "submenu=#{@context_submenu.open?} panels=#{@decorate_panels_open} filter=#{@search_filter_open}"
+    "submenu=#{@context_submenu.open?} panels=#{@decorate_panels_open} filter=#{@search_filter_open} " \
+    "shader_name=#{@shader_name_focused}"
   end
 
   # A question result's tint, as opening a question leaves it.
@@ -138,6 +154,7 @@ class Burl::UI::App
     in .identity?                    then update_identity
     in .decorate?, .decorate_panels? then update_decorate
     in .decorate_bind?               then update_decorate_bind
+    in .shader_edit?                 then update_shader_editor
     in .serve?                       then update_serve
     in .tracing?                     then update_tracing
     in .tree?, .read?, .edit?, .field?, .inline?, .everywhere?
@@ -309,6 +326,12 @@ KD_INVENTORY = [
   # Plan 186 slice 10, SE1: E opens the selected shader in the editor.
   {KdMode::DecorateBind, "E", "shader-edit", nil},
 
+  # Plan 186 slice 10: the shader editor's command keys.
+  {KdMode::ShaderEdit, "Escape", "shader-escape", nil},
+  {KdMode::ShaderEdit, "accel+Enter", "shader-compile", nil}, {KdMode::ShaderEdit, "accel+KpEnter", "shader-compile", nil},
+  {KdMode::ShaderEdit, "accel+S", "shader-save", nil},
+  {KdMode::ShaderEdit, "Enter", "shader-name-done", :name}, {KdMode::ShaderEdit, "Tab", "shader-name-done", :name},
+
   {KdMode::Serve, "Escape", "escape", nil}, {KdMode::Serve, "Tab", "pull-focus-next", nil},
   {KdMode::Tracing, "Escape", "escape", nil}, {KdMode::Tracing, "Tab", "tracing-focus-next", nil},
 ]
@@ -321,6 +344,7 @@ KD_IGNORED = [
   {KdMode::Conflicts, "shift+M", "conflict-keep-mine"}, {KdMode::IconPicker, "alt+Enter", "icon-picker-accept"},
   {KdMode::ThemeEditor, "accel+shift+Left", "theme-slot-prev"}, {KdMode::NoteFind, "accel+alt+C", "note-find-case"},
   {KdMode::Identity, "shift+Down", "identity-choose-next"},
+  {KdMode::ShaderEdit, "shift+Escape", "shader-escape"}, {KdMode::ShaderEdit, "accel+shift+S", "shader-save"},
 ]
 
 private def kd_logged(action : String) : Array(String)
@@ -338,6 +362,7 @@ describe "plan 1501 slice 2b, the dialogs' keys" do
       state.should contain "conflict=true" if setup == :block
       state.should contain "submenu=true" if setup == :submenu
       state.should contain "purpose=ImportTarget" if setup == :import_target
+      state.should contain "shader_name=true" if setup == :name
     end
   end
 

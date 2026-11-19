@@ -141,9 +141,9 @@ describe "plan 1501 slice 3-1, your own keys over the default table" do
   # Typing goes on into the body under the link picker and the recipe
   # completer, and their chains end the frame first, so a plain key bound
   # there would eat the character (burl-support2's F1 on slice 3-1).
-  it "counts the link picker and the recipe completer as typing" do
+  it "counts the link picker, the recipe completer and the shader editor as typing" do
     default = kl_default
-    {KlKeys::Mode::LinkPicker, KlKeys::Mode::RecipeComplete}.each do |mode|
+    {KlKeys::Mode::LinkPicker, KlKeys::Mode::RecipeComplete, KlKeys::Mode::ShaderEdit}.each do |mode|
       action = default.rows.find! { |row| row.mode == mode }.action
       name = KlKeys::Layer.mode_name(mode)
       KlKeys::Layer.entries({"#{name}:j" => action}, default).should be_empty

@@ -291,6 +291,27 @@ describe "the shader editor (plan 186 slice 10, SE1-SE5)" do
     end
   end
 
+  # The editor's command keys are keymap rows; `shader-escape` is the
+  # Escape row's action (plan 1501's pattern, agreed with burl-keys2).
+  it "unwinds one layer per shader-escape: the name field, then the editor" do
+    with_editor_app do |app, _db, _dir|
+      app.open_new_shader!
+      app.se_name_focus!
+      app.se_act("shader-escape")
+      app.se_mode.should eq(Burl::UI::App::Mode::ShaderEdit)
+      app.se_act("shader-escape")
+      app.se_mode.should eq(Burl::UI::App::Mode::DecorateBind)
+    end
+  end
+
+  it "does nothing on shader-escape or shader-name-done outside the editor" do
+    with_editor_app do |app, _db, _dir|
+      app.se_act("shader-escape")
+      app.se_act("shader-name-done")
+      app.se_mode.should eq(Burl::UI::App::Mode::DecorateBind)
+    end
+  end
+
   it "goes back to the bind panel's list on Cancel, leaving the file as it was" do
     with_editor_app do |app, db, _dir|
       app.open_shader_editor!("grain")
