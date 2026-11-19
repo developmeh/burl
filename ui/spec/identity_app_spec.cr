@@ -555,3 +555,114 @@ describe "the pause after an agent that did not answer (burl-fable)" do
     end
   end
 end
+
+# Plan 411 ID1-LINK (REVIEW 1555): the machines row, the Identity dialog
+# and the picker, driven by the verbs the link-* scenarios use, with a real
+# agent signing this machine's half.
+class Burl::UI::App
+  def idapp_error : String?
+    @identity_error
+  end
+
+  def idapp_choice : Int32
+    @identity_choice
+  end
+end
+
+private def idlink_key(agent : IdentityAppSpecAgent, name : String, add : Bool) : Burl::Identity::Root
+  path = File.join(agent.dir, ".ssh", "#{name}_ed25519")
+  agent.ssh("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", name, "-f", path])
+  agent.ssh("ssh-add", [path]) if add
+  Burl::Identity::Root.from_pub("#{path}.pub", name).not_nil!
+end
+
+private def idlink_halves(db) : Int64
+  db.db.scalar("SELECT count(*) FROM cross_signatures").as(Int64)
+end
+
+describe "linking a machine (ID1-LINK)" do
+  it "signs this machine's half from the picker, lists the machine as pending, and as linked once its half arrives" do
+    with_idapp do |app, agent, store, db|
+      home = idlink_key(agent, "lenovo", add: true)
+      mac = idlink_key(agent, "mac", add: true)
+      store.update! { |c| c.global = home }
+      Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, mac) }
+      app.idapp_step("settings")
+      app.machines_row_label.should eq("Machines: none linked")
+      app.idapp_step("identity-machines")
+      app.idapp_state[0].should eq("machines")
+      app.link_listed.should be_empty
+      app.idapp_step("identity-link-open")
+      app.idapp_state[0].should eq("link")
+      app.link_candidates.map(&.name).should eq(["mac"])
+      app.idapp_step("link-machine:0")
+      app.idapp_error.should be_nil
+      app.idapp_state[0].should eq("machines")
+      idlink_halves(db).should eq(1)
+      app.link_listed.map { |m| {m.name, m.state} }.should eq([{"mac", Burl::Identity::Link::State::Pending}])
+      app.link_candidates.should be_empty
+      app.linked_count.should eq(0)
+      # The Mac's half arrives (as with its copy): the link completes by itself.
+      signature = store.signer(mac).sign(Burl::Identity::Link.statement(mac.fingerprint, home.fingerprint))
+      Burl::WriteTransaction.open(db.db) do |conn|
+        conn.exec("INSERT INTO cross_signatures (signer_fingerprint, signed_fingerprint, signature) VALUES (?, ?, ?)",
+          mac.fingerprint, home.fingerprint, signature)
+      end
+      app.link_listed.map { |m| {m.name, m.state} }.should eq([{"mac", Burl::Identity::Link::State::Linked}])
+      app.machines_row_label.should eq("Machines: 1 linked")
+    end
+  end
+
+  it "refuses with the ssh-add line when the agent does not hold this machine's key, and writes nothing" do
+    with_idapp do |app, agent, store, db|
+      home = idlink_key(agent, "lenovo", add: false)
+      mac = idlink_key(agent, "mac", add: false)
+      store.update! { |c| c.global = home }
+      Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, mac) }
+      app.idapp_step("settings")
+      app.idapp_step("identity-machines")
+      app.idapp_step("identity-link-open")
+      app.idapp_step("link-machine:0")
+      app.idapp_state[0].should eq("link")
+      app.idapp_error.not_nil!.should contain("run ssh-add #{File.join(agent.dir, ".ssh", "lenovo_ed25519").sub(agent.dir, "~")}")
+      idlink_halves(db).should eq(0)
+      app.link_candidates.map(&.name).should eq(["mac"])
+    end
+  end
+
+  it "goes back from the picker to the dialog, opens it with Enter, and moves no unseen choice" do
+    with_idapp do |app, agent, store, _|
+      store.update! { |c| c.global = idlink_key(agent, "lenovo", add: false) }
+      app.idapp_step("settings")
+      app.idapp_step("identity-machines")
+      app.idapp_step("identity-next")
+      app.idapp_state[0].should eq("link")
+      before = app.idapp_choice
+      app.idapp_step("identity-choose-next")
+      app.idapp_step("identity-choose-prev")
+      app.idapp_step("identity-choose-next")
+      app.idapp_choice.should eq(before)
+      app.idapp_step("identity-back")
+      app.idapp_state[0].should eq("machines")
+      app.idapp_step("escape")
+      app.mode.should_not eq(Burl::UI::App::Mode::Identity)
+    end
+  end
+
+  it "draws no machines row with identity off, and the rows below close up into its place" do
+    with_idapp do |app, agent, store, _|
+      app.idapp_step("settings")
+      off_rows = app.settings_form_rows
+      app.settings_row_present?(Burl::UI::App::SETTINGS_ROW_MACHINES).should be_false
+      gap_off = app.settings_control_bounds(Burl::UI::App::SETTINGS_ROW_THIS_FILE).y -
+                app.settings_control_bounds(Burl::UI::App::SETTINGS_ROW_IDENTITY).y
+      gap_off.should eq(Burl::UI::App::SETTINGS_ROW_H)
+      store.update! { |c| c.global = idlink_key(agent, "lenovo", add: false) }
+      app.settings_row_present?(Burl::UI::App::SETTINGS_ROW_MACHINES).should be_true
+      app.settings_form_rows.should eq(off_rows + 1)
+      gap_on = app.settings_control_bounds(Burl::UI::App::SETTINGS_ROW_THIS_FILE).y -
+               app.settings_control_bounds(Burl::UI::App::SETTINGS_ROW_IDENTITY).y
+      gap_on.should eq(2 * Burl::UI::App::SETTINGS_ROW_H)
+    end
+  end
+end
