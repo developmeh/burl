@@ -269,3 +269,29 @@ describe "ShaderTrust::Store#save keeps the file's link and mode (plan 186, TR2)
     end
   end
 end
+
+# See backend's identity_atomic_spec sweep example: the same, for the
+# shader-trust store (plan 186 backlog, `AtomicReplace.sweep_temporaries`).
+describe "ShaderTrust::Store#save sweeps a dead writer's temporaries (plan 186)" do
+  it "deletes a dead writer's temporary and keeps a live one's" do
+    with_trust_dir do |path, dir|
+      dead = Process.new("true").tap(&.wait).pid
+      writer = Process.new("sleep", ["60"])
+      begin
+        stale = File.join(dir, ".shader_trust.json.#{dead}.#{Random::Secure.hex(4)}.tmp")
+        live = File.join(dir, ".shader_trust.json.#{writer.pid}.#{Random::Secure.hex(4)}.tmp")
+        other = File.join(dir, ".settings.json.#{dead}.#{Random::Secure.hex(4)}.tmp")
+        [stale, live, other].each { |temp| File.write(temp, "x") }
+        store = Store.new
+        store.trust!("X", "dx")
+        store.save(path)
+        File.exists?(stale).should be_false
+        File.exists?(live).should be_true
+        File.exists?(other).should be_true
+      ensure
+        writer.terminate
+        writer.wait
+      end
+    end
+  end
+end

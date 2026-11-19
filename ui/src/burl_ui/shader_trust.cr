@@ -375,7 +375,8 @@ module Burl
         #   writable, falls back to writing in place.
         #
         # A temporary left by a write that raised is deleted. One left by
-        # a kill between the write and the rename stays, and the store
+        # a kill between the write and the rename stays until the next
+        # save sweeps it (`AtomicReplace.sweep_temporaries`), and the store
         # itself is untouched either way.
         protected def self.replace(path : String, text : String) : Nil
           AtomicReplace.replace(path, text, nil,

@@ -1177,7 +1177,6 @@ module Burl
         fields = JSON.parse(to_json).as_h
         changed = changed_keys(fields)
         self.class.locked(path) do
-          self.class.sweep_temporaries(AtomicReplace.resolve(path))
           stored = stored_fields(path)
           if stored
             merged = stored.dup
@@ -1236,7 +1235,8 @@ module Burl
       #
       # A kill between writing the temporary and the rename leaves the
       # temporary behind; the `ensure` cleans up only a write that
-      # raised.
+      # raised, and the next save sweeps it once its writer is gone
+      # (`AtomicReplace.sweep_temporaries`).
       #
       # `mode` is for a target `.move_aside` has just moved away, so the
       # fresh file keeps the mode the old one had.
@@ -1829,5 +1829,4 @@ module Burl
 end
 
 require "./settings_lock"
-require "./settings_paths"
 require "./settings_animation"

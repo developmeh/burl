@@ -196,3 +196,30 @@ describe "Identity::Store#update! replaces identity.json through AtomicReplace (
     end
   end
 end
+
+# A save killed between its temporary and the rename leaves the
+# temporary; the next save sweeps it when its writer is gone (plan 186
+# backlog, `AtomicReplace.sweep_temporaries`). A live writer's temporary,
+# and a dead writer's temporary of another file, are kept: the controls
+# that the sweep is by pid and by name, not of everything.
+describe "Identity::Store#update! sweeps a dead writer's temporaries (plan 186)" do
+  it "deletes a dead writer's temporary and keeps a live one's" do
+    with_identity_dir do |dir|
+      dead = Process.new("true").tap(&.wait).pid
+      writer = Process.new("sleep", ["60"])
+      begin
+        stale = File.join(dir, ".#{Burl::Identity::FILE}.#{dead}.#{Random::Secure.hex(4)}.tmp")
+        live = File.join(dir, ".#{Burl::Identity::FILE}.#{writer.pid}.#{Random::Secure.hex(4)}.tmp")
+        other = File.join(dir, ".recent_hosts.#{dead}.#{Random::Secure.hex(4)}.tmp")
+        [stale, live, other].each { |temp| File.write(temp, "{") }
+        store(dir).update! { |c| c.global = root("laptop") }
+        File.exists?(stale).should be_false
+        File.exists?(live).should be_true
+        File.exists?(other).should be_true
+      ensure
+        writer.terminate
+        writer.wait
+      end
+    end
+  end
+end

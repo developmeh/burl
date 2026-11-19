@@ -19,7 +19,9 @@ module Burl
   #   is written in place, because no temporary can be made beside it;
   # - **atomicity**: otherwise a temporary beside the target, with a random
   #   part in its name, fsynced and renamed over it, so a killed writer
-  #   leaves the old file whole.
+  #   leaves the old file whole;
+  # - **the sweep**: a temporary beside the target whose writer is gone is
+  #   deleted before the new one is made (`.sweep_temporaries`).
   #
   # And from `.locked`, for a caller that reads, changes and writes back:
   # an `flock` on a `.<name>.lock` beside the target, waited for up to
@@ -114,6 +116,7 @@ module Burl
         raise File::AccessDeniedError.new("#{target} is not writable", file: target) unless File::Info.writable?(target)
         mode = existing
       end
+      sweep_temporaries(target)
       temp = File.join(File.dirname(target),
         ".#{File.basename(target)}.#{Process.pid}.#{Random::Secure.hex(4)}.tmp")
       begin
@@ -134,6 +137,47 @@ module Burl
       ensure
         File.delete?(temp)
       end
+    end
+
+    # A temporary as `.replace` names it: the file's name, the writer's
+    # pid and eight hex digits.
+    TEMPORARY = /\A\.(.+)\.(\d+)\.[0-9a-f]{8}\.tmp\z/
+
+    # Deletes every temporary beside `target` that a replace which never
+    # reached its rename left behind: a burl killed mid-save leaves one,
+    # and nothing else removes it (plan 285's SETTINGSATOMIC residual 2,
+    # then plan 186's backlog for every store). `.replace` calls it, so
+    # each store sweeps under its own lock, before it writes.
+    #
+    # Only a temporary whose writer is gone is deleted. A store's lock
+    # means no burl of this version is writing one, but a burl built
+    # before that lock may be, and so may a burl that saves without the
+    # lock on a filesystem that refuses `flock`. A pid that is alive,
+    # ours included, keeps its temporary. A pid reused by an unrelated
+    # process keeps it too, until that process exits. A pid means
+    # something only in this pid namespace, so a temporary that is still
+    # being written can be deleted when its burl runs on another machine
+    # sharing the directory, or here in a container, flatpak or bwrap
+    # sandbox sharing ~/.config. That burl's rename then fails, its save
+    # is refused, and the old file stays whole.
+    #
+    # A sweep that fails is not worth refusing the save for: a temporary
+    # costs a few hundred bytes and the next save tries again.
+    def self.sweep_temporaries(target : String) : Nil
+      dir = File.dirname(target)
+      base = File.basename(target)
+      Dir.each_child(dir) do |name|
+        match = TEMPORARY.match(name)
+        next unless match && match[1] == base
+        pid = match[2].to_i64?
+        next if pid.nil? || Process.exists?(pid)
+        begin
+          File.delete?(File.join(dir, name))
+        rescue File::Error
+          # A directory by that name, say: unlink(2) refuses it.
+        end
+      end
+    rescue File::Error
     end
   end
 end

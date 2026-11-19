@@ -78,3 +78,27 @@ describe "Burl::Serve::RecentHosts.record! replaces the file through AtomicRepla
     end
   end
 end
+
+# See identity_atomic_spec's sweep example: the same, for recent_hosts.
+describe "Burl::Serve::RecentHosts.record! sweeps a dead writer's temporaries (plan 186)" do
+  it "deletes a dead writer's temporary and keeps a live one's" do
+    with_hosts_dir do |dir|
+      path = File.join(dir, "recent_hosts")
+      dead = Process.new("true").tap(&.wait).pid
+      writer = Process.new("sleep", ["60"])
+      begin
+        stale = File.join(dir, ".recent_hosts.#{dead}.#{Random::Secure.hex(4)}.tmp")
+        live = File.join(dir, ".recent_hosts.#{writer.pid}.#{Random::Secure.hex(4)}.tmp")
+        other = File.join(dir, ".identity.json.#{dead}.#{Random::Secure.hex(4)}.tmp")
+        [stale, live, other].each { |temp| File.write(temp, "x") }
+        record!(path, "laptop.local")
+        File.exists?(stale).should be_false
+        File.exists?(live).should be_true
+        File.exists?(other).should be_true
+      ensure
+        writer.terminate
+        writer.wait
+      end
+    end
+  end
+end
