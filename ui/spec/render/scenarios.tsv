@@ -5668,7 +5668,7 @@ context-rows-menu-open	expand-all,down,edit-body,right-click:650:85
 # -- one per bounded CONTEXT section, in the order the column draws
 # them. The header's right-click writes the same value; this is the
 # surface somebody looking for the setting will find.
-settings-section-rows	settings,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down
+settings-section-rows	settings,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down
 # #494: the menu used, not just opened. LINKS OUT overflowing at the
 # default bound of 5, then `all` picked from its header's right-click --
 # the setting written, the bound gone, all six rows drawn and no
@@ -8287,3 +8287,24 @@ theme-editor-behaviour-page	settings,theme-editor,theme-page-behaviour	4	1280x80
 theme-behaviour-tree-always	theme-autohide-tree-toggle	4	1280x800
 theme-behaviour-notes-hides	tree-hover:100:300,expand-all,down,down,down,down,down,theme-autohide-notes-toggle	4	1280x800
 theme-behaviour-context-always	expand-all,down,down,down,down,down,edit-body,theme-autohide-context-toggle	4	500x300
+
+# Plan 1501 slice 3-2: the key bindings view (frames KB1, KB2, KB3 and KB8
+# on note 1520, approved by Paul). The -large ones are the frames' own
+# 1280x800, to compare with them; -small is ui.cr's 500x300 minimum.
+key-bindings-open	settings,key-bindings
+key-bindings-open-large	settings,key-bindings	4	1280x800
+key-bindings-filter-large	settings,key-bindings,type:find	4	1280x800
+key-bindings-empty	settings,key-bindings,type:zzz
+key-bindings-small	settings,key-bindings	4	500x300
+key-bindings-moved	settings,key-bindings,key-bindings-down,key-bindings-down,key-bindings-down
+key-bindings-chip-editing	settings,key-bindings,key-bindings-next-chip,key-bindings-next-chip
+# Plan 1501 slice 3-3: changing a key (KB4, KB5, KB6), at the frames' size,
+# on the row the frames use (Next open question or task, Ctrl+]).
+# key-bindings-press: is the press a scenario cannot otherwise make.
+key-bindings-capture-large	settings,key-bindings,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-change	4	1280x800
+key-bindings-refused-large	settings,key-bindings,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-change,key-bindings-press:accel+g	4	1280x800
+key-bindings-accepted-large	settings,key-bindings,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-change,key-bindings-press:accel+k	4	1280x800
+key-bindings-default-back-large	settings,key-bindings,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-change,key-bindings-press:accel+k,key-bindings-default	4	1280x800
+# The selected key within a row (burl-coordinator's ruling 1): Down picked in
+# Move the selection, a state the approved frames do not draw.
+key-bindings-pick-key	settings,key-bindings,key-bindings-down,key-bindings-next-key

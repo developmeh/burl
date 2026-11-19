@@ -2033,9 +2033,10 @@ module Burl
           # Plan 185 S2d: into the remark, and never the body behind it.
           @remark_editor.insert_char(ch)
           follow_remark_caret!
-        when Mode::Find   then find_type_char(ch)
-        when Mode::Search then search_type_char(ch)
-        when Mode::Rename then rename_type_char(ch)
+        when Mode::Find        then find_type_char(ch)
+        when Mode::Search      then search_type_char(ch)
+        when Mode::Rename      then rename_type_char(ch)
+        when Mode::KeyBindings then kb_type_char(ch)
           # #213's table cell. The *first* arm this method has had for
           # `Mode::Tree`, and it is not a reversal of "the tree takes no
           # text": `#table_cell_type_char` is a no-op unless a cell holds

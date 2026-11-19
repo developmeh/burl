@@ -204,6 +204,27 @@ module Burl
 
         row rows, Chain::BellCommit, 0, Key::Escape, "escape", N, ANY
         row rows, Chain::CompositionCommit, 0, Key::Escape, "escape", N, ANY
+
+        # The key bindings view (plan 1501 slice 3-2, KB2): Escape closes; the
+        # arrows and Page keys move the selected row; Tab and Shift+Tab step
+        # the All, Reading, Editing and Dialogs chips. Every other key is the
+        # filter field's (the field router, `App#update_key_bindings`).
+        row rows, Chain::KeyBindingsCommit, 0, Key::Escape, "escape", N, ANY
+        c = Chain::KeyBindingsKeys
+        row rows, c, 0, Key::Up, "key-bindings-up", N, ANY, Trigger::Repeat
+        row rows, c, 1, Key::Down, "key-bindings-down", N, ANY, Trigger::Repeat
+        row rows, c, 2, Key::PageUp, "key-bindings-page-up", N, ANY, Trigger::Repeat
+        row rows, c, 3, Key::PageDown, "key-bindings-page-down", N, ANY, Trigger::Repeat
+        row rows, c, 4, Key::Tab, "key-bindings-next-chip", N, A | L
+        row rows, c, 4, Key::Tab, "key-bindings-prev-chip", S, A | L
+        # Slice 3-3: Enter changes the selected key (KB4), Delete puts the
+        # row's defaults back (it declines while the filter holds text, so
+        # the field keeps its Delete), and Alt+Left and Alt+Right pick a key
+        # in the row (burl-coordinator's ruling 1).
+        row rows, c, 5, Key::Enter, "key-bindings-change", N, S | L
+        row rows, c, 6, Key::Delete, "key-bindings-default", N, S | L
+        row rows, c, 7, Key::Left, "key-bindings-prev-key", L, S
+        row rows, c, 7, Key::Right, "key-bindings-next-key", L, S
         row rows, Chain::MergePreviewCommit, 0, Key::Escape, "escape", N, ANY
         # The merge editor's Escape. Its motions and Accel chain are in
         # keymap_fields.cr (slice 2c3).

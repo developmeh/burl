@@ -1,0 +1,7 @@
+# Plan 1501 slice 3-3: the selected key within a row (ruling 1).
+mode KeyBindings
+region_count panel.key_bindings 1
+region_count panel.key_bindings.filter 1
+# A modal panel over the tree: it covers the CONTEXT column by design.
+covered_by_design context.rule panel.key_bindings 1
+covered_by_design context.header_rule panel.key_bindings 1

@@ -54,6 +54,7 @@ private NAMES = {
   Burl::UI::HostPanel::Id::ShaderEditor => "panel.shader_editor",
   Burl::UI::HostPanel::Id::Bell         => "panel.bell",
   Burl::UI::HostPanel::Id::Composition  => "panel.composition",
+  Burl::UI::HostPanel::Id::KeyBindings  => "panel.key_bindings",
 }
 
 describe Burl::UI::HostPanel do

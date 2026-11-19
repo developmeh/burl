@@ -26,7 +26,7 @@ module Burl
         Mode::RecipeComplete,
         # The shader editor (plan 186 slice 10): its source and a new
         # shader's name field both take typing.
-        Mode::ShaderEdit,
+        Mode::ShaderEdit, Mode::KeyBindings,
       ]
 
       FUNCTION_KEYS = [

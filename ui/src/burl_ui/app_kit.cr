@@ -175,6 +175,7 @@ module Burl
         in Mode::IconPicker   then kit_panel(HostPanel::Id::IconPicker)
         in Mode::Settings     then kit_panel(HostPanel::Id::Settings)
         in Mode::ThemeEditor  then kit_panel(HostPanel::Id::ThemeEditor)
+        in Mode::KeyBindings  then kit_panel(HostPanel::Id::KeyBindings)
         in Mode::Conflicts    then kit_panel(HostPanel::Id::Conflicts)
         in Mode::MergeEditor  then kit_panel(HostPanel::Id::MergeEditor)
         in Mode::LineConflict then kit_panel(HostPanel::Id::LineConflict)
@@ -360,7 +361,7 @@ module Burl
           # `context.rule` (RV4) is not painted over by the column.
         in .composition?  then KitLayer::AboveContext
         in .file_browser? then KitLayer::AboveFooter
-        in .icon_picker?, .settings?, .theme_editor?, .conflicts?, .merge_editor?,
+        in .icon_picker?, .settings?, .theme_editor?, .key_bindings?, .conflicts?, .merge_editor?,
            .serve?, .merge_preview?, .import_pick?, .svg_offer?, .tracing?, .identity?, .file_menu?, .context_menu?, .bind?, .shader_editor?, .bell?
           KitLayer::Floating
         end
@@ -477,6 +478,7 @@ module Burl
         in .icon_picker?   then icon_picker_bounds
         in .settings?      then settings_panel_bounds
         in .theme_editor?  then theme_panel_bounds
+        in .key_bindings?  then key_bindings_bounds
         in .conflicts?     then conflict_panel_bounds
         in .merge_editor?  then merge_editor_panel_bounds
         in .line_conflict? then line_conflict_panel_bounds
@@ -504,6 +506,7 @@ module Burl
         in .icon_picker?   then draw_icon_picker
         in .settings?      then draw_settings_panel
         in .theme_editor?  then draw_theme_editor
+        in .key_bindings?  then draw_key_bindings
         in .conflicts?     then draw_conflicts
         in .merge_editor?  then draw_merge_editor
         in .line_conflict? then draw_line_conflict
@@ -531,6 +534,7 @@ module Burl
         in .icon_picker?   then update_icon_picker
         in .settings?      then update_settings
         in .theme_editor?  then update_theme_editor
+        in .key_bindings?  then update_key_bindings
         in .conflicts?     then update_conflicts
         in .merge_editor?  then update_merge_editor
         in .line_conflict? then update_line_conflict
