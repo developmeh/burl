@@ -1,4 +1,5 @@
 require "digest/sha256"
+require "json"
 require "../device_id"
 require "../write_transaction"
 
@@ -12,8 +13,17 @@ module Burl
     # What is accepted is the text with each [[link]] resolved to the
     # note it names, so a rename that only rewrites a recipe's links
     # keeps it accepted (Paul, 2026-10-15: "Stays accepted, for link-only
-    # rewrites"), and any other edit does not. Verbs a recipe calls are
-    # slice 4's to fold in (transitive acceptance).
+    # rewrites"), and any other edit does not.
+    #
+    # **It covers the verb notes the recipe reaches** (slice 4a). Each verb
+    # note it calls, at any depth, is hashed the same way and stored with
+    # the acceptance (`recipe_acceptance.reach`, v35), so an edit to one
+    # un-accepts every recipe that reaches it (430's slice 4 AC), and
+    # `#changed_verb` can say which verb and which of the recipe's lines
+    # reaches it (Paul, REVIEW 1528 item 1). Per recipe, not per verb
+    # (item 2, "Per recipe: accepted for the recipe you read it with"):
+    # accepting one recipe accepts nothing for another that calls the
+    # same verb.
     class Acceptance
       def initialize(@db : Merkle::Session, @notes : Notes, @device_id : String = DeviceId.current)
       end
@@ -35,26 +45,95 @@ module Burl
         Digest::SHA256.hexdigest(resolved)
       end
 
+      # Whether the recipe's text, and every verb note it reaches as it
+      # reads now, is what this machine accepted.
       def accepted?(note_id : Int64) : Bool
         note = @notes.find(note_id) || return false
-        stored = @db.query_one?(<<-SQL, note.stable_id, @device_id, as: Bytes)
-          SELECT recipe_hash FROM recipe_acceptance WHERE note_stable_id = ? AND device = ?
-          SQL
-        !stored.nil? && Merkle.hex(stored) == hash_of(note.body)
+        recipe_hash, reach = stored(note) || return false
+        return false unless recipe_hash == hash_of(note.body)
+        accepted_reach = reach || return false
+        reach_of(note.body).all? { |stable, hash| accepted_reach[stable]? == hash }
       end
 
-      # Accepts the note's text as it is now, on this machine.
+      # When the recipe's own text is as accepted but a verb note it
+      # reaches is not, that verb note's id and the recipe line whose call
+      # reaches it (the first such line); nil otherwise -- accepted, never
+      # accepted, or the recipe itself edited.
+      def changed_verb(note_id : Int64) : {Int64, Int32}?
+        note = @notes.find(note_id) || return nil
+        recipe_hash, reach = stored(note) || return nil
+        return nil unless recipe_hash == hash_of(note.body)
+        accepted_reach = reach || {} of String => String
+        vocabulary = Vocabulary.of(@notes)
+        vocabulary.calls_in(Document.new(note.body.split('\n'))).each do |call|
+          reached(vocabulary, call.callee).each do |verb|
+            found = @notes.find(verb) || next
+            return {verb, call.line} unless accepted_reach[found.stable_id]? == hash_of(found.body)
+          end
+        end
+        nil
+      end
+
+      # Accepts the note's text, and every verb note it reaches, as they
+      # are now, on this machine.
       def accept!(note_id : Int64) : Nil
         note = @notes.find(note_id) || return
         WriteTransaction.open(@db) do |conn|
-          conn.exec(<<-SQL, note.stable_id, @device_id, Merkle.bin(hash_of(note.body)))
-            INSERT INTO recipe_acceptance (note_stable_id, device, recipe_hash)
-            VALUES (?, ?, ?)
+          conn.exec(<<-SQL, note.stable_id, @device_id, Merkle.bin(hash_of(note.body)), reach_of(note.body).to_json)
+            INSERT INTO recipe_acceptance (note_stable_id, device, recipe_hash, reach)
+            VALUES (?, ?, ?, ?)
             ON CONFLICT(note_stable_id, device)
               DO UPDATE SET recipe_hash = excluded.recipe_hash,
+                            reach = excluded.reach,
                             accepted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
             SQL
         end
+      end
+
+      # The verb notes `body` reaches at any depth, each stable id to its
+      # hash now.
+      def reach_of(body : String) : Hash(String, String)
+        vocabulary = Vocabulary.of(@notes)
+        out = {} of String => String
+        vocabulary.calls_in(Document.new(body.split('\n'))).each do |call|
+          reached(vocabulary, call.callee).each do |verb|
+            found = @notes.find(verb) || next
+            out[found.stable_id] = hash_of(found.body)
+          end
+        end
+        out
+      end
+
+      # `verb` and every verb note it calls, at any depth, each once.
+      private def reached(vocabulary : Vocabulary, verb : Int64) : Array(Int64)
+        seen = [] of Int64
+        queue = [verb]
+        while at = queue.shift?
+          next if seen.includes?(at)
+          seen << at
+          vocabulary.calls[at]?.try(&.each { |call| queue << call.callee })
+        end
+        seen
+      end
+
+      # The stored row for `note` on this device: the recipe's hash, and
+      # its reach. The reach is nil when it does not read as a JSON object
+      # of strings, which `#accepted?` refuses: a reach that cannot be read
+      # never accepts. A v34 row's NULL reads as `{}`, a reach of no verbs,
+      # so a recipe that calls a verb note must be accepted again, and one
+      # that calls none stays accepted.
+      private def stored(note : Note) : {String, Hash(String, String)?}?
+        row = @db.query_one?(<<-SQL, note.stable_id, @device_id, as: {Bytes, String?})
+          SELECT recipe_hash, reach FROM recipe_acceptance WHERE note_stable_id = ? AND device = ?
+          SQL
+        hash, raw = row || return nil
+        {Merkle.hex(hash), raw ? parse_reach(raw) : {} of String => String}
+      end
+
+      private def parse_reach(raw : String) : Hash(String, String)?
+        Hash(String, String).from_json(raw)
+      rescue JSON::ParseException | TypeCastError
+        nil
       end
     end
   end

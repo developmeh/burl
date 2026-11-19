@@ -1854,6 +1854,9 @@ CREATE TABLE recipe_acceptance (
     device         TEXT NOT NULL,
     recipe_hash    BLOB NOT NULL,
     accepted_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    -- The verb notes the recipe reaches, at any depth, each stable id to
+    -- the hash it was accepted at (JSON); NULL on a v34 row (v35).
+    reach          TEXT,
     PRIMARY KEY (note_stable_id, device)
 ) STRICT;
 
@@ -2267,4 +2270,9 @@ CREATE TRIGGER objects_keep_annotated BEFORE DELETE ON objects
 -- unchanged, and `recipe_acceptance` created, a new table outside the
 -- hash. Nothing hashed moves, so nothing rehashes. This line and
 -- `Migrate::CURRENT_VERSION` moved in the same edit as the tables.
-PRAGMA user_version = 34;
+--
+-- **35 is a recipe's accepted reach** (plan 430, slice 4a):
+-- `recipe_acceptance` gains `reach`, by `ALTER` on an upgraded file.
+-- Outside the hash, so nothing rehashes. This line and
+-- `Migrate::CURRENT_VERSION` moved in the same edit as the column.
+PRAGMA user_version = 35;
