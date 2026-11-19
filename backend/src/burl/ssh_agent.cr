@@ -62,6 +62,15 @@ module Burl
     # caller that already handles a refusal handles this, and one that
     # can say more (burl-ui: a prompt may be waiting) rescues it first.
     class Timeout < Refused
+      # What the request that ran out was given: the client's `timeout`
+      # when it was sent. A caller with one deadline over several requests
+      # gives each only what is left, and this is how a spec sees that it
+      # did (plan 281 LOADBOUNDS-3).
+      getter budget : Time::Span
+
+      def initialize(message : String, @budget : Time::Span)
+        super(message)
+      end
     end
 
     # A key that is not Ed25519, refused before anything is sent.
@@ -323,7 +332,7 @@ module Burl
         {answer[0], Reader.new(answer + 1)}
       rescue IO::TimeoutError
         poison(CUT_SHORT)
-        raise Timeout.new("ssh-agent did not answer within #{@timeout.total_seconds} s; is it waiting for a confirmation?")
+        raise Timeout.new("ssh-agent did not answer within #{@timeout.total_seconds} s; is it waiting for a confirmation?", @timeout)
       rescue ex : IO::Error
         poison(CUT_SHORT)
         raise ProtocolError.new("ssh-agent closed the connection mid-answer (#{ex.message})")
