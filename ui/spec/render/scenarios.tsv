@@ -8308,3 +8308,5 @@ key-bindings-default-back-large	settings,key-bindings,key-bindings-down,key-bind
 # The selected key within a row (burl-coordinator's ruling 1): Down picked in
 # Move the selection, a state the approved frames do not draw.
 key-bindings-pick-key	settings,key-bindings,key-bindings-down,key-bindings-next-key
+# Plan 285, SCROLLLAG: a reading view scrolled 30 rows into a long note, then another program shrinks the note to a few lines at frame 9, and the frame photographed is that frame: the first after the shrink. Every layer under the text must sit on the same rows as the text.
+read-scroll-shrink	expand-all,down,down,down,down,down,frame:2,read-scroll:30	10	1280x800
