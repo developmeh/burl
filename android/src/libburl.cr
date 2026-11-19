@@ -14,6 +14,19 @@
 require "./burl"
 require "./burl/phone_engine"
 
+# **One OS thread, or no library.** A JNI call runs on the Java thread that
+# made it, and its fiber must stay there until it returns. Crystal 1.21's
+# execution contexts move a scheduler blocked in a syscall to another
+# thread, fiber and all; then the call returns into ART from a thread ART
+# never attached, and the app aborts (seen on the S24, 2026-11-19: a pull's
+# file I/O, then NewStringUTF on "DEFAULT-0"). Nothing at run time can
+# refuse that, because by then even returning is on the wrong thread. So
+# the build refuses instead: the legacy scheduler (`-Dwithout_mt`, ADR-0049
+# option (ii)) never changes thread.
+{% unless flag?(:without_mt) %}
+  {% raise "libburl must be built with -Dwithout_mt: a JNI call has to return on the thread that made it (see the comment above this check)" %}
+{% end %}
+
 lib LibJNI
   alias JNIEnv = Void**
 end

@@ -111,7 +111,14 @@
           cp -f ${cmark}/lib/libcmark-gfm.a ${cmark}/lib/libcmark-gfm-extensions.a lib/cmark/ext/
           cp ../android/src/libburl.cr src/libburl.cr
           crystal --version
-          crystal build --cross-compile --target ${crystalTarget} --release src/libburl.cr -o libburl
+          # -Dwithout_mt: the legacy scheduler, one OS thread (ADR-0049's
+          # option (ii)). Under 1.21's execution contexts a scheduler blocked
+          # in a syscall is handed to another thread, and the fiber running a
+          # JNI call goes with it: on the S24 a pull's file I/O ended on
+          # "DEFAULT-0", and NewStringUTF there aborted the app (CheckJNI,
+          # 2026-11-19, DROID-PULL's device test). libburl.cr refuses to
+          # compile without it.
+          crystal build --cross-compile --target ${crystalTarget} --release -Dwithout_mt src/libburl.cr -o libburl
           archives="${lib.getLib sqlite}/lib/libsqlite3.a ${lib.getLib openssl}/lib/libssl.a \
             ${lib.getLib openssl}/lib/libcrypto.a ${lib.getLib pcre2}/lib/libpcre2-8.a \
             ${lib.getLib gc}/lib/libgc.a ${zlib}/lib/libz.a"
