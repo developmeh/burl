@@ -64,11 +64,11 @@ module Burl
       lines = markdown.split('\n')
       heads = {} of Int32 => Int32
       lists = {} of Int32 => {Int32, Int32}
-      BurlMd.questions(markdown).each do |question|
+      BurlMd.questions(markdown).each_with_index do |question, ordinal|
         next unless span = card_span(lines, question)
         heads[question.line] = cards.size
         lists[span[0]] = {span[1], cards.size}
-        cards << question_card(question, note_id, site)
+        cards << question_card(question, ordinal, note_id, site)
       end
       return {markdown, cards, nil} if cards.empty?
       marks = question_marks(markdown)
@@ -106,18 +106,29 @@ module Burl
       {first, last}
     end
 
-    private def self.question_card(question : BurlMd::Question, note_id : Int64, site : Site) : QuestionCard
+    # `ordinal` is the question's place among `BurlMd.questions` of the
+    # note's body. On an answerable page (`Site#answerable`, the phone's
+    # engine, plan 1507 DROID-ENGINE) the card names its note and that
+    # ordinal, and each option its index, so a tap can say which option it
+    # chose. Positions, not line numbers: `map_attachments` rewrites link
+    # targets before this runs, and an ordinal cannot move under that.
+    # The desktop's publish never sets it, so its pages are unchanged.
+    private def self.question_card(question : BurlMd::Question, ordinal : Int32, note_id : Int64, site : Site) : QuestionCard
       level = question.level.clamp(1, 6)
       head = String.build do |io|
-        io << "<section class=\"burl-question\">\n"
+        io << "<section class=\"burl-question\""
+        io << " data-burl-note=\"" << note_id << "\" data-burl-question=\"" << ordinal << "\"" if site.answerable
+        io << ">\n"
         io << "<h" << level << ">" << inline_html(question.title, note_id, site)
         io << "<span class=\"burl-question-kind\">" << HTML.escape(question_tag(question)) << "</span>"
         io << "</h" << level << ">\n"
       end
       list = String.build do |io|
         io << "<ul class=\"burl-question-options\">\n"
-        question.items.each do |item|
-          io << "<li" << (item.checked? ? " class=\"burl-question-chosen\"" : "") << ">"
+        question.items.each_with_index do |item, index|
+          io << "<li" << (item.checked? ? " class=\"burl-question-chosen\"" : "")
+          io << " data-burl-option=\"" << index << "\"" if site.answerable
+          io << ">"
           io << "<span class=\"burl-question-mark\">" << question_mark(question.kind, item.checked?) << "</span>"
           io << question_option(item, note_id, site) << "</li>\n"
         end

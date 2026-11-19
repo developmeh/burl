@@ -250,6 +250,12 @@ module Burl
       # note's `<id>-files/` folder (`HtmlExport.files_dir_for`).
       getter files = {} of Int64 => Array({Attachment, String})
 
+      # Whether question cards say which note, question and option they
+      # draw, for the phone's engine to answer from a tap (plan 1507,
+      # DROID-ENGINE; `HtmlExport.question_card`). Off for every desktop
+      # publish, which therefore writes exactly the pages it always has.
+      property answerable : Bool = false
+
       def initialize(notes : Array(Note), @lines : Hash(String, EmbeddedLine) = {} of String => EmbeddedLine,
                      @base : String? = nil,
                      @attachments : Hash(Int64, Array(Attachment)) = {} of Int64 => Array(Attachment))
@@ -419,17 +425,29 @@ module Burl
     # `attachments` holds the ones to write, keyed by note id; the block
     # returns one attachment's bytes, which keeps reading the database
     # with the caller, as `lines` does.
+    #
+    # Two options the phone's engine uses (plan 1507, DROID-ENGINE), both
+    # off for the desktop's publish. `answerable` marks the question cards
+    # with the note, question and option they draw (`Site#answerable`).
+    # `only` writes that one note's page and its attachments into an
+    # existing tree and nothing else, which is how the phone redraws a page
+    # after an answer without writing the whole notebook again. The site is
+    # still built from every note, so the page's links resolve as before.
     def self.write(notes : Array(Note), directory : String, title : String,
                    lines : Hash(String, EmbeddedLine), base_url : String?,
                    attachments : Hash(Int64, Array(Attachment)),
+                   answerable : Bool = false, only : Int64? = nil,
                    & : Attachment -> Bytes) : Nil
       site = Site.new(notes, lines, base_url.try { |url| url.ends_with?('/') ? url : "#{url}/" }, attachments)
+      site.answerable = answerable
       Dir.mkdir_p(File.join(directory, NOTES_DIR))
-      File.write(File.join(directory, INDEX_FILE), index_html(site, title))
+      File.write(File.join(directory, INDEX_FILE), index_html(site, title)) unless only
       site.pages.each_value do |page|
+        next if only && page.note.id != only
         File.write(File.join(directory, NOTES_DIR, page.filename), note_html(page, site))
       end
       site.files.each do |note_id, entries|
+        next if only && note_id != only
         folder = File.join(directory, NOTES_DIR, files_dir_for(note_id))
         Dir.mkdir_p(folder)
         entries.each { |(attachment, name)| File.write(File.join(folder, name), yield attachment) }

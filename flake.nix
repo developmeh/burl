@@ -61,6 +61,9 @@
         # in nix/cmark-gfm.nix.
         ./burl-md/flake-module.nix
         ./ui/flake-module.nix
+        # burl on Android (plan 1507): the engine as libburl.so and the APK.
+        # Packages only, x86_64-linux only; it adds no check.
+        ./android/flake-module.nix
         ./pglite-embed/flake-module.nix
         # Developer tooling rather than a burl component -- see the
         # module's own header for why it exists at all.
