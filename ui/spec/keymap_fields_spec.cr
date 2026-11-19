@@ -107,6 +107,34 @@ class Burl::UI::App
     @actions[action].call
   end
 
+  # The merge editor open on `text`, its caret at the end.
+  def kf_merge!(text : String) : Nil
+    empty = [] of RaylibWidgets::ThreeWayMerge::Span
+    editor = RaylibWidgets::ThreeWayMerge.new("mine", "theirs", text, empty, empty, empty)
+    lines = text.split('\n')
+    editor.resolution.move_to(RaylibWidgets::TextEditor::Pos.new(lines.size - 1, lines.last.size))
+    @merge_editor = editor
+    @mode = Mode::MergeEditor
+  end
+
+  def kf_merge_wrap? : Bool
+    !@merge_wrap.nil?
+  end
+
+  def kf_merge_text : String
+    @merge_editor.not_nil!.resolution.text
+  end
+
+  # One frame of the Resolution pane's keys, at a 600-pixel panel.
+  def kf_merge_frame(input : Keys::KeyInput) : Array(String)
+    @key_input = input
+    trace = @key_trace = [] of String
+    merge_editor_keys(@merge_editor.not_nil!, 600)
+    @key_input = nil
+    @key_trace = nil
+    trace
+  end
+
   def kf_find! : Nil
     @actions["find"].call
   end
@@ -327,6 +355,127 @@ describe "plan 1501 slice 2c2, the table" do
     listed = KF_INLINE.map { |(chord, action, _fields)| {chord, action} } +
              KF_TEXT_FIELD + [{"Backspace", "search-drop-last"}]
     expected = listed.map do |(chord, action)|
+      keys, held = km_chord(chord)
+      {KfKeys::Chord.new(keys.first, held).to_s, action}
+    end
+    table.sort.should eq expected.sort
+  end
+end
+
+# The merge editor's Resolution pane (slice 2c3), written out by hand from
+# `App#merge_editor_keys` at 7b5ddced: the motions polled every frame
+# whatever is held (Alt ignored, Accel turning Left and Right word-wise),
+# then the Accel chain.
+KF_MERGE = [
+  {"Left", "editor-left"}, {"shift+Left", "editor-extend-left"}, {"alt+Left", "editor-left"},
+  {"accel+Left", "word-left"}, {"accel+shift+Left", "select-word-left"},
+  {"Right", "editor-right"}, {"shift+Right", "editor-extend-right"}, {"alt+Right", "editor-right"},
+  {"accel+Right", "word-right"}, {"accel+shift+Right", "select-word-right"},
+  {"Up", "editor-up"}, {"shift+Up", "editor-extend-up"}, {"accel+Up", "editor-up"},
+  {"Down", "editor-down"}, {"shift+Down", "editor-extend-down"}, {"accel+Down", "editor-down"},
+  {"Home", "editor-home"}, {"shift+Home", "editor-extend-home"},
+  {"End", "editor-end"}, {"shift+End", "editor-extend-end"},
+  {"Enter", "newline"}, {"shift+Enter", "newline"}, {"accel+Enter", "newline"},
+  {"Backspace", "editor-delete-backward"}, {"accel+Backspace", "editor-delete-backward"},
+  {"Delete", "editor-delete-forward"},
+  {"accel+Z", "editor-undo"}, {"accel+shift+Z", "editor-redo"},
+  {"accel+Y", "editor-redo"}, {"accel+shift+Y", "editor-redo"},
+  {"accel+A", "select-all"}, {"accel+shift+A", "select-all"},
+  {"accel+C", "copy"}, {"accel+X", "cut"}, {"accel+V", "paste"},
+]
+
+# The rows of `Keys::Keymap.default` for the pane: the list above without
+# the chords that reach a row through an ignored modifier.
+KF_MERGE_ROWS = KF_MERGE.reject do |(chord, _action)|
+  chord.in?("alt+Left", "alt+Right", "accel+Up", "accel+Down", "shift+Enter", "accel+Enter",
+    "accel+Backspace", "accel+shift+Y", "accel+shift+A")
+end
+
+private def kf_merge_press(chord : String, text = "ab\ncd") : {Array(String), Array(String), String}
+  after = ""
+  logged, trace = kf_with_app do |app|
+    app.kf_merge!(text)
+    keys, held = km_chord(chord)
+    ran = app.kf_merge_frame(KmStubInput.new(keys, held))
+    after = app.kf_merge_text
+    ran
+  end
+  {logged, trace, after}
+end
+
+describe "plan 1501 slice 2c3, the merge editor's keys" do
+  KF_MERGE.each do |(chord, action)|
+    it "#{chord} fires #{action} once and nothing else" do
+      logged, trace, _after = kf_merge_press(chord)
+      trace.should eq [action]
+      logged.should eq [action]
+    end
+  end
+
+  # The actions act on the pane, not the body behind it.
+  it "Enter splits the resolution, Accel+Enter too" do
+    kf_merge_press("Enter")[2].should eq "ab\ncd\n"
+    kf_merge_press("accel+Enter")[2].should eq "ab\ncd\n"
+  end
+
+  it "Backspace and Delete edit the resolution" do
+    kf_merge_press("Backspace")[2].should eq "ab\nc"
+    kf_merge_press("Delete", "")[2].should eq ""
+  end
+
+  it "Accel+Z undoes a typed edit in the resolution" do
+    logged, trace = kf_with_app do |app|
+      app.kf_merge!("ab")
+      app.kf_merge_frame(KmStubInput.new([KfKeys::Key::Backspace], KfKeys::Mods::None))
+      app.kf_merge_text.should eq "a"
+      ran = app.kf_merge_frame(KmStubInput.new([KfKeys::Key::Z], KfKeys::Mods::Accel))
+      app.kf_merge_text.should eq "ab"
+      ran
+    end
+    {logged, trace}.should eq({["editor-delete-backward", "editor-undo"], ["editor-undo"]})
+  end
+
+  # Left then Home: a motion moves the pane's caret, so the Backspace after
+  # it deletes nothing at the start of the line.
+  it "Home moves the resolution's caret" do
+    kf_with_app do |app|
+      app.kf_merge!("ab")
+      app.kf_merge_frame(KmStubInput.new([KfKeys::Key::Home], KfKeys::Mods::None))
+      app.kf_merge_frame(KmStubInput.new([KfKeys::Key::Backspace], KfKeys::Mods::None))
+      app.kf_merge_text.should eq "ab"
+      [] of String
+    end
+  end
+
+  # Every motion is its own arm: one frame with Left and Right held runs
+  # both, as the old independent `if`s did.
+  it "Left and Right together each fire" do
+    _logged, trace = kf_with_app do |app|
+      app.kf_merge!("ab")
+      app.kf_merge_frame(KmStubInput.new([KfKeys::Key::Left, KfKeys::Key::Right], KfKeys::Mods::None))
+    end
+    trace.should eq ["editor-left", "editor-right"]
+  end
+
+  # A frame keeps the pane's wrap width, and closing the editor forgets
+  # it, so the next editor's scripted motion never runs over this one's
+  # rows (burl-support2's break pass on 2c3).
+  it "closing the merge editor forgets its wrap width" do
+    kf_with_app do |app|
+      app.kf_merge!("ab")
+      app.kf_merge_wrap?.should be_false
+      app.kf_merge_frame(KmStubInput.new(([] of KfKeys::Key), KfKeys::Mods::None))
+      app.kf_merge_wrap?.should be_true
+      app.merge_editor_cancel!
+      app.kf_merge_wrap?.should be_false
+      [] of String
+    end
+  end
+  it "the keymap's merge editor rows are exactly the inventory's" do
+    table = KfKeys::Keymap.default.rows.select { |row| row.chain.merge_editor_motion? || row.chain.merge_editor_chords? }.map do |row|
+      {row.chord.to_s, row.action}
+    end
+    expected = KF_MERGE_ROWS.map do |(chord, action)|
       keys, held = km_chord(chord)
       {KfKeys::Chord.new(keys.first, held).to_s, action}
     end

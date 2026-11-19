@@ -204,8 +204,8 @@ module Burl
 
         row rows, Chain::BellCommit, 0, Key::Escape, "escape", N, ANY
         row rows, Chain::MergePreviewCommit, 0, Key::Escape, "escape", N, ANY
-        # The merge editor's Escape only. Its motions and Accel chain are
-        # the field-editing keys slice 2c takes.
+        # The merge editor's Escape. Its motions and Accel chain are in
+        # keymap_fields.cr (slice 2c3).
         row rows, Chain::MergeEditorCommit, 0, Key::Escape, "merge-cancel", N, ANY
 
         # update_conflicts. Left or Up, and Right or Down, are one `if`
