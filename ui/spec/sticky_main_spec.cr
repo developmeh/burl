@@ -46,6 +46,38 @@ require "../src/burl_ui/sticky_main"
       unstarted.burl_spec_threadless_schedulers.should eq 1
       Thread.current.same?(Burl::UI::StickyMain.thread?).should be_true
     end
+
+    # STICKYRACE (plan 281): the guard records the main thread only if
+    # nothing has opened a file first, and `require "spec"` can open one
+    # (`--junit_output`). `crystal spec` requires the spec files in
+    # directory order, which differs per filesystem, so whichever file
+    # comes first has to bring `sticky_main` in ahead of `spec`. Each does
+    # through spec_helper, whose first require is `sticky_main`.
+    it "is required before `spec` by whichever spec file comes first" do
+      File.read_lines(File.join(__DIR__, "spec_helper.cr")).find(&.starts_with?("require "))
+        .should eq %(require "../src/burl_ui/sticky_main")
+      specs = Dir.glob(File.join(__DIR__, "**", "*_spec.cr"))
+      specs.size.should be > 100 # the fixture fired: the glob found the suite
+      late = specs.reject do |path|
+        helper = Path[File.join(__DIR__, "spec_helper")].relative_to(Path[path].parent).to_s
+        helper = "./#{helper}" unless helper.starts_with?(".")
+        File.read_lines(path).find(&.starts_with?("require ")) == %(require "#{helper}")
+      end
+      late.map { |p| Path[p].relative_to(__DIR__).to_s }.should eq [] of String
+    end
+
+    # The control: the guard still refuses a call that really is late.
+    it "refuses record! from a thread that is not the main one" do
+      recorded = Burl::UI::StickyMain.thread?
+      raised = nil.as(Exception?)
+      Fiber::ExecutionContext::Isolated.new("sticky-main-late") do
+        Burl::UI::StickyMain.record!
+      rescue ex
+        raised = ex
+      end.wait
+      raised.should be_a(Burl::UI::StickyMain::NotMainThread)
+      Burl::UI::StickyMain.thread?.should be(recorded)
+    end
   end
 
   # Spec-only doors into two protected/private stdlib members. They live

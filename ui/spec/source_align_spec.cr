@@ -1,4 +1,4 @@
-require "spec"
+require "./spec_helper"
 require "../src/burl_ui/source_align"
 
 # #476: every case is "the drawn text is the source minus some
