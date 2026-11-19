@@ -8,6 +8,7 @@ burl-bench-typecheck	ui
 burl-covered-rule-selftest	ui
 burl-crash-artifact	ui
 burl-diff-pixels-selftest	ui
+burl-drop-line-rule-selftest	ui
 burl-gl-primitives	ui
 burl-help-keys	ui
 burl-macos-bundle	ui
