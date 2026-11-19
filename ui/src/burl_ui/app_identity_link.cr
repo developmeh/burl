@@ -23,25 +23,25 @@ module Burl
     # pressing Link, which signs this machine's half through ssh-agent
     # (`Link.sign_half!`); the other machine's half arrives with its copy.
     class App
-      LINK_ROW_H       = 48
-      LINK_PICK_ROW_H  = 68
-      LINK_CHIP_H      = 18
-      LINK_BUTTON_H    = 24
-      LINK_OPEN_W      = 150
-      LINK_PICK_W      = 70
-      LINK_FP_X        = 120
-      LINK_FONT_SIZE   = 14
-      LINK_SMALL_SIZE  = 12
-      LINK_WORDS_SIZE  = 15
-      LINK_NAME_W      = 110
-      LINK_GREEN       = Raylib::Color.new(r: 0x2e, g: 0x7d, b: 0x32, a: 0xff)
-      LINK_GREEN_BG    = Raylib::Color.new(r: 0xe6, g: 0xf4, b: 0xe6, a: 0xff)
-      LINK_PENDING     = Raylib::Color.new(r: 0x9a, g: 0x5b, b: 0x00, a: 0xff)
-      LINK_PENDING_BG  = Raylib::Color.new(r: 0xff, g: 0xf4, b: 0xdc, a: 0xff)
-      LINK_ASKS        = Raylib::Color.new(r: 0x2c, g: 0x53, b: 0x6f, a: 0xff)
-      LINK_ASKS_BG     = Raylib::Color.new(r: 0xea, g: 0xf5, b: 0xff, a: 0xff)
-      LINK_LIST_RULE   = Raylib::Color.new(r: 0xcc, g: 0xcc, b: 0xcc, a: 0xff)
-      LINK_ROW_RULE    = Raylib::Color.new(r: 0xe2, g: 0xe2, b: 0xe2, a: 0xff)
+      LINK_ROW_H      =  48
+      LINK_PICK_ROW_H =  68
+      LINK_CHIP_H     =  18
+      LINK_BUTTON_H   =  24
+      LINK_OPEN_W     = 150
+      LINK_PICK_W     =  70
+      LINK_FP_X       = 120
+      LINK_FONT_SIZE  =  14
+      LINK_SMALL_SIZE =  12
+      LINK_WORDS_SIZE =  15
+      LINK_NAME_W     = 110
+      LINK_GREEN      = Raylib::Color.new(r: 0x2e, g: 0x7d, b: 0x32, a: 0xff)
+      LINK_GREEN_BG   = Raylib::Color.new(r: 0xe6, g: 0xf4, b: 0xe6, a: 0xff)
+      LINK_PENDING    = Raylib::Color.new(r: 0x9a, g: 0x5b, b: 0x00, a: 0xff)
+      LINK_PENDING_BG = Raylib::Color.new(r: 0xff, g: 0xf4, b: 0xdc, a: 0xff)
+      LINK_ASKS       = Raylib::Color.new(r: 0x2c, g: 0x53, b: 0x6f, a: 0xff)
+      LINK_ASKS_BG    = Raylib::Color.new(r: 0xea, g: 0xf5, b: 0xff, a: 0xff)
+      LINK_LIST_RULE  = Raylib::Color.new(r: 0xcc, g: 0xcc, b: 0xcc, a: 0xff)
+      LINK_ROW_RULE   = Raylib::Color.new(r: 0xe2, g: 0xe2, b: 0xe2, a: 0xff)
 
       # The machines read last, and what they were read from: this file's
       # root, its halves and its keys. Any of the three changing (a link
@@ -118,16 +118,7 @@ module Burl
 
       # ------------------------------------------------ the doors
 
-      # "manage..." on the machines row. Reads the file only: no `~/.ssh`,
-      # no agent, until Link is pressed.
-      def open_machines_panel! : Nil
-        close_settings_dropdowns!
-        @settings_menu.close
-        @mode = Mode::Identity
-        arm_identity_press!
-        @identity_step = "machines"
-        @identity_error = nil
-      end
+      # "manage..." is `#open_machines_panel!`, in `app_identity.cr`.
 
       # The fingerprint each picker row showed on the last frame drawn,
       # by row. **A Link press acts on the machine the person saw**, never
@@ -143,8 +134,7 @@ module Burl
 
       # link-dialog mark 4.
       def open_link_picker! : Nil
-        @identity_step = "link"
-        @identity_error = nil
+        identity_show!("link")
         @link_seen = [] of String
       end
 
@@ -152,10 +142,10 @@ module Burl
       # showed on the last frame, and only if the row still holds it;
       # otherwise it signs nothing and says the list changed.
       def link_press!(index : Int32) : Nil
-        @identity_error = nil
+        identity_say!(nil)
         seen = @link_seen[index]?
         if seen.nil? || link_candidates[index]?.try(&.fingerprint) != seen
-          @identity_error = LINK_LIST_CHANGED
+          identity_say!(LINK_LIST_CHANGED)
           return
         end
         link_machine!(seen)
@@ -167,9 +157,9 @@ module Burl
       # A refusal (no agent, the key not in it, the file busy) stays on the
       # picker with the line saying why, as ID1-ROOT's refusals read.
       def link_machine!(fingerprint : String) : Nil
-        @identity_error = nil
+        identity_say!(nil)
         unless link_candidates.any? { |m| m.fingerprint == fingerprint }
-          @identity_error = LINK_LIST_CHANGED
+          identity_say!(LINK_LIST_CHANGED)
           return
         end
         home = link_home || return
@@ -180,13 +170,13 @@ module Burl
           Burl::Identity::Link.sign_half!(@db.db, identity_store.signer(home), fingerprint)
         end
         @link_machines_cache = nil
-        @identity_step = "machines"
+        identity_show!("machines")
       rescue ex : Burl::Identity::SignRefused
-        @identity_error = sign_refusal_line(ex) || ex.message
+        identity_say!(sign_refusal_line(ex) || ex.message)
       rescue ex : ArgumentError
-        @identity_error = ex.message
+        identity_say!(ex.message)
       rescue SQLite3::Exception
-        @identity_error = "Not linked: the file is busy. Press Link again."
+        identity_say!("Not linked: the file is busy. Press Link again.")
       end
 
       # ------------------------------------------------ the Settings row
@@ -335,7 +325,7 @@ module Burl
       private def run_link_step(step : String) : Bool
         return false unless step.starts_with?("link-machine:")
         machine = link_candidates[step.lchop("link-machine:").to_i]?
-        machine ? link_machine!(machine.fingerprint) : (@identity_error = LINK_LIST_CHANGED)
+        machine ? link_machine!(machine.fingerprint) : identity_say!(LINK_LIST_CHANGED)
         true
       end
     end

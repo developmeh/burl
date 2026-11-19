@@ -108,6 +108,31 @@ module Burl
 
       # ------------------------------------------------ the walkthrough
 
+      # "manage..." on the machines row (ID1-LINK). Reads the file only: no
+      # `~/.ssh`, no agent, until Link is pressed. Here rather than beside
+      # the rest of linking in `app_identity_link.cr` because the dialog's
+      # state is written in this file only (`nix/arch`, "app state is
+      # written in one file"); linking moves it through `#identity_show!`
+      # and `#identity_say!`.
+      def open_machines_panel! : Nil
+        close_settings_dropdowns!
+        @settings_menu.close
+        @mode = Mode::Identity
+        arm_identity_press!
+        identity_show!("machines")
+      end
+
+      # The dialog's step, with its error line cleared.
+      protected def identity_show!(step : String) : Nil
+        @identity_step = step
+        @identity_error = nil
+      end
+
+      # The dialog's error line: why the last press did nothing, or nil.
+      protected def identity_say!(line : String?) : Nil
+        @identity_error = line
+      end
+
       # The door: "set up..." or "change..." (`for_file` false) and
       # "pin..." (true). Reads `~/.ssh` and asks the agent which keys it
       # holds, here and only here.
@@ -202,9 +227,9 @@ module Burl
       def identity_next! : Nil
         @identity_error = nil
         case @identity_step
-        when "key"   then identity_take_key!
-        when "agent" then identity_add_to_agent!
-        when "name"  then identity_turn_on!
+        when "key"      then identity_take_key!
+        when "agent"    then identity_add_to_agent!
+        when "name"     then identity_turn_on!
         when "machines" then open_link_picker!
         end
       end
