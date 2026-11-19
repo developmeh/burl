@@ -220,6 +220,58 @@ builds the unmutated check, so a kill is shown to be the mutant's.
 `SITE` is `path:line:OPERATOR:token`, as
 [`mutation/README.md`](mutation/README.md) describes.
 
+**Holding a builder for one run.** Nix spreads a build over every machine
+in `/etc/nix/machines`, whatever machine a run was routed to. That
+spill-over is normally wanted, but it ruins a run that needs a machine to
+itself, such as a mutation sweep or a timing calibration, and no client
+flag can stop it. So a builder is reserved by name, for a stated time,
+through burl-route ([`nix/builders`](nix/builders)):
+
+    burl-route reserve desktop burl-mutation 8h "#532 mutation run"
+    burl-route reservations          # who holds what, since when, and for how long
+    burl-route release desktop       # end it; nothing ends a reservation but this
+
+While a builder is reserved:
+
+- A box run (`BURL_BUILD_KIND=boxbuild` or `boxcheck`) never routes to the
+  reserved builder. It builds in its routed builder's own store
+  (`NIX_CONFIG` gains `store = ssh-ng://...`), so nothing passes through
+  this machine's daemon and nothing can spill.
+- `nix develop -c just check` cannot use a remote store, so it runs as the
+  dev shell's own `just` instead. The run refuses if that `just` is not
+  already on this machine, because getting it would mean building here.
+- A local run refuses and names the reservation, because a local build
+  can spill too.
+- A reservation past its max age, or one that starts in the future,
+  refuses every run until someone releases it and reserves it again. A
+  session that died holding one leaves a question only a person can
+  answer, which is whether its run finished.
+- A run that was already waiting when the reservation was taken reads it
+  again just before its command starts, and pins or refuses then.
+  `reserve` refuses while runs already hold a lock, because they started
+  unpinned and stay that way, and it lists them. `reserve --force` takes
+  the builder anyway.
+
+**The guarantee covers only runs that go through burl-route** (the build
+wrapper, `burl-buildslot.sh`). Any other `nix build`, `nix develop` or
+`nix flake check` on this machine still uses its daemon, which can hand
+derivations to the reserved builder. Taking the builder out of
+`/etc/nix/machines` for the reservation's length closes that gap. It is a
+system change, so whether to do it is Paul's call.
+
+**A pinned run is slow, so pin only while a reservation demands it.**
+Under a remote store, every derivation that evaluation instantiates is
+written to the box over ssh, one round trip each. The flake source is
+copied once. Measured on 2026-11-19, evaluating one check's `.drvPath`
+took 3 s against the local store and 301 s pinned to the AWS box: about
+2,085 store writes, about 0.14 s each. A full check evaluates once for
+each component's dry run and again for `nix flake check`, so pinned, its
+dry-run table alone took 64 minutes. With nothing reserved, a run is not
+pinned and pays none of this.
+
+The reservation is a file, `reserved-<builder>`, in the slot directory.
+Every message about one names that file.
+
 The goldens compare exactly only on a machine whose renderer
 `ui/spec/render/golden.renderer` lists. That file holds one block per
 renderer shown to draw every golden byte for byte, today a laptop and the

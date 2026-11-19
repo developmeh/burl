@@ -9,7 +9,7 @@
 
 import { cellsOf, cut } from './band'
 import { type FleetRow, type NoteReading, shortModel } from './fleet'
-import { formatElapsed, type Holder, ownerOf, ranges, type SlotReading, slotOf } from './slots'
+import { formatElapsed, type Holder, ownerOf, ranges, reservationText, type SlotReading, slotOf } from './slots'
 import { formatAge, formatClock, waitingText } from './todo'
 import { type NoteAnswer, notesOf, survivors, type Wait, waitRows } from './waits'
 
@@ -142,6 +142,15 @@ function slotLines(board: Board, width: number, now: number): Line[] {
   const reading = board.slots
   if (reading === null) return [clip([{ text: 'check: ? (cannot list ~/.claude/burl-slots)', tone: 'dim' }], width)]
   if (reading.isAbsent === true) return []
+  // A reserved builder (plan 281, BOXONLY) gets its own warn row above the
+  // check row: while it is held every box run pins its store and every
+  // local run refuses, which is the first thing a lane needs to know.
+  const reserved: Line[] = (reading.reservations ?? []).map(r => clip([{ text: reservationText(r, now), tone: 'warn' }], width))
+
+  return [...reserved, ...checkLines(reading, width, now, board)]
+}
+
+function checkLines(reading: SlotReading, width: number, now: number, board: Board): Line[] {
   const free = reading.slots.flatMap(slot =>
     slot.holder === null && !reading.unreadable.includes(slot.lock) ? [Number(slot.lock.slice(4))] : [],
   )

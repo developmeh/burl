@@ -160,6 +160,7 @@ func (fakeProbes) Path(config.Builder) (bool, string) { return true, "Trusted: 1
 func (fakeProbes) Answers(config.Builder) bool        { return true }
 func (fakeProbes) Age(string) (int64, bool)           { return 0, false }
 func (fakeProbes) Held(string) bool                   { return false }
+func (fakeProbes) JustOf(string) (string, string)     { return "/nix/store/x-just/bin/just", "" }
 func (fakeProbes) Spill(bs []config.Builder) []route.SpillResult {
 	return make([]route.SpillResult, len(bs))
 }

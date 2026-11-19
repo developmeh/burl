@@ -27,8 +27,10 @@ package route
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"burl/builders/internal/config"
+	"burl/builders/internal/reserve"
 )
 
 // Probes is every fact about the world a decision reads.
@@ -54,6 +56,10 @@ type Probes interface {
 	// answers command when it has none), each cut off at its own
 	// ask_timeout, and returns one result per builder, in order.
 	Spill(bs []config.Builder) []SpillResult
+	// JustOf finds the just a flake ref's devshell carries, already on this
+	// machine, or says why not (a pinned check runs it in place of nix
+	// develop).
+	JustOf(ref string) (string, string)
 }
 
 // SpillResult is one builder's spill probe.
@@ -70,6 +76,10 @@ type Request struct {
 	// Needs is the routing features a builder must carry (BURL_NEEDS),
 	// such as burl-render-exact.
 	Needs []string
+	// Reservations are the builders held for one run's exclusive use
+	// (plan 281, BOXONLY), and Now is when they are read against.
+	Reservations []reserve.Reservation
+	Now          time.Time
 }
 
 // Plan is the decision, as the lines described above and an exit code.
@@ -97,6 +107,9 @@ func Decide(cfg *config.Config, req Request, pr Probes) *Plan {
 		kind = "build"
 	}
 	p.add("kind", "%s", kind)
+	if why := Refusal(cfg, req.Reservations, kind, req.Now); why != "" { // rule:reserverefuse
+		return p.refuse("%s", why)
+	}
 	if kind == "boxcheck" || kind == "boxbuild" {
 		return decideRemote(cfg, kind, req, pr, p)
 	}
@@ -167,6 +180,13 @@ func decideRemote(cfg *config.Config, kind string, req Request, pr Probes, p *Pl
 			return p.refuse("%s", why)
 		}
 	}
+	pinned := len(req.Reservations) > 0
+	if pinned { // rule:pincommand
+		var why string
+		if argv, why = PinCommand(argv, pr.JustOf); why != "" {
+			return p.refuse("%s", why)
+		}
+	}
 	p.add("command", "%s", strings.Join(argv, " "))
 	p.add("env", "BURL_CHECK_JOBS=0")
 	if kind == "boxbuild" {
@@ -175,6 +195,10 @@ func decideRemote(cfg *config.Config, kind string, req Request, pr Probes, p *Pl
 
 	var remotes []config.Builder
 	for _, b := range cfg.Remotes() {
+		if IsReserved(req.Reservations, b.Name) { // rule:reserveskip
+			p.add("why", "%s: reserved; not used", b.Name)
+			continue
+		}
 		if missing := missingFeature(b, req.Needs); missing != "" { // rule:features
 			p.add("why", "%s: lacks the feature %s; not used", b.Name, missing)
 			continue
@@ -189,10 +213,43 @@ func decideRemote(cfg *config.Config, kind string, req Request, pr Probes, p *Pl
 		tried, waiter = remotes[:len(remotes)-1], &last // rule:tryfirst
 	}
 	decideFrom(cfg, tried, waiter, pr, p)
-	if p.Exit == 0 { // rule:spillafter
+	switch {
+	case p.Exit != 0: // rule:spillafter
+	case pinned:
+		pin(cfg, remotes, req, p)
+	default:
 		spill(cfg, pr, p)
 	}
 	return p
+}
+
+// pin states the store each builder the run may land on would pin, in
+// place of the spill probe: a pinned run builds in one builder's store, so
+// no other builder can be handed its derivations. The lines go before the
+// exit line.
+func pin(cfg *config.Config, remotes []config.Builder, req Request, p *Plan) {
+	exit := p.Lines[len(p.Lines)-1]
+	p.Lines = p.Lines[:len(p.Lines)-1]
+	named := map[string]bool{}
+	for _, l := range p.Lines {
+		for _, key := range []string{"route: ", "if-woken-free: ", "if-no-answer: ", "if-woken-not-free: "} {
+			if r, ok := strings.CutPrefix(l, key); ok && !strings.HasPrefix(r, "wake ") {
+				name, _, _ := strings.Cut(r, " ")
+				named[name] = true
+			}
+		}
+	}
+	held := make([]string, 0, len(req.Reservations))
+	for _, r := range req.Reservations {
+		held = append(held, BuilderLabel(cfg, r.Builder))
+	}
+	for _, b := range remotes {
+		if named[b.Name] {
+			p.add("pin", "on %s: NIX_CONFIG+=store = %s", b.Name, StoreURI(b))
+		}
+	}
+	p.add("spill", "none: pinned to one builder's store while %s is reserved", strings.Join(held, ", "))
+	p.Lines = append(p.Lines, exit)
 }
 
 // spill probes every other remote builder in builders.toml, which is what

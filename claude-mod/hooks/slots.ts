@@ -67,6 +67,8 @@ export type SlotReading = {
   // Locks whose line is there but does not parse. Such a lock is held by
   // something the reader cannot name, so it is never counted free.
   unreadable: string[]
+  // Reserved builders (plan 281, BOXONLY), one board row each. Absent is none.
+  reservations?: Reservation[]
   // True when the folder does not exist: a machine with no
   // burl-buildslot.sh, whose board draws no slot line (REVIEW 1166 item 5).
   isAbsent?: true
@@ -229,7 +231,7 @@ export async function readSlots(
     }
   }
 
-  return { checks, slots, unreadable }
+  return { checks, slots, unreadable, reservations: await readReservations(io, home, names, dir) }
 }
 
 // A seat as the owner rule needs it: its claude pid and its bound worktree.
@@ -331,4 +333,119 @@ export function ownSlot(
 // The amber row's text: `> full check | slot4 | 4:12 | just check`.
 export function slotText(own: OwnSlot, now: number): string {
   return [`> ${own.label}`, own.lock ?? 'no slot yet', formatElapsed(now - own.since), own.command].join(' | ')
+}
+
+// A builder held for one run's exclusive use (plan 281, BOXONLY): the file
+// `burl-route reserve` writes as `reserved-<builder>` in the slot folder,
+// lines of `owner: `, `reason: `, `start: ` (RFC 3339) and `max_age: ` (a
+// Go duration such as 8h0m0s). `problem` is set when the file does not
+// read as one; it is still a reservation, and every run refuses on it.
+// `known` is whether builders.toml names the builder, null when that file
+// could not be read.
+export type Reservation = {
+  builder: string
+  owner: string
+  reason: string
+  start: number
+  maxAgeMs: number
+  problem: string | null
+  known: boolean | null
+}
+
+const GO_UNIT_MS: Record<string, number> = { h: 3_600_000, m: 60_000, s: 1000, ms: 1, us: 0.001, µs: 0.001, ns: 0.000001 }
+
+// A Go time.Duration's String(): `8h0m0s`, `90m0s`, `1h30m0s`. NaN when
+// it is not one.
+export function parseGoDuration(text: string): number {
+  const parts = [...text.matchAll(/(\d+(?:\.\d+)?)(ms|us|µs|ns|h|m|s)/g)]
+  if (parts.length === 0 || parts.map(p => p[0]).join('') !== text) return Number.NaN
+  return parts.reduce((sum, [, n, unit]) => sum + Number(n) * GO_UNIT_MS[unit], 0)
+}
+
+// A start time as Go's time.Parse(time.RFC3339, ...) takes it, and NaN for
+// anything Go refuses: `T` and `Z` as written, an offset that is always
+// present, fields in range, fractional seconds allowed. Date.parse takes
+// far more (a bare date, a space for the T, no offset), and the board
+// must not show "held" for a file every run refuses as unreadable
+// (burl-support2, BOXONLY pass).
+export function parseRfc3339(text: string): number {
+  const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)(\.\d+)?(Z|([+-])(\d\d):(\d\d))$/.exec(text)
+  if (m === null) return Number.NaN
+  const [, y, mo, d, h, mi, s, , , , oh, om] = m
+  const days = new Date(Date.UTC(Number(y), Number(mo), 0)).getUTCDate()
+  if (+mo < 1 || +mo > 12 || +d < 1 || +d > days || +h > 23 || +mi > 59 || +s > 59) return Number.NaN
+  if (oh !== undefined && (+oh > 23 || +om > 59)) return Number.NaN
+
+  return Date.parse(text)
+}
+
+export function parseReservation(builder: string, text: string | null, known: boolean | null): Reservation {
+  const fields = new Map<string, string>()
+  for (const line of (text ?? '').split('\n')) {
+    const at = line.indexOf(': ')
+    if (at > 0) fields.set(line.slice(0, at), line.slice(at + 2))
+  }
+  const owner = fields.get('owner') ?? ''
+  const reason = fields.get('reason') ?? ''
+  const start = parseRfc3339(fields.get('start') ?? '')
+  const maxAgeMs = parseGoDuration(fields.get('max_age') ?? '')
+  const problem =
+    builder === '' ? 'it names no builder'
+    : text === null ? 'unreadable'
+    : Number.isNaN(start) ? 'no start time'
+    : !(maxAgeMs > 0) ? 'no max age'
+    : owner === '' || reason === '' ? 'no owner or no reason'
+    : null
+
+  return { builder, owner, reason, start, maxAgeMs, problem, known }
+}
+
+// The builder names builders.toml lists, or null when it cannot be read.
+export function builderNames(toml: string | null): Set<string> | null {
+  if (toml === null) return null
+
+  return new Set([...toml.matchAll(/^\s*name\s*=\s*"([^"]+)"/gm)].map(m => m[1]))
+}
+
+export async function readReservations(
+  io: SeatIo,
+  home: string,
+  names: readonly string[],
+  dir: string,
+): Promise<Reservation[]> {
+  const files = names.filter(name => name.startsWith('reserved-')).sort()
+  if (files.length === 0) return []
+  const known = builderNames(await io.read(`${home}/.config/burl/builders.toml`))
+  const out: Reservation[] = []
+  for (const file of files) {
+    const builder = file.slice('reserved-'.length)
+    out.push(parseReservation(builder, await io.read(`${dir}/${file}`), known === null ? null : known.has(builder)))
+  }
+
+  return out
+}
+
+// `1h12m`, `45m`, `8h`: the reservation row's short form of a span.
+export function hoursMinutes(ms: number): string {
+  const minutes = Math.max(0, Math.floor(ms / 60_000))
+  const h = Math.floor(minutes / 60)
+  const m = minutes % 60
+
+  return h === 0 ? `${m}m` : m === 0 ? `${h}h` : `${h}h${m}m`
+}
+
+// One reservation as the board's row says it (REVIEW, coordinator
+// 2026-11-19: elapsed against the max age, PAST MAX AGE past it, the
+// unreadable form, and "(unknown builder)" for a name builders.toml lacks).
+export function reservationText(r: Reservation, now: number): string {
+  const name = r.known === false ? `${r.builder} (unknown builder)` : r.builder
+  if (r.problem !== null) return `${name} RESERVED (file unreadable): burl-route reservations`
+  // As Go's Future: a start over a minute ahead never expires, so every run
+  // refuses on it.
+  if (r.start > now + 60_000) return `${name} RESERVED by ${r.owner}, STARTS IN THE FUTURE: every run refuses until released`
+  const elapsed = now - r.start
+  const span = `${hoursMinutes(elapsed)} of ${hoursMinutes(r.maxAgeMs)}`
+  if (elapsed > r.maxAgeMs) return `${name} RESERVED by ${r.owner}, ${span}, PAST MAX AGE: every run refuses until released`
+
+  return `${name} RESERVED by ${r.owner}, ${span}: ${r.reason}`
 }

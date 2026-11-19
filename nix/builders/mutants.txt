@@ -80,7 +80,7 @@ established	internal/boxd/poweroff.go	s/fields\[3\] == "01"/fields[3] != "01"/	b
 # line. `wakebound` stretches the wait to twice wake_timeout, which go
 # test's fake clock measures; a mutant that removed the deadline would
 # loop until go test's own 10-min timeout, so the loop is `wakepoll`.
-spillafter	internal/route/route.go	s/if p\.Exit == 0 \{/if true {/
+spillafter	internal/route/route.go	s/case p\.Exit != 0:/case false:/
 spillset	internal/route/route.go	s/if b\.Name != routed \{/if b.Name != routed || true {/
 spilltimeout	internal/route/route.go	s/case r\.TimedOut:/case false:/
 wakecached	internal/wake/wake.go	s/age < int64/age > int64/	parity
@@ -119,3 +119,25 @@ runrelease	internal/run/run.go	s/held\.f\.Close\(\)/_ = 0/
 runlaststart	internal/run/run.go	s/strings\.LastIndex\(line/strings.Index(line/
 runwakekeep	internal/run/run.go	s/w\.WakeCommand\(b, f\)/w.WakeCommand(b, nil)/
 boxundecided	internal/boxd/poweroff.go	s/return Undecided/return 1/	boxd
+# Plan 281, BOXONLY: a reserved builder. reserverefuse and runreserverefuse
+# ignore every reservation (expired, unreadable, or one a local run must
+# refuse on); the others each drop one arm.
+reserverefuse	internal/route/route.go	s/why != "" \{/false {/
+reserveskip	internal/route/route.go	s/if IsReserved\(req\.Reservations, b\.Name\) \{/if false {/
+pincommand	internal/route/route.go	s/if pinned \{/if false {/
+reserveproblem	internal/route/pin.go	s/case r\.Problem != "":/case false:/
+reserveexpired	internal/route/pin.go	s/case r\.Expired\(now\):/case false:/
+reservelocal	internal/route/pin.go	s/if kind == "boxcheck" \|\| kind == "boxbuild" \|\| len\(rs\) == 0 \{/if true {/
+pinjust	internal/route/pin.go	s/just, why := justOf\(ref\)/just, why := justOf(ref); why = ""/
+runreserverefuse	internal/run/run.go	s/why != "" \{/false {/
+runreserveskip	internal/run/run.go	s/if route\.IsReserved\(w\.reservations, b\.Name\) \{/if false {/
+runpincommand	internal/run/run.go	s/if pinned \{/if false {/
+runpinstore	internal/run/run.go	s/if pinned \{/if false {/
+# burl-support2's BOXONLY pass. runreread and inflightheld are B1: a run
+# that ignores a reservation taken while it waited, and a reserve that
+# misses runs already in flight.
+runreread	internal/run/run.go	s/rs, err := reserve\.Load\(w\.Cfg\.SlotDir\)/rs, err := w.reservations, error(nil)/
+inflightheld	internal/route/pin.go	s/if !held\(path\) \{/if false {/
+reservefuture	internal/route/pin.go	s/case r\.Future\(now\):/case false:/
+justnoifd	internal/route/probes.go	s/"--option", "allow-import-from-derivation", "false", //
+reserveemptyname	internal/reserve/reserve.go	s/if r\.Builder == "" \{/if false {/
