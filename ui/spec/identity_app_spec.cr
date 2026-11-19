@@ -567,6 +567,16 @@ class Burl::UI::App
   def idapp_choice : Int32
     @identity_choice
   end
+
+  # What the picker drew on the last frame, as `draw_link_pick_step` leaves it.
+  def idlink_seen=(fingerprints : Array(String)) : Nil
+    @link_seen = fingerprints
+  end
+
+  # The next frame: `machines_row_shown?` is decided once a frame.
+  def idlink_tick : Nil
+    @frame += 1
+  end
 end
 
 private def idlink_key(agent : IdentityAppSpecAgent, name : String, add : Bool) : Burl::Identity::Root
@@ -658,6 +668,7 @@ describe "linking a machine (ID1-LINK)" do
                 app.settings_control_bounds(Burl::UI::App::SETTINGS_ROW_IDENTITY).y
       gap_off.should eq(Burl::UI::App::SETTINGS_ROW_H)
       store.update! { |c| c.global = idlink_key(agent, "lenovo", add: false) }
+      app.idlink_tick
       app.settings_row_present?(Burl::UI::App::SETTINGS_ROW_MACHINES).should be_true
       app.settings_form_rows.should eq(off_rows + 1)
       gap_on = app.settings_control_bounds(Burl::UI::App::SETTINGS_ROW_THIS_FILE).y -
@@ -688,6 +699,56 @@ describe "the Serve list and an advertised machine root (ID1-LINK)" do
       claimed = Burl::Discovery::Listing::Row.new("burl on mac", "mac", "192.168.1.23", 7373_u16,
         Burl::Discovery::Listing::Sources::Lan, host_fp, root: mac.fingerprint)
       app.idlink_first_tag(claimed).should eq("unverified")
+    end
+  end
+end
+
+private def idlink_signed_for(db, signer : String) : Array(String)
+  db.db.query_all("SELECT k.name FROM cross_signatures c JOIN identity_keys k ON k.fingerprint = c.signed_fingerprint WHERE c.signer_fingerprint = ? ORDER BY k.name",
+    signer, as: String)
+end
+
+describe "a Link press when the picker's list changes under it (ID1-LINK)" do
+  it "signs for the machine the row showed, and signs nothing when the row now holds another" do
+    with_idapp do |app, agent, store, db|
+      home = idlink_key(agent, "lenovo", add: true)
+      nas = idlink_key(agent, "nas", add: false)
+      box = idlink_key(agent, "box", add: false)
+      store.update! { |c| c.global = home }
+      Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, nas) }
+      app.idapp_step("settings")
+      app.idapp_step("identity-machines")
+      app.idapp_step("identity-link-open")
+      # The picker drew nas, alone, at row 0.
+      app.link_candidates.map(&.name).should eq(["nas"])
+      app.idlink_seen = [nas.fingerprint]
+      # A drain lands before the press is handled: box sorts first.
+      Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, box) }
+      app.link_candidates.map(&.name).should eq(["box", "nas"])
+      app.link_press!(0)
+      app.idapp_error.should eq(Burl::UI::App::LINK_LIST_CHANGED)
+      idlink_signed_for(db, home.fingerprint).should be_empty
+      app.idapp_state[0].should eq("link")
+      # The next frame draws both; a press on nas's row signs nas, by its fingerprint.
+      app.idlink_seen = [box.fingerprint, nas.fingerprint]
+      app.link_press!(1)
+      app.idapp_error.should be_nil
+      idlink_signed_for(db, home.fingerprint).should eq(["nas"])
+    end
+  end
+
+  it "signs nothing for a press on the picker's first frame, before any row was seen" do
+    with_idapp do |app, agent, store, db|
+      home = idlink_key(agent, "lenovo", add: true)
+      nas = idlink_key(agent, "nas", add: false)
+      store.update! { |c| c.global = home }
+      Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, nas) }
+      app.idapp_step("settings")
+      app.idapp_step("identity-machines")
+      app.idapp_step("identity-link-open")
+      app.link_press!(0)
+      app.idapp_error.should eq(Burl::UI::App::LINK_LIST_CHANGED)
+      idlink_signed_for(db, home.fingerprint).should be_empty
     end
   end
 end

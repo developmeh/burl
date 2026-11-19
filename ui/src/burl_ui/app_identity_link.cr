@@ -54,9 +54,18 @@ module Burl
         identity_store.for_file(@db.path)
       end
 
-      # link-settings-row: "shown only while identity is on".
+      # link-settings-row: "shown only while identity is on". Decided once
+      # a frame: every place in the Settings form reads it, per row, and a
+      # stat and a realpath each time would be ~100 a frame. Once a frame
+      # also means an identity.json rewritten mid-frame cannot leave some
+      # rows placed with the row and some without (burl-support2).
+      @machines_shown_frame : Int32? = nil
+      @machines_shown = false
+
       def machines_row_shown? : Bool
-        !link_home.nil?
+        return @machines_shown if @machines_shown_frame == @frame
+        @machines_shown_frame = @frame
+        @machines_shown = !link_home.nil?
       end
 
       # Every other machine root in this file, with where this machine
@@ -121,27 +130,64 @@ module Burl
         @identity_error = nil
       end
 
+      # The fingerprint each picker row showed on the last frame drawn,
+      # by row. **A Link press acts on the machine the person saw**, never
+      # on whatever the row holds by the time the press is handled: a drain
+      # or another writer landing in between re-sorts the list, and signing
+      # by index would sign this machine's half for a machine whose words
+      # were never on screen (burl-support2's break pass, burl-coordinator's
+      # must-fix). Cleared on the way in, so a press on the picker's first
+      # frame, before anything was seen, signs nothing.
+      @link_seen = [] of String
+
+      LINK_LIST_CHANGED = "The list changed as you pressed Link, so nothing was signed. Check the words, then press Link again."
+
       # link-dialog mark 4.
       def open_link_picker! : Nil
         @identity_step = "link"
         @identity_error = nil
+        @link_seen = [] of String
       end
 
-      # Link, on the picker's row `index`: signs this machine's half and
-      # goes back to the dialog, where the machine now shows as linked or
-      # pending. A refusal (no agent, the key not in it) stays on the
-      # picker with the line saying why, as ID1-ROOT's refusals read.
-      def link_machine!(index : Int32) : Nil
+      # A press on the picker's row `index`. Signs for the machine that row
+      # showed on the last frame, and only if the row still holds it;
+      # otherwise it signs nothing and says the list changed.
+      def link_press!(index : Int32) : Nil
         @identity_error = nil
-        machine = link_candidates[index]? || return
+        seen = @link_seen[index]?
+        if seen.nil? || link_candidates[index]?.try(&.fingerprint) != seen
+          @identity_error = LINK_LIST_CHANGED
+          return
+        end
+        link_machine!(seen)
+      end
+
+      # Signs this machine's half for `fingerprint`, by fingerprint, and
+      # goes back to the dialog, where the machine now shows as linked or
+      # pending. Refused unless the machine is still one the picker offers.
+      # A refusal (no agent, the key not in it, the file busy) stays on the
+      # picker with the line saying why, as ID1-ROOT's refusals read.
+      def link_machine!(fingerprint : String) : Nil
+        @identity_error = nil
+        unless link_candidates.any? { |m| m.fingerprint == fingerprint }
+          @identity_error = LINK_LIST_CHANGED
+          return
+        end
         home = link_home || return
-        Burl::Identity::Link.sign_half!(@db.db, identity_store.signer(home), machine.fingerprint)
+        # Refuses at once on a held lock rather than waiting out the
+        # connection's busy timeout inside the frame (Bind's reason,
+        # `app_decorate.cr`).
+        Burl::WriteTransaction.with_busy_timeout(0) do
+          Burl::Identity::Link.sign_half!(@db.db, identity_store.signer(home), fingerprint)
+        end
         @link_machines_cache = nil
         @identity_step = "machines"
       rescue ex : Burl::Identity::SignRefused
         @identity_error = sign_refusal_line(ex) || ex.message
-      rescue ex : ArgumentError | SQLite3::Exception
+      rescue ex : ArgumentError
         @identity_error = ex.message
+      rescue SQLite3::Exception
+        @identity_error = "Not linked: the file is busy. Press Link again."
       end
 
       # ------------------------------------------------ the Settings row
@@ -236,6 +282,7 @@ module Burl
             draw_text(line, left, row, LINK_FONT_SIZE, Palette.muted)
             row += IDENTITY_LINE_H + 2
           end
+          @link_seen = [] of String
           return row
         end
         fit = ((bottom - row) // LINK_PICK_ROW_H).clamp(0, candidates.size)
@@ -255,8 +302,10 @@ module Burl
           record_region("panel.identity.candidate", left, top, text_w, LINK_PICK_ROW_H)
           link = Raylib::Rectangle.new(x: (right - LINK_PICK_W).to_f32, y: (top + 40).to_f32,
             width: LINK_PICK_W.to_f32, height: LINK_BUTTON_H.to_f32)
-          link_machine!(i) if Raygui.button(link, "Link") != 0
+          link_press!(i) if Raygui.button(link, "Link") != 0
         end
+        # What the person saw this frame, for a press handled on the next.
+        @link_seen = candidates.first(fit).map(&.fingerprint)
         row + box_h
       end
 
@@ -282,9 +331,12 @@ module Burl
       end
 
       # The picker's Link by row, for a script: a press needs a pointer.
+      # A script names the row as the list stands when the step runs, so it
+      # signs that row's machine, by fingerprint.
       private def run_link_step(step : String) : Bool
         return false unless step.starts_with?("link-machine:")
-        link_machine!(step.lchop("link-machine:").to_i)
+        machine = link_candidates[step.lchop("link-machine:").to_i]?
+        machine ? link_machine!(machine.fingerprint) : (@identity_error = LINK_LIST_CHANGED)
         true
       end
     end
