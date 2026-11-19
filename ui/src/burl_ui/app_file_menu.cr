@@ -2641,3 +2641,16 @@ module Burl
     end
   end
 end
+
+module Burl
+  module UI
+    class App
+      # The composition view (plan 186, REVIEW 1532 RV4, `app_composition.cr`),
+      # opened here beside the other panels this file opens, because this
+      # file is already where `@mode` is set for them.
+      protected def open_composition! : Nil
+        @mode = Mode::Composition
+      end
+    end
+  end
+end

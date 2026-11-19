@@ -1,3 +1,5 @@
+require "./composition"
+
 module Burl
   module UI
     # When a shader that moves on its own may force a repaint (plan 186,
@@ -80,8 +82,12 @@ module Burl
       PERIOD_SLACK = 0.9
 
       # One shader painted in one redraw. `cpu_ms` is the CPU time of its
-      # draw calls, which excludes the GPU work they queue.
-      record Draw, shader : String, region : String, cpu_ms : Float64, animated : Bool
+      # draw calls, which excludes the GPU work they queue. `rects` are the
+      # cells it painted, for the composition view's outlines (RV4); nil
+      # unless that view is open, so the frame path builds no array.
+      alias Rect = {Int32, Int32, Int32, Int32}
+      record Draw, shader : String, region : String, cpu_ms : Float64, animated : Bool,
+        rects : Array(Rect)? = nil
 
       # What the last completed redraw painted.
       getter last_draws : Array(Draw) = [] of Draw
@@ -97,8 +103,9 @@ module Burl
         @current.clear
       end
 
-      def record!(shader : String, region : String, cpu_ms : Float64, animated : Bool) : Nil
-        @current << Draw.new(shader, region, cpu_ms, animated)
+      def record!(shader : String, region : String, cpu_ms : Float64, animated : Bool,
+                  rects : Array(Rect)? = nil) : Nil
+        @current << Draw.new(shader, region, cpu_ms, animated, rects)
       end
 
       # A redraw finished at `elapsed` (`App#elapsed`).
@@ -106,7 +113,12 @@ module Burl
         @last_draws, @current = @current, @last_draws
         @current.clear
         @last_redraw_at = elapsed
+        @composition.observe!(elapsed, @last_draws)
       end
+
+      # Each (region, shader) pair's recent cost and its on/off switch, for
+      # the composition view (`composition.cr`).
+      getter composition : CompositionLog = CompositionLog.new
 
       # A person did something: a key, the pointer, a resize. Not
       # `#repaint_hint?`, which an external write or an autosave also

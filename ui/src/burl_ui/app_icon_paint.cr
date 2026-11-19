@@ -227,7 +227,11 @@ module Burl
             # apart -- untrusted file, no such shader, would not build,
             # no context yet -- because the answer to all four is the
             # empty icon cell and the chevron beside it.
-            if shader = icon_shader(name)
+            # Switched off in the composition view (Paul, REVIEW 1532 Q4: this
+            # session only) draws nothing, as an untrusted or failed shader
+            # does, and leaves the cell empty beside the chevron.
+            shader = tree_icon_shader(name)
+            if shader
               queue_icon(shader, name, row, slot, ink, selected)
               return "shader"
             end
@@ -348,6 +352,7 @@ module Burl
           started = Time.instant
           group_name = ""
           group_animated = false
+          group_cells = @mode == Mode::Composition ? [] of AnimationGate::Rect : nil
           @icon_queue.each do |pending|
             next unless pending.shader.id == program
             if first
@@ -363,6 +368,7 @@ module Burl
               first = false
             end
             push_icon_uniforms(pending, frame, time)
+            group_cells.try(&.<<({pending.x.to_i, pending.y.to_i, pending.w.to_i, pending.h.to_i}))
             Raylib.draw_texture_pro(tex,
               Raylib::Rectangle.new(x: 0f32, y: 0f32, width: 1f32, height: 1f32),
               Raylib::Rectangle.new(x: pending.x, y: pending.y, width: pending.w, height: pending.h),
@@ -374,7 +380,7 @@ module Burl
             RLGL.draw_render_batch_active
           end
           @animation_gate.record!(group_name, "tree",
-            (Time.instant - started).total_milliseconds, group_animated)
+            (Time.instant - started).total_milliseconds, group_animated, group_cells)
         end
         Raylib.end_shader_mode
         @icon_queue.clear

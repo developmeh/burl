@@ -1,0 +1,12 @@
+# Plan 186, REVIEW 1532 RV4 (Paul: Q3 "Approved as drawn"): the composition
+# view over RV4's rows (`composition-fixture`; nothing decorates before
+# the flip), opened over the frame view. Under the frame view, right-aligned
+# with it: body 400..1040 at 1280x800, so x is 1040 - 4 - 436 = 600, y 150.
+# Four rows: 50 head + 4 x 24 + 56 foot = 202 tall. The region is the
+# kit panel's, 1 px outside the box each side, as panel.tracing's is.
+# One cost tag per row: each of the four regions is in the layout.
+region_count panel.composition.tag 4
+mode Composition
+region panel.composition 599 149 438 204
+region_count panel.composition 1
+region_count frame_view 1

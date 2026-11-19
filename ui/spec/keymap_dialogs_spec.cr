@@ -67,6 +67,7 @@ class Burl::UI::App
        .merge_preview?, .import_pick?, .svg_offer?, .identity?, .serve?, .tracing?,
        .decorate_bind?
       nil
+    in .composition? then @actions["composition-view"].call
     in .merge_editor?
       empty = [] of RaylibWidgets::ThreeWayMerge::Span
       @merge_editor = RaylibWidgets::ThreeWayMerge.new("mine", "theirs", "mine", empty, empty, empty)
@@ -126,6 +127,7 @@ class Burl::UI::App
     in .section_menu?                then update_section_menu
     in .spell_menu?                  then update_spell_menu
     in .bell?                        then update_bell
+    in .composition?                 then update_composition
     in .merge_preview?               then update_merge_preview
     in .merge_editor?                then update_merge_editor
     in .conflicts?                   then update_conflicts
@@ -265,6 +267,8 @@ KD_INVENTORY = [
   {KdMode::SectionMenu, "Escape", "direct-close-section-menu", nil},
   {KdMode::SpellMenu, "Escape", "direct-close-spell-menu", nil},
   {KdMode::Bell, "Escape", "escape", nil},
+  # Plan 186, REVIEW 1532 RV4: the composition view, a floating panel like the bell.
+  {KdMode::Composition, "Escape", "escape", nil},
   {KdMode::MergePreview, "Escape", "escape", nil},
   {KdMode::MergeEditor, "Escape", "merge-cancel", nil},
 

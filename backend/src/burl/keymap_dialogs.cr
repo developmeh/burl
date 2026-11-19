@@ -203,6 +203,7 @@ module Burl
         row rows, Chain::SpellMenuCommit, 0, Key::Escape, "direct-close-spell-menu", N, ANY
 
         row rows, Chain::BellCommit, 0, Key::Escape, "escape", N, ANY
+        row rows, Chain::CompositionCommit, 0, Key::Escape, "escape", N, ANY
         row rows, Chain::MergePreviewCommit, 0, Key::Escape, "escape", N, ANY
         # The merge editor's Escape. Its motions and Accel chain are in
         # keymap_fields.cr (slice 2c3).
