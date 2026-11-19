@@ -7,7 +7,8 @@
 #
 #   ui.sh startup NOTEBOOK N
 #   ui.sh pickup  NOTEBOOK N
-#   ui.sh frames  NOTEBOOK N SCROLL_NOTE [OPEN_NOTE...]   (stable ids)
+#   ui.sh frames  NOTEBOOK N SCROLL_NOTE [OPEN_NOTE...]   (stable ids; an
+#                 OPEN_NOTE written LABEL=SID is also open.frame.LABEL)
 #
 # startup  N launches, alternating cold and warm. A launch is timed from
 #          just before exec to the first line of the app's frame log
@@ -331,7 +332,12 @@ if [ "$mode" = frames ]; then
     # whichever ordinary frame came last: half its samples read ~1,580 ms
     # for a window that closes at 1,500 (2026-11-18). Naming the frame that
     # draws the note needs the app to say so, a span or a frame-log mark.
-    for sid in "${open_notes[@]}"; do
+    for item in "${open_notes[@]}"; do
+      # LABEL=SID also reports this open on its own, as open.frame.LABEL,
+      # so a budget can name one note's open (the 1,500-row table) instead
+      # of the slowest of all of them (plan 1509 slice 2).
+      label="" sid=$item
+      case $item in *=*) label=${item%%=*} sid=${item#*=} ;; esac
       shot "$work/open-a-$run.png"
       t0=$(now_ms)
       # Under a timeout: a hand-off that finds no socket starts a second
@@ -356,9 +362,13 @@ if [ "$mode" = frames ]; then
       [ -n "$end" ] || die "open $sid: the app drew no frame for 15 s after the hand-off"
       shot "$work/open-b-$run.png"
       changed "$work/open-a-$run.png" "$work/open-b-$run.png" "open $sid"
-      awk -F'\t' -v r="$run" -v a="$t0" -v b="$end" '
+      awk -F'\t' -v r="$run" -v l="$label" -v a="$t0" -v b="$end" '
         $2 > a && $2 <= b && $3 > worst + 0 { worst = $3 }
-        END { if (worst == "") exit 1; printf "open.frame\t%d\t%s\n", r, worst }' "$log" \
+        END {
+          if (worst == "") exit 1
+          printf "open.frame\t%d\t%s\n", r, worst
+          if (l != "") printf "open.frame.%s\t%d\t%s\n", l, r, worst
+        }' "$log" \
         || die "open $sid: no frames after the hand-off"
     done
 

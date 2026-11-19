@@ -1,7 +1,7 @@
-# Plan 1509 slice 0: the performance harness. Measurement only -- no
-# budgets yet, so nothing here fails on a slow number; it fails only when
-# a measure could not be taken (a write with no pickup, an input that
-# missed, a server that refused).
+# Plan 1509: the performance harness (slice 0) and its gate (slice 2).
+# checks.burl-perf fails only when a measure could not be taken (a write
+# with no pickup, an input that missed, a server that refused);
+# checks.burl-perf-gate fails on a slow number, against perf/budgets.tsv.
 #
 #   packages.burl-perf-synth  the synthetic large notebook's generator
 #                             (perf/synth.cr)
@@ -9,8 +9,10 @@
 #                             harness (perf/run.sh) with everything it runs
 #                             on PATH, the tree's burl-ui and burl-mcp, and
 #                             software GL pinned
-#   checks.burl-perf          the harness on a synthetic notebook, n=2;
-#                             $out holds samples.tsv and summary.txt
+#   checks.burl-perf          every measure taken, from the gate's n=5 run
+#                             on a synthetic notebook; $out holds summary.txt
+#   checks.burl-perf-gate     that run judged against perf/budgets.tsv
+#   checks.burl-perf-gate-selftest  perf/gate.sh on fixture summaries
 #
 # **The GL is pinned to llvmpipe, as the render harness pins it**
 # (ui/flake-module.nix, softwareGlPreamble, ticket #74): Xvfb with +iglx,
@@ -57,6 +59,32 @@
         chmod +x $out/ui/spec/realdisplay/collector.sh
         patchShebangs --host $out
       '';
+
+      # The synthetic notebook and one harness run on it, into $out: the
+      # notebook generator's ids, then `burl-perf` with the opens labelled
+      # so the 1,500-row table's open is a measure of its own
+      # (open.frame.table). Used by checks.burl-perf (n=2) and the gate.
+      synthRun = n: ''
+        export HOME=$TMPDIR/home
+        mkdir -p $HOME
+        [ -f $TMPDIR/synth.burl ] || burl-perf-synth $TMPDIR/synth.burl > $TMPDIR/synth.json
+        cat $TMPDIR/synth.json
+        field() { sed -E "s/.*\"$1\":\"?([^\",}]*)\"?.*/\1/" $TMPDIR/synth.json; }
+        burl-perf $TMPDIR/synth.burl ${toString n} "$1" \
+          "$(field small_id)" "$(field long_id)" "$(field word)" \
+          "$(field long)" "long=$(field long)" "table=$(field table)" "todo=$(field todo)" "small=$(field small)"
+      '';
+
+      # Plan 1509 slice 2: the harness at n=5, with nothing judged yet. Its
+      # own derivation so that a change to the budgets or the gate re-judges
+      # these samples instead of taking them again (about 10 minutes of a
+      # builder).
+      perfGateRun = pkgs.runCommand "burl-perf-gate-run"
+        { nativeBuildInputs = [ config.packages.burl-perf config.packages.burl-perf-synth pkgs.gnused ]; } ''
+        run() { ${synthRun 5} }
+        run $out
+        cp $TMPDIR/synth.json $out/
+      '';
     in
     {
       packages = lib.optionalAttrs isLinux { burl-perf-synth = pkgs.stdenv.mkDerivation {
@@ -99,31 +127,69 @@
       };
       };
 
-      # n=2: what this check asserts is that every measure was taken, and
-      # two runs of each show that as well as five did. At n=5 it cost about
-      # 9-10 minutes of box time on every full check that touched ui,
-      # backend or perf (408 s of harness plus the synthetic notebook,
-      # 2026-11-18; ruled by burl-coordinator, plan 281). The numbers in
-      # $out are for reading, not a gate: slice 2 is the gate, and it will
-      # choose its own n.
-      checks = lib.optionalAttrs isLinux { burl-perf = pkgs.runCommand "burl-perf-check"
-        { nativeBuildInputs = [ config.packages.burl-perf config.packages.burl-perf-synth pkgs.gnugrep ]; } ''
-        export HOME=$TMPDIR/home
-        mkdir -p $HOME
-        burl-perf-synth $TMPDIR/synth.burl > $TMPDIR/synth.json
-        cat $TMPDIR/synth.json
-        field() { sed -E "s/.*\"$1\":\"?([^\",}]*)\"?.*/\1/" $TMPDIR/synth.json; }
-        burl-perf $TMPDIR/synth.burl 2 $out \
-          "$(field small_id)" "$(field long_id)" "$(field word)" \
-          "$(field long)" "$(field table)" "$(field todo)" "$(field small)"
-        for m in start.cold start.warm tools_list read.small read.large grep.large search tree \
-                 write.set_line write.insert write.append question.ask question.answers \
-                 startup.cold startup.warm pickup.detect pickup.adopted pickup.frame pickup.answer \
-                 frames.idle frames.scroll frames.type frames.type.slow_share frames.type.max frames.tree open.frame open.handoff; do
-          grep -q "^$m " $out/summary.txt || { echo "burl-perf: no $m in the summary" >&2; exit 1; }
-        done
-        cp $TMPDIR/synth.json $out/
-      '';
+      # checks.burl-perf asserts that every measure was taken, from the
+      # gate's n=5 run (perfGateRun), so the harness runs once per check
+      # rather than once at n=2 for this and again at n=5 for the gate.
+      # It ran its own n=2 before slice 2 (ruled by burl-coordinator, plan
+      # 281, for its 9-10 minutes of box time at n=5); the gate needs n=5,
+      # and sharing the run costs one harness, not two.
+      #
+      # checks.burl-perf-gate judges that run against perf/budgets.tsv
+      # (perf/gate.sh says how). A FAIL candidate takes the harness again,
+      # once, and only a budget over in both runs fails the check; one over
+      # in the first only prints FLAKY. Both summaries and the verdict
+      # lines are in $out and in the log.
+      checks = lib.optionalAttrs isLinux {
+        burl-perf = pkgs.runCommand "burl-perf-check" { nativeBuildInputs = [ pkgs.gnugrep ]; } ''
+          out1=${perfGateRun}
+          cat $out1/summary.txt
+          for m in start.cold start.warm tools_list read.small read.large grep.large search tree \
+                   write.set_line write.insert write.append question.ask question.answers \
+                   startup.cold startup.warm pickup.detect pickup.adopted pickup.frame pickup.answer \
+                   frames.idle frames.scroll frames.type frames.type.slow_share frames.type.max frames.tree \
+                   open.frame open.frame.table open.handoff; do
+            grep -q "^$m " $out1/summary.txt || { echo "burl-perf: no $m in the summary" >&2; exit 1; }
+          done
+          mkdir -p $out
+          cp $out1/summary.txt $out1/synth.json $out/
+        '';
+
+        # gate.sh on fixture summaries: every verdict, the re-run, and a
+        # machine with no budgets. Seconds, no harness.
+        burl-perf-gate-selftest = pkgs.runCommand "burl-perf-gate-selftest"
+          { nativeBuildInputs = [ pkgs.gawk pkgs.gnugrep ]; gate = ./gate.sh; selftest = ./gate-selftest.sh; } ''
+          bash $selftest $gate
+          touch $out
+        '';
+
+        burl-perf-gate = pkgs.runCommand "burl-perf-gate"
+          {
+            nativeBuildInputs = [ config.packages.burl-perf config.packages.burl-perf-synth pkgs.gnused pkgs.gawk ];
+            gate = ./gate.sh;
+            budgets = ./budgets.tsv;
+          } ''
+          mkdir -p $out
+          cp ${perfGateRun}/summary.txt $out/summary-1.txt
+          cat $out/summary-1.txt
+          echo "== perf gate, run 1"
+          rc=0; bash $gate $budgets $out/summary-1.txt > $out/gate-1.txt || rc=$?
+          cat $out/gate-1.txt
+          case $rc in
+            0) cp $out/gate-1.txt $out/gate.txt; exit 0 ;;
+            1) ;;
+            3) echo "perf gate: nothing was judged: perf/budgets.tsv has no budgets for this machine. The n=5 summary above is its measurement; add its rows (after a warm-up run) to give it budgets." >&2; exit 1 ;;
+            *) echo "perf gate: the gate itself failed (exit $rc)" >&2; exit 1 ;;
+          esac
+          echo "== perf gate: a budget is over in run 1; taking the harness again, once"
+          run() { ${synthRun 5} }
+          run $TMPDIR/run2
+          cp $TMPDIR/run2/summary.txt $out/summary-2.txt
+          echo "== perf gate, run 1 judged again with run 2"
+          rc=0; bash $gate $budgets $out/summary-1.txt $out/summary-2.txt > $out/gate.txt || rc=$?
+          cat $out/gate.txt
+          [ $rc = 2 ] && echo "perf gate: the re-run could not be judged with run 1 (above): a FAIL candidate that is not cleared fails" >&2
+          exit $rc
+        '';
       };
     };
 }

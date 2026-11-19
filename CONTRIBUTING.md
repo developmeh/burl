@@ -206,6 +206,14 @@ are only comparable taken on one machine. A notebook FILE is snapshotted
 and staged on the box outside the store, then deleted. `nix run
 .#burl-perf` runs the same harness here, for trying it out.
 
+The gate is `checks.burl-perf-gate`, part of `just check`: the harness at
+n=5 on the synthetic notebook, judged by [`perf/gate.sh`](perf/gate.sh)
+against [`perf/budgets.tsv`](perf/budgets.tsv). Its log prints one line per
+measure, PASS, FAIL, FLAKY, WARN or NOT JUDGED, and a FAIL is taken again
+once before it counts. Budgets are per machine (CPU count and model), so
+a builder nobody has measured judges nothing and says so. The agent
+writes are judged only under a load line, because a busy builder slows
+them with no regression; the log counts what load skipped.
 `just box-mutant` never touches your worktree: it applies the mutant to a
 temporary copy of your tracked changes, and with `--control` it also
 builds the unmutated check, so a kill is shown to be the mutant's.
