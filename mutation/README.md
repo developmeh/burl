@@ -33,6 +33,7 @@ its site named — see both for the run that made this necessary.
 | file | what it does |
 |---|---|
 | `mask.awk` | **the one definition of code**: a length-preserving mask (strings, chars, percent and regex literals, heredocs, comments, and macro branches a Linux build never compiles; interpolation is code) and the qualifying-occurrence finder, loaded by both awks below, so a site exists exactly when it can be applied. Plain POSIX awk, because lenovo-server's `awk` is mawk |
+| `population.sh` | the population: which source files the specs link, from the runner's own entry through `crystal tool dependencies`, with `app*.cr` split out |
 | `sites.awk` | operator set v1 → one line per mutable site (`-f mask.awk -f sites.awk`) |
 | `strip-heredocs.awk` | blanked heredoc bodies before `sites.awk` saw them; redundant since `mask.awk` masks them, and harmless in the pipeline |
 | `mutate.awk` | applies one mutation at the occurrence `mask.awk` finds (`-f mask.awk -f mutate.awk`) |
@@ -257,14 +258,14 @@ that file exists.
 
 ## The gate: the survivors file, the ratchet, and the tag
 
-    mutation/survivors.sh <results.tsv> <worktree> <commit>  > mutation/survivors.tsv
+    mutation/survivors.sh <results.tsv> <worktree> <commit> whole|"sample ..."  > mutation/survivors.tsv
     mutation/ratchet.sh   fresh   <survivors> <worktree>     # the tag recipe calls this
     mutation/ratchet.sh   audit   <survivors> <decisions>    # every survivor ruled?
     mutation/ratchet.sh   compare <old> <new>                # what moved
     mutation/selftest-gate.sh                                     # every refusal, watched failing
 
 **`just release` refuses without a survivors file recorded against the
-commit being tagged**, and there is deliberately **no `just` recipe to
+commit being tagged** (or measured just before it; see below), and there is deliberately **no `just` recipe to
 start a run**. Those are one decision with two halves and each is why the
 other is safe: no lane-facing entry point, so it never creeps into the
 loop Paul ruled it out of; a refusal at the tag, so its absence is not
@@ -274,6 +275,51 @@ no number because it keeps being quoted.
 
 Not in `just check`: that reds every lane for a run no lane is allowed to
 do, and the fix everybody reaches for is bumping the threshold.
+
+### The tag is the measured commit plus the release's own files
+
+The survivors file's `commit` names the tree that was **measured**, and
+that can never be the commit the file is in: committing it makes a new
+HEAD, and a commit cannot hold its own hash. Until 2026-11-18 `fresh`
+required the two to be equal, so a committed file could never pass, and
+every release from the gate's commit (`a6d5c8b1`) to v1.73.0 was tagged
+by hand past it with *UNMEASURED* in its notes.
+
+So `fresh` accepts HEAD when it descends from the measured commit and
+the only files changed since are `mutation/survivors.tsv`, `VERSION` and
+`docs/release/v*.md`. Anything else is refused and named. That makes
+the order of a measured release:
+
+1. Freeze a commit M and run against it.
+2. Write `mutation/survivors.tsv` at M and commit it on a branch cut
+   from M, never from master, which has moved on.
+3. Commit the notes and `VERSION` on that same branch, tag its head,
+   then merge it into master.
+
+A tag on a merge into master brings in everything that landed during the
+run, and `fresh` refuses it, correctly.
+
+### A sample says so, and `compare` refuses it
+
+`survivors.sh` takes the population as a required fourth argument,
+`whole` or `sample <what was drawn>`, and writes it as `# population`.
+A sample's file lacks every key that was not drawn, and `compare`
+reads a missing key as killed. So `compare` accepts only files carrying
+exactly one population line that says exactly `whole`. It refuses
+everything else, including a file with no line. Compare a sample per
+key, over the sites it drew. The 04361a34 baseline predates the header
+and was a whole-tree run, so its line was added by hand.
+
+`fresh` needs exactly one population line too, `whole` or
+`sample ...`, and prints which one. A sample may gate a release: Paul
+ruled v1.74.0 measured by one. The release notes have to say so,
+because the tag's output is the only other place it shows. `fresh`
+also needs exactly one `commit` line, holding the full sha that the
+commit resolves to. A name such as `HEAD` or a tag resolves to whatever
+is being tagged, and before this check it matched any tree. The diff
+runs with `--no-renames`, so a file renamed into the allowlist shows
+its deleted source. These four came out of burl-support's break pass of
+0e308b2d.
 
 ### What the chain prints, and why the labels are the hard part
 

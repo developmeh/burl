@@ -82,16 +82,16 @@ git -C "$clean" init -q . \
 head="$(git -C "$clean" rev-parse HEAD)"
 fix="$here/fixtures/results-synthetic.tsv"
 real="$here/fixtures/results-40-at-122a8889.tsv"
-bash "$here/survivors.sh" "$fix" "$clean" "$head" > "$tmp/surv.tsv" || {
+bash "$here/survivors.sh" "$fix" "$clean" "$head" whole > "$tmp/surv.tsv" || {
   echo "selftest: REFUSING -- the writer failed on the synthetic fixture, so every" >&2
   echo "  case below would be comparing against nothing." >&2
-  bash "$here/survivors.sh" "$fix" "$clean" "$head" 2>&1 | sed 's/^/    /' >&2
+  bash "$here/survivors.sh" "$fix" "$clean" "$head" whole 2>&1 | sed 's/^/    /' >&2
   exit 2; }
 
 expect_refusal 'writer: wrong commit'      'results produced at' \
-  bash "$here/survivors.sh" "$fix" "$clean" 122a8889
+  bash "$here/survivors.sh" "$fix" "$clean" 122a8889 whole
 expect_refusal 'writer: empty results'     'empty or missing' \
-  bash "$here/survivors.sh" /nonexistent.tsv "$clean" "$head"
+  bash "$here/survivors.sh" /nonexistent.tsv "$clean" "$head" whole
 
 # The two cross-checks in chain.awk, driven by doctored results. Both
 # are comparisons BETWEEN two derivations rather than within one --
@@ -110,14 +110,21 @@ expect_refusal 'chain: an unenumerated verdict' 'by subtraction and' \
 # LUCK, because the new line happened to be a comment.
 awk -F'\t' 'BEGIN{OFS="\t"} NR==1{print;next} $9=="SURVIVED" && !done {$3=$3+19; done=1} {print}' "$fix" > "$tmp/drifted.tsv"
 expect_refusal 'writer: a drifted site'      'does not hold a' \
-  bash "$here/survivors.sh" "$tmp/drifted.tsv" "$clean" "$head"
+  bash "$here/survivors.sh" "$tmp/drifted.tsv" "$clean" "$head" whole
 
 expect_refusal 'fresh: no survivors file'  'no survivors file' \
   bash "$here/ratchet.sh" fresh "$tmp/absent.tsv" "$clean"
-grep '^#' "$tmp/surv.tsv" > "$tmp/no-rows.tsv"
+# A header and one blank line: a blank line is not a survivor
+# (burl-support2, reading 0e308b2d).
+{ grep '^#' "$tmp/surv.tsv"; echo; } > "$tmp/no-rows.tsv"
 expect_refusal 'fresh: zero survivors'     'records ZERO survivors' \
   bash "$here/ratchet.sh" fresh "$tmp/no-rows.tsv" "$clean"
-sed 's|^# commit\t.*|# commit\t0000000000000000000000000000000000000000|' "$tmp/surv.tsv" > "$tmp/other-tree.tsv"
+# A real commit in the repo that HEAD does not descend from. A sha that
+# names nothing is caught earlier, by the full-sha guard.
+side="$(git -C "$clean" -c user.email=selftest@burl -c user.name=selftest commit-tree "$head^{tree}" -m side)" \
+  && ! git -C "$clean" merge-base --is-ancestor "$side" "$head" \
+  || { echo "selftest: REFUSING -- could not make a side commit that HEAD does not descend from." >&2; exit 2; }
+sed "s|^# commit\t.*|# commit\t$side|" "$tmp/surv.tsv" > "$tmp/other-tree.tsv"
 expect_refusal 'fresh: recorded elsewhere' 'about a different tree' \
   bash "$here/ratchet.sh" fresh "$tmp/other-tree.tsv" "$clean"
 sed 's|^# operator-set\t.*|# operator-set\tv0|' "$tmp/surv.tsv" > "$tmp/other-set.tsv"
@@ -125,6 +132,116 @@ expect_refusal 'fresh: other operator set' 'different operator set' \
   bash "$here/ratchet.sh" fresh "$tmp/other-set.tsv" "$clean"
 expect_ok      'fresh: this tree' \
   bash "$here/ratchet.sh" fresh "$tmp/surv.tsv" "$clean"
+
+# The header must be one full sha, and one population. `HEAD` names
+# whatever is being tagged, so it is its own ancestor with an empty diff
+# (burl-support's break pass of 0e308b2d).
+sed 's|^# commit\t.*|# commit\tHEAD|' "$tmp/surv.tsv" > "$tmp/symbolic.tsv"
+expect_refusal 'fresh: a symbolic commit'  'not a full commit sha' \
+  bash "$here/ratchet.sh" fresh "$tmp/symbolic.tsv" "$clean"
+sed "s|^# operator-set\t|# commit\t$head\n# operator-set\t|" "$tmp/surv.tsv" > "$tmp/two-commits.tsv"
+[ "$(grep -c '^# commit	' "$tmp/two-commits.tsv")" = 2 ] \
+  || { echo "selftest: REFUSING -- the two-commit fixture does not carry two commit lines." >&2; exit 2; }
+expect_refusal 'fresh: two commit lines'   'commit lines' \
+  bash "$here/ratchet.sh" fresh "$tmp/two-commits.tsv" "$clean"
+grep -v '^# population	' "$tmp/surv.tsv" > "$tmp/no-pop.tsv"
+expect_refusal 'fresh: no population line' 'population line' \
+  bash "$here/ratchet.sh" fresh "$tmp/no-pop.tsv" "$clean"
+
+# The measured commit plus the release's own files, which is the only
+# shape a committed survivors file can take: committing it moves HEAD.
+# Built in a clone so $clean's HEAD stays what every other case expects.
+rel="$tmp/release"
+git clone -q "$clean" "$rel" \
+  && mkdir -p "$rel/mutation" "$rel/docs/release" \
+  && cp "$tmp/surv.tsv" "$rel/mutation/survivors.tsv" \
+  && echo 9.9.9 > "$rel/VERSION" && echo notes > "$rel/docs/release/v9.9.9.md" \
+  && git -C "$rel" add -A \
+  && git -C "$rel" -c user.email=selftest@burl -c user.name=selftest commit -q -m 'release bookkeeping' \
+  || { echo "selftest: REFUSING -- could not build the release clone at $rel." >&2; exit 2; }
+[ "$(git -C "$rel" rev-parse HEAD)" != "$head" ] \
+  || { echo "selftest: REFUSING -- the release clone's HEAD is still the measured commit, so the next case would test equality." >&2; exit 2; }
+expect_ok      'fresh: measured, then release files' \
+  bash "$here/ratchet.sh" fresh "$rel/mutation/survivors.tsv" "$rel"
+# The same, plus a source change: the number is about another tree now.
+echo '# a change after the measurement' >> "$(find "$rel/src" -type f | sort | head -1)"
+git -C "$rel" -c user.email=selftest@burl -c user.name=selftest commit -q -am 'source change' \
+  || { echo "selftest: REFUSING -- could not commit the source change in $rel." >&2; exit 2; }
+expect_refusal 'fresh: a source change after'  'more than the release' \
+  bash "$here/ratchet.sh" fresh "$rel/mutation/survivors.tsv" "$rel"
+# A source file renamed INTO the allowlist. With rename detection on,
+# git reports it by its new path alone, and the deleted source passed
+# (burl-support's break pass of 0e308b2d). The setup asserts that git
+# does detect the rename here, or the case would not test the fix.
+ren="$tmp/renamed"
+victim="$(cd "$clean" && find src -type f | sort | head -1)"
+git clone -q "$clean" "$ren" \
+  && mkdir -p "$ren/mutation" "$ren/docs/release" \
+  && cp "$tmp/surv.tsv" "$ren/mutation/survivors.tsv" \
+  && git -C "$ren" mv "$victim" docs/release/v9.9.8.md \
+  && git -C "$ren" add -A \
+  && git -C "$ren" -c user.email=selftest@burl -c user.name=selftest commit -q -m 'rename into the allowlist' \
+  && ! git -C "$ren" -c diff.renames=true diff --name-only "$head" HEAD | grep -qx "$victim" \
+  || { echo "selftest: REFUSING -- could not build a rename that git reports by its new path alone, at $ren." >&2; exit 2; }
+expect_refusal 'fresh: a source renamed in' 'has deleted files' \
+  bash "$here/ratchet.sh" fresh "$ren/mutation/survivors.tsv" "$ren"
+# A diff that fails. A failed diff prints nothing, and an empty list once
+# passed (burl-support2, reading 0e308b2d). The fixture deletes the
+# measured commit's src tree object from a clone whose HEAD changed src:
+# ancestry and rev-parse read only commits, so the diff is the first
+# thing to need that tree.
+broken="$tmp/broken"
+mtree="$(git -C "$rel" rev-parse "$head:src")"
+git clone -q "$rel" "$broken" \
+  && [ "$(git -C "$broken" rev-parse HEAD:src)" != "$mtree" ] \
+  && rm -f "$broken/.git/objects/${mtree:0:2}/${mtree:2}" \
+  && ! git -C "$broken" cat-file -e "$mtree" 2>/dev/null \
+  && git -C "$broken" merge-base --is-ancestor "$head" HEAD \
+  || { echo "selftest: REFUSING -- could not build a clone whose diff fails after ancestry passes, at $broken." >&2; exit 2; }
+expect_refusal 'fresh: a diff that fails'  'could not diff' \
+  bash "$here/ratchet.sh" fresh "$broken/mutation/survivors.tsv" "$broken"
+# A replaced measured commit. `git replace M FAKE`, where FAKE carries
+# HEAD's tree, made the source change after M vanish from the diff, while
+# rev-parse still returned M's real sha (burl-support2's break pass of
+# 4160a6e9). The setup asserts that git does read the replacement here.
+repl="$tmp/replaced"
+git clone -q "$rel" "$repl" \
+  && fake="$(git -C "$repl" -c user.email=selftest@burl -c user.name=selftest commit-tree "HEAD^{tree}" -m fake)" \
+  && git -C "$repl" replace "$head" "$fake" \
+  && [ -z "$(git -C "$repl" diff --name-only "$head" HEAD)" ] \
+  || { echo "selftest: REFUSING -- could not build a replaced measured commit that git reads, at $repl." >&2; exit 2; }
+expect_refusal 'fresh: a replaced commit'  'more than the release' \
+  bash "$here/ratchet.sh" fresh "$repl/mutation/survivors.tsv" "$repl"
+# A gitlink outside the allowlist, in a repo that tells diff to ignore
+# submodules (burl-support2's break pass of 4160a6e9). The setup asserts
+# that the config does hide it.
+sub="$tmp/submodule"
+git clone -q "$clean" "$sub" \
+  && mkdir -p "$sub/mutation" && cp "$tmp/surv.tsv" "$sub/mutation/survivors.tsv" \
+  && git -C "$sub" add mutation/survivors.tsv \
+  && git -C "$sub" update-index --add --cacheinfo "160000,$head,vendor/lib" \
+  && git -C "$sub" -c user.email=selftest@burl -c user.name=selftest commit -q -m 'a gitlink' \
+  && git -C "$sub" config diff.ignoreSubmodules all \
+  && ! git -C "$sub" diff --name-only "$head" HEAD | grep -qx vendor/lib \
+  || { echo "selftest: REFUSING -- could not build a gitlink that the repo's config hides, at $sub." >&2; exit 2; }
+expect_refusal 'fresh: a hidden submodule' 'more than the release' \
+  bash "$here/ratchet.sh" fresh "$sub/mutation/survivors.tsv" "$sub"
+
+# The population has to be named: a sample's file lacks every undrawn
+# key, and compare reads a missing key as killed.
+expect_refusal 'writer: no population'     'name the population' \
+  bash "$here/survivors.sh" "$fix" "$clean" "$head"
+expect_ok      'compare: whole against whole' \
+  bash "$here/ratchet.sh" compare "$tmp/surv.tsv" "$tmp/surv.tsv"
+# Capital S on purpose: compare must accept exactly `whole`, and a
+# denylist of `sample*` passes this one.
+sed 's|^# population\t.*|# population\tSample 3 of 40, seed 1|' "$tmp/surv.tsv" > "$tmp/sample.tsv"
+grep -q '^# population	Sample' "$tmp/sample.tsv" \
+  || { echo "selftest: REFUSING -- the sample fixture has no sample population line." >&2; exit 2; }
+expect_refusal 'compare: a sample'         'not a whole-tree run' \
+  bash "$here/ratchet.sh" compare "$tmp/surv.tsv" "$tmp/sample.tsv"
+expect_refusal 'compare: no population line' 'population lines' \
+  bash "$here/ratchet.sh" compare "$tmp/surv.tsv" "$tmp/no-pop.tsv"
 
 printf 'x\tno-such-key\tx\n' > "$tmp/empty-decisions.tsv"
 expect_refusal 'audit: unruled survivors'  'nobody has ruled' \
@@ -261,7 +378,7 @@ git -C "$tmp/occ" init -q . && git -C "$tmp/occ" add -A \
   && git -C "$tmp/occ" -c user.email=selftest@burl -c user.name=selftest commit -q -m occ
 printf 'n\tfile\tline\top\ttoken\tlanded\taffine\tbuild\tverdict\tkillers\tsecs\n1\tsrc/o.cr\t2\tCMP_BOUNDARY\t<\tyes\tspec/o_spec.cr\t0\tSURVIVED\t\t9\n2\tsrc/o.cr\t2\tCMP_BOUNDARY\t<#2\tyes\tspec/o_spec.cr\t0\tSURVIVED\t\t9\n' > "$tmp/occ-results.tsv"
 expect_eq 'writer: two occurrences, two keys' 2 \
-  bash -c 'bash "$1/survivors.sh" "$2" "$3" HEAD | grep -v "^#" | cut -f1 | sort -u | grep -c .' _ "$here" "$tmp/occ-results.tsv" "$tmp/occ"
+  bash -c 'bash "$1/survivors.sh" "$2" "$3" HEAD whole | grep -v "^#" | cut -f1 | sort -u | grep -c .' _ "$here" "$tmp/occ-results.tsv" "$tmp/occ"
 # And a sites file from the OLD awk, repeats and all, is refused.
 printf 'src/o.cr:2:CMP_BOUNDARY:<\nsrc/o.cr:2:CMP_BOUNDARY:<\n' > "$tmp/sites-dup.txt"
 expect_refusal 'sites: a repeated site refuses' 'appear more than once' \
