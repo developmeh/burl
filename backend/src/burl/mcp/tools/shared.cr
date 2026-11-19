@@ -286,6 +286,21 @@ module Burl
         end
       end
 
+      # `#merge_task_lines`' arguments for a write that added one line at
+      # `index` to `before` (a body read as it stood): the base blocks, and
+      # each line of `after` with the id its text had -- the base's, as
+      # `#task_delete` pairs them, or the note's own when there is no base
+      # -- and nil for the new line. When `after` has the same number of
+      # lines (an empty last line reused), every line keeps its own id.
+      private def created_lines(note_id : Int64, base : String?, before : String,
+                                after : Array(String), index : Int32) : {Array(Blocks::Block)?, Array({String?, String})}
+        base_blocks = task_base_blocks(note_id, base)
+        blocks = base_blocks || @notes.blocks.of(note_id)
+        ids = Blocks.split(before).each_index.map { |i| blocks[i]?.try(&.stable_id).as(String?) }.to_a
+        ids.insert(index, nil) if after.size == ids.size + 1
+        {base_blocks, after.map_with_index { |text, i| {ids[i]?, text} }}
+      end
+
       # The blocks a task tool's read named, or nil where they cannot be
       # had — a base the object store has collected, a hash that is not
       # this note's own past, or a database that has never hashed at all

@@ -1287,6 +1287,17 @@ module Burl
       end
     end
 
+    # `#merge_body` handed a body that adds or removes lines (BODYIDSHIFT).
+    # Its message is a refusal a person or an agent can read: the MCP
+    # passes any exception's message back as the tool's error.
+    class LineCountChanged < Exception
+      def initialize(note_id : Int64, base_lines : Int32, body_lines : Int32)
+        super("refused: this write would change note #{note_id} from #{base_lines} to #{body_lines} lines " \
+              "through a whole-body merge, which would move every later line's identity onto its " \
+              "neighbour; nothing was written")
+      end
+    end
+
     # `require_line`'s check, made inside `#publishing`: that window is
     # `BEGIN IMMEDIATE` and `@blocks` reads on its connection, so no
     # writer can land between this read and the write it guards, and the
@@ -1348,9 +1359,20 @@ module Burl
     # fails silently. Index alignment cannot guess -- where the answer is
     # not certain it hands `#merge_buffer` a line that has moved, and a
     # moved line is resolved by the same three-way rules as any other.
+    #
+    # **Only for a body with as many lines as `base`** (plan 280
+    # BODYIDSHIFT, ruled by burl-coordinator 2026-11-19). Index alignment
+    # is right for lines rewritten in place, and silently wrong for an
+    # insert or a delete: every later line takes its neighbour's id, so a
+    # remark, a caret or a link on line N+1 moves to line N. A caller that
+    # adds or removes a line knows which one, and passes ids through
+    # `#merge_body_lines`. A body of another length raises
+    # `LineCountChanged` rather than shifting ids nobody can see move.
     def merge_body(id : Int64, body : String,
                    base : Array(Blocks::Block)) : Blocks::BufferMerge
-      lines = Blocks.split(body).map_with_index do |text, i|
+      texts = Blocks.split(body)
+      raise LineCountChanged.new(id, base.size, texts.size) unless texts.size == base.size
+      lines = texts.map_with_index do |text, i|
         {base[i]?.try(&.stable_id).as(String?), text}
       end
       # Read before the write, for `#set_body`'s reason: these are

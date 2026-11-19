@@ -557,6 +557,12 @@ module Burl
       # and that is the whole difference from the edit's: the line does
       # not exist yet, so the fix is placing it correctly in *this* call
       # rather than repairing it in a second one.
+      #
+      # The write is by id (plan 280 BODYIDSHIFT, ruled by burl-coordinator):
+      # `Notes#merge_body` pairs ids by index, so a line inserted mid-body
+      # used to hand every later line its predecessor's id -- a remark on
+      # line N+1 moved to line N. `#created_lines` pairs each line with the
+      # id it had, and the new line with none, as `#task_delete` does.
       private def task_create(args : JSON::Any) : String
         note_id = arg_i64(args, "note_id")
         text = arg_s(args, "text")
@@ -649,7 +655,7 @@ module Burl
         written = Tasks.of_body(note.id, note.title, body, note.format)
         check_placed_priority_order(note, written, index)
 
-        merge = merge_task_body(note_id, base, body)
+        merge = merge_task_lines(note_id, *created_lines(note_id, base, note.body, lines, index))
         created = written.find { |found| found.line == index }
         # An object rather than the bare task since #356: this write
         # merges, so the reply owes the caller the `merge` object every

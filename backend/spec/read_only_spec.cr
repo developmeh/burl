@@ -52,7 +52,10 @@ describe Burl::ReadOnly do
         refuses_without_writing(notes, stale.id) { notes.append_body(stale.id, "more") }
         refuses_without_writing(notes, stale.id) { notes.set_body_lines(stale.id, [{nil.as(String?), "x"}]) }
         refuses_without_writing(notes, stale.id) do
-          notes.merge_body(stale.id, "merged", Burl::Blocks.new(db.db).of(stale.id))
+          # Same line count as the base: since BODYIDSHIFT a body of another
+          # length is refused for that reason first, before the archive's.
+          base = Burl::Blocks.new(db.db).of(stale.id)
+          notes.merge_body(stale.id, Burl::Blocks.join(base.map(&.text).tap { |t| t[0] = "merged" }), base)
         end
         refuses_without_writing(notes, stale.id) { notes.set_rich_spans(stale.id, "[]") }
       end

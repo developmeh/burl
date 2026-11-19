@@ -165,6 +165,11 @@ rich-text runs. Blocks as truth means per-block editing
 Re-splitting a flat buffer on flush instead would reintroduce the very
 heuristic this part exists to delete, so it is not a fallback.
 
+*Note, 2026-11-19 (plan 280 BODYIDSHIFT):* `Notes#merge_body` pairs a whole
+body's lines with the base's ids by index, which is right only for a body
+with the base's line count. A caller that adds or removes a line passes ids
+through `Notes#merge_body_lines`, and `merge_body` refuses any other length.
+
 One hazard to design around: `notes_set_updated_at`'s comment reasons about
 a trigger that "only re-enters itself (not another table's trigger)". A
 `blocks` → `notes` trigger breaks that premise. Recursion depth and the

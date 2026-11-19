@@ -383,18 +383,21 @@ module Burl
 
       # `remote-delete:row` -- a second writer deletes line `row` of the
       # open note while a remark may be being typed (burl-ff's F3), on
-      # `remote-write:`'s standing and through the same real
-      # `Notes#merge_body`. A script's own writes bump no `data_version`, so
-      # the external-change path would never see it; the step runs that
-      # path's reload itself.
+      # `remote-write:`'s standing, as a merge from a second writer. By id
+      # since plan 280 BODYIDSHIFT: the whole-body `Notes#merge_body` pairs
+      # ids by index, so this delete used to hand line `row`'s id to the
+      # line below it, and `Notes#merge_body` now refuses a body that
+      # changes the line count. A script's own writes bump no
+      # `data_version`, so the external-change path would never see it;
+      # the step runs that path's reload itself.
       def script_remote_delete!(row : Int32) : Nil
         id = @body_note_id || return
         base = @body_base.dup
         return if row < 0 || row >= base.size
         flush_body!
-        lines = base.map(&.text)
+        lines = base.map { |b| {b.stable_id.as(String?), b.text} }
         lines.delete_at(row)
-        @notes.merge_body(id, Burl::Blocks.join(lines), base)
+        @notes.merge_body_lines(id, lines, base, Burl::Blocks::Side::Theirs)
         # The external-change path's own reload: it refreshes the tree the
         # body reload compares against, then reloads the body (EditRemark
         # included) and drops an editor whose line has gone.
