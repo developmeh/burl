@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "../src/burl/mcp"
+require "../src/burl/phone_engine"
 
 # Plan 309, slice 2: an answered question is announced to the session
 # that asked it.
@@ -72,6 +73,9 @@ private class Rig
   end
 
   setter db_for_tools : Burl::Database?
+
+  # The second handle on the same file, "burl-ui" or a serving home.
+  property other_db : Burl::Database?
   @tools : Burl::MCP::Tools?
 
   # The person's answer, written by "burl-ui": the other handle.
@@ -98,6 +102,7 @@ private def with_rig(&)
     begin
       rig = Rig.new(db, other)
       rig.db_for_tools = db
+      rig.other_db = other
       yield rig
     ensure
       other.close
@@ -287,6 +292,46 @@ describe Burl::MCP::Announcer do
       rig.advance(1.hour)
       rig.announcer.tick
       rig.sent.should be_empty
+    end
+  end
+
+  # Plan 1507, DROID-ENGINE, measuring what REVIEW 1512 left open: an
+  # answer typed on the phone reaches home by a drain, not a local write.
+  # The phone's copy is answered through `PhoneEngine`, as the app does,
+  # and comes home through the second handle's import, as a serving
+  # home's `/receive` writes it.
+  it "announces an answer that arrives by a drain from the phone" do
+    with_rig do |rig|
+      note = rig.notes.create(nil, "Release plan", body: "Context.")
+      stable_id = rig.ask(note.id)
+      home = rig.other_db.not_nil!
+      home.save
+      with_scratch_path do |copy_path|
+        home.publish_copy_to(copy_path)
+        previous_process = Burl::Attribution.process
+        previous_host = ENV[Burl::Attribution::HOST_ENV_VAR]?
+        with_scratch_path(".pages") do |pages|
+          phone = Burl::PhoneEngine.open(copy_path, "SM-S921U")
+          begin
+            phone.publish(pages)
+            phone.answer(note.id, 0, 0)
+          ensure
+            phone.close
+            Burl::Attribution.process = previous_process
+            previous_host ? (ENV[Burl::Attribution::HOST_ENV_VAR] = previous_host) : ENV.delete(Burl::Attribution::HOST_ENV_VAR)
+          end
+        end
+        # The answer is in the phone's copy and not yet home: nothing to say.
+        rig.announcer.tick
+        rig.sent.should be_empty
+
+        home.import_from!(copy_path).conflict_count.should eq(0)
+        rig.announcer.tick
+        rig.sent.size.should eq(1)
+        rig.content.should contain(%(burl: question answered: "Ship it?" in note #{note.id}))
+        rig.content.should contain("Answer: Yes")
+        rig.content.should contain(stable_id)
+      end
     end
   end
 

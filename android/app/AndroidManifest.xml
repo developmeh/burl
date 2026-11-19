@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- burl's Android app (plan 1507). debuggable is on for now: until the
+     phone pulls its own copy (SLICE DROID-PULL), a notebook reaches the
+     app's private files with `adb shell run-as`, which needs it. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="co.burl.droid">
+    <application android:label="burl" android:extractNativeLibs="false"
+        android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar"
+        android:debuggable="true">
+        <activity android:name=".MainActivity" android:exported="true"
+            android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

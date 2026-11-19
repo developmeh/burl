@@ -3139,9 +3139,13 @@ module Burl
     # own absolute path (Paul, 2026-09-26: "export absolute to the export
     # location"). The FINAL directory, not the hidden sibling the tree is
     # written into first: a link has to name where the pages end up.
+    #
+    # `answerable` marks the question cards for the phone's engine to
+    # answer from a tap (`HtmlExport.write`); every desktop caller leaves
+    # it off.
     def export_html(directory : String, root_id : Int64? = nil,
                     depth : Int32 = HTML_EXPORT_MAX_DEPTH, absolute : Bool = false,
-                    base_url : String? = nil) : Nil
+                    base_url : String? = nil, answerable : Bool = false) : Nil
       base = if !absolute
                nil
              elsif (url = base_url) && !url.empty?
@@ -3151,6 +3155,36 @@ module Burl
              end
       raise AlreadyExistsError.new(directory) if File.exists?(directory)
       notes = Notes.new(@db)
+      selected, lines, attachments = html_export_inputs(notes, root_id, depth)
+      store = notes.attachments
+      write_export_tree(directory, "html") do |temp|
+        HtmlExport.write(selected, temp, File.basename(@path), lines, base, attachments, answerable) do |attachment|
+          store.open_bytes(attachment)
+        end
+      end
+    end
+
+    # One note's page, written again into a tree `#export_html` already
+    # wrote with `answerable` (the phone's engine, plan 1507, after an
+    # answer). It writes in place, over the old page and its files, and
+    # touches nothing else in the tree. `root_id` and `depth` must be the
+    # ones the tree was written with, so the page's links resolve the same.
+    def republish_html_page(directory : String, note_id : Int64, root_id : Int64? = nil,
+                            depth : Int32 = HTML_EXPORT_MAX_DEPTH) : Nil
+      notes = Notes.new(@db)
+      selected, lines, attachments = html_export_inputs(notes, root_id, depth)
+      raise ArgumentError.new("note #{note_id} is not in this export") unless selected.any? { |n| n.id == note_id }
+      store = notes.attachments
+      HtmlExport.write(selected, directory, File.basename(@path), lines, nil, attachments,
+        answerable: true, only: note_id) do |attachment|
+        store.open_bytes(attachment)
+      end
+    end
+
+    # The notes an HTML export writes, the lines their embeds name, and the
+    # attachments whose bytes go beside the pages: what `#export_html` and
+    # `#republish_html_page` both hand `HtmlExport.write`.
+    private def html_export_inputs(notes : Notes, root_id : Int64?, depth : Int32) : {Array(Note), Hash(String, HtmlExport::EmbeddedLine), Hash(Int64, Array(Attachment))}
       selected =
         if root_id
           root = notes.find(root_id)
@@ -3177,11 +3211,7 @@ module Burl
         held = store.list(note.id).select { |a| a.embedded? && a.present? }
         attachments[note.id] = held unless held.empty?
       end
-      write_export_tree(directory, "html") do |temp|
-        HtmlExport.write(selected, temp, File.basename(@path), lines, base, attachments) do |attachment|
-          store.open_bytes(attachment)
-        end
-      end
+      {selected, lines, attachments}
     end
 
     # ## A directory export, whole or not at all (#229)

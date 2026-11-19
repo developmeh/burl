@@ -1,0 +1,202 @@
+# burl's Android app (plan 1507, SLICE DROID-ENGINE): burl's own engine,
+# cross-compiled to one static libburl.so, in a thin Kotlin shell that shows
+# the phone's copy of a notebook in a WebView.
+#
+#   packages.burl-android-engine  libburl.so for arm64-v8a, every C library
+#                                 static, exporting only its JNI functions
+#   packages.burl-android         the APK, built without gradle
+#
+# x86_64-linux only, which is where androidenv's SDK runs. There are no
+# checks here: `nix flake check` evaluates these two packages and builds
+# nothing of them (Paul, REVIEW 1566: *"shouldn't it be a module-lfake?"*,
+# read by burl-coordinator as a module that adds nothing to the check).
+#
+# **The compiler is the root's.** The engine compiles with `pkgs.crystal`,
+# which the root flake overlays to burl's 1.21.0 (`nix/crystal-pr/`). The
+# spike built with nixpkgs' 1.19.1 instead and nobody noticed until the
+# phone printed it, so this module takes the root's `pkgs` and nothing else
+# for the compiler.
+#
+# **The unfree licence stays here.** The Android SDK and NDK are under
+# Google's licence (accepted when Paul chose stack A, REVIEW 1512 item 1).
+# They come from a nixpkgs import of this module's own, which allows
+# exactly the twelve names below (traced off evaluation, 2026-11-18).
+# The root's `pkgs` stays free.
+#
+# Measured on the spike (note 1558): NDK r27 is a 618 MiB download, and the
+# whole SDK closure 3.8 GiB. One derivation, an i686 ncurses5 that
+# androidenv's build-tools depend on, cannot build on the x86_64-only
+# builders and builds locally.
+{ inputs, ... }:
+{
+  perSystem = { pkgs, lib, system, ... }:
+    let
+      enabled = system == "x86_64-linux";
+
+      unfreeNames = [
+        "android-sdk-build-tools" "android-sdk-cmdline-tools" "android-sdk-ndk"
+        "android-sdk-platforms" "android-sdk-platform-tools"
+        "build-tools" "cmdline-tools" "ndk" "platforms" "platform-tools"
+        # The NDK as nixpkgs' cross toolchain uses it.
+        "aarch64-unknown-linux-android-ndk-toolchain"
+        "aarch64-unknown-linux-android-ndk-toolchain-wrapper"
+      ];
+      androidPkgs = import inputs.nixpkgs {
+        inherit system;
+        config = {
+          allowUnfreePredicate = p: builtins.elem (lib.getName p) unfreeNames;
+          android_sdk.accept_license = true;
+        };
+      };
+
+      # Paul's phone, an SM-S921U, runs Android 17 (API 37): the APK targets
+      # it. Native code targets API 35, the highest NDK r27 knows.
+      sdk = (androidPkgs.androidenv.composeAndroidPackages {
+        platformVersions = [ "37.0" ];
+        buildToolsVersions = [ "37.0.0" ];
+        includeNDK = true;
+        # The NDK pkgsCross.aarch64-android-prebuilt uses, so only one NDK.
+        ndkVersions = [ "27.0.12077973" ];
+        # The legacy tools and cmake each pull pkgsi686Linux deps.
+        toolsVersion = null;
+        includeCmake = false;
+        abiVersions = [ "arm64-v8a" ];
+        includeEmulator = false;
+        includeSystemImages = false;
+      }).androidsdk;
+      sdkRoot = "${sdk}/libexec/android-sdk";
+
+      # The C libraries the engine links, as static archives. Three need an
+      # override to build for Android at this nixpkgs (note 1558, Q3).
+      cross = androidPkgs.pkgsCross.aarch64-android-prebuilt;
+      xcc = "${cross.stdenv.cc}/bin/aarch64-unknown-linux-android-cc";
+      pic = o: { configureFlags = (o.configureFlags or [ ]) ++ [ "--with-pic" ]; };
+      gc = (cross.boehmgc.override { enableStatic = true; }).overrideAttrs pic;
+      # sljit's sealloc calls secure_getenv, which bionic lacks; libtool's
+      # version script names _init/_fini, which lld refuses unless told.
+      pcre2 = (cross.pcre2.override { withJitSealloc = false; }).overrideAttrs (o: (pic o) // {
+        configureFlags = (pic o).configureFlags ++ [ "LDFLAGS=-Wl,--undefined-version" ];
+        dontDisableStatic = true;
+      });
+      # --with-tcl cross-builds tcl, whose tzdata fails on bionic.
+      sqlite = ((cross.sqlite.override { tcl = androidPkgs.tcl; }).overrideAttrs (o: {
+        configureFlags = map (f: if lib.hasPrefix "--with-tcl" f then "--disable-tcl" else f) o.configureFlags;
+        dontDisableStatic = true;
+      }));
+      # include/internal/ktls.h does not build against bionic.
+      openssl = cross.openssl.override { enableKTLS = false; static = true; };
+      zlib = cross.zlib.static;
+      cmark = cross.cmark-gfm;
+
+      crystalTarget = "aarch64-linux-android35";
+      # 16 KB pages, so the library also loads on a 16 KB-page kernel.
+      soFlags = "-Wl,-z,max-page-size=16384";
+
+      engine = pkgs.stdenv.mkDerivation {
+        pname = "burl-android-engine";
+        version = "0.1.0";
+        src = lib.fileset.toSource {
+          root = ../.;
+          fileset = lib.fileset.unions [
+            ../backend/src ../backend/shard.yml ../backend/shard.lock ../backend/db/schema.sql
+            ./src/libburl.cr ./exports.map
+          ];
+        };
+        nativeBuildInputs = [ pkgs.crystal ];
+        buildPhase = ''
+          export HOME=$TMPDIR CRYSTAL_CACHE_DIR=$TMPDIR/crystal-cache
+          cd backend
+          ${(import ../backend/shards.nix { inherit pkgs lib; }).vendorShards}
+          chmod -R u+w lib/cmark/ext src
+          cp -f ${cmark}/lib/libcmark-gfm.a ${cmark}/lib/libcmark-gfm-extensions.a lib/cmark/ext/
+          cp ../android/src/libburl.cr src/libburl.cr
+          crystal --version
+          crystal build --cross-compile --target ${crystalTarget} --release src/libburl.cr -o libburl
+          archives="${lib.getLib sqlite}/lib/libsqlite3.a ${lib.getLib openssl}/lib/libssl.a \
+            ${lib.getLib openssl}/lib/libcrypto.a ${lib.getLib pcre2}/lib/libpcre2-8.a \
+            ${lib.getLib gc}/lib/libgc.a ${zlib}/lib/libz.a"
+          for a in $archives; do test -f "$a" || { echo "MISSING static archive: $a"; exit 1; }; done
+          # The version script exports only the JNI functions; every C
+          # library and every Crystal global stays inside the library.
+          ${xcc} -shared -o libburl.so libburl.o -Wl,-soname,libburl.so ${soFlags} \
+            -Wl,--version-script=../android/exports.map -Wl,--gc-sections \
+            lib/cmark/ext/libcmark-gfm-extensions.a lib/cmark/ext/libcmark-gfm.a \
+            $archives -ldl -lm
+        '';
+        installPhase = "mkdir -p $out/lib && cp libburl.so $out/lib/";
+        dontStrip = true;
+        dontPatchELF = true;
+      };
+
+      # The APK. `mutant` builds a deliberately weakened copy for the device
+      # test of burl-support2's finding F1, and nothing else: each turns
+      # defences off by the markers in MainActivity.kt and adds the INTERNET
+      # permission the real app does not have, so a web page can load.
+      #   "guard-only"   no link policy, no network block: only the bridge's
+      #                  own check stands between a web page and an answer.
+      #   "no-defences"  that, with the bridge's check gone too. The control:
+      #                  if this one writes no answer, the test proves nothing.
+      # They are passthru attributes of packages.burl-android, never packages.
+      mkApk = mutant: pkgs.stdenv.mkDerivation {
+        pname = "burl-android" + lib.optionalString (mutant != null) "-mutant-${mutant}";
+        version = "0.1.0";
+        src = lib.fileset.toSource {
+          root = ./.;
+          fileset = lib.fileset.unions [ ./app ./test ];
+        };
+        nativeBuildInputs = [ pkgs.kotlin pkgs.jdk17 pkgs.zip ];
+        postPatch = lib.optionalString (mutant != null) ''
+          f=app/src/co/burl/droid/MainActivity.kt
+          substituteInPlace $f \
+            --replace-fail 'if (LinkPolicy.isLocal(url, pagesDir)) return false // NAV-POLICY' 'return false // NAV-POLICY off (mutant)' \
+            --replace-fail 'web.settings.blockNetworkLoads = true // NET-BLOCK' 'web.settings.blockNetworkLoads = false // NET-BLOCK off (mutant)'
+          substituteInPlace app/AndroidManifest.xml \
+            --replace-fail '<application ' '<uses-permission android:name="android.permission.INTERNET" />
+            <application '
+        '' + lib.optionalString (mutant == "no-defences") ''
+          substituteInPlace $f \
+            --replace-fail 'if (!LinkPolicy.isLocal(page, pagesDir)) { // BRIDGE-GUARD' 'if (false) { // BRIDGE-GUARD off (mutant)'
+        '';
+        buildPhase = ''
+          export HOME=$TMPDIR
+          BT=$(echo ${sdkRoot}/build-tools/*)
+          JAR=$(echo ${sdkRoot}/platforms/*/android.jar)
+          # The link policy's own test, on the JVM, before anything is
+          # packaged: a wrong answer fails the build.
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/LinkPolicy.kt test/LinkPolicyTest.kt -d policy-test.jar
+          java -cp policy-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar LinkPolicyTestKt
+          cd app
+          kotlinc -no-reflect -jvm-target 17 -cp "$JAR" src -d classes.jar
+          mkdir dex
+          $BT/d8 --release --min-api 35 --lib "$JAR" --output dex classes.jar ${pkgs.kotlin}/lib/kotlin-stdlib.jar
+          $BT/aapt2 link -o base.apk -I "$JAR" --manifest AndroidManifest.xml \
+            --min-sdk-version 35 --target-sdk-version 37 --version-code 1 --version-name 0.1.0
+          (cd dex && zip -q ../base.apk classes*.dex)
+          mkdir -p lib/arm64-v8a && cp ${engine}/lib/libburl.so lib/arm64-v8a/
+          zip -q -0 base.apk lib/arm64-v8a/libburl.so
+          $BT/zipalign -P 16 -f 4 base.apk aligned.apk
+          # A throwaway key made in the build, readable in the store. Every
+          # build signs with a new one, so an install over an earlier build
+          # fails: `adb uninstall co.burl.droid` first. A kept key is later
+          # work (plan 1507, Backlog).
+          keytool -genkeypair -keystore build.jks -storepass burlbuild -keypass burlbuild \
+            -alias burl -keyalg RSA -keysize 2048 -validity 365 -dname CN=burl-build
+          $BT/apksigner sign --ks build.jks --ks-pass pass:burlbuild --out burl.apk aligned.apk
+          $BT/apksigner verify burl.apk
+        '';
+        installPhase = "mkdir -p $out && cp burl.apk $out/";
+      };
+      apk = (mkApk null).overrideAttrs (_: {
+        passthru = {
+          mutant-guard-only = mkApk "guard-only";
+          mutant-no-defences = mkApk "no-defences";
+        };
+      });
+    in
+    {
+      packages = lib.optionalAttrs enabled {
+        burl-android-engine = engine;
+        burl-android = apk;
+      };
+    };
+}

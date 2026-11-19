@@ -1,0 +1,206 @@
+require "./spec_helper"
+require "../src/burl/phone_engine"
+
+# Plan 1507, SLICE DROID-ENGINE: what burl's Android app asks of the
+# engine. It opens the phone's copy, publishes pages whose question cards
+# name their note, question and option, and answers a question from a tap.
+# The answer is written as a person's (`client ui`) under the phone's own
+# name, and drains home like any other write.
+
+QUESTION_BODY = <<-MD
+  Some text.
+
+  ## Which stack? {single}
+
+  - [ ] Option A
+  - [ ] Option B
+  - [ ] Other: ___
+  MD
+
+private def with_phone_copy(&)
+  with_test_db do |home|
+    with_scratch_path do |copy_path|
+      notes = Burl::Notes.new(home.db)
+      note = notes.create(nil, "Review", body: QUESTION_BODY)
+      notes.create(nil, "Elsewhere", body: "untouched")
+      home.save
+      home.publish_copy_to(copy_path)
+      with_scratch_path(".pages") do |pages|
+        previous_process = Burl::Attribution.process
+        previous_host = ENV[Burl::Attribution::HOST_ENV_VAR]?
+        engine = Burl::PhoneEngine.open(copy_path, "SM-S921U")
+        begin
+          yield home, engine, note.id, copy_path, pages
+        ensure
+          unless engine.closed?
+            engine.db.save
+            engine.close
+          end
+          Burl::Attribution.process = previous_process
+          if previous_host
+            ENV[Burl::Attribution::HOST_ENV_VAR] = previous_host
+          else
+            ENV.delete(Burl::Attribution::HOST_ENV_VAR)
+          end
+        end
+      end
+    end
+  end
+end
+
+private def page_of(engine : Burl::PhoneEngine, note_id : Int64) : String
+  File.read(engine.page(note_id))
+end
+
+private def answers(db : Burl::Database, note_id : Int64) : Array(String)
+  body = Burl::Notes.new(db.db).find(note_id).not_nil!.body
+  BurlMd.questions(body).first.answers
+end
+
+describe Burl::PhoneEngine do
+  it "publishes cards that name their note, question and option, and the desktop's do not" do
+    with_phone_copy do |home, engine, note_id, _copy, pages|
+      index = engine.publish(pages)
+      File.exists?(index).should be_true
+      page = page_of(engine, note_id)
+      page.should contain(%(data-burl-note="#{note_id}" data-burl-question="0"))
+      page.should contain(%(data-burl-option="0"))
+      page.should contain(%(data-burl-option="1"))
+
+      # The absence control: the desktop's publish of the same note.
+      with_scratch_path(".html") do |desktop|
+        home.export_html(desktop)
+        desktop_page = File.read(File.join(desktop, "notes", Burl::HtmlExport.filename_for(
+          Burl::Notes.new(home.db).find(note_id).not_nil!)))
+        desktop_page.should contain(%(class="burl-question"))
+        desktop_page.should_not contain("data-burl-")
+      end
+    end
+  end
+
+  it "answers from a tap, redraws the page chosen, and records the phone as the writer" do
+    with_phone_copy do |_home, engine, note_id, _copy, pages|
+      engine.publish(pages)
+      page = File.read(engine.answer(note_id, 0, 1))
+      page.should contain(%(<li class="burl-question-chosen" data-burl-option="1">))
+      answers(engine.db, note_id).should eq(["Option B"])
+
+      writer = engine.db.db.query_one(
+        "SELECT client, host FROM attribution_writes ORDER BY at DESC LIMIT 1", as: {String, String})
+      writer.should eq({"ui", "SM-S921U"})
+    end
+  end
+
+  it "under {single}, a second tap moves the answer" do
+    with_phone_copy do |_home, engine, note_id, _copy, pages|
+      engine.publish(pages)
+      engine.answer(note_id, 0, 0)
+      engine.answer(note_id, 0, 1)
+      answers(engine.db, note_id).should eq(["Option B"])
+    end
+  end
+
+  it "takes a tap delivered twice as one answer, and writes once" do
+    with_phone_copy do |_home, engine, note_id, _copy, pages|
+      engine.publish(pages)
+      writes = -> { engine.db.db.scalar("SELECT count(*) FROM attribution_writes WHERE client = 'ui'").as(Int64) }
+      engine.answer(note_id, 0, 1, true)
+      after_one = writes.call
+      engine.answer(note_id, 0, 1, true)
+      answers(engine.db, note_id).should eq(["Option B"])
+      writes.call.should eq(after_one)
+    end
+  end
+
+  it "writes nothing when the tap asks for the state the option already has" do
+    with_phone_copy do |_home, engine, note_id, _copy, pages|
+      engine.publish(pages)
+      before = Burl::Notes.new(engine.db.db).find(note_id).not_nil!.body
+      engine.answer(note_id, 0, 0, false) # take back an option nobody chose
+      Burl::Notes.new(engine.db.db).find(note_id).not_nil!.body.should eq(before)
+      engine.answer(note_id, 0, 0, true)
+      # A {single} choice is not taken back by a tap, as in burl-ui:
+      # BurlMd makes no edit for the chosen option.
+      engine.answer(note_id, 0, 0, false)
+      answers(engine.db, note_id).should eq(["Option A"])
+    end
+  end
+
+  it "answers a {multi} by the state the tap asks for, so a doubled tap stays answered" do
+    with_test_db do |home|
+      with_scratch_path do |copy_path|
+        notes = Burl::Notes.new(home.db)
+        note = notes.create(nil, "Pick any", body: "## Which? {multi}\n\n- [ ] Red\n- [ ] Blue\n")
+        home.save
+        home.publish_copy_to(copy_path)
+        with_scratch_path(".pages") do |pages|
+          previous_process = Burl::Attribution.process
+          previous_host = ENV[Burl::Attribution::HOST_ENV_VAR]?
+          engine = Burl::PhoneEngine.open(copy_path, "SM-S921U")
+          begin
+            engine.publish(pages)
+            engine.answer(note.id, 0, 1, true)
+            engine.answer(note.id, 0, 1, true) # delivered twice: a bare toggle would untick it
+            answers(engine.db, note.id).should eq(["Blue"])
+            engine.answer(note.id, 0, 1, false)
+            answers(engine.db, note.id).should be_empty
+          ensure
+            engine.close
+            Burl::Attribution.process = previous_process
+            previous_host ? (ENV[Burl::Attribution::HOST_ENV_VAR] = previous_host) : ENV.delete(Burl::Attribution::HOST_ENV_VAR)
+          end
+        end
+      end
+    end
+  end
+
+  it "refuses what a tap cannot answer, and writes nothing" do
+    with_phone_copy do |_home, engine, note_id, _copy, pages|
+      engine.publish(pages)
+      before = Burl::Notes.new(engine.db.db).find(note_id).not_nil!.body
+      expect_raises(Burl::PhoneEngine::Refused) { engine.answer(note_id, 0, 2) } # the open Other field
+      expect_raises(Burl::PhoneEngine::Refused) { engine.answer(note_id, 1, 0) } # no second question
+      expect_raises(Burl::PhoneEngine::Refused) { engine.answer(note_id, 0, 9) } # no such option
+      expect_raises(Burl::PhoneEngine::Refused) { engine.answer(999_999_i64, 0, 0) }
+      Burl::Notes.new(engine.db.db).find(note_id).not_nil!.body.should eq(before)
+    end
+  end
+
+  it "keeps HOME and every XDG directory inside the app's own directory" do
+    saved = {"HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME"}.map { |v| {v, ENV[v]?} }
+    with_scratch_path(".app") do |app|
+      begin
+        Burl::PhoneEngine.home!(app)
+        ENV["HOME"].should eq(app)
+        Burl::Paths.cache_dir.should start_with(app)
+        Burl::Paths.config_dir.should start_with(app)
+        Dir.exists?(File.join(app, "cache")).should be_true
+      ensure
+        saved.each { |(var, value)| value ? (ENV[var] = value) : ENV.delete(var) }
+      end
+    end
+  end
+
+  it "refuses a phone with no name, rather than writing as localhost" do
+    with_scratch_path do |path|
+      Burl::Database.create(path).close
+      expect_raises(ArgumentError) { Burl::PhoneEngine.open(path, "  ") }
+    end
+  end
+
+  it "drains home: the answer arrives with no conflict, under the phone's name" do
+    with_phone_copy do |home, engine, note_id, copy_path, pages|
+      engine.publish(pages)
+      engine.answer(note_id, 0, 1)
+      engine.db.save
+      engine.close # `close` is idempotent, so the helper closing it again is harmless
+
+      home.import_from!(copy_path).conflict_count.should eq(0)
+      answers(home, note_id).should eq(["Option B"])
+      host = home.db.query_one?(
+        "SELECT w.host FROM line_attributions l JOIN attribution_writes w ON w.write_id = l.write_id " \
+        "WHERE w.client = 'ui' ORDER BY w.at DESC LIMIT 1", as: String)
+      host.should eq("SM-S921U")
+    end
+  end
+end

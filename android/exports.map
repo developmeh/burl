@@ -1,0 +1,8 @@
+/* libburl.so exports only what the JVM calls (plan 1507, DROID-ENGINE). */
+{
+  global:
+    JNI_OnLoad;
+    Java_co_burl_droid_*;
+  local:
+    *;
+};
