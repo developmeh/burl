@@ -1,3 +1,14 @@
+# FIRST, before `spec` (plan 281, STICKYRACE): `require "spec"` runs
+# `Spec.cli.main(ARGV)` at top level, and `--junit_output` makes that
+# create its file -- a `File.open`, so a `Fiber.syscall`, so a moment the
+# 1.21 monitor may hand the main thread's scheduler to a pool thread
+# (`StickyMain`'s header). Recorded after it, `StickyMain.record!` found
+# itself on that pool thread and refused: 4 of 6 UI baselines under
+# `crystal spec --junit_output` at box load 37. Recorded here, the
+# guard is in place before anything opens a file, as it is in ui.cr.
+# Every spec file requires this file first; `sticky_main_spec.cr`
+# checks that it does.
+require "../src/burl_ui/sticky_main"
 require "spec"
 require "file_utils"
 require "burl-backend/burl"

@@ -1,4 +1,4 @@
-require "spec"
+require "./spec_helper"
 require "../src/burl_ui/seen_dwell"
 
 # Plan 409 slice 4, Paul's dwell (2026-10-14): a leave counts as a look
