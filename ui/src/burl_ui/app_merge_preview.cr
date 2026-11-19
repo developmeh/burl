@@ -147,7 +147,7 @@ module Burl
         close_merge_preview!
         close_file_browser!
         reset_to!(Notes.new(@db.db), @db)
-        restore_merge_place!(place)
+        deleted = restore_merge_place!(place)
         # Said in the footer, after the rebuild (#376). The divergence note
         # used to go to `@browse_error` -- the file browser's line -- the
         # moment that browser was closed, so nobody saw it unless they
@@ -155,7 +155,7 @@ module Burl
         # Apply, though the preview had shown it as a row. The divergence
         # comes first: it is the more surprising of the two, and a narrow
         # window's cut takes the tail (burl-fb, on burl-ff's pass).
-        line = [note, declined > 0 ? Footer.import_reorders_declined(source, declined) : nil].compact
+        line = [note, deleted, declined > 0 ? Footer.import_reorders_declined(source, declined) : nil].compact
         say_status!(line.join(Footer::SEPARATOR)) unless line.empty?
         open_conflicts! if result.conflict_count > 0
       end
@@ -186,7 +186,8 @@ module Burl
       # the editor's cursor sits at the top of every note, and taking it
       # drew a caret nobody placed (the first full render, 12 scenarios).
       record MergePlace, note_id : Int64?, expanded : Array(Int64),
-        line_id : String?, col : Int32, screen : Int32?, editing : Bool
+        line_id : String?, col : Int32, screen : Int32?, editing : Bool,
+        before : Array(Note)
 
       # The view the first covering overlay found (`#remember_note_view!`).
       @note_view_before_overlay : Mode = Mode::Tree
@@ -214,19 +215,29 @@ module Burl
           line_id, col = at
           screen = caret_screen_row
         end
-        MergePlace.new(@body_note_id, expanded, line_id, col, screen, editing)
+        MergePlace.new(@body_note_id, expanded, line_id, col, screen, editing, @notes.all)
       end
 
-      private def restore_merge_place!(place : MergePlace) : Nil
+      # Returns the footer sentence when the merge deleted the note you had
+      # open: you land on the nearest surviving note, by the rule the tree
+      # uses for an outside delete (`TreeKeepPlace`, TREEJUMP (d)), under
+      # the same "Keep my place" setting; with it off, today's landing.
+      private def restore_merge_place!(place : MergePlace) : String?
         place.expanded.each { |id| @tree.expand(id) if @notes.find(id) }
-        note_id = place.note_id || return
-        # A note the merge deleted keeps today's landing for now; TREEJUMP's
-        # nearest-survivor rule (burl-navbar, lane-navbar-d) takes this over
-        # once it merges.
-        return unless @notes.find(note_id)
+        note_id = place.note_id || return nil
+        unless @notes.find(note_id)
+          return nil unless @settings.keep_place
+          title = place.before.find { |n| n.id == note_id }.try(&.title) || return nil
+          survivor = TreeKeepPlace.nearest_surviving_note(place.before, @notes.all, note_id)
+          if survivor
+            @tree.reveal(survivor.id)
+            sync_body_to_selection!
+          end
+          return Footer.apply_note_deleted(title, survivor.try(&.title))
+        end
         @tree.reveal(note_id)
         sync_body_to_selection!
-        line = place.line_id.try { |id| annotation_buffer_row(id) } || return
+        line = place.line_id.try { |id| annotation_buffer_row(id) } || return nil
         pos = RaylibWidgets::TextEditor::Pos.new(line, place.col.clamp(0, @body_editor.line(line).size))
         # A caret that was off screen comes back one row below the top, as
         # `#scroll_to_remarked_line!` puts one.
