@@ -558,6 +558,11 @@ module Burl
         now ? %("#{title}" was deleted elsewhere; selected "#{now}") : %("#{title}" was deleted elsewhere)
       end
 
+      # Apply's merge deleted the note you had open (plan 285, N3).
+      def self.apply_note_deleted(title : String, now : String?) : String
+        now ? %("#{title}" was deleted by the merge; opened "#{now}") : %("#{title}" was deleted by the merge)
+      end
+
       # `"slides.pdf" is absent - this copy was exported without
       # attachment bytes` (#333, ADR-0037).
       #

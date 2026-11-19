@@ -195,3 +195,68 @@ describe "N3: the merge preview's Apply keeps your place" do
     end
   end
 end
+
+class Burl::UI::App
+  def ak_footer : String?
+    @link_status
+  end
+
+  def ak_keep_place=(on : Bool)
+    @settings.keep_place = on
+  end
+end
+
+private def ak_delete_in_copy(path : String, title : String) : Nil
+  copy = Burl::Database.open(path)
+  begin
+    notes = Burl::Notes.new(copy.db)
+    notes.delete(notes.all.find! { |n| n.title == title }.id)
+    copy.save
+  ensure
+    copy.close
+  end
+end
+
+# The follow-up unit (note 1548): the merge deletes the note you had open.
+describe "N3: Apply when the merge deletes the note you had open" do
+  it "lands on the next sibling and says so in the footer" do
+    ak_fork do |home, copy_path, long, _folder|
+      notes = Burl::Notes.new(home.db)
+      tail = notes.create(nil, "Tail", body: "the tail")
+      home.save
+      home.publish_copy_to(copy_path2 = copy_path + ".2")
+      ak_delete_in_copy(copy_path2, "Long")
+      app = Burl::UI::App.new(Burl::Notes.new(home.db), home)
+      app.ak_open!("burl://note/#{long.stable_id}")
+      ak_apply(app, copy_path2)
+      # The fixture fired: the merge deleted it.
+      Burl::Notes.new(home.db).find(long.id).should be_nil
+      app.ak_note_id.should eq tail.id
+      app.ak_footer.not_nil!.should contain(%("Long" was deleted by the merge; opened "Tail"))
+    end
+  end
+
+  it "lands on the previous sibling when none follows" do
+    ak_fork do |home, copy_path, long, folder|
+      ak_delete_in_copy(copy_path, "Long")
+      app = Burl::UI::App.new(Burl::Notes.new(home.db), home)
+      app.ak_open!("burl://note/#{long.stable_id}")
+      ak_apply(app, copy_path)
+      Burl::Notes.new(home.db).find(long.id).should be_nil
+      app.ak_note_id.should eq folder.id
+      app.ak_footer.not_nil!.should contain(%(opened "Folder"))
+    end
+  end
+
+  it "keeps today's landing, and says nothing, with Keep my place off" do
+    ak_fork do |home, copy_path, long, folder|
+      ak_delete_in_copy(copy_path, "Long")
+      app = Burl::UI::App.new(Burl::Notes.new(home.db), home)
+      app.ak_keep_place = false
+      app.ak_open!("burl://note/#{long.stable_id}")
+      ak_apply(app, copy_path)
+      Burl::Notes.new(home.db).find(long.id).should be_nil
+      (app.ak_footer || "").should_not contain("deleted by the merge")
+    end
+  end
+end
