@@ -357,3 +357,34 @@ describe Burl::Identity::Link do
     end
   end
 end
+
+# The words come from BIP-39's own test vectors, not from this code: BIP-39
+# reads its entropy 11 bits at a time from the top, exactly as `Words`
+# reads a fingerprint's digest, so a digest of repeated 0x7f bytes starts
+# "legal winner thank year wave" and one of 0x80 bytes starts "letter
+# advice cage absurd amount" (BIP-39's vectors for entropy 7f7f... and
+# 8080...).
+private def words_fp(byte : UInt8) : String
+  "SHA256:" + Base64.strict_encode(Bytes.new(32, byte)).rstrip('=')
+end
+
+describe Burl::Identity::Words do
+  it "is BIP-39's English list, byte for byte" do
+    Burl::Identity::Words::LIST.size.should eq(2048)
+    Digest::SHA256.hexdigest(Burl::Identity::Words::LIST.join("\n") + "\n")
+      .should eq("2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda")
+  end
+
+  it "reads a fingerprint's digest 11 bits at a time, as BIP-39 reads entropy" do
+    Burl::Identity::Words.for(words_fp(0x7f_u8)).should eq("legal . winner . thank")
+    Burl::Identity::Words.for(words_fp(0x80_u8), 5).should eq("letter . advice . cage . absurd . amount")
+    Burl::Identity::Words.for(words_fp(0x00_u8)).should eq("abandon . abandon . abandon")
+    Burl::Identity::Words.for(words_fp(0xff_u8)).should eq("zoo . zoo . zoo")
+  end
+
+  it "gives nil for anything that is not a SHA-256 fingerprint" do
+    Burl::Identity::Words.for("SHA256:short").should be_nil
+    Burl::Identity::Words.for("MD5:" + "a" * 43).should be_nil
+    Burl::Identity::Words.for(words_fp(0x7f_u8), 24).should be_nil
+  end
+end

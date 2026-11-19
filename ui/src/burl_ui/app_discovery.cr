@@ -49,6 +49,18 @@ module Burl
       DISC_GREY_BG   = Raylib::Color.new(r: 0xec, g: 0xec, b: 0xec, a: 0xff)
       DISC_GREY_RULE = Raylib::Color.new(r: 0xcc, g: 0xcc, b: 0xcc, a: 0xff)
       DISC_PULLING   = Raylib::Color.new(r: 0x2c, g: 0x53, b: 0x6f, a: 0xff)
+      # j3-trust-from-discovery mark 1's "trusted" chip (REVIEW 1097),
+      # fixed for the same reason as the amber above.
+      DISC_GREEN    = Raylib::Color.new(r: 0x2e, g: 0x7d, b: 0x32, a: 0xff)
+      DISC_GREEN_BG = Raylib::Color.new(r: 0xe6, g: 0xf4, b: 0xe6, a: 0xff)
+
+      # Whether a row's advertised root is linked with this file's root,
+      # by (this file's root, the row's root, how many cross-signatures the
+      # file holds). The count changes whenever a half lands, by a link
+      # here or a drain, so a stale answer cannot outlive the half that
+      # would change it, and a frame does not verify signatures once per
+      # row.
+      @disc_trust = {} of {String, String, Int64} => Bool
 
       # The listing the open panel draws, or nil while the panel is shut.
       # Opened by the "serve" action, or by Decorate freezing the panel,
@@ -636,10 +648,28 @@ module Burl
                             quiet : Bool) : Array(Tuple(String, Raylib::Color, Raylib::Color))
         return [{moving, DISC_PULLING, DISC_HOVER}] if moving
         return [{"not answering", Palette.muted, DISC_GREY_BG}] if quiet
-        tags = [{"unverified", DISC_AMBER, DISC_AMBER_BG}]
+        tags = [disc_trusted?(r) ? {"trusted", DISC_GREEN, DISC_GREEN_BG} : {"unverified", DISC_AMBER, DISC_AMBER_BG}]
         tags << {"recent host", Palette.muted, DISC_GREY_BG} if r.sources.recent?
         tags << {"LAN", Palette.muted, DISC_GREY_BG} if r.sources.lan?
         tags
+      end
+
+      # A row is trusted when its advert names a machine root that this
+      # file's root is linked with (ID1-LINK, note 1107; frame
+      # j3-trust-from-discovery mark 1). A row with no root, or with
+      # identity off here, is unverified, exactly as D1 draws it. Read from
+      # this file's cross-signatures, never stored.
+      private def disc_trusted?(r : Burl::Discovery::Listing::Row) : Bool
+        return false unless root = r.root
+        return false unless home = Burl::Attribution.identity.try(&.for_file(@db.path))
+        halves = @db.db.scalar("SELECT count(*) FROM cross_signatures").as(Int64)
+        key = {home.fingerprint, root, halves}
+        @disc_trust.fetch(key) do
+          @disc_trust.clear if @disc_trust.size > 64
+          @disc_trust[key] = Burl::Identity::Link.linked?(@db.db, home.fingerprint, root)
+        end
+      rescue SQLite3::Exception
+        false
       end
 
       # The second line: the address a click fills, then whichever of the

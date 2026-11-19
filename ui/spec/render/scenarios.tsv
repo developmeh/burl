@@ -4629,6 +4629,8 @@ disc-empty-filtered-none-tried	file-menu,serve,disc:filtered-none-tried,disc-hov
 # `disc-reasking` is a 15 s re-ask over listed rows: only the header
 # changes, and "Look again" greys.
 disc-lan	file-menu,serve,disc:lan,disc-hover:none	4	1280x800
+disc-lan-trusted	file-menu,serve,disc:lan-roots,disc-hover:none	4	1280x800
+disc-lan-trusted-off	file-menu,serve,disc:lan-roots,disc-hover:none	4	1280x800
 disc-lan-clicked	file-menu,serve,disc:lan,disc-click:0,disc-hover:2	4	1280x800
 disc-reasking	file-menu,serve,disc:reasking,disc-hover:none	4	1280x800
 # Frame 05: recent hosts under "no multicast route", by remembered name
