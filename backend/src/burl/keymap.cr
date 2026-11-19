@@ -167,6 +167,7 @@ module Burl
       Decorate
       DecoratePanels
       DecorateBind
+      ShaderEdit
       Serve
       Tracing
       Field
@@ -240,6 +241,9 @@ module Burl
       DecorateKeys
       DecorateBindCommit
       DecorateBindKeys
+      ShaderEditCommit
+      ShaderEditKeys
+      ShaderEditName
       ServeCommit
       ServeKeys
       TracingCommit
@@ -290,6 +294,7 @@ module Burl
         in DecorateCommit, DecorateKeys                                          then Mode::Decorate
         in DecoratePanelsKeys                                                    then Mode::DecoratePanels
         in DecorateBindCommit, DecorateBindKeys                                  then Mode::DecorateBind
+        in ShaderEditCommit, ShaderEditKeys, ShaderEditName                      then Mode::ShaderEdit
         in ServeCommit, ServeKeys                                                then Mode::Serve
         in TracingCommit, TracingKeys                                            then Mode::Tracing
         in TextFieldKeys, TextFieldWord, TextFieldClip                           then Mode::Field

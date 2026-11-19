@@ -289,6 +289,19 @@ module Burl
         # not ignored, so Ctrl+E stays free.
         row rows, c, 3, Key::E, "shader-edit", N, S | L
 
+        # update_shader_editor (plan 186 slice 10), from its polls as they
+        # read: Escape with no modifier test; Accel+Enter, Accel+KpEnter and
+        # Accel+S off `@accel_down` alone, one `elsif`; and, while a new
+        # shader's name field has the keys, Enter or Tab with no test.
+        row rows, Chain::ShaderEditCommit, 0, Key::Escape, "shader-escape", N, ANY
+        c = Chain::ShaderEditKeys
+        row rows, c, 0, Key::Enter, "shader-compile", A, S | L
+        row rows, c, 0, Key::KpEnter, "shader-compile", A, S | L
+        row rows, c, 0, Key::S, "shader-save", A, S | L
+        c = Chain::ShaderEditName
+        row rows, c, 0, Key::Enter, "shader-name-done", N, ANY
+        row rows, c, 0, Key::Tab, "shader-name-done", N, ANY
+
         # update_serve and update_tracing. Tab moves between fields, with
         # Accel up: with Accel held, the field answers.
         row rows, Chain::ServeCommit, 0, Key::Escape, "escape", N, ANY
