@@ -594,6 +594,14 @@ module Burl
         stamp = report.base_created_at.try { |at| " at #{at}" } || ""
         stdout.puts "     from #{name} (#{report.base_kind})#{stamp}"
       end
+      # A fork names itself as the window's preview does (plan 280
+      # backlog): the forked note and what it carried, the notes it left
+      # alone, and the linked-unidentified line when it applies.
+      if fork = report.fork
+        stdout.puts fork.line(File.basename(copy))
+        stdout.puts fork.outside_line
+        fork.linked_line.try { |line| stdout.puts line }
+      end
       stdout.puts
 
       if report.empty?

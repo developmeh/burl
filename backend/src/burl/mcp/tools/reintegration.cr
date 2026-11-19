@@ -123,16 +123,11 @@ module Burl
       # changes it. A `#save` after a read would be a save nobody asked
       # for on a file burl may be holding.
       #
-      # There is one caveat worth naming rather than discovering, and it
-      # belongs to the engine rather than to this file: producing a
-      # report has to make theirs' objects resolvable, and adopting
-      # content-addressed objects into the home store is how `Import`
-      # already does that. Objects are immutable and keyed by hash, so
-      # this adds nothing a later drain would not have added and changes
-      # no note, block or root — but it is not literally zero writes,
-      # and a reader of the word "read-only" above deserves the
-      # asterisk. Nothing an assistant can *observe* through this table
-      # changes.
+      # The report writes nothing to home at all: `Import.report` drains
+      # into a throwaway `VACUUM INTO` mirror of home and reports what that
+      # drain did, so theirs' objects are adopted into the mirror, never
+      # into home's store. (This used to say a report adopted them into
+      # home; that stopped being true when the dry run moved to the mirror.)
 
       # What draining `path` would do, without doing it.
       #
@@ -207,6 +202,20 @@ module Burl
             json.field "attachment_count", report.attachment_count
             json.field "attachment_bytes", report.attachment_bytes
             json.field "settings_count", report.settings_count
+            # A fork names itself in the window's words (plan 280 backlog):
+            # `line`, `outside` and `linked` (null when its *Linked from
+            # home* folder was found). Null for a whole-notebook copy.
+            json.field "fork" do
+              if fork = report.fork
+                json.object do
+                  json.field "line", fork.line(File.basename(path))
+                  json.field "outside", fork.outside_line
+                  json.field "linked", fork.linked_line
+                end
+              else
+                json.null
+              end
+            end
             json.field "note_count", notes.size
             json.field "block_count", blocks.size
             json.field "truncated", notes.size > limit || blocks.size > limit
