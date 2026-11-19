@@ -47,6 +47,10 @@
 32 cpus, AMD EPYC 9R14	open.frame.table	budget	500	345 ms today; Paul's synth budget for the 1,500-row table
 32 cpus, AMD EPYC 9R14	frames.type	warn	16.7	18.3 ms today; typing, warn until its fix lands (Paul)
 32 cpus, AMD EPYC 9R14	frames.type.slow_share	warn	5	0% today; typing, warn until its fix lands (Paul)
+32 cpus, AMD EPYC 9R14	complexity.markdown.exponent	budget	1.5	800 KB vs 100 KB; linear 1.05-1.09 (box at load 6), 0.88-1.06 (laptop), the old per-node walk 2.01 (plan 281 LOADBOUNDS)
+32 cpus, AMD EPYC 9R14	complexity.align.exponent	budget	1.5	800 KB vs 100 KB; linear 0.99-1.01 (box at load 6), 0.93-1.07 (laptop), the old byte-0 scan 2.16 (plan 281 LOADBOUNDS)
+32 cpus, AMD EPYC 9R14	complexity.markdown.probe	record	-	100 KB vs 400 KB partial exponent; early stop over 1.8 (perf/complexity.cr), recorded to show the margin
+32 cpus, AMD EPYC 9R14	complexity.align.probe	record	-	100 KB vs 400 KB partial exponent; early stop over 1.8 (perf/complexity.cr), recorded to show the margin
 
 # The desktop, a dedicated headless build box since 2026-11-18: measured
 # run 2 at load 3.3, beside run 1 (its first, cold) within ~6%. Both
@@ -72,3 +76,7 @@
 12 cpus, AMD Ryzen 5 5600G	open.frame.table	budget	500	291 ms today; Paul's synth budget for the 1,500-row table
 12 cpus, AMD Ryzen 5 5600G	frames.type	warn	16.7	17 ms today; typing, warn until its fix lands (Paul)
 12 cpus, AMD Ryzen 5 5600G	frames.type.slow_share	warn	5	0% today; typing, warn until its fix lands (Paul)
+12 cpus, AMD Ryzen 5 5600G	complexity.markdown.exponent	warn	1.5	800 KB vs 100 KB; linear 0.88-1.06 (laptop); warn, not budget, until the desk is sampled: the 2x ratio problem was here, the old per-node walk 2.01 (plan 281 LOADBOUNDS)
+12 cpus, AMD Ryzen 5 5600G	complexity.align.exponent	warn	1.5	800 KB vs 100 KB; linear 0.93-1.07 (laptop); warn, not budget, until the desk is sampled: the 2x ratio problem was here, the old byte-0 scan 2.16 (plan 281 LOADBOUNDS)
+12 cpus, AMD Ryzen 5 5600G	complexity.markdown.probe	record	-	100 KB vs 400 KB partial exponent; early stop over 1.8 (perf/complexity.cr), recorded to show the margin
+12 cpus, AMD Ryzen 5 5600G	complexity.align.probe	record	-	100 KB vs 400 KB partial exponent; early stop over 1.8 (perf/complexity.cr), recorded to show the margin
