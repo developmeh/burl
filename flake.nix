@@ -83,6 +83,8 @@
         ./nix/claude-skill/flake-module.nix
         # The non-nix Linux release tarball (plan 282 slice A).
         ./nix/dist/flake-module.nix
+        # The guard on Crystal binaries' symbol-version count (VERSYM).
+        ./nix/versym/flake-module.nix
         ./nix/check-components/flake-module.nix
         # The AWS tools for the remote builder, as a shell of their own
         # (plan 281, BUILDBOX).
@@ -212,8 +214,14 @@
             # compiles with 1.21, and that includes `shards` and
             # crystalline's `buildCrystalPackage`. Delete this overlay
             # and the directory once `inputs.nixpkgs` carries the PR.
+            #
+            # VERSYM: wrapped on Linux so that no executable exports every
+            # symbol; nix/crystal-versym/default.nix says why (a Crystal
+            # binary past 32767 symbol versions dies at load).
             (final: prev: {
-              crystal = (final.callPackage ./nix/crystal-pr/default.nix { }).crystal_1_21;
+              crystal = final.callPackage ./nix/crystal-versym/default.nix {
+                crystal = (final.callPackage ./nix/crystal-pr/default.nix { }).crystal_1_21;
+              };
             })
           ];
         };
