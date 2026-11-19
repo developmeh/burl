@@ -752,3 +752,34 @@ describe "a Link press when the picker's list changes under it (ID1-LINK)" do
     end
   end
 end
+
+class Burl::UI::App
+  def idlink_open_dropdowns! : Nil
+    @wrap_dropdown_open = true
+    @theme_dropdown_open = true
+    @animation_stop_dropdown_open = true
+  end
+
+  def idlink_dropdown_open? : Bool
+    settings_dropdown_open?
+  end
+end
+
+describe "opening the machines dialog from Settings (ID1-LINK, after RV2)" do
+  # "manage..." leaves Settings for the Identity dialog, so no Settings
+  # dropdown may stay open behind it: a flag left standing holds the
+  # panel's wheel and click-away. RV2 added a third dropdown (Animation
+  # stops); `close_settings_dropdowns!` is the one place that knows all
+  # of them, and this is the case a hand-closed pair would miss.
+  it "closes every Settings dropdown, Animation stops' included" do
+    with_idapp do |app, agent, store, _db|
+      store.update! { |c| c.global = idlink_key(agent, "lenovo", add: true) }
+      app.idapp_step("settings")
+      app.idlink_open_dropdowns!
+      app.idlink_dropdown_open?.should be_true
+      app.idapp_step("identity-machines")
+      app.idapp_state[0].should eq("machines")
+      app.idlink_dropdown_open?.should be_false
+    end
+  end
+end

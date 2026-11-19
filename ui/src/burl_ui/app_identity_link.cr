@@ -121,8 +121,7 @@ module Burl
       # "manage..." on the machines row. Reads the file only: no `~/.ssh`,
       # no agent, until Link is pressed.
       def open_machines_panel! : Nil
-        @wrap_dropdown_open = false
-        @theme_dropdown_open = false
+        close_settings_dropdowns!
         @settings_menu.close
         @mode = Mode::Identity
         arm_identity_press!
