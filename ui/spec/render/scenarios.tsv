@@ -8308,3 +8308,5 @@ key-bindings-default-back-large	settings,key-bindings,key-bindings-down,key-bind
 # The selected key within a row (burl-coordinator's ruling 1): Down picked in
 # Move the selection, a state the approved frames do not draw.
 key-bindings-pick-key	settings,key-bindings,key-bindings-down,key-bindings-next-key
+# Plan 285, CHIPSELECT (burl-support S3, 2026-11-16): a reading selection that runs across an attachment chip. The chip's opaque fill was painted after the selection's band and hid it there; now it takes the selection's fill inside a band. Examples holds "A [the outline](attach-me.txt) and more" (body-chip-openable's world); the drag runs from before "A" to past "and", so the chip is in the middle of the band.
+read-selection-chip	expand-all,down,down,attach:%ATTACH%,edit-body,type:A [the outline](attach-me.txt) and more,escape,read-select:418:19:560:19

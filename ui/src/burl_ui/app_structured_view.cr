@@ -537,8 +537,16 @@ module Burl
             # the chip's width exactly -- a box span followed by a
             # pinned text span would advance by both and push whatever
             # came next off by the label's width.
+            #
+            # A chip is opaque and is drawn after the selection's bands
+            # (`#draw_read_selection`), so it would hide a selection across
+            # it (CHIPSELECT). Inside a drawn band it takes the selection's
+            # fill instead of its own, and the label stays on top.
+            selected = @drawn_body_selection.any? do |band|
+              band.y == placed.y && placed.x < band.x + band.w && placed.x + box.w > band.x
+            end
             Raylib.draw_rectangle(placed.x, placed.y + box.dy, box.w, box.h,
-              chip_bg_color)
+              selected ? HIGHLIGHT : chip_bg_color)
             draw_text(span.text, placed.x + CHIP_PAD_X, placed.y, span.size,
               span.color, span.face)
           elsif box = span.box
