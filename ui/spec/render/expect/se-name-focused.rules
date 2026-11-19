@@ -1,0 +1,7 @@
+# m4: the name field has the keyboard and reads what was typed.
+mode ShaderEdit
+shader_editor ink
+shader_dirty true
+shader_compiled not-yet
+covered_by_design context.rule panel.shader_editor 1
+covered_by_design body.scrollbar panel.shader_editor 1

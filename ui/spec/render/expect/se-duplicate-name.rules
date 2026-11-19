@@ -1,0 +1,8 @@
+# m4: a new shader named grain, which the file has, is refused inside
+# the write; the editor stays open with the name.
+mode ShaderEdit
+shader_editor grain
+shader_dirty true
+shader_log_line 0 not saved: this file already has a shader named grain
+covered_by_design context.rule panel.shader_editor 1
+covered_by_design body.scrollbar panel.shader_editor 1

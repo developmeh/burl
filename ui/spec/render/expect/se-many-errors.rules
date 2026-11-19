@@ -1,0 +1,12 @@
+# Plan 186 slice 10 C5: broken fails on lines 4 and 7; every error is
+# listed and both lines are marked (Paul, REVIEW 1506).
+mode ShaderEdit
+shader_editor broken
+shader_compiled failed
+shader_marked 4,7
+shader_log_line 0 Did not compile - lines 4 and 7
+covered_by_design context.rule panel.shader_editor 1
+covered_by_design body.scrollbar panel.shader_editor 1
+shader_log_line 1 0:4(11): error: `undeclaredThing' undeclared
+shader_log_line 2 0:7(23): error: `missing' undeclared
+shader_log_line 3 0:7(15): error: cannot construct `vec4' from a non-numeric data type
