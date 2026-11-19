@@ -1177,7 +1177,7 @@ module Burl
         fields = JSON.parse(to_json).as_h
         changed = changed_keys(fields)
         self.class.locked(path) do
-          self.class.sweep_temporaries(self.class.resolve(path))
+          self.class.sweep_temporaries(AtomicReplace.resolve(path))
           stored = stored_fields(path)
           if stored
             merged = stored.dup

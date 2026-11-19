@@ -1,5 +1,5 @@
 require "./settings"
-require "./atomic_replace"
+require "burl-backend/burl/atomic_replace"
 
 # `Settings#save`'s lock, kept apart from settings.cr so that file
 # stays under the shape gate's 500 lines.

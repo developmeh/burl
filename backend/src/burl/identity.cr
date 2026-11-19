@@ -2,6 +2,7 @@ require "json"
 require "file_utils"
 require "digest/sha512"
 require "openssl_ext/pkey/ed25519"
+require "./atomic_replace"
 require "./paths"
 require "./ssh_agent"
 require "./write_transaction"
@@ -167,14 +168,20 @@ module Burl
         new(unreadable: path)
       end
 
+      # A new identity.json's mode; an existing one keeps its own.
+      NEW_FILE_MODE = File::Permissions.new(0o600)
+
       # Written whole to a temporary file and renamed over the old one, so
       # a reader sees the old choice or the new one and never half of one.
+      # Through `AtomicReplace.replace` (plan 186 backlog, from burl-support2's
+      # break pass on lane-atomic): an identity.json a dotfiles manager
+      # linked stays a link; the temporary has a random part and is fsynced
+      # before the rename, so a crash cannot leave an empty file, which
+      # would read as identity off; and an existing file keeps its mode.
       def save!(dir : String = Paths.config_dir) : Nil
         Dir.mkdir_p(dir)
-        path = File.join(dir, FILE)
-        tmp = "#{path}.#{Process.pid}.tmp"
-        File.write(tmp, to_pretty_json, perm: 0o600)
-        File.rename(tmp, path)
+        AtomicReplace.replace(File.join(dir, FILE), to_pretty_json, NEW_FILE_MODE,
+          ->(io : IO, text : String) { io << text; nil })
       end
 
       # The root a write to `file` signs with: its pin, else the global
@@ -252,8 +259,19 @@ module Burl
 
       getter sign_timeout : Time::Span
 
+      # How long `#update!` waits for another burl's update of identity.json
+      # before refusing its own with `IO::TimeoutError`. An update holds the
+      # lock for a read, a change in memory and the replace of one small
+      # file, as a settings save does, so `Settings::LOCK_WAIT`'s wait.
+      LOCK_WAIT = 500.milliseconds
+
+      # One non-blocking attempt at the lock. A spec passes one that raises
+      # EWOULDBLOCK, standing in for another burl holding it.
+      TRY_LOCK = ->(lock : File) { lock.flock_exclusive(blocking: false); nil }
+
       def initialize(@dir : String = Paths.config_dir, @agent_socket : String? = ENV[SshAgent::ENV_VAR]?,
-                     @sign_timeout : Time::Span = SshAgent::TIMEOUT)
+                     @sign_timeout : Time::Span = SshAgent::TIMEOUT, *,
+                     @lock_wait : Time::Span = LOCK_WAIT, @try_lock : Proc(File, Nil) = TRY_LOCK)
       end
 
       def config : Config
@@ -271,17 +289,35 @@ module Burl
       # not read is renamed to identity.json.unreadable-<UTC time> first,
       # never written over, and that new path is returned so the caller
       # can say where it went (F3); nil otherwise.
+      #
+      # The read, the move aside, the change and the write all happen under
+      # one `flock` (`AtomicReplace.locked`), so the Settings dialog in one
+      # burl and an update in another cannot each write back what they read
+      # and drop the other's pin or root. Another burl holding the lock past
+      # `LOCK_WAIT` refuses this update with `IO::TimeoutError`, and nothing
+      # is written. So the block must not wait on anything: every caller
+      # only sets a field of the `Config` it is handed.
       def update!(&) : String?
-        current = Config.load(@dir)
+        Dir.mkdir_p(@dir)
         moved = nil
-        if path = current.unreadable
-          if moved = Identity.keep_aside!(path)
-            STDERR.puts "burl: #{path} could not be read; kept as #{moved}"
+        AtomicReplace.locked(File.join(@dir, FILE), "identity", @lock_wait, @try_lock) do
+          current = Config.load(@dir)
+          if unreadable = current.unreadable
+            # The file a link names, not the link (burl-support2, I3): the
+            # link then dangles at the same target, so a second burl's
+            # `locked` resolves to this lock while it is held, and the save
+            # lands in the target's directory with the link still a link.
+            # A target in a read-only directory (a home-manager store path)
+            # refuses here, as `.replace` would refuse writing it.
+            path = AtomicReplace.resolve(unreadable)
+            if moved = Identity.keep_aside!(path)
+              STDERR.puts "burl: #{path} could not be read; kept as #{moved}"
+            end
+            current = Config.new
           end
-          current = Config.new
+          yield current
+          current.save!(@dir)
         end
-        yield current
-        current.save!(@dir)
         @config = nil
         moved
       end

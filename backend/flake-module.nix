@@ -90,8 +90,13 @@
         dir = "backend";
         bin = config.packages.backend-spec-binary;
         # openssh: ssh_agent_spec starts a real ssh-agent and makes its
-        # keys with ssh-keygen and ssh-add.
-        nativeBuildInputs = [ pkgs.openssh ];
+        # keys with ssh-keygen and ssh-add. strace: identity_atomic_spec's
+        # witness that AtomicReplace fsyncs a temporary before renaming it
+        # (plan 186), the one property of the replace no file state shows.
+        # Linux only: strace has no darwin build, and the example is
+        # pending off Linux.
+        nativeBuildInputs = [ pkgs.openssh ]
+          ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.strace ];
         buildInputs = [ pkgs.sqlite pkgs.cmark-gfm ];
         preBuild = vendorShards;
       };
