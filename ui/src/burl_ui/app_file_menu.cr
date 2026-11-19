@@ -867,6 +867,7 @@ module Burl
       # `#file_menu_page` is where the arithmetic lives; this method
       # keeps its one job, which is where the panel goes.
       private def open_menu_with(entries : Array(RaylibWidgets::PopupMenu::Entry)) : Nil
+        remember_note_view! # N3: the view the file menu covers
         @mode = Mode::FileMenu
         shown = file_menu_page(entries)
         height = shown.size * FILE_MENU_ROW_H
@@ -1223,6 +1224,7 @@ module Burl
       private def open_file_browser!(purpose : BrowsePurpose = BrowsePurpose::OpenDatabase,
                                      start_dir : String? = nil) : Nil
         prepare_file_browser_state!(purpose, start_dir)
+        remember_note_view! # N3: the view the file browser covers
         @mode = Mode::FileBrowser
         sync_browse_name!
       end
