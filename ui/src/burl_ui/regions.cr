@@ -357,6 +357,7 @@ module Burl
         panel.key_bindings
         panel.key_bindings.border
         panel.key_bindings.filter
+        panel.settings.machines_row
         panel.theme_editor
         panel.theme_editor.border
         panel.theme_editor.hex_field
@@ -398,6 +399,10 @@ module Burl
         panel.identity.border
         panel.identity.field
         panel.identity.caret
+        panel.identity.home_words
+        panel.identity.machine
+        panel.identity.chip
+        panel.identity.candidate
         panel.bind
         panel.bind.border
         panel.shader_editor
