@@ -106,16 +106,34 @@ end
 
 # A fake agent on `path` that fails one way (F1, F2): `:dies` reads a
 # request and hangs up, `:silent` reads and never answers, and
-# `:silent_on_sign` lists `root` and never answers a sign.
-private def identity_fake_agent(path : String, root : Burl::Identity::Root, mode : Symbol) : UNIXServer
+# `:silent_on_sign` lists `root` and never answers a sign. `:slow` is the
+# control: it answers every request, from the real agent at `upstream`,
+# after `delay`.
+private def identity_fake_agent(path : String, root : Burl::Identity::Root, mode : Symbol,
+                                upstream : String? = nil, delay : Time::Span = Time::Span.zero) : UNIXServer
   server = UNIXServer.new(path)
   spawn do
     while client = server.accept?
+      real = upstream.try { |u| UNIXSocket.new(u) }
       header = Bytes.new(4)
       while client.read_fully?(header)
         body = Bytes.new(IO::ByteFormat::BigEndian.decode(UInt32, header))
         client.read_fully(body)
         break if mode == :dies
+        if mode == :slow && real
+          sleep delay
+          real.write(header)
+          real.write(body)
+          real.flush
+          answer_header = Bytes.new(4)
+          real.read_fully(answer_header)
+          answer = Bytes.new(IO::ByteFormat::BigEndian.decode(UInt32, answer_header))
+          real.read_fully(answer)
+          client.write(answer_header)
+          client.write(answer)
+          client.flush
+          next
+        end
         if mode == :silent_on_sign && body[0] == Burl::SshAgent::REQUEST_IDS
           client.write(Burl::SshAgent::Writer.frame do |w|
             w.byte(Burl::SshAgent::IDENTITIES)
@@ -127,6 +145,7 @@ private def identity_fake_agent(path : String, root : Burl::Identity::Root, mode
         end
         sleep 5.seconds
       end
+      real.try(&.close) rescue nil
       client.close rescue nil
     end
   end
@@ -618,22 +637,53 @@ describe Burl::Identity do
       end
     end
 
+    # One deadline for the whole sign, the key listing included (F2). Not
+    # timed: a wall-clock ceiling here failed under burl-coverage at 1.09 s
+    # past the deadline, and widening it (LOADBOUNDS-2) did not cover that
+    # (plan 281 LOADBOUNDS-3). The refusal says which deadline ran out and
+    # what the request that ran out was given. When the listing goes
+    # unanswered that is the deadline itself; when the sign does, only
+    # what the listing left of it. A second full deadline would give the
+    # sign all of it again.
     it "refuses within the sign deadline when the agent never answers (F2)" do
       with_agent do |agent|
         root = agent.root(agent.keygen("ed25519", "burl_ed25519"))
-        {:silent, :silent_on_sign}.each do |mode|
+        # :silent_on_sign's deadline is generous because its listing must
+        # be answered inside it for the arm to test anything; the wait
+        # costs the deadline either way.
+        {:silent => 500.milliseconds, :silent_on_sign => 2.seconds}.each do |mode, deadline|
           path = File.join(agent.dir, "#{mode}.sock")
           server = identity_fake_agent(path, root, mode)
-          signer = Burl::Identity::Store.new(agent.config_dir, path, 1.second).signer(root)
-          started = Time.instant
-          expect_raises(Burl::Identity::AgentSilent) { signer.sign("statement".to_slice) }
-          # One deadline for the whole sign, the key listing included: a
-          # second wait would take two. The deadline is 1 s, not 0.5 s, so
-          # the margin under that second wait is 0.9 s, not 0.4 s (plan 281
-          # LOADBOUNDS-2: wall-clock bounds with thin margins, found by search).
-          (Time.instant - started).should be < 1.9.seconds
+          signer = Burl::Identity::Store.new(agent.config_dir, path, deadline).signer(root)
+          refusal = expect_raises(Burl::Identity::AgentSilent) { signer.sign("statement".to_slice) }
+          refusal.deadline.should eq(deadline)
+          refusal.message.should eq("ssh-agent did not answer within #{deadline.total_seconds} s; is it waiting for a confirmation?")
+          if mode == :silent
+            refusal.request_budget.should eq(deadline)
+          else
+            # Less than the deadline: also the witness that the listing
+            # was answered, so the sign was the request that ran out.
+            refusal.request_budget.should be < deadline
+            refusal.request_budget.should be >= Time::Span.zero
+          end
           server.close
         end
+      end
+    end
+
+    # The control: an agent that is slow but answers inside the deadline
+    # signs, and is not refused for being slow.
+    it "signs through an agent that is slow but answers within the deadline (F2)" do
+      with_agent do |agent|
+        key = agent.keygen("ed25519", "burl_ed25519")
+        agent.add(key)
+        root = agent.root(key)
+        path = File.join(agent.dir, "slow.sock")
+        server = identity_fake_agent(path, root, :slow, upstream: agent.socket, delay: 200.milliseconds)
+        signer = Burl::Identity::Store.new(agent.config_dir, path, 10.seconds).signer(root)
+        signature = signer.sign("statement".to_slice)
+        Burl::Identity.verify?(root.public_key, "statement".to_slice, signature).should be_true
+        server.close
       end
     end
 

@@ -73,6 +73,19 @@ module Burl
     # The agent did not answer within the sign's deadline: most often a
     # passphrase or confirmation prompt nobody can see (F2).
     class AgentSilent < SignRefused
+      # The sign's whole deadline, as its store was configured (burl-ui's
+      # 10 s, the CLI's 60 s), named in the message too.
+      getter deadline : Time::Span
+      # What the request that ran out was given. One deadline covers the
+      # key listing and the sign together (F2), so this is the deadline
+      # itself when the listing went unanswered, and only what was left of
+      # it when the sign did: never more. A spec asserts that instead of
+      # timing the refusal (plan 281 LOADBOUNDS-3).
+      getter request_budget : Time::Span
+
+      def initialize(message : String, @deadline : Time::Span, @request_budget : Time::Span)
+        super(message)
+      end
     end
 
     # The agent failed some other way: it hung up mid-answer, or sent
@@ -355,7 +368,7 @@ module Burl
             raise KeyNotInAgent.new(@root.key_path, "ssh-agent does not hold #{@root.key_path} (#{@root.fingerprint}). Run ssh-add #{@root.key_path}, or ssh-add -X if the agent is locked.") unless reload_from_keychain!(client)
           end
           left = deadline - Time.instant
-          raise SshAgent::Timeout.new("ssh-agent did not answer within #{@timeout.total_seconds} s") unless left.positive?
+          raise SshAgent::Timeout.new("ssh-agent did not answer within #{@timeout.total_seconds} s", Time::Span.zero) unless left.positive?
           client.timeout = left
           client.sign(identity, data)
         end
@@ -367,7 +380,7 @@ module Burl
       private def with_agent(&)
         SshAgent::Client.open(@agent_socket, @timeout) { |client| yield client }
       rescue ex : SshAgent::Timeout
-        raise AgentSilent.new(ex.message || "ssh-agent did not answer")
+        raise AgentSilent.new("ssh-agent did not answer within #{@timeout.total_seconds} s; is it waiting for a confirmation?", @timeout, ex.budget)
       rescue ex : SshAgent::Refused
         raise KeyNotInAgent.new(@root.key_path, ex.message || "ssh-agent would not sign")
       rescue ex : SshAgent::NoAgent

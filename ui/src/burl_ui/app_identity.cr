@@ -410,7 +410,7 @@ module Burl
         refused = @sign_refused
         return unless refused.is_a?(Burl::Identity::AgentSilent)
         return unless @body_autosaver.dirty? || body_differs_from_base?
-        again = Burl::Identity::AgentSilent.new(refused.message || "ssh-agent did not answer")
+        again = Burl::Identity::AgentSilent.new(refused.message || "ssh-agent did not answer", refused.deadline, refused.request_budget)
         raise again
       end
 
