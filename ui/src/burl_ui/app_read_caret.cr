@@ -210,6 +210,8 @@ module Burl
         @read_caret_note = @body_note_id
         # One caret at a time (plan 285 D1): a live caret takes the dimmed
         # one's place, and a later blur must not bring the old one back.
+        # A click is one of these (Paul, REVIEW 1539: "a live reading caret
+        # goes where you clicked, and the dimmed caret is cleared").
         read_forget_kept!
       end
 
@@ -718,8 +720,7 @@ module Burl
 
       private def read_take_from_editor! : Nil
         read_blur!
-        @read_kept = body_offset_of(@body_editor.cursor)
-        @read_kept_note = @body_note_id
+        read_keep_at!(body_offset_of(@body_editor.cursor))
       end
 
       # The kept position, or nil when it belongs to another note.
@@ -727,19 +728,16 @@ module Burl
         @read_kept_note == @body_note_id ? @read_kept : nil
       end
 
+      # Keeps `offset` in the shown note, as an Escape would have: N3's Apply
+      # putting the dimmed caret back after `#reset_to!`.
+      private def read_keep_at!(offset : Int32) : Nil
+        @read_kept = offset
+        @read_kept_note = @body_note_id
+      end
+
       private def read_forget_kept! : Nil
         @read_kept = nil
         @read_kept_note = nil
-      end
-
-      # Whether a click on the reading view at (`px`, `py`) is answered by
-      # the dimmed caret instead of placing a live one. False: this is the
-      # seam for Paul's open question on REVIEW 1539 (does a click put the
-      # live caret under the pointer, as #476 does, or open the editor at
-      # the kept position?). Under the first reading nothing more is
-      # needed here, since `#read_move_to` clears the kept position.
-      private def read_kept_takes_click?(px : Int32, py : Int32) : Bool
-        false
       end
 
       # This frame's keys, when the body has them. Says whether it did,

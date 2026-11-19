@@ -72,6 +72,21 @@ class Burl::UI::App
     apply_deferred_caret_screen_row!
   end
 
+  # A real click on laid-out row `row` of the reading view, through
+  # `#handle_click`, with the view scrolled so that row is on screen.
+  def rk_click_row!(row : Int32) : Nil
+    rk_scroll_to!(row)
+    handle_click(body_text_x + 4, body_text_top + ROW_HEIGHT // 2)
+  end
+
+  def rk_read_row : Int32?
+    read_caret.try { |offset| body_pos_of(offset).row }
+  end
+
+  def rk_lines : Int32
+    @body_editor.line_count
+  end
+
   def rk_trace : JSON::Any
     JSON.parse(caret_trace_line)
   end
@@ -168,6 +183,25 @@ describe "Plan 285 D1, Q2: Ctrl+E picks the kept caret up; Enter stays the tree'
   # "create-sibling"} and fails if it moves.
 end
 
+describe "Plan 285 D1, Q2: a click places a live caret where it lands, and clears the kept one" do
+  # Paul, REVIEW 1539 (the click question, answered 2026-11-18): "The
+  # click works as it does today: a live reading caret goes where you
+  # clicked, and the dimmed caret is cleared".
+  it "puts the caret under a click far from the kept line, and the kept one is gone for good" do
+    rk_app do |app, _notes, _note, _other|
+      rk_escape_from(app)
+      app.rk_kept_row.should eq 29 # the fixture fired
+      app.rk_click_row!(5)
+      app.rk_mode.should eq Burl::UI::App::Mode::Tree
+      app.rk_read_row.should eq 5
+      app.rk_kept_row.should be_nil
+      app.rk_action!("read-blur")
+      app.rk_kept_row.should be_nil
+      app.rk_kept_stop.should be_nil
+    end
+  end
+end
+
 describe "Plan 285 D1, Q3: selecting another note clears it" do
   it "is gone on the other note, and coming back shows none" do
     rk_app do |app, _notes, note, other|
@@ -212,6 +246,56 @@ describe "Plan 285 D1, Q4: an outside write leaves it on its line, at its height
       notes.find(note.id).not_nil!.body.lines.size.should eq RK_LINES - 1 # the fixture fired
       app.rk_kept_row.should be_nil
       app.rk_kept_stop.should be_nil
+    end
+  end
+end
+
+# N3 (c5241c2e) makes the merge preview's Apply keep the note and the live
+# caret across `#reset_to!`. The kept position is the same caret asleep,
+# so Apply keeps it too, by its line (Q4: a write leaves it on its line).
+# The route is N3's: Import a copy, preview it, Apply.
+private def rk_fork(&)
+  previous = ENV["BURL_UI_SETTINGS"]?
+  with_test_dir do |dir|
+    ENV["BURL_UI_SETTINGS"] = File.join(dir, "settings.json")
+    with_test_db do |home|
+      notes = Burl::Notes.new(home.db)
+      long = notes.create(nil, "Long", body: (1..RK_LINES).map { |i| "- Line #{i}." }.join('\n'))
+      home.save
+      copy_path = File.join(dir, "copy.burl")
+      home.publish_copy_to(copy_path)
+      copy = Burl::Database.open(copy_path)
+      begin
+        copy_notes = Burl::Notes.new(copy.db)
+        note = copy_notes.all.find! { |n| n.title == "Long" }
+        lines = copy_notes.blocks.of(note.id).map { |b| {b.stable_id.as(String?), b.text} }
+        10.times { |k| lines.insert(2, {nil.as(String?), "- From the copy #{k + 1}."}) }
+        copy_notes.set_body_lines(note.id, lines)
+        copy.save
+      ensure
+        copy.close
+      end
+      app = Burl::UI::App.new(Burl::Notes.new(home.db), home)
+      app.rk_open!("burl://note/#{long.stable_id}")
+      yield app, copy_path
+    end
+  ensure
+    previous ? (ENV["BURL_UI_SETTINGS"] = previous) : ENV.delete("BURL_UI_SETTINGS")
+  end
+end
+
+describe "Plan 285 D1 with N3: Apply keeps the kept caret on its line" do
+  it "is still on its line after a merge wrote lines above it" do
+    rk_fork do |app, copy_path|
+      line = rk_escape_from(app)
+      app.rk_action!("import-copy")
+      app.preview_copy!(copy_path)
+      app.apply_merge_preview!
+      app.rk_lines.should eq RK_LINES + 10 # the fixture fired: ten lines arrived above
+      app.rk_kept_row.should eq 39
+      app.rk_kept_line_id.should eq line
+      app.rk_read_caret.should be_nil
+      app.rk_mode.should eq Burl::UI::App::Mode::Tree
     end
   end
 end

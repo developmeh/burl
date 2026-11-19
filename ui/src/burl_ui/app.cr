@@ -4919,8 +4919,6 @@ module Burl
             word = select_word_on_double_click!
             @body_word_selected = true
             hold_calendar_press(word ? nil : {px, py})
-          elsif @mode == Mode::Tree && read_kept_takes_click?(px, py)
-            # Plan 285 D1's click, open on REVIEW 1539 (`app_read_caret.cr`).
           elsif @mode == Mode::Tree && read_press!(px, py)
             # #476, Paul's gesture set for a markdown note's reading view:
             # a click puts the caret under it and stays reading (the arm
