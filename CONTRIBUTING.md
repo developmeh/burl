@@ -217,7 +217,10 @@ them with no regression; the log counts what load skipped. Two parsers
 are judged by their growth exponent from 100 KB to 800 KB (about 1 when
 linear, 2 when quadratic), rather than a ceiling (`perf/complexity.cr`):
 across 8x a cache step shrinks, where a 2x ratio read it whole. It is a
-quadratic tripwire: an n log n regression reads like linear. A run stops
+quadratic tripwire: an n log n regression reads like linear. The markdown
+parser is timed on three bodies (many short paragraphs, one long
+paragraph, one long fenced block), so a cost quadratic in a single
+paragraph's or line's length is caught too. A run stops
 before its 800 KB calls when the 100-400 KB exponent, or one call's time,
 already says regression.
 `just box-mutant` never touches your worktree: it applies the mutant to a

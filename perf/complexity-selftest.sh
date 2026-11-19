@@ -75,6 +75,8 @@ arm linear-runs-to-800k 0 BURL_PERF_COMPLEXITY_UNUSED=1 -- \
   '^complexity\.markdown\.probe	1	[0-9.]+$' \
   '^complexity\.markdown\.exponent	1	[0-9.]+$' \
   '^complexity\.align\.exponent	1	[0-9.]+$' \
+  '^complexity\.paragraph\.exponent	1	[0-9.]+$' \
+  '^complexity\.fence\.exponent	1	[0-9.]+$' \
   '!regression' \
   '!probing again'
 
