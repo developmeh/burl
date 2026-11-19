@@ -1,5 +1,6 @@
 require "./platform"
 require "./settings"
+require "./atomic_replace"
 require "json"
 require "digest/sha256"
 
@@ -349,38 +350,11 @@ module Burl
         # and says so on stderr, as `Settings.locked` does: the merge then
         # narrows the window to one read and one rename but no longer
         # closes it. A lock held past `.lock_wait` raises, and the caller
-        # reports it.
+        # reports it. The mechanics are `AtomicReplace.locked`, shared with
+        # `Settings`.
         protected def self.locked(path : String, &) : Nil
-          target = Settings.resolve(path)
-          lock_path = File.join(File.dirname(target), ".#{File.basename(target)}.lock")
-          lock = begin
-            File.open(lock_path, "a")
-          rescue error : File::Error
-            if File::Info.writable?(File.dirname(lock_path))
-              STDERR.puts "burl: could not open #{lock_path} (#{error.os_error || error.message}), saving shader trust without it"
-            end
-            return yield
-          end
-          begin
-            deadline = Time.instant + lock_wait
-            loop do
-              lock.flock_exclusive(blocking: false)
-              break
-            rescue error : IO::Error
-              errno = error.os_error
-              unless errno.in?(Errno::EAGAIN, Errno::EWOULDBLOCK)
-                STDERR.puts "burl: flock refused on #{lock_path} (#{errno || error.message}), saving shader trust without it"
-                break
-              end
-              if Time.instant > deadline
-                raise IO::TimeoutError.new("another burl held #{lock_path} for #{lock_wait.total_milliseconds.to_i} ms")
-              end
-              sleep 2.milliseconds
-            end
-            yield
-          ensure
-            lock.close
-          end
+          AtomicReplace.locked(path, "shader trust", lock_wait,
+            ->(lock : File) { lock.flock_exclusive(blocking: false); nil }) { yield }
         end
 
         protected def self.lock_wait : Time::Span
@@ -388,9 +362,9 @@ module Burl
         end
 
         # Writes `text` to a temporary file beside the store's real file,
-        # fsyncs it, and renames it over that file. It mirrors
-        # `Settings.replace` (burl-support's break pass found three things
-        # a first copy lost):
+        # fsyncs it, and renames it over that file, through
+        # `AtomicReplace.replace`, the one `Settings` uses too (a first copy
+        # here lost three things, which burl-support's break pass found):
         #
         # - **Through symlinks.** The target is `Settings.resolve(path)`,
         #   so a trust file a dotfiles manager linked stays a link, and
@@ -404,28 +378,9 @@ module Burl
         # a kill between the write and the rename stays, and the store
         # itself is untouched either way.
         protected def self.replace(path : String, text : String) : Nil
-          target = Settings.resolve(path)
-          mode = nil
-          if existing = File.info?(target).try(&.permissions)
-            raise File::AccessDeniedError.new("#{target} is not writable", file: target) unless File::Info.writable?(target)
-            mode = existing
-          end
-          temp = File.join(File.dirname(target),
-            ".#{File.basename(target)}.#{Process.pid}.#{Random::Secure.hex(4)}.tmp")
-          begin
-            File.open(temp, "w") do |file|
-              File.chmod(temp, mode) if mode
-              file.print(text)
-              file.fsync
-            end
-            before_rename(temp)
-            File.rename(temp, target)
-          rescue ex : File::AccessDeniedError
-            raise ex if existing.nil? || File.exists?(temp)
-            File.open(target, "w", &.print(text))
-          ensure
-            File.delete?(temp)
-          end
+          AtomicReplace.replace(path, text, nil,
+            ->(io : IO, written : String) { io.print(written); nil },
+            ->(temp : String) { before_rename(temp) })
         end
 
         # Does nothing. A spec reopens it to stop a save between the

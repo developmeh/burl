@@ -1,4 +1,5 @@
 require "./settings"
+require "./atomic_replace"
 
 # `Settings#save`'s lock, kept apart from settings.cr so that file
 # stays under the shape gate's 500 lines.
@@ -42,37 +43,11 @@ module Burl
       # stderr: a lock file this user cannot open, such as one left by a
       # run as another user, would otherwise leave every save unlocked
       # and nobody told (burl-support's break pass, L2).
+      #
+      # The mechanics are `AtomicReplace.locked`, shared with the shader-trust
+      # store; `.try_lock` and `.lock_wait` stay here as this store's seams.
       protected def self.locked(path : String, &) : Nil
-        target = resolve(path)
-        lock_path = File.join(File.dirname(target), ".#{File.basename(target)}.lock")
-        lock = begin
-          File.open(lock_path, "a")
-        rescue error : File::Error
-          if File::Info.writable?(File.dirname(lock_path))
-            STDERR.puts "burl: could not open #{lock_path} (#{error.os_error || error.message}), saving settings without it"
-          end
-          return yield
-        end
-        begin
-          deadline = Time.instant + lock_wait
-          loop do
-            try_lock(lock)
-            break
-          rescue error : IO::Error
-            errno = error.os_error
-            unless errno.in?(Errno::EAGAIN, Errno::EWOULDBLOCK)
-              STDERR.puts "burl: flock refused on #{lock_path} (#{errno || error.message}), saving settings without it"
-              break
-            end
-            if Time.instant > deadline
-              raise IO::TimeoutError.new("another burl held #{lock_path} for #{lock_wait.total_milliseconds.to_i} ms")
-            end
-            sleep 2.milliseconds
-          end
-          yield
-        ensure
-          lock.close
-        end
+        AtomicReplace.locked(path, "settings", lock_wait, ->(lock : File) { try_lock(lock) }) { yield }
       end
 
       # One method each, so `settings_lock_spec.cr` can shorten the wait

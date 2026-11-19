@@ -1240,31 +1240,11 @@ module Burl
       #
       # `mode` is for a target `.move_aside` has just moved away, so the
       # fresh file keeps the mode the old one had.
+      #
+      # The mechanics are `AtomicReplace.replace`, shared with the
+      # shader-trust store; `.write_text` stays here as this store's seam.
       protected def self.replace(path : String, text : String, mode : File::Permissions? = nil) : Nil
-        target = resolve(path)
-        if existing = File.info?(target).try(&.permissions)
-          raise File::AccessDeniedError.new("#{target} is not writable", file: target) unless File::Info.writable?(target)
-          mode = existing
-        end
-        temp = File.join(File.dirname(target),
-          ".#{File.basename(target)}.#{Process.pid}.#{Random::Secure.hex(4)}.tmp")
-        begin
-          File.open(temp, "w") do |file|
-            File.chmod(temp, mode) if mode
-            write_text(file, text)
-            # Without it, a power cut after the rename can leave the new
-            # name pointing at a file whose data was never written.
-            file.fsync
-          end
-          File.rename(temp, target)
-        rescue ex : File::AccessDeniedError
-          # Only a temporary that could not be created falls back; a
-          # refused rename, or a target that does not exist yet, raises.
-          raise ex if existing.nil? || File.exists?(temp)
-          File.open(target, "w") { |file| write_text(file, text) }
-        ensure
-          File.delete?(temp)
-        end
+        AtomicReplace.replace(path, text, mode, ->(io : IO, written : String) { write_text(io, written) })
       end
 
       # Moves the file `path` resolves to, which is not a JSON object, to
