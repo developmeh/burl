@@ -1,0 +1,8 @@
+# SE5: Save compiles, then writes through the authored path.
+mode ShaderEdit
+shader_editor grain
+shader_compiled ok
+shader_dirty false
+shader_log_line 0 Saved. Compiled and linked.
+covered_by_design context.rule panel.shader_editor 1
+covered_by_design body.scrollbar panel.shader_editor 1

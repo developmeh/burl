@@ -1,0 +1,9 @@
+# SE4: grain as saved compiles and links; nothing previews pre-flip.
+mode ShaderEdit
+shader_editor grain
+shader_compiled ok
+shader_dirty false
+shader_marked none
+shader_log_line 0 Compiled and linked. Not saved yet.
+covered_by_design context.rule panel.shader_editor 1
+covered_by_design body.scrollbar panel.shader_editor 1

@@ -1,0 +1,1 @@
+se-editor-open.sql

@@ -306,6 +306,8 @@ KD_INVENTORY = [
 
   {KdMode::DecorateBind, "Escape", "escape", nil}, {KdMode::DecorateBind, "Down", "bind-down", nil},
   {KdMode::DecorateBind, "Up", "bind-up", nil}, {KdMode::DecorateBind, "Enter", "bind-commit", nil},
+  # Plan 186 slice 10, SE1: E opens the selected shader in the editor.
+  {KdMode::DecorateBind, "E", "shader-edit", nil},
 
   {KdMode::Serve, "Escape", "escape", nil}, {KdMode::Serve, "Tab", "pull-focus-next", nil},
   {KdMode::Tracing, "Escape", "escape", nil}, {KdMode::Tracing, "Tab", "tracing-focus-next", nil},

@@ -59,7 +59,7 @@ describe "the kit's panel declarations (#571)" do
     panels.keys.map(&.to_s).sort.should eq %w[
       Bell Composition Conflicts ContextMenu DecorateBind FileBrowser FileMenu Help IconPicker Identity ImportPick
       LineConflict MergeEditor MergePreview SectionMenu Serve Settings
-      SpellMenu SvgOffer ThemeEditor Tracing ViewMenu
+      ShaderEdit SpellMenu SvgOffer ThemeEditor Tracing ViewMenu
     ]
   end
 
@@ -68,7 +68,7 @@ describe "the kit's panel declarations (#571)" do
     declaring.map(&.name).sort.should eq %w[
       panel.bell panel.bind panel.composition panel.conflicts panel.file_browser panel.help panel.identity panel.import_pick
       panel.line_conflict panel.merge_editor panel.merge_preview panel.serve
-      panel.settings panel.svg_offer panel.theme_editor panel.tracing
+      panel.settings panel.shader_editor panel.svg_offer panel.theme_editor panel.tracing
     ]
     declaring.each do |panel|
       panel.name.should start_with "panel."

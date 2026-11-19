@@ -109,6 +109,11 @@ module Burl
         # frame. Its own mode on `SpellMenu`'s reasoning: a different
         # surface owns the input, and Esc leads back to `Decorate`.
         DecorateBind
+        # The shader editor (`panel.shader_editor`, plan 186 slice 10),
+        # opened from the bind panel and floating over the frame in its
+        # place. Its own mode on `DecorateBind`'s reasoning; Esc leads back
+        # to `DecorateBind`. See `app_shader_editor.cr`.
+        ShaderEdit
         Settings
         ContextMenu
         # The CONTEXT column's view-menu button (#403, #441): a small
@@ -6495,6 +6500,14 @@ module Burl
         when Mode::EditRemark
           @remark_editor.paste
           follow_remark_caret!
+        when Mode::ShaderEdit
+          if @shader_name_focused
+            text = clipboard_single_line
+            @shader_name_field.insert(text) unless text.empty?
+          else
+            @shader_editor.paste
+            follow_shader_caret!
+          end
         when Mode::Find   then find_paste!
         when Mode::Search then search_paste!
         when Mode::Rename then rename_paste!

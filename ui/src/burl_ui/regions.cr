@@ -394,6 +394,10 @@ module Burl
         panel.identity.caret
         panel.bind
         panel.bind.border
+        panel.shader_editor
+        panel.shader_editor.border
+        panel.shader_editor.source
+        panel.shader_editor.log
         panel.bell
         panel.bell.border
         panel.bell.row

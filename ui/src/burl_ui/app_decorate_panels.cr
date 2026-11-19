@@ -34,10 +34,12 @@ module Burl
     class App
       # What the list offers, in the region registry's order (DM10's):
       # `panel`, then every `panel.<name>` with no sub-part. `panel.bind` is
-      # left out: it would decorate itself (slice 9 mechanics, ruling (a)).
-      # So is `panel.composition` (plan 186, RV4): it is decoration's own
+      # left out: it would decorate itself (slice 9 mechanics, ruling (a)),
+      # and so is `panel.shader_editor` (plan 186 slice 10), which is opened
+      # from the bind panel and never frozen as a shell. So is
+      # `panel.composition` (plan 186, RV4): it is decoration's own
       # instrument, and it has no real panel or shell to freeze here.
-      DECORATE_PANELS = Regions::PROMISED.select { |n| n.matches?(/\Apanel(\.[a-z_]+)?\z/) } - ["panel.bind", "panel.composition"]
+      DECORATE_PANELS = Regions::PROMISED.select { |n| n.matches?(/\Apanel(\.[a-z_]+)?\z/) } - ["panel.bind", "panel.shader_editor", "panel.composition"]
 
       # DM10: the list is 200 wide, its right edge 150 left of the window's,
       # its bottom on the footer; one 22 px row per name.
