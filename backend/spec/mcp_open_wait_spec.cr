@@ -45,13 +45,21 @@ describe "Burl::MCP.open_waiting" do
       DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |holder|
         holder.using_connection do |conn|
           conn.exec "BEGIN IMMEDIATE"
-          started = Time.instant
+          # The real open, counted. One attempt waits out the 5 s busy
+          # timeout, past the 1 s budget, so there is no second: a count,
+          # not a wall-clock ceiling (`< 9 s` before plan 281 LOADBOUNDS-3).
+          attempts = 0
+          opener = ->(p : String) {
+            attempts += 1
+            Burl::Database.open(p)
+          }
+          log = IO::Memory.new
           refusal = expect_raises(Burl::Database::OpenBusy) do
-            Burl::MCP.open_waiting(path, 1.second, IO::Memory.new)
+            Burl::MCP.open_waiting(path, 1.second, log, opener)
           end
           refusal.path.should eq(path)
-          # One 5-s attempt, and no second: the budget was spent by then.
-          (Time.instant - started).should be < 9.seconds
+          attempts.should eq(1)
+          log.to_s.should_not contain("trying again")
           conn.exec "ROLLBACK"
         end
       end
