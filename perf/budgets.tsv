@@ -1,0 +1,72 @@
+# perf/budgets.tsv -- plan 1509 slice 2: what perf/gate.sh judges, per
+# machine. gate.sh says what each kind does.
+#
+#   <cpu>  <measure>  <kind>  <limit>  <note>
+#
+# The numbers are Paul's slice 1 budgets (plan 1509, ruled 2026-11-18:
+# "budgets gate, targets wait for their fixes"), which were set on the
+# real notebook. The gate runs on the synthetic one, which a nix store
+# can hold. Where the synthetic notebook meets his number, his number is
+# the budget. Where it does not, today's synthetic median x1.5 (his rule,
+# "today plus headroom") is a `pending` budget: it warns and cannot fail
+# until he rules on it, because it is looser than he asked for.
+#
+# Each machine is measured at n=5 after a warm-up run; each row's note
+# gives that machine's median today (synthetic notebook, nix sandbox).
+#
+# The build box, m7a.8xlarge after its resize on 2026-11-18: n=5 at load
+# 17, beside a warm-up at load 11 that agreed within ~10%.
+#
+# The writes carry a load line (the sixth column): above it they are NOT
+# JUDGED. Their p10 held at <= 114 ms in 8 runs at load 5-17 on this box
+# and reached 110-163 ms at load 39.5 (plan 1509, 2026-11-19), so the line
+# is bracketed in (17, 39.5], not measured. 24 is the cautious end, about
+# 0.75 x the cpu count; the desk carries the same ratio (9 of 12 cpus).
+# Every summary prints its load beside the write p10s, so the line can
+# move as real checks add points.
+32 cpus, AMD EPYC 9R14	start.warm	pending	966	644 ms today; Paul's 500 was set on the real notebook (324 ms there)
+32 cpus, AMD EPYC 9R14	start.cold	record	-	recorded, not gated (Paul)
+32 cpus, AMD EPYC 9R14	tools_list	budget	100	56 ms today
+32 cpus, AMD EPYC 9R14	read.small	budget	10	3.5 ms today
+32 cpus, AMD EPYC 9R14	read.large	pending	84	56 ms today; Paul's 60 was 2x the real long note (29 ms) and is 1.07x here
+32 cpus, AMD EPYC 9R14	grep.large	budget	50	24 ms today; Paul's synth budget
+32 cpus, AMD EPYC 9R14	search	budget	50	26 ms today; Paul's synth budget
+32 cpus, AMD EPYC 9R14	tree	budget	900	660 ms today; Paul's synth budget
+32 cpus, AMD EPYC 9R14	write.set_line	budget	150	109 ms today; Paul's budget once fix 1 landed (b85ea72b)	24
+32 cpus, AMD EPYC 9R14	write.insert	budget	150	106 ms today; as write.set_line	24
+32 cpus, AMD EPYC 9R14	write.append	budget	150	114 ms today; as write.set_line	24
+32 cpus, AMD EPYC 9R14	question.ask	budget	150	116 ms today; a write, as write.set_line	24
+32 cpus, AMD EPYC 9R14	pickup.frame	budget	100	67 ms today
+32 cpus, AMD EPYC 9R14	startup.warm	budget	1200	825 ms today; Paul's synth budget
+32 cpus, AMD EPYC 9R14	startup.cold	record	-	recorded, not gated (Paul)
+32 cpus, AMD EPYC 9R14	frames.idle.stalls	budget	0	0 today; Paul: no frame over 33.4 ms
+32 cpus, AMD EPYC 9R14	frames.scroll.stalls	budget	0	0 today; Paul: no frame over 33.4 ms
+32 cpus, AMD EPYC 9R14	frames.tree.max	budget	300	17 ms today; Paul's max frame after an unfold
+32 cpus, AMD EPYC 9R14	open.frame.table	budget	500	345 ms today; Paul's synth budget for the 1,500-row table
+32 cpus, AMD EPYC 9R14	frames.type	warn	16.7	18.3 ms today; typing, warn until its fix lands (Paul)
+32 cpus, AMD EPYC 9R14	frames.type.slow_share	warn	5	0% today; typing, warn until its fix lands (Paul)
+
+# The desktop, a dedicated headless build box since 2026-11-18: measured
+# run 2 at load 3.3, beside run 1 (its first, cold) within ~6%. Both
+# rebuilt on the desk itself, checked from their own logs.
+12 cpus, AMD Ryzen 5 5600G	start.warm	pending	820	547 ms today; Paul's 500 was set on the real notebook (324 ms there)
+12 cpus, AMD Ryzen 5 5600G	start.cold	record	-	recorded, not gated (Paul)
+12 cpus, AMD Ryzen 5 5600G	tools_list	budget	100	51 ms today
+12 cpus, AMD Ryzen 5 5600G	read.small	budget	10	3.2 ms today
+12 cpus, AMD Ryzen 5 5600G	read.large	budget	60	46 ms today; Paul's 60 holds here
+12 cpus, AMD Ryzen 5 5600G	grep.large	budget	50	22 ms today; Paul's synth budget
+12 cpus, AMD Ryzen 5 5600G	search	budget	50	19 ms today; Paul's synth budget
+12 cpus, AMD Ryzen 5 5600G	tree	budget	900	628 ms today; Paul's synth budget
+12 cpus, AMD Ryzen 5 5600G	write.set_line	budget	150	69 ms today; Paul's budget once fix 1 landed (b85ea72b)	9
+12 cpus, AMD Ryzen 5 5600G	write.insert	budget	150	69 ms today; as write.set_line	9
+12 cpus, AMD Ryzen 5 5600G	write.append	budget	150	77 ms today; as write.set_line	9
+12 cpus, AMD Ryzen 5 5600G	question.ask	budget	150	71 ms today; a write, as write.set_line	9
+12 cpus, AMD Ryzen 5 5600G	pickup.frame	budget	100	53 ms today
+12 cpus, AMD Ryzen 5 5600G	startup.warm	budget	1200	721 ms today; Paul's synth budget
+12 cpus, AMD Ryzen 5 5600G	startup.cold	record	-	recorded, not gated (Paul)
+12 cpus, AMD Ryzen 5 5600G	frames.idle.stalls	budget	0	0 today; Paul: no frame over 33.4 ms
+12 cpus, AMD Ryzen 5 5600G	frames.scroll.stalls	budget	0	0 today; Paul: no frame over 33.4 ms
+12 cpus, AMD Ryzen 5 5600G	frames.tree.max	budget	300	18 ms today; Paul's max frame after an unfold
+12 cpus, AMD Ryzen 5 5600G	open.frame.table	budget	500	291 ms today; Paul's synth budget for the 1,500-row table
+12 cpus, AMD Ryzen 5 5600G	frames.type	warn	16.7	17 ms today; typing, warn until its fix lands (Paul)
+12 cpus, AMD Ryzen 5 5600G	frames.type.slow_share	warn	5	0% today; typing, warn until its fix lands (Paul)
