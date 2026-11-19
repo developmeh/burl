@@ -1,6 +1,7 @@
 require "raylib-cr"
 require "raylib-cr/raygui"
 require "./canvas"
+require "./generational_cache"
 require "./face"
 require "./input"
 require "./thin_lines"
@@ -153,18 +154,27 @@ module RaylibCompose
     # that change what a measurement means.
     record FontToken, texture_id : UInt32, base_size : Int32, glyph_count : Int32
 
-    # Above any plausible steady-state working set (a frame measures
-    # the visible tree rows, the visible body lines, and one entry per
-    # *distinct word* in the wrapped document — vocabulary, not
-    # length), and small enough that the worst case is a few hundred
-    # KB of retained keys.
+    # One generation's size (`GenerationalCache`): up to twice this is
+    # kept. The old comment here held that a frame's working set was
+    # "vocabulary, not length" and so far below 16,384. It was not, on
+    # Paul's notebook of 2026-11-18: the tree, the context and the wrap's
+    # probes went past it, and a wholesale clear at 16,384 made typing
+    # 144-216 ms a frame (plan 1509). With generations, a string drawn
+    # every frame is not dropped by growth, whatever the total, so long
+    # as one frame alone measures fewer distinct strings than a
+    # generation holds.
     MAX_ENTRIES = 16_384
 
-    getter hits : Int64 = 0_i64
-    getter misses : Int64 = 0_i64
+    def hits : Int64
+      @widths.hits
+    end
+
+    def misses : Int64
+      @widths.misses
+    end
 
     def initialize(@spacing : Float32)
-      @widths = Hash({String, Int32}, Int32).new
+      @widths = GenerationalCache({String, Int32}, Int32).new(MAX_ENTRIES)
       @token = nil.as(FontToken?)
     end
 
@@ -175,22 +185,9 @@ module RaylibCompose
         @widths.clear
       end
 
-      key = {text, size}
-      if cached = @widths[key]?
-        @hits += 1
-        return cached
+      @widths.fetch({text, size}) do
+        Raylib.measure_text_ex(font, text, size.to_f32, @spacing).x.round.to_i
       end
-      @misses += 1
-
-      width = Raylib.measure_text_ex(font, text, size.to_f32, @spacing).x.round.to_i
-      # Dropped wholesale rather than evicted one at a time: there is
-      # no recency information here worth the bookkeeping, the bound
-      # is only there to stop unbounded growth across a long editing
-      # session, and the frame that pays for a refill pays exactly
-      # what *every* frame cost before this cache existed.
-      @widths.clear if @widths.size >= MAX_ENTRIES
-      @widths[key] = width
-      width
     end
   end
 
