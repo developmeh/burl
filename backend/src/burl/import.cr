@@ -3992,6 +3992,13 @@ module Burl
 
       private def update(sid : String, fields : Hash(String, String?)) : Nil
         id = @ids[sid]? || return
+        # Mine as it was before this note's fields are written (#402): read
+        # once, here, so a cycle row names the pre-drain note whatever
+        # order `fields` holds -- a theirs-only field written before
+        # `parent` must not be in "mine". It read `@store.hash_of(id)` at
+        # the cycle, mid-loop, and was right only because `note_hashes`
+        # is not rehashed until `Merkle#rebuild!` after the pass.
+        mine_hash = @store.hash_of(id)
         fields.each do |field, value|
           if field == "parent"
             parent_id = resolve_parent(value)
@@ -4022,7 +4029,7 @@ module Burl
               # under the `history:` root the apply retains.
               base_hash, theirs_hash = @scalar_sides[sid]? ||
                                        raise Error.new("no planned note objects for #{sid}")
-              queue(sid, sid, base_hash, @store.hash_of(id), theirs_hash, "parent")
+              queue(sid, sid, base_hash, mine_hash, theirs_hash, "parent")
             else
               @conn.exec "UPDATE notes SET parent_id = :parent_id WHERE id = :id", parent_id, id
             end
