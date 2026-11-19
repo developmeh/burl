@@ -1,0 +1,290 @@
+require "raylib-cr/raygui"
+require "burl-backend/burl/identity_link"
+require "burl-backend/burl/identity_words"
+require "./app"
+require "./footer"
+
+module Burl
+  module UI
+    # Linking your own machines (plan 411, SLICE ID1-LINK, note 1107): the
+    # Settings row "Machines: N linked", the Identity dialog it opens and
+    # the Link a machine picker, drawn to REVIEW 1555's frames
+    # (link-settings-row, link-dialog, link-picker, link-picker-empty) as
+    # Paul approved them.
+    #
+    # The dialog and the picker are two more steps of the identity panel,
+    # "machines" and "link", so they sit in its place and share its keys,
+    # its Escape and its click-away; the walkthrough's own steps are
+    # untouched by them.
+    #
+    # **Everything here is read from the file, never stored.** Which
+    # machines are linked is `Burl::Identity::Link.state`, computed from the
+    # halves each time the file's halves or keys change. The one write is
+    # pressing Link, which signs this machine's half through ssh-agent
+    # (`Link.sign_half!`); the other machine's half arrives with its copy.
+    class App
+      LINK_ROW_H       = 48
+      LINK_PICK_ROW_H  = 68
+      LINK_CHIP_H      = 18
+      LINK_BUTTON_H    = 24
+      LINK_OPEN_W      = 150
+      LINK_PICK_W      = 70
+      LINK_FP_X        = 120
+      LINK_FONT_SIZE   = 14
+      LINK_SMALL_SIZE  = 12
+      LINK_WORDS_SIZE  = 15
+      LINK_NAME_W      = 110
+      LINK_PENDING     = Raylib::Color.new(r: 0x9a, g: 0x5b, b: 0x00, a: 0xff)
+      LINK_PENDING_BG  = Raylib::Color.new(r: 0xff, g: 0xf4, b: 0xdc, a: 0xff)
+      LINK_ASKS        = Raylib::Color.new(r: 0x2c, g: 0x53, b: 0x6f, a: 0xff)
+      LINK_ASKS_BG     = Raylib::Color.new(r: 0xea, g: 0xf5, b: 0xff, a: 0xff)
+      LINK_LIST_RULE   = Raylib::Color.new(r: 0xcc, g: 0xcc, b: 0xcc, a: 0xff)
+      LINK_ROW_RULE    = Raylib::Color.new(r: 0xe2, g: 0xe2, b: 0xe2, a: 0xff)
+
+      # The machines read last, and what they were read from: this file's
+      # root, its halves and its keys. Any of the three changing (a link
+      # made here, a copy drained in, identity changed) reads them again.
+      @link_machines_cache : Tuple(Tuple(String, Int64, Int64), Array(Burl::Identity::Link::Machine))? = nil
+
+      # The root this file signs as: its pin, else the global choice, else
+      # nil, which is identity off for this file and no machines row.
+      def link_home : Burl::Identity::Root?
+        identity_store.for_file(@db.path)
+      end
+
+      # link-settings-row: "shown only while identity is on".
+      def machines_row_shown? : Bool
+        !link_home.nil?
+      end
+
+      # Every other machine root in this file, with where this machine
+      # stands with each (`Link.machines`); empty with identity off.
+      def link_machines : Array(Burl::Identity::Link::Machine)
+        home = link_home || return [] of Burl::Identity::Link::Machine
+        halves = @db.db.scalar("SELECT count(*) FROM cross_signatures").as(Int64)
+        keys = @db.db.scalar("SELECT count(*) FROM identity_keys").as(Int64)
+        key = {home.fingerprint, halves, keys}
+        if (cached = @link_machines_cache) && cached[0] == key
+          return cached[1]
+        end
+        machines = Burl::Identity::Link.machines(@db.db, home.fingerprint)
+        @link_machines_cache = {key, machines}
+        machines
+      rescue SQLite3::Exception
+        [] of Burl::Identity::Link::Machine
+      end
+
+      # link-dialog marks 2 and 3: complete links, then pending ones, each
+      # in `Link.machines`' order (by name).
+      def link_listed : Array(Burl::Identity::Link::Machine)
+        machines = link_machines
+        machines.select(&.state.linked?) + machines.select(&.state.pending?)
+      end
+
+      # link-picker: every machine this one has not signed for yet, which
+      # is the ones with no half and the ones whose half alone is here.
+      def link_candidates : Array(Burl::Identity::Link::Machine)
+        link_machines.select { |m| m.state.none? || m.state.theirs? }
+      end
+
+      # The count the Settings row shows: complete links only, as the
+      # frame's legend says ("a pending link is not counted").
+      def linked_count : Int32
+        link_machines.count(&.state.linked?)
+      end
+
+      def machines_row_label : String
+        n = linked_count
+        n.zero? ? "Machines: none linked" : "Machines: #{n} linked"
+      end
+
+      # A key's words, or its short fingerprint if it has none (a
+      # fingerprint `Words` cannot read, which `Link.machines` never
+      # lists, but this machine's own root could be).
+      def link_words(fingerprint : String) : String
+        Burl::Identity::Words.for(fingerprint) || short_fingerprint(fingerprint)
+      end
+
+      # ------------------------------------------------ the doors
+
+      # "manage..." on the machines row. Reads the file only: no `~/.ssh`,
+      # no agent, until Link is pressed.
+      def open_machines_panel! : Nil
+        @wrap_dropdown_open = false
+        @theme_dropdown_open = false
+        @settings_menu.close
+        @mode = Mode::Identity
+        arm_identity_press!
+        @identity_step = "machines"
+        @identity_error = nil
+      end
+
+      # link-dialog mark 4.
+      def open_link_picker! : Nil
+        @identity_step = "link"
+        @identity_error = nil
+      end
+
+      # Link, on the picker's row `index`: signs this machine's half and
+      # goes back to the dialog, where the machine now shows as linked or
+      # pending. A refusal (no agent, the key not in it) stays on the
+      # picker with the line saying why, as ID1-ROOT's refusals read.
+      def link_machine!(index : Int32) : Nil
+        @identity_error = nil
+        machine = link_candidates[index]? || return
+        home = link_home || return
+        Burl::Identity::Link.sign_half!(@db.db, identity_store.signer(home), machine.fingerprint)
+        @link_machines_cache = nil
+        @identity_step = "machines"
+      rescue ex : Burl::Identity::SignRefused
+        @identity_error = sign_refusal_line(ex) || ex.message
+      rescue ex : ArgumentError | SQLite3::Exception
+        @identity_error = ex.message
+      end
+
+      # ------------------------------------------------ the Settings row
+
+      # link-settings-row mark 1.
+      private def draw_settings_machines_row(row : Int32) : Nil
+        control = settings_control_bounds(row)
+        record_region("panel.settings.machines_row", SETTINGS_PANEL_X, control.y.to_i,
+          SETTINGS_LABEL_W + SETTINGS_CONTROL_W, SETTINGS_CONTROL_H)
+        draw_settings_label(machines_row_label, row)
+        @actions["identity-machines"].call if Raygui.button(control, "manage...") != 0
+      end
+
+      # ------------------------------------------------ drawing
+
+      # A chip, right-aligned at `right`, as the Serve list draws its tags.
+      private def draw_link_chip(label : String, right : Int32, y : Int32,
+                                 fg : Raylib::Color, bg : Raylib::Color) : Nil
+        w = measure_text(label, LINK_SMALL_SIZE) + 24
+        x = right - w
+        Raylib.draw_rectangle(x, y, w, LINK_CHIP_H, bg)
+        draw_thin_outline(x, y, w, LINK_CHIP_H, fg)
+        draw_text(label, x + 12, y + 2, LINK_SMALL_SIZE, fg)
+        record_region("panel.identity.chip", x, y, w, LINK_CHIP_H)
+      end
+
+      private def draw_link_name(name : String, x : Int32, y : Int32) : Nil
+        draw_text(Footer.truncate(name, LINK_NAME_W) { |s| measure_text(s, LINK_FONT_SIZE) },
+          x, y, LINK_FONT_SIZE, Palette.text)
+      end
+
+      # link-dialog: this machine and its words, the linked and pending
+      # machines, and Link a machine....
+      private def draw_link_machines_step(left : Int32, row : Int32, text_w : Int32, bottom : Int32) : Int32
+        right = left + text_w - 10
+        home = link_home
+        draw_text("This machine", left, row, LINK_WORDS_SIZE, Palette.text, Fonts::Face::Bold)
+        row += 26
+        if home
+          draw_link_name(home.name, left + 10, row)
+          draw_text(short_fingerprint(home.fingerprint), left + LINK_FP_X + 10, row + 2, LINK_SMALL_SIZE, Palette.muted)
+          draw_link_chip("root", right, row - 2, DISC_GREEN, DISC_GREEN_BG)
+          draw_text("its words:  #{link_words(home.fingerprint)}", left + 10, row + 20, LINK_FONT_SIZE, Palette.text)
+          record_region("panel.identity.home_words", left + 10, row + 20, text_w - 10, IDENTITY_LINE_H)
+        end
+        row += 46
+        draw_hrule(left, row, text_w, LINK_LIST_RULE)
+        row += 12
+        draw_text("Linked machines (yours)", left, row, LINK_WORDS_SIZE, Palette.text, Fonts::Face::Bold)
+        row += 26
+        listed = link_listed
+        if listed.empty?
+          draw_text("No machine linked yet.", left + 10, row, LINK_FONT_SIZE, Palette.muted)
+          row += IDENTITY_LINE_H + 8
+        end
+        listed.each do |machine|
+          break if row + LINK_ROW_H > bottom - LINK_BUTTON_H
+          draw_link_name(machine.name, left + 10, row)
+          draw_text(short_fingerprint(machine.fingerprint), left + LINK_FP_X + 10, row + 2, LINK_SMALL_SIZE, Palette.muted)
+          if machine.state.linked?
+            draw_link_chip("linked", right, row - 2, DISC_GREEN, DISC_GREEN_BG)
+            sub = "both halves are in this file; its writes read as yours"
+          else
+            draw_link_chip("pending", right, row - 2, LINK_PENDING, LINK_PENDING_BG)
+            sub = "your half is signed; theirs has not reached this file yet"
+          end
+          draw_text(Footer.truncate(sub, text_w - 10) { |s| measure_text(s, LINK_SMALL_SIZE + 1) },
+            left + 10, row + 20, LINK_SMALL_SIZE + 1, Palette.muted)
+          record_region("panel.identity.machine", left, row - 2, text_w, LINK_ROW_H - 4)
+          row += LINK_ROW_H
+        end
+        open = Raylib::Rectangle.new(x: left.to_f32, y: row.to_f32, width: LINK_OPEN_W.to_f32, height: LINK_BUTTON_H.to_f32)
+        @actions["identity-link-open"].call if Raygui.button(open, "Link a machine...") != 0
+        row + LINK_BUTTON_H
+      end
+
+      # link-picker and link-picker-empty.
+      private def draw_link_pick_step(left : Int32, row : Int32, text_w : Int32, bottom : Int32) : Int32
+        row = identity_wrapped("Machines that have written to this file. Link one only if its words match the words that machine shows under This machine.",
+          left, row, text_w, Palette.text)
+        row += 10
+        if home = link_home
+          draw_text("This machine, #{home.name}:  #{link_words(home.fingerprint)}", left, row, LINK_FONT_SIZE, Palette.text)
+          record_region("panel.identity.home_words", left, row, text_w, IDENTITY_LINE_H)
+        end
+        row += IDENTITY_LINE_H + 14
+        candidates = link_candidates
+        if candidates.empty?
+          ["No other machine has written to this file yet.",
+           "Turn identity on there, write anything, and bring that copy here",
+           "with Pull, Send or a drain. It then shows in this list."].each do |line|
+            draw_text(line, left, row, LINK_FONT_SIZE, Palette.muted)
+            row += IDENTITY_LINE_H + 2
+          end
+          return row
+        end
+        fit = ((bottom - row) // LINK_PICK_ROW_H).clamp(0, candidates.size)
+        box_h = fit * LINK_PICK_ROW_H
+        Raylib.draw_rectangle(left, row, text_w, box_h, Raylib::WHITE)
+        draw_thin_outline(left, row, text_w, box_h, LINK_LIST_RULE)
+        right = left + text_w - 10
+        candidates.first(fit).each_with_index do |machine, i|
+          top = row + i * LINK_PICK_ROW_H
+          draw_hrule(left + 1, top, text_w - 2, LINK_ROW_RULE) if i > 0
+          draw_link_name(machine.name, left + 10, top + 8)
+          draw_link_chip("asks to link", right - LINK_PICK_W - 20, top + 6, LINK_ASKS, LINK_ASKS_BG) if machine.state.theirs?
+          # Five words take the row's width (REVIEW 1555 item 4), so Link
+          # sits on the fingerprint's line rather than beside the words.
+          draw_text(link_words(machine.fingerprint), left + 10, top + 26, LINK_WORDS_SIZE, Palette.text, Fonts::Face::Bold)
+          draw_text(short_fingerprint(machine.fingerprint), left + 10, top + 47, LINK_SMALL_SIZE, Palette.muted)
+          record_region("panel.identity.candidate", left, top, text_w, LINK_PICK_ROW_H)
+          link = Raylib::Rectangle.new(x: (right - LINK_PICK_W).to_f32, y: (top + 40).to_f32,
+            width: LINK_PICK_W.to_f32, height: LINK_BUTTON_H.to_f32)
+          link_machine!(i) if Raygui.button(link, "Link") != 0
+        end
+        row + box_h
+      end
+
+      # The one button at the panel's foot: Close on the dialog, Cancel on
+      # the picker (back to the dialog), where the walkthrough's verb sits.
+      private def draw_link_buttons(x : Int32, y : Int32, w : Int32, h : Int32) : Nil
+        by = (y + h - IDENTITY_PAD - IDENTITY_BUTTON_H).to_f32
+        go = Raylib::Rectangle.new(x: (x + w - IDENTITY_PAD - IDENTITY_BUTTON_W).to_f32, y: by,
+          width: IDENTITY_BUTTON_W.to_f32, height: IDENTITY_BUTTON_H.to_f32)
+        if @identity_step == "link"
+          @actions["identity-back"].call if Raygui.button(go, "Cancel") != 0
+        else
+          @actions["escape"].call if Raygui.button(go, "Close") != 0
+        end
+      end
+
+      # What a rule reads while the dialog or the picker is open.
+      private def manifest_link(j : JSON::Builder) : Nil
+        j.field "linked", linked_count.to_s
+        j.field "home_words", link_home.try { |home| link_words(home.fingerprint) } || ""
+        j.field "machines", link_listed.map { |m| "#{m.name}:#{m.state.to_s.downcase}" }.join(" | ")
+        j.field "candidates", link_candidates.map { |m| m.state.theirs? ? "#{m.name}:asks" : m.name }.join(" | ")
+      end
+
+      # The picker's Link by row, for a script: a press needs a pointer.
+      private def run_link_step(step : String) : Bool
+        return false unless step.starts_with?("link-machine:")
+        link_machine!(step.lchop("link-machine:").to_i)
+        true
+      end
+    end
+  end
+end

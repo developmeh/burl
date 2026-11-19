@@ -455,7 +455,17 @@ module Burl
       # row "only to show its size". Every row below it moves down one.
       SETTINGS_ROW_IDENTITY = SETTINGS_ROW_IMAGE_SCALE + 1
 
-      SETTINGS_ROW_THIS_FILE     = SETTINGS_ROW_IDENTITY + 1
+      # Plan 411 ID1-LINK, link-settings-row mark 1: "Machines: N linked"
+      # and the door into the Identity dialog (Paul, REVIEW 1555 item 1).
+      # Under the identity row, and **the one row in this form that comes
+      # and goes**: it is there only while this file signs as a machine,
+      # because the frame draws no row with identity off. Every reader of
+      # a row's place asks `#settings_slot` rather than using the index,
+      # so with the row absent the rows below it close up and no blank
+      # slot is left (see `#settings_row_present?`).
+      SETTINGS_ROW_MACHINES = SETTINGS_ROW_IDENTITY + 1
+
+      SETTINGS_ROW_THIS_FILE     = SETTINGS_ROW_MACHINES + 1
       SETTINGS_ROW_PIN_FONT_SIZE = SETTINGS_ROW_THIS_FILE + 1
       SETTINGS_ROW_PIN_WRAP_AT   = SETTINGS_ROW_PIN_FONT_SIZE + 1
       SETTINGS_ROW_PIN_TAB_SIZE  = SETTINGS_ROW_PIN_WRAP_AT + 1
@@ -1034,8 +1044,31 @@ module Burl
       # Cheap enough to call several times a frame: two integer
       # divisions and an array of two `PopupMenu::Entry`.
       def settings_scroll : Overlay::Scroll
-        Overlay::Scroll.fit(overlay_budget, SETTINGS_ROW_H, SETTINGS_FORM_ROWS,
+        Overlay::Scroll.fit(overlay_budget, SETTINGS_ROW_H, settings_form_rows,
           reserved: settings_menu_h, want: @settings_scroll_row)
+      end
+
+      # Whether `row` is in the form this frame. Every row is, but
+      # `SETTINGS_ROW_MACHINES`, which is there only while this file signs
+      # as a machine (link-settings-row: "With identity off the row is not
+      # drawn").
+      def settings_row_present?(row : Int32) : Bool
+        row != SETTINGS_ROW_MACHINES || machines_row_shown?
+      end
+
+      # How many rows the form has this frame: `SETTINGS_FORM_ROWS`, less
+      # the machines row while it is absent.
+      def settings_form_rows : Int32
+        machines_row_shown? ? SETTINGS_FORM_ROWS : SETTINGS_FORM_ROWS - 1
+      end
+
+      # The slot `row` is drawn in: its index, less one below an absent
+      # machines row. **The one translation from a row to a place**, read
+      # by `#row_offset` and `#settings_row_visible?`, which every other
+      # site reaches a row's coordinates through, so the rows below close
+      # up by construction rather than by each site remembering to.
+      def settings_slot(row : Int32) : Int32
+        row > SETTINGS_ROW_MACHINES && !machines_row_shown? ? row - 1 : row
       end
 
       # Whether `row` is on screen this frame.
@@ -1049,7 +1082,7 @@ module Burl
       # never reads the mouse. So "is it drawn" and "can it be clicked"
       # are the same question, and this is it.
       def settings_row_visible?(row : Int32) : Bool
-        settings_scroll.visible?(row)
+        settings_row_present?(row) && settings_scroll.visible?(settings_slot(row))
       end
 
       # A control's own box measured from the panel's top edge rather
@@ -1064,7 +1097,7 @@ module Burl
       # the whole of the scroll from this side: one call, in the one
       # function every other site reaches a row's coordinates through.
       private def row_offset(row : Int32) : Int32
-        settings_scroll.top_of(row) + (SETTINGS_ROW_H - SETTINGS_CONTROL_H) // 2
+        settings_scroll.top_of(settings_slot(row)) + (SETTINGS_ROW_H - SETTINGS_CONTROL_H) // 2
       end
 
       # The form block as a whole -- everything above the popup menu.
@@ -1122,11 +1155,11 @@ module Burl
       private def set_settings_scroll!(row : Int32) : Nil
         scroll = settings_scroll
         @settings_scroll_row = row.clamp(0, scroll.max_offset)
-        moved = Overlay::Scroll.fit(overlay_budget, SETTINGS_ROW_H, SETTINGS_FORM_ROWS,
+        moved = Overlay::Scroll.fit(overlay_budget, SETTINGS_ROW_H, settings_form_rows,
           reserved: settings_menu_h, want: @settings_scroll_row)
-        @wrap_dropdown_open = false unless moved.visible?(SETTINGS_ROW_WRAP_AT)
-        @theme_dropdown_open = false unless moved.visible?(SETTINGS_ROW_THEME)
-        @animation_stop_dropdown_open = false unless moved.visible?(SETTINGS_ROW_ANIMATION_STOP)
+        @wrap_dropdown_open = false unless moved.visible?(settings_slot(SETTINGS_ROW_WRAP_AT))
+        @theme_dropdown_open = false unless moved.visible?(settings_slot(SETTINGS_ROW_THEME))
+        @animation_stop_dropdown_open = false unless moved.visible?(settings_slot(SETTINGS_ROW_ANIMATION_STOP))
       end
 
       # This frame's scroll offset, decided before anything is drawn.
@@ -1573,7 +1606,8 @@ module Burl
       private def draw_settings_form_rows : Nil
         scroll = settings_scroll
         (0...SETTINGS_FORM_ROWS).each do |row|
-          draw_settings_row(row) if scroll.visible?(row)
+          next unless settings_row_present?(row)
+          draw_settings_row(row) if scroll.visible?(settings_slot(row))
         end
       end
 
@@ -1727,6 +1761,8 @@ module Burl
           take_image_scale_spinner!(image_scale)
         when SETTINGS_ROW_IDENTITY
           draw_settings_identity_row(row)
+        when SETTINGS_ROW_MACHINES
+          draw_settings_machines_row(row)
         when SETTINGS_ROW_THIS_FILE
           draw_settings_label("This file", row)
         when SETTINGS_ROW_PIN_FONT_SIZE

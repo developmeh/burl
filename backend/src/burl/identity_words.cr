@@ -13,19 +13,19 @@ module Burl
     # to it can pass unnoticed.
     #
     # Each word is the next 11 bits of the fingerprint's SHA-256, most
-    # significant first, the way BIP-39 reads its entropy. How many words a
-    # key gets is Paul's question in REVIEW 1555, item 4. Three is the
-    # count REVIEW 1097 drew, and it stays the default until he answers.
+    # significant first, the way BIP-39 reads its entropy. A key gets five
+    # words, 55 bits (REVIEW 1555, item 4): at three, 33 bits, someone able
+    # to put a key in your file could make keys until one matched in hours.
     module Words
       LIST = {{ read_file("#{__DIR__}/bip39_english.txt") }}.lines
 
       BITS = 11
 
-      COUNT = 3
+      COUNT = 5
 
       # The words for `fingerprint` (`SHA256:` and 43 unpadded base64
       # characters), joined as the frames spell them: "maple . river .
-      # seven". Nil for anything else.
+      # seven . lamp . orbit". Nil for anything else.
       def self.for(fingerprint : String, count : Int32 = COUNT) : String?
         list(fingerprint, count).try(&.join(" . "))
       end

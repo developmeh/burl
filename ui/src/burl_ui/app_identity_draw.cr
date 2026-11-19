@@ -65,6 +65,8 @@ module Burl
         total = three ? 3 : 2
         changing = identity_current && @identity_step == "key"
         case @identity_step
+        when "machines" then "Identity"
+        when "link"     then "Link a machine"
         when "agent" then "Set up identity -- 2 of 3: put the key in ssh-agent"
         when "name"  then "Set up identity -- #{total} of #{total}: what others see"
         else
@@ -96,13 +98,19 @@ module Burl
         @identity_field_rect = nil
         case @identity_step
         when "agent" then row = draw_identity_agent_step(left, row, text_w, bottom)
+        when "machines" then row = draw_link_machines_step(left, row, text_w, bottom)
+        when "link"     then row = draw_link_pick_step(left, row, text_w, bottom)
         when "name"  then row = draw_identity_name_step(left, row, text_w, bottom)
         else              row = draw_identity_key_step(left, row, text_w, bottom)
         end
         if error = @identity_error
           identity_wrapped(error, left, {row + IDENTITY_PAD, bottom - 2 * IDENTITY_LINE_H}.min, text_w, TRACING_ERROR)
         end
-        draw_identity_buttons(x, y, w, h)
+        if @identity_step.in?("machines", "link")
+          draw_link_buttons(x, y, w, h)
+        else
+          draw_identity_buttons(x, y, w, h)
+        end
         Raygui.unlock if swallow
       end
 

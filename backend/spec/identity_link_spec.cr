@@ -376,10 +376,11 @@ describe Burl::Identity::Words do
   end
 
   it "reads a fingerprint's digest 11 bits at a time, as BIP-39 reads entropy" do
-    Burl::Identity::Words.for(words_fp(0x7f_u8)).should eq("legal . winner . thank")
-    Burl::Identity::Words.for(words_fp(0x80_u8), 5).should eq("letter . advice . cage . absurd . amount")
-    Burl::Identity::Words.for(words_fp(0x00_u8)).should eq("abandon . abandon . abandon")
-    Burl::Identity::Words.for(words_fp(0xff_u8)).should eq("zoo . zoo . zoo")
+    Burl::Identity::Words.for(words_fp(0x7f_u8)).should eq("legal . winner . thank . year . wave")
+    Burl::Identity::Words.for(words_fp(0x80_u8)).should eq("letter . advice . cage . absurd . amount")
+    Burl::Identity::Words.for(words_fp(0x00_u8)).should eq("abandon . abandon . abandon . abandon . abandon")
+    Burl::Identity::Words.for(words_fp(0xff_u8)).should eq("zoo . zoo . zoo . zoo . zoo")
+    Burl::Identity::Words.for(words_fp(0x7f_u8), 3).should eq("legal . winner . thank")
   end
 
   it "gives nil for anything that is not a SHA-256 fingerprint" do

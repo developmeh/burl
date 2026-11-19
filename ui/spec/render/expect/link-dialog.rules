@@ -1,0 +1,12 @@
+# Plan 411 ID1-LINK, link-dialog: this machine's root and its five words (REVIEW 1555
+# item 4, computed independently from the fingerprint's digest with the
+# BIP-39 list), the complete link first, then the pending one. mac-mini's
+# half alone and nas are not listed: they are the picker's.
+mode Identity
+identity step machines
+identity title Identity
+identity home_words kick . crystal . appear . dawn . obey
+identity machines pauls-mbp:linked | studio-pi:pending
+identity linked 1
+region_count panel.identity.machine 2
+region_count panel.identity.chip 3

@@ -6,3 +6,5 @@ mode Settings
 identity global off
 identity file pinned
 region_count panel.settings.identity_pin_row 1
+identity machines_row Machines: none linked
+region_count panel.settings.machines_row 1

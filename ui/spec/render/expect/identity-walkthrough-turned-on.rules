@@ -3,3 +3,4 @@
 mode Settings
 identity global lenovo
 identity file follows
+identity machines_row Machines: none linked

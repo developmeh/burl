@@ -8380,3 +8380,14 @@ clear-all-updates-cleared	expand-all,enable-changes,remote-insert:-1:An agent ad
 # Its Clear all's x and y are read from bell-remarks-tab's manifest
 # (panel.bell.clear_all 953,616 36x16).
 clear-all-bell-remarks-cleared	expand-all,enable-changes,edit-body,select-all,clipboard:mine at the desk\na plain line under it\nthird line remarked,paste,annotate-as:0:burl-mcp on lenovo:is this still true,annotate-as:0:burl-mcp on lenovo:then note it in HANDOFF under the open questions,annotate-as:2:burl-mcp on lenovo:check this against the golden before merging,escape,open-bell,click:660:645,click:971:624	4	1280x800
+# Plan 411 ID1-LINK (REVIEW 1555): the Settings row "Machines: N linked"
+# (link-settings-row), the Identity dialog it opens (link-dialog) and the
+# Link a machine picker (link-picker), each with and without other
+# machines in the file. seed/link-*.sql holds five real roots and four
+# real halves, so every state the dialog draws is computed from
+# signatures that verify; `-empty` has identity on and no other machine.
+link-settings-row	settings	4	1280x800
+link-dialog	settings,identity-machines	4	1280x800
+link-dialog-empty	settings,identity-machines	4	1280x800
+link-picker	settings,identity-machines,identity-link-open	4	1280x800
+link-picker-empty	settings,identity-machines,identity-link-open	4	1280x800

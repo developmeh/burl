@@ -1,0 +1,6 @@
+# Plan 411 ID1-LINK, link-picker-empty: no other machine root in this file, so the
+# picker says why and how to fill it.
+mode Identity
+identity step link
+identity linked 0
+region_count panel.identity.candidate 0

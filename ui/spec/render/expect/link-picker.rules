@@ -1,0 +1,10 @@
+# Plan 411 ID1-LINK, link-picker: every machine this one has not signed for. mac-mini's
+# half is already here (asks to link); nas has none. pauls-mbp (linked)
+# and studio-pi (pending) are the dialog's, so they are not offered.
+mode Identity
+identity step link
+identity title Link a machine
+identity home_words kick . crystal . appear . dawn . obey
+identity candidates mac-mini:asks | nas
+region_count panel.identity.candidate 2
+region_count panel.identity.chip 1
