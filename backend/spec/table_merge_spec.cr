@@ -715,6 +715,17 @@ describe "a table conflict asks about one cell (plan 1009, TABLE-RESOLVE)" do
     end
   end
 
+  it "counts that row once in the drain's result too, as the preview's count line did (#450)" do
+    with_table_fork do |home, copy_path|
+      collide_on_owner(home, copy_path)
+      report = Burl::Import.report(home, copy_path)
+      # The fixture fired: two lines listed for one row.
+      {report.blocks.size, report.block_change_count}.should eq({2, 1})
+
+      home.import_from!(copy_path).block_count.should eq(1)
+    end
+  end
+
   it "lists a row only the copy changed by cell too (U6), and a row whose cells changed in number as a line" do
     with_table_fork do |home, copy_path|
       lines = Burl::Blocks.new(home.db).of(note_of(home).id)

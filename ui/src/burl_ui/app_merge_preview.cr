@@ -35,15 +35,13 @@ module Burl
     # replaying a plan, so a write that lands between the preview and
     # the click cannot be applied from a stale plan -- but it *can* make
     # the applied result differ from the report shown. This says so when
-    # it happens, and it is deliberately narrow about how:
-    # `Import::Result` carries `conflict_count`, `nothing_to_do` and
-    # `reorders_declined`. The first two are compared with the report's,
-    # and the third is said after Apply however the preview counted it
-    # (#376). It does **not** carry the note and block counts
-    # `Import::Report` has, so "it touched four notes, not three" is a
-    # sentence this cannot honestly say and does not attempt. Widening
-    # `Result` to carry them is its own ticket; inventing a comparison
-    # here would be a claim the data does not support.
+    # it happens. `Import::Result` carries `nothing_to_do`,
+    # `reorders_declined` and, since #450, the note, line, attachment and
+    # conflict counts `Import::Report` showed, described the same way. A
+    # drain already consumed elsewhere says so; counts that differ are
+    # named, the drain's and then the preview's (`#divergence_note`);
+    # and a declined reorder is said after Apply however the preview
+    # counted it (#376).
     class App
       # 440, not 520: in an 800x450 window a 520-wide panel spans
       # x 340..860 and the CONTEXT column starts at 830, so it overlapped
@@ -260,22 +258,49 @@ module Burl
         end
       end
 
-      # Two of the three fields `Import::Result` and `Import::Report`
-      # genuinely share, compared -- and nothing else. The third,
-      # `reorders_declined`, is said after Apply whatever the preview showed
-      # (`#apply_merge_preview!`). See this class's header for why the note
-      # and block counts are absent rather than forgotten.
+      # What `Import::Result` and `Import::Report` disagree on, in Paul's
+      # words (plan 280, #450 part b, 2026-11-19): name only the counts
+      # that differ, the drain's first and then the preview's --
+      # "applied to 1 note and 2 lines; the preview showed 2 notes and 1
+      # line" -- so a narrow footer's cut takes the preview's half. A
+      # conflict count that differs joins that one sentence; differing
+      # alone, it keeps the sentence it always had. `reorders_declined`
+      # is said after Apply whatever the preview showed
+      # (`#apply_merge_preview!`), and settings are not compared: no
+      # frame put them in this sentence.
       private def divergence_note(previewed : Burl::Import::Report?,
                                   result : Burl::Import::Result) : String?
         return nil unless report = previewed
         if result.nothing_to_do && !report.nothing_to_do
           return "the copy was drained by something else before this applied"
         end
-        if result.conflict_count != report.conflict_count
+        counts = [
+          {"note", result.note_count, report.notes.size},
+          {"line", result.block_count, report.block_change_count},
+          {"attachment", result.attachment_count, report.attachment_count},
+          {"conflict", result.conflict_count, report.conflict_count},
+        ].reject { |(_, applied, previewed_n)| applied == previewed_n }
+        return nil if counts.empty?
+        if counts.size == 1 && counts[0][0] == "conflict"
           return "applied with #{result.conflict_count} conflict(s); " \
                  "the preview showed #{report.conflict_count}"
         end
-        nil
+        applied = divergence_list(counts.map { |(word, n, _)| divergence_count(n, word) })
+        shown = divergence_list(counts.map { |(word, _, n)| divergence_count(n, word) })
+        "applied to #{applied}; the preview showed #{shown}"
+      end
+
+      # "no conflicts", "1 note", "2 lines": the frame's spelling, so a
+      # zero reads as a word rather than "0 conflicts".
+      private def divergence_count(n : Int32, word : String) : String
+        return "no #{word}s" if n.zero?
+        n == 1 ? "1 #{word}" : "#{n} #{word}s"
+      end
+
+      # "a", "a and b", "a, b and c".
+      private def divergence_list(items : Array(String)) : String
+        return items.join if items.size < 2
+        "#{items[0..-2].join(", ")} and #{items[-1]}"
       end
 
       # `remote-move:<from>:<before>` (#376): line `from` of the selected
