@@ -214,6 +214,14 @@ module Burl
           # own keys are the field's.
           return if dispatch_keys(Keys::Chain::ShaderEditName) { |row| fire!(row); true }
           update_text_field_keys
+          # The characters typed this frame, into the field (`#type_char`'s
+          # ShaderEdit arm), as Find's field drains them. The shared input
+          # core does this for the source, and this branch never reaches
+          # it: without the drain a typed name went nowhere, which only a
+          # real keyboard showed (shaderedit-gesture.sh, C6).
+          while (ch = Raylib.get_char_pressed) != 0
+            type_char(ch.chr)
+          end
           return
         end
         update_editor_input(mx, my)
