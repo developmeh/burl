@@ -315,9 +315,26 @@ module Burl
       when "mcp"
         LineAuthor.new(Kind::Agent, author, host, signed, nil, at)
       else
-        kind = host == self.host ? Kind::You : Kind::OtherHost
-        LineAuthor.new(kind, host, host, signed, nil, at)
+        mine = host == self.host || (signed && fingerprint && yours?(db, fingerprint))
+        LineAuthor.new(mine ? Kind::You : Kind::OtherHost, host, host, signed, nil, at)
       end
+    end
+
+    # Whether a person's write signed by `fingerprint`, which the caller has
+    # already verified, is yours: signed by the root this machine uses for
+    # this file, or by a machine linked with that root (ID1-LINK, note 1107:
+    # once linked, "the Mac's writes read as his"). Linked is read from the
+    # file's cross-signatures on each call and never stored. With no
+    # identity store, as in burl-mcp and in specs that set none, nothing is
+    # yours this way.
+    def self.yours?(db : DB::Database | DB::Connection, fingerprint : String) : Bool
+      return false unless store = identity
+      home = case db
+             in DB::Connection then store.for_file(file_of(db))
+             in DB::Database   then db.using_connection { |conn| store.for_file(file_of(conn)) }
+             end
+      return false unless home
+      fingerprint == home.fingerprint || Identity::Link.linked?(db, home.fingerprint, fingerprint)
     end
 
     # One line's row. `seq` is how many times this line already held this

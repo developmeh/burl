@@ -87,6 +87,15 @@ module Burl
       KEY_NAME        = "name"
       KEY_FINGERPRINT = "fp"
 
+      # The machine root that signs for the served file, when identity is on
+      # there (plan 411, ID1-LINK). Four characters, inside RFC 6763 §6.4's
+      # nine. Its value is a fingerprint, 50 bytes, inside every older
+      # reader's 63-byte cap on a value, so an older burl ignores the key
+      # and still lists the advert (`decode_txt` skips keys it does not
+      # read, and `legible!` would refuse the whole advert for a longer
+      # value).
+      KEY_ROOT = "root"
+
       # RFC 6763 §6.4 recommends 9 characters or fewer for a key and
       # ~200 bytes for the whole record. The cap here is on what is
       # *read*, and it is a refusal because a 1400-byte TXT record from
@@ -108,6 +117,9 @@ module Burl
       getter addresses : Array(String)
       getter display_name : String
       getter fingerprint : String?
+      # The machine root's fingerprint (`KEY_ROOT`), or nil when the advert
+      # carried none.
+      getter root : String?
       # The PTR record's TTL. Zero only in a goodbye (RFC 6762 §10.1).
       getter ttl : UInt32
 
@@ -115,10 +127,12 @@ module Burl
                      @addresses : Array(String) = [] of String,
                      display_name : String? = nil,
                      @fingerprint : String? = nil,
-                     @ttl : UInt32 = Responder::TTL)
+                     @ttl : UInt32 = Responder::TTL,
+                     @root : String? = nil)
         @display_name = self.class.legible!(display_name || @instance)
         raise Refused.new("an advert has no port") if @port.zero?
-        if fp = @fingerprint
+        {@fingerprint, @root}.each do |fp|
+          next unless fp
           raise Refused.new("#{fp.inspect} is not a SHA256 fingerprint") unless fp.matches?(FINGERPRINT)
         end
       end
@@ -148,7 +162,7 @@ module Burl
       # (plan 411 D1b, gap E). The display name leaves the suffix out,
       # because the list draws it from the fingerprint (frame 04).
       def self.serving(notebook : String, hostname : String, fingerprint : String,
-                       port : UInt16, address : String) : Advert
+                       port : UInt16, address : String, root : String? = nil) : Advert
         suffix = Listing.suffix(fingerprint)
         raise Refused.new("#{fingerprint.inspect} is not a SHA256 fingerprint") unless suffix && fingerprint.matches?(FINGERPRINT)
         machine = Machine.name(hostname) || raise Refused.new("#{hostname.inspect} has no first label to advertise")
@@ -161,6 +175,7 @@ module Burl
           addresses: [address],
           display_name: fit(label, MAX_NAME_BYTES),
           fingerprint: fingerprint,
+          root: root,
         )
       end
 
@@ -198,6 +213,9 @@ module Burl
         ]
         if fp = @fingerprint
           out << "#{KEY_FINGERPRINT}=#{fp}".to_slice
+        end
+        if root = @root
+          out << "#{KEY_ROOT}=#{root}".to_slice
         end
         out
       end
@@ -250,6 +268,11 @@ module Burl
           display_name: pairs[KEY_NAME]?,
           fingerprint: pairs[KEY_FINGERPRINT]?,
           ttl: ptr.ttl,
+          # A root this build cannot read is dropped, not refused, so the
+          # advert lists as one with no root: as D1 lists it. A later
+          # build may spell a root another way, and this one should still
+          # list that burl.
+          root: pairs[KEY_ROOT]?.try { |fp| fp if fp.matches?(FINGERPRINT) },
         )
       end
 
