@@ -16,6 +16,7 @@
 #   checks.burl-perf-gate     that run judged against perf/budgets.tsv
 #   checks.burl-perf-gate-selftest  perf/gate.sh on fixture summaries
 #   checks.burl-perf-complexity-selftest  perf/complexity.cr's early stops (exponent, ceiling)
+#   checks.burl-perf-summarize-selftest  perf/summarize.sh's impossible-value rule
 #
 # **The GL is pinned to llvmpipe, as the render harness pins it**
 # (ui/flake-module.nix, softwareGlPreamble, ticket #74): Xvfb with +iglx,
@@ -172,6 +173,14 @@
       # in the first only prints FLAKY. Both summaries and the verdict
       # lines are in $out and in the log.
       checks = lib.optionalAttrs isLinux {
+        # perf/summarize.sh on hand-made samples: an impossible value (a
+        # negative, or over ten minutes) fails the summary. Seconds.
+        burl-perf-summarize-selftest = pkgs.runCommand "burl-perf-summarize-selftest"
+          { nativeBuildInputs = [ pkgs.gawk pkgs.gnugrep ]; summarize = ./summarize.sh; selftest = ./summarize-selftest.sh; } ''
+          bash $selftest $summarize
+          touch $out
+        '';
+
         burl-perf = pkgs.runCommand "burl-perf-check" { nativeBuildInputs = [ pkgs.gnugrep ]; } ''
           out1=${perfGateRun}
           cat $out1/summary.txt

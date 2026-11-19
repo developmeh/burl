@@ -110,18 +110,27 @@ launch() {
   app_pid=$!
 }
 
-# Wait for the frame log's first line; print its wall ms.
+# Wait for the frame log's first COMPLETE line; print its wall ms.
+#
+# A non-empty log is not yet a first line: the app can be mid-write, and
+# the field read then is empty. And called as t1=$(first_frame ...), its
+# die ends only that subshell, so the caller checks what came back too.
+# Together they turned a slow cold start into startup.cold = -t0 (about
+# -1.8e12 ms) on a box at load 26.7 (2026-11-19). 180 s rather than 60:
+# a cold start there takes over 40 s at an ordinary load.
 first_frame() {
-  local log=$1
-  for _ in $(seq 1 1200); do
+  local log=$1 ms
+  for _ in $(seq 1 3600); do
     kill -0 "$app_pid" 2>/dev/null || die "burl exited: $(tail -5 "$work/app.log")"
-    if [ -s "$log" ]; then
-      awk -F'\t' 'NR == 1 { print $2; exit }' "$log"
+    if [ -s "$log" ] && [ "$(head -c 65536 "$log" | tr -dc '\n' | wc -c)" -ge 1 ]; then
+      ms=$(awk -F'\t' 'NR == 1 { print $2; exit }' "$log")
+      [[ "$ms" =~ ^[0-9]+$ ]] || die "the frame log's first line has no wall ms: $(head -1 "$log")"
+      printf '%s\n' "$ms"
       return 0
     fi
     sleep 0.05
   done
-  die "no frame in 60 s"
+  die "no frame in 180 s"
 }
 
 stop_app() {
@@ -150,6 +159,8 @@ if [ "$mode" = startup ]; then
       t0=$(now_ms)
       launch "$log"
       t1=$(first_frame "$log")
+      # first_frame's die cannot end this shell from inside $( ).
+      [[ "$t1" =~ ^[0-9]+$ ]] || die "startup.$temp run $run: no first-frame time (\"$t1\")"
       printf 'startup.%s\t%d\t%d\n' "$temp" "$run" $((t1 - t0))
       # Let it settle past the first frames before the next launch, so
       # this run's tail work (an autosave, the jobs thread) is not in
@@ -234,13 +245,35 @@ if [ "$mode" = frames ]; then
   # each scenario is judged on the pane it targets, so input that missed
   # that pane and moved something else cannot pass (burl-support, 2026-11-18).
   # A magick error reads as 0, which fails closed in `changed`.
+  #
+  # Prints the count, or "ERR: <why>" when the compare could not be made.
+  # It runs inside $( ), where a die would end only the subshell, so the
+  # callers check the shape. Both failures used to read as a value
+  # (burl-support2, 2026-11-19): a failed compare printed its error text,
+  # whose int() is 0, so unchanged() PASSED on a broken instrument; and a
+  # failed crop left the compare on the whole window, so changed() could
+  # pass on a change outside the pane it targets.
   differ() {
-    local a=$1 b=$2 geom=${3:-}
+    local a=$1 b=$2 geom=${3:-} out rc=0
     if [ -n "$geom" ]; then
-      magick "$a" -crop "$geom" +repage "$work/crop-a.png" && magick "$b" -crop "$geom" +repage "$work/crop-b.png" \
-        && a=$work/crop-a.png b=$work/crop-b.png
+      magick "$a" -crop "$geom" +repage "$work/crop-a.png" 2>/dev/null \
+        && magick "$b" -crop "$geom" +repage "$work/crop-b.png" 2>/dev/null \
+        || { echo "ERR: the crop to $geom failed"; return 0; }
+      # A geometry outside the image is only a warning, exit 0, and a 1x1
+      # crop whose compare reads 0: the crop has to be the size asked for.
+      [ "$(magick identify -format '%wx%h' "$work/crop-a.png" 2>/dev/null)" = "${geom%%+*}" ] \
+        && [ "$(magick identify -format '%wx%h' "$work/crop-b.png" 2>/dev/null)" = "${geom%%+*}" ] \
+        || { echo "ERR: the crop to $geom is not ${geom%%+*} (the pane is outside the shot)"; return 0; }
+      a=$work/crop-a.png b=$work/crop-b.png
     fi
-    magick compare -metric AE "$a" "$b" null: 2>&1 | awk '{ print int($1) }'
+    # compare exits 0 when the images match, 1 when they differ, 2 on an
+    # error; its AE count is the first word of what it prints.
+    out=$(magick compare -metric AE "$a" "$b" null: 2>&1) || rc=$?
+    if [ "$rc" -gt 1 ] || ! [[ "${out%% *}" =~ ^[0-9]+([.][0-9]+)?(e[+]?[0-9]+)?$ ]]; then
+      echo "ERR: compare exited $rc: ${out:0:200}"
+      return 0
+    fi
+    awk -v v="${out%% *}" 'BEGIN { printf "%d\n", v }'
   }
   # The window's panes at 1280x800: the tree left of x=378, the body from
   # 380 to the context column at 1050, the footer's mode badge (nav, src,
@@ -249,12 +282,14 @@ if [ "$mode" = frames ]; then
   changed() {
     local d
     d=$(differ "$1" "$2" "${4:-}")
-    [ "${d:-0}" -gt 0 ] || die "$3: the ${4:+targeted pane of the }window did not change -- the input missed, refusing to report an idle window as smooth"
+    [[ "$d" =~ ^[0-9]+$ ]] || die "$3: the pixel compare failed: $d"
+    [ "$d" -gt 0 ] || die "$3: the ${4:+targeted pane of the }window did not change -- the input missed, refusing to report an idle window as smooth"
   }
   unchanged() {
     local d
     d=$(differ "$1" "$2" "$4")
-    [ "${d:-1}" -eq 0 ] || die "$3: a pane the input was not aimed at changed ($d px) -- the input went somewhere else"
+    [[ "$d" =~ ^[0-9]+$ ]] || die "$3: the pixel compare failed, so nothing shows the other pane stayed still: $d"
+    [ "$d" -eq 0 ] || die "$3: a pane the input was not aimed at changed ($d px) -- the input went somewhere else"
   }
   x() { DISPLAY="$disp" xdotool "$@"; }
 
