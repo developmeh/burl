@@ -25,6 +25,8 @@ object Engine {
     external fun publish(directory: String): String
     external fun answer(note: Long, question: Int, option: Int, want: Boolean): String
     external fun close(): String
+    external fun pull(baseUrl: String, code: String, note: String, path: String, appDir: String): String
+    external fun sync(baseUrl: String, code: String, note: String): String
 }
 
 // Plan 1507, SLICE DROID-ENGINE: the phone shows its copy of a notebook as

@@ -147,3 +147,27 @@ module BurlJni
     @@engine
   end
 end
+
+# Engine.pull(baseUrl, code, note, path, appDir): the first pull, before
+# any copy is open (plan 1507, DROID-PULL). Points HOME and XDG at `appDir`
+# first, so home's pin lands in the app's own known_hosts. Answers the new
+# fork's copy id; the app then opens `path` with Engine.open.
+fun jni_pull = "Java_co_burl_droid_Engine_pull"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, note : Void*, path : Void*, app_dir : Void*) : Void*
+  BurlJni.answer(env) do
+    Burl::PhoneEngine.home!(BurlJni.from_jstring(env, app_dir))
+    Burl::PhoneEngine.pull_first(BurlJni.from_jstring(env, base_url), BurlJni.from_jstring(env, code),
+      BurlJni.from_jstring(env, note), BurlJni.from_jstring(env, path)).copy_id
+  end
+end
+
+# Engine.sync(baseUrl, code, note): sends the open copy home, then pulls a
+# fresh fork of `note` retiring the one it was. Answers three fields split
+# by tabs: conflicts home reported, what home did with the old fork, and
+# the new copy id.
+fun jni_sync = "Java_co_burl_droid_Engine_sync"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, note : Void*) : Void*
+  BurlJni.answer(env) do
+    synced = BurlJni.engine.sync(BurlJni.from_jstring(env, base_url), BurlJni.from_jstring(env, code),
+      BurlJni.from_jstring(env, note))
+    [synced.sent.try(&.conflict_count) || 0, synced.forked.retired || "", synced.forked.copy_id].join('\t')
+  end
+end
