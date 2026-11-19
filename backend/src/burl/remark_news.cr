@@ -94,8 +94,12 @@ module Burl
       rows.reject { |a| held.has_key?(a.stable_id) }
     end
 
+    # Live remarks: neither retired nor removed, and not on an archived
+    # note. Paul, 2026-11-18 (REVIEW 1522): archived notes are left out of
+    # "since you looked", and the bell counts what the list shows.
     private def live : Array(Annotations::Annotation)
-      Annotations.new(@db).all.reject(&.retired?)
+      archived = @db.query_all("SELECT stable_id FROM notes WHERE archived = 1", as: String).to_set
+      Annotations.new(@db).all.reject { |a| a.retired? || archived.includes?(a.note_stable_id) }
     end
   end
 end

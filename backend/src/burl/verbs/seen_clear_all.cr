@@ -1,6 +1,7 @@
 require "../seen"
 require "../remark_news"
 require "../write_transaction"
+require "../bell"
 
 module Burl
   module Verbs
@@ -67,7 +68,8 @@ module Burl
         if list != "remarks" && seen.enabled?
           seen.unseen_ids.each do |id|
             note, hash = notes.find_with_hash(id) || next
-            hash || next
+            # Only what the list shows: no archived note (REVIEW 1522).
+            next if note.archived? || hash.nil?
             before = seen.raw_mark(note.stable_id)
             cleared << {"note" => note.stable_id, "mark" => before.try { |m| Merkle.hex(m) }}
             due << {note.stable_id, hash}
@@ -107,7 +109,7 @@ module Burl
         seen, news = readers(notes)
         changes = [] of Change
         if list != "remarks" && seen.enabled?
-          seen.unseen_ids.each { |id| changes << Change.new(id, "seen", "changed", "seen") }
+          Bell.live(db_of(notes), seen.unseen_ids).each { |id| changes << Change.new(id, "seen", "changed", "seen") }
         end
         if list != "changes"
           news.lines.map(&.note_stable_id).uniq!.each do |stable|

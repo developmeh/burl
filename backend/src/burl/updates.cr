@@ -157,7 +157,9 @@ module Burl
       ids = seen.unseen_ids
       return [] of Row if ids.empty?
       stamped = db.query_all(
-        "SELECT id, title, updated_at FROM notes WHERE id IN (#{Array.new(ids.size, "?").join(", ")})",
+        # Archived notes are left out (Paul, 2026-11-18, REVIEW 1522), as
+        # the other windows leave them out.
+        "SELECT id, title, updated_at FROM notes WHERE archived = 0 AND id IN (#{Array.new(ids.size, "?").join(", ")})",
         args: ids.map(&.as(DB::Any)), as: {Int64, String, String})
       stamped.sort_by { |(id, _, at)| {at, id} }.reverse!.compact_map do |(id, title, at)|
         changes = seen.changes(id) || next

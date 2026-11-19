@@ -115,7 +115,9 @@ module Burl
         return Summary.new(tracking: false, changed: 0, open: open, holding: open_by_note.size,
           updates: [] of Update, asking: asking, remarks: remarks, remarked: lines.size, remarking: remarking)
       end
-      ids = unseen || seen.unseen_ids
+      # The notes the Updates list shows since you looked: archived ones left
+      # out (Paul, 2026-11-18, REVIEW 1522), so the count and the list agree.
+      ids = Bell.live(@db, unseen || seen.unseen_ids)
       Summary.new(tracking: true, changed: ids.size, open: open, holding: open_by_note.size,
         updates: Bell.updates(@db, @notes, seen, ids, open_by_note), asking: asking,
         remarks: remarks, remarked: lines.size, remarking: remarking)
@@ -218,6 +220,15 @@ module Burl
           open: open_by_note[id]? || 0)
       end
       rows
+    end
+
+    # `ids` without the archived notes among them, in their order.
+    def self.live(db : DB::Database, ids : Array(Int64)) : Array(Int64)
+      return ids if ids.empty?
+      archived = db.query_all(
+        "SELECT id FROM notes WHERE archived = 1 AND id IN (#{Array.new(ids.size, "?").join(", ")})",
+        args: ids.map(&.as(DB::Any)), as: Int64).to_set
+      ids.reject { |id| archived.includes?(id) }
     end
 
     # The Remarks tab's rows: `RemarkNews#lines`' order, newest first, at
