@@ -403,6 +403,7 @@ module Burl
         panel.identity.machine
         panel.identity.chip
         panel.identity.candidate
+        panel.identity.more
         panel.bind
         panel.bind.border
         panel.shader_editor

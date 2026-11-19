@@ -355,6 +355,79 @@ describe Burl::Identity::Link do
         end
       end
     end
+
+    # burl-support2's M2 on the LINK break pass: a name arrives unchecked
+    # from any copy drained, and the picker draws it every frame. Each row
+    # below is a second name for the Mac's real key, sorting before
+    # "pauls-mbp", so it is the name shown.
+    it "cuts a name to NAME_MAX and draws no control or separator character, whatever a copy carried" do
+      with_machines do |lenovo, mac|
+        with_home_and_copy(lenovo, mac) do |home, copy_path|
+          on_the_mac(mac, copy_path, "on the Mac") { }
+          home.import_from!(copy_path)
+          key = home.db.query_one("SELECT public_key FROM identity_keys WHERE fingerprint = ?", mac.root.fingerprint, as: Bytes)
+          shown = -> { Burl::Identity::Link.machines(home.db, lenovo.root.fingerprint).first.name }
+          shown.call.should eq("pauls-mbp")
+
+          home.db.exec("INSERT INTO identity_keys (fingerprint, public_key, name, kind) VALUES (?, ?, ?, 'root')",
+            mac.root.fingerprint, key, "0" * 65_536)
+          # The fixture fired: the long row is the one shown.
+          shown.call.should start_with("0000")
+          shown.call.size.should eq(Burl::Identity::Link::NAME_MAX)
+          shown.call.should end_with("…")
+
+          home.db.exec("INSERT INTO identity_keys (fingerprint, public_key, name, kind) VALUES (?, ?, ?, 'root')",
+            mac.root.fingerprint, key, "\npauls\u202E-mbp x\u0000")
+          shown.call.should eq("pauls -mbp x")
+        end
+      end
+    end
+  end
+
+  describe ".display_name" do
+    it "keeps a plain name, and reads an empty or all-control name as (no name)" do
+      Burl::Identity::Link.display_name("pauls-mbp").should eq("pauls-mbp")
+      Burl::Identity::Link.display_name("").should eq("(no name)")
+      Burl::Identity::Link.display_name("\n\t‎").should eq("(no name)")
+      Burl::Identity::Link.display_name("x" * Burl::Identity::Link::NAME_MAX).should eq("x" * Burl::Identity::Link::NAME_MAX)
+    end
+  end
+
+  # burl-support2's L3: half? runs for every line a linked machine wrote,
+  # so a copy carrying junk rows under one pair must not cost a verify per
+  # row per read.
+  describe ".half? remembered" do
+    it "verifies each junk signature once, and answers a known good half without verifying again" do
+      with_machines do |lenovo, mac|
+        with_home_and_copy(lenovo, mac) do |home, copy_path|
+          on_the_mac(mac, copy_path, "on the Mac") { }
+          home.import_from!(copy_path)
+          lenovo.acting { Burl::Identity::Link.sign_half!(home.db, lenovo.signer, mac.root.fingerprint) }
+          200.times do |i|
+            home.db.exec("INSERT INTO cross_signatures (signer_fingerprint, signed_fingerprint, signature) VALUES (?, ?, ?)",
+              mac.root.fingerprint, lenovo.root.fingerprint, Random.new(i).random_bytes(64))
+          end
+          verdicts = Burl::Identity::Link::VERDICTS
+          before = verdicts.computed
+          Burl::Identity::Link.half?(home.db, mac.root.fingerprint, lenovo.root.fingerprint).should be_false
+          # The fixture fired: the 200 junk rows were each verified once.
+          (verdicts.computed - before).should eq(200)
+          again = verdicts.computed
+          Burl::Identity::Link.half?(home.db, mac.root.fingerprint, lenovo.root.fingerprint).should be_false
+          (verdicts.computed - again).should eq(0)
+
+          # Lenovo's own half is good: once known, it is one lookup.
+          Burl::Identity::Link.half?(home.db, lenovo.root.fingerprint, mac.root.fingerprint).should be_true
+          known = verdicts.computed
+          Burl::Identity::Link.half?(home.db, lenovo.root.fingerprint, mac.root.fingerprint).should be_true
+          (verdicts.computed - known).should eq(0)
+          # And a good signature known from one file is no half in a file
+          # that doesn't hold it.
+          home.db.exec("DELETE FROM cross_signatures WHERE signer_fingerprint = ?", lenovo.root.fingerprint)
+          Burl::Identity::Link.half?(home.db, lenovo.root.fingerprint, mac.root.fingerprint).should be_false
+        end
+      end
+    end
   end
 end
 
@@ -381,6 +454,18 @@ describe Burl::Identity::Words do
     Burl::Identity::Words.for(words_fp(0x00_u8)).should eq("abandon . abandon . abandon . abandon . abandon")
     Burl::Identity::Words.for(words_fp(0xff_u8)).should eq("zoo . zoo . zoo . zoo . zoo")
     Burl::Identity::Words.for(words_fp(0x7f_u8), 3).should eq("legal . winner . thank")
+  end
+
+  # Every vector above is one byte repeated, so it reads the same in any
+  # byte order: a Words that took the digest backwards would pass them all
+  # (burl-support2's break pass). BIP-39's own non-uniform vector, its
+  # 16 bytes of entropy then zeros to 32, pins the order: forwards it is
+  # BIP-39's published "ozone drill grab fiber curtain ...", and backwards
+  # it would be five "abandon"s.
+  it "reads the digest first byte first, as BIP-39 does" do
+    digest = "9e885d952ad362caeb4efe34a8e91bd2".hexbytes + Bytes.new(16)
+    fingerprint = "SHA256:" + Base64.strict_encode(digest).rstrip('=')
+    Burl::Identity::Words.for(fingerprint).should eq("ozone . drill . grab . fiber . curtain")
   end
 
   it "gives nil for anything that is not a SHA-256 fingerprint" do

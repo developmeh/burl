@@ -128,23 +128,43 @@ module Burl
       # were never on screen (burl-support2's break pass, burl-coordinator's
       # must-fix). Cleared on the way in, so a press on the picker's first
       # frame, before anything was seen, signs nothing.
-      @link_seen = [] of String
+      @link_seen = {} of Int32 => String
+
+      # The picker's first shown row, and how many rows showed on the last
+      # frame (L4).
+      @link_scroll = 0
+      @link_fit = 0
+
+      # The machine under the pointer when the button went DOWN on a Link
+      # button, or nil. raygui fires a button on the RELEASE over it,
+      # wherever the press began, and a drain can re-sort the list while the
+      # button is held, so @link_seen alone proves only that the list held
+      # still for the last frame, not that it shows what the person pressed
+      # (burl-support2's M1 on the LINK break pass). Set on every press, to
+      # nil when the press was not on a Link button, so a stale capture can
+      # never match a later release.
+      @link_pressed : String? = nil
 
       LINK_LIST_CHANGED = "The list changed as you pressed Link, so nothing was signed. Check the words, then press Link again."
 
       # link-dialog mark 4.
       def open_link_picker! : Nil
         identity_show!("link")
-        @link_seen = [] of String
+        @link_seen = {} of Int32 => String
+        @link_scroll = 0
+        @link_pressed = nil
       end
 
-      # A press on the picker's row `index`. Signs for the machine that row
-      # showed on the last frame, and only if the row still holds it;
+      # A release on the picker's row `index`. Signs only when the machine
+      # under the pointer at the press, the machine the row showed on the
+      # last frame and the machine it holds now are one and the same;
       # otherwise it signs nothing and says the list changed.
       def link_press!(index : Int32) : Nil
         identity_say!(nil)
+        pressed = @link_pressed
+        @link_pressed = nil
         seen = @link_seen[index]?
-        if seen.nil? || link_candidates[index]?.try(&.fingerprint) != seen
+        if seen.nil? || pressed != seen || link_candidates[index]?.try(&.fingerprint) != seen
           identity_say!(LINK_LIST_CHANGED)
           return
         end
@@ -271,15 +291,65 @@ module Burl
             draw_text(line, left, row, LINK_FONT_SIZE, Palette.muted)
             row += IDENTITY_LINE_H + 2
           end
-          @link_seen = [] of String
+          @link_seen = {} of Int32 => String
           return row
         end
-        fit = ((bottom - row) // LINK_PICK_ROW_H).clamp(0, candidates.size)
+        fit = link_fit_rows(bottom - row, candidates.size)
         box_h = fit * LINK_PICK_ROW_H
+        link_wheel!(left, row, text_w, box_h)
+        first = @link_scroll
+        draw_link_pick_rows(candidates[first, fit], first, left, row, text_w)
+        row += box_h
+        more_above, more_below = first, candidates.size - first - fit
+        if more_above + more_below > 0
+          draw_text("#{more_above} more above, #{more_below} more below: scroll the list to see them",
+            left + 10, row + 4, LINK_SMALL_SIZE + 1, Palette.muted)
+          record_region("panel.identity.more", left, row + 4, text_w, IDENTITY_LINE_H)
+          row += IDENTITY_LINE_H + 4
+        end
+        row
+      end
+
+      # How many candidate rows fit in `height`, keeping a line for "N
+      # more" when they don't all fit. Also clamps the scroll to the list.
+      private def link_fit_rows(height : Int32, total : Int32) : Int32
+        fit = (height // LINK_PICK_ROW_H).clamp(0, total)
+        fit = ((height - IDENTITY_LINE_H - 4) // LINK_PICK_ROW_H).clamp(0, total) if fit < total
+        @link_fit = fit
+        @link_scroll = @link_scroll.clamp(0, Math.max(0, total - fit))
+        fit
+      end
+
+      private def link_wheel!(x : Int32, y : Int32, w : Int32, h : Int32) : Nil
+        wheel = Raylib.get_mouse_wheel_move
+        return if wheel == 0
+        mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
+        return unless mx >= x && mx < x + w && my >= y && my < y + h
+        link_scroll_by!(wheel > 0 ? -1 : 1)
+      end
+
+      # Moves the picker's list by `rows`, clamped to the list (burl-support2's
+      # L4: rows a hostile copy adds, sorting first, must not push a real
+      # machine out of reach).
+      def link_scroll_by!(rows : Int32) : Nil
+        @link_scroll = (@link_scroll + rows).clamp(0, Math.max(0, link_candidates.size - @link_fit))
+      end
+
+      # The candidates the picker shows now, by their place in the list.
+      def link_visible : Array(Burl::Identity::Link::Machine)
+        link_candidates[@link_scroll, @link_fit]? || [] of Burl::Identity::Link::Machine
+      end
+
+      private def draw_link_pick_rows(visible : Array(Burl::Identity::Link::Machine), first : Int32,
+                                      left : Int32, row : Int32, text_w : Int32) : Nil
+        box_h = visible.size * LINK_PICK_ROW_H
         Raylib.draw_rectangle(left, row, text_w, box_h, Raylib::WHITE)
         draw_thin_outline(left, row, text_w, box_h, LINK_LIST_RULE)
         right = left + text_w - 10
-        candidates.first(fit).each_with_index do |machine, i|
+        press = Raylib.mouse_button_pressed?(Raylib::MouseButton::Left)
+        @link_pressed = nil if press
+        mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
+        visible.each_with_index do |machine, i|
           top = row + i * LINK_PICK_ROW_H
           draw_hrule(left + 1, top, text_w - 2, LINK_ROW_RULE) if i > 0
           draw_link_name(machine.name, left + 10, top + 8)
@@ -291,11 +361,14 @@ module Burl
           record_region("panel.identity.candidate", left, top, text_w, LINK_PICK_ROW_H)
           link = Raylib::Rectangle.new(x: (right - LINK_PICK_W).to_f32, y: (top + 40).to_f32,
             width: LINK_PICK_W.to_f32, height: LINK_BUTTON_H.to_f32)
-          link_press!(i) if Raygui.button(link, "Link") != 0
+          if press && mx >= link.x && mx < link.x + link.width && my >= link.y && my < link.y + link.height
+            @link_pressed = machine.fingerprint
+          end
+          link_press!(first + i) if Raygui.button(link, "Link") != 0
         end
-        # What the person saw this frame, for a press handled on the next.
-        @link_seen = candidates.first(fit).map(&.fingerprint)
-        row + box_h
+        # What the person saw this frame, by place in the whole list, for a
+        # press handled on the next.
+        @link_seen = visible.each_with_index.to_h { |machine, i| {first + i, machine.fingerprint} }
       end
 
       # The one button at the panel's foot: Close on the dialog, Cancel on

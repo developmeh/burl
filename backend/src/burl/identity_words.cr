@@ -12,8 +12,10 @@ module Burl
     # key with the same words. The spec checks the list's hash, so no edit
     # to it can pass unnoticed.
     #
-    # Each word is the next 11 bits of the fingerprint's SHA-256, most
-    # significant first, the way BIP-39 reads its entropy. A key gets five
+    # Each word is the next 11 bits of the digest the fingerprint spells
+    # (its 32 bytes after "SHA256:", which are the key's SHA-256; NOT a
+    # hash of the fingerprint's text), first byte first, most significant
+    # bit first, the way BIP-39 reads its entropy. A key gets five
     # words, 55 bits (REVIEW 1555, item 4): at three, 33 bits, someone able
     # to put a key in your file could make keys until one matched in hours.
     module Words

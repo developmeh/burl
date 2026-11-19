@@ -570,7 +570,21 @@ class Burl::UI::App
 
   # What the picker drew on the last frame, as `draw_link_pick_step` leaves it.
   def idlink_seen=(fingerprints : Array(String)) : Nil
-    @link_seen = fingerprints
+    @link_seen = fingerprints.each_with_index.to_h { |fp, i| {i, fp} }
+  end
+
+  # The machine under the pointer when the button went down (M1).
+  def idlink_pressed=(fingerprint : String?) : Nil
+    @link_pressed = fingerprint
+  end
+
+  # How many picker rows the last frame fitted (L4).
+  def idlink_fit=(rows : Int32) : Nil
+    @link_fit = rows
+  end
+
+  def idlink_seen_from(first : Int32, fingerprints : Array(String)) : Nil
+    @link_seen = fingerprints.each_with_index.to_h { |fp, i| {first + i, fp} }
   end
 
   # The next frame: `machines_row_shown?` is decided once a frame.
@@ -700,12 +714,14 @@ describe "a Link press when the picker's list changes under it (ID1-LINK)" do
       # A drain lands before the press is handled: box sorts first.
       Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, box) }
       app.link_candidates.map(&.name).should eq(["box", "nas"])
+      app.idlink_pressed = nas.fingerprint
       app.link_press!(0)
       app.idapp_error.should eq(Burl::UI::App::LINK_LIST_CHANGED)
       idlink_signed_for(db, home.fingerprint).should be_empty
       app.idapp_state[0].should eq("link")
       # The next frame draws both; a press on nas's row signs nas, by its fingerprint.
       app.idlink_seen = [box.fingerprint, nas.fingerprint]
+      app.idlink_pressed = nas.fingerprint
       app.link_press!(1)
       app.idapp_error.should be_nil
       idlink_signed_for(db, home.fingerprint).should eq(["nas"])
@@ -724,6 +740,89 @@ describe "a Link press when the picker's list changes under it (ID1-LINK)" do
       app.link_press!(0)
       app.idapp_error.should eq(Burl::UI::App::LINK_LIST_CHANGED)
       idlink_signed_for(db, home.fingerprint).should be_empty
+    end
+  end
+
+  # burl-support2's M1: raygui fires Link on the release, wherever the
+  # press began, and the list can re-sort while the button is held. Here
+  # the press goes down on nas, a drain lands mid-hold, the next frame
+  # draws box in row 0, and the release lands on row 0's Link. The row
+  # and the last frame agree on box, and nothing was ever pressed on box.
+  it "signs nothing when the list re-sorts while the button is held, though the last frame agreed" do
+    with_idapp do |app, agent, store, db|
+      home = idlink_key(agent, "lenovo", add: true)
+      nas = idlink_key(agent, "nas", add: false)
+      box = idlink_key(agent, "box", add: false)
+      store.update! { |c| c.global = home }
+      Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, nas) }
+      app.idapp_step("settings")
+      app.idapp_step("identity-machines")
+      app.idapp_step("identity-link-open")
+      app.idlink_seen = [nas.fingerprint]
+      app.idlink_pressed = nas.fingerprint
+      Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, box) }
+      # The frames drawn while held: row 0 is box, and the last one says so.
+      app.idlink_seen = [box.fingerprint, nas.fingerprint]
+      app.link_candidates[0].name.should eq("box")
+      app.link_press!(0)
+      app.idapp_error.should eq(Burl::UI::App::LINK_LIST_CHANGED)
+      idlink_signed_for(db, home.fingerprint).should be_empty
+    end
+  end
+
+  it "signs nothing for a release on Link when the press began somewhere else" do
+    with_idapp do |app, agent, store, db|
+      home = idlink_key(agent, "lenovo", add: true)
+      nas = idlink_key(agent, "nas", add: false)
+      store.update! { |c| c.global = home }
+      Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, nas) }
+      app.idapp_step("settings")
+      app.idapp_step("identity-machines")
+      app.idapp_step("identity-link-open")
+      app.idlink_seen = [nas.fingerprint]
+      app.idlink_pressed = nil
+      app.link_press!(0)
+      app.idapp_error.should eq(Burl::UI::App::LINK_LIST_CHANGED)
+      idlink_signed_for(db, home.fingerprint).should be_empty
+      # Control: the same release, pressed on nas, signs nas.
+      app.idlink_pressed = nas.fingerprint
+      app.link_press!(0)
+      idlink_signed_for(db, home.fingerprint).should eq(["nas"])
+    end
+  end
+end
+
+# burl-support2's L4: a hostile copy's roots, named to sort first, must
+# not push a real machine out of the picker's reach.
+describe "the Link picker when more machines ask than fit (ID1-LINK)" do
+  it "scrolls to a machine below the attacker's rows, says how many more there are, and links the row it showed" do
+    with_idapp do |app, agent, store, db|
+      home = idlink_key(agent, "lenovo", add: true)
+      real = idlink_key(agent, "pauls-mbp", add: false)
+      store.update! { |c| c.global = home }
+      Burl::WriteTransaction.open(db.db) do |conn|
+        Burl::Identity.record_root!(conn, real)
+        10.times { |i| Burl::Identity.record_root!(conn, idlink_key(agent, "0000-#{i}", add: false)) }
+      end
+      app.idapp_step("settings")
+      app.idapp_step("identity-machines")
+      app.idapp_step("identity-link-open")
+      app.link_candidates.size.should eq(11)
+      app.link_candidates.last.name.should eq("pauls-mbp")
+      app.idlink_fit = 3
+      app.link_visible.map(&.name).should_not contain("pauls-mbp")
+      app.link_scroll_by!(100)
+      visible = app.link_visible
+      visible.size.should eq(3)
+      visible.last.name.should eq("pauls-mbp")
+      app.link_scroll_by!(-100)
+      app.link_visible.first.name.should eq("0000-0")
+      app.link_scroll_by!(8)
+      app.idlink_seen_from(8, app.link_visible.map(&.fingerprint))
+      app.idlink_pressed = real.fingerprint
+      app.link_press!(10)
+      app.idapp_error.should be_nil
+      idlink_signed_for(db, home.fingerprint).should eq(["pauls-mbp"])
     end
   end
 end

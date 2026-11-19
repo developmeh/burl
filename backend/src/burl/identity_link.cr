@@ -65,16 +65,77 @@ module Burl
       # Whether this file holds a half by `signer` over `signed` that
       # verifies. Rows that do not verify are skipped, so a junk row under
       # the same two fingerprints changes nothing.
+      #
+      # **Remembered, because it is asked for every line a linked machine
+      # wrote** (`yours?` → `linked?`), and a copy carrying many junk rows
+      # under one pair would otherwise cost an Ed25519 verify per row per
+      # line (burl-support2's L3 on the LINK break pass). Whether a
+      # signature verifies depends on (signer, signed, signature) alone:
+      # `Identity.keys_for` answers only the key that hashes to `signer`,
+      # so there is one key, and one statement. So each signature is
+      # verified once per process, in any file, and a pair whose good
+      # signature is known is answered by one primary-key lookup.
       def self.half?(db : DB::Database | DB::Connection, signer : String, signed : String) : Bool
         return false if signer == signed
+        if good = VERDICTS.good(signer, signed)
+          return true if db.query_one?(<<-SQL, signer, signed, good, as: Int64)
+            SELECT 1 FROM cross_signatures
+            WHERE signer_fingerprint = ? AND signed_fingerprint = ? AND signature = ?
+            SQL
+        end
         keys = Identity.keys_for(db, signer)
         return false if keys.empty?
         bytes = statement(signer, signed)
-        db.query_all(<<-SQL, signer, signed, as: Bytes).any? { |sig| keys.any? { |key| Identity.verify?(key, bytes, sig) } }
+        db.query_all(<<-SQL, signer, signed, as: Bytes).any? do |sig|
           SELECT signature FROM cross_signatures
           WHERE signer_fingerprint = ? AND signed_fingerprint = ?
           SQL
+          VERDICTS.verdict(signer, signed, sig) { keys.any? { |key| Identity.verify?(key, bytes, sig) } }
+        end
       end
+
+      # The verdicts `half?` remembers. Bounded: past `CAP` it starts over,
+      # which costs verifies again and never a wrong answer.
+      class Verdicts
+        CAP = 100_000
+
+        def initialize
+          @verdicts = {} of {String, String, String} => Bool
+          @good = {} of {String, String} => Bytes
+          @computed = 0_i64
+          @mutex = Mutex.new
+        end
+
+        def good(signer : String, signed : String) : Bytes?
+          @mutex.synchronize { @good[{signer, signed}]? }
+        end
+
+        def verdict(signer : String, signed : String, signature : Bytes, & : -> Bool) : Bool
+          key = {signer, signed, signature.hexstring}
+          known = @mutex.synchronize { @verdicts[key]? }
+          return known unless known.nil?
+          valid = yield
+          @mutex.synchronize { @computed += 1 }
+          @mutex.synchronize do
+            @verdicts.clear if @verdicts.size >= CAP
+            @verdicts[key] = valid
+            @good[{signer, signed}] = signature.dup if valid
+          end
+          valid
+        end
+
+        # How many signatures were actually verified, for the spec that
+        # checks a second read verifies none.
+        def computed : Int64
+          @mutex.synchronize { @computed }
+        end
+
+        def size : Int32
+          @mutex.synchronize { @verdicts.size }
+        end
+      end
+
+      VERDICTS = Verdicts.new
 
       def self.state(db : DB::Database | DB::Connection, home : String, other : String) : State
         return State::None if home == other
@@ -111,9 +172,28 @@ module Burl
           next if fingerprint == home || seen.includes?(fingerprint)
           next unless key.size == 32 && Identity.fingerprint(key) == fingerprint
           seen << fingerprint
-          machines << Machine.new(fingerprint, name, home ? state(db, home, fingerprint) : State::None)
+          machines << Machine.new(fingerprint, display_name(name), home ? state(db, home, fingerprint) : State::None)
         end
         machines.sort_by { |m| {m.name, m.fingerprint} }
+      end
+
+      # The longest name a machine shows, in characters.
+      NAME_MAX = 64
+
+      # A machine's name as it may be drawn. Names arrive unchecked, from
+      # any copy this file drained (`Import.union_identity!` verifies
+      # nothing), so a hostile one could be 64 KB long, which the picker's
+      # truncation measures again every frame, or could hold a newline that
+      # draws over the line below (burl-support2's M2 on the LINK break
+      # pass). Cut to `NAME_MAX` before anything else, so nothing after
+      # this ever touches the long string. Control, format and line or
+      # paragraph separator characters become spaces, and so do bidi
+      # overrides, which are format characters. An empty result reads
+      # "(no name)". The name is never evidence of anything: the words are.
+      def self.display_name(name : String) : String
+        cut = name.size > NAME_MAX ? name[0, NAME_MAX - 1] + "…" : name
+        clean = cut.gsub(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/, " ").strip
+        clean.empty? ? "(no name)" : clean
       end
 
       # Signs this machine's half of a link with `other`, through
