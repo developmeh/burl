@@ -1,0 +1,10 @@
+# burl-support's F1 control: a window where the tabs and both chips (the
+# questions filter and, since REVIEW 1522 S3, "✎ new remarks") fit on one
+# line, and nothing wraps. It was 1100x700 until S3's chip made that wrap
+# (wrapping is the design: Paul, 2026-11-06); 1200x700 is where both fit.
+# The two clicks are the bell and its Open updates action, which sit at the
+# window's right edge, so they move with its width (+100 px each).
+updates true
+region_within body.updates.filter body.updates
+region_within body.updates.count body.updates
+updates_wrapped false

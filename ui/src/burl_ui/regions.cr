@@ -267,6 +267,7 @@ module Burl
         body.updates
         body.updates.tab
         body.updates.filter
+        body.updates.remarks_filter
         body.updates.row
         body.updates.further
         body.updates.turn_on

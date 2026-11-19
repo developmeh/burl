@@ -1,6 +1,0 @@
-# burl-support's F1 control: at 1100x700 (pane 400-860) the tabs and the
-# filter fit on one line, and nothing wraps.
-updates true
-region_within body.updates.filter body.updates
-region_within body.updates.count body.updates
-updates_wrapped false
