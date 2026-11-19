@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import type { SeatIo } from '../hooks/seats'
-import { formatElapsed, type Holder, isInWorktree, MAX_HOPS, ownerOf, ownSlot, parseLine, ranges, parseGoDuration, readSlots, slotOf, slotText } from '../hooks/slots'
+import { formatElapsed, type Holder, isInWorktree, MAX_HOPS, ownerOf, ownSlot, parseLine, ranges, parseGoDuration, parseRfc3339, readSlots, slotOf, slotText } from '../hooks/slots'
 
 const HOME = '/home/t'
 const DIR = `${HOME}/.claude/burl-slots`
@@ -502,5 +502,33 @@ describe('reservations', () => {
     expect(parseGoDuration('45m0s')).toBe(45 * 60_000)
     expect(parseGoDuration('8 hours')).toBeNaN()
     expect(parseGoDuration('')).toBeNaN()
+  })
+})
+
+// burl-support2's BOXONLY pass: the board reads a start time exactly as Go
+// does, so it never shows "held" for a file every run refuses.
+describe('parseRfc3339', () => {
+  test('takes what Go writes and what Go parses', () => {
+    expect(parseRfc3339('2026-11-19T07:00:00Z')).toBe(Date.UTC(2026, 10, 19, 7))
+    expect(parseRfc3339('2026-11-19T02:00:00-05:00')).toBe(Date.UTC(2026, 10, 19, 7))
+    expect(parseRfc3339('2026-11-19T07:00:00.5Z')).toBe(Date.UTC(2026, 10, 19, 7) + 500)
+  })
+
+  test('refuses what Go refuses and Date.parse would take', () => {
+    for (const text of ['2026-11-19', '2026-11-19 07:00:00Z', '2026-11-19T07:00:00', '2026-11-19t07:00:00z', '2026-13-01T00:00:00Z', '2026-02-30T00:00:00Z', '2026-11-19T24:00:00Z']) {
+      expect(parseRfc3339(text)).toBeNaN()
+    }
+  })
+
+  test('a file whose start Go would refuse reads as a problem on the board', async () => {
+    const reading = await read({ [`${DIR}/reserved-desktop`]: 'owner: o\nreason: r\nstart: 2026-11-19 07:00:00Z\nmax_age: 8h0m0s\n' })
+
+    expect(reading?.reservations?.[0]?.problem).toBe('no start time')
+  })
+
+  test('a file named reserved- with nothing after is a problem', async () => {
+    const reading = await read({ [`${DIR}/reserved-`]: '' })
+
+    expect(reading?.reservations?.[0]?.problem).toBe('it names no builder')
   })
 })

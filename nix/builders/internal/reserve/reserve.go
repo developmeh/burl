@@ -40,6 +40,8 @@ type Reservation struct {
 	Reason  string
 	Start   time.Time
 	MaxAge  time.Duration
+	// Path is the file it was read from, named in every message about it.
+	Path string
 	// Problem is set when the file could not be read as a reservation. It
 	// is still a reservation: a run refuses on it rather than guessing.
 	Problem string
@@ -55,35 +57,64 @@ func (r Reservation) Expired(now time.Time) bool {
 	return r.Problem == "" && now.Sub(r.Start) > r.MaxAge
 }
 
+// Future reports whether the reservation starts after now: a clock or a
+// hand edit gone wrong, which would otherwise never expire.
+func (r Reservation) Future(now time.Time) bool {
+	return r.Problem == "" && r.Start.After(now.Add(time.Minute))
+}
+
+// Quote is a builder name as a shell reads it back: single-quoted, so a
+// name with a space or nothing in it still names one argument.
+func Quote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
 // Describe is the reservation in one clause, for a refusal or the board:
 // `the desktop is reserved by burl-mutation since 02:00 (5h10m ago, for at
-// most 8h): #532`. label is the builder's label ("the desktop").
+// most 8h): #532 (/…/reserved-desktop)`. label is the builder's label ("the
+// desktop"). The file's path is always named, so a refusal that persists
+// because the file cannot be removed says what to look at.
 func (r Reservation) Describe(label string, now time.Time) string {
 	if r.Problem != "" {
-		return fmt.Sprintf("%s has a reservation file that cannot be read (%s)", label, r.Problem)
+		return fmt.Sprintf("%s has a reservation file that cannot be read (%s; %s)", label, r.Problem, r.Path)
 	}
-	return fmt.Sprintf("%s is reserved by %s since %s (%s ago, for at most %s): %s",
+	return fmt.Sprintf("%s is reserved by %s since %s (%s ago, for at most %s): %s (%s)",
 		label, r.Owner, r.Start.Local().Format("2006-01-02 15:04"),
-		now.Sub(r.Start).Truncate(time.Minute), r.MaxAge, r.Reason)
+		now.Sub(r.Start).Truncate(time.Minute), r.MaxAge, r.Reason, r.Path)
 }
 
 // Load reads every reservation in slotDir, sorted by builder. A missing
-// directory is no reservations.
+// directory is no reservations. It lists the directory rather than
+// globbing it, so a slot directory whose path holds a glob character
+// (`[`) still finds every file (burl-support2, BOXONLY pass).
 func Load(slotDir string) ([]Reservation, error) {
-	matches, err := filepath.Glob(filepath.Join(slotDir, Prefix+"*"))
+	entries, err := os.ReadDir(slotDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	sort.Strings(matches)
+	var names []string
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), Prefix) {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
 	var out []Reservation
-	for _, m := range matches {
-		out = append(out, read(m))
+	for _, n := range names {
+		out = append(out, read(filepath.Join(slotDir, n)))
 	}
 	return out, nil
 }
 
 func read(path string) Reservation {
-	r := Reservation{Builder: strings.TrimPrefix(filepath.Base(path), Prefix)}
+	r := Reservation{Builder: strings.TrimPrefix(filepath.Base(path), Prefix), Path: path}
+	if r.Builder == "" { // rule:reserveemptyname
+		r.Problem = "it names no builder; remove it: rm " + Quote(path)
+		return r
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		r.Problem = err.Error()
@@ -97,6 +128,10 @@ func read(path string) Reservation {
 		if ok {
 			fields[k] = v
 		}
+	}
+	if err := sc.Err(); err != nil {
+		r.Problem = "unreadable: " + err.Error()
+		return r
 	}
 	r.Owner, r.Reason = fields["owner"], fields["reason"]
 	start, err := time.Parse(time.RFC3339, fields["start"])
@@ -150,7 +185,7 @@ func Take(slotDir string, r Reservation) error {
 func Release(slotDir, builder string) error {
 	err := os.Remove(Path(slotDir, builder))
 	if errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("%s is not reserved", builder)
+		return fmt.Errorf("%s is not reserved", Quote(builder))
 	}
 	return err
 }

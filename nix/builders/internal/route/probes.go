@@ -203,8 +203,7 @@ func (l Live) Held(path string) bool {
 func (Live) JustOf(ref string) (string, string) {
 	system := map[string]string{"amd64": "x86_64", "arm64": "aarch64"}[runtime.GOARCH] + "-" + runtime.GOOS
 	attr := fmt.Sprintf("%s#devShells.%s.default.nativeBuildInputs", ref, system)
-	out, err := run([]string{"nix", "eval", "--raw", attr, "--apply",
-		`xs: toString (map (p: p.outPath) (builtins.filter (p: (p.pname or "") == "just") xs))`}, 120, false)
+	out, err := run(JustEval(attr), 120, false)
 	path := strings.TrimSpace(out)
 	if err != nil || path == "" || strings.Contains(path, " ") {
 		return "", fmt.Sprintf("under a reservation a check runs as the devshell's own just, and %s carries no single just (%v)", attr, err)
@@ -214,4 +213,13 @@ func (Live) JustOf(ref string) (string, string) {
 		return "", fmt.Sprintf("under a reservation a check runs as the devshell's own just, and %s is not on this machine; nothing is built here while a builder is reserved. Realise it once the reservation ends (nix develop %s -c true)", path, ref)
 	}
 	return just, ""
+}
+
+// JustEval is JustOf's command. Import-from-derivation is off: an IFD
+// would build here, on the daemon a reservation keeps every build away
+// from (burl-support2, B3; no IFD in flake.nix today, by grep).
+func JustEval(attr string) []string {
+	return []string{"nix", "eval", "--option", "allow-import-from-derivation", "false", // rule:justnoifd
+		"--raw", attr, "--apply",
+		`xs: toString (map (p: p.outPath) (builtins.filter (p: (p.pname or "") == "just") xs))`}
 }

@@ -2,6 +2,8 @@ package route
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -37,7 +39,7 @@ func BuilderLabel(cfg *config.Config, name string) string {
 			return b.Name
 		}
 	}
-	return name
+	return reserve.Quote(name) + " (unknown builder)"
 }
 
 // Refusal is why a run of this kind cannot start under these
@@ -48,11 +50,16 @@ func BuilderLabel(cfg *config.Config, name string) string {
 func Refusal(cfg *config.Config, rs []reserve.Reservation, kind string, now time.Time) string {
 	for _, r := range rs {
 		desc := r.Describe(BuilderLabel(cfg, r.Builder), now)
+		release := "burl-route release " + reserve.Quote(r.Builder)
 		switch {
+		case r.Problem != "" && r.Builder == "":
+			return desc // its Problem carries the rm
 		case r.Problem != "": // rule:reserveproblem
-			return desc + ". Read it, then release it: burl-route release " + r.Builder
+			return desc + ". Read it, then release it: " + release
+		case r.Future(now): // rule:reservefuture
+			return desc + "; it starts in the future, so it would never expire. Release it (" + release + "), then reserve it again"
 		case r.Expired(now): // rule:reserveexpired
-			return desc + "; it is past its max age, so nothing builds until its owner says whether the run is done. Release it (burl-route release " + r.Builder + ") or take it again with a new max age"
+			return desc + "; it is past its max age, so nothing builds until its owner says whether the run is done. Release it (" + release + "), then reserve it again if the run goes on"
 		}
 	}
 	if kind == "boxcheck" || kind == "boxbuild" || len(rs) == 0 { // rule:reservelocal
@@ -121,4 +128,37 @@ func PinEnv(nixConfig, store string) string {
 		nixConfig += "\n"
 	}
 	return nixConfig + "store = " + store
+}
+
+// InFlight lists the runs already holding a lock in slotDir when a
+// builder is reserved: each `lock: holder line`. They started before the
+// reservation and run on unpinned, and nix may still hand their
+// derivations to the reserved builder (burl-support2, B1). `reserve`
+// shows them and refuses unless told to go ahead anyway.
+func InFlight(slotDir string, held func(path string) bool) []string {
+	entries, err := os.ReadDir(slotDir)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range entries {
+		name := e.Name()
+		if strings.HasPrefix(name, reserve.Prefix) || e.IsDir() {
+			continue
+		}
+		path := filepath.Join(slotDir, name)
+		if !held(path) { // rule:inflightheld
+			continue
+		}
+		line, _ := os.ReadFile(path)
+		holder := strings.TrimSpace(string(line))
+		if i := strings.LastIndex(holder, "\n"); i >= 0 {
+			holder = holder[i+1:]
+		}
+		if holder == "" {
+			holder = "(no holder line)"
+		}
+		out = append(out, name+": "+holder)
+	}
+	return out
 }

@@ -133,3 +133,11 @@ runreserverefuse	internal/run/run.go	s/why != "" \{/false {/
 runreserveskip	internal/run/run.go	s/if route\.IsReserved\(w\.reservations, b\.Name\) \{/if false {/
 runpincommand	internal/run/run.go	s/if pinned \{/if false {/
 runpinstore	internal/run/run.go	s/if pinned \{/if false {/
+# burl-support2's BOXONLY pass. runreread and inflightheld are B1: a run
+# that ignores a reservation taken while it waited, and a reserve that
+# misses runs already in flight.
+runreread	internal/run/run.go	s/rs, err := reserve\.Load\(w\.Cfg\.SlotDir\)/rs, err := w.reservations, error(nil)/
+inflightheld	internal/route/pin.go	s/if !held\(path\) \{/if false {/
+reservefuture	internal/route/pin.go	s/case r\.Future\(now\):/case false:/
+justnoifd	internal/route/probes.go	s/"--option", "allow-import-from-derivation", "false", //
+reserveemptyname	internal/reserve/reserve.go	s/if r\.Builder == "" \{/if false {/

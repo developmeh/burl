@@ -352,3 +352,12 @@ describe('reserved builders', () => {
     expect(texts(board({ slots: FREE }), 90)[1]).toBe('check: free | slots 1-4 free')
   })
 })
+
+describe('reserved builders, burl-support2 pass', () => {
+  test('a start over a minute ahead says so, as Go refuses it', () => {
+    const r = { builder: 'desktop', owner: 'burl-mutation', reason: 'x', start: NOW + 2 * 3_600_000, maxAgeMs: 3_600_000, problem: null, known: true }
+    expect(texts(board({ slots: { ...FREE, reservations: [r] } }), 100)[1]).toBe(
+      'desktop RESERVED by burl-mutation, STARTS IN THE FUTURE: every run refuses until released',
+    )
+  })
+})

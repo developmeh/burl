@@ -128,3 +128,38 @@ func TestAnExpiredReservationRefusesABoxRunToo(t *testing.T) {
 		t.Fatalf("refusal lacks the reason:\n%s", stderr)
 	}
 }
+
+// burl-support2's B1: a reservation taken while the run waits is read
+// again just before the command runs. Taken here at the desktop's ask,
+// after the run's first read.
+type reservingOnAsk struct {
+	fakeProbes
+	dir, builder string
+}
+
+func (r reservingOnAsk) Ask(config.Builder) string {
+	_ = reserve.Take(r.dir, reserve.Reservation{Builder: r.builder, Owner: "late", Reason: "taken mid-run", Start: time.Now(), MaxAge: time.Hour})
+	return "free"
+}
+
+func TestABuilderReservedWhileTheRunWaitedIsNotBuiltOn(t *testing.T) {
+	w, r, _, stderr := pinWorld(t, "boxbuild", "nix", "build", ".#x")
+	w.Probes = reservingOnAsk{dir: w.Cfg.SlotDir, builder: "desktop"}
+	if rc := w.Run(); rc != 2 || r.called {
+		t.Fatalf("rc %d, ran %v:\n%s", rc, r.called, stderr)
+	}
+	if !strings.Contains(stderr.String(), "was reserved while this run waited") {
+		t.Fatalf("no reason:\n%s", stderr)
+	}
+}
+
+func TestAReservationTakenWhileTheRunWaitedPinsIt(t *testing.T) {
+	w, r, _, stderr := pinWorld(t, "boxbuild", "nix", "build", ".#x")
+	w.Probes = reservingOnAsk{dir: w.Cfg.SlotDir, builder: "aws"}
+	if rc := w.Run(); rc != 0 || !r.called {
+		t.Fatalf("rc %d, ran %v:\n%s", rc, r.called, stderr)
+	}
+	if nc := envOf(r.env, "NIX_CONFIG"); !strings.HasSuffix(nc, "store = ssh-ng://samuraipanzer@deskbox?ssh-key=/home/paulscoder/.ssh/deskbox_builder_ed25519") {
+		t.Fatalf("not pinned to the desktop's store: %q", nc)
+	}
+}

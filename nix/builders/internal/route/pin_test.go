@@ -1,6 +1,8 @@
 package route
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -122,7 +124,7 @@ func TestAnExpiredReservationRefusesEveryRun(t *testing.T) {
 	for _, kind := range []string{"build", "boxbuild", "boxcheck"} {
 		f := free()
 		p := decideUnder(t, f, deskReserved(9*time.Hour), kind, "nix", "build", ".#x")
-		if p.Exit != 2 || !strings.Contains(all(p), "past its max age") || !strings.Contains(all(p), "burl-route release desktop") {
+		if p.Exit != 2 || !strings.Contains(all(p), "past its max age") || !strings.Contains(all(p), "burl-route release 'desktop'") {
 			t.Fatalf("kind %q under an expired reservation:\n%s", kind, all(p))
 		}
 		if len(f.calls) != 0 {
@@ -134,7 +136,7 @@ func TestAnExpiredReservationRefusesEveryRun(t *testing.T) {
 func TestAnUnreadableReservationRefusesEveryRun(t *testing.T) {
 	rs := []reserve.Reservation{{Builder: "desktop", Problem: "no start time"}}
 	p := decideUnder(t, free(), rs, "boxbuild", "nix", "build", ".#x")
-	if p.Exit != 2 || !strings.Contains(all(p), "cannot be read (no start time)") {
+	if p.Exit != 2 || !strings.Contains(all(p), "cannot be read (no start time;") {
 		t.Fatalf("not refused:\n%s", all(p))
 	}
 }
@@ -144,5 +146,67 @@ func TestAReservedBoxLeavesTheDesktopAndPinsIt(t *testing.T) {
 	p := decideUnder(t, free(), rs, "boxbuild", "nix", "build", ".#x")
 	if !strings.HasPrefix(line(p, "route"), "desktop ") || line(p, "pin") != "on desktop: NIX_CONFIG+=store = ssh-ng://samuraipanzer@deskbox?ssh-key=/home/paulscoder/.ssh/deskbox_builder_ed25519" {
 		t.Fatalf("with the box reserved:\n%s", all(p))
+	}
+}
+
+// burl-support2's BOXONLY pass.
+
+func TestAReservationStartingInTheFutureRefuses(t *testing.T) {
+	rs := []reserve.Reservation{{Builder: "desktop", Owner: "o", Reason: "r", Start: now.Add(2 * time.Hour), MaxAge: time.Hour, Path: "/s/reserved-desktop"}}
+	p := decideUnder(t, free(), rs, "boxbuild", "nix", "build", ".#x")
+	if p.Exit != 2 || !strings.Contains(all(p), "starts in the future") {
+		t.Fatalf("a future reservation did not refuse:\n%s", all(p))
+	}
+}
+
+func TestEveryRefusalNamesTheFileAndQuotesTheName(t *testing.T) {
+	for _, r := range []reserve.Reservation{
+		{Builder: "desk top", Owner: "o", Reason: "r", Start: now.Add(-9 * time.Hour), MaxAge: time.Hour, Path: "/s/reserved-desk top"},
+		{Builder: "desk top", Problem: "no max age", Path: "/s/reserved-desk top"},
+	} {
+		why := Refusal(cfg(t), []reserve.Reservation{r}, "build", now)
+		for _, want := range []string{"/s/reserved-desk top", "burl-route release 'desk top'", "'desk top' (unknown builder)"} {
+			if !strings.Contains(why, want) {
+				t.Errorf("refusal %q lacks %q", why, want)
+			}
+		}
+	}
+}
+
+func TestAnEmptyNameRefusesWithAnRmHint(t *testing.T) {
+	r := reserve.Reservation{Builder: "", Problem: "it names no builder; remove it: rm '/s/reserved-'", Path: "/s/reserved-"}
+	why := Refusal(cfg(t), []reserve.Reservation{r}, "boxbuild", now)
+	if !strings.Contains(why, "rm '/s/reserved-'") || strings.Contains(why, "burl-route release") {
+		t.Fatalf("refusal = %q", why)
+	}
+}
+
+func TestTheJustEvalTurnsImportFromDerivationOff(t *testing.T) {
+	got := strings.Join(JustEval(".#x"), " ")
+	if !strings.Contains(got, "--option allow-import-from-derivation false") {
+		t.Fatalf("JustEval = %q", got)
+	}
+}
+
+func TestInFlightListsHeldLocksOnly(t *testing.T) {
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"boxcheck1":        "check 41 in /r at D: just check\n",
+		"slot2":            "",
+		"deskcheck1":       "check 42 in /q at D: nix build\n",
+		"reserved-desktop": "owner: x\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	held := func(p string) bool {
+		b := filepath.Base(p)
+		return b == "boxcheck1" || b == "slot2" || b == "reserved-desktop"
+	}
+	got := InFlight(dir, held)
+	want := []string{"boxcheck1: check 41 in /r at D: just check", "slot2: (no holder line)"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("InFlight = %q, want %q", got, want)
 	}
 }

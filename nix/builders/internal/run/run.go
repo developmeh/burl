@@ -388,6 +388,35 @@ func (w *World) remote(kind string) int {
 		own = routed
 	}
 	ownName := own.Name
+	// Read again just before the command runs: a builder reserved while
+	// this run waited for a lock or a wake must still pin it, and the run
+	// must not start on the builder just reserved (burl-support2, B1).
+	rs, err := reserve.Load(w.Cfg.SlotDir) // rule:runreread
+	if err != nil {
+		w.say("%v", err)
+		clear(held)
+		return 2
+	}
+	if why := route.Refusal(w.Cfg, rs, kind, w.Now()); why != "" {
+		w.say("%s", why)
+		clear(held)
+		return 2
+	}
+	if route.IsReserved(rs, ownName) {
+		w.say("%s was reserved while this run waited; nothing was built. Run it again and it goes elsewhere", label(*own))
+		clear(held)
+		return 2
+	}
+	if len(rs) > 0 && !pinned {
+		var why string
+		if argv, why = route.PinCommand(argv, w.Probes.JustOf); why != "" {
+			w.say("%s", why)
+			clear(held)
+			return 2
+		}
+		pinned = true
+	}
+	w.reservations = rs
 	if pinned {
 		w.say("building in %s's own store while %s (plan 281, BOXONLY)", label(*own), w.heldLabels())
 	} else if dead := w.wedged(ownName); dead != nil { // rule:runfailfast

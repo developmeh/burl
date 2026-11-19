@@ -362,6 +362,23 @@ export function parseGoDuration(text: string): number {
   return parts.reduce((sum, [, n, unit]) => sum + Number(n) * GO_UNIT_MS[unit], 0)
 }
 
+// A start time as Go's time.Parse(time.RFC3339, ...) takes it, and NaN for
+// anything Go refuses: `T` and `Z` as written, an offset that is always
+// present, fields in range, fractional seconds allowed. Date.parse takes
+// far more (a bare date, a space for the T, no offset), and the board
+// must not show "held" for a file every run refuses as unreadable
+// (burl-support2, BOXONLY pass).
+export function parseRfc3339(text: string): number {
+  const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)(\.\d+)?(Z|([+-])(\d\d):(\d\d))$/.exec(text)
+  if (m === null) return Number.NaN
+  const [, y, mo, d, h, mi, s, , , , oh, om] = m
+  const days = new Date(Date.UTC(Number(y), Number(mo), 0)).getUTCDate()
+  if (+mo < 1 || +mo > 12 || +d < 1 || +d > days || +h > 23 || +mi > 59 || +s > 59) return Number.NaN
+  if (oh !== undefined && (+oh > 23 || +om > 59)) return Number.NaN
+
+  return Date.parse(text)
+}
+
 export function parseReservation(builder: string, text: string | null, known: boolean | null): Reservation {
   const fields = new Map<string, string>()
   for (const line of (text ?? '').split('\n')) {
@@ -370,10 +387,11 @@ export function parseReservation(builder: string, text: string | null, known: bo
   }
   const owner = fields.get('owner') ?? ''
   const reason = fields.get('reason') ?? ''
-  const start = Date.parse(fields.get('start') ?? '')
+  const start = parseRfc3339(fields.get('start') ?? '')
   const maxAgeMs = parseGoDuration(fields.get('max_age') ?? '')
   const problem =
-    text === null ? 'unreadable'
+    builder === '' ? 'it names no builder'
+    : text === null ? 'unreadable'
     : Number.isNaN(start) ? 'no start time'
     : !(maxAgeMs > 0) ? 'no max age'
     : owner === '' || reason === '' ? 'no owner or no reason'
@@ -422,6 +440,9 @@ export function hoursMinutes(ms: number): string {
 export function reservationText(r: Reservation, now: number): string {
   const name = r.known === false ? `${r.builder} (unknown builder)` : r.builder
   if (r.problem !== null) return `${name} RESERVED (file unreadable): burl-route reservations`
+  // As Go's Future: a start over a minute ahead never expires, so every run
+  // refuses on it.
+  if (r.start > now + 60_000) return `${name} RESERVED by ${r.owner}, STARTS IN THE FUTURE: every run refuses until released`
   const elapsed = now - r.start
   const span = `${hoursMinutes(elapsed)} of ${hoursMinutes(r.maxAgeMs)}`
   if (elapsed > r.maxAgeMs) return `${name} RESERVED by ${r.owner}, ${span}, PAST MAX AGE: every run refuses until released`

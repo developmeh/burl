@@ -3,6 +3,7 @@ package reserve
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -96,5 +97,50 @@ func TestDescribeNamesOwnerReasonAndAge(t *testing.T) {
 		if !strings.Contains(s, want) {
 			t.Errorf("Describe = %q, missing %q", s, want)
 		}
+	}
+}
+
+// burl-support2's BOXONLY pass.
+
+func TestAFileNamingNoBuilderIsAProblemWithAnRmHint(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(Path(dir, ""), []byte(""), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := Load(dir)
+	if len(got) != 1 || !strings.Contains(got[0].Problem, "rm '"+Path(dir, "")+"'") {
+		t.Fatalf("Load = %+v", got)
+	}
+}
+
+func TestLoadRecordsThePathAndDescribeNamesIt(t *testing.T) {
+	dir := t.TempDir()
+	_ = Take(dir, mutation())
+	got, _ := Load(dir)
+	if got[0].Path != Path(dir, "desktop") || !strings.Contains(got[0].Describe("the desktop", t0), Path(dir, "desktop")) {
+		t.Fatalf("path %q, describe %q", got[0].Path, got[0].Describe("the desktop", t0))
+	}
+}
+
+func TestLoadFindsFilesUnderAPathWithAGlobCharacter(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "slots[1]")
+	if err := Take(dir, mutation()); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Load(dir); err != nil || len(got) != 1 {
+		t.Fatalf("Load under %q = %v, %v", dir, got, err)
+	}
+}
+
+func TestAFutureStartIsFutureNotExpired(t *testing.T) {
+	r := mutation()
+	if !r.Future(t0.Add(-2*time.Minute)) || r.Future(t0) || r.Expired(t0.Add(-2*time.Minute)) {
+		t.Fatal("Future/Expired disagree about a start two minutes ahead")
+	}
+}
+
+func TestQuoteSurvivesASpaceAndAQuote(t *testing.T) {
+	if got := Quote("desk top's"); got != `'desk top'\''s'` {
+		t.Fatalf("Quote = %s", got)
 	}
 }
