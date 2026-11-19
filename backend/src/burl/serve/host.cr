@@ -158,7 +158,7 @@ module Burl
       # `/receive` drains, and it is named here in full rather than as a
       # shape, which is the decision #448 is.
       ROUTES = ["/", "/host", "/roots", "/burl", "/file/:hash",
-                Web::SESSION_ROUTE, RECEIVE_ROUTE, Web::IMPORT_LINK_ROUTE]
+                Web::SESSION_ROUTE, RECEIVE_ROUTE, Web::IMPORT_LINK_ROUTE, FORK_ROUTE]
 
       # The 409's body when the notebook being served was replaced on disk
       # and a request was refused for it (`ReplacedRefused`), in the
@@ -196,7 +196,7 @@ module Burl
       # sentence #448's own scoping found could be true of the comment
       # and false of the dispatch at the same time, which a `.size` a
       # spec reads cannot be.
-      NON_GET_ROUTES = [Web::SESSION_ROUTE, RECEIVE_ROUTE]
+      NON_GET_ROUTES = [Web::SESSION_ROUTE, RECEIVE_ROUTE, FORK_ROUTE]
 
       # What a by-hash request's path starts with. Split out because
       # `/file/<hash>` is matched by prefix where the whole-path routes
@@ -207,6 +207,24 @@ module Burl
       # than a shape, unlike `FILE_PREFIX`: there is one of these per
       # server, not one per resource.
       RECEIVE_ROUTE = "/receive"
+
+      # Where a phone asks for a fork of one note and its subtree (plan
+      # 1507, SLICE DROID-PULL). POST, because it writes at home: the fork
+      # is recorded and its tree pinned, as `Fork.write!` does for a fork a
+      # person makes. Opted in by its own flag (`@forks_enabled`), off by
+      # default, and behind the same gate as everything else. With
+      # `retire=<copy_id>` it first forgets the phone's previous fork, but
+      # only a fork this route made and only once it has drained
+      # (`Fork.retire!`), so home keeps one fork per phone, not one per
+      # sync. This route widens what a served notebook exposes, and
+      # REVIEW 1577's question to Paul says so.
+      FORK_ROUTE = "/fork"
+
+      # The fork's copy id, so the phone can retire it on its next pull.
+      COPY_HEADER = "X-Burl-Copy-Id"
+
+      # What `retire=` did: the copy id and `Fork::Retired#message`.
+      RETIRED_HEADER = "X-Burl-Retired"
 
       # The upload size this route will accept before refusing with 413,
       # checked twice: against `Content-Length` before a byte is read,
@@ -341,6 +359,7 @@ module Burl
                      @log : IO? = STDERR,
                      @host_key : HostKey = HostKey.generate,
                      @receive_enabled : Bool = false,
+                     @forks_enabled : Bool = false,
                      @max_receive_bytes : Int64 = MAX_RECEIVE_BYTES,
                      @source_address : Proc(String?) = -> { Discovery.source_address },
                      @address_poll : Time::Span = ADDRESS_POLL,
@@ -445,6 +464,7 @@ module Burl
           case path
           when Web::SESSION_ROUTE then return serve_session_exchange(context)
           when RECEIVE_ROUTE      then return serve_receive(context)
+          when FORK_ROUTE         then return serve_fork(context)
           end
         end
 
@@ -716,6 +736,61 @@ module Burl
       # an escaping exception anyway and answered 500, but it never gets
       # the chance to delete a half-written spool file, because it does
       # not know this method has one.
+      # POST /fork?note=<stable id>[&retire=<copy id>]: a fork of that note
+      # and its subtree, written for the caller, recorded and pinned at home
+      # with `Fork::SERVED_REASON`, and streamed back with its copy id and
+      # digest. The file is unlinked once open, as `/burl`'s snapshot is.
+      private def serve_fork(context : HTTP::Server::Context) : Nil
+        case admit(context)
+        in Gate::Verdict::Throttled
+          return refuse(context, 429, "too many attempts for this code; wait for it to change")
+        in Gate::Verdict::Denied
+          return refuse(context, 401, "a current code is required in #{CODE_HEADER}, or sign in at /")
+        in Gate::Verdict::Admitted
+          # fall through
+        end
+        return refuse(context, 403, "forking is disabled on this host") unless @forks_enabled
+
+        params = context.request.query_params
+        stable_id = params["note"]?
+        return refuse(context, 400, "POST #{FORK_ROUTE}?note=<stable id> names the note to fork") unless stable_id
+        note_id = Notes.new(@database.db).resolve_stable_id(stable_id)
+        return refuse(context, 404, "no note #{stable_id} on this host") unless note_id
+
+        retired = params["retire"]?.try { |copy_id| {copy_id, Fork.retire!(@database, copy_id)} }
+
+        path = File.join(@spool, "burl-fork-#{Process.pid}-#{Random::Secure.hex(6)}.burl")
+        result = begin
+          Fork.write!(@database, note_id, path, reason: Fork::SERVED_REASON)
+        rescue ex : Fork::Error
+          return refuse(context, 409, ex.message || "the fork could not be written")
+        end
+
+        file = File.open(path, "rb")
+        begin
+          File.delete(path)
+          digest = Digest::SHA256.new
+          buffer = Bytes.new(64 * 1024)
+          while (read = file.read(buffer)) > 0
+            digest.update(buffer[0, read])
+          end
+          file.rewind
+          response = context.response
+          response.headers[COPY_HEADER] = result.copy_id
+          response.headers[DIGEST_HEADER] = digest.final.hexstring
+          if pair = retired
+            response.headers[RETIRED_HEADER] = "#{pair[0]} #{pair[1].message}"
+          end
+          response.content_type = "application/octet-stream"
+          response.content_length = file.size
+          IO.copy(file, response)
+          log("200 #{FORK_ROUTE} #{stable_id} -> #{result.copy_id}" +
+              (retired ? ", retire #{retired[0]}: #{retired[1].message}" : ""))
+        ensure
+          file.close
+        end
+      end
+
       private def serve_receive(context : HTTP::Server::Context) : Nil
         case admit(context)
         in Gate::Verdict::Throttled

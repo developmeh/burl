@@ -21,7 +21,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *publish-html* _PATH_ _DIRECTORY_ [--root=_NOTE_] [--depth=_N_|--depth=all] [--links=relative|absolute] [--base-url=_URL_]++
 *burl-backend* *snapshot* _PATH_ _DESTINATION_ [--without-attachments=true|false]++
 *burl-backend* *fork* _PATH_ _NOTE_ _DESTINATION_ [--children=true|false] [--depth=_N_|--depth=all] [--links-out=true|false] [--backlinks=true|false] [--guidance=true|false]++
-*burl-backend* *serve* _PATH_ [--bind=_ADDRESS_] [--port=_N_] [--receive=true|false]++
+*burl-backend* *serve* _PATH_ [--bind=_ADDRESS_] [--port=_N_] [--receive=true|false] [--forks=true|false]++
 *burl-backend* *roots* _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]++
 *burl-backend* *fetch* _URL_ _DESTINATION_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._] [--resume=true|false]++
 *burl-backend* *related* _PATH_ _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]++
@@ -191,7 +191,7 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	the fork. _PATH_'s notes are not changed; _PATH_ records the fork,
 	so the file can be imported back with *merge*.
 
-*serve* _PATH_ [*--bind=*_ADDRESS_] [*--port=*_N_] [*--receive=*(*true*|*false*)]
+*serve* _PATH_ [*--bind=*_ADDRESS_] [*--port=*_N_] [*--receive=*(*true*|*false*)] [*--forks=*(*true*|*false*)]
 	Listen until interrupted and print the six-digit code a client
 	needs to reach this database (ADR-0034). Binds 127.0.0.1 unless
 	*--bind* names something else -- reaching the LAN is a second,
@@ -200,6 +200,14 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	merged into _PATH_. The host's key lives in *serve_host_key* (see
 	FILES) and outlives the session; its fingerprint is what a client
 	pins on first use.
+
+	With *--forks=true*, a device holding the code may also ask for a
+	fork of one note and the notes under it, and receives it as a
+	*.burl* to work in and send back. Each fork is recorded in _PATH_,
+	as *fork* records one. When the device asks for its next fork, it
+	names its previous one, and *serve* forgets that fork once it has
+	been merged back. It never forgets a fork made with *fork*. Off
+	unless asked for, like *--receive*.
 
 	When the bound address is not loopback, *serve* also announces
 	itself with mDNS on UDP port 5353, so that the Serve panel of
