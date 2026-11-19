@@ -7,9 +7,11 @@
 # "budgets gate, targets wait for their fixes"), which were set on the
 # real notebook. The gate runs on the synthetic one, which a nix store
 # can hold. Where the synthetic notebook meets his number, his number is
-# the budget. Where it does not, today's synthetic median x1.5 (his rule,
-# "today plus headroom") is a `pending` budget: it warns and cannot fail
-# until he rules on it, because it is looser than he asked for.
+# the budget. Where it does not, his number is still the limit, as a
+# `pending` budget: it warns and cannot fail. He ruled so on 2026-11-19
+# for burl-mcp warm start and the long note: "both read as over until
+# something makes them faster, so they stay warn-only". (They were today
+# x1.5 until then, looser than he asked for.)
 #
 # Each machine is measured at n=5 after a warm-up run; each row's note
 # gives that machine's median today (synthetic notebook, nix sandbox).
@@ -24,11 +26,11 @@
 # 0.75 x the cpu count; the desk carries the same ratio (9 of 12 cpus).
 # Every summary prints its load beside the write p10s, so the line can
 # move as real checks add points.
-32 cpus, AMD EPYC 9R14	start.warm	pending	966	644 ms today; Paul's 500 was set on the real notebook (324 ms there)
+32 cpus, AMD EPYC 9R14	start.warm	pending	500	644 ms today; Paul kept his 500 (324 ms on the real notebook) as a warning, ruled 2026-11-19
 32 cpus, AMD EPYC 9R14	start.cold	record	-	recorded, not gated (Paul)
 32 cpus, AMD EPYC 9R14	tools_list	budget	100	56 ms today
 32 cpus, AMD EPYC 9R14	read.small	budget	10	3.5 ms today
-32 cpus, AMD EPYC 9R14	read.large	pending	84	56 ms today; Paul's 60 was 2x the real long note (29 ms) and is 1.07x here
+32 cpus, AMD EPYC 9R14	read.large	pending	60	56 ms today; Paul kept his 60 (2x the real long note, 29 ms) as a warning, ruled 2026-11-19
 32 cpus, AMD EPYC 9R14	grep.large	budget	50	24 ms today; Paul's synth budget
 32 cpus, AMD EPYC 9R14	search	budget	50	26 ms today; Paul's synth budget
 32 cpus, AMD EPYC 9R14	tree	budget	900	660 ms today; Paul's synth budget
@@ -49,7 +51,7 @@
 # The desktop, a dedicated headless build box since 2026-11-18: measured
 # run 2 at load 3.3, beside run 1 (its first, cold) within ~6%. Both
 # rebuilt on the desk itself, checked from their own logs.
-12 cpus, AMD Ryzen 5 5600G	start.warm	pending	820	547 ms today; Paul's 500 was set on the real notebook (324 ms there)
+12 cpus, AMD Ryzen 5 5600G	start.warm	pending	500	547 ms today; Paul kept his 500 (324 ms on the real notebook) as a warning, ruled 2026-11-19
 12 cpus, AMD Ryzen 5 5600G	start.cold	record	-	recorded, not gated (Paul)
 12 cpus, AMD Ryzen 5 5600G	tools_list	budget	100	51 ms today
 12 cpus, AMD Ryzen 5 5600G	read.small	budget	10	3.2 ms today

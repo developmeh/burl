@@ -89,7 +89,7 @@ arm over-then-under-is-flaky 0 '^FLAKY +start\.warm +over, then not: median=700 
 # pending: over is a WARN, never a FAIL.
 summary "$t/pend.txt" "AMD EPYC 9R14" 3 "start.warm 400 390" "tools_list 50 49" "read.large 90 80" "frames.type.slow_share 3 2" "start.cold 1 1"
 cmd=(bash "$gate" "$B" "$t/pend.txt")
-arm pending-over-warns 0 '^WARN +read\.large .*pending budget=60 .*not failing until Paul rules'
+arm pending-over-warns 0 '^WARN +read\.large .*pending budget=60 .*warn only, as Paul ruled'
 
 # warn: over its target warns with the numbers, never fails.
 summary "$t/type.txt" "AMD EPYC 9R14" 3 "start.warm 400 390" "tools_list 50 49" "read.large 50 48" "frames.type.slow_share 25 20" "start.cold 1 1"

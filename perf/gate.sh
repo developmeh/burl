@@ -24,7 +24,8 @@
 #   budget   PASS, or FAIL when the median AND p10 are both over <limit>
 #            (one slow draw cannot fail it)
 #   pending  judged like a budget, but over it is a WARN, not a FAIL: a
-#            budget waiting on Paul's ruling (plan 1509)
+#            limit Paul keeps as a warning until the code meets it
+#            (plan 1509, ruled 2026-11-19)
 #   warn     WARN when the median is over <limit> (a target), PASS when
 #            not, never FAIL: typing, until its fix lands (Paul)
 #   record   NOT JUDGED, why=<note>: cold start (Paul)
@@ -132,7 +133,7 @@ awk -F'\t' -v second="$second" '
         continue
       }
       if (!over(f, m, lim)) { say("PASS", sprintf("%s  %s  %s=%s  load=%s", m, vals(f, m), (k == "pending" ? "pending budget" : "budget"), lim, load)); continue }
-      if (k == "pending") { say("WARN", sprintf("%s  %s  pending budget=%s  load=%s  (over; not failing until Paul rules: %s)", m, vals(f, m), lim, load, RN[r])); continue }
+      if (k == "pending") { say("WARN", sprintf("%s  %s  pending budget=%s  load=%s  (over; warn only, as Paul ruled: %s)", m, vals(f, m), lim, load, RN[r])); continue }
       if (second == "") { say("FAIL", sprintf("%s  %s  budget=%s  load=%s  (candidate: re-run before reporting)", m, vals(f, m), lim, load)); fails++; continue }
       if (!S[second, m]) { say("FAIL", sprintf("%s  %s  budget=%s  load=%s  re-run: not in its summary", m, vals(f, m), lim, load)); fails++; continue }
       # A re-run above the line cannot clear a reading taken below it.
