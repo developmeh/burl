@@ -1,0 +1,12 @@
+# Plan 430 BUG UPCRASH (note 1550). The verb note is edited: its body is
+# pasted with a last line "  # tidier", which the completer reads as a step
+# being typed with no match, so its list opens; then saved, then Esc, then
+# up twice to the recipe. Before the fix the stale list was drawn against
+# the recipe's three lines from the verb note's seventh, and burl-ui died
+# with an IndexError before its first frame. Predicted: the recipe is
+# shown, read, and no list is open on it.
+mode Tree
+selected 0
+row 0 title Tidy the inbox
+body_text Recipe: Tidy the inbox\n  Rename [[Inbox]] to "Inbox {today}" as box\n  Archive both box and [[Old]]
+recipe_complete_open false

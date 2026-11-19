@@ -952,6 +952,9 @@ module Burl
         # card it sits in.
         park_remark!
         @mode = Mode::Tree
+        # The completer's list is the editor's, and goes with it (plan 430,
+        # BUG UPCRASH; burl-coordinator's shape).
+        close_stale_recipe_complete!
         stamp_new_todos!
         flush_markdown_tasks!
         # Plan 285's backlog (Paul, 2026-10-06: "i just feel its

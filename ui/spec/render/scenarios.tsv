@@ -8271,3 +8271,8 @@ relayout-image-arrives	expand-all,down,find,type::30,find-open,frame:5,attach:%I
 # Plan 285 N1, a view toggle: ten done tasks above the caret hidden at
 # frame 5. In the golden, "Line 20" is at the same height as before.
 relayout-hide-done-read	expand-all,down,find,type::40,find-open,find,type::30,find-open,frame:5,toggle-completed-tasks	9	1280x800
+
+
+# Plan 430 BUG UPCRASH: leaving an edited verb note with the completer open,
+# then opening a shorter note, crashed burl-ui; now the list is not drawn.
+recipe-complete-left-open	expand-all,down,down,edit-body,select-all,clipboard:Verb: Archive both {a: note} and {b: note}\n  Doc: Archives two notes.\n  a: The first.\n  b: The second.\n  Archive a\n  Archive b\n  # tidier,paste,save,escape,up,up	4	1280x800

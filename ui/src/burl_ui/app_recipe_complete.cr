@@ -53,15 +53,30 @@ module Burl
       @rc_slot : Int32 = 0
       # `{row, start}` Escape dismissed, so typing on does not reopen it.
       @rc_dismissed : {Int32, Int32}? = nil
+      # The note the list was opened on. Its rows and its anchor are rows
+      # of that note's text.
+      @rc_note : Int64? = nil
 
+      # Whether the list is open: opened, on the note shown, while that note
+      # is in the editor itself (`EditBody` alone: a line conflict rewrites
+      # lines with no sync, burl-support2's R2). `@rc_open` alone is not
+      # that (plan 430, BUG UPCRASH,
+      # note 1550): only `#sync_recipe_complete!` clears it, and that runs
+      # in editing frames, so leaving the editor with the list open left
+      # it set. Opening another note then drew it against that note's
+      # text, and `#recipe_complete_anchor` read a row the note did not
+      # have -- an IndexError, found by recipe-verb-changed's script (paste
+      # a verb note's last line, Esc, up to a shorter note). Every reader
+      # asks this, so a list left set by a note no longer edited is not
+      # drawn, reported or acted on, and the next editing frame syncs it.
       def recipe_complete_open? : Bool
-        @rc_open
+        @rc_open && @mode == Mode::EditBody && @rc_note == @body_note_id
       end
 
       # Whether a slot is being filled, which is when `[[` is this list's
       # and not the link picker's.
       def recipe_slot_active? : Bool
-        @rc_open && @rc_stage.slot?
+        recipe_complete_open? && @rc_stage.slot?
       end
 
       # **The one hook**, called at the end of every editing frame before
@@ -104,6 +119,7 @@ module Burl
         return close_recipe_complete! unless vocabulary.best(tokens).empty?
         return if @rc_open && @rc_stage.step? && @rc_row == cursor.row && @rc_query == typed
         @rc_open = true
+        @rc_note = @body_note_id
         @rc_stage = RecipeCompleteStage::Step
         @rc_row, @rc_start, @rc_step, @rc_query = cursor.row, start, start, typed
         @rc_offers = Burl::Recipe::Complete.steps(typed, vocabulary)
@@ -125,6 +141,28 @@ module Burl
       private def reset_recipe_selection! : Nil
         @rc_selected = 0
         @rc_scroll.scroll_to(0)
+      end
+
+      # Closes the list when the editor it belongs to is no longer open
+      # (BUG UPCRASH). Called where the editor is left and at the start of
+      # every frame's update, so no list survives a leave by any path, and
+      # nothing is left for a re-entry to draw from a stale row. The editor
+      # is `EditBody` itself: in a line conflict or the spell menu over it
+      # the list closes too, and the caret re-derives it on the next
+      # editing frame (burl-support2's R2).
+      private def close_stale_recipe_complete! : Nil
+        close_recipe_complete! if @rc_open && @mode != Mode::EditBody
+      end
+
+      # Whether the list's row is a row of the text in the editor now, and
+      # if not, closes the list (BUG UPCRASH's last line of defence,
+      # burl-coordinator). Every reader that indexes the editor by
+      # `@rc_row` asks this first, so a route nobody has found that changes
+      # the text under an open list closes the list instead of raising.
+      private def recipe_complete_row_in_range? : Bool
+        return true if @rc_row < @body_editor.line_count
+        close_recipe_complete!
+        false
       end
 
       private def close_recipe_complete! : Nil
@@ -220,7 +258,7 @@ module Burl
       end
 
       private def move_recipe_selection(delta : Int32) : Nil
-        return unless @rc_open
+        return unless recipe_complete_open? && recipe_complete_row_in_range?
         @rc_scroll.follow!
         count = @rc_stage.step? ? @rc_offers.size : @rc_values.size
         @rc_selected = stepped_selection(@rc_selected, delta, count)
@@ -230,7 +268,7 @@ module Burl
       # then that slot; in a slot, the selected value, then the next slot.
       # With nothing to accept (the no-match row) Enter is the editor's.
       def accept_recipe_complete! : Nil
-        return unless @rc_open
+        return unless recipe_complete_open? && recipe_complete_row_in_range?
         if @rc_stage.step?
           offer = @rc_offers[@rc_selected]? || return close_and_newline!
           replace_recipe_text!(@rc_start, offer.phrase.elements.take_while(&.is_a?(String)).join(" "))
@@ -247,7 +285,7 @@ module Burl
       # Tab: in a slot, keep what was typed and go to the next slot; at a
       # step, the same as Enter.
       def tab_recipe_complete! : Nil
-        return unless @rc_open
+        return unless recipe_complete_open? && recipe_complete_row_in_range?
         # An unmatched step has nothing to insert, and Tab is no newline; it
         # puts the list away as Escape does, or the next frame reopens it.
         return dismiss_recipe_complete! if @rc_stage.step? && @rc_offers.empty?
@@ -278,6 +316,7 @@ module Burl
         end
         insert_recipe_text!(" ")
         @rc_open = true
+        @rc_note = @body_note_id
         @rc_stage = RecipeCompleteStage::Slot
         @rc_phrase = phrase
         @rc_slot = slot
