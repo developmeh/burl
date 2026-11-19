@@ -4,13 +4,14 @@
 # about 30 px, and the held line's room gives that up (burl-coordinator,
 # 2026-11-05: the bell stays in every footer). The reason goes first, then
 # the notebook's name is cut 4 characters sooner: "scenario.b.." where it
-# was "scenario.burl..". The two strings are only this short when the room
+# was "scenario.burl..". REVIEW 1522 S2's third bell number (remarks) takes
+# 26 px more, so it is "scena.." now. The two strings are only this short when the room
 # was measured with the bell's width, so they also pin that width being
 # asked without asking the footer: asking `#footer_bell_bounds` from the
 # held line recursed until the stack ran out, and burl-ui crashed here.
 mode Tree
 footer_chip read-only
 footer_save couldn't become writable - reopen to edit
-footer_file scenario.b..
+footer_file scena..
 region_count footer.bell 1
 bell - 0

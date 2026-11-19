@@ -4,4 +4,4 @@
 mode Tree
 # Since plan 369 slice 2 the footer bell takes 40 px from this zone; the
 # line still cuts cleanly with the footer's own "..".
-footer_file imported scenario-2.burl - 1 note(s) reor..
+footer_file imported scenario-2.burl - 1 note(s) ..
