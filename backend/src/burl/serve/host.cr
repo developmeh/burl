@@ -208,31 +208,6 @@ module Burl
       # server, not one per resource.
       RECEIVE_ROUTE = "/receive"
 
-      # Where a phone asks for a fork of one note and its subtree (plan
-      # 1507, SLICE DROID-PULL). POST, because it writes at home: the fork
-      # is recorded and its tree pinned, as `Fork.write!` does for a fork a
-      # person makes. Opted in by its own flag (`@forks_enabled`), off by
-      # default, and behind the same gate as everything else. With
-      # `retire=<copy_id>` it first forgets the phone's previous fork, but
-      # only a fork this route made and only once it has drained
-      # (`Fork.retire!`), so home keeps one fork per phone, not one per
-      # sync. This route widens what a served notebook exposes, and
-      # REVIEW 1577's question to Paul says so.
-      FORK_ROUTE = "/fork"
-
-      # What the phone's picker lists (plan 1507, DROID-PULL; Paul's
-      # answer to REVIEW 1578 Q4): every note's stable id, parent, title
-      # and how many notes a fork of it would carry, and nothing else --
-      # no body, no attachment. GET, behind the same gate, and only with
-      # `@forks_enabled`, because it exists only to choose a fork.
-      TITLES_ROUTE = "/titles"
-
-      # The fork's copy id, so the phone can retire it on its next pull.
-      COPY_HEADER = "X-Burl-Copy-Id"
-
-      # What `retire=` did: the copy id and `Fork::Retired#message`.
-      RETIRED_HEADER = "X-Burl-Retired"
-
       # The upload size this route will accept before refusing with 413,
       # checked twice: against `Content-Length` before a byte is read,
       # and again against a running count while the body streams to the
@@ -744,105 +719,6 @@ module Burl
       # an escaping exception anyway and answered 500, but it never gets
       # the chance to delete a half-written spool file, because it does
       # not know this method has one.
-      # POST /fork?note=<stable id>[&retire=<copy id>]: a fork of that note
-      # and its subtree, written for the caller, recorded and pinned at home
-      # with `Fork::SERVED_REASON`, and streamed back with its copy id and
-      # digest. The file is unlinked once open, as `/burl`'s snapshot is.
-      private def serve_fork(context : HTTP::Server::Context) : Nil
-        case admit(context)
-        in Gate::Verdict::Throttled
-          return refuse(context, 429, "too many attempts for this code; wait for it to change")
-        in Gate::Verdict::Denied
-          return refuse(context, 401, "a current code is required in #{CODE_HEADER}, or sign in at /")
-        in Gate::Verdict::Admitted
-          # fall through
-        end
-        return refuse(context, 403, "forking is disabled on this host") unless @forks_enabled
-
-        params = context.request.query_params
-        stable_id = params["note"]?
-        return refuse(context, 400, "POST #{FORK_ROUTE}?note=<stable id> names the note to fork") unless stable_id
-        note_id = Notes.new(@database.db).resolve_stable_id(stable_id)
-        return refuse(context, 404, "no note #{stable_id} on this host") unless note_id
-
-        retired = params["retire"]?.try { |copy_id| {copy_id, Fork.retire!(@database, copy_id)} }
-
-        path = File.join(@spool, "burl-fork-#{Process.pid}-#{Random::Secure.hex(6)}.burl")
-        result = begin
-          Fork.write!(@database, note_id, path, reason: Fork::SERVED_REASON)
-        rescue ex : Fork::Error
-          return refuse(context, 409, ex.message || "the fork could not be written")
-        end
-
-        file = File.open(path, "rb")
-        begin
-          File.delete(path)
-          digest = Digest::SHA256.new
-          buffer = Bytes.new(64 * 1024)
-          while (read = file.read(buffer)) > 0
-            digest.update(buffer[0, read])
-          end
-          file.rewind
-          response = context.response
-          response.headers[COPY_HEADER] = result.copy_id
-          response.headers[DIGEST_HEADER] = digest.final.hexstring
-          if pair = retired
-            response.headers[RETIRED_HEADER] = "#{pair[0]} #{pair[1].message}"
-          end
-          response.content_type = "application/octet-stream"
-          response.content_length = file.size
-          IO.copy(file, response)
-          log("200 #{FORK_ROUTE} #{stable_id} -> #{result.copy_id}" +
-              (retired ? ", retire #{retired[0]}: #{retired[1].message}" : ""))
-        ensure
-          file.close
-        end
-      end
-
-      # GET /titles: `{"notes": [{"id", "parent", "title", "count"}]}`,
-      # parents before children and siblings in their order. `count` is
-      # the note and every note under it: what `/fork` would carry.
-      private def serve_titles(context : HTTP::Server::Context) : Nil
-        return refuse(context, 403, "forking is disabled on this host") unless @forks_enabled # rule:titlesforks
-        children = Hash(Int64?, Array(Int64)).new { |h, k| h[k] = [] of Int64 }
-        by_id = {} of Int64 => {Int64?, String, String}
-        @database.db.query("SELECT id, parent_id, stable_id, title FROM notes ORDER BY sort_key, id") do |rs|
-          rs.each do
-            id, parent, stable, title = rs.read(Int64), rs.read(Int64?), rs.read(String), rs.read(String)
-            children[parent] << id
-            by_id[id] = {parent, stable, title}
-          end
-        end
-        order = [] of Int64
-        stack = children[nil].reverse
-        until stack.empty?
-          id = stack.pop
-          order << id
-          children[id].reverse_each { |c| stack << c }
-        end
-        count = {} of Int64 => Int32
-        order.reverse_each { |id| count[id] = 1 + children[id].sum { |c| count[c] } } # rule:titlescount
-        context.response.content_type = "application/json"
-        JSON.build(context.response) do |json|
-          json.object do
-            json.field "notes" do
-              json.array do
-                order.each do |id|
-                  parent, stable, title = by_id[id]
-                  json.object do
-                    json.field "id", stable
-                    json.field "parent", parent.try { |p| by_id[p][1] }
-                    json.field "title", title
-                    json.field "count", count[id]
-                  end
-                end
-              end
-            end
-          end
-        end
-        log("200 #{TITLES_ROUTE} (#{order.size} notes)")
-      end
-
       private def serve_receive(context : HTTP::Server::Context) : Nil
         case admit(context)
         in Gate::Verdict::Throttled
@@ -1411,3 +1287,5 @@ module Burl
     end
   end
 end
+
+require "./host_phone"
