@@ -39,11 +39,27 @@ module Burl
       # Every change to identity.json from here. An identity.json this build
       # could not read is moved aside first, never written over, and the
       # footer says where it went (F3).
+      #
+      # A change that could not be written is said in the footer as a
+      # refusal, the way a binding's is ("binding not saved: the file is
+      # busy"): another burl held identity.json's lock past
+      # `Identity::Store::LOCK_WAIT`, or the file or its directory refused
+      # the write (`AtomicReplace.replace` refuses an existing file that is
+      # not writable, where a rename used to replace it), or the disk did
+      # (a full disk raises a plain IO::Error from the write or the fsync).
       private def identity_update!(&block : Burl::Identity::Config -> _) : Nil
         # Turning identity off or on, or changing its key, ends a pause on
         # the old key's agent (burl-fable item 3).
         clear_sign_refusal!
-        moved = identity_store.update!(&block) || return
+        begin
+          moved = identity_store.update!(&block) || return
+        rescue IO::TimeoutError
+          return say_refusal!("identity not saved: #{Burl::Identity::FILE} is busy")
+        rescue ex : IO::Error
+          # File::Error, and the plain IO::Error a full disk raises from
+          # the write or the fsync (burl-support2, I2).
+          return say_refusal!("identity not saved: #{ex.message}")
+        end
         say_status!("#{Burl::Identity::FILE} could not be read; kept as #{tilde(moved)}")
       end
 

@@ -272,7 +272,9 @@ describe Burl::Serve::RecentHosts do
                       "#{refused.size} refused with the lock held, #{reads} reads)"
         end
         missing.sort.should eq(refused.sort)
-        Dir.glob("#{path}.*.tmp").should be_empty
+        # Both spellings of a temporary: this module's own before plan 186
+        # moved the write to `AtomicReplace`, and the helper's hidden one.
+        Dir.glob(["#{path}.*.tmp", File.join(File.dirname(path), ".#{File.basename(path)}.*.tmp")]).should be_empty
       ensure
         children.each { |child| child.terminate unless child.terminated? }
       end

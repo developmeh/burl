@@ -1,6 +1,6 @@
 require "./platform"
 require "./settings"
-require "./atomic_replace"
+require "burl-backend/burl/atomic_replace"
 require "json"
 require "digest/sha256"
 
@@ -344,7 +344,7 @@ module Burl
         LOCK_WAIT = 500.milliseconds
 
         # Runs the block holding an exclusive lock on `.<name>.lock` beside
-        # the store's real file (through any symlink, `Settings.resolve`).
+        # the store's real file (through any symlink, `AtomicReplace.resolve`).
         # A lock file that cannot be opened, or a filesystem that refuses
         # `flock` (NFS without a lock daemon, ENOLCK), saves without it
         # and says so on stderr, as `Settings.locked` does: the merge then
@@ -366,7 +366,7 @@ module Burl
         # `AtomicReplace.replace`, the one `Settings` uses too (a first copy
         # here lost three things, which burl-support's break pass found):
         #
-        # - **Through symlinks.** The target is `Settings.resolve(path)`,
+        # - **Through symlinks.** The target is `AtomicReplace.resolve(path)`,
         #   so a trust file a dotfiles manager linked stays a link, and
         #   the managed copy is still the one burl reads.
         # - **The file's mode.** An existing file's permissions are put on

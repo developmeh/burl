@@ -1,6 +1,6 @@
 require "../discovery"
 require "./known_hosts"
-require "random/secure"
+require "../atomic_replace"
 
 module Burl
   module Serve
@@ -59,17 +59,16 @@ module Burl
           # reader applies to two spellings.
           newer = kept[key]?
           kept[key] = Entry.new(host, port, at, label) unless newer && newer.pulled_at > at
-          temp = "#{path}.#{Process.pid}.#{Random::Secure.hex(4)}.tmp"
-          begin
-            File.open(temp, "w") do |file|
-              kept.each_value do |entry|
-                file.puts("#{entry.host} #{entry.port} #{entry.pulled_at.to_rfc3339} #{entry.name}")
-              end
+          text = String.build do |io|
+            kept.each_value do |entry|
+              io.puts("#{entry.host} #{entry.port} #{entry.pulled_at.to_rfc3339} #{entry.name}")
             end
-            File.rename(temp, path)
-          ensure
-            File.delete?(temp)
           end
+          # `AtomicReplace.replace` (plan 186 backlog): a recent_hosts a
+          # dotfiles manager linked stays a link, and the temporary is
+          # fsynced before the rename. The lock stays this module's own,
+          # because a pull that cannot get it is skipped, not refused.
+          AtomicReplace.replace(path, text, nil, ->(io : IO, written : String) { io << written; nil })
         end
       rescue URI::Error | File::Error | IO::Error
         # A pull that finished is not failed by its bookkeeping: an
