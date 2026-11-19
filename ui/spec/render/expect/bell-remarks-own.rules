@@ -1,0 +1,5 @@
+# REVIEW 1522 S2, the control: remarks written as this machine's person
+# are your own and never new, so the middle number stays 0.
+mode Bell
+bell_popup true
+bell_remarks 0

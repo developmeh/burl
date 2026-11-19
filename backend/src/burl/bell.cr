@@ -1,4 +1,5 @@
 require "./notes"
+require "./remark_news"
 require "./search"
 require "./seen"
 
@@ -35,14 +36,28 @@ module Burl
     record Asking, note_id : Int64, title : String, open : Int32,
       question : String, asked_ms : Int64?, line_id : String?
 
+    # A remarked line with something new to you on it, a row of the
+    # Remarks tab (plan 369, REVIEW 1522 item 1, frame 369-R1): the note
+    # and the line, the newest new remark's author, time and words, and how
+    # many are new on the line, so `new_count - 1` are replies under it.
+    # `line_id` is resolved against the note as it is when the row is
+    # clicked, as `Asking`'s is.
+    record Remarking, note_id : Int64, title : String, line_id : String, line_text : String,
+      author : String, at : String, words : String, new_count : Int32
+
     # `holding` is how many notes hold an open question: the Questions
     # tab's count line (BELLTABS), where `asking` stops at `ROWS`.
+    # `remarks` is how many remarks are new to you, the footer's middle
+    # number; `remarked` how many lines hold them, the Remarks tab's count
+    # line, where `remarking` stops at `ROWS` (REVIEW 1522).
     record Summary, tracking : Bool, changed : Int32, open : Int32, holding : Int32,
-      updates : Array(Update), asking : Array(Asking) do
+      updates : Array(Update), asking : Array(Asking),
+      remarks : Int32 = 0, remarked : Int32 = 0, remarking : Array(Remarking) = [] of Remarking do
       # Idle: nothing to count (U2), or with tracking off, no open
-      # question. The popup then shows its empty state (U5).
+      # question and no new remark. The popup then shows its empty state
+      # (U5).
       def idle? : Bool
-        changed.zero? && open.zero?
+        changed.zero? && open.zero? && remarks.zero?
       end
     end
 
@@ -83,18 +98,27 @@ module Burl
     # The notes holding open questions are listed whatever changed: they
     # are the popup's Questions tab (BELLTABS, REVIEW 1165), with tracking
     # on or off (item 9b).
-    def summary(seen : Seen, unseen : Array(Int64)? = nil, budget : Int32? = nil) : Summary
+    #
+    # `news` is what is new in the margin (`RemarkNews`), counted whether
+    # or not changes are tracked: a remark is not a change to a line, and
+    # its marks are its own. Nil leaves remarks out, at 0.
+    def summary(seen : Seen, unseen : Array(Int64)? = nil, budget : Int32? = nil,
+                news : RemarkNews? = nil) : Summary
       questions = open_questions(budget)
       open_by_note = questions.map { |(note_id, lines)| {note_id, lines.size} }.to_h
       open = open_by_note.values.sum
       asking = Bell.asking(@notes, questions)
+      lines = news.try(&.lines) || [] of RemarkNews::Line
+      remarks = lines.sum(&.new_count)
+      remarking = Bell.remarking(@notes, lines)
       unless seen.enabled?
         return Summary.new(tracking: false, changed: 0, open: open, holding: open_by_note.size,
-          updates: [] of Update, asking: asking)
+          updates: [] of Update, asking: asking, remarks: remarks, remarked: lines.size, remarking: remarking)
       end
       ids = unseen || seen.unseen_ids
       Summary.new(tracking: true, changed: ids.size, open: open, holding: open_by_note.size,
-        updates: Bell.updates(@db, @notes, seen, ids, open_by_note), asking: asking)
+        updates: Bell.updates(@db, @notes, seen, ids, open_by_note), asking: asking,
+        remarks: remarks, remarked: lines.size, remarking: remarking)
     end
 
     # Every live note holding an open question, by note id, with the lines
@@ -192,6 +216,22 @@ module Burl
         rows << Update.new(note_id: id, title: note.title, updated_at: note.updated_at,
           added: added, changed: changes.size - added - removed, removed: removed,
           open: open_by_note[id]? || 0)
+      end
+      rows
+    end
+
+    # The Remarks tab's rows: `RemarkNews#lines`' order, newest first, at
+    # most `ROWS`. A remark on a note that is gone is left out.
+    protected def self.remarking(notes : Notes, lines : Array(RemarkNews::Line)) : Array(Remarking)
+      rows = [] of Remarking
+      lines.each do |line|
+        break if rows.size >= ROWS
+        note_id = notes.resolve_stable_id(line.note_stable_id) || next
+        note = notes.find(note_id) || next
+        newest = line.newest
+        rows << Remarking.new(note_id: note_id, title: note.title, line_id: line.line_stable_id,
+          line_text: line.line_text, author: newest.author, at: newest.at, words: newest.text,
+          new_count: line.new_count)
       end
       rows
     end

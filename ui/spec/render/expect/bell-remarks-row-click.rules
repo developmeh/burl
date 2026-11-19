@@ -1,0 +1,6 @@
+# REVIEW 1522 S2: a Remarks row opens its line's card with the caret on
+# it, through BELLCARET's path; the card open is the read (item 2).
+bell_popup false
+bell_remarks 2
+remark_cards 1
+read_caret before third line remarked

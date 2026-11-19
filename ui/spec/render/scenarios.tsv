@@ -7853,19 +7853,19 @@ bell-off	expand-all	4	1280x800
 bell-new-note	expand-all,enable-changes,remote-create:Agent notes:One line.\nTwo lines.	4	1280x800
 # The popup, opened by a click on the bell where the manifests above put
 # it: U4 over bell-count, U5 over bell-idle, U12c over bell-off.
-bell-popup	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:970:790	4	1280x800
-bell-popup-empty	expand-all,enable-changes,click:1025:790	4	1280x800
+bell-popup	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790	4	1280x800
+bell-popup-empty	expand-all,enable-changes,click:999:790	4	1280x800
 bell-off-popup	expand-all,click:1110:790	4	1280x800
 # Through the popup, at the targets bell-popup's and bell-off-popup's
 # manifests declare: a row opens its note with its changes shown; 'Open
 # Updates' does nothing until slice 3 builds the view (Paul, 2026-11-05);
 # Esc, a click away and the bell itself close it; and with tracking off,
 # 'Turn it on' opens Settings and turns nothing on (Paul, 2026-11-05).
-bell-row-click	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:970:790,click:700:700	4	1280x800
-bell-open-updates	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:970:790,click:600:758	4	1280x800
-bell-escape	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:970:790,escape	4	1280x800
-bell-click-away	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:970:790,click:200:120	4	1280x800
-bell-click-again	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:970:790,click:970:790	4	1280x800
+bell-row-click	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:700:700	4	1280x800
+bell-open-updates	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758	4	1280x800
+bell-escape	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,escape	4	1280x800
+bell-click-away	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:200:120	4	1280x800
+bell-click-again	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:944:790	4	1280x800
 bell-off-turn-on	expand-all,click:1110:790,click:650:600,click:650:712	4	1280x800
 # REVIEW 1135 item 4's first run, in the app: bell-catch-up's seed is a
 # notebook an older build left (rows, no catch-up mark, "Another one" with
@@ -7877,7 +7877,7 @@ bell-catch-up	expand-all,remote-create:Agent notes:One line.	4	1280x800
 # Paul, 2026-11-05 ("List the open questions"): tracking on, nothing
 # changed, three questions open -- the bell reads 0 | 3 and its popup
 # lists the notes holding them, with no strip.
-bell-on-questions	expand-all,enable-changes,click:1025:790	4	1280x800
+bell-on-questions	expand-all,enable-changes,click:999:790	4	1280x800
 # Narrow windows (burl-support's F2; burl-coordinator's ruling): left of
 # CONTEXT there is less than U4's 440 px, so the popup gives up width, down
 # to 340 px. At 640x450 CONTEXT starts at x 419 and the popup fits in
@@ -7886,42 +7886,42 @@ bell-on-questions	expand-all,enable-changes,click:1025:790	4	1280x800
 # edge, which its rules declare.
 bell-narrow-fits	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:330:440	4	640x450
 bell-narrow-covers	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:250:390	4	560x400
-updates-day	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:970:790,click:600:758,click:555:42	4	1280x800
-updates-all	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:970:790,click:600:758,click:640:42	4	1280x800
-updates-week-new	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,remote-create:Agent notes:One line.,click:970:790,click:600:758,click:600:42	4	1280x800
-updates-filter	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:970:790,click:600:758,click:740:42	4	1280x800
-updates-filter-tab	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:970:790,click:600:758,click:740:42,click:555:42	4	1280x800
-updates-filter-row	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:970:790,click:600:758,click:740:42,click:600:130	4	1280x800
-updates-empty	expand-all,enable-changes,click:1025:790,click:680:758	4	1280x800
-updates-empty-further	expand-all,remote-age:30,enable-changes,click:1025:790,click:680:758,click:597:112	4	1280x800
+updates-day	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758,click:555:42	4	1280x800
+updates-all	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758,click:640:42	4	1280x800
+updates-week-new	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,remote-create:Agent notes:One line.,click:944:790,click:600:758,click:600:42	4	1280x800
+updates-filter	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758,click:740:42	4	1280x800
+updates-filter-tab	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758,click:740:42,click:555:42	4	1280x800
+updates-filter-row	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758,click:740:42,click:600:130	4	1280x800
+updates-empty	expand-all,enable-changes,click:999:790,click:680:758	4	1280x800
+updates-empty-further	expand-all,remote-age:30,enable-changes,click:999:790,click:680:758,click:597:112	4	1280x800
 updates-off	expand-all,click:1110:790,click:680:758	4	1280x800
 updates-off-filter	expand-all,click:1110:790,click:680:758,click:740:42	4	1280x800
-updates-row-click	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:970:790,click:600:758,click:600:130	4	1280x800
-updates-back-link	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:970:790,click:600:758,click:600:130,wait:3,click:950:20	4	1280x800
-updates-esc-back	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:970:790,click:600:758,click:600:130,wait:3,escape	4	1280x800
-updates-esc-close	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:970:790,click:600:758,escape	4	1280x800
-updates-tree-click	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:970:790,click:600:758,click:100:128	4	1280x800
-updates-remembered	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:970:790,click:600:758,click:640:42,click:740:42,escape,click:970:790,click:600:758	4	1280x800
+updates-row-click	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758,click:600:130	4	1280x800
+updates-back-link	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758,click:600:130,wait:3,click:950:20	4	1280x800
+updates-esc-back	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758,click:600:130,wait:3,escape	4	1280x800
+updates-esc-close	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758,escape	4	1280x800
+updates-tree-click	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758,click:100:128	4	1280x800
+updates-remembered	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758,click:640:42,click:740:42,escape,click:944:790,click:600:758	4	1280x800
 bell-tab-questions	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:991:790	4	1280x800
-bell-tab-other-number	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:965:790,click:991:790	4	1280x800
+bell-tab-other-number	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:939:790,click:991:790	4	1280x800
 bell-tab-same-number	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:991:790,click:991:790	4	1280x800
 bell-tab-switch	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:991:790,click:590:644	4	1280x800
 bell-tab-open-updates	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:991:790,click:600:758	4	1280x800
 bell-off-changes-tab	expand-all,click:1110:790,click:650:600	4	1280x800
-updates-wheel	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:970:790,click:600:758,click:640:42,updates-wheel:600:300:2	4	1280x800
-updates-tree-click-same	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:970:790,click:600:758,click:100:40	4	1280x800
-updates-live	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:970:790,click:600:758,remote-create:Late note:A line.	4	1280x800
-updates-tasks	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:970:790,click:600:758,tasks	4	1280x800
-updates-tree-key	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:970:790,click:600:758,down	4	1280x800
+updates-wheel	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758,click:640:42,updates-wheel:600:300:2	4	1280x800
+updates-tree-click-same	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758,click:100:40	4	1280x800
+updates-live	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758,remote-create:Late note:A line.	4	1280x800
+updates-tasks	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758,tasks	4	1280x800
+updates-tree-key	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758,down	4	1280x800
 bell-off-open-action	expand-all,open-bell	4	1280x800
-updates-back-no-card	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:970:790,click:600:758,click:600:184,pointer:958:21,wait:1	4	1280x800
-updates-back-card-control	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:970:790,click:600:758,click:600:184,pointer:700:21,wait:1	4	1280x800
+updates-back-no-card	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758,click:600:184,pointer:958:21,wait:1	4	1280x800
+updates-back-card-control	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758,click:600:184,pointer:700:21,wait:1	4	1280x800
 updates-narrow-900	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:586:590,click:220:558	4	900x600
 updates-narrow-1000	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:686:690,click:320:658	4	1000x700
 updates-narrow-1100	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:786:690,click:420:658	4	1100x700
 updates-back-narrow	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:386:440,click:40:408,click:400:158,click:345:16	4	700x450
-updates-day-holds	expand-all,remote-age:1439m,enable-changes,click:1025:790,click:680:758,click:555:42	4	1280x800
-updates-day-rolls	expand-all,remote-age:1439m,enable-changes,click:1025:790,click:680:758,click:555:42,wait:120	4	1280x800
+updates-day-holds	expand-all,remote-age:1439m,enable-changes,click:999:790,click:680:758,click:555:42	4	1280x800
+updates-day-rolls	expand-all,remote-age:1439m,enable-changes,click:999:790,click:680:758,click:555:42,wait:120	4	1280x800
 updates-back-too-narrow	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:386:440,click:40:408,click:400:158	4	700x450
 updates-back-narrow-esc	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:386:440,click:40:408,click:400:158,escape	4	700x450
 # Plan 411 ID1-ROOT: turning identity on. The two Settings rows
@@ -8021,7 +8021,7 @@ quit-refused-once	down,edit-body,type:unsaved words,recovered-dir-blocked,frame:
 # condition: an embed header and a burl:// line link into an archived
 # note each land with the reading caret on the line.
 bellcaret-below-fold	expand-all,click:1110:790,click:700:702	4	1280x800
-bellcaret-held	expand-all,click:1110:790,click:700:702	4	1280x800
+bellcaret-held	expand-all,click:1084:790,click:700:702	4	1280x800
 bellcaret-line-gone	expand-all,follow-link:burl://note/0de00000000000000000000000000002#0000000000000000000000000000dead	4	1280x800
 transclusion-follow-archived-caret	expand-all,down,embed-follow:0	4	1280x800
 transclusion-follow-archived-burl-link-caret	expand-all,down,follow-link:burl://note/00000000000000000000000000000538#000000000000000000000000000188a1	4	1280x800
@@ -8319,3 +8319,19 @@ read-selection-chip-row-end	expand-all,down,down,attach:%ATTACH%,edit-body,type:
 
 # The control for read-selection-chip-row-end: the selection starts AFTER the chip (row 1 only, "for details"), so it only touches the chip's trailing edge and the chip stays grey.
 read-selection-chip-not-reached	expand-all,down,down,attach:%ATTACH%,edit-body,type:See [The outline](attach-me.txt) for details,escape,read-select:418:41:500:41
+
+# Plan 369, REVIEW 1522 S2 (frame 369-R1): the bell's Remarks tab. An
+# agent's two remarks on one line (the second a reply) and one on another,
+# seeded through the real `Notes#annotate` as burl-mcp writes them. The
+# footer's middle number counts them; the tab lists one row per line.
+bell-remarks-tab	expand-all,enable-changes,edit-body,select-all,clipboard:mine at the desk\na plain line under it\nthird line remarked,paste,annotate-as:0:burl-mcp on lenovo:is this still true,annotate-as:0:burl-mcp on lenovo:then note it in HANDOFF under the open questions,annotate-as:2:burl-mcp on lenovo:check this against the golden before merging,escape,open-bell,click:660:645	4	1280x800
+# A Remarks row clicked: the note opens with the caret on the remarked
+# line and its card open, and opening the card reads it (item 2), so the
+# line's one remark stops being new and the middle number falls to 2.
+bell-remarks-row-click	expand-all,enable-changes,edit-body,select-all,clipboard:mine at the desk\na plain line under it\nthird line remarked,paste,annotate-as:0:burl-mcp on lenovo:is this still true,annotate-as:0:burl-mcp on lenovo:then note it in HANDOFF under the open questions,annotate-as:2:burl-mcp on lenovo:check this against the golden before merging,escape,open-bell,click:660:645,click:700:660	4	1280x800
+# The control: the same remarks written as this machine's person are
+# yours, so the middle number stays 0 and Remarks is empty.
+bell-remarks-own	expand-all,enable-changes,edit-body,select-all,clipboard:mine at the desk\na plain line under it\nthird line remarked,paste,annotate:0:is this still true,annotate:2:check this,escape,open-bell	4	1280x800
+# 1522's "not measured": the narrowest window with three numbers in the
+# footer, the bell's elastic neighbour giving way.
+bell-remarks-narrow	expand-all,enable-changes,edit-body,select-all,clipboard:mine at the desk\na plain line under it\nthird line remarked,paste,annotate-as:0:burl-mcp on lenovo:is this still true,annotate-as:0:burl-mcp on lenovo:then note it in HANDOFF under the open questions,annotate-as:2:burl-mcp on lenovo:check this against the golden before merging,escape	4	500x300

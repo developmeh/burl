@@ -50,13 +50,17 @@ module Burl
         TurnOn
         # A tab in the header row; its payload is the tab's value.
         Tab
+        # A Remarks row (REVIEW 1522); its payload is the row's index, since
+        # one note can hold two remarked lines.
+        RemarkRow
       end
 
       # Where the bell's parts go, right to left from `right` (U3): the
-      # questions' number, the separator and the changed number when
+      # questions' number, a separator and the remarks' number (REVIEW
+      # 1522, frame 369-R1), then a separator and the changed number when
       # tracking is on, then the glyph at `left`.
       record BellParts, left : Int32, right : Int32, changed_x : Int32, changed_w : Int32,
-        open_x : Int32, open_w : Int32
+        open_x : Int32, open_w : Int32, remarks_x : Int32, remarks_w : Int32
 
       # U2-U5's geometry, read off the frames' generator
       # (`U-frames-generator-r2.sh`, attached to REVIEW 1135).
@@ -82,7 +86,7 @@ module Burl
       # to open a second handle on, so it scans everything here.
       private def refresh_bell!(seen : Burl::Seen, unseen : Array(Int64)?) : Nil
         engine = @bell_engine ||= Burl::Bell.new(@db.db, @notes)
-        @bell = engine.summary(seen, unseen, budget: @db.in_memory? ? nil : BELL_INLINE)
+        @bell = engine.summary(seen, unseen, budget: @db.in_memory? ? nil : BELL_INLINE, news: remark_news)
         scan_bell_off_frame!(engine) unless engine.unscanned.empty?
         # The full view's rows read the same refresh, and the same
         # questions the bell just counted.
@@ -165,14 +169,18 @@ module Burl
         bell = @bell || return nil
         open_w = measure_text(bell.open.to_s, BELL_FONT, Fonts::Face::Bold) + 8
         open_x = right - open_w
+        remarks_w = measure_text(bell.remarks.to_s, BELL_FONT, Fonts::Face::Bold) + 8
+        remarks_x = open_x - 9 - 3 - remarks_w
         unless bell.tracking
-          return BellParts.new(left: open_x - 4 - BELL_GLYPH_W, right: right,
-            changed_x: open_x, changed_w: 0, open_x: open_x, open_w: open_w)
+          return BellParts.new(left: remarks_x - 4 - BELL_GLYPH_W, right: right,
+            changed_x: remarks_x, changed_w: 0, open_x: open_x, open_w: open_w,
+            remarks_x: remarks_x, remarks_w: remarks_w)
         end
         changed_w = measure_text(bell.changed.to_s, BELL_FONT, Fonts::Face::Bold) + 8
-        changed_x = open_x - 9 - 3 - changed_w
+        changed_x = remarks_x - 9 - 3 - changed_w
         BellParts.new(left: changed_x - 4 - BELL_GLYPH_W, right: right,
-          changed_x: changed_x, changed_w: changed_w, open_x: open_x, open_w: open_w)
+          changed_x: changed_x, changed_w: changed_w, open_x: open_x, open_w: open_w,
+          remarks_x: remarks_x, remarks_w: remarks_w)
       end
 
       # `footer.bell`, from the layout rather than the last frame.
@@ -189,8 +197,11 @@ module Burl
         parts = bell_parts(right) || return nil
         if bell.tracking
           draw_bell_number(bell.changed, parts.changed_x, parts.changed_w, y, filled: true)
-          draw_text_centred("|", parts.open_x - 6, y, Chrome.hint, Fonts::Face::Regular)
+          draw_text_centred("|", parts.remarks_x - 6, y, Chrome.hint, Fonts::Face::Regular)
         end
+        # Outlined like the questions' number, as 369-R1 draws it.
+        draw_bell_number(bell.remarks, parts.remarks_x, parts.remarks_w, y, filled: false)
+        draw_text_centred("|", parts.open_x - 6, y, Chrome.hint, Fonts::Face::Regular)
         draw_bell_number(bell.open, parts.open_x, parts.open_w, y, filled: false)
         draw_bell_glyph(parts.left, y, bell.idle? ? Chrome.hint : Palette.text)
         parts.left
@@ -257,10 +268,10 @@ module Burl
       # Each tab lists its own rows (BELLTABS): Changes the notes changed
       # since you looked, Questions the notes holding open questions.
       private def bell_row_ids(bell : Burl::Bell::Summary) : Array(Int64)
-        if @bell_tab.questions?
-          bell.asking.map(&.note_id)
-        else
-          bell.tracking ? bell.updates.map(&.note_id) : [] of Int64
+        case @bell_tab
+        in .questions? then bell.asking.map(&.note_id)
+        in .remarks?   then bell.remarking.map(&.note_id)
+        in .changes?   then bell.tracking ? bell.updates.map(&.note_id) : [] of Int64
         end
       end
 
@@ -325,7 +336,8 @@ module Burl
         x, y, w, h = bell_popup_bounds
         bell_tab_rects(bell).each { |(tab, _, rect)| targets << {BellTarget::Tab, rect, tab.value.to_i64} }
         bell_row_ids(bell).each_with_index do |id, i|
-          targets << {BellTarget::Row, {x + 5, y + 54 + i * BELL_ROW_PITCH, w - 10, BELL_ROW_PITCH}, id}
+          kind, payload = @bell_tab.remarks? ? {BellTarget::RemarkRow, i.to_i64} : {BellTarget::Row, id}
+          targets << {kind, {x + 5, y + 54 + i * BELL_ROW_PITCH, w - 10, BELL_ROW_PITCH}, payload}
         end
         if bell_untracked_changes?(bell)
           targets << {BellTarget::TurnOn, {x + 10, y + 54, measure_text(BELL_TURN_ON, BELL_FONT), 16}, nil}
@@ -355,19 +367,23 @@ module Burl
         if bell_row_ids(bell).empty?
           draw_bell_empty(bell, x, y)
         else
-          line = BellFace.tab_line(@bell_tab, bell.changed, bell.open, bell.holding)
+          line = BellFace.tab_line(@bell_tab, bell.changed, bell.open, bell.holding, bell.remarked)
           bell_text(line, x + 10, y + 40, 13, Palette.text)
           Raylib.draw_rectangle(x + 10, y + 50, w - 20, 1, rule)
-          @bell_tab.questions? ? draw_bell_asking(bell, x, y, w) : draw_bell_updates(bell, x, y, w)
+          case @bell_tab
+          in .questions? then draw_bell_asking(bell, x, y, w)
+          in .remarks?   then draw_bell_remarking(bell, x, y, w)
+          in .changes?   then draw_bell_updates(bell, x, y, w)
+          end
         end
         Raylib.draw_rectangle(x + 10, y + h - 34, w - 20, 1, rule)
         bell_text(BELL_OPEN, x + 10, y + h - 12, 13, Palette.link)
         bell_targets.each do |(kind, rect, _)|
           name = case kind
-                 in .row?          then "panel.bell.row"
-                 in .open_updates? then "panel.bell.open_updates"
-                 in .turn_on?      then "panel.bell.turn_on"
-                 in .tab?          then "panel.bell.tab"
+                 in .row?, .remark_row? then "panel.bell.row"
+                 in .open_updates?      then "panel.bell.open_updates"
+                 in .turn_on?           then "panel.bell.turn_on"
+                 in .tab?               then "panel.bell.tab"
                  end
           record_region(name, *rect)
         end
@@ -382,6 +398,8 @@ module Burl
           bell_text(BELL_TURN_ON, x + 10, y + 66, BELL_FONT, Palette.link)
         elsif @bell_tab.questions?
           bell_text("No open questions.", x + 10, y + 46, 13, Palette.text)
+        elsif @bell_tab.remarks?
+          bell_text("No new remarks.", x + 10, y + 46, 13, Palette.text)
         else
           bell_text("Nothing has changed since you looked.", x + 10, y + 46, 13, Palette.text)
         end
@@ -418,6 +436,26 @@ module Burl
           asked = BellFace.asked_label(row.asked_ms, CLOCK_OVERRIDE, TODAY_OVERRIDE)
           meta = asked.empty? ? row.question : "#{asked}#{BellFace::SEP}#{row.question}"
           bell_text(Footer.truncate(meta, w - 20) { |s| measure_text(s, 11) }, x + 10, ry + 18, 11, Chrome.hint)
+        end
+      end
+
+      # R1's rows: "note: line" as the title, then who and when, muted, and
+      # the newest remark's first words and its new replies in the remark
+      # colour, cut with "…" inside the quotes where the popup runs out.
+      private def draw_bell_remarking(bell : Burl::Bell::Summary, x : Int32, y : Int32, w : Int32) : Nil
+        bell.remarking.each_with_index do |row, i|
+          ry = y + 70 + i * BELL_ROW_PITCH
+          draw_bell_row_title("#{row.title}: #{row.line_text}", 0, x, ry, w)
+          when_label = BellFace.when_label(row.at, CLOCK_OVERRIDE, TODAY_OVERRIDE)
+          # A person's remark from another machine (Paul, 1522 item 6: only
+          # this machine's are yours) is shown as its card shows it: the
+          # time, and no device id.
+          author = person?(row.author) ? "" : row.author
+          head_w = measure_text(BellFace.remark_meta(author, when_label, "", 1, Int32::MAX) { 0 }[0], 11)
+          head, quoted = BellFace.remark_meta(author, when_label, row.words, row.new_count,
+            w - 20 - head_w) { |s| measure_text(s, 11) }
+          meta_x = x + 10 + bell_text(head, x + 10, ry + 18, 11, Chrome.hint)
+          bell_text(quoted, meta_x, ry + 18, 11, Palette.remark)
         end
       end
 
@@ -462,8 +500,9 @@ module Burl
         return unless hit
         kind, _, note_id = hit
         case kind
-        in .row? then open_bell_row!(note_id)
-        in .tab? then note_id.try { |v| pick_bell_tab!(BellFace::Tab.new(v.to_i)) }
+        in .row?        then open_bell_row!(note_id)
+        in .remark_row? then note_id.try { |i| open_bell_remark!(i.to_i) }
+        in .tab?        then note_id.try { |v| pick_bell_tab!(BellFace::Tab.new(v.to_i)) }
           # The view's filter follows the tab (REVIEW 1165 item 4), with
           # tracking on only: off, the view opens on the strip, filter off
           # (Paul, 2026-11-06: "The strip, filter off").
@@ -519,6 +558,27 @@ module Burl
         open_results_question!(line)
       end
 
+      # A Remarks row (REVIEW 1522 item 1): the note opened with the caret
+      # on the remarked line and its card open, which is what marks the
+      # line's remarks read (item 2, `#open_remark_card!`). The line is
+      # found by its stable id in the buffer as BELLCARET finds a
+      # question's heading, and a line that is gone opens the note at the
+      # top and says so.
+      private def open_bell_remark!(index : Int32) : Nil
+        row = @bell.try(&.remarking[index]?) || return
+        close_bell!
+        return unless guidance_editor_left?(arrival: true)
+        navigate_to!(row.note_id)
+        sync_body_to_selection!
+        return unless @tree.selected_row
+        unless line = annotation_buffer_row(row.line_id)
+          follow_to_line!(row.note_id, nil, line_gone: true)
+          return
+        end
+        land_caret_on_line!(line)
+        open_remark_card!(row.line_id)
+      end
+
       # --- the manifest -----------------------------------------------------
 
       private def manifest_bell(j : JSON::Builder) : Nil
@@ -528,12 +588,17 @@ module Burl
             j.field "tracking", bell.tracking
             j.field "changed", bell.changed
             j.field "open", bell.open
+            j.field "remarks", bell.remarks
             j.field "idle", bell.idle?
             j.field "popup", @mode == Mode::Bell
             j.field "tab", @bell_tab.to_s.downcase
             j.field "rows" do
               j.array do
-                titles = @bell_tab.questions? ? bell.asking.map(&.title) : (bell.tracking ? bell.updates.map(&.title) : [] of String)
+                titles = case @bell_tab
+                         in .questions? then bell.asking.map(&.title)
+                         in .remarks?   then bell.remarking.map { |r| "#{r.title}: #{r.line_text}" }
+                         in .changes?   then bell.tracking ? bell.updates.map(&.title) : [] of String
+                         end
                 titles.each { |t| j.string t }
               end
             end

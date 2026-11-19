@@ -9,7 +9,7 @@ bell - 3
 bell_popup true
 bell_tab questions
 bell_rows A nested note | Getting started
-region_count panel.bell.tab 2
+region_count panel.bell.tab 3
 region_count panel.bell.row 2
 region_count panel.bell.turn_on 0
 region_count panel.bell.open_updates 1

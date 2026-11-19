@@ -5,6 +5,6 @@ bell 2 1
 bell_popup true
 bell_tab questions
 bell_rows Getting started
-region_count panel.bell.tab 2
+region_count panel.bell.tab 3
 region_count panel.bell.row 1
 region_count panel.bell.turn_on 0
