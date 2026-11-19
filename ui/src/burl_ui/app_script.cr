@@ -548,6 +548,11 @@ module Burl
           # after, for the tree tooltip (BUG TOOLTIP). `wait:` is how long.
           x_s, y_s = step[11..].split(':')
           pin_tree_pointer!(x_s.to_i, y_s.to_i)
+        elsif step.starts_with?("read-scroll:")
+          # "read-scroll:N" -- the note pane scrolled to row N, as a wheel
+          # would leave it (SCROLLLAG). Needs the pane drawn first, so a
+          # scenario puts a `frame:` before it.
+          @body_scroll.scroll_to(step[12..].to_i)
         else
           return false
         end
@@ -1146,7 +1151,7 @@ module Burl
         end
         unless action = @actions[step]?
           STDERR.puts "burl: unknown script action #{step.inspect}"
-          STDERR.puts "  known actions: #{known_action_names.join(", ")}, or click:x:y / pointer:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / tree-press:x:y / tree-bar-press:x:y / tree-move:x:y:after / tree-release:after / tree-hover:x:y / tree-wheel:notches / split-drag:x / context-split-drag:width / divider-gesture:x1:y1:x2:y2 / type:text / clipboard:text / wait:seconds / hold:job / release:job / attach:path / remove-attachment:n / remote-write:row:text / remote-line:id[:text] / annotate:row:text / line-hover:row / remark-toggle:row / remark-begin:row / remark-plus:row / remark-commit / remark-cancel / remote-delete:row / attribute-all:client:author:host[:copy[:theirs]]"
+          STDERR.puts "  known actions: #{known_action_names.join(", ")}, or click:x:y / pointer:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / tree-press:x:y / tree-bar-press:x:y / tree-move:x:y:after / tree-release:after / tree-hover:x:y / tree-wheel:notches / read-scroll:row / split-drag:x / context-split-drag:width / divider-gesture:x1:y1:x2:y2 / type:text / clipboard:text / wait:seconds / hold:job / release:job / attach:path / remove-attachment:n / remote-write:row:text / remote-line:id[:text] / annotate:row:text / line-hover:row / remark-toggle:row / remark-begin:row / remark-plus:row / remark-commit / remark-cancel / remote-delete:row / attribute-all:client:author:host[:copy[:theirs]]"
           Raylib.close_window
           @db.close
           exit 2
