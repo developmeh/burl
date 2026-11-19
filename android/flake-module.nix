@@ -137,8 +137,8 @@
 
       # The APK. `mutant` builds a deliberately weakened copy for the device
       # test of burl-support2's finding F1, and nothing else: each turns
-      # defences off by the markers in MainActivity.kt and adds the INTERNET
-      # permission the real app does not have, so a web page can load.
+      # defences off by the markers in MainActivity.kt, so a web page can load
+      # (the app holds INTERNET since DROID-PULL, for the engine's socket).
       #   "guard-only"   no link policy, no network block: only the bridge's
       #                  own check stands between a web page and an answer.
       #   "no-defences"  that, with the bridge's check gone too. The control:
@@ -157,9 +157,6 @@
           substituteInPlace $f \
             --replace-fail 'if (LinkPolicy.isLocal(url, pagesDir)) return false // NAV-POLICY' 'return false // NAV-POLICY off (mutant)' \
             --replace-fail 'web.settings.blockNetworkLoads = true // NET-BLOCK' 'web.settings.blockNetworkLoads = false // NET-BLOCK off (mutant)'
-          substituteInPlace app/AndroidManifest.xml \
-            --replace-fail '<application ' '<uses-permission android:name="android.permission.INTERNET" />
-            <application '
         '' + lib.optionalString (mutant == "no-defences") ''
           substituteInPlace $f \
             --replace-fail 'if (!LinkPolicy.isLocal(page, pagesDir)) { // BRIDGE-GUARD' 'if (false) { // BRIDGE-GUARD off (mutant)'

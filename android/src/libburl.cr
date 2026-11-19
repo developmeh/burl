@@ -171,3 +171,30 @@ fun jni_sync = "Java_co_burl_droid_Engine_sync"(env : LibJNI::JNIEnv, this : Voi
     [synced.sent.try(&.conflict_count) || 0, synced.forked.retired || "", synced.forked.copy_id].join('\t')
   end
 end
+
+# Engine.offer(baseUrl, code, appDir): home's titles for the picker, before
+# any copy is held (REVIEW 1578 Q4). Answers JSON:
+# {"fingerprint": "...", "notes": [{"id", "parent", "title", "count"}]}.
+fun jni_offer = "Java_co_burl_droid_Engine_offer"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, app_dir : Void*) : Void*
+  BurlJni.answer(env) do
+    Burl::PhoneEngine.home!(BurlJni.from_jstring(env, app_dir))
+    offer = Burl::PhoneEngine.offer(BurlJni.from_jstring(env, base_url), BurlJni.from_jstring(env, code))
+    JSON.build do |json|
+      json.object do
+        json.field "fingerprint", offer.fingerprint
+        json.field "notes" do
+          json.array do
+            offer.titles.each do |t|
+              json.object do
+                json.field "id", t.id
+                json.field "parent", t.parent
+                json.field "title", t.title
+                json.field "count", t.count
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end
