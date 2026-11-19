@@ -105,6 +105,21 @@ private class HungServer
   end
 end
 
+# A real transport that says who posted and how many posts have ended,
+# so "never on the caller" and "returned while the POST was parked" are
+# read off it rather than timed (plan 281 LOADBOUNDS-3).
+private class ExporterSpecRecordingTransport < Burl::OTel::Transport
+  getter callers = [] of Fiber
+  getter finished = 0
+
+  def post(body : String) : Outcome
+    @callers << Fiber.current
+    super
+  ensure
+    @finished += 1
+  end
+end
+
 # Answers with a fixed status and body, and keeps what it was sent.
 private class RecordingServer
   getter uri : URI
@@ -197,12 +212,12 @@ describe Burl::OTel::Exporter do
     #
     # The positive control is the point of the shape: replace the
     # `@queue.push` in `Exporter#export` with a synchronous
-    # `@transport.post` and this example goes red on the FIRST push,
-    # because that push waits out the transport's five-second read
-    # timeout against a server that never answers.
+    # `@transport.post` and this example goes red on the FIRST push: the
+    # transport records that push's fiber as a caller, after it waits out
+    # the five-second read timeout against a server that never answers.
     it "keeps making progress while the export fiber is stuck in a POST" do
       server = HungServer.new
-      transport = Burl::OTel::Transport.new(
+      transport = ExporterSpecRecordingTransport.new(
         server.uri,
         timeout: 5.seconds,
         max_attempts: 1,
@@ -229,31 +244,23 @@ describe Burl::OTel::Exporter do
         counter = 0
         pushed = 0
 
-        # A self-bounding loop rather than a bare duration assertion.
-        # It makes the example fail FAST under the mutation -- one push
-        # of five hundred -- instead of taking five hundred read
-        # timeouts to report the same thing.
-        #
-        # Five seconds for 500 deque pushes is ten milliseconds each,
-        # against a real cost in the tens of nanoseconds (two seconds
-        # until plan 281 LOADBOUNDS-2). A synchronous implementation
-        # still blows it on the first push: one push waits out the
-        # ten-second read timeout.
-        wall = 5.seconds
-        started = Time.instant
-
+        # Not timed (plan 281 LOADBOUNDS-3; LOADBOUNDS-2 had the loop
+        # under 5 s). The property is that no push posts on this fiber,
+        # and the transport records who posted. The loop still bounds
+        # itself, on that record rather than a clock: under the mutation
+        # it stops after the first push instead of taking five hundred
+        # read timeouts to report the same thing.
+        caller = Fiber.current
         pushes.times do |index|
-          break if Time.instant - started > wall
+          break if transport.callers.includes?(caller)
           exporter.export("span-#{index}")
           pushed += 1
           counter += 1
         end
 
-        elapsed = Time.instant - started
-
+        transport.callers.should_not contain(caller)
         pushed.should eq pushes
         counter.should eq pushes
-        elapsed.should be < wall
 
         # And the far end never answered, so the fiber really was
         # parked for the whole of that. Without this the example would
