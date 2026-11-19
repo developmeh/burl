@@ -1,0 +1,9 @@
+# Plan 285 N1: nine font steps down at frame 5. Every line above the caret
+# now fits one row, so line 20 moves up the layout. The view scrolls up to
+# hold its height: body_scroll 24 before, 5 after. Before N1 the caret's
+# line left the screen above the view (note 1523's trace).
+mode Tree
+# The caret is before the list marker: Ctrl+G lands at column 0 of the
+# source line (predicted after the marker; corrected on the first render).
+read_caret before - Line 20. The quick
+body_scroll 5

@@ -3118,7 +3118,11 @@ module Burl
       # noticed it).
       private def scroll_body_to_caret!(rows : BodyRows, caret_wrapped : Int32) : Nil
         @body_scroll.update(rows.size, body_visible_rows)
+        # Plan 285 N1: a re-layout keeps the caret's row, before the follow
+        # below can move the view (app_caret_relayout.cr).
+        keep_caret_across_relayout!
         @body_scroll.follow(rows.visual_of(caret_wrapped))
+        record_caret_for_relayout!
       end
 
       private def display_pos(pos : RaylibWidgets::TextEditor::Pos) : RaylibWidgets::TextEditor::Pos
@@ -3423,6 +3427,9 @@ module Burl
         # be kept agreeing with the buffer, which is precisely the shape
         # of bug this pane already produced once.
         if structured = structured_body_lines
+          # Plan 285 N1: a re-layout keeps the reading caret's row, before
+          # anything below places a row (app_caret_relayout.cr).
+          keep_read_caret_across_relayout!
           # No recipe reason rows under a structured view: it draws none.
           clear_recipe_lint_slots!
           # A code block's band, before every layer below so none of them

@@ -1,0 +1,8 @@
+# Plan 285 N1, a view toggle: the done tasks above the caret hidden at
+# frame 5 (toggle-completed-tasks). Ten two-row lines leave from above the
+# caret, and the view scrolls up by them so "Line 20" keeps its height:
+# body_scroll 44 before (predicted), 24 after. Paul ruled view toggles
+# keep the caret's line (2026-11-18, note 1523 item 2).
+mode Tree
+read_caret before - Line 20. The quick
+body_scroll 24
