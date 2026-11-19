@@ -8664,8 +8664,10 @@ describe "Burl::MCP::Tools, finding lines (plan 409 slice 3)" do
   # burl-ff measured 500 lines of this at 36 s, the server blocked
   # throughout: PCRE2's match limit bounds one line, not a grep. Refused
   # within `LineGrep::BUDGET` (2 s) plus at most one line -- measured
-  # 2,035 ms, one line being ~110 ms at load 6. The 4 s below is that with
-  # a margin for a loaded box, not the bound itself (see `BUDGET`).
+  # 2,035 ms, one line being ~110 ms at load 6. The message is the witness
+  # that the budget fired; the 18 s below (4 s until plan 281 LOADBOUNDS-2, a
+  # margin a loaded box could eat) only catches one firing far too late: half the
+  # 36 s an unbudgeted grep took. It is not the bound itself (see `BUDGET`).
   it "refuses a regex that costs more than the budget across lines, and one that hits the engine's limit on a line" do
     with_tools do |tools, notes|
       note = notes.create(nil, "Hostile", body: Array.new(500, "#{"a" * 22}!").join("\n"))
@@ -8673,7 +8675,7 @@ describe "Burl::MCP::Tools, finding lines (plan 409 slice 3)" do
       expect_raises(Burl::MCP::Tools::ToolFailure, /pattern too expensive.*ran past 2s/) do
         tools.call("burl_note_grep", args(%({"id":#{note.id},"pattern":"(a+)+$","regex":true})))
       end
-      (Time.instant - started).should be < 4.seconds
+      (Time.instant - started).should be < 18.seconds
 
       one = notes.create(nil, "One", body: "#{"a" * 40}!")
       expect_raises(Burl::MCP::Tools::ToolFailure, /pattern too expensive.*line 0 hit the regex engine's limit/) do

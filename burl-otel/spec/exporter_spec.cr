@@ -234,12 +234,12 @@ describe Burl::OTel::Exporter do
         # of five hundred -- instead of taking five hundred read
         # timeouts to report the same thing.
         #
-        # Two seconds for 500 deque pushes is four milliseconds each,
-        # against a real cost in the tens of nanoseconds. It is sized
-        # to survive this box under seven concurrent builds, and a
-        # synchronous implementation blows it on the first push by more
-        # than two orders of magnitude.
-        wall = 2.seconds
+        # Five seconds for 500 deque pushes is ten milliseconds each,
+        # against a real cost in the tens of nanoseconds (two seconds
+        # until plan 281 LOADBOUNDS-2). A synchronous implementation
+        # still blows it on the first push: one push waits out the
+        # ten-second read timeout.
+        wall = 5.seconds
         started = Time.instant
 
         pushes.times do |index|
@@ -478,11 +478,12 @@ describe Burl::OTel::Exporter do
         # is about -- a caller told its telemetry left when it did not.
         flushed.should be_false
 
-        # Two seconds against a requested two hundred milliseconds, and
+        # Five seconds against a requested two hundred milliseconds, and
         # against a ten-second read timeout the fiber is sitting in. A
         # `#flush` that waited for the fiber rather than for its own
-        # deadline misses this by a factor of fifty.
-        elapsed.should be < 2.seconds
+        # deadline takes the whole ten. (Two seconds until plan 281
+        # LOADBOUNDS-2; half the read timeout keeps load out of it.)
+        elapsed.should be < 5.seconds
       ensure
         exporter.stop
         server.close

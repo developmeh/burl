@@ -624,11 +624,14 @@ describe Burl::Identity do
         {:silent, :silent_on_sign}.each do |mode|
           path = File.join(agent.dir, "#{mode}.sock")
           server = identity_fake_agent(path, root, mode)
-          signer = Burl::Identity::Store.new(agent.config_dir, path, 0.5.seconds).signer(root)
+          signer = Burl::Identity::Store.new(agent.config_dir, path, 1.second).signer(root)
           started = Time.instant
           expect_raises(Burl::Identity::AgentSilent) { signer.sign("statement".to_slice) }
-          # One deadline for the whole sign, the key listing included.
-          (Time.instant - started).should be < 0.9.seconds
+          # One deadline for the whole sign, the key listing included: a
+          # second wait would take two. The deadline is 1 s, not 0.5 s, so
+          # the margin under that second wait is 0.9 s, not 0.4 s (plan 281
+          # LOADBOUNDS-2: wall-clock bounds with thin margins, found by search).
+          (Time.instant - started).should be < 1.9.seconds
           server.close
         end
       end

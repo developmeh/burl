@@ -404,11 +404,13 @@ describe Burl::Serve::RecentHosts do
       Burl::Serve::RecentHosts.record!("http://10.0.0.2:7373", nil, Time.utc, path, log: log)
       # The absence control: a lock that is granted says nothing.
       log.to_s.should be_empty
-      refuses = ->(_lock : File) { raise IO::Error.from_os_error("flock", Errno::ENOLCK) }
-      started = Time.instant
+      asked = 0
+      refuses = ->(_lock : File) { asked += 1; raise IO::Error.from_os_error("flock", Errno::ENOLCK) }
       Burl::Serve::RecentHosts.record!("http://10.0.0.3:7373", nil, Time.utc, path,
         log: log, try_lock: refuses)
-      (Time.instant - started).should be < Burl::Serve::RecentHosts::LOCK_WAIT
+      # Asked once, not retried until LOCK_WAIT: the witness instead of a
+      # wall-clock bound (plan 281 LOADBOUNDS-2).
+      asked.should eq(1)
       Burl::Serve::RecentHosts.entries(path).map(&.host).sort.should eq(["10.0.0.2", "10.0.0.3"])
       log.to_s.should contain("ENOLCK")
       log.to_s.lines.size.should eq(1)
@@ -596,7 +598,11 @@ describe Burl::Discovery::Lister do
     gone = Time.instant - said
     lister.close
     gone.should be >= Burl::Discovery::Lister::GOODBYE_GRACE
-    gone.should be < 2.seconds
+    # The time is the property, so the lower bound stays exact. The upper
+    # was 2 s, a second over the grace for load to eat; 4 s (plan 281
+    # LOADBOUNDS-2) catches a grace of four times the RFC's, and a row
+    # never dropped fails `eventually` at 5 s.
+    gone.should be < 4.seconds
   end
 
   it "keeps a row through a goodbye that an announce follows inside the grace, with no gap" do

@@ -38,10 +38,11 @@ describe "Database.open_or_hold" do
       path = db.path
       held : Burl::Database? = nil
       hold_lock(path) do
-        started = Time.instant
+        Burl::Database.forget_last_busy_probe!
         held = Burl::Database.open_or_hold(path)
-        # At once: `.open` would wait out BUSY_TIMEOUT_MS (5 s) here.
-        (Time.instant - started).should be < 1.second
+        # At once: `.open` would wait out BUSY_TIMEOUT_MS (5 s) here; the
+        # probe that found it held could not wait (LOADBOUNDS-2).
+        Burl::Database.last_busy_probe.should eq({Fiber.current, 0})
         held.held?.should be_true
 
         notes = Burl::Notes.new(held.db)
@@ -58,9 +59,9 @@ describe "Database.open_or_hold" do
 
         # A probe while the lock is still held answers at once and changes
         # nothing -- the frame must never block on it.
-        started = Time.instant
+        Burl::Database.forget_last_busy_probe!
         held.upgrade_if_free!.should be_false
-        (Time.instant - started).should be < 500.milliseconds
+        Burl::Database.last_busy_probe.should eq({Fiber.current, 0})
         held.held?.should be_true
       end
 
@@ -197,10 +198,10 @@ describe "Database.open_or_hold" do
       journal_mode(path).should eq("delete")
       held : Burl::Database? = nil
       hold_lock(path) do
-        started = Time.instant
+        Burl::Database.forget_last_busy_probe!
         held = Burl::Database.open_or_hold(path)
         # No WAL switch while held: that switch is #578's five seconds.
-        (Time.instant - started).should be < 1.second
+        Burl::Database.last_busy_probe.should eq({Fiber.current, 0})
         held.held?.should be_true
         Burl::Notes.new(held.db).all
         held.db.scalar("PRAGMA journal_mode").should eq("delete")
@@ -366,11 +367,11 @@ describe "Database.open_or_hold" do
       path = db.path
       db.db.exec "PRAGMA user_version = #{Burl::Migrate::CURRENT_VERSION - 1}"
       hold_lock(path) do
-        started = Time.instant
+        Burl::Database.forget_last_busy_probe!
         expect_raises(Burl::Database::HeldBehind) do
           Burl::Database.open_or_hold(path, wait_when_behind: false)
         end
-        (Time.instant - started).should be < 1.second
+        Burl::Database.last_busy_probe.should eq({Fiber.current, 0})
       end
       # The flag changes only what a HELD file does: unheld, the same file
       # opens and migrates as ever.

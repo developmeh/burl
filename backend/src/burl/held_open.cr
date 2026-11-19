@@ -304,6 +304,28 @@ module Burl
       end
     end
 
+    # The probe's busy timeout: it asks once and never waits.
+    PROBE_BUSY_MS = 0
+
+    # **The specs' witness for "held, answered at once"** (plan 281
+    # LOADBOUNDS-2), as `WriteTransaction.last_scoped_begin` is for a
+    # write: the fiber and the busy timeout of the last probe that found
+    # the lock held. A spec asserts `{Fiber.current, 0}` instead of timing
+    # `.open_or_hold` or `#upgrade_if_free!`, which flaked under load. It
+    # records the value the probe just applied, only on the BUSY answer:
+    # a value-type tuple, so nothing is allocated. Nothing reads it but
+    # the specs.
+    @@last_busy_probe : {Fiber, Int32}? = nil
+    @@probe_lock = Mutex.new
+
+    def self.last_busy_probe : {Fiber, Int32}?
+      @@probe_lock.synchronize { @@last_busy_probe }
+    end
+
+    def self.forget_last_busy_probe! : Nil
+      @@probe_lock.synchronize { @@last_busy_probe = nil }
+    end
+
     # Is `path`'s write lock free right now? A raw connection asks
     # `BEGIN IMMEDIATE` with no busy timeout, then rolls back.
     #
@@ -318,8 +340,14 @@ module Burl
       rc = LibSQLite3.open_v2(path, out handle, SQLite3::Flag::READWRITE, nil)
       begin
         return true unless rc == 0
+        # A raw handle's busy timeout is already 0; saying so makes it a
+        # value the witness below records rather than assumes.
+        LibSQLite3.exec(handle, "PRAGMA busy_timeout = #{PROBE_BUSY_MS}", nil, nil, nil)
         rc = LibSQLite3.exec(handle, "BEGIN IMMEDIATE", nil, nil, nil)
-        return false if (rc & 0xff) == SQLITE_BUSY
+        if (rc & 0xff) == SQLITE_BUSY
+          @@probe_lock.synchronize { @@last_busy_probe = {Fiber.current, PROBE_BUSY_MS} }
+          return false
+        end
         LibSQLite3.exec(handle, "ROLLBACK", nil, nil, nil) if rc == 0
         true
       ensure
