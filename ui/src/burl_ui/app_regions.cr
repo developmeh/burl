@@ -88,6 +88,7 @@ module Burl
       end
 
       def clear_drawn_regions : Nil
+        snapshot_composition_regions! # RV4's outlines, before this frame's go
         @drawn_regions.clear
       end
 

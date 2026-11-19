@@ -142,6 +142,10 @@ module Burl
         # overview of what changed and what is asked, over the footer. Leaves
         # by the `"escape"` action, a click outside, or the bell again.
         Bell
+        # The composition view (plan 186, REVIEW 1532 RV4, `app_composition.cr`):
+        # which regions are decorated, by which shader, and what each costs.
+        # Leaves by the `"escape"` action or a click outside.
+        Composition
         # The system menu (its entries are `app_file_menu.cr`'s), and the
         # file browser its path-choosing entries lead to. Both are modal
         # overlays over the tree exactly the way `Settings` already is --
@@ -1449,6 +1453,7 @@ module Burl
         leave_remark_drafts! unless db.path == @db.path
         @notes = notes
         @db = db
+        @animation_gate.composition.all_on! # a shader name is per file (plan 186 RV4)
         # Rebuilt, not reused: `Attachments` holds the `DB::Database` it
         # was constructed with, so an instance carried across a database
         # swap would keep querying the file that was just closed -- the
@@ -6054,6 +6059,9 @@ module Burl
           @actions["quit"].call
           return
         end
+        # Plan 186: the frame view's one link, "details", ahead of whatever
+        # mode would otherwise take the press (`#frame_view_details_click?`).
+        return if Raylib::MouseButton::Left.pressed? && frame_view_details_click?(Raylib.get_mouse_x, Raylib.get_mouse_y)
         # Everything this frame asks the database, in one place and under
         # one rescue (#311). Its own comment carries the ordering, which
         # is load-bearing, and the argument for the rescue.

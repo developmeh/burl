@@ -106,6 +106,7 @@ module Burl
       SectionMenu
       SpellMenu
       Bell
+      Composition
       MergePreview
       MergeEditor
       Conflicts
@@ -168,6 +169,7 @@ module Burl
       SectionMenuCommit
       SpellMenuCommit
       BellCommit
+      CompositionCommit
       MergePreviewCommit
       MergeEditorCommit
       MergeEditorMotion
@@ -225,6 +227,7 @@ module Burl
         in SectionMenuCommit                                                     then Mode::SectionMenu
         in SpellMenuCommit                                                       then Mode::SpellMenu
         in BellCommit                                                            then Mode::Bell
+        in CompositionCommit                                                     then Mode::Composition
         in MergePreviewCommit                                                    then Mode::MergePreview
         in MergeEditorCommit, MergeEditorMotion, MergeEditorChords               then Mode::MergeEditor
         in ConflictsCommit, ConflictsKeys                                        then Mode::Conflicts

@@ -46,6 +46,7 @@ module Burl
         SpellMenu
         Bind
         Bell
+        Composition
       end
 
       # `App`, answering for each panel with the method that did the job
@@ -87,6 +88,7 @@ module Burl
         in .spell_menu?    then "spell_menu"
         in .bind?          then "panel.bind"
         in .bell?          then "panel.bell"
+        in .composition?   then "panel.composition"
         end
       end
 
@@ -124,7 +126,8 @@ module Burl
         in .icon_picker?, .file_menu?, .context_menu?, .view_menu?, .section_menu?, .spell_menu?
           false
         in .file_browser?, .settings?, .theme_editor?, .conflicts?, .merge_editor?,
-           .line_conflict?, .serve?, .merge_preview?, .import_pick?, .svg_offer?, .tracing?, .identity?, .bind?, .bell?
+           .line_conflict?, .serve?, .merge_preview?, .import_pick?, .svg_offer?, .tracing?, .identity?, .bind?, .bell?,
+           .composition?
           true
         end
       end
@@ -139,7 +142,7 @@ module Burl
         case @id
         in .icon_picker?, .settings?, .theme_editor?, .line_conflict?, .serve?,
            .merge_preview?, .tracing?, .identity?, .file_menu?, .context_menu?, .view_menu?,
-           .section_menu?, .spell_menu?, .bind?, .bell?
+           .section_menu?, .spell_menu?, .bind?, .bell?, .composition?
           true
         in .file_browser?, .conflicts?, .merge_editor?, .import_pick?, .svg_offer?
           false

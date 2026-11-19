@@ -8203,3 +8203,6 @@ settings-keep-place-off	settings,keep-place-toggle
 # highlighted row (burl-support's read of the selection invariant). Row 10 is selected,
 # the tree wheeled 30 rows at frame 2, Tasks opened at frame 3.
 keep-place-tasks-mode	down,down,down,down,down,down,down,down,down,down,frame:2,tree-wheel:10,frame:3,tasks	6	1280x800
+composition-view	expand-all,down,frame-view-fixture:animating,frame-view-toggle,composition-fixture,composition-view	4	1280x800
+composition-view-preflip	expand-all,down,frame-view-fixture:idle,frame-view-toggle,composition-view	4	1280x800
+composition-view-escape	expand-all,down,frame-view-fixture:idle,frame-view-toggle,composition-view,escape	4	1280x800

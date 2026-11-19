@@ -11,9 +11,8 @@ module Burl
     # "Show frame view" / "Hide frame view" row. It lasts for this session
     # only: it is off at every launch and nothing is saved (the
     # coordinator's ruling, matching Paul's ruling for the composition
-    # view's switches). It takes no input. "details", which RV3 draws,
-    # joins it when the composition view it opens exists, so that it is
-    # never a control that does nothing.
+    # view's switches). Its one control is "details", which opens the
+    # composition view (`app_composition.cr`); the rest takes no input.
     #
     # It is the region `frame_view`, emitted after the tree tooltip in
     # draw order, because it is drawn there.
@@ -47,8 +46,8 @@ module Burl
       # region is not emitted until the window widens (burl-support's break
       # pass).
       #
-      # It takes no input: a click inside it reaches whatever is drawn
-      # underneath, the body's text or a link. Its right edge stops 4 px
+      # Apart from "details", it takes no input: a click elsewhere inside it
+      # reaches whatever is drawn underneath, the body's text or a link. Its right edge stops 4 px
       # inside the body pane, and the body's scrollbar starts 6 px outside it
       # (`BODY_SCROLLBAR_INSET`), so it never covers the scrollbar.
       def frame_view_drawn? : Bool
@@ -70,6 +69,9 @@ module Burl
             FRAME_VIEW_TEXT, Chrome.hint)
           return
         end
+        dx, dy, dw, _ = frame_view_details_rect
+        tw = measure_text(FRAME_VIEW_DETAILS, FRAME_VIEW_TEXT)
+        draw_text_at(FRAME_VIEW_DETAILS, (dx + dw - tw).to_f32, dy + 2, FRAME_VIEW_TEXT, Palette.link)
         stats.lines.each_with_index do |line, i|
           face = i.zero? ? Fonts::Face::Bold : Fonts::Face::Regular
           draw_text_at(line, (x + FRAME_VIEW_PAD).to_f32, y + FRAME_VIEW_PAD + i * FRAME_VIEW_LINE,
@@ -128,6 +130,47 @@ module Burl
           RaylibWidgets::PopupMenu::Entry.new(
             frame_view_shown? ? "Hide frame view" : "Show frame view", "frame-view-toggle"),
         ]
+      end
+    end
+  end
+end
+
+module Burl
+  module UI
+    class App
+      # RV3's link to the composition view (REVIEW 1532 RV4), at the view's
+      # top right. The one part of the frame view that takes a click.
+      FRAME_VIEW_DETAILS = "details ›"
+      # The link's target: a fixed width, right-aligned like the text, a
+      # little wider than "details ›" at 12 px, so the target does not
+      # depend on a measured font.
+      FRAME_VIEW_DETAILS_W = 64
+
+      def frame_view_details_rect : Tuple(Int32, Int32, Int32, Int32)
+        x, y, w, _ = frame_view_rect
+        {x + w - FRAME_VIEW_PAD - FRAME_VIEW_DETAILS_W, y + FRAME_VIEW_PAD - 2,
+         FRAME_VIEW_DETAILS_W, FRAME_VIEW_TEXT + 6}
+      end
+
+      # Called first by `#handle_click`: a click on "details" opens the
+      # composition view and goes nowhere else.
+      def frame_view_details_click?(px : Int32, py : Int32) : Bool
+        # Only where the view is the top thing: the tree and the body editor.
+        # A dialog over it takes its own clicks.
+        return false unless @mode.tree? || @mode.edit_body?
+        return false unless frame_view_drawn?
+        x, y, w, h = frame_view_details_rect
+        return false unless px >= x && px < x + w && py >= y && py < y + h
+        # From the editor, leave it first, as any click away from it does:
+        # the panel's close returns to the tree, so opening it over the
+        # editor would skip the leave's flush and its refusals. Refused
+        # (a flush that cannot land yet), the editor stays and nothing opens.
+        if @mode.edit_body?
+          leave_body_editor_then { @actions["composition-view"].call }
+        else
+          @actions["composition-view"].call
+        end
+        true
       end
     end
   end

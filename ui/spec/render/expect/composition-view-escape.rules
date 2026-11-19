@@ -1,0 +1,5 @@
+# Plan 186, REVIEW 1532 RV4: Escape closes the composition view (a
+# `CompositionCommit` keymap row, as the bell's) and leaves the frame view.
+mode Tree
+region_count panel.composition 0
+region_count frame_view 1

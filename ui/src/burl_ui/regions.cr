@@ -400,6 +400,10 @@ module Burl
         panel.bell.open_updates
         panel.bell.turn_on
         panel.bell.tab
+        panel.composition
+        panel.composition.border
+        panel.composition.outline
+        panel.composition.tag
         decorate
         decorate.outline
         decorate.tag
