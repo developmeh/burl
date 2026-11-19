@@ -1,0 +1,6 @@
+# Plan 285, CHIPSELECT (burl-support S3, 2026-11-16): a reading selection that runs across an attachment chip shows as selected over the chip. The chip's opaque fill is drawn after the selection's band, so it used to hide the band where it sat (the chip drew grey in the middle of a blue band); inside a band it now takes the selection's fill. The one band is the row's, across "A", the chip and "and".
+mode Tree
+read_focus yes
+read_selection A [the outline](attach-me.txt) and
+body_selection 1
+body_chips attach-me.txt:openable

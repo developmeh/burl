@@ -1,0 +1,6 @@
+# The control for read-selection-chip-row-end: a selection of row 1 only ("for details") only touches the chip's trailing edge, so one band, on row 1, and the chip stays unselected.
+mode Tree
+read_focus yes
+read_selection for details
+body_selection 1
+body_chips attach-me.txt:openable

@@ -1,0 +1,6 @@
+# Plan 285, CHIPSELECT follow-up: a selection that runs from "See" through a chip that ends row 0 into row 1 paints a band on each row, and row 0's band covers the chip (it has no caret stop, so the band used to stop before it). The selection text names the chip's source.
+mode Tree
+read_focus yes
+read_selection See [The outline](attach-me.txt) for details
+body_selection 2
+body_chips attach-me.txt:openable
