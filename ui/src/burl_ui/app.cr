@@ -1461,6 +1461,7 @@ module Burl
         @notes = notes
         @db = db
         @animation_gate.composition.all_on! # a shader name is per file (plan 186 RV4)
+        restart_animation_measure!          # nor are its frames this one's cost (RV2)
         # Rebuilt, not reused: `Attachments` holds the `DB::Database` it
         # was constructed with, so an instance carried across a database
         # swap would keep querying the file that was just closed -- the

@@ -415,6 +415,9 @@ module Burl
             # with.
             j.field "composite_frames", @settings.composite_frames
             j.field "idle_fps", @settings.idle_fps
+            # Plan 186, REVIEW 1532 Q1 and Q5.
+            j.field "animation_fps", @settings.animation_fps
+            j.field "animation_stop_seconds", @settings.animation_stop_seconds
             # Whether the tree draws note ids (#354). It has no row in
             # the panel; the File menu and a chord toggle it.
             j.field "show_note_ids", @settings.show_note_ids

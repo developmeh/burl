@@ -187,6 +187,8 @@ module Burl
           "composite-frames-toggle" => -> { set_composite_frames!(!@settings.composite_frames) },
           "idle-fps-increase"       => -> { set_idle_fps!(@settings.idle_fps + 1) },
           "idle-fps-decrease"       => -> { set_idle_fps!(@settings.idle_fps - 1) },
+          "animation-fps-increase"  => -> { set_animation_fps!(@settings.animation_fps + 1) },
+          "animation-fps-decrease"  => -> { set_animation_fps!(@settings.animation_fps - 1) },
           # The scroll itself (#330). Here rather than only on the wheel
           # and the bar for the reason every setting verb above is here:
           # a render scenario cannot manufacture a drag, so this is how

@@ -667,6 +667,12 @@ module Burl
       property keep_place : Bool = DEFAULT_KEEP_PLACE
       property composite_frames : Bool = DEFAULT_COMPOSITE_FRAMES
       property idle_fps : Int32 = DEFAULT_IDLE_FPS
+      # Plan 186, REVIEW 1532 (Paul: Q1 "Approved as drawn", Q5 "settings.json,
+      # per machine, like Idle fps"): how often an animated decoration may
+      # redraw, and how long after the last input it keeps moving.
+      # `AnimationGate` reads both (`App#apply_animation_settings!`).
+      property animation_fps : Int32 = DEFAULT_ANIMATION_FPS
+      property animation_stop_seconds : Int32 = DEFAULT_ANIMATION_STOP_SECONDS
       property show_note_ids : Bool = DEFAULT_SHOW_NOTE_IDS
 
       # #563, ADR-0044 §4: the collector's address is per machine and
@@ -1121,6 +1127,8 @@ module Burl
         set_attachment_link_threshold_mb!(@attachment_link_threshold_mb)
         set_tab_size!(@tab_size)
         set_idle_fps!(@idle_fps)
+        set_animation_fps!(@animation_fps)
+        set_animation_stop_seconds!(@animation_stop_seconds)
         set_image_scale_percent!(@image_scale_percent)
         set_context_pane_width!(@context_pane_width)
       end
@@ -1842,3 +1850,4 @@ end
 
 require "./settings_lock"
 require "./settings_paths"
+require "./settings_animation"

@@ -393,7 +393,29 @@ module Burl
       # the eleventh of eleven and the ninth of them is the last one
       # visible at the minimum window; `Overlay::Scroll` decides the
       # rest, which is the arrangement that made rows cheap again.
-      SETTINGS_ROW_IMAGE_SCALE = SETTINGS_ROW_IDLE_FPS + 1
+      # Plan 186, REVIEW 1532 RV1 (Paul: "Approved as drawn"): Animation fps,
+      # Animation stops, and the line that says what the rate costs, after
+      # Idle fps because they trade the same thing.
+      #
+      # **Hidden until the flip**, like the shader row above: in a build
+      # where `ShaderFeature::ENABLED` is false nothing animates, so the two
+      # controls would change nothing and the line would only ever say so
+      # (burl-release, 2026-11-19; Paul's standing rule for decoration,
+      # `app_decorate.cr`). Absent, their rows are -1 and take no space.
+      # `.settings_animation_rows` is the seam a spec flips.
+      def self.settings_animation_rows(enabled : Bool, after : Int32) : {Int32, Int32, Int32, Int32}
+        enabled ? {after + 1, after + 2, after + 3, 3} : {-1, -1, -1, 0}
+      end
+
+      SETTINGS_ANIMATION_LAYOUT   = settings_animation_rows(ShaderFeature::ENABLED, SETTINGS_ROW_IDLE_FPS)
+      SETTINGS_ROW_ANIMATION_FPS  = SETTINGS_ANIMATION_LAYOUT[0]
+      SETTINGS_ROW_ANIMATION_STOP = SETTINGS_ANIMATION_LAYOUT[1]
+      SETTINGS_ROW_ANIMATION_COST = SETTINGS_ANIMATION_LAYOUT[2]
+      SETTINGS_ANIMATION_ROWS     = SETTINGS_ANIMATION_LAYOUT[3]
+      # The cost line is a sentence, not a control, set smaller than a label.
+      SETTINGS_NOTE_FONT_SIZE = 12 # as RV1 and RV2 were drawn and approved
+
+      SETTINGS_ROW_IMAGE_SCALE = SETTINGS_ROW_IDLE_FPS + SETTINGS_ANIMATION_ROWS + 1
 
       # ## "This file" (ADR-0040 §4, ticket #49)
       #
@@ -1104,6 +1126,7 @@ module Burl
           reserved: settings_menu_h, want: @settings_scroll_row)
         @wrap_dropdown_open = false unless moved.visible?(SETTINGS_ROW_WRAP_AT)
         @theme_dropdown_open = false unless moved.visible?(SETTINGS_ROW_THEME)
+        @animation_stop_dropdown_open = false unless moved.visible?(SETTINGS_ROW_ANIMATION_STOP)
       end
 
       # This frame's scroll offset, decided before anything is drawn.
@@ -1132,7 +1155,7 @@ module Burl
         # rest of this method's frame already follows: an open list
         # swallows the frame's input wherever it landed.
         wheel = Raylib.get_mouse_wheel_move
-        if wheel != 0 && !(@wrap_dropdown_open || @theme_dropdown_open) &&
+        if wheel != 0 && !settings_dropdown_open? &&
            in_settings_form?(Raylib.get_mouse_x, Raylib.get_mouse_y)
           set_settings_scroll!(scroll.offset - wheel.sign)
         end
@@ -1282,6 +1305,9 @@ module Burl
         if @theme_dropdown_open && settings_row_visible?(SETTINGS_ROW_THEME)
           h = {h, dropdown_extent(SETTINGS_ROW_THEME, Settings::THEME_OPTIONS.size)}.max
         end
+        if @animation_stop_dropdown_open && settings_row_visible?(SETTINGS_ROW_ANIMATION_STOP)
+          h = {h, dropdown_extent(SETTINGS_ROW_ANIMATION_STOP, Settings::ANIMATION_STOP_OPTIONS.size)}.max
+        end
         h
       end
 
@@ -1394,9 +1420,8 @@ module Burl
           # changed your mind about one row would cost more than the
           # keypress asked for. Closing a dropdown is not the row's
           # action, so it is not traced.
-          if @wrap_dropdown_open || @theme_dropdown_open
-            @wrap_dropdown_open = false
-            @theme_dropdown_open = false
+          if settings_dropdown_open?
+            close_settings_dropdowns!
           else
             fire!(row)
           end
@@ -1421,7 +1446,7 @@ module Burl
         # landed, for the same reason plus one: raygui closes the list on
         # a press outside it, and that press must not also close the
         # panel underneath.
-        return if @wrap_dropdown_open || @theme_dropdown_open || in_settings_form?(mx, my)
+        return if settings_dropdown_open? || in_settings_form?(mx, my)
         idx = @settings_menu.index_at(mx, my)
         action = idx ? @settings_menu.entries[idx].action : "escape" # click-away dismisses
         unless act = @actions[action]?
@@ -1492,7 +1517,7 @@ module Burl
         # the frame the list is dismissed, so re-reading the ivar would
         # skip the unlock on exactly that frame and leave raygui locked
         # for the rest of the session.
-        locked = @wrap_dropdown_open || @theme_dropdown_open
+        locked = settings_dropdown_open?
         Raygui.lock if locked
 
         draw_settings_form_rows
@@ -1519,6 +1544,7 @@ module Burl
         # press only ever reaches the one already open.
         draw_wrap_dropdown
         draw_theme_dropdown
+        draw_animation_stop_dropdown
 
         Raygui.unlock if locked
       end
@@ -1552,6 +1578,31 @@ module Burl
       # and committed back through the `set_*!` methods only when they
       # actually changed -- see `#draw_settings_panel` for why locals
       # rather than ivars.
+      # The three on/off rows share one shape: a label, a check box and a
+      # setter. One arm in `#draw_settings_row` for all three keeps that
+      # method under ameba's complexity limit as rows are added (plan 186's
+      # animation rows met TREEJUMP's "Keep my place" there).
+      #
+      # `GuiCheckBox` returns 0 unconditionally in raygui 4.0 and toggles
+      # through the pointer instead (checked in raygui.h, and it is the sort
+      # of thing that would otherwise read as a dead control) -- so the
+      # change is detected by comparing, not by believing the return value:
+      # each setter compares and does nothing when the value is unchanged.
+      private def draw_settings_check_row(row : Int32) : Nil
+        label, value = case row
+                       when SETTINGS_ROW_SAVE_ON_CLOSE then {"Save on close", @settings.save_on_close}
+                       when SETTINGS_ROW_SPELLCHECK    then {"Spellcheck", @settings.spellcheck}
+                       else                                 {"Keep my place", @settings.keep_place}
+                       end
+        draw_settings_label(label, row)
+        Raygui.check_box(settings_control_bounds(row), Pointer(LibC::Char).null, pointerof(value))
+        case row
+        when SETTINGS_ROW_SAVE_ON_CLOSE then set_save_on_close!(value)
+        when SETTINGS_ROW_SPELLCHECK    then set_spellcheck!(value)
+        else                                 set_keep_place!(value)
+        end
+      end
+
       private def draw_settings_row(row : Int32) : Nil
         # Before the `case`, because in a dormant build
         # `SETTINGS_ROW_SHADERS` is -1 and this can never fire, while in
@@ -1592,17 +1643,8 @@ module Burl
           draw_settings_label("Theme", row)
         when SETTINGS_ROW_WRAP_AT
           draw_settings_label("Wrap at", row)
-        when SETTINGS_ROW_SAVE_ON_CLOSE
-          draw_settings_label("Save on close", row)
-          save_on_close = @settings.save_on_close
-          # `GuiCheckBox` returns 0 unconditionally in raygui 4.0 and
-          # toggles through the pointer instead (checked in raygui.h,
-          # and it is the sort of thing that would otherwise read as a
-          # dead control) -- so the change is detected by comparing, not
-          # by believing the return value.
-          Raygui.check_box(settings_control_bounds(row),
-            Pointer(LibC::Char).null, pointerof(save_on_close))
-          set_save_on_close!(save_on_close)
+        when SETTINGS_ROW_SAVE_ON_CLOSE, SETTINGS_ROW_SPELLCHECK, SETTINGS_ROW_KEEP_PLACE
+          draw_settings_check_row(row)
         when SETTINGS_ROW_ATTACH_THRESHOLD
           # The unit rides in the label rather than sitting after the
           # control the way the mockup draws it ("Link instead above
@@ -1622,20 +1664,6 @@ module Burl
             Pointer(LibC::Char).null, pointerof(threshold),
             Settings::MIN_ATTACHMENT_LINK_THRESHOLD_MB, Settings::MAX_ATTACHMENT_LINK_THRESHOLD_MB, false)
           set_attachment_link_threshold_mb!(threshold)
-        when SETTINGS_ROW_SPELLCHECK
-          # Same read-back-and-compare as "Save on close" above, and for
-          # the same raygui reason.
-          draw_settings_label("Spellcheck", row)
-          spellcheck = @settings.spellcheck
-          Raygui.check_box(settings_control_bounds(row),
-            Pointer(LibC::Char).null, pointerof(spellcheck))
-          set_spellcheck!(spellcheck)
-        when SETTINGS_ROW_KEEP_PLACE
-          draw_settings_label("Keep my place", row)
-          keep_place = @settings.keep_place
-          Raygui.check_box(settings_control_bounds(row),
-            Pointer(LibC::Char).null, pointerof(keep_place))
-          set_keep_place!(keep_place)
         when SETTINGS_ROW_TAB_SIZE
           # #187's tab width. "Tab size" rather than "Indent" because
           # the key is what the user is looking for, and the unit rides
@@ -1671,6 +1699,8 @@ module Burl
             Pointer(LibC::Char).null, pointerof(idle_fps),
             Settings::MIN_IDLE_FPS, Settings::MAX_IDLE_FPS, false)
           set_idle_fps!(idle_fps)
+        when SETTINGS_ROW_ANIMATION_FPS, SETTINGS_ROW_ANIMATION_STOP, SETTINGS_ROW_ANIMATION_COST
+          draw_animation_settings_row(row)
         when SETTINGS_ROW_IMAGE_SCALE
           # #261's last missing piece: the storage, the clamp, the
           # bounds arithmetic and the stepping verbs all shipped with
@@ -1785,6 +1815,52 @@ module Burl
       # `#settings_panel_h`'s matching spill term is: the two are one
       # fact and both have to hold, or the manifest would claim an
       # occluded strip below a list nobody drew.
+      # The third dropdown (plan 186, REVIEW 1532 RV1): Animation stops, the
+      # same raygui contract as Wrap at (see `#draw_wrap_dropdown`).
+      private def draw_animation_stop_dropdown : Nil
+        return unless settings_row_visible?(SETTINGS_ROW_ANIMATION_STOP)
+        active = @settings.animation_stop_index
+        clicked = Raygui.dropdown_box(settings_control_bounds(SETTINGS_ROW_ANIMATION_STOP),
+          Settings::ANIMATION_STOP_LABELS.to_unsafe.as(Pointer(LibC::Char)), pointerof(active), @animation_stop_dropdown_open)
+        set_animation_stop_index!(active)
+        toggle_animation_stop_dropdown! unless clicked.zero?
+      end
+
+      @animation_stop_dropdown_open = false
+
+      # Whether any of the panel's three dropdowns is open. Each one's flag
+      # is the control's whole memory (see `@wrap_dropdown_open`), and an
+      # open list swallows the frame's input, so every reader asks all three.
+      private def settings_dropdown_open? : Bool
+        @wrap_dropdown_open || @theme_dropdown_open || @animation_stop_dropdown_open
+      end
+
+      # Closes all three. One place, so a fourth dropdown is one line here
+      # rather than a line at each of the six places that close them.
+      protected def close_settings_dropdowns! : Nil
+        @wrap_dropdown_open = false
+        @theme_dropdown_open = false
+        @animation_stop_dropdown_open = false
+      end
+
+      protected def toggle_animation_stop_dropdown! : Nil
+        # No row before the flip (`.settings_animation_rows`), and an open
+        # flag with no row would hold the panel's wheel and click-away.
+        return unless @mode == Mode::Settings && SETTINGS_ROW_ANIMATION_STOP >= 0
+        @animation_stop_dropdown_open = !@animation_stop_dropdown_open
+        fit_animation_stop_dropdown! if @animation_stop_dropdown_open
+      end
+
+      # raygui 4.0's dropdown only opens downward, and "Animation stops"
+      # sits low in the panel: open at the top of the scroll, its five
+      # choices would carry the panel past the footer. So opening it
+      # scrolls the panel just far enough for the list to end above the
+      # content's floor. Its row stays visible, so the scroll keeps it open.
+      private def fit_animation_stop_dropdown! : Nil
+        over = settings_panel_y + settings_panel_h - content_h
+        scroll_settings!((over + SETTINGS_ROW_H - 1) // SETTINGS_ROW_H) if over > 0
+      end
+
       private def draw_wrap_dropdown : Nil
         return unless settings_row_visible?(SETTINGS_ROW_WRAP_AT)
         active = @settings.wrap_at_index
