@@ -159,6 +159,19 @@ describe "the verb registry (plan 430, slice 0)" do
     (Burl::Verbs::REGISTRY.map(&.verb_spec).reject(&.mcp).map(&.name)).should eq(["seen.clear_all"])
   end
 
+  # burl-support2's F2: an agent's verb search must not offer it either,
+  # or the agent reads a tool the server then refuses.
+  it "leaves seen.clear_all out of the MCP's verb search, which still finds the others" do
+    with_test_db do |db|
+      tools = Burl::MCP::Tools.new(Burl::Notes.new(db.db), db)
+      found = JSON.parse(tools.call("burl_verb_search", JSON.parse(%({"query":"clear all"}))))
+      found["verbs"].as_a.map(&.["name"].as_s).includes?("seen.clear_all").should be_false
+      every = JSON.parse(tools.call("burl_verb_search", JSON.parse(%({}))))["verbs"].as_a.map(&.["name"].as_s)
+      every.includes?("note.retitle").should be_true
+      every.includes?("seen.clear_all").should be_false
+    end
+  end
+
   it "builds each verb's tool byte for byte as master declared it by hand" do
     # Predicted: green, from the dump at d6ea61d9 that the branch's dump
     # matched before this spec was written.

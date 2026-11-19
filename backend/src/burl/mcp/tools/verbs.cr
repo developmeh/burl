@@ -26,7 +26,9 @@ module Burl
                when "prefix"     then Burl::Verbs::SearchMode::Prefix
                else                   raise ToolFailure.new("mode must be \"prefix\" or \"loose\"")
                end
-        matches = Burl::Verbs.matching(arg_s?(args, "query") || "", mode)
+        # A verb that is no MCP tool is not offered to an agent either, or it
+        # would list a tool the server refuses (burl-support2's F2 on S4).
+        matches = Burl::Verbs.matching(arg_s?(args, "query") || "", mode).select(&.verb.verb_spec.mcp)
         JSON.build do |json|
           json.object do
             json.field "count", matches.size

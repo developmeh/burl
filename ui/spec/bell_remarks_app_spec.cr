@@ -33,6 +33,10 @@ class Burl::UI::App
     open_remark_card!(line_id)
   end
 
+  def br_open_cards!(line_ids : Array(String)) : Nil
+    open_remark_cards!(line_ids)
+  end
+
   def br_sync! : Nil
     sync_body_to_selection!
   end
@@ -128,6 +132,18 @@ describe "REVIEW 1522 S2: the bell's Remarks rows and reading a card" do
       app.br_card_open?(lines[2]).should be_true
       app.br_back_offered?.should be_true
       app.br_bell.remarks.should eq(1)
+    end
+  end
+
+  # Expand all opens many cards at once, and reads them all in one write
+  # (burl-support2, on S2).
+  it "reads every line opened at once, as Expand all opens them" do
+    br_app do |app, _notes, id, lines|
+      app.br_select!(id)
+      app.br_open_cards!([lines[0], lines[2]])
+      app.br_card_open?(lines[0]).should be_true
+      app.br_card_open?(lines[2]).should be_true
+      app.br_bell.remarks.should eq(0)
     end
   end
 end

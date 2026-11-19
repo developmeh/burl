@@ -304,7 +304,7 @@ module Burl
         if reading_mark_open?(mark)
           mark.line_ids.each { |line_id| close_remark_card!(line_id) }
         else
-          mark.line_ids.each { |line_id| open_remark_card!(line_id) }
+          open_remark_cards!(mark.line_ids)
         end
       end
 

@@ -51,7 +51,7 @@ module Burl
         @cleared = Cleared.new(place, "Cleared #{count} #{word}#{count == 1 ? "" : "s"}", done)
         refresh_seen!
       rescue ex : Burl::Verbs::Refused | SQLite3::Exception
-        @link_status = "could not clear: #{ex.message}"
+        say_status!("could not clear: #{ex.message}")
       end
 
       # The strip's Undo: every mark back, and the strip gone.
@@ -61,7 +61,7 @@ module Burl
         Burl::Verbs.find("seen.clear_all").not_nil!.undo(@notes, cleared.done.undo)
         refresh_seen!
       rescue ex : Burl::Verbs::Refused | SQLite3::Exception
-        @link_status = "could not undo the clear: #{ex.message}"
+        say_status!("could not undo the clear: #{ex.message}")
       end
 
       # A fresh popup or view offers no strip (item 4: it stays until the

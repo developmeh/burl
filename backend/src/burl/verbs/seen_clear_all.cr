@@ -1,5 +1,6 @@
 require "../seen"
 require "../remark_news"
+require "../write_transaction"
 
 module Burl
   module Verbs
@@ -53,30 +54,52 @@ module Burl
         SPEC
       end
 
+      # **One write, all or nothing** (burl-support2's F1): every note's mark
+      # and every remark's is read first, then written in a single
+      # transaction, so a refused write (another writer holding the file)
+      # leaves nothing cleared, rather than some notes cleared with no Undo
+      # to give them back.
       def run(notes : Notes, args : Args) : Done
         list = list_of(args)
         seen, news = readers(notes)
         cleared = [] of Hash(String, String?)
+        due = [] of {String, String}
         if list != "remarks" && seen.enabled?
           seen.unseen_ids.each do |id|
-            note = notes.find(id) || next
+            note, hash = notes.find_with_hash(id) || next
+            hash || next
             before = seen.raw_mark(note.stable_id)
-            cleared << {"note" => note.stable_id, "mark" => before.try { |m| Merkle.hex(m) }} if seen.mark!(id)
+            cleared << {"note" => note.stable_id, "mark" => before.try { |m| Merkle.hex(m) }}
+            due << {note.stable_id, hash}
           end
         end
         remarks = list == "changes" ? [] of String : news.unread_ids
-        news.read!(remarks) unless remarks.empty?
+        unless due.empty? && remarks.empty?
+          WriteTransaction.open(db_of(notes)) do |conn|
+            due.each { |(stable_id, hash)| seen.mark_on(conn, stable_id, hash) }
+            news.read_on(conn, remarks)
+          end
+        end
         Verbs.done(notes, 0_i64, [] of Int64, {"list" => list, "notes" => cleared, "remarks" => remarks})
       end
 
-      # Every mark back as it was, even over a look taken since.
+      # Every mark back as it was, even over a look taken since (Paul's
+      # ruling), in one write. A note deleted since gets no mark back: there
+      # is nothing for it to mark, and the row would be an orphan.
       def undo(notes : Notes, undo : JSON::Any) : Nil
         seen, news = readers(notes)
         data = undo["data"]
-        seen.restore_marks!(data["notes"].as_a.map do |n|
-          {n["note"].as_s, n["mark"].as_s?.try { |hex| Merkle.bin(hex) }}
-        end)
-        news.unread!(data["remarks"].as_a.map(&.as_s))
+        marks = data["notes"].as_a.compact_map do |n|
+          stable = n["note"].as_s
+          next unless notes.resolve_stable_id(stable)
+          {stable, n["mark"].as_s?.try { |hex| Merkle.bin(hex) }}
+        end
+        remarks = data["remarks"].as_a.map(&.as_s)
+        return if marks.empty? && remarks.empty?
+        WriteTransaction.open(db_of(notes)) do |conn|
+          seen.restore_marks_on(conn, marks)
+          news.unread_on(conn, remarks)
+        end
       end
 
       def preview(notes : Notes, args : Args) : Preview
@@ -87,7 +110,7 @@ module Burl
           seen.unseen_ids.each { |id| changes << Change.new(id, "seen", "changed", "seen") }
         end
         if list != "changes"
-          news.lines.map(&.note_stable_id).uniq.each do |stable|
+          news.lines.map(&.note_stable_id).uniq!.each do |stable|
             notes.resolve_stable_id(stable).try { |id| changes << Change.new(id, "remarks", "new", "read") }
           end
         end
@@ -103,9 +126,13 @@ module Burl
       # Seen and the person's remark marks read through the notebook's own
       # handle. Not inside another write's window: the marks open their own.
       private def readers(notes : Notes) : {Seen, RemarkNews}
-        db = notes.session.as?(DB::Database) ||
-             raise Refused.new("seen.clear_all cannot run inside another write")
+        db = db_of(notes)
         {Seen.new(db, notes), RemarkNews.new(db)}
+      end
+
+      private def db_of(notes : Notes) : DB::Database
+        notes.session.as?(DB::Database) ||
+          raise Refused.new("seen.clear_all cannot run inside another write")
       end
     end
   end

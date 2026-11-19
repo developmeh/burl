@@ -124,7 +124,7 @@ module Burl
       by_note(notes, news).compact_map do |(id, r)|
         note = notes.find(id) || next
         remark_row(note, r, open[id]? || 0)
-      end.sort_by { |row| {row.updated_at, row.note_id} }.reverse!
+      end.sort_by! { |row| {row.updated_at, row.note_id} }.reverse!
     end
 
     # `news` by note id, each note's lines summed. A remark on a note that
