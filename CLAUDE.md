@@ -22,9 +22,15 @@ rules, in full* (179). Git history before this commit has the old file.
 **If the `burl-burl` MCP server is down, or `burl_guidance_read` does not
 come back `complete: true`, stop and say so.** Do not work from memory
 of these rules, and do not work without them. The server can be driven
-directly instead of waiting on a reconnect:
-`nix path-info .#burl-mcp`, then pipe JSON-RPC lines
-(`initialize`, then `tools/call`) at `<store-path>/bin/burl-mcp burl.burl`.
+directly instead of waiting on a reconnect: pipe JSON-RPC lines
+(`initialize`, then `tools/call`) at the **installed** server,
+`~/.nix-profile/bin/burl-mcp burl.burl`. Never point a build of this
+checkout (`nix path-info .#burl-mcp`, a worktree, a result link) at the
+live `burl.burl`: burl-mcp migrates a notebook to its own format when
+it opens it, master's format can be ahead of the installed release
+while its version string still reads the old number, and the migration
+is one-way. On 2026-11-18 one such read moved the notebook from v33 to
+v34 and left every installed burl unable to write it.
 
 **Read [`HANDOFF.md`](HANDOFF.md) too.** It is the standing facts: what
 was measured once about this host, nix, raylib, SQLite and Crystal, and
