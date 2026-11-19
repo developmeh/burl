@@ -1,0 +1,11 @@
+# REVIEW 1522 S4, 369-R3/R4 on the Remarks tab: the tab's own Clear all
+# clears the three remarks at once and leaves Changes' one note changed;
+# the strip counts remarks. A Clear all here that did nothing, or cleared
+# the changes instead, fails bell_remarks and bell.
+mode Bell
+bell_tab remarks
+bell_remarks 0
+bell 1 0
+region_count panel.bell.row 0
+region_count panel.bell.undo 1
+cleared bell_remarks: Cleared 3 remarks

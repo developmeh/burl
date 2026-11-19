@@ -8361,3 +8361,8 @@ clear-all-bell-undo	expand-all,enable-changes,remote-insert:-1:An agent added th
 # and after it, the empty state with the strip under it (R4b).
 clear-all-updates	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758	4	1280x800
 clear-all-updates-cleared	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758,click:990:82	4	1280x800
+# The Remarks tab's own Clear all (369-R3 on the Remarks tab): bell-remarks-tab's
+# three remarks, cleared at once; the strip counts remarks, and Changes keeps its 1.
+# Its Clear all's x and y are read from bell-remarks-tab's manifest
+# (panel.bell.clear_all 953,616 36x16).
+clear-all-bell-remarks-cleared	expand-all,enable-changes,edit-body,select-all,clipboard:mine at the desk\na plain line under it\nthird line remarked,paste,annotate-as:0:burl-mcp on lenovo:is this still true,annotate-as:0:burl-mcp on lenovo:then note it in HANDOFF under the open questions,annotate-as:2:burl-mcp on lenovo:check this against the golden before merging,escape,open-bell,click:660:645,click:971:624	4	1280x800
