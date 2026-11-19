@@ -18,7 +18,7 @@ module Burl
 
       # The key's name in a row: its character where it has one,
       # otherwise a lower-case word. A key the table cannot name yet is
-      # refused; the table grows with the bindings view.
+      # refused. Space is written as a word: a row cannot end in a space.
       KEY_NAMES = begin
         names = {} of Key => String
         Key.each do |key|
@@ -37,6 +37,13 @@ module Burl
                        when .six?           then "6"
                        when .seven?         then "7"
                        when .eight?         then "8"
+                       when .nine?          then "9"
+                       when .apostrophe?    then "'"
+                       when .period?        then "."
+                       when .slash?         then "/"
+                       when .semicolon?     then ";"
+                       when .backslash?     then "\\"
+                       when .grave?         then "`"
                        else                      key.to_s.downcase
                        end
         end

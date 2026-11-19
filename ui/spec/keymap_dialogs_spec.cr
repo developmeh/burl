@@ -86,7 +86,7 @@ class Burl::UI::App
     in .decorate?, .decorate_panels?
       @actions["decorate"].call
       @decorate_panels_open = true if mode.decorate_panels?
-    in .tree?, .read?, .edit?, .field?, .inline?
+    in .tree?, .read?, .edit?, .field?, .inline?, .everywhere?
       raise "not a dialog: #{mode}"
     end
     @context_submenu.open_at(0, 0, [RaylibWidgets::PopupMenu::Entry.new("x", "escape")]) if setup == :submenu
@@ -140,7 +140,7 @@ class Burl::UI::App
     in .decorate_bind?               then update_decorate_bind
     in .serve?                       then update_serve
     in .tracing?                     then update_tracing
-    in .tree?, .read?, .edit?, .field?, .inline?
+    in .tree?, .read?, .edit?, .field?, .inline?, .everywhere?
       raise "not a dialog: #{mode}"
     end
     @key_input = nil
@@ -419,7 +419,7 @@ describe "plan 1501 slice 2b, the dialogs' keys" do
   it "the keymap's dialog rows are exactly the inventory's" do
     # The fields' rows (Field, Inline, Search's chip and the merge editor's
     # pane) are held by keymap_fields_spec.cr.
-    table = Burl::UI::Keys::Keymap.default.rows.reject { |row| row.mode.tree? || row.mode.read? || row.mode.edit? || row.mode.field? || row.mode.inline? || row.chain.search_chip? || row.chain.merge_editor_motion? || row.chain.merge_editor_chords? }.map do |row|
+    table = Burl::UI::Keys::Keymap.default.rows.reject { |row| row.mode.tree? || row.mode.read? || row.mode.edit? || row.mode.field? || row.mode.inline? || row.mode.everywhere? || row.chain.search_chip? || row.chain.merge_editor_motion? || row.chain.merge_editor_chords? }.map do |row|
       {row.mode, row.chord.to_s, row.action}
     end
     expected = KD_INVENTORY.map do |(mode, chord, action, _setup)|

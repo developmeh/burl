@@ -42,6 +42,13 @@ module Burl
           @accel_down, @shift_down, @alt_down)
       end
 
+      # The live table: your own keys (`Settings#key_overrides`, ADR-0057
+      # §2's first layer) over the default. Rows the layer cannot use are
+      # ignored and stay in the file (`Keys::Layer.entries`).
+      private def rebuild_keymap! : Nil
+        @keymap = Keys::Keymap.effective(Keys::Keymap.default, @settings.key_overrides || {} of String => String)
+      end
+
       # `Keymap#dispatch` for this frame's keys.
       private def dispatch_keys(chain : Keys::Chain, accept : Proc(Keys::Binding, Bool)? = nil,
                                 & : Keys::Binding -> Bool) : Bool

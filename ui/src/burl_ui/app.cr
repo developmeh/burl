@@ -1127,6 +1127,8 @@ module Burl
         # file this small doesn't need the body editor's debounce), not
         # per `.burl` file (see `Settings`'s own comment for why).
         @settings = Settings.load
+        # Your own keys over the default table (plan 1501 slice 3-1).
+        rebuild_keymap!
         # Which `.burl` files this person has agreed to run GLSL from
         # (ADR-0023 §5, ticket #124). Loaded once and outliving every
         # database swap, exactly like `@settings` above and for the
@@ -6059,11 +6061,10 @@ module Burl
         # where it used to be, and where a burl in EditBody (or any mode
         # whose update does not run that chain) never heard it. What is
         # kept on the way out is `#keep_open_edits!`'s, which
-        # `#shutdown!` runs for every way of leaving.
-        if @accel_down.call && Raylib::KeyboardKey::Q.pressed?
-          @actions["quit"].call
-          return
-        end
+        # `#shutdown!` runs for every way of leaving. The key is the
+        # table's `Everywhere` row (plan 1501 slice 3-1), so it can be
+        # rebound like any other.
+        return if dispatch_keys(Keys::Chain::Everywhere) { |row| fire!(row); true }
         # Plan 186: the frame view's one link, "details", ahead of whatever
         # mode would otherwise take the press (`#frame_view_details_click?`).
         return if Raylib::MouseButton::Left.pressed? && frame_view_details_click?(Raylib.get_mouse_x, Raylib.get_mouse_y)
