@@ -497,31 +497,29 @@ module Burl
         report.fork ? "Import from a fork" : "Import from a copy"
       end
 
+      # The fork's three sentences are `Import::ForkSummary`'s, so the CLI's
+      # report and `burl_merge_report` say what this panel says (plan 280
+      # backlog). These keep their names for the panel and the manifest.
+
       # The file line for a fork, whole: what the panel draws before it
       # cuts the title to fit, and what the manifest records.
       def fork_line(source : String, fork : Burl::Import::ForkSummary) : String
-        "#{source} - a fork of \"#{fork.note_title}\", #{fork_note_count(fork.carried)}"
+        fork.line(source)
       end
 
       # The count at the end of the file line, "a fork of "X", N notes".
       def fork_note_count(carried : Int32) : String
-        carried == 1 ? "1 note" : "#{carried} notes"
+        Burl::Import::ForkSummary.note_count(carried)
       end
 
       # The line a fork's preview adds when its *Linked from home* folder
-      # was not found (plan 412 F2b, `Import::ForkSummary`): the fork's
-      # moves and deletions of linked notes are left out, as before F2b,
-      # and this says so rather than letting the rows read as complete.
-      FORK_LINKED_UNIDENTIFIED = "linked notes: their moves and deletions are not brought home"
+      # was not found (plan 412 F2b).
+      FORK_LINKED_UNIDENTIFIED = Burl::Import::ForkSummary::LINKED_UNIDENTIFIED
 
       # The fork-preview frame's line under the rows: the notes the fork
       # did not carry, which no fork drain can change.
       def fork_outside_line(outside : Int32) : String
-        if outside == 1
-          "the 1 note outside the fork is not touched"
-        else
-          "the #{outside} notes outside the fork are not touched"
-        end
+        Burl::Import::ForkSummary.outside_line(outside)
       end
 
       # #430's three fields, rendered for a person rather than echoed.

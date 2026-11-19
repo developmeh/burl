@@ -350,7 +350,39 @@ module Burl
     # A fork, as the preview names it: the note it was forked from (home's
     # title, or the fork's if home deleted it), how many of home's notes
     # it carried, and how many of home's notes it did not.
-    record ForkSummary, note_title : String, carried : Int32, outside : Int32, linked_unidentified : Bool = false
+    #
+    # Its three sentences live here (plan 280 backlog) so the window's
+    # preview, `burl-backend report`/`pull` and MCP `burl_merge_report`
+    # say the same words; the window's `fork_line` and friends call these.
+    record ForkSummary, note_title : String, carried : Int32, outside : Int32, linked_unidentified : Bool = false do
+      # The line a fork's preview adds when its *Linked from home* folder
+      # was not found (plan 412 F2b): the fork's moves and deletions of
+      # linked notes are left out, and this says so.
+      LINKED_UNIDENTIFIED = "linked notes: their moves and deletions are not brought home"
+
+      # The file line, whole: `source - a fork of "X", N notes`.
+      def line(source : String) : String
+        "#{source} - a fork of \"#{note_title}\", #{ForkSummary.note_count(carried)}"
+      end
+
+      # The notes the fork did not carry, which no fork drain can change.
+      def outside_line : String
+        ForkSummary.outside_line(outside)
+      end
+
+      # The linked-unidentified line, or nil when the folder was found.
+      def linked_line : String?
+        linked_unidentified ? LINKED_UNIDENTIFIED : nil
+      end
+
+      def self.note_count(carried : Int32) : String
+        carried == 1 ? "1 note" : "#{carried} notes"
+      end
+
+      def self.outside_line(outside : Int32) : String
+        outside == 1 ? "the 1 note outside the fork is not touched" : "the #{outside} notes outside the fork are not touched"
+      end
+    end
 
     # What a drain would do, having done none of it.
     #
