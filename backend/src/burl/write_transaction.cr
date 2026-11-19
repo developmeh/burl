@@ -497,6 +497,7 @@ module Burl
       restore_timeout = apply_busy_timeout(conn)
 
       begin
+        @@windows_begun.add(1, :relaxed)
         conn.exec "BEGIN IMMEDIATE"
       rescue ex : SQLite3::Exception
         # Nothing ran, so nothing has to be undone -- but the refused
@@ -628,6 +629,21 @@ module Burl
 
     def self.forget_last_scoped_begin! : Nil
       @@busy_timeouts_lock.synchronize { @@last_scoped_begin = nil }
+    end
+
+    # **The specs' witness for "began no write"** (plan 281 LOADBOUNDS-3):
+    # how many windows have reached their `BEGIN IMMEDIATE`, scoped or
+    # not. Only a write waits on a held lock (WAL readers never do), so a
+    # path that must not wait asserts this did not move, instead of
+    # timing itself. `.last_scoped_begin` cannot say it: an unscoped
+    # window never writes that. One relaxed atomic add per window; nothing
+    # reads it but the specs.
+    # It exists only so a spec can witness that event: nothing in the app
+    # reads it, and no behaviour should be built on it.
+    @@windows_begun = Atomic(Int64).new(0)
+
+    def self.windows_begun : Int64
+      @@windows_begun.get(:relaxed)
     end
 
     # The connection's own busy timeout, when this window overrides it;
