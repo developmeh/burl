@@ -1,0 +1,1556 @@
+{
+  "window": {
+    "w": 1280,
+    "h": 800
+  },
+  "content_h": 780,
+  "panel": {
+    "x": 4,
+    "y": 8,
+    "w": 372,
+    "h": 770
+  },
+  "colors": {
+    "background": [
+      245,
+      245,
+      245
+    ],
+    "highlight": [
+      102,
+      191,
+      255
+    ],
+    "tree_highlight": [
+      102,
+      191,
+      255
+    ]
+  },
+  "regions": [
+    {
+      "name": "tree",
+      "bbox": [
+        0,
+        0,
+        380,
+        780
+      ]
+    },
+    {
+      "name": "divider",
+      "bbox": [
+        379,
+        0,
+        2,
+        780
+      ]
+    },
+    {
+      "name": "footer",
+      "bbox": [
+        0,
+        780,
+        1280,
+        20
+      ]
+    },
+    {
+      "name": "body",
+      "bbox": [
+        400,
+        0,
+        640,
+        780
+      ]
+    },
+    {
+      "name": "context",
+      "bbox": [
+        1059,
+        0,
+        221,
+        780
+      ]
+    },
+    {
+      "name": "context.guidance",
+      "bbox": [
+        1060,
+        28,
+        220,
+        44
+      ]
+    },
+    {
+      "name": "context.backlinks",
+      "bbox": [
+        1060,
+        78,
+        220,
+        44
+      ]
+    },
+    {
+      "name": "context.attachments",
+      "bbox": [
+        1060,
+        128,
+        220,
+        66
+      ]
+    },
+    {
+      "name": "context.links_out",
+      "bbox": [
+        1060,
+        200,
+        220,
+        44
+      ]
+    },
+    {
+      "name": "tree.scrollbar",
+      "bbox": [
+        4,
+        4,
+        6,
+        772
+      ]
+    },
+    {
+      "name": "context.rule",
+      "bbox": [
+        1059,
+        0,
+        1,
+        780
+      ]
+    },
+    {
+      "name": "context.header_rule",
+      "bbox": [
+        1060,
+        22,
+        220,
+        1
+      ]
+    },
+    {
+      "name": "footer.rule",
+      "bbox": [
+        0,
+        780,
+        1280,
+        1
+      ]
+    },
+    {
+      "name": "footer.menu",
+      "bbox": [
+        0,
+        781,
+        64,
+        19
+      ]
+    },
+    {
+      "name": "footer.save",
+      "bbox": [
+        1203,
+        782,
+        69,
+        16
+      ]
+    },
+    {
+      "name": "footer.chips",
+      "bbox": [
+        1137,
+        782,
+        58,
+        16
+      ]
+    },
+    {
+      "name": "footer.bell",
+      "bbox": [
+        1097,
+        782,
+        32,
+        16
+      ]
+    },
+    {
+      "name": "footer.file",
+      "bbox": [
+        72,
+        782,
+        227,
+        16
+      ]
+    }
+  ],
+  "layout_regions": 9,
+  "mode": "Tree",
+  "shaders": {
+    "count": 0,
+    "trusted": false,
+    "enabled": false,
+    "offer_visible": false,
+    "offer_buttons": []
+  },
+  "overlay": null,
+  "conflicts": {
+    "queued": 0,
+    "index": -1
+  },
+  "write_conflicts": {
+    "queued": 0,
+    "marked": 0,
+    "hover": false,
+    "versions": []
+  },
+  "remarks": {
+    "lines": 0,
+    "marked": 0,
+    "hover_row": -1,
+    "plus": false,
+    "count": 0,
+    "cards": []
+  },
+  "seen": {
+    "on": false,
+    "changes": 0,
+    "view": false,
+    "unseen": []
+  },
+  "bell": {
+    "tracking": false,
+    "changed": 0,
+    "open": 0,
+    "idle": true,
+    "popup": false,
+    "tab": "changes",
+    "rows": []
+  },
+  "updates": {
+    "open": false,
+    "window": "looked",
+    "filter": false,
+    "strip": false,
+    "back": false,
+    "wrapped": false,
+    "rows": []
+  },
+  "footer": {
+    "file": "changed by another program - reloaded",
+    "save": "saved 14:32",
+    "chip": "nav"
+  },
+  "session_file": "scenario.burl on-disk 475994 B",
+  "backlinks": [],
+  "searches": [],
+  "filters": [],
+  "views": [],
+  "context_scroll": 0,
+  "guidance_scroll": {
+    "offset": 0,
+    "total": 0,
+    "visible": 0
+  },
+  "guidance_edit": "",
+  "guidance_carets": [],
+  "links_out": [],
+  "guidance_rows": [
+    "->[ show ]"
+  ],
+  "annotations": [],
+  "annotations_toggle": "",
+  "citations": [],
+  "attachments": [],
+  "svg_reoffers": [],
+  "svg_reoffer_scans": 0,
+  "task_counts": "",
+  "completed_tasks": "",
+  "todo_labels": [],
+  "todo_tags": {
+    "project": "",
+    "context": "",
+    "pairs": "",
+    "panel": "",
+    "pairs_panel": "",
+    "ike": ""
+  },
+  "theme": {
+    "id": "burl",
+    "slots": [
+      "#f5f5f5",
+      "#c8c8c8",
+      "#66bfff",
+      "#828282",
+      "#828282",
+      "#505050",
+      "#000000",
+      "#000000",
+      "#0079f1",
+      "#be2137",
+      "#be2137",
+      "#00752c",
+      "#701f7e",
+      "#1d4e89",
+      "#0052ac",
+      "#0052ac",
+      "#0052ac"
+    ],
+    "burl02": "#cf6170",
+    "chrome_error": "#cf6170",
+    "slot": -1,
+    "hex": ""
+  },
+  "settings_pinned": {},
+  "settings": {
+    "font_size": 18,
+    "autosave_interval_seconds": 30,
+    "save_on_close": true,
+    "wrap_at": "window",
+    "attachment_link_threshold_mb": 50,
+    "tab_size": 4,
+    "image_scale_percent": 100,
+    "spellcheck": true,
+    "keep_place": true,
+    "composite_frames": true,
+    "idle_fps": 15,
+    "show_note_ids": false
+  },
+  "tracing": {
+    "enabled": false,
+    "endpoint": "",
+    "ca_file": "",
+    "state": "none"
+  },
+  "identity": {
+    "global": "off",
+    "file": "follows",
+    "unreadable": "no"
+  },
+  "find": {
+    "query": "",
+    "scope": "all",
+    "results": 0,
+    "error": null,
+    "missing": null,
+    "notice": null
+  },
+  "note_find": {
+    "open": false,
+    "query": "",
+    "label": "",
+    "matches": 0,
+    "bands": 0,
+    "case_sensitive": false,
+    "current_band": null
+  },
+  "tasks": {
+    "filter": "all",
+    "count": 0,
+    "tags": []
+  },
+  "search": {
+    "open": false,
+    "transient": false,
+    "focus": "",
+    "terms": [],
+    "groups": [],
+    "filter_open": false,
+    "filter_text": "",
+    "picker": [],
+    "picker_selected": 0,
+    "text": "",
+    "query": "",
+    "kinds": [
+      "titles",
+      "body",
+      "tasks",
+      "tags"
+    ],
+    "match": "text",
+    "case": false,
+    "archived": false,
+    "lines": "lines 1",
+    "scope": [],
+    "status": "",
+    "views": []
+  },
+  "dictionary": {
+    "words": [],
+    "armed": ""
+  },
+  "archive_armed": "",
+  "link_picker": {
+    "open": false,
+    "query": "",
+    "selected": 0,
+    "rows": [],
+    "archived": []
+  },
+  "recipe": {
+    "lint": [],
+    "reason_rows": 0,
+    "run": {
+      "bar": "",
+      "panel": "none",
+      "marks": "",
+      "status": "",
+      "steps": [],
+      "detail": [],
+      "preview": []
+    },
+    "complete": {
+      "open": false,
+      "stage": "step",
+      "rows": [],
+      "selected": 0,
+      "doc": [],
+      "footer": ""
+    }
+  },
+  "file_browser": {
+    "open": false,
+    "directory": "",
+    "selected": "",
+    "rows": [],
+    "links": "",
+    "focus": "",
+    "base_url": "",
+    "links_hint": ""
+  },
+  "icon_picker": {
+    "open": false,
+    "selected": 0,
+    "note_id": null,
+    "rows": []
+  },
+  "menu": [],
+  "menu_highlight": "",
+  "context_submenu": [],
+  "context_menu": [],
+  "popup_highlight": "",
+  "context_menu_highlight": "",
+  "menu_overflow": [],
+  "body_links": [],
+  "body_card_links": [],
+  "citation_markers": [],
+  "body_link_cursor": false,
+  "body_images": [],
+  "body_scroll": 0,
+  "body_scroll_total": 1,
+  "body_scroll_visible": 35,
+  "body_actions": [],
+  "body_chips": [],
+  "body_selection": [],
+  "read_caret_after": null,
+  "read_selection_text": "",
+  "read_focus": false,
+  "read_only": false,
+  "read_only_message": null,
+  "body_caret_after": null,
+  "body_lines": 1,
+  "body_text": "",
+  "body_drawn": "",
+  "body_rows_past_pane": [],
+  "format": "markdown",
+  "extension": "",
+  "view": "",
+  "matrix_drag": "",
+  "boards": "",
+  "board_drag": "",
+  "drag_target": {
+    "line": null,
+    "parent": null
+  },
+  "tree_lifted": null,
+  "drag_copy": null,
+  "matrix_scroll": "do 0 schedule 0 delegate 0 drop 0",
+  "calendar_month": "2026-08",
+  "calendar_scroll": 0,
+  "rich_spans": "[]",
+  "rich_toolbar": "",
+  "rich_pending": "",
+  "rename_text": "",
+  "rename_select_all": false,
+  "text_field": {
+    "text": "",
+    "caret": -1,
+    "anchor": -1
+  },
+  "selected": 11,
+  "tree_tooltip": null,
+  "author_card": null,
+  "launch_requests": [],
+  "rows": [
+    {
+      "index": 31,
+      "depth": 0,
+      "marker": "",
+      "title": "Note 28",
+      "text": "  Note 28",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        10,
+        66,
+        18
+      ],
+      "band_bbox": [
+        4,
+        8,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        10,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 32,
+      "depth": 0,
+      "marker": "",
+      "title": "Note 29",
+      "text": "  Note 29",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        32,
+        66,
+        18
+      ],
+      "band_bbox": [
+        4,
+        30,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        32,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 33,
+      "depth": 0,
+      "marker": ">",
+      "title": "Note 30",
+      "text": "> Note 30",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        54,
+        74,
+        18
+      ],
+      "band_bbox": [
+        4,
+        52,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        54,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 34,
+      "depth": 0,
+      "marker": "",
+      "title": "Note 31",
+      "text": "  Note 31",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        76,
+        66,
+        18
+      ],
+      "band_bbox": [
+        4,
+        74,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        76,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 35,
+      "depth": 0,
+      "marker": "",
+      "title": "Note 32",
+      "text": "  Note 32",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        98,
+        66,
+        18
+      ],
+      "band_bbox": [
+        4,
+        96,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        98,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 36,
+      "depth": 0,
+      "marker": "",
+      "title": "Note 33",
+      "text": "  Note 33",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        120,
+        66,
+        18
+      ],
+      "band_bbox": [
+        4,
+        118,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        120,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 37,
+      "depth": 0,
+      "marker": "",
+      "title": "Note 34",
+      "text": "  Note 34",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        142,
+        66,
+        18
+      ],
+      "band_bbox": [
+        4,
+        140,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        142,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 38,
+      "depth": 0,
+      "marker": ">",
+      "title": "Note 35",
+      "text": "> Note 35",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        164,
+        74,
+        18
+      ],
+      "band_bbox": [
+        4,
+        162,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        164,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 39,
+      "depth": 0,
+      "marker": "",
+      "title": "Note 36",
+      "text": "  Note 36",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        186,
+        66,
+        18
+      ],
+      "band_bbox": [
+        4,
+        184,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        186,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 40,
+      "depth": 0,
+      "marker": "",
+      "title": "Note 37",
+      "text": "  Note 37",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        208,
+        66,
+        18
+      ],
+      "band_bbox": [
+        4,
+        206,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        208,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 41,
+      "depth": 0,
+      "marker": "",
+      "title": "Note 38",
+      "text": "  Note 38",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        230,
+        66,
+        18
+      ],
+      "band_bbox": [
+        4,
+        228,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        230,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 42,
+      "depth": 0,
+      "marker": "",
+      "title": "Note 39",
+      "text": "  Note 39",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        252,
+        66,
+        18
+      ],
+      "band_bbox": [
+        4,
+        250,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        252,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 43,
+      "depth": 0,
+      "marker": ">",
+      "title": "Note 40",
+      "text": "> Note 40",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        274,
+        74,
+        18
+      ],
+      "band_bbox": [
+        4,
+        272,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        274,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 44,
+      "depth": 0,
+      "marker": "",
+      "title": "Note 41",
+      "text": "  Note 41",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        296,
+        66,
+        18
+      ],
+      "band_bbox": [
+        4,
+        294,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        296,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 45,
+      "depth": 0,
+      "marker": "",
+      "title": "Note 42",
+      "text": "  Note 42",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        318,
+        66,
+        18
+      ],
+      "band_bbox": [
+        4,
+        316,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        318,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 46,
+      "depth": 0,
+      "marker": "",
+      "title": "Note 43",
+      "text": "  Note 43",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        340,
+        66,
+        18
+      ],
+      "band_bbox": [
+        4,
+        338,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        340,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 47,
+      "depth": 0,
+      "marker": "",
+      "title": "Note 44",
+      "text": "  Note 44",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        362,
+        66,
+        18
+      ],
+      "band_bbox": [
+        4,
+        360,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        362,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 48,
+      "depth": 0,
+      "marker": ">",
+      "title": "Note 45",
+      "text": "> Note 45",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        384,
+        74,
+        18
+      ],
+      "band_bbox": [
+        4,
+        382,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        384,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 49,
+      "depth": 0,
+      "marker": "",
+      "title": "Note 46",
+      "text": "  Note 46",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        406,
+        66,
+        18
+      ],
+      "band_bbox": [
+        4,
+        404,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        406,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 50,
+      "depth": 0,
+      "marker": "",
+      "title": "Note 47",
+      "text": "  Note 47",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        428,
+        66,
+        18
+      ],
+      "band_bbox": [
+        4,
+        426,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        428,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 51,
+      "depth": 0,
+      "marker": "",
+      "title": "Note 48",
+      "text": "  Note 48",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        450,
+        66,
+        18
+      ],
+      "band_bbox": [
+        4,
+        448,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        450,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 52,
+      "depth": 0,
+      "marker": "",
+      "title": "Note 49",
+      "text": "  Note 49",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        472,
+        66,
+        18
+      ],
+      "band_bbox": [
+        4,
+        470,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        472,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 53,
+      "depth": 0,
+      "marker": ">",
+      "title": "Note 50",
+      "text": "> Note 50",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        494,
+        74,
+        18
+      ],
+      "band_bbox": [
+        4,
+        492,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        494,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 54,
+      "depth": 0,
+      "marker": "",
+      "title": "Note 51",
+      "text": "  Note 51",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        516,
+        66,
+        18
+      ],
+      "band_bbox": [
+        4,
+        514,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        516,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 55,
+      "depth": 0,
+      "marker": "",
+      "title": "Note 52",
+      "text": "  Note 52",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        538,
+        66,
+        18
+      ],
+      "band_bbox": [
+        4,
+        536,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        538,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 56,
+      "depth": 0,
+      "marker": "",
+      "title": "Note 53",
+      "text": "  Note 53",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        560,
+        66,
+        18
+      ],
+      "band_bbox": [
+        4,
+        558,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        560,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 57,
+      "depth": 0,
+      "marker": "",
+      "title": "Note 54",
+      "text": "  Note 54",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        582,
+        66,
+        18
+      ],
+      "band_bbox": [
+        4,
+        580,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        582,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 58,
+      "depth": 0,
+      "marker": ">",
+      "title": "Note 55",
+      "text": "> Note 55",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        604,
+        74,
+        18
+      ],
+      "band_bbox": [
+        4,
+        602,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        604,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 59,
+      "depth": 0,
+      "marker": "",
+      "title": "Note 56",
+      "text": "  Note 56",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        626,
+        66,
+        18
+      ],
+      "band_bbox": [
+        4,
+        624,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        626,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 60,
+      "depth": 0,
+      "marker": "",
+      "title": "Note 57",
+      "text": "  Note 57",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        648,
+        66,
+        18
+      ],
+      "band_bbox": [
+        4,
+        646,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        648,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 61,
+      "depth": 0,
+      "marker": "",
+      "title": "Note 58",
+      "text": "  Note 58",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        670,
+        66,
+        18
+      ],
+      "band_bbox": [
+        4,
+        668,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        670,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 62,
+      "depth": 0,
+      "marker": "",
+      "title": "Note 59",
+      "text": "  Note 59",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        692,
+        66,
+        18
+      ],
+      "band_bbox": [
+        4,
+        690,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        692,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 63,
+      "depth": 0,
+      "marker": ">",
+      "title": "Note 60",
+      "text": "> Note 60",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        714,
+        74,
+        18
+      ],
+      "band_bbox": [
+        4,
+        712,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        714,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 64,
+      "depth": 0,
+      "marker": "",
+      "title": "Note 61",
+      "text": "  Note 61",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        736,
+        66,
+        18
+      ],
+      "band_bbox": [
+        4,
+        734,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        736,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    },
+    {
+      "index": 65,
+      "depth": 0,
+      "marker": "",
+      "title": "Note 62",
+      "text": "  Note 62",
+      "selected": false,
+      "rendered_as": "text",
+      "text_bbox": [
+        10,
+        758,
+        66,
+        18
+      ],
+      "band_bbox": [
+        4,
+        756,
+        372,
+        22
+      ],
+      "slot_bbox": [
+        27,
+        758,
+        0,
+        18
+      ],
+      "icon": "",
+      "slot_paint": "marker",
+      "note_id": null
+    }
+  ],
+  "decorate": {
+    "current": null,
+    "chain": [],
+    "level": 0,
+    "picked": null,
+    "line": null,
+    "panels_open": false,
+    "panels_selected": -1,
+    "frozen": null,
+    "bind_rows": [],
+    "bind_selected": -1,
+    "bindings": {}
+  }
+}

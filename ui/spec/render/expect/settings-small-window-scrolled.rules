@@ -57,7 +57,7 @@ mode Settings
 # row** (`Tracing...`, 22px). `settings-small-window.rules` carries the
 # arithmetic and what it costs the next row added to that strip.
 region panel.settings 39 5 302 276
-settings_scroll 3 8 23
+settings_scroll 3 8 24
 
 # Unchanged by scrolling, all eleven of them, which is the point of saying
 # so: scrolling is a change to what is on screen and to nothing else.

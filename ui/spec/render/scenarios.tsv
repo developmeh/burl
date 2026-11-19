@@ -5668,7 +5668,7 @@ context-rows-menu-open	expand-all,down,edit-body,right-click:650:85
 # -- one per bounded CONTEXT section, in the order the column draws
 # them. The header's right-click writes the same value; this is the
 # surface somebody looking for the setting will find.
-settings-section-rows	settings,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down
+settings-section-rows	settings,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down
 # #494: the menu used, not just opened. LINKS OUT overflowing at the
 # default bound of 5, then `all` picked from its header's right-click --
 # the setting written, the bound gone, all six rows drawn and no
@@ -8162,3 +8162,44 @@ frame-view-animating	expand-all,down,frame-view-fixture:animating,frame-view-tog
 frame-view-idle	expand-all,down,frame-view-fixture:idle,frame-view-toggle	4	1280x800
 frame-view-off	expand-all,down,frame-view-toggle,frame-view-toggle	4	1280x800
 frame-view-never	expand-all,down	4	1280x800
+# Plan 285, BUG TREEJUMP (d) (Paul, 2026-11-18, REVIEW notes 1505 and 1514): another
+# writer's change while the nav tree is open. "Keep my place" is a Settings checkbox,
+# on by default; on, the tree keeps the notes you are looking at, opens the ancestors
+# of a moved selected note and says so, and selects the nearest surviving note when
+# the selected one is deleted and says so. Off, it is the tree as it was: the
+# selection is always brought back into view.
+#
+# Each scenario selects row 10 ("Note 08"), wheels the tree 30 rows at frame 2 (so the
+# selection is scrolled out of view above, and the first drawn row is row 30, "Note
+# 28"), and at frame 6 a second writer (`BURL_UI_EXTERNAL_WRITE`, external/<name>.write)
+# changes the notes. Twelve frames, so the write is adopted and drawn.
+#
+# One row added above the selection (sort key "0"): row 30 is now row 31, and the view
+# still shows Note 28 first. Before this the view snapped to the selection.
+keep-place-insert-above	down,down,down,down,down,down,down,down,down,down,frame:2,tree-wheel:10	12	1280x800
+# One row removed above it: Note 28 is row 29 and is still first.
+keep-place-delete-above	down,down,down,down,down,down,down,down,down,down,frame:2,tree-wheel:10	12	1280x800
+# The selected note moved under a collapsed parent ("Note 05"): the parent opens, the
+# selection stays on the note, the view stays on the same notes, the footer says so.
+keep-place-move-selected	down,down,down,down,down,down,down,down,down,down,frame:2,tree-wheel:10	12	1280x800
+# The selected note deleted while it is out of view: the next sibling, "Note 09", is
+# selected, the view does not move, and the footer says so.
+keep-place-delete-selected-offscreen	down,down,down,down,down,down,down,down,down,down,frame:2,tree-wheel:10	12	1280x800
+# The selected note deleted while it is in view: "Note 09" is selected, in view.
+keep-place-delete-selected-onscreen	down,down,down,down,down,down,down,down,down,down	12	1280x800
+# Control, a row added BELOW the view: nothing moves.
+keep-place-insert-below	down,down,down,down,down,down,down,down,down,down,frame:2,tree-wheel:10	12	1280x800
+# The setting OFF (`keep-place-toggle`) with the first scenario's write: the tree as it
+# was. The view snaps to the selection, which is row 11 now and the first row drawn.
+keep-place-off-insert-above	down,down,down,down,down,down,down,down,down,down,frame:2,tree-wheel:10,keep-place-toggle	12	1280x800
+
+# Plan 285, BUG TREEJUMP (d): the Settings panel's "Keep my place" checkbox, switched
+# off with `keep-place-toggle`. (It is on in every other settings frame.)
+settings-keep-place-off	settings,keep-place-toggle
+
+# Plan 285, BUG TREEJUMP (d): the task list (`tasks`) draws in the body pane and the tree
+# stays beside it (since #495), so a tree scrolled away from its selection is the same
+# legitimate state in Tasks mode as in the tree's own: the render rules must not demand a
+# highlighted row (burl-support's read of the selection invariant). Row 10 is selected,
+# the tree wheeled 30 rows at frame 2, Tasks opened at frame 3.
+keep-place-tasks-mode	down,down,down,down,down,down,down,down,down,down,frame:2,tree-wheel:10,frame:3,tasks	6	1280x800

@@ -1,0 +1,5 @@
+# The selected note deleted while out of view: Note 09 is selected (row 10), the view stays (Note 28 is row 29), and the footer says so.
+mode Tree
+selected 10
+row 29 title Note 28
+footer_file "Note 08" was deleted elsewhere; selected "Note 09"

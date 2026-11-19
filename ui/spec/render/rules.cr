@@ -1778,8 +1778,60 @@ class Rules
     # an empty find result set is the same fact under a different name:
     # the rule is "a list of rows has exactly one highlighted row", and
     # an empty list is not a list of rows.
+    # ...and a tree the wheel has scrolled away from its selection draws
+    # the selected row nowhere, which is a legitimate state ("the mouse
+    # looks, the arrows choose", `Scrollbar#follow`) and the one the nav
+    # tree's keep-my-place rule exists to preserve (plan 285, BUG
+    # TREEJUMP). So the rule is: when the manifest's selected row is inside
+    # the range of rows the frame drew, exactly one row is highlighted (as it
+    # always was); when it is outside the range, NO row may be highlighted,
+    # by the manifest's flag and, because the flag is derived from the same
+    # index as `selected` and so cannot disagree with it, by the PAINT: no
+    # drawn row's band may be filled with the selection colour either. A
+    # draw bug that paints the selection band on a stale row passes the
+    # manifest and fails the ink.
+    #
+    # The range, not the set of drawn indices: drawn tree rows are
+    # contiguous, so an index inside the range that no row carries is a
+    # manifest that disagrees with itself, and it takes the exactly-one arm
+    # and fails there.
+    #
+    # Only for a list of TREE rows. In Find and Dictionary the drawn rows
+    # are results, and `m.selected` is still the TREE's selected row
+    # (measured: 11 find-* and goto-* scenarios have it at 3 or 4 while their
+    # one highlighted row is a result), so "the selected row is not drawn"
+    # would say nothing about a result list. Those keep the rule as it was.
+    # Tasks is NOT on that list: since #495 the task list draws in the body
+    # pane and the tree beside it is the tree (burl-support, reading
+    # app_draw.cr), so a Tasks frame with the tree scrolled away is the
+    # legitimate state too.
     unless empty_state || empty_results
-      check "exactly one row is selected (got #{selected.size})" { selected.size == 1 }
+      results_list = find_mode || dictionary_mode
+      indices = m.rows.map(&.index)
+      in_range = !indices.empty? && m.selected >= indices.min && m.selected <= indices.max
+      if results_list || in_range
+        check "exactly one row is selected (got #{selected.size})" { selected.size == 1 }
+      else
+        check "no row is highlighted while the selection (row #{m.selected}) is scrolled out of view (got #{selected.size})" { selected.size == 0 }
+      end
+      # The paint, in BOTH arms and for every drawn tree row that is not the
+      # selected one: no band may be filled with the selection colour. The
+      # manifest's per-row flag comes from the same index as the paint, so
+      # "exactly one flagged" cannot disagree with the draw; a second band
+      # painted on a stale row (the shape an index that shifted under an
+      # edit would take) passes it and fails here (burl-support2, reading
+      # this hunk). Occluded rows are behind a panel and lifted ones are a
+      # card; neither is a band.
+      unless results_list
+        m.rows.each do |row|
+          next if row.selected || row.rendered_as == "occluded" || row.rendered_as == "lifted"
+          x, y, w, h = row.band_bbox
+          what = in_range ? "is not the selected row (row #{m.selected})" : "the selection (row #{m.selected}) is scrolled out of view"
+          check "row #{row.index} is painted with the selection fill but #{what}" do
+            f.most_common(x, y, w, h) != m.tree_highlight
+          end
+        end
+      end
     end
 
     # Skipped entirely when the selected row is behind a modal panel:

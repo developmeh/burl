@@ -4118,8 +4118,7 @@ module Burl
         # (and `flush_body!` re-snapshots the tree from its own query).
         # Otherwise `fresh` is what a second read would return, and on a
         # big notebook the read is the cost: every body, every write.
-        @tree.replace_items(flushed ? @notes.all : fresh)
-        @tree.reveal(selected_id) if selected_id
+        keep_place_replace!(keep_place_capture(before), flushed ? @notes.all : fresh, selected_id)
 
         # The body pane, in three cases rather than the two it had
         # before #270.

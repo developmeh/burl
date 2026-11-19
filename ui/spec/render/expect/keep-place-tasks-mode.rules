@@ -1,0 +1,4 @@
+# Tasks mode with the tree scrolled away from its selection: the tree beside the task list is the tree, so no row is highlighted and Note 28 is the first row drawn.
+mode Tasks
+selected 10
+row 30 title Note 28

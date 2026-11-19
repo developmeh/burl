@@ -1,7 +1,7 @@
 # #494: a row per bounded CONTEXT section, in the settings panel.
 #
 # Note 81 §14 Q5 asked for both ways in, and this is the one that
-# persists visibly. Five notches puts the panel at its clamp, which is
+# persists visibly. Six notches (five before "Keep my place" added a row above) put the panel at its clamp, which is
 # where the three `Rows:` spinners are -- `context.backlinks`,
 # `context.attachments`, `context.links_out`, in the order
 # `#context_sections` draws them.
@@ -16,7 +16,7 @@
 # fourteen rows fit at 800x450, and nineteen exist -- sixteen before
 # this ticket.
 mode Settings
-settings_scroll 5 14 23
+settings_scroll 6 14 24
 # Plan 409 slice 4's S1 row, "What changed", in "This file" between Theme
 # and the Rows spinners -- the row that took this frame's twenty-first
 # slot. Asserted, not only recorded (burl-fb, at the golden re-record):

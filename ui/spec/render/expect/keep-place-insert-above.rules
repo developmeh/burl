@@ -1,0 +1,5 @@
+# Another writer added a row above the selection while the view was scrolled away: the same notes stay on screen (Note 28 was row 30 and is row 31), and the selection, now row 11, is still out of view.
+mode Tree
+selected 11
+row 31 title Note 28
+setting keep_place true

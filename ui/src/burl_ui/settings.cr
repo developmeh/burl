@@ -332,6 +332,12 @@ module Burl
       # `BURL_UI_DICT_PATH` in the environment is the override until
       # then.
       DEFAULT_SPELLCHECK = true
+      # On by default (Paul, 2026-11-18, REVIEW note 1514, *"On: another
+      # writer's change keeps your scroll and expansion"*): the nav tree keeps
+      # the person's place when another writer adds, moves or deletes notes
+      # (plan 285, BUG TREEJUMP). Off is the tree as it was, always bringing
+      # the selection back into view.
+      DEFAULT_KEEP_PLACE = true
 
       # #324's frame gates, and **the reason they live here rather than
       # in an environment variable** (#326).
@@ -658,6 +664,7 @@ module Burl
       property tab_size : Int32 = DEFAULT_TAB_SIZE
       property image_scale_percent : Int32 = DEFAULT_IMAGE_SCALE_PERCENT
       property spellcheck : Bool = DEFAULT_SPELLCHECK
+      property keep_place : Bool = DEFAULT_KEEP_PLACE
       property composite_frames : Bool = DEFAULT_COMPOSITE_FRAMES
       property idle_fps : Int32 = DEFAULT_IDLE_FPS
       property show_note_ids : Bool = DEFAULT_SHOW_NOTE_IDS

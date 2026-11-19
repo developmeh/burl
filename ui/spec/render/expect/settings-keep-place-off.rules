@@ -1,0 +1,5 @@
+# "Keep my place" (Paul, 2026-11-18, REVIEW note 1514, frame 12) switched off: the row after Tab size shows the box clear, and the setting reads false.
+mode Settings
+setting keep_place false
+setting font_size 18
+setting save_on_close true
