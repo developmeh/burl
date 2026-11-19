@@ -1,6 +1,7 @@
 require "./app"
 require "./app_structured_view"
 require "./app_read_kept"
+require "./app_read_chips"
 
 module Burl
   module UI
@@ -147,7 +148,7 @@ module Burl
           right = inside.max_of { |s| s.x + s.w }
           rects << {row, left, right - left}
         end
-        rects
+        with_selected_chips(rects, read_selection_chip_rects(lines, from, to))
       end
 
       # --- the caret itself ---------------------------------------------

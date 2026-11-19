@@ -8310,3 +8310,9 @@ key-bindings-default-back-large	settings,key-bindings,key-bindings-down,key-bind
 key-bindings-pick-key	settings,key-bindings,key-bindings-down,key-bindings-next-key
 # Plan 285, CHIPSELECT (burl-support S3, 2026-11-16): a reading selection that runs across an attachment chip. The chip's opaque fill was painted after the selection's band and hid it there; now it takes the selection's fill inside a band. Examples holds "A [the outline](attach-me.txt) and more" (body-chip-openable's world); the drag runs from before "A" to past "and", so the chip is in the middle of the band.
 read-selection-chip	expand-all,down,down,attach:%ATTACH%,edit-body,type:A [the outline](attach-me.txt) and more,escape,read-select:418:19:560:19
+
+# Plan 285, CHIPSELECT follow-up: the selection ends at a chip that ends a row. Examples holds "See [The outline](attach-me.txt) for details"; at this width the chip is the last thing on row 0 and "for details" wraps to row 1. The drag runs from before "See" into row 1, so the chip is selected but has no caret stop: its row's band used to stop before it (first draft of read-selection-chip, "See " blue and the chip grey).
+read-selection-chip-row-end	expand-all,down,down,attach:%ATTACH%,edit-body,type:See [The outline](attach-me.txt) for details,escape,read-select:418:19:500:41
+
+# The control for read-selection-chip-row-end: the selection starts AFTER the chip (row 1 only, "for details"), so it only touches the chip's trailing edge and the chip stays grey.
+read-selection-chip-not-reached	expand-all,down,down,attach:%ATTACH%,edit-body,type:See [The outline](attach-me.txt) for details,escape,read-select:418:41:500:41
