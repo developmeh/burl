@@ -4,12 +4,13 @@ module Burl
   module Keys
     # The text fields' rows (plan 1501 slice 2c2): the dialogs' shared field
     # router, the four inline fields that open in the reading view, and
-    # Search's chip Backspace.
+    # Search's chip Backspace; and the merge editor's Resolution pane (2c3).
     module DefaultRows
       def self.fields(rows : Array(Binding)) : Nil
         text_field(rows)
         inline_fields(rows)
         search_chip(rows)
+        merge_editor(rows)
       end
 
       # `App#update_text_field_keys` and `#update_text_field_accel`, the
@@ -103,6 +104,50 @@ module Burl
       # none to remove, the row declines and the field router has the key.
       private def self.search_chip(rows)
         row rows, Chain::SearchChip, 0, Key::Backspace, "search-drop-last", N, S | L, Trigger::Repeat
+      end
+
+      # The merge editor's Resolution pane (slice 2c3), `App#merge_editor_keys`.
+      # Its keys share the editors' names (`editor-*`, `word-left`,
+      # `newline`, the clipboard), so the bindings view lists each once;
+      # the actions act on the pane in this mode. Where the pane differs
+      # from the body editor, the rows say so:
+      # - No Alt+Left: Alt is ignored throughout, so Alt+Left moves left.
+      # - Every Enter is a newline, Accel+Enter too: nothing here follows.
+      # - The motions are independent `if`s, one arm each, polled every
+      #   frame whatever is held, as before.
+      private def self.merge_editor(rows)
+        r = Trigger::Repeat
+        p = Trigger::Press
+        c = Chain::MergeEditorMotion
+        row rows, c, 0, Key::Left, "word-left", A, L, r
+        row rows, c, 0, Key::Left, "select-word-left", A | S, L, r
+        row rows, c, 0, Key::Left, "editor-left", N, L, r
+        row rows, c, 0, Key::Left, "editor-extend-left", S, L, r
+        row rows, c, 1, Key::Right, "word-right", A, L, r
+        row rows, c, 1, Key::Right, "select-word-right", A | S, L, r
+        row rows, c, 1, Key::Right, "editor-right", N, L, r
+        row rows, c, 1, Key::Right, "editor-extend-right", S, L, r
+        row rows, c, 2, Key::Up, "editor-up", N, A | L, r
+        row rows, c, 2, Key::Up, "editor-extend-up", S, A | L, r
+        row rows, c, 3, Key::Down, "editor-down", N, A | L, r
+        row rows, c, 3, Key::Down, "editor-extend-down", S, A | L, r
+        row rows, c, 4, Key::Home, "editor-home", N, A | L, p
+        row rows, c, 4, Key::Home, "editor-extend-home", S, A | L, p
+        row rows, c, 5, Key::End, "editor-end", N, A | L, p
+        row rows, c, 5, Key::End, "editor-extend-end", S, A | L, p
+        row rows, c, 6, Key::Enter, "newline", N, ANY, p
+        row rows, c, 7, Key::Backspace, "editor-delete-backward", N, ANY, r
+        row rows, c, 8, Key::Delete, "editor-delete-forward", N, ANY, r
+
+        # With Accel held, one `elsif`. Only Z reads Shift.
+        c = Chain::MergeEditorChords
+        row rows, c, 0, Key::Z, "editor-undo", A, L
+        row rows, c, 0, Key::Z, "editor-redo", A | S, L
+        row rows, c, 0, Key::Y, "editor-redo", A, S | L
+        row rows, c, 0, Key::A, "select-all", A, S | L
+        row rows, c, 0, Key::C, "copy", A, S | L
+        row rows, c, 0, Key::X, "cut", A, S | L
+        row rows, c, 0, Key::V, "paste", A, S | L
       end
     end
   end

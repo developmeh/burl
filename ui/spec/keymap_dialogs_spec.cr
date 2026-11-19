@@ -411,9 +411,9 @@ describe "plan 1501 slice 2b, the dialogs' keys" do
   end
 
   it "the keymap's dialog rows are exactly the inventory's" do
-    # The fields' rows (Field, Inline, and Search's chip) are held by
-    # keymap_fields_spec.cr.
-    table = Burl::UI::Keys::Keymap.default.rows.reject { |row| row.mode.tree? || row.mode.read? || row.mode.edit? || row.mode.field? || row.mode.inline? || row.chain.search_chip? }.map do |row|
+    # The fields' rows (Field, Inline, Search's chip and the merge editor's
+    # pane) are held by keymap_fields_spec.cr.
+    table = Burl::UI::Keys::Keymap.default.rows.reject { |row| row.mode.tree? || row.mode.read? || row.mode.edit? || row.mode.field? || row.mode.inline? || row.chain.search_chip? || row.chain.merge_editor_motion? || row.chain.merge_editor_chords? }.map do |row|
       {row.mode, row.chord.to_s, row.action}
     end
     expected = KD_INVENTORY.map do |(mode, chord, action, _setup)|

@@ -170,6 +170,8 @@ module Burl
       BellCommit
       MergePreviewCommit
       MergeEditorCommit
+      MergeEditorMotion
+      MergeEditorChords
       ConflictsCommit
       ConflictsKeys
       LineConflictCommit
@@ -224,7 +226,7 @@ module Burl
         in SpellMenuCommit                                                       then Mode::SpellMenu
         in BellCommit                                                            then Mode::Bell
         in MergePreviewCommit                                                    then Mode::MergePreview
-        in MergeEditorCommit                                                     then Mode::MergeEditor
+        in MergeEditorCommit, MergeEditorMotion, MergeEditorChords               then Mode::MergeEditor
         in ConflictsCommit, ConflictsKeys                                        then Mode::Conflicts
         in LineConflictCommit, LineConflictKeys                                  then Mode::LineConflict
         in DictionaryCommit, DictionaryKeys                                      then Mode::Dictionary

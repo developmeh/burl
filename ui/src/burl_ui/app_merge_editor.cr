@@ -161,6 +161,10 @@ module Burl
           mine_text, theirs_text, resolution_text,
           mine_spans, theirs_spans, resolution_spans,
           total_width: panes_w)
+        # The pane's wrap width from the start, so a scenario's motion
+        # before the first keys frame runs over this editor's rows, not
+        # the last one's (burl-support2's break pass on slice 2c3).
+        @merge_wrap = merge_wrap_for(@merge_editor.not_nil!, panes_w)
         # Drain and discard the character queue on the way in, exactly
         # as `#open_find!` does and for its reason -- which became a
         # live bug the moment this pane started reading that queue
@@ -192,6 +196,7 @@ module Burl
         return unless editor
         resolve_current!(Burl::Conflicts::Resolution::Edited, editor.resolution.text)
         @merge_editor = nil
+        @merge_wrap = nil
         @merge_conflict = nil
         # `resolve_current!` already lands on `Mode::Tree` when the queue
         # just emptied (see its own comment); this only has to cover the
@@ -206,6 +211,7 @@ module Burl
       # that is reachable at all.
       def merge_editor_cancel! : Nil
         @merge_editor = nil
+        @merge_wrap = nil
         @merge_conflict = nil
         @mode = Mode::Conflicts
       end
@@ -303,133 +309,82 @@ module Burl
       end
 
       # The Resolution pane's keyboard, lifted out of
-      # `#update_merge_editor` (#455). **Extracted rather than
-      # suppressed:** adding the character drain and the accel guard took
-      # that method to 31 against `Metrics/CyclomaticComplexity`'s 30,
-      # and it had been sitting at the ceiling before this ticket touched
-      # it -- so the honest reading is that it was overdue, not that the
-      # drain is too big. An exclusion would have bought one point and
-      # handed the next person the same decision with less room.
+      # `#update_merge_editor` (#455): what stays there is the pane's
+      # geometry (the dividers and the wheel), and what is here is text
+      # input, which needs only the resolution buffer and the width it
+      # wraps at.
       #
-      # It reads better split, which is the argument that matters more
-      # than the number: what stays above is the pane's *geometry* -- the
-      # two dividers and the wheel, both of which need the panes rect --
-      # and what is here is text input, which needs only the resolution
-      # buffer and the width it wraps at.
+      # Since plan 1501 slice 2c3 the keys are the keymap's
+      # (`Keys::DefaultRows.merge_editor`), under the editors' names, so a
+      # scenario can name every gesture and the bindings view lists each
+      # once. The actions act on this pane in this mode (`#merge_move!`,
+      # `#merge_delete!`, `#merge_undo!`, and the merge arms of
+      # `#move_word!`, `#insert_newline!` and the clipboard verbs).
+      #
+      # The motions run every frame, then the Accel chain or the typed
+      # characters (#455): **a chord is not text**, so without Accel up a
+      # Ctrl+V would type a `v`. Enter, Backspace and Delete are motions
+      # rather than chords, and stay so: every Enter here is a newline, and
+      # Ctrl+Backspace still deletes.
       private def merge_editor_keys(editor : RaylibWidgets::ThreeWayMerge,
                                     pw : Int32) : Nil
-        # The Resolution pane's own keyboard. Deliberately *not* routed
-        # through `@actions` -- `update_edit_body` (`app_body.cr`) sets
-        # this precedent already: motion and deletion are continuous
-        # per-frame state, not discrete named gestures, and
-        # `BURL_UI_SCRIPT` never simulates a raw arrow key. What it *does*
-        # simulate -- typed characters, paste, opening/confirming/
-        # cancelling this mode -- all go through named entries
-        # (`#type_char`'s `Mode::MergeEditor` arm in `app_body.cr`,
-        # `#paste_from_clipboard!`'s in `app.cr`, and `"conflict-edit"`/
-        # `"merge-confirm"`/`"merge-cancel"` in `app_actions.cr`).
-        res = editor.resolution
-        _res_left_w, _res_mid_w, res_w = editor.pane_widths(pw, MERGE_DIVIDER_W)
-        wrap_cols = merge_wrap_columns(res_w)
-        extending = @shift_down.call
-        # Ctrl+Left/Right are word-wise (#258), checked before the plain
-        # motion exactly as `#update_edit_body` checks them: without the
-        # guard the chord would move a word *and* a character, which
-        # reads as a caret overshooting by one. Through `@actions` for
-        # the two that have names -- `App#move_word!`'s
-        # `Mode::MergeEditor` arm lands right back on this same `res`,
-        # so the behaviour is identical and the *operation* becomes
-        # something a scenario can name, which is the one half of this
-        # pane's keyboard no chord can be.
-        word_wise = @accel_down.call
-        if key_repeated?(Raylib::KeyboardKey::Left)
-          if word_wise
-            @actions[extending ? "select-word-left" : "word-left"].call
-          else
-            res.move_left(extending)
-          end
-        end
-        if key_repeated?(Raylib::KeyboardKey::Right)
-          if word_wise
-            @actions[extending ? "select-word-right" : "word-right"].call
-          else
-            res.move_right(extending)
-          end
-        end
-        res.move_up(wrap_cols, extending) if key_repeated?(Raylib::KeyboardKey::Up)
-        res.move_down(wrap_cols, extending) if key_repeated?(Raylib::KeyboardKey::Down)
-        res.move_home(wrap_cols, extending) if Raylib::KeyboardKey::Home.pressed?
-        res.move_end(wrap_cols, extending) if Raylib::KeyboardKey::End.pressed?
-        # Ctrl+Enter is reserved elsewhere in this app for "follow", which
-        # has no meaning here -- so unlike `update_edit_body` this needs
-        # no `!@accel_down.call` guard; every Enter in this pane is a
-        # plain newline.
-        res.insert_newline if Raylib::KeyboardKey::Enter.pressed?
-        if key_repeated?(Raylib::KeyboardKey::Backspace)
-          res.delete_backward
-        end
-        res.delete_forward if key_repeated?(Raylib::KeyboardKey::Delete)
-
-        # The chords, and then the characters (#455). Everything above
-        # this point shipped with #215 and works; **nothing typed did**,
-        # because no `get_char_pressed` drain ran in this mode -- so
-        # `Resolution::Edited` could only ever carry the `Diff3` seed the
-        # pane was opened with, which made it a third label on the same
-        # content rather than a third option.
-        #
-        # `#type_char`'s `Mode::MergeEditor` arm (app_body.cr) and
-        # `#paste_from_clipboard!`'s (app.cr) were both already written
-        # and both already correct. This is the third time that shape has
-        # been found here -- #443's `Mode::Serve` paste arm and #434b's
-        # fields were the others -- and it is why the drain below is
-        # written beside the chords rather than in a helper: the two
-        # halves have to be visibly in the same place, because what goes
-        # wrong is one of them existing without the other.
-        #
-        # `if @accel_down.call ... else ... end` is `#update_edit_body`'s
-        # exact shape, and the guard is that file's sentence: **a chord
-        # is not text.** Without it a Ctrl+V types a `v`.
-        #
-        # Enter, Backspace and Delete stay *outside* the branch,
-        # deliberately and unchanged. The comment above Enter argues that
-        # every Enter in this pane is a plain newline; folding the three
-        # into the `else` would quietly reverse that and would also make
-        # Ctrl+Backspace do nothing, neither of which this ticket asks
-        # for.
-        if @accel_down.call
-          if Raylib::KeyboardKey::Z.pressed?
-            extending ? res.redo : res.undo
-          elsif Raylib::KeyboardKey::Y.pressed?
-            # The other redo, matching `#update_edit_body`'s pair rather
-            # than leaving this pane with one of the two.
-            res.redo
-          elsif Raylib::KeyboardKey::A.pressed?
-            # Through the action table, all four of these, for the reason
-            # `#update_edit_body` gives beside its own copies: a scripted
-            # step cannot manufacture a keypress, so the table is the
-            # only way a scenario can name the gesture, and there is
-            # exactly one name for a future menu entry or keybinding to
-            # bind. `RaylibWidgets::TextEditor` already had `#select_all`,
-            # `#copy`, `#cut` and `#paste` -- the widget was never the
-            # thing missing, it simply was not asked.
-            @actions["select-all"].call
-          elsif Raylib::KeyboardKey::C.pressed?
-            @actions["copy"].call
-          elsif Raylib::KeyboardKey::X.pressed?
-            @actions["cut"].call
-          elsif Raylib::KeyboardKey::V.pressed?
-            @actions["paste"].call
-          end
+        @merge_wrap = merge_wrap_for(editor, pw)
+        dispatch_keys(Keys::Chain::MergeEditorMotion) { |row| fire!(row); true }
+        if key_input.mods.accel?
+          dispatch_keys(Keys::Chain::MergeEditorChords) { |row| fire!(row); true }
         else
-          # raylib queues typed characters separately from key-press
-          # events precisely so a caller can drain more than one per
-          # frame; `GetCharPressed` returns 0 once the queue is empty.
-          # Same loop as `#update_edit_body`, `#update_find` and
-          # `#update_rename`.
+          # raylib queues typed characters apart from key presses, so a
+          # caller can drain more than one per frame (`#update_edit_body`'s
+          # loop).
           while (ch = Raylib.get_char_pressed) != 0
             type_char(ch.chr)
           end
         end
+      end
+
+      # The Resolution pane's wrap width: set when the editor opens, again
+      # each frame by `#merge_editor_keys`, and cleared when it closes. With
+      # no editor open (or one set up directly, as a spec does) a motion
+      # runs over logical lines.
+      @merge_wrap : RaylibWidgets::TextEditor::WrapWidth? = nil
+
+      # The wrap width of `editor`'s Resolution pane in a panel `pw` wide.
+      private def merge_wrap_for(editor : RaylibWidgets::ThreeWayMerge, pw : Int32) : RaylibWidgets::TextEditor::WrapWidth
+        _res_left_w, _res_mid_w, res_w = editor.pane_widths(pw, MERGE_DIVIDER_W)
+        merge_wrap_columns(res_w)
+      end
+
+      private def merge_wrap : RaylibWidgets::TextEditor::WrapWidth
+        @merge_wrap || RaylibWidgets::TextEditor::WrapWidth.columns(Int32::MAX)
+      end
+
+      # `"editor-left"` and the other motions, in the merge editor.
+      private def merge_move!(kind : Symbol, extending : Bool) : Nil
+        return unless res = @merge_editor.try &.resolution
+        case kind
+        when :left  then res.move_left(extending)
+        when :right then res.move_right(extending)
+        when :up    then res.move_up(merge_wrap, extending)
+        when :down  then res.move_down(merge_wrap, extending)
+        when :home  then res.move_home(merge_wrap, extending)
+        when :end   then res.move_end(merge_wrap, extending)
+        end
+        nil
+      end
+
+      # `"editor-delete-backward"` and `"editor-delete-forward"`, in the
+      # merge editor.
+      private def merge_delete!(backward : Bool) : Nil
+        return unless res = @merge_editor.try &.resolution
+        backward ? res.delete_backward : res.delete_forward
+        nil
+      end
+
+      # `"editor-undo"` and `"editor-redo"`, in the merge editor.
+      private def merge_undo!(redo : Bool) : Nil
+        return unless res = @merge_editor.try &.resolution
+        redo ? res.redo : res.undo
+        nil
       end
 
       private def draw_merge_editor : Nil

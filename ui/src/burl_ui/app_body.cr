@@ -1865,6 +1865,8 @@ module Burl
         when Mode::EditRemark
           @remark_editor.insert_newline
           follow_remark_caret!
+        when Mode::MergeEditor
+          @merge_editor.try &.resolution.insert_newline
         end
       end
 
@@ -2144,12 +2146,16 @@ module Burl
       # reading view, which an edit there would change without the guards
       # that refuse one (burl-support2's break pass on plan 1501 slice 2c1;
       # `keymap_dispatch_spec.cr`, "the editor-* verbs outside an editor").
+      # The merge editor's Resolution pane is not one of these: undo, the
+      # motions and the deletions answer it in their own arm (slice 2c3,
+      # `#merge_move!`), and Escape and Ctrl+D do not act there.
       private def editor_has_keys? : Bool
         @mode.edit_body? || @mode.edit_guidance? || @mode.edit_remark?
       end
 
       # `"editor-undo"` and `"editor-redo"`.
       private def editor_undo!(redo : Bool) : Nil
+        return merge_undo!(redo) if @mode.merge_editor?
         return unless editor_has_keys?
         redo ? input_editor.redo : input_editor.undo
         nil
@@ -2159,6 +2165,7 @@ module Burl
       # character; Up, Down, Home and End run over the drawn rows
       # (`#input_move_visual`).
       private def editor_move!(kind : Symbol, extending : Bool) : Nil
+        return merge_move!(kind, extending) if @mode.merge_editor?
         return unless editor_has_keys?
         ed = input_editor
         case kind
@@ -2174,6 +2181,7 @@ module Burl
       # link whole" lives (ticket #42). It selects the token at every caret
       # that has one, so the delete after it is the ordinary one.
       private def editor_delete!(backward : Bool) : Nil
+        return merge_delete!(backward) if @mode.merge_editor?
         return unless editor_has_keys?
         ed = input_editor
         select_link_tokens!(backward: backward) if @mode == Mode::EditBody
