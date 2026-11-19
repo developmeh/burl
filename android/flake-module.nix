@@ -169,6 +169,8 @@
           # packaged: a wrong answer fails the build.
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/LinkPolicy.kt test/LinkPolicyTest.kt -d policy-test.jar
           java -cp policy-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar LinkPolicyTestKt
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/TapGate.kt test/TapGateTest.kt -d tapgate-test.jar
+          java -cp tapgate-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar TapGateTestKt
           cd app
           kotlinc -no-reflect -jvm-target 17 -cp "$JAR" src -d classes.jar
           mkdir dex

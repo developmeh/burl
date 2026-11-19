@@ -56,13 +56,21 @@ class MainActivity : Activity() {
         // Wires every option of every answerable card to the bridge. `want`
         // is the state the tap asks for, so a doubled delivery cannot undo
         // an answer (a second tap on a chosen option asks for what it has).
+        // A click answers only when a pointerdown on the same option, on
+        // this page, began it in the last second: a click that reaches a
+        // freshly loaded page with no touch of its own is dropped (TapGate
+        // says why). GENERATION is the page's number from TapGate.
         const val TAP_JS = """
             document.querySelectorAll('section.burl-question[data-burl-note] li[data-burl-option]')
               .forEach(function (li) {
                 li.style.cursor = 'pointer';
+                var down = 0;
+                li.addEventListener('pointerdown', function () { down = Date.now(); });
                 li.addEventListener('click', function () {
+                  var began = down; down = 0;
+                  if (!began || Date.now() - began > 1000) return; // TAP-DOWN
                   var s = li.closest('section');
-                  burl.answer(s.dataset.burlNote, +s.dataset.burlQuestion, +li.dataset.burlOption,
+                  burl.answer(GENERATION, s.dataset.burlNote, +s.dataset.burlQuestion, +li.dataset.burlOption,
                               !li.classList.contains('burl-question-chosen'));
                 });
               });
@@ -81,6 +89,8 @@ class MainActivity : Activity() {
     // Where the reader was when an answer redrew the page; -1 for none.
     // Without it the redraw jumped back to the top (seen on the S24).
     private var restoreScroll = -1
+    // One answer per page, from the page showing.
+    private val taps = TapGate()
     // Holds whichever screen is showing, inside the system bars' insets.
     private lateinit var root: FrameLayout
     private lateinit var screens: Screens
@@ -111,7 +121,7 @@ class MainActivity : Activity() {
 
             override fun onPageFinished(view: WebView, url: String) {
                 pageUrl = url
-                view.evaluateJavascript(TAP_JS, null)
+                view.evaluateJavascript(TAP_JS.replace("GENERATION", taps.newPage().toString()), null)
                 val y = restoreScroll
                 if (y >= 0) {
                     restoreScroll = -1
@@ -322,14 +332,18 @@ class MainActivity : Activity() {
     }
 
     // On the engine thread.
-    private fun answer(note: Long, question: Int, option: Int, want: Boolean) {
+    private fun answer(generation: Int, note: Long, question: Int, option: Int, want: Boolean) {
         val result = Engine.answer(note, question, option, want)
         Log.i(TAG, "answer note=$note question=$question option=$option want=$want: $result")
         if (result.startsWith("ok:")) runOnUiThread {
             restoreScroll = web.scrollY
             web.loadUrl("file://" + result.removePrefix("ok:"))
         }
-        else runOnUiThread { Toast.makeText(this, result.removePrefix("error:"), Toast.LENGTH_LONG).show() }
+        else {
+            // Nothing reloads, so this page may answer again.
+            taps.release(generation)
+            runOnUiThread { Toast.makeText(this, result.removePrefix("error:"), Toast.LENGTH_LONG).show() }
+        }
     }
 
     private fun load(path: String) = runOnUiThread { web.loadUrl("file://$path") }
@@ -358,14 +372,18 @@ class MainActivity : Activity() {
     // must add a defence here first.
     inner class Bridge {
         @JavascriptInterface
-        fun answer(note: String, question: Int, option: Int, want: Boolean) {
+        fun answer(generation: Int, note: String, question: Int, option: Int, want: Boolean) {
             val page = pageUrl
             if (!LinkPolicy.isLocal(page, pagesDir)) { // BRIDGE-GUARD
                 Log.w(TAG, "bridge refused: $page is not the published notebook")
                 return
             }
             val id = note.toLongOrNull() ?: return
-            engine.execute { this@MainActivity.answer(id, question, option, want) }
+            if (!taps.admit(generation)) { // TAP-GATE
+                Log.w(TAG, "tap dropped: page $generation already answered or replaced (note=$id option=$option want=$want)")
+                return
+            }
+            engine.execute { this@MainActivity.answer(generation, id, question, option, want) }
         }
     }
 }
