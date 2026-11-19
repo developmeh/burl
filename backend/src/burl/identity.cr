@@ -491,10 +491,27 @@ module Burl
     # in time, so a caller can say so rather than read it as "holds none".
     def self.held_keys?(agent_socket : String?, timeout : Time::Span) : Array(Bytes)?
       SshAgent::Client.open(agent_socket, timeout) { |client| client.ed25519_identities.map(&.public_key) }
-    rescue SshAgent::Timeout
+    rescue ex : SshAgent::Timeout
+      @@last_held_keys_timeout = ex.budget
       nil
     rescue SshAgent::Error
       [] of Bytes
+    end
+
+    # What the last `held_keys?` that timed out had been given, nil until
+    # one does. Written on that path only. A spec reads it to see which
+    # deadline governed a silent agent's list, instead of timing the wait
+    # (plan 281 LOADBOUNDS-3).
+    # It exists only so a spec can witness that event: nothing in the app
+    # reads it, and no behaviour should be built on it.
+    @@last_held_keys_timeout : Time::Span? = nil
+
+    def self.last_held_keys_timeout : Time::Span?
+      @@last_held_keys_timeout
+    end
+
+    def self.forget_last_held_keys_timeout! : Nil
+      @@last_held_keys_timeout = nil
     end
 
     class KeygenFailed < Exception
