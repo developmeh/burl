@@ -51,6 +51,38 @@
 32 cpus, AMD EPYC 9R14	complexity.align.exponent	budget	1.5	800 KB vs 100 KB; linear 0.99-1.01 (box at load 6), 0.93-1.07 (laptop), the old byte-0 scan 2.16 (plan 281 LOADBOUNDS)
 32 cpus, AMD EPYC 9R14	complexity.markdown.probe	record	-	100 KB vs 400 KB partial exponent; early stop over 1.8 (perf/complexity.cr), recorded to show the margin
 32 cpus, AMD EPYC 9R14	complexity.align.probe	record	-	100 KB vs 400 KB partial exponent; early stop over 1.8 (perf/complexity.cr), recorded to show the margin
+# The build box, m7a.4xlarge after its downsize on 2026-11-19: two n=10
+# runs, at load 2.85 and 7.48 (`just box-perf synth 10`, the second with
+# the opens labelled as the gate labels them). Each note gives the two
+# medians. Paul's numbers are the limits, as on the other machines: a
+# budget where both runs meet them, pending where they do not. The write
+# load line is 12, the same 0.75 x the cpu count, not measured here.
+16 cpus, AMD EPYC 9R14	start.warm	pending	500	566, 590 ms today; Paul kept his 500 (324 ms on the real notebook) as a warning, ruled 2026-11-19
+16 cpus, AMD EPYC 9R14	start.cold	record	-	recorded, not gated (Paul)
+16 cpus, AMD EPYC 9R14	tools_list	budget	100	50, 51 ms today
+16 cpus, AMD EPYC 9R14	read.small	budget	10	3.2, 3.3 ms today
+16 cpus, AMD EPYC 9R14	read.large	budget	60	49, 51 ms today; met here, so a budget, as on the desk
+16 cpus, AMD EPYC 9R14	grep.large	budget	50	23, 23 ms today; Paul's synth budget
+16 cpus, AMD EPYC 9R14	search	budget	50	19, 22 ms today; Paul's synth budget
+16 cpus, AMD EPYC 9R14	tree	budget	900	633, 641 ms today; Paul's synth budget
+16 cpus, AMD EPYC 9R14	write.set_line	budget	150	94, 92 ms today; Paul's budget once fix 1 landed (b85ea72b)	12
+16 cpus, AMD EPYC 9R14	write.insert	budget	150	88, 93 ms today; as write.set_line	12
+16 cpus, AMD EPYC 9R14	write.append	budget	150	92, 103 ms today; as write.set_line	12
+16 cpus, AMD EPYC 9R14	question.ask	budget	150	94, 99 ms today; a write, as write.set_line	12
+16 cpus, AMD EPYC 9R14	pickup.frame	budget	100	61, 61 ms today
+16 cpus, AMD EPYC 9R14	startup.warm	budget	1200	774, 810 ms today; Paul's synth budget
+16 cpus, AMD EPYC 9R14	startup.cold	record	-	recorded, not gated (Paul)
+16 cpus, AMD EPYC 9R14	frames.idle.stalls	budget	0	0, 0 today (max 1, 5); Paul: no frame over 33.4 ms
+16 cpus, AMD EPYC 9R14	frames.scroll.stalls	budget	0	0, 0 today; Paul: no frame over 33.4 ms
+16 cpus, AMD EPYC 9R14	frames.tree.max	budget	300	17, 23 ms today; Paul's max frame after an unfold
+16 cpus, AMD EPYC 9R14	open.frame.table	budget	500	656 ms median today but bimodal, 320-350 or 960-1090 per open, so p10 320 keeps it a PASS; Paul's synth budget for the 1,500-row table
+16 cpus, AMD EPYC 9R14	frames.type	warn	16.7	18.0, 20.1 ms today; typing, warn until its fix lands (Paul)
+16 cpus, AMD EPYC 9R14	frames.type.slow_share	warn	5	0%, 2% today; typing, warn until its fix lands (Paul)
+16 cpus, AMD EPYC 9R14	complexity.markdown.exponent	budget	1.5	800 KB vs 100 KB; linear 1.1 (p90 1.2) in both runs, the old per-node walk 2.01 (plan 281 LOADBOUNDS)
+16 cpus, AMD EPYC 9R14	complexity.align.exponent	budget	1.5	800 KB vs 100 KB; linear 1.0 in both runs, the old byte-0 scan 2.16 (plan 281 LOADBOUNDS)
+16 cpus, AMD EPYC 9R14	complexity.markdown.probe	record	-	100 KB vs 400 KB partial exponent; early stop over 1.8 (perf/complexity.cr), recorded to show the margin
+16 cpus, AMD EPYC 9R14	complexity.align.probe	record	-	100 KB vs 400 KB partial exponent; early stop over 1.8 (perf/complexity.cr), recorded to show the margin
+#
 
 # The desktop, a dedicated headless build box since 2026-11-18: measured
 # run 2 at load 3.3, beside run 1 (its first, cold) within ~6%. Both
