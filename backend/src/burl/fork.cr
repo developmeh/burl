@@ -143,8 +143,12 @@ module Burl
     # linked into place last, and home's record is undone if that fails.
     # A process killed between the record and the link is the exception:
     # home keeps a record of a fork no file carries.
+    #
+    # `reason` is recorded on home's pin of the fork (`Merkle#pin!`). Only
+    # Serve's fork-on-request route passes one, `SERVED_REASON`, so that
+    # `.retire!` forgets no fork a person made.
     def self.write!(home : Database, note_id : Int64, destination : String,
-                    choices : Choices = Choices.new) : Result
+                    choices : Choices = Choices.new, reason : String? = nil) : Result
       raise Error.new("#{destination} already exists") if File.exists?(destination) || File.symlink?(destination)
       # Home's record of the fork lives in home's file. A notebook that
       # has never been saved has no file, so the record would be gone at
@@ -163,7 +167,7 @@ module Burl
 
       begin
         root, objects, edges = build(home, selection, temp, copy_id, choices, from_home)
-        stamp_home!(home, copy_id, root, objects, edges)
+        stamp_home!(home, copy_id, root, objects, edges, reason)
         begin
           place(temp, destination)
         rescue ex
@@ -432,7 +436,8 @@ module Burl
     # than home's, plus that tree's objects so the pin has something to
     # keep. One window, so home never holds the row without the pin.
     private def self.stamp_home!(home : Database, copy_id : String, root : String,
-                                 objects : Array(ObjectRow), edges : Array(EdgeRow)) : Nil
+                                 objects : Array(ObjectRow), edges : Array(EdgeRow),
+                                 reason : String? = nil) : Nil
       WriteTransaction.open(home.db) do |conn|
         objects.each do |(hash, kind, size, body)|
           conn.exec("INSERT OR IGNORE INTO objects (hash, kind, size, body) VALUES (:h, :k, :s, :b)",
@@ -445,8 +450,49 @@ module Burl
         conn.exec(<<-SQL, copy_id, Merkle.bin(root))
           INSERT INTO published_copies (copy_id, fork_root, is_copy) VALUES (:copy_id, :fork_root, 0)
           SQL
-        Merkle.new(conn).pin!("fork:#{copy_id}", root)
+        Merkle.new(conn).pin!("fork:#{copy_id}", root, reason)
       end
+    end
+
+    # What `.retire!` did with a copy id, and why.
+    enum Retired
+      Forgotten  # a served fork that had drained: its pins and row are gone
+      Unknown    # home has no fork by that id
+      NotServed  # a fork a person made: never forgotten this way
+      NotDrained # a served fork not drained yet: forgetting it would lose work
+
+      def message : String
+        case self
+        in Forgotten  then "forgotten"
+        in Unknown    then "no fork by that id at this host"
+        in NotServed  then "not a fork this server made; only a person forgets it"
+        in NotDrained then "not drained yet; it is kept until it is"
+        end
+      end
+    end
+
+    # The reason home's pin carries for a fork made for a serve request.
+    SERVED_REASON = "served fork"
+
+    # Forgets the fork `copy_id` at home, its pins and its row, but only
+    # if Serve's fork-on-request route made it (`SERVED_REASON` on its
+    # pin) and it has drained (`consumed_at`). A phone retires the fork it
+    # last pulled when it asks for the next one, by which time its send
+    # has drained it (plan 1507, DROID-PULL), so home keeps one pin and
+    # one row per phone rather than one per sync. A fork a person made is
+    # refused, drained or not: they may still be working in it, and
+    # forgetting it would take the base its next drain diffs against.
+    def self.retire!(home : Database, copy_id : String) : Retired
+      drained_flag = home.db.query_one?(
+        "SELECT consumed_at IS NOT NULL FROM published_copies WHERE copy_id = :id AND is_copy = 0",
+        copy_id, as: Int64)
+      return Retired::Unknown if drained_flag.nil?
+      drained = drained_flag == 1
+      reason = home.db.query_one?(
+        "SELECT reason FROM merkle_roots WHERE name = :name", "fork:#{copy_id}", as: String?)
+      return Retired::NotServed unless reason == SERVED_REASON
+      return Retired::NotDrained unless drained
+      home.forget_copy!(copy_id) ? Retired::Forgotten : Retired::Unknown
     end
 
     # The adopted objects stay: nothing roots them once the pin is gone,

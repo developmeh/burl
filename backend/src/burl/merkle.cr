@@ -2815,13 +2815,25 @@ module Burl
     # `kind = 'pin'` (ADR-0026): a fork point somebody will *retire* when
     # the apply that uses it advances -- as against `#retain!` below,
     # whose rows are pruned by policy instead. GC treats both identically.
-    def pin!(name : String, hash : String = root_hash) : Nil
+    #
+    # `reason`, when given, is written to the row's `reason` column: why
+    # this root is held. Only a fork made for a serve request sets one
+    # today (`Fork::SERVED_REASON`, plan 1507 DROID-PULL), and that is how
+    # `Fork.retire!` tells such a fork from one a person made. No list a
+    # person sees shows `reason` for a pin: Serve's /roots and the CLI's
+    # `roots` print name, hash, kind and time.
+    # A later pin of the same name with no reason keeps the one already
+    # there, so no re-pin can turn a served fork into one `retire!`
+    # refuses. (A checkout moves `fork:<copy_id>` with an UPDATE of `hash`
+    # alone, checkout.cr, so it keeps the reason by itself.)
+    def pin!(name : String, hash : String = root_hash, reason : String? = nil) : Nil
       raise Error.new("cannot pin over the live root") if name == LIVE_ROOT
       transactional do
-        @db.exec(<<-SQL, name, Merkle.bin(hash))
-          INSERT INTO merkle_roots (name, hash, kind) VALUES (:name, :hash, 'pin')
+        @db.exec(<<-SQL, name, Merkle.bin(hash), reason)
+          INSERT INTO merkle_roots (name, hash, kind, reason) VALUES (:name, :hash, 'pin', :reason)
           ON CONFLICT(name) DO UPDATE
             SET hash = excluded.hash,
+                reason = coalesce(excluded.reason, merkle_roots.reason),
                 created_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
           SQL
       end
