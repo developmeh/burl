@@ -299,3 +299,71 @@ describe "Plan 285 D1 with N3: Apply keeps the kept caret on its line" do
     end
   end
 end
+
+class Burl::UI::App
+  def rk_kept_col : Int32?
+    read_kept.try { |offset| body_pos_of(offset).col }
+  end
+
+  def rk_editor_to_col!(row : Int32, col : Int32) : Nil
+    @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(row, col))
+  end
+end
+
+# burl-support2's F1 on 49267dbe: a reading-view gesture that rewrites the
+# buffer without a reload -- here a table cell's commit -- must not move the
+# kept caret off the place it was kept.
+describe "Plan 285 D1, Q4 within the reading view: a cell commit above leaves it where it was" do
+  it "keeps its line and column when a table cell above it is made longer" do
+    body = (["| Name | Value |", "| --- | --- |", "| alpha | one |"] + (4..RK_LINES).map { |i| "- Line #{i}." }).join('\n')
+    previous = ENV["BURL_UI_SETTINGS"]?
+    with_test_dir do |dir|
+      ENV["BURL_UI_SETTINGS"] = File.join(dir, "settings.json")
+      begin
+        with_test_db do |db|
+          notes = Burl::Notes.new(db.db)
+          note = notes.create(nil, "Table", body: body, format: "markdown")
+          db.save
+          app = Burl::UI::App.new(notes, db)
+          app.rk_open!("burl://note/#{note.stable_id}")
+          app.rk_action!("edit-body")
+          app.rk_editor_to_col!(19, 5)
+          line = app.rk_line_id(19).not_nil!
+          app.rk_action!("escape")
+          app.rk_kept_col.should eq 5 # the fixture fired
+          app.focus_table_cell!(3)
+          app.run_script("type:onemore,table-cell-commit")
+          app.rk_line_id(2).should_not be_nil
+          notes.find(note.id).not_nil!.body.should contain("onemore") # the fixture fired: the cell was written
+          app.rk_kept_line_id.should eq line
+          app.rk_kept_col.should eq 5
+        end
+      ensure
+        previous ? (ENV["BURL_UI_SETTINGS"] = previous) : ENV.delete("BURL_UI_SETTINGS")
+      end
+    end
+  end
+end
+
+class Burl::UI::App
+  def rk_reload! : Nil
+    reload_from_disk!
+  end
+end
+
+describe "Plan 285 D1, Q4: once its line is deleted it stays cleared" do
+  it "does not come back when a writer later restores a line with the same id" do
+    rk_app do |app, notes, note, _other|
+      line = rk_escape_from(app)
+      app.run_script("remote-remove:29:")
+      app.rk_kept_row.should be_nil
+      lines = notes.blocks.of(note.id).map { |b| {b.stable_id.as(String?), b.text} }
+      lines.insert(29, {line.as(String?), "- Line 30, restored."})
+      notes.set_body_lines(note.id, lines)
+      app.rk_reload!
+      app.rk_line_id(29).should eq line # the fixture fired: the line is back, with its id
+      app.rk_kept_row.should be_nil
+      app.rk_kept_stop.should be_nil
+    end
+  end
+end
