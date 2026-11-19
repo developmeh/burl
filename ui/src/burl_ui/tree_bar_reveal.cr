@@ -38,11 +38,11 @@ module Burl
 
       # One drawn frame's answer: should the bar show? `offset` is the
       # tree's offset after this frame's follow and clamp.
-      def update(offset : Int32, pointer_over : Bool, dragging : Bool) : Bool
+      def update(offset : Int32, pointer_over : Bool, dragging : Bool, always : Bool = false) : Bool
         before = @offset
         @offset = offset
         @remaining = HOLD_SECONDS if before && before != offset
-        pointer_over || dragging || @remaining > 0.0
+        always || pointer_over || dragging || @remaining > 0.0
       end
 
       # True while the hold is counting down, so the composite redraws each

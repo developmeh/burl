@@ -8277,3 +8277,13 @@ relayout-hide-done-read	expand-all,down,find,type::40,find-open,find,type::30,fi
 # Plan 430 BUG UPCRASH: leaving an edited verb note with the completer open,
 # then opening a shorter note, crashed burl-ui; now the list is not drawn.
 recipe-complete-left-open	expand-all,down,down,edit-body,select-all,clipboard:Verb: Archive both {a: note} and {b: note}\n  Doc: Archives two notes.\n  a: The first.\n  b: The second.\n  Archive a\n  Archive b\n  # tidier,paste,save,escape,up,up	4	1280x800
+
+
+# Plan 285, SLICE TREEBAR (b): a theme carries three auto-hide flags (Theme::Behaviour),
+# edited on a Behaviour page in Edit theme (Paul, REVIEW 1514, Decision 3). The page, then each
+# flag turned on its own through its action (the same call the checkbox makes), with the bar it
+# governs. Ticking one on a shipped theme forks it into the custom scheme, so `theme custom`.
+theme-editor-behaviour-page	settings,theme-editor,theme-page-behaviour	4	1280x800
+theme-behaviour-tree-always	theme-autohide-tree-toggle	4	1280x800
+theme-behaviour-notes-hides	tree-hover:100:300,expand-all,down,down,down,down,down,theme-autohide-notes-toggle	4	1280x800
+theme-behaviour-context-always	expand-all,down,down,down,down,down,edit-body,theme-autohide-context-toggle	4	500x300

@@ -24,13 +24,21 @@ mode ThemeEditor
 # The drawer, from the top of which the content area is measured.
 region drawer 0 174 500 106
 
-overlay panel.theme_editor 40 12 300 162
-region panel.theme_editor.border 40 12 300 1
+overlay panel.theme_editor 40 0 300 174
+region panel.theme_editor.border 40 0 300 1
 region panel.theme_editor.border 40 173 300 1
-region panel.theme_editor.border 40 13 1 160
-region panel.theme_editor.border 339 13 1 160
+region panel.theme_editor.border 40 1 1 172
+region panel.theme_editor.border 339 1 1 172
 
 # The theme editor panel is a modal drawn over the panes, so it covers part of
 # both of the context column's rules (`App#host_panel_bounds`, app_kit.cr).
 covered_by_design context.rule panel.theme_editor 1
 covered_by_design context.header_rule panel.theme_editor 1
+
+# Plan 285, SLICE TREEBAR (b): the Colours | Behaviour toggle takes 12 px of
+# the panel, which is all the slack this frame had (the panel was 162 in a
+# 174 px content area and sat at y 12; it is 174 and sits at y 0). So the
+# panel now covers the divider and the body column's top, as it covers the
+# context rules above. 22 px, frame 15's figure, did not fit here at all.
+covered_by_design divider panel.theme_editor 1
+covered_by_design body panel.theme_editor 1

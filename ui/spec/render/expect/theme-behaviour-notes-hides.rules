@@ -1,0 +1,5 @@
+# Plan 285, SLICE TREEBAR (b): the note pane's bar set to hide (the pointer is pinned on the tree: an Xvfb pointer left alone rests at the window centre, over the note pane, which keeps a hiding bar up): a note taller than its pane with nobody on it draws no bar (notebar-long-read is the same frame with the default, always showing).
+mode Tree
+body_scroll 0
+theme custom
+region_count body.scrollbar 0

@@ -82,6 +82,15 @@ module Burl
         end
       end
 
+      # The other two panes' bars hide by the same rule when the theme says
+      # so (`Theme::Behaviour`): the note pane's and the CONTEXT column's.
+      @body_bar_reveal = TreeBarReveal.new
+
+      private def bar_pointer_over?(pane : Layout::Rect) : Bool
+        return false unless pointer = tree_bar_pointer
+        pane.contains?(pointer[0], pointer[1])
+      end
+
       # Over the tree pane and not under the CONTEXT column, which overlaps
       # it in a narrow window (the tooltip's rule, `#tree_tooltip_row_at`).
       private def tree_bar_pointer_over? : Bool
@@ -124,7 +133,8 @@ module Burl
       # until something drew it.
       private def draw_tree_scrollbar : Nil
         @tree_bar_reveal.advance(frame_seconds)
-        shown = @tree_bar_reveal.update(@tree_scroll.offset, tree_bar_pointer_over?, @tree_bar.dragging?)
+        shown = @tree_bar_reveal.update(@tree_scroll.offset, tree_bar_pointer_over?, @tree_bar.dragging?,
+          always: !Palette.current.behaviour.autohide_tree)
         track = shown ? tree_scrollbar_bounds : nil
         @tree_bar.drawn(track)
         return unless track

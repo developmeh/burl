@@ -1286,6 +1286,7 @@ module Burl
       # is inside, grabbing the thumb over a backlink row would navigate
       # away from the note before the drag began.
       def on_context_scrollbar?(px : Int32, py : Int32) : Bool
+        return false unless @context_bar_shown
         return false unless track = context_scrollbar_bounds
         bx, by, bw, bh = track
         px >= bx && px < bx + bw && py >= by && py < by + bh
@@ -1306,7 +1307,7 @@ module Burl
       def update_context_scroll_drag : Nil
         # Decorate mode (plan 186 slice 9): a press on the track picks it.
         return if decorating? && @context_scroll_grab.nil?
-        track = context_scrollbar_bounds
+        track = @context_bar_shown || @context_scroll_grab ? context_scrollbar_bounds : nil
         unless track
           @context_scroll_grab = nil
           return
@@ -2187,7 +2188,21 @@ module Burl
       # orientation, so a compositing build and a direct one disagree by
       # one pixel and the golden means only what the renderer that
       # recorded it meant.
+      # The CONTEXT bar hides by the theme's flag (`Theme::Behaviour`), like the
+      # tree's; whether it was drawn last frame is what a press may hit.
+      @context_bar_reveal = TreeBarReveal.new
+      @context_bar_shown = false
+
+      # Called with the other bars' forgetting, at the top of `#draw`.
+      def forget_context_scrollbar! : Nil
+        @context_bar_shown = false
+      end
+
       private def draw_context_scrollbar : Nil
+        @context_bar_reveal.advance(frame_seconds)
+        @context_bar_shown = @context_bar_reveal.update(@context_scroll.offset, bar_pointer_over?(@panes.context),
+          !@context_scroll_grab.nil?, always: !Palette.current.behaviour.autohide_context)
+        return unless @context_bar_shown
         return unless track = context_scrollbar_bounds
         x, y, w, h = track
         draw_panel_scrollbar(x, y, w, h, @context_scroll.thumb(h))

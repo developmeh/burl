@@ -1,0 +1,5 @@
+# Plan 285, SLICE TREEBAR (b): the nav tree's bar set to always show: a tall tree with nobody on it draws the bar (tree-bar-hidden is the same frame with the default, hiding).
+mode Tree
+selected 0
+theme custom
+region_count tree.scrollbar 1
