@@ -193,8 +193,7 @@ module Burl
         # settings panel, exactly as `#open_theme_editor!` does: the flag
         # is the control's whole memory, and leaving one set would reopen
         # that panel with a list hanging under a row nobody clicked.
-        @wrap_dropdown_open = false
-        @theme_dropdown_open = false
+        close_settings_dropdowns!
         @settings_menu.close
         @tracing_endpoint_field.set(@settings.tracing_endpoint)
         @tracing_ca_field.set(@settings.tracing_ca_file_typed)

@@ -334,8 +334,7 @@ module Burl
         # exactly as `"escape"` does -- the flag is the control's whole
         # memory, and leaving one set would reopen the panel with a list
         # hanging under a row nobody clicked.
-        @wrap_dropdown_open = false
-        @theme_dropdown_open = false
+        close_settings_dropdowns!
         @settings_menu.close
         select_theme_slot!(@theme_slot)
       end

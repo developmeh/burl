@@ -5,6 +5,8 @@ require "./frame_ring"
 require "./app_frame_view"
 require "./app_composition"
 require "./decoration_trace"
+require "./animation_cost"
+require "./app_animation_settings"
 
 module Burl
   module UI
@@ -36,6 +38,15 @@ module Burl
       getter frame_ring : FrameRing = FrameRing.new
 
       @frame_adopted_version : Int64? = nil
+      # When Animation fps last changed, for the cost line: measured once a
+      # rate has run `AnimationCost::MEASURE_S`, estimated before.
+      getter animation_rate_since : Float64 = 0.0
+      # What the measured cost line measures: the rate, Slow when idle, and
+      # whether anything is animating now. A change to any of them dates a
+      # new measurement (burl-support2's F1: a window refocused after minutes
+      # unfocused read its stopped frames as the running cost). Nil after a
+      # file switch, so the first frame of the new file dates one too.
+      @animation_regime : {Int32, Bool, Bool}? = nil
       @frame_handoff_note : Int64? = nil
 
       # This frame adopted another writer's change at `version`.
@@ -72,6 +83,7 @@ module Burl
       private NO_DRAWS = [] of AnimationGate::Draw
 
       def frame_ring_tick!(frame_log : FrameLog?, composite : Composite) : Nil
+        apply_animation_settings!(Raylib.window_focused?)
         drawn = composite.drew_last_frame?
         adopted, handed = take_frame_events
         forced = @animation_gate.take_forced_frame?
@@ -89,6 +101,34 @@ module Burl
         wall = Time.utc
         finished = @frame_ring.tick(now, wall)
         frame_log.try(&.tick(wall, now, extra: finished.try { |entry| FrameRing.columns(entry) }))
+      end
+
+      # The two animation settings (plan 186, REVIEW 1532 Q1 and Q5), handed
+      # to `AnimationGate` once a frame, so a spinner step or a dropdown pick
+      # takes effect on the next frame with nothing else to notify.
+      def apply_animation_settings!(focused : Bool) : Nil
+        @animation_gate.fps = @settings.animation_fps
+        @animation_gate.idle_stop_seconds = @settings.animation_stop_after
+        running = @animation_gate.stop_reason(@elapsed, focused).nil?
+        regime = {@settings.animation_fps, @settings.composite_frames, running}
+        @animation_rate_since = @elapsed if regime != @animation_regime
+        @animation_regime = regime
+      end
+
+      # Another file's frames are not this one's cost (`App#reset_to!`).
+      def restart_animation_measure! : Nil
+        @animation_regime = nil
+      end
+
+      # The settings panel's cost line (`AnimationCost`), from this window's
+      # focus, the gate, the ring and the two settings.
+      def animation_cost_line : String
+        entries = [] of FrameRing::Entry
+        @frame_ring.each { |entry| entries << entry }
+        label = Settings::ANIMATION_STOP_LABELS.split(';')[@settings.animation_stop_index]
+        AnimationCost.line(@settings.composite_frames,
+          @animation_gate.stop_reason(@elapsed, Raylib.window_focused?),
+          label, @settings.animation_fps, entries, @elapsed - @animation_rate_since)
       end
 
       # This frame's events, cleared as they are read.

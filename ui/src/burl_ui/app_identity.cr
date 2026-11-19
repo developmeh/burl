@@ -95,8 +95,7 @@ module Burl
       # "pin..." (true). Reads `~/.ssh` and asks the agent which keys it
       # holds, here and only here.
       def open_identity_panel!(for_file : Bool) : Nil
-        @wrap_dropdown_open = false
-        @theme_dropdown_open = false
+        close_settings_dropdowns!
         @settings_menu.close
         @mode = Mode::Identity
         arm_identity_press!

@@ -131,8 +131,7 @@ module Burl
               # control's whole memory (see `@wrap_dropdown_open`), and
               # nothing else clears it. Both dropdowns, since #164:
               # either one left flagged is the same bug.
-              @wrap_dropdown_open = false
-              @theme_dropdown_open = false
+              close_settings_dropdowns!
             end
             close_file_browser! if @mode == Mode::FileBrowser
             # #434. The preview holds a report and the path it is about,
@@ -259,6 +258,7 @@ module Burl
             @theme_dropdown_open = !@theme_dropdown_open if @mode == Mode::Settings
             nil
           },
+          "animation-stop-dropdown-toggle" => -> { toggle_animation_stop_dropdown!; nil },
           # No `"find-backspace"`. It was here until #188 and is now
           # `"field-backspace"` (`app_actions_editing.cr`), which does the same thing to
           # whichever field has the keyboard -- a second name for one
@@ -289,8 +289,7 @@ module Burl
       # part-way through.
       def prepare_frozen_settings! : Nil
         refresh_settings_menu
-        @wrap_dropdown_open = false
-        @theme_dropdown_open = false
+        close_settings_dropdowns!
       end
 
       # Counted as the "serve" action counts, so the frozen panel says

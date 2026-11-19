@@ -128,10 +128,23 @@ module Burl
       end
 
       def animating?(elapsed : Float64, focused : Bool) : Bool
-        return false unless @last_draws.any?(&.animated)
-        return false if FREEZE_UNFOCUSED && !focused
+        stop_reason(elapsed, focused).nil?
+      end
+
+      # Why nothing animates, or nil when something does. The settings'
+      # cost line says which (REVIEW 1532, RV2 states c and d).
+      enum Stop
+        Nothing
+        Unfocused
+        Idle
+      end
+
+      def stop_reason(elapsed : Float64, focused : Bool) : Stop?
+        return Stop::Nothing unless @last_draws.any?(&.animated)
+        return Stop::Unfocused if FREEZE_UNFOCUSED && !focused
         stop = @idle_stop_seconds
-        stop.nil? || elapsed - @last_input_at < stop
+        return Stop::Idle if stop && elapsed - @last_input_at >= stop
+        nil
       end
 
       # Whether this frame should be redrawn so that an animation moves.
