@@ -29,6 +29,18 @@ module Burl
         end
       end
 
+      # The editor caret's row on screen whichever view is showing, nil when
+      # off screen: for a caret taken from the editor while another mode
+      # (the merge preview, N3) covers it.
+      private def editor_caret_screen_row : Int32?
+        layout = body_layout
+        wrapped = layout.wrapped_lines(@body_wrap)
+        rows = body_rows(wrapped)
+        index = layout.visual_index_of(display_pos(@body_editor.cursor), wrapped) || return nil
+        screen = rows.visual_of(index) - @body_scroll.offset
+        screen >= 0 && screen < body_visible_rows ? screen : nil
+      end
+
       # Where the caret is on screen, in rows from the top of the pane, or
       # nil when it is off screen or not placed.
       private def caret_screen_row : Int32?
