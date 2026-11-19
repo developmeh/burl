@@ -9,6 +9,9 @@
 # frames on 1539 and the 1523 runner's traces (lane-readkept, todo 1551):
 # the dimmed caret is the live caret's 1x22 bar at (426,648) on line 30, in
 # Chrome.selection_dim (200,200,200), against the live caret's (130,130,130).
+# Pixels are read at the bar's top row, (426,648): one row lower, (426,658),
+# the "L" beside it leaves an anti-aliased (242,242,242) with no caret drawn
+# at all, which is what the first run measured.
 #
 # The world is caretbounce-gesture.sh's: 'Getting started' as 60 one-row
 # list items, `- Line N.`, ids 00000000000000000000000000dd00NN. The caret
@@ -72,7 +75,7 @@ rd_click 430 659
 wait_traced read_line_id "${L}30"
 rd_check_eq "a click puts the live caret on line 30, at y 648" "${L}30 648" "$(traced read_line_id) $(traced read_y)"
 # The absence control for the pixel checks below: the LIVE caret's grey.
-rd_check_eq "the live caret is painted (130,130,130)" "130,130,130" "$(pixel live 426 658)"
+rd_check_eq "the live caret is painted (130,130,130)" "130,130,130" "$(pixel live 426 648)"
 rd_key Return
 wait_traced mode EditBody
 rd_check_eq "Enter opens the editor on line 30" "${L}30 EditBody" "$(traced src_line_id) $(traced mode)"
@@ -80,14 +83,14 @@ rd_key Escape
 wait_traced mode Tree
 rd_check_eq "Escape: the tree has the keys, and no live caret" "Tree " "$(traced mode) $(traced read_line_id)"
 rd_check_eq "the dimmed caret is kept on line 30, painted at y 648" "${L}30 648" "$(traced kept_line_id) $(traced kept_y)"
-rd_check_eq "it is painted (200,200,200), dimmer than the live caret" "200,200,200" "$(pixel dimmed 426 658)"
+rd_check_eq "it is painted (200,200,200), dimmer than the live caret" "200,200,200" "$(pixel dimmed 426 648)"
 
 # 2. Three lines written above while it is dimmed: D1-4 (Q4).
 write_above 1
 wait_traced lines 63
 rd_check_eq "the app adopted the outside write (63 lines)" 63 "$(traced lines)"
 rd_check_eq "the dimmed caret is still on line 30, still at y 648, the view scrolled 3" "${L}30 648 3" "$(traced kept_line_id) $(traced kept_y) $(traced scroll)"
-rd_check_eq "and still painted (200,200,200) there" "200,200,200" "$(pixel written 426 658)"
+rd_check_eq "and still painted (200,200,200) there" "200,200,200" "$(pixel written 426 648)"
 
 # 3. Ctrl+E picks it up: D1-3 (Q2).
 rd_chord ctrl e
@@ -107,7 +110,7 @@ rd_check_eq "and clears the dimmed caret" "" "$(traced kept_line_id)"
 rd_key Escape
 wait_traced read_line_id ""
 rd_check_eq "Escape from the reading view does not bring it back" " " "$(traced read_line_id) $(traced kept_line_id)"
-rd_check_eq "nothing is painted where it stood" "245,245,245" "$(pixel blurred 426 658)"
+rd_check_eq "nothing is painted where it stood" "245,245,245" "$(pixel blurred 426 648)"
 
 # 5. Another note and back: D1-5 (Q3). Ctrl+E then Escape keeps the
 # editor's line 30 first.
