@@ -904,6 +904,14 @@ module Burl
       property custom_theme : Array(String) = [] of String
       property custom_theme_parent : String = DEFAULT_THEME
 
+      # Your own keys (plan 1501 slice 3-1), ADR-0057 §2's first layer:
+      # `"<mode>:<chord>" => action`, with the chord in `Keys::ChordText`'s
+      # normal form and an empty action unbinding the chord in that mode.
+      # Nil, and absent from the file, until a key is changed, so every
+      # settings.json today reads as "no keys of mine". A row the layer
+      # cannot use is ignored and left in the file (`Keys::Layer.entries`).
+      property key_overrides : Hash(String, String)? = nil
+
       # The custom scheme's `burl01` (the chrome's dark ink, #250), as
       # `#rrggbb`, or nil when it never chose one. Stored because it is
       # NOT among the seventeen hexes, and recovering it from the parent
