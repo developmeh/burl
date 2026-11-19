@@ -32,6 +32,16 @@ module Burl
   class SeenMarks
     SESSION_PREFIX = "session:"
     AGENT_PREFIX   = "agent:"
+    # The person at this machine (plan 369, REVIEW 1522 item 2): which
+    # remarks they have read, keyed by the device so it stays this
+    # machine's, as `Seen`'s looks are. burl-coordinator's ruling: a
+    # reader prefix of their own, never colliding with an agent's.
+    PERSON_PREFIX = "person:"
+
+    # The person's reader key on device `device`.
+    def self.person(device : String = DeviceId.current) : String
+      "#{PERSON_PREFIX}#{device}"
+    end
 
     # The reader this process marks as: its Claude session, or failing
     # that the agent's author.
@@ -40,12 +50,13 @@ module Burl
       id && !id.empty? ? "#{SESSION_PREFIX}#{id}" : "#{AGENT_PREFIX}#{author}"
     end
 
-    # Whether `key` is a reader key: one of the two prefixes, and not
+    # Whether `key` is a reader key: one of the three prefixes, and not
     # shaped like a device id. Both prefixes carry a colon, which no
     # hex digit is, so the second test can only fail if a prefix is
     # changed.
     def self.reader?(key : String) : Bool
-      (key.starts_with?(SESSION_PREFIX) || key.starts_with?(AGENT_PREFIX)) && !DeviceId.shaped?(key)
+      (key.starts_with?(SESSION_PREFIX) || key.starts_with?(AGENT_PREFIX) || key.starts_with?(PERSON_PREFIX)) &&
+        !DeviceId.shaped?(key)
     end
 
     # What a mark call did. `marked` is false when the marks could not
