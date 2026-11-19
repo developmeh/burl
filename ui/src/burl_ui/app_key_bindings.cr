@@ -1,5 +1,6 @@
 require "./app"
 require "./key_bindings"
+require "./app_key_bindings_change"
 
 module Burl
   module UI
@@ -7,8 +8,8 @@ module Burl
     # frames KB1, KB2, KB3 and KB8 on note 1520, approved by Paul). It
     # opens from Settings' "Key bindings..." row and lists every key in the
     # live table (`KeyBindings.groups`), filtered as you type and by the
-    # All, Reading, Editing and Dialogs chips. Read-only in this slice:
-    # changing a key (KB4 to KB6, the "change" column) is slice 3-3.
+    # All, Reading, Editing and Dialogs chips. Changing a key (KB4 to KB6,
+    # slice 3-3) is app_key_bindings_change.cr.
     class App
       KB_MAX_W   = 880
       KB_MAX_H   = 700
@@ -22,12 +23,14 @@ module Burl
       KB_KEYS_X  = 400 # KB2's columns at its 880 px width; narrower panels scale them
       KB_FROM_X  = 640
       KB_LIST_Y  = 110
-      KB_FOOT_H  =  40
+      KB_FOOT_H  =  60 # the message line (KB5, KB6) and the hint below the list
       KB_CHIPS   = {"All" => 42, "Reading" => 74, "Editing" => 74, "Dialogs" => 74}
 
       @kb_filter = RaylibWidgets::LineEdit.new
       @kb_category = KeyBindings::Category::All
       @kb_selected = 0
+      # The selected key within the selected row (slice 3-3, ruling 1).
+      @kb_chip = 0
       @kb_top = 0
 
       def key_bindings_bounds : Tuple(Int32, Int32, Int32, Int32)
@@ -43,8 +46,9 @@ module Burl
         @settings_menu.close
         @kb_filter.clear
         @kb_category = KeyBindings::Category::All
-        @kb_selected = 0
+        kb_select!(0, 0)
         @kb_top = 0
+        kb_change_reset!
       end
 
       # The groups as the filter and the chip narrow them.
@@ -82,6 +86,7 @@ module Burl
         count = kb_row_count(groups)
         return if count == 0
         @kb_selected = (@kb_selected + delta).clamp(0, count - 1)
+        @kb_chip = 0
         kb_scroll_to_selection!(groups)
       end
 
@@ -117,11 +122,20 @@ module Burl
         kb_reset_list! if @kb_filter.insert_char(ch)
       end
 
+      # The selection, row and key, written here only (`checks.burl-seams`):
+      # app_key_bindings_change.cr picks a key and presses a row's button
+      # through it.
+      private def kb_select!(row : Int32, chip : Int32) : Nil
+        @kb_selected = row
+        @kb_chip = chip
+      end
+
       # The filter or the chip changed: the selection and the scroll start
       # over, so the first match is selected.
       private def kb_reset_list! : Nil
         @kb_selected = 0
         @kb_top = 0
+        @kb_chip = 0
       end
 
       private def key_bindings_actions : Hash(String, Proc(Nil))
@@ -137,13 +151,22 @@ module Burl
       end
 
       private def update_key_bindings : Nil
+        # A key waiting for its press takes every key, Escape included.
+        return kb_update_capture if @kb_capture
         return if dispatch_keys(Keys::Chain::KeyBindingsCommit) { |row| fire!(row); true }
         before = @kb_filter.text
         if key_input.mods.accel?
           update_text_field_accel
         else
-          dispatch_keys(Keys::Chain::KeyBindingsKeys) { |row| fire!(row); true }
-          update_text_field_keys
+          # The field router reads Left, Right and Delete too; a frame this
+          # chain took is not also the field's (Alt+Left ignores Alt there).
+          # Delete puts back a default only while the filter is empty.
+          took = dispatch_keys(Keys::Chain::KeyBindingsKeys) do |row|
+            next false if row.action == "key-bindings-default" && !@kb_filter.empty?
+            fire!(row)
+            true
+          end
+          update_text_field_keys unless took
           while (ch = Raylib.get_char_pressed) != 0
             type_char(ch.chr)
           end
@@ -177,7 +200,9 @@ module Burl
         kb_lines(kb_groups).each_with_index do |(_text, row), index|
           next unless row
           if index == line
+            return if kb_button_click?(px, py, y + KB_LIST_Y + (index - @kb_top) * KB_ROW_H, seen, row)
             @kb_selected = seen
+            @kb_chip = 0
             return
           end
           seen += 1
@@ -217,7 +242,11 @@ module Burl
         end
         kb_draw_heads(x, y, w)
         kb_draw_lines(groups, x, y, w)
-        kb_draw_footer(x, y, w, h, "Up, Down move  -  Tab steps the chips  -  Esc closes")
+        if message = @kb_message
+          text = Footer.truncate(message, w - 2 * KB_PAD) { |s| measure_text(s, KB_SMALL) }
+          draw_text_at(text, (x + KB_PAD + 8).to_f32, y + h - 48, KB_SMALL, Chrome.text)
+        end
+        kb_draw_footer(x, y, w, h, kb_footer_hint)
       end
 
       # Top right (KB2): the theme, its key count, and yours when you
@@ -260,37 +289,52 @@ module Burl
         seen = 0
         top = y + KB_LIST_Y
         kb_lines(groups).each_with_index do |(text, row), index|
-          selected = row && seen == @kb_selected
+          selected = !row.nil? && seen == @kb_selected
           seen += 1 if row
           next if index < @kb_top || index >= @kb_top + kb_visible_lines
           ly = top + (index - @kb_top) * KB_ROW_H
           if row
             Raylib.draw_rectangle(x + KB_PAD, ly, w - 2 * KB_PAD, KB_ROW_H, HIGHLIGHT) if selected
-            kb_draw_row(row, x, ly, w)
+            kb_draw_row(row, x, ly, w, selected)
           else
             draw_text_at(text, (x + KB_PAD + 8).to_f32, ly + 8, KB_TEXT, Chrome.text, Fonts::Face::Bold)
           end
         end
       end
 
-      private def kb_draw_row(row : KeyBindings::Row, x : Int32, ly : Int32, w : Int32) : Nil
+      private def kb_draw_row(row : KeyBindings::Row, x : Int32, ly : Int32, w : Int32, selected : Bool) : Nil
         keys_x, from_x = kb_columns(w)
         label = Footer.truncate(row.label, keys_x - KB_PAD - 16) { |s| measure_text(s, KB_TEXT) }
         draw_text_at(label, (x + KB_PAD + 8).to_f32, ly + 6, KB_TEXT, Chrome.text)
         cx = x + keys_x
         limit = x + from_x - 8
+        if selected && @kb_capture
+          # KB4: the row waits for one press.
+          draw_text_at("press the new key... Esc cancels", cx.to_f32, ly + 6, KB_SMALL, Chrome.text)
+        else
+          kb_draw_chips(row, cx, limit, ly, selected)
+        end
+        draw_text_at(row.from, (x + from_x).to_f32, ly + 6, KB_SMALL, Chrome.hint)
+        kb_draw_button(row, x, ly, w)
+      end
+
+      # A row's keys as chips; the selected key in the selected row is drawn
+      # on the panel's own ground, so it stands out of the highlight
+      # (burl-coordinator's ruling 1 on slice 3-3).
+      private def kb_draw_chips(row : KeyBindings::Row, cx : Int32, limit : Int32, ly : Int32, selected : Bool) : Nil
         if row.chips.empty?
           draw_text_at("unbound", cx.to_f32, ly + 6, KB_SMALL, Chrome.hint)
         end
-        row.chips.each do |chip|
+        row.chips.each_with_index do |chip, index|
           cw = measure_text(chip.text, KB_SMALL) + 14
           break if cx + cw > limit
-          Raylib.draw_rectangle(cx, ly + 3, cw, 20, Chrome.control)
+          picked = selected && index == @kb_chip
+          Raylib.draw_rectangle(cx, ly + 3, cw, 20, picked ? Palette.background : Chrome.control)
+          draw_thin_outline(cx - 1, ly + 2, cw + 2, 22, Chrome.border) if picked
           draw_thin_outline(cx, ly + 3, cw, 20, Chrome.border_quiet)
           draw_text_at(chip.text, (cx + 7).to_f32, ly + 7, KB_SMALL, Chrome.text)
           cx += cw + 6
         end
-        draw_text_at(row.from, (x + from_x).to_f32, ly + 6, KB_SMALL, Chrome.hint)
       end
 
       # The KEYS and FROM columns' offsets: KB2's 400 and 640 at its 880 px,

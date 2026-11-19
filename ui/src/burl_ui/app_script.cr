@@ -611,7 +611,13 @@ module Burl
       # The steps that are a pointer at a window coordinate, in their own
       # method so `#run_script_step` stays under ameba's complexity bound.
       private def run_pointer_step?(step : String) : Bool
-        if step.starts_with?("click:")
+        if step.starts_with?("key-bindings-press:")
+          # "key-bindings-press:accel+k" -- a press for the key bindings
+          # view's waiting key (plan 1501 slice 3-3, KB4 to KB6), in
+          # `Keys::ChordText`'s form: the one key a scenario cannot otherwise
+          # press, as `type:` is the one text it cannot.
+          kb_scripted_press(step.lchop("key-bindings-press:"))
+        elsif step.starts_with?("click:")
           x_s, y_s = step[6..].split(':')
           # Decorate mode (plan 186 slice 9): a scripted click picks, or
           # answers the bind panel, exactly as a real press does through

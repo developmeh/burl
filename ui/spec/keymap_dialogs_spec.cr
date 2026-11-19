@@ -293,6 +293,9 @@ KD_INVENTORY = [
   {KdMode::KeyBindings, "Up", "key-bindings-up", nil}, {KdMode::KeyBindings, "Down", "key-bindings-down", nil},
   {KdMode::KeyBindings, "PageUp", "key-bindings-page-up", nil}, {KdMode::KeyBindings, "PageDown", "key-bindings-page-down", nil},
   {KdMode::KeyBindings, "Tab", "key-bindings-next-chip", nil}, {KdMode::KeyBindings, "shift+Tab", "key-bindings-prev-chip", nil},
+  # Plan 1501 slice 3-3: change a key, put the defaults back, pick a key.
+  {KdMode::KeyBindings, "Enter", "key-bindings-change", nil}, {KdMode::KeyBindings, "Delete", "key-bindings-default", nil},
+  {KdMode::KeyBindings, "alt+Left", "key-bindings-prev-key", nil}, {KdMode::KeyBindings, "alt+Right", "key-bindings-next-key", nil},
   {KdMode::MergePreview, "Escape", "escape", nil},
   {KdMode::MergeEditor, "Escape", "merge-cancel", nil},
 

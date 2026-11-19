@@ -45,6 +45,42 @@ module Burl
         Keys::Mode::Field       => "Editing: text fields",
         Keys::Mode::Inline      => "Editing: fields in the note",
         Keys::Mode::MergeEditor => "Editing: the merge editor",
+        # The dialogs (slice 3-3's wording pass), each by what it is for.
+        Keys::Mode::Rename         => "Renaming a note",
+        Keys::Mode::Find           => "Go to a note",
+        Keys::Mode::Search         => "Search every note",
+        Keys::Mode::SearchFilter   => "Search: the filter",
+        Keys::Mode::Tasks          => "Tasks",
+        Keys::Mode::ViewQuery      => "Tasks: the query",
+        Keys::Mode::NoteFind       => "Find in the note (the bar)",
+        Keys::Mode::FileMenu       => "The menu",
+        Keys::Mode::FileBrowser    => "Choosing a file",
+        Keys::Mode::Settings       => "Settings",
+        Keys::Mode::ThemeEditor    => "Editing a theme",
+        Keys::Mode::IconPicker     => "Choosing an icon",
+        Keys::Mode::LinkPicker     => "Inserting a link",
+        Keys::Mode::RecipeComplete => "Completing a recipe step",
+        Keys::Mode::Popup          => "A popup list",
+        Keys::Mode::ContextMenu    => "The right-click menu",
+        Keys::Mode::ViewMenu       => "A view's menu",
+        Keys::Mode::SectionMenu    => "A section's menu",
+        Keys::Mode::SpellMenu      => "Spelling suggestions",
+        Keys::Mode::Bell           => "Updates",
+        Keys::Mode::MergePreview   => "Merge preview",
+        Keys::Mode::Conflicts      => "Conflicts",
+        Keys::Mode::LineConflict   => "A line conflict",
+        Keys::Mode::Dictionary     => "Your dictionary",
+        Keys::Mode::ImportPick     => "Picking notes to import",
+        Keys::Mode::SvgOffer       => "The SVG offer",
+        Keys::Mode::Identity       => "Identity",
+        Keys::Mode::Decorate       => "Decorating",
+        Keys::Mode::DecoratePanels => "Decorating: the panels list",
+        Keys::Mode::DecorateBind   => "Decorating: binding a shader",
+        Keys::Mode::ShaderEdit     => "Editing a shader",
+        Keys::Mode::Serve          => "Serving",
+        Keys::Mode::Tracing        => "Tracing",
+        Keys::Mode::Composition    => "Decoration in this frame",
+        Keys::Mode::KeyBindings    => "Key bindings",
       }
 
       # A row's words, by action. Actions that share a label in one mode
@@ -131,6 +167,160 @@ module Burl
         "outdent-lines"          => "Indent, outdent the lines",
         "follow-link"            => "Follow the link",
         "select-all"             => "Select all",
+        "remark-commit"          => "Keep the remark",
+        "todo-pairs-commit"      => "Keep the field",
+        # The dialogs and fields (slice 3-3's wording pass). Each picker's
+        # up and down share "Move the selection", as the tree's do.
+        "bind-up"                      => "Move the selection",
+        "bind-down"                    => "Move the selection",
+        "bind-commit"                  => "Bind the selected shader",
+        "shader-edit"                  => "Edit the selected shader",
+        "shader-escape"                => "Close, or step back",
+        "shader-compile"               => "Compile the shader",
+        "shader-save"                  => "Save the shader",
+        "shader-name-done"             => "Finish the name, go to the source",
+        "browse-up"                    => "Move the selection",
+        "browse-down"                  => "Move the selection",
+        "browse-open"                  => "Open the folder or file",
+        "browse-confirm"               => "Choose this file",
+        "browse-focus-next"            => "Next field",
+        "browse-links-relative"        => "Links: relative or absolute",
+        "browse-links-absolute"        => "Links: relative or absolute",
+        "direct-browse-to-import-pick" => "Pick notes to import",
+        "conflict-prev"                => "Previous or next conflict",
+        "conflict-next"                => "Previous or next conflict",
+        "conflict-edit"                => "Edit the merge",
+        "conflict-keep-mine"           => "Keep mine",
+        "conflict-take-theirs"         => "Take theirs",
+        "decorate-climb"               => "Pick the panel's parent",
+        "decorate-descend"             => "Pick the panel's child",
+        "decorate-panels-up"           => "Move the selection",
+        "decorate-panels-down"         => "Move the selection",
+        "decorate-panels-choose"       => "Freeze the selected panel",
+        "dictionary-up"                => "Move the selection",
+        "dictionary-down"              => "Move the selection",
+        "dictionary-forget"            => "Forget the selected word",
+        "direct-close-context-menu"    => "Close the menu",
+        "direct-close-section-menu"    => "Close the menu",
+        "direct-close-spell-menu"      => "Close the menu",
+        "direct-close-view-menu"       => "Close the menu",
+        "direct-close-line-conflict"   => "Close",
+        "direct-inline-swallow"        => "Undo and redo do nothing here",
+        "direct-rename-commit"         => "Keep the new name",
+        "direct-rename-cancel"         => "Keep the old name",
+        "field-left"                   => "Move the caret",
+        "field-right"                  => "Move the caret",
+        "field-home"                   => "Start or end of the field",
+        "field-end"                    => "Start or end of the field",
+        "field-select-left"            => "Select",
+        "field-select-right"           => "Select",
+        "field-select-home"            => "Select to the start or end",
+        "field-select-end"             => "Select to the start or end",
+        "field-select-all"             => "Select all",
+        "field-backspace"              => "Delete back, delete forward",
+        "field-delete"                 => "Delete back, delete forward",
+        "file-menu-up"                 => "Move the selection",
+        "file-menu-down"               => "Move the selection",
+        "file-menu-enter"              => "Choose the selected row",
+        "find-up"                      => "Move the selection",
+        "find-down"                    => "Move the selection",
+        "find-open"                    => "Open the selected note",
+        "find-scope-next"              => "Next scope",
+        "font-increase"                => "Larger or smaller text",
+        "font-decrease"                => "Larger or smaller text",
+        "icon-picker-up"               => "Move the selection",
+        "icon-picker-down"             => "Move the selection",
+        "icon-picker-accept"           => "Use the selected icon",
+        "icon-picker-dismiss"          => "Close",
+        "identity-choose-prev"         => "Previous or next choice",
+        "identity-choose-next"         => "Previous or next choice",
+        "identity-next"                => "Next field",
+        "import-pick-up"               => "Move the selection",
+        "import-pick-down"             => "Move the selection",
+        "import-pick-open"             => "Import the selected notes",
+        "import-pick-cancel"           => "Close",
+        "inline-left"                  => "Move the caret",
+        "inline-right"                 => "Move the caret",
+        "inline-up"                    => "Move the caret",
+        "inline-down"                  => "Move the caret",
+        "inline-home"                  => "Start or end of the field",
+        "inline-end"                   => "Start or end of the field",
+        "inline-extend-left"           => "Select",
+        "inline-extend-right"          => "Select",
+        "inline-extend-up"             => "Select",
+        "inline-extend-down"           => "Select",
+        "inline-extend-home"           => "Select to the start or end",
+        "inline-extend-end"            => "Select to the start or end",
+        "inline-delete-backward"       => "Delete back, delete forward",
+        "inline-delete-forward"        => "Delete back, delete forward",
+        "inline-paste"                 => "Paste",
+        "inline-commit"                => "Keep the edit",
+        "inline-cancel"                => "Drop the edit",
+        "inline-next"                  => "Next or previous cell",
+        "inline-prev"                  => "Next or previous cell",
+        "key-bindings-up"              => "Move the selection",
+        "key-bindings-down"            => "Move the selection",
+        "key-bindings-page-up"         => "Page up or down",
+        "key-bindings-page-down"       => "Page up or down",
+        "key-bindings-next-chip"       => "Next or previous chip",
+        "key-bindings-prev-chip"       => "Next or previous chip",
+        "key-bindings-next-key"        => "Pick a key in the row",
+        "key-bindings-prev-key"        => "Pick a key in the row",
+        "key-bindings-change"          => "Change the selected key",
+        "key-bindings-default"         => "Put back the default",
+        "line-conflict-take:0"         => "Take a copy's line",
+        "line-conflict-take:1"         => "Take a copy's line",
+        "line-conflict-take:2"         => "Take a copy's line",
+        "line-conflict-take:3"         => "Take a copy's line",
+        "line-conflict-take:4"         => "Take a copy's line",
+        "line-conflict-take:5"         => "Take a copy's line",
+        "line-conflict-take:6"         => "Take a copy's line",
+        "line-conflict-take:7"         => "Take a copy's line",
+        "line-conflict-take:8"         => "Take a copy's line",
+        "link-picker-up"               => "Move the selection",
+        "link-picker-down"             => "Move the selection",
+        "link-picker-accept"           => "Insert the selected link",
+        "link-picker-dismiss"          => "Close",
+        "merge-cancel"                 => "Leave without merging",
+        "note-find-next"               => "Next or previous match",
+        "note-find-prev"               => "Next or previous match",
+        "note-find-case"               => "Match case",
+        "note-find-everywhere"         => "Search every note",
+        "note-find-close"              => "Close",
+        "popup-up"                     => "Move the selection",
+        "popup-down"                   => "Move the selection",
+        "popup-left"                   => "Previous or next column",
+        "popup-right"                  => "Previous or next column",
+        "popup-enter"                  => "Choose the selected row",
+        "pull-focus-next"              => "Next field",
+        "recipe-complete-up"           => "Move the selection",
+        "recipe-complete-down"         => "Move the selection",
+        "recipe-complete-accept"       => "Insert the selected step",
+        "recipe-complete-tab"          => "Insert the selected step",
+        "recipe-complete-dismiss"      => "Close",
+        "search-submit"                => "Search",
+        "search-focus-next"            => "Next field",
+        "search-drop-last"             => "Drop the last chip",
+        "search-filter-up"             => "Move the selection",
+        "search-filter-down"           => "Move the selection",
+        "search-filter-accept"         => "Add the selected filter",
+        "search-filter-cancel"         => "Close the filter",
+        "settings-scroll-up"           => "Scroll",
+        "settings-scroll-down"         => "Scroll",
+        "svg-offer-copy"               => "Copy the SVG",
+        "svg-offer-skip"               => "Not now",
+        "tasks-up"                     => "Move the selection",
+        "tasks-down"                   => "Move the selection",
+        "tasks-open"                   => "Open the selected task's note",
+        "tasks-filter-next"            => "Next or previous filter",
+        "tasks-filter-prev"            => "Next or previous filter",
+        "theme-slot-prev"              => "Move between the colours",
+        "theme-slot-next"              => "Move between the colours",
+        "theme-slot-up"                => "Move between the colours",
+        "theme-slot-down"              => "Move between the colours",
+        "tracing-focus-next"           => "Next field",
+        "view-query-commit"            => "Run the query",
+        "view-query-cancel"            => "Close the query",
       }
 
       # Words a row also answers to in the filter, beyond its label, its
@@ -251,7 +441,9 @@ module Burl
         needle = query.strip.downcase
         groups.compact_map do |group|
           next unless category?(group.mode, category)
-          rows = group.rows.select { |row| matches?(row, needle) }
+          # A group whose title matches keeps every row (KB3: "find" shows
+          # the find bar's whole group).
+          rows = group.title.downcase.includes?(needle) ? group.rows : group.rows.select { |row| matches?(row, needle) }
           Group.new(group.mode, group.title, rows) unless rows.empty?
         end
       end
@@ -266,6 +458,107 @@ module Burl
       # How many keys are yours: `overrides` rows the table can use.
       def self.yours_count(overrides : Hash(String, String), default : Keys::Keymap) : Int32
         Keys::Layer.entries(overrides, default).size
+      end
+
+      # What a change of key answers (KB5, KB6): the rows to store when it
+      # is accepted, or nil when it is refused, and the line the view shows
+      # either way.
+      record Outcome, overrides : Hash(String, String)?, message : String do
+        def accepted? : Bool
+          !overrides.nil?
+        end
+      end
+
+      # Changing `action`'s key `old` to `new` (plan 1501 slice 3-3,
+      # burl-coordinator's rulings on 2026-11-19):
+      # - it applies in every mode where the action has `old`, or, for an
+      #   unbound action, every mode where it has a default row (ruling 2);
+      # - the action's other keys there are kept, written as yours, because
+      #   binding an action in a mode drops all its default keys there
+      #   (ADR-0057 §2);
+      # - it is refused, naming the action and the mode, when the key is in
+      #   use where the action works (`Keymap#clash`, KB5), or is a plain
+      #   key where typing enters text (ADR-0057 §1);
+      # - when accepted, the line says what else stops: a default row that
+      #   also fired with more held loses that (ruling 3).
+      def self.change(overrides : Hash(String, String), default : Keys::Keymap, action : String,
+                      old : Keys::Chord?, new : Keys::Chord) : Outcome
+        live = Keys::Keymap.effective(default, overrides)
+        modes = change_modes(live, default, action, old)
+        new_text = chord_text(new)
+        if bad = modes.find { |mode| !Keys::Layer.allowed?(mode, new) }
+          return Outcome.new(nil, "#{new_text} types text in #{title(bad)}. Any key with #{ACCEL} or Alt, or a function key.")
+        end
+        if taken = live.clash(action, new)
+          return Outcome.new(nil, "#{new_text} is already '#{label(taken.action)}' in #{title(taken.mode)}. " \
+                                  "Choose another key, or change that one first.")
+        end
+        stored = overrides.dup
+        modes.each do |mode|
+          keys = live.rows.select { |row| row.mode == mode && row.action == action }.map { |row| plain(row.chord) }.uniq!
+          keys.delete(old) if old
+          # An old key that was yours is an entry of its own: it goes too, or
+          # it would keep answering (burl-support2's F1 on slice 3-3).
+          if old
+            old_key = Keys::Layer.key(mode, old)
+            stored.delete(old_key) if stored[old_key]? == action
+          end
+          keys << new unless keys.includes?(new)
+          keys.each { |chord| stored[Keys::Layer.key(mode, chord)] = action }
+        end
+        Outcome.new(stored, accepted_line(new_text, modes, also_stops(default, action, modes)))
+      end
+
+      private def self.change_modes(live : Keys::Keymap, default : Keys::Keymap, action : String,
+                                    old : Keys::Chord?) : Array(Keys::Mode)
+        rows = old ? live.rows.select { |row| row.action == action && plain(row.chord) == old } : [] of Keys::Binding
+        rows = default.rows.select { |row| row.action == action } if rows.empty?
+        rows.map(&.mode).uniq!
+      end
+
+      private def self.accepted_line(text : String, modes : Array(Keys::Mode), lost : Array(String)) : String
+        line = "#{text} is free in #{modes.map { |mode| title(mode) }.join(" and ")}, so it was accepted."
+        line += " Also stops #{lost.join(", ")}, which did the same." unless lost.empty?
+        line
+      end
+
+      # The chords the action's default rows answered through their ignore
+      # mask in `modes`, which an exact key of yours no longer does:
+      # tree Up also fired with #{ACCEL} held, so moving it stops Ctrl+Up.
+      private def self.also_stops(default : Keys::Keymap, action : String, modes : Array(Keys::Mode)) : Array(String)
+        lost = [] of String
+        default.rows.each do |row|
+          next unless row.action == action && modes.includes?(row.mode)
+          {Keys::Mods::Accel, Keys::Mods::Alt, Keys::Mods::Shift}.each do |mod|
+            next unless row.chord.ignore.includes?(mod)
+            next if row.chord.mods.includes?(mod)
+            text = chord_text(Keys::Chord.new(row.chord.key, row.chord.mods | mod))
+            lost << text unless lost.includes?(text)
+          end
+        end
+        lost
+      end
+
+      # Putting `action`'s keys back (Delete, or the row's default button):
+      # every row of yours that binds it goes, and every row of yours that
+      # unbound one of its default keys, so its defaults come back
+      # everywhere. A key another action of yours took stays taken until
+      # that action is put back.
+      #
+      # An unbinding is per chord, not per action: in the editor two actions
+      # share a chord across chains (follow-link and remark-commit on
+      # Accel+Enter), so putting one back brings the other back too. Only a
+      # hand-edited file holds an unbinding; the view never writes one.
+      def self.restore(overrides : Hash(String, String), default : Keys::Keymap, action : String) : Hash(String, String)
+        overrides.reject do |key, value|
+          next true if value == action
+          next false unless value.empty?
+          name, _sep, text = key.partition(':')
+          mode = Keys::Layer.parse_mode(name)
+          chord = Keys::ChordText.parse(text)
+          next false unless mode && chord
+          default.rows.any? { |row| row.mode == mode && row.action == action && Keys::Layer.fires_on?(row, chord) }
+        end
       end
     end
   end

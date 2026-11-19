@@ -217,6 +217,14 @@ module Burl
         row rows, c, 3, Key::PageDown, "key-bindings-page-down", N, ANY, Trigger::Repeat
         row rows, c, 4, Key::Tab, "key-bindings-next-chip", N, A | L
         row rows, c, 4, Key::Tab, "key-bindings-prev-chip", S, A | L
+        # Slice 3-3: Enter changes the selected key (KB4), Delete puts the
+        # row's defaults back (it declines while the filter holds text, so
+        # the field keeps its Delete), and Alt+Left and Alt+Right pick a key
+        # in the row (burl-coordinator's ruling 1).
+        row rows, c, 5, Key::Enter, "key-bindings-change", N, S | L
+        row rows, c, 6, Key::Delete, "key-bindings-default", N, S | L
+        row rows, c, 7, Key::Left, "key-bindings-prev-key", L, S
+        row rows, c, 7, Key::Right, "key-bindings-next-key", L, S
         row rows, Chain::MergePreviewCommit, 0, Key::Escape, "escape", N, ANY
         # The merge editor's Escape. Its motions and Accel chain are in
         # keymap_fields.cr (slice 2c3).
