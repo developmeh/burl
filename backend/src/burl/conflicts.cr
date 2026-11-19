@@ -594,17 +594,15 @@ module Burl
     # fetches them (Paul's answer 5, 2026-11-04).
     private def self.take_attachment!(db : Database, conn : DB::Connection, row : Pending) : Nil
       filename = row.attachment.not_nil!
-      # ADR-0056 NH-1: the same bytes under two names (a large file renamed
+      # ADR-0056 NH-2: the same bytes under two names (a large file renamed
       # differently on each side, or attached under another name in another
-      # copy, Paul's N1). Taking theirs here would re-attach the same
-      # bytes under MINE's name, which is no answer, so it is refused until
-      # NH-2 asks which name the file keeps and renames it everywhere.
-      # Keeping yours works, and keeps the shared file (`drop_parked!` drops
-      # only a row nothing attaches).
-      if (m = row.attachment_mine) && (t = row.attachment_theirs) && m.digest == t.digest
-        raise Refused.new(row.id,
-          "the two copies hold the same file under different names; choosing which name it keeps " \
-          "comes in a later version of burl. Keep yours for now: the file stays under its name here.")
+      # copy, Paul's N1). Taking theirs is the copy's NAME: the file is
+      # renamed to it in every note that attaches it, links included, by
+      # S1-2's rename verb, inside this window (Paul, REVIEW 1538). Keeping
+      # yours changes nothing. Either way the next drain asks nothing.
+      if same_file?(row)
+        take_name!(conn, row)
+        return
       end
       file_id = parked_file(db, conn, row)
       bytes = file_id.try { |fid| Attachments.file_bytes?(conn, fid) }

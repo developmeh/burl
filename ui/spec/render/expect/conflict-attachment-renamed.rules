@@ -1,6 +1,6 @@
 # ADR-0056 NH-1 (Paul's N1): one row for the same bytes under two names.
-# Each side under its own name with one digest; Take theirs disabled, with
-# the two lines that say why.
+# Each side under its own name with one digest. Until NH-2 Take theirs was
+# disabled here; now both answers are names, and Use is enabled.
 mode Conflicts
 conflicts_queued 1
 conflict_index 0
@@ -9,4 +9,8 @@ conflict_attachment same-x.txt
 conflict_base
 conflict_mine same-x.txt  70 B  42d74178...
 conflict_theirs same-y.txt  70 B  42d74178...
-conflict_take_theirs false
+conflict_take_theirs true
+# ADR-0056 NH-2 (Paul, REVIEW 1538): the row asks which name the file keeps;
+# Welcome is the one note attaching it, and no link names it.
+conflict_name_choice The name you choose is the one in every note that attaches it (Welcome).
+conflict_answers Keep same-x.txt / Use same-y.txt

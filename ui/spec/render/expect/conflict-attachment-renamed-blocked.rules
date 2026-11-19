@@ -1,0 +1,9 @@
+# ADR-0056 NH-2 (Paul, REVIEW 1538 item 3): the same, with Second root note
+# archived. The copy's name cannot reach it, so Use same-y.txt is drawn
+# disabled and the row names the note and the way out; Keep still settles it.
+mode Conflicts
+conflicts_queued 1
+conflict_attachment same-x.txt
+conflict_take_theirs false
+conflict_name_choice "Second root note" (note 6) also attaches it and is archived, so read-only. Move it out of the Archive to use the copy's name.
+conflict_answers Keep same-x.txt / Use same-y.txt

@@ -100,19 +100,26 @@ describe "a large file named differently on the two sides (ADR-0056 NH-1)" do
     end
   end
 
-  it "queues both renames, keeps home's, and refuses take-theirs until NH-2 while keep-yours works" do
+  it "queues both renames and keeps home's; keep-yours settles it, and theirs takes the copy's name (NH-2)" do
     # Predicted: both renamed differently, so one attachment conflict;
-    # home keeps mine.pdf; take theirs is refused by its sentence; keep
-    # yours resolves it and the file is still there.
+    # home keeps mine.pdf. Keep yours resolves it with the file still
+    # there. Until NH-2 take theirs was refused here; now it renames the
+    # file to theirs.pdf (the second pair below), one stored file either way.
     dnh_pair(->(h : Burl::Database, _id : Int64) { dnh_rename(h, "mine.pdf") },
       ->(c : Burl::Database, _id : Int64) { dnh_rename(c, "theirs.pdf") }) do |home, id|
       dnh_names(home, id).should eq(["mine.pdf"])
       rows = Burl::Conflicts.pending(home)
       rows.size.should eq(1)
-      expect_raises(Burl::Conflicts::Refused) { Burl::Conflicts.resolve!(home, rows.first.id, Burl::Conflicts::Resolution::Theirs) }
       Burl::Conflicts.resolve!(home, rows.first.id, Burl::Conflicts::Resolution::Mine)
       Burl::Conflicts.pending(home).should be_empty
       dnh_names(home, id).should eq(["mine.pdf"])
+      home.db.scalar("SELECT count(*) FROM files").should eq(1)
+    end
+    dnh_pair(->(h : Burl::Database, _id : Int64) { dnh_rename(h, "mine.pdf") },
+      ->(c : Burl::Database, _id : Int64) { dnh_rename(c, "theirs.pdf") }) do |home, id|
+      Burl::Conflicts.resolve!(home, Burl::Conflicts.pending(home).first.id, Burl::Conflicts::Resolution::Theirs)
+      Burl::Conflicts.pending(home).should be_empty
+      dnh_names(home, id).should eq(["theirs.pdf"])
       home.db.scalar("SELECT count(*) FROM files").should eq(1)
     end
   end
@@ -240,6 +247,148 @@ describe "a template copy's shared large file, renamed in a copy and drained (1c
         {template.id, made}.each { |id| dnh_names(home, id).should eq(["talk.pdf"]) }
         Burl::Conflicts.pending(home).size.should eq(1)
       end
+    end
+  end
+end
+
+# ADR-0056 NH-2 (Paul, REVIEW 1538): the N1 row asks which name the file
+# keeps. Home attaches the bytes as x.pdf to A (and B when `shared`), A's
+# body linking it; the copy attaches them as y.pdf to A. Home drains, and
+# the block gets home, the copy's path and A's and B's ids.
+private def nh2_pair(shared : Bool, &)
+  with_test_db do |home|
+    notes = Burl::Notes.new(home.db)
+    a = notes.create(nil, "A", format: "markdown", body: "see ![](x.pdf)")
+    b = notes.create(nil, "B", body: "b")
+    home.save
+    with_scratch_path do |copy_path|
+      home.publish_copy_to(copy_path)
+      copy = Burl::Database.open(copy_path)
+      begin
+        cid = Burl::Notes.new(copy.db).all.find! { |n| n.title == "A" }.id
+        Burl::Notes.new(copy.db).attachments.add_chunked(cid, "y.pdf", "same bytes".to_slice)
+      ensure
+        copy.save
+        copy.close
+      end
+      notes.attachments.add_chunked(a.id, "x.pdf", "same bytes".to_slice)
+      notes.attachments.add_chunked(b.id, "x.pdf", "same bytes".to_slice) if shared
+      home.save
+      home.import_from!(copy_path).conflict_count.should eq(1)
+      yield home, copy_path, a.id, b.id
+    end
+  end
+end
+
+describe "choosing which name a shared file keeps (ADR-0056 NH-2)" do
+  it "names the notes the copy's name reaches, renames it in all of them with their links, and both copies agree after" do
+    # Predicted: the choice lists A and B and one link (A's); Use renames
+    # x.pdf to y.pdf in both and rewrites A's link; the row is resolved;
+    # the copy's next drain from home and home's from the copy ask nothing,
+    # and the copy keeps y.pdf.
+    nh2_pair(shared: true) do |home, copy_path, a, b|
+      row = Burl::Conflicts.pending(home).first
+      choice = Burl::Conflicts.name_choice(home, row).not_nil!
+      {choice.holders.sort, choice.links, choice.refused}.should eq({["A", "B"], 1, nil})
+      Burl::Conflicts.resolve!(home, row.id, Burl::Conflicts::Resolution::Theirs)
+      {dnh_names(home, a), dnh_names(home, b)}.should eq({["y.pdf"], ["y.pdf"]})
+      Burl::Notes.new(home.db).find(a).not_nil!.body.should eq("see ![](y.pdf)")
+      Burl::Conflicts.pending(home).should be_empty
+      home.merkle.consistent?.should be_true
+      home.save
+      copy = Burl::Database.open(copy_path)
+      begin
+        copy.import_from!(home.path).conflict_count.should eq(0)
+        cid = Burl::Notes.new(copy.db).all.find! { |n| n.title == "A" }.id
+        dnh_names(copy, cid).should eq(["y.pdf"])
+        copy.save
+      ensure
+        copy.close
+      end
+      home.import_from!(copy_path).conflict_count.should eq(0)
+    end
+  end
+
+  it "refuses the copy's name by S1-2's words when a note sharing the file is archived, and Keep yours still settles it" do
+    # Predicted: B archived; the choice carries the refusal naming B and
+    # "Move it out of the Archive"; Use raises the same and writes
+    # nothing; Keep yours resolves the row, x.pdf everywhere.
+    nh2_pair(shared: true) do |home, _copy_path, a, b|
+      Burl::Archive.archive!(Burl::Notes.new(home.db), b)
+      row = Burl::Conflicts.pending(home).first
+      choice = Burl::Conflicts.name_choice(home, row).not_nil!
+      choice.refused.should eq("\"B\" (note #{b}) also attaches it and is archived, so read-only. " \
+                               "Move it out of the Archive to use the copy's name.")
+      expect_raises(Burl::Conflicts::Refused, /Move it out of the Archive/) do
+        Burl::Conflicts.resolve!(home, row.id, Burl::Conflicts::Resolution::Theirs)
+      end
+      {dnh_names(home, a), dnh_names(home, b)}.should eq({["x.pdf"], ["x.pdf"]})
+      Burl::Conflicts.pending(home).size.should eq(1)
+      Burl::Conflicts.resolve!(home, row.id, Burl::Conflicts::Resolution::Mine)
+      Burl::Conflicts.pending(home).should be_empty
+    end
+  end
+
+  # burl-support2's break pass on 4358687b, F1: mine's attachment renamed
+  # after the row was queued made the preview refuse, and the archived
+  # sentence's own lookup raised again, out of name_choice and the draw.
+  it "answers a refusal, never raises, when mine's file was renamed since the row was queued (F1)" do
+    # Predicted by the break pass: Verbs::Refused escapes name_choice.
+    # Measured instead: nothing escapes, because the row stops being a
+    # same-file row (below).
+    nh2_pair(shared: true) do |home, _copy_path, a, _b|
+      att = Burl::Notes.new(home.db).attachments.list(a).find! { |x| x.filename == "x.pdf" }
+      Burl::Notes.new(home.db).attachments.rename(att, "z.pdf")
+      row = Burl::Conflicts.pending(home).first
+      # Measured: the row then reads with neither side (both are looked up
+      # by mine's old filename), so it is no longer a same-file row and
+      # the preview never runs. Pinned, so the route F1 feared stays shut.
+      {row.attachment_mine, row.attachment_theirs}.should eq({nil, nil})
+      Burl::Conflicts.same_file?(row).should be_false
+      Burl::Conflicts.name_choice(home, row).should be_nil
+    end
+  end
+
+  # F1's sibling (Q1): a name already taken in a holder AND an archived
+  # holder. The archived sentence would send the person to the Archive,
+  # and after that Use would still refuse for a reason never shown.
+  it "shows the verb's refusal, not the archived sentence, when the copy's name is also taken (Q1)" do
+    # Predicted: A already holds another file named y.pdf, B is archived;
+    # the choice names the taken name, not the Archive.
+    nh2_pair(shared: true) do |home, _copy_path, a, b|
+      Burl::Notes.new(home.db).attachments.add_sqlar(a, "y.pdf", "other".to_slice)
+      Burl::Archive.archive!(Burl::Notes.new(home.db), b)
+      row = Burl::Conflicts.pending(home).first
+      refused = Burl::Conflicts.name_choice(home, row).not_nil!.refused.not_nil!
+      refused.should contain("y.pdf")
+      refused.should_not contain("Archive")
+    end
+  end
+
+  # Q4: the note the row was queued on is gone. Predicted by the break pass:
+  # Use drawn disabled with no reason. Measured instead: deleting the note
+  # takes mine's side with it, so the row is no longer a same-file row and
+  # the panel shows it as an ordinary attachment row (ADR-0055), as before
+  # NH-2. `NAME_CHOICE_GONE` guards only a deletion between the two reads.
+  it "stops treating the row as a name choice when the note it was queued on is deleted (Q4)" do
+    nh2_pair(shared: true) do |home, _copy_path, a, _b|
+      Burl::Notes.new(home.db).delete(a)
+      row = Burl::Conflicts.pending(home).first
+      {row.attachment_mine.nil?, row.attachment_theirs.try(&.filename)}.should eq({true, "y.pdf"})
+      Burl::Conflicts.same_file?(row).should be_false
+      Burl::Conflicts.name_choice(home, row).should be_nil
+    end
+  end
+
+  it "offers no name choice on a row whose two sides are different files" do
+    # Predicted: two different files under one name is ADR-0055's row, with
+    # no name to choose.
+    dnh_pair(->(h : Burl::Database, id : Int64) { Burl::Notes.new(h.db).attachments.add_chunked(id, "x.pdf", "mine".to_slice); nil },
+      ->(c : Burl::Database, id : Int64) { Burl::Notes.new(c.db).attachments.add_chunked(id, "x.pdf", "theirs".to_slice); nil },
+      attach_first: false) do |home, _id|
+      row = Burl::Conflicts.pending(home).first
+      Burl::Conflicts.same_file?(row).should be_false
+      Burl::Conflicts.name_choice(home, row).should be_nil
     end
   end
 end

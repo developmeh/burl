@@ -626,6 +626,8 @@ class Manifest
   getter conflict_base : String
   getter conflict_mine : String
   getter conflict_theirs : String
+  getter conflict_name_choice : String
+  getter conflict_answers : String
   # The subject as drawn, and a table conflict's two muted lines (plan
   # 1009, TABLE-RESOLVE: R2 and R3a under the sides, R4 under the
   # subject). Empty where the panel draws none, and in a manifest from
@@ -1072,6 +1074,8 @@ class Manifest
     @conflict_base = conflicts.try(&.["base"]?.try(&.as_s)) || ""
     @conflict_mine = conflicts.try(&.["mine"]?.try(&.as_s)) || ""
     @conflict_theirs = conflicts.try(&.["theirs"]?.try(&.as_s)) || ""
+    @conflict_name_choice = conflicts.try(&.["name_choice"]?.try(&.as_s)) || ""
+    @conflict_answers = conflicts.try(&.["answers"]?.try(&.as_s)) || ""
     @conflict_subject = conflicts.try(&.["subject"]?.try(&.as_s)) || ""
     @conflict_cell_note = conflicts.try(&.["cell_note"]?.try(&.as_s)) || ""
     @conflict_columns_differ = conflicts.try(&.["columns_differ"]?.try(&.as_s)) || ""
@@ -2725,7 +2729,11 @@ class Rules
         check "#{parts[0]}: expected #{conflict_line_want.inspect}, got #{conflict_line_got.inspect}" do
           conflict_line_got == conflict_line_want
         end
-      when "conflict_note", "conflict_base", "conflict_mine", "conflict_theirs"
+      when "conflict_note", "conflict_base", "conflict_mine", "conflict_theirs",
+           "conflict_name_choice", "conflict_answers"
+        # `conflict_name_choice` and `conflict_answers` (ADR-0056 NH-2): the
+        # line under a same-file row's question, and its two answers as
+        # `Keep x / Use y`, each asserted as text the same way.
         # Rest of line, unquoted, for `footer_file`'s reason: these are
         # lines out of somebody's note and contain spaces by nature.
         # Asserting them is the difference between "the resolver is open
@@ -2739,10 +2747,12 @@ class Rules
         # `field: value` per differing field.
         conflict_text_want = (line.split(' ', 2)[1]? || "").gsub("\\n", "\n")
         conflict_text_got = case parts[0]
-                            when "conflict_note" then @manifest.conflict_note
-                            when "conflict_base" then @manifest.conflict_base
-                            when "conflict_mine" then @manifest.conflict_mine
-                            else                      @manifest.conflict_theirs
+                            when "conflict_note"        then @manifest.conflict_note
+                            when "conflict_base"        then @manifest.conflict_base
+                            when "conflict_mine"        then @manifest.conflict_mine
+                            when "conflict_name_choice" then @manifest.conflict_name_choice
+                            when "conflict_answers"     then @manifest.conflict_answers
+                            else                             @manifest.conflict_theirs
                             end
         check "#{parts[0]}: expected #{conflict_text_want.inspect}, got #{conflict_text_got.inspect}" do
           conflict_text_got == conflict_text_want
