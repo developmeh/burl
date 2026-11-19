@@ -251,6 +251,16 @@ derivations to the reserved builder. Taking the builder out of
 `/etc/nix/machines` for the reservation's length closes that gap. It is a
 system change, so whether to do it is Paul's call.
 
+**A pinned run is slow, so pin only while a reservation demands it.**
+Under a remote store, every derivation that evaluation instantiates is
+written to the box over ssh, one round trip each. The flake source is
+copied once. Measured on 2026-11-19, evaluating one check's `.drvPath`
+took 3 s against the local store and 301 s pinned to the AWS box: about
+2,085 store writes, about 0.14 s each. A full check evaluates once for
+each component's dry run and again for `nix flake check`, so pinned, its
+dry-run table alone took 64 minutes. With nothing reserved, a run is not
+pinned and pays none of this.
+
 The reservation is a file, `reserved-<builder>`, in the slot directory.
 Every message about one names that file.
 
