@@ -1,0 +1,7 @@
+# Cancel goes back to the bind panel's list, grain still selected, and
+# the typed word is dropped.
+mode DecorateBind
+shader_editor none
+shader_compiled closed
+bind_selected 1
+decorate_line divider - choose a shader - E edits it - Enter binds - Esc cancels

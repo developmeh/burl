@@ -1,0 +1,9 @@
+# A source that compiles and does not link (ADR-0023 §2): no line marked.
+mode ShaderEdit
+shader_editor mismatch
+shader_compiled failed
+shader_marked none
+shader_log_line 0 Did not link
+covered_by_design context.rule panel.shader_editor 1
+covered_by_design body.scrollbar panel.shader_editor 1
+shader_log_line 1 error: vertex shader output `fragTexCoord' declared as type `vec2', but fragment shader input declared as type `vec3'

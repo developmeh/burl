@@ -7311,6 +7311,17 @@ se-compile-clean	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick
 se-saved	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down,shader-edit,shader-save	4	1280x800
 # SE1/m4: + new shader opens a starter source as shader-1.
 se-new-shader	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,shader-new	4	1280x800
+# Plan 186 slice 10 C5, SE3 with several errors: broken fails on lines 4
+# and 7; the log lists both and both lines are marked.
+se-many-errors	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down,shader-edit,shader-compile	4	1280x800
+# A source that compiles and does not link says so (ADR-0023 §2).
+se-link-error	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down,bind-down,bind-down,bind-down,shader-edit,shader-compile	4	1280x800
+# Cancel goes back to the bind panel's list; the edit is dropped.
+se-cancel-to-list	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down,shader-edit,type:oops ,shader-cancel	4	1280x800
+# m4: a new shader named after one the file has is refused, nothing written.
+se-duplicate-name	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,shader-new,click:500:70,type:grain,shader-save	4	1280x800
+# m4: a new shader's name field with the keyboard, renamed.
+se-name-focused	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,shader-new,click:500:70,type:ink	4	1280x800
 # Esc in the panel goes back to picking and writes nothing.
 decorate-panel-esc	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down,escape	4	1280x800
 # DM8: a file with no shaders; the panel still opens, with "none".
