@@ -158,7 +158,7 @@ module Burl
       # `/receive` drains, and it is named here in full rather than as a
       # shape, which is the decision #448 is.
       ROUTES = ["/", "/host", "/roots", "/burl", "/file/:hash",
-                Web::SESSION_ROUTE, RECEIVE_ROUTE, Web::IMPORT_LINK_ROUTE, FORK_ROUTE]
+                Web::SESSION_ROUTE, RECEIVE_ROUTE, Web::IMPORT_LINK_ROUTE, FORK_ROUTE, TITLES_ROUTE]
 
       # The 409's body when the notebook being served was replaced on disk
       # and a request was refused for it (`ReplacedRefused`), in the
@@ -219,6 +219,13 @@ module Burl
       # sync. This route widens what a served notebook exposes, and
       # REVIEW 1577's question to Paul says so.
       FORK_ROUTE = "/fork"
+
+      # What the phone's picker lists (plan 1507, DROID-PULL; Paul's
+      # answer to REVIEW 1578 Q4): every note's stable id, parent, title
+      # and how many notes a fork of it would carry, and nothing else --
+      # no body, no attachment. GET, behind the same gate, and only with
+      # `@forks_enabled`, because it exists only to choose a fork.
+      TITLES_ROUTE = "/titles"
 
       # The fork's copy id, so the phone can retire it on its next pull.
       COPY_HEADER = "X-Burl-Copy-Id"
@@ -524,6 +531,7 @@ module Burl
         case
         when path == "/host"                then serve_host_key(context)
         when path == "/roots"               then serve_roots(context)
+        when path == TITLES_ROUTE           then serve_titles(context)
         when path == "/burl"                then serve_snapshot(context)
         when path == Web::IMPORT_LINK_ROUTE then serve_import_link(context)
         when path.starts_with?(FILE_PREFIX) then serve_blob(context, path[FILE_PREFIX.size..])
@@ -789,6 +797,50 @@ module Burl
         ensure
           file.close
         end
+      end
+
+      # GET /titles: `{"notes": [{"id", "parent", "title", "count"}]}`,
+      # parents before children and siblings in their order. `count` is
+      # the note and every note under it: what `/fork` would carry.
+      private def serve_titles(context : HTTP::Server::Context) : Nil
+        return refuse(context, 403, "forking is disabled on this host") unless @forks_enabled # rule:titlesforks
+        children = Hash(Int64?, Array(Int64)).new { |h, k| h[k] = [] of Int64 }
+        by_id = {} of Int64 => {Int64?, String, String}
+        @database.db.query("SELECT id, parent_id, stable_id, title FROM notes ORDER BY sort_key, id") do |rs|
+          rs.each do
+            id, parent, stable, title = rs.read(Int64), rs.read(Int64?), rs.read(String), rs.read(String)
+            children[parent] << id
+            by_id[id] = {parent, stable, title}
+          end
+        end
+        order = [] of Int64
+        stack = children[nil].reverse
+        until stack.empty?
+          id = stack.pop
+          order << id
+          children[id].reverse_each { |c| stack << c }
+        end
+        count = {} of Int64 => Int32
+        order.reverse_each { |id| count[id] = 1 + children[id].sum { |c| count[c] } } # rule:titlescount
+        context.response.content_type = "application/json"
+        JSON.build(context.response) do |json|
+          json.object do
+            json.field "notes" do
+              json.array do
+                order.each do |id|
+                  parent, stable, title = by_id[id]
+                  json.object do
+                    json.field "id", stable
+                    json.field "parent", parent.try { |p| by_id[p][1] }
+                    json.field "title", title
+                    json.field "count", count[id]
+                  end
+                end
+              end
+            end
+          end
+        end
+        log("200 #{TITLES_ROUTE} (#{order.size} notes)")
       end
 
       private def serve_receive(context : HTTP::Server::Context) : Nil

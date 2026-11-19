@@ -143,3 +143,50 @@ describe "Serve's fork-on-request route (plan 1507, DROID-PULL)" do
     end
   end
 end
+
+# REVIEW 1578 Q4 (Paul, 2026-11-19): the phone's picker is fed by a list
+# of titles and counts, behind the same code and on only with --forks.
+private def titles_request(host, gate, code : String? = nil) : HTTP::Client::Response
+  HTTP::Client.get("#{host.base_url}#{Burl::Serve::Host::TITLES_ROUTE}",
+    headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => code || gate.code})
+end
+
+describe "Serve's titles route for the phone's picker (plan 1507, DROID-PULL)" do
+  it "is refused unless forks are switched on" do
+    with_forking_host(forks: false) do |_home, host, gate, _active|
+      response = titles_request(host, gate)
+      response.status_code.should eq(403)
+      response.body.should contain("forking is disabled")
+    end
+  end
+
+  it "is refused without a current code" do
+    with_forking_host do |_home, host, gate, _active|
+      titles_request(host, gate, code: "000000").status_code.should eq(401)
+    end
+  end
+
+  it "lists every note parent first with what a fork of it carries, and no body" do
+    with_forking_host do |home, host, gate, active|
+      notes = Burl::Notes.new(home.db)
+      question = notes.all.find { |n| n.title == "Question" }.not_nil!
+      notes.create(question.id, "Under the question", body: "deep")
+      home.save
+
+      response = titles_request(host, gate)
+      response.status_code.should eq(200)
+      rows = JSON.parse(response.body)["notes"].as_a.map do |r|
+        {r["title"].as_s, r["parent"].as_s?, r["count"].as_i}
+      end
+      rows.should eq([
+        {"Active", nil, 3},
+        {"Question", active.stable_id, 2},
+        {"Under the question", question.stable_id, 1},
+        {"Outside", nil, 1},
+      ])
+      JSON.parse(response.body)["notes"][0]["id"].as_s.should eq(active.stable_id)
+      response.body.should_not contain("The subtree the phone holds")
+      response.body.should_not contain("Ship it")
+    end
+  end
+end

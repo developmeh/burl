@@ -126,4 +126,30 @@ describe "Burl::PhoneEngine pulling from home (plan 1507, DROID-PULL)" do
       end
     end
   end
+
+  # REVIEW 1578 Q4: the picker's list, from the home just pinned.
+  it "offers home's titles and counts, from the key it pins" do
+    with_scratch_env do |_app|
+      with_home_serving do |_home, host, gate, active|
+        offer = Burl::PhoneEngine.offer(host.base_url, gate.code)
+        offer.fingerprint.should eq(host.host_key.fingerprint)
+        offer.titles.map { |t| {t.id, t.title, t.count} }.first.should eq({active.stable_id, "Active", 2})
+        offer.titles.map(&.title).should eq(["Active", "Question", "Outside"])
+        Burl::Serve::KnownHosts.check!(host.base_url, offer.fingerprint, Burl::Serve::KnownHosts.path)
+          .should eq(Burl::Serve::KnownHosts::Verdict::Matched)
+      end
+    end
+  end
+
+  it "refuses titles proved by a key other than the one it pinned" do
+    with_scratch_env do |_app|
+      with_home_serving do |_home, host, gate, _active|
+        other = Burl::Serve::HostKey.generate
+        stranger = Burl::Serve::Client::Identity.new(other.key, other.fingerprint)
+        expect_raises(Burl::Serve::Client::Unverified) do
+          Burl::Serve::Client.titles(host.base_url, gate.code, stranger)
+        end
+      end
+    end
+  end
 end

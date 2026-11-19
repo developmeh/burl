@@ -343,6 +343,21 @@ module Burl
         "answered. It may have merged it: check that notebook before sending again."
       end
 
+      # One row of `/titles`: a note the phone's picker can offer, and how
+      # many notes a fork of it carries (plan 1507, DROID-PULL).
+      record Title, id : String, parent : String?, title : String, count : Int32
+
+      # Every note's title, parent first, proved to come from `identity`.
+      def self.titles(base_url : String, code : Credential, identity : Identity) : Array(Title)
+        nonce = Random::Secure.hex(16)
+        response = get(base_url, Host::TITLES_ROUTE, code, nonce)
+        verify_proof!(base_url, response.headers, identity.key, nonce)
+        JSON.parse(response.body)["notes"].as_a.map do |row|
+          Title.new(id: row["id"].as_s, parent: row["parent"].as_s?,
+            title: row["title"].as_s, count: row["count"].as_i)
+        end
+      end
+
       # What a host names. Cheap: no snapshot is taken to answer it.
       def self.roots(base_url : String, code : Credential,
                      identity : Identity? = nil) : Roots

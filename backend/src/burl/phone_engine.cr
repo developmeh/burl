@@ -140,6 +140,16 @@ module Burl
       Serve::Client.fork(base_url, code, stable_id, path)
     end
 
+    # What the picker offers, before the first pull: home is identified
+    # and pinned as `pull_first` does, then asked for its titles, each
+    # answer proved to come from the key just pinned (REVIEW 1578 Q4).
+    record Offer, fingerprint : String, titles : Array(Serve::Client::Title)
+
+    def self.offer(base_url : String, code : String) : Offer
+      identity, _ = reach(base_url) { Serve::Client.authenticate(base_url, code) }
+      Offer.new(identity.fingerprint, Serve::Client.titles(base_url, code, identity))
+    end
+
     # Runs a call to home, and turns a socket that could not connect into
     # the client's own Unreachable, in `Client.send`'s words. The client's
     # `/host` request lets Socket::ConnectError through as it is, and the
