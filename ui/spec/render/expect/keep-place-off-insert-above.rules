@@ -1,0 +1,5 @@
+# With the setting off the tree is as it was: the added row above shifts the selection to row 11 and the view snaps to it, so Note 08 is the first row drawn.
+mode Tree
+selected 11
+row 11 title Note 08
+setting keep_place false

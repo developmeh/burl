@@ -44,6 +44,7 @@ module Burl
           },
           "save-on-close-toggle" => -> { set_save_on_close!(!@settings.save_on_close) },
           "spellcheck-toggle"    => -> { set_spellcheck!(!@settings.spellcheck) },
+          "keep-place-toggle"    => -> { set_keep_place!(!@settings.keep_place) },
           # Note ids in the tree (#354). The chord and the File-menu row
           # both call this, so they cannot disagree about what is saved.
           "note-ids-toggle"   => -> { set_show_note_ids!(!@settings.show_note_ids) },

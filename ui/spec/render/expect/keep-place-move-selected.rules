@@ -1,0 +1,5 @@
+# The selected note moved under collapsed Note 05: it opens (two children and Note 08 now under it, one row gone from the top level, so Note 28 is row 32), the selection is Note 08 inside it, row 10, out of view, and the footer says so.
+mode Tree
+selected 10
+row 32 title Note 28
+footer_file opened "Note 05": "Note 08" was moved there elsewhere

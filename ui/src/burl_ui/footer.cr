@@ -545,6 +545,19 @@ module Burl
         %(un-archived "#{title}")
       end
 
+      # Plan 285, BUG TREEJUMP (REVIEW note 1505, Paul 2026-11-18): another
+      # writer moved the note you have selected under a collapsed parent, so
+      # the parent opened; and the note you have selected was deleted, so
+      # the nearest surviving one is selected (or none is, when nothing near
+      # it survived).
+      def self.tree_opened_for_move(parent : String, title : String) : String
+        %(opened "#{parent}": "#{title}" was moved there elsewhere)
+      end
+
+      def self.tree_selection_deleted(title : String, now : String?) : String
+        now ? %("#{title}" was deleted elsewhere; selected "#{now}") : %("#{title}" was deleted elsewhere)
+      end
+
       # `"slides.pdf" is absent - this copy was exported without
       # attachment bytes` (#333, ADR-0037).
       #

@@ -99,6 +99,16 @@ module RaylibWidgets
       @following = true
     end
 
+    # Say that `index` is the row being followed now, without changing
+    # whether the view is following it. `#follow` re-arms on a *moved*
+    # selection, and a selection's row number also moves when rows are
+    # added or removed above it by someone else (plan 285, BUG TREEJUMP);
+    # the caller that knows the row number changed and the person did not
+    # move the selection calls this so the view they scrolled to stays put.
+    def hold_follow_at(index : Int32) : Nil
+      @followed = index
+    end
+
     # Auto-scroll: the minimal offset change that brings `index` inside
     # the visible window, same math every caller here was hand-rolling
     # itself before this class existed. Unconditional -- `follow` is the

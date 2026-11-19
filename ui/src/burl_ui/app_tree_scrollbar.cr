@@ -1,4 +1,5 @@
 require "./pane_scrollbar"
+require "./app_keep_place"
 require "./tree_bar_reveal"
 require "./tree_autoscroll"
 

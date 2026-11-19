@@ -221,6 +221,14 @@ module Burl
       # twenty-six more and shipped, and both were right that it was
       # only cosmetic.
       SETTINGS_ROW_TAB_SIZE = 7
+      # "Keep my place" (plan 285, BUG TREEJUMP; Paul, 2026-11-18, REVIEW
+      # note 1514, frame 12: *"A checkbox in the Settings panel"*), in the
+      # group of preferences after Tab size and above the divider, not
+      # appended below it. That moves every row under it down one row and
+      # re-records every settings golden, which the frame he approved
+      # accepted; the rows below are numbered from `SETTINGS_ROW_PAST_PREFS`,
+      # so none of them is renumbered by hand.
+      SETTINGS_ROW_KEEP_PLACE = 8
       # Shader trust (ADR-0023 section 5, ticket #128), appended for the
       # third time for the same reason the rows above it were: every row
       # before it has committed goldens, and it has to stay below row 3,
@@ -287,7 +295,7 @@ module Burl
       # shaders would be looking at. -1 is a row index no loop over
       # `0...SETTINGS_FORM_ROWS` can produce, which turns that from a
       # thing to remember into a thing that cannot happen.
-      SETTINGS_ROW_PAST_PREFS = 8
+      SETTINGS_ROW_PAST_PREFS = 9
       SETTINGS_ROW_SHADERS    = ShaderFeature::ENABLED ? SETTINGS_ROW_PAST_PREFS : -1
 
       # #324's frame gates, given the panel rows #326 could not give
@@ -589,6 +597,15 @@ module Burl
         @settings.save
       end
 
+      # "Keep my place": the nav tree keeps the person's scroll and expansion
+      # when another writer changes notes (`app_keep_place.cr`). Read at the
+      # moment a reload lands, so a change takes effect on the next write.
+      private def set_keep_place!(value : Bool) : Nil
+        return if value == @settings.keep_place
+        @settings.keep_place = value
+        @settings.save
+      end
+
       private def set_save_on_close!(value : Bool) : Nil
         return if value == @settings.save_on_close
         @settings.save_on_close = value
@@ -817,6 +834,7 @@ module Burl
         # check rather than a wide checkbox.
         checkbox = row == SETTINGS_ROW_SAVE_ON_CLOSE ||
                    row == SETTINGS_ROW_SPELLCHECK ||
+                   row == SETTINGS_ROW_KEEP_PLACE ||
                    row == SETTINGS_ROW_COMPOSITE
         width = checkbox ? SETTINGS_CONTROL_H : SETTINGS_CONTROL_W
         Raylib::Rectangle.new(
@@ -1612,6 +1630,12 @@ module Burl
           Raygui.check_box(settings_control_bounds(row),
             Pointer(LibC::Char).null, pointerof(spellcheck))
           set_spellcheck!(spellcheck)
+        when SETTINGS_ROW_KEEP_PLACE
+          draw_settings_label("Keep my place", row)
+          keep_place = @settings.keep_place
+          Raygui.check_box(settings_control_bounds(row),
+            Pointer(LibC::Char).null, pointerof(keep_place))
+          set_keep_place!(keep_place)
         when SETTINGS_ROW_TAB_SIZE
           # #187's tab width. "Tab size" rather than "Indent" because
           # the key is what the user is looking for, and the unit rides

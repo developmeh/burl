@@ -2211,6 +2211,22 @@
           touch $out
         '';
 
+        # The arms of "exactly one row is selected" (plan 285, BUG TREEJUMP
+        # (d)): a selection scrolled out of view with nothing highlighted
+        # passes, a drawn selection with nothing highlighted fails, and a
+        # highlight while the selection is off screen fails, each on a real
+        # render and each by the rule's own words. See the script's header.
+        burl-selection-rule-selftest = pkgs.runCommand "burl-selection-rule-selftest"
+          { nativeBuildInputs = [ pkgs.imagemagick ]; } ''
+          bash ${./spec/render/selection-rule-selftest.sh} \
+            ${config.packages.burl-render-rules}/bin/render-rules \
+            ${./spec/render/fixtures/selection-offscreen.json} \
+            ${./spec/render/fixtures/selection-offscreen.png} \
+            ${./spec/render/fixtures/selection-onscreen.json} \
+            ${./spec/render/fixtures/selection-onscreen.png}
+          touch $out
+        '';
+
         # `region_look`'s verdicts on frames the script builds itself: a
         # blank reference or a blank rectangle must fail, a matching pair
         # must pass, a different ink must fail (plan 285 backlog). The

@@ -400,6 +400,7 @@ module Burl
             # ignored it would satisfy exactly one of the two.
             j.field "image_scale_percent", @settings.image_scale_percent
             j.field "spellcheck", @settings.spellcheck
+            j.field "keep_place", @settings.keep_place
             # #324's two frame gates, which got their panel rows in
             # #330. The stored values, like every other row here.
             #

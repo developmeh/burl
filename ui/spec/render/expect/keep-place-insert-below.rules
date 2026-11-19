@@ -1,0 +1,4 @@
+# Control: a row added below the view moves nothing.
+mode Tree
+selected 10
+row 30 title Note 28

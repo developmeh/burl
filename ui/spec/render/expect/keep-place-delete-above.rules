@@ -1,0 +1,5 @@
+# A row removed above: Note 28 is row 29 and still first; the selection is row 9.
+mode Tree
+selected 9
+row 29 title Note 28
+setting keep_place true

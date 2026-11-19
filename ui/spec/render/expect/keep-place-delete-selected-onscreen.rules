@@ -1,0 +1,6 @@
+# The selected note deleted while in view: Note 09 is selected (row 10) and in view at the top of an unscrolled tree.
+mode Tree
+selected 10
+row 10 title Note 09
+row 0 title Welcome
+footer_file "Note 08" was deleted elsewhere; selected "Note 09"
