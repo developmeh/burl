@@ -195,7 +195,14 @@ if [ "$mode" = frames ]; then
   }
   shot() { DISPLAY="$disp" import -window "$win" "$1" 2>/dev/null || die "import failed"; }
   # Frames that start in [$2, $3], as `<measure>\t<run>\t<interval>`,
-  # then the stall count.
+  # then per run: the stall count, `.slow_share` and `.max`.
+  #
+  # `.slow_share` is the percentage of the window's WALL TIME spent in
+  # frames over 33.4 ms, and `.max` the longest frame. The per-frame
+  # samples weigh every frame alike, so a median of them hides long
+  # frames: typing into a slow note, 10 frames of 174-263 ms and 9 idle
+  # ones of 16.7 read as a median of 16.7 (plan 1509, 2026-11-18). Time
+  # weighting is what a person typing feels.
   #
   # The window runs on to the first frame that STARTS after $3, waited for
   # (up to 15 s), and includes it: a frame still running at $3 is in the
@@ -210,9 +217,17 @@ if [ "$mode" = frames ]; then
     done
     [ -n "$end" ] || die "$measure: the app drew no frame for 15 s after its window"
     awk -F'\t' -v m="$measure" -v r="$run" -v a="$from" -v b="$end" '
-      $2 >= a && $2 <= b { printf "%s\t%d\t%s\n", m, r, $3; if ($3 > 33.4) s++; c++ }
-      END { printf "%s.stalls\t%d\t%d\n", m, r, s + 0; if (c < 5) exit 1 }' "$log" \
-      || die "$measure: fewer than 5 frames in its window -- the app was not drawing"
+      $2 >= a && $2 <= b {
+        printf "%s\t%d\t%s\n", m, r, $3
+        all += $3; if ($3 > 33.4) { s++; slow += $3 }; if ($3 > mx) mx = $3; c++
+      }
+      END {
+        printf "%s.stalls\t%d\t%d\n", m, r, s + 0
+        printf "%s.slow_share\t%d\t%.1f\n", m, r, (all > 0 ? 100 * slow / all : 0)
+        printf "%s.max\t%d\t%.1f\n", m, r, mx + 0
+        if (c < 3) exit 1
+      }' "$log" \
+      || die "$measure: fewer than 3 frames in its window -- the app was not drawing"
   }
   # Pixels that differ between two shots, inside GEOM (WxH+X+Y) when given:
   # each scenario is judged on the pane it targets, so input that missed
@@ -298,7 +313,9 @@ if [ "$mode" = frames ]; then
     shot "$work/type-b-$run.png"
     changed "$work/type-a-$run.png" "$work/type-b-$run.png" type "$BODY"
     unchanged "$work/type-a-$run.png" "$work/type-b-$run.png" type "$TREE"
-    window_frames frames.type "$t0" $((t1 + 300)) "$log"
+    # To the end of the typing, not 300 ms past it: the idle frames after
+    # the last key are not typing, and they padded the per-frame samples.
+    window_frames frames.type "$t0" "$t1" "$log"
     x key Escape
     sleep 1
 
