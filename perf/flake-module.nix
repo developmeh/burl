@@ -5,6 +5,8 @@
 #
 #   packages.burl-perf-synth  the synthetic large notebook's generator
 #                             (perf/synth.cr)
+#   packages.burl-perf-complexity  two parsers timed at 100 and 800 KB
+#                             (perf/complexity.cr)
 #   packages.burl-perf        `burl-perf NOTEBOOK N OUTDIR ...`: the whole
 #                             harness (perf/run.sh) with everything it runs
 #                             on PATH, the tree's burl-ui and burl-mcp, and
@@ -13,6 +15,7 @@
 #                             on a synthetic notebook; $out holds summary.txt
 #   checks.burl-perf-gate     that run judged against perf/budgets.tsv
 #   checks.burl-perf-gate-selftest  perf/gate.sh on fixture summaries
+#   checks.burl-perf-complexity-selftest  perf/complexity.cr's early stops (exponent, ceiling)
 #
 # **The GL is pinned to llvmpipe, as the render harness pins it**
 # (ui/flake-module.nix, softwareGlPreamble, ticket #74): Xvfb with +iglx,
@@ -113,12 +116,41 @@
         '';
       };
 
+      # perf/complexity.cr: Markdown.parse and SourceAlign on non-ASCII
+      # bodies at 100 and 800 KB, as a growth exponent (plan 1509; moved from two
+      # specs by plan 281 LOADBOUNDS). Built from backend/, whose vendored
+      # shards carry the same `cmark` (0.1.3) the ui pins.
+      burl-perf-complexity = pkgs.stdenv.mkDerivation {
+        pname = "burl-perf-complexity";
+        version = burlVersion;
+        src = lib.fileset.toSource {
+          root = ../.;
+          fileset = lib.fileset.unions [
+            ../backend/src ../backend/shard.yml ../backend/shard.lock
+            ../ui/src/burl_ui/markdown.cr ../ui/src/burl_ui/source_align.cr
+            ./complexity.cr
+          ];
+        };
+        nativeBuildInputs = [ pkgs.crystal ];
+        buildInputs = [ pkgs.cmark-gfm ];
+        buildPhase = ''
+          cd backend
+          ${vendorShards}
+          crystal build ../perf/complexity.cr -o burl-perf-complexity --release
+        '';
+        installPhase = ''
+          mkdir -p $out/bin
+          cp burl-perf-complexity $out/bin/
+        '';
+      };
+
       burl-perf = pkgs.writeShellApplication {
         name = "burl-perf";
         runtimeInputs = perfDeps;
         text = ''
           export BURL_UI=${perfUi}/bin/burl-ui
           export BURL_MCP=${config.packages.burl-mcp}/bin/burl-mcp
+          export BURL_PERF_COMPLEXITY=${config.packages.burl-perf-complexity}/bin/burl-perf-complexity
           export PERF_COLLECTOR=${perfScripts}/ui/spec/realdisplay/collector.sh
           export LIBGL_DRIVERS_PATH=${pkgs.mesa}/lib/dri
           export LIBGL_ALWAYS_SOFTWARE=1
@@ -147,7 +179,7 @@
                    write.set_line write.insert write.append question.ask question.answers \
                    startup.cold startup.warm pickup.detect pickup.adopted pickup.frame pickup.answer \
                    frames.idle frames.scroll frames.type frames.type.slow_share frames.type.max frames.tree \
-                   open.frame open.frame.table open.handoff; do
+                   open.frame open.frame.table open.handoff complexity.markdown.exponent complexity.align.exponent; do
             grep -q "^$m " $out1/summary.txt || { echo "burl-perf: no $m in the summary" >&2; exit 1; }
           done
           mkdir -p $out
@@ -159,6 +191,14 @@
         burl-perf-gate-selftest = pkgs.runCommand "burl-perf-gate-selftest"
           { nativeBuildInputs = [ pkgs.gawk pkgs.gnugrep ]; gate = ./gate.sh; selftest = ./gate-selftest.sh; } ''
           bash $selftest $gate
+          touch $out
+        '';
+
+        # A call over complexity.cr's ceiling ends the run with its reason,
+        # and a run under it finishes (burl-coordinator, plan 1509).
+        burl-perf-complexity-selftest = pkgs.runCommand "burl-perf-complexity-selftest"
+          { nativeBuildInputs = [ pkgs.gnugrep ]; selftest = ./complexity-selftest.sh; } ''
+          bash $selftest ${config.packages.burl-perf-complexity}/bin/burl-perf-complexity
           touch $out
         '';
 

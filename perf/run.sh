@@ -16,12 +16,15 @@
 #                naming the machine, the notebook, N and the binaries
 #
 # Each part runs N times (frames: N app launches). Needs BURL_UI and
-# BURL_MCP, and on PATH what perf/ui.sh lists.
+# BURL_MCP, BURL_PERF_COMPLEXITY (perf/complexity.cr, built), and on PATH
+# what perf/ui.sh lists. The complexity part needs no notebook: it times
+# two parsers on generated bodies at 100 and 800 KB and reports the growth
+# exponent (about 1 linear, 2 quadratic).
 #
-# PERF_PARTS names the parts to run, from "mcp startup pickup frames" (the
-# default, all four); the others are skipped and say so. With SMALL_ID and
-# LARGE_ID both 0 the mcp part times only the server's start, cold and
-# warm, so a cold-start run needs no note ids:
+# PERF_PARTS names the parts to run, from "mcp startup pickup frames
+# complexity" (the default, all five); the others are skipped and say so.
+# With SMALL_ID and LARGE_ID both 0 the mcp part times only the server's
+# start, cold and warm, so a cold-start run needs no note ids:
 #
 #   PERF_PARTS="mcp startup" run.sh COPY 10 OUT 0 0 x x
 set -euo pipefail
@@ -39,9 +42,9 @@ if [ -s "$notebook-wal" ]; then
   echo "$notebook has a non-empty WAL: it is in use. Snapshot it first: burl-backend snapshot $notebook COPY" >&2
   exit 2
 fi
-parts=${PERF_PARTS:-mcp startup pickup frames}
+parts=${PERF_PARTS:-mcp startup pickup frames complexity}
 for p in $parts; do
-  case $p in mcp | startup | pickup | frames) ;; *) echo "PERF_PARTS: no part \"$p\" (mcp, startup, pickup, frames)" >&2; exit 2 ;; esac
+  case $p in mcp | startup | pickup | frames | complexity) ;; *) echo "PERF_PARTS: no part \"$p\" (mcp, startup, pickup, frames, complexity)" >&2; exit 2 ;; esac
 done
 mkdir -p "$out"
 work="$(mktemp -d)"
@@ -59,6 +62,7 @@ chmod 700 "$work/run"
   echo "# notebook: $(basename "$notebook"), $(stat -c %s "$notebook") bytes; n=$n"
   echo "# burl-ui: $BURL_UI"
   echo "# burl-mcp: $BURL_MCP"
+  echo "# burl-perf-complexity: ${BURL_PERF_COMPLEXITY:-unset}"
   echo "# parts: $parts"
 } >"$out/header.txt"
 
@@ -82,6 +86,7 @@ part mcp env -i PATH="$PATH" HOME="$work/home" XDG_RUNTIME_DIR="$work/run" BURL_
 part startup bash "$here/ui.sh" startup "$copy" "$n"
 part pickup bash "$here/ui.sh" pickup "$copy" "$((n * 2))"
 part frames bash "$here/ui.sh" frames "$copy" "$n" "$scroll" "$@"
+part complexity "${BURL_PERF_COMPLEXITY:-burl-perf-complexity}" "$n"
 
 { cat "$out/header.txt"; bash "$here/summarize.sh" "$out/samples.tsv"; } >"$out/summary.txt"
 cat "$out/summary.txt"

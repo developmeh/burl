@@ -213,7 +213,13 @@ measure, PASS, FAIL, FLAKY, WARN or NOT JUDGED, and a FAIL is taken again
 once before it counts. Budgets are per machine (CPU count and model), so
 a builder nobody has measured judges nothing and says so. The agent
 writes are judged only under a load line, because a busy builder slows
-them with no regression; the log counts what load skipped.
+them with no regression; the log counts what load skipped. Two parsers
+are judged by their growth exponent from 100 KB to 800 KB (about 1 when
+linear, 2 when quadratic), rather than a ceiling (`perf/complexity.cr`):
+across 8x a cache step shrinks, where a 2x ratio read it whole. It is a
+quadratic tripwire: an n log n regression reads like linear. A run stops
+before its 800 KB calls when the 100-400 KB exponent, or one call's time,
+already says regression.
 `just box-mutant` never touches your worktree: it applies the mutant to a
 temporary copy of your tracked changes, and with `--control` it also
 builds the unmutated check, so a kill is shown to be the mutant's.
