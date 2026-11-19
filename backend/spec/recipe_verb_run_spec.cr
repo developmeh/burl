@@ -84,6 +84,9 @@ describe "Burl::Recipe::Run, calling a verb note" do
       run.bindings["a"].should eq(x.id)
       run.bindings["b"].should eq(y.id)
       run.bindings["today"].should eq("2026-11-18")
+      # The run's context argument is not a name in the verb's frame.
+      run.bindings.has_key?("_run_today").should be_false
+      run.bindings.keys.sort.should eq(["a", "b", "today", "tomorrow", "yesterday"])
       notes.find(x.id).not_nil!.archived?.should be_false
       run.step!.should be_true
       notes.find(x.id).not_nil!.archived?.should be_true
@@ -265,11 +268,15 @@ describe "Burl::Recipe::Acceptance, over the verb notes a recipe reaches" do
       outer = notes.create(nil, "Outer", body: "Verb: Outer {n: note}\n  Doc: d\n  n: the note\n  Archive both n and n", format: "recipe")
       recipe = notes.create(nil, "R", body: "Recipe: r\n  Rename [[Z]] to \"Z2\"\n  Outer [[X]]", format: "recipe")
       acceptance = Burl::Recipe::Acceptance.new(db.db, notes, "device-a")
+      # Never accepted: the report lists the reach, and marks nothing changed.
+      acceptance.reach_report(recipe.id).should eq([{outer.id, 1, false}, {inner.id, 2, false}])
       acceptance.accept!(recipe.id)
       acceptance.accepted?(recipe.id).should be_true
       notes.set_body(inner.id, VR_VERB + "\n  Archive b")
       acceptance.accepted?(recipe.id).should be_false
       acceptance.changed_verb(recipe.id).should eq({inner.id, 3})
+      # The report a reader sees: Outer, then Both under it, Both changed.
+      acceptance.reach_report(recipe.id).should eq([{outer.id, 1, false}, {inner.id, 2, true}])
       outer.id.should_not eq(inner.id)
     end
   end

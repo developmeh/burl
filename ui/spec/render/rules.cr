@@ -1211,7 +1211,8 @@ class Manifest
     @recipe_run_marks = runj.try(&.["marks"].as_s) || ""
     @recipe_run_steps = runj.try(&.["steps"].as_a.map(&.as_s)) || [] of String
     @recipe_run_lines = (runj.try(&.["detail"].as_a.map(&.as_s)) || [] of String) +
-                        (runj.try(&.["preview"].as_a.map(&.as_s)) || [] of String)
+                        (runj.try(&.["preview"].as_a.map(&.as_s)) || [] of String) +
+                        (runj.try(&.["accept"]?.try(&.as_a.map(&.as_s))) || [] of String)
     browser = j["file_browser"]?
     @file_browser_open = browser.try(&.["open"].as_bool) || false
     @file_browser_selected = browser.try(&.["selected"].as_s) || ""
@@ -4781,7 +4782,8 @@ class Rules
           @manifest.recipe_run_steps[run_step_index]? == run_step_want
         end
       when "recipe_run_line"
-        # One line of the right column or the preview, exactly.
+        # One line of the right column, the preview or the accept panel,
+        # exactly.
         run_line_want = line.split(' ', 2)[1]? || ""
         check "expected run line #{run_line_want.inspect} among #{@manifest.recipe_run_lines.inspect}" do
           @manifest.recipe_run_lines.includes?(run_line_want)

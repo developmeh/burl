@@ -22,15 +22,29 @@ module Burl
       RUN_NEXT       = Raylib::Color.new(r: 0x1D_u8, g: 0x4E_u8, b: 0x89_u8, a: 255_u8)
       RUN_NEXT_BAND  = Raylib::Color.new(r: 0xCF_u8, g: 0xE3_u8, b: 0xF5_u8, a: 255_u8)
       RUN_FAIL_BAND  = Raylib::Color.new(r: 0xF0_u8, g: 0xD3_u8, b: 0xCF_u8, a: 255_u8)
+      RUN_TRACK      = Raylib::Color.new(r: 0xE2_u8, g: 0xE2_u8, b: 0xE2_u8, a: 255_u8)
+      RUN_THUMB      = Raylib::Color.new(r: 0xA8_u8, g: 0xA8_u8, b: 0xA8_u8, a: 255_u8)
+      # A line whose call reaches a verb note changed since acceptance
+      # (slice 4a), the amber vn-unaccepted-by-verb draws.
+      RUN_CHANGED      = Raylib::Color.new(r: 0xB2_u8, g: 0x6A_u8, b: 0x00_u8, a: 255_u8)
+      RUN_VERB_CHANGED = "a verb it calls changed"
 
       # Where the bar (or the panel, with the bar as its header) starts, or
       # nil when the open note shows none. Computed from the layout, not
       # remembered from a draw, so a click resolves the same with or
       # without a frame between (a script runs before any frame).
+      #
+      # Never above the content area's top: on a short window, or with a
+      # drawer taking height, the panel would otherwise start off screen
+      # while the accept panel's arithmetic counted those rows as drawn,
+      # and "the end has been on screen" would hold for text nobody saw
+      # (burl-support2's V1). Clamped, the panel fills the content area
+      # and scrolls.
       def recipe_run_top : Int32?
         return nil unless recipe_run_bar?
         state = recipe_run_state
-        state && !state.panel.none? ? content_h - RUN_PANEL_H : content_h - RUN_BAR_H
+        top = state && !state.panel.none? ? content_h - RUN_PANEL_H : content_h - RUN_BAR_H
+        Math.max(0, top)
       end
 
       # The bar's buttons as laid out, `{x, y, w, h, text, action}`.
@@ -39,7 +53,7 @@ module Burl
         x = @body_pane_x + RUN_PAD + measure_text("RUN", MENU_FONT_SIZE, Fonts::Face::Bold) + RUN_PAD
         x += measure_text(label, MENU_FONT_SIZE, Fonts::Face::Bold) + RUN_PAD unless label.empty?
         buttons = buttons.reject { |_, a| a == "recipe-accept" }
-        buttons << {"read and accept", "recipe-accept"} if right == "not accepted"
+        buttons << {"read and accept", "recipe-accept"} if recipe_unaccepted_status?(right)
         buttons.map do |text, action|
           w = measure_text(text, MENU_FONT_SIZE) + 16
           box = {x, top + 6, w, RUN_BAR_H - 12, text, action}
@@ -72,7 +86,7 @@ module Burl
 
       # The mark for note line `line`, as the open recipe's run has it.
       private def recipe_run_mark(line : Int32) : {Raylib::Color, Raylib::Color?}?
-        run = recipe_run_state.try(&.run) || return nil
+        run = recipe_run_state.try(&.run) || return recipe_changed_mark(line)
         at = run.records.index { |r| r.step.line == line }
         return nil unless at
         outcome = run.records[at].outcome
@@ -81,6 +95,36 @@ module Burl
         following = run.next_index
         return nil unless run.status.paused? && following && following == at
         {RUN_NEXT, RUN_NEXT_BAND}
+      end
+
+      # With no run, the line whose call reaches a verb note changed since
+      # the recipe was accepted gets an amber bar (REVIEW 1528 item 1,
+      # vn-unaccepted-by-verb).
+      private def recipe_changed_mark(line : Int32) : {Raylib::Color, Raylib::Color?}?
+        _, at = recipe_changed_verb || return nil
+        at == line ? {RUN_CHANGED, nil} : nil
+      end
+
+      # The bar's right-hand words when "read and accept" belongs beside
+      # them.
+      def recipe_unaccepted_status?(right : String) : Bool
+        right == "not accepted" || right == RUN_VERB_CHANGED
+      end
+
+      # Whether the bar draws button `action` dimmed while it says
+      # `right`: step through and run on a recipe that is not accepted,
+      # for either reason (Paul, on plan 430's slice 4a question: "Dim
+      # them in both unaccepted states ... one look, as the frame drew
+      # it", vn-unaccepted-by-verb); and the accept panel's "accept" until
+      # the end of what it accepts has been on screen (F3, frame
+      # f3-scroll-top). A dimmed button still takes its click, and its
+      # action refuses in the footer, saying why.
+      def recipe_run_dimmed?(action : String, right : String) : Bool
+        case action
+        when "recipe-step", "recipe-run" then recipe_unaccepted_status?(right)
+        when "recipe-accept-confirm"     then !recipe_accept_end_seen?
+        else                                  false
+        end
       end
 
       # --- the bar and panel ---------------------------------------------
@@ -97,6 +141,7 @@ module Burl
         case state.panel
         when .preview? then draw_recipe_preview(state, top + RUN_BAR_H + RUN_PAD)
         when .steps?   then draw_recipe_steps(state, top + RUN_BAR_H + RUN_PAD)
+        when .accept?  then draw_recipe_accept(top + RUN_BAR_H + RUN_PAD)
         end
       end
 
@@ -117,6 +162,7 @@ module Burl
       end
 
       private def recipe_panel_bar(state : RecipeRunState) : {String, Array({String, String}), String}
+        return recipe_accept_bar if state.panel.accept?
         run = state.run
         unless run
           return {"preview", [{"run it", "recipe-run"}, {"step through", "recipe-step"}, {"close", "recipe-close"}],
@@ -170,7 +216,8 @@ module Burl
         text = @body_editor.text
         count = Burl::Recipe.lint(text, @body_format || "", recipe_vocabulary(id, text), id).size
         return Burl::Recipe::Run.problems(count) if count > 0
-        recipe_accepted? ? "accepted on this machine" : "not accepted"
+        return "accepted on this machine" if recipe_accepted?
+        recipe_changed_verb ? RUN_VERB_CHANGED : "not accepted"
       end
 
       # "lines 3 and 4 written".
@@ -188,9 +235,10 @@ module Burl
         draw_text("RUN", x, y, MENU_FONT_SIZE, Chrome.ink, Fonts::Face::Bold)
         x += measure_text("RUN", MENU_FONT_SIZE, Fonts::Face::Bold) + RUN_PAD
         draw_text(label, x, y, MENU_FONT_SIZE, Chrome.ink, Fonts::Face::Bold) unless label.empty?
-        recipe_run_buttons(top).each do |bx, by, bw, bh, text, _|
+        recipe_run_buttons(top).each do |bx, by, bw, bh, text, action|
           Raylib.draw_rectangle(bx, by, bw, bh, RUN_BUTTON_BG)
-          draw_text(text, bx + 8, y, MENU_FONT_SIZE, Chrome.ink)
+          ink = recipe_run_dimmed?(action, right) ? link_picker_detail_color : Chrome.ink
+          draw_text(text, bx + 8, y, MENU_FONT_SIZE, ink)
         end
         ink = right.ends_with?("problem") || right.ends_with?("problems") ? LINT_INK : link_picker_detail_color
         rx = @body_pane_x + @body_pane_width - RUN_PAD - measure_text(right, MENU_FONT_SIZE)
@@ -201,6 +249,7 @@ module Burl
 end
 
 require "./app_recipe_run_panel"
+require "./app_recipe_accept_panel"
 
 module Burl
   module UI
@@ -209,9 +258,10 @@ module Burl
       def recipe_run_mark_name(line : Int32) : String?
         ink, _ = recipe_run_mark(line) || return nil
         case ink
-        when RUN_OK   then "ok"
-        when RUN_NEXT then "next"
-        else               "failed"
+        when RUN_OK      then "ok"
+        when RUN_NEXT    then "next"
+        when RUN_CHANGED then "changed"
+        else                  "failed"
         end
       end
     end

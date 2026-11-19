@@ -1,0 +1,10 @@
+# Plan 430 slice 4a, F3, frame f3-scroll-end: the same panel paged to its
+# end. Predicted: the first row says "^   N more lines above   .   wheel or
+# PgUp", the built-ins are the last rows, the thumb is at the bottom, and
+# "accept" is live: the bar names what it accepts.
+mode Tree
+selected 0
+row 0 title Tidy the inbox
+recipe_run_panel accept
+recipe_run_bar read and accept | accept, close | this recipe and 2 verb notes
+recipe_run_line note.retitle   .   note.archive

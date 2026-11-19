@@ -174,6 +174,8 @@ KM_INVENTORY = [
   {"tree", "Down", "down"}, {"tree", "alt+Down", "reorder-down"},
   {"tree", "Left", "left"}, {"tree", "alt+Left", "nav-back"},
   {"tree", "Right", "right"},
+  # PgUp and PgDn, which page the RUN bar's accept panel while it is open.
+  {"tree", "PageUp", "recipe-accept-page-up"}, {"tree", "PageDown", "recipe-accept-page-down"},
   # Escape, while one of the states it leaves is up (here the search drawer).
   {"tree", "Escape", "escape"},
   # The tree's Accel chain.
@@ -200,6 +202,7 @@ KM_INVENTORY = [
   {"read", "Down", "read-down"}, {"read", "shift+Down", "read-extend-down"},
   {"read", "Home", "read-home"}, {"read", "shift+Home", "read-extend-home"},
   {"read", "End", "read-end"}, {"read", "shift+End", "read-extend-end"},
+  {"read", "PageUp", "recipe-accept-page-up"}, {"read", "PageDown", "recipe-accept-page-down"},
   # The editor's motions (app_body.cr, `#update_editor_motion`).
   {"edit", "alt+Left", "nav-back"},
   {"edit", "Left", "editor-left"}, {"edit", "shift+Left", "editor-extend-left"},
@@ -212,6 +215,7 @@ KM_INVENTORY = [
   {"edit", "End", "editor-end"}, {"edit", "shift+End", "editor-extend-end"},
   {"edit", "Enter", "newline"}, {"edit", "Tab", "indent-lines"}, {"edit", "shift+Tab", "outdent-lines"},
   {"edit", "Backspace", "editor-delete-backward"}, {"edit", "Delete", "editor-delete-forward"},
+  {"edit", "PageUp", "recipe-accept-page-up"}, {"edit", "PageDown", "recipe-accept-page-down"},
   # The editor's Accel chain (app_body.cr, `#update_editor_chords`).
   {"edit", "accel+Z", "editor-undo"}, {"edit", "accel+shift+Z", "editor-redo"},
   {"edit", "accel+F", "note-find"}, {"edit", "accel+Y", "editor-redo"},

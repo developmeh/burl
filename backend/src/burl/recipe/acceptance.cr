@@ -94,14 +94,43 @@ module Burl
       # hash now.
       def reach_of(body : String) : Hash(String, String)
         vocabulary = Vocabulary.of(@notes)
-        out = {} of String => String
+        reach = {} of String => String
         vocabulary.calls_in(Document.new(body.split('\n'))).each do |call|
           reached(vocabulary, call.callee).each do |verb|
             found = @notes.find(verb) || next
-            out[found.stable_id] = hash_of(found.body)
+            reach[found.stable_id] = hash_of(found.body)
           end
         end
-        out
+        reach
+      end
+
+      # What "read and accept" shows (REVIEW 1528, frame
+      # vn-accept-transitive): each verb note `note_id` reaches, once, in
+      # the order a reader meets it -- the recipe's calls in line order,
+      # each followed by what it calls -- with its depth (1 for one the
+      # recipe calls) and whether it changed since this machine accepted the
+      # recipe. A recipe never accepted here marks none changed: there is
+      # no acceptance for anything to have changed since.
+      def reach_report(note_id : Int64) : Array({Int64, Int32, Bool})
+        note = @notes.find(note_id) || return [] of {Int64, Int32, Bool}
+        row = stored(note)
+        accepted_reach = row ? (row[1] || {} of String => String) : nil
+        vocabulary = Vocabulary.of(@notes)
+        report = [] of {Int64, Int32, Bool}
+        seen = Set(Int64).new
+        vocabulary.calls_in(Document.new(note.body.split('\n'))).each do |call|
+          report_walk(vocabulary, accepted_reach, call.callee, 1, seen, report)
+        end
+        report
+      end
+
+      private def report_walk(vocabulary : Vocabulary, accepted : Hash(String, String)?, verb : Int64,
+                              depth : Int32, seen : Set(Int64), report : Array({Int64, Int32, Bool})) : Nil
+        return if seen.includes?(verb)
+        seen << verb
+        found = @notes.find(verb) || return
+        report << {verb, depth, accepted ? accepted[found.stable_id]? != hash_of(found.body) : false}
+        vocabulary.calls[verb]?.try(&.each { |call| report_walk(vocabulary, accepted, call.callee, depth + 1, seen, report) })
       end
 
       # `verb` and every verb note it calls, at any depth, each once.

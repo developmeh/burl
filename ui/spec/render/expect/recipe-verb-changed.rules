@@ -1,0 +1,13 @@
+# Plan 430 slice 4a, frame vn-unaccepted-by-verb (REVIEW 1528 item 1, "Yes,
+# as drawn"): the recipe was accepted, then its verb note gained a comment
+# line (saved, so the edit is in the file: without the save the scenario
+# returned before autosave and the verb never changed), and the recipe is
+# open again. Predicted: not accepted, the bar says
+# why and offers "read and accept", and line 3, whose call reaches the
+# verb, carries the amber mark.
+mode Tree
+selected 0
+row 0 title Tidy the inbox
+body_text Recipe: Tidy the inbox\n  Rename [[Inbox]] to "Inbox {today}" as box\n  Archive both box and [[Old]]
+recipe_run_bar  | preview, step through (dimmed), run (dimmed), read and accept | a verb it calls changed
+recipe_run_marks 3:changed

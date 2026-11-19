@@ -4,7 +4,7 @@
 mode Tree
 row 0 title Tidy the inbox
 body_text Recipe: Tidy the inbox\n  When every weekday at 07:00\n  Rename [[Inbox]] to "Inbox {today}" as box\n  Archive box\n  Archive "Old > {yesterday}"
-recipe_run_bar  | preview, step through, run, read and accept | not accepted
+recipe_run_bar  | preview, step through (dimmed), run (dimmed), read and accept | not accepted
 recipe_run_panel none
 recipe_run_status 
 row 1 title Inbox

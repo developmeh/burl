@@ -196,12 +196,15 @@ module Burl
       end
 
       # The bindings a verb note's frame starts with: the date words, and
-      # each of its slots with the value the call gives it.
+      # each of its slots with the value the call gives it. The run's own
+      # context arguments (`_run_today`; a slot cannot start with `_`) are
+      # not slots, so they are not names in the frame.
       private def frame_bindings(step : Step) : Hash(String, Value)
         scope = {} of String => Value
         date_words.each { |word, value| scope[word] = value }
         args = arguments(step) || return scope
         args.as_h.each do |name, value|
+          next if name.starts_with?('_')
           scope[name] = value.as_i64? || value.as_s? || next
         end
         scope

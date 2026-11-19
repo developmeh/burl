@@ -8309,10 +8309,10 @@ key-bindings-chip-editing	settings,key-bindings,key-bindings-next-chip,key-bindi
 # Plan 1501 slice 3-3: changing a key (KB4, KB5, KB6), at the frames' size,
 # on the row the frames use (Next open question or task, Ctrl+]).
 # key-bindings-press: is the press a scenario cannot otherwise make.
-key-bindings-capture-large	settings,key-bindings,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-change	4	1280x800
-key-bindings-refused-large	settings,key-bindings,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-change,key-bindings-press:accel+g	4	1280x800
-key-bindings-accepted-large	settings,key-bindings,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-change,key-bindings-press:accel+k	4	1280x800
-key-bindings-default-back-large	settings,key-bindings,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-change,key-bindings-press:accel+k,key-bindings-default	4	1280x800
+key-bindings-capture-large	settings,key-bindings,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-change	4	1280x800
+key-bindings-refused-large	settings,key-bindings,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-change,key-bindings-press:accel+g	4	1280x800
+key-bindings-accepted-large	settings,key-bindings,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-change,key-bindings-press:accel+k	4	1280x800
+key-bindings-default-back-large	settings,key-bindings,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-change,key-bindings-press:accel+k,key-bindings-default	4	1280x800
 # The selected key within a row (burl-coordinator's ruling 1): Down picked in
 # Move the selection, a state the approved frames do not draw.
 key-bindings-pick-key	settings,key-bindings,key-bindings-down,key-bindings-next-key
@@ -8343,3 +8343,26 @@ bell-remarks-own	expand-all,enable-changes,edit-body,select-all,clipboard:mine a
 # 1522's "not measured": the narrowest window with three numbers in the
 # footer, the bell's elastic neighbour giving way.
 bell-remarks-narrow	expand-all,enable-changes,edit-body,select-all,clipboard:mine at the desk\na plain line under it\nthird line remarked,paste,annotate-as:0:burl-mcp on lenovo:is this still true,annotate-as:0:burl-mcp on lenovo:then note it in HANDOFF under the open questions,annotate-as:2:burl-mcp on lenovo:check this against the golden before merging,escape	4	500x300
+
+# Plan 430 slice 4a: a recipe that calls a verb note, accepted over its
+# reach (REVIEW 1528 items 1 and 2) and stepped through a call whole (item
+# 3). recipe-verb-changed edits the verb note in the editor and comes back.
+recipe-verb-accept-panel	recipe-accept	4	1280x800
+# v1.74.0 KNOWN, the accept panel's half: open before the notebook moves away
+# (frame 5), then the recipe edited, which moves the panel's key so its
+# report and lines are read again from the draw. Opened after it moved
+# (read off source, not rendered: recipe_accept! reads the reach report),
+# the action itself refuses (the frame loop rescues actions), so the
+# panel never opens and nothing in the draw is asked.
+recipe-away-accept-typed	recipe-accept,frame:6,edit-body,click:900:40,type:x,frame:8	10	1280x800
+recipe-verb-accepted	recipe-accept,recipe-accept-confirm	4	1280x800
+recipe-verb-changed	recipe-accept,recipe-accept-confirm,expand-all,down,down,edit-body,select-all,clipboard:Verb: Archive both {a: note} and {b: note}\n  Doc: Archives two notes.\n  a: The first.\n  b: The second.\n  Archive a\n  Archive b\n  # tidier,paste,save,escape,up,up	4	1280x800
+recipe-verb-step	recipe-accept,recipe-accept-confirm,recipe-step,recipe-step	4	1280x800
+recipe-verb-reaccept	recipe-accept,recipe-accept-confirm,expand-all,down,down,edit-body,select-all,clipboard:Verb: Archive both {a: note} and {b: note}\n  Doc: Archives two notes.\n  a: The first.\n  b: The second.\n  Archive a\n  Archive b\n  # tidier,paste,save,escape,up,up,recipe-accept	4	1280x800
+
+# Plan 430 slice 4a, F3 (Paul: "Scroll it ... 'accept' is dimmed and refused
+# until the end has been drawn once"; frames f3-scroll-top, f3-scroll-end):
+# a reach taller than the accept panel. -tall opens it and presses accept,
+# which refuses; -tall-end pages to the end, where accept is live.
+recipe-verb-accept-tall	recipe-accept,recipe-accept-confirm	4	1280x800
+recipe-verb-accept-tall-end	recipe-accept,recipe-accept-page-down,recipe-accept-page-down	4	1280x800

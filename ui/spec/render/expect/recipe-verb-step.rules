@@ -1,0 +1,12 @@
+# Plan 430 slice 4a: accepted, then stepped twice. Line 2 renames Inbox;
+# line 3 calls Archive both, which runs whole as one step (REVIEW 1528
+# item 3's "step"), archiving both notes. Predicted: the run is done, both
+# lines are marked ok, and the change column lists the call's two
+# archives.
+mode Tree
+selected 0
+row 0 title Tidy the inbox
+recipe_run_status done
+recipe_run_marks 2:ok,3:ok
+recipe_run_line + archive Inbox 2026-08-23
+recipe_run_line + archive Old
