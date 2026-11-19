@@ -62,7 +62,9 @@ module Burl
           left, right = spans[row]? || {x, x + w}
           spans[row] = {Math.min(left, x), Math.max(right, x + w)}
         end
-        spans.keys.sort.map { |row| {row, spans[row][0], spans[row][1] - spans[row][0]} }
+        rows = spans.keys
+        rows.sort!
+        rows.map { |row| {row, spans[row][0], spans[row][1] - spans[row][0]} }
       end
     end
   end
