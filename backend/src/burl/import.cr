@@ -2174,6 +2174,7 @@ module Burl
         end
       unknown =
         begin
+          refuse_undeclared_edge_parent!(copy.db)
           dangling, rows = Stats.dangling_references_of(copy.db)
           unless dangling.empty? # rule:importfk
             named = dangling.map { |ref| "#{ref.table} -> #{ref.parent}, #{ref.rows}" }.join("; ")
@@ -2378,39 +2379,26 @@ module Burl
           # (burl-coordinator, 2026-11-04).
           %w[main theirs].each { |schema| Import.recorded_skips(conn, schema, "") }
 
+          # `WriteTransaction.open`'s refusals, asked by hand before the
+          # first write on this connection (plan 285, UNKNOWNSCHEMA). That
+          # write is `.scope_adoption!`'s temp table, inside
+          # `.validate_adoption!`: on a replaced or moved-away home,
+          # `Replacement`'s commit hook refuses its commit as a bare
+          # `constraint failed` (`drain_write_guard_spec.cr` caught it).
+          #
+          # On a drain `db` is home. On a dry run (`report`) it is a
+          # temporary copy of home, which carries home's schema and live
+          # tree, so a preview of an import that would be refused is
+          # refused too. The copy carries no pool state: a held, replaced
+          # or moved-away home still previews, and the drain itself
+          # refuses those.
+          WriteTransaction.refuse_unwritable!(db.db)
           validate_adoption!(conn, theirs_root)
 
           # Adoption: the whole reason the rest of the engine runs in
-          # one store. Content-addressed, so OR IGNORE is exact; objects
-          # land before edges so `object_edges.parent_hash`'s foreign
-          # key always has its target.
-          #
-          # A raw window, so `WriteTransaction.open`'s refusals are asked by
-          # hand, after the source's own checks (plan 285, UNKNOWNSCHEMA). On a
-          # drain `db` is home. On a dry run (`report`) it is a temporary copy
-          # of home, which carries home's schema and live tree, so a preview of
-          # an import that would be refused is refused too. The copy carries no
-          # pool state: a held, replaced or moved-away home still previews, and
-          # the drain itself refuses those.
-          WriteTransaction.refuse_unwritable!(db.db)
-          conn.exec "BEGIN IMMEDIATE"
-          begin
-            conn.exec <<-SQL
-              INSERT OR IGNORE INTO objects (hash, kind, size, body)
-              SELECT hash, kind, size, body FROM theirs.objects
-              SQL
-            conn.exec <<-SQL
-              INSERT OR IGNORE INTO object_edges (parent_hash, seq, child_hash)
-              SELECT parent_hash, seq, child_hash FROM theirs.object_edges
-              SQL
-            conn.exec "COMMIT"
-          rescue ex
-            begin
-              conn.exec "ROLLBACK"
-            rescue
-            end
-            raise ex
-          end
+          # one store. A raw window, whose refusals were asked above,
+          # before the checks' temp table.
+          adopt!(conn)
 
           notes = {} of String => TheirNote
           conn.query(<<-SQL) do |rs|
@@ -2495,6 +2483,15 @@ module Burl
             annotations, read_identity(conn), Import.attachment_rows(conn, "theirs"),
             FileSettings.rows_on(conn, "theirs"))
         ensure
+          # The DROP may not raise past the DETACH: a pooled connection
+          # handed back with `theirs` attached fails the next drain's
+          # ATTACH, and a raise here would hide the one in flight
+          # (burl-support2). A table left behind is harmless, because
+          # `.scope_adoption!` drops it before filling it.
+          begin
+            conn.exec "DROP TABLE IF EXISTS temp.burl_adopt"
+          rescue
+          end
           conn.exec "DETACH theirs"
         end
       end
@@ -2635,12 +2632,17 @@ module Burl
     #   (measured 2026-10-31, `import_validation_spec.cr`).
     #
     # Only objects home lacks are hashed, so a drain pays for what the
-    # copy wrote since the two last met, not for the whole store.
+    # copy wrote since the two last met, not for the whole store. The
+    # same goes for their edges (`.scope_adoption!`), with one exception:
+    # the second population can only be found by reading every edge the
+    # source holds under an object home holds, which is nearly all of
+    # them -- 2.5 s on a 3M-edge store (plan 1509, 2026-11-19).
     #
     # Then the tree being drained must name each note once
     # (`.refuse_twice_named_notes!`). That one walks the whole tree,
     # because a note can be named twice by a new object and a held one.
     private def self.validate_adoption!(conn : DB::Connection, theirs_root : String) : Nil
+      scope_adoption!(conn)
       refuse_edges_under_held_objects!(conn)
       refuse_missing_children!(conn)
       check_new_objects!(conn)
@@ -2695,6 +2697,122 @@ module Burl
       damaged!("its tree names #{hash}, which neither file holds")
     end
 
+    # The objects the source holds and home lacks, the only ones adoption
+    # copies and the only ones whose edges `.refuse_missing_children!`
+    # reads: on a drain that is what the copy wrote since the two last
+    # met, 50 objects of 192,642 in plan 1509's measurement. Dropped with
+    # the `ATTACH` in `.read_source`'s `ensure`.
+    #
+    # **Every statement that reads it starts from it, by `CROSS JOIN`.**
+    # SQLite treats `CROSS JOIN` as a fixed join order, and without one
+    # the planner, which has no statistics here (burl never runs
+    # `ANALYZE`), puts `theirs.object_edges` outside and probes this
+    # table once per edge: a scan of every edge in the store, 2.37 s on
+    # 3,063,306 edges against 0.003 s. `import_adoption_scope_spec.cr`
+    # asks each statement's plan.
+    #
+    # `OR IGNORE`, because it runs twice (`.adopt!`) and because the
+    # attached file's own `objects` key is not this code's to trust
+    # (burl-support2).
+    ADOPT_SCOPE_SQL = <<-SQL
+      INSERT OR IGNORE INTO temp.burl_adopt (hash)
+      SELECT o.hash FROM theirs.objects o
+       WHERE NOT EXISTS (SELECT 1 FROM main.objects m WHERE m.hash = o.hash)
+      SQL
+
+    ADOPT_OBJECTS_SQL = <<-SQL
+      INSERT OR IGNORE INTO objects (hash, kind, size, body)
+      SELECT o.hash, o.kind, o.size, o.body
+        FROM temp.burl_adopt a CROSS JOIN theirs.objects o ON o.hash = a.hash
+      SQL
+
+    ADOPT_EDGES_SQL = <<-SQL
+      INSERT OR IGNORE INTO object_edges (parent_hash, seq, child_hash)
+      SELECT e.parent_hash, e.seq, e.child_hash
+        FROM temp.burl_adopt a CROSS JOIN theirs.object_edges e ON e.parent_hash = a.hash
+      SQL
+
+    MISSING_CHILDREN_SQL = <<-SQL
+      SELECT e.parent_hash, e.seq, e.child_hash
+        FROM temp.burl_adopt a CROSS JOIN theirs.object_edges e ON e.parent_hash = a.hash
+       WHERE NOT EXISTS (SELECT 1 FROM theirs.objects t WHERE t.hash = e.child_hash)
+         AND NOT EXISTS (SELECT 1 FROM main.objects m WHERE m.hash = e.child_hash)
+       LIMIT 1
+      SQL
+
+    # The statements that read `temp.burl_adopt`, by name, for the spec.
+    ADOPTION_SCOPED_SQL = {
+      "adopt objects"    => ADOPT_OBJECTS_SQL,
+      "adopt edges"      => ADOPT_EDGES_SQL,
+      "missing children" => MISSING_CHILDREN_SQL,
+    }
+
+    # Fills `temp.burl_adopt` on `conn`, where `theirs` is attached.
+    def self.scope_adoption!(conn : DB::Connection) : Nil
+      conn.exec "DROP TABLE IF EXISTS temp.burl_adopt"
+      conn.exec "CREATE TEMP TABLE burl_adopt (hash BLOB PRIMARY KEY) WITHOUT ROWID"
+      conn.exec ADOPT_SCOPE_SQL
+    end
+
+    # The foreign-key check above sees only the keys a table declares, and
+    # the schema check (`SchemaKnowledge.unknown_objects_for`) reports only
+    # what is extra, never a key that is missing. So a source whose
+    # `object_edges` was created without `REFERENCES objects(hash)` passes
+    # both while holding edges whose parent no file holds. The adoption is
+    # scoped to the objects home lacks, so such an edge is never read:
+    # the copy would drain, with it left behind, where copying the whole
+    # store failed on home's own foreign key (burl-support2's D1, plan
+    # 1509). The key is asked for by name, which costs nothing.
+    private def self.refuse_undeclared_edge_parent!(db : DB::Database) : Nil
+      declared = false
+      db.query("PRAGMA foreign_key_list(object_edges)") do |rs|
+        rs.each do
+          rs.read # id
+          rs.read # seq
+          table = rs.read(String)
+          from = rs.read(String)
+          to = rs.read(String?)
+          declared = true if table == "objects" && from == "parent_hash" && to == "hash"
+        end
+      end
+      return if declared
+      raise Refused.new("the source cannot be opened, so nothing was drained -- its object_edges " \
+                        "table does not declare its parent_hash a reference to objects, so its " \
+                        "edges cannot be checked")
+    end
+
+    # Copies the scope into home in one `BEGIN IMMEDIATE`: objects, then
+    # their edges, so `object_edges.parent_hash`'s foreign key always has
+    # its target. Content-addressed, so `OR IGNORE` is exact.
+    #
+    # **The scope is filled again first, under the write lock.** It was
+    # filled before the checks, seconds earlier on a large store, and
+    # nothing serializes a drain against another process's
+    # `Merkle#gc!` or `#squash_note!` but SQLite's own lock. An object
+    # home held then, unreachable, can be collected in between, and the
+    # copy's tree may name it (a note edited back to old text). Adopting
+    # the whole store re-landed it; the scope has to see that home no
+    # longer holds it, or the merged tree names an object home lacks
+    # (burl-support2, read off source). The refill is the 0.06 s query,
+    # and `OR IGNORE` keeps what the first fill found. An object it adds
+    # was not hashed by `.check_new_objects!`, which is what adopting the
+    # whole store did with it too.
+    def self.adopt!(conn : DB::Connection) : Nil
+      conn.exec "BEGIN IMMEDIATE"
+      begin
+        conn.exec ADOPT_SCOPE_SQL
+        conn.exec ADOPT_OBJECTS_SQL
+        conn.exec ADOPT_EDGES_SQL
+        conn.exec "COMMIT"
+      rescue ex
+        begin
+          conn.exec "ROLLBACK"
+        rescue
+        end
+        raise ex
+      end
+    end
+
     # The second population: an edge under an object home holds must
     # already be one of home's edges for it.
     private def self.refuse_edges_under_held_objects!(conn : DB::Connection) : Nil
@@ -2716,13 +2834,7 @@ module Burl
     # An edge of an object home lacks must name an object one of the two
     # files holds.
     private def self.refuse_missing_children!(conn : DB::Connection) : Nil
-      conn.query(<<-SQL) do |rs|
-        SELECT e.parent_hash, e.seq, e.child_hash FROM theirs.object_edges e
-         WHERE NOT EXISTS (SELECT 1 FROM main.objects m WHERE m.hash = e.parent_hash)
-           AND NOT EXISTS (SELECT 1 FROM theirs.objects t WHERE t.hash = e.child_hash)
-           AND NOT EXISTS (SELECT 1 FROM main.objects m WHERE m.hash = e.child_hash)
-         LIMIT 1
-        SQL
+      conn.query(MISSING_CHILDREN_SQL) do |rs|
         rs.each do
           parent = Merkle.hex(rs.read(Bytes))
           seq = rs.read(Int64)
