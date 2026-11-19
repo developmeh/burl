@@ -26,4 +26,4 @@ setting tab_size 4
 # four items end above the popup menu the panel already reached. A row
 # added above this one pushes the list past that budget and changes this
 # line, rather than spilling into a strip no region declares.
-region panel.settings 39 -1 302 432
+region panel.settings 39 3 302 428

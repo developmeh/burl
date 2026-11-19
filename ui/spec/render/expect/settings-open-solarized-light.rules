@@ -25,11 +25,11 @@
 # below are its numbers, because a colour switch must move no box.
 mode Settings
 theme solarized-light
-settings_scroll 0 14 24
-region panel.settings 39 -1 302 432
-region panel 39 -1 302 432
-settings_menu Edit theme...=theme-editor, Tracing...=tracing, Close=escape
-region panel.settings.border 40 0 300 1
+settings_scroll 0 13 24
+region panel.settings 39 3 302 428
+region panel 39 3 302 428
+settings_menu Edit theme...=theme-editor, Key bindings...=key-bindings, Tracing...=tracing, Close=escape
+region panel.settings.border 40 4 300 1
 region panel.settings.border 40 429 300 1
-region panel.settings.border 40 1 1 428
-region panel.settings.border 339 1 1 428
+region panel.settings.border 40 5 1 424
+region panel.settings.border 339 5 1 424

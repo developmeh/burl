@@ -58,7 +58,7 @@ describe "the kit's panel declarations (#571)" do
   it "answers for exactly the modes with an overlay" do
     panels.keys.map(&.to_s).sort.should eq %w[
       Bell Composition Conflicts ContextMenu DecorateBind FileBrowser FileMenu Help IconPicker Identity ImportPick
-      LineConflict MergeEditor MergePreview SectionMenu Serve Settings
+      KeyBindings LineConflict MergeEditor MergePreview SectionMenu Serve Settings
       ShaderEdit SpellMenu SvgOffer ThemeEditor Tracing ViewMenu
     ]
   end
@@ -67,7 +67,7 @@ describe "the kit's panel declarations (#571)" do
     declaring = panels.values.select(&.region?)
     declaring.map(&.name).sort.should eq %w[
       panel.bell panel.bind panel.composition panel.conflicts panel.file_browser panel.help panel.identity panel.import_pick
-      panel.line_conflict panel.merge_editor panel.merge_preview panel.serve
+      panel.key_bindings panel.line_conflict panel.merge_editor panel.merge_preview panel.serve
       panel.settings panel.shader_editor panel.svg_offer panel.theme_editor panel.tracing
     ]
     declaring.each do |panel|

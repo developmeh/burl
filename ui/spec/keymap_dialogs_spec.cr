@@ -67,7 +67,8 @@ class Burl::UI::App
        .merge_preview?, .import_pick?, .svg_offer?, .identity?, .serve?, .tracing?,
        .decorate_bind?
       nil
-    in .composition? then @actions["composition-view"].call
+    in .composition?  then @actions["composition-view"].call
+    in .key_bindings? then @actions["key-bindings"].call
     in .merge_editor?
       empty = [] of RaylibWidgets::ThreeWayMerge::Span
       @merge_editor = RaylibWidgets::ThreeWayMerge.new("mine", "theirs", "mine", empty, empty, empty)
@@ -144,6 +145,7 @@ class Burl::UI::App
     in .spell_menu?                  then update_spell_menu
     in .bell?                        then update_bell
     in .composition?                 then update_composition
+    in .key_bindings?                then update_key_bindings
     in .merge_preview?               then update_merge_preview
     in .merge_editor?                then update_merge_editor
     in .conflicts?                   then update_conflicts
@@ -286,6 +288,11 @@ KD_INVENTORY = [
   {KdMode::Bell, "Escape", "escape", nil},
   # Plan 186, REVIEW 1532 RV4: the composition view, a floating panel like the bell.
   {KdMode::Composition, "Escape", "escape", nil},
+  # Plan 1501 slice 3-2: the key bindings view.
+  {KdMode::KeyBindings, "Escape", "escape", nil},
+  {KdMode::KeyBindings, "Up", "key-bindings-up", nil}, {KdMode::KeyBindings, "Down", "key-bindings-down", nil},
+  {KdMode::KeyBindings, "PageUp", "key-bindings-page-up", nil}, {KdMode::KeyBindings, "PageDown", "key-bindings-page-down", nil},
+  {KdMode::KeyBindings, "Tab", "key-bindings-next-chip", nil}, {KdMode::KeyBindings, "shift+Tab", "key-bindings-prev-chip", nil},
   {KdMode::MergePreview, "Escape", "escape", nil},
   {KdMode::MergeEditor, "Escape", "merge-cancel", nil},
 

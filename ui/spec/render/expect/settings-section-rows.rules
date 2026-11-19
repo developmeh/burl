@@ -16,7 +16,7 @@
 # fourteen rows fit at 800x450, and nineteen exist -- sixteen before
 # this ticket.
 mode Settings
-settings_scroll 6 14 24
+settings_scroll 7 13 24
 # Plan 409 slice 4's S1 row, "What changed", in "This file" between Theme
 # and the Rows spinners -- the row that took this frame's twenty-first
 # slot. Asserted, not only recorded (burl-fb, at the golden re-record):
@@ -24,4 +24,4 @@ settings_scroll 6 14 24
 # Plan 411 ID1-ROOT put the identity row above "This file", so it is one
 # row lower (314 -> 340), and the total two rows more (21 -> 23).
 region_count panel.settings.changes_row 1
-region panel.settings.changes_row 40 340 290 22
+region panel.settings.changes_row 40 318 290 22

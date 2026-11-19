@@ -54,7 +54,7 @@ setting image_scale_percent 100
 # are read as deltas from, and "nine of ten, offset one" only means
 # something against a frame that says ten of ten, offset zero.
 # 23 since plan 411 ID1-ROOT added the two identity rows (it was 21).
-settings_scroll 0 14 24
+settings_scroll 0 13 24
 
 # **Eight rows, and the ninth is deliberately absent.** This file used
 # to carry two more directives here:
@@ -122,11 +122,11 @@ settings_scroll 0 14 24
 # screen instead of 14, at y 4 -- and no invariant fails. That quiet loss is
 # the cost, and `settings-small-window` is where it bites hardest. (This
 # used to say the next row does not fit, which the code does not do.)
-region panel.settings 39 -1 302 432
+region panel.settings 39 3 302 428
 # `panel` is the same rectangle under the name that means every panel
 # (ADR-0024 §10), emitted after `panel.settings` so the specific name
 # wins an area tie.
-region panel 39 -1 302 432
+region panel 39 3 302 428
 
 # The popup strip under the form, each row paired with the action it
 # dispatches (#563 S6b).
@@ -140,7 +140,7 @@ region panel 39 -1 302 432
 # moment somebody clicks it. Nothing in this corpus could fail that way
 # before this line, because `mode`, `rows` and every settings field read
 # identically with a row present and absent.
-settings_menu Edit theme...=theme-editor, Tracing...=tracing, Close=escape
+settings_menu Edit theme...=theme-editor, Key bindings...=key-bindings, Tracing...=tracing, Close=escape
 
 # ...and this frame is the Tracing panel's *closed* state (#563 S6b).
 #
@@ -162,10 +162,10 @@ tracing_state none
 # fills them -- top, bottom, left, right -- one line per rectangle, so
 # the count rule holds. Corners read as border ink on this frame, with
 # page on both sides of the edge.
-region panel.settings.border 40 0 300 1
+region panel.settings.border 40 4 300 1
 region panel.settings.border 40 429 300 1
-region panel.settings.border 40 1 1 428
-region panel.settings.border 339 1 1 428
+region panel.settings.border 40 5 1 424
+region panel.settings.border 339 5 1 424
 # The absence half of settings-section-rows' S1 row: at offset 0 the
 # "This file" section is below the fold, and the row is not drawn.
 region_count panel.settings.changes_row 0

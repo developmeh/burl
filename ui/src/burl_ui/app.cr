@@ -176,6 +176,10 @@ module Burl
         # `#editing_body?` gets no arm for it: the keyboard was never in
         # the body. See `app_theme_editor.cr`.
         ThemeEditor
+        # The key bindings view (plan 1501 slice 3-2), opened from Settings'
+        # "Key bindings..." row and floating over the tree, the theme
+        # editor's shape. See `app_key_bindings.cr`.
+        KeyBindings
         # Find-as-you-type (Ctrl/Cmd+F, mockup rev 2 frame 4). *Not* a
         # modal overlay over the tree: it takes the outline column's
         # contents rather than floating above them, and is a place the
@@ -6541,6 +6545,7 @@ module Burl
           # gesture a paste is for. `#theme_paste!` filters what lands,
           # which is the same thing `#theme_type_char` does to a keystroke.
         when Mode::ThemeEditor then theme_paste!
+        when Mode::KeyBindings then @kb_filter.insert(clipboard_single_line)
           # ADR-0027 (#215): the Resolution pane is the one editable buffer
           # of the three -- `.try` rather than `.not_nil!`, matching every
           # other `@merge_editor` read in `app_merge_editor.cr`, because a

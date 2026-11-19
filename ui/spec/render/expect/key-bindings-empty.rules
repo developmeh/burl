@@ -1,0 +1,8 @@
+# Plan 1501 slice 3-2: the key bindings view (note 1520, frames KB2, KB3, KB8).
+mode KeyBindings
+region_count panel.key_bindings 1
+region_count panel.key_bindings.filter 1
+# A modal panel over the tree: it covers the CONTEXT column by design,
+# as the file browser does.
+covered_by_design context.rule panel.key_bindings 1
+covered_by_design context.header_rule panel.key_bindings 1

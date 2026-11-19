@@ -351,6 +351,9 @@ module Burl
         panel.settings.changes_row
         panel.settings.identity_row
         panel.settings.identity_pin_row
+        panel.key_bindings
+        panel.key_bindings.border
+        panel.key_bindings.filter
         panel.theme_editor
         panel.theme_editor.border
         panel.theme_editor.hex_field

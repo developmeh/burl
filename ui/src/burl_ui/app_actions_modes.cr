@@ -379,6 +379,14 @@ module Burl
           "serve-scroll-up"   => -> { scroll_serve!(-SERVE_LINE_H) },
         })
       end
+
+      # `"key-bindings"` (plan 1501 slice 3-2): the view opens from Settings.
+      # The mode is written here, with the other modes' writes, so the view's
+      # own file (app_key_bindings.cr) holds only its state (`checks.burl-seams`).
+      private def open_key_bindings! : Nil
+        kb_start!
+        @mode = Mode::KeyBindings
+      end
     end
   end
 end

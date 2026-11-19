@@ -1341,12 +1341,18 @@ module Burl
       # popup costs 22px and overhangs nothing, exactly as the row above
       # it does.
       #
+      # **"Key bindings..." is the third door** (plan 1501 slice 3-2, frame
+      # KB1, Paul's pick on note 1520): after "Edit theme...", because a
+      # theme will carry keys (slice 4) and changing a key is changing how
+      # burl behaves. It costs the popup one more 22px row.
+      #
       # It sits **above** `Close` rather than below it, because `Close`
       # is the way out and a way out in the middle of a list is a row
       # people stop reading past.
       private def settings_entries : Array(RaylibWidgets::PopupMenu::Entry)
         [
           RaylibWidgets::PopupMenu::Entry.new("Edit theme...", "theme-editor"),
+          RaylibWidgets::PopupMenu::Entry.new("Key bindings...", "key-bindings"),
           RaylibWidgets::PopupMenu::Entry.new("Tracing...", "tracing"),
           RaylibWidgets::PopupMenu::Entry.new("Close", "escape"),
         ]

@@ -156,6 +156,7 @@ module Burl
       SpellMenu
       Bell
       Composition
+      KeyBindings
       MergePreview
       MergeEditor
       Conflicts
@@ -221,6 +222,8 @@ module Burl
       SpellMenuCommit
       BellCommit
       CompositionCommit
+      KeyBindingsCommit
+      KeyBindingsKeys
       MergePreviewCommit
       MergeEditorCommit
       MergeEditorMotion
@@ -283,6 +286,7 @@ module Burl
         in SpellMenuCommit                                                       then Mode::SpellMenu
         in BellCommit                                                            then Mode::Bell
         in CompositionCommit                                                     then Mode::Composition
+        in KeyBindingsCommit, KeyBindingsKeys                                    then Mode::KeyBindings
         in MergePreviewCommit                                                    then Mode::MergePreview
         in MergeEditorCommit, MergeEditorMotion, MergeEditorChords               then Mode::MergeEditor
         in ConflictsCommit, ConflictsKeys                                        then Mode::Conflicts

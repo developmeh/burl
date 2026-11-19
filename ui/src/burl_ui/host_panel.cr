@@ -48,6 +48,7 @@ module Burl
         ShaderEditor
         Bell
         Composition
+        KeyBindings
       end
 
       # `App`, answering for each panel with the method that did the job
@@ -73,6 +74,7 @@ module Burl
         in .icon_picker?   then "icon_picker"
         in .settings?      then "panel.settings"
         in .theme_editor?  then "panel.theme_editor"
+        in .key_bindings?  then "panel.key_bindings"
         in .conflicts?     then "panel.conflicts"
         in .merge_editor?  then "panel.merge_editor"
         in .line_conflict? then "panel.line_conflict"
@@ -127,7 +129,7 @@ module Burl
         case @id
         in .icon_picker?, .file_menu?, .context_menu?, .view_menu?, .section_menu?, .spell_menu?
           false
-        in .file_browser?, .settings?, .theme_editor?, .conflicts?, .merge_editor?,
+        in .file_browser?, .settings?, .theme_editor?, .key_bindings?, .conflicts?, .merge_editor?,
            .line_conflict?, .serve?, .merge_preview?, .import_pick?, .svg_offer?, .tracing?, .identity?, .bind?, .shader_editor?, .bell?,
            .composition?
           true
@@ -142,7 +144,7 @@ module Burl
       # the strip's buttons still act beside it (plan 285, BUG STRIPMENU).
       def clicks_away? : Bool
         case @id
-        in .icon_picker?, .settings?, .theme_editor?, .line_conflict?, .serve?,
+        in .icon_picker?, .settings?, .theme_editor?, .key_bindings?, .line_conflict?, .serve?,
            .merge_preview?, .tracing?, .identity?, .file_menu?, .context_menu?, .view_menu?,
            .section_menu?, .spell_menu?, .bind?, .bell?, .composition?
           true

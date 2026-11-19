@@ -204,6 +204,19 @@ module Burl
 
         row rows, Chain::BellCommit, 0, Key::Escape, "escape", N, ANY
         row rows, Chain::CompositionCommit, 0, Key::Escape, "escape", N, ANY
+
+        # The key bindings view (plan 1501 slice 3-2, KB2): Escape closes; the
+        # arrows and Page keys move the selected row; Tab and Shift+Tab step
+        # the All, Reading, Editing and Dialogs chips. Every other key is the
+        # filter field's (the field router, `App#update_key_bindings`).
+        row rows, Chain::KeyBindingsCommit, 0, Key::Escape, "escape", N, ANY
+        c = Chain::KeyBindingsKeys
+        row rows, c, 0, Key::Up, "key-bindings-up", N, ANY, Trigger::Repeat
+        row rows, c, 1, Key::Down, "key-bindings-down", N, ANY, Trigger::Repeat
+        row rows, c, 2, Key::PageUp, "key-bindings-page-up", N, ANY, Trigger::Repeat
+        row rows, c, 3, Key::PageDown, "key-bindings-page-down", N, ANY, Trigger::Repeat
+        row rows, c, 4, Key::Tab, "key-bindings-next-chip", N, A | L
+        row rows, c, 4, Key::Tab, "key-bindings-prev-chip", S, A | L
         row rows, Chain::MergePreviewCommit, 0, Key::Escape, "escape", N, ANY
         # The merge editor's Escape. Its motions and Accel chain are in
         # keymap_fields.cr (slice 2c3).
