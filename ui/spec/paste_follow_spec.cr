@@ -50,9 +50,12 @@ class Burl::UI::App
   # lands, so the frame's own compare is what is under test.
   @pf_key : Proc(RaylibWidgets::TextEditor, Nil)? = nil
 
-  private def update_editor_chords(ed : RaylibWidgets::TextEditor, body : Bool) : Nil
+  # The signature must match the app's exactly, or this is a second
+  # overload nothing calls and the scripted key never runs (it did, once:
+  # plan 1501 slice 2c1 dropped the editor parameter).
+  private def update_editor_chords(body : Bool) : Nil
     if key = @pf_key
-      key.call(ed)
+      key.call(input_editor)
       return
     end
     previous_def

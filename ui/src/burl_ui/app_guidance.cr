@@ -1021,15 +1021,9 @@ module Burl
       # CONTEXT column's `[ hide ]`, and a press outside the box.
       private def update_edit_guidance : Nil
         return if left_moved_guidance_box?
-        if Raylib::KeyboardKey::Escape.pressed?
-          # The body's order: extra carets go first, then the editor.
-          if @guidance_editor.cursors.size > 1
-            @guidance_editor.collapse_to_primary
-          else
-            leave_guidance_editor!
-          end
-          return
-        end
+        # Escape, in the body's order: extra carets go first, then the
+        # editor (`#editor_escape!`).
+        return if escape_editor?
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
         return if Raylib::MouseButton::Left.pressed? && guidance_editor_press?(mx, my)
         update_editor_input(mx, my)

@@ -2348,7 +2348,7 @@ module Burl
           return
         end
         update_text_field_keys
-        @actions["todo-pairs-commit"].call if Raylib::KeyboardKey::Enter.pressed?
+        dispatch_keys(Keys::Chain::TodoPairsKeys) { |row| fire!(row); true }
         while (ch = Raylib.get_char_pressed) != 0
           type_char(ch.chr)
         end

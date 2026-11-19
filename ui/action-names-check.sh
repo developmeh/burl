@@ -146,12 +146,11 @@ grep -hv '^[[:space:]]*#' "$keymap_dir"/keymap*.cr >> "$work/src.cr"
   # The search toggle walk's own tuples: `toggles << {"x", ...`.
   grep -hoP 'toggles\s*<<\s*\{\s*"\K[a-z0-9-]+(?=")' "$work/src.cr"
   # The keymap's rows: `row rows, c, 0, Key::Z, "undo", ...` (plan 1501
-  # slices 2a and 2b). Rows named `editor-*` and `direct-*` call a method
-  # directly and are not actions until slice 2c names them
-  # (`Keys::Binding#direct?`), so they are left out here. The minted
-  # `line-conflict-take:N` names do not match the pattern either.
+  # slices 2a to 2c). Rows named `direct-*` call a method directly and are
+  # not actions (each chain says why), so they are left out here. The
+  # minted `line-conflict-take:N` names do not match the pattern either.
   grep -hoP '^\s*row rows, [\w:]+, \d+, Key::\w+, "\K[a-z0-9-]+(?=")' "$work/src.cr" \
-    | grep -vE '^(editor|direct)-' || true
+    | grep -v '^direct-' || true
 } | resolve | sort -u > "$work/used"
 
 # --- the verdict, off a FILE and never off a pipe ---------------------

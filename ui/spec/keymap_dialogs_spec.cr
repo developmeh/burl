@@ -94,6 +94,15 @@ class Burl::UI::App
     "submenu=#{@context_submenu.open?} panels=#{@decorate_panels_open} filter=#{@search_filter_open}"
   end
 
+  # A question result's tint, as opening a question leaves it.
+  def kd_tint! : Nil
+    @asked_tint = {@body_note_id, "line"}
+  end
+
+  def kd_tinted? : Bool
+    !@asked_tint.nil?
+  end
+
   def kd_frame(mode : Keys::Mode, input : Keys::KeyInput) : Array(String)
     @key_input = input
     trace = @key_trace = [] of String
@@ -157,9 +166,14 @@ private def kd_press(mode : KdMode, chord : String, setup : Symbol? = nil) : {Ar
       with_test_db do |db|
         app = Burl::UI::App.new(Burl::Notes.new(db.db), db)
         state = app.kd_enter!(mode, setup)
+        app.kd_tint!
         File.write(log, "")
         keys, held = km_chord(chord)
         trace = app.kd_frame(mode, KmStubInput.new(keys, held))
+        # The tint lasts until the next key that does anything (plan 1501
+        # slice 2c1): a dialog key that ran something clears it, a direct
+        # row included, and a key that ran nothing leaves it.
+        app.kd_tinted?.should eq trace.empty?
         result = {File.read(log).lines, trace, state}
       end
     ensure

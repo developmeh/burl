@@ -2091,34 +2091,115 @@ module Burl
       # split there into motion, pointer and chords, so no method in the
       # chain is over the limit any more. The ordering the argument above
       # protects is kept, and `#update_editor_input` states it.
-      # Escape in the body editor: true when it was pressed and answered.
-      private def escape_edit_body? : Bool
-        return false unless Raylib::KeyboardKey::Escape.pressed?
-        # The pairs editor (#285) is the outermost layer when it is
-        # open: it has the keyboard, so Escape gives the keyboard
-        # back before it does anything to the carets or the mode.
-        if todo_pairs_panel_open?
-          close_todo_pairs_panel!
-          return true
+      # Escape in an editor: true when it was pressed and answered. The
+      # row is `Keys::DefaultRows.editor_commits`' `editor-escape`.
+      private def escape_editor? : Bool
+        dispatch_keys(Keys::Chain::EditorEscape) do |row|
+          fire!(row)
+          true
         end
-        # Escape unwinds one layer at a time: with several carets it
-        # drops back to one and stays in the editor, and only a
-        # second press leaves. Collapsing *and* leaving on the same
-        # press would make an accidental Ctrl+D cost the caret
-        # position as well as the extra cursors.
-        if @body_editor.cursors.size > 1
-          @body_editor.collapse_to_primary
-          return true
+      end
+
+      # `"editor-escape"`: unwinds one layer of whichever editor has the
+      # keys.
+      private def editor_escape! : Nil
+        case @mode
+        when Mode::EditBody
+          # The pairs editor (#285) is the outermost layer when it is
+          # open: it has the keyboard, so Escape gives the keyboard
+          # back before it does anything to the carets or the mode.
+          if todo_pairs_panel_open?
+            close_todo_pairs_panel!
+            return
+          end
+          # Escape unwinds one layer at a time: with several carets it
+          # drops back to one and stays in the editor, and only a
+          # second press leaves. Collapsing *and* leaving on the same
+          # press would make an accidental Ctrl+D cost the caret
+          # position as well as the extra cursors.
+          if @body_editor.cursors.size > 1
+            @body_editor.collapse_to_primary
+            return
+          end
+          leave_body_editor!
+        when Mode::EditGuidance
+          if @guidance_editor.cursors.size > 1
+            @guidance_editor.collapse_to_primary
+            return
+          end
+          leave_guidance_editor!
+        when Mode::EditRemark
+          if @remark_editor.cursors.size > 1
+            @remark_editor.collapse_to_primary
+            return
+          end
+          cancel_remark!
         end
-        leave_body_editor!
-        true
+        nil
+      end
+
+      # Whether an editor has the keys. The `editor-*` verbs act only then,
+      # as `"newline"` and `"indent-lines"` do: any scenario step can name
+      # them, and outside an editor `#input_editor` is the body behind the
+      # reading view, which an edit there would change without the guards
+      # that refuse one (burl-support2's break pass on plan 1501 slice 2c1;
+      # `keymap_dispatch_spec.cr`, "the editor-* verbs outside an editor").
+      private def editor_has_keys? : Bool
+        @mode.edit_body? || @mode.edit_guidance? || @mode.edit_remark?
+      end
+
+      # `"editor-undo"` and `"editor-redo"`.
+      private def editor_undo!(redo : Bool) : Nil
+        return unless editor_has_keys?
+        redo ? input_editor.redo : input_editor.undo
+        nil
+      end
+
+      # `"editor-left"` and the other motions. Left and Right move one
+      # character; Up, Down, Home and End run over the drawn rows
+      # (`#input_move_visual`).
+      private def editor_move!(kind : Symbol, extending : Bool) : Nil
+        return unless editor_has_keys?
+        ed = input_editor
+        case kind
+        when :left  then ed.move_left(extending)
+        when :right then ed.move_right(extending)
+        else             input_move_visual(kind, extending)
+        end
+        nil
+      end
+
+      # `"editor-delete-backward"` and `"editor-delete-forward"`.
+      # `#select_link_tokens!` first is where "Backspace deletes a bound
+      # link whole" lives (ticket #42). It selects the token at every caret
+      # that has one, so the delete after it is the ordinary one.
+      private def editor_delete!(backward : Bool) : Nil
+        return unless editor_has_keys?
+        ed = input_editor
+        select_link_tokens!(backward: backward) if @mode == Mode::EditBody
+        backward ? ed.delete_backward : ed.delete_forward
+        nil
+      end
+
+      # `"editor-select-next"`: Sublime's Ctrl+D, the word under the caret,
+      # then a caret at each further occurrence, one per press. An
+      # occurrence that would put an end of the selection inside a bound
+      # link is skipped rather than snapped (ticket #63): the caret cannot
+      # enter it, so it is not an occurrence.
+      private def editor_select_next! : Nil
+        return unless editor_has_keys?
+        body = @mode == Mode::EditBody
+        input_editor.select_next_occurrence do |from, to|
+          !body || (atomic_link_at(from).nil? && atomic_link_at(to).nil?)
+        end
+        nil
       end
 
       private def update_edit_body : Nil
         # Escape first, before anything reads the pointer: its own method
         # (plan 185's removal needed the branch room), still the first
         # thing asked, so the ordering above is unchanged.
-        return if escape_edit_body?
+        return if escape_editor?
 
         # Where this frame's mouse press goes, asked once (#235).
         #
@@ -2473,9 +2554,9 @@ module Burl
         # Three parts in the order the frame always ran them -- the keys
         # that move and edit, then the pointer, then the chords and the
         # typed characters -- split only so each is a readable size.
-        update_editor_motion(ed, body)
+        update_editor_motion(body)
         update_editor_pointer(mx, my, body, extending)
-        update_editor_chords(ed, body)
+        update_editor_chords(body)
         # The box follows its caret only on a frame that MOVED the caret
         # or changed the text, the way the body follows on typing. It used
         # to follow on every frame, which snapped a wheel scroll straight
@@ -2507,39 +2588,14 @@ module Burl
 
       # The arrows, Home/End, Enter, Tab, Backspace and Delete: independent
       # `if`s, so several keys can act in one frame. The rows, and the
-      # reason for each, are `Keys::DefaultRows.editor_motion`. Rows named
-      # `editor-*` call the text editor directly, as they always have.
-      private def update_editor_motion(ed : RaylibWidgets::TextEditor, body : Bool) : Nil
+      # reason for each, are `Keys::DefaultRows.editor_motion`; every row is
+      # an action (plan 1501 slice 2c1).
+      private def update_editor_motion(body : Bool) : Nil
         dispatch_keys(Keys::Chain::EditorMotion) do |row|
-          case row.action
-          when "nav-back"
-            # Note history, not editing: excluded from the guidance box. The
-            # row is taken anyway, so the Left motion does not also run.
-            fire!(row) if body
-          when "editor-left"         then ed.move_left(false)
-          when "editor-extend-left"  then ed.move_left(true)
-          when "editor-right"        then ed.move_right(false)
-          when "editor-extend-right" then ed.move_right(true)
-          when "editor-up"           then input_move_visual(:up, false)
-          when "editor-extend-up"    then input_move_visual(:up, true)
-          when "editor-down"         then input_move_visual(:down, false)
-          when "editor-extend-down"  then input_move_visual(:down, true)
-          when "editor-home"         then input_move_visual(:home, false)
-          when "editor-extend-home"  then input_move_visual(:home, true)
-          when "editor-end"          then input_move_visual(:end, false)
-          when "editor-extend-end"   then input_move_visual(:end, true)
-          when "editor-delete-backward", "editor-delete-forward"
-            # `#select_link_tokens!` first is where "Backspace deletes a
-            # bound link whole" lives (ticket #42). It selects the token at
-            # every caret that has one, so the delete after it is the
-            # ordinary one.
-            backward = row.action == "editor-delete-backward"
-            select_link_tokens!(backward: backward) if body
-            backward ? ed.delete_backward : ed.delete_forward
-          else
-            fire!(row)
-          end
-          traced!(row) if row.direct?
+          # Note history, not editing: `nav-back` is excluded from the
+          # guidance box and the remark box. The row is taken anyway, so the
+          # Left motion does not also run.
+          fire!(row) if body || row.action != "nav-back"
           true
         end
       end
@@ -2700,15 +2756,12 @@ module Burl
 
       # Undo, redo, the clipboard, select-all, Ctrl+D, Ctrl+Enter and
       # Ctrl+S -- or, with no Ctrl held, the characters typed this frame.
-      # The rows are `Keys::DefaultRows.editor_chords`, one `elsif`.
-      private def update_editor_chords(ed : RaylibWidgets::TextEditor, body : Bool) : Nil
+      # The rows are `Keys::DefaultRows.editor_chords`, one `elsif`, and
+      # every row is an action (plan 1501 slice 2c1).
+      private def update_editor_chords(body : Bool) : Nil
         if key_input.mods.accel?
           dispatch_keys(Keys::Chain::EditorChords) do |row|
             case row.action
-            when "editor-undo"
-              ed.undo
-            when "editor-redo"
-              ed.redo
             when "note-find", "next-action", "prev-action"
               # Only the body finds in its note (plan 410 slice 2, frame F2)
               # and has open items (plan 1501, NEXTACTION). In a guidance or
@@ -2721,15 +2774,6 @@ module Burl
               # left to the markdown-guidance ADR, so body only; elsewhere
               # the chord is taken and does nothing.
               fire!(row) if body
-            when "editor-select-next"
-              # Sublime's Ctrl+D: the word under the caret, then a caret at
-              # each further occurrence, one per press. An occurrence that
-              # would put an end of the selection inside a bound link is
-              # skipped rather than snapped (ticket #63): the caret cannot
-              # enter it, so it is not an occurrence.
-              ed.select_next_occurrence do |from, to|
-                !body || (atomic_link_at(from).nil? && atomic_link_at(to).nil?)
-              end
             when "save"
               # The one Ctrl chord from the tree that belongs here: Ctrl+O
               # and Ctrl+N abandon the note being typed into, and "save
@@ -2747,12 +2791,11 @@ module Burl
                 traced!(row)
               end
             else
-              # select-all, copy, cut and paste go through the action table
-              # so a scenario can name them: a script step cannot press a
-              # key (#99, #188, ticket #16).
+              # undo, redo, select-all, copy, cut, paste and Ctrl+D go
+              # through the action table so a scenario can name them: a
+              # script step cannot press a key (#99, #188, ticket #16).
               fire!(row)
             end
-            traced!(row) if row.direct?
             true
           end
         else

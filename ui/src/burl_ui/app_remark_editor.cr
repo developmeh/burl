@@ -472,18 +472,10 @@ module Burl
           drop_remark_for_lost_line!
           return
         end
-        if Raylib::KeyboardKey::Escape.pressed?
-          if @remark_editor.cursors.size > 1
-            @remark_editor.collapse_to_primary
-          else
-            cancel_remark!
-          end
-          return
-        end
-        if @accel_down.call && Raylib::KeyboardKey::Enter.pressed?
-          commit_remark!
-          return
-        end
+        # Escape drops extra carets, then cancels (`#editor_escape!`);
+        # Accel+Enter commits the remark.
+        return if escape_editor?
+        return if dispatch_keys(Keys::Chain::RemarkCommit) { |row| fire!(row); true }
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
         if Raylib::MouseButton::Left.pressed? && remark_press!(line, mx, my)
           return
