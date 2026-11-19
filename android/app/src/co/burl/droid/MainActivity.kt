@@ -144,7 +144,12 @@ class MainActivity : Activity() {
     }
 
     private fun showScreen(view: View, onBack: (() -> Unit)?) {
-        (web.parent as? ViewGroup)?.removeView(web)
+        // The WebView is kept across screens. Detach it from the screen it
+        // was on, unless `view` is the screen that now holds it: detaching
+        // it unconditionally emptied the notebook screen (seen on the S24).
+        var at = web.parent
+        while (at != null && at !== view) at = at.parent
+        if (at == null) (web.parent as? ViewGroup)?.removeView(web)
         root.removeAllViews()
         root.addView(view, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))

@@ -347,7 +347,8 @@ class Screens(private val a: Activity) {
                         setPadding(dp(12 + depth * 18), 0, dp(12), 0)
                         if (isChosen) background = rounded(Palette.ACCENT_BG, 24f)
                     }
-                    row.addView(text(if (!hasKids) " " else if (open) "▾" else "▸", 14f, Palette.MUTED).apply {
+                    row.addView(text(if (!hasKids) " " else if (open) "▾" else "▸", 14f, Palette.MUTED,
+                        gravity = Gravity.CENTER).apply {
                         if (hasKids) setOnClickListener { if (!expanded.add(t.id)) expanded.remove(t.id); render() }
                     }, LinearLayout.LayoutParams(dp(24), ViewGroup.LayoutParams.MATCH_PARENT).apply { })
                     row.addView(text(t.title, 15f, if (isChosen) Palette.ACCENT else Palette.INK, bold = isChosen).apply {
