@@ -37,3 +37,4 @@ archive_armed none
 # have seen.
 row 0 rendered_as text
 row 0 title Welcome
+body_drawn [ ] (A) Call Mom\n@phone +family\n[x] Buy milk\n@errands\n[ ] Write the +burl\ndesign addendum\n@desk, see [[Getting\nstarted]]\n[ ] (B) Review the\nrender goldens +burl

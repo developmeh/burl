@@ -25,3 +25,4 @@ body_lines 4
 # run wraps, and a wrapped run is recorded once per row.
 body_images attach-me.txt:not an image, attach-me.txt:not an image, attach-me.txt:not an image
 attachments attach-me.txt (2.0 KB)
+body_drawn The outline [image\nnot an image:\nattach-me.txt] and\nprose after it

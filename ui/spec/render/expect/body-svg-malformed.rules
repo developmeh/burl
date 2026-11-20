@@ -18,3 +18,4 @@ body_lines 4
 # Once per row the wrapped run lands on (`body-image-missing.rules`).
 body_images svg-broken.svg:not an image, svg-broken.svg:not an image, svg-broken.svg:not an image
 attachments svg-broken.svg (106 B)
+body_drawn The outline [image\nnot an image:\nsvg-broken.svg]\nand prose after it

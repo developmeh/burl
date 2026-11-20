@@ -31,3 +31,4 @@ body_lines 5
 body_images test-card.png:drawn
 body_image_size test-card.png 44 88
 attachments test-card.png (3.1 KB)
+body_drawn  after the\n\n\n\npicture

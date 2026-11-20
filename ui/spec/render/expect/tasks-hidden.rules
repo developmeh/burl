@@ -38,3 +38,4 @@ body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the
 # unchanged `task_counts` and `body_text` above, the difference between
 # "rows disappeared" and "rows disappeared because of the filter".
 body_lines 8
+body_drawn [ ] (A) Call Mom\n@phone +family\n[ ] Write the +burl\ndesign addendum\n@desk, see [[Getting\nstarted]]\n[ ] (B) Review the\nrender goldens +burl

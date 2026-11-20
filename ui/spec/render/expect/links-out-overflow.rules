@@ -26,3 +26,4 @@ links_out One (new), Two (new), Three (new), Four (new), Five (new)
 region context.backlinks 580 78 220 66
 region context.attachments 580 150 220 66
 region context.links_out 580 222 220 154
+body_drawn [[One]] [[Two]]\n[[Three]] [[Four]]\n[[Five]] [[Six]]

@@ -5,3 +5,4 @@ mode Tree
 # Since plan 369 slice 2 the footer bell takes 40 px from this zone; the
 # line still cuts cleanly with the footer's own "..".
 footer_file imported scenario-2.burl - 1 note(s) ..
+body_drawn [x] Buy milk\n@errands\n[ ] Write the\n+burl\ndesign\naddendum\n@desk, see\n[[Getting\nstarted]]\n[ ] (B)\nReview the\nrender\ngoldens\n+burl\n[ ] (A) Call\nMom\n@phone\n+family

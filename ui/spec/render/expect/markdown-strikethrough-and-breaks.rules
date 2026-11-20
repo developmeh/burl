@@ -31,3 +31,4 @@ row 2 title Examples
 row 2 depth 1
 body_text Plain ~~struck~~ plain.\n\nHard break\\nsplits this.\n\nSoft break\njoins this.\n\n~~Struck [[Getting started]]~~ and ~~struck **bold**~~.
 body_links Getting started, Getting started
+body_drawn Plain struck plain.\n\nHard break\nsplits this.\n\nSoft break joins\nthis.\n\nStruck [[Getting\nstarted]] and struck\nbold.

@@ -10,3 +10,4 @@ mode Tree
 selected 5
 body_links Bar
 body_links_dangling Bar
+body_drawn Second root note\n\nEscaped: ![[Bar]] here.\n\nA nested note ›\nDepth 2, with a bold claim, an italic aside, and some inline code.\n

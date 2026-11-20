@@ -24,3 +24,4 @@ body_text | Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain 
 # target that had accidentally been given a `link` instead of an
 # `action` would show up as several links pointing at "".
 body_links none
+body_drawn 2 rows\nfilter:[ + row ]\nColumnRowsNotes\n^v^v^v\nfirst1a\nplain\ncell\nsecond22another\none

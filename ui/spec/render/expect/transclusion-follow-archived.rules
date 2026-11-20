@@ -5,3 +5,4 @@
 mode Tree
 body_text an archived line with [[Welcome]]
 footer_chip read-only
+body_drawn an archived line with [[Welcome]]

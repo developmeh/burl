@@ -7,3 +7,4 @@
 mode Tree
 selected 5
 links_out A rather long note title th.. (new), Another rather lo.. (note missing)
+body_drawn Second root\nnote\n\nSee [[A rather long\nnote title that will\nnot fit]] and\n[[Another rather\nlong missing title]].

@@ -16,3 +16,4 @@ body_links_dangling none
 # **A hand.** The one thing in this corpus that asserts the cursor is
 # ever offered at all.
 body_link_cursor true
+body_drawn see [[Getting started]]\nBold, italic, and\ncoloured runs\n\nlive beside the plain\ntext, not inside it.

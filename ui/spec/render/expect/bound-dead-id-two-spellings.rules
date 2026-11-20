@@ -8,3 +8,4 @@ selected 5
 body_links Foo, Bar
 body_links_dangling Foo, Bar
 links_out Foo (note missing)
+body_drawn Second root note\n\nOne dead id, two spellings: [[Foo]] and [[Bar]].

@@ -10,3 +10,4 @@ body_text See [The outline](attach-me.txt) for details
 body_chips attach-me.txt:absent
 body_images
 attachments attach-me.txt (2.0 KB absent)
+body_drawn See The outline\nfor details

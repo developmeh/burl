@@ -31,3 +31,4 @@ body_lines 4
 # row and left the second blank would report one.
 body_images nowhere.png:not attached, nowhere.png:not attached, nowhere.png:not attached
 attachments none
+body_drawn A diagram [image\nnot attached:\nnowhere.png] and\nprose after it

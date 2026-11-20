@@ -4,3 +4,4 @@
 # firing is import-preview-declined's rule, on the same script.
 mode Tree
 footer_file imported scenario-2.burl - 1 note(s) reordered on both sides, this file's order kept
+body_drawn [x] Buy milk\n@errands\n[ ] Write the +burl\ndesign addendum\n@desk, see [[Getting\nstarted]]\n[ ] (B) Review the\nrender goldens +burl\n[ ] (A) Call Mom\n@phone +family

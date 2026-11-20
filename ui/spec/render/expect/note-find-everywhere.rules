@@ -7,3 +7,4 @@ search_text item
 search_query item
 note_find_open false
 note_find_bands 0
+body_drawn Searching 6 notes for\n"item"\nA nested note\n6\n7:- first item\n8:- second item\n9  - a nested one

@@ -20,3 +20,4 @@
 mode Search
 searches SEARCH "burl" @errands  0 x
 filters @errands  x | titles, body, tasks, tags
+body_drawn Searching 6 notes for "burl" @errands\nno hits\nignore the tag filters (2)

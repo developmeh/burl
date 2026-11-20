@@ -3,3 +3,4 @@
 mode Tree
 selected 3
 decorate_picked none
+body_drawn A nested note\n\nDepth 2, with a bold claim, an italic aside, and some inline code.\n\n[x] read the ticket\n\nThe render is deterministic across sessions on this host.\n\n[ ] write the ADR\n- second item\n- a nested one\n\ncrystal\nputs "hello"

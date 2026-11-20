@@ -4,3 +4,4 @@ mode Tree
 task_counts 2 open - 1 done
 read_caret before   - [ ] Child open
 read_focus yes
+body_drawn Nested\n\n[x] Parent done\n[ ] Child open\n[ ] Later open

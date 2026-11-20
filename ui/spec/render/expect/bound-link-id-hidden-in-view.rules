@@ -35,3 +35,4 @@ footer_chip nav
 # field ever stopped being computed, this goes red beside the richtext
 # one rather than leaving richtext as its only witness.
 body_links_dangling Getting started, Getting started
+body_drawn see [[Getting\nstarted]]Start here.

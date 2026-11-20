@@ -3,3 +3,4 @@
 # followed first, so nav-back lands there rather than staying put.
 mode Tree
 selected 1
+body_drawn D2 tree spike.

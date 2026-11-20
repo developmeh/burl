@@ -7,3 +7,4 @@ format markdown
 body_text ## Release {board: Todo, Doing, Done}\n\n### Todo {swimlane}\n\n- [ ] cut the notes\n\n### Doing {swimlane}\n\n- [ ] draw the lanes col:Doing\n\n### Done {swimlane}
 boards Todo[cut the notes] Doing[draw the lanes] Done[]
 board_drag none
+body_drawn Releaseboard\n\nTodo {swimlane}\n\nTodo1Doing1Done0\n[ ]cut the notes[ ]draw the lanes\n\n\nDoing {swimlane}\n\nDone {swimlane}

@@ -35,3 +35,4 @@ covered_by_design tree.guidance_mark panel.theme_editor 2
 # The theme editor panel is a modal drawn over the panes, so it covers part of
 # the context column's vertical rule (`App#host_panel_bounds`, app_kit.cr).
 covered_by_design context.rule panel.theme_editor 1
+body_drawn Bold, italic,\nand\ncoloured\nruns\n\nlive beside\nthe plain\ntext, not\ninside it.

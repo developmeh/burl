@@ -15,3 +15,4 @@ footer_save couldn't become writable - reopen to edit
 footer_file scena..
 region_count footer.bell 1
 bell - 0
+body_drawn [ ] (A) Call\nMom\n@phone\n+family\n[x] Buy milk\n@errands\n[ ] Write the\n+burl\ndesign\naddendum\n@desk, see\n[[Getting\nstarted]]\n[ ] (B)\nReview the\nrender\ngoldens\n+burl

@@ -9,3 +9,4 @@ search_text burlx
 # Enter -- a second reference would make this 66.
 region context.searches 580 28 220 44
 region body.results 400 0 160 348
+body_drawn Searching 6 notes for\n"burlx"\nno hits

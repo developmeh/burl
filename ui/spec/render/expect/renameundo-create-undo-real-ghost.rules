@@ -2,3 +2,4 @@
 mode Tree
 body_links_dangling none
 links_out Ghost
+body_drawn Host [[Ghost]] here.

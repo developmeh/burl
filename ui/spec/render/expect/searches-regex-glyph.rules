@@ -24,3 +24,4 @@ filters titles, body, tasks, tags
 region context.searches 580 28 220 44
 region context.filters.kinds 580 100 220 22
 region context.backlinks 580 178 220 44
+body_drawn Searching 6 notes for\n"burl" (regex)\nSecond root note\n2x 2026-08-01 Buy milk @errands\n3:Write the +burl design addendum @desk, see [[Getting started]]\n4:(B) Review the render goldens +burl

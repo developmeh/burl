@@ -48,3 +48,4 @@ search_text sqlite
 # ever stopped reflecting the opt-in, both arms would still pass,
 # because neither looked at it. Now one does.
 search_status Searching 9 notes for "sqlite" - 2 hits in 2 notes
+body_drawn Searching 9 notes for\n"sqlite"\nB current sqlite\n\nArchived (1)\nA retired sqlite

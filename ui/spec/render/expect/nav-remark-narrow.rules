@@ -8,3 +8,4 @@ region body.remark_card 432 228 128 132
 region body.remark_triangle 409 80 6 11
 region body.remark_triangle 405 170 11 6
 region body.remark_triangle 409 388 6 11
+body_drawn Release\nchecklist\n\n- Run just check\nbefore the tag\n- Tag v1.64.0 once\nthe check is green\n- Write the\nchangelog from\nthe merge bodies\n1 remark on this line\n08-23 14:35\ncheck this\nagainst the\ngolden first\n+ add remark\n\nShip after the\ncheck is green. The\nrelease notes go to\nthe list and the tag\ngoes to sr.ht last.

@@ -7,3 +7,4 @@ selected 3
 body_caret none
 footer_chip read-only
 body_text # A nested note\n\nDepth 2, with a **bold** claim, an *italic* aside, and some `inline` code.\nIt also points at [[A note nobody wrote]] and [[Welcome]], two links in one card.\ndraw, to list and to follow.\n\n- first item\n- second item\n  - a nested one\n\n```crystal\nputs "hello" # [[A note nobody wrote]] and [[Welcome]]\n```
+body_drawn A nested note\n\nDepth 2, with a bold claim, an italic aside, and some inline code. It also points at [[A\nnote nobody wrote]] and [[Welcome]], two links in one card. draw, to list and to\nfollow.\n\n- first item\n- second item\n- a nested one\n\ncrystal\nputs "hello" # [[A note nobody wrote]] and [[Welcome]]

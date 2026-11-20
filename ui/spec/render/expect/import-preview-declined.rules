@@ -7,3 +7,4 @@
 mode MergePreview
 merge_preview scenario-2.burl 0 1 0
 merge_preview_declined 1
+body_drawn [x] Buy milk @errands\n[ ] Write the +burl design addendum @desk, see\n[[Getting started]]\n[ ] (B) Review the render goldens +burl\n[ ] (A) Call Mom @phone +family

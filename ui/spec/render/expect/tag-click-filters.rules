@@ -28,3 +28,4 @@ filters @desk,  x | titles, body, tasks, tags
 # Only this one survives the drawing moving, which is why it exists:
 # three coordinates went stale in this lane in a day.
 body_actions tag:@errands | tag:+burl | tag:@desk, | tag:+burl
+body_drawn Searching 6 notes for "burl" @desk,\nSecond root note\n2x 2026-08-01 Buy milk @errands\n3:Write the +burl design addendum @desk, see [[Getting started]]\n4(B) Review the render goldens +burl

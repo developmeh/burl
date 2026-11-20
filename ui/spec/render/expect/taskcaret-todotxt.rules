@@ -3,3 +3,4 @@ mode Tree
 task_counts 2 open - 1 done
 read_caret before (A) Open thing +burl
 read_focus yes
+body_drawn [x] Finished thing\n[ ] (A) Open thing +burl\n[ ] Another open thing

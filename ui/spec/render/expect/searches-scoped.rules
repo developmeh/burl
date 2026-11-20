@@ -39,3 +39,4 @@ region context.filters 580 78 220 66
 # RESERVED because nothing draws a kinds row yet.
 region context.filters.kinds 580 100 220 22
 region context.filters.scope 580 122 220 22
+body_drawn Searching 1 of 6 notes\nfor "burl"\nSecond root note\n2x 2026-08-01 Buy milk @errands\n3:Write the +burl design addendum @desk, see [[Getting started]]\n4:(B) Review the render goldens +burl

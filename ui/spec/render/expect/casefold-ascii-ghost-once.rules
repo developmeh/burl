@@ -7,3 +7,4 @@ selected 5
 body_links Ghost, ghost
 body_links_dangling Ghost, ghost
 links_out Ghost (new)
+body_drawn Second root note\n\nOne missing note: [[Ghost]], and again: [[ghost]].

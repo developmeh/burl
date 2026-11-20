@@ -7,3 +7,4 @@ format markdown
 body_text ## Release {board}\n\n### Todo {swimlane}\n\n- [ ] cut the notes\n- [ ] record the goldens\n\n### Doing {swimlane}\n\n- [ ] draw the lanes\n\n### Notes\n\nAsk Paul about the sync story.\n\n- [ ] measure the drain
 boards Todo[cut the notes; record the goldens] Doing[draw the lanes; measure the drain]
 board_drag moving 1 card to Doing, above "measure the drain" - release to drop, Esc to cancel
+body_drawn Releaseboard\n\nTodo2Doing2+\n[ ]cut the notes[ ]draw the lanes\n\n\n\n[ ]measure the drain\n\n\nmoving 1 card to Doing, above "measure the drain" - release to drop, Esc to cancel\n\nNotes\n\nAsk Paul about the sync story.

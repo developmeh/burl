@@ -8,3 +8,4 @@ region drawer 0 324 800 106
 region body.results 400 0 160 324
 search_status Searching 6 notes for +burl - 2 hits in 1 note
 region drawer.filter 166 378 57 22
+body_drawn Searching 6 notes for\n+burl\nSecond root note\n2x 2026-08-01 Buy milk @errands\n3:Write the +burl design addendum @desk, see [[Getting started]]\n4:(B) Review the render goldens +burl

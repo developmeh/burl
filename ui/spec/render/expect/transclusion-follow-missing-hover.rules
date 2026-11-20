@@ -2,3 +2,4 @@
 mode Tree
 body_link_cursor true
 footer_file A nested note - line missing
+body_drawn Second root note\n\nThe claim I keep citing, which lives in another note and follows it:\n\nA nested note › line missing\nDepth 2, with a bold claim\n\nAnd my own line after it, back at the host's margin with a blank row between.

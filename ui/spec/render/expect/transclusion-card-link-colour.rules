@@ -19,3 +19,4 @@ body_text # Getting started\n\nThree cards whose lines link a note nobody wrote:
 body_links Welcome, Welcome, Welcome
 body_card_links A note nobody wrote, Welcome, A note nobody wrote, Welcome, A note nobody wrote, Welcome
 body_card_links_dangling A note nobody wrote, A note nobody wrote, A note nobody wrote
+body_drawn Getting started\n\nThree cards whose lines link a note nobody wrote:\n\nA nested note ›\nIt also points at [[A note nobody wrote]] and [[Welcome]], two links in one card.\n\nA nested note ›crystal\nputs "hello" # [[A note nobody wrote]] and [[Welcome]]\n\nAnother one ›\nlive beside the plain text, not inside it. [[A note nobody wrote]] [[Welcome]]\n

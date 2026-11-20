@@ -6,3 +6,4 @@ remark_cards 0
 region body.remark_triangle 409 58 6 11
 region body.remark_triangle 409 102 6 11
 region body.remark_triangle 409 146 6 11
+body_drawn Release checklist\n\n- Run just check before the tag\n- Tag v1.64.0 once the check is green\n- Write the changelog from the merge bodies\n\nShip after the check is green. The release notes go to the list and the tag goes to sr.ht\nlast.

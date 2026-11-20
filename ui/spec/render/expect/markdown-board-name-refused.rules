@@ -8,3 +8,4 @@ body_text ## Release v1.69 {board: Todo, Doing, Done}\n\n- [ ] cut the v1.69 not
 boards Todo[cut the v1.69 notes; tables: burl-md reads rows] Doing[boards: draw the lanes; record the goldens] Done[fork guidance read-only; audit-drains]
 board_drag name the new column - Enter to make it, Esc to cancel
 footer_file a column needs a name
+body_drawn Release v1.69board\n\nTodo2Doing2Done2column name\n[ ]cut the v1.69 notes[ ]boards: draw the[x]fork guidance[ ]record the goldens\nlanesread-only\n[ ]tables: burl-md1 of 2 subtasks\nreads rows[x]audit-drains\n\n\n\n\nname the new column - Enter to make it, Esc to cancel
