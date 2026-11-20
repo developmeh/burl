@@ -183,6 +183,19 @@ module Burl
         @relayout_view_screen = {@body_note_id, screen}
       end
 
+      # A reload that shows the noted note back in the list, not by a switch
+      # (another program or a drain set its view, plan 285 RELAYOUT-
+      # VIEWLEAK): the noted row is for a switch back, and none is coming,
+      # so it goes. Kept, it was applied at the note's next return to the
+      # list, from a later trip that noted nothing because the caret was
+      # off screen: measured, scroll 19 against 0 for the same trip with
+      # no history. A reload that keeps the note in the matrix or the
+      # calendar keeps the row, as a reload of another note does.
+      private def forget_view_switch_row_if_back_in_list! : Nil
+        pending = @relayout_view_screen || return
+        @relayout_view_screen = nil if pending[0] == @body_note_id && @body_view.nil? # rule:viewleak
+      end
+
       # After the switch: back in a view that lays the caret out, the
       # noted row is applied at the next body draw, through CARETBOUNCE
       # C3's deferred keep (app_caret_anchor.cr), since the new view is
