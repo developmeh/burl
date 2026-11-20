@@ -62,7 +62,7 @@ Every save that changes the notebook records a checkpoint, an earlier state of t
 
 ## Note format and icon
 
-Right-click a row and choose **Format:** to pick plain, markdown, todotxt (the menu's name for todo.txt), richtext or code. See [writing](writing.md) for what each does.
+Right-click a row and choose **Format:** to pick plain, markdown, todotxt (the menu's name for todo.txt), richtext, code or recipe. See [writing](writing.md) for what each does.
 
 Choose **Icon...** (or Ctrl/Cmd+I) to give the note a marker symbol: `.`, `*`, `+`, `-`, `!`, `?`, `#` or `@`.
 

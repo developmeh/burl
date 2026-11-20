@@ -15,6 +15,7 @@ Each note has one format, chosen from right-click > **Format:** (see [notebooks 
 | todotxt | The menu's name for todo.txt: a task list, one task per line; see [tasks](tasks.md) |
 | richtext | Bold, italic, red and blue text, set with toolbar buttons while editing |
 | code | Syntax highlighted by file extension |
+| recipe | A list of steps, one per line, that burl checks and can run |
 
 Fenced code blocks in markdown are highlighted too (Crystal, Python, SQL, Nix, shell, C and C++, CSS, Go, Rust, JavaScript and TypeScript, Java, HTML, XML and SVG).
 

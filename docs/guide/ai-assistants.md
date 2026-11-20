@@ -21,7 +21,7 @@ Any other MCP client takes the same two pieces, a command and an argument. In a 
       }
     }
 
-`burl-mcp` ships as its own package; the README's [Install](../../README.md#install) section says how to get it onto your `PATH`. The client starts `burl-mcp` itself, so nothing listens on a port and there is nothing to start or stop by hand.
+`burl-mcp` ships as its own package. The Linux installer and the macOS `burl.app` include it, and with Nix it is `nix profile install 'git+https://git.sr.ht/~ninjapanzer/burl#burl-mcp'`; see the README's [Install](../../README.md#install) section. The client starts `burl-mcp` itself, so nothing listens on a port and there is nothing to start or stop by hand.
 
 The notebook is fixed by that configuration. An assistant cannot ask the server to open a different file. If the path does not exist, `burl-mcp` refuses to start and suggests `burl-backend create PATH` or creating the notebook in burl first. To work in two notebooks, register two servers under two names.
 
@@ -41,7 +41,7 @@ The assistant gets a tool for each of these:
 - **Write.** Create, rename, move, change the format of, and delete notes; restore deleted ones; add or change lines; add and remove attachments; create, edit, complete, move and delete tasks; keep a search as a saved view.
 - **Archive.** Archive a note and every note under it. An archived note refuses every other write, including new children, notes moved or restored into it, and guidance, so an assistant cannot change what you have put away.
 - **Ask.** Put a question in a note and read your answer later (see below). Close a question nobody will answer, so it stops counting as open, or reopen one; see [closing a question](remarks-and-questions.md#close-a-question-nobody-will-answer).
-- **Read your remarks.** List the remarks you wrote in your notes. The assistant treats them as feedback addressed to it.
+- **Read and write remarks.** List the remarks you wrote in your notes; the assistant treats them as feedback addressed to it. It can also add a remark of its own, remove one, and restore one it removed. Its remarks show its name; see [remarks](remarks-and-questions.md).
 - **Create a new notebook.** Make a separate `.burl` file at a path it names. The server keeps serving the original notebook.
 
 Your client lists the exact tools and their descriptions when it connects; the list changes between releases, so it is not repeated here.
@@ -60,7 +60,6 @@ Through the MCP tools alone, an assistant only reports: it can say what a drain 
 ## What an assistant cannot do
 
 - **Answer a write conflict.** When two writers change the same line at once, the assistant can list the line and show base, mine and theirs, but only you decide, in the gutter.
-- **Write remarks.** Remarks are yours; the assistant can only read them. No tool or `burl-backend` command writes one.
 - **Accept guidance.** The MCP tools have no way to accept rules written for the assistant; you accept them in burl or with `burl-backend guidance` (next section). An assistant with a shell can run that command too, so accept only guidance you have read.
 - **Answer your questions.** It asks and reads your answers, and no tool answers one. Its line-editing tools can still tick a checkbox like any other text, so a question counts as answered by you only if you ticked it.
 

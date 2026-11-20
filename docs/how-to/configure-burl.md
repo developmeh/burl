@@ -129,6 +129,7 @@ and the transfer is not encrypted.
 | `tab_size` | 4 | 1–8 | how wide a tab renders |
 | `image_scale_percent` | 100 | 10–100 | inline image display scale |
 | `spellcheck` | true | bool | whether the spellcheck layer runs (ADR-0022) |
+| `keep_place` | true | bool | **"Keep my place" in the panel.** The tree keeps your scroll position and open folders when another writer adds, moves or deletes notes. Off, the tree always scrolls the selection back into view |
 | `composite_frames` | true | bool | **"Slow when idle" in the panel.** Whether idle frames are reused instead of redrawn (#324/#326) — see the trap below |
 | `idle_fps` | 15 | 1–60 | the frame rate while idle. Does nothing while `composite_frames` is off |
 | `show_note_ids` | false | bool | whether each tree row shows its note id at the right end. Not in the settings panel: the menu's *Show > Show note ids* and Ctrl/Cmd+J toggle it |
@@ -140,6 +141,8 @@ and the transfer is not encrypted.
 | `context_pane_width` | 220 | 170–700 | the width in pixels of the CONTEXT column, written when you drag its edge. A narrow window can grant less than the stored width |
 | `context_section_rows` | `{}` | region id → 1–200, or 0 for all | how many rows each bounded CONTEXT section shows, keyed by region id such as `context.backlinks`. A section with no entry shows 5; its header's right-click menu offers 5, 10, 20 and all |
 | `svg_origins` | `{}` | — | for each SVG attached from this machine, the folder it came from, so the CONTEXT column's "copy its pictures" row can find the files again. Keyed by notebook path, note id and file name; meaningful on this machine only |
+| `key_overrides` | absent | — | your own key bindings: each entry is `"<mode>:<chord>"` and the action it runs, and an empty action unbinds the chord in that mode. Absent until you change a key |
+| `updates_windows` | `{}` | — | the tab last chosen in the Updates view, per notebook path. Kept here and not in the notebook, because it records what you last looked at on this machine |
 | `tracing_enabled` | false | bool | whether burl sends traces to a collector. It still needs an endpoint. Set from the settings panel's *Tracing...* entry |
 | `tracing_endpoint` | `""` | a URL | the collector's OTLP/HTTP address, such as `http://lenovo-server:4318` |
 | `tracing_ca_file` | `""` | a path | a CA certificate for the collector. A leading `~` is expanded |

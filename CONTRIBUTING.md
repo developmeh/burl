@@ -732,9 +732,7 @@ how the list recognizes a patch.
 [list's archive](https://lists.sr.ht/~ninjapanzer/burl-devel), as a
 thread and as a patchset with a status. No CI runs on it: the
 repository's one build manifest is for releases and ends at once on
-anything else. A maintainer applies the patch, runs the full check on a
-builder that has performance budgets, and replies on the thread with the
-result or with review comments.
+anything else.
 
 **Sending a revision.** Reply to review comments inline, on the list.
 When the patch changes, amend or rebase your commits and send them again

@@ -368,6 +368,5 @@ set, wins on both: the directory is then *$XDG_CONFIG_HOME/burl/*.
 
 Fuller worked examples for reintegration live in
 *docs/how-to/reintegrate-a-copy.md*, and for *snapshot*/*serve*/*fetch*/
-*rehydrate* in *README.md*'s "Handing a copy to another machine",
-"Exporting a copy without the attachment bytes" and "Fetching those
-bytes back" sections, both in the burl source tree.
+*rehydrate* in *docs/guide/export-and-sync.md*, both in the burl source
+tree.

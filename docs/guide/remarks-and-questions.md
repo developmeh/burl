@@ -16,7 +16,7 @@ A line with remarks shows an amber mark and a count; click it to open the remark
 
 The ANNOTATIONS section of the context column lists the remarks in the open note; click a row to scroll to its line. The footer shows "N remarked lines".
 
-A remark card shows when it was written, not who wrote it.
+A remark card shows when it was written. A remark an assistant wrote also shows the assistant's name; your own show the time only.
 
 ## Answer a question
 
@@ -55,7 +55,7 @@ A note counts as looked at when you leave it after it has been open for about tw
 
 The green tint, the red wedge and the changes view are drawn for markdown notes and for todo.txt notes in their list view (see [Tasks](tasks.md)). Notes in the plain, richtext and code formats (see [Writing in a note](writing.md)), and todo.txt's matrix and calendar views, show only the bold title and the footer count.
 
-The What changed setting is saved in the notebook, so a copy of the whole file carries it; merging another copy in does not change it. What you last looked at is kept per device, so each computer keeps its own record for the notebook. The first time a computer opens the notebook with What changed on, it counts every note as seen at that moment, and marks only the changes after it.
+The What changed setting is saved in the notebook, so a copy of the whole file carries it. When two copies merge, a change made in only one of them is kept, and if both changed it the later change wins. What you last looked at is kept per device, so each computer keeps its own record for the notebook. The first time a computer opens the notebook with What changed on, it counts every note as seen at that moment, and marks only the changes after it.
 
 ## The bell in the footer
 
