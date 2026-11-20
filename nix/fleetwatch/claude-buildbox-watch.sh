@@ -149,6 +149,44 @@ poll_box() {
         *)       BOX_LINE="$(yel "$state") $type" ;;
     esac
 }
+
+# --- other burl boxes (plan 281: the v1.75.0 mutation box) ------------
+# Every instance AWS holds tagged `burl-*` other than the build box, while
+# it is pending, running or stopping: one line each under the build box's
+# section. Its own call, so the build box's line, its state and its
+# box-stream are exactly as before. box.sh's name_orphans asks only for
+# `burl-buildbox`, so it never sees these. Read over AWS only: an ssh
+# session counts as busy to that box's idle auto-down and would keep it
+# up. An aws failure says so, as poll_box's does, and never reads as none.
+OTHER_LINES=""
+poll_other_boxes() {
+    [ -x "${AWS_BIN:-}" ] || return
+    local rows name state type launch up price lines=()
+    if ! rows="$("$AWS_BIN" ec2 describe-instances --profile "$BOX_PROFILE" --region "$BOX_REGION" \
+        --filters 'Name=tag:Name,Values=burl-*' Name=instance-state-name,Values=pending,running,stopping \
+        --query 'Reservations[].Instances[].[Tags[?Key==`Name`]|[0].Value,State.Name,InstanceType,LaunchTime]' \
+        --output text 2>/dev/null)"; then
+        OTHER_LINES="$(red 'other boxes: aws error')"; return
+    fi
+    while IFS=$'\t' read -r name state type launch; do
+        [ -n "$name" ] || continue
+        [ "$name" != burl-buildbox ] || continue # rule:otherskipbuildbox
+        up=""
+        if [ "$state" = running ] && [ -n "${launch:-}" ]; then
+            up=" up $(age $(( $(date +%s) - $(date -d "$launch" +%s 2>/dev/null || date +%s) )))"
+        fi
+        price="$("$AWS_BIN" ec2 describe-spot-price-history --profile "$BOX_PROFILE" --region "$BOX_REGION" \
+            --instance-types "$type" --product-descriptions Linux/UNIX \
+            --start-time "$(date -u +%Y-%m-%dT%H:%M:%S)" \
+            --query 'SpotPriceHistory[].SpotPrice' --output text 2>/dev/null | tr '\t' '\n' | sort -n | head -1)"
+        case "$state" in
+            running) lines+=("$(bold "$name") $(grn running) $type$up${price:+ $(dim "~\$${price:0:5}/h")}") ;;
+            *)       lines+=("$(bold "$name") $(yel "$state") $type") ;;
+        esac
+    done <<<"$rows"
+    OTHER_LINES="$(printf '%s\n' "${lines[@]+"${lines[@]}"}")"
+}
+
 # The reader of the box's kwike stream: one box-stream while the box is
 # running, killed by its pid when it is not. Called after every poll_box.
 STREAM_PID=""
@@ -529,7 +567,10 @@ right_col() {
                 printf '%s\n' "${BOX_LINE:-$(dim 'not read yet')}"
                 stat_lines "$BOX_STAT"
                 printf '%s\n' "$(dim jobs)"
-                job_lines "$BOX_JOBS" ;;
+                job_lines "$BOX_JOBS"
+                # Other burl boxes, one line each, only when there are any:
+                # with none, this section is byte for byte what it was.
+                [ -z "$OTHER_LINES" ] || { echo; printf '%s\n' "$OTHER_LINES"; } ;;
             login)
                 printf '%s\n' "$(bold "$name")"
                 printf '%s\n' "${DESK_LINE:-$(dim 'not read yet')}"
@@ -595,7 +636,7 @@ frame() {
 pane_w="$(tput cols 2>/dev/null || echo 80)"
 if [ "$pane_w" -ge 90 ]; then COL_W=$(( pane_w / 2 - 1 )); else COL_W=$pane_w; fi
 
-poll_usage; poll_box
+poll_usage; poll_box; poll_other_boxes
 # --once shows what the stream already holds; it starts no reader.
 if [ "$MODE" = once ]; then resolve_stream; poll_box_stat; poll_desk; poll_xb; frame; exit 0; fi
 stream_ctl; poll_box_stat
@@ -610,7 +651,7 @@ while true; do
     # redraws the bars at once rather than at the next 300 s poll.
     cur_w="$(tput cols 2>/dev/null || echo 80)"
     if [ $(( now - USAGE_AT )) -ge 300 ] || [ "$cur_w" != "${LAST_W:-}" ]; then LAST_W=$cur_w; poll_usage; fi
-    [ $(( now - BOX_AT )) -ge 60 ] && { poll_box; stream_ctl; }
+    [ $(( now - BOX_AT )) -ge 60 ] && { poll_box; poll_other_boxes; stream_ctl; }
     [ $(( now - BOX_DISK_AT )) -ge 30 ] && { poll_box_stat; desk_ctl; poll_desk; xb_ctl; poll_xb; }
     out="$(frame)"
     printf '\033[H\033[2J%s\n' "$out"
