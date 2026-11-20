@@ -727,7 +727,22 @@ module Burl
         draw_text("cancel", cancel[0] + 8, cancel[1] + 2, EMBED_HEADER_SIZE + 2, Palette.text)
         record_region("body.remark_add_button", *add)
         record_region("body.remark_cancel_button", *cancel)
-        draw_text("Ctrl+Enter / Esc", cancel[0] + cancel[2] + 16, cancel[1] + 4, EMBED_HEADER_SIZE, Palette.muted)
+        draw_remark_hint(cancel)
+      end
+
+      REMARK_HINT = "Ctrl+Enter / Esc"
+
+      # The shortcuts muted after [cancel], only where the whole of them
+      # fits inside the body pane (plan 185 backlog, burl-ff): at 800x450
+      # the pane ends before [cancel]'s right edge plus the gap, and the hint
+      # ran under CONTEXT, where none of it showed. Dropped rather than cut,
+      # as the hover count is (D1); the two buttons say what they do.
+      private def draw_remark_hint(cancel : {Int32, Int32, Int32, Int32}) : Nil
+        x = cancel[0] + cancel[2] + 16
+        w = measure_text(REMARK_HINT, EMBED_HEADER_SIZE)
+        return if x + w > @body_pane_x + @body_pane_width # rule:hintfits
+        draw_text(REMARK_HINT, x, cancel[1] + 4, EMBED_HEADER_SIZE, Palette.muted)
+        record_region("body.remark_hint", x, cancel[1] + 4, w, EMBED_HEADER_SIZE)
       end
 
       # One card row at `y` (the text baseline row the buffer loop uses):

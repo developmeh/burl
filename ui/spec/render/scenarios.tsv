@@ -7219,6 +7219,11 @@ remark-card-narrow	expand-all,edit-body,select-all,clipboard:mine at the desk\na
 # editor -- typed text, the caret, and [add] [cancel] with their
 # shortcuts muted beside them.
 remark-adding	expand-all,edit-body,select-all,clipboard:mine at the desk\na plain line under it\nthird line remarked,paste,annotate:0:is this still true after the 542 rebuild or did the page count move when it ran?,annotate:0:yes re-measured on 3bdcc200 and the rules line still holds,annotate:0:then note it in HANDOFF under the standing facts,annotate:2:check this against the golden before the lane is briefed,remark-toggle:0,remark-begin:0,type:then close the ticket too	4	1280x800
+# Plan 185 backlog (burl-ff, 2026-10-06): remark-adding at burl's own 800x450.
+# The body pane ends at x 560, before [cancel] plus the gap, so the
+# "Ctrl+Enter / Esc" hint does not fit: it is not drawn, rather than running
+# under CONTEXT where none of it showed.
+remark-adding-small	expand-all,edit-body,select-all,clipboard:mine at the desk\na plain line under it\nthird line remarked,paste,annotate:0:is this still true after the 542 rebuild or did the page count move when it ran?,annotate:0:yes re-measured on 3bdcc200 and the rules line still holds,annotate:0:then note it in HANDOFF under the standing facts,annotate:2:check this against the golden before the lane is briefed,remark-toggle:0,remark-begin:0,type:then close the ticket too	4
 # Frame C5: the faint "+" on line 1, which has no remarks: a card titled
 # "new remark" with its editor already open and empty.
 remark-first-open	expand-all,edit-body,select-all,clipboard:mine at the desk\na plain line under it\nthird line remarked,paste,annotate:0:is this still true after the 542 rebuild or did the page count move when it ran?,annotate:0:yes re-measured on 3bdcc200 and the rules line still holds,annotate:0:then note it in HANDOFF under the standing facts,annotate:2:check this against the golden before the lane is briefed,remark-plus:1	4	1280x800
