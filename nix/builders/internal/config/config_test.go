@@ -74,6 +74,7 @@ func TestValidationRefuses(t *testing.T) {
 		{"zero slots", "slots = 3", "slots = 0", "slots must be at least 1"},
 		{"spaces in host", `host = "buildbox"`, `host = "build box"`, "no spaces"},
 		{"noanswer file names a lock", `noanswer_file = "desk-noanswer"`, `noanswer_file = "boxcheck1"`, "a lock file's name"},
+		{"negative stall timeout", "# stall_timeout = 1200", "stall_timeout = -1", "stall_timeout = -1"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -118,5 +119,26 @@ answers = ["true"]
 	}
 	if !strings.Contains(c.Machines(), "ssh-ng://nix@attic x86_64-linux /k 4 8 - - -\n") {
 		t.Fatalf("machines =\n%s", c.Machines())
+	}
+}
+
+// The stall watchdog's timeout: unset is 20 minutes, a value is taken as
+// given, and 0, which turns the watchdog off, is not read as unset.
+func TestStallTimeout(t *testing.T) {
+	text, c := example(t)
+	if got := c.Stall(); got != 1200 {
+		t.Fatalf("unset: Stall() = %d, want 1200", got)
+	}
+	for _, tc := range []struct {
+		line string
+		want int
+	}{{"stall_timeout = 3600", 3600}, {"stall_timeout = 0", 0}} {
+		set, err := Parse(strings.Replace(text, "# stall_timeout = 1200", tc.line, 1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := set.Stall(); got != tc.want {
+			t.Fatalf("%s: Stall() = %d, want %d", tc.line, got, tc.want)
+		}
 	}
 }

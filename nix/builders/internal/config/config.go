@@ -24,6 +24,20 @@ type Config struct {
 	// fleet board reads the same folder (claude-mod/hooks/slots.ts).
 	SlotDir  string    `toml:"slot_dir"`
 	Builders []Builder `toml:"builder"`
+	// StallTimeout is `burl-route run`'s watchdog, in seconds: the
+	// longest a run's logs may go unwritten before it is killed and its
+	// slot freed (plan 281, STALL WATCHDOG). Unset is 1200 (20 min); 0
+	// turns the watchdog off. BURL_STALL_TIMEOUT overrides it for one run.
+	StallTimeout *int `toml:"stall_timeout"`
+}
+
+// Stall is the watchdog's timeout in seconds, 1200 when the file says
+// nothing.
+func (c *Config) Stall() int {
+	if c.StallTimeout == nil {
+		return 1200
+	}
+	return *c.StallTimeout
 }
 
 // Builder is one [[builder]] entry.
@@ -207,6 +221,9 @@ func oneOf(field, v string, allowed ...string) error {
 func (c *Config) Validate() error {
 	if c.SlotDir == "" {
 		return fmt.Errorf("slot_dir is required")
+	}
+	if c.StallTimeout != nil && *c.StallTimeout < 0 {
+		return fmt.Errorf("stall_timeout = %d, want 0 (off) or more seconds", *c.StallTimeout)
 	}
 	if len(c.Builders) == 0 {
 		return fmt.Errorf("no [[builder]] entries")

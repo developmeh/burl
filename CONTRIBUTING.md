@@ -278,6 +278,28 @@ pinned and pays none of this.
 The reservation is a file, `reserved-<builder>`, in the slot directory.
 Every message about one names that file.
 
+**A run whose logs stop is killed, and its slot freed.** burl-route
+watches a run's logs and kills it when none has been written for 20
+minutes. The logs are the run's stdout and stderr, when they are files,
+and every file a `logs -> PATH` line in them names. That inner file is
+where `just check` sends all of `nix flake check`, and it writes its own
+output only at the start and the end. On a stall it prints
+
+    burl-buildslot: STALLED: no log write since 15:04 (20 min), last line: ...
+
+then kills the run's whole process group, frees the slot and exits 124.
+A run whose stdout and stderr are not files, such as one in a terminal,
+has nothing to watch. It runs unwatched and says so in one line.
+
+**The timeout is the longest silent phase you would accept from a
+healthy run**, such as one large `copying path` that prints nothing
+while it copies. To allow a longer one for a single run, give the
+seconds in `BURL_STALL_TIMEOUT`; 0 turns the watchdog off for that run:
+
+    BURL_STALL_TIMEOUT=3600 BURL_BUILD_KIND=boxcheck ~/.claude/burl-buildslot.sh nix develop -c just check > LOG 2>&1
+
+`stall_timeout` in `builders.toml` sets it for every run.
+
 The goldens compare exactly only on a machine whose renderer
 `ui/spec/render/golden.renderer` lists. That file holds one block per
 renderer shown to draw every golden byte for byte, today a laptop and the
