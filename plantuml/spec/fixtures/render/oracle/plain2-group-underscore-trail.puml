@@ -1,0 +1,5 @@
+@startuml
+group trail_
+A -> B : m
+end
+@enduml

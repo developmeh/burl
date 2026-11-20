@@ -1,0 +1,7 @@
+@startuml
+alt x
+A -> B : m
+else say "hi"
+A -> B : n
+end
+@enduml

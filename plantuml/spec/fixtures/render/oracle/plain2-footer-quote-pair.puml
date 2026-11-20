@@ -1,0 +1,4 @@
+@startuml
+footer say "hi"
+A -> B : m
+@enduml

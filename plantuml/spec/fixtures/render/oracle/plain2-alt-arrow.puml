@@ -1,0 +1,5 @@
+@startuml
+alt a -> b
+A -> B : m
+end
+@enduml

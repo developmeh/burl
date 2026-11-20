@@ -1,0 +1,5 @@
+@startuml
+group Blocks#append
+A -> B : m
+end
+@enduml

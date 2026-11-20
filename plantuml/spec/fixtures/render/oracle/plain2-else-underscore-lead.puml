@@ -1,0 +1,7 @@
+@startuml
+alt x
+A -> B : m
+else _lead
+A -> B : n
+end
+@enduml

@@ -1,0 +1,4 @@
+@startuml
+caption trail_
+A -> B : m
+@enduml

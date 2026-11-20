@@ -1,0 +1,4 @@
+@startuml
+caption Blocks#append
+A -> B : m
+@enduml

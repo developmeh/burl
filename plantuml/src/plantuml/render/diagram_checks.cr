@@ -72,6 +72,16 @@ module PlantUML::Render
       creole?(text.gsub(PLAIN, ""))
     end
 
+    # The same, for a place that also reads a monospace run (a divider, a
+    # group's and an else's label, a legend's line, the title and the
+    # chrome; 11 S24): beside a run it is `creole?` of the unwrapped text,
+    # because what a run's text does with `PLAIN`'s characters is
+    # unmeasured.
+    def self.plain_or_run_creole?(text : String) : Bool
+      return creole?(MonoLine.unwrapped(text)) if text.matches?(Creole::MONOSPACED)
+      plain_creole?(text)
+    end
+
     # A call to one of 1.2026.8's builtins that the shard's preprocessor
     # does not implement (`PREPROCESSOR_CALL`). A builtin PRE-A implements
     # is expanded before the layout reads the text. Text art refuses

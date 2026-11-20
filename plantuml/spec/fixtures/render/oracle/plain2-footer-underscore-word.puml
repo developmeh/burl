@@ -1,0 +1,4 @@
+@startuml
+footer data_version
+A -> B : m
+@enduml

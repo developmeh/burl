@@ -1,0 +1,5 @@
+@startuml
+A -> B : m
+...say "hi"...
+A -> B : n
+@enduml

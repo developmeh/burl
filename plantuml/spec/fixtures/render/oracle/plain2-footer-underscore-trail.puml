@@ -1,0 +1,4 @@
+@startuml
+footer trail_
+A -> B : m
+@enduml

@@ -1,0 +1,4 @@
+@startuml
+header Blocks#append
+A -> B : m
+@enduml

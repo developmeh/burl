@@ -123,7 +123,7 @@ module PlantUML::Render
       lines.each do |l|
         raise Refused.new("an empty line in a #{style.key}", line) if l.strip.empty?
         raise Refused.new("an OpenIconic icon in a #{style.key}", line) if OpenIconic.in?(l)
-        raise Refused.new("creole or an escape in a #{style.key}", line) if DiagramChecks.creole?(MonoLine.unwrapped(l))
+        raise Refused.new("creole or an escape in a #{style.key}", line) if DiagramChecks.plain_or_run_creole?(l)
         raise Refused.new("creole strike-through, a heading or a separator in a #{style.key}", line) if DiagramChecks.creole_marks?(MonoLine.unwrapped(l), DiagramChecks::LineMarks::Block)
       end
       m = ctx.measure
