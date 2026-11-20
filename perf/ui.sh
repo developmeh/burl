@@ -51,7 +51,12 @@ scroll_note=${1:-}
 open_notes=("${@:2}")
 here="$(cd "$(dirname "$0")" && pwd)"
 collector="${PERF_COLLECTOR:-$here/../ui/spec/realdisplay/collector.sh}"
+# hold_until_changed: the type step holds Enter until the badge changes.
+. "$here/hold.sh"
 gap=${PERF_PICKUP_GAP_MS:-1500}
+# The key that enters the editor. Only a control changes it: a key the app
+# ignores must still FAIL the type step (plan 1509, the held-key item).
+type_key=${BURL_PERF_TYPE_KEY:-Return}
 
 die() { echo "FAIL: $*" >&2; exit 2; }
 case "$mode" in startup | pickup) ;; frames) [ -n "$scroll_note" ] || die "$usage" ;; *) die "$usage" ;; esac
@@ -85,7 +90,9 @@ for d in $(seq 90 99); do
   disp=":$d"; break
 done
 [ -n "$disp" ] || die "no free display between :90 and :99"
-Xvfb "$disp" -screen 0 1280x800x24 +extension GLX +iglx >"$work/xvfb.log" 2>&1 &
+# -r: autorepeat off, so a key held until the app acts (hold.sh) is one
+# press, not a press and a stream of repeats.
+Xvfb "$disp" -screen 0 1280x800x24 +extension GLX +iglx -r >"$work/xvfb.log" 2>&1 &
 xvfb_pid=$!
 for _ in $(seq 1 50); do
   DISPLAY="$disp" xdpyinfo >"$work/xdpy.txt" 2>&1 && break
@@ -329,14 +336,20 @@ if [ "$mode" = frames ]; then
     # click and the Enter are held: raylib reads button and key state once
     # a frame, so a press and release inside one frame is never seen.
     # (Typed characters arrive through GLFW's char queue and need no hold.)
-    # 250 ms, not 50: on the synthetic 3,000-line note a frame is longer
-    # than 50 ms, and a 50 ms Enter fell inside one (2026-11-18).
+    # The click is held 250 ms, not 50: on the synthetic 3,000-line note a
+    # frame is longer than 50 ms, and a 50 ms press fell inside one
+    # (2026-11-18). Enter is held until the mode badge changes, with a
+    # ceiling (hold.sh): a fixed 250 ms still fell inside one frame on the
+    # AWS box under load (plan 1509, the held-key item). The hold compares
+    # against a shot taken after the click, so a badge the click moved
+    # cannot end it before Enter is seen.
     # Xvfb has no window manager to give the window keyboard focus.
     x windowfocus --sync "$win"
     shot "$work/type-0-$run.png"
     x mousemove 820 300 mousedown 1; sleep 0.25; x mouseup 1; sleep 0.5
-    x keydown Return; sleep 0.25; x keyup Return; sleep 0.5
-    sleep 0.5
+    shot "$work/type-c-$run.png"
+    hold_until_changed "keydown $type_key" "keyup $type_key" "$work/type-c-$run.png" "$BADGE" "type: entering the editor"
+    sleep 1
     shot "$work/type-a-$run.png"
     # Entered the editor: the footer's mode badge moved off "nav". Then the
     # typing must change the body and leave the tree alone -- keys that
