@@ -1,4 +1,6 @@
 require "./phone_engine"
+require "./fork"
+require "./bell"
 
 module Burl
   # What the Android app's own screens read from the copy (plan 1507,
@@ -29,8 +31,13 @@ module Burl
     # app's state, not the copy's. `page` is the note's published page,
     # relative to the publish directory, so the drawer opens a note and
     # knows which note the page showing is, with no further call.
+    # `home_id` is the note's id at home, which search by id takes (Paul,
+    # 2026-11-19: "a way to search for a note by id"): read off the fork's
+    # `home_ids`, or the note's own id in a copy that has none (home
+    # itself, or a Save As of home). Nil for a note a fork made itself,
+    # such as its "Linked from home" folder.
     record TreeRow, id : Int64, stable_id : String, parent_id : Int64?, title : String, open : Int32,
-      page : String
+      page : String, home_id : Int64?
 
     # Every live note of the copy, parents before children and siblings in
     # their `sort_key` order: the order the desktop's tree draws. Archived
@@ -48,12 +55,14 @@ module Burl
       # never enters an archived note.
       kids = every.reject(&.archived?).group_by { |n| n.parent_id.try { |p| ids.includes?(p) ? p : nil } }
       kids.each_value(&.sort_by!(&.sort_key))
+      home_ids = Fork.home_ids(@db)
       rows = [] of TreeRow
       walk = uninitialized Proc(Int64?, Nil)
       walk = ->(parent : Int64?) do
         kids[parent]?.try &.each do |n|
+          home_id = home_ids.empty? ? n.id : home_ids[n.stable_id]?
           rows << TreeRow.new(n.id, n.stable_id, parent, n.title, open[n.id]? || 0,
-            File.join(HtmlExport::NOTES_DIR, HtmlExport.filename_for(n)))
+            File.join(HtmlExport::NOTES_DIR, HtmlExport.filename_for(n)), home_id)
           walk.call(n.id)
         end
         nil

@@ -10,9 +10,37 @@ package co.burl.droid
 // (Paul, 2026-11-19, on note 1564: "Own count, plus totals when
 // collapsed"). One badge per row, own and hidden added together.
 class TreeModel(val rows: List<Row>) {
-    // `page` is the note's published page, relative to the publish directory.
+    // `page` is the note's published page, relative to the publish
+    // directory; `home` its id at home (Engine.tree reads the fork's
+    // home_ids), null for a note the fork made itself.
     data class Row(val id: Long, val sid: String, val parent: Long?, val title: String, val open: Int,
-                   val page: String = "")
+                   val page: String = "", val home: Long? = null)
+
+    // What a search that is an id names (Paul, 2026-11-19: "a way to search
+    // for a note by id"): the typed text as a number (home's note id), a
+    // stable id, or a burl link. `row` is the note in this copy, or null
+    // when the copy lacks it; `link` is how to open it, null only for a
+    // number the copy has no note for (nothing names it anywhere else).
+    data class IdHit(val label: String, val row: Row?, val link: BurlLink?)
+
+    val byHome: Map<Long, Row> = rows.filter { it.home != null }.associateBy { it.home!! }
+
+    // The id `query` names, or null when it is not shaped like one, so
+    // title search alone answers it.
+    fun idHit(query: String): IdHit? {
+        val q = query.trim()
+        q.toLongOrNull()?.takeIf { it > 0 }?.let { n ->
+            val row = byHome[n]
+            return IdHit("NOTE $n", row, row?.let { BurlLink(it.sid, null) })
+        }
+        val link = BurlLink.parse(q) ?: BurlLink.parse("burl://note/$q") ?: return null
+        val row = bySid[link.note]
+        return IdHit(if (q.startsWith("burl://", ignoreCase = true)) "LINK" else "NOTE", row, link)
+    }
+
+    // A row's place: the titles above it, outermost first, joined as the
+    // frames join a path ("Plans › Backlog › PLAN -- burl on Android").
+    fun path(id: Long): String = ancestors(id).asReversed().mapNotNull { byId[it]?.title }.joinToString(" › ")
 
     // The row whose page `path` is (a WebView path or file:// URL), so the
     // drawer can mark the note showing.

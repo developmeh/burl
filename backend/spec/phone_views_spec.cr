@@ -167,3 +167,33 @@ describe "Burl::PhoneEngine#land (plan 1507, DROID-SCREENS: burl links)" do
     end
   end
 end
+
+describe "Burl::PhoneEngine#tree's home ids (search by id)" do
+  it "gives each row of a fork its id at home, not the fork's own" do
+    with_test_db do |home|
+      notes = Burl::Notes.new(home.db)
+      3.times { |i| notes.create(nil, "Before #{i}", body: "") }
+      plan = notes.create(nil, "Plan", body: "")
+      child = notes.create(plan.id, "Child", body: "")
+      home.save
+      with_scratch_path do |fork_path|
+        Burl::Fork.write!(home, plan.id, fork_path)
+        engine = Burl::PhoneEngine.new(Burl::Database.open(fork_path))
+        begin
+          rows = engine.tree
+          rows.map { |r| {r.title, r.home_id} }.should eq([{"Plan", plan.id}, {"Child", child.id}])
+          rows.first.id.should_not eq(plan.id)
+        ensure
+          engine.close
+        end
+      end
+    end
+  end
+
+  it "gives a copy with no home_ids its own ids, which are home's" do
+    with_test_db do |db|
+      note = Burl::Notes.new(db.db).create(nil, "At home", body: "")
+      Burl::PhoneEngine.new(db).tree.first.home_id.should eq(note.id)
+    end
+  end
+end

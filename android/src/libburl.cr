@@ -263,7 +263,7 @@ fun jni_held = "Java_co_burl_droid_Engine_held"(env : LibJNI::JNIEnv, this : Voi
 end
 
 # Engine.tree(): the drawer's rows, parents before children, as JSON:
-# [{"id", "sid", "parent", "title", "open", "page"}], `open` being the
+# [{"id", "sid", "parent", "title", "open", "page", "home"}], `open` being the
 # note's own open questions and `page` its published page, relative to the
 # publish directory (plan 1507, DROID-SCREENS: android-tree).
 fun jni_tree = "Java_co_burl_droid_Engine_tree"(env : LibJNI::JNIEnv, this : Void*) : Void*
@@ -278,6 +278,7 @@ fun jni_tree = "Java_co_burl_droid_Engine_tree"(env : LibJNI::JNIEnv, this : Voi
             json.field "title", row.title
             json.field "open", row.open
             json.field "page", row.page
+            json.field "home", row.home_id
           end
         end
       end

@@ -61,5 +61,28 @@ fun main() {
     val loop = TreeModel(listOf(Row(1, "a", 2, "A", 0), Row(2, "b", 1, "B", 0)))
     check("a parent cycle ends", loop.ancestors(1), listOf(2L, 1L))
 
+    // Search by id (Paul, 2026-11-19: "a way to search for a note by id").
+    val sid5 = "01a1f1b569d27f018cc196f20de1cb66"
+    val idm = TreeModel(listOf(
+        Row(1, "01a1000000000000000000000000aaaa", null, "Work", 0, home = 1003),
+        Row(2, "01a1000000000000000000000000bbbb", 1, "Plans", 0, home = 1010),
+        Row(3, sid5, 2, "SLICE DROID-SCREENS", 2, home = 1564),
+        Row(4, "01a1000000000000000000000000cccc", null, "Linked from home", 0, home = null),
+    ))
+    check("a number is home's id, not the copy's", idm.idHit("1564")?.row?.id, 3L)
+    check("its label names it", idm.idHit(" 1564 ")?.label, "NOTE 1564")
+    check("and it opens as a link to the note", idm.idHit("1564")?.link, co.burl.droid.BurlLink(sid5, null))
+    check("the copy's own id does not answer", idm.idHit("3")?.row, null)
+    check("a number the copy lacks: named, not openable", idm.idHit("999")?.let { it.row to it.link }, null to null)
+    check("a stable id", idm.idHit(sid5)?.row?.id, 3L)
+    check("a burl link with a line keeps the line",
+        idm.idHit("burl://note/$sid5#01a1f6626d66714a83f991b92dc289e4")?.link?.line, "01a1f6626d66714a83f991b92dc289e4")
+    check("a link's label", idm.idHit("burl://note/$sid5")?.label, "LINK")
+    check("a stable id the copy lacks: still openable, to the missing state",
+        idm.idHit("01a1ffffffffffffffffffffffffffff")?.let { it.row == null && it.link != null }, true)
+    check("words are not an id", idm.idHit("droid"), null)
+    check("zero is not an id", idm.idHit("0"), null)
+    check("a path, outermost first", idm.path(3), "Work › Plans")
+
     if (failures > 0) { println("$failures failure(s)"); kotlin.system.exitProcess(1) }
 }

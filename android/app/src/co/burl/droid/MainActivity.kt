@@ -539,6 +539,7 @@ class MainActivity : Activity() {
             subline = CopyAge.header(home, pulledAt, now, java.time.ZoneId.systemDefault()),
             showing = model.byPage(pageUrl)?.id,
             onOpen = { row -> closeDrawer(); web.loadUrl("file://" + File(pagesDir, row.page).path) },
+            onOpenLink = { link -> closeDrawer(); openLink(link) },
             onLink = { closeDrawer(); openLinkBox() },
             onClose = { closeDrawer() })
         frame.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
