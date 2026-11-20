@@ -10,6 +10,7 @@ require "burl-backend/burl"
 # reason, asserted in their specs rather than assumed.
 require "burl-backend/burl/instance"
 require "./burl_ui/version"
+require "./burl_ui/early_flags"
 require "./burl_ui/layout"
 require "./burl_ui/window_clamp"
 require "./burl_ui/window_raise"
@@ -181,20 +182,16 @@ require "./burl_ui/app_script_other"
 # `tree`, `body_editor`, `splitter`, the autosavers, ...) had nowhere
 # else to go otherwise.
 
-# The only two flags this binary takes, both handled before anything else
-# happens -- before the window, before the database, before raylib is
-# touched at all. `burl-ui --version` on a machine with no display has to
-# answer, because "which version is installed" is the first question a
-# packaged build gets asked and the last one that should need a GPU.
+# The flags this binary takes, all handled before anything else happens
+# -- before the window, before the database, before raylib is touched at
+# all. `--svg-worker` and `--version` are `EarlyFlags`' (early_flags.cr);
+# `--help` is here, since its text names this app's shortcuts.
 #
-# Deliberately hand-rolled rather than OptionParser: two flags that both
-# print and exit is not an option *parser*, it is two string comparisons,
-# and every other knob here is an env var by design (see
-# `BURL_UI_SCREENSHOT` below for why -- test hooks, not UI).
-if ARGV.includes?("--version") || ARGV.includes?("-v")
-  puts "burl-ui #{Burl::UI::VERSION}"
-  exit 0
-end
+# Deliberately hand-rolled rather than OptionParser: flags that print and
+# exit are not an option *parser*, they are string comparisons, and every
+# other knob here is an env var by design (see `BURL_UI_SCREENSHOT` below
+# for why -- test hooks, not UI).
+Burl::UI::EarlyFlags.handle!(ARGV)
 
 if ARGV.includes?("--help") || ARGV.includes?("-h")
   puts <<-USAGE

@@ -29,6 +29,13 @@ class Burl::UI::App
     @jobs = jobs
   end
 
+  # These examples drive the job and landing logic in this process (the
+  # child process is `svg_child_spec.cr`'s), so the spec's hooks on
+  # `SvgWorker` reach the work.
+  def sj_drawer=(drawer : SvgDrawer) : Nil
+    @svg_drawer = drawer
+  end
+
   def sj_open!(id : Int64) : Nil
     @tree.select_item(id)
     sync_body_to_selection!
@@ -108,6 +115,7 @@ private def sj_with_app(svgs : Array({String, Bytes}), extra_files = [] of {Stri
         app = Burl::UI::App.new(notes, db)
         held = HeldJobs.new
         app.sj_jobs = Burl::UI::Jobs.new(held.launcher)
+        app.sj_drawer = Burl::UI::SvgDrawer::InProcess.new
         app.sj_open!(note.id)
         yield app, held
       end

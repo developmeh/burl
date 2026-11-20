@@ -50,6 +50,9 @@ module Burl
       @svg_wanted = [] of SvgRequest
       # The one SVG job in flight, by key and width.
       @svg_in_flight : {InlineImages::Key, Int32}? = nil
+      # What draws an SVG for a job: resvg in a child process (plan 418
+      # slice 2). Used only on the jobs thread.
+      @svg_drawer : SvgDrawer = SvgChild::Host.new
       # Bumped by `#reset_svgs!`: a job submitted before it is ignored.
       @svg_epoch = 0
       # Bumped when a job lands, so the body's layout is rebuilt with it.
@@ -134,8 +137,10 @@ module Burl
         paths = svg_font_paths
         @svg_in_flight = {key, width}
         @svg_submitted = true
+        drawer = @svg_drawer
         @jobs.submit("svg") do
-          landed = SvgWorker.work(key, width, bytes, paths, answers, collect)
+          landed = (collect ? SvgWorker.references_landed(key, width, bytes) : nil) ||
+                   drawer.draw(key, width, bytes, paths, answers)
           -> { land_svg!(epoch, landed, request) }
         end
       end
@@ -166,6 +171,8 @@ module Burl
             @svg_parsed << key
             @svg_textures.store(key, landed.width, landed.raster, natural, landed.took)
           else
+            # A timeout or a crash in the child (`landed.failure`) draws as
+            # resvg refusing it does, until Paul answers on plan 418.
             @svg_sizes[key] = ImageFailure::Undecodable
           end
           @svg_generation += 1
@@ -187,13 +194,15 @@ module Burl
         @svg_drawn_generation = @svg_generation
         return unless @svg_submitted
         @svg_submitted = false
-        @jobs.submit("svg") { SvgWorker.clear; -> { } }
+        drawer = @svg_drawer
+        @jobs.submit("svg") { drawer.clear; -> { } }
       end
 
       # The GPU's half only, for `#shutdown!`, which runs before the
       # window closes; the jobs thread is not asked for anything more.
       private def unload_svg_textures! : Nil
         @svg_textures.clear
+        @svg_drawer.close
       end
 
       # For `#repaint_hint?`: a picture waits, or one landed since the

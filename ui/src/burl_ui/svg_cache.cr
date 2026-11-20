@@ -60,7 +60,27 @@ module Burl
       # yet to answer them (`refs`), or neither when resvg would not draw it.
       record Landed, key : InlineImages::Key, width : Int32,
         natural : {Float64, Float64}? = nil, raster : SvgRaster::Raster? = nil,
-        took : Time::Span = Time::Span.zero, refs : Array(String)? = nil
+        took : Time::Span = Time::Span.zero, refs : Array(String)? = nil,
+        failure : Failure? = nil
+
+      # Why a child-drawn picture failed, beside resvg refusing it (plan 418
+      # slice 2). Carried so that what the note says for each can follow
+      # Paul's answer on 418 ("what should an SVG that timed out or crashed
+      # say") without touching the drawing; until then all draw as today.
+      enum Failure
+        Timeout
+        Crash
+      end
+
+      # The references phase of a job, on the jobs thread in burl itself: it
+      # is burl's own scan (`SvgRaster.local_only`), not resvg. A `Landed`
+      # carrying the references the frame has yet to answer, or saying the
+      # scan refused the document; nil when there are none and the picture
+      # can be drawn.
+      def self.references_landed(key : InlineImages::Key, width : Int32, bytes : Bytes) : Landed?
+        refs = references(bytes) || return Landed.new(key, width)
+        refs.empty? ? nil : Landed.new(key, width, refs: refs)
+      end
 
       # One job's work, on the jobs thread. `bytes` were read on the frame,
       # and `table` answers each reference the frame resolved, so nothing
