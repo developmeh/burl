@@ -4,7 +4,9 @@
 #
 #   packages.burl-android-engine  libburl.so for arm64-v8a, every C library
 #                                 static, exporting only its JNI functions
-#   packages.burl-android         the APK, built without gradle
+#   packages.burl-android         the APK, built without gradle (burl.apk,
+#                                 test-signed, and burl-unsigned.apk)
+#   packages.burl-android-signer  `just droid-sign`'s tool (REVIEW 1585)
 #
 # x86_64-linux only, which is where androidenv's SDK runs. There are no
 # checks here: `nix flake check` evaluates these two packages and builds
@@ -185,16 +187,46 @@
           mkdir -p lib/arm64-v8a && cp ${engine}/lib/libburl.so lib/arm64-v8a/
           zip -q -0 base.apk lib/arm64-v8a/libburl.so
           $BT/zipalign -P 16 -f 4 base.apk aligned.apk
-          # A throwaway key made in the build, readable in the store. Every
-          # build signs with a new one, so an install over an earlier build
-          # fails: `adb uninstall co.burl.droid` first. A kept key is later
-          # work (plan 1507, Backlog).
+          # A throwaway key made in the build, readable in the store, for
+          # test installs: every build signs with a new one, so an install
+          # over an earlier build fails (`adb uninstall co.burl.droid`
+          # first). The app Paul uses is signed after the build instead,
+          # from burl-unsigned.apk, by `just droid-sign` with the one
+          # release key (REVIEW 1585).
           keytool -genkeypair -keystore build.jks -storepass burlbuild -keypass burlbuild \
             -alias burl -keyalg RSA -keysize 2048 -validity 365 -dname CN=burl-build
           $BT/apksigner sign --ks build.jks --ks-pass pass:burlbuild --out burl.apk aligned.apk
           $BT/apksigner verify burl.apk
         '';
-        installPhase = "mkdir -p $out && cp burl.apk $out/";
+        installPhase = "mkdir -p $out && cp burl.apk $out/ && cp aligned.apk $out/burl-unsigned.apk";
+      };
+      # `just droid-sign`'s tool: sign.sh with the SDK's apksigner and the
+      # JDK's keytool (REVIEW 1585: Paul, "Sign after the build"). The key
+      # never passes through here; the harness signs with throwaway keys in
+      # the build's own temp directory, and a failure stops the build.
+      signer = pkgs.stdenv.mkDerivation {
+        pname = "burl-android-signer";
+        version = "0.1.0";
+        src = lib.fileset.toSource {
+          root = ./.;
+          fileset = lib.fileset.unions [ ./sign.sh ./test/sign-test.sh ];
+        };
+        nativeBuildInputs = [ pkgs.makeWrapper pkgs.jdk17 ];
+        dontBuild = true;
+        installPhase = ''
+          BT=$(echo ${sdkRoot}/build-tools/*)
+          install -Dm755 sign.sh $out/libexec/burl-android-sign
+          makeWrapper ${pkgs.bash}/bin/bash $out/bin/burl-android-sign \
+            --add-flags $out/libexec/burl-android-sign \
+            --set APKSIGNER $BT/apksigner --set KEYTOOL ${pkgs.jdk17}/bin/keytool \
+            --prefix PATH : ${lib.makeBinPath [ pkgs.coreutils pkgs.gnused pkgs.jdk17 ]}
+        '';
+        doInstallCheck = true;
+        installCheckPhase = ''
+          export HOME=$TMPDIR
+          bash test/sign-test.sh $out/bin/burl-android-sign \
+            $(echo ${sdkRoot}/build-tools/*) $(echo ${sdkRoot}/platforms/*/android.jar)
+        '';
       };
       apk = (mkApk null).overrideAttrs (_: {
         passthru = {
@@ -207,6 +239,7 @@
       packages = lib.optionalAttrs enabled {
         burl-android-engine = engine;
         burl-android = apk;
+        burl-android-signer = signer;
       };
     };
 }
