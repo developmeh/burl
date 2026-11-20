@@ -28,7 +28,7 @@ module Burl
     # is not here, and nothing that reads this should call it a total.
     class FrameRing
       # 40 s at the idle rate of 15 fps, 10 s at 60. Every entry is a
-      # struct, so the ring's memory is fixed: about 80 bytes an entry.
+      # struct, so the ring's memory is fixed: about 120 bytes an entry.
       CAPACITY = 600
 
       # One finished frame. `wall_ms` is when the next frame began, which
@@ -43,7 +43,15 @@ module Burl
         composite_ms : Float64,
         decoration_ms : Float64,
         adopted_version : Int64?,
-        handoff_note : Int64?
+        handoff_note : Int64?,
+        update_ms : Float64 = 0.0,
+        refresh_ms : Float64 = 0.0,
+        write_ms : Float64 = 0.0,
+        yield_ms : Float64 = 0.0,
+        jobs_ms : Float64 = 0.0,
+        flush_ms : Float64 = 0.0,
+        save_ms : Float64 = 0.0,
+        compact_ms : Float64 = 0.0
 
       # What `#close!` learned about the frame that is running, waiting
       # for `#tick` to time it.
@@ -54,7 +62,15 @@ module Burl
         composite_ms : Float64 = 0.0,
         decoration_ms : Float64 = 0.0,
         adopted_version : Int64? = nil,
-        handoff_note : Int64? = nil
+        handoff_note : Int64? = nil,
+        update_ms : Float64 = 0.0,
+        refresh_ms : Float64 = 0.0,
+        write_ms : Float64 = 0.0,
+        yield_ms : Float64 = 0.0,
+        jobs_ms : Float64 = 0.0,
+        flush_ms : Float64 = 0.0,
+        save_ms : Float64 = 0.0,
+        compact_ms : Float64 = 0.0
 
       getter capacity : Int32
 
@@ -84,7 +100,9 @@ module Burl
           f = @facts
           entry = Entry.new(@frame, wall.to_unix_ms, (now - previous).total_milliseconds,
             f.drawn, f.forced, f.draw_ms, f.composite_ms, f.decoration_ms,
-            f.adopted_version, f.handoff_note)
+            f.adopted_version, f.handoff_note,
+            f.update_ms, f.refresh_ms, f.write_ms, f.yield_ms, f.jobs_ms,
+            f.flush_ms, f.save_ms, f.compact_ms)
           push(entry)
         end
         @previous = now
@@ -142,13 +160,33 @@ module Burl
       # The columns `FrameLog` appends after its four, tab-separated and
       # without a leading tab: drawn and forced as 0 or 1, the three
       # times in ms to 3 places, then the adopted data_version and the
-      # handed-off note id, each "-" when the frame had none.
+      # handed-off note id, each "-" when the frame had none; then, since
+      # plan 1509, five more phase times from `FrameTrace` in ms: update
+      # (all of `App#update`), the database refresh and the database
+      # write inside it, the loop's `Fiber.yield`, and the finished jobs;
+      # then the write's three parts: the body flush, the save and the
+      # compaction (`FrameTrace`'s Flush, Save and Compact).
+      # Appended, so every reader of the first eleven columns is
+      # unchanged. A frame's present is its composite less its draw.
+      #
+      # The write is the autosave path's (`#write_to_database!`) only. A
+      # database write made elsewhere -- following a link with the editor
+      # dirty saves the body before the target loads -- is in no phase:
+      # it is in what the interval holds beyond update, yield, jobs and
+      # composite, which `FrameTrace` calls unaccounted. That is untimed
+      # work (the link hand-off, the frame ring's own close, the loop's
+      # hooks), not idle time between phases (burl-support2).
       def self.columns(entry : Entry) : String
         String.build do |io|
           io << (entry.drawn ? 1 : 0) << '\t' << (entry.forced ? 1 : 0) << '\t'
           io << entry.draw_ms.round(3) << '\t' << entry.composite_ms.round(3) << '\t'
           io << entry.decoration_ms.round(3) << '\t'
-          io << (entry.adopted_version || '-') << '\t' << (entry.handoff_note || '-')
+          io << (entry.adopted_version || '-') << '\t' << (entry.handoff_note || '-') << '\t'
+          io << entry.update_ms.round(3) << '\t' << entry.refresh_ms.round(3) << '\t'
+          io << entry.write_ms.round(3) << '\t' << entry.yield_ms.round(3) << '\t'
+          io << entry.jobs_ms.round(3) << '\t'
+          io << entry.flush_ms.round(3) << '\t' << entry.save_ms.round(3) << '\t'
+          io << entry.compact_ms.round(3)
         end
       end
     end

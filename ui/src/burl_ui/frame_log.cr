@@ -5,10 +5,12 @@ module Burl
     #
     #     <frame>\t<wall ms since the epoch>\t<ms since the previous tick>\t<OS thread id>
     #
-    # followed, since plan 186's frame ring, by seven more columns about
-    # the same frame (`FrameRing.columns`): drawn, forced, draw ms,
-    # composite ms, decoration ms, adopted data_version, handed-off note.
-    # A reader that wants the four reads fields 1-4 and ignores the rest.
+    # followed, since plan 186's frame ring, by more columns about the
+    # same frame (`FrameRing.columns`): drawn, forced, draw ms, composite
+    # ms, decoration ms, adopted data_version, handed-off note, and since
+    # plan 1509 update, database refresh, database write, yield and jobs
+    # ms. A reader that wants the four reads fields 1-4 and ignores the
+    # rest.
     #
     # measured start-to-start at the top of the loop, so a frame that
     # stalls anywhere -- in `app.update`, in the draw, at the one

@@ -54,6 +54,28 @@ describe Burl::UI::FrameTrace do
     attributes.has_key?("burl.ui.frame.write_to_database_ms").should be_false
   end
 
+  # Plan 1509: the write's three parts are its children, so a slow write
+  # frame names the part, and the write's own time is what is left (the
+  # `needs_compaction?` check).
+  it "reports a write's flush, save and compaction as its parts" do
+    t0 = Time.instant
+    collected = ft_collect do
+      trace = Burl::UI::FrameTrace.new
+      trace.begin_frame!(3, t0)
+      trace.add(:update, 1_610.milliseconds)
+      trace.add(:write_to_database, 1_608.milliseconds)
+      trace.add(:flush, 1.milliseconds)
+      trace.add(:compact, 1_600.milliseconds)
+      trace.begin_frame!(4, t0 + 1_612.milliseconds)
+    end
+    attributes = slow_frames(collected).first.attributes
+    attributes["burl.ui.frame.compact_ms"].should eq(1_600.0)
+    attributes["burl.ui.frame.flush_ms"].should eq(1.0)
+    attributes.has_key?("burl.ui.frame.save_ms").should be_false
+    # The compaction's own 1600 ms beats the write's own 7 and update's 2.
+    attributes["burl.ui.frame.slowest_phase"].should eq("compact")
+  end
+
   it "reports nothing for a frame under the threshold, and starts each frame empty" do
     t0 = Time.instant
     collected = ft_collect do

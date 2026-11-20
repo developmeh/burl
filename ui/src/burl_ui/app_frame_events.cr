@@ -96,7 +96,19 @@ module Burl
           composite_ms: @frame_trace.ms_of(FrameTrace::Phase::Composite),
           decoration_ms: drawn ? @animation_gate.last_draws.sum(&.cpu_ms) : 0.0,
           adopted_version: adopted,
-          handoff_note: handed))
+          handoff_note: handed,
+          # Plan 1509: where a frame's time went when it was not drawing.
+          # `FrameTrace` times these every frame already; this copies the
+          # Float64s it holds, reading no clock and allocating nothing. The
+          # log's string is built only when `BURL_UI_FRAME_LOG` is set.
+          update_ms: @frame_trace.ms_of(FrameTrace::Phase::Update),
+          refresh_ms: @frame_trace.ms_of(FrameTrace::Phase::RefreshFromDatabase),
+          write_ms: @frame_trace.ms_of(FrameTrace::Phase::WriteToDatabase),
+          yield_ms: @frame_trace.ms_of(FrameTrace::Phase::Yield),
+          jobs_ms: @frame_trace.ms_of(FrameTrace::Phase::Jobs),
+          flush_ms: @frame_trace.ms_of(FrameTrace::Phase::Flush),
+          save_ms: @frame_trace.ms_of(FrameTrace::Phase::Save),
+          compact_ms: @frame_trace.ms_of(FrameTrace::Phase::Compact)))
         now = Time.instant
         wall = Time.utc
         finished = @frame_ring.tick(now, wall)
