@@ -100,6 +100,8 @@ scripts/
   fleet-end.sh        end a session by pid and close its pane
   fleet-pane.sh       a session name to its pane id (read-only)
   fleet-mcp.sh        each session's burl-mcp servers against the installed one (read-only)
+  fleet-brief.sh      brief a session by name once its socket exists (needs --send)
+  fleet-refresh.sh    /clear a session and send a kickoff (needs --clear, --send)
   fleet-lib.sh        the lookups the fleet-*.sh scripts share (sourced)
   burl-buildslot.sh   build and check slots (one check at a time)
   burl-heavyslot.sh   a pool of 4 for anything that runs a core per thread

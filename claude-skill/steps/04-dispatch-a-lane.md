@@ -105,4 +105,21 @@ Its first reply must confirm its model and a `complete:true` guidance
 read. Lanes never push and never merge. Relay its claims as relayed until
 you have checked them with `git show`.
 
+Write the brief to a file, then deliver it by name. The first line shows
+what would go, and sends nothing; `--send` delivers it, once:
+
+```
+<skill>/scripts/fleet-brief.sh lane-<name> brief.md
+<skill>/scripts/fleet-brief.sh lane-<name> brief.md --send
+```
+
+It waits, with a deadline (`FLEET_BRIEF_WAIT`, 60 seconds), for the
+session's socket, which is named for the claude process in that pane. It
+refuses a name that matches no pane or several, your own pane, and an empty
+brief. A zero exit means the bytes were written to the socket, not that the
+session read them: watch `ListAgents` or its first reply. It never retries,
+because a second send would brief twice. To launch and brief in one step,
+add `--launch lane` to the `--send` line, which runs `fleet-launch.sh` first
+and refuses when a pane already carries that name.
+
 Next: when it hands over a sha, `steps/05-verify-and-merge.md`.

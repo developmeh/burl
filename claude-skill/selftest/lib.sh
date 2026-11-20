@@ -23,8 +23,28 @@ finish() {
 world_new() {
   W=$1; rm -rf "$W"; mkdir -p "$W/bin" "$W/proc" "$W/socks" "$W/store" "$W/profile/bin"
   : >"$W/zellij.log"; : >"$W/panes.txt"; : >"$W/sqlite.log"
-  printf '%s\n' "#!$BASH" 'echo "$*" >> "$W_DIR/zellij.log"' \
-    'if [ "$1 $2 $3" = "action list-panes --tab" ]; then cat "$W_DIR/panes.txt"; fi' >"$W/bin/zellij"
+  # zellij: logs every call. It answers the listing, and models one prompt
+  # for the typing tests: dump-screen prints screen.txt with its PROMPT line
+  # replaced by the typed text; write-chars appends, `write 127` deletes one
+  # character, and `write 13` (Enter) of "/clear" swaps in screen_cleared.txt.
+  { echo "#!$BASH"; cat <<'ZSTUB'
+echo "$*" >> "$W_DIR/zellij.log"
+case "$1 $2" in
+  "action list-panes") [ "$3" = --tab ] && cat "$W_DIR/panes.txt" ;;
+  "action dump-screen")
+    nb=$(printf '\302\240'); t=$(cat "$W_DIR/typed" 2>/dev/null)
+    while IFS= read -r l; do if [ "$l" = PROMPT ]; then printf '\342\235\257%s%s\n' "$nb" "$t"; else printf '%s\n' "$l"; fi; done < "$W_DIR/screen.txt" ;;
+  "action write-chars") for a; do l=$a; done; printf %s "$l" >> "$W_DIR/typed" ;;
+  "action write")
+    for a; do l=$a; done
+    case $l in
+      127) t=$(cat "$W_DIR/typed"); printf %s "${t%?}" > "$W_DIR/typed" ;;
+      13) if [ "$(cat "$W_DIR/typed")" = "/clear" ] && [ -f "$W_DIR/screen_cleared.txt" ]; then cp "$W_DIR/screen_cleared.txt" "$W_DIR/screen.txt"; fi; : > "$W_DIR/typed" ;;
+    esac ;;
+esac
+ZSTUB
+  } >"$W/bin/zellij"
+  : >"$W/typed"
   # sqlite3: records its arguments, then runs the real one.
   real=$(command -v sqlite3 || true)
   printf '%s\n' "#!$BASH" 'echo "$*" >> "$W_DIR/sqlite.log"' "exec ${real:-false} \"\$@\"" >"$W/bin/sqlite3"
@@ -99,3 +119,37 @@ mutants_run() {
   [ "$miss" = 0 ] || exit 1
   echo "all $n mutants killed"
 }
+
+# screen_set busy|idle|unknown: what the stub pane shows. The footer is the
+# part the scripts read (see fleet_screen_state in fleet-lib.sh).
+screen_set() {
+  case $1 in
+    busy) foot='  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt' ;;
+    idle) foot='  ⏵⏵ auto mode on (shift+tab to cycle)' ;;
+    *) foot='  something no known Claude Code footer says' ;;
+  esac
+  printf '%s\n' 'old conversation line' '────' PROMPT '────' "$foot" >"$W/screen.txt"
+}
+# screen_cleared_set idle|busy: what the pane shows after /clear is entered.
+screen_cleared_set() {
+  case $1 in busy) foot='  ⏵⏵ auto mode on · esc to interrupt' ;; *) foot='  ⏵⏵ auto mode on (shift+tab to cycle)' ;; esac
+  printf '%s\n' '✻ fresh banner' '────' PROMPT '────' "$foot" >"$W/screen_cleared.txt"
+}
+# no_typing <name>: the stub zellij saw no write-chars and no write.
+no_typing() {
+  if grep -qE '^action write' "$W/zellij.log"; then bad "$1" "something was typed: $(grep -E '^action write' "$W/zellij.log" | tr '\n' ';')"; else ok "$1"; fi
+}
+# cc_send_stub: a socket tool that records its socket, its text (one file per
+# call), its flags and whether a messaging token was in its environment.
+cc_send_stub() {
+  { echo "#!$BASH"; cat <<'CSTUB'
+n=$(ls "$W_DIR"/sent.* 2>/dev/null | wc -l | tr -d ' ')
+echo CCSEND >> "$W_DIR/zellij.log"
+printf '%s' "$2" > "$W_DIR/sent.$n"
+echo "sock=$1 flags=${*:3} token=${CLAUDE_CODE_MESSAGING_TOKEN:-none}" >> "$W_DIR/ccsend.log"
+CSTUB
+  } >"$W/bin/cc-send"
+  chmod +x "$W/bin/cc-send"; : >"$W/ccsend.log"
+  FLEET_CC_SEND=$W/bin/cc-send; export FLEET_CC_SEND
+}
+sends() { wc -l <"$W/ccsend.log" | tr -d ' '; }

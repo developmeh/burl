@@ -96,3 +96,36 @@ fleet_resolve() {
   done
   printf '%s\n' "$p"
 }
+
+# fleet_screen_state <pane id>: "busy", "idle" or "unknown", read off the
+# pane's screen (zellij action dump-screen --pane-id: read-only, no focus
+# move). Measured 2026-11-20 on five live panes: the footer line (the last
+# non-empty line) carries "esc to interrupt" while a turn is running, and the
+# mode line ("⏵⏵ auto mode on ...") without it when idle. A screen with
+# neither marker is "unknown", and callers refuse rather than guess: a Claude
+# Code version that words the footer differently must not read as idle.
+fleet_screen_state() {
+  local foot
+  foot=$(zellij action dump-screen --pane-id "terminal_${1#terminal_}" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -2)
+  case $foot in
+    *"esc to interrupt"*) echo busy ;;
+    *"⏵⏵"*) echo idle ;;
+    *) echo unknown ;;
+  esac
+}
+
+# fleet_socket_of <pane id>: the messaging socket of the session in that pane
+# (named for the claude pid), or nothing. Sets nothing, reads only.
+fleet_socket_of() {
+  local pid
+  pid=$(fleet_session_pid "$1" "$(fleet_proc_table)") || return 1
+  printf '%s/%s.sock\n' "$(fleet_sockdir)" "$pid"
+}
+
+# fleet_cc_send: the socket tool, from FLEET_CC_SEND, PATH, or cc-uds's bin.
+fleet_cc_send() {
+  if [ -n "${FLEET_CC_SEND:-}" ]; then printf '%s\n' "$FLEET_CC_SEND"; return 0; fi
+  command -v cc-send 2>/dev/null && return 0
+  [ -x "$HOME/repos/cc-uds/bin/cc-send" ] && { printf '%s\n' "$HOME/repos/cc-uds/bin/cc-send"; return 0; }
+  return 1
+}

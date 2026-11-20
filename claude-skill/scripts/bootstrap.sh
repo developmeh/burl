@@ -238,7 +238,7 @@ else
 fi
 
 echo "== fleet scripts in $bin"
-for s in burl-buildslot.sh burl-heavyslot.sh burl-diskwatch.sh zpane.sh claude-usage-watch.sh fleet-launch.sh fleet-end.sh fleet-lib.sh fleet-pane.sh fleet-mcp.sh; do
+for s in burl-buildslot.sh burl-heavyslot.sh burl-diskwatch.sh zpane.sh claude-usage-watch.sh fleet-launch.sh fleet-end.sh fleet-lib.sh fleet-pane.sh fleet-mcp.sh fleet-brief.sh fleet-refresh.sh; do
   if [ -x "$bin/$s" ] && cmp -s "$bin/$s" "$skill/scripts/$s"; then ok "$s"
   elif [ -e "$bin/$s" ]; then ok "$s (yours differs from the skill's copy; kept)"
   else miss "$s"; fi
@@ -322,7 +322,7 @@ if ! { have burl-mcp && have burl-backend; }; then
   nix profile install "$BURL_FLAKE#burl-mcp" "$BURL_FLAKE#burl-backend" "$BURL_FLAKE#burl-ui"
 fi
 
-for s in burl-buildslot.sh burl-heavyslot.sh burl-diskwatch.sh zpane.sh claude-usage-watch.sh fleet-launch.sh fleet-end.sh fleet-lib.sh fleet-pane.sh fleet-mcp.sh; do
+for s in burl-buildslot.sh burl-heavyslot.sh burl-diskwatch.sh zpane.sh claude-usage-watch.sh fleet-launch.sh fleet-end.sh fleet-lib.sh fleet-pane.sh fleet-mcp.sh fleet-brief.sh fleet-refresh.sh; do
   [ -e "$bin/$s" ] && continue
   mkdir -p "$bin"
   act "install $s"
