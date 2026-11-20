@@ -1629,7 +1629,7 @@ Feature: Participants
 
   # Transcript 58
   @renderer
-  Scenario: A created participant's head is drawn at the message that reaches it
+  Scenario: A created participant is created at the message that reaches it, not where create is written
     Given the diagram:
       """
       @startuml
