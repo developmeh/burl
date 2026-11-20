@@ -84,6 +84,7 @@ module Burl
     @@held_elsewhere = Set(UInt64).new
     @@reference_objects : Set({String, String})? = nil
     @@reference_columns : Hash(String, Set(String))? = nil
+    @@reference_foreign_keys : Hash(String, Set(String))? = nil
 
     # Computes and remembers whether `db`'s current schema holds anything
     # this build's `schema.sql` does not declare, and whether its live
@@ -224,6 +225,74 @@ module Burl
       @@reference_objects = objects
       @@reference_columns = columns
       {objects, columns}
+    end
+
+    # The references `db`'s tables fail to declare that this build's own
+    # `schema.sql` declares, as `table: from -> parent(to)`, sorted (plan
+    # 280 backlog, burl-support2: "a source's declared foreign keys are
+    # not checked"). A drain's `PRAGMA foreign_key_check` sees only the
+    # keys a table declares, and `unknown_objects_for` reports only what
+    # is extra, so a source with a REFERENCES clause dropped passes both
+    # while holding rows whose parent exists nowhere.
+    #
+    # Read after the source has been migrated (`Database.open`), so the
+    # set to compare against is today's. Measured 2026-11-20: v0 and v6
+    # fixtures migrated to today, and a real v34 notebook that grew
+    # through every migration, declare exactly the keys a fresh file does
+    # (13 of 41 tables, 0 tables differ), so an honest older copy is not
+    # refused. A key `db` declares beyond these is not this check's.
+    def self.missing_foreign_keys(db : DB::Database | DB::Connection) : Array(String)
+      expected = reference_foreign_keys
+      missing = [] of String
+      expected.each do |table, keys|
+        held = foreign_keys_of(db, table)
+        (keys - held).each { |key| missing << "#{table}: #{key}" }
+      end
+      missing.sort
+    end
+
+    # This build's `schema.sql` references, per table, computed once ever
+    # on a throwaway connection as `reference` does.
+    private def self.reference_foreign_keys : Hash(String, Set(String))
+      if cached = @@reference_foreign_keys
+        return cached
+      end
+      result = {} of String => Set(String)
+      db = DB.open("sqlite3::memory:")
+      begin
+        db.using_connection do |conn|
+          handle = conn.as(SQLite3::Connection).to_unsafe
+          err = Pointer(UInt8).null
+          code = LibSQLite3.exec(handle, Database::SCHEMA_SQL, nil, nil, pointerof(err))
+          raise SQLite3::Exception.new(handle) unless code.zero?
+          objects_of(conn).each do |(type, name)|
+            next unless type == "table"
+            keys = foreign_keys_of(conn, name)
+            result[name] = keys unless keys.empty?
+          end
+        end
+      ensure
+        db.close
+      end
+      @@reference_foreign_keys = result
+    end
+
+    # `table`'s declared references, one string per key: its columns, the
+    # parent table and the parent's columns (`a,b -> parent(x,y)`), the
+    # columns of a multi-column key in order. An absent table declares
+    # none.
+    private def self.foreign_keys_of(db : DB::Database | DB::Connection, table : String) : Set(String)
+      parts = {} of Int64 => Array({Int64, String, String, String})
+      db.query("SELECT id, seq, \"table\", \"from\", coalesce(\"to\", '') FROM pragma_foreign_key_list(:t)", table) do |rs|
+        rs.each do
+          id, seq, parent, from, to = rs.read(Int64), rs.read(Int64), rs.read(String), rs.read(String), rs.read(String)
+          (parts[id] ||= [] of {Int64, String, String, String}) << {seq, parent, from, to}
+        end
+      end
+      parts.values.map do |cols|
+        cols = cols.sort_by(&.[0])
+        "#{cols.map(&.[2]).join(",")} -> #{cols[0][1]}(#{cols.map(&.[3]).join(",")})"
+      end.to_set
     end
 
     # `(type, name)` for every schema object `conn` holds, excluding
