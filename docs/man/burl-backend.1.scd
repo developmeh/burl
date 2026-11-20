@@ -29,7 +29,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *pull* _PATH_ _URL_ _DESTINATION_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._] [--resume=true|false]++
 *burl-backend* *send* _PATH_ _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]++
 *burl-backend* *absent* _PATH_++
-*burl-backend* *rehydrate* _PATH_ _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]++
+*burl-backend* *rehydrate* _PATH_ _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._] [--resume=true|false]++
 *burl-backend* (*--version*|*-v*)
 
 # DESCRIPTION
@@ -45,6 +45,12 @@ _NOTE_ arguments accept either a note's integer id or its 32-character
 stable id. *stats*, *tasks*, *export*, *snapshot*, *fork* and *absent* write one
 JSON object per line to stdout rather than a table, so their output
 composes with *jq*(1) or a script.
+
+Every option is written *--name=*_value_ and may sit anywhere after the
+verb. There are no bare switches: a boolean option takes *true* or
+*false*. An option the verb does not know, one with no value, or one
+given twice is refused. *--version*, or *-v*, prints the version and
+exits 0.
 
 An assistant with a shell can run every verb here, *merge* and
 *resolve* included. That is how a copy is reintegrated from an
@@ -72,13 +78,14 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	mine and theirs for each, as three full texts.
 
 *resolve* _PATH_ _ID_ (*mine*|*theirs*)
-	Answer one queued conflict. *mine* writes nothing and discards the
+	Answer one queued conflict. *mine* keeps the block as it is and discards the
 	incoming side; *theirs* writes the incoming text over the block.
 	There is no way to keep both.
 
 *copies* _PATH_
-	List the copies _PATH_ knows about and has reintegrated with
-	before, each with the last merge's counts. A fork's line also names
+	List the copies made from _PATH_, each with its id, when it was
+	made, and when it was merged back or that it never was. A fork's
+	line also names
 	the note it was forked from, so a fork whose file never came back
 	can be found and forgotten.
 
@@ -141,8 +148,8 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	explains.
 
 *stats* _PATH_
-	Print note and attachment counts, database size, and schema
-	version, as one JSON object. Its *unreadable_notes* array lists
+	Print the schema version, the file's size, and counts of notes,
+	blocks and stored objects, as one JSON object. Its *unreadable_notes* array lists
 	every note whose stored form this build cannot read, each with its
 	*id*, *title*, a one-line *message*, the *reason*, and a *form* of
 	*damaged*, *older* or *newer*. The array is empty when every note
@@ -153,8 +160,8 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	item) across the database. Filters: *--note=*_ID_,
 	*--project=*_NAME_, *--context=*_NAME_,
 	*--done=*(*true*|*false*), *--due-before=*_YYYY-MM-DD_,
-	*--source=*(*todotxt*|*markdown*). Every flag takes a value;
-	there are no bare switches, including the boolean ones.
+	*--source=*(*todotxt*|*markdown*). *--note* takes the integer id
+	only.
 
 *export* _PATH_ _NOTE_ [*--depth=*_N_|*--depth=all*]
 	Write _NOTE_ and, if *--depth* is given, its descendants that many
@@ -201,8 +208,9 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 
 *serve* _PATH_ [*--bind=*_ADDRESS_] [*--port=*_N_] [*--receive=*(*true*|*false*)] [*--forks=*(*true*|*false*)] [*--no-migrate=*(*true*|*false*)]
 	Listen until interrupted and print the six-digit code a client
-	needs to reach this database (ADR-0034). Binds 127.0.0.1 unless
-	*--bind* names something else -- reaching the LAN is a second,
+	needs to reach this database (ADR-0034). Listens on port 7373
+	unless *--port* names another, and binds 127.0.0.1 unless *--bind*
+	names something else -- reaching the LAN is a second,
 	explicit decision. Serves read-only unless *--receive=true*, which
 	also lets a device holding the code post a *.burl* back, to be
 	merged into _PATH_. The host's key lives in *serve_host_key* (see
@@ -290,7 +298,8 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 
 *fetch* _URL_ _DESTINATION_ *--code=*_NNNNNN_ [*--fingerprint=*_SHA256:..._] [*--resume=*(*true*|*false*)]
 	Download a full copy from a running *serve* to _DESTINATION_.
-	Resumes an interrupted transfer from _DESTINATION_*.part* unless
+	An interrupted transfer is kept beside _DESTINATION_, as a hidden
+	file named *.*_DESTINATION_*.part*, and resumed from there unless
 	*--resume=false*, which discards it and starts over.
 
 *related* _PATH_ _URL_ *--code=*_NNNNNN_ [*--fingerprint=*_SHA256:..._]
@@ -314,11 +323,13 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	List the attachments a stripped export (*snapshot*
 	*--without-attachments=true*) left handles for. Contacts nothing.
 
-*rehydrate* _PATH_ _URL_ *--code=*_NNNNNN_ [*--fingerprint=*_SHA256:..._]
+*rehydrate* _PATH_ _URL_ *--code=*_NNNNNN_ [*--fingerprint=*_SHA256:..._] [*--resume=*(*true*|*false*)]
 	Ask the host at _URL_ for each hash *absent* would list, and write
 	back only bytes that hash to the handle already in _PATH_
 	(ADR-0038). Needs no shared root, deletes nothing, and leaves any
-	handle the host does not have exactly as absent as it was.
+	handle the host does not have exactly as absent as it was. An
+	interrupted download is kept in a hidden directory beside _PATH_ and
+	resumed unless *--resume=false*, which discards it first.
 
 # NETWORKING
 
@@ -334,16 +345,33 @@ fingerprint has been pinned.
 *0*
 	Nothing was waiting; the command did what it was asked.
 *1*
-	Refused: a precondition failed and nothing was written.
+	Refused: a precondition failed and nothing was written. Also a
+	command line that cannot be read, such as an unknown verb or the
+	wrong number of arguments, which prints the usage to stderr.
 *2*
 	Succeeded, and reintegration conflicts are waiting for a person.
 	*report* returns it when the merge would not be clean, *merge*
 	when it queued conflicts, and *conflicts* and *resolve* while any
-	remain queued.
+	remain queued. *pull* returns it as *report* does.
 *3*
 	*audit-drains* found a note a past merge deleted that both sides
 	had, or one that may have been. *repair-guidance*, without
 	*--keep*, found a doubled guidance.
+
+# ENVIRONMENT
+
+*BURL_HOSTNAME*
+	This machine's name in what it records, instead of the system's host
+	name.
+*SSH_AUTH_SOCK*
+	The ssh-agent that signs this machine's writes, when signing is on.
+*XDG_CONFIG_HOME*, *XDG_CACHE_HOME*
+	Where the files under FILES and the lock taken while a notebook is
+	saved are kept.
+
+Tracing is read at startup as it is for *burl-ui*: from *BURL_TRACE*,
+the OpenTelemetry variables, and the tracing keys of the same
+*settings.json*. See ENVIRONMENT in *burl-ui*(1).
 
 # FILES
 
@@ -354,12 +382,12 @@ set, wins on both: the directory is then *$XDG_CONFIG_HOME/burl/*.
 *serve_host_key*
 	This host's long-lived key, written on first *serve*.
 *known_hosts*
-	Fingerprints pinned on first successful *fetch*/*pull*/*rehydrate*,
+	Fingerprints pinned the first time a network verb reaches a host,
 	one per host.
 *recent_hosts*
-	The hosts this machine has pulled from, one line each with its port,
-	the time of the pull and its name, rewritten after each finished
-	*fetch* or *pull*. The Serve panel of *burl-ui*(1) tries each by
+	The hosts this machine has pulled from or sent to, one line each
+	with its port, the time and its name, rewritten after each finished
+	*fetch*, *pull* or *send*. The Serve panel of *burl-ui*(1) tries each by
 	address. Delete it to forget them.
 
 # SEE ALSO

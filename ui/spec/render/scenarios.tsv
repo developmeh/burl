@@ -1068,14 +1068,14 @@ help-over-markdown-note	expand-all,down,down,down,help
 # it rather than blessed by it. `help-wheel:` raises if the offset does
 # not move, so this cannot quietly record an unscrolled panel.
 help-scrolled	expand-all,down,down,down,help,help-wheel:2
-# The same panel scrolled to the Boards group of KEYS: 101 notches is
-# offset 303, the blank line above the `Boards` heading, so the frame
+# The same panel scrolled to the Boards group of KEYS: 104 notches is
+# offset 312, the blank line above the `Boards` heading, so the frame
 # holds the whole group. It is the one frame that shows any of KEYS; the
 # two above stop in DESCRIPTION. An edit to docs/man/burl-ui.1.scd that
 # adds or removes a rendered line above the group moves this golden:
 # re-record it, and change the notch count if the group has left the
 # frame.
-help-keys	expand-all,down,down,down,help,help-wheel:101
+help-keys	expand-all,down,down,down,help,help-wheel:104
 
 # "Open recent >" (ticket #11): the same dropdown, with the remembered
 # databases in it instead of the fixed entries. This scenario is only

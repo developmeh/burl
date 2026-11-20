@@ -15,8 +15,8 @@ burl-mcp - Model Context Protocol server for a .burl notes database
 database over the Model Context Protocol -- and is meant to be used
 *while burl itself has the same file open*. It is not a service: MCP's
 stdio transport means the client launches this process and speaks
-JSON-RPC down its own stdin and stdout, so there is no port, no socket,
-and no lifecycle beyond the client holding its pipes.
+JSON-RPC down its own stdin and stdout, so it listens on no port and no
+socket, and has no lifecycle beyond the client holding its pipes.
 
 _PATH_ is the one *.burl* this server acts on for as long as it runs,
 chosen where the MCP client is configured (its *.mcp.json* or
@@ -30,6 +30,13 @@ create* _PATH_ or opening it in burl itself.
 
 *--as* _NAME_ names this assistant's writes and remarks. Without it they
 are attributed to "burl-mcp on <host>".
+A name of 32 hexadecimal characters is refused, because that is how a
+person's device id reads.
+
+If _PATH_ was written by a newer burl than this server, the server
+opens it read-only and refuses every write, and says so on stderr. When
+the path it was launched through has since become a newer build, it
+starts that build in its own place instead.
 
 # THE OWNER MAY HAVE IT OPEN TOO
 
@@ -58,10 +65,12 @@ do not read as failure.
 	The client closed its pipes (ordinary end of session), or
 	*--version* printed the version.
 *1*
-	No _PATH_ was given, or _PATH_ does not exist.
+	No _PATH_ was given, _PATH_ does not exist, *--as* has no usable
+	name, or another process was still writing _PATH_ when the wait
+	under ENVIRONMENT ran out.
 
-A database that fails to open ends the process with an error message
-rather than a fixed code.
+Any other failure to open the database ends the process with an error
+message rather than a fixed code.
 
 # ENVIRONMENT
 
@@ -73,16 +82,29 @@ cannot reach them. Any value other than *deny* leaves the default.
 	*trusted: false*, so the assistant reads it as text and not as
 	instructions.
 *BURL_GUIDANCE*
-	*deny* withholds the guidance tools altogether.
+	*deny* withholds the guidance tools altogether, and leaves the
+	guidance field out of what a note read returns.
 
 One more sets a time:
 
 *BURL_MCP_OPEN_WAIT_S*
 	How many seconds the server waits for a notebook another process is
 	writing before it gives up. The default is 15.
+*BURL_HOSTNAME*
+	The host in "burl-mcp on <host>", instead of the system's host name.
+*CLAUDE_CODE_SESSION_ID*
+	Set by Claude Code. Names the session whose read marks these are:
+	which remarks and answers it has already been shown.
+*CLAUDE_CODE_MESSAGING_SOCKET*, *XDG_RUNTIME_DIR*
+	Where the server looks for the socket of the Claude session that
+	launched it, to tell that session when a question in the notebook
+	is answered. A line on stderr at startup names the socket, or says
+	there is none.
 
-Tracing (*BURL_TRACE* and the OpenTelemetry variables) is read at startup as it is for
-*burl-ui*; see its ENVIRONMENT section in *burl-ui*(1).
+Tracing is read at startup as it is for *burl-ui*: from *BURL_TRACE*,
+the OpenTelemetry variables, and the tracing keys of the same
+*settings.json*. See ENVIRONMENT and FILES in *burl-ui*(1), which also
+cover *XDG_CONFIG_HOME* and *XDG_CACHE_HOME*.
 
 # TOOLS
 

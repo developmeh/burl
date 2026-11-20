@@ -20,13 +20,17 @@ With _FILE_, burl works against it directly, creating and seeding it
 with a small demo tree if it does not exist yet. With no _FILE_, burl
 opens an unsaved notebook that is never written anywhere on its own --
 *File > Save as...* gives it a file and carries on editing there, so an
-in-memory session can become a real one at any point.
+in-memory session can become a real one at any point. A _FILE_ that a
+running burl already has open is handed to that burl, and this one
+exits. A *file://* URL is taken as the path it names.
 
 The argument may also be a *burl://* link, which is how a browser or a
 file manager hands one over. *burl://open/*_PATH_ opens that file, and
 raises the burl that already has it open rather than starting a second.
-*burl://import/*_HOST_:_PORT_/_TOKEN_ is what a serve page's *Import into
-my burl* link produces: it goes to the most recently opened running
+It never creates one: a _PATH_ that is missing, or is not a notebook, is
+refused.
+*burl://import/*_HOST_[:_PORT_]/_TOKEN_ is what a serve page's *Import
+into my burl* link produces: it goes to the most recently opened running
 burl, which checks the host, fetches the notebook once, and shows the
 *Import from a copy* preview -- nothing is merged until *Apply*. A link
 naming this machine, a link already used, and a link this version cannot
@@ -47,7 +51,7 @@ and goes to the most recently opened running burl.
 	asked.
 
 *-h*, *--help*
-	Print usage and the key bindings, and exit.
+	Print usage and exit.
 
 # KEYS
 
@@ -56,6 +60,9 @@ Ctrl/Cmd (Ctrl also works on macOS). Which keys work depends on where the
 keyboard focus is: the tree, a note's body, the reading view, or a dialog.
 F10 opens the menu from the tree; the footer's menu button opens it from
 anywhere with a mouse.
+
+The keys below are the defaults. Settings > Key bindings... lists every
+key and changes it.
 
 ## Everywhere
 
@@ -67,8 +74,8 @@ anywhere with a mouse.
 *Ctrl/Cmd+S*
 	Saves now. Works in the tree and in the body editor.
 *Ctrl/Cmd+F*
-	Opens Find in note (see below). Works in the tree and in the body
-	editor.
+	Opens Find in note (see below), or Search when no note is open.
+	Works in the tree and in the body editor.
 *Escape*
 	Steps back one layer: closes the dialog, panel or bar in front, or
 	leaves the editor.
@@ -78,9 +85,11 @@ anywhere with a mouse.
 *Up*, *Down*
 	Move the selection to the previous or next row. Holding repeats.
 *Left*
-	Collapses the selected note.
+	Collapses the selected note. On a note that is already collapsed, or
+	has no children, moves to its parent.
 *Right*
-	Expands the selected note.
+	Expands the selected note. On a note that is already expanded, moves
+	to its first child.
 *Alt+Up*, *Alt+Down*
 	Move the selected note up or down among its siblings.
 *Alt+Left*
@@ -98,8 +107,9 @@ anywhere with a mouse.
 *F2*
 	Renames the selected note. Enter keeps the new title; Escape cancels.
 *Escape*
-	Abandons a half-finished drag, an attachment removal or archive waiting for confirmation,
-	or closes the search drawer.
+	Abandons a half-finished drag, or an attachment removal or archive
+	waiting for confirmation. Otherwise closes the search drawer, the
+	Updates view or an open recipe panel.
 *Ctrl/Cmd+E*
 	Edits the body of the selected note.
 *Ctrl/Cmd+Z*
@@ -235,7 +245,7 @@ Find in note:
 
 *Ctrl/Cmd+F*
 	Opens a find bar over the open note. Pressed again in the bar, it
-	closes the bar.
+	selects what you typed, so typing replaces it.
 *Enter*, *Shift+Enter*
 	Jump to the next or previous match.
 *Alt+C*
@@ -363,11 +373,28 @@ worked with the mouse.
 	In the conflicts panel, move to the previous or next conflict.
 *0*, *1*, *2*...
 	In a line conflict, take mine (0) or that numbered candidate.
-*Delete*
-	In the spelling dictionary, forgets the highlighted word.
+*Up*, *Down*, *Delete*
+	In the spelling dictionary, Up and Down move the highlight and Delete
+	forgets the highlighted word.
+*Tab*
+	In the Serve and Tracing panels, moves to the next field.
+*PageUp*, *PageDown*
+	Page a recipe's read and accept panel while it is open.
+*Up*, *Down*, *PageUp*, *PageDown*
+	In Key bindings, move the selected row.
+*Tab*, *Shift+Tab*
+	In Key bindings, step through the All, Reading, Editing and Dialogs
+	chips.
+*Enter*, *Delete*
+	In Key bindings, Enter changes the selected key, and Delete puts the
+	row's defaults back while the filter is empty.
+*Alt+Left*, *Alt+Right*
+	In Key bindings, pick a key within the row.
 
 *Ctrl/Cmd+Left*, *Ctrl/Cmd+Right*
 	In the theme editor, move to the previous or next color slot.
+*Ctrl/Cmd+Up*, *Ctrl/Cmd+Down*
+	In the theme editor, move to the other row of slots.
 *Ctrl/Cmd+A*, *Ctrl/Cmd+C*, *Ctrl/Cmd+X*, *Ctrl/Cmd+V*
 	In any single-line field: select all, copy, cut and paste.
 
@@ -381,7 +408,7 @@ worked with the mouse.
 	Moves the note to a new parent or position. Escape cancels.
 *Right-click* a row
 	Opens the row's menu.
-*Right-click* the body
+*Right-click* a misspelled word
 	Opens spelling suggestions.
 *Click* the body text
 	Puts a caret there. Double-click a word to select it, and drag to
@@ -396,6 +423,9 @@ worked with the mouse.
 	Scrolls the pane, list or panel under the pointer.
 *Double-click* a file
 	Opens it in the file browser or the Import from a copy list.
+*Drop* a file on the window
+	Attaches it to the open note. Of several files dropped at once,
+	only the first is attached.
 
 # PREFERENCES
 
@@ -416,6 +446,14 @@ Support/burl/* on macOS. *XDG_CONFIG_HOME*, when set, wins on both.
 	Preferences, written on every change.
 *device_id*
 	This machine's stable identity.
+*identity.json*
+	The key that signs this machine's saves, when signing is on: the
+	choice and the public half. The private half stays with ssh-agent.
+*stopped.json*
+	The linked machines this one no longer admits by signature.
+*serve_host_key*, *known_hosts*, *recent_hosts*
+	The Serve panel's key and the hosts it has reached; see
+	*burl-backend*(1).
 *shader_trust.json*
 	Which *.burl* files embedded shaders are trusted from. Written,
 	but dormant -- icon shaders (ADR-0023) are not yet reachable from
@@ -429,16 +467,22 @@ so none of them reach it; *settings.json* does.
 
 *XDG_CONFIG_HOME*
 	Where *burl/* holds *settings.json*, *device_id*,
-	*shader_trust.json* and the serve host keys. Default *~/.config* (*~/Library/Application
-	Support* on macOS). The one variable that isolates all of them.
+	*shader_trust.json* and the other files under FILES. Default
+	*~/.config* (*~/Library/Application Support* on macOS). The one
+	variable that isolates all of them.
 *XDG_CACHE_HOME*
 	Where *burl/locks/* holds each open notebook's lock and the socket
 	a second launch uses to hand a file or a *burl://* link to the burl
-	already running. Default *~/.cache*. Two burls with different values
-	take different locks on the same file.
+	already running. Default *~/.cache* (*~/Library/Caches* on macOS).
+	Two burls with different values still cannot write one file at once:
+	a second lock is kept under the account's home directory, which no
+	variable moves.
 *XDG_STATE_HOME*
-	Where *burl/crashes/* keeps crash reports and *burl/* the shader
-	compile log. Default *~/.local/state*.
+	Where *burl/crashes/* keeps crash reports, *burl/* the shader
+	compile log, and *burl/recovered/* text burl could not write because
+	its notebook was replaced on disk. Default *~/.local/state*. On
+	macOS the default is *~/Library/Logs*, and *~/Library/Application
+	Support* for the recovered text.
 *BURL_UI_SETTINGS*
 	A path. Overrides where *settings.json* alone is read from and
 	written to. Does not touch the other files above; use
@@ -457,9 +501,10 @@ so none of them reach it; *settings.json* does.
 	_WIDTH_*x*_HEIGHT_ is reported and ignored.
 *BURL_UI_FONT_PATH*, *BURL_UI_FONT_BOLD_PATH*, *BURL_UI_FONT_OBLIQUE_PATH*, *BURL_UI_FONT_BOLD_OBLIQUE_PATH*, *BURL_UI_FONT_MONO_PATH*
 	A TTF for the regular, bold, italic and bold italic faces, and the
-	fixed-pitch face the shader editor draws in. Unset or
-	empty, burl uses the face its build was given under the same name,
-	and with neither, the regular face (raylib's built-in font, for
+	fixed-pitch face the shader editor draws in. Unset or empty, burl
+	uses the face shipped beside its executable, then the face its build
+	was given under the same name, and with none of them, the regular
+	face (raylib's built-in font, for
 	the regular face itself).
 *BURL_UI_DICT_PATH*
 	A hunspell dictionary, as the path without its *.aff*/*.dic*
@@ -483,7 +528,8 @@ so none of them reach it; *settings.json* does.
 *OTEL_EXPORTER_OTLP_TRACES_ENDPOINT*, *OTEL_EXPORTER_OTLP_ENDPOINT*, *OTEL_EXPORTER_OTLP_CERTIFICATE*, *OTEL_EXPORTER_OTLP_TIMEOUT*, *OTEL_SERVICE_NAME*, *OTEL_RESOURCE_ATTRIBUTES*
 	As the OpenTelemetry specification defines them: the traces
 	endpoint is used as given, the generic one has */v1/traces*
-	appended, and the timeout is in milliseconds (default 10000).
+	appended, and the timeout is in milliseconds (default 10000),
+	rounded down to whole seconds.
 *OTEL_EXPORTER_OTLP_PROTOCOL*
 	burl speaks *http/json* only. Any other value turns tracing off,
 	with a sentence saying why, rather than sending a format the
@@ -492,7 +538,13 @@ so none of them reach it; *settings.json* does.
 	*true*, in any case, turns tracing off whatever else is set.
 *LD_LIBRARY_PATH*
 	Set by the packaged *burl-ui* wrapper to find a GL driver, and
-	quoted in the message burl prints when no GL context can be made.
+	quoted in the message a Nix build prints when no GL context can be
+	made. Any other build quotes *DISPLAY* there.
+*BURL_HOSTNAME*
+	This machine's name in what it records, instead of the system's host
+	name.
+*SSH_AUTH_SOCK*
+	The ssh-agent that signs saves, when signing is on.
 
 ## Testing and debugging
 
@@ -512,7 +564,8 @@ ignored.
 	against.
 *BURL_UI_SCRIPT*
 	A comma-separated list of named actions, run before the first
-	frame.
+	frame. A step *frame:*_N_ holds the steps after it until frame _N_;
+	a malformed one stops burl with exit status 2.
 *BURL_UI_NO_HANDOFF*
 	Never hand the file to a burl that already has it open. A run
 	with *BURL_UI_SCREENSHOT* or *BURL_UI_SCRIPT* set never hands off
@@ -547,6 +600,17 @@ ignored.
 *BURL_UI_EXTERNAL_WRITE*
 	*frame:*_N_*:*_SQL_ runs that SQL once, at frame _N_, through a
 	second connection, as another process writing the file would.
+	*replace* or *away* in place of the SQL replaces the file on disk or
+	moves it away.
+*BURL_UI_HOLD_LOCK*
+	*frame:*_N_ or *never*: take the notebook's write lock before it is
+	opened, and release it at frame _N_ or not at all. Any other value
+	refuses to start.
+*BURL_UI_FRAME_LOG*, *BURL_UI_CARET_TRACE*
+	Paths. Write one line per frame: its timing and thread, or where
+	the caret was drawn.
+*BURL_UI_RECOVERED_DIR*
+	Where recovered text goes instead of *burl/recovered/*.
 *BURL_UI_SHADER_TRUST*, *BURL_UI_SHADER_LOG*
 	Paths used instead of *shader_trust.json* and the shader compile
 	log.
@@ -554,6 +618,8 @@ ignored.
 	_NAME_*=*_STATUS_ pairs, comma-separated, where _STATUS_ is
 	*compile*, *link* or *ok*: the status the icon picker shows for
 	that shader.
+*BURL_UI_SHADER_SOURCES*
+	A directory of GLSL files used instead of the notebook's shaders.
 *BURL_DEVICE_ID*
 	This machine's identity for the run, instead of *device_id*.
 *BURL_STABLE_ID_SEED*
@@ -563,6 +629,18 @@ ignored.
 	Exactly *1* arms the spec suite's check that every database write
 	happens inside a write transaction. It installs a hook in burl-ui
 	too, but only a spec ever reads what it records.
+
+# EXIT STATUS
+
+*0*
+	burl ran and was closed, handed its argument to a burl already
+	running, or printed its version or usage.
+*1*
+	The argument names nothing burl can open, or no window could be
+	made. A sentence on stderr says which.
+*75*
+	The notebook is busy: another burl is still finishing with it.
+	Nothing was changed; open it again in a moment.
 
 # SEE ALSO
 
