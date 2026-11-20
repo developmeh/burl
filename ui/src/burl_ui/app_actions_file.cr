@@ -75,7 +75,7 @@ module Burl
             @file_menu.close
             # Not while the open notebook is away from its path, as
             # `#open_database!` refuses (BUG AWAYREADERS).
-            unless refuse_while_away!
+            unless refuse_while_away! || refuse_switch_while_replaced! # rule:switchkeep-untitled
               # Plan 285 (lane-busywrites): the outgoing save waits for the lock,
               # as `#open_database!` does.
               waiting_for_lock do
