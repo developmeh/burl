@@ -183,10 +183,20 @@
       # graphviz, `-jar`), under the fonts above, with user.home set to a
       # directory named for this font config. The JVM's cached fontconfig
       # answer lives under user.home, so a run by hand never reads one cached
-      # under other fonts, and a change of fonts gets a fresh cache. The
-      # preferences directory is made first: a JVM that has to create it
-      # logs "Created user preferences directory" on stderr, which lands in
-      # whichever scenario's run raced it.
+      # under other fonts, and a change of fonts gets a fresh cache.
+      #
+      # **java.util.prefs is each run's own** (plan 1354's backlog,
+      # ORACLEPREFS). PlantUML writes preferences (`net/sourceforge/
+      # plantuml`), and with them under the shared user.home, parallel
+      # JVMs shared one file: in batch 22 one saw another remove it and
+      # wrote "WARNING: Prefs file removed in background" ahead of its ERROR
+      # report, and a step that read the report off the first line failed.
+      # So `java.util.prefs.userRoot` is a fresh directory per run under
+      # `$TMPDIR`, which a nix build removes with the build; `java` stays
+      # `exec`'d so a signal still reaches the JVM, and a run by hand leaves
+      # a few bytes in /tmp. Its `.java/.userPrefs` is made first: a JVM
+      # that has to create it logs "Created user preferences directory" on
+      # stderr.
       #
       # The locale is pinned to C.UTF-8, the checks' own. fontconfig sorts
       # faces by the language of LC_ALL, LC_CTYPE or LANG, and under a
@@ -204,8 +214,10 @@
         export FONTCONFIG_FILE=${plantumlOracleFonts}
         export GRAPHVIZ_DOT=${pinnedDot}
         home=''${XDG_CACHE_HOME:-$HOME/.cache}/burl-plantuml-oracle/${builtins.baseNameOf "${plantumlOracleFonts}"}
-        mkdir -p "$home/.java/.userPrefs"
-        exec ${pkgs.jre}/bin/java -Duser.home="$home" -jar ${jar} "$@"
+        mkdir -p "$home"
+        prefs=$(mktemp -d "''${TMPDIR:-/tmp}/burl-plantuml-prefs.XXXXXX") || exit 1
+        mkdir -p "$prefs/.java/.userPrefs"
+        exec ${pkgs.jre}/bin/java -Duser.home="$home" -Djava.util.prefs.userRoot="$prefs" -jar ${jar} "$@"
       '';
       plantumlOracle = plantumlJarWrapper "${pkgs.plantuml}/lib/plantuml.jar";
 
