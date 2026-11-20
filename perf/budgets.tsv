@@ -47,6 +47,14 @@
 32 cpus, AMD EPYC 9R14	open.frame.table	budget	500	345 ms today; Paul's synth budget for the 1,500-row table
 32 cpus, AMD EPYC 9R14	open.frame.dirty	record	-	switching notes with the editor dirty, recorded, not judged: Paul, 2026-11-19, "Record it, I'll set a target later"
 32 cpus, AMD EPYC 9R14	leave.frame	record	-	the slowest frame from the Escape to 1.5 s after it, leaving the editor on the 3,000-line note (it redraws); the window includes the hold's own screenshots, since the slow frame's interval is logged on the frame after it; recorded, not judged, until Paul sets a target (burl-coordinator, 2026-11-19)
+32 cpus, AMD EPYC 9R14	type.hold	record	-	ms Enter was held until the editor opened (perf/hold.sh), so the margin under its 5 s ceiling shows; recorded, not judged (burl-support2, plan 1509)
+32 cpus, AMD EPYC 9R14	leave.hold	record	-	ms Escape was held until the badge left src, as type.hold; recorded, not judged
+32 cpus, AMD EPYC 9R14	host.busy	record	-	% of all cpus working (user, nice, system, irq, softirq; not steal) across each run's idle window (perf/hoststat.sh), burl's own llvmpipe and Xvfb rendering included: the evidence a red stall budget is read with; recorded, not judged (plan 1509)
+32 cpus, AMD EPYC 9R14	host.iowait	record	-	% of all cpus idle on I/O across the same window; recorded, not judged (plan 1509)
+32 cpus, AMD EPYC 9R14	host.load1	record	-	the 1-minute load at each run's idle window, beside host.busy; recorded, not judged (plan 1509)
+32 cpus, AMD EPYC 9R14	host.steal	record	-	% of all cpus taken by the hypervisor across the idle window, kept apart from host.busy: a frame that waited for a core a guest lost (burl-support2); recorded, not judged (plan 1509)
+32 cpus, AMD EPYC 9R14	host.busy.scroll	record	-	host.busy across the scroll window, whose stalls frames.scroll.stalls counts; recorded, not judged (plan 1509)
+32 cpus, AMD EPYC 9R14	host.busy.tree	record	-	host.busy across the tree window; recorded, not judged (plan 1509)
 32 cpus, AMD EPYC 9R14	frames.type	warn	16.7	18.3 ms today; typing, warn until its fix lands (Paul)
 32 cpus, AMD EPYC 9R14	frames.type.slow_share	warn	5	0% today; typing, warn until its fix lands (Paul)
 32 cpus, AMD EPYC 9R14	complexity.markdown.exponent	budget	1.5	800 KB vs 100 KB; linear 1.05-1.09 (box at load 6), 0.88-1.06 (laptop), the old per-node walk 2.01 (plan 281 LOADBOUNDS)
@@ -84,6 +92,14 @@
 16 cpus, AMD EPYC 9R14	open.frame.table	budget	500	327 ms median, 319-351 in 9 of 10 runs, with the type step's Escape held (n=10, load 9.7; one slow frame in run 1's window, 1109, not identified); the 320-1090 split was the harness missing an Escape tap, so the editor closed on this open (plan 1509, the table bimodality item); Paul's synth budget for the 1,500-row table
 16 cpus, AMD EPYC 9R14	open.frame.dirty	record	-	switching notes with the editor dirty, recorded, not judged: Paul, 2026-11-19, "Record it, I'll set a target later"
 16 cpus, AMD EPYC 9R14	leave.frame	record	-	the slowest frame from the Escape to 1.5 s after it, leaving the editor on the 3,000-line note (it redraws); the window includes the hold's own screenshots, since the slow frame's interval is logged on the frame after it; recorded, not judged, until Paul sets a target (burl-coordinator, 2026-11-19)
+16 cpus, AMD EPYC 9R14	type.hold	record	-	ms Enter was held until the editor opened (perf/hold.sh), so the margin under its 5 s ceiling shows; recorded, not judged (burl-support2, plan 1509)
+16 cpus, AMD EPYC 9R14	leave.hold	record	-	ms Escape was held until the badge left src, as type.hold; recorded, not judged
+16 cpus, AMD EPYC 9R14	host.busy	record	-	% of all cpus working (user, nice, system, irq, softirq; not steal) across each run's idle window (perf/hoststat.sh), burl's own llvmpipe and Xvfb rendering included: the evidence a red stall budget is read with; recorded, not judged (plan 1509)
+16 cpus, AMD EPYC 9R14	host.iowait	record	-	% of all cpus idle on I/O across the same window; recorded, not judged (plan 1509)
+16 cpus, AMD EPYC 9R14	host.load1	record	-	the 1-minute load at each run's idle window, beside host.busy; recorded, not judged (plan 1509)
+16 cpus, AMD EPYC 9R14	host.steal	record	-	% of all cpus taken by the hypervisor across the idle window, kept apart from host.busy: a frame that waited for a core a guest lost (burl-support2); recorded, not judged (plan 1509)
+16 cpus, AMD EPYC 9R14	host.busy.scroll	record	-	host.busy across the scroll window, whose stalls frames.scroll.stalls counts; recorded, not judged (plan 1509)
+16 cpus, AMD EPYC 9R14	host.busy.tree	record	-	host.busy across the tree window; recorded, not judged (plan 1509)
 16 cpus, AMD EPYC 9R14	frames.type	warn	16.7	18.0, 20.1 ms today; typing, warn until its fix lands (Paul)
 16 cpus, AMD EPYC 9R14	frames.type.slow_share	warn	5	0%, 2% today; typing, warn until its fix lands (Paul)
 16 cpus, AMD EPYC 9R14	complexity.markdown.exponent	budget	1.5	800 KB vs 100 KB; linear 1.1 (p90 1.2) in both runs, the old per-node walk 2.01 (plan 281 LOADBOUNDS)
@@ -120,6 +136,14 @@
 12 cpus, AMD Ryzen 5 5600G	open.frame.table	budget	500	291 ms today; Paul's synth budget for the 1,500-row table
 12 cpus, AMD Ryzen 5 5600G	open.frame.dirty	record	-	switching notes with the editor dirty, recorded, not judged: Paul, 2026-11-19, "Record it, I'll set a target later"
 12 cpus, AMD Ryzen 5 5600G	leave.frame	record	-	the slowest frame from the Escape to 1.5 s after it, leaving the editor on the 3,000-line note (it redraws); the window includes the hold's own screenshots, since the slow frame's interval is logged on the frame after it; recorded, not judged, until Paul sets a target (burl-coordinator, 2026-11-19)
+12 cpus, AMD Ryzen 5 5600G	type.hold	record	-	ms Enter was held until the editor opened (perf/hold.sh), so the margin under its 5 s ceiling shows; recorded, not judged (burl-support2, plan 1509)
+12 cpus, AMD Ryzen 5 5600G	leave.hold	record	-	ms Escape was held until the badge left src, as type.hold; recorded, not judged
+12 cpus, AMD Ryzen 5 5600G	host.busy	record	-	% of all cpus working (user, nice, system, irq, softirq; not steal) across each run's idle window (perf/hoststat.sh), burl's own llvmpipe and Xvfb rendering included: the evidence a red stall budget is read with; recorded, not judged (plan 1509)
+12 cpus, AMD Ryzen 5 5600G	host.iowait	record	-	% of all cpus idle on I/O across the same window; recorded, not judged (plan 1509)
+12 cpus, AMD Ryzen 5 5600G	host.load1	record	-	the 1-minute load at each run's idle window, beside host.busy; recorded, not judged (plan 1509)
+12 cpus, AMD Ryzen 5 5600G	host.steal	record	-	% of all cpus taken by the hypervisor across the idle window, kept apart from host.busy: a frame that waited for a core a guest lost (burl-support2); recorded, not judged (plan 1509)
+12 cpus, AMD Ryzen 5 5600G	host.busy.scroll	record	-	host.busy across the scroll window, whose stalls frames.scroll.stalls counts; recorded, not judged (plan 1509)
+12 cpus, AMD Ryzen 5 5600G	host.busy.tree	record	-	host.busy across the tree window; recorded, not judged (plan 1509)
 12 cpus, AMD Ryzen 5 5600G	frames.type	warn	16.7	17 ms today; typing, warn until its fix lands (Paul)
 12 cpus, AMD Ryzen 5 5600G	frames.type.slow_share	warn	5	0% today; typing, warn until its fix lands (Paul)
 12 cpus, AMD Ryzen 5 5600G	complexity.markdown.exponent	warn	1.5	800 KB vs 100 KB; linear 0.88-1.06 (laptop); warn, not budget, until the desk is sampled: the 2x ratio problem was here, the old per-node walk 2.01 (plan 281 LOADBOUNDS)

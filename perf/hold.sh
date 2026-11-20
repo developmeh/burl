@@ -1,7 +1,7 @@
 # perf/hold.sh -- sourced by perf/ui.sh: hold a key down until the pane it
 # is aimed at changes (plan 1509, the held-key item).
 #
-#   hold_until_changed DOWN UP BEFORE GEOM LABEL
+#   hold_until_changed DOWN UP BEFORE GEOM LABEL [MEASURE RUN]
 #
 # Sends `x DOWN` (an xdotool action, `keydown Return`), then shoots the
 # window every ~50 ms plus the shot's own time and compares it with BEFORE
@@ -26,8 +26,13 @@
 #
 # Needs from the caller: x (xdotool on the display), shot FILE, differ A B
 # GEOM (a count, or "ERR: <why>"), now_ms, die, and $work.
+#
+# With MEASURE and RUN it also prints `MEASURE<TAB>RUN<TAB><ms held>` on
+# stdout, a sample for the summary, when the pane changed: type.hold and
+# leave.hold, so the margin under the ceiling can be read off real checks,
+# where stderr is not kept (burl-support2, plan 1509).
 hold_until_changed() {
-  local down=$1 up=$2 before=$3 geom=$4 label=$5
+  local down=$1 up=$2 before=$3 geom=$4 label=$5 measure=${6:-} run=${7:-}
   local ceiling=${PERF_HOLD_CEILING_MS:-5000} start d polls=0 elapsed
   start=$(now_ms)
   x $down
@@ -43,6 +48,7 @@ hold_until_changed() {
     if [ "$d" -gt 0 ]; then
       x $up
       echo "$label: held ${elapsed} ms ($polls polls)" >&2
+      [ -z "$measure" ] || printf '%s\t%s\t%s\n' "$measure" "$run" "$elapsed"
       return 0
     fi
     if [ "$elapsed" -ge "$ceiling" ]; then

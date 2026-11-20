@@ -227,6 +227,22 @@ if [ "$mode" = frames ]; then
   # (up to 15 s), and includes it: a frame still running at $3 is in the
   # scenario, and a fixed cut would drop exactly the long one (the open
   # below lost a whole frame that way, 2026-11-18).
+  # keep_window MEASURE FROM END: where each measure's frames start, in
+  # $PERF_FRAMES_OUT/windows-<run>.tsv beside the frame log, so
+  # perf/worst-frames.sh can say which window a slow frame was in and list
+  # every stall in the windows a stall budget judges (burl-support2).
+  keep_window() {
+    [ -z "${PERF_FRAMES_OUT:-}" ] || { mkdir -p "$PERF_FRAMES_OUT" && printf '%s\t%s\t%s\n' "$1" "$2" "$3" >>"$PERF_FRAMES_OUT/windows-$run.tsv"; }
+  }
+  # host_mark WINDOW, then host_take WINDOW: how busy the host was between
+  # the two, as perf/hoststat.sh's `<busy> <iowait> <steal>`.
+  host_mark() { cat /proc/stat >"$work/stat-$1-a-$run" || die "host sample ($1): could not read /proc/stat"; }
+  host_take() {
+    local hs
+    cat /proc/stat >"$work/stat-$1-b-$run" || die "host sample ($1): could not read /proc/stat"
+    hs=$(bash "$here/hoststat.sh" "$work/stat-$1-a-$run" "$work/stat-$1-b-$run" 2>&1) || die "host sample ($1): $hs"
+    echo "$hs"
+  }
   window_frames() {
     local measure=$1 from=$2 to=$3 log=$4 end=""
     for _ in $(seq 1 300); do
@@ -235,6 +251,7 @@ if [ "$mode" = frames ]; then
       sleep 0.05
     done
     [ -n "$end" ] || die "$measure: the app drew no frame for 15 s after its window"
+    keep_window "$measure" "$from" "$end"
     awk -F'\t' -v m="$measure" -v r="$run" -v a="$from" -v b="$end" '
       $2 >= a && $2 <= b {
         printf "%s\t%d\t%s\n", m, r, $3
@@ -345,16 +362,32 @@ if [ "$mode" = frames ]; then
     find_window
     sleep 3
 
-    # idle: the baseline, no input.
+    # idle: the baseline, no input. The host is sampled across it, and
+    # across the scroll and tree windows below (perf/hoststat.sh): the
+    # 1-minute load lags, and two 16-cpu stall failures were not separated
+    # by it (plan 1509). host_mark and host_take read /proc/stat with cat,
+    # not cp: cp keeps its read-only mode, so the next run's cp over it
+    # failed and every run re-read run 1's pair (the first box run read
+    # 39.5 and 12.2 five times). One pair per window per run.
+    host_mark idle
     t0=$(now_ms); sleep 3; t1=$(now_ms)
+    # In $( ) a die ends only the subshell, after printing why.
+    hs=$(host_take idle) || exit 2
+    read -r h_busy h_iowait h_steal <<<"$hs"
+    printf 'host.busy\t%d\t%s\nhost.iowait\t%d\t%s\nhost.steal\t%d\t%s\n' "$run" "$h_busy" "$run" "$h_iowait" "$run" "$h_steal"
+    printf 'host.load1\t%d\t%s\n' "$run" "$(cut -d' ' -f1 /proc/loadavg)"
     window_frames frames.idle "$t0" "$t1" "$log"
 
     # scroll: 40 wheel notches down over the note's body, 60 ms apart.
     x mousemove 820 420
     shot "$work/scroll-a-$run.png"
+    host_mark scroll
     t0=$(now_ms)
     for _ in $(seq 1 40); do x click 5; sleep 0.06; done
-    t1=$(now_ms); sleep 0.3
+    t1=$(now_ms)
+    hs=$(host_take scroll) || exit 2
+    printf 'host.busy.scroll\t%d\t%s\n' "$run" "${hs%% *}"
+    sleep 0.3
     shot "$work/scroll-b-$run.png"
     changed "$work/scroll-a-$run.png" "$work/scroll-b-$run.png" scroll "$BODY"
     window_frames frames.scroll "$t0" $((t1 + 300)) "$log"
@@ -376,7 +409,7 @@ if [ "$mode" = frames ]; then
     shot "$work/type-0-$run.png"
     x mousemove 820 300 mousedown 1; sleep 0.25; x mouseup 1; sleep 0.5
     shot "$work/type-c-$run.png"
-    hold_until_changed "keydown $type_key" "keyup $type_key" "$work/type-c-$run.png" "$BADGE" "type: entering the editor"
+    hold_until_changed "keydown $type_key" "keyup $type_key" "$work/type-c-$run.png" "$BADGE" "type: entering the editor" type.hold "$run"
     sleep 1
     shot "$work/type-a-$run.png"
     # Entered the editor: the footer's mode badge moved off "nav". Then the
@@ -414,7 +447,7 @@ if [ "$mode" = frames ]; then
     # not have been seen (burl-support2).
     src_box=$(highlight_box "$work/type-b-$run.png")
     [ -n "$src_box" ] || die "type: no highlighted mode badge in the footer while editing"
-    hold_until_changed "keydown Escape" "keyup Escape" "$work/type-b-$run.png" "$src_box" "type: leaving the editor"
+    hold_until_changed "keydown Escape" "keyup Escape" "$work/type-b-$run.png" "$src_box" "type: leaving the editor" leave.hold "$run"
     shot "$work/type-n-$run.png"
     same_highlight "$work/type-0-$run.png" "$work/type-n-$run.png" "type: back on nav after Escape"
     sleep 1
@@ -426,6 +459,7 @@ if [ "$mode" = frames ]; then
       sleep 0.05
     done
     [ -n "$leave_end" ] || die "leaving the editor: the app drew no frame for 15 s after the Escape"
+    keep_window leave.frame "$leave_t0" "$leave_end"
     awk -F'\t' -v r="$run" -v a="$leave_t0" -v b="$leave_end" '
       $2 > a && $2 <= b && $3 > worst + 0 { worst = $3 }
       END { if (worst == "") exit 1; printf "leave.frame\t%d\t%s\n", r, worst }' "$log" \
@@ -476,6 +510,7 @@ if [ "$mode" = frames ]; then
         sleep 0.05
       done
       [ -n "$end" ] || die "open $sid: the app drew no frame for 15 s after the hand-off"
+      case $measure in -) keep_window open.setup "$t0" "$end" ;; *) keep_window "${measure:-open.frame${label:+.$label}}" "$t0" "$end" ;; esac
       shot "$work/open-b-$run.png"
       changed "$work/open-a-$run.png" "$work/open-b-$run.png" "open $sid"
       awk -F'\t' -v r="$run" -v l="$label" -v m="$measure" -v a="$t0" -v b="$end" '
@@ -498,9 +533,13 @@ if [ "$mode" = frames ]; then
     # fails rather than time an idle pane.
     x mousemove 120 420
     shot "$work/tree-a-$run.png"
+    host_mark tree
     t0=$(now_ms)
     for _ in $(seq 1 40); do x click 5; sleep 0.06; done
-    t1=$(now_ms); sleep 0.3
+    t1=$(now_ms)
+    hs=$(host_take tree) || exit 2
+    printf 'host.busy.tree\t%d\t%s\n' "$run" "${hs%% *}"
+    sleep 0.3
     shot "$work/tree-b-$run.png"
     changed "$work/tree-a-$run.png" "$work/tree-b-$run.png" tree "$TREE"
     window_frames frames.tree "$t0" $((t1 + 300)) "$log"
@@ -534,6 +573,10 @@ if [ "$mode" = frames ]; then
       open_note "${dirty_target#*=}" open.frame.dirty
     fi
     stop_app
+    # The run's frame log, kept beside the summary when PERF_FRAMES_OUT is
+    # set (run.sh sets it), so a red stall budget leaves the frames it
+    # counted: perf/worst-frames.sh reads them (plan 1509).
+    if [ -n "${PERF_FRAMES_OUT:-}" ]; then mkdir -p "$PERF_FRAMES_OUT" && cp "$log" "$PERF_FRAMES_OUT/frames-$run.tsv"; fi
   done
   exit 0
 fi

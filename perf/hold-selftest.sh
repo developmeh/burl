@@ -46,7 +46,7 @@ arm() {
     now_ms() { date +%s%3N; }
     die() { echo "die: $*"; exit 1; }
     . "$HOLD"
-    hold_until_changed "keydown Return" "keyup Return" "$T/before.png" 80x20+1120+780 "type: entering the editor"
+    hold_until_changed "keydown Return" "keyup Return" "$T/before.png" 80x20+1120+780 "type: entering the editor" ${HOLD_MEASURE:+"$HOLD_MEASURE" "$HOLD_RUN"}
   ' 2>&1) || rc=$?
   [ "$rc" = "$want" ] || bad="exit $rc, wanted $want"
   for p in "$@"; do
@@ -97,6 +97,17 @@ arm compare-error-fails 1 DIFFER_ERR=boom -- \
 
 arm failed-shot-fails 1 SHOT_FAIL_AT=2 CHANGE_AT=5 -- \
   '^die: type: entering the editor: the shot while holding failed$'
+
+# With a MEASURE the hold is also a sample on stdout, for the summary;
+# only when the pane changed, never at the ceiling, and never without one.
+arm sample-when-it-changes 0 CHANGE_AT=3 HOLD_MEASURE=type.hold HOLD_RUN=4 -- \
+  $'^type\\.hold\t4\t[0-9]+$'
+
+arm no-sample-at-the-ceiling 1 PERF_HOLD_CEILING_MS=300 HOLD_MEASURE=type.hold HOLD_RUN=4 -- \
+  '^die: type: entering the editor: the targeted pane' '!^type\.hold'
+
+arm no-sample-without-a-measure 0 CHANGE_AT=2 -- \
+  '!^type\.hold' $'!\t'
 
 echo "hold-selftest: $((arms - fails)) of $arms arms passed"
 [ "$fails" -eq 0 ]
