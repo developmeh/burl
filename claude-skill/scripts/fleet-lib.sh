@@ -35,13 +35,21 @@ fleet_panes() {
     }'
 }
 
-# fleet_pane_of <name-or-id>: prints terminal_<n>. A pane id passes through
-# unchecked, as zpane.sh has always taken it. A name must match exactly one
-# pane's title; zero or several refuse, naming what was found.
+# fleet_pane_of <name-or-id>: prints terminal_<n>. An id is `terminal_<digits>`
+# (taken unchecked), or bare digits when NO pane carries that title: a pane
+# titled "554" is found by its title, never read as pane 554. Anything else is
+# a name, which must match exactly one pane's title; zero or several refuse,
+# naming what was found.
 fleet_pane_of() {
   local want=$1 hits n
   case $want in
-    terminal_[0-9]* | [0-9]*) printf 'terminal_%s\n' "${want#terminal_}"; return 0 ;;
+    terminal_*[!0-9]* | terminal_) ;;
+    terminal_[0-9]*) printf '%s\n' "$want"; return 0 ;;
+    *[!0-9]* | '') ;;
+    *)
+      if ! fleet_panes | awk -F'\t' -v w="$want" '$3 == w { f = 1 } END { exit !f }'; then
+        printf 'terminal_%s\n' "$want"; return 0
+      fi ;;
   esac
   hits=$(fleet_panes | awk -F'\t' -v w="$want" '$3 == w { print $1 "  (tab " $2 ")" }')
   n=$(printf '%s' "$hits" | grep -c .)

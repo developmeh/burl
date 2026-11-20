@@ -23,6 +23,8 @@ fleet-refresh.sh~s/\[ "\$send" = 1 \] || { echo "kickoff not sent: it needs --se
 fleet-refresh.sh~s/if \[ "\$pane" = "terminal_\${ZELLIJ_PANE_ID:-}" \]; then/if false; then/~refuses-its-own-pane
 fleet-refresh.sh~s/NOT restarted by the clear/restarted by the clear/~kickoff-says-mcp-is-kept
 fleet-refresh.sh~s/at Paul's request/for you/~kickoff-is-labelled
+fleet-refresh.sh~s/^  before=\$(body)$/  before=$(zellij action dump-screen --pane-id "$pane" 2>\/dev\/null | cksum)/;s/    after=\$(body)/    after=$(zellij action dump-screen --pane-id "$pane" 2>\/dev\/null | cksum)/~typing-alone-is-not-the-clear
+fleet-refresh.sh~s/WITHOUT a \/clear: your context was NOT cleared (nothing was typed into your pane)/after \/clear: your context was cleared/~kickoff-without-clear-says-it-was-not-cleared
 fleet-refresh.sh~s/  busy) echo "\$name (\$pane) is busy: Claude Code.s own status.*$/  busy) true ;;/~refuses-when-claude-codes-status-is-busy
 ENDM
   exit $?
@@ -55,7 +57,7 @@ reset unknown; run lane-a 1234 --clear --send
 if [ "$rc" = 1 ] && printf '%s' "$err" | grep -q 'cannot tell' && [ "$(sends)" = 0 ] && ! grep -qE '^action write' "$W/zellij.log"; then ok refuses-an-unreadable-screen
 else bad refuses-an-unreadable-screen "rc=$rc sends=$(sends) err='$err'"; fi
 reset idle; ZELLIJ_PANE_ID=8 run me 1234 --clear --send
-[ "$rc" = 1 ] && printf '%s' "$err" | grep -q 'this pane' && [ "$(sends)" = 0 ] && ! grep -qE '^action write' "$W/zellij.log" && ok refuses-its-own-pane || bad refuses-its-own-pane "rc=$rc err='$err'"
+[ "$rc" = 1 ] && printf '%s' "$err" | grep -q 'refusing to refresh myself' && [ "$(sends)" = 0 ] && ! grep -qE '^action write' "$W/zellij.log" && ok refuses-its-own-pane || bad refuses-its-own-pane "rc=$rc err='$err'"
 reset idle; run dup 1234 --clear --send
 [ "$rc" = 1 ] && [ "$(sends)" = 0 ] && ! grep -qE '^action write' "$W/zellij.log" && ok refuses-several || bad refuses-several "rc=$rc err='$err'"
 run lane-a 12x4 --clear --send; [ "$rc" = 2 ] && ok refuses-a-non-numeric-handoff-id || bad refuses-a-non-numeric-handoff-id "rc=$rc"
@@ -94,11 +96,24 @@ reset idle; screen_cleared_set busy; run lane-a 1234 --clear --send
 reset idle; printf draft >"$W/typed"; run lane-a 1234 --clear --send
 [ "$rc" = 1 ] && [ "$(sends)" = 0 ] && [ "$(enters)" = 0 ] && printf '%s' "$err" | grep -q 'zpane.sh refused' && ok no-kickoff-after-a-refused-clear || bad no-kickoff-after-a-refused-clear "rc=$rc sends=$(sends) enters=$(enters) err='$err'"
 
+# Typing alone is not the clear: Enter never lands, so "/clear" just sits in the
+# prompt. The screen differs from before (the typed text), the footer is idle,
+# and still no kickoff may go.
+reset idle; touch "$W/noenter"; run lane-a 1234 --clear --send
+[ "$rc" = 1 ] && [ "$(sends)" = 0 ] && printf '%s' "$err" | grep -q 'did not see the screen change' && ok typing-alone-is-not-the-clear || bad typing-alone-is-not-the-clear "rc=$rc sends=$(sends) err='$err'"
+rm -f "$W/noenter"
 # --- one grant alone does only its half ---
 reset idle; run lane-a 1234 --clear
 [ "$rc" = 0 ] && typed_clear && [ "$(sends)" = 0 ] && printf '%s' "$out" | grep -q 'kickoff not sent' && ok --clear-alone-sends-nothing || bad no-kickoff-without-the-send-grant "rc=$rc sends=$(sends) out='$out'"
 reset idle; run lane-a 1234 --send
 [ "$rc" = 0 ] && [ "$(sends)" = 1 ] && ! grep -qE '^action write' "$W/zellij.log" && printf '%s' "$out" | grep -q 'NOT cleared' && ok --send-alone-types-nothing || bad no-typing-without-the-grant "rc=$rc sends=$(sends) out='$out'"
+# The kickoff says what happened: cleared only when /clear was typed.
+k=$(cat "$W/sent.0" 2>/dev/null)
+if printf '%s' "$k" | grep -q 'WITHOUT a /clear' && printf '%s' "$k" | grep -q 'NOT cleared' && ! printf '%s' "$k" | grep -q 'your context was cleared'; then ok kickoff-without-clear-says-it-was-not-cleared
+else bad kickoff-without-clear-says-it-was-not-cleared "$k"; fi
+reset idle; run lane-a 1234 --clear --send
+k=$(cat "$W/sent.0" 2>/dev/null)
+printf '%s' "$k" | grep -q 'your context was cleared' && ok kickoff-with-clear-says-it-was-cleared || bad kickoff-with-clear-says-it-was-cleared "$k"
 
 world_end
 finish

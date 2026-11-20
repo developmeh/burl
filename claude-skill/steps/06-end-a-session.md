@@ -21,14 +21,14 @@ Wait for the handoff note's id **and** for the session to go idle
 
 ## 2. End it and close its pane
 
-The first line shows the session and its pane and changes nothing:
+Without `--end` it shows the session and its pane and changes nothing:
 
 ```
-<skill>/scripts/fleet-end.sh <pid> --dry-run
 <skill>/scripts/fleet-end.sh <pid>
+<skill>/scripts/fleet-end.sh <pid> --end
 ```
 
-The pid is the one its socket is named for. The script reads
+The pid is the one its socket is named for, and only that one is taken: a session's child (its burl-mcp server) carries the same pane id and is refused. The script reads
 `ZELLIJ_PANE_ID` from `/proc/<pid>/environ` at that moment, kills the pid
 (never a pattern), waits for it to go, then
 `zellij action close-pane --pane-id terminal_<id>`. It refuses its own
