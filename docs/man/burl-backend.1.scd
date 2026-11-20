@@ -12,6 +12,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *resolve* _PATH_ _ID_ (*mine*|*theirs*)++
 *burl-backend* *guidance* _PATH_ _NOTE_ (*show*|*accept*|*unaccept*|*stop*|*unstop*|*enable*|*disable*)++
 *burl-backend* *copies* _PATH_++
+*burl-backend* *forks* _PATH_++
 *burl-backend* *forget* _PATH_ _COPY_ID_++
 *burl-backend* *audit-drains* _PATH_++
 *burl-backend* *repair-guidance* _PATH_ [--keep=_HASH_]++
@@ -80,6 +81,13 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	before, each with the last merge's counts. A fork's line also names
 	the note it was forked from, so a fork whose file never came back
 	can be found and forgotten.
+
+*forks* _PATH_
+	List the forks *serve* made for a phone (see *--forks*), each with
+	the note it carries, whether it has been merged back, and how much
+	of _PATH_ it alone keeps from being freed. A phone that lost its
+	copy, or a pull that never arrived, leaves its fork here; release
+	one with *forget*. Reads _PATH_ without writing it.
 
 *forget* _PATH_ _COPY_ID_
 	Drop a copy from _PATH_'s history of past merges. Does not touch

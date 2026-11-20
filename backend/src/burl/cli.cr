@@ -164,6 +164,7 @@ module Burl
              burl-backend guidance PATH NOTE (show|accept|unaccept|stop|unstop)
              burl-backend guidance PATH NOTE (enable|disable)
              burl-backend copies PATH
+             burl-backend forks PATH
              burl-backend forget PATH COPY_ID
              burl-backend audit-drains PATH
              burl-backend repair-guidance PATH [--keep=HASH]
@@ -307,6 +308,7 @@ module Burl
         return usage(stderr) unless rest.size == 3
         resolve(rest[0], rest[1], rest[2], stdout, stderr)
       when "copies"          then copies(rest, stdout, stderr)
+      when "forks"           then forks(rest, stdout, stderr)
       when "audit-drains"    then audit_drains(rest, stdout, stderr)
       when "repair-guidance" then repair_guidance(rest, stdout, stderr)
       when "forget"
@@ -807,6 +809,39 @@ module Burl
         end
         stdout.puts
         stdout.puts "#{rows.size} copy(s) pinned — each holds a tree this database cannot free."
+        stdout.puts "burl-backend forget #{path} COPY_ID  releases one, permanently."
+        OK
+      end
+    end
+
+    # The forks a serve made for a phone, and what each one holds (plan
+    # 280, ORPHANFORKS; Paul, 2026-11-19: "List only, I'll forget by
+    # hand"). A phone that loses its copy, a pull lost on the way, or one
+    # the phone cancels leaves its fork pinned here, and only `forget`
+    # releases it. Opened with `.with_source`, read-only, so listing never
+    # writes the notebook. `copies` lists every copy; this lists the
+    # served forks alone, with the size forgetting each would free.
+    private def self.forks(rest : Array(String), stdout : IO, stderr : IO) : Int32
+      return usage(stderr) unless rest.size == 1
+      path = rest[0]
+      with_source(path) do |db|
+        served = Fork.served_ids(db)
+        rows = db.published_copies.select { |row| served.includes?(row.copy_id) }
+        if rows.empty?
+          stdout.puts "no forks served to a phone"
+          next OK
+        end
+        rows.each do |row|
+          objects, bytes = Fork.held(db, row.copy_id)
+          state = row.consumed? ? "drained #{row.consumed_at}" : "never drained"
+          line = "#{row.copy_id}  served #{row.created_at}  #{state}"
+          if note = forked_note(db, row)
+            line += "  fork of #{note}"
+          end
+          stdout.puts "#{line}  holds #{objects} object(s), #{bytes} bytes"
+        end
+        stdout.puts
+        stdout.puts "#{rows.size} fork(s) served to a phone. The newest is usually the one a phone holds;"
         stdout.puts "burl-backend forget #{path} COPY_ID  releases one, permanently."
         OK
       end
