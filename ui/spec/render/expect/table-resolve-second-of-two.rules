@@ -1,0 +1,11 @@
+# Plan 280 CONFLICTCOUNT (Paul, 2026-11-01: with 7 the title read "1 of 7",
+# then "1 of 6"; he expects "1 of 7", "2 of 7"). table-resolve-two-cells'
+# drain queued two cell conflicts on one row; Owner, the first, is answered
+# Keep mine, and the panel shows Due. The title counts the drain, not what
+# is left: the row's place in the queue as it opened, of its total.
+mode Conflicts
+conflicts_queued 1
+conflict_index 0
+conflict_title Merge conflict 2 of 2
+conflict_note Releases
+conflict_subject Releases - one table cell: row v1.69.0, Due
