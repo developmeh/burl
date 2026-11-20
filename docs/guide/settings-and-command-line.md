@@ -19,7 +19,7 @@ Four rows deserve a mention:
 
 burl can sign every save with an SSH key, so a notebook records which person and machine wrote each line. Identity is off until you turn it on.
 
-In Settings, the row **Identity: off** has a **set up...** button. It walks you through making a new Ed25519 key for burl alone (`~/.ssh/burl_ed25519`, with an optional passphrase) or importing one you have, and adding it to `ssh-agent`. From then on each save made by burl or `burl-backend` is signed through the agent. burl never reads the private key, and with identity off it does not open `~/.ssh` at all.
+In Settings, the row **Identity: off** has a **set up...** button. It walks you through making a new Ed25519 key for burl alone (`~/.ssh/burl_ed25519`, with an optional passphrase) or importing one you have, and adding it to `ssh-agent`. From then on each save made by burl or `burl-backend` is signed through the agent. burl never reads the private key: it reads the public half, `ssh-keygen` makes a new key, and the agent signs. burl opens `~/.ssh` only in that walkthrough.
 
 A save is refused, and nothing is written, when no `ssh-agent` is running, when the key is not in the agent, or when the agent does not answer the app within 10 seconds. The footer says which, and that your text is kept. For a key that is not in the agent, run `ssh-add ~/.ssh/burl_ed25519`; for an agent that did not answer, look for a passphrase prompt waiting somewhere. Then press Ctrl/Cmd+S to save again.
 

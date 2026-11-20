@@ -16,7 +16,7 @@ A line with remarks shows an amber mark and a count; click it to open the remark
 
 In the reading view, a line with remarks has a blue triangle in the gutter. Click it to open the same cards, with reply, remove and undo, and click it again to close them; the note stays in the reading view while you reply.
 
-When an assistant or another copy of the notebook removes a remark whose card you have open, the remark keeps a row reading "removed elsewhere - undo" until the card closes. Undo puts the remark back on every copy. With the card closed, the footer says "1 remark removed elsewhere".
+When an assistant or another copy of the notebook removes a remark whose card you have open, the remark keeps a row reading "removed elsewhere - undo" until the card closes. Undo puts the remark back, and your other copies get it back when they next merge. With the card closed, the footer says "1 remark removed elsewhere".
 
 The ANNOTATIONS section of the context column lists the remarks in the open note; click a row to scroll to its line. The footer shows "N remarked lines".
 
