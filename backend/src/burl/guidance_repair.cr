@@ -86,10 +86,20 @@ module Burl
         raise Import::Refused.new("--keep takes at least #{KEEP_MIN} lowercase hex characters of a hash the dry run printed")
       end
       matches = [] of {Doubled, Half}
-      scan(db).doubled.each do |found|
+      scanned = scan(db)
+      scanned.doubled.each do |found|
         found.halves.each { |half| matches << {found, half} if half.hash.starts_with?(keep) }
       end
       unless matches.size == 1
+        # A hash the dry run printed for a doubling it could not confirm
+        # (its base tree is gone) is not "not one of the two versions": say
+        # what the run found (plan 280 backlog, GUIDANCEREPAIR cosmetics (a)).
+        if unconfirmed = scanned.unconfirmed.find { |u| u.hashes.any?(&.starts_with?(keep)) }
+          raise Import::Refused.new("#{keep} is one of the two versions in note #{unconfirmed.note_id} " \
+                                    "#{unconfirmed.title.inspect}, but the tree before the drain of " \
+                                    "#{unconfirmed.joined_at} is gone, so a doubling cannot be told from two " \
+                                    "real additions and neither version can be kept by hash; nothing written")
+        end
         raise Import::Refused.new("#{keep} is not one of the two versions of any doubled guidance; " \
                                   "run burl-backend repair-guidance #{db.path} to list them")
       end

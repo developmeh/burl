@@ -2324,8 +2324,18 @@ module Burl
     end
 
     private def self.render_guidance_scan(path : String, found : GuidanceRepair::Scan, stdout : IO) : Nil
+      carry = "#{found.carriers} #{found.carriers == 1 ? "note carries" : "notes carry"} guidance"
       if found.doubled.empty?
-        stdout.puts "no doubled guidance (#{found.carriers} #{found.carriers == 1 ? "note carries" : "notes carry"} guidance)"
+        # A first line that read "no doubled guidance" above a note it then
+        # says cannot be repaired read as all clear (plan 280 backlog,
+        # GUIDANCEREPAIR cosmetics (b)). Said as what the run found.
+        suspect = found.ambiguous.size + found.unconfirmed.size + found.hints.size
+        if suspect.zero?
+          stdout.puts "no doubled guidance (#{carry})"
+        else
+          stdout.puts "nothing can be repaired automatically, but #{suspect} #{suspect == 1 ? "note's guidance looks" : "notes' guidance looks"} " \
+                      "doubled (#{carry}):"
+        end
       end
       found.doubled.each do |doubled|
         stdout.puts "note #{doubled.note_id} #{doubled.title.inspect} (#{doubled.note_stable_id[0, 8]}…): " \
