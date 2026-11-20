@@ -646,6 +646,20 @@ describe Burl::FileSettings do
       end
     end
 
+    # burl-support2's M1 on e197985e: a row on a stranded action's own
+    # chord that names an action this build does not know (a newer build's
+    # "spellcheck-2027") is not a row the key layer reads (reading 1), so
+    # the repair leaves it. Deleting it would drain the deletion back to
+    # the newer copy that wrote it.
+    it "leaves a row on a stranded action's own chord that names an action this build does not know" do
+      fs_pair(strand_base.call({"key:tree:accel+t" => "spellcheck-2027"}), strand_home.call({} of String => String), strand_copy) do |home, path|
+        home.import_from!(path)
+        keys = fs_keys_of(home)
+        keys["key:tree:accel+t"]?.should eq("spellcheck-2027")
+        keys.values.should_not contain("tasks") # the fixture fired: tasks is stranded
+      end
+    end
+
     it "fixes the same three versions the same way in the drain and in Import.report's preview" do
       fs_pair(strand_base.call({"key:tree:accel+t" => ""}), strand_home.call({} of String => String), strand_copy) do |home, path|
         report = home.import_report(path)

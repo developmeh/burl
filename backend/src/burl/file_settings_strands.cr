@@ -56,7 +56,11 @@ module Burl
           # Step 1 would drop the action's own rows; a stranded action has
           # none, so there is nothing for it to drop.
           own_keys(own, mode, action).each do |key|
-            row = rows[key]? || next                  # rule:strandownfree
+            row = rows[key]? || next # rule:strandownfree
+            # A row the key layer does not read is never touched (reading 1),
+            # such as one naming an action a newer build has and this one
+            # does not (burl-support2's M1). An empty value still parses.
+            next unless parse(key, row.value, own)    # rule:strandunknown
             next if changed?(key, base, mine, theirs) # rule:strandkeepchanged
             other = row.value
             if other.empty? || other_key?(rows, own, {mode, other}, except: key)
