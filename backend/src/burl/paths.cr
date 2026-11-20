@@ -242,6 +242,28 @@ module Burl
       true
     end
 
+    # `path` and every missing parent, as `Dir.mkdir_p` makes them, except
+    # that a directory another process makes between the check and the
+    # `mkdir` is that process's success and not an error. `Dir.mkdir_p`
+    # checks each component and then makes it, so two burls making one
+    # shared lock directory at once could have one of them raise EEXIST:
+    # parallel render scenarios sharing the sandbox's account home did,
+    # and one took its account lock site for "could not be made"
+    # (`lock_dir_race_spec.cr`). A component that is not a directory still
+    # raises.
+    def self.make_dirs(path : String) : Nil
+      return if Dir.exists?(path)
+      Path.new(path).each_parent { |parent| make_dir(parent.to_s) }
+      make_dir(path)
+    end
+
+    private def self.make_dir(path : String) : Nil
+      return if Dir.exists?(path)
+      Dir.mkdir(path)
+    rescue ex : File::AlreadyExistsError
+      raise ex unless Dir.exists?(path)
+    end
+
     private def self.default_state_base : String
       {% if flag?(:darwin) %}
         File.join(Path.home.to_s, "Library", "Logs")
