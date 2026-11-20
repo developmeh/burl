@@ -133,6 +133,8 @@
           grep -q '^ok: mutant notoml: red' log || { echo "the builders.toml mutant did not go red"; exit 1; }
           grep -q '^ok: mutant onlyfirst: red' log || { echo "the F2 mutant did not go red"; exit 1; }
           grep -q '^ok: mutant dquote: red' log || { echo "the F1 mutant did not go red"; exit 1; }
+          grep -q '^ok: mutant otherskip: red' log || { echo "the other-box skip mutant did not go red"; exit 1; }
+          grep -q '^ok: mutant otherhidden: red' log || { echo "the other-box drawing mutant did not go red"; exit 1; }
           cp log $out
         '';
 

@@ -48,6 +48,7 @@ spec() { # watch.sh -> 0 when every case holds
     cat >"$work/bin/aws" <<A
 #!$BASH
 case "\$*" in
+  *Values=burl-\\**) [ ! -e "$work/fail-others" ] || { echo "An error occurred (RequestLimitExceeded)" >&2; exit 254; }; cat "$work/others" 2>/dev/null ;;
   *describe-instances*) [ ! -e "$work/fail" ] || { echo "An error occurred (RequestLimitExceeded)" >&2; exit 254; }; cat "$work/rows" ;;
 esac
 A
@@ -228,6 +229,43 @@ T
     if [ "$(cat "$work/readers" 2>/dev/null)" = "attic 10.0.0.9" ] && [ "$(cat "$work/ssh.log")" = "-G attic" ]; then ok "its reader: BOX_TRUST_NAME attic at ssh -G's address, started once; ssh asked only -G"
     else bad "its reader" "readers [$(tr '\n' '|' <"$work/readers" 2>/dev/null)], ssh [$(tr '\n' '|' <"$work/ssh.log")]"; fi
     for p in "${XB_PID[@]}"; do kill "$p" 2>/dev/null; wait "$p" 2>/dev/null; done
+
+    # --- other burl boxes: the v1.75.0 mutation box (plan 281) ----------
+    # poll_other_boxes answers from $work/others; the build box's line,
+    # from $work/rows, is set by `box`, after `world` set the rest.
+    others() { # rows [fail] -> OTHER_LINES
+      printf '%b' "$1" >"$work/others"
+      rm -f "$work/fail-others"
+      [ -z "${2:-}" ] || touch "$work/fail-others"
+      OTHER_LINES=""
+      poll_other_boxes
+    }
+    BUILDERS_TOML="$work/today.toml"
+    # Both boxes listed by the burl-* query: the build box keeps its own
+    # section, and the mutation box gets one line after it.
+    world free; box "running\tm7a.4xlarge\t13.58.80.159\t$up\n"
+    others "burl-buildbox\trunning\tm7a.4xlarge\t$up\nburl-mutbox\trunning\tm7a.8xlarge\t$up\n"
+    drawn="$(right_col | plain)"
+    if grep -q '^running m7a.4xlarge 13.58.80.159 up ' <<<"$drawn" && [ "$(grep -c '^burl-mutbox running m7a.8xlarge up ' <<<"$drawn")" = 1 ] \
+      && ! grep -q '^burl-buildbox' <<<"$drawn"; then
+      ok "two boxes: the build box's section as before, and one burl-mutbox line"
+    else bad "two boxes" "[$(tr '\n' '|' <<<"$drawn")]"; fi
+    # Only the mutation box: the build box still reads "not created".
+    world free; box ""
+    others "burl-mutbox\tpending\tm7a.8xlarge\t$up\n"
+    drawn="$(right_col | plain)"
+    if grep -qx 'not created' <<<"$drawn" && grep -qx 'burl-mutbox pending m7a.8xlarge' <<<"$drawn"; then
+      ok "only the mutation box: the build box reads not created, and the mutation box has its line"
+    else bad "only the mutation box" "[$(tr '\n' '|' <<<"$drawn")]"; fi
+    # No other box: the section is today's, byte for byte.
+    world free; others ""
+    if right_col | cmp -s - "$here/testdata/right-col-free.golden"; then ok "no other box: the pane is the golden, unchanged"
+    else bad "no other box" "right_col differs from testdata/right-col-free.golden"; fi
+    # The query failing says so, and is never read as no other box.
+    world free; others "" fail
+    if grep -qx 'other boxes: aws error' <<<"$(right_col | plain)"; then ok "an aws error on the other-box query says so"
+    else bad "other-box aws error" "[$(right_col | plain | tr '\n' '|')]"; fi
+    OTHER_LINES=""
     exit $failed
   )
 }
@@ -259,3 +297,7 @@ mutant() { # name, sed expression, the literal the mutant must leave behind
 mutant onlyfirst 's/gate == "login" \&\& !had_login/gate == "login"/' 'else if (gate == "login") {'
 # F1: double-quoted values only, as the first reader had them.
 mutant dquote 's/|" q "\[^" q "\]\*" q ")" }/)" }/' '|\\\\.)*\")" }'
+# The mutation box (plan 281): the build box listed again as an other box,
+# and the other boxes never drawn.
+mutant otherskip 's/^        \[ "\$name" != burl-buildbox \] || continue # rule:otherskipbuildbox$/        true # rule:otherskipbuildbox/' 'true # rule:otherskipbuildbox'
+mutant otherhidden 's/\[ -z "\$OTHER_LINES" \] || { echo; printf/true || { echo; printf/' 'true || { echo; printf'
