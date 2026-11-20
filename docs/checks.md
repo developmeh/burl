@@ -6,47 +6,55 @@ for one adding a check.
 
 ## Running one check
 
+`just check` groups its checks into components, such as `ui` and
+`repo`, and `just check repo` runs one group. Each component has a
+heading and a table further down, from `ui` to `plantuml`.
+
 A red check is named in the output of `just check`. Build it alone, with
 its log, while you fix it:
 
-    nix build -L .#checks.x86_64-linux.burl-lint   # any check outside plantuml
-    nix build -L .#plantumlChecks.plantuml-spec    # a plantuml check
+    nix build -L .#checks.x86_64-linux.burl-lint   # a check of any component but plantuml
+    nix build -L .#plantumlChecks.plantuml-spec    # a check of the plantuml component
     just check repo                                # every check of one component
 
 Replace `x86_64-linux` with your system on another machine. Nix keeps a
 passed check in its store and does not run it again until one of its
 inputs changes, so a second build of a green check prints nothing.
 
-The headings below are the components `just check <component>` takes, and
-each table lists that component's checks.
-
 ## Selftests and controls
 
 `burl-spec-clash` fails when two spec files of one suite define the same
-method. `burl-spec-clash-selftest` writes such pairs and fails unless each
-is reported. A check that could not go red would
-read as green forever, so most checks here are proven that way: a check
-named `-selftest`, or a row that says "with controls", breaks its own
-subject on purpose and requires the failure.
+method. `burl-spec-clash-selftest` writes such pairs and fails unless
+`burl-spec-clash` reports each one. Without the selftest, a
+`burl-spec-clash` that had stopped finding anything would read as green
+forever.
+
+Many checks are proven the same way. A check named `-selftest` plants a
+fault in what another check reads and fails unless that check reports it.
+A row that says "with controls", "with mutants" or "with planted faults"
+does it inside the check: a control is an input known to be bad, and a
+mutant is a copy of a script with one rule broken. Each must turn the
+check red.
 
 A red selftest means the check it tests has gone blind. Fix the check
 before trusting any green result from it.
 
 ## Adding a check
 
-A new flake check needs a row in
+A new check needs a row in
 [`nix/check-components.tsv`](../nix/check-components.tsv), which files it
 under a component, and a row in the table under that component's heading
 here. `burl-check-components` fails until both exist. It also fails when a
-row here names a check the flake no longer has.
+row here names a check the flake no longer has. The same holds for a new
+PlantUML check, which is defined under `plantumlChecks`.
 
 ## ui
 
-The desktop app, `ui/`, and the performance harness, `perf/`. "The render
-harness" starts the real binary under Xvfb, takes a screenshot of each
-scenario and compares it to a recorded picture, its golden. A scenario's
-`.rules` file states what must be true of the frame whatever the pixels
-are.
+The desktop app, `ui/`, and the performance harness, `perf/`. A scenario
+is a scripted state of the app. The render harness starts the real binary
+for each scenario, takes one frame, and compares it to the frame recorded
+earlier, the scenario's golden. A scenario's `.rules` file states what
+must be true of the frame, such as which row is selected.
 
 | Check | Guards | A failure means |
 |---|---|---|
@@ -76,7 +84,7 @@ are.
 | `burl-register-desktop` | The Linux launcher's `Exec=` line points at the profile's `bin/`, never a store path. Linux only. | An installed launcher would break at the next upgrade. |
 | `burl-monitor-clamp` | The first-run window is clamped to the monitor, on several screen sizes under Xvfb. Linux only. | The window can open larger than the screen. |
 | `burl-perf` | The performance harness took every measure it names and kept a frame log. Linux only. | A measure is missing from the summary, so the gate would not judge it. |
-| `burl-perf-gate` | No measure is over its budget for this machine in two runs. Linux only. | A real slowdown (`FAIL` rows), or a machine with no budgets: `nothing was judged`. |
+| `burl-perf-gate` | No measure is over its budget for this machine in two runs in a row. Linux only. | A real slowdown (`FAIL` rows), or a machine with no budgets: `nothing was judged`. |
 | `burl-perf-gate-selftest` | The gate's verdicts: PASS, FAIL, FLAKY, WARN, a load skip, no budgets, the re-run. | `perf/gate.sh` gives a wrong verdict on a fixture summary. |
 | `burl-perf-complexity-selftest` | The complexity measure stops early when growth is plainly quadratic, and finishes on correct code. | An early stop no longer fires, or fires on every run. |
 | `burl-perf-summarize-selftest` | The summary step rejects impossible samples instead of averaging them in. | A negative or absurd timing would reach the gate. |
@@ -90,14 +98,14 @@ The storage engine, the `burl-backend` command and the MCP server,
 
 | Check | Guards | A failure means |
 |---|---|---|
-| `burl-backend-spec` | The backend's spec suite. | A spec failed. A line about the directory the spec binary was compiled in means the build sandbox is off on this machine. |
+| `burl-backend-spec` | The backend's spec suite. | A spec failed. If the log says the spec binary "is being run from" another directory, nix's build sandbox is off on this machine. |
 | `burl-discovery-netns` | Two real `burl-backend serve` processes in private network namespaces find each other, withdraw on exit and report a firewalled port. Linux only. | An arm failed, the number of passing arms is not the count pinned in `backend/flake-module.nix`, or the machine has no unprivileged user namespaces: `REFUSING rather than skipping`. |
 | `burl-mcp-openbusy` | `burl-mcp`, started while another process holds the notebook's write lock, waits and answers, or exits 1 with a named reason. Linux only. | The server crashes with a backtrace on a busy notebook: `FAIL <arm>: <reason>`. |
 
 ## mod
 
 The Claude Code mod, `claude-mod/`, and the fleet skill, `claude-skill/`.
-The skill ships the mod, so a change to the mod rebuilds both sets.
+The skill ships the mod, so a change to the mod rebuilds the checks of both.
 
 | Check | Guards | A failure means |
 |---|---|---|
@@ -123,6 +131,8 @@ The mutation-testing runner, `mutation/`. Its
 | `burl-mutation-entry-ui` | The same for `ui/`. | The same, for UI mutants. Often a non-spec file was added under `ui/spec`. |
 
 ## coverage
+
+How much of the code the spec suites run.
 
 | Check | Guards | A failure means |
 |---|---|---|
@@ -190,7 +200,7 @@ machine, because every outside service is stubbed.
 
 ## shards
 
-The Crystal libraries that have no display: `todotxt/`, `burl-md/`,
+The smaller Crystal libraries, called shards: `todotxt/`, `burl-md/`,
 `burl-otel/`, `raylib-widgets/`, `raylib-compose/` and `pglite-embed/`.
 
 | Check | Guards | A failure means |
@@ -208,8 +218,8 @@ The Crystal libraries that have no display: `todotxt/`, `burl-md/`,
 ## plantuml
 
 The PlantUML shard, `plantuml/`. "The oracle" is the PlantUML Java jar the
-shard is compared against. These checks are outside `nix flake check`, and
-`just check` builds them only when a change reaches them.
+shard is compared against. `nix flake check` leaves these checks out, and
+`just check` builds them only when a change touches one of their inputs.
 
 | Check | Guards | A failure means |
 |---|---|---|
