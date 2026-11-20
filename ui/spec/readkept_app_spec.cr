@@ -226,6 +226,24 @@ describe "Plan 285 D1, Q4: an outside write leaves it on its line, at its height
     end
   end
 
+  # Plan 285's backlog ("Ctrl+E's kept position is still a byte offset",
+  # burl-support on CARETBOUNCE, 2026-11-18): its AC end to end. D1 keeps
+  # the position by line id and column (87047814); this is the chain the
+  # two examples either side of it hold in halves -- Escape, an outside
+  # write above, Ctrl+E -- with the EDITOR's caret on the line Escape left.
+  it "opens the editor on its line, found by id, after lines are written above it" do
+    rk_app do |app, notes, note, _other|
+      line = rk_escape_from(app)
+      app.run_script((1..10).map { |k| "remote-insert:2:- Inserted #{k}." }.join(','))
+      notes.find(note.id).not_nil!.body.lines.size.should eq RK_LINES + 10 # the fixture fired
+      app.rk_editor_to!(0)                                                 # so only the kept position can put it back
+      app.rk_action!("edit-body")
+      app.rk_mode.should eq Burl::UI::App::Mode::EditBody
+      app.rk_line_id(app.rk_editor_row).should eq line
+      app.rk_editor_row.should eq 39
+    end
+  end
+
   it "keeps its line on the same screen row" do
     rk_app do |app, _notes, _note, _other|
       rk_escape_from(app, 54)
