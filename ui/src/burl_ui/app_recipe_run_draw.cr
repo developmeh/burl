@@ -127,10 +127,37 @@ module Burl
         end
       end
 
+      # The bar as the manifest writes it: `label | button, button | right`,
+      # a dimmed button `name (dimmed)`, and "read and accept" where the bar
+      # offers it.
+      private def recipe_run_bar_line(label : String, buttons : Array({String, String}), right : String) : String
+        shown = buttons.map { |text, action| recipe_run_dimmed?(action, right) ? "#{text} (dimmed)" : text }
+        shown << "read and accept" if recipe_unaccepted_status?(right)
+        "#{label} | #{shown.join(", ")} | #{right}"
+      end
+
       # --- the bar and panel ---------------------------------------------
+
+      # The bar, the marks and the accept panel's lines as this frame drew
+      # them, for the manifest. It is written after the window and the
+      # database have closed, and after quitting kept an away edit and put
+      # the editor back to the file's text, so anything asked for then
+      # reads the notebook on a closed pool (which raised while it was
+      # away: v1.74.0's KNOWN crash was this, never a frame) or describes
+      # text the frame did not show (the accept panel's "read to the end"
+      # in the manifest beside a live "accept" on screen). Empty when this
+      # frame drew none. The accept panel's lines are its own file's
+      # (`@drawn_accept_lines`, app_recipe_accept_panel.cr).
+      @drawn_run_bar : String? = nil
+      @drawn_run_marks = ""
 
       private def draw_recipe_run : Nil
         recipe_runs_follow_selection!
+        @drawn_run_bar = nil
+        forget_drawn_accept_lines!
+        # Every line's mark, as the gutter draws them; only for a note with
+        # a bar, since a mark needs one and asking costs per line.
+        @drawn_run_marks = recipe_run_bar? ? (1..@body_editor.line_count).compact_map { |n| recipe_run_mark_name(n).try { |m| "#{n}:#{m}" } }.join(",") : ""
         top = recipe_run_top || return
         state = recipe_run_state
         open = state && !state.panel.none?
@@ -194,13 +221,16 @@ module Burl
       # accepted it.
       #
       # Asked on every draw of a recipe note, and the draw is outside the
-      # frame loop's rescue. With the notebook moved away a read on the
-      # lint's line raised `PathEmptyRefused` and took burl-ui down on the
-      # next frame (v1.74.0, KNOWN; recipe-away-open, and probes at 21ae52bc
-      # placing it on that line; which read on it raises is not placed).
-      # Acceptance is a query too. While it is away the last status this
-      # note had stands ("not accepted" when it had none), and it is asked
-      # again once the notebook is back.
+      # frame loop's rescue. Its reads (the lint resolving the recipe's
+      # links, the acceptance query) go through the database's open
+      # connection, which keeps working while the notebook is moved away:
+      # no drawn frame has raised here (probes, plan 430). They raise
+      # `PathEmptyRefused` only on a new connection, which the harness's
+      # manifest once asked for after the database closed (v1.74.0's KNOWN
+      # crash; it now reports `@drawn_run_bar`). Kept for the day a read
+      # does need a new connection while the notebook is away: the last
+      # status this note had stands ("not accepted" when it had none), and
+      # it is asked again once the notebook is back.
       private def recipe_bar_status : String
         id = @body_note_id || return ""
         @recipe_status_kept[id] = recipe_bar_status_now(id)
@@ -229,7 +259,8 @@ module Burl
       end
 
       private def draw_recipe_run_bar(state : RecipeRunState?, top : Int32) : Nil
-        label, _, right = recipe_run_bar_parts
+        label, buttons, right = recipe_run_bar_parts
+        @drawn_run_bar = recipe_run_bar_line(label, buttons, right)
         y = top + (RUN_BAR_H - MENU_FONT_SIZE) // 2
         x = @body_pane_x + RUN_PAD
         draw_text("RUN", x, y, MENU_FONT_SIZE, Chrome.ink, Fonts::Face::Bold)

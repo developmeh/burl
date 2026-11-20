@@ -37,6 +37,9 @@ module Burl
         # show the stranger was there. The basename only, because the
         # directory is a scenario's random temp dir.
         j.field "session_file", session_file_manifest_line
+        # How many times a refused write kept text while the notebook was
+        # away, before the quit (app_replaced.cr's `@away_keeps`).
+        j.field "away_keeps", @away_keeps
         # The CONTEXT column's backlink rows, as `#draw_context_pane`
         # recorded them at the moment it drew them -- the truncated
         # strings, not the titles they came from, on the same

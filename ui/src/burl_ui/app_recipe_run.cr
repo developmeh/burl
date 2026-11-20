@@ -128,18 +128,18 @@ module Burl
       # another process).
       #
       # Only for a note that shows the RUN bar: a cost guard, not a safety
-      # one. The gutter and the manifest ask it for every line of every
-      # note, and a read for a note that is no recipe is a read the draw
-      # cannot afford. With it removed every render scenario still passes,
-      # because the rescue below catches the read (mutant G0).
+      # one. The gutter asks it for every line of every note, and a read
+      # for a note that is no recipe is a read the draw cannot afford.
       #
-      # The rescue is the safety guard. The draw is outside the frame loop's
-      # rescue, so a notebook moved away (`PathEmptyRefused`) took burl-ui
-      # down from here (the away-* render scenarios, found by 4a's full
-      # check; with this guard and the rescue both removed all six crash,
-      # and with the rescue alone removed recipe-away-typed and
-      # recipe-away-accept-typed do). While it is away the last answer
-      # stands, and is asked again once it is back.
+      # The rescue is defensive. 4a's full check found the away-* render
+      # scenarios exiting on `PathEmptyRefused` from here, and that was the
+      # harness's manifest asking the marks after the database had closed:
+      # with the marks now recorded as drawn (`@drawn_run_marks`), removing
+      # this guard and the rescue together crashes none of them (plan 430).
+      # A drawn frame reads on the database's open connection, which keeps
+      # working while the notebook is moved away. If a read here ever needs
+      # a new one while it is away, the last answer stands and is asked
+      # again once it is back.
       def recipe_changed_verb : {Int64, Int32}?
         return nil unless recipe_run_bar?
         id = @body_note_id || return nil

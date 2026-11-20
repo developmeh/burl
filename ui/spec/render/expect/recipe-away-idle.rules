@@ -1,0 +1,13 @@
+# An edit to a recipe while its notebook is away (frame 5), then 3 s of
+# idle (`wait:3`, past the body autosaver's 1.5 s): the autosave's write is
+# refused and the text is kept in the recovered folder then, not only at
+# the quit. That keep is what saves the text from a crash or a kill, which
+# never reach the quit. (recipe-away-typed does not assert a count: the
+# autosaver also ticks on each frame's real time, so on a slow run its
+# write is refused before the quit too.)
+mode EditBody
+row 0 title Tidy the inbox
+footer_save not at its path - put it back to save
+body_text Recipe: Tidy the inbox\n  When every weekday at 07:00\n  Rename [[Inbox]] to "Inbox {today}" as box\n  Archive boxx\n  Archive "Old > {yesterday}"
+away_keeps 1
+recovered_contains   Archive boxx

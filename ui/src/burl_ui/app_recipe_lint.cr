@@ -76,15 +76,13 @@ module Burl
         text = @body_editor.text
         key = {id, text.hash, @db_data_version, @db.commits}
         if key != @recipe_lint_key
-          # Defensive and unproven. The same lint, called from the RUN bar,
-          # raised `PathEmptyRefused` with the notebook moved away (v1.74.0,
-          # KNOWN), and this is the draw, which the frame loop's rescue does
-          # not cover. But no scenario reaches this rescue: with it removed
-          # and the bar's kept, recipe-away-open and recipe-away-typed pass,
-          # and which read on the lint's line raised is not placed (plan
-          # 430's backlog). Kept because it only keeps the last marks, so it
-          # cannot make anything worse. The marks it had stand, and the key
-          # stays unset, so it lints again once the notebook is back.
+          # Defensive. Linting resolves the recipe's links through the
+          # database's open connection, which keeps working while the
+          # notebook is moved away, so no drawn frame raises here (probes,
+          # plan 430); `PathEmptyRefused` comes only from a new connection
+          # on the empty path. The draw is outside the frame loop's rescue,
+          # so if a read here ever needs one: the marks it had stand, and
+          # the key stays unset, so it lints again once the notebook is back.
           begin
             issues = Burl::Recipe.lint(text, @body_format || "", recipe_vocabulary(id, text), id)
             @recipe_lint_all = issues.group_by { |issue| issue.line - 1 }
