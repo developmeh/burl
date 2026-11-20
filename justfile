@@ -1753,6 +1753,12 @@ realdisplay:
       echo "no result-ui/bin/burl-ui -- run: just ui" >&2
       exit 1
     fi
+    # The burl-mcp case (mcp-second-process-gesture.sh) needs this
+    # checkout's burl-mcp, never an installed one, and refuses without it.
+    if [ ! -x result-mcp/bin/burl-mcp ]; then
+      echo "no result-mcp/bin/burl-mcp -- run: nix build .#burl-mcp --out-link result-mcp" >&2
+      exit 1
+    fi
 
     # NOT stripped, unlike `render`/`goldens`/`shots`. Those start an
     # Xvfb from inside a nix app and must not carry a host GL stack into
@@ -1798,7 +1804,7 @@ realdisplay:
       exit 2
     fi
 
-    export BURL_UI="$PWD/result-ui/bin/burl-ui"
+    export BURL_UI="$PWD/result-ui/bin/burl-ui" BURL_MCP="$PWD/result-mcp/bin/burl-mcp"
     nix shell nixpkgs#xdotool nixpkgs#xorg.xdpyinfo nixpkgs#imagemagick \
               nixpkgs#xorg.xorgserver nixpkgs#sqlite nixpkgs#xclip nixpkgs#xorg.xprop \
       -c bash -c '
