@@ -145,17 +145,18 @@ class Screens(private val a: Activity) {
         (row.getChildAt(1) as TextView).apply { text = label; setTextColor(fg) }
     }
 
-    // The app bar: menu or back, the title, and an optional chip.
-    fun bar(title: String, back: (() -> Unit)?, chip: View?): View {
+    // The app bar: menu or back, the title, and an optional chip. `onMenu`
+    // makes the menu open the tree drawer (android-tree.svg).
+    fun bar(title: String, back: (() -> Unit)?, chip: View?, onMenu: (() -> Unit)? = null): View {
         val bar = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(Palette.BG)
             setPadding(dp(16), 0, dp(12), 0)
         }
-        val lead = if (back != null) text("‹", 26f).apply { setOnClickListener { back() } }
-                   else text("≡", 22f)
-        bar.addView(lead, LinearLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.WRAP_CONTENT))
+        val lead: View = if (back != null) text("‹", 26f).apply { setOnClickListener { back() } }
+                         else menuIcon().apply { onMenu?.let { m -> setOnClickListener { m() } } }
+        bar.addView(lead, LinearLayout.LayoutParams(dp(36), dp(56)))
         bar.addView(text(title, 17f, bold = true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         if (chip != null) bar.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28)))
         val column = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
@@ -163,6 +164,19 @@ class Screens(private val a: Activity) {
         column.addView(View(a).apply { setBackgroundColor(Palette.RULE) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
         return column
+    }
+
+    // The frame's menu: three 20 x 2.5 dp bars, 7 dp apart, left-aligned
+    // in a touch target the bar's height.
+    private fun menuIcon(): View {
+        val bars = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            contentDescription = "Menu"
+        }
+        for (i in 0 until 3) bars.addView(View(a).apply { background = rounded(Palette.INK, 1f) },
+            LinearLayout.LayoutParams(dp(20), dp(2.5f)).apply { if (i > 0) topMargin = dp(4.5f) })
+        return bars
     }
 
     // The full-width button at the foot, with an optional line above it.

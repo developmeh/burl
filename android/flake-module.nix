@@ -170,6 +170,12 @@
           # The chip's and the tree header's words (DROID-SCREENS).
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/CopyAge.kt test/CopyAgeTest.kt -d copyage-test.jar
           java -cp copyage-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar CopyAgeTestKt
+          # The tree drawer's rows and badges (DROID-SCREENS).
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/TreeModel.kt test/TreeModelTest.kt -d tree-test.jar
+          java -cp tree-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar TreeModelTestKt
+          # Which strings open as burl links, and what a page searches for.
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/BurlLink.kt test/BurlLinkTest.kt -d link-test.jar
+          java -cp link-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar BurlLinkTestKt
           # The link policy's own test, on the JVM, before anything is
           # packaged: a wrong answer fails the build.
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/LinkPolicy.kt test/LinkPolicyTest.kt -d policy-test.jar

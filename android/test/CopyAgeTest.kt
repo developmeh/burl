@@ -51,6 +51,12 @@ fun main() {
     check("the header a week on", CopyAge.header("nixos", pulled, weekOn, zone),
         "Copy from nixos, pulled Nov 18 14:22")
 
+    check("android-link-missing's sentence", CopyAge.sentence(pulled, sameDay, zone),
+        "Your copy was pulled today at 14:22.")
+    check("its sentence a week on", CopyAge.sentence(pulled, weekOn, zone), "Your copy was pulled on Nov 18 at 14:22.")
+    check("its sentence for a copy not pulled from home", CopyAge.sentence(null, sameDay, zone),
+        "Your copy was not pulled from home.")
+
     check("Engine.held's answer parses to the instant",
         CopyAge.parseHeld("4820a20e\t2026-11-18T19:22:05.250Z"), Instant.parse("2026-11-18T19:22:05.250Z"))
     check("a copy that is not a fork has no age", CopyAge.parseHeld(""), null)

@@ -261,3 +261,51 @@ fun jni_held = "Java_co_burl_droid_Engine_held"(env : LibJNI::JNIEnv, this : Voi
     BurlJni.engine.held.try { |h| "#{h.copy_id}\t#{h.pulled_at.to_rfc3339}" } || ""
   end
 end
+
+# Engine.tree(): the drawer's rows, parents before children, as JSON:
+# [{"id", "sid", "parent", "title", "open", "page"}], `open` being the
+# note's own open questions and `page` its published page, relative to the
+# publish directory (plan 1507, DROID-SCREENS: android-tree).
+fun jni_tree = "Java_co_burl_droid_Engine_tree"(env : LibJNI::JNIEnv, this : Void*) : Void*
+  BurlJni.answer(env) do
+    JSON.build do |json|
+      json.array do
+        BurlJni.engine.tree.each do |row|
+          json.object do
+            json.field "id", row.id
+            json.field "sid", row.stable_id
+            json.field "parent", row.parent_id
+            json.field "title", row.title
+            json.field "open", row.open
+            json.field "page", row.page
+          end
+        end
+      end
+    end
+  end
+end
+
+# Engine.land(noteSid, lineSid): where a burl link lands in this copy, as
+# JSON {"id", "title", "page", "line", "question", "text"} (the last three
+# null when the link names no line the note has), or empty when the copy
+# does not hold the note: android-link-missing (plan 1507, DROID-SCREENS).
+# An empty `lineSid` is a link to the note alone.
+fun jni_land = "Java_co_burl_droid_Engine_land"(env : LibJNI::JNIEnv, this : Void*, note_sid : Void*, line_sid : Void*) : Void*
+  BurlJni.answer(env) do
+    line = BurlJni.from_jstring(env, line_sid).presence
+    if landing = BurlJni.engine.land(BurlJni.from_jstring(env, note_sid), line)
+      JSON.build do |json|
+        json.object do
+          json.field "id", landing.note_id
+          json.field "title", landing.title
+          json.field "page", landing.page
+          json.field "line", landing.line
+          json.field "question", landing.question
+          json.field "text", landing.text
+        end
+      end
+    else
+      ""
+    end
+  end
+end

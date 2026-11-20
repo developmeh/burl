@@ -68,6 +68,22 @@ object CopyAge {
         return "Copy from $home, pulled $words ${CLOCK.format(at)}"
     }
 
+    // android-link-missing.svg's sentence: "Your copy was pulled today at
+    // 14:22.", with the same relative day as the chip and the header.
+    fun sentence(pulledAt: Instant?, now: Instant, zone: ZoneId): String {
+        if (pulledAt == null) return "Your copy was not pulled from home."
+        val at = pulledAt.atZone(zone)
+        val today = now.atZone(zone).toLocalDate()
+        val day = at.toLocalDate()
+        val words = when {
+            day == today -> "today"
+            day == today.minusDays(1) -> "yesterday"
+            day.isAfter(today.minusDays(7)) && day.isBefore(today) -> "on ${WEEKDAY.format(at)}"
+            else -> "on ${DAY.format(at)}"
+        }
+        return "Your copy was pulled $words at ${CLOCK.format(at)}."
+    }
+
     // Engine.held's answer, "<copy id>\t<RFC 3339>", as the time; null for
     // a copy that is not a fork (an empty answer) or one that will not parse.
     fun parseHeld(value: String): Instant? {
