@@ -122,6 +122,7 @@ The skill ships the mod, so a change to the mod rebuilds the checks of both.
 |---|---|---|
 | `claude-mod` | The mod passes Claude Code's own `plugin validate` and `plugin test`. With a control: a mod with a broken contract must fail validation. | The mod or its marketplace entry would not load. |
 | `claude-mod-launcher` | The mod's notebook launcher serves a notebook with no `burl-mcp` on `PATH`, and never starts the server on an empty file. | `FAILED claude-mod-launcher: <reason>`. |
+| `claude-mod-mcp-mutants` | The mod's MCP classifier (`hooks/mcp.ts`) keeps its guarantees: the mod's own server is never superseded, the newest server per session and notebook is live, versions compare as numbers. Each is removed in turn by a mutant that must be killed. | `bash mod/tests/mcp-mutants.sh` names a mutant that survived. |
 | `claude-mod-publish` | `publish_mod` installs only under the data folder and replaces itself atomically. With planted faults: a run killed part-way must leave the previous copy. | An interrupted publish could leave a broken mod. |
 | `claude-skill` | The skill package: the archive unpacks, its copy of the mod matches the repo byte for byte, every script parses and passes shellcheck, and no personal path or host is in it. With planted faults for each. | `FAILED claude-skill: <reason>`. |
 | `claude-skill-bash32` | The skill's scripts run under bash 3.2 and BSD tools, as on macOS. With planted GNU-only forms that the sweep must find. | A script uses a bash 4 or GNU-only form. |
