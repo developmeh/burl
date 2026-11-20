@@ -8130,7 +8130,9 @@ recipe-away-typed	recipe-accept,frame:6,edit-body,click:700:84,type:x,frame:8	10
 recipe-away-idle	recipe-accept,frame:6,edit-body,click:700:84,type:x,wait:3,frame:8	10	1280x800
 recipe-run-problems	-	4	1280x800
 recipe-run-preview	recipe-preview	4	1280x800
+recipe-away-preview	recipe-preview,frame:8	10	1280x800
 recipe-run-step-1	recipe-accept,recipe-step	4	1280x800
+recipe-away-steps	recipe-accept,recipe-step,frame:8	10	1280x800
 recipe-run-step-2	recipe-accept,recipe-step,recipe-step	4	1280x800
 recipe-run-stopped	recipe-accept,recipe-step,recipe-stop	4	1280x800
 recipe-run-failed	recipe-accept,recipe-run	4	1280x800

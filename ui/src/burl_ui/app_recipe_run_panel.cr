@@ -74,10 +74,27 @@ module Burl
         "+#{(after - before).size} -#{(before - after).size} lines"
       end
 
+      # The panel's right column and a preview's lines as
+      # this frame drew them, for the manifest, on `@drawn_run_bar`'s terms
+      # (app_recipe_run_draw.cr): their lines name notes by title, a read
+      # the manifest must not make after the database has closed (plan 430's
+      # audit; recipe-away-steps, recipe-away-preview). Written only in this
+      # file, and emptied by `#draw_recipe_run` each frame through
+      # `#forget_drawn_run_panel!`.
+      @drawn_run_detail = [] of String
+      @drawn_run_preview = [] of String
+
+      private def forget_drawn_run_panel! : Nil
+        @drawn_run_detail = [] of String
+        @drawn_run_preview = [] of String
+      end
+
       private def draw_recipe_preview(state : RecipeRunState, top : Int32) : Nil
         y = top
         x = @body_pane_x + RUN_PAD
-        recipe_preview_lines(state).each do |indent, text, ink|
+        lines = recipe_preview_lines(state)
+        @drawn_run_preview = lines.map(&.[1])
+        lines.each do |indent, text, ink|
           room = @body_pane_x + @body_pane_width - RUN_PAD - (x + indent * 36)
           recipe_run_wrap(text, room).each do |piece|
             draw_text(piece, x + indent * 36, y, MENU_FONT_SIZE, recipe_ink(ink),
@@ -167,7 +184,9 @@ module Burl
         end
         Raylib.draw_rectangle(split - RUN_PAD, top - 4, 1, content_h - top - RUN_PAD, RC_RULE)
         y = top
-        recipe_detail_lines(state, run).each do |text, ink|
+        detail = recipe_detail_lines(state, run)
+        @drawn_run_detail = detail.map(&.[0])
+        detail.each do |text, ink|
           room = @body_pane_x + @body_pane_width - split - RUN_PAD
           recipe_run_wrap(text, room).each do |piece|
             draw_text(piece, split, y, MENU_FONT_SIZE, recipe_ink(ink))
