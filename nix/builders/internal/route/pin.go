@@ -162,3 +162,46 @@ func InFlight(slotDir string, held func(path string) bool) []string {
 	}
 	return out
 }
+
+// Drain waits for the runs that were in flight when a builder was
+// reserved (plan 281, RESERVESTARVE). `reserve` takes the reservation
+// first, so every run that starts after it is pinned or refused, and only
+// then waits for these, the ones that started unpinned. Before, it
+// refused while any run was in flight and was asked again, and in a busy
+// fleet a moment with none never came: two hours of retries for plan
+// 1509's desk sample were refused at every try.
+//
+// at is InFlight's answer just after the reservation was taken; current
+// asks it again. A run is one `lock: holder line`, and a holder line ends
+// in its run's start time, so a lock a later run took counts as a new
+// run, never as one still waiting. Drain returns the runs of at still in
+// flight at the deadline, or nil once none is. report is called with the
+// runs still waited on, at the start and each time that list changes.
+func Drain(at []string, current func() []string, deadline time.Time, now func() time.Time, sleep func(time.Duration), poll time.Duration, report func([]string)) []string {
+	waiting := at
+	reported := ""
+	for {
+		live := map[string]bool{}
+		for _, r := range current() {
+			live[r] = true
+		}
+		var still []string
+		for _, r := range waiting {
+			if live[r] { // rule:drainsame
+				still = append(still, r)
+			}
+		}
+		waiting = still
+		if len(waiting) == 0 {
+			return nil
+		}
+		if key := strings.Join(waiting, "\n"); key != reported {
+			report(waiting)
+			reported = key
+		}
+		if !now().Before(deadline) { // rule:draindeadline
+			return waiting
+		}
+		sleep(poll)
+	}
+}

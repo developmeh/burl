@@ -141,5 +141,10 @@ inflightheld	internal/route/pin.go	s/if !held\(path\) \{/if false {/
 reservefuture	internal/route/pin.go	s/case r\.Future\(now\):/case false:/
 justnoifd	internal/route/probes.go	s/"--option", "allow-import-from-derivation", "false", //
 reserveemptyname	internal/reserve/reserve.go	s/if r\.Builder == "" \{/if false {/
+# RESERVESTARVE: reserve takes the reservation, then waits only for the
+# runs in flight at the request (a lock taken since is a new run), with a
+# deadline.
+drainsame	internal/route/pin.go	s/if live\[r\] \{/if true {/
+draindeadline	internal/route/pin.go	s/if !now\(\)\.Before\(deadline\) \{/if !now().Before(deadline.Add(time.Hour)) {/
 stall	internal/stall/stall.go	s/if now\.Sub\(last\) >= w\.Timeout \{/if false \&\& now.Sub(last) >= w.Timeout {/
 stallgroup	internal/stall/stall.go	s/syscall\.Kill\(-group, sig\)/syscall.Kill(group, sig)/

@@ -210,3 +210,53 @@ func TestInFlightListsHeldLocksOnly(t *testing.T) {
 		t.Fatalf("InFlight = %q, want %q", got, want)
 	}
 }
+
+// RESERVESTARVE: a fleet that keeps starting runs. Two runs are in flight
+// at the request; each round one of them ends and a new one starts, on a
+// lock of its own and on the lock the first one gave up. Drain is granted
+// once the two from the request have ended, whatever started since.
+func TestDrainWaitsOnlyForTheRunsInFlightAtTheRequest(t *testing.T) {
+	at := []string{"boxcheck1: check 41 in /r at D: just check start=100", "boxcheck2: check 42 in /q at D: just check start=101"}
+	rounds := [][]string{
+		at,
+		{at[1], "boxcheck1: check 43 in /s at D: just check start=200", "boxcheck3: check 44 in /t at D: just check start=201"},
+		{"boxcheck1: check 43 in /s at D: just check start=200", "boxcheck3: check 44 in /t at D: just check start=201", "boxcheck2: check 45 in /u at D: just check start=300"},
+	}
+	i, clock := 0, now
+	current := func() []string { r := rounds[min(i, len(rounds)-1)]; i++; return r }
+	var reports [][]string
+	got := Drain(at, current, now.Add(time.Hour), func() time.Time { return clock }, func(d time.Duration) { clock = clock.Add(d) }, 10*time.Second,
+		func(w []string) { reports = append(reports, append([]string(nil), w...)) })
+	if got != nil {
+		t.Fatalf("Drain = %q, want nil: the runs from the request have ended", got)
+	}
+	if i != 3 {
+		t.Fatalf("Drain asked %d times, want 3: granted the round the last run from the request ended", i)
+	}
+	if len(reports) != 2 || len(reports[0]) != 2 || len(reports[1]) != 1 || reports[1][0] != at[1] {
+		t.Fatalf("reports = %q, want both runs, then the one still running", reports)
+	}
+}
+
+// ...and at its deadline it gives back the runs still waited on, so
+// `reserve` can name them.
+func TestDrainGivesUpAtItsDeadlineNamingTheRunsLeft(t *testing.T) {
+	at := []string{"boxcheck1: check 41 in /r at D: just check start=100"}
+	clock := now
+	got := Drain(at, func() []string { return at }, now.Add(time.Minute), func() time.Time { return clock }, func(d time.Duration) { clock = clock.Add(d) }, 10*time.Second, func([]string) {})
+	if len(got) != 1 || got[0] != at[0] {
+		t.Fatalf("Drain = %q, want the one run still in flight", got)
+	}
+	if clock.Before(now.Add(time.Minute)) || clock.After(now.Add(time.Minute+10*time.Second)) {
+		t.Fatalf("Drain gave up at %v, want at its deadline", clock.Sub(now))
+	}
+}
+
+// Nothing in flight: granted at once, with no wait and no report.
+func TestDrainOfNothingIsGrantedAtOnce(t *testing.T) {
+	slept := false
+	got := Drain(nil, func() []string { return []string{"boxcheck1: new start=9"} }, now, func() time.Time { return now }, func(time.Duration) { slept = true }, time.Second, func([]string) { t.Fatal("reported nothing to wait on") })
+	if got != nil || slept {
+		t.Fatalf("Drain = %q, slept %v; want nil at once", got, slept)
+	}
+}
