@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "../src/burl_ui/icon"
+require "burl-backend/burl/mcp/tools"
 
 # What a `notes.icon` string means (ADR-0023 §4, ticket #123).
 #
@@ -86,6 +87,18 @@ describe Burl::UI::Icon do
       shader_ref = Burl::UI::Icon.shader_ref(builtin.id)
       Burl::UI::Icon.shader_name(shader_ref).should eq(builtin.id)
       Burl::UI::Icon.builtin(shader_ref).should be_nil
+    end
+  end
+
+  # `burl_shader_delete` counts the notes wearing a shader by matching
+  # `Tools::ICON_SHADER_PREFIX` + the name against `notes.icon`. backend/
+  # cannot require ui/, so the prefix is a second copy of this module's
+  # spelling, and only ui's specs can see both (plan 281 item 173, ticket
+  # #135). Tools' comment says how it fails if they drift: the count
+  # reads zero and the delete warns about no notes.
+  it "spells a shader reference the way burl_shader_delete counts one" do
+    ["grain", "with:colon", ""].each do |name|
+      Burl::UI::Icon.shader_ref(name).should eq("#{Burl::MCP::Tools::ICON_SHADER_PREFIX}#{name}")
     end
   end
 
