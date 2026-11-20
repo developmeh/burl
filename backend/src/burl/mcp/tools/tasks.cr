@@ -928,6 +928,7 @@ module Burl
         elsif reopen
           todo = todo.reopened
         end
+        check_text_kept_fields(todo) if arg_given?(args, "text")
 
         changed = todo.to_line != before
         merge = nil.as(Blocks::BufferMerge?)
@@ -948,6 +949,34 @@ module Burl
             write_merge_field(json, base, merge)
           end
         end
+      end
+
+      # **`text` may not set what `priority`, `done` and `reopen` model**
+      # (#396, shape A, burl-coordinator 2026-09-26). `text` goes in the
+      # sentence slot, and on a line with no priority and no dates a
+      # sentence starting "(A) " or "x " *is* a priority or a done mark
+      # by the format's own rule -- so the line written was an `(A)` or a
+      # completed task while the reply, built from the record, said
+      # `priority: null` or `done: false`, and the priority-order check,
+      # gated on the `priority` argument, never ran. So the line about to
+      # be written is read back, and the edit is refused when the reading
+      # disagrees with the record on either field: the one shape that
+      # makes the reply the next `burl_task_list` row, and keeps the
+      # order check on the one path that sets a priority.
+      private def check_text_kept_fields(todo : Todotxt::TodoLine) : Nil
+        reread = Todotxt.parse_line(todo.to_line)
+        if reread.priority != todo.priority
+          raise ToolFailure.new(
+            "text begins with \"(#{reread.priority})\", which todo.txt reads as this line's " \
+            "priority, not as words -- nothing was written. Set it with the priority argument " \
+            "(\"#{reread.priority}\"), which also checks it against an order the note already " \
+            "has, and pass text without it")
+        end
+        return if reread.done == todo.done
+        raise ToolFailure.new(
+          "text begins with \"x \", which todo.txt reads as this line's done mark, not as " \
+          "words -- nothing was written. Complete the task with done: true (or " \
+          "burl_task_complete), and pass text without it")
       end
 
       # One task line taken out of the note, and every other line left
