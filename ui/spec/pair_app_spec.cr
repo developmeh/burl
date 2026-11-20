@@ -306,3 +306,13 @@ private def with_scratch_path(&)
     {path, "#{path}-wal", "#{path}-shm"}.each { |p| File.delete(p) if File.exists?(p) }
   end
 end
+
+describe "The chip's address (burl-support2's Low 2 on 44e9b5f1)" do
+  it "spells an IPv6 host bare, as an advert does, with the port" do
+    with_pairapp do |app, _agent, _store, _db|
+      app.sync_address("http://[fe80::1]:7373").should eq("fe80::1:7373")
+      app.sync_address("http://192.168.1.40:7373").should eq("192.168.1.40:7373")
+      app.sync_address("http://192.168.1.40").should eq("192.168.1.40:80")
+    end
+  end
+end

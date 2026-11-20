@@ -642,7 +642,10 @@ module Burl
         # Green once this machine has synced with that host key by
         # signature in this session; amber until then (design section 5 on
         # note 1556, Paul: "Green after a real signed sync"). Matched by the
-        # host-key fingerprint the advert carries, never by a root.
+        # host-key fingerprint the advert carries AND its address:port, the
+        # pair a signed transfer completed with: never by the fingerprint
+        # alone, which an unsigned advert can claim from anywhere
+        # (burl-support2 on 46cc5394), and never by a root.
         tags = [signed_synced?(r.fingerprint, "#{r.address}:#{r.port}") ? {"trusted", DISC_GREEN, DISC_GREEN_BG} : {"unverified", DISC_AMBER, DISC_AMBER_BG}]
         tags << {"recent host", Palette.muted, DISC_GREY_BG} if r.sources.recent?
         tags << {"LAN", Palette.muted, DISC_GREY_BG} if r.sources.lan?

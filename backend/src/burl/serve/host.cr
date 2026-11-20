@@ -712,7 +712,7 @@ module Burl
       # connection.
       private def peer_of(context : HTTP::Server::Context) : String
         case address = context.request.remote_address
-        when Socket::IPAddress then address.address
+        when Socket::IPAddress then Nonces.bucket(address.address)
         else                        address.to_s
         end
       end

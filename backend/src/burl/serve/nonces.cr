@@ -32,6 +32,27 @@ module Burl
         @mutex = Mutex.new
       end
 
+      # The peer a nonce is counted against: an IPv4 address as it is, an
+      # IPv6 one by its /64, since any host on an IPv6 LAN can take more
+      # addresses from its /64 at will and fill `CAP` alone otherwise
+      # (burl-support2's Low 1 on 44e9b5f1).
+      def self.bucket(address : String) : String
+        return address unless address.includes?(':')
+        bare = address.lchop('[').rchop(']').split('%').first
+        # An IPv4 address carried in IPv6 is that IPv4 address.
+        if (mapped = bare.split(':').last) && mapped.includes?('.')
+          return mapped
+        end
+        head, gap, tail = bare.partition("::")
+        left = head.empty? ? [] of String : head.split(':')
+        right = tail.empty? ? [] of String : tail.split(':')
+        groups = gap.empty? ? left : left + Array.new(8 - left.size - right.size, "0") + right
+        return address unless groups.size == 8
+        groups[0, 4].map { |g| g.to_i(16).to_s(16) }.join(':') + "::/64"
+      rescue ArgumentError
+        address
+      end
+
       def now : Time
         @clock.call
       end

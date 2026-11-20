@@ -726,3 +726,24 @@ describe "What a signed request covers beyond its path (ID1-PAIR)" do
     end
   end
 end
+
+describe "Nonces.bucket (burl-support2's Low 1 on 44e9b5f1)" do
+  it "counts an IPv6 peer by its /64, an IPv4 one by itself, and an IPv4-mapped one as IPv4" do
+    Burl::Serve::Nonces.bucket("192.168.1.66").should eq("192.168.1.66")
+    a = Burl::Serve::Nonces.bucket("fd00:1:2:3:aaaa::1")
+    a.should eq("fd00:1:2:3::/64")
+    Burl::Serve::Nonces.bucket("fd00:1:2:3:bbbb:cccc:dddd:eeee").should eq(a)
+    Burl::Serve::Nonces.bucket("fe80::1%eth0").should eq("fe80:0:0:0::/64")
+    Burl::Serve::Nonces.bucket("fd00:1:2:4::1").should_not eq(a)
+    Burl::Serve::Nonces.bucket("::ffff:192.168.1.66").should eq("192.168.1.66")
+  end
+
+  it "keeps one /64's many addresses to one share of nonces" do
+    nonces = Burl::Serve::Nonces.new
+    t0 = Time.utc(2026, 11, 19, 12, 0, 0)
+    Burl::Serve::Nonces::PER_PEER.times do |i|
+      nonces.issue(Burl::Serve::Nonces.bucket("fd00:1:2:3::#{i + 1}"), t0).should_not be_nil
+    end
+    nonces.issue(Burl::Serve::Nonces.bucket("fd00:1:2:3::99"), t0).should be_nil
+  end
+end
