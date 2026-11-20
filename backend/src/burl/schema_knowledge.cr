@@ -81,6 +81,9 @@ module Burl
     @@unknown = {} of UInt64 => Array(String)
     @@from_the_future = {} of UInt64 => Bool
     @@format = {} of UInt64 => {Int64, Int64}
+    # The highest `objects` rowid `#recheck_tags!` has looked past, per
+    # pool; nil for a file with no `objects` table when it was opened.
+    @@objects_seen = {} of UInt64 => Int64?
     @@held_elsewhere = Set(UInt64).new
     @@reference_objects : Set({String, String})? = nil
     @@reference_columns : Hash(String, Set(String))? = nil
@@ -98,6 +101,7 @@ module Burl
         @@unknown[db.object_id] = unknown_objects(conn)
         @@from_the_future[db.object_id] = Merkle.new(conn).live_tree_from_the_future?
         @@format[db.object_id] = format_of(conn)
+        @@objects_seen[db.object_id] = objects_high_water(conn)
       end
     end
 
@@ -122,22 +126,114 @@ module Burl
     #
     # A refusal leaves the remembered pair alone, so every later write
     # refuses too. A change that passes is remembered, so a known
-    # migration costs its re-ask once. A tag bump moves neither PRAGMA
-    # and is not caught here; `Merkle#live_tree_from_the_future?` would
-    # catch it, but it reads every note, too much to pay on every write.
+    # migration costs its re-ask once.
+    #
+    # A tag bump moves neither PRAGMA, so it has its own arm,
+    # `#recheck_tags!` (plan 284's backlog).
     def self.recheck!(db : DB::Database, conn : DB::Connection) : Nil
       return unless remembered = @@format[db.object_id]?
       now = format_of(conn)
-      return if now == remembered
-      user_version, schema_version = now
-      if user_version != remembered[0] && user_version > Migrate::CURRENT_VERSION
-        raise NewerFormatRefused.new(user_version)
+      unless now == remembered
+        user_version, schema_version = now
+        if user_version != remembered[0] && user_version > Migrate::CURRENT_VERSION
+          raise NewerFormatRefused.new(user_version)
+        end
+        if schema_version != remembered[1]
+          unknown = unknown_objects(conn)
+          raise UnknownSchemaRefused.new(unknown) unless unknown.empty?
+        end
+        @@format[db.object_id] = now
       end
-      if schema_version != remembered[1]
-        unknown = unknown_objects(conn)
-        raise UnknownSchemaRefused.new(unknown) unless unknown.empty?
-      end
-      @@format[db.object_id] = now
+      recheck_tags!(db, conn)
+    end
+
+    # **A newer burl's tag bump, caught on the next write here** (plan
+    # 284's backlog, lane-mcpwrite's finding). A newer build rehashing the
+    # file writes its objects under a tag this one does not know, and
+    # moves neither `user_version` nor the schema cookie, so a server that
+    # opened the file earlier kept writing old-tag objects beside them.
+    # The open's question, `Merkle#live_tree_from_the_future?`, reads
+    # every note's object: too much on every write.
+    #
+    # So this asks it of **only the objects another process wrote since
+    # this one last wrote**: `objects` rows past the remembered highest
+    # rowid, a range search on the rowid. The mark is taken again just
+    # before each of this process's COMMITs, under the write lock
+    # (`#mark_written!`, from `WriteTransaction.open`), and kept only once
+    # the COMMIT lands, so a write never reads back its own objects --
+    # only rows somebody else added. The cost is those rows, not the
+    # notebook's size. A newer tag on any of them is refused, and nothing
+    # is written; a refusal keeps the old mark, so every later write
+    # refuses too, as the format arm does.
+    #
+    # **Stricter than the open, and ruled so** (burl-coordinator,
+    # 2026-11-20, on burl-support2's read). The open asks only of the live
+    # tree; this refuses any future-tagged row, a non-live one included.
+    # The per-write arm catches a newer writer as it writes, and a newer
+    # writer always moves the live tags too. After a restart the open's
+    # live-tree question is authoritative: the new process takes its mark
+    # at open and never rereads older rows, so a restart can clear a
+    # refusal while an orphan future object stays in the store. That is
+    # the intended behaviour, not a gap.
+    #
+    # Known limits, both missed refusals (the old behaviour), never a
+    # false refusal: if another process deletes the newest rows and then
+    # inserts, SQLite can reuse rowids at or below the mark, and those
+    # rows are not read. If the highest rowid went *down*, a `VACUUM`
+    # renumbered the table or the newest object was collected, and the
+    # mark means nothing; the open's whole question (every note's
+    # object) is asked once and the mark taken again. Rare, so left as a
+    # full read rather than made clever.
+    private def self.recheck_tags!(db : DB::Database, conn : DB::Connection) : Nil
+      return unless seen = @@objects_seen[db.object_id]?
+      return unless high = objects_high_water(conn)
+      return if high == seen
+      future =
+        if high < seen
+          Merkle.new(conn).live_tree_from_the_future?
+        else
+          tags_since(conn, seen).any? { |tag| Merkle.tag_from_the_future?(tag) }
+        end
+      raise NewerTagRefused.new if future
+      @@objects_seen[db.object_id] = high
+    end
+
+    # After this process's own COMMIT: the mark moves past what it just
+    # wrote, so the next write's `#recheck_tags!` reads none of it back.
+    # Only for a pool `#remember!` asked; a no-op otherwise.
+    def self.mark_written!(db : DB::Database, high : Int64?) : Nil
+      return unless high && @@objects_seen.has_key?(db.object_id)
+      @@objects_seen[db.object_id] = high
+    end
+
+    # The mark itself, for `merkle_tag_recheck_spec.cr` to hold against
+    # the table: nil for a pool nobody asked.
+    def self.objects_seen_mark(db : DB::Database) : Int64?
+      @@objects_seen[db.object_id]?
+    end
+
+    # The highest rowid in `objects`, or nil when the file has no
+    # `objects` table yet (a file from before the merkle tables).
+    def self.objects_high_water(conn : DB::Connection) : Int64?
+      present = conn.scalar("SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name = 'objects'")
+      return nil if present.as(Int64).zero?
+      conn.scalar("SELECT COALESCE(MAX(rowid), 0) FROM objects").as(Int64)
+    end
+
+    # The distinct tags of the objects written since `seen`, read off each
+    # body's `kind:tag,` header as `Merkle#live_tree_from_the_future?`
+    # reads them. Public for its query plan, which is the cost this check
+    # promises (`merkle_tag_recheck_spec.cr`).
+    TAGS_SINCE = <<-SQL
+      SELECT DISTINCT substr(body, instr(body, ':') + 1,
+                             instr(body, ',') - instr(body, ':') - 1)
+        FROM objects WHERE rowid > :seen
+      SQL
+
+    private def self.tags_since(conn : DB::Connection, seen : Int64) : Array(String)
+      tags = [] of String
+      conn.query(TAGS_SINCE, seen) { |rs| rs.each { tags << rs.read(String) } }
+      tags
     end
 
     private def self.format_of(conn : DB::Connection) : {Int64, Int64}
@@ -190,6 +286,7 @@ module Burl
       @@unknown.delete(db.object_id)
       @@from_the_future.delete(db.object_id)
       @@format.delete(db.object_id)
+      @@objects_seen.delete(db.object_id)
       @@held_elsewhere.delete(db.object_id)
     end
 

@@ -217,6 +217,23 @@ module Burl
     end
   end
 
+  # A write refused because another process wrote this file's notes in a
+  # merkle tag newer than this build knows while it was open here (plan
+  # 284's backlog: a tag bump moves neither `user_version` nor the schema
+  # cookie, so `NewerFormatRefused`'s arm cannot see it).
+  # `SchemaKnowledge.recheck!` raises it from inside the write window, so
+  # the write rolls back. A `NewerFileRefused`, so every caller that
+  # answers a file from the future answers this one too.
+  class NewerTagRefused < NewerFileRefused
+    def initialize
+      super()
+      @message = "a newer burl rewrote this file's notes in a form this burl " \
+                 "does not read while it was open here. Nothing was written. " \
+                 "Upgrade burl, or restart a long-running burl-mcp so it picks " \
+                 "up the current build, then try again."
+    end
+  end
+
   # A write refused because another process holds this file's write lock
   # and this one opened it to read while it waits (Open 360, note 257:
   # the relaunch during the previous burl's quit tail).
@@ -526,9 +543,14 @@ module Burl
         # Inside the window, so a refusal rolls back like any other raise.
         SchemaKnowledge.recheck!(session, conn)
         result = yield conn
+        # Read under the same lock, so the next write's tag check starts
+        # past this write's own objects rather than reading them back; kept
+        # only once the COMMIT lands, since rolled-back rowids are reused.
+        written_to = SchemaKnowledge.objects_high_water(conn)
         begin
           conn.exec "COMMIT"
           committed = true
+          SchemaKnowledge.mark_written!(session, written_to)
         rescue ex : SQLite3::Exception
           # A `COMMIT` that does not commit leaves nothing durable, so
           # the caller is told what a refusal at `BEGIN` tells it:
