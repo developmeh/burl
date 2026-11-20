@@ -237,18 +237,20 @@ target with no budget behind it; either prints WARN and never fails the
 check. A `record` row prints NOT JUDGED with its measurement.
 
 Budgets are per machine, keyed by CPU count and model, and
-`perf/budgets.tsv` has rows only for the maintainers' builders. **On
-any other machine, yours included,
-`burl-perf-gate` is red.** Every measure prints NOT JUDGED, and the log
-ends
+`perf/budgets.tsv` has rows only for the maintainers' builders. On any
+other machine, yours included, the gate judges nothing and does not
+fail. Every measure prints NOT JUDGED, and `just check` prints one more
+line above its counts, with your machine's CPUs in the quotes and, in
+place of `...`, the builders config it looked for:
 
-    perf gate: nothing was judged: perf/budgets.tsv has no budgets for this machine.
+    perf gate: NOT JUDGED on "8 cpus, Example CPU" -- this machine has no budgets in perf/budgets.tsv, so its numbers were measured and not judged. Not red, because there is no builders config at ... (~/.config/burl/builders.toml or $BURL_BUILDERS); a maintainer's check is red here.
 
-A gate that judged nothing is never counted as a pass, so this red says
-only that your machine has no budgets. The summary above that line is
-your machine's measurement. Say in your patch that the gate was not
-judged. The maintainers' check runs on a builder that has budgets, and
-judges it there.
+Quote that line in your patch. The maintainers' check runs on a builder
+that has budgets. On a maintainer's machine, one that has
+`~/.config/burl/builders.toml` or sets `$BURL_BUILDERS`, the same gate
+is red: there, a missing budget means a builder changed and nobody
+measured it. A bare `nix flake check` skips this step, so run
+`just check`.
 
 The agent writes are judged only under a load line, because a busy builder slows
 them with no regression; the log counts what load skipped. Two parsers
@@ -471,12 +473,11 @@ Each runs only its own check: `just shape` does not lint, and
 
     just check > check.log 2>&1; echo $?
 
-A green run ends `nix flake check: exit 0`; quote that line in your
-patch. A red run lists every check that failed and ends
-`nix flake check FAILED`. On a machine with no performance budgets that
-list always holds `burl-perf-gate`. When it is the only check listed,
-quote the list and say so, and the patch is as proven as your machine
-can make it.
+A green run prints `nix flake check: exit 0` above its counts; quote
+that line in your patch. On a machine with no performance budgets, a
+line between it and the counts starts `perf gate: NOT JUDGED`; quote
+that one too. A red
+run lists every check that failed and ends `nix flake check FAILED`.
 
 ## Releases, versions and MCP servers
 

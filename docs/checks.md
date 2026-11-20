@@ -84,7 +84,7 @@ must be true of the frame, such as which row is selected.
 | `burl-register-desktop` | The Linux launcher's `Exec=` line points at the profile's `bin/`, never a store path. Linux only. | An installed launcher would break at the next upgrade. |
 | `burl-monitor-clamp` | The first-run window is clamped to the monitor, on several screen sizes under Xvfb. Linux only. | The window can open larger than the screen. |
 | `burl-perf` | The performance harness took every measure it names and kept a frame log. Linux only. | A measure is missing from the summary, so the gate would not judge it. |
-| `burl-perf-gate` | No measure is over its budget for this machine in two runs in a row. Linux only. | A real slowdown (`FAIL` rows), or a machine with no budgets: `nothing was judged`. |
+| `burl-perf-gate` | No measure is over its budget for this machine in two runs in a row. Linux only. | A real slowdown (`FAIL` rows). A machine with no budgets does not fail this check; `just check` reads its verdict afterwards. |
 | `burl-perf-gate-selftest` | The gate's verdicts: PASS, FAIL, FLAKY, WARN, a load skip, no budgets, the re-run. | `perf/gate.sh` gives a wrong verdict on a fixture summary. |
 | `burl-perf-complexity-selftest` | The complexity measure stops early when growth is plainly quadratic, and finishes on correct code. | An early stop no longer fires, or fires on every run. |
 | `burl-perf-summarize-selftest` | The summary step rejects impossible samples instead of averaging them in. | A negative or absurd timing would reach the gate. |
