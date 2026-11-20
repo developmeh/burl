@@ -13,27 +13,38 @@ module Burl
     #
     # In memory, like `ImportToken`'s outstanding ids, and gone with the
     # serve. Issuing is unauthenticated, because a nonce grants nothing on
-    # its own, so the store is bounded: past `CAP` outstanding, `issue`
-    # answers nil and the route says 429, rather than letting anyone on
-    # the network grow it without limit.
+    # its own, so the store is bounded twice: `PER_PEER` outstanding for
+    # any one address, and `CAP` in all. Past either, `issue` answers nil
+    # and the route says 429. Without the first, one machine on the LAN
+    # asking about once a second kept all of them out, and every linked
+    # machine's signed sync with them (burl-support2's Medium 3 on
+    # 46cc5394).
     class Nonces
       LIFETIME = 60.seconds
-      CAP      = 64
+      PER_PEER =   8
+      CAP      = 256
 
-      def initialize
-        # Nonce => when it was issued.
-        @outstanding = {} of String => Time
+      # `clock` is what "now" is when a caller passes no time; a spec
+      # passes its own to cross `LIFETIME` without waiting a minute.
+      def initialize(@clock : Proc(Time) = -> { Time.utc })
+        # Nonce => the peer it was issued to, and when.
+        @outstanding = {} of String => {String, Time}
         @mutex = Mutex.new
       end
 
-      # A fresh nonce, recorded as outstanding; nil when `CAP` are already
-      # out and unexpired.
-      def issue(at : Time = Time.utc) : String?
+      def now : Time
+        @clock.call
+      end
+
+      # A fresh nonce for `peer` (its address), recorded as outstanding;
+      # nil when `peer` already holds `PER_PEER` or `CAP` are out.
+      def issue(peer : String = "", at : Time = now) : String?
         @mutex.synchronize do
           prune(at)
           return nil if @outstanding.size >= CAP
+          return nil if @outstanding.count { |_, (holder, _)| holder == peer } >= PER_PEER
           nonce = Random::Secure.hex(16)
-          @outstanding[nonce] = at
+          @outstanding[nonce] = {peer, at}
           nonce
         end
       end
@@ -42,7 +53,7 @@ module Burl
       # it was, it is spent now. The check and the removal are one step
       # under the mutex, so two requests racing with one nonce can't both
       # pass.
-      def spend?(nonce : String?, at : Time = Time.utc) : Bool
+      def spend?(nonce : String?, at : Time = now) : Bool
         return false unless nonce
         @mutex.synchronize do
           prune(at)
@@ -50,18 +61,7 @@ module Burl
         end
       end
 
-      # Whether `nonce` was issued here and is unexpired and unspent,
-      # without spending it: `Host`'s check before it spools a signed
-      # body. Two requests can both pass this; only one can then `spend?`.
-      def outstanding?(nonce : String?, at : Time = Time.utc) : Bool
-        return false unless nonce
-        @mutex.synchronize do
-          prune(at)
-          @outstanding.has_key?(nonce)
-        end
-      end
-
-      def outstanding(at : Time = Time.utc) : Int32
+      def outstanding(at : Time = now) : Int32
         @mutex.synchronize do
           prune(at)
           @outstanding.size
@@ -70,7 +70,7 @@ module Burl
 
       # Called with the mutex held.
       private def prune(at : Time) : Nil
-        @outstanding.reject! { |_, issued| at - issued >= LIFETIME }
+        @outstanding.reject! { |_, (_, issued)| at - issued >= LIFETIME }
       end
     end
   end

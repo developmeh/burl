@@ -40,11 +40,19 @@ module Burl
       # Set by the poll fiber, taken by the frame (`#update_pair!`).
       @pair_answer : Burl::Serve::Client::PairAnswer? = nil
 
-      # The host-key fingerprints this machine has synced with by
-      # signature in this session: their rows read "trusted" (design
-      # section 5 on note 1556, "Green after a real signed sync"). Never
-      # written anywhere.
-      @signed_synced = Set(String).new
+      # "accept:<id>" or "refuse:<id>": the request button a press began on
+      # this frame, cleared by any other press, read on the release.
+      @pair_pressed : String? = nil
+
+      # The (host-key fingerprint, address) pairs this machine has finished
+      # a signed transfer with in this session: those rows read "trusted"
+      # (design section 5 on note 1556; Paul: "Green after a real signed
+      # sync"). A completed fetch or send, not an admitted /roots -- a Send
+      # refused at the host or a Pull whose fetch failed is not a sync --
+      # and keyed by the address that synced, so an advert at another
+      # address claiming the same fingerprint stays amber (burl-support2 on
+      # 46cc5394, the coordinator's ruling). Never written anywhere.
+      @signed_synced = Set({String, String}).new
 
       @serve_stopped : Burl::Serve::Stopped? = nil
 
@@ -92,8 +100,17 @@ module Burl
         @serve_stopped ||= Burl::Serve::Stopped.new
       end
 
-      def signed_synced?(fingerprint : String?) : Bool
-        !fingerprint.nil? && @signed_synced.includes?(fingerprint)
+      def signed_synced?(fingerprint : String?, address : String) : Bool
+        !fingerprint.nil? && @signed_synced.includes?({fingerprint, address})
+      end
+
+      # "host:port" for `url`, as a found row's address and port are spelled.
+      def sync_address(url : String) : String?
+        uri = URI.parse(url)
+        host = uri.host.presence || return nil
+        "#{host}:#{uri.port || 80}"
+      rescue URI::Error
+        nil
       end
 
       # What Pull and Send sign with when the code field is empty: this
@@ -114,10 +131,13 @@ module Burl
         code.empty? ? pair_signed_credential(url) : code
       end
 
-      # A signed request that home admitted: the row for that host key
-      # turns green.
-      def note_signed_sync!(credential : Burl::Serve::Client::Credential) : Nil
-        @signed_synced << credential.host_fingerprint if credential.is_a?(Burl::Serve::Client::Signed)
+      # A signed transfer with `url` that completed: that host key at that
+      # address turns green. Called from the fetch's and the send's fiber
+      # once their bytes have gone and been answered.
+      def note_signed_sync!(credential : Burl::Serve::Client::Credential, url : String) : Nil
+        return unless credential.is_a?(Burl::Serve::Client::Signed)
+        address = sync_address(url) || return
+        @signed_synced << {credential.host_fingerprint, address}
       end
 
       # Pair: the asking machine's half of pair-client.
@@ -162,7 +182,7 @@ module Burl
       def pair_cancel! : Nil
         return unless @pair_stage == "waiting"
         @pair_generation += 1
-        name = @pair_ticket.try(&.home.name) || "home"
+        name = @pair_ticket.try { |t| Burl::Identity::Link.display_name(t.home.name) } || "home"
         @pair_stage = "ask"
         @pair_ticket = nil
         @pair_message = "Stopped waiting. #{name} reads as pending in the Identity dialog until its half arrives."
@@ -197,7 +217,7 @@ module Burl
         answer = @pair_answer || return
         @pair_answer = nil
         return unless @pair_stage == "waiting" && (ticket = @pair_ticket) && (me = @pair_me)
-        name = ticket.home.name
+        name = Burl::Identity::Link.display_name(ticket.home.name)
         case answer.status
         when "accepted"
           begin
@@ -229,6 +249,15 @@ module Burl
         host.accept_pair!(id, identity_store.signer(me))
       rescue ex : Burl::Identity::SignRefused | ArgumentError
         @pair_error = ex.message
+      end
+
+      # A release on a request's Accept or Refuse: acts only when the press
+      # began on that same button of that same request.
+      def pair_release!(verb : String, id : String) : Nil
+        pressed = @pair_pressed
+        @pair_pressed = nil
+        return unless pressed == "#{verb}:#{id}"
+        verb == "accept" ? pair_accept!(id) : pair_refuse!(id)
       end
 
       def pair_refuse!(id : String) : Nil
@@ -263,17 +292,18 @@ module Burl
       # pairing in it is placed exactly as before Pair.
       private def draw_pair_section(left : Int32, row : Int32, text_w : Int32) : {Int32, Bool}
         start = row
+        @pair_pressed = nil if Raylib.mouse_button_pressed?(Raylib::MouseButton::Left)
         if @pair_stage == "waiting" && (ticket = @pair_ticket) && (me = @pair_me)
           home = ticket.home
           row += PAIR_TOP_GAP
-          draw_text("Pairing with #{home.name} (#{short_fingerprint(home.fingerprint)})", left, row,
+          draw_text("Pairing with #{Burl::Identity::Link.display_name(home.name)} (#{short_fingerprint(home.fingerprint)})", left, row,
             MENU_FONT_SIZE, Palette.text, Fonts::Face::Bold)
           row += PAIR_LINE_H + 4
           draw_text("Its words:  #{link_words(home.fingerprint)}", left, row, MENU_FONT_SIZE, Palette.text)
           row += PAIR_LINE_H
           draw_text("This machine's words:  #{link_words(me.fingerprint)}", left, row, MENU_FONT_SIZE, Palette.text)
           row += PAIR_LINE_H + 8
-          row = draw_pair_wrapped("Waiting for #{home.name} to accept on its screen. Check that it shows this machine's words.",
+          row = draw_pair_wrapped("Waiting for #{Burl::Identity::Link.display_name(home.name)} to accept on its screen. Check that it shows this machine's words.",
             left, row, text_w, Palette.muted)
           return {row, true}
         end
@@ -322,8 +352,21 @@ module Burl
         accept = Raylib::Rectangle.new(x: x.to_f32, y: y.to_f32, width: PAIR_BUTTON_W.to_f32, height: SERVE_BUTTON_H.to_f32)
         refuse = Raylib::Rectangle.new(x: (x + PAIR_BUTTON_W + 12).to_f32, y: y.to_f32,
           width: PAIR_BUTTON_W.to_f32, height: SERVE_BUTTON_H.to_f32)
-        pair_accept!(request.id) if Raygui.button(accept, "Accept") != 0
-        pair_refuse!(request.id) if Raygui.button(refuse, "Refuse") != 0
+        # Acts only when the press began on this same button of this same
+        # request: raygui fires on the release wherever the press began, and
+        # a box that expired or was answered while the button was held moves
+        # the next request under the pointer (burl-support2's Low on 46cc5394,
+        # LINK's M1 again).
+        if Raylib.mouse_button_pressed?(Raylib::MouseButton::Left)
+          mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
+          [{accept, "accept"}, {refuse, "refuse"}].each do |(rect, verb)|
+            if mx >= rect.x && mx < rect.x + rect.width && my >= rect.y && my < rect.y + rect.height
+              @pair_pressed = "#{verb}:#{request.id}"
+            end
+          end
+        end
+        pair_release!("accept", request.id) if Raygui.button(accept, "Accept") != 0
+        pair_release!("refuse", request.id) if Raygui.button(refuse, "Refuse") != 0
         row + box_h + SERVE_PANEL_PAD // 2
       end
 

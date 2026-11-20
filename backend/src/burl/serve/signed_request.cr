@@ -40,6 +40,31 @@ module Burl
         end
       end
 
+      # A signed push's second signature (burl-support2's Mediums 1 and 2
+      # on 46cc5394). `statement` covers the body's hash, which home knows
+      # only after reading the body, so home could not refuse a stranger
+      # before spooling up to a gigabyte for them. This one covers what
+      # home can check from the headers alone -- the method, the path, the
+      # declared length, home's host-key fingerprint and the nonce -- so
+      # home spends the nonce and checks it, the link and the Stop list
+      # before it reads a byte; `statement`'s signature over the same nonce
+      # is checked once the body is in. Its own tag keeps it from ever
+      # reading as a request, a link half or an attribution.
+      HEAD_TAG              = "burl request head v1"
+      HEAD_SIGNATURE_HEADER = "X-Burl-Head-Signature"
+
+      def self.head_statement(method : String, path : String, content_length : Int64,
+                              host_fingerprint : String, nonce : String) : Bytes
+        SshAgent::Writer.build do |w|
+          w.string(HEAD_TAG)
+          w.string(method.upcase)
+          w.string(path)
+          w.string(content_length.to_s)
+          w.string(host_fingerprint)
+          w.string(nonce)
+        end
+      end
+
       # The three headers a signed request carries.
       def self.headers(signer : String, signature : Bytes, nonce : String) : HTTP::Headers
         HTTP::Headers{

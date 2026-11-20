@@ -364,14 +364,15 @@ module Burl
                      @responder_for : Proc(Discovery::Advert, Discovery::Responder)? = nil,
                      @home_root : Proc(Identity::Root?) = -> { nil.as(Identity::Root?) },
                      @stopped : Proc(String, Bool) = ->(_fingerprint : String) { false },
-                     @pairing : Bool = true)
+                     @pairing : Bool = true,
+                     # A spec passes its own, with a clock it can move.
+                     @nonces : Nonces = Nonces.new)
         @address = nil
         # One per server, because its tier-1 index is what stops a
         # re-hydration of N handles costing N full passes over the
         # archive; see `Blobs`.
         @blobs = Blobs.new(@database)
         @import_tokens = ImportToken.new(@gate.secret)
-        @nonces = Nonces.new
         @pair_requests = PairRequests.new(@gate.secret)
         # Root fingerprint => when that machine was last admitted by its
         # signature, for home's "Admitted without a code" rows. In memory:
@@ -626,27 +627,60 @@ module Burl
       end
 
       # The signed arm (design section 3 on note 1556). The nonce is spent
-      # first, so it is gone even when what follows refuses. Then the
-      # signature must verify over this request against a key the file
-      # holds for the signer, the signer must not be on home's Stop list,
-      # and it must be linked with home's root both ways (`Link.linked?`).
-      # With identity off here there is no home root, and nobody is
-      # admitted this way. `body_sha256` is the empty body's for a GET;
-      # `#serve_receive` passes the hash of what it spooled.
+      # first, so it is gone even when what follows refuses; then
+      # `#signed_by` asks the rest. `body_sha256` is the empty body's for a
+      # GET. A push goes through `#signed_head_admit` and
+      # `#signed_body_admit?` instead.
       private def signed_admit(context : HTTP::Server::Context, body_sha256 : String) : Bool
-        headers = context.request.headers
-        nonce = headers[SignedRequest::NONCE_HEADER]?
+        nonce = context.request.headers[SignedRequest::NONCE_HEADER]?
         return false unless nonce && @nonces.spend?(nonce)
-        return false unless home = @home_root.call
         statement = SignedRequest.statement(context.request.method, context.request.path,
           body_sha256, @host_key.fingerprint, nonce)
-        signer = SignedRequest.verified_signer(@database.db, headers[SignedRequest::SIGNER_HEADER]?,
-          headers[SignedRequest::SIGNATURE_HEADER]?, statement)
-        return false unless signer
-        return false if @stopped.call(signer)
-        return false unless Identity::Link.linked?(@database.db, home.fingerprint, signer)
+        signer = signed_by(context, statement, SignedRequest::SIGNATURE_HEADER) || return false
         @signed_seen[signer] = Time.utc
         true
+      end
+
+      # A signed push, before a byte of its body is read (burl-support2's
+      # Mediums 1 and 2 on 46cc5394): the nonce is spent now, and the head
+      # signature, over the declared `content_length`, must pass
+      # `#signed_by`. The signer and the nonce, for `#signed_body_admit?`;
+      # nil when refused. Spent here rather than after the spool, so an
+      # upload slower than `Nonces::LIFETIME` is not refused at its end.
+      private def signed_head_admit(context : HTTP::Server::Context, content_length : Int64) : {String, String}?
+        nonce = context.request.headers[SignedRequest::NONCE_HEADER]?
+        return nil unless nonce && @nonces.spend?(nonce)
+        statement = SignedRequest.head_statement(context.request.method, context.request.path,
+          content_length, @host_key.fingerprint, nonce)
+        signer = signed_by(context, statement, SignedRequest::HEAD_SIGNATURE_HEADER) || return nil
+        {signer, nonce}
+      end
+
+      # The same push once its body is spooled: the request signature over
+      # the spooled bytes' hash and the nonce the head spent, by the same
+      # signer.
+      private def signed_body_admit?(context : HTTP::Server::Context, signer : String, nonce : String,
+                                     body_sha256 : String) : Bool
+        statement = SignedRequest.statement(context.request.method, context.request.path,
+          body_sha256, @host_key.fingerprint, nonce)
+        return false unless signed_by(context, statement, SignedRequest::SIGNATURE_HEADER) == signer
+        @signed_seen[signer] = Time.utc
+        true
+      end
+
+      # The signer named in the request when the signature in `header`
+      # verifies over `statement` against a key the file holds for it,
+      # the signer is not on home's Stop list, and it is linked with
+      # home's root both ways (`Link.linked?`); else nil. With identity
+      # off here there is no home root, and nobody is admitted this way.
+      private def signed_by(context : HTTP::Server::Context, statement : Bytes, header : String) : String?
+        home = @home_root.call || return nil
+        headers = context.request.headers
+        signer = SignedRequest.verified_signer(@database.db, headers[SignedRequest::SIGNER_HEADER]?,
+          headers[header]?, statement) || return nil
+        return nil if @stopped.call(signer)
+        return nil unless Identity::Link.linked?(@database.db, home.fingerprint, signer)
+        signer
       end
 
       # When the machine with root `fingerprint` was last admitted by its
@@ -655,27 +689,23 @@ module Burl
         @signed_seen[fingerprint]?
       end
 
-      # The cheap half of `#signed_admit`, asked before `#serve_receive`
-      # spools a signed body, so a stranger naming any fingerprint cannot
-      # make home write `@max_receive_bytes` to disk first: the nonce is
-      # outstanding (not spent yet), and the named signer is linked and
-      # not stopped. The signature is still checked after the spool.
-      private def signed_precheck?(context : HTTP::Server::Context) : Bool
-        headers = context.request.headers
-        return false unless @nonces.outstanding?(headers[SignedRequest::NONCE_HEADER]?)
-        return false unless (home = @home_root.call) && (signer = headers[SignedRequest::SIGNER_HEADER]?)
-        return false if @stopped.call(signer)
-        Identity::Link.linked?(@database.db, home.fingerprint, signer)
-      end
-
-      # `GET /nonce`: one fresh nonce as text, or 429 while `Nonces::CAP`
-      # are outstanding.
+      # `GET /nonce`: one fresh nonce as text, or 429 while this peer, or
+      # everyone together, holds as many as `Nonces` allows.
       private def serve_signed_nonce(context : HTTP::Server::Context) : Nil
-        nonce = @nonces.issue
+        nonce = @nonces.issue(peer_of(context))
         return refuse(context, 429, "too many nonces outstanding; try again in a minute") unless nonce
         context.response.content_type = "text/plain; charset=utf-8"
         context.response.headers["Cache-Control"] = "no-store"
         context.response.print(nonce)
+      end
+
+      # The asking machine's address without its port, which changes per
+      # connection.
+      private def peer_of(context : HTTP::Server::Context) : String
+        case address = context.request.remote_address
+        when Socket::IPAddress then address.address
+        else                        address.to_s
+        end
       end
 
       # The pair requests waiting on home's screen, oldest first.
@@ -702,6 +732,13 @@ module Burl
         home = signer.root
         asker = request.root
         raise ArgumentError.new("a machine cannot pair with itself") if asker.fingerprint == home.fingerprint
+        # Checked again against the root accepting now: identity may have
+        # changed here since the request came in (burl-support2's Low on
+        # 46cc5394), and a half for another root would be a row that never
+        # verifies.
+        unless Identity.verify?(asker.public_key, Identity::Link.statement(asker.fingerprint, home.fingerprint), request.half)
+          raise ArgumentError.new("that request asked to pair with another root than this one; ask it to pair again")
+        end
         half = signer.sign(Identity::Link.statement(home.fingerprint, asker.fingerprint))
         WriteTransaction.open(@database.db) do |conn|
           Identity.record_root!(conn, asker)
@@ -761,6 +798,11 @@ module Burl
 
       PAIR_IDENTITY_OFF = "identity is off on this machine, so nothing can pair with it"
       PAIR_HEADLESS     = "this serve has no window to accept a pair on: pair with burl open on that machine"
+
+      # Said to a signed request refused, rather than asking for a code it
+      # never meant to send (burl-support2's Medium 2 on 46cc5394).
+      SIGNED_REFUSED      = "this machine's signature was refused here: it is not linked with this host, it was stopped, or the request was not signed for this host"
+      SIGNED_BODY_REFUSED = "the file that arrived is not the file this machine signed, so nothing was merged"
 
       # `POST /pair`: `{"root": {fingerprint, public_key, name}, "half"}`,
       # the key and the half in base64. The key must have its fingerprint,
@@ -948,17 +990,28 @@ module Burl
       # the chance to delete a half-written spool file, because it does
       # not know this method has one.
       private def serve_receive(context : HTTP::Server::Context) : Nil
-        # A signed push (design section 3 on note 1556) signs its body's
-        # SHA-256, which is only known once the body has been read. So it
-        # passes `#signed_precheck?` here, is spooled while it is hashed,
-        # and passes `#signed_admit` after that and before the drain. A
-        # bearer or a cookie beside the signer header is never asked.
+        # A signed push (design section 3 on note 1556) carries two
+        # signatures. The head one, over the declared length, is checked
+        # here with the nonce, the link and the Stop list, before a byte of
+        # body is read; the request one, over the body's SHA-256, once the
+        # body is spooled and before the drain (burl-support2's Mediums 1
+        # and 2 on 46cc5394). A bearer or a cookie beside the signer header
+        # is never asked.
         signed = context.request.headers.has_key?(SignedRequest::SIGNER_HEADER) &&
                  !bearer_token(context) && !session_valid?(context)
+        signed_as = nil.as({String, String}?)
         if signed
-          unless signed_precheck?(context)
-            return refuse(context, 401, "a current code is required in #{CODE_HEADER}, or sign in at /")
+          # A signed push is a raw body, whose hash is the one it signed; a
+          # form is a browser's, and a browser holds no root. Said before
+          # the head is checked, since a form's length is never the file's.
+          if context.request.headers["Content-Type"]?.try(&.starts_with?("multipart/form-data"))
+            return refuse(context, 400, "a signed POST #{RECEIVE_ROUTE} takes the .burl as the request body, not a form")
           end
+          declared = context.request.headers["Content-Length"]?.try(&.to_i64?)
+          return refuse(context, 411, "a signed POST #{RECEIVE_ROUTE} states its Content-Length") unless declared
+          return refuse(context, 413, "a .burl over #{@max_receive_bytes} bytes is refused") if declared > @max_receive_bytes
+          signed_as = signed_head_admit(context, declared)
+          return refuse(context, 401, SIGNED_REFUSED) unless signed_as
         else
           case admit(context)
           in Gate::Verdict::Throttled
@@ -1022,9 +1075,9 @@ module Burl
           return refuse(context, 413, "a .burl over #{@max_receive_bytes} bytes is refused")
         end
 
-        if digest && !signed_admit(context, digest.final.hexstring)
+        if digest && (head = signed_as) && !signed_body_admit?(context, head[0], head[1], digest.final.hexstring)
           File.delete(spool_path) if File.exists?(spool_path)
-          return refuse(context, 401, "a current code is required in #{CODE_HEADER}, or sign in at /")
+          return refuse(context, 401, SIGNED_BODY_REFUSED)
         end
 
         begin

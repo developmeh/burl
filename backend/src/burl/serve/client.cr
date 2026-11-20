@@ -260,7 +260,7 @@ module Burl
         hostname = uri.hostname || host
         port = uri.port || 80
         body_sha256 = code.is_a?(Signed) ? file_sha256(file) : SignedRequest::EMPTY_BODY
-        headers = headers(base_url, code, "POST", Host::RECEIVE_ROUTE, body_sha256: body_sha256)
+        headers = headers(base_url, code, "POST", Host::RECEIVE_ROUTE, body_sha256: body_sha256, content_length: size)
         headers["Host"] = "#{host}:#{port}"
         headers["Content-Type"] = "application/octet-stream"
         headers["Content-Length"] = size.to_s
@@ -1027,21 +1027,23 @@ module Burl
       # The headers that authenticate `method path` at `base_url`. A
       # `Signed` credential costs a round trip for the nonce and a
       # signature from the agent, per request; `body_sha256` is what a
-      # signed `POST` covers.
+      # signed `POST` covers, and `content_length`, when given, is signed
+      # in the head signature home checks before it reads the body.
       private def self.headers(base_url : String, code : Credential, method : String, path : String,
                                nonce : String? = nil,
-                               body_sha256 : String = SignedRequest::EMPTY_BODY) : HTTP::Headers
+                               body_sha256 : String = SignedRequest::EMPTY_BODY,
+                               content_length : Int64? = nil) : HTTP::Headers
         built = case code
                 in Bearer then HTTP::Headers{"Authorization" => "Bearer #{code.token}"}
                 in String then HTTP::Headers{Host::CODE_HEADER => code}
-                in Signed then signed_headers(base_url, code, method, path, body_sha256)
+                in Signed then signed_headers(base_url, code, method, path, body_sha256, content_length)
                 end
         built[Host::NONCE_HEADER] = nonce if nonce
         built
       end
 
       private def self.signed_headers(base_url : String, code : Signed, method : String, path : String,
-                                      body_sha256 : String) : HTTP::Headers
+                                      body_sha256 : String, content_length : Int64?) : HTTP::Headers
         uri = URI.parse(base_url)
         response = begin
           HTTP::Client.new(uri) do |http|
@@ -1054,12 +1056,18 @@ module Burl
         raise refusal(response) unless response.success?
         signed_nonce = response.body.strip
         statement = SignedRequest.statement(method, path, body_sha256, code.host_fingerprint, signed_nonce)
-        signature = begin
-          code.signer.sign(statement)
-        rescue ex : Burl::Identity::SignRefused
-          raise Error.new("could not sign the request to #{base_url}: #{ex.message}")
+        built = SignedRequest.headers(code.signer.root.fingerprint, signed(base_url, code, statement), signed_nonce)
+        if length = content_length
+          head = SignedRequest.head_statement(method, path, length, code.host_fingerprint, signed_nonce)
+          built[SignedRequest::HEAD_SIGNATURE_HEADER] = Base64.strict_encode(signed(base_url, code, head))
         end
-        SignedRequest.headers(code.signer.root.fingerprint, signature, signed_nonce)
+        built
+      end
+
+      private def self.signed(base_url : String, code : Signed, statement : Bytes) : Bytes
+        code.signer.sign(statement)
+      rescue ex : Burl::Identity::SignRefused
+        raise Error.new("could not sign the request to #{base_url}: #{ex.message}")
       end
 
       # The lowercase-hex SHA-256 of the file at `path`, read in pieces.

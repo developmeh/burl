@@ -344,7 +344,6 @@ module Burl
           @pull_fingerprint = identity.fingerprint
           @pull_verdict = pull_verdict_label(verdict)
           answer = Burl::Serve::Client.roots(url, code, identity)
-          note_signed_sync!(code)
           @pull_shared = answer.shared_with(@db.merkle.roots.map(&.hash)).size
           @pull_base = Burl::Import.shared_base(@db, answer.roots.map(&.hash))
           @pull_checked_url = @pull_url_field.text
@@ -404,6 +403,8 @@ module Burl
             # What the Serve panel's list tries by address next time,
             # which is how it finds this host over a VPN (plan 411 D1-1).
             Burl::Serve::RecentHosts.record!(url, name)
+            # A signed fetch that completed: green for that host key here.
+            note_signed_sync!(code, url)
           rescue ex : Burl::Serve::Client::Refused
             # The host's own sentence, as the link pull shows it: a 409
             # says the notebook was replaced on disk and where to reopen it.

@@ -116,7 +116,6 @@ module Burl
           # do: it pins the host's key, and the verdict is drawn.
           identity, verdict = Burl::Serve::Client.authenticate(url, code)
           answer = Burl::Serve::Client.roots(url, code, identity)
-          note_signed_sync!(code)
           @send_base = Burl::Import.shared_base(@db, answer.roots.map(&.hash), "Nothing was sent")
           @send_fingerprint = identity.fingerprint
           @send_verdict = pull_verdict_label(verdict)
@@ -193,6 +192,9 @@ module Burl
                 nil
               end)
             Burl::Serve::RecentHosts.record!(url, name)
+            # A signed send home answered and merged: green for that host
+            # key here.
+            note_signed_sync!(code, url)
           rescue ex
             @send_failed = send_failure_text(url, ex, db.path)
           ensure
