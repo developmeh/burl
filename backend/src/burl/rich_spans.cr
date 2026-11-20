@@ -134,7 +134,11 @@ module Burl
       fused = [] of Hash(String, JSON::Any)
       spans.each do |span|
         last = fused.last?
-        if last && last["to"].as_i64 == span["from"].as_i64 && style_of(last) == style_of(span)
+        # A placed object (a `kind`, an image) never fuses with its
+        # neighbour, as RichText#normalize does not: two adjacent pictures
+        # are two, and one picture is not the same content as two.
+        placed = last.try(&.has_key?("kind")) || span.has_key?("kind")
+        if last && !placed && last["to"].as_i64 == span["from"].as_i64 && style_of(last) == style_of(span) # rule:canonplaced
           last["to"] = span["to"]
         else
           fused << span.dup

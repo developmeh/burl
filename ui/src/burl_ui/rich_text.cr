@@ -167,6 +167,14 @@ module Burl
           !bold && !italic && color.nil? && json_unmapped.empty?
         end
 
+        # A placed object, not styling: a run with a `kind` (an image, #91).
+        # Two of them side by side are two objects, so `#normalize` never
+        # fuses two such runs, even when every key matches -- two adjacent
+        # copies of one picture are two pictures (plan 279 slice 2).
+        def placed? : Bool
+          json_unmapped.has_key?("kind")
+        end
+
         # This run at new offsets, carrying everything about it --
         # including the keys this parser cannot read.
         #
@@ -616,12 +624,19 @@ module Burl
         sorted = cuts.to_a.sort!
 
         out = [] of Span
+        # Which run in `live` the last piece came from: pieces of one run
+        # always rejoin, and pieces of two runs rejoin only when neither is
+        # a placed object (`Span#placed?`).
+        last_from = -1
         sorted.each_cons(2) do |(lo, hi)|
           # Last writer wins, hence `reverse_each ... break`.
           winner = nil
-          live.reverse_each do |s|
+          index = -1
+          (live.size - 1).downto(0) do |i|
+            s = live[i]
             if s.from <= lo && s.to >= hi
               winner = s
+              index = i
               break
             end
           end
@@ -629,11 +644,14 @@ module Burl
           next if winner.plain?
           piece = winner.at(lo, hi)
           last = out.last?
-          if last && last.to == lo && last.same_style?(piece)
+          joins = last && last.to == lo &&
+                  (index == last_from || (!winner.placed? && !last.placed? && last.same_style?(piece))) # rule:placednofuse
+          if last && joins
             out[-1] = last.at(last.from, hi)
           else
             out << piece
           end
+          last_from = index
         end
         out
       end

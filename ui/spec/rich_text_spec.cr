@@ -285,6 +285,27 @@ describe Burl::UI::RichText do
       offsets(got).should eq([{0, 6}])
     end
 
+    # Plan 279 slice 2 (#91): two images inserted side by side were stored
+    # as one run over two anchors and drawn as one picture. A placed object
+    # (a run with a `kind`) is never fused with its neighbour, even when
+    # every key matches; styling runs still are (the example above).
+    it "keeps two adjacent identical images as two runs" do
+      two = Array(Span).from_json(%([{"from":0,"to":1,"kind":"image","src":"cat.png"},{"from":1,"to":2,"kind":"image","src":"cat.png"}]))
+      got = Burl::UI::RichText.normalize(two)
+      offsets(got).should eq([{0, 1}, {1, 2}])
+      got.all?(&.placed?).should be_true
+    end
+
+    # One image's run, cut by a run it wins over (the bold run is earlier,
+    # so the image is the last writer on every interval), comes back whole:
+    # the rule is about two objects, not about one object's pieces.
+    it "rejoins the pieces of one image that a losing run cut" do
+      spans = Array(Span).from_json(%([{"from":1,"to":2,"bold":true},{"from":0,"to":3,"kind":"image","src":"cat.png"}]))
+      got = Burl::UI::RichText.normalize(spans)
+      offsets(got).should eq([{0, 3}])
+      got.first.placed?.should be_true
+    end
+
     it "leaves adjacent spans with different styling alone" do
       got = Burl::UI::RichText.normalize([span(0, 3, bold: true), span(3, 6, italic: true)])
       offsets(got).should eq([{0, 3}, {3, 6}])

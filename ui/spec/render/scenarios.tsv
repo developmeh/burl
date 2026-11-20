@@ -6580,6 +6580,9 @@ richtext-link-gone-under-it	expand-all,down,down,down,down,edit-body,type:see [[
 # position, `StyledSpan#box` declaring the width. Nothing in the body
 # says "image": the path is a property of the span.
 richtext-image-drawn	expand-all,down,down,down,down,attach:%IMAGE%,edit-body,rich-image:test-card.png,escape
+# Plan 279 slice 2, AC3 (#91): two images in one richtext note, adjacent.
+# Inserted side by side they are two pictures, never fused into one run.
+richtext-images-two	expand-all,down,down,down,down,attach:%IMAGE%,edit-body,rich-image:test-card.png,rich-image:test-card.png,escape
 
 # The same gesture with nothing attached.
 #

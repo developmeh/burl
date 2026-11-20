@@ -36,6 +36,15 @@ describe "Burl::RichSpans.canonical" do
     canonical.should contain(%("src":"cat.png"))
   end
 
+  # Plan 279 slice 2: two adjacent pictures are two, so one image and two
+  # are different content, not one spelling of it. Styling still fuses.
+  it "never fuses two placed objects, so one image is not two" do
+    one = %q([{"from":0,"to":2,"kind":"image","src":"cat.png"}])
+    two = %q([{"from":0,"to":1,"kind":"image","src":"cat.png"},{"from":1,"to":2,"kind":"image","src":"cat.png"}])
+    Burl::RichSpans.same?(one, two).should be_false
+    Burl::RichSpans.canonical(two).not_nil!.scan(%("kind":"image")).size.should eq(2)
+  end
+
   it "tells different styling apart" do
     Burl::RichSpans.same?(STORED, ITALIC).should be_false
   end
@@ -114,6 +123,18 @@ describe "a drain compares rich spans by meaning (plan 280 backlog)" do
     with_respelled(STORED, ITALIC, home_after: %q([{"from":0,"to":9,"bold":true}])) do |home, copy_path, _id|
       home.import_from!(copy_path)
       home.pending_conflicts.size.should eq(1)
+    end
+  end
+
+  # The drain half of the same rule: a copy that turned one image into two
+  # changed the note, and the drain takes the change.
+  it "takes a copy that turned one image into two as a change" do
+    one = %q([{"from":0,"to":2,"kind":"image","src":"cat.png"}])
+    two = %q([{"from":0,"to":1,"kind":"image","src":"cat.png"},{"from":1,"to":2,"kind":"image","src":"cat.png"}])
+    with_respelled(one, two) do |home, copy_path, id|
+      home.import_report(copy_path).empty?.should be_false
+      home.import_from!(copy_path)
+      spans_of(home, id).should eq(two)
     end
   end
 
