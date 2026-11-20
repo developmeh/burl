@@ -74,8 +74,8 @@
 # **A regression stops in under a minute, not half an hour.** At 800 KB the
 # #574 walk costs about 96 s a call (desktop), and every try would wait it
 # out. So each run first probes 100 KB and 400 KB, and when that partial
-# exponent is over the op's early line (1.8; 2.2 for paragraph) twice, the
-# run ends before any 800 KB call:
+# exponent is over the op's early line (1.8; 2.0 for markdown, 2.2 for
+# paragraph) twice, the run ends before any 800 KB call:
 # `regression: exponent X over budget between 100k and 400k`. The 800 KB
 # calls run only for code that looks linear. Behind that, a call over
 # CEILING_MS ends the run too: `regression: over the time ceiling`. A call
@@ -103,14 +103,18 @@ LARGE  = 800_000
 
 # The budget is 1.5 (perf/budgets.tsv); the early stop sits well over it,
 # so a noisy single probe of correct code (about 1.1-1.25) cannot trip it,
-# and a quadratic (2.0) does. Each op names its own line (the ops table);
+# and a quadratic (2.0) trips 1.8. Each op names its own line (the ops table);
 # BURL_PERF_COMPLEXITY_EARLY_EXPONENT overrides every op's, for the
 # selftest. `paragraph`'s is 2.2: its correct probe read up to 1.49 on
 # the box, and load inflates a probe for the whole run, so 1.8 left it a
 # hard fail with no retake. Its regression is stopped by the ceiling at
 # the defaults anyway (the red frame's 400 KB call took 34 s), so the
 # early stop there only has to catch what the ceiling does not
-# (burl-support2's L2).
+# (burl-support2's L2). `markdown`'s is 2.0: its correct probe read a median
+# of 1.5-1.6 under load, and the early stop only buys speed. A regression
+# that slips past it is still caught by the time ceiling and by the 1.5
+# exponent budget, so a higher line costs no detection, while 1.8 over a
+# 1.6 baseline costs red checks under load (burl-coordinator).
 EARLY_OVERRIDE = ENV["BURL_PERF_COMPLEXITY_EARLY_EXPONENT"]?.try(&.to_f)
 
 # Correct code takes about 110 ms at 800 KB (laptop); 5 s leaves room for a
@@ -227,7 +231,7 @@ PARAGRAPH_LINE = "é *ü* — `漢` 😀 x "
 FENCE_LINE     = "é ü — 漢 😀 `x` *y*\n"
 
 ops = {
-  "markdown"  => {->(bytes : Int32) { body(MARKDOWN_LINE, bytes) }, ->(s : String) { markdown_ms(s, 6) }, 1.8},
+  "markdown"  => {->(bytes : Int32) { body(MARKDOWN_LINE, bytes) }, ->(s : String) { markdown_ms(s, 6) }, 2.0},
   "align"     => {->(bytes : Int32) { body(ALIGN_LINE, bytes) }, ->(s : String) { align_ms(s) }, 1.8},
   "paragraph" => {->(bytes : Int32) { body(PARAGRAPH_LINE, bytes) }, ->(s : String) { markdown_ms(s, 8) }, 2.2},
   "fence"     => {->(bytes : Int32) { "```\n" + body(FENCE_LINE, bytes) + "```\n" }, ->(s : String) { fence_ms(s) }, 1.8},
