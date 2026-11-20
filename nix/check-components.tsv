@@ -86,6 +86,7 @@ burl-buildbox-boxd-path	repo
 burl-deskbox	repo
 burl-deskbox-install	repo
 burl-check-counts	repo
+burl-check-commit	repo
 burl-route	repo
 burl-boxd-parity	repo
 burl-route-mutants	repo

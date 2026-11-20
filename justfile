@@ -208,6 +208,19 @@ check *COMPONENTS:
       exit 1
     fi
 
+    # Which tree this run verifies, named on every verdict below, green or
+    # red (plan 281 slice 1, #427). A dirty tree is checked as it is --
+    # nothing here refuses it or touches the tree or the index -- and the
+    # verdict says so in words, with the recipe that checks HEAD itself.
+    head="$(git rev-parse --short HEAD)"
+    modified="$(git status --porcelain --untracked-files=no | wc -l | tr -d ' ')"
+    if [ "$modified" -eq 0 ]; then
+      tree="HEAD $head, clean"
+    else
+      files="files"; [ "$modified" -eq 1 ] && files="file"
+      tree="HEAD $head, dirty ($modified tracked $files modified): this verdict describes the working tree, not HEAD; \`just check-commit\` checks HEAD itself"
+    fi
+
     # Every check is in one component of nix/check-components.tsv, which
     # checks.burl-check-components proves. PlantUML's checks live in
     # legacyPackages.<system>.plantumlChecks, outside `checks`, so
@@ -359,7 +372,7 @@ check *COMPONENTS:
       echo "--- last 40 lines of $blog ---"
       tail -n 40 "$blog"
       echo
-      echo "nix build FAILED (exit $bstatus).  Full log: $blog"
+      echo "nix build FAILED (exit $bstatus) -- $tree.  Full log: $blog"
       [ "$status" -eq 0 ] && exit "$bstatus"
       echo
     fi
@@ -448,15 +461,15 @@ check *COMPONENTS:
       echo "--- last 40 lines of $log ---"
       tail -n 40 "$log"
       echo
-      echo "nix flake check FAILED (exit $status).  Full log: $log"
+      echo "nix flake check FAILED (exit $status) -- $tree.  Full log: $log"
       # Deliberately no counts here.  A count from a red run is a
       # number nobody should be quoting anywhere.
       exit "$status"
     fi
 
     [ "$bstatus" -ne 0 ] && exit "$bstatus"
-    [ "$flake" = 1 ] && echo "nix flake check: exit 0"
-    [ "${#built[@]}" -gt 0 ] && echo "nix build of ${#built[@]} check(s): exit 0"
+    [ "$flake" = 1 ] && echo "nix flake check: exit 0 -- $tree"
+    [ "${#built[@]}" -gt 0 ] && echo "nix build of ${#built[@]} check(s): exit 0 -- $tree"
     # Before the header, not after: this prints nix's "Git tree is dirty"
     # warning on stderr, and a warning landing in the middle of a table of
     # numbers looks like it is about one of them.
@@ -476,8 +489,88 @@ check *COMPONENTS:
     for name in $names; do
       count_args+=("$name=$(attr_of "$name" "$(comp_of "$name")")")
     done
-    bash nix/deskbox/check-counts.sh "$system" "${count_args[@]}"
+    # Where each row came from (plan 281 slice 1, #515): `built in this run`
+    # when nix's own `building '<drv>'` line for the check's derivation is
+    # in this run's log, `from the store` otherwise. Read off the log, not
+    # inferred from whether counts were found -- "no counts in this log" is
+    # the table's own separate fact. The derivation paths come from one
+    # eval over the flake's checks, and one per PlantUML check built.
+    # `nix eval --raw` ends with no newline, so the read keeps the last line.
+    built_drvs="$(cat "$log" "$blog" 2>/dev/null | grep -oE "^building '/nix/store/[^']+\.drv'" \
+      | sed -E "s|^building '||; s|'$||" | sort -u)"
+    declare -A drv_of
+    if [ "$flake" = 1 ]; then
+      while IFS=$'\t' read -r n d || [ -n "$n" ]; do
+        [ -n "$n" ] && drv_of[$n]="$d"
+      done < <(nix eval --raw --apply \
+        'cs: builtins.concatStringsSep "\n" (map (n: n + "\t" + cs.${n}.drvPath) (builtins.attrNames cs))' \
+        ".#checks.$system" 2>/dev/null)
+    fi
+    for n in "${built[@]}"; do
+      drv_of[$n]="$(nix eval --raw "$(attr_of "$n" "$(comp_of "$n")").drvPath" 2>/dev/null)"
+    done
+    table="$(bash nix/deskbox/check-counts.sh "$system" "${count_args[@]}")"
+    tstatus=$?
+    while IFS= read -r line; do
+      n="$(printf '%s' "$line" | sed -nE 's/^  ([A-Za-z0-9._-]+)  .*/\1/p')"
+      if [ -n "$n" ] && [ -n "${drv_of[$n]:-}" ]; then
+        if printf '%s\n' "$built_drvs" | grep -qxF "${drv_of[$n]}"; then
+          line="$line   [built in this run]"
+        else
+          line="$line   [from the store]"
+        fi
+      fi
+      printf '%s\n' "$line"
+    done <<<"$table"
+    exit "$tstatus"
 
+
+# `just check` on a commit, never on this working tree (plan 281 slice 2,
+# #427). REF is HEAD unless named -- a branch, a sha, a merge commit.
+#
+# A detached worktree of REF is made in a temporary directory, the
+# commit's OWN `check` recipe runs there (its `cd {{ justfile_directory() }}`
+# would put the caller's recipe back in the caller's tree), and the worktree
+# is removed on every way out: success, failure, Ctrl-C and SIGTERM. So an
+# unstaged edit here is not what is checked, and the verdict names REF's
+# sha and `clean`. Nothing is routed differently from `just check`: no
+# build slot, box or builder is chosen here, and the environment goes
+# through untouched, so `burl-buildslot.sh ... just check-commit` routes
+# exactly as `... just check` does. nix's store is content-addressed, so a
+# commit that equals the working tree costs about an eval (#427, recalled).
+[doc("just check on a commit (HEAD by default), in a worktree of its own that is removed on every exit; never this working tree")]
+[positional-arguments]
+check-commit REF="HEAD" *COMPONENTS:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    cd "{{ justfile_directory() }}"
+    ref="${1:-HEAD}"
+    shift || true
+    if ! sha="$(git rev-parse --verify --quiet "$ref^{commit}")"; then
+      echo "no commit named '$ref'" >&2
+      exit 2
+    fi
+    dir="$(mktemp -d -t burl-check-commit-XXXXXXXX)"
+    tree="$dir/tree"
+    cleanup() {
+      git worktree remove --force "$tree" >/dev/null 2>&1
+      rm -rf "$dir"
+      git worktree prune
+    }
+    # EXIT covers a Ctrl-C: a SIGINT that kills the child `just` makes this
+    # shell exit as interrupted, and its EXIT trap runs (measured: the
+    # spec's Ctrl-C case holds with no INT trap). A SIGTERM does not, so it
+    # is turned into an exit (measured: without this, a worktree is left).
+    trap cleanup EXIT
+    trap 'exit 143' TERM
+    if ! git worktree add --quiet --detach "$tree" "$sha"; then
+      echo "could not make a worktree of $ref" >&2
+      exit 1
+    fi
+    echo "checking commit $(git rev-parse --short "$sha") ($ref) in a worktree of its own: $tree"
+    echo "(this working tree is not what is checked, and is not touched)"
+    echo
+    just --justfile "$tree/justfile" check "$@"
 # ---------------------------------------------------------------------
 # The local Crystal loop: `just spec [todotxt|plantuml|raylib-widgets|raylib-compose|burl-otel|backend|ui] [args]`.
 #
