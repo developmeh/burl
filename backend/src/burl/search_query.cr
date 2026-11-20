@@ -278,6 +278,15 @@ module Burl
     # `Join` rather than `Mode`, which `App` already has, and rather
     # than `Match`, which is the other mode-ish thing on a query. The
     # words a person sees are `any` and `all`; this is how they join.
+    #
+    # **Ask which member a join is with the member path, not `.any?`.**
+    # ameba's `Performance/AnyInsteadOfEmpty` matches the name `any?`, so
+    # the predicate `join.any?` (or `in .any?` in a `case`) reads to it as
+    # `Enumerable#any?` and fails `burl-lint` (both measured on ameba
+    # 1.6.4; `.all?` and `Join::Any` pass). It is a false positive, and
+    # this repo fixes those at the call rather than in `.ameba.yml`:
+    # write `Join::Any`, as `SmartView.join_word` and
+    # `SearchDrawer.join_label` do (plan 281, item 169).
     enum Join
       # OR within the group.
       Any
