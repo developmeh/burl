@@ -86,6 +86,7 @@ must be true of the frame, such as which row is selected.
 | `burl-perf` | The performance harness took every measure it names and kept a frame log. Linux only. | A measure is missing from the summary, so the gate would not judge it. |
 | `burl-perf-gate` | No measure is over its budget for this machine in two runs in a row. Linux only. | A real slowdown (`FAIL` rows). A machine with no budgets does not fail this check; `just check` reads its verdict afterwards. |
 | `burl-perf-gate-selftest` | The gate's verdicts: PASS, FAIL, FLAKY, WARN, a load skip, no budgets, the re-run. | `perf/gate.sh` gives a wrong verdict on a fixture summary. |
+| `burl-perf-unjudged-selftest` | `just check`'s reading of the gate's verdict: a machine with no budgets is NOT JUDGED for a contributor and red for a maintainer, and a missing verdict is never a pass. | `perf/unjudged.sh` gives the wrong exit code or line for a stubbed verdict. |
 | `burl-perf-complexity-selftest` | The complexity measure stops early when growth is plainly quadratic, and finishes on correct code. | An early stop no longer fires, or fires on every run. |
 | `burl-perf-summarize-selftest` | The summary step rejects impossible samples instead of averaging them in. | A negative or absurd timing would reach the gate. |
 | `burl-perf-hold-selftest` | The held-key typing step releases its key on every exit path. | A failed run could leave a key held down. |
@@ -172,6 +173,7 @@ machine, because every outside service is stubbed.
 | `burl-paired-lists` | Every hand-kept list of shards, in the flake, the justfile and `.ameba.yml`, matches the shard directories on disk. | A new shard is missing from a list, so a recipe or check would skip it. |
 | `burl-check-components` | Every flake check is in one component of `nix/check-components.tsv` and has one row on this page, under that component. | The log names the check and what is missing. |
 | `burl-check-counts` | The counts table `just check` prints at the end names any check whose log is empty or has no count, and marks the total incomplete. | A check that printed nothing could be folded into a green total. |
+| `burl-check-commit` | `just check` names the tree it verified and where each count came from, and `just check-commit` checks the commit, not the working tree, and leaves no worktree behind. | The log names the case, such as a verdict that does not say `dirty` or a worktree left after Ctrl-C. |
 | `burl-adr-status` | The status column of `docs/adr/README.md` agrees with each ADR's own Status section. | `MISMATCH`, `MISSING` or `DUP`, with the file. |
 | `burl-handoff-order` | Entries in `HANDOFF.md` and `docs/handoff/` are newest first, each with a valid date. | `OUT OF ORDER <file>:<line>`. |
 | `burl-diagrams-manifest` | Each committed diagram SVG was exported from its current `.drawio` source. | `STALE <name>`: run `just diagrams`. |
