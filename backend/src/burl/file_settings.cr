@@ -59,7 +59,7 @@ module Burl
     # guidance OFF for a file they received, and
     # `Guidance#cascade` then reports it present-but-disabled rather
     # than absent -- see `BlockedKind::Disabled`.
-    PORTABLE_KEYS = %w[font_size wrap_at tab_size theme guidance_enable changes_enable guidance_from_home fork_of]
+    PORTABLE_KEYS = %w[font_size wrap_at tab_size theme guidance_enable changes_enable guidance_from_home fork_of home_ids]
 
     # Portable keys that are NOT settings values (#525).
     #
@@ -96,7 +96,10 @@ module Burl
     # `fork_of` (plan 412, F2) names the note a fork was forked from, in
     # every fork, guidance or not. A drain reads it off theirs' tree to
     # title the preview and to place the forked note; no `Settings`
-    # field backs it.
+    # field backs it. `home_ids` (plan 1507, DROID-SCREENS) maps each note
+    # a fork carries to its id at home, which the fork renumbers; the
+    # phone's search by note id reads it (`Fork.home_ids`), and no
+    # `Settings` field backs it.
     #
     # **The assertion is exhaustive AND disjoint by construction**, and
     # the second half is free: a key in both lists makes the
@@ -104,7 +107,7 @@ module Burl
     # for a key in neither. "Classified exactly once" comes out of the
     # same line. The instinct on a red will be to append to whichever
     # list clears it; that is what this paragraph is here to stop.
-    NON_SETTINGS_KEYS = %w[guidance_enable changes_enable guidance_from_home fork_of]
+    NON_SETTINGS_KEYS = %w[guidance_enable changes_enable guidance_from_home fork_of home_ids]
 
     # Keys a fork sets about ITSELF, which a drain never merges (ADR-0040
     # §6, burl-coordinator 2026-11-18). Only `Fork.write!` sets them, in
@@ -114,8 +117,10 @@ module Burl
     # refuse edits to its guidance at home, and `fork_of` would make home
     # answer as a fork. The drain reads both off theirs' tree to shape
     # the fork (`Import.fork_shape`); they are its input, not its data.
+    # `home_ids` would give home a map of its own ids to itself, stale the
+    # moment either side renumbers (burl-coordinator, 2026-11-19).
     # A spec holds every key `Fork.write!` sets to this list.
-    COPY_LOCAL_KEYS = %w[fork_of guidance_from_home]
+    COPY_LOCAL_KEYS = %w[fork_of guidance_from_home home_ids]
 
     # How the import preview names each portable key (plan 285
     # SETTINGSCOUNT, REVIEW 1542). A key with no label here -- a newer

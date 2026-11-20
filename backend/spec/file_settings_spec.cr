@@ -437,7 +437,7 @@ describe Burl::FileSettings do
 
     it "classifies every key Fork.write! sets as copy-local, so the next one cannot drain home by accident" do
       # Predicted: a fork of a note with guidance from home sets exactly
-      # fork_of and guidance_from_home, and both are COPY_LOCAL_KEYS.
+      # fork_of, guidance_from_home and home_ids, all COPY_LOCAL_KEYS.
       with_test_db do |home|
         notes = Burl::Notes.new(home.db)
         rules = notes.create(nil, "Rules", body: "rules")
@@ -451,7 +451,7 @@ describe Burl::FileSettings do
           fork = Burl::Database.open(path)
           begin
             set = fork.db.query_all("SELECT key FROM file_settings ORDER BY key", as: String)
-            set.should eq(["fork_of", "guidance_from_home"])
+            set.should eq(["fork_of", "guidance_from_home", "home_ids"])
             (set - Burl::FileSettings::COPY_LOCAL_KEYS).should be_empty
           ensure
             fork.close
@@ -461,7 +461,7 @@ describe Burl::FileSettings do
       # And by source, for a key set on a path this fixture does not take.
       source = File.read(File.join(__DIR__, "..", "src", "burl", "fork.cr"))
       named = source.scan(/\.set!\("([a-z_:]+)"/).map(&.[1]).uniq.sort
-      named.should eq(["fork_of", "guidance_from_home"])
+      named.should eq(["fork_of", "guidance_from_home", "home_ids"])
       (named - Burl::FileSettings::COPY_LOCAL_KEYS).should be_empty
     end
   end

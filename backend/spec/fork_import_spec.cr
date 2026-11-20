@@ -62,7 +62,7 @@ private def with_fork(&)
       ensure
         fork.close
       end
-      home.db.scalar("SELECT count(*) FROM file_settings WHERE key IN ('fork_of', 'guidance_from_home')").should eq(0)
+      home.db.scalar("SELECT count(*) FROM file_settings WHERE key IN ('fork_of', 'guidance_from_home', 'home_ids')").should eq(0)
     end
   end
 end
@@ -357,7 +357,7 @@ describe "importing a fork back (plan 412, F2)" do
       guidance.text(note_titled(home, "Plan").id).should eq(plan_before)
       guidance.text(note_titled(home, "Rules").id).should eq("never push")
       guidance.cascade(note_titled(home, "Plan").id).text.should eq(cascade_before)
-      home.db.scalar("SELECT count(*) FROM file_settings WHERE key IN ('guidance_from_home', 'fork_of')").should eq(0)
+      home.db.scalar("SELECT count(*) FROM file_settings WHERE key IN ('guidance_from_home', 'fork_of', 'home_ids')").should eq(0)
       Burl::Conflicts.pending(home).should be_empty
     end
   end
@@ -375,7 +375,7 @@ describe "importing a fork back (plan 412, F2)" do
       edit(home, "Left out", "left line, edited at home")
       save_both(home, fork)
       fork.import_from!(home.path).settings_carried.should eq(0)
-      fork.db.query_all("SELECT key FROM file_settings ORDER BY key", as: String).should eq(["fork_of", "guidance_from_home"])
+      fork.db.query_all("SELECT key FROM file_settings ORDER BY key", as: String).should eq(["fork_of", "guidance_from_home", "home_ids"])
       expect_raises(Burl::ReadOnly::FromHomeRefused) do
         Burl::Guidance.new(fork.db).set(note_titled(fork, "Plan").id, ["loosened in the fork"])
       end
