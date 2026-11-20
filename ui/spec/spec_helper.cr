@@ -9,6 +9,12 @@
 # Every spec file requires this file first; `sticky_main_spec.cr`
 # checks that it does.
 require "../src/burl_ui/sticky_main"
+# Plan 418 slice 2: a UI spec binary is also an SVG child. `SvgChild::Host`
+# starts this executable with `--svg-worker`, as burl-ui starts itself, so
+# a spec drives the real child rather than a stand-in. Before `spec`, whose
+# CLI would refuse the flag.
+require "../src/burl_ui/svg_child"
+Burl::UI::SvgChild.serve_if_asked!(ARGV)
 require "spec"
 require "file_utils"
 require "burl-backend/burl"
