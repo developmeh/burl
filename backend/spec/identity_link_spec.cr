@@ -379,6 +379,13 @@ describe Burl::Identity::Link do
           home.db.exec("INSERT INTO identity_keys (fingerprint, public_key, name, kind) VALUES (?, ?, ?, 'root')",
             mac.root.fingerprint, key, "\npauls\u202E-mbp x\u0000")
           shown.call.should eq("pauls -mbp x")
+
+          # A name that is not UTF-8 at all, as a hostile copy can carry it:
+          # the machine is still listed, the bad byte drawn as U+FFFD.
+          home.db.exec("DELETE FROM identity_keys WHERE fingerprint = ? AND name <> 'pauls-mbp'", mac.root.fingerprint)
+          home.db.exec("INSERT INTO identity_keys (fingerprint, public_key, name, kind) VALUES (?, ?, CAST(x'6d6163ff0a78' AS TEXT), 'root')",
+            mac.root.fingerprint, key)
+          shown.call.should eq("mac\uFFFD x")
         end
       end
     end
@@ -390,6 +397,7 @@ describe Burl::Identity::Link do
       Burl::Identity::Link.display_name("").should eq("(no name)")
       Burl::Identity::Link.display_name("\n\t‎").should eq("(no name)")
       Burl::Identity::Link.display_name("x" * Burl::Identity::Link::NAME_MAX).should eq("x" * Burl::Identity::Link::NAME_MAX)
+      Burl::Identity::Link.display_name("\xC3").should eq("\uFFFD")
     end
   end
 

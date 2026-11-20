@@ -191,6 +191,10 @@ module Burl
       # overrides, which are format characters. An empty result reads
       # "(no name)". The name is never evidence of anything: the words are.
       def self.display_name(name : String) : String
+        # `scrub` first: a name drained in from a copy can hold bytes that are
+        # not UTF-8 (a STRICT TEXT column stores them), and the regex below
+        # raises on those (burl-support2's re-break of 880abd5d).
+        name = name.scrub
         cut = name.size > NAME_MAX ? name[0, NAME_MAX - 1] + "…" : name
         clean = cut.gsub(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/, " ").strip
         clean.empty? ? "(no name)" : clean
