@@ -1,0 +1,10 @@
+# decorate-bound with the notebook moved away at frame 5, after the
+# binding was made: the manifest reports the bindings and the mode line
+# the frame drew. It once read both after the database closed, where the
+# read raised with the notebook away and a rescue turned it into no
+# bindings at all: "binding divider: got none" beside a bound frame
+# (plan 430's audit).
+mode Decorate
+binding divider grain
+decorate_line divider - bound to grain - click another region, or Esc leaves
+region_count panel.bind 0

@@ -74,14 +74,17 @@ module Burl
           run = state.try(&.run)
           j.field "status", run.try(&.status.to_s.downcase) || ""
           j.field "steps" { j.array { run.try { |r| recipe_step_lines(r).each { |t, _| j.string t } } } }
+          # The right column and a preview's lines as the frame drew them
+          # (`@drawn_run_detail`, app_recipe_run_panel.cr): they name notes
+          # by title, a read this must not make after the database closed.
           j.field "detail" do
-            j.array { (state && run) ? recipe_detail_lines(state, run).each { |t, _| j.string t } : nil }
+            j.array { bar ? @drawn_run_detail.each { |t| j.string t } : nil }
           end
           j.field "accept" do
             j.array { state.try { |s| s.panel.accept? && bar ? @drawn_accept_lines.each { |t| j.string t } : nil } }
           end
           j.field "preview" do
-            j.array { state.try { |s| s.panel.preview? ? recipe_preview_lines(s).each { |_, t, _| j.string t } : nil } }
+            j.array { state.try { |s| s.panel.preview? && bar ? @drawn_run_preview.each { |t| j.string t } : nil } }
           end
         end
       end

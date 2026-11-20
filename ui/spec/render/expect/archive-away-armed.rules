@@ -1,0 +1,12 @@
+# archive-armed with the notebook moved away at frame 5: the row stays
+# armed, and the manifest names it as the frame drew it. It once looked the
+# armed note up with a read made after the database closed, which raised
+# with the notebook away and ended the run (plan 430's audit).
+mode Tree
+rows 2
+row 1 title Second root note
+selected 0
+archive_armed Welcome
+row 0 rendered_as archive_armed
+row 0 title Welcome
+footer_save not at its path - put it back to save

@@ -252,20 +252,39 @@ module Burl
         end
       end
 
-      # The manifest's `boards`: each board this pass drew, its columns with
-      # their cards in drawn order.
+      # Each board this pass drew, its columns with their cards in drawn
+      # order. Asks for the body first, so a spec with no frame between gets
+      # the boards as they read now.
       def boards_summary : String
         return "" unless @body_format == "markdown" && structured_body_lines
+        drawn_boards_text
+      end
+
+      # The manifest's `boards` and `board_drag`: off the boards the
+      # photographed frame drew (`@md_boards`, while `@body_drawn` says the
+      # structured view was drawn), never by asking `#structured_body_lines`
+      # again. The manifest runs after the database has closed, and that
+      # memo's key can move by then, so asking it recomputes the body and
+      # reads the notebook on a new connection, which raised while it was
+      # away (plan 430's audit; decorate-away-bound).
+      def manifest_boards_summary : String
+        return "" if @body_format != "markdown" || @body_drawn.empty?
+        drawn_boards_text
+      end
+
+      def manifest_board_drag_summary : String
+        return "" if (@board_drag.nil? && !@board_naming) || @body_drawn.empty?
+        drawn_board_drag_text
+      end
+
+      private def drawn_boards_text : String
         @md_boards.values.sort_by!(&.[0]).map do |(_, board)|
           parts = board.columns.map { |c| "#{c.name}[#{c.cards.map(&.text).join("; ")}]" }
           parts.empty? ? "(no columns)" : parts.join(" ")
         end.join(" || ")
       end
 
-      # The manifest's `board_drag`: the line under the board being dragged
-      # on, or "" with no drag in progress.
-      def board_drag_summary : String
-        return "" unless (@board_drag || @board_naming) && structured_body_lines
+      private def drawn_board_drag_text : String
         @md_boards.values.sort_by!(&.[0]).each do |(i, _)|
           text = board_drag_text(i)
           return text if text

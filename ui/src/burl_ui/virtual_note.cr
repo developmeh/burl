@@ -209,6 +209,15 @@ module Burl
         # an empty scope is "everything" whether it was never set or was
         # cleared.
         def scope_label(notes : Burl::Notes) : String?
+          scope_label_with(->(stable : String) { notes.resolve_stable_id(stable).try { |id| notes.find(id).try(&.title) } })
+        end
+
+        # The same, with each scope place's title found by `title_of` (a
+        # stable id to a title, or nil for a note the notebook no longer
+        # has). The app passes the tree's notes, so drawing the label (and
+        # the render manifest, which lays FILTERS out after the database
+        # has closed) reads nothing (plan 430's audit; searches-scoped).
+        def scope_label_with(title_of : Proc(String, String?)) : String?
           nil
         end
 
@@ -323,11 +332,10 @@ module Burl
         # `(gone)` for an id the notebook no longer has, comma-separated
         # -- the same words and order the drawer's chips use, composed
         # here because the join is a fact about the scope's grammar.
-        def scope_label(notes : Burl::Notes) : String?
+        def scope_label_with(title_of : Proc(String, String?)) : String?
           return nil if @query.scope.empty?
           @query.scope.map do |place|
-            id = notes.resolve_stable_id(place.stable_id)
-            {place, id ? notes.find(id).try(&.title) : nil}
+            {place, title_of.call(place.stable_id)}
           end.sort_by! { |(_, title)| {title.nil? ? 1 : 0, title || ""} }
             .map { |(place, title)| SearchDrawer.chip_label(title, place.exclude) }
             .join(", ")

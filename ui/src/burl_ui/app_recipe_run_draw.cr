@@ -155,6 +155,7 @@ module Burl
         recipe_runs_follow_selection!
         @drawn_run_bar = nil
         forget_drawn_accept_lines!
+        forget_drawn_run_panel!
         # Every line's mark, as the gutter draws them; only for a note with
         # a bar, since a mark needs one and asking costs per line.
         @drawn_run_marks = recipe_run_bar? ? (1..@body_editor.line_count).compact_map { |n| recipe_run_mark_name(n).try { |m| "#{n}:#{m}" } }.join(",") : ""

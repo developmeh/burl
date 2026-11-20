@@ -43,35 +43,53 @@ module Burl
       # `app_manifest_context.cr`, `app_manifest_pickers.cr` and
       # `app_manifest_body.cr`; the first and last stay here.
       def write_manifest(path : String) : Nil
+        Burl::ManifestGuard.watching { write_manifest_sections(path) }
+        puts "burl: wrote manifest #{path} (#{@drawn_rows.size} rows)"
+      end
+
+      private def write_manifest_sections(path : String) : Nil
         File.write(path, JSON.build(indent: "  ") do |j|
           j.object do
-            manifest_frame(j)
-            manifest_shaders(j)
-            manifest_conflicts(j)
-            manifest_context_pane(j)
-            manifest_todo(j)
-            manifest_settings(j)
+            manifest_section("manifest_frame") { manifest_frame(j) }
+            manifest_section("manifest_shaders") { manifest_shaders(j) }
+            manifest_section("manifest_conflicts") { manifest_conflicts(j) }
+            manifest_section("manifest_context_pane") { manifest_context_pane(j) }
+            manifest_section("manifest_todo") { manifest_todo(j) }
+            manifest_section("manifest_settings") { manifest_settings(j) }
             # The key bindings view's selected row (app_key_bindings.cr).
-            manifest_key_bindings(j)
+            manifest_section("manifest_key_bindings") { manifest_key_bindings(j) }
             # Beside it, because the three keys it reports live in
             # `settings.json` beside `font_size` (ADR-0044 §4).
-            manifest_tracing(j)
+            manifest_section("manifest_tracing") { manifest_tracing(j) }
             # Plan 411 ID1-ROOT: the two identity rows and the walkthrough.
-            manifest_identity(j)
-            manifest_find_and_tasks(j)
-            manifest_search(j)
-            manifest_pickers(j)
+            manifest_section("manifest_identity") { manifest_identity(j) }
+            manifest_section("manifest_find_and_tasks") { manifest_find_and_tasks(j) }
+            manifest_section("manifest_search") { manifest_search(j) }
+            manifest_section("manifest_pickers") { manifest_pickers(j) }
             # Plan 430 slice 2: a recipe's lint marks (app_manifest_recipe.cr).
-            manifest_recipe(j)
-            manifest_browsers(j)
-            manifest_menus(j)
-            manifest_body(j)
-            manifest_body_state(j)
-            manifest_tree(j)
-            decorate_manifest(j)
+            manifest_section("manifest_recipe") { manifest_recipe(j) }
+            manifest_section("manifest_browsers") { manifest_browsers(j) }
+            manifest_section("manifest_menus") { manifest_menus(j) }
+            manifest_section("manifest_body") { manifest_body(j) }
+            manifest_section("manifest_body_state") { manifest_body_state(j) }
+            manifest_section("manifest_tree") { manifest_tree(j) }
+            manifest_section("decorate_manifest") { decorate_manifest(j) }
           end
         end)
-        puts "burl: wrote manifest #{path} (#{@drawn_rows.size} rows)"
+      end
+
+      # Writes one section with `Burl::ManifestGuard` naming it (plan 430's
+      # audit). The manifest is written after the window and the database
+      # have closed, and reports what the photographed frame drew, so a
+      # section has no business reading the notebook: a connection opened
+      # while a section is named raises `Burl::ManifestReadError` naming it,
+      # and `write_manifest` raises again at its end if a helper rescued
+      # that, so the scenario fails either way. A read made then would open
+      # a new connection, raise while the notebook is away (v1.74.0's KNOWN
+      # crash was one), and otherwise report the file after quitting rather
+      # than the frame. Every scenario in the corpus is the audit.
+      private def manifest_section(name : String, &) : Nil
+        Burl::ManifestGuard.in_section(name) { yield }
       end
 
       private def manifest_frame(j : JSON::Builder) : Nil

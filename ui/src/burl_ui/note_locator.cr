@@ -78,6 +78,9 @@ module Burl
         uri = "file:#{URI.encode_path(File.expand_path(path))}?#{mode}"
         flags = ::SQLite3::Flag::READONLY | ::SQLite3::Flag::URI
         ok = LibSQLite3::Code::OKAY.value
+        # A raw open, outside the `Database` driver the manifest guard sits
+        # in, so it asks the guard itself (`Burl::ManifestGuard`).
+        Burl::ManifestGuard.check!(File.basename(path))
         return nil unless LibSQLite3.open_v2(uri, out db, flags, nil) == ok
         begin
           sql = "SELECT 1 FROM notes WHERE stable_id = ?1"

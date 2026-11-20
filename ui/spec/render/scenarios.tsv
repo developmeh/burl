@@ -95,6 +95,7 @@ archive-move-in-refused	expand-all,drag:60:128:60:164
 # The first press. The question is up, the note has NOT moved, and no
 # Archive section has appeared: arming touches the model not at all.
 archive-armed	archive
+archive-away-armed	archive,frame:8	10
 # ...and the second, which is the gesture closed in one frame: `Welcome`
 # is gone from the roots, an `Archive` section exists where it did not,
 # and the count on it says the note is inside.
@@ -5826,6 +5827,7 @@ search-regex-error	search,search-match-next,type:(,search-submit
 # scope as an include chip and opens the drawer on it. The menu is
 # not keyboard-navigable (#483), so the entry is reached by name.
 search-in-note	right-click:120:35,search-in-note
+search-away-scope	right-click:120:35,search-in-note,frame:8	10
 # ...and a right-click on that chip turns the include into an exclude,
 # which is the only gesture for exclusion (Paul, 2026-09-07).
 search-scope-excluded	right-click:120:35,search-in-note,right-click:60:388
@@ -6050,6 +6052,7 @@ tag-click-context-row	expand-all,down,down,down,down,down,search,type:burl,searc
 # the footer says one more note than the fixture has: that number is
 # rows, and a view is a row.
 search-kept	search,type:burl,search-submit,search-keep
+search-away-kept	search,type:burl,search-submit,search-keep,frame:8	10
 # --- #507: one transient, and Escape closes what is visible ----------
 # A search is transient unless saved, and there is exactly one
 # transient, fixed to the overlay (Paul, note 99 entry 15). The manifest
@@ -7347,6 +7350,7 @@ decorate-climb-back	expand-all,down,decorate,decorate-pointer:1120:112,decorate-
 decorate-bind-panel	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick	4	1280x800
 # DM6: grain bound; the mode stays up (Paul, 2026-10-06).
 decorate-bound	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down,bind-commit	4	1280x800
+decorate-away-bound	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down,bind-commit,frame:8	10	1280x800
 # DM7: bound, then picked again and "none" chosen: the row is gone.
 decorate-unbound	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down,bind-commit,decorate-pick,bind-up,bind-commit	4	1280x800
 # Plan 186 slice 10, SE2: Edit on grain opens panel.shader_editor in
@@ -8145,7 +8149,9 @@ recipe-away-typed	recipe-accept,frame:6,edit-body,click:700:84,type:x,frame:8	10
 recipe-away-idle	recipe-accept,frame:6,edit-body,click:700:84,type:x,wait:3,frame:8	10	1280x800
 recipe-run-problems	-	4	1280x800
 recipe-run-preview	recipe-preview	4	1280x800
+recipe-away-preview	recipe-preview,frame:8	10	1280x800
 recipe-run-step-1	recipe-accept,recipe-step	4	1280x800
+recipe-away-steps	recipe-accept,recipe-step,frame:8	10	1280x800
 recipe-run-step-2	recipe-accept,recipe-step,recipe-step	4	1280x800
 recipe-run-stopped	recipe-accept,recipe-step,recipe-stop	4	1280x800
 recipe-run-failed	recipe-accept,recipe-run	4	1280x800
