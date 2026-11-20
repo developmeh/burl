@@ -282,8 +282,8 @@ module Burl
       # restate is the addressing rule `burl_task_list` and
       # `burl_task_complete` already spell out at length and `#task_at`
       # refuses loudly on; what it does add is the one hazard neither of
-      # them mentions and nothing detects -- a `line` that is still a
-      # valid index onto a *different* task.
+      # them mentions -- a `line` that is still a valid index onto a
+      # *different* task -- and, since #413, the `raw` that detects it.
       #
       # The `base` sentence is #297's, and it clears the same bar. The
       # same wave again: five actors were appending to one note, a
@@ -384,7 +384,9 @@ module Burl
         the way `base` does, so a tick or an edit keeps what landed
         underneath it and says so in `merge`. A task's `{note_id, line}`
         address goes stale the moment a line is inserted above it,
-        silently.
+        silently -- unless you pass the `raw` `burl_task_list` gave that
+        task back with it, and then a line that moved is refused rather
+        than another task written.
 
         A task indented under another is its subtask, in both grammars.
         Keep leading whitespace exactly as you found it — it is the only

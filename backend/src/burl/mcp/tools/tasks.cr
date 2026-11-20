@@ -275,7 +275,7 @@ module Burl
 
         note, base = task_note_with_hash(note_id)
         lines = Blocks.split(note.body)
-        task = task_at(note, line)
+        task = task_at(note, line, arg_s?(args, "raw"))
 
         before = lines[line]
         state_changed = task.done != done
@@ -599,6 +599,14 @@ module Burl
             "the line and let burl indent to match it, or drop the argument and indent text " \
             "yourself")
         end
+        # #413: `raw` is the line `parent_line` or `before_line` names, and
+        # one call carries at most one of them, so one argument suffices.
+        raw = arg_s?(args, "raw")
+        if raw && placed.nil?
+          raise ToolFailure.new(
+            "raw was given without parent_line or before_line -- raw is the line one of those " \
+            "names, as burl_task_list reports it, and an append to the end names no line")
+        end
 
         note, base = todotxt_note_with_hash(note_id)
 
@@ -609,7 +617,7 @@ module Burl
         lines = Blocks.split(note.body)
         index =
           if parent = parent_line
-            at, indent = child_placement(note, parent)
+            at, indent = child_placement(note, parent, raw)
             todo = todo.copy_with(layout: todo.layout.copy_with(indent: indent))
             lines.insert(at, todo.to_line)
             at
@@ -621,7 +629,7 @@ module Burl
             # `burl_task_list`'s own description shouts about. It is the
             # same rule `#child_placement` uses one level down, sourced
             # the same way (off the file, never chosen here).
-            reference = task_at(note, before)
+            reference = task_at(note, before, raw, line_name: "before_line")
             todo = todo.copy_with(
               layout: todo.layout.copy_with(indent: reference.todo!.layout.indent))
             lines.insert(before, todo.to_line)
@@ -709,11 +717,11 @@ module Burl
       #      (`Settings::DEFAULT_TAB_SIZE`). Only reachable in a note
       #      with no indentation anywhere, where there is nothing to
       #      copy.
-      private def child_placement(note : Note, parent : Int32) : {Int32, String}
+      private def child_placement(note : Note, parent : Int32, raw : String? = nil) : {Int32, String}
         tasks = Tasks.of_body(note.id, note.title, note.body, note.format)
         # Not `tasks.find`: `#task_at` is the one place that refuses a
         # line carrying no task, with the message that says why.
-        parent_task = task_at(note, parent)
+        parent_task = task_at(note, parent, raw, line_name: "parent_line")
 
         last = parent_task.line
         tasks.each do |found|
@@ -899,7 +907,7 @@ module Burl
 
         note, base = todotxt_note_with_hash(note_id)
         lines = Blocks.split(note.body)
-        task = task_at(note, line)
+        task = task_at(note, line, arg_s?(args, "raw"))
         before = lines[line]
 
         if arg_given?(args, "priority")
@@ -1108,7 +1116,7 @@ module Burl
         # Refused before anything is read for the write: the address has
         # to name a task, not a blank line and not prose, and the
         # message that says so is the one every other task tool gives.
-        task = task_at(note, line)
+        task = task_at(note, line, arg_s?(args, "raw"))
 
         lines = Blocks.split(note.body)
         before = lines[line]
@@ -1252,8 +1260,8 @@ module Burl
         end
 
         tasks = Tasks.of_body(note.id, note.title, note.body, note.format)
-        task = task_at(note, line)
-        reference = task_at(note, before_line)
+        task = task_at(note, line, arg_s?(args, "raw"))
+        reference = task_at(note, before_line, arg_s?(args, "before_raw"), "before_raw", "before_line")
         last = subtree_end(tasks, task)
 
         if before_line >= line && before_line <= last
@@ -1552,7 +1560,23 @@ module Burl
       # the pair `burl_task_list` reports — the blank-line trap the
       # message describes is one a second, drifted copy of this lookup
       # would walk straight back into.
-      private def task_at(note : Note, line : Int32) : Tasks::Task
+      #
+      # **`raw` is the caller's proof of which line it means** (#413). A
+      # line index is a position, and the owner typing above the target
+      # between `burl_task_list` and this call moves a *different* task
+      # onto it -- one that usually still parses, so nothing here could
+      # tell. `raw` is the line `burl_task_list` printed, byte for byte,
+      # and it is compared against this read's line before anything
+      # else: the read is the base every task tool merges against, so a
+      # line that matches here is the line the write acts on. Checked
+      # first because a stale index can land on a blank line or prose,
+      # and "your line moved" is the true answer there, not "no task".
+      # Omitted, the lookup is what it always was. It cannot tell two
+      # byte-identical lines apart, and need not: they take the
+      # identical edit.
+      private def task_at(note : Note, line : Int32, raw : String? = nil,
+                          raw_name : String = "raw", line_name : String = "line") : Tasks::Task
+        check_raw!(note, line, raw, raw_name, line_name) if raw
         tasks = Tasks.of_body(note.id, note.title, note.body, note.format)
         if task = tasks.find { |found| found.line == line }
           refuse_question(note, task)
@@ -1566,6 +1590,22 @@ module Burl
           "ones are counted, so a blank line has no task on it; the note has " \
           "#{Blocks.split(note.body).size} lines. burl_task_list reports the line of " \
           "every task it finds.")
+      end
+
+      # The refusal `#task_at` gives when `raw` no longer matches. It
+      # quotes both lines, so the caller can see what moved, and points
+      # at the one way through: a fresh listing.
+      private def check_raw!(note : Note, line : Int32, raw : String,
+                             raw_name : String, line_name : String) : Nil
+        lines = Blocks.split(note.body)
+        actual = lines[line]?
+        return if actual == raw
+        now = actual ? "now reads #{actual.inspect}" : "is past the note's end (it has #{lines.size} lines)"
+        raise ToolFailure.new(
+          "#{line_name} #{line} of note #{note.id} #{now}, not the #{raw_name} you passed, " \
+          "#{raw.inspect} -- the note changed since your burl_task_list, so this call was " \
+          "refused and nothing was written. Call burl_task_list again and use the line " \
+          "and raw it reports now.")
       end
 
       # A question (plan 308) is one task, on its heading line, and no
