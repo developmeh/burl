@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# zpane.sh <pane-id> [text | @dump]      (dump goes to ZPANE_DUMP, default stdout)
+# zpane.sh <pane-id-or-session-name> [text | @dump]      (dump goes to ZPANE_DUMP, default stdout)
 #
 # Types <text> + Enter into another zellij pane, or dumps its screen, without
 # moving anyone's focus. Needs zellij 0.45 or later (`--pane-id` on
@@ -24,8 +24,14 @@
 # of the new calls only `dump-screen --pane-id` has been run (on the author's own pane). Try the
 # typing path on a scratch pane first.
 set -u
-[ $# -ge 1 ] || { echo "usage: zpane.sh <pane-id> [text | @dump]" >&2; exit 2; }
-pane="terminal_${1#terminal_}"
+[ $# -ge 1 ] || { echo "usage: zpane.sh <pane-id-or-name> [text | @dump]" >&2; exit 2; }
+case $1 in
+  terminal_[0-9]* | [0-9]*) pane="terminal_${1#terminal_}" ;;
+  *) # A session name: fleet-lib.sh finds its pane, refusing on none or several.
+    # shellcheck source=/dev/null
+    . "$(dirname "$0")/fleet-lib.sh" || exit 2
+    pane=$(fleet_pane_of "$1") || exit 1 ;;
+esac
 text="${2-}"
 
 dump() { zellij action dump-screen --pane-id "$pane" ${1:+--path "$1"}; }
