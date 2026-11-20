@@ -621,6 +621,10 @@ module Burl
         end
         return Gate::Verdict::Admitted if session_valid?(context)
         if context.request.headers.has_key?(SignedRequest::SIGNER_HEADER)
+          # Outside a push this arm covers the empty body only, so a signed
+          # request that carries one is refused rather than its body taken
+          # unsigned (a POST /fork reads only its query, which is signed).
+          return Gate::Verdict::Denied if signed_carries_body?(context)
           return signed_admit(context, SignedRequest::EMPTY_BODY) ? Gate::Verdict::Admitted : Gate::Verdict::Denied
         end
         @gate.admit(context.request.headers[CODE_HEADER]?)
@@ -634,7 +638,7 @@ module Burl
       private def signed_admit(context : HTTP::Server::Context, body_sha256 : String) : Bool
         nonce = context.request.headers[SignedRequest::NONCE_HEADER]?
         return false unless nonce && @nonces.spend?(nonce)
-        statement = SignedRequest.statement(context.request.method, context.request.path,
+        statement = SignedRequest.statement(context.request.method, context.request.resource,
           body_sha256, @host_key.fingerprint, nonce)
         signer = signed_by(context, statement, SignedRequest::SIGNATURE_HEADER) || return false
         @signed_seen[signer] = Time.utc
@@ -650,7 +654,7 @@ module Burl
       private def signed_head_admit(context : HTTP::Server::Context, content_length : Int64) : {String, String}?
         nonce = context.request.headers[SignedRequest::NONCE_HEADER]?
         return nil unless nonce && @nonces.spend?(nonce)
-        statement = SignedRequest.head_statement(context.request.method, context.request.path,
+        statement = SignedRequest.head_statement(context.request.method, context.request.resource,
           content_length, @host_key.fingerprint, nonce)
         signer = signed_by(context, statement, SignedRequest::HEAD_SIGNATURE_HEADER) || return nil
         {signer, nonce}
@@ -661,7 +665,7 @@ module Burl
       # signer.
       private def signed_body_admit?(context : HTTP::Server::Context, signer : String, nonce : String,
                                      body_sha256 : String) : Bool
-        statement = SignedRequest.statement(context.request.method, context.request.path,
+        statement = SignedRequest.statement(context.request.method, context.request.resource,
           body_sha256, @host_key.fingerprint, nonce)
         return false unless signed_by(context, statement, SignedRequest::SIGNATURE_HEADER) == signer
         @signed_seen[signer] = Time.utc
@@ -681,6 +685,11 @@ module Burl
         return nil if @stopped.call(signer)
         return nil unless Identity::Link.linked?(@database.db, home.fingerprint, signer)
         signer
+      end
+
+      private def signed_carries_body?(context : HTTP::Server::Context) : Bool
+        headers = context.request.headers
+        headers.has_key?("Transfer-Encoding") || (headers["Content-Length"]?.try(&.to_i64?) || 0) > 0
       end
 
       # When the machine with root `fingerprint` was last admitted by its

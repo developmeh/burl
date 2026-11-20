@@ -705,3 +705,19 @@ describe "Accept on home (ID1-PAIR, burl-support2's Low)" do
     end
   end
 end
+
+describe "What a signed request covers beyond its path (ID1-PAIR)" do
+  it "signs the query too, so a request for one query is refused for another" do
+    with_signed_home do |s|
+      s.get("/roots?x=1", s.signed(s.phone, "GET", "/roots", s.nonce)).status_code.should eq(401)
+      s.get("/roots?x=1", s.signed(s.phone, "GET", "/roots?x=1", s.nonce)).status_code.should eq(200)
+    end
+  end
+
+  it "refuses a signed request outside a push that carries a body, which its signature does not cover" do
+    with_signed_home do |s|
+      headers = s.signed(s.phone, "GET", "/roots", s.nonce)
+      HTTP::Client.get("#{s.host.base_url}/roots", headers: headers, body: "unsigned").status_code.should eq(401)
+    end
+  end
+end
