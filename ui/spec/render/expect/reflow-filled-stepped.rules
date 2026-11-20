@@ -1,0 +1,8 @@
+# Plan 279 backlog (#238): the fill reads the stepped column. Stepped to 60,
+# the sentence breaks after "repo's" (59 characters); at 72 it would break
+# after "prose", as reflow-filled shows. Red when the fill ignores the step.
+rows 6
+selected 2
+mode EditBody
+format markdown
+body_text Markdown source in the wild is hard-wrapped and this repo's\nown prose sits at seventy-two columns.

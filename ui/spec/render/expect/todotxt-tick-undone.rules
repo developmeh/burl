@@ -1,0 +1,8 @@
+# Plan 279 slice 1, AC2 (#79): a tick in the reading view, then one undo in
+# the editor, gives the line back whole and unticked; the other three tasks
+# are as they were. Red when a tick takes two undo entries: one undo leaves
+# the first row empty.
+rows 6
+selected 5
+mode EditBody
+body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl

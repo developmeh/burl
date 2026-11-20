@@ -1,0 +1,6 @@
+# Plan 279 slice 1, AC1: `editor-undo` in EditBody undoes what was typed. Red
+# when the undo does nothing: the buffer would read "helloStart here."
+rows 2
+selected 0
+mode EditBody
+body_text Start here.
