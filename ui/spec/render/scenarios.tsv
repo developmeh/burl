@@ -6998,6 +6998,7 @@ bound-dead-id-spelling-shared-by-embed	expand-all,down,down,down,down,down,edit-
 # P1's mirror (lane-p1): an ESCAPED `\![[Bar::L]]` (a plain link, dead) beside a
 # real LIVE `![[Bar::L]]` in one note, in the reading view and the source view.
 p1-escaped-beside-live-embed-read	expand-all,down,down,down,down,down	4	1280x800
+p1-in-card-read	expand-all,down,down,down,down,down	4	1280x800
 p1-escaped-beside-live-embed-edit	expand-all,down,down,down,down,down,edit-body	4	1280x800
 # P1's reading-view half, still open (lane-p1 fixed the source view only):
 # bound-dead-id-spelling-shared-by-embed's note, drawn in the reading view.

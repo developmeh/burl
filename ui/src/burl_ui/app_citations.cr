@@ -202,8 +202,8 @@ module Burl
       @md_cite_here : Hash(Int32, Int32)? = nil
       # The text node being drawn's links, each by where it starts in the
       # literal, paired with its raw source ref (`#source_partners`): set by
-      # `#with_citation_site` on every text node outside a card, nil
-      # elsewhere. What `#reading_dangling?` asks first.
+      # `#with_citation_site` on every text node, a card's included (against
+      # the card's own text), nil elsewhere. What `#reading_dangling?` asks first.
       @md_source_refs : Hash(Int32, Burl::WikiLinks::Ref)? = nil
       # The row of each card's header in the last layout, by number: where
       # `#scroll_to_citation!` goes.
@@ -221,17 +221,18 @@ module Burl
       # Runs `block` with `node`'s citations, and its links' source partners,
       # armed for `#append_text_with_links`, and disarms them after.
       #
-      # Never inside a card: a card's text is its source note's, not
-      # `@md_source`, so there is nothing here to pair it with, and a card's
-      # links keep `#dangling_link?`'s default (P1 inside a card is open,
-      # plan 188's backlog).
+      # Inside a card too, for the links (P1 inside a card, plan 188's
+      # backlog): `#embedded_block_lines` swaps `@md_source` and
+      # `@md_align_source` to the card's own text, the text its node was
+      # parsed from, so a card's links pair with their raw refs there as the
+      # host's do in the host's. A live embed beside a dead plain link of
+      # its pair then draws live against the source's dangling set. Never
+      # the citations: a card draws no markers.
       private def with_citation_site(node : Markdown::Node, &) : Nil
-        unless @md_embedding
-          partners = source_partners(node, @md_source, @md_align_source)
-          @md_source_refs = partners
-          unless @md_citations.empty?
-            @md_cite_here = citation_site_refs(node, @md_source, @md_align_source, partners).to_h { |(ref, from)| {ref.start, from} }
-          end
+        partners = source_partners(node, @md_source, @md_align_source)
+        @md_source_refs = partners
+        unless @md_embedding || @md_citations.empty?
+          @md_cite_here = citation_site_refs(node, @md_source, @md_align_source, partners).to_h { |(ref, from)| {ref.start, from} }
         end
         begin
           yield
@@ -246,7 +247,7 @@ module Burl
       # 188): the partner's `transclude` is the source's, so an escaped
       # `\![[...]]` is matched as the plain link it is and a live embed only
       # against embeds -- `#dangling_link?`'s `exact`, which the source view
-      # has passed since lane-p1. With no partner (no source range, a card,
+      # has passed since lane-p1. With no partner (no source range,
       # a ref cmark split) it is the default, asymmetric question.
       # The ref a reading-view link span carries: its raw source partner
       # where it has one, so everything later asked of the span -- the

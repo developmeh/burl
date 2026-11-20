@@ -1,0 +1,19 @@
+# Plan 188's backlog, P1 inside a CARD: the card quotes `A nested note`'s
+# line `Mixed: [[Bar::L]] and ![[Bar::L]] here.`, where L is that note's
+# Depth 2 line. The plain [[Bar::L]] looks L up as a note and is dead; the
+# inline ![[Bar::L]] is a live embed of the line. A card's text is not the
+# host's source, so the reading view never paired a card's links with
+# their raw source refs (`#with_citation_site` skipped cards), and the
+# embed took the default, asymmetric question: it matched the dead plain
+# link of its pair and drew dangling. Paired against the card's own text,
+# the embed asks only of embeds and draws live.
+#
+# Red on master (b51c65e6 + this scenario alone, box-render): "expected
+# body card links dangling ["Bar"], got ["Bar", "Bar"]", 1 of 41 rules,
+# the embed drawn in the dangling colour. Green with the fix, and 86
+# card, citation and P1 scenarios compared exactly (FUZZ=0) beside it,
+# citation-escaped and p1-escaped-beside-live-embed-read among them.
+mode Tree
+selected 5
+body_card_links Bar, Bar
+body_card_links_dangling Bar
