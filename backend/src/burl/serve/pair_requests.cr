@@ -18,7 +18,9 @@ module Burl
     # `LIFETIME` each. An answered request stays until it expires so the
     # asker can read the answer.
     class PairRequests
-      LIFETIME = 5.minutes
+      # Two minutes, as the approved frame pair-host-request says ("A
+      # request not answered in 2 minutes is dropped"; REVIEW 1557 item 3).
+      LIFETIME = 2.minutes
       CAP      = 8
 
       enum Status
@@ -32,7 +34,9 @@ module Burl
         getter root : Identity::Root
         getter half : Bytes
         getter address : String
-        getter at : Time
+        # When it was asked, and again when it was answered, so an answer
+        # stays to be read for a whole `LIFETIME`.
+        property at : Time
         property status : Status = Status::Waiting
         # Home's half and home's root, once accepted.
         property home_half : Bytes? = nil
@@ -95,7 +99,12 @@ module Burl
       end
 
       def refuse!(id : String) : Nil
-        @mutex.synchronize { @requests[id]?.try { |request| request.status = Status::Refused } }
+        @mutex.synchronize do
+          @requests[id]?.try do |request|
+            request.status = Status::Refused
+            request.at = Time.utc
+          end
+        end
       end
 
       def accepted!(id : String, home_root : Identity::Root, home_half : Bytes) : Nil
@@ -104,6 +113,7 @@ module Burl
             request.home_root = home_root
             request.home_half = home_half
             request.status = Status::Accepted
+            request.at = Time.utc
           end
         end
       end

@@ -974,24 +974,34 @@ module Burl
         PairAnswer.new(status, half)
       end
 
-      # Writes an accepted pairing into this machine's file: home's root,
-      # this machine's root, and both halves, in one transaction. The link
-      # then reads as linked here as it already does on home.
-      def self.record_pairing!(db : DB::Database, me : Burl::Identity::Root, ticket : PairTicket, home_half : Bytes) : Nil
-        home = ticket.home
+      # Writes a sent pair request into this machine's file: home's root,
+      # this machine's root, and this machine's half, in one transaction.
+      # Home then reads as pending in the Identity dialog, so a Cancel, or
+      # an answer that never comes, leaves the link to complete whenever
+      # home's half arrives by any route (approved frame
+      # pair-client-waiting, mark 2).
+      def self.record_asked!(db : DB::Database, me : Burl::Identity::Root, ticket : PairTicket) : Nil
         WriteTransaction.open(db) do |conn|
-          Burl::Identity.record_root!(conn, home)
+          Burl::Identity.record_root!(conn, ticket.home)
           Burl::Identity.record_root!(conn, me)
-          {
-            {me.fingerprint, home.fingerprint, ticket.half},
-            {home.fingerprint, me.fingerprint, home_half},
-          }.each do |(signer_fp, signed_fp, signature)|
-            conn.exec(<<-SQL, signer_fp, signed_fp, signature)
-              INSERT OR IGNORE INTO cross_signatures (signer_fingerprint, signed_fingerprint, signature)
-              VALUES (?, ?, ?)
-              SQL
-          end
+          insert_half(conn, me.fingerprint, ticket.home.fingerprint, ticket.half)
         end
+      end
+
+      # Writes home's half, from an accepted answer `#pair_poll` verified.
+      # The link then reads as linked here as it already does on home.
+      def self.record_accepted!(db : DB::Database, me : Burl::Identity::Root, ticket : PairTicket, home_half : Bytes) : Nil
+        WriteTransaction.open(db) do |conn|
+          Burl::Identity.record_root!(conn, ticket.home)
+          insert_half(conn, ticket.home.fingerprint, me.fingerprint, home_half)
+        end
+      end
+
+      private def self.insert_half(conn : DB::Connection, signer : String, signed : String, signature : Bytes) : Nil
+        conn.exec(<<-SQL, signer, signed, signature)
+          INSERT OR IGNORE INTO cross_signatures (signer_fingerprint, signed_fingerprint, signature)
+          VALUES (?, ?, ?)
+          SQL
       end
 
       private def self.parse_pair_root(json : JSON::Any) : Burl::Identity::Root?

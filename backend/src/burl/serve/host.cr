@@ -372,6 +372,10 @@ module Burl
         @import_tokens = ImportToken.new(@gate.secret)
         @nonces = Nonces.new
         @pair_requests = PairRequests.new(@gate.secret)
+        # Root fingerprint => when that machine was last admitted by its
+        # signature, for home's "Admitted without a code" rows. In memory:
+        # "never" after a restart means never since this serve began.
+        @signed_seen = {} of String => Time
         @server = HTTP::Server.new { |context| handle(context) }
       end
 
@@ -639,7 +643,15 @@ module Burl
           headers[SignedRequest::SIGNATURE_HEADER]?, statement)
         return false unless signer
         return false if @stopped.call(signer)
-        Identity::Link.linked?(@database.db, home.fingerprint, signer)
+        return false unless Identity::Link.linked?(@database.db, home.fingerprint, signer)
+        @signed_seen[signer] = Time.utc
+        true
+      end
+
+      # When the machine with root `fingerprint` was last admitted by its
+      # signature in this serve, or nil.
+      def signed_seen(fingerprint : String) : Time?
+        @signed_seen[fingerprint]?
       end
 
       # The cheap half of `#signed_admit`, asked before `#serve_receive`

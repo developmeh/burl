@@ -485,13 +485,18 @@ describe "Serve::Client pairing (ID1-PAIR)" do
       answer.status.should eq("accepted")
 
       with_test_db do |mine|
-        Burl::Identity::Link.linked?(mine.db, asker.fingerprint, home.fingerprint).should be_false
-        Burl::Serve::Client.record_pairing!(mine.db, asker, ticket, answer.home_half.not_nil!)
+        # At Pair: this machine's half, so home reads as pending here.
+        Burl::Serve::Client.record_asked!(mine.db, asker, ticket)
+        Burl::Identity::Link.state(mine.db, asker.fingerprint, home.fingerprint).should eq(Burl::Identity::Link::State::Pending)
+        # On Accept: home's half, and linked.
+        Burl::Serve::Client.record_accepted!(mine.db, asker, ticket, answer.home_half.not_nil!)
         Burl::Identity::Link.linked?(mine.db, asker.fingerprint, home.fingerprint).should be_true
       end
 
+      s.host.signed_seen(asker.fingerprint).should be_nil
       credential = Burl::Serve::Client::Signed.new(signer, s.host.host_key.fingerprint)
       Burl::Serve::Client.roots(s.host.base_url, credential).live.should_not be_empty
+      s.host.signed_seen(asker.fingerprint).should_not be_nil
     end
   end
 
