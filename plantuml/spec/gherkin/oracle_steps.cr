@@ -286,11 +286,34 @@ module OracleSteps
   # position, then the message (`09-errors-and-refusal.md`, three
   # channels). File mode prints it on its own stderr.
   def self.error_message(w : World) : String
-    lines = w.primary.stderr.lines
-    if lines.first? == "ERROR"
-      return lines[2..].join('\n')
+    error_report_message(w.primary.stderr) || output(w)
+  end
+
+  # Where pipe mode's ERROR report starts in `stderr`: the index of its
+  # `ERROR` line, the first one a position follows, or nil when there is
+  # none. Not the first line by rule: the JVM can write before it, and
+  # did in batch 22, a java.util.prefs warning (plan 1354's backlog,
+  # ORACLEPREFS; `oracle_error_report_spec.cr`).
+  def self.error_report_start(stderr : String) : Int32?
+    lines = stderr.lines
+    lines.each_index.find { |i| lines[i] == "ERROR" && lines[i + 1]?.try(&.to_i?) }
+  end
+
+  # An ERROR report's message: every line after its position.
+  def self.error_report_message(stderr : String) : String?
+    return unless start = error_report_start(stderr)
+    stderr.lines[start + 2..]?.try(&.join('\n'))
+  end
+
+  # The 1-based source line an exit-200 report names: pipe mode's
+  # position plus one, or file mode's `Error line N in file`.
+  def self.error_report_line(stderr : String) : Int32?
+    lines = stderr.lines
+    if (start = error_report_start(stderr)) && (p = lines[start + 1]?.try(&.to_i?))
+      p + 1
+    elsif e = /Error line (\d+) in file/.match(stderr)
+      e[1].to_i
     end
-    output(w)
   end
 
   # The source lines the easter-egg factory counts: blank lines and
@@ -403,14 +426,8 @@ module OracleSteps
   step(/\Athe oracle reports a syntax error on line (\d+)\z/) do |w, m|
     run = w.primary
     eq("the oracle's exit code", run.exit, 200)
-    lines = run.stderr.lines
-    position = if lines.first? == "ERROR" && (p = lines[1]?.try(&.to_i?))
-                 p + 1
-               elsif e = /Error line (\d+) in file/.match(run.stderr)
-                 e[1].to_i
-               else
-                 raise Failure.new("no ERROR report on stderr: #{run.stderr.lines.first(3).inspect}")
-               end
+    position = error_report_line(run.stderr) ||
+               raise Failure.new("no ERROR report on stderr: #{run.stderr.lines.first(3).inspect}")
     eq("the ERROR report's position plus one", position, m[1].to_i)
   end
 
