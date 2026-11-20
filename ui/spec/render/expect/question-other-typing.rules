@@ -9,3 +9,4 @@ body_text ## Ship it? {single}\n\n- [ ] Yes\n- [ ] Not yet\n- [ ] Other: ___\n\n
 body_drawn Ship it?pick one\n\n( ) Yes\n( ) Not yet\n( ) Other: Junip\nEnter saves - Esc cancels\n\nWhich platforms?pick any\n\n[ ] Linux\n[ ] macOS\n[ ] Windows\n\nWhat should the release be called?short answer\n\n\n\nPlain heading\n\n[ ] an ordinary task
 body_lines 20
 task_counts 4 open - 0 done
+footer_save unsaved - autosave in 5s

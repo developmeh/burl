@@ -4,3 +4,4 @@ updates true
 updates_window day
 updates_rows Getting started | Welcome
 region_count body.updates.row 2
+footer_save unsaved - autosave in 5s

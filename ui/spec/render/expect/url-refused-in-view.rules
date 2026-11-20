@@ -21,3 +21,4 @@ mode Tree
 row 0 title Welcome
 format markdown
 body_links javascript:danger
+footer_save unsaved - autosave in 5s

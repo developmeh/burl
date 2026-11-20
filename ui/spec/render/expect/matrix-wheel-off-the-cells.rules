@@ -71,3 +71,4 @@ matrix_scroll do 0
 
 task_counts 8 open - 0 done
 completed_tasks
+footer_save unsaved - autosave in 5s

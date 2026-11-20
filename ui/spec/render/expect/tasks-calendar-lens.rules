@@ -19,3 +19,4 @@ body_lines 15
 body_drawn Aug 2026 3/3\nMTWTFSS\n272829303112\n3456789\n10111213141516\n171819202122[23]\n24252627282930\n31123456\nDUE 3\nAug 25[ ] (A) Ship the\nrelease\ndue:2026-08-25\n[ ] (B) Draft the\nsummary\ndue:2026-08-25
 
 region body.results 400 0 210 430
+footer_save unsaved - autosave in 5s

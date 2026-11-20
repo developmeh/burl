@@ -20,3 +20,4 @@ body_text Bold, italic, and coloured runs\n\nlive beside the plain text, not ins
 # did, and a converter that dropped a paragraph break would keep the
 # first true while making the second false.
 body_drawn Bold, italic, and\ncoloured runs\n\nlive beside the plain\ntext, not inside it.
+footer_save unsaved - autosave in 5s

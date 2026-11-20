@@ -17,3 +17,4 @@ body_links_dangling none
 # ever offered at all.
 body_link_cursor true
 body_drawn see [[Getting started]]\nBold, italic, and\ncoloured runs\n\nlive beside the plain\ntext, not inside it.
+footer_save unsaved - autosave in 5s

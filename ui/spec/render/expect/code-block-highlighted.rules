@@ -29,3 +29,4 @@ body_text ```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```\n\n```\nend 
 #
 # The colours are the golden's claim and stay there. This is the text.
 body_drawn crystal\n# a comment\ndef greet\n  puts "hi"\nend\n\n¯\_(ツ)_/¯\nend // plain\n\nwombat\nreturn "tagged"
+footer_save unsaved - autosave in 5s

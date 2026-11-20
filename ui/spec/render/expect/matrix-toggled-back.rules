@@ -22,3 +22,4 @@ body_text (A) Ship the release due:2026-09-04 ike:do\n(A) 2026-08-23 Write the A
 body_drawn [ ] (A) Ship the\nrelease\ndue:2026-09-04\nike:do\n[ ] (A) Write the ADR\nike:schedule\n[ ] (C) Answer the\nsurvey ike:delegate\n[ ] (C) Tidy the bench\ndir ike:drop\n[ ] Unfiled and still in\nthe file
 body_lines 12
 task_counts 5 open - 0 done
+footer_save unsaved - autosave in 5s

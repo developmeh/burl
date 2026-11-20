@@ -5,3 +5,4 @@ bell_popup false
 selected 1
 region_count panel.bell 0
 body_drawn D2 tree spike.\n\nShip after the check is green?pick one\n\n( ) Yes\n( ) No
+footer_save unsaved - autosave in 5s

@@ -11,3 +11,4 @@ rows 6
 selected 1
 row 1 title Getting started
 region panel.guidance_offer 0 402 800 28
+footer_save unsaved - autosave in 5s

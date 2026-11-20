@@ -48,3 +48,4 @@ row 0 title Welcome
 # the only instrument that can check it is a real display -- which is
 # what HANDOFF says in general and what the comment one member above
 # `@armed_archive` in that list says about this exact hazard.
+footer_save unsaved - autosave in 5s

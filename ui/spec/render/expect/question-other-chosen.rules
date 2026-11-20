@@ -13,3 +13,4 @@ body_drawn Ship it?pick one - answered\n\n( ) Yes\n( ) Not yet\n(o) Other: Cedar
 body_lines 15
 body_actions todo-toggle:0 | todo-toggle:1 | todo-toggle:2 | question-field:0 | question-field:0 | question-field:0 | todo-toggle:3 | todo-toggle:4 | question-field:1 | question-field:1 | question-field:1 | todo-toggle:6
 task_counts 2 open - 1 done
+footer_save unsaved - autosave in 5s

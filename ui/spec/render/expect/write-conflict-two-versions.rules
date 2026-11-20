@@ -32,3 +32,4 @@ region panel.line_conflict.border 402 30 156 1
 region panel.line_conflict.border 402 165 156 1
 region panel.line_conflict.border 402 31 1 134
 region panel.line_conflict.border 557 31 1 134
+footer_save unsaved - autosave in 5s

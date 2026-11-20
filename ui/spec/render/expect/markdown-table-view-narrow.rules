@@ -11,3 +11,4 @@ format markdown
 body_text | A | B |\n| --- | --- |\n| 1 | 2 |\n
 body_drawn 1 row\n[ + row ]\nAB^v^v\n12
 body_rows_fit
+footer_save unsaved - autosave in 5s

@@ -9,3 +9,4 @@ row 3 title A nested note
 body_text ## Ship it? {single}\n\n- [ ] Yes\n- [ ] Not yet\n- [ ] Other: ___\n\n## Which platforms? {multi}\n\n- [ ] Linux\n- [ ] macOS\n- [ ] Windows\n\n## What should the release be called? {single}\n\n- [x] Juniper\n\n## Plain heading\n\n- [ ] 2026-08-23 an ordinary task
 body_drawn Ship it?\npick one\n\n( ) Yes\n( ) Not yet\n( ) Other: \n\nWhich\nplatforms?\npick any\n\n[ ] Linux\n[ ] macOS\n[ ] Windows\n\nWhat should\nthe release be\ncalled?\nshort answer - answered\n\nJuniper\n\nPlain heading\n\n[ ] an ordinary task
 task_counts 3 open - 1 done
+footer_save unsaved - autosave in 5s

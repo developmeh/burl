@@ -6,3 +6,4 @@ seen_changes 3
 region_count body.seen_change 4
 author_card none
 region_count body.author_card 0
+footer_save unsaved - autosave in 4s

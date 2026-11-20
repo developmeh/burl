@@ -6,3 +6,4 @@ remark_cards 1
 region_count body.remark_add_button 1
 region_count body.remark_cancel_button 1
 region_count body.remark_hint 0
+footer_save unsaved - autosave in 5s

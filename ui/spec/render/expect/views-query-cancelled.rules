@@ -15,3 +15,4 @@ filters burl | titles, body, tasks, tags
 field_text none
 field_caret -1
 search_views SEARCH "burl"
+footer_save unsaved - autosave in 5s

@@ -8,3 +8,4 @@ region_count panel.bell.tab 3
 bell_tab remarks
 bell_rows Welcome: third line remarked | Welcome: mine at the desk
 region_count panel.bell.row 2
+footer_save unsaved - autosave in 5s

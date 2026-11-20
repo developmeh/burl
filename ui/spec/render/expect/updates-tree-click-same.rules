@@ -3,3 +3,4 @@
 mode Tree
 updates false
 selected 1
+footer_save unsaved - autosave in 5s

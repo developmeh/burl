@@ -28,3 +28,4 @@ field_caret -1
 search_views SEARCH "notes"
 rows 2
 body_drawn Searching 7 notes for\n"notes"\nno hits
+footer_save unsaved - autosave in 5s

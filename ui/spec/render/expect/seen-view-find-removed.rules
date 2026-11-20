@@ -15,3 +15,4 @@ note_find_open true
 note_find_query sr.ht
 note_find_label no matches
 note_find_bands 0
+footer_save unsaved - autosave in 5s

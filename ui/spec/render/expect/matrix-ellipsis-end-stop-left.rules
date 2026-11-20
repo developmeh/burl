@@ -14,3 +14,4 @@ view matrix
 read_caret none
 read_selection (C) 2026-08-23 Answer the survey ike:delegate
 body_selection 5
+footer_save unsaved - autosave in 5s

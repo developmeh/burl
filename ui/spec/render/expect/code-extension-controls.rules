@@ -44,3 +44,4 @@ body_text Start here.
 # is up whenever the section is, and this section is up without anybody
 # entering the editor.
 region context.extension 580 250 220 66
+footer_save unsaved - autosave in 5s

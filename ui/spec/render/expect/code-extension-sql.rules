@@ -23,3 +23,4 @@ extension .sql
 # That the two frames share a buffer is the whole claim; if this line
 # ever stops matching that one, the pair has stopped being a comparison.
 body_text # select the notes\nSELECT count(*) FROM notes WHERE format = 'code'\n-- and the ones that are not
+footer_save unsaved - autosave in 5s

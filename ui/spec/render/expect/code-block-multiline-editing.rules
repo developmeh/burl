@@ -27,3 +27,4 @@ mode EditBody
 row 2 title Examples
 row 2 depth 1
 body_text ```c\n/* a note\n   over lines */\n#include <x>\n```
+footer_save unsaved - autosave in 2s

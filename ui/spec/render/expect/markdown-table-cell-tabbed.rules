@@ -36,3 +36,4 @@ body_links none
 # that catches that and this one is not.
 links_out Getting started
 body_drawn 2 rows\nfilter:[ + row ]\nNoteWhy\n^v^v\n[[Gettingthe\nstarted]]fixture\ntarget\nplainan aside\ntextthat is\nlong\nenough\nto wrap\ninside its\nown\ncolumn
+footer_save unsaved - autosave in 5s

@@ -11,3 +11,4 @@ mode Tree
 format richtext
 body_text ￼￼Bold, italic, and coloured runs\n\nlive beside the plain text, not inside it.
 body_drawn \n\n\n\n\n\n\n\nBold,\n\n\n\n\n\n\n\nitalic, and coloured\nruns\n\nlive beside the plain\ntext, not inside it.
+footer_save unsaved - autosave in 5s

@@ -31,3 +31,4 @@ link_picker_open true
 link_picker_query note
 link_picker_archived 2
 link_picker_selected 0
+footer_save unsaved - autosave in 2s

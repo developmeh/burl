@@ -12,3 +12,4 @@ body_image_size wide-card.png 400 100
 body_actions embed-follow:0 | embed-image:0 | embed-follow:1
 body_lines 15
 body_drawn Getting started\n\nA richtext note's first line and its third:\n\nAnother one ›\nBold, italic, and coloured\n\n\n\n\nruns\n\nAnother one ›\nlive beside the plain text, not inside it.\n
+footer_save unsaved - autosave in 5s

@@ -13,3 +13,4 @@ format markdown
 body_text | Column | Rows | Notes |\n| --- | --- | --- |\n| first ripe | 1 | a plain cell |\n| second | 22 | another one |\n
 body_links none
 body_drawn 2 rows\nfilter:[ + row ]\nColumnRowsNotes\n^v^v^v\nfirst1a\nripeplain\ncell\nsecond22another\none
+footer_save unsaved - autosave in 5s

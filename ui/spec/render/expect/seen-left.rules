@@ -6,3 +6,4 @@ seen_on true
 seen_changes 0
 unseen -
 region_count footer.changes 0
+footer_save unsaved - autosave in 2s

@@ -20,3 +20,4 @@ region body.remark_card 432 30 608 154
 # y and size as remark-removed's 536 96 24 22, 14 px right because
 # "removed elsewhere - " is wider than "remark removed - ".
 region body.remark_undo 550 96 24 22
+footer_save unsaved - autosave in 5s

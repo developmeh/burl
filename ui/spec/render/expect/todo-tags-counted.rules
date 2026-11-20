@@ -35,3 +35,4 @@ todo_context @phone @home @work (4)
 todo_pairs (none)
 todo_tag_panel
 body_text (A) Call Mom @phone @home @work @errands +family +urgent
+footer_save unsaved - autosave in 2s

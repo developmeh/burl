@@ -2,3 +2,4 @@
 # editor the ordinary way (leave_body_editor!) and enters the mode.
 mode Decorate
 region_count footer.mode 1
+footer_save unsaved - autosave in 5s

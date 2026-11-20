@@ -8,3 +8,4 @@ guidance_edit ## Examples\n- Keep examples runnable.\n- Prefer the shortest one.
 # The offset the paste followed to survives leaving and reopening
 # (BUG PASTEFOLLOW, note 798).
 guidance_scroll 3 8 4
+footer_save unsaved - autosave in 5s

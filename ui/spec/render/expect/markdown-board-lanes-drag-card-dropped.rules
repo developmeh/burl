@@ -8,3 +8,4 @@ body_text ## Release v1.69 {board}\n\n### Todo {swimlane}\n- [ ] cut the v1.69 n
 boards Todo[cut the v1.69 notes; tables: burl-md reads rows] Doing[boards: draw the lanes] Done[record the goldens; fork guidance read-only; audit-drains]
 board_drag none
 body_drawn Release v1.69board\n\nTodo2Doing1Done3\n[ ]cut the v1.69 notes[ ]boards: draw the[ ]record the goldens\nlanes\n[ ]tables: burl-md1 of 2 subtasks[x]fork guidance\nreads rowsread-only\n\n[x]audit-drains\n
+footer_save unsaved - autosave in 5s

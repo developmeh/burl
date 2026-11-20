@@ -32,3 +32,4 @@ link_picker_selected 0
 # The tree is untouched, as it is for every frame the picker is up.
 rows 6
 selected 0
+footer_save unsaved - autosave in 2s

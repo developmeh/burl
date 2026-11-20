@@ -5,3 +5,4 @@ view matrix
 read_focus yes
 read_caret none
 footer_file open item on line 1: Ship the release due:2026-09-04 ike:do
+footer_save unsaved - autosave in 5s

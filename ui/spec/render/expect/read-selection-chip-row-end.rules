@@ -4,3 +4,4 @@ read_focus yes
 read_selection See [The outline](attach-me.txt) for details
 body_selection 2
 body_chips attach-me.txt:openable
+footer_save unsaved - autosave in 5s

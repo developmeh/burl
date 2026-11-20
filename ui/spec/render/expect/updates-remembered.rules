@@ -3,3 +3,4 @@
 updates true
 updates_window all
 updates_filter false
+footer_save unsaved - autosave in 5s

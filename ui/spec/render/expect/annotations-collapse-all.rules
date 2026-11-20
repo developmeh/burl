@@ -5,3 +5,4 @@ mode EditBody
 annotations_toggle [expand all]
 remark_cards 0
 annotations 3
+footer_save unsaved - autosave in 2s

@@ -29,3 +29,4 @@ mode EditBody
 body_text ![test-card.png](test-card.png)
 attachments test-card.png (3.1 KB)
 footer_file attached "test-card.png" to "Examples"
+footer_save unsaved - autosave in 2s

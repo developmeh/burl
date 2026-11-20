@@ -18,3 +18,4 @@ selected 2
 format markdown
 body_lines 14
 body_links Getting started
+footer_save unsaved - autosave in 5s

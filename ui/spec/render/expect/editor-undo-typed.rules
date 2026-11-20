@@ -4,3 +4,4 @@ rows 2
 selected 0
 mode EditBody
 body_text Start here.
+footer_save unsaved - autosave in 2s

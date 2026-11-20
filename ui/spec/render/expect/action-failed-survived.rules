@@ -11,3 +11,4 @@ rows 7
 selected 3
 row 2 title New note
 footer_file create-sibling failed - see stderr
+footer_save unsaved - autosave in 5s

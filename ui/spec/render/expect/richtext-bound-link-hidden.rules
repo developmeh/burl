@@ -44,3 +44,4 @@ rich_spans [{"from":57,"to":61,"bold":true,"italic":false},{"from":63,"to":69,"b
 # existed to record, and the pane reported having drawn no links while
 # LINKS OUT listed one.
 body_links Getting started, Getting started
+footer_save unsaved - autosave in 2s

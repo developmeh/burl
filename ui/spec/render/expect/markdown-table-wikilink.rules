@@ -52,3 +52,4 @@ body_drawn 2 rows\nfilter:[ + row ]\nNoteWhy\n^v^v\n[[Gettingthe\nstarted]]fixtu
 # alpha, half a gutter past its column) reached 6 px past the pane, and
 # every row read 166 of 160 with nothing cut. Rows are measured by ink.
 body_rows_fit
+footer_save unsaved - autosave in 5s

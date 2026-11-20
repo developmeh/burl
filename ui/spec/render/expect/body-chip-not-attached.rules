@@ -30,3 +30,4 @@ body_lines 2
 body_text See [Nope](nope.pdf) for details
 body_drawn See Nope for\ndetails
 attachments none
+footer_save unsaved - autosave in 5s

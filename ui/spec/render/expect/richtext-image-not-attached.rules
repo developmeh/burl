@@ -22,3 +22,4 @@ body_text ￼Bold, italic, and coloured runs\n\nlive beside the plain text, not 
 # `Bold`. Asserting it here is what stops the double-shift returning
 # without a red.
 body_drawn [image not attached:\ntest-card.png]Bold,\nitalic, and coloured\nruns\n\nlive beside the plain\ntext, not inside it.
+footer_save unsaved - autosave in 5s

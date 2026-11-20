@@ -10,3 +10,4 @@ remark_cards 0
 region body.remark_triangle 409 36 6 11
 region body.remark_triangle 409 102 6 11
 body_drawn crystal\nputs 1\nputs 2\n\nShip after the check is green. The tag goes to sr.ht last.
+footer_save unsaved - autosave in 5s

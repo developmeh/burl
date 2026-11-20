@@ -26,3 +26,4 @@ extension .py
 # never arrived would draw an empty pane, and an empty pane passes any
 # rule that only looks at the tree.
 body_text # select the notes\nSELECT count(*) FROM notes WHERE format = 'code'\n-- and the ones that are not
+footer_save unsaved - autosave in 5s

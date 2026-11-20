@@ -29,3 +29,4 @@ todo_context @phone @home
 todo_pairs (none)
 todo_tag_panel REMOVE @phone @home | ADD @errands
 body_text Buy milk @errands +burl\n(A) Call Mom @phone @home +family +urgent
+footer_save unsaved - autosave in 2s

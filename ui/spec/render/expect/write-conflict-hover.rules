@@ -31,3 +31,4 @@ region body.conflict_hover.border 402 30 156 1
 region body.conflict_hover.border 402 105 156 1
 region body.conflict_hover.border 402 31 1 74
 region body.conflict_hover.border 557 31 1 74
+footer_save unsaved - autosave in 5s

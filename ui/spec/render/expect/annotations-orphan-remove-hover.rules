@@ -13,3 +13,4 @@ annotation 1 | third line remarked 1
 annotation 2 | (line deleted) a fourt.. remove [x]
 footer_file scenario.burl - 426.1 KB - 6 notes - 2 remarked lines
 region context.annotations.remove 1207 316 44 22
+footer_save unsaved - autosave in 5s

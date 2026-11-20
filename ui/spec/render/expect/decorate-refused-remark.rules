@@ -3,3 +3,4 @@
 mode EditRemark
 region_count body.remark_caret 1
 region_count footer.mode 0
+footer_save unsaved - autosave in 5s

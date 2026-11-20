@@ -22,3 +22,4 @@ body_text Bold, italic, and coloured runs\n\nlive beside the plain text, not ins
 # with a *different* bold extent and lays it out identically -- same
 # `body_drawn`, different golden.
 body_drawn Bold, italic, and\ncoloured runs\n\nlive beside the plain\ntext, not inside it.
+footer_save unsaved - autosave in 5s

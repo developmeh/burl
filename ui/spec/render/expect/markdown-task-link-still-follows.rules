@@ -29,3 +29,4 @@ body_text D2 tree spike.
 # happened to be under the pointer.
 backlinks A nested note, Second root note
 body_drawn D2 tree spike.
+footer_save unsaved - autosave in 5s

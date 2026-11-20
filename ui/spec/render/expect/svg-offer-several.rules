@@ -8,3 +8,4 @@ mode SvgOffer
 attachments svg-pictures-mixed.svg (5.0 KB), wide-card.png (1.9 KB)
 # No "+ copy" row while the offer is open, as frame 1b-5 shows none.
 svg_reoffers none
+footer_save unsaved - autosave in 5s

@@ -5,3 +5,4 @@ mode Tree
 updates false
 updates_back true
 region_count body.updates_back 0
+footer_save unsaved - autosave in 5s

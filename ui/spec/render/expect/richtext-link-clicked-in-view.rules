@@ -19,3 +19,4 @@ format markdown
 body_text D2 tree spike.
 body_links none
 body_drawn D2 tree spike.
+footer_save unsaved - autosave in 5s

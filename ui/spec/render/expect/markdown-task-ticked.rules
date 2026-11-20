@@ -43,3 +43,4 @@ body_lines 3
 # clicked, and it is here because the producer has to number every task
 # rather than only the one it is drawing an action for.
 body_actions todo-toggle:0 | todo-toggle:1
+footer_save unsaved - autosave in 5s

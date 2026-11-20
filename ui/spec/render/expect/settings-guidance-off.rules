@@ -25,3 +25,4 @@
 mode Settings
 settings_guidance Guidance not in force
 settings_guidance_button Turn on
+footer_save unsaved - autosave in 5s

@@ -10,3 +10,4 @@ mode EditBody
 format markdown
 
 body_text see burl://note/0de00000000000000000000000000002 and https://example.com and [[Getting started]]\n\n[Second root note](burl://note/0de00000000000000000000000000006)
+footer_save unsaved - autosave in 2s

@@ -38,3 +38,4 @@ body_text - [x] 2026-08-23 2026-08-23 write the ADR\n- [x] read the ticket\n- [ 
 body_drawn [x] write the ADR\n[x] read the ticket\n[ ] record the\ngoldens
 body_lines 4
 body_actions todo-toggle:0 | todo-toggle:1 | todo-toggle:2
+footer_save unsaved - autosave in 5s

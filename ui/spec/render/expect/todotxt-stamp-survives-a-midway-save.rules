@@ -50,3 +50,4 @@ body_drawn [ ] Call Mom @phone\n[ ] Buy milk @errands
 # for both dates on a line burl *completes*, and this scenario completes
 # nothing.
 task_counts 2 open - 0 done
+footer_save unsaved - autosave in 5s

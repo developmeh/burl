@@ -48,3 +48,4 @@ footer_chip src
 # goes red -- correctly, and it is the place to come and read why the
 # clock was what it was.
 body_links_dangling none
+footer_save unsaved - autosave in 2s

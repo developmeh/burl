@@ -8,3 +8,4 @@ bell 2 1
 bell_popup false
 unseen Welcome | Getting started
 region_count footer.bell 1
+footer_save unsaved - autosave in 5s

@@ -12,3 +12,4 @@ mode Tree
 selected 5
 body_drawn Second root note\n\nThe claim I keep citing, which lives in another note and follows it:\n\nA nested note ›\nEdited here:Depth 2, with a bold claim, an italic aside, and some inline code.\n\nAnd my own line after it, back at the host's margin with a blank row between.
 links_out A nested note
+footer_save unsaved - autosave in 5s

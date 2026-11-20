@@ -43,3 +43,4 @@ body_lines 12
 # both arms of `#matrix_view_row`.
 task_counts 5 open - 0 done
 completed_tasks
+footer_save unsaved - autosave in 5s

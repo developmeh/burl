@@ -4,3 +4,4 @@
 # furthest scroll), which is what a scroll to "somewhere below" reads.
 mode Tree
 body_scroll 19
+footer_save unsaved - autosave in 5s

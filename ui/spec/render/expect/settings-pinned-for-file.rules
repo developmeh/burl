@@ -41,3 +41,4 @@ settings_scroll 5 13 24
 # used to say 410px at 21: that was the two-row strip, before #563
 # added `Tracing...`.) Same numbers as `settings-open` at this window.
 region panel.settings 39 3 302 428
+footer_save unsaved - autosave in 5s

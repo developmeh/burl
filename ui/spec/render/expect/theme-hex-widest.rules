@@ -14,3 +14,4 @@ region_ink panel.theme_editor.hex_field.text
 # the background over the rows behind it and their guidance marks
 # (`App#host_panel_bounds`, app_kit.cr, ticket #174).
 covered_by_design tree.guidance_mark panel.theme_editor 2
+footer_save unsaved - autosave in 5s

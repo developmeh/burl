@@ -6,3 +6,4 @@ links_out Ghost
 # Plan 285 backlog (lane-footertruth): a redo does not resurrect the
 # undone announcement either; the footer is the file line.
 footer_file scenario.burl - 426.1 KB - 6 notes
+footer_save unsaved - autosave in 5s

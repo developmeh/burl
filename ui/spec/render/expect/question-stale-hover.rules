@@ -13,3 +13,4 @@ body_drawn Ship it?pick one\n\n( ) Yes\n( ) Not yet\n( ) Other: \n\nWhich platfo
 body_actions todo-toggle:0 | todo-toggle:1 | question-field:0 | question-field:0 | question-field:0 | todo-toggle:3 | todo-toggle:4 | todo-toggle:5 | question-field:1 | todo-toggle:7
 region_count body.question_link 1
 task_counts 4 open - 0 done
+footer_save unsaved - autosave in 5s

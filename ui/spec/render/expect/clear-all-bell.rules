@@ -3,3 +3,4 @@ mode Bell
 bell_tab changes
 region_count panel.bell.clear_all 1
 region_count panel.bell.undo 0
+footer_save unsaved - autosave in 5s

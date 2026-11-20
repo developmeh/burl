@@ -35,3 +35,4 @@ link_picker_rows none
 footer_chip src
 rows 6
 selected 0
+footer_save unsaved - autosave in 2s

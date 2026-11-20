@@ -19,3 +19,4 @@ extension .cr
 # with respect to the text: an extension changes which keyword table the
 # tokenizer reads, and not one byte of what it reads.
 body_text Start here.
+footer_save unsaved - autosave in 5s

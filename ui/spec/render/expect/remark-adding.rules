@@ -22,3 +22,4 @@ region_count body.remark_add 0
 # body pane, and are drawn (remark-adding-small is the size where they do not).
 region_count body.remark_hint 1
 region_within body.remark_hint body
+footer_save unsaved - autosave in 5s

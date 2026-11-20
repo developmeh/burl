@@ -6,3 +6,4 @@ mode Tree
 row 1 title Getting started
 links_out One (new), Two (new), Three (new), Four (new), Five (new), Six (new)
 region context.links_out 580 222 220 154
+footer_save unsaved - autosave in 5s

@@ -17,3 +17,4 @@ row 0 title Welcome
 row 0 rendered_as text
 context_menu New sibling, New child, Rename, Icon..., Copy reference >, Fork..., Format: todotxt >, View: matrix >, Search in Second ro....., Archive, Delete
 context_submenu [ ] list, [x] matrix, [ ] calendar
+footer_save unsaved - autosave in 5s

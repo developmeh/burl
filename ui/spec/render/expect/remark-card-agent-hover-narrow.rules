@@ -12,3 +12,4 @@ region body.remark_card 432 -80 128 462
 region body.remark_remove 514 118 38 22
 region body.remark_add 432 360 128 22
 region body.remark_mark 413 404 3 22
+footer_save unsaved - autosave in 5s

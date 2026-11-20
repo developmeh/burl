@@ -13,3 +13,4 @@ recipe_complete_footer Enter inserts today_note  .  Tab goes to the next slot
 # is the presence control, its marks on lines the caret is not on.
 recipe_lint_count 0
 recipe_reason_rows 0
+footer_save unsaved - autosave in 2s

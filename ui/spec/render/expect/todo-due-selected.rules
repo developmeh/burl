@@ -22,3 +22,4 @@ selected 5
 mode EditBody
 format todotxt
 body_text (A) Call Mom @phone +family due:2026-08-23\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl
+footer_save unsaved - autosave in 2s

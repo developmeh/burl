@@ -29,3 +29,4 @@ body_text (A) Call Mom @phone +family\n
 # PAIRS are drawn by one fill and one ink, and `like` reads the first.
 region_look context.todo.priority context.todo.field
 region_count context.todo.field 4
+footer_save unsaved - autosave in 2s

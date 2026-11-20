@@ -6,3 +6,4 @@
 # freeze holding and not a table that never needed to stack.
 format markdown
 body_drawn 2 rows   -   ^ or v beside a name sorts by it\nfilter:[ + row ]\nLinkWhy\n^v^v\nshortxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxthe\nserve\nhost\nplaina\nshort\ncell
+footer_save unsaved - autosave in 5s

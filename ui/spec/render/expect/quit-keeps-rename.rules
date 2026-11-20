@@ -8,3 +8,4 @@ mode Rename
 rows 6
 selected 1
 row 1 title Kept on quit
+footer_save unsaved - autosave in 5s

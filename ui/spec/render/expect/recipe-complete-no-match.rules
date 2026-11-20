@@ -7,3 +7,4 @@ recipe_complete_rows 1
 recipe_complete_row 0 No verb or built-in matches "Frob"
 recipe_complete_doc The line will be marked when the caret leaves it: "Frob" is not a verb.
 recipe_complete_footer Esc closes
+footer_save unsaved - autosave in 2s

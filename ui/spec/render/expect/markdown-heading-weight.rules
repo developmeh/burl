@@ -33,3 +33,4 @@ body_text Body text for contrast.\n\n# Heading one\n## Heading two\n### Heading 
 # broke; the picture says how it was painted. Neither subsumes the
 # other, which is why both are here.
 body_drawn Body text for\ncontrast.\n\nHeading one\n\nHeading two\n\nHeading three\n\nHeading four\n\nHeading five\n\nHeading six
+footer_save unsaved - autosave in 5s

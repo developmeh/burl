@@ -3,3 +3,4 @@ mode Bell
 bell 2 1
 region_count panel.bell.undo 0
 cleared -
+footer_save unsaved - autosave in 5s

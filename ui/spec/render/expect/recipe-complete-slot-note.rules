@@ -7,3 +7,4 @@ recipe_complete_stage slot
 link_picker_open false
 recipe_complete_row 0 Second root note  note  (top level)
 recipe_complete_footer Enter inserts [[Second root note]]  .  Tab goes to the next slot
+footer_save unsaved - autosave in 2s

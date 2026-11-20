@@ -7,3 +7,4 @@ conflicts_queued 0
 merge_preview scenario-2.burl 0 1 1
 merge_preview_settings 2 file settings: font size 18, wrap width window
 merge_preview_attachments
+footer_save unsaved - autosave in 5s

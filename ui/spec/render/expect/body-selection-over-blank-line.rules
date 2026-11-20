@@ -12,3 +12,4 @@ body_selection_covers 426 14
 # alone would be zero and nothing would be visible here.
 body_selection_covers 417 36
 body_selection_covers 426 58
+footer_save unsaved - autosave in 2s

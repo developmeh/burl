@@ -56,3 +56,4 @@ todo_context
 todo_pairs
 
 links_out none
+footer_save unsaved - autosave in 5s

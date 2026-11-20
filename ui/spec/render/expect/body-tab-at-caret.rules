@@ -19,3 +19,4 @@ body_lines 1
 # which is what says this frame took the insert branch rather than the
 # line branch with a one-line selection.
 body_selection 0
+footer_save unsaved - autosave in 2s

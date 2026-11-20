@@ -14,3 +14,4 @@ selected 2
 lifted none
 drag_target none
 footer_chip nav
+footer_save unsaved - autosave in 5s

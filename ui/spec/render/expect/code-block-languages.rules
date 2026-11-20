@@ -24,3 +24,4 @@ body_text ```sql\n-- a comment\nSELECT id # a hash\n```\n\n```\n-- a comment\nSE
 # started tokenising the untagged block would move the golden and
 # leave `body_text` unmoved.
 body_drawn sql\n-- a comment\nSELECT id # a hash\n\n¯\_(ツ)_/¯\n-- a comment\nSELECT id # a hash
+footer_save unsaved - autosave in 5s

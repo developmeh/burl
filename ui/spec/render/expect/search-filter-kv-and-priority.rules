@@ -64,3 +64,4 @@ search_filter_text none
 search_focus filter
 search_picker_selected 0
 search_picker ike: 4 | (A) 2 | (C) 2 | due: 1 | due:2026-09-04 1 | ike:delegate 1
+footer_save unsaved - autosave in 5s

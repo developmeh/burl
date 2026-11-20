@@ -30,3 +30,4 @@ row 0 title Welcome
 format markdown
 body_links javascript:danger
 body_drawn see bad nowStart\nhere.
+footer_save unsaved - autosave in 5s

@@ -14,3 +14,4 @@ covered_by_design context.rule panel.bell 1
 # the note above it (Examples, at tree row 4) falls inside it: the same
 # overlap, on the tree's side.
 covered_by_design tree.guidance_mark panel.bell 1
+footer_save unsaved - autosave in 5s

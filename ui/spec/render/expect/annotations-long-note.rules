@@ -6,3 +6,4 @@ body_scroll 0
 annotations 2
 annotation 0 | - item 5 1
 annotation 1 | - item 21 1
+footer_save unsaved - autosave in 5s

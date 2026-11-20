@@ -55,3 +55,4 @@ body_text (A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://exampl
 # from every other frame asserting this field, which is what stops the
 # whole set passing on a section that had started drawing a constant.
 task_counts 2 open - 1 done
+footer_save unsaved - autosave in 2s

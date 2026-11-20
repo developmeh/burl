@@ -6,3 +6,4 @@ updates_back false
 updates_window looked
 updates_rows Welcome
 bell 1 1
+footer_save unsaved - autosave in 2s

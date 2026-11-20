@@ -15,3 +15,4 @@ view matrix
 read_caret none
 read_selection (C) 2026-08-23 Tidy the bench dir ike:drop
 body_selection 4
+footer_save unsaved - autosave in 5s

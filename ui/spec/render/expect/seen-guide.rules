@@ -17,3 +17,4 @@ seen_view true
 unseen Release checklist | Second root note
 region_count body.seen_change 4
 region_count footer.changes 1
+footer_save unsaved - autosave in 5s

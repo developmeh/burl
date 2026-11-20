@@ -32,3 +32,4 @@ body_image_size test-card.png 88 176
 body_lines 12
 attachments test-card.png (3.1 KB)
 body_drawn 1 row\nfilter:[ + row ]\nShotNote\n^v^v\nbelow\n\n\n\n\n\n\n
+footer_save unsaved - autosave in 5s

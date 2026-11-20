@@ -78,3 +78,4 @@ matrix_scroll do 0
 # what a cell is. Seven of them are in DO and four of those are drawn.
 task_counts 8 open - 0 done
 completed_tasks
+footer_save unsaved - autosave in 5s

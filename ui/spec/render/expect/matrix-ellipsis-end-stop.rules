@@ -18,3 +18,4 @@ view matrix
 read_caret none
 read_selection (A) 2026-08-23 Write the ADR ike:schedule
 body_selection 4
+footer_save unsaved - autosave in 5s

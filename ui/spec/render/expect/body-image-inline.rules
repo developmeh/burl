@@ -27,3 +27,4 @@ body_lines 9
 body_images test-card.png:drawn
 attachments test-card.png (3.1 KB)
 body_drawn  after\n\n\n\n\n\n\n\nthe picture
+footer_save unsaved - autosave in 5s
