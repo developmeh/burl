@@ -704,35 +704,82 @@ both times, with a deliberate `unused = 42` sitting in the tree.
 
 ## Sending a patch
 
-Configure once, inside your clone:
+A patch reaches burl as an email to the burl-devel mailing list. You need
+no sourcehut account and no subscription: the list is public and accepts
+mail from anyone. It accepts plain text only, which `git send-email`
+produces.
 
+Clone over https, and configure once inside the clone:
+
+    git clone https://git.sr.ht/~ninjapanzer/burl
+    cd burl
     git config sendemail.to "~ninjapanzer/burl-devel@lists.sr.ht"
     git config format.subjectPrefix "PATCH burl"
 
-Then a change is:
+`git send-email` also needs your mail server's SMTP settings, which
+[git-send-email.io](https://git-send-email.io) walks through per
+provider. Then a change is:
 
     git checkout -b my-fix master
-    # hack, commit, `just check`
+    # write the change and commit it; see "How a change is proven"
     git send-email master
 
-Notes on form, none of them exotic:
+That sends every commit on `my-fix` that `master` lacks, one email each.
+The subject reads `[PATCH burl] <your commit subject>`, and the prefix is
+how the list recognizes a patch.
 
-- One logical change per patch; a series is fine and `git send-email`
-  handles it. Use `-v2`, `-v3` for revisions, with a note under the
-  `---` line about what changed.
+**What happens next.** The patch appears in the
+[list's archive](https://lists.sr.ht/~ninjapanzer/burl-devel), as a
+thread and as a patchset with a status. No CI runs on it: the
+repository's one build manifest is for releases and ends at once on
+anything else. A maintainer applies the patch, runs the full check on a
+builder that has performance budgets, and replies on the thread with the
+result or with review comments.
+
+**Sending a revision.** Reply to review comments inline, on the list.
+When the patch changes, amend or rebase your commits and send them again
+as version 2, threaded under the first version:
+
+    git send-email -v2 --annotate --in-reply-to='<message-id-of-v1>' master
+
+`-v2` makes the subject `[PATCH burl v2]`. `--annotate` opens each email
+in your editor: write what changed since v1 under the `---` line, where
+it is kept out of the commit message. The archive shows the message id
+of each email in a thread.
+
+Notes on form:
+
+- One logical change per patch. A series is fine, and `git send-email`
+  numbers it.
 - Commit messages carry the why in prose, and the codebase's comment
   style is discursive; match it. A comment that says what the next line
   does gets dropped in review; a comment that records a constraint the
   code cannot express is the house style.
-- If your change addresses a tracker ticket, name it in the commit
-  message prose (for example "closes the gap ticket describes"). The
-  maintainer adds the ticket-closing trailer at merge time, because
-  sourcehut's integration fires on push with the full ticket URL and a
-  bare `#` number in a trailer does nothing.
-- Expect review as replies on the list. Reply inline, send a v2. This is
-  a small project; response times are human-scale.
+- Expect review as replies on the list. This is a small project;
+  response times are human-scale.
 
-Bugs go to the [burl-devel list](https://lists.sr.ht/~ninjapanzer/burl-devel).
+**Reporting a bug.** Send a plain-text email to
+`~ninjapanzer/burl-devel@lists.sr.ht`. Say what you did, what you
+expected, what happened, and the output of `burl-ui --version`. New bugs go
+to the list and not to the tracker: the maintainers track work in a
+notebook of their own, and they record a confirmed bug there.
+
+**Tickets and trailers.** The
+[tracker](https://todo.sr.ht/~ninjapanzer/burl) holds only the tickets
+that were open before tracking moved, and each stays open until its work
+lands. If your patch addresses one, name it in the commit message's
+prose. The maintainer adds the closing trailer when merging. Sourcehut
+closes a ticket when a commit reaching `master` carries a trailer like
+
+    Fixes: https://todo.sr.ht/~ninjapanzer/burl/123
+
+The key is `Fixes`, `Closes`, `Implements` or `References`, and all four
+close the ticket. The value is the full ticket URL, because a bare
+`#123` is ignored without a warning. The trailer has to sit in the
+message's last paragraph, with no blank line between it and any other
+trailer, and `git log -1 --format='%(trailers)'` prints what git reads as
+trailers. The ticket closes when the commit is pushed, not when it is
+written.
 
 ## What needs doing
 
