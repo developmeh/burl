@@ -496,6 +496,10 @@ module Burl
         return if editing_body?
         return unless @body_note_id
         if slot.fresh
+          # The name field is the first half of a write, so it asks the
+          # gate the write would (burl-support2, on lane-quitspecs): a
+          # notebook replaced on disk or held elsewhere opens no field.
+          return if gesture_refused?("move a card") # rule:boardnamegate
           begin_board_naming!
           return
         end
