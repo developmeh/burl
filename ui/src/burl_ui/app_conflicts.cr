@@ -1,4 +1,5 @@
 require "./app"
+require "./conflict_refusal"
 
 module Burl
   module UI
@@ -302,7 +303,7 @@ module Burl
         reason = conflict_refusal
         return [] of String unless reason
         _, _, w, _ = conflict_panel_bounds
-        Footer.wrap(reason, w - 2 * CONFLICT_PAD, CONFLICT_REFUSAL_MAX_LINES) do |s|
+        ConflictRefusal.lines(reason, w - 2 * CONFLICT_PAD, CONFLICT_REFUSAL_MAX_LINES) do |s|
           measure_text(s, MENU_FONT_SIZE)
         end
       end
