@@ -236,6 +236,22 @@ module Burl
         lines.select(&.hit?)
       end
 
+      # These lines with the hit lines numbered in `dropped` left out,
+      # and the context lines that were there only for them -- a context
+      # line stays when a kept hit is within `reach` of it. With nothing
+      # dropped it is `lines` itself, so a caller that drops nothing
+      # gets the engine's rows exactly. burl-mcp's search answer uses it
+      # to withhold the completed tasks its task lists withheld (plan
+      # 284, from #539).
+      def lines_without(dropped : Set(Int32)?, reach : Int32) : Array(Line)
+        return lines unless dropped
+        kept = hit_lines.reject { |line| dropped.includes?(line.number) }
+        return lines if kept.size == hit_lines.size
+        lines.select do |line|
+          line.hit? ? kept.includes?(line) : kept.any? { |hit| (hit.number - line.number).abs <= reach }
+        end
+      end
+
       # Hits in this note: the title, if it matched, plus one per hit
       # *line*.
       #
