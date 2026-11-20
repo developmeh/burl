@@ -113,3 +113,196 @@ describe Burl::Serve::SignedRequest do
     end
   end
 end
+
+# A serving home with identity on, receiving on, and three roots in its
+# file: its own (`home`), a phone linked with it both ways (`phone`), and
+# a key that is in the file but linked with nobody (`stranger`). `stopped`
+# is home's Stop list, which a spec fills; `home_on` turns identity off
+# here when false.
+private class SignedHome
+  getter db : Burl::Database
+  @host : Burl::Serve::Host? = nil
+  getter agent : IdentitySpecAgent
+  getter home : Burl::Identity::Root
+  getter phone : Burl::Identity::Root
+  getter stranger : Burl::Identity::Root
+  property stopped = Set(String).new
+  property home_on = true
+
+  def initialize(@db, @agent, @home, @phone, @stranger)
+  end
+
+  def host : Burl::Serve::Host
+    @host.not_nil!
+  end
+
+  def start! : Nil
+    host = Burl::Serve::Host.new(@db, Burl::Serve::Gate.new, log: nil, receive_enabled: true,
+      home_root: -> { @home_on ? @home.fingerprint.as(String?) : nil },
+      stopped: ->(fingerprint : String) { @stopped.includes?(fingerprint) })
+    host.bind("127.0.0.1", 0)
+    @host = host
+    spawn { host.listen }
+    Fiber.yield
+  end
+
+  def nonce : String
+    response = HTTP::Client.get("#{host.base_url}/nonce")
+    response.status_code.should eq(200)
+    response.body
+  end
+
+  # The three headers for `method path` with `body`, signed by `as` over
+  # `nonce` and the host-key fingerprint `host_fp` (home's own unless a
+  # spec says otherwise).
+  def signed(as signer : Burl::Identity::Root, method : String, path : String, nonce : String,
+             body : Bytes | String = "", host_fp : String = host.host_key.fingerprint) : HTTP::Headers
+    hash = body.empty? ? Burl::Serve::SignedRequest::EMPTY_BODY : Burl::Serve::SignedRequest.body_sha256(body)
+    statement = Burl::Serve::SignedRequest.statement(method, path, hash, host_fp, nonce)
+    Burl::Serve::SignedRequest.headers(signer.fingerprint, @agent.store.signer(signer).sign(statement), nonce)
+  end
+
+  def get(path : String, headers : HTTP::Headers) : HTTP::Client::Response
+    HTTP::Client.get("#{host.base_url}#{path}", headers: headers)
+  end
+
+  def notes : Int64
+    @db.db.scalar("SELECT COUNT(*) FROM notes").as(Int64)
+  end
+end
+
+private def with_signed_home(&)
+  sreq_with_agent do |agent|
+    roots = {"home", "phone", "stranger"}.map do |name|
+      key = agent.keygen("ed25519", "burl_#{name}")
+      agent.add(key)
+      agent.root(key, name)
+    end
+    home, phone, stranger = roots
+    with_test_db do |db|
+      Burl::Notes.new(db.db).create(title: "Home note", body: "before anything arrives", parent_id: nil)
+      db.save
+      Burl::WriteTransaction.open(db.db) do |conn|
+        roots.each { |root| Burl::Identity.record_root!(conn, root) }
+      end
+      Burl::Identity::Link.sign_half!(db.db, agent.store.signer(home), phone.fingerprint)
+      Burl::Identity::Link.sign_half!(db.db, agent.store.signer(phone), home.fingerprint)
+      Burl::Identity::Link.linked?(db.db, home.fingerprint, phone.fingerprint).should be_true
+      Burl::Identity::Link.linked?(db.db, home.fingerprint, stranger.fingerprint).should be_false
+      signed = SignedHome.new(db, agent, home, phone, stranger)
+      signed.start!
+      begin
+        yield signed
+      ensure
+        signed.host.close
+      end
+    end
+  end
+end
+
+# The bytes another device would push: a snapshot of `home` with one more
+# note of its own.
+private def sreq_upload(home : Burl::Database) : Bytes
+  with_scratch_path do |theirs_path|
+    home.publish_snapshot_to(theirs_path)
+    theirs = Burl::Database.open(theirs_path)
+    begin
+      Burl::Notes.new(theirs.db).create(title: "Sent back", body: "from the phone", parent_id: nil)
+      theirs.save
+    ensure
+      theirs.close
+    end
+    File.open(theirs_path, "rb", &.gets_to_end).to_slice
+  end
+end
+
+describe "Serve::Host's signed requests (ID1-PAIR)" do
+  it "issues a fresh nonce on GET /nonce, without a code" do
+    with_signed_home do |s|
+      first = s.nonce
+      first.should match(/\A[0-9a-f]{32}\z/)
+      s.nonce.should_not eq(first)
+    end
+  end
+
+  it "admits a linked machine's signed GET without a code, once per nonce" do
+    with_signed_home do |s|
+      nonce = s.nonce
+      headers = s.signed(s.phone, "GET", "/roots", nonce)
+      s.get("/roots", headers).status_code.should eq(200)
+      # The same request again: its nonce is spent.
+      s.get("/roots", headers).status_code.should eq(401)
+    end
+  end
+
+  it "refuses a key that is in the file but not linked, a stopped machine, and any request with identity off here" do
+    with_signed_home do |s|
+      s.get("/roots", s.signed(s.stranger, "GET", "/roots", s.nonce)).status_code.should eq(401)
+
+      s.stopped << s.phone.fingerprint
+      s.get("/roots", s.signed(s.phone, "GET", "/roots", s.nonce)).status_code.should eq(401)
+      s.stopped.clear
+
+      s.home_on = false
+      s.get("/roots", s.signed(s.phone, "GET", "/roots", s.nonce)).status_code.should eq(401)
+      s.home_on = true
+
+      # Control: the same machine, started and with identity on, is in.
+      s.get("/roots", s.signed(s.phone, "GET", "/roots", s.nonce)).status_code.should eq(200)
+    end
+  end
+
+  it "refuses a statement for another host key, another path, or a nonce home never issued" do
+    with_signed_home do |s|
+      s.get("/roots", s.signed(s.phone, "GET", "/roots", s.nonce, host_fp: "SHA256:another-home")).status_code.should eq(401)
+      s.get("/roots", s.signed(s.phone, "GET", "/burl", s.nonce)).status_code.should eq(401)
+      s.get("/roots", s.signed(s.phone, "GET", "/roots", Random::Secure.hex(16))).status_code.should eq(401)
+    end
+  end
+
+  it "spends the nonce even when the signature fails, so a good one cannot follow on it" do
+    with_signed_home do |s|
+      nonce = s.nonce
+      s.get("/roots", s.signed(s.phone, "GET", "/roots", nonce, host_fp: "SHA256:another-home")).status_code.should eq(401)
+      s.get("/roots", s.signed(s.phone, "GET", "/roots", nonce)).status_code.should eq(401)
+    end
+  end
+
+  it "drains a linked machine's signed push, and refuses one whose body is not the body it signed" do
+    with_signed_home do |s|
+      upload = sreq_upload(s.db)
+      before = s.notes
+
+      # Signed over other bytes, sent with these: refused, nothing drained.
+      nonce = s.nonce
+      headers = s.signed(s.phone, "POST", "/receive", nonce, body: "other bytes")
+      response = HTTP::Client.post("#{s.host.base_url}/receive", headers: headers, body: upload)
+      response.status_code.should eq(401)
+      s.notes.should eq(before)
+
+      nonce = s.nonce
+      headers = s.signed(s.phone, "POST", "/receive", nonce, body: upload)
+      response = HTTP::Client.post("#{s.host.base_url}/receive", headers: headers, body: upload)
+      response.status_code.should eq(200)
+      s.notes.should eq(before + 1)
+    end
+  end
+
+  it "reads no signed push from a stranger, and takes none as a form" do
+    with_signed_home do |s|
+      upload = sreq_upload(s.db)
+      before = s.notes
+      headers = s.signed(s.stranger, "POST", "/receive", s.nonce, body: upload)
+      HTTP::Client.post("#{s.host.base_url}/receive", headers: headers, body: upload).status_code.should eq(401)
+
+      io = IO::Memory.new
+      builder = HTTP::FormData::Builder.new(io)
+      builder.file("burl", IO::Memory.new(upload), HTTP::FormData::FileMetadata.new(filename: "n.burl"))
+      builder.finish
+      headers = s.signed(s.phone, "POST", "/receive", s.nonce, body: upload)
+      headers["Content-Type"] = builder.content_type
+      HTTP::Client.post("#{s.host.base_url}/receive", headers: headers, body: io.to_s).status_code.should eq(400)
+      s.notes.should eq(before)
+    end
+  end
+end

@@ -50,6 +50,17 @@ module Burl
         end
       end
 
+      # Whether `nonce` was issued here and is unexpired and unspent,
+      # without spending it: `Host`'s check before it spools a signed
+      # body. Two requests can both pass this; only one can then `spend?`.
+      def outstanding?(nonce : String?, at : Time = Time.utc) : Bool
+        return false unless nonce
+        @mutex.synchronize do
+          prune(at)
+          @outstanding.has_key?(nonce)
+        end
+      end
+
       def outstanding(at : Time = Time.utc) : Int32
         @mutex.synchronize do
           prune(at)

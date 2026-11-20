@@ -158,7 +158,8 @@ module Burl
       # `/receive` drains, and it is named here in full rather than as a
       # shape, which is the decision #448 is.
       ROUTES = ["/", "/host", "/roots", "/burl", "/file/:hash",
-                Web::SESSION_ROUTE, RECEIVE_ROUTE, Web::IMPORT_LINK_ROUTE, FORK_ROUTE, TITLES_ROUTE]
+                Web::SESSION_ROUTE, RECEIVE_ROUTE, Web::IMPORT_LINK_ROUTE, FORK_ROUTE, TITLES_ROUTE,
+                SIGNED_NONCE_ROUTE]
 
       # The 409's body when the notebook being served was replaced on disk
       # and a request was refused for it (`ReplacedRefused`), in the
@@ -207,6 +208,11 @@ module Burl
       # than a shape, unlike `FILE_PREFIX`: there is one of these per
       # server, not one per resource.
       RECEIVE_ROUTE = "/receive"
+
+      # `GET /nonce` (plan 411, SLICE ID1-PAIR, design section 3 on note
+      # 1556): a single-use nonce for a signed request (`Nonces`). Answered
+      # before `#admit`, like `/`, because a nonce grants nothing alone.
+      SIGNED_NONCE_ROUTE = "/nonce"
 
       # The upload size this route will accept before refusing with 413,
       # checked twice: against `Content-Length` before a byte is read,
@@ -345,13 +351,16 @@ module Burl
                      @max_receive_bytes : Int64 = MAX_RECEIVE_BYTES,
                      @source_address : Proc(String?) = -> { Discovery.source_address },
                      @address_poll : Time::Span = ADDRESS_POLL,
-                     @responder_for : Proc(Discovery::Advert, Discovery::Responder)? = nil)
+                     @responder_for : Proc(Discovery::Advert, Discovery::Responder)? = nil,
+                     @home_root : Proc(String?) = -> { nil.as(String?) },
+                     @stopped : Proc(String, Bool) = ->(_fingerprint : String) { false })
         @address = nil
         # One per server, because its tier-1 index is what stops a
         # re-hydration of N handles costing N full passes over the
         # archive; see `Blobs`.
         @blobs = Blobs.new(@database)
         @import_tokens = ImportToken.new(@gate.secret)
+        @nonces = Nonces.new
         @server = HTTP::Server.new { |context| handle(context) }
       end
 
@@ -467,6 +476,7 @@ module Burl
         # holding neither a code nor a cookie: the code-entry form. Past
         # that one exception the gate is unchanged.
         return serve_root(context) if path == "/"
+        return serve_signed_nonce(context) if path == SIGNED_NONCE_ROUTE
 
         case admit(context)
         in Gate::Verdict::Throttled
@@ -590,7 +600,55 @@ module Burl
           return admitted ? Gate::Verdict::Admitted : Gate::Verdict::Denied
         end
         return Gate::Verdict::Admitted if session_valid?(context)
+        if context.request.headers.has_key?(SignedRequest::SIGNER_HEADER)
+          return signed_admit(context, SignedRequest::EMPTY_BODY) ? Gate::Verdict::Admitted : Gate::Verdict::Denied
+        end
         @gate.admit(context.request.headers[CODE_HEADER]?)
+      end
+
+      # The signed arm (design section 3 on note 1556). The nonce is spent
+      # first, so it is gone even when what follows refuses. Then the
+      # signature must verify over this request against a key the file
+      # holds for the signer, the signer must not be on home's Stop list,
+      # and it must be linked with home's root both ways (`Link.linked?`).
+      # With identity off here there is no home root, and nobody is
+      # admitted this way. `body_sha256` is the empty body's for a GET;
+      # `#serve_receive` passes the hash of what it spooled.
+      private def signed_admit(context : HTTP::Server::Context, body_sha256 : String) : Bool
+        headers = context.request.headers
+        nonce = headers[SignedRequest::NONCE_HEADER]?
+        return false unless nonce && @nonces.spend?(nonce)
+        return false unless home = @home_root.call
+        statement = SignedRequest.statement(context.request.method, context.request.path,
+          body_sha256, @host_key.fingerprint, nonce)
+        signer = SignedRequest.verified_signer(@database.db, headers[SignedRequest::SIGNER_HEADER]?,
+          headers[SignedRequest::SIGNATURE_HEADER]?, statement)
+        return false unless signer
+        return false if @stopped.call(signer)
+        Identity::Link.linked?(@database.db, home, signer)
+      end
+
+      # The cheap half of `#signed_admit`, asked before `#serve_receive`
+      # spools a signed body, so a stranger naming any fingerprint cannot
+      # make home write `@max_receive_bytes` to disk first: the nonce is
+      # outstanding (not spent yet), and the named signer is linked and
+      # not stopped. The signature is still checked after the spool.
+      private def signed_precheck?(context : HTTP::Server::Context) : Bool
+        headers = context.request.headers
+        return false unless @nonces.outstanding?(headers[SignedRequest::NONCE_HEADER]?)
+        return false unless (home = @home_root.call) && (signer = headers[SignedRequest::SIGNER_HEADER]?)
+        return false if @stopped.call(signer)
+        Identity::Link.linked?(@database.db, home, signer)
+      end
+
+      # `GET /nonce`: one fresh nonce as text, or 429 while `Nonces::CAP`
+      # are outstanding.
+      private def serve_signed_nonce(context : HTTP::Server::Context) : Nil
+        nonce = @nonces.issue
+        return refuse(context, 429, "too many nonces outstanding; try again in a minute") unless nonce
+        context.response.content_type = "text/plain; charset=utf-8"
+        context.response.headers["Cache-Control"] = "no-store"
+        context.response.print(nonce)
       end
 
       # `GET /` (#437): the one route with something to say to a client
@@ -720,13 +778,26 @@ module Burl
       # the chance to delete a half-written spool file, because it does
       # not know this method has one.
       private def serve_receive(context : HTTP::Server::Context) : Nil
-        case admit(context)
-        in Gate::Verdict::Throttled
-          return refuse(context, 429, "too many attempts for this code; wait for it to change")
-        in Gate::Verdict::Denied
-          return refuse(context, 401, "a current code is required in #{CODE_HEADER}, or sign in at /")
-        in Gate::Verdict::Admitted
-          # fall through
+        # A signed push (design section 3 on note 1556) signs its body's
+        # SHA-256, which is only known once the body has been read. So it
+        # passes `#signed_precheck?` here, is spooled while it is hashed,
+        # and passes `#signed_admit` after that and before the drain. A
+        # bearer or a cookie beside the signer header is never asked.
+        signed = context.request.headers.has_key?(SignedRequest::SIGNER_HEADER) &&
+                 !bearer_token(context) && !session_valid?(context)
+        if signed
+          unless signed_precheck?(context)
+            return refuse(context, 401, "a current code is required in #{CODE_HEADER}, or sign in at /")
+          end
+        else
+          case admit(context)
+          in Gate::Verdict::Throttled
+            return refuse(context, 429, "too many attempts for this code; wait for it to change")
+          in Gate::Verdict::Denied
+            return refuse(context, 401, "a current code is required in #{CODE_HEADER}, or sign in at /")
+          in Gate::Verdict::Admitted
+            # fall through
+          end
         end
 
         unless @receive_enabled
@@ -740,6 +811,12 @@ module Burl
         end
 
         from_browser = context.request.headers["Content-Type"]?.try(&.starts_with?("multipart/form-data")) || false
+        # A signed push is a raw body, whose hash is the one it signed; a
+        # form is a browser's, and a browser holds no root.
+        if signed && from_browser
+          return refuse(context, 400, "a signed POST #{RECEIVE_ROUTE} takes the .burl as the request body, not a form")
+        end
+        digest = signed ? OpenSSL::Digest.new("SHA256") : nil
 
         # Named before the write is attempted, and by the caller rather
         # than by `#spool_upload` -- an exception raised *inside* that
@@ -762,7 +839,7 @@ module Burl
             unless body
               return refuse(context, 400, "POST #{RECEIVE_ROUTE} takes a .burl as the request body")
             end
-            aborted = spool_upload(body, spool_path)
+            aborted = spool_upload(body, spool_path, digest)
           end
         rescue ex
           File.delete(spool_path) if File.exists?(spool_path)
@@ -773,6 +850,11 @@ module Burl
         if aborted
           File.delete(spool_path) if File.exists?(spool_path)
           return refuse(context, 413, "a .burl over #{@max_receive_bytes} bytes is refused")
+        end
+
+        if digest && !signed_admit(context, digest.final.hexstring)
+          File.delete(spool_path) if File.exists?(spool_path)
+          return refuse(context, 401, "a current code is required in #{CODE_HEADER}, or sign in at /")
         end
 
         begin
@@ -854,7 +936,9 @@ module Burl
       # Returns whether it aborted; `path` is the caller's to clean up
       # either way, in every case including one this method raises out
       # of, which is why it is a parameter rather than a return value.
-      private def spool_upload(source : IO, path : String) : Bool
+      # `digest`, for a signed push, is fed every byte written, so the
+      # hash checked is of exactly what the drain then reads.
+      private def spool_upload(source : IO, path : String, digest : OpenSSL::Digest? = nil) : Bool
         written = 0_i64
         aborted = false
         File.open(path, "wb") do |file|
@@ -866,6 +950,7 @@ module Burl
               break
             end
             file.write(buffer[0, read])
+            digest.try(&.update(buffer[0, read]))
           end
         end
         aborted
