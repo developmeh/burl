@@ -97,6 +97,7 @@ Ctrl/Cmd means Cmd on macOS and Ctrl elsewhere. Keys depend on where focus is; F
 - [Attachments and pictures](docs/guide/attachments.md): files on notes, images inline.
 - [Search](docs/guide/search.md): find, the search drawer and its filters.
 - [Tasks](docs/guide/tasks.md): todo.txt notes, the task list, matrix and calendar views.
+- [Recipes and templates](docs/guide/recipes.md): steps burl runs for you, and notes made from a template.
 - [Remarks and questions](docs/guide/remarks-and-questions.md): comments on lines, questions, and what changed since you last looked.
 - [Export, copies and sync](docs/guide/export-and-sync.md): HTML, Markdown and SQL export, sharing a notebook, merging two copies.
 - [AI assistants](docs/guide/ai-assistants.md): letting an assistant read and write a notebook.

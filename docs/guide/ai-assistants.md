@@ -27,6 +27,8 @@ The notebook is fixed by that configuration. An assistant cannot ask the server 
 
 `burl-mcp --version` prints the installed version. After you upgrade burl, restart the assistant's MCP server so it picks up the new build.
 
+Add `--as NAME` after the path to name the assistant. Its writes and remarks then carry that name; without it they read "burl-mcp on <host>".
+
 ## Use the notebook while burl has it open
 
 You can keep burl open on the same file while the assistant works. Burl shows the assistant's writes within a frame, and the footer's `saved` time moves as it saves.

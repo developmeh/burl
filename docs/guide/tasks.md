@@ -2,7 +2,7 @@
 
 [Guide](README.md)
 
-How burl treats tasks: todo.txt notes, checkbox lists in markdown, and the views that gather them. For people who keep to-do lists in a notebook.
+How burl treats tasks: todo.txt notes, checkbox lists in markdown, kanban boards, and the views that gather them. For people who keep to-do lists in a notebook.
 
 ## Write tasks
 
@@ -21,6 +21,19 @@ Right-click a todo.txt note > **View** and choose list, matrix or calendar. The 
 - The **matrix** is an Eisenhower grid of four quadrants. A task lands in one by its `ike:` tag: `ike:do`, `ike:schedule`, `ike:delegate` or `ike:drop`. Drag a task between quadrants to retag it.
 - The **calendar** places tasks by their `due:` date.
 
+## Keep a board
+
+A checklist in a markdown note can be drawn as a kanban board. Mark a heading with `{board}` and it becomes one, in either of two forms:
+
+- **Columns as headings.** Under the `{board}` heading, mark each sub-heading with `{swimlane}`. Each is a column, named by its words, and the checkboxes under it are its cards.
+- **Columns as a list.** Write `{board: Todo, Doing, Done}` on the heading. The checkboxes under it are the cards, and a `col:Doing` pair on a card places it.
+
+A bare `{board}` with no `{swimlane}` heading under it has no columns and stays an ordinary checklist.
+
+In the reading view, each column shows its name and how many cards it holds, and each card shows its checkbox and a count of its subtasks. Drag a card to move it within its column or into another. Drag a column by its name to reorder the columns. While a card is being dragged, a **+** target waits after the last column: drop the card there to name a new column with the card in it. Double-click a card to edit its line. A board wider than the pane scrolls sideways, with Shift and the wheel or its scroll bar.
+
+Every drop writes the note's text and is one undo step. Escape, or releasing off the board, changes nothing. An [assistant](ai-assistants.md) can read a board and move its cards too.
+
 ## See every task in the notebook
 
 Press Ctrl/Cmd+T (or menu F10 > Tasks). The main pane lists every task from every note. Tab and Shift+Tab step through filters for a single `+project` or `@context`. Enter opens the selected task in its note. The matrix and calendar views work here too.
@@ -37,4 +50,5 @@ You can also search tasks: see [Search](search.md).
 - Do markdown checkboxes count as tasks?
 - How do I set a due date or priority?
 - How do I get a matrix or calendar of my tasks?
+- How do I make a kanban board?
 - How do I see all tasks across the notebook?

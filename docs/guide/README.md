@@ -8,6 +8,7 @@ What burl can do, for people who use it. Each page is a short overview of one ar
 - [Attachments and pictures](attachments.md): attaching files to notes and showing images inline.
 - [Search](search.md): find in a note, find a note, the search drawer and its filters.
 - [Tasks](tasks.md): todo.txt notes, the notebook-wide task list, matrix and calendar views.
+- [Recipes and templates](recipes.md): steps burl runs for you, and making a note from a template.
 - [Remarks and questions](remarks-and-questions.md): comments on lines, questions and answers, and the record of edits.
 - [Export, copies and sync](export-and-sync.md): HTML, Markdown and SQL export, sharing a notebook, importing and merging a copy.
 - [AI assistants](ai-assistants.md): letting an assistant read and write a notebook.
