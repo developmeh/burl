@@ -349,6 +349,24 @@ module Burl
         text = Footer.truncate(hint, w - 2 * KB_PAD) { |s| measure_text(s, KB_SMALL) }
         draw_text_at(text, (x + KB_PAD + 8).to_f32, y + h - 28, KB_SMALL, Chrome.hint)
       end
+
+      # The render manifest's key bindings view: the selected row by its
+      # keymap mode and action names, as `kb_selected Tree next-action`
+      # names it. Four scenarios reach their row by counting downs, and a
+      # row 4a inserted above theirs moved them onto Tasks while every rule
+      # passed (only the goldens differed). Named by action rather than
+      # label, because a label repeats across modes ("Find in the note" is
+      # in Reading, Editing and the find bar).
+      def manifest_key_bindings(j : JSON::Builder) : Nil
+        return unless @mode == Mode::KeyBindings
+        row = kb_selected_row
+        j.field "key_bindings" do
+          j.object do
+            j.field "selected_mode", row.try(&.mode.to_s) || ""
+            j.field "selected", row.try(&.actions.join(",")) || ""
+          end
+        end
+      end
     end
   end
 end
