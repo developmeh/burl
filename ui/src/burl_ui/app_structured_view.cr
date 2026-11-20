@@ -325,6 +325,13 @@ module Burl
       # Painted in `#draw_structured`'s pass instead, an opaque band
       # covers those layers, and a selection inside a fence is made but
       # never seen (plan 285, BUG FENCESELECT).
+      #
+      # ## `cite`: a citation marker's number
+      #
+      # Set on a marker and nothing else, whether or not it carries a
+      # `cite:<n>` action: one past `MAX_CITATIONS` has none, and keying
+      # "is this a marker" on the action left those unrecorded and aligned
+      # their digits onto the source (plan 188's backlog, burl-ff's F1).
       record StyledSpan, text : String, color : Raylib::Color, size : Int32,
         link : LinkTarget? = nil,
         x : Int32? = nil,
@@ -339,7 +346,8 @@ module Burl
         src : Array(Int32)? = nil,
         dy : Int32 = 0,
         hover_key : Int32? = nil,
-        under : Bool = false
+        under : Bool = false,
+        cite : Int32? = nil
 
       # One laid-out line: its spans left to right, and the pixel indent
       # its left edge sits at within the body pane.
@@ -1058,7 +1066,7 @@ module Burl
           if span.box
             space = StyledSpan.new(" ", span.color, span.size, span.link,
               face: span.face, strike: span.strike, underline: span.underline,
-              action: span.action,
+              action: span.action, cite: span.cite,
               src: pending_src.try { |o| [o] })
             fitted = row_with(pending ? row_with(row, space) : row, span)
             if !current.empty? && fitted.width > max_width
@@ -1106,7 +1114,7 @@ module Burl
                 piece = StyledSpan.new(token[from, count], span.color, span.size, span.link,
                   image: span.image,
                   face: span.face, strike: span.strike, underline: span.underline,
-                  action: span.action,
+                  action: span.action, cite: span.cite,
                   src: span.src.try(&.[match.begin + from, count]?))
                 if i < rows.size - 1
                   widest = {widest, row_with(RowExtent(StyledSpan).new, piece).width}.max
@@ -1140,7 +1148,7 @@ module Burl
             word = StyledSpan.new(token, span.color, span.size, span.link,
               image: span.image,
               face: span.face, strike: span.strike, underline: span.underline,
-              action: span.action,
+              action: span.action, cite: span.cite,
               src: span.src.try(&.[match.begin, token.size]?))
             # The separating space takes the *following* run's style,
             # `link` and `action` included -- which is what puts the
@@ -1155,7 +1163,7 @@ module Burl
             space = StyledSpan.new(" ", span.color, span.size, span.link,
               image: span.image,
               face: span.face, strike: span.strike, underline: span.underline,
-              action: span.action,
+              action: span.action, cite: span.cite,
               src: pending_src.try { |o| [o] })
             fitted = row_with(pending ? row_with(row, space) : row, word)
             if !current.empty? && fitted.width > max_width
@@ -1304,7 +1312,7 @@ module Burl
             merged[-1] = StyledSpan.new(last.text + span.text, last.color, last.size, last.link,
               x: last.x, box: last.box, image: last.image,
               face: last.face, strike: last.strike,
-              underline: last.underline, action: last.action,
+              underline: last.underline, action: last.action, cite: last.cite,
               src: merge_src(last, span))
           else
             merged << span
@@ -1323,7 +1331,7 @@ module Burl
           last.color == span.color && last.size == span.size && last.link == span.link &&
           last.image == span.image &&
           last.face == span.face && last.strike == span.strike &&
-          last.underline == span.underline && last.action == span.action
+          last.underline == span.underline && last.action == span.action && last.cite == span.cite
       end
 
       # Two runs' `src` joined the way their text is: nil only when

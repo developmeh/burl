@@ -281,7 +281,7 @@ module Burl
         return nil unless number = @md_citation_numbers[id]?
         color = reading_dangling?(ref) ? Palette.link_dangling : Palette.link
         action = number <= MAX_CITATIONS ? App.citation_action(number) : nil
-        StyledSpan.new(number.to_s, color, citation_marker_size(size), action: action)
+        StyledSpan.new(number.to_s, color, citation_marker_size(size), action: action, cite: number)
       end
 
       private def citation_marker_size(size : Int32) : Int32
@@ -313,7 +313,7 @@ module Burl
       # marker's digit is not in the source and would otherwise be aligned
       # onto a digit of the id it replaces.
       private def citation_marker?(span : StyledSpan) : Bool
-        !!span.action.try(&.starts_with?("cite:"))
+        !span.cite.nil?
       end
 
       # Every marker the body pane drew this frame, in draw order, and
@@ -323,8 +323,8 @@ module Burl
       # colour without naming it: before this, only the golden pinned P1's
       # reading-view half (plan 188's backlog). Read off the colour the
       # span was GIVEN, as `#record_card_link!` reads a card's link,
-      # because the colour is the thing a marker gets wrong. A marker past
-      # `MAX_CITATIONS` has no action and is not recorded.
+      # because the colour is the thing a marker gets wrong. Every marker,
+      # one past `MAX_CITATIONS` too, by its `cite` (burl-ff's F1).
       record DrawnMarker, number : Int32, dangling : Bool
       @drawn_citation_markers = [] of DrawnMarker
 
@@ -339,7 +339,7 @@ module Burl
 
       # Called from `#draw_structured` for every span it draws.
       private def record_citation_marker!(span : StyledSpan) : Nil
-        return unless number = span.action.try(&.lchop?("cite:")).try(&.to_i?)
+        return unless number = span.cite
         @drawn_citation_markers << DrawnMarker.new(number, span.color == Palette.link_dangling)
       end
 
