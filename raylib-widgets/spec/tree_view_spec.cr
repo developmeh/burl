@@ -342,3 +342,46 @@ describe RaylibWidgets::TreeView do
     end
   end
 end
+
+# Plan 1509: a body flush re-reads one note and swaps it in, instead of
+# re-reading every note. `replace_item` must leave the tree exactly as
+# `replace_items` would, or refuse so the caller re-reads everything.
+private def tree_state(tree : RaylibWidgets::TreeView(TestItem))
+  {tree.visible_rows, tree.selected, tree.items.sort_by(&.id)}
+end
+
+describe "RaylibWidgets::TreeView#replace_item" do
+  it "swaps in a changed item and leaves the tree replace_items would build" do
+    tree = expanded_tree
+    tree.select_item(4_i64)
+    other = expanded_tree
+    other.select_item(4_i64)
+    renamed = item(4_i64, 2_i64, 1.0, "Grandchild, renamed")
+
+    tree.replace_item(renamed).should be_true
+    other.replace_items(fixture_tree.map { |i| i.id == 4 ? renamed : i })
+    tree_state(tree).should eq(tree_state(other))
+    tree.visible_rows[2].item.label.should eq("Grandchild, renamed")
+  end
+
+  it "refuses, changing nothing, when the item moved to another parent" do
+    tree = expanded_tree
+    before = tree_state(tree)
+    tree.replace_item(item(4_i64, 3_i64, 1.0, "Grandchild")).should be_false
+    tree_state(tree).should eq(before)
+  end
+
+  it "refuses, changing nothing, when the item's sort_key moved" do
+    tree = expanded_tree
+    before = tree_state(tree)
+    tree.replace_item(item(2_i64, 1_i64, 3.0, "Child A")).should be_false
+    tree_state(tree).should eq(before)
+  end
+
+  it "refuses an item the tree does not hold" do
+    tree = expanded_tree
+    before = tree_state(tree)
+    tree.replace_item(item(99_i64, nil, 9.0, "Stranger")).should be_false
+    tree_state(tree).should eq(before)
+  end
+end

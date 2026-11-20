@@ -3537,11 +3537,19 @@ module Burl
         # `row.item.body` every time the selection comes back to a note
         # -- without this, typing, selecting away, and selecting back
         # would show the *old* text and then flush that old text over the
-        # good one. Same `replace_items` re-read `EditController#refresh`
-        # does after a structural edit, and for the same reason; it keeps
-        # `@expanded` and clamps rather than resets the selection, and a
-        # body edit changes no ordering, so nothing moves under the user.
-        @tree.replace_items(@notes.all)
+        # good one. It keeps `@expanded` and clamps rather than resets the
+        # selection, and a body edit changes no ordering, so nothing moves
+        # under the user.
+        #
+        # Only this note is re-read (plan 1509): a body flush writes no
+        # other note's row (`resync_id_referrers!` writes only `links`), and
+        # the tree holds notes rows alone. Re-reading every note cost
+        # 22-38 ms a flush on 5,000 notes. `tree_flush_spec.cr` holds the
+        # result equal to a full `@notes.all` re-read over a random run of
+        # writes, and fails if a flush writes any other note's row. A note
+        # that has moved or left the tree falls back to the full re-read.
+        fresh = @notes.find(id)
+        @tree.replace_items(@notes.all) unless fresh && @tree.replace_item(fresh)
         if merge.diverged
           # The note spells lines this buffer does not hold -- a foreign
           # block kept, a foreign edit adopted, a conflict pair. The
@@ -3572,8 +3580,8 @@ module Burl
           # conflict row and no signal: the pre-#270 clobber, through
           # the path #270 was written to close.
           #
-          # The poll does not cover it, either way round. A write that
-          # landed before `@tree.replace_items` above leaves
+          # The poll does not cover it, either way round. A write to this
+          # note that landed before the tree re-read it above leaves
           # `#reload_from_disk!`'s equality guard looking at a tree that
           # already holds it, so it reloads nothing; and when the buffer
           # is dirty that method flushes *first* and then skips the
