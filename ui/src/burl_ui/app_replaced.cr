@@ -58,6 +58,21 @@ module Burl
         @keep_failed && @mode.in?(Mode::Rename, Mode::EditGuidance, Mode::EditBody)
       end
 
+      # A switch to another notebook while this one is replaced on disk
+      # (plan 285 backlog, burl-droid 2026-11-20). The switch's
+      # `#reset_to!` drops a rename or guidance edit, which nothing flushes
+      # before it, and forgets a failed keep. So the open text is kept
+      # first, as a quit keeps it. When that write fails, the switch is
+      # refused, and the window keeps its notebook and the text. The footer
+      # reuses the replaced line until Paul words its own (REVIEW 1604).
+      private def refuse_switch_while_replaced! : Bool
+        return false unless replaced_on_disk?
+        keep_unwritten_edits! # rule:switchkeep
+        return false unless @keep_failed
+        say_refusal!(Footer::REPLACED_ON_DISK)
+        true
+      end
+
       # Plan 285, NEWERQUITLOSS-R2 (Paul: "Refuse the quit once, say so,
       # and keep the window open"): a quit that could not keep *lost* (the
       # text no keep could write, drafts included) is taken back, and says

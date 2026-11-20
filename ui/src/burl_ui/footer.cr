@@ -187,6 +187,12 @@ module Burl
       # plan 285.
       QUIT_NOT_KEPT = "not quit#{SEPARATOR}your text could not be saved#{SEPARATOR}quit again to leave without it"
 
+      # A switch to another notebook refused because a remark draft could
+      # not be written (plan 285, burl-support2's M1). No line said this, so
+      # these are the words REVIEW 1604's question 24 proposes, standing in
+      # until Paul answers it.
+      SWITCH_NOT_KEPT = "not opened#{SEPARATOR}your text could not be saved#{SEPARATOR}free some space, then open again"
+
       # The save zone's line for a held notebook whose upgrade raised, until
       # a reopen: `couldn't become writable - <reason> - reopen to edit`,
       # with the raise's own words as the reason (Paul's answers on
