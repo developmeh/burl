@@ -1209,6 +1209,47 @@ describe "ADR-0055: a drain carries attachments" do
       end
     end
 
+    # burl-support's K12e (plan 280 backlog, K12; re-run 2026-11-20): K11
+    # with the same bytes also under `y.bin` on Alpha. The record used to
+    # name a linked base entry by the side's FIRST row with its digest, so
+    # it could name `y.bin` instead of the skipped `x.bin`, and `x.bin`
+    # came home over the copy's only copy. Since ADR-0056 NH-1 (`831a7045`)
+    # a large file is one file per digest with one name: a note can no
+    # longer hold the same chunked bytes under two names (note_files'
+    # UNIQUE (note_id, file_id, role) refuses it, measured), so K12e's
+    # copy-side variant cannot be built, and in the home-side variant the
+    # drain carries home's name to the copy's file, as NH-1 rules. What
+    # K12's AC asks still holds and is asserted: the skipped `x.bin` never
+    # comes home, home's own later `x.bin` never replaces the copy's file,
+    # the copy keeps those bytes, and the record names `x.bin`.
+    it "keeps a skipped chunked x.bin out of home, and its bytes on the copy, when home holds the same bytes as y.bin (K12e)" do
+      snapshot_fork(false) do |home, copy_path|
+        with_copy(copy_path) do |copy|
+          Burl::Attachments.new(copy.db).add_chunked(note_of(copy, "Alpha").id, "x.bin", "the same bytes".to_slice)
+        end
+        Burl::Attachments.new(home.db).add_chunked(note_of(home, "Alpha").id, "y.bin", "the same bytes".to_slice)
+        home.save
+        old_drain_of(home, copy_path, "x.bin")
+        attachment?(home, "Alpha", "x.bin").should be_nil
+        edit_beta(copy_path, "copy edit 0")
+        pull_home(home, copy_path)
+        attachment?(home, "Alpha", "x.bin").should be_nil
+        Burl::Attachments.new(home.db).add_chunked(note_of(home, "Alpha").id, "x.bin", "home's own".to_slice)
+        Burl::Notes.new(home.db).set_body(note_of(home, "Beta").id, "home edit 0")
+        pull_copy(home, copy_path)
+        with_copy(copy_path) do |copy|
+          note_of(copy, "Beta").body.should eq("home edit 0")
+          alpha = note_of(copy, "Alpha").id
+          names = copy.db.query_all("SELECT f.name_hint FROM note_files nf JOIN files f ON f.id = nf.file_id " \
+                                    "WHERE nf.note_id = ?", alpha, as: String?)
+          names.should_not contain("x.bin") # home's own x.bin stayed out
+          text_of(copy, "Alpha", names.compact.first).should eq("the same bytes")
+          copy.db.query_one("SELECT skipped_attachments FROM imports ORDER BY rowid DESC LIMIT 1", as: String)
+            .should contain(%("x.bin"))
+        end
+      end
+    end
+
     # An answer covers those two files only. After the copy kept its own,
     # either side changes its x.bin, and the copy is asked again. Home
     # attaches y.bin to Alpha both times: a drain reaches a note's
