@@ -1,0 +1,23 @@
+# R8's rules for burl's APK (plan 1507, Backlog: R8 shrinking). R8 keeps
+# what these name and what they reach, and drops the rest of kotlin-stdlib,
+# which made up most of a 2.3 MB classes.dex.
+#
+# Names stay readable (-dontobfuscate), so a stack trace in logcat reads
+# as the source does; shrinking alone does the job.
+-dontobfuscate
+
+# The activity Android starts, named in AndroidManifest.xml.
+-keep class co.burl.droid.MainActivity { *; }
+
+# libburl.so's JNI functions are found by name: Java_co_burl_droid_Engine_*.
+# The class and its native methods must keep exactly these names.
+-keep class co.burl.droid.Engine { *; }
+-keepclasseswithmembernames class * { native <methods>; }
+
+# The WebView calls the bridge's methods by name from JavaScript.
+-keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }
+-keepattributes JavascriptInterface,*Annotation*
+
+# Annotations Kotlin compiles in for its own null checks. They exist only
+# at compile time, so no APK ships them.
+-dontwarn org.jetbrains.annotations.**
