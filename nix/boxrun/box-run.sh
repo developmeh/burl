@@ -243,8 +243,16 @@ case $kind in
     tree=$(tree_url "$1") || exit 2
     shift
     rev=${tree##*rev=}
+    # The files are looked up in TREE's own repository, the one `tree_url`
+    # named: `git+file://<dir>?rev=<rev>`. Looked up in this script's
+    # repository, a commit that exists only in a separate clone was
+    # refused as "not a file of" it (plan 281, burl-a8). A worktree of
+    # this repository shares its objects, and a commit ref names this
+    # repository, so both read as before.
+    tree_dir=${tree#git+file://}
+    tree_dir=${tree_dir%%\?rev=*}
     for f in "$@"; do
-      git -C "$repo" cat-file -e "$rev:$f" 2> /dev/null || die "$f is not a file of $rev (name it from the repository root, e.g. backend/spec/x_spec.cr)"
+      git -C "$tree_dir" cat-file -e "$rev:$f" 2> /dev/null || die "$f is not a file of $rev (name it from the repository root, e.g. backend/spec/x_spec.cr)"
     done
     args+=(--argstr kind spec --argstr tree "$tree" --argstr files "$*")
     echo "box-spec: on $where; tree $tree" >&2
