@@ -61,6 +61,8 @@ case "$1 $2" in
     exit $? ;;
   "build "*)
     echo "building on the stub Mac" >&2
+    # a command to run DURING the build, for what can change while a build takes minutes
+    [ -z "${STUB_BUILD_HOOK:-}" ] || eval "$STUB_BUILD_HOOK"
     [ "${STUB_BUILD_RC:-0}" = 0 ] && echo "${STUB_OUT:-}"
     exit "${STUB_BUILD_RC:-0}" ;;
 esac
@@ -70,6 +72,17 @@ stub hut <<'EOF'
 echo "hut $*" >>"$STUB_HUT_LOG"
 exit 99
 EOF
+# rm is stubbed only so that it can be made to fail on one named path; every other call is the real rm
+STUB_REAL_RM=$(command -v rm); export STUB_REAL_RM
+stub rm <<'EOF'
+for a in "$@"; do
+  if [ -n "${STUB_RM_FAIL:-}" ] && [ "$a" = "$STUB_RM_FAIL" ]; then
+    echo "rm: cannot remove '$a': Permission denied (stub)" >&2
+    exit 1
+  fi
+done
+exec "$STUB_REAL_RM" "$@"
+EOF
 
 # ---- the throwaway repository --------------------------------------------
 repo=$work/repo; origin=$work/origin.git
@@ -77,8 +90,9 @@ git init -q -b main "$repo"; git init -q --bare "$origin"
 g() { git -C "$repo" -c user.name=selftest -c user.email=selftest@example.invalid "$@"; }
 echo 9.9.7 >"$repo/VERSION"; echo one >"$repo/notes.txt"
 g add VERSION notes.txt; g commit -q -m seven; g tag -a v9.9.7 -m v9.9.7           # local only: not on origin
+c7=$(g rev-parse HEAD)
 echo 9.9.9 >"$repo/VERSION"; g commit -q -am nine; c9=$(g rev-parse HEAD)
-g tag -a v9.9.9 -m v9.9.9
+g tag -a v9.9.9 -m v9.9.9; t9=$(g rev-parse v9.9.9)
 g tag -a v9.9.8 -m 'named 9.9.8 but VERSION says 9.9.9'
 g branch feature
 g remote add origin "$origin"; g push -q origin main v9.9.9 v9.9.8
@@ -126,11 +140,13 @@ fixture() { # fixture ARCH KIND VERSION [VERSION_INSIDE] -- what the stub Mac ho
 pass=0; fail=0; case_name=; cdir=; out=; rc=
 newcase() { # newcase NAME -- a fresh sandbox for one example
   case_name=$1
-  cdir=$(mktemp -d "$work/case.XXXXXX"); mkdir -p "$cdir/fixture" "$cdir/out" "$cdir/tmp"
+  # The output folder's name has a space in it on purpose: every example then
+  # shows that the script quotes the paths it uses and the paths it prints.
+  cdir=$(mktemp -d "$work/case.XXXXXX"); mkdir -p "$cdir/fixture" "$cdir/out dir" "$cdir/tmp"
   : >"$cdir/nix.log"
   export STUB_LOG=$cdir/nix.log STUB_FIXTURE=$cdir/fixture STUB_HUT_LOG=$cdir/hut.log
-  unset STUB_TRUSTED STUB_INFO_RC STUB_BUILD_RC STUB_OUT
-  export BURL_MAC_REPO=$repo BURL_MAC_OUT=$cdir/out BURL_MAC_LOCK=$cdir/lock
+  unset STUB_TRUSTED STUB_INFO_RC STUB_BUILD_RC STUB_OUT STUB_RM_FAIL STUB_BUILD_HOOK
+  export BURL_MAC_REPO=$repo "BURL_MAC_OUT=$cdir/out dir" BURL_MAC_LOCK=$cdir/lock
 }
 run() { out=$(TMPDIR="$cdir/tmp" PATH="$stubbin:$PATH" bash "$script" "$@" 2>&1); rc=$?; }
 check() { # check DESCRIPTION COMMAND... -- true is a pass
@@ -149,8 +165,8 @@ rc_nonzero() { [ "$rc" -ne 0 ]; }
 nix_built() { grep -q '^nix build ' "$STUB_LOG"; }
 nix_not_built() { ! nix_built; }
 never_hut() { [ ! -e "$STUB_HUT_LOG" ]; }
-dest() { echo "$cdir/out/$1-$short"; }
-nothing_left() { [ -z "$(ls -A "$cdir/out")" ]; }          # no partial folder either: it would hold the zip
+dest() { echo "$cdir/out dir/$1-$short"; }
+nothing_left() { [ -z "$(ls -A "$cdir/out dir")" ]; }      # no partial folder either: it would hold the zip
 scratch_clean() { [ -z "$(ls -A "$cdir/tmp")" ]; }
 upload_line() { echo "hut git artifact upload -r '~ninjapanzer/burl' --rev $1"; }
 
@@ -171,6 +187,8 @@ check "prints the zip's sha256" has "$(cut -d' ' -f1 "$cdir/fixture/burl-9.9.9-m
 check "prints the upload line for the tag" has "$(upload_line v9.9.9)"
 check "never ran hut" never_hut
 check "left no scratch folder behind" scratch_clean
+check "quotes the zip's path in the upload line, though the folder's name has a space" has "'$(dest burl-9.9.9-macos-arm64)/burl-9.9.9-macos-arm64.zip'"
+check "quotes the checksum's path too" has "'$(dest burl-9.9.9-macos-arm64)/burl-9.9.9-macos-arm64.zip.sha256'"
 
 newcase "x86_64 at a pushed release tag"
 fixture x86_64 x86_64 9.9.9
@@ -341,6 +359,31 @@ check "says the Info.plist version is not VERSION" has "Info.plist says 9.9.1"
 check "left nothing in the output folder" nothing_left
 check "prints NO upload line" lacks "hut git artifact upload"
 
+newcase "an earlier read-back that cannot be removed, then the same run with one that can"
+fixture arm64 arm64 9.9.9
+d=$(dest burl-9.9.9-macos-arm64); mkdir -p "$d"; echo old >"$d/burl-9.9.9-macos-arm64.zip"
+export STUB_RM_FAIL=$d
+run arm64 v9.9.9
+check "refuses" rc_nonzero
+check "says it cannot replace the earlier read-back" has "cannot replace"
+check "prints NO upload line, which would name the OLD zip" lacks "hut git artifact upload"
+check "left the earlier folder as it was" test "$(ls -A "$d")" = burl-9.9.9-macos-arm64.zip
+check "left no other folder in the output folder" test "$(ls -A "$cdir/out dir")" = "$(basename "$d")"
+unset STUB_RM_FAIL
+run arm64 v9.9.9
+check "the same run with the earlier folder removable exits 0" rc_is 0
+check "and replaces it with the zip just checked" cmp -s "$d/burl-9.9.9-macos-arm64.zip" "$cdir/fixture/burl-9.9.9-macos-arm64.zip"
+check "and prints the upload line" has "$(upload_line v9.9.9)"
+
+newcase "the tag moves on origin while the Mac builds"
+fixture arm64 arm64 9.9.9
+export STUB_BUILD_HOOK="git -C '$origin' update-ref refs/tags/v9.9.9 $c7"
+run arm64 v9.9.9
+git -C "$origin" update-ref refs/tags/v9.9.9 "$t9"          # put origin's tag back for the examples after this one
+check "exits 0" rc_is 0
+check "says origin has the tag on another commit" has "another commit"
+check "prints NO upload line" lacks "hut git artifact upload"
+
 newcase "the build fails"
 fixture arm64 arm64 9.9.9; export STUB_BUILD_RC=1
 run arm64 v9.9.9
@@ -360,5 +403,5 @@ total=$((pass + fail))
 echo
 echo "mac-dist selftest: $pass passed, $fail failed ($total checks)"
 # Every example above runs unconditionally; a count below what is written means one was cut.
-[ "$total" -ge 86 ] || { echo "only $total checks ran; some example did not run" >&2; exit 1; }
+[ "$total" -ge 99 ] || { echo "only $total checks ran; some example did not run" >&2; exit 1; }
 [ "$fail" = 0 ]

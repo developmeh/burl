@@ -45,6 +45,9 @@ usage() { echo "usage: mac-dist.sh arm64|x86_64 [REF]   (REF defaults to HEAD)" 
 note() { echo "mac-dist: $*" >&2; }
 refuse() { echo "mac-dist: refusing: $*" >&2; exit 1; }
 die() { echo "mac-dist: $*" >&2; exit 1; }
+# shq STRING: STRING as one shell word, for a line that is meant to be copied
+# and run. ~/Downloads paths can hold spaces.
+shq() { printf "'%s'" "${1//\'/\'\\\'\'}"; }
 
 [ $# -ge 1 ] && [ $# -le 2 ] || usage
 arch=$1
@@ -79,10 +82,14 @@ version=$(git -C "$repo" show "$sha:VERSION" 2>/dev/null | tr -d '[:space:]')
 name=burl-$version-macos-$arch
 short=${sha:0:8}
 
-# ---- is this a release? decided now, used at the end ----------------------
-upload_ok=no
-why_no_upload="$ref is not a release tag (a tag named v<VERSION>)"
-if git -C "$repo" rev-parse --verify --quiet "refs/tags/$ref" >/dev/null; then
+# ---- is this a release? asked at the END, not here -------------------------
+# decide_upload sets upload_ok and why_no_upload. It is called once, right
+# before the upload line would be printed, and not before the build: a build
+# can take minutes, and origin's tag can move in that time.
+decide_upload() {
+  upload_ok=no
+  why_no_upload="$ref is not a release tag (a tag named v<VERSION>)"
+  git -C "$repo" rev-parse --verify --quiet "refs/tags/$ref" >/dev/null || return 0
   if [ "$(git -C "$repo" cat-file -t "refs/tags/$ref")" != tag ]; then
     why_no_upload="the tag $ref is not an annotated tag, which is what \`just release\` makes"
   elif [ "$ref" != "v$version" ]; then
@@ -97,7 +104,7 @@ if git -C "$repo" rev-parse --verify --quiet "refs/tags/$ref" >/dev/null; then
       why_no_upload="the tag $ref is not on $origin (or $origin has it on another commit)"
     fi
   fi
-fi
+}
 
 # ---- one build at a time, and only on a builder that will take it ---------
 exec 9>"$lock" || die "cannot open the lock file $lock"
@@ -162,6 +169,10 @@ plist=$(grep -A1 CFBundleShortVersionString "$xdir/burl.app/Contents/Info.plist"
 # ---- all well: put it in place and say what it is -------------------------
 dest=$outbase/$name-$short
 rm -rf "$dest"
+# rm's status is not read, and `mv` into a folder that survived it does not fail:
+# it puts the new files INSIDE the old folder, and the upload line below would
+# then name the OLD zip.
+[ ! -e "$dest" ] || refuse "cannot replace the earlier read-back at $dest. Remove it by hand, then run this again."
 mv "$partial" "$dest" || die "cannot move the result to $dest"
 partial=
 echo "built:    $name"
@@ -170,9 +181,10 @@ echo "folder:   $dest"
 echo "sha256:   $got"
 echo "checked:  $n Mach-O files, all $arch; the app's Info.plist says $version"
 echo
+decide_upload
 if [ "$upload_ok" = yes ]; then
   echo "To attach it to the tag (this does not upload it for you):"
-  echo "  hut git artifact upload -r '~ninjapanzer/burl' --rev $ref $dest/$name.zip $dest/$name.zip.sha256"
+  echo "  hut git artifact upload -r '~ninjapanzer/burl' --rev $ref $(shq "$dest/$name.zip") $(shq "$dest/$name.zip.sha256")"
   echo "Artifact names are unique per repository: check that neither name is already an artifact, on every page of references, before you run it."
 else
   echo "No upload line: $why_no_upload."

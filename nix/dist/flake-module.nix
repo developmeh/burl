@@ -883,7 +883,9 @@
             'FAIL  uncommitted changes, then the same run clean: refuses a dirty HEAD' \
             'FAIL  the read-back zip does not match its checksum: refuses' \
             'FAIL  a binary of the wrong architecture: refuses' \
-            'FAIL  a branch is built, and no upload line is offered: prints NO upload line'
+            'FAIL  a branch is built, and no upload line is offered: prints NO upload line' \
+            'FAIL  an earlier read-back that cannot be removed, then the same run with one that can: refuses' \
+            'FAIL  the tag moves on origin while the Mac builds: prints NO upload line'
           do
             grep -qxF "$line" control.log \
               || { echo "FAIL: the control did not produce the line: $line"; exit 1; }
