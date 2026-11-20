@@ -13,6 +13,7 @@
 # app.
 require "./burl"
 require "./burl/phone_engine"
+require "./burl/phone_views"
 
 # **One OS thread, or no library.** A JNI call runs on the Java thread that
 # made it, and its fiber must stay there until it returns. Crystal 1.21's
@@ -225,7 +226,8 @@ end
 
 # Engine.offer(baseUrl, code, appDir): home's titles for the picker, before
 # any copy is held (REVIEW 1578 Q4). Answers JSON:
-# {"fingerprint": "...", "notes": [{"id", "parent", "title", "count"}]}.
+# {"fingerprint": "...", "name": "..." or null, "notes": [{"id", "parent", "title", "count"}]}.
+# `name` is what home calls itself, for the chip only.
 fun jni_offer = "Java_co_burl_droid_Engine_offer"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, app_dir : Void*) : Void*
   BurlJni.answer(env) do
     Burl::PhoneEngine.home!(BurlJni.from_jstring(env, app_dir))
@@ -233,6 +235,7 @@ fun jni_offer = "Java_co_burl_droid_Engine_offer"(env : LibJNI::JNIEnv, this : V
     JSON.build do |json|
       json.object do
         json.field "fingerprint", offer.fingerprint
+        json.field "name", offer.name
         json.field "notes" do
           json.array do
             offer.titles.each do |t|
@@ -246,6 +249,64 @@ fun jni_offer = "Java_co_burl_droid_Engine_offer"(env : LibJNI::JNIEnv, this : V
           end
         end
       end
+    end
+  end
+end
+
+# Engine.held(): the fork this open copy is and when home made it, as
+# "<copy id>\t<RFC 3339 time>", or empty for a copy that is not a fork
+# (plan 1507, DROID-SCREENS: the chip's age and the drawer's header).
+fun jni_held = "Java_co_burl_droid_Engine_held"(env : LibJNI::JNIEnv, this : Void*) : Void*
+  BurlJni.answer(env) do
+    BurlJni.engine.held.try { |h| "#{h.copy_id}\t#{h.pulled_at.to_rfc3339}" } || ""
+  end
+end
+
+# Engine.tree(): the drawer's rows, parents before children, as JSON:
+# [{"id", "sid", "parent", "title", "open", "page", "home"}], `open` being the
+# note's own open questions and `page` its published page, relative to the
+# publish directory (plan 1507, DROID-SCREENS: android-tree).
+fun jni_tree = "Java_co_burl_droid_Engine_tree"(env : LibJNI::JNIEnv, this : Void*) : Void*
+  BurlJni.answer(env) do
+    JSON.build do |json|
+      json.array do
+        BurlJni.engine.tree.each do |row|
+          json.object do
+            json.field "id", row.id
+            json.field "sid", row.stable_id
+            json.field "parent", row.parent_id
+            json.field "title", row.title
+            json.field "open", row.open
+            json.field "page", row.page
+            json.field "home", row.home_id
+          end
+        end
+      end
+    end
+  end
+end
+
+# Engine.land(noteSid, lineSid): where a burl link lands in this copy, as
+# JSON {"id", "title", "page", "line", "question", "text"} (the last three
+# null when the link names no line the note has), or empty when the copy
+# does not hold the note: android-link-missing (plan 1507, DROID-SCREENS).
+# An empty `lineSid` is a link to the note alone.
+fun jni_land = "Java_co_burl_droid_Engine_land"(env : LibJNI::JNIEnv, this : Void*, note_sid : Void*, line_sid : Void*) : Void*
+  BurlJni.answer(env) do
+    line = BurlJni.from_jstring(env, line_sid).presence
+    if landing = BurlJni.engine.land(BurlJni.from_jstring(env, note_sid), line)
+      JSON.build do |json|
+        json.object do
+          json.field "id", landing.note_id
+          json.field "title", landing.title
+          json.field "page", landing.page
+          json.field "line", landing.line
+          json.field "question", landing.question
+          json.field "text", landing.text
+        end
+      end
+    else
+      ""
     end
   end
 end

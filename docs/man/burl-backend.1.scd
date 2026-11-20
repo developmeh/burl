@@ -207,7 +207,8 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	also lets a device holding the code post a *.burl* back, to be
 	merged into _PATH_. The host's key lives in *serve_host_key* (see
 	FILES) and outlives the session; its fingerprint is what a client
-	pins on first use.
+	pins on first use. A client holding the code also learns this
+	machine's name, which it shows and never trusts.
 
 	With *--forks=true*, a device holding the code may also ask for a
 	fork of one note and the notes under it, and receives it as a

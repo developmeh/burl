@@ -34,6 +34,9 @@ object Engine {
     external fun sync(baseUrl: String, code: String, note: String, progress: PullProgress?): String
     external fun offer(baseUrl: String, code: String, appDir: String): String
     external fun pending(path: String): String
+    external fun held(): String
+    external fun tree(): String
+    external fun land(noteSid: String, lineSid: String): String
 }
 
 // Plan 1507, SLICE DROID-ENGINE: the phone shows its copy of a notebook as
@@ -108,6 +111,28 @@ class MainActivity : Activity() {
         ask = { requestPermissions(arrayOf(LocalNetwork.PERMISSION), LocalNetwork.REQUEST) })
     // What Back does on the screen showing; null leaves the app.
     private var back: (() -> Unit)? = null
+    // When home made the fork the open copy is (Engine.held), read on the
+    // engine thread after every open and sync; null for a copy that is
+    // not a fork. The chip's age is this, not the app's memory.
+    @Volatile private var pulledAt: java.time.Instant? = null
+    // The open copy's tree (Engine.tree), read with the age; the drawer
+    // draws it. Null until a copy is published.
+    @Volatile private var tree: TreeModel? = null
+    private val drawer by lazy { Drawer(this, screens) }
+    // The notebook screen's frame, which the drawer goes on top of, and the
+    // drawer while it is open.
+    private var notebookFrame: FrameLayout? = null
+    private var drawerView: View? = null
+    private val links by lazy { LinkScreens(this, screens) }
+    // A burl link that arrived before the copy was open (a cold start from
+    // a link), routed once it is published.
+    @Volatile private var pendingLink: BurlLink? = null
+    // The landed page, what to highlight on it once it loads, and the
+    // "Opened from a link" strip, which goes when the reader leaves that page.
+    private var landedPage: String? = null
+    private var landingJs: String? = null
+    private var stripView: View? = null
+    private var pasteView: View? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -128,11 +153,18 @@ class MainActivity : Activity() {
 
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
                 pageUrl = url
+                if (stripView != null && !samePage(url, landedPage)) dropStrip()
             }
 
             override fun onPageFinished(view: WebView, url: String) {
                 pageUrl = url
                 view.evaluateJavascript(TAP_JS.replace("GENERATION", taps.newPage().toString()), null)
+                val js = landingJs
+                if (js != null && samePage(url, landedPage)) {
+                    landingJs = null
+                    // After layout, as the scroll restore below waits for.
+                    view.postDelayed({ view.evaluateJavascript(js) { found -> Log.i(TAG, "landed, line found: $found") } }, 150)
+                }
                 val y = restoreScroll
                 if (y >= 0) {
                     restoreScroll = -1
@@ -155,14 +187,26 @@ class MainActivity : Activity() {
         }
         setContentView(root)
         onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
-            back?.invoke() ?: finish()
+            // The paste box sits over every screen, so Back closes it first.
+            if (pasteView != null) closeLinkBox() else back?.invoke() ?: finish()
         }
 
+        pendingLink = BurlLink.parse(intent?.dataString)
         engine.execute {
             System.loadLibrary("burl")
             if (File(filesDir, NOTEBOOK).exists()) openNotebook() else runOnUiThread { firstRun() }
         }
         debugPullOnly(intent)
+    }
+
+    // A burl link while the app is running (launchMode singleTask), or a
+    // second one. Routed now if the copy is open, or once it is.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val link = BurlLink.parse(intent.dataString) ?: return
+        Log.i(TAG, "link from another app: ${link.address}")
+        if (tree != null) engine.execute { route(link) } else pendingLink = link
     }
 
     private fun showScreen(view: View, onBack: (() -> Unit)?) {
@@ -180,18 +224,13 @@ class MainActivity : Activity() {
 
     private fun address() = prefs.getString("address", "") ?: ""
 
-    // "100.64.0.7:7373" as typed, or a whole URL.
+    // "192.168.1.42:7373" as typed, or a whole URL.
     private fun baseUrl(address: String) = if (address.contains("://")) address else "http://$address"
 
     // android-first-run.svg.
     private fun firstRun() = showScreen(screens.firstRun(
         onConnect = { connect(Purpose.Offer, null) },
-        onLink = {
-            // The open-link sheet is android-open-link.svg, which DROID-SCREENS
-            // builds (note 1564); until then the tap says so.
-            Toast.makeText(this, "Opening a burl link comes with the open-link screen, not built yet",
-                Toast.LENGTH_LONG).show()
-        }), null)
+        onLink = { openLinkBox() }), null)
 
     // android-connect.svg, for whichever call needs the code next.
     private fun connect(purpose: Purpose, problem: String?) {
@@ -227,6 +266,8 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (!answer.startsWith("ok:")) { connect(Purpose.Offer, answer.removePrefix("error:")); return@runOnUiThread }
                 val offered = Offer.parse(answer.removePrefix("ok:"))
+                // What the chip calls home (Paul, 2026-11-19: "Home sends its name").
+                prefs.edit().putString("home", offered.name).apply()
                 pick(addr, code, offered)
             }
         }
@@ -352,31 +393,162 @@ class MainActivity : Activity() {
         if (!quiet) publishAndShow()
     }
 
-    // On the engine thread.
+    // On the engine thread. Runs after every open and every sync, which
+    // replaces the copy, so the age is read again here.
     private fun publishAndShow() {
+        val held = Engine.held()
+        Log.i(TAG, "held: $held")
+        pulledAt = if (held.startsWith("ok:")) CopyAge.parseHeld(held.removePrefix("ok:")) else null
+        val rows = Engine.tree()
+        Log.i(TAG, "tree: ${rows.take(80)}")
+        tree = if (rows.startsWith("ok:")) Drawer.parse(rows.removePrefix("ok:")) else null
         val index = Engine.publish(pagesDir)
         Log.i(TAG, "publish: $index")
         if (!index.startsWith("ok:")) { show(index); return }
         runOnUiThread { showNotebook() }
         load(index.removePrefix("ok:"))
+        pendingLink?.let { link -> pendingLink = null; route(link) }
     }
 
-    // The page, under a bar whose chip syncs. The sync sheet and the chip's
-    // age are android-sync-running.svg and friends, DROID-SCREENS' work.
-    private fun showNotebook() {
+    // On the engine thread: where `link` lands in this copy, then that
+    // page (android-open-link.svg) or the missing state (android-link-missing.svg).
+    private fun route(link: BurlLink) {
+        val answer = Engine.land(link.note, link.line ?: "")
+        Log.i(TAG, "land ${link.address}: ${answer.take(120)}")
+        if (!answer.startsWith("ok:")) { show(answer.removePrefix("error:")); return }
+        val json = answer.removePrefix("ok:")
+        if (json.isEmpty()) { runOnUiThread { showMissing(link) }; return }
+        val o = org.json.JSONObject(json)
+        val page = File(pagesDir, o.getString("page")).path
+        val question = if (o.isNull("question")) -1 else o.getInt("question")
+        val text = Findable.of(if (o.isNull("text")) null else o.getString("text"))
+        runOnUiThread {
+            landedPage = page
+            landingJs = if (link.line == null) null
+                        else LinkScreens.HIGHLIGHT_JS.replace("__Q__", question.toString())
+                            .replace("__TEXT__", org.json.JSONObject.quote(text))
+            showNotebook(links.strip(link, o.getString("title")))
+            web.loadUrl("file://$page")
+        }
+    }
+
+    // android-link-missing.svg. Back, like its second button, goes to the tree.
+    private fun showMissing(link: BurlLink) {
         val note = prefs.getString("note", null)
-        val chip = screens.chip("Sync", note != null).apply {
+        val home = CopyAge.homeName(prefs.getString("home", null), address())
+        val (words, ok) = chipWords()
+        val toTree = { showNotebook(); openDrawer() }
+        val view = links.missing(screens.bar("burl", null, screens.chip(words, ok), onMenu = toTree), link,
+            CopyAge.sentence(pulledAt, java.time.Instant.now(), java.time.ZoneId.systemDefault()), home,
+            onSync = note?.let { n -> { connect(Purpose.Sync(n), null) } },
+            onTree = toTree)
+        showScreen(view, toTree)
+    }
+
+    // The paste box (Paul, 2026-11-19, on note 1564: "Paste box,
+    // prefilled"), over whatever screen is showing.
+    private fun openLinkBox() {
+        if (pasteView != null) return
+        val clip = (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).primaryClip
+        val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
+        val view = links.pasteBox(BurlLink.find(text),
+            onOpen = { link -> closeLinkBox(); openLink(link) },
+            onCancel = { closeLinkBox() })
+        root.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        pasteView = view
+    }
+
+    private fun closeLinkBox() {
+        pasteView?.let { root.removeView(it) }
+        pasteView = null
+    }
+
+    // A link typed or pasted in the app: routed like one from another app.
+    private fun openLink(link: BurlLink) {
+        if (tree != null) engine.execute { route(link) }
+        else Toast.makeText(this, "There is no copy on this phone yet to open it in. Connect to home first.",
+            Toast.LENGTH_LONG).show()
+    }
+
+    private fun samePage(url: String?, page: String?): Boolean {
+        if (url == null || page == null) return false
+        val path = java.net.URLDecoder.decode(url.removePrefix("file://").substringBefore('#').replace("+", "%2B"), "UTF-8")
+        return path == page
+    }
+
+    private fun dropStrip() {
+        stripView?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        stripView = null
+        landedPage = null
+        landingJs = null
+    }
+
+    // The chip's words now: home's name and the copy's age (android-note.svg).
+    private fun chipWords(): Pair<String, Boolean> = CopyAge.chip(
+        CopyAge.homeName(prefs.getString("home", null), address()), pulledAt,
+        CopyAge.State.HELD, java.time.Instant.now(), java.time.ZoneId.systemDefault())
+
+    // The page, under a bar whose chip reads the copy's age and syncs when
+    // tapped (REVIEW 1512 item 7: a menu, the title, and that chip). The
+    // age ticks over while the page shows: "just now" becomes the time.
+    private fun showNotebook(strip: View? = null) {
+        val note = prefs.getString("note", null)
+        val (words, ok) = chipWords()
+        val chip = screens.chip(words, ok).apply {
             setOnClickListener {
                 if (note == null) Toast.makeText(this@MainActivity,
                     "This copy was not pulled from home, so there is nothing to sync it with.", Toast.LENGTH_LONG).show()
                 else connect(Purpose.Sync(note), null)
             }
         }
+        val tick = object : Runnable {
+            override fun run() {
+                if (!chip.isAttachedToWindow) return
+                val (w, o) = chipWords()
+                screens.paintChip(chip, w, o)
+                chip.postDelayed(this, 20_000)
+            }
+        }
+        chip.postDelayed(tick, 20_000)
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        column.addView(screens.bar("burl", null, chip))
+        column.addView(screens.bar("burl", null, chip, onMenu = { openDrawer() }))
+        stripView = strip
+        if (strip != null) column.addView(strip)
         (web.parent as? ViewGroup)?.removeView(web)
         column.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        showScreen(column, null)
+        val frame = FrameLayout(this)
+        frame.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        notebookFrame = frame
+        drawerView = null
+        // Back goes note -> tree -> out of the app (Paul, 2026-11-19, on
+        // note 1564: "Note → tree → exit").
+        showScreen(frame) { if (drawerView != null) finish() else openDrawer() }
+    }
+
+    // android-tree.svg, over the page.
+    private fun openDrawer() {
+        val frame = notebookFrame ?: return
+        val model = tree ?: return
+        if (drawerView != null) return
+        val home = CopyAge.homeName(prefs.getString("home", null), address())
+        val now = java.time.Instant.now()
+        val view = drawer.build(model,
+            // The bold line waits on Paul's answer on 1564 (the header's
+            // question); until then, the subtree as the picker named it.
+            title = prefs.getString("label", null) ?: "burl",
+            subline = CopyAge.header(home, pulledAt, now, java.time.ZoneId.systemDefault()),
+            showing = model.byPage(pageUrl)?.id,
+            onOpen = { row -> closeDrawer(); web.loadUrl("file://" + File(pagesDir, row.page).path) },
+            onOpenLink = { link -> closeDrawer(); openLink(link) },
+            onLink = { closeDrawer(); openLinkBox() },
+            onClose = { closeDrawer() })
+        frame.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        drawerView = view
+    }
+
+    private fun closeDrawer() {
+        drawerView?.let { notebookFrame?.removeView(it) }
+        drawerView = null
     }
 
     override fun onDestroy() {

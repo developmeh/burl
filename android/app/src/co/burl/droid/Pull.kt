@@ -47,8 +47,9 @@ object Palette {
 // One note of home's list, as /titles sends it.
 data class Title(val id: String, val parent: String?, val title: String, val count: Int)
 
-// Home's answer to Engine.offer: who it is, and what it can fork.
-class Offer(val fingerprint: String, val titles: List<Title>) {
+// Home's answer to Engine.offer: who it is, and what it can fork. `name` is
+// what home calls itself, for display only; null from a home that sends none.
+class Offer(val fingerprint: String, val titles: List<Title>, val name: String? = null) {
     val byId = titles.associateBy { it.id }
     val children: Map<String?, List<Title>> = titles.groupBy { it.parent }
 
@@ -77,7 +78,8 @@ class Offer(val fingerprint: String, val titles: List<Title>) {
                 Title(n.getString("id"), if (n.isNull("parent")) null else n.getString("parent"),
                     n.getString("title"), n.getInt("count"))
             }
-            return Offer(o.getString("fingerprint"), titles)
+            return Offer(o.getString("fingerprint"), titles,
+                if (o.isNull("name")) null else o.optString("name").ifBlank { null })
         }
     }
 }
@@ -122,31 +124,39 @@ class Screens(private val a: Activity) {
 
     // The chip at the bar's right: a dot and a word, in one of the frames'
     // states.
-    fun chip(label: String, ok: Boolean): View {
-        val fg = if (ok) Palette.OK else Palette.OFF
+    fun chip(label: String, ok: Boolean): LinearLayout {
         val row = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = rounded(if (ok) Palette.OK_BG else Palette.OFF_BG, 14f)
             setPadding(dp(10), 0, dp(12), 0)
         }
-        row.addView(View(a).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(fg) } },
-            LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(6) })
-        row.addView(text(label, 12f, fg, bold = true))
+        row.addView(View(a), LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(6) })
+        row.addView(text(label, 12f, bold = true))
+        paintChip(row, label, ok)
         return row
     }
 
-    // The app bar: menu or back, the title, and an optional chip.
-    fun bar(title: String, back: (() -> Unit)?, chip: View?): View {
+    // Repaints a chip `chip` built, in place, so its age can tick over
+    // ("just now" becomes "14:22") without rebuilding the bar.
+    fun paintChip(row: LinearLayout, label: String, ok: Boolean) {
+        val fg = if (ok) Palette.OK else Palette.OFF
+        row.background = rounded(if (ok) Palette.OK_BG else Palette.OFF_BG, 14f)
+        row.getChildAt(0).background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(fg) }
+        (row.getChildAt(1) as TextView).apply { text = label; setTextColor(fg) }
+    }
+
+    // The app bar: menu or back, the title, and an optional chip. `onMenu`
+    // makes the menu open the tree drawer (android-tree.svg).
+    fun bar(title: String, back: (() -> Unit)?, chip: View?, onMenu: (() -> Unit)? = null): View {
         val bar = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(Palette.BG)
             setPadding(dp(16), 0, dp(12), 0)
         }
-        val lead = if (back != null) text("‹", 26f).apply { setOnClickListener { back() } }
-                   else text("≡", 22f)
-        bar.addView(lead, LinearLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.WRAP_CONTENT))
+        val lead: View = if (back != null) text("‹", 26f).apply { setOnClickListener { back() } }
+                         else menuIcon().apply { onMenu?.let { m -> setOnClickListener { m() } } }
+        bar.addView(lead, LinearLayout.LayoutParams(dp(36), dp(56)))
         bar.addView(text(title, 17f, bold = true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         if (chip != null) bar.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28)))
         val column = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
@@ -154,6 +164,19 @@ class Screens(private val a: Activity) {
         column.addView(View(a).apply { setBackgroundColor(Palette.RULE) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
         return column
+    }
+
+    // The frame's menu: three 20 x 2.5 dp bars, 7 dp apart, left-aligned
+    // in a touch target the bar's height.
+    private fun menuIcon(): View {
+        val bars = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            contentDescription = "Menu"
+        }
+        for (i in 0 until 3) bars.addView(View(a).apply { background = rounded(Palette.INK, 1f) },
+            LinearLayout.LayoutParams(dp(20), dp(2.5f)).apply { if (i > 0) topMargin = dp(4.5f) })
+        return bars
     }
 
     // The full-width button at the foot, with an optional line above it.
@@ -226,7 +249,9 @@ class Screens(private val a: Activity) {
         body.addView(text("Home's address", 12f, Palette.MUTED, bold = true), lp())
         val field = EditText(a).apply {
             setText(address)
-            hint = "100.64.0.7:7373"
+            // Neutral, and prefilled from the remembered address once there
+            // is one (Paul, 2026-11-19, on note 1564: "Neutral address:port").
+            hint = "address:port"
             textSize = 16f
             setTextColor(Palette.INK)
             isSingleLine = true

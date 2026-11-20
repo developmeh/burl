@@ -167,6 +167,15 @@
           export HOME=$TMPDIR
           BT=$(echo ${sdkRoot}/build-tools/*)
           JAR=$(echo ${sdkRoot}/platforms/*/android.jar)
+          # The chip's and the tree header's words (DROID-SCREENS).
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/CopyAge.kt test/CopyAgeTest.kt -d copyage-test.jar
+          java -cp copyage-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar CopyAgeTestKt
+          # The tree drawer's rows and badges (DROID-SCREENS).
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/TreeModel.kt app/src/co/burl/droid/BurlLink.kt test/TreeModelTest.kt -d tree-test.jar
+          java -cp tree-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar TreeModelTestKt
+          # Which strings open as burl links, and what a page searches for.
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/BurlLink.kt test/BurlLinkTest.kt -d link-test.jar
+          java -cp link-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar BurlLinkTestKt
           # The link policy's own test, on the JVM, before anything is
           # packaged: a wrong answer fails the build.
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/LinkPolicy.kt test/LinkPolicyTest.kt -d policy-test.jar
@@ -194,14 +203,22 @@
           $BT/dexdump -a dex/classes.dex > dex.txt
           grep -q 'VISIBILITY_RUNTIME Landroid/webkit/JavascriptInterface;' dex.txt \
             || { echo "R8 dropped the bridge's @JavascriptInterface"; exit 1; }
-          for m in open publish answer close pull sync offer pending; do
+          # The names come from Engine's own `external fun`s, so a method
+          # added there is checked here without anyone editing a list (a fixed
+          # list of 8 missed DROID-SCREENS' held, tree and land). An empty or
+          # short read fails rather than checking nothing.
+          ms=$(sed -n 's/^ *external fun \([A-Za-z0-9_]*\)(.*/\1/p' src/co/burl/droid/MainActivity.kt)
+          n=$(echo "$ms" | grep -c .)
+          [ "$n" -ge 8 ] && echo "$ms" | grep -qx open \
+            || { echo "read $n of Engine's external funs off MainActivity.kt, expected 8 or more"; exit 1; }
+          for m in $ms; do
             awk -v m="$m" '/Class descriptor/ { inside = /Lco\/burl\/droid\/Engine;/ } inside && $0 ~ "name *: \x27" m "\x27" { found = 1 } END { exit !found }' dex.txt \
               || { echo "R8 dropped Engine.$m, which libburl.so's JNI names"; exit 1; }
           done
           # libburl looks up PullProgress.onProgress(long, long) by name.
           awk '/Class descriptor/ { inside = /Lco\/burl\/droid\/PullProgress;/ } inside && /name *: \x27onProgress\x27/ { found = 1 } END { exit !found }' dex.txt \
             || { echo "R8 dropped PullProgress.onProgress, which libburl calls by name"; exit 1; }
-          echo "dex keeps the bridge's annotation, Engine's 8 JNI methods and PullProgress.onProgress"
+          echo "dex keeps the bridge's annotation, Engine's $n JNI methods ("$ms") and PullProgress.onProgress"
           $BT/aapt2 link -o base.apk -I "$JAR" --manifest AndroidManifest.xml \
             --min-sdk-version 35 --target-sdk-version 37 --version-code 1 --version-name 0.1.0
           (cd dex && zip -q ../base.apk classes*.dex)

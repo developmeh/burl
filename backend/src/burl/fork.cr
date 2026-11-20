@@ -38,6 +38,33 @@ module Burl
     # Only the fork has it. Paul's ruling on REVIEW 924, item 2.
     LINKED_FOLDER = "Linked from home"
 
+    # `home_ids`, the fork's file setting naming each carried note's id at
+    # home, is a JSON object from stable id to home id: `{"01a1f1b5…":
+    # 1564}`. Copy-local (`FileSettings::COPY_LOCAL_KEYS`): it describes
+    # this file and never drains home. The key is spelt as a literal at
+    # its `set!` on purpose: file_settings_spec finds every key this file
+    # sets by scanning for `.set!("…")`, and a constant would hide it.
+    #
+    # The home id of every note a fork of `selection` carries, by stable id.
+    def self.home_ids_json(selection : Selection) : String
+      JSON.build do |json|
+        json.object do
+          (selection.top + selection.linked).each { |note| json.field note.stable_id, note.id }
+        end
+      end
+    end
+
+    # A file's home ids, read back: `home_ids` parsed, or empty when the
+    # file is not a fork (home itself, or a Save As of home, whose ids are
+    # home's already) or the value does not parse.
+    def self.home_ids(db : Database) : Hash(String, Int64)
+      raw = FileSettings.new(db.db, db.merkle).get("home_ids") || return {} of String => Int64
+      parsed = JSON.parse(raw).as_h? || return {} of String => Int64
+      parsed.compact_map { |sid, id| id.as_i64?.try { |i| {sid, i} } }.to_h
+    rescue JSON::ParseException
+      {} of String => Int64
+    end
+
     class Error < Exception
     end
 
@@ -250,6 +277,15 @@ module Burl
               ids[note.id] = copy_note(home, conn, note, folder.id, key, choices.guidance)
             end
           end
+        end
+
+        # And which note is which at home: the fork numbers its notes
+        # afresh (`copy_note`), so without this a reader of the fork cannot
+        # say that a note is 1564 at home. Copy-local, so it never drains
+        # back (burl-coordinator, 2026-11-19, plan 1507 DROID-SCREENS: the
+        # phone's search by note id).
+        WriteTransaction.open(fork.db) do |conn|
+          FileSettings.new(fork.db, Merkle.new(conn)).set!("home_ids", home_ids_json(selection), on: conn)
         end
 
         copy_attachments(home, fork, ids)

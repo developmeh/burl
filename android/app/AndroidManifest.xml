@@ -20,6 +20,15 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- DROID-SCREENS: a burl:// link from another app (a message, an
+                 agent's reply) opens here, android-open-link.svg. The link
+                 only chooses a page to show: nothing in it can write. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="burl" android:host="note" />
+            </intent-filter>
         </activity>
     </application>
 </manifest>
