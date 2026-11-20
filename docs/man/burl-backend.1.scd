@@ -17,7 +17,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *audit-drains* _PATH_++
 *burl-backend* *repair-guidance* _PATH_ [--keep=_HASH_]++
 *burl-backend* *stats* _PATH_++
-*burl-backend* *tasks* _PATH_ [_FILTER_...]++
+*burl-backend* *tasks* _PATH_ [--note=_ID_] [--project=_NAME_] [--context=_NAME_] [--done=true|false] [--due-before=_YYYY-MM-DD_] [--source=todotxt|markdown]++
 *burl-backend* *export* _PATH_ _NOTE_ [--depth=_N_|--depth=all]++
 *burl-backend* *publish-html* _PATH_ _DIRECTORY_ [--root=_NOTE_] [--depth=_N_|--depth=all] [--links=relative|absolute] [--base-url=_URL_]++
 *burl-backend* *snapshot* _PATH_ _DESTINATION_ [--without-attachments=true|false]++

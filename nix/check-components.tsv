@@ -74,6 +74,7 @@ burl-handoff-order	repo
 burl-diagrams-manifest	repo
 burl-docs	repo
 burl-docs-markup	repo
+burl-man-verbs	repo
 burl-check-components	repo
 burl-buildbox-idle	repo
 burl-buildbox-orphans	repo
