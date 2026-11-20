@@ -395,9 +395,14 @@ module Burl
          w, SEARCH_FIELD_H}
       end
 
+      # Read off the tree's notes, which carry their stable ids, rather than
+      # mapping the id through the database first: the answer is the same
+      # (the title came from the tree either way), and the render manifest
+      # asks this after the database has closed, where a read opens a new
+      # connection and raises while the notebook is away (plan 430's audit;
+      # search-away-scope).
       private def search_place_title(place : Search::Place) : String?
-        id = @notes.resolve_stable_id(place.stable_id)
-        id ? @tree.items.find { |note| note.id == id }.try(&.title) : nil
+        @tree.items.find { |note| note.stable_id == place.stable_id }.try(&.title)
       end
 
       # --- rows 3 and down: the groups (#507 AC 3) ------------------------
@@ -1855,10 +1860,12 @@ module Burl
         rebuild_view_clauses!
       end
 
-      # The kept views' titles, for the manifest.
+      # The kept views' titles, for the manifest: off `@view_notes`, which
+      # the views band draws from, never a read made at write time, after
+      # the database has closed (plan 430's audit; search-away-kept).
       def kept_view_titles : Array(String)
         @references.compact_map do |ref|
-          (id = ref.view_id) ? @notes.find(id).try(&.title) : nil
+          (id = ref.view_id) ? @view_notes.find { |view| view.id == id }.try(&.title) : nil
         end
       end
     end

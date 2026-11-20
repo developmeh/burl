@@ -5814,6 +5814,7 @@ search-regex-error	search,search-match-next,type:(,search-submit
 # scope as an include chip and opens the drawer on it. The menu is
 # not keyboard-navigable (#483), so the entry is reached by name.
 search-in-note	right-click:120:35,search-in-note
+search-away-scope	right-click:120:35,search-in-note,frame:8	10
 # ...and a right-click on that chip turns the include into an exclude,
 # which is the only gesture for exclusion (Paul, 2026-09-07).
 search-scope-excluded	right-click:120:35,search-in-note,right-click:60:388
@@ -6038,6 +6039,7 @@ tag-click-context-row	expand-all,down,down,down,down,down,search,type:burl,searc
 # the footer says one more note than the fixture has: that number is
 # rows, and a view is a row.
 search-kept	search,type:burl,search-submit,search-keep
+search-away-kept	search,type:burl,search-submit,search-keep,frame:8	10
 # --- #507: one transient, and Escape closes what is visible ----------
 # A search is transient unless saved, and there is exactly one
 # transient, fixed to the overlay (Paul, note 99 entry 15). The manifest

@@ -1,0 +1,12 @@
+# search-in-note with the notebook moved away at frame 5. The search drawer names
+# notes by title (a scope chip, a kept view), which the manifest once
+# read after the database closed: with the notebook away that read
+# raised and ended the run (plan 430's audit).
+mode Search
+footer_chip search
+search_open true
+region drawer 0 348 800 82
+search_focus find
+search_scope Second root note
+selected 1
+footer_save not at its path - put it back to save

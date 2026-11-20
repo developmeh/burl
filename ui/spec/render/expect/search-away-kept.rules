@@ -1,0 +1,19 @@
+# search-kept with the notebook moved away at frame 5. The search drawer names
+# notes by title (a scope chip, a kept view), which the manifest once
+# read after the database closed: with the notebook away that read
+# raised and ended the run (plan 430's audit).
+mode Tasks
+footer_chip tasks
+search_open false
+search_transient false
+search_query none
+search_text none
+search_views SEARCH "burl"
+views > SEARCH "burl"
+searches none
+filters burl | titles, body, tasks, tags
+rows 2
+selected 0
+region body.results 400 0 160 430
+footer_file scenario.burl - 418.1 KB - 7 notes
+footer_save not at its path - put it back to save
