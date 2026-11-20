@@ -114,6 +114,19 @@ both fail, the rules are what you read.
 3. `nix run .#update-render-golden`, then **look at the image** before
    committing it. A golden nobody reviewed asserts only that the renderer
    agrees with itself.
+4. **Verify it in a separate run**: `just goldens` (or `just box-goldens
+   NAME`), then `just render` (or `just box-render NAME`) afterwards, as
+   its own run. Recording and verifying in one pass can never fail: the
+   golden matches what was just written. Only a second run shows a frame
+   that draws something the harness does not hold still, such as a wall
+   clock, a random secret or a minted key. Each of those has had to be
+   pinned: `BURL_UI_CLOCK` and `BURL_UI_TODAY` for drawn times,
+   `BURL_DEVICE_ID`, `BURL_STABLE_ID_SEED`, and a fixture host key
+   (`harness.sh` lists them). And it pins only what is **drawn**: whether
+   a time is shown at all still comes from the app, and with the
+   variable unset a real run draws the real value, which a spec should
+   show (#449: a merge preview's fork-point stamp differed by 5 pixels
+   from a golden recorded seconds earlier).
 
 ### Re-checking rules without rendering
 
