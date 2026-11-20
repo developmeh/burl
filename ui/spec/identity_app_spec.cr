@@ -790,6 +790,38 @@ describe "a Link press when the picker's list changes under it (ID1-LINK)" do
       idlink_signed_for(db, home.fingerprint).should eq(["nas"])
     end
   end
+
+  # burl-support2's residual on M1: the list re-sorts on the very frame
+  # the button goes down. The person saw nas in row 0; the press frame
+  # draws box there, and so does every frame until the release. The press
+  # must capture what row 0 showed before it, nas, so nothing is signed.
+  it "signs nothing when the list re-sorts on the press frame itself" do
+    with_idapp do |app, agent, store, db|
+      home = idlink_key(agent, "lenovo", add: true)
+      nas = idlink_key(agent, "nas", add: false)
+      box = idlink_key(agent, "box", add: false)
+      store.update! { |c| c.global = home }
+      Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, nas) }
+      app.idapp_step("settings")
+      app.idapp_step("identity-machines")
+      app.idapp_step("identity-link-open")
+      # The frame before the press showed nas in row 0.
+      app.idlink_seen = [nas.fingerprint]
+      Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, box) }
+      app.link_candidates[0].name.should eq("box")
+      # The press frame: box in row 0 as the button goes down.
+      app.link_press_begin!(0)
+      app.idlink_seen = [box.fingerprint, nas.fingerprint]
+      app.link_press!(0)
+      app.idapp_error.should eq(Burl::UI::App::LINK_LIST_CHANGED)
+      idlink_signed_for(db, home.fingerprint).should be_empty
+
+      # Control: pressed and released with box shown throughout, it signs box.
+      app.link_press_begin!(0)
+      app.link_press!(0)
+      idlink_signed_for(db, home.fingerprint).should eq(["box"])
+    end
+  end
 end
 
 # burl-support2's L4: a hostile copy's roots, named to sort first, must

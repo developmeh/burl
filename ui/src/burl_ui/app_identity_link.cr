@@ -135,8 +135,9 @@ module Burl
       @link_scroll = 0
       @link_fit = 0
 
-      # The machine under the pointer when the button went DOWN on a Link
-      # button, or nil. raygui fires a button on the RELEASE over it,
+      # The machine the pressed row showed on the frame BEFORE the button
+      # went down on its Link (`#link_press_begin!`), or nil. raygui fires a
+      # button on the RELEASE over it,
       # wherever the press began, and a drain can re-sort the list while the
       # button is held, so @link_seen alone proves only that the list held
       # still for the last frame, not that it shows what the person pressed
@@ -153,6 +154,15 @@ module Burl
         @link_seen = {} of Int32 => String
         @link_scroll = 0
         @link_pressed = nil
+      end
+
+      # A press going down on the picker's row `index`: captures the
+      # machine that row showed on the LAST frame, which is what the person
+      # saw when they pressed, not the one this frame is drawing. A list
+      # that re-sorts on the press frame itself then refuses too
+      # (burl-support2's residual on M1, re-break of 880abd5d).
+      def link_press_begin!(index : Int32) : Nil
+        @link_pressed = @link_seen[index]?
       end
 
       # A release on the picker's row `index`. Signs only when the machine
@@ -362,7 +372,7 @@ module Burl
           link = Raylib::Rectangle.new(x: (right - LINK_PICK_W).to_f32, y: (top + 40).to_f32,
             width: LINK_PICK_W.to_f32, height: LINK_BUTTON_H.to_f32)
           if press && mx >= link.x && mx < link.x + link.width && my >= link.y && my < link.y + link.height
-            @link_pressed = machine.fingerprint
+            link_press_begin!(first + i)
           end
           link_press!(first + i) if Raygui.button(link, "Link") != 0
         end
