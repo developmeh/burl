@@ -399,6 +399,15 @@ module Burl
         return nil unless ref.transclude && (line_id = ref.id)
         @lines[line_id]?
       end
+
+      # Whether any text that can join a page's markdown besides its body
+      # holds `char`, for the code-link sentinels
+      # (`HtmlExport.code_link_marks`): a line an embed brings in, and a
+      # note's title, which a citation's footnote writes (`#footnotes`).
+      def holds?(char : Char) : Bool
+        @lines.each_value.any?(&.text.includes?(char)) ||
+          @pages.each_value.any?(&.note.title.includes?(char)) # rule:codelinktitles
+      end
     end
 
     # Writes `notes` to `directory` as an index plus one page each.
@@ -626,9 +635,10 @@ module Burl
         anchors = [] of String
         body = map_attachments(note.body, note.id, site)
         body, cards, marks = question_cards(body, note.id, site)
-        html = Cmark.gfm_to_html(markdown_with_links(body, site, anchors, citations), options)
+        links = code_link_marks(body, site)
+        html = Cmark.gfm_to_html(markdown_with_links(body, site, anchors, links, citations), options)
         html = put_question_cards(html, cards, marks) if marks
-        anchors.empty? ? html : html.gsub(CODE_LINK) { anchors[$1.to_i] }
+        put_code_links(html, anchors, links)
       elsif note.format == "todotxt"
         todo_html(note.body, site)
       else
@@ -675,13 +685,14 @@ module Burl
     # sentinel is two private-use characters around a number, which cmark
     # prints inside code untouched and nobody types.
     private def self.markdown_with_links(body : String, site : Site, anchors : Array(String),
+                                         links : CodeLinkMarks,
                                          citations : Hash(String, WikiLinks::Ref) = {} of String => WikiLinks::Ref) : String
       numbers = citations.keys.each_with_index.to_h { |id, i| {id, i + 1} }
       code = MarkdownCode.ranges(body)
       text = substitute(body, site) do |ref, page|
         if MarkdownCode.inside?(code, ref.start)
           anchors << code_link(ref, page, site, body)
-          "#{CODE_LINK_OPEN}#{anchors.size - 1}#{CODE_LINK_CLOSE}"
+          "#{links.open}#{anchors.size - 1}#{links.close}"
         elsif Citations.citation?(body, ref) && (number = numbers[ref.id]?)
           "[^#{Citations.label(number)}]"
         elsif line = site.line(ref)
@@ -720,9 +731,33 @@ module Burl
       end
     end
 
-    CODE_LINK_OPEN  = '\u{E000}'
-    CODE_LINK_CLOSE = '\u{E001}'
-    CODE_LINK       = /\x{E000}(\d+)\x{E001}/
+    # The code-link sentinels: two private-use code points around an
+    # anchor's number, picked per note from those its text and the lines an
+    # embed can bring in do not hold (plan 285 backlog). They were fixed at
+    # U+E000/U+E001, and text shaped like one (U+E000-U+F8FF is where icon
+    # fonts keep their glyphs, so pasted text can hold either) raised for a
+    # number past the anchors, or became a link it never was for a number
+    # of a real one. This is the question cards' remedy (burl-support's Q1),
+    # taken from the top of the range down where theirs is taken from the
+    # bottom up, so the two do not meet.
+    record CodeLinkMarks, open : Char, close : Char do
+      def pattern : Regex
+        Regex.new("#{Regex.escape(open.to_s)}(\\d+)#{Regex.escape(close.to_s)}")
+      end
+    end
+
+    def self.code_link_marks(text : String, site : Site) : CodeLinkMarks
+      free = (0xE002..0xF8FF).reverse_each.map(&.chr).reject { |c| text.includes?(c) || site.holds?(c) }.first(2).to_a
+      raise ArgumentError.new("no two private-use code points are free in this note") if free.size < 2
+      CodeLinkMarks.new(free[0], free[1]) # rule:codelinkfree
+    end
+
+    # `html` with each code-link sentinel replaced by its anchor. A number
+    # with no anchor is left as written.
+    def self.put_code_links(html : String, anchors : Array(String), links : CodeLinkMarks) : String
+      return html if anchors.empty?
+      html.gsub(links.pattern) { |whole, match| anchors[match[1].to_i]? || whole } # rule:codelinkguard
+    end
 
     # One `[[link]]` inside code, as HTML: an anchor around the link as
     # typed minus its id when it resolves, the escaped literal when it
