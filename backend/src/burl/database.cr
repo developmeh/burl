@@ -1399,6 +1399,21 @@ module Burl
       end
     end
 
+    # The lock `#save` takes for the `.burl` at `path`, held while the
+    # block runs, by a process that has no `Database` on that file: the
+    # realpath lock first and the inode's second, in `#with_exclusive_file`'s
+    # order, so this and a saving burl exclude each other and cannot
+    # deadlock (ticket #431: a drain copying its source).
+    def self.with_file_locked(path : String, &)
+      File.open(realpath_lock_path_for(path), "a") do |old_lock|
+        old_lock.flock_exclusive do
+          File.open(lock_path_for(path), "a") do |lock|
+            lock.flock_exclusive { yield }
+          end
+        end
+      end
+    end
+
     # The lock file for the inode this database opened (`@held_key`),
     # created on first use.
     #
