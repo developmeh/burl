@@ -129,13 +129,36 @@ module Burl
       #
       # The digest is a query, so it is asked only when the file may have
       # changed: a commit here, or another process's, which moves
-      # `@db_data_version` once the app has reloaded.
+      # `@db_data_version` once the app has reloaded. Except for one kind
+      # of commit here, below.
       def recipe_inputs(id : Int64) : String
         now = {id, @db_data_version, @db.commits}
         return @recipe_inputs if now == @recipe_inputs_when
         @recipe_inputs = Burl::Recipe::Vocabulary.inputs_digest(@notes, id)
         @recipe_inputs_when = now
         @recipe_inputs
+      end
+
+      # After `#write_body!` committed note `id`'s body. That write
+      # changes only `id`'s lines and rich spans, and the digest for `id`
+      # leaves out `id`'s body, so a digest that was current just before
+      # the write is still current after it: it is carried over the
+      # write's commits rather than asked again.
+      #
+      # Measured (box-perf synth 3, plan 430): on 5,000 notes the digest
+      # costs 11-20 ms, because `format`, `stable_id` and `archived` sit
+      # after `body` in the row and every row's body is walked to reach
+      # them. Without this, the note's own autosave paid that instead of
+      # the 24-29 ms re-read it replaced.
+      #
+      # Carried only when nothing else committed since the digest was
+      # taken (`commits_before` is the count it was taken at). A write by
+      # another process in between is not seen here, and need not be: it
+      # moves `@db_data_version` at the next reload, which no carry
+      # touches, and the digest is asked again then.
+      def recipe_inputs_body_written!(id : Int64, commits_before : Int64) : Nil
+        return unless @recipe_inputs_when == {id, @db_data_version, commits_before}
+        @recipe_inputs_when = {id, @db_data_version, @db.commits}
       end
 
       private def clear_recipe_lint! : Nil

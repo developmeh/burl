@@ -28,6 +28,21 @@ class Burl::UI::App
   def lp_text : String
     @body_editor.text
   end
+
+  # Types `suffix` at the end of the last line and saves it through
+  # `#flush_body!`, the autosave's own path (`#write_body!`), which is
+  # where the digest is carried over the note's own write.
+  def lp_type_and_save!(suffix : String) : Nil
+    run_script("edit-body") unless editing_body?
+    last = @body_editor.line_count - 1
+    @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(last, @body_editor.line(last).size))
+    run_script("type:#{suffix}")
+    flush_body!
+  end
+
+  def lp_inputs_when : {Int64, Int64, Int64}?
+    @recipe_inputs_when
+  end
 end
 
 private LP_RECIPE = "Recipe: Lint memo\n  Archive both [[X]] and [[Y]]\n  Tidy up [[X]]\n  Rename [[Missing]] to \"M2\""
@@ -92,7 +107,7 @@ describe "Plan 430 recipe-lint perf, the kept lint" do
         reused = 0
         vocab = app.recipe_vocabulary(recipe.id, text)
         60.times do |step|
-          kind = rng.rand(9)
+          kind = rng.rand(11)
           here = rng.next_bool
           edit = ->(n : Burl::Notes) do
             case kind
@@ -115,7 +130,21 @@ describe "Plan 430 recipe-lint perf, the kept lint" do
             end
             nil
           end
-          if here
+          if kind == 9
+            # Typing, saved by the autosave's path.
+            app.lp_type_and_save!(rng.next_bool ? " x" : " [[Y]]")
+          elsif kind == 10
+            # A commit that changes what the lint reads, then the note's
+            # own save with no frame between: the save must not carry a
+            # digest the first commit made stale.
+            n = notes
+            case rng.rand(3)
+            when 0 then n.set_body(verb.id, rng.next_bool ? lp_verb(LP_PHRASES.sample(rng)) : "Draft, no verb yet")
+            when 1 then n.rename(verb.id, ["Tidy", "Tidy two", "Tidy three"].sample(rng))
+            else        created << n.create(nil, ["Missing", "Y", "X"].sample(rng)).id
+            end
+            app.lp_type_and_save!(" y")
+          elsif here
             edit.call(notes)
           else
             lp_elsewhere(db, app) { |other| edit.call(other) }
@@ -174,6 +203,33 @@ describe "Plan 430 recipe-lint perf, a note's own autosave" do
       before = app.recipe_vocabulary(recipe.id, text)
       notes.set_body(recipe.id, text)
       app.recipe_vocabulary(recipe.id, text).should be(before)
+    end
+  end
+
+  # Predicted: the autosave's own path carries the digest over its
+  # commits, so the next frame asks no query (measured: the query is
+  # 11-20 ms on 5,000 notes). The control, in the same body: a rename
+  # committed just before the save leaves the digest stale, so the save
+  # does not carry it and the next ask reads the file again.
+  it "carries the digest over the note's own save, and not over a commit before it" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      recipe = notes.create(nil, "Lint memo", LP_RECIPE, format: "recipe")
+      verb = notes.create(nil, "Tidy", lp_verb(LP_PHRASES[0]), format: "recipe")
+      db.save
+      app = Burl::UI::App.new(notes, db)
+      app.lp_load!(recipe.id)
+      digest = app.recipe_inputs(recipe.id)
+      before = db.commits
+      app.lp_type_and_save!(" x")
+      db.commits.should be > before # the fixture: the save committed
+      app.lp_inputs_when.not_nil![2].should eq(db.commits)
+      app.recipe_inputs(recipe.id).should be(digest)
+
+      notes.rename(verb.id, "Tidy two")
+      app.lp_type_and_save!(" y")
+      app.lp_inputs_when.not_nil![2].should_not eq(db.commits)
+      app.recipe_inputs(recipe.id).should_not eq(digest)
     end
   end
 end
