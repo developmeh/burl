@@ -3223,7 +3223,7 @@ module Burl
         notes.blocks.find(line_id).try { |b| notes.find(b.note_id).try { |source| {b.text, source.id, source.title} } }
       end
       write_export_tree(directory, "markdown") do |temp|
-        RawExport.write(selected, temp, attachments, resolve, line) { |attachment| store.open_bytes(attachment) }
+        RawExport.write(selected, temp, attachments, resolve, line) { |attachment, file| store.copy_to(attachment, file) } # rule:rawstream
       end
     end
 
