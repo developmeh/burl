@@ -1,0 +1,93 @@
+require "./spec_helper"
+# Everything, for `App`, on `app_trace_spec.cr`'s precedent.
+require "../src/burl_ui/*"
+
+class Burl::UI::App
+  def scs_code_line(gate : Burl::Serve::Gate) : String
+    serve_code_line(gate)
+  end
+
+  # A host on a free loopback port, as `serve_close_spec.cr`'s `sc_serve!`
+  # builds one, and the footer's serving line for it.
+  def scs_serve! : Burl::Serve::Gate
+    host = Burl::Serve::Host.new(@db, log: nil)
+    host.bind("127.0.0.1", 0)
+    @serve_host = host
+    host.gate
+  end
+
+  def scs_footer : String?
+    serving_status_text
+  end
+
+  def scs_stop! : Nil
+    stop_serving!
+  end
+end
+
+# Plan 279 S3 (#449), Paul's ruling 2026-11-20: under `BURL_UI_CLOCK` the
+# Serve panel draws a placeholder code, and nowhere else. The render
+# harness sets the variable and photographs the placeholder
+# (`serve-panel-running`); this is the other half, the one no golden can
+# hold: with the variable unset, as in every real run, the panel draws the
+# gate's real code and countdown.
+describe "the Serve panel's code line" do
+  it "draws the gate's real code and countdown when nothing pins the clock" do
+    Burl::UI::App::CLOCK_OVERRIDE.should be_nil
+    previous = ENV["BURL_UI_SETTINGS"]?
+    with_test_dir do |dir|
+      ENV["BURL_UI_SETTINGS"] = File.join(dir, "settings.json")
+      begin
+        with_test_db do |db|
+          app = Burl::UI::App.new(Burl::Notes.new(db.db), db)
+          gate = Burl::Serve::Gate.new
+          # Read either side of the line, so a code that rotates while
+          # the line is drawn still matches one of them.
+          before = gate.code
+          line = app.scs_code_line(gate)
+          after = gate.code
+          line.should_not eq(Burl::UI::App::SERVE_CODE_PLACEHOLDER)
+          line.should_not contain("#")
+          code = line[/\Acode (\d{6})  \(\d+s\)\z/, 1]
+          [before, after].should contain(code)
+        end
+      ensure
+        previous ? (ENV["BURL_UI_SETTINGS"] = previous) : ENV.delete("BURL_UI_SETTINGS")
+      end
+    end
+  end
+
+  # The footer's serving line draws the code by a path of its own, and the
+  # first golden of the running half photographed a real one there: "code
+  # 673827 (18s)" beside the panel's placeholder. So the footer holds the
+  # same rule, and this is its other half.
+  it "draws the gate's real code in the footer's serving line when nothing pins the clock" do
+    Burl::UI::App::CLOCK_OVERRIDE.should be_nil
+    previous = ENV["BURL_UI_SETTINGS"]?
+    with_test_dir do |dir|
+      ENV["BURL_UI_SETTINGS"] = File.join(dir, "settings.json")
+      begin
+        with_test_db do |db|
+          app = Burl::UI::App.new(Burl::Notes.new(db.db), db)
+          gate = app.scs_serve!
+          begin
+            before = gate.code
+            line = app.scs_footer.not_nil!
+            after = gate.code
+            line.should_not contain("#")
+            code = line[/code (\d{6}) \(\d+s\)/, 1]
+            [before, after].should contain(code)
+          ensure
+            app.scs_stop!
+          end
+        end
+      ensure
+        previous ? (ENV["BURL_UI_SETTINGS"] = previous) : ENV.delete("BURL_UI_SETTINGS")
+      end
+    end
+  end
+
+  it "keeps the placeholder in the line's own shape, so the golden lays it out as a real code" do
+    Burl::UI::App::SERVE_CODE_PLACEHOLDER.should match(/\Acode #{"#" * 6}  \(\d+s\)\z/)
+  end
+end

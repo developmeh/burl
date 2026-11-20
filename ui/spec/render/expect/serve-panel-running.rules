@@ -1,0 +1,17 @@
+# The Serve panel once "Start" has run (plan 279 S3, #449): serving on
+# loopback at DEFAULT_PORT, the fixture host key's fingerprint, and the
+# placeholder code Paul ruled for the harness (2026-11-20). The text is in
+# the golden; this file holds what the manifest says of the frame.
+mode Serve
+
+# The tree is still underneath, as in `serve-panel-open`.
+rows 2
+selected 0
+row 0 title Welcome
+row 1 title Second root note
+
+# The footer's serving line draws the code by a path of its own, and the
+# first recording of this scenario photographed a real one there ("code
+# 673827 (18s)") beside the panel's placeholder. Asserted as text, so a
+# real code in the footer fails here and not only as moved pixels.
+footer_file serving 127.0.0.1:7373 - code ###### (18s)

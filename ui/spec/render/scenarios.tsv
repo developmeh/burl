@@ -4547,6 +4547,14 @@ file-menu-dictionary	edit-body,type:teh.,right-click:421:17,spell-learn,escape,f
 # (confirmed the same way) -- and is recorded in this ticket's own
 # report rather than in a frame nothing here can hold still.
 serve-panel-open	file-menu,serve	4	1000x700
+# The running half, which `serve-panel-open`'s comment above says could
+# not have a golden (plan 279 S3, #449). Paul ruled 2026-11-20 that under
+# BURL_UI_CLOCK the panel draws a placeholder code, "code ######  (18s)",
+# and never touches the real secret; the harness writes a fixture host
+# key, so `host <fingerprint>` is one fingerprint on every run; and the
+# port is DEFAULT_PORT on loopback. `serve_code_spec.cr` holds the other
+# half: with the clock unset the real code is drawn.
+serve-panel-running	file-menu,serve,serve-start	4	1000x700
 # Tab at 1000x700, where both fields are in view, so the one caret's
 # position says which field has the keyboard (plan 285 backlog, W7).
 serve-panel-tab	file-menu,serve,pull-focus-next	4	1000x700

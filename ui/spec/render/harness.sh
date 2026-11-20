@@ -1044,6 +1044,17 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # and the sandbox's hostname is not this machine's. "lenovo", as the j1
   # frames draw it.
   #
+  # The seventh is a file, not a variable (plan 279 S3, #449): the Serve
+  # panel's running half draws `host <fingerprint>`, and
+  # `Burl::Serve::HostKey.load` mints a key whenever the config dir has
+  # none, which under this HOME is every run. So a fixed key is written
+  # where it looks, as a device would have one, and the binary reads no
+  # new variable for it. It is this fixture's key, used by nothing but a
+  # scenario serving on loopback. Its fingerprint is
+  # SHA256:wYod2nshfFPrQm1RfatsNJz4Yh03zk81lmPCFT1y69w. The code beside it
+  # is not pinned at all: under BURL_UI_CLOCK the panel draws a
+  # placeholder in its place, and Gate's real secret is never touched.
+  #
   # `HOME` is this scenario's own directory (#520 S3), for two reasons.
   # The import picker draws a notebook's folder with the home directory
   # as `~`, and the only notebook a scenario has lives in `$demo_tmp`, a
@@ -1064,6 +1075,9 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # denylist's gap: every other host variable used to pass. The sandbox
   # itself has `XDG_DATA_DIRS` from the inputs' setup hooks, which burl-ui
   # never received there either.
+  # The seventh pin, the serve host key (above).
+  mkdir -p "$demo_tmp/.config/burl"
+  ( umask 077 && printf '%s\n' 2c40a73fd689e157ec90a04b0548fe32637de5e02a5188824ad1f80bc7274340 > "$demo_tmp/.config/burl/serve_host_key" )
   if ! (cd "$demo_tmp" && exec env -i "${clean_env[@]}" HOME="$demo_tmp" BURL_UI_SCREENSHOT="$actual" BURL_UI_MANIFEST="$manifest" BURL_UI_SCRIPT="$script" \
        BURL_UI_SETTINGS="$settings" BURL_UI_CLOCK="14:32" BURL_UI_TODAY="2026-08-23" \
        BURL_DEVICE_ID="burl-demo-fixture" \
