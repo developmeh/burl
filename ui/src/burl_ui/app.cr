@@ -1345,7 +1345,7 @@ module Burl
         # around the tree pushes nothing, because "back" after a *jump*
         # is the only case where the user cannot see where they came
         # from.
-        @nav_history = [] of Int64
+        @nav_history = [] of NavEntry
         @attachment_store = Attachments.new(@db.db)
         @attachments = [] of Attachment
         @drawn_attachments = [] of DrawnAttachment
@@ -4640,7 +4640,7 @@ module Burl
       def navigate_to!(id : Int64) : Nil
         return if id == @body_note_id
         if from = @body_note_id
-          @nav_history << from
+          @nav_history << NavEntry.new(from)
           # Bounded so a long session of link-hopping cannot grow this
           # without limit. 64 is far past what "go back" is ever used
           # for in one sitting and small enough to be free.
@@ -4657,13 +4657,20 @@ module Burl
       # with a cursor that back does not truncate, and a second
       # direction is worth adding when something asks for it rather than
       # on the theory that a browser has one.
+      #
+      # An entry with a place (a same-note follow, app_nav_place.cr) goes
+      # back to that place in the note too; a leave refused under a held
+      # lock keeps the entry for the next press.
       def navigate_back! : Nil
-        return unless id = @nav_history.pop?
+        return unless entry = @nav_history.pop?
         # Not through `#navigate_to!`, which would push the note we are
         # leaving onto the very stack we are unwinding -- back, then
         # back again, would bounce between two notes forever.
-        @tree.reveal(id)
+        @tree.reveal(entry.note)
         sync_body_to_selection!
+        place = entry.place
+        return unless place && entry.note == @body_note_id
+        @nav_history << entry unless return_to_place!(place)
       end
 
       # Ctrl+Enter: follow the `[[...]]` -- or, since #156, the

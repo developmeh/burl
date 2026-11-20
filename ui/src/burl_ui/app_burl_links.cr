@@ -1,5 +1,6 @@
 require "./app"
 require "./note_ref"
+require "./app_nav_place"
 
 module Burl
   module UI
@@ -108,6 +109,12 @@ module Burl
       # (BELLCARET; the coordinator ruled the notice for links as well as
       # the bell, 2026-11-18).
       def follow_to_line!(note_id : Int64, line : Int32?, line_gone : Bool = false) : Bool
+        # A follow within the open note moves the reader without changing
+        # notes, so `#navigate_to!` pushes nothing for it; the place it
+        # leaves is pushed below instead, once it is known to land (plan
+        # 188's backlog (b), app_nav_place.cr). A note-level link into the
+        # open note moves nothing and pushes nothing.
+        place = nav_place if note_id == @body_note_id && (line || line_gone)
         navigate_to!(note_id)
         # Unconditional, exactly as `#open_selected_task!` does it and
         # for its reason: `#navigate_to!` returns early when the pane is
@@ -117,6 +124,7 @@ module Burl
         # caret in an editor still holding the previous note's text.
         sync_body_to_selection!
         return false unless @tree.selected_row
+        push_nav_place!(note_id, place) if place
 
         if line_gone
           # In the editor the draw follows the caret, so the caret goes to

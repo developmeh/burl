@@ -1,0 +1,7 @@
+# Plan 188's backlog (b): a same-note line follow made from inside the
+# editor (a `burl://` line link while editing, as Ctrl+Enter on one
+# would): Alt+Left stays in the editor and puts its cursor back on
+# "- first item". Before (b) it popped `Getting started` and left.
+mode EditBody
+selected 3
+body_caret before - first item

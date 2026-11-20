@@ -121,6 +121,13 @@ module Burl
       private def forget_read_kept_frame! : Nil
         @drawn_read_kept = nil
       end
+
+      # Puts back the dimmed caret a same-note follow left
+      # (`app_nav_place.cr`'s `NavPlace`), as `#restore_read_caret!` puts
+      # back the live one. Here for the same `checks.burl-seams` reason.
+      private def restore_read_kept!(line : {String, Int32}?, kept : Int32?, note : Int64?) : Nil
+        @read_kept_line, @read_kept, @read_kept_note = line, kept, note
+      end
     end
   end
 end

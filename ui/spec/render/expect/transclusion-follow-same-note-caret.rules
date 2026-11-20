@@ -1,0 +1,8 @@
+# Plan 188's backlog (b), its AC: the reader's place is restored. A line
+# link put the editor on "- first item" and Escape left the dimmed
+# reading caret there; following the self-card moved the editor to the
+# cited line ("It also points at"); Alt+Left leaves the editor and puts
+# the dimmed caret back on "- first item", in nav mode, in the same note.
+mode Tree
+selected 3
+read_kept before - first item

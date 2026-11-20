@@ -7192,14 +7192,24 @@ transclusion-follow-rich-link	expand-all,down,click:921:260	4	1280x800
 # A missing line's card still follows, to the note its title names (T4).
 transclusion-follow-missing	expand-all,down,down,down,down,down,click:456:103	4	1280x800
 transclusion-follow-missing-hover	expand-all,down,down,down,down,down,pointer:456:103	4	1280x800
-# Ruled 2026-10-06 (coordinator, option (a)): following a same-note card
-# pushes no history. `Getting started` follows a link into `A nested note`
-# first, so the history holds exactly one entry; the same-note follow (the
-# header's own action, `embed-follow:0`, the name a click resolves) must
-# add none, so nav-back lands on `Getting started`. Had it pushed the note
-# it sits in, nav-back would stay put -- which is why the history is not
-# empty here: with nothing on it, "nav-back is a no-op" holds either way.
+# Plan 188's backlog (b), replacing slice 3's option (a) (coordinator,
+# 2026-10-06, which accepted that a same-note follow pushed no history):
+# following a same-note card pushes the PLACE it left. `Getting started`
+# follows a link into `A nested note` first, so the history holds a
+# note-to-note entry beneath; nav-back now returns to the place in `A
+# nested note` -- nav mode, no caret, as it was -- and not to `Getting
+# started`, which is where (a) landed.
 transclusion-follow-same-note	expand-all,down,follow-link:burl://note/0de00000000000000000000000000004,embed-follow:0,nav-back	4	1280x800
+# Backlog (b): with the reading caret's dimmed copy on "- first item"
+# (a line link there, then Escape), following the self-card and pressing
+# Alt+Left returns to nav mode with that caret where it was.
+transclusion-follow-same-note-caret	expand-all,down,follow-link:burl://note/0de00000000000000000000000000004#000000000000000000000000000188e2,escape,embed-follow:0,nav-back	4	1280x800
+# The place is one entry, above the note-to-note one beneath it: a second
+# Alt+Left still reaches Getting started.
+transclusion-follow-same-note-back-twice	expand-all,down,follow-link:burl://note/0de00000000000000000000000000004,embed-follow:0,nav-back,nav-back	4	1280x800
+# A same-note line follow made from INSIDE the editor (a burl:// line link
+# while editing): Alt+Left stays in the editor, cursor back on its line.
+transclusion-follow-same-note-in-editor	expand-all,down,follow-link:burl://note/0de00000000000000000000000000004#000000000000000000000000000188e2,follow-link:burl://note/0de00000000000000000000000000004#000000000000000000000000000188e1,nav-back	4	1280x800
 # burl-ff's H1: renaming the open host refreshes its dangling lists.
 transclusion-follow-rename-refresh	expand-all,down,clipboard:Ghost,rename,paste,rename-commit	4	1280x800
 # burl-ff's A1: following a line into an ARCHIVED note must not open it for
