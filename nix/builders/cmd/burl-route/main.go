@@ -22,6 +22,8 @@
 //	    takes the locks, decides the route, wakes what must be woken, runs
 //	    the command and passes its exit status through. The kind is
 //	    BURL_BUILD_KIND. The wrapper becomes `exec burl-route run "$@"`.
+//	    It kills a run whose logs go unwritten for stall_timeout (20 min),
+//	    process group and all, and exits 124 (internal/stall).
 //	burl-route machines
 //	    The /etc/nix/machines text for the remote builders, to paste.
 //	burl-route validate
@@ -36,7 +38,8 @@
 // BURL_DESK_HOLD, BURL_BOX_ANSWERS, BURL_DESK_ASK_TIMEOUT, BURL_DESK_WAKE_TIMEOUT,
 // BURL_DESK_NOANSWER_TTL, BURL_DESK_POLL, BURL_DESK_WOL (a command run in
 // place of the native Wake-on-LAN packet) and BURL_BOX_UP (the aws
-// wake_command). The DESK names apply to the
+// wake_command). BURL_STALL_TIMEOUT is the stall watchdog's timeout for
+// one run, in seconds (0 is off). The DESK names apply to the
 // first gated builder, the BOX names to the builder that waits. BURL_NEEDS
 // lists routing features a builder must carry, such as burl-render-exact.
 package main
@@ -55,6 +58,7 @@ import (
 	"burl/builders/internal/reserve"
 	"burl/builders/internal/route"
 	"burl/builders/internal/run"
+	"burl/builders/internal/stall"
 	"burl/builders/internal/wake"
 )
 
@@ -190,7 +194,9 @@ func runOne(cfg *config.Config, argv []string) int {
 		WakeCommand: func(b config.Builder, lock *os.File) error {
 			return wake.RunBoundedKeep(b.WakeCommand, b.WakeTimeout, []*os.File{lock})
 		},
-		Exec:    execute,
+		Exec: func(argv, env []string, keep []*os.File) int {
+			return execute(argv, env, keep, time.Duration(cfg.Stall())*time.Second)
+		},
 		Environ: os.Environ(),
 		Stderr:  os.Stderr,
 		Now:     time.Now,
@@ -209,12 +215,21 @@ func runOne(cfg *config.Config, argv []string) int {
 // on leaves the lock held by the command, and the holder line says so.
 // The status is a shell's: the exit code, 128 plus a killing signal, 127
 // for a command not found and 126 for one that cannot run.
-func execute(argv, env []string, keep []*os.File) int {
+//
+// The stall watchdog (internal/stall) watches it: a run whose logs go
+// unwritten for `stallAfter` is killed, process group and all, and exits
+// stall.Exit (124) with a STALLED line, so its slot goes to the next
+// waiter.
+func execute(argv, env []string, keep []*os.File, stallAfter time.Duration) int {
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cmd.Env = env
 	cmd.ExtraFiles = keep
-	err := cmd.Run()
+	w := stall.Watch{Timeout: stallAfter, Out: os.Stdout, Err: os.Stderr, Report: os.Stderr}
+	stalled, err := w.Run(cmd)
+	if stalled {
+		return stall.Exit
+	}
 	var ee *exec.ExitError
 	switch {
 	case err == nil:
@@ -257,6 +272,14 @@ func applyEnv(cfg *config.Config) error {
 	}
 	if v := os.Getenv("BURL_SLOT_DIR"); v != "" {
 		cfg.SlotDir = v
+	}
+	// The stall watchdog for one run, in seconds; 0 turns it off.
+	if v := os.Getenv("BURL_STALL_TIMEOUT"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			return fmt.Errorf("BURL_STALL_TIMEOUT=%q is not a number of seconds", v)
+		}
+		cfg.StallTimeout = &n
 	}
 	var desk, box *config.Builder
 	for i := range cfg.Builders {

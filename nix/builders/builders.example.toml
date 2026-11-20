@@ -17,6 +17,12 @@
 # the same folder.
 slot_dir = "/home/paulscoder/.claude/burl-slots"
 
+# The stall watchdog (plan 281): a run whose logs go unwritten this many
+# seconds is killed, process group and all, and its slot freed. The
+# longest silent phase a healthy run may have. 0 turns it off; unset is
+# 1200. BURL_STALL_TIMEOUT overrides it for one run.
+# stall_timeout = 1200
+
 # The AWS build box. Where everything goes when the desktop cannot take
 # it; a run waits for one of its locks. It stops itself after 30 idle
 # minutes, and a run that finds it stopped wakes it with `box up`.
