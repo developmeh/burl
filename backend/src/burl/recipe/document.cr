@@ -83,23 +83,39 @@ module Burl
 
     # Every ```recipe fence in a markdown body: the fence's inside as a
     # document whose line numbers are the note's.
+    #
+    # Every fence is tracked, as CommonMark (the renderer's markdown) reads
+    # them: one opens on three or more backticks or tildes, and closes on a
+    # line of the same character at least as long, with nothing after it.
+    # So a ```recipe line inside another fence (a recipe quoted as an
+    # example in a ```` or ~~~ fence) is that fence's text, not a recipe
+    # (plan 430 backlog (n)), and a ```python line inside a recipe fence
+    # no longer closes it. A recipe fence opens only on ```recipe, as before.
     def self.fences(body : String) : Array(Document)
       lines = body.split('\n')
       docs = [] of Document
-      open = nil
+      open = nil # {the opening run of marks, its line, whether it is a recipe}
       lines.each_with_index do |line, i|
         stripped = line.strip
-        if open.nil?
-          open = i if stripped == "```recipe"
-        elsif stripped.starts_with?("```")
-          docs << Document.new(lines[(open + 1)...i], open + 2, Mode::Fence)
+        if fence = open
+          marks, start, recipe = fence
+          next unless fence_closes?(stripped, marks)
+          docs << Document.new(lines[(start + 1)...i], start + 2, Mode::Fence) if recipe
           open = nil
+        elsif m = stripped.match(/\A(`{3,}|~{3,})/)
+          open = {m[1], i, stripped == "```recipe"}
         end
       end
-      if start = open
-        docs << Document.new(lines[(start + 1)..], start + 2, Mode::Fence)
+      if (fence = open) && fence[2]
+        docs << Document.new(lines[(fence[1] + 1)..], fence[1] + 2, Mode::Fence)
       end
       docs
+    end
+
+    # Whether `stripped` closes a fence opened by `marks`: only that
+    # character, at least as many of it.
+    private def self.fence_closes?(stripped : String, marks : String) : Bool
+      stripped.size >= marks.size && stripped.each_char.all?(marks[0])
     end
   end
 end

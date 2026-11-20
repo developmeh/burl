@@ -220,6 +220,24 @@ describe Burl::Recipe do
     ])
   end
 
+  # Plan 430 backlog (n): `Recipe.fences` opened on any line reading
+  # ```recipe and tracked no other fence, so a recipe quoted as an example
+  # inside a longer backtick fence, or a ~~~ fence, was linted as if it
+  # were live. Predicted: only a ```recipe fence at the top level is one;
+  # quoted inside another fence it is that fence's text; the control, a
+  # top-level fence beside them, is still found, on the note's lines.
+  it "finds only top-level recipe fences, not one quoted inside another fence" do
+    quoted = "How to write one:\n\n````markdown\n```recipe\nArchive [[Nowhere]]\n```\n````\n"
+    Burl::Recipe.fences(quoted).should be_empty
+    tilde = "~~~\n```recipe\nArchive [[Nowhere]]\n```\n~~~\n"
+    Burl::Recipe.fences(tilde).should be_empty
+    both = quoted + "\n```recipe\nArchive [[Inbox]]\n```\n"
+    found = Burl::Recipe.fences(both)
+    found.size.should eq(1)
+    found[0].first.should eq(10)
+    found[0].lines.should eq(["Archive [[Inbox]]"])
+  end
+
   # Predicted: a recipe note with no header line is marked on line 1.
   it "marks a recipe note with no Recipe: or Verb: line" do
     recipe_messages("Archive [[Inbox]]").should eq([
