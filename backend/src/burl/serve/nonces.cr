@@ -21,8 +21,10 @@ module Burl
     # 46cc5394).
     class Nonces
       LIFETIME = 60.seconds
-      PER_PEER =   8
-      CAP      = 256
+      PER_PEER = 8
+      # About 100 bytes each, so 4096 is some 400 KB: filling it takes a
+      # flood from many addresses, not a trickle (burl-support2 on 13fb386b).
+      CAP = 4096
 
       # `clock` is what "now" is when a caller passes no time; a spec
       # passes its own to cross `LIFETIME` without waiting a minute.
@@ -32,10 +34,15 @@ module Burl
         @mutex = Mutex.new
       end
 
-      # The peer a nonce is counted against: an IPv4 address as it is, an
-      # IPv6 one by its /64, since any host on an IPv6 LAN can take more
-      # addresses from its /64 at will and fill `CAP` alone otherwise
-      # (burl-support2's Low 1 on 44e9b5f1).
+      # The peer a nonce is counted against: its address, one spelling per
+      # address -- an IPv6 address expanded and without its zone, an
+      # IPv4-mapped one as IPv4. Not by /64: a home LAN is one /64, and
+      # counting it as one peer let any host there take every IPv6 peer's
+      # share with eight requests (burl-support2, retracting their own Low 1
+      # on 13fb386b). The residual: an IPv6 host can still fill `CAP` by
+      # taking more addresses from its /64; only stateless nonces (an HMAC
+      # of the gate secret, the time and random bits, with a spent set
+      # bounded by `LIFETIME`) remove that, and this slice stops at the cap.
       def self.bucket(address : String) : String
         return address unless address.includes?(':')
         bare = address.lchop('[').rchop(']').split('%').first
@@ -48,7 +55,7 @@ module Burl
         right = tail.empty? ? [] of String : tail.split(':')
         groups = gap.empty? ? left : left + Array.new(8 - left.size - right.size, "0") + right
         return address unless groups.size == 8
-        groups[0, 4].map { |g| g.to_i(16).to_s(16) }.join(':') + "::/64"
+        groups.map { |g| g.to_i(16).to_s(16) }.join(':')
       rescue ArgumentError
         address
       end
