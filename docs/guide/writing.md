@@ -23,6 +23,8 @@ Fenced code blocks in markdown are highlighted too (Crystal, Python, SQL, Nix, s
 
 A note opens in the reading view. Click in the text to place a caret there and start editing, or press Ctrl/Cmd+E. In the reading view a click gives a gray caret: arrows and Shift+arrows select, and Ctrl/Cmd+C copies the source text. Escape returns to the tree. The footer chip shows `nav` when the keys go to the tree and `src` when they go to the text.
 
+Escape from the editor keeps your place. The caret stays where you left it, drawn dimmed in the reading view, and Ctrl/Cmd+E goes back to editing from there. A click places a new caret instead, and opening another note clears the kept one. When an assistant or another copy writes the note you are in, the caret stays on your line and that line stays where it was on screen. It also holds its height when the note is laid out again, as when you resize the window, change the font size, or sort a table.
+
 The editor supports several carets: Ctrl/Cmd+D selects the current word, and each further press adds the next occurrence; Ctrl/Cmd+click adds a caret. Escape collapses to one caret. Tab and Shift+Tab indent and outdent selected lines.
 
 ## Tables
