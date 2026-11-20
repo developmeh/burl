@@ -187,12 +187,21 @@ module Burl
         end
       end
 
+      # The log's lines as the last frame drew them, for the render manifest:
+      # a saved shader's "stays trusted" line asks `#shader_file_trusted?`,
+      # which reads the file's shaders, and the manifest is written after the
+      # database has closed (plan 430's audit; the manifest read guard's
+      # sticky check caught it in se-saved, where the read's error was
+      # rescued into "shader icons stay off"). Written only here.
+      @drawn_shader_log = [] of String
+
       private def draw_shader_log : Nil
         lx, ly, lw, lh = shader_log_rect
         Raylib.draw_rectangle(lx, ly, lw, lh, Raylib::WHITE)
         draw_thin_outline(lx, ly, lw, lh, Chrome.border)
         record_region("panel.shader_editor.log", lx, ly, lw, lh)
         lines = shader_log_lines
+        @drawn_shader_log = lines.map(&.text)
         Raylib.begin_scissor_mode(lx + 1, ly + 1, lw - 2, lh - 2)
         lines[@shader_log_top, shader_log_visible_rows]?.try &.each_with_index do |line, i|
           ty = ly + 8 + i * SHADER_LOG_ROW_H
@@ -260,7 +269,7 @@ module Burl
             j.field "caret" { j.array { j.number @shader_editor.cursor.row; j.number @shader_editor.cursor.col } }
             j.field "compiled", @shader_outcome ? (@shader_outcome.try(&.ok?) ? "ok" : "failed") : "not-yet"
             j.field "marked" { j.array { shader_marked_lines.each { |n| j.number n } } }
-            j.field "log" { j.array { shader_log_lines.each { |l| j.string l.text } } }
+            j.field "log" { j.array { @drawn_shader_log.each { |t| j.string t } } }
           end
         end
       end
