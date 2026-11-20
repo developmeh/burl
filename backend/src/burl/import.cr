@@ -2220,6 +2220,16 @@ module Burl
       unknown =
         begin
           refuse_undeclared_edge_parent!(copy.db)
+          # Every other declared reference, the same way (plan 280
+          # backlog). The edge check above stays as it is, with its own
+          # words: Paul kept that refusal (Fix B), and this adds to it.
+          missing = SchemaKnowledge.missing_foreign_keys(copy.db)
+          unless missing.empty? # rule:importdeclaredfk
+            raise Refused.new("the source cannot be opened, so nothing was drained -- its schema does not " \
+                              "declare #{missing.size} reference#{missing.size == 1 ? "" : "s"} this build's " \
+                              "does (#{missing.join("; ")}), so its rows cannot be checked against " \
+                              "#{missing.size == 1 ? "it" : "them"}")
+          end
           dangling, rows = Stats.dangling_references_of(copy.db)
           unless dangling.empty? # rule:importfk
             named = dangling.map { |ref| "#{ref.table} -> #{ref.parent}, #{ref.rows}" }.join("; ")

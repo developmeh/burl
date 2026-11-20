@@ -153,9 +153,25 @@ describe "#525: guidance as an object hung off a note" do
         end
         raw = DB.open("sqlite3://#{copy_path}")
         begin
-          raw.exec "CREATE TABLE broken AS SELECT id, note_id, ordinal, text, stable_id FROM guidance_blocks"
+          # Rebuilt without rich_spans and nothing else: its declared
+          # reference to notes stays, so the drain's declared-reference
+          # check (plan 280, rule:importdeclaredfk) passes and this reaches
+          # the guidance read it is about.
+          raw.exec "PRAGMA foreign_keys = OFF"
+          raw.exec <<-SQL
+            CREATE TABLE broken (
+                id         INTEGER PRIMARY KEY,
+                note_id    INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+                ordinal    TEXT NOT NULL,
+                text       TEXT NOT NULL DEFAULT '',
+                stable_id  TEXT NOT NULL UNIQUE,
+                UNIQUE (note_id, ordinal)
+            ) STRICT
+            SQL
+          raw.exec "INSERT INTO broken SELECT id, note_id, ordinal, text, stable_id FROM guidance_blocks"
           raw.exec "DROP TABLE guidance_blocks"
           raw.exec "ALTER TABLE broken RENAME TO guidance_blocks"
+          raw.query_all("SELECT \"table\" FROM pragma_foreign_key_list('guidance_blocks')", as: String).should eq(["notes"])
         ensure
           raw.close
         end
