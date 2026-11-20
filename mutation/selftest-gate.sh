@@ -260,6 +260,12 @@ printf 'v9.9.9\n\n%s\n' "$marker" > "$unm/docs/release/v9.9.3.md"
 expect_refusal 'tag: marker, notes not committed' 'not committed' \
   bash "$here/ratchet.sh" tag "$unm/mutation/survivors.tsv" docs/release/v9.9.3.md "$unm"
 rm -f "$unm/docs/release/v9.9.3.md"
+# Committed without the marker, and given one only in the working copy:
+# the tag's message would carry a declaration the tagged tree does not.
+printf 'v9.9.9\n\n%s\n' "$marker" > "$unm/docs/release/v9.9.7.md"
+expect_refusal 'tag: marker only in the working copy' 'not committed' \
+  bash "$here/ratchet.sh" tag "$unm/mutation/survivors.tsv" docs/release/v9.9.7.md "$unm"
+git -C "$unm" checkout -q -- docs/release/v9.9.7.md
 # The declared commit must be the tree being tagged, as `fresh` asks of
 # a measured one: a source change after it is another tree.
 echo '# a change after the declaration' >> "$unm/$(cd "$clean" && find src -type f | sort | head -1)"
@@ -267,6 +273,17 @@ git -C "$unm" -c user.email=selftest@burl -c user.name=selftest commit -q -am 's
   || { echo "selftest: REFUSING -- could not commit the source change in $unm." >&2; exit 2; }
 expect_refusal 'tag: marker, then a source change' 'more than the release' \
   bash "$here/ratchet.sh" tag "$unm/mutation/survivors.tsv" docs/release/v9.9.9.md "$unm"
+# The declared commit replaced by one carrying HEAD's tree, which made a
+# later change vanish from fresh's diff (burl-support2, 4160a6e9); `tag`
+# reads the real objects too. The setup asserts git reads the replacement.
+urepl="$tmp/unmeasured-replaced"
+git clone -q "$unm" "$urepl" \
+  && ufake="$(git -C "$urepl" -c user.email=selftest@burl -c user.name=selftest commit-tree "HEAD^{tree}" -m fake)" \
+  && git -C "$urepl" replace "$head" "$ufake" \
+  && [ -z "$(git -C "$urepl" diff --name-only "$head" HEAD)" ] \
+  || { echo "selftest: REFUSING -- could not build a replaced declared commit that git reads, at $urepl." >&2; exit 2; }
+expect_refusal 'tag: a replaced commit'    'more than the release' \
+  bash "$here/ratchet.sh" tag "$urepl/mutation/survivors.tsv" docs/release/v9.9.9.md "$urepl"
 # Measured wins without a marker: the notes need not mention #532.
 # $rel's release commit, before its source change, carries notes saying
 # only "notes"; nothing after this case uses $rel.
