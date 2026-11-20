@@ -1,6 +1,10 @@
-# Ruled 2026-10-06 (option (a)): following a same-note card pushes no
-# history. The one entry on it is Getting started, from the link
-# followed first, so nav-back lands there rather than staying put.
+# Plan 188's backlog (b): Alt+Left after following a same-note card goes
+# back to the place in the note it was followed from -- `A nested note`,
+# nav mode, no reading caret (none was placed) -- not to `Getting
+# started`, the entry beneath it. Option (a), which this replaces, had
+# `selected 1` here.
 mode Tree
-selected 1
-body_drawn D2 tree spike.
+selected 3
+read_caret none
+read_kept none
+body_drawn A nested note\n\nA nested note ›\nIt also points at [[Getting started]], which is what gives D7 a link to\n\nIt also points at [[Getting started]], which is what gives D7 a link to draw, to list and to\nfollow.\n\n- first item\n- second item\n- a nested one\n\ncrystal\nputs "hello"

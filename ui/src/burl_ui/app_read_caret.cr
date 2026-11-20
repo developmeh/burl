@@ -778,6 +778,15 @@ module Burl
         @drawn_read_caret = nil
         forget_read_kept_frame!
       end
+
+      # Puts back the reading caret a same-note follow left
+      # (`app_nav_place.cr`'s `NavPlace`): the caret, its anchor, whose
+      # note they are, and whether the body had the keys. Here because
+      # these ivars are written in this file only (`checks.burl-seams`).
+      private def restore_read_caret!(caret : Int32?, anchor : Int32?, note : Int64?, focus : Bool) : Nil
+        @read_caret, @read_anchor, @read_caret_note = caret, anchor, note
+        @read_focus = focus
+      end
     end
   end
 end
