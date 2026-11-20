@@ -522,7 +522,15 @@ describe "burl-backend repair-guidance (burl-support's findings)" do
       run.status.should eq(0)
       run.stdout.should contain(%(note #{id} "G": its guidance is the two versions))
       run.stdout.should contain("the tree before that drain is gone, so a doubling cannot be told from two real additions")
-      cli("repair-guidance", path, "--keep=#{mine[0]}").status.should eq(1)
+      # GUIDANCEREPAIR cosmetics (b): the first line does not read as all clear.
+      run.stdout.lines.first.should eq("nothing can be repaired automatically, but 1 note's guidance looks doubled (1 note carries guidance):")
+      run.stdout.should_not contain("no doubled guidance")
+      # (a): --keep with a hash this dry run printed says why it cannot be kept.
+      kept = cli("repair-guidance", path, "--keep=#{mine[0]}")
+      kept.status.should eq(1)
+      kept.stderr.should contain("#{mine[0]} is one of the two versions in note #{id} \"G\"")
+      kept.stderr.should contain("neither version can be kept by hash; nothing written")
+      kept.stderr.should_not contain("is not one of the two versions")
     end
   end
 
