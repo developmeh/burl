@@ -164,6 +164,7 @@ module Burl
              burl-backend guidance PATH NOTE (show|accept|unaccept|stop|unstop)
              burl-backend guidance PATH NOTE (enable|disable)
              burl-backend copies PATH
+             burl-backend forks PATH
              burl-backend forget PATH COPY_ID
              burl-backend audit-drains PATH
              burl-backend repair-guidance PATH [--keep=HASH]
@@ -306,15 +307,9 @@ module Burl
       when "resolve"
         return usage(stderr) unless rest.size == 3
         resolve(rest[0], rest[1], rest[2], stdout, stderr)
-      when "copies"          then copies(rest, stdout, stderr)
-      when "audit-drains"    then audit_drains(rest, stdout, stderr)
-      when "repair-guidance" then repair_guidance(rest, stdout, stderr)
       when "forget"
         return usage(stderr) unless rest.size == 2
         forget(rest[0], rest[1], stdout, stderr)
-        # The three read verbs take `rest` whole rather than a checked
-        # slice: their arity is only knowable after the `--flags` have
-        # been lifted out of it, so the count check moves inside.
         # #525. Accepting guidance, and declaring a cascade stop, are CLI
         # verbs and **deliberately not MCP tools**.
         #
@@ -335,37 +330,8 @@ module Burl
         return usage(stderr) unless rest.size == 3
         guidance_verb(rest[0], rest[1], rest[2], stdout, stderr)
         0
-      when "stats"
-        stats(rest, stdout, stderr)
-      when "tasks"
-        tasks(rest, stdout, stderr)
-      when "export"
-        export(rest, stdout, stderr)
-        # "Publish HTML..." in the File menu (Paul, REVIEW 1519: export is
-        # the raw files, publishing is a site that looks like burl).
-        # `export-html` was its name until then and stays, for scripts.
-      when "publish-html", "export-html" then export_html(rest, stdout, stderr)
-      when "snapshot"                    then snapshot(rest, stdout, stderr)
-      when "fork"                        then fork(rest, stdout, stderr)
-        # The network verbs, for the same reason the read verbs take
-        # `rest` whole: their arity is only knowable after the flags are
-        # lifted out.
-      when "serve"
-        serve(rest, stdout, stderr)
-      when "roots"
-        peer_roots(rest, stdout, stderr)
-      when "fetch"
-        fetch(rest, stdout, stderr)
-      when "related"
-        related(rest, stdout, stderr)
-      when "pull" then pull(rest, stdout, stderr)
-      when "send" then send_to(rest, stdout, stderr)
-      when "absent"
-        absent(rest, stdout, stderr)
-      when "rehydrate"
-        rehydrate(rest, stdout, stderr)
       else
-        version_or_usage(command, rest, stdout, stderr)
+        rest_verb(command, rest, stdout, stderr)
       end
       # Every gate the engine and the resolver refuse at raises one of
       # these, carrying a message written for a person —
@@ -442,6 +408,45 @@ module Burl
     rescue e : Import::Error | Fork::Error | Conflicts::Error | Merkle::UnreadableNote | Merkle::Diff::NoProgress | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Database::OpenBusy | WriteRefused | UnknownSchemaRefused | NewerFileRefused | HeldElsewhereRefused | ReplacedRefused | PathEmptyRefused | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Attachments::DigestMismatch | Socket::BindError | BadArgument | HotJournal | ReadOnlyFolder | WalWithoutShm
       stderr.puts "burl-backend: #{refusal_line(e)}"
       REFUSED
+    end
+
+    # The verbs that read their own arguments from `rest`, dispatched apart
+    # from `.run` so its branching stays under burl-shape's 60 lines (plan
+    # 280, ORPHANFORKS added `forks`). Called inside `.run`, whose rescue
+    # turns a refusal from any of these into one line, as before. An
+    # unknown verb falls to `version_or_usage`, as it did.
+    private def self.rest_verb(command : String?, rest : Array(String), stdout : IO, stderr : IO) : Int32
+      case command
+      # The three read verbs take `rest` whole rather than a checked
+      # slice: their arity is only knowable after the `--flags` have
+      # been lifted out of it, so the count check moves inside.
+      when "copies"          then copies(rest, stdout, stderr)
+      when "forks"           then forks(rest, stdout, stderr)
+      when "audit-drains"    then audit_drains(rest, stdout, stderr)
+      when "repair-guidance" then repair_guidance(rest, stdout, stderr)
+      when "stats"           then stats(rest, stdout, stderr)
+      when "tasks"           then tasks(rest, stdout, stderr)
+      when "export"          then export(rest, stdout, stderr)
+        # "Publish HTML..." in the File menu (Paul, REVIEW 1519: export is
+        # the raw files, publishing is a site that looks like burl).
+        # `export-html` was its name until then and stays, for scripts.
+      when "publish-html", "export-html" then export_html(rest, stdout, stderr)
+      when "snapshot"                    then snapshot(rest, stdout, stderr)
+      when "fork"                        then fork(rest, stdout, stderr)
+        # The network verbs, for the same reason the read verbs take
+        # `rest` whole: their arity is only knowable after the flags are
+        # lifted out.
+      when "serve"     then serve(rest, stdout, stderr)
+      when "roots"     then peer_roots(rest, stdout, stderr)
+      when "fetch"     then fetch(rest, stdout, stderr)
+      when "related"   then related(rest, stdout, stderr)
+      when "pull"      then pull(rest, stdout, stderr)
+      when "send"      then send_to(rest, stdout, stderr)
+      when "absent"    then absent(rest, stdout, stderr)
+      when "rehydrate" then rehydrate(rest, stdout, stderr)
+      else
+        version_or_usage(command, rest, stdout, stderr)
+      end
     end
 
     # The one line a refusal prints. Each refusal's own message, except
@@ -807,6 +812,39 @@ module Burl
         end
         stdout.puts
         stdout.puts "#{rows.size} copy(s) pinned — each holds a tree this database cannot free."
+        stdout.puts "burl-backend forget #{path} COPY_ID  releases one, permanently."
+        OK
+      end
+    end
+
+    # The forks a serve made for a phone, and what each one holds (plan
+    # 280, ORPHANFORKS; Paul, 2026-11-19: "List only, I'll forget by
+    # hand"). A phone that loses its copy, a pull lost on the way, or one
+    # the phone cancels leaves its fork pinned here, and only `forget`
+    # releases it. Opened with `.with_source`, read-only, so listing never
+    # writes the notebook. `copies` lists every copy; this lists the
+    # served forks alone, with the size forgetting each would free.
+    private def self.forks(rest : Array(String), stdout : IO, stderr : IO) : Int32
+      return usage(stderr) unless rest.size == 1
+      path = rest[0]
+      with_source(path) do |db|
+        served = Fork.served_ids(db)
+        rows = db.published_copies.select { |row| served.includes?(row.copy_id) }
+        if rows.empty?
+          stdout.puts "no forks served to a phone"
+          next OK
+        end
+        rows.each do |row|
+          objects, bytes = Fork.held(db, row.copy_id)
+          state = row.consumed? ? "drained #{row.consumed_at}" : "never drained"
+          line = "#{row.copy_id}  served #{row.created_at}  #{state}"
+          if note = forked_note(db, row)
+            line += "  fork of #{note}"
+          end
+          stdout.puts "#{line}  holds #{objects} object(s), #{bytes} bytes"
+        end
+        stdout.puts
+        stdout.puts "#{rows.size} fork(s) served to a phone. The newest is usually the one a phone holds;"
         stdout.puts "burl-backend forget #{path} COPY_ID  releases one, permanently."
         OK
       end

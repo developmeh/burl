@@ -474,6 +474,50 @@ module Burl
     # The reason home's pin carries for a fork made for a serve request.
     SERVED_REASON = "served fork"
 
+    # The copy ids of the forks a serve made for a phone (plan 1507,
+    # DROID-PULL), as `retire!` tells them: their `fork:` pin carries
+    # SERVED_REASON. Newest first, as `Database#published_copies` lists.
+    def self.served_ids(home : Database) : Set(String)
+      ids = Set(String).new
+      home.db.query("SELECT name FROM merkle_roots WHERE reason = :r AND name LIKE 'fork:%'", SERVED_REASON) do |rs|
+        rs.each { ids << rs.read(String).lchop("fork:") }
+      end
+      ids
+    end
+
+    # What forgetting `copy_id` would let compaction free: the objects
+    # its `fork:` pin reaches that no other root does, and their bytes
+    # (plan 280, ORPHANFORKS). "Other root" is every root
+    # `Merkle::REACHABLE_CTE` keeps (the other pins and the open conflicts'
+    # trees), so this is the same walk compaction makes, minus this pin.
+    # Read only. Two walks of the store, so it costs about what a
+    # compaction's mark does.
+    def self.held(home : Database, copy_id : String) : {Int64, Int64}
+      pin = "fork:#{copy_id}"
+      home.db.query_one(<<-SQL, pin, pin, as: {Int64, Int64})
+        WITH RECURSIVE
+        others(hash) AS (
+            SELECT hash FROM merkle_roots WHERE name <> ?
+            UNION
+            SELECT base_hash FROM merge_conflicts WHERE resolved_at IS NULL AND base_hash IS NOT NULL
+            UNION
+            SELECT mine_hash FROM merge_conflicts WHERE resolved_at IS NULL AND mine_hash IS NOT NULL
+            UNION
+            SELECT theirs_hash FROM merge_conflicts WHERE resolved_at IS NULL
+            UNION
+            SELECT e.child_hash FROM object_edges e JOIN others r ON e.parent_hash = r.hash
+        ),
+        mine(hash) AS (
+            SELECT hash FROM merkle_roots WHERE name = ?
+            UNION
+            SELECT e.child_hash FROM object_edges e JOIN mine r ON e.parent_hash = r.hash
+        )
+        SELECT count(*), coalesce(sum(o.size), 0)
+        FROM mine m JOIN objects o ON o.hash = m.hash
+        WHERE m.hash NOT IN (SELECT hash FROM others)
+        SQL
+    end
+
     # Forgets the fork `copy_id` at home, its pins and its row, but only
     # if Serve's fork-on-request route made it (`SERVED_REASON` on its
     # pin) and it has drained (`consumed_at`). A phone retires the fork it
