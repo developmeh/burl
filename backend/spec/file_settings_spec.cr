@@ -55,6 +55,23 @@ end
 
 private FS_NONE = ->(_db : Burl::Database) { nil }
 
+# ADR-0057 key rows, written raw (`FileSettings` refuses `key:` rows until
+# the theme layer admits them), as `device`, at `at` when given, then the
+# root republished as a real write would.
+private def fs_keys(db : Burl::Database, rows : Hash(String, String), device : String, at : String? = nil) : Nil
+  rows.each do |key, value|
+    db.db.exec "INSERT INTO file_settings (key, value, device) VALUES (?, ?, ?) " \
+               "ON CONFLICT(key) DO UPDATE SET value = excluded.value, device = excluded.device", key, value, device
+    db.db.exec("UPDATE file_settings SET updated_at = ? WHERE key = ?", at, key) if at
+  end
+  db.merkle.update_root!
+end
+
+# Every key row `db` holds, key to value.
+private def fs_keys_of(db : Burl::Database) : Hash(String, String)
+  db.db.query_all("SELECT key, value FROM file_settings WHERE key LIKE 'key:%' ORDER BY key", as: {String, String}).to_h
+end
+
 # A `burl-tree-v1` root over the file's current top-level notes, planted
 # as the live root the way every file written before v18 carries one:
 # the notes under it are already `burl-note-v3`, so the note-tag guard
@@ -564,13 +581,100 @@ describe Burl::FileSettings do
 
   # ADR-0057 §3 and its 2026-11-18 amendment: after the per-key merge,
   # `FileSettings.after_merge` fixes every action the merge left with no
-  # key, given the build's own key table. It passes the merge through
-  # until the key bindings plan's theme layer (slice 4) builds the fix;
-  # these are that slice's acceptance criteria, pending until then.
+  # notebook key, given the build's own key table (key bindings plan,
+  # slice 4). Built in the tree mode, whose own chords are the build's:
+  # `tasks` is accel+t, `find` accel+g, `icon` accel+i. The notebook's
+  # chords accel+k and accel+u are no action's own. Key rows are written
+  # raw, as a newer burl or a copy would hand them over: `FileSettings`
+  # still refuses to write them itself (§1).
   describe "fixing a stranded action (ADR-0057 §3, amended)" do
-    pending "gives a stranded action its own key back by deleting the notebook's empty row on it"
-    pending "keeps a row on a stranded action's own key that either copy added or changed since the base, in steps 2 and 3 alike: copy B gives X's own key to Y on purpose while copy A strands X, and after A drains B, Y keeps the chord and X ends with no key, listed as unbound"
-    pending "fixes the same three versions the same way in the drain and in Import.report's preview"
-    pending "only deletes rows, and recomputes Merged#carried from the rows it leaves"
+    # Copy A (theirs) moves `tasks` from accel+k to accel+u; home (mine)
+    # gives accel+u to `icon`, later. The per-key merge leaves accel+k
+    # empty and accel+u on `icon`: `tasks` is stranded.
+    strand_base = ->(extra : Hash(String, String)) {
+      ->(h : Burl::Database) { fs_keys(h, {"key:tree:accel+k" => "tasks"}.merge(extra), "dev-base"); nil }
+    }
+    strand_copy = ->(c : Burl::Database) {
+      fs_keys(c, {"key:tree:accel+k" => "", "key:tree:accel+u" => "tasks"}, "dev-copy", "2026-11-20T10:00:00.000Z"); nil
+    }
+    strand_home = ->(extra : Hash(String, String)) {
+      ->(h : Burl::Database) { fs_keys(h, {"key:tree:accel+u" => "icon"}.merge(extra), "dev-home", "2026-11-20T11:00:00.000Z"); nil }
+    }
+
+    it "gives a stranded action its own key back by deleting the notebook's empty row on it" do
+      # Predicted: the base had unbound accel+t (tasks' own key), and no
+      # copy changed that row, so step 2 deletes it and tasks has accel+t.
+      fs_pair(strand_base.call({"key:tree:accel+t" => ""}), strand_home.call({} of String => String), strand_copy) do |home, path|
+        home.import_from!(path)
+        fs_keys_of(home).should eq({"key:tree:accel+k" => "", "key:tree:accel+u" => "icon"})
+      end
+    end
+
+    it "keeps a row on a stranded action's own key that either copy added or changed since the base, in steps 2 and 3 alike: copy B gives X's own key to Y on purpose while copy A strands X, and after A drains B, Y keeps the chord and X ends with no key, listed as unbound" do
+      # Step 2's case (step 3's is the next example): home gives accel+t (tasks' own) to find, whose own
+      # accel+g is free, so find has another key and step 2 would delete it.
+      fs_pair(strand_base.call({} of String => String), strand_home.call({"key:tree:accel+t" => "find"}), strand_copy) do |home, path|
+        home.import_from!(path)
+        keys = fs_keys_of(home)
+        keys["key:tree:accel+t"]?.should eq("find")
+        keys.values.should_not contain("tasks") # tasks has no key at all
+      end
+    end
+
+    # The same AC, step 3's case: find's own accel+g is unbound in the
+    # base, so find has no other key and step 3 would delete the row and
+    # repair find. Its own example, so the exception is witnessed in each
+    # step separately.
+    it "keeps a row on a stranded action's own key that a copy changed since the base when step 3 would take it, and X ends with no key" do
+      fs_pair(strand_base.call({"key:tree:accel+g" => ""}), strand_home.call({"key:tree:accel+t" => "find"}), strand_copy) do |home, path|
+        home.import_from!(path)
+        keys = fs_keys_of(home)
+        keys["key:tree:accel+t"]?.should eq("find")
+        keys["key:tree:accel+g"]?.should eq("")
+        keys.values.should_not contain("tasks")
+      end
+    end
+
+    # Step 3 where nothing protects the row: the base gave tasks' own
+    # accel+t to find and unbound find's own accel+g. tasks strands, the
+    # default wins on accel+t, and find, left with no key, is repaired the
+    # same way: its own accel+g comes back.
+    it "lets the default win on a stranded action's own key, and repairs the action that loses it the same way" do
+      fs_pair(strand_base.call({"key:tree:accel+t" => "find", "key:tree:accel+g" => ""}), strand_home.call({} of String => String), strand_copy) do |home, path|
+        home.import_from!(path)
+        fs_keys_of(home).should eq({"key:tree:accel+k" => "", "key:tree:accel+u" => "icon"})
+      end
+    end
+
+    it "fixes the same three versions the same way in the drain and in Import.report's preview" do
+      fs_pair(strand_base.call({"key:tree:accel+t" => ""}), strand_home.call({} of String => String), strand_copy) do |home, path|
+        report = home.import_report(path)
+        # The repair's deletion of accel+t is a carry too: home held it.
+        report.settings.should eq([{"key:tree:accel+k", ""}, {"key:tree:accel+t", nil}])
+        result = home.import_from!(path)
+        result.settings_carried.should eq(report.settings_count)
+        fs_keys_of(home).should eq({"key:tree:accel+k" => "", "key:tree:accel+u" => "icon"})
+      end
+    end
+
+    it "only deletes rows, and recomputes Merged#carried from the rows it leaves" do
+      pin = ->(key : String, value : String, device : String) { Burl::FileSettings::Pin.new(key, value, "2026-11-20T10:00:00.000Z", device) }
+      base = {"key:tree:accel+k" => "tasks", "key:tree:accel+t" => "", "font_size" => "14"}
+      mine = {"key:tree:accel+k" => pin.call("key:tree:accel+k", "tasks", "dev-home"),
+              "key:tree:accel+t" => pin.call("key:tree:accel+t", "", "dev-home"),
+              "key:tree:accel+u" => Burl::FileSettings::Pin.new("key:tree:accel+u", "icon", "2026-11-20T11:00:00.000Z", "dev-home"),
+              "font_size"        => pin.call("font_size", "14", "dev-home")}
+      theirs = {"key:tree:accel+k" => pin.call("key:tree:accel+k", "", "dev-copy"),
+                "key:tree:accel+t" => pin.call("key:tree:accel+t", "", "dev-copy"),
+                "key:tree:accel+u" => pin.call("key:tree:accel+u", "tasks", "dev-copy"),
+                "font_size"        => pin.call("font_size", "16", "dev-copy")}
+      merged = Burl::FileSettings.merge(base, mine, theirs)
+      fixed = Burl::FileSettings.after_merge(base, mine, theirs, merged, Burl::Keys::Keymap.default)
+      (fixed.rows.keys - merged.rows.keys).should be_empty           # nothing added
+      fixed.rows.each { |key, row| row.should eq(merged.rows[key]) } # nothing rewritten
+      fixed.rows.has_key?("key:tree:accel+t").should be_false        # the fixture fired: one row went
+      fixed.carried.should eq(["font_size", "key:tree:accel+k", "key:tree:accel+t"])
+      merged.carried.should_not contain("key:tree:accel+t") # the merge alone did not carry it
+    end
   end
 end

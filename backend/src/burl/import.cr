@@ -4,6 +4,7 @@ require "./database"
 require "./merkle"
 require "./merkle_diff"
 require "./diff3"
+require "./file_settings_strands"
 require "./table_remap"
 require "./table_cells"
 require "./sort_key"
@@ -4170,7 +4171,7 @@ module Burl
       private def merge_settings : Nil
         mine = FileSettings.rows_on(@conn)
         merged = FileSettings.after_merge(@settings_base, mine, @source.settings,
-          FileSettings.merge(@settings_base, mine, @source.settings))
+          FileSettings.merge(@settings_base, mine, @source.settings), Keys::Keymap.default)
         @settings_changes = merged.carried.map { |key| {key, merged.rows[key]?.try(&.value)} }
         FileSettings.write_all!(@conn, merged.rows) unless merged.carried.empty?
       end
