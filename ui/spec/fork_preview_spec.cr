@@ -64,4 +64,32 @@ describe "the import preview for a fork (plan 412 F2)" do
       app.fork_note_count(1).should eq("1 note")
     end
   end
+
+  # Plan 279 S3 (#449): the base line carries when the fork point was
+  # named. The render harness pins only its drawn text, through
+  # BURL_UI_CLOCK; here, as in every real run, that is unset, and the line
+  # carries the stored time itself.
+  it "draws when the fork point was named, from the stored time, when nothing pins the clock" do
+    Burl::UI::App::CLOCK_OVERRIDE.should be_nil
+    with_app_and_fork do |app, fork_path|
+      # A fork with nothing to bring back opens no preview, so one edit,
+      # as the first example makes.
+      fork = Burl::Database.open(fork_path)
+      begin
+        slice = Burl::Notes.new(fork.db).all.find! { |n| n.title == "Slice 1" }
+        Burl::Blocks.new(fork.db).set_text(Burl::Blocks.new(fork.db).of(slice.id)[0].stable_id, "edited in the fork")
+        fork.save
+      ensure
+        fork.close
+      end
+
+      app.preview_copy!(fork_path)
+      report = app.spec_merge_preview.not_nil!
+      at = report.base_created_at.not_nil!
+      want = Burl::UI::BellFace.stamp(Time.parse_rfc3339(at))
+      app.base_line(report).should eq("diffed from a fork point, #{want}")
+      # The stamp is the pin's own: a minute earlier would print another.
+      Burl::UI::BellFace.stamp(Time.parse_rfc3339(at) - 1.minute).should_not eq(want)
+    end
+  end
 end
