@@ -306,3 +306,29 @@ describe "Serve::Host's signed requests (ID1-PAIR)" do
     end
   end
 end
+
+describe "Serve::Client with a Signed credential (ID1-PAIR)" do
+  it "reads /roots and pushes a file with no code, signing each request" do
+    with_signed_home do |s|
+      credential = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), s.host.host_key.fingerprint)
+      Burl::Serve::Client.roots(s.host.base_url, credential).live.should_not be_empty
+
+      before = s.notes
+      with_scratch_path do |path|
+        File.write(path, sreq_upload(s.db))
+        sent = Burl::Serve::Client.send(s.host.base_url, credential, path)
+        sent.nothing_to_do.should be_false
+      end
+      s.notes.should eq(before + 1)
+    end
+  end
+
+  it "is refused with the host's sentence when it signs for another host key, or as a stranger" do
+    with_signed_home do |s|
+      wrong_host = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), "SHA256:another-home")
+      expect_raises(Burl::Serve::Client::Refused) { Burl::Serve::Client.roots(s.host.base_url, wrong_host) }
+      stranger = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.stranger), s.host.host_key.fingerprint)
+      expect_raises(Burl::Serve::Client::Refused) { Burl::Serve::Client.roots(s.host.base_url, stranger) }
+    end
+  end
+end

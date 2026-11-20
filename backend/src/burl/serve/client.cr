@@ -33,8 +33,17 @@ module Burl
 
       # What authenticates a request: a six-digit code, as every caller
       # before #520 passes it, or an import link's `Bearer`. A plain
-      # `String` stays a code so no existing caller changes.
-      alias Credential = String | Bearer
+      # `String` stays a code so no existing caller changes. Or a linked
+      # machine's `Signed`.
+      alias Credential = String | Bearer | Signed
+
+      # A linked machine's credential (plan 411, SLICE ID1-PAIR, design
+      # section 3 on note 1556): no code. Each request fetches a nonce
+      # from the host's `GET /nonce` and is signed by `signer`'s root over
+      # `SignedRequest.statement`. `host_fingerprint` is the one this
+      # machine pinned for the host, so a signature made for it is refused
+      # by any other host that answers at the address.
+      record Signed, signer : Burl::Identity::Signer, host_fingerprint : String
 
       # The host answered, and the answer was no.
       #
@@ -250,7 +259,8 @@ module Burl
         host = uri.host || raise Error.new("#{base_url} names no host")
         hostname = uri.hostname || host
         port = uri.port || 80
-        headers = headers(code)
+        body_sha256 = code.is_a?(Signed) ? file_sha256(file) : SignedRequest::EMPTY_BODY
+        headers = headers(base_url, code, "POST", Host::RECEIVE_ROUTE, body_sha256: body_sha256)
         headers["Host"] = "#{host}:#{port}"
         headers["Content-Type"] = "application/octet-stream"
         headers["Content-Length"] = size.to_s
@@ -396,7 +406,7 @@ module Burl
         end
 
         nonce = identity ? Random::Secure.hex(16) : nil
-        request_headers = headers(code, nonce)
+        request_headers = headers(base_url, code, "GET", "#{Host::FILE_PREFIX}#{hash}", nonce)
         if start > 0
           request_headers["Range"] = "#{Host::RANGE_UNIT}=#{start}-"
           request_headers["If-Range"] = %("#{hash}")
@@ -596,7 +606,7 @@ module Burl
         interrupted = nil.as(IO::Error?)
 
         nonce = identity ? Random::Secure.hex(16) : nil
-        request_headers = headers(code, nonce)
+        request_headers = headers(base_url, code, "GET", "/burl", nonce)
         if start > 0 && (tag = validator)
           request_headers["Range"] = "#{Host::RANGE_UNIT}=#{start}-"
           request_headers["If-Range"] = tag
@@ -900,19 +910,62 @@ module Burl
         uri = URI.parse(base_url)
         response = HTTP::Client.new(uri) do |http|
           http.connect_timeout = CONNECT_TIMEOUT
-          http.get(path, headers: headers(code, nonce))
+          http.get(path, headers: headers(base_url, code, "GET", path, nonce))
         end
         raise refusal(response) unless response.success?
         response
       end
 
-      private def self.headers(code : Credential, nonce : String? = nil) : HTTP::Headers
+      # The headers that authenticate `method path` at `base_url`. A
+      # `Signed` credential costs a round trip for the nonce and a
+      # signature from the agent, per request; `body_sha256` is what a
+      # signed `POST` covers.
+      private def self.headers(base_url : String, code : Credential, method : String, path : String,
+                               nonce : String? = nil,
+                               body_sha256 : String = SignedRequest::EMPTY_BODY) : HTTP::Headers
         built = case code
                 in Bearer then HTTP::Headers{"Authorization" => "Bearer #{code.token}"}
                 in String then HTTP::Headers{Host::CODE_HEADER => code}
+                in Signed then signed_headers(base_url, code, method, path, body_sha256)
                 end
         built[Host::NONCE_HEADER] = nonce if nonce
         built
+      end
+
+      private def self.signed_headers(base_url : String, code : Signed, method : String, path : String,
+                                      body_sha256 : String) : HTTP::Headers
+        uri = URI.parse(base_url)
+        response = begin
+          HTTP::Client.new(uri) do |http|
+            http.connect_timeout = CONNECT_TIMEOUT
+            http.get(Host::SIGNED_NONCE_ROUTE)
+          end
+        rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError
+          raise Unreachable.new(unreachable_sentence(base_url))
+        end
+        raise refusal(response) unless response.success?
+        signed_nonce = response.body.strip
+        statement = SignedRequest.statement(method, path, body_sha256, code.host_fingerprint, signed_nonce)
+        signature = begin
+          code.signer.sign(statement)
+        rescue ex : Burl::Identity::SignRefused
+          raise Error.new("could not sign the request to #{base_url}: #{ex.message}")
+        end
+        SignedRequest.headers(code.signer.root.fingerprint, signature, signed_nonce)
+      end
+
+      # The lowercase-hex SHA-256 of the file at `path`, read in pieces.
+      # A file that changes between this and the upload is refused by the
+      # host, whose hash of what arrived will differ.
+      private def self.file_sha256(path : String) : String
+        digest = OpenSSL::Digest.new("SHA256")
+        File.open(path, "rb") do |io|
+          buffer = Bytes.new(64 * 1024)
+          while (read = io.read(buffer)) > 0
+            digest.update(buffer[0, read])
+          end
+        end
+        digest.final.hexstring
       end
 
       # A missing proof and a wrong proof get **different sentences**, and
