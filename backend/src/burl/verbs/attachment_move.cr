@@ -1,4 +1,5 @@
 require "../attachment_transclusion"
+require "../note_link"
 
 module Burl
   module Verbs
@@ -186,7 +187,7 @@ module Burl
                  yield appended
                end
         moved = AttachmentDestinations.transclude(source.body, before, attachment, target.title, line,
-          "burl://note/#{target.stable_id}##{line}")
+          NoteLink.for(target.stable_id, line))
         to_body = appended.try { |text| with_line(target.body, text) }
         Plan.new(moved.body, to_body, appended, moved.missed, [] of String)
       end

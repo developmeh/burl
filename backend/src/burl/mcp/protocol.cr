@@ -395,6 +395,14 @@ module Burl
         `depth` and `parent_line`, and `burl_task_create` takes a
         `parent_line` to place a child under its parent.
 
+        To hand the person a note, give its link,
+        `burl://note/<stable_id>` -- `burl_note_read` returns it as
+        `link` -- and burl opens that note when they follow it. For one
+        line, append `#` and that line's `stable_id` from `blocks`:
+        `burl://note/<stable_id>#<line stable_id>`. Build it from a
+        `stable_id`, never the integer `id`, which means nothing in
+        another copy of the notebook.
+
         The order of a note's lines can carry meaning too — a
         priority-sorted list is the common one — so it is kept rather
         than reflowed. `burl_task_create` takes a `before_line` to put a

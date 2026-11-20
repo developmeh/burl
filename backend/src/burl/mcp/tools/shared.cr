@@ -583,7 +583,8 @@ module Burl
                               projection : BlockProjection = BlockProjection::Ids,
                               page : Page? = nil, section : Section? = nil,
                               snapshot : {Note, String?, Int32}? = nil,
-                              current_hash : String? = nil, memo : NoteMemo? = nil) : String
+                              current_hash : String? = nil, memo : NoteMemo? = nil,
+                              first_page : Bool = true) : String
         note, hash, conflicts = snapshot || note_snapshot(note)
         current_hash ||= hash
 
@@ -591,6 +592,9 @@ module Burl
           json.object do
             write_note_fields(json, note, body: true,
               body_text: page.try { |p| Blocks.join(p.lines.map(&.text)) })
+            # Plan 187: the address to hand a person for this note, on the
+            # first page only, beside the stable_id it is built from.
+            json.field "link", NoteLink.for(note.stable_id) if first_page
             json.field "hash", hash
             json.field "write_conflicts", conflicts
             write_unreadable_field(json, note, hash)
