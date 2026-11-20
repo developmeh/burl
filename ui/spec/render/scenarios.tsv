@@ -5327,6 +5327,15 @@ question-stale-reopened	expand-all,down,down,down,edit-body,select-all,clipboard
 # place 0 no longer holds the heading that was drawn.
 question-stale-moved	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [ ] Not yet\n- [ ] Other: ___\n\n## Which platforms? {multi}\n\n- [ ] Linux\n- [ ] macOS\n- [ ] Windows\n\n## What should the release be called? {single}\n\n- [ ] ___\n\n## Plain heading\n\n- [ ] an ordinary task,paste,escape,question-hover:0,remote-insert:-1:## New one? {single},remote-insert:0:,remote-insert:1:- [ ] Yes,remote-insert:2:- [ ] No,remote-insert:3:,question-stale:0	4	1280x800
 
+# Plan 308 backlog (burl-support's break pass on 1303): a short-answer field
+# is named by its place among the note's fields. After the layout that drew
+# field 1 (the release name), an agent inserts "Name it?" with a field of its
+# own above everything, so place 1 now holds "Other: ___" under Ship it.
+# `question-hover:none` lays the note out first (the layout the click is
+# against) and pins no hover. Field 1 is clicked and answered: nothing is
+# written.
+question-field-moved	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [ ] Not yet\n- [ ] Other: ___\n\n## Which platforms? {multi}\n\n- [ ] Linux\n- [ ] macOS\n- [ ] Windows\n\n## What should the release be called? {single}\n\n- [ ] ___\n\n## Plain heading\n\n- [ ] an ordinary task,paste,escape,question-hover:none,remote-insert:-1:## Name it? {single},remote-insert:0:,remote-insert:1:- [ ] ___,remote-insert:2:,question-field:1,type:Juniper,question-field-commit
+
 # The link is not offered on an archived note, pinned hover or not.
 question-stale-archived	expand-all,down,down,down,down,down,down,down,question-hover:0	4	1280x800
 

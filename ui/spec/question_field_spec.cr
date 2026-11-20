@@ -27,13 +27,30 @@ require "../src/burl_ui/*"
 # fit for the frame: `focus_question_field!` lays the body out with no
 # font, so nothing here says where the editor draws.
 class Burl::UI::App
+  # A reload, then the frame the loop draws after it: a field's click
+  # acts only on what a frame drew (plan 308 backlog), so each step here
+  # that changes the body draws it, as the frame loop would.
   def spec_qf_reload! : Bool
-    reload_from_disk!
+    reloaded = reload_from_disk!
+    spec_qf_draw!
+    reloaded
   end
 
   def spec_qf_select!(id : Int64) : Nil
     @tree.select_item(id)
     sync_body_to_selection!
+    spec_qf_draw!
+  end
+
+  # A reload with no frame after it: an outside write landing between the
+  # frame that drew the fields and the click.
+  def spec_qf_reload_undrawn! : Bool
+    reload_from_disk!
+  end
+
+  # The reading view's pass over the body, which records the fields drawn.
+  def spec_qf_draw! : Nil
+    structured_body_lines unless editing_body?
   end
 
   def spec_qf_body : String
@@ -115,6 +132,38 @@ end
 private TWO = qf_lines(
   "## A {single}", "", "- [ ] Yes", "- [ ] Other: ___", "",
   "## B {single}", "", "- [ ] ___")
+
+describe "a question field's click after a write above it (plan 308 backlog)" do
+  # TWO is drawn: field 1 is B's bare `___`. Another writer then puts a
+  # question with a field of its own above everything, and the click on
+  # field 1 comes before any frame. Place 1 now holds A's "Other: ___",
+  # which was not drawn there, so no field opens and nothing is written.
+  it "opens nothing when the place no longer holds the field that was drawn" do
+    with_question_app(TWO) do |app, notes, id|
+      before_rows = app.spec_qf_rows
+      notes.set_body_lines(id, [{nil.as(String?), "## New {single}"}, {nil.as(String?), ""},
+                                {nil.as(String?), "- [ ] ___"}, {nil.as(String?), ""}] + before_rows)
+      app.spec_qf_reload_undrawn!
+      moved = notes.find(id).not_nil!.body
+      app.focus_question_field!(1)
+      app.question_field_focused?.should be_false
+      notes.find(id).not_nil!.body.should eq moved
+    end
+  end
+
+  # The control: the same write, then the frame that draws it, then the
+  # click. Place 1 is A's Other as drawn, and it opens.
+  it "opens the field a frame drew after the write" do
+    with_question_app(TWO) do |app, notes, id|
+      before_rows = app.spec_qf_rows
+      notes.set_body_lines(id, [{nil.as(String?), "## New {single}"}, {nil.as(String?), ""},
+                                {nil.as(String?), "- [ ] ___"}, {nil.as(String?), ""}] + before_rows)
+      app.spec_qf_reload!
+      app.focus_question_field!(1)
+      app.question_field_focused?.should be_true
+    end
+  end
+end
 
 describe "the question field's commit (plan 308 slice 3)" do
   it "positive control: writes the answer into its own field" do
