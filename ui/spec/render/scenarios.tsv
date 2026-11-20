@@ -4249,6 +4249,18 @@ conflict-cycle-refused	save-as,browse-confirm,reorder-down,indent,open-database,
 # also unchanged and for its reason.
 conflict-settled-fields	save-as,browse-confirm,icon,icon-picker-down,icon-picker-accept,rename,type:Renamed on the train,rename-commit,open-database,browse-down,browse-down,browse-open,icon,icon-picker-down,icon-picker-down,icon-picker-accept,import-copy,browse-down,browse-open,merge-preview-apply	4	1000x700
 
+# #525: a guidance line both copies changed, on the resolver. The first
+# frame of a guidance conflict: until `edit-guidance` existed, no script
+# could write guidance, so none could be driven (app_manifest_panels.cr).
+#
+# Built the way every conflict here is: `Welcome`'s guidance is set to a
+# base line and Save As forks it; the copy changes the line, home changes
+# it differently, and importing the copy queues the line for a person.
+# `select-all` before each `type:` replaces the line rather than prepending.
+# 1000x700 and the browse counts are conflict-settled-fields', for its
+# reasons.
+conflict-guidance-line	edit-guidance,select-all,type:Base rule.,escape,save-as,browse-confirm,edit-guidance,select-all,type:Rule from the train.,escape,open-database,browse-down,browse-down,browse-open,edit-guidance,select-all,type:Rule from home.,escape,import-copy,browse-down,browse-open,merge-preview-apply	4	1000x700
+
 # --- #87: inline images -------------------------------------------------
 #
 # `expand-all,down,down` selects `Examples` (id 3), which is the only
