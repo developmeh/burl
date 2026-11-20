@@ -509,11 +509,16 @@ minisign, and attaches `burl-<VERSION>-linux-x86_64.tar.gz`, its
 `.sha256` and its `.minisig` to the tag. [`install.sh`](install.sh)
 installs that tarball on a machine without nix; it checks the glibc
 floor and the checksum, and the signature when `minisign` is present.
-macOS is built on a Mac from the flake: `nix run .#package-macos-app`
-builds the bundle into a zip, and `nix run .#install-macos-app` installs
-it. The `burl-macos-bundle` check validates the bundle's `Info.plist` and
-`.icns` header from Linux, because macOS reads both and fails silently on
-a bad one.
+macOS is built on a Mac from the flake, and the tag build does not make
+the Mac zip. A maintainer whose machine has a Mac set up as a nix remote
+builder runs `just mac-dist arm64 v<version>`. It builds the tag through
+that Mac, reads the zip back, checks it, and prints the
+`hut git artifact upload` line that attaches it to the tag. The zip
+goes up with its `.sha256` only; it is not signed. On a Mac,
+`nix run .#package-macos-app` builds the bundle into a zip, and
+`nix run .#install-macos-app` installs it. The `burl-macos-bundle` check
+validates the bundle's `Info.plist` and `.icns` header from Linux,
+because macOS reads both and fails silently on a bad one.
 
 The Android app installs over the copy on the phone only when it is
 signed by the same key every time, since Android refuses an update from

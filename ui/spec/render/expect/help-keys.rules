@@ -1,0 +1,24 @@
+# burl-ui(1)'s panel scrolled 101 notches (offset 303), to the Boards
+# group of KEYS, over the same note as `help-over-markdown-note`.
+#
+# The golden is the assertion that the panel draws the Boards group; no
+# line below can say it. The manifest records neither the panel's text
+# nor its scroll offset. `help-wheel:` raises when the offset does not
+# move, so a declined scroll is a red run and not a golden, but a scroll
+# to the wrong line is caught only by the PNG.
+#
+# The rules pin what the frame is of: the mode, the panel's geometry at
+# 800x450, its overlay label, and the note under it.
+mode Help
+region panel.help 119 24 562 382
+overlay panel.help 120 25 560 380
+region panel.help.border 120 25 560 1
+region panel.help.border 120 404 560 1
+region panel.help.border 120 26 1 378
+region panel.help.border 679 26 1 378
+selected 3
+footer_file scenario.burl - 426.1 KB - 6 notes
+
+# The help panel is a modal drawn over the panes, so it covers part of
+# the context column's vertical rule (`App#host_panel_bounds`, app_kit.cr).
+covered_by_design context.rule panel.help 1

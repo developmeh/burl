@@ -167,6 +167,19 @@ The matrix and calendar views have no keys; use the mouse.
 | Ctrl/Cmd+Left, Ctrl/Cmd+Right | Move by word. |
 | Ctrl/Cmd+V | Pastes as a single line. |
 
+## Boards
+
+A board is a kanban board drawn in a markdown note's reading view; [Tasks](tasks.md) says how to make one. It is worked with the mouse.
+
+| Keys or gesture | What it does |
+|------|--------------|
+| Drag a card | Moves it within its column or into another. Held at the edge of the pane, it scrolls a wide board. Escape, or a release off the board, cancels. |
+| Drag a column's name | Reorders the columns. Escape cancels. |
+| Drop a card on **+** | Opens a name field for a new column. The **+** shows after the last column while a card is dragged. |
+| Enter, Escape | In the new column's name field: Enter makes the column with the card in it, and Escape cancels. |
+| Double-click a card | Edits the note with the caret at the start of the card's line. |
+| Shift+Wheel | Scrolls a board wider than the pane sideways. Its scroll bar does too. |
+
 ## Dialogs and pickers
 
 | Keys | What it does |
