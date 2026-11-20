@@ -1,0 +1,238 @@
+# Checks and what they guard
+
+Every check that `just check` runs, with what it protects and what a red
+result means. It is for a contributor whose change turned a check red, and
+for one adding a check.
+
+## Running one check
+
+A red check is named in the output of `just check`. Build it alone, with
+its log, while you fix it:
+
+    nix build -L .#checks.x86_64-linux.burl-lint   # any check outside plantuml
+    nix build -L .#plantumlChecks.plantuml-spec    # a plantuml check
+    just check repo                                # every check of one component
+
+Replace `x86_64-linux` with your system on another machine. Nix keeps a
+passed check in its store and does not run it again until one of its
+inputs changes, so a second build of a green check prints nothing.
+
+The headings below are the components `just check <component>` takes, and
+each table lists that component's checks.
+
+## Selftests and controls
+
+`burl-spec-clash` fails when two spec files of one suite define the same
+method. `burl-spec-clash-selftest` writes such pairs and fails unless each
+is reported. A check that could not go red would
+read as green forever, so most checks here are proven that way: a check
+named `-selftest`, or a row that says "with controls", breaks its own
+subject on purpose and requires the failure.
+
+A red selftest means the check it tests has gone blind. Fix the check
+before trusting any green result from it.
+
+## Adding a check
+
+A new flake check needs a row in
+[`nix/check-components.tsv`](../nix/check-components.tsv), which files it
+under a component, and a row in the table under that component's heading
+here. `burl-check-components` fails until both exist. It also fails when a
+row here names a check the flake no longer has.
+
+## ui
+
+The desktop app, `ui/`, and the performance harness, `perf/`. "The render
+harness" starts the real binary under Xvfb, takes a screenshot of each
+scenario and compares it to a recorded picture, its golden. A scenario's
+`.rules` file states what must be true of the frame whatever the pixels
+are.
+
+| Check | Guards | A failure means |
+|---|---|---|
+| `burl-ui-spec` | The app's logic that needs no display: editing, undo, autosave, layout, markdown, help text. | A spec failed or the spec binary did not compile. |
+| `burl-ui-render` | Every render scenario draws through the real binary, matches its golden and passes its `.rules`. Linux only. | A frame changed: `FAIL <name>: N pixel(s) differ from golden`. Either the change is a regression, or the golden needs re-recording. |
+| `burl-render-census` | Every scenario has a non-empty `.rules` file, and no `.rules` file or golden is left without a scenario. | A scenario would be compared by pixels alone, or an orphan file would never be compared. |
+| `burl-render-harness` | Each refusal of the render harness fires for its own reason: no screenshot, a blank frame, no manifest, no `.rules`, a size mismatch. A selftest, with stub binaries. | The harness would accept a run it should refuse. |
+| `burl-diff-pixels-selftest` | The harness's pixel counter: one changed pixel counts as one. | The counter miscounts, so a small regression could read as zero. |
+| `burl-tempdir-check-selftest` | The gate that refuses render output carrying a build's temporary path fires when it should and only then. | That gate went blind or fires on everything. |
+| `burl-covered-rule-selftest` | The rule that one region must not be painted over by another catches a frame known to be wrong. | The covered-region rule stopped catching it, or fails a valid frame. |
+| `burl-drop-line-rule-selftest` | The drag-target rule for a drop line just past the last drawn row of a scrolled tree. | That arm of the rule regressed. |
+| `burl-overlay-rule-selftest` | The rule that an overlay fits inside the content area catches an overlay hanging over the footer. | The overlay rule passes the known-bad frame or fails the corrected one. |
+| `burl-selection-rule-selftest` | The rule that exactly one row is selected, including a selection scrolled off screen. | An arm of the selection rule regressed. |
+| `burl-region-look-selftest` | The rule that two regions look alike does not pass two blank boxes as a match. | The look rule would accept an empty frame. |
+| `burl-region-promises` | The region names the app emits and the list it promises to shaders agree both ways. | A region is emitted but not promised, or promised and never emitted; the log names it and the file. |
+| `burl-region-check-selftest` | The two region checks can find a promised region that is not drawn, and the reverse. | A region check stopped detecting, so `burl-region-promises` cannot be trusted. |
+| `burl-action-names` | Every action a control or key binding names is one the app defines. | A name is misspelled or its action was removed; clicking that control would raise. |
+| `burl-help-keys` | The chords on the `Keys:` line of `burl --help` have rows in the keymap. | `--help` advertises a key that moved or is gone. |
+| `burl-merge-input` | The merge editor's Resolution pane stays wired to typed characters, copy, cut and select-all. | One of those wirings was removed or its method renamed. |
+| `burl-tree-press` | A press on the tree is dispatched from one place, so a modal overlay keeps swallowing presses on the tree behind it. | A second caller appeared, or the one caller is gone. |
+| `burl-gl-primitives` | No raylib line or triangle call is used outside an allowlist. Those draw differently into a texture than into the window. | A new call was added; use an allowlisted primitive, or add the call to the list with its reason. |
+| `burl-raygui-state` | Nothing calls `Raygui.disable` or `Raygui.enable`, which the pinned binding maps wrongly. With a selftest fixture. | A call was added; use `set_state`. |
+| `burl-unreachable` | No method is unreachable from every binary and every spec without a recorded decision to keep it. | Dead code was added, or a change orphaned a method: `N dead def(s) nobody has ruled on`. |
+| `burl-bench-typecheck` | The benchmarks under `ui/bench` still type-check. | A benchmark uses an API that changed. |
+| `burl-crash-artifact` | On an unhandled exception the binary writes a crash report and names it on stderr before the stack dump. | The crash handler is not wired. |
+| `burl-macos-bundle` | `Info.plist` is well-formed and the `.icns` icon file has a valid header. | The macOS bundle would fail to launch or show a generic icon. |
+| `burl-register-desktop` | The Linux launcher's `Exec=` line points at the profile's `bin/`, never a store path. Linux only. | An installed launcher would break at the next upgrade. |
+| `burl-monitor-clamp` | The first-run window is clamped to the monitor, on several screen sizes under Xvfb. Linux only. | The window can open larger than the screen. |
+| `burl-perf` | The performance harness took every measure it names and kept a frame log. Linux only. | A measure is missing from the summary, so the gate would not judge it. |
+| `burl-perf-gate` | No measure is over its budget for this machine in two runs. Linux only. | A real slowdown (`FAIL` rows), or a machine with no budgets: `nothing was judged`. |
+| `burl-perf-gate-selftest` | The gate's verdicts: PASS, FAIL, FLAKY, WARN, a load skip, no budgets, the re-run. | `perf/gate.sh` gives a wrong verdict on a fixture summary. |
+| `burl-perf-complexity-selftest` | The complexity measure stops early when growth is plainly quadratic, and finishes on correct code. | An early stop no longer fires, or fires on every run. |
+| `burl-perf-summarize-selftest` | The summary step rejects impossible samples instead of averaging them in. | A negative or absurd timing would reach the gate. |
+| `burl-perf-hold-selftest` | The held-key typing step releases its key on every exit path. | A failed run could leave a key held down. |
+| `burl-perf-evidence-selftest` | The host-load figure and the slowest-frames list printed beside gate results. | The evidence printed with a verdict is computed wrongly. |
+
+## backend
+
+The storage engine, the `burl-backend` command and the MCP server,
+`backend/`.
+
+| Check | Guards | A failure means |
+|---|---|---|
+| `burl-backend-spec` | The backend's spec suite. | A spec failed. A line about the directory the spec binary was compiled in means the build sandbox is off on this machine. |
+| `burl-discovery-netns` | Two real `burl-backend serve` processes in private network namespaces find each other, withdraw on exit and report a firewalled port. Linux only. | An arm failed, the number of passing arms is not the count pinned in `backend/flake-module.nix`, or the machine has no unprivileged user namespaces: `REFUSING rather than skipping`. |
+| `burl-mcp-openbusy` | `burl-mcp`, started while another process holds the notebook's write lock, waits and answers, or exits 1 with a named reason. Linux only. | The server crashes with a backtrace on a busy notebook: `FAIL <arm>: <reason>`. |
+
+## mod
+
+The Claude Code mod, `claude-mod/`, and the fleet skill, `claude-skill/`.
+The skill ships the mod, so a change to the mod rebuilds both sets.
+
+| Check | Guards | A failure means |
+|---|---|---|
+| `claude-mod` | The mod passes Claude Code's own `plugin validate` and `plugin test`. With a control: a mod with a broken contract must fail validation. | The mod or its marketplace entry would not load. |
+| `claude-mod-launcher` | The mod's notebook launcher serves a notebook with no `burl-mcp` on `PATH`, and never starts the server on an empty file. | `FAILED claude-mod-launcher: <reason>`. |
+| `claude-mod-publish` | `publish_mod` installs only under the data folder and replaces itself atomically. With planted faults: a run killed part-way must leave the previous copy. | An interrupted publish could leave a broken mod. |
+| `claude-skill` | The skill package: the archive unpacks, its copy of the mod matches the repo byte for byte, every script parses and passes shellcheck, and no personal path or host is in it. With planted faults for each. | `FAILED claude-skill: <reason>`. |
+| `claude-skill-bash32` | The skill's scripts run under bash 3.2 and BSD tools, as on macOS. With planted GNU-only forms that the sweep must find. | A script uses a bash 4 or GNU-only form. |
+| `claude-skill-bootstrap` | `bootstrap.sh --install` sets up a project: the starter notebook's guidance, `.mcp.json`, and the mod. It refuses a missing project before writing anything. | `FAILED claude-skill-bootstrap: <reason>`. |
+| `claude-skill-nonix` | `bootstrap.sh` works from a clone on a machine with no nix, and names the right install line per platform. | `FAILED claude-skill-nonix: <reason>`. |
+| `claude-skill-publish` | `publish_skill` installs under the data folder, links from `~/.claude/skills`, and leaves a folder or link it did not make untouched. | A publish could overwrite someone's own skill folder. |
+| `claude-skill-zsh` | Every command in the skill's README and step pages pastes cleanly into zsh. With planted bad lines that must fail. | A documented command breaks in zsh, on an unmatched glob or a `#` comment. |
+
+## mutation
+
+The mutation-testing runner, `mutation/`. Its
+[README](../mutation/README.md) explains the runner and the release gate.
+
+| Check | Guards | A failure means |
+|---|---|---|
+| `burl-mutation-selftest` | Every refusal of the mutation gate fires and names itself. It then disables each guard in a copy and requires exactly one named case to go red. | A gate guard is broken: `FAIL <label> exited 0; it must refuse`. |
+| `burl-mutation-entry-backend` | The file the runner compiles for each `backend/` mutant still type-checks. | Every backend mutant would be scored as failing to compile, and the run would still exit 0. |
+| `burl-mutation-entry-ui` | The same for `ui/`. | The same, for UI mutants. Often a non-spec file was added under `ui/spec`. |
+
+## coverage
+
+| Check | Guards | A failure means |
+|---|---|---|
+| `burl-coverage` | The spec suites it runs (todotxt, backend, raylib-widgets, pglite-embed) each stay above a percentage floor and a covered-line floor under `kcov`. Linux only. | `below floor`: tests were deleted, or code was added with none. A failing spec also turns it red, so read that suite's own check first. |
+
+## dist
+
+What a release ships: the Linux tarball, `install.sh`, and the macOS app.
+
+| Check | Guards | A failure means |
+|---|---|---|
+| `burl-dist-linux` | The Linux tarball builds and is portable: nothing in it needs a newer glibc than 2.39, a `/nix/store` path, or a file outside the tree. x86_64 Linux only. | The release cannot be built: `gate: REFUSED -- N problem(s)`. |
+| `burl-dist-gate-control` | The portability gate can still refuse: known-bad inputs must each be refused by name. | The gate would pass a tarball that does not run elsewhere. |
+| `burl-install-manifest` | An install or upgrade that dies part-way can still be uninstalled and run again, and leaves nothing behind. | An `install.sh` regression; the log names the step. |
+| `burl-install-purge` | `install.sh --purge` never deletes a notebook, under any spelling of its name, and deletes everything else. | Purge deleted a notebook or kept something it should remove. |
+| `burl-macos-relocate` | The scripts that make the macOS app relocatable, tested on Linux against synthetic Mach-O files with planted faults. | A relocation or gate regression. A green result is not evidence the app runs on a Mac. |
+| `burl-mime-claims` | burl's MIME type claims `*.burl` and no other SQLite file. With a control: the old rule must be seen claiming `other.db`. | `FAIL: burl claims <file>`: a file manager would open another program's database in burl. |
+| `burl-versym-guard` | No shipped binary nears the ELF limit on symbol version definitions, at most 30000. Linux only. | A binary would fail at load with a garbled `undefined symbol` error. |
+
+## repo
+
+Rules about the source tree itself, and the build tooling under `nix/`.
+"The build box" is a remote builder the maintainers send heavy builds to,
+and "the desktop builder" is a second one. Their checks run on any
+machine, because every outside service is stubbed.
+
+| Check | Guards | A failure means |
+|---|---|---|
+| `burl-format` | Crystal source is laid out as `crystal tool format` lays it out. | A file would be reformatted. Run `just format`, which repeats the formatter until nothing changes. |
+| `burl-lint` | No `ameba` finding in the source trees. One finding fails it. | Fix the finding, or add an exemption with its reason to `.ameba.yml`. |
+| `burl-shape` | No new source file over 500 non-comment lines, and no new branching method over 60 lines. Files already over are listed in a baseline. | `a source file is under 500 non-comment lines -- N NEW violation(s)`. Split the file or the method. |
+| `burl-layering` | The layering rules, such as: the backend never requires the UI or raylib. Existing violations are listed in a baseline. | `N NEW violation(s)` under the rule's name. |
+| `burl-seams` | No new field of the app's main object is written from more than one file. | A change added shared mutable state between two UI files. |
+| `burl-spec-clash` | No two spec files of one suite define the same method. In the shared spec binary the last one loaded would win. | Move the helper both files use into one file, or rename one. |
+| `burl-spec-clash-selftest` | `burl-spec-clash` follows Crystal's rules for when two definitions are the same method. | `burl-spec-clash` would miss a clash or report a false one. |
+| `burl-arch-selftest` | The layering, seam, shape and unreachable rules each find a planted violation and stay silent on a clean fixture. | One of those checks went blind. |
+| `burl-paired-lists` | Every hand-kept list of shards, in the flake, the justfile and `.ameba.yml`, matches the shard directories on disk. | A new shard is missing from a list, so a recipe or check would skip it. |
+| `burl-check-components` | Every flake check is in one component of `nix/check-components.tsv` and has one row on this page, under that component. | The log names the check and what is missing. |
+| `burl-check-counts` | The counts table `just check` prints at the end names any check whose log is empty or has no count, and marks the total incomplete. | A check that printed nothing could be folded into a green total. |
+| `burl-adr-status` | The status column of `docs/adr/README.md` agrees with each ADR's own Status section. | `MISMATCH`, `MISSING` or `DUP`, with the file. |
+| `burl-handoff-order` | Entries in `HANDOFF.md` and `docs/handoff/` are newest first, each with a valid date. | `OUT OF ORDER <file>:<line>`. |
+| `burl-diagrams-manifest` | Each committed diagram SVG was exported from its current `.drawio` source. | `STALE <name>`: run `just diagrams`. |
+| `burl-docs` | `crystal docs` builds the API site for the backend, the UI, raylib-widgets and todotxt. It reads Crystal source only. | A compile error that `crystal docs` meets and the specs do not. |
+| `burl-docs-markup` | No raw HTML in a doc comment reaches the generated API pages, where a word like `<current>` would vanish. | Put the markup in backticks or an indented code block. |
+| `burl-route` | `burl-route` and `burl-boxd`, the Go programs that route builds to a builder, compile and pass `go test`. Linux only. | A compile or test failure under `nix/builders`. |
+| `burl-route-mutants` | Every rule in those two programs is held by a test: each one-line mutant in `mutants.txt` must turn a test red, and unmutated controls must stay green. Linux only. | `FAIL: X is not red`: a rule was added or changed with no test that notices. |
+| `burl-route-parity` | `burl-route` makes the same routing and refusal decisions as the shell wrapper it replaced. Linux only. | `burl-route run differs from the wrapper`. |
+| `burl-route-wake-parity` | `burl-route wake` sends the same wake-up as the wrapper did, byte for byte. Linux only. | The log names the part that differs. |
+| `burl-boxd-parity` | `burl-boxd` behaves byte for byte like the three shell scripts it replaces. Linux only. | `FAIL: <part>`. |
+| `burl-buildbox-idle` | The build box powers itself off only after 30 idle minutes, tested with a fake clock. | The box could stop under a running build, or never stop. |
+| `burl-buildbox-stat` | The build box's status report, and that it fails when its socket is missing. | `FAIL: <case>`. |
+| `burl-buildbox-orphans` | `just box` reports a cloud instance its state file does not know about. With mutants of `box.sh` that must each go red. | `FAIL: mutant X SURVIVED`: a rule in `box.sh` has no test. |
+| `burl-buildbox-types` | `just box up` validates the instance types it is given. With mutants. | `FAIL: mutant X SURVIVED`, or a validation case failed. |
+| `burl-buildbox-kwike` | The event daemon the build box runs still builds from its pinned source. | The pinned source no longer builds. |
+| `burl-buildbox-kwike-trust` | `box.sh` trusts the build box's TLS certificate only when the cloud console shows the same one. Linux only. | A stranger's certificate would be trusted, or the box's refused. |
+| `burl-buildbox-stream` | The reader of the build box's event stream keeps its place across restarts and gives up on a dead link after 60 seconds. Linux only. | `FAIL: <case>`. |
+| `burl-buildbox-userdata` | The build box's first-boot data stays under the cloud's size limit and evaluates to a working system. With mutants. x86_64 Linux only. | The next `just box up` would fail at boot. |
+| `burl-buildbox-boxd-path` | The store path the build box fetches at boot is the current `burl-route` build. x86_64 Linux only. | A change under `nix/builders` moved it: run `just boxd-path` and commit the file. |
+| `burl-fleetwatch` | The status line that shows the build box picks the running box over a stopped one. With mutants. | `FAIL: mutant X SURVIVED`, or the line's output changed. |
+| `burl-deskbox` | The desktop builder's script: when it accepts a build, asks first, or counts as idle. | `FAIL: <case>`. |
+| `burl-deskbox-install` | The desktop builder's installer changes one key and its uninstall restores every file byte for byte. With mutants of the installer. | `FAIL: mutant X SURVIVED`, or an install case failed. |
+| `burl-box-spec-narrowing` | `just box-spec FILE` runs exactly that file's examples, and a broken sibling file does not hide them. | The narrowed run covers more or less than the file named. |
+| `burl-box-spec-tree` | `just box-spec TREE FILE` accepts a commit, a worktree or another clone as the tree. | `not ok` lines name the case. |
+| `burl-box-list-src` | `just box-judge` and `just box-oracle-cmp` refuse a list entry outside the source directory. | An entry such as `../x.puml` would be read from outside the tree. |
+
+## shards
+
+The Crystal libraries that have no display: `todotxt/`, `burl-md/`,
+`burl-otel/`, `raylib-widgets/`, `raylib-compose/` and `pglite-embed/`.
+
+| Check | Guards | A failure means |
+|---|---|---|
+| `todotxt-spec` | The todo.txt parser's specs. | A spec failed. |
+| `todotxt-conformance` | Every spec example `todotxt/CONFORMANCE.md` cites exists. | An example was renamed or deleted and the table still cites it. |
+| `todotxt-doc-examples` | Every `# =>` example in the shard's doc comments compiles and gives the value it shows. | A doc comment is now false, or the matcher skipped some examples. |
+| `burl-md-spec` | The markdown extensions' specs. | A spec failed. |
+| `burl-otel-spec` | The OpenTelemetry exporter's specs, and that they ran. | A spec failed, or the run reported no examples. |
+| `burl-otel-docs` | `crystal docs` builds for the exporter. | A semantic error the specs did not compile far enough to meet. |
+| `raylib-widgets-spec` | The widget library's specs. | A spec failed. |
+| `raylib-compose-spec` | The compose protocol's specs. Its raylib adapter is compiled only by the app. | A spec failed. |
+| `pglite-embed-spec` | The PGlite spike's file system, tar writer and file format specs. | A spec failed. |
+
+## plantuml
+
+The PlantUML shard, `plantuml/`. "The oracle" is the PlantUML Java jar the
+shard is compared against. These checks are outside `nix flake check`, and
+`just check` builds them only when a change reaches them.
+
+| Check | Guards | A failure means |
+|---|---|---|
+| `plantuml-spec` | The shard's unit specs and its parser scenarios. | A spec failed; the log is `crystal spec` output. |
+| `plantuml-features` | The shape of every `.feature` file: one Feature, a tag line per Scenario, and only steps from the vocabulary in `plantuml/features/README.md`. | A scenario is malformed or uses an undefined step. |
+| `plantuml-conformance` | Every citation in `plantuml/CONFORMANCE.md` names a spec example or scenario that exists. | An example was renamed or deleted, or a row claims a behavior and cites nothing. |
+| `plantuml-doc-examples` | Every `# =>` example in the shard's doc comments compiles and gives the value it shows. | A doc comment is now false, or the matcher skipped some examples. |
+| `plantuml-corpus` | The repo's own sequence diagrams under `docs/design/sequences` still parse with no refused line. | The parser now refuses a line of a real diagram, or a diagram went missing. |
+| `plantuml-cli` | The built binary's exit codes and files: 0 for a drawn page, 200 for a refused line, 1 for an unsupported format. | A command-line rule broke. The log ends at the failing command, with no message. |
+| `plantuml-pdf` | The binary's PDF: page size, text that reads back, an embedded font, and an error PDF for a refused diagram. | PDF output regressed. The log ends at the failing command. |
+| `plantuml-pdf-raster` | The PDF, rasterized, matches the SVG within a fraction of a percent of pixels. With controls: a 1 px shift must fail. | A PDF drawing regressed, or a page reads `BLIND` because the shift passed. |
+| `plantuml-png-raster` | The PNG matches the binary's own PDF and a rasterized SVG. With controls: a 1 px shift must fail. | A PNG drawing regressed, or a comparison went blind. |
+| `plantuml-oracle` | The committed oracle transcripts and generated tables (font metrics, icons, sprites) still match the pinned jars and fonts. | The shard and the oracle drifted apart, or a committed table is stale; the log is a diff or spec failures. |
+| `plantuml-oracle-png` | Pages with combining marks match the oracle's own PNG. With controls: a 1 px shift and a deliberately wrong shard must fail. | The PNG differs from the oracle's, or the page reads `BLIND`. |
+| `plantuml-oracle-composite` | Fontconfig still picks the same font faces, the fallback width table is current, and the locale pin holds under a Korean or Japanese locale. | A lock bump moved a font face, the table needs regenerating, or the locale pin broke. |
+| `plantuml-oracle-candidate` | The candidate oracle jars are the versions they claim, and comparing two jars can tell them apart. | A wrong jar was pinned, or the jar-against-jar comparison is blind. |
+| `plantuml-oracle-selftest` | `plantuml/oracle.sh` stops with nix's own message when the oracle fails to build. | `oracle.sh` hides a build failure behind a later error again. |
+| `plantuml-provenance-origin` | The origin column of `provenance.tsv`: a fixture marked as the oracle's is what the jar draws, and one marked as the shard's is not. With controls: it flips one label each way and requires red. | An origin label is wrong. |
+| `plantuml-shape` | The shard shapes text as the oracle's JVM does: same glyphs, same positions as HarfBuzz. With a control: shaping with marks off must differ. | Shaping drifted, or the comparison reads `BLIND`. |
+| `plantuml-judge` | `judge.sh`, which compares the shard to the oracle page by page, reads an unchanged page as EQ and a page drawn wrong on purpose as DIFF. | The judge is blind or cannot run; the log is a diff against the expected verdicts. |
+| `plantuml-judge-controls` | `judge.sh` never reports a broken shard as a clean refusal: stub shards that draw, refuse, crash or cannot start must each get their own verdict. | A crashing shard would be counted as zero pages drawn wrong. |
+| `plantuml-judge-selftest` | `judge.sh`'s guards on its own oracle: a jar that draws nothing, or only part of a batch, is an error. | One of those guards regressed. |
+| `plantuml-control-selftest` | Every arm of `control.sh`, which compares an old shard to a new one, gives the verdict and exit status it should. | `control.sh` regressed. |
+| `plantuml-svgcmp-controls` | The SVG comparer sees links, fonts, paint and geometry: each planted pair must get its named verdict. | The comparer went blind to one kind of difference; the log names the case. |
+| `plantuml-box-control` | `just box-control`, which runs `control.sh` in chunks on the build box, gives the same verdicts, tally and exit status as one plain run. | A build-box run would disagree with a local run. |
+| `plantuml-heavyslot-pool` | The pool that limits concurrent JVMs runs at most N jobs, exactly N when there is work, and passes each job's exit status through. | The pool hangs, runs unbounded, or loses an exit status. |

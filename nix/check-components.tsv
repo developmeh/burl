@@ -1,7 +1,8 @@
 # Every flake check, and the one component `just check <component>` runs it
 # under. checks.burl-check-components fails when a check is missing here,
 # listed twice, listed but not in the flake, or under a component not named
-# on the next line (nix/check-components/flake-module.nix).
+# on the next line (nix/check-components/flake-module.nix). It also fails
+# until a new check has a row in docs/checks.md, under its component.
 # components: ui backend mod mutation coverage dist repo shards plantuml
 burl-action-names	ui
 burl-bench-typecheck	ui

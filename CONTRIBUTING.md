@@ -161,7 +161,9 @@ derivations each component would build, 0 for an untouched one. The
 components are ui, backend, mod, mutation, coverage, dist, repo, shards
 and plantuml, and
 [`nix/check-components.tsv`](nix/check-components.tsv) lists which checks
-belong to each; `just check ui backend` runs only those. PlantUML's checks
+belong to each; `just check ui backend` runs only those.
+[Checks and what they guard](docs/checks.md) says what each check
+protects, what its failure means and how to build it alone. PlantUML's checks
 are outside `nix flake check`, because nothing burl ships uses PlantUML
 yet: `just check` builds them only when their count is above 0, and
 `just check plantuml` builds them on their own.
