@@ -1,0 +1,17 @@
+# #525: a guidance conflict, driven. One row, the resolver open on it.
+mode Conflicts
+conflicts_queued 1
+conflict_index 0
+conflict_note Welcome
+
+# The kind, in the panel's own words. A guidance row classed as a body
+# block (`Pending#guidance?` false) would read "Welcome - one block" and
+# offer the body's resolution for a line that is not in the body.
+conflict_subject Welcome - one guidance line
+conflict_scalar false
+
+# The three sides are the three typed lines: base before Save As, mine at
+# home, theirs on the copy. The guidance line, not the body's "Start here.".
+conflict_base Base rule.
+conflict_mine Rule from home.
+conflict_theirs Rule from the train.

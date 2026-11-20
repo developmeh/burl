@@ -151,25 +151,18 @@ module Burl
               # into `conflict_scalar`, which three `.rules` files
               # assert on.
               #
-              # **No `.rules` can assert this one yet, and the
-              # reason is not cost.** A conflict scenario is built
-              # by DRIVING the app (`scenarios.tsv`'s
-              # `import-copy … merge-preview-apply`), not by
-              # seeding a row, and #525 ships no UI verb that
-              # writes guidance -- so a scripted run cannot
-              # construct a guidance conflict at all. The
-              # `rules.cr` getter and its directive are therefore
-              # NOT added here: a directive no scenario can
-              # exercise is the escape hatch #205 refuses, and the
-              # next person would inherit it by copying a
-              # neighbour.
-              #
-              # The field is written now because it is the
-              # prerequisite and it is forensic on its own -- `jq`
-              # over a manifest dir answers "which kind was on the
-              # panel" today. It becomes assertable the day #525's
-              # UI slice gives a script a way to edit guidance, and
-              # that is one getter and one `when` clause away.
+              # A guidance conflict can be driven now that
+              # `edit-guidance` writes guidance from a script:
+              # `conflict-guidance-line` builds one by
+              # `import-copy … merge-preview-apply`, as every
+              # conflict scenario is built. It asserts the kind
+              # with `conflict_subject` ("… - one guidance line"),
+              # the panel's own words, which come from the same
+              # `Pending#guidance?` this field feeds. So `rules.cr`
+              # has no `block_set` getter: it would assert the
+              # same fact a second time, one layer from what is
+              # drawn. This field stays for `jq` over a manifest
+              # dir.
               j.field "block_set", c.block_set
               # The three sides as the panel draws them, which for a text
               # row is the row's own text and for an attachment row
