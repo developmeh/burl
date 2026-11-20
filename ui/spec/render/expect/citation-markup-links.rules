@@ -8,10 +8,10 @@
 # source before the citation -- `&amp;`, `\*`, non-ASCII, an autolink, all
 # four, and the split link amid non-ASCII: six more, eleven in all.
 #
-# `body_drawn` is deliberately not asserted: the split link draws its raw
-# text, id included, which is the reading view's behaviour for a bound
-# link with markup in it since before this slice, and not this slice's to
-# settle.
+# `body_drawn` is deliberately not asserted. The split link draws its text
+# half raw, markup included, as `[[Getting **started**]]`; its id is hidden
+# (measured at 1ef87e1c, 2026-11-20). Whether the reading view should
+# render that markup is not this scenario's to settle.
 mode Tree
 selected 5
 body_actions cite:1 | cite:1 | cite:1 | cite:1 | cite:1 | cite:1 | cite:1 | cite:1 | cite:1 | cite:1 | cite:1 | embed-follow:0
