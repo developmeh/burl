@@ -1715,7 +1715,10 @@ module Burl
                        "burl, so the result is indistinguishable from one. Address the task " \
                        "with the note_id and line burl_task_list reports; line is an index " \
                        "into the note's own lines, counting blank ones, not a position in " \
-                       "that list. Pass done false to reopen a completed task: todotxt " \
+                       "that list. Pass the task's raw from that listing too: if the line " \
+                       "has changed under the index, the call is refused and nothing is " \
+                       "written, where without raw it acts on whichever task sits there " \
+                       "now. Pass done false to reopen a completed task: todotxt " \
                        "clears the completion date with the marker, markdown writes [ ] " \
                        "back. On a #{Tasks::FORMAT} task, pass kv to append key:value pairs " \
                        "(e.g. \"estimate:3h\") to the line as part of the same edit -- " \
@@ -1735,6 +1738,7 @@ module Burl
              "properties":{
                "note_id":{"type":"integer","description":"Note holding the task, as burl_task_list reports it"},
                "line":{"type":"integer","description":"Zero-based index of the task's line within that note's body, as burl_task_list reports it"},
+               "raw":{"type":"string","description":"The line exactly as burl_task_list reported it in raw. Optional, and worth passing: if the note's line at line no longer reads exactly this, the call is refused and nothing is written, because somebody changed the note above it since your listing. Without it a stale line index silently acts on whichever task now sits there. Two byte-identical lines cannot be told apart, and take the identical edit"},
                "done":{"type":"boolean","description":"true, the default, completes the task; false reopens it and clears its completion date"},
                "kv":{"type":"string","description":"Whitespace-delimited key:value pairs appended to the line, e.g. estimate:3h; #{Tasks::FORMAT} tasks only, and a key the line already carries is refused rather than replaced"}},
              "required":["note_id","line"]}
@@ -1805,6 +1809,7 @@ module Burl
                "text":{"type":"string","description":"The task's sentence, one line, written verbatim -- +project/@context tags are part of it. NO key:value pair: pairs go in kv. No leading whitespace when parent_line or before_line is given; burl does the indenting"},
                "parent_line":{"type":"integer","description":"Make the new task a subtask of the task on this line of the same note, as burl_task_list reports it: indented one level in and inserted after that task's existing subtasks. Omit to append at the end. Line numbers below the insert shift by one"},
                "before_line":{"type":"integer","description":"Insert the new task immediately in front of the task on this line of the same note, at that task's own indent and depth, as burl_task_list reports it. Omit to append at the end; refused together with parent_line. Line numbers at and below the insert shift by one"},
+               "raw":{"type":"string","description":"The line parent_line or before_line names, exactly as burl_task_list reported it in raw. Optional: if that line no longer reads exactly this, the call is refused and nothing is written. Refused without parent_line or before_line"},
                "kv":{"type":"string","description":"Whitespace-delimited key:value pairs appended to the new line, e.g. estimate:3h; no key may repeat, and text may carry none"}},
              "required":["note_id","text"]}
             JSON
@@ -1813,7 +1818,10 @@ module Burl
           name: "burl_task_edit",
           title: "Edit a task",
           description: "Change parts of one todo.txt task in place, addressed by the note_id and " \
-                       "line burl_task_list reports; #{Tasks::FORMAT} notes only. Every field " \
+                       "line burl_task_list reports; #{Tasks::FORMAT} notes only. " \
+                       "Pass the task's raw from that listing too: if the line has changed " \
+                       "under the index, the call is refused and nothing is written, where " \
+                       "without raw it acts on whichever task sits there now. Every field " \
                        "is optional and absent means untouched: text replaces the task's whole " \
                        "sentence (todo.txt keeps +tags and key:value tokens inside it, so " \
                        "restate the ones you want to keep, or pass due/kv in the same call -- " \
@@ -1856,6 +1864,7 @@ module Burl
              "properties":{
                "note_id":{"type":"integer","description":"Note holding the task, as burl_task_list reports it"},
                "line":{"type":"integer","description":"Zero-based index of the task's line within that note's body, as burl_task_list reports it"},
+               "raw":{"type":"string","description":"The line exactly as burl_task_list reported it in raw. Optional, and worth passing: if the note's line at line no longer reads exactly this, the call is refused and nothing is written, because somebody changed the note above it since your listing. Without it a stale line index silently acts on whichever task now sits there. Two byte-identical lines cannot be told apart, and take the identical edit"},
                "text":{"type":"string","description":"Replacement sentence -- the whole todo.txt line body, +project/@context tokens included, key:value pairs NOT (pass those in kv or due). No leading whitespace: the line keeps the indent it has, and that indent is its nesting"},
                "priority":{"type":"string","description":"A single letter A-Z to set the priority, or null to clear it. Refused where this level's tasks are in priority order and the new letter would break it -- move the line with burl_task_move first"},
                "due":{"type":"string","description":"Value for due: -- replaces the line's due: token in place, or appends one; null removes it. One token: no whitespace, no colon, and not opening with the // of a URI authority"},
@@ -1902,7 +1911,8 @@ module Burl
             {"type":"object",
              "properties":{
                "note_id":{"type":"integer","description":"Note holding the task, as burl_task_list reports it"},
-               "line":{"type":"integer","description":"Zero-based index of the task's line within that note's body, as burl_task_list reports it; every index below this one changes once the line is gone"}},
+               "line":{"type":"integer","description":"Zero-based index of the task's line within that note's body, as burl_task_list reports it; every index below this one changes once the line is gone"},
+               "raw":{"type":"string","description":"The line exactly as burl_task_list reported it in raw. Optional, and worth passing: if the note's line at line no longer reads exactly this, the call is refused and nothing is written, because somebody changed the note above it since your listing. Without it a stale line index silently acts on whichever task now sits there. Two byte-identical lines cannot be told apart, and take the identical edit"}},
              "required":["note_id","line"]}
             JSON
         ),
@@ -1912,7 +1922,9 @@ module Burl
           description: "Move one todo.txt task so that it sits immediately IN FRONT OF " \
                        "another, without changing a word of either; #{Tasks::FORMAT} notes " \
                        "only, both lines addressed by the note_id and line burl_task_list " \
-                       "reports. This is the tool for a note whose ORDER carries meaning -- " \
+                       "reports; pass each one's raw too (raw, before_raw), and a line that " \
+                       "changed under its index is refused. This is the tool for a note " \
+                       "whose ORDER carries meaning -- " \
                        "a priority-sorted backlog, a ranked list -- where the alternative is " \
                        "rewriting the whole body with burl_note_set_body, which knows nothing " \
                        "about the format and overwrites whatever landed since your read. " \
@@ -1948,7 +1960,9 @@ module Burl
              "properties":{
                "note_id":{"type":"integer","description":"Note holding both tasks, as burl_task_list reports it"},
                "line":{"type":"integer","description":"Zero-based index of the line of the task to move, as burl_task_list reports it; the tasks indented under it move with it"},
-               "before_line":{"type":"integer","description":"Zero-based index of the line this task should end up in front of, as burl_task_list reports it. Must be a task at the same depth, and outside the moved task's own subtree"}},
+               "raw":{"type":"string","description":"The line exactly as burl_task_list reported it in raw. Optional, and worth passing: if the note's line at line no longer reads exactly this, the call is refused and nothing is written, because somebody changed the note above it since your listing. Without it a stale line index silently acts on whichever task now sits there. Two byte-identical lines cannot be told apart, and take the identical edit"},
+               "before_line":{"type":"integer","description":"Zero-based index of the line this task should end up in front of, as burl_task_list reports it. Must be a task at the same depth, and outside the moved task's own subtree"},
+               "before_raw":{"type":"string","description":"The line before_line names, exactly as burl_task_list reported it in raw. Optional: if that line no longer reads exactly this, the call is refused and nothing is written"}},
              "required":["note_id","line","before_line"]}
             JSON
         ),
