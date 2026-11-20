@@ -1,0 +1,8 @@
+# Plan 411 ID1-PAIR, pair-host-paired (REVIEW 1557, approved as drawn):
+# "Admitted without a code" lists the one machine linked with lenovo both
+# ways in the seed, pauls-mbp, pinned as last synced at 14:22.
+mode Serve
+send_buttons Start|Pull|Send|Pair
+region_count panel.serve.paired 1
+region_count panel.serve.pair-request 0
+disc_rows 3
