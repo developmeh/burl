@@ -7102,6 +7102,9 @@ citation-dangling	expand-all,down,down,down,down,down	4	1280x800
 citation-cited-twice	expand-all,down,down,down,down,down	4	1280x800
 citation-typed	expand-all,down,down,down,down,down,edit-body,type:The claim![[A nested note::00000000000000000000000000000188|the claim]] holds.,escape	4	1280x800
 citation-escaped	expand-all,down,down,down,down,down	4	1280x800
+# Plan 188 backlog F1: 66 live citations, two past MAX_CITATIONS (64); every
+# marker drawn is recorded, the two past the cap included.
+citation-markers-past-cap	expand-all,down,down,down,down,down	4	1280x800
 citation-tick-foot	expand-all,down,down,down,down,down,embed-tick:0	4	1280x800
 citation-tick-foot-none	expand-all,down,down,down,down,down	4	1280x800
 citation-past-bound	expand-all,down,down,down,down,down	4	1280x800

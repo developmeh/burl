@@ -979,7 +979,7 @@ module Burl
               spans << StyledSpan.new(head.text, head.color, head.size, head.link,
                 x: col_x[k] + dx, box: head.box, image: head.image,
                 face: head.face, strike: head.strike, underline: head.underline,
-                action: head.action)
+                action: head.action, cite: head.cite)
               spans.concat(cell_row[1..])
             end
             # #213's hit targets, **after every cell's text and before
