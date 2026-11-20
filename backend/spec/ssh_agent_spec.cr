@@ -447,27 +447,35 @@ describe Burl::SshAgent do
 
     # A send buffer this small lets each slow read wake the writer, so the
     # request takes about 10 s to send and no single write ever waits
-    # 300 ms. Ten, not 2.5 (plan 281 LOADBOUNDS-2), so the 8 s bound sits
-    # far above the 300 ms refusal and still below a per-write timeout's
-    # floor, which sleeps cannot shorten. With the kernel's default buffer a socket becomes writable
+    # 300 ms. With the kernel's default buffer a socket becomes writable
     # only once most of it drains, and a per-write timeout fires anyway.
+    #
+    # Not timed (plan 281 LOADBOUNDS-3; LOADBOUNDS-2 had it under 8 s): the
+    # agent counts what it read. One deadline over the whole request stops
+    # the send after 300 ms of trickle, a few reads of 8 KB; a timeout per
+    # write, reset by each slow read, never fires, and the whole 800 KB
+    # goes. Load slows the reader, so it can only read less.
     it "gives up on an agent that reads a request slowly" do
       ours, theirs = UNIXSocket.pair
       ours.send_buffer_size = 4096
       client = Burl::SshAgent::Client.new(ours, 300.milliseconds)
+      read = 0
       spawn do
         chunk = Bytes.new(8192)
         loop do
-          break if theirs.read(chunk) == 0
+          n = theirs.read(chunk)
+          break if n == 0
+          read += n
           sleep 100.milliseconds
         end
       rescue IO::Error
       end
-      started = Time.instant
-      expect_raises(Burl::SshAgent::Refused, /did not answer within/) do
-        client.sign(Burl::SshAgent::Identity.ed25519(Bytes.new(32)), Bytes.new(800 * 1024))
+      payload = 800 * 1024
+      expect_raises(Burl::SshAgent::Refused, /did not answer within 0\.3 s/) do
+        client.sign(Burl::SshAgent::Identity.ed25519(Bytes.new(32)), Bytes.new(payload))
       end
-      (Time.instant - started).should be < 8.seconds
+      read.should be > 0 # the fixture fired: the agent was reading
+      read.should be < payload // 2
     ensure
       ours.try &.close
       theirs.try &.close

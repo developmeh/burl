@@ -335,14 +335,15 @@ describe "a remark being typed when the window quits" do
     with_keep_app do |app, db, recovered, _note|
       app.ke_open_remark!(0, "while it is busy")
       holding_lock(db) do
-        t = Time.instant
+        # Not timed (plan 281 LOADBOUNDS-3; LOADBOUNDS-2 had it under half
+        # of BUSY_TIMEOUT_MS). The lock is held throughout, and only a
+        # write waits on it (WAL readers never do), so "without waiting"
+        # is "began no write": WriteTransaction's count of windows begun
+        # does not move. A draft goes to the recovered folder, never the
+        # notebook.
+        begun = Burl::WriteTransaction.windows_begun
         app.ready_to_quit?.should be_true
-        # Not timed against a fixed second, which load reached (plan 281
-        # LOADBOUNDS-2): the lock is held throughout, so a wait on it can
-        # only end by timing out, after BUSY_TIMEOUT_MS (5 s). Half that is
-        # far above a keep that never touches the notebook (a draft goes to
-        # the recovered folder) and far below any wait.
-        (Time.instant - t).should be < (Burl::Database::BUSY_TIMEOUT_MS // 2).milliseconds
+        Burl::WriteTransaction.windows_begun.should eq(begun)
       end
       all_text(recovered).should contain("while it is busy")
     end

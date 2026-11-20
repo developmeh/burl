@@ -8665,23 +8665,42 @@ describe "Burl::MCP::Tools, finding lines (plan 409 slice 3)" do
   # throughout: PCRE2's match limit bounds one line, not a grep. Refused
   # within `LineGrep::BUDGET` (2 s) plus at most one line -- measured
   # 2,035 ms, one line being ~110 ms at load 6. The message is the witness
-  # that the budget fired; the 18 s below (4 s until plan 281 LOADBOUNDS-2, a
-  # margin a loaded box could eat) only catches one firing far too late: half the
-  # 36 s an unbudgeted grep took. It is not the bound itself (see `BUDGET`).
+  # that the budget fired, through the tool. Not timed (plan 281
+  # LOADBOUNDS-3; LOADBOUNDS-2 had it under 18 s, to catch one firing far
+  # too late): that the budget is checked on every line is the next
+  # example's, which needs no clock.
   it "refuses a regex that costs more than the budget across lines, and one that hits the engine's limit on a line" do
     with_tools do |tools, notes|
       note = notes.create(nil, "Hostile", body: Array.new(500, "#{"a" * 22}!").join("\n"))
-      started = Time.instant
-      expect_raises(Burl::MCP::Tools::ToolFailure, /pattern too expensive.*ran past 2s/) do
+      expect_raises(Burl::MCP::Tools::ToolFailure, /pattern too expensive.*ran past 2s with \d+ of 500 lines still to search/) do
         tools.call("burl_note_grep", args(%({"id":#{note.id},"pattern":"(a+)+$","regex":true})))
       end
-      (Time.instant - started).should be < 18.seconds
 
       one = notes.create(nil, "One", body: "#{"a" * 40}!")
       expect_raises(Burl::MCP::Tools::ToolFailure, /pattern too expensive.*line 0 hit the regex engine's limit/) do
         tools.call("burl_note_grep", args(%({"id":#{one.id},"pattern":"(a+)+$","regex":true})))
       end
     end
+  end
+
+  # The budget is checked before every line, so a grep stops at most one
+  # line past it. With no budget at all the deadline has already passed,
+  # so at most one line is matched (none, when time moved before the first
+  # check). Load only moves time on, so it can only make that fewer. A
+  # check every N lines matches N.
+  it "checks the grep budget before every line" do
+    blocks = Array.new(500) { |i| Burl::Blocks::Block.new(i.to_i64, 1_i64, "a#{i}", "line #{i}", nil, "s#{i}") }
+    called = 0
+    matcher = ->(_text : String) {
+      called += 1
+      sleep 1.millisecond
+      false
+    }
+    refusal = expect_raises(Burl::LineGrep::TooExpensive, /ran past 0s with \d+ of 500 lines still to search/) do
+      Burl::LineGrep.matching(blocks, 0, matcher, Time::Span.zero)
+    end
+    called.should be <= 1
+    refusal.message.not_nil!.should match(/with (500|499) of 500/)
   end
 
   it "pages a large result, cutting a hunk only just before a match, and resuming after next sends every line once" do

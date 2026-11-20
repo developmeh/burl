@@ -86,13 +86,17 @@ describe Burl::OTel::Tracer do
       tracer = Burl::OTel::Tracer.new(collector.sink)
       before = Time.utc
 
-      tracer.span("burl.ui.slow_frame", started: Time.instant - 300.milliseconds) { }
+      started = Time.instant - 300.milliseconds
+      tracer.span("burl.ui.slow_frame", started: started) { }
+      since = Time.instant - started
 
       span = collector.last
       span.duration_nanos.not_nil!.should be >= 300_000_000
-      # Under a minute: an empty block, so anything near that is a wrong
-      # clock, not a slow box (1 s until plan 281 LOADBOUNDS-2).
-      span.duration_nanos.not_nil!.should be < 60_000_000_000
+      # No longer than this spec measured from the same `started` on the
+      # same clock, after the span ended: a wrong clock lands outside it,
+      # and a slow box moves both together. Not a fixed ceiling (plan 281
+      # LOADBOUNDS-3; under 60 s after LOADBOUNDS-2, 1 s before).
+      span.duration_nanos.not_nil!.should be <= since.total_nanoseconds.to_i64
       # Its wall start is about 300 ms before the call, not at it.
       (before.to_unix_ns - span.start_unix_nano).should be >= 290_000_000
     end
