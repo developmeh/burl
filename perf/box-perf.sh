@@ -86,6 +86,9 @@ else
   rest=$(printf ' %q' "$@")
   remote_run "$perf/bin/burl-perf '$remote/notebook.burl' $(printf %q "$n") '$remote/out'$rest" >&2
 fi
-scp -q -o BatchMode=yes "$host:$remote/out/*" "$out/"
+# -r: the out dir holds frames/ (the frame logs run.sh keeps, plan 1509),
+# and a plain scp of a directory fails the whole copy with "not a regular
+# file" after the summary has arrived.
+scp -q -r -o BatchMode=yes "$host:$remote/out/*" "$out/"
 cat "$out/summary.txt"
 echo "box-perf: kept in $out" >&2
