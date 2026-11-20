@@ -48,7 +48,7 @@ seen to have happened:
 ```
 
 It refuses a busy session (typed input would queue behind the running turn
-and land later), a screen it cannot read, and your own pane. `/clear` does
+and land later; both its screen and Claude Code's own status are read), a screen it cannot read, and your own pane. `/clear` does
 not restart MCP servers, so the kickoff says so; run `fleet-mcp.sh` and
 Reconnect any stale server. The typing goes through the same empty-prompt
 probe as `zpane.sh`, and is not yet exercised against a live pane: try it on

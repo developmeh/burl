@@ -23,6 +23,7 @@ fleet-refresh.sh~s/\[ "\$send" = 1 \] || { echo "kickoff not sent: it needs --se
 fleet-refresh.sh~s/if \[ "\$pane" = "terminal_\${ZELLIJ_PANE_ID:-}" \]; then/if false; then/~refuses-its-own-pane
 fleet-refresh.sh~s/NOT restarted by the clear/restarted by the clear/~kickoff-says-mcp-is-kept
 fleet-refresh.sh~s/at Paul's request/for you/~kickoff-is-labelled
+fleet-refresh.sh~s/  busy) echo "\$name (\$pane) is busy: Claude Code.s own status.*$/  busy) true ;;/~refuses-when-claude-codes-status-is-busy
 ENDM
   exit $?
 fi
@@ -59,6 +60,18 @@ reset idle; run dup 1234 --clear --send
 [ "$rc" = 1 ] && [ "$(sends)" = 0 ] && ! grep -qE '^action write' "$W/zellij.log" && ok refuses-several || bad refuses-several "rc=$rc err='$err'"
 run lane-a 12x4 --clear --send; [ "$rc" = 2 ] && ok refuses-a-non-numeric-handoff-id || bad refuses-a-non-numeric-handoff-id "rc=$rc"
 run lane-a; [ "$rc" = 2 ] && ok usage-exits-2 || bad usage-exits-2 "rc=$rc"
+
+# Claude Code's own status refuses too, though the screen reads idle; "shell"
+# (a background shell) does not refuse.
+mkdir -p "$W/sessions"; export FLEET_SESSIONS_DIR=$W/sessions
+echo '{"pid":810,"status":"busy"}' >"$W/sessions/810.json"
+reset idle; run lane-a 1234 --clear --send
+if [ "$rc" = 1 ] && printf '%s' "$err" | grep -q "own status" && [ "$(sends)" = 0 ] && ! grep -qE '^action write' "$W/zellij.log"; then ok refuses-when-claude-codes-status-is-busy
+else bad refuses-when-claude-codes-status-is-busy "rc=$rc sends=$(sends) err='$err'"; fi
+echo '{"pid":810,"status":"shell"}' >"$W/sessions/810.json"
+reset idle; run lane-a 1234 --clear --send
+[ "$rc" = 0 ] && [ "$(sends)" = 1 ] && printf '%s' "$err" | grep -q 'background shell' && ok a-background-shell-does-not-refuse || bad a-background-shell-does-not-refuse "rc=$rc sends=$(sends) err='$err'"
+echo '{"pid":810,"status":"idle"}' >"$W/sessions/810.json"
 
 # --- the refresh itself (the presence the refusals are controls for) ---
 reset idle; run lane-a 1234 --clear --send

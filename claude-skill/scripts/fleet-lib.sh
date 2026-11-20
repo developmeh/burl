@@ -129,3 +129,68 @@ fleet_cc_send() {
   [ -x "$HOME/repos/cc-uds/bin/cc-send" ] && { printf '%s\n' "$HOME/repos/cc-uds/bin/cc-send"; return 0; }
   return 1
 }
+
+# fleet_mcp_installed: the installed burl-mcp's resolved path.
+fleet_mcp_installed() { fleet_resolve "${FLEET_MCP_INSTALLED:-$HOME/.nix-profile/bin/burl-mcp}"; }
+# fleet_mcp_version_of <path>: the store directory's name carries the version:
+# .../<hash>-burl-mcp-<ver>/bin/burl-mcp. Nothing is executed to learn it.
+fleet_mcp_version_of() { printf '%s\n' "$1" | sed -n 's,.*/[a-z0-9]*-burl-mcp-\([^/]*\)/bin/burl-mcp$,\1,p'; }
+
+# fleet_mcp_marked: every burl-mcp child of every fleet session, one
+# tab-separated row each: pane, title, claude pid, server pid, binary,
+# notebook, start time, kind, role.
+fleet_mcp_marked() {
+  local proc table tab rows marked pane _tab title num cpid p z exe nb st kind
+  proc=$(fleet_proc); table=$(fleet_proc_table); tab=$(printf '\t')
+  # Every burl-mcp child of a session, one tab-separated row each: pane, title,
+  # claude pid, server pid, binary, notebook, start time (/proc stat field 22:
+  # never a /proc directory's mtime, which is not when the process started), and
+  # its kind: "mod" when BURL_MOD_NOTEBOOK is in its environment (the burl mod's
+  # own notebook server, started by bin/burl-notebook), else "srv". The kind
+  # comes from the environment and never from the path or argv: a mod server can
+  # run ~/.nix-profile/bin/burl-mcp with exactly a burl-burl server's argv.
+  rows=""
+  while IFS="$tab" read -r pane _tab title; do
+    [ -n "$pane" ] || continue
+    num=${pane#terminal_}
+    cpid=$(fleet_session_pid "$num" "$table") || continue
+    while read -r p z; do
+      [ "$z" = "$num" ] || continue
+      exe=$(readlink "$proc/$p/exe" 2>/dev/null) || continue
+      case $exe in */bin/burl-mcp*) ;; *) continue ;; esac
+      nb=$(tr '\0' '\n' <"$proc/$p/cmdline" 2>/dev/null | sed -n 2p)
+      st=$(sed 's/.*) //' "$proc/$p/stat" 2>/dev/null | cut -d' ' -f20)
+      kind=srv
+      [ "$({ tr '\0' '\n' <"$proc/$p/environ" | grep -c '^BURL_MOD_NOTEBOOK='; } 2>/dev/null)" -gt 0 ] && kind=mod
+      rows="$rows$pane$tab$title$tab$cpid$tab$p$tab$exe$tab$nb$tab${st:-0}$tab$kind
+"
+    done <<ENDTABLE
+$table
+ENDTABLE
+  done <<ENDPANES
+$(fleet_panes)
+ENDPANES
+
+  # A Reconnect leaves the old server running beside the new one (measured
+  # 2026-11-20: several burl.burl servers under one session, started days apart,
+  # all children of the one claude). The newest of a session's servers for a
+  # notebook is taken as the live one. That is an inference from start times,
+  # not a read of which one the session talks to; the older ones are listed as
+  # SUPERSEDED and are not counted as a server to reconnect. A mod server is
+  # never in that contest: it is compared with nothing and never superseded.
+  marked=$(printf '%s' "$rows" | awk -F'\t' '
+    { r[NR] = $0; if ($8 == "mod") next; k = $1 "|" $6; if (!(k in m) || $7 + 0 > m[k] + 0) m[k] = $7 }
+    END { for (i = 1; i <= NR; i++) { split(r[i], f, "\t"); k = f[1] "|" f[6]
+          role = (f[8] == "mod") ? "mod" : ((f[7] + 0 == m[k] + 0) ? "live" : "superseded")
+          print r[i] "\t" role } }')
+  printf '%s\n' "$marked"
+}
+
+# fleet_session_status <claude pid>: Claude Code's own status for that session
+# (busy, idle, shell, ...) from sessions/<pid>.json, or nothing when the file
+# or jq is missing. Read-only; no pane is touched.
+fleet_session_status() {
+  command -v jq >/dev/null 2>&1 || return 1
+  [ -r "${FLEET_SESSIONS_DIR:-$HOME/.claude/sessions}/$1.json" ] || return 1
+  jq -r '.status // empty' "${FLEET_SESSIONS_DIR:-$HOME/.claude/sessions}/$1.json" 2>/dev/null
+}

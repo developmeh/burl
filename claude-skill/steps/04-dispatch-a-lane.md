@@ -75,6 +75,16 @@ the notebook's schema version, and prints the fix for each stale one:
 changes nothing. A Reconnect leaves the old server running beside the new
 one, so older servers are listed as superseded and not counted.
 
+To see the whole fleet on one screen:
+
+```
+<skill>/scripts/fleet-status.sh
+```
+
+One row per session: name, tab, pane, state (Claude Code's own status:
+busy, idle, shell), model, bound note, its MCP servers against the installed
+one, and worktree. It only reads, moves no focus, and reads no pane's screen.
+
 ## 4. Brief it
 
 When its socket appears in `ListAgents`, send one brief, complete in

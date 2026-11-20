@@ -58,6 +58,17 @@ case $state in
   *) echo "cannot tell whether $name ($pane) is busy (its footer shows neither marker); refusing. Nothing was typed or sent." >&2; exit 1 ;;
 esac
 
+# A second look that needs no pane: Claude Code's own status for the session.
+# Either source saying busy refuses. "shell" (a background shell is running) is
+# not a running turn, so it does not refuse, and is said.
+cpid=$(fleet_session_pid "${pane#terminal_}" "$(fleet_proc_table)") || cpid=""
+sstatus=""; [ -n "$cpid" ] && sstatus=$(fleet_session_status "$cpid")
+[ -n "$sstatus" ] || echo "note: Claude Code's own status for $name could not be read (no jq or no session file); only its screen was checked" >&2
+case $sstatus in
+  busy) echo "$name ($pane) is busy: Claude Code's own status for it reads busy (its screen read idle). Nothing was typed or sent." >&2; exit 1 ;;
+  shell) echo "note: $name has a background shell running; refreshing does not stop it" >&2 ;;
+esac
+
 sender=${FLEET_SENDER:-burl-coordinator}
 kick="Kickoff sent by $sender at Paul's request (fleet-refresh.sh), after /clear: your context was cleared and you are $name. Your MCP servers were NOT restarted by the clear; if a notebook write is refused, run fleet-mcp.sh and Reconnect the stale server. Read your handoff, burl note $note (burl_note_read $note), and follow it. Your first reply confirms your model and a complete:true guidance read."
 

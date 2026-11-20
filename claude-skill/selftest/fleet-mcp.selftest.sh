@@ -11,15 +11,15 @@ S=${FLEET_SCRIPT_DIR:-$here/../scripts}
 
 if [ "${1-}" = --mutants ]; then
   mutants_run "$here/fleet-mcp.selftest.sh" "$S" <<'ENDM'
-fleet-mcp.sh~s|^proc=\$(fleet_proc)|proc=$(fleet_proc); zellij action write-chars x|~no-zellij-side-effect
+fleet-mcp.sh~s|^installed=\$(fleet_mcp_installed)|installed=$(fleet_mcp_installed); zellij action write-chars x|~no-zellij-side-effect
 fleet-mcp.sh~s|^iv=\(.*\)$|iv=\1; "$installed" --version >/dev/null 2>\&1|~never-executes-burl-mcp
-fleet-mcp.sh~s|^    case \$exe in \*/bin/burl-mcp\*) ;; \*) continue ;; esac|&; kill "$p" 2>/dev/null|~never-signals-a-process
+fleet-lib.sh~s|^      case \$exe in \*/bin/burl-mcp\*) ;; \*) continue ;; esac|&; kill "$p" 2>/dev/null|~never-signals-a-process
 fleet-mcp.sh~s/ -readonly//~notebooks-opened-read-only
 fleet-mcp.sh~s/\[ "\$exe" != "\$installed" \]/false/~flags-a-stale-server
 fleet-mcp.sh~s/\[ "\$role" = superseded \]/false/~superseded-is-not-stale
 fleet-mcp.sh~s/^  exit 1$/  exit 0/~exit-1-on-stale
-fleet-mcp.sh~s/BURL_MOD_NOTEBOOK=/BURL_NOPE=/~mod-server-is-classified-by-environ
-fleet-mcp.sh~s|^    st=.*$|    st=$(ls -ld --time-style=+%s "$proc/$p" \| awk '{print $6}')|~newest-is-by-start-time-not-directory-mtime
+fleet-lib.sh~s/BURL_MOD_NOTEBOOK=/BURL_NOPE=/~mod-server-is-classified-by-environ
+fleet-lib.sh~s|^      st=.*$|      st=$(ls -ld --time-style=+%s "$proc/$p" \| awk '{print $6}')|~newest-is-by-start-time-not-directory-mtime
 fleet-lib.sh~s/-S "\$sd\/\$p.sock"/-e "$sd\/$p.sock"/~session-is-the-pid-with-a-socket
 ENDM
   exit $?

@@ -948,7 +948,7 @@
       # requires the named check to fail. Under bash 4+ and under bash 3.2,
       # macOS's /bin/bash.
       checks.claude-skill-fleet-helpers = pkgs.runCommand "claude-skill-fleet-helpers"
-        { nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.gnugrep pkgs.gnused pkgs.gawk pkgs.sqlite pkgs.perl ]; }
+        { nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.gnugrep pkgs.gnused pkgs.gawk pkgs.sqlite pkgs.perl pkgs.jq ]; }
         ''
           fail() { echo "FAILED claude-skill-fleet-helpers: $*"; exit 1; }
           cp -R ${skillSrc} skill
