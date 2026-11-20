@@ -366,14 +366,25 @@ module Burl
       # you, however the card was opened -- the bell's row, the gutter, or
       # CONTEXT's list (REVIEW 1522 item 2, Paul 2026-11-18). The bell is
       # counted again when a mark was written.
-      def open_remark_card!(line_id : String) : Nil
+      #
+      # `read: false` opens it unread, for a caller opening many at once,
+      # which then reads them all in one write (`#open_remark_cards!`).
+      def open_remark_card!(line_id : String, read : Bool = true) : Nil
         id = @body_note_id || return
         (@remark_cards[id] ||= Set(String).new) << line_id
-        mark_remarks_read!(line_id)
+        mark_remarks_read!([line_id]) if read
       end
 
-      private def mark_remarks_read!(line_id : String) : Nil
-        refresh_seen! if remark_news.read_line!(line_id).wrote
+      # Many cards opened at once -- Expand all, a reading mark's lines --
+      # read in one write and counted once (burl-support2, on S2).
+      def open_remark_cards!(line_ids : Enumerable(String)) : Nil
+        line_ids.each { |line_id| open_remark_card!(line_id, read: false) }
+        mark_remarks_read!(line_ids)
+      end
+
+      private def mark_remarks_read!(line_ids : Enumerable(String)) : Nil
+        return if line_ids.empty?
+        refresh_seen! if remark_news.read_lines!(line_ids).wrote
       rescue SQLite3::Exception
       end
 

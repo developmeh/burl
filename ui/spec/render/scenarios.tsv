@@ -7918,7 +7918,7 @@ updates-back-no-card	expand-all,remote-age:30,enable-changes,remote-insert:-1:An
 updates-back-card-control	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758,click:600:184,pointer:700:21,wait:1	4	1280x800
 updates-narrow-900	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:560:590,click:220:558	4	900x600
 updates-narrow-1000	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:660:690,click:320:658	4	1000x700
-updates-narrow-1100	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:760:690,click:420:658	4	1100x700
+updates-narrow-1200	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:860:690,click:520:658	4	1200x700
 updates-back-narrow	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:360:440,click:40:408,click:400:158,click:345:16	4	700x450
 updates-day-holds	expand-all,remote-age:1439m,enable-changes,click:999:790,click:680:758,click:555:42	4	1280x800
 updates-day-rolls	expand-all,remote-age:1439m,enable-changes,click:999:790,click:680:758,click:555:42,wait:120	4	1280x800
@@ -8343,3 +8343,34 @@ bell-remarks-own	expand-all,enable-changes,edit-body,select-all,clipboard:mine a
 # 1522's "not measured": the narrowest window with three numbers in the
 # footer, the bell's elastic neighbour giving way.
 bell-remarks-narrow	expand-all,enable-changes,edit-body,select-all,clipboard:mine at the desk\na plain line under it\nthird line remarked,paste,annotate-as:0:burl-mcp on lenovo:is this still true,annotate-as:0:burl-mcp on lenovo:then note it in HANDOFF under the open questions,annotate-as:2:burl-mcp on lenovo:check this against the golden before merging,escape	4	500x300
+
+# Plan 369, REVIEW 1522 S3 (frame 369-R2): new remarks in the Updates view.
+# Welcome's first line gets an agent's remark and a reply, and its lines do
+# not change; Getting started gets a line. Since you looked lists both:
+# Welcome as a remark-only row with a '✎ 2 new' marker, and the count line
+# counts the remarks.
+updates-remarks	expand-all,enable-changes,annotate-as:0:burl-mcp on lenovo:then note it in HANDOFF under the open questions,annotate-as:0:burl-mcp on lenovo:yes re-measured,down,remote-insert:-1:An agent added this line.,open-bell,click:600:758	4	1280x800
+# The remarks chip on: only the notes with new remarks, the tabs dimmed.
+# The chip's x is read from updates-remarks' manifest.
+updates-remarks-chip	expand-all,enable-changes,annotate-as:0:burl-mcp on lenovo:then note it in HANDOFF under the open questions,annotate-as:0:burl-mcp on lenovo:yes re-measured,down,remote-insert:-1:An agent added this line.,open-bell,click:600:758,click:880:42	4	1280x800
+# A row of the chip's list lands on the remarked line with its card open,
+# and the remarks there stop being new, as a bell Remarks row does.
+updates-remarks-row-click	expand-all,enable-changes,annotate-as:0:burl-mcp on lenovo:then note it in HANDOFF under the open questions,annotate-as:0:burl-mcp on lenovo:yes re-measured,down,remote-insert:-1:An agent added this line.,open-bell,click:600:758,click:880:42,click:500:130	4	1280x800
+
+# Plan 369, REVIEW 1522 S4 (frames 369-R3 to R4b): Clear all. bell-popup's
+# two changed notes; Clear all sits at the count line's right end.
+clear-all-bell	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790	4	1280x800
+# Pressed: the tab empties at once, no question, and the strip takes the
+# foot row with Undo (R4).
+clear-all-bell-cleared	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:960:624	4	1280x800
+# Undo: the two notes read as changed again, and the strip is gone.
+clear-all-bell-undo	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:960:624,click:1033:755	4	1280x800
+# The Updates view's 'you looked' line with Clear all at its end (R3b),
+# and after it, the empty state with the strip under it (R4b).
+clear-all-updates	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758	4	1280x800
+clear-all-updates-cleared	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758,click:990:82	4	1280x800
+# The Remarks tab's own Clear all (369-R3 on the Remarks tab): bell-remarks-tab's
+# three remarks, cleared at once; the strip counts remarks, and Changes keeps its 1.
+# Its Clear all's x and y are read from bell-remarks-tab's manifest
+# (panel.bell.clear_all 953,616 36x16).
+clear-all-bell-remarks-cleared	expand-all,enable-changes,edit-body,select-all,clipboard:mine at the desk\na plain line under it\nthird line remarked,paste,annotate-as:0:burl-mcp on lenovo:is this still true,annotate-as:0:burl-mcp on lenovo:then note it in HANDOFF under the open questions,annotate-as:2:burl-mcp on lenovo:check this against the golden before merging,escape,open-bell,click:660:645,click:971:624	4	1280x800

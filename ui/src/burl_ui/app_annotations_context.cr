@@ -183,7 +183,7 @@ module Burl
         if annotations_all_expanded?
           remarked_line_ids.each { |line_id| close_remark_card!(line_id) }
         else
-          remarked_line_ids.each { |line_id| open_remark_card!(line_id) }
+          open_remark_cards!(remarked_line_ids)
         end
       end
 

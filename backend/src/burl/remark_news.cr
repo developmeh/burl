@@ -1,6 +1,7 @@
 require "./annotations"
 require "./device_id"
 require "./seen_marks"
+require "./write_transaction"
 
 module Burl
   # Which remarks are new to the person at this machine (plan 369, REVIEW
@@ -53,8 +54,38 @@ module Burl
     # Mark every live remark on `line_stable_id` read: its card has been
     # open (item 2). Best-effort, as every `SeenMarks` write is.
     def read_line!(line_stable_id : String) : SeenMarks::Outcome
-      ids = live.select { |a| a.line_stable_id == line_stable_id }.map(&.stable_id)
+      read_lines!([line_stable_id])
+    end
+
+    # Every line in `line_stable_ids` read in one write: Expand all opens
+    # many cards at once (burl-support2, on S2).
+    def read_lines!(line_stable_ids : Enumerable(String)) : SeenMarks::Outcome
+      wanted = line_stable_ids.to_set
+      ids = live.select { |a| wanted.includes?(a.line_stable_id) }.map(&.stable_id)
       @marks.mark!(ids.map { |id| {id, SeenMarks::REMARK} })
+    end
+
+    # Every remark new to this person, by stable id: what Clear all reads
+    # (S4).
+    def unread_ids : Array(String)
+      unread.map(&.stable_id)
+    end
+
+    # Marks `ids` read on `conn`, and forgets those marks again for an
+    # undo, each inside the caller's one write (S4, burl-support2's F1).
+    def read_on(conn : DB::Connection, ids : Array(String)) : Nil
+      ids.each do |id|
+        conn.exec(<<-SQL, id, SeenMarks.person(@device), SeenMarks::REMARK)
+          INSERT INTO note_seen (note_stable_id, device, seen_hash) VALUES (?, ?, ?)
+          ON CONFLICT(note_stable_id, device) DO UPDATE SET seen_hash = excluded.seen_hash
+          SQL
+      end
+    end
+
+    def unread_on(conn : DB::Connection, ids : Array(String)) : Nil
+      ids.each do |id|
+        conn.exec("DELETE FROM note_seen WHERE note_stable_id = ? AND device = ?", id, SeenMarks.person(@device))
+      end
     end
 
     private def unread : Array(Annotations::Annotation)
@@ -63,8 +94,12 @@ module Burl
       rows.reject { |a| held.has_key?(a.stable_id) }
     end
 
+    # Live remarks: neither retired nor removed, and not on an archived
+    # note. Paul, 2026-11-18 (REVIEW 1522): archived notes are left out of
+    # "since you looked", and the bell counts what the list shows.
     private def live : Array(Annotations::Annotation)
-      Annotations.new(@db).all.reject(&.retired?)
+      archived = @db.query_all("SELECT stable_id FROM notes WHERE archived = 1", as: String).to_set
+      Annotations.new(@db).all.reject { |a| a.retired? || archived.includes?(a.note_stable_id) }
     end
   end
 end

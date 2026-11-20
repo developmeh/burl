@@ -271,6 +271,41 @@ module Burl
       true
     end
 
+    # This machine's stored mark for the note, raw, or nil for none: what
+    # Clear all keeps aside so its undo can put the mark back exactly,
+    # absence included (REVIEW 1522 S4).
+    def raw_mark(note_stable_id : String) : Bytes?
+      @db.query_one?("SELECT seen_hash FROM note_seen WHERE note_stable_id = ? AND device = ?",
+        note_stable_id, @device, as: Bytes)
+    end
+
+    # Puts marks `#raw_mark` read back, on `conn`, inside the caller's one
+    # write: the row as it was, or no row.
+    def restore_marks_on(conn : DB::Connection, marks : Array({String, Bytes?})) : Nil
+      marks.each do |(stable_id, mark)|
+        if mark
+          conn.exec(<<-SQL, stable_id, @device, mark)
+            INSERT INTO note_seen (note_stable_id, device, seen_hash) VALUES (?, ?, ?)
+            ON CONFLICT(note_stable_id, device) DO UPDATE SET seen_hash = excluded.seen_hash
+            SQL
+        else
+          conn.exec("DELETE FROM note_seen WHERE note_stable_id = ? AND device = ?", stable_id, @device)
+        end
+      end
+    end
+
+    # `#mark!` on `conn`, inside the caller's one write: the note as it is
+    # now, `hash` being its hash, read before the write opened.
+    def mark_on(conn : DB::Connection, note_stable_id : String, hash : String) : Nil
+      conn.exec(<<-SQL, note_stable_id, @device, Merkle.bin(hash))
+        INSERT INTO note_seen (note_stable_id, device, seen_hash)
+        VALUES (?, ?, ?)
+        ON CONFLICT(note_stable_id, device)
+          DO UPDATE SET seen_hash = excluded.seen_hash,
+                        seen_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+        SQL
+    end
+
     # The hash this machine last looked at for the note, or nil. Nil for
     # the catch-up mark too, which is not a note.
     def seen_hash(note_stable_id : String) : String?

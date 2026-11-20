@@ -1,0 +1,5 @@
+# REVIEW 1522 S3: the remarks chip lists only the notes with new remarks.
+updates true
+updates_remarks_filter true
+updates_filter false
+updates_rows Welcome

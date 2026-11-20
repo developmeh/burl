@@ -7,4 +7,5 @@ attachment.rename	Rename attachment {file: attachment} of {note: note} to {name:
 note.archive	Archive {id: note}	burl_note_archive	writes	id:note
 note.from_template	Make note {title: text} under {parent: note} from template {template: note}	burl_note_from_template	writes	title:text parent:note template:note
 note.retitle	Rename {id: note} to {title: text}	burl_note_rename	writes	id:note title:text
+seen.clear_all	Clear all {list: text}	(no tool)	writes	list:text
 task.move	Move open tasks of {project: text} from {from: note} to {to: note}	burl_task_move_to_note	writes	project:text from:note to:note

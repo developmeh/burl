@@ -1,0 +1,7 @@
+# REVIEW 1522 S3, frame 369-R2: since you looked lists a note whose only
+# news is remarks, beside the note whose lines changed.
+updates true
+updates_window looked
+updates_remarks_filter false
+bell_remarks 2
+updates_rows Getting started | Welcome

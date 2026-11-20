@@ -55,6 +55,7 @@ module Burl
                     # approved). DejaVuSans covers it: `fc-query` on the
                     # flake's `dejavu_fonts` reports the range `2190-2311`.
                     0x22EF,
+                    0x270E,
                     # U+FFFC OBJECT REPLACEMENT CHARACTER -- the anchor a richtext
                     # image occupies (#91). Unicode's own "an object is here",
                     # and chosen because it is the one thing in this list a person

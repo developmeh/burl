@@ -2,7 +2,7 @@
 # At 900x600 the pane (400-660) is too narrow for the tabs and the filter on
 # one line: '? open questions' takes its own line under the tabs, inside
 # the pane, and the count line is cut with '..' at the pane's inset
-# (burl-coordinator). The unwrapped control is updates-narrow-1100.
+# (burl-coordinator). The unwrapped control is updates-narrow-1200.
 updates true
 region_within body.updates.filter body.updates
 region_within body.updates.count body.updates

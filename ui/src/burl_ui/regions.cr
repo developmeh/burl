@@ -267,10 +267,13 @@ module Burl
         body.updates
         body.updates.tab
         body.updates.filter
+        body.updates.remarks_filter
         body.updates.row
         body.updates.further
         body.updates.turn_on
         body.updates.count
+        body.updates.clear_all
+        body.updates.undo
         body.updates_back
         body.note_find
         body.note_find.field
@@ -407,6 +410,8 @@ module Burl
         panel.bell.open_updates
         panel.bell.turn_on
         panel.bell.tab
+        panel.bell.clear_all
+        panel.bell.undo
         panel.composition
         panel.composition.border
         panel.composition.outline

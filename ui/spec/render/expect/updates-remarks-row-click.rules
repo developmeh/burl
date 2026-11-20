@@ -1,0 +1,6 @@
+# REVIEW 1522 S3: a remark row opens its line's card, which reads it, and
+# offers the way back to the list.
+updates false
+updates_back true
+remark_cards 1
+bell_remarks 0

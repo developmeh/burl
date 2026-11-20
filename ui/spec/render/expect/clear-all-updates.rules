@@ -1,0 +1,4 @@
+# REVIEW 1522 S4, 369-R3b: Clear all at the "you looked" line's end.
+updates true
+updates_window looked
+region_count body.updates.clear_all 1

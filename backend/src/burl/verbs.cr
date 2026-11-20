@@ -95,7 +95,13 @@ module Burl
       result_slot : String? = nil,
       guards : String? = nil,
       guards_reason : String? = nil,
-      source : Source = Source::BuiltIn
+      source : Source = Source::BuiltIn,
+      # Whether the verb is an MCP tool. Every verb is, but one that acts on
+      # the person's own reading of the notebook: `seen.clear_all` would let
+      # an agent clear the person's bell (Paul, 2026-11-18, REVIEW 1522 S4:
+      # "seen.clear_all is NOT an MCP tool"). It is still a verb: the app,
+      # a `verb:` step and the verb search find it.
+      mcp : Bool = true
 
     # A refusal a caller can act on: a missing argument, a note that does
     # not exist, a note already archived. The MCP turns it into a tool
@@ -249,9 +255,10 @@ module Burl
       REGISTRY.find { |verb| verb.verb_spec.name == name }
     end
 
-    # The verb whose MCP tool is `tool`, or nil.
+    # The verb whose MCP tool is `tool`, or nil. A verb that is not an MCP
+    # tool is not found by its tool's name either, so no call reaches it.
     def self.by_tool(tool : String) : VerbForward?
-      REGISTRY.find { |verb| verb.verb_spec.tool == tool }
+      REGISTRY.find { |verb| verb.verb_spec.mcp && verb.verb_spec.tool == tool }
     end
 
     # The one search over verbs. The MCP's `burl_verb_search` calls it,
@@ -340,6 +347,7 @@ require "./verbs/task_move"
 require "./verbs/attachment_rename"
 require "./verbs/attachment_move"
 require "./verbs/note_from_template"
+require "./verbs/seen_clear_all"
 
 module Burl
   module Verbs
@@ -353,6 +361,7 @@ module Burl
       AttachmentRename.new,
       AttachmentMove.new,
       NoteFromTemplate.new,
+      SeenClearAll.new,
     ] of VerbForward
   end
 end

@@ -7,9 +7,9 @@ module Burl
     class App
       # Text at an SVG baseline, as the frames place it (`#bell_text`).
       private def updates_text(text : String, x : Int32, baseline : Int32, size : Int32,
-                               color : Raylib::Color) : Int32
-        draw_text(text, x, baseline - size * 4 // 5, size, color)
-        measure_text(text, size)
+                               color : Raylib::Color, face : Fonts::Face = Fonts::Face::Regular) : Int32
+        draw_text(text, x, baseline - size * 4 // 5, size, color, face)
+        measure_text(text, size, face)
       end
 
       # The line under the control row, cut with ".." at the pane's inset as
@@ -17,7 +17,11 @@ module Burl
       # with a wrapped filter. Its region is what it drew.
       private def draw_updates_count(text : String, x : Int32) : Nil
         baseline = UPDATES_COUNT_Y + updates_dy
-        cut = Footer.truncate(text, updates_right - x) { |s| measure_text(s, UPDATES_LINE_PX) }
+        clear_w = updates_clear_offered? ? measure_text(CLEAR_ALL, UPDATES_LINE_PX) + 16 : 0
+        cut = Footer.truncate(text, updates_right - x - clear_w) { |s| measure_text(s, UPDATES_LINE_PX) }
+        if updates_clear_offered?
+          updates_text(CLEAR_ALL, updates_right - measure_text(CLEAR_ALL, UPDATES_LINE_PX), baseline, UPDATES_LINE_PX, Palette.link)
+        end
         w = updates_text(cut, x, baseline, UPDATES_LINE_PX, Chrome.hint)
         record_region("body.updates.count", x, baseline - UPDATES_LINE_PX, w, UPDATES_LINE_PX + 4)
       end
@@ -29,6 +33,8 @@ module Burl
         x = body_text_x
         if @updates_filter
           draw_updates_asking(x)
+        elsif @updates_remarks
+          draw_updates_remarked(x)
         elsif updates_strip?
           draw_updates_count(UpdatesFace.off_line(@bell.try(&.open) || 0), x)
           draw_updates_strip(x)
@@ -37,11 +43,14 @@ module Burl
         end
         updates_targets.each do |hit|
           name = case hit.target
-                 in .tab?     then "body.updates.tab"
-                 in .filter?  then "body.updates.filter"
-                 in .row?     then "body.updates.row"
-                 in .further? then "body.updates.further"
-                 in .turn_on? then "body.updates.turn_on"
+                 in .tab?            then "body.updates.tab"
+                 in .filter?         then "body.updates.filter"
+                 in .remarks_filter? then "body.updates.remarks_filter"
+                 in .row?            then "body.updates.row"
+                 in .further?        then "body.updates.further"
+                 in .turn_on?        then "body.updates.turn_on"
+                 in .clear_all?      then "body.updates.clear_all"
+                 in .undo?           then "body.updates.undo"
                  end
           record_region(name, *hit.rect)
         end
@@ -51,7 +60,7 @@ module Burl
       # search's header row (`#draw_virtual_header`).
       private def draw_updates_header : Nil
         y = virtual_header_top + (TASKS_HEADER_H - MENU_FONT_SIZE) // 2
-        title = UpdatesFace.title(@updates_filter)
+        title = UpdatesFace.title(@updates_filter, @updates_remarks)
         draw_text(title, body_text_x, y, MENU_FONT_SIZE, tasks_label_color)
         hint_x = body_text_x + measure_text(title, MENU_FONT_SIZE) + 2 * TASKS_CHIP_PAD
         draw_text(UpdatesFace::ESC_HINT, hint_x, y, MENU_FONT_SIZE, tasks_label_color)
@@ -62,7 +71,11 @@ module Burl
       private def draw_updates_controls : Nil
         updates_text(UpdatesFace::SINCE, body_text_x, virtual_lens_y + 15, UPDATES_SINCE_PX, Chrome.hint)
         each_updates_control do |target, window, label, x, y, w|
-          lit = target.filter? ? @updates_filter : (!updates_tabs_dim? && window == @updates_window)
+          lit = case target
+                when .filter?         then @updates_filter
+                when .remarks_filter? then @updates_remarks
+                else                       !updates_tabs_dim? && window == @updates_window
+                end
           dim = target.tab? && updates_tabs_dim?
           Raylib.draw_rectangle(x, y, w, TASKS_CHIP_H, HIGHLIGHT) if lit
           colour = lit ? tasks_chip_on_color : (dim ? tasks_chip_dim_color : tasks_chip_off_color)
@@ -77,10 +90,28 @@ module Burl
           return
         end
         open = @bell.try(&.open) || 0
-        draw_updates_count(UpdatesFace.count_line(@updates_window, @updates_rows.size, open), x)
+        remarks = @updates_rows.sum(&.remarks)
+        draw_updates_count(UpdatesFace.count_line(@updates_window, @updates_rows.size, open, remarks), x)
+        draw_updates_change_rows(@updates_rows, x)
+      end
+
+      # The remarks chip's list: a row per note with remarks new to you,
+      # saying how many and whose newest (369-R2).
+      private def draw_updates_remarked(x : Int32) : Nil
+        if @updates_remarked.empty?
+          draw_updates_count(UpdatesFace::NO_REMARKS, x)
+          return
+        end
+        draw_updates_count(UpdatesFace.remarks_line(@updates_remarked.sum(&.remarks), @updates_remarked.size), x)
+        draw_updates_change_rows(@updates_remarked, x)
+      end
+
+      # Rows of the change list's shape: title and markers, then when ·
+      # what changed, or what was remarked.
+      private def draw_updates_change_rows(rows : Array(Burl::Updates::Row), x : Int32) : Nil
         each_updates_row_band do |i, y|
-          row = @updates_rows[i]
-          draw_updates_row_title(row.title, row.open, x, y)
+          row = rows[i]
+          draw_updates_row_title(row.title, row.open, x, y, row.remarks)
           meta_x = x + updates_text("#{BellFace.when_label(row.updated_at, CLOCK_OVERRIDE, TODAY_OVERRIDE)}#{BellFace::SEP}",
             x, y + 36, UPDATES_META_PX, Chrome.hint)
           UpdatesFace.what(row).each do |(part, kind)|
@@ -95,12 +126,22 @@ module Burl
         in BellFace::Part::Added   then Palette.seen_added
         in BellFace::Part::Changed then Palette.text
         in BellFace::Part::Removed then Palette.seen_removed
+        in BellFace::Part::Remark  then Palette.remark
         end
       end
 
       # U10, and the empty windows ruled on 2026-11-06 (P7): the sentence,
       # then the wider windows when there are any.
+      #
+      # Under them, 369-R4b's strip while a clear can be taken back.
       private def draw_updates_empty(x : Int32) : Nil
+        if cleared = cleared_at(ClearPlace::Updates)
+          Raylib.draw_rectangle(x, 134 + updates_dy, updates_right - x, 30, cleared_band)
+          updates_text(cleared.label, x + 10, 154 + updates_dy, UPDATES_META_PX, Palette.text)
+          # Bold, as 369-R4b draws it and the bell's strip does.
+          uw = measure_text(UNDO, UPDATES_META_PX, Fonts::Face::Bold)
+          updates_text(UNDO, updates_right - 10 - uw, 154 + updates_dy, UPDATES_META_PX, Palette.link, Fonts::Face::Bold)
+        end
         draw_updates_count(UpdatesFace.empty(@updates_window), x)
         return if UpdatesFace.wider(@updates_window).empty?
         updates_text(UpdatesFace::FURTHER, x, 118 + updates_dy, UPDATES_LINE_PX, Palette.text)
@@ -128,16 +169,20 @@ module Burl
         end
       end
 
-      # A row's title, and its '? N open' marker at the right (U6, U8).
-      private def draw_updates_row_title(title : String, open : Int32, x : Int32, y : Int32) : Nil
-        marker = BellFace.open_marker(open)
-        marker_w = marker ? measure_text(marker, UPDATES_MARK_PX) + 12 : 0
-        room = updates_right - x - (marker ? marker_w + 8 : 0)
+      # A row's title, and its markers at the right: '? N open' (U6, U8),
+      # and '✎ N new' left of it (369-R2), each only when it counts.
+      private def draw_updates_row_title(title : String, open : Int32, x : Int32, y : Int32, remarks : Int32 = 0) : Nil
+        markers = [BellFace.remark_marker(remarks), BellFace.open_marker(open)].compact
+        widths = markers.map { |m| measure_text(m, UPDATES_MARK_PX) + 12 }
+        used = widths.sum + widths.size * 8
+        room = updates_right - x - used
         updates_text(Footer.truncate(title, room) { |s| measure_text(s, UPDATES_TITLE_PX) }, x, y + 16, UPDATES_TITLE_PX, Palette.link)
-        return unless marker
-        mx = updates_right - marker_w
-        draw_thin_outline(mx, y + 3, marker_w, 17, Palette.link)
-        updates_text(marker, mx + 6, y + 16, UPDATES_MARK_PX, Palette.link)
+        mx = updates_right - used + 8
+        markers.each_with_index do |marker, i|
+          draw_thin_outline(mx, y + 3, widths[i], 17, Palette.link)
+          updates_text(marker, mx + 6, y + 16, UPDATES_MARK_PX, Palette.link)
+          mx += widths[i] + 8
+        end
       end
 
       # U12's strip: a grey band holding the sentence and 'Turn it on'.
@@ -203,6 +248,7 @@ module Burl
             j.field "open", @updates_open
             j.field "window", @updates_window.key
             j.field "filter", @updates_filter
+            j.field "remarks_filter", @updates_remarks
             j.field "strip", @updates_open && updates_strip?
             j.field "back", updates_back_offered?
             j.field "wrapped", @updates_open && updates_filter_wrapped?
@@ -210,6 +256,8 @@ module Burl
               j.array do
                 if @updates_filter
                   @updates_asking.each { |row| j.string row.title }
+                elsif @updates_remarks
+                  @updates_remarked.each { |row| j.string row.title }
                 elsif !updates_strip?
                   @updates_rows.each { |row| j.string row.title }
                 end

@@ -320,7 +320,7 @@ module Burl
           # Changes, or Questions with tracking off); a press on the bell's
           # second number asks for Questions after (`#open_bell_on!`).
           "open-bell" => -> {
-            (reset_bell_tab!; @mode = Mode::Bell) if bell_counted?
+            (reset_bell_tab!; forget_cleared!; @mode = Mode::Bell) if bell_counted?
             nil
           },
           # burl-ui(1) (#352), reset to the top every time it opens

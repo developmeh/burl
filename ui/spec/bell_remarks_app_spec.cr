@@ -33,8 +33,32 @@ class Burl::UI::App
     open_remark_card!(line_id)
   end
 
+  def br_open_cards!(line_ids : Array(String)) : Nil
+    open_remark_cards!(line_ids)
+  end
+
   def br_sync! : Nil
     sync_body_to_selection!
+  end
+
+  def br_open_updates_remarks! : Nil
+    open_updates!(remarks: true)
+  end
+
+  def br_updates_remarked : Array(Burl::Updates::Row)
+    @updates_remarked
+  end
+
+  # A press in the middle of the first row's target, as a click lands:
+  # through `#updates_targets`, which is what carries a row's line.
+  def br_press_first_updates_row! : Nil
+    hit = updates_targets.find!(&.target.row?)
+    x, y, w, h = hit.rect
+    updates_click(x + w // 2, y + h // 2)
+  end
+
+  def br_back_offered? : Bool
+    updates_back_offered?
   end
 
   def br_select!(id : Int64) : Nil
@@ -90,6 +114,36 @@ describe "REVIEW 1522 S2: the bell's Remarks rows and reading a card" do
       app.br_open_card!(lines[0])
       app.br_bell.remarks.should eq(2)
       app.br_bell.remarking.map(&.line_id).should eq([lines[2]])
+    end
+  end
+
+  # S3 (item 3): the Updates view's remarks chip lists the note, and its
+  # row lands on the remarked line with the card open, as the bell's does,
+  # with '← Updates' offered back.
+  it "lists remarked notes under the Updates view's remarks chip, and a row opens the line's card" do
+    br_app do |app, _notes, id, lines|
+      app.br_open_updates_remarks!
+      list = app.br_updates_remarked
+      list.map(&.note_id).should eq([id])
+      list[0].remarks.should eq(3)
+      list[0].remark_line.should eq(lines[2])
+      app.br_press_first_updates_row!
+      app.br_note_id.should eq(id)
+      app.br_card_open?(lines[2]).should be_true
+      app.br_back_offered?.should be_true
+      app.br_bell.remarks.should eq(1)
+    end
+  end
+
+  # Expand all opens many cards at once, and reads them all in one write
+  # (burl-support2, on S2).
+  it "reads every line opened at once, as Expand all opens them" do
+    br_app do |app, _notes, id, lines|
+      app.br_select!(id)
+      app.br_open_cards!([lines[0], lines[2]])
+      app.br_card_open?(lines[0]).should be_true
+      app.br_card_open?(lines[2]).should be_true
+      app.br_bell.remarks.should eq(0)
     end
   end
 end

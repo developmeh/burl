@@ -8,6 +8,31 @@ require "../src/burl_ui/updates_face"
 private alias W = Burl::Updates::Window
 
 describe Burl::UI::UpdatesFace do
+  # REVIEW 1522 S3, frame 369-R2.
+  describe "remarks (REVIEW 1522 S3)" do
+    face = Burl::UI::UpdatesFace
+
+    it "counts new remarks on the 'you looked' line only when there are any" do
+      face.count_line(W::Looked, 3, 1, 2).should eq "3 notes changed since you looked · 1 open question · 2 new remarks"
+      face.count_line(W::Looked, 3, 1, 0).should eq "3 notes changed since you looked · 1 open question"
+      face.count_line(W::Day, 3, 1, 2).should eq "3 notes changed in the last day"
+      face.remarks_line(2, 1).should eq "2 new remarks in 1 note · any time"
+      face.title(false, true).should eq "UPDATES ✎new"
+      face.title(true, true).should eq "UPDATES ?open"
+      Burl::UI::BellFace.remark_marker(2).should eq "✎ 2 new"
+      Burl::UI::BellFace.remark_marker(0).should be_nil
+    end
+
+    it "says a remark-only row's news with whose newest, and no device id for a person's" do
+      row = ->(author : String) {
+        Burl::Updates::Row.new(note_id: 1_i64, title: "T", updated_at: "", said: Burl::Updates::Said::Remarked,
+          added: 0, changed: 0, removed: 0, open: 0, remarks: 2, remark_line: "l", remark_author: author)
+      }
+      face.what(row.call("burl-mcp on lenovo")).should eq [{"2 new remarks, burl-mcp on lenovo", Burl::UI::BellFace::Part::Remark}]
+      face.what(row.call("a" * 32)).should eq [{"2 new remarks", Burl::UI::BellFace::Part::Remark}]
+    end
+  end
+
   it "titles the view, and names the filter in the title while it is on (U8)" do
     Burl::UI::UpdatesFace.title(false).should eq "UPDATES"
     Burl::UI::UpdatesFace.title(true).should eq "UPDATES ?open"

@@ -693,7 +693,10 @@ class Manifest
   getter bell : {changed: Int32?, open: Int32, popup: Bool, tab: String, rows: Array(String), remarks: Int32}? = nil
   # Plan 369 slice 3: the Updates view as the app held it -- nil when the
   # manifest has no `updates`, which an `updates*` rule refuses.
-  getter updates : {open: Bool, window: String, filter: Bool, strip: Bool, back: Bool, wrapped: Bool, rows: Array(String)}? = nil
+  # REVIEW 1522 S4: the Clear all strip offered, as "<place>: <words>", or
+  # nil for none.
+  getter cleared : String? = nil
+  getter updates : {open: Bool, window: String, filter: Bool, strip: Bool, back: Bool, wrapped: Bool, rows: Array(String), remarks_filter: Bool}? = nil
   # S2c: each open card as drawn, `{row, remarks, rows}`.
   getter remark_cards : Array({Int32, Int32, Int32})
   # Is the pointer being offered a link or a checkbox (#514)?
@@ -1133,10 +1136,13 @@ class Manifest
        # REVIEW 1522: absent only from a manifest before the Remarks tab.
        remarks: b["remarks"]?.try(&.as_i) || 0}
     end
+    @cleared = j["cleared"]?.try(&.as_s?)
     @updates = j["updates"]?.try do |u|
       {open: u["open"].as_bool, window: u["window"].as_s, filter: u["filter"].as_bool,
        strip: u["strip"].as_bool, back: u["back"].as_bool, wrapped: u["wrapped"].as_bool,
-       rows: u["rows"].as_a.map(&.as_s)}
+       rows: u["rows"].as_a.map(&.as_s),
+       # REVIEW 1522 S3: absent only from a manifest before the remarks chip.
+       remarks_filter: u["remarks_filter"]?.try(&.as_bool) || false}
     end
     @remark_cards = remarks.try(&.["cards"]?.try(&.as_a.map { |c| {c["row"].as_i, c["remarks"].as_i, c["rows"].as_i} })) || [] of {Int32, Int32, Int32}
     # **Required, not defaulted**, for the reason `body_links`' `dangling`
@@ -2641,6 +2647,14 @@ class Rules
         check "bell: expected #{bell_want.inspect}, got #{bell_got.inspect}" do
           bell_got == bell_want
         end
+      when "cleared"
+        # REVIEW 1522 S4: `cleared <place>: <words>`, the strip offered, or
+        # `cleared -` for none.
+        cleared_want = line.split(' ', 2)[1]? || ""
+        cleared_want_v = cleared_want == "-" ? nil : cleared_want
+        check "cleared: expected #{cleared_want_v.inspect}, got #{@manifest.cleared.inspect}" do
+          @manifest.cleared == cleared_want_v
+        end
       when "bell_remarks"
         # REVIEW 1522 S2: the footer's middle number, remarks new to you.
         bell_remarks_got = @manifest.bell.try(&.[:remarks])
@@ -2667,19 +2681,21 @@ class Rules
         check "bell_rows: expected #{bell_rows_want.inspect}, got #{bell_rows_got.inspect}" do
           bell_rows_got == bell_rows_want
         end
-      when "updates", "updates_filter", "updates_strip", "updates_back", "updates_wrapped"
+      when "updates", "updates_filter", "updates_strip", "updates_back", "updates_wrapped", "updates_remarks_filter"
         # Plan 369 slice 3: `updates true|false`, whether the view is up;
         # `updates_filter`, the open-questions filter; `updates_strip`, the
         # tracking-off strip in place of the list (U12); `updates_back`,
         # whether '← Updates' is offered on the note shown (U11); `updates_wrapped`,
-        # the filter on a line of its own in a narrow pane (F1).
+        # the filter on a line of its own in a narrow pane (F1);
+        # `updates_remarks_filter`, the remarks chip (REVIEW 1522 S3).
         updates_flag_got = @manifest.updates.try do |u|
           case parts[0]
-          when "updates"         then u[:open]
-          when "updates_filter"  then u[:filter]
-          when "updates_strip"   then u[:strip]
-          when "updates_wrapped" then u[:wrapped]
-          else                        u[:back]
+          when "updates"                then u[:open]
+          when "updates_filter"         then u[:filter]
+          when "updates_strip"          then u[:strip]
+          when "updates_wrapped"        then u[:wrapped]
+          when "updates_remarks_filter" then u[:remarks_filter]
+          else                               u[:back]
           end
         end
         check "#{parts[0]}: expected #{parts[1]}, got #{updates_flag_got.inspect}" do
