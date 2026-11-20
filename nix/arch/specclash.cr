@@ -78,7 +78,9 @@
 # It can invent one in one place: a type in a parameter is keyed by its
 # last name, so `A::Note` and `B::Note` read as one type. That refuses a
 # pair of real overloads rather than passing a real clash, and resolving
-# the name properly would need the compiler's semantic pass.
+# the name properly would need the compiler's semantic pass. A generic's
+# own name is keyed as written, so `A::Box(T)` and `B::Box(T)` stay
+# apart (`SpecClash.type_key`).
 #
 # A file this cannot parse, or a relative require into `spec/` that
 # resolves to nothing, exits 1 rather than being skipped: a file left out
@@ -99,16 +101,35 @@ module SpecClash
 
   # One spelling per type, as far as the parser can tell: a path by its
   # last name, a union by its members flattened and sorted (`T?` parses as
-  # `T | ::Nil`), a generic by its parts. Anything else keeps its text.
+  # `T | ::Nil`), a metaclass by its type's key, a generic by its parts.
+  # Anything else keeps its text.
+  #
+  # A generic's own name is the exception to "a path by its last name".
+  # Crystal keeps `Tuple(Int32)`, `::Tuple(Int32)` and `M::Box(Int32)`
+  # beside `Box(Int32)` as separate overloads, so the name is keyed as
+  # written, `::` included. Measured on 1.21.0 (2026-11-20, by counting
+  # `TypeNode#methods` after two defs). The parser writes the literals
+  # `{Int32, String}` and `{a: Int32}` as `::Tuple(...)` and
+  # `::NamedTuple(...)`, and Crystal agrees: a literal replaces a def
+  # spelled `::Tuple(...)` and is kept apart from one spelled
+  # `Tuple(...)`. The arguments are keyed like any other type, since
+  # `Array(Int32)` and `Array(::Int32)` replace. Named arguments are keyed
+  # by name and sorted, because `NamedTuple(a: Int32, b: String)` and
+  # `NamedTuple(b: String, a: Int32)` replace too.
   def self.type_key(t : ASTNode) : String
     case t
     when Crystal::Path
       t.names.last
     when Union
       union_members(t).map { |m| type_key(m) }.uniq.sort.join("|")
+    when Metaclass
+      "#{type_key(t.name)}.class"
     when Generic
-      return t.to_s.gsub(/\s+/, "") if t.named_args
-      "#{type_key(t.name)}(#{t.type_vars.map { |v| type_key(v) }.join(",")})"
+      args = t.type_vars.map { |v| type_key(v) }
+      if named = t.named_args
+        args += named.map { |n| "#{n.name}:#{type_key(n.value)}" }.sort
+      end
+      "#{t.name.to_s.gsub(/\s+/, "")}(#{args.join(",")})"
     else
       t.to_s.gsub(/\s+/, "")
     end
