@@ -4295,6 +4295,7 @@ module Burl
         @body_format = row.try(&.item.format)
         @body_extension = row.try(&.item.extension)
         @body_view = row.try(&.item.view)
+        forget_view_switch_row_if_back_in_list!
         # What changed since you looked, which is also how a leave clears the
         # note just left (plan 409 slice 4, F7). After the format, which
         # decides whether its lines are marked.

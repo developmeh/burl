@@ -128,6 +128,22 @@ class Burl::UI::App
     @body_view
   end
 
+  # Another program sets the note's view, and the app adopts it as it
+  # adopts any outside write (`#reload_from_disk!`).
+  def rl_outside_view!(id : Int64, view : String?) : Nil
+    @notes.set_view(id, view)
+    reload_from_disk!
+  end
+
+  # Another program renames the note, which leaves its view alone; the
+  # count of body loads says whether the reload rebuilt the body.
+  def rl_outside_rename!(id : Int64, title : String) : UInt64
+    before = @body_loads
+    @notes.rename(id, title)
+    reload_from_disk!
+    @body_loads - before
+  end
+
   # The reading view's line whose spans carry `action`, or nil.
   def rl_action_row(action : String) : Int32?
     (structured_body_lines || [] of StyledLine).index { |line| line.spans.any? { |span| span.action == action } }
@@ -412,6 +428,62 @@ describe "plan 285 N1: a view toggle keeps the caret's row (reading view)" do
       app.rl_visual_row.should be_nil # the fixture fired: the matrix has no caret
       app.rl_action!("toggle-matrix-view")
       app.rl_body_view.should be_nil
+      app.rl_frame!
+      app.rl_screen_row.should eq 10
+    end
+  end
+
+  # RELAYOUT-VIEWLEAK (plan 285 backlog, burl-support2 on 959f30d0): the
+  # row noted on leaving the list is used up only by a switch back. When
+  # another program puts the note back in the list instead, the row stays
+  # noted, and a later trip from the list -- one that notes nothing,
+  # because the caret is off screen -- comes back to that old row. So the
+  # trip must end where the same trip ends with no history before it.
+  it "a view an outside write changed does not leave its noted row behind" do
+    tasks = (1..RL_LINES).map { |i| "(#{i.even? ? 'A' : 'B'}) Task #{i} #{RL_TEXT}" }
+    trip = ->(app : Burl::UI::App) do
+      # The caret scrolled off the top, then list, matrix, list.
+      app.rl_scroll_to!(app.rl_visual_row.not_nil! + 5)
+      app.rl_frame!
+      app.rl_screen_row.should be_nil # the fixture fired: nothing to note
+      app.rl_action!("toggle-matrix-view")
+      app.rl_frame!
+      app.rl_action!("toggle-matrix-view")
+      app.rl_frame!
+      {app.rl_scroll, app.rl_screen_row}
+    end
+    plain = after_outside = nil
+    rl_app(tasks, format: "todotxt") do |app, _notes, _note|
+      rl_place(app, false)
+      plain = trip.call(app)
+    end
+    rl_app(tasks, format: "todotxt") do |app, _notes, note|
+      rl_place(app, false)
+      app.rl_action!("toggle-matrix-view")
+      app.rl_frame!
+      app.rl_body_view.should eq "matrix"
+      app.rl_outside_view!(note.id, nil)
+      app.rl_body_view.should be_nil # the fixture fired: back in the list, not by a switch
+      app.rl_frame!
+      after_outside = trip.call(app)
+    end
+    plain.should_not be_nil
+    after_outside.should eq plain
+  end
+
+  # The other side of the rule above: a reload that leaves the note in the
+  # matrix (here another program renames it) keeps the noted row, and the
+  # switch back still puts the caret's line where it was.
+  it "a reload while the note is still in the matrix keeps the row for the switch back" do
+    tasks = (1..RL_LINES).map { |i| "(#{i.even? ? 'A' : 'B'}) Task #{i} #{RL_TEXT}" }
+    rl_app(tasks, format: "todotxt") do |app, _notes, note|
+      rl_place(app, false)
+      app.rl_action!("toggle-matrix-view")
+      app.rl_frame!
+      app.rl_outside_rename!(note.id, "Renamed elsewhere").should be > 0 # the fixture fired: the body reloaded
+      app.rl_body_view.should eq "matrix"
+      app.rl_frame!
+      app.rl_action!("toggle-matrix-view")
       app.rl_frame!
       app.rl_screen_row.should eq 10
     end
