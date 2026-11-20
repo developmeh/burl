@@ -56,6 +56,21 @@ describe "a fork's home_ids (plan 1507, DROID-SCREENS)" do
     end
   end
 
+  # The example above passes without the copy-local rule: the fork's base
+  # already holds home_ids, so the merge sees the fork unchanged and keeps
+  # home's (none). Only a fork whose home_ids moved since its base reaches
+  # the rule, as m4 (home_ids dropped from COPY_LOCAL_KEYS) showed.
+  it "never reaches home on a drain even when the fork's home_ids changed since its base" do
+    with_home_ids_fork do |home, fork, fork_path, _|
+      Burl::FileSettings.new(fork.db, fork.merkle).set!("home_ids", %({"changed": 7}))
+      fork.save
+      Burl::Fork.home_ids(fork).should eq({"changed" => 7_i64})
+      home.import_from!(fork_path)
+      Burl::FileSettings.new(home.db, home.merkle).get("home_ids").should be_nil
+      Burl::Fork.home_ids(home).should be_empty
+    end
+  end
+
   it "is carried by Save As of the fork" do
     with_home_ids_fork do |_home, fork, _path, _|
       with_scratch_path do |copy_path|
