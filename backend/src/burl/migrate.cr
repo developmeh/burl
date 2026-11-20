@@ -1677,6 +1677,15 @@ module Burl
       # it on every title anybody has, and disagree on the ones with
       # accents -- which is the wrong place to be approximately right,
       # because the answer is about to be written into prose.
+      #
+      # **The SQL below is a copy, on purpose (#279).** Title resolution
+      # today lives in `Notes#resolve_title` and `Burl::LinkIdentity`, and
+      # this query looks like a duplicate of theirs to unify. It is not:
+      # a migration is a snapshot of how a shipped version resolved
+      # titles when it ran, and calling the live function would make a
+      # file migrated today come out differently from one migrated when
+      # this step shipped. Leave it as it is, even if `LinkIdentity`
+      # changes.
       resolved = {} of String => String?
       updates = [] of {Int64, String, String?, String}
       rows.each do |(id, body, spans, updated_at)|
