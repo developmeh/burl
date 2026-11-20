@@ -469,3 +469,41 @@ describe "Serve::Host's pair requests (ID1-PAIR)" do
     end
   end
 end
+
+describe "Serve::Client pairing (ID1-PAIR)" do
+  it "asks with today's code, waits for Accept, writes the link into its own file, then syncs by signing" do
+    with_signed_home do |s|
+      asker = s.stranger
+      signer = s.agent.store.signer(asker)
+      home = Burl::Serve::Client.pair_home(s.host.base_url, s.gate.code)
+      home.fingerprint.should eq(s.home.fingerprint)
+      ticket = Burl::Serve::Client.pair_request(s.host.base_url, s.gate.code, signer, home)
+      Burl::Serve::Client.pair_poll(s.host.base_url, ticket, asker.fingerprint).status.should eq("waiting")
+
+      s.host.accept_pair!(ticket.id, s.agent.store.signer(s.home))
+      answer = Burl::Serve::Client.pair_poll(s.host.base_url, ticket, asker.fingerprint)
+      answer.status.should eq("accepted")
+
+      with_test_db do |mine|
+        Burl::Identity::Link.linked?(mine.db, asker.fingerprint, home.fingerprint).should be_false
+        Burl::Serve::Client.record_pairing!(mine.db, asker, ticket, answer.home_half.not_nil!)
+        Burl::Identity::Link.linked?(mine.db, asker.fingerprint, home.fingerprint).should be_true
+      end
+
+      credential = Burl::Serve::Client::Signed.new(signer, s.host.host_key.fingerprint)
+      Burl::Serve::Client.roots(s.host.base_url, credential).live.should_not be_empty
+    end
+  end
+
+  it "reads refused, and writes nothing" do
+    with_signed_home do |s|
+      signer = s.agent.store.signer(s.stranger)
+      ticket = Burl::Serve::Client.pair_request(s.host.base_url, s.gate.code, signer,
+        Burl::Serve::Client.pair_home(s.host.base_url, s.gate.code))
+      s.host.refuse_pair!(ticket.id)
+      answer = Burl::Serve::Client.pair_poll(s.host.base_url, ticket, s.stranger.fingerprint)
+      answer.status.should eq("refused")
+      answer.home_half.should be_nil
+    end
+  end
+end
