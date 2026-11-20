@@ -13,7 +13,8 @@
 #   complexity.align.exponent          the same exponent
 #   complexity.paragraph.*             Markdown.parse on ONE paragraph
 #   complexity.fence.*                 Markdown.parse on ONE fenced block
-#   complexity.NAME.probe              the 100 KB vs 400 KB partial exponent
+#   complexity.NAME.probe              the 100 KB vs 400 KB partial exponent,
+#                                      the highest of its tries
 #
 # The exponent is the measure: about 1 for linear work and 2 for quadratic,
 # on any machine at any load, which a fixed ceiling cannot say. These were
@@ -254,6 +255,13 @@ runs.each do |run|
     # of linear code.
     probe = make.call(PROBE)
     partial = 0.0
+    # The sample is the highest try, not the last: after a retry the last
+    # is the one that passed, and the reading over the line -- how close
+    # the op came, which is what the sample is for -- would otherwise live
+    # only on stderr, which a passing part's run throws away (perf/run.sh;
+    # batch 18's paragraph read 2.4, then 1.38, and the summary said 1.38;
+    # burl-support2).
+    highest = -Float64::INFINITY # no floor: a negative partial is printed as read
     2.times do |try|
       GC.collect
       base = Math.min(under_ceiling(name, SMALL, op.call(small)), under_ceiling(name, SMALL, op.call(small)))
@@ -261,6 +269,7 @@ runs.each do |run|
       probe_ms = op.call(probe)
       probe_ms *= PROBE_STRETCH if try == 0
       partial = exponent(base, SMALL, probe_ms, PROBE)
+      highest = Math.max(highest, partial)
       if partial > early && (try == 1 || over_ceiling?(PROBE, probe_ms))
         abort "complexity.#{name}: regression: exponent #{partial.round(2)} over budget between " \
               "#{SMALL // 1000}k and #{PROBE // 1000}k (early stop over #{early}; " \
@@ -282,7 +291,7 @@ runs.each do |run|
     end
     printf "complexity.%s.100k\t%d\t%.3f\n", name, run, best_small
     printf "complexity.%s.800k\t%d\t%.3f\n", name, run, best_large
-    printf "complexity.%s.probe\t%d\t%.3f\n", name, run, partial
+    printf "complexity.%s.probe\t%d\t%.3f\n", name, run, highest
     printf "complexity.%s.exponent\t%d\t%.3f\n", name, run, exponent(best_small, SMALL, best_large, LARGE)
   end
 end

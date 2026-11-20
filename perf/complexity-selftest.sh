@@ -84,14 +84,21 @@ arm linear-runs-to-800k 0 BURL_PERF_COMPLEXITY_UNUSED=1 -- \
   '^complexity\.align\.exponent	1	[0-9.]+$' \
   '^complexity\.paragraph\.exponent	1	[0-9.]+$' \
   '^complexity\.fence\.exponent	1	[0-9.]+$' \
+  '!^complexity\.[a-z]+\.probe	1	0\.000$' \
   '!regression'
 
 # The same run with every op's first probe made busy (stretched 20x), so
 # each op retries once on purpose: all four still reach their exponents.
 # This is the busy builder of batch 18, forced rather than waited for, and
-# it fails the arm above as it was (with `!probing again`).
+# it fails the arm above as it was (with `!probing again`). The probe
+# sample is the HIGHEST try, the reading that was over the line, so the
+# summary shows how close the op came: a passing try is at most 2.2, so a
+# sample over 2.2 is the over-the-line reading and not the retry's
+# (burl-support2's nit on 761148b0: the last try's value hid batch 18's
+# 2.4 behind its 1.38).
 arm linear-runs-to-800k-through-a-busy-probe 0 BURL_PERF_COMPLEXITY_PROBE_STRETCH=20 BURL_PERF_COMPLEXITY_CEILING_MS=600000 -- \
   '^complexity\.paragraph: probe exponent [0-9.]+ over 2\.2 once; probing again$' \
+  '^complexity\.paragraph\.probe	1	(2\.2[0-9]*[1-9]|2\.[3-9]|[3-9]\.|[1-9][0-9]+\.)[0-9]*$' \
   '^complexity\.markdown\.exponent	1	[0-9.]+$' \
   '^complexity\.align\.exponent	1	[0-9.]+$' \
   '^complexity\.paragraph\.exponent	1	[0-9.]+$' \
