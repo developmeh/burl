@@ -59,8 +59,19 @@ module Burl
       # attachments and not about the GPU -- which is also what lets a
       # spec hold it still without a GL context, and what makes it the
       # key #244's audio and #93's chips would use unchanged.
+      #
+      # **And which row holds the bytes** (plan 418 backlog): a rename or a
+      # move of an attachment keeps its size and created_at
+      # (`AttachmentNames`), so deleting `a.png` and renaming a same-size
+      # `b.png` attached in the same millisecond to `a.png` gave the old
+      # key and served the old picture. `row` is the `sqlar` rowid, the
+      # `files` id (one per content, `files.content_hash` is UNIQUE) or the
+      # shortcut's id -- read with the listing, so no blob is opened. Left
+      # open: a remove-then-add in one millisecond that reuses the last
+      # rowid, which a content hash in `sqlar_list_idx` would close at the
+      # cost of a schema step.
       record Key, note_id : Int64, filename : String, size : Int64, created_at : String,
-        modified : Int64 = 0_i64 do
+        modified : Int64 = 0_i64, row : Int64 = 0_i64 do
         def self.for(attachment : Burl::Attachment) : Key
           size, modified = attachment.size.try { |s| {s, 0_i64} } || shortcut_stamp(attachment)
           Key.new(
@@ -78,6 +89,7 @@ module Burl
             # on plan 418 slice 1). An embedded attachment cannot change
             # in place, so it carries 0.
             modified: modified,
+            row: attachment.row_id || attachment.file_id || attachment.shortcut_id || 0_i64, # rule:keyrow
           )
         end
 
