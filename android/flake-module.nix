@@ -171,6 +171,8 @@
           java -cp policy-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar LinkPolicyTestKt
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/TapGate.kt test/TapGateTest.kt -d tapgate-test.jar
           java -cp tapgate-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar TapGateTestKt
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/LocalNetwork.kt test/LocalNetworkTest.kt -d localnet-test.jar
+          java -cp localnet-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar LocalNetworkTestKt
           cd app
           kotlinc -no-reflect -jvm-target 17 -cp "$JAR" src -d classes.jar
           mkdir dex

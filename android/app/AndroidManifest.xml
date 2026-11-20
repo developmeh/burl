@@ -7,6 +7,10 @@
     <!-- DROID-PULL: the engine opens a socket to home over the VPN. Android
          checks this at the socket, so native code needs it too. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- DROID-LANNET: Android 17 blocks connections to the local network
+         without it, so home over home Wi-Fi got no answer (LocalNetwork.kt
+         says what was measured). Asked for at the first Connect. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK"/>
     <application android:label="burl" android:extractNativeLibs="false"
         android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar"
         android:debuggable="true">
