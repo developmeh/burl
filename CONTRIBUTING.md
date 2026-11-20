@@ -716,6 +716,33 @@ extended, and re-reading the configuration cannot tell you that:
 check reported 232 files inspected before and 232 after, 0 failures
 both times, with a deliberate `unused = 42` sitting in the tree.
 
+## Patches written with AI tools
+
+A patch written with an AI assistant is welcome, on the same terms as
+any other patch. burl's own commits are written this way: a maintainer
+directs Claude sessions, and each commit names the model that wrote it.
+
+- **A person answers for the patch.** That person has read every line,
+  can explain any of it in review, and has the right to license it
+  under MIT. "The model wrote that part" does not answer a review
+  question.
+- **The proof is the same.** The patch shows an example that failed
+  first, a mutant for each fix, and the full check, as
+  [How a change is proven](#how-a-change-is-proven) describes. A
+  generated patch without them gets the reply a hand-written one would.
+- **Claims are things that were run.** "The check passes" in a commit
+  message means the check was run on that commit and its exit code
+  read. A model's statement that it would pass is not a result.
+- **Please say which tool wrote it.** End the commit message with a
+  `Co-Authored-By:` trailer that names the model, such as
+  `Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>`. Git reads
+  a trailer only from the message's last paragraph, so it sits there
+  with no blank line under it. `git log -1 --format='%(trailers)'`
+  prints what git read. A patch without the trailer is still reviewed.
+- **An agent may send the patch, when the email names its person.** If
+  an agent mails the patch to the list, the email says who answers for
+  it, by name and address. Review questions go to that person.
+
 ## Sending a patch
 
 A patch reaches burl as an email to the burl-devel mailing list. You need
