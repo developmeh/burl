@@ -66,7 +66,7 @@ arm ceiling-at-800k-stops nonzero BURL_PERF_COMPLEXITY_CEILING_MS=0.001 BURL_PER
 # slow builder cannot turn the stretched call into a ceiling stop: this arm
 # is about the retry, not the ceiling.
 arm one-busy-probe-is-retried 0 BURL_PERF_COMPLEXITY_PROBE_STRETCH=20 BURL_PERF_COMPLEXITY_CEILING_MS=600000 -- \
-  '^complexity\.markdown: probe exponent [0-9.]+ over 1\.8 once; probing again$' \
+  '^complexity\.markdown: probe exponent [0-9.]+ over 2\.0 once; probing again$' \
   '^complexity\.markdown\.exponent	1	[0-9.]+$' \
   '!regression'
 
