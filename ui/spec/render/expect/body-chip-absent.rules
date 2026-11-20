@@ -1,0 +1,12 @@
+# #468, predicted before any render: `body-chip-openable`'s note, in the
+# stripped light copy. The text is the same bytes; the chip's state is
+# what changed, and the attachment row says its bytes are gone.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+format markdown
+body_text See [The outline](attach-me.txt) for details
+body_chips attach-me.txt:absent
+body_images
+attachments attach-me.txt (2.0 KB absent)

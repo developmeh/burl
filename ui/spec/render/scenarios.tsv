@@ -1338,6 +1338,18 @@ stripped-attachment-absent	export-stripped,browse-confirm,open-database,browse-d
 # place land on new pages. And the CONTEXT row truncates, which is a bug
 # (#343) rather than a decision; see the rules file.
 stripped-image-absent	expand-all,down,down,attach:%IMAGE%,edit-body,type:![Test card](test-card.png) after the picture,escape,export-stripped,browse-confirm,open-database,browse-down,browse-open,expand-all,down,down
+# #468: the body chip's third state, `absent`. `body-chip-openable`'s
+# note and link, exported stripped and the light copy reopened, as
+# `stripped-image-absent` does for an image: the attachment's row is
+# kept and its bytes are gone, so the chip names a file that is not
+# there and refuses the hand cursor (`#followable_link?`), which no frame
+# can show; `body_chips ...:absent` is the assertion with teeth, since
+# the chip's ink is the same as an openable one's. #468 (2026-09-08)
+# found this script recording `openable`, and blamed the attach fixture
+# sitting in the browser's listing. Measured 2026-11-20 on master's
+# harness, it records `absent` with the fixture where it always was, so
+# the harness was not changed (plan 279).
+body-chip-absent	expand-all,down,down,attach:%ATTACH%,edit-body,type:See [The outline](attach-me.txt) for details,escape,export-stripped,browse-confirm,open-database,browse-down,browse-open,expand-all,down,down
 
 # Alt+Down: reorder within siblings (mockup rev 2, frame 7), the one new
 # tree mutation in this item. `down` selects "Getting started" (row 1
