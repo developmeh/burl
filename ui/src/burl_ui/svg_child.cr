@@ -1,4 +1,5 @@
 require "json"
+require "digest/sha256"
 require "./svg_cache"
 
 module Burl
@@ -99,6 +100,14 @@ module Burl
           @poisoned = Set(String).new
           # A key that ran out of time at a width: not sent again at that one.
           @timed_out = Set({String, Int32}).new
+          # The same two, by the bytes themselves (plan 418's residual L1,
+          # burl-support2): a key is a note, a name, a size and an arrival,
+          # so one hostile file attached N times was N keys, each costing a
+          # child or a `TIMEOUT`. Its content's digest is one, however many
+          # times it is attached. A changed byte is new content; that is
+          # inherent.
+          @poisoned_content = Set(String).new
+          @timed_out_content = Set({String, Int32}).new
           @disabled = false
           # A clear asked for while a picture may be on its way in: sent by
           # the next draw, from its own fiber, ahead of its request, so one
@@ -125,8 +134,11 @@ module Burl
         def draw(key : InlineImages::Key, width : Int32, bytes : Bytes,
                  font_paths : Array(String), table : Hash(String, String?)?) : SvgWorker::Landed
           crashed = SvgWorker::Landed.new(key, width, failure: SvgWorker::Failure::Crash)
-          return crashed if @disabled || @poisoned.includes?(key.to_s)
-          return SvgWorker::Landed.new(key, width, failure: SvgWorker::Failure::Timeout) if @timed_out.includes?({key.to_s, width})
+          content = Digest::SHA256.hexdigest(bytes)
+          return crashed if @disabled || @poisoned.includes?(key.to_s) || @poisoned_content.includes?(content)
+          if @timed_out.includes?({key.to_s, width}) || @timed_out_content.includes?({content, width})
+            return SvgWorker::Landed.new(key, width, failure: SvgWorker::Failure::Timeout)
+          end
           process = child || return crashed
           clear_first = @clear_pending
           @clear_pending = false
@@ -150,11 +162,11 @@ module Burl
               @deaths = 0
               SvgWorker::Landed.new(key, width)
             in Nil
-              crashed!(key)
+              crashed!(key, content)
               crashed
             end
           when timeout(@timeout) # rule:svgtimeout
-            timed_out!(key, width)
+            timed_out!(key, content, width)
             SvgWorker::Landed.new(key, width, failure: SvgWorker::Failure::Timeout)
           end
         end
@@ -202,17 +214,19 @@ module Burl
         end
 
         # The picture in flight ended the child.
-        private def crashed!(key : InlineImages::Key) : Nil
+        private def crashed!(key : InlineImages::Key, content : String) : Nil
           kill!
-          @poisoned << key.to_s # rule:svgpoison
+          @poisoned << key.to_s        # rule:svgpoison
+          @poisoned_content << content # rule:svgpoisoncontent
           death!
         end
 
         # The picture in flight ran out of time: that width of it is not sent
         # again, and it is not a death.
-        private def timed_out!(key : InlineImages::Key, width : Int32) : Nil
+        private def timed_out!(key : InlineImages::Key, content : String, width : Int32) : Nil
           kill!
-          @timed_out << {key.to_s, width} # rule:timeoutwidth
+          @timed_out << {key.to_s, width}        # rule:timeoutwidth
+          @timed_out_content << {content, width} # rule:timeoutcontent
         end
 
         private def death! : Nil
