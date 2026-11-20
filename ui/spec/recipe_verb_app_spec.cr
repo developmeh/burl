@@ -234,6 +234,45 @@ describe "Plan 430 slice 4a, the accept panel over a reach taller than it" do
     end
   end
 
+  # V3 (burl-support2's break pass on F3): another process writes a verb
+  # note the recipe reaches after the end was seen and before accept is
+  # clicked, with no frame between to poll the file's data version, so the
+  # panel's kept lines still show the old text and accept is still live.
+  # Predicted: accept refuses, says why, and records nothing; and the
+  # control, the same read with no write, accepts.
+  it "refuses to accept a verb note another process changed after the end was seen" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      app, verb, recipe, _ = rv_app(db, notes)
+      app.recipe_accept!
+      # The fixture fired: the end is on screen at once and accept is live.
+      app.recipe_run_dimmed?("recipe-accept-confirm", "").should be_false
+      other = Burl::Database.open(db.path)
+      begin
+        Burl::Notes.new(other.db).set_body(verb.id, RV_VERB + "\n  # written elsewhere")
+      ensure
+        other.close
+      end
+      # The app has not seen the write: accept is still live.
+      notes.find(verb.id).not_nil!.body.should contain("written elsewhere")
+      app.recipe_run_dimmed?("recipe-accept-confirm", "").should be_false
+      app.recipe_accept_confirm!
+      Burl::Recipe::Acceptance.new(db.db, notes).accepted?(recipe.id).should be_false
+      app.rv_status.should eq("A verb note changed after you read it: read it again, then accept.")
+    end
+  end
+
+  it "accepts what was read when nothing changed after the end was seen" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      app, _, recipe, _ = rv_app(db, notes)
+      app.recipe_accept!
+      app.recipe_run_dimmed?("recipe-accept-confirm", "").should be_false
+      app.recipe_accept_confirm!
+      Burl::Recipe::Acceptance.new(db.db, notes).accepted?(recipe.id).should be_true
+    end
+  end
+
   # Predicted: the accept action dispatched by name with no panel open, on
   # a recipe that reaches a verb note, refuses: nothing it accepts has been
   # on screen. The control: a recipe that reaches none accepts at once.

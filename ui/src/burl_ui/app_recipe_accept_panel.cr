@@ -92,7 +92,10 @@ module Burl
         state = recipe_run_state || return
         return unless recipe_run_bar? && state.panel.accept?
         recipe_accept_follow_text!(state)
-        state.accept_seen = state.accept_key if recipe_accept_window[3].zero?
+        return unless recipe_accept_window[3].zero? && state.accept_seen != state.accept_key
+        state.accept_seen = state.accept_key
+        # What accepting would record, as these lines were read (V3).
+        state.accept_shown = recipe_accept_shown
       end
 
       # When what the panel lists has changed since it last looked, it
@@ -102,6 +105,7 @@ module Burl
         return if state.accept_key == key
         state.accept_first = 0
         state.accept_seen = nil
+        state.accept_shown = nil
         state.accept_key = key
       end
 
@@ -160,13 +164,28 @@ module Burl
         if (memo = @recipe_lines_memo) && memo[0] == key
           return memo[1]
         end
+        # First, so that a write landing between the two reads leaves the
+        # lines newer than the fingerprint, and accept refuses (V3).
+        shown = Burl::Recipe::Acceptance.new(@db.db, @notes).fingerprint(@body_editor.text)
         lines = recipe_accept_lines_now
+        @recipe_shown_memo = {key, shown}
         @recipe_lines_memo = {key, lines}
         lines
       rescue Burl::PathEmptyRefused
         # The notebook is away; see `#recipe_changed_verb`.
         memo = @recipe_lines_memo
         memo && recipe_kept_for_open_note?(memo[0]) ? memo[1] : [] of {Int32, String, Symbol}
+      end
+
+      # What accepting would record (`Acceptance#fingerprint`), read with the
+      # lines the panel shows and kept under the same key; nil when those
+      # lines were not read this way (a kept answer while away).
+      @recipe_shown_memo : {String, {String, Hash(String, String)}}? = nil
+
+      private def recipe_accept_shown : {String, Hash(String, String)}?
+        lines = @recipe_lines_memo || return nil
+        shown = @recipe_shown_memo || return nil
+        shown[0] == lines[0] ? shown[1] : nil
       end
 
       private def recipe_accept_lines_now : Array({Int32, String, Symbol})
