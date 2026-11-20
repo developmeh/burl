@@ -36,6 +36,9 @@
           ../../backend/shard.yml
           ../../backend/shard.lock
           ../../db
+          # Plan 281 item 178: shape-check reads it for comments inside a
+          # CREATE statement, which SQLite stores in every new .burl.
+          ../../backend/db/schema.sql
           ../../raylib-widgets/src
           ../../ui/src
           ../../todotxt/src
