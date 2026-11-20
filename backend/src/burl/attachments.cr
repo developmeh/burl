@@ -1089,13 +1089,34 @@ module Burl
     # caller would meet a truncated file rather than an absent one. The
     # predicate is `LIST_SQL`'s, spelled the same way, for the caller
     # that arrived holding an `Attachment` from somewhere else.
-    private def chunked_bytes(file_id : Int64) : Bytes
-      codec, size_raw, content_hash, name_hint, has_chunks = @db.query_one(<<-SQL, file_id,
+    # `attachment`'s bytes written to `io`, a tier-2 file one chunk at a
+    # time (plan 285 backlog: the HTML export assembled a 1 GiB file whole
+    # through `#open_bytes`). What `#open_bytes` refuses, this refuses.
+    def copy_to(attachment : Attachment, io : IO) : Nil
+      case attachment.kind
+      in Attachment::Kind::Sqlar    then io.write(sqlar_bytes(attachment.sqlar_name))
+      in Attachment::Kind::Chunked  then copy_chunked(attachment.file_id.not_nil!, io)
+      in Attachment::Kind::Shortcut then raise NotEmbeddedError.new(attachment.filename)
+      end
+    end
+
+    private def copy_chunked(file_id : Int64, io : IO) : Nil
+      codec, size_raw, content_hash, name_hint, has_chunks = chunked_header(file_id)
+      raise AbsentError.new(name_hint, content_hash) if size_raw > 0 && has_chunks.zero?
+      read_chunks(file_id, codec) { |slice| io.write(slice) } # rule:exportstream
+    end
+
+    private def chunked_header(file_id : Int64) : {String, Int64, String, String, Int64}
+      @db.query_one(<<-SQL, file_id,
         SELECT codec, size_raw, content_hash, name_hint,
                EXISTS (SELECT 1 FROM file_chunks c WHERE c.file_id = files.id)
         FROM files WHERE id = :id
         SQL
         as: {String, Int64, String, String, Int64})
+    end
+
+    private def chunked_bytes(file_id : Int64) : Bytes
+      codec, size_raw, content_hash, name_hint, has_chunks = chunked_header(file_id)
 
       raise AbsentError.new(name_hint, content_hash) if size_raw > 0 && has_chunks.zero?
 

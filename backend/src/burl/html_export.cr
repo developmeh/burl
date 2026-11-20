@@ -425,15 +425,17 @@ module Burl
     def self.write(notes : Array(Note), directory : String, title : String,
                    lines : Hash(String, EmbeddedLine) = {} of String => EmbeddedLine,
                    base_url : String? = nil) : Nil
-      write(notes, directory, title, lines, base_url, {} of Int64 => Array(Attachment)) { Bytes.empty }
+      write(notes, directory, title, lines, base_url, {} of Int64 => Array(Attachment)) { }
     end
 
     # The same, with each note's attachments written beside the pages, in
     # `notes/<id>-files/`, and every `src` or `href` in a markdown body
     # that names one pointed at its file (BUG EXPORTIMG, plan 285).
     # `attachments` holds the ones to write, keyed by note id; the block
-    # returns one attachment's bytes, which keeps reading the database
-    # with the caller, as `lines` does.
+    # writes one attachment's bytes to the file it is handed, which keeps
+    # reading the database with the caller, as `lines` does, and lets a
+    # large file go through a chunk at a time rather than whole (plan 285
+    # backlog).
     #
     # Two options the phone's engine uses (plan 1507, DROID-ENGINE), both
     # off for the desktop's publish. `answerable` marks the question cards
@@ -446,7 +448,7 @@ module Burl
                    lines : Hash(String, EmbeddedLine), base_url : String?,
                    attachments : Hash(Int64, Array(Attachment)),
                    answerable : Bool = false, only : Int64? = nil,
-                   & : Attachment -> Bytes) : Nil
+                   & : Attachment, IO ->) : Nil
       site = Site.new(notes, lines, base_url.try { |url| url.ends_with?('/') ? url : "#{url}/" }, attachments)
       site.answerable = answerable
       Dir.mkdir_p(File.join(directory, NOTES_DIR))
@@ -459,7 +461,9 @@ module Burl
         next if only && note_id != only
         folder = File.join(directory, NOTES_DIR, files_dir_for(note_id))
         Dir.mkdir_p(folder)
-        entries.each { |(attachment, name)| File.write(File.join(folder, name), yield attachment) }
+        entries.each do |(attachment, name)|
+          File.open(File.join(folder, name), "w") { |file| yield attachment, file }
+        end
       end
     end
 

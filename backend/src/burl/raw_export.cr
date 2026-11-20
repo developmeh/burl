@@ -160,11 +160,13 @@ module Burl
     # Writes every note and its attachments under `directory`.
     # `resolve` names the note a link points at, or nil; `cite` turns a
     # markdown body's citations into footnotes (or leaves it as it is).
+    # The block writes one attachment's bytes to the file it is handed, so
+    # a large one goes through a chunk at a time (plan 285 backlog).
     def self.write(notes : Array(Note), directory : String,
                    attachments : Hash(Int64, Array(Attachment)),
                    resolve : WikiLinks::Ref -> Int64?,
                    line : String -> {String, Int64, String}?,
-                   & : Attachment -> Bytes) : Nil
+                   & : Attachment, IO ->) : Nil
       places = places(notes, attachments)
       sources = Sources.new(places, resolve, line)
       root = File.expand_path(directory)
@@ -174,7 +176,7 @@ module Burl
         Dir.mkdir_p(File.dirname(path))
         File.write(path, body_for(note, place, attachments, sources))
         place.attachments.each do |(attachment, name)|
-          File.write(inside!(root, File.join(File.dirname(path), name)), yield attachment)
+          File.open(inside!(root, File.join(File.dirname(path), name)), "w") { |file| yield attachment, file }
         end
       end
     end
