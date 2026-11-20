@@ -185,7 +185,13 @@ module Burl
     # a broader search than it was.
     QUESTION = "question"
 
-    KEYS = [FIND, MATCH, CASE, KIND, IN, TAG, PAIR, PRIO, QUESTION, GROUP, LINES, ARCHIVED]
+    # **There is no list of keys** (#557). There was one, `KEYS`, checked
+    # before `#parse`'s `case key`, and a key with a constant and a `when`
+    # arm but missing from it was read as unknown and dropped: #538's
+    # `archived:` round-tripped to its default that way, silently. Now
+    # the `case` is the registry: a key is known exactly when it has an
+    # arm, and its `else` is what classifies a line `UnknownKey`. There
+    # is no second list for a new key to be left out of.
 
     # The keys whose value is one `Search::Term`. Written once because
     # `#serialize` and `#parse` both need exactly this set, and a key
@@ -762,10 +768,6 @@ module Burl
           next
         end
         key = key.strip
-        unless KEYS.includes?(key)
-          elements << Element.new(index, line, ElementKind::UnknownKey)
-          next
-        end
         was_refused = refused.size
         # **`find:` keeps its value verbatim; every other clause strips
         # its own.** `Query#text` is deliberately not normalised -- a
@@ -843,6 +845,10 @@ module Burl
           else
             refused << line
           end
+        else
+          # The only place a key is judged unknown (#557): no arm above.
+          elements << Element.new(index, line, ElementKind::UnknownKey)
+          next
         end
         elements << Element.new(index, line,
           refused.size > was_refused ? ElementKind::UnreadableValue : ElementKind::Clause)
