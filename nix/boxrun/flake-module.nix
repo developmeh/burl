@@ -252,6 +252,22 @@
           touch $out
         '';
 
+      # `just box-judge` and `just box-oracle-cmp` refuse a LIST entry
+      # outside SRC however it is written, `../x.puml` included, and pass
+      # the rest on relative to SRC (plan 281 BOXJAVA, leftover 2).
+      # box-list-src-spec.sh stubs `nix` and `ssh`, so it builds nothing
+      # and asks no box.
+      checks.burl-box-list-src = pkgs.runCommand "burl-box-list-src"
+        { nativeBuildInputs = [ pkgs.bash pkgs.git pkgs.coreutils pkgs.gnugrep pkgs.gnused ]; }
+        ''
+          rc=0
+          bash ${./box-list-src-spec.sh} ${./box-run.sh} > $TMPDIR/spec.log 2>&1 || rc=$?
+          cat $TMPDIR/spec.log
+          [ "$rc" = 0 ] || exit 1
+          grep -q '^8 ok, 0 not ok$' $TMPDIR/spec.log
+          touch $out
+        '';
+
       checks.burl-box-spec-narrowing = pkgs.runCommand "burl-box-spec-narrowing"
         {
           evaluated = map
