@@ -336,4 +336,19 @@ end
 # so every spec gets its own account home instead: nothing here can reach
 # a burl somebody is using. A spec that wants another sets and restores
 # it (`lock_site_spec.cr`).
-Burl::Paths.account_home_override = File.tempname("bh").tap { |home| Dir.mkdir_p(home) }
+#
+# Inherited by a child process the spec starts (`concurrency_spec.cr`
+# re-runs this binary as the second writer): a fresh home per process
+# would put the two writers' locks in two places, which is #416 itself.
+Burl::Paths.account_home_override = (ENV["BURL_SPEC_ACCOUNT_HOME"] ||= File.tempname("bh").tap { |home| Dir.mkdir_p(home) })
+
+# The same for the environment's cache (plan 284, the lock-file backlog):
+# every `Database#save` takes its locks under `XDG_CACHE_HOME`, and with
+# none set a spec run on a laptop locked every temporary notebook under
+# the person's real `~/.cache/burl/locks` and left the file there -- over
+# 900,000 of them by 2026-11-20, about half a million in September alone.
+# A run now gets a cache of its own. A spec that sets another, or deletes
+# it to read the default, restores this one afterwards
+# (`spec_cache_spec.cr` checks it is in place).
+# Inherited by a child process for the same reason as the account home.
+ENV["XDG_CACHE_HOME"] = (ENV["BURL_SPEC_CACHE"] ||= File.tempname("bc").tap { |cache| Dir.mkdir_p(cache) })
