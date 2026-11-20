@@ -118,8 +118,9 @@ func Decide(cfg *config.Config, req Request, pr Probes) *Plan {
 
 // Shape rewrites a boxbuild's command so nothing it builds runs here, or
 // refuses it. It is the wrapper's rule word for word: `nix build ...`,
-// `nix flake check ...` and `just check ...`, or `nix develop [ref...]`
-// whose FIRST -c or --command is followed by `just check`. A nix command
+// `nix flake check ...`, `just check ...` and `just check-commit ...` (plan
+// 281 slice 2: the same nix calls, in a worktree of a commit), or `nix develop [ref...]`
+// whose FIRST -c or --command is followed by either of those. A nix command
 // gets `--max-jobs 0` appended, since the last spelling of a job count
 // wins; `nix develop` gets it just before its -c, since its shell is built
 // here first. A `--` that would put that flag out of nix's reach refuses.
@@ -136,12 +137,12 @@ func Shape(argv []string) ([]string, string) {
 		shape = "nix"
 	case at(0) == "nix" && at(1) == "flake" && at(2) == "check":
 		shape = "nix"
-	case at(0) == "just" && at(1) == "check":
+	case at(0) == "just" && (at(1) == "check" || at(1) == "check-commit"):
 		shape = "just"
 	case at(0) == "nix" && at(1) == "develop":
 		for i := 2; i < len(argv); i++ {
 			if argv[i] == "-c" || argv[i] == "--command" {
-				if at(i+1) == "just" && at(i+2) == "check" {
+				if at(i+1) == "just" && (at(i+2) == "check" || at(i+2) == "check-commit") {
 					shape, commandAt = "develop", i
 				}
 				break
@@ -151,7 +152,7 @@ func Shape(argv []string) ([]string, string) {
 	all := strings.Join(argv, " ")
 	switch shape {
 	case "":
-		return nil, fmt.Sprintf("a boxbuild runs only `nix build`, `nix flake check` or `just check …` (optionally as `nix develop … -c just check …`), whose builds go to the box; this would run here: %s", all) // rule:shape
+		return nil, fmt.Sprintf("a boxbuild runs only `nix build`, `nix flake check`, `just check …` or `just check-commit …` (optionally as `nix develop … -c just check …`), whose builds go to the box; this would run here: %s", all) // rule:shape
 	case "nix":
 		for _, a := range argv {
 			if a == "--" { // rule:dashdash

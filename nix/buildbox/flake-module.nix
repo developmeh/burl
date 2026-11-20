@@ -180,6 +180,21 @@
           bash ${../deskbox/recount-spec.sh} ${../deskbox/recount.sh}
           touch $out
         '';
+
+        # `just check` names the tree it verified and where each row came
+        # from, and `just check-commit [ref]` verifies a commit, never the
+        # working tree, and leaves no worktree on any exit, a Ctrl-C and a
+        # SIGTERM included (plan 281 slices 1 and 2; check-commit-spec.sh).
+        # The real recipes, in a throwaway repo, against a stub nix: no nix
+        # runs in it.
+        burl-check-commit = pkgs.runCommand "burl-check-commit"
+          { nativeBuildInputs = [ pkgs.just pkgs.git ]; } ''
+          bash ${../deskbox/check-commit-spec.sh} ${../../justfile} ${../deskbox/check-counts.sh} > log 2>&1 \
+            || { cat log; exit 1; }
+          cat log
+          grep -q '^check-commit-spec: every case holds$' log || { echo "the cases did not run"; exit 1; }
+          cp log $out
+        '';
       } // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
         # The box's user data, rendered by nix/buildbox/userdata (the module
         # the launch template uses) with tofu, offline: under its size

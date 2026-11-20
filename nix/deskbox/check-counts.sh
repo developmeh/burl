@@ -167,7 +167,7 @@ for spec in "$@"; do
       printf '  %-22s  its log carries no count line\n' "$name"
       missing+=("$name"); missing_attrs+=("$attr"); unreadable=$(( unreadable + 1 ))
     else
-      printf '  %-22s  built here; its log reports no counts\n' "$name"
+      printf '  %-22s  its log reports no counts\n' "$name"
     fi
   fi
 done

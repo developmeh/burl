@@ -1,0 +1,188 @@
+#!/usr/bin/env bash
+# check-commit-spec.sh JUSTFILE CHECK_COUNTS: plan 281 slices 1 and 2 --
+# `just check` names the tree it verified and where each row came from,
+# and `just check-commit [ref]` verifies a commit, never the working tree.
+# Run by checks.burl-check-commit.
+#
+# Against the real recipes, in a throwaway git repo holding this justfile,
+# check-counts.sh and a two-check components table, with a stub `nix` on
+# PATH: no nix runs. The stub records every call's directory, arguments and
+# routing environment, answers the evals, dry runs, flake check and logs
+# the recipes ask for, and, for the Ctrl-C case, holds the flake check
+# until it is released.
+set -uo pipefail
+justfile="$1"
+counts="$2"
+
+T="$(mktemp -d)"
+trap 'rm -rf "$T"' EXIT
+export HOME="$T/home" TMPDIR="$T/tmp"
+mkdir -p "$HOME" "$TMPDIR" "$T/bin"
+export GIT_AUTHOR_NAME=spec GIT_AUTHOR_EMAIL=spec@example.invalid
+export GIT_COMMITTER_NAME=spec GIT_COMMITTER_EMAIL=spec@example.invalid
+export STUB_RECORD="$T/record" STUB_SEEN="$T/seen"
+
+fail() { echo "FAIL: $*"; echo "--- last output ---"; cat "$T/out" 2>/dev/null; exit 1; }
+ok() { echo "ok: $*"; }
+
+# The stub's interpreter by path: the nix sandbox has no /usr/bin/env.
+printf '#!%s\n' "$(command -v bash)" >"$T/bin/nix"
+cat >>"$T/bin/nix" <<'STUB'
+printf '%s\t%s\tKIND=%s\tREMOTE=%s\tCONF=%s\n' "$PWD" "$*" \
+  "${BURL_BUILD_KIND-}" "${NIX_REMOTE-}" "${NIX_CONFIG-}" >>"$STUB_RECORD"
+case "$1" in
+  --version) echo "nix (stub) 0" ;;
+  eval)
+    case "$*" in
+      *builtins.currentSystem*) printf 'x86_64-linux' ;;
+      *--apply*drvPath*)
+        printf 'burl-a-spec\t/nix/store/aaaa-burl-a-spec.drv\nburl-b-spec\t/nix/store/bbbb-burl-b-spec.drv' ;;
+      *--apply*) printf 'burl-a-spec\nburl-b-spec' ;;
+      *) echo "stub nix: unexpected eval: $*" >&2; exit 1 ;;
+    esac ;;
+  build) : ;;   # every dry run: nothing to build
+  flake)
+    cat src.txt >>"$STUB_SEEN"
+    [ -n "${STUB_BUILT:-}" ] && echo "building '/nix/store/aaaa-burl-a-spec.drv'..."
+    if [ -n "${STUB_HANG:-}" ]; then
+      : >"$STUB_HANG.started"
+      while [ ! -e "$STUB_HANG" ]; do sleep 0.1; done
+    fi ;;
+  log) echo "3 examples, 0 failures, 0 errors, 0 pending" ;;
+  *) echo "stub nix: unexpected: $*" >&2; exit 1 ;;
+esac
+STUB
+chmod +x "$T/bin/nix"
+export PATH="$T/bin:$PATH"
+
+repo="$T/repo"
+mkdir -p "$repo/nix/deskbox"
+cp "$justfile" "$repo/justfile"
+# The nix sandbox has no /usr/bin/env, which the recipes' shebangs name;
+# there they run under this bash instead. The recipes are otherwise as written.
+if [ ! -x /usr/bin/env ]; then
+  sed -i "s|^    #!/usr/bin/env bash\$|    #!$(command -v bash)|" "$repo/justfile"
+fi
+cp "$counts" "$repo/nix/deskbox/check-counts.sh"
+printf '# components: backend plantuml\nburl-a-spec\tbackend\nburl-b-spec\tbackend\n' >"$repo/nix/check-components.tsv"
+echo committed >"$repo/src.txt"
+git -C "$repo" init -q -b master
+git -C "$repo" add -A
+git -C "$repo" commit -qm base
+head="$(git -C "$repo" rev-parse --short HEAD)"
+
+run() { (cd "$repo" && just "$@") >"$T/out" 2>&1; }
+porcelain() { git -C "$repo" status --porcelain; }
+worktrees() { git -C "$repo" worktree list --porcelain | grep -c '^worktree '; }
+
+# --- slice 1 -----------------------------------------------------------
+
+# AC1, AC4: a clean tree, named.
+before="$(porcelain)"; : >"$STUB_RECORD"
+BURL_BUILD_KIND=boxcheck NIX_CONFIG="builders = stub" run check || fail "S1 AC1: just check exited $?"
+grep -qF "nix flake check: exit 0 -- HEAD $head, clean" "$T/out" || fail "S1 AC1: the verdict does not name HEAD $head, clean"
+[ "$(porcelain)" = "$before" ] || fail "S1 AC4: git status changed"
+ok "S1 AC1/AC4: a clean tree's verdict names HEAD $head and clean, and the tree is untouched"
+cp "$STUB_RECORD" "$T/record.check"
+total_check="$(grep -oE 'total: [0-9]+ examples, [0-9]+ failures' "$T/out")"
+
+# AC2, AC4: a dirty tree, checked as it is and said so.
+echo "edited, unstaged" >>"$repo/src.txt"
+before="$(porcelain)"
+run check || fail "S1 AC2: just check exited $?"
+grep -qF "nix flake check: exit 0 -- HEAD $head, dirty (1 tracked file modified): this verdict describes the working tree, not HEAD" "$T/out" \
+  || fail "S1 AC2: the verdict does not say dirty, the count, and that it describes the working tree"
+[ "$(porcelain)" = "$before" ] || fail "S1 AC4: git status changed on a dirty tree"
+ok "S1 AC2/AC4: a dirty tree's verdict says dirty (1 tracked file modified) and what it describes, and the tree is untouched"
+git -C "$repo" checkout -q -- src.txt
+
+# AC3: each row says where it came from, read off nix's `building` lines.
+STUB_BUILT=1 run check || fail "S1 AC3: just check exited $?"
+grep -qE '^  burl-a-spec .*\[built in this run\]$' "$T/out" || fail "S1 AC3: the check nix built is not marked built in this run"
+grep -qE '^  burl-b-spec .*\[from the store\]$' "$T/out" || fail "S1 AC3: the check nix did not build is not marked from the store"
+run check || fail "S1 AC3: second run exited $?"
+[ "$(grep -c '\[from the store\]$' "$T/out")" = 2 ] || fail "S1 AC3: a run that built nothing does not mark every row from the store"
+grep -q 'built in this run' "$T/out" && fail "S1 AC3: a run that built nothing marks a row built in this run"
+ok "S1 AC3: the row nix built says built in this run, the other from the store, and a run that built nothing says from the store for both"
+
+# --- slice 2 -----------------------------------------------------------
+
+# The hazard, and AC1: a dirty working tree is not what check-commit
+# verifies. The stub reads src.txt where nix runs.
+echo "edited, unstaged" >>"$repo/src.txt"
+before="$(porcelain)"; wt_before="$(worktrees)"; : >"$STUB_SEEN"; : >"$STUB_RECORD"
+BURL_BUILD_KIND=boxcheck NIX_CONFIG="builders = stub" run check-commit || fail "S2 AC1: just check-commit exited $?"
+[ "$(cat "$STUB_SEEN")" = committed ] || fail "S2 AC1: nix saw the working tree's edit: $(cat "$STUB_SEEN")"
+grep -qF "nix flake check: exit 0 -- HEAD $head, clean" "$T/out" || fail "S2 AC1: the verdict does not name HEAD $head, clean"
+[ "$(porcelain)" = "$before" ] || fail "S2 AC3: git status changed"
+[ "$(worktrees)" = "$wt_before" ] || fail "S2 AC3: a worktree was left behind"
+ok "S2 AC1: with an unstaged edit, check-commit checks HEAD $head clean, and nix never saw the edit"
+total_commit="$(grep -oE 'total: [0-9]+ examples, [0-9]+ failures' "$T/out")"
+
+# Same routing as `just check`: every nix call the same, with the same
+# routing environment, but for the directory it ran in.
+cut -f2- "$T/record.check" >"$T/calls.check"
+cut -f2- "$STUB_RECORD" >"$T/calls.commit"
+diff "$T/calls.check" "$T/calls.commit" >/dev/null || fail "routing: check-commit's nix calls differ from check's: $(diff "$T/calls.check" "$T/calls.commit")"
+grep -q "^$repo	" "$STUB_RECORD" && fail "routing: a check-commit nix call ran in the caller's tree"
+ok "routing: check-commit makes the same nix calls as check, with BURL_BUILD_KIND and NIX_CONFIG passed through, in its own tree"
+
+# AC4: the same total as `just check` on the same commit.
+[ -n "$total_check" ] && [ "$total_check" = "$total_commit" ] || fail "S2 AC4: totals differ: '$total_check' vs '$total_commit'"
+ok "S2 AC4: the counts total matches just check's on the same commit ($total_commit)"
+git -C "$repo" checkout -q -- src.txt
+
+# AC2: a merge commit, named by its sha.
+git -C "$repo" checkout -qb side
+echo side >"$repo/side.txt"; git -C "$repo" add side.txt; git -C "$repo" commit -qm side
+git -C "$repo" checkout -q master
+git -C "$repo" merge -q --no-ff -m merge side
+merge="$(git -C "$repo" rev-parse --short HEAD)"
+git -C "$repo" reset -q --hard "$head"
+run check-commit "$merge" || fail "S2 AC2: just check-commit $merge exited $?"
+grep -qF "nix flake check: exit 0 -- HEAD $merge, clean" "$T/out" || fail "S2 AC2: the verdict does not name the merge $merge"
+grep -qF "checking commit $merge" "$T/out" || fail "S2 AC2: the header does not name the merge $merge"
+ok "S2 AC2: check-commit of a merge commit names it ($merge)"
+
+# AC3: no leftover after a Ctrl-C mid-run. The run is held inside nix,
+# then the whole process group gets SIGINT, as a terminal sends it.
+before="$(porcelain)"; wt_before="$(worktrees)"
+# Job control on, so the run is its own process group with SIGINT at its
+# default: a non-interactive shell starts a background job with SIGINT
+# ignored, which no child can trap, and the Ctrl-C would never land.
+set -m
+(cd "$repo" && STUB_HANG="$T/go" exec just check-commit) >"$T/out" 2>&1 &
+pid=$!
+set +m
+for _ in $(seq 1 300); do [ -e "$T/go.started" ] && break; sleep 0.1; done
+[ -e "$T/go.started" ] || fail "S2 AC3: the run never reached nix (the fixture did not fire)"
+[ "$(worktrees)" -gt "$wt_before" ] || fail "S2 AC3: no worktree existed mid-run (the fixture did not fire)"
+kill -INT -- "-$pid"
+wait "$pid"
+rc=$?
+: >"$T/go"
+[ "$rc" -ne 0 ] || fail "S2 AC3: an interrupted run exited 0"
+[ "$(worktrees)" = "$wt_before" ] || fail "S2 AC3: a worktree was left behind after Ctrl-C"
+ls "$TMPDIR" | grep -q '^burl-check-commit-' && fail "S2 AC3: the temporary directory was left after Ctrl-C"
+[ "$(porcelain)" = "$before" ] || fail "S2 AC3: git status changed after Ctrl-C"
+ok "S2 AC3: a Ctrl-C mid-run leaves no worktree and no temporary directory, and git status is unchanged (exit $rc)"
+
+
+# The same for SIGTERM, which a killed session or a timeout sends.
+before="$(porcelain)"; wt_before="$(worktrees)"; rm -f "$T/go" "$T/go.started"
+set -m
+(cd "$repo" && STUB_HANG="$T/go" exec just check-commit) >"$T/out" 2>&1 &
+pid=$!
+set +m
+for _ in $(seq 1 300); do [ -e "$T/go.started" ] && break; sleep 0.1; done
+[ -e "$T/go.started" ] || fail "S2 AC3 (TERM): the run never reached nix (the fixture did not fire)"
+kill -TERM -- "-$pid"
+wait "$pid"
+rc=$?
+: >"$T/go"
+[ "$rc" -ne 0 ] || fail "S2 AC3 (TERM): a terminated run exited 0"
+[ "$(worktrees)" = "$wt_before" ] || fail "S2 AC3 (TERM): a worktree was left behind after SIGTERM"
+ls "$TMPDIR" | grep -q '^burl-check-commit-' && fail "S2 AC3 (TERM): the temporary directory was left after SIGTERM"
+[ "$(porcelain)" = "$before" ] || fail "S2 AC3 (TERM): git status changed after SIGTERM"
+ok "S2 AC3: a SIGTERM mid-run leaves no worktree and no temporary directory either (exit $rc)"
+echo "check-commit-spec: every case holds"

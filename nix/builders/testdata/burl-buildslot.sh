@@ -140,7 +140,7 @@ if [ "$kind" = boxcheck ] || [ "$kind" = boxbuild ]; then
       shape=nix
     elif [ "${1:-}" = nix ] && [ "${2:-}" = flake ] && [ "${3:-}" = check ]; then
       shape=nix
-    elif [ "${1:-}" = just ] && [ "${2:-}" = check ]; then
+    elif [ "${1:-}" = just ] && { [ "${2:-}" = check ] || [ "${2:-}" = check-commit ]; }; then
       shape=just
     elif [ "${1:-}" = nix ] && [ "${2:-}" = develop ]; then
       i=3
@@ -148,14 +148,14 @@ if [ "$kind" = boxcheck ] || [ "$kind" = boxbuild ]; then
         if [ "${!i}" = -c ] || [ "${!i}" = --command ]; then
           j=$((i + 1))
           k=$((i + 2))
-          if [ "${!j:-}" = just ] && [ "${!k:-}" = check ]; then shape=develop; command_at=$i; fi
+          if [ "${!j:-}" = just ] && { [ "${!k:-}" = check ] || [ "${!k:-}" = check-commit ]; }; then shape=develop; command_at=$i; fi
           break
         fi
         i=$((i + 1))
       done
     fi
     if [ -z "$shape" ]; then
-      echo "burl-buildslot: a boxbuild runs only \`nix build\`, \`nix flake check\` or \`just check …\` (optionally as \`nix develop … -c just check …\`), whose builds go to the box; this would run here: $*" >&2
+      echo "burl-buildslot: a boxbuild runs only \`nix build\`, \`nix flake check\`, \`just check …\` or \`just check-commit …\` (optionally as \`nix develop … -c just check …\`), whose builds go to the box; this would run here: $*" >&2
       echo "  Run it as a plain build instead: burl-buildslot.sh $*" >&2
       exit 2
     fi
