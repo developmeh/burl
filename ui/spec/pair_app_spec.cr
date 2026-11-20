@@ -1,0 +1,209 @@
+require "./spec_helper"
+require "../src/burl_ui/*"
+# `IdentityAppSpecAgent`, a real OpenSSH agent in a scratch HOME.
+require "./identity_app_spec"
+
+# Plan 411, SLICE ID1-PAIR (note 1556; frames on REVIEW 1557): the Serve
+# panel's Pair on the machine that asks, and Accept and Stop on home,
+# against a real `Serve::Host` on loopback and a real ssh-agent.
+
+class Burl::UI::App
+  def pairapp_fields!(url : String, code : String) : Nil
+    @mode = Mode::Serve
+    @pull_url_field.set(url)
+    @pull_code_field.set(code)
+  end
+
+  def pairapp_serve!(host : Burl::Serve::Host?) : Nil
+    @serve_host = host
+  end
+
+  def pairapp_error : String?
+    @pair_error
+  end
+
+  def pairapp_message : String?
+    @pair_message
+  end
+
+  def pairapp_pull_error : String?
+    @pull_error
+  end
+
+  def pairapp_pull_stage : String
+    @pull_stage
+  end
+
+  # Waits for the poll fiber's answer, then applies it as a frame does.
+  def pairapp_wait_answer! : Nil
+    deadline = Time.instant + 10.seconds
+    until @pair_answer
+      raise "no answer to the pair request" if Time.instant > deadline
+      sleep 20.milliseconds
+    end
+    update_pair!
+  end
+end
+
+private def pairapp_key(agent : IdentityAppSpecAgent, name : String) : Burl::Identity::Root
+  path = File.join(agent.dir, ".ssh", "#{name}_ed25519")
+  agent.ssh("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", name, "-f", path])
+  agent.ssh("ssh-add", [path])
+  Burl::Identity::Root.from_pub("#{path}.pub", name).not_nil!
+end
+
+# One app, its notebook, a scratch HOME and config (KnownHosts and
+# stopped.json land there), and the agent. Identity is on with `me`.
+private def with_pairapp(&)
+  agent = IdentityAppSpecAgent.new
+  saved = {"HOME" => ENV["HOME"]?, "XDG_CONFIG_HOME" => ENV["XDG_CONFIG_HOME"]?,
+           "BURL_UI_SETTINGS" => ENV["BURL_UI_SETTINGS"]?, "BURL_HOSTNAME" => ENV["BURL_HOSTNAME"]?}
+  saved_identity = Burl::Attribution.identity
+  saved_process = Burl::Attribution.process
+  ENV["HOME"] = agent.dir
+  ENV["XDG_CONFIG_HOME"] = File.join(agent.dir, "xdg")
+  ENV["BURL_UI_SETTINGS"] = File.join(agent.dir, "settings.json")
+  ENV["BURL_HOSTNAME"] = "pauls-mbp"
+  store = Burl::Identity::Store.new(File.join(agent.dir, "config"), agent.socket)
+  Burl::Attribution.identity = store
+  Burl::Attribution.process = Burl::Attribution.person("ui")
+  begin
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "Welcome", body: "Start here.")
+      db.save
+      app = Burl::UI::App.new(notes, db)
+      yield app, agent, store, db
+    end
+  ensure
+    Burl::Attribution.identity = saved_identity
+    Burl::Attribution.process = saved_process
+    saved.each { |k, v| v ? (ENV[k] = v) : ENV.delete(k) }
+    agent.close
+  end
+end
+
+# A serving home in its own notebook, with `home` as its root.
+private def with_pair_home(home : Burl::Identity::Root, &)
+  with_test_db do |db|
+    Burl::Notes.new(db.db).create(nil, "Home note", body: "on home")
+    db.save
+    gate = Burl::Serve::Gate.new
+    host = Burl::Serve::Host.new(db, gate, log: nil, home_root: -> { home.as(Burl::Identity::Root?) })
+    host.bind("127.0.0.1", 0)
+    spawn { host.listen }
+    Fiber.yield
+    begin
+      yield host, gate, db
+    ensure
+      host.close
+    end
+  end
+end
+
+describe "Pair in the Serve panel (ID1-PAIR)" do
+  it "asks with today's code, waits, and on Accept is linked and pulls by signature, its row trusted" do
+    with_pairapp do |app, agent, store, db|
+      me = pairapp_key(agent, "pauls-mbp")
+      home = pairapp_key(agent, "nixos")
+      store.update! { |c| c.global = me }
+      with_pair_home(home) do |host, gate, home_db|
+        app.pairapp_fields!(host.base_url, gate.code)
+        app.pair_start!
+        app.pairapp_error.should be_nil
+        app.pair_stage.should eq("waiting")
+        # This machine's half is written at once: home reads as pending.
+        Burl::Identity::Link.state(db.db, me.fingerprint, home.fingerprint).should eq(Burl::Identity::Link::State::Pending)
+        host.pair_requests.map(&.root.fingerprint).should eq([me.fingerprint])
+
+        host.accept_pair!(host.pair_requests.first.id, store.signer(home))
+        app.pairapp_wait_answer!
+        app.pair_stage.should eq("ask")
+        app.pairapp_message.not_nil!.should start_with("Paired with nixos")
+        Burl::Identity::Link.linked?(db.db, me.fingerprint, home.fingerprint).should be_true
+        Burl::Identity::Link.linked?(home_db.db, home.fingerprint, me.fingerprint).should be_true
+
+        # No code now: Pull signs, and home's key turns trusted.
+        app.signed_synced?(host.host_key.fingerprint).should be_false
+        app.pairapp_fields!(host.base_url, "")
+        app.pull_check!
+        # Admitted by signature: /roots answered, and the refusal is the
+        # two scratch notebooks sharing no history, not a missing code.
+        app.pairapp_pull_error.not_nil!.should start_with("no shared root")
+        app.signed_synced?(host.host_key.fingerprint).should be_true
+        host.signed_seen(me.fingerprint).should_not be_nil
+      end
+    end
+  end
+
+  it "reads refused, and Cancel stops waiting with home still pending" do
+    with_pairapp do |app, agent, store, db|
+      me = pairapp_key(agent, "pauls-mbp")
+      home = pairapp_key(agent, "nixos")
+      store.update! { |c| c.global = me }
+      with_pair_home(home) do |host, gate, _home_db|
+        app.pairapp_fields!(host.base_url, gate.code)
+        app.pair_start!
+        host.refuse_pair!(host.pair_requests.first.id)
+        app.pairapp_wait_answer!
+        app.pairapp_message.should eq("nixos refused the pair.")
+
+        app.pairapp_fields!(host.base_url, gate.code)
+        app.pair_start!
+        app.pair_stage.should eq("waiting")
+        app.pair_cancel!
+        app.pair_stage.should eq("ask")
+        app.pairapp_message.not_nil!.should contain("pending")
+        Burl::Identity::Link.state(db.db, me.fingerprint, home.fingerprint).should eq(Burl::Identity::Link::State::Pending)
+      end
+    end
+  end
+
+  it "sends nothing with identity off here" do
+    with_pairapp do |app, _agent, _store, _db|
+      with_pair_home(Burl::Identity::Root.new("SHA256:x", Bytes.new(32), "nixos", "")) do |host, gate, _home_db|
+        app.pairapp_fields!(host.base_url, gate.code)
+        app.pair_start!
+        app.pairapp_error.should eq(Burl::UI::App::PAIR_NEEDS_IDENTITY)
+        app.pair_stage.should eq("ask")
+        host.pair_requests.should be_empty
+      end
+    end
+  end
+end
+
+describe "Accept and Stop on home's Serve panel (ID1-PAIR)" do
+  it "accepts with home's agent, and a stopped machine's signature is refused until Start" do
+    with_pairapp do |app, agent, store, db|
+      home = pairapp_key(agent, "nixos")
+      phone = pairapp_key(agent, "pauls-pixel")
+      store.update! { |c| c.global = home }
+      gate = Burl::Serve::Gate.new
+      host = Burl::Serve::Host.new(db, gate, log: nil, home_root: -> { app.link_home },
+        stopped: ->(fingerprint : String) { app.serve_stopped_list.stopped?(fingerprint) })
+      host.bind("127.0.0.1", 0)
+      spawn { host.listen }
+      Fiber.yield
+      app.pairapp_serve!(host)
+      begin
+        ticket = Burl::Serve::Client.pair_request(host.base_url, gate.code, store.signer(phone),
+          Burl::Serve::Client.pair_home(host.base_url, gate.code))
+        app.pair_accept_first!
+        app.pairapp_error.should be_nil
+        Burl::Identity::Link.linked?(db.db, home.fingerprint, phone.fingerprint).should be_true
+        app.link_machines.map(&.name).should eq(["pauls-pixel"])
+
+        signed = Burl::Serve::Client::Signed.new(store.signer(phone), host.host_key.fingerprint)
+        Burl::Serve::Client.roots(host.base_url, signed).live.should_not be_empty
+        app.pair_stop!(phone.fingerprint)
+        expect_raises(Burl::Serve::Client::Refused) { Burl::Serve::Client.roots(host.base_url, signed) }
+        app.pair_start_machine!(phone.fingerprint)
+        Burl::Serve::Client.roots(host.base_url, signed).live.should_not be_empty
+        ticket.home.fingerprint.should eq(home.fingerprint)
+      ensure
+        app.pairapp_serve!(nil)
+        host.close
+      end
+    end
+  end
+end
