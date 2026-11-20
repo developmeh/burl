@@ -329,3 +329,11 @@ def replace_and_refuse_a_new_connection(db : Burl::Database) : {UInt64, UInt64}
   open_inodes.should contain(original[1])
   original
 end
+
+# The account's site (#416, plan 284) is the real `~/.cache/burl/locks` on
+# a laptop, where a person's running burl binds its handoff socket. A spec
+# that offers a request to "the most recent burl" reads that directory,
+# so every spec gets its own account home instead: nothing here can reach
+# a burl somebody is using. A spec that wants another sets and restores
+# it (`lock_site_spec.cr`).
+Burl::Paths.account_home_override = File.tempname("bh").tap { |home| Dir.mkdir_p(home) }

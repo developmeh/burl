@@ -104,6 +104,38 @@ module Burl
       File.join(Database.lock_dir, "#{key}.sock")
     end
 
+    # Where a handoff socket can live, in the order they are tried: the
+    # environment's `Database.lock_dir`, then the account's site (#416's,
+    # `Database.account_lock_dir`).
+    #
+    # **Two sites because the first is per process** (plan 284). A burl
+    # whose `XDG_CACHE_HOME` differs from the running one's looked in
+    # another directory, found no socket, and opened a second window on a
+    # notebook that was already open. The account's site is the same for
+    # every process of the account, so a listener binds there too and a
+    # sender asks there too. Where it is the same directory as the first
+    # (no override set), cannot be made, or would make a socket path past
+    # `SOCKET_PATH_MAX`, it is left out and nothing changes.
+    def self.socket_dirs : Array(String)
+      first = Database.lock_dir
+      account = Database.account_lock_dir
+      return [first] unless account
+      return [first] if same_dir?(first, account)
+      [first, account]
+    end
+
+    private def self.same_dir?(a : String, b : String) : Bool
+      return File.expand_path(a) == File.expand_path(b) unless Dir.exists?(a) && Dir.exists?(b)
+      File.same?(a, b)
+    end
+
+    # `.socket_path_for`'s name in every `.socket_dirs` directory that
+    # can hold it, first site first.
+    def self.socket_paths_for(path : String) : Array(String)
+      name = File.basename(socket_path_for(path))
+      socket_dirs.map { |dir| File.join(dir, name) }.select { |socket| socket.bytesize <= SOCKET_PATH_MAX }
+    end
+
     # The name of a `.burl` that **both ends of a handoff will spell the
     # same way**: its device and inode, as `<dev>:<ino>`.
     #
@@ -241,13 +273,17 @@ module Burl
     # The directory is read only to ORDER the candidates; whether one is
     # running is still the connect, on this file's own rule -- a stale
     # socket fails to answer and the next newest is tried.
-    def self.deliver_to_most_recent(request : String, dir : String = Database.lock_dir) : Bool
+    def self.deliver_to_most_recent(request : String, dir : String? = nil) : Bool
       sockets_newest_first(dir).any? { |path| exchange_at(path, request) }
     end
 
-    # The sockets in `dir`, most recently bound first.
-    private def self.sockets_newest_first(dir : String) : Array(String)
-      sockets = Dir.glob(File.join(dir, "*.sock")).compact_map do |path|
+    # The sockets in `dir`, or in every `.socket_dirs` site when it is nil,
+    # most recently bound first. A burl that bound at both sites is listed
+    # twice and asked twice at worst, which is two connects, not two
+    # windows: the second ask is the same listener's same answer.
+    private def self.sockets_newest_first(dir : String?) : Array(String)
+      dirs = dir ? [dir] : socket_dirs
+      sockets = dirs.flat_map { |each| Dir.glob(File.join(each, "*.sock")) }.compact_map do |path|
         {path, File.info(path).modification_time}
       rescue File::Error
         nil
@@ -287,7 +323,7 @@ module Burl
     # A retry can deliver twice: the first request may still be read and
     # queued after this side gave up on it. For a note link that is two
     # moves to the same note, which is the same as one.
-    def self.deliver_note(request : String, dir : String = Database.lock_dir,
+    def self.deliver_note(request : String, dir : String? = nil,
                           patience : Time::Span = NOTE_PATIENCE) : NoteDelivery
       busy = [] of BusySocket
       sockets_newest_first(dir).each do |path|
@@ -316,9 +352,12 @@ module Burl
     # `.holder?` that answered differently from `.deliver` about the same
     # socket would send a caller down the wrong branch for a reason
     # nothing in either answer names.
+    # Asked at each `.socket_dirs` site in turn, so a holder that bound
+    # only at the account's site, because its environment named another
+    # cache, is still found (plan 284).
     private def self.exchange(db_path : String, request : String) : Bool
       return false unless addressable?(db_path)
-      exchange_at(socket_path_for(db_path), request)
+      socket_paths_for(db_path).any? { |path| exchange_at(path, request) }
     rescue File::Error
       # The file went after `addressable?` stat'ed it: nobody is holding it.
       false
@@ -426,13 +465,30 @@ module Burl
       # `ArgumentError` out of `UNIXServer.new` that reaches `ui.cr` and
       # stops burl opening. See `SOCKET_PATH_MAX`.
       return nil unless addressable?(db_path)
-      path = socket_path_for(db_path)
-      server = bind(path)
-      return nil unless server
-      # 0700: the socket is this user's, and a mode a second user could
-      # connect to would let them tell this burl which file to open.
-      File.chmod(path, 0o700) rescue nil
-      Listener.new(server, path, vet)
+      bind_all(socket_paths_for(db_path), vet)
+    end
+
+    # Bind at every path, or at none: `nil` when any is held by a live
+    # burl, with what this call had bound already closed again. A holder
+    # at the account's site alone is a burl of this account with another
+    # cache directory, and it holds the file as surely as one at the first
+    # site does (plan 284).
+    private def self.bind_all(paths : Array(String), vet : Proc(String, Bool)?) : Listener?
+      bound = [] of {UNIXServer, String}
+      paths.each do |path|
+        unless server = bind(path)
+          bound.each do |(held, at)|
+            held.close rescue nil
+            File.delete(at) rescue nil
+          end
+          return nil
+        end
+        # 0700: the socket is this user's, and a mode a second user could
+        # connect to would let them tell this burl which file to open.
+        File.chmod(path, 0o700) rescue nil
+        bound << {server, path}
+      end
+      bound.empty? ? nil : Listener.new(bound, vet)
     end
 
     # The socket a burl with **no file** listens on (#520 N4): an import
@@ -450,13 +506,10 @@ module Burl
 
     # Listen as the burl with no file, or `nil` when another has that
     # socket. Requests arrive and are vetted exactly as `.listen`'s do.
-    def self.listen_without_file(vet : Proc(String, Bool)? = nil, dir : String = Database.lock_dir) : Listener?
-      path = File.join(dir, NO_FILE_SOCKET)
-      return nil if path.bytesize > SOCKET_PATH_MAX
-      server = bind(path)
-      return nil unless server
-      File.chmod(path, 0o700) rescue nil
-      Listener.new(server, path, vet)
+    def self.listen_without_file(vet : Proc(String, Bool)? = nil, dir : String? = nil) : Listener?
+      paths = (dir ? [dir] : socket_dirs).map { |each| File.join(each, NO_FILE_SOCKET) }
+      return nil if paths.first.bytesize > SOCKET_PATH_MAX
+      bind_all(paths.select { |path| path.bytesize <= SOCKET_PATH_MAX }, vet)
     end
 
     # Take the socket, or `nil` when a live burl already has it.
@@ -580,13 +633,19 @@ module Burl
     # holding a socket -- raylib is not reentrant and a window raised
     # from a fiber mid-frame is a different bug for somebody else to
     # find.
+    #
+    # One listener may own a socket at each `Instance.socket_dirs` site
+    # (plan 284); every one feeds the one queue, and `path` is the first.
     class Listener
       getter path : String
+      getter paths : Array(String)
 
-      def initialize(@server : UNIXServer, @path : String, @vet : Proc(String, Bool)? = nil)
+      def initialize(@servers : Array({UNIXServer, String}), @vet : Proc(String, Bool)? = nil)
+        @paths = @servers.map(&.[1])
+        @path = @paths.first
         @queue = [] of String
         @mutex = Mutex.new
-        spawn { accept_loop }
+        @servers.each { |(server, _)| spawn { accept_loop(server) } }
       end
 
       # Every request queued since the last call, oldest first, and the
@@ -604,12 +663,14 @@ module Burl
       end
 
       def close : Nil
-        @server.close rescue nil
-        File.delete(@path) rescue nil
+        @servers.each do |(server, at)|
+          server.close rescue nil
+          File.delete(at) rescue nil
+        end
       end
 
-      private def accept_loop : Nil
-        while socket = @server.accept?
+      private def accept_loop(server : UNIXServer) : Nil
+        while socket = server.accept?
           spawn handle(socket)
         end
       rescue IO::Error
