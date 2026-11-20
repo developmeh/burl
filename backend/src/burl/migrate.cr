@@ -292,7 +292,12 @@ module Burl
     # `recipe_acceptance` gains `reach`, the verb notes a recipe calls at
     # any depth with the hash each was accepted at, by `ALTER`. A table
     # outside the hash, so no rehash. See `#to_v35`.
-    CURRENT_VERSION = 35
+    #
+    # **36 is three costs of every edit and save** (plan 1509, Paul
+    # 2026-11-20): `notes_fts_au` fires only on the columns it reads, and
+    # `notes` gains `notes_updated_at_idx` and `notes_archived_idx`.
+    # Nothing hashed moves, so no rehash. See `#to_v36`.
+    CURRENT_VERSION = 36
 
     # The format a `.burl` is stamped with, read off its SQLite header
     # (`PRAGMA user_version` is the four big-endian bytes at offset 60),
@@ -765,6 +770,12 @@ module Burl
               # moves and it may sit anywhere relative to the rehash.
               migrated = true if step(span, "v34") { to_v34(conn) }
               migrated = true if step(span, "v35") { to_v35(conn) }
+              # v36 (plan 1509): the FTS update trigger's column list and
+              # two indexes on `notes`. After every step that rebuilds
+              # `notes` (v19, v22, v34), whose copies of the trigger are
+              # the old one, and nothing here is hashed, so anywhere
+              # relative to the rehash.
+              migrated = true if step(span, "v36") { to_v36(conn) }
               # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
               # and **it has no version number at all** -- not even a
               # skipped one. See `#live_tree_current?` for why the tag on
@@ -4087,6 +4098,65 @@ module Burl
       return false if column?(conn, "recipe_acceptance", "reach")
       conn.exec "ALTER TABLE recipe_acceptance ADD COLUMN reach TEXT"
       true
+    end
+
+    # v36 (plan 1509; Paul, 2026-11-20: "v36 carries all three"). Each
+    # part is guarded on its own, `#to_v15`'s lesson, so a file that met a
+    # build between them gains only what it lacks.
+    #
+    # - `notes_fts_au` restricted to `UPDATE OF id, title, body, format`,
+    #   the columns its body reads. Unrestricted it ran on every UPDATE of
+    #   a note, and every edit updates `notes` twice (the body, then
+    #   `updated_at`), so the second run re-indexed the whole body for a
+    #   column the index does not hold: about 7 ms of each block edit on a
+    #   3,000-line note. The index's contents are unchanged, since what it
+    #   indexes is exactly what the list names.
+    # - `notes_updated_at_idx`, for `MAX(updated_at)` on every save.
+    # - `notes_archived_idx (archived, id, stable_id)`, covering the
+    #   bell's two reads by `archived` (burl-droid, plan 1509 item (i)).
+    #
+    # The DDL is `schema.sql`'s, literally, as every step's is: the
+    # migrated file must land on exactly the schema a fresh one has
+    # (migrate_spec, "lands on exactly the schema a fresh database has").
+    # The guard on the trigger is the OLD shape, an `AFTER UPDATE` with no
+    # column list, so a v35 file, and one an older step rebuilt with the
+    # old trigger, both get the new one -- and a newer build's trigger,
+    # whatever list it names, is left alone. This runs on every open,
+    # whatever the stamp (ADR-0025), so a probe for this build's exact
+    # text would rewrite a v37 file's trigger on open (burl-support2; the
+    # #563 shape, and `#to_v22_trigger` probes for a feature for the same
+    # reason).
+    private def self.to_v36(conn : DB::Connection) : Bool
+      changed = false
+      if fts_au_unrestricted?(conn)
+        conn.exec "DROP TRIGGER IF EXISTS notes_fts_au"
+        conn.exec <<-SQL
+          CREATE TRIGGER notes_fts_au AFTER UPDATE OF id, title, body, format ON notes BEGIN
+              INSERT INTO notes_fts(notes_fts, rowid, title, body)
+              SELECT 'delete', old.id, old.title, old.body WHERE old.format != 'view';
+              INSERT INTO notes_fts(rowid, title, body)
+              SELECT new.id, new.title, new.body WHERE new.format != 'view';
+          END
+          SQL
+        changed = true
+      end
+      unless index?(conn, "notes_updated_at_idx")
+        conn.exec "CREATE INDEX notes_updated_at_idx ON notes (updated_at)"
+        changed = true
+      end
+      unless index?(conn, "notes_archived_idx")
+        conn.exec "CREATE INDEX notes_archived_idx ON notes (archived, id, stable_id)"
+        changed = true
+      end
+      changed
+    end
+
+    # The update trigger is missing, or fires on every UPDATE: it names no
+    # column list. Any list at all is this build's or a newer one's.
+    private def self.fts_au_unrestricted?(conn : DB::Connection) : Bool
+      sql = conn.query_one?(
+        "SELECT sql FROM sqlite_schema WHERE type = 'trigger' AND name = 'notes_fts_au'", as: String?)
+      sql.nil? || !sql.includes?("UPDATE OF")
     end
 
     # A recipe runs only once a person on this machine has accepted its

@@ -113,6 +113,10 @@ describe "note archive: the storage contract (#538)" do
         # The positive control: the file genuinely loses the column, and
         # this asserts it did rather than assuming `ALTER` worked.
         has_archived_column?(db.db).should be_true
+        # v36's index on the column has to go first: SQLite refuses to
+        # drop a column an index names (plan 1509). A file from before
+        # the column has no such index either.
+        db.db.exec "DROP INDEX notes_archived_idx"
         db.db.exec "ALTER TABLE notes DROP COLUMN archived"
         has_archived_column?(db.db).should be_false
 

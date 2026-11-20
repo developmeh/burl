@@ -84,7 +84,8 @@ describe "schema 34 (plan 430 slice 2)" do
 
   # Predicted: the two indexes and the four triggers are back, and they
   # work: the archived flag still moves updated_at, and Find still finds
-  # a body.
+  # a body. The open runs the whole ladder, so v36's two indexes on
+  # `notes` (plan 1509) are there as well, after v34's rebuild.
   it "puts back the table's indexes and triggers" do
     with_v33_file do |path|
       Burl::Database.open(path).close
@@ -92,8 +93,8 @@ describe "schema 34 (plan 430 slice 2)" do
         names = [] of String
         raw.query("SELECT name FROM sqlite_schema WHERE tbl_name = 'notes' AND type IN ('index', 'trigger') " \
                   "AND name NOT LIKE 'sqlite_%' ORDER BY name") { |rs| rs.each { names << rs.read(String) } }
-        names.should eq(%w[notes_fts_ad notes_fts_ai notes_fts_au notes_parent_id_idx notes_set_updated_at
-          notes_title_nocase_idx])
+        names.should eq(%w[notes_archived_idx notes_fts_ad notes_fts_ai notes_fts_au notes_parent_id_idx
+          notes_set_updated_at notes_title_nocase_idx notes_updated_at_idx])
         raw.exec "UPDATE notes SET updated_at = 'old' WHERE title = 'Parent'"
         raw.exec "UPDATE notes SET archived = 1 WHERE title = 'Parent'"
         raw.scalar("SELECT updated_at FROM notes WHERE title = 'Parent'").should_not eq("old")

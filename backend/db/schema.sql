@@ -236,6 +236,17 @@ CREATE TABLE notes (
 
 CREATE INDEX notes_parent_id_idx ON notes (parent_id);
 
+-- `MAX(updated_at)`, which every save asks for the lean tail's timestamp
+-- (`Database#tail_timestamp`): without it, a scan of every note, 8 ms on
+-- 5,000 notes (v36, plan 1509).
+CREATE INDEX notes_updated_at_idx ON notes (updated_at);
+
+-- The bell's two reads by `archived` (`RemarkNews::LIVE_SQL`,
+-- `Bell::OPEN_QUESTIONS_SQL`), covering, so neither walks a row: `archived`
+-- is the table's last column, after `body`. About 5 ms to under 1 and 6
+-- to 2 on 5,000 notes, measured by burl-droid (v36, plan 1509 item (i)).
+CREATE INDEX notes_archived_idx ON notes (archived, id, stable_id);
+
 -- Title lookup, for `Notes#resolve_title` and everything built on it
 -- (ticket #41's `[[` dropdown asks it once per query; `#bind_link_ids!`
 -- asks it once per unbound link on every save).
@@ -314,7 +325,17 @@ CREATE TRIGGER notes_fts_ad AFTER DELETE ON notes WHEN old.format != 'view' BEGI
     VALUES ('delete', old.id, old.title, old.body);
 END;
 
-CREATE TRIGGER notes_fts_au AFTER UPDATE ON notes BEGIN
+--
+-- The update trigger names the four columns its body reads (v36, plan
+-- 1509). Unrestricted, it fired on every UPDATE of a row, and every edit
+-- updates `notes` twice: the body (`blocks_materialise_au`), then
+-- `updated_at` (`notes_set_updated_at`). The second run deleted and
+-- re-inserted the whole body for a change to a column the index does not
+-- hold: about 7 ms of every block edit on a 3,000-line note, measured.
+-- `id` is in the list because the body reads `old.id` and `new.id`;
+-- nothing writes `notes.id` today, and a path that ever did would still
+-- move the note's entry.
+CREATE TRIGGER notes_fts_au AFTER UPDATE OF id, title, body, format ON notes BEGIN
     INSERT INTO notes_fts(notes_fts, rowid, title, body)
     SELECT 'delete', old.id, old.title, old.body WHERE old.format != 'view';
     INSERT INTO notes_fts(rowid, title, body)
@@ -2275,4 +2296,10 @@ CREATE TRIGGER objects_keep_annotated BEFORE DELETE ON objects
 -- `recipe_acceptance` gains `reach`, by `ALTER` on an upgraded file.
 -- Outside the hash, so nothing rehashes. This line and
 -- `Migrate::CURRENT_VERSION` moved in the same edit as the column.
-PRAGMA user_version = 35;
+--
+-- **36 is three costs of every edit and save** (plan 1509): the FTS
+-- update trigger names the columns it reads, and `notes` gains
+-- `notes_updated_at_idx` and `notes_archived_idx`. Nothing hashed moves,
+-- so nothing rehashes. This line and `Migrate::CURRENT_VERSION` moved in
+-- the same edit as the trigger and the indexes.
+PRAGMA user_version = 36;
