@@ -310,13 +310,13 @@ module Burl
     end
 
     # The one place a layer above repairs what a per-key merge left,
-    # inside the drain's transaction and its dry run alike. ADR-0057 §3's
-    # strand repair for notebook keys belongs here (key bindings plan,
-    # slice 4, with the built-in defaults it needs as a parameter); until
-    # then nothing needs repair, and the merge stands.
+    # inside the drain's transaction and its dry run alike: ADR-0057 §3's
+    # strand repair for notebook keys (key bindings plan, slice 4), given
+    # the build's own key table, which none of the three versions records
+    # (the 2026-11-18 amendment). `Strands` (file_settings_strands.cr).
     def self.after_merge(base : Hash(String, String), mine : Hash(String, Pin),
-                         theirs : Hash(String, Pin), merged : Merged) : Merged
-      merged
+                         theirs : Hash(String, Pin), merged : Merged, own : Keys::Keymap) : Merged
+      Strands.repair(base, mine, theirs, merged, own) # rule:strandrepair
     end
 
     # Replace home's rows with `rows`, evidence and all, on the drain's

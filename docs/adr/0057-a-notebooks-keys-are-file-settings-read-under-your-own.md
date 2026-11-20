@@ -206,6 +206,31 @@ Each step only removes rows, so the repair always ends. It needs only
 the three versions of the rows, never a clock, so every copy that
 merges the same versions repairs them the same way.
 
+**Readings (burl-droid, coordinator-accepted, 2026-11-20).** Building
+the repair (key bindings plan, slice 4, `FileSettings::Strands`) found
+four places where the steps above can be read more than one way. This
+is how they are read, and each one has its own example in
+`backend/spec/file_settings_spec.cr`:
+
+1. **An action is a mode and an action.** "Stranded" is decided per
+   mode. A pair is stranded when a well-formed `key:<mode>:<chord>` row
+   named it in the base or on either side, and no row names it after
+   the merge. A row is well formed when its mode is known, its chord
+   parses and is allowed in that mode, and the build's table has the
+   action in that mode. A row that is not well formed is never touched.
+   Everywhere-mode shadowing does not decide whether an action is
+   stranded.
+2. **"Its default chord" means each of its own chords.** The table can
+   give an action more than one chord in a mode, so steps 2 and 3 run
+   once for each own chord of the pair.
+3. **"Names an action that has another key"** (step 2) counts any key
+   that action has once this row is gone: another row in the same mode
+   naming it, or one of its own chords with no row on that chord.
+4. **Step 1 deletes nothing.** A stranded action has no row naming it,
+   by the definition above, so there are none of its rows for step 1 to
+   drop. The step is empty, and the text above is a little off to list
+   it. It is kept here so that the numbering of steps 2 and 3 holds.
+
 ### 4. Accepting a notebook's keys: the shader store's shape, in a store of its own
 
 Each machine keeps `key_trust.json` beside `shader_trust.json`. It maps
