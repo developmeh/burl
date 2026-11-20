@@ -2732,6 +2732,59 @@ describe Burl::MCP::Tools do
         end
       end
 
+      # burl-support2's nit on 09bc9cf2: one example per MCP site that asks
+      # for the remap and had none. insert_lines and replace_lines go
+      # through shared.cr's `#edit_lines`, the task tools through
+      # `#merge_task_lines`, and set_line with a base through writes.cr.
+      it "keeps a richtext note's spans in step through burl_note_insert_lines with a base" do
+        with_tools do |tools, notes|
+          note = notes.create(nil, "Styled", body: "alpha beta", format: "richtext")
+          notes.set_rich_spans(note.id, %([{"from":6,"to":10,"bold":true}]))
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          tools.call("burl_note_insert_lines",
+            args(%({"id":#{note.id},"lines":["zero"],"base":#{read["hash"].as_s.to_json}})))
+          notes.find(note.id).not_nil!.body.should eq("zero\nalpha beta") # the fixture fired
+          notes.find(note.id).not_nil!.rich_spans.should eq(%([{"from":11,"to":15,"bold":true}]))
+        end
+      end
+
+      it "keeps a richtext note's spans in step through burl_note_insert_lines with force" do
+        with_tools do |tools, notes|
+          note = notes.create(nil, "Styled", body: "alpha beta", format: "richtext")
+          notes.set_rich_spans(note.id, %([{"from":6,"to":10,"bold":true}]))
+          tools.call("burl_note_insert_lines", args(%({"id":#{note.id},"lines":["zero"],"force":true})))
+          notes.find(note.id).not_nil!.body.should eq("zero\nalpha beta") # the fixture fired
+          notes.find(note.id).not_nil!.rich_spans.should eq(%([{"from":11,"to":15,"bold":true}]))
+        end
+      end
+
+      # The task tools' site (`#merge_task_lines`) asks for the remap too,
+      # but no task tool reaches a richtext note: they refuse it by format,
+      # and only a richtext note carries spans. So no span can move there,
+      # and this pins why, rather than a remap that cannot run.
+      it "never reaches a richtext note's spans through a task tool: the tool refuses the note" do
+        with_tools do |tools, notes|
+          note = notes.create(nil, "Styled", body: "task one\ntask two", format: "richtext")
+          notes.set_rich_spans(note.id, %([{"from":9,"to":17,"bold":true}]))
+          expect_raises(Burl::MCP::Tools::ToolFailure, /has format "richtext", so it holds no tasks/) do
+            tools.call("burl_task_delete", args(%({"note_id":#{note.id},"line":0})))
+          end
+          notes.find(note.id).not_nil!.rich_spans.should eq(%([{"from":9,"to":17,"bold":true}]))
+        end
+      end
+
+      it "keeps a richtext note's spans in step through burl_note_set_line with a base" do
+        with_tools do |tools, notes|
+          note = notes.create(nil, "Styled", body: "alpha beta", format: "richtext")
+          notes.set_rich_spans(note.id, %([{"from":6,"to":10,"bold":true}]))
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          line = read["blocks"].as_a.first.as_s
+          tools.call("burl_note_set_line",
+            args(%({"id":#{note.id},"stable_id":#{line.to_json},"text":"so alpha beta","base":#{read["hash"].as_s.to_json}})))
+          notes.find(note.id).not_nil!.rich_spans.should eq(%([{"from":9,"to":13,"bold":true}]))
+        end
+      end
+
       # The other half of the decision: the editor's path, which keeps its
       # own spans, gets no remap from these writers, so a flush does not
       # move them a second time.
