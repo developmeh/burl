@@ -134,6 +134,7 @@ shell, and every recipe also works without taking that shell:
 
     just check      # refuse on untracked files, build what changed, print the counts
     just check ui   # only one component's checks (several may be named)
+    just check-commit  # the same check on a commit (HEAD unless named), not your working tree
     just spec       # the local Crystal loop: one shard or all of them
     just format     # crystal tool format to a fixed point
     just lint       # ameba, seconds; `just spec` does not lint at all
@@ -145,6 +146,19 @@ shell, and every recipe also works without taking that shell:
     just scenarios  # the named reintegration scenarios, files left behind
     just diagrams   # re-export docs/diagrams/*.svg from their .drawio sources
     just shots      # regenerate docs/how-to/img/
+
+`just check` verifies your working tree as it is, uncommitted edits to
+tracked files included, and every verdict line names what it verified:
+
+    nix flake check: exit 0 -- HEAD 1a2b3c4d, clean
+    nix flake check: exit 0 -- HEAD 1a2b3c4d, dirty (2 tracked files modified): this verdict describes the working tree, not HEAD; `just check-commit` checks HEAD itself
+
+Each row of the counts is marked `[built in this run]` or
+`[from the store]`. To verify a commit and not your working tree, run
+`just check-commit`. With no argument it checks HEAD. It takes a ref
+and then components, as in `just check-commit lane-x ui`. It checks
+that commit in a temporary worktree and removes the worktree on every
+exit, Ctrl-C included.
 
 Underneath, `nix flake check` runs every suite, the golden renders and
 the macOS bundle check, and `nix build .#burl-ui` links against raylib
@@ -473,11 +487,10 @@ Each runs only its own check: `just shape` does not lint, and
 
     just check > check.log 2>&1; echo $?
 
-A green run prints `nix flake check: exit 0` above its counts; quote
-that line in your patch. On a machine with no performance budgets, a
+A green run prints a line that starts `nix flake check: exit 0` above
+its counts; quote that line in your patch. On a machine with no performance budgets, a
 line between it and the counts starts `perf gate: NOT JUDGED`; quote
-that one too. A red
-run lists every check that failed and ends `nix flake check FAILED`.
+that one too. A red run lists every check that failed and ends `nix flake check FAILED`.
 
 ## Releases, versions and MCP servers
 
