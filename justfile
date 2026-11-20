@@ -479,10 +479,17 @@ check *COMPONENTS:
     # none. **The hole, accepted:** a bare `nix flake check` skips this
     # recipe, so a maintainer running it directly sees an unjudged gate
     # as green, as it already skips the untracked-file refusal above.
+    #
+    # The output is found by evaluating its path and asking the store for
+    # it, never by building it again: a `nix build` here would re-run the
+    # whole perf harness on this host, silently, if the output were gone
+    # (a GC between the check and this line), and judge this host instead.
+    # Every nix call follows the store burl-route pins under a reservation
+    # (the box's), and so does perf/unjudged.sh's read (burl-support2).
     if printf '%s\n' $names | grep -qx burl-perf-gate; then
-      gate_out="$(nix build --no-link --print-out-paths "$(attr_of burl-perf-gate ui)" 2>/dev/null)"
-      if [ -z "$gate_out" ]; then
-        echo "perf gate: built, but its output path could not be read back, so whether it judged anything is unknown" >&2
+      gate_out="$(nix eval --raw "$(attr_of burl-perf-gate ui).outPath" 2>/dev/null)"
+      if [ -z "$gate_out" ] || ! nix path-info "$gate_out" >/dev/null 2>&1; then
+        echo "perf gate: built, but its output ${gate_out:-(path not evaluated)} is not in the store, so whether it judged anything is unknown" >&2
         exit 2
       fi
       ustatus=0
