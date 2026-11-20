@@ -198,7 +198,10 @@
             awk -v m="$m" '/Class descriptor/ { inside = /Lco\/burl\/droid\/Engine;/ } inside && $0 ~ "name *: \x27" m "\x27" { found = 1 } END { exit !found }' dex.txt \
               || { echo "R8 dropped Engine.$m, which libburl.so's JNI names"; exit 1; }
           done
-          echo "dex keeps the bridge's annotation and Engine's 8 JNI methods"
+          # libburl looks up PullProgress.onProgress(long, long) by name.
+          awk '/Class descriptor/ { inside = /Lco\/burl\/droid\/PullProgress;/ } inside && /name *: \x27onProgress\x27/ { found = 1 } END { exit !found }' dex.txt \
+            || { echo "R8 dropped PullProgress.onProgress, which libburl calls by name"; exit 1; }
+          echo "dex keeps the bridge's annotation, Engine's 8 JNI methods and PullProgress.onProgress"
           $BT/aapt2 link -o base.apk -I "$JAR" --manifest AndroidManifest.xml \
             --min-sdk-version 35 --target-sdk-version 37 --version-code 1 --version-name 0.1.0
           (cd dex && zip -q ../base.apk classes*.dex)

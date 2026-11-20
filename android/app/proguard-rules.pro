@@ -21,3 +21,9 @@
 # Annotations Kotlin compiles in for its own null checks. They exist only
 # at compile time, so no APK ships them.
 -dontwarn org.jetbrains.annotations.**
+
+# libburl calls PullProgress.onProgress by name from JNI (plan 1507,
+# PROGRESS), on whatever object the app passes, so the interface method and
+# every implementation of it stay.
+-keep interface co.burl.droid.PullProgress { *; }
+-keepclassmembers class * implements co.burl.droid.PullProgress { boolean onProgress(long, long); }

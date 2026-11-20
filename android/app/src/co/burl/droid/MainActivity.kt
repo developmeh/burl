@@ -30,8 +30,8 @@ object Engine {
     external fun publish(directory: String): String
     external fun answer(note: Long, question: Int, option: Int, want: Boolean): String
     external fun close(): String
-    external fun pull(baseUrl: String, code: String, note: String, path: String, appDir: String): String
-    external fun sync(baseUrl: String, code: String, note: String): String
+    external fun pull(baseUrl: String, code: String, note: String, path: String, appDir: String, progress: PullProgress?): String
+    external fun sync(baseUrl: String, code: String, note: String, progress: PullProgress?): String
     external fun offer(baseUrl: String, code: String, appDir: String): String
     external fun pending(path: String): String
 }
@@ -96,6 +96,12 @@ class MainActivity : Activity() {
     private lateinit var root: FrameLayout
     private lateinit var screens: Screens
     private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
+    // Set from the UI thread to stop the pull running now (PROGRESS); read
+    // on the engine thread by the listener below.
+    @Volatile private var cancelRequested = false
+    // The bytes logged last, so the log gets a line per 4 MB, not per 256 KB.
+    private var loggedAt = 0L
+    private val pullProgress = PullProgress { got, total -> onPullProgress(got, total) }
     // Asks for the local-network permission before a call home (DROID-LANNET).
     private val localNetwork = LocalNetwork(
         granted = { checkSelfPermission(LocalNetwork.PERMISSION) == android.content.pm.PackageManager.PERMISSION_GRANTED },
@@ -251,7 +257,8 @@ class MainActivity : Activity() {
         engine.execute {
             if (opened) { Log.i(TAG, "close: ${Engine.close()}"); opened = false }
             val target = File(filesDir, NOTEBOOK)
-            val answer = Engine.pull(baseUrl(addr), code, note, target.path, applicationInfo.dataDir)
+            cancelRequested = false; loggedAt = 0L
+            val answer = Engine.pull(baseUrl(addr), code, note, target.path, applicationInfo.dataDir, pullProgress)
             Log.i(TAG, "pull $note from $addr: $answer")
             if (!answer.startsWith("ok:")) {
                 runOnUiThread {
@@ -286,13 +293,30 @@ class MainActivity : Activity() {
     private fun sync(addr: String, code: String, note: String) {
         busy("Sending your answers home, then pulling a fresh copy…")
         engine.execute {
-            val answer = Engine.sync(baseUrl(addr), code, note)
+            cancelRequested = false; loggedAt = 0L
+            val answer = Engine.sync(baseUrl(addr), code, note, pullProgress)
             Log.i(TAG, "sync $note with $addr: $answer")
             val pending = if (answer.startsWith("ok:")) 0
                 else SyncOutcome.count(Engine.pending(File(filesDir, NOTEBOOK).path))
             onSyncOutcome(SyncOutcome.parse(answer, pending), note)
         }
     }
+
+    // On the engine thread, called by libburl during a pull: `got` of
+    // `total` bytes so far (total 0 when home did not say). DROID-SCREENS
+    // draws android-sync-running.svg's counter from here; until then it is
+    // logged. Answering false stops the pull.
+    private fun onPullProgress(got: Long, total: Long): Boolean {
+        if (got - loggedAt >= 4L * 1024 * 1024 || got == total) {
+            loggedAt = got
+            Log.i(TAG, "pull: $got of $total bytes")
+        }
+        return !cancelRequested
+    }
+
+    // The sync sheet's "Cancel the pull" (DROID-SCREENS): stops the pull
+    // at its next progress report. The copy on the phone stays as it was.
+    fun requestCancelPull() { cancelRequested = true }
 
     // On the engine thread: what the person sees after a sync. DROID-SCREENS
     // replaces this with android-sync-done.svg's sheet and

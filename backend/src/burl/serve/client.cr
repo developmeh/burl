@@ -8,7 +8,6 @@ require "uri"
 require "./host_key"
 require "./known_hosts"
 require "./client_send"
-require "./client_phone"
 
 module Burl
   module Serve
@@ -947,3 +946,7 @@ module Burl
     end
   end
 end
+
+# After Client is defined: client_phone.cr declares an error class that
+# inherits from Client::Error.
+require "./client_phone"
