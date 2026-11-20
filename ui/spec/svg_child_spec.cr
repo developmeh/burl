@@ -142,10 +142,46 @@ describe Burl::UI::SvgChild::Host do
       host.draw(sc_key("slow.svg"), 200, sc_svg(10, 10), FONTS, nil).failure.should eq(Burl::UI::SvgWorker::Failure::Timeout)
       host.spawned.should eq(1) # the poisoned width started no child
       host.draw(sc_key("slow.svg"), 264, sc_svg(10, 10), FONTS, nil)
-      host.draw(sc_key("other.svg"), 200, sc_svg(10, 10), FONTS, nil)
+      # Other bytes: the same bytes under another key are a copy, refused
+      # since plan 418's residual L1 (the example below).
+      host.draw(sc_key("other.svg"), 200, sc_svg(20, 20), FONTS, nil)
       host.spawned.should eq(3) # another width, and another picture, each got a fresh one
       host.deaths.should eq(0)
       host.disabled?.should be_false # three timeouts in a row, drawing still on
+    ensure
+      host.close
+    end
+  end
+
+  # Plan 418's residual L1: the same hostile bytes attached again under
+  # another name are the same content. A timeout poisons that content at
+  # that width, so the copy is refused without a child; a different picture
+  # still gets one.
+  it "refuses a copy of a picture that timed out, under another key, without starting a child" do
+    host = Burl::UI::SvgChild::Host.new("sh", ["-c", "printf U; sleep 30"], timeout: 300.milliseconds)
+    begin
+      host.draw(sc_key("slow.svg"), 200, sc_svg(10, 10), FONTS, nil).failure.should eq(Burl::UI::SvgWorker::Failure::Timeout)
+      host.spawned.should eq(1)
+      copy = host.draw(sc_key("slow-copy.svg"), 200, sc_svg(10, 10), FONTS, nil)
+      copy.failure.should eq(Burl::UI::SvgWorker::Failure::Timeout)
+      host.spawned.should eq(1) # no child for the copy
+      host.draw(sc_key("other.svg"), 200, sc_svg(20, 20), FONTS, nil)
+      host.spawned.should eq(2) # other bytes, a fresh child
+    ensure
+      host.close
+    end
+  end
+
+  # The crash half: a child that dies mid-request (it says it is ready,
+  # reads one byte of the request and exits) poisons that content at every
+  # width.
+  it "refuses a copy of a picture that crashed its child, at any width, without starting a child" do
+    host = Burl::UI::SvgChild::Host.new("sh", ["-c", "printf U; head -c 1 > /dev/null; exit 3"])
+    begin
+      host.draw(sc_key("crash.svg"), 200, sc_svg(10, 10), FONTS, nil).failure.should eq(Burl::UI::SvgWorker::Failure::Crash)
+      host.poisoned?(sc_key("crash.svg")).should be_true # the fixture fired: a crash mid-picture, not before ready
+      host.draw(sc_key("crash-copy.svg"), 264, sc_svg(10, 10), FONTS, nil).failure.should eq(Burl::UI::SvgWorker::Failure::Crash)
+      host.spawned.should eq(1)
     ensure
       host.close
     end
