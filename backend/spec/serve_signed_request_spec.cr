@@ -512,3 +512,32 @@ describe "Serve::Client pairing (ID1-PAIR)" do
     end
   end
 end
+
+describe "Pairing's two refusals no other example reaches (ID1-PAIR)" do
+  it "refuses an accepted answer whose half is not home's signature for this machine" do
+    with_signed_home do |s|
+      signer = s.agent.store.signer(s.stranger)
+      ticket = Burl::Serve::Client.pair_request(s.host.base_url, s.gate.code, signer,
+        Burl::Serve::Client.pair_home(s.host.base_url, s.gate.code))
+      # Accepted, but signed by another root than the home the asker read.
+      s.host.accept_pair!(ticket.id, s.agent.store.signer(s.phone))
+      expect_raises(Burl::Serve::Client::Error, /not .* signature for this machine/) do
+        Burl::Serve::Client.pair_poll(s.host.base_url, ticket, s.stranger.fingerprint)
+      end
+    end
+  end
+
+  it "takes no session cookie for today's code on /pair" do
+    with_signed_home do |s|
+      exchange = HTTP::Client.post("#{s.host.base_url}/session", form: {"code" => s.gate.code})
+      token = exchange.cookies[Burl::Serve::Host::SESSION_COOKIE].value
+      cookie = HTTP::Headers{"Cookie" => "#{Burl::Serve::Host::SESSION_COOKIE}=#{token}"}
+      # Control: the cookie admits an ordinary route.
+      HTTP::Client.get("#{s.host.base_url}/roots", headers: cookie).status_code.should eq(200)
+      HTTP::Client.get("#{s.host.base_url}/pair", headers: cookie).status_code.should eq(401)
+      cookie["Content-Type"] = "application/json"
+      HTTP::Client.post("#{s.host.base_url}/pair", headers: cookie,
+        body: pair_body(s, s.stranger, s.home.fingerprint)).status_code.should eq(401)
+    end
+  end
+end
