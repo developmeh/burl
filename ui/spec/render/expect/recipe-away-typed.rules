@@ -1,0 +1,15 @@
+# v1.74.0 KNOWN crash, its typing half: the recipe is accepted, the
+# notebook goes away at frame 5, and the recipe is edited after, which
+# re-lints it in the draw. Predicted: the editor stays up and the footer
+# says the notebook is away.
+mode EditBody
+row 0 title Tidy the inbox
+footer_save not at its path - put it back to save
+# Measured, not predicted (the prediction was the kept "accepted on this
+# machine"): the bar counts the edit's problem ("boxx" is bound to
+# nothing), so a lint of the edited text ran while the notebook was away
+# without raising. Why it did not raise is not placed (plan 430 backlog).
+recipe_run_bar  | preview, step through, run | 1 problem
+# The fixture fired: the x landed at the end of "Archive box", so the text
+# changed and the lint's key moved.
+body_text Recipe: Tidy the inbox\n  When every weekday at 07:00\n  Rename [[Inbox]] to "Inbox {today}" as box\n  Archive boxx\n  Archive "Old > {yesterday}"

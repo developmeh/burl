@@ -1,0 +1,12 @@
+# v1.74.0 shipped with a KNOWN crash: a recipe note on screen when its
+# notebook is moved away took burl-ui down on the next frame. The RUN bar's
+# status asked the database whether the recipe is accepted on every draw,
+# and the draw is outside the frame loop's rescue (PathEmptyRefused).
+# Here the recipe is accepted, the notebook goes away at frame 5, and the
+# window keeps drawing: the footer says it is away, and the bar keeps the
+# answer it had, "accepted on this machine", rather than raising.
+mode Tree
+row 0 title Tidy the inbox
+footer_save not at its path - put it back to save
+recipe_run_bar  | preview, step through, run | accepted on this machine
+recipe_run_panel none

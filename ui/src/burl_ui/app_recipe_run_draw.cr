@@ -144,8 +144,29 @@ module Burl
         " at line #{run.records[index].step.line}"
       end
 
+      # The bar's status with no run: its problems, or whether this machine
+      # accepted it.
+      #
+      # Asked on every draw of a recipe note, and the draw is outside the
+      # frame loop's rescue. With the notebook moved away a read on the
+      # lint's line raised `PathEmptyRefused` and took burl-ui down on the
+      # next frame (v1.74.0, KNOWN; recipe-away-open, and probes at 21ae52bc
+      # placing it on that line; which read on it raises is not placed).
+      # Acceptance is a query too. While it is away the last status this
+      # note had stands ("not accepted" when it had none), and it is asked
+      # again once the notebook is back.
       private def recipe_bar_status : String
         id = @body_note_id || return ""
+        @recipe_status_kept[id] = recipe_bar_status_now(id)
+      rescue Burl::PathEmptyRefused
+        id = @body_note_id
+        id ? @recipe_status_kept.fetch(id, "not accepted") : ""
+      end
+
+      # The last status `#recipe_bar_status` read for each recipe note.
+      @recipe_status_kept = {} of Int64 => String
+
+      private def recipe_bar_status_now(id : Int64) : String
         text = @body_editor.text
         count = Burl::Recipe.lint(text, @body_format || "", recipe_vocabulary(id, text), id).size
         return Burl::Recipe::Run.problems(count) if count > 0
