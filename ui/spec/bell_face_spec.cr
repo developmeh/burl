@@ -37,6 +37,19 @@ describe Burl::UI::BellFace do
     end
   end
 
+  # The start of a changed-note row's meta line, in the popup and in the
+  # Updates view alike. Both arms: a readable stamp keeps its separator, so
+  # the guard cannot pass by dropping the separator everywhere.
+  describe ".when_prefix" do
+    it "is the time and its separator for a stamp it can read" do
+      Face.when_prefix("2026-10-01T01:01:00.000Z", "14:32", "2026-08-23").should match(/\A23Aug2026 14:32 \S+ · \z/)
+    end
+
+    it "is nothing for a stamp it cannot read, so no row starts with a stray separator" do
+      Face.when_prefix("not a time", nil, nil).should eq ""
+    end
+  end
+
   describe ".asked_label" do
     it "reads the UUIDv7 milliseconds the same way, and nothing without them" do
       at = Time.utc(2026, 11, 4, 19, 30, 0)

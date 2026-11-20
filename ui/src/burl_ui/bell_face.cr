@@ -47,6 +47,15 @@ module Burl
         stamp(at)
       end
 
+      # A changed-note row's time with its separator, as the row's meta line
+      # starts: "05Nov2026 14:31 EST · ". Nothing at all when the stamp cannot
+      # be read, so the line starts at what changed rather than at a stray
+      # " · " (plan 369 backlog, burl-support).
+      def self.when_prefix(updated_at : String, clock : String?, today : String?) : String
+        label = when_label(updated_at, clock, today)
+        label.empty? ? "" : "#{label}#{SEP}"
+      end
+
       # A question's asked time, from its heading line's UUIDv7 (U12c's
       # "asked ..."); nothing for a line whose id carries no time.
       def self.asked_label(ms : Int64?, clock : String?, today : String?) : String

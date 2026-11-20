@@ -458,7 +458,7 @@ module Burl
           ry = y + 70 + i * BELL_ROW_PITCH
           draw_bell_row_title(row.title, row.open, x, ry, w)
           meta_x = x + 10
-          meta_x += bell_text("#{BellFace.when_label(row.updated_at, CLOCK_OVERRIDE, TODAY_OVERRIDE)}#{BellFace::SEP}", meta_x, ry + 18, 11, Chrome.hint)
+          meta_x += bell_text(BellFace.when_prefix(row.updated_at, CLOCK_OVERRIDE, TODAY_OVERRIDE), meta_x, ry + 18, 11, Chrome.hint)
           # In a narrow popup the parts can run past its edge: they stop there,
           # with "..", as every other line here is cut.
           limit = x + w - 10
