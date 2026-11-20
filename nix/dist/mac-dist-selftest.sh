@@ -1,0 +1,364 @@
+#!/usr/bin/env bash
+# Selftest for nix/dist/mac-dist.sh: no Mac, no network, no real nix.
+#
+#   bash nix/dist/mac-dist-selftest.sh
+#   BURL_MAC_DIST_SCRIPT=/path/to/mutant.sh bash nix/dist/mac-dist-selftest.sh
+#
+# The second form runs the same examples against another copy of the script,
+# which is how a refusal is proved to be tested: neuter one guard in a copy and
+# the example that names it must go red (see the commit message for the runs).
+#
+# What stands in for what:
+#   nix   a stub first on PATH. It answers `store info`, `build` and `store cat`
+#         from a fixture directory, and logs every call to $STUB_LOG, so an
+#         example can say "the build never started" as well as "it was refused".
+#   hut   a stub that records the call and exits 99. mac-dist.sh must only PRINT
+#         the upload line; every example asserts the stub was never called.
+#   git   the real git, on a throwaway repository with a local bare "origin".
+#   zip   built here, from 16-byte stand-ins for 64-bit Mach-O headers: enough
+#         for the script's cputype check, which reads bytes 4 to 7 of each file.
+#
+# Each refusal is paired with an example that is identical except for the one
+# thing refused, and that passes. Without the pair, "it refused" could mean the
+# fixture was wrong.
+set -uo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+script=${BURL_MAC_DIST_SCRIPT:-$here/mac-dist.sh}
+[ -f "$script" ] || { echo "no script to test at $script" >&2; exit 1; }
+
+for tool in git flock unzip zip sha256sum od dd awk; do
+  command -v "$tool" >/dev/null || {
+    echo "cannot run: $tool is not on PATH." >&2
+    [ "$tool" = zip ] && echo "  nix shell nixpkgs#zip -c bash $0" >&2
+    exit 1
+  }
+done
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/mac-dist-selftest.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+# ---- the stubs ------------------------------------------------------------
+stubbin=$work/bin; mkdir -p "$stubbin"
+# A stub's shebang names the bash running THIS selftest, never /usr/bin/env:
+# the nix build sandbox has no /usr/bin/env, so `timeout nix ...` found no
+# interpreter and 31 examples failed there while all passed on a laptop that
+# has one (checks.burl-mac-dist-selftest on the build host, 2026-11-20).
+stub() { # stub NAME -- the script is read from stdin
+  { printf '#!%s\n' "$BASH"; cat; } >"$stubbin/$1"
+  chmod +x "$stubbin/$1"
+}
+stub nix <<'EOF'
+echo "nix $*" >>"$STUB_LOG"
+case "$1 $2" in
+  "store info")
+    echo "Store URL: ssh-ng://macbuilder"
+    echo "Version: 2.25.4"
+    [ "${STUB_TRUSTED:-1}" = 1 ] && echo "Trusted: 1"
+    exit "${STUB_INFO_RC:-0}" ;;
+  "store cat")
+    cat "$STUB_FIXTURE/$(basename "${!#}")"
+    exit $? ;;
+  "build "*)
+    echo "building on the stub Mac" >&2
+    [ "${STUB_BUILD_RC:-0}" = 0 ] && echo "${STUB_OUT:-}"
+    exit "${STUB_BUILD_RC:-0}" ;;
+esac
+exit 64
+EOF
+stub hut <<'EOF'
+echo "hut $*" >>"$STUB_HUT_LOG"
+exit 99
+EOF
+
+# ---- the throwaway repository --------------------------------------------
+repo=$work/repo; origin=$work/origin.git
+git init -q -b main "$repo"; git init -q --bare "$origin"
+g() { git -C "$repo" -c user.name=selftest -c user.email=selftest@example.invalid "$@"; }
+echo 9.9.7 >"$repo/VERSION"; echo one >"$repo/notes.txt"
+g add VERSION notes.txt; g commit -q -m seven; g tag -a v9.9.7 -m v9.9.7           # local only: not on origin
+echo 9.9.9 >"$repo/VERSION"; g commit -q -am nine; c9=$(g rev-parse HEAD)
+g tag -a v9.9.9 -m v9.9.9
+g tag -a v9.9.8 -m 'named 9.9.8 but VERSION says 9.9.9'
+g branch feature
+g remote add origin "$origin"; g push -q origin main v9.9.9 v9.9.8
+# a commit whose VERSION is not safe in a file name; one with no VERSION at all;
+# and a LIGHTWEIGHT tag on origin, named for its VERSION, so only its kind is wrong
+g checkout -q -b badversion main; echo '1.0/../x' >"$repo/VERSION"; g commit -q -am badversion
+g checkout -q -b noversion main; g rm -q VERSION; g commit -q -m noversion
+g checkout -q -b five main; echo 9.9.5 >"$repo/VERSION"; g commit -q -am five; g tag v9.9.5; g push -q origin v9.9.5
+g checkout -q main
+short=${c9:0:8}
+blob_ref=HEAD:VERSION
+
+# ---- fixtures -------------------------------------------------------------
+macho() { # macho FILE arm64|x86_64 -- a stand-in for a 64-bit Mach-O header
+  local cpu
+  case "$2" in arm64) cpu='\x0c\x00\x00\x01' ;; x86_64) cpu='\x07\x00\x00\x01' ;; esac
+  printf '%b' '\xcf\xfa\xed\xfe'"$cpu"'\x00\x00\x00\x00\x00\x00\x00\x00' >"$1"
+}
+mkzip() { # mkzip OUT KIND VERSION -- KIND: arm64 | x86_64 | mixed | fat | text (no Mach-O at all)
+  local out=$1 kind=$2 ver=$3 src f
+  src=$(mktemp -d "$work/zipsrc.XXXXXX")
+  mkdir -p "$src/burl.app/Contents/MacOS" "$src/burl.app/Contents/Frameworks"
+  case "$kind" in
+    arm64 | x86_64) for f in MacOS/burl MacOS/burl-backend MacOS/burl-mcp Frameworks/libz.dylib; do macho "$src/burl.app/Contents/$f" "$kind"; done ;;
+    mixed) for f in MacOS/burl MacOS/burl-backend MacOS/burl-mcp; do macho "$src/burl.app/Contents/$f" arm64; done
+           macho "$src/burl.app/Contents/Frameworks/libz.dylib" x86_64 ;;
+    fat) for f in MacOS/burl-backend MacOS/burl-mcp Frameworks/libz.dylib; do macho "$src/burl.app/Contents/$f" arm64; done
+         printf '\xca\xfe\xba\xbe\x00\x00\x00\x02' >"$src/burl.app/Contents/MacOS/burl" ;;
+    text) for f in MacOS/burl MacOS/burl-backend MacOS/burl-mcp Frameworks/libz.dylib; do echo "not a Mach-O" >"$src/burl.app/Contents/$f"; done ;;
+  esac
+  # the real plist's shape: the key on one line, its <string> on the next
+  printf '<plist version="1.0">\n<dict>\n  <key>CFBundleShortVersionString</key>\n  <string>%s</string>\n</dict>\n</plist>\n' "$ver" >"$src/burl.app/Contents/Info.plist"
+  echo "burl $ver for macOS" >"$src/INSTALL.txt"
+  (cd "$src" && zip -qry -X "$out" burl.app INSTALL.txt)
+}
+fixture() { # fixture ARCH KIND VERSION [VERSION_INSIDE] -- what the stub Mac holds at its out path
+  local name=burl-$3-macos-$1
+  mkzip "$cdir/fixture/$name.zip" "$2" "${4:-$3}"
+  (cd "$cdir/fixture" && sha256sum "$name.zip" >"$name.zip.sha256")
+  echo "burl $3 for macOS" >"$cdir/fixture/INSTALL.txt"
+  export STUB_OUT=/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-$name
+}
+
+# ---- the harness ----------------------------------------------------------
+pass=0; fail=0; case_name=; cdir=; out=; rc=
+newcase() { # newcase NAME -- a fresh sandbox for one example
+  case_name=$1
+  cdir=$(mktemp -d "$work/case.XXXXXX"); mkdir -p "$cdir/fixture" "$cdir/out" "$cdir/tmp"
+  : >"$cdir/nix.log"
+  export STUB_LOG=$cdir/nix.log STUB_FIXTURE=$cdir/fixture STUB_HUT_LOG=$cdir/hut.log
+  unset STUB_TRUSTED STUB_INFO_RC STUB_BUILD_RC STUB_OUT
+  export BURL_MAC_REPO=$repo BURL_MAC_OUT=$cdir/out BURL_MAC_LOCK=$cdir/lock
+}
+run() { out=$(TMPDIR="$cdir/tmp" PATH="$stubbin:$PATH" bash "$script" "$@" 2>&1); rc=$?; }
+check() { # check DESCRIPTION COMMAND... -- true is a pass
+  local d=$1; shift
+  if "$@"; then
+    pass=$((pass + 1)); printf 'PASS  %s: %s\n' "$case_name" "$d"
+  else
+    fail=$((fail + 1)); printf 'FAIL  %s: %s\n' "$case_name" "$d"
+    printf '%s\n' "$out" | head -8 | sed 's/^/          | /'
+  fi
+}
+has() { printf '%s' "$out" | grep -qF -- "$1"; }
+lacks() { ! has "$1"; }
+rc_is() { [ "$rc" = "$1" ]; }
+rc_nonzero() { [ "$rc" -ne 0 ]; }
+nix_built() { grep -q '^nix build ' "$STUB_LOG"; }
+nix_not_built() { ! nix_built; }
+never_hut() { [ ! -e "$STUB_HUT_LOG" ]; }
+dest() { echo "$cdir/out/$1-$short"; }
+nothing_left() { [ -z "$(ls -A "$cdir/out")" ]; }          # no partial folder either: it would hold the zip
+scratch_clean() { [ -z "$(ls -A "$cdir/tmp")" ]; }
+upload_line() { echo "hut git artifact upload -r '~ninjapanzer/burl' --rev $1"; }
+
+# ===========================================================================
+# The examples that must PASS on any sane script: they prove the stubs and
+# fixtures work, and they are the presence half of each pair below.
+# ===========================================================================
+
+newcase "arm64 at a pushed release tag"
+fixture arm64 arm64 9.9.9
+run arm64 v9.9.9
+check "exits 0" rc_is 0
+check "built the commit the tag names, for aarch64-darwin" grep -q "rev=$c9.*packages.aarch64-darwin.burl-dist-macos" "$STUB_LOG"
+check "built on the Mac's store, with the eval store local" grep -q -e '--eval-store auto' -e '--store ssh-ng://macbuilder' "$STUB_LOG"
+check "read the zip back into a folder named for version, arch and commit" test -f "$(dest burl-9.9.9-macos-arm64)/burl-9.9.9-macos-arm64.zip"
+check "read the checksum back too" test -f "$(dest burl-9.9.9-macos-arm64)/burl-9.9.9-macos-arm64.zip.sha256"
+check "prints the zip's sha256" has "$(cut -d' ' -f1 "$cdir/fixture/burl-9.9.9-macos-arm64.zip.sha256")"
+check "prints the upload line for the tag" has "$(upload_line v9.9.9)"
+check "never ran hut" never_hut
+check "left no scratch folder behind" scratch_clean
+
+newcase "x86_64 at a pushed release tag"
+fixture x86_64 x86_64 9.9.9
+run x86_64 v9.9.9
+check "exits 0" rc_is 0
+check "built for x86_64-darwin" grep -q 'packages.x86_64-darwin.burl-dist-macos' "$STUB_LOG"
+check "prints the upload line for the tag" has "$(upload_line v9.9.9)"
+
+newcase "a branch is built, and no upload line is offered"
+fixture arm64 arm64 9.9.9
+run arm64 feature
+check "exits 0" rc_is 0
+check "built the branch's commit" grep -q "rev=$c9" "$STUB_LOG"
+check "says it is not a release tag" has "not a release tag"
+check "prints NO upload line" lacks "hut git artifact upload"
+check "never ran hut" never_hut
+
+newcase "a tag that is not on origin gets no upload line"
+fixture arm64 arm64 9.9.7
+run arm64 v9.9.7
+check "exits 0" rc_is 0
+check "says the tag is not on origin" has "not on origin"
+check "prints NO upload line" lacks "hut git artifact upload"
+
+newcase "a tag whose name disagrees with VERSION gets no upload line"
+fixture arm64 arm64 9.9.9
+run arm64 v9.9.8
+check "exits 0" rc_is 0
+check "says the tag and VERSION disagree" has "does not match"
+check "prints NO upload line" lacks "hut git artifact upload"
+
+newcase "a lightweight tag, on origin and named for its VERSION, gets no upload line"
+fixture arm64 arm64 9.9.5
+run arm64 v9.9.5
+check "exits 0" rc_is 0
+check "says the tag is not annotated" has "not an annotated tag"
+check "prints NO upload line" lacks "hut git artifact upload"
+
+# ===========================================================================
+# Refusals before any build: the Mac is Paul's working machine, so a refusal
+# must come before it is asked to do anything.
+# ===========================================================================
+
+newcase "builder not trusted"
+fixture arm64 arm64 9.9.9; export STUB_TRUSTED=0
+run arm64 v9.9.9
+check "refuses" rc_nonzero
+check "says what the builder did not say" has "Trusted: 1"
+check "never started a build" nix_not_built
+check "never ran hut" never_hut
+
+newcase "builder unreachable"
+fixture arm64 arm64 9.9.9; export STUB_TRUSTED=0 STUB_INFO_RC=1
+run arm64 v9.9.9
+check "refuses" rc_nonzero
+check "never started a build" nix_not_built
+
+newcase "REF that does not exist"
+fixture arm64 arm64 9.9.9
+run arm64 no-such-ref
+check "refuses" rc_nonzero
+check "says the ref is not one commit" has "does not resolve to one commit"
+check "never started a build" nix_not_built
+
+newcase "REF that is a file, not a commit"
+fixture arm64 arm64 9.9.9
+run arm64 "$blob_ref"
+check "refuses" rc_nonzero
+check "says the ref is not one commit" has "does not resolve to one commit"
+check "never started a build" nix_not_built
+
+newcase "a commit with no VERSION file"
+fixture arm64 arm64 9.9.9
+run arm64 noversion
+check "refuses" rc_nonzero
+check "says there is no VERSION" has "no VERSION file"
+check "never started a build" nix_not_built
+
+newcase "a VERSION that is not safe in a file name"
+fixture arm64 arm64 9.9.9
+run arm64 badversion
+check "refuses" rc_nonzero
+check "says the VERSION is unusable in a file name" has "not usable in a file name"
+check "never started a build" nix_not_built
+
+newcase "uncommitted changes, then the same run clean"
+fixture arm64 arm64 9.9.9
+echo changed >>"$repo/notes.txt"
+run arm64
+check "refuses a dirty HEAD" rc_nonzero
+check "says the changes would not be in the build" has "uncommitted changes"
+check "never started a build" nix_not_built
+g checkout -q -- notes.txt
+: >"$cdir/nix.log"
+run arm64
+check "the same run on a clean tree builds" rc_is 0
+check "and does start the build" nix_built
+
+newcase "an architecture that is not built"
+fixture arm64 arm64 9.9.9
+run sparc v9.9.9
+check "refuses with the usage exit status" rc_is 2
+check "prints the usage" has "usage:"
+check "never started a build" nix_not_built
+
+newcase "another mac-dist holds the lock, then it lets go"
+fixture arm64 arm64 9.9.9
+exec 8>"$cdir/lock"; flock -n 8
+run arm64 v9.9.9
+check "refuses" rc_nonzero
+check "says another run is going" has "another mac-dist is running"
+check "never started a build" nix_not_built
+exec 8>&-
+run arm64 v9.9.9
+check "the same run with the lock free builds" rc_is 0
+
+# ===========================================================================
+# Refusals after the build: the build ran, so these are about what came back.
+# Nothing may be left in the destination that could be uploaded by mistake.
+# ===========================================================================
+
+newcase "the read-back zip does not match its checksum"
+fixture arm64 arm64 9.9.9
+printf '%064d  %s\n' 0 burl-9.9.9-macos-arm64.zip >"$cdir/fixture/burl-9.9.9-macos-arm64.zip.sha256"
+run arm64 v9.9.9
+check "refuses" rc_nonzero
+check "says the sha256 does not match" has "sha256 mismatch"
+check "left nothing in the output folder" nothing_left
+check "prints NO upload line" lacks "hut git artifact upload"
+
+newcase "the checksum file names another file"
+fixture arm64 arm64 9.9.9
+printf '%s  %s\n' "$(cut -d' ' -f1 "$cdir/fixture/burl-9.9.9-macos-arm64.zip.sha256")" some-other-file.zip >"$cdir/fixture/burl-9.9.9-macos-arm64.zip.sha256"
+run arm64 v9.9.9
+check "refuses" rc_nonzero
+check "says the .sha256 names another file" has "names 'some-other-file.zip'"
+check "left nothing in the output folder" nothing_left
+
+newcase "a Mach-O kind the check does not read"
+fixture arm64 fat 9.9.9
+run arm64 v9.9.9
+check "refuses" rc_nonzero
+check "says which kind it could not read" has "a Mach-O kind this check does not read"
+check "left nothing in the output folder" nothing_left
+
+newcase "a binary of the wrong architecture"
+fixture arm64 mixed 9.9.9
+run arm64 v9.9.9
+check "refuses" rc_nonzero
+check "names the wrong-architecture file" has "libz.dylib"
+check "says it is the wrong architecture" has "wrong architecture"
+check "left no scratch folder behind" scratch_clean
+check "left nothing in the output folder" nothing_left
+check "prints NO upload line" lacks "hut git artifact upload"
+
+newcase "a zip with no Mach-O file at all"
+fixture arm64 text 9.9.9
+run arm64 v9.9.9
+check "refuses" rc_nonzero
+check "says there were no Mach-O files" has "no Mach-O files"
+check "left nothing in the output folder" nothing_left
+
+newcase "the app inside the zip is another version"
+fixture arm64 arm64 9.9.9 9.9.1
+run arm64 v9.9.9
+check "refuses" rc_nonzero
+check "says the Info.plist version is not VERSION" has "Info.plist says 9.9.1"
+check "left nothing in the output folder" nothing_left
+check "prints NO upload line" lacks "hut git artifact upload"
+
+newcase "the build fails"
+fixture arm64 arm64 9.9.9; export STUB_BUILD_RC=1
+run arm64 v9.9.9
+check "refuses" rc_nonzero
+check "says the build failed" has "the build failed"
+check "says the Mac must be awake" has "awake"
+check "prints NO upload line" lacks "hut git artifact upload"
+
+newcase "an out path outside the nix store"
+fixture arm64 arm64 9.9.9; export STUB_OUT=/tmp/not-a-store-path
+run arm64 v9.9.9
+check "refuses" rc_nonzero
+check "says the out path is unexpected" has "unexpected out path"
+check "read nothing back, and left nothing in the output folder" nothing_left
+
+total=$((pass + fail))
+echo
+echo "mac-dist selftest: $pass passed, $fail failed ($total checks)"
+# Every example above runs unconditionally; a count below what is written means one was cut.
+[ "$total" -ge 86 ] || { echo "only $total checks ran; some example did not run" >&2; exit 1; }
+[ "$fail" = 0 ]
