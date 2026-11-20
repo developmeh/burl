@@ -167,6 +167,9 @@
           export HOME=$TMPDIR
           BT=$(echo ${sdkRoot}/build-tools/*)
           JAR=$(echo ${sdkRoot}/platforms/*/android.jar)
+          # The chip's and the tree header's words (DROID-SCREENS).
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/CopyAge.kt test/CopyAgeTest.kt -d copyage-test.jar
+          java -cp copyage-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar CopyAgeTestKt
           # The link policy's own test, on the JVM, before anything is
           # packaged: a wrong answer fails the build.
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/LinkPolicy.kt test/LinkPolicyTest.kt -d policy-test.jar

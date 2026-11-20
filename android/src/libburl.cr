@@ -13,6 +13,7 @@
 # app.
 require "./burl"
 require "./burl/phone_engine"
+require "./burl/phone_views"
 
 # **One OS thread, or no library.** A JNI call runs on the Java thread that
 # made it, and its fiber must stay there until it returns. Crystal 1.21's
@@ -225,7 +226,8 @@ end
 
 # Engine.offer(baseUrl, code, appDir): home's titles for the picker, before
 # any copy is held (REVIEW 1578 Q4). Answers JSON:
-# {"fingerprint": "...", "notes": [{"id", "parent", "title", "count"}]}.
+# {"fingerprint": "...", "name": "..." or null, "notes": [{"id", "parent", "title", "count"}]}.
+# `name` is what home calls itself, for the chip only.
 fun jni_offer = "Java_co_burl_droid_Engine_offer"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, app_dir : Void*) : Void*
   BurlJni.answer(env) do
     Burl::PhoneEngine.home!(BurlJni.from_jstring(env, app_dir))
@@ -233,6 +235,7 @@ fun jni_offer = "Java_co_burl_droid_Engine_offer"(env : LibJNI::JNIEnv, this : V
     JSON.build do |json|
       json.object do
         json.field "fingerprint", offer.fingerprint
+        json.field "name", offer.name
         json.field "notes" do
           json.array do
             offer.titles.each do |t|
@@ -247,5 +250,14 @@ fun jni_offer = "Java_co_burl_droid_Engine_offer"(env : LibJNI::JNIEnv, this : V
         end
       end
     end
+  end
+end
+
+# Engine.held(): the fork this open copy is and when home made it, as
+# "<copy id>\t<RFC 3339 time>", or empty for a copy that is not a fork
+# (plan 1507, DROID-SCREENS: the chip's age and the drawer's header).
+fun jni_held = "Java_co_burl_droid_Engine_held"(env : LibJNI::JNIEnv, this : Void*) : Void*
+  BurlJni.answer(env) do
+    BurlJni.engine.held.try { |h| "#{h.copy_id}\t#{h.pulled_at.to_rfc3339}" } || ""
   end
 end

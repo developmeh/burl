@@ -34,6 +34,7 @@ object Engine {
     external fun sync(baseUrl: String, code: String, note: String, progress: PullProgress?): String
     external fun offer(baseUrl: String, code: String, appDir: String): String
     external fun pending(path: String): String
+    external fun held(): String
 }
 
 // Plan 1507, SLICE DROID-ENGINE: the phone shows its copy of a notebook as
@@ -108,6 +109,10 @@ class MainActivity : Activity() {
         ask = { requestPermissions(arrayOf(LocalNetwork.PERMISSION), LocalNetwork.REQUEST) })
     // What Back does on the screen showing; null leaves the app.
     private var back: (() -> Unit)? = null
+    // When home made the fork the open copy is (Engine.held), read on the
+    // engine thread after every open and sync; null for a copy that is
+    // not a fork. The chip's age is this, not the app's memory.
+    @Volatile private var pulledAt: java.time.Instant? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -180,7 +185,7 @@ class MainActivity : Activity() {
 
     private fun address() = prefs.getString("address", "") ?: ""
 
-    // "100.64.0.7:7373" as typed, or a whole URL.
+    // "192.168.1.42:7373" as typed, or a whole URL.
     private fun baseUrl(address: String) = if (address.contains("://")) address else "http://$address"
 
     // android-first-run.svg.
@@ -227,6 +232,8 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (!answer.startsWith("ok:")) { connect(Purpose.Offer, answer.removePrefix("error:")); return@runOnUiThread }
                 val offered = Offer.parse(answer.removePrefix("ok:"))
+                // What the chip calls home (Paul, 2026-11-19: "Home sends its name").
+                prefs.edit().putString("home", offered.name).apply()
                 pick(addr, code, offered)
             }
         }
@@ -352,8 +359,12 @@ class MainActivity : Activity() {
         if (!quiet) publishAndShow()
     }
 
-    // On the engine thread.
+    // On the engine thread. Runs after every open and every sync, which
+    // replaces the copy, so the age is read again here.
     private fun publishAndShow() {
+        val held = Engine.held()
+        Log.i(TAG, "held: $held")
+        pulledAt = if (held.startsWith("ok:")) CopyAge.parseHeld(held.removePrefix("ok:")) else null
         val index = Engine.publish(pagesDir)
         Log.i(TAG, "publish: $index")
         if (!index.startsWith("ok:")) { show(index); return }
@@ -361,17 +372,33 @@ class MainActivity : Activity() {
         load(index.removePrefix("ok:"))
     }
 
-    // The page, under a bar whose chip syncs. The sync sheet and the chip's
-    // age are android-sync-running.svg and friends, DROID-SCREENS' work.
+    // The chip's words now: home's name and the copy's age (android-note.svg).
+    private fun chipWords(): Pair<String, Boolean> = CopyAge.chip(
+        CopyAge.homeName(prefs.getString("home", null), address()), pulledAt,
+        CopyAge.State.HELD, java.time.Instant.now(), java.time.ZoneId.systemDefault())
+
+    // The page, under a bar whose chip reads the copy's age and syncs when
+    // tapped (REVIEW 1512 item 7: a menu, the title, and that chip). The
+    // age ticks over while the page shows: "just now" becomes the time.
     private fun showNotebook() {
         val note = prefs.getString("note", null)
-        val chip = screens.chip("Sync", note != null).apply {
+        val (words, ok) = chipWords()
+        val chip = screens.chip(words, ok).apply {
             setOnClickListener {
                 if (note == null) Toast.makeText(this@MainActivity,
                     "This copy was not pulled from home, so there is nothing to sync it with.", Toast.LENGTH_LONG).show()
                 else connect(Purpose.Sync(note), null)
             }
         }
+        val tick = object : Runnable {
+            override fun run() {
+                if (!chip.isAttachedToWindow) return
+                val (w, o) = chipWords()
+                screens.paintChip(chip, w, o)
+                chip.postDelayed(this, 20_000)
+            }
+        }
+        chip.postDelayed(tick, 20_000)
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         column.addView(screens.bar("burl", null, chip))
         (web.parent as? ViewGroup)?.removeView(web)

@@ -1,0 +1,54 @@
+import co.burl.droid.CopyAge
+import co.burl.droid.CopyAge.State
+import java.time.Instant
+import java.time.ZoneId
+
+// Run by the APK's build (android/flake-module.nix): a failure stops the
+// APK from being built. The chip's and the drawer header's words, as the
+// frames draw them (plan 1507, DROID-SCREENS).
+fun main() {
+    var failures = 0
+    fun check(what: String, got: Any?, want: Any?) {
+        if (got != want) { failures++; println("FAIL: $what: got <$got>, want <$want>") } else println("ok: $what")
+    }
+
+    val zone = ZoneId.of("America/New_York")
+    val pulled = Instant.parse("2026-11-18T19:22:05Z")           // 14:22 in New York
+    val sameDay = Instant.parse("2026-11-18T19:31:00Z")          // 14:31
+    val nextDay = Instant.parse("2026-11-19T15:00:00Z")
+    val weekOn = Instant.parse("2026-11-25T15:00:00Z")
+
+    check("android-note's chip: home's name and the pull's time",
+        CopyAge.chip("nixos", pulled, State.HELD, sameDay, zone), "nixos · 14:22" to true)
+    check("android-sync-done's chip: just now, inside a minute",
+        CopyAge.chip("nixos", pulled, State.HELD, pulled.plusSeconds(30), zone), "nixos · just now" to true)
+    check("a minute and a second on, the time again",
+        CopyAge.chip("nixos", pulled, State.HELD, pulled.plusSeconds(61), zone), "nixos · 14:22" to true)
+    check("android-unreachable's chip: offline, grey, with the copy's time",
+        CopyAge.chip("nixos", pulled, State.OFFLINE, sameDay, zone), "offline · 14:22" to false)
+    check("android-sync-running's chip", CopyAge.chip("nixos", pulled, State.SYNCING, sameDay, zone), "syncing…" to true)
+    check("the time is the phone's own zone, not UTC",
+        CopyAge.shortAge(pulled, sameDay, ZoneId.of("UTC")), "19:22")
+    check("before today, the day", CopyAge.shortAge(pulled, nextDay, zone), "Nov 18")
+    check("a pull stamped ahead of the phone's clock is not 'just now' forever",
+        CopyAge.shortAge(sameDay, pulled, zone), "14:31")
+
+    check("android-tree's header", CopyAge.header("nixos", pulled, sameDay, zone),
+        "Copy from nixos, pulled today 14:22")
+    check("the header the next day", CopyAge.header("nixos", pulled, nextDay, zone),
+        "Copy from nixos, pulled yesterday 14:22")
+    check("the header a week on", CopyAge.header("nixos", pulled, weekOn, zone),
+        "Copy from nixos, pulled Nov 18 14:22")
+
+    check("Engine.held's answer parses to the instant",
+        CopyAge.parseHeld("4820a20e\t2026-11-18T19:22:05.250Z"), Instant.parse("2026-11-18T19:22:05.250Z"))
+    check("a copy that is not a fork has no age", CopyAge.parseHeld(""), null)
+    check("an answer that will not parse has no age", CopyAge.parseHeld("x\tnot a time"), null)
+
+    check("home's own name wins", CopyAge.homeName("nixos", "192.168.1.42:7373"), "nixos")
+    check("a home too old to send one: the address's host",
+        CopyAge.homeName(null, "192.168.1.42:7373"), "192.168.1.42")
+    check("a blank name counts as none", CopyAge.homeName("  ", "http://192.168.1.42:7373/"), "192.168.1.42")
+
+    if (failures > 0) { println("$failures failure(s)"); kotlin.system.exitProcess(1) }
+}
