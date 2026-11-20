@@ -26,6 +26,16 @@ class Burl::UI::App
   def export_spec_guidance_text : String
     @guidance_editor.text
   end
+
+  def export_spec_disarm_guidance_fault! : Nil
+    @guidance_write_fault_armed = false
+  end
+
+  # The once-a-frame hook, run here because these examples step actions,
+  # not frames.
+  def export_spec_resume! : Nil
+    resume_held_switch!
+  end
 end
 
 # Runs each submitted job's work when `#run_next` is called, on the
@@ -341,8 +351,8 @@ end
 # Plan 285, GUIDEHIDESTRAND residual L2, the half that is built: guidance
 # typed while a Save As waits for the exports is in the copy. The switch's
 # own leave used to run after the copies were written, so the text went
-# into the file the window was leaving. A refused leave keeps today's
-# behaviour exactly; holding the copies and the switch is on the backlog.
+# into the file the window was leaving. A refused leave holds the copies
+# and the switch until the box is left (GUIDEHELDSWITCH, below).
 private def copy_guidance(copy : String) : Array(String)
   db = Burl::Database.open(copy)
   begin
@@ -368,10 +378,11 @@ describe "guidance typed while a Save As waits (plan 285, GUIDEHIDESTRAND L2)" d
     end
   end
 
-  # The control: a refused leave goes on exactly as before. The copy is
-  # written without the text, the switch meets the same refusal and is
-  # dropped, and the box keeps its line and the text.
-  it "goes on as before when the leave is refused: copy written, switch dropped, box kept" do
+  # GUIDEHELDSWITCH (burl-coordinator, the keep-until-left half): a refused
+  # leave holds the copy and the switch rather than writing the copy
+  # without the text and dropping the switch, as this example used to pin.
+  # Nothing is written, the window stays, the box keeps its line and text.
+  it "holds the copy and the switch when the leave is refused: nothing written, window and box kept" do
     with_export_app do |app, launch, dir|
       copy = File.join(dir, "book-2.burl")
       start(app, "export-sql")
@@ -381,11 +392,85 @@ describe "guidance typed while a Save As waits (plan 285, GUIDEHIDESTRAND L2)" d
       app.arm_guidance_write_fault!
       launch.run_next
       app.jobs.apply_finished
-      File.exists?(copy).should be_true
-      copy_guidance(copy).should eq([] of String)
+      File.exists?(copy).should be_false
       File.basename(app.db.path).should eq("book.burl")
       app.export_spec_mode.should eq(Burl::UI::App::Mode::EditGuidance)
       app.guidance_write_failed.should eq(Burl::UI::App::GUIDANCE_NOT_SAVED_BUSY)
+      app.held_after_exports?.should be_true
+      # Still held while the box is open, however many frames go by.
+      app.export_spec_resume!
+      File.exists?(copy).should be_false
+    end
+  end
+
+  # Kept until the box is left, and the copy written only after it is: it
+  # carries the text, and the window switches to it.
+  it "writes the held copy with the text and switches once the box is left" do
+    with_export_app do |app, launch, dir|
+      copy = File.join(dir, "book-2.burl")
+      start(app, "export-sql")
+      app.save_as!(copy)
+      app.export_spec_step("edit-guidance")
+      app.export_spec_typed!("typed while waiting")
+      app.arm_guidance_write_fault!
+      launch.run_next
+      app.jobs.apply_finished
+      app.held_after_exports?.should be_true # the hold happened
+      app.export_spec_disarm_guidance_fault!
+      app.export_spec_step("escape")
+      app.export_spec_mode.should_not eq(Burl::UI::App::Mode::EditGuidance)
+      app.export_spec_resume!
+      app.held_after_exports?.should be_false
+      app.db.path.should eq(copy)
+      copy_guidance(copy).should eq(["typed while waiting"])
+    end
+  end
+
+  # A quit with a hold in place waits for it, writes the box at quit and
+  # then the copy, which carries the text; only then may the window go.
+  it "writes the held copy at a quit, with the text, before the window may go" do
+    with_export_app do |app, launch, dir|
+      copy = File.join(dir, "book-2.burl")
+      start(app, "export-sql")
+      app.save_as!(copy)
+      app.export_spec_step("edit-guidance")
+      app.export_spec_typed!("typed while waiting")
+      app.arm_guidance_write_fault!
+      launch.run_next
+      app.jobs.apply_finished
+      app.export_spec_disarm_guidance_fault!
+      app.export_spec_step("quit")
+      app.leave_frame_loop?(false).should be_false # held: the quit waits
+      app.export_spec_resume!
+      copy_guidance(copy).should eq(["typed while waiting"])
+      app.held_after_exports?.should be_false
+    end
+  end
+
+  # The hold's own window: the box is left and, before the frame that
+  # resumes the hold, an Open of another notebook is asked. It waits behind
+  # the hold and takes its switch (the last request wins), so the held copy
+  # is still of this notebook, with the text, and the window ends on the
+  # notebook asked for last.
+  it "writes the held copy of this notebook, not of one opened before the hold resumed" do
+    with_export_app do |app, launch, dir|
+      copy = File.join(dir, "book-2.burl")
+      other = File.join(dir, "other.burl")
+      Burl::Database.create(other).close
+      start(app, "export-sql")
+      app.save_as!(copy)
+      app.export_spec_step("edit-guidance")
+      app.export_spec_typed!("typed while waiting")
+      app.arm_guidance_write_fault!
+      launch.run_next
+      app.jobs.apply_finished
+      app.export_spec_disarm_guidance_fault!
+      app.export_spec_step("escape")
+      app.open_database!(other)
+      File.basename(app.db.path).should eq("book.burl") # the Open waited
+      app.export_spec_resume!
+      copy_guidance(copy).should eq(["typed while waiting"])
+      app.db.path.should eq(other)
     end
   end
 

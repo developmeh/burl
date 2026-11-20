@@ -165,8 +165,13 @@ module Burl
       # ruling). In the order asked.
       @copies_after_exports = [] of String
 
+      # A switch held behind a refused guidance leave (GUIDEHELDSWITCH) is
+      # waited for too: an Open asked once the box is left, before the
+      # frame that resumes the hold, takes the held switch's place (the last
+      # request wins) rather than switching at once, which wrote the held
+      # Save As copy from the notebook it switched to.
       private def switch_waits_for_exports?(path : String, &run : -> Nil) : Bool
-        return false unless exports_pending?
+        return false unless exports_pending? || held_after_exports?
         @switch_after_exports = PendingSwitch.new(path, run)
         true
       end
@@ -178,7 +183,7 @@ module Burl
       end
 
       private def save_as_waits_for_exports?(path : String) : Bool
-        return false unless exports_pending?
+        return false unless exports_pending? || held_after_exports?
         # The same path asked for twice in one wait is one request (W4):
         # queued again, its second write would fail "already exists" and
         # veto the switch to a copy that is there.
@@ -203,10 +208,16 @@ module Burl
       # a copy is waiting: this runs whenever the export queue drains, and
       # an export alone must not close a box being typed in (burl-support
       # L2a). Under `waiting_for_lock`, as the copies are, so a lock held
-      # for a moment is waited out by both rather than refusing one. A
-      # leave still refused goes on as before: the copies are written and
-      # the switch tries the leave again. Holding them is on plan 285's
-      # backlog (GUIDEHELDSWITCH).
+      # for a moment is waited out by both rather than refusing one.
+      #
+      # **A leave still refused holds them** (plan 285, GUIDEHELDSWITCH;
+      # burl-coordinator, the keep-until-left half). The copies are not
+      # written and the switch does not run; both wait, as they were, until
+      # the box is left, when `#resume_held_switch!` runs this again. Before,
+      # the copies were written without the typed text and the switch met
+      # the same refusal and was dropped. Saying in the footer that they
+      # wait is GUIDEARRIVAL's, Paul's words, and is not here. At a quit the
+      # box is written, never left, so nothing is held then.
       private def switch_after_exports! : Nil
         pending = @switch_after_exports
         @switch_after_exports = nil
@@ -214,6 +225,10 @@ module Burl
         if @mode == Mode::EditGuidance && (pending || !@copies_after_exports.empty?)
           waiting_for_lock do
             leaving ? write_guidance!(at_quit: true) : guidance_editor_left?(arrival: true)
+          end
+          if !leaving && @mode == Mode::EditGuidance
+            @switch_after_exports = pending
+            return
           end
         end
         written = [] of String
@@ -235,6 +250,22 @@ module Burl
           say_status!(Footer.copy_saved(File.basename(copy))) unless copy == switched_to
         end
         failed.each { |(copy, message)| say_refusal!(Footer.copy_failed(File.basename(copy), message)) }
+      end
+
+      # Whether a switch or a copy is held behind a refused guidance leave:
+      # waiting with no export left to land. A quit waits for it too
+      # (`#leave_frame_loop?`), so a held copy is written, never dropped.
+      def held_after_exports? : Bool
+        return false if exports_pending?
+        !@switch_after_exports.nil? || !@copies_after_exports.empty?
+      end
+
+      # Once a frame: what `#switch_after_exports!` held goes on when the box
+      # has been left, or at a quit, which writes the box and the copies.
+      private def resume_held_switch! : Nil
+        return unless held_after_exports?
+        return if @mode == Mode::EditGuidance && !(@quit_requested || @window_closed)
+        switch_after_exports!
       end
 
       # The waiting switch itself; whether it happened.
