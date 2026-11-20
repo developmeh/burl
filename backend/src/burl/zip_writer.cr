@@ -54,10 +54,37 @@ module Burl
       end
     end
 
+    # The fixed part of each record, before its name (and, locally, its
+    # data): the byte counts of the `write_bytes` runs below.
+    LOCAL_HEADER_BYTES   = 30
+    CENTRAL_HEADER_BYTES = 46
+    EOCD_BYTES           = 22
+
+    # The exact size `build` writes for `entries`. Plan 1509: an autosave
+    # rebuilds the whole tail (13.8 MB on the synthetic notebook), and
+    # growing the buffer from empty, then copying it out with `dup`, was
+    # about half of the build: 22-26 ms, and 12.7-14.6 ms sized up front
+    # (16-cpu box). Sized up front, the stream is written once and
+    # returned as it is.
+    def self.size_of(entries : Array(Entry)) : Int64
+      locals = entries.sum(0_i64) { |e| LOCAL_HEADER_BYTES + e.name.bytesize + e.data.size }
+      locals + central_size_of(entries) + EOCD_BYTES
+    end
+
+    # The central directory's share of `size_of`, which `build` also sizes
+    # its second buffer by, so the two cannot drift apart.
+    def self.central_size_of(entries : Array(Entry)) : Int64
+      entries.sum(0_i64) { |e| CENTRAL_HEADER_BYTES + e.name.bytesize }
+    end
+
     def self.build(entries : Array(Entry), at : Time = Time.utc) : Bytes
       raise TooManyEntriesError.new(entries.size) if entries.size > UInt16::MAX
-      io = IO::Memory.new
-      central = IO::Memory.new
+      # A tail of 2 GB or more raises OverflowError here, before anything
+      # is written. It failed before too, as an IO::EOFError partway through
+      # the build (burl-support2); the class is new, not the failure.
+      total = size_of(entries)
+      io = IO::Memory.new(total.to_i32)
+      central = IO::Memory.new(central_size_of(entries).to_i32)
       dos_time, dos_date = dos_datetime(at)
 
       entries.each do |entry|
@@ -113,7 +140,10 @@ module Burl
       io.write_bytes(central_offset, IO::ByteFormat::LittleEndian)
       io.write_bytes(0_u16, IO::ByteFormat::LittleEndian) # comment length
 
-      io.to_slice.dup
+      # Exactly `total` bytes were written into a buffer of `total`, so the
+      # stream is the buffer: no copy. (Were `size_of` ever wrong, the IO
+      # would have grown, still writing the same bytes, only slower.)
+      io.to_slice
     end
 
     private def self.dos_datetime(t : Time) : {UInt16, UInt16}
