@@ -13,7 +13,7 @@ module Burl
   #
   # A question's heading and its option list are each swapped for a
   # sentinel paragraph before cmark runs, and the card's two halves are put
-  # back after, as code links are (`CODE_LINK`). Whatever stands between
+  # back after, as code links are (`CodeLinkMarks`). Whatever stands between
   # the heading and the first option -- often a paragraph of cost, buys and
   # fails -- stays where it is and is drawn inside the card, as burl-ui
   # draws it. Only an ATX heading at column 0 is carded, and only when the lines from
@@ -26,8 +26,9 @@ module Burl
     # not hold, picked per note. U+E000 to U+F8FF is where icon fonts keep
     # their glyphs, so pasted text can hold any fixed choice, and a fixed
     # choice crashed the export on a page whose text matched a card number
-    # no card had (burl-support's Q1). `CODE_LINK`'s U+E000 and U+E001 are
-    # skipped so the two never meet.
+    # no card had (burl-support's Q1). The code-link sentinels
+    # (`CodeLinkMarks`) are picked the same way from the top of the range
+    # down, so the two do not meet.
     record QuestionMarks, head : Char, list : Char, close : Char do
       # cmark puts a sentinel line, alone between blank lines, in its own
       # paragraph.
@@ -194,10 +195,11 @@ module Burl
     private def self.inline_html(markdown : String, note_id : Int64, site : Site) : String
       return "" if markdown.strip.empty?
       anchors = [] of String
-      inline = inline_only(markdown_with_links(markdown, site, anchors))
+      links = code_link_marks(markdown, site)
+      inline = inline_only(markdown_with_links(markdown, site, anchors, links))
       html = Cmark.gfm_to_html(inline, Cmark::Option::None).strip
       html = html.lchop("<p>").rchop("</p>")
-      anchors.empty? ? html : html.gsub(CODE_LINK) { anchors[$1.to_i] }
+      put_code_links(html, anchors, links)
     end
 
     # A line that opens like a block -- `1. `, `# `, `- `, `> ` -- would
