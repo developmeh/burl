@@ -8,6 +8,7 @@ require "./body_tokens"
 require "./app_recipe_lint"
 require "./app_recipe_complete"
 require "./app_recipe_run"
+require "./app_body_repeat_press"
 
 module Burl
   module UI
@@ -2983,7 +2984,11 @@ module Burl
       # the cursor rendered two characters into the *next* word, not at
       # the end of what was just typed.
       private def position_body_cursor(mx : Int32, my : Int32, extending : Bool) : Nil
-        return unless pos = body_position_at(mx, my)
+        # A fresh press where the last one was lands where it did
+        # (app_body_repeat_press.cr; plan 430 backlog (m)).
+        repeat = extending ? nil : repeat_body_press(mx, my)
+        return unless pos = repeat || body_position_at(mx, my)
+        note_body_press(mx, my, pos) unless extending
         # Snapped here and not in `#body_position_at`, which is also the
         # hit test's route to `WikiLinks.on` (`#source_link_at`): a
         # position snapped to a link's *end* is one past its last

@@ -1,0 +1,6 @@
+# The control for recipe-lint-dblclick-frames: the same double-click on
+# "todays_note" (line 4, caret first on line 2), with no frame between its
+# two presses, so both see one layout. Predicted: the word is selected.
+mode EditBody
+body_selection 1
+body_selection_covers 528 106
