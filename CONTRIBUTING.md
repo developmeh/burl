@@ -186,6 +186,20 @@ it was in use before the run started.
 A change that touches one component usually costs much less than this,
 because only the checks whose inputs changed rebuild.
 
+The maintainers send heavy builds to a rented machine, the build box.
+You do not need one. With no build box configured, `just check` builds
+everything on your machine, and so does `just box-spec`. Every other
+`just box-*` recipe refuses and prints the command that does the same
+work on your machine.
+
+You can skip from here to the paragraph on goldens if you have no build
+box. The commands in it use two names. `burl-buildslot.sh` is a one-line
+wrapper around `burl-route run`, which queues builds so that several do
+not exhaust memory at once. `BURL_BUILD_KIND` tells `burl-route` what
+the run is: `check` for `just check` on this machine, `boxcheck` for
+`just check` on the build box, and `boxbuild` for a `nix build` of one
+check on the build box.
+
 If your nix sends builds to the burl build box (`just box`, set up by
 [`nix/buildbox`](nix/buildbox)), the heavy hand runs have forms that run
 there. Each builds on the box only, and when there is no box it refuses
@@ -211,10 +225,32 @@ and staged on the box outside the store, then deleted. `nix run
 The gate is `checks.burl-perf-gate`, part of `just check`: the harness at
 n=5 on the synthetic notebook, judged by [`perf/gate.sh`](perf/gate.sh)
 against [`perf/budgets.tsv`](perf/budgets.tsv). Its log prints one line per
-measure, PASS, FAIL, FLAKY, WARN or NOT JUDGED, and a FAIL is taken again
-once before it counts. Budgets are per machine (CPU count and model), so
-a builder nobody has measured judges nothing and says so. The agent
-writes are judged only under a load line, because a busy builder slows
+measure: PASS, FAIL, FLAKY, WARN or NOT JUDGED. When a measure is over
+its budget, the harness runs once more. A measure over in both runs is a
+FAIL. A measure over in the first run only is FLAKY, which is printed
+and passes.
+
+Each row of `perf/budgets.tsv` has a kind, and the kind decides what
+being over the limit means. A `budget` row fails the check. A `pending`
+row holds a budget the code does not meet yet, and a `warn` row holds a
+target with no budget behind it; either prints WARN and never fails the
+check. A `record` row prints NOT JUDGED with its measurement.
+
+Budgets are per machine, keyed by CPU count and model, and
+`perf/budgets.tsv` has rows only for the maintainers' builders. **On
+any other machine, yours included,
+`burl-perf-gate` is red.** Every measure prints NOT JUDGED, and the log
+ends
+
+    perf gate: nothing was judged: perf/budgets.tsv has no budgets for this machine.
+
+A gate that judged nothing is never counted as a pass, so this red says
+only that your machine has no budgets. The summary above that line is
+your machine's measurement. Say in your patch that the gate was not
+judged. The maintainers' check runs on a builder that has budgets, and
+judges it there.
+
+The agent writes are judged only under a load line, because a busy builder slows
 them with no regression; the log counts what load skipped. Two parsers
 are judged by their growth exponent from 100 KB to 800 KB (about 1 when
 linear, 2 when quadratic), rather than a ceiling (`perf/complexity.cr`):
@@ -376,6 +412,71 @@ otherwise it reads and writes the real `settings.json`. It covers that
 file alone, so full isolation needs `XDG_CONFIG_HOME` as well. Every
 preference and the other environment overrides are in
 [Configure burl](docs/how-to/configure-burl.md).
+
+## How a change is proven
+
+A green `just check` says the tree passes its tests. It does not say the
+tests would have caught the bug your patch fixes. The steps below show
+that they would, and a patch is reviewed for them. The maintainers' own
+changes go through the same steps.
+
+**Red first.** Write the spec example before the fix and run it. It has
+to fail, and for the reason the bug report gives, not for a typo in the
+example. Then make the change and watch the same example pass. An example
+written after the fix has only ever been seen green, and a green example
+proves nothing about what it would catch.
+
+**A mutant for every fix.** Once the example passes, break the fixed line
+again on purpose: restore the old condition, flip the comparison, or
+delete the new branch. That broken copy is a mutant. Run the spec. The
+failure it prints has to name the example you wrote. If it names another
+example, or nothing fails, your example does not test the fix and needs
+rewriting. Undo the mutant, and say in the commit message what you
+mutated and which example it turned red. Do this by hand with
+`just spec`. With a build box, `just box-mutant` does it without touching
+your worktree.
+
+**A new check proves it can fail.** A check that greps the source or
+compares two lists can pass for the wrong reason: its pattern matches
+nothing, or its input is empty. So a new check comes with a broken
+fixture it must refuse and a clean one it must pass. A check of a script
+goes further, as `burl-buildbox-types` and `burl-fleetwatch` do: it
+breaks one rule at a time in a copy of the script, and requires a red
+result for each. [Checks and what they guard](docs/checks.md) describes
+every check, and says which two rows a new one needs.
+
+**A golden is recorded, looked at, and verified in a second run.** A
+golden is the recorded frame a render scenario is compared to, and a
+change to what the app draws changes some of them. Update the scenario's
+`.rules` file first, then record with `just goldens`. Open the new frame
+and look at it: a golden that was never looked at asserts only that the
+renderer agrees with itself. Then run `just render` as its own run.
+Recording and verifying in one pass cannot fail. Only the second run
+shows a frame that draws something different each time, such as a wall
+clock. The [render harness's README](ui/spec/render/README.md) has the
+full procedure.
+
+**The source checks.** Each of these takes seconds, so run all three
+before the full check:
+
+    just format-check   # burl-format
+    just lint           # burl-lint: ameba, red on one finding
+    just shape          # burl-shape: files over 500 non-comment lines, branching methods over 60
+
+Each runs only its own check: `just shape` does not lint, and
+`just spec` runs none of the three.
+
+**The full check, once, at the end.** `git add` any new files, then run
+`just check` to a file and read its exit code:
+
+    just check > check.log 2>&1; echo $?
+
+A green run ends `nix flake check: exit 0`; quote that line in your
+patch. A red run lists every check that failed and ends
+`nix flake check FAILED`. On a machine with no performance budgets that
+list always holds `burl-perf-gate`. When it is the only check listed,
+quote the list and say so, and the patch is as proven as your machine
+can make it.
 
 ## Releases, versions and MCP servers
 
