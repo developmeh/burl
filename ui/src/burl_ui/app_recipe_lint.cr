@@ -76,9 +76,22 @@ module Burl
         text = @body_editor.text
         key = {id, text.hash, @db_data_version, @db.commits}
         if key != @recipe_lint_key
-          issues = Burl::Recipe.lint(text, @body_format || "", recipe_vocabulary(id, text), id)
-          @recipe_lint_all = issues.group_by { |issue| issue.line - 1 }
-          @recipe_lint_key = key
+          # Defensive and unproven. The same lint, called from the RUN bar,
+          # raised `PathEmptyRefused` with the notebook moved away (v1.74.0,
+          # KNOWN), and this is the draw, which the frame loop's rescue does
+          # not cover. But no scenario reaches this rescue: with it removed
+          # and the bar's kept, recipe-away-open and recipe-away-typed pass,
+          # and which read on the lint's line raised is not placed (plan
+          # 430's backlog). Kept because it only keeps the last marks, so it
+          # cannot make anything worse. The marks it had stand, and the key
+          # stays unset, so it lints again once the notebook is back.
+          begin
+            issues = Burl::Recipe.lint(text, @body_format || "", recipe_vocabulary(id, text), id)
+            @recipe_lint_all = issues.group_by { |issue| issue.line - 1 }
+            @recipe_lint_key = key
+          rescue Burl::PathEmptyRefused
+            # Away: the last marks stand (see above).
+          end
         end
         # The line being typed is marked once the caret leaves it (review
         # 1483 item 3: "The line will be marked when the caret leaves it"),
