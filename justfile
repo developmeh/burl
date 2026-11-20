@@ -2028,3 +2028,25 @@ box-pixel-diff a b *fuzz:
 # perf/box-perf.sh says what each argument is.
 box-perf *args:
     bash "{{ justfile_directory() }}/perf/box-perf.sh" "$@"
+
+# Serve a notebook to the phone, by hand, until Ctrl-C (plan 1507, REVIEW
+# 1586: Paul chose "By hand" and "Inside serve: --no-migrate"). It runs
+# the burl-backend installed on PATH, the same build as the burl-ui beside
+# it, never this checkout's: opening a notebook migrates it to the opener's
+# format, and --no-migrate=true makes serve refuse, unchanged, a notebook
+# in any other format. Port 7373 is the one the laptop's firewall opens;
+# BIND defaults to this machine's own LAN address. The six-digit code the
+# phone asks for prints here. Needs a burl release with --no-migrate.
+serve-phone NOTEBOOK BIND="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    backend=$(command -v burl-backend) || { echo "serve-phone: no burl-backend on PATH; install burl first" >&2; exit 2; }
+    case $(readlink -f "$backend") in
+      "{{ justfile_directory() }}"/*) echo "serve-phone: refusing $backend, a build of this checkout; use the installed burl" >&2; exit 2 ;;
+    esac
+    bind="{{ BIND }}"
+    [ -n "$bind" ] || bind=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+    [ -n "$bind" ] || { echo "serve-phone: could not find this machine's LAN address; pass BIND" >&2; exit 2; }
+    echo "serve-phone: $(readlink -f "$backend") serving {{ NOTEBOOK }} on $bind:7373; Ctrl-C stops it"
+    exec "$backend" serve "{{ NOTEBOOK }}" --bind="$bind" --port=7373 \
+      --receive=true --forks=true --no-migrate=true

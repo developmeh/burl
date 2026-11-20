@@ -21,7 +21,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *publish-html* _PATH_ _DIRECTORY_ [--root=_NOTE_] [--depth=_N_|--depth=all] [--links=relative|absolute] [--base-url=_URL_]++
 *burl-backend* *snapshot* _PATH_ _DESTINATION_ [--without-attachments=true|false]++
 *burl-backend* *fork* _PATH_ _NOTE_ _DESTINATION_ [--children=true|false] [--depth=_N_|--depth=all] [--links-out=true|false] [--backlinks=true|false] [--guidance=true|false]++
-*burl-backend* *serve* _PATH_ [--bind=_ADDRESS_] [--port=_N_] [--receive=true|false] [--forks=true|false]++
+*burl-backend* *serve* _PATH_ [--bind=_ADDRESS_] [--port=_N_] [--receive=true|false] [--forks=true|false] [--no-migrate=true|false]++
 *burl-backend* *roots* _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]++
 *burl-backend* *fetch* _URL_ _DESTINATION_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._] [--resume=true|false]++
 *burl-backend* *related* _PATH_ _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]++
@@ -191,7 +191,7 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	the fork. _PATH_'s notes are not changed; _PATH_ records the fork,
 	so the file can be imported back with *merge*.
 
-*serve* _PATH_ [*--bind=*_ADDRESS_] [*--port=*_N_] [*--receive=*(*true*|*false*)] [*--forks=*(*true*|*false*)]
+*serve* _PATH_ [*--bind=*_ADDRESS_] [*--port=*_N_] [*--receive=*(*true*|*false*)] [*--forks=*(*true*|*false*)] [*--no-migrate=*(*true*|*false*)]
 	Listen until interrupted and print the six-digit code a client
 	needs to reach this database (ADR-0034). Binds 127.0.0.1 unless
 	*--bind* names something else -- reaching the LAN is a second,
@@ -208,6 +208,12 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	names its previous one, and *serve* forgets that fork once it has
 	been merged back. It never forgets a fork made with *fork*. Off
 	unless asked for, like *--receive*.
+
+	With *--no-migrate=true*, *serve* refuses a notebook in any format
+	other than its own, older or newer, before opening it, and leaves
+	the file unchanged. Opening a notebook brings it to the opener's
+	format, one way, and a notebook moved past the *burl-ui*(1) on the
+	same machine is one it can no longer write.
 
 	When the bound address is not loopback, *serve* also announces
 	itself with mDNS on UDP port 5353, so that the Serve panel of

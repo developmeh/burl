@@ -289,6 +289,42 @@ module Burl
     # `#to_v34`.
     CURRENT_VERSION = 34
 
+    # The format a `.burl` is stamped with, read off its SQLite header
+    # (`PRAGMA user_version` is the four big-endian bytes at offset 60),
+    # or nil when the file is not a SQLite database. Read with plain file
+    # I/O and no SQLite connection, so nothing can migrate the file,
+    # switch its journal mode or write to it at all.
+    #
+    # The header can trail the WAL: a write not yet checkpointed into the
+    # file is not in it. Every migration here ends in a checkpoint
+    # (`Database.open` saves after one), so the WAL can only hold a newer
+    # stamp than the header, never an older one.
+    def self.stamped_version(path : String) : Int32?
+      File.open(path, "rb") do |file|
+        header = Bytes.new(100)
+        return nil unless file.read(header) == 100
+        return nil unless String.new(header[0, 16]) == "SQLite format 3\0"
+        IO::ByteFormat::BigEndian.decode(Int32, header[60, 4])
+      end
+    end
+
+    # Why `serve --no-migrate=true` will not open `path`, or nil when it
+    # may (plan 1507, REVIEW 1586: Paul, "Inside serve: --no-migrate").
+    # Opening a notebook brings it to this build's format, one way, and a
+    # notebook that burl-ui on the same machine cannot write any more is
+    # how a newer burl-mcp left burl.burl on 2026-11-18 (v33 to v34). So
+    # a file in any other format is refused, older or newer, and left as
+    # it was. A missing file is not this check's to report.
+    def self.no_migrate_refusal(path : String) : String?
+      return nil unless File.exists?(path)
+      stamped = stamped_version(path)
+      return "refusing to serve #{path}: it is not a notebook this burl can read (no SQLite header)" unless stamped
+      return nil if stamped == CURRENT_VERSION
+      "refusing to serve #{path}: it is notebook format v#{stamped} and this burl-backend is v#{CURRENT_VERSION}, " \
+      "so opening it would #{stamped < CURRENT_VERSION ? "migrate it to v#{CURRENT_VERSION}" : "refuse it as newer"}; " \
+      "nothing was changed (--no-migrate=true). Serve it with the burl that matches it, or open it in burl-ui first"
+    end
+
     V1_INSERT = <<-SQL
       INSERT INTO notes_new
           (id, parent_id, sort_key, title, body, icon, created_at, updated_at,
