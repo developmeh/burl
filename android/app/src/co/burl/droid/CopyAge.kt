@@ -23,6 +23,7 @@ object CopyAge {
 
     private val CLOCK = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
     private val DAY = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)
+    private val WEEKDAY = DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH)
 
     // The chip's words, and whether it reads as connected (the green
     // chip) or not (the grey one).
@@ -34,25 +35,37 @@ object CopyAge {
                           else "$home · ${shortAge(pulledAt, now, zone)}" to true
         }
 
-    // "just now", "14:22" today, "Nov 18" before today.
+    // The chip's age (Paul, 2026-11-19, on note 1564: "Relative day"):
+    // "just now", "14:22" today, "yesterday 14:22", the weekday within a
+    // week ("Mon 14:22"), then the date ("Nov 12").
     fun shortAge(pulledAt: Instant?, now: Instant, zone: ZoneId): String {
         if (pulledAt == null) return "never"
         if (Duration.between(pulledAt, now) in Duration.ZERO..JUST_NOW) return "just now"
         val at = pulledAt.atZone(zone)
-        return if (at.toLocalDate() == now.atZone(zone).toLocalDate()) CLOCK.format(at) else DAY.format(at)
+        val today = now.atZone(zone).toLocalDate()
+        val day = at.toLocalDate()
+        return when {
+            day == today -> CLOCK.format(at)
+            day == today.minusDays(1) -> "yesterday ${CLOCK.format(at)}"
+            day.isAfter(today.minusDays(7)) && day.isBefore(today) -> "${WEEKDAY.format(at)} ${CLOCK.format(at)}"
+            else -> DAY.format(at)
+        }
     }
 
-    // The drawer's header line: "Copy from nixos, pulled today 14:22".
+    // The drawer's header line: "Copy from nixos, pulled today 14:22", with
+    // the same relative day as the chip.
     fun header(home: String, pulledAt: Instant?, now: Instant, zone: ZoneId): String {
         if (pulledAt == null) return "Not pulled from home"
         val at = pulledAt.atZone(zone)
         val today = now.atZone(zone).toLocalDate()
-        val day = when (at.toLocalDate()) {
-            today -> "today"
-            today.minusDays(1) -> "yesterday"
+        val day = at.toLocalDate()
+        val words = when {
+            day == today -> "today"
+            day == today.minusDays(1) -> "yesterday"
+            day.isAfter(today.minusDays(7)) && day.isBefore(today) -> WEEKDAY.format(at)
             else -> DAY.format(at)
         }
-        return "Copy from $home, pulled $day ${CLOCK.format(at)}"
+        return "Copy from $home, pulled $words ${CLOCK.format(at)}"
     }
 
     // Engine.held's answer, "<copy id>\t<RFC 3339>", as the time; null for

@@ -29,7 +29,16 @@ fun main() {
     check("android-sync-running's chip", CopyAge.chip("nixos", pulled, State.SYNCING, sameDay, zone), "syncing…" to true)
     check("the time is the phone's own zone, not UTC",
         CopyAge.shortAge(pulled, sameDay, ZoneId.of("UTC")), "19:22")
-    check("before today, the day", CopyAge.shortAge(pulled, nextDay, zone), "Nov 18")
+    // Paul, 2026-11-19, on note 1564: "Relative day".
+    check("the next day, 'yesterday' and the time", CopyAge.shortAge(pulled, nextDay, zone), "yesterday 14:22")
+    check("within a week, the weekday and the time",
+        CopyAge.shortAge(pulled, Instant.parse("2026-11-22T15:00:00Z"), zone), "Wed 14:22")
+    check("six days on, still the weekday",
+        CopyAge.shortAge(pulled, Instant.parse("2026-11-24T15:00:00Z"), zone), "Wed 14:22")
+    check("a week on, the date", CopyAge.shortAge(pulled, weekOn, zone), "Nov 18")
+    check("the day boundary is the phone's midnight, not UTC's",
+        CopyAge.shortAge(Instant.parse("2026-11-19T03:00:00Z"), Instant.parse("2026-11-19T15:00:00Z"), zone),
+        "yesterday 22:00")
     check("a pull stamped ahead of the phone's clock is not 'just now' forever",
         CopyAge.shortAge(sameDay, pulled, zone), "14:31")
 
@@ -37,6 +46,8 @@ fun main() {
         "Copy from nixos, pulled today 14:22")
     check("the header the next day", CopyAge.header("nixos", pulled, nextDay, zone),
         "Copy from nixos, pulled yesterday 14:22")
+    check("the header within a week", CopyAge.header("nixos", pulled, Instant.parse("2026-11-22T15:00:00Z"), zone),
+        "Copy from nixos, pulled Wed 14:22")
     check("the header a week on", CopyAge.header("nixos", pulled, weekOn, zone),
         "Copy from nixos, pulled Nov 18 14:22")
 
