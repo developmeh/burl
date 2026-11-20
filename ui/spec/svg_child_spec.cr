@@ -1,6 +1,7 @@
 require "./spec_helper"
 require "../src/burl_ui/svg_child"
 require "../src/burl_ui/jobs"
+require "base64"
 # Everything, for `App`, on `app_trace_spec.cr`'s precedent.
 require "../src/burl_ui/*"
 
@@ -29,6 +30,35 @@ end
 private BLUR = %(<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><filter id="f" x="-1e6" y="-1e6" width="2e6" height="2e6"><feGaussianBlur stdDeviation="1e5"/></filter><rect width="100" height="100" fill="red" filter="url(#f)"/></svg>).to_slice
 
 private FONTS = [] of String
+
+# Running, and not a zombie: an exited child nobody has reaped yet (a
+# sandbox's pid 1 may not) still answers kill(pid, 0).
+private def sc_running?(pid : Int64) : Bool
+  return false unless Process.exists?(pid)
+  stat = File.read("/proc/#{pid}/stat") rescue return false
+  stat.split(") ", 2)[1]?.try(&.starts_with?("Z")) != true
+end
+
+# burl-ff's instancing bomb (plan 418, from lane-svgnest's break pass,
+# 2026-10-15): a nested SVG of about 111 KB behind one image in the
+# defs, instanced K times by use elements. usvg resolves the image's
+# data href once per instance, with no cache, so the work grows with K:
+# 31 ms at K=1, 5.4 s at K=1000, 26 s at K=4000, in a document of about
+# 212 KB. No byte budget bounds it; only a clock does.
+private def sc_use_bomb(k : Int32) : Bytes
+  inner = String.build do |io|
+    io << %(<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400">)
+    2300.times { |i| io << %(<rect x="#{i % 397}" y="#{(i * 7) % 397}" width="3" height="3" fill="#a#{i % 10}#{i % 10}"/>) }
+    io << "</svg>"
+  end
+  href = "data:image/svg+xml;base64,#{Base64.strict_encode(inner)}"
+  String.build do |io|
+    io << %(<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="400" height="400">)
+    io << %(<defs><image id="pic" width="400" height="400" xlink:href="#{href}"/></defs>)
+    k.times { io << %(<use xlink:href="#pic"/>) }
+    io << "</svg>"
+  end.to_slice
+end
 
 # The jobs thread's order of landing, for one SVG job and a bell-sized job
 # submitted once the SVG job is drawing: which one the thread finished
@@ -98,25 +128,86 @@ describe Burl::UI::SvgChild::Host do
     end
   end
 
-  # The clock: a child that never answers is killed at the timeout, its
-  # picture fails as a timeout, and that key is never sent again.
-  it "kills a child that does not answer in time, and never sends that picture again" do
-    host = Burl::UI::SvgChild::Host.new("sh", ["-c", "sleep 30"], timeout: 300.milliseconds)
+  # The clock: a child that is up but never answers is killed at the
+  # timeout, and that picture at that width is not sent again. A timeout is
+  # not a death (burl-coordinator's ruling on support2's M2): three in a row
+  # leave SVG drawing on.
+  it "kills a child that does not answer in time, never sends that picture at that width again, and three timeouts leave drawing on" do
+    host = Burl::UI::SvgChild::Host.new("sh", ["-c", "printf U; sleep 30"], timeout: 300.milliseconds)
     begin
       slow = host.draw(sc_key("slow.svg"), 200, sc_svg(10, 10), FONTS, nil)
       slow.failure.should eq(Burl::UI::SvgWorker::Failure::Timeout)
-      host.poisoned?(sc_key("slow.svg")).should be_true
-      host.draw(sc_key("slow.svg"), 200, sc_svg(10, 10), FONTS, nil).natural.should be_nil
-      host.spawned.should eq(1) # the poisoned key started no child
+      host.poisoned?(sc_key("slow.svg"), 200).should be_true
+      host.poisoned?(sc_key("slow.svg")).should be_false # only that width
+      host.draw(sc_key("slow.svg"), 200, sc_svg(10, 10), FONTS, nil).failure.should eq(Burl::UI::SvgWorker::Failure::Timeout)
+      host.spawned.should eq(1) # the poisoned width started no child
+      host.draw(sc_key("slow.svg"), 264, sc_svg(10, 10), FONTS, nil)
       host.draw(sc_key("other.svg"), 200, sc_svg(10, 10), FONTS, nil)
-      host.spawned.should eq(2) # another picture gets a fresh one
+      host.spawned.should eq(3) # another width, and another picture, each got a fresh one
+      host.deaths.should eq(0)
+      host.disabled?.should be_false # three timeouts in a row, drawing still on
     ensure
       host.close
     end
   end
 
-  # A crash: the child ends mid-picture. That picture fails as a crash,
-  # and three deaths in a row turn SVG drawing off for the session.
+  # support2's M1: a clear asked for while a large request is being written
+  # must not land inside it. The child is a reader that says it is ready,
+  # waits a second (so the 1 MiB request parks on the full pipe), then
+  # copies its stdin to a file; the clear is asked for in that second.
+  # What reached the child must be one whole request, and the clear goes
+  # first on the next one.
+  it "never writes a clear into a request in flight: it goes ahead of the next request" do
+    with_test_dir do |dir|
+      seen = File.join(dir, "stdin")
+      host = Burl::UI::SvgChild::Host.new("sh", ["-c", "printf U; sleep 1; cat > '#{seen}'"], timeout: 3.seconds)
+      big = (%(<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><!--) + "x" * (1 << 20) + %(--></svg>)).to_slice
+      begin
+        spawn { sleep 200.milliseconds; host.clear }
+        host.draw(sc_key("big.svg"), 200, big, FONTS, nil).failure.should eq(Burl::UI::SvgWorker::Failure::Timeout)
+      ensure
+        host.close
+      end
+      io = IO::Memory.new(File.read(seen).to_slice)
+      request = Burl::UI::SvgChild::Wire.read_request(io).not_nil!
+      request.clear?.should be_false
+      request.bytes.should eq(big) # whole: nothing was written into it
+      io.read_byte.should be_nil   # and nothing after it: the clear waits for the next draw
+    end
+  end
+
+  # support2's L2: the parent does not trust the child's numbers. A frame
+  # whose raster is shorter than width * height * 4 would have raylib read
+  # past it; one whose size is not finite would overflow on the frame.
+  it "refuses an answer whose raster is short or whose size is not finite" do
+    short = IO::Memory.new
+    short.write_byte(Burl::UI::SvgChild::Wire::DRAWN)
+    {100.0, 100.0}.each { |f| short.write_bytes(f, IO::ByteFormat::LittleEndian) }
+    short.write_bytes(0_i64, IO::ByteFormat::LittleEndian)
+    short.write_bytes(1000, IO::ByteFormat::LittleEndian)
+    short.write_bytes(1000, IO::ByteFormat::LittleEndian)
+    short.write_bytes(4_i64, IO::ByteFormat::LittleEndian)
+    short.write(Bytes.new(4))
+    short.rewind
+    expect_raises(Burl::UI::SvgChild::Wire::Error, /1000 x 1000 raster in 4 bytes/) do
+      Burl::UI::SvgChild::Wire.read_answer(short)
+    end
+    nan = IO::Memory.new
+    nan.write_byte(Burl::UI::SvgChild::Wire::DRAWN)
+    {Float64::NAN, 10.0}.each { |f| nan.write_bytes(f, IO::ByteFormat::LittleEndian) }
+    nan.write_bytes(0_i64, IO::ByteFormat::LittleEndian)
+    nan.write_bytes(-1, IO::ByteFormat::LittleEndian)
+    nan.write_bytes(-1, IO::ByteFormat::LittleEndian)
+    nan.write_bytes(0_i64, IO::ByteFormat::LittleEndian)
+    nan.rewind
+    expect_raises(Burl::UI::SvgChild::Wire::Error, /natural size/) do
+      Burl::UI::SvgChild::Wire.read_answer(nan)
+    end
+  end
+
+  # A crash: a child that dies (here before it is even up) fails the
+  # picture as a crash, and three in a row turn SVG drawing off for the
+  # session.
   it "fails a picture whose child died, and stops starting children after three deaths in a row" do
     host = Burl::UI::SvgChild::Host.new("sh", ["-c", "exit 3"])
     begin
@@ -130,6 +221,79 @@ describe Burl::UI::SvgChild::Host do
       host.spawned.should eq(3) # none for the fourth
     ensure
       host.close
+    end
+  end
+
+  # The slice's point, on the real file (burl-coordinator): the instancing
+  # bomb, drawn by the real child under a short clock. The request ends as
+  # a timeout, the child is killed and the bomb's key is never sent again,
+  # the next picture draws through a fresh child, and this thread kept
+  # running meanwhile (a ticker fiber beside it counted). A drawer with no
+  # clock would wait out the whole render, so the spec has a deadline of
+  # its own and fails rather than hangs.
+  it "times out the real use-instancing bomb in the child, poisons it, and draws the next picture through a fresh child" do
+    bomb = sc_use_bomb(4000)
+    (bomb.size > 200_000).should be_true # the fixture fired: the 212 KB shape
+    host = Burl::UI::SvgChild::Host.new(timeout: 300.milliseconds)
+    begin
+      ticks = 0
+      done = false
+      spawn { until done
+        ticks += 1; sleep 10.milliseconds
+      end }
+      answer = Channel(Burl::UI::SvgWorker::Landed).new(1)
+      spawn { answer.send(host.draw(sc_key("bomb.svg"), 400, bomb, FONTS, nil)) }
+      landed = select
+      when got = answer.receive then got
+      when timeout(20.seconds) then fail "the drawer was still blocked on the bomb after 20 s"
+      end
+      done = true
+      landed.failure.should eq(Burl::UI::SvgWorker::Failure::Timeout)
+      host.poisoned?(sc_key("bomb.svg"), 400).should be_true
+      ticks.should be > 5 # this thread ran while the child drew
+      host.spawned.should eq(1)
+      host.draw(sc_key("after.svg"), 200, sc_svg(120, 60), FONTS, nil).natural.should eq({120.0, 60.0})
+      host.spawned.should eq(2) # a fresh child drew it
+    ensure
+      host.close
+    end
+  end
+
+  # A child whose parent dies while it is busy drawing ends on its own
+  # (support2's L3, by the watcher rather than PR_SET_PDEATHSIG, which
+  # follows the thread that spawned the child). The parent here is a
+  # stand-in `sh` that starts the real child and says its pid; this spec
+  # keeps the child's stdin open, so only the watcher can end it. The child
+  # is given the instancing bomb, so it is mid-render, then the stand-in is
+  # killed: the child must be gone within the bound.
+  it "ends a child whose parent died while it was drawing" do
+    exe = Process.executable_path.not_nil!
+    # `<&0` matters: a shell starts a background job with its stdin from
+    # /dev/null, so without it the child reads its end at once and exits
+    # cleanly -- which looked like the watcher working, and on the box hid
+    # the request's EPIPE behind it (the first run of this example).
+    stand_in = Process.new("sh", ["-c", %("$0" --svg-worker <&0 & echo $! >&2; wait), exe],
+      input: Process::Redirect::Pipe, output: Process::Redirect::Pipe, error: Process::Redirect::Pipe)
+    child_pid = stand_in.error.gets.not_nil!.strip.to_i64
+    begin
+      stand_in.output.read_byte.should eq(Burl::UI::SvgChild::Wire::READY) # the fixture fired: the child is up
+      Burl::UI::SvgChild::Wire.write_request(stand_in.input, "bomb", 400, sc_use_bomb(4000), FONTS, nil)
+      sleep 300.milliseconds # into the render
+      sc_running?(child_pid).should be_true
+      stand_in.signal(Signal::KILL)
+      stand_in.wait
+      gone = false
+      50.times do
+        unless sc_running?(child_pid)
+          gone = true
+          break
+        end
+        sleep 100.milliseconds
+      end
+      gone.should be_true # within 5 s: the watcher polls about once a second
+    ensure
+      Process.signal(Signal::KILL, child_pid) rescue nil
+      stand_in.input.close rescue nil
     end
   end
 

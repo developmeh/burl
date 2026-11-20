@@ -57,8 +57,24 @@ module Burl
       # How long one picture may take. **A placeholder until Paul answers
       # on plan 418** ("how long may one SVG take to draw"): his answer
       # replaces this number and nothing else.
+      #
+      # A picture that ran out of time is poisoned only at that width (the
+      # coordinator's ruling), so dragging the window through N width steps
+      # over a hostile file costs N timeouts and N children, bounded by
+      # `SvgRaster::WIDTH_STEP`; the frame and the other jobs are untouched.
       TIMEOUT = 5.seconds
 
+      # How long a new child may take to say it is ready. Not a picture's
+      # time: `TIMEOUT` starts only once the child is up (burl-coordinator's
+      # ruling on support2's M2), so a slow exec on a loaded machine is not
+      # charged to the first picture.
+      STARTUP_TIMEOUT = 10.seconds
+
+      # Crashes in a row, nothing drawn between, before SVG drawing is off
+      # for the session: a broken build fails fast, by a crash or a child
+      # that never comes up, not by the clock. **A timeout never counts**
+      # (burl-coordinator's ruling): heavy real pictures on a loaded
+      # machine must not switch drawing off.
       MAX_DEATHS = 3
 
       # The child's address space. A memory bomb ends the child here
@@ -68,16 +84,27 @@ module Burl
 
       FLAG = "--svg-worker"
 
-      # The parent's half. Used only on the jobs thread.
+      # The parent's half, used on the jobs thread -- except `#close`, which
+      # `App#shutdown!` calls on the frame as the window goes. A draw fiber
+      # caught mid-read by it sees its pipe closed and ends as a death that
+      # nothing is left to mind.
       class Host < SvgDrawer
         getter spawned = 0
         getter deaths = 0
 
         def initialize(@command : String = Host.default_command, @args : Array(String) = [FLAG],
-                       @timeout : Time::Span = TIMEOUT)
+                       @timeout : Time::Span = TIMEOUT, @startup : Time::Span = STARTUP_TIMEOUT)
           @process = nil.as(Process?)
+          # A key that crashed a child: never sent again, at any width.
           @poisoned = Set(String).new
+          # A key that ran out of time at a width: not sent again at that one.
+          @timed_out = Set({String, Int32}).new
           @disabled = false
+          # A clear asked for while a picture may be on its way in: sent by
+          # the next draw, from its own fiber, ahead of its request, so one
+          # fiber writes the child's stdin (support2's M1: a `C` written
+          # from another fiber landed inside a large request's payload).
+          @clear_pending = false
         end
 
         def self.default_command : String
@@ -88,18 +115,25 @@ module Burl
           @disabled
         end
 
-        def poisoned?(key : InlineImages::Key) : Bool
-          @poisoned.includes?(key.to_s)
+        # Never sent again: crashed a child, or (given a `width`) ran out of
+        # time at that width.
+        def poisoned?(key : InlineImages::Key, width : Int32? = nil) : Bool
+          name = key.to_s
+          @poisoned.includes?(name) || (!width.nil? && @timed_out.includes?({name, width}))
         end
 
         def draw(key : InlineImages::Key, width : Int32, bytes : Bytes,
                  font_paths : Array(String), table : Hash(String, String?)?) : SvgWorker::Landed
-          failed = SvgWorker::Landed.new(key, width, failure: SvgWorker::Failure::Crash)
-          return failed if @disabled || poisoned?(key)
-          process = child || return failed
+          crashed = SvgWorker::Landed.new(key, width, failure: SvgWorker::Failure::Crash)
+          return crashed if @disabled || @poisoned.includes?(key.to_s)
+          return SvgWorker::Landed.new(key, width, failure: SvgWorker::Failure::Timeout) if @timed_out.includes?({key.to_s, width})
+          process = child || return crashed
+          clear_first = @clear_pending
+          @clear_pending = false
           answer = Channel(Wire::Drawn | Wire::Refused | Nil).new(1)
           spawn do
             begin
+              Wire.write_clear(process.input) if clear_first
               Wire.write_request(process.input, key.to_s, width, bytes, font_paths, table)
               answer.send(Wire.read_answer(process.output))
             rescue IO::Error | Wire::Error
@@ -116,43 +150,72 @@ module Burl
               @deaths = 0
               SvgWorker::Landed.new(key, width)
             in Nil
-              died!(key)
-              failed
+              crashed!(key)
+              crashed
             end
           when timeout(@timeout) # rule:svgtimeout
-            died!(key)
+            timed_out!(key, width)
             SvgWorker::Landed.new(key, width, failure: SvgWorker::Failure::Timeout)
           end
         end
 
+        # Queued for the next draw (`@clear_pending`), never written here.
         def clear : Nil
-          process = @process || return
-          Wire.write_clear(process.input)
-        rescue IO::Error
-          kill!
+          @clear_pending = true # rule:clearqueued
         end
 
         def close : Nil
           kill!
         end
 
+        # The child, started and up. Nil when it could not be started or did
+        # not say it was ready in `@startup`, which counts as a crash.
         private def child : Process?
           if process = @process
             return process unless process.terminated?
             kill!
           end
           @spawned += 1
-          @process = Process.new(@command, @args, input: Process::Redirect::Pipe,
+          process = Process.new(@command, @args, input: Process::Redirect::Pipe,
             output: Process::Redirect::Pipe, error: Process::Redirect::Inherit)
+          @process = process
+          return process if ready?(process)
+          kill!
+          death!
+          nil
         rescue IO::Error | File::Error
           @disabled = true
           nil
         end
 
-        # The picture in flight ended the child, by a crash or the clock.
-        private def died!(key : InlineImages::Key) : Nil
+        private def ready?(process : Process) : Bool
+          said = Channel(Bool).new(1)
+          spawn do
+            said.send(process.output.read_byte == Wire::READY)
+          rescue IO::Error
+            said.send(false)
+          end
+          select
+          when ok = said.receive then ok
+          when timeout(@startup) then false
+          end
+        end
+
+        # The picture in flight ended the child.
+        private def crashed!(key : InlineImages::Key) : Nil
           kill!
           @poisoned << key.to_s # rule:svgpoison
+          death!
+        end
+
+        # The picture in flight ran out of time: that width of it is not sent
+        # again, and it is not a death.
+        private def timed_out!(key : InlineImages::Key, width : Int32) : Nil
+          kill!
+          @timed_out << {key.to_s, width} # rule:timeoutwidth
+        end
+
+        private def death! : Nil
           @deaths += 1
           @disabled = true if @deaths >= MAX_DEATHS # rule:svgdeathcap
         end
@@ -168,10 +231,18 @@ module Burl
       end
 
       # The child's half: `burl-ui --svg-worker`, read before anything else
-      # in `ui.cr`, so no window, database or GPU is touched. Ends when its
-      # parent goes (stdin reaches its end).
+      # in `ui.cr`, so no window, database or GPU is touched. Says it is
+      # ready, then serves until its parent goes: stdin reaches its end, or
+      # the watcher sees another parent, so a child stuck in a render cannot
+      # outlive burl.
       def self.serve(input : IO = STDIN, output : IO = STDOUT) : Nil
         limit_address_space!
+        watch_parent!
+        # resvg resolves a relative href against the working directory, and
+        # refuses external images anyway; nothing here should find a file.
+        Dir.cd("/") rescue nil
+        output.write_byte(Wire::READY)
+        output.flush
         loop do
           request = Wire.read_request(input) || break
           if request.clear?
@@ -188,14 +259,15 @@ module Burl
       end
 
       # Called first thing by `ui.cr` and by the UI spec helper: serves and
-      # exits when the flag is there, and does nothing otherwise.
+      # exits when the flag is the first argument, and does nothing
+      # otherwise (a path spelled `--svg-worker` later is a path).
       def self.serve_if_asked!(argv : Array(String)) : Nil
-        return unless argv.includes?(FLAG)
+        return unless argv.first? == FLAG
         serve
         exit 0
       end
 
-      lib LibRlimit
+      lib LibChild
         struct Rlimit
           cur : UInt64
           max : UInt64
@@ -206,9 +278,30 @@ module Burl
 
       private def self.limit_address_space! : Nil
         {% if flag?(:linux) %}
-          limit = LibRlimit::Rlimit.new(cur: ADDRESS_SPACE.to_u64, max: ADDRESS_SPACE.to_u64)
-          LibRlimit.setrlimit(9, pointerof(limit)) # RLIMIT_AS
+          limit = LibChild::Rlimit.new(cur: ADDRESS_SPACE.to_u64, max: ADDRESS_SPACE.to_u64)
+          LibChild.setrlimit(9, pointerof(limit)) # RLIMIT_AS
         {% end %}
+      end
+
+      # How often the watcher looks for its parent.
+      PARENT_POLL = 1.second
+
+      # A child left mid-render by a parent that was killed (support2's L3)
+      # ends within about `PARENT_POLL`: a thread of its own, which runs
+      # while resvg holds the main thread, ends the process the moment the
+      # parent id is another process's (the child was reparented). Not
+      # PR_SET_PDEATHSIG, which fires when the *thread* that spawned the
+      # child ends, and burl's jobs threads can retire while burl runs on
+      # (support2, on 36f11931): a healthy child would have been killed and
+      # read as a crash.
+      private def self.watch_parent! : Nil
+        parent = Process.ppid
+        Fiber::ExecutionContext::Isolated.new("svg-parent-watch") do
+          loop do
+            LibC._exit(0) if Process.ppid != parent # rule:watchparent
+            sleep PARENT_POLL
+          end
+        end
       end
 
       # The frames on the pipe: a byte that says what follows, then
@@ -221,6 +314,7 @@ module Burl
         CLEAR   = 'C'.ord.to_u8
         DRAWN   = 'D'.ord.to_u8
         REFUSED = 'R'.ord.to_u8
+        READY   = 'U'.ord.to_u8
 
         # 64 MiB: more than any raster (`SvgRaster::MAX_PIXELS` * 4) or
         # source 1b lets through, and a bound on what a bad frame can ask
@@ -292,8 +386,21 @@ module Burl
           rw = io.read_bytes(Int32, IO::ByteFormat::LittleEndian)
           rh = io.read_bytes(Int32, IO::ByteFormat::LittleEndian)
           pixels = read_part(io)
-          raster = rw < 0 ? nil : SvgRaster::Raster.new(rw, rh, pixels)
+          # The parent does not trust the child's numbers (support2's L2):
+          # raylib reads rw * rh * 4 bytes from `pixels`, and the frame rounds
+          # `natural` to integers. A frame that would over-read, or overflow
+          # there, is refused, which the parent counts as a crash.
+          raise Error.new("a natural size of #{w} x #{h}") unless w.finite? && h.finite? && w >= 0 && h >= 0 && w < 1e9 && h < 1e9
+          raster = rw < 0 ? nil : checked_raster(rw, rh, pixels)
           Drawn.new({w, h}, raster, took)
+        end
+
+        private def self.checked_raster(rw : Int32, rh : Int32, pixels : Bytes) : SvgRaster::Raster
+          area = rw.to_i64 * rh
+          unless rw > 0 && rh > 0 && area <= SvgRaster::MAX_PIXELS && pixels.size.to_i64 == area * 4 # rule:rastersize
+            raise Error.new("a #{rw} x #{rh} raster in #{pixels.size} bytes")
+          end
+          SvgRaster::Raster.new(rw, rh, pixels)
         end
 
         private def self.write_part(io : IO, bytes : Bytes) : Nil
