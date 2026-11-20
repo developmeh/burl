@@ -1,0 +1,13 @@
+# Plan 430 backlog (m), burl-support's second break pass, read off source:
+# a double-click below a marked line the caret is leaving may land a row
+# off. The line being typed holds back its reason rows, and they come back
+# the frame the caret leaves, so every line below slides down between a
+# double-click's two presses. Here the caret is on line 2 (its reason held
+# back), then "todays_note" on line 4 is double-clicked with a frame
+# between the presses: the first moves the caret to line 4, line 2's
+# reason comes back and line 4 slides down a row before the second.
+# Predicted, if the editor resolves the second press against the layout
+# it drew: the second press lands on line 3 and nothing is selected.
+mode EditBody
+body_selection 1
+body_selection_covers 528 106

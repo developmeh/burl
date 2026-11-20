@@ -8119,6 +8119,10 @@ transclusion-follow-archived-burl-link-caret	expand-all,down,follow-link:burl://
 # recipe-fence-reading are the absence controls.
 recipe-lint-marked	-	4	1280x800
 recipe-lint-marked-src	edit-body	4	1280x800
+# Plan 430 backlog (m): a double-click below a marked line the caret is
+# leaving, with a frame between its presses, and the control without one.
+recipe-lint-dblclick-frames	edit-body,click:500:40,frame:3,click:528:84,frame:5,click:528:84,frame:7	9	1280x800
+recipe-lint-dblclick-control	edit-body,click:500:40,frame:3,click:528:84,click:528:84,frame:7	9	1280x800
 recipe-lint-clean	-	4	1280x800
 recipe-lint-shadow	-	4	1280x800
 recipe-lint-cycle	-	4	1280x800
