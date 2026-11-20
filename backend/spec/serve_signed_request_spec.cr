@@ -128,6 +128,7 @@ private class SignedHome
   getter stranger : Burl::Identity::Root
   property stopped = Set(String).new
   property home_on = true
+  property pairing = true
   getter gate = Burl::Serve::Gate.new
 
   def initialize(@db, @agent, @home, @phone, @stranger)
@@ -140,7 +141,7 @@ private class SignedHome
   def start! : Nil
     host = Burl::Serve::Host.new(@db, @gate, log: nil, receive_enabled: true,
       home_root: -> { @home_on ? @home.as(Burl::Identity::Root?) : nil },
-      stopped: ->(fingerprint : String) { @stopped.includes?(fingerprint) })
+      stopped: ->(fingerprint : String) { @stopped.includes?(fingerprint) }, pairing: @pairing)
     host.bind("127.0.0.1", 0)
     @host = host
     spawn { host.listen }
@@ -172,7 +173,7 @@ private class SignedHome
   end
 end
 
-private def with_signed_home(&)
+private def with_signed_home(pairing : Bool = true, &)
   sreq_with_agent do |agent|
     roots = {"home", "phone", "stranger"}.map do |name|
       key = agent.keygen("ed25519", "burl_#{name}")
@@ -191,6 +192,7 @@ private def with_signed_home(&)
       Burl::Identity::Link.linked?(db.db, home.fingerprint, phone.fingerprint).should be_true
       Burl::Identity::Link.linked?(db.db, home.fingerprint, stranger.fingerprint).should be_false
       signed = SignedHome.new(db, agent, home, phone, stranger)
+      signed.pairing = pairing
       signed.start!
       begin
         yield signed
@@ -538,6 +540,18 @@ describe "Pairing's two refusals no other example reaches (ID1-PAIR)" do
       cookie["Content-Type"] = "application/json"
       HTTP::Client.post("#{s.host.base_url}/pair", headers: cookie,
         body: pair_body(s, s.stranger, s.home.fingerprint)).status_code.should eq(401)
+    end
+  end
+end
+
+describe "A headless serve (ID1-PAIR)" do
+  it "refuses to pair, since nothing there can press Accept, and still admits a linked machine's signature" do
+    with_signed_home(pairing: false) do |s|
+      response = pair_post(s, pair_body(s, s.stranger, s.home.fingerprint))
+      response.status_code.should eq(409)
+      response.body.should contain("no window to accept a pair")
+      s.host.pair_requests.should be_empty
+      s.get("/roots", s.signed(s.phone, "GET", "/roots", s.nonce)).status_code.should eq(200)
     end
   end
 end

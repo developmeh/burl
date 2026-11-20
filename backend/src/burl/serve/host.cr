@@ -363,7 +363,8 @@ module Burl
                      @address_poll : Time::Span = ADDRESS_POLL,
                      @responder_for : Proc(Discovery::Advert, Discovery::Responder)? = nil,
                      @home_root : Proc(Identity::Root?) = -> { nil.as(Identity::Root?) },
-                     @stopped : Proc(String, Bool) = ->(_fingerprint : String) { false })
+                     @stopped : Proc(String, Bool) = ->(_fingerprint : String) { false },
+                     @pairing : Bool = true)
         @address = nil
         # One per server, because its tier-1 index is what stops a
         # re-hydration of N handles costing N full passes over the
@@ -725,6 +726,10 @@ module Burl
       # fresh code typed at the asker (design section 1). Nil when admitted;
       # otherwise the refusal has been written.
       private def pair_refused?(context : HTTP::Server::Context) : Bool
+        unless @pairing
+          refuse(context, 409, PAIR_HEADLESS)
+          return true
+        end
         case @gate.admit(context.request.headers[CODE_HEADER]?)
         in Gate::Verdict::Throttled
           refuse(context, 429, "too many attempts for this code; wait for it to change")
@@ -755,6 +760,7 @@ module Burl
       end
 
       PAIR_IDENTITY_OFF = "identity is off on this machine, so nothing can pair with it"
+      PAIR_HEADLESS     = "this serve has no window to accept a pair on: pair with burl open on that machine"
 
       # `POST /pair`: `{"root": {fingerprint, public_key, name}, "half"}`,
       # the key and the half in base64. The key must have its fingerprint,
