@@ -40,7 +40,7 @@ module Burl
       # Set by the poll fiber, taken by the frame (`#update_pair!`).
       @pair_answer : Burl::Serve::Client::PairAnswer? = nil
 
-      # "accept:<id>" or "refuse:<id>": the request button a press began on
+      # `accept:<id>` or `refuse:<id>`: the request button a press began on
       # this frame, cleared by any other press, read on the release.
       @pair_pressed : String? = nil
 
