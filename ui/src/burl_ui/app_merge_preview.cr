@@ -562,24 +562,22 @@ module Burl
       # drawn; it is in `burl stats` and the CLI report for anybody who
       # needs to grep for it.
       #
-      # **And neither is `base_created_at`, which is the more
-      # interesting absence.** The second draft drew it -- "diffed from
-      # a fork point, 2026-09-07 19:23" -- and it is genuinely the half
-      # a person can check against their own memory of the afternoon.
-      # It also made this panel's golden **unreproducible**: the stamp
-      # is the fork pin's `created_at`, minted when the scenario's
-      # `save-as` ran, so the same script a minute later draws different
-      # pixels. Measured, as 5 differing pixels against a golden
-      # recorded seconds earlier.
+      # **And `base_created_at`, when that tree was named**: "diffed from
+      # a fork point, 07Sep2026 19:23 EDT", the half a person can check
+      # against their own memory of the afternoon. It is printed as the
+      # bell popup prints a time (`BellFace.when_label`, Paul's
+      # 2026-11-05 form), so one notebook shows one kind of timestamp.
       #
-      # `serve-panel-open`'s scenario comment reached the same wall from
-      # the other side and answered it by photographing only the half
-      # without a clock in it. The same trade here would cost the whole
-      # panel a golden rather than one line of it, so the line goes
-      # instead: the kind is the half #430 says carries the meaning, and
-      # a wall clock in a drawn panel is a panel that cannot have a
-      # stable golden. Restoring it wants a `BURL_UI_CLOCK`-style
-      # override, which is its own ticket and not this one's.
+      # It was drawn once and dropped (#434): the stamp is the fork pin's
+      # `created_at`, minted when the scenario's `save-as` ran, so the
+      # same script a minute later drew different pixels (5, measured
+      # against a golden recorded seconds earlier). It is back under the
+      # pin the footer's saved time and the bell already use (#449, plan
+      # 279 S3): with `BURL_UI_CLOCK` set, only the *drawn* text is
+      # pinned, to `BURL_UI_TODAY` and the clock; whether there is a
+      # stamp at all still comes from the report, and with the variable
+      # unset, as in every real run, the stored time is drawn. A stamp
+      # that cannot be read draws nothing rather than a guess.
       def base_line(report : Burl::Import::Report) : String
         kind = case report.base_kind
                when "checkpoint" then "a save"
@@ -588,7 +586,8 @@ module Burl
                when "live"       then "the current tree"
                else                   "a shared tree"
                end
-        "diffed from #{kind}"
+        stamp = report.base_created_at.try { |at| BellFace.when_label(at, CLOCK_OVERRIDE, TODAY_OVERRIDE) } || ""
+        stamp.empty? ? "diffed from #{kind}" : "diffed from #{kind}, #{stamp}"
       end
     end
   end

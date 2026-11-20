@@ -41,7 +41,7 @@ body_text MINE at the desk
 # into, whose failure mode is a wording one a golden shows and no rule
 # could otherwise catch.
 merge_preview scenario-2.burl 0 1 1
-merge_preview_base diffed from a fork point
+merge_preview_base diffed from a fork point, 23Aug2026 14:32 UTC
 
 # The panel's border as a region (#250, ADR-0024 §10 D2): the ring
 # `#draw_thin_outline` draws, as its four 1px edges in the order it

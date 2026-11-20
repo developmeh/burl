@@ -10,7 +10,7 @@ mode MergePreview
 merge_preview_title Import from a fork
 merge_preview_fork second-root-note.burl - a fork of "Second root note", 2 notes
 merge_preview_outside the 4 notes outside the fork are not touched
-merge_preview_base diffed from a fork point
+merge_preview_base diffed from a fork point, 23Aug2026 14:32 UTC
 
 # The fork's one edit replaced the note's four lines with one: one line
 # merged, three removed. Nothing queued: a preview writes nothing.
