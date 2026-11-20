@@ -7335,6 +7335,7 @@ decorate-climb-back	expand-all,down,decorate,decorate-pointer:1120:112,decorate-
 decorate-bind-panel	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick	4	1280x800
 # DM6: grain bound; the mode stays up (Paul, 2026-10-06).
 decorate-bound	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down,bind-commit	4	1280x800
+decorate-away-bound	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down,bind-commit,frame:8	10	1280x800
 # DM7: bound, then picked again and "none" chosen: the row is gone.
 decorate-unbound	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down,bind-commit,decorate-pick,bind-up,bind-commit	4	1280x800
 # Plan 186 slice 10, SE2: Edit on grain opens panel.shader_editor in

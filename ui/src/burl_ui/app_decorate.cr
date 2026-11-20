@@ -609,12 +609,34 @@ module Burl
       # (the file details) otherwise.
       def footer_mode_line(x : Int32, text_y : Int32, max_w : Int32, size : Int32) : String?
         return nil unless decorating?
+        # Every decorating frame, the status's frames included.
+        note_drawn_decorate!
         # A live footer status wins for its frames, then the mode line comes
         # back (coordinator, 2026-10-07, burl-ff's D1): a refused Bind says
         # why in the one place a refusal is ever said, rather than under a
         # mode line drawn over it.
         return nil if link_status_text
         draw_decorate_mode_line(x, text_y, max_w, size)
+      end
+
+      # The bindings and the mode line as the last decorating frame had
+      # them, for the manifest. It is written after the database has
+      # closed, where reading the bindings opens a new connection; with the
+      # notebook away that raised, and the rescue around it reported no
+      # bindings at all beside a bound frame (plan 430's audit;
+      # decorate-away-bound). The bindings are read again only when the
+      # file has changed, so a decorating frame does not query per frame.
+      @drawn_bindings = {} of String => String
+      @drawn_bindings_key : {Int64, Int64}? = nil
+      @drawn_decorate_line : String? = nil
+
+      private def note_drawn_decorate! : Nil
+        @drawn_decorate_line = decorate_mode_line
+        key = {@db_data_version, @db.commits}
+        return if key == @drawn_bindings_key
+        @drawn_bindings = Burl::Bindings.new(@db.db).all.to_h { |b| {b.region, b.shader} }
+        @drawn_bindings_key = key
+      rescue SQLite3::Exception
       end
 
       # Called by the footer in place of the file details: "Decorate" in
@@ -654,7 +676,10 @@ module Burl
             j.field "chain" { j.array { @decorate_chain.each { |r| j.string r.name } } }
             j.field "level", @decorate_level
             j.field "picked", @decorate_picked
-            j.field "line", decorate_mode_line
+            # The mode line and the bindings the last decorating frame had
+            # (`#note_drawn_decorate!`); none while not decorating, where
+            # no bindings are shown.
+            j.field "line", decorating? ? @drawn_decorate_line : nil
             j.field "panels_open", decorate_panels_open?
             j.field "panels_selected", decorate_panels_open? ? @decorate_panels_selected : -1
             j.field "frozen", decorate_frozen
@@ -663,10 +688,7 @@ module Burl
             shader_editor_manifest(j)
             j.field "bindings" do
               j.object do
-                begin
-                  Burl::Bindings.new(@db.db).all.each { |b| j.field b.region, b.shader }
-                rescue SQLite3::Exception
-                end
+                @drawn_bindings.each { |region, shader| j.field region, shader } if decorating?
               end
             end
           end
