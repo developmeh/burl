@@ -575,12 +575,34 @@ if [ "$mode" = frames ]; then
       hold_until_changed "keydown $type_key" "keyup $type_key" "$work/dirty-c-$run.png" "$BADGE" "dirty: entering the editor"
       sleep 0.5
       shot "$work/dirty-a-$run.png"
+      typed=$(now_ms)
       x type --delay 25 "an edit not yet committed "
-      sleep 0.3
+      # The switch is handed over inside the body autosave's 1.5 s
+      # (`Autosaver.new(idle_seconds: 1.5)`, app.cr): later, the autosave
+      # commits the typing first, and this measure times the autosave's
+      # frame, not the switch's commit (plan 1509, burl-coordinator's
+      # ruling, 2026-11-20; open.frame.dirty's series breaks here). So the
+      # shot that proves the typing landed is taken at once and compared
+      # after the switch, and the frame log is asked below whether the
+      # autosave ran first.
+      sleep 0.1
       shot "$work/dirty-b-$run.png"
+      open_note "${dirty_target#*=}" open.frame.dirty
       changed "$work/dirty-a-$run.png" "$work/dirty-b-$run.png" "dirty: typing" "$BODY"
       unchanged "$work/dirty-a-$run.png" "$work/dirty-b-$run.png" "dirty: typing" "$TREE"
-      open_note "${dirty_target#*=}" open.frame.dirty
+      # The run fails, rather than timing the race, when the autosave's
+      # flush (the log's 17th field, FrameTrace's Flush) ran in any frame
+      # between the typing and the hand-off's frame (the first since the
+      # typing to carry a note, field 11): on a box too slow to switch
+      # inside 1.5 s this step would otherwise go back to timing the race,
+      # and say nothing.
+      autosaved=$(awk -F'\t' -v t="$typed" '
+        $2 < t { next }
+        $11 != "-" { handed = 1; exit }
+        $17 > 0 && !hit { hit = sprintf("frame %s, a flush of %s ms", $1, $17) }
+        END { if (!handed) print "none"; else if (hit) print hit }' "$log")
+      [ "$autosaved" != none ] || die "dirty: no frame since the typing carries the hand-off's note"
+      [ -z "$autosaved" ] || die "dirty: the body autosave committed the typing before the switch ($autosaved); open.frame.dirty would time the autosave, not the switch's commit"
     fi
     stop_app
     # The run's frame log, kept beside the summary when PERF_FRAMES_OUT is
