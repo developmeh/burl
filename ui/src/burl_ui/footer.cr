@@ -1117,9 +1117,11 @@ module Burl
       #
       # `break_words: true` breaks a word no line can hold at the edge
       # instead of giving it a line of its own that runs past the panel.
-      # Opt-in, for the file browser's hint alone (plan note 284, slice 4:
-      # a refusal's path ran off File > Open's panel); the conflict
-      # refusal keeps a stable id whole, as its example asserts.
+      # Opt-in, for the two panels' refusals: the file browser's hint
+      # (plan note 284, slice 4: a refusal's path ran off File > Open's
+      # panel) and the conflict panel's (`ConflictRefusal`, plan 284's
+      # backlog: an attachment's filename did the same). The default keeps
+      # a too-wide word whole on its own line, as its example asserts.
       def self.wrap(text : String, max_width : Int32, max_lines : Int32,
                     break_words : Bool = false, & : String -> Int32) : Array(String)
         wrapped = [] of String

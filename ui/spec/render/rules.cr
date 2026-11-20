@@ -2188,13 +2188,17 @@ class Rules
     # #195 did exactly that to the browser's hint three commits after
     # #197 fixed it.
     #
-    # Whitespace-normalised on both sides, because `Footer.wrap` splits
-    # on spaces and rejoins on single ones -- a fact about the wrap, not
-    # a thing worth failing a frame over. Frames with no refusal report
-    # none and skip it, which is every frame recorded before #378.
+    # Compared with ALL whitespace removed, on both sides, the browser
+    # hint's form above. `Footer.wrap` splits on spaces and rejoins on
+    # single ones, and since plan 284's backlog it also breaks a filename
+    # too wide for any line at the panel's edge (`ConflictRefusal`),
+    # which puts a break where no space was. Both are facts about the
+    # wrap; the question is whether any character was lost or changed.
+    # Frames with no refusal report none and skip it, which is every
+    # frame recorded before #378.
     unless m.conflict_refusal_lines.empty?
-      refusal_drawn = m.conflict_refusal_lines.join(" ").split.join(" ")
-      refusal_whole = m.conflict_refusal.split.join(" ")
+      refusal_drawn = m.conflict_refusal_lines.join.gsub(/\s+/, "")
+      refusal_whole = m.conflict_refusal.gsub(/\s+/, "")
       check "conflict refusal is drawn in full -- " \
             "#{m.conflict_refusal_lines.size} line(s) hold #{refusal_drawn.size} " \
             "of #{refusal_whole.size} characters, ending " \
