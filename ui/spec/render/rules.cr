@@ -4825,12 +4825,16 @@ class Rules
         check "expected key bindings row #{kb_want.inspect} selected, got #{@manifest.kb_selected.inspect}" do
           @manifest.kb_selected == kb_want
         end
-      when "away_keeps"
-        # A refused write kept the text while the notebook was away this
-        # many times, before the quit (whose own keep this does not count).
+      when "away_keeps_at_least"
+        # A refused write kept the text while the notebook was away at
+        # least this many times, before the quit (whose own keep this does
+        # not count). A lower bound, never an exact count: the body
+        # autosaver also ticks on each frame's real time, so a slow run's
+        # write can be refused, and the text kept, once more than the
+        # script asks for (measured: 2 on a full-corpus run).
         keeps_want = parts[1].to_i
-        check "expected #{keeps_want} keep(s) on a refused write while away, got #{@manifest.away_keeps}" do
-          @manifest.away_keeps == keeps_want
+        check "expected at least #{keeps_want} keep(s) on a refused write while away, got #{@manifest.away_keeps}" do
+          @manifest.away_keeps >= keeps_want
         end
       when "recovered_contains"
         # A file in the scenario's recovered folder holds this text: an
