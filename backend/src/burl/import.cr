@@ -3081,17 +3081,48 @@ module Burl
     # pins re-opens this through a different door -- and what the
     # same-millisecond tie does.
     #
+    # ## A tree one side went back to is not a base (BUG BASEREVERT)
+    #
+    # Ranking by home's newest row has one more way to pick badly. A side
+    # that reverts after the copy, say home deleting the line it had just
+    # added, returns to a tree the copy also names, from before the copy.
+    # Home's revert writes a new row naming that old tree, so the old tree
+    # ranks newest. Taken as the base, home's deletion reads as never made
+    # and the copy's line comes back (measured on master 9cd0dfa7, 2026-11-20;
+    # `base_revert_spec.cr`).
+    #
+    # The rows the copy took with it settle it without a clock. A row both
+    # files hold verbatim (same name, tree and `created_at`) was in home
+    # when the bytes were copied, so the newest of them is the fork point.
+    # A row either file holds that the other doesn't was written after.
+    # So a base is the fork point's tree, or a tree **both** sides named in
+    # rows written after it (they converged on it). A tree only one side
+    # went back to, which the other names only from before the copy,
+    # doesn't qualify. Among those that do, home's order still decides.
+    # With no verbatim row at all (thinning removed them), the old rule
+    # stands.
+    #
     # Refuses rather than returning nil, so the two empty answers keep
     # their own sentences: "you have no history in common" and "the only
     # thing you have in common is the tree every database starts at" are
     # different situations and want different next steps.
     private def self.discover_base(conn : DB::Connection, theirs_root : String) : String
-      named = Set(String).new
-      conn.query("SELECT hash FROM theirs.merkle_roots") do |rs|
-        rs.each { named << Merkle.hex(rs.read(Bytes)) }
-      end
+      theirs_rows = named_rows(conn, "theirs")
+      named = theirs_rows.map(&.[1]).to_set
       store = Merkle.new(conn)
       shared = store.named_trees.map(&.hash).select { |hash| named.includes?(hash) }
+      home_rows = named_rows(conn, "main")
+      held_at_copy = theirs_rows.to_set & home_rows.to_set
+      if fork = held_at_copy.max_by?(&.[2])
+        home_after = (home_rows.to_set - held_at_copy).map(&.[1]).to_set
+        theirs_after = (theirs_rows.to_set - held_at_copy).map(&.[1]).to_set
+        since_fork = shared.select do |hash|
+          hash == fork[1] || (home_after.includes?(hash) && theirs_after.includes?(hash)) # rule:baserevert
+        end
+        if base = since_fork.find { |hash| !store.root_children(hash).empty? }
+          return base
+        end
+      end
       if base = shared.find { |hash| !store.root_children(hash).empty? }
         return base
       end
@@ -3122,6 +3153,16 @@ module Burl
       raise Refused.new(
         "no common root: this database names no tree that file also " \
         "names, so there is nothing to merge from")
+    end
+
+    # Every `merkle_roots` row of `schema` ("main" or "theirs") as
+    # {name, tree, created_at}.
+    private def self.named_rows(conn : DB::Connection, schema : String) : Array({String, String, String})
+      rows = [] of {String, String, String}
+      conn.query("SELECT name, hash, created_at FROM #{schema}.merkle_roots") do |rs|
+        rs.each { rows << {rs.read(String), Merkle.hex(rs.read(Bytes)), rs.read(String)} }
+      end
+      rows
     end
 
     # The copy-side consumed record, strictly best-effort and strictly

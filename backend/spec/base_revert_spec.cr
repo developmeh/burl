@@ -57,11 +57,23 @@ end
 describe "a drain's discovered base (plan 280, BUG BASEREVERT)" do
   it "keeps a deletion that returned home's tree to one the copy also holds" do
     with_snapshot_pair do |home, copy, alpha, beta|
-      write(home, alpha, "one")           # home deletes "added": its tree is the older one again
-      write(copy, beta, "b edited in B")  # the copy changes something else
+      write(home, alpha, "one")          # home deletes "added": its tree is the older one again
+      write(copy, beta, "b edited in B") # the copy changes something else
       drained(home, copy) do |notes|
         notes.find(alpha).not_nil!.body.should eq("one")
         notes.find(beta).not_nil!.body.should eq("b edited in B")
+      end
+    end
+  end
+
+  # The mirror: the copy is the side that went back. Its deletion arrives.
+  it "brings home a deletion the copy made back to an older shared tree" do
+    with_snapshot_pair do |home, copy, alpha, beta|
+      write(copy, alpha, "one")
+      write(home, beta, "b edited at home")
+      drained(home, copy) do |notes|
+        notes.find(alpha).not_nil!.body.should eq("one")
+        notes.find(beta).not_nil!.body.should eq("b edited at home")
       end
     end
   end
