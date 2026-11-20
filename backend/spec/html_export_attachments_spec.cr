@@ -227,4 +227,33 @@ describe "Burl::Database#export_html, attachments (BUG EXPORTIMG)" do
       end
     end
   end
+
+  # Plan 285, item 9 (burl-support's N2 on BUG EXPORTIMG, measured on
+  # 3c21196c): a subtree export (`root_id`) drew a picture embedded from a
+  # note OUTSIDE the subtree as a broken <img>, because that note's files
+  # were not written and the destination was left as typed. The bytes are
+  # in the .burl, so the export writes them -- only the ones the embedded
+  # lines name, never the rest of a note nobody chose to export. The AC's
+  # other arm, the embed's literal text instead, is Paul's to pick and is
+  # not built.
+  it "writes a picture embedded from outside a subtree export, and only the files the embed names" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      source = notes.create(nil, "Source", body: "Look: ![shot](shot.png)")
+      notes.attachments.add(source.id, "shot.png", bytes("SHOT"), "image/png")
+      notes.attachments.add(source.id, "private.pdf", bytes("PRIVATE"), "application/pdf")
+      line = notes.blocks.of(source.id).first.stable_id
+      root = notes.create(nil, "Root")
+      host = notes.create(root.id, "Host", body: "![[Source::#{line}|look]]")
+
+      with_scratch_path(".html-export") do |dir|
+        page = export_page(db, host, dir, root_id: root.id)
+        page.should contain(%(src="#{source.id}-files/shot.png"))
+        File.read(File.join(dir, "notes", "#{source.id}-files", "shot.png")).should eq("SHOT")
+        File.exists?(File.join(dir, "notes", "#{source.id}-files", "private.pdf")).should be_false
+        # Still a subtree export: the source note is not a page of it.
+        File.exists?(File.join(dir, "notes", Burl::HtmlExport.filename_for(source))).should be_false
+      end
+    end
+  end
 end

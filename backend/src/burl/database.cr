@@ -3338,6 +3338,16 @@ module Burl
         held = store.list(note.id).select { |a| a.embedded? && a.present? }
         attachments[note.id] = held unless held.empty?
       end
+      # And the notes an embedded line comes from that a subtree export
+      # left out (plan 285, item 9): handed over so a picture in that line
+      # is written rather than drawn broken. `HtmlExport::Site` writes only
+      # the ones the embedded lines name, never the rest of that note.
+      lines.each_value do |line|
+        next unless source = line.note_id
+        next if attachments.has_key?(source)
+        held = store.list(source).select { |a| a.embedded? && a.present? }
+        attachments[source] = held unless held.empty?
+      end
       {selected, lines, attachments}
     end
 

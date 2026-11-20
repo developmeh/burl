@@ -319,9 +319,18 @@ module Burl
       # cleaned as page names are, and two that clean to one name are told
       # apart by `-2`, `-3` before the extension, so no file overwrites
       # another.
+      #
+      # A note with no page here -- outside a subtree export, the source of a
+      # line one of its pages embeds (plan 285, item 9) -- gets only the
+      # files those embedded lines name, so the picture shows and nothing
+      # else of a note nobody chose to export is written.
       private def name_files : Nil
+        named_by_lines = files_named_by_lines
         @attachments.each do |note_id, list|
-          next unless @pages.has_key?(note_id)
+          unless @pages.has_key?(note_id)
+            wanted = named_by_lines[note_id]? || next
+            list = list.select { |attachment| wanted.includes?(attachment.filename) }
+          end
           taken = Set(String).new
           names = {} of String => String
           entries = list.map do |attachment|
@@ -334,6 +343,24 @@ module Burl
           @files[note_id] = entries
           @file_names[note_id] = names
         end
+      end
+
+      # The attachment names each page-less source note's embedded lines
+      # point at, by the same resolution a page uses.
+      private def files_named_by_lines : Hash(Int64, Set(String))
+        found = {} of Int64 => Set(String)
+        @lines.each_value do |line|
+          next unless source = line.note_id
+          next if @pages.has_key?(source)
+          next unless list = @attachments[source]?
+          AttachmentDestinations.map(line.text) do |url|
+            if attachment = AttachmentDestinations.resolve(list, url)
+              (found[source] ||= Set(String).new) << attachment.filename
+            end
+            nil
+          end
+        end
+        found
       end
 
       # Where a destination in note `note_id`'s body points once exported:
