@@ -8,6 +8,7 @@
 #   4. raylib-compose names raylib only in its adapter (#571)
 #   5. raylib-compose names no burl module (Open line 321)
 #   6. burl-md names no burl, ui or raylib module (plan 308)
+#   7. ui never asks for the guidance cascade (plan 281 item 133, #525)
 #
 # Rule 3 arrived with the `tools.cr` split, and it is the rule that makes
 # that split a layering rather than a filing system: the eight sections
@@ -215,5 +216,23 @@ layering_rule6_standing "$work" || exit 2
 
 layering_rule6_violations "$work/md-lines" "$work/rule6" "$root"
 arch_rule "burl-md names no burl, ui or raylib module" "$work/rule6"
+
+# --- rule 7: ui never asks for the guidance cascade (plan 281, 133) ------
+#
+# Paul, 2026-09-23 (#525): "the MCP sees the cascade but the user does
+# not". app.cr and app_guidance.cr say that holds because ui/ never calls
+# `Guidance#cascade`; this is what checks it. ui/src names neither arm
+# legitimately, so the standing check supplies its own presence; see
+# `layering_rule7_standing`.
+echo "rule: ui never asks for the guidance cascade"
+
+find "$root/ui/src" -name '*.cr' -print0 |
+  xargs -0 grep -Hn '' >"$work/ui-lines" || true
+
+arch_population "lines in ui/src" "$work/ui-lines"
+layering_rule7_standing "$work" || exit 2
+
+layering_rule7_violations "$work/ui-lines" "$work/rule7" "$root"
+arch_rule "ui never asks for the guidance cascade" "$work/rule7"
 
 exit "$arch_rc"

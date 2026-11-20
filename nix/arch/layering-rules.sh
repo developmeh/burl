@@ -435,3 +435,73 @@ layering_rule6_standing() {
   done
   return 0
 }
+
+# Lines of ui/src that ask the backend for the guidance cascade (plan
+# 281 item 133, from #525). Paul ruled on 2026-09-23 that "the MCP sees
+# the cascade but the user does not": the UI shows only the selected
+# note's OWN guidance, and never what it inherits, what blocks it, or
+# its precedence. `app.cr` and `app_guidance.cr` say that is enforced by
+# data -- `ui/` never calls `Guidance#cascade`, so it has nothing of the
+# cascade to draw -- and until this rule nothing checked that sentence.
+#
+# Input is `grep -Hn ''` over every `.cr` under `ui/src`. Two arms, each
+# with a selftest fixture only it catches:
+#
+#   A. a call to `cascade`: `.cascade` or `&.cascade`, on a word
+#      boundary, so `.cascades` and `.cascade_x` are not;
+#   B. the result's type by name, `Cascade` as a constant (bare, or
+#      `Guidance::Cascade`), which a UI could hold or build without the
+#      call ever appearing in its own lines.
+#
+# Case matters: `ON DELETE CASCADE` and the word "cascades" are SQL and
+# prose, and the UI's comments use both. Comments are cut as rules 4-6
+# cut them, with their two known weaknesses: it is lexical (a call made
+# through a macro or `send` is invisible), and a `#` inside a
+# non-interpolating string still reads as a comment. A red is always
+# real; a green is weaker than it looks.
+#
+# One awk pass rather than rule 6's loop of seds per line: ui/src is
+# over 100k lines, and a few processes per line took minutes.
+layering_rule7_violations() {
+  local lines="$1" out="$2" strip="${3:-}"
+  awk -v STRIP="$strip" '
+    {
+      path = $0
+      sub(/:.*/, "", path)
+      text = substr($0, length(path) + 2)
+      sub(/^[0-9]+:/, "", text)
+      if (STRIP != "" && index(path, STRIP "/") == 1) path = substr(path, length(STRIP) + 2)
+      # The comment cut rules 4-6 make: from the first `#` that does not
+      # open an interpolation.
+      if (match(text, /#([^{].*)?$/)) text = substr(text, 1, RSTART - 1)
+      while (match(text, /\.cascade([^A-Za-z0-9_?!]|$)|(^|[^A-Za-z0-9_])(Guidance::)?Cascade([^A-Za-z0-9_]|$)/)) {
+        tok = substr(text, RSTART, RLENGTH)
+        text = substr(text, RSTART + RLENGTH)
+        sub(/^[^.A-Za-z]/, "", tok)
+        sub(/[^A-Za-z]$/, "", tok)
+        print path " " tok " reads-the-cascade"
+      }
+    }
+  ' "$lines" | sort -u >"$out"
+}
+
+# Whether rule 7's pattern can see anything at all, here, with this grep.
+# ui/src legitimately names neither arm, so -- as for rules 5 and 6 --
+# the presence is supplied: one canned line per arm, and the rule refuses
+# if either comes back empty rather than reporting green over a
+# population it could not have seen into.
+layering_rule7_standing() {
+  local work="$1" arm
+  printf '%s\n' 'ui/src/burl_ui/x.cr:1:  c = guidance.cascade(id)' >"$work/rule7-probe-a"
+  printf '%s\n' 'ui/src/burl_ui/x.cr:1:  @held : Burl::Guidance::Cascade? = nil' >"$work/rule7-probe-b"
+  for arm in a b; do
+    layering_rule7_violations "$work/rule7-probe-$arm" "$work/rule7-probe-$arm.out"
+    if [ ! -s "$work/rule7-probe-$arm.out" ]; then
+      echo "layering-check: refusing -- rule 7's pattern did not match its own" \
+        "canned presence line for arm $arm, so it could not see that name in" \
+        "ui/src either. Check the grep in use." >&2
+      return 2
+    fi
+  done
+  return 0
+}
