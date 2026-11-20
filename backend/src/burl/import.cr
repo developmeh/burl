@@ -3107,7 +3107,9 @@ module Burl
     # home's clock up to the copy, so that comparison is home's clock
     # against home's. A row the copy wrote later carries its machine's
     # clock; one running behind home's by more than the time since the copy
-    # only loses a convergence candidate, never picks a wrong base.
+    # loses a convergence candidate, and the drain falls back to the fork:
+    # an older base, with #430's cost for notes both sides changed since
+    # (burl-support2). Rare, since it needs that much clock skew.
     #
     # So a base is the fork point's tree, or a tree **both** sides named in
     # rows written after it (they converged on it). A tree only one side
@@ -3130,6 +3132,10 @@ module Burl
       held_at_copy = theirs_rows.to_set & home_rows.to_set
       rowid_of = home_with_rowid.to_h { |(name, _, _, rowid)| {name, rowid} }
       voters = held_at_copy.reject { |row| Merkle.merge_base_pin?(row[0]) }
+      # As `named_trees` does: a tree whose only shared rows are base pins
+      # still counts, so pins stand in when nothing else is shared verbatim
+      # (pins outlive checkpoint thinning), rather than the old rule.
+      voters = held_at_copy if voters.empty?
       if fork = voters.max_by? { |row| {row[2], rowid_of[row[0]]? || 0_i64} }                                  # rule:forkorder
         home_after = (home_rows.to_set - held_at_copy).select { |row| row[2] > fork[2] }.map(&.[1]).to_set     # rule:aftertime
         theirs_after = (theirs_rows.to_set - held_at_copy).select { |row| row[2] > fork[2] }.map(&.[1]).to_set # rule:aftertheirs
