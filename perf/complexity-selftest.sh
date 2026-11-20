@@ -70,6 +70,13 @@ arm one-busy-probe-is-retried 0 BURL_PERF_COMPLEXITY_PROBE_STRETCH=20 BURL_PERF_
   '^complexity\.markdown\.exponent	1	[0-9.]+$' \
   '!regression'
 
+# Correct code runs every op to its 800 KB calls. A probe retried once on
+# the way is allowed: it is what a busy builder does to correct code, and
+# batch 18 went red here when paragraph's probe read 2.4 over its 2.2 line
+# once and its retry passed at 1.38 (the residual burl-support2 predicted).
+# What may not happen is a regression stop, which is what a retry that is
+# over the line again ends in -- so `!regression` is the line that holds
+# the retry to account, and `early-exponent-stops` proves it fires.
 arm linear-runs-to-800k 0 BURL_PERF_COMPLEXITY_UNUSED=1 -- \
   '^complexity\.markdown\.800k	1	[0-9.]+$' \
   '^complexity\.markdown\.probe	1	[0-9.]+$' \
@@ -77,8 +84,19 @@ arm linear-runs-to-800k 0 BURL_PERF_COMPLEXITY_UNUSED=1 -- \
   '^complexity\.align\.exponent	1	[0-9.]+$' \
   '^complexity\.paragraph\.exponent	1	[0-9.]+$' \
   '^complexity\.fence\.exponent	1	[0-9.]+$' \
-  '!regression' \
-  '!probing again'
+  '!regression'
+
+# The same run with every op's first probe made busy (stretched 20x), so
+# each op retries once on purpose: all four still reach their exponents.
+# This is the busy builder of batch 18, forced rather than waited for, and
+# it fails the arm above as it was (with `!probing again`).
+arm linear-runs-to-800k-through-a-busy-probe 0 BURL_PERF_COMPLEXITY_PROBE_STRETCH=20 BURL_PERF_COMPLEXITY_CEILING_MS=600000 -- \
+  '^complexity\.paragraph: probe exponent [0-9.]+ over 2\.2 once; probing again$' \
+  '^complexity\.markdown\.exponent	1	[0-9.]+$' \
+  '^complexity\.align\.exponent	1	[0-9.]+$' \
+  '^complexity\.paragraph\.exponent	1	[0-9.]+$' \
+  '^complexity\.fence\.exponent	1	[0-9.]+$' \
+  '!regression'
 
 echo "complexity selftest: $arms arm(s), $fails failed"
 [ "$fails" = 0 ]
