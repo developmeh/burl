@@ -203,14 +203,22 @@
           $BT/dexdump -a dex/classes.dex > dex.txt
           grep -q 'VISIBILITY_RUNTIME Landroid/webkit/JavascriptInterface;' dex.txt \
             || { echo "R8 dropped the bridge's @JavascriptInterface"; exit 1; }
-          for m in open publish answer close pull sync offer pending; do
+          # The names come from Engine's own `external fun`s, so a method
+          # added there is checked here without anyone editing a list (a fixed
+          # list of 8 missed DROID-SCREENS' held, tree and land). An empty or
+          # short read fails rather than checking nothing.
+          ms=$(sed -n 's/^ *external fun \([A-Za-z0-9_]*\)(.*/\1/p' src/co/burl/droid/MainActivity.kt)
+          n=$(echo "$ms" | grep -c .)
+          [ "$n" -ge 8 ] && echo "$ms" | grep -qx open \
+            || { echo "read $n of Engine's external funs off MainActivity.kt, expected 8 or more"; exit 1; }
+          for m in $ms; do
             awk -v m="$m" '/Class descriptor/ { inside = /Lco\/burl\/droid\/Engine;/ } inside && $0 ~ "name *: \x27" m "\x27" { found = 1 } END { exit !found }' dex.txt \
               || { echo "R8 dropped Engine.$m, which libburl.so's JNI names"; exit 1; }
           done
           # libburl looks up PullProgress.onProgress(long, long) by name.
           awk '/Class descriptor/ { inside = /Lco\/burl\/droid\/PullProgress;/ } inside && /name *: \x27onProgress\x27/ { found = 1 } END { exit !found }' dex.txt \
             || { echo "R8 dropped PullProgress.onProgress, which libburl calls by name"; exit 1; }
-          echo "dex keeps the bridge's annotation, Engine's 8 JNI methods and PullProgress.onProgress"
+          echo "dex keeps the bridge's annotation, Engine's $n JNI methods ("$ms") and PullProgress.onProgress"
           $BT/aapt2 link -o base.apk -I "$JAR" --manifest AndroidManifest.xml \
             --min-sdk-version 35 --target-sdk-version 37 --version-code 1 --version-name 0.1.0
           (cd dex && zip -q ../base.apk classes*.dex)
