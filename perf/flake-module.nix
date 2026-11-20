@@ -18,6 +18,8 @@
 #   checks.burl-perf-complexity-selftest  perf/complexity.cr's early stops (exponent, ceiling)
 #   checks.burl-perf-summarize-selftest  perf/summarize.sh's impossible-value rule
 #   checks.burl-perf-hold-selftest  perf/hold.sh: a held key is released, a missed one fails
+#   checks.burl-perf-unjudged-selftest  perf/unjudged.sh: an unjudged gate is red for a
+#                             maintainer, NOT JUDGED for an outsider
 #   checks.burl-perf-evidence-selftest  perf/hoststat.sh and perf/worst-frames.sh on fixtures
 #
 # **The GL is pinned to llvmpipe, as the render harness pins it**
@@ -192,6 +194,16 @@
           touch $out
         '';
 
+        # perf/unjudged.sh, `just check`'s reading of the gate's verdict,
+        # against stubbed verdicts and builders configs: a maintainer's
+        # unjudged gate is red, an outsider's is NOT JUDGED and green, and
+        # a missing verdict is never a pass. Seconds.
+        burl-perf-unjudged-selftest = pkgs.runCommand "burl-perf-unjudged-selftest"
+          { nativeBuildInputs = [ pkgs.gnugrep ]; step = ./unjudged.sh; selftest = ./unjudged-selftest.sh; } ''
+          bash $selftest $step
+          touch $out
+        '';
+
         # perf/hoststat.sh (how busy the host was across a run) and
         # perf/worst-frames.sh (a run's slowest frames, which the gate prints)
         # on hand-made inputs. Seconds.
@@ -257,10 +269,25 @@
           echo "== perf gate, run 1"
           rc=0; bash $gate $budgets $out/summary-1.txt > $out/gate-1.txt || rc=$?
           cat $out/gate-1.txt
+          # $out/verdict is `judged`, or `not-judged <machine key>` when
+          # budgets.tsv has no rows for this machine (gate.sh exit 3). That
+          # one is not a failure HERE: inside the sandbox an outsider's
+          # machine and one of our builders whose key moved look the same.
+          # `just check` reads the verdict on the host (perf/unjudged.sh),
+          # where a maintainer -- burl's builders config present -- is red
+          # and an outsider is told NOT JUDGED (plan 1509; ruled by
+          # burl-coordinator, 2026-11-20). A FAIL (1) and a broken gate (2)
+          # stay red everywhere.
           case $rc in
-            0) cp $out/gate-1.txt $out/gate.txt; exit 0 ;;
+            0) cp $out/gate-1.txt $out/gate.txt; echo judged > $out/verdict; exit 0 ;;
             1) ;;
-            3) echo "perf gate: nothing was judged: perf/budgets.tsv has no budgets for this machine. The n=5 summary above is its measurement; add its rows (after a warm-up run) to give it budgets." >&2; exit 1 ;;
+            3)
+              cp $out/gate-1.txt $out/gate.txt
+              key=$(sed -nE 's/^# machine: [^,]*, //; T; s/, [0-9.]+ GiB.*//; p; q' $out/summary-1.txt)
+              [ -n "$key" ] || { echo "perf gate: nothing was judged, and the summary has no machine line to name" >&2; exit 2; }
+              echo "not-judged $key" > $out/verdict
+              echo "perf gate: NOT JUDGED: perf/budgets.tsv has no budgets for \"$key\". The n=5 summary above is its measurement. Not failed here; \`just check\` decides (perf/unjudged.sh)." >&2
+              exit 0 ;;
             *) echo "perf gate: the gate itself failed (exit $rc)" >&2; exit 1 ;;
           esac
           echo "== perf gate: a budget is over in run 1; taking the harness again, once"
@@ -275,6 +302,7 @@
           rc=0; bash $gate $budgets $out/summary-1.txt $out/summary-2.txt > $out/gate.txt || rc=$?
           cat $out/gate.txt
           [ $rc = 2 ] && echo "perf gate: the re-run could not be judged with run 1 (above): a FAIL candidate that is not cleared fails" >&2
+          [ $rc = 0 ] && echo judged > $out/verdict
           exit $rc
         '';
       };

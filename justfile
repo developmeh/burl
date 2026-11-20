@@ -468,6 +468,28 @@ check *COMPONENTS:
     fi
     names="$(printf '%s\n' $names "${built[@]}")"
 
+    # The perf gate's verdict is read here, on the host, not in its check:
+    # inside the sandbox an outsider's machine with no rows in
+    # perf/budgets.tsv and one of our builders whose key moved look the
+    # same. A maintainer -- burl's builders config present,
+    # $BURL_BUILDERS or ~/.config/burl/builders.toml -- gets red for an
+    # unjudged gate; anyone else gets a NOT JUDGED line naming the file
+    # looked for, and no red (perf/unjudged.sh; plan 1509, ruled by
+    # burl-coordinator 2026-11-20). Before the counts, so a red run prints
+    # none. **The hole, accepted:** a bare `nix flake check` skips this
+    # recipe, so a maintainer running it directly sees an unjudged gate
+    # as green, as it already skips the untracked-file refusal above.
+    if printf '%s\n' $names | grep -qx burl-perf-gate; then
+      gate_out="$(nix build --no-link --print-out-paths "$(attr_of burl-perf-gate ui)" 2>/dev/null)"
+      if [ -z "$gate_out" ]; then
+        echo "perf gate: built, but its output path could not be read back, so whether it judged anything is unknown" >&2
+        exit 2
+      fi
+      ustatus=0
+      bash perf/unjudged.sh "$gate_out" || ustatus=$?
+      [ "$ustatus" -ne 0 ] && exit "$ustatus"
+    fi
+
     echo
     # The table lives in nix/deskbox/check-counts.sh so a spec can feed it
     # logs (checks.burl-check-counts). It names every check whose counts it

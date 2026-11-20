@@ -22,6 +22,7 @@ burl-perf-gate-selftest	ui
 burl-perf-complexity-selftest	ui
 burl-perf-summarize-selftest	ui
 burl-perf-hold-selftest	ui
+burl-perf-unjudged-selftest	ui
 burl-perf-evidence-selftest	ui
 burl-raygui-state	ui
 burl-region-check-selftest	ui
