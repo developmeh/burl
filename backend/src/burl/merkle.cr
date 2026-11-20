@@ -128,6 +128,20 @@ module Burl
     # snapshot), and GC treats them all alike.
     LIVE_ROOT = "live"
 
+    # The one write of the live root, by a save and by the migration that
+    # backfills it. A restamp takes the next rowid as well as the clock,
+    # so among trees named in one millisecond, rowid order is the order
+    # they were last named in, which is the tie `#named_trees` breaks on.
+    # Kept in place, `live` stayed rowid 1 and lost every tie to a row
+    # named before it (plan 281, the drain's base choice).
+    PUBLISH_LIVE_SQL = <<-SQL
+      INSERT INTO merkle_roots (name, hash, kind) VALUES (:name, :hash, 'live')
+      ON CONFLICT(name) DO UPDATE
+        SET hash = excluded.hash,
+            created_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+            rowid = (SELECT max(rowid) FROM merkle_roots) + 1
+      SQL
+
     # Format tags, and the reason they are *inside* the hashed bytes: a
     # note object and a root object must never be able to collide, and a
     # future serialisation must never be able to collide with this one.
@@ -2769,12 +2783,7 @@ module Burl
       store(settings) if settings
       text = Merkle.serialize_root(children.size, !settings.nil?)
       hash = store(Blob.of("root", text, root_edges(settings.try(&.hash), children)))
-      @db.exec(<<-SQL, LIVE_ROOT, Merkle.bin(hash))
-        INSERT INTO merkle_roots (name, hash, kind) VALUES (:name, :hash, 'live')
-        ON CONFLICT(name) DO UPDATE
-          SET hash = excluded.hash,
-              created_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-        SQL
+      @db.exec(PUBLISH_LIVE_SQL, LIVE_ROOT, Merkle.bin(hash))
       # ADR-0026's proposed fourth kind (ticket #195): every save that
       # moves the live root also names a `'checkpoint'` for it, so a
       # `cp`'d file that only ever gets edited afterward -- never deleted
@@ -2834,7 +2843,9 @@ module Burl
           ON CONFLICT(name) DO UPDATE
             SET hash = excluded.hash,
                 reason = coalesce(excluded.reason, merkle_roots.reason),
-                created_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                created_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                -- the next rowid too: see PUBLISH_LIVE_SQL
+                rowid = (SELECT max(rowid) FROM merkle_roots) + 1
           SQL
       end
     end
@@ -3274,14 +3285,17 @@ module Burl
     # that still exist it is insertion order, and `VACUUM` /
     # `VACUUM INTO` preserve that order (measured -- neither renumbered
     # at all, and a renumbering copies in rowid order anyway). It is the
-    # rowid of the row whose clock won, never a minimum over the hash:
-    # a restamp updates a row **in place** and keeps its rowid, and
-    # `live` is rowid 1 in every database while carrying whatever tree
-    # was saved last.
+    # rowid of the row whose clock won, never a minimum over the hash.
+    # A restamp (a save's `live`, a re-pin) takes the next rowid as well
+    # as the clock (`PUBLISH_LIVE_SQL`, `#pin!`), so rowid order is the
+    # order trees were last named in. Before that a restamp kept its
+    # rowid, `live` stayed rowid 1, and a drain's import row and home's
+    # next save in one millisecond picked the drain's tree as the newest
+    # (plan 281; named_trees_tie_spec, attachment_drain_spec).
     #
-    # Deterministic, not meaningful: two trees home really did name in
-    # one millisecond have no order between them and this picks one.
-    # The same coarse clock is ticket #381 -- a `prune_checkpoints!`
+    # So two trees named in one millisecond are ordered by which was
+    # named last, the same answer a finer clock would give. The same
+    # coarse clock is ticket #381 -- a `prune_checkpoints!`
     # boundary that misses same-millisecond rows -- which is a
     # different question about the same column and neither fix settles
     # the other.
@@ -3728,12 +3742,7 @@ module Burl
         # unnamed INSERT takes the column DEFAULT and publishes the live
         # tree as a `'pin'`. `migrate_spec.cr`'s fresh-vs-migrated
         # comparison is what caught it.
-        @db.exec(<<-SQL, LIVE_ROOT, Merkle.bin(computed.root_hash))
-          INSERT INTO merkle_roots (name, hash, kind) VALUES (:name, :hash, 'live')
-          ON CONFLICT(name) DO UPDATE
-            SET hash = excluded.hash,
-                created_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-          SQL
+        @db.exec(PUBLISH_LIVE_SQL, LIVE_ROOT, Merkle.bin(computed.root_hash))
         computed.root_hash
       end
     end
