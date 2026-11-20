@@ -449,6 +449,8 @@ class Manifest
   getter footer_file : String
   getter footer_save : String
   getter footer_chip : String
+  # How many times a refused write kept text while the notebook was away.
+  getter away_keeps : Int32
   # What was at the session's path when the manifest was written:
   # `untitled.burl in-memory 34 B`, or `absent` for the size. Empty for
   # a manifest that predates it.
@@ -1014,6 +1016,7 @@ class Manifest
     @footer_save = footer.try(&.["save"].as_s) || ""
     @footer_chip = footer.try(&.["chip"].as_s) || ""
     @session_file = j["session_file"]?.try(&.as_s) || ""
+    @away_keeps = j["away_keeps"]?.try(&.as_i) || 0
     @backlinks = j["backlinks"]?.try(&.as_a.map(&.as_s)) || [] of String
     @searches = j["searches"]?.try(&.as_a.map(&.as_s)) || [] of String
     @filters = j["filters"]?.try(&.as_a.map(&.as_s)) || [] of String
@@ -4821,6 +4824,24 @@ class Rules
         kb_want = "" if kb_want == "none"
         check "expected key bindings row #{kb_want.inspect} selected, got #{@manifest.kb_selected.inspect}" do
           @manifest.kb_selected == kb_want
+        end
+      when "away_keeps"
+        # A refused write kept the text while the notebook was away this
+        # many times, before the quit (whose own keep this does not count).
+        keeps_want = parts[1].to_i
+        check "expected #{keeps_want} keep(s) on a refused write while away, got #{@manifest.away_keeps}" do
+          @manifest.away_keeps == keeps_want
+        end
+      when "recovered_contains"
+        # A file in the scenario's recovered folder holds this text: an
+        # edit the app kept because it could not write it (the notebook
+        # moved away, replaced). The harness passes the folder as
+        # RENDER_RECOVERED_DIR; the text is the rest of the line.
+        kept_want = line.split(' ', 2)[1]? || ""
+        kept_dir = ENV["RENDER_RECOVERED_DIR"]? || ""
+        kept = Dir.exists?(kept_dir) ? Dir.children(kept_dir).sort.map { |f| File.read(File.join(kept_dir, f)) } : [] of String
+        check "expected a recovered file holding #{kept_want.inspect}, found #{kept.size} file(s) in #{kept_dir.inspect}" do
+          !kept_want.empty? && kept.any?(&.includes?(kept_want))
         end
       when "recipe_run_bar"
         # Plan 430 slice 3: the RUN bar as `label | buttons | right`.

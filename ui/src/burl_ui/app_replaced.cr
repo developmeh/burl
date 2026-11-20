@@ -299,8 +299,15 @@ module Burl
         if path = Recovered.write!(@db.path, entries, into: @away_recovered_path, why: Recovered::Why::Away)
           @away_recovered_path = path
           @away_kept = entries
+          @away_keeps += 1
         end
       end
+
+      # How many times `#keep_away_edits!` wrote the recovered file this
+      # run, for the render manifest: the keep that saves the text from a
+      # crash or a kill, which the quit's own keep would otherwise hide
+      # (a scenario always ends in a quit, and the quit keeps it too).
+      @away_keeps = 0
 
       # A write landed, so the notebook is back, and whatever an earlier keep
       # or refused quit remembered belongs to an episode that is over

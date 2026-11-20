@@ -1179,7 +1179,11 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
     clean magick "$actual" "$ppm"
     # stderr too: a usage error or an unhandled exception from the
     # checker is exactly the output that most needs to name its scenario.
-    if ! rules_out=$(clean "$RENDER_RULES" "$manifest" "$ppm" \
+    # The scenario's recovered folder (its HOME is `$demo_tmp`, so
+    # `Burl::Paths.recovered_dir` is under it), for `recovered_contains`:
+    # an edit kept while the notebook was away is a file, not a frame.
+    if ! rules_out=$(clean RENDER_RECOVERED_DIR="$demo_tmp/.local/state/burl/recovered" \
+         "$RENDER_RULES" "$manifest" "$ppm" \
          "${EXPECT_DIR:-}/$name.rules" 2>&1); then
       echo "FAIL $name: region rules"
       flush_rules

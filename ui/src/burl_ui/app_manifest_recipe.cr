@@ -60,20 +60,17 @@ module Burl
       # panel's lines.
       private def manifest_recipe_run(j : JSON::Builder) : Nil
         j.object do
-          if recipe_run_bar?
-            label, buttons, right = recipe_run_bar_parts
-            # A dimmed button is written `name (dimmed)`.
-            shown = buttons.map { |text, action| recipe_run_dimmed?(action, right) ? "#{text} (dimmed)" : text }
-            shown << "read and accept" if recipe_unaccepted_status?(right)
-            j.field "bar", "#{label} | #{shown.join(", ")} | #{right}"
-          else
-            j.field "bar", ""
-          end
+          # The bar, the marks and the accept panel's lines are the ones the
+          # photographed frame drew, never asked for now: see
+          # `@drawn_run_bar` (app_recipe_run_draw.cr). A dimmed button is
+          # written `name (dimmed)`.
+          bar = recipe_run_bar?
+          j.field "bar", bar ? (@drawn_run_bar || "") : ""
           state = recipe_run_state
           j.field "panel", state.try(&.panel.to_s.downcase) || "none"
           # Each recipe line carrying a run mark, `line:ok`, `line:next`
           # or `line:failed`, as the gutter draws them.
-          j.field "marks", (1..@body_editor.line_count).compact_map { |n| recipe_run_mark_name(n).try { |m| "#{n}:#{m}" } }.join(",")
+          j.field "marks", bar ? @drawn_run_marks : ""
           run = state.try(&.run)
           j.field "status", run.try(&.status.to_s.downcase) || ""
           j.field "steps" { j.array { run.try { |r| recipe_step_lines(r).each { |t, _| j.string t } } } }
@@ -81,7 +78,7 @@ module Burl
             j.array { (state && run) ? recipe_detail_lines(state, run).each { |t, _| j.string t } : nil }
           end
           j.field "accept" do
-            j.array { state.try { |s| s.panel.accept? ? recipe_accept_lines.each { |_, t, _| j.string t } : nil } }
+            j.array { state.try { |s| s.panel.accept? && bar ? @drawn_accept_lines.each { |t| j.string t } : nil } }
           end
           j.field "preview" do
             j.array { state.try { |s| s.panel.preview? ? recipe_preview_lines(s).each { |_, t, _| j.string t } : nil } }

@@ -231,8 +231,19 @@ module Burl
       # The rows in view, under a line saying what is above and over one
       # saying what is below, when any is hidden, and a thumb at the right
       # edge showing where the view is (frames f3-scroll-top, -end).
+      # The panel's lines as this frame drew them, for the manifest, on
+      # `@drawn_run_bar`'s terms (app_recipe_run_draw.cr): written only in
+      # this file, and emptied by `#draw_recipe_run` each frame through
+      # `#forget_drawn_accept_lines!`.
+      @drawn_accept_lines = [] of String
+
+      private def forget_drawn_accept_lines! : Nil
+        @drawn_accept_lines = [] of String
+      end
+
       private def draw_recipe_accept(top : Int32) : Nil
         recipe_accept_note_end!
+        @drawn_accept_lines = recipe_accept_lines.map(&.[1])
         first, count, above, below = recipe_accept_window
         y = top
         x = @body_pane_x + RUN_PAD
