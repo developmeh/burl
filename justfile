@@ -1831,17 +1831,45 @@ release version notes:
     echo "Pushing it builds and signs the Linux release (.builds/release.yml). Install lines:"
     echo "  newest:     curl -fsSL https://git.sr.ht/~ninjapanzer/burl/blob/master/install.sh | sh"
     echo "  this one:   curl -fsSL https://git.sr.ht/~ninjapanzer/burl/blob/master/install.sh | BURL_VERSION=$tag sh"
-    # Plan 282 T2: the Mac bundle is built on the Mac, not by the tag
-    # build, so nothing attaches it unless somebody is told to. Printed
-    # after the tag for that reason, as the push command is: a step for
-    # the person, not one this recipe can take. The file names are
-    # `burl-dist-macos`'s (nix/dist/flake-module.nix, macName). T3, a
-    # script that checks and uploads them, is not written yet, so the
-    # upload is the bare `hut` line.
+    # Plan 282 T2: the Mac zip is not made by the tag build, so nothing
+    # attaches it unless somebody is told to. Printed after the tag for
+    # that reason, as the push command is: a step for the person, not
+    # one this recipe can take. `just mac-dist` builds the tag through
+    # the Mac builder, reads the zip back, checks it, and prints the
+    # upload line without running it. The file names are
+    # `burl-dist-macos`'s (nix/dist/flake-module.nix, macName). T3, the
+    # script that uploads, is not written, so the upload is the bare
+    # `hut` line. The on-the-Mac route stays for when the builder is down.
     echo
-    echo "Then the Mac bundle, which the tag build does not make. On the Mac, at the tag:"
+    echo "Then the Mac zip, which the tag build does not make. Once the tag is on origin, from this machine:"
+    echo "  just mac-dist arm64 $tag"
+    echo "It builds the tag through the Mac builder (note 1603 under plan 282), reads the zip back, checks it, and"
+    echo "prints the hut line that uploads it. The Mac is Paul's working machine: it must be awake, and he should be"
+    echo "told before a long build. If the builder is down, on the Mac at the tag instead:"
     echo "  git fetch --tags && git checkout $tag && nix run .#package-macos-app"
     echo "  hut git artifact upload -r ~ninjapanzer/burl --rev $tag burl-{{ version }}-macos-arm64.zip burl-{{ version }}-macos-arm64.zip.sha256"
+
+# `just mac-dist arm64 v1.75.0`. ARCH is arm64 or x86_64; REF is any ref in this
+# checkout and defaults to HEAD. It builds the COMMIT REF names, so it refuses a
+# dirty HEAD, and it prints an upload line only for an annotated v<VERSION> tag
+# that is on origin: a zip attached to a tag has to be a build of that tag.
+# nix/dist/mac-dist.sh says what else it refuses. The Mac is Paul's working
+# machine: it must be awake, and he should be told before a long build. The
+# builder's setup is note 1603 under plan 282.
+# A Mac zip built through the Mac builder, read back and checked, with its upload line.
+[positional-arguments]
+mac-dist arch ref="HEAD":
+    bash "{{ justfile_directory() }}/nix/dist/mac-dist.sh" "$@"
+
+# A stub nix and a throwaway git repository stand in for the Mac and the network.
+# Its fixtures need `zip`, which it fetches with nix when it is not on PATH.
+# The selftest for `just mac-dist`, with no Mac and no network.
+mac-dist-selftest:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    cd "{{ justfile_directory() }}"
+    if command -v zip >/dev/null; then exec bash nix/dist/mac-dist-selftest.sh; fi
+    exec nix shell nixpkgs#zip -c bash nix/dist/mac-dist-selftest.sh
 
 # The #518 phase-0 layering rules, locally.
 #
