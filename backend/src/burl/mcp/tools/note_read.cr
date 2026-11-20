@@ -58,7 +58,7 @@ module Burl
         # asked for.
         memo = after ? nil : note_memo(snapshot[0], blocks)
         read_result(note, block_projection(args), page_of(note.id, args, section, blocks, after), section, snapshot, current,
-          memo)
+          memo, first_page: after.nil?)
       end
 
       # SLICE MEMO's counts (burl-coordinator's ruling, 2026-11-16).

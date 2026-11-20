@@ -121,7 +121,7 @@ module Burl
       # a block `stable_id` or a line number appended -- so the
       # note-level form has to stay a valid link on its own.
       def self.link(stable_id : String) : String
-        "burl://note/#{stable_id}"
+        Burl::NoteLink.for(stable_id)
       end
 
       # `Copy reference > as embed` (plan 188 slice 4): one LINE of a
