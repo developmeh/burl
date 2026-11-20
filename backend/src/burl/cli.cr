@@ -1507,7 +1507,7 @@ module Burl
     # the secret is in memory and never in the `.burl`, and stopping the
     # server ends it.
     private def self.serve(argv : Array(String), stdout : IO, stderr : IO) : Int32
-      positional, flags = options(argv, %w[bind port receive forks])
+      positional, flags = options(argv, %w[bind port receive forks no-migrate])
       return usage(stderr) unless positional.size == 1
 
       bind = flags["bind"]? || Serve::Host::DEFAULT_BIND
@@ -1521,6 +1521,15 @@ module Burl
       # The same rule for the phone's fork-on-request route (plan 1507,
       # DROID-PULL): it writes at home, so it is off unless asked for.
       forks = boolean(flags, "forks") || false
+      # Refuse a notebook in any other format before anything opens it,
+      # since opening is what migrates (REVIEW 1586). The phone's serve is
+      # started by hand with it (`just serve-phone`).
+      if boolean(flags, "no-migrate")
+        if refusal = Migrate.no_migrate_refusal(positional[0])
+          stderr.puts refusal
+          return REFUSED
+        end
+      end
 
       with_database(positional[0]) do |db|
         gate = Serve::Gate.new
