@@ -1494,7 +1494,7 @@ module Burl
     # only the realpath lock").
     protected def self.realpath_lock_path_for(path : String) : String
       dir = lock_dir
-      Dir.mkdir_p(dir) unless Dir.exists?(dir)
+      Paths.make_dirs(dir)
       File.join(dir, "#{Digest::SHA256.hexdigest(File.realpath(path))[0, 32]}.lock")
     end
 
@@ -1503,7 +1503,7 @@ module Burl
     # `.lock_dir`.
     protected def self.lock_path_for_key(key : {UInt64, UInt64}) : String
       dir = lock_dir
-      Dir.mkdir_p(dir) unless Dir.exists?(dir)
+      Paths.make_dirs(dir)
       File.join(dir, "#{Digest::SHA256.hexdigest("#{key[0]}:#{key[1]}")[0, 32]}.lock")
     end
 
@@ -1533,7 +1533,7 @@ module Burl
       base = Paths.account_cache_dir || return nil
       dir = File.join(base, "locks")
       return dir if @@account_lock_dirs_made.includes?(dir)
-      Dir.mkdir_p(dir) unless Dir.exists?(dir)
+      Paths.make_dirs(dir)
       @@account_lock_dirs_made << dir
       dir
     rescue ex : File::Error
@@ -1552,7 +1552,7 @@ module Burl
       begin
         File.open(site, "a")
       rescue File::NotFoundError
-        Dir.mkdir_p(File.dirname(site))
+        Paths.make_dirs(File.dirname(site))
         File.open(site, "a")
       end
     rescue ex : File::Error
