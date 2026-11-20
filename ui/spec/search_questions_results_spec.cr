@@ -32,7 +32,7 @@ describe "Burl::UI::SearchResults, question rows" do
       row.kind.should eq(SQResults::Kind::Hit)
       row.gutter.should eq("1:")
       row.text.should eq("Ship it?")
-      asked = Time.unix_ms(SQ_ASKED_MS).to_local.to_s("%m-%d %H:%M")
+      asked = Burl::UI::BellFace.stamp(Time.unix_ms(SQ_ASKED_MS))
       row.tag.should eq("pick one - asked #{asked}")
       # The address keeps the raw line: it is what re-resolution finds.
       row.address.not_nil!.text.should eq("## Ship it? {single}")
@@ -59,6 +59,16 @@ describe "Burl::UI::SearchResults, question rows" do
     stale = BurlMd.questions(body).first
     Burl::UI::QuestionTag.text(stale).should eq("pick one - stale")
     Burl::UI::QuestionTag.longest(stale).should eq("pick one - answered")
+  end
+
+  # Plan 369's backlog: the asked time takes the bell's one form,
+  # `BellFace.stamp`, rather than the short "10-06 16:41" it printed first.
+  it "prints when it was asked in the bell's full form, from the line id" do
+    sq_rows("## Ship it? {single}\n\n- [ ] Yes\n- [ ] No", SQQ.questions, {0 => SQ_ASKED_ID}) do |rows|
+      stamp = Burl::UI::BellFace.stamp(Time.unix_ms(SQ_ASKED_MS))
+      rows.find!(&.asked?).tag.should eq("pick one - asked #{stamp}")
+    end
+    Burl::UI::QuestionTag.asked_label(SQ_ASKED_ID).should match(/\A06Oct2026 \d\d:41 \S+\z/)
   end
 
   it "says nothing about when for a line id that is not a UUIDv7" do

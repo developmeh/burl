@@ -1,4 +1,5 @@
 require "burl-backend/burl"
+require "./bell_face"
 
 module Burl
   module UI
@@ -35,11 +36,13 @@ module Burl
       end
 
       # A search result row's tag (plan 369, slice 1): `.text`, then when
-      # the question was asked -- "pick one - asked 10-06 16:41". The
-      # time is the heading line's id, a UUIDv7 whose first 48 bits are
-      # milliseconds since the epoch, shown in local time as remark
-      # cards show theirs. A line whose id is not a UUIDv7 says nothing
-      # about when, rather than a date it does not hold.
+      # the question was asked -- "pick one - asked 06Oct2026 16:41 EDT".
+      # The time is the heading line's id, a UUIDv7 whose first 48 bits
+      # are milliseconds since the epoch, printed by `BellFace.stamp`, the
+      # one form every time in the bell, the Updates view and these rows
+      # takes (Paul, 2026-11-05: day, month, year, then 24-hour time and
+      # the zone). A line whose id is not a UUIDv7 says nothing about
+      # when, rather than a date it does not hold.
       def self.with_asked(q : BurlMd::Question, line_id : String?) : String
         asked = line_id.try { |id| asked_label(id) }
         asked ? "#{text(q)} - asked #{asked}" : text(q)
@@ -48,7 +51,7 @@ module Burl
       def self.asked_label(line_id : String) : String?
         return nil unless line_id.size == 32 && line_id[12] == '7'
         ms = line_id[0, 12].to_i64?(16) || return nil
-        Time.unix_ms(ms).to_local.to_s("%m-%d %H:%M")
+        BellFace.stamp(Time.unix_ms(ms))
       end
     end
   end

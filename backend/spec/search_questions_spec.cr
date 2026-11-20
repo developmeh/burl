@@ -151,6 +151,36 @@ describe "Burl::Search, the questions kind" do
       end
     end
 
+    # Plan 369 backlog Q2: `?open +burl` came back empty whatever the
+    # notebook held. A question's heading tags are now its vocabulary.
+    it "finds the open questions whose heading carries a tag chip, and excludes them with -" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Asks", format: "markdown", body: <<-BODY)
+          ## Ship +burl after the check? {single}
+
+          - [ ] Yes
+          - [ ] No
+
+          ## Name the release? {single}
+
+          - [ ] Juniper
+          - [ ] Oak
+          BODY
+        burl = Burl::Search::Tag.new(kind: Burl::Search::TagKind::Project, name: "burl")
+        not_burl = Burl::Search::Tag.new(kind: Burl::Search::TagKind::Project, name: "burl", exclude: true)
+
+        # The control: ?open alone lists both, so the narrowing below is
+        # the tag's and not the state's.
+        question_lines(Search.run(notes, Q.new(kinds: [Kind::Questions], tags: [open_chip])))
+          .should eq([{"Asks", 0}, {"Asks", 5}])
+        question_lines(Search.run(notes, Q.new(kinds: [Kind::Questions], tags: [open_chip, burl])))
+          .should eq([{"Asks", 0}])
+        question_lines(Search.run(notes, Q.new(kinds: [Kind::Questions], tags: [open_chip, not_burl])))
+          .should eq([{"Asks", 5}])
+      end
+    end
+
     it "moves a question from ?open to ?done when it is answered, the next time the search runs" do
       with_questions do |notes, first, _, _|
         q = Q.new(kinds: [Kind::Questions], tags: [open_chip])

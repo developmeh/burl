@@ -709,7 +709,13 @@ module Burl
                                     spans : Hash(Int32, Array(Span))) : Nil
       tasks.each do |task|
         next unless asked = task.question
-        next unless chips_pass?(query, nil, question_state(asked.question))
+        # The heading's own +project and @context are its vocabulary
+        # (`Task#sentinel_todo` parses the heading for a question), so
+        # `?open +burl` finds the open questions that name +burl. With no
+        # vocabulary a tag chip could never pass here, and beside ?open,
+        # which narrows the whole result, it emptied every search (plan
+        # 369 backlog Q2).
+        next unless chips_pass?(query, task.sentinel_todo, question_state(asked.question))
         unless matcher
           record_hit(hits, spans, task.line, Kind::Questions, [] of Span)
           next
