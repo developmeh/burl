@@ -170,10 +170,76 @@ module Burl
     # does not exist.
     class_property account_home_override : String? = nil
 
+    # The user-database lookup itself, a seam so a spec can make it fail
+    # (`lock_site_followup_spec.cr`). Setting it forgets the remembered
+    # answer.
+    @@account_home_lookup : Proc(String?) = -> { System::User.find_by(id: LibC.getuid.to_s).home_directory.as(String?) }
+
+    def self.account_home_lookup : Proc(String?)
+      @@account_home_lookup
+    end
+
+    def self.account_home_lookup=(lookup : Proc(String?)) : Proc(String?)
+      @@account_home_looked_up = nil
+      @@account_home_lookup = lookup
+    end
+
+    # The lookup's answer, remembered (support2's Low 2 on #416): a
+    # process's account cannot change its home, and every save and every
+    # handoff `follow` asks, which with sssd or systemd-userdb is an IPC
+    # round trip each time. Wrapped so a remembered nil is told apart from
+    # nothing remembered yet.
+    @@account_home_looked_up : {String?}? = nil
+
+    # **A lookup that fails is a site that cannot be made, and is skipped**
+    # (support2's Low 1 on #416), as ADR-0021's amendment says. Crystal's
+    # `getpwuid_r` wrapper answers nil only for "no such user"; for ERANGE
+    # past its buffer cap, or an NSS error (EIO, EMFILE, ENOMEM), it raises
+    # `RuntimeError`, which escaped into `#save` and into the handoff's
+    # `follow` on the frame. Now it is said once on stderr and the site is
+    # left out.
     private def self.account_home : String?
-      account_home_override || System::User.find_by(id: LibC.getuid.to_s).home_directory
-    rescue System::User::NotFoundError
-      nil
+      if override = account_home_override
+        return override
+      end
+      if remembered = @@account_home_looked_up
+        return remembered[0]
+      end
+      # Remembered only when the lookup answered: a home, or "no such
+      # user". A `RuntimeError` is mostly transient (EMFILE at a busy
+      # moment, sssd restarting), so it is not remembered and the next
+      # save asks again; remembered, one hiccup on the first save would
+      # turn the third lock off for the rest of the session (burl-support2,
+      # 2026-11-20). The warning is still once per process.
+      home = begin
+        @@account_home_lookup.call
+      rescue System::User::NotFoundError
+        nil
+      rescue ex : RuntimeError
+        warn_account_site_once("the account's home could not be looked up (#{ex.message})")
+        return nil
+      end
+      @@account_home_looked_up = {home}
+      home
+    end
+
+    # Where `.warn_account_site_once` writes: stderr, never stdout, which
+    # is burl-mcp's protocol stream. A spec swaps it.
+    class_property account_site_warning_io : IO = STDERR
+    class_property? account_site_warned : Bool = false
+
+    # Says once per process that the account's lock site (#416) is not
+    # being used, and why. Silently skipping it loses exclusion against a
+    # burl whose `XDG_CACHE_HOME` differs, and this is the one place that
+    # can be read afterwards to explain that. Once, because a save asks
+    # every few seconds.
+    def self.warn_account_site_once(reason : String) : Bool
+      return false if account_site_warned?
+      self.account_site_warned = true
+      account_site_warning_io.puts "burl: the account's lock site is not in use: #{reason}. " \
+                                   "A burl or burl-mcp whose XDG_CACHE_HOME differs from this one's " \
+                                   "will not wait for this one's saves (#416)."
+      true
     end
 
     private def self.default_state_base : String
