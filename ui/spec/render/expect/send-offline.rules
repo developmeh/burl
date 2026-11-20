@@ -2,7 +2,7 @@
 # in `Client.unreachable_sentence`'s words, with the notebook's name.
 mode Serve
 send_stage ask
-send_buttons Start|Pull|Send
+send_buttons Start|Pull|Send|Pair
 send_note none
 # The sentence and the file name were read off the first render
 # (2026-11-16): the seed's notebook is scenario.burl.

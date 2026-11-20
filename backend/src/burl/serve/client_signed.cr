@@ -1,0 +1,75 @@
+require "base64"
+require "openssl"
+require "http/client"
+require "uri"
+
+module Burl
+  module Serve
+    # The headers a credential sends, and for a `Signed` one (plan 411,
+    # SLICE ID1-PAIR, design section 3 on note 1556) a nonce from home,
+    # the request signature, and for a push the head signature. Kept
+    # beside `client.cr` so that file stays under the 500-line shape
+    # limit.
+    module Client
+      # The headers that authenticate `method path` at `base_url`. A
+      # `Signed` credential costs a round trip for the nonce and a
+      # signature from the agent, per request; `body_sha256` is what a
+      # signed `POST` covers, and `content_length`, when given, is signed
+      # in the head signature home checks before it reads the body.
+      private def self.headers(base_url : String, code : Credential, method : String, path : String,
+                               nonce : String? = nil,
+                               body_sha256 : String = SignedRequest::EMPTY_BODY,
+                               content_length : Int64? = nil) : HTTP::Headers
+        built = case code
+                in Bearer then HTTP::Headers{"Authorization" => "Bearer #{code.token}"}
+                in String then HTTP::Headers{Host::CODE_HEADER => code}
+                in Signed then signed_headers(base_url, code, method, path, body_sha256, content_length)
+                end
+        built[Host::NONCE_HEADER] = nonce if nonce
+        built
+      end
+
+      private def self.signed_headers(base_url : String, code : Signed, method : String, path : String,
+                                      body_sha256 : String, content_length : Int64?) : HTTP::Headers
+        uri = URI.parse(base_url)
+        response = begin
+          HTTP::Client.new(uri) do |http|
+            http.connect_timeout = CONNECT_TIMEOUT
+            http.get(Host::SIGNED_NONCE_ROUTE)
+          end
+        rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError
+          raise Unreachable.new(unreachable_sentence(base_url))
+        end
+        raise refusal(response) unless response.success?
+        signed_nonce = response.body.strip
+        statement = SignedRequest.statement(method, path, body_sha256, code.host_fingerprint, signed_nonce)
+        built = SignedRequest.headers(code.signer.root.fingerprint, signed(base_url, code, statement), signed_nonce)
+        if length = content_length
+          head = SignedRequest.head_statement(method, path, length, code.host_fingerprint, signed_nonce)
+          built[SignedRequest::HEAD_SIGNATURE_HEADER] = Base64.strict_encode(signed(base_url, code, head))
+        end
+        built
+      end
+
+      private def self.signed(base_url : String, code : Signed, statement : Bytes) : Bytes
+        code.signer.sign(statement)
+      rescue ex : Burl::Identity::SignRefused
+        raise Error.new("could not sign the request to #{base_url}: #{ex.message}")
+      end
+
+      # The lowercase-hex SHA-256 of the file at `path`, read in pieces.
+      # A file that changes between this and the upload is refused by the
+      # host, whose hash of what arrived will differ.
+      private def self.file_sha256(path : String) : String
+        digest = OpenSSL::Digest.new("SHA256")
+        File.open(path, "rb") do |io|
+          buffer = Bytes.new(64 * 1024)
+          while (read = io.read(buffer)) > 0
+            digest.update(buffer[0, read])
+          end
+        end
+        digest.final.hexstring
+      end
+    end
+  end
+end

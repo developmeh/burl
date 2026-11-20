@@ -1,0 +1,8 @@
+# Plan 411 ID1-PAIR, pair-host-request (REVIEW 1557, approved as drawn):
+# one waiting request in its box above the list, which still draws; no
+# paired rows, since this frame pins a request and not a serving home.
+mode Serve
+send_buttons Start|Pull|Send|Pair
+region_count panel.serve.pair-request 1
+region_count panel.serve.paired 0
+disc_rows 3

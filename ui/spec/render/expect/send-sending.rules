@@ -6,7 +6,7 @@
 # naming the second row is what says the click was refused.
 mode Serve
 send_stage sending
-send_buttons !Start|!Pull|~sending...
+send_buttons !Start|!Pull|~sending...|!Pair
 send_lines 2
 send_line 0 sending 41.0 KB of 96.2 KB
 send_line 1 to notes on nixos (ab12), 192.168.1.40:7373

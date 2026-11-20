@@ -4,7 +4,7 @@
 # The button reads Send now.
 mode Serve
 send_stage related
-send_buttons Start|Pull|Send now
+send_buttons Start|Pull|Send now|Pair
 send_line 0 1 shared root: this fork came from this host
 send_line 1 host
 send_line 2 SHA256:q2Vb3sX0nYk8cF1mR7tLwZp4hJ6dUe9AiGoK5vNs2Hc

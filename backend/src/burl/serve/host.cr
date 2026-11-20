@@ -158,7 +158,8 @@ module Burl
       # `/receive` drains, and it is named here in full rather than as a
       # shape, which is the decision #448 is.
       ROUTES = ["/", "/host", "/roots", "/burl", "/file/:hash",
-                Web::SESSION_ROUTE, RECEIVE_ROUTE, Web::IMPORT_LINK_ROUTE, FORK_ROUTE, TITLES_ROUTE]
+                Web::SESSION_ROUTE, RECEIVE_ROUTE, Web::IMPORT_LINK_ROUTE, FORK_ROUTE, TITLES_ROUTE,
+                SIGNED_NONCE_ROUTE, PAIR_ROUTE, "/pair/:id"]
 
       # The 409's body when the notebook being served was replaced on disk
       # and a request was refused for it (`ReplacedRefused`), in the
@@ -196,7 +197,7 @@ module Burl
       # sentence #448's own scoping found could be true of the comment
       # and false of the dispatch at the same time, which a `.size` a
       # spec reads cannot be.
-      NON_GET_ROUTES = [Web::SESSION_ROUTE, RECEIVE_ROUTE, FORK_ROUTE]
+      NON_GET_ROUTES = [Web::SESSION_ROUTE, RECEIVE_ROUTE, FORK_ROUTE, PAIR_ROUTE]
 
       # What a by-hash request's path starts with. Split out because
       # `/file/<hash>` is matched by prefix where the whole-path routes
@@ -276,18 +277,6 @@ module Burl
       NONCE_HEADER = "X-Burl-Nonce"
       PROOF_HEADER = "X-Burl-Host-Proof"
 
-      # The only range unit this server understands, and what
-      # `Accept-Ranges` says.
-      RANGE_UNIT = "bytes"
-
-      # One byte range, already checked against the snapshot in hand:
-      # `first` and `last` are inclusive and both are inside the file.
-      record Span, first : Int64, last : Int64 do
-        def length : Int64
-          last - first + 1
-        end
-      end
-
       getter gate : Gate
 
       # The import link's single-use tokens (#520). One per server, keyed
@@ -345,13 +334,23 @@ module Burl
                      @max_receive_bytes : Int64 = MAX_RECEIVE_BYTES,
                      @source_address : Proc(String?) = -> { Discovery.source_address },
                      @address_poll : Time::Span = ADDRESS_POLL,
-                     @responder_for : Proc(Discovery::Advert, Discovery::Responder)? = nil)
+                     @responder_for : Proc(Discovery::Advert, Discovery::Responder)? = nil,
+                     @home_root : Proc(Identity::Root?) = -> { nil.as(Identity::Root?) },
+                     @stopped : Proc(String, Bool) = ->(_fingerprint : String) { false },
+                     @pairing : Bool = true,
+                     # A spec passes its own, with a clock it can move.
+                     @nonces : Nonces = Nonces.new)
         @address = nil
         # One per server, because its tier-1 index is what stops a
         # re-hydration of N handles costing N full passes over the
         # archive; see `Blobs`.
         @blobs = Blobs.new(@database)
         @import_tokens = ImportToken.new(@gate.secret)
+        @pair_requests = PairRequests.new(@gate.secret)
+        # Root fingerprint => when that machine was last admitted by its
+        # signature, for home's "Admitted without a code" rows. In memory:
+        # "never" after a restart means never since this serve began.
+        @signed_seen = {} of String => Time
         @server = HTTP::Server.new { |context| handle(context) }
       end
 
@@ -447,6 +446,7 @@ module Burl
           when Web::SESSION_ROUTE then return serve_session_exchange(context)
           when RECEIVE_ROUTE      then return serve_receive(context)
           when FORK_ROUTE         then return serve_fork(context)
+          when PAIR_ROUTE         then return serve_pair_request(context)
           end
         end
 
@@ -467,6 +467,9 @@ module Burl
         # holding neither a code nor a cookie: the code-entry form. Past
         # that one exception the gate is unchanged.
         return serve_root(context) if path == "/"
+        return serve_signed_nonce(context) if path == SIGNED_NONCE_ROUTE
+        return serve_pair_poll(context, path[PAIR_PREFIX.size..]) if path.starts_with?(PAIR_PREFIX)
+        return serve_pair_root(context) if path == PAIR_ROUTE
 
         case admit(context)
         in Gate::Verdict::Throttled
@@ -590,6 +593,13 @@ module Burl
           return admitted ? Gate::Verdict::Admitted : Gate::Verdict::Denied
         end
         return Gate::Verdict::Admitted if session_valid?(context)
+        if context.request.headers.has_key?(SignedRequest::SIGNER_HEADER)
+          # Outside a push this arm covers the empty body only, so a signed
+          # request that carries one is refused rather than its body taken
+          # unsigned (a POST /fork reads only its query, which is signed).
+          return Gate::Verdict::Denied if signed_carries_body?(context)
+          return signed_admit(context, SignedRequest::EMPTY_BODY) ? Gate::Verdict::Admitted : Gate::Verdict::Denied
+        end
         @gate.admit(context.request.headers[CODE_HEADER]?)
       end
 
@@ -720,13 +730,37 @@ module Burl
       # the chance to delete a half-written spool file, because it does
       # not know this method has one.
       private def serve_receive(context : HTTP::Server::Context) : Nil
-        case admit(context)
-        in Gate::Verdict::Throttled
-          return refuse(context, 429, "too many attempts for this code; wait for it to change")
-        in Gate::Verdict::Denied
-          return refuse(context, 401, "a current code is required in #{CODE_HEADER}, or sign in at /")
-        in Gate::Verdict::Admitted
-          # fall through
+        # A signed push (design section 3 on note 1556) carries two
+        # signatures. The head one, over the declared length, is checked
+        # here with the nonce, the link and the Stop list, before a byte of
+        # body is read; the request one, over the body's SHA-256, once the
+        # body is spooled and before the drain (burl-support2's Mediums 1
+        # and 2 on 46cc5394). A bearer or a cookie beside the signer header
+        # is never asked.
+        signed = context.request.headers.has_key?(SignedRequest::SIGNER_HEADER) &&
+                 !bearer_token(context) && !session_valid?(context)
+        signed_as = nil.as({String, String}?)
+        if signed
+          # A signed push is a raw body, whose hash is the one it signed; a
+          # form is a browser's, and a browser holds no root. Said before
+          # the head is checked, since a form's length is never the file's.
+          if context.request.headers["Content-Type"]?.try(&.starts_with?("multipart/form-data"))
+            return refuse(context, 400, "a signed POST #{RECEIVE_ROUTE} takes the .burl as the request body, not a form")
+          end
+          declared = context.request.headers["Content-Length"]?.try(&.to_i64?)
+          return refuse(context, 411, "a signed POST #{RECEIVE_ROUTE} states its Content-Length") unless declared
+          return refuse(context, 413, "a .burl over #{@max_receive_bytes} bytes is refused") if declared > @max_receive_bytes
+          signed_as = signed_head_admit(context, declared)
+          return refuse(context, 401, SIGNED_REFUSED) unless signed_as
+        else
+          case admit(context)
+          in Gate::Verdict::Throttled
+            return refuse(context, 429, "too many attempts for this code; wait for it to change")
+          in Gate::Verdict::Denied
+            return refuse(context, 401, "a current code is required in #{CODE_HEADER}, or sign in at /")
+          in Gate::Verdict::Admitted
+            # fall through
+          end
         end
 
         unless @receive_enabled
@@ -740,6 +774,12 @@ module Burl
         end
 
         from_browser = context.request.headers["Content-Type"]?.try(&.starts_with?("multipart/form-data")) || false
+        # A signed push is a raw body, whose hash is the one it signed; a
+        # form is a browser's, and a browser holds no root.
+        if signed && from_browser
+          return refuse(context, 400, "a signed POST #{RECEIVE_ROUTE} takes the .burl as the request body, not a form")
+        end
+        digest = signed ? OpenSSL::Digest.new("SHA256") : nil
 
         # Named before the write is attempted, and by the caller rather
         # than by `#spool_upload` -- an exception raised *inside* that
@@ -762,7 +802,7 @@ module Burl
             unless body
               return refuse(context, 400, "POST #{RECEIVE_ROUTE} takes a .burl as the request body")
             end
-            aborted = spool_upload(body, spool_path)
+            aborted = spool_upload(body, spool_path, digest)
           end
         rescue ex
           File.delete(spool_path) if File.exists?(spool_path)
@@ -773,6 +813,11 @@ module Burl
         if aborted
           File.delete(spool_path) if File.exists?(spool_path)
           return refuse(context, 413, "a .burl over #{@max_receive_bytes} bytes is refused")
+        end
+
+        if digest && (head = signed_as) && !signed_body_admit?(context, head[0], head[1], digest.final.hexstring)
+          File.delete(spool_path) if File.exists?(spool_path)
+          return refuse(context, 401, SIGNED_BODY_REFUSED)
         end
 
         begin
@@ -854,7 +899,9 @@ module Burl
       # Returns whether it aborted; `path` is the caller's to clean up
       # either way, in every case including one this method raises out
       # of, which is why it is a parameter rather than a return value.
-      private def spool_upload(source : IO, path : String) : Bool
+      # `digest`, for a signed push, is fed every byte written, so the
+      # hash checked is of exactly what the drain then reads.
+      private def spool_upload(source : IO, path : String, digest : OpenSSL::Digest? = nil) : Bool
         written = 0_i64
         aborted = false
         File.open(path, "wb") do |file|
@@ -866,6 +913,7 @@ module Burl
               break
             end
             file.write(buffer[0, read])
+            digest.try(&.update(buffer[0, read]))
           end
         end
         aborted
@@ -1066,53 +1114,6 @@ module Burl
         end
       end
 
-      # The 206 / 416 / 200 triad, written once, for a body that can be
-      # written by offset.
-      #
-      # `/burl` and `/file/<hash>` answer a `Range` by the same rule out
-      # of storage that could hardly be less alike -- a spooled file and
-      # a `seek(2)` on one side, rows in SQLite on the other. What they
-      # share is this shape and `#requested_range`; what differs is the
-      # block. Two implementations of one rule that drift apart is the
-      # defect this repo pays for most often, and here the currency it
-      # would be paid in is a `.burl` spliced out of two representations.
-      #
-      # `subject` names the thing in the 416 sentence, `label` names it
-      # in the log, and neither is a behaviour switch: every status code,
-      # header and boundary below is decided identically for both.
-      private def serve_ranged(context : HTTP::Server::Context,
-                               etag : String, size : Int64,
-                               subject : String, label : String,
-                               & : Int64, Int64 -> Nil) : Nil
-        response = context.response
-        response.headers["Accept-Ranges"] = RANGE_UNIT
-
-        case span = requested_range(context.request, etag, size)
-        when :unsatisfiable
-          # RFC 9110 §15.5.17. `Content-Range: bytes */size` is the half
-          # that makes it actionable: it tells a client whose offset ran
-          # past the end how long the resource actually is, so its next
-          # attempt can be a whole fetch rather than another guess.
-          response.status_code = 416
-          response.headers["Content-Range"] = "#{RANGE_UNIT} */#{size}"
-          response.headers.delete("Content-Disposition")
-          response.content_type = "text/plain"
-          response.print("that range is outside this #{subject}'s #{size} bytes\n")
-          log("416 #{label} (#{size} bytes)")
-        when Span
-          response.status_code = 206
-          response.headers["Content-Range"] =
-            "#{RANGE_UNIT} #{span.first}-#{span.last}/#{size}"
-          response.content_length = span.length
-          yield span.first, span.last
-          log("206 #{label} (#{span.first}-#{span.last}/#{size})")
-        else
-          response.content_length = size
-          yield 0_i64, size - 1
-          log("200 #{label} (#{size} bytes)")
-        end
-      end
-
       private def serve_snapshot(context : HTTP::Server::Context) : Nil
         path = File.join(@spool, "burl-serve-#{Process.pid}-#{Random::Secure.hex(6)}.burl")
         @database.publish_snapshot_to(path)
@@ -1163,112 +1164,12 @@ module Burl
         end
       end
 
-      # What a `Range` header asked for, or `nil` for "the whole thing"
-      # and `:unsatisfiable` for an offset past the end.
-      #
-      # **A `size` and an `etag`, and nothing else.** That was true when
-      # only `/burl` called it and it is why #345 was a call rather than
-      # a second parser: `/file/<sha256>` passes a row's length and a
-      # content hash where the snapshot passes a file's length and a
-      # digest of it, and every branch below is the same branch.
-      #
-      # ## Resumption saves the client's network, and not always the
-      # host's work
-      #
-      # Worth saying out loud, because the shape of this method hides it,
-      # and the two routes differ.
-      #
-      # For `/burl` a range request still publishes a whole snapshot and
-      # still hashes every byte of it -- it has to, because the `ETag` is
-      # that hash and the hash is what makes the resume sound. So a
-      # resumed snapshot fetch costs the host exactly what a fresh one
-      # costs and saves the client everything it already has.
-      #
-      # For `/file` it is cheaper on both sides once the tier-1 index is
-      # warm: the length comes off the row, and a `bytes=N-` on a *stored*
-      # blob reads and writes only the tail. A deflated blob still
-      # inflates from the start, because nothing records where a chunk
-      # begins in the original (see `Attachments#read_chunks`) -- but
-      # that is CPU rather than network, which is the trade a resume
-      # wants.
-      #
-      # Neither is the right trade for a host being asked for one byte at
-      # a time. Nothing here rate-limits that beyond the code gate, which
-      # is a bound rather than a defence.
-      #
-      # ## Why `If-Range` can be trusted here
-      #
-      # `If-Range` is only sound with a **strong** validator -- one that
-      # changes whenever the bytes do. Ours is the snapshot's SHA-256,
-      # and a snapshot is republished per request, so the question is
-      # whether two publications of one database state produce the same
-      # bytes. ADR-0017 made the polyglot tail a pure function of the
-      # notes for exactly this kind of reason, and ADR-0034's
-      # consequences state the result: "two clients fetching between
-      # edits get byte-identical files". `serve_spec.cr` asserts it
-      # rather than trusting this paragraph.
-      #
-      # And if that ever stopped being true, the failure is benign in one
-      # direction only, which is the direction it falls: a validator that
-      # changed when it should not have makes the host answer 200 with
-      # the whole file, so a resume becomes a restart. A validator that
-      # stayed the same when the bytes changed would splice two files
-      # together, which is why it is asserted and not assumed.
-      #
-      # None of that argument is owed by `/file/<sha256>`, and
-      # `#serve_blob` says why: there the validator is the resource's own
-      # name, so the dangerous direction is not merely unlikely, it
-      # cannot be built.
-      private def requested_range(request : HTTP::Request,
-                                  etag : String, size : Int64) : Span | Symbol | Nil
-        header = request.headers["Range"]?
-        return nil unless header
-
-        # A mismatch is not an error: RFC 9110 §13.1.5 says to ignore the
-        # `Range` and send the whole representation, which is precisely
-        # the behaviour a resuming client wants -- it finds out the file
-        # moved by being handed the new one.
-        if_range = request.headers["If-Range"]?
-        return nil if if_range && if_range != etag
-
-        return nil unless header.starts_with?("#{RANGE_UNIT}=")
-        spec = header[(RANGE_UNIT.size + 1)..].strip
-
-        # One range only. A `multipart/byteranges` answer is real work
-        # for a request resumption never makes, and ignoring a `Range`
-        # is always allowed -- so the expensive case degrades into the
-        # correct one rather than into a bug.
-        return nil if spec.includes?(',')
-
-        first_text, _, last_text = spec.partition('-')
-        return nil if first_text.empty? && last_text.empty?
-
-        if first_text.empty?
-          # `bytes=-N`: the last N bytes. Not what this client sends, and
-          # supported because `curl -r -N` does and a half-implemented
-          # `Accept-Ranges: bytes` is worse than none.
-          suffix = last_text.to_i64?
-          return nil unless suffix
-          return :unsatisfiable if suffix.zero? || size.zero?
-          first = suffix >= size ? 0_i64 : size - suffix
-          return Span.new(first, size - 1)
-        end
-
-        first = first_text.to_i64?
-        return nil unless first
-        return :unsatisfiable if first >= size || first < 0
-        last = last_text.empty? ? size - 1 : (last_text.to_i64? || size - 1)
-        last = size - 1 if last >= size
-        return :unsatisfiable if last < first
-        Span.new(first, last)
-      end
-
       # Whether `path` names something this server dispatches at all,
       # `GET` or not -- the line between a 405 (wrong method, right
       # path) and a 404 (`ROUTES.join(", ")` is only true of a path this
       # returns `false` for).
       private def known_route?(path : String) : Bool
-        ROUTES.includes?(path) || path.starts_with?(FILE_PREFIX)
+        ROUTES.includes?(path) || path.starts_with?(FILE_PREFIX) || path.starts_with?(PAIR_PREFIX)
       end
 
       private def refuse(context : HTTP::Server::Context, status : Int32, message : String) : Nil
@@ -1290,3 +1191,5 @@ module Burl
 end
 
 require "./host_phone"
+require "./host_pair"
+require "./host_range"

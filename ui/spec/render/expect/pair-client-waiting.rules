@@ -1,0 +1,8 @@
+# Plan 411 ID1-PAIR, pair-client-waiting (REVIEW 1557, approved as drawn):
+# after Pair, the asking machine shows home's words and its own and waits;
+# the list of found burls is not drawn, and Pair has become Cancel.
+mode Serve
+send_buttons Start|Pull|Send|Cancel
+region_count panel.serve.disc.row 0
+region_count panel.serve.pair-request 0
+region_count panel.serve.paired 0

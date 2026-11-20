@@ -50,7 +50,8 @@ module Burl
         response = begin
           HTTP::Client.new(uri) do |http|
             http.connect_timeout = CONNECT_TIMEOUT
-            http.post("#{Host::FORK_ROUTE}?#{query}", headers: headers(code)) do |answer|
+            target = "#{Host::FORK_ROUTE}?#{query}"
+            http.post(target, headers: headers(base_url, code, "POST", target)) do |answer|
               # Streamed, so the host's sentence is on body_io, not body.
               unless answer.success?
                 raise refused(answer.status_code, answer.status.description, answer.body_io.gets_to_end.strip)

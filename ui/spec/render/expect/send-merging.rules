@@ -2,7 +2,7 @@
 # answered, so the line says it is merging.
 mode Serve
 send_stage sending
-send_buttons !Start|!Pull|~sending...
+send_buttons !Start|!Pull|~sending...|!Pair
 send_lines 1
 send_line 0 sent 96.2 KB; waiting for 192.168.1.40:7373 to merge it
 disc_row 1 look sending

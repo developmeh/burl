@@ -1,0 +1,272 @@
+require "json"
+require "base64"
+require "http/server"
+
+module Burl
+  module Serve
+    # Signed requests and pairing on home (plan 411, SLICE ID1-PAIR,
+    # design sections 1 to 3 on note 1556): the signed arm of `#admit`,
+    # the nonce route, and the pair routes with Accept and Refuse. Kept
+    # beside `host.cr` so that file stays under the 500-line shape limit,
+    # as `host_phone.cr` is. `ROUTES`, `NON_GET_ROUTES` and the dispatch
+    # in `host.cr` name these routes; `Host.new` sets their state.
+    class Host
+      # `GET /nonce` (plan 411, SLICE ID1-PAIR, design section 3 on note
+      # 1556): a single-use nonce for a signed request (`Nonces`). Answered
+      # before `#admit`, like `/`, because a nonce grants nothing alone.
+      SIGNED_NONCE_ROUTE = "/nonce"
+
+      # `GET /pair` and `POST /pair` (design sections 1 and 2 on note 1556):
+      # home's root, then a request to be linked with it, each admitted by
+      # today's code alone. `GET /pair/<id>` is the asker's poll, admitted
+      # by the poll secret in `PAIR_POLL_HEADER`.
+      PAIR_ROUTE       = "/pair"
+      PAIR_PREFIX      = "/pair/"
+      PAIR_POLL_HEADER = "X-Burl-Pair-Poll"
+      # A pair request is a root and a signature; anything longer is not one.
+      MAX_PAIR_BYTES = 16 * 1024
+
+      # The signed arm (design section 3 on note 1556). The nonce is spent
+      # first, so it is gone even when what follows refuses; then
+      # `#signed_by` asks the rest. `body_sha256` is the empty body's for a
+      # GET. A push goes through `#signed_head_admit` and
+      # `#signed_body_admit?` instead.
+      private def signed_admit(context : HTTP::Server::Context, body_sha256 : String) : Bool
+        nonce = context.request.headers[SignedRequest::NONCE_HEADER]?
+        return false unless nonce && @nonces.spend?(nonce)
+        statement = SignedRequest.statement(context.request.method, context.request.resource,
+          body_sha256, @host_key.fingerprint, nonce)
+        signer = signed_by(context, statement, SignedRequest::SIGNATURE_HEADER) || return false
+        @signed_seen[signer] = Time.utc
+        true
+      end
+
+      # A signed push, before a byte of its body is read (burl-support2's
+      # Mediums 1 and 2 on 46cc5394): the nonce is spent now, and the head
+      # signature, over the declared `content_length`, must pass
+      # `#signed_by`. The signer and the nonce, for `#signed_body_admit?`;
+      # nil when refused. Spent here rather than after the spool, so an
+      # upload slower than `Nonces::LIFETIME` is not refused at its end.
+      private def signed_head_admit(context : HTTP::Server::Context, content_length : Int64) : {String, String}?
+        nonce = context.request.headers[SignedRequest::NONCE_HEADER]?
+        return nil unless nonce && @nonces.spend?(nonce)
+        statement = SignedRequest.head_statement(context.request.method, context.request.resource,
+          content_length, @host_key.fingerprint, nonce)
+        signer = signed_by(context, statement, SignedRequest::HEAD_SIGNATURE_HEADER) || return nil
+        {signer, nonce}
+      end
+
+      # The same push once its body is spooled: the request signature over
+      # the spooled bytes' hash and the nonce the head spent, by the same
+      # signer.
+      private def signed_body_admit?(context : HTTP::Server::Context, signer : String, nonce : String,
+                                     body_sha256 : String) : Bool
+        statement = SignedRequest.statement(context.request.method, context.request.resource,
+          body_sha256, @host_key.fingerprint, nonce)
+        return false unless signed_by(context, statement, SignedRequest::SIGNATURE_HEADER) == signer
+        @signed_seen[signer] = Time.utc
+        true
+      end
+
+      # The signer named in the request when the signature in `header`
+      # verifies over `statement` against a key the file holds for it,
+      # the signer is not on home's Stop list, and it is linked with
+      # home's root both ways (`Link.linked?`); else nil. With identity
+      # off here there is no home root, and nobody is admitted this way.
+      private def signed_by(context : HTTP::Server::Context, statement : Bytes, header : String) : String?
+        home = @home_root.call || return nil
+        headers = context.request.headers
+        signer = SignedRequest.verified_signer(@database.db, headers[SignedRequest::SIGNER_HEADER]?,
+          headers[header]?, statement) || return nil
+        return nil if @stopped.call(signer)
+        return nil unless Identity::Link.linked?(@database.db, home.fingerprint, signer)
+        signer
+      end
+
+      private def signed_carries_body?(context : HTTP::Server::Context) : Bool
+        headers = context.request.headers
+        headers.has_key?("Transfer-Encoding") || (headers["Content-Length"]?.try(&.to_i64?) || 0) > 0
+      end
+
+      # When the machine with root `fingerprint` was last admitted by its
+      # signature in this serve, or nil.
+      def signed_seen(fingerprint : String) : Time?
+        @signed_seen[fingerprint]?
+      end
+
+      # `GET /nonce`: one fresh nonce as text, or 429 while this peer, or
+      # everyone together, holds as many as `Nonces` allows.
+      private def serve_signed_nonce(context : HTTP::Server::Context) : Nil
+        nonce = @nonces.issue(peer_of(context))
+        return refuse(context, 429, "too many nonces outstanding; try again in a minute") unless nonce
+        context.response.content_type = "text/plain; charset=utf-8"
+        context.response.headers["Cache-Control"] = "no-store"
+        context.response.print(nonce)
+      end
+
+      # The asking machine's address without its port, which changes per
+      # connection.
+      private def peer_of(context : HTTP::Server::Context) : String
+        case address = context.request.remote_address
+        when Socket::IPAddress then Nonces.bucket(address.address)
+        else                        address.to_s
+        end
+      end
+
+      # The pair requests waiting on home's screen, oldest first.
+      def pair_requests : Array(PairRequests::Request)
+        @pair_requests.waiting
+      end
+
+      # Refuse: the asker's next poll reads `refused`. Nothing is written.
+      def refuse_pair!(id : String) : Nil
+        @pair_requests.refuse!(id)
+        log("pair #{id[0, 8]} refused")
+      end
+
+      # Accept, on home only (Paul on REVIEW 1557). Home's half is signed
+      # first, through `signer`'s agent, and only then is anything written:
+      # the asker's root, home's root and both halves, in one write
+      # transaction, so a refused signature writes nothing. The asker's
+      # next poll reads home's root and half, and the link is complete on
+      # both sides once it writes them. Raises `ArgumentError` when the
+      # request has expired or was answered, and `Identity::SignRefused`
+      # as `Link.sign_half!` does.
+      def accept_pair!(id : String, signer : Identity::Signer) : Nil
+        request = @pair_requests.waiting_request(id) || raise ArgumentError.new("that request is gone: it expired, or was answered")
+        home = signer.root
+        asker = request.root
+        raise ArgumentError.new("a machine cannot pair with itself") if asker.fingerprint == home.fingerprint
+        # Checked again against the root accepting now: identity may have
+        # changed here since the request came in (burl-support2's Low on
+        # 46cc5394), and a half for another root would be a row that never
+        # verifies.
+        unless Identity.verify?(asker.public_key, Identity::Link.statement(asker.fingerprint, home.fingerprint), request.half)
+          raise ArgumentError.new("that request asked to pair with another root than this one; ask it to pair again")
+        end
+        half = signer.sign(Identity::Link.statement(home.fingerprint, asker.fingerprint))
+        WriteTransaction.open(@database.db) do |conn|
+          Identity.record_root!(conn, asker)
+          Identity.record_root!(conn, home)
+          {
+            {asker.fingerprint, home.fingerprint, request.half},
+            {home.fingerprint, asker.fingerprint, half},
+          }.each do |(signer_fp, signed_fp, signature)|
+            conn.exec(<<-SQL, signer_fp, signed_fp, signature)
+              INSERT OR IGNORE INTO cross_signatures (signer_fingerprint, signed_fingerprint, signature)
+              VALUES (?, ?, ?)
+              SQL
+          end
+        end
+        @database.save
+        @pair_requests.accepted!(id, home, half)
+        log("pair #{id[0, 8]} accepted: #{asker.fingerprint}")
+      end
+
+      # Today's code, and nothing else: a cookie, a bearer or a signature
+      # never stands in for one on the pair routes, so a pair is always a
+      # fresh code typed at the asker (design section 1). Nil when admitted;
+      # otherwise the refusal has been written.
+      private def pair_refused?(context : HTTP::Server::Context) : Bool
+        unless @pairing
+          refuse(context, 409, PAIR_HEADLESS)
+          return true
+        end
+        case @gate.admit(context.request.headers[CODE_HEADER]?)
+        in Gate::Verdict::Throttled
+          refuse(context, 429, "too many attempts for this code; wait for it to change")
+          true
+        in Gate::Verdict::Denied
+          refuse(context, 401, "pairing needs today's code in #{CODE_HEADER}")
+          true
+        in Gate::Verdict::Admitted
+          false
+        end
+      end
+
+      private def write_root(json : JSON::Builder, root : Identity::Root) : Nil
+        json.object do
+          json.field "fingerprint", root.fingerprint
+          json.field "public_key", Base64.strict_encode(root.public_key)
+          json.field "name", root.name
+        end
+      end
+
+      # `GET /pair`: home's root, so the asker can sign its half for it.
+      private def serve_pair_root(context : HTTP::Server::Context) : Nil
+        return if pair_refused?(context)
+        home = @home_root.call || return refuse(context, 409, PAIR_IDENTITY_OFF)
+        context.response.content_type = "application/json"
+        context.response.headers["Cache-Control"] = "no-store"
+        JSON.build(context.response) { |json| write_root(json, home) }
+      end
+
+      PAIR_IDENTITY_OFF = "identity is off on this machine, so nothing can pair with it"
+      PAIR_HEADLESS     = "this serve has no window to accept a pair on: pair with burl open on that machine"
+
+      # Said to a signed request refused, rather than asking for a code it
+      # never meant to send (burl-support2's Medium 2 on 46cc5394).
+      SIGNED_REFUSED      = "this machine's signature was refused here: it is not linked with this host, it was stopped, or the request was not signed for this host"
+      SIGNED_BODY_REFUSED = "the file that arrived is not the file this machine signed, so nothing was merged"
+
+      # `POST /pair`: `{"root": {fingerprint, public_key, name}, "half"}`,
+      # the key and the half in base64. The key must have its fingerprint,
+      # and the half must verify as the asker's signature over the link
+      # statement for home's root; then the request waits for Accept. 202
+      # with its id and poll secret.
+      private def serve_pair_request(context : HTTP::Server::Context) : Nil
+        return if pair_refused?(context)
+        home = @home_root.call || return refuse(context, 409, PAIR_IDENTITY_OFF)
+        body = context.request.body.try { |io| io.gets(MAX_PAIR_BYTES + 1) } || ""
+        return refuse(context, 413, "a pair request over #{MAX_PAIR_BYTES} bytes is refused") if body.bytesize > MAX_PAIR_BYTES
+        root, half = begin
+          parsed = JSON.parse(body)
+          fingerprint = parsed["root"]["fingerprint"].as_s
+          key = Base64.decode(parsed["root"]["public_key"].as_s)
+          name = parsed["root"]["name"].as_s
+          {Identity::Root.new(fingerprint, key, name, ""), Base64.decode(parsed["half"].as_s)}
+        rescue JSON::ParseException | KeyError | TypeCastError | Base64::Error
+          return refuse(context, 400, "a pair request is JSON: a root's fingerprint, public_key and name, and its half")
+        end
+        unless root.public_key.size == 32 && Identity.fingerprint(root.public_key) == root.fingerprint
+          return refuse(context, 400, "that public key does not have that fingerprint")
+        end
+        return refuse(context, 400, "a machine cannot pair with itself") if root.fingerprint == home.fingerprint
+        unless Identity.verify?(root.public_key, Identity::Link.statement(root.fingerprint, home.fingerprint), half)
+          return refuse(context, 400, "that half is not this key's signature for #{home.fingerprint}")
+        end
+        address = context.request.remote_address.try(&.to_s) || ""
+        held = @pair_requests.add(root, half, address) || return refuse(context, 429, "too many pair requests are waiting; try again in a few minutes")
+        id, secret = held
+        log("202 #{PAIR_ROUTE} from #{address}: #{root.fingerprint}")
+        context.response.status_code = 202
+        context.response.content_type = "application/json"
+        JSON.build(context.response) do |json|
+          json.object do
+            json.field "id", id
+            json.field "poll", secret
+          end
+        end
+      end
+
+      # `GET /pair/<id>`, with the poll secret: `waiting`, `refused`, or
+      # `accepted` with home's root and half. 404 for an unknown or expired
+      # id or a wrong secret, which are not told apart.
+      private def serve_pair_poll(context : HTTP::Server::Context, id : String) : Nil
+        request = @pair_requests.poll(id, context.request.headers[PAIR_POLL_HEADER]?)
+        return refuse(context, 404, "no such pair request; it may have expired") unless request
+        context.response.content_type = "application/json"
+        context.response.headers["Cache-Control"] = "no-store"
+        JSON.build(context.response) do |json|
+          json.object do
+            json.field "status", request.status.to_s.downcase
+            if request.status.accepted? && (home = request.home_root) && (half = request.home_half)
+              json.field "home" { write_root(json, home) }
+              json.field "half", Base64.strict_encode(half)
+            end
+          end
+        end
+      end
+    end
+  end
+end

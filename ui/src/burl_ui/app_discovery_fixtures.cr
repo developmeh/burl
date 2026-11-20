@@ -86,6 +86,8 @@ module Burl
         elsif step.starts_with?("pull-pin-fetching:")
           bytes, _, total = step[18..].partition(':')
           pin_pull_fetching!(bytes.to_i64, total.empty? ? nil : total.to_i64)
+        elsif step.starts_with?("pair-pin-")
+          run_pair_pin(step[9..])
         elsif step.starts_with?("send-pin-")
           run_send_pin(step[9..])
         else

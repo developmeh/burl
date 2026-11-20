@@ -1576,7 +1576,16 @@ module Burl
         # server is never a side effect on the machine; persistence
         # belongs here, in the verb somebody typed.
         host_key = Serve::HostKey.load
-        host = Serve::Host.new(db, gate, host_key: host_key, receive_enabled: receive, forks_enabled: forks)
+        # Signed requests from machines linked with this file's root are
+        # admitted here as in burl-ui (plan 411, SLICE ID1-PAIR), and the
+        # Stop list is honoured. Pairing is not: nothing headless can press
+        # Accept, so `/pair` says so rather than leaving the asker waiting.
+        identity = Identity::Store.new
+        stopped = Serve::Stopped.new
+        host = Serve::Host.new(db, gate, host_key: host_key, receive_enabled: receive, forks_enabled: forks,
+          home_root: -> { identity.for_file(db.path) },
+          stopped: ->(fingerprint : String) { stopped.stopped?(fingerprint) },
+          pairing: false)
         address = host.bind(bind, port)
 
         stdout.puts "serving #{positional[0]} on http://#{address.address}:#{address.port}"

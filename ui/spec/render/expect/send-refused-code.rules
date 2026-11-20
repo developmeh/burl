@@ -2,5 +2,5 @@
 # nothing was sent, and "Check the code that machine is showing now."
 mode Serve
 send_stage ask
-send_buttons Start|Pull|Send
+send_buttons Start|Pull|Send|Pair
 send_error 192.168.1.40:7373 refused it: a current code is required in X-Burl-Code, or sign in at /. Nothing was sent. Check the code that machine is showing now.

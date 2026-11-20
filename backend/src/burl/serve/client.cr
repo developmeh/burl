@@ -33,8 +33,17 @@ module Burl
 
       # What authenticates a request: a six-digit code, as every caller
       # before #520 passes it, or an import link's `Bearer`. A plain
-      # `String` stays a code so no existing caller changes.
-      alias Credential = String | Bearer
+      # `String` stays a code so no existing caller changes. Or a linked
+      # machine's `Signed`.
+      alias Credential = String | Bearer | Signed
+
+      # A linked machine's credential (plan 411, SLICE ID1-PAIR, design
+      # section 3 on note 1556): no code. Each request fetches a nonce
+      # from the host's `GET /nonce` and is signed by `signer`'s root over
+      # `SignedRequest.statement`. `host_fingerprint` is the one this
+      # machine pinned for the host, so a signature made for it is refused
+      # by any other host that answers at the address.
+      record Signed, signer : Burl::Identity::Signer, host_fingerprint : String
 
       # The host answered, and the answer was no.
       #
@@ -250,7 +259,8 @@ module Burl
         host = uri.host || raise Error.new("#{base_url} names no host")
         hostname = uri.hostname || host
         port = uri.port || 80
-        headers = headers(code)
+        body_sha256 = code.is_a?(Signed) ? file_sha256(file) : SignedRequest::EMPTY_BODY
+        headers = headers(base_url, code, "POST", Host::RECEIVE_ROUTE, body_sha256: body_sha256, content_length: size)
         headers["Host"] = "#{host}:#{port}"
         headers["Content-Type"] = "application/octet-stream"
         headers["Content-Length"] = size.to_s
@@ -396,7 +406,7 @@ module Burl
         end
 
         nonce = identity ? Random::Secure.hex(16) : nil
-        request_headers = headers(code, nonce)
+        request_headers = headers(base_url, code, "GET", "#{Host::FILE_PREFIX}#{hash}", nonce)
         if start > 0
           request_headers["Range"] = "#{Host::RANGE_UNIT}=#{start}-"
           request_headers["If-Range"] = %("#{hash}")
@@ -596,7 +606,7 @@ module Burl
         interrupted = nil.as(IO::Error?)
 
         nonce = identity ? Random::Secure.hex(16) : nil
-        request_headers = headers(code, nonce)
+        request_headers = headers(base_url, code, "GET", "/burl", nonce)
         if start > 0 && (tag = validator)
           request_headers["Range"] = "#{Host::RANGE_UNIT}=#{start}-"
           request_headers["If-Range"] = tag
@@ -900,19 +910,10 @@ module Burl
         uri = URI.parse(base_url)
         response = HTTP::Client.new(uri) do |http|
           http.connect_timeout = CONNECT_TIMEOUT
-          http.get(path, headers: headers(code, nonce))
+          http.get(path, headers: headers(base_url, code, "GET", path, nonce))
         end
         raise refusal(response) unless response.success?
         response
-      end
-
-      private def self.headers(code : Credential, nonce : String? = nil) : HTTP::Headers
-        built = case code
-                in Bearer then HTTP::Headers{"Authorization" => "Bearer #{code.token}"}
-                in String then HTTP::Headers{Host::CODE_HEADER => code}
-                end
-        built[Host::NONCE_HEADER] = nonce if nonce
-        built
       end
 
       # A missing proof and a wrong proof get **different sentences**, and
@@ -957,3 +958,5 @@ end
 # After Client is defined: client_phone.cr declares an error class that
 # inherits from Client::Error.
 require "./client_phone"
+require "./client_pair"
+require "./client_signed"

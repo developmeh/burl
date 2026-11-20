@@ -321,8 +321,10 @@ module Burl
         @pull_via_link = false
         @pull_error = nil
         url = @pull_url_field.text.strip
-        code = @pull_code_field.text.strip
-        if url.empty? || code.empty?
+        # The code typed, or this machine's signature for a host it paired
+        # with (plan 411, SLICE ID1-PAIR).
+        code = serve_credential(url, @pull_code_field.text.strip)
+        if url.empty? || code.nil?
           @pull_error = "a host address and a code are both required"
           return
         end
@@ -366,7 +368,7 @@ module Burl
         # before `#update_serve` retires the check.
         return retire_pull_check! unless @db.path == @pull_checked_db
         url = @pull_url_field.text.strip
-        code = @pull_code_field.text.strip
+        code = serve_credential(url, @pull_code_field.text.strip) || return retire_pull_check!
         # Chosen at *check* time and reused here, not recomputed: the
         # panel drew this path before the button, and recomputing would
         # let the fetch go somewhere other than where the person was
@@ -401,6 +403,8 @@ module Burl
             # What the Serve panel's list tries by address next time,
             # which is how it finds this host over a VPN (plan 411 D1-1).
             Burl::Serve::RecentHosts.record!(url, name)
+            # A signed fetch that completed: green for that host key here.
+            note_signed_sync!(code, url)
           rescue ex : Burl::Serve::Client::Refused
             # The host's own sentence, as the link pull shows it: a 409
             # says the notebook was replaced on disk and where to reopen it.

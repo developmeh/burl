@@ -3,7 +3,7 @@
 # the fields, which stay editable. The button reads Send again.
 mode Serve
 send_stage ask
-send_buttons Start|Pull|Send
+send_buttons Start|Pull|Send|Pair
 send_error 192.168.1.40:7373 refused it: receiving is disabled on this host. Nothing was sent. On that machine, stop Serve, tick "Let a device with the code send changes back", and start it again.
 send_lines 3
 send_note none
