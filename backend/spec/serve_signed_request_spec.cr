@@ -128,6 +128,7 @@ private class SignedHome
   getter stranger : Burl::Identity::Root
   property stopped = Set(String).new
   property home_on = true
+  getter gate = Burl::Serve::Gate.new
 
   def initialize(@db, @agent, @home, @phone, @stranger)
   end
@@ -137,8 +138,8 @@ private class SignedHome
   end
 
   def start! : Nil
-    host = Burl::Serve::Host.new(@db, Burl::Serve::Gate.new, log: nil, receive_enabled: true,
-      home_root: -> { @home_on ? @home.fingerprint.as(String?) : nil },
+    host = Burl::Serve::Host.new(@db, @gate, log: nil, receive_enabled: true,
+      home_root: -> { @home_on ? @home.as(Burl::Identity::Root?) : nil },
       stopped: ->(fingerprint : String) { @stopped.includes?(fingerprint) })
     host.bind("127.0.0.1", 0)
     @host = host
@@ -369,6 +370,102 @@ describe Burl::Serve::Stopped do
       list.stopped?("SHA256:anyone").should be_false
     ensure
       FileUtils.rm_rf(dir)
+    end
+  end
+end
+
+private def pair_body(s : SignedHome, asker : Burl::Identity::Root, home_fp : String) : String
+  half = s.agent.store.signer(asker).sign(Burl::Identity::Link.statement(asker.fingerprint, home_fp))
+  {root: {fingerprint: asker.fingerprint, public_key: Base64.strict_encode(asker.public_key), name: asker.name},
+   half: Base64.strict_encode(half)}.to_json
+end
+
+private def pair_post(s : SignedHome, body : String, code : String? = nil) : HTTP::Client::Response
+  headers = HTTP::Headers{"Content-Type" => "application/json"}
+  headers[Burl::Serve::Host::CODE_HEADER] = code || s.gate.code
+  HTTP::Client.post("#{s.host.base_url}/pair", headers: headers, body: body)
+end
+
+private def pair_poll(s : SignedHome, id : String, secret : String) : JSON::Any
+  response = HTTP::Client.get("#{s.host.base_url}/pair/#{id}", headers: HTTP::Headers{"X-Burl-Pair-Poll" => secret})
+  response.status_code.should eq(200)
+  JSON.parse(response.body)
+end
+
+private def pair_halves(s : SignedHome, a : String, b : String) : Int64
+  s.db.db.scalar("SELECT COUNT(*) FROM cross_signatures WHERE (signer_fingerprint = ? AND signed_fingerprint = ?) OR (signer_fingerprint = ? AND signed_fingerprint = ?)",
+    a, b, b, a).as(Int64)
+end
+
+describe "Serve::Host's pair requests (ID1-PAIR)" do
+  it "gives home's root for today's code, and nothing without it" do
+    with_signed_home do |s|
+      response = HTTP::Client.get("#{s.host.base_url}/pair", headers: HTTP::Headers{"X-Burl-Code" => s.gate.code})
+      response.status_code.should eq(200)
+      JSON.parse(response.body)["fingerprint"].as_s.should eq(s.home.fingerprint)
+      HTTP::Client.get("#{s.host.base_url}/pair").status_code.should eq(401)
+      # A linked machine's signature is not a code here.
+      HTTP::Client.get("#{s.host.base_url}/pair", headers: s.signed(s.phone, "GET", "/pair", s.nonce)).status_code.should eq(401)
+    end
+  end
+
+  it "holds a verified request until Accept on home, then both halves are written and the asker reads home's" do
+    with_signed_home do |s|
+      asker = s.stranger
+      response = pair_post(s, pair_body(s, asker, s.home.fingerprint))
+      response.status_code.should eq(202)
+      answer = JSON.parse(response.body)
+      id, secret = answer["id"].as_s, answer["poll"].as_s
+
+      pair_poll(s, id, secret)["status"].as_s.should eq("waiting")
+      s.host.pair_requests.map(&.root.fingerprint).should eq([asker.fingerprint])
+      # Nothing is written before Accept.
+      pair_halves(s, s.home.fingerprint, asker.fingerprint).should eq(0)
+
+      s.host.accept_pair!(id, s.agent.store.signer(s.home))
+      Burl::Identity::Link.linked?(s.db.db, s.home.fingerprint, asker.fingerprint).should be_true
+      polled = pair_poll(s, id, secret)
+      polled["status"].as_s.should eq("accepted")
+      polled["home"]["fingerprint"].as_s.should eq(s.home.fingerprint)
+      home_half = Base64.decode(polled["half"].as_s)
+      Burl::Identity.verify?(s.home.public_key, Burl::Identity::Link.statement(s.home.fingerprint, asker.fingerprint), home_half).should be_true
+      s.host.pair_requests.should be_empty
+      # And the asker, so linked, is admitted by signature.
+      s.get("/roots", s.signed(asker, "GET", "/roots", s.nonce)).status_code.should eq(200)
+    end
+  end
+
+  it "writes nothing on Refuse, and the asker reads refused" do
+    with_signed_home do |s|
+      answer = JSON.parse(pair_post(s, pair_body(s, s.stranger, s.home.fingerprint)).body)
+      id, secret = answer["id"].as_s, answer["poll"].as_s
+      s.host.refuse_pair!(id)
+      pair_poll(s, id, secret)["status"].as_s.should eq("refused")
+      pair_halves(s, s.home.fingerprint, s.stranger.fingerprint).should eq(0)
+      expect_raises(ArgumentError) { s.host.accept_pair!(id, s.agent.store.signer(s.home)) }
+      pair_halves(s, s.home.fingerprint, s.stranger.fingerprint).should eq(0)
+    end
+  end
+
+  it "refuses a half signed for another home, a key without its fingerprint, a wrong code, and a wrong poll secret" do
+    with_signed_home do |s|
+      pair_post(s, pair_body(s, s.stranger, "SHA256:another-home")).status_code.should eq(400)
+      forged = JSON.parse(pair_body(s, s.stranger, s.home.fingerprint)).as_h
+      forged["root"] = JSON::Any.new(forged["root"].as_h.merge({"fingerprint" => JSON::Any.new(s.phone.fingerprint)}))
+      pair_post(s, forged.to_json).status_code.should eq(400)
+      pair_post(s, pair_body(s, s.stranger, s.home.fingerprint), code: "000000x").status_code.should eq(401)
+      s.host.pair_requests.should be_empty
+
+      answer = JSON.parse(pair_post(s, pair_body(s, s.stranger, s.home.fingerprint)).body)
+      HTTP::Client.get("#{s.host.base_url}/pair/#{answer["id"].as_s}",
+        headers: HTTP::Headers{"X-Burl-Pair-Poll" => "0" * 64}).status_code.should eq(404)
+    end
+  end
+
+  it "pairs nothing while identity is off on home" do
+    with_signed_home do |s|
+      s.home_on = false
+      pair_post(s, pair_body(s, s.stranger, s.home.fingerprint)).status_code.should eq(409)
     end
   end
 end

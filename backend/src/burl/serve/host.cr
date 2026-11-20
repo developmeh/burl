@@ -159,7 +159,7 @@ module Burl
       # shape, which is the decision #448 is.
       ROUTES = ["/", "/host", "/roots", "/burl", "/file/:hash",
                 Web::SESSION_ROUTE, RECEIVE_ROUTE, Web::IMPORT_LINK_ROUTE, FORK_ROUTE, TITLES_ROUTE,
-                SIGNED_NONCE_ROUTE]
+                SIGNED_NONCE_ROUTE, PAIR_ROUTE, "/pair/:id"]
 
       # The 409's body when the notebook being served was replaced on disk
       # and a request was refused for it (`ReplacedRefused`), in the
@@ -197,7 +197,7 @@ module Burl
       # sentence #448's own scoping found could be true of the comment
       # and false of the dispatch at the same time, which a `.size` a
       # spec reads cannot be.
-      NON_GET_ROUTES = [Web::SESSION_ROUTE, RECEIVE_ROUTE, FORK_ROUTE]
+      NON_GET_ROUTES = [Web::SESSION_ROUTE, RECEIVE_ROUTE, FORK_ROUTE, PAIR_ROUTE]
 
       # What a by-hash request's path starts with. Split out because
       # `/file/<hash>` is matched by prefix where the whole-path routes
@@ -213,6 +213,16 @@ module Burl
       # 1556): a single-use nonce for a signed request (`Nonces`). Answered
       # before `#admit`, like `/`, because a nonce grants nothing alone.
       SIGNED_NONCE_ROUTE = "/nonce"
+
+      # `GET /pair` and `POST /pair` (design sections 1 and 2 on note 1556):
+      # home's root, then a request to be linked with it, each admitted by
+      # today's code alone. `GET /pair/<id>` is the asker's poll, admitted
+      # by the poll secret in `PAIR_POLL_HEADER`.
+      PAIR_ROUTE       = "/pair"
+      PAIR_PREFIX      = "/pair/"
+      PAIR_POLL_HEADER = "X-Burl-Pair-Poll"
+      # A pair request is a root and a signature; anything longer is not one.
+      MAX_PAIR_BYTES = 16 * 1024
 
       # The upload size this route will accept before refusing with 413,
       # checked twice: against `Content-Length` before a byte is read,
@@ -352,7 +362,7 @@ module Burl
                      @source_address : Proc(String?) = -> { Discovery.source_address },
                      @address_poll : Time::Span = ADDRESS_POLL,
                      @responder_for : Proc(Discovery::Advert, Discovery::Responder)? = nil,
-                     @home_root : Proc(String?) = -> { nil.as(String?) },
+                     @home_root : Proc(Identity::Root?) = -> { nil.as(Identity::Root?) },
                      @stopped : Proc(String, Bool) = ->(_fingerprint : String) { false })
         @address = nil
         # One per server, because its tier-1 index is what stops a
@@ -361,6 +371,7 @@ module Burl
         @blobs = Blobs.new(@database)
         @import_tokens = ImportToken.new(@gate.secret)
         @nonces = Nonces.new
+        @pair_requests = PairRequests.new(@gate.secret)
         @server = HTTP::Server.new { |context| handle(context) }
       end
 
@@ -456,6 +467,7 @@ module Burl
           when Web::SESSION_ROUTE then return serve_session_exchange(context)
           when RECEIVE_ROUTE      then return serve_receive(context)
           when FORK_ROUTE         then return serve_fork(context)
+          when PAIR_ROUTE         then return serve_pair_request(context)
           end
         end
 
@@ -477,6 +489,8 @@ module Burl
         # that one exception the gate is unchanged.
         return serve_root(context) if path == "/"
         return serve_signed_nonce(context) if path == SIGNED_NONCE_ROUTE
+        return serve_pair_poll(context, path[PAIR_PREFIX.size..]) if path.starts_with?(PAIR_PREFIX)
+        return serve_pair_root(context) if path == PAIR_ROUTE
 
         case admit(context)
         in Gate::Verdict::Throttled
@@ -625,7 +639,7 @@ module Burl
           headers[SignedRequest::SIGNATURE_HEADER]?, statement)
         return false unless signer
         return false if @stopped.call(signer)
-        Identity::Link.linked?(@database.db, home, signer)
+        Identity::Link.linked?(@database.db, home.fingerprint, signer)
       end
 
       # The cheap half of `#signed_admit`, asked before `#serve_receive`
@@ -638,7 +652,7 @@ module Burl
         return false unless @nonces.outstanding?(headers[SignedRequest::NONCE_HEADER]?)
         return false unless (home = @home_root.call) && (signer = headers[SignedRequest::SIGNER_HEADER]?)
         return false if @stopped.call(signer)
-        Identity::Link.linked?(@database.db, home, signer)
+        Identity::Link.linked?(@database.db, home.fingerprint, signer)
       end
 
       # `GET /nonce`: one fresh nonce as text, or 429 while `Nonces::CAP`
@@ -649,6 +663,144 @@ module Burl
         context.response.content_type = "text/plain; charset=utf-8"
         context.response.headers["Cache-Control"] = "no-store"
         context.response.print(nonce)
+      end
+
+      # The pair requests waiting on home's screen, oldest first.
+      def pair_requests : Array(PairRequests::Request)
+        @pair_requests.waiting
+      end
+
+      # Refuse: the asker's next poll reads `refused`. Nothing is written.
+      def refuse_pair!(id : String) : Nil
+        @pair_requests.refuse!(id)
+        log("pair #{id[0, 8]} refused")
+      end
+
+      # Accept, on home only (Paul on REVIEW 1557). Home's half is signed
+      # first, through `signer`'s agent, and only then is anything written:
+      # the asker's root, home's root and both halves, in one write
+      # transaction, so a refused signature writes nothing. The asker's
+      # next poll reads home's root and half, and the link is complete on
+      # both sides once it writes them. Raises `ArgumentError` when the
+      # request has expired or was answered, and `Identity::SignRefused`
+      # as `Link.sign_half!` does.
+      def accept_pair!(id : String, signer : Identity::Signer) : Nil
+        request = @pair_requests.waiting_request(id) || raise ArgumentError.new("that request is gone: it expired, or was answered")
+        home = signer.root
+        asker = request.root
+        raise ArgumentError.new("a machine cannot pair with itself") if asker.fingerprint == home.fingerprint
+        half = signer.sign(Identity::Link.statement(home.fingerprint, asker.fingerprint))
+        WriteTransaction.open(@database.db) do |conn|
+          Identity.record_root!(conn, asker)
+          Identity.record_root!(conn, home)
+          {
+            {asker.fingerprint, home.fingerprint, request.half},
+            {home.fingerprint, asker.fingerprint, half},
+          }.each do |(signer_fp, signed_fp, signature)|
+            conn.exec(<<-SQL, signer_fp, signed_fp, signature)
+              INSERT OR IGNORE INTO cross_signatures (signer_fingerprint, signed_fingerprint, signature)
+              VALUES (?, ?, ?)
+              SQL
+          end
+        end
+        @database.save
+        @pair_requests.accepted!(id, home, half)
+        log("pair #{id[0, 8]} accepted: #{asker.fingerprint}")
+      end
+
+      # Today's code, and nothing else: a cookie, a bearer or a signature
+      # never stands in for one on the pair routes, so a pair is always a
+      # fresh code typed at the asker (design section 1). Nil when admitted;
+      # otherwise the refusal has been written.
+      private def pair_refused?(context : HTTP::Server::Context) : Bool
+        case @gate.admit(context.request.headers[CODE_HEADER]?)
+        in Gate::Verdict::Throttled
+          refuse(context, 429, "too many attempts for this code; wait for it to change")
+          true
+        in Gate::Verdict::Denied
+          refuse(context, 401, "pairing needs today's code in #{CODE_HEADER}")
+          true
+        in Gate::Verdict::Admitted
+          false
+        end
+      end
+
+      private def write_root(json : JSON::Builder, root : Identity::Root) : Nil
+        json.object do
+          json.field "fingerprint", root.fingerprint
+          json.field "public_key", Base64.strict_encode(root.public_key)
+          json.field "name", root.name
+        end
+      end
+
+      # `GET /pair`: home's root, so the asker can sign its half for it.
+      private def serve_pair_root(context : HTTP::Server::Context) : Nil
+        return if pair_refused?(context)
+        home = @home_root.call || return refuse(context, 409, PAIR_IDENTITY_OFF)
+        context.response.content_type = "application/json"
+        context.response.headers["Cache-Control"] = "no-store"
+        JSON.build(context.response) { |json| write_root(json, home) }
+      end
+
+      PAIR_IDENTITY_OFF = "identity is off on this machine, so nothing can pair with it"
+
+      # `POST /pair`: `{"root": {fingerprint, public_key, name}, "half"}`,
+      # the key and the half in base64. The key must have its fingerprint,
+      # and the half must verify as the asker's signature over the link
+      # statement for home's root; then the request waits for Accept. 202
+      # with its id and poll secret.
+      private def serve_pair_request(context : HTTP::Server::Context) : Nil
+        return if pair_refused?(context)
+        home = @home_root.call || return refuse(context, 409, PAIR_IDENTITY_OFF)
+        body = context.request.body.try { |io| io.gets(MAX_PAIR_BYTES + 1) } || ""
+        return refuse(context, 413, "a pair request over #{MAX_PAIR_BYTES} bytes is refused") if body.bytesize > MAX_PAIR_BYTES
+        root, half = begin
+          parsed = JSON.parse(body)
+          fingerprint = parsed["root"]["fingerprint"].as_s
+          key = Base64.decode(parsed["root"]["public_key"].as_s)
+          name = parsed["root"]["name"].as_s
+          {Identity::Root.new(fingerprint, key, name, ""), Base64.decode(parsed["half"].as_s)}
+        rescue JSON::ParseException | KeyError | TypeCastError | Base64::Error
+          return refuse(context, 400, "a pair request is JSON: a root's fingerprint, public_key and name, and its half")
+        end
+        unless root.public_key.size == 32 && Identity.fingerprint(root.public_key) == root.fingerprint
+          return refuse(context, 400, "that public key does not have that fingerprint")
+        end
+        return refuse(context, 400, "a machine cannot pair with itself") if root.fingerprint == home.fingerprint
+        unless Identity.verify?(root.public_key, Identity::Link.statement(root.fingerprint, home.fingerprint), half)
+          return refuse(context, 400, "that half is not this key's signature for #{home.fingerprint}")
+        end
+        address = context.request.remote_address.try(&.to_s) || ""
+        held = @pair_requests.add(root, half, address) || return refuse(context, 429, "too many pair requests are waiting; try again in a few minutes")
+        id, secret = held
+        log("202 #{PAIR_ROUTE} from #{address}: #{root.fingerprint}")
+        context.response.status_code = 202
+        context.response.content_type = "application/json"
+        JSON.build(context.response) do |json|
+          json.object do
+            json.field "id", id
+            json.field "poll", secret
+          end
+        end
+      end
+
+      # `GET /pair/<id>`, with the poll secret: `waiting`, `refused`, or
+      # `accepted` with home's root and half. 404 for an unknown or expired
+      # id or a wrong secret, which are not told apart.
+      private def serve_pair_poll(context : HTTP::Server::Context, id : String) : Nil
+        request = @pair_requests.poll(id, context.request.headers[PAIR_POLL_HEADER]?)
+        return refuse(context, 404, "no such pair request; it may have expired") unless request
+        context.response.content_type = "application/json"
+        context.response.headers["Cache-Control"] = "no-store"
+        JSON.build(context.response) do |json|
+          json.object do
+            json.field "status", request.status.to_s.downcase
+            if request.status.accepted? && (home = request.home_root) && (half = request.home_half)
+              json.field "home" { write_root(json, home) }
+              json.field "half", Base64.strict_encode(half)
+            end
+          end
+        end
       end
 
       # `GET /` (#437): the one route with something to say to a client
@@ -1353,7 +1505,7 @@ module Burl
       # path) and a 404 (`ROUTES.join(", ")` is only true of a path this
       # returns `false` for).
       private def known_route?(path : String) : Bool
-        ROUTES.includes?(path) || path.starts_with?(FILE_PREFIX)
+        ROUTES.includes?(path) || path.starts_with?(FILE_PREFIX) || path.starts_with?(PAIR_PREFIX)
       end
 
       private def refuse(context : HTTP::Server::Context, status : Int32, message : String) : Nil

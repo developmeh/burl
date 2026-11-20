@@ -282,7 +282,7 @@ describe Burl::Serve do
       # What it may do here is `GET` and write no row, and the specs
       # under "the import link" hold it to that.
       Burl::Serve::Host::ROUTES.should eq(
-        ["/", "/host", "/roots", "/burl", "/file/:hash", "/session", "/receive", "/import-link", "/fork", "/titles", "/nonce"])
+        ["/", "/host", "/roots", "/burl", "/file/:hash", "/session", "/receive", "/import-link", "/fork", "/titles", "/nonce", "/pair", "/pair/:id"])
       (Burl::Serve::Host::ROUTES - ["/import-link"]).each do |route|
         route.should_not match(/resolve|import|drain|upload|merge|conflict/i)
       end
@@ -300,7 +300,7 @@ describe Burl::Serve do
       Burl::Serve::Web::SESSION_ROUTE.should eq("/session")
       Burl::Serve::Host::RECEIVE_ROUTE.should eq("/receive")
       Burl::Serve::Host::FORK_ROUTE.should eq("/fork")
-      Burl::Serve::Host::NON_GET_ROUTES.should eq(["/session", "/receive", "/fork"])
+      Burl::Serve::Host::NON_GET_ROUTES.should eq(["/session", "/receive", "/fork", "/pair"])
       Burl::Serve::Host::NON_GET_ROUTES.each do |route|
         Burl::Serve::Host::ROUTES.should contain(route)
       end
