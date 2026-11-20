@@ -3,6 +3,7 @@ require "burl-md"
 require "./database"
 require "./notes"
 require "./attribution"
+require "./serve"
 
 module Burl
   # What burl's Android app asks of the engine (plan 1507, SLICE
@@ -123,6 +124,75 @@ module Burl
       notes = Notes.new(@db.db)
       note = notes.find(note_id) || raise Refused.new("note #{note_id} is not in this copy")
       File.join(directory, HtmlExport::NOTES_DIR, HtmlExport.filename_for(note))
+    end
+
+    # What one sync did: what home said of the answers sent (nil when the
+    # copy was the first pull and there was nothing to send), and the fork
+    # brought back.
+    record Synced, sent : Serve::Client::Sent?, forked : Serve::Client::Forked
+
+    # The phone's first pull, before it holds any copy: home's fork of the
+    # note `stable_id` and its subtree, written to `path` (plan 1507,
+    # DROID-PULL). Home is identified first and pinned on first use, so
+    # every later sync is refused if a different machine answers.
+    def self.pull_first(base_url : String, code : String, stable_id : String, path : String) : Serve::Client::Forked
+      reach(base_url) { Serve::Client.authenticate(base_url, code) }
+      Serve::Client.fork(base_url, code, stable_id, path)
+    end
+
+    # What the picker offers, before the first pull: home is identified
+    # and pinned as `pull_first` does, then asked for its titles, each
+    # answer proved to come from the key just pinned (REVIEW 1578 Q4).
+    record Offer, fingerprint : String, titles : Array(Serve::Client::Title)
+
+    def self.offer(base_url : String, code : String) : Offer
+      identity, _ = reach(base_url) { Serve::Client.authenticate(base_url, code) }
+      Offer.new(identity.fingerprint, Serve::Client.titles(base_url, code, identity))
+    end
+
+    # Runs a call to home, and turns a socket that could not connect into
+    # the client's own Unreachable, in `Client.send`'s words. The client's
+    # `/host` request lets Socket::ConnectError through as it is, and the
+    # phone needs one way to say "home did not answer" (measured in
+    # phone_sync_spec, 2026-11-19).
+    def self.reach(base_url : String, &)
+      yield
+    rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError
+      raise Serve::Client::Unreachable.new(Serve::Client.unreachable_sentence(base_url))
+    end
+
+    private def reach(base_url : String, &)
+      PhoneEngine.reach(base_url) { yield }
+    end
+
+    # The copy id of the fork this copy is, or nil when it is not a fork.
+    def held_copy_id : String?
+      @db.db.query_one?("SELECT copy_id FROM published_copies WHERE is_copy = 1 LIMIT 1", as: String)
+    end
+
+    # One sync: send this copy home, then pull a fresh fork of `stable_id`
+    # that retires the fork this copy was. Sending comes first, so answers
+    # typed here reach home before the copy is replaced (REVIEW 1512, item
+    # 4), and home forgets this fork only once that send has drained it.
+    # If the send fails, nothing is pulled and the copy is left as it is.
+    # On success the file at the copy's path is the new fork, opened and,
+    # if pages were published, published again.
+    def sync(base_url : String, code : String, stable_id : String) : Synced
+      held = held_copy_id || raise Refused.new("this copy did not come from home, so it cannot sync")
+      reach(base_url) { Serve::Client.authenticate(base_url, code) }
+      path = @db.path
+      @db.save
+      sent = Serve::Client.send(base_url, code, path)
+      fresh = "#{path}.pulling"
+      forked = Serve::Client.fork(base_url, code, stable_id, fresh, retire: held)
+      @db.close
+      {path, "#{path}-wal", "#{path}-shm"}.each { |old| File.delete?(old) }
+      File.rename(fresh, path)
+      @db = Database.open(path)
+      if directory = @pages_dir
+        publish(directory)
+      end
+      Synced.new(sent, forked)
     end
 
     # Closes the copy. Calling it twice is harmless: the app closes on

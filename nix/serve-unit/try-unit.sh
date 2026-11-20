@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Runs the burl-serve unit's own command line, in the unit's own evaluated
+# environment, against a scratch notebook and a scratch home -- never the
+# real ones, and without systemd (plan 1507, DROID-PULL). A unit gets a
+# minimal environment, so "it works in my shell" proves nothing about it:
+# this starts the serve exactly as the unit would, twice, and checks
+#   1. it answers on its port, gated (401 for /host without a code);
+#   2. its host key lands in the scratch home's ~/.config, where an
+#      interactive serve keeps it;
+#   3. a second start presents the same key (the phone's pin survives a
+#      restart).
+# Usage: nix/serve-unit/try-unit.sh   (from the repository root)
+set -euo pipefail
+root=$(pwd)
+work=$(mktemp -d)
+trap 'kill "${pid:-0}" 2>/dev/null || true; rm -rf "$work"' EXIT
+home=$work/home
+mkdir -p "$home"
+port=$(( 20000 + RANDOM % 20000 ))
+
+# The unit as home-manager would build it, from the module itself.
+service=$(nix eval --impure --json --expr "
+  let
+    flake = builtins.getFlake \"git+file://$root\";
+    pkgs = flake.inputs.nixpkgs.legacyPackages.\${builtins.currentSystem};
+    lib = pkgs.lib;
+    stub = { options.systemd.user.services = lib.mkOption {
+      type = lib.types.attrsOf lib.types.anything; default = {}; }; };
+    ev = lib.evalModules {
+      modules = [ stub flake.homeManagerModules.burl-serve
+        { config.services.burl-serve = { enable = true; notebook = \"$work/home.burl\"; port = $port; }; } ];
+      specialArgs = { inherit pkgs; };
+    };
+  in ev.config.systemd.user.services.burl-serve.Service")
+exec_start=$(jq -r .ExecStart <<<"$service")
+mapfile -t envs < <(jq -r '.Environment[]' <<<"$service" | sed "s|%h|$home|g")
+binary=$(awk '{print $1}' <<<"$exec_start" | tr -d "'")
+echo "ExecStart: $exec_start"
+printf 'Environment: %s\n' "${envs[@]}"
+
+nix build --no-link "$(dirname "$(dirname "$binary")")" >/dev/null
+env -i HOME="$home" "${envs[@]}" "$binary" create "$work/home.burl" >/dev/null
+
+start() {  # start once, as the unit would: the env above and nothing else
+  : > "$work/serve.log"
+  env -i HOME="$home" "${envs[@]}" bash -c "exec $exec_start" > "$work/serve.log" 2>&1 &
+  pid=$!
+  for _ in $(seq 1 50); do grep -q '^code ' "$work/serve.log" && return 0; sleep 0.2; done
+  echo "FAIL: serve did not print a code"; cat "$work/serve.log"; exit 1
+}
+stop() { kill "$pid"; wait "$pid" 2>/dev/null || true; }
+
+start
+status=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/host")
+[ "$status" = 401 ] || { echo "FAIL: /host without a code answered $status, not 401"; exit 1; }
+echo "ok: answers on $port, gated (401)"
+key=$home/.config/burl/serve_host_key
+[ -f "$key" ] || { echo "FAIL: no host key at $key"; ls -R "$home"; exit 1; }
+first=$(sha256sum < "$key")
+echo "ok: host key at ~/.config/burl/serve_host_key"
+grep -E '^(serving|routes)' "$work/serve.log"
+stop
+
+start
+second=$(sha256sum < "$key")
+[ "$first" = "$second" ] || { echo "FAIL: the host key changed across a restart"; exit 1; }
+echo "ok: the same host key after a restart"
+stop
+echo "unit: all checks passed"

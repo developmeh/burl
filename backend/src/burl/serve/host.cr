@@ -158,7 +158,7 @@ module Burl
       # `/receive` drains, and it is named here in full rather than as a
       # shape, which is the decision #448 is.
       ROUTES = ["/", "/host", "/roots", "/burl", "/file/:hash",
-                Web::SESSION_ROUTE, RECEIVE_ROUTE, Web::IMPORT_LINK_ROUTE]
+                Web::SESSION_ROUTE, RECEIVE_ROUTE, Web::IMPORT_LINK_ROUTE, FORK_ROUTE, TITLES_ROUTE]
 
       # The 409's body when the notebook being served was replaced on disk
       # and a request was refused for it (`ReplacedRefused`), in the
@@ -196,7 +196,7 @@ module Burl
       # sentence #448's own scoping found could be true of the comment
       # and false of the dispatch at the same time, which a `.size` a
       # spec reads cannot be.
-      NON_GET_ROUTES = [Web::SESSION_ROUTE, RECEIVE_ROUTE]
+      NON_GET_ROUTES = [Web::SESSION_ROUTE, RECEIVE_ROUTE, FORK_ROUTE]
 
       # What a by-hash request's path starts with. Split out because
       # `/file/<hash>` is matched by prefix where the whole-path routes
@@ -341,6 +341,7 @@ module Burl
                      @log : IO? = STDERR,
                      @host_key : HostKey = HostKey.generate,
                      @receive_enabled : Bool = false,
+                     @forks_enabled : Bool = false,
                      @max_receive_bytes : Int64 = MAX_RECEIVE_BYTES,
                      @source_address : Proc(String?) = -> { Discovery.source_address },
                      @address_poll : Time::Span = ADDRESS_POLL,
@@ -445,6 +446,7 @@ module Burl
           case path
           when Web::SESSION_ROUTE then return serve_session_exchange(context)
           when RECEIVE_ROUTE      then return serve_receive(context)
+          when FORK_ROUTE         then return serve_fork(context)
           end
         end
 
@@ -504,6 +506,7 @@ module Burl
         case
         when path == "/host"                then serve_host_key(context)
         when path == "/roots"               then serve_roots(context)
+        when path == TITLES_ROUTE           then serve_titles(context)
         when path == "/burl"                then serve_snapshot(context)
         when path == Web::IMPORT_LINK_ROUTE then serve_import_link(context)
         when path.starts_with?(FILE_PREFIX) then serve_blob(context, path[FILE_PREFIX.size..])
@@ -1284,3 +1287,5 @@ module Burl
     end
   end
 end
+
+require "./host_phone"

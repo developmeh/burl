@@ -8,6 +8,7 @@ require "uri"
 require "./host_key"
 require "./known_hosts"
 require "./client_send"
+require "./client_phone"
 
 module Burl
   module Serve

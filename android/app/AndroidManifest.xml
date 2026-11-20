@@ -4,6 +4,9 @@
      app's private files with `adb shell run-as`, which needs it. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="co.burl.droid">
+    <!-- DROID-PULL: the engine opens a socket to home over the VPN. Android
+         checks this at the socket, so native code needs it too. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application android:label="burl" android:extractNativeLibs="false"
         android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar"
         android:debuggable="true">

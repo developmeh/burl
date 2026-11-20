@@ -7,7 +7,12 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
+import android.widget.LinearLayout
+import android.window.OnBackInvokedDispatcher
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -25,6 +30,9 @@ object Engine {
     external fun publish(directory: String): String
     external fun answer(note: Long, question: Int, option: Int, want: Boolean): String
     external fun close(): String
+    external fun pull(baseUrl: String, code: String, note: String, path: String, appDir: String): String
+    external fun sync(baseUrl: String, code: String, note: String): String
+    external fun offer(baseUrl: String, code: String, appDir: String): String
 }
 
 // Plan 1507, SLICE DROID-ENGINE: the phone shows its copy of a notebook as
@@ -38,20 +46,31 @@ object Engine {
 class MainActivity : Activity() {
     companion object {
         const val TAG = "burl-engine"
-        // A notebook reaches the app with `adb shell run-as` until the phone
-        // pulls its own (SLICE DROID-PULL).
+        // The copy the phone holds: pulled from home (SLICE DROID-PULL), or
+        // put there with `adb shell run-as` for a test.
         const val NOTEBOOK = "phone.burl"
+        // What the phone remembers between runs: home's address and the
+        // note it carries, so Sync asks only for the code.
+        const val PREFS = "pull"
 
         // Wires every option of every answerable card to the bridge. `want`
         // is the state the tap asks for, so a doubled delivery cannot undo
         // an answer (a second tap on a chosen option asks for what it has).
+        // A click answers only when a pointerdown on the same option, on
+        // this page, began it in the last second: a click that reaches a
+        // freshly loaded page with no touch of its own is dropped (TapGate
+        // says why). GENERATION is the page's number from TapGate.
         const val TAP_JS = """
             document.querySelectorAll('section.burl-question[data-burl-note] li[data-burl-option]')
               .forEach(function (li) {
                 li.style.cursor = 'pointer';
+                var down = 0;
+                li.addEventListener('pointerdown', function () { down = Date.now(); });
                 li.addEventListener('click', function () {
+                  var began = down; down = 0;
+                  if (!began || Date.now() - began > 1000) return; // TAP-DOWN
                   var s = li.closest('section');
-                  burl.answer(s.dataset.burlNote, +s.dataset.burlQuestion, +li.dataset.burlOption,
+                  burl.answer(GENERATION, s.dataset.burlNote, +s.dataset.burlQuestion, +li.dataset.burlOption,
                               !li.classList.contains('burl-question-chosen'));
                 });
               });
@@ -70,6 +89,14 @@ class MainActivity : Activity() {
     // Where the reader was when an answer redrew the page; -1 for none.
     // Without it the redraw jumped back to the top (seen on the S24).
     private var restoreScroll = -1
+    // One answer per page, from the page showing.
+    private val taps = TapGate()
+    // Holds whichever screen is showing, inside the system bars' insets.
+    private lateinit var root: FrameLayout
+    private lateinit var screens: Screens
+    private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
+    // What Back does on the screen showing; null leaves the app.
+    private var back: (() -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -94,7 +121,7 @@ class MainActivity : Activity() {
 
             override fun onPageFinished(view: WebView, url: String) {
                 pageUrl = url
-                view.evaluateJavascript(TAP_JS, null)
+                view.evaluateJavascript(TAP_JS.replace("GENERATION", taps.newPage().toString()), null)
                 val y = restoreScroll
                 if (y >= 0) {
                     restoreScroll = -1
@@ -108,35 +135,179 @@ class MainActivity : Activity() {
         // The padding goes on a frame around the WebView, because a WebView
         // ignores its own padding: the first build padded the WebView and
         // the page still ran under both bars.
-        val root = FrameLayout(this)
-        root.addView(web, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        root = FrameLayout(this)
+        screens = Screens(this)
         root.setOnApplyWindowInsetsListener { v, insets ->
-            val bars = insets.getInsets(WindowInsets.Type.systemBars())
+            val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime()) // the keyboard too, so the connect button stays above it
             v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             insets
         }
         setContentView(root)
+        onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
+            back?.invoke() ?: finish()
+        }
 
         engine.execute {
             System.loadLibrary("burl")
-            val notebook = File(filesDir, NOTEBOOK)
-            if (!notebook.exists()) {
-                show("No notebook on this phone yet. From the laptop: adb push copy.burl /data/local/tmp/ && " +
-                     "adb shell run-as co.burl.droid cp /data/local/tmp/copy.burl files/$NOTEBOOK")
+            if (File(filesDir, NOTEBOOK).exists()) openNotebook() else runOnUiThread { firstRun() }
+        }
+    }
+
+    private fun showScreen(view: View, onBack: (() -> Unit)?) {
+        // The WebView is kept across screens. Detach it from the screen it
+        // was on, unless `view` is the screen that now holds it: detaching
+        // it unconditionally emptied the notebook screen (seen on the S24).
+        var at = web.parent
+        while (at != null && at !== view) at = at.parent
+        if (at == null) (web.parent as? ViewGroup)?.removeView(web)
+        root.removeAllViews()
+        root.addView(view, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        back = onBack
+    }
+
+    private fun address() = prefs.getString("address", "") ?: ""
+
+    // "100.64.0.7:7373" as typed, or a whole URL.
+    private fun baseUrl(address: String) = if (address.contains("://")) address else "http://$address"
+
+    // android-first-run.svg.
+    private fun firstRun() = showScreen(screens.firstRun(
+        onConnect = { connect(Purpose.Offer, null) },
+        onLink = {
+            // The open-link sheet is android-open-link.svg, which DROID-SCREENS
+            // builds (note 1564); until then the tap says so.
+            Toast.makeText(this, "Opening a burl link comes with the open-link screen, not built yet",
+                Toast.LENGTH_LONG).show()
+        }), null)
+
+    // android-connect.svg, for whichever call needs the code next.
+    private fun connect(purpose: Purpose, problem: String?) {
+        val held = File(filesDir, NOTEBOOK).exists()
+        showScreen(screens.connect(address(), purpose, problem,
+            back = { if (held) showNotebook() else firstRun() },
+            onConnect = { addr, code ->
+                prefs.edit().putString("address", addr).apply()
+                when (purpose) {
+                    is Purpose.Offer -> offer(addr, code)
+                    is Purpose.Pull -> pull(addr, code, purpose.note)
+                    is Purpose.Sync -> sync(addr, code, purpose.note)
+                }
+            }), { if (held) showNotebook() else firstRun() })
+    }
+
+    private fun busy(words: String) = showScreen(screens.screen(screens.bar("burl", null, null),
+        screens.text(words, 15f, Palette.MUTED, gravity = Gravity.CENTER).apply { setPadding(0, screens.dp(120), 0, 0) },
+        null), null)
+
+    private fun offer(addr: String, code: String) {
+        busy("Asking home what it holds…")
+        engine.execute {
+            val answer = Engine.offer(baseUrl(addr), code, applicationInfo.dataDir)
+            Log.i(TAG, "offer $addr: ${answer.take(80)}")
+            runOnUiThread {
+                if (!answer.startsWith("ok:")) { connect(Purpose.Offer, answer.removePrefix("error:")); return@runOnUiThread }
+                val offered = Offer.parse(answer.removePrefix("ok:"))
+                pick(addr, code, offered)
+            }
+        }
+    }
+
+    // android-pick.svg.
+    private fun pick(addr: String, code: String, offered: Offer) {
+        val host = Uri.parse(baseUrl(addr)).host ?: addr
+        showScreen(screens.pick(host, offered, prefs.getString("note", null),
+            back = { connect(Purpose.Offer, null) },
+            onPull = { id ->
+                prefs.edit().putString("label", offered.label(id)).apply()
+                pull(addr, code, id)
+            }), { connect(Purpose.Offer, null) })
+    }
+
+    // The first pull, or a pull of a different note: the copy held is
+    // closed and replaced. The code is the one the list was fetched with,
+    // and when it has changed since, the connect screen asks for the
+    // current one and pulls straight after.
+    private fun pull(addr: String, code: String, note: String) {
+        val label = prefs.getString("label", note) ?: note
+        busy("Pulling $label…")
+        engine.execute {
+            if (opened) { Log.i(TAG, "close: ${Engine.close()}"); opened = false }
+            val target = File(filesDir, NOTEBOOK)
+            val pulling = File(filesDir, "$NOTEBOOK.pulling")
+            val answer = Engine.pull(baseUrl(addr), code, note, pulling.path, applicationInfo.dataDir)
+            Log.i(TAG, "pull $note from $addr: $answer")
+            if (!answer.startsWith("ok:")) {
+                pulling.delete()
+                runOnUiThread {
+                    if (target.exists()) Toast.makeText(this, "Kept the copy you had.", Toast.LENGTH_LONG).show()
+                    connect(Purpose.Pull(note, label), answer.removePrefix("error:"))
+                }
+                if (target.exists()) openNotebook(quiet = true)
                 return@execute
             }
-            // The phone names its writes by its model: Android's own
-            // hostname is "localhost".
-            val opening = Engine.open(notebook.path, Build.MODEL, applicationInfo.dataDir)
-            Log.i(TAG, "open ${notebook.path} as ${Build.MODEL}: $opening")
-            if (!opening.startsWith("ok:")) { show(opening); return@execute }
-            opened = true
-            val index = Engine.publish(pagesDir)
-            Log.i(TAG, "publish: $index")
-            if (!index.startsWith("ok:")) { show(index); return@execute }
-            load(index.removePrefix("ok:"))
+            for (suffix in listOf("", "-wal", "-shm")) File(target.path + suffix).delete()
+            pulling.renameTo(target)
+            prefs.edit().putString("note", note).apply()
+            openNotebook()
         }
+    }
+
+    private fun sync(addr: String, code: String, note: String) {
+        busy("Sending your answers home, then pulling a fresh copy…")
+        engine.execute {
+            val answer = Engine.sync(baseUrl(addr), code, note)
+            Log.i(TAG, "sync $note with $addr: $answer")
+            if (!answer.startsWith("ok:")) {
+                runOnUiThread { connect(Purpose.Sync(note), answer.removePrefix("error:")) }
+                return@execute
+            }
+            val (conflicts, _, _) = answer.removePrefix("ok:").split('\t')
+            runOnUiThread {
+                Toast.makeText(this, if (conflicts == "0") "Synced." else "Synced; home kept $conflicts conflict(s) for you to settle there.",
+                    Toast.LENGTH_LONG).show()
+            }
+            publishAndShow()
+        }
+    }
+
+    // On the engine thread: open the copy held and show it.
+    private fun openNotebook(quiet: Boolean = false) {
+        val notebook = File(filesDir, NOTEBOOK)
+        // The phone names its writes by its model: Android's own
+        // hostname is "localhost".
+        val opening = Engine.open(notebook.path, Build.MODEL, applicationInfo.dataDir)
+        Log.i(TAG, "open ${notebook.path} as ${Build.MODEL}: $opening")
+        if (!opening.startsWith("ok:")) { show(opening); return }
+        opened = true
+        if (!quiet) publishAndShow()
+    }
+
+    // On the engine thread.
+    private fun publishAndShow() {
+        val index = Engine.publish(pagesDir)
+        Log.i(TAG, "publish: $index")
+        if (!index.startsWith("ok:")) { show(index); return }
+        runOnUiThread { showNotebook() }
+        load(index.removePrefix("ok:"))
+    }
+
+    // The page, under a bar whose chip syncs. The sync sheet and the chip's
+    // age are android-sync-running.svg and friends, DROID-SCREENS' work.
+    private fun showNotebook() {
+        val note = prefs.getString("note", null)
+        val chip = screens.chip("Sync", note != null).apply {
+            setOnClickListener {
+                if (note == null) Toast.makeText(this@MainActivity,
+                    "This copy was not pulled from home, so there is nothing to sync it with.", Toast.LENGTH_LONG).show()
+                else connect(Purpose.Sync(note), null)
+            }
+        }
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(screens.bar("burl", null, chip))
+        (web.parent as? ViewGroup)?.removeView(web)
+        column.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        showScreen(column, null)
     }
 
     override fun onDestroy() {
@@ -161,20 +332,25 @@ class MainActivity : Activity() {
     }
 
     // On the engine thread.
-    private fun answer(note: Long, question: Int, option: Int, want: Boolean) {
+    private fun answer(generation: Int, note: Long, question: Int, option: Int, want: Boolean) {
         val result = Engine.answer(note, question, option, want)
         Log.i(TAG, "answer note=$note question=$question option=$option want=$want: $result")
         if (result.startsWith("ok:")) runOnUiThread {
             restoreScroll = web.scrollY
             web.loadUrl("file://" + result.removePrefix("ok:"))
         }
-        else runOnUiThread { Toast.makeText(this, result.removePrefix("error:"), Toast.LENGTH_LONG).show() }
+        else {
+            // Nothing reloads, so this page may answer again.
+            taps.release(generation)
+            runOnUiThread { Toast.makeText(this, result.removePrefix("error:"), Toast.LENGTH_LONG).show() }
+        }
     }
 
     private fun load(path: String) = runOnUiThread { web.loadUrl("file://$path") }
 
     private fun show(message: String) = runOnUiThread {
         Log.w(TAG, message)
+        showNotebook()
         web.loadDataWithBaseURL(null, "<html><body><p>" + android.text.Html.escapeHtml(message) + "</p></body></html>",
             "text/html", "utf-8", null)
     }
@@ -196,14 +372,18 @@ class MainActivity : Activity() {
     // must add a defence here first.
     inner class Bridge {
         @JavascriptInterface
-        fun answer(note: String, question: Int, option: Int, want: Boolean) {
+        fun answer(generation: Int, note: String, question: Int, option: Int, want: Boolean) {
             val page = pageUrl
             if (!LinkPolicy.isLocal(page, pagesDir)) { // BRIDGE-GUARD
                 Log.w(TAG, "bridge refused: $page is not the published notebook")
                 return
             }
             val id = note.toLongOrNull() ?: return
-            engine.execute { this@MainActivity.answer(id, question, option, want) }
+            if (!taps.admit(generation)) { // TAP-GATE
+                Log.w(TAG, "tap dropped: page $generation already answered or replaced (note=$id option=$option want=$want)")
+                return
+            }
+            engine.execute { this@MainActivity.answer(generation, id, question, option, want) }
         }
     }
 }

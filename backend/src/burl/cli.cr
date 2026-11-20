@@ -1507,7 +1507,7 @@ module Burl
     # the secret is in memory and never in the `.burl`, and stopping the
     # server ends it.
     private def self.serve(argv : Array(String), stdout : IO, stderr : IO) : Int32
-      positional, flags = options(argv, %w[bind port receive])
+      positional, flags = options(argv, %w[bind port receive forks])
       return usage(stderr) unless positional.size == 1
 
       bind = flags["bind"]? || Serve::Host::DEFAULT_BIND
@@ -1518,6 +1518,9 @@ module Burl
       # decision, and "serves read-only" has to stay a real thing
       # `serve` can mean rather than something #448 quietly retired.
       receive = boolean(flags, "receive") || false
+      # The same rule for the phone's fork-on-request route (plan 1507,
+      # DROID-PULL): it writes at home, so it is off unless asked for.
+      forks = boolean(flags, "forks") || false
 
       with_database(positional[0]) do |db|
         gate = Serve::Gate.new
@@ -1526,7 +1529,7 @@ module Burl
         # server is never a side effect on the machine; persistence
         # belongs here, in the verb somebody typed.
         host_key = Serve::HostKey.load
-        host = Serve::Host.new(db, gate, host_key: host_key, receive_enabled: receive)
+        host = Serve::Host.new(db, gate, host_key: host_key, receive_enabled: receive, forks_enabled: forks)
         address = host.bind(bind, port)
 
         stdout.puts "serving #{positional[0]} on http://#{address.address}:#{address.port}"

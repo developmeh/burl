@@ -147,3 +147,54 @@ module BurlJni
     @@engine
   end
 end
+
+# Engine.pull(baseUrl, code, note, path, appDir): the first pull, before
+# any copy is open (plan 1507, DROID-PULL). Points HOME and XDG at `appDir`
+# first, so home's pin lands in the app's own known_hosts. Answers the new
+# fork's copy id; the app then opens `path` with Engine.open.
+fun jni_pull = "Java_co_burl_droid_Engine_pull"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, note : Void*, path : Void*, app_dir : Void*) : Void*
+  BurlJni.answer(env) do
+    Burl::PhoneEngine.home!(BurlJni.from_jstring(env, app_dir))
+    Burl::PhoneEngine.pull_first(BurlJni.from_jstring(env, base_url), BurlJni.from_jstring(env, code),
+      BurlJni.from_jstring(env, note), BurlJni.from_jstring(env, path)).copy_id
+  end
+end
+
+# Engine.sync(baseUrl, code, note): sends the open copy home, then pulls a
+# fresh fork of `note` retiring the one it was. Answers three fields split
+# by tabs: conflicts home reported, what home did with the old fork, and
+# the new copy id.
+fun jni_sync = "Java_co_burl_droid_Engine_sync"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, note : Void*) : Void*
+  BurlJni.answer(env) do
+    synced = BurlJni.engine.sync(BurlJni.from_jstring(env, base_url), BurlJni.from_jstring(env, code),
+      BurlJni.from_jstring(env, note))
+    [synced.sent.try(&.conflict_count) || 0, synced.forked.retired || "", synced.forked.copy_id].join('\t')
+  end
+end
+
+# Engine.offer(baseUrl, code, appDir): home's titles for the picker, before
+# any copy is held (REVIEW 1578 Q4). Answers JSON:
+# {"fingerprint": "...", "notes": [{"id", "parent", "title", "count"}]}.
+fun jni_offer = "Java_co_burl_droid_Engine_offer"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, app_dir : Void*) : Void*
+  BurlJni.answer(env) do
+    Burl::PhoneEngine.home!(BurlJni.from_jstring(env, app_dir))
+    offer = Burl::PhoneEngine.offer(BurlJni.from_jstring(env, base_url), BurlJni.from_jstring(env, code))
+    JSON.build do |json|
+      json.object do
+        json.field "fingerprint", offer.fingerprint
+        json.field "notes" do
+          json.array do
+            offer.titles.each do |t|
+              json.object do
+                json.field "id", t.id
+                json.field "parent", t.parent
+                json.field "title", t.title
+                json.field "count", t.count
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end
