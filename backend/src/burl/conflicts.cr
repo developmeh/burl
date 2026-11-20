@@ -410,6 +410,7 @@ module Burl
       end
 
       tables = {} of String => Hash(String, TableCells::Row)
+      drains = {} of {String, String} => Hash(String, TableCells::Row)?
       rows.map do |(id, import_id, note_sid, title, block_sid, base_h, mine_h, theirs_h, live_text, created, format, set, attachment, cell)|
         if attachment
           next attachment_pending(db, id, import_id, note_sid, title, block_sid,
@@ -442,7 +443,7 @@ module Burl
             mine_o.try { |o| render_fields(live_o || o, asked) },
             render_fields(theirs_o, asked), asked, settled, created, nil, set)
         else
-          block_pending(db, tables, id, import_id, note_sid, title, block_sid, view, base_h, mine_h, theirs_h,
+          block_pending(db, tables, drains, id, import_id, note_sid, title, block_sid, view, base_h, mine_h, theirs_h,
             live_text, created, set, cell)
         end
       end
@@ -453,6 +454,7 @@ module Burl
     # its column, its row and what the drain merged around it. `tables` is
     # `#pending`'s cache of each note's live table rows.
     private def self.block_pending(db : Database, tables : Hash(String, Hash(String, TableCells::Row)),
+                                   drains : Hash({String, String}, Hash(String, TableCells::Row)?),
                                    id : Int64, import_id : String, note_sid : String, title : String?,
                                    block_sid : String, view : Bool, base_h : String?, mine_h : String?,
                                    theirs_h : String, live_text : String?, created : String, set : String,
@@ -463,13 +465,21 @@ module Burl
       mine_line = mine_h.try { live_text || mine_at_drain }
       table_row = set == "body" ? (tables[note_sid] ||= live_table_rows(db, note_sid))[block_sid]? : nil
       if cell
+        # The column is the one the drain asked about, named from its own
+        # tree, and home's value is read from wherever that column is now:
+        # after a later move the index names another column. With the
+        # drain's tree gone, the live name is all there is, and answering
+        # is refused (`#cell_line`).
+        drain_row = (drains[{import_id, note_sid}] ||= drain_table_rows(db, import_id, note_sid)).try(&.[block_sid]?)
+        at = live_index(drain_row, table_row, cell) || cell
+        column = drain_row.try { |r| TableCells.column(r, cell) } || table_row.try { |r| TableCells.column(r, cell) }
         merged = merged_cells(cell, base_line, mine_at_drain, theirs_b.text, table_row)
         Pending.new(id, import_id, note_sid, title, block_sid, false, view,
           base_line.try { |l| BurlMd::TableSource.cell(l, cell) },
-          mine_line.try { |l| BurlMd::TableSource.cell(l, cell) },
+          mine_line.try { |l| BurlMd::TableSource.cell(l, mine_h && live_text ? at : cell) },
           BurlMd::TableSource.cell(theirs_b.text, cell) || "",
           [] of String, [] of String, created, nil, set,
-          cell: cell, column: table_row.try { |r| TableCells.column(r, cell) },
+          cell: cell, column: column,
           row_label: table_row.try(&.label),
           merged_from_theirs: merged[0], merged_from_mine: merged[1])
       else
@@ -484,14 +494,7 @@ module Burl
     # The body rows of the note's tables as home holds them now, by line
     # stable id.
     private def self.live_table_rows(db : Database, note_sid : String) : Hash(String, TableCells::Row)
-      lines = [] of {String, String}
-      db.db.query(<<-SQL, note_sid) do |rs|
-        SELECT b.stable_id, b.text FROM blocks b JOIN notes n ON n.id = b.note_id
-        WHERE n.stable_id = :sid ORDER BY b.ordinal
-        SQL
-        rs.each { lines << {rs.read(String), rs.read(String)} }
-      end
-      TableCells.rows(lines)
+      live_table_rows(db.db, note_sid)
     end
 
     # A cell row's neighbours the drain merged, by column name: those
@@ -827,33 +830,46 @@ module Burl
     # the row's other cells, and home may have edited them since (R2:
     # "Choosing changes Owner only.").
     #
-    # The cell is found by its index, so the write is refused unless the
-    # live cell still holds the value home's row had at the drain. Should
-    # the row have lost the cell, or a later import moved the table's
-    # columns (`TableRemap`), the index would name a neighbour, and
-    # theirs' value would land under another column with nothing to say
-    # so (burl-support's F2, 2026-11-16). Home editing that cell since the
-    # drain is refused the same way: the person is shown its new value as
-    # mine, and the row is theirs to edit by hand.
-    # The guard is by value, so a move that puts an equal value at that
-    # index passes it -- two empty cells, most likely -- and theirs' value
-    # then lands under the moved-in column. The column name at the drain is
-    # not stored, which is what a stricter guard would need.
+    # The cell is stored by its index at the drain, and a later move of
+    # the table's columns (by hand, or by an import's `TableRemap`) makes
+    # that index name another column. So the column is named from the
+    # drain's own tree and found by that name in the live table
+    # (`#live_index`). Before 2026-11-20 the index was used as it stood,
+    # guarded by value only, and a move that left an equal value there
+    # (two empty cells) wrote theirs under the moved-in column (plan 1009
+    # backlog; burl-support's F2, 2026-11-16).
+    #
+    # Refused, rather than written by position, when that column cannot
+    # be found: the drain's tree is no longer kept (a compaction collects
+    # it), or the column is gone or its name is repeated. Then, as
+    # before, refused unless the cell still holds the value home's row
+    # had at the drain: home editing it since is shown as mine, and the
+    # row is the person's to edit by hand.
     private def self.cell_line(db : Database, conn : DB::Connection, row : Pending, cell : Int32,
                                text : String) : String
       live = conn.query_one?("SELECT text FROM blocks WHERE stable_id = :sid", row.block_stable_id, as: String)
       raise Error.new("conflict #{row.id} is about a table row this note no longer holds") unless live
+      drain_row = drain_table_rows(db, row.import_id, row.note_stable_id).try(&.[row.block_stable_id]?)
+      column = row.column || "cell #{cell + 1}"
+      unless drain_row
+        raise Error.new("the import's own copy of this table is no longer kept, so which column #{column} " \
+                        "was cannot be checked. Edit the row by hand, then keep mine to retire this conflict")
+      end
+      at = live_index(drain_row, live_table_rows(conn, row.note_stable_id)[row.block_stable_id]?, cell)
+      unless at
+        raise Error.new("#{column} is no longer a column of this table, or its name is repeated. " \
+                        "Edit the row by hand, then keep mine to retire this conflict")
+      end
       drained = conn.query_one?("SELECT mine_hash FROM merge_conflicts WHERE id = :id", row.id, as: Bytes?)
       at_drain = drained.try { |h| BurlMd::TableSource.cell(db.merkle.block_object(Merkle.hex(h)).text, cell) }
-      now = BurlMd::TableSource.cell(live, cell)
+      now = BurlMd::TableSource.cell(live, at)
       unless now && now == at_drain
-        column = row.column || "cell #{cell + 1}"
         found = now ? "now reads #{now.inspect}" : "is gone"
         raise Error.new("#{column} in this row #{found}, not #{at_drain.inspect} as the import left it: " \
-                        "home has edited that cell or moved the table's columns since. Edit the row by hand, " \
+                        "home has edited that cell since. Edit the row by hand, " \
                         "then keep mine to retire this conflict")
       end
-      BurlMd::TableSource.replace(live, cell, text).not_nil!
+      BurlMd::TableSource.replace(live, at, text).not_nil!
     end
 
     # A body line a resolution writes, and who it is recorded as (plan 411,

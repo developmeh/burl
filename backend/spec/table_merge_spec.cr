@@ -615,7 +615,7 @@ describe "a table conflict asks about one cell (plan 1009, TABLE-RESOLVE)" do
       blocks.set_text(line.stable_id, "| v1.69.0 | shipped |")
       id = Burl::Conflicts.pending(home).first.id
 
-      expect_raises(Burl::Conflicts::Error, /as the import left it: home has edited that cell or moved the table.s columns since/) do
+      expect_raises(Burl::Conflicts::Error, /as the import left it: home has edited that cell since/) do
         Burl::Conflicts.resolve!(home, id, Burl::Conflicts::Resolution::Theirs)
       end
       Burl::Conflicts.pending(home).map(&.id).should eq([id])
@@ -649,11 +649,11 @@ describe "a table conflict asks about one cell (plan 1009, TABLE-RESOLVE)" do
     end
   end
 
-  # The cell is found by its index, so once home's row says something
-  # else there -- its columns moved by a later import, or that cell
-  # edited since -- taking theirs would write under the wrong column or
-  # over a newer value (burl-support's F2). It is refused instead.
-  it "refuses to take theirs once the row's columns moved after the import" do
+  # Once home's row has its columns moved after the import, the index
+  # names another column (burl-support's F2). Until 2026-11-20 this was
+  # refused; the column is now found by the name the drain gave it, so
+  # theirs lands under Owner, where it moved to, and Due is untouched.
+  it "takes theirs under the column it asked about once the row's columns moved after the import" do
     with_table_fork do |home, copy_path|
       collide_on_owner(home, copy_path)
       home.import_from!(copy_path)
@@ -665,11 +665,9 @@ describe "a table conflict asks about one cell (plan 1009, TABLE-RESOLVE)" do
       blocks.set_text(lines[5].stable_id, "| v1.68.1 | done | 2026-11-01 | Paul |")
       id = Burl::Conflicts.pending(home).first.id
 
-      expect_raises(Burl::Conflicts::Error, /as the import left it: home has edited that cell or moved the table.s columns since/) do
-        Burl::Conflicts.resolve!(home, id, Burl::Conflicts::Resolution::Theirs)
-      end
-      blocks.of(note_of(home).id)[4].text.should eq("| v1.69.0 | shipped | 2026-11-30 | Paul |")
-      Burl::Conflicts.pending(home).map(&.id).should eq([id])
+      Burl::Conflicts.resolve!(home, id, Burl::Conflicts::Resolution::Theirs)
+      blocks.of(note_of(home).id)[4].text.should eq("| v1.69.0 | shipped | 2026-11-30 | lane-tbl |")
+      Burl::Conflicts.pending(home).should be_empty
     end
   end
 
@@ -679,7 +677,7 @@ describe "a table conflict asks about one cell (plan 1009, TABLE-RESOLVE)" do
       home.import_from!(copy_path)
       set_cell(home, Burl::Blocks.new(home.db), 0, "Owner", "Paul and lane-tbl")
 
-      expect_raises(Burl::Conflicts::Error, /as the import left it: home has edited that cell or moved the table.s columns since/) do
+      expect_raises(Burl::Conflicts::Error, /as the import left it: home has edited that cell since/) do
         Burl::Conflicts.resolve!(home, Burl::Conflicts.pending(home).first.id, Burl::Conflicts::Resolution::Theirs)
       end
       table_of(home).rows.first.cells[2].should eq("Paul and lane-tbl")
@@ -747,6 +745,129 @@ describe "a table conflict asks about one cell (plan 1009, TABLE-RESOLVE)" do
         {"merged", "row v1.69.0: Due", 3},
       ])
       report.blocks.select { |b| b.block_stable_id == row1 }.map { |b| {b.kind, b.cell} }.should eq([{"merged", nil}])
+    end
+  end
+end
+
+# A table with an empty Notes column, so a swap of Owner and Notes can put
+# an equal value (empty) at the conflict's index.
+private NOTES_BODY = <<-MD
+  Release tracker
+
+  | Version | Status | Owner | Notes | Due |
+  | --- | --- | --- | --- | --- |
+  | v1.69.0 | open | burl-fb |  | 2026-11-07 |
+  | v1.68.1 | done | Paul |  | 2026-11-01 |
+
+  After the table.
+  MD
+
+# Swaps columns *a* and *b* on every line of the table, as a hand edit or
+# a later import's move leaves the rows.
+private def swap_columns(db : Burl::Database, blocks : Burl::Blocks, a : Int32, b : Int32)
+  note = note_of(db)
+  table = table_of(db)
+  lines = blocks.of(note.id)
+  (table.line..table.last_line).each do |i|
+    cells = lines[i].text.strip.lchop('|').rchop('|').split('|').map(&.strip)
+    cells[a], cells[b] = cells[b], cells[a]
+    blocks.set_text(lines[i].stable_id, "| " + cells.join(" | ") + " |")
+  end
+end
+
+# Home clears v1.69.0's Owner while the copy sets it: one cell conflict on
+# Owner, home's "" kept.
+private def owner_conflict(home : Burl::Database, copy_path : String)
+  with_copy(copy_path) { |copy, blocks| set_cell(copy, blocks, 0, "Owner", "lane-tbl") }
+  set_cell(home, Burl::Blocks.new(home.db), 0, "Owner", "")
+  home.save
+  home.import_from!(copy_path).conflict_count.should eq(1)
+  pending = Burl::Conflicts.pending(home)
+  pending.first.column.should eq("Owner")
+end
+
+# Plan 1009 backlog (burl-support, 2026-11-16; measured by burl-tables on
+# 2026-11-20 at 4970e77e). A cell conflict is stored by the cell's
+# index. After a move, that index can name another column, and when that
+# column holds the value the guard compares (two empty cells), Take
+# theirs wrote the copy's value under it, and the panel already named it.
+# The column is now named from the drain's own tree, and found by that
+# name in the live table.
+describe "a table cell conflict answered after its columns moved (plan 1009 backlog)" do
+  it "M1: writes theirs under the column it asked about after home swapped two columns by hand" do
+    with_table_fork(NOTES_BODY) do |home, copy_path|
+      owner_conflict(home, copy_path)
+      swap_columns(home, Burl::Blocks.new(home.db), 2, 3)
+      home.save
+
+      pending = Burl::Conflicts.pending(home)
+      pending.first.column.should eq("Owner")
+      Burl::Conflicts.resolve!(home, pending.first.id, Burl::Conflicts::Resolution::Theirs)
+      table = table_of(home)
+      table.header.should eq(["Version", "Status", "Notes", "Owner", "Due"])
+      table.rows.first.cells.should eq(["v1.69.0", "open", "", "lane-tbl", "2026-11-07"])
+      expect_coherent(home)
+    end
+  end
+
+  it "M2: writes theirs under the column it asked about after a second import moved the columns" do
+    with_table_fork(NOTES_BODY) do |home, copy_path|
+      owner_conflict(home, copy_path)
+      with_scratch_path do |second|
+        home.publish_copy_to(second)
+        with_copy(second) { |copy, blocks| swap_columns(copy, blocks, 2, 3) }
+        home.import_from!(second).conflict_count.should eq(0)
+      end
+      table_of(home).header.should eq(["Version", "Status", "Notes", "Owner", "Due"])
+
+      pending = Burl::Conflicts.pending(home)
+      pending.first.column.should eq("Owner")
+      Burl::Conflicts.resolve!(home, pending.first.id, Burl::Conflicts::Resolution::Theirs)
+      table_of(home).rows.first.cells.should eq(["v1.69.0", "open", "", "lane-tbl", "2026-11-07"])
+      expect_coherent(home)
+    end
+  end
+
+  it "M1c: still refuses after a move when home has since written in the cell asked about" do
+    with_table_fork(NOTES_BODY) do |home, copy_path|
+      owner_conflict(home, copy_path)
+      swap_columns(home, Burl::Blocks.new(home.db), 2, 3)
+      set_cell(home, Burl::Blocks.new(home.db), 0, "Owner", "Paul")
+      home.save
+
+      pending = Burl::Conflicts.pending(home)
+      expect_raises(Burl::Conflicts::Error, /Owner in this row now reads "Paul"/) do
+        Burl::Conflicts.resolve!(home, pending.first.id, Burl::Conflicts::Resolution::Theirs)
+      end
+      table_of(home).rows.first.cells.should eq(["v1.69.0", "open", "", "Paul", "2026-11-07"])
+    end
+  end
+
+  it "refuses, rather than guess by position, when the drain's tree is no longer kept" do
+    with_table_fork(NOTES_BODY) do |home, copy_path|
+      owner_conflict(home, copy_path)
+      swap_columns(home, Burl::Blocks.new(home.db), 2, 3)
+      home.save
+      home.compact!(history_keep: 0, history_max_age_days: 0, checkpoint_dense_hours: 0,
+        checkpoint_daily_keep_days: 0, checkpoint_monthly_keep_days: 0, consumed_keep_days: 0)
+      merged = home.db.query_one("SELECT merged_root FROM imports", as: Bytes)
+      home.merkle.object(Burl::Merkle.hex(merged)).should be_nil
+
+      pending = Burl::Conflicts.pending(home)
+      expect_raises(Burl::Conflicts::Error, /no longer kept/) do
+        Burl::Conflicts.resolve!(home, pending.first.id, Burl::Conflicts::Resolution::Theirs)
+      end
+      table_of(home).rows.first.cells.should eq(["v1.69.0", "open", "", "", "2026-11-07"])
+    end
+  end
+
+  it "control: with no move, theirs still lands in its cell" do
+    with_table_fork(NOTES_BODY) do |home, copy_path|
+      owner_conflict(home, copy_path)
+      pending = Burl::Conflicts.pending(home)
+      Burl::Conflicts.resolve!(home, pending.first.id, Burl::Conflicts::Resolution::Theirs)
+      table_of(home).rows.first.cells.should eq(["v1.69.0", "open", "lane-tbl", "", "2026-11-07"])
+      expect_coherent(home)
     end
   end
 end
