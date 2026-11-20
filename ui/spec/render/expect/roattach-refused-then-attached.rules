@@ -1,0 +1,8 @@
+# Plan 285 backlog, 660 (ruled (b), coordinator 2026-10-06): the attach
+# refused on the archived `Retired handoff` (row 7) puts up "could not
+# attach"; the attach that then succeeds on `Second root note` (row 5) replaces it with its
+# own line, as `#drop_file!` does, rather than leaving the refusal up for
+# 150 frames over a file that was stored.
+mode Tree
+selected 5
+footer_file attached "wide-card.png" to "Second root note"

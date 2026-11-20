@@ -6893,6 +6893,11 @@ roattach-archived-attach	expand-all,down,down,down,down,down,down,down,attach:%W
 roattach-archived-drop	expand-all,down,down,down,down,down,down,down,drop:%WIDE%
 roattach-held-attach	down,attach:%WIDE%	4	1280x800
 roattach-held-drop	down,drop:%WIDE%	4	1280x800
+# **Plan 285 backlog, 660:** after a refused attach, a successful attach on
+# another note through the file browser (`attach:` is `#attach_file!`, the
+# browser's own call) says so in the footer, as a drop does. It used to
+# set no line of its own, so the refusal stayed up for 150 frames.
+roattach-refused-then-attached	expand-all,down,down,down,down,down,down,down,attach:%WIDE%,up,up,attach:%WIDE%
 archive-readonly-chip	expand-all,down,down,down,down,down,down,down	4	1280x800
 
 # Paul, in burl, 2026-10-06 (plan 285, frame add-file-ro-4): CONTEXT's
