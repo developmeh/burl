@@ -332,3 +332,43 @@ describe "Serve::Client with a Signed credential (ID1-PAIR)" do
     end
   end
 end
+
+describe Burl::Serve::Stopped do
+  it "stops and starts a fingerprint, in a 0600 file beside identity.json, and reads another burl's change" do
+    dir = File.join(Dir.tempdir, "burl-stopped-#{Random::Secure.hex(6)}")
+    begin
+      list = Burl::Serve::Stopped.new(dir)
+      list.stopped?("SHA256:phone").should be_false
+      list.stop!("SHA256:phone")
+      list.stopped?("SHA256:phone").should be_true
+      list.stopped?("SHA256:other").should be_false
+      File.info(list.path).permissions.value.should eq(0o600)
+
+      # Another burl, another instance, the same file.
+      Burl::Serve::Stopped.new(dir).start!("SHA256:phone")
+      list.stopped?("SHA256:phone").should be_false
+      list.list.should eq([] of String)
+    ensure
+      FileUtils.rm_rf(dir)
+    end
+  end
+
+  it "stops every machine while the file cannot be read, and will not write over it" do
+    dir = File.join(Dir.tempdir, "burl-stopped-#{Random::Secure.hex(6)}")
+    begin
+      Dir.mkdir_p(dir)
+      list = Burl::Serve::Stopped.new(dir)
+      File.write(list.path, "{not json")
+      list.stopped?("SHA256:anyone").should be_true
+      list.list.should be_nil
+      expect_raises(Burl::Serve::Stopped::Unreadable) { list.start!("SHA256:anyone") }
+      File.read(list.path).should eq("{not json")
+
+      # Control: once it is removed, nobody is stopped.
+      File.delete(list.path)
+      list.stopped?("SHA256:anyone").should be_false
+    ensure
+      FileUtils.rm_rf(dir)
+    end
+  end
+end
