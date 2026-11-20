@@ -4250,8 +4250,14 @@ module Burl
         # this reload without `#reload_body_preserving_caret!`, which keeps
         # the editor's after its own caret move.
         prior_note = @body_note_id
-        read_screen = editing_body? ? nil : caret_screen_row_to_keep(prior_note)
         row = @tree.selected_row
+        # Measured only when the reload stays on the same note, the one
+        # case `#defer_caret_screen_row!` below uses it in. Moving to
+        # another note used to measure the old one's caret anyway, and
+        # after an edit that lays the whole old note out again: 151-169 ms
+        # of the 3,000-line note when a link was followed with the editor
+        # dirty, thrown away (plan 1509, the dirty switch).
+        read_screen = editing_body? || row.try(&.item.id) != prior_note ? nil : caret_screen_row_to_keep(prior_note)
         @body_note_id = row.try(&.item.id)
         # Seeded with the note's block ids, which is what makes the next
         # flush a per-block write rather than a whole-buffer one -- and
