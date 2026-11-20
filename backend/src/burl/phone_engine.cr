@@ -24,6 +24,28 @@ module Burl
     class Refused < Exception
     end
 
+    # A pull was refused because answers on this phone have not reached
+    # home (plan 1507, SLICE DROID-QUEUE). Replacing the copy would lose
+    # them, so nothing is pulled until a sync has sent them and home has
+    # said it merged them.
+    class Waiting < Refused
+      getter count : Int32
+
+      def initialize(@count : Int32)
+        super("#{count} #{count == 1 ? "answer waits" : "answers wait"} on this phone, " \
+              "so nothing was pulled: Sync sends #{count == 1 ? "it" : "them"} home first")
+      end
+    end
+
+    # The file beside a copy that says which of its answers home has
+    # confirmed: the highest `attribution_writes` rowid that home holds.
+    # It is written when a copy is pulled (everything in it came from home)
+    # and when home confirms a send (everything up to the send). Every
+    # answer the phone writes is a new row above it, so the rows above it
+    # are the answers waiting. It sits beside the copy, not in it, so
+    # nothing the phone keeps for itself is sent home.
+    QUEUE_SUFFIX = ".queue"
+
     getter db : Database
 
     # The directory the pages were last published into.
@@ -129,15 +151,88 @@ module Burl
     # What one sync did: what home said of the answers sent (nil when the
     # copy was the first pull and there was nothing to send), and the fork
     # brought back.
-    record Synced, sent : Serve::Client::Sent?, forked : Serve::Client::Forked
+    record Synced, sent : Serve::Client::Sent?, forked : Serve::Client::Forked, answers : Int32 = 0
 
     # The phone's first pull, before it holds any copy: home's fork of the
     # note `stable_id` and its subtree, written to `path` (plan 1507,
     # DROID-PULL). Home is identified first and pinned on first use, so
     # every later sync is refused if a different machine answers.
+    #
+    # A copy already at `path` is replaced only when no answer in it is
+    # waiting (`Waiting` otherwise, before anything is fetched). The fork
+    # is written beside it and moved into place, so a pull that fails
+    # leaves the copy as it was.
     def self.pull_first(base_url : String, code : String, stable_id : String, path : String) : Serve::Client::Forked
+      waiting = pending_at(path)
+      raise Waiting.new(waiting) if waiting > 0
       reach(base_url) { Serve::Client.authenticate(base_url, code) }
-      Serve::Client.fork(base_url, code, stable_id, path)
+      fresh = "#{path}.pulling"
+      forked = Serve::Client.fork(base_url, code, stable_id, fresh)
+      replace!(fresh, path)
+      forked
+    end
+
+    # How many answers in the copy at `path` home has not confirmed: the
+    # phone's write rows above the baseline in `path` + QUEUE_SUFFIX. With
+    # no baseline (a copy pulled before DROID-QUEUE, or one pushed for a
+    # test), every row this phone wrote counts, by its host name: a copy
+    # that cannot say what home holds keeps its answers rather than risk
+    # them. Read on a connection of its own, so it works whether or not an
+    # engine has the copy open.
+    def self.pending_at(path : String) : Int32
+      return 0 unless File.exists?(path)
+      DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |db|
+        if baseline = baseline_of(path)
+          db.query_one("SELECT count(*) FROM attribution_writes WHERE rowid > ?", baseline, as: Int64).to_i32
+        else
+          db.query_one("SELECT count(*) FROM attribution_writes WHERE host = ?", Attribution.host, as: Int64).to_i32
+        end
+      end
+    end
+
+    # The baseline recorded beside `path`, or nil when there is none or it
+    # cannot be read.
+    def self.baseline_of(path : String) : Int64?
+      File.read("#{path}#{QUEUE_SUFFIX}").strip.to_i64?
+    rescue File::Error
+      nil
+    end
+
+    # Records `rowid` as what home holds of the copy at `path`, replacing
+    # the file whole so a crash leaves the old baseline or the new one.
+    def self.confirm!(path : String, rowid : Int64) : Nil
+      temp = "#{path}#{QUEUE_SUFFIX}.part"
+      File.write(temp, "#{rowid}\n")
+      File.rename(temp, "#{path}#{QUEUE_SUFFIX}")
+    end
+
+    # The highest write rowid in the database at `path`.
+    def self.last_write(path : String) : Int64
+      DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |db|
+        db.query_one("SELECT coalesce(max(rowid), 0) FROM attribution_writes", as: Int64)
+      end
+    end
+
+    # Moves the fork at `fresh` into `path`, the one way a copy is
+    # replaced, and records that home holds all of it. Refused while an
+    # answer in the copy at `path` waits: this is the guard DROID-QUEUE's
+    # rule rests on ("a pull never replaces the copy while an answer is
+    # unconfirmed", Paul, REVIEW 1512 item 4), so no caller can skip it.
+    # The copy must be closed.
+    def self.replace!(fresh : String, path : String) : Nil
+      waiting = pending_at(path)
+      if waiting > 0 # rule:pullguard
+        File.delete?(fresh)
+        raise Waiting.new(waiting)
+      end
+      {path, "#{path}-wal", "#{path}-shm"}.each { |old| File.delete?(old) }
+      File.rename(fresh, path)
+      confirm!(path, last_write(path))
+    end
+
+    # The answers in this copy that home has not confirmed.
+    def pending : Int32
+      PhoneEngine.pending_at(@db.path)
     end
 
     # What the picker offers, before the first pull: home is identified
@@ -182,17 +277,25 @@ module Burl
       reach(base_url) { Serve::Client.authenticate(base_url, code) }
       path = @db.path
       @db.save
+      answers = pending
+      covered = PhoneEngine.last_write(path)
       sent = Serve::Client.send(base_url, code, path)
+      # Home answered the send with an import (or found nothing to do), so
+      # it holds every write up to `covered`: those answers are confirmed.
+      # A send that failed raised above, and they still wait.
+      PhoneEngine.confirm!(path, covered)
       fresh = "#{path}.pulling"
       forked = Serve::Client.fork(base_url, code, stable_id, fresh, retire: held)
       @db.close
-      {path, "#{path}-wal", "#{path}-shm"}.each { |old| File.delete?(old) }
-      File.rename(fresh, path)
-      @db = Database.open(path)
+      begin
+        PhoneEngine.replace!(fresh, path)
+      ensure
+        @db = Database.open(path)
+      end
       if directory = @pages_dir
         publish(directory)
       end
-      Synced.new(sent, forked)
+      Synced.new(sent, forked, answers)
     end
 
     # Closes the copy. Calling it twice is harmless: the app closes on

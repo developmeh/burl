@@ -150,8 +150,11 @@ end
 
 # Engine.pull(baseUrl, code, note, path, appDir): the first pull, before
 # any copy is open (plan 1507, DROID-PULL). Points HOME and XDG at `appDir`
-# first, so home's pin lands in the app's own known_hosts. Answers the new
-# fork's copy id; the app then opens `path` with Engine.open.
+# first, so home's pin lands in the app's own known_hosts. `path` is where
+# the copy lives: the engine writes the fork beside it and moves it into
+# place, and refuses while an answer in the copy there waits (DROID-QUEUE).
+# The copy must be closed. Answers the new fork's copy id; the app then
+# opens `path` with Engine.open.
 fun jni_pull = "Java_co_burl_droid_Engine_pull"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, note : Void*, path : Void*, app_dir : Void*) : Void*
   BurlJni.answer(env) do
     Burl::PhoneEngine.home!(BurlJni.from_jstring(env, app_dir))
@@ -161,14 +164,25 @@ fun jni_pull = "Java_co_burl_droid_Engine_pull"(env : LibJNI::JNIEnv, this : Voi
 end
 
 # Engine.sync(baseUrl, code, note): sends the open copy home, then pulls a
-# fresh fork of `note` retiring the one it was. Answers three fields split
-# by tabs: conflicts home reported, what home did with the old fork, and
-# the new copy id.
+# fresh fork of `note` retiring the one it was. Answers five fields split
+# by tabs: the answers sent, home's import id (empty when home had nothing
+# to do), the conflicts home reported, what home did with the old fork,
+# and the new copy id (`SyncOutcome.parse` reads them).
 fun jni_sync = "Java_co_burl_droid_Engine_sync"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, note : Void*) : Void*
   BurlJni.answer(env) do
     synced = BurlJni.engine.sync(BurlJni.from_jstring(env, base_url), BurlJni.from_jstring(env, code),
       BurlJni.from_jstring(env, note))
-    [synced.sent.try(&.conflict_count) || 0, synced.forked.retired || "", synced.forked.copy_id].join('\t')
+    [synced.answers, synced.sent.try(&.import_id) || "", synced.sent.try(&.conflict_count) || 0,
+     synced.forked.retired || "", synced.forked.copy_id].join('\t')
+  end
+end
+
+# Engine.pending(path): how many answers in the copy at `path` home has not
+# confirmed (plan 1507, DROID-QUEUE). The app reads it to say what waits
+# after a sync that could not reach home.
+fun jni_pending = "Java_co_burl_droid_Engine_pending"(env : LibJNI::JNIEnv, this : Void*, path : Void*) : Void*
+  BurlJni.answer(env) do
+    Burl::PhoneEngine.pending_at(BurlJni.from_jstring(env, path)).to_s
   end
 end
 

@@ -33,6 +33,7 @@ object Engine {
     external fun pull(baseUrl: String, code: String, note: String, path: String, appDir: String): String
     external fun sync(baseUrl: String, code: String, note: String): String
     external fun offer(baseUrl: String, code: String, appDir: String): String
+    external fun pending(path: String): String
 }
 
 // Plan 1507, SLICE DROID-ENGINE: the phone shows its copy of a notebook as
@@ -151,6 +152,7 @@ class MainActivity : Activity() {
             System.loadLibrary("burl")
             if (File(filesDir, NOTEBOOK).exists()) openNotebook() else runOnUiThread { firstRun() }
         }
+        debugPullOnly(intent)
     }
 
     private fun showScreen(view: View, onBack: (() -> Unit)?) {
@@ -228,17 +230,19 @@ class MainActivity : Activity() {
     // closed and replaced. The code is the one the list was fetched with,
     // and when it has changed since, the connect screen asks for the
     // current one and pulls straight after.
+    //
+    // The engine moves the fork into place itself, and refuses while an
+    // answer in the copy held waits for home (DROID-QUEUE): the refusal
+    // comes back as an error here and the copy is kept.
     private fun pull(addr: String, code: String, note: String) {
         val label = prefs.getString("label", note) ?: note
         busy("Pulling $label…")
         engine.execute {
             if (opened) { Log.i(TAG, "close: ${Engine.close()}"); opened = false }
             val target = File(filesDir, NOTEBOOK)
-            val pulling = File(filesDir, "$NOTEBOOK.pulling")
-            val answer = Engine.pull(baseUrl(addr), code, note, pulling.path, applicationInfo.dataDir)
+            val answer = Engine.pull(baseUrl(addr), code, note, target.path, applicationInfo.dataDir)
             Log.i(TAG, "pull $note from $addr: $answer")
             if (!answer.startsWith("ok:")) {
-                pulling.delete()
                 runOnUiThread {
                     if (target.exists()) Toast.makeText(this, "Kept the copy you had.", Toast.LENGTH_LONG).show()
                     connect(Purpose.Pull(note, label), answer.removePrefix("error:"))
@@ -246,29 +250,59 @@ class MainActivity : Activity() {
                 if (target.exists()) openNotebook(quiet = true)
                 return@execute
             }
-            for (suffix in listOf("", "-wal", "-shm")) File(target.path + suffix).delete()
-            pulling.renameTo(target)
             prefs.edit().putString("note", note).apply()
             openNotebook()
         }
     }
 
+    // A debug build only: `--es debug pull-only` pulls the note the phone
+    // carries without sending first, so DROID-QUEUE's guard can be shown
+    // refusing it on the device (1563, AC step 5). The pull goes through
+    // the engine like any other and is refused while an answer waits.
+    private fun debugPullOnly(intent: Intent?) {
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        if (intent?.getStringExtra("debug") != "pull-only") return
+        val addr = prefs.getString("address", null) ?: return
+        val note = prefs.getString("note", null) ?: return
+        val code = intent.getStringExtra("code") ?: return
+        Log.i(TAG, "debug: pull only, no send")
+        pull(addr, code, note)
+    }
+
+    // Send first, then pull (DROID-QUEUE): the engine confirms the answers
+    // only once home has merged them, and pulls only after that. A sync
+    // that fails sent nothing and pulled nothing, and its answers wait.
     private fun sync(addr: String, code: String, note: String) {
         busy("Sending your answers home, then pulling a fresh copy…")
         engine.execute {
             val answer = Engine.sync(baseUrl(addr), code, note)
             Log.i(TAG, "sync $note with $addr: $answer")
-            if (!answer.startsWith("ok:")) {
-                runOnUiThread { connect(Purpose.Sync(note), answer.removePrefix("error:")) }
-                return@execute
-            }
-            val (conflicts, _, _) = answer.removePrefix("ok:").split('\t')
-            runOnUiThread {
-                Toast.makeText(this, if (conflicts == "0") "Synced." else "Synced; home kept $conflicts conflict(s) for you to settle there.",
-                    Toast.LENGTH_LONG).show()
-            }
-            publishAndShow()
+            val pending = if (answer.startsWith("ok:")) 0
+                else SyncOutcome.count(Engine.pending(File(filesDir, NOTEBOOK).path))
+            onSyncOutcome(SyncOutcome.parse(answer, pending), note)
         }
+    }
+
+    // On the engine thread: what the person sees after a sync. DROID-SCREENS
+    // replaces this with android-sync-done.svg's sheet and
+    // android-unreachable.svg's banner; until then a toast says it.
+    private fun onSyncOutcome(o: SyncOutcome, note: String) {
+        if (!o.ok) {
+            val waiting = when (o.pending) {
+                0 -> ""
+                1 -> " 1 answer waits on this phone."
+                -1 -> " Your answers wait on this phone."
+                else -> " ${o.pending} answers wait on this phone."
+            }
+            runOnUiThread { connect(Purpose.Sync(note), "Nothing was sent: ${o.problem}.$waiting") }
+            return
+        }
+        runOnUiThread {
+            val sent = if (o.sentAnswers == 1) "1 answer" else "${o.sentAnswers} answers"
+            Toast.makeText(this, if (o.conflicts == 0) "Synced: $sent merged at home." else "Synced: $sent merged at home; ${o.conflicts} conflict(s) wait there for you.",
+                Toast.LENGTH_LONG).show()
+        }
+        publishAndShow()
     }
 
     // On the engine thread: open the copy held and show it.

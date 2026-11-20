@@ -23,7 +23,7 @@ private def with_scratch_env(&)
   end
 end
 
-private def with_home_serving(&)
+private def with_home_serving(receive : Bool = true, &)
   with_test_db do |home|
     notes = Burl::Notes.new(home.db)
     active = notes.create(nil, "Active", body: "The subtree the phone holds.")
@@ -34,7 +34,7 @@ private def with_home_serving(&)
     with_scratch_path(".spool") do |spool|
       Dir.mkdir_p(spool)
       host = Burl::Serve::Host.new(home, gate, spool: spool, log: nil,
-        receive_enabled: true, forks_enabled: true)
+        receive_enabled: receive, forks_enabled: true)
       host.bind("127.0.0.1", 0)
       spawn { host.listen }
       Fiber.yield
@@ -148,6 +148,177 @@ describe "Burl::PhoneEngine pulling from home (plan 1507, DROID-PULL)" do
         stranger = Burl::Serve::Client::Identity.new(other.key, other.fingerprint)
         expect_raises(Burl::Serve::Client::Unverified) do
           Burl::Serve::Client.titles(host.base_url, gate.code, stranger)
+        end
+      end
+    end
+  end
+end
+
+# Plan 1507, SLICE DROID-QUEUE: answers wait on the phone until home says it
+# merged them, every sync sends first, and no pull replaces a copy while an
+# answer waits (Paul, REVIEW 1512 item 4). Two answers here are Yes, then
+# No: a {single} question changes its choice, and each tap is one write.
+describe "Burl::PhoneEngine keeping answers home has not confirmed (plan 1507, DROID-QUEUE)" do
+  it "counts nothing waiting in a copy it has just pulled" do
+    with_scratch_env do |app|
+      with_home_serving do |_home, host, gate, active|
+        path = File.join(app, "phone.burl")
+        Burl::PhoneEngine.pull_first(host.base_url, gate.code, active.stable_id, path)
+        Burl::PhoneEngine.pending_at(path).should eq(0)
+        File.exists?("#{path}#{Burl::PhoneEngine::QUEUE_SUFFIX}").should be_true
+      end
+    end
+  end
+
+  it "keeps two answers waiting through an unreachable sync and a restart" do
+    with_scratch_env do |app|
+      with_home_serving do |_home, host, gate, active|
+        path = File.join(app, "phone.burl")
+        Burl::PhoneEngine.pull_first(host.base_url, gate.code, active.stable_id, path)
+        engine = Burl::PhoneEngine.open(path, "SM-S921U", app)
+        begin
+          engine.publish(File.join(app, "pages"))
+          engine.answer(question_id(engine.db), 0, 0, true)
+          engine.answer(question_id(engine.db), 0, 1, true)
+          engine.pending.should eq(2)
+          host.close
+          expect_raises(Burl::Serve::Client::Error) do
+            engine.sync(host.base_url, gate.code, active.stable_id)
+          end
+          engine.pending.should eq(2)
+        ensure
+          engine.close
+        end
+        # The app force-closed and opened again.
+        reopened = Burl::PhoneEngine.open(path, "SM-S921U", app)
+        begin
+          reopened.pending.should eq(2)
+          answers_at(reopened.db).should eq(["No"])
+        ensure
+          reopened.close
+        end
+      end
+    end
+  end
+
+  # Home is reached and then turns the send away (receiving is off here),
+  # so the failure comes after the phone has identified home, at the step
+  # the confirmation must follow (mutant: confirming before the send).
+  it "keeps the answers waiting when home turns the send away" do
+    with_scratch_env do |app|
+      with_home_serving(receive: false) do |_home, host, gate, active|
+        path = File.join(app, "phone.burl")
+        Burl::PhoneEngine.pull_first(host.base_url, gate.code, active.stable_id, path)
+        engine = Burl::PhoneEngine.open(path, "SM-S921U", app)
+        begin
+          engine.publish(File.join(app, "pages"))
+          engine.answer(question_id(engine.db), 0, 0, true)
+          expect_raises(Burl::Serve::Client::Error) do
+            engine.sync(host.base_url, gate.code, active.stable_id)
+          end
+          engine.pending.should eq(1)
+          answers_at(engine.db).should eq(["Yes"])
+        ensure
+          engine.close
+        end
+      end
+    end
+  end
+
+  it "confirms the answers once home has merged them, and counts none after the sync" do
+    with_scratch_env do |app|
+      with_home_serving do |home, host, gate, active|
+        path = File.join(app, "phone.burl")
+        Burl::PhoneEngine.pull_first(host.base_url, gate.code, active.stable_id, path)
+        engine = Burl::PhoneEngine.open(path, "SM-S921U", app)
+        begin
+          engine.publish(File.join(app, "pages"))
+          engine.answer(question_id(engine.db), 0, 0, true)
+          engine.answer(question_id(engine.db), 0, 1, true)
+          synced = engine.sync(host.base_url, gate.code, active.stable_id)
+          synced.answers.should eq(2)
+          synced.sent.not_nil!.conflict_count.should eq(0)
+          engine.pending.should eq(0)
+          answers_at(home).should eq(["No"])
+          answers_at(engine.db).should eq(["No"])
+        ensure
+          engine.close
+        end
+      end
+    end
+  end
+
+  it "refuses a pull while an answer waits, and the answer stays in the copy" do
+    with_scratch_env do |app|
+      with_home_serving do |_home, host, gate, active|
+        path = File.join(app, "phone.burl")
+        Burl::PhoneEngine.pull_first(host.base_url, gate.code, active.stable_id, path)
+        engine = Burl::PhoneEngine.open(path, "SM-S921U", app)
+        begin
+          engine.publish(File.join(app, "pages"))
+          engine.answer(question_id(engine.db), 0, 0, true)
+        ensure
+          engine.close
+        end
+        expect_raises(Burl::PhoneEngine::Waiting, "1 answer waits on this phone") do
+          Burl::PhoneEngine.pull_first(host.base_url, gate.code, active.stable_id, path)
+        end
+        kept = Burl::PhoneEngine.open(path, "SM-S921U", app)
+        begin
+          answers_at(kept.db).should eq(["Yes"])
+          kept.pending.should eq(1)
+        ensure
+          kept.close
+        end
+      end
+    end
+  end
+
+  # The guard itself, reached past pull_first's early check: every path that
+  # replaces a copy goes through `replace!`, so this is the line the rule
+  # rests on (mutant: rule:pullguard).
+  it "will not move a fresh fork over a copy whose answer waits" do
+    with_scratch_env do |app|
+      with_home_serving do |_home, host, gate, active|
+        path = File.join(app, "phone.burl")
+        Burl::PhoneEngine.pull_first(host.base_url, gate.code, active.stable_id, path)
+        engine = Burl::PhoneEngine.open(path, "SM-S921U", app)
+        begin
+          engine.publish(File.join(app, "pages"))
+          engine.answer(question_id(engine.db), 0, 0, true)
+        ensure
+          engine.close
+        end
+        fresh = "#{path}.pulling"
+        Burl::Serve::Client.fork(host.base_url, gate.code, active.stable_id, fresh)
+        expect_raises(Burl::PhoneEngine::Waiting) do
+          Burl::PhoneEngine.replace!(fresh, path)
+        end
+        File.exists?(fresh).should be_false
+        kept = Burl::PhoneEngine.open(path, "SM-S921U", app)
+        begin
+          answers_at(kept.db).should eq(["Yes"])
+        ensure
+          kept.close
+        end
+      end
+    end
+  end
+
+  it "counts this phone's writes as waiting in a copy with no baseline beside it" do
+    with_scratch_env do |app|
+      with_home_serving do |_home, host, gate, active|
+        path = File.join(app, "phone.burl")
+        Burl::PhoneEngine.pull_first(host.base_url, gate.code, active.stable_id, path)
+        File.delete("#{path}#{Burl::PhoneEngine::QUEUE_SUFFIX}")
+        engine = Burl::PhoneEngine.open(path, "SM-S921U", app)
+        begin
+          engine.pending.should eq(0)
+          engine.publish(File.join(app, "pages"))
+          engine.answer(question_id(engine.db), 0, 0, true)
+          engine.pending.should eq(1)
+        ensure
+          engine.close
         end
       end
     end
