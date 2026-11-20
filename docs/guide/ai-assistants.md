@@ -21,7 +21,7 @@ Any other MCP client takes the same two pieces, a command and an argument. In a 
       }
     }
 
-`burl-mcp` ships as its own package. The Linux installer and the macOS `burl.app` include it, and with Nix it is `nix profile install 'git+https://git.sr.ht/~ninjapanzer/burl#burl-mcp'`; see the README's [Install](../../README.md#install) section. The client starts `burl-mcp` itself, so nothing listens on a port and there is nothing to start or stop by hand.
+`burl-mcp` ships as its own package. The Linux installer includes it. The macOS release zip includes it too, and `/Applications/burl.app/Contents/MacOS/install-cli` links it onto your `PATH`. With Nix it is `nix profile install 'git+https://git.sr.ht/~ninjapanzer/burl#burl-mcp'`; see the README's [Install](../../README.md#install) section. The client starts `burl-mcp` itself, so nothing listens on a port and there is nothing to start or stop by hand.
 
 The notebook is fixed by that configuration. An assistant cannot ask the server to open a different file. If the path does not exist, `burl-mcp` refuses to start and suggests `burl-backend create PATH` or creating the notebook in burl first. To work in two notebooks, register two servers under two names.
 
