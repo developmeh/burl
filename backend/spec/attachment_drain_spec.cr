@@ -124,6 +124,17 @@ private def old_drain_of_x(home : Burl::Database, copy_path : String) : Nil
   home.save
 end
 
+# The old drain's import row and home's save after it, put in one
+# millisecond, as a fast machine puts them (plan 281, the drain's base
+# choice). The save restamped `live` to the fork's tree after the import
+# named the copy's, so the fork's tree is still the newest both files
+# name; before named_trees_tie_spec's fix the tie went to the import row.
+private def same_millisecond!(home : Burl::Database) : Nil
+  home.db.exec "UPDATE merkle_roots SET created_at = (SELECT created_at FROM merkle_roots WHERE name = 'live') WHERE name LIKE 'import:%'"
+  home.db.scalar("SELECT COUNT(*) FROM merkle_roots WHERE name LIKE 'import:%' AND created_at = (SELECT created_at FROM merkle_roots WHERE name = 'live')")
+    .as(Int64).should be > 0 # the fixture fired: an import row ties live
+end
+
 # A fork the way a pull makes one: a snapshot, which home drains as a
 # discovered source, so each drain's base is the newest tree both files
 # name rather than a stamped copy's pin.
@@ -763,22 +774,25 @@ describe "ADR-0055: a drain carries attachments" do
     # after the old drain is the fork's tree again, and the first new
     # drain's base is that older shared tree rather than the one the old
     # drain consumed. What the old drain skipped is read off its own tree.
-    it "does not bring home a skipped attachment when the base is an older shared tree" do
-      snapshot_fork(false) do |home, copy_path|
-        fork_tree = home.merkle.root_hash
-        old_drain_of_x(home, copy_path)
-        home.merkle.root_hash.should eq(fork_tree)
-        with_copy(copy_path) do |copy|
-          Burl::Notes.new(copy.db).set_body(note_of(copy, "Beta").id, "copy moved on")
+    [false, true].each do |tied|
+      it "does not bring home a skipped attachment when the base is an older shared tree#{tied ? " (the save in the old drain's millisecond)" : ""}" do
+        snapshot_fork(false) do |home, copy_path|
+          fork_tree = home.merkle.root_hash
+          old_drain_of_x(home, copy_path)
+          same_millisecond!(home) if tied
+          home.merkle.root_hash.should eq(fork_tree)
+          with_copy(copy_path) do |copy|
+            Burl::Notes.new(copy.db).set_body(note_of(copy, "Beta").id, "copy moved on")
+          end
+          pull_home(home, copy_path)
+          home.db.query_one("SELECT lower(hex(fork_root)) FROM imports ORDER BY rowid DESC LIMIT 1", as: String)
+            .should eq(fork_tree)
+          note_of(home, "Beta").body.should eq("copy moved on")
+          attachment?(home, "Alpha", "x.bin").should be_nil
+          Burl::Notes.new(home.db).set_body(note_of(home, "Alpha").id, "home moved on")
+          pull_copy(home, copy_path)
+          copy_text(copy_path, "Alpha", "x.bin").should eq("only on the copy")
         end
-        pull_home(home, copy_path)
-        home.db.query_one("SELECT lower(hex(fork_root)) FROM imports ORDER BY rowid DESC LIMIT 1", as: String)
-          .should eq(fork_tree)
-        note_of(home, "Beta").body.should eq("copy moved on")
-        attachment?(home, "Alpha", "x.bin").should be_nil
-        Burl::Notes.new(home.db).set_body(note_of(home, "Alpha").id, "home moved on")
-        pull_copy(home, copy_path)
-        copy_text(copy_path, "Alpha", "x.bin").should eq("only on the copy")
       end
     end
 
@@ -872,10 +886,11 @@ describe "ADR-0055: a drain carries attachments" do
     # moves nothing, since the copy left x.bin as the base has it, whether
     # or not it edited Alpha; the copy's drain queues the two rather than
     # replacing its only copy with home's.
-    %w[Beta Alpha].each do |moved|
-      it "queues a conflict when home attaches different bytes under a skipped name (copy edits #{moved})" do
+    [{"Beta", false}, {"Alpha", false}, {"Beta", true}, {"Alpha", true}].each do |moved, tied|
+      it "queues a conflict when home attaches different bytes under a skipped name (copy edits #{moved})#{tied ? " (the save in the old drain's millisecond)" : ""}" do
         snapshot_fork(false) do |home, copy_path|
           old_drain_of_x(home, copy_path)
+          same_millisecond!(home) if tied
           pull_home(home, copy_path)
           attach(home, "Alpha", "x.bin", "home's different file")
           with_copy(copy_path) do |copy|
