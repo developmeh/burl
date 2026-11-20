@@ -7120,6 +7120,9 @@ citation-escaped	expand-all,down,down,down,down,down	4	1280x800
 # Plan 188 backlog F1: 66 live citations, two past MAX_CITATIONS (64); every
 # marker drawn is recorded, the two past the cap included.
 citation-markers-past-cap	expand-all,down,down,down,down,down	4	1280x800
+# Hovering marker 65, past the cap: it names its source; 64 is the control.
+citation-marker-past-cap-hover	expand-all,down,down,down,down,down,pointer:754:82	4	1280x800
+citation-marker-at-cap-hover	expand-all,down,down,down,down,down,pointer:739:82	4	1280x800
 citation-tick-foot	expand-all,down,down,down,down,down,embed-tick:0	4	1280x800
 citation-tick-foot-none	expand-all,down,down,down,down,down	4	1280x800
 citation-past-bound	expand-all,down,down,down,down,down	4	1280x800
