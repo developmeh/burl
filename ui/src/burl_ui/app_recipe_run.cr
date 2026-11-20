@@ -55,6 +55,10 @@ module Burl
         # change to the recipe or a verb it reaches starts the panel over,
         # at its top, with "accept" dimmed again (frame f3-scroll-end).
         property accept_key : String? = nil
+        # What accepting would record (`Acceptance#fingerprint`) as the
+        # panel showed it when its end was seen; accept records only that
+        # (V3).
+        property accept_shown : {String, Hash(String, String)}? = nil
       end
 
       @recipe_runs = {} of Int64 => RecipeRunState
@@ -324,12 +328,30 @@ module Burl
           return say_status!("A run is paused: continue or stop it first.")
         end
         flush_body! if @body_autosaver.dirty?
+        shown = nil
         unless Burl::Recipe::Acceptance.new(@db.db, @notes).reach_report(id).empty?
           return say_status!("Open read and accept first: it shows the verb notes this accepts.") unless recipe_run_state.try(&.panel.accept?)
-          return say_status!("Read to the end to accept: scroll the panel down.") unless recipe_accept_end_seen?
+          shown = recipe_run_state.try(&.accept_shown)
+          return say_status!("Read to the end to accept: scroll the panel down.") unless recipe_accept_end_seen? && shown
         end
-        refusing("accept the recipe") { Burl::Recipe::Acceptance.new(@db.db, @notes).accept!(id) }
+        accepted : Bool? = nil
+        refusing("accept the recipe") { accepted = Burl::Recipe::Acceptance.new(@db.db, @notes).accept!(id, shown) }
+        return recipe_accept_unseen! if accepted == false
         recipe_close! if recipe_run_state.try(&.panel.accept?)
+      end
+
+      # Accept found the recipe or a verb it reaches reading other than the
+      # panel showed when its end was seen: another process wrote it in
+      # between, before a frame noticed (V3). Nothing was accepted; the
+      # panel starts over, at its top, with "accept" dimmed.
+      private def recipe_accept_unseen! : Nil
+        if state = recipe_run_state
+          state.accept_first = 0
+          state.accept_seen = nil
+          state.accept_key = nil
+          state.accept_shown = nil
+        end
+        say_status!("A verb note changed after you read it: read it again, then accept.")
       end
 
       # Esc in the tree with the panel open closes it, and stops a paused

@@ -74,12 +74,26 @@ module Burl
         nil
       end
 
+      # What accepting `body` now would record: its own hash, and each verb
+      # note it reaches, stable id to hash.
+      def fingerprint(body : String) : {String, Hash(String, String)}
+        {hash_of(body), reach_of(body)}
+      end
+
       # Accepts the note's text, and every verb note it reaches, as they
-      # are now, on this machine.
-      def accept!(note_id : Int64) : Nil
-        note = @notes.find(note_id) || return
+      # are now, on this machine. With `shown`, only when that is what it
+      # would record (`#fingerprint`): what a person read before clicking
+      # accept, so a verb note another process wrote in between is not
+      # accepted unseen (plan 430, V3). Read inside the write lock, so
+      # nothing lands between the check and the write. True when it wrote.
+      def accept!(note_id : Int64, shown : {String, Hash(String, String)}? = nil) : Bool
+        wrote = false
         WriteTransaction.open(@db) do |conn|
-          conn.exec(<<-SQL, note.stable_id, @device_id, Merkle.bin(hash_of(note.body)), reach_of(note.body).to_json)
+          note = @notes.find(note_id) || next
+          now = fingerprint(note.body)
+          next if shown && shown != now
+          wrote = true
+          conn.exec(<<-SQL, note.stable_id, @device_id, Merkle.bin(now[0]), now[1].to_json)
             INSERT INTO recipe_acceptance (note_stable_id, device, recipe_hash, reach)
             VALUES (?, ?, ?, ?)
             ON CONFLICT(note_stable_id, device)
@@ -88,6 +102,7 @@ module Burl
                             accepted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
             SQL
         end
+        wrote
       end
 
       # The verb notes `body` reaches at any depth, each stable id to its
