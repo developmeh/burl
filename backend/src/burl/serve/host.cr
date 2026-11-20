@@ -950,6 +950,7 @@ module Burl
           json.object do
             json.field "v", 1
             json.field "key", @host_key.hex
+            json.field "name", host_name
           end
         end
         log("200 /host")

@@ -92,7 +92,13 @@ module Burl
       # fingerprint derived from that key. **Derived here, never taken
       # from the host** -- a fingerprint the host stated would be a claim
       # compared against itself.
-      record Identity, key : Bytes, fingerprint : String do
+      #
+      # `name` is the opposite: the name the host says it has, read off
+      # `/host`'s body for display (the phone's chip, plan 1507
+      # DROID-SCREENS) and nothing else. The host proof does not cover it,
+      # so nothing may trust it. Nil when the host sent none, as a host
+      # older than 2026-11-19 does.
+      record Identity, key : Bytes, fingerprint : String, name : String? = nil do
       end
 
       # What a completed fetch did. `resumed_from` is zero for a transfer
@@ -138,7 +144,8 @@ module Burl
           raise Unverified.new("#{base_url} answered /host with something that is not a host key")
         end
         verify_proof!(base_url, response.headers, key, nonce)
-        Identity.new(key, HostKey.fingerprint_of(key))
+        name = parsed["name"]?.try(&.as_s?).try(&.strip).presence
+        Identity.new(key, HostKey.fingerprint_of(key), name)
       end
 
       # The whole SSH model in one call: learn who answered, refuse if it

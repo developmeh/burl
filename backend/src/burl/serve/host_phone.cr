@@ -128,6 +128,15 @@ module Burl
         end
         log("200 #{TITLES_ROUTE} (#{order.size} notes)")
       end
+
+      # The name `/host` gives for this machine, so the phone's chip can
+      # read "nixos · 14:22" (Paul, 2026-11-19, on note 1564: "Home sends
+      # its name"). It is the name this machine records on its own writes.
+      # For display only: the host proof does not cover it, and `/host`
+      # sits behind the gate, so only a client holding the code learns it.
+      private def host_name : String
+        Attribution.host
+      end
     end
   end
 end

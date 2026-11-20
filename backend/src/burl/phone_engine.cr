@@ -242,11 +242,13 @@ module Burl
     # What the picker offers, before the first pull: home is identified
     # and pinned as `pull_first` does, then asked for its titles, each
     # answer proved to come from the key just pinned (REVIEW 1578 Q4).
-    record Offer, fingerprint : String, titles : Array(Serve::Client::Title)
+    # `name` is the name home says it has, for display only (nil from a
+    # home older than 2026-11-19).
+    record Offer, fingerprint : String, titles : Array(Serve::Client::Title), name : String? = nil
 
     def self.offer(base_url : String, code : String) : Offer
       identity, _ = reach(base_url) { Serve::Client.authenticate(base_url, code) }
-      Offer.new(identity.fingerprint, Serve::Client.titles(base_url, code, identity))
+      Offer.new(identity.fingerprint, Serve::Client.titles(base_url, code, identity), identity.name)
     end
 
     # Runs a call to home, and turns a socket that could not connect into
