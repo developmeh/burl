@@ -18,6 +18,7 @@ Burl::UI::SvgChild.serve_if_asked!(ARGV)
 require "spec"
 require "file_utils"
 require "burl-backend/burl"
+require "./support/suite_dirs"
 
 # `EditController` mutates real data through `Burl::Notes`, so its specs
 # need an actual `.burl` file (same reasoning as backend/spec/spec_helper.cr's
