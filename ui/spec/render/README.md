@@ -115,6 +115,23 @@ both fail, the rules are what you read.
    committing it. A golden nobody reviewed asserts only that the renderer
    agrees with itself.
 
+### Re-checking rules without rendering
+
+Editing a `.rules` file does not need a render. `rules.cr` requires
+only `json`, so it builds on its own, and it judges one scenario
+against a manifest and a frame already on disk:
+
+```
+crystal build ui/spec/render/rules.cr -o rr
+magick OUT/NAME.png /tmp/NAME.ppm                # the harness judges a PPM
+./rr OUT/NAME.json /tmp/NAME.ppm ui/spec/render/expect/NAME.rules
+```
+
+`OUT` is any directory a render left its `NAME.json` and `NAME.png` in,
+such as `just box-render --out DIR NAME`'s. `nix run .#verify-render`
+is **not** this loop: it re-renders every scenario, and the harness has
+no skip-if-present path.
+
 ## The expectations DSL
 
 Line-based, `#` comments, one rule per line. Values run to end of line,
