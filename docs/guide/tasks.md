@@ -6,7 +6,7 @@ How burl treats tasks: todo.txt notes, checkbox lists in markdown, kanban boards
 
 ## Write tasks
 
-Set a note's format to **todotxt** (right-click it in the tree > Format; the menu spells todo.txt that way). Each line is a task in the standard [todo.txt](https://github.com/todotxt/todo.txt) format, for example `(A) Pay rent +home @phone due:2026-10-20`: `(A)` is the priority, `+home` a project, `@phone` a context, and `due:` a date. A leading `x` marks a task done. Click a task's checkbox to complete it.
+Set a note's format to **todotxt** (right-click it in the tree > Format; the menu spells todo.txt that way). Each line is a task in the standard [todo.txt](https://github.com/todotxt/todo.txt) format, for example `(A) Pay rent +home @phone due:2026-10-20`: `(A)` is the priority, `+home` a project, `@phone` a context, and `due:` a date. A tag runs to the next space, so `@desk,` keeps its comma. A leading `x` marks a task done. Click a task's checkbox to complete it.
 
 In any markdown note, a `- [ ]` checkbox line is a task too, and it appears in every task list. Clicking its checkbox ticks it.
 
