@@ -1678,11 +1678,13 @@ module Burl
       # lane-autosavefreeze).
       busy, _log, _checkpointed = checkpoint_on(session)
       raise CheckpointBusy.new(@path) unless busy.zero?
+      Database.at_window("save.after_checkpoint")
       page_count = session.scalar("PRAGMA page_count").as(Int64)
       page_size = session.scalar("PRAGMA page_size").as(Int64)
       true_size = page_count * page_size
 
       file.truncate(true_size)
+      Database.at_window("save.after_truncate")
       file.write_at(true_size, tail)
     end
 
@@ -2675,6 +2677,7 @@ module Burl
       begin
         report = write_polyglot_copy(temp, mark_copy: mark_copy,
           strip_attachments: strip_attachments)
+        Database.at_window("publish.before_rename")
         File.rename(temp, path)
         report
       rescue ex
@@ -2686,6 +2689,25 @@ module Burl
         File.delete(temp) if File.exists?(temp)
         raise ex
       end
+    end
+
+    # **A spec's seam into four windows (#409), and nothing else.** A
+    # kill-and-reopen spec runs this binary again as a child writer, sets
+    # this hook to park at one named point, and SIGKILLs the child once it
+    # says it is there. A window reached by construction rather than by
+    # racing a kill at it. The points: `save.after_checkpoint` and
+    # `save.after_truncate` in `#rebuild_lean_tail`, the start and the end
+    # of ADR-0017's window, which opens AT the checkpoint (checkpointed
+    # pages past the old size land on the old tail) and closes at the
+    # append -- not the narrower truncate-to-append reading the ADR
+    # corrects; at the second there is no tail on disk; `copy.after_image` in
+    # `#write_polyglot_copy`, the image written and no tail yet; and
+    # `publish.before_rename`, the temp complete and the destination still
+    # the old copy. nil, a no-op, everywhere but there.
+    class_property window_hook : Proc(String, Nil)? = nil
+
+    def self.at_window(point : String) : Nil
+      window_hook.try &.call(point)
     end
 
     # A fresh name for a publish temporary of `path`:
@@ -3040,6 +3062,7 @@ module Burl
       strangers = COPY_ARTIFACTS.map { |suffix| path + suffix }.select { |p| File.exists?(p) }
 
       @db.exec "VACUUM INTO :path", path
+      Database.at_window("copy.after_image")
 
       begin
         report = strip_attachments ? Strip.apply!(path) : nil
