@@ -387,7 +387,12 @@ module Burl
       # re-decided -- a label may contain `|`, a target may not. Then the
       # id comes off the tail of the target half, which is the step that
       # makes `::` inside a title harmless.
-      raw_target, _, raw_label = inner.partition('|')
+      raw_target, separator, raw_label = inner.partition('|')
+      # `\|` is the separator written so a GFM table cell does not end at
+      # it (plan 188's backlog): the backslash is the escape's, not the
+      # target's. Dropped from the end only, so the id's offset, counted
+      # from the start, is unchanged and a bind lands before it.
+      raw_target = raw_target.rchop if !separator.empty? && raw_target.ends_with?('\\')
       text, id, id_offset = split_id(raw_target)
       target = text.strip
       return nil if target.empty?
