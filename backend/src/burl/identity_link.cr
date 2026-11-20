@@ -129,10 +129,6 @@ module Burl
         def computed : Int64
           @mutex.synchronize { @computed }
         end
-
-        def size : Int32
-          @mutex.synchronize { @verdicts.size }
-        end
       end
 
       VERDICTS = Verdicts.new

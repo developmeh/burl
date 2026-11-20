@@ -1,0 +1,8 @@
+# Plan 411 ID1-LINK, burl-support2's L4: ten roots named to sort ahead of
+# every real machine fill the picker; scrolled three rows down, the line
+# under the list says how many more sit above and below, and the real
+# machines are reached by scrolling.
+mode Identity
+identity step link
+identity title Link a machine
+region_count panel.identity.more 1

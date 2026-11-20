@@ -506,6 +506,9 @@ module Burl
           # ID1-LINK: the machines row's door and the dialog's Link a machine....
           "identity-machines"  => -> { open_machines_panel! },
           "identity-link-open" => -> { open_link_picker! },
+          # The picker's wheel, one row down, for a scenario that scrolls past
+          # rows sorted first (burl-support2's L4).
+          "identity-link-scroll" => -> { link_scroll_by!(1) },
         })
       end
     end
