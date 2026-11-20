@@ -36,6 +36,12 @@ module BurlJni
   NEW_STRING_UTF          = 167
   GET_STRING_UTF_CHARS    = 169
   RELEASE_STRING_UTF_CHARS = 170
+  # For PullProgress (plan 1507, PROGRESS), read off the NDK's jni.h.
+  EXCEPTION_CLEAR       =  17
+  GET_OBJECT_CLASS      =  31
+  GET_METHOD_ID         =  33
+  CALL_BOOLEAN_METHOD_A =  39
+  EXCEPTION_CHECK       = 228
 
   @@engine : Burl::PhoneEngine? = nil
 
@@ -76,6 +82,37 @@ module BurlJni
       String.new(chars)
     ensure
       release.call(env, js, chars)
+    end
+  end
+
+  # The app's PullProgress as the engine's progress block, or nil when the
+  # app passed none. The block calls onProgress(long, long) on this same
+  # thread, inside the JNI call that received `listener`, which is the
+  # only place `env` and `listener` are valid: the engine calls it only
+  # while that call is running. A listener that throws stops the pull, and
+  # its exception is cleared so the JNI call can return normally.
+  def self.progress(env : LibJNI::JNIEnv, listener : Void*) : Proc(Int64, Int64, Bool)?
+    return nil if listener.null?
+    table = env.value.as(Void**)
+    get_class = Proc(LibJNI::JNIEnv, Void*, Void*).new(table[GET_OBJECT_CLASS], Pointer(Void).null)
+    get_method = Proc(LibJNI::JNIEnv, Void*, UInt8*, UInt8*, Void*).new(table[GET_METHOD_ID], Pointer(Void).null)
+    call = Proc(LibJNI::JNIEnv, Void*, Void*, Int64*, UInt8).new(table[CALL_BOOLEAN_METHOD_A], Pointer(Void).null)
+    pending = Proc(LibJNI::JNIEnv, UInt8).new(table[EXCEPTION_CHECK], Pointer(Void).null)
+    clear = Proc(LibJNI::JNIEnv, Void).new(table[EXCEPTION_CLEAR], Pointer(Void).null)
+    method = get_method.call(env, get_class.call(env, listener), "onProgress".to_unsafe, "(JJ)Z".to_unsafe)
+    if method.null?
+      clear.call(env) if pending.call(env) != 0
+      raise Burl::PhoneEngine::Refused.new("the progress listener has no onProgress(long, long)")
+    end
+    ->(got : Int64, total : Int64) do
+      args = StaticArray[got, total] # two jvalues, each a jlong
+      answer = call.call(env, listener, method, args.to_unsafe)
+      if pending.call(env) != 0
+        clear.call(env)
+        false
+      else
+        answer != 0
+      end
     end
   end
 
@@ -148,30 +185,30 @@ module BurlJni
   end
 end
 
-# Engine.pull(baseUrl, code, note, path, appDir): the first pull, before
+# Engine.pull(baseUrl, code, note, path, appDir, progress): the first pull, before
 # any copy is open (plan 1507, DROID-PULL). Points HOME and XDG at `appDir`
 # first, so home's pin lands in the app's own known_hosts. `path` is where
 # the copy lives: the engine writes the fork beside it and moves it into
 # place, and refuses while an answer in the copy there waits (DROID-QUEUE).
 # The copy must be closed. Answers the new fork's copy id; the app then
 # opens `path` with Engine.open.
-fun jni_pull = "Java_co_burl_droid_Engine_pull"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, note : Void*, path : Void*, app_dir : Void*) : Void*
+fun jni_pull = "Java_co_burl_droid_Engine_pull"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, note : Void*, path : Void*, app_dir : Void*, listener : Void*) : Void*
   BurlJni.answer(env) do
     Burl::PhoneEngine.home!(BurlJni.from_jstring(env, app_dir))
     Burl::PhoneEngine.pull_first(BurlJni.from_jstring(env, base_url), BurlJni.from_jstring(env, code),
-      BurlJni.from_jstring(env, note), BurlJni.from_jstring(env, path)).copy_id
+      BurlJni.from_jstring(env, note), BurlJni.from_jstring(env, path), BurlJni.progress(env, listener)).copy_id
   end
 end
 
-# Engine.sync(baseUrl, code, note): sends the open copy home, then pulls a
+# Engine.sync(baseUrl, code, note, progress): sends the open copy home, then pulls a
 # fresh fork of `note` retiring the one it was. Answers five fields split
 # by tabs: the answers sent, home's import id (empty when home had nothing
 # to do), the conflicts home reported, what home did with the old fork,
 # and the new copy id (`SyncOutcome.parse` reads them).
-fun jni_sync = "Java_co_burl_droid_Engine_sync"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, note : Void*) : Void*
+fun jni_sync = "Java_co_burl_droid_Engine_sync"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, note : Void*, listener : Void*) : Void*
   BurlJni.answer(env) do
     synced = BurlJni.engine.sync(BurlJni.from_jstring(env, base_url), BurlJni.from_jstring(env, code),
-      BurlJni.from_jstring(env, note))
+      BurlJni.from_jstring(env, note), BurlJni.progress(env, listener))
     [synced.answers, synced.sent.try(&.import_id) || "", synced.sent.try(&.conflict_count) || 0,
      synced.forked.retired || "", synced.forked.copy_id].join('\t')
   end

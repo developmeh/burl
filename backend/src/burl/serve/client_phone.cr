@@ -15,14 +15,31 @@ module Burl
       # retires, and what the host did with the one this pull retired.
       record Forked, copy_id : String, bytes : Int64, retired : String?
 
+      # A pull stopped by its progress listener (plan 1507, PROGRESS:
+      # android-sync-running.svg's "Cancel the pull"). Nothing was kept.
+      class Cancelled < Error; end
+
+      # Bytes between two progress reports. The last report always comes
+      # at the end, so the count a listener last saw is the whole file.
+      PROGRESS_STEP = 256 * 1024
+
       # Ask the host for a fork of the note `stable_id` and its subtree
       # (POST /fork, plan 1507, DROID-PULL), retiring `retire`, the fork
       # this device last held, and write it to `destination`. The body is
       # checked against the host's digest before it is kept: a fork that
       # does not match is deleted and refused. Unreachable is raised in
       # `.send`'s words, so the phone says "home did not answer" one way.
+      #
+      # `progress`, when given, is called on this thread with the bytes
+      # received and the total the host announced (0 when it announced
+      # none), every PROGRESS_STEP and once at the end. Answering false
+      # stops the pull: the partial file is deleted and Cancelled raised,
+      # so `destination` is never touched. The host has already written
+      # its fork (and retired `retire`) by then; measured on 2026-11-19, a
+      # later sync of the copy the phone kept still drains.
       def self.fork(base_url : String, code : Credential, stable_id : String,
-                    destination : String, retire : String? = nil) : Forked
+                    destination : String, retire : String? = nil,
+                    progress : Proc(Int64, Int64, Bool)? = nil) : Forked
         query = URI::Params.build do |params|
           params.add "note", stable_id
           retire.try { |copy_id| params.add "retire", copy_id }
@@ -38,13 +55,16 @@ module Burl
               unless answer.success?
                 raise refused(answer.status_code, answer.status.description, answer.body_io.gets_to_end.strip)
               end
-              File.open(temp, "wb") { |file| IO.copy(answer.body_io, file) }
+              File.open(temp, "wb") { |file| receive(answer.body_io, file, answer.headers["Content-Length"]?.try(&.to_i64?) || 0_i64, progress) }
               answer
             end
           end
         rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError
           File.delete?(temp)
           raise Unreachable.new(unreachable_sentence(base_url))
+        rescue ex : Cancelled
+          File.delete?(temp)
+          raise ex
         end
         digest = Digest::SHA256.new.file(temp).final.hexstring
         unless digest == response.headers[Host::DIGEST_HEADER]?
@@ -54,6 +74,25 @@ module Burl
         copy_id = response.headers[Host::COPY_HEADER]? || raise Error.new("#{base_url} sent a fork with no copy id")
         File.rename(temp, destination)
         Forked.new(copy_id, File.size(destination), response.headers[Host::RETIRED_HEADER]?)
+      end
+
+      # Copies `from` into `to`, telling `progress` how far it has got.
+      private def self.receive(from : IO, to : IO, total : Int64, progress : Proc(Int64, Int64, Bool)?) : Nil
+        unless progress
+          IO.copy(from, to)
+          return
+        end
+        buffer = Bytes.new(64 * 1024)
+        got = 0_i64
+        reported = 0_i64
+        while (read = from.read(buffer)) > 0
+          to.write(buffer[0, read])
+          got += read
+          next if got - reported < PROGRESS_STEP
+          reported = got
+          raise Cancelled.new("the pull was cancelled; nothing was kept") unless progress.call(got, total) # rule:cancel
+        end
+        raise Cancelled.new("the pull was cancelled; nothing was kept") unless progress.call(got, total)
       end
 
       # One row of `/titles`: a note the phone's picker can offer, and how

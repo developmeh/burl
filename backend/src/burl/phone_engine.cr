@@ -162,12 +162,16 @@ module Burl
     # waiting (`Waiting` otherwise, before anything is fetched). The fork
     # is written beside it and moved into place, so a pull that fails
     # leaves the copy as it was.
-    def self.pull_first(base_url : String, code : String, stable_id : String, path : String) : Serve::Client::Forked
+    #
+    # `progress` is Client.fork's listener: a pull it stops leaves the copy
+    # at `path` as it was.
+    def self.pull_first(base_url : String, code : String, stable_id : String, path : String,
+                        progress : Proc(Int64, Int64, Bool)? = nil) : Serve::Client::Forked
       waiting = pending_at(path)
       raise Waiting.new(waiting) if waiting > 0
       reach(base_url) { Serve::Client.authenticate(base_url, code) }
       fresh = "#{path}.pulling"
-      forked = Serve::Client.fork(base_url, code, stable_id, fresh)
+      forked = Serve::Client.fork(base_url, code, stable_id, fresh, progress: progress)
       replace!(fresh, path)
       forked
     end
@@ -272,7 +276,12 @@ module Burl
     # If the send fails, nothing is pulled and the copy is left as it is.
     # On success the file at the copy's path is the new fork, opened and,
     # if pages were published, published again.
-    def sync(base_url : String, code : String, stable_id : String) : Synced
+    #
+    # `progress` watches the pull, the half that takes the time. A pull it
+    # stops raises Client::Cancelled after the send: the answers are home
+    # and confirmed, and the copy here is the one the sync started with.
+    def sync(base_url : String, code : String, stable_id : String,
+             progress : Proc(Int64, Int64, Bool)? = nil) : Synced
       held = held_copy_id || raise Refused.new("this copy did not come from home, so it cannot sync")
       reach(base_url) { Serve::Client.authenticate(base_url, code) }
       path = @db.path
@@ -285,7 +294,7 @@ module Burl
       # A send that failed raised above, and they still wait.
       PhoneEngine.confirm!(path, covered)
       fresh = "#{path}.pulling"
-      forked = Serve::Client.fork(base_url, code, stable_id, fresh, retire: held)
+      forked = Serve::Client.fork(base_url, code, stable_id, fresh, retire: held, progress: progress)
       @db.close
       begin
         PhoneEngine.replace!(fresh, path)
