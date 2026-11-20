@@ -299,7 +299,7 @@ module Burl
       end
 
       # Changes identity.json through the block. A file `Config.load` could
-      # not read is renamed to identity.json.unreadable-<UTC time> first,
+      # not read is renamed to `identity.json.unreadable-<UTC time>` first,
       # never written over, and that new path is returned so the caller
       # can say where it went (F3); nil otherwise.
       #
