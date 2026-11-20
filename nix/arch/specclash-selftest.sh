@@ -211,6 +211,48 @@ end' 'class App
 end'
 red "a type spelled two ways inside a generic is one type" generic "s:App#h(Array(Int32|Nil))"
 
+# Three more spellings measured to replace on 1.21.0 (plan 281's backlog,
+# from burl-support's read of 778e89d6): each of these went uncaught when
+# a metaclass or a named argument was keyed by its text.
+pair metaclass 'class App
+  def h(x : Foo.class)
+  end
+end' 'class App
+  def h(x : ::Foo.class)
+  end
+end'
+red "a metaclass is keyed by its type's key" metaclass "s:App#h(Foo.class)"
+
+pair namedarg 'class App
+  def h(x : NamedTuple(a: Int32))
+  end
+end' 'class App
+  def h(x : NamedTuple(a: ::Int32))
+  end
+end'
+red "a named argument is keyed by its value's key" namedarg "s:App#h(NamedTuple(a:Int32))"
+
+pair namedorder 'class App
+  def h(x : NamedTuple(a: Int32, b: String))
+  end
+end' 'class App
+  def h(x : NamedTuple(b: String, a: Int32))
+  end
+end'
+red "named arguments in another order are one type" namedorder "s:App#h(NamedTuple(a:Int32,b:String))"
+
+# The parser writes a tuple literal as `::Tuple(...)`, and Crystal treats
+# it as that spelling: it replaces `::Tuple(...)` (red here) and is kept
+# apart from `Tuple(...)` (silent, below).
+pair tuplelit 'class App
+  def h(x : {Int32, String})
+  end
+end' 'class App
+  def h(x : ::Tuple(Int32, String))
+  end
+end'
+red "a tuple literal and ::Tuple(...) are one type" tuplelit "s:App#h(::Tuple(Int32,String))"
+
 # The one place it refuses real overloads: a type is keyed by its last
 # name, so two different `Note`s read as one (specclash.cr's header).
 pair lastname 'class App
@@ -295,6 +337,29 @@ end' 'class App
   end
 end'
 expect 0 "a generic with other arguments is another type" genargs
+
+# A generic's own name is kept as written: Crystal keeps both defs of
+# each pair (measured on 1.21.0), and the key used to read the name by
+# its last part and refuse them.
+pair tuplebare 'class App
+  def h(x : {Int32, String})
+  end
+end' 'class App
+  def h(x : Tuple(Int32, String))
+  end
+end'
+expect 0 "a tuple literal and Tuple(...) are two methods" tuplebare
+
+pair genpath 'module M
+  class App
+    def h(x : Box(Int32))
+    end
+  end
+end' 'class M::App
+  def h(x : M::Box(Int32))
+  end
+end'
+expect 0 "a generic named with and without its path is two methods" genpath
 
 pair privtop 'private def h
 end' 'private def h
