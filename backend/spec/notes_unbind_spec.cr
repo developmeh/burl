@@ -47,13 +47,15 @@ describe Burl::Notes do
       end
     end
 
-    it "leaves a note alone when a line it bound has changed since" do
+    it "leaves a note with rich spans alone when a line it bound has changed since" do
       with_test_db do |db|
         notes = Burl::Notes.new(db.db)
         x = notes.create(nil, "Second root note")
-        host = notes.create(nil, "Host", body: "Host [[Ghost]] here.\nAnd [[Ghost]] again.")
+        host = notes.create(nil, "Host", body: "Host [[Ghost]] here.\nAnd [[Ghost]] again.", format: "richtext")
+        notes.set_rich_spans(host.id, %([{"start":0,"len":4,"kind":"bold"}]))
         _, bound = notes.recording_bindings { notes.rename(x.id, "Ghost") }
         bound.first.lines.size.should eq(2)
+        bound.first.spans_after.should_not be_nil
 
         blocks = notes.blocks.of(host.id)
         edited = "Host [[Ghost::#{x.stable_id}]] here, edited."
@@ -61,11 +63,35 @@ describe Burl::Notes do
         notes.rename(x.id, "Second root note")
         notes.unbind!(bound)
 
-        # All or nothing per note: the untouched line stays bound too,
-        # rather than half the note reverting under spans and ids that
+        # All or nothing for a note with spans: the untouched line stays
+        # bound too, rather than half the note reverting under spans that
         # describe the other half.
         notes.find(host.id).not_nil!.body
           .should eq("#{edited}\nAnd [[Ghost::#{x.stable_id}]] again.")
+      end
+    end
+
+    # Plan 188's backlog AC: a note with no rich spans reverts line by
+    # line, so an edit to one bound line no longer keeps the others bound
+    # to the note the undo took away.
+    it "reverts a span-less note's untouched bound lines and leaves the edited one as written" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        x = notes.create(nil, "Second root note")
+        host = notes.create(nil, "Host", body: "Host [[Ghost]] here.\nAnd [[Ghost]] again.")
+        _, bound = notes.recording_bindings { notes.rename(x.id, "Ghost") }
+        bound.first.lines.size.should eq(2)
+        bound.first.spans_after.should be_nil
+
+        blocks = notes.blocks.of(host.id)
+        edited = "Host [[Ghost::#{x.stable_id}]] here, edited."
+        notes.set_body_lines(host.id, [{blocks[0].stable_id, edited}, {blocks[1].stable_id, blocks[1].text}])
+        notes.rename(x.id, "Second root note")
+        notes.unbind!(bound)
+
+        notes.find(host.id).not_nil!.body.should eq("#{edited}\nAnd [[Ghost]] again.")
+        # The edge follows the text: the edited line still binds x.
+        notes.links_out(host.id).map(&.id).should eq([x.id])
       end
     end
 

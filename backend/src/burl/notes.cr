@@ -2805,12 +2805,19 @@ module Burl
     end
 
     # Puts back what `bindings` wrote, newest first, **only where nothing
-    # has moved since**: a note is reverted only if every line the binding
-    # changed still reads what it wrote, and its rich spans are still the
-    # shifted ones. Otherwise that note is left exactly as it is -- a line
-    # somebody edited after the rename is theirs, and half a revert would
-    # leave the spans' offsets describing text that is not there. The
-    # edges follow the text, through `#sync_links!`.
+    # has moved since**: a line is reverted only if it still reads what
+    # the binding wrote, and the note's rich spans are still the shifted
+    # ones. A line somebody edited after the rename is theirs and is left
+    # as it is. The edges follow the text, through `#sync_links!`.
+    #
+    # **Per line where the note has no spans, all or nothing where it
+    # has** (plan 188's backlog, coordinator 2026-10-06). A note with
+    # rich spans is reverted whole or not at all: half a revert would
+    # leave the spans' offsets describing text that is not there. A note
+    # with none (markdown, plain, todotxt) has no offsets to keep
+    # consistent, so its untouched bound lines revert even when another
+    # line was edited, instead of staying bound to the note the undo took
+    # away.
     #
     # The same in-place `#rewrite_texts` and the same `updated_at` rule as
     # the binding it reverses, for the reasons argued there: the line ids
@@ -2822,14 +2829,19 @@ module Burl
         next if skips_archived?(binding.note_id)
         current = @blocks.of(binding.note_id)
         texts = current.map(&.text)
-        reverted = binding.lines.all? do |(stable_id, before, after)|
-          next false unless i = current.index { |block| block.stable_id == stable_id }
-          next false unless texts[i] == after
+        per_line = binding.spans_before.nil? && binding.spans_after.nil?
+        reverted = 0
+        # A local of its own name: ameba's ExcessiveAllocations reads
+        # `.lines.each` as String#lines, whatever the receiver is.
+        changes = binding.lines
+        changes.each do |(stable_id, before, after)|
+          next unless i = current.index { |block| block.stable_id == stable_id }
+          next unless texts[i] == after
           texts[i] = before
-          true
+          reverted += 1
         end
         next if binding.lines.empty?
-        next unless reverted
+        next unless per_line ? reverted > 0 : reverted == binding.lines.size
         row = @db.query_one?("SELECT rich_spans, updated_at FROM notes WHERE id = :id", binding.note_id) do |rs|
           {rs.read(String?), rs.read(String)}
         end
