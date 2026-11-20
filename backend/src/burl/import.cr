@@ -3091,37 +3091,59 @@ module Burl
     # and the copy's line comes back (measured on master 9cd0dfa7, 2026-11-20;
     # `base_revert_spec.cr`).
     #
-    # The rows the copy took with it settle it without a clock. A row both
-    # files hold verbatim (same name, tree and `created_at`) was in home
-    # when the bytes were copied, so the newest of them is the fork point.
-    # A row either file holds that the other doesn't was written after.
+    # The rows the copy took with it settle it. A row both files hold
+    # verbatim (same name, tree and `created_at`) was in home when the
+    # bytes were copied. The fork point is the newest of them, chosen by
+    # `named_trees`' own rules: a merge-base pin doesn't vote (it carries a
+    # drain's clock over an older tree, #430), and a same-millisecond tie
+    # goes to home's newer rowid. Without those, a snapshot taken straight
+    # after a drain could take the drain's pre-import `history` row as the
+    # fork, and the copy's deletion of a note that drain changed would be
+    # dropped (burl-support2's break pass on b8ca577f; `base_revert_spec`).
+    #
+    # A row only one file holds is after the fork only if it is also newer
+    # than the fork: thinning prunes old checkpoints on each side alone, so
+    # a pre-copy row can be missing from one file. Both kinds of row carry
+    # home's clock up to the copy, so that comparison is home's clock
+    # against home's. A row the copy wrote later carries its machine's
+    # clock; one running behind home's by more than the time since the copy
+    # only loses a convergence candidate, never picks a wrong base.
+    #
     # So a base is the fork point's tree, or a tree **both** sides named in
     # rows written after it (they converged on it). A tree only one side
-    # went back to, which the other names only from before the copy,
-    # doesn't qualify. Among those that do, home's order still decides.
-    # With no verbatim row at all (thinning removed them), the old rule
-    # stands.
+    # went back to doesn't qualify. Among those that do, home's order
+    # decides. When the files share a verbatim row but no tree qualifies,
+    # the drain refuses rather than fall back to the rule that would pick
+    # the excluded tree. With no verbatim row at all, the old rule stands.
     #
     # Refuses rather than returning nil, so the two empty answers keep
     # their own sentences: "you have no history in common" and "the only
     # thing you have in common is the tree every database starts at" are
     # different situations and want different next steps.
     private def self.discover_base(conn : DB::Connection, theirs_root : String) : String
-      theirs_rows = named_rows(conn, "theirs")
+      theirs_rows = named_rows(conn, "theirs").map { |(name, hash, at, _)| {name, hash, at} }
       named = theirs_rows.map(&.[1]).to_set
       store = Merkle.new(conn)
       shared = store.named_trees.map(&.hash).select { |hash| named.includes?(hash) }
-      home_rows = named_rows(conn, "main")
+      home_with_rowid = named_rows(conn, "main")
+      home_rows = home_with_rowid.map { |(name, hash, at, _)| {name, hash, at} }
       held_at_copy = theirs_rows.to_set & home_rows.to_set
-      if fork = held_at_copy.max_by?(&.[2])
-        home_after = (home_rows.to_set - held_at_copy).map(&.[1]).to_set
-        theirs_after = (theirs_rows.to_set - held_at_copy).map(&.[1]).to_set
+      rowid_of = home_with_rowid.to_h { |(name, _, _, rowid)| {name, rowid} }
+      voters = held_at_copy.reject { |row| Merkle.merge_base_pin?(row[0]) }
+      if fork = voters.max_by? { |row| {row[2], rowid_of[row[0]]? || 0_i64} }                                  # rule:forkorder
+        home_after = (home_rows.to_set - held_at_copy).select { |row| row[2] > fork[2] }.map(&.[1]).to_set     # rule:aftertime
+        theirs_after = (theirs_rows.to_set - held_at_copy).select { |row| row[2] > fork[2] }.map(&.[1]).to_set # rule:aftertheirs
         since_fork = shared.select do |hash|
           hash == fork[1] || (home_after.includes?(hash) && theirs_after.includes?(hash)) # rule:baserevert
         end
         if base = since_fork.find { |hash| !store.root_children(hash).empty? }
           return base
         end
+        # The fork's tree is the empty forest and nothing since converged:
+        # the old rule would only find a tree from before the copy.
+        raise Refused.new(
+          "no common root: the only tree in common since the copy is the empty one, " \
+          "which every database passes through")
       end
       if base = shared.find { |hash| !store.root_children(hash).empty? }
         return base
@@ -3156,11 +3178,11 @@ module Burl
     end
 
     # Every `merkle_roots` row of `schema` ("main" or "theirs") as
-    # {name, tree, created_at}.
-    private def self.named_rows(conn : DB::Connection, schema : String) : Array({String, String, String})
-      rows = [] of {String, String, String}
-      conn.query("SELECT name, hash, created_at FROM #{schema}.merkle_roots") do |rs|
-        rs.each { rows << {rs.read(String), Merkle.hex(rs.read(Bytes)), rs.read(String)} }
+    # {name, tree, created_at, rowid}.
+    private def self.named_rows(conn : DB::Connection, schema : String) : Array({String, String, String, Int64})
+      rows = [] of {String, String, String, Int64}
+      conn.query("SELECT name, hash, created_at, rowid FROM #{schema}.merkle_roots") do |rs|
+        rs.each { rows << {rs.read(String), Merkle.hex(rs.read(Bytes)), rs.read(String), rs.read(Int64)} }
       end
       rows
     end
