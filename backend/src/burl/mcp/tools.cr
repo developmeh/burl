@@ -903,6 +903,16 @@ module Burl
                        "(every line), tasks (task lines by their whole text) or tags (task " \
                        "lines by their +project and @context tokens only, so \"home\" " \
                        "finds +home and not \"buy home insurance\"). Omit for all four. " \
+                       "QUESTIONS ARE A FIFTH KIND, NOT A DEFAULT: kind [\"questions\"] " \
+                       "matches the heading line of every burl question (a heading ending " \
+                       "{single} or {multi}), reported in lines with the reason questions. " \
+                       "A question state narrows it, written as a group term: ?open keeps " \
+                       "unanswered questions, ?done answered or invalid ones, and ?stale " \
+                       "ones closed as stale -- e.g. group " \
+                       "[{\"join\":\"all\",\"terms\":[\"?open\"]}]. tag, pair and prio refuse " \
+                       "a state term. A state term turns the questions kind on, as typing " \
+                       "?open does in burl's search drawer, and query echoes kind:questions " \
+                       "when it did. " \
                        "Tag, pair and priority filters always restrict to task lines " \
                        "whatever kind says, because they are task vocabulary. " \
                        "A query needs something to look for -- find, or at least one tag, " \
@@ -953,7 +963,7 @@ module Burl
                "tag":{"type":"array","items":{"type":"string"},"description":"+project or @context tokens, a leading - to exclude. Same-kind tokens are OR'd"},
                "pair":{"type":"array","items":{"type":"string"},"description":"key:value tokens, e.g. due:2026-09-13, a leading - to exclude"},
                "prio":{"type":"array","items":{"type":"string"},"description":"Priority tokens written (A), a leading - to exclude"},
-               "group":{"type":"array","description":"Explicit grouping: each group joins its own terms with any or all, and the groups are AND'd. One level, no nesting","items":{"type":"object","properties":{"join":{"type":"string","enum":#{JOIN_ENUM},"description":"any OR's this group's terms, all AND's them"},"terms":{"type":"array","items":{"type":"string"},"description":"Tokens in the same spelling as tag, pair and prio"}},"required":["join"]}},
+               "group":{"type":"array","description":"Explicit grouping: each group joins its own terms with any or all, and the groups are AND'd. One level, no nesting","items":{"type":"object","properties":{"join":{"type":"string","enum":#{JOIN_ENUM},"description":"any OR's this group's terms, all AND's them"},"terms":{"type":"array","items":{"type":"string"},"description":"Tokens in the same spelling as tag, pair and prio, or a question state: ?open, ?done or ?stale, which turns the questions kind on"}},"required":["join"]}},
                "lines":{"type":"integer","description":"Context lines reported around a hit, #{Search::MIN_CONTEXT_LINES}-#{Search::MAX_CONTEXT_LINES}, default #{Search::DEFAULT_CONTEXT_LINES}"},
                "include_done":{"type":"boolean","description":"true makes the done list carry rows as well as its count; default false, which still reports done.count. Same rule as burl_task_list"},
                "archived":{"type":"boolean","description":"Include archived notes too. Default false: archived notes are settled, history-collapsed facts and a query leaves them out unless asked. When true they come back AFTER the live ones, each row flagged archived, with archived_count and archived_band saying where the boundary is and whether to draw one"},
@@ -1043,7 +1053,7 @@ module Burl
                "tag":{"type":"array","items":{"type":"string"},"description":"+project or @context tokens, a leading - to exclude"},
                "pair":{"type":"array","items":{"type":"string"},"description":"key:value tokens, e.g. due:2026-09-13, a leading - to exclude"},
                "prio":{"type":"array","items":{"type":"string"},"description":"Priority tokens written (A), a leading - to exclude"},
-               "group":{"type":"array","description":"Explicit grouping: each group joins its own terms with any or all, and the groups are AND'd. One level, no nesting","items":{"type":"object","properties":{"join":{"type":"string","enum":#{JOIN_ENUM},"description":"any OR's this group's terms, all AND's them"},"terms":{"type":"array","items":{"type":"string"},"description":"Tokens in the same spelling as tag, pair and prio"}},"required":["join"]}},
+               "group":{"type":"array","description":"Explicit grouping: each group joins its own terms with any or all, and the groups are AND'd. One level, no nesting","items":{"type":"object","properties":{"join":{"type":"string","enum":#{JOIN_ENUM},"description":"any OR's this group's terms, all AND's them"},"terms":{"type":"array","items":{"type":"string"},"description":"Tokens in the same spelling as tag, pair and prio, or a question state: ?open, ?done or ?stale, which turns the questions kind on"}},"required":["join"]}},
                "lines":{"type":"integer","description":"Context lines the view reports around a hit, #{Search::MIN_CONTEXT_LINES}-#{Search::MAX_CONTEXT_LINES}, default #{Search::DEFAULT_CONTEXT_LINES}"}},
              "required":[]}
             JSON

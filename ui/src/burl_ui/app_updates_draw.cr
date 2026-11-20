@@ -112,7 +112,7 @@ module Burl
         each_updates_row_band do |i, y|
           row = rows[i]
           draw_updates_row_title(row.title, row.open, x, y, row.remarks)
-          meta_x = x + updates_text("#{BellFace.when_label(row.updated_at, CLOCK_OVERRIDE, TODAY_OVERRIDE)}#{BellFace::SEP}",
+          meta_x = x + updates_text(BellFace.when_prefix(row.updated_at, CLOCK_OVERRIDE, TODAY_OVERRIDE),
             x, y + 36, UPDATES_META_PX, Chrome.hint)
           UpdatesFace.what(row).each do |(part, kind)|
             meta_x += updates_text("#{part} ", meta_x, y + 36, UPDATES_META_PX, updates_part_color(kind))

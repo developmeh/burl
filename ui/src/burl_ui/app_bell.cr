@@ -458,23 +458,21 @@ module Burl
           ry = y + 70 + i * BELL_ROW_PITCH
           draw_bell_row_title(row.title, row.open, x, ry, w)
           meta_x = x + 10
-          meta_x += bell_text("#{BellFace.when_label(row.updated_at, CLOCK_OVERRIDE, TODAY_OVERRIDE)}#{BellFace::SEP}", meta_x, ry + 18, 11, Chrome.hint)
+          meta_x += bell_text(BellFace.when_prefix(row.updated_at, CLOCK_OVERRIDE, TODAY_OVERRIDE), meta_x, ry + 18, 11, Chrome.hint)
           # In a narrow popup the parts can run past its edge: they stop there,
           # with "..", as every other line here is cut.
-          limit = x + w - 10
-          BellFace.what_parts(row.added, row.changed, row.removed).each do |(part, kind)|
-            if meta_x + measure_text(part, 11) > limit
-              bell_text("..", meta_x, ry + 18, 11, Chrome.hint)
-              break
-            end
+          parts = BellFace.what_parts(row.added, row.changed, row.removed)
+          placed, cut = BellFace.fit_parts(parts, meta_x, x + w - 10) { |text| measure_text(text, 11) }
+          placed.each do |(part, kind, part_x)|
             color = case kind
                     in .added?   then Palette.seen_added
                     in .changed? then Palette.text
                     in .removed? then Palette.seen_removed
                     in .remark?  then Palette.remark
                     end
-            meta_x += bell_text("#{part} ", meta_x, ry + 18, 11, color)
+            bell_text("#{part} ", part_x, ry + 18, 11, color)
           end
+          cut.try { |cut_x| bell_text("..", cut_x, ry + 18, 11, Chrome.hint) }
         end
       end
 

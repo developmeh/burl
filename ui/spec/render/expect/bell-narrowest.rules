@@ -1,0 +1,16 @@
+# Plan 369 backlog (burl-support's re-run of F2 on 9c278067): at burl's
+# narrowest window, 500x300, there is less room left of CONTEXT than
+# bell-narrow-covers' 279 px, and the popup still keeps its 340 px minimum
+# from the window's left edge, covering CONTEXT's edge (burl-coordinator,
+# 2026-11-05: below the minimum it may overlap). It fits above the footer
+# at 300 px high, with both rows and 'Open Updates' drawn.
+mode Bell
+bell 2 1
+bell_popup true
+bell_rows Getting started | Welcome
+region_count panel.bell.row 2
+covered_by_design context.rule panel.bell 1
+# At 300 px high the popup also lies over the tree, and the guidance mark of
+# the note above it (Examples, at tree row 4) falls inside it: the same
+# overlap, on the tree's side.
+covered_by_design tree.guidance_mark panel.bell 1

@@ -47,6 +47,15 @@ module Burl
         stamp(at)
       end
 
+      # A changed-note row's time with its separator, as the row's meta line
+      # starts: "05Nov2026 14:31 EST · ". Nothing at all when the stamp cannot
+      # be read, so the line starts at what changed rather than at a stray
+      # " · " (plan 369 backlog, burl-support).
+      def self.when_prefix(updated_at : String, clock : String?, today : String?) : String
+        label = when_label(updated_at, clock, today)
+        label.empty? ? "" : "#{label}#{SEP}"
+      end
+
       # A question's asked time, from its heading line's UUIDv7 (U12c's
       # "asked ..."); nothing for a line whose id carries no time.
       def self.asked_label(ms : Int64?, clock : String?, today : String?) : String
@@ -128,6 +137,22 @@ module Burl
         parts << {"~#{changed} changed", Part::Changed} if changed > 0
         parts << {"-#{removed} removed", Part::Removed} if removed > 0
         parts
+      end
+
+      # Where each of a row's parts is drawn, from `x`, before `limit`. A part
+      # is drawn only if it ends at or before `limit`; the first that would
+      # not is not drawn, and `cut` is where ".." goes in its place. Each part
+      # is drawn with a space after it, so the next starts after "part ".
+      # `width` measures text as the caller draws it.
+      def self.fit_parts(parts : Array({String, Part}), x : Int32, limit : Int32,
+                         &width : String -> Int32) : {Array({String, Part, Int32}), Int32?}
+        placed = [] of {String, Part, Int32}
+        parts.each do |(part, kind)|
+          return {placed, x} if x + width.call(part) > limit
+          placed << {part, kind, x}
+          x += width.call("#{part} ")
+        end
+        {placed, nil}
       end
 
       # U4's marker on a note holding an unanswered question.

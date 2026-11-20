@@ -7886,6 +7886,10 @@ bell-on-questions	expand-all,enable-changes,click:999:790	4	1280x800
 # edge, which its rules declare.
 bell-narrow-fits	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:304:440	4	640x450
 bell-narrow-covers	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:224:390	4	560x400
+# Plan 369 backlog (burl-support's re-run of F2 on 9c278067): the popup at burl's
+# narrowest window, 500x300 (layout.cr: set_window_min_size). bell-narrow-covers'
+# world, opened by open-bell rather than a click, so no footer x is guessed.
+bell-narrowest	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,open-bell	4	500x300
 updates-day	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758,click:555:42	4	1280x800
 updates-all	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758,click:640:42	4	1280x800
 updates-week-new	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,remote-create:Agent notes:One line.,click:944:790,click:600:758,click:600:42	4	1280x800

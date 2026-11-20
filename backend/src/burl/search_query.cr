@@ -783,6 +783,18 @@ module Burl
         copy_with(kinds: @kinds + [Kind::Questions])
       end
 
+      # The same rule over every term a query already holds, for a query
+      # built in one piece rather than chip by chip, where
+      # `#asking_questions_for` never ran: burl-mcp's `burl_search_query`
+      # and `burl_view_create` (plan 369 backlog, burl-coordinator
+      # 2026-11-19). Without it an agent's `?open` group answered nothing,
+      # silently.
+      def asking_questions : Query
+        return self unless terms.any?(Question)
+        return self if @kinds.includes?(Kind::Questions)
+        copy_with(kinds: @kinds + [Kind::Questions])
+      end
+
       # These kinds, and the mirror of `#asking_questions_for`: turning
       # the questions kind off takes its `?open` and `?done` chips with
       # it (Paul, 2026-11-05: *"The ?open chip goes too"*), because a
