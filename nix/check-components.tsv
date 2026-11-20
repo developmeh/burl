@@ -89,6 +89,7 @@ burl-route-mutants	repo
 burl-route-parity	repo
 burl-route-wake-parity	repo
 burl-box-spec-narrowing	repo
+burl-box-spec-tree	repo
 todotxt-spec	shards
 todotxt-conformance	shards
 todotxt-doc-examples	shards

@@ -237,6 +237,21 @@
       # The name must not end in `-spec`: burl-paired-lists reads every
       # `<name>-spec =` in a flake module as a shard's spec check, and would
       # take "box" for a shard.
+      # `just box-spec TREE FILE...`'s TREE: a commit, a worktree or a
+      # separate clone, each FILE checked in TREE's own repository before
+      # anything builds (plan 281, burl-a8). box-spec-tree-spec.sh stubs
+      # `nix`, so it builds nothing and asks no builder.
+      checks.burl-box-spec-tree = pkgs.runCommand "burl-box-spec-tree"
+        { nativeBuildInputs = [ pkgs.bash pkgs.git pkgs.coreutils pkgs.gnugrep pkgs.gnused ]; }
+        ''
+          rc=0
+          bash ${./box-spec-tree-spec.sh} ${./box-run.sh} > $TMPDIR/spec.log 2>&1 || rc=$?
+          cat $TMPDIR/spec.log
+          [ "$rc" = 0 ] || exit 1
+          grep -q '^6 ok, 0 not ok$' $TMPDIR/spec.log
+          touch $out
+        '';
+
       checks.burl-box-spec-narrowing = pkgs.runCommand "burl-box-spec-narrowing"
         {
           evaluated = map
