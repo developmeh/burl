@@ -1194,7 +1194,7 @@ module Burl
           groups: query_groups(args),
           case_sensitive: query_case(args),
           context_lines: query_context_lines(args),
-          include_archived: query_include_archived(args))
+          include_archived: query_include_archived(args)).asking_questions
       end
 
       # #538's opt-in, and it is one boolean because the grammar has

@@ -54,15 +54,37 @@ describe "burl_search_query and questions (plan 369 backlog Q3)" do
     end
   end
 
-  # The trap the description warns about, pinned so that a build which
-  # starts turning the kind on (as the drawer does) shows red here and the
-  # description's sentence is changed with it.
-  it "matches nothing for a state term with the questions kind left out" do
+  # The drawer's rule (Paul, 2026-10-11: typing ?open turns the questions
+  # toggle on), applied to a query an agent builds in one call
+  # (burl-coordinator, 2026-11-19). Until then this answered nothing,
+  # silently. Both tools build through the same query, so both carry it.
+  it "turns the questions kind on for a state term, as the drawer does" do
     with_questions do |tools|
       answer = JSON.parse(tools.call("burl_search_query",
         JSON.parse(%({"group":[{"join":"all","terms":["?open"]}],"include_lines":true}))))
-      answer["notes"]["notes"].as_a.should be_empty
-      answer["lines"]["count"].as_i.should eq(0)
+      answer["query"].as_a.map(&.as_s).should contain("kind:questions")
+      question_lines(tools, %({"group":[{"join":"all","terms":["?open"]}]}))
+        .should eq([{2, "## Ship it? {single}"}])
+    end
+  end
+
+  it "stores the questions kind in a view made from a state term alone" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "Asks", body: QUESTIONS_BODY)
+      tools = Burl::MCP::Tools.new(notes, db)
+      made = JSON.parse(tools.call("burl_view_create",
+        JSON.parse(%({"group":[{"join":"all","terms":["?open"]}]}))))
+      notes.find(made["id"].as_i64).not_nil!.body.lines.should contain("kind:questions")
+    end
+  end
+
+  # The control: a query with no question term keeps exactly the kinds it
+  # was given, so the rule cannot pass by adding the kind everywhere.
+  it "leaves the kinds alone when no term is a question state" do
+    with_questions do |tools|
+      answer = JSON.parse(tools.call("burl_search_query", JSON.parse(%({"find":"Intro"}))))
+      answer["query"].as_a.map(&.as_s).should_not contain("kind:questions")
     end
   end
 
@@ -80,7 +102,7 @@ describe "burl_search_query and questions (plan 369 backlog Q3)" do
   it "says in its description how questions are searched" do
     query = Burl::MCP::Tools::DEFINITIONS.find { |d| d.name == "burl_search_query" }.not_nil!
     {"kind [\"questions\"]", "?open", "?done", "?stale",
-     "A state term with the questions kind left out matches nothing"}.each do |words|
+     "A state term turns the questions kind on"}.each do |words|
       query.description.should contain(words)
     end
   end
@@ -89,7 +111,7 @@ describe "burl_search_query and questions (plan 369 backlog Q3)" do
     {"burl_search_query", "burl_view_create"}.each do |name|
       definition = Burl::MCP::Tools::DEFINITIONS.find { |d| d.name == name }.not_nil!
       terms = JSON.parse(definition.input_schema)["properties"]["group"]["items"]["properties"]["terms"]
-      terms["description"].as_s.should contain("?open, ?done or ?stale")
+      terms["description"].as_s.should contain("?open, ?done or ?stale, which turns the questions kind on")
     end
   end
 end
