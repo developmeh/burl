@@ -1210,8 +1210,14 @@ module Burl
     # Returns one stable id per line, which the editor writes back into
     # its buffer -- see `Blocks#reconcile` for what the ids mean and
     # `ui/src/burl_ui/body_blocks.cr` for the cycle they close.
+    #
+    # `remap_spans:` carries a richtext note's styling across the write, as
+    # `#merge_body` does (#554). Only the MCP tools ask for it: the editor
+    # keeps its spans itself (`App#sync_rich_spans!`) and would have them
+    # moved twice (plan 280 slice 3, decided 2026-09-26).
     def set_body_lines(id : Int64, lines : Array({String?, String}),
-                       require_line : String? = nil) : Array(String)
+                       require_line : String? = nil, remap_spans : Bool = false) : Array(String)
+      spans = remap_spans ? rich_spans_before(id) : nil
       # One window over both writes, for the reason `#set_body` spells
       # out: `#reconcile` commits before it would have hashed, so a raise
       # from `#sync_links!` outside the window would skip the `touch!`
@@ -1225,7 +1231,9 @@ module Burl
         # definition, and deriving it here keeps this method's cost
         # independent of the note's size in the way the whole ticket is
         # about.
-        sync_links!(id, Blocks.join(lines.map(&.[1])))
+        body = Blocks.join(lines.map(&.[1]))
+        sync_links!(id, body)
+        remap_rich_spans!(id, spans, body) # rule:remapset
         resync_id_referrers!(id, resupplied.to_set) unless resupplied.empty?
         written
       end
@@ -1262,14 +1270,20 @@ module Burl
     # of #338 is that guessing `Mine` for a remote writer publishes its
     # text over somebody's open editor -- silently, since the collision
     # branch is the only one that can tell the two apart.
+    #
+    # `remap_spans:` as for `#set_body_lines`: the MCP tools' merge, never
+    # the editor's.
     def merge_body_lines(id : Int64, lines : Array({String?, String}),
                          base : Array(Blocks::Block),
-                         side : Blocks::Side, require_line : String? = nil) : Blocks::BufferMerge
+                         side : Blocks::Side, require_line : String? = nil,
+                         remap_spans : Bool = false) : Blocks::BufferMerge
+      spans = remap_spans ? rich_spans_before(id) : nil
       merged = publishing(id) do
         require!(id, require_line)
         resupplied = [] of String
         result = attributing(id) { @blocks.merge_buffer(id, lines, base, side, resupplied) }
         sync_links!(id, result.body)
+        remap_rich_spans!(id, spans, result.body) # rule:remapmerge
         resync_id_referrers!(id, resupplied.to_set) unless resupplied.empty?
         result
       end

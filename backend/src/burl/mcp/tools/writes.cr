@@ -203,7 +203,7 @@ module Burl
         unless merge
           if lines
             check_known_block_ids!(lines, @notes.blocks.of(id).map(&.stable_id))
-            @notes.set_body_lines(id, lines)
+            @notes.set_body_lines(id, lines, remap_spans: true)
           else
             @notes.set_body(id, body.not_nil!)
           end
@@ -293,7 +293,7 @@ module Burl
             "your change to the body it returns, and send that read's hash as base.")
         end
         check_known_block_ids!(lines, base_blocks.map(&.stable_id))
-        @notes.merge_body_lines(id, lines, base_blocks, Blocks::Side::Theirs)
+        @notes.merge_body_lines(id, lines, base_blocks, Blocks::Side::Theirs, remap_spans: true)
       end
 
       # One line of a note, named by its id and replaced (#511).
@@ -382,11 +382,11 @@ module Burl
                 "line you meant in that read's blocks, and send that read's hash as base.")
             end
             @notes.merge_body_lines(id, line_substitution(base_blocks, stable_id, text),
-              base_blocks, Blocks::Side::Theirs)
+              base_blocks, Blocks::Side::Theirs, remap_spans: true)
           end
 
         unless merge
-          @notes.set_body_lines(id, line_substitution(@notes.blocks.of(id), stable_id, text))
+          @notes.set_body_lines(id, line_substitution(@notes.blocks.of(id), stable_id, text), remap_spans: true)
         end
 
         write_result(fetch(id), base, merge)

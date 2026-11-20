@@ -108,13 +108,18 @@ private class PeerBeforeLineWrite < Burl::Notes
     @peer = block
   end
 
+  # The writers' full signatures, `remap_spans:` included (#554): an
+  # override that left it out would no longer be the one the tools call,
+  # and the peer would never fire.
   def merge_body_lines(id : Int64, lines : Array({String?, String}), base : Array(Burl::Blocks::Block),
-                       side : Burl::Blocks::Side, require_line : String? = nil) : Burl::Blocks::BufferMerge
+                       side : Burl::Blocks::Side, require_line : String? = nil,
+                       remap_spans : Bool = false) : Burl::Blocks::BufferMerge
     fire
     super
   end
 
-  def set_body_lines(id : Int64, lines : Array({String?, String}), require_line : String? = nil) : Array(String)
+  def set_body_lines(id : Int64, lines : Array({String?, String}), require_line : String? = nil,
+                     remap_spans : Bool = false) : Array(String)
     fire
     super
   end
@@ -2681,33 +2686,16 @@ describe Burl::MCP::Tools do
         end
       end
 
-      # **PENDING, and the reason is a consequence of #548 that nobody
-      # priced: `merge_body_lines` does not remap rich spans and
-      # `merge_body` does.**
-      #
-      # The split is along the body/lines axis and it is consistent, so
-      # it may well be deliberate rather than an omission:
-      #
-      #     set_body          remaps      set_body_lines    does NOT
-      #     append_body       remaps      merge_body_lines  does NOT
-      #     merge_body        remaps
-      #
-      # Every `lines` writer skips it, and the `lines` writers are the
-      # ones the editor uses -- and the editor owns its own spans.
-      #
-      # **This is pre-existing: the MCP `lines` arm has never remapped.**
-      # What #548 changes is reach -- a base-carrying write on a
-      # richtext note now goes through the arm that does not remap,
-      # because it is the only base-carrying arm left. A person edits a
-      # richtext note through an assistant and their bold moves.
-      #
-      # Left pending rather than rewritten to assert the current
-      # behaviour, because asserting it would bake in an answer nobody
-      # chose, and left pending rather than fixed because
-      # `merge_body_lines` is also the editor's path and adding a remap
-      # there is a decision about the UI as much as about the tools.
-      # The decision is open with the coordinator.
-      pending "keeps a richtext note's spans in step across the merge too" do
+      # #554 (plan 280 slice 3, decided 2026-09-26: the remap goes in the
+      # MCP tool layer). `merge_body` and `set_body` remapped a richtext
+      # note's spans and the `lines` writers did not, and since #548 every
+      # base-carrying MCP write of a richtext note goes through a `lines`
+      # writer, so an assistant's edit moved a person's bold. The tools
+      # now ask `Notes#set_body_lines` and `#merge_body_lines` for the
+      # remap (`remap_spans: true`) inside the same write; the editor's
+      # calls do not, because it keeps its spans itself
+      # (`App#sync_rich_spans!`) and would have them moved twice.
+      it "keeps a richtext note's spans in step across the merge too" do
         # #299's obligation is the write path's, not one tool's: routing
         # through `Notes#merge_body` must not be a way back to stranded
         # offsets.
@@ -2717,11 +2705,46 @@ describe Burl::MCP::Tools do
           read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
           base = read["hash"].as_s
 
-          tools.call("burl_note_set_body",
-            args(%({"id":#{note.id},"lines":#{lines_arg(read, [{0, "beta"}])},"base":#{base.to_json}})))
+          result = JSON.parse(tools.call("burl_note_set_body",
+            args(%({"id":#{note.id},"lines":#{lines_arg(read, [{0, "beta"}])},"base":#{base.to_json}}))))
 
           notes.find(note.id).not_nil!.rich_spans.should eq(%([{"from":0,"to":4,"bold":true}]))
           notes.merkle.consistent?.should be_true
+          # One write: the hash it reports already holds the moved span.
+          result["hash"].as_s.should eq(notes.merkle.hash_of(note.id))
+        end
+      end
+
+      it "keeps a richtext note's spans in step through lines with no base, and through set_line" do
+        with_tools do |tools, notes|
+          note = notes.create(nil, "Styled", body: "alpha beta\nsecond", format: "richtext")
+          notes.set_rich_spans(note.id, %([{"from":6,"to":10,"bold":true}]))
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          tools.call("burl_note_set_body",
+            args(%({"id":#{note.id},"lines":#{lines_arg(read, [{0, "beta"}, {1, "second"}])},"force":true})))
+          notes.find(note.id).not_nil!.rich_spans.should eq(%([{"from":0,"to":4,"bold":true}]))
+
+          first = notes.blocks.of(note.id).first.stable_id
+          tools.call("burl_note_set_line",
+            args(%({"id":#{note.id},"stable_id":#{first.to_json},"text":"so beta","force":true})))
+          notes.find(note.id).not_nil!.rich_spans.should eq(%([{"from":3,"to":7,"bold":true}]))
+          notes.merkle.consistent?.should be_true
+        end
+      end
+
+      # The other half of the decision: the editor's path, which keeps its
+      # own spans, gets no remap from these writers, so a flush does not
+      # move them a second time.
+      it "leaves the spans alone when the editor's merge writes the same lines" do
+        with_tools do |_tools, notes|
+          note = notes.create(nil, "Styled", body: "alpha beta", format: "richtext")
+          notes.set_rich_spans(note.id, %([{"from":6,"to":10,"bold":true}]))
+          base = notes.blocks.of(note.id)
+          notes.merge_body_lines(note.id, [{base.first.stable_id.as(String?), "beta"}], base, Burl::Blocks::Side::Mine)
+          notes.find(note.id).not_nil!.body.should eq("beta") # the fixture fired: the text moved
+          notes.find(note.id).not_nil!.rich_spans.should eq(%([{"from":6,"to":10,"bold":true}]))
+          notes.set_body_lines(note.id, [{notes.blocks.of(note.id).first.stable_id.as(String?), "alpha beta"}])
+          notes.find(note.id).not_nil!.rich_spans.should eq(%([{"from":6,"to":10,"bold":true}]))
         end
       end
 
