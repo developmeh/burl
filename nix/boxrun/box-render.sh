@@ -75,8 +75,11 @@ fi
 nonce=$(date +%s%N)
 expr="((builtins.getFlake \"git+file://$repo\").legacyPackages.x86_64-linux.renderVerify $args).overrideAttrs (_: { boxRun = \"$nonce\"; })"
 
+# -L streams the build log to stderr as the run goes, which is what
+# burl-route's stall watchdog watches. Without it a long run writes
+# nothing for its whole length and is killed as a hang (plan 281).
 rc=0
-out=$(BURL_BUILD_KIND=boxbuild "$slot" nix build --impure --no-link --print-out-paths --expr "$expr") || rc=$?
+out=$(BURL_BUILD_KIND=boxbuild "$slot" nix build -L --impure --no-link --print-out-paths --expr "$expr") || rc=$?
 if [ "$rc" -ne 0 ]; then
   echo "box-render: the build exited $rc, so nothing was rendered or copied (read its output above)" >&2
   exit "$rc"
