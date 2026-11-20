@@ -56,10 +56,6 @@ class Burl::UI::App
     @body_autosaver.edited
   end
 
-  def spec_type_at_end(text : String) : Nil
-    spec_type_on_row(@body_editor.line_count - 1, text)
-  end
-
   def spec_delete_row(row : Int32) : Nil
     from = RaylibWidgets::TextEditor::Pos.new(row - 1, @body_editor.line(row - 1).size)
     to = RaylibWidgets::TextEditor::Pos.new(row, @body_editor.line(row).size)
@@ -145,7 +141,7 @@ describe "the tree after a body flush (plan 1509: one note re-read, not all)" do
             app.spec_type_on_row(rng.rand(app.spec_line_count), " w#{step}")
             edits += 1
           when 6, 7
-            app.spec_type_at_end("\nadded #{step}")
+            app.spec_type_on_row(app.spec_line_count - 1, "\nadded #{step}")
             edits += 1
           when 8
             if app.spec_line_count > 4
@@ -189,7 +185,7 @@ describe "the tree after a body flush (plan 1509: one note re-read, not all)" do
       app = Burl::UI::App.new(notes, db)
       app.spec_select!(a.id)
       app.spec_step("edit-body")
-      app.spec_type_at_end(" more")
+      app.spec_type_on_row(app.spec_line_count - 1, " more")
       # Another handle moves A under B while the editor is open.
       outside_db = Burl::Database.open(db.path)
       begin
