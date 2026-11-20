@@ -313,12 +313,23 @@ module Burl
       # The body is fetched once per note and only when rows are asked
       # for, so the default path does no read at all -- a count is
       # `section.lines.size` and needs nothing.
+      #
+      # ## A completed task the task lists withheld is withheld here too
+      #
+      # Without `include_done`, `done` carries a count and no rows, and
+      # these lines used to carry the completed task's line anyway: one
+      # answer listing a row it had just declined to list (#539's
+      # follow-up, plan 284). So `hidden` -- the done tasks, unless asked
+      # for -- leaves out those hit lines, and the context lines that
+      # were there only for them (`Search::Section#lines_without`), and
+      # `done_count` says how many hit lines went, the way `done.count`
+      # does beside its empty list.
       private def write_hit_lines(json : JSON::Builder, document : Search::Document,
-                                  offset : Int32, limit : Int32,
-                                  requested : Bool) : Nil
-        rows = document.sections.flat_map do |section|
-          section.lines.map { |line| {section, line} }
-        end
+                                  offset : Int32, limit : Int32, requested : Bool,
+                                  hidden : Hash(Int64, Set(Int32))) : Nil
+        reach = document.query.effective_context_lines
+        rows = document.sections.flat_map { |s| s.lines_without(hidden[s.note_id]?, reach).map { |line| {s, line} } }
+        withheld = document.sections.sum { |s| s.hit_lines.count { |line| hidden[s.note_id]?.try(&.includes?(line.number)) } }
         page = requested ? (rows[offset, limit]? || [] of {Search::Section, Search::Line}) : rows[0, 0]
 
         headings = {} of Int64 => Array(MarkdownHeadings::Heading)
@@ -341,6 +352,7 @@ module Burl
             json.field "offset", offset
             json.field "truncated", offset + page.size < rows.size
             json.field "requested", requested
+            json.field "done_count", withheld
             json.field "lines" do
               json.array do
                 page.each do |(section, line)|
@@ -429,7 +441,8 @@ module Burl
         # the scope let this look at, out of how many the file holds. A
         # `searched` far below `total` with a scope nobody meant to set
         # is the one thing that explains an answer that looks too small.
-        write_hit_lines(json, document, offset, limit, include_lines)
+        hidden = include_done ? {} of Int64 => Set(Int32) : tasks.select(&.done).group_by(&.note_id).transform_values(&.map(&.line).to_set)
+        write_hit_lines(json, document, offset, limit, include_lines, hidden)
         json.field "searched", document.searched
         json.field "total", document.total
         # A scope entry that named no note -- a subtree deleted since

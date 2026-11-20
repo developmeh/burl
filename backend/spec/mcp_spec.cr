@@ -7367,7 +7367,7 @@ describe Burl::MCP::Tools do
         # pagination, and a caller cannot hold two offsets at once.
         rows.map(&.["note_id"].as_i64).uniq.size.should eq(2)
         answer["lines"].as_h.keys.sort
-          .should eq(["count", "lines", "offset", "requested", "truncated"])
+          .should eq(["count", "done_count", "lines", "offset", "requested", "truncated"])
       end
     end
 
