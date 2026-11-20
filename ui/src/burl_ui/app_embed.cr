@@ -823,10 +823,22 @@ module Burl
       # The fenced code block whose source range holds character `at`,
       # searched through every container (a fence in a list item is still
       # a fence).
+      #
+      # A container -- a list, a list item, a block quote -- carries no
+      # source range of its own (`Markdown` sets one only on text, code
+      # and markup), so it is searched through rather than skipped. It
+      # was skipped, and a card of a fenced line in a list item drew the
+      # line alone, as prose (plan 188's backlog,
+      # `transclusion-embed-fence-in-list`).
       private def fenced_block_at(nodes : Array(Markdown::Node), at : Int32,
                                   text : SourceAlign::Source) : Markdown::Node?
         nodes.each do |node|
-          next if node.source_start < 0 || at < node.source_start || at >= node.source_end
+          if node.source_start < 0
+            found = fenced_block_at(node.children, at, text)
+            return found if found
+            next
+          end
+          next if at < node.source_start || at >= node.source_end
           if Markdown.code_block?(node)
             return text.fence?(node.source_start, node.source_end) ? node : nil
           end

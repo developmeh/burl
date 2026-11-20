@@ -1,0 +1,6 @@
+# Plan 188's backlog: a fence nested in a list item, shown in a card.
+# Predicted: the whole-block fence card, its code row at the card's
+# margin (Q2), not the list item's indent.
+mode Tree
+selected 1
+body_drawn Getting started\n\nA fence in a list item, cited:\n\nA nested note ›c\nint nested = 1;\n
