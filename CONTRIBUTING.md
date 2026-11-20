@@ -502,6 +502,18 @@ release <version> <notes-file>`, which refuses on a dirty tree and
 verifies that the tag message survived git's `#`-stripping. Pushing the
 tag is the maintainer's call.
 
+`just release` also refuses to tag a tree that no mutation run was
+recorded against. It passes when [`mutation/survivors.tsv`](mutation/survivors.tsv)
+records a run against the commit the release was cut from. It also
+passes when the release notes say, on one line that reads exactly
+
+    Mutation: unmeasured -- #532 run follows on <box> against <full sha>
+
+that the release goes out unmeasured, and which commit the run that
+follows will measure. v1.75.0 was tagged that way. A release with
+neither is refused. [`mutation/README.md`](mutation/README.md)
+has the rules, under "The gate".
+
 Pushing a `v*` tag starts the sourcehut build in
 [`.builds/release.yml`](.builds/release.yml). It builds
 `packages.x86_64-linux.burl-dist-linux` with nix, signs the tarball with
