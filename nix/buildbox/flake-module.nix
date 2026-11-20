@@ -98,6 +98,21 @@
           cp log $out
         '';
 
+        # box.sh's use_types, for `just box up [type...]` (plan 281
+        # BUILDBOX leftovers N1, N3, N4): a hyphen after the dot is a type,
+        # a family outside the Standard vCPU quota is refused, and types of
+        # different vCPU counts are refused in one message naming each
+        # count. The running box's types, which `down` reads, are judged by
+        # none of these. aws is stubbed (box-types-spec.sh): needs no AWS
+        # and no box. Then a mutant per rule, each red.
+        burl-buildbox-types = pkgs.runCommand "burl-buildbox-types" { } ''
+          bash ${./box-types-spec.sh} ${./box.sh} --mutants | tee log
+          [ "''${PIPESTATUS[0]}" = 0 ] || exit 1
+          grep -q '^box-types-spec: every case holds' log || { echo "the cases did not run"; exit 1; }
+          [ "$(grep -c '^ok: mutant [a-z]*: red' log)" = "$(grep -c '^mutate [a-z]* ' ${./box-types-spec.sh})" ] || { echo "not every mutant went red"; exit 1; }
+          cp log $out
+        '';
+
         # The fleet pane's build-box line (nix/fleetwatch/claude-buildbox-
         # watch.sh, poll_box and stream_ctl; plan 1352 S4d-1): with a stopped
         # orphan listed before the running box, the running one is shown and

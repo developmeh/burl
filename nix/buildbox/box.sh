@@ -161,11 +161,50 @@ use_types() {
   fi
   types=()
   for t in "${list[@]}"; do
-    [[ $t =~ ^[a-z][a-z0-9-]*\.[a-z0-9]+$ ]] || die "not an instance type: '$t' (e.g. r6i.4xlarge)"
+    # A hyphen after the dot too: `c7i.metal-24xl` (plan 281 BUILDBOX N4).
+    [[ $t =~ ^[a-z][a-z0-9-]*\.[a-z0-9-]+$ ]] || die "not an instance type: '$t' (e.g. r6i.4xlarge)"
     [[ " ${types[*]} " == *" $t "* ]] || types+=("$t")
   done
+  # Only types given here are judged. The running box's came from an up
+  # that passed, and `down` reads them too: a rule added since must never
+  # stand between a person and destroying the box.
+  if [ "$from" = given ]; then
+    for t in "${types[@]}"; do standard_family "$t" || die "$t is not a standard instance family. vcpu_quota (variables.tf) is the Standard on-demand quota, L-1216C47A, which counts only A, C, D, H, I, M, R, T and Z types; $t's family has a quota of its own that this box does not check, so it is refused rather than checked against the wrong number"; done
+    one_vcpu_count "${types[@]}"
+  fi
   echo "box: instance types: ${types[*]} ($from)"
   type_vars=(-var "instance_types=[$(printf '"%s",' "${types[@]}" | sed 's/,$//')]")
+}
+
+# Whether TYPE is counted by L-1216C47A, "Running On-Demand Standard (A,
+# C, D, H, I, M, R, T, Z) instances" (plan 281 BUILDBOX N3: a g5 passed the
+# quota check, against a quota that does not count it). Some families
+# begin with one of those letters and have a quota of their own: HPC, DL,
+# Inferentia, Trainium and Mac.
+standard_family() {
+  case ${1%%.*} in
+    hpc* | dl* | inf* | trn* | mac*) return 1 ;;
+    [acdhimrtz]*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Refuses TYPES whose vCPU counts differ, in one message naming each type
+# with its count (plan 281 BUILDBOX N1). main.tf refuses the same list at
+# plan time, but with two preconditions at once when one type is also
+# over the quota, and neither names the odd type. If AWS cannot be asked,
+# this says so and leaves the refusal to main.tf.
+one_vcpu_count() {
+  local out rc=0
+  [ "$#" -gt 1 ] || return 0
+  out="$(aws ec2 describe-instance-types --instance-types "$@" \
+    --query 'InstanceTypes[].[InstanceType,VCpuInfo.DefaultVCpus]' --output text 2>&1)" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "box: could not read the types' vCPU counts ($out); main.tf checks them at plan time" >&2
+    return 0
+  fi
+  [ "$(awk 'NF == 2 { print $2 }' <<<"$out" | sort -u | wc -l)" -le 1 ] && return 0
+  die "these instance types have different vCPU counts: $(awk 'NF == 2 { printf "%s%s %s", sep, $1, $2; sep = ", " }' <<<"$out"). nix sends the box a fixed number of jobs, so give types of one count"
 }
 
 # Why the fleet launched nothing, from its own error list: an instant

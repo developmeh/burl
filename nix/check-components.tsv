@@ -74,6 +74,7 @@ burl-docs	repo
 burl-check-components	repo
 burl-buildbox-idle	repo
 burl-buildbox-orphans	repo
+burl-buildbox-types	repo
 burl-fleetwatch	repo
 burl-buildbox-stat	repo
 burl-buildbox-kwike	repo
