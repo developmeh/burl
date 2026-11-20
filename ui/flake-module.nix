@@ -1683,7 +1683,7 @@
         '');
 
       checks = {
-        # `checks.burl-bench-typecheck`: both ui/bench mains still compile
+        # `checks.burl-bench-typecheck`: every ui/bench main still compiles
         # (plan 186 slice 11). `nix flake check` builds checks, never
         # packages, so `packages.burl-shader-icon-bench` stopped building
         # and nothing said so -- its vendoring list went stale when
@@ -1723,6 +1723,18 @@
             ${vendorShardsHeadless}
             crystal build --no-codegen bench/body_frame_bench.cr
             echo "burl-bench-typecheck: body_frame_bench ok"
+
+            # The two raylib benches have no package: their headers run
+            # them from `nix develop .#ui`, against ui/lib, which is
+            # vendorShards, so the headless set plus raylib-cr. Nothing
+            # compiled measure_text_bench until plan 281's item 190, and it
+            # had called a `MeasureCache#size` that no longer existed.
+            mkdir -p lib/raylib-cr
+            cp -r ${raylib-cr-src}/. lib/raylib-cr/
+            crystal build --no-codegen bench/measure_text_bench.cr
+            echo "burl-bench-typecheck: measure_text_bench ok"
+            crystal build --no-codegen bench/draw_text_bench.cr
+            echo "burl-bench-typecheck: draw_text_bench ok"
           '';
           installPhase = "touch $out";
         };
