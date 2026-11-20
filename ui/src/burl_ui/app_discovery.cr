@@ -38,13 +38,16 @@ module Burl
       # rather than themed, as `SERVE_WARNING` is: the panel has no theme
       # slot for a selected row, and a tag that changed hue with the theme
       # would stop matching the frames Paul approved.
-      DISC_SELECTED  = Raylib::Color.new(r: 0xd6, g: 0xed, b: 0xff, a: 0xff)
-      DISC_HOVER     = Raylib::Color.new(r: 0xea, g: 0xf5, b: 0xff, a: 0xff)
-      DISC_RULE      = Raylib::Color.new(r: 0xe2, g: 0xe2, b: 0xe2, a: 0xff)
-      DISC_BAR       = Raylib::Color.new(r: 0x66, g: 0xbf, b: 0xff, a: 0xff)
-      DISC_BAR_BG    = Raylib::Color.new(r: 0xe2, g: 0xe2, b: 0xe2, a: 0xff)
-      DISC_DIM       = Raylib::Color.new(r: 0x9a, g: 0x9a, b: 0x9a, a: 0xff)
-      DISC_AMBER     = Raylib::Color.new(r: 0x9a, g: 0x5b, b: 0x00, a: 0xff)
+      DISC_SELECTED = Raylib::Color.new(r: 0xd6, g: 0xed, b: 0xff, a: 0xff)
+      DISC_HOVER    = Raylib::Color.new(r: 0xea, g: 0xf5, b: 0xff, a: 0xff)
+      DISC_RULE     = Raylib::Color.new(r: 0xe2, g: 0xe2, b: 0xe2, a: 0xff)
+      DISC_BAR      = Raylib::Color.new(r: 0x66, g: 0xbf, b: 0xff, a: 0xff)
+      DISC_BAR_BG   = Raylib::Color.new(r: 0xe2, g: 0xe2, b: 0xe2, a: 0xff)
+      DISC_DIM      = Raylib::Color.new(r: 0x9a, g: 0x9a, b: 0x9a, a: 0xff)
+      DISC_AMBER    = Raylib::Color.new(r: 0x9a, g: 0x5b, b: 0x00, a: 0xff)
+      # The "trusted" chip, as j3-trust-from-discovery drew it (REVIEW 1097).
+      DISC_GREEN     = Raylib::Color.new(r: 0x2e, g: 0x7d, b: 0x32, a: 0xff)
+      DISC_GREEN_BG  = Raylib::Color.new(r: 0xe6, g: 0xf4, b: 0xe6, a: 0xff)
       DISC_AMBER_BG  = Raylib::Color.new(r: 0xff, g: 0xf4, b: 0xdc, a: 0xff)
       DISC_GREY_BG   = Raylib::Color.new(r: 0xec, g: 0xec, b: 0xec, a: 0xff)
       DISC_GREY_RULE = Raylib::Color.new(r: 0xcc, g: 0xcc, b: 0xcc, a: 0xff)
@@ -636,7 +639,11 @@ module Burl
                             quiet : Bool) : Array(Tuple(String, Raylib::Color, Raylib::Color))
         return [{moving, DISC_PULLING, DISC_HOVER}] if moving
         return [{"not answering", Palette.muted, DISC_GREY_BG}] if quiet
-        tags = [{"unverified", DISC_AMBER, DISC_AMBER_BG}]
+        # Green once this machine has synced with that host key by
+        # signature in this session; amber until then (design section 5 on
+        # note 1556, Paul: "Green after a real signed sync"). Matched by the
+        # host-key fingerprint the advert carries, never by a root.
+        tags = [signed_synced?(r.fingerprint) ? {"trusted", DISC_GREEN, DISC_GREEN_BG} : {"unverified", DISC_AMBER, DISC_AMBER_BG}]
         tags << {"recent host", Palette.muted, DISC_GREY_BG} if r.sources.recent?
         tags << {"LAN", Palette.muted, DISC_GREY_BG} if r.sources.lan?
         tags

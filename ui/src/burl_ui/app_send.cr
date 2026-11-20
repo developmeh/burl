@@ -104,8 +104,10 @@ module Burl
         retire_pull_check!
         retire_send_check!
         url = @pull_url_field.text.strip
-        code = @pull_code_field.text.strip
-        if url.empty? || code.empty?
+        # The code typed, or this machine's signature for a host it paired
+        # with (plan 411, SLICE ID1-PAIR).
+        code = serve_credential(url, @pull_code_field.text.strip)
+        if url.empty? || code.nil?
           @send_error = "a host address and a code are both required"
           return
         end
@@ -114,6 +116,7 @@ module Burl
           # do: it pins the host's key, and the verdict is drawn.
           identity, verdict = Burl::Serve::Client.authenticate(url, code)
           answer = Burl::Serve::Client.roots(url, code, identity)
+          note_signed_sync!(code)
           @send_base = Burl::Import.shared_base(@db, answer.roots.map(&.hash), "Nothing was sent")
           @send_fingerprint = identity.fingerprint
           @send_verdict = pull_verdict_label(verdict)
@@ -155,7 +158,7 @@ module Burl
         retire_send_check_if_edited!
         return unless @send_stage == "related"
         url = @pull_url_field.text.strip
-        code = @pull_code_field.text.strip
+        code = serve_credential(url, @pull_code_field.text.strip) || return retire_send_check!
         # The snapshot reads committed content, so typing the autosaver
         # has not written yet would stay behind.
         flush_body! if @body_autosaver.dirty?

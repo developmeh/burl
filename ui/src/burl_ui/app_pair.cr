@@ -1,0 +1,319 @@
+require "raylib-cr/raygui"
+require "./app"
+require "./footer"
+
+module Burl
+  module UI
+    # Pairing at the desk, and syncing by signature after (plan 411, SLICE
+    # ID1-PAIR, note 1556; frames pair-client, pair-client-waiting,
+    # pair-host-request and pair-host-paired, approved as drawn on REVIEW
+    # 1557).
+    #
+    # On the machine that asks: Pair, beside Start, Pull and Send, reads the
+    # address and today's code as Pull does, sends this machine's root and
+    # half, writes that half here at once (home then reads as pending), and
+    # waits for home's answer on a fiber. On home, while it serves: each
+    # request in a box with the asker's words and Accept or Refuse, and the
+    # machines Serve admits by signature, each with Stop.
+    #
+    # Like `app_send.cr` it opens no door into the serve tree:
+    # `app_serve.cr` requires it.
+    class App
+      PAIR_NEEDS_IDENTITY = "Pair needs identity: Settings > Identity"
+      PAIR_POLL_EVERY     = 1.second
+      PAIR_BOX_BG         = Raylib::Color.new(r: 0xff, g: 0xf4, b: 0xdc, a: 0xff)
+      PAIR_LINE_H         =  20
+      PAIR_BUTTON_W       = 110
+      PAIR_ROW_H          =  46
+
+      # "ask" or "waiting", as the manifest reads it.
+      getter pair_stage = "ask"
+      @pair_ticket : Burl::Serve::Client::PairTicket? = nil
+      @pair_url : String? = nil
+      @pair_me : Burl::Identity::Root? = nil
+      @pair_message : String? = nil
+      @pair_error : String? = nil
+      # Bumped by every Pair and Cancel, so a poll fiber from an earlier
+      # request hands nothing over.
+      @pair_generation = 0
+      # Set by the poll fiber, taken by the frame (`#update_pair!`).
+      @pair_answer : Burl::Serve::Client::PairAnswer? = nil
+
+      # The host-key fingerprints this machine has synced with by
+      # signature in this session: their rows read "trusted" (design
+      # section 5 on note 1556, "Green after a real signed sync"). Never
+      # written anywhere.
+      @signed_synced = Set(String).new
+
+      @serve_stopped : Burl::Serve::Stopped? = nil
+
+      def serve_stopped_list : Burl::Serve::Stopped
+        @serve_stopped ||= Burl::Serve::Stopped.new
+      end
+
+      def signed_synced?(fingerprint : String?) : Bool
+        !fingerprint.nil? && @signed_synced.includes?(fingerprint)
+      end
+
+      # What Pull and Send sign with when the code field is empty: this
+      # file's root, for the host key this machine pinned at `url`. Nil
+      # with identity off or nothing pinned, and the check then asks for a
+      # code as it always has.
+      def pair_signed_credential(url : String) : Burl::Serve::Client::Signed?
+        me = link_home || return nil
+        host = Burl::Serve::KnownHosts.host_of(url) || return nil
+        pinned = Burl::Serve::KnownHosts.fingerprint_for(host) || return nil
+        Burl::Serve::Client::Signed.new(identity_store.signer(me), pinned)
+      end
+
+      # What Pull and Send present: the code typed, or, with the field
+      # empty, this machine's signature (`#pair_signed_credential`). Nil
+      # when there is neither.
+      def serve_credential(url : String, code : String) : Burl::Serve::Client::Credential?
+        code.empty? ? pair_signed_credential(url) : code
+      end
+
+      # A signed request that home admitted: the row for that host key
+      # turns green.
+      def note_signed_sync!(credential : Burl::Serve::Client::Credential) : Nil
+        @signed_synced << credential.host_fingerprint if credential.is_a?(Burl::Serve::Client::Signed)
+      end
+
+      # Pair: the asking machine's half of pair-client.
+      def pair_start! : Nil
+        return if transfer_running? || @pair_stage == "waiting"
+        retire_pull_check!
+        retire_send_check!
+        @pair_error = nil
+        @pair_message = nil
+        me = link_home
+        unless me
+          @pair_error = PAIR_NEEDS_IDENTITY
+          return
+        end
+        url = @pull_url_field.text.strip
+        code = @pull_code_field.text.strip
+        if url.empty? || code.empty?
+          @pair_error = "a host address and a code are both required to pair"
+          return
+        end
+        begin
+          # Pins home's host key, as Pull's check does, so the signed
+          # requests after the pairing sign for the key seen now.
+          Burl::Serve::Client.authenticate(url, code)
+          home = Burl::Serve::Client.pair_home(url, code)
+          ticket = Burl::Serve::Client.pair_request(url, code, identity_store.signer(me), home)
+          Burl::Serve::Client.record_asked!(@db.db, me, ticket)
+          @pair_ticket = ticket
+          @pair_url = url
+          @pair_me = me
+          @pair_stage = "waiting"
+          @pair_generation += 1
+          spawn_pair_poll(@pair_generation, url, ticket, me.fingerprint)
+        rescue ex
+          @pair_error = ex.is_a?(Burl::Serve::Client::Error) ? ex.message : "#{ex.class}: #{ex.message}"
+        end
+      end
+
+      # Cancel: stop waiting. This machine's half stays in the file, so
+      # home reads as pending in the Identity dialog until its half comes
+      # by any route (pair-client-waiting, mark 2).
+      def pair_cancel! : Nil
+        return unless @pair_stage == "waiting"
+        @pair_generation += 1
+        name = @pair_ticket.try(&.home.name) || "home"
+        @pair_stage = "ask"
+        @pair_ticket = nil
+        @pair_message = "Stopped waiting. #{name} reads as pending in the Identity dialog until its half arrives."
+      end
+
+      private def spawn_pair_poll(generation : Int32, url : String,
+                                  ticket : Burl::Serve::Client::PairTicket, me : String) : Nil
+        spawn do
+          deadline = Time.instant + Burl::Serve::PairRequests::LIFETIME + 10.seconds
+          loop do
+            sleep PAIR_POLL_EVERY
+            break unless generation == @pair_generation
+            answer = begin
+              Burl::Serve::Client.pair_poll(url, ticket, me)
+            rescue ex : Burl::Serve::Client::Refused
+              # 404: home no longer holds it, which is an expiry.
+              Burl::Serve::Client::PairAnswer.new("expired", nil)
+            rescue
+              nil
+            end
+            answer = Burl::Serve::Client::PairAnswer.new("expired", nil) if answer.nil? && Time.instant > deadline
+            if answer && answer.status != "waiting"
+              @pair_answer = answer if generation == @pair_generation
+              break
+            end
+          end
+        end
+      end
+
+      # The frame's half of the poll: what the fiber handed over, applied.
+      def update_pair! : Nil
+        answer = @pair_answer || return
+        @pair_answer = nil
+        return unless @pair_stage == "waiting" && (ticket = @pair_ticket) && (me = @pair_me)
+        name = ticket.home.name
+        case answer.status
+        when "accepted"
+          begin
+            Burl::Serve::Client.record_accepted!(@db.db, me, ticket, answer.home_half.not_nil!)
+            @pair_message = "Paired with #{name}. Pull and Send now sign instead of asking for a code."
+          rescue ex
+            @pair_error = "#{name} accepted, but its half could not be written here: #{ex.message}"
+          end
+        when "refused"
+          @pair_message = "#{name} refused the pair."
+        else
+          @pair_message = "#{name} did not answer, so the request expired. #{name} reads as pending in the Identity dialog."
+        end
+        @pair_stage = "ask"
+        @pair_ticket = nil
+      end
+
+      # Accept on home: home's half through home's agent, then both halves
+      # into this file (`Host#accept_pair!`). A refused signature is said
+      # in the panel, as LINK's are, and the request stays.
+      def pair_accept!(id : String) : Nil
+        host = @serve_host || return
+        me = link_home
+        unless me
+          @pair_error = PAIR_NEEDS_IDENTITY
+          return
+        end
+        @pair_error = nil
+        host.accept_pair!(id, identity_store.signer(me))
+      rescue ex : Burl::Identity::SignRefused | ArgumentError
+        @pair_error = ex.message
+      end
+
+      def pair_refuse!(id : String) : Nil
+        @serve_host.try(&.refuse_pair!(id))
+      end
+
+      # For a script: the oldest waiting request.
+      def pair_accept_first! : Nil
+        @serve_host.try(&.pair_requests.first?).try { |request| pair_accept!(request.id) }
+      end
+
+      def pair_refuse_first! : Nil
+        @serve_host.try(&.pair_requests.first?).try { |request| pair_refuse!(request.id) }
+      end
+
+      def pair_stop!(fingerprint : String) : Nil
+        serve_stopped_list.stop!(fingerprint)
+      rescue ex
+        @pair_error = ex.message
+      end
+
+      def pair_start_machine!(fingerprint : String) : Nil
+        serve_stopped_list.start!(fingerprint)
+      rescue ex
+        @pair_error = ex.message
+      end
+
+      # The pair lines in the panel's lower half, above the list of found
+      # burls. Returns the next row, and whether the list is hidden: it is,
+      # while this machine waits (pair-client-waiting draws no list).
+      private def draw_pair_section(left : Int32, row : Int32, text_w : Int32) : {Int32, Bool}
+        if @pair_stage == "waiting" && (ticket = @pair_ticket) && (me = @pair_me)
+          home = ticket.home
+          draw_text("Pairing with #{home.name} (#{short_fingerprint(home.fingerprint)})", left, row,
+            MENU_FONT_SIZE, Palette.text, Fonts::Face::Bold)
+          row += PAIR_LINE_H + 4
+          draw_text("Its words:  #{link_words(home.fingerprint)}", left, row, MENU_FONT_SIZE, Palette.text)
+          row += PAIR_LINE_H
+          draw_text("This machine's words:  #{link_words(me.fingerprint)}", left, row, MENU_FONT_SIZE, Palette.text)
+          row += PAIR_LINE_H + 8
+          row = draw_pair_wrapped("Waiting for #{home.name} to accept on its screen. Check that it shows this machine's words.",
+            left, row, text_w, Palette.muted)
+          return {row, true}
+        end
+        if message = @pair_error
+          row = draw_pair_wrapped(message, left, row, text_w, PULL_ERROR)
+        elsif message = @pair_message
+          row = draw_pair_wrapped(message, left, row, text_w, Palette.muted)
+        end
+        if host = @serve_host
+          host.pair_requests.each { |request| row = draw_pair_request(request, left, row, text_w) }
+          row = draw_pair_admitted(host, left, row, text_w)
+        end
+        {row, false}
+      end
+
+      private def draw_pair_wrapped(text : String, left : Int32, row : Int32, text_w : Int32,
+                                    color : Raylib::Color) : Int32
+        Footer.wrap(text, text_w, PULL_TEXT_MAX_LINES) { |s| measure_text(s, MENU_FONT_SIZE) }.each do |chunk|
+          draw_text(chunk, left, row, MENU_FONT_SIZE, color)
+          row += PAIR_LINE_H
+        end
+        row + 4
+      end
+
+      # pair-host-request: who asks, when, from where, its words, and
+      # Accept or Refuse.
+      private def draw_pair_request(request : Burl::Serve::PairRequests::Request, left : Int32, row : Int32,
+                                    text_w : Int32) : Int32
+        box_h = 4 * PAIR_LINE_H + SERVE_BUTTON_H + 26
+        Raylib.draw_rectangle(left, row, text_w, box_h, PAIR_BOX_BG)
+        draw_thin_outline(left, row, text_w, box_h, DISC_AMBER)
+        record_region("panel.serve.pair-request", left, row, text_w, box_h)
+        x = left + 14
+        y = row + 12
+        draw_link_name("#{Burl::Identity::Link.display_name(request.root.name)} asks to pair with this machine", x, y)
+        y += PAIR_LINE_H + 4
+        from = request.address.split(':').first? || request.address
+        draw_text("It typed the code at #{request.at.to_local.to_s("%H:%M")}, from #{from}.", x, y, MENU_FONT_SIZE, Palette.text)
+        y += PAIR_LINE_H
+        draw_text("Its words:  #{link_words(request.root.fingerprint)}", x, y, MENU_FONT_SIZE, Palette.text)
+        y += PAIR_LINE_H
+        draw_text("Accept only if that screen shows these words.", x, y, MENU_FONT_SIZE, Palette.muted)
+        y += PAIR_LINE_H + 2
+        accept = Raylib::Rectangle.new(x: x.to_f32, y: y.to_f32, width: PAIR_BUTTON_W.to_f32, height: SERVE_BUTTON_H.to_f32)
+        refuse = Raylib::Rectangle.new(x: (x + PAIR_BUTTON_W + 12).to_f32, y: y.to_f32,
+          width: PAIR_BUTTON_W.to_f32, height: SERVE_BUTTON_H.to_f32)
+        pair_accept!(request.id) if Raygui.button(accept, "Accept") != 0
+        pair_refuse!(request.id) if Raygui.button(refuse, "Refuse") != 0
+        row + box_h + SERVE_PANEL_PAD // 2
+      end
+
+      # pair-host-paired: every machine linked with home, which Serve
+      # admits by its signature, each with Stop or, once stopped, Start.
+      private def draw_pair_admitted(host : Burl::Serve::Host, left : Int32, row : Int32, text_w : Int32) : Int32
+        machines = link_machines.select(&.state.linked?)
+        return row if machines.empty?
+        draw_text("Admitted without a code", left, row, MENU_FONT_SIZE, Palette.text, Fonts::Face::Bold)
+        row += PAIR_LINE_H + 4
+        box_h = machines.size * PAIR_ROW_H
+        Raylib.draw_rectangle(left, row, text_w, box_h, Raylib::WHITE)
+        draw_thin_outline(left, row, text_w, box_h, LINK_LIST_RULE)
+        machines.each_with_index do |machine, i|
+          top = row + i * PAIR_ROW_H
+          draw_hrule(left + 1, top, text_w - 2, LINK_ROW_RULE) if i > 0
+          record_region("panel.serve.paired", left, top, text_w, PAIR_ROW_H)
+          draw_link_name(machine.name, left + 10, top + 6)
+          stopped = serve_stopped_list.stopped?(machine.fingerprint)
+          detail = if stopped
+                     "stopped"
+                   elsif seen = host.signed_seen(machine.fingerprint)
+                     "linked . last synced #{seen.to_local.to_s("%H:%M")} today"
+                   else
+                     "linked . never synced by signature"
+                   end
+          draw_text(detail, left + 10, top + 26, LINK_SMALL_SIZE, Palette.muted)
+          button = Raylib::Rectangle.new(x: (left + text_w - PAIR_BUTTON_W - 10).to_f32, y: (top + 10).to_f32,
+            width: PAIR_BUTTON_W.to_f32, height: LINK_BUTTON_H.to_f32)
+          if stopped
+            pair_start_machine!(machine.fingerprint) if Raygui.button(button, "Start") != 0
+          else
+            pair_stop!(machine.fingerprint) if Raygui.button(button, "Stop") != 0
+          end
+        end
+        row + box_h + SERVE_PANEL_PAD
+      end
+    end
+  end
+end

@@ -179,8 +179,14 @@ module Burl
           "pull-check"            => -> { pull_check!; nil },
           "pull-fetch"            => -> { pull_fetch!; nil },
           # Send beside Pull (plan 412 F3-P2): the check, then the upload.
-          "send-check"        => -> { send_check!; nil },
-          "send-now"          => -> { send_now!; nil },
+          "send-check" => -> { send_check!; nil },
+          "send-now"   => -> { send_now!; nil },
+          # Pairing (plan 411, SLICE ID1-PAIR): on the asker, Pair and
+          # Cancel; on home, Accept or Refuse the oldest waiting request.
+          "pair-start"        => -> { pair_start!; nil },
+          "pair-cancel"       => -> { pair_cancel!; nil },
+          "pair-accept"       => -> { pair_accept_first!; nil },
+          "pair-refuse"       => -> { pair_refuse_first!; nil },
           "resolve-conflicts" => -> {
             @file_menu.close
             open_conflicts!

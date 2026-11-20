@@ -321,8 +321,10 @@ module Burl
         @pull_via_link = false
         @pull_error = nil
         url = @pull_url_field.text.strip
-        code = @pull_code_field.text.strip
-        if url.empty? || code.empty?
+        # The code typed, or this machine's signature for a host it paired
+        # with (plan 411, SLICE ID1-PAIR).
+        code = serve_credential(url, @pull_code_field.text.strip)
+        if url.empty? || code.nil?
           @pull_error = "a host address and a code are both required"
           return
         end
@@ -342,6 +344,7 @@ module Burl
           @pull_fingerprint = identity.fingerprint
           @pull_verdict = pull_verdict_label(verdict)
           answer = Burl::Serve::Client.roots(url, code, identity)
+          note_signed_sync!(code)
           @pull_shared = answer.shared_with(@db.merkle.roots.map(&.hash)).size
           @pull_base = Burl::Import.shared_base(@db, answer.roots.map(&.hash))
           @pull_checked_url = @pull_url_field.text
@@ -366,7 +369,7 @@ module Burl
         # before `#update_serve` retires the check.
         return retire_pull_check! unless @db.path == @pull_checked_db
         url = @pull_url_field.text.strip
-        code = @pull_code_field.text.strip
+        code = serve_credential(url, @pull_code_field.text.strip) || return retire_pull_check!
         # Chosen at *check* time and reused here, not recomputed: the
         # panel drew this path before the button, and recomputing would
         # let the fetch go somewhere other than where the person was

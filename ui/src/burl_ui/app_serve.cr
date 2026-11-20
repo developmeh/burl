@@ -2,6 +2,7 @@ require "raylib-cr/raygui"
 require "./app"
 require "./footer"
 require "./app_send"
+require "./app_pair"
 # The deliberate reversal of ADR-0034 §6, done the way that section's own
 # comment asked for: "a clear require, not something buried" (#394).
 #
@@ -372,7 +373,11 @@ module Burl
           host_key = Burl::Serve::HostKey.load
           gate = Burl::Serve::Gate.new
           host = Burl::Serve::Host.new(@db, gate, host_key: host_key,
-            receive_enabled: @serve_receive)
+            receive_enabled: @serve_receive,
+            # Pairing and signed requests (plan 411, SLICE ID1-PAIR): this
+            # file's root, read again per request, and home's Stop list.
+            home_root: -> { link_home },
+            stopped: ->(fingerprint : String) { serve_stopped_list.stopped?(fingerprint) })
           bind = @serve_lan ? "0.0.0.0" : Burl::Serve::Host::DEFAULT_BIND
           host.bind(bind, Burl::Serve::Host::DEFAULT_PORT)
           spawn { host.listen }
@@ -397,6 +402,7 @@ module Burl
 
       private def update_serve : Nil
         return if dispatch_keys(Keys::Chain::ServeCommit) { |row| fire!(row); true }
+        update_pair!
 
         # The fetch fibre's handoff, first: a frame that arrives after
         # the transfer finished should open the preview on this frame
@@ -665,7 +671,11 @@ module Burl
         # coming and going, and the box turning into an explanation, move
         # nothing above them, so the field being typed into stays put.
         row = draw_pull_section(x + SERVE_PANEL_PAD, row, text_w)
-        row = draw_disc_list(x + SERVE_PANEL_PAD, row, text_w)
+        # Pairing (plan 411, SLICE ID1-PAIR): the waiting lines in the
+        # list's place while this machine waits, and on home the requests
+        # and the machines it admits by signature, above the list.
+        row, list_hidden = draw_pair_section(x + SERVE_PANEL_PAD, row, text_w)
+        row = draw_disc_list(x + SERVE_PANEL_PAD, row, text_w) unless list_hidden
 
         Raylib.end_scissor_mode
         Raygui.unlock if lock
@@ -745,13 +755,14 @@ module Burl
       private def draw_serve_buttons(x : Int32, y : Int32, h : Int32, text_w : Int32) : Nil
         @serve_buttons_drawn = [] of String
         button_y = y + h - SERVE_PANEL_PAD - SERVE_BUTTON_H
-        # send-button's 120, 110 and 170 of the 400px the row has between
-        # its gaps at full width, scaled when the panel narrows.
-        room = text_w - 2 * SERVE_PANEL_PAD
-        widths = {room * 120 // 400, room * 110 // 400}
-        widths = {widths[0], widths[1], room - widths[0] - widths[1]}
+        # Four buttons in equal parts of the row between their gaps, Pair
+        # the fourth (pair-client, REVIEW 1557: "The buttons are narrowed
+        # to fit"). Send's row was 120, 110 and 170 of 400 before Pair.
+        room = text_w - 3 * SERVE_PANEL_PAD
+        quarter = room // 4
+        widths = {quarter, quarter, quarter, room - 3 * quarter}
         left = x + SERVE_PANEL_PAD
-        serve_btn, pull_btn, send_btn = widths.map do |w|
+        serve_btn, pull_btn, send_btn, pair_btn = widths.map do |w|
           rect = Raylib::Rectangle.new(x: left.to_f32, y: button_y.to_f32,
             width: w.to_f32, height: SERVE_BUTTON_H.to_f32)
           left += w + SERVE_PANEL_PAD
@@ -786,6 +797,12 @@ module Burl
           serve_button(send_btn, "Send now", "send-now", @pull_stage != "fetching")
         else
           serve_button(send_btn, "Send", "send-check", @pull_stage != "fetching")
+        end
+        # Pair, and Cancel while this machine waits (pair-client-waiting).
+        if @pair_stage == "waiting"
+          serve_button(pair_btn, "Cancel", "pair-cancel")
+        else
+          serve_button(pair_btn, "Pair", "pair-start", !transfer_running?)
         end
       end
 

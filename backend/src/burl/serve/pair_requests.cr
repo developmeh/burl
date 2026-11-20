@@ -86,7 +86,7 @@ module Burl
       def waiting(at : Time = Time.utc) : Array(Request)
         @mutex.synchronize do
           prune(at)
-          @requests.values.select(&.status.waiting?).sort_by(&.at)
+          @requests.values.select(&.status.waiting?).sort_by!(&.at)
         end
       end
 
