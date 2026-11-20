@@ -279,9 +279,9 @@ module Burl
       private def merge_task_lines(note_id : Int64, base : Array(Blocks::Block)?,
                                    lines : Array({String?, String})) : Blocks::BufferMerge?
         if base
-          @notes.merge_body_lines(note_id, lines, base, Blocks::Side::Theirs)
+          @notes.merge_body_lines(note_id, lines, base, Blocks::Side::Theirs, remap_spans: true)
         else
-          @notes.set_body_lines(note_id, lines)
+          @notes.set_body_lines(note_id, lines, remap_spans: true)
           nil
         end
       end
@@ -1777,10 +1777,10 @@ module Burl
                   "lines you meant in that read's blocks, and send that read's hash as base.")
               end
               lines, require_line = yield(base_blocks, false)
-              @notes.merge_body_lines(id, lines, base_blocks, Blocks::Side::Theirs, require_line: require_line)
+              @notes.merge_body_lines(id, lines, base_blocks, Blocks::Side::Theirs, require_line: require_line, remap_spans: true)
             else
               lines, require_line = yield(@notes.blocks.of(id), true)
-              @notes.set_body_lines(id, lines, require_line: require_line)
+              @notes.set_body_lines(id, lines, require_line: require_line, remap_spans: true)
               nil
             end
           rescue ex : Notes::LineGone
