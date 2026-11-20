@@ -100,6 +100,14 @@ module Burl
       @conflicts = [] of Burl::Conflicts::Pending
       @conflict_index = 0
 
+      # Each row's place in the queue as the panel opened, 1-based, by
+      # conflict id, and how many there were (plan 280, CONFLICTCOUNT).
+      # Answered rows leave `@conflicts`, so its size and an index into it
+      # count what is left; the title and the cell note count the drain,
+      # "1 of 7", "2 of 7", as Paul expected rather than "1 of 7", "1 of 6".
+      @conflict_numbers = {} of Int64 => Int32
+      @conflict_total = 0
+
       # The refusal on screen, as `{conflict id, reason}` (#378).
       #
       # **Keyed by row id rather than cleared on every move**, and that
@@ -212,6 +220,7 @@ module Burl
         flush_body! if @body_autosaver.dirty?
         @conflicts = @db.pending_conflicts
         @conflict_index = 0
+        number_conflicts!
         # Dropped on the way in rather than left to the id match below.
         # The match is what makes paging safe; this is about a *different*
         # queue — a second drain in the same session mints new rows, and a
@@ -233,6 +242,7 @@ module Burl
       def prepare_frozen_conflicts! : Bool
         @conflicts = @db.pending_conflicts
         @conflict_index = 0
+        number_conflicts!
         @conflict_refusal = nil
         @conflict_name_choice = nil
         !@conflicts.empty?
@@ -249,6 +259,24 @@ module Burl
 
       def conflict_position : Int32
         @conflict_index
+      end
+
+      # The queue as the panel opened: every row's place, and the total.
+      private def number_conflicts! : Nil
+        @conflict_numbers = @conflicts.each_with_index.to_h { |c, i| {c.id, i + 1} }
+        @conflict_total = @conflicts.size
+      end
+
+      # A row's place in the queue as the panel opened, 1-based.
+      private def conflict_number(conflict : Burl::Conflicts::Pending) : Int32
+        @conflict_numbers[conflict.id]? || @conflicts.index(conflict).try(&.+(1)) || 0
+      end
+
+      # The panel's title: the row on screen's place in the drain's queue,
+      # of the drain's total, however many have been answered since.
+      def conflict_title : String
+        return "" unless conflict = current_conflict
+        "Merge conflict #{conflict_number(conflict)} of #{{@conflict_total, @conflicts.size}.max}"
       end
 
       # Why the row on screen refused a resolution, or nil (#378).
@@ -540,8 +568,7 @@ module Burl
         draw_thin_outline(x, y, w, h, conflict_border_color)
         record_thin_outline("panel.conflicts.border", x, y, w, h)
 
-        title = "Merge conflict #{@conflict_index + 1} of #{@conflicts.size}"
-        draw_text(title, x + CONFLICT_PAD, y + 5, MENU_FONT_SIZE, Palette.text)
+        draw_text(conflict_title, x + CONFLICT_PAD, y + 5, MENU_FONT_SIZE, Palette.text)
         draw_hrule(x + 1, y + CONFLICT_TITLE_H, w - 2, conflict_border_color)
 
         text_w = w - 2 * CONFLICT_PAD
@@ -789,18 +816,19 @@ module Burl
 
       private def conflict_cell_note(conflict : Burl::Conflicts::Pending, cell : Int32) : String
         siblings = [] of {String, Int32}
-        @conflicts.each_with_index do |other, i|
+        @conflicts.each do |other|
           next if other.id == conflict.id || other.cell.nil?
           next unless other.import_id == conflict.import_id && other.block_stable_id == conflict.block_stable_id
-          siblings << {conflict_column(other, other.cell.not_nil!), i + 1}
+          siblings << {conflict_column(other, other.cell.not_nil!), conflict_number(other)}
         end
         unless siblings.empty?
           names = english_list(siblings.map(&.[0]))
           places = english_list(siblings.map(&.[1].to_s))
+          total = {@conflict_total, @conflicts.size}.max
           if siblings.size == 1
-            return "#{names} in this row is conflict #{places} of #{@conflicts.size}, chosen on its own."
+            return "#{names} in this row is conflict #{places} of #{total}, chosen on its own."
           end
-          return "#{names} in this row are conflicts #{places} of #{@conflicts.size}, each chosen on its own."
+          return "#{names} in this row are conflicts #{places} of #{total}, each chosen on its own."
         end
         column = conflict_column(conflict, cell)
         merged = conflict.merged_from_theirs.map { |c| "#{c} from the copy" } +

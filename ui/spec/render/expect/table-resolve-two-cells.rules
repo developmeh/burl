@@ -5,6 +5,7 @@
 mode Conflicts
 conflicts_queued 2
 conflict_index 0
+conflict_title Merge conflict 1 of 2
 conflict_note Releases
 conflict_subject Releases - one table cell: row v1.69.0, Owner
 conflict_base burl-fb

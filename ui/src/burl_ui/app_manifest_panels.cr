@@ -205,6 +205,7 @@ module Burl
               # (plan 1009, TABLE-RESOLVE: R2, R3a and R4): the line under
               # the sides joined with a space, and R4's line under the
               # subject, each empty when the panel draws none.
+              j.field "title", conflict_title
               j.field "subject", conflict_subject(c)
               j.field "cell_note", conflict_cell_note_lines(c).join(" ")
               j.field "columns_differ", c.columns_differ ? CONFLICT_COLUMNS_DIFFER : ""

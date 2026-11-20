@@ -641,6 +641,9 @@ class Manifest
   # before them.
   getter conflict_subject : String
   getter conflict_cell_note : String
+  # The panel's title as drawn, "Merge conflict 2 of 2" (plan 280,
+  # CONFLICTCOUNT). Empty in a manifest from before it.
+  getter conflict_title : String
   getter conflict_columns_differ : String
   # The scalar row's context half (#385), joined the way the panel draws
   # it. The three sides above are the fields *still in question*; this is
@@ -1100,6 +1103,7 @@ class Manifest
     @conflict_name_choice = conflicts.try(&.["name_choice"]?.try(&.as_s)) || ""
     @conflict_answers = conflicts.try(&.["answers"]?.try(&.as_s)) || ""
     @conflict_subject = conflicts.try(&.["subject"]?.try(&.as_s)) || ""
+    @conflict_title = conflicts.try(&.["title"]?.try(&.as_s)) || ""
     @conflict_cell_note = conflicts.try(&.["cell_note"]?.try(&.as_s)) || ""
     @conflict_columns_differ = conflicts.try(&.["columns_differ"]?.try(&.as_s)) || ""
     @conflict_settled =
@@ -2817,6 +2821,12 @@ class Rules
         conflict_take_want = parts[1] == "true"
         check "conflict_take_theirs: expected #{conflict_take_want}, got #{@manifest.conflict_take_theirs}" do
           @manifest.conflict_take_theirs == conflict_take_want
+        end
+      when "conflict_title"
+        # Rest of line: the panel's title as drawn (plan 280, CONFLICTCOUNT).
+        conflict_title_want = line.split(' ', 2)[1]? || ""
+        check "conflict_title: expected #{conflict_title_want.inspect}, got #{@manifest.conflict_title.inspect}" do
+          @manifest.conflict_title == conflict_title_want
         end
       when "conflict_subject", "conflict_cell_note", "conflict_columns_differ"
         # Rest of line, unquoted, as the sides below: the subject the

@@ -1,0 +1,7 @@
+# Plan 280 #450-GOLDEN: the copy rewrote line 2, and home made the same edit after
+# the preview listed it, so the drain applied no line where the preview showed one.
+# The footer names the counts that differ, the drain's first (#450, Paul
+# 2026-11-19). Red first: on a4137484^ (master before #450) this footer has no
+# such sentence.
+mode Tree
+footer_file applied to no lines; the preview showed 1 line
