@@ -180,7 +180,25 @@
           cd app
           kotlinc -no-reflect -jvm-target 17 -cp "$JAR" src -d classes.jar
           mkdir dex
-          $BT/d8 --release --min-api 35 --lib "$JAR" --output dex classes.jar ${pkgs.kotlin}/lib/kotlin-stdlib.jar
+          # R8, not d8: it keeps what proguard-rules.pro names and drops the
+          # rest of kotlin-stdlib (plan 1507, Backlog). The dex is held under
+          # 512000 bytes, so a change that pulls the stdlib back in fails here.
+          java -cp $BT/lib/d8.jar com.android.tools.r8.R8 --release --min-api 35 --lib "$JAR" \
+            --pg-conf proguard-rules.pro --output dex classes.jar ${pkgs.kotlin}/lib/kotlin-stdlib.jar
+          dex=$(stat -c %s dex/classes.dex)
+          echo "classes.dex: $dex bytes"
+          [ "$dex" -lt 512000 ] || { echo "classes.dex is $dex bytes, over the 512000 the APK is held to"; exit 1; }
+          # What R8 must not drop, read back off the dex: the bridge's runtime
+          # annotation (without it the WebView exposes no method, and no tap
+          # answers) and Engine's JNI methods, which libburl.so finds by name.
+          $BT/dexdump -a dex/classes.dex > dex.txt
+          grep -q 'VISIBILITY_RUNTIME Landroid/webkit/JavascriptInterface;' dex.txt \
+            || { echo "R8 dropped the bridge's @JavascriptInterface"; exit 1; }
+          for m in open publish answer close pull sync offer pending; do
+            awk -v m="$m" '/Class descriptor/ { inside = /Lco\/burl\/droid\/Engine;/ } inside && $0 ~ "name *: \x27" m "\x27" { found = 1 } END { exit !found }' dex.txt \
+              || { echo "R8 dropped Engine.$m, which libburl.so's JNI names"; exit 1; }
+          done
+          echo "dex keeps the bridge's annotation and Engine's 8 JNI methods"
           $BT/aapt2 link -o base.apk -I "$JAR" --manifest AndroidManifest.xml \
             --min-sdk-version 35 --target-sdk-version 37 --version-code 1 --version-name 0.1.0
           (cd dex && zip -q ../base.apk classes*.dex)
