@@ -7,7 +7,7 @@ Every shortcut in burl, grouped by where it works. Ctrl/Cmd means Cmd on macOS a
 | Keys | What it does |
 |------|--------------|
 | Ctrl/Cmd+Q | Quits from any screen. |
-| F10 | Opens the File menu. Works when the tree or the reading view has the keyboard. |
+| F10 | Opens the menu. Works when the tree or the reading view has the keyboard. |
 | Ctrl/Cmd+S | Saves now. Works in the tree and in the body editor. |
 | Ctrl/Cmd+F | Opens Find in note, or Search when no note is open. Works in the tree and in the body editor. |
 | Escape | Steps back one layer: closes the dialog, panel or bar in front, or leaves the editor. |
@@ -185,7 +185,7 @@ A board is a kanban board drawn in a markdown note's reading view; [Tasks](tasks
 | Keys | What it does |
 |------|--------------|
 | Escape | Closes the dialog, menu or panel in front. In Settings, it closes an open dropdown first; in the tree's right-click menu, an open submenu first. |
-| Down, Up, Enter | In the File menu, the right-click menus and the task view menu, highlight a row and choose it. The first Down highlights the top row; the first Up, the bottom one. |
+| Down, Up, Enter | In the menu, the right-click menus and the task view menu, highlight a row and choose it. The first Down highlights the top row; the first Up, the bottom one. |
 | Right, Left | In the tree's right-click menu, open the highlighted row's submenu, and close it again. |
 | Up, Down, Enter | Move and choose in the file browser, icon picker and Import from a copy lists. Enter also accepts the Copy offer for an SVG attachment. |
 | Ctrl/Cmd+Enter | In a save or export file browser, confirms the destination. |

@@ -18,9 +18,9 @@ through a database GUI.
 
 With _FILE_, burl works against it directly, creating and seeding it
 with a small demo tree if it does not exist yet. With no _FILE_, burl
-opens an unsaved notebook that is never written anywhere on its own --
-*File > Save as...* gives it a file and carries on editing there, so an
-in-memory session can become a real one at any point. A _FILE_ that a
+opens an unsaved notebook that is never written anywhere on its own.
+*Save as...* in the menu (F10, or the footer's menu button) gives it a
+file, so an unsaved session can become a real one at any point. A _FILE_ that a
 running burl already has open is handed to that burl, and this one
 exits. A *file://* URL is taken as the path it names.
 
@@ -69,7 +69,7 @@ key and changes it.
 *Ctrl/Cmd+Q*
 	Quits from any screen.
 *F10*
-	Opens the File menu. Works when the tree or the reading view has the
+	Opens the menu. Works when the tree or the reading view has the
 	keyboard.
 *Ctrl/Cmd+S*
 	Saves now. Works in the tree and in the body editor.
@@ -349,7 +349,7 @@ worked with the mouse.
 	open dropdown first; in the tree's right-click menu, an open submenu
 	first.
 *Down*, *Up*, *Enter*
-	In the File menu, the right-click menus and the task view menu,
+	In the menu, the right-click menus and the task view menu,
 	highlight a row and choose it. The first Down highlights the top row;
 	the first Up, the bottom one.
 *Right*, *Left*
