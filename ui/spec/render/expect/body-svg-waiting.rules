@@ -22,3 +22,4 @@ row 2 title Examples
 body_text ![The frame](svg-frame.svg) after the frame
 body_images svg-frame.svg:drawing
 body_image_size svg-frame.svg 624 351
+body_drawn \n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nafter the frame

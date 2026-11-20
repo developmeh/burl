@@ -15,3 +15,4 @@ region_within panel.serve.disc.status panel.serve.disc.status_room
 # The panel is drawn over the context column at this width, as in
 # disc-small-window (the rule only; the header rule is not covered here).
 covered_by_design context.rule panel.serve 1
+body_drawn Start\nhere.

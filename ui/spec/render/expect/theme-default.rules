@@ -28,3 +28,4 @@ selected 2
 format markdown
 body_lines 14
 body_links Getting started
+body_drawn Heading\n\nA line with strong\nand emphasis and\na [[Getting started]]\nlink.\n\n- a bullet\n\ncrystal\n# a comment\ndef greet\n  puts "hi"\nend

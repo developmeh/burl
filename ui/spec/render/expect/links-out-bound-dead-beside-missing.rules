@@ -9,3 +9,4 @@ selected 5
 body_links Bar, Bar
 body_links_dangling Bar, Bar
 links_out Bar (new), Bar (note missing)
+body_drawn Second root note\n\nMissing: [[Bar]] and bound [[Bar]].

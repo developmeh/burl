@@ -3,3 +3,4 @@
 mode Tree
 selected 1
 body_link_cursor false
+body_drawn Getting started\n\nThree cards whose lines link a note nobody wrote:\n\nA nested note ›\nIt also points at [[A note nobody wrote]] and [[Welcome]], two links in one card.\n\nA nested note ›crystal\nputs "hello" # [[A note nobody wrote]] and [[Welcome]]\n\nAnother one ›\nlive beside the plain text, not inside it. [[A note nobody wrote]] [[Welcome]]\n

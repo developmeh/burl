@@ -39,3 +39,4 @@ region drawer.search 453 156 40 22
 # strip change it: a drawer or strip change fails here first, and the
 # subsystem to look at is the strip, not this rule.
 region context.rule 329 0 1 150
+body_drawn Searching 6\nnotes for\n"burl"\nSecond root\nnote\n2x 2026-08-01 Buy milk @errands\n3:Write the +burl design addendum @desk, see [[Getting started]]\n4:(B) Review the render goldens +burl

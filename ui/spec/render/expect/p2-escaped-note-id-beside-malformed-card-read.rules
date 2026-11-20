@@ -12,3 +12,4 @@ body_links_dangling none
 # `links` empty and LINKS OUT showed only the second -- a fixture artefact
 # that read as a defect (plan 188, retracted 2026-10-06).
 links_out Another one, Another one (line missing)
+body_drawn Second root note\n\nEscaped: ![[Another one]] here.\n\nAnother one › line missing\nAnother one\n

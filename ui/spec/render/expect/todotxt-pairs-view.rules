@@ -67,3 +67,4 @@ todo_project
 todo_context
 todo_pairs
 body_links https://example.com
+body_drawn [ ] (A) Call Mom\n@phone +family\ndue:2026-09-01\nrec:1m\n[ ] Read\nhttps://example.com\nt:2026-09-05\n[x] pri:A Email the list\n+burl due:2026-09-01\nrec:1m id:7\nt:2026-09-05

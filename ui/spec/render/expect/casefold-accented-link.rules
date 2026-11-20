@@ -10,3 +10,4 @@ selected 5
 body_links École, école
 body_links_dangling école
 links_out École, école (new)
+body_drawn Second root note\n\nThis one resolves: [[École]].\n\nThis one does not: [[école]].

@@ -7,3 +7,4 @@ seen_changes 0
 unseen -
 region_count footer.changes 0
 region_count body.seen_change 0
+body_drawn Release checklist\n\n[ ] Run just check\n[ ] Tag v1.64.0\n[ ] Write the changelog from the merge bodies\n\nShip after the check is green.

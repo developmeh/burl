@@ -22,3 +22,4 @@
 mode Search
 searches SEARCH "burl"  2 x
 filters tasks, tags
+body_drawn Searching 6 notes for\n"burl"\nSecond root note\n3:Write the +burl design addendum @desk, see [[Getting started]]\n4:(B) Review the render goldens +burl

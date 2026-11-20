@@ -1,3 +1,4 @@
 # Plan 285, SCROLLLAG: a reading view scrolled 30 rows into a long note, then another program shrinks the note to a few lines at frame 9, and the frame photographed (10) is the one right after. The scroll is clamped to the short note (0), and the code band is drawn on the same rows as the code text: with the clamp after the layers, the band was drawn at the old offset, off screen, and only the text showed (measured with the fix removed: the band and its "crystal" label gone from under "puts 1").
 mode Tree
 body_scroll 0
+body_drawn Short\n\ncrystal\nputs 1

@@ -53,3 +53,4 @@ body_links_dangling none
 # unambiguously the indicator catching up rather than the link table
 # changing underneath it.
 links_out none
+body_drawn see [[Brand new\nnote]]Bold, italic, and\ncoloured runs\n\nlive beside the plain\ntext, not inside it.

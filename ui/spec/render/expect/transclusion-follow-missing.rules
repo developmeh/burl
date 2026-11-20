@@ -6,3 +6,4 @@ selected 3
 # line"): the follow says the line is gone, as a burl:// link to a gone
 # line does, once the pointer has left the card that said `line missing`.
 footer_file That line is no longer in this note.
+body_drawn A nested note\n\nDepth 2, with a bold claim, an italic aside, and some inline code. It also points at\n[[Getting started]], which is what gives D7 a link to draw, to list and to follow.\n\n- first item\n- second item\n- a nested one\n\ncrystal\nputs "hello"

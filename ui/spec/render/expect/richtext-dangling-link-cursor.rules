@@ -13,3 +13,4 @@ body_links_dangling Getting started
 # resolves; this one resolves to no note, so the pointer says so before
 # the click rather than after it.
 body_link_cursor false
+body_drawn see [[Getting started]]\nBold, italic, and\ncoloured runs\n\nlive beside the plain\ntext, not inside it.

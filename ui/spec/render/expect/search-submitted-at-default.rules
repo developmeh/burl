@@ -42,3 +42,4 @@ region context.tasks 1220 372 220 66
 # is read by membership, not by shape -- which is also why this
 # directive separates on ` | ` rather than a comma.
 body_actions tag:@errands | tag:+burl | tag:@desk, | tag:+burl
+body_drawn Searching 6 notes for "burl"\nSecond root note\n2x 2026-08-01 Buy milk @errands\n3:Write the +burl design addendum @desk, see [[Getting started]]\n4:(B) Review the render goldens +burl

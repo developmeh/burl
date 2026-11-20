@@ -36,3 +36,4 @@ region panel.theme_editor 39 23 302 252
 # the background over the rows behind it and their guidance marks
 # (`App#host_panel_bounds`, app_kit.cr, ticket #174).
 covered_by_design tree.guidance_mark panel.theme_editor 2
+body_drawn Heading\n\nA line with strong and emphasis and a\n[[Getting started]] link.\n\n- a bullet\n\ncrystal\n# a comment\ndef greet\n  puts "hi"\nend

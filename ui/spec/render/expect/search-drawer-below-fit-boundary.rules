@@ -17,3 +17,4 @@ region drawer.search 453 180 260 22
 # here first, and the subsystem to look at is the strip.
 region context.rule 502 0 1 174
 region footer.rule 0 280 723 1
+body_drawn Start\nhere.

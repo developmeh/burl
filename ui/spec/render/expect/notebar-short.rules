@@ -2,3 +2,4 @@
 mode Tree
 body_scroll 0
 region_count body.scrollbar 0
+body_drawn A nested note\n\nDepth 2, with a bold claim, an italic aside, and some inline code. It also points at\n[[Getting started]], which is what gives D7 a link to draw, to list and to follow.\n\n- first item\n- second item\n- a nested one\n\ncrystal\nputs "hello"

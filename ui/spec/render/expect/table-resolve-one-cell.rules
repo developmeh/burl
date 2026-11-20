@@ -20,3 +20,4 @@ conflict_theirs lane-tbl
 # copies' columns agree.
 conflict_cell_note The rest of the row is already merged: Status from the copy, Due from here. Choosing changes Owner only.
 conflict_columns_differ
+body_drawn Release tracker\n\n2 rows   -   ^ or v beside a name sorts by itfilter:[ + row ]\nVersionStatusOwnerDue^v^v^v^v\nv1.69.0shippedPaul2026-11-30\nv1.68.1donePaul2026-11-01

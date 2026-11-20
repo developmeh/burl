@@ -18,3 +18,4 @@ format markdown
 # author's own padding and is #214's ticket rather than this one's.
 body_text | Column | Rows | Notes |\n| --- | --- | --- |\n| first ripe | 1 | a plain cell |\n| second | 22 | another one |\n
 body_links none
+body_drawn 2 rows\nfilter:[ + row ]\nColumnRowsNotes\n^v^v^v\nfirst1a\nripeplain\ncell\nsecond22another\none

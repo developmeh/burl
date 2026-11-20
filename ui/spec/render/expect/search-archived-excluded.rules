@@ -33,3 +33,4 @@ search_status Searching 9 notes for "sqlite" - 1 hit in 1 note
 # strip change it: a drawer or strip change fails here first, and the
 # subsystem to look at is the strip, not this rule.
 region context.rule 579 0 1 348
+body_drawn Searching 9 notes for\n"sqlite"\nB current sqlite

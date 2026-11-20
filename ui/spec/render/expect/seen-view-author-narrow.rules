@@ -10,3 +10,4 @@ author_card line 0 merged from Mac copy
 author_card rows 10
 author_card at 372 102 86 172
 region_count body.author_card 1
+body_drawn Release\nchecklist\n\n[ ] Run\njust\ncheck\n[ ] Tag\nv1.64.0\n[ ] Write\nthe\nchangelog\n[ ] Write\nthe\nchangelog\nfrom\nthe\nmerge\nbodies\n[ ] Push to\nsr.ht\n\nShip after\nthe check\nis green.

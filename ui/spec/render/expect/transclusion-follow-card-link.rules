@@ -1,3 +1,4 @@
 # S3-3b: a live link inside a card's markdown line follows to its note.
 mode Tree
 selected 0
+body_drawn Start here.

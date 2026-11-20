@@ -3,3 +3,4 @@
 # edge at x 330, so the column keeps its 270 (plan 285, CONTEXTGRAB).
 region context 329 0 271 380
 mode Tree
+body_drawn Start\nhere.

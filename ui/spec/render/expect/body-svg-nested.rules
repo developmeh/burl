@@ -23,3 +23,4 @@ body_lines 4
 # Once per row the wrapped run lands on (`body-image-missing.rules`).
 body_images svg-nested.svg:not an image, svg-nested.svg:not an image, svg-nested.svg:not an image
 attachments svg-nested.svg (549 B)
+body_drawn The outline [image\nnot an image:\nsvg-nested.svg]\nand prose after it

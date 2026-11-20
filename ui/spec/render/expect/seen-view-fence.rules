@@ -11,3 +11,4 @@ seen_view true
 region_count body.seen_change 2
 region body.seen_change 400 74 640 22
 region body.seen_change 400 118 640 22
+body_drawn Build\n\nsh\nnix build\njust check\njust lint\n\nDone.

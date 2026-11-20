@@ -7,3 +7,4 @@ format markdown
 body_text ## Release v1.69 {board: Todo, In review, Done}\n\n- [ ] cut the v1.69 notes col:Todo\n- [ ] tables: burl-md reads rows col:In-review\n- [ ] boards: draw the lanes col:in-review\n  - [x] column headers\n  - [ ] cards\n- [x] fork guidance read-only col:Done
 boards Todo[cut the v1.69 notes] In review[tables: burl-md reads rows; boards: draw the lanes] Done[fork guidance read-only]
 board_drag none
+body_drawn Release v1.69board\n\nTodo1In review2Done1\n[ ]cut the v1.69 notes[ ]tables: burl-md[x]fork guidance\nreads rowsread-only\n\n[ ]boards: draw the\nlanes\n1 of 2 subtasks\n

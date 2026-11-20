@@ -8,3 +8,4 @@ remark_card 1 3 8
 remark_card 3 1 4
 remark_card 5 1 4
 annotations_toggle [collapse all]
+body_drawn Release checklist\n\n- Run just check before the tag\n3 remarks on this line\n08-23 14:32\nis this still true after the 542 rebuild or did the page count move?\n08-23 14:33\nyes re-measured on 3bdcc200 and the rules line still holds\n08-23 14:34\nthen note it in HANDOFF under the standing facts\n+ add remark\n- Tag v1.64.0 once the check is green\n- Write the changelog from the merge bodies\n1 remark on this line\n08-23 14:35\ncheck this against the golden first\n+ add remark\n\nShip after the check is green. The release notes go to the list and the tag goes to sr.ht\nlast.\n1 remark on this line\n08-23 14:36\nthe list here is burl-announce - not the dev list\n+ add remark

@@ -27,3 +27,4 @@ field_text none
 field_caret -1
 search_views SEARCH "notes"
 rows 2
+body_drawn Searching 7 notes for\n"notes"\nno hits

@@ -15,3 +15,4 @@ body_text D2 tree spike.
 # claim with the caret in the body, which is what proves the column
 # follows the selection rather than the mode.
 backlinks A nested note, Second root note
+body_drawn D2 tree spike.

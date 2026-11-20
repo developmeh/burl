@@ -18,3 +18,4 @@ body_links_dangling Foo, Bar
 citations 1  A nested note
 citation_markers 1
 citation_markers_dangling none
+body_drawn Second root note\n\nPlain: [[Foo]] and [[Bar]].\n\nEmbed inline: 1 here.\n\n\nSOURCES\n\n1  A nested note ›\nDepth 2, with a bold claim, an italic aside, and some inline code.\n

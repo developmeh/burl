@@ -7,3 +7,4 @@ format markdown
 body_text ## Release v1.69 {board: Todo, Doing, Done}\n\n- [ ] cut the v1.69 notes col:Todo\n- [ ] a card with no pair\n- [ ] boards: draw the lanes col:Doing\n  - [x] column headers\n  - [ ] cards\n- [x] fork guidance read-only col:Done
 boards Todo[cut the v1.69 notes; a card with no pair] Doing[boards: draw the lanes] Done[fork guidance read-only]
 board_drag none
+body_drawn Release v1.69board\n\nTodo2Doing1Done1\n[ ]cut the v1.69 notes[ ]boards: draw the[x]fork guidance\nlanesread-only\n[ ]a card with no pair1 of 2 subtasks\n

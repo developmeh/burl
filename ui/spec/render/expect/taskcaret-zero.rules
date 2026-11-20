@@ -4,3 +4,4 @@ mode Tree
 task_counts 0 open - 2 done
 read_caret none
 body_scroll 0
+body_drawn All done\n\n[x] One\n[x] Two

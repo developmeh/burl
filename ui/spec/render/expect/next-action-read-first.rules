@@ -5,3 +5,4 @@ mode Tree
 selected 3
 read_focus yes
 read_caret before - [ ] first open task
+body_drawn Open items in this\nnote.\n\n[ ] first open task\n[x] a done task\n\nShip it?\npick one\n\n( ) Yes\n( ) No\n\nafter the question\n\n[ ] last open task

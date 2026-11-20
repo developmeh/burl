@@ -8,3 +8,4 @@ unseen Welcome
 region_count footer.changes 1
 region_count body.seen_change 0
 region_count body.seen_tint 0
+body_drawn [ ] (A) Run just check +release\n[ ] (A) Tag v1.64.0 +release\n[ ] (B) Write the changelog from the merge bodies +release\n[ ] (C) Ship after the check is green +release

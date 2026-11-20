@@ -25,3 +25,4 @@ mode Search
 # record a golden for a frame its rules reject, so a wrong number here
 # costs a whole recording cycle rather than failing fast.
 filters titles, body, tasks, tags | lines 2
+body_drawn Searching 6 notes for\n"burl"\nSecond root note\n1(A) Call Mom @phone +family\n2x 2026-08-01 Buy milk @errands\n3:Write the +burl design addendum @desk, see [[Getting started]]\n4:(B) Review the render goldens +burl

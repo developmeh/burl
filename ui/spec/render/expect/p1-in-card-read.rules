@@ -17,3 +17,4 @@ mode Tree
 selected 5
 body_card_links Bar, Bar
 body_card_links_dangling Bar
+body_drawn Second root note\n\nOne card:\n\nA nested note ›\nMixed: [[Bar]] and ![[Bar]] here.\n

@@ -39,3 +39,4 @@ region context.rule 779 0 1 680
 region footer.rule 0 680 1000 1
 # panel.conflicts: 3 frame(s)
 region panel.conflicts 239 174 522 332
+body_drawn [ ] (A) Call Mom @phone +family\n[x] Buy milk @errands\n[ ] Write the +burl design addendum @desk, see\n[[Getting started]]\n[ ] (B) Review the render goldens +burl
