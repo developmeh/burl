@@ -772,7 +772,12 @@ test('every run of the band has a colour of its own', async ($, on) => {
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 })
   const { ui } = await band($)
-  const texts = await ui.findAll({ type: 'Text' })
+  // The band's own runs only. From Claude Code 2.1.323 the band is one row
+  // per plugin, and a mount holds the test kit's stand-in for the engine's
+  // own node beside burl's row: an uncoloured Text reading `engine`, the one
+  // `band()`'s `engine` looks for. 2.1.312, which checks.claude-mod pins,
+  // drew burl's row alone (plan 281 BANDCOLOUR).
+  const texts = (await ui.findAll({ type: 'Text' })).filter(element => !/^engine$/.test(element.text ?? ''))
 
   expect(texts.length).toBeGreaterThan(4)
   for (const element of texts) expect(typeof element.props.color).toBe('string')
