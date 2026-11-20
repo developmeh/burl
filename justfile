@@ -185,6 +185,8 @@ default:
 
 # Gated: refuse on untracked files, show what each component would build, build it, print the counts.
 # `just check` is the lane check and the merge gate; `just check ui backend` runs only those components.
+# The components arrive as "$@", never pasted into the script (plan 281).
+[positional-arguments]
 check *COMPONENTS:
     #!/usr/bin/env bash
     set -uo pipefail
@@ -223,7 +225,11 @@ check *COMPONENTS:
         [ "$comp" = "$1" ] && printf '%s\n' "$n"
       done
     }
-    requested=({{ COMPONENTS }})
+    # As arguments, not pasted in: pasting the parameter into the script ran
+    # what it was given as shell, so `just check '$(cmd)'` ran cmd, and an argument
+    # that expanded to nothing left no component named, which is a full
+    # check, run here rather than through the build wrapper (plan 281).
+    requested=("$@")
     for c in "${requested[@]}"; do
       case " $all_components " in
         *" $c "*) ;;
