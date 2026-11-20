@@ -170,7 +170,11 @@ describe Burl::Database do
           # 99 -> 101 with v34's `recipe_acceptance` (plan 430 slice 3): the
           # table and its `sqlite_autoindex_recipe_acceptance_1`, counted
           # here after a mutant run found this example red on the tree.
-          objects.should eq(101)
+          #
+          # 101 -> 103 with v36 (plan 1509): `notes_updated_at_idx` and
+          # `notes_archived_idx`. The FTS trigger is replaced, not added,
+          # so it is not counted again.
+          objects.should eq(103)
         ensure
           db.close
         end

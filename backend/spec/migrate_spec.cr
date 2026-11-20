@@ -2561,7 +2561,13 @@ end
 # has neither column, so a wound leaving one behind was never a v13
 # file. Anything appended after `archived` will have to join this
 # list for the same reason.
+#
+# And since v36 (plan 1509) `notes_archived_idx` covers `archived`, and
+# SQLite refuses to drop a column an index names, so the index goes first.
+# A file stamped 13 has no such index either; the migration's v36 step
+# puts it back after the columns, as for any older file.
 private NO_VIEW_WOUND = [
+  "DROP INDEX notes_archived_idx",
   "ALTER TABLE notes DROP COLUMN view",
   "ALTER TABLE notes DROP COLUMN archived",
 ]

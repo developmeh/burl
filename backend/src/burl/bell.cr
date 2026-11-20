@@ -123,6 +123,14 @@ module Burl
         remarks: remarks, remarked: lines.size, remarking: remarking)
     end
 
+    # The live notes and their hashes, by `notes_archived_idx` (v36),
+    # covering, so no note row is read: the spec reads this constant's
+    # query plan, so it cannot drift from what runs.
+    OPEN_QUESTIONS_SQL = <<-SQL
+      SELECT n.id, h.hash FROM notes n JOIN note_hashes h ON h.note_id = n.id
+      WHERE n.archived = 0 ORDER BY n.id
+      SQL
+
     # Every live note holding an open question, by note id, with the lines
     # of its open questions' headings: `?open`, scanned by the search's
     # own engine (`Search.scan_note`) over the notes `Search.run` would
@@ -132,10 +140,7 @@ module Burl
     def open_questions(budget : Int32? = nil) : Array({Int64, Array(Int32)})
       @scans = 0
       @unscanned = [] of Int64
-      current = @db.query_all(<<-SQL, as: {Int64, Bytes})
-        SELECT n.id, h.hash FROM notes n JOIN note_hashes h ON h.note_id = n.id
-        WHERE n.archived = 0 ORDER BY n.id
-        SQL
+      current = @db.query_all(OPEN_QUESTIONS_SQL, as: {Int64, Bytes})
       kept = {} of Int64 => {String, Array(Int32)}
       found = current.compact_map do |(id, raw)|
         hash = Merkle.hex(raw)

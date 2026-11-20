@@ -1752,6 +1752,10 @@ module Burl
     ZIP_EPOCH    = Time.utc(1980, 1, 1)
     ZIP_LAST_DAY = Time.utc(2107, 12, 31)
 
+    # By `notes_updated_at_idx` (v36): without it, a scan of every note on
+    # every save. The spec reads this constant's query plan.
+    TAIL_TIMESTAMP_SQL = "SELECT MAX(updated_at) FROM notes"
+
     # The timestamp every tail entry carries: the newest `updated_at` in
     # the database, not the wall clock.
     #
@@ -1762,7 +1766,7 @@ module Burl
     # `.burl` years later actually wants from a file date; "when did some
     # autosave tick happen" is not.
     private def tail_timestamp(db : Merkle::Session = @db) : Time
-      newest = db.scalar("SELECT MAX(updated_at) FROM notes").as(String?)
+      newest = db.scalar(TAIL_TIMESTAMP_SQL).as(String?)
       return ZIP_EPOCH unless newest
       parsed = begin
         Time.parse_rfc3339(newest)
