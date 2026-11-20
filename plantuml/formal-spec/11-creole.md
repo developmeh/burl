@@ -922,14 +922,36 @@ description, a transition's label and a state's note:
   and the group pages drop the copy (plan 1354).
 
 Refused by name: what a place's own check refuses in the run's text or
-around it (a `"` left in a message's label or a state's note; a state's
-transition label draws one, 13 S2M; `<color>` in a label; in the places
+around it (a `"` left in a state's note; a state's transition label draws
+one, 13 S2M, and so do a message's label and a note since S25, outside
+the run; `<color>` in a label; in the places
 above, anything but the run, so `""**b**""` and `""a"b""` are refused
 there), a run in a heading ("creole inside a heading"), a run in a ref
 or a delay, which do not read it, and, after a run's divider label or
 before a group's `[`, anything but spaces. A PNG or a PDF refuses a bold,
 italic or underlined monospace run ("styled monospace text"). Examples:
 `render_monospace_spec.cr`, `state_monospace_spec.cr`.
+
+**S25. A lone `_`, a `#` inside a line, a lone `"` and a `>` are text**
+(PUML plan 1591, finding 1; lane-pumlplain; T25). In a message's label,
+a note, a participant's name and a divider, 1.2026.10 draws each of these
+as written, in its run's face: `data_version`, `a_b_c`, `_lead`,
+`trail_`, `a__b`; `Blocks#append`, `a # b`; `say "hi"`, `a"b`, and the
+`"` a closed run leaves (`""a"""` draws `a` in monospace and then `"`);
+`a -> b`, `a > b`, `a >> b`. 1.2026.9 writes the same text runs for every
+one. What they take part in is markup, and stays refused as "creole or
+an escape in a …": a closed `__x__` (underlined; a note line that is only
+`__u__` draws `u` without the underline, and `____` is unmeasured); a `#`
+at a line's start (a numbered list, `#lead` draws `1. lead`; unmeasured
+after blanks); an entity (`&#65;` draws `A`; `&#x…;` unmeasured); and a
+`""` no run closes. A `<` stays refused, so `<<g>>` (`«g»`) does too. A
+`[[…]]` link keeps its own rules (S22). A monospace run's own text is not
+lifted, and nor is a divider beside a run: creole inside a run is
+unmeasured. Every other place that asks "creole or an escape" (a group
+or else label, a ref, a delay, a legend, a stereotype, the title and the
+chrome) still refuses all four, unprobed. This is what kept all four of
+`docs/design/sequences/*.puml` from drawing, 54 refusals between them;
+with it each is EQ to 1.2026.10. Examples: `render_plain_chars_spec.cr`.
 
 ## Oracle transcripts
 
@@ -4910,6 +4932,54 @@ the numbers above, then checked line by line:
 `-height + startingAltitude`, so on one bottom), and
 `AtomText.java:211-215` (drawn at the unclamped height less the descent).
 
+### T25. A lone `_`, a `#` inside a line, a lone `"` and a `>`, in four places
+
+Measured 2026-11-20 by lane-pumlplain on the picture oracle's jar,
+1.2026.10 (a00edda, `picture-oracle.pin`), and on 1.2026.9 (18d0aae),
+under the oracle's fonts. The two jars write the same text runs for every
+source. The drawn sources and 1.2026.10's SVGs are
+`spec/fixtures/render/oracle/plain-<place>-<form>.puml` and `.svg` (48)
+and `plain-design-*` (the four design diagrams), and
+`spec/render_plain_chars_spec.cr` holds the shard to them, faces
+included, along with each form below that stays refused. The whole
+probe set, 18 forms in each of the four places with the jar's text runs
+and the shard's verdict, is `pumlplain-evidence-2026-11-20.tar.gz` on
+burl.burl note 1591. Each block is reduced as T17's are.
+
+`label-underscore-word`: a `_` inside a word is text.
+
+```
+A -> B : data_version
+--
+canvas 145 x 138
+text x=28.473 y=69.965 13 "data_version"
+```
+
+`label-hash-mid`: so is a `#` inside the line, which is a numbered list
+only at the line's start (`#lead` draws `1. lead`).
+
+```
+A -> B : Blocks#append
+--
+text x=28.473 y=69.965 13 "Blocks#append" (94.12 wide)
+```
+
+`label-quote-after-run`: the `"` a closed run leaves is drawn after the
+run, in the label's face.
+
+```
+A -> B : ""a"""
+--
+text "a" monospace, then text "\""
+```
+
+Also drawn as written, in each of the four places: `a_b_c`, `_lead`,
+`trail_`, `a__b`, `a # b`, `a -> b`, `a > b`, `a >> b`; and `say "hi"`
+and `a"b` in a label, a note and a divider (in a participant's name a
+`"` ends the quoted name, a syntax error in 1.2026.10). Drawn as markup:
+`__u__` (underlined, except a note line that is only that), `#lead`,
+`&#65;` (`A`), `<<g>>` (`«g»`).
+
 ## Where burl differs
 
 With CR-1+2 (lane-puml-creoledraw, on `38b1686e`, after creolegap):
@@ -4947,6 +5017,10 @@ With CR-1+2 (lane-puml-creoledraw, on `38b1686e`, after creolegap):
 | `~` before other punctuation, and a closed `~~x~~` | an escape: the `~` dropped, the next character as written | refused, "creole or an escape in a label / note" | refused until measured further |
 | a whole line `--title--` in a note, hnote or rnote | a rule with a title, which in a `note` opens a section (S14) | **drawn as 1.2026.8 draws it** (lane-puml-notecreole, `render/tiles/note_rule.cr`). Refused by name: an empty title, an hnote or rnote title with a blank at either end, a heading or struck text in a title, beside a tab, wrapped or centred | done for notes |
 | `--strike--` as a label, and struck text inside a line (`x --s-- y`) | a rule; a `line-through` run | refused, "creole strike-through, a heading or a separator in a label / note" | refused until measured further |
+| a lone `_` (`data_version`, `_lead`, `a__b`) in a label, a note, a participant's name or a divider | text, in its run's face (S25) | **drawn as 1.2026.10 draws it** (lane-pumlplain, `Creole.pieces`' `plain_chars:`, `DiagramChecks.plain_creole?`; `spec/render_plain_chars_spec.cr`, T25's probes on burl.burl note 1591). Refused: a closed `__x__`, `____`; in every other place, all `_` | done for those four places |
+| a `#` inside a line (`Blocks#append`, `a # b`) in the same four places | text (S25) | **drawn as 1.2026.10 draws it** (lane-pumlplain, as above). Refused: a `#` at a line's start (a numbered list in 1.2026.10) or after blanks there, an entity `&#…`; in every other place, all `#` | done for those four places |
+| a lone `"` (`say "hi"`, `a"b`, the `"` after `""a""`) in a label, a note or a divider | text (S25) | **drawn as 1.2026.10 draws it** (lane-pumlplain, as above). Refused: a `""` no run closes, a `"` inside a run's own text; in every other place, all `"` | done for those three places |
+| a `>` (`a -> b`, `a >> b`) in the same four places | text (S25) | **drawn as 1.2026.10 draws it** (lane-pumlplain, as above). A `<` stays refused, so `<<g>>` and every tag do too; in every other place, all `>` | done for those four places |
 
 **Text art** keeps refusing every creole form. Its oracle is 1.2026.3,
 whose text art draws `//W//` as written (09's creolegap transcript), and

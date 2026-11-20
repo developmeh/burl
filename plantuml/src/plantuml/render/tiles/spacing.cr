@@ -115,7 +115,11 @@ module PlantUML::Render
     raise Refused.new("a tab after a divider's label", d.line_number) if d.trailing_tab
     raise Refused.new("a multi-line divider", d.line_number) if d.text.includes?("\\n")
     raise Refused.new("an OpenIconic icon in a divider", d.line_number) if OpenIconic.in?(d.text)
-    raise Refused.new("creole or an escape in a divider", d.line_number) if DiagramChecks.creole?(MonoLine.unwrapped(d.text))
+    # A lone `_`, a `#` inside the label, a lone `"` and a `>` draw as
+    # written (11 S25), except beside a monospace run, whose text is
+    # unmeasured with them.
+    creole = d.text.matches?(Creole::MONOSPACED) ? DiagramChecks.creole?(MonoLine.unwrapped(d.text)) : DiagramChecks.plain_creole?(d.text)
+    raise Refused.new("creole or an escape in a divider", d.line_number) if creole
     raise Refused.new("creole strike-through or a heading in a divider", d.line_number) if DiagramChecks.creole_marks?(MonoLine.unwrapped(d.text), DiagramChecks::LineMarks::Divider)
     # A run's divider draws its tail (`DividerTile#mono_line`); a tail of
     # anything but spaces there is unmeasured.

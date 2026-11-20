@@ -15,7 +15,7 @@ module PlantUML::Render
       ln = @note.line_number
       creole_refusals(ctx)
       size = ctx.font_size(nil, NOTE_SIZE)
-      ls.map { |l| Heads::Line.name(Creole.pieces(l == BLANK ? "" : l, size, "note", ln, headings: true, icons: true, underline: true, tilde: true), ctx.measure) }
+      ls.map { |l| Heads::Line.name(Creole.pieces(l == BLANK ? "" : l, size, "note", ln, headings: true, icons: true, underline: true, tilde: true, plain_chars: true), ctx.measure) }
     end
 
     # Creole, a rule's among it (`ruled`), is unmeasured beside a tab,
@@ -68,7 +68,7 @@ module PlantUML::Render
         if l.includes?('\t')
           raise Refused.new("creole or an escape in a note", ln) if DiagramChecks.creole?(l)
         else
-          Creole.pieces(l, NOTE_SIZE, "note", ln, headings: true, icons: true, underline: true, tilde: true)
+          Creole.pieces(l, NOTE_SIZE, "note", ln, headings: true, icons: true, underline: true, tilde: true, plain_chars: true)
         end
       end
     end

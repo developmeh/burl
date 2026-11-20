@@ -94,12 +94,14 @@ end
 
 describe "monospace creole a sequence diagram still refuses (plan 1355 S2M)" do
   {
-    # What the run leaves is still read by the place's own check: a lone
-    # `"`, a `~` escape, `<color>` in a label.
+    # What the run leaves is still read by the place's own check: a `""`
+    # no run closes, a `~` escape, `<color>` in a label, and a `"` inside
+    # the run's own text. A lone `"` the run leaves outside it draws, as
+    # 1.2026.10 draws it (11 S25, render_plain_chars_spec.cr's
+    # `quote-after-run`).
     "A -> B : ~\"\"not mono\"\""            => "creole or an escape in a label",
     "A -> B : \"\"a\"b\"\""                 => "creole or an escape in a label",
     "A -> B : \"\"unclosed"                 => "creole or an escape in a label",
-    "A -> B : \"\"a\"\"\""                  => "creole or an escape in a label",
     "A -> B : <color:red>\"\"r\"\"</color>" => "creole or an escape in a label",
     # A heading with a run in it: how a heading's bump nests is unmeasured.
     "participant A\nnote over A\n= \"\"h\"\"\nend note" => "creole inside a heading in a note",

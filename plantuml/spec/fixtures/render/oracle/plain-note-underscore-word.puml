@@ -1,0 +1,6 @@
+@startuml
+A -> B : m
+note over A
+data_version
+end note
+@enduml

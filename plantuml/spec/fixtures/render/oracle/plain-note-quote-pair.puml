@@ -1,0 +1,6 @@
+@startuml
+A -> B : m
+note over A
+say "hi"
+end note
+@enduml

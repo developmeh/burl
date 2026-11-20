@@ -1,0 +1,4 @@
+@startuml
+participant "data_version" as A
+A -> B : m
+@enduml

@@ -38,6 +38,40 @@ module PlantUML::Render
       text.matches?(CREOLE) || preprocessor_call?(text)
     end
 
+    # 11 S25: the four characters of `CREOLE` that 1.2026.10 draws as
+    # written in a message's label, a note, a participant's name and a
+    # divider, apart from the forms below: a lone `_` (`data_version`,
+    # `a__b`), a `#` inside a line (`Blocks#append`), a lone `"`
+    # (`say "hi"`) and any `>` (`a -> b`, `a >> b`; every tag the reader
+    # knows starts with a `<`, which stays refused).
+    PLAIN = /[_#">]/
+
+    # What those characters take part in, in one line, that the jar reads
+    # as markup or that was not measured: a closed `__…__` (underlined;
+    # `____` unmeasured), a `#` at the line's start (a numbered list,
+    # `1. lead`; unmeasured after blanks) and an entity (`&#65;` draws `A`;
+    # `&#x…;` unmeasured). A `""` that no monospace run closes is the
+    # fourth (`PLAIN_PAIR`), asked of what the runs leave.
+    PLAIN_LINE_MARKUP = /__.*?__|\A[ \t]*#|&#/
+    PLAIN_PAIR        = "\"\""
+
+    # A `[[…]]` link, which `Creole.link_line` and `link_label` judge by
+    # their own rules (an entity in a link's target is refused there, by
+    # name), so the line's check reads the line without it.
+    LINK_SPAN = /\[\[.*?\]\]/
+
+    # Does one line hold a form of `PLAIN_LINE_MARKUP` outside its links?
+    def self.plain_line_markup?(line : String) : Bool
+      line.gsub(LINK_SPAN, "").matches?(PLAIN_LINE_MARKUP)
+    end
+
+    # `creole?` for a place that draws `PLAIN`'s characters as written,
+    # over a text with no monospace run in it.
+    def self.plain_creole?(text : String) : Bool
+      return true if text.each_line.any? { |l| plain_line_markup?(l) } || text.includes?(PLAIN_PAIR)
+      creole?(text.gsub(PLAIN, ""))
+    end
+
     # A call to one of 1.2026.8's builtins that the shard's preprocessor
     # does not implement (`PREPROCESSOR_CALL`). A builtin PRE-A implements
     # is expanded before the layout reads the text. Text art refuses
@@ -192,7 +226,7 @@ module PlantUML::Render
       # not hold is refused by `Creole.pieces` and, for a line that is not
       # a heading, by `creole_marks?` (strike-through, a rule) as before.
       p.name.split(/\\n|\n/).each do |l|
-        Creole.pieces(l, Constants::PARTICIPANT_SIZE, "participant name", p.line_number, headings: true, sprites: sprites)
+        Creole.pieces(l, Constants::PARTICIPANT_SIZE, "participant name", p.line_number, headings: true, sprites: sprites, plain_chars: true)
         text = (m = Creole::HEADING.match(l)) ? m[2] : l
         raise Refused.new("creole strike-through, a heading or a separator in a participant name", p.line_number) if DiagramChecks.creole_marks?(text, DiagramChecks::LineMarks::Block)
       end

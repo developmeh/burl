@@ -320,7 +320,7 @@ module PlantUML::Render
       # the names `Creole.pieces` gives it.
       label.split("\\n").each do |l|
         next LabelTable.cells(l, MessageLabel::SIZE, line) if LabelTable.row?(l)
-        Creole.pieces(l, MessageLabel::SIZE, "label", line, icons: true, underline: true, tilde: true, stars: true, unicode: true, links: true)
+        Creole.pieces(l, MessageLabel::SIZE, "label", line, icons: true, underline: true, tilde: true, stars: true, unicode: true, links: true, plain_chars: true)
       end
       raise Refused.new("creole strike-through, a heading or a separator in a label", line) if DiagramChecks.creole_marks?(label, DiagramChecks::LineMarks::Block)
     end
