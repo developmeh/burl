@@ -117,3 +117,61 @@ shape_excused_tables() {
     split($3, at, ":"); print at[1], $4, $1 " lines, no branch -- excused"
   }' "$defs" | sort -u >"$out"
 }
+
+# Comments inside a CREATE statement in schema.sql (plan 281 item 178).
+#
+# SQLite stores a CREATE statement's text in `sqlite_master` as written,
+# from `CREATE` to the `;` that ends it, comments and all. So every such
+# comment is bytes in every new .burl: one once cost +1439 bytes, one
+# more page, and every golden that paints a file's size went red.
+# Measured on 2026-11-20 with sqlite 3: a comment on the CREATE line,
+# inside a table's parens, inside an index, and inside a trigger's body
+# are all stored; one above `CREATE` or after the `;` is not. And a
+# database built from this tree's schema.sql stores exactly the 345
+# comment lines this scan finds, in the same seven tables.
+#
+# A comment that explains a column belongs above its CREATE statement.
+# The ones already inside are the baseline: moving them would change
+# every new file's bytes, and that is its own decision.
+#
+# Input is the schema file; LABEL names it in each row (repo-relative).
+# Each row is `<label> <object> <n>:<comment text>`, the text with its
+# whitespace collapsed and <n> counting that same text within the
+# object. So an edit inside the statement that moves no comment is not
+# a new row, a second `--` blank line is, and so is any changed text.
+#
+# A trigger ends at `END;`, everything else at its first `;`, both read
+# from the code before any `--`. Which way it fails: a `--` inside a
+# quoted string reads as a comment, which can only add a row (toward
+# red); a `;` inside a quoted string would end the statement early and
+# miss what follows (toward green). schema.sql has neither today.
+shape_schema_comments() {
+  local schema="$1" out="$2" label="${3:-$1}"
+  awk -v LABEL="$label" '
+    {
+      line = $0
+      c = index(line, "--")
+      code = c > 0 ? substr(line, 1, c - 1) : line
+      if (!ins && code ~ /^[[:space:]]*CREATE[[:space:]]/) {
+        ins = 1
+        trig = (code ~ /CREATE[[:space:]]+(TEMP[A-Z]*[[:space:]]+)?TRIGGER/)
+        name = code
+        sub(/^[[:space:]]*CREATE[[:space:]]+([A-Z]+[[:space:]]+)*/, "", name)
+        sub(/[^A-Za-z0-9_].*/, "", name)
+        split("", seen)
+      }
+      # The end is decided before the comment is read: on the line that
+      # ends the statement, the `;` is in the code before the `--`, so
+      # the comment comes after it and is not stored.
+      ends = ins && code ~ /;/ && (!trig || code ~ /(^|[^A-Za-z_])END[[:space:]]*;/)
+      if (ins && c > 0 && !ends) {
+        text = substr(line, c + 2)
+        gsub(/[[:space:]]+/, " ", text)
+        sub(/^ /, "", text)
+        sub(/ $/, "", text)
+        print LABEL " " name " " (++seen[text]) ":" text
+      }
+      if (ends) ins = 0
+    }
+  ' "$schema" | sort -u >"$out"
+}

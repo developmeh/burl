@@ -855,6 +855,58 @@ printf '%s\n' "10 a.cr" >"$work/shape/lines3"
 expect 0 "shape: a file under the limit is not a violation" -- \
   shape_big_files "$work/shape/lines3" "$work/out" 500
 
+# --- schema.sql: no comment inside a CREATE statement (plan 281, 178) ----
+#
+# Each place SQLite was measured to keep a comment, and each place it was
+# measured not to.
+cat >"$work/shape/schema-out.sql" <<'EOF'
+-- above the statement: not stored
+CREATE TABLE t (
+  a INTEGER,
+  b TEXT CHECK (b IN ('x', 'y'))
+); -- after the semicolon: not stored
+-- CREATE TABLE in a comment: not a statement
+CREATE INDEX t_a ON t(a);
+CREATE TRIGGER t_ai AFTER INSERT ON t BEGIN
+  UPDATE t SET a = 1;
+END;
+-- after a trigger whose body holds a ;
+EOF
+expect 0 "schema: comments above a CREATE, after its ;, and after a trigger's END are not rows" -- \
+  shape_schema_comments "$work/shape/schema-out.sql" "$work/out"
+
+cat >"$work/shape/schema-in.sql" <<'EOF'
+CREATE TABLE t ( -- on the CREATE line
+  -- inside the parens
+  a INTEGER -- trailing a column
+);
+CREATE INDEX t_a -- inside an index
+  ON t(a);
+CREATE TRIGGER t_ai AFTER INSERT ON t BEGIN
+  UPDATE t SET a = 1;
+  -- inside a trigger, after a ; in its body
+END;
+EOF
+expect 5 "schema: each comment SQLite stores is a row, a trigger's past its first ;" -- \
+  shape_schema_comments "$work/shape/schema-in.sql" "$work/out"
+
+# A second identical comment in one statement is a new row, not the same
+# key twice; the same text in another statement is that statement's own.
+cat >"$work/shape/schema-dup.sql" <<'EOF'
+CREATE TABLE t (
+  --
+  a INTEGER,
+  --
+  b INTEGER
+);
+CREATE TABLE u (
+  --
+  a INTEGER
+);
+EOF
+expect 3 "schema: a repeated comment counts per statement" -- \
+  shape_schema_comments "$work/shape/schema-dup.sql" "$work/out"
+
 # Counting by comment marker. Both fixtures have 4 code lines and 2
 # comment lines, so a limit of 4 passes them and a limit of 3 fails them.
 # The TypeScript one has a `#private` field, which is code there: counted

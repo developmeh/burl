@@ -116,4 +116,16 @@ if [ -s "$work/tables" ]; then
   sed 's/^/    /' "$work/tables"
 fi
 
+# Plan 281 item 178: no new comment inside a CREATE statement in
+# schema.sql, because SQLite stores each one in every new .burl (see
+# `shape_schema_comments`). Not a source-shape rule like the two above,
+# but the same kind of instrument: a scan of text, ratcheted on named
+# rows, and it costs milliseconds here rather than a red golden later.
+echo "rule: schema.sql keeps no comment inside a CREATE statement"
+[ -f backend/db/schema.sql ] || { echo "shape-check: refusing -- backend/db/schema.sql is not in the tree, so this rule would read nothing" >&2; exit 2; }
+grep -E '^[[:space:]]*CREATE[[:space:]]' backend/db/schema.sql >"$work/creates" || true
+arch_population "CREATE statements in backend/db/schema.sql" "$work/creates"
+shape_schema_comments backend/db/schema.sql "$work/schemacomments"
+arch_rule "schema.sql keeps no comment inside a CREATE statement" "$work/schemacomments"
+
 exit "$arch_rc"

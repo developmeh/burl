@@ -1,0 +1,345 @@
+backend/db/schema.sql bindings 1:A `shaders.name`. No foreign key, deliberately (above), so this
+backend/db/schema.sql bindings 1:The primary key itself rather than a surrogate id beside a UNIQUE,
+backend/db/schema.sql bindings 1:The region name, unvalidated and uninterpreted here: see above.
+backend/db/schema.sql bindings 1:bindings'` should read as prose at the bottom of ADR-0011's
+backend/db/schema.sql bindings 1:for `shaders.name`'s reason one table up -- the name is what the
+backend/db/schema.sql bindings 1:may name a shader that is not in this file -- which is what a
+backend/db/schema.sql bindings 1:recovery ladder.
+backend/db/schema.sql bindings 1:reference carries, and `sqlite3 notes.burl 'SELECT * FROM
+backend/db/schema.sql bindings 1:shader deleted and not yet put back looks like, and is a state
+backend/db/schema.sql bindings 1:the file tolerates by design rather than a corruption.
+backend/db/schema.sql blocks 1:
+backend/db/schema.sql blocks 1:A rowid, exactly as `notes.id` is, and local to this database for
+backend/db/schema.sql blocks 1:Block-local styling runs, same JSON shape as `notes.rich_spans` but
+backend/db/schema.sql blocks 1:Both halves earn their place. Uniqueness is the invariant --
+backend/db/schema.sql blocks 1:Never hand-write a value here. `Burl::SortKey` is the only thing
+backend/db/schema.sql blocks 1:Not enforced by a CHECK: a stray newline is recoverable (it splits
+backend/db/schema.sql blocks 1:Nothing writes it yet and that is deliberate rather than an
+backend/db/schema.sql blocks 1:Order within the note: a `Burl::SortKey` fractional index, the same
+backend/db/schema.sql blocks 1:The identity that travels with the block. Same generator and same
+backend/db/schema.sql blocks 1:The line. **Never contains a newline** -- that is the whole of the
+backend/db/schema.sql blocks 1:`SEARCH blocks USING INDEX sqlite_autoindex_blocks_2 (note_id=?)`
+backend/db/schema.sql blocks 1:`group_concat` over a note with two blocks at one ordinal has no
+backend/db/schema.sql blocks 1:allowed to produce one, and its "no key ends in the digit 0"
+backend/db/schema.sql blocks 1:body -- which is what stops `RichText.shift` being a whole-buffer
+backend/db/schema.sql blocks 1:by plain `ORDER BY ordinal` under BINARY collation. Reused rather
+backend/db/schema.sql blocks 1:concern (ADR-0016 part 3).
+backend/db/schema.sql blocks 1:converges between two offline devices for free and by the identical
+backend/db/schema.sql blocks 1:correspondence with `RaylibWidgets::TextEditor`'s `@lines`, whose
+backend/db/schema.sql blocks 1:dashes -- because it ends up in the same places and must agree byte
+backend/db/schema.sql blocks 1:defined answer -- and the index it creates is what makes the
+backend/db/schema.sql blocks 1:encoding and the same device suffix `notes.sort_key` uses, ordered
+backend/db/schema.sql blocks 1:exactly the same reason -- see `notes.stable_id` above.
+backend/db/schema.sql blocks 1:for byte there (#48's convention, settled for blocks by ADR-0016
+backend/db/schema.sql blocks 1:invariant is what keeps the space dense.
+backend/db/schema.sql blocks 1:it into an exception out of an autosave.
+backend/db/schema.sql blocks 1:makes the editor's block ids a parallel array rather than a match.
+backend/db/schema.sql blocks 1:materialising triggers below an ordered index scan rather than a
+backend/db/schema.sql blocks 1:mechanism sibling order does. A per-note integer counter was
+backend/db/schema.sql blocks 1:merge blocks exist to make possible.
+backend/db/schema.sql blocks 1:on the next `Burl::Blocks.split` round trip) and a CHECK would turn
+backend/db/schema.sql blocks 1:oversight: `ui/src/burl_ui/rich_text.cr` still owns note-level
+backend/db/schema.sql blocks 1:own comment says the same thing about its elements, and it is what
+backend/db/schema.sql blocks 1:part 3).
+backend/db/schema.sql blocks 1:rejected -- two devices appending a block to the same note offline
+backend/db/schema.sql blocks 1:rendering as `notes.stable_id` -- a UUIDv7 as 32 lowercase hex, no
+backend/db/schema.sql blocks 1:sort: `EXPLAIN QUERY PLAN` reports `CO-ROUTINE` over
+backend/db/schema.sql blocks 1:spans and moving it is #46's half of this work, so `notes.rich_spans`
+backend/db/schema.sql blocks 1:stays authoritative for the UI until then. The column exists now so
+backend/db/schema.sql blocks 1:than reinvented on purpose (ADR-0016 part 4): block order then
+backend/db/schema.sql blocks 1:the migration that adds it is the one that already runs.
+backend/db/schema.sql blocks 1:with no `USE TEMP B-TREE FOR ORDER BY` under it.
+backend/db/schema.sql blocks 1:with offsets into this block's `text` rather than into the whole
+backend/db/schema.sql blocks 1:would both produce the same ordinal and collide on precisely the
+backend/db/schema.sql blocks 2:
+backend/db/schema.sql notes 10:
+backend/db/schema.sql notes 11:
+backend/db/schema.sql notes 12:
+backend/db/schema.sql notes 13:
+backend/db/schema.sql notes 14:
+backend/db/schema.sql notes 15:
+backend/db/schema.sql notes 16:
+backend/db/schema.sql notes 17:
+backend/db/schema.sql notes 18:
+backend/db/schema.sql notes 19:
+backend/db/schema.sql notes 1:
+backend/db/schema.sql notes 1:#48): 32 lowercase hex characters, no dashes -- a UUIDv7 rendered
+backend/db/schema.sql notes 1:'.CR' / 'cr' / 'Crystal' onto one answer and falls back to its
+backend/db/schema.sql notes 1:'.py', '.sql'. It is what picks the highlighting profile, through
+backend/db/schema.sql notes 1:'code' (ticket #160) is a note that *is* a source file rather than
+backend/db/schema.sql notes 1:'richtext' is burl's own minimal rich body (bold/italic/colour runs
+backend/db/schema.sql notes 1:(ADR-0016 part 4, ticket #44). `Burl::SortKey` owns the encoding and
+backend/db/schema.sql notes 1:(ticket #325): NULL for the format's own rendering, 'matrix' for
+backend/db/schema.sql notes 1:**A column rather than "is it under the Archive section", and
+backend/db/schema.sql notes 1:**Deliberately outside the content hash, and therefore outside
+backend/db/schema.sql notes 1:**Since ADR-0016 part 3 (ticket #40) this column is materialised,
+backend/db/schema.sql notes 1:A column rather than the title, which was the other candidate: a
+backend/db/schema.sql notes 1:Appended last for the fifth time, for the fifth time for the same
+backend/db/schema.sql notes 1:Appended last for the fourth time, for the fourth time for the
+backend/db/schema.sql notes 1:Appended last for the sixth time, for the sixth time for the same
+backend/db/schema.sql notes 1:Appended last for the third time, for the third time for the same
+backend/db/schema.sql notes 1:Beside `body`, not inside it, and that is the whole design decision
+backend/db/schema.sql notes 1:CHECK constraint, and remapping would rewrite that primary key on
+backend/db/schema.sql notes 1:How `body` should be interpreted when rendering/editing it. Appended
+backend/db/schema.sql notes 1:INTEGER 0/1 with a CHECK because this table is STRICT and SQLite
+backend/db/schema.sql notes 1:It replaced a REAL whose "insert at (before + after) / 2" convention
+backend/db/schema.sql notes 1:Keeping `body` plain means search and export both keep working
+backend/db/schema.sql notes 1:MCP tool schemas, the UI's format menu) derives from that constant
+backend/db/schema.sql notes 1:Markdown source (docs/design/0001-ui-overview.md SS4: plain
+backend/db/schema.sql notes 1:NULL for every note that has never been given one, which is every
+backend/db/schema.sql notes 1:NULL for every note that has never been styled, which is every
+backend/db/schema.sql notes 1:NULL): a **fractional index** string, ordered by plain
+backend/db/schema.sql notes 1:No CHECK, on `extension`'s reasoning one field up rather than
+backend/db/schema.sql notes 1:Not cleared when a note leaves 'code', for the same reason
+backend/db/schema.sql notes 1:Ordering among siblings (rows sharing the same parent_id, including
+backend/db/schema.sql notes 1:ROW OR LINE that is not materialisable from the text. This is
+backend/db/schema.sql notes 1:Styling runs for a 'richtext' note: a JSON array of
+backend/db/schema.sql notes 1:The file extension a 'code' note carries (ticket #160): '.cr',
+backend/db/schema.sql notes 1:The identity that travels with the note (ADR-0016 part 1, ticket
+backend/db/schema.sql notes 1:The mirror exists because this line is SQL text SQLite applies
+backend/db/schema.sql notes 1:The one invariant this column has, and the reason `Burl::SortKey` is
+backend/db/schema.sql notes 1:The standing rule is untouched: it forbids meta content about a
+backend/db/schema.sql notes 1:This CHECK is the authority on the set, and `Burl::Note::FORMATS`
+backend/db/schema.sql notes 1:This is a *column* rather than an id-remapping scheme precisely so
+backend/db/schema.sql notes 1:Three reasons it is not. Search excludes archived rows by default
+backend/db/schema.sql notes 1:Whether the note is archived (#538): hidden from the tree except
+backend/db/schema.sql notes 1:Which *view* this note's body is drawn in when it is read
+backend/db/schema.sql notes 1:`#resolve_title` indexes COLLATE NOCASE, so an extension in the
+backend/db/schema.sql notes 1:`App#set_selected_format!` above it, on why a format switch is
+backend/db/schema.sql notes 1:`Burl::Merkle.serialize_note` name the same columns -- the
+backend/db/schema.sql notes 1:`Database::SCHEMA_SQL` and fails if the two ever disagree. Adding
+backend/db/schema.sql notes 1:`Note::FORMATS` -- nothing may *switch* a note into one.
+backend/db/schema.sql notes 1:`Notes::RETURNING_NOTE` both read this table *positionally*, in this
+backend/db/schema.sql notes 1:`ORDER BY sort_key` under SQLite's default BINARY collation
+backend/db/schema.sql notes 1:`RaylibWidgets::SyntaxHighlighter.language`, which normalises
+backend/db/schema.sql notes 1:`V0` -- and every generated key ends in a device suffix drawn from an
+backend/db/schema.sql notes 1:`format`'s. `format` enumerates a closed set the storage layer has
+backend/db/schema.sql notes 1:`group_concat(text, char(10))` in `ordinal` order after every
+backend/db/schema.sql notes 1:`id` above stays what it always was -- a rowid, assigned per
+backend/db/schema.sql notes 1:`notes_set_updated_at`'s column list below.** That list and
+backend/db/schema.sql notes 1:`rich_spans` above is not: the switch has to be reversible.
+backend/db/schema.sql notes 1:`shaders` comment further down relies on the agreement in so many
+backend/db/schema.sql notes 1:`sort_key` and `rich_spans` already live. Which *quadrant* a task
+backend/db/schema.sql notes 1:`updated_at` follows the hash for the same reason -- toggling a
+backend/db/schema.sql notes 1:`view` is a smart view (#500, ADR-0041 amended): a saved filter
+backend/db/schema.sql notes 1:a format means editing this line *and* that constant, and the
+backend/db/schema.sql notes 1:a permission change.
+backend/db/schema.sql notes 1:about anything a merge could resolve, and every answer to that
+backend/db/schema.sql notes 1:about the note, which is where `format`, `extension`, `icon`,
+backend/db/schema.sql notes 1:above is: `Note.from_result_set` and `Notes::RETURNING_NOTE` read
+backend/db/schema.sql notes 1:alphabet that excludes `0`, which is what makes it true by
+backend/db/schema.sql notes 1:an opinion about; views are an open set owned by whatever can draw
+backend/db/schema.sql notes 1:arbitrary-precision numeric. The one sync adds: two offline devices
+backend/db/schema.sql notes 1:as `UUID#hexstring`. One representation everywhere, because this
+backend/db/schema.sql notes 1:at the end of the table rather than next to `body`, where it would
+backend/db/schema.sql notes 1:becomes one -- see `Notes#set_format`, and
+backend/db/schema.sql notes 1:before any Crystal runs, so it cannot be interpolated the other
+backend/db/schema.sql notes 1:block write. Nothing but that trigger and `INSERT INTO notes`
+backend/db/schema.sql notes 1:build from before #538 behaving exactly as it did.
+backend/db/schema.sql notes 1:carries it instead. Nothing about `body` changes when a note
+backend/db/schema.sql notes 1:code note *is* a file and `main.cr` is what a file is called, but
+backend/db/schema.sql notes 1:colouring an untagged fence already gets, and this column
+backend/db/schema.sql notes 1:column reads as live, which is what keeps a file opened by a
+backend/db/schema.sql notes 1:column was kept at all rather than replaced by a view.
+backend/db/schema.sql notes 1:column, the `[[Text::id]]` half of a bound wikilink in durable user
+backend/db/schema.sql notes 1:computing a midpoint for the same slot get the same number, or two
+backend/db/schema.sql notes 1:construction rather than by discipline.
+backend/db/schema.sql notes 1:converges. A fractional key is dense (there is always a string
+backend/db/schema.sql notes 1:database, so two devices offline both create a note and both get 42.
+backend/db/schema.sql notes 1:death.
+backend/db/schema.sql notes 1:deliberately carries no CHECK constraint listing them.
+backend/db/schema.sql notes 1:each of them and a column added in the middle would renumber every
+backend/db/schema.sql notes 1:either way -- a view is a rendering of the body and never a
+backend/db/schema.sql notes 1:every key carries a **device suffix**, so two devices inserting into
+backend/db/schema.sql notes 1:every note with an attachment.
+backend/db/schema.sql notes 1:exact column order, so a column added at the end costs one line in
+backend/db/schema.sql notes 1:excluded from search unless a query asks for it.
+backend/db/schema.sql notes 1:extension nobody wrote a profile for degrades to exactly the
+backend/db/schema.sql notes 1:file format, which docs/design/0001-ui-overview.md SS4 rules out.
+backend/db/schema.sql notes 1:format's own rendering exactly as an unknown extension falls back
+backend/db/schema.sql notes 1:free to change, while whether it is archived decides what may be
+backend/db/schema.sql notes 1:had before.
+backend/db/schema.sql notes 1:had two failures. The one docs/design/0002-schema.md already flagged:
+backend/db/schema.sql notes 1:half-open *character* offsets into `body`. See
+backend/db/schema.sql notes 1:has no boolean. NOT NULL DEFAULT 0 so every row that predates the
+backend/db/schema.sql notes 1:hidden from every selection surface by `Notes#all`. Not in
+backend/db/schema.sql notes 1:hot path of every search burl runs, at a cost nobody has
+backend/db/schema.sql notes 1:index over `title`/`body` (below): inline markers would put markup
+backend/db/schema.sql notes 1:into the search index, and any plain-text export would carry it too.
+backend/db/schema.sql notes 1:into this column.
+backend/db/schema.sql notes 1:is also reparented under one root section -- that is what the
+backend/db/schema.sql notes 1:is in stays in that line's `ike:` pair and nowhere else.
+backend/db/schema.sql notes 1:is its mirror in Crystal — everything else that needs the set (the
+backend/db/schema.sql notes 1:is the only thing that may produce one -- never hand-write a value
+backend/db/schema.sql notes 1:language-less rules for anything it does not know -- so an
+backend/db/schema.sql notes 1:lossless in every direction.
+backend/db/schema.sql notes 1:measured. #540's filter grammar binds to a predicate, not to a
+backend/db/schema.sql notes 1:modified because it was *read* differently would be lying to the
+backend/db/schema.sql notes 1:non-conflict is somebody else's screen changing under them.
+backend/db/schema.sql notes 1:non-richtext note. Appended last for exactly the reason `format`
+backend/db/schema.sql notes 1:not authored.** `blocks` below holds one row per line and is the
+backend/db/schema.sql notes 1:note of every other format -- and for a 'code' note too, which is
+backend/db/schema.sql notes 1:of the rich-text feature. `notes_fts` is an external-content FTS5
+backend/db/schema.sql notes 1:offsets (`RichText.shift`), which is why that function is specced to
+backend/db/schema.sql notes 1:on **every** query, so ancestry would put a recursive CTE in the
+backend/db/schema.sql notes 1:one quoting a source file: its whole body is one fenced block, so
+backend/db/schema.sql notes 1:one slot produce different keys with a deterministic order between
+backend/db/schema.sql notes 1:one, and a value this build has no renderer for falls back to the
+backend/db/schema.sql notes 1:over the plain `body` text, held in `rich_spans` below), not RTF the
+backend/db/schema.sql notes 1:pass, sooner under REAL than it would have been under Postgres's
+backend/db/schema.sql notes 1:path. And where a note sits is an organisational fact a person is
+backend/db/schema.sql notes 1:place is the sanctioned way to change the schema, not an ALTER.
+backend/db/schema.sql notes 1:prose (#43), and the input to the content hash (#45).
+backend/db/schema.sql notes 1:rather than writing the values out again, which is ticket #170.
+backend/db/schema.sql notes 1:read more naturally, on purpose: `Note.from_result_set` and
+backend/db/schema.sql notes 1:read. There is no migration system yet (docs/design/0002-schema.md:
+backend/db/schema.sql notes 1:reason is what a drain is for: two files whose only difference is
+backend/db/schema.sql notes 1:reason: this table is read positionally.
+backend/db/schema.sql notes 1:repeated midpoint inserts exhaust the mantissa and need a renumber
+backend/db/schema.sql notes 1:same reason: this table is read positionally.
+backend/db/schema.sql notes 1:schema.sql is applied directly, pre-1.0), so editing this file in
+backend/db/schema.sql notes 1:set, one clause per block, that travels with the file and is
+backend/db/schema.sql notes 1:should ever write here -- see the `blocks` comment for why the
+backend/db/schema.sql notes 1:sort order and to the footer.
+backend/db/schema.sql notes 1:source of truth; a trigger on that table rewrites this to
+backend/db/schema.sql notes 1:strictly between two others, so no renumber pass exists to need) and
+backend/db/schema.sql notes 1:suite says so.
+backend/db/schema.sql notes 1:text/Markdown to start, not RTF).
+backend/db/schema.sql notes 1:that fork was decided rather than defaulted.** An archived note
+backend/db/schema.sql notes 1:that one of them is looking at the matrix have not disagreed
+backend/db/schema.sql notes 1:that stays true: `sqlar.name` is `notes/<id>/<filename>` under a
+backend/db/schema.sql notes 1:the "no profile" case `#language` already answers with nil-in.
+backend/db/schema.sql notes 1:the Eisenhower matrix over a todo.txt note. The text is unchanged
+backend/db/schema.sql notes 1:the language would rename the note.
+backend/db/schema.sql notes 1:the note contains.
+backend/db/schema.sql notes 1:the only writer: **a key never ends in the lowest digit `0`**. It is
+backend/db/schema.sql notes 1:them.
+backend/db/schema.sql notes 1:there is no fence line to carry a language and `extension` below
+backend/db/schema.sql notes 1:thing that writes it.
+backend/db/schema.sql notes 1:this column says how to *look* at the note and nothing about what
+backend/db/schema.sql notes 1:this table positionally.
+backend/db/schema.sql notes 1:title would become part of every link to the note and renaming
+backend/db/schema.sql notes 1:titles are what `[[Wiki links]]` resolve against and what
+backend/db/schema.sql notes 1:to the language-less rules. A CHECK here would mean a `.burl`
+backend/db/schema.sql notes 1:transformation of it, which is the whole premise of #325 -- so
+backend/db/schema.sql notes 1:tree draws -- so ancestry *could* have been the source of truth.
+backend/db/schema.sql notes 1:ui/src/burl_ui/rich_text.cr, which owns the shape and is the only
+backend/db/schema.sql notes 1:under the root `Archive` section, read-only everywhere, and
+backend/db/schema.sql notes 1:untouched, with formatting silently dropped on export -- an accepted
+backend/db/schema.sql notes 1:v1 gap. The price is that every edit to `body` has to re-map these
+backend/db/schema.sql notes 1:value ends up in three places that must agree byte for byte: this
+backend/db/schema.sql notes 1:view is not editing a note, and a note that reported itself
+backend/db/schema.sql notes 1:way; `backend/spec/formats_spec.cr` parses this CHECK out of
+backend/db/schema.sql notes 1:what keeps the space dense -- nothing sorts strictly between `V` and
+backend/db/schema.sql notes 1:which is a much worse failure than a note opening in the view it
+backend/db/schema.sql notes 1:with no rule saying which comes first, so sibling order never
+backend/db/schema.sql notes 1:words -- and this is the first column to sit outside both. The
+backend/db/schema.sql notes 1:written by a newer burl could not be *opened* by an older one,
+backend/db/schema.sql notes 1:written to it; one value cannot be both without the move becoming
+backend/db/schema.sql notes 1:{from, to, bold, italic, color} objects whose `from`/`to` are
+backend/db/schema.sql notes 20:
+backend/db/schema.sql notes 2:
+backend/db/schema.sql notes 2:reason: this table is read positionally.
+backend/db/schema.sql notes 3:
+backend/db/schema.sql notes 3:reason: this table is read positionally.
+backend/db/schema.sql notes 4:
+backend/db/schema.sql notes 5:
+backend/db/schema.sql notes 6:
+backend/db/schema.sql notes 7:
+backend/db/schema.sql notes 8:
+backend/db/schema.sql notes 9:
+backend/db/schema.sql objects 1:
+backend/db/schema.sql objects 1:(~20 MB), which is five dropped frames. Summing this column through
+backend/db/schema.sql objects 1:Bytes, not `LENGTH(body)`, which SQLite defines as *characters* for
+backend/db/schema.sql objects 1:The **byte** length of `body`, stored: the same denormalisation
+backend/db/schema.sql objects 1:`'block'` joined the set with `burl-note-v2` (ADR-0016 part 3,
+backend/db/schema.sql objects 1:`'guidance'` joined with `burl-note-v7` (#525): a note's guidance
+backend/db/schema.sql objects 1:`'settings'` joined with `burl-tree-v2` (ADR-0040, ticket #49):
+backend/db/schema.sql objects 1:`Database#needs_compaction?` runs on every autosave tick and has to
+backend/db/schema.sql objects 1:`files.size_raw` above already makes, for a sharper reason.
+backend/db/schema.sql objects 1:a TEXT value. The two differ for any note containing a non-ASCII
+backend/db/schema.sql objects 1:a thousand-line note adds one ~60-byte object, where before it
+backend/db/schema.sql objects 1:added a fresh copy of the whole body.
+backend/db/schema.sql objects 1:and the first of its edges rather than among its blocks or
+backend/db/schema.sql objects 1:and the reason it is one object rather than a field per key is
+backend/db/schema.sql objects 1:as one object, named by that *note* through a marker in its body
+backend/db/schema.sql objects 1:at all. Block objects are tiny and dedupe hard: editing one line of
+backend/db/schema.sql objects 1:blocks' hashes instead, so the *text* has to live somewhere in the
+backend/db/schema.sql objects 1:character, and the question this column answers is how much space
+backend/db/schema.sql objects 1:children -- `'settings'`' trick above, one level down. Its
+backend/db/schema.sql objects 1:field of its own rather than among its note children. The first
+backend/db/schema.sql objects 1:hash, and the diff descends into it only when that hash differs.
+backend/db/schema.sql objects 1:in 3.9 ms. Both numbers are from `backend/db/merkle_perf_bench.cr`.
+backend/db/schema.sql objects 1:know how much of this table is garbage. Summing `LENGTH(body)`
+backend/db/schema.sql objects 1:means reading every body: measured at 87 ms over a 26k-object store
+backend/db/schema.sql objects 1:members are ordinary `'block'` objects, which is what buys it the
+backend/db/schema.sql objects 1:object kind that is not a note, a block, or the root over them,
+backend/db/schema.sql objects 1:store or history and the three-way merge base would hold no words
+backend/db/schema.sql objects 1:the file's pinned settings as one object, named by the root in a
+backend/db/schema.sql objects 1:the index below never touches a body and answers the same question
+backend/db/schema.sql objects 1:the same reason a note's blocks are: the root hashes one child
+backend/db/schema.sql objects 1:the store occupies in the file.
+backend/db/schema.sql objects 1:three-way line merge a scalar field could not have.
+backend/db/schema.sql objects 1:ticket #40). A note object stops carrying its body and carries its
+backend/db/schema.sql objects 2:
+backend/db/schema.sql objects 3:
+backend/db/schema.sql objects 4:
+backend/db/schema.sql recipe_acceptance 1:The verb notes the recipe reaches, at any depth, each stable id to
+backend/db/schema.sql recipe_acceptance 1:the hash it was accepted at (JSON); NULL on a v34 row (v35).
+backend/db/schema.sql shaders 1:
+backend/db/schema.sql shaders 1:*different* in any other file it was copied into.
+backend/db/schema.sql shaders 1:CHECK: a source *this* machine's GL rejects still has to round-trip
+backend/db/schema.sql shaders 1:GLSL: a **fragment** shader, compiled by
+backend/db/schema.sql shaders 1:Stored exactly as typed. burl does not rewrite it, does not prepend
+backend/db/schema.sql shaders 1:The consequence, stated rather than left to be discovered: renaming
+backend/db/schema.sql shaders 1:The primary key itself rather than a surrogate `id` beside a UNIQUE
+backend/db/schema.sql shaders 1:What `notes.icon` names, and what the icon UI lists.
+backend/db/schema.sql shaders 1:`Burl::Shaders` -- repointing the notes is only possible once #123
+backend/db/schema.sql shaders 1:`LoadShaderFromMemory(nil, source)` against raylib's own default
+backend/db/schema.sql shaders 1:`sqlite3 notes.burl 'SELECT icon FROM notes'` and means something
+backend/db/schema.sql shaders 1:a `#version` line and does not validate it here -- `IsShaderValid`
+backend/db/schema.sql shaders 1:a shader orphans every `notes.icon` that named it, and those notes
+backend/db/schema.sql shaders 1:after a real compile is the only judge there is, and its verdict
+backend/db/schema.sql shaders 1:anywhere holds a `shaders` rowid: with an integer key, `notes.icon`
+backend/db/schema.sql shaders 1:depends on the driver. That is precisely why this column has no
+backend/db/schema.sql shaders 1:fall back to the text marker. There is deliberately no `#rename` on
+backend/db/schema.sql shaders 1:has decided how `notes.icon` spells a shader reference, and a
+backend/db/schema.sql shaders 1:name, because the name is what the reference carries and nothing
+backend/db/schema.sql shaders 1:rename that quietly left them behind would be the worse half of
+backend/db/schema.sql shaders 1:that ambiguity.
+backend/db/schema.sql shaders 1:the same file everywhere it goes.
+backend/db/schema.sql shaders 1:to it.
+backend/db/schema.sql shaders 1:untouched for the machine that wrote it, or a `.burl` stops being
+backend/db/schema.sql shaders 1:vertex shader (ADR-0023 SS2), with SS3's uniform contract available
+backend/db/schema.sql shaders 1:would hold a number that means nothing to
+backend/db/schema.sql shaders 2:
+backend/db/schema.sql shaders 3:
+backend/db/schema.sql sqlar 1:
+backend/db/schema.sql sqlar 1:"any language" recovery-ladder tools this format exists for -- was
+backend/db/schema.sql sqlar 1:(schema v20, ADR-0042). It is here rather than computed on demand
+backend/db/schema.sql sqlar 1:NOT NULL with no default: every row has one, because nothing can
+backend/db/schema.sql sqlar 1:Original size in bytes. `data` holds zlib-compressed bytes, unless
+backend/db/schema.sql sqlar 1:SHA-256 of the *uncompressed* bytes, hex, minted at add time by the
+backend/db/schema.sql sqlar 1:SQLite 3.38+ (2022), and Python's *bundled* sqlite3 -- one of the
+backend/db/schema.sql sqlar 1:Unix mode/mtime, sqlar's own columns. 33188 = 0100644 (regular file,
+backend/db/schema.sql sqlar 1:because `data` is deflated: a note carrying a 32 MiB attachment --
+backend/db/schema.sql sqlar 1:because deflate output is not guaranteed identical across zlib
+backend/db/schema.sql sqlar 1:column, which is also what keeps a migrated file textually
+backend/db/schema.sql sqlar 1:compression didn't help, in which case sz = length(data) and data is
+backend/db/schema.sql sqlar 1:differently -- a false conflict built into the format through a
+backend/db/schema.sql sqlar 1:field that looks deterministic.
+backend/db/schema.sql sqlar 1:found running 3.37.2 while proving this schema out. strftime('%s')
+backend/db/schema.sql sqlar 1:has worked since SQLite's early history.
+backend/db/schema.sql sqlar 1:identical to a fresh one for `migrate_spec.cr`'s `schema_of`.
+backend/db/schema.sql sqlar 1:mutation. And it hashes the uncompressed bytes rather than `data`
+backend/db/schema.sql sqlar 1:on every body edit, since `Merkle#ensure_hash` runs on every note
+backend/db/schema.sql sqlar 1:rebuilds the table to fill it rather than adding a nullable
+backend/db/schema.sql sqlar 1:rw-r--r--).
+backend/db/schema.sql sqlar 1:same `Digest::SHA256.hexdigest` that fills `files.content_hash`
+backend/db/schema.sql sqlar 1:serialise a note whose attachment hash is unknown. `to_v20`
+backend/db/schema.sql sqlar 1:sqlar_uncompress() (built into the stock sqlite3 shell) reads it
+backend/db/schema.sql sqlar 1:stored as-is -- the same convention the sqlar CLI extension uses, so
+backend/db/schema.sql sqlar 1:strftime('%s', ...), not the newer unixepoch(): the latter needs
+backend/db/schema.sql sqlar 1:the largest measured in the wild -- would otherwise inflate 32 MiB
+backend/db/schema.sql sqlar 1:versions or levels, so two devices holding one file would hash
+backend/db/schema.sql sqlar 1:without knowing burl exists.
