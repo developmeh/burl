@@ -515,9 +515,27 @@ module Burl
       # over the wall clock (`Totp.now`), not a value anything has to
       # remember between frames, and a cached copy would be the one way
       # to draw a code that has already rotated.
+      #
+      # **Under `BURL_UI_CLOCK`, a placeholder** (Paul, 2026-11-20, plan
+      # 279 S3, #449): the render harness pins the clock, but a code is
+      # also its serve session's random secret, so no pin of the time
+      # alone could hold this line still. The harness draws
+      # `SERVE_CODE_PLACEHOLDER` instead, the line's own shape with the
+      # digits and the countdown fixed, and the real secret, code and
+      # countdown are never touched or overridden: `Gate` mints and checks
+      # them as always, and what a click copies (`@serve_code_target`) is
+      # still the real code. Only the drawn text is pinned, as the
+      # footer's saved time is. With the variable unset, as in every real
+      # run, the real code is drawn.
       private def serve_code_line(gate : Burl::Serve::Gate) : String
+        return SERVE_CODE_PLACEHOLDER if CLOCK_OVERRIDE # rule:servecodepin
         "code #{gate.code}  (#{gate.seconds_remaining}s)"
       end
+
+      # The placeholder's parts, which the footer's serving line draws too.
+      SERVE_PLACEHOLDER_DIGITS  = "######"
+      SERVE_PLACEHOLDER_SECONDS = 18
+      SERVE_CODE_PLACEHOLDER    = "code #{SERVE_PLACEHOLDER_DIGITS}  (#{SERVE_PLACEHOLDER_SECONDS}s)"
 
       # The two clickable lines in the running panel, recomputed every
       # frame by `#draw_serve_running` and read by `#update_serve` on the

@@ -460,8 +460,15 @@ module Burl
       private def serving_status_text : String?
         return nil unless host = @serve_host
         return nil unless address = host.address
-        Footer.serving_status(address.address, address.port,
-          host.gate.code, host.gate.seconds_remaining, !address.loopback?)
+        # The panel's placeholder, for the panel's reason
+        # (`#serve_code_line`): under BURL_UI_CLOCK only, the drawn code
+        # and countdown are fixed, and the gate is not asked.
+        code, left = if CLOCK_OVERRIDE # rule:servefooterpin
+                       {SERVE_PLACEHOLDER_DIGITS, SERVE_PLACEHOLDER_SECONDS}
+                     else
+                       {host.gate.code, host.gate.seconds_remaining}
+                     end
+        Footer.serving_status(address.address, address.port, code, left, !address.loopback?)
       end
 
       # `changed by another program - cannot read it yet`, once
