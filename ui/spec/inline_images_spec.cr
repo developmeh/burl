@@ -42,6 +42,31 @@ describe Burl::UI::InlineImages do
       a.should_not eq b
     end
 
+    # Plan 418 backlog: a rename keeps a row's size and created_at. Two
+    # same-size pictures attached in one millisecond (one drop, one drain),
+    # `a.png` deleted and `b.png` renamed to `a.png`: the name, the size and
+    # the arrival all match the old `a.png`, and only the row differs.
+    it "separates a renamed attachment from the one it replaced under that name" do
+      with_test_db do |db|
+        note = Burl::Notes.new(db.db).create(nil, "Pictures")
+        attachments = Burl::Attachments.new(db.db)
+        attachments.add(note.id, "a.png", "AAAA".to_slice)
+        attachments.add(note.id, "b.png", "BBBB".to_slice)
+        db.db.exec "UPDATE sqlar SET created_at = '2026-11-20T01:00:00.000Z'"
+        before = Burl::UI::InlineImages::Key.for(attachments.list(note.id).find(&.filename.==("a.png")).not_nil!)
+        attachments.remove(attachments.list(note.id).find(&.filename.==("a.png")).not_nil!)
+        attachments.rename(attachments.list(note.id).find(&.filename.==("b.png")).not_nil!, "a.png")
+        renamed = attachments.list(note.id).find(&.filename.==("a.png")).not_nil!
+        # The fixture fired: everything the old key held is the same.
+        {renamed.size, renamed.created_at}.should eq({before.size, before.created_at})
+        after = Burl::UI::InlineImages::Key.for(renamed)
+        after.should_not eq before
+        # The control: the same attachment listed again keeps its key, so
+        # an unchanged picture still hits the cache.
+        Burl::UI::InlineImages::Key.for(attachments.list(note.id).find(&.filename.==("a.png")).not_nil!).should eq after
+      end
+    end
+
     it "is the same key for the same attachment read twice" do
       a = Burl::UI::InlineImages::Key.for(attachment("outline.png"))
       b = Burl::UI::InlineImages::Key.for(attachment("outline.png"))

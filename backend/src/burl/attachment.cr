@@ -116,10 +116,16 @@ module Burl
     # (`Attachments#add_chunked`, on the write it just made) does not have
     # to state the obvious.
     getter presence : Presence
+    # The `sqlar` row's rowid, for a tier-1 attachment; nil for the other
+    # two, whose `file_id` and `shortcut_id` already name their row. A
+    # rename or a move keeps a row's size and created_at, so this is what
+    # tells two same-size pictures apart under one name (plan 418 backlog,
+    # `InlineImages::Key`).
+    getter row_id : Int64?
 
     def initialize(@kind, @note_id, @filename, @mime, @size, @created_at,
                    @file_id = nil, @shortcut_id = nil, @external_path = nil,
-                   @presence : Presence = Presence::Present)
+                   @presence : Presence = Presence::Present, @row_id : Int64? = nil)
     end
 
     # True when this attachment's bytes are inside the `.burl` file, i.e.
@@ -174,6 +180,7 @@ module Burl
         shortcut_id: rs.read(Int64?),
         external_path: rs.read(String?),
         presence: Presence.from_sql(rs.read(String)),
+        row_id: rs.read(Int64?),
       )
     end
   end
