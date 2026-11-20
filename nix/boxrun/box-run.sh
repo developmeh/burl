@@ -92,6 +92,24 @@ tree_url() {
   echo "git+file://$dir?rev=$rev"
 }
 
+# A judge's or oracle-cmp's LIST entry P, as a path relative to SRC
+# (which the caller has set), or refused by name. P may be absolute, as a
+# local judge.sh run's list is, or relative to SRC. Only SRC is copied into
+# the store, so a source outside it reads ERR in the sandbox. A `..` can
+# leave SRC whichever way P is written (`../x.puml`, `$src/../x.puml`), so
+# P is resolved first, by its text alone (`realpath -m -s`), and then
+# checked: a symlink under SRC is left alone, since the store copies it as
+# a link (plan 281 BOXJAVA, leftover 2).
+under_src() {
+  local abs
+  case $1 in /*) abs=$1 ;; *) abs=$src/$1 ;; esac
+  abs=$(realpath -m -s -- "$abs") || die "LIST names $1, which cannot be resolved"
+  case $abs in
+    "$src"/*) echo "${abs#"$src"/}" ;;
+    *) die "LIST names $1, which is not under SRC $src" ;;
+  esac
+}
+
 # The box takes builds when nix has a builder configured and the box
 # answers. With no box at all (no builder configured, or `just box down`,
 # which removes ~/.ssh/buildbox.addr) the build is done here. A box that
@@ -169,16 +187,13 @@ case $kind in
     new=$(tree_url "$3") || exit 2
     args+=(--argstr kind judge --argstr src "$src" --argstr old "$old" --argstr new "$new")
     # LIST may name sources by absolute path, as a local judge.sh run's
-    # does; each must lie under SRC, and is passed on relative to it.
+    # does; each must lie under SRC, and is passed on relative to it
+    # (`under_src`). A blank line passes, as it always has.
     if [ -n "${4:-}" ]; then
       [ -r "$4" ] || die "LIST $4 cannot be read"
       list=$(mktemp) || exit 1
       while read -r p _ || [ -n "$p" ]; do
-        case $p in
-          "$src"/*) echo "${p#"$src"/}" ;;
-          /*) die "LIST names $p, which is not under SRC $src" ;;
-          *) echo "$p" ;;
-        esac
+        if [ -z "$p" ]; then echo; else under_src "$p"; fi
       done < "$4" > "$list" || exit 2
       args+=(--argstr list "$list")
     fi
@@ -229,11 +244,7 @@ case $kind in
     list=$(mktemp) || exit 1
     while IFS= read -r p || [ -n "$p" ]; do
       [ -n "${p//[[:space:]]/}" ] || continue
-      case $p in
-        "$src"/*) echo "${p#"$src"/}" ;;
-        /*) die "LIST names $p, which is not under SRC $src" ;;
-        *) echo "$p" ;;
-      esac
+      under_src "$p"
     done < "$4" > "$list" || exit 2
     args+=(--argstr kind oraclecmp --argstr src "$src" --argstr list "$list" --argstr a "$2" --argstr b "$3")
     echo "box-oracle-cmp: on $where; src $src; $2 against $3" >&2
