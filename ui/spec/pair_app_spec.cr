@@ -34,6 +34,28 @@ class Burl::UI::App
     @pull_stage
   end
 
+  def pairapp_open!(notes : Burl::Notes, db : Burl::Database) : Nil
+    reset_to!(notes, db)
+    end_notebook_swap!
+  end
+
+  def pairapp_send_error : String?
+    @send_error
+  end
+
+  def pairapp_send_failed : String?
+    @send_failed
+  end
+
+  def pairapp_finish_send! : Nil
+    deadline = Time.monotonic + 20.seconds
+    until @send_done
+      raise "the send never finished" if Time.monotonic > deadline
+      sleep 5.milliseconds
+    end
+    send_handoff!
+  end
+
   # Waits for the poll fiber's answer, then applies it as a frame does.
   def pairapp_wait_answer! : Nil
     deadline = Time.instant + 10.seconds
@@ -84,12 +106,13 @@ private def with_pairapp(&)
 end
 
 # A serving home in its own notebook, with `home` as its root.
-private def with_pair_home(home : Burl::Identity::Root, &)
+private def with_pair_home(home : Burl::Identity::Root, receive : Bool = false, &)
   with_test_db do |db|
     Burl::Notes.new(db.db).create(nil, "Home note", body: "on home")
     db.save
     gate = Burl::Serve::Gate.new
-    host = Burl::Serve::Host.new(db, gate, log: nil, home_root: -> { home.as(Burl::Identity::Root?) })
+    host = Burl::Serve::Host.new(db, gate, log: nil, receive_enabled: receive,
+      home_root: -> { home.as(Burl::Identity::Root?) })
     host.bind("127.0.0.1", 0)
     spawn { host.listen }
     Fiber.yield
@@ -123,15 +146,17 @@ describe "Pair in the Serve panel (ID1-PAIR)" do
         Burl::Identity::Link.linked?(db.db, me.fingerprint, home.fingerprint).should be_true
         Burl::Identity::Link.linked?(home_db.db, home.fingerprint, me.fingerprint).should be_true
 
-        # No code now: Pull signs, and home's key turns trusted.
-        app.signed_synced?(host.host_key.fingerprint).should be_false
+        # No code now: Pull signs, and home admits it -- but the pull goes no
+        # further, so the row stays amber (Paul: green only after a real
+        # signed sync).
+        address = app.sync_address(host.base_url).not_nil!
         app.pairapp_fields!(host.base_url, "")
         app.pull_check!
         # Admitted by signature: /roots answered, and the refusal is the
         # two scratch notebooks sharing no history, not a missing code.
         app.pairapp_pull_error.not_nil!.should start_with("no shared root")
-        app.signed_synced?(host.host_key.fingerprint).should be_true
         host.signed_seen(me.fingerprint).should_not be_nil
+        app.signed_synced?(host.host_key.fingerprint, address).should be_false
       end
     end
   end
@@ -205,5 +230,79 @@ describe "Accept and Stop on home's Serve panel (ID1-PAIR)" do
         host.close
       end
     end
+  end
+end
+
+# Pairs `app` with home through the panel, as the first example does.
+private def pairapp_pair!(app, store, me, home, host, gate) : Nil
+  app.pairapp_fields!(host.base_url, gate.code)
+  app.pair_start!
+  host.accept_pair!(host.pair_requests.first.id, store.signer(home))
+  app.pairapp_wait_answer!
+  app.pairapp_message.not_nil!.should start_with("Paired with")
+end
+
+describe "The trusted chip (ID1-PAIR; Paul: green only after a real signed sync)" do
+  it "turns green when a signed send completes, for that address alone" do
+    with_pairapp do |app, agent, store, _db|
+      me = pairapp_key(agent, "pauls-mbp")
+      home = pairapp_key(agent, "nixos")
+      store.update! { |c| c.global = me }
+      with_pair_home(home, receive: true) do |host, gate, home_db|
+        pairapp_pair!(app, store, me, home, host, gate)
+        with_scratch_path do |path|
+          # A copy of home, so the send has history in common with it.
+          home_db.publish_snapshot_to(path)
+          copy = Burl::Database.open(path)
+          app.pairapp_open!(Burl::Notes.new(copy.db), copy)
+          address = app.sync_address(host.base_url).not_nil!
+          app.pairapp_fields!(host.base_url, "")
+          app.send_check!
+          app.pairapp_send_error.should be_nil
+          # The check alone is no sync.
+          app.signed_synced?(host.host_key.fingerprint, address).should be_false
+          app.send_now!
+          app.pairapp_finish_send!
+          app.pairapp_send_failed.should be_nil
+          app.signed_synced?(host.host_key.fingerprint, address).should be_true
+          # An advert at another address claiming the same host key stays amber.
+          app.signed_synced?(host.host_key.fingerprint, "192.168.1.40:7373").should be_false
+          copy.close
+        end
+      end
+    end
+  end
+
+  it "stays amber when home refuses the signed send" do
+    with_pairapp do |app, agent, store, _db|
+      me = pairapp_key(agent, "pauls-mbp")
+      home = pairapp_key(agent, "nixos")
+      store.update! { |c| c.global = me }
+      with_pair_home(home, receive: false) do |host, gate, home_db|
+        pairapp_pair!(app, store, me, home, host, gate)
+        with_scratch_path do |path|
+          home_db.publish_snapshot_to(path)
+          copy = Burl::Database.open(path)
+          app.pairapp_open!(Burl::Notes.new(copy.db), copy)
+          app.pairapp_fields!(host.base_url, "")
+          app.send_check!
+          app.pairapp_send_error.should be_nil
+          app.send_now!
+          app.pairapp_finish_send!
+          app.pairapp_send_failed.not_nil!.should contain("receiving is disabled")
+          app.signed_synced?(host.host_key.fingerprint, app.sync_address(host.base_url).not_nil!).should be_false
+          copy.close
+        end
+      end
+    end
+  end
+end
+
+private def with_scratch_path(&)
+  path = File.tempname("burl-pairapp", ".burl")
+  begin
+    yield path
+  ensure
+    {path, "#{path}-wal", "#{path}-shm"}.each { |p| File.delete(p) if File.exists?(p) }
   end
 end
