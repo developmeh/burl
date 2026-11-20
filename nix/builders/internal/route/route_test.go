@@ -229,6 +229,13 @@ func TestShapes(t *testing.T) {
 		{"nix build -Lj2 .#x", "nix build -Lj2 .#x --max-jobs 0"},
 		{"nix flake check", "nix flake check --max-jobs 0"},
 		{"just check backend", "just check backend"},
+		// Plan 281 slice 2: check-commit makes check's nix calls in a worktree of a
+		// commit, so it routes as check does. A look-alike is still refused.
+		{"just check-commit", "just check-commit"},
+		{"just check-commit 1ef87e1c ui", "just check-commit 1ef87e1c ui"},
+		{"nix develop -c just check-commit HEAD repo", "nix develop --max-jobs 0 -c just check-commit HEAD repo"},
+		{"just checkx", "refuse"},
+		{"just spec", "refuse"},
 		{"nix develop -j4 -c just check", "nix develop -j4 --max-jobs 0 -c just check"},
 		{"nix develop .#x --command just check ui", "nix develop .#x --max-jobs 0 --command just check ui"},
 		{"nix develop -c just check -- x", "nix develop --max-jobs 0 -c just check -- x"},
