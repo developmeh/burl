@@ -170,7 +170,12 @@ module Burl
     # is scanned again by the next `#open_questions`.
     def absorb(scanned : Hash(Int64, {String, Array(Int32)})) : Nil
       scanned.each { |id, entry| @open[id] = entry if @open.has_key?(id) }
+      @absorbed += 1
     end
+
+    # How many times `#absorb` has landed: it changes this engine's answer
+    # with no commit, so `Memo` keys on it.
+    getter absorbed = 0
 
     # `ids`' open-question lines and each note's hash, read through `db`
     # alone, so a job can run it on a connection of its own (ADR-0050 B).
