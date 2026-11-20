@@ -25,6 +25,7 @@ module Burl
       PAIR_LINE_H         =  20
       PAIR_BUTTON_W       = 110
       PAIR_ROW_H          =  46
+      PAIR_TOP_GAP        =  10
 
       # "ask" or "waiting", as the manifest reads it.
       getter pair_stage = "ask"
@@ -257,10 +258,14 @@ module Burl
 
       # The pair lines in the panel's lower half, above the list of found
       # burls. Returns the next row, and whether the list is hidden: it is,
-      # while this machine waits (pair-client-waiting draws no list).
+      # while this machine waits (pair-client-waiting draws no list). A gap
+      # opens above them only when something is drawn, so a panel with no
+      # pairing in it is placed exactly as before Pair.
       private def draw_pair_section(left : Int32, row : Int32, text_w : Int32) : {Int32, Bool}
+        start = row
         if @pair_stage == "waiting" && (ticket = @pair_ticket) && (me = @pair_me)
           home = ticket.home
+          row += PAIR_TOP_GAP
           draw_text("Pairing with #{home.name} (#{short_fingerprint(home.fingerprint)})", left, row,
             MENU_FONT_SIZE, Palette.text, Fonts::Face::Bold)
           row += PAIR_LINE_H + 4
@@ -272,14 +277,16 @@ module Burl
             left, row, text_w, Palette.muted)
           return {row, true}
         end
-        if message = @pair_error
-          row = draw_pair_wrapped(message, left, row, text_w, PULL_ERROR)
-        elsif message = @pair_message
-          row = draw_pair_wrapped(message, left, row, text_w, Palette.muted)
+        if message = @pair_error || @pair_message
+          row += PAIR_TOP_GAP
+          row = draw_pair_wrapped(message, left, row, text_w, @pair_error ? PULL_ERROR : Palette.muted)
         end
         requests = @pair_pinned_requests || @serve_host.try(&.pair_requests) || [] of Burl::Serve::PairRequests::Request
-        requests.each { |request| row = draw_pair_request(request, left, row, text_w) }
-        row = draw_pair_admitted(left, row, text_w) if @serve_host || @pair_pinned_serving
+        requests.each do |request|
+          row += PAIR_TOP_GAP if row == start
+          row = draw_pair_request(request, left, row, text_w)
+        end
+        row = draw_pair_admitted(left, row, text_w, start) if @serve_host || @pair_pinned_serving
         {row, false}
       end
 
@@ -302,7 +309,8 @@ module Burl
         record_region("panel.serve.pair-request", left, row, text_w, box_h)
         x = left + 14
         y = row + 12
-        draw_link_name("#{Burl::Identity::Link.display_name(request.root.name)} asks to pair with this machine", x, y)
+        draw_text(Footer.truncate("#{Burl::Identity::Link.display_name(request.root.name)} asks to pair with this machine",
+          text_w - 28) { |s| measure_text(s, MENU_FONT_SIZE) }, x, y, MENU_FONT_SIZE, Palette.text, Fonts::Face::Bold)
         y += PAIR_LINE_H + 4
         from = request.address.split(':').first? || request.address
         draw_text("It typed the code at #{request.at.to_local.to_s("%H:%M")}, from #{from}.", x, y, MENU_FONT_SIZE, Palette.text)
@@ -321,9 +329,10 @@ module Burl
 
       # pair-host-paired: every machine linked with home, which Serve
       # admits by its signature, each with Stop or, once stopped, Start.
-      private def draw_pair_admitted(left : Int32, row : Int32, text_w : Int32) : Int32
+      private def draw_pair_admitted(left : Int32, row : Int32, text_w : Int32, start : Int32) : Int32
         machines = link_machines.select(&.state.linked?)
         return row if machines.empty?
+        row += PAIR_TOP_GAP if row == start
         draw_text("Admitted without a code", left, row, MENU_FONT_SIZE, Palette.text, Fonts::Face::Bold)
         row += PAIR_LINE_H + 4
         box_h = machines.size * PAIR_ROW_H
