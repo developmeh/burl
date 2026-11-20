@@ -417,6 +417,21 @@ func (w *World) remote(kind string) int {
 		pinned = true
 	}
 	w.reservations = rs
+	// Beside the lock, what this reread found: `reserve` waits only for a
+	// run that has read the reservations with its lock held and can still
+	// reach the builder it takes (route.InFlight; plan 281,
+	// RESERVESTARVE). A run that cannot say so is refused rather than run
+	// unmarked, because unmarked reads as not yet reread, and a reserve
+	// would then not wait for a run nix may hand its builder.
+	pinnedTo := ""
+	if pinned {
+		pinnedTo = ownName
+	}
+	if err := route.WriteReread(w.Cfg.SlotDir, filepath.Base(held.path), w.Start, pinnedTo); err != nil { // rule:runmarkreread
+		w.say("could not record beside its lock that this run read the reservations (%v); nothing was built", err)
+		clear(held)
+		return 2
+	}
 	if pinned {
 		w.say("building in %s's own store while %s (plan 281, BOXONLY)", label(*own), w.heldLabels())
 	} else if dead := w.wedged(ownName); dead != nil { // rule:runfailfast

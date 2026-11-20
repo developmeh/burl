@@ -144,3 +144,36 @@ func TestQuoteSurvivesASpaceAndAQuote(t *testing.T) {
 		t.Fatalf("Quote = %s", got)
 	}
 }
+
+// RESERVESTARVE: a give-up at the deadline ends only its own reservation.
+func TestReleaseIfEndsOnlyItsOwnReservation(t *testing.T) {
+	dir := t.TempDir()
+	mine := Reservation{Builder: "desktop", Owner: "burl-a", Reason: "perf sample", Start: time.Date(2026, 11, 20, 3, 0, 0, 123, time.UTC), MaxAge: time.Hour}
+	if err := Take(dir, mine); err != nil {
+		t.Fatal(err)
+	}
+	// Released by hand during the wait, and taken again by somebody else.
+	if err := Release(dir, "desktop"); err != nil {
+		t.Fatal(err)
+	}
+	theirs := Reservation{Builder: "desktop", Owner: "burl-b", Reason: "mutation run", Start: mine.Start.Add(time.Minute), MaxAge: time.Hour}
+	if err := Take(dir, theirs); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReleaseIf(dir, mine); !errors.Is(err, ErrNotOurs) {
+		t.Fatalf("ReleaseIf(mine) over theirs = %v, want ErrNotOurs", err)
+	}
+	if rs, _ := Load(dir); len(rs) != 1 || rs[0].Owner != "burl-b" {
+		t.Fatalf("theirs did not survive: %+v", rs)
+	}
+	// ...and its own still goes, whatever the nanoseconds the file dropped.
+	if err := ReleaseIf(dir, theirs); err != nil {
+		t.Fatalf("ReleaseIf(theirs) = %v, want nil", err)
+	}
+	if rs, _ := Load(dir); len(rs) != 0 {
+		t.Fatalf("still reserved: %+v", rs)
+	}
+	if err := ReleaseIf(dir, theirs); err == nil || errors.Is(err, ErrNotOurs) {
+		t.Fatalf("ReleaseIf of nothing = %v, want \"not reserved\"", err)
+	}
+}

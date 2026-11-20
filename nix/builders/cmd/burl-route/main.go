@@ -49,6 +49,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"strconv"
 	"strings"
 	"syscall"
@@ -64,7 +65,7 @@ import (
 
 func usage() {
 	fmt.Fprintln(os.Stderr, "usage: burl-route plan <BURL_BUILD_KIND> <cmd...> | burl-route run <cmd...> | burl-route wake <builder> | burl-route machines | burl-route validate\n"+
-		"       burl-route reserve [--force] <builder> <owner> <max-age> <reason...> | burl-route release <builder> | burl-route reservations")
+		"       burl-route reserve [--force] [--wait <duration>] <builder> <owner> <max-age> <reason...> | burl-route release <builder> | burl-route reservations")
 	os.Exit(64)
 }
 
@@ -363,25 +364,26 @@ func reservation(cfg *config.Config, verb string, args []string, now time.Time) 
 		fmt.Printf("%s released\n", reserve.Quote(args[0]))
 		return 0
 	}
-	force := len(args) > 0 && args[0] == "--force"
-	if force {
-		args = args[1:]
+	force, wait := false, time.Duration(-1)
+	for len(args) > 0 && strings.HasPrefix(args[0], "--") {
+		switch {
+		case args[0] == "--force":
+			force, args = true, args[1:]
+		case args[0] == "--wait" && len(args) > 1:
+			d, err := time.ParseDuration(args[1])
+			if err != nil || d < 0 {
+				fmt.Fprintf(os.Stderr, "burl-route: --wait %q is not a duration such as 30m\n", args[1])
+				return 2
+			}
+			wait, args = d, args[2:]
+		default:
+			usage()
+		}
 	}
 	if len(args) < 4 {
 		usage()
 	}
 	builder, owner, ageText, reason := args[0], args[1], args[2], strings.Join(args[3:], " ")
-	// Runs already holding a lock started unpinned and stay so; nix may
-	// still hand their derivations to the builder (burl-support2, B1).
-	if running := route.InFlight(cfg.SlotDir, route.Live{}.Held); len(running) > 0 {
-		say := "these runs started before the reservation and are not pinned; nix may still hand their derivations to it"
-		if !force {
-			fmt.Fprintf(os.Stderr, "burl-route: not reserved: %s:\n  %s\n  Wait for them, or reserve anyway: burl-route reserve --force %s ...\n",
-				say, strings.Join(running, "\n  "), reserve.Quote(builder))
-			return 2
-		}
-		fmt.Fprintf(os.Stderr, "burl-route: reserving anyway (--force); %s:\n  %s\n", say, strings.Join(running, "\n  "))
-	}
 	found := false
 	for _, b := range cfg.Remotes() {
 		found = found || b.Name == builder
@@ -395,20 +397,26 @@ func reservation(cfg *config.Config, verb string, args []string, now time.Time) 
 		fmt.Fprintf(os.Stderr, "burl-route: max age %q is not a duration such as 8h\n", ageText)
 		return 2
 	}
-	r := reserve.Reservation{Builder: builder, Owner: owner, Reason: reason, Start: now, MaxAge: age, Path: reserve.Path(cfg.SlotDir, builder)}
-	switch err := reserve.Take(cfg.SlotDir, r); {
-	case errors.Is(err, reserve.ErrHeld):
-		rs, _ := reserve.Load(cfg.SlotDir)
-		for _, held := range rs {
-			if held.Builder == builder {
-				fmt.Fprintf(os.Stderr, "burl-route: %s. Release it first if it is yours to end.\n", held.Describe(route.BuilderLabel(cfg, builder), now))
-			}
-		}
-		return 2
-	case err != nil:
-		fmt.Fprintf(os.Stderr, "burl-route: %v\n", err)
+	if wait < 0 {
+		wait = defaultWait(age)
+	} else if why := waitRefusal(wait, age, force); why != "" {
+		fmt.Fprintf(os.Stderr, "burl-route: %s\n", why)
 		return 2
 	}
-	fmt.Printf("%s\n", r.Describe(route.BuilderLabel(cfg, builder), now))
-	return 0
+	// Caught from before the reservation is taken, so no signal this
+	// process can catch leaves it behind: SIGPIPE too, because the wait
+	// writes to stderr, and a reader that went away would otherwise kill
+	// the process before it released (burl-support2 on 0f5fe895).
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGPIPE)
+	defer signal.Stop(stop)
+	r := reserve.Reservation{Builder: builder, Owner: owner, Reason: reason, Start: now, MaxAge: age, Path: reserve.Path(cfg.SlotDir, builder)}
+	return takeAndDrain(cfg, r, force, wait, drainDeps{
+		stop:     stop,
+		inFlight: func() []string { return route.InFlight(cfg.SlotDir, builder, route.Live{}.Held) },
+		now:      time.Now,
+		after:    time.After,
+		stdout:   os.Stdout,
+		stderr:   os.Stderr,
+	})
 }

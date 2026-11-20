@@ -188,25 +188,94 @@ func TestTheJustEvalTurnsImportFromDerivationOff(t *testing.T) {
 	}
 }
 
-func TestInFlightListsHeldLocksOnly(t *testing.T) {
+// Which held locks can still reach the desktop once it is reserved
+// (RESERVESTARVE): only a holder that has read the reservations with its
+// lock held, and found itself unpinned or pinned to the desktop's store.
+func TestInFlightCountsOnlyRunsThatCanReachTheBuilder(t *testing.T) {
 	dir := t.TempDir()
-	for name, body := range map[string]string{
-		"boxcheck1":        "check 41 in /r at D: just check\n",
-		"slot2":            "",
-		"deskcheck1":       "check 42 in /q at D: nix build\n",
+	locks := map[string]string{
+		"boxcheck1":        "check 41 in /r at D: just check start=101\n", // reread, unpinned: counts
+		"boxcheck2":        "check 42 in /q at D: just check start=102\n", // reread, pinned to aws: cannot reach the desktop
+		"boxcheck3":        "check 43 in /p at D: just check start=103\n", // reread, pinned to the desktop's own store: counts
+		"deskcheck1":       "check 44 in /o at D: nix build start=104\n",  // not reread yet: will be pinned or refused
+		"slot2":            "check 45 in /n at D: nix build start=205\n",  // a reread line from the run before it on that lock
+		"slot3":            "",                                            // mid-claim, no holder line
+		"slot4":            "check 46 in /m at D: nix build start=106\n",  // not held
 		"reserved-desktop": "owner: x\n",
-	} {
+	}
+	for name, body := range locks {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	held := func(p string) bool {
-		b := filepath.Base(p)
-		return b == "boxcheck1" || b == "slot2" || b == "reserved-desktop"
+	for lock, mark := range map[string][2]string{
+		"boxcheck1": {"101", ""}, "boxcheck2": {"102", "aws"}, "boxcheck3": {"103", "desktop"},
+		"slot2": {"105", ""}, "slot4": {"106", ""},
+	} {
+		if err := WriteReread(dir, lock, mark[0], mark[1]); err != nil {
+			t.Fatal(err)
+		}
 	}
-	got := InFlight(dir, held)
-	want := []string{"boxcheck1: check 41 in /r at D: just check", "slot2: (no holder line)"}
+	held := func(p string) bool { return filepath.Base(p) != "slot4" }
+	got := InFlight(dir, "desktop", held)
+	want := []string{"boxcheck1: check 41 in /r at D: just check start=101", "boxcheck3: check 43 in /p at D: just check start=103"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("InFlight = %q, want %q", got, want)
+	}
+	// The same fleet seen from a reservation of aws: the run pinned there counts, the desktop's does not.
+	got = InFlight(dir, "aws", held)
+	want = []string{"boxcheck1: check 41 in /r at D: just check start=101", "boxcheck2: check 42 in /q at D: just check start=102"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("InFlight(aws) = %q, want %q", got, want)
+	}
+}
+
+// RESERVESTARVE: a fleet that keeps starting runs. Two runs are in flight
+// at the request; each round one of them ends and a new one starts, on a
+// lock of its own and on the lock the first one gave up. Drain is granted
+// once the two from the request have ended, whatever started since.
+func TestDrainWaitsOnlyForTheRunsInFlightAtTheRequest(t *testing.T) {
+	at := []string{"boxcheck1: check 41 in /r at D: just check start=100", "boxcheck2: check 42 in /q at D: just check start=101"}
+	rounds := [][]string{
+		at,
+		{at[1], "boxcheck1: check 43 in /s at D: just check start=200", "boxcheck3: check 44 in /t at D: just check start=201"},
+		{"boxcheck1: check 43 in /s at D: just check start=200", "boxcheck3: check 44 in /t at D: just check start=201", "boxcheck2: check 45 in /u at D: just check start=300"},
+	}
+	i, clock := 0, now
+	current := func() []string { r := rounds[min(i, len(rounds)-1)]; i++; return r }
+	var reports [][]string
+	got := Drain(at, current, now.Add(time.Hour), func() time.Time { return clock }, func(d time.Duration) { clock = clock.Add(d) }, 10*time.Second,
+		func(w []string) { reports = append(reports, append([]string(nil), w...)) })
+	if got != nil {
+		t.Fatalf("Drain = %q, want nil: the runs from the request have ended", got)
+	}
+	if i != 3 {
+		t.Fatalf("Drain asked %d times, want 3: granted the round the last run from the request ended", i)
+	}
+	if len(reports) != 2 || len(reports[0]) != 2 || len(reports[1]) != 1 || reports[1][0] != at[1] {
+		t.Fatalf("reports = %q, want both runs, then the one still running", reports)
+	}
+}
+
+// ...and at its deadline it gives back the runs still waited on, so
+// `reserve` can name them.
+func TestDrainGivesUpAtItsDeadlineNamingTheRunsLeft(t *testing.T) {
+	at := []string{"boxcheck1: check 41 in /r at D: just check start=100"}
+	clock := now
+	got := Drain(at, func() []string { return at }, now.Add(time.Minute), func() time.Time { return clock }, func(d time.Duration) { clock = clock.Add(d) }, 10*time.Second, func([]string) {})
+	if len(got) != 1 || got[0] != at[0] {
+		t.Fatalf("Drain = %q, want the one run still in flight", got)
+	}
+	if clock.Before(now.Add(time.Minute)) || clock.After(now.Add(time.Minute+10*time.Second)) {
+		t.Fatalf("Drain gave up at %v, want at its deadline", clock.Sub(now))
+	}
+}
+
+// Nothing in flight: granted at once, with no wait and no report.
+func TestDrainOfNothingIsGrantedAtOnce(t *testing.T) {
+	slept := false
+	got := Drain(nil, func() []string { return []string{"boxcheck1: new start=9"} }, now, func() time.Time { return now }, func(time.Duration) { slept = true }, time.Second, func([]string) { t.Fatal("reported nothing to wait on") })
+	if got != nil || slept {
+		t.Fatalf("Drain = %q, slept %v; want nil at once", got, slept)
 	}
 }

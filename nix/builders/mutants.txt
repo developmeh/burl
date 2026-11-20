@@ -141,5 +141,22 @@ inflightheld	internal/route/pin.go	s/if !held\(path\) \{/if false {/
 reservefuture	internal/route/pin.go	s/case r\.Future\(now\):/case false:/
 justnoifd	internal/route/probes.go	s/"--option", "allow-import-from-derivation", "false", //
 reserveemptyname	internal/reserve/reserve.go	s/if r\.Builder == "" \{/if false {/
+# RESERVESTARVE: reserve takes the reservation, then waits only for the
+# runs in flight at the request (a lock taken since is a new run), with a
+# deadline.
+drainsame	internal/route/pin.go	s/if live\[r\] \{/if true {/
+draindeadline	internal/route/pin.go	s/if !now\(\)\.Before\(deadline\) \{/if !now().Before(deadline.Add(time.Hour)) {/
+# burl-support2's pass on 0f5fe895, and the coordinator's four: a give-up
+# releases only its own reservation (releaseifours, giveuprelease); a run
+# records its reread beside its lock and reserve counts only the runs that
+# have and can reach its builder (runmarkreread, inflightreread,
+# inflightpinned); a --wait no shorter than the max age is refused
+# (waitunderage).
+releaseifours	internal/reserve/reserve.go	s/if !ours \{/if !ours \&\& false {/
+giveuprelease	cmd/burl-route/reserve_cmd.go	s/reserve\.ReleaseIf\(cfg\.SlotDir, r\)/reserve.Release(cfg.SlotDir, r.Builder)/
+runmarkreread	internal/run/run.go	s/route\.WriteReread\(w\.Cfg\.SlotDir, /func(string, string, string, string) error { return nil }(w.Cfg.SlotDir, /
+inflightreread	internal/route/pin.go	s/if start == "" \|\| got != "start="\+start \{/if false \&\& (start == "" || got != "start="+start) {/
+inflightpinned	internal/route/pin.go	s/; pinned && to != builder \{/; false \&\& pinned \&\& to != builder {/
+waitunderage	cmd/burl-route/reserve_cmd.go	s/if force \|\| wait < age \{/if true {/
 stall	internal/stall/stall.go	s/if now\.Sub\(last\) >= w\.Timeout \{/if false \&\& now.Sub(last) >= w.Timeout {/
 stallgroup	internal/stall/stall.go	s/syscall\.Kill\(-group, sig\)/syscall.Kill(group, sig)/
