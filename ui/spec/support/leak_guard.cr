@@ -53,6 +53,21 @@ module LeakGuard
     Dir.children(Dir.tempdir)
   end
 
+  # The suite's own temp dir (plan 281, FLAKY TMPGUARD). The guard used
+  # to count the shared `Dir.tempdir`, so any other process's entry made
+  # during the run failed it: 1 of 60 local runs went red on
+  # `nix-2943199-3238049994`, another program's nix temp dir. Pointing
+  # TMPDIR at a fresh directory, before any example runs, gives the
+  # suite (and everything it starts, which inherits TMPDIR) a dir nobody
+  # else writes to, so an entry in it is the suite's. The nix check's
+  # sandbox already had a private TMPDIR; this makes a local run match.
+  def self.own_temp!(outer : String = Dir.tempdir) : String
+    dir = File.join(outer, "burl-ui-spec-#{Process.pid}-#{Random::Secure.hex(4)}")
+    Dir.mkdir(dir, 0o700)
+    ENV["TMPDIR"] = dir
+    dir
+  end
+
   # `Spec.cli.root_context.report` is `:nodoc:` in Crystal 1.21.0, the
   # version this was tested on, and has no public counterpart: it puts
   # the leak in the summary as a named failure and makes the run exit 1.
@@ -65,6 +80,8 @@ end
 
 leak_guard_fds = [] of LeakGuard::Descriptor
 leak_guard_temp = [] of String
+# At load, so every spec file's own top-level code and every example sees it.
+leak_guard_own_temp = LeakGuard.own_temp!
 
 Spec.before_suite do
   # The first `Burl::Notes` or `Blocks` in a process creates this machine's
@@ -91,7 +108,11 @@ Spec.after_suite do
   if others > LeakGuard::OTHER_SLACK
     LeakGuard.fail!("#{others} more descriptors are open than before the suite (#{LeakGuard::OTHER_SLACK} allowed)")
   end
-  unless left.empty?
+  if left.empty?
+    # Nothing left: the dir goes too. A dir with entries stays, for the
+    # failure below to point at.
+    Dir.delete(leak_guard_own_temp) rescue nil
+  else
     LeakGuard.fail!("#{left.size} entries left in #{Dir.tempdir}:\n#{left.sort.join("\n")}")
   end
 end

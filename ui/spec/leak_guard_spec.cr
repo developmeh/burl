@@ -81,4 +81,41 @@ describe LeakGuard do
       db.close unless ENV["BURL_UI_SPEC_LEAK_PROBE"]?
     end
   end
+
+  # FLAKY TMPGUARD (plan 281): the guard counts the suite's own temp dir.
+  # 1 of 60 local runs went red on another program's entry in the shared
+  # one. An entry made beside the suite's dir is not counted; one the
+  # suite makes, or a process it starts makes, still is.
+  it "counts entries in the suite's own temp dir, which nothing else writes to" do
+    File.basename(Dir.tempdir).should start_with("burl-ui-spec-#{Process.pid}-")
+    File.info(Dir.tempdir).permissions.value.should eq(0o700)
+  end
+
+  it "does not count an entry another process makes in the shared temp dir" do
+    shared = File.dirname(Dir.tempdir)
+    before = LeakGuard.temp_entries
+    foreign = File.join(shared, "burl-tmpguard-foreign-#{Random::Secure.hex(4)}")
+    Process.run("sh", ["-c", %(mkdir "$1"), "sh", foreign], env: {"TMPDIR" => shared})
+    begin
+      Dir.exists?(foreign).should be_true # the fixture fired: the entry exists
+      LeakGuard.temp_entries.should eq(before)
+    ensure
+      Dir.delete(foreign) rescue nil
+    end
+  end
+
+  it "still counts an entry the suite or a process it starts leaves behind" do
+    before = LeakGuard.temp_entries
+    own = File.tempfile("burl-tmpguard-own")
+    child = IO::Memory.new
+    Process.run("sh", ["-c", "mktemp"], output: child)
+    made = child.to_s.strip
+    begin
+      File.dirname(made).should eq(Dir.tempdir) # the child inherited TMPDIR
+      (LeakGuard.temp_entries - before).sort.should eq([File.basename(own.path), File.basename(made)].sort)
+    ensure
+      own.delete
+      File.delete(made) rescue nil
+    end
+  end
 end
