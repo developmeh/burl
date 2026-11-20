@@ -398,6 +398,16 @@ it. The `burl-macos-bundle` check validates the bundle's `Info.plist` and
 `.icns` header from Linux, because macOS reads both and fails silently on
 a bad one.
 
+The Android app installs over the copy on the phone only when it is
+signed by the same key every time, since Android refuses an update from
+a different key and uninstalling deletes the phone's notebook. `just
+droid-sign --init` makes that key once, in `~/.config/burl/android`
+(back the directory up). After that, `just droid-sign` builds the APK
+and signs it into `~/.local/share/burl/android/burl.apk`, ready for `adb
+install -r`. The key never goes into the nix store or the repository,
+and the signer refuses either place. `packages.burl-android`'s own
+`burl.apk` carries a throwaway key, for test installs only.
+
 This repo checks in no MCP configuration. To work against the repo's own
 notebook, register a local-scope server from the repo root:
 

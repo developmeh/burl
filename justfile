@@ -1017,6 +1017,23 @@ ui:
     @nix build .#burl-ui --out-link result-ui
     @echo "result-ui -> $(readlink -f result-ui)"
 
+# Sign the phone's APK with the one release key, so an update installs
+# over the app already on the phone and keeps its copy (plan 1507, REVIEW
+# 1585). Once: `just droid-sign --init` makes the key in
+# ~/.config/burl/android (back that directory up). Then `just droid-sign`
+# builds the APK and signs it into ~/.local/share/burl/android/burl.apk,
+# and `just droid-sign APK [OUT]` signs a given unsigned APK. The key
+# never enters the nix store or the repo; android/sign.sh refuses both.
+droid-sign *ARGS:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    signer=$(nix build --no-link --print-out-paths .#burl-android-signer)
+    if [ -z "{{ARGS}}" ]; then
+      apk=$(nix build --no-link --print-out-paths .#burl-android)
+      exec "$signer/bin/burl-android-sign" "$apk/burl-unsigned.apk"
+    fi
+    exec "$signer/bin/burl-android-sign" {{ARGS}}
+
 # ---------------------------------------------------------------------
 
 # Verify every render scenario on this machine, without touching the
