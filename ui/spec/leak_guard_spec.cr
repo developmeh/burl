@@ -150,4 +150,40 @@ describe LeakGuard do
       LeakGuard.lost_notebooks(before, LeakGuard.open_fds).select(&.includes?("plain.txt")).should be_empty
     end
   end
+
+  # LEAKGUARD-CONFIGBLIND (plan 285): ~ and the XDG dirs are the suite's
+  # own, inside the dir the guard scans, so a spec cannot write into the
+  # builder's /build/.config or a person's real ~/.config.
+  it "gives the suite its own home and XDG dirs, inside the dir it scans" do
+    home = ENV["HOME"]
+    home.should eq(File.join(Dir.tempdir, "home"))
+    {"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"}.each do |name|
+      ENV[name].should start_with(Dir.tempdir + "/")
+    end
+    Burl::Paths.config_dir.should start_with(home + "/")
+  end
+
+  it "names a file left under ~/.config at its depth" do
+    before = LeakGuard.temp_entries
+    left = File.join(ENV["HOME"], ".config", "burl", "settings-left-behind.json")
+    Dir.mkdir_p(File.dirname(left))
+    File.write(left, "{}")
+    begin
+      (LeakGuard.temp_entries - before).should contain("home/.config/burl/settings-left-behind.json")
+    ensure
+      File.delete(left)
+    end
+  end
+
+  it "does not count a lock file, which outlives its notebook by design, and does count a socket beside it" do
+    with_test_dir do |dir|
+      locks = File.join(dir, "locks")
+      Dir.mkdir_p(locks)
+      File.write(File.join(locks, "a.lock"), "")
+      File.write(File.join(locks, "a.sock"), "")
+      found = LeakGuard.temp_entries(dir)
+      found.should contain("locks/a.sock")
+      found.should_not contain("locks/a.lock")
+    end
+  end
 end

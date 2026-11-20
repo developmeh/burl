@@ -62,23 +62,29 @@ module LeakGuard
     false
   end
 
-  def self.temp_entries : Array(String)
-    Dir.children(Dir.tempdir)
+  # Every path in the suite's own dir (`SuiteDirs`), at any depth and dot
+  # files included, relative to it, so a file left in `home/.config/burl`
+  # is named as such (plan 285, LEAKGUARD-CONFIGBLIND: the guard used to
+  # list the top level only, and `~` was not in it at all). A lock file is
+  # not counted: one outlives its notebook by design (`Database#lock_path`)
+  # and every save makes one, in the run's cache and its account home. A
+  # leftover socket beside them still is.
+  def self.temp_entries(dir : String = Dir.tempdir) : Array(String)
+    found = [] of String
+    walk(dir, "", found)
+    found
   end
 
-  # The suite's own temp dir (plan 281, FLAKY TMPGUARD). The guard used
-  # to count the shared `Dir.tempdir`, so any other process's entry made
-  # during the run failed it: 1 of 60 local runs went red on
-  # `nix-2943199-3238049994`, another program's nix temp dir. Pointing
-  # TMPDIR at a fresh directory, before any example runs, gives the
-  # suite (and everything it starts, which inherits TMPDIR) a dir nobody
-  # else writes to, so an entry in it is the suite's. The nix check's
-  # sandbox already had a private TMPDIR; this makes a local run match.
-  def self.own_temp!(outer : String = Dir.tempdir) : String
-    dir = File.join(outer, "burl-ui-spec-#{Process.pid}-#{Random::Secure.hex(4)}")
-    Dir.mkdir(dir, 0o700)
-    ENV["TMPDIR"] = dir
-    dir
+  private def self.walk(dir : String, prefix : String, found : Array(String)) : Nil
+    Dir.each_child(dir) do |name|
+      relative = prefix.empty? ? name : File.join(prefix, name)
+      path = File.join(dir, name)
+      next if name.ends_with?(".lock") && File.basename(dir) == "locks"
+      found << relative
+      walk(path, relative, found) if File.info?(path, follow_symlinks: false).try(&.directory?)
+    end
+  rescue File::Error
+    # A directory another example is removing as this walks is not a leak.
   end
 
   # `Spec.cli.root_context.report` is `:nodoc:` in Crystal 1.21.0, the
@@ -93,17 +99,24 @@ end
 
 leak_guard_fds = [] of LeakGuard::Descriptor
 leak_guard_temp = [] of String
-# At load, so every spec file's own top-level code and every example sees it.
-leak_guard_own_temp = LeakGuard.own_temp!
+# Made by spec_helper.cr through `SuiteDirs`, before anything makes a file.
+leak_guard_own_temp = SUITE_DIR
 
 Spec.before_suite do
   # The first `Burl::Notes` or `Blocks` in a process creates this machine's
   # `device_id` under `$XDG_CONFIG_HOME`, or `$HOME/.config` (backend's
-  # device_id.cr), which is `/build/.config` inside the builder's sandbox.
+  # device_id.cr), which is the suite's own `home/.config` (`SuiteDirs`).
   # The full suite has made it before this hook runs, so it never showed;
   # a single-file run made it in its first example and ended red (plan 285,
   # LEAKGUARD-SINGLEFILE). It is made here so the baseline already holds it.
   Burl::DeviceId.current
+  # The same for the two lock directories every save makes, in the run's
+  # cache and its account home (plan 284): infrastructure the suite makes
+  # on purpose, never a leak. Its lock files are not counted at all
+  # (`.temp_entries`); the directories are made here so the baseline
+  # holds them, which a single-file run's first save otherwise reported.
+  Dir.mkdir_p(Burl::Database.lock_dir)
+  Burl::Database.account_lock_dir
   leak_guard_fds = LeakGuard.open_fds
   leak_guard_temp = LeakGuard.temp_entries
 end
@@ -127,9 +140,10 @@ Spec.after_suite do
     LeakGuard.fail!("#{others} more descriptors are open than before the suite (#{LeakGuard::OTHER_SLACK} allowed)")
   end
   if left.empty?
-    # Nothing left: the dir goes too. A dir with entries stays, for the
+    # Nothing new: the dir goes, its baseline (the home, the run.s cache and
+    # account home) with it. A dir with something new stays, for the
     # failure below to point at.
-    Dir.delete(leak_guard_own_temp) rescue nil
+    FileUtils.rm_rf(leak_guard_own_temp)
   else
     LeakGuard.fail!("#{left.size} entries left in #{Dir.tempdir}:\n#{left.sort.join("\n")}")
   end
