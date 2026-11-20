@@ -253,6 +253,12 @@ end
 # **Not a slowdown.** #544's whole point is that these examples assert a
 # timing accident; restoring the accident -- a sleep, a coarser clock --
 # would be the same defect with a new date on it.
+#
+# Since plan 281's time-ordered names (`Merkle.checkpoint_name`, Paul
+# 2026-11-19), a tie no longer settles at random: the name orders by when
+# the checkpoint was made, and checkpoint_names_spec pins that. The
+# examples that call this keep it as their premise, stated, and as a
+# control that the order holds with distinct times too.
 def spread_checkpoint_times(db) : Nil
   db.db.exec(<<-SQL)
     UPDATE merkle_roots
