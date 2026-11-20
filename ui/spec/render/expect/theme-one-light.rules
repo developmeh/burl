@@ -10,6 +10,9 @@
 # the control.
 mode Tree
 theme one-light
+# Plan 186 backlog (#250): One Light sets no burl01, so the chrome's dark ink
+# is base05 #383a42 moved 30% toward base00 #fafafa.
+theme_chrome_dark #727479 none
 rows 6
 selected 2
 format markdown

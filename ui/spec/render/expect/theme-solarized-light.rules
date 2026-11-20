@@ -13,6 +13,8 @@
 # see `theme-default.rules` for why that half matters.
 mode Tree
 theme solarized-light
+# Plan 186 backlog (#250): no burl01, so base05 #586e75 30% toward base00 #fdf6e3.
+theme_chrome_dark #8a9796 none
 rows 6
 selected 2
 format markdown

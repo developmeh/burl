@@ -904,6 +904,10 @@ class Manifest
   getter theme_slots : Array(String)
   getter theme_slot : Int32
   getter theme_hex : String
+  # `burl01` as the scheme set it ("" when it did not), and the chrome's
+  # dark ink it resolves to ("" in a manifest that predates the field).
+  getter theme_burl01 : String
+  getter theme_chrome_dark : String
   # The settings panel's rows as values (ticket #205), name => value,
   # stringified so one rule can name any of them and a future row costs
   # a line in `app_manifest.cr` rather than a branch here. Empty for a
@@ -1269,6 +1273,8 @@ class Manifest
     @theme_slots = theme.try(&.["slots"].as_a.map(&.as_s)) || [] of String
     @theme_slot = theme.try(&.["slot"].as_i) || -1
     @theme_hex = theme.try(&.["hex"].as_s) || ""
+    @theme_burl01 = theme.try(&.["burl01"]?).try(&.as_s?) || ""
+    @theme_chrome_dark = theme.try(&.["chrome_dark"]?).try(&.as_s?) || ""
     @settings = {} of String => String
     j["settings"]?.try(&.as_h.each { |k, v| @settings[k] = v.raw.to_s })
     @settings_pinned = {} of String => String
@@ -3803,6 +3809,20 @@ class Rules
         want_hex_field = parts[1]? == "none" ? "" : (parts[1]? || "")
         check "expected hex field #{want_hex_field.inspect}, got #{@manifest.theme_hex.inspect}" do
           @manifest.theme_hex == want_hex_field
+        end
+      when "theme_chrome_dark"
+        # `theme_chrome_dark <#rrggbb> <#rrggbb|none>` -- the chrome's dark
+        # ink, then the `burl01` the scheme set (`none` when it set none
+        # and the ink is derived). It is not one of `slots`, so
+        # `theme_slot` cannot say it, and a border's grey is otherwise a
+        # fact only the golden holds (plan 186 backlog, #250).
+        want_dark = parts[1]? || ""
+        want_burl01 = parts[2]? == "none" ? "" : (parts[2]? || "")
+        check "expected chrome dark ink #{want_dark}, got #{@manifest.theme_chrome_dark.inspect}" do
+          @manifest.theme_chrome_dark == want_dark
+        end
+        check "expected burl01 #{want_burl01.empty? ? "unset" : want_burl01}, got #{@manifest.theme_burl01.empty? ? "unset" : @manifest.theme_burl01}" do
+          @manifest.theme_burl01 == want_burl01
         end
       when "setting"
         # `setting <name> <value>` -- one row of the settings panel, as
