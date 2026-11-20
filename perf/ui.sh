@@ -385,9 +385,11 @@ if [ "$mode" = frames ]; then
     t0=$(now_ms)
     for _ in $(seq 1 40); do x click 5; sleep 0.06; done
     t1=$(now_ms)
+    # After the window's 300 ms tail, which window_frames counts too: the
+    # driver's own fork stays out of the window it samples (burl-support2).
+    sleep 0.3
     hs=$(host_take scroll) || exit 2
     printf 'host.busy.scroll\t%d\t%s\n' "$run" "${hs%% *}"
-    sleep 0.3
     shot "$work/scroll-b-$run.png"
     changed "$work/scroll-a-$run.png" "$work/scroll-b-$run.png" scroll "$BODY"
     window_frames frames.scroll "$t0" $((t1 + 300)) "$log"
@@ -537,9 +539,9 @@ if [ "$mode" = frames ]; then
     t0=$(now_ms)
     for _ in $(seq 1 40); do x click 5; sleep 0.06; done
     t1=$(now_ms)
+    sleep 0.3
     hs=$(host_take tree) || exit 2
     printf 'host.busy.tree\t%d\t%s\n' "$run" "${hs%% *}"
-    sleep 0.3
     shot "$work/tree-b-$run.png"
     changed "$work/tree-a-$run.png" "$work/tree-b-$run.png" tree "$TREE"
     window_frames frames.tree "$t0" $((t1 + 300)) "$log"

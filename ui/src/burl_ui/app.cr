@@ -2920,14 +2920,17 @@ module Burl
         Burl::Trace.tracer.span("burl.ui.autosave") do |span|
           compacting = @db.needs_compaction?(walk: false)
           span.attributes["burl.ui.compacted"] = compacting
+          # Each timed as its own phase (plan 1509), so a slow write frame
+          # says save or compaction; the `needs_compaction?` check above
+          # stays in the write's own time, outside both.
           if compacting
-            @db.compact!
+            @frame_trace.time(:compact) { @db.compact! }
             # A compaction can free a version some note was last looked at
             # in, and `Seen#changes` then answers nil (ADR-0053 §7) where a
             # kept diff would not.
             @seen_memo.clear!
           else
-            @db.save
+            @frame_trace.time(:save) { @db.save }
           end
         end
       end
@@ -6293,7 +6296,7 @@ module Burl
         wrote = false
         Burl::WriteTransaction.with_busy_timeout(0) do
           if body_due
-            flush_body!
+            @frame_trace.time(:flush) { flush_body! }
             wrote = true
           end
           # Announce, then write -- see the `saving?` getter for why the

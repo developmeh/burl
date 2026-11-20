@@ -60,7 +60,82 @@ describe Burl::UI::FrameRing do
 
   it "writes its columns as 0/1 flags, ms to 3 places, and - for no event" do
     entry = Ring::Entry.new(1_i64, 0_i64, 16.0, true, false, 4.12345, 4.5, 0.0, nil, 7_i64)
-    Ring.columns(entry).should eq("1\t0\t4.123\t4.5\t0.0\t-\t7")
+    Ring.columns(entry).should eq("1\t0\t4.123\t4.5\t0.0\t-\t7\t0.0\t0.0\t0.0\t0.0\t0.0\t0.0\t0.0\t0.0")
+  end
+
+  # Plan 1509: the write phase's 1607 ms on the table's frame could be the
+  # body flush, the save or a compaction. Its three parts follow the jobs.
+  it "writes the write phase's flush, save and compaction after the five phase times" do
+    ring = Ring.new
+    start = Time.instant
+    ring.tick(start, Time.unix_ms(1_000))
+    ring.close!(facts(write_ms: 1_607.5, flush_ms: 2.25, save_ms: 0.0, compact_ms: 1_604.75))
+    entry = ring.tick(start + 1612.milliseconds, Time.unix_ms(2_612)).not_nil!
+    {entry.flush_ms, entry.save_ms, entry.compact_ms}.should eq({2.25, 0.0, 1_604.75})
+    columns = Ring.columns(entry).split('\t')
+    columns.size.should eq(15)
+    columns[9].should eq("1607.5") # the write, the parent
+    columns[12, 3].should eq(["2.25", "0.0", "1604.75"])
+  end
+
+  # Plan 1509: a 1.65 s frame with 2 ms of draw said only "not drawing".
+  # The five phase times say which phase it was, after the first seven
+  # columns, which stay where every reader expects them.
+  it "keeps a frame's phase times with it and writes them after the note id" do
+    ring = Ring.new
+    start = Time.instant
+    ring.tick(start, Time.unix_ms(1_000))
+    ring.close!(facts(drawn: true, draw_ms: 2.0, composite_ms: 4.4, handoff_note: 9_i64,
+      update_ms: 1_610.25, refresh_ms: 3.5, write_ms: 0.125, yield_ms: 0.0626, jobs_ms: 1.0))
+    entry = ring.tick(start + 1652.milliseconds, Time.unix_ms(2_652)).not_nil!
+    {entry.update_ms, entry.refresh_ms, entry.write_ms, entry.yield_ms, entry.jobs_ms}
+      .should eq({1_610.25, 3.5, 0.125, 0.0626, 1.0})
+    columns = Ring.columns(entry).split('\t')
+    columns[0, 7].should eq(["1", "0", "2.0", "4.4", "0.0", "-", "9"])
+    columns[7, 5].should eq(["1610.25", "3.5", "0.125", "0.063", "1.0"])
+  end
+
+  it "starts every frame's phase times at zero, like its other facts" do
+    ring = Ring.new
+    start = Time.instant
+    ring.tick(start, Time.unix_ms(0))
+    ring.close!(facts(update_ms: 900.0, yield_ms: 5.0))
+    ring.tick(start + 16.milliseconds, Time.unix_ms(16))
+    entry = ring.tick(start + 32.milliseconds, Time.unix_ms(32)).not_nil!
+    {entry.update_ms, entry.yield_ms}.should eq({0.0, 0.0})
+  end
+
+  # The loop's close and tick, as `App#frame_ring_tick!` runs them with no
+  # `BURL_UI_FRAME_LOG`: the phase times are read from `FrameTrace`'s
+  # fixed array and copied into structs, so once the ring is full a frame
+  # allocates nothing (burl-coordinator: the phase columns must cost
+  # nothing measurable with logging off). The positive control is the
+  # same loop building the log's columns, which allocates every frame.
+  it "allocates nothing per frame once full, phase times and all, when nothing logs" do
+    ring = Ring.new(8)
+    trace = Burl::UI::FrameTrace.new
+    start = Time.instant
+    frame = ->(i : Int32, columns : Bool) do
+      trace.add(Burl::UI::FrameTrace::Phase::Update, 1.millisecond)
+      trace.add(Burl::UI::FrameTrace::Phase::Yield, 1.microsecond)
+      ring.close!(facts(drawn: true, draw_ms: trace.ms_of(Burl::UI::FrameTrace::Phase::Draw),
+        update_ms: trace.ms_of(Burl::UI::FrameTrace::Phase::Update),
+        refresh_ms: trace.ms_of(Burl::UI::FrameTrace::Phase::RefreshFromDatabase),
+        write_ms: trace.ms_of(Burl::UI::FrameTrace::Phase::WriteToDatabase),
+        yield_ms: trace.ms_of(Burl::UI::FrameTrace::Phase::Yield),
+        jobs_ms: trace.ms_of(Burl::UI::FrameTrace::Phase::Jobs)))
+      entry = ring.tick(start + (i * 16).milliseconds, Time.unix_ms(i * 16))
+      entry.try { |e| Ring.columns(e) } if columns
+      nil
+    end
+    20.times { |i| frame.call(i, false) } # fill the ring, and warm up
+    before = GC.stats.total_bytes
+    10_000.times { |i| frame.call(20 + i, false) }
+    (GC.stats.total_bytes - before).should eq(0)
+
+    before = GC.stats.total_bytes
+    1_000.times { |i| frame.call(10_020 + i, true) }
+    (GC.stats.total_bytes - before).should be > 0
   end
 end
 
@@ -198,7 +273,7 @@ describe "the frame ring's per-frame facts" do
     end
   end
 
-  it "writes, through App#frame_ring_tick!, an eleven-field line carrying the frame's event" do
+  it "writes, through App#frame_ring_tick!, a nineteen-field line carrying the frame's event and phase times" do
     with_frame_app do |app, _db|
       io = IO::Memory.new
       log = Burl::UI::FrameLog.new(io)
@@ -207,12 +282,29 @@ describe "the frame ring's per-frame facts" do
       io.to_s.should eq("") # the first pass has no frame behind it
       app.mark_external_adoption!(9_i64)
       app.animation_gate.forced!
+      # A distinct time in every phase, so each column is shown to carry its
+      # own phase: five near-identical lines map phase to field, and two
+      # swapped would otherwise pass (burl-support2).
+      trace = app.frame_trace
+      trace.add(:update, 7.milliseconds)
+      trace.add(:refresh_from_database, 2.milliseconds)
+      trace.add(:write_to_database, 50.milliseconds)
+      trace.add(:yield, 5.milliseconds)
+      trace.add(:jobs, 11.milliseconds)
+      trace.add(:flush, 13.milliseconds)
+      trace.add(:save, 17.milliseconds)
+      trace.add(:compact, 19.milliseconds)
       app.frame_ring_tick!(log, composite)
       fields = io.to_s.chomp.split('\t')
-      fields.size.should eq(11)
+      # Eleven as before, then the five phase times and the write's three
+      # parts (plan 1509), which leave the first eleven where every reader
+      # expects them.
+      fields.size.should eq(19)
       fields[5].should eq("1")  # forced
       fields[9].should eq("9")  # adopted data_version
       fields[10].should eq("-") # no hand-off
+      # update, refresh, write, yield, jobs, flush, save, compact
+      fields[11, 8].should eq(["7.0", "2.0", "50.0", "5.0", "11.0", "13.0", "17.0", "19.0"])
       app.frame_ring.last?.not_nil!.adopted_version.should eq(9)
       app.frame_ring_tick!(log, composite)
       io.to_s.lines.last.split('\t')[9].should eq("-") # taken once

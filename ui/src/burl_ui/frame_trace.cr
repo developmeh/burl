@@ -48,6 +48,12 @@ module Burl
         Composite
         # `App#draw_guarded`, inside the composite.
         Draw
+        # Inside `WriteToDatabase` (plan 1509): the body flush (`#flush_body!`),
+        # and the tail autosave as `save_or_compact!` runs it, a save or a
+        # compaction. A slow write frame then says which of the three it was.
+        Flush
+        Save
+        Compact
       end
 
       # For the span's `slowest_phase`: each phase's parent, so its own
@@ -58,10 +64,13 @@ module Burl
         Phase::Reload               => Phase::DetectExternalChange,
         Phase::WriteToDatabase      => Phase::Update,
         Phase::Draw                 => Phase::Composite,
+        Phase::Flush                => Phase::WriteToDatabase,
+        Phase::Save                 => Phase::WriteToDatabase,
+        Phase::Compact              => Phase::WriteToDatabase,
       }
 
-      @nanos = StaticArray(Int64, 9).new(0_i64)
-      @runs = StaticArray(Int32, 9).new(0)
+      @nanos = StaticArray(Int64, 12).new(0_i64)
+      @runs = StaticArray(Int32, 12).new(0)
 
       # How long a phase has run so far this frame, in ms. Read by
       # `FrameRing`'s close at the end of the loop body, before the next
