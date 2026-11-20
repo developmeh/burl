@@ -607,6 +607,35 @@
                     exit bad }' "$namesPath" ${./spec/render/scenarios.tsv} > $out
           '';
 
+      # Runs `body` with its stdout and stderr in `$out/log`, and leaves its
+      # exit status in `rc`. The log is also copied to the build log as it
+      # grows, a second or less behind. That is what keeps a long recording
+      # alive under burl-route's stall watchdog: the watchdog kills a run
+      # whose logs go unwritten for 20 minutes, and a full recording used
+      # to write nothing to the build log until it ended (plan 281).
+      #
+      # `$out/log` is written exactly as before, straight from the body.
+      # The copying is done by a follower reading the file, not by a pipe
+      # through `tee`: a process the body leaves running would hold a pipe
+      # open, and waiting for `tee` would then never end. `--pid` makes
+      # the follower read the file to its end and exit once `follow_until`
+      # is killed, so the build log is complete before the build goes on.
+      loggedRun = body: ''
+        : >"$out/log"
+        sleep infinity &
+        follow_until=$!
+        tail -n +1 -f --pid="$follow_until" "$out/log" &
+        follower=$!
+        exec 3>&1 4>&2 >"$out/log" 2>&1
+        set +e
+        ${body}
+        rc=$?
+        set -e
+        exec 1>&3 2>&4
+        kill "$follow_until"
+        wait "$follower" || true
+      '';
+
       harnessInvocation = { outDir, goldenFromArg ? false, workers ? 1, scenarios ? ./spec/render/scenarios.tsv, regionSweep ? "full" }: lib.optionalString (workers > 1) ''
         render_displays="''${DISPLAY:-}"
         if [ "''${use_host_gl:-0}" != 1 ] && declare -F start_xvfb >/dev/null; then
@@ -1620,9 +1649,7 @@
         '' + lib.optionalString (builtins.pathExists ./spec/render/golden.renderer) ''
           cp ${./spec/render/golden.renderer} $out/golden.renderer
           chmod u+w $out/golden.renderer
-        '' + ''
-          exec 3>&1 4>&2 >"$out/log" 2>&1
-          set +e
+        '' + loggedRun ''
           UPDATE_GOLDEN=1 GOLDEN_DIR="$golden_dir" \
             ${harnessInvocation {
               outDir = "\"$TMPDIR/render-out\"";
@@ -1630,11 +1657,8 @@
               inherit scenarios;
               regionSweep = if names == null then "full" else "partial";
             }}
-          rc=$?
-          set -e
-          exec 1>&3 2>&4
+        '' + ''
           echo "$rc" > $out/rc
-          cat $out/log
         '');
 
       # `just box-render` (plan 281, SLICE BOXJAVA): `just render`'s harness
@@ -1654,17 +1678,14 @@
           export HOME=$TMPDIR
         '' + softwareGlPreamble { } + ''
           mkdir -p $out/out
-          exec 3>&1 4>&2 >"$out/log" 2>&1
-          set +e
+        '' + loggedRun ''
           ${harnessInvocation {
             outDir = "$out/out";
             workers = 4;
             scenarios = scenariosNamed names;
             regionSweep = if names == null then "full" else "partial";
           }}
-          rc=$?
-          set -e
-          exec 1>&3 2>&4
+        '' + ''
           echo "$rc" > $out/rc
           # Only a failing scenario's files are kept. A passing one's actual
           # image is a frame nobody opens, and every run would otherwise
@@ -2188,6 +2209,49 @@
         # ImageMagick only -- no display, no Crystal, no render -- and it
         # builds its own fixtures rather than reading a golden, so
         # re-recording the corpus cannot change what it asserts.
+        # `loggedRun`, the wrapper renderGoldens and renderVerify run their
+        # harness in, copies its log to the build log while the body is still
+        # running (plan 281). Without that, a full `just box-goldens` writes
+        # nothing until it ends, and burl-route's stall watchdog kills it as
+        # a hang. The probe's body prints a line and then waits, up to 10 s,
+        # for that line to reach the probe's stdout. The wrapper it replaced
+        # sent the line only to `$out/log`, so this goes red on it. It also
+        # holds `$out/log` to exactly the body's output, so a parser of the
+        # log reads what it read before, and the body's status to `rc`.
+        burl-logged-run =
+          let
+            probe = pkgs.writeText "logged-run-probe.sh" (''
+              mkdir -p "$out"
+            '' + loggedRun ''
+              echo "WROTE first"
+              echo "to stderr" >&2
+              for _ in $(seq 1 100); do
+                grep -qx "WROTE first" "$SEEN" && break
+                sleep 0.1
+              done
+              grep -qx "WROTE first" "$SEEN" || echo "NOT STREAMED"
+              echo "WROTE last"
+              (exit 3)
+            '' + ''
+              echo "$rc" > "$out/rc"
+            '');
+          in
+          pkgs.runCommand "burl-logged-run" { } ''
+            fail() { echo "burl-logged-run: $*" >&2; exit 1; }
+            export SEEN=$TMPDIR/seen
+            p=$TMPDIR/probe
+            out=$p bash ${probe} >"$SEEN" 2>&1 || fail "the probe itself exited $?"
+            if grep -qx "NOT STREAMED" "$p/log"; then
+              fail "the body's first line did not reach stdout within 10 s while the body ran"
+            fi
+            printf 'WROTE first\nto stderr\nWROTE last\n' | cmp - "$p/log" \
+              || fail "\$out/log is not exactly what the body wrote: $(cat "$p/log")"
+            [ "$(cat "$p/rc")" = 3 ] || fail "rc was $(cat "$p/rc"); the body exited 3"
+            cmp "$p/log" "$SEEN" || fail "stdout did not get the whole log by the end"
+            echo "burl-logged-run: the log streamed, \$out/log is the body's output, rc is the body's"
+            touch $out
+          '';
+
         burl-diff-pixels-selftest = pkgs.runCommand "burl-diff-pixels-selftest"
           { nativeBuildInputs = [ pkgs.imagemagick ]; } ''
           bash ${./spec/render/diff-pixels-selftest.sh} ${./spec/render/diff-pixels.sh}

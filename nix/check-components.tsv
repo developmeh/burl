@@ -12,6 +12,7 @@ burl-diff-pixels-selftest	ui
 burl-drop-line-rule-selftest	ui
 burl-gl-primitives	ui
 burl-help-keys	ui
+burl-logged-run	ui
 burl-macos-bundle	ui
 burl-merge-input	ui
 burl-monitor-clamp	ui
