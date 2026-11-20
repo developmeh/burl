@@ -265,6 +265,21 @@ module Burl
         found = question_field(ordinal)
         return unless found
         q, i = found
+        # A field is named by its place among the note's fields. A write
+        # since the frame that drew it (an agent's insert, a drain) can move
+        # another field into that place, so the editor opens only while the
+        # place still holds the field that was drawn -- plan 1303's guard
+        # for the stale link (`#mark_question_stale!`), here for the field
+        # (plan 308 backlog, burl-support's break pass on 1303).
+        #
+        # A note no pass has drawn yet has nothing to compare: that is a
+        # script's step replayed before the first frame (`#run_script`), or
+        # a windowless spec, and it acts on the note as it stands. A click
+        # always comes after a frame drew the note it lands on.
+        if @md_question_fields_drawn_note == note
+          drawn = @md_question_fields_drawn[ordinal]? || return
+          return unless {q.line, q.title, i} == drawn # rule:fielddrawn
+        end
         # A stale question takes no answer until it is reopened (plan 1303):
         # its field draws with no action, and this refuses a scripted press.
         return if q.state.stale?

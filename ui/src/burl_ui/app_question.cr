@@ -51,6 +51,12 @@ module Burl
       # pass drew them, which a link's click must still find
       # (`#mark_question_stale!`).
       @md_question_drawn = {} of Int32 => {Int32, String}
+      # Each field's question (heading line and title) and its index in that
+      # question, by the field's ordinal, as this pass drew them: what a
+      # click on `question-field:N` must still find (plan 308 backlog).
+      @md_question_fields_drawn = [] of {Int32, String, Int32}
+      # The note those fields were drawn for; nil until a pass draws one.
+      @md_question_fields_drawn_note : Int64? = nil
 
       # The focused field, by ordinal, with its editor and the note it
       # belongs to -- `@table_cell`'s three, for its reasons.
@@ -90,13 +96,17 @@ module Burl
         @md_question_fields = [] of Int32
         @md_question_ordinals = {} of Int32 => Int32
         @md_question_drawn = {} of Int32 => {Int32, String}
+        @md_question_fields_drawn = [] of {Int32, String, Int32}
+        @md_question_fields_drawn_note = @body_note_id
         BurlMd.questions(source).each_with_index do |q, ordinal|
           @md_question_heads[q.line] = q
           @md_question_ordinals[q.line] = ordinal
           @md_question_drawn[ordinal] = {q.line, q.title}
           q.items.each_with_index do |item, i|
             @md_question_items[item.line] = {q, i}
-            @md_question_fields << item.line if item.field? || item.filled?
+            next unless item.field? || item.filled?
+            @md_question_fields << item.line
+            @md_question_fields_drawn << {q.line, q.title, i}
           end
         end
       end
