@@ -91,7 +91,23 @@ module Burl
     # example in a ```` or ~~~ fence) is that fence's text, not a recipe
     # (plan 430 backlog (n)), and a ```python line inside a recipe fence
     # no longer closes it. A recipe fence opens only on ```recipe, as before.
+    #
+    # A body that does not contain RECIPE_OPENER has no recipe fence, since
+    # a line that strips to exactly that contains it, so it is not scanned.
+    # This is called per editing frame through `Complete.step_line?`, and
+    # measured (box-perf synth 3, plan 430) the scan of a 3,000-line note
+    # with no fence cost 3.3-9.2 ms each time, to find none.
     def self.fences(body : String) : Array(Document)
+      return [] of Document unless body.includes?(RECIPE_OPENER)
+      scan_fences(body)
+    end
+
+    # The one line a recipe fence opens on, after stripping.
+    RECIPE_OPENER = "```recipe"
+
+    # `.fences` without its shortcut: every line read. Public so that a
+    # spec can hold the shortcut to it.
+    def self.scan_fences(body : String) : Array(Document)
       lines = body.split('\n')
       docs = [] of Document
       open = nil # {the opening run of marks, its line, whether it is a recipe}
@@ -103,7 +119,7 @@ module Burl
           docs << Document.new(lines[(start + 1)...i], start + 2, Mode::Fence) if recipe
           open = nil
         elsif m = stripped.match(/\A(`{3,}|~{3,})/)
-          open = {m[1], i, stripped == "```recipe"}
+          open = {m[1], i, stripped == RECIPE_OPENER}
         end
       end
       if (fence = open) && fence[2]

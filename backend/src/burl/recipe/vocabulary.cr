@@ -75,6 +75,42 @@ module Burl
         new(bodies, ->(ref : WikiLinks::Ref) { notes.resolve_ref(ref) })
       end
 
+      # A digest of everything a lint against `.of(notes, {except, ...})`
+      # reads from the notebook, besides the edited note's own text: while
+      # it is unchanged, so is that vocabulary and every lint made with it
+      # (plan 430, recipe-lint perf).
+      #
+      # `.of` reads each recipe-kind note's id, title, format, archived
+      # flag and body. Its resolver, which the linter follows a recipe's
+      # links through, reads every row's title and stable id
+      # (`Notes#resolve_ref`, views included). So the digest takes those
+      # columns from every row and the body only from recipe-kind notes
+      # other than `except`, whose body `.of` takes as typed.
+      #
+      # Read off the file, not counted at this process's write sites, so a
+      # write by another process, seen after a reload, moves it as well.
+      # It reads no other note's body, which is what `.of` pays for.
+      def self.inputs_digest(notes : Notes, except : Int64? = nil) : String
+        digest = Digest::SHA256.new
+        notes.session.query(<<-SQL, FORMAT, except || -1_i64) do |rs|
+          SELECT id, stable_id, title, format, archived,
+                 CASE WHEN format = :recipe AND id != :except THEN body END
+          FROM notes ORDER BY id
+          SQL
+          rs.each do
+            id = rs.read(Int64)
+            stable_id = rs.read(String)
+            title = rs.read(String)
+            format = rs.read(String)
+            archived = rs.read(Int64)
+            body = rs.read(String?)
+            digest << "#{id}\0#{stable_id}\0#{title.bytesize}:#{title}\0#{format}\0#{archived}\0"
+            digest << (body ? "#{body.bytesize}:#{body}" : "-") << "\n"
+          end
+        end
+        digest.hexfinal
+      end
+
       # The phrases that read `tokens` best: none, one, or several equally
       # good (an ambiguous step).
       def best(tokens : Array(Token)) : Array({Phrase, Array({Verbs::Slot, Token})})

@@ -3517,11 +3517,13 @@ module Burl
         # (`spans_window_spec.cr`'s added-line case; restoring the old ids
         # first was measured to change nothing).
         spans_written = nil.as({String?, String}?)
+        commits_before = @db.commits
         merge = @notes.atomically do
           flushed = BodyBlocks.flush!(@notes, id, @body_editor, @body_base)
           spans_written = write_rich_spans!(id, flushed)
           flushed
         end
+        recipe_inputs_body_written!(id, commits_before)
         # Any line this flush wrote may be drawn in another note as an
         # embed (plan note 188); see `StructuredKey`'s last entry.
         embeds_moved!

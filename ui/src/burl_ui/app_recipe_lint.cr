@@ -25,12 +25,9 @@ module Burl
       # How far right of the bad line's own indent its reason starts.
       LINT_REASON_INDENT = 14
 
-      # What the cached marks were computed from: the note, its text, the
-      # file's data version, which moves for other processes' commits, and
-      # this app's own commit count, which moves for its own. A verb note
-      # edited in this app changes what every recipe reads, and
-      # data_version alone would not see it.
-      @recipe_lint_key : {Int64, UInt64, Int64, Int64}? = nil
+      # What the cached marks were computed from: the note, its text, and
+      # `#recipe_inputs`, which is everything else the lint reads.
+      @recipe_lint_key : {Int64, UInt64, String}? = nil
       # Every mark by buffer row, 0-based, and the ones drawn: all but the
       # line being typed (`#refresh_recipe_lint!`).
       @recipe_lint_all = {} of Int32 => Array(Burl::Recipe::Issue)
@@ -74,7 +71,7 @@ module Burl
           return
         end
         text = @body_editor.text
-        key = {id, text.hash, @db_data_version, @db.commits}
+        key = {id, text.hash, recipe_inputs(id)}
         if key != @recipe_lint_key
           # Defensive. Linting resolves the recipe's links through the
           # database's open connection, which keeps working while the
@@ -102,22 +99,66 @@ module Burl
         end
       end
 
-      @recipe_vocab_key : {Int64, UInt64, Int64, Int64}? = nil
+      @recipe_vocab_key : {Int64, UInt64, String}? = nil
       @recipe_vocab : Burl::Recipe::Vocabulary? = nil
 
       # The verbs a step in note `id` can name, with that note read as
-      # `text`: the linter's and the completer's one vocabulary, read
-      # again only when the file changes or, for a verb note, its own text
-      # does, because it reads every note. A recipe's own text names no
-      # verb, so typing in one does not re-read the notebook per keystroke.
+      # `text`: the linter's and the completer's one vocabulary. It reads
+      # every note, so it is read again only when what it reads changes
+      # (`#recipe_inputs`) or, for a verb note, its own text does. A
+      # recipe's own text names no verb, so typing in one does not re-read
+      # the notebook per keystroke, and neither does its own autosave.
       def recipe_vocabulary(id : Int64, text : String) : Burl::Recipe::Vocabulary
         own = Burl::Recipe.verb_body?(text) ? text.hash : 0_u64
-        key = {id, own, @db_data_version, @db.commits}
+        key = {id, own, recipe_inputs(id)}
         if (cached = @recipe_vocab) && key == @recipe_vocab_key
           return cached
         end
         @recipe_vocab_key = key
         @recipe_vocab = Burl::Recipe::Vocabulary.of(@notes, {id, text})
+      end
+
+      @recipe_inputs_when : {Int64, Int64, Int64}? = nil
+      @recipe_inputs = ""
+
+      # `Recipe::Vocabulary.inputs_digest` for note `id`: everything a lint
+      # or vocabulary of that note reads besides its own text. Before plan
+      # 430's perf item both keys held the commit counts themselves, so the
+      # note's own body autosave, which changes nothing they read, re-read
+      # every note: 22-46 ms on a 5,000-note notebook (burl-screens).
+      #
+      # The digest is a query, so it is asked only when the file may have
+      # changed: a commit here, or another process's, which moves
+      # `@db_data_version` once the app has reloaded. Except for one kind
+      # of commit here, below.
+      def recipe_inputs(id : Int64) : String
+        now = {id, @db_data_version, @db.commits}
+        return @recipe_inputs if now == @recipe_inputs_when
+        @recipe_inputs = Burl::Recipe::Vocabulary.inputs_digest(@notes, id)
+        @recipe_inputs_when = now
+        @recipe_inputs
+      end
+
+      # After `#write_body!` committed note `id`'s body. That write
+      # changes only `id`'s lines and rich spans, and the digest for `id`
+      # leaves out `id`'s body, so a digest that was current just before
+      # the write is still current after it: it is carried over the
+      # write's commits rather than asked again.
+      #
+      # Measured (box-perf synth 3, plan 430): on 5,000 notes the digest
+      # costs 11-20 ms, because `format`, `stable_id` and `archived` sit
+      # after `body` in the row and every row's body is walked to reach
+      # them. Without this, the note's own autosave paid that instead of
+      # the 24-29 ms re-read it replaced.
+      #
+      # Carried only when nothing else committed since the digest was
+      # taken (`commits_before` is the count it was taken at). A write by
+      # another process in between is not seen here, and need not be: it
+      # moves `@db_data_version` at the next reload, which no carry
+      # touches, and the digest is asked again then.
+      def recipe_inputs_body_written!(id : Int64, commits_before : Int64) : Nil
+        return unless @recipe_inputs_when == {id, @db_data_version, commits_before}
+        @recipe_inputs_when = {id, @db_data_version, @db.commits}
       end
 
       private def clear_recipe_lint! : Nil
