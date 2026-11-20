@@ -85,7 +85,12 @@ module Burl
       # dropped.
       class Ask
         getter note_id : Int64
-        getter stable_id : String
+        # The heading's line id. Re-bound, not dropped, when a write that
+        # re-mints ids leaves the same heading under a new one (`#refind`).
+        property stable_id : String
+        # The heading's line exactly as last read, for `#refind`; nil when
+        # it could not be read at ask time.
+        property heading : String? = nil
         # The answers last read for a `{multi}` that is settling, and
         # since when; nil while it is not.
         property answers : Array(String)? = nil
@@ -129,7 +134,12 @@ module Burl
       # Holds the ask until it is answered, and starts the poll fiber if
       # it is not running. Asking the same question twice holds it once.
       def register(note_id : Int64, stable_id : String) : Nil
-        @asks[{note_id, stable_id}] ||= Ask.new(note_id, stable_id)
+        ask = @asks[{note_id, stable_id}] ||= Ask.new(note_id, stable_id)
+        ask.heading ||= begin
+          @notes.blocks.of(note_id).find { |b| b.stable_id == stable_id }.try(&.text)
+        rescue
+          nil
+        end
         start
       end
 
@@ -192,10 +202,12 @@ module Burl
         # cannot move again.
         frozen = note.archived?
         questions = BurlMd.questions(note.body)
-        lines = @notes.blocks.of(note_id).map(&.stable_id)
+        blocks = @notes.blocks.of(note_id)
+        lines = blocks.map(&.stable_id)
         asks.each do |ask|
-          line = lines.index(ask.stable_id)
+          line = lines.index(ask.stable_id) || refind(ask, blocks, questions)
           question = line && questions.find { |q| q.line == line }
+          ask.heading = blocks[line].text if question && line
           unless question
             drop(ask, "note #{note_id}: the question's heading (#{ask.stable_id}) is gone")
             next
@@ -227,6 +239,26 @@ module Burl
           end
           announce(ask, note, question)
         end
+      end
+
+      # The heading's line by its exact text, when its id is gone (plan 309
+      # backlog, burl-ff): a whole-body write such as a bare `set_body`
+      # re-mints every line id, and the question is still there. Only a
+      # text that exactly one question heading in the note spells counts;
+      # none, or two, and the ask is dropped as before, since guessing
+      # between two would announce the wrong question. Found, the ask is
+      # re-bound to the line's new id.
+      private def refind(ask : Ask, blocks : Array(Blocks::Block), questions : Array(BurlMd::Question)) : Int32?
+        heading = ask.heading || return nil
+        found = questions.map(&.line).select { |l| blocks[l]?.try(&.text) == heading }
+        return nil unless found.size == 1 # rule:refindone
+        line = found.first
+        fresh = blocks[line].stable_id
+        @asks.delete({ask.note_id, ask.stable_id})
+        return nil if @asks.has_key?({ask.note_id, fresh})
+        ask.stable_id = fresh
+        @asks[{ask.note_id, fresh}] = ask
+        line
       end
 
       private def drop(ask : Ask, why : String) : Nil
