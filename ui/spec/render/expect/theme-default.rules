@@ -21,6 +21,8 @@
 # down.
 mode Tree
 theme burl
+# Plan 186 backlog (#250): BURL sets burl01, so the borders keep #505050.
+theme_chrome_dark #505050 #505050
 rows 6
 selected 2
 format markdown

@@ -338,6 +338,11 @@ module Burl
             # it resolves to, so a scenario can say which red was drawn.
             j.field "burl02", Palette.current.burl02.try(&.to_hex)
             j.field "chrome_error", Palette.current.chrome_error.to_hex
+            # `burl01` (null when the scheme did not choose; it is not one of
+            # `slots`) and the dark ink it resolves to, which the chrome's
+            # borders and secondary text draw with (plan 186 backlog, #250).
+            j.field "burl01", Palette.current.burl01.try(&.to_hex)
+            j.field "chrome_dark", Palette.current.chrome_dark.to_hex
             j.field "slot", @mode == Mode::ThemeEditor ? @theme_slot : -1
             j.field "hex", @mode == Mode::ThemeEditor ? theme_hex : ""
           end
