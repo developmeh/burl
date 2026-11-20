@@ -286,6 +286,34 @@ if [ "$mode" = frames ]; then
   # 380 to the context column at 1050, the footer's mode badge (nav, src,
   # edit) near its right end.
   TREE=376x770+0+0 BODY=668x770+382+0 BADGE=80x20+1120+780
+  # BADGE is where the mode badge sits while the save status is short
+  # ("saved 02:00"): the badges are laid out leftward from the status
+  # text, so a long status ("unsaved - autosave in 4s") moves them about
+  # 70 px left. A fixed crop can say the footer changed, not which mode
+  # it shows. highlight_box finds the highlighted badge (its blue fill,
+  # srgb(102,191,255)) anywhere in the footer's right half and prints its
+  # geometry, or nothing; same_highlight compares two shots' highlighted
+  # badges pixel for pixel, wherever each sits (measured on the 16-cpu
+  # box: "nav" 29x16, "src" 25x16; nav against nav after a 71 px shift
+  # read 0 px, nav against src 160).
+  highlight_box() {
+    local g
+    g=$(magick "$1" -crop 480x20+800+780 +repage -fill black -fuzz 3% +opaque "srgb(102,191,255)" \
+      -fill white -opaque "srgb(102,191,255)" -trim -format "%wx%h+%[fx:page.x+800]+%[fx:page.y+780]" info: 2>/dev/null) || return 0
+    # An image with no badge trims to 1x1; a badge is far wider.
+    [ "${g%%x*}" -ge 10 ] 2>/dev/null && echo "$g"
+  }
+  same_highlight() {
+    local ga gb d
+    ga=$(highlight_box "$1"); gb=$(highlight_box "$2")
+    [ -n "$ga" ] && [ -n "$gb" ] || die "$3: no highlighted mode badge in the footer (${ga:-none} / ${gb:-none})"
+    [ "${ga%%+*}" = "${gb%%+*}" ] || die "$3: the highlighted badge is ${gb%%+*}, not ${ga%%+*} -- another mode"
+    magick "$1" -crop "$ga" +repage "$work/hl-a.png" && magick "$2" -crop "$gb" +repage "$work/hl-b.png" \
+      || die "$3: the badge crop failed"
+    d=$(differ "$work/hl-a.png" "$work/hl-b.png")
+    [[ "$d" =~ ^[0-9]+$ ]] || die "$3: the pixel compare failed: $d"
+    [ "$d" -eq 0 ] || die "$3: the highlighted badge differs from the one expected ($d px) -- another mode"
+  }
   changed() {
     local d
     d=$(differ "$1" "$2" "${4:-}")
@@ -365,8 +393,43 @@ if [ "$mode" = frames ]; then
     # To the end of the typing, not 300 ms past it: the idle frames after
     # the last key are not typing, and they padded the per-frame samples.
     window_frames frames.type "$t0" "$t1" "$log"
-    x key Escape
+    # Leaving the editor is held until the badge is back on "nav", as
+    # entering it is (hold.sh). A tap was a press and release inside one
+    # frame, and on the 3,000-line note raylib missed it about 4 runs in
+    # 10: the editor stayed open, and the next open (the 1,500-row table)
+    # paid for closing it and committing the typing, 960-1090 ms against
+    # 320-430 (plan 1509, the table bimodality item: with no Escape 10 of
+    # 10 opens were slow, with a held one 10 of 10 were fast).
+    # leave.frame: the slowest frame from the Escape to the first frame
+    # that starts 1.5 s after it, as an open's window is closed. Leaving
+    # the editor on the 3,000-line note redraws it, about 790-860 ms in one
+    # frame on the 16-cpu box (plan 1509). Recorded, not judged, until Paul
+    # sets a target (burl-coordinator, 2026-11-19).
+    leave_t0=$(now_ms)
+    # The hold watches the highlighted "src" badge where type-b shows it:
+    # the typing has made the status long, so BADGE no longer covers the
+    # badges. Escape moves the highlight off it. Then the highlighted badge
+    # must be the "nav" one type-0 shows before the click, wherever the
+    # status has moved it, or something else ended the hold and Escape may
+    # not have been seen (burl-support2).
+    src_box=$(highlight_box "$work/type-b-$run.png")
+    [ -n "$src_box" ] || die "type: no highlighted mode badge in the footer while editing"
+    hold_until_changed "keydown Escape" "keyup Escape" "$work/type-b-$run.png" "$src_box" "type: leaving the editor"
+    shot "$work/type-n-$run.png"
+    same_highlight "$work/type-0-$run.png" "$work/type-n-$run.png" "type: back on nav after Escape"
     sleep 1
+    leave_end=""
+    for _ in $(seq 1 300); do
+      leave_end=$(awk -F'\t' -v b=$((leave_t0 + 1500)) '$2 > b { print $2; exit }' "$log")
+      [ -n "$leave_end" ] && break
+      kill -0 "$app_pid" 2>/dev/null || die "burl exited while leaving the editor"
+      sleep 0.05
+    done
+    [ -n "$leave_end" ] || die "leaving the editor: the app drew no frame for 15 s after the Escape"
+    awk -F'\t' -v r="$run" -v a="$leave_t0" -v b="$leave_end" '
+      $2 > a && $2 <= b && $3 > worst + 0 { worst = $3 }
+      END { if (worst == "") exit 1; printf "leave.frame\t%d\t%s\n", r, worst }' "$log" \
+      || die "leaving the editor: no frames after the Escape"
 
     # open: each note handed to the running app by link, as a click on a
     # burl:// link elsewhere would. `open.handoff` is how long the
@@ -380,11 +443,16 @@ if [ "$mode" = frames ]; then
     # whichever ordinary frame came last: half its samples read ~1,580 ms
     # for a window that closes at 1,500 (2026-11-18). Naming the frame that
     # draws the note needs the app to say so, a span or a frame-log mark.
-    for item in "${open_notes[@]}"; do
+    #
+    # open_note ITEM [MEASURE]: ITEM is SID or LABEL=SID. With no MEASURE it
+    # prints open.handoff, open.frame and, for LABEL=SID, open.frame.LABEL.
+    # With MEASURE it prints that one measure only ("-": none), so a step
+    # that hands a note over for its own reason leaves those three alone.
+    open_note() {
+      local item=$1 measure=${2:-} label="" sid=$1 t0 end
       # LABEL=SID also reports this open on its own, as open.frame.LABEL,
       # so a budget can name one note's open (the 1,500-row table) instead
       # of the slowest of all of them (plan 1509 slice 2).
-      label="" sid=$item
       case $item in *=*) label=${item%%=*} sid=${item#*=} ;; esac
       shot "$work/open-a-$run.png"
       t0=$(now_ms)
@@ -392,7 +460,7 @@ if [ "$mode" = frames ]; then
       # burl, which never exits (instance.cr), and would hang the run.
       timeout 10 env DISPLAY="$disp" "$BURL_UI" "burl://note/$sid" >>"$work/app.log" 2>&1 \
         || die "the hand-off of $sid did not return 0 in 10 s: $(tail -3 "$work/app.log")"
-      printf 'open.handoff\t%d\t%d\n' "$run" $(($(now_ms) - t0))
+      [ -n "$measure" ] || printf 'open.handoff\t%d\t%d\n' "$run" $(($(now_ms) - t0))
       # The window closes at the first frame that STARTS after t0 + 1.5 s,
       # waited for, and that frame's interval is in it: an open whose one
       # frame outlasts 1.5 s (the 1,500-row table did, on a box loaded by a
@@ -410,15 +478,18 @@ if [ "$mode" = frames ]; then
       [ -n "$end" ] || die "open $sid: the app drew no frame for 15 s after the hand-off"
       shot "$work/open-b-$run.png"
       changed "$work/open-a-$run.png" "$work/open-b-$run.png" "open $sid"
-      awk -F'\t' -v r="$run" -v l="$label" -v a="$t0" -v b="$end" '
+      awk -F'\t' -v r="$run" -v l="$label" -v m="$measure" -v a="$t0" -v b="$end" '
         $2 > a && $2 <= b && $3 > worst + 0 { worst = $3 }
         END {
           if (worst == "") exit 1
-          printf "open.frame\t%d\t%s\n", r, worst
-          if (l != "") printf "open.frame.%s\t%d\t%s\n", l, r, worst
+          if (m == "") {
+            printf "open.frame\t%d\t%s\n", r, worst
+            if (l != "") printf "open.frame.%s\t%d\t%s\n", l, r, worst
+          } else if (m != "-") printf "%s\t%d\t%s\n", m, r, worst
         }' "$log" \
         || die "open $sid: no frames after the hand-off"
-    done
+    }
+    for item in "${open_notes[@]}"; do open_note "$item"; done
 
     # tree: 40 wheel notches over the tree. After the opens, because an
     # open expands the path to its note: the real notebook's tree, folded
@@ -433,6 +504,35 @@ if [ "$mode" = frames ]; then
     shot "$work/tree-b-$run.png"
     changed "$work/tree-a-$run.png" "$work/tree-b-$run.png" tree "$TREE"
     window_frames frames.tree "$t0" $((t1 + 300)) "$log"
+
+    # dirty: switching notes with the editor open and the typing not yet
+    # committed, which a person who follows a link mid-edit does. The long
+    # note is handed over again, entered, and given a few characters; then
+    # the last open note (the small one) is handed over, and the slowest
+    # frame after that hand-off is `open.frame.dirty`: the switch commits
+    # the edit. The small note opens in about one frame, so the measure is
+    # mostly the commit. It was hidden in open.frame.table, about 650 ms,
+    # whenever the type step's Escape was missed (plan 1509, the table
+    # bimodality item). Recorded, not judged: Paul, 2026-11-19, "Record
+    # it, I'll set a target later".
+    # With no OPEN_NOTE there is no note to switch to.
+    if [ "${#open_notes[@]}" -gt 0 ]; then
+      dirty_target=${open_notes[${#open_notes[@]}-1]}
+      for item in "${open_notes[@]}"; do case $item in small=*) dirty_target=$item ;; esac; done
+      open_note "$scroll_note" -
+      x windowfocus --sync "$win"
+      x mousemove 820 300 mousedown 1; sleep 0.25; x mouseup 1; sleep 0.5
+      shot "$work/dirty-c-$run.png"
+      hold_until_changed "keydown $type_key" "keyup $type_key" "$work/dirty-c-$run.png" "$BADGE" "dirty: entering the editor"
+      sleep 0.5
+      shot "$work/dirty-a-$run.png"
+      x type --delay 25 "an edit not yet committed "
+      sleep 0.3
+      shot "$work/dirty-b-$run.png"
+      changed "$work/dirty-a-$run.png" "$work/dirty-b-$run.png" "dirty: typing" "$BODY"
+      unchanged "$work/dirty-a-$run.png" "$work/dirty-b-$run.png" "dirty: typing" "$TREE"
+      open_note "${dirty_target#*=}" open.frame.dirty
+    fi
     stop_app
   done
   exit 0

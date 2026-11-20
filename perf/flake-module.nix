@@ -198,7 +198,7 @@
                    write.set_line write.insert write.append question.ask question.answers \
                    startup.cold startup.warm pickup.detect pickup.adopted pickup.frame pickup.answer \
                    frames.idle frames.scroll frames.type frames.type.slow_share frames.type.max frames.tree \
-                   open.frame open.frame.table open.handoff complexity.markdown.exponent complexity.align.exponent \
+                   open.frame open.frame.table open.frame.dirty leave.frame open.handoff complexity.markdown.exponent complexity.align.exponent \
                    complexity.paragraph.exponent complexity.fence.exponent; do
             grep -q "^$m " $out1/summary.txt || { echo "burl-perf: no $m in the summary" >&2; exit 1; }
           done
