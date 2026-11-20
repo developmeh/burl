@@ -285,6 +285,72 @@ module RaylibCompose
     offset_x
   end
 
+  # What `MeasureCache#measure` answers for each prefix of `text`, in one
+  # pass: element k is the width of `text[0, k + 1]`, the same `Int32` that
+  # measuring that prefix on its own returns.
+  #
+  # The reading view's caret needs a stop at every character, and getting
+  # them by measuring each prefix costs one `MeasureTextEx` call per
+  # character, over a string as long as the prefix. That is quadratic in a
+  # row's length. On the 3,000-line synthetic note it made the first click
+  # into a note a frame of about 540 ms (plan 1509), and it also flooded
+  # the measure cache with strings nothing else asks for.
+  #
+  # This copies `MeasureTextEx` from the pinned raylib's `src/rtext.c`,
+  # operation for operation, and reads its total after each codepoint. The
+  # adds happen in the same order from the same zero, so every prefix's
+  # float is the one `MeasureTextEx` would compute for that prefix alone.
+  # `x.round.to_i` is `MeasureCache`'s own rounding.
+  #
+  # It is not `pen_advance`, which copies `DrawTextEx`; that comment says
+  # why the two are different numbers. Four differences from that copy
+  # are raylib's own and are kept:
+  #   - A font with no texture measures as zero; it is not swapped for
+  #     the default font.
+  #   - The advance falls back to the atlas rectangle when it is not
+  #     positive (`> 0` here, `== 0` there), and adds `offsetX`.
+  #   - The scale is applied once to the total.
+  #   - The spacing is counted per codepoint minus one, on the longest
+  #     line.
+  # A `'\n'` starts a new line, as in raylib; the widest line wins.
+  def self.measure_prefixes(font : Raylib::Font, text : String, size : Int32,
+                            spacing : Float32) : Array(Int32)
+    widths = Array(Int32).new(text.size)
+    return widths if text.empty?
+    if font.texture.id == 0
+      text.size.times { widths << 0 }
+      return widths
+    end
+
+    scale_factor = size.to_f32 / font.base_size.to_f32
+    text_width = 0.0_f32
+    temp_text_width = 0.0_f32
+    byte_counter = 0
+    temp_byte_counter = 0
+    text.each_char do |ch|
+      byte_counter += 1
+      codepoint = ch.ord
+      index = Raylib.get_glyph_index(font, codepoint)
+      if codepoint != 0x0A # '\n'
+        glyph = font.glyphs[index]
+        if glyph.advance_x > 0
+          text_width += glyph.advance_x.to_f32
+        else
+          text_width += font.recs[index].width + glyph.offset_x.to_f32
+        end
+      else
+        temp_text_width = text_width if temp_text_width < text_width
+        byte_counter = 0
+        text_width = 0.0_f32
+      end
+      temp_byte_counter = byte_counter if temp_byte_counter < byte_counter
+      widest = temp_text_width < text_width ? text_width : temp_text_width
+      x = widest * scale_factor + ((temp_byte_counter - 1) * spacing).to_f32
+      widths << x.round.to_i
+    end
+    widths
+  end
+
   # The memo in front of `pen_advance`, on exactly the pattern
   # `MeasureCache` establishes -- and deliberately a **separate hash
   # holding `Float32`**, not a second life for that one.
@@ -471,6 +537,12 @@ module RaylibCompose
     # than truncated. See `MeasureCache`.
     def measure(text : String, size : Int32, face : Face = Face::Regular) : Int32
       measure_cache_for(face).measure(font_for(face), text, size)
+    end
+
+    # `#measure` of every prefix of `text`, in one pass and uncached. See
+    # `RaylibCompose.measure_prefixes`.
+    def measure_prefixes(text : String, size : Int32, face : Face = Face::Regular) : Array(Int32)
+      RaylibCompose.measure_prefixes(font_for(face), text, size, @spacing)
     end
 
     # Where the pen stands after `text`, which is not `#measure`'s

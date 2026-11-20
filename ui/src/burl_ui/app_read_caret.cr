@@ -54,7 +54,11 @@ module Burl
       # Measured as prefix widths, never as a sum of character widths, for
       # the reason `#table_caret_span` gives: `#measure_text` adds spacing
       # between characters, so the two disagree, and the caret would sit
-      # between the wrong glyphs.
+      # between the wrong glyphs. All of a span's prefixes come from one
+      # `#measure_prefixes` pass, which answers what `#measure_text` of
+      # each prefix would. Measuring them one by one was quadratic in a
+      # row's length: a ~540 ms first click on a 3,000-line note
+      # (plan 1509).
       private def row_read_stops(line : StyledLine, row : Int32) : Array(ReadStop)
         stops = [] of ReadStop
         x = line.indent
@@ -67,8 +71,9 @@ module Burl
           if src && span.box.nil? && !span.text.empty?
             text = span.text
             left = 0
+            prefixes = measure_prefixes(text, span.size, span.face)
             text.size.times do |k|
-              right = measure_text(text[0, k + 1], span.size, span.face)
+              right = prefixes[k]
               offset = src[k]? || -1
               stops << ReadStop.new(row, x + left, right - left, offset) if offset >= 0
               left = right

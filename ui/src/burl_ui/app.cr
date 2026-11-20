@@ -4425,6 +4425,14 @@ module Burl
         @faces.measure(text, size, face)
       end
 
+      # `#measure_text` of each prefix of `text`, in one pass: element k is
+      # `measure_text(text[0, k + 1], size, face)`. See
+      # `RaylibCompose.measure_prefixes`.
+      private def measure_prefixes(text : String, size : Int32,
+                                   face : Fonts::Face = Fonts::Face::Regular) : Array(Int32)
+        @faces.measure_prefixes(text, size, face)
+      end
+
       # --- burl as a Clay render target (#216) ---
       #
       # `Burl::UI::ClayRender` walks a `ClayCR::RenderCommands` and calls
