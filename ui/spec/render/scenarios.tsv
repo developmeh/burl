@@ -4480,6 +4480,11 @@ dictionary-selection-moved	edit-body,type:teh.,right-click:421:17,spell-learn,se
 # after pressing Delete once, with the row red and reading `forget adn?`
 # and the word still in the file.
 dictionary-armed	edit-body,type:teh.,right-click:421:17,spell-learn,select-all,type:adn.,right-click:421:17,spell-learn,dictionary,dictionary-forget
+# **Plan 285 backlog, 656:** a press in the guidance accept strip's band
+# while the word list is open and a word is armed leaves it armed and
+# the list as it was: the list arm runs only inside the tree pane, which
+# ends at `#content_h`, above every strip.
+dictionary-strip-click	expand-all,down,down,down,down,dictionary,dictionary-forget,click:200:415
 # ...and the second press, which is #252 closed in one frame: the row is
 # gone from the list, the header counts one, and `teh` is the control --
 # still there, four pixels from the word that is not.

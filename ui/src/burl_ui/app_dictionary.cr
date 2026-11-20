@@ -307,11 +307,16 @@ module Burl
       # disarms rather than doing nothing, so "I did not mean that" is
       # any click at all rather than a gesture somebody has to know.
       def handle_dictionary_click(px : Int32, py : Int32) : Nil
-        # Below the last drawable row is the footer, not more list --
-        # the guard `#handle_find_click` and `#handle_tree_click` both
-        # carry, and for the same reason: the rows are virtualised, so
-        # without it a press on the save-state text resolves to a
-        # scrolled-past word nobody can see.
+        # Below the last drawable row is the footer, not more list: the
+        # rows are virtualised, so a press there must not resolve to a
+        # scrolled-past word nobody can see. `footer_y`, where
+        # `#handle_find_click` and `#handle_tree_click` ask `content_h`,
+        # because the strips between the two (the guidance and shader
+        # offers, the search drawer) never reach this method: a strip
+        # takes its own press first (`#update_guidance_offer`,
+        # `#update_shader_offer`), and `#handle_click` sends only a press
+        # inside `@panes.tree`, which ends at `content_h`, to this arm
+        # (plan 285's backlog, 656; scenario `dictionary-strip-click`).
         return if py >= footer_y
         disarm_dictionary!
         return if py < dictionary_list_top

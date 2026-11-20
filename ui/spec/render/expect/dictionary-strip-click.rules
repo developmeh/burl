@@ -1,0 +1,8 @@
+# Plan 285 backlog, 656. `Another one` (row 4) has unaccepted guidance,
+# so its accept strip is up (the region below is the fixture firing); the
+# word list is open with `adn` armed, and the press at y 415 is inside the
+# strip's band (402..430) and above the footer (430).
+mode Dictionary
+dictionary_words adn, teh
+dictionary_armed adn
+region panel.guidance_offer 0 402 800 28
