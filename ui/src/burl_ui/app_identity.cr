@@ -3,6 +3,7 @@ require "raylib-widgets/line_edit"
 require "./app"
 require "./footer"
 require "./app_identity_draw"
+require "./app_identity_link"
 
 module Burl
   module UI
@@ -107,6 +108,31 @@ module Burl
 
       # ------------------------------------------------ the walkthrough
 
+      # "manage..." on the machines row (ID1-LINK). Reads the file only: no
+      # `~/.ssh`, no agent, until Link is pressed. Here rather than beside
+      # the rest of linking in `app_identity_link.cr` because the dialog's
+      # state is written in this file only (`nix/arch`, "app state is
+      # written in one file"); linking moves it through `#identity_show!`
+      # and `#identity_say!`.
+      def open_machines_panel! : Nil
+        close_settings_dropdowns!
+        @settings_menu.close
+        @mode = Mode::Identity
+        arm_identity_press!
+        identity_show!("machines")
+      end
+
+      # The dialog's step, with its error line cleared.
+      protected def identity_show!(step : String) : Nil
+        @identity_step = step
+        @identity_error = nil
+      end
+
+      # The dialog's error line: why the last press did nothing, or nil.
+      protected def identity_say!(line : String?) : Nil
+        @identity_error = line
+      end
+
       # The door: "set up..." or "change..." (`for_file` false) and
       # "pin..." (true). Reads `~/.ssh` and asks the agent which keys it
       # holds, here and only here.
@@ -179,12 +205,14 @@ module Burl
       end
 
       def identity_choose_next! : Nil
+        return unless @identity_step == "key"
         n = identity_options.size
         @identity_choice = (@identity_choice + 1) % n if n > 0
         @identity_error = nil
       end
 
       def identity_choose_prev! : Nil
+        return unless @identity_step == "key"
         n = identity_options.size
         @identity_choice = (@identity_choice - 1) % n if n > 0
         @identity_error = nil
@@ -199,9 +227,10 @@ module Burl
       def identity_next! : Nil
         @identity_error = nil
         case @identity_step
-        when "key"   then identity_take_key!
-        when "agent" then identity_add_to_agent!
-        when "name"  then identity_turn_on!
+        when "key"      then identity_take_key!
+        when "agent"    then identity_add_to_agent!
+        when "name"     then identity_turn_on!
+        when "machines" then open_link_picker!
         end
       end
 
@@ -210,6 +239,7 @@ module Burl
         case @identity_step
         when "agent" then @identity_step = "key"
         when "name"  then @identity_step = @identity_made && !identity_agent_holds?(@identity_root) ? "agent" : "key"
+        when "link"  then @identity_step = "machines"
         end
       end
 
@@ -443,6 +473,7 @@ module Burl
             j.field "global", identity_global.try(&.name) || "off"
             j.field "file", identity_pinned? ? "pinned" : "follows"
             j.field "unreadable", identity_unreadable ? "yes" : "no"
+            j.field "machines_row", machines_row_shown? ? machines_row_label : "absent"
             if @mode == Mode::Identity
               j.field "step", @identity_step
               j.field "title", identity_title
@@ -453,6 +484,7 @@ module Burl
               j.field "name", @identity_name_field.text
               j.field "passphrase_length", @identity_pass_field.text.size.to_s
               j.field "error", @identity_error || ""
+              manifest_link(j) if @identity_step.in?("machines", "link")
             end
           end
         end
@@ -471,6 +503,12 @@ module Burl
           "identity-scope"       => -> { identity_toggle_scope! },
           "identity-next"        => -> { identity_next! },
           "identity-back"        => -> { identity_back! },
+          # ID1-LINK: the machines row's door and the dialog's Link a machine....
+          "identity-machines"  => -> { open_machines_panel! },
+          "identity-link-open" => -> { open_link_picker! },
+          # The picker's wheel, one row down, for a scenario that scrolls past
+          # rows sorted first (burl-support2's L4).
+          "identity-link-scroll" => -> { link_scroll_by!(1) },
         })
       end
     end

@@ -301,8 +301,9 @@ module Burl
           script_line_hover!(step[11..].to_i)
         else
           # The Serve panel's list: `disc:`, `disc-click:`, `disc-hover:`
-          # and `pull-pin-fetching:` (app_discovery_fixtures.cr).
-          return run_disc_step(step)
+          # and `pull-pin-fetching:` (app_discovery_fixtures.cr); and the
+          # Link a machine picker's `link-machine:<row>` (app_identity_link.cr).
+          return run_link_step(step) || run_disc_step(step)
         end
         true
       end

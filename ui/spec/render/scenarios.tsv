@@ -8410,3 +8410,20 @@ recipe-verb-reaccept	recipe-accept,recipe-accept-confirm,expand-all,down,down,ed
 # which refuses; -tall-end pages to the end, where accept is live.
 recipe-verb-accept-tall	recipe-accept,recipe-accept-confirm	4	1280x800
 recipe-verb-accept-tall-end	recipe-accept,recipe-accept-page-down,recipe-accept-page-down	4	1280x800
+
+# Plan 411 ID1-LINK (REVIEW 1555): the Settings row "Machines: N linked"
+# (link-settings-row), the Identity dialog it opens (link-dialog) and the
+# Link a machine picker (link-picker), each with and without other
+# machines in the file. seed/link-*.sql holds five real roots and four
+# real halves, so every state the dialog draws is computed from
+# signatures that verify; `-empty` has identity on and no other machine.
+link-settings-row	settings	4	1280x800
+link-dialog	settings,identity-machines	4	1280x800
+link-dialog-empty	settings,identity-machines	4	1280x800
+link-picker	settings,identity-machines,identity-link-open	4	1280x800
+link-picker-empty	settings,identity-machines,identity-link-open	4	1280x800
+# burl-support2's L4: more machines ask than fit. seed/link-picker-more.sql
+# is link-picker's plus ten roots named "0000-n", which sort first; the
+# picker is scrolled three rows, so its line says how many sit above and
+# below (panel.identity.more).
+link-picker-more	settings,identity-machines,identity-link-open,identity-link-scroll,identity-link-scroll,identity-link-scroll	4	1280x800

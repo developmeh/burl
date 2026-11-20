@@ -1,0 +1,8 @@
+# Plan 411 ID1-LINK, link-settings-row mark 1: with identity on, the row under
+# "Identity: lenovo" counts the complete links in this file. pauls-mbp is
+# linked; studio-pi (pending) and mac-mini (its half alone) are not counted.
+mode Settings
+identity global lenovo
+identity machines_row Machines: 1 linked
+region_count panel.settings.identity_row 1
+region_count panel.settings.machines_row 1

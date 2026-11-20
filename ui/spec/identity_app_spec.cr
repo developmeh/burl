@@ -555,3 +555,337 @@ describe "the pause after an agent that did not answer (burl-fable)" do
     end
   end
 end
+
+# Plan 411 ID1-LINK (REVIEW 1555): the machines row, the Identity dialog
+# and the picker, driven by the verbs the link-* scenarios use, with a real
+# agent signing this machine's half.
+class Burl::UI::App
+  def idapp_error : String?
+    @identity_error
+  end
+
+  def idapp_choice : Int32
+    @identity_choice
+  end
+
+  # What the picker drew on the last frame, as `draw_link_pick_step` leaves it.
+  def idlink_seen=(fingerprints : Array(String)) : Nil
+    @link_seen = fingerprints.each_with_index.to_h { |fp, i| {i, fp} }
+  end
+
+  # The machine under the pointer when the button went down (M1).
+  def idlink_pressed=(fingerprint : String?) : Nil
+    @link_pressed = fingerprint
+  end
+
+  # How many picker rows the last frame fitted (L4).
+  def idlink_fit=(rows : Int32) : Nil
+    @link_fit = rows
+  end
+
+  def idlink_seen_from(first : Int32, fingerprints : Array(String)) : Nil
+    @link_seen = fingerprints.each_with_index.to_h { |fp, i| {first + i, fp} }
+  end
+
+  # The next frame: `machines_row_shown?` is decided once a frame.
+  def idlink_tick : Nil
+    @frame += 1
+  end
+end
+
+private def idlink_key(agent : IdentityAppSpecAgent, name : String, add : Bool) : Burl::Identity::Root
+  path = File.join(agent.dir, ".ssh", "#{name}_ed25519")
+  agent.ssh("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", name, "-f", path])
+  agent.ssh("ssh-add", [path]) if add
+  Burl::Identity::Root.from_pub("#{path}.pub", name).not_nil!
+end
+
+private def idlink_halves(db) : Int64
+  db.db.scalar("SELECT count(*) FROM cross_signatures").as(Int64)
+end
+
+describe "linking a machine (ID1-LINK)" do
+  it "signs this machine's half from the picker, lists the machine as pending, and as linked once its half arrives" do
+    with_idapp do |app, agent, store, db|
+      home = idlink_key(agent, "lenovo", add: true)
+      mac = idlink_key(agent, "mac", add: true)
+      store.update! { |c| c.global = home }
+      Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, mac) }
+      app.idapp_step("settings")
+      app.machines_row_label.should eq("Machines: none linked")
+      app.idapp_step("identity-machines")
+      app.idapp_state[0].should eq("machines")
+      app.link_listed.should be_empty
+      app.idapp_step("identity-link-open")
+      app.idapp_state[0].should eq("link")
+      app.link_candidates.map(&.name).should eq(["mac"])
+      app.idapp_step("link-machine:0")
+      app.idapp_error.should be_nil
+      app.idapp_state[0].should eq("machines")
+      idlink_halves(db).should eq(1)
+      app.link_listed.map { |m| {m.name, m.state} }.should eq([{"mac", Burl::Identity::Link::State::Pending}])
+      app.link_candidates.should be_empty
+      app.linked_count.should eq(0)
+      # The Mac's half arrives (as with its copy): the link completes by itself.
+      signature = store.signer(mac).sign(Burl::Identity::Link.statement(mac.fingerprint, home.fingerprint))
+      Burl::WriteTransaction.open(db.db) do |conn|
+        conn.exec("INSERT INTO cross_signatures (signer_fingerprint, signed_fingerprint, signature) VALUES (?, ?, ?)",
+          mac.fingerprint, home.fingerprint, signature)
+      end
+      app.link_listed.map { |m| {m.name, m.state} }.should eq([{"mac", Burl::Identity::Link::State::Linked}])
+      app.machines_row_label.should eq("Machines: 1 linked")
+    end
+  end
+
+  it "refuses with the ssh-add line when the agent does not hold this machine's key, and writes nothing" do
+    with_idapp do |app, agent, store, db|
+      home = idlink_key(agent, "lenovo", add: false)
+      mac = idlink_key(agent, "mac", add: false)
+      store.update! { |c| c.global = home }
+      Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, mac) }
+      app.idapp_step("settings")
+      app.idapp_step("identity-machines")
+      app.idapp_step("identity-link-open")
+      app.idapp_step("link-machine:0")
+      app.idapp_state[0].should eq("link")
+      app.idapp_error.not_nil!.should contain("run ssh-add #{File.join(agent.dir, ".ssh", "lenovo_ed25519").sub(agent.dir, "~")}")
+      idlink_halves(db).should eq(0)
+      app.link_candidates.map(&.name).should eq(["mac"])
+    end
+  end
+
+  it "goes back from the picker to the dialog, opens it with Enter, and moves no unseen choice" do
+    with_idapp do |app, agent, store, _|
+      store.update! { |c| c.global = idlink_key(agent, "lenovo", add: false) }
+      app.idapp_step("settings")
+      app.idapp_step("identity-machines")
+      app.idapp_step("identity-next")
+      app.idapp_state[0].should eq("link")
+      before = app.idapp_choice
+      app.idapp_step("identity-choose-next")
+      app.idapp_step("identity-choose-prev")
+      app.idapp_step("identity-choose-next")
+      app.idapp_choice.should eq(before)
+      app.idapp_step("identity-back")
+      app.idapp_state[0].should eq("machines")
+      app.idapp_step("escape")
+      app.mode.should_not eq(Burl::UI::App::Mode::Identity)
+    end
+  end
+
+  it "draws no machines row with identity off, and the rows below close up into its place" do
+    with_idapp do |app, agent, store, _|
+      app.idapp_step("settings")
+      off_rows = app.settings_form_rows
+      app.settings_row_present?(Burl::UI::App::SETTINGS_ROW_MACHINES).should be_false
+      gap_off = app.settings_control_bounds(Burl::UI::App::SETTINGS_ROW_THIS_FILE).y -
+                app.settings_control_bounds(Burl::UI::App::SETTINGS_ROW_IDENTITY).y
+      gap_off.should eq(Burl::UI::App::SETTINGS_ROW_H)
+      store.update! { |c| c.global = idlink_key(agent, "lenovo", add: false) }
+      app.idlink_tick
+      app.settings_row_present?(Burl::UI::App::SETTINGS_ROW_MACHINES).should be_true
+      app.settings_form_rows.should eq(off_rows + 1)
+      gap_on = app.settings_control_bounds(Burl::UI::App::SETTINGS_ROW_THIS_FILE).y -
+               app.settings_control_bounds(Burl::UI::App::SETTINGS_ROW_IDENTITY).y
+      gap_on.should eq(2 * Burl::UI::App::SETTINGS_ROW_H)
+    end
+  end
+end
+
+private def idlink_signed_for(db, signer : String) : Array(String)
+  db.db.query_all("SELECT k.name FROM cross_signatures c JOIN identity_keys k ON k.fingerprint = c.signed_fingerprint WHERE c.signer_fingerprint = ? ORDER BY k.name",
+    signer, as: String)
+end
+
+describe "a Link press when the picker's list changes under it (ID1-LINK)" do
+  it "signs for the machine the row showed, and signs nothing when the row now holds another" do
+    with_idapp do |app, agent, store, db|
+      home = idlink_key(agent, "lenovo", add: true)
+      nas = idlink_key(agent, "nas", add: false)
+      box = idlink_key(agent, "box", add: false)
+      store.update! { |c| c.global = home }
+      Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, nas) }
+      app.idapp_step("settings")
+      app.idapp_step("identity-machines")
+      app.idapp_step("identity-link-open")
+      # The picker drew nas, alone, at row 0.
+      app.link_candidates.map(&.name).should eq(["nas"])
+      app.idlink_seen = [nas.fingerprint]
+      # A drain lands before the press is handled: box sorts first.
+      Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, box) }
+      app.link_candidates.map(&.name).should eq(["box", "nas"])
+      app.idlink_pressed = nas.fingerprint
+      app.link_press!(0)
+      app.idapp_error.should eq(Burl::UI::App::LINK_LIST_CHANGED)
+      idlink_signed_for(db, home.fingerprint).should be_empty
+      app.idapp_state[0].should eq("link")
+      # The next frame draws both; a press on nas's row signs nas, by its fingerprint.
+      app.idlink_seen = [box.fingerprint, nas.fingerprint]
+      app.idlink_pressed = nas.fingerprint
+      app.link_press!(1)
+      app.idapp_error.should be_nil
+      idlink_signed_for(db, home.fingerprint).should eq(["nas"])
+    end
+  end
+
+  it "signs nothing for a press on the picker's first frame, before any row was seen" do
+    with_idapp do |app, agent, store, db|
+      home = idlink_key(agent, "lenovo", add: true)
+      nas = idlink_key(agent, "nas", add: false)
+      store.update! { |c| c.global = home }
+      Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, nas) }
+      app.idapp_step("settings")
+      app.idapp_step("identity-machines")
+      app.idapp_step("identity-link-open")
+      app.link_press!(0)
+      app.idapp_error.should eq(Burl::UI::App::LINK_LIST_CHANGED)
+      idlink_signed_for(db, home.fingerprint).should be_empty
+    end
+  end
+
+  # burl-support2's M1: raygui fires Link on the release, wherever the
+  # press began, and the list can re-sort while the button is held. Here
+  # the press goes down on nas, a drain lands mid-hold, the next frame
+  # draws box in row 0, and the release lands on row 0's Link. The row
+  # and the last frame agree on box, and nothing was ever pressed on box.
+  it "signs nothing when the list re-sorts while the button is held, though the last frame agreed" do
+    with_idapp do |app, agent, store, db|
+      home = idlink_key(agent, "lenovo", add: true)
+      nas = idlink_key(agent, "nas", add: false)
+      box = idlink_key(agent, "box", add: false)
+      store.update! { |c| c.global = home }
+      Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, nas) }
+      app.idapp_step("settings")
+      app.idapp_step("identity-machines")
+      app.idapp_step("identity-link-open")
+      app.idlink_seen = [nas.fingerprint]
+      app.idlink_pressed = nas.fingerprint
+      Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, box) }
+      # The frames drawn while held: row 0 is box, and the last one says so.
+      app.idlink_seen = [box.fingerprint, nas.fingerprint]
+      app.link_candidates[0].name.should eq("box")
+      app.link_press!(0)
+      app.idapp_error.should eq(Burl::UI::App::LINK_LIST_CHANGED)
+      idlink_signed_for(db, home.fingerprint).should be_empty
+    end
+  end
+
+  it "signs nothing for a release on Link when the press began somewhere else" do
+    with_idapp do |app, agent, store, db|
+      home = idlink_key(agent, "lenovo", add: true)
+      nas = idlink_key(agent, "nas", add: false)
+      store.update! { |c| c.global = home }
+      Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, nas) }
+      app.idapp_step("settings")
+      app.idapp_step("identity-machines")
+      app.idapp_step("identity-link-open")
+      app.idlink_seen = [nas.fingerprint]
+      app.idlink_pressed = nil
+      app.link_press!(0)
+      app.idapp_error.should eq(Burl::UI::App::LINK_LIST_CHANGED)
+      idlink_signed_for(db, home.fingerprint).should be_empty
+      # Control: the same release, pressed on nas, signs nas.
+      app.idlink_pressed = nas.fingerprint
+      app.link_press!(0)
+      idlink_signed_for(db, home.fingerprint).should eq(["nas"])
+    end
+  end
+
+  # burl-support2's residual on M1: the list re-sorts on the very frame
+  # the button goes down. The person saw nas in row 0; the press frame
+  # draws box there, and so does every frame until the release. The press
+  # must capture what row 0 showed before it, nas, so nothing is signed.
+  it "signs nothing when the list re-sorts on the press frame itself" do
+    with_idapp do |app, agent, store, db|
+      home = idlink_key(agent, "lenovo", add: true)
+      nas = idlink_key(agent, "nas", add: false)
+      box = idlink_key(agent, "box", add: false)
+      store.update! { |c| c.global = home }
+      Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, nas) }
+      app.idapp_step("settings")
+      app.idapp_step("identity-machines")
+      app.idapp_step("identity-link-open")
+      # The frame before the press showed nas in row 0.
+      app.idlink_seen = [nas.fingerprint]
+      Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, box) }
+      app.link_candidates[0].name.should eq("box")
+      # The press frame: box in row 0 as the button goes down.
+      app.link_press_begin!(0)
+      app.idlink_seen = [box.fingerprint, nas.fingerprint]
+      app.link_press!(0)
+      app.idapp_error.should eq(Burl::UI::App::LINK_LIST_CHANGED)
+      idlink_signed_for(db, home.fingerprint).should be_empty
+
+      # Control: pressed and released with box shown throughout, it signs box.
+      app.link_press_begin!(0)
+      app.link_press!(0)
+      idlink_signed_for(db, home.fingerprint).should eq(["box"])
+    end
+  end
+end
+
+# burl-support2's L4: a hostile copy's roots, named to sort first, must
+# not push a real machine out of the picker's reach.
+describe "the Link picker when more machines ask than fit (ID1-LINK)" do
+  it "scrolls to a machine below the attacker's rows, says how many more there are, and links the row it showed" do
+    with_idapp do |app, agent, store, db|
+      home = idlink_key(agent, "lenovo", add: true)
+      real = idlink_key(agent, "pauls-mbp", add: false)
+      store.update! { |c| c.global = home }
+      Burl::WriteTransaction.open(db.db) do |conn|
+        Burl::Identity.record_root!(conn, real)
+        10.times { |i| Burl::Identity.record_root!(conn, idlink_key(agent, "0000-#{i}", add: false)) }
+      end
+      app.idapp_step("settings")
+      app.idapp_step("identity-machines")
+      app.idapp_step("identity-link-open")
+      app.link_candidates.size.should eq(11)
+      app.link_candidates.last.name.should eq("pauls-mbp")
+      app.idlink_fit = 3
+      app.link_visible.map(&.name).should_not contain("pauls-mbp")
+      app.link_scroll_by!(100)
+      visible = app.link_visible
+      visible.size.should eq(3)
+      visible.last.name.should eq("pauls-mbp")
+      app.link_scroll_by!(-100)
+      app.link_visible.first.name.should eq("0000-0")
+      app.link_scroll_by!(8)
+      app.idlink_seen_from(8, app.link_visible.map(&.fingerprint))
+      app.idlink_pressed = real.fingerprint
+      app.link_press!(10)
+      app.idapp_error.should be_nil
+      idlink_signed_for(db, home.fingerprint).should eq(["pauls-mbp"])
+    end
+  end
+end
+
+class Burl::UI::App
+  def idlink_open_dropdowns! : Nil
+    @wrap_dropdown_open = true
+    @theme_dropdown_open = true
+    @animation_stop_dropdown_open = true
+  end
+
+  def idlink_dropdown_open? : Bool
+    settings_dropdown_open?
+  end
+end
+
+describe "opening the machines dialog from Settings (ID1-LINK, after RV2)" do
+  # "manage..." leaves Settings for the Identity dialog, so no Settings
+  # dropdown may stay open behind it: a flag left standing holds the
+  # panel's wheel and click-away. RV2 added a third dropdown (Animation
+  # stops); `close_settings_dropdowns!` is the one place that knows all
+  # of them, and this is the case a hand-closed pair would miss.
+  it "closes every Settings dropdown, Animation stops' included" do
+    with_idapp do |app, agent, store, _db|
+      store.update! { |c| c.global = idlink_key(agent, "lenovo", add: true) }
+      app.idapp_step("settings")
+      app.idlink_open_dropdowns!
+      app.idlink_dropdown_open?.should be_true
+      app.idapp_step("identity-machines")
+      app.idapp_state[0].should eq("machines")
+      app.idlink_dropdown_open?.should be_false
+    end
+  end
+end
