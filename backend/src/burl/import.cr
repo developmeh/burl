@@ -1392,13 +1392,33 @@ module Burl
              ((key = Database.file_key(source_path)) && key == Database.file_key(home_path))
       raise Refused.new("#{source_path} is this database, not a copy of it") if same
       raise Refused.new("#{source_path} does not exist") unless File.exists?(source_path)
-      # "At rest" is a precondition, not a hope: a non-empty WAL beside
-      # the source means somebody has it open mid-write, and a byte-wise
-      # scratch copy of just the main file would silently miss whatever
-      # that WAL holds.
+    end
+
+    # "At rest" is a precondition, not a hope: a non-empty WAL beside
+    # the source means somebody has it open mid-write, and a byte-wise
+    # scratch copy of just the main file would silently miss whatever
+    # that WAL holds. Asked under the source's lock, before the copy and
+    # again after it (`.copy_source_at_rest`).
+    private def self.refuse_unless_at_rest!(source_path : String) : Nil
       wal = "#{source_path}-wal"
       if File.exists?(wal) && !File.size(wal).zero?
         raise Refused.new("#{source_path} is not at rest (its WAL is not empty) -- close it and retry")
+      end
+    end
+
+    # Ticket #431: the copy is taken under the source's own lock, the one
+    # every burl's `#save` holds for its checkpoint, truncate and tail
+    # rewrite -- the steps that tear a whole-file copy (ADR-0017). So a
+    # second burl mid-save on the source makes the drain wait, not copy a
+    # torn file. A commit is not a save and takes no lock, so the WAL is
+    # read again after the copy: one that grew meanwhile means the scratch
+    # is short of it, and the drain refuses. Only the copy is held, never
+    # the merge, and a `cp` sibling with no WAL drains as before.
+    private def self.copy_source_at_rest(source_path : String, scratch : String) : Nil
+      Database.with_file_locked(source_path) do # rule:atrestlock
+        refuse_unless_at_rest!(source_path)
+        copy_source(source_path, scratch)
+        refuse_unless_at_rest!(source_path) # rule:atrestagain
       end
     end
 
@@ -1421,11 +1441,16 @@ module Burl
       consumed_detail : String?,
       scratch : String
 
+    # The source's bytes, copied to `scratch`.
+    private def self.copy_source(source_path : String, scratch : String) : Nil
+      File.copy(source_path, scratch)
+    end
+
     private def self.prepare(db : Database, source_path : String) : Prepared
       scratch = File.tempname("burl-import", ".burl")
       source =
         begin
-          File.copy(source_path, scratch)
+          copy_source_at_rest(source_path, scratch)
           read_source(db, scratch)
         rescue ex
           discard_scratch(scratch)
