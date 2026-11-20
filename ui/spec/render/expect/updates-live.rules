@@ -2,3 +2,4 @@
 # it is up joins the list, newest first, with no click.
 updates true
 updates_rows Late note | Getting started | Welcome
+footer_save unsaved - autosave in 5s

@@ -5,3 +5,4 @@ mode EditBody
 annotations 0
 annotations_toggle none
 region context.reflow 580 250 220 66
+footer_save unsaved - autosave in 2s

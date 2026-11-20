@@ -34,3 +34,4 @@ attachments outline.md (1.2 KB), talk.pdf (link)
 # The reopened parent (2026-09-24): `Format: plain >` is the marker
 # following the note, and there is no `View:` row over a plain note.
 context_menu New sibling, New child, Rename, Icon..., Copy reference >, Fork..., Format: plain >, Search in Second ro....., Archive, Delete
+footer_save unsaved - autosave in 5s

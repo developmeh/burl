@@ -5,3 +5,4 @@ mode Tree
 bell_popup false
 selected 1
 region_count panel.bell 0
+footer_save unsaved - autosave in 5s

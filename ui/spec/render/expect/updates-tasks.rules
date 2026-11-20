@@ -2,3 +2,4 @@
 # take turns in the main pane; the task list replaces the view.
 mode Tasks
 updates false
+footer_save unsaved - autosave in 5s

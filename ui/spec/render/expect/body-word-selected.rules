@@ -14,3 +14,4 @@ mode EditBody
 body_text alpha beta gammaStart here.
 body_selection 1
 body_selection_covers 428 41
+footer_save unsaved - autosave in 2s

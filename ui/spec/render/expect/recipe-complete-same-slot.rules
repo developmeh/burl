@@ -7,3 +7,4 @@ recipe_complete_stage slot
 recipe_complete_rows 3
 recipe_complete_row 2 Create note "Weekly"
 link_picker_open false
+footer_save unsaved - autosave in 2s

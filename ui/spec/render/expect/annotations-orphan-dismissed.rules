@@ -6,3 +6,4 @@ annotation 0 | mine at the desk a line that so.. 3
 annotation 1 | third line remarked 1
 region context.annotations 1060 250 220 66
 remarked_lines 2
+footer_save unsaved - autosave in 5s

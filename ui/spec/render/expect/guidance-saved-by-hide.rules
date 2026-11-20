@@ -12,3 +12,4 @@ selected 1
 mode Tree
 row 1 title Getting started
 region body.guidance 416 10 144 134
+footer_save unsaved - autosave in 5s

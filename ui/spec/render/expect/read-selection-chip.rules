@@ -5,3 +5,4 @@ read_selection A [the outline](attach-me.txt) and
 body_selection 1
 body_chips attach-me.txt:openable
 body_drawn A the outline and\nmore
+footer_save unsaved - autosave in 5s

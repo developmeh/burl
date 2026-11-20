@@ -47,3 +47,4 @@ body_text x 2026-08-23 2026-08-23 (A) Call Mom @phone +family\nx 2026-08-01 Buy 
 # drawing the box, moves the golden and leaves every other rule in
 # this file green.
 body_drawn [x] (A) Call Mom\n@phone +family\n[x] Buy milk\n@errands\n[ ] Write the +burl\ndesign addendum\n@desk, see [[Getting\nstarted]]\n[ ] (B) Review the\nrender goldens +burl
+footer_save unsaved - autosave in 5s

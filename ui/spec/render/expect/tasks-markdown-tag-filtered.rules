@@ -18,3 +18,4 @@ body_lines 8
 # The pane is declared as `body.results` (ADR-0041 §2), not `body`: a
 # held reference is the third state, and no editor rule is asked here.
 region body.results 400 0 160 430
+footer_save unsaved - autosave in 5s

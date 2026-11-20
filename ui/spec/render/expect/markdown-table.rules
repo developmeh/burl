@@ -23,3 +23,4 @@ body_text | Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain 
 # recorded a link nobody wrote" is a reachable way for this to go wrong.
 body_links none
 body_drawn 2 rows\nfilter:[ + row ]\nColumnRowsNotes\n^v^v^v\nfirst1a\nplain\ncell\nsecond22another\none
+footer_save unsaved - autosave in 5s

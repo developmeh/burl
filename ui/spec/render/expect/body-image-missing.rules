@@ -32,3 +32,4 @@ body_lines 4
 body_images nowhere.png:not attached, nowhere.png:not attached, nowhere.png:not attached
 attachments none
 body_drawn A diagram [image\nnot attached:\nnowhere.png] and\nprose after it
+footer_save unsaved - autosave in 5s

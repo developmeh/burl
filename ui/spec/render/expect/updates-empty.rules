@@ -5,3 +5,4 @@ updates_window looked
 updates_rows -
 region_count body.updates.row 0
 region_count body.updates.further 3
+footer_save unsaved - autosave in 5s

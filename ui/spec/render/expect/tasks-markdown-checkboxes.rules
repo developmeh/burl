@@ -57,3 +57,4 @@ body_text - [ ] 2026-08-23 write the ADR\n- [x] 2026-08-23 2026-08-23 read the t
 # which is exactly the asymmetry ADR-0031's Consequences describe for
 # the other grammar.
 body_drawn [ ] write the ADR\n[x] read the ticket\n[ ] record the\ngoldens
+footer_save unsaved - autosave in 5s

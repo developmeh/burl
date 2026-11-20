@@ -37,3 +37,4 @@ selected 0
 # seed added -- a `none` that no fixture in the suite could contradict
 # would be asserting the corpus, not the code.
 link_picker_archived none
+footer_save unsaved - autosave in 2s

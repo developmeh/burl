@@ -5,3 +5,4 @@ mode Tree
 read_focus yes
 read_caret before the plain text
 body_drawn Bold, italic, and\ncoloured runs\n\nlive beside the plain\ntext, not inside it.
+footer_save unsaved - autosave in 5s

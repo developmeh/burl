@@ -24,3 +24,4 @@ mode EditBody
 format markdown
 body_text # Flush left\n   # Three spaces in\n    # Four spaces in
 body_lines 4
+footer_save unsaved - autosave in 2s

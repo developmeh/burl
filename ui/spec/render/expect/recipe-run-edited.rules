@@ -6,3 +6,4 @@ recipe_run_panel steps
 recipe_run_status paused
 recipe_run_step 1 >  line 4  Archive
 row 1 title Inbox 2026-08-23
+footer_save unsaved - autosave in 5s

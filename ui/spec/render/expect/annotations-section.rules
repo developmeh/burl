@@ -14,3 +14,4 @@ region context.annotations 1060 250 220 88
 annotations_toggle [expand all]
 # The remark is retired, not deleted, and is not a remarked line.
 remarked_lines 2
+footer_save unsaved - autosave in 5s

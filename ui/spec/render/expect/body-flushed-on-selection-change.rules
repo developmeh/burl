@@ -10,3 +10,4 @@ mode Tree
 row 0 title Welcome
 body_text EDITED-Start here.
 body_drawn EDITED-Start here.
+footer_save unsaved - autosave in 5s

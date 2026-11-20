@@ -53,3 +53,4 @@ body_lines 19
 calendar_month 2026-08
 calendar_scroll 0
 task_counts 9 open - 0 done
+footer_save unsaved - autosave in 5s

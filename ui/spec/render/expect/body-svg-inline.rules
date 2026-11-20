@@ -30,3 +30,4 @@ body_images svg-frame.svg:drawn
 body_image_size svg-frame.svg 144 81
 attachments svg-frame.svg (1.5 KB)
 body_drawn \n\n\n\nafter the frame
+footer_save unsaved - autosave in 5s

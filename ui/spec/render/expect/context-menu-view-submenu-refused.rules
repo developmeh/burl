@@ -15,3 +15,4 @@ row 1 title Second root note
 row 1 rendered_as occluded
 context_menu New sibling, New child, Rename, Icon..., Copy reference >, Fork..., Format: plain >, Search in Second ro....., Archive, Delete
 context_submenu none
+footer_save unsaved - autosave in 5s

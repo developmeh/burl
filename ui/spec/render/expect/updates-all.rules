@@ -3,3 +3,4 @@
 updates true
 updates_window all
 region_count body.updates.row 6
+footer_save unsaved - autosave in 5s

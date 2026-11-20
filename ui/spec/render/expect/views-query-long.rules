@@ -8,3 +8,4 @@ region_within context.filters.query.field.caret context.filters.query.field
 region_count context.filters.query.field.text 1
 region_within context.filters.query.field.text context.filters.query.field
 region_ink context.filters.query.field.text
+footer_save unsaved - autosave in 5s

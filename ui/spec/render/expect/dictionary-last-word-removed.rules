@@ -18,3 +18,4 @@ dictionary_armed none
 rows 0
 selected 0
 body_text adn.
+footer_save unsaved - autosave in 2s

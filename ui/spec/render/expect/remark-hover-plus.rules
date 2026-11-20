@@ -10,3 +10,4 @@ region body.line_hover 414 30 146 22
 region body.remark_plus 405 30 11 22
 region body.remark_mark 413 8 3 22
 region body.remark_mark 413 52 3 22
+footer_save unsaved - autosave in 5s

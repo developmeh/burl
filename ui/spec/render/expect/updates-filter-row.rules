@@ -7,3 +7,4 @@ selected 1
 seen_view false
 region_count body.asked_tint 1
 region_count body.updates_back 1
+footer_save unsaved - autosave in 5s

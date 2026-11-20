@@ -3,3 +3,4 @@
 # the `down,up` there really left the remarked note and came back.
 mode Tree
 annotations 0
+footer_save unsaved - autosave in 5s

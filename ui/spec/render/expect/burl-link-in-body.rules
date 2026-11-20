@@ -40,3 +40,4 @@ body_links_fit
 # would rewrite somebody's graph as a side effect of pasting a URL, and
 # that would be a decision nobody made.
 links_out none
+footer_save unsaved - autosave in 5s

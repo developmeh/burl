@@ -12,3 +12,4 @@ recipe_complete_row 4 Review the week {week: date}  verb note  Verbs
 recipe_complete_row 5 Rename attachment {file: attachment} of {note: note} to {name: text}  built-in  attachment.rename
 recipe_complete_row 6 Rename {id: note} to {title: text}  built-in  note.retitle
 recipe_complete_footer 6 of 12 shown; this notebook's verbs first, then built-ins  .  Up and Down scroll
+footer_save unsaved - autosave in 2s

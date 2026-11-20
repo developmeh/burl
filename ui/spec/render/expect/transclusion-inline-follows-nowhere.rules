@@ -11,3 +11,4 @@
 mode EditBody
 selected 5
 body_text see ![[A nested note::00000000000000000000000000000188|the claim]]
+footer_save unsaved - autosave in 2s

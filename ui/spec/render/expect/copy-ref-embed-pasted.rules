@@ -14,3 +14,4 @@ format markdown
 body_text ![[A nested note::00000000000000000000000000000188|Depth 2, with a bold claim, an italic]]
 body_drawn A nested note ›\nDepth 2, with a bold claim, an italic aside, and some inline code.\n
 links_out A nested note
+footer_save unsaved - autosave in 5s

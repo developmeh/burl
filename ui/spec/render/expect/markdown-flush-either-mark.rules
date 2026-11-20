@@ -42,3 +42,4 @@ links_out none
 # What the reader sees of it (#309): both lines drawn as ticked tasks,
 # every date on no pixel of the frame.
 body_drawn [x] write the ADR\n[x] read the ticket
+footer_save unsaved - autosave in 5s

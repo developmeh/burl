@@ -22,3 +22,4 @@ note_find_bands 1
 # On row 4, 2 px under its tint as every reading band is (y read off
 # the render; x and w too, not predicted).
 note_find_current_band 507 156 75 22
+footer_save unsaved - autosave in 5s

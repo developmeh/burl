@@ -8,3 +8,4 @@ updates_back true
 seen_view true
 region_count body.updates_back 1
 author_card none
+footer_save unsaved - autosave in 4s

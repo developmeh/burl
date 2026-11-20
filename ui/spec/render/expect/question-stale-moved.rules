@@ -11,3 +11,4 @@ selected 3
 row 3 title A nested note
 body_text ## New one? {single}\n\n- [ ] Yes\n- [ ] No\n\n## Ship it? {single}\n\n- [ ] Yes\n- [ ] Not yet\n- [ ] Other: ___\n\n## Which platforms? {multi}\n\n- [ ] Linux\n- [ ] macOS\n- [ ] Windows\n\n## What should the release be called? {single}\n\n- [ ] ___\n\n## Plain heading\n\n- [ ] 2026-08-23 an ordinary task
 body_drawn New one?pick one\n\n( ) Yes\n( ) No\n\nShip it?pick one\n\n( ) Yes\n( ) Not yet\n( ) Other: \n\nWhich platforms?pick any\n\n[ ] Linux\n[ ] macOS\n[ ] Windows\n\nWhat should the release be called?short answer\n\n\n\nPlain heading\n\n[ ] an ordinary task
+footer_save unsaved - autosave in 5s

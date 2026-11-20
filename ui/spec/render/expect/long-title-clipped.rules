@@ -30,3 +30,4 @@ row 1 depth 0
 # antialiasing) and the whole frame moves by 1358 pixels. With it, the
 # strip is 7310 pixels of background and nothing else.
 pane_gap_clear
+footer_save unsaved - autosave in 5s

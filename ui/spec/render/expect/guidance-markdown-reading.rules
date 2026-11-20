@@ -8,3 +8,4 @@ selected 1
 # row; leaving the editor keeps the offset, clamped to the 7 rendered
 # rows (BUG PASTEFOLLOW, note 798).
 guidance_scroll 3 7 4
+footer_save unsaved - autosave in 5s

@@ -10,3 +10,4 @@ body_selection 2
 # drag ended on row 1 (y 30-52).
 body_selection_covers 456 14
 body_selection_covers 426 36
+footer_save unsaved - autosave in 2s

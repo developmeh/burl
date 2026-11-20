@@ -19,3 +19,4 @@ row 1 title Getting started
 # what turned the just-typed text into a `links` row -- without it the
 # list here would be the seeded pair alone.
 backlinks A nested note, Second root note, Welcome
+footer_save unsaved - autosave in 5s

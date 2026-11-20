@@ -51,3 +51,4 @@ links_out none
 # the rendering is the bytes, character for character, and this file's
 # two assertions are the same string twice on purpose.
 body_drawn [ ] write the ADR\n[x] read the ticket\n[ ] record the\ngoldens
+footer_save unsaved - autosave in 5s

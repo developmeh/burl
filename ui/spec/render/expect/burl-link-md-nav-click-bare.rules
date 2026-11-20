@@ -14,3 +14,4 @@ row 1 title Getting started
 # A note-level link lands in whatever mode the reader was in
 # (`App#follow_burl_link!`): it named a note, not a position in one.
 body_drawn D2 tree spike.
+footer_save unsaved - autosave in 5s

@@ -3,3 +3,4 @@
 mode Decorate
 binding divider none
 decorate_line divider - none (undecorated) - click another region, or Esc leaves
+footer_save unsaved - autosave in 5s

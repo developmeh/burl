@@ -8,3 +8,4 @@ region_within context.todo.pairs_field.caret context.todo.pairs_field
 region_count context.todo.pairs_field.text 1
 region_within context.todo.pairs_field.text context.todo.pairs_field
 region_ink context.todo.pairs_field.text
+footer_save unsaved - autosave in 2s

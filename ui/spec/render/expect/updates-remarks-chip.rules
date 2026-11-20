@@ -3,3 +3,4 @@ updates true
 updates_remarks_filter true
 updates_filter false
 updates_rows Welcome
+footer_save unsaved - autosave in 5s

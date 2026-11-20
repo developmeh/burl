@@ -38,3 +38,4 @@ format todotxt
 row 5 title Second root note
 body_text Plan the release +burl\n\n    (A) Draft the notes with Paul @desk\n    Ask Paul about [[Getting started]] @phone
 body_links Getting started
+footer_save unsaved - autosave in 2s

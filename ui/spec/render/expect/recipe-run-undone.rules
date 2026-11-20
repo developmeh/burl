@@ -5,3 +5,4 @@ recipe_run_panel steps
 recipe_run_status stopped
 recipe_run_line This run was undone: everything it wrote was taken back.
 row 1 title Inbox
+footer_save unsaved - autosave in 5s

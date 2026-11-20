@@ -23,3 +23,4 @@ body_text Fence:\n\n```\na = "[[Getting started::0de0000000000000000000000000000
 body_drawn Fence:\n\n¯\_(ツ)_/¯\na = "[[Getting started]]"\nb = "![[Getting started]]"\n\nIndented:\n\n¯\_(ツ)_/¯\nc = [[Getting started]]\n\nSpan [[Getting started]] here.
 body_links Getting started, Getting started, Getting started, Getting started
 body_links_dangling Getting started
+footer_save unsaved - autosave in 5s

@@ -12,3 +12,4 @@ format recipe
 body_text Recipe: Start my day\n  Tidy [[Second root note]]
 recipe_lint_count 1
 recipe_lint 2:2-27 No verb reads this step.
+footer_save unsaved - autosave in 5s

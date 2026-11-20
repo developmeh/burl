@@ -7,3 +7,4 @@ read_caret none
 read_kept before Line 30.
 read_kept_at 426 648
 read_kept_ink 200 200 200
+footer_save unsaved - autosave in 5s

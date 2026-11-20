@@ -15,3 +15,4 @@ body_text D2 tree spike.
 format markdown
 backlinks A nested note, Second root note
 body_links none
+footer_save unsaved - autosave in 5s

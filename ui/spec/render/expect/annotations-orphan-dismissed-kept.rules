@@ -7,3 +7,4 @@ annotation 0 | mine at the desk a line that so.. 3
 annotation 1 | third line remarked 1
 region context.annotations 1060 250 220 66
 body_drawn mine at the desk a line that somebody remarked on while it was being edited a plain\nline under it third line remarked
+footer_save unsaved - autosave in 5s

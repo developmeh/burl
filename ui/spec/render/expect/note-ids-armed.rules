@@ -13,3 +13,4 @@ row 0 id 1
 row 0 id_ink row
 row 0 title_clip 353
 row 1 id 6
+footer_save unsaved - autosave in 5s

@@ -16,3 +16,4 @@ body_drawn Ship it?\npick one - answered\n\n(o) Yes\n( ) No\n( ) Later\n\nAlso\n
 body_lines 10
 body_actions todo-toggle:0 | todo-toggle:1 | todo-toggle:2 | todo-toggle:3
 task_counts 0 open - 2 done
+footer_save unsaved - autosave in 5s

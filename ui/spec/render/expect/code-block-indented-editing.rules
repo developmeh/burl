@@ -28,3 +28,4 @@ mode EditBody
 row 2 title Examples
 row 2 depth 1
 body_text Above.\n\n    def greet\n    end\n\n- an item\n    hanging indent
+footer_save unsaved - autosave in 2s

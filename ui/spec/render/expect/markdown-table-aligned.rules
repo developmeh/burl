@@ -21,3 +21,4 @@ body_links none
 # its names are one laid-out line and every column's `^` and `v` the next,
 # and no pair is drawn over a name.
 body_drawn 2 rows\nfilter:[ + row ]\nLeftCentreRight\n^v^v^v\nabc\nlongermiddle3.50\nleft
+footer_save unsaved - autosave in 5s

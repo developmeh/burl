@@ -29,3 +29,4 @@ body_actions embed-follow:0 | embed-image:0 | embed-image:0 | embed-follow:1 | e
 # picture, which was then drawn 22 px tall whatever its size.
 body_lines 31
 body_drawn Second root note\n\nThree cards: short, tall, and both.\n\nA nested note ›\nShort: \n\n\n\n\n\nA nested note ›\nTall: \n\n\n\n\n\n\n\n\nA nested note ›\nBoth:  \n\n\n\n\n\n\n\n
+footer_save unsaved - autosave in 5s

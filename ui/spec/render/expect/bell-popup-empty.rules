@@ -7,3 +7,4 @@ bell_rows -
 region_count panel.bell 1
 region_count panel.bell.row 0
 region_count panel.bell.open_updates 1
+footer_save unsaved - autosave in 5s

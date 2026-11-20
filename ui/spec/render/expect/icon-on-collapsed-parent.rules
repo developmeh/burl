@@ -46,3 +46,4 @@ row 1 title Second root note
 # constant; it moved this row's own title and nothing else on screen.
 row 0 slot_bbox 27 10 18 18
 row 1 slot_bbox 27 32 0 18
+footer_save unsaved - autosave in 5s

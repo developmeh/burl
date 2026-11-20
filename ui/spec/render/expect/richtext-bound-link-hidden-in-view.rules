@@ -47,3 +47,4 @@ body_links Getting started
 # which a golden cannot do.
 body_links_dangling Getting started
 body_drawn see [[Getting started]]\nBold, italic, and\ncoloured runs\n\nlive beside the plain\ntext, not inside it.
+footer_save unsaved - autosave in 5s

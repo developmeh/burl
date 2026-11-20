@@ -13,3 +13,4 @@ region body.remark_card 432 74 608 88
 region body.remark_triangle 405 38 11 6
 region body.remark_triangle 409 190 6 11
 body_drawn crystal\nputs 1\nputs 2\n1 remark on this line\n08-23 14:32\nwhy crystal and not shell\n+ add remark\n\nShip after the check is green. The tag goes to sr.ht last.
+footer_save unsaved - autosave in 5s

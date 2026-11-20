@@ -7,3 +7,4 @@ drag_copy grab 96 2
 selected 3
 lifted none
 footer_chip move
+footer_save unsaved - autosave in 5s

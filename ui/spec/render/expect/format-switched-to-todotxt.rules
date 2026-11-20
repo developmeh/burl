@@ -18,3 +18,4 @@ body_text Start here.
 # drawing it would leave `body_text` above green, unchanged, and
 # telling the next reader that the format switch still works.
 body_drawn [ ] Start here.
+footer_save unsaved - autosave in 5s

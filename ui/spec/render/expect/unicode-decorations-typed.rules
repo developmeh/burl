@@ -7,3 +7,4 @@ mode EditBody
 format markdown
 
 body_text ¯\_(ツ)_/¯ ಠ_ಠ
+footer_save unsaved - autosave in 2s

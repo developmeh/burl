@@ -10,3 +10,4 @@ selected 2
 mode EditBody
 format markdown
 body_text Markdown source in the wild is hard-wrapped and this repo's own prose\nsits at seventy-two columns.
+footer_save unsaved - autosave in 2s

@@ -40,3 +40,4 @@ body_actions todo-toggle:0
 # wrong line leaves this at `2 open - 1 done` unchanged, or at
 # `3 open - 0 done` if it un-ticked the hidden one.
 task_counts 1 open - 2 done
+footer_save unsaved - autosave in 5s

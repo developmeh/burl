@@ -8,3 +8,4 @@ view matrix
 read_caret none
 read_selection (A) Ship the release due:2026-09-04 ike:do
 body_selection 5
+footer_save unsaved - autosave in 5s

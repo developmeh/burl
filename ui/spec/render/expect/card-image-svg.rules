@@ -13,3 +13,4 @@ links_out A nested note
 body_images phone.svg:drawn
 body_image_size phone.svg 88 176
 body_drawn Second root note\n\nOne card quoting a phone frame:\n\nA nested note ›\nPhone: \n\n\n\n\n\n\n\n\nThe paragraph after the card.
+footer_save unsaved - autosave in 5s

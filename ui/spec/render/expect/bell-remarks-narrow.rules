@@ -2,3 +2,4 @@
 # narrowest window. The rules hold the count; the frame is looked at.
 bell_remarks 3
 body_drawn mine at\nthe desk\na plain\nline under\nit third\nline\nremarked
+footer_save unsaved - autosave in 5s

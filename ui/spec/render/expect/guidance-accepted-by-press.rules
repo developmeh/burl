@@ -38,3 +38,4 @@ rows 6
 selected 4
 mode Tree
 row 4 title Another one
+footer_save unsaved - autosave in 5s

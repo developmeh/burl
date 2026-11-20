@@ -51,3 +51,4 @@ links_out none
 # where the markdown marker span carried no action at all and this read
 # `body_actions none`.
 body_actions todo-toggle:0 | todo-toggle:2
+footer_save unsaved - autosave in 5s

@@ -31,3 +31,4 @@ row 1 count 1
 # then decline -- a state with no way out that the manifest would have
 # been the only witness to.
 archive_armed none
+footer_save unsaved - autosave in 5s

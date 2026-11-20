@@ -7,3 +7,4 @@ bell 1 0
 bell_popup false
 unseen Agent notes
 region_count footer.bell 1
+footer_save unsaved - autosave in 5s

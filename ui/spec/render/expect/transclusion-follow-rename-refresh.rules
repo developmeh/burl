@@ -4,3 +4,4 @@ mode Tree
 body_links_dangling none
 body_card_links_dangling none
 body_drawn Host [[Ghost]] here.\n\nA nested note ›\n[[Ghost]] there, and [[Welcome]].\n
+footer_save unsaved - autosave in 5s

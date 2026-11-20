@@ -22,3 +22,4 @@ body_text ```c\n/* a note\n   over lines */\n#include <x>\n```
 # reports what was laid out, so the distinction between an indent that
 # is text and an indent that is geometry is visible in this one line.
 body_drawn c\n/* a note\n   over lines */\n#include <x>
+footer_save unsaved - autosave in 5s

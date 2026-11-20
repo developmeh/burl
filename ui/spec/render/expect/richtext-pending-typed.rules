@@ -25,3 +25,4 @@ body_text Bold, italic, and coloured runs\n\nlive beside the plain text, not ins
 # the caret is now bold -- for the ordinary reason, not the queued one,
 # which is why `rich_pending` above is empty.
 rich_toolbar bold:on italic:off color-red:off color-blue:off
+footer_save unsaved - autosave in 2s

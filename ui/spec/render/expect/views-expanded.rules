@@ -16,3 +16,4 @@ views v SEARCH "burl" |     "burl" |     titles, body, tasks, tags
 filters none
 searches none
 rows 2
+footer_save unsaved - autosave in 5s

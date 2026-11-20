@@ -58,3 +58,4 @@ selected 4
 drag_target line 2 parent 1
 footer_file move "Another one" -> Getting started - esc cancels
 footer_chip move
+footer_save unsaved - autosave in 5s

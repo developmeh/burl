@@ -25,3 +25,4 @@ body_link_cursor false
 # the context column's vertical rule (`App#host_panel_bounds`, app_kit.cr).
 covered_by_design context.rule panel.merge_preview 1
 body_drawn a [[Getting started]]\none\n\nb [[Getting started]]\ntwo\n\nc [[Getting started]]\nthree\n\nd [[Getting started]]\nfour
+footer_save unsaved - autosave in 5s

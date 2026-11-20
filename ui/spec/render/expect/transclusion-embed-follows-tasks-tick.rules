@@ -17,3 +17,4 @@ selected 1
 citations 1  A nested note
 body_drawn Getting started\n\nA todo.txt line open and done, a plain line, a richtext line and a fence line:\n\nSecond root note ›\n[x] (B) Review the render goldens +burl\n\nSecond root note ›\n[x] Buy milk @errands\n\nWelcome ›\nStart here.\n\nAnother one ›\nBold, italic, and coloured runs\n\nA nested note ›crystal\nputs "hello"\n\n![[Another one|escaped]]\n\nInside a sentence 1 is not a card, and ![[Welcome]] is not an embed.\n\n\nSOURCES\n\n1  A nested note ›\nDepth 2, with a bold claim, an italic aside, and some inline code.\n
 links_out Second root note, Welcome, Another one, A nested note, Another one (note missing)
+footer_save unsaved - autosave in 5s

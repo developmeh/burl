@@ -18,3 +18,4 @@ body_drawn Ship it?\npick one\n\n( ) Yes\n( ) No\n( ) Later
 body_lines 6
 body_actions todo-toggle:0 | todo-toggle:1 | todo-toggle:2
 task_counts 1 open - 0 done
+footer_save unsaved - autosave in 5s

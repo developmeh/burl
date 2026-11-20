@@ -41,3 +41,4 @@ body_lines 1
 # again. The manifest is what said so: `footer.marked` was absent from
 # this frame.
 footer_file scenario.burl - 426.1 KB - 6 notes - 1 marked line
+footer_save unsaved - autosave in 5s

@@ -2,3 +2,4 @@
 # "turn off". The absence half is seen-settings-off.
 mode Settings
 seen_on true
+footer_save unsaved - autosave in 5s

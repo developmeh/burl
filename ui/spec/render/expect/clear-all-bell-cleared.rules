@@ -4,3 +4,4 @@ bell 0 1
 region_count panel.bell.undo 1
 region_count panel.bell.open_updates 0
 cleared bell_changes: Cleared 2 notes
+footer_save unsaved - autosave in 5s

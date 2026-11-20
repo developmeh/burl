@@ -14,3 +14,4 @@ field_text burl
 field_caret 4
 field_selection 0 4
 views > SEARCH "burl"
+footer_save unsaved - autosave in 5s

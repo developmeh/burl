@@ -36,3 +36,4 @@ body_link_covers 421 307 burl://note/0de00000000000000000000000000002
 
 # The Open line itself: nothing laid out past the column's edge.
 body_links_fit
+footer_save unsaved - autosave in 5s

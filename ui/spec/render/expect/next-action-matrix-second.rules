@@ -3,3 +3,4 @@ mode Tree
 view matrix
 read_caret none
 footer_file open item on line 2: Write the ADR ike:schedule
+footer_save unsaved - autosave in 5s

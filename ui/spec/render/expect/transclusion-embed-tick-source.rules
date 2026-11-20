@@ -9,3 +9,4 @@ mode Tree
 selected 3
 body_drawn A nested note\n\nDepth 2, with a bold claim, an italic aside, and some inline code.\n\n[x] read the ticket\n\nThe render is deterministic across sessions on this host.\n\n[x] write the ADR\n- second item\n- a nested one\n\ncrystal\nputs "hello"
 body_text # A nested note\n\nDepth 2, with a **bold** claim, an *italic* aside, and some `inline` code.\n- [x] read the ticket\n> The render is deterministic across sessions on this host.\n\n- [x] 2026-08-23 2026-08-23 write the ADR\n- second item\n  - a nested one\n\n```crystal\nputs "hello"\n```
+footer_save unsaved - autosave in 5s

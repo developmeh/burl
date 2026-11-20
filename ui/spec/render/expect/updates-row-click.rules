@@ -6,3 +6,4 @@ updates_back true
 selected 1
 seen_view true
 region_count body.updates_back 1
+footer_save unsaved - autosave in 5s

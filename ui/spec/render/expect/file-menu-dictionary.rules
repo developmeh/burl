@@ -25,3 +25,4 @@ rows 2
 selected 0
 row 0 title Welcome
 body_text teh.Start here.
+footer_save unsaved - autosave in 5s

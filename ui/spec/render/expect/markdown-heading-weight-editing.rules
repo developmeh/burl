@@ -7,3 +7,4 @@ selected 2
 mode EditBody
 row 2 title Examples
 body_text Body text for contrast.\n\n# Heading one\n## Heading two\n### Heading three\n#### Heading four\n##### Heading five\n###### Heading six
+footer_save unsaved - autosave in 2s

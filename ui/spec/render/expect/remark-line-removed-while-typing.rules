@@ -10,3 +10,4 @@ region_count body.remark_editor 0
 region_count body.caret 1
 remarked_lines 1
 footer_file remark not added: its line was removed - your text is on the clipboard
+footer_save unsaved - autosave in 5s

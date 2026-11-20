@@ -86,3 +86,4 @@ matrix_scroll do 0
 # note, from a completely different code path than `body_text`.
 task_counts 5 open - 0 done
 completed_tasks
+footer_save unsaved - autosave in 5s

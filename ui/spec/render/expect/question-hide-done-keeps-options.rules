@@ -8,3 +8,4 @@ selected 3
 row 3 title A nested note
 body_drawn Ship it?\npick one - answered\n\n( ) Yes\n(o) Not yet\n( ) Later\n\nAlso\n\n[ ] an open task
 task_counts 1 open - 2 done
+footer_save unsaved - autosave in 5s

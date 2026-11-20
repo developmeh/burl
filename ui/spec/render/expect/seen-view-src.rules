@@ -8,3 +8,4 @@ region_count body.seen_change 0
 region_count body.seen_tint 2
 region_count body.seen_removed 1
 region_count footer.changes 0
+footer_save unsaved - autosave in 5s

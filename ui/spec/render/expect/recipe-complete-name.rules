@@ -19,3 +19,4 @@ recipe_complete_row 3 Archive {id: note}  built-in  note.archive
 recipe_complete_doc Renames one attachment of a note, keeping its bytes, and the body's references to it; a large file other notes share is renamed for each.
 recipe_complete_doc file attachment. Filename exactly as burl_attachment_list reports it
 recipe_complete_footer Enter or Tab inserts it  .  Up and Down choose  .  Esc closes
+footer_save unsaved - autosave in 2s

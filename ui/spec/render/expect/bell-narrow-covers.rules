@@ -9,3 +9,4 @@ bell_rows Getting started | Welcome
 region_count panel.bell.row 2
 covered_by_design context.rule panel.bell 1
 body_drawn D2 tree\nspike.\n\nShip\nafter\nthe\ncheck is\ngreen?\npick one\n\n( ) Yes\n( ) No
+footer_save unsaved - autosave in 5s

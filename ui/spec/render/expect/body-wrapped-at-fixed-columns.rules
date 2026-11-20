@@ -21,3 +21,4 @@ body_lines 2
 body_text the quick brown fox jumps over the lazy dog and then keeps goingStart here.
 format markdown
 footer_chip src
+footer_save unsaved - autosave in 2s

@@ -56,3 +56,4 @@ region panel.merge_preview.border 719 211 1 258
 # ADR-0055: a drain that carries no attachment draws no count line, so
 # this panel is exactly the one it was before attachments travelled.
 merge_preview_attachments
+footer_save unsaved - autosave in 5s

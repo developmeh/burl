@@ -5,3 +5,4 @@ seen_view false
 seen_changes 3
 region_count body.seen_change 0
 region_count footer.changes 1
+footer_save unsaved - autosave in 5s

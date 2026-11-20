@@ -32,3 +32,4 @@ rich_spans [{"from":4,"to":8,"bold":true,"italic":false},{"from":10,"to":16,"bol
 # which button each belongs to.
 rich_toolbar bold:mixed italic:mixed color-red:mixed color-blue:mixed
 rich_pending none
+footer_save unsaved - autosave in 2s

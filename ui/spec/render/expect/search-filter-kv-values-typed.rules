@@ -20,3 +20,4 @@ search_filter_text ike:
 search_focus filter
 search_picker_selected 0
 search_picker ike:delegate 1 | ike:do 1 | ike:drop 1 | ike:schedule 1
+footer_save unsaved - autosave in 5s

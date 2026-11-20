@@ -5,3 +5,4 @@ format markdown
 recipe_complete_open true
 recipe_complete_row 0 Archive {id: note}  built-in  note.archive
 recipe_complete_footer Enter or Tab inserts it  .  Up and Down choose  .  Esc closes
+footer_save unsaved - autosave in 2s

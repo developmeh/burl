@@ -14,3 +14,4 @@ overlay spell_menu 400 17 160 132
 # (`#editing_body?`, app_body.cr). Without that arm the pane falls back
 # to the reading view, the caret and REFLOW go, and only pixels said so.
 body_caret before Start here.
+footer_save unsaved - autosave in 2s

@@ -4,3 +4,4 @@
 # after it was taken as an accept.
 mode EditBody
 recipe_complete_open false
+footer_save unsaved - autosave in 2s

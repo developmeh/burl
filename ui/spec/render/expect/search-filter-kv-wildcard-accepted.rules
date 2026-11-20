@@ -21,3 +21,4 @@ search_tags ike:
 search_transient false
 search_query none
 search_picker none
+footer_save unsaved - autosave in 5s

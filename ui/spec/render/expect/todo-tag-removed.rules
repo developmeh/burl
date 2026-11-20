@@ -17,3 +17,4 @@ format todotxt
 todo_context @home
 todo_tag_panel REMOVE @home | ADD @errands
 body_text Buy milk @errands +burl\n(A) Call Mom @home +family +urgent
+footer_save unsaved - autosave in 2s

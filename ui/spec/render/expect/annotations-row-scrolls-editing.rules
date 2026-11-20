@@ -6,3 +6,4 @@
 mode EditBody
 body_scroll 19
 annotations_toggle [expand all]
+footer_save unsaved - autosave in 5s

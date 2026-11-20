@@ -44,3 +44,4 @@ body_lines 3
 # pass* may rewrite, not about what a person may press -- a click
 # carries Paul's adopt-on-click authority and the leave pass does not.
 body_actions todo-toggle:0 | todo-toggle:1
+footer_save unsaved - autosave in 5s

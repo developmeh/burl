@@ -15,3 +15,4 @@ body_drawn Ship it?pick one - stale\n\n( ) Yes\n( ) Not yet\n( ) Other: \n\nWhic
 body_actions todo-toggle:3 | todo-toggle:4 | todo-toggle:5 | question-field:1 | todo-toggle:7
 region_count body.question_link 1
 task_counts 3 open - 1 done
+footer_save unsaved - autosave in 5s

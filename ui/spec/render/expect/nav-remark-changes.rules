@@ -11,3 +11,4 @@ region body.seen_change 400 96 640 22
 region body.seen_change 400 118 640 22
 region body.seen_change 400 140 640 22
 body_drawn Release checklist\n\n[ ] Run just check\n[ ] Tag v1.64.0\n[ ] Write the changelog\n[ ] Write the changelog from the merge bodies\n[ ] Push to sr.ht\n\nShip after the check is green.
+footer_save unsaved - autosave in 5s

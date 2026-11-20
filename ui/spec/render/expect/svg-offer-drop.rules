@@ -8,3 +8,4 @@ mode EditBody
 attachments svg-pictures.svg (1.1 KB), wide-card.png (1.9 KB)
 svg_reoffers + copy its 1 picture
 footer_file attached "wide-card.png" to "Examples"
+footer_save unsaved - autosave in 5s

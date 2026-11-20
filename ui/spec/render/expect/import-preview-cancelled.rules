@@ -18,3 +18,4 @@ conflict_index -1
 # is nothing here for Escape to undo -- which is the property this pins
 # rather than the undoing.
 body_text MINE at the desk
+footer_save unsaved - autosave in 5s

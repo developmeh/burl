@@ -60,3 +60,4 @@ task_counts 9 open - 0 done
 region context.rule 629 0 1 430
 # footer.rule: 11 frame(s)
 region footer.rule 0 430 850 1
+footer_save unsaved - autosave in 5s

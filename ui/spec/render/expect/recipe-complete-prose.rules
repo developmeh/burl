@@ -4,3 +4,4 @@ mode EditBody
 format markdown
 body_text Rename the screenshots.\nRen
 recipe_complete_open false
+footer_save unsaved - autosave in 2s

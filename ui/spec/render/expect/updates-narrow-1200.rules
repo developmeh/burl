@@ -8,3 +8,4 @@ updates true
 region_within body.updates.filter body.updates
 region_within body.updates.count body.updates
 updates_wrapped false
+footer_save unsaved - autosave in 5s

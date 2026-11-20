@@ -8,3 +8,4 @@ rows 6
 selected 0
 mode EditBody
 body_text alphXa betaXStart here.
+footer_save unsaved - autosave in 2s

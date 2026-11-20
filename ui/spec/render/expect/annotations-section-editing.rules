@@ -13,3 +13,4 @@ remarks_marked 2
 remark_cards 0
 # REFLOW moves down under the new section, one gap below it.
 region context.reflow 1060 344 220 66
+footer_save unsaved - autosave in 2s

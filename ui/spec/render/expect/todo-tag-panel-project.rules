@@ -22,3 +22,4 @@ todo_project +family +urgent
 todo_context @phone @home
 todo_tag_panel REMOVE +family +urgent | ADD +burl
 body_text Buy milk @errands +burl\n(A) Call Mom @phone @home +family +urgent
+footer_save unsaved - autosave in 2s

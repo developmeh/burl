@@ -8,3 +8,4 @@ body_text ## Release {board}\n\n### Todo {swimlane}\n\n- [ ] cut the notes\n\n##
 boards Todo[cut the notes] Doing[draw the lanes; record the goldens; measure the drain]
 board_drag none
 body_drawn Releaseboard\n\nTodo1Doing3\n[ ]cut the notes[ ]draw the lanes\n\n[ ]record the goldens\n\n[ ]measure the drain\n\n\nNotes\n\nAsk Paul about the sync story.
+footer_save unsaved - autosave in 5s

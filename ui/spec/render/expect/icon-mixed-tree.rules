@@ -79,3 +79,4 @@ row 2 title Examples
 row 2 depth 1
 row 5 title Second root note
 row 5 depth 0
+footer_save unsaved - autosave in 5s

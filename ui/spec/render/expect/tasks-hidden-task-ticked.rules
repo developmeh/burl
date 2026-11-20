@@ -48,3 +48,4 @@ task_counts 2 open - 2 done
 # scenario.
 body_lines 4
 body_drawn [ ] (A) Call Mom\n@phone +family\n[ ] (B) Review the\nrender goldens +burl
+footer_save unsaved - autosave in 5s

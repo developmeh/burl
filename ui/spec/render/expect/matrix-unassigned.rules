@@ -49,3 +49,4 @@ matrix_scroll do 0
 # when there is one and in its place when there is not.
 task_counts 3 open - 1 done
 completed_tasks shown
+footer_save unsaved - autosave in 5s
