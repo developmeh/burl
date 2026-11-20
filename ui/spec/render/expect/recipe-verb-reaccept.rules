@@ -1,0 +1,17 @@
+# Plan 430 slice 4a, frame vn-accept-transitive's other half: the recipe
+# was accepted, its verb note then gained a comment line (saved), and
+# "read and accept" is asked again. Predicted: the panel opens on the
+# reach as it reads now, the verb's heading says it changed since the
+# recipe was accepted (in amber, which the golden holds: these rules
+# read text only), and its text carries the new line.
+mode Tree
+selected 0
+row 0 title Tidy the inbox
+body_text Recipe: Tidy the inbox\n  Rename [[Inbox]] to "Inbox {today}" as box\n  Archive both box and [[Old]]
+recipe_run_panel accept
+recipe_run_bar read and accept | accept, close | this recipe and 1 verb note
+recipe_run_line VERB NOTES IT REACHES
+recipe_run_line Archive both   (Verbs > Archive both)   changed since you accepted it
+recipe_run_line Verb: Archive both {a: note} and {b: note}
+recipe_run_line # tidier
+recipe_run_line note.retitle   .   note.archive

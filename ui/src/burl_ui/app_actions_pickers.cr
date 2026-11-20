@@ -67,14 +67,18 @@ module Burl
 
           # A recipe's RUN bar and panel (plan 430 slice 3, app_recipe_run.cr),
           # scriptable so every run state can be photographed.
-          "recipe-preview"  => -> { recipe_preview! },
-          "recipe-step"     => -> { recipe_step! },
-          "recipe-run"      => -> { recipe_run! },
-          "recipe-continue" => -> { recipe_continue! },
-          "recipe-stop"     => -> { recipe_stop! },
-          "recipe-close"    => -> { recipe_close! },
-          "recipe-undo-run" => -> { recipe_undo_run! },
-          "recipe-accept"   => -> { recipe_accept! },
+          "recipe-preview"        => -> { recipe_preview! },
+          "recipe-step"           => -> { recipe_step! },
+          "recipe-run"            => -> { recipe_run! },
+          "recipe-continue"       => -> { recipe_continue! },
+          "recipe-stop"           => -> { recipe_stop! },
+          "recipe-close"          => -> { recipe_close! },
+          "recipe-undo-run"       => -> { recipe_undo_run! },
+          "recipe-accept"         => -> { recipe_accept! },
+          "recipe-accept-confirm" => -> { recipe_accept_confirm! },
+          # PgUp and PgDn over the open accept panel (F3); nothing otherwise.
+          "recipe-accept-page-up"   => -> { recipe_accept_page!(-1) },
+          "recipe-accept-page-down" => -> { recipe_accept_page!(1) },
 
           # The icon picker (ADR-0023 §4, ticket #123) -- the surface that
           # finally writes `notes.icon`. See `app_icon_picker.cr`.

@@ -22,7 +22,7 @@ describe Burl::Recipe::Run do
       vocabulary = Burl::Recipe::Vocabulary.of(notes)
       Burl::Recipe::Run.plan("Recipe: r\n  Frob\n  Frob", "recipe", vocabulary, nil).should eq("2 problems")
       verb = "Verb: Tidy {folder: note}\n  Doc: d\n  folder: f\n  Archive folder"
-      Burl::Recipe::Run.plan(verb, "recipe", vocabulary, nil).should eq("A verb note runs when a recipe calls it, from slice 4.")
+      Burl::Recipe::Run.plan(verb, "recipe", vocabulary, nil).should eq("A verb note runs when a recipe calls it.")
     end
   end
 

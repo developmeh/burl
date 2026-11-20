@@ -50,7 +50,7 @@ module Burl
     # A verb as a recipe step reads it: its pattern split into literal
     # words and typed slots. A built-in carries its registry spec; a verb
     # note (`Verb:` in a recipe note, read here for linting and
-    # completion, run from slice 4) carries the note it is written in.
+    # completion, run when a recipe calls it) carries the note it is written in.
     class Phrase
       getter pattern : String
       getter elements : Array(String | Verbs::Slot)

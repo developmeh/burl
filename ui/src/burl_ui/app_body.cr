@@ -2792,7 +2792,7 @@ module Burl
         return if @mode == Mode::ShaderEdit
         wheel = Raylib.get_mouse_wheel_move
         unless handle_guidance_wheel(mx, my, wheel) || handle_context_wheel(mx, my, wheel) ||
-               handle_board_wheel(mx, my, wheel)
+               handle_board_wheel(mx, my, wheel) || handle_recipe_accept_wheel(mx, my, wheel)
           if PressRoute.wheel_scrolls_body?(mx, my, wheel, @panes, !@body_note_id.nil?)
             @body_scroll.scroll(-(wheel * 3).to_i)
           end

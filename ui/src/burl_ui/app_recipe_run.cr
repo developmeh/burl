@@ -25,6 +25,9 @@ module Burl
         None
         Preview
         Steps
+        # "read and accept" on a recipe that calls verb notes: everything
+        # the acceptance covers, before it is given (slice 4a).
+        Accept
       end
 
       # One recipe's run as the app holds it: the run (nil for a preview
@@ -37,11 +40,21 @@ module Burl
         property started : String = ""
         property undo_tag : String? = nil
         property undone : Bool = false
-        # The acceptance hash of the text this run was planned from (F5):
-        # links resolved to note identity, so a link the run itself bound
-        # (a rename binds the renamed note's id into the recipe's own
-        # link) is not an edit, and any other change is.
+        # The acceptance hash of the text this run was planned from (F5),
+        # and of every verb note it reaches (slice 4a): links resolved to
+        # note identity, so a link the run itself bound (a rename binds the
+        # renamed note's id into the recipe's own link) is not an edit, and
+        # any other change is, in the recipe or in a verb it calls.
         property planned : String = ""
+        # The accept panel's scroll, as rows hidden above its first, and
+        # the `#recipe_accept_seen_key` under which the end of what it
+        # accepts was last on screen (F3).
+        property accept_first : Int32 = 0
+        property accept_seen : String? = nil
+        # The same key, for what the panel showed when it last looked: a
+        # change to the recipe or a verb it reaches starts the panel over,
+        # at its top, with "accept" dimmed again (frame f3-scroll-end).
+        property accept_key : String? = nil
       end
 
       @recipe_runs = {} of Int64 => RecipeRunState
@@ -86,13 +99,76 @@ module Burl
         Burl::Recipe::Run.plan(text, @body_format || "", recipe_vocabulary(id, text), id)
       end
 
-      private def recipe_text_hash(text : String) : String
-        Burl::Recipe::Acceptance.new(@db.db, @notes).hash_of(text)
+      # What a run is planned from: the recipe's text and the verb notes it
+      # reaches, each as acceptance hashes it. A paused run whose plan this
+      # no longer matches refuses to go on, however the change came and
+      # however it was accepted after (burl-support2's break pass: the
+      # planned steps of a verb note are fixed when the run starts, so a
+      # verb edited and accepted mid-run would otherwise run as it read
+      # before).
+      private def recipe_plan_hash(text : String) : String
+        acceptance = Burl::Recipe::Acceptance.new(@db.db, @notes)
+        reach = acceptance.reach_of(text).to_a.sort.map { |stable, hash| "#{stable}=#{hash}" }.join(",")
+        "#{acceptance.hash_of(text)}:#{reach}"
       end
 
       private def recipe_accepted? : Bool
         id = @body_note_id || return false
         Burl::Recipe::Acceptance.new(@db.db, @notes).accepted?(id)
+      end
+
+      # When the open recipe is unaccepted only because a verb note it
+      # reaches changed, that verb's id and the recipe line that reaches it
+      # (REVIEW 1528 item 1).
+      #
+      # Asked for every row's mark on every frame, so it is kept for as long
+      # as nothing it reads can have changed: the same key
+      # `#recipe_vocabulary` keeps its vocabulary under, the note, its
+      # text, and the file's data version and commits (a write here or by
+      # another process).
+      #
+      # Only for a note that shows the RUN bar: a cost guard, not a safety
+      # one. The gutter and the manifest ask it for every line of every
+      # note, and a read for a note that is no recipe is a read the draw
+      # cannot afford. With it removed every render scenario still passes,
+      # because the rescue below catches the read (mutant G0).
+      #
+      # The rescue is the safety guard. The draw is outside the frame loop's
+      # rescue, so a notebook moved away (`PathEmptyRefused`) took burl-ui
+      # down from here (the away-* render scenarios, found by 4a's full
+      # check; with this guard and the rescue both removed all six crash,
+      # and with the rescue alone removed recipe-away-typed and
+      # recipe-away-accept-typed do). While it is away the last answer
+      # stands, and is asked again once it is back.
+      def recipe_changed_verb : {Int64, Int32}?
+        return nil unless recipe_run_bar?
+        id = @body_note_id || return nil
+        key = recipe_memo_key(id)
+        if (memo = @recipe_changed_memo) && memo[0] == key
+          return memo[1]
+        end
+        found = Burl::Recipe::Acceptance.new(@db.db, @notes).changed_verb(id)
+        @recipe_changed_memo = {key, found}
+        found
+      rescue Burl::PathEmptyRefused
+        memo = @recipe_changed_memo
+        memo && recipe_kept_for_open_note?(memo[0]) ? memo[1] : nil
+      end
+
+      # Whether a memo's key is the open note's, so that its answer may
+      # stand while a read cannot be made.
+      private def recipe_kept_for_open_note?(key : String) : Bool
+        id = @body_note_id
+        !id.nil? && key.starts_with?("#{id}:")
+      end
+
+      @recipe_changed_memo : {String, {Int64, Int32}?}? = nil
+
+      # The key an answer about the open recipe and what it reaches is kept
+      # under, per frame: the note, its text, and the file's data version
+      # and commits.
+      private def recipe_memo_key(id : Int64) : String
+        "#{id}:#{@body_editor.text.hash}:#{@db_data_version}:#{@db.commits}"
       end
 
       private def recipe_state! : RecipeRunState
@@ -151,8 +227,8 @@ module Burl
       private def recipe_ongoing_run(state : RecipeRunState) : Burl::Recipe::Run?
         run = state.run || return nil
         return nil if run.finished?
-        if recipe_text_hash(@body_editor.text) != state.planned
-          say_status!("The recipe changed since this run started: stop it, or run it fresh.")
+        if recipe_plan_hash(@body_editor.text) != state.planned
+          say_status!("The recipe, or a verb note it calls, changed since this run started: stop it, or run it fresh.")
           raise RecipeRunHalt.new
         end
         if (tag = state.undo_tag) && !@ctl.undo_top?(tag)
@@ -207,11 +283,53 @@ module Burl
         @actions["undo"].call
       end
 
+      # "read and accept". A recipe that calls no verb note is accepted at
+      # once, as in slice 3: the recipe on screen is all there is to read.
+      # One that calls verb notes opens the panel on everything the
+      # acceptance covers first (REVIEW 1528, vn-accept-transitive), and
+      # its "accept" is `#recipe_accept_confirm!`.
       def recipe_accept! : Nil
         id = @body_note_id || return
         return unless recipe_run_bar?
         flush_body! if @body_autosaver.dirty?
+        if Burl::Recipe::Acceptance.new(@db.db, @notes).reach_report(id).empty?
+          return recipe_accept_confirm!
+        end
+        state = recipe_state!
+        return say_status!("A run is paused: continue or stop it first.") if recipe_paused?(state)
+        state.panel = RecipePanel::Accept
+        state.accept_first = 0
+        state.accept_seen = nil
+        state.accept_key = nil
+        recipe_accept_note_end!
+      end
+
+      # Accepts the recipe and every verb note it reaches, as they read now,
+      # and closes the accept panel if it was open. Refused while a run is
+      # paused, as opening the panel is: it is its own action
+      # ("recipe-accept-confirm"), so it must not rely on the panel's
+      # refusal (burl-support2's break pass). The plan hash refuses a stale
+      # run however the acceptance came; this keeps the bar from offering
+      # one.
+      #
+      # For the same reason it refuses, on a recipe that reaches verb notes,
+      # until the accept panel is open and the end of what it accepts has
+      # been on screen (F3, Paul: "accept is dimmed and refused until the
+      # end has been drawn once"): what it accepts is everything the panel
+      # lists, so none of it may be accepted unseen.
+      def recipe_accept_confirm! : Nil
+        id = @body_note_id || return
+        return unless recipe_run_bar?
+        if (state = recipe_run_state) && recipe_paused?(state)
+          return say_status!("A run is paused: continue or stop it first.")
+        end
+        flush_body! if @body_autosaver.dirty?
+        unless Burl::Recipe::Acceptance.new(@db.db, @notes).reach_report(id).empty?
+          return say_status!("Open read and accept first: it shows the verb notes this accepts.") unless recipe_run_state.try(&.panel.accept?)
+          return say_status!("Read to the end to accept: scroll the panel down.") unless recipe_accept_end_seen?
+        end
         refusing("accept the recipe") { Burl::Recipe::Acceptance.new(@db.db, @notes).accept!(id) }
+        recipe_close! if recipe_run_state.try(&.panel.accept?)
       end
 
       # Esc in the tree with the panel open closes it, and stops a paused
@@ -253,7 +371,7 @@ module Burl
         id = @body_note_id.not_nil!
         run = Burl::Recipe::Run.new(@notes, plan, recipe_vocabulary(id, @body_editor.text), recipe_run_day)
         state.run = run
-        state.planned = recipe_text_hash(@body_editor.text)
+        state.planned = recipe_plan_hash(@body_editor.text)
         state.undo_tag = nil
         state.undone = false
         state.foresight.clear

@@ -1,0 +1,10 @@
+# Plan 430 slice 4a: "accept" in the panel accepts the recipe and the verb
+# note it reaches, and closes the panel. Predicted: the bar is the idle
+# one, accepted, and no line is marked.
+mode Tree
+selected 0
+row 0 title Tidy the inbox
+body_text Recipe: Tidy the inbox\n  Rename [[Inbox]] to "Inbox {today}" as box\n  Archive both box and [[Old]]
+recipe_run_panel none
+recipe_run_bar  | preview, step through, run | accepted on this machine
+recipe_run_marks none

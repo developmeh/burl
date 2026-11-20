@@ -1,0 +1,13 @@
+# Plan 430 slice 4a, F3, frame f3-scroll-top: read and accept on a recipe
+# whose reach is taller than the panel, then accept. Predicted: the panel
+# stays open on its top, its last row "v   N more lines below   .   wheel
+# or PgDn" and a scroll thumb at its right edge; "accept" is dimmed and the
+# bar says "read to the end to accept"; accept refused, so nothing is
+# accepted and the footer says to scroll down.
+mode Tree
+selected 0
+row 0 title Tidy the inbox
+recipe_run_panel accept
+recipe_run_bar read and accept | accept (dimmed), close | read to the end to accept
+recipe_run_line Sweep   (Verbs > Sweep)
+recipe_run_line # 9. End of Sweep.

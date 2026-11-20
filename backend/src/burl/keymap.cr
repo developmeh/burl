@@ -461,6 +461,10 @@ module Burl
         row rows, c, 2, Key::Left, "nav-back", L, A | S
         row rows, c, 2, Key::Left, "left", N, A | S, r
         row rows, c, 3, Key::Right, "right", N, A | S | L, r
+        # PgUp and PgDn page the RUN bar's accept panel while it is open
+        # (plan 430 slice 4a, F3), and do nothing otherwise.
+        row rows, c, 4, Key::PageUp, "recipe-accept-page-up", N, A | S | L, r
+        row rows, c, 5, Key::PageDown, "recipe-accept-page-down", N, A | S | L, r
       end
 
       # update_tree's Escape. It dispatches only while one of the states
@@ -570,6 +574,10 @@ module Burl
         row rows, c, 4, Key::Home, "read-extend-home", S, A | L, p
         row rows, c, 5, Key::End, "read-end", N, A | L, p
         row rows, c, 5, Key::End, "read-extend-end", S, A | L, p
+        # The accept panel pages from the reading caret too, as from the
+        # tree (`tree_arrows` says why): the panel can be open in any mode.
+        row rows, c, 6, Key::PageUp, "recipe-accept-page-up", N, A | S | L, r
+        row rows, c, 7, Key::PageDown, "recipe-accept-page-down", N, A | S | L, r
       end
 
       # update_editor_motion: independent `if`s, one arm per key. The
@@ -620,6 +628,11 @@ module Burl
         row rows, c, 7, Key::Tab, "outdent-lines", S, A | L
         row rows, c, 8, Key::Backspace, "editor-delete-backward", N, A | S | L, r
         row rows, c, 9, Key::Delete, "editor-delete-forward", N, A | S | L, r
+        # PgUp and PgDn page the RUN bar's accept panel while it is open,
+        # as in the tree and the reading caret; the editor has no paging
+        # of its own for them to take from.
+        row rows, c, 10, Key::PageUp, "recipe-accept-page-up", N, A | S | L, r
+        row rows, c, 11, Key::PageDown, "recipe-accept-page-down", N, A | S | L, r
       end
 
       # update_editor_chords' Accel chain: one `elsif`. Only Z and F read

@@ -14,6 +14,13 @@ module Burl
     # (item 11). A preview writes nothing: it asks each step's verb for its
     # preview, in order.
     #
+    # **A step can call a verb note** (slice 4a). The call runs the verb
+    # note's own steps in a frame of their own, whose bindings are the
+    # verb's slots and the date words; `#step!` runs a call whole, and
+    # `#step_into!` / `#step_out!` walk it (Paul, REVIEW 1528 item 3:
+    # "when we hit a verb we should have step and step into if we step
+    # into we also get a step out"). Frames are in `run_frames.cr`.
+    #
     # The run lives in memory and is gone when the app quits; persisting
     # runs is slice 6's, where schedules need a run's identity
     # (burl-coordinator, 2026-11-18, D2).
@@ -37,14 +44,20 @@ module Burl
       end
 
       # One step as written: its note line, its verb and the tokens filling
-      # its slots, and the name it binds.
-      record Step, line : Int32, phrase : Phrase, slots : Array({Verbs::Slot, Token}), bind : String?
+      # its slots, and the name it binds. A step that calls a verb note
+      # carries that note's id and title and the note's own steps, planned
+      # the same way (`inner`); a built-in's step has none.
+      record Step, line : Int32, phrase : Phrase, slots : Array({Verbs::Slot, Token}), bind : String?,
+        verb_note : Int64? = nil, verb_title : String = "", inner : Array(Step) = [] of Step
 
       # What one step did: its outcome, the reason when it failed, the
       # changes its preview named, what it could not predict, the
-      # bindings after it, and the verb's record of how to take it back.
+      # bindings after it, and the verb's record of how to take it back. A
+      # call to a verb note keeps a record per step of the note's
+      # (`children`), and its own changes are theirs, in order.
       class Record
         getter step : Step
+        getter children : Array(Record)
         property outcome : Outcome = Outcome::Pending
         property reason : String? = nil
         property changes = [] of Verbs::Change
@@ -53,6 +66,31 @@ module Burl
         property done : Verbs::Done? = nil
 
         def initialize(@step)
+          @children = [] of Record
+          @step.inner.each { |inner| @children << Record.new(inner) }
+        end
+
+        def call? : Bool
+          !@step.verb_note.nil?
+        end
+
+        # The records that run a built-in, this one's or those under it, in
+        # the order they run. (A list, not a yielding walk: Crystal inlines
+        # a block, so a recursive yield cannot compile.)
+        def leaves : Array(Record)
+          return [self] of Record unless call?
+          @children.flat_map(&.leaves)
+        end
+
+        # After an undo: each record that wrote, this one or one under it,
+        # back to not run. The rest keep what they say, as before slice 4a
+        # (burl-support2's break pass): a failed step stays failed, with
+        # its reason, and a step that was already done stays so.
+        def reset_written! : Nil
+          @children.each(&.reset_written!)
+          return unless @outcome.written?
+          @outcome = Outcome::Pending
+          @done = nil
         end
       end
 
@@ -62,25 +100,31 @@ module Burl
 
       # The steps of `body` (read as `format`), or a reason the recipe
       # cannot run at all. A recipe with any lint mark runs nothing:
-      # preview, step-through and run are all off (item 8).
+      # preview, step-through and run are all off (item 8). A verb note on
+      # its own does not run: it runs when a recipe calls it.
       def self.plan(body : String, format : String, vocabulary : Vocabulary, note_id : Int64?) : Array(Step) | String
         issues = Recipe.lint(body, format, vocabulary, note_id)
         return problems(issues.size) unless issues.empty?
         docs = format == FORMAT ? [Document.new(body.split('\n'))] : Recipe.fences(body)
-        return "A verb note runs when a recipe calls it, from slice 4." if docs.any?(&.head.verb?)
-        steps = [] of Step
-        docs.each do |doc|
-          doc.body_lines.each do |i|
-            tokens, name = Vocabulary.split_binding(doc.text(i))
-            next if tokens.empty? || tokens[0].text == "When"
-            phrase, slots = vocabulary.best(tokens).first
-            if verb = phrase.note_id.try { |id| vocabulary.verb_notes[id]? }
-              return "Line #{doc.number(i)} calls the verb note #{verb.title}, which runs from slice 4."
-            end
-            steps << Step.new(doc.number(i), phrase, slots, name.try(&.text))
+        return "A verb note runs when a recipe calls it." if docs.any?(&.head.verb?)
+        docs.flat_map { |doc| steps_of(doc, vocabulary) }
+      end
+
+      # `doc`'s steps, each call to a verb note planned with that note's
+      # own steps under it. The linter has already refused a cycle and a
+      # chain deeper than `MAX_DEPTH`, so this terminates.
+      def self.steps_of(doc : Document, vocabulary : Vocabulary) : Array(Step)
+        doc.body_lines.compact_map do |i|
+          tokens, name = Vocabulary.split_binding(doc.text(i))
+          next if tokens.empty? || tokens[0].text == "When"
+          phrase, slots = vocabulary.best(tokens).first
+          bind = name.try(&.text)
+          if verb = phrase.note_id.try { |id| vocabulary.verb_notes[id]? }
+            Step.new(doc.number(i), phrase, slots, bind, verb.note_id, verb.title, steps_of(verb.doc, vocabulary))
+          else
+            Step.new(doc.number(i), phrase, slots, bind)
           end
         end
-        steps
       end
 
       def self.problems(count : Int32) : String
@@ -91,6 +135,7 @@ module Burl
         @records = steps.map { |step| Record.new(step) }
         @bindings = {} of String => Value
         date_words.each { |word, value| @bindings[word] = value }
+        @frames = [Frame.new(@records, @bindings, nil)]
       end
 
       # The date words and their values on this run's day, which are
@@ -103,6 +148,8 @@ module Burl
         (@today + offset.days).to_s("%Y-%m-%d")
       end
 
+      # The bindings in scope now: the recipe's, or, inside a verb note's
+      # frame, that verb's.
       def bindings : Hash(String, Value)
         @bindings
       end
@@ -115,11 +162,15 @@ module Burl
       # Every step's preview, in order, writing nothing (item 9: "Nothing is
       # written until run it"). A value an earlier step binds is not known
       # until that step runs, so a step that reads one says which line it
-      # waits on rather than guessing.
+      # waits on rather than guessing. A call to a verb note previews the
+      # note's own steps, in its own scope, and says all they would do.
       def preview : Array(Foresight)
+        foresee_all(@records.map(&.step))
+      end
+
+      private def foresee_all(steps : Array(Step)) : Array(Foresight)
         waiting = {} of String => Int32
-        @records.map do |record|
-          step = record.step
+        steps.map do |step|
           if name = step.bind
             waiting[name] = step.line
           end
@@ -132,12 +183,33 @@ module Burl
         if name = waited_name(step, waiting)
           return Foresight.new(step, none, [] of String, "known once line #{waiting[name]} has run")
         end
+        return foresee_call(step) if step.verb_note
         verb = verb_of(step) || return Foresight.new(step, none, [] of String, "no verb runs this step")
         args = arguments(step) || return Foresight.new(step, none, [] of String, "a value cannot be read")
         preview = verb.preview(@notes, Verbs::Args.new(args))
         Foresight.new(step, preview.changes, preview.unpredicted)
       rescue ex : Verbs::Refused | PathMissing
         Foresight.new(step, [] of Verbs::Change, [] of String, "would fail: #{ex.message}")
+      end
+
+      # A call's preview: the verb note's own steps, previewed in a scope
+      # of its slots, their changes in order. The first of them that cannot
+      # be previewed gives the call its reason, naming its line in the
+      # verb note.
+      private def foresee_call(step : Step) : Foresight
+        scope = frame_bindings(step)
+        outer = @bindings
+        @bindings = scope
+        inner = begin
+          foresee_all(step.inner)
+        ensure
+          # The recipe's scope comes back however the verb's preview ends.
+          @bindings = outer
+        end
+        changes = inner.flat_map(&.changes)
+        unpredicted = inner.flat_map(&.unpredicted)
+        reason = inner.find(&.reason).try { |sight| "line #{sight.step.line} of #{step.verb_title}: #{sight.reason}" }
+        Foresight.new(step, changes, unpredicted, reason)
       end
 
       # A name `step` reads that an earlier step binds and this preview
@@ -151,124 +223,8 @@ module Burl
         nil
       end
 
-      # The index of the next step to run, or nil when none is left.
-      def next_index : Int32?
-        @records.index(&.outcome.pending?)
-      end
-
-      def finished? : Bool
-        @status.done? || @status.failed? || @status.stopped?
-      end
-
-      # Runs the next step for real, and pauses after it. False when there
-      # was nothing to run.
-      def step! : Bool
-        return false if finished?
-        index = next_index || (@status = Status::Done; return false)
-        record = @records[index]
-        execute(record)
-        if record.outcome.failed?
-          @status = Status::Failed
-        else
-          @status = next_index ? Status::Paused : Status::Done
-        end
-        true
-      end
-
-      # Runs every remaining step, stopping at the first that fails.
-      def run! : Nil
-        while step!
-          break if finished?
-        end
-      end
-
-      # Stop: the steps run so far keep what they wrote (item 11).
-      def stop! : Nil
-        @status = Status::Stopped unless finished?
-      end
-
-      # Whether any step wrote, which is when `#undo!` has work.
-      def wrote? : Bool
-        @records.any?(&.outcome.written?)
-      end
-
-      # Takes back every written step, last first, through each verb's
-      # undo, all or nothing: before undoing any, each note the run wrote
-      # is checked against the hash the LAST step to write it recorded
-      # (burl-tables' rule: checking every step's own hash up front fails
-      # when two steps wrote one note). A note changed since refuses the
-      # whole undo, naming it, and nothing is written. Each step's own
-      # check then holds as its turn comes, since every undo restores its
-      # notes byte for byte, archive's included (only the collapsed history
-      # archiving dropped stays gone, which no note's hash covers).
-      def undo! : Nil
-        latest = {} of String => JSON::Any
-        @records.each do |record|
-          next unless record.outcome.written?
-          record.done.try(&.undo["wrote"]?).try(&.as_h?).try(&.each { |id, hash| latest[id] = hash })
-        end
-        Verbs.check!(@notes, JSON::Any.new({"wrote" => JSON::Any.new(latest)}))
-        # One window around every step's undo: a verb's undo can still
-        # refuse for a reason the hashes do not cover (archive's parent gone
-        # since, say), and then every step already undone in this loop rolls
-        # back with it, so "nothing was undone" stays true (burl-support F3).
-        # Each verb's own window joins this one (`WriteTransaction.open`
-        # yields a connection it is given).
-        @notes.atomically do
-          @records.reverse_each do |record|
-            next unless record.outcome.written? && (done = record.done)
-            verb = verb_of(record.step) || next
-            begin
-              verb.undo(@notes, done.undo)
-            rescue ex : Verbs::Refused
-              raise Verbs::Refused.new("Line #{record.step.line} could not be undone, so nothing was: #{ex.message}")
-            end
-          end
-        end
-        @records.each do |record|
-          next unless record.outcome.written?
-          record.outcome = Outcome::Pending
-          record.done = nil
-        end
-        @status = Status::Stopped
-      end
-
       private def verb_of(step : Step) : Verbs::VerbForward?
         step.phrase.spec.try { |spec| Verbs.find(spec.name) }
-      end
-
-      private def execute(record : Record) : Nil
-        step = record.step
-        verb = verb_of(step) || return fail(record, "no verb runs this step")
-        args = arguments(step) || return
-        preview = verb.preview(@notes, Verbs::Args.new(args))
-        record.changes = preview.changes
-        record.unpredicted = preview.unpredicted
-        if preview.changes.empty?
-          record.outcome = Outcome::AlreadyDone
-          bind(record, step, args, nil)
-          return
-        end
-        done = verb.run(@notes, Verbs::Args.new(args))
-        record.done = done
-        record.outcome = Outcome::Written
-        bind(record, step, args, done.note)
-      rescue ex : Verbs::Refused | PathMissing
-        fail(record, ex.message || "refused")
-      end
-
-      private def fail(record : Record, reason : String) : Nil
-        record.outcome = Outcome::Failed
-        record.reason = reason
-        record.bindings = @bindings.dup
-      end
-
-      private def bind(record : Record, step : Step, args : JSON::Any, note : Int64?) : Nil
-        if (name = step.bind) && step.phrase.result
-          value = result_value(step, args, note)
-          @bindings[name] = value if value
-        end
-        record.bindings = @bindings.dup
       end
 
       # What `as x` binds after `step`: the slot its verb names as its
@@ -289,7 +245,7 @@ module Burl
       class PathMissing < Exception
       end
 
-      # The verb's arguments for `step` with this run's bindings, or nil
+      # The verb's arguments for `step` with the bindings in scope, or nil
       # after failing the step when a value cannot be read.
       #
       # Every call also carries `_run_today`, this run's own day, so one run
@@ -349,3 +305,5 @@ module Burl
     end
   end
 end
+
+require "./run_frames"

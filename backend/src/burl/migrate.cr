@@ -287,7 +287,12 @@ module Burl
     # **34 is the recipe format** (plan 430, slice 2): `notes.format`
     # admits `recipe`, by the same rebuild v19 made for `view`. See
     # `#to_v34`.
-    CURRENT_VERSION = 34
+    #
+    # **35 is a recipe's accepted reach** (plan 430, slice 4a):
+    # `recipe_acceptance` gains `reach`, the verb notes a recipe calls at
+    # any depth with the hash each was accepted at, by `ALTER`. A table
+    # outside the hash, so no rehash. See `#to_v35`.
+    CURRENT_VERSION = 35
 
     # The format a `.burl` is stamped with, read off its SQLite header
     # (`PRAGMA user_version` is the four big-endian bytes at offset 60),
@@ -759,6 +764,7 @@ module Burl
               # `notes` that copies every row unchanged, so nothing hashed
               # moves and it may sit anywhere relative to the rehash.
               migrated = true if step(span, "v34") { to_v34(conn) }
+              migrated = true if step(span, "v35") { to_v35(conn) }
               # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
               # and **it has no version number at all** -- not even a
               # skipped one. See `#live_tree_current?` for why the tag on
@@ -4055,6 +4061,23 @@ module Burl
       accepting = !table?(conn, "recipe_acceptance")
       create_recipe_acceptance!(conn) if accepting
       rebuilt || accepting
+    end
+
+    # v35 (plan 430, slice 4a): acceptance covers the verb notes a recipe
+    # reaches (Paul, REVIEW 1528 item 2: "Per recipe: accepted for the
+    # recipe you read it with"). `reach` is JSON, each reached verb note's
+    # stable id to the hash it was accepted at, written by
+    # `Recipe::Acceptance#accept!` and only ever read whole for one recipe
+    # on one device, so a column rather than a table (burl-coordinator,
+    # 2026-11-18): a column adds no page to a fresh file, where a table
+    # would have moved every golden's size footer. A v34 row has none; it
+    # reads as reaching no verb, so a recipe that calls a verb note must
+    # be accepted again, and one that calls none stays accepted.
+    private def self.to_v35(conn : DB::Connection) : Bool
+      return false unless table?(conn, "recipe_acceptance")
+      return false if column?(conn, "recipe_acceptance", "reach")
+      conn.exec "ALTER TABLE recipe_acceptance ADD COLUMN reach TEXT"
+      true
     end
 
     # A recipe runs only once a person on this machine has accepted its

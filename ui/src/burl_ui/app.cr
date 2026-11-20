@@ -6832,7 +6832,8 @@ module Burl
         # means "back to where I am".
         #
         # The rows are `Keys::DefaultRows.tree_arrows`: four arms, one per
-        # arrow, and the reason Alt+Left alone does not repeat.
+        # arrow, and the reason Alt+Left alone does not repeat; then PgUp and
+        # PgDn, which page the RUN bar's accept panel (plan 430 slice 4a).
         unless cell_keys || read_keys
           input = key_input
           if input.pressed?(Keys::Key::Up) || input.pressed?(Keys::Key::Down) ||
@@ -7041,7 +7042,8 @@ module Burl
         # Plan 308's field takes the wheel over itself first (frame Q3c).
         # Plan 369 slice 3's view scrolls its own rows, never the note under it.
         unless handle_updates_wheel(mx, my, wheel) || handle_question_field_wheel(mx, my, wheel) ||
-               handle_guidance_wheel(mx, my, wheel) || handle_context_wheel(mx, my, wheel)
+               handle_guidance_wheel(mx, my, wheel) || handle_context_wheel(mx, my, wheel) ||
+               handle_recipe_accept_wheel(mx, my, wheel)
           # Plan 1009: Shift and the wheel over a board scroll it sideways.
           unless handle_matrix_wheel(mx, my, wheel) || handle_calendar_wheel(mx, my, wheel) ||
                  handle_board_wheel(mx, my, wheel)
