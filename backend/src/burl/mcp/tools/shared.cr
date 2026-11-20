@@ -1289,7 +1289,8 @@ module Burl
                  raise ToolFailure.new(%(group join must be "any" or "all", got #{word.inspect}))
           members = (arg_strings?(entry, "terms") || [] of String).map do |token|
             SmartView.term_of(token) ||
-              raise ToolFailure.new("group terms look like +project, @context, key:value or (A), " \
+              raise ToolFailure.new("group terms look like +project, @context, key:value, (A), " \
+                                    "or a question state ?open, ?done or ?stale, " \
                                     "optionally with a leading - to exclude; got #{token.inspect}")
           end
           Search::Group.new(join: join, terms: members)
