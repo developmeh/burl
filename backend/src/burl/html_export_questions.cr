@@ -36,6 +36,17 @@ module Burl
       end
     end
 
+    # `markdown` with the text of every line it pulls in from another note
+    # -- an embed, or a citation's footnote -- which `#markdown_with_links`
+    # writes into the page after the sentinels are chosen. Chosen against
+    # the note alone, an embedded line holding a chosen code point and a
+    # card's number was drawn as that card (burl-support's LOW on
+    # EXPORTKINDS 0b264013, plan 285).
+    private def self.pulled_in(markdown : String, site : Site) : String
+      pulled = WikiLinks.extract(markdown).compact_map { |ref| site.line(ref).try(&.text) }
+      pulled.empty? ? markdown : ([markdown] + pulled).join('\n')
+    end
+
     private def self.question_marks(text : String) : QuestionMarks
       free = (0xE002..0xF8FF).each.map(&.chr).reject { |c| text.includes?(c) }.first(3).to_a
       raise ArgumentError.new("no three private-use code points are free in this note") if free.size < 3
@@ -71,7 +82,7 @@ module Burl
         cards << question_card(question, ordinal, note_id, site)
       end
       return {markdown, cards, nil} if cards.empty?
-      marks = question_marks(markdown)
+      marks = question_marks(pulled_in(markdown, site))
       out = [] of String
       i = 0
       while i < lines.size

@@ -102,6 +102,27 @@ describe "Burl::HtmlExport question cards (BUG EXPORTKINDS)" do
     page.scan("<section class=\"burl-question\">").size.should eq(page.scan("</section>").size)
   end
 
+  # burl-support's LOW on EXPORTKINDS 0b264013 (plan 285): the sentinels
+  # were chosen against the note's own text, and an embedded line from
+  # another note is written in after. A line holding exactly card 0's
+  # head sentinel under that choice -- U+E002, 0, U+E004, which this host
+  # leaves free -- was drawn as a second card head. Chosen against the
+  # pulled-in lines too, it is text.
+  it "keeps an embedded line's private-use text as written, never taking it for a card" do
+    line_id = "0000000000000000000000000000e5e1"
+    body = "![[Other::#{line_id}|icon]]\n\n## Ship it? {single}\n\n- [x] Yes\n- [ ] No"
+    lines = {line_id => Burl::HtmlExport::EmbeddedLine.new("\u{E002}0\u{E004}", "markdown")}
+    page = ""
+    with_scratch_path(".html-export") do |directory|
+      note = hq_note(1, "Q", body)
+      Burl::HtmlExport.write([note], directory, "spec.burl", lines: lines)
+      page = File.read(File.join(directory, "notes", Burl::HtmlExport.filename_for(note)))
+    end
+    page.should contain("<p>\u{E002}0\u{E004}</p>")
+    page.scan("<section class=\"burl-question\">").size.should eq(1)
+    page.scan(%(<ul class="burl-question-options">)).size.should eq(1)
+  end
+
   it "leaves a question indented inside a list item to cmark, keeping the list whole (burl-support's Q2)" do
     body = "- item one\n\n  ## Inside? {single}\n\n  - [ ] A\n  - [ ] B\n\n- item two"
     page = hq_page([hq_note(1, "Q", body)], 1)
