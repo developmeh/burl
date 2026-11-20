@@ -300,11 +300,16 @@ describe "Serve::Host's signed requests (ID1-PAIR)" do
       upload = sreq_upload(s.db)
       before = s.notes
 
-      # Signed over other bytes, sent with these: refused, nothing drained.
+      # Signed over other bytes of the same length, sent with these: the
+      # head (which covers only the length) passes, and the request
+      # signature over the spooled hash refuses it; nothing drained.
+      tampered = upload.dup
+      tampered[tampered.size // 2] ^= 0xff_u8
       nonce = s.nonce
-      headers = s.signed(s.phone, "POST", "/receive", nonce, body: "other bytes")
+      headers = s.signed(s.phone, "POST", "/receive", nonce, body: tampered)
       response = HTTP::Client.post("#{s.host.base_url}/receive", headers: headers, body: upload)
       response.status_code.should eq(401)
+      response.body.should contain("not the file this machine signed")
       s.notes.should eq(before)
 
       nonce = s.nonce
