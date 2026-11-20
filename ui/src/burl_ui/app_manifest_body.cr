@@ -343,8 +343,8 @@ module Burl
         # a board while one of its cards or columns is dragged
         # (app_board_drag.cr): what a frame's columns and cards are, in the
         # order drawn, and where a release would drop.
-        j.field "boards", boards_summary
-        j.field "board_drag", board_drag_summary
+        j.field "boards", manifest_boards_summary
+        j.field "board_drag", manifest_board_drag_summary
         # The tree's drop target, while a reparent drag is held:
         # which row the insertion line and the outlined parent
         # describe, and the `y` each was actually drawn at. `""` on
