@@ -87,15 +87,14 @@ module Burl
 
       # link-dialog marks 2 and 3: complete links, then pending ones, each
       # in `Link.machines`' order (by name).
-      def link_listed : Array(Burl::Identity::Link::Machine)
-        machines = link_machines
+      def link_listed(machines = link_machines) : Array(Burl::Identity::Link::Machine)
         machines.select(&.state.linked?) + machines.select(&.state.pending?)
       end
 
       # link-picker: every machine this one has not signed for yet, which
       # is the ones with no half and the ones whose half alone is here.
-      def link_candidates : Array(Burl::Identity::Link::Machine)
-        link_machines.select { |m| m.state.none? || m.state.theirs? }
+      def link_candidates(machines = link_machines) : Array(Burl::Identity::Link::Machine)
+        machines.select { |m| m.state.none? || m.state.theirs? }
       end
 
       # The count the Settings row shows: complete links only, as the
@@ -107,6 +106,20 @@ module Burl
       def machines_row_label : String
         n = linked_count
         n.zero? ? "Machines: none linked" : "Machines: #{n} linked"
+      end
+
+      # The Settings row's words as the last frame drew them, for the render
+      # manifest: counting linked machines is a query, and the manifest is
+      # written after the database has closed, where a read opens a new
+      # connection (plan 430's audit; the manifest read guard flagged every
+      # identity scenario here). Written only by `#draw_settings_machines_row`.
+      @drawn_machines_row : String? = nil
+
+      # The manifest's `machines_row`: the drawn row while Settings shows
+      # it, "absent" otherwise.
+      def manifest_machines_row : String
+        return "absent" unless @mode == Mode::Settings && machines_row_shown?
+        @drawn_machines_row || "absent"
       end
 
       # A key's words, or its short fingerprint if it has none (a
@@ -216,7 +229,8 @@ module Burl
         control = settings_control_bounds(row)
         record_region("panel.settings.machines_row", SETTINGS_PANEL_X, control.y.to_i,
           SETTINGS_LABEL_W + SETTINGS_CONTROL_W, SETTINGS_CONTROL_H)
-        draw_settings_label(machines_row_label, row)
+        label = @drawn_machines_row = machines_row_label
+        draw_settings_label(label, row)
         @actions["identity-machines"].call if Raygui.button(control, "manage...") != 0
       end
 
@@ -394,12 +408,19 @@ module Burl
         end
       end
 
-      # What a rule reads while the dialog or the picker is open.
+      # What a rule reads while the dialog or the picker is open: the
+      # machines as the last frame drew them, the list `#link_machines`
+      # kept then. Asking it again would run its key's two counts, queries
+      # the render manifest must not make after the database has closed
+      # (plan 430's audit; the manifest read guard flagged link-dialog and
+      # link-picker here). The dialog and the picker ask it every frame they
+      # draw.
       private def manifest_link(j : JSON::Builder) : Nil
-        j.field "linked", linked_count.to_s
+        machines = @link_machines_cache.try(&.[1]) || [] of Burl::Identity::Link::Machine
+        j.field "linked", machines.count(&.state.linked?).to_s
         j.field "home_words", link_home.try { |home| link_words(home.fingerprint) } || ""
-        j.field "machines", link_listed.map { |m| "#{m.name}:#{m.state.to_s.downcase}" }.join(" | ")
-        j.field "candidates", link_candidates.map { |m| m.state.theirs? ? "#{m.name}:asks" : m.name }.join(" | ")
+        j.field "machines", link_listed(machines).map { |m| "#{m.name}:#{m.state.to_s.downcase}" }.join(" | ")
+        j.field "candidates", link_candidates(machines).map { |m| m.state.theirs? ? "#{m.name}:asks" : m.name }.join(" | ")
       end
 
       # The picker's Link by row, for a script: a press needs a pointer.

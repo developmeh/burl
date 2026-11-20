@@ -473,7 +473,7 @@ module Burl
             j.field "global", identity_global.try(&.name) || "off"
             j.field "file", identity_pinned? ? "pinned" : "follows"
             j.field "unreadable", identity_unreadable ? "yes" : "no"
-            j.field "machines_row", machines_row_shown? ? machines_row_label : "absent"
+            j.field "machines_row", manifest_machines_row
             if @mode == Mode::Identity
               j.field "step", @identity_step
               j.field "title", identity_title
