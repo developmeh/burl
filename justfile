@@ -637,7 +637,11 @@ _vendored shard:
         fixes+=("mv lib lib.orig && ln -s ui/lib lib")
       fi
     fi
-    install_fix="${relink}( cd ui && shards install --skip-postinstall )"
+    # Run through the ui shell, which has `shards` (and `git`, which it
+    # needs); a login shell here has neither `shards` nor `crystal`, so the
+    # bare `( cd ui && shards install ... )` printed before could not run as
+    # printed (plan 281, lane-shardsfix's backlog).
+    install_fix="${relink}nix develop .#ui -c sh -c 'cd ui && shards install --skip-postinstall'"
     # `.shards.info`, not `-d ui/lib`: the directory alone is also what
     # the archive step's `mkdir -p` below creates, and it proved nothing
     # (measured: a failed `shards install` followed by that step passed).
@@ -658,7 +662,12 @@ _vendored shard:
     fi
     if [ ! -f "$farm_target/cmark/ext/libcmark-gfm.a" ] || [ ! -f "$farm_target/cmark/ext/libcmark-gfm-extensions.a" ]; then
       missing+=("$farm_target/cmark/ext/ has no cmark-gfm archives; the shard's postinstall builds them with cmake, which is not on this host, so they are vendored by hand")
-      fixes+=("${relink}mkdir -p $fix_target/cmark/ext && cp -f \"\$(nix build --no-link --print-out-paths nixpkgs#cmark-gfm)\"/lib/libcmark-gfm*.a $fix_target/cmark/ext/")
+      # `--inputs-from .`: `nixpkgs#` alone resolves through the user's
+      # registry, which had drifted from flake.lock (2026-11-19: the
+      # registry's cmark-gfm was dw72r3hx..., the flake's and every check's
+      # 26lb67zm...), so a checkout linked other archives than the checks
+      # vendor (plan 281). With it, nixpkgs is the flake's locked input.
+      fixes+=("${relink}mkdir -p $fix_target/cmark/ext && cp -f \"\$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#cmark-gfm)\"/lib/libcmark-gfm*.a $fix_target/cmark/ext/")
     fi
     # `.shards.info` says shards were installed, not which ones. A farm
     # installed before backend depended on openssl_ext (plan 420) passes
