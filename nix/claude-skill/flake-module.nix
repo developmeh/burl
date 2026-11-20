@@ -967,6 +967,7 @@
           fail() { echo "FAILED claude-skill-fleet-helpers: $*"; exit 1; }
           cp -R ${skillSrc} skill
           chmod -R u+w skill
+          export FLEET_MCP_ROWS=${modSrc}/tests/fixtures/mcp-rows.ts
           [ "$(ls skill/selftest/*.selftest.sh | wc -l)" -ge 2 ] || fail "fewer than two selftests under selftest/"
           for B in bash ${bash32}/bin/bash; do
             for t in skill/selftest/*.selftest.sh; do

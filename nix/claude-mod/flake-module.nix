@@ -175,6 +175,21 @@
         touch $out
       '';
 
+      # hooks/mcp.ts's guarantees (the burl-mcp servers a session runs, for the
+      # fleet board's marker): each is removed from a copy of the mod in turn, and
+      # `claude plugin test` on the copy must fail naming the test that guards it.
+      checks.claude-mod-mcp-mutants = pkgs.runCommand "claude-mod-mcp-mutants"
+        { nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.gnugrep pkgs.gnused pkgs.diffutils claude ]; }
+        ''
+          export HOME=$TMPDIR/home
+          mkdir -p "$HOME"
+          cp -r ${modSrc} mod
+          chmod -R u+w mod
+          bash mod/tests/mcp-mutants.sh mod | tee mutants.log
+          grep -q '^[0-9]* mutants killed, 0 not$' mutants.log || { echo "FAILED claude-mod-mcp-mutants: no all-killed verdict"; exit 1; }
+          touch $out
+        '';
+
       # bin/burl-notebook, the mod's own MCP server: its specs, which
       # `claude plugin test` does not run because they are a shell script,
       # and the published copy's baked burl-mcp.
