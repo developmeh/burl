@@ -49,7 +49,7 @@ While What changed is on:
 - A note with lines that changed since you last looked has its title in **bold** in the tree.
 - In the reading view, a `changes` chip appears in the footer. Click it to open the changes view, shown above.
 - In the changes view, new lines are tinted green and removed lines are red and struck through. A changed line shows its old version in red, struck through, above the new one in green. The view is read-only; clicking `src` or starting to edit closes it.
-- In the changes view, rest the pointer on a changed line for a second and a card says who wrote it: you and the machine, another machine, an assistant, or a copy the line was merged from. A line with no recorded author says "No author recorded". With [identity](settings-and-command-line.md#sign-your-saves) on, your own name is green when your signature on the line checks out.
+- In the changes view, rest the pointer on a changed line for a second and a card says who wrote it: you (with this computer's name), another computer, an assistant, or the copy a merged line came from. A line with no recorded author says "No author recorded". With [identity](settings-and-command-line.md#sign-your-saves) on, your own name is green when your signature on the line checks out.
 - In the editor, the gutter beside an added or changed line is tinted green, and a small red wedge in the gutter points at the place where lines were removed.
 - The footer counts the changes:
   - while reading: "3 changes since you looked";

@@ -30,7 +30,7 @@ The editor supports several carets: Ctrl/Cmd+D selects the current word, and eac
 A markdown table in a note is live while you read it. Above each table, a muted line shows its row count, a filter field and **[ + row ]**.
 
 - **Edit a cell.** Click it. Tab and Shift+Tab walk the cells, Enter commits, Escape abandons.
-- **Sort.** Each column name has a `^` and a `v` at its right edge. Click one to sort by that column, and click the lit one to put the rows back in the note's order.
+- **Sort.** Each column name has a `^` and a `v` at its right edge. Click one to sort by that column. The one in use is highlighted; click it again to put the rows back in the note's order.
 - **Filter.** Type in the filter field to keep the rows with that text in any cell. A line under the table says how many rows are hidden.
 - **Add a row.** **[ + row ]** adds a line after the table's last row and puts the caret in its first cell.
 - **Move a row.** Point at a row and a handle (`::`) appears in the gutter to its left. Drag it, and a blue line shows where the row will land. Escape, or releasing away from the table, changes nothing. A sorted table has to be unsorted first; the line under the table says so.

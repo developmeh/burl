@@ -26,9 +26,9 @@ Right-click a todo.txt note > **View** and choose list, matrix or calendar. The 
 A checklist in a markdown note can be drawn as a kanban board. Mark a heading with `{board}` and it becomes one, in either of two forms:
 
 - **Columns as headings.** Under the `{board}` heading, mark each sub-heading with `{swimlane}`. Each is a column, named by its words, and the checkboxes under it are its cards.
-- **Columns as a list.** Write `{board: Todo, Doing, Done}` on the heading. The checkboxes under it are the cards, and a `col:Doing` pair on a card places it.
+- **Columns as a list.** Write `{board: Todo, Doing, Done}` on the heading. The checkboxes under it are the cards, and writing `col:Doing` on a card's line puts it in Doing.
 
-A bare `{board}` with no `{swimlane}` heading under it has no columns and stays an ordinary checklist.
+A bare `{board}` with no `{swimlane}` heading under it has no columns yet. burl says so under the heading, and its checkboxes stay an ordinary checklist.
 
 In the reading view, each column shows its name and how many cards it holds, and each card shows its checkbox and a count of its subtasks. Drag a card to move it within its column or into another. Drag a column by its name to reorder the columns. While a card is being dragged, a **+** target waits after the last column: drop the card there to name a new column with the card in it. Double-click a card to edit its line. A board wider than the pane scrolls sideways, with Shift and the wheel or its scroll bar.
 

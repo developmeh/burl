@@ -12,9 +12,7 @@ A recipe is a note whose lines are steps. Set a note's format to **recipe** (rig
     Make note "{today}" under [[Journal]] from template [[Day template]] as today_note
     Move open tasks of "home" from [[Inbox]] to today_note
 
-A ```` ```recipe ```` fence holds steps inside any markdown note.
-
-There are six steps. Each braced word is a value you fill in:
+The built-in steps that change notes and files are these. Each braced word stands for a value you fill in:
 
 - `Rename {note} to {title}`
 - `Archive {note}`
@@ -23,24 +21,28 @@ There are six steps. Each braced word is a value you fill in:
 - `Move attachment {file} of {note} to {note}`
 - `Make note {title} under {note} from template {note}`
 
-A value is one of three things. A `[[link]]` names a note. A `"quoted"` value is text, a file name, a date such as `"{today}"`, or a note's path such as `"Journal > {today}"`. A bare name, such as `today_note`, is a value an earlier step kept by ending with `as today_note`.
+A value is one of three things. A `[[link]]` names a note. A `"quoted"` value is text, a file name, a date such as `"{today}"`, or a note's path such as `"Journal > {today}"`. A bare name, such as `today_note`, is a name an earlier step gave its result, by ending with `as today_note`. Inside a quoted value, `{today}` and `{yesterday}` are typed as written, braces included, and burl fills in the date.
 
-While you type, burl marks every line that would not run, with its reason: a name no step kept, a value of the wrong kind, or a line that matches no step. It also offers the steps that fit what you have typed.
+While you type, burl marks every line that would not run, with its reason: a name no earlier step set, a value of the wrong kind, or a line that matches no step. It also offers the steps that fit what you have typed.
+
+A ```` ```recipe ```` fence in a markdown note holds steps too. burl marks its lines the same way, but only a recipe note has the run bar.
+
+A notebook can add steps of its own: a recipe note that starts with `Verb: <pattern>` in place of `Recipe: <name>` defines a step other recipes can use.
 
 ## Run a recipe
 
-A run bar sits under the recipe.
+A note whose format is recipe has a run bar under it.
 
-- **read and accept** comes first. A recipe runs only after you accept it on this computer, and editing it asks again.
-- **preview** lists what a run would change and writes nothing.
-- **step through** is a real run that pauses after each step and shows every value it kept.
+- **preview** lists what a run would change and writes nothing. It works before you accept the recipe.
+- **read and accept** has to be pressed before the first run. A recipe runs only after you accept it on this computer, and editing it asks again.
+- **step through** is a real run that pauses after each step and shows every name it has set.
 - **run** runs every step.
 
-A run that fails stops at the failing line and keeps what it wrote. **undo this run** takes the whole run back in one step. It refuses if a note the run wrote has changed since.
+A run that fails stops at the failing line and keeps what it wrote. **undo this run** takes the whole run back in one step. It refuses if a note the run wrote has changed since, or if you have done something else after the run.
 
 ## Use a note as a template
 
-Any note is a template. Making a note from one copies it, its children and its attachments, and fills in `{today}`, `{yesterday}` and `{title}` everywhere except inside code. Links among the template's children point at the copies. A recipe run uses one day throughout, even when it runs across midnight.
+Any note is a template. Making a note from one copies it, its children and its attachments, and fills in `{today}`, `{yesterday}` and `{title}` everywhere except inside code. Links among the template's children point at the copies. In a recipe run, `{today}` is the day the run started, even if it finishes after midnight.
 
 The `Make note ... from template ...` step is how a recipe uses a template. An [assistant](ai-assistants.md) can make a note from a template too, and has tools for the other steps.
 
