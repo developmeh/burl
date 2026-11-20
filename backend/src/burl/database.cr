@@ -1387,13 +1387,29 @@ module Burl
     # other. Drop the realpath lock in the first release after the one
     # that ships A2, once no burl or burl-mcp older than that one can
     # still be holding the file (plan 285 backlog).
+    #
+    # ## A third, at the account's own site (#416)
+    #
+    # The two above live under `XDG_CACHE_HOME`, which is per process: a
+    # burl and a burl-mcp of one person that disagree about it took two
+    # locks on one file, which is no lock, and nothing noticed. So the
+    # inode's lock is also taken under `Paths.account_cache_dir`, which
+    # every process of the account computes alike, last of the three.
+    # Where the environment sets nothing that is the same file as the
+    # second, and is not taken twice: `flock` is per open file
+    # description, so this process would wait on itself. A site that
+    # cannot be written -- a sandbox that sees no home -- is skipped, and
+    # that process excludes others as it did before.
     private def with_exclusive_file(&)
       path = lock_path
+      account = self.class.account_lock_path_for_key(@held_key.not_nil!)
       file = @db.using_connection { |conn| MainFile.of(conn.as(SQLite3::Connection), @path) }
       File.open(self.class.realpath_lock_path_for(@path), "a") do |old_lock|
         old_lock.flock_exclusive do
           File.open(path, "a") do |lock|
-            lock.flock_exclusive { yield file }
+            lock.flock_exclusive do
+              self.class.with_account_lock(account, path) { yield file }
+            end
           end
         end
       end
@@ -1401,16 +1417,37 @@ module Burl
 
     # The lock `#save` takes for the `.burl` at `path`, held while the
     # block runs, by a process that has no `Database` on that file: the
-    # realpath lock first and the inode's second, in `#with_exclusive_file`'s
-    # order, so this and a saving burl exclude each other and cannot
-    # deadlock (ticket #431: a drain copying its source).
+    # realpath lock first, the inode's second and the account site's
+    # third (#416), in `#with_exclusive_file`'s order, so this and a
+    # saving burl exclude each other and cannot deadlock (ticket #431: a
+    # drain copying its source). The third is taken through the same
+    # `.with_account_lock`, so the two orders cannot drift apart.
     def self.with_file_locked(path : String, &)
+      held = lock_path_for(path)
+      account = account_lock_path_for(path)
       File.open(realpath_lock_path_for(path), "a") do |old_lock|
         old_lock.flock_exclusive do
-          File.open(lock_path_for(path), "a") do |lock|
-            lock.flock_exclusive { yield }
+          File.open(held, "a") do |lock|
+            lock.flock_exclusive do
+              with_account_lock(account, held) { yield }
+            end
           end
         end
+      end
+    end
+
+    # The third lock of `#with_exclusive_file` and `.with_file_locked`,
+    # when there is a third.
+    protected def self.with_account_lock(account : String?, held : String, &)
+      lock = account.try { |site| File.open(site, "a") rescue nil }
+      if lock.nil? || File.same?(held, lock.path)
+        lock.try(&.close)
+        return yield
+      end
+      begin
+        lock.flock_exclusive { yield }
+      ensure
+        lock.close
       end
     end
 
@@ -1470,6 +1507,24 @@ module Burl
       File.join(dir, "#{Digest::SHA256.hexdigest("#{key[0]}:#{key[1]}")[0, 32]}.lock")
     end
 
+    # The same lock's name at the account's site (#416), or nil where the
+    # account has no home or the site cannot be made. Public beside
+    # `.lock_path_for` for its reason: a peer standing in for another
+    # writer asks rather than re-deriving.
+    def self.account_lock_path_for(path : String) : String?
+      key = file_key(path) || raise File::NotFoundError.new("Unable to stat", file: path)
+      account_lock_path_for_key(key)
+    end
+
+    protected def self.account_lock_path_for_key(key : {UInt64, UInt64}) : String?
+      base = Paths.account_cache_dir || return nil
+      dir = File.join(base, "locks")
+      Dir.mkdir_p(dir) unless Dir.exists?(dir)
+      File.join(dir, "#{Digest::SHA256.hexdigest("#{key[0]}:#{key[1]}")[0, 32]}.lock")
+    rescue File::Error
+      nil
+    end
+
     # Deliberately the same `XDG_CACHE_HOME`-or-`~/.cache` shape
     # `Settings` uses for `XDG_CONFIG_HOME`, rather than a second
     # convention.
@@ -1488,13 +1543,12 @@ module Burl
     # -- which is why #94 changed no answer on Linux. `Paths.cache_dir`
     # returns exactly what the two lines here returned.
     #
-    # **`Paths` is not the whole of #416**, and it is worth saying so
-    # here rather than leaving the next reader to assume it. That ticket
-    # is about two processes with different `XDG_CACHE_HOME` taking
-    # *different* locks on one `.burl`, and reading the environment is
-    # precisely what the seam does for every other caller and precisely
-    # what is wrong for this one. #94 makes #416 a one-place change; it
-    # does not make it a free one.
+    # **This follows the environment, and #416 is why that is not the
+    # whole lock.** Two processes with different `XDG_CACHE_HOME` get
+    # two of these directories for one `.burl`, so `#with_exclusive_file`
+    # also takes the inode's lock at `.account_lock_path_for_key`, which
+    # no environment moves. This directory stays where it was so a burl
+    # from before #416 and one from after it still meet here.
     def self.lock_dir : String
       File.join(Paths.cache_dir, "locks")
     end
