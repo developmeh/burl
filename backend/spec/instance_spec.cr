@@ -503,7 +503,8 @@ describe Burl::Instance do
     it "still reaches an older holder past a silent newer socket" do
       with_instance_db do |held|
         listening(held, ->(line : String) { line.starts_with?("note ") }) do |listener|
-          File.touch(Burl::Instance.socket_path_for(held), Time.utc - 1.minute)
+          # Every socket the holder owns, one per site since plan 284.
+          listener.paths.each { |socket| File.touch(socket, Time.utc - 1.minute) }
           silent_socket do |silent|
             result = Burl::Instance.deliver_note("note burl://note/x", patience: 200.milliseconds)
             result.taken.should be_true

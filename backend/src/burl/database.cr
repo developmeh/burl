@@ -1517,10 +1517,18 @@ module Burl
     end
 
     protected def self.account_lock_path_for_key(key : {UInt64, UInt64}) : String?
+      dir = account_lock_dir || return nil
+      File.join(dir, "#{Digest::SHA256.hexdigest("#{key[0]}:#{key[1]}")[0, 32]}.lock")
+    end
+
+    # `.lock_dir` at the account's site (#416), made if missing, or nil
+    # where the account has no home or the directory cannot be made. The
+    # handoff socket's second site uses it too (`Instance.socket_dirs`).
+    def self.account_lock_dir : String?
       base = Paths.account_cache_dir || return nil
       dir = File.join(base, "locks")
       Dir.mkdir_p(dir) unless Dir.exists?(dir)
-      File.join(dir, "#{Digest::SHA256.hexdigest("#{key[0]}:#{key[1]}")[0, 32]}.lock")
+      dir
     rescue File::Error
       nil
     end

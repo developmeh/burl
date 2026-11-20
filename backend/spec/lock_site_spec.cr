@@ -19,11 +19,12 @@ private def with_cache_env(value : String?, &)
 end
 
 private def with_account_home(home : String, &)
+  previous = Burl::Paths.account_home_override
   Burl::Paths.account_home_override = home
   begin
     yield
   ensure
-    Burl::Paths.account_home_override = nil
+    Burl::Paths.account_home_override = previous
   end
 end
 
