@@ -103,15 +103,18 @@ module Burl
 
       # The armed note's title for the manifest, or the empty string.
       #
-      # Resolved against `Notes` rather than against `@tree`'s rows,
-      # deliberately: the row list is the scrolled window and the arm
-      # survives scrolling out of it, so looking the id up in the rows
-      # would report "nothing armed" for precisely the frame the field
-      # was added to describe.
+      # Resolved against the tree's notes (`@tree.items`, every note it
+      # holds) rather than against its rows, deliberately: the row list is
+      # the scrolled window and the arm survives scrolling out of it, so
+      # looking the id up in the rows would report "nothing armed" for
+      # precisely the frame the field was added to describe. Not against
+      # `Notes` either: the manifest asks this after the database has
+      # closed, where a read opens a new connection and raises while the
+      # notebook is away (plan 430's audit; archive-away-armed).
       def armed_archive_title : String
         id = @armed_archive
         return "" unless id
-        @notes.find(id).try(&.title) || ""
+        @tree.items.find { |note| note.id == id }.try(&.title) || ""
       end
 
       def armed_archive?(note : Burl::Note) : Bool

@@ -95,6 +95,7 @@ archive-move-in-refused	expand-all,drag:60:128:60:164
 # The first press. The question is up, the note has NOT moved, and no
 # Archive section has appeared: arming touches the model not at all.
 archive-armed	archive
+archive-away-armed	archive,frame:8	10
 # ...and the second, which is the gesture closed in one frame: `Welcome`
 # is gone from the roots, an `Archive` section exists where it did not,
 # and the count on it says the note is inside.
