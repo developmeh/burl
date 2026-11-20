@@ -189,7 +189,7 @@ try 'chain: killer present' 'chain: a kill with no killer'     mutation/chain.aw
 try 'fresh: file exists'    'fresh: no survivors file'  mutation/ratchet.sh   's|^  if \[ ! -s "\$S" \]; then|  if false; then|'
 try 'fresh: zero survivors' 'fresh: zero survivors'     mutation/ratchet.sh   's|^  if \[ "\$rows" = "0" \]; then|  if false; then|'
 try 'fresh: ancestry'       'fresh: recorded elsewhere' mutation/ratchet.sh   's|^  if ! git -C "\$W" merge-base --is-ancestor .*|  if false; then|'
-try_set 'fresh: allowlist'  'fresh: a source change after|fresh: a replaced commit|fresh: a hidden submodule|tag: marker, then a source change' mutation/ratchet.sh   's|^  if \[ -n "\$extra" \]; then|  if false; then|'
+try_set 'fresh: allowlist'  'fresh: a source change after|fresh: a replaced commit|fresh: a hidden submodule|tag: marker, then a source change|tag: a replaced commit' mutation/ratchet.sh   's|^  if \[ -n "\$extra" \]; then|  if false; then|'
 try 'writer: population'    'writer: no population'     mutation/survivors.sh 's|^case "\$POP" in|case whole in|'
 try 'compare: whole only'   'compare: a sample'         mutation/ratchet.sh   's|^    if \[ "\$(header population "\$f")" != "whole" \]; then|    if false; then|'
 try 'compare: one pop line' 'compare: no population line'    mutation/ratchet.sh   's|^    if \[ "\$(headers population "\$f")" != "1" \]; then|    if false; then|'
@@ -209,11 +209,13 @@ try 'audit: unruled'        'audit: unruled survivors'  mutation/ratchet.sh   's
 # release_only's, armed above with its case added to that set.
 try 'tag: a marker at all'  'tag: no survivors, no marker'  mutation/ratchet.sh   's|^  if \[ "\$n" = "0" \]; then|  if false; then|'
 try 'tag: one marker line'  'tag: two markers'          mutation/ratchet.sh   's|^  if \[ "\$n" != "1" \]; then|  if false; then|'
-try 'tag: exact marker'     'tag: marker, near miss'    mutation/ratchet.sh   's|^  if ! \[\[ "\$declared" =~ \$re \]\]; then|  if false; then|'
+# Loosened rather than removed: dropping the whole test also drops
+# BASH_REMATCH, and every declared case loses its sha with it.
+try 'tag: exact marker'     'tag: marker, near miss'    mutation/ratchet.sh   "s|^  re='^Mutation: unmeasured -- |  re='^Mutation: unmeasured -+ |"
 try 'tag: full sha'         'tag: marker, abbreviated'  mutation/ratchet.sh   's|^  if \[ "\$(git -C "\$W" rev-parse -q --verify "\$sha^{commit}" .*|  if false; then|'
 try 'tag: committed'        'tag: marker, notes not committed' mutation/ratchet.sh 's|if ! notes="\$(git -C "\$W" show "HEAD:\$rp" 2>/dev/null)"|if ! notes="$(cat "$W/$rp" 2>/dev/null)"|'
 try 'tag: as committed'     'tag: marker only in the working copy' mutation/ratchet.sh 's|^     \|\| ! git -C "\$W" diff --quiet HEAD -- "\$rp" 2>/dev/null; then|     \|\| false; then|'
-try 'tag: same tree'        'tag: marker, then a source change' mutation/ratchet.sh 's|^  release_only "\$rp.s declared commit" .*|  :|'
+try_set 'tag: same tree'    'tag: marker, then a source change|tag: a replaced commit' mutation/ratchet.sh 's|^  release_only "\$rp.s declared commit" .*|  :|'
 # The runner's own guards (#532 slice 1, and the build entry).
 try 'chain: CRASHED term'    'chain: CRASHED is its own term'  mutation/chain.awk  's| - v\["CRASHED"\]||'
 try 'chain: whole killers'   'chain: a later failure is by assertion'     mutation/chain.awk  's|; for (i=11; i<NF; i++) k=k "\\t" \$i||'
@@ -364,7 +366,7 @@ try 'chain: judged (taut)'     'chain: an unenumerated verdict'    mutation/chai
 try 'chain: killer (taut)'     'chain: a kill with no killer'     mutation/chain.awk    's|if (nokiller > 0) {|if (nokiller > nokiller) {|'
 try 'fresh: zero rows (taut)'  'fresh: zero survivors'     mutation/ratchet.sh   's|if \[ "\$rows" = "0" \]; then|if [ "$rows" != "$rows" ]; then|'
 try 'fresh: ancestry (taut)'   'fresh: recorded elsewhere' mutation/ratchet.sh   's|--is-ancestor "\$rec" "\$want"|--is-ancestor "$want" "$want"|'
-try_set 'fresh: allowlist (taut)' 'fresh: a source change after|fresh: a replaced commit|fresh: a hidden submodule|tag: marker, then a source change' mutation/ratchet.sh   "s#grep -vxE 'mutation/survivors#grep -vxE '.*|mutation/survivors#"
+try_set 'fresh: allowlist (taut)' 'fresh: a source change after|fresh: a replaced commit|fresh: a hidden submodule|tag: marker, then a source change|tag: a replaced commit' mutation/ratchet.sh   "s#grep -vxE 'mutation/survivors#grep -vxE '.*|mutation/survivors#"
 try 'tag: a marker (taut)'     'tag: no survivors, no marker' mutation/ratchet.sh 's|if \[ "\$n" = "0" \]; then|if [ "$n" != "$n" ]; then|'
 try 'tag: one marker (taut)'   'tag: two markers'          mutation/ratchet.sh   's|if \[ "\$n" != "1" \]; then|if [ "$n" != "$n" ]; then|'
 try 'fresh: opset (taut)'      'fresh: other operator set' mutation/ratchet.sh   's|if \[ "\$opset" != "\$now" \]; then|if [ "$opset" != "$opset" ]; then|'
