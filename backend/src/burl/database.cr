@@ -3285,8 +3285,8 @@ module Burl
       selected, lines, attachments = html_export_inputs(notes, root_id, depth)
       store = notes.attachments
       write_export_tree(directory, "html") do |temp|
-        HtmlExport.write(selected, temp, File.basename(@path), lines, base, attachments, answerable) do |attachment|
-          store.open_bytes(attachment)
+        HtmlExport.write(selected, temp, File.basename(@path), lines, base, attachments, answerable) do |attachment, file|
+          store.copy_to(attachment, file)
         end
       end
     end
@@ -3303,8 +3303,8 @@ module Burl
       raise ArgumentError.new("note #{note_id} is not in this export") unless selected.any? { |n| n.id == note_id }
       store = notes.attachments
       HtmlExport.write(selected, directory, File.basename(@path), lines, nil, attachments,
-        answerable: true, only: note_id) do |attachment|
-        store.open_bytes(attachment)
+        answerable: true, only: note_id) do |attachment, file|
+        store.copy_to(attachment, file)
       end
     end
 
