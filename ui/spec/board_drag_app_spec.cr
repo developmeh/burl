@@ -9,6 +9,15 @@ require "../src/burl_ui/*"
 # the board, and (until review 1098 rules its name field) a release on
 # the "+" target write nothing.
 class Burl::UI::App
+  # A frame's notice of a notebook replaced on disk.
+  def bda_poll! : Nil
+    notice_replaced_on_disk!
+  end
+
+  def bda_db_path : String
+    @db.path
+  end
+
   def bda_select!(id : Int64) : Nil
     @tree.replace_items(@notes.all)
     @tree.select_item(id)
@@ -276,6 +285,27 @@ describe "dragging a board's cards and columns (plan 1009, BOARD-VIEW)" do
       app.bda_drawn.should contain("name the new column - Enter to make it, Esc to cancel")
       app.bda_drawn.any?(&.includes?("column name")).should be_true
       bda_body(notes, id).should eq(BDA_BODY)
+    end
+  end
+
+  # burl-support2, on lane-quitspecs: the fresh slot's arm of
+  # `#drop_board!` opened the name field before any gate, so a notebook
+  # replaced on disk (or held elsewhere) took a name that its write would
+  # then refuse. It asks `#gesture_refused?` first, as the other arms do.
+  it "opens no name field on the \"+\" target when the notebook was replaced on disk" do
+    with_bda_app do |app, _notes, _id|
+      other = "#{app.bda_db_path}.y"
+      Burl::Database.create(other).close
+      File.rename(other, app.bda_db_path)
+      begin
+        app.bda_poll!
+        app.replaced_on_disk?.should be_true # the fixture fired
+        app.bda_step("board-card-drag-hover:#{BDA_RECORD}:new")
+        app.bda_step("board-card-drop")
+        app.board_naming?.should be_false
+      ensure
+        {"-wal", "-shm"}.each { |ext| File.delete("#{app.bda_db_path}#{ext}") if File.exists?("#{app.bda_db_path}#{ext}") }
+      end
     end
   end
 
