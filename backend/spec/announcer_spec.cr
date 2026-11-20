@@ -215,6 +215,45 @@ describe Burl::MCP::Announcer do
     end
   end
 
+  # Plan 309 backlog (burl-ff): a whole-body write re-mints every line id
+  # below a line it inserts (`Notes#set_body`'s index rule), so the asked
+  # heading's id is gone while the question is still there. The ask finds
+  # the heading again by its exact text and announces the answer.
+  it "re-finds a heading a whole-body write re-minted, by its exact text, and announces" do
+    with_rig do |rig|
+      note = rig.notes.create(nil, "Plan", body: "Keep this.")
+      asked = rig.ask(note.id)
+      body = rig.theirs.find(note.id).not_nil!.body
+      rig.theirs.set_body(note.id, "A line above.\n" + body)
+      # The fixture fired: no line carries the asked id now.
+      rig.notes.blocks.of(note.id).map(&.stable_id).should_not contain(asked)
+      rig.announcer.tick
+      rig.announcer.outstanding.should eq(1)
+      rig.choose(note.id, 0)
+      rig.announcer.tick
+      rig.sent.size.should eq(1)
+      rig.content.should contain(%(burl: question answered: "Ship it?"))
+      rig.content.should contain("Answer: Yes")
+    end
+  end
+
+  # The text has to name one heading. Two questions spelling the same
+  # heading line cannot be told apart, and announcing either could be the
+  # wrong one, so the ask is dropped as before.
+  it "drops a re-minted ask when two headings spell its text" do
+    with_rig do |rig|
+      note = rig.notes.create(nil, "Plan", body: "Keep this.")
+      asked = rig.ask(note.id)
+      body = rig.theirs.find(note.id).not_nil!.body
+      rig.theirs.set_body(note.id, "A line above.\n" + body + "\n\n" + body.lines.reject(&.==("Keep this.")).join("\n"))
+      BurlMd.questions(rig.theirs.find(note.id).not_nil!.body).size.should eq(2) # the fixture fired
+      rig.notes.blocks.of(note.id).map(&.stable_id).should_not contain(asked)
+      rig.announcer.tick
+      rig.announcer.outstanding.should eq(0)
+      rig.log.to_s.should contain("is gone")
+    end
+  end
+
   # Plan 1303, slice 2b: archiving closes an unanswered question as stale,
   # so its asker is told that, once, as for any stale question.
   it "tells an asker its question was closed when its note is archived" do
