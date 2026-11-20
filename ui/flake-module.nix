@@ -16,8 +16,10 @@
       isDarwin = pkgs.stdenv.hostPlatform.isDarwin;
 
       # Ticket #168. Every derivation below used to declare `src = ./.`,
-      # which hashes the whole shard -- including `spec/`'s 129 golden
-      # PNGs (6.6 MB), 180 `.rules` files and 24 spec `.cr` files. None
+      # which hashed the whole shard -- including, when #168 was fixed,
+      # `spec/`'s 129 golden PNGs (6.6 MB), 180 `.rules` files and 24 spec
+      # `.cr` files; those were that day's counts, not today's (#237: the
+      # render census prints today's). None
       # of those is an input to *compiling* burl-ui, but all of them sat
       # inside the hashed store path, so re-recording one golden changed
       # the derivation and Crystal recompiled and relinked against raylib
