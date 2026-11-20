@@ -17,6 +17,7 @@
 #   checks.burl-perf-gate-selftest  perf/gate.sh on fixture summaries
 #   checks.burl-perf-complexity-selftest  perf/complexity.cr's early stops (exponent, ceiling)
 #   checks.burl-perf-summarize-selftest  perf/summarize.sh's impossible-value rule
+#   checks.burl-perf-hold-selftest  perf/hold.sh: a held key is released, a missed one fails
 #
 # **The GL is pinned to llvmpipe, as the render harness pins it**
 # (ui/flake-module.nix, softwareGlPreamble, ticket #74): Xvfb with +iglx,
@@ -55,7 +56,7 @@
         cp -r ${lib.fileset.toSource {
           root = ../.;
           fileset = lib.fileset.unions [
-            ./run.sh ./ui.sh ./mcp-latency.pl ./pickup-match.pl ./summarize.sh
+            ./run.sh ./ui.sh ./hold.sh ./mcp-latency.pl ./pickup-match.pl ./summarize.sh
             ../ui/spec/realdisplay/collector.sh
           ];
         }} $out
@@ -178,6 +179,15 @@
         burl-perf-summarize-selftest = pkgs.runCommand "burl-perf-summarize-selftest"
           { nativeBuildInputs = [ pkgs.gawk pkgs.gnugrep ]; summarize = ./summarize.sh; selftest = ./summarize-selftest.sh; } ''
           bash $selftest $summarize
+          touch $out
+        '';
+
+        # perf/hold.sh against stubs: the type step holds Enter until the badge
+        # changes, releases it on every way out, and a key the app ignores
+        # still fails at the ceiling, with no second press. Seconds.
+        burl-perf-hold-selftest = pkgs.runCommand "burl-perf-hold-selftest"
+          { nativeBuildInputs = [ pkgs.gnugrep ]; hold = ./hold.sh; selftest = ./hold-selftest.sh; } ''
+          bash $selftest $hold
           touch $out
         '';
 

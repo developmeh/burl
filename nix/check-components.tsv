@@ -21,6 +21,7 @@ burl-perf-gate	ui
 burl-perf-gate-selftest	ui
 burl-perf-complexity-selftest	ui
 burl-perf-summarize-selftest	ui
+burl-perf-hold-selftest	ui
 burl-raygui-state	ui
 burl-region-check-selftest	ui
 burl-region-look-selftest	ui
