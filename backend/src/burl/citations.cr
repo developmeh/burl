@@ -94,6 +94,24 @@ module Burl
     # Titles are plain rather than links, because what a link to another
     # exported file should look like is the export's path question, not
     # this one.
+    # The run that would close the fenced code block `body` ends inside,
+    # or nil when it ends outside one. Only a fence at the top level is
+    # asked about: one inside a list item or a quote ends at the next line
+    # that is not indented or quoted, which the definitions are, so they
+    # land outside it already.
+    private def self.unclosed_fence(body : String) : String?
+      trimmed = body.rstrip('\n')
+      return nil if trimmed.empty?
+      block = MarkdownCode.ranges(body).find { |(from, to)| to >= trimmed.size && from < trimmed.size } || return nil
+      opener = body[block[0]..].each_line.first? || return nil
+      run = opener.match(/\A {0,3}(`{3,}|~{3,})/).try(&.[1]) || return nil
+      first_line = body[0...block[0]].count('\n')
+      last_line = trimmed.count('\n')
+      return run if last_line == first_line
+      closer = /\A {0,3}#{Regex.escape(run[0].to_s)}{#{run.size},}[ \t]*\z/
+      trimmed.lines.last.matches?(closer) ? nil : run
+    end
+
     def self.to_markdown_footnotes(body : String, & : String -> Line?) : String
       citations = of(body)
       return body if citations.empty?
@@ -107,7 +125,15 @@ module Burl
           io << body[at...ref.start] << "[^" << label(number) << ']'
           at = ref.end_index
         end
-        io << body[at..] << "\n"
+        io << body[at..]
+        # A body that ends inside a fence it never closed would take the
+        # definitions below into the code block (plan 188 backlog), so the
+        # fence is closed first, with its own run.
+        if fence = unclosed_fence(body) # rule:closefence
+          io << "\n" unless body.ends_with?('\n')
+          io << fence
+        end
+        io << "\n"
         citations.each_with_index do |(id, ref), i|
           io << "\n[^" << label(i + 1) << "]: "
           if line = yield id
