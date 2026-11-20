@@ -57,6 +57,7 @@ burl-dist-linux	dist
 burl-dist-gate-control	dist
 burl-install-manifest	dist
 burl-install-purge	dist
+burl-mac-dist-selftest	dist
 burl-macos-relocate	dist
 burl-mime-claims	dist
 burl-versym-guard	dist

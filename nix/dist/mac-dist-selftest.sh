@@ -40,8 +40,15 @@ trap 'rm -rf "$work"' EXIT
 
 # ---- the stubs ------------------------------------------------------------
 stubbin=$work/bin; mkdir -p "$stubbin"
-cat >"$stubbin/nix" <<'EOF'
-#!/usr/bin/env bash
+# A stub's shebang names the bash running THIS selftest, never /usr/bin/env:
+# the nix build sandbox has no /usr/bin/env, so `timeout nix ...` found no
+# interpreter and 31 examples failed there while all passed on a laptop that
+# has one (checks.burl-mac-dist-selftest on the build host, 2026-11-20).
+stub() { # stub NAME -- the script is read from stdin
+  { printf '#!%s\n' "$BASH"; cat; } >"$stubbin/$1"
+  chmod +x "$stubbin/$1"
+}
+stub nix <<'EOF'
 echo "nix $*" >>"$STUB_LOG"
 case "$1 $2" in
   "store info")
@@ -59,12 +66,10 @@ case "$1 $2" in
 esac
 exit 64
 EOF
-cat >"$stubbin/hut" <<'EOF'
-#!/usr/bin/env bash
+stub hut <<'EOF'
 echo "hut $*" >>"$STUB_HUT_LOG"
 exit 99
 EOF
-chmod +x "$stubbin/nix" "$stubbin/hut"
 
 # ---- the throwaway repository --------------------------------------------
 repo=$work/repo; origin=$work/origin.git

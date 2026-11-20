@@ -849,6 +849,48 @@
 
           echo "burl claims .burl and not other.db, places.sqlite or an extensionless notebook; the old rule claimed other.db" > $out
         '';
+
+        # `just mac-dist` (mac-dist.sh), tested with no Mac and no network:
+        # a stub nix, the real git on a throwaway repository with a local
+        # origin, and zips of 16-byte Mach-O stand-ins. mac-dist-selftest.sh
+        # says what each example proves.
+        #
+        # The control runs the SAME examples over a copy that builds and
+        # reads back but refuses nothing (mac-dist-no-refusals.sh). It must
+        # pass the happy-path examples, so the fixtures are known to work,
+        # and fail the refusal examples, or a selftest that could no longer
+        # fail would read as green forever. A control that is red for some
+        # other reason does not count: the lines it must and must not
+        # contain are named.
+        burl-mac-dist-selftest = pkgs.runCommand "burl-mac-dist-selftest" {
+          nativeBuildInputs = [ pkgs.git pkgs.zip pkgs.unzip pkgs.util-linux ];
+        } ''
+          set -euo pipefail
+          export HOME=$TMPDIR
+
+          BURL_MAC_DIST_SCRIPT=${./mac-dist.sh} bash ${./mac-dist-selftest.sh} > real.log 2>&1 \
+            || { cat real.log; echo "FAIL: the selftest is red against the real mac-dist.sh"; exit 1; }
+          cat real.log
+
+          rc=0
+          BURL_MAC_DIST_SCRIPT=${./mac-dist-no-refusals.sh} bash ${./mac-dist-selftest.sh} > control.log 2>&1 || rc=$?
+          tail -n 1 control.log
+          [ "$rc" -ne 0 ] || { echo "FAIL: the selftest passed a mac-dist with no refusals, so it cannot fail"; exit 1; }
+          for line in \
+            'PASS  arm64 at a pushed release tag: exits 0' \
+            'PASS  x86_64 at a pushed release tag: exits 0' \
+            'FAIL  builder not trusted: refuses' \
+            'FAIL  uncommitted changes, then the same run clean: refuses a dirty HEAD' \
+            'FAIL  the read-back zip does not match its checksum: refuses' \
+            'FAIL  a binary of the wrong architecture: refuses' \
+            'FAIL  a branch is built, and no upload line is offered: prints NO upload line'
+          do
+            grep -qxF "$line" control.log \
+              || { echo "FAIL: the control did not produce the line: $line"; exit 1; }
+          done
+
+          { tail -n 1 real.log; echo "control, a mac-dist with no refusals: $(tail -n 1 control.log)"; } > $out
+        '';
       };
     };
 }
