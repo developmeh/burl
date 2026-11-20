@@ -8,3 +8,4 @@ no method is defined in two spec files of one suite	no-method-is-defined-in-two-
 raylib-compose names no burl module	raylib-compose-names-no-burl-module.txt
 raylib-compose names raylib only in its adapter	raylib-compose-names-raylib-only-in-its-adapter.txt
 raylib-widgets never requires burl	raylib-widgets-never-requires-burl.txt
+ui never asks for the guidance cascade	ui-never-asks-for-the-guidance-cascade.txt

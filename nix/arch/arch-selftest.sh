@@ -342,6 +342,51 @@ expect 0 "rule 6 does not fire on a burl name in a comment" -- \
 expect_exit 0 "rule 6's canned presence lines match with this grep" -- \
   layering_rule6_standing "$work"
 
+# --- rule 7: ui never asks for the guidance cascade (plan 281, 133) ------
+#
+# Two arms, each with a fixture only it catches, and the silent cases
+# the UI's own lines are full of: the word in comments, SQL's
+# `ON DELETE CASCADE`, and names that merely start with it.
+cat >"$work/ui-clean" <<'EOF2'
+ui/src/burl_ui/app.cr:3151:      # data: `ui/` never calls `Guidance#cascade`, so it cannot show
+ui/src/burl_ui/app_guidance.cr:12:    # carry the Cascade's verdict
+ui/src/burl_ui/edit_controller.cr:9:  SQL = "DELETE FROM notes -- ON DELETE CASCADE"
+ui/src/burl_ui/app.cr:40:  own = guidance.of(id).map(&.text)
+ui/src/burl_ui/x.cr:1:  a.cascades; b.cascade_width; CascadeView.new; MyCascade.new
+EOF2
+expect 0 "rule 7 is silent on comments, SQL, own-guidance reads and look-alike names" -- \
+  layering_rule7_violations "$work/ui-clean" "$work/out"
+
+# Arm A: the call, plain and through `&.`. Arm B cannot catch these.
+cat >"$work/ui-call" <<'EOF2'
+ui/src/burl_ui/app_guidance.cr:791:        c = Burl::Guidance.new(@db.db).cascade(id)
+EOF2
+expect 1 "rule 7 arm A: goes red on a call to cascade" -- \
+  layering_rule7_violations "$work/ui-call" "$work/out"
+
+cat >"$work/ui-call-amp" <<'EOF2'
+ui/src/burl_ui/app_guidance.cr:791:        texts = ids.map(&.cascade)
+EOF2
+expect 1 "rule 7 arm A: goes red on &.cascade" -- \
+  layering_rule7_violations "$work/ui-call-amp" "$work/out"
+
+# Arm B: the type held or built with no call in the UI's own lines.
+cat >"$work/ui-type" <<'EOF2'
+ui/src/burl_ui/app.cr:200:    @guidance_view : Burl::Guidance::Cascade? = nil
+EOF2
+expect 1 "rule 7 arm B: goes red on the Cascade type" -- \
+  layering_rule7_violations "$work/ui-type" "$work/out"
+
+# A call inside an interpolation is code, not a comment.
+cat >"$work/ui-interp" <<'EOF2'
+ui/src/burl_ui/app.cr:300:    label = "#{guidance.cascade(id).text}"
+EOF2
+expect 1 "rule 7 reads a call inside an interpolation" -- \
+  layering_rule7_violations "$work/ui-interp" "$work/out"
+
+expect_exit 0 "rule 7's canned presence lines match with this grep" -- \
+  layering_rule7_standing "$work"
+
 # --- rule 3: no MCP section reaches into another section (#518) ----------
 #
 # Every fixture below is `grep -Hn ''` output over the split files:
