@@ -181,6 +181,8 @@ puts "uncached: #{u.round(3)} ms/frame"
 puts "cached:   #{c.round(3)} ms/frame   (#{(u / c).round(1)}x)"
 puts "at 60fps that is #{(u / 16.67 * 100).round(1)}% of the frame budget before, " \
      "#{(c / 16.67 * 100).round(1)}% after"
-puts "cache: #{cache.size} entries, #{cache.hits} hits / #{cache.misses} misses"
+# MeasureCache no longer reports its size (it became generational, and its
+# store is private); every miss stores one entry, so misses bound it.
+puts "cache: #{cache.hits} hits / #{cache.misses} misses (at most #{cache.misses} entries)"
 
 Raylib.close_window
