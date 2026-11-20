@@ -1977,7 +1977,7 @@ module Burl
         end
         changes << NoteChange.new(sid, now.title, "renamed") if was.title != now.title
         if was.format != now.format || was.extension != now.extension ||
-           was.icon != now.icon || was.rich_spans != now.rich_spans
+           was.icon != now.icon || !RichSpans.same?(was.rich_spans, now.rich_spans)
           changes << NoteChange.new(sid, now.title, "retitled")
         end
       end
@@ -2033,7 +2033,7 @@ module Burl
 
         now_rows.each do |row|
           if old = was_by[row.stable_id]?
-            if old.text != row.text || old.rich_spans != row.rich_spans
+            if old.text != row.text || !RichSpans.same?(old.rich_spans, row.rich_spans)
               if (table_row = now_cells[row.stable_id]?) && was_cells.has_key?(row.stable_id) &&
                  (changed = changed_cells(old.text, row.text))
                 changed.each do |cell|

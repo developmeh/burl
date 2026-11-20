@@ -83,6 +83,76 @@ module Burl
   # signature: an insertion cannot empty a run, so `#shift` returns
   # exactly the spans it was given, one for one.
   module RichSpans
+    # The styling keys burl-ui's spans carry (`RichText::Span`). A false
+    # or absent one styles nothing.
+    STYLE_KEYS = %w[bold italic color]
+
+    # `json` in one canonical spelling, so two columns that style the same
+    # characters the same way compare equal (plan 280 backlog, rich_spans
+    # normalisation). burl-ui writes spans back normalised, adding
+    # `"italic":false`, and another writer may order keys differently; a
+    # drain comparing the bytes reported a change that meant nothing, and
+    # queued a conflict when both sides had only re-spelled (measured on
+    # master 9cd0dfa7, 2026-11-20).
+    #
+    # The canonical form: a styling key that is false or null is dropped;
+    # a span left with no styling and no other key is dropped, as is an
+    # empty one; spans are sorted by offset, and touching spans with the
+    # same styling are fused, as `RichText#normalize` does; each span's
+    # keys are sorted. **A key this does not know is kept** (#91), so a
+    # span carrying data the UI cannot read is never dropped or fused into
+    # its neighbour. Nil for no styling at all. A column that does not
+    # parse as spans is returned as it was, so it still compares by its
+    # bytes.
+    def self.canonical(json : String?) : String?
+      return nil if json.nil? || json.blank?
+      parsed = begin
+        JSON.parse(json)
+      rescue JSON::ParseException
+        return json
+      end
+      elements = parsed.as_a? || return json
+      spans = [] of Hash(String, JSON::Any)
+      elements.each do |element|
+        object = element.as_h? || return json
+        from = object["from"]?.try(&.as_i64?)
+        to = object["to"]?.try(&.as_i64?)
+        return json unless from && to
+        next if to <= from
+        kept = {} of String => JSON::Any
+        object.each do |key, value|
+          next if key == "from" || key == "to"
+          next if STYLE_KEYS.includes?(key) && (value.raw.nil? || value.raw == false)
+          kept[key] = value
+        end
+        next if kept.empty? # rule:plainspan
+        kept["from"] = JSON::Any.new(from)
+        kept["to"] = JSON::Any.new(to)
+        spans << kept
+      end
+      spans.sort_by! { |span| {span["from"].as_i64, span["to"].as_i64} }
+      fused = [] of Hash(String, JSON::Any)
+      spans.each do |span|
+        last = fused.last?
+        if last && last["to"].as_i64 == span["from"].as_i64 && style_of(last) == style_of(span)
+          last["to"] = span["to"]
+        else
+          fused << span.dup
+        end
+      end
+      return nil if fused.empty?
+      fused.map { |span| span.to_a.sort_by(&.[0]).to_h }.to_json
+    end
+
+    private def self.style_of(span : Hash(String, JSON::Any)) : Hash(String, JSON::Any)
+      span.reject { |key, _| key == "from" || key == "to" }
+    end
+
+    # Whether two columns style the same characters the same way.
+    def self.same?(a : String?, b : String?) : Bool
+      canonical(a) == canonical(b)
+    end
+
     # `json` with every span offset moved past `insertions`, or `json`
     # unchanged when there is nothing to do or nothing this understands.
     #
