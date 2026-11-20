@@ -76,9 +76,9 @@ module Burl
       # Paul's W5 order (note 81, decided 2026-09-24 alongside the
       # submenus) restores it by construction rather than by luck:
       #
-      #   New sibling, New child, Rename, Icon..., Copy reference >,
-      #   Format: <current> >, View: <current> >, Search in X...,
-      #   Archive, Delete
+      #     New sibling, New child, Rename, Icon..., Copy reference >,
+      #     Format: <current> >, View: <current> >, Search in X...,
+      #     Archive, Delete
       #
       # Create above destroy and sibling before child, which is myBase's
       # own outline order. The three `>` rows are the three that open a

@@ -81,9 +81,12 @@
 #
 #     nixpkgs' crystal is built without LibXML2, so every run prints
 #     "documentation sanitization disabled" and HTML inside doc comments
-#     passes through unsanitised. Harmless for sources this repo
-#     controls; it would matter the moment docs were generated from
-#     anything untrusted.
+#     passes through unsanitised. This note used to call that harmless
+#     for sources this repo controls, and two of this repo's own comments
+#     disproved it (`<UTC time>` and `<current>` reached the pages as
+#     tags, and their words vanished). `checks.burl-docs-markup` below
+#     now refuses any markup in comment text that Markdown did not make
+#     (#186).
 #
 #     nix build .#burl-docs && xdg-open result/index.html
 { ... }:
@@ -165,5 +168,15 @@
       # here. Without this it would break silently and be found by
       # whoever next ran it by hand.
       checks.burl-docs = config.packages.burl-docs;
+
+      # #186: sanitisation is off (the note above), so what it would have
+      # enforced is checked instead -- no markup in a doc comment's text
+      # that Markdown did not make. See markup-check.sh.
+      checks.burl-docs-markup = pkgs.runCommand "burl-docs-markup"
+        { nativeBuildInputs = [ pkgs.perl pkgs.findutils ]; }
+        ''
+          bash ${./markup-check.sh} ${config.packages.burl-docs}
+          touch $out
+        '';
     };
 }
