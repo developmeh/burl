@@ -96,6 +96,10 @@ class MainActivity : Activity() {
     private lateinit var root: FrameLayout
     private lateinit var screens: Screens
     private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
+    // Asks for the local-network permission before a call home (DROID-LANNET).
+    private val localNetwork = LocalNetwork(
+        granted = { checkSelfPermission(LocalNetwork.PERMISSION) == android.content.pm.PackageManager.PERMISSION_GRANTED },
+        ask = { requestPermissions(arrayOf(LocalNetwork.PERMISSION), LocalNetwork.REQUEST) })
     // What Back does on the screen showing; null leaves the app.
     private var back: (() -> Unit)? = null
 
@@ -190,12 +194,19 @@ class MainActivity : Activity() {
             back = { if (held) showNotebook() else firstRun() },
             onConnect = { addr, code ->
                 prefs.edit().putString("address", addr).apply()
-                when (purpose) {
-                    is Purpose.Offer -> offer(addr, code)
-                    is Purpose.Pull -> pull(addr, code, purpose.note)
-                    is Purpose.Sync -> sync(addr, code, purpose.note)
+                localNetwork.beforeConnect {
+                    when (purpose) {
+                        is Purpose.Offer -> offer(addr, code)
+                        is Purpose.Pull -> pull(addr, code, purpose.note)
+                        is Purpose.Sync -> sync(addr, code, purpose.note)
+                    }
                 }
             }), { if (held) showNotebook() else firstRun() })
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == LocalNetwork.REQUEST) localNetwork.answered()
     }
 
     private fun busy(words: String) = showScreen(screens.screen(screens.bar("burl", null, null),
