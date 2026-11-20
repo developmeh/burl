@@ -2,3 +2,7 @@
 mode SpellMenu
 popup_highlight Add to dictionary
 body_text teh recieve.Start here.
+# The editor still holds the caret under the menu: SpellMenu is editing
+# (`#editing_body?`, app_body.cr). Without that arm the pane falls back
+# to the reading view, the caret and REFLOW go, and only pixels said so.
+body_caret before Start here.
