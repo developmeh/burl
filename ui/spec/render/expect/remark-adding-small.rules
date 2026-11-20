@@ -1,0 +1,8 @@
+# Plan 185 backlog (burl-ff, 2026-10-06): the remark editor at 800x450. [add]
+# and [cancel] are drawn, and the "Ctrl+Enter / Esc" hint, which would begin
+# past the body pane's right edge and run under CONTEXT, is not drawn at all.
+mode EditRemark
+remark_cards 1
+region_count body.remark_add_button 1
+region_count body.remark_cancel_button 1
+region_count body.remark_hint 0

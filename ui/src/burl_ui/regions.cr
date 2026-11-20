@@ -256,6 +256,7 @@ module Burl
         body.remark_caret
         body.remark_add_button
         body.remark_cancel_button
+        body.remark_hint
         body.remark_remove
         body.remark_undo
         body.seen_tint

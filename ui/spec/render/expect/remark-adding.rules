@@ -18,3 +18,7 @@ region body.remark_cancel_button 492 229 64 20
 region_count body.caret 0
 region_count body.remark_caret 1
 region_count body.remark_add 0
+# Plan 185 backlog: at 1280x800 the shortcuts fit after [cancel], inside the
+# body pane, and are drawn (remark-adding-small is the size where they do not).
+region_count body.remark_hint 1
+region_within body.remark_hint body
