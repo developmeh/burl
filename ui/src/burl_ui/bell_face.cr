@@ -139,6 +139,22 @@ module Burl
         parts
       end
 
+      # Where each of a row's parts is drawn, from `x`, before `limit`. A part
+      # is drawn only if it ends at or before `limit`; the first that would
+      # not is not drawn, and `cut` is where ".." goes in its place. Each part
+      # is drawn with a space after it, so the next starts after "part ".
+      # `width` measures text as the caller draws it.
+      def self.fit_parts(parts : Array({String, Part}), x : Int32, limit : Int32,
+                         &width : String -> Int32) : {Array({String, Part, Int32}), Int32?}
+        placed = [] of {String, Part, Int32}
+        parts.each do |(part, kind)|
+          return {placed, x} if x + width.call(part) > limit
+          placed << {part, kind, x}
+          x += width.call("#{part} ")
+        end
+        {placed, nil}
+      end
+
       # U4's marker on a note holding an unanswered question.
       def self.open_marker(open : Int32) : String?
         open > 0 ? "? #{open} open" : nil

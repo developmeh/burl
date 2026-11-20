@@ -50,6 +50,36 @@ describe Burl::UI::BellFace do
     end
   end
 
+  # The popup's "what changed" stops at its edge with "..". Specced here
+  # rather than photographed, because no reasonable scenario reaches it:
+  # measured on the box (2026-11-19, plan 369 backlog), a row reading
+  # "+2 added ~1 changed -1 removed" ends near x 300 of the 330 limit at the
+  # popup's 340 px minimum, and a cut needs about 35 characters of parts,
+  # e.g. "+10 added ~1000 changed -100 removed". bell-narrowest pins the
+  # narrow window itself. A fixed 6 px per character stands in for the font.
+  describe ".fit_parts" do
+    six = ->(text : String) { text.size * 6 }
+    parts = Face.what_parts(2, 1, 1) # "+2 added" (48), "~1 changed" (60), "-1 removed" (60)
+
+    it "places every part, each after the one before and its space, when they fit" do
+      placed, cut = Face.fit_parts(parts, 0, 200) { |t| six.call(t) }
+      placed.map { |(text, _, x)| {text, x} }.should eq([{"+2 added", 0}, {"~1 changed", 54}, {"-1 removed", 120}])
+      cut.should be_nil
+    end
+
+    it "stops at the first part that would run past the limit, and puts '..' where it would have started" do
+      placed, cut = Face.fit_parts(parts, 0, 150) { |t| six.call(t) }
+      placed.map(&.[0]).should eq(["+2 added", "~1 changed"])
+      cut.should eq(120)
+    end
+
+    it "keeps a part that ends exactly at the limit" do
+      placed, cut = Face.fit_parts(parts, 0, 180) { |t| six.call(t) }
+      placed.size.should eq(3)
+      cut.should be_nil
+    end
+  end
+
   describe ".asked_label" do
     it "reads the UUIDv7 milliseconds the same way, and nothing without them" do
       at = Time.utc(2026, 11, 4, 19, 30, 0)
