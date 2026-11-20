@@ -18,6 +18,7 @@
 #   checks.burl-perf-complexity-selftest  perf/complexity.cr's early stops (exponent, ceiling)
 #   checks.burl-perf-summarize-selftest  perf/summarize.sh's impossible-value rule
 #   checks.burl-perf-hold-selftest  perf/hold.sh: a held key is released, a missed one fails
+#   checks.burl-perf-evidence-selftest  perf/hoststat.sh and perf/worst-frames.sh on fixtures
 #
 # **The GL is pinned to llvmpipe, as the render harness pins it**
 # (ui/flake-module.nix, softwareGlPreamble, ticket #74): Xvfb with +iglx,
@@ -56,7 +57,7 @@
         cp -r ${lib.fileset.toSource {
           root = ../.;
           fileset = lib.fileset.unions [
-            ./run.sh ./ui.sh ./hold.sh ./mcp-latency.pl ./pickup-match.pl ./summarize.sh
+            ./run.sh ./ui.sh ./hold.sh ./hoststat.sh ./mcp-latency.pl ./pickup-match.pl ./summarize.sh
             ../ui/spec/realdisplay/collector.sh
           ];
         }} $out
@@ -191,6 +192,15 @@
           touch $out
         '';
 
+        # perf/hoststat.sh (how busy the host was across a run) and
+        # perf/worst-frames.sh (a run's slowest frames, which the gate prints)
+        # on hand-made inputs. Seconds.
+        burl-perf-evidence-selftest = pkgs.runCommand "burl-perf-evidence-selftest"
+          { nativeBuildInputs = [ pkgs.gawk pkgs.gnugrep ]; hoststat = ./hoststat.sh; worst = ./worst-frames.sh; selftest = ./evidence-selftest.sh; } ''
+          bash $selftest $hoststat $worst
+          touch $out
+        '';
+
         burl-perf = pkgs.runCommand "burl-perf-check" { nativeBuildInputs = [ pkgs.gnugrep ]; } ''
           out1=${perfGateRun}
           cat $out1/summary.txt
@@ -199,9 +209,13 @@
                    startup.cold startup.warm pickup.detect pickup.adopted pickup.frame pickup.answer \
                    frames.idle frames.scroll frames.type frames.type.slow_share frames.type.max frames.tree \
                    open.frame open.frame.table open.frame.dirty leave.frame open.handoff complexity.markdown.exponent complexity.align.exponent \
+                   type.hold leave.hold host.busy host.iowait host.steal host.load1 \
+                   host.busy.scroll host.busy.tree \
                    complexity.paragraph.exponent complexity.fence.exponent; do
             grep -q "^$m " $out1/summary.txt || { echo "burl-perf: no $m in the summary" >&2; exit 1; }
           done
+          # The frame logs a red stall budget is read from (plan 1509).
+          [ -s $out1/frames/frames-1.tsv ] || { echo "burl-perf: no frame log kept in $out1/frames" >&2; exit 1; }
           mkdir -p $out
           cp $out1/summary.txt $out1/synth.json $out/
         '';
@@ -231,6 +245,15 @@
           mkdir -p $out
           cp ${perfGateRun}/summary.txt $out/summary-1.txt
           cat $out/summary-1.txt
+          # Each run's slowest frames and every stall in the windows a stall
+          # budget judges, with draw, composite and the window: a red stall
+          # budget says how many frames ran long, this says which and how. The
+          # gate run is its own derivation, so its frame logs stay in the store
+          # when this check fails (plan 1509). Under the builder's set -e a
+          # failing listing would end the check before its verdict, so its
+          # exit is printed, never passed on (burl-support2).
+          echo "== worst frames, run 1 (perf/worst-frames.sh; the logs: ${perfGateRun}/frames)"
+          bash ${./worst-frames.sh} 5 ${perfGateRun}/frames/frames-*.tsv || echo "worst-frames: exit $? (the gate below is unaffected)"
           echo "== perf gate, run 1"
           rc=0; bash $gate $budgets $out/summary-1.txt > $out/gate-1.txt || rc=$?
           cat $out/gate-1.txt
@@ -244,6 +267,10 @@
           run() { ${synthRun 5} }
           run $TMPDIR/run2
           cp $TMPDIR/run2/summary.txt $out/summary-2.txt
+          # The re-run lives in $TMPDIR, which a failed build discards: its
+          # worst frames are printed here, in the log, which is kept.
+          echo "== worst frames, run 2"
+          bash ${./worst-frames.sh} 5 $TMPDIR/run2/frames/frames-*.tsv || echo "worst-frames: exit $? (the gate below is unaffected)"
           echo "== perf gate, run 1 judged again with run 2"
           rc=0; bash $gate $budgets $out/summary-1.txt $out/summary-2.txt > $out/gate.txt || rc=$?
           cat $out/gate.txt

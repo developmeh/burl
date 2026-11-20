@@ -14,6 +14,7 @@
 #   samples.tsv  every sample, `<measure>\t<run>\t<value>`
 #   summary.txt  one line per measure (perf/summarize.sh), under a header
 #                naming the machine, the notebook, N and the binaries
+#   frames/      frames-<run>.tsv, each frames run's frame log (FrameLog)
 #
 # Each part runs N times (frames: N app launches). Needs BURL_UI and
 # BURL_MCP, BURL_PERF_COMPLEXITY (perf/complexity.cr, built), and on PATH
@@ -85,7 +86,9 @@ part mcp env -i PATH="$PATH" HOME="$work/home" XDG_RUNTIME_DIR="$work/run" BURL_
   perl "$here/mcp-latency.pl" "$BURL_MCP" "$copy" "$small" "$large" "$word" "$n"
 part startup bash "$here/ui.sh" startup "$copy" "$n"
 part pickup bash "$here/ui.sh" pickup "$copy" "$((n * 2))"
-part frames bash "$here/ui.sh" frames "$copy" "$n" "$scroll" "$@"
+# Each frames run keeps its frame log in $out/frames (ui.sh, PERF_FRAMES_OUT),
+# so a red stall budget leaves the frames it counted (plan 1509).
+part frames env PERF_FRAMES_OUT="$out/frames" bash "$here/ui.sh" frames "$copy" "$n" "$scroll" "$@"
 part complexity "${BURL_PERF_COMPLEXITY:-burl-perf-complexity}" "$n"
 
 { cat "$out/header.txt"; bash "$here/summarize.sh" "$out/samples.tsv"; } >"$out/summary.txt"
