@@ -1087,6 +1087,11 @@ module Burl
           link_threshold_mb: @settings.attachment_link_threshold_mb)
         @tail_autosaver.edited
         refresh_attachments
+        # Plan 285's backlog, 660: a stored file says so, as a drop does
+        # (`#drop_file!` says it again, the same line). Without it a
+        # refusal shown just before stayed up for 150 frames over a file
+        # that was stored.
+        @notes.find(id).try { |note| drop_status!(Footer.attached_file(File.basename(path), note.title)) }
         attached
       end
 
