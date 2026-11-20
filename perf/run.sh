@@ -18,8 +18,8 @@
 # Each part runs N times (frames: N app launches). Needs BURL_UI and
 # BURL_MCP, BURL_PERF_COMPLEXITY (perf/complexity.cr, built), and on PATH
 # what perf/ui.sh lists. The complexity part needs no notebook: it times
-# two parsers on generated bodies at 100 and 800 KB and reports the growth
-# exponent (about 1 linear, 2 quadratic).
+# two parsers on generated bodies (markdown on three shapes) at 100 and
+# 800 KB and reports the growth exponent (about 1 linear, 2 quadratic).
 #
 # PERF_PARTS names the parts to run, from "mcp startup pickup frames
 # complexity" (the default, all five); the others are skipped and say so.

@@ -51,6 +51,10 @@
 32 cpus, AMD EPYC 9R14	complexity.align.exponent	budget	1.5	800 KB vs 100 KB; linear 0.99-1.01 (box at load 6), 0.93-1.07 (laptop), the old byte-0 scan 2.16 (plan 281 LOADBOUNDS)
 32 cpus, AMD EPYC 9R14	complexity.markdown.probe	record	-	100 KB vs 400 KB partial exponent; early stop over 1.8 (perf/complexity.cr), recorded to show the margin
 32 cpus, AMD EPYC 9R14	complexity.align.probe	record	-	100 KB vs 400 KB partial exponent; early stop over 1.8 (perf/complexity.cr), recorded to show the margin
+32 cpus, AMD EPYC 9R14	complexity.paragraph.exponent	budget	1.5	800 KB vs 100 KB, ONE paragraph; linear 1.16-1.27 (box, load up to 12.9), 1.13-1.19 (laptop); a per-line walk from the line start (SourceIndex) read 2.055
+32 cpus, AMD EPYC 9R14	complexity.fence.exponent	budget	1.5	800 KB vs 100 KB, ONE fenced block; linear 0.99-1.00 (box), 0.99-1.04 (laptop); no burl mutant: guards cmark-gfm's block parser across nixpkgs bumps
+32 cpus, AMD EPYC 9R14	complexity.paragraph.probe	record	-	100 KB vs 400 KB partial exponent; early stop over 2.2 (perf/complexity.cr), recorded to show the margin
+32 cpus, AMD EPYC 9R14	complexity.fence.probe	record	-	100 KB vs 400 KB partial exponent; early stop over 1.8 (perf/complexity.cr), recorded to show the margin
 # The build box, m7a.4xlarge after its downsize on 2026-11-19: two n=10
 # runs, at load 2.85 and 7.48 (`just box-perf synth 10`, the second with
 # the opens labelled as the gate labels them). Each note gives the two
@@ -82,6 +86,10 @@
 16 cpus, AMD EPYC 9R14	complexity.align.exponent	budget	1.5	800 KB vs 100 KB; linear 1.0 in both runs, the old byte-0 scan 2.16 (plan 281 LOADBOUNDS)
 16 cpus, AMD EPYC 9R14	complexity.markdown.probe	record	-	100 KB vs 400 KB partial exponent; early stop over 1.8 (perf/complexity.cr), recorded to show the margin
 16 cpus, AMD EPYC 9R14	complexity.align.probe	record	-	100 KB vs 400 KB partial exponent; early stop over 1.8 (perf/complexity.cr), recorded to show the margin
+16 cpus, AMD EPYC 9R14	complexity.paragraph.exponent	budget	1.5	800 KB vs 100 KB, ONE paragraph; linear 1.2, 1.3 (p10 1.1, p90 1.3) in the two runs; a per-line walk from the line start (SourceIndex) read 2.055 on the 32-cpu box
+16 cpus, AMD EPYC 9R14	complexity.fence.exponent	budget	1.5	800 KB vs 100 KB, ONE fenced block; linear 1.0 in both runs; no burl mutant: guards cmark-gfm's block parser across nixpkgs bumps
+16 cpus, AMD EPYC 9R14	complexity.paragraph.probe	record	-	100 KB vs 400 KB partial exponent; early stop over 2.2 (perf/complexity.cr), recorded to show the margin
+16 cpus, AMD EPYC 9R14	complexity.fence.probe	record	-	100 KB vs 400 KB partial exponent; early stop over 1.8 (perf/complexity.cr), recorded to show the margin
 #
 
 # The desktop, a dedicated headless build box since 2026-11-18: measured
@@ -112,3 +120,7 @@
 12 cpus, AMD Ryzen 5 5600G	complexity.align.exponent	warn	1.5	800 KB vs 100 KB; linear 0.93-1.07 (laptop); warn, not budget, until the desk is sampled: the 2x ratio problem was here, the old byte-0 scan 2.16 (plan 281 LOADBOUNDS)
 12 cpus, AMD Ryzen 5 5600G	complexity.markdown.probe	record	-	100 KB vs 400 KB partial exponent; early stop over 1.8 (perf/complexity.cr), recorded to show the margin
 12 cpus, AMD Ryzen 5 5600G	complexity.align.probe	record	-	100 KB vs 400 KB partial exponent; early stop over 1.8 (perf/complexity.cr), recorded to show the margin
+12 cpus, AMD Ryzen 5 5600G	complexity.paragraph.exponent	warn	1.5	800 KB vs 100 KB, ONE paragraph; linear 1.13-1.19 (laptop); warn, not budget, until the desk is sampled; a per-line walk from the line start (SourceIndex) read 2.055
+12 cpus, AMD Ryzen 5 5600G	complexity.fence.exponent	warn	1.5	800 KB vs 100 KB, ONE fenced block; linear 0.99-1.04 (laptop); warn, not budget, until the desk is sampled; no burl mutant: guards cmark-gfm's block parser across nixpkgs bumps
+12 cpus, AMD Ryzen 5 5600G	complexity.paragraph.probe	record	-	100 KB vs 400 KB partial exponent; early stop over 2.2 (perf/complexity.cr), recorded to show the margin
+12 cpus, AMD Ryzen 5 5600G	complexity.fence.probe	record	-	100 KB vs 400 KB partial exponent; early stop over 1.8 (perf/complexity.cr), recorded to show the margin
