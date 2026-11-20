@@ -1433,11 +1433,11 @@ module Burl
       # it draws a dead escaped link live, which `citation-escaped` and
       # `p1-escaped-beside-live-embed-read` pin.
       #
-      # Every other caller keeps the asymmetry: a card's links (their text
-      # is the quoted note's, which nothing here pairs), a code block, a
-      # richtext note, the structured view, and the hover hand -- which, in
-      # the reading view, is asked of the span's link, and that is the raw
-      # partner wherever there is one.
+      # Every other caller keeps the asymmetry: a fence or richtext card's
+      # links (a markdown card's are paired, against its own text), a code
+      # block, a richtext note, the structured view, and the hover hand --
+      # which, in the reading view, is asked of the span's link, and that
+      # is the raw partner wherever there is one.
       #
       # "Same target" is `LinkIdentity.same_target?`, the ASCII-only fold
       # resolution uses (#395), not a Unicode one: `[[École]]` and
