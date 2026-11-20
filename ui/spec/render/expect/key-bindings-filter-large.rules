@@ -5,3 +5,5 @@ region_count panel.key_bindings.filter 1
 # A modal panel over the tree: it covers the CONTEXT column by design,
 # as the file browser does.
 covered_by_design context.rule panel.key_bindings 1
+# The selected row, by mode and action (app_key_bindings.cr): the filter's first row, Find in the note, in Reading: the tree.
+kb_selected Tree note-find

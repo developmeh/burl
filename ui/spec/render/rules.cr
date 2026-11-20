@@ -776,6 +776,9 @@ class Manifest
   getter recipe_complete_rows : Array(String)
   getter recipe_complete_doc : Array(String)
   getter recipe_complete_footer : String
+  # The key bindings view's selected row, `"<mode> <actions>"`, or "" with
+  # no row selected or the view not open (app_key_bindings.cr).
+  getter kb_selected : String
   # The RUN bar and panel (plan 430 slice 3).
   getter recipe_run_bar : String
   getter recipe_run_panel : String
@@ -1210,6 +1213,10 @@ class Manifest
     @recipe_complete_rows = complete.try(&.["rows"].as_a.map(&.as_s)) || [] of String
     @recipe_complete_doc = complete.try(&.["doc"].as_a.map(&.as_s)) || [] of String
     @recipe_complete_footer = complete.try(&.["footer"].as_s) || ""
+    kbj = j["key_bindings"]?
+    kb_mode = kbj.try(&.["selected_mode"].as_s) || ""
+    kb_actions = kbj.try(&.["selected"].as_s) || ""
+    @kb_selected = kb_actions.empty? ? "" : "#{kb_mode} #{kb_actions}"
     runj = recipe.try(&.["run"]?)
     @recipe_run_bar = runj.try(&.["bar"].as_s) || ""
     @recipe_run_panel = runj.try(&.["panel"].as_s) || "none"
@@ -4774,6 +4781,16 @@ class Rules
         rc_footer_want = line.split(' ', 2)[1]? || ""
         check "expected recipe completer footer #{rc_footer_want.inspect}, got #{@manifest.recipe_complete_footer.inspect}" do
           @manifest.recipe_complete_footer == rc_footer_want
+        end
+      when "kb_selected"
+        # The key bindings view's selected row by keymap mode and action
+        # names, `kb_selected Tree next-action`; `kb_selected none` for no
+        # row. A scenario that counts downs to its row names it here, so a
+        # row inserted above it fails a rule, not only a golden.
+        kb_want = line.split(' ', 2)[1]? || ""
+        kb_want = "" if kb_want == "none"
+        check "expected key bindings row #{kb_want.inspect} selected, got #{@manifest.kb_selected.inspect}" do
+          @manifest.kb_selected == kb_want
         end
       when "recipe_run_bar"
         # Plan 430 slice 3: the RUN bar as `label | buttons | right`.
