@@ -57,12 +57,19 @@ module Burl
       # Follows a `burl://` link the hand-off delivered, as
       # `#follow_burl_link!` does and answering what it answers, and marks
       # this frame only if the body now shows a different note.
+      #
+      # Timed as `Update` (plan 1509, the dirty switch). ui.cr calls this
+      # before `#update`, outside every phase, so a switch made with the
+      # editor dirty used to log its commit, about 100 ms on the 3,000-line
+      # note, as the frame's unaccounted time, not as update.
       def follow_handoff_link!(url : String) : Bool
-        before = @body_note_id
-        followed = follow_burl_link!(url)
-        after = @body_note_id
-        @frame_handoff_note = after if followed && after && after != before
-        followed
+        @frame_trace.time(:update) do
+          before = @body_note_id
+          followed = follow_burl_link!(url)
+          after = @body_note_id
+          @frame_handoff_note = after if followed && after && after != before
+          followed
+        end
       end
 
       # Called once, first thing in each pass of `ui.cr`'s loop. It

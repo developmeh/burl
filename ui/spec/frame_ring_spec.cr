@@ -225,6 +225,40 @@ describe "Burl::UI::App's frame events" do
       app.take_frame_events.should eq({nil, nil})
     end
   end
+
+  # Plan 1509, the dirty switch: ui.cr calls the hand-off's follow before
+  # `#update`, outside every phase, so a switch with the editor dirty
+  # logged its commit as unaccounted time. It is timed as `Update` now.
+  it "times a hand-off's follow, the commit of a dirty editor included, as one run of update" do
+    with_frame_app(seed: ["First", "Handed"]) do |app, db|
+      notes = Burl::Notes.new(db.db)
+      first = notes.all.find! { |n| n.title == "First" }
+      handed = notes.all.find! { |n| n.title == "Handed" }
+      app.follow_burl_link!("burl://note/#{first.stable_id}").should be_true
+      app.spec_body_note_id.should eq(first.id) # the fixture: First is shown
+      app.spec_step("edit-body")
+      app.spec_step("type:typed before the switch")
+      notes.find(first.id).not_nil!.body.should_not contain("typed before the switch") # not yet committed
+
+      app.frame_trace.begin_frame!(1_i64)
+      app.follow_handoff_link!("burl://note/#{handed.stable_id}").should be_true
+      attributes = Burl::OTel::Attributes.new
+      app.frame_trace.describe(attributes, 1.second)
+      # The commit happened inside the timed call, and the call was timed.
+      notes.find(first.id).not_nil!.body.should contain("typed before the switch")
+      attributes["burl.ui.frame.update_runs"].should eq(1)
+      app.frame_trace.ms_of(Burl::UI::FrameTrace::Phase::Update).should be > 0.0
+    end
+  end
+
+  it "times no update on a frame with no hand-off (no-change control)" do
+    with_frame_app(seed: ["First"]) do |app, _db|
+      app.frame_trace.begin_frame!(1_i64)
+      attributes = Burl::OTel::Attributes.new
+      app.frame_trace.describe(attributes, 1.second)
+      attributes["burl.ui.frame.update_runs"]?.should be_nil
+    end
+  end
 end
 
 class Burl::UI::App

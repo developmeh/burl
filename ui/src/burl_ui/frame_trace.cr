@@ -30,7 +30,8 @@ module Burl
       # `update` parts inside `Update`, `Draw` inside `Composite`. Each is
       # reported with its own whole time, so a parent includes its parts.
       enum Phase
-        # `App#update`, all of it.
+        # `App#update`, all of it, and a hand-off's follow
+        # (`App#follow_handoff_link!`), which ui.cr runs just before it.
         Update
         # `#refresh_from_database!`, the frame's reads.
         RefreshFromDatabase
