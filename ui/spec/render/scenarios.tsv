@@ -177,6 +177,10 @@ click-toggles-expand	click:8:15
 # the wrong word after typing "hello world") passed all 16 scenarios
 # clean and was only found by actually typing into the running app.
 typed-text	edit-body,type:hello world
+# Plan 279 slice 1, AC1: the body editor's undo by its scripted name. In
+# EditBody, "hello" is typed and `editor-undo` (what Ctrl+Z is in an editor,
+# plan 1501 2c1) takes it back: the buffer is the seeded body again.
+editor-undo-typed	edit-body,type:hello,editor-undo
 
 # Drag-to-reparent (this session). Coordinates are against the demo
 # tree's expand-all layout: 0 Welcome(d0) 1 Getting started(d1)
@@ -1651,6 +1655,12 @@ todotxt-indented-lines-are-not-code	expand-all,down,down,down,down,down,edit-bod
 # xdotool pass as well -- see HANDOFF.)
 todotxt-task-ticked	expand-all,down,down,down,down,down,click:406:16
 todotxt-task-unticked	expand-all,down,down,down,down,down,click:406:54
+# Plan 279 slice 1, AC2: the keystroke witness #79 could not have. The first
+# task is ticked in the reading view (the same click as todotxt-task-ticked),
+# then E into the editor and Ctrl+Z (`editor-undo`): one undo puts the line
+# back as it was, because a tick is one undo entry (#79). When it was two, one
+# undo left the row with its whole line gone.
+todotxt-tick-undone	expand-all,down,down,down,down,down,click:406:16,edit-body,editor-undo
 
 # --- #325: the Eisenhower matrix, a second *view* over these same lines
 #
@@ -3195,6 +3205,10 @@ reflow-columns-stepped	expand-all,edit-body,reflow-columns-decrease,reflow-colum
 # is what makes a hard-wrapped fixture expressible at all.
 reflow-unwrapped	expand-all,down,down,edit-body,clipboard:Markdown source in the wild is\nhard-wrapped and this repo's own\nprose sits at seventy-two columns.,paste,reflow-unwrap
 reflow-filled	expand-all,down,down,edit-body,clipboard:Markdown source in the wild is hard-wrapped and this repo's own prose sits at seventy-two columns.,paste,reflow-fill
+# Plan 279 backlog (#238): a fill at a stepped width. The column is stepped
+# from 72 down to 60, then the same sentence as reflow-filled is filled: it
+# breaks at 60, not at 72, so the stepped number is the one the fill read.
+reflow-filled-stepped	expand-all,down,down,edit-body,reflow-columns-decrease,reflow-columns-decrease,reflow-columns-decrease,reflow-columns-decrease,reflow-columns-decrease,reflow-columns-decrease,reflow-columns-decrease,reflow-columns-decrease,reflow-columns-decrease,reflow-columns-decrease,reflow-columns-decrease,reflow-columns-decrease,clipboard:Markdown source in the wild is hard-wrapped and this repo's own prose sits at seventy-two columns.,paste,reflow-fill
 
 # --- ticket #160: a note that *is* a source file ----------------------
 #
@@ -6580,9 +6594,12 @@ richtext-link-gone-under-it	expand-all,down,down,down,down,edit-body,type:see [[
 # position, `StyledSpan#box` declaring the width. Nothing in the body
 # says "image": the path is a property of the span.
 richtext-image-drawn	expand-all,down,down,down,down,attach:%IMAGE%,edit-body,rich-image:test-card.png,escape
-# Plan 279 slice 2, AC3 (#91): two images in one richtext note, adjacent.
-# Inserted side by side they are two pictures, never fused into one run.
+# Plan 279 slice 2, AC3 (#91): two images in one richtext note, adjacent, so
+# a weakened `Span#same_style?` would fuse their runs; and an image after a
+# bound link, the only thing that makes a hidden run (the link's ::id), which
+# the image's offsets have to move past.
 richtext-images-two	expand-all,down,down,down,down,attach:%IMAGE%,edit-body,rich-image:test-card.png,rich-image:test-card.png,escape
+richtext-image-after-link	expand-all,down,down,down,down,attach:%IMAGE%,edit-body,type:see [[Getting started::0123456789abcdef0123456789abcdef]] ,rich-image:test-card.png,escape
 
 # The same gesture with nothing attached.
 #

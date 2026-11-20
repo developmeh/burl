@@ -1,0 +1,12 @@
+# Plan 279 slice 2, AC3 (#91): a picture after a bound link, the only thing
+# that makes a hidden run (the link's `::id`, 34 characters the view does not
+# draw). The picture's anchor sits after the hidden run in the buffer and is
+# drawn where it is: the link on its row, then the picture with "Bold," after
+# it. Counted wrong by the hidden run, the picture would land inside the
+# words and an anchor or a letter would show (#91's first defect).
+rows 6
+selected 4
+mode Tree
+format richtext
+body_text see [[Getting started::0123456789abcdef0123456789abcdef]]￼Bold, italic, and coloured runs\n\nlive beside the plain text, not inside it.
+body_drawn see [[Getting started]]\nBold,\n\n\n\n\n\n\n\nitalic, and coloured\nruns\n\nlive beside the plain\ntext, not inside it.
