@@ -5478,6 +5478,8 @@ module Burl
         # (burl-support2, F1). Closed here, before any draw, whatever left
         # the editor -- Esc, a click, a mode another arm set.
         close_stale_recipe_complete!
+        # ...and the `[[` list, for the same reason (app_link_picker.cr).
+        close_stale_link_picker! # rule:linkpickerleave-frame
         @frame += 1
         @elapsed += frame_seconds
         # Plan 409 slice 4: the open note's dwell runs on the same `dt`.

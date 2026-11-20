@@ -257,6 +257,16 @@ module Burl
         @link_picker_scroll.scroll_to(0)
       end
 
+      # The list is the editor's, and goes with it (plan 285 backlog,
+      # burl-support2 on UPCRASH): its own hook runs only in editing frames
+      # and its host surface draws in every mode, so a list up when a tree
+      # click left the editor was drawn over the reading view. Called where
+      # the editor is left and at the start of every frame, as
+      # `#close_stale_recipe_complete!` is.
+      private def close_stale_link_picker! : Nil
+        close_link_picker! if @mode != Mode::EditBody # rule:linkpickerleave
+      end
+
       private def close_link_picker! : Nil
         return unless @link_picker_open
         @link_picker_open = false
