@@ -141,6 +141,10 @@ private class SignedHome
   property stopped = Set(String).new
   property home_on = true
   property pairing = true
+  # Also bind "::" (start!), so one IPv4 client reaches home under two
+  # spellings; `dual_port` is that socket's port.
+  property dual_stack = false
+  getter dual_port = 0
   property clock = Time.utc(2026, 11, 19, 12, 0, 0)
   # Home's nonces, on `clock`, which a spec moves to cross their lifetime.
   getter nonces : Burl::Serve::Nonces { Burl::Serve::Nonces.new(-> { @clock }) }
@@ -158,6 +162,7 @@ private class SignedHome
       home_root: -> { @home_on ? @home.as(Burl::Identity::Root?) : nil },
       stopped: ->(fingerprint : String) { @stopped.includes?(fingerprint) }, pairing: @pairing,
       nonces: nonces)
+    @dual_port = host.bind("::", 0).port if @dual_stack
     host.bind("127.0.0.1", 0)
     @host = host
     spawn { host.listen }
@@ -197,7 +202,7 @@ private class SignedHome
   end
 end
 
-private def with_signed_home(pairing : Bool = true, &)
+private def with_signed_home(pairing : Bool = true, dual_stack : Bool = false, &)
   sreq_with_agent do |agent|
     roots = {"home", "phone", "stranger"}.map do |name|
       key = agent.keygen("ed25519", "burl_#{name}")
@@ -217,6 +222,7 @@ private def with_signed_home(pairing : Bool = true, &)
       Burl::Identity::Link.linked?(db.db, home.fingerprint, stranger.fingerprint).should be_false
       signed = SignedHome.new(db, agent, home, phone, stranger)
       signed.pairing = pairing
+      signed.dual_stack = dual_stack
       signed.start!
       begin
         yield signed
@@ -745,5 +751,23 @@ describe "Nonces.bucket (burl-support2 on 13fb386b)" do
     nonces.issue(Burl::Serve::Nonces.bucket("fd00:1:2:3:0:0:0:66"), t0).should be_nil
     # The laptop beside it on the same LAN still gets one.
     nonces.issue(Burl::Serve::Nonces.bucket("fd00:1:2:3::23"), t0).should_not be_nil
+  end
+end
+describe "Serve::Host's nonce budget per machine (burl-support2 on 70419ddd)" do
+  # A host bound on "::" as well as an IPv4 address hears one IPv4
+  # machine under two spellings: "::ffff:127.0.0.1" on the dual-stack
+  # socket, "127.0.0.1" on the other. Both are one peer, so both draw on
+  # one PER_PEER; counted apart, that machine holds twice its share.
+  it "counts one machine's two address spellings against one nonce budget" do
+    with_signed_home(dual_stack: true) do |s|
+      dual = "http://127.0.0.1:#{s.dual_port}/nonce"
+      # Control: the dual-stack socket really does answer.
+      HTTP::Client.get(dual).status_code.should eq(200)
+      (Burl::Serve::Nonces::PER_PEER - 1).times { s.nonce }
+      # The machine has spent its budget through the IPv4 socket.
+      HTTP::Client.get("#{s.host.base_url}/nonce").status_code.should eq(429)
+      # And the same machine through the dual-stack socket gets none either.
+      HTTP::Client.get(dual).status_code.should eq(429)
+    end
   end
 end
