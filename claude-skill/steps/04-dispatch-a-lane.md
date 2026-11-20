@@ -59,7 +59,7 @@ pane listing, and refuses on no match or several:
 <skill>/scripts/fleet-pane.sh lane-<name>
 ```
 
-`zpane.sh` takes the same name where it takes a pane id.
+`zpane.sh` takes the same name where it takes a pane id. It reads (`@dump`) freely and types only with `--type`, never into its own pane.
 
 After an upgrade, and whenever a lane's notebook writes are refused, check
 which MCP servers the sessions are running. A session keeps the server it

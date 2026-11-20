@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
-# zpane.sh <pane-id-or-session-name> [text | @dump]      (dump goes to ZPANE_DUMP, default stdout)
+# zpane.sh <pane-id-or-session-name> @dump | --type <text>     (dump goes to ZPANE_DUMP, default stdout)
+# Grants: none by default. `@dump` only reads. Typing needs `--type <text>`
+# and refuses this script's own pane; a bare text argument types nothing.
+# A bare number is a pane id only when no pane is titled with it.
+#
 #
 # Types <text> + Enter into another zellij pane, or dumps its screen, without
 # moving anyone's focus. Needs zellij 0.45 or later (`--pane-id` on
@@ -24,15 +28,20 @@
 # of the new calls only `dump-screen --pane-id` has been run (on the author's own pane). Try the
 # typing path on a scratch pane first.
 set -u
-[ $# -ge 1 ] || { echo "usage: zpane.sh <pane-id-or-name> [text | @dump]" >&2; exit 2; }
-case $1 in
-  terminal_[0-9]* | [0-9]*) pane="terminal_${1#terminal_}" ;;
-  *) # A session name: fleet-lib.sh finds its pane, refusing on none or several.
-    # shellcheck source=/dev/null
-    . "$(dirname "$0")/fleet-lib.sh" || exit 2
-    pane=$(fleet_pane_of "$1") || exit 1 ;;
+usage() { echo "usage: zpane.sh <pane-id-or-name> @dump | --type <text>" >&2; exit 2; }
+[ $# -ge 2 ] || usage
+# shellcheck source=/dev/null
+. "$(dirname "$0")/fleet-lib.sh" || exit 2
+pane=$(fleet_pane_of "$1") || exit 1
+mode=$2
+case $mode in
+  @dump) text=@dump ;;
+  --type) [ $# = 3 ] && [ -n "$3" ] || { echo "nothing to type: --type needs the text" >&2; exit 2; }; text=$3 ;;
+  *) echo "zpane.sh types nothing without --type (got '$mode'); to read a pane, @dump" >&2; usage ;;
 esac
-text="${2-}"
+if [ "$mode" = --type ] && [ "$pane" = "terminal_${ZELLIJ_PANE_ID:-}" ]; then
+  echo "REFUSED: $pane is this pane; zpane.sh will not type into itself" >&2; exit 1
+fi
 
 dump() { zellij action dump-screen --pane-id "$pane" ${1:+--path "$1"}; }
 

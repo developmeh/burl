@@ -70,7 +70,14 @@ case $sstatus in
 esac
 
 sender=${FLEET_SENDER:-burl-coordinator}
-kick="Kickoff sent by $sender at Paul's request (fleet-refresh.sh), after /clear: your context was cleared and you are $name. Your MCP servers were NOT restarted by the clear; if a notebook write is refused, run fleet-mcp.sh and Reconnect the stale server. Read your handoff, burl note $note (burl_note_read $note), and follow it. Your first reply confirms your model and a complete:true guidance read."
+if [ "$clear" = 1 ]; then
+  lead="after /clear: your context was cleared and you are $name."
+  tail_mcp=" Your MCP servers were NOT restarted by the clear; if a notebook write is refused, run fleet-mcp.sh and Reconnect the stale server."
+else
+  lead="WITHOUT a /clear: your context was NOT cleared (nothing was typed into your pane) and you are $name."
+  tail_mcp=""
+fi
+kick="Kickoff sent by $sender at Paul's request (fleet-refresh.sh), $lead$tail_mcp Read your handoff, burl note $note (burl_note_read $note), and follow it. Your first reply confirms your model and a complete:true guidance read."
 
 if [ "$clear" != 1 ] || [ "$send" != 1 ]; then
   echo "plan for $name ($pane, idle): type /clear; then send the kickoff:"
@@ -82,12 +89,15 @@ if [ "$clear" != 1 ] || [ "$send" != 1 ]; then
 fi
 
 if [ "$clear" = 1 ]; then
-  before=$(zellij action dump-screen --pane-id "$pane" 2>/dev/null | cksum)
-  bash "${FLEET_ZPANE:-$here/zpane.sh}" "$pane" "/clear" || { echo "/clear was not typed (zpane.sh refused); no kickoff sent" >&2; exit 1; }
+  # The screen WITHOUT its prompt line: typing "/clear" changes only that line,
+  # so only the conversation vanishing counts as the clear having happened.
+  body() { zellij action dump-screen --pane-id "$pane" 2>/dev/null | grep -v "^❯" | cksum; }
+  before=$(body)
+  bash "${FLEET_ZPANE:-$here/zpane.sh}" "$pane" --type "/clear" || { echo "/clear was not typed (zpane.sh refused); no kickoff sent" >&2; exit 1; }
   wait=${FLEET_REFRESH_WAIT:-20}; waited=0; seen=0
   while [ "$waited" -lt "$wait" ]; do
     sleep 1; waited=$((waited + 1))
-    after=$(zellij action dump-screen --pane-id "$pane" 2>/dev/null | cksum)
+    after=$(body)
     if [ "$after" != "$before" ] && [ "$(fleet_screen_state "$pane")" = idle ]; then seen=1; break; fi
   done
   if [ "$seen" != 1 ]; then

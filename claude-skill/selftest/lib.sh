@@ -39,7 +39,7 @@ case "$1 $2" in
     for a; do l=$a; done
     case $l in
       127) t=$(cat "$W_DIR/typed"); printf %s "${t%?}" > "$W_DIR/typed" ;;
-      13) if [ "$(cat "$W_DIR/typed")" = "/clear" ] && [ -f "$W_DIR/screen_cleared.txt" ]; then cp "$W_DIR/screen_cleared.txt" "$W_DIR/screen.txt"; fi; : > "$W_DIR/typed" ;;
+      13) [ -f "$W_DIR/noenter" ] && exit 0; if [ "$(cat "$W_DIR/typed")" = "/clear" ] && [ -f "$W_DIR/screen_cleared.txt" ]; then cp "$W_DIR/screen_cleared.txt" "$W_DIR/screen.txt"; fi; : > "$W_DIR/typed" ;;
     esac ;;
 esac
 ZSTUB

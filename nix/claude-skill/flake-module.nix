@@ -910,7 +910,7 @@
               'esac' > zs/zellij
             chmod +x zs/zellij
             rm -f typed
-            rc=0; env -i PATH="$PWD/zs:$farm" $B $S/zpane.sh 5 abc > zp.log 2>&1 || rc=$?
+            rc=0; env -i PATH="$PWD/zs:$farm" $B $S/zpane.sh 5 --type abc > zp.log 2>&1 || rc=$?
             if [ -z "$draft" ]; then
               [ "$rc" = 0 ] && grep -q 'typed into terminal_5' zp.log || { cat zp.log; fail "zpane refused an empty prompt"; }
             else

@@ -16,7 +16,9 @@ fleet-lib.sh~s/if \[ "\$n" = 0 \]; then/if false; then/~refuses-none-and-names-t
 fleet-lib.sh~s/\$3 == w/index($3, w)/~exact-title-only
 fleet-pane.sh~s|^fleet_pane_of "\$1"|zellij action write-chars x; fleet_pane_of "$1"|~no-side-effect-on-a-match
 fleet-lib.sh~s|^fleet_panes() {|fleet_panes() { zellij action close-pane --pane-id 1;|~no-side-effect-on-a-match
-zpane.sh~s/pane=\$(fleet_pane_of "\$1") || exit 1 ;;/pane=$(fleet_pane_of "$1") ;;/~zpane-types-nothing-on-an-unresolved-name
+zpane.sh~s/^pane=\$(fleet_pane_of "\$1") || exit 1$/pane=$(fleet_pane_of "$1")/~zpane-types-nothing-on-an-unresolved-name
+fleet-lib.sh~s/^      if ! fleet_panes .*; then$/      if true; then/~a-digit-title-is-a-title-not-an-id
+fleet-lib.sh~s/^    terminal_\*\[!0-9\]\* | terminal_) ;;$/    terminal_) ;;/~terminal-with-junk-is-not-an-id
 ENDM
   exit $?
 fi
@@ -29,6 +31,7 @@ panes_add 3 lanes-8 178 "burl-droid"
 panes_add 4 lanes-9 159 "dup"
 panes_add 5 lanes-10 161 "dup"
 panes_add 5 lanes-10 162 "burl-droid-2"
+panes_add 6 lanes-11 3 "554"
 echo "7  7  plugin-tab  plugin_9  plugin  burl-gobuild" >>"$W/panes.txt"
 
 run() { rc=0; out=$("${TBASH:-bash}" "$S/fleet-pane.sh" "$@" 2>"$W/err") || rc=$?; err=$(cat "$W/err"); }
@@ -56,13 +59,22 @@ run 161
 run burl-gobuild
 [ "$out" = terminal_127 ] && ok plugin-panes-are-not-sessions || bad plugin-panes-are-not-sessions "out='$out'"
 
+# A pane titled with digits is found by its title, never read as that pane id.
+run 554
+[ "$rc" = 0 ] && [ "$out" = terminal_3 ] && ok a-digit-title-is-a-title-not-an-id || bad a-digit-title-is-a-title-not-an-id "rc=$rc out='$out' err='$err'"
+run terminal_554
+[ "$rc" = 0 ] && [ "$out" = terminal_554 ] && ok terminal-n-is-an-id || bad terminal-n-is-an-id "rc=$rc out='$out'"
+run terminal_5x
+[ "$rc" = 1 ] && [ -z "$out" ] && ok terminal-with-junk-is-not-an-id || bad terminal-with-junk-is-not-an-id "rc=$rc out='$out'"
+run 12x
+[ "$rc" = 1 ] && [ -z "$out" ] && ok digits-and-letters-are-a-name || bad digits-and-letters-are-a-name "rc=$rc out='$out'"
 no_side_effects no-side-effect-on-a-match
 
 # zpane.sh takes a name too, and a name that matches nothing or several types
 # NOTHING: the stub zellij must see only the listing.
 : >"$W/zellij.log"
 for nm in nonesuch dup; do
-  rc=0; "${TBASH:-bash}" "$S/zpane.sh" "$nm" "/clear" >/dev/null 2>&1 || rc=$?
+  rc=0; "${TBASH:-bash}" "$S/zpane.sh" "$nm" --type "/clear" >/dev/null 2>&1 || rc=$?
   [ "$rc" = 1 ] && ok "zpane-refuses-name-$nm" || bad "zpane-refuses-name-$nm" "rc=$rc"
 done
 no_side_effects zpane-types-nothing-on-an-unresolved-name
