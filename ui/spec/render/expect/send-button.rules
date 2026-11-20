@@ -4,7 +4,7 @@
 mode Serve
 send_title Serve, pull or send
 send_stage ask
-send_buttons Start|Pull|Send
+send_buttons Start|Pull|Send|Pair
 send_lines 0
 send_error none
 send_note none

@@ -2,7 +2,7 @@
 # line has no `to "<row name>"` clause, and no row is selected.
 mode Serve
 send_stage related
-send_buttons Start|Pull|Send now
+send_buttons Start|Pull|Send now|Pair
 send_line 0 1 shared root(s)
 disc_address http://10.0.4.12:7373
 disc_row 0 look plain

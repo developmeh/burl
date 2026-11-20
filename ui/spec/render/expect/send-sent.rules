@@ -2,7 +2,7 @@
 # line `burl-backend send` prints (`Client::Sent#line`).
 mode Serve
 send_stage ask
-send_buttons Start|Pull|Send
+send_buttons Start|Pull|Send|Pair
 send_error none
 # The byte count is the seed notebook's size on disk, read off the first
 # render (2026-11-16).

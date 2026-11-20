@@ -47,6 +47,46 @@ module Burl
 
       @serve_stopped : Burl::Serve::Stopped? = nil
 
+      # Render fixtures (`pair-pin-<state>` script steps, through
+      # `#run_disc_step`). No golden can hold a running serve -- its host
+      # key and code change every run -- so home's frames draw pinned
+      # requests and a pinned serving flag instead of a live `Host`.
+      # Fixed roots from seed/link-dialog.sql, renamed for the frames.
+      PAIR_FIXTURE_AT = Time.utc(2026, 10, 16, 14, 31, 0)
+
+      @pair_pinned_requests : Array(Burl::Serve::PairRequests::Request)? = nil
+      @pair_pinned_serving = false
+      @pair_pinned_seen = {} of String => Time
+
+      private def pair_fixture_root(fingerprint : String, hex : String, name : String) : Burl::Identity::Root
+        Burl::Identity::Root.new(fingerprint, hex.hexbytes, name, "")
+      end
+
+      # `pair-pin-waiting`, `pair-pin-request`, `pair-pin-paired`.
+      private def run_pair_pin(state : String) : Nil
+        nixos = pair_fixture_root("SHA256:HSVgOk5q3Pz9XlhkSooGdAMI+KeXICXKieDYVysVxPw",
+          "f59da3c7ec022ed5f1f1d554134e910cdc21173b36579df9564e5ff117d5c97e", "nixos")
+        mbp = pair_fixture_root("SHA256:1YRW+DEeFmPEssUs7rQDDQJ+FmWh0MrbWjEzJwXI8LM",
+          "de22c1ac7d93d6586814c7f92ee956507675dbac062a70e9cdf9c4a594780bde", "pauls-mbp")
+        pixel = pair_fixture_root("SHA256:9AHwxnfhpC8dG0ZV8Uj4aYsZ4X70lfbqYeYPh5CFEgQ",
+          "68b83a6650a3d9cd9925defa751fef3d1282585be097b6c449207007ce3b17f0", "pauls-pixel")
+        case state
+        when "waiting"
+          @pair_ticket = Burl::Serve::Client::PairTicket.new("fixture", "fixture", nixos, Bytes.new(64))
+          @pair_me = mbp
+          @pair_stage = "waiting"
+        when "request"
+          @pair_pinned_requests = [Burl::Serve::PairRequests::Request.new("fixture", pixel, Bytes.new(64),
+            "192.168.1.61:51234", PAIR_FIXTURE_AT)]
+        when "paired"
+          @pair_pinned_serving = true
+          # pauls-mbp, linked both ways in seed/link-dialog.sql.
+          @pair_pinned_seen["SHA256:L1Hk2H2T4cP11rwVohNYx1kMC9/Z5Lo+rbF5vg1i/GQ"] = Time.utc(2026, 10, 16, 14, 22, 0)
+        else
+          raise "no pair pin #{state.inspect}"
+        end
+      end
+
       def serve_stopped_list : Burl::Serve::Stopped
         @serve_stopped ||= Burl::Serve::Stopped.new
       end
@@ -237,10 +277,9 @@ module Burl
         elsif message = @pair_message
           row = draw_pair_wrapped(message, left, row, text_w, Palette.muted)
         end
-        if host = @serve_host
-          host.pair_requests.each { |request| row = draw_pair_request(request, left, row, text_w) }
-          row = draw_pair_admitted(host, left, row, text_w)
-        end
+        requests = @pair_pinned_requests || @serve_host.try(&.pair_requests) || [] of Burl::Serve::PairRequests::Request
+        requests.each { |request| row = draw_pair_request(request, left, row, text_w) }
+        row = draw_pair_admitted(left, row, text_w) if @serve_host || @pair_pinned_serving
         {row, false}
       end
 
@@ -282,7 +321,7 @@ module Burl
 
       # pair-host-paired: every machine linked with home, which Serve
       # admits by its signature, each with Stop or, once stopped, Start.
-      private def draw_pair_admitted(host : Burl::Serve::Host, left : Int32, row : Int32, text_w : Int32) : Int32
+      private def draw_pair_admitted(left : Int32, row : Int32, text_w : Int32) : Int32
         machines = link_machines.select(&.state.linked?)
         return row if machines.empty?
         draw_text("Admitted without a code", left, row, MENU_FONT_SIZE, Palette.text, Fonts::Face::Bold)
@@ -298,7 +337,7 @@ module Burl
           stopped = serve_stopped_list.stopped?(machine.fingerprint)
           detail = if stopped
                      "stopped"
-                   elsif seen = host.signed_seen(machine.fingerprint)
+                   elsif seen = @pair_pinned_seen[machine.fingerprint]? || @serve_host.try(&.signed_seen(machine.fingerprint))
                      "linked . last synced #{seen.to_local.to_s("%H:%M")} today"
                    else
                      "linked . never synced by signature"

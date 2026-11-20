@@ -8469,3 +8469,15 @@ link-picker-empty	settings,identity-machines,identity-link-open	4	1280x800
 # picker is scrolled three rows, so its line says how many sit above and
 # below (panel.identity.more).
 link-picker-more	settings,identity-machines,identity-link-open,identity-link-scroll,identity-link-scroll,identity-link-scroll	4	1280x800
+# Plan 411 ID1-PAIR (REVIEW 1557, frames approved as drawn). Pair is the
+# Serve panel's fourth button in every frame above (pair-client). No
+# golden can hold a running serve -- its host key and code change each
+# run -- so `pair-pin-<state>` pins the request box and the paired rows
+# that home draws while it serves (app_pair.cr). pair-client-waiting: the
+# asking machine waits for home, both sets of words, Cancel.
+# pair-host-request: a request with the asker's words, Accept, Refuse.
+# pair-host-paired: the machines Serve admits by signature, seeded from
+# link-dialog's real roots and halves (lenovo linked with pauls-mbp).
+pair-client-waiting	file-menu,serve,disc:lan,disc-hover:none,pair-pin-waiting	4	1280x800
+pair-host-request	file-menu,serve,disc:lan,disc-hover:none,pair-pin-request	4	1280x800
+pair-host-paired	file-menu,serve,disc:lan,disc-hover:none,pair-pin-paired	4	1280x800

@@ -2,7 +2,7 @@
 # Pull's two lines instead of the fork line.
 mode Serve
 send_stage related
-send_buttons Start|Pull|Send now
+send_buttons Start|Pull|Send now|Pair
 send_line 0 1 shared root(s)
 send_line 1 a merge would use 9f3c1a7be20d
 send_error none

@@ -2,6 +2,6 @@
 # leaves Start alone, shows "fetching..." where Pull was, and greys Send.
 mode Serve
 send_stage ask
-send_buttons Start|~fetching...|!Send
+send_buttons Start|~fetching...|!Send|!Pair
 send_lines 0
 disc_row 0 look pulling
