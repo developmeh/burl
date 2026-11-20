@@ -394,7 +394,7 @@ module PlantUML::Render
       # sprite is measured in a participant's box alone, on its fill.
       sprites = Sprite.declared(@d)
       p.name.split(/\\n|\n/).each do |l|
-        pieces = l.empty? ? [Creole::Piece.new(" ", size: ps)] : Creole.pieces(l, ps, "participant name", p.line_number, headings: true, sprites: sprites)
+        pieces = l.empty? ? [Creole::Piece.new(" ", size: ps)] : Creole.pieces(l, ps, "participant name", p.line_number, headings: true, sprites: sprites, plain_chars: true)
         if pieces.any?(&.sprite) && !p.kind.participant?
           kind = p.kind.keyword
           raise Refused.new("a C4 sprite in the name of #{kind.starts_with?(/[aeiou]/) ? "an" : "a"} #{kind}", p.line_number)

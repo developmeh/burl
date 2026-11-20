@@ -143,12 +143,19 @@ module PlantUML::Render
     # `unicode` reads `<U+XXXX>` as its character, inside the run it sits
     # in (11 S19; in a label of each kind and a legend table's cell). One
     # that passes `links` reads a `[[…]]` link as a run of its own, its label
-    # in the face around it (11 T22; `link_label`).
+    # in the face around it (11 T22; `link_label`). One that passes `plain_chars`
+    # draws a lone `_`, a `#` inside the line, a lone `"` and a `>` that
+    # the runs leave as written (`DiagramChecks::PLAIN`; 11 S25; 1.2026.10,
+    # 2026-11-20, in a label, a note and a participant's name), and still
+    # refuses the forms the jar reads as markup (`PLAIN_LINE_MARKUP`, and a
+    # `""` no run closes). A monospace run's own text is not lifted: creole
+    # inside one is unmeasured.
     def self.pieces(line : String, size : Float64, place : String, at : Int32, headings : Bool = false, bold : Bool = false, icons : Bool = false,
                     underline : Bool = false, tilde : Bool = false, stars : Bool = false, colours : Bool = false, unicode : Bool = false,
-                    sprites : Hash(String, String)? = nil, scaled : Bool = false, links : Bool = false,
+                    sprites : Hash(String, String)? = nil, scaled : Bool = false, links : Bool = false, plain_chars : Bool = false,
                     escape : String -> Bool = ->(t : String) { DiagramChecks.creole?(t.gsub(LONE_BRACKET, "")) }) : Array(Piece)
       raise Refused.new("a creole bullet in a #{place}", at) if BULLET.matches?(line) || BULLET_HEADER.matches?(line)
+      raise Refused.new("creole or an escape in a #{place}", at) if plain_chars && DiagramChecks.plain_line_markup?(line)
       link_line(line, place, at) if links
       raise Refused.new("an empty <u></u> in a #{place}", at) if underline && line.matches?(EMPTY_UNDERLINE)
       if m = EMPTY_STYLE.match(line)
@@ -212,18 +219,24 @@ module PlantUML::Render
         raise Refused.new("a combining mark in a #{place} with creole", at)
       end
       acc.map! { |p| p.colour.try { |c| p.copy_with(colour: Colour.parse(c, "a creole colour", at)) } || p }
-      acc.each { |p| check_run(p, place, at, literal_tildes, stars, escape) }
+      acc.each { |p| check_run(p, place, at, literal_tildes, stars, plain_chars, escape) }
       acc
     end
 
     # What a run of `pieces` still refuses once it is read: bold italic,
     # what is left that `escape` calls markup, and `%autonumber%`. A link's
-    # label has its own rule (`link_label`).
-    private def self.check_run(p : Piece, place : String, at : Int32, literal_tildes : Bool, stars : Bool, escape : String -> Bool) : Nil
+    # label has its own rule (`link_label`). With `plain_chars`, a run that is not
+    # monospace refuses a `""` and drops `DiagramChecks::PLAIN` before
+    # `escape` asks.
+    private def self.check_run(p : Piece, place : String, at : Int32, literal_tildes : Bool, stars : Bool, plain_chars : Bool, escape : String -> Bool) : Nil
       raise Refused.new("creole bold italic in a #{place}", at) if p.bold && p.italic
       return if p.icon || p.sprite
       return link_label(p, place, at) if p.link
       left = literal_tildes ? p.text.delete('~') : p.text
+      if plain_chars && !p.mono
+        raise Refused.new("creole or an escape in a #{place}", at) if left.includes?(DiagramChecks::PLAIN_PAIR)
+        left = left.gsub(DiagramChecks::PLAIN, "")
+      end
       raise Refused.new("creole or an escape in a #{place}", at) if escape.call(stars ? left.delete('*') : left)
       # `%autonumber%` is replaced by the number (`two [%autonumber%]`
       # under `autonumber 7` draws `two [7]`; corpus c0616, 1.2026.8),

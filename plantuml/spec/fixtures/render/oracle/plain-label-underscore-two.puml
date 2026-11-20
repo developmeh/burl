@@ -1,0 +1,3 @@
+@startuml
+A -> B : a_b_c
+@enduml

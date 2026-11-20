@@ -1,0 +1,4 @@
+@startuml
+participant "trail_" as A
+A -> B : m
+@enduml

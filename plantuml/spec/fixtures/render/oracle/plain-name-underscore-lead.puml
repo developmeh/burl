@@ -1,0 +1,4 @@
+@startuml
+participant "_lead" as A
+A -> B : m
+@enduml

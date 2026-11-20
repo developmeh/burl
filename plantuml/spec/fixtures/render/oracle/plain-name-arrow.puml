@@ -1,0 +1,4 @@
+@startuml
+participant "a -> b" as A
+A -> B : m
+@enduml

@@ -61,7 +61,7 @@ module PlantUML::Render
         if title = NoteTile.rule_title(shape, l)
           Row.new(Heads::Line.name(NoteTile.rule_pieces(title, size, ln), ctx.measure), true)
         else
-          Row.new(Heads::Line.name(Creole.pieces(l == BLANK ? "" : l, size, "note", ln, headings: true, icons: true, underline: true, tilde: true), ctx.measure), false)
+          Row.new(Heads::Line.name(Creole.pieces(l == BLANK ? "" : l, size, "note", ln, headings: true, icons: true, underline: true, tilde: true, plain_chars: true), ctx.measure), false)
         end
       end
     end
