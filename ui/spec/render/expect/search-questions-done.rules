@@ -1,7 +1,7 @@
 # Plan 369 slice 1: `?done` lists only the answered question, and its
 # row says so between the kind word and the time (Paul, 2026-11-05:
-# "pick any - answered - asked 10-06 16:41").
+# "pick any - answered - asked 06Oct2026 16:41 UTC").
 mode Search
 search_tags ?done
 search_kinds questions
-body_drawn Searching 6 notes for ?done\nA nested note\n6:Which platforms?pick any - answered - asked 10-06 16:43
+body_drawn Searching 6 notes for ?done\nA nested note\n6:Which platforms?pick any - answered - asked 06Oct2026 16:43 UTC

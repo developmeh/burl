@@ -4,4 +4,4 @@
 # stored body (`kind:questions`, `question:?open`).
 mode Tasks
 views > SEARCH ?open
-body_drawn Searching 6 notes for ?open\nGetting started\n3:Keep the 16 px gutter?pick one - asked 10-06 16:41\n\nA nested note\n1:Ship it?pick one - asked 10-06 16:42\n11:What should the release be called?short answer - asked 10-06 16:44
+body_drawn Searching 6 notes for ?open\nGetting started\n3:Keep the 16 px gutter?pick one - asked 06Oct2026 16:41 UTC\n\nA nested note\n1:Ship it?pick one - asked 06Oct2026 16:42 UTC\n11:What should the release be called?short answer - asked 06Oct2026 16:44 UTC
