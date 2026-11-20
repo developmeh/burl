@@ -1700,6 +1700,17 @@ release version notes:
     echo "Pushing it builds and signs the Linux release (.builds/release.yml). Install lines:"
     echo "  newest:     curl -fsSL https://git.sr.ht/~ninjapanzer/burl/blob/master/install.sh | sh"
     echo "  this one:   curl -fsSL https://git.sr.ht/~ninjapanzer/burl/blob/master/install.sh | BURL_VERSION=$tag sh"
+    # Plan 282 T2: the Mac bundle is built on the Mac, not by the tag
+    # build, so nothing attaches it unless somebody is told to. Printed
+    # after the tag for that reason, as the push command is: a step for
+    # the person, not one this recipe can take. The file names are
+    # `burl-dist-macos`'s (nix/dist/flake-module.nix, macName). T3, a
+    # script that checks and uploads them, is not written yet, so the
+    # upload is the bare `hut` line.
+    echo
+    echo "Then the Mac bundle, which the tag build does not make. On the Mac, at the tag:"
+    echo "  git fetch --tags && git checkout $tag && nix run .#package-macos-app"
+    echo "  hut git artifact upload -r ~ninjapanzer/burl --rev $tag burl-{{ version }}-macos-arm64.zip burl-{{ version }}-macos-arm64.zip.sha256"
 
 # The #518 phase-0 layering rules, locally.
 #
