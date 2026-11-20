@@ -50,5 +50,17 @@ def with_test_dir(&)
   end
 end
 
+# A run's own cache and account home (plan 284), as backend/spec's
+# spec_helper does and for its reasons: every save locks its notebook
+# under `Database.lock_dir`, which falls back to the person's real
+# ~/.cache with no XDG_CACHE_HOME set, and nothing removes the file;
+# #416's third lock and the handoff socket's second site use the
+# account's home. A child process this suite starts (`support/child_modes`)
+# inherits both through the environment, so two processes of one spec
+# lock in one place. Set before the support files, which a child may act
+# on as soon as they load.
+Burl::Paths.account_home_override = (ENV["BURL_SPEC_ACCOUNT_HOME"] ||= File.tempname("uh").tap { |home| Dir.mkdir_p(home) })
+ENV["XDG_CACHE_HOME"] = (ENV["BURL_SPEC_CACHE"] ||= File.tempname("uc").tap { |cache| Dir.mkdir_p(cache) })
+
 require "./support/child_modes"
 require "./support/leak_guard"
