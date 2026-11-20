@@ -1,0 +1,8 @@
+# Plan 186 backlog (burl-fb, 2026-10-16): an assertion-only region is not a
+# Decorate candidate. On the address field's caret, the pointer names the field.
+mode Decorate
+decorate_current panel.serve.field
+decorate_chain panel.serve.field < panel.serve < panel
+# The caret is still recorded, for rules like this one.
+region_count panel.serve.caret 1
+region_within panel.serve.caret panel.serve.field
