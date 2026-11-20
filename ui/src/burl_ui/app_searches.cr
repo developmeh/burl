@@ -86,8 +86,14 @@ module Burl
       # "context.filters.kinds", ...)` literal reads to that check as a
       # declaration whether or not its branch can ever run, so keeping
       # the code would have meant promising a region nothing drew.
+      # Titled off the tree's notes, as the drawer's chips are
+      # (`#search_place_title`), so FILTERS reads nothing to draw, and the
+      # render manifest, which lays this out after the database has closed,
+      # reads nothing either (plan 430's audit; searches-scoped). The tree
+      # holds every note but the views, which are never a scope.
       private def reference_scope(ref : VirtualNote::Reference) : String?
-        ref.source.scope_label(@notes)
+        items = @tree.items
+        ref.source.scope_label_with(->(stable : String) { items.find { |note| note.stable_id == stable }.try(&.title) })
       end
 
       private def reference_glyph(ref : VirtualNote::Reference) : String?
