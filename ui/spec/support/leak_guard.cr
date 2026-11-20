@@ -33,6 +33,19 @@ module LeakGuard
     after.select { |d| d.notebook && !held.includes?({d.fd, d.target}) }.map(&.target)
   end
 
+  # The baseline's notebook descriptors gone by the end of the suite (plan
+  # 285, LEAKGUARD-FDREUSE, burl-support's cheap fix). A baseline
+  # descriptor closed mid-suite frees its number, and a leaked open of the
+  # same path can take that number and look like the baseline in
+  # `.new_notebooks`, which compares {descriptor, target} pairs. This
+  # catches the closing when nothing reused the number. It cannot catch
+  # the reuse itself: the pair is then the same in every way /proc shows,
+  # and telling two open file descriptions apart needs `kcmp(2)`.
+  def self.lost_notebooks(before : Array(Descriptor), after : Array(Descriptor)) : Array(String)
+    now = after.map { |d| {d.fd, d.target} }
+    before.select { |d| d.notebook && !now.includes?({d.fd, d.target}) }.map(&.target)
+  end
+
   # A notebook is what SQLite makes of it, whatever the file is called
   # (plan 285, LEAKGUARD-NONBURL): a file that starts with SQLite's
   # header, a `-wal` or `-shm` file, or a file with one of those beside
@@ -98,12 +111,17 @@ end
 Spec.after_suite do
   fds = LeakGuard.open_fds
   notebooks = LeakGuard.new_notebooks(leak_guard_fds, fds)
+  lost = LeakGuard.lost_notebooks(leak_guard_fds, fds)
   others = fds.count { |d| !d.notebook } - leak_guard_fds.count { |d| !d.notebook }
   left = LeakGuard.temp_entries - leak_guard_temp
   STDERR.puts "leak guard: #{leak_guard_fds.size} descriptors open before the suite, #{fds.size} after " \
               "(#{notebooks.size} more on a notebook, #{others} more elsewhere); #{left.size} new in #{Dir.tempdir}"
   unless notebooks.empty?
     LeakGuard.fail!("#{notebooks.size} notebook descriptors are still open:\n#{notebooks.tally.map { |t, n| "#{n} x #{t}" }.join("\n")}")
+  end
+  unless lost.empty?
+    LeakGuard.fail!("#{lost.size} notebook descriptors open before the suite are gone after it, so a " \
+                    "leaked open of the same path could have taken the number and hidden (LEAKGUARD-FDREUSE):\n#{lost.join("\n")}")
   end
   if others > LeakGuard::OTHER_SLACK
     LeakGuard.fail!("#{others} more descriptors are open than before the suite (#{LeakGuard::OTHER_SLACK} allowed)")

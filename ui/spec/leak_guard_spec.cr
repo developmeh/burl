@@ -118,4 +118,36 @@ describe LeakGuard do
       File.delete(made) rescue nil
     end
   end
+
+  # LEAKGUARD-FDREUSE (plan 285), the cheap fix: a notebook descriptor the
+  # baseline held and the end of the suite does not is reported, because
+  # its number was free for a leaked open of the same path to take.
+  it "reports a baseline notebook descriptor that is gone after the suite" do
+    with_test_dir do |dir|
+      path = File.join(dir, "baseline.burl")
+      file = File.open(path, "w")
+      before = LeakGuard.open_fds
+      before.count { |d| d.target.includes?("baseline.burl") && d.notebook }.should eq(1) # the fixture fired
+      file.close
+      LeakGuard.lost_notebooks(before, LeakGuard.open_fds).map { |t| File.basename(t) }.should eq(["baseline.burl"])
+    end
+  end
+
+  it "does not report a baseline notebook descriptor still open" do
+    with_test_dir do |dir|
+      File.open(File.join(dir, "still.burl"), "w") do
+        before = LeakGuard.open_fds
+        LeakGuard.lost_notebooks(before, LeakGuard.open_fds).select(&.includes?("still.burl")).should be_empty
+      end
+    end
+  end
+
+  it "does not report a closed descriptor that was not on a notebook" do
+    with_test_dir do |dir|
+      file = File.open(File.join(dir, "plain.txt"), "w")
+      before = LeakGuard.open_fds
+      file.close
+      LeakGuard.lost_notebooks(before, LeakGuard.open_fds).select(&.includes?("plain.txt")).should be_empty
+    end
+  end
 end
