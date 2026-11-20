@@ -4994,7 +4994,9 @@ module Burl
             @body_word_selected = select_word_on_double_click!
           end
         else
-          # #476: a click on the tree gives it back the keys.
+          # #476: a click on the tree gives it back the keys. A click in a
+          # gap beside the body pane lands here too, and is not a tree click
+          # (`#handle_tree_click`'s x guard, BUG GUTTERCLICK).
           read_blur!
           handle_tree_click(px, py)
         end
@@ -5092,6 +5094,10 @@ module Burl
         # divider -- and must not resolve to row zero.
         top = PANEL_Y + views_band_h
         return if py < top || py >= content_h
+        # Nor is beside the tree (plan 285 BUG GUTTERCLICK): a click in the
+        # gap either side of the body pane reaches here through
+        # `#handle_click`'s last arm, and selected the row level with it.
+        return unless @panes.tree.contains?(px, py) # rule:gutterclick
         row_index = @tree_scroll.offset + (py - top) // ROW_HEIGHT
         rows = @tree.visible_rows
         return unless row = rows[row_index]?
@@ -5480,6 +5486,8 @@ module Burl
         # (burl-support2, F1). Closed here, before any draw, whatever left
         # the editor -- Esc, a click, a mode another arm set.
         close_stale_recipe_complete!
+        # ...and the `[[` list, for the same reason (app_link_picker.cr).
+        close_stale_link_picker! # rule:linkpickerleave-frame
         @frame += 1
         @elapsed += frame_seconds
         # Plan 409 slice 4: the open note's dwell runs on the same `dt`.
