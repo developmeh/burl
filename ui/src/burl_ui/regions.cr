@@ -482,6 +482,20 @@ module Burl
         PROMISED.includes?(name)
       end
 
+      # The last segments of a region recorded only so a render rule can
+      # assert it: a field's caret, its selection, its text, the room a
+      # status line may use. A person sees the field, not these boxes.
+      INSTRUMENTATION_LEAVES = %w[caret selection text field_text status_room]
+
+      # Whether `name` is instrumentation: drawn and asserted, but not an
+      # element a person would pick (plan 186 backlog, burl-fb's ruling of
+      # 2026-10-16). Decorate leaves these out of its candidates; the
+      # boxes are still recorded, for the specs. A naming rule rather than
+      # a list, so the next field's `.caret` is covered when it is drawn.
+      def self.instrumentation?(name : String) : Bool
+        INSTRUMENTATION_LEAVES.includes?(name.rpartition('.')[2])
+      end
+
       # The most specific region containing the point, or nil.
       #
       # ADR-0024 §1 asks for innermost-wins and this is it, resolved by

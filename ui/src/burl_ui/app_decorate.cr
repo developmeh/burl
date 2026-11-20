@@ -139,7 +139,8 @@ module Burl
       # panel is frozen, only that panel's (`app_decorate_panels.cr`).
       private def decorate_candidates : Array(Regions::Region)
         frame_regions.reject do |r|
-          r.name == "decorate" || r.name.starts_with?("decorate.") || !decorate_frozen_candidate?(r.name)
+          r.name == "decorate" || r.name.starts_with?("decorate.") || !decorate_frozen_candidate?(r.name) ||
+            Regions.instrumentation?(r.name) # rule:noinstrument
         end
       end
 

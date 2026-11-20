@@ -7399,6 +7399,11 @@ decorate-frozen-theme-editor	expand-all,down,decorate,decorate-panels,decorate-p
 # panel.serve.field, and over the list panel.serve.disc.list, each a box
 # of its own (plan 285 backlog; plan 411 D1-2).
 decorate-frozen-serve	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:200	4	1280x800
+# Plan 186 backlog (instrumentation regions, burl-fb's ruling): the pointer on
+# the address field's caret (433,266, read off decorate-frozen-serve's golden)
+# names the field a person sees, never panel.serve.caret, which is recorded
+# only for the rules.
+decorate-frozen-serve-caret	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:434:276	4	1280x800
 decorate-frozen-tracing	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:390	4	1280x800
 # Paul, 2026-10-14: with a panel frozen and the pointer off it, the mode
 # line says so and nothing is outlined.
