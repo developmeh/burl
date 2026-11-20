@@ -23,10 +23,10 @@ module ArrowColourPositionSpec
     o = File.read(DIR / "#{file}.svg")
     s = svg(File.read(DIR / "#{file}.puml"))
     return SvgGeometry.difference(o, s, drop_body_frames: true) if group?(file)
-    # A head stroked `none` is written `stroke:none;stroke-width:1;` by the
-    # shard, as `-[#transparent]->` always was, and with no width by the
-    # jar; svgcmp reads the page EQ, and `size_difference` reads a width.
-    return SvgGeometry.difference(o, s) if file.ends_with?("transparent")
+    # `size_difference` reads a stroke's width, so it holds that a stroke
+    # of `none` carries none, as 1.2026.10 writes it (plan 1354 backlog,
+    # burl-support on lane-pumlbf2-miter). The transparent page was exempt
+    # while the shard wrote `stroke:none;stroke-width:1;` there.
     SvgGeometry.difference(o, s) || SvgGeometry.size_difference(o, s)
   end
 

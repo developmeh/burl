@@ -109,7 +109,7 @@ module PlantUML::Render
     private def self.write(io : IO, p : DL::Line) : Nil
       io << "<line"
       fill(io, p.paint)
-      style(io, p.paint)
+      style(io, p.paint, bare_none: true)
       attr(io, "x1", p.x1)
       attr(io, "x2", p.x2)
       attr(io, "y1", p.y1)
@@ -121,7 +121,7 @@ module PlantUML::Render
       io << (p.closed? ? "<polygon" : "<polyline")
       fill(io, p.paint)
       io << %( points=") << p.points.join(',') { |(x, y)| "#{num(x)},#{num(y)}" } << '"'
-      style(io, p.paint, miter: p.closed?)
+      style(io, p.paint, miter: p.closed?, bare_none: true)
       io << "/>"
     end
 
@@ -209,10 +209,20 @@ module PlantUML::Render
     # (rasterised with librsvg 2.61.3 on 2026-11-17, plan 1354). The jar
     # writes it after the width; no polygon in the 1.2026.10 recordings is
     # dashed, so its place beside a dash is not measured.
-    private def self.style(io : IO, paint : DL::Paint, miter : Bool = false) : Nil
+    #
+    # `bare_none`: a line's or a polygon's stroke of `none` is written with
+    # no width (plan 1354 backlog), as 1.2026.8 and 1.2026.10 write it. In
+    # the shard that is a transparent arrow's shaft and head, the only
+    # lines and polygons it strokes `none` (measured over every fixture
+    # source, 2026-11-20). Rects keep the width: the newer jars drop it
+    # there too, but the 1.2026.3 pages the shard draws byte for byte
+    # (message-padding-*, colour-background) hold it, and moving them is
+    # not this change.
+    private def self.style(io : IO, paint : DL::Paint, miter : Bool = false, bare_none : Bool = false) : Nil
       return unless s = paint.stroke
-      io << %( style="stroke:#{a(s.colour)};)
-      io << "stroke-width:#{num(s.width)};" unless s.widthless?
+      colour = a(s.colour)
+      io << %( style="stroke:#{colour};)
+      io << "stroke-width:#{num(s.width)};" unless s.widthless? || (bare_none && colour == DL::NONE) # rule:nonewidthless
       io << "stroke-linejoin:miter;stroke-miterlimit:10;" if miter
       s.dash.try { |d| io << "stroke-dasharray:" << d.join(',') { |v| num(v) } << ';' }
       io << '"'
