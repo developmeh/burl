@@ -446,4 +446,42 @@ describe Burl::WikiLinks do
       insertions.should eq([{12, 34}])
     end
   end
+
+  # Plan 188 backlog: in a GFM table cell an unescaped `|` ends the cell,
+  # even inside a link or a code span, so a labelled link there has to be
+  # written `[[Target\|label]]`. The backslash belongs to that escape,
+  # not to the target: read as part of it, the id was never found and the
+  # link was an unbound, dangling title ending in `\`.
+  describe "a label separator escaped for a table cell" do
+    it "reads `\\|` as the separator, keeping the target, id and label" do
+      ref = Burl::WikiLinks.extract("| [[Ideas::#{ID}\\|Label]] |").first
+      ref.target.should eq("Ideas")
+      ref.id.should eq(ID)
+      ref.label.should eq("Label")
+    end
+
+    it "reads an unbound one the same way" do
+      ref = Burl::WikiLinks.extract("| [[Ideas\\|Label]] |").first
+      ref.target.should eq("Ideas")
+      ref.id.should be_nil
+      ref.label.should eq("Label")
+    end
+
+    # The escape is not a table's alone: in running text `[[A\|b]]` is the
+    # same link, so a cell copied out of a table keeps working.
+    it "reads it the same way outside a table" do
+      ref = Burl::WikiLinks.extract("See [[Ideas\\|Label]] here.").first
+      ref.target.should eq("Ideas")
+      ref.label.should eq("Label")
+    end
+
+    it "binds before the backslash, so the escape survives" do
+      bound, _ = Burl::WikiLinks.bind("| [[Ideas\\|Label]] |") { ID }
+      bound.should eq("| [[Ideas::#{ID}\\|Label]] |")
+    end
+
+    it "leaves a backslash at the end of a target with no label alone" do
+      Burl::WikiLinks.extract("[[C:\\]]").first.target.should eq("C:\\")
+    end
+  end
 end
