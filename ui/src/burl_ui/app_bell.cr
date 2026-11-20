@@ -45,6 +45,9 @@ module Burl
       # hash (`Burl::Bell`). It holds the file's database, so a switch to
       # another file drops it (`#reset_to!`).
       @bell_engine : Burl::Bell? = nil
+      # Its last answer and what it was computed under (`Bell::Memo`). It
+      # holds the file's database too, and goes with the engine.
+      @bell_memo : Burl::Bell::Memo? = nil
 
       enum BellTarget
         Row
@@ -91,7 +94,10 @@ module Burl
       # to open a second handle on, so it scans everything here.
       private def refresh_bell!(seen : Burl::Seen, unseen : Array(Int64)?) : Nil
         engine = @bell_engine ||= Burl::Bell.new(@db.db, @notes)
-        @bell = engine.summary(seen, unseen, budget: @db.in_memory? ? nil : BELL_INLINE, news: remark_news)
+        # Reused while nothing the bell reads has changed (plan 1509 (i),
+        # `Bell::Memo`): most refreshes change nothing it counts.
+        memo = @bell_memo ||= Burl::Bell::Memo.new(@db, engine)
+        @bell = memo.summary(seen, unseen, budget: @db.in_memory? ? nil : BELL_INLINE, news: remark_news)
         scan_bell_off_frame!(engine) unless engine.unscanned.empty?
         # The full view's rows read the same refresh, and the same
         # questions the bell just counted.
@@ -156,6 +162,7 @@ module Burl
 
       private def forget_bell! : Nil
         @bell_engine = nil
+        @bell_memo = nil
         @bell = nil
       end
 
