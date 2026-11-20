@@ -1,0 +1,5 @@
+@startuml
+group say "hi"
+A -> B : m
+end
+@enduml

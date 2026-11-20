@@ -1,0 +1,4 @@
+@startuml
+title Blocks#append
+A -> B : m
+@enduml

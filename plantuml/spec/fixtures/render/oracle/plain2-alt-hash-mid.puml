@@ -1,0 +1,5 @@
+@startuml
+alt Blocks#append
+A -> B : m
+end
+@enduml

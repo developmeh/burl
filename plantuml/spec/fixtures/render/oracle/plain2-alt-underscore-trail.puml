@@ -1,0 +1,5 @@
+@startuml
+alt trail_
+A -> B : m
+end
+@enduml

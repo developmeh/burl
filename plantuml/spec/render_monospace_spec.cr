@@ -105,11 +105,10 @@ describe "monospace creole a sequence diagram still refuses (plan 1355 S2M)" do
     "A -> B : <color:red>\"\"r\"\"</color>" => "creole or an escape in a label",
     # A heading with a run in it: how a heading's bump nests is unmeasured.
     "participant A\nnote over A\n= \"\"h\"\"\nend note" => "creole inside a heading in a note",
-    # A one-line title that is one run: the parser takes its outer quotes
-    # as 1.2026.10 does, which draws `"t"` as written, and the lone `"`s
-    # are refused. A group label and a divider draw a run since
-    # lane-pumlmono2 (below).
-    "title \"\"t\"\"\nA -> B : x" => "creole or an escape in a title",
+    # A one-line title that is one run, `title ""t""`, is no longer here:
+    # the parser takes its outer quotes as 1.2026.10 does, which draws
+    # `"t"` as written, and so does the shard since 11 S25
+    # (render_plain_places_spec.cr's `title-quoted-run`).
   }.each do |body, construct|
     it "refuses #{body.inspect} as #{construct}" do
       src = "@startuml\n#{body}\n@enduml\n"

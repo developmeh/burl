@@ -561,7 +561,7 @@ module PlantUML::Render
       end
       {g.label, g.secondary_label}.each do |l|
         raise Refused.new("an OpenIconic icon in a group label", ln) if l && OpenIconic.in?(l)
-        raise Refused.new("creole or an escape in a group label", ln) if l && DiagramChecks.creole?(MonoLine.unwrapped(l))
+        raise Refused.new("creole or an escape in a group label", ln) if l && DiagramChecks.plain_or_run_creole?(l)
         raise Refused.new("creole strike-through, a heading or a separator in a group label", ln) if l && DiagramChecks.creole_marks?(MonoLine.unwrapped(l), g.kind.group? && l == g.label ? DiagramChecks::LineMarks::Block : DiagramChecks::LineMarks::None)
       end
     end
@@ -620,7 +620,7 @@ module PlantUML::Render
     e = el.as(GroupElse)
     raise Refused.new("an else's colour", e.line_number) if e.color
     raise Refused.new("an OpenIconic icon in an else label", e.line_number) if e.label.try { |l| OpenIconic.in?(l) }
-    raise Refused.new("creole or an escape in an else label", e.line_number) if e.label.try { |l| DiagramChecks.creole?(MonoLine.unwrapped(l)) }
+    raise Refused.new("creole or an escape in an else label", e.line_number) if e.label.try { |l| DiagramChecks.plain_or_run_creole?(l) }
     raise Refused.new("creole strike-through in an else label", e.line_number) if e.label.try { |l| DiagramChecks.creole_marks?(MonoLine.unwrapped(l), DiagramChecks::LineMarks::None) }
     ElseTile.new(e, index)
   end

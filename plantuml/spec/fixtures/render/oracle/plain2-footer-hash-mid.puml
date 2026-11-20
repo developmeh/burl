@@ -1,0 +1,4 @@
+@startuml
+footer Blocks#append
+A -> B : m
+@enduml

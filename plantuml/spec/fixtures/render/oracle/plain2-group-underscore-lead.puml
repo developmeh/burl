@@ -1,0 +1,5 @@
+@startuml
+group _lead
+A -> B : m
+end
+@enduml

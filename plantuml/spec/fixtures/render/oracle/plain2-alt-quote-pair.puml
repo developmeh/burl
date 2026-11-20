@@ -1,0 +1,5 @@
+@startuml
+alt say "hi"
+A -> B : m
+end
+@enduml

@@ -1,0 +1,4 @@
+@startuml
+header say "hi"
+A -> B : m
+@enduml

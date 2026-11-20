@@ -1,0 +1,6 @@
+@startuml
+A -> B : m
+legend
+say "hi"
+endlegend
+@enduml

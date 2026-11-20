@@ -1,0 +1,5 @@
+@startuml
+A -> B : m
+...data_version...
+A -> B : n
+@enduml

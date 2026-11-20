@@ -116,10 +116,8 @@ module PlantUML::Render
     raise Refused.new("a multi-line divider", d.line_number) if d.text.includes?("\\n")
     raise Refused.new("an OpenIconic icon in a divider", d.line_number) if OpenIconic.in?(d.text)
     # A lone `_`, a `#` inside the label, a lone `"` and a `>` draw as
-    # written (11 S25), except beside a monospace run, whose text is
-    # unmeasured with them.
-    creole = d.text.matches?(Creole::MONOSPACED) ? DiagramChecks.creole?(MonoLine.unwrapped(d.text)) : DiagramChecks.plain_creole?(d.text)
-    raise Refused.new("creole or an escape in a divider", d.line_number) if creole
+    # written (11 S25), except beside a monospace run.
+    raise Refused.new("creole or an escape in a divider", d.line_number) if DiagramChecks.plain_or_run_creole?(d.text)
     raise Refused.new("creole strike-through or a heading in a divider", d.line_number) if DiagramChecks.creole_marks?(MonoLine.unwrapped(d.text), DiagramChecks::LineMarks::Divider)
     # A run's divider draws its tail (`DividerTile#mono_line`); a tail of
     # anything but spaces there is unmeasured.
@@ -226,7 +224,7 @@ module PlantUML::Render
     s = el.as(Spacer)
     if s.kind.delay?
       text = s.text
-      raise Refused.new("creole or an escape in a delay", s.line_number) if text && DiagramChecks.creole?(text)
+      raise Refused.new("creole or an escape in a delay", s.line_number) if text && DiagramChecks.plain_creole?(text)
       raise Refused.new("creole strike-through, a heading or a separator in a delay", s.line_number) if text && DiagramChecks.creole_marks?(text, DiagramChecks::LineMarks::Delay)
       # `...\ttab\t...` draws `tab` at the middle exactly, which neither
       # its width as written nor a trimmed one gives (2026-10-05).

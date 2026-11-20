@@ -1,0 +1,4 @@
+@startuml
+caption say "hi"
+A -> B : m
+@enduml

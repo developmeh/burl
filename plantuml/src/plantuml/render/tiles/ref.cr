@@ -200,7 +200,7 @@ module PlantUML::Render
       ln = r.line_number
       raise Refused.new("a ref's colour", ln) if r.color
       raise Refused.new("a ref's link", ln) if r.url
-      raise Refused.new("creole or an escape in a ref", ln) if DiagramChecks.creole?(r.text.gsub("\\n", "\n"))
+      raise Refused.new("creole or an escape in a ref", ln) if DiagramChecks.plain_creole?(r.text.gsub("\\n", "\n"))
       raise Refused.new("creole strike-through, a heading or a separator in a ref", ln) if DiagramChecks.creole_marks?(r.text, DiagramChecks::LineMarks::Block)
     end
   end

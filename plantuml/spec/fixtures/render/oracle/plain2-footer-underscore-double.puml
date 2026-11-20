@@ -1,0 +1,4 @@
+@startuml
+footer a__b
+A -> B : m
+@enduml
