@@ -3,8 +3,11 @@ require "../src/burl_ui/body_blocks"
 
 # Ticket #46's second half: the body pane persists per block.
 #
-# `App` cannot be specced -- it requires raylib, and the whole reason
-# `BodyBlocks` is its own module is that the interesting part need not.
+# This specs `BodyBlocks`, not an `App`. An `App` can be built here, with
+# no window (`action_table_app_spec.cr` does); what this suite cannot
+# link is raylib-cr itself, which `burl-ui-spec` leaves out (#280). But
+# `BodyBlocks` is its own module so that the interesting part needs no
+# `App` at all, and this asserts it there.
 # What is asserted here is the one thing the change is *for*: that a line
 # keeps its block through typing, a split, a join and an undo, and that a
 # one-line edit writes one row.

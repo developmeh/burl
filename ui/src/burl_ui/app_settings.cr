@@ -1129,12 +1129,15 @@ module Burl
       # a type.
       @settings_scroll_grab : Int32? = nil
 
-      # **The only writer of `@settings_scroll_row`.**
+      # **The one writer of `@settings_scroll_row` for every input.**
       #
       # Four inputs can move the panel -- the wheel, a drag of the bar,
       # Up/Down, and the two named `@actions` entries a render scenario
       # drives -- and all four arrive here, which is what makes "the
       # offset is one fact" a property of the code rather than a habit.
+      # The only other writes are not inputs: `App#initialize` starts it
+      # at 0, and `#update_settings_scroll` puts it back to 0 when the
+      # form fits and there is nothing to scroll.
       #
       # Two things happen on every write and neither is optional:
       #
