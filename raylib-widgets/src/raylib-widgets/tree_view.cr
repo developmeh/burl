@@ -69,6 +69,30 @@ module RaylibWidgets
       @selected = @selected.clamp(0, {count - 1, 0}.max)
     end
 
+    # Swaps in a fresh copy of one item in place of the copy held, and
+    # answers whether it could. The caller has re-read only that item, and
+    # leaves the rest as they were. It answers false, changing nothing,
+    # when the item is not held under the same parent with the same
+    # `sort_key`, because its place could then differ from where
+    # `#replace_items` would put it. A caller that gets false re-reads
+    # everything.
+    #
+    # When it answers true, the tree is the one `#replace_items` would
+    # build from the same items with this one replaced: same sibling
+    # lists in the same order, same rows, same selection. The only
+    # difference is the hash's key order, which `#items` already leaves
+    # unspecified.
+    def replace_item(item : T) : Bool
+      list = @children[item.parent_id]? || return false
+      index = list.index { |held| held.id == item.id } || return false
+      return false unless list[index].sort_key == item.sort_key
+      list[index] = item
+      invalidate_rows!
+      count = visible_rows.size
+      @selected = @selected.clamp(0, {count - 1, 0}.max)
+      true
+    end
+
     # Every item currently projected, collapsed rows included, in no
     # particular order.
     #

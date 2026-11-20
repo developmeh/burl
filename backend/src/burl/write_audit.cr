@@ -228,18 +228,49 @@ module Burl
 
     # No closure, because a Crystal proc is only a C function pointer
     # when it captures nothing; everything it needs is on the module.
-    HOOK = ->(arg : Void*, _op : Int32, _dbname : UInt8*, table : UInt8*, _rowid : Int64) do
+    HOOK = ->(arg : Void*, _op : Int32, _dbname : UInt8*, table : UInt8*, rowid : Int64) do
       if Burl::WriteAudit.watching?
         handle = arg.as(LibSQLite3::SQLite3)
         unless LibSQLite3.get_autocommit(handle).zero? || Burl::WriteAudit.open?(handle)
           Burl::WriteAudit.record(String.new(table), caller)
         end
       end
+      Burl::WriteAudit.collect(String.new(table), rowid) if Burl::WriteAudit.collecting?
       nil
     end
 
     def self.watching? : Bool
       @@watching
+    end
+
+    @@written : Hash(String, Set(Int64))? = nil
+
+    # Every row written while the block runs, by table: the rowids the hook
+    # saw inserted, updated or deleted, inside a transaction or out, from
+    # statements and triggers alike, on any armed connection. For a spec
+    # that asserts which rows a write touched: tree_flush_spec.cr holds a
+    # body flush to its own note's row in `notes` this way (plan 1509). It
+    # needs the hook armed (`.enabled=` before the database opens). An
+    # unarmed database collects nothing, so a spec asserting an absence
+    # also asserts a presence (the note's own row).
+    def self.rows_written(&) : Hash(String, Set(Int64))
+      previous = @@written
+      written = {} of String => Set(Int64)
+      @@written = written
+      begin
+        yield
+        written
+      ensure
+        @@written = previous
+      end
+    end
+
+    def self.collecting? : Bool
+      !@@written.nil?
+    end
+
+    def self.collect(table : String, rowid : Int64) : Nil
+      @@written.try { |written| (written[table] ||= Set(Int64).new) << rowid }
     end
 
     def self.open?(handle : LibSQLite3::SQLite3) : Bool
