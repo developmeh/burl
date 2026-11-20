@@ -1,3 +1,5 @@
+require "system/user"
+
 module Burl
   # Where burl's per-user files live, for every base directory it uses
   # (ticket #94).
@@ -137,12 +139,41 @@ module Burl
       {% end %}
     end
 
-    private def self.default_cache_base : String
+    private def self.default_cache_base(home : String = Path.home.to_s) : String
       {% if flag?(:darwin) %}
-        File.join(Path.home.to_s, "Library", "Caches")
+        File.join(home, "Library", "Caches")
       {% else %}
-        File.join(Path.home.to_s, ".cache")
+        File.join(home, ".cache")
       {% end %}
+    end
+
+    # `#cache_dir` as it would be with no environment at all: the cache
+    # directory under the home the system's user database gives this
+    # account, whatever `HOME` and `XDG_CACHE_HOME` say. nil when the
+    # account has no entry or no home there.
+    #
+    # **One caller, on purpose: the save lock's second site (#416).**
+    # Every other caller *should* follow the environment -- a process
+    # given another `XDG_CONFIG_HOME` should read other settings. Two
+    # processes that lock one `.burl` must not, or they take two locks
+    # on one file, which is no lock. This answers "where would a process
+    # with no overrides put it", which every process of one account can
+    # compute alike.
+    def self.account_cache_dir : String?
+      home = account_home
+      home && !home.empty? ? File.join(default_cache_base(home), APP) : nil
+    end
+
+    # The account's home in the user database. A seam rather than a
+    # constant so a spec can stand in for an account whose home is
+    # writable: the box's build sandbox gives the builder a home that
+    # does not exist.
+    class_property account_home_override : String? = nil
+
+    private def self.account_home : String?
+      account_home_override || System::User.find_by(id: LibC.getuid.to_s).home_directory
+    rescue System::User::NotFoundError
+      nil
     end
 
     private def self.default_state_base : String
