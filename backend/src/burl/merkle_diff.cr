@@ -1,3 +1,5 @@
+require "./rich_spans"
+
 module Burl
   class Merkle
     # What changed between two trees, found by comparing hashes and
@@ -277,7 +279,9 @@ module Burl
         # read identically but whose lines have different identities are
         # genuinely different notes to a merge, and this now says so.
         fields << "body" if base.blocks != other.blocks
-        fields << "rich_spans" if base.rich_spans != other.rich_spans
+        # By meaning, not bytes: a column only re-spelled (burl-ui's
+        # normalised write-back) is no change (plan 280 backlog).
+        fields << "rich_spans" unless RichSpans.same?(base.rich_spans, other.rich_spans) # rule:spansmeaning
         # Since `burl-note-v6` (#538), and here for the reason the
         # paragraph above `extension` gives in full: a field that enters
         # the hash and not this list makes the tree right and the merge
