@@ -69,6 +69,11 @@ module PGlite
       end
 
       Compress::Gzip::Writer.open(io) do |gzip|
+        # No time in the gzip header, as `gzip -n`: Crystal's default is
+        # `Time.utc`, which made two saves of the same data differ when a
+        # second boundary fell between them (plan 281). Every time worth
+        # keeping is a member's mtime in the tar, which carries it already.
+        gzip.header.modification_time = Time.unix(0)
         tar = Tar::Writer.new(gzip)
         meta = Meta.new(FORMAT_VERSION, read_pg_version(vfs, data_dir), pglite_version)
         tar.add_file(META_PATH, meta.to_s.to_slice, 0o644_u32)

@@ -64,6 +64,33 @@ describe PGlite::BurlFile do
     save_to_memory(a).to_slice.should eq(save_to_memory(b).to_slice)
   end
 
+  # Plan 281: the example above failed once (2026-09-27, in a combined
+  # check) and passed on a rebuild. Its two saves ran within one second of
+  # each other almost always, and the gzip header carried the second each
+  # was written in (Crystal's `Gzip::Header#modification_time` defaults to
+  # `Time.utc`), so the two differed only when a second boundary fell
+  # between them. Here one falls there every time.
+  it "produces the same bytes for the same input saved in different seconds" do
+    a = new_vfs
+    populate(a)
+    first = save_to_memory(a).to_slice
+    started = Time.utc.to_unix
+    sleep (1000 - Time.utc.to_unix_ms % 1000 + 20).milliseconds
+    Time.utc.to_unix.should be > started # the fixture fired: a second went by
+    b = new_vfs
+    populate(b)
+    save_to_memory(b).to_slice.should eq(first)
+  end
+
+  # Bytes 4 to 7 of a gzip stream are its MTIME (RFC 1952); 0 means none.
+  it "writes no time into the gzip header" do
+    fs = new_vfs
+    populate(fs)
+    header = save_to_memory(fs).to_slice
+    header[0, 2].should eq(Bytes[0x1f, 0x8b]) # the fixture fired: it is gzip
+    header[4, 4].should eq(Bytes[0, 0, 0, 0])
+  end
+
   it "carries only the data directory, not the Postgres installation" do
     fs = new_vfs
     populate(fs)
