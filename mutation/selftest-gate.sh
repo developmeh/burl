@@ -227,6 +227,72 @@ git clone -q "$clean" "$sub" \
 expect_refusal 'fresh: a hidden submodule' 'more than the release' \
   bash "$here/ratchet.sh" fresh "$sub/mutation/survivors.tsv" "$sub"
 
+# `tag`, the whole gate `just release` asks (Paul, 2026-11-20): a fresh
+# survivors file, or release notes that declare the release unmeasured
+# with the exact marker, naming the commit the follow-up run measures.
+# Nothing else -- a missing file with no marker is the silent skip.
+marker="Mutation: unmeasured -- #532 run follows on box-m7a against $head"
+unm="$tmp/unmeasured"
+git clone -q "$clean" "$unm" \
+  && mkdir -p "$unm/docs/release" && echo 9.9.9 > "$unm/VERSION" \
+  && printf 'v9.9.9\n\n%s\n' "$marker" > "$unm/docs/release/v9.9.9.md" \
+  && printf 'v9.9.9\n\nno word about #532\n' > "$unm/docs/release/v9.9.7.md" \
+  && printf 'v9.9.9\n\n%s\n%s\n' "$marker" "$marker" > "$unm/docs/release/v9.9.6.md" \
+  && printf 'v9.9.9\n\n%s\n' "${marker/against $head/against ${head:0:8}}" > "$unm/docs/release/v9.9.5.md" \
+  && printf 'v9.9.9\n\n%s\n' "${marker/ -- / - }" > "$unm/docs/release/v9.9.4.md" \
+  && git -C "$unm" add -A \
+  && git -C "$unm" -c user.email=selftest@burl -c user.name=selftest commit -q -m 'release bookkeeping, unmeasured' \
+  && [ ! -e "$unm/mutation/survivors.tsv" ] \
+  || { echo "selftest: REFUSING -- could not build the unmeasured release clone at $unm." >&2; exit 2; }
+expect_ok      'tag: declared unmeasured' \
+  bash "$here/ratchet.sh" tag "$unm/mutation/survivors.tsv" docs/release/v9.9.9.md "$unm"
+expect_ok      'tag: declared, notes by full path' \
+  bash "$here/ratchet.sh" tag "$unm/mutation/survivors.tsv" "$unm/docs/release/v9.9.9.md" "$unm"
+expect_refusal 'tag: no survivors, no marker' 'neither measured nor declared' \
+  bash "$here/ratchet.sh" tag "$unm/mutation/survivors.tsv" docs/release/v9.9.7.md "$unm"
+expect_refusal 'tag: two markers'          'Mutation: lines' \
+  bash "$here/ratchet.sh" tag "$unm/mutation/survivors.tsv" docs/release/v9.9.6.md "$unm"
+expect_refusal 'tag: marker, abbreviated'  'not a full commit sha' \
+  bash "$here/ratchet.sh" tag "$unm/mutation/survivors.tsv" docs/release/v9.9.5.md "$unm"
+expect_refusal 'tag: marker, near miss'    'not the exact marker' \
+  bash "$here/ratchet.sh" tag "$unm/mutation/survivors.tsv" docs/release/v9.9.4.md "$unm"
+printf 'v9.9.9\n\n%s\n' "$marker" > "$unm/docs/release/v9.9.3.md"
+expect_refusal 'tag: marker, notes not committed' 'not committed' \
+  bash "$here/ratchet.sh" tag "$unm/mutation/survivors.tsv" docs/release/v9.9.3.md "$unm"
+rm -f "$unm/docs/release/v9.9.3.md"
+# Committed without the marker, and given one only in the working copy:
+# the tag's message would carry a declaration the tagged tree does not.
+printf 'v9.9.9\n\n%s\n' "$marker" > "$unm/docs/release/v9.9.7.md"
+expect_refusal 'tag: marker only in the working copy' 'not committed' \
+  bash "$here/ratchet.sh" tag "$unm/mutation/survivors.tsv" docs/release/v9.9.7.md "$unm"
+git -C "$unm" checkout -q -- docs/release/v9.9.7.md
+# The declared commit must be the tree being tagged, as `fresh` asks of
+# a measured one: a source change after it is another tree.
+echo '# a change after the declaration' >> "$unm/$(cd "$clean" && find src -type f | sort | head -1)"
+git -C "$unm" -c user.email=selftest@burl -c user.name=selftest commit -q -am 'source change' \
+  || { echo "selftest: REFUSING -- could not commit the source change in $unm." >&2; exit 2; }
+expect_refusal 'tag: marker, then a source change' 'more than the release' \
+  bash "$here/ratchet.sh" tag "$unm/mutation/survivors.tsv" docs/release/v9.9.9.md "$unm"
+# The declared commit replaced by one carrying HEAD's tree, which made a
+# later change vanish from fresh's diff (burl-support2, 4160a6e9); `tag`
+# reads the real objects too. The setup asserts git reads the replacement.
+urepl="$tmp/unmeasured-replaced"
+git clone -q "$unm" "$urepl" \
+  && ufake="$(git -C "$urepl" -c user.email=selftest@burl -c user.name=selftest commit-tree "HEAD^{tree}" -m fake)" \
+  && git -C "$urepl" replace "$head" "$ufake" \
+  && [ -z "$(git -C "$urepl" diff --name-only "$head" HEAD)" ] \
+  || { echo "selftest: REFUSING -- could not build a replaced declared commit that git reads, at $urepl." >&2; exit 2; }
+expect_refusal 'tag: a replaced commit'    'more than the release' \
+  bash "$here/ratchet.sh" tag "$urepl/mutation/survivors.tsv" docs/release/v9.9.9.md "$urepl"
+# Measured wins without a marker: the notes need not mention #532.
+# $rel's release commit, before its source change, carries notes saying
+# only "notes"; nothing after this case uses $rel.
+git -C "$rel" reset -q --hard HEAD~1 \
+  && [ "$(cat "$rel/docs/release/v9.9.9.md")" = notes ] \
+  || { echo "selftest: REFUSING -- could not put $rel back on its release commit with plain notes." >&2; exit 2; }
+expect_ok      'tag: measured, no marker needed' \
+  bash "$here/ratchet.sh" tag "$rel/mutation/survivors.tsv" docs/release/v9.9.9.md "$rel"
+
 # The population has to be named: a sample's file lacks every undrawn
 # key, and compare reads a missing key as killed.
 expect_refusal 'writer: no population'     'name the population' \

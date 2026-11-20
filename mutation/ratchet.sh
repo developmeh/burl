@@ -2,10 +2,13 @@
 # The survivors file's three questions (#532).
 #
 #   mutation/ratchet.sh fresh   <survivors> <worktree>   -- is it about THIS tree?
+#   mutation/ratchet.sh tag     <survivors> <notes> <worktree>
+#                                  -- fresh, or declared unmeasured in the notes?
 #   mutation/ratchet.sh audit   <survivors> <decisions>  -- is every survivor ruled?
 #   mutation/ratchet.sh compare <old> <new>              -- what moved?
 #
-# `fresh` is what the tag recipe calls. The other two are for a person.
+# `tag` is what the tag recipe calls, and it asks `fresh` first. The
+# other two are for a person.
 #
 # ## Why the loudness lives on the tag and not in `just check`
 #
@@ -28,10 +31,59 @@
 # refusal**, because with no lane-facing entry point nothing else would
 # ever notice the file had gone stale.
 set -uo pipefail
-cmd="${1:?fresh|audit|compare}"; shift
+cmd="${1:?fresh|tag|audit|compare}"; shift
 
 header() { sed -n "s/^# $1\t//p" "$2" | head -1; }
 headers() { grep -c "^# $1	" "$2"; }   # how many lines carry this header
+
+# Whether HEAD is the commit `rec` names plus the release's own files and
+# nothing else, refusing with the paths when it is not. `fresh` asks it of
+# a survivors file's commit, `tag` of the commit release notes declare the
+# follow-up run will measure: either way the claim is about one tree, and
+# this is what makes it the tree being tagged.
+#   release_only <label> <recorded sha> <head sha> <worktree>
+release_only() {
+  local L="$1" rec="$2" want="$3" W="$4" changed gone extra
+  [ "$rec" = "$want" ] && return 0
+  if ! git -C "$W" merge-base --is-ancestor "$rec" "$want" 2>/dev/null; then
+    echo "mutation: $L was recorded against $(printf '%.8s' "$rec")," >&2
+    echo "  and you are tagging $(printf '%.8s' "$want"), which does not descend from it." >&2
+    echo "  The number is about a different tree." >&2
+    exit 1
+  fi
+  # One diff, read twice. Captured and checked before anything filters
+  # it: a diff that fails prints nothing, and nothing filtered is an
+  # empty list, which passed (burl-support2, reading 0e308b2d).
+  # --ignore-submodules=none: with diff.ignoreSubmodules=all in the
+  # repo's config, a gitlink added outside the allowlist did not show
+  # (burl-support2's break pass of 4160a6e9).
+  if ! changed="$(git -C "$W" diff --no-renames --ignore-submodules=none --name-status "$rec" "$want")"; then
+    echo "mutation: could not diff $(printf '%.8s' "$rec")..$(printf '%.8s' "$want"), so what changed since the measurement is unknown." >&2
+    exit 1
+  fi
+  # Nothing is deleted after a measurement: the release adds notes and
+  # rewrites VERSION and this file. A spec RENAMED into the allowlist is
+  # a deletion, and with git's default rename detection it was reported
+  # by its new path alone and passed (burl-support's break pass of
+  # 0e308b2d). --no-renames above is what makes it show as one.
+  gone="$(printf '%s\n' "$changed" | awk -F'\t' '$1 == "D" {print $2}')"
+  if [ -n "$gone" ]; then
+    echo "mutation: $(printf '%.8s' "$want") has deleted files since $L was measured at $(printf '%.8s' "$rec"):" >&2
+    printf '%s\n' "$gone" | sed 's/^/    /' >&2
+    echo "  A release never deletes anything. The number is about a different tree." >&2
+    exit 1
+  fi
+  extra="$(printf '%s\n' "$changed" | awk -F'\t' 'NF {print $2}' \
+    | grep -vxE 'mutation/survivors\.tsv|VERSION|docs/release/v[0-9][0-9.]*\.md')"
+  if [ -n "$extra" ]; then
+    echo "mutation: $L was recorded against $(printf '%.8s' "$rec"), and since then" >&2
+    echo "  $(printf '%.8s' "$want") has changed more than the release's own files:" >&2
+    printf '%s\n' "$extra" | sed 's/^/    /' >&2
+    echo "  Only mutation/survivors.tsv, VERSION and docs/release/v*.md may change" >&2
+    echo "  after a measurement. The number is about a different tree." >&2
+    exit 1
+  fi
+}
 
 case "$cmd" in
 fresh)
@@ -99,52 +151,76 @@ fresh)
   # the measurement -- a spec that kills a survivor, a source edit that
   # moves a site, a compiler bump -- makes the number about another tree,
   # and the refusal names the paths.
-  if [ "$rec" != "$want" ]; then
-    if ! git -C "$W" merge-base --is-ancestor "$rec" "$want" 2>/dev/null; then
-      echo "mutation: $S was recorded against $(printf '%.8s' "$rec")," >&2
-      echo "  and you are tagging $(printf '%.8s' "$want"), which does not descend from it." >&2
-      echo "  The number is about a different tree." >&2
-      exit 1
-    fi
-    # One diff, read twice. Captured and checked before anything filters
-    # it: a diff that fails prints nothing, and nothing filtered is an
-    # empty list, which passed (burl-support2, reading 0e308b2d).
-    # --ignore-submodules=none: with diff.ignoreSubmodules=all in the
-    # repo's config, a gitlink added outside the allowlist did not show
-    # (burl-support2's break pass of 4160a6e9).
-    if ! changed="$(git -C "$W" diff --no-renames --ignore-submodules=none --name-status "$rec" "$want")"; then
-      echo "mutation: could not diff $(printf '%.8s' "$rec")..$(printf '%.8s' "$want"), so what changed since the measurement is unknown." >&2
-      exit 1
-    fi
-    # Nothing is deleted after a measurement: the release adds notes and
-    # rewrites VERSION and this file. A spec RENAMED into the allowlist is
-    # a deletion, and with git's default rename detection it was reported
-    # by its new path alone and passed (burl-support's break pass of
-    # 0e308b2d). --no-renames above is what makes it show as one.
-    gone="$(printf '%s\n' "$changed" | awk -F'\t' '$1 == "D" {print $2}')"
-    if [ -n "$gone" ]; then
-      echo "mutation: $(printf '%.8s' "$want") has deleted files since $S was measured at $(printf '%.8s' "$rec"):" >&2
-      printf '%s\n' "$gone" | sed 's/^/    /' >&2
-      echo "  A release never deletes anything. The number is about a different tree." >&2
-      exit 1
-    fi
-    extra="$(printf '%s\n' "$changed" | awk -F'\t' 'NF {print $2}' \
-      | grep -vxE 'mutation/survivors\.tsv|VERSION|docs/release/v[0-9][0-9.]*\.md')"
-    if [ -n "$extra" ]; then
-      echo "mutation: $S was recorded against $(printf '%.8s' "$rec"), and since then" >&2
-      echo "  $(printf '%.8s' "$want") has changed more than the release's own files:" >&2
-      printf '%s\n' "$extra" | sed 's/^/    /' >&2
-      echo "  Only mutation/survivors.tsv, VERSION and docs/release/v*.md may change" >&2
-      echo "  after a measurement. The number is about a different tree." >&2
-      exit 1
-    fi
-  fi
+  release_only "$S" "$rec" "$want" "$W"
   if [ "$opset" != "$now" ]; then
     echo "mutation: $S was recorded under operator set '$opset' and mutation/OPERATOR_SET now says '$now'." >&2
     echo "  A different operator set is a different population; the survivors are not comparable." >&2
     exit 1
   fi
   echo "mutation: survivors file is about this tree ($(printf '%.8s' "$rec") measured, $(printf '%.8s' "$want") tagged), operator set $opset, population $p, $rows survivor(s)."
+  ;;
+
+tag)
+  # What `just release` asks: may this tree be tagged? Yes when the
+  # survivors file is fresh. Otherwise yes only when the release notes
+  # DECLARE the release unmeasured, on exactly one line, exactly:
+  #
+  #   Mutation: unmeasured -- #532 run follows on <box> against <full sha>
+  #
+  # Paul, 2026-11-20 (question prompts, relayed by burl-coordinator):
+  # v1.75.0 ships now, unmeasured, and #532 runs in parallel on its own
+  # box, with any fixes going out as a patch release. The refusal stays;
+  # what changes is that an unmeasured release can say so in the one
+  # place a reader of the tag will see it, its message, instead of being
+  # tagged by hand past the gate as every release before v1.74.0 was. A
+  # missing file with no marker is still the silent skip, and refused.
+  #
+  # The declared commit is held to what `fresh` holds a measured one to:
+  # a full sha, and HEAD is it plus the release's own files. The notes
+  # cannot name HEAD, which carries them, so they name the commit the
+  # release branch was cut from, and the run that follows measures that.
+  S="${1:?survivors file}"; N="${2:?release notes}"; W="${3:?worktree}"
+  export GIT_NO_REPLACE_OBJECTS=1
+  if why="$(bash "$0" fresh "$S" "$W" 2>&1)"; then
+    printf '%s\n' "$why"
+    exit 0
+  fi
+  case "$N" in /*) rp="$(realpath -m --relative-to="$W" "$N")" ;; *) rp="$N" ;; esac
+  # Read as committed: the tag's message is this file, and a marker only
+  # in the working copy is a claim the tagged tree does not make.
+  if ! notes="$(git -C "$W" show "HEAD:$rp" 2>/dev/null)" \
+     || ! git -C "$W" diff --quiet HEAD -- "$rp" 2>/dev/null; then
+    echo "mutation: $rp is not committed as it stands, so it cannot declare anything about the tag." >&2
+    exit 1
+  fi
+  declared="$(printf '%s\n' "$notes" | grep '^Mutation:' || true)"
+  n="$(printf '%s' "$declared" | grep -c . || true)"
+  if [ "$n" = "0" ]; then
+    echo "mutation: this tree is neither measured nor declared unmeasured." >&2
+    printf '%s\n' "$why" | sed 's/^/  /' >&2
+    echo "  Record a run against this commit, or declare the release unmeasured in" >&2
+    echo "  $rp, on one line:" >&2
+    echo "    Mutation: unmeasured -- #532 run follows on <box> against <full sha>" >&2
+    exit 1
+  fi
+  if [ "$n" != "1" ]; then
+    echo "mutation: $rp has $n Mutation: lines; it must have exactly one." >&2
+    exit 1
+  fi
+  re='^Mutation: unmeasured -- #532 run follows on ([^ ]+) against ([0-9a-f]+)$'
+  if ! [[ "$declared" =~ $re ]]; then
+    echo "mutation: $rp's Mutation: line is not the exact marker:" >&2
+    echo "    $declared" >&2
+    echo "  It must read: Mutation: unmeasured -- #532 run follows on <box> against <full sha>" >&2
+    exit 1
+  fi
+  box="${BASH_REMATCH[1]}"; sha="${BASH_REMATCH[2]}"
+  if [ "$(git -C "$W" rev-parse -q --verify "$sha^{commit}" 2>/dev/null)" != "$sha" ]; then
+    echo "mutation: $rp declares '$sha', which is not a full commit sha in this repository." >&2
+    exit 1
+  fi
+  release_only "$rp's declared commit" "$sha" "$(git -C "$W" rev-parse HEAD)" "$W"
+  echo "mutation: UNMEASURED, as $rp declares: #532 follows on $box against $(printf '%.8s' "$sha"); the tagged tree is that commit plus the release's own files."
   ;;
 
 audit)

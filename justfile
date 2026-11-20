@@ -1618,12 +1618,21 @@ release version notes:
     # Not in `just check`: that reds every lane for a run no lane is
     # allowed to do, and the fix everybody reaches for is bumping the
     # threshold.
-    if ! mutation/ratchet.sh fresh mutation/survivors.tsv .; then
+    #
+    # An unmeasured release is a decision the NOTES make, never a flag
+    # here (Paul, 2026-11-20: v1.75.0 ships unmeasured while #532 runs
+    # in parallel on its own box, and fixes go out as a patch release).
+    # `ratchet.sh tag` accepts a fresh survivors file, or notes carrying
+    # exactly one line `Mutation: unmeasured -- #532 run follows on <box>
+    # against <full sha>` naming the commit this tree is plus VERSION and
+    # the notes. So the tag's own message says it was not measured, and
+    # by what run it will be. Anything else -- no file and no marker --
+    # is the silent skip, and refused.
+    if ! mutation/ratchet.sh tag mutation/survivors.tsv "$notes" .; then
       echo >&2
-      echo "  Refusing to tag. Record a run against this commit, or decide" >&2
-      echo "  deliberately that this release goes out unmeasured -- and if that" >&2
-      echo "  is the decision, it belongs in the release notes rather than in a" >&2
-      echo "  flag on this recipe." >&2
+      echo "  Refusing to tag. Record a run against this commit, or declare in" >&2
+      echo "  $notes that this release goes out unmeasured, on one line:" >&2
+      echo "    Mutation: unmeasured -- #532 run follows on <box> against <full sha>" >&2
       exit 1
     fi
     if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
