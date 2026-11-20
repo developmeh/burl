@@ -13,7 +13,7 @@ once held** — the base a three-way merge reads both sides' changes
 against. There are two ways to have one, and burl tries them in that
 order.
 
-The strong one is a copy burl itself wrote: *File > Save as...*, or
+The strong one is a copy burl itself wrote: *Save as...* in the menu (F10, or the footer's menu button), or
 `Database#save_copy_to` and `#publish_copy_to` underneath it. All three
 stamp the same two things: a shared id in both files, and a **fork
 point** naming the tree they diverged from.

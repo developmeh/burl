@@ -88,6 +88,7 @@
         ./nix/dist/flake-module.nix
         # The guard on Crystal binaries' symbol-version count (VERSYM).
         ./nix/versym/flake-module.nix
+        ./nix/man-verbs/flake-module.nix
         ./nix/check-components/flake-module.nix
         # The AWS tools for the remote builder, as a shell of their own
         # (plan 281, BUILDBOX).

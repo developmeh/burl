@@ -1,15 +1,15 @@
 # Keyboard
 
-Every shortcut in burl, grouped by where it works. Ctrl/Cmd means Cmd on macOS and Ctrl elsewhere (Ctrl also works on macOS). Which keys work depends on where the keyboard focus is: the tree pane, a note's body, the reading view or a dialog; [the parts of the window](notebooks-and-tree.md#the-parts-of-the-window) defines these terms. F10, then Help, shows the same list inside burl.
+Every shortcut in burl, grouped by where it works. Ctrl/Cmd means Cmd on macOS and Ctrl elsewhere (Ctrl also works on macOS). Which keys work depends on where the keyboard focus is: the tree pane, a note's body, the reading view or a dialog; [the parts of the window](notebooks-and-tree.md#the-parts-of-the-window) defines these terms. F10, then Help, shows the same list inside burl. The keys below are the defaults: Settings > **Key bindings...** lists every key and changes it.
 
 ## Everywhere
 
 | Keys | What it does |
 |------|--------------|
 | Ctrl/Cmd+Q | Quits from any screen. |
-| F10 | Opens the File menu. Works when the tree or the reading view has the keyboard. |
+| F10 | Opens the menu. Works when the tree or the reading view has the keyboard. |
 | Ctrl/Cmd+S | Saves now. Works in the tree and in the body editor. |
-| Ctrl/Cmd+F | Opens Find in note. Works in the tree and in the body editor. |
+| Ctrl/Cmd+F | Opens Find in note, or Search when no note is open. Works in the tree and in the body editor. |
 | Escape | Steps back one layer: closes the dialog, panel or bar in front, or leaves the editor. |
 
 ## The tree
@@ -17,8 +17,8 @@ Every shortcut in burl, grouped by where it works. Ctrl/Cmd means Cmd on macOS a
 | Keys | What it does |
 |------|--------------|
 | Up, Down | Move the selection to the previous or next row. Holding repeats. |
-| Left | Collapses the selected note. |
-| Right | Expands the selected note. |
+| Left | Collapses the selected note. On a note that is already collapsed, or has no children, moves to its parent. |
+| Right | Expands the selected note. On a note that is already expanded, moves to its first child. |
 | Alt+Up, Alt+Down | Move the selected note up or down among its siblings. |
 | Alt+Left | Goes back to the note you followed a link from. There is no forward. |
 | Enter | Adds a new note after the selected one and starts naming it. |
@@ -27,7 +27,7 @@ Every shortcut in burl, grouped by where it works. Ctrl/Cmd means Cmd on macOS a
 | Tab | Indents the selected note, making it a child of the sibling above. |
 | Shift+Tab | Outdents the selected note, moving it up beside its parent. |
 | F2 | Renames the selected note. Enter keeps the new title; Escape cancels. |
-| Escape | Abandons a half-finished drag, cancels an attachment removal or archive that is waiting for confirmation, or closes the search drawer. |
+| Escape | Abandons a half-finished drag, or an attachment removal or archive waiting for confirmation. Otherwise closes the search drawer, the Updates view or an open recipe panel. |
 | Ctrl/Cmd+E | Edits the body of the selected note. |
 | Ctrl/Cmd+Z | Undoes the last change to the tree. |
 | Ctrl/Cmd+Shift+Z, Ctrl/Cmd+Y | Redoes it. |
@@ -116,7 +116,7 @@ Find in note:
 
 | Keys | What it does |
 |------|--------------|
-| Ctrl/Cmd+F | Opens a find bar over the open note. Pressed again in the bar, it closes the bar. |
+| Ctrl/Cmd+F | Opens a find bar over the open note. Pressed again in the bar, it selects what you typed, so typing replaces it. |
 | Enter, Shift+Enter | Jump to the next or previous match. |
 | Alt+C | Switches case sensitivity on or off. |
 | Ctrl/Cmd+Shift+F | In the bar, widens the search to every note. |
@@ -185,7 +185,7 @@ A board is a kanban board drawn in a markdown note's reading view; [Tasks](tasks
 | Keys | What it does |
 |------|--------------|
 | Escape | Closes the dialog, menu or panel in front. In Settings, it closes an open dropdown first; in the tree's right-click menu, an open submenu first. |
-| Down, Up, Enter | In the File menu, the right-click menus and the task view menu, highlight a row and choose it. The first Down highlights the top row; the first Up, the bottom one. |
+| Down, Up, Enter | In the menu, the right-click menus and the task view menu, highlight a row and choose it. The first Down highlights the top row; the first Up, the bottom one. |
 | Right, Left | In the tree's right-click menu, open the highlighted row's submenu, and close it again. |
 | Up, Down, Enter | Move and choose in the file browser, icon picker and Import from a copy lists. Enter also accepts the Copy offer for an SVG attachment. |
 | Ctrl/Cmd+Enter | In a save or export file browser, confirms the destination. |
@@ -195,8 +195,15 @@ A board is a kanban board drawn in a markdown note's reading view; [Tasks](tasks
 | M, T, E | In the conflicts panel: keep mine, take theirs, edit by hand. |
 | Left, Up, Right, Down | In the conflicts panel, move to the previous or next conflict. |
 | 0, 1, 2... | In a line conflict, take mine (0) or that numbered candidate. |
-| Delete | In the spelling dictionary, forgets the highlighted word. |
+| Up, Down, Delete | In the spelling dictionary, Up and Down move the highlight and Delete forgets the highlighted word. |
+| Tab | In the Serve and Tracing panels, moves to the next field. |
+| PageUp, PageDown | Page a recipe's read and accept panel while it is open. |
+| Up, Down, PageUp, PageDown | In Key bindings, move the selected row. |
+| Tab, Shift+Tab | In Key bindings, step through the All, Reading, Editing and Dialogs chips. |
+| Enter, Delete | In Key bindings, Enter changes the selected key, and Delete puts the row's defaults back while the filter is empty. |
+| Alt+Left, Alt+Right | In Key bindings, pick a key within the row. |
 | Ctrl/Cmd+Left, Ctrl/Cmd+Right | In the theme editor, move to the previous or next color slot. |
+| Ctrl/Cmd+Up, Ctrl/Cmd+Down | In the theme editor, move to the other row of slots. |
 | Ctrl/Cmd+A, Ctrl/Cmd+C, Ctrl/Cmd+X, Ctrl/Cmd+V | In any single-line field: select all, copy, cut and paste. |
 
 ## Mouse
@@ -207,11 +214,12 @@ A board is a kanban board drawn in a markdown note's reading view; [Tasks](tasks
 | Double-click a row | Renames the note. |
 | Press, hold and drag a row | Moves the note to a new parent or position. Escape cancels. |
 | Right-click a row | Opens the row's menu. |
-| Right-click the body | Opens spelling suggestions. |
+| Right-click a misspelled word | Opens spelling suggestions. |
 | Click the body text | Puts a caret there. Double-click a word to select it, and drag to select a range. |
 | Shift+click | Extends the selection to the pointer. |
 | Ctrl/Cmd+click | Adds a caret in the body editor. |
 | Click a table cell | Starts editing the cell. |
 | Wheel | Scrolls the pane, list or panel under the pointer. |
 | Double-click a file | Opens it in the file browser or the Import from a copy list. |
+| Drop a file on the window | Attaches it to the open note. Of several files dropped at once, only the first is attached. |
 

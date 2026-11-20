@@ -1,4 +1,4 @@
-# burl-ui(1)'s panel scrolled 101 notches (offset 303), to the Boards
+# burl-ui(1)'s panel scrolled 104 notches (offset 312), to the Boards
 # group of KEYS, over the same note as `help-over-markdown-note`.
 #
 # The golden is the assertion that the panel draws the Boards group; no
