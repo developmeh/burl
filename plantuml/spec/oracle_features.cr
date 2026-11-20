@@ -445,7 +445,7 @@ describe "oracle features" do
     src = OracleRender.source("participant A\nparticipant B\nA -[#transparent]> B : t\nA -> B : plain")
     d = PlantUML.parse(src)
     pages = PlantUML::Render::Svg.render_pages(d)
-    pages[0].should contain("stroke:none;stroke-width:1;")
+    pages[0].should contain(%(<line style="stroke:none;" ))
     OracleRender.compare_pages(src, d, pages)
     shown = pages[0].sub(/(<line [^>]*)stroke:none/) { "#{$1}stroke:#181818" }
     shown.should_not eq(pages[0])
