@@ -103,6 +103,14 @@ grep -q "^    GLX$" "$work/xdpy.txt" || die "Xvfb came up without GLX"
 
 db="$work/run.burl"
 cp "$notebook" "$db"
+# Written back before any app opens it. Otherwise the copy sits in the
+# page cache as dirty pages, and the first fsync the app makes (run 1's
+# first autosave checkpoint) pays for writing back the whole notebook:
+# 475-2263 ms on the 16-cpu box for the 330 MB synthetic one, read by the
+# frames gate as a 1.1-1.9 s frame in open.frame.table on run 1 only. With
+# this sync that checkpoint took 6 ms and the save 116, as on runs 2-5
+# (plan 1509).
+sync "$db" || die "could not write the notebook copy back"
 
 now_ms() { date +%s%3N; }
 
