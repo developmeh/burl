@@ -905,114 +905,6 @@ module Burl
         {first: first, last: last, total: total}
       end
 
-      # A pair request's handle on the asker (plan 411, SLICE ID1-PAIR,
-      # design sections 1 and 2 on note 1556): what to poll with, and the
-      # half this machine signed for home.
-      record PairTicket, id : String, poll : String, home : Burl::Identity::Root, half : Bytes
-
-      # What a poll read: `status` is waiting, refused or accepted; home's
-      # half comes with accepted.
-      record PairAnswer, status : String, home_half : Bytes?
-
-      # Home's root, for today's code (`GET /pair`). Its key must have the
-      # fingerprint it claims.
-      def self.pair_home(base_url : String, code : String) : Burl::Identity::Root
-        response = get(base_url, Host::PAIR_ROUTE, code)
-        root = parse_pair_root(JSON.parse(response.body))
-        raise Error.new("#{base_url} answered /pair with a key that does not have its fingerprint") unless root
-        root
-      end
-
-      # Asks home to link with `signer`'s root, for today's code: signs
-      # this machine's half for `home` and sends it. Nothing is written
-      # here until home accepts.
-      def self.pair_request(base_url : String, code : String, signer : Burl::Identity::Signer,
-                            home : Burl::Identity::Root) : PairTicket
-        me = signer.root
-        half = begin
-          signer.sign(Burl::Identity::Link.statement(me.fingerprint, home.fingerprint))
-        rescue ex : Burl::Identity::SignRefused
-          raise Error.new("could not sign the pair request: #{ex.message}")
-        end
-        body = {root: {fingerprint: me.fingerprint, public_key: Base64.strict_encode(me.public_key), name: me.name},
-                half: Base64.strict_encode(half)}.to_json
-        uri = URI.parse(base_url)
-        response = begin
-          HTTP::Client.new(uri) do |http|
-            http.connect_timeout = CONNECT_TIMEOUT
-            http.post(Host::PAIR_ROUTE, headers: HTTP::Headers{Host::CODE_HEADER => code, "Content-Type" => "application/json"}, body: body)
-          end
-        rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError
-          raise Unreachable.new(unreachable_sentence(base_url))
-        end
-        raise refusal(response) unless response.success?
-        parsed = JSON.parse(response.body)
-        PairTicket.new(parsed["id"].as_s, parsed["poll"].as_s, home, half)
-      end
-
-      # One poll. An accepted answer's half must verify as home's signature
-      # for this machine, or the answer is refused here.
-      def self.pair_poll(base_url : String, ticket : PairTicket, me : String) : PairAnswer
-        uri = URI.parse(base_url)
-        response = begin
-          HTTP::Client.new(uri) do |http|
-            http.connect_timeout = CONNECT_TIMEOUT
-            http.get("#{Host::PAIR_PREFIX}#{ticket.id}", headers: HTTP::Headers{Host::PAIR_POLL_HEADER => ticket.poll})
-          end
-        rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError
-          raise Unreachable.new(unreachable_sentence(base_url))
-        end
-        raise refusal(response) unless response.success?
-        parsed = JSON.parse(response.body)
-        status = parsed["status"].as_s
-        return PairAnswer.new(status, nil) unless status == "accepted"
-        half = Base64.decode(parsed["half"].as_s)
-        statement = Burl::Identity::Link.statement(ticket.home.fingerprint, me)
-        unless Burl::Identity.verify?(ticket.home.public_key, statement, half)
-          raise Error.new("#{base_url} accepted, but its half is not #{ticket.home.fingerprint}'s signature for this machine")
-        end
-        PairAnswer.new(status, half)
-      end
-
-      # Writes a sent pair request into this machine's file: home's root,
-      # this machine's root, and this machine's half, in one transaction.
-      # Home then reads as pending in the Identity dialog, so a Cancel, or
-      # an answer that never comes, leaves the link to complete whenever
-      # home's half arrives by any route (approved frame
-      # pair-client-waiting, mark 2).
-      def self.record_asked!(db : DB::Database, me : Burl::Identity::Root, ticket : PairTicket) : Nil
-        WriteTransaction.open(db) do |conn|
-          Burl::Identity.record_root!(conn, ticket.home)
-          Burl::Identity.record_root!(conn, me)
-          insert_half(conn, me.fingerprint, ticket.home.fingerprint, ticket.half)
-        end
-      end
-
-      # Writes home's half, from an accepted answer `#pair_poll` verified.
-      # The link then reads as linked here as it already does on home.
-      def self.record_accepted!(db : DB::Database, me : Burl::Identity::Root, ticket : PairTicket, home_half : Bytes) : Nil
-        WriteTransaction.open(db) do |conn|
-          Burl::Identity.record_root!(conn, ticket.home)
-          insert_half(conn, ticket.home.fingerprint, me.fingerprint, home_half)
-        end
-      end
-
-      private def self.insert_half(conn : DB::Connection, signer : String, signed : String, signature : Bytes) : Nil
-        conn.exec(<<-SQL, signer, signed, signature)
-          INSERT OR IGNORE INTO cross_signatures (signer_fingerprint, signed_fingerprint, signature)
-          VALUES (?, ?, ?)
-          SQL
-      end
-
-      private def self.parse_pair_root(json : JSON::Any) : Burl::Identity::Root?
-        fingerprint = json["fingerprint"].as_s
-        key = Base64.decode(json["public_key"].as_s)
-        return nil unless key.size == 32 && Burl::Identity.fingerprint(key) == fingerprint
-        Burl::Identity::Root.new(fingerprint, key, json["name"].as_s, "")
-      rescue KeyError | TypeCastError | Base64::Error
-        nil
-      end
-
       private def self.get(base_url : String, path : String, code : Credential,
                            nonce : String? = nil) : HTTP::Client::Response
         uri = URI.parse(base_url)
@@ -1022,66 +914,6 @@ module Burl
         end
         raise refusal(response) unless response.success?
         response
-      end
-
-      # The headers that authenticate `method path` at `base_url`. A
-      # `Signed` credential costs a round trip for the nonce and a
-      # signature from the agent, per request; `body_sha256` is what a
-      # signed `POST` covers, and `content_length`, when given, is signed
-      # in the head signature home checks before it reads the body.
-      private def self.headers(base_url : String, code : Credential, method : String, path : String,
-                               nonce : String? = nil,
-                               body_sha256 : String = SignedRequest::EMPTY_BODY,
-                               content_length : Int64? = nil) : HTTP::Headers
-        built = case code
-                in Bearer then HTTP::Headers{"Authorization" => "Bearer #{code.token}"}
-                in String then HTTP::Headers{Host::CODE_HEADER => code}
-                in Signed then signed_headers(base_url, code, method, path, body_sha256, content_length)
-                end
-        built[Host::NONCE_HEADER] = nonce if nonce
-        built
-      end
-
-      private def self.signed_headers(base_url : String, code : Signed, method : String, path : String,
-                                      body_sha256 : String, content_length : Int64?) : HTTP::Headers
-        uri = URI.parse(base_url)
-        response = begin
-          HTTP::Client.new(uri) do |http|
-            http.connect_timeout = CONNECT_TIMEOUT
-            http.get(Host::SIGNED_NONCE_ROUTE)
-          end
-        rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError
-          raise Unreachable.new(unreachable_sentence(base_url))
-        end
-        raise refusal(response) unless response.success?
-        signed_nonce = response.body.strip
-        statement = SignedRequest.statement(method, path, body_sha256, code.host_fingerprint, signed_nonce)
-        built = SignedRequest.headers(code.signer.root.fingerprint, signed(base_url, code, statement), signed_nonce)
-        if length = content_length
-          head = SignedRequest.head_statement(method, path, length, code.host_fingerprint, signed_nonce)
-          built[SignedRequest::HEAD_SIGNATURE_HEADER] = Base64.strict_encode(signed(base_url, code, head))
-        end
-        built
-      end
-
-      private def self.signed(base_url : String, code : Signed, statement : Bytes) : Bytes
-        code.signer.sign(statement)
-      rescue ex : Burl::Identity::SignRefused
-        raise Error.new("could not sign the request to #{base_url}: #{ex.message}")
-      end
-
-      # The lowercase-hex SHA-256 of the file at `path`, read in pieces.
-      # A file that changes between this and the upload is refused by the
-      # host, whose hash of what arrived will differ.
-      private def self.file_sha256(path : String) : String
-        digest = OpenSSL::Digest.new("SHA256")
-        File.open(path, "rb") do |io|
-          buffer = Bytes.new(64 * 1024)
-          while (read = io.read(buffer)) > 0
-            digest.update(buffer[0, read])
-          end
-        end
-        digest.final.hexstring
       end
 
       # A missing proof and a wrong proof get **different sentences**, and
@@ -1126,3 +958,5 @@ end
 # After Client is defined: client_phone.cr declares an error class that
 # inherits from Client::Error.
 require "./client_phone"
+require "./client_pair"
+require "./client_signed"
