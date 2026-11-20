@@ -3,12 +3,14 @@ package run
 import (
 	"bytes"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"burl/builders/internal/config"
 	"burl/builders/internal/reserve"
+	"burl/builders/internal/route"
 )
 
 // Plan 281, BOXONLY: the run does what the plan says under a reservation.
@@ -161,5 +163,34 @@ func TestAReservationTakenWhileTheRunWaitedPinsIt(t *testing.T) {
 	}
 	if nc := envOf(r.env, "NIX_CONFIG"); !strings.HasSuffix(nc, "store = ssh-ng://samuraipanzer@deskbox?ssh-key=/home/paulscoder/.ssh/deskbox_builder_ed25519") {
 		t.Fatalf("not pinned to the desktop's store: %q", nc)
+	}
+}
+
+// RESERVESTARVE: a run records beside its lock what its reread found, so a
+// reserve waits only for the runs that can still reach its builder.
+func TestARunRecordsItsRereadBesideItsLock(t *testing.T) {
+	marks := func(w *World) []string {
+		entries, _ := os.ReadDir(filepath.Join(w.Cfg.SlotDir, route.RereadDir))
+		var out []string
+		for _, e := range entries {
+			b, _ := os.ReadFile(filepath.Join(w.Cfg.SlotDir, route.RereadDir, e.Name()))
+			out = append(out, e.Name()+" "+strings.TrimSpace(string(b)))
+		}
+		return out
+	}
+	w, _, _, stderr := pinWorld(t, "boxbuild", "nix", "build", ".#x")
+	if rc := w.Run(); rc != 0 {
+		t.Fatalf("rc %d:\n%s", rc, stderr)
+	}
+	if got := marks(w); len(got) != 1 || !strings.HasSuffix(got[0], " start=1 unpinned") {
+		t.Fatalf("nothing reserved: marks %q, want one `start=1 unpinned`", got)
+	}
+	w, _, _, stderr = pinWorld(t, "boxbuild", "nix", "build", ".#x")
+	reserveDesk(t, w, time.Hour)
+	if rc := w.Run(); rc != 0 {
+		t.Fatalf("rc %d:\n%s", rc, stderr)
+	}
+	if got := marks(w); len(got) != 1 || !strings.HasSuffix(got[0], " start=1 pinned=aws") {
+		t.Fatalf("desktop reserved: marks %q, want one `start=1 pinned=aws`", got)
 	}
 }

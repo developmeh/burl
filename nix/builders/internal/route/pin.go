@@ -130,12 +130,62 @@ func PinEnv(nixConfig, store string) string {
 	return nixConfig + "store = " + store
 }
 
-// InFlight lists the runs already holding a lock in slotDir when a
-// builder is reserved: each `lock: holder line`. They started before the
-// reservation and run on unpinned, and nix may still hand their
-// derivations to the reserved builder (burl-support2, B1). `reserve`
-// shows them and refuses unless told to go ahead anyway.
-func InFlight(slotDir string, held func(path string) bool) []string {
+// RereadDir holds, for each lock, what its holder found when it read the
+// reservations again with the lock held (plan 281, RESERVESTARVE): one
+// line, `start=<the holder line's start> unpinned` or
+// `... pinned=<builder>`. A directory, and a hidden one, so InFlight and
+// the slots view, which list lock files, never take it for a lock.
+const RereadDir = ".reread"
+
+// WriteReread records a run's reread beside its lock, by rename, so a
+// reader never sees half a line.
+func WriteReread(slotDir, lock, start string, pinnedTo string) error {
+	dir := filepath.Join(slotDir, RereadDir)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	state := "unpinned"
+	if pinnedTo != "" {
+		state = "pinned=" + pinnedTo
+	}
+	tmp, err := os.CreateTemp(dir, "."+lock+".*")
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(tmp, "start=%s %s\n", start, state)
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(tmp.Name())
+		return err
+	}
+	return os.Rename(tmp.Name(), filepath.Join(dir, lock))
+}
+
+// startOf is a holder line's start: the token after its last " start=",
+// as run's holderOf and the slots view read it.
+func startOf(holder string) string {
+	i := strings.LastIndex(holder, " start=")
+	if i < 0 {
+		return ""
+	}
+	s, _, _ := strings.Cut(holder[i+len(" start="):], " ")
+	return s
+}
+
+// InFlight lists the runs that can still reach builder after it has been
+// reserved: each `lock: holder line`. Since the reservation was taken
+// first, every run that has not yet read the reservations again with its
+// lock held (internal/run, rule:runreread) will, and is pinned away or
+// refuses there; so a held lock counts only when RereadDir says its
+// holder has read them, and found itself unpinned, when nix may hand its
+// derivations to any builder, or pinned to builder's own store
+// (RESERVESTARVE). A lock whose RereadDir line names another start is a
+// later run's, or an earlier one's, and counts as not yet reread.
+// Counting every held lock instead, as the first version did, waited on
+// runs pinned elsewhere, and a busy fleet could run out the wait on them.
+func InFlight(slotDir, builder string, held func(path string) bool) []string {
 	entries, err := os.ReadDir(slotDir)
 	if err != nil {
 		return nil
@@ -155,8 +205,14 @@ func InFlight(slotDir string, held func(path string) bool) []string {
 		if i := strings.LastIndex(holder, "\n"); i >= 0 {
 			holder = holder[i+1:]
 		}
-		if holder == "" {
-			holder = "(no holder line)"
+		start := startOf(holder)
+		mark, _ := os.ReadFile(filepath.Join(slotDir, RereadDir, name))
+		got, state, _ := strings.Cut(strings.TrimSpace(string(mark)), " ")
+		if start == "" || got != "start="+start { // rule:inflightreread
+			continue
+		}
+		if to, pinned := strings.CutPrefix(state, "pinned="); pinned && to != builder { // rule:inflightpinned
+			continue
 		}
 		out = append(out, name+": "+holder)
 	}

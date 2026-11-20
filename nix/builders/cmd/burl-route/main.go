@@ -364,7 +364,7 @@ func reservation(cfg *config.Config, verb string, args []string, now time.Time) 
 		fmt.Printf("%s released\n", reserve.Quote(args[0]))
 		return 0
 	}
-	force, wait := false, time.Hour
+	force, wait := false, time.Duration(-1)
 	for len(args) > 0 && strings.HasPrefix(args[0], "--") {
 		switch {
 		case args[0] == "--force":
@@ -397,78 +397,26 @@ func reservation(cfg *config.Config, verb string, args []string, now time.Time) 
 		fmt.Fprintf(os.Stderr, "burl-route: max age %q is not a duration such as 8h\n", ageText)
 		return 2
 	}
-	// The reservation is taken FIRST (plan 281, RESERVESTARVE). From here
-	// every run that starts is pinned away from the builder, or refuses,
-	// because a run reads the reservations again with its lock held
-	// (internal/run, rule:runreread). So only the runs already holding a
-	// lock can still reach it, and those are what it waits for. Refusing
-	// while any run was in flight starved: in a busy fleet new runs kept
-	// starting, and two hours of retries were refused at every try.
+	if wait < 0 {
+		wait = defaultWait(age)
+	} else if why := waitRefusal(wait, age, force); why != "" {
+		fmt.Fprintf(os.Stderr, "burl-route: %s\n", why)
+		return 2
+	}
+	// Caught from before the reservation is taken, so no signal this
+	// process can catch leaves it behind: SIGPIPE too, because the wait
+	// writes to stderr, and a reader that went away would otherwise kill
+	// the process before it released (burl-support2 on 0f5fe895).
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGPIPE)
+	defer signal.Stop(stop)
 	r := reserve.Reservation{Builder: builder, Owner: owner, Reason: reason, Start: now, MaxAge: age, Path: reserve.Path(cfg.SlotDir, builder)}
-	switch err := reserve.Take(cfg.SlotDir, r); {
-	case errors.Is(err, reserve.ErrHeld):
-		rs, _ := reserve.Load(cfg.SlotDir)
-		for _, held := range rs {
-			if held.Builder == builder {
-				fmt.Fprintf(os.Stderr, "burl-route: %s. Release it first if it is yours to end.\n", held.Describe(route.BuilderLabel(cfg, builder), now))
-			}
-		}
-		return 2
-	case err != nil:
-		fmt.Fprintf(os.Stderr, "burl-route: %v\n", err)
-		return 2
-	}
-	label := route.BuilderLabel(cfg, builder)
-	inFlight := func() []string { return route.InFlight(cfg.SlotDir, route.Live{}.Held) }
-	at := inFlight()
-	say := "these runs started before the reservation and are not pinned; nix may still hand their derivations to it"
-	if len(at) > 0 && force {
-		fmt.Fprintf(os.Stderr, "burl-route: reserved without waiting (--force); %s:\n  %s\n", say, strings.Join(at, "\n  "))
-	} else if len(at) > 0 {
-		// A reservation that never becomes usable must not outlive this
-		// command: on the deadline, or a kill this process can catch, it
-		// is released, and the runs it was waiting for are named.
-		stop := make(chan os.Signal, 1)
-		signal.Notify(stop, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-		defer signal.Stop(stop)
-		stopped := false
-		sleep := func(d time.Duration) {
-			select {
-			case <-stop:
-				stopped = true
-			case <-time.After(d):
-			}
-		}
-		current := func() []string {
-			if stopped {
-				return at // the deadline below ends the wait
-			}
-			return inFlight()
-		}
-		deadline := time.Now().Add(wait)
-		clock := func() time.Time {
-			if stopped {
-				return deadline
-			}
-			return time.Now()
-		}
-		fmt.Fprintf(os.Stderr, "burl-route: %s is reserved; no run that starts now reaches it. Waiting up to %s for the runs that started before:\n", label, wait)
-		left := route.Drain(at, current, deadline, clock, sleep, 10*time.Second, func(w []string) {
-			fmt.Fprintf(os.Stderr, "  waiting on %d:\n    %s\n", len(w), strings.Join(w, "\n    "))
-		})
-		if len(left) > 0 {
-			if err := reserve.Release(cfg.SlotDir, builder); err != nil {
-				fmt.Fprintf(os.Stderr, "burl-route: %v\n", err)
-			}
-			why := fmt.Sprintf("they were still running after %s", wait)
-			if stopped {
-				why = "the wait was stopped"
-			}
-			fmt.Fprintf(os.Stderr, "burl-route: not reserved, and released: %s; %s:\n  %s\n  Reserve again with a longer --wait, or reserve anyway: burl-route reserve --force %s ...\n",
-				why, say, strings.Join(left, "\n  "), reserve.Quote(builder))
-			return 2
-		}
-	}
-	fmt.Printf("%s\n", r.Describe(label, now))
-	return 0
+	return takeAndDrain(cfg, r, force, wait, drainDeps{
+		stop:     stop,
+		inFlight: func() []string { return route.InFlight(cfg.SlotDir, builder, route.Live{}.Held) },
+		now:      time.Now,
+		after:    time.After,
+		stdout:   os.Stdout,
+		stderr:   os.Stderr,
+	})
 }

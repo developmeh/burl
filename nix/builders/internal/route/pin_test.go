@@ -188,26 +188,45 @@ func TestTheJustEvalTurnsImportFromDerivationOff(t *testing.T) {
 	}
 }
 
-func TestInFlightListsHeldLocksOnly(t *testing.T) {
+// Which held locks can still reach the desktop once it is reserved
+// (RESERVESTARVE): only a holder that has read the reservations with its
+// lock held, and found itself unpinned or pinned to the desktop's store.
+func TestInFlightCountsOnlyRunsThatCanReachTheBuilder(t *testing.T) {
 	dir := t.TempDir()
-	for name, body := range map[string]string{
-		"boxcheck1":        "check 41 in /r at D: just check\n",
-		"slot2":            "",
-		"deskcheck1":       "check 42 in /q at D: nix build\n",
+	locks := map[string]string{
+		"boxcheck1":        "check 41 in /r at D: just check start=101\n", // reread, unpinned: counts
+		"boxcheck2":        "check 42 in /q at D: just check start=102\n", // reread, pinned to aws: cannot reach the desktop
+		"boxcheck3":        "check 43 in /p at D: just check start=103\n", // reread, pinned to the desktop's own store: counts
+		"deskcheck1":       "check 44 in /o at D: nix build start=104\n",  // not reread yet: will be pinned or refused
+		"slot2":            "check 45 in /n at D: nix build start=205\n",  // a reread line from the run before it on that lock
+		"slot3":            "",                                            // mid-claim, no holder line
+		"slot4":            "check 46 in /m at D: nix build start=106\n",  // not held
 		"reserved-desktop": "owner: x\n",
-	} {
+	}
+	for name, body := range locks {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	held := func(p string) bool {
-		b := filepath.Base(p)
-		return b == "boxcheck1" || b == "slot2" || b == "reserved-desktop"
+	for lock, mark := range map[string][2]string{
+		"boxcheck1": {"101", ""}, "boxcheck2": {"102", "aws"}, "boxcheck3": {"103", "desktop"},
+		"slot2": {"105", ""}, "slot4": {"106", ""},
+	} {
+		if err := WriteReread(dir, lock, mark[0], mark[1]); err != nil {
+			t.Fatal(err)
+		}
 	}
-	got := InFlight(dir, held)
-	want := []string{"boxcheck1: check 41 in /r at D: just check", "slot2: (no holder line)"}
+	held := func(p string) bool { return filepath.Base(p) != "slot4" }
+	got := InFlight(dir, "desktop", held)
+	want := []string{"boxcheck1: check 41 in /r at D: just check start=101", "boxcheck3: check 43 in /p at D: just check start=103"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("InFlight = %q, want %q", got, want)
+	}
+	// The same fleet seen from a reservation of aws: the run pinned there counts, the desktop's does not.
+	got = InFlight(dir, "aws", held)
+	want = []string{"boxcheck1: check 41 in /r at D: just check start=101", "boxcheck2: check 42 in /q at D: just check start=102"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("InFlight(aws) = %q, want %q", got, want)
 	}
 }
 

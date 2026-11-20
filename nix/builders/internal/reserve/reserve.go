@@ -191,3 +191,27 @@ func Release(slotDir, builder string) error {
 }
 
 func oneLine(s string) string { return strings.ReplaceAll(s, "\n", " ") }
+
+// ErrNotOurs is ReleaseIf's answer when the builder's reservation is no
+// longer the one it was asked to end.
+var ErrNotOurs = errors.New("the reservation there is not this one; left in place")
+
+// ReleaseIf ends r's reservation only while the file still holds r: the
+// same owner, reason and start (plan 281, RESERVESTARVE). `reserve` gives
+// up on its own reservation at a deadline that can be an hour off, and in
+// that hour the one it took may have been released and the builder taken
+// again by somebody else; Release, which goes by the builder's name,
+// would delete theirs.
+func ReleaseIf(slotDir string, r Reservation) error {
+	path := Path(slotDir, r.Builder)
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("%s is not reserved", Quote(r.Builder))
+	}
+	held := read(path)
+	ours := held.Problem == "" && held.Owner == oneLine(r.Owner) && held.Reason == oneLine(r.Reason) &&
+		held.Start.Equal(r.Start.UTC().Truncate(time.Second))
+	if !ours { // rule:releaseifours
+		return ErrNotOurs
+	}
+	return Release(slotDir, r.Builder)
+}
