@@ -14,9 +14,13 @@ A remark is a comment attached to one line of a markdown note. While editing, mo
 
 A line with remarks shows an amber mark and a count; click it to open the remark cards, oldest first. Each card has a **remove** control, with an undo while the card stays open. Remarks are stored in the notebook, so they travel with every copy.
 
+In the reading view, a line with remarks has a blue triangle in the gutter. Click it to open the same cards, with reply, remove and undo, and click it again to close them; the note stays in the reading view while you reply.
+
+When an assistant or another copy of the notebook removes a remark whose card you have open, the remark keeps a row reading "removed elsewhere - undo" until the card closes. Undo puts the remark back, and your other copies get it back when they next merge. With the card closed, the footer says "1 remark removed elsewhere".
+
 The ANNOTATIONS section of the context column lists the remarks in the open note; click a row to scroll to its line. The footer shows "N remarked lines".
 
-A remark card shows when it was written, not who wrote it.
+A remark card shows when it was written. A remark an assistant wrote also shows the assistant's name; your own show the time only.
 
 ## Answer a question
 
@@ -45,6 +49,7 @@ While What changed is on:
 - A note with lines that changed since you last looked has its title in **bold** in the tree.
 - In the reading view, a `changes` chip appears in the footer. Click it to open the changes view, shown above.
 - In the changes view, new lines are tinted green and removed lines are red and struck through. A changed line shows its old version in red, struck through, above the new one in green. The view is read-only; clicking `src` or starting to edit closes it.
+- In the changes view, rest the pointer on a changed line for a second and a card says who wrote it: you (with this computer's name), another computer, an assistant, or the copy a merged line came from. A line with no recorded author says "No author recorded". With [identity](settings-and-command-line.md#sign-your-saves) on, your own name is green when your signature on the line checks out.
 - In the editor, the gutter beside an added or changed line is tinted green, and a small red wedge in the gutter points at the place where lines were removed.
 - The footer counts the changes:
   - while reading: "3 changes since you looked";
@@ -55,7 +60,7 @@ A note counts as looked at when you leave it after it has been open for about tw
 
 The green tint, the red wedge and the changes view are drawn for markdown notes and for todo.txt notes in their list view (see [Tasks](tasks.md)). Notes in the plain, richtext and code formats (see [Writing in a note](writing.md)), and todo.txt's matrix and calendar views, show only the bold title and the footer count.
 
-The What changed setting is saved in the notebook, so a copy of the whole file carries it; merging another copy in does not change it. What you last looked at is kept per device, so each computer keeps its own record for the notebook. The first time a computer opens the notebook with What changed on, it counts every note as seen at that moment, and marks only the changes after it.
+The What changed setting is saved in the notebook, so a copy of the whole file carries it. When two copies merge, a change made in only one of them is kept, and if both changed it the later change wins. What you last looked at is kept per device, so each computer keeps its own record for the notebook. The first time a computer opens the notebook with What changed on, it counts every note as seen at that moment, and marks only the changes after it.
 
 ## The bell in the footer
 

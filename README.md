@@ -44,7 +44,13 @@ To pin a release, add `?ref=refs/tags/` and the tag. The full `refs/tags/` is re
 
 ### macOS
 
-Apple Silicon only, and only through Nix. After `nix profile install`, put `burl.app` in Applications:
+Apple Silicon only. There are two ways to install.
+
+**The release zip.** A release's page, under the repository's [tags](https://git.sr.ht/~ninjapanzer/burl/refs), has `burl-<version>-macos-arm64.zip`. Download it, unzip it, and drag `burl.app` into Applications. The app needs neither Nix nor Homebrew. The zip is attached by hand after a release is tagged, so the newest release may not have one yet; take the newest that does.
+
+The app is not signed by an Apple developer ID, so macOS asks you to confirm it the first time. Open it with right-click > **Open**, then **Open** again in the dialog. On macOS 15 and newer that dialog has no Open button: open the app once, then go to System Settings > Privacy & Security and click **Open Anyway** next to burl. `INSTALL.txt` in the zip covers upgrading and uninstalling.
+
+**Nix.** After `nix profile install`, put `burl.app` in Applications:
 
     nix run 'git+https://git.sr.ht/~ninjapanzer/burl#install-macos-app'
 
@@ -97,6 +103,7 @@ Ctrl/Cmd means Cmd on macOS and Ctrl elsewhere. Keys depend on where focus is; F
 - [Attachments and pictures](docs/guide/attachments.md): files on notes, images inline.
 - [Search](docs/guide/search.md): find, the search drawer and its filters.
 - [Tasks](docs/guide/tasks.md): todo.txt notes, the task list, matrix and calendar views.
+- [Recipes and templates](docs/guide/recipes.md): steps burl runs for you, and notes made from a template.
 - [Remarks and questions](docs/guide/remarks-and-questions.md): comments on lines, questions, and what changed since you last looked.
 - [Export, copies and sync](docs/guide/export-and-sync.md): HTML, Markdown and SQL export, sharing a notebook, merging two copies.
 - [AI assistants](docs/guide/ai-assistants.md): letting an assistant read and write a notebook.

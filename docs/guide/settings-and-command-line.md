@@ -2,18 +2,28 @@
 
 [Guide](README.md)
 
-Where burl keeps your preferences, what the settings panel offers, and what the three command-line programs do. For people who want to change how burl looks or script it.
+Where burl keeps your preferences, what the settings panel offers, how to sign your saves, and what the three command-line programs do. For people who want to change how burl looks or script it.
 
 ## Change a setting
 
 Open Settings from F10 > Settings or with Ctrl/Cmd+,. Every change is saved the moment you make it; there is no Apply button. The panel offers font size, theme, text wrap, tab size, autosave interval, save on close, spellcheck, the size above which an attachment is stored as a link, image scale, and two idle-power controls (`Slow when idle`, `Idle fps`). [Configure burl](../how-to/configure-burl.md) lists every preference, its default and its range.
 
-Three rows deserve a mention:
+Four rows deserve a mention:
 
 - **Edit theme...** (a menu under the panel) opens a color editor for a custom theme.
 - **This file** pins font size, wrap, tab size or theme into the notebook, so it opens that way for everyone. Each of its rows reads `follows you` or `pinned`. It also holds the per-notebook switches for [guidance](ai-assistants.md) and the `changes` chip (see [Remarks and questions](remarks-and-questions.md)).
 - **Rows** controls how many entries each section of the [context column](notebooks-and-tree.md#the-parts-of-the-window) shows. You can also right-click a section header to set it.
+- **Keep my place** keeps the tree where you left it when an assistant, a merge or a second burl adds, moves or deletes notes: the notes on screen stay put and the selected note stays selected. If that note was deleted, the nearest note left is selected and the footer says so. It starts on. Off, the tree scrolls the selection back into view after every such change.
 
+## Sign your saves
+
+burl can sign every save with an SSH key, so a notebook records which person and machine wrote each line. Identity is off until you turn it on.
+
+In Settings, the row **Identity: off** has a **set up...** button. It walks you through making a new Ed25519 key for burl alone (`~/.ssh/burl_ed25519`, with an optional passphrase) or importing one you have, and adding it to `ssh-agent`. From then on each save made by burl or `burl-backend` is signed through the agent. burl never reads the private key: it reads the public half, `ssh-keygen` makes a new key, and the agent signs. burl opens `~/.ssh` only in that walkthrough.
+
+A save is refused, and nothing is written, when no `ssh-agent` is running, when the key is not in the agent, or when the agent does not answer the app within 10 seconds. The footer says which, and that your text is kept. For a key that is not in the agent, run `ssh-add ~/.ssh/burl_ed25519`; for an agent that did not answer, look for a passphrase prompt waiting somewhere. Then press Ctrl/Cmd+S to save again.
+
+Who wrote a line shows in the changes view; see [what changed](remarks-and-questions.md#see-what-changed-since-you-last-looked).
 
 ## Find the settings file
 
@@ -49,6 +59,7 @@ Decorate mode and shader icons are built but switched off in this release.
 - Where does burl store my preferences on Linux and macOS?
 - How do I change the font size, theme or autosave interval?
 - How do I make a notebook open with the same theme for everyone?
+- How do I sign my saves with an SSH key?
 - How do I open a notebook from a terminal?
 - What are `burl-ui`, `burl-mcp` and `burl-backend` for?
 - Why do environment variables not work on the macOS app?

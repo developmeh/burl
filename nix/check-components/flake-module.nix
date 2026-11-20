@@ -6,6 +6,10 @@
 # `nix flake check` leaves them out. They are components too. The two
 # sets go in separately because a PlantUML check must be in the plantuml
 # component and nothing else may be (check.sh says why).
+#
+# The same run reads docs/checks.md, the catalog that says what each
+# check guards. It fails when a check has no row there, when a row names
+# no check, and when a row sits under another component's heading.
 { ... }:
 {
   perSystem = { config, pkgs, lib, ... }:
@@ -19,7 +23,7 @@
         ''
           printf '%s\n' ${lib.escapeShellArgs checks} > checks
           printf '%s\n' ${lib.escapeShellArgs plantuml} > plantuml
-          bash ${./check.sh} checks plantuml ${../check-components.tsv}
+          bash ${./check.sh} checks plantuml ${../check-components.tsv} ${../../docs/checks.md}
           touch $out
         '';
     };

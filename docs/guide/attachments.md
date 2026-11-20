@@ -10,6 +10,8 @@ Drag a file onto the window, or click **+ add file** in the **ATTACHMENTS** sect
 
 Click an attachment row to open the file with your system's opener. Removing a row asks first.
 
+A [recipe](recipes.md) step or an [assistant](ai-assistants.md) can rename an attachment or move it to another note. A rename rewrites the links that name the file, and is refused, naming the link, if one cannot be rewritten safely. Moving a picture out of a markdown note leaves an embed where it was, so it still shows in place.
+
 A copy exported **Without attachments...** shows `absent` after the size on rows whose bytes are missing; see [export and sync](export-and-sync.md).
 
 ## Show a picture

@@ -134,6 +134,7 @@ shell, and every recipe also works without taking that shell:
 
     just check      # refuse on untracked files, build what changed, print the counts
     just check ui   # only one component's checks (several may be named)
+    just check-commit  # the same check on a commit (HEAD unless named), not your working tree
     just spec       # the local Crystal loop: one shard or all of them
     just format     # crystal tool format to a fixed point
     just lint       # ameba, seconds; `just spec` does not lint at all
@@ -145,6 +146,19 @@ shell, and every recipe also works without taking that shell:
     just scenarios  # the named reintegration scenarios, files left behind
     just diagrams   # re-export docs/diagrams/*.svg from their .drawio sources
     just shots      # regenerate docs/how-to/img/
+
+`just check` verifies your working tree as it is, uncommitted edits to
+tracked files included, and every verdict line names what it verified:
+
+    nix flake check: exit 0 -- HEAD 1a2b3c4d, clean
+    nix flake check: exit 0 -- HEAD 1a2b3c4d, dirty (2 tracked files modified): this verdict describes the working tree, not HEAD; `just check-commit` checks HEAD itself
+
+Each row of the counts is marked `[built in this run]` or
+`[from the store]`. To verify a commit and not your working tree, run
+`just check-commit`. With no argument it checks HEAD. It takes a ref
+and then components, as in `just check-commit lane-x ui`. It checks
+that commit in a temporary worktree and removes the worktree on every
+exit, Ctrl-C included.
 
 Underneath, `nix flake check` runs every suite, the golden renders and
 the macOS bundle check, and `nix build .#burl-ui` links against raylib
@@ -161,7 +175,9 @@ derivations each component would build, 0 for an untouched one. The
 components are ui, backend, mod, mutation, coverage, dist, repo, shards
 and plantuml, and
 [`nix/check-components.tsv`](nix/check-components.tsv) lists which checks
-belong to each; `just check ui backend` runs only those. PlantUML's checks
+belong to each; `just check ui backend` runs only those.
+[Checks and what they guard](docs/checks.md) says what each check
+protects, what its failure means and how to build it alone. PlantUML's checks
 are outside `nix flake check`, because nothing burl ships uses PlantUML
 yet: `just check` builds them only when their count is above 0, and
 `just check plantuml` builds them on their own.
@@ -183,6 +199,20 @@ it was in use before the run started.
 
 A change that touches one component usually costs much less than this,
 because only the checks whose inputs changed rebuild.
+
+The maintainers send heavy builds to a rented machine, the build box.
+You do not need one. With no build box configured, `just check` builds
+everything on your machine, and so does `just box-spec`. Every other
+`just box-*` recipe refuses and prints the command that does the same
+work on your machine.
+
+You can skip from here to the paragraph on goldens if you have no build
+box. The commands in it use two names. `burl-buildslot.sh` is a one-line
+wrapper around `burl-route run`, which queues builds so that several do
+not exhaust memory at once. `BURL_BUILD_KIND` tells `burl-route` what
+the run is: `check` for `just check` on this machine, `boxcheck` for
+`just check` on the build box, and `boxbuild` for a `nix build` of one
+check on the build box.
 
 If your nix sends builds to the burl build box (`just box`, set up by
 [`nix/buildbox`](nix/buildbox)), the heavy hand runs have forms that run
@@ -209,10 +239,34 @@ and staged on the box outside the store, then deleted. `nix run
 The gate is `checks.burl-perf-gate`, part of `just check`: the harness at
 n=5 on the synthetic notebook, judged by [`perf/gate.sh`](perf/gate.sh)
 against [`perf/budgets.tsv`](perf/budgets.tsv). Its log prints one line per
-measure, PASS, FAIL, FLAKY, WARN or NOT JUDGED, and a FAIL is taken again
-once before it counts. Budgets are per machine (CPU count and model), so
-a builder nobody has measured judges nothing and says so. The agent
-writes are judged only under a load line, because a busy builder slows
+measure: PASS, FAIL, FLAKY, WARN or NOT JUDGED. When a measure is over
+its budget, the harness runs once more. A measure over in both runs is a
+FAIL. A measure over in the first run only is FLAKY, which is printed
+and passes.
+
+Each row of `perf/budgets.tsv` has a kind, and the kind decides what
+being over the limit means. A `budget` row fails the check. A `pending`
+row holds a budget the code does not meet yet, and a `warn` row holds a
+target with no budget behind it; either prints WARN and never fails the
+check. A `record` row prints NOT JUDGED with its measurement.
+
+Budgets are per machine, keyed by CPU count and model, and
+`perf/budgets.tsv` has rows only for the maintainers' builders. On any
+other machine, yours included, the gate judges nothing and does not
+fail. Every measure prints NOT JUDGED, and `just check` prints one more
+line above its counts, with your machine's CPUs in the quotes and, in
+place of `...`, the builders config it looked for:
+
+    perf gate: NOT JUDGED on "8 cpus, Example CPU" -- this machine has no budgets in perf/budgets.tsv, so its numbers were measured and not judged. Not red, because there is no builders config at ... (~/.config/burl/builders.toml or $BURL_BUILDERS); a maintainer's check is red here.
+
+Quote that line in your patch. The maintainers' check runs on a builder
+that has budgets. On a maintainer's machine, one that has
+`~/.config/burl/builders.toml` or sets `$BURL_BUILDERS`, the same gate
+is red: there, a missing budget means a builder changed and nobody
+measured it. A bare `nix flake check` skips this step, so run
+`just check`.
+
+The agent writes are judged only under a load line, because a busy builder slows
 them with no regression; the log counts what load skipped. Two parsers
 are judged by their growth exponent from 100 KB to 800 KB (about 1 when
 linear, 2 when quadratic), rather than a ceiling (`perf/complexity.cr`):
@@ -374,6 +428,69 @@ otherwise it reads and writes the real `settings.json`. It covers that
 file alone, so full isolation needs `XDG_CONFIG_HOME` as well. Every
 preference and the other environment overrides are in
 [Configure burl](docs/how-to/configure-burl.md).
+
+## How a change is proven
+
+A green `just check` says the tree passes its tests. It does not say the
+tests would have caught the bug your patch fixes. The steps below show
+that they would, and a patch is reviewed for them. The maintainers' own
+changes go through the same steps.
+
+**Red first.** Write the spec example before the fix and run it. It has
+to fail, and for the reason the bug report gives, not for a typo in the
+example. Then make the change and watch the same example pass. An example
+written after the fix has only ever been seen green, and a green example
+proves nothing about what it would catch.
+
+**A mutant for every fix.** Once the example passes, break the fixed line
+again on purpose: restore the old condition, flip the comparison, or
+delete the new branch. That broken copy is a mutant. Run the spec. The
+failure it prints has to name the example you wrote. If it names another
+example, or nothing fails, your example does not test the fix and needs
+rewriting. Undo the mutant, and say in the commit message what you
+mutated and which example it turned red. Do this by hand with
+`just spec`. With a build box, `just box-mutant` does it without touching
+your worktree.
+
+**A new check proves it can fail.** A check that greps the source or
+compares two lists can pass for the wrong reason: its pattern matches
+nothing, or its input is empty. So a new check comes with a broken
+fixture it must refuse and a clean one it must pass. A check of a script
+goes further, as `burl-buildbox-types` and `burl-fleetwatch` do: it
+breaks one rule at a time in a copy of the script, and requires a red
+result for each. [Checks and what they guard](docs/checks.md) describes
+every check, and says which two rows a new one needs.
+
+**A golden is recorded, looked at, and verified in a second run.** A
+golden is the recorded frame a render scenario is compared to, and a
+change to what the app draws changes some of them. Update the scenario's
+`.rules` file first, then record with `just goldens`. Open the new frame
+and look at it: a golden that was never looked at asserts only that the
+renderer agrees with itself. Then run `just render` as its own run.
+Recording and verifying in one pass cannot fail. Only the second run
+shows a frame that draws something different each time, such as a wall
+clock. The [render harness's README](ui/spec/render/README.md) has the
+full procedure.
+
+**The source checks.** Each of these takes seconds, so run all three
+before the full check:
+
+    just format-check   # burl-format
+    just lint           # burl-lint: ameba, red on one finding
+    just shape          # burl-shape: files over 500 non-comment lines, branching methods over 60
+
+Each runs only its own check: `just shape` does not lint, and
+`just spec` runs none of the three.
+
+**The full check, once, at the end.** `git add` any new files, then run
+`just check` to a file and read its exit code:
+
+    just check > check.log 2>&1; echo $?
+
+A green run prints a line that starts `nix flake check: exit 0` above
+its counts; quote that line in your patch. On a machine with no performance budgets, a
+line between it and the counts starts `perf gate: NOT JUDGED`; quote
+that one too. A red run lists every check that failed and ends `nix flake check FAILED`.
 
 ## Releases, versions and MCP servers
 
@@ -599,37 +716,111 @@ extended, and re-reading the configuration cannot tell you that:
 check reported 232 files inspected before and 232 after, 0 failures
 both times, with a deliberate `unused = 42` sitting in the tree.
 
+## Patches written with AI tools
+
+A patch written with an AI assistant is welcome, on the same terms as
+any other patch. burl's own commits are written this way: a maintainer
+directs Claude sessions, and each commit names the model that wrote it.
+
+- **A person answers for the patch.** That person has read every line,
+  can explain any of it in review, and has the right to license it
+  under MIT. "The model wrote that part" does not answer a review
+  question.
+- **The proof is the same.** The patch shows an example that failed
+  first, a mutant for each fix, and the full check, as
+  [How a change is proven](#how-a-change-is-proven) describes. A
+  generated patch without them gets the reply a hand-written one would.
+- **Claims are things that were run.** "The check passes" in a commit
+  message means the check was run on that commit and its exit code
+  read. A model's statement that it would pass is not a result.
+- **Please say which tool wrote it.** End the commit message with a
+  `Co-Authored-By:` trailer that names the model, such as
+  `Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>`. Git reads
+  a trailer only from the message's last paragraph, so it sits there
+  with no blank line under it. `git log -1 --format='%(trailers)'`
+  prints what git read. A patch without the trailer is still reviewed.
+- **An agent may send the patch, when the email names its person.** If
+  an agent mails the patch to the list, the email says who answers for
+  it, by name and address. Review questions go to that person.
+
 ## Sending a patch
 
-Configure once, inside your clone:
+A patch reaches burl as an email to the burl-devel mailing list. You need
+no sourcehut account and no subscription: the list is public and accepts
+mail from anyone. It accepts plain text only, which `git send-email`
+produces.
 
+Clone over https, and configure once inside the clone:
+
+    git clone https://git.sr.ht/~ninjapanzer/burl
+    cd burl
     git config sendemail.to "~ninjapanzer/burl-devel@lists.sr.ht"
     git config format.subjectPrefix "PATCH burl"
 
-Then a change is:
+`git send-email` also needs your mail server's SMTP settings, which
+[git-send-email.io](https://git-send-email.io) walks through per
+provider. Then a change is:
 
     git checkout -b my-fix master
-    # hack, commit, `just check`
+    # write the change and commit it; see "How a change is proven"
     git send-email master
 
-Notes on form, none of them exotic:
+That sends every commit on `my-fix` that `master` lacks, one email each.
+The subject reads `[PATCH burl] <your commit subject>`, and the prefix is
+how the list recognizes a patch.
 
-- One logical change per patch; a series is fine and `git send-email`
-  handles it. Use `-v2`, `-v3` for revisions, with a note under the
-  `---` line about what changed.
+**What happens next.** The patch appears in the
+[list's archive](https://lists.sr.ht/~ninjapanzer/burl-devel), as a
+thread and as a patchset with a status. No CI runs on it: the
+repository's one build manifest is for releases and ends at once on
+anything else. A maintainer applies the patch, runs the full check on a
+builder that has performance budgets, and replies on the thread with
+the result or with review comments.
+
+**Sending a revision.** Reply to review comments inline, on the list.
+When the patch changes, amend or rebase your commits and send them again
+as version 2, threaded under the first version:
+
+    git send-email -v2 --annotate --in-reply-to='<message-id-of-v1>' master
+
+`-v2` makes the subject `[PATCH burl v2]`. `--annotate` opens each email
+in your editor: write what changed since v1 under the `---` line, where
+it is kept out of the commit message. The archive shows the message id
+of each email in a thread.
+
+Notes on form:
+
+- One logical change per patch. A series is fine, and `git send-email`
+  numbers it.
 - Commit messages carry the why in prose, and the codebase's comment
   style is discursive; match it. A comment that says what the next line
   does gets dropped in review; a comment that records a constraint the
   code cannot express is the house style.
-- If your change addresses a tracker ticket, name it in the commit
-  message prose (for example "closes the gap ticket describes"). The
-  maintainer adds the ticket-closing trailer at merge time, because
-  sourcehut's integration fires on push with the full ticket URL and a
-  bare `#` number in a trailer does nothing.
-- Expect review as replies on the list. Reply inline, send a v2. This is
-  a small project; response times are human-scale.
+- Expect review as replies on the list. This is a small project;
+  response times are human-scale.
 
-Bugs go to the [burl-devel list](https://lists.sr.ht/~ninjapanzer/burl-devel).
+**Reporting a bug.** Send a plain-text email to
+`~ninjapanzer/burl-devel@lists.sr.ht`. Say what you did, what you
+expected, what happened, and the output of `burl-ui --version`. New bugs go
+to the list and not to the tracker: the maintainers track work in a
+notebook of their own, and they record a confirmed bug there.
+
+**Tickets and trailers.** The
+[tracker](https://todo.sr.ht/~ninjapanzer/burl) holds only the tickets
+that were open before tracking moved, and each stays open until its work
+lands. If your patch addresses one, name it in the commit message's
+prose. The maintainer adds the closing trailer when merging. Sourcehut
+closes a ticket when a commit reaching `master` carries a trailer like
+
+    Fixes: https://todo.sr.ht/~ninjapanzer/burl/123
+
+The key is `Fixes`, `Closes`, `Implements` or `References`, and all four
+close the ticket. The value is the full ticket URL, because a bare
+`#123` is ignored without a warning. The trailer has to sit in the
+message's last paragraph, with no blank line between it and any other
+trailer, and `git log -1 --format='%(trailers)'` prints what git reads as
+trailers. The ticket closes when the commit is pushed, not when it is
+written.
 
 ## What needs doing
 

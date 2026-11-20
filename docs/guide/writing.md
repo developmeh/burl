@@ -15,6 +15,7 @@ Each note has one format, chosen from right-click > **Format:** (see [notebooks 
 | todotxt | The menu's name for todo.txt: a task list, one task per line; see [tasks](tasks.md) |
 | richtext | Bold, italic, red and blue text, set with toolbar buttons while editing |
 | code | Syntax highlighted by file extension |
+| recipe | A list of steps, one per line, that burl checks and can run; see [recipes](recipes.md) |
 
 Fenced code blocks in markdown are highlighted too (Crystal, Python, SQL, Nix, shell, C and C++, CSS, Go, Rust, JavaScript and TypeScript, Java, HTML, XML and SVG).
 
@@ -22,9 +23,21 @@ Fenced code blocks in markdown are highlighted too (Crystal, Python, SQL, Nix, s
 
 A note opens in the reading view. Click in the text to place a caret there and start editing, or press Ctrl/Cmd+E. In the reading view a click gives a gray caret: arrows and Shift+arrows select, and Ctrl/Cmd+C copies the source text. Escape returns to the tree. The footer chip shows `nav` when the keys go to the tree and `src` when they go to the text.
 
+Escape from the editor keeps your place. The caret stays where you left it, drawn dimmed in the reading view, and Ctrl/Cmd+E goes back to editing from there. A click places a new caret instead, and opening another note clears the kept one. When an assistant or another copy writes the note you are in, the caret stays on your line and that line stays where it was on screen. It also holds its height when the note is laid out again, as when you resize the window, change the font size, or sort a table.
+
 The editor supports several carets: Ctrl/Cmd+D selects the current word, and each further press adds the next occurrence; Ctrl/Cmd+click adds a caret. Escape collapses to one caret. Tab and Shift+Tab indent and outdent selected lines.
 
-In the reading view, click a table cell to edit it (Tab and Shift+Tab walk the cells, Enter commits, Escape abandons).
+## Tables
+
+A markdown table in a note is live while you read it. Above each table, a muted line shows its row count, a filter field and **[ + row ]**.
+
+- **Edit a cell.** Click it. Tab and Shift+Tab walk the cells, Enter commits, Escape abandons.
+- **Sort.** Each column name has a `^` and a `v` at its right edge. Click one to sort by that column. The one in use is highlighted; click it again to put the rows back in the note's order.
+- **Filter.** Type in the filter field to keep the rows with that text in any cell. A line under the table says how many rows are hidden.
+- **Add a row.** **[ + row ]** adds a line after the table's last row and puts the caret in its first cell.
+- **Move a row.** Point at a row and a handle (`::`) appears in the gutter to its left. Drag it, and a blue line shows where the row will land. Escape, or releasing away from the table, changes nothing. A sorted table has to be unsorted first; the line under the table says so.
+
+Sorting and filtering change only what is drawn, never the note's text, and both reset when you select another note. Adding and moving a row change the note, each as one undo step. These controls appear on a table at the top level of a markdown note.
 
 ## Find in note, and Find
 
@@ -57,3 +70,4 @@ Drag a file onto the window. burl attaches it and writes `![name](name)` into th
 - How do I jump to a note by title or number?
 - How do I turn on or use spellcheck?
 - How do I make text bold in a note?
+- How do I sort, filter or reorder the rows of a table?

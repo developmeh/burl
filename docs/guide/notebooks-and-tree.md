@@ -44,6 +44,8 @@ Arrow keys walk the tree; Alt+Left goes back through the notes you reached by fo
 
 Every note has a number, its note id. An assistant working through burl-mcp names a note by it, and Find (Ctrl/Cmd+G) opens a note when you type its number. To see each note's number at the right end of its row, choose **Show >** and then **Show note ids** from the menu (F10), or press Ctrl/Cmd+J; that row then reads **Hide note ids**. A title too long for the row is cut short before the number. burl remembers the choice the next time it starts.
 
+The same **Show >** menu has **Show frame view**, a small readout at the top right of the note of how hard burl is working to draw the window. It shows frames a second, how long a typical frame and a slow one take, pauses over 250 ms, and a strip of the last 120 frames. It starts off at every launch.
+
 ## Undo
 
 Ctrl/Cmd+Z undoes the last delete, create, rename, move or archive. Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y redoes it. The footer says "nothing to undo" when there is nothing to undo.
@@ -62,7 +64,7 @@ Every save that changes the notebook records a checkpoint, an earlier state of t
 
 ## Note format and icon
 
-Right-click a row and choose **Format:** to pick plain, markdown, todotxt (the menu's name for todo.txt), richtext or code. See [writing](writing.md) for what each does.
+Right-click a row and choose **Format:** to pick plain, markdown, todotxt (the menu's name for todo.txt), richtext, code or recipe. See [writing](writing.md) for what each does.
 
 Choose **Icon...** (or Ctrl/Cmd+I) to give the note a marker symbol: `.`, `*`, `+`, `-`, `!`, `?`, `#` or `@`.
 

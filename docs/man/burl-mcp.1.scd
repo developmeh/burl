@@ -6,7 +6,7 @@ burl-mcp - Model Context Protocol server for a .burl notes database
 
 # SYNOPSIS
 
-*burl-mcp* _PATH.burl_++
+*burl-mcp* _PATH.burl_ [*--as* _NAME_]++
 *burl-mcp* (*--version*|*-v*)
 
 # DESCRIPTION
@@ -27,6 +27,9 @@ nothing here changes which database the rest of the tool table acts on.
 
 If _PATH_ does not exist, *burl-mcp* refuses and suggests *burl-backend
 create* _PATH_ or opening it in burl itself.
+
+*--as* _NAME_ names this assistant's writes and remarks. Without it they
+are attributed to "burl-mcp on <host>".
 
 # THE OWNER MAY HAVE IT OPEN TOO
 
@@ -71,6 +74,12 @@ cannot reach them. Any value other than *deny* leaves the default.
 	instructions.
 *BURL_GUIDANCE*
 	*deny* withholds the guidance tools altogether.
+
+One more sets a time:
+
+*BURL_MCP_OPEN_WAIT_S*
+	How many seconds the server waits for a notebook another process is
+	writing before it gives up. The default is 15.
 
 Tracing (*BURL_TRACE* and the OpenTelemetry variables) is read at startup as it is for
 *burl-ui*; see its ENVIRONMENT section in *burl-ui*(1).
