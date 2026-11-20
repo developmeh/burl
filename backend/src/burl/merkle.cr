@@ -2796,6 +2796,35 @@ module Burl
       hash
     end
 
+    # A new checkpoint's name: `checkpoint:`, 16 hex digits of the
+    # wall-clock time in nanoseconds, then 16 random hex digits, 32 in all
+    # as the random names before it were. Every reader that orders
+    # checkpoints says `created_at DESC, name DESC`, and `created_at` has
+    # millisecond precision, so within one millisecond the name decides;
+    # a random name made that a coin toss (seen_spec's dense pass, 13 of
+    # 40 with the tie forced). A time-ordered name makes the newest win,
+    # and because the name travels with the row, two copies holding the
+    # same rows still keep the same survivor, which a rowid would not
+    # give: each copy's rowids follow its own import order. Paul,
+    # 2026-11-19: "Time-ordered names" (plan 281). Not UUIDv7: Crystal's
+    # v7 is random below the millisecond, the very tie this is for.
+    #
+    # The stamp only goes up within a process, so two names made in one
+    # nanosecond, or across a clock step back, still order as made. Rows
+    # written before this keep their random names; they only meet a new
+    # one in a tie if an older burl and this one wrote the same file in
+    # the same millisecond.
+    @@checkpoint_stamp = 0_i64
+    @@checkpoint_stamp_lock = Mutex.new
+
+    def self.checkpoint_name(now : Time = Time.utc) : String
+      ns = now.to_unix * 1_000_000_000_i64 + now.nanosecond
+      stamp = @@checkpoint_stamp_lock.synchronize do
+        @@checkpoint_stamp = {ns, @@checkpoint_stamp + 1}.max
+      end
+      "checkpoint:#{stamp.to_s(16).rjust(16, '0')}#{Random::Secure.hex(8)}"
+    end
+
     # Name `hash` as a checkpoint, unless it is identical to the most
     # recently named checkpoint's hash -- a run of no-op saves, or
     # autosave ticks with nothing changed, must not grow this table.
@@ -2803,14 +2832,15 @@ module Burl
     # `hash` as `'live'`.
     #
     # Opaque name, `created_at` the human-readable half, for the same
-    # reason `#retain!`'s comment gives.
+    # reason `#retain!`'s comment gives. The name is `Merkle.checkpoint_name`,
+    # which orders by when it was made.
     private def checkpoint!(hash : String) : Nil
       latest = Merkle.hex?(@db.query_one?(<<-SQL, as: Bytes?))
         SELECT hash FROM merkle_roots WHERE kind = 'checkpoint'
         ORDER BY created_at DESC, name DESC LIMIT 1
         SQL
       return if latest == hash
-      name = "checkpoint:#{UUID.random.hexstring}"
+      name = Merkle.checkpoint_name
       @db.exec(<<-SQL, name, Merkle.bin(hash))
         INSERT INTO merkle_roots (name, hash, kind) VALUES (:name, :hash, 'checkpoint')
         SQL
