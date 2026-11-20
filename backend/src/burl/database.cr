@@ -1439,7 +1439,7 @@ module Burl
     # The third lock of `#with_exclusive_file` and `.with_file_locked`,
     # when there is a third.
     protected def self.with_account_lock(account : String?, held : String, &)
-      lock = account.try { |site| File.open(site, "a") rescue nil }
+      lock = account.try { |site| open_account_lock(site) }
       if lock.nil? || File.same?(held, lock.path)
         lock.try(&.close)
         return yield
@@ -1524,12 +1524,39 @@ module Burl
     # `.lock_dir` at the account's site (#416), made if missing, or nil
     # where the account has no home or the directory cannot be made. The
     # handoff socket's second site uses it too (`Instance.socket_dirs`).
+    #
+    # A directory once made is remembered (support2's Low 2 on #416), so
+    # a save does not stat it every time; it is remembered by its path,
+    # so a spec that moves the account home still gets the new one. One
+    # that cannot be made is said once on stderr and skipped.
     def self.account_lock_dir : String?
       base = Paths.account_cache_dir || return nil
       dir = File.join(base, "locks")
+      return dir if @@account_lock_dirs_made.includes?(dir)
       Dir.mkdir_p(dir) unless Dir.exists?(dir)
+      @@account_lock_dirs_made << dir
       dir
-    rescue File::Error
+    rescue ex : File::Error
+      Paths.warn_account_site_once("#{dir} could not be made (#{ex.os_error || ex.message})")
+      nil
+    end
+
+    @@account_lock_dirs_made = Set(String).new
+
+    # The account site's lock file, opened for `.with_account_lock`, or
+    # nil (said once) when it cannot be. A directory `.account_lock_dir`
+    # remembers making can have been emptied since -- the one-off clean of
+    # ~/.cache/burl/locks plan 284 leaves to Paul is exactly that -- so a
+    # missing one is made again before giving up.
+    private def self.open_account_lock(site : String) : File?
+      begin
+        File.open(site, "a")
+      rescue File::NotFoundError
+        Dir.mkdir_p(File.dirname(site))
+        File.open(site, "a")
+      end
+    rescue ex : File::Error
+      Paths.warn_account_site_once("#{site} could not be opened (#{ex.os_error || ex.message})")
       nil
     end
 
@@ -1555,7 +1582,7 @@ module Burl
     # whole lock.** Two processes with different `XDG_CACHE_HOME` get
     # two of these directories for one `.burl`, so `#with_exclusive_file`
     # also takes the inode's lock at `.account_lock_path_for_key`, which
-    # no environment moves. This directory stays where it was so a burl
+    # no environment variable moves. This directory stays where it was so a burl
     # from before #416 and one from after it still meet here.
     def self.lock_dir : String
       File.join(Paths.cache_dir, "locks")

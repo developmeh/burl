@@ -69,15 +69,23 @@ process, so a burl and a burl-mcp of one person that disagreed about it
 one person on one machine, not the cross-account case this ADR gave
 up. The save now also takes the inode's lock at **the account's own
 site**: the cache directory under the home the system's user database
-gives the account (`Paths.account_cache_dir`), which no process
-environment moves. It is taken last of the three. Where the environment
+gives the account (`Paths.account_cache_dir`), which no environment
+variable moves. It is taken last of the three. Where the environment
 sets nothing, it is the same file as the second lock and is not taken
 twice, since `flock` is per open file description and the process
 would wait on itself. A site that cannot be made (a sandbox that sees
-no home) is skipped, and that process excludes others as it did
-before. Nothing new lands beside the `.burl`, and an unconfigured
-process locks exactly the file it always did, so this is not a version
-boundary.
+no home, or a user-database lookup that fails) is skipped, said once on
+stderr, and that process excludes others as it did before. Nothing new
+lands beside the `.burl`, and an unconfigured process locks exactly the
+file it always did, so this is not a version boundary.
+
+**Known limit: a mount namespace can still split the lock.** The account
+site is a path, and every process of the account computes the same one,
+but a process in another mount namespace can see a different directory
+there: a flatpak or bwrap sandbox with a private `~/.cache`, systemd's
+`ProtectHome=tmpfs`, a container sharing the uid. Its lock file is then a
+different inode at the same path, the two do not exclude each other, and
+nothing notices. Same path, different inode, no exclusion.
 
 Three properties had to survive the move, and did:
 
