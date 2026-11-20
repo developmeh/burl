@@ -52,6 +52,25 @@ class Burl::UI::App
   def qk_action!(name : String) : Nil
     @actions[name].call
   end
+
+  # Every remark draft the window holds: the open editor's and the parked.
+  def qk_draft_texts : Array(String)
+    texts = @remark_drafts.values
+    texts << @remark_editor.text if @remark_line
+    texts
+  end
+
+  def qk_park_remark! : Nil
+    park_remark!
+  end
+
+  def qk_leave_drafts! : Nil
+    leave_remark_drafts!
+  end
+
+  def qk_keep_failed? : Bool
+    @keep_failed
+  end
 end
 
 private def with_qk_app(&)
@@ -261,6 +280,104 @@ describe "a remark draft while the notebook is away, when its write fails (plan 
         File.read(files.first).should contain("a draft, away, disk full")
       ensure
         File.rename(moved, db.path) if File.exists?(moved)
+      end
+    end
+  end
+end
+
+# burl-support2's M1 on e502da57: a remark draft is lost on a switch when
+# its write fails. `#reset_to!` calls `#leave_remark_drafts!`, which threw
+# the write's answer away and cleared the drafts, and the Replaced keep
+# leaves drafts to the Away arm. A switch now writes them first and is
+# refused when it cannot, and a failed leave keeps them.
+describe "switching notebook with a remark draft whose write fails (plan 285, M1)" do
+  it "keeps an open draft, through Open, with no replacement" do
+    with_qk_app do |app, db, recovered, dir|
+      app.qk_step("edit-body")
+      app.qk_open_remark!(0, "an open draft, disk full")
+      unmade = block_recovered(recovered)
+      second = File.join(dir, "second.burl")
+      Burl::Database.create(second).close
+      home = app.qk_db_path
+      begin
+        app.open_database!(second)
+        File.exists?(unmade).should be_false # the fixture fired: nothing could be written
+        in_window = app.qk_draft_texts.any?(&.includes?("an open draft, disk full"))
+        ENV[Burl::UI::Recovered::DIR_ENV] = recovered
+        app.ready_to_quit? unless in_window
+        (in_window || qk_text(recovered).includes?("an open draft, disk full")).should be_true
+        app.qk_db_path.should eq(home)
+        app.link_status_refusal.should eq(Burl::UI::Footer::SWITCH_NOT_KEPT)
+      ensure
+        app.close_database! unless app.qk_db_path == home
+      end
+    end
+  end
+
+  it "keeps a parked draft, through Open, on a notebook replaced on disk" do
+    with_qk_app do |app, db, recovered, dir|
+      app.qk_step("edit-body")
+      app.qk_open_remark!(1, "a parked draft, replaced")
+      app.qk_park_remark!
+      qk_replace_blocked(app, db, recovered)
+      second = File.join(dir, "second.burl")
+      Burl::Database.create(second).close
+      home = app.qk_db_path
+      begin
+        app.open_database!(second)
+        in_window = app.qk_draft_texts.any?(&.includes?("a parked draft, replaced"))
+        ENV[Burl::UI::Recovered::DIR_ENV] = recovered
+        app.ready_to_quit? unless in_window
+        (in_window || qk_text(recovered).includes?("a parked draft, replaced")).should be_true
+        app.qk_db_path.should eq(home)
+      ensure
+        app.close_database! unless app.qk_db_path == home
+      end
+    end
+  end
+
+  # The last line: a leave whose write fails keeps the drafts.
+  it "keeps the drafts when the leave's own write fails" do
+    with_qk_app do |app, _db, recovered, _dir|
+      app.qk_step("edit-body")
+      app.qk_open_remark!(0, "left with nowhere to go")
+      block_recovered(recovered)
+      app.qk_leave_drafts!
+      app.qk_draft_texts.should contain("left with nowhere to go")
+    end
+  end
+end
+
+# burl-support2's point 3: in every blocked example above, the window's
+# own keep at the poll had already failed, so `@keep_failed` was standing,
+# and a switch that never ran the keep (the keep-skipped mutant) was still
+# refused. Asked here: can a switch meet unwritten text with no failed
+# keep standing? Measured: no. Once the replacement is noticed, a rename,
+# the guidance box and the body editor all refuse to open
+# (`#begin_rename!`, `#editor_refused?`), so a keep that landed at the
+# poll leaves nothing for a later one to find but remark drafts, which
+# `#refuse_switch_losing_drafts!` asks about. The keep-skipped mutant's
+# blocked arm is therefore equivalent, and only the writable example
+# (where the keep must run to write) kills it. This pins why.
+describe "a switch with no failed keep standing (plan 285, burl-support2's point 3)" do
+  it "has nothing unwritten to lose: a rename cannot be opened once the replacement is noticed" do
+    with_qk_app do |app, db, recovered, dir|
+      other = "#{db.path}.y"
+      Burl::Database.create(other).close
+      File.rename(other, db.path)
+      app.qk_poll!
+      app.replaced_on_disk?.should be_true
+      app.qk_keep_failed?.should be_false # the fixture: no failed keep is standing
+      block_recovered(recovered)
+      app.qk_step("rename,type:Renamed after the poll")
+      app.qk_mode.should_not eq(Burl::UI::App::Mode::Rename) # refused: nothing was typed into a title
+      second = File.join(dir, "second.burl")
+      Burl::Database.create(second).close
+      begin
+        app.open_database!(second)
+        app.qk_db_path.should eq(second) # nothing to keep, so the switch goes ahead
+      ensure
+        app.close_database! if app.qk_db_path == second
       end
     end
   end

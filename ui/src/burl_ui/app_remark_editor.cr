@@ -326,12 +326,30 @@ module Burl
         !@remark_line.nil? || !@remark_drafts.empty?
       end
 
+      # A switch to another notebook writes the drafts first, as a quit
+      # does, and is refused when that write fails (plan 285, burl-support2's
+      # M1): `#reset_to!` would otherwise drop them with the notebook.
+      private def refuse_switch_losing_drafts! : Bool
+        return false unless remark_drafts?
+        return false if keep_remark_drafts! # rule:draftswitch
+        say_refusal!(Footer::SWITCH_NOT_KEPT)
+        true
+      end
+
       # Switching to another notebook (`#reset_to!`): the drafts belong to
       # the one being left. They go to the recovered folder under its name,
       # then are dropped, so none is kept under the next notebook's name
       # (burl-fb's K2).
+      #
+      # When that write fails they are not dropped (plan 285, burl-support2's
+      # M1): the open one is parked with the rest, and the next keep, a
+      # quit's or a switch's, tries them again. A switch asks first
+      # (`#refuse_switch_losing_drafts!`), so this is the last line.
       private def leave_remark_drafts! : Nil
-        write_remark_drafts!
+        unless write_remark_drafts! # rule:draftleave
+          park_remark!
+          return
+        end
         @remark_drafts.clear
         @remark_draft_labels.clear
         @remark_recovered_path = nil

@@ -1809,7 +1809,7 @@ module Burl
         # reach it while away, because its copy is refused first.
         return if refuse_while_away!
         # Nor while it is replaced on disk with text a keep cannot write.
-        return if refuse_switch_while_replaced! # rule:switchkeep-open
+        return if refuse_switch_while_replaced! || refuse_switch_losing_drafts! # rule:switchkeep-open
         # An export still running holds this switch until the whole queue
         # has landed, as a quit waits (Paul, 2026-10-14; plan 196 S3). Even
         # for the file already open: the queued open supersedes a pending
@@ -1912,7 +1912,7 @@ module Burl
         # Not while the open notebook is away from its path, as
         # `#open_database!` refuses (BUG AWAYREADERS).
         return if refuse_while_away!
-        return if refuse_switch_while_replaced! # rule:switchkeep-new
+        return if refuse_switch_while_replaced! || refuse_switch_losing_drafts! # rule:switchkeep-new
         # Waits for running exports, as `#open_database!` does.
         return if switch_waits_for_exports?(path) { new_database!(path) }
         # Waits for the lock, as before the frame's scope existed (plan
@@ -2187,7 +2187,7 @@ module Burl
         # be with no export running.
         return if save_as_waits_for_exports?(path)
         # Before the copy, so a refused switch leaves no copy behind.
-        return if refuse_switch_while_replaced! # rule:switchkeep-saveas
+        return if refuse_switch_while_replaced! || refuse_switch_losing_drafts! # rule:switchkeep-saveas
         # Waits for the lock, as before the frame's scope existed (plan
         # 285, lane-busywrites). The outgoing save first, as for
         # `#open_database!` (plan 285 (e), lane-busy2), so a refused save
