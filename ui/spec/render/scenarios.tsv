@@ -7050,6 +7050,10 @@ transclusion-embed-kinds-b	expand-all,down	4	1280x800
 #                  fence cited (bottom window, `⋯ 4 more lines` above)
 transclusion-embed-fence-marked	expand-all,down	4	1280x800
 transclusion-embed-fence-window	expand-all,down	4	1280x800
+# A 20-line fence cited in its middle: the window cut on both sides.
+transclusion-embed-fence-window-both	expand-all,down	4	1280x800
+# A fence nested in a list item, cited on its code line.
+transclusion-embed-fence-in-list	expand-all,down	4	1280x800
 transclusion-embed-cycles	expand-all,down,down,down	4	1280x800
 
 # Plan 188 backlog: a card colours its links as its SOURCE note does,

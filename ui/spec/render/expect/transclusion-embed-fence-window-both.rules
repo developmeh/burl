@@ -1,0 +1,5 @@
+# Plan 188's backlog: a window cut on both sides. Predicted from
+# FenceWindow.window(20, 10): rows 7 to 12, a more-lines row each side.
+mode Tree
+selected 1
+body_drawn Getting started\n\nA long block, cited in its middle:\n\nA nested note ›c\n⋯ 7 more lines\nrow 07\nrow 08\nrow 09\nrow 10\nrow 11\nrow 12\n⋯ 7 more lines\n
