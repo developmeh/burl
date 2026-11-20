@@ -299,6 +299,38 @@ the order of a measured release:
 A tag on a merge into master brings in everything that landed during the
 run, and `fresh` refuses it, correctly.
 
+### A release may say it is unmeasured
+
+`just release` asks `mutation/ratchet.sh tag`, which asks `fresh`
+first. When `fresh` refuses, the tag is still allowed if the release
+notes declare the release unmeasured, on one line that reads exactly:
+
+    Mutation: unmeasured -- #532 run follows on <box> against <full sha>
+
+`<box>` is one word naming the machine the run will use, and
+`<full sha>` is the commit the release branch was cut from, which is the
+commit that run measures. v1.75.0 is the example. Its notes carry
+
+    Mutation: unmeasured -- #532 run follows on aws-m7a.8xlarge against c77432f91e20283eb61479c44d79a1d11b5759b1
+
+and its tag is one commit after `c77432f9`, changing only
+`docs/release/v1.75.0.md`.
+
+The notes are the tag's message, so a reader of the tag sees that it
+was not measured and which run will measure it. `tag` refuses
+everything short of that:
+
+- no `Mutation:` line in the notes, which is the silent skip;
+- more than one `Mutation:` line;
+- a `Mutation:` line that is not the exact marker;
+- a sha that is abbreviated, or names no commit in the repository;
+- notes that are not committed as they stand;
+- a HEAD that is not the declared commit plus the release's own files,
+  the same three `fresh` allows.
+
+There is no flag on `just release` for this. The notes make the
+decision, or nothing does.
+
 ### A sample says so, and `compare` refuses it
 
 `survivors.sh` takes the population as a required fourth argument,
