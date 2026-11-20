@@ -937,6 +937,36 @@
           touch $out
         '';
 
+      # The fleet-*.sh helpers' guarantees (claude-skill/selftest/). Each
+      # selftest runs in a stub world: a zellij on PATH that logs every call
+      # and does nothing, a fake /proc, real sockets in a scratch folder, so
+      # nothing here can reach a real pane. It checks the safety guarantees
+      # (a read-only script makes no zellij call but the listing, signals no
+      # process, runs no burl-mcp, opens notebooks read-only; a name matching
+      # nothing or several types nothing) before the reading, and with
+      # --mutants removes each guarantee from a copy of the scripts and
+      # requires the named check to fail. Under bash 4+ and under bash 3.2,
+      # macOS's /bin/bash.
+      checks.claude-skill-fleet-helpers = pkgs.runCommand "claude-skill-fleet-helpers"
+        { nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.gnugrep pkgs.gnused pkgs.gawk pkgs.sqlite pkgs.perl ]; }
+        ''
+          fail() { echo "FAILED claude-skill-fleet-helpers: $*"; exit 1; }
+          cp -R ${skillSrc} skill
+          chmod -R u+w skill
+          [ "$(ls skill/selftest/*.selftest.sh | wc -l)" -ge 2 ] || fail "fewer than two selftests under selftest/"
+          for B in bash ${bash32}/bin/bash; do
+            for t in skill/selftest/*.selftest.sh; do
+              n=$(basename "$t" .selftest.sh)
+              TBASH=$B $B "$t" > "$n.log" 2>&1 || { cat "$n.log"; fail "$n's guarantees under $B"; }
+              grep -q '^all guarantees hold$' "$n.log" || { cat "$n.log"; fail "$n printed no verdict under $B"; }
+              TBASH=$B $B "$t" --mutants > "$n.mut.log" 2>&1 || { cat "$n.mut.log"; fail "$n's mutants under $B"; }
+              grep -q '^all [0-9]* mutants killed$' "$n.mut.log" || { cat "$n.mut.log"; fail "$n's mutants printed no verdict under $B"; }
+              echo "claude-skill-fleet-helpers: $n under $B: $(grep -c '^ok   ' "$n.log") guarantees hold, $(tail -1 "$n.mut.log")"
+            done
+          done
+          touch $out
+        '';
+
       # Every command a person copies, pasted into zsh, macOS's shell: the
       # code blocks of README.md and steps/*.md, and the install lines
       # bootstrap.sh prints on each platform. Each runs in an interactive

@@ -98,10 +98,13 @@ scripts/
   make-starter.sh     build a fresh starter notebook from these references
   fleet-launch.sh     start a lane, reviewer or support session in its pane
   fleet-end.sh        end a session by pid and close its pane
+  fleet-pane.sh       a session name to its pane id (read-only)
+  fleet-mcp.sh        each session's burl-mcp servers against the installed one (read-only)
+  fleet-lib.sh        the lookups the fleet-*.sh scripts share (sourced)
   burl-buildslot.sh   build and check slots (one check at a time)
   burl-heavyslot.sh   a pool of 4 for anything that runs a core per thread
   burl-diskwatch.sh   disk use per session; --mine before handovers
-  zpane.sh            type /clear, /rename or /mcp into an empty prompt
+  zpane.sh            type /clear, /rename or /mcp into an empty prompt (a name works for the pane)
   claude-usage-watch.sh  plan usage bars for a small pane
 assets/
   starter.burl              a fresh notebook: Product, Work, Plans, Handoffs, templates;

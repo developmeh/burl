@@ -51,6 +51,30 @@ and a worktree's own `.mcp.json` is a separate approval.
 `fleet-launch.sh` picks the last `lanes-<n>` tab with room, or opens the
 next one and closes that tab's default shell, and returns focus to you.
 
+Find a session's pane from its name, without asking it for
+`$ZELLIJ_PANE_ID`. The name is the pane's title. The script reads only the
+pane listing, and refuses on no match or several:
+
+```
+<skill>/scripts/fleet-pane.sh lane-<name>
+```
+
+`zpane.sh` takes the same name where it takes a pane id.
+
+After an upgrade, and whenever a lane's notebook writes are refused, check
+which MCP servers the sessions are running. A session keeps the server it
+started with, and `/clear` does not restart it:
+
+```
+<skill>/scripts/fleet-mcp.sh
+```
+
+It lists each session's burl-mcp servers against the installed one and
+the notebook's schema version, and prints the fix for each stale one:
+`/mcp`, the notebook's server, Reconnect, in that session's pane. It
+changes nothing. A Reconnect leaves the old server running beside the new
+one, so older servers are listed as superseded and not counted.
+
 ## 4. Brief it
 
 When its socket appears in `ListAgents`, send one brief, complete in
