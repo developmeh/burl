@@ -377,11 +377,22 @@ module Burl
         @body_scroll.scroll_to({row - 1, 0}.max)
       end
 
-      # The pointer's action this frame, from `#update_body_link_cursor`:
-      # remembers the citation it names, for the footer.
-      private def note_citation_hover(action : String?) : Nil
-        number = action.try(&.lchop?("cite:")).try(&.to_i?)
+      # The marker under the pointer this frame, from
+      # `#update_body_link_cursor`: remembers the citation it names, for
+      # the footer.
+      private def note_citation_hover(number : Int32?) : Nil
         @citation_hover = number ? @md_citations.find { |c| c.number == number } : nil
+      end
+
+      # The number of the citation marker at the point, or nil. Asked of
+      # the marker's own number (`StyledSpan#cite`), not its `cite:<n>`
+      # action, so a marker past `MAX_CITATIONS` -- drawn, numbered and
+      # inert, with no action, no click and no hand -- still names its
+      # source in the footer as every other marker does (plan 188's
+      # backlog; burl-coordinator, 2026-11-20).
+      private def citation_marker_at(px : Int32, py : Int32) : Int32?
+        return nil unless in_body_pane?(px, py) && (lines = structured_body_lines)
+        structured_span_at(lines, px, py) { |span| !span.cite.nil? }.try(&.cite)
       end
 
       # `A nested note` while the pointer is on its marker; the title as

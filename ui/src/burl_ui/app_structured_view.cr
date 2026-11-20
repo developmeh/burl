@@ -926,9 +926,19 @@ module Burl
       # style, so that space belongs to the task text, and the run this
       # finds is the two brackets and the gap between them.
       private def structured_hit_at(lines : Array(StyledLine), px : Int32, py : Int32) : StyledSpan?
+        structured_span_at(lines, px, py) { |span| !!(span.link || span.action) }
+      end
+
+      # The first placed span `wanted` accepts whose drawn rectangle holds
+      # the point, by the hit test's own geometry: what a click hits, and
+      # what the footer's hover over a citation marker asks for, a marker
+      # past `MAX_CITATIONS` included, which is no click target
+      # (`#citation_marker_at`).
+      private def structured_span_at(lines : Array(StyledLine), px : Int32, py : Int32,
+                                     & : StyledSpan -> Bool) : StyledSpan?
         hit = place_structured(lines).find do |placed|
           span = placed.span
-          next false unless span.link || span.action
+          next false unless yield span
           # A span cut by its line's clip answers only inside the band: a
           # board card half scrolled past the text's edge is not clickable
           # in the margin it no longer draws in.

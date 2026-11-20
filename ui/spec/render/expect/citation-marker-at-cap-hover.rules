@@ -1,0 +1,6 @@
+# The control for citation-marker-past-cap-hover: marker 64, the last one
+# with an action, names its source on hover today, so the pointer's
+# coordinates are proven to land on the marker row.
+mode Tree
+selected 5
+footer_file 64  A nested note

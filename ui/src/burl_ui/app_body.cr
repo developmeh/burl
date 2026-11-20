@@ -1356,7 +1356,7 @@ module Burl
         # placement reads where the pointer was here.
         @row_hover_point = blocked ? nil : {px, py}
         ref, action = blocked ? {nil, nil} : body_interaction_at(px, py)
-        note_citation_hover(action)
+        note_citation_hover(blocked ? nil : citation_marker_at(px, py))
         note_embed_follow_hover(action)
         note_table_row_hover(action)
         # `#followable_link?` rather than `#dangling_link?` since #156:

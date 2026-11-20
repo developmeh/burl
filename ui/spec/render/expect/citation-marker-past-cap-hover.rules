@@ -1,0 +1,8 @@
+# Plan 188's backlog: a marker past MAX_CITATIONS (64) is drawn and inert
+# -- no `cite:` action, so no click and no hand -- and hovering it named no
+# source, because the footer's hover read the action under the pointer.
+# Now the hover finds a marker by its number (`StyledSpan#cite`), so the
+# pointer on marker 65 names its source as any other marker's does.
+mode Tree
+selected 5
+footer_file 65  A nested note
