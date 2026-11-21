@@ -34,8 +34,27 @@ module Burl
       # rewriting somebody's real `~/.config/burl` (`Serve::Host`'s own
       # reason for its unsaved default key).
       def initialize(@host_key : Serve::HostKey, @identity : Identity::Store, @stopped : Serve::Stopped,
-                     @log : IO? = STDERR)
+                     @log : IO? = STDERR,
+                     # How each notebook finds the address it advertises,
+                     # and builds its responder: `Serve::Host`'s own two
+                     # seams, which a spec replaces.
+                     @source_address : Proc(String?) = -> { Discovery.source_address },
+                     @responder_for : Proc(Discovery::Advert, Discovery::Responder)? = nil)
         @entries = {} of String => Entry
+        @bound = nil.as(Socket::IPAddress?)
+      end
+
+      # The router is bound to `bound`: each notebook now served, and each
+      # one served later, advertises itself on the LAN at its own path
+      # (plan 1629, ROUTER-6). A loopback bind advertises nothing.
+      def announce(bound : Socket::IPAddress) : Nil
+        @bound = bound
+        @entries.each_value(&.host.announce(bound))
+      end
+
+      # The adverts in force, one per notebook that has one.
+      def adverts : Array(Discovery::Advert)
+        @entries.values.compact_map(&.host.advert)
       end
 
       # Opens `notebook` and starts answering it. A notebook in another
@@ -55,8 +74,12 @@ module Burl
             pairing: false,
             home_root: -> { @identity.for_file(database.path) },
             stopped: ->(fingerprint : String) { @stopped.stopped?(fingerprint) },
-            mount: "#{PREFIX}#{notebook.name}")
+            mount: "#{PREFIX}#{notebook.name}",
+            source_address: @source_address, responder_for: @responder_for)
           @entries[notebook.name] = Entry.new(host, database, gate)
+          if bound = @bound
+            host.announce(bound)
+          end
         rescue ex
           database.close
           raise ex
@@ -65,6 +88,9 @@ module Burl
 
       def unserve(name : String) : Nil
         if entry = @entries.delete(name)
+          # The host first, so its advert says goodbye before the notebook
+          # closes.
+          entry.host.close
           entry.database.close
         end
       end

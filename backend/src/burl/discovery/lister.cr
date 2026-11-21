@@ -367,7 +367,10 @@ module Burl
         fingerprint = advert.fingerprint
         return if fingerprint && fingerprint == @own_fingerprint
         address = advert.addresses.first? || heard.from.address
-        key = fingerprint || "#{address}:#{advert.port}"
+        path = advert.path || ""
+        # The path is part of the key: one router is one machine key and
+        # one port, and each notebook it serves is its own row.
+        key = "#{fingerprint || "#{address}:#{advert.port}"}#{path}"
         @mutex.synchronize do
           existing = @rows[key]?
           if advert.withdrawn?
@@ -384,6 +387,7 @@ module Burl
             sources: sources,
             fingerprint: fingerprint,
             last_answered: Time.utc,
+            path: path,
           )
           @answered << key
         end
@@ -435,7 +439,7 @@ module Burl
                        last_answered : Time? = row.last_answered,
                        misses : Int32 = row.misses) : Listing::Row
         Listing::Row.new(row.name, row.host, row.address, row.port, sources,
-          row.fingerprint, last_answered, misses, row.name_recorded_at)
+          row.fingerprint, last_answered, misses, row.name_recorded_at, row.path)
       end
 
       private def log(line : String) : Nil

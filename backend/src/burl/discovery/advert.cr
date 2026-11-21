@@ -86,6 +86,7 @@ module Burl
       KEY_VERSION     = "v"
       KEY_NAME        = "name"
       KEY_FINGERPRINT = "fp"
+      KEY_PATH        = "path"
 
       # RFC 6763 §6.4 recommends 9 characters or fewer for a key and
       # ~200 bytes for the whole record. The cap here is on what is
@@ -102,12 +103,20 @@ module Burl
       # spelling, which is OpenSSH's.
       FINGERPRINT = /\ASHA256:[A-Za-z0-9+\/]{43}\z/
 
+      # A mount with its closing slash: lowercase labels, nothing that
+      # could climb out of the port (`..`) or name another host (`//`).
+      PATH = /\A(\/[a-z0-9][a-z0-9-]*)+\/\z/
+
       getter instance : String
       getter host : String
       getter port : UInt16
       getter addresses : Array(String)
       getter display_name : String
       getter fingerprint : String?
+      # Where on the port this notebook answers, such as `/n/recipes/`,
+      # for a notebook a router serves (plan 1629, ROUTER-6); nil for a
+      # `serve`, which owns the whole port.
+      getter path : String?
       # The PTR record's TTL. Zero only in a goodbye (RFC 6762 §10.1).
       getter ttl : UInt32
 
@@ -115,9 +124,13 @@ module Burl
                      @addresses : Array(String) = [] of String,
                      display_name : String? = nil,
                      @fingerprint : String? = nil,
+                     @path : String? = nil,
                      @ttl : UInt32 = Responder::TTL)
         @display_name = self.class.legible!(display_name || @instance)
         raise Refused.new("an advert has no port") if @port.zero?
+        if path = @path
+          raise Refused.new("#{path.inspect} is not a path a notebook answers under, such as /n/recipes/") unless path.matches?(PATH)
+        end
         if fp = @fingerprint
           raise Refused.new("#{fp.inspect} is not a SHA256 fingerprint") unless fp.matches?(FINGERPRINT)
         end
@@ -133,7 +146,7 @@ module Burl
         # An address if there is one, because `<host>.local` needs an
         # mDNS resolver the client may not have -- the whole point of the
         # A record riding along in the additional section.
-        "http://#{@addresses.first? || @host}:#{@port}"
+        "http://#{@addresses.first? || @host}:#{@port}#{@path}"
       end
 
       def withdrawn? : Bool
@@ -148,7 +161,7 @@ module Burl
       # (plan 411 D1b, gap E). The display name leaves the suffix out,
       # because the list draws it from the fingerprint (frame 04).
       def self.serving(notebook : String, hostname : String, fingerprint : String,
-                       port : UInt16, address : String) : Advert
+                       port : UInt16, address : String, path : String? = nil) : Advert
         suffix = Listing.suffix(fingerprint)
         raise Refused.new("#{fingerprint.inspect} is not a SHA256 fingerprint") unless suffix && fingerprint.matches?(FINGERPRINT)
         machine = Machine.name(hostname) || raise Refused.new("#{hostname.inspect} has no first label to advertise")
@@ -161,6 +174,7 @@ module Burl
           addresses: [address],
           display_name: fit(label, MAX_NAME_BYTES),
           fingerprint: fingerprint,
+          path: path,
         )
       end
 
@@ -198,6 +212,9 @@ module Burl
         ]
         if fp = @fingerprint
           out << "#{KEY_FINGERPRINT}=#{fp}".to_slice
+        end
+        if path = @path
+          out << "#{KEY_PATH}=#{path}".to_slice
         end
         out
       end
@@ -249,6 +266,7 @@ module Burl
           addresses: addresses,
           display_name: pairs[KEY_NAME]?,
           fingerprint: pairs[KEY_FINGERPRINT]?,
+          path: pairs[KEY_PATH]?,
           ttl: ptr.ttl,
         )
       end
