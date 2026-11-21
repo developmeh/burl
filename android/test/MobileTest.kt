@@ -1,0 +1,150 @@
+import co.burl.droid.AnswerModel
+import co.burl.droid.AnswerModel.Choice
+import co.burl.droid.AnswerModel.Open
+import co.burl.droid.AnswerModel.Write
+import co.burl.droid.BellModel
+import co.burl.droid.Gestures
+import co.burl.droid.SyncWords
+import co.burl.droid.TreeModel
+
+// Run by the APK's build (android/flake-module.nix): a failure stops the
+// APK from being built. The decisions and words behind REVIEW 1588's
+// screens (plan 1507, DROID-SCREENS): the bell, the answer sheet, the
+// sync strip, snackbar and banner, and the four gestures.
+fun main() {
+    var failures = 0
+    fun check(what: String, ok: Boolean) {
+        if (!ok) { failures++; println("FAIL: $what") } else println("ok: $what")
+    }
+
+    // --- The bell (1588 §5 B) ---
+    val asked = listOf(
+        BellModel.Asked("s1", 1564, "REVIEW -- DROID-SCREENS", listOf("Plans", "Backlog"), "2026-11-20",
+            listOf(BellModel.Asking("l1", "header?", "single", 3), BellModel.Asking("l2", "search?", "single", 2))),
+        BellModel.Asked("s2", null, "Made here", emptyList(), "2026-11-19",
+            listOf(BellModel.Asking("l3", "home?", "single", 2))))
+    check("the bell counts every open question", BellModel.count(asked) == 3)
+    check("no pill when nothing is open", BellModel.badge(0) == null)
+    check("the pill caps at 99+", BellModel.badge(120) == "99+" && BellModel.badge(8) == "8")
+    check("the sheet's heading counts questions", BellModel.heading(3) == "3 open questions" && BellModel.heading(1) == "1 open question")
+    check("the sheet's subline counts notes and says to pull up", BellModel.subline(asked) == "In 2 notes. Pull up for all of them.")
+    check("a card's path line starts with home's id", BellModel.pathLine(asked[0]) == "1564 · Plans › Backlog")
+    check("a note the fork made has no id and no path", BellModel.pathLine(asked[1]) == "")
+
+    // --- The answer sheet (1588 §4 B) ---
+    val rec = AnswerModel.parts(Choice("(Recommended) Beside Pull, in the Serve panel. Cost: none. Buys: reach. Fails: nothing.", false, false, null))
+    check("a recommended option is marked and loses its prefix", rec.recommended && rec.head == "Beside Pull, in the Serve panel.")
+    check("cost, buys and fails fold under the option", rec.detail == "Cost: none. Buys: reach. Fails: nothing.")
+    // S24 run 1, D6: burl's notes mark a recommended option either way,
+    // leading "(Recommended) …" or trailing "… (recommended)"; note 1605's
+    // trailing one showed no Recommended, and the card's three-line cut
+    // then hid the marker itself.
+    val trailing = AnswerModel.parts(Choice("One amber cell at the row's right end, as drawn (recommended)", false, false, null))
+    check("a trailing (recommended) is marked and loses its suffix", trailing.recommended && trailing.head == "One amber cell at the row's right end, as drawn")
+    val shouted = AnswerModel.parts(Choice("(recommended) Lower case, leading", false, false, null))
+    check("the marker is read ignoring case", shouted.recommended && shouted.head == "Lower case, leading")
+    check("a mention of the word inside an option is not the marker",
+        !AnswerModel.parts(Choice("Take the (recommended) path's opposite, then decide", false, false, null)).recommended)
+    // S24 run 1, D5: the sheet's title and the bell's rows showed the
+    // question's marker ("... with? {single}").
+    check("a question's title loses its marker", AnswerModel.title("What does the board compare a seat's burl-mcp with? {single}") == "What does the board compare a seat's burl-mcp with?")
+    check("a stale multi's marker goes too", AnswerModel.title("Which? {multi stale}") == "Which?")
+    check("a title with no marker is unchanged", AnswerModel.title("Where does {it} go?") == "Where does {it} go?")
+    val plain = AnswerModel.parts(Choice("Right", false, false, null))
+    check("a plain option has nothing to fold", !plain.recommended && plain.head == "Right" && plain.detail == null)
+    check("a field shows its label, not its blank", AnswerModel.parts(Choice("Other: ___", false, true, "Other: ")).head == "Other…")
+    check("the counter reads as the frame", AnswerModel.counter(0, 2, "single") == "Question 1 of 2 · single")
+
+    val single = Open(2, "h", "Where?", "single", listOf(
+        Choice("A", false, false, null), Choice("B", false, false, null), Choice("Other: ___", false, true, "Other: ")))
+    check("a single pick is one tap", AnswerModel.writes(single, setOf(1), emptyMap()) == listOf(Write.Tap(1, true)))
+    check("no pick, nothing to save", !AnswerModel.canSave(single, emptySet(), emptyMap()))
+    check("Other ticked with nothing typed is not an answer", AnswerModel.writes(single, setOf(2), emptyMap()).isEmpty())
+    check("Other with text fills the field, trimmed",
+        AnswerModel.writes(single, setOf(2), mapOf(2 to "  mine  ")) == listOf(Write.Fill(2, "mine")))
+    val multi = Open(0, "h", "Which?", "multi", listOf(
+        Choice("L", true, false, null), Choice("R", false, false, null)))
+    check("a multi writes each change by the state it asks for",
+        AnswerModel.writes(multi, setOf(1), emptyMap()) == listOf(Write.Tap(0, false), Write.Tap(1, true)))
+    check("a multi left as it was writes nothing", AnswerModel.writes(multi, setOf(0), emptyMap()).isEmpty())
+
+    val steps = AnswerModel.Steps(listOf(single, multi))
+    check("the sheet starts on the first question", steps.current == single && !steps.done)
+    steps.pick(0); steps.pick(1)
+    check("a single keeps the last pick only", steps.pickedNow() == setOf(1))
+    steps.next()
+    check("next moves on", steps.current == multi)
+    check("a multi starts from what is ticked", steps.pickedNow() == setOf(0))
+    steps.pick(1)
+    check("a multi pick adds", steps.pickedNow() == setOf(0, 1) && steps.writesNow() == listOf(Write.Tap(1, true)))
+    steps.next()
+    check("past the last question the sheet is done", steps.done && steps.current == null)
+
+    // --- Sync (1588 §6 B and C) ---
+    check("before the pull reports, the strip says what it sends", SyncWords.strip(2, null, 0) == "Sending 2 answers…")
+    check("with nothing waiting, it asks home", SyncWords.strip(0, null, 0) == "Asking home what changed…")
+    val mb = 1024L * 1024L
+    check("during the pull, what was sent and how far",
+        SyncWords.strip(2, 31 * mb, 72 * mb) == "Sent 2 answers · bringing in changes, 31 of 72 MB…")
+    check("small sizes keep one decimal", SyncWords.mb(3 * mb + mb / 2) == "3.5")
+    check("an unknown total shows the bytes alone", SyncWords.strip(0, 12 * mb, 0) == "bringing in changes, 12 MB…")
+    check("the bar's share", SyncWords.fraction(36 * mb, 72 * mb) == 0.5f && SyncWords.fraction(null, 72 * mb) == 0f)
+    check("no strip word says upload or replace",
+        listOf(SyncWords.strip(2, null, 0), SyncWords.strip(2, mb, 2 * mb)).none {
+            it.contains("upload", true) || it.contains("replac", true) || it.contains("notebook", true)
+        })
+    check("the snackbar's title", SyncWords.snackTitle("nixos", "14:31") == "Synced with nixos at 14:31")
+    check("the snackbar's line", SyncWords.snackLine(2, 0, 3) == "2 answers merged · 3 notes changed")
+    check("a conflict is named", SyncWords.snackLine(1, 1, 1) == "1 answer merged · 1 conflict waits at home · 1 note changed")
+    check("a quiet sync says so", SyncWords.snackLine(0, 0, 0) == "nothing else changed")
+
+    fun row(sid: String, title: String, updated: String) = TreeModel.Row(0, sid, null, title, 0, "", null, updated)
+    val before = listOf(row("a", "A", "1"), row("b", "B", "1"), row("c", "C", "1"))
+    val after = listOf(row("a", "A", "1"), row("b", "B", "2"), row("d", "D", "1"))
+    check("the changed list: changed, new, then gone", SyncWords.changed(before, after) == listOf(
+        SyncWords.Change("b", "B", SyncWords.Kind.CHANGED), SyncWords.Change("d", "D", SyncWords.Kind.NEW),
+        SyncWords.Change("c", "C", SyncWords.Kind.GONE)))
+    check("a rename is a change", SyncWords.changed(listOf(row("a", "A", "1")), listOf(row("a", "A2", "1"))).size == 1)
+    check("nothing moved, nothing listed", SyncWords.changed(before, before).isEmpty())
+
+    check("the banner's title", SyncWords.bannerTitle("nixos") == "No answer from nixos")
+    check("the banner's line, with what waits",
+        SyncWords.bannerLine("192.168.1.42:7373", 10, 2) == "192.168.1.42:7373, 10 s. Nothing was sent. 2 answers wait on this phone.")
+    check("one answer waits", SyncWords.bannerLine("h:1", 3, 1).endsWith("1 answer waits on this phone."))
+    check("nothing waiting, no clause", SyncWords.bannerLine("h:1", 3, 0) == "h:1, 3 s. Nothing was sent.")
+    check("no answer is the banner's", SyncWords.unreachable("No answer from http://h:7373: nothing was sent. The host may not be serving."))
+    check("a refusal is not", !SyncWords.unreachable("the host answered 403: wrong code") && !SyncWords.unreachable(null))
+
+    // --- The pill's taps (S24 run 1, D1) ---
+    // Tree and the magnifier open the drawer; with it open, either closes
+    // it, as Paul reached for them to do ("the tree button and seach do not
+    // toggle so thats why i hit back to close them").
+    check("Tree opens a closed drawer", Gestures.pillTap(false, false) == Gestures.Drawer.OPEN)
+    check("the magnifier opens it searching", Gestures.pillTap(false, true) == Gestures.Drawer.OPEN_SEARCHING)
+    check("Tree closes an open drawer", Gestures.pillTap(true, false) == Gestures.Drawer.CLOSE)
+    check("the magnifier closes an open drawer", Gestures.pillTap(true, true) == Gestures.Drawer.CLOSE)
+
+    // --- The gestures (1588 §3) ---
+    check("pull down at the top syncs", Gestures.pullToSync(true, 5f, 200f, 150f))
+    check("not when the page is scrolled", !Gestures.pullToSync(false, 5f, 200f, 150f))
+    check("not a short pull", !Gestures.pullToSync(true, 0f, 100f, 150f))
+    check("not a diagonal one", !Gestures.pullToSync(true, 150f, 200f, 150f))
+
+    check("swipe right on the page opens the tree", Gestures.swipeForTree(300f, 1080f, 60f, false, 250f, 20f, 200f))
+    check("not from the left edge, which is Back", !Gestures.swipeForTree(30f, 1080f, 60f, false, 250f, 20f, 200f))
+    check("not from the right edge either", !Gestures.swipeForTree(1050f, 1080f, 60f, false, 250f, 20f, 200f))
+    check("not on a table or code block that scrolls sideways", !Gestures.swipeForTree(300f, 1080f, 60f, true, 250f, 20f, 200f))
+    check("not a mostly vertical swipe", !Gestures.swipeForTree(300f, 1080f, 60f, false, 250f, 200f, 200f))
+    check("not a left swipe", !Gestures.swipeForTree(300f, 1080f, 60f, false, -250f, 0f, 200f))
+
+    check("swipe up from Answer answers", Gestures.swipeToAnswer(true, 2000f, 2340f, 60f, 10f, -200f, 150f))
+    check("not from elsewhere", !Gestures.swipeToAnswer(false, 2000f, 2340f, 60f, 10f, -200f, 150f))
+    check("not from the home-swipe zone at the very bottom", !Gestures.swipeToAnswer(true, 2300f, 2340f, 60f, 10f, -200f, 150f))
+    check("not a downward swipe", !Gestures.swipeToAnswer(true, 2000f, 2340f, 60f, 10f, 200f, 150f))
+
+    if (failures > 0) {
+        println("$failures check(s) failed")
+        kotlin.system.exitProcess(1)
+    }
+    println("all mobile checks passed")
+}

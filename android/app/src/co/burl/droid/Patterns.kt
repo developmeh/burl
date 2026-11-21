@@ -1,0 +1,36 @@
+package co.burl.droid
+
+// Every regular expression the app compiles, in one place, so the build
+// can compile each one with the engine the phone uses (S24 run 1, defect
+// D3, on note 1564).
+//
+// Android's java.util.regex is ICU4C's regex underneath, and ICU refuses
+// some patterns the desktop JVM accepts: an unescaped `}` crashed a tap on
+// a bell row ("Syntax error in regexp pattern near index 29"), while every
+// JVM test of the same code passed. So the build lists `ALL` (test/
+// PatternsList.kt) and compiles each pattern with ICU4C's `uregex_open`
+// (test/icu_check.c), and a pattern anywhere else in the app fails the
+// build (flake-module.nix greps for one). Write `}` and `]` escaped when
+// they are literal.
+object Patterns {
+    // BurlLink: a note or line stable id, and a burl link inside text.
+    const val SID = "[0-9a-f]{16,64}"
+    const val BURL_LINK = "burl://note/[0-9a-fA-F]+(#[0-9a-fA-F]+)?"
+
+    // Findable (BurlLink.kt): the markdown a line's text is stripped of, to
+    // find it on its published page.
+    const val HEADING = "^#{1,6}\\s+"
+    const val QUOTE = "^>\\s?"
+    const val LIST_ITEM = "^([-*+]|\\d+[.)])\\s+(\\[[ xX]]\\s+)?"
+    const val QUESTION_MARKER = "\\s*\\{(single|multi)( stale)?\\}\\s*$"
+    const val WIKILINK = "\\[\\[([^\\]|]*\\|)?([^\\]]*)]]"
+    const val MD_LINK = "\\[([^\\]]*)]\\([^)]*\\)"
+    const val EMPHASIS = "[*_`~]"
+    const val RULE_OR_TABLE_DELIMITER = "^-{3,}$|^\\|?[-: |]+$"
+
+    // AnswerModel: where an option's cost, buys and fails begin.
+    const val DETAIL = "\\s(Cost|Buys|Fails):"
+
+    val ALL = listOf(SID, BURL_LINK, HEADING, QUOTE, LIST_ITEM, QUESTION_MARKER, WIKILINK, MD_LINK,
+        EMPHASIS, RULE_OR_TABLE_DELIMITER, DETAIL)
+}

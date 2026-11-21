@@ -279,6 +279,7 @@ fun jni_tree = "Java_co_burl_droid_Engine_tree"(env : LibJNI::JNIEnv, this : Voi
             json.field "open", row.open
             json.field "page", row.page
             json.field "home", row.home_id
+            json.field "updated", row.updated_at
           end
         end
       end
@@ -307,6 +308,81 @@ fun jni_land = "Java_co_burl_droid_Engine_land"(env : LibJNI::JNIEnv, this : Voi
       end
     else
       ""
+    end
+  end
+end
+
+# Engine.bell(): every open question in the copy, by note, newest note
+# first, as JSON [{"sid", "title", "path": [...], "updated", "questions":
+# [{"line", "title", "kind", "options"}]}] (plan 1507, DROID-SCREENS: the
+# bell). A question's `line` is its heading's line id: Engine.land takes it.
+fun jni_bell = "Java_co_burl_droid_Engine_bell"(env : LibJNI::JNIEnv, this : Void*) : Void*
+  BurlJni.answer(env) do
+    JSON.build do |json|
+      json.array do
+        BurlJni.engine.bell.each do |asked|
+          json.object do
+            json.field "sid", asked.note_sid
+            json.field "home", asked.home_id
+            json.field "title", asked.title
+            json.field "path", asked.path
+            json.field "updated", asked.updated_at
+            json.field "questions" do
+              json.array do
+                asked.questions.each do |q|
+                  json.object do
+                    json.field "line", q.line_sid
+                    json.field "title", q.title
+                    json.field "kind", q.kind
+                    json.field "options", q.options
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
+# Engine.answerText(note, question, option, text): fills a short-answer
+# field ("Other: ___") with `text`, as the answer sheet's Other field does
+# (REVIEW 1588 §4 B), and answers the page's path as Engine.answer does.
+fun jni_answer_text = "Java_co_burl_droid_Engine_answerText"(env : LibJNI::JNIEnv, this : Void*, note : Int64, question : Int32, option : Int32, text : Void*) : Void*
+  BurlJni.answer(env) { BurlJni.engine.answer_text(note, question, option, BurlJni.from_jstring(env, text)) }
+end
+
+# Engine.questions(note): note `note`'s open questions, for the answer
+# sheet (REVIEW 1588 §4 B), as JSON [{"index", "line", "title", "kind",
+# "choices": [{"text", "checked", "field", "label"}]}]. `index`
+# is what Engine.answer and Engine.answerText take as `question`, and a
+# choice's place in `choices` is their `option`.
+fun jni_questions = "Java_co_burl_droid_Engine_questions"(env : LibJNI::JNIEnv, this : Void*, note : Int64) : Void*
+  BurlJni.answer(env) do
+    JSON.build do |json|
+      json.array do
+        BurlJni.engine.questions(note).each do |q|
+          json.object do
+            json.field "index", q.index
+            json.field "line", q.line_sid
+            json.field "title", q.title
+            json.field "kind", q.kind
+            json.field "choices" do
+              json.array do
+                q.choices.each do |c|
+                  json.object do
+                    json.field "text", c.text
+                    json.field "checked", c.checked
+                    json.field "field", c.field
+                    json.field "label", c.label
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
     end
   end
 end

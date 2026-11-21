@@ -204,3 +204,37 @@ describe Burl::PhoneEngine do
     end
   end
 end
+
+describe "Burl::PhoneEngine#answer_text (plan 1507, DROID-SCREENS: the answer sheet's Other field, REVIEW 1588 §4 B)" do
+  it "fills the Other field with the text, ticks it, and unticks a {single}'s other choice" do
+    with_phone_copy do |_home, engine, note_id, _copy, pages|
+      engine.publish(pages)
+      engine.answer(note_id, 0, 0) # Option A first, so the fill must untick it
+      answers(engine.db, note_id).should eq(["Option A"])
+      page = engine.answer_text(note_id, 0, 2, "Neither, a third way")
+      answers(engine.db, note_id).should eq(["Other: Neither, a third way"])
+      File.read(page).should contain("Neither, a third way")
+    end
+  end
+
+  it "refills a filled field, replacing its answer" do
+    with_phone_copy do |_home, engine, note_id, _copy, pages|
+      engine.publish(pages)
+      engine.answer_text(note_id, 0, 2, "first")
+      engine.answer_text(note_id, 0, 2, "second")
+      answers(engine.db, note_id).should eq(["Other: second"])
+    end
+  end
+
+  it "refuses text the field cannot hold, a choice, or a closed question, and writes nothing" do
+    with_phone_copy do |_home, engine, note_id, _copy, pages|
+      engine.publish(pages)
+      before = Burl::Notes.new(engine.db.db).find(note_id).not_nil!.body
+      expect_raises(Burl::PhoneEngine::Refused) { engine.answer_text(note_id, 0, 2, "   ") }
+      expect_raises(Burl::PhoneEngine::Refused) { engine.answer_text(note_id, 0, 2, "two\nlines") }
+      expect_raises(Burl::PhoneEngine::Refused) { engine.answer_text(note_id, 0, 0, "Option A is a choice") }
+      expect_raises(Burl::PhoneEngine::Refused) { engine.answer_text(note_id, 1, 0, "no such question") }
+      Burl::Notes.new(engine.db.db).find(note_id).not_nil!.body.should eq(before)
+    end
+  end
+end

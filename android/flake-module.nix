@@ -171,10 +171,10 @@
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/CopyAge.kt test/CopyAgeTest.kt -d copyage-test.jar
           java -cp copyage-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar CopyAgeTestKt
           # The tree drawer's rows and badges (DROID-SCREENS).
-          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/TreeModel.kt app/src/co/burl/droid/BurlLink.kt test/TreeModelTest.kt -d tree-test.jar
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/TreeModel.kt app/src/co/burl/droid/BurlLink.kt app/src/co/burl/droid/Patterns.kt test/TreeModelTest.kt -d tree-test.jar
           java -cp tree-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar TreeModelTestKt
           # Which strings open as burl links, and what a page searches for.
-          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/BurlLink.kt test/BurlLinkTest.kt -d link-test.jar
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/BurlLink.kt app/src/co/burl/droid/Patterns.kt test/BurlLinkTest.kt -d link-test.jar
           java -cp link-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar BurlLinkTestKt
           # The link policy's own test, on the JVM, before anything is
           # packaged: a wrong answer fails the build.
@@ -186,6 +186,31 @@
           java -cp syncoutcome-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar SyncOutcomeTestKt
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/LocalNetwork.kt test/LocalNetworkTest.kt -d localnet-test.jar
           java -cp localnet-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar LocalNetworkTestKt
+          # REVIEW 1588's screens: the bell, the answer sheet, sync's words and
+          # the four gestures (DROID-SCREENS).
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/BellModel.kt app/src/co/burl/droid/AnswerModel.kt \
+            app/src/co/burl/droid/SyncWords.kt app/src/co/burl/droid/Gestures.kt app/src/co/burl/droid/TreeModel.kt \
+            app/src/co/burl/droid/BurlLink.kt app/src/co/burl/droid/Patterns.kt test/MobileTest.kt -d mobile-test.jar
+          java -cp mobile-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar MobileTestKt
+          # The fixes from the S24's first run (DROID-SCREENS, note 1564):
+          # one engine thread per process (D8), and a sheet whose content
+          # scrolls to the screen's foot (D4).
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/EngineThread.kt test/EngineThreadTest.kt -d engine-test.jar
+          java -cp engine-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar EngineThreadTestKt
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/SheetGeometry.kt test/SheetGeometryTest.kt -d sheet-test.jar
+          java -cp sheet-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar SheetGeometryTestKt
+          # Every regex the app compiles, compiled again with ICU4C, the
+          # engine under Android's java.util.regex (D3: a `}` the JVM took
+          # crashed the phone). A pattern outside Patterns.kt would escape
+          # the check, so one fails the build.
+          if grep -rnE 'Regex\("|toRegex\(|Pattern\.compile' app/src --include=*.kt | grep -v '/Patterns.kt:'; then
+            echo "a regex outside Patterns.kt: add it there, so ICU compiles it" >&2
+            exit 1
+          fi
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/Patterns.kt test/PatternsList.kt -d patterns.jar
+          java -cp patterns.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar PatternsListKt > patterns.txt
+          $CC -I${pkgs.icu.dev}/include test/icu_check.c -L${pkgs.icu}/lib -licui18n -licuuc -o icu-check
+          LD_LIBRARY_PATH=${pkgs.icu}/lib ./icu-check < patterns.txt
           cd app
           kotlinc -no-reflect -jvm-target 17 -cp "$JAR" src -d classes.jar
           mkdir dex

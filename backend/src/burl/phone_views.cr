@@ -36,8 +36,11 @@ module Burl
     # `home_ids`, or the note's own id in a copy that has none (home
     # itself, or a Save As of home). Nil for a note a fork made itself,
     # such as its "Linked from home" folder.
+    # `updated_at` is when the note last changed, as stored: the app keeps
+    # the rows from before a sync and lists the notes whose stamp moved,
+    # the snackbar's "See what" (REVIEW 1588 §6 B).
     record TreeRow, id : Int64, stable_id : String, parent_id : Int64?, title : String, open : Int32,
-      page : String, home_id : Int64?
+      page : String, home_id : Int64?, updated_at : String
 
     # Every live note of the copy, parents before children and siblings in
     # their `sort_key` order: the order the desktop's tree draws. Archived
@@ -62,7 +65,7 @@ module Burl
         kids[parent]?.try &.each do |n|
           home_id = home_ids.empty? ? n.id : home_ids[n.stable_id]?
           rows << TreeRow.new(n.id, n.stable_id, parent, n.title, open[n.id]? || 0,
-            File.join(HtmlExport::NOTES_DIR, HtmlExport.filename_for(n)), home_id)
+            File.join(HtmlExport::NOTES_DIR, HtmlExport.filename_for(n)), home_id, n.updated_at)
           walk.call(n.id)
         end
         nil
@@ -97,6 +100,84 @@ module Burl
         (q.line..last).includes?(index)
       end
       Landing.new(id, note.title, page, index.to_i32, question.try(&.to_i32), lines[index]?)
+    end
+
+    # One open question as the bell lists it (android-bell.svg, asked on
+    # note 1564): its heading's line id, which a tap lands on as a burl
+    # link does, and what the row shows.
+    record Asking, line_sid : String, title : String, kind : String, options : Int32
+
+    # A note holding open questions: its stable id, its id at home (the
+    # tree's `home_id`, which the sheet's path line starts with: "1564 ·
+    # Plans › Backlog"), its title, the titles above it in the copy
+    # (outermost first), when it last changed, and its open questions in
+    # body order.
+    record Asked, note_sid : String, home_id : Int64?, title : String, path : Array(String),
+      updated_at : String, questions : Array(Asking)
+
+    # Every open question in the copy, by note, the note changed most
+    # recently first. Open as the desktop's bell counts open
+    # (`Bell#open_questions`), so the two never disagree about a copy.
+    def bell : Array(Asked)
+      notes = Notes.new(@db.db)
+      out = [] of Asked
+      home_ids = Fork.home_ids(@db)
+      Bell.new(@db.db, notes).open_questions.each do |(note_id, heads)|
+        note = notes.find(note_id) || next
+        blocks = notes.blocks.of(note_id)
+        questions = BurlMd.questions(note.body)
+        asking = heads.compact_map do |line|
+          q = questions.find { |found| found.line == line } || next
+          sid = blocks[line]?.try(&.stable_id) || next
+          Asking.new(sid, q.title, q.kind.to_s.downcase, q.items.size.to_i32)
+        end
+        next if asking.empty?
+        home_id = home_ids.empty? ? note.id : home_ids[note.stable_id]?
+        out << Asked.new(note.stable_id, home_id, note.title, path_of(notes, note), note.updated_at, asking)
+      end
+      out.sort_by! { |a| {a.updated_at, a.note_sid} }.reverse!
+    end
+
+    # One option as the answer sheet draws it (REVIEW 1588 §4 B): its text
+    # as written, whether it is ticked, and whether it is a short-answer
+    # field ("Other: ___"), which takes text (`#answer_text`) rather than a
+    # tap. `label` is the field's text before its blank ("Other: ").
+    record Choice, text : String, checked : Bool, field : Bool, label : String?
+
+    # One open question of a note, as the answer sheet steps through them:
+    # `index` is its place among the note's questions, which `#answer` and
+    # `#answer_text` take; `line_sid` its heading's line id.
+    record Open, index : Int32, line_sid : String, title : String, kind : String, choices : Array(Choice)
+
+    # The open questions of note `note_id`, in body order: those the bell
+    # counts open, so "Answer N" and the sheet agree with the bell. Empty
+    # for a note with none, or one not in the copy.
+    def questions(note_id : Int64) : Array(Open)
+      notes = Notes.new(@db.db)
+      note = notes.find(note_id) || return [] of Open
+      heads = Bell.new(@db.db, notes).open_questions.find { |(id, _)| id == note_id }.try(&.[1]) || return [] of Open
+      blocks = notes.blocks.of(note_id)
+      found = BurlMd.questions(note.body)
+      heads.compact_map do |line|
+        index = found.index { |q| q.line == line } || next
+        q = found[index]
+        sid = blocks[line]?.try(&.stable_id) || next
+        choices = q.items.map { |item| Choice.new(item.text, item.checked?, item.field?, item.label) }
+        Open.new(index.to_i32, sid, q.title, q.kind.to_s.downcase, choices)
+      end
+    end
+
+    # The titles above `note` in this copy, outermost first.
+    private def path_of(notes : Notes, note : Note) : Array(String)
+      titles = [] of String
+      seen = Set(Int64).new
+      at = note.parent_id
+      while at && seen.add?(at)
+        parent = notes.find(at) || break
+        titles.unshift(parent.title)
+        at = parent.parent_id
+      end
+      titles
     end
   end
 end

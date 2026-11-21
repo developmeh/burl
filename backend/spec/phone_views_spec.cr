@@ -197,3 +197,118 @@ describe "Burl::PhoneEngine#tree's home ids (search by id)" do
     end
   end
 end
+
+describe "Burl::PhoneEngine#bell (plan 1507, DROID-SCREENS: the bell, asked on 1564)" do
+  it "lists each note's open questions with the line a tap lands on, the newest note first" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      work = notes.create(nil, "Work", body: "")
+      older = notes.create(work.id, "Older review",
+        body: "Intro.\n\n## Shipped? {single}\n\n- [x] Yes\n- [ ] No\n\n## Which way? {multi}\n\n- [ ] Left\n- [ ] Right\n- [ ] Other: ___\n")
+      newer = notes.create(work.id, "Newer review", body: "## Now? {single}\n\n- [ ] Yes\n- [ ] No\n")
+      notes.create(work.id, "Closed", body: "## Gone? {single stale}\n\n- [ ] A\n- [ ] B\n")
+      db.db.exec("UPDATE notes SET updated_at = '2026-11-18T10:00:00.000Z' WHERE id = ?", older.id)
+      db.db.exec("UPDATE notes SET updated_at = '2026-11-19T10:00:00.000Z' WHERE id = ?", newer.id)
+
+      asked = Burl::PhoneEngine.new(db).bell
+      asked.map(&.title).should eq(["Newer review", "Older review"])
+      asked.last.path.should eq(["Work"])
+      asked.last.note_sid.should eq(older.stable_id)
+
+      # The answered question is not listed; the open one is, by its heading.
+      which = asked.last.questions.should_not be_empty
+      which.map(&.title).should eq(["Which way?"])
+      which.first.kind.should eq("multi")
+      which.first.options.should eq(3)
+      heading_sid = notes.blocks.of(older.id).find! { |b| b.text == "## Which way? {multi}" }.stable_id
+      which.first.line_sid.should eq(heading_sid)
+
+      # And that line lands on the question's card, as a burl link would.
+      landing = Burl::PhoneEngine.new(db).land(older.stable_id, which.first.line_sid).not_nil!
+      landing.question.should eq(1)
+    end
+  end
+
+  it "is empty when nothing is open" do
+    with_test_db do |db|
+      Burl::Notes.new(db.db).create(nil, "Answered", body: "## Done? {single}\n\n- [x] A\n- [ ] B\n")
+      Burl::PhoneEngine.new(db).bell.should be_empty
+    end
+  end
+end
+
+describe "Burl::PhoneEngine#bell's home ids (the sheet's path line, REVIEW 1588 §5 B)" do
+  it "gives each note of a fork its id at home, not the fork's own" do
+    with_test_db do |home|
+      notes = Burl::Notes.new(home.db)
+      3.times { |i| notes.create(nil, "Before #{i}", body: "") }
+      plan = notes.create(nil, "Plan", body: "")
+      review = notes.create(plan.id, "Review", body: "## Now? {single}\n\n- [ ] Yes\n- [ ] No\n")
+      home.save
+      with_scratch_path do |fork_path|
+        Burl::Fork.write!(home, plan.id, fork_path)
+        engine = Burl::PhoneEngine.new(Burl::Database.open(fork_path))
+        begin
+          asked = engine.bell
+          asked.map { |a| {a.title, a.home_id} }.should eq([{"Review", review.id}])
+          engine.tree.find! { |r| r.title == "Review" }.id.should_not eq(review.id) # the fixture: ids differ
+        ensure
+          engine.close
+        end
+      end
+    end
+  end
+end
+
+describe "Burl::PhoneEngine#tree's updated_at (the sync snackbar's \"See what\", REVIEW 1588 §6 B)" do
+  it "carries each note's stored stamp, which a body write moves and leaves the others' alone" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      a = notes.create(nil, "A", body: "one")
+      b = notes.create(nil, "B", body: "two")
+      db.db.exec("UPDATE notes SET updated_at = '2026-11-18T10:00:00.000Z'")
+      engine = Burl::PhoneEngine.new(db)
+      before = engine.tree.to_h { |r| {r.title, r.updated_at} }
+      before.should eq({"A" => "2026-11-18T10:00:00.000Z", "B" => "2026-11-18T10:00:00.000Z"})
+      notes.set_body(a.id, "one, changed")
+      after = engine.tree.to_h { |r| {r.title, r.updated_at} }
+      after["A"].should_not eq(before["A"])
+      after["B"].should eq(before["B"])
+      notes.find(b.id).not_nil!.updated_at.should eq(after["B"])
+    end
+  end
+end
+
+describe "Burl::PhoneEngine#questions (the answer sheet, REVIEW 1588 §4 B)" do
+  it "lists a note's open questions in body order, by the index Engine.answer takes, with each choice" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      body = "## Done? {single}\n\n- [x] A\n- [ ] B\n\n" \
+             "## Gone? {single stale}\n\n- [ ] C\n- [ ] D\n\n" \
+             "## Which? {multi}\n\n- [ ] (Recommended) Left. Cost: none.\n- [ ] Right\n- [ ] Other: ___\n\n" \
+             "## Name? {single}\n\n- [ ] Other: ___\n- [ ] Plain\n"
+      note = notes.create(nil, "Review", body: body)
+      open = Burl::PhoneEngine.new(db).questions(note.id)
+      # Answered and stale questions are left out; the index is the
+      # question's place among all of the note's, as `#answer` counts.
+      open.map { |q| {q.index, q.title, q.kind} }.should eq([{2, "Which?", "multi"}, {3, "Name?", "single"}])
+      which = open.first
+      which.choices.map { |c| {c.text, c.checked, c.field, c.label} }.should eq([
+        {"(Recommended) Left. Cost: none.", false, false, nil},
+        {"Right", false, false, nil},
+        {"Other: ___", false, true, "Other: "},
+      ])
+      heading = notes.blocks.of(note.id).find! { |b| b.text == "## Which? {multi}" }.stable_id
+      which.line_sid.should eq(heading)
+    end
+  end
+
+  it "is empty for a note with nothing open, and for a note not in the copy" do
+    with_test_db do |db|
+      note = Burl::Notes.new(db.db).create(nil, "Answered", body: "## Done? {single}\n\n- [x] A\n- [ ] B\n")
+      engine = Burl::PhoneEngine.new(db)
+      engine.questions(note.id).should be_empty
+      engine.questions(999_999_i64).should be_empty
+    end
+  end
+end
