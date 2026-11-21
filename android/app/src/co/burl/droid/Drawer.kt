@@ -35,11 +35,13 @@ class Drawer(private val a: Activity, private val s: Screens) {
     // on top. `showing` is the note on the page, or null.
     // `onOpenLink` opens what a search by id names, as a burl link lands.
     // `focusSearch` (the pill's Search, REVIEW 1588 §2 C) opens it with the
-    // search box focused and the keyboard up.
+    // search box focused and the keyboard up. `count` is DROID-MULTI m1's
+    // "4 ▾" at the head, the notebooks on the phone; a tap on the head
+    // calls `onNotebooks`, the list (m2).
     fun build(model: TreeModel, title: String, subline: String, showing: Long?,
               onOpen: (TreeModel.Row) -> Unit, onOpenLink: (BurlLink) -> Unit,
               onLink: () -> Unit, onClose: () -> Unit, focusSearch: Boolean = false, bottomRoom: Int = 0,
-              phone: PhoneRow? = null): View {
+              phone: PhoneRow? = null, count: String? = null, onNotebooks: (() -> Unit)? = null): View {
         showing?.let { expanded += model.ancestors(it) }
         val over = FrameLayout(a)
         over.addView(View(a).apply {
@@ -55,10 +57,25 @@ class Drawer(private val a: Activity, private val s: Screens) {
             // 1, D1 and D9), so the panel keeps room for it at its foot.
             setPadding(0, 0, 0, bottomRoom)
         }
-        panel.addView(s.text(title, 18f, bold = true).apply {
-            isSingleLine = true; ellipsize = TextUtils.TruncateAt.END
-        }, margins(20, 22, 16, 0))
-        panel.addView(s.text(subline, 12f, Palette.MUTED), margins(20, 4, 16, 0))
+        // The head: on a panel-coloured card with the count at its end when
+        // the phone holds notebooks (m1), as the bare title before.
+        val head = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            if (count != null) {
+                background = s.rounded(Palette.PANEL, 10f)
+                setPadding(s.dp(12), s.dp(8), s.dp(12), s.dp(8))
+                contentDescription = "Notebooks on this phone"
+                onNotebooks?.let { go -> setOnClickListener { go() } }
+            }
+        }
+        val words = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        words.addView(s.text(title, 18f, bold = true).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END })
+        words.addView(s.text(subline, 12f, Palette.MUTED), LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = s.dp(4) })
+        head.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (count != null) head.addView(s.text(count, 14f, Palette.MUTED, bold = true))
+        if (count != null) panel.addView(head, margins(12, 12, 12, 0)) else panel.addView(head, margins(20, 22, 16, 0))
 
         val search = EditText(a).apply {
             hint = "Search titles, or an id"

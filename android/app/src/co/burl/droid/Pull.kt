@@ -242,11 +242,20 @@ class Screens(private val a: Activity) {
 
     // android-connect.svg: home's address and the code at home. `problem`
     // is what went wrong last time, shown above the code so the person
-    // sees why they are here again.
+    // sees why they are here again. `from` is a notebook picked from what
+    // the phone found on this network (DROID-MULTI, m3r-add-code): its
+    // address is the advert's, path included, shown rather than typed.
     fun connect(address: String, purpose: Purpose, problem: String?, back: () -> Unit,
-                onConnect: (address: String, code: String) -> Unit): View {
+                onConnect: (address: String, code: String) -> Unit, from: Found.Row? = null): View {
         val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(18), 0, dp(16)) }
-        body.addView(text("Home's address", 12f, Palette.MUTED, bold = true), lp())
+        if (from != null) {
+            body.addView(text("From", 12f, Palette.MUTED, bold = true), lp())
+            body.addView(text(if (from.machine.isEmpty()) from.title else "${from.title} on ${from.machine}", 16f, bold = true),
+                lp(top = 8))
+            body.addView(text(from.address, 13f, Palette.MUTED), lp(top = 4))
+        }
+        val addressLabel = text("Home's address", 12f, Palette.MUTED, bold = true)
+        body.addView(addressLabel, lp())
         val field = EditText(a).apply {
             setText(address)
             // Neutral, and prefilled from the remembered address once there
@@ -260,8 +269,13 @@ class Screens(private val a: Activity) {
             setPadding(dp(14), 0, dp(14), 0)
         }
         body.addView(field, lp(h = dp(48), top = 8))
-        body.addView(text("The address burl serve listens on, over your VPN. Asked once; Sync remembers it.",
-            12f, Palette.MUTED), lp(top = 8))
+        val addressNote = text("The address burl serve listens on, over your VPN. Asked once; Sync remembers it.",
+            12f, Palette.MUTED)
+        body.addView(addressNote, lp(top = 8))
+        if (from != null) {
+            field.setText(from.baseUrl)
+            for (v in listOf(addressLabel, field, addressNote)) v.visibility = View.GONE
+        }
         if (problem != null) {
             body.addView(text(problem, 13f, Palette.NOTE), lp(top = 14))
         }
@@ -270,8 +284,25 @@ class Screens(private val a: Activity) {
         lateinit var button: TextView
         val codes = codeRow { codes -> setEnabled(button, field.text.isNotBlank() && codes.code().length == 6) }
         body.addView(codes.view, lp(top = 10))
-        body.addView(text("Six digits that change every 30 s. Home's serve prints each one: on a service, in " +
-            "journalctl --user -u burl-serve -f", 12f, Palette.MUTED), lp(top = 24))
+        if (from == null) {
+            body.addView(text("Six digits that change every 30 s. Home's serve prints each one: on a service, in " +
+                "journalctl --user -u burl-serve -f", 12f, Palette.MUTED), lp(top = 24))
+        } else {
+            val where = if (from.address.contains("/n/")) "the router’s window" else "burl’s Serve panel there"
+            body.addView(text("Six digits that change every 30 s, shown beside ${from.title} in $where.",
+                12f, Palette.MUTED), lp(top = 24))
+            val then = LinearLayout(a).apply {
+                orientation = LinearLayout.VERTICAL
+                background = rounded(Palette.PANEL, 8f, Palette.RULE)
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+            }
+            then.addView(text("Then, with this one code", 14f, bold = true))
+            for ((i, step) in listOf("Pick the note to carry.", "The phone pulls it as a new notebook.",
+                    "It asks ${from.title} to pair.").withIndex()) {
+                then.addView(text("${i + 1}  $step", 13f), lp(top = 8, side = 0))
+            }
+            body.addView(then, lp(top = 20))
+        }
 
         val label = when (purpose) {
             is Purpose.Offer -> "Connect"
@@ -286,9 +317,13 @@ class Screens(private val a: Activity) {
             override fun afterTextChanged(s: Editable?) = codes.refresh()
         })
         codes.refresh()
-        val title = if (purpose is Purpose.Sync) "Sync with home" else "Connect to home"
+        val title = when {
+            from != null -> "Add ${from.title}"
+            purpose is Purpose.Sync -> "Sync with home"
+            else -> "Connect to home"
+        }
         val view = screen(bar(title, back, null), body, foot)
-        (if (address.isBlank()) field else codes.boxes[0]).requestFocus()
+        (if (address.isBlank() && from == null) field else codes.boxes[0]).requestFocus()
         return view
     }
 

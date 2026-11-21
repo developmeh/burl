@@ -47,4 +47,10 @@ object Gestures {
     fun swipeToAnswer(onAnswer: Boolean, startY: Float, height: Float, homeZone: Float,
                       dx: Float, dy: Float, threshold: Float): Boolean =
         onAnswer && startY < height - homeZone && -dy >= threshold && abs(dx) * 2 < -dy
+
+    // Swipe down on a banner at the foot to close it (FIX B2, REVIEW 1628,
+    // Paul: A). The banner sits above the pill, clear of the home-swipe
+    // zone, so only the direction and the distance decide.
+    fun swipeAwayBanner(dx: Float, dy: Float, threshold: Float): Boolean =
+        dy >= threshold && abs(dx) * 2 < dy
 }

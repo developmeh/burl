@@ -17,6 +17,11 @@ fun main() {
     val failed = SyncOutcome.parse("error:home did not answer", pending = 2)
     check("a sync that failed carries its reason and what still waits",
         failed == SyncOutcome(0, null, 0, 2, "home did not answer") && !failed.ok)
+    // FIX B3 (REVIEW 1628): a signed sync home refused with a named kind.
+    val refused = SyncOutcome.parse("refused:receive-off\tthe host answered 403: receiving is disabled on this host", pending = 1)
+    check("a refusal with a kind carries the kind, home's words and what still waits",
+        refused == SyncOutcome(0, null, 0, 1, "the host answered 403: receiving is disabled on this host", "receive-off") && !refused.ok)
+    check("an error has no kind", SyncOutcome.parse("error:home did not answer").refusal == null)
     check("a pending count reads off Engine.pending", SyncOutcome.count("ok:3") == 3)
     check("an unreadable count is -1", SyncOutcome.count("error:no copy") == -1)
 

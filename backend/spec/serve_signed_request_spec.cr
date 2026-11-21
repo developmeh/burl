@@ -140,6 +140,7 @@ private class SignedHome
   getter stranger : Burl::Identity::Root
   property stopped = Set(String).new
   property home_on = true
+  property receive = true
   property pairing = true
   # Where home is mounted (plan 1629): "" or "/n/recipes". A path a spec
   # passes to `get` or `signed` then names the mount itself.
@@ -161,7 +162,7 @@ private class SignedHome
   end
 
   def start! : Nil
-    host = Burl::Serve::Host.new(@db, @gate, log: nil, receive_enabled: true,
+    host = Burl::Serve::Host.new(@db, @gate, log: nil, receive_enabled: @receive,
       home_root: -> { @home_on ? @home.as(Burl::Identity::Root?) : nil },
       stopped: ->(fingerprint : String) { @stopped.includes?(fingerprint) }, pairing: @pairing,
       nonces: nonces, mount: @mount)
@@ -302,7 +303,9 @@ describe "Serve::Host's signed requests (ID1-PAIR)" do
   # refusals, told apart: a stopped machine whose signature verifies gets
   # 403 and the stopped header; a key not linked here, a bad signature,
   # and a stranger's signature naming the stopped machine all get the one
-  # 401, so nobody but the key's holder learns it was stopped.
+  # 401, so nobody but the key's holder learns it was stopped. Since FIX B3
+  # (REVIEW 1628) that 401 names its kind, "unlinked", and the property is
+  # that the three answers are the same answer, header and body included.
   it "tells a stopped machine it was stopped, and nobody else" do
     with_signed_home do |s|
       s.stopped << s.phone.fingerprint
@@ -313,17 +316,19 @@ describe "Serve::Host's signed requests (ID1-PAIR)" do
 
       unlinked = s.get("/roots", s.signed(s.stranger, "GET", "/roots", s.nonce))
       unlinked.status_code.should eq(401)
-      unlinked.headers[Burl::Serve::Host::REFUSAL_HEADER]?.should be_nil
+      unlinked.headers[Burl::Serve::Host::REFUSAL_HEADER]?.should eq("unlinked")
 
       bad = s.get("/roots", s.signed(s.phone, "GET", "/roots", s.nonce, host_fp: "SHA256:another-home"))
       bad.status_code.should eq(401)
-      bad.headers[Burl::Serve::Host::REFUSAL_HEADER]?.should be_nil
+      bad.headers[Burl::Serve::Host::REFUSAL_HEADER]?.should eq(unlinked.headers[Burl::Serve::Host::REFUSAL_HEADER]?)
+      bad.body.should eq(unlinked.body)
 
       forged = s.signed(s.stranger, "GET", "/roots", s.nonce)
       forged[Burl::Serve::SignedRequest::SIGNER_HEADER] = s.phone.fingerprint
       forged_answer = s.get("/roots", forged)
       forged_answer.status_code.should eq(401)
-      forged_answer.headers[Burl::Serve::Host::REFUSAL_HEADER]?.should be_nil
+      forged_answer.headers[Burl::Serve::Host::REFUSAL_HEADER]?.should eq(unlinked.headers[Burl::Serve::Host::REFUSAL_HEADER]?)
+      forged_answer.body.should eq(unlinked.body)
     end
   end
 
@@ -338,11 +343,11 @@ describe "Serve::Host's signed requests (ID1-PAIR)" do
       response.headers[Burl::Serve::Host::REFUSAL_HEADER]?.should eq("stopped")
       s.notes.should eq(before)
 
-      # Control: a stranger's push is still the plain refusal.
+      # Control: a stranger's push is refused as not linked, not as stopped.
       headers = s.signed(s.stranger, "POST", "/receive", s.nonce, body: upload)
       response = HTTP::Client.post("#{s.host.base_url}/receive", headers: headers, body: upload)
       response.status_code.should eq(401)
-      response.headers[Burl::Serve::Host::REFUSAL_HEADER]?.should be_nil
+      response.headers[Burl::Serve::Host::REFUSAL_HEADER]?.should eq("unlinked")
     end
   end
 
@@ -938,6 +943,120 @@ describe "Serve::Host mounted under a prefix (plan 1629)" do
       home.body.should contain(%(href="/n/recipes/burl"))
       home.body.should contain(%(action="/n/recipes/receive"))
       home.body.should_not contain("import-link")
+    end
+  end
+end
+
+# FIX B3 (REVIEW 1628, b3-refused-after, Paul: "Yes, as drawn"): a phone
+# draws a different banner for each of home's refusals, so home names the
+# kind in REFUSAL_HEADER rather than leaving the phone to read the
+# sentence. At the desk (note 1625) a 403 with receiving off and a 409
+# with no shared history both reached the pair screen.
+describe "Serve::Host's refusal kinds (FIX B3)" do
+  it "names a signed request from a key not linked here as unlinked, on a pull and on a push" do
+    with_signed_home do |s|
+      response = s.get("/roots", s.signed(s.stranger, "GET", "/roots", s.nonce))
+      response.status_code.should eq(401)
+      response.headers[Burl::Serve::Host::REFUSAL_HEADER]?.should eq("unlinked")
+      response.body.should contain("not linked with this host")
+
+      upload = sreq_upload(s.db)
+      headers = s.signed(s.stranger, "POST", "/receive", s.nonce, body: upload)
+      response = HTTP::Client.post("#{s.host.base_url}/receive", headers: headers, body: upload)
+      response.status_code.should eq(401)
+      response.headers[Burl::Serve::Host::REFUSAL_HEADER]?.should eq("unlinked")
+
+      # The client carries the kind, and it is not Stopped.
+      stranger = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.stranger), s.host.host_key.fingerprint)
+      ex = expect_raises(Burl::Serve::Client::Refused) { Burl::Serve::Client.roots(s.host.base_url, stranger) }
+      ex.should_not be_a(Burl::Serve::Client::Stopped)
+      ex.refusal.should eq("unlinked")
+    end
+  end
+
+  it "names an unsigned request with no code as no kind at all: it was never a machine" do
+    with_signed_home do |s|
+      response = s.get("/roots", HTTP::Headers.new)
+      response.status_code.should eq(401)
+      response.headers[Burl::Serve::Host::REFUSAL_HEADER]?.should be_nil
+    end
+  end
+
+  it "names a linked phone's push as receive-off when receiving is off, and merges nothing" do
+    with_signed_home do |s|
+      s.host.close
+      s.receive = false
+      s.start!
+      upload = sreq_upload(s.db)
+      before = s.notes
+      headers = s.signed(s.phone, "POST", "/receive", s.nonce, body: upload)
+      response = HTTP::Client.post("#{s.host.base_url}/receive", headers: headers, body: upload)
+      response.status_code.should eq(403)
+      response.headers[Burl::Serve::Host::REFUSAL_HEADER]?.should eq("receive-off")
+      s.notes.should eq(before)
+
+      credential = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), s.host.host_key.fingerprint)
+      ex = with_scratch_path do |path|
+        File.write(path, upload)
+        expect_raises(Burl::Serve::Client::Refused) { Burl::Serve::Client.send(s.host.base_url, credential, path) }
+      end
+      ex.refusal.should eq("receive-off")
+    end
+  end
+
+  it "names a linked phone's push of a file with no history in common as no-common-root" do
+    with_signed_home do |s|
+      stray = with_test_db do |other|
+        Burl::Notes.new(other.db).create(title: "Elsewhere", body: "never forked from home", parent_id: nil)
+        other.save
+        with_scratch_path do |path|
+          other.publish_snapshot_to(path)
+          File.open(path, "rb", &.gets_to_end).to_slice
+        end
+      end
+      before = s.notes
+      headers = s.signed(s.phone, "POST", "/receive", s.nonce, body: stray)
+      response = HTTP::Client.post("#{s.host.base_url}/receive", headers: headers, body: stray)
+      response.status_code.should eq(409)
+      response.body.should contain("no common root")
+      response.headers[Burl::Serve::Host::REFUSAL_HEADER]?.should eq("no-common-root")
+      s.notes.should eq(before)
+
+      # Control: a drain refused for another reason carries no kind.
+      garbage = "not a burl file".to_slice
+      headers = s.signed(s.phone, "POST", "/receive", s.nonce, body: garbage)
+      response = HTTP::Client.post("#{s.host.base_url}/receive", headers: headers, body: garbage)
+      response.status_code.should_not eq(200)
+      response.headers[Burl::Serve::Host::REFUSAL_HEADER]?.should be_nil
+    end
+  end
+
+  # The refusal the desk test met (note 1639, 15:39): a file that names no
+  # tree home names, not even the empty one every database starts at,
+  # which is what two real notebooks share once checkpoints have thinned.
+  # The example above reaches the empty-tree sentence instead, so this one
+  # removes the stray's rows for every tree home also names, and checks
+  # the sentence, so it is this raise site that carries the kind.
+  it "names a push that shares no named tree at all as no-common-root" do
+    with_signed_home do |s|
+      home_trees = [] of Bytes
+      s.db.db.query("SELECT hash FROM merkle_roots") { |rs| rs.each { home_trees << rs.read(Bytes) } }
+      stray = with_test_db do |other|
+        Burl::Notes.new(other.db).create(title: "Elsewhere", body: "never forked from home", parent_id: nil)
+        other.save
+        home_trees.each { |hash| other.db.exec("DELETE FROM merkle_roots WHERE hash = ? AND kind != 'live'", hash) }
+        with_scratch_path do |path|
+          other.publish_snapshot_to(path)
+          File.open(path, "rb", &.gets_to_end).to_slice
+        end
+      end
+      before = s.notes
+      headers = s.signed(s.phone, "POST", "/receive", s.nonce, body: stray)
+      response = HTTP::Client.post("#{s.host.base_url}/receive", headers: headers, body: stray)
+      response.status_code.should eq(409)
+      response.body.should contain("names no tree that file also names")
+      response.headers[Burl::Serve::Host::REFUSAL_HEADER]?.should eq("no-common-root")
+      s.notes.should eq(before)
     end
   end
 end

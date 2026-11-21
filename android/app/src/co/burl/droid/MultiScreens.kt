@@ -1,0 +1,148 @@
+package co.burl.droid
+
+import android.app.Activity
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.PopupMenu
+import android.widget.TextView
+
+// Plan 1507, SLICE DROID-MULTI: the screens of REVIEW 1628's m2
+// (notebooks), m3r-add-found (what this network serves) and m6 (remove),
+// drawn as the frames draw them and worded by Notebooks and Found.
+class MultiScreens(private val a: Activity, private val s: Screens) {
+    // One m2 card, as MainActivity reads it off the notebook's own
+    // preferences, its pairing and the answers waiting in its copy.
+    class Card(val book: Notebooks.Notebook, val pairing: Notebooks.Pairing, val synced: String, val pending: Int,
+               val open: Boolean)
+
+    // m2: every notebook on this phone, the open one outlined. A tap opens
+    // one (m5); ⋮ offers "Pair with this home" while it is not paired, and
+    // "Remove from this phone" (m6). The frame is returned so m6's sheet
+    // can rise over it.
+    fun notebooks(cards: List<Card>, back: () -> Unit, onOpen: (String) -> Unit, onPair: (String) -> Unit,
+                  onRemove: (String) -> Unit, onAdd: () -> Unit): FrameLayout {
+        val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(0, s.dp(12), 0, s.dp(16)) }
+        for (c in cards) body.addView(card(c, onOpen, onPair, onRemove), s.lp(top = 12))
+        val (foot, _) = s.bottom("Add a notebook", true, null, onAdd)
+        val frame = FrameLayout(a)
+        frame.addView(s.screen(s.bar("Notebooks", back, null), body, foot), FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        return frame
+    }
+
+    private fun card(c: Card, onOpen: (String) -> Unit, onPair: (String) -> Unit, onRemove: (String) -> Unit): View {
+        val box = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = s.rounded(Palette.BG, 10f, if (c.open) Palette.ACCENT else Palette.RULE, if (c.open) 2f else 1f)
+            setPadding(s.dp(14), s.dp(12), s.dp(4), s.dp(12))
+            setOnClickListener { onOpen(c.book.id) }
+        }
+        val words = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        words.addView(s.text(c.book.label, 16f, bold = true).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END })
+        words.addView(s.text(Notebooks.cardWhere(c.book), 12f, Palette.MUTED).apply {
+            isSingleLine = true; ellipsize = TextUtils.TruncateAt.MIDDLE
+        }, s.lp(top = 2, side = 0))
+        val state = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val tone = when (c.pairing) {
+            Notebooks.Pairing.PAIRED -> Palette.OK
+            Notebooks.Pairing.NOT_PAIRED -> Palette.OFF
+            Notebooks.Pairing.STOPPED -> Palette.WARN
+        }
+        state.addView(s.text("● ${Notebooks.cardState(c.book.home, c.pairing)}", 12f, tone))
+        state.addView(s.text(Notebooks.cardNote(c.pairing, c.synced, c.pending), 12f, Palette.MUTED),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { marginStart = s.dp(12) })
+        words.addView(state, s.lp(top = 6, side = 0))
+        box.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val more = s.text("⋮", 22f, Palette.MUTED, gravity = Gravity.CENTER).apply { contentDescription = "More" }
+        more.setOnClickListener {
+            val menu = PopupMenu(a, more)
+            if (c.pairing == Notebooks.Pairing.NOT_PAIRED) menu.menu.add(0, 1, 0, "Pair with this home")
+            menu.menu.add(0, 2, 1, "Remove from this phone")
+            menu.setOnMenuItemClickListener { item ->
+                when (item.itemId) { 1 -> onPair(c.book.id); 2 -> onRemove(c.book.id) }
+                true
+            }
+            menu.show()
+        }
+        box.addView(more, LinearLayout.LayoutParams(s.dp(40), s.dp(48)))
+        return box
+    }
+
+    // m6's sheet: what removing deletes, what it loses (only when answers
+    // wait), and what it does not do.
+    fun remove(book: Notebooks.Notebook, pending: Int, device: String, onKeep: () -> Unit, onRemove: () -> Unit): View {
+        val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(s.dp(16), 0, s.dp(16), s.dp(20)) }
+        body.addView(s.text(Notebooks.removeTitle(book), 17f, bold = true), s.lp(top = 4, side = 0))
+        body.addView(s.text(Notebooks.removeLine(book), 13f), s.lp(top = 10, side = 0))
+        Notebooks.removeLoss(book, pending)?.let { (lost, so) ->
+            val warn = LinearLayout(a).apply {
+                orientation = LinearLayout.VERTICAL
+                background = s.rounded(Palette.WARN_BG, 8f, Palette.WARN_RULE)
+                setPadding(s.dp(14), s.dp(10), s.dp(14), s.dp(10))
+            }
+            warn.addView(s.text(lost, 13f, Palette.WARN, bold = true))
+            warn.addView(s.text(so, 13f), s.lp(top = 4, side = 0))
+            body.addView(warn, s.lp(top = 12, side = 0))
+        }
+        body.addView(s.text(Notebooks.removeKey(book, device), 13f), s.lp(top = 14, side = 0))
+        val buttons = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
+        buttons.addView(s.text("Keep", 15f, Palette.INK, bold = true, gravity = Gravity.CENTER).apply {
+            background = s.rounded(Palette.BG, 8f, Palette.RULE)
+            setOnClickListener { onKeep() }
+        }, LinearLayout.LayoutParams(0, s.dp(44), 1f))
+        buttons.addView(s.text("Remove", 15f, android.graphics.Color.WHITE, bold = true, gravity = Gravity.CENTER).apply {
+            background = s.rounded(Palette.NOTE, 8f)
+            setOnClickListener { onRemove() }
+        }, LinearLayout.LayoutParams(0, s.dp(44), 1f).apply { marginStart = s.dp(16) })
+        body.addView(buttons, s.lp(top = 20, side = 0))
+        return body
+    }
+
+    // m3r-add-found: the rows found so far, refreshed as adverts arrive,
+    // and the way to type an address instead.
+    class FoundList(val view: View, val rows: LinearLayout, val status: TextView)
+
+    fun found(back: () -> Unit, onType: () -> Unit): FoundList {
+        val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(0, s.dp(14), 0, s.dp(16)) }
+        val status = s.text("On this network · looking…", 12f, Palette.MUTED, bold = true)
+        body.addView(status, s.lp())
+        val rows = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(rows, s.lp(top = 4, side = 0))
+        val away = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            background = s.rounded(Palette.PANEL, 8f, Palette.RULE)
+            setPadding(s.dp(14), s.dp(12), s.dp(14), s.dp(12))
+        }
+        away.addView(s.text("Not listed, or away from home?", 14f, bold = true))
+        away.addView(s.text("Only the network you are on is searched; a VPN is not. Type the address instead.", 13f),
+            s.lp(top = 6, side = 0))
+        away.addView(s.text("Type an address ›", 13f, Palette.ACCENT, bold = true).apply { setOnClickListener { onType() } },
+            s.lp(top = 8, side = 0))
+        body.addView(away, s.lp(top = 18))
+        return FoundList(s.screen(s.bar("Add a notebook", back, null), body, null), rows, status)
+    }
+
+    fun foundRow(row: Found.Row, line: String, onPick: () -> Unit): View {
+        val box = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = s.rounded(Palette.BG, 10f, Palette.RULE)
+            setPadding(s.dp(14), s.dp(10), s.dp(10), s.dp(10))
+            setOnClickListener { onPick() }
+        }
+        val words = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        words.addView(s.text(row.title, 16f, bold = true).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END })
+        words.addView(s.text(line, 12f, Palette.MUTED), s.lp(top = 2, side = 0))
+        words.addView(s.text(row.address, 11f, Palette.MUTED).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.MIDDLE },
+            s.lp(top = 2, side = 0))
+        box.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        box.addView(s.text("›", 20f, Palette.MUTED))
+        return box
+    }
+}

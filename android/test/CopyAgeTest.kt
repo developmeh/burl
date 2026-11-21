@@ -24,8 +24,13 @@ fun main() {
         CopyAge.chip("nixos", pulled, State.HELD, pulled.plusSeconds(30), zone), "nixos · just now" to true)
     check("a minute and a second on, the time again",
         CopyAge.chip("nixos", pulled, State.HELD, pulled.plusSeconds(61), zone), "nixos · 14:22" to true)
-    check("android-unreachable's chip: offline, grey, with the copy's time",
-        CopyAge.chip("nixos", pulled, State.OFFLINE, sameDay, zone), "offline · 14:22" to false)
+    // FIX B2 (REVIEW 1628, b2-banner-after and b3-refused-after, Paul: A
+    // and "Yes, as drawn"): once a banner can be closed, the chip keeps the
+    // state until a sync gets through, naming home and what happened.
+    check("b2's chip after no answer: home, then no answer, grey",
+        CopyAge.chip("Nixos Dev Box", pulled, State.NO_ANSWER, sameDay, zone), "Nixos Dev Box · no answer" to false)
+    check("b3's chip after a refusal: home, then not sent, grey",
+        CopyAge.chip("Nixos Dev Box", pulled, State.NOT_SENT, sameDay, zone), "Nixos Dev Box · not sent" to false)
     check("android-sync-running's chip", CopyAge.chip("nixos", pulled, State.SYNCING, sameDay, zone), "syncing…" to true)
     check("the time is the phone's own zone, not UTC",
         CopyAge.shortAge(pulled, sameDay, ZoneId.of("UTC")), "19:22")

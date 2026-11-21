@@ -223,7 +223,7 @@ describe "the Serve panel's Send (plan 412 F3-P2)" do
         where = host.base_url.lchop("http://")
         app.usp_send_error.should eq(
           "#{where} refused it: receiving is disabled on this host. Nothing was sent. " \
-          "On that machine, stop Serve, tick \"Let a device with the code send changes back\", " \
+          "On that machine, stop Serve, tick \"Let other devices send changes back\", " \
           "and start it again.")
         app.usp_send_stage.should eq("ask")
         usp_title(home, "Made in the fork").should be_nil

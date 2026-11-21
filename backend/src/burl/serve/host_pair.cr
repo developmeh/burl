@@ -37,20 +37,33 @@ module Burl
         Stopped
       end
 
-      # What `#admit` decided: the gate's three verdicts, and a linked
-      # machine stopped on home's Stop list, which `#refuse_stopped`
-      # answers. Its own enum, not `Gate::Verdict`, because the gate only
-      # judges codes; every `case admit(...)` must say what Stopped does.
+      # What `#admit` decided: the gate's three verdicts, a linked machine
+      # stopped on home's Stop list, which `#refuse_stopped` answers, and a
+      # signed request this host refused, which `#refuse_unlinked` answers.
+      # Its own enum, not `Gate::Verdict`, because the gate only judges
+      # codes; every `case admit(...)` must say what Stopped and Unlinked do.
       enum Admission
         Admitted
         Denied
         Throttled
         Stopped
+        Unlinked
       end
 
-      # The header a stopped machine's refusal carries, so a client can
-      # tell it from every other 403 without reading the sentence.
+      # The header that names a refusal's kind, so a client can tell one
+      # refusal from another without reading the sentence. A phone draws a
+      # banner per kind (FIX B3, REVIEW 1628, b3-refused-after). A refusal
+      # with no kind carries no header.
       REFUSAL_HEADER = "X-Burl-Refusal"
+      # This machine's key is on home's Stop list.
+      REFUSED_STOPPED = "stopped"
+      # A signed request home did not admit: the key is not linked here, or
+      # the request was not signed for this host. Pairing again is the remedy.
+      REFUSED_UNLINKED = "unlinked"
+      # Receiving is off in home's Serve panel.
+      REFUSED_RECEIVE_OFF = "receive-off"
+      # The file shares no history with home's, so nothing can merge.
+      REFUSED_NO_COMMON_ROOT = "no-common-root"
 
       # The signed arm (design section 3 on note 1556). The nonce is spent
       # first, so it is gone even when what follows refuses; then
@@ -76,6 +89,8 @@ module Burl
           return true
         in Admission::Stopped
           refuse_stopped(context)
+        in Admission::Unlinked
+          refuse_unlinked(context)
         in Admission::Throttled
           refuse(context, 429, "too many attempts for this code; wait for it to change")
         in Admission::Denied
@@ -90,7 +105,7 @@ module Burl
       private def admit_signed_push(context : HTTP::Server::Context, declared : Int64) : {String, String}?
         case head = signed_head_admit(context, declared)
         in Signed
-          head.stopped? ? refuse_stopped(context) : refuse(context, 401, SIGNED_REFUSED)
+          head.stopped? ? refuse_stopped(context) : refuse_unlinked(context)
           nil
         in Tuple(String, String)
           head
@@ -100,8 +115,23 @@ module Burl
       # A stopped machine's refusal: 403, `REFUSAL_HEADER`, and what to do
       # about it, which only home's Serve panel can.
       private def refuse_stopped(context : HTTP::Server::Context) : Nil
-        context.response.headers[REFUSAL_HEADER] = "stopped"
+        context.response.headers[REFUSAL_HEADER] = REFUSED_STOPPED
         refuse(context, 403, SIGNED_STOPPED)
+      end
+
+      # A signed request refused: 401, `REFUSED_UNLINKED`, and home's sentence
+      # in place of the code-entry one, which a machine that signs never sends.
+      private def refuse_unlinked(context : HTTP::Server::Context) : Nil
+        context.response.headers[REFUSAL_HEADER] = REFUSED_UNLINKED
+        refuse(context, 401, SIGNED_REFUSED)
+      end
+
+      # A drain `#serve_receive` refused: 409 and the engine's sentence,
+      # with `REFUSED_NO_COMMON_ROOT` when the file shares no history with
+      # this one, so a phone offers a fresh copy rather than retrying.
+      private def refuse_drain(context : HTTP::Server::Context, ex : Exception) : Nil
+        context.response.headers[REFUSAL_HEADER] = REFUSED_NO_COMMON_ROOT if ex.is_a?(Import::NoCommonRoot)
+        refuse(context, 409, "the drain was refused: #{ex.message}")
       end
 
       # A signed push, before a byte of its body is read (burl-support2's

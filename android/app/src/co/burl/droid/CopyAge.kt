@@ -9,14 +9,17 @@ import java.util.Locale
 // Plan 1507, SLICE DROID-SCREENS: the words the chip and the drawer's
 // header say about the copy the phone holds. The frames draw them:
 // "nixos · 14:22" (android-note.svg), "nixos · just now" (android-sync-done),
-// "offline · 14:22" (android-unreachable), "syncing…" (android-sync-running),
+// "Nixos Dev Box · no answer" (REVIEW 1628 b2, in place of
+// android-unreachable's "offline · 14:22"), "syncing…" (android-sync-running),
 // and "Copy from nixos, pulled today 14:22" (android-tree). Pure, so the
 // JVM test runs it without a phone.
 //
 // `pulledAt` is when home made the fork the copy is (Engine.held, read off
 // the copy's own row), so the age is the copy's and not the app's memory.
 object CopyAge {
-    enum class State { HELD, OFFLINE, SYNCING }
+    // NO_ANSWER and NOT_SENT are FIX B2's (REVIEW 1628): the chip keeps
+    // what the closed banner said until a sync gets through.
+    enum class State { HELD, NO_ANSWER, NOT_SENT, SYNCING }
 
     // How recent a pull still reads "just now".
     val JUST_NOW: Duration = Duration.ofMinutes(1)
@@ -30,7 +33,8 @@ object CopyAge {
     fun chip(home: String, pulledAt: Instant?, state: State, now: Instant, zone: ZoneId): Pair<String, Boolean> =
         when (state) {
             State.SYNCING -> "syncing…" to true
-            State.OFFLINE -> "offline · ${shortAge(pulledAt, now, zone)}" to false
+            State.NO_ANSWER -> "$home · no answer" to false
+            State.NOT_SENT -> "$home · not sent" to false
             State.HELD -> if (pulledAt == null) "no copy" to false
                           else "$home · ${shortAge(pulledAt, now, zone)}" to true
         }

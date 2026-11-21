@@ -31,6 +31,11 @@ object Patterns {
     // AnswerModel: where an option's cost, buys and fails begin.
     const val DETAIL = "\\s(Cost|Buys|Fails):"
 
+    // DROID-MULTI: a notebook's id, which names its directory (Notebooks),
+    // and a router's path in an advert, "/n/<name>/" (Found; plan 1629 D1).
+    const val NOTEBOOK_ID = "^nb[0-9]{1,6}$"
+    const val ROUTER_PATH = "^/n/[a-z0-9-]{1,63}/$"
+
     val ALL = listOf(SID, BURL_LINK, HEADING, QUOTE, LIST_ITEM, QUESTION_MARKER, WIKILINK, MD_LINK,
-        EMPHASIS, RULE_OR_TABLE_DELIMITER, DETAIL)
+        EMPHASIS, RULE_OR_TABLE_DELIMITER, DETAIL, NOTEBOOK_ID, ROUTER_PATH)
 }

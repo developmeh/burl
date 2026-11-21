@@ -15,6 +15,12 @@ package co.burl.droid
 //
 // An implementation runs on the engine thread, so it posts any drawing to
 // the UI thread and answers from a flag the UI sets.
-fun interface PullProgress {
+//
+// onSend is the same for the send that comes first in a sync (FIX F1, desk
+// test 1639): `got` of `total` bytes of the copy sent so far. Returning
+// false stops the send: home merges nothing, the answers still wait, and
+// nothing is pulled. A plain pull never calls it.
+interface PullProgress {
     fun onProgress(got: Long, total: Long): Boolean
+    fun onSend(got: Long, total: Long): Boolean
 }

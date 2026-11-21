@@ -241,8 +241,8 @@ module Burl
         said = "#{send_host_port(url)} refused it: #{ex.detail || ex.message}."
         case ex.status
         when 403
-          "#{said} Nothing was sent. On that machine, stop Serve, tick \"Let a device " \
-          "with the code send changes back\", and start it again."
+          "#{said} Nothing was sent. On that machine, stop Serve, tick \"#{SERVE_RECEIVE_LABEL}\", " \
+          "and start it again."
         when 401
           "#{said} Nothing was sent. Check the code that machine is showing now."
         when 413, 429

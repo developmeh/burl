@@ -254,6 +254,14 @@ module Burl
     class Refused < Error
     end
 
+    # A refusal because the file shares no history with this database's, so
+    # nothing can merge: it was not forked from here, or its fork pin
+    # disagrees. Its own class so `Serve::Host` can name the kind to a
+    # phone (FIX B3, REVIEW 1628), which offers a fresh copy instead of
+    # pairing. A base missing from this store is a damaged store, not this.
+    class NoCommonRoot < Refused
+    end
+
     # What a drain did. `nothing_to_do` is the friendly non-event — the
     # copy is already consumed at exactly this state — and `detail` then
     # names the import that consumed it.
@@ -1568,7 +1576,7 @@ module Burl
         consumed_root = Merkle.hex?(rs.read(Bytes?))
       end
       unless home_fork_root
-        raise Refused.new(
+        raise NoCommonRoot.new(
           "no common root: #{source_path} (copy #{copy_id}) was not published from this database")
       end
       base = consumed_root || home_fork_root.not_nil!
@@ -1587,7 +1595,7 @@ module Burl
         # so a re-drain's equivalent proof is that theirs' store still
         # holds the consumed root — `read_source` adopted theirs' store,
         # and the base-presence check inside the transaction covers it.
-        raise Refused.new(
+        raise NoCommonRoot.new(
           "fork pins disagree: here #{base[0, 12]}..., in the copy #{source.pin.not_nil![0, 12]}... -- no common root")
       end
       base
@@ -3183,7 +3191,7 @@ module Burl
         end
         # The fork's tree is the empty forest and nothing since converged:
         # the old rule would only find a tree from before the copy.
-        raise Refused.new(
+        raise NoCommonRoot.new(
           "no common root: the only tree in common since the copy is the empty one, " \
           "which every database passes through")
       end
@@ -3210,11 +3218,11 @@ module Burl
       # budget is still the thing to respect -- the rule tells you the
       # message no longer fits, not what it should have said.
       unless shared.empty?
-        raise Refused.new(
+        raise NoCommonRoot.new(
           "no common root: the only tree in common is the empty one, " \
           "which every database passes through")
       end
-      raise Refused.new(
+      raise NoCommonRoot.new(
         "no common root: this database names no tree that file also " \
         "names, so there is nothing to merge from")
     end

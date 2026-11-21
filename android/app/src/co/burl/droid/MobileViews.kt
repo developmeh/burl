@@ -177,30 +177,54 @@ class MobileViews(private val a: Activity, private val s: Screens) {
         return row
     }
 
-    // --- The unreachable banner, at the foot (6-sync.png C) ---
+    // --- The banners at the foot: unreachable (6-sync.png C), stopped (k8)
+    // and the refusals (FIX B3, b3-refused-after) ---
 
-    fun banner(title: String, line: String, onTryAgain: () -> Unit, onWhy: () -> Unit,
-               whyLabel: String = "Why it might not answer ›"): View {
+    // FIX B2 (REVIEW 1628, b2-banner-after, Paul: A): the × at the end of
+    // the title and a swipe down both call onClose. A swipe that starts on
+    // Try again or on the why link belongs to that control, so the × is the
+    // way that always works. A null onAction or onWhy leaves that control
+    // out (b3: "Not paired" has no why link).
+    @SuppressLint("ClickableViewAccessibility")
+    fun banner(title: String, line: String, onAction: (() -> Unit)?, onWhy: (() -> Unit)?, onClose: () -> Unit,
+               whyLabel: String = "Why it might not answer ›", actionLabel: String = "Try again"): View {
         val box = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
             background = s.rounded(Palette.WARN_BG, 12f, Palette.WARN_RULE)
-            setPadding(s.dp(16), s.dp(12), s.dp(16), s.dp(12))
+            setPadding(s.dp(16), s.dp(12), s.dp(8), s.dp(12))
             isClickable = true
         }
-        box.addView(s.text(title, 15f, Palette.WARN, bold = true))
+        val head = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        head.addView(s.text(title, 15f, Palette.WARN, bold = true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(s.text("×", 22f, Palette.WARN, bold = true, gravity = Gravity.CENTER).apply {
+            contentDescription = "Close"
+            setOnClickListener { onClose() }
+        }, LinearLayout.LayoutParams(s.dp(40), s.dp(40)))
+        box.addView(head)
+        var downX = 0f
+        var downY = 0f
+        box.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { downX = e.rawX; downY = e.rawY }
+                MotionEvent.ACTION_UP ->
+                    if (Gestures.swipeAwayBanner(e.rawX - downX, e.rawY - downY, s.dp(48).toFloat())) onClose()
+            }
+            true
+        }
         box.addView(s.text(line, 13f), LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = s.dp(2) })
         val actions = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        actions.addView(s.text("Try again", 14f, Palette.WARN, bold = true, gravity = Gravity.CENTER).apply {
+        if (onAction != null) actions.addView(s.text(actionLabel, 14f, Palette.WARN, bold = true, gravity = Gravity.CENTER).apply {
             background = s.rounded(Palette.BG, 18f, Palette.WARN)
             setPadding(s.dp(20), 0, s.dp(20), 0)
-            setOnClickListener { onTryAgain() }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, s.dp(36)))
-        actions.addView(s.text(whyLabel, 13f, Palette.WARN).apply {
-            setPadding(s.dp(16), s.dp(8), 0, s.dp(8))
+            setOnClickListener { onAction() }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, s.dp(36)).apply { marginEnd = s.dp(16) })
+        if (onWhy != null) actions.addView(s.text(whyLabel, 13f, Palette.WARN).apply {
+            setPadding(0, s.dp(8), 0, s.dp(8))
             setOnClickListener { onWhy() }
         })
-        box.addView(actions, LinearLayout.LayoutParams(
+        if (actions.childCount > 0) box.addView(actions, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = s.dp(10) })
         return box
     }
@@ -338,6 +362,17 @@ class MobileViews(private val a: Activity, private val s: Screens) {
             "burl is not serving on the laptop: open burl there and turn on Serve.",
         )) body.addView(s.text("•  $cause", 14f), wrap(0, 10, side = 0))
         body.addView(s.text("This phone tried $address.", 13f, Palette.MUTED), wrap(8, 0, side = 0))
+        return body
+    }
+
+    // "What to change there ›" on the receiving-off banner (FIX B3): the
+    // steps on home, numbered, as SyncWords.receiveHelp says them.
+    fun receiveHelpBody(home: String): View {
+        val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(s.dp(20), 0, s.dp(20), s.dp(24)) }
+        body.addView(s.text("What to change on $home", 18f, bold = true), wrap(4, 12, side = 0))
+        SyncWords.receiveHelp(home).forEachIndexed { i, step ->
+            body.addView(s.text("${i + 1}  $step", 14f), wrap(0, 10, side = 0))
+        }
         return body
     }
 

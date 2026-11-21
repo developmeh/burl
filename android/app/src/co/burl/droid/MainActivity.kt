@@ -66,11 +66,13 @@ object Engine {
 class MainActivity : Activity() {
     companion object {
         const val TAG = "burl-engine"
-        // The copy the phone holds: pulled from home (SLICE DROID-PULL), or
-        // put there with `adb shell run-as` for a test.
+        // Where the one copy lived before DROID-MULTI: pulled from home
+        // (SLICE DROID-PULL), or put there with `adb shell run-as` for a
+        // test. The first start of this build moves it to notebooks/nb1/.
         const val NOTEBOOK = "phone.burl"
-        // What the phone remembers between runs: home's address and the
-        // note it carries, so Sync asks only for the code.
+        // The app's own preferences: what is not a notebook's (the Keystore
+        // refusing a key). Before DROID-MULTI they held home's address and
+        // the note carried too, which now live in each notebook's own.
         const val PREFS = "pull"
 
         // Wires every option of every answerable card to the bridge. `want`
@@ -129,13 +131,33 @@ class MainActivity : Activity() {
     // Holds whichever screen is showing, inside the system bars' insets.
     private lateinit var root: FrameLayout
     private lateinit var screens: Screens
-    private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
+    private val appPrefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
+
+    // DROID-MULTI: the notebooks on this phone (Notebooks.Index) and the one
+    // the screens are on. `nb` is usually the index's open one; while a
+    // notebook is being added it is the new one, not yet in the index, so
+    // what the add learns (home's name, the note) lands in its own
+    // preferences. Read and written on the engine thread and the UI thread.
+    @Volatile private var books = Notebooks.EMPTY
+    @Volatile private var nb: String? = null
+    // The notebook open before an add began, to return to if it fails.
+    @Volatile private var addingFrom: String? = null
+    // This notebook's preferences: home's address and name, the note it
+    // carries, its label, and whether home stopped this phone.
+    private val prefs get() = getSharedPreferences(Notebooks.prefsName(nb ?: "none"), MODE_PRIVATE)
+    private fun nbDir(id: String = nb ?: "none") = File(File(filesDir, Notebooks.DIR), id)
+    private fun copyFile(id: String = nb ?: "none") = File(nbDir(id), Notebooks.COPY)
+    // Where the engine keeps this notebook's pairing (paired.json).
+    private fun pairDir(id: String = nb ?: "none") = nbDir(id).also { it.mkdirs() }.path
     // Set from the UI thread to stop the pull running now (PROGRESS); read
     // on the engine thread by the listener below.
     @Volatile private var cancelRequested = false
     // The bytes logged last, so the log gets a line per 4 MB, not per 256 KB.
     private var loggedAt = 0L
-    private val pullProgress = PullProgress { got, total -> onPullProgress(got, total) }
+    private val pullProgress = object : PullProgress {
+        override fun onProgress(got: Long, total: Long) = onPullProgress(got, total)
+        override fun onSend(got: Long, total: Long) = onSendProgress(got, total)
+    }
     // Asks for the local-network permission before a call home (DROID-LANNET).
     private val localNetwork = LocalNetwork(
         granted = { checkSelfPermission(LocalNetwork.PERMISSION) == android.content.pm.PackageManager.PERMISSION_GRANTED },
@@ -187,9 +209,16 @@ class MainActivity : Activity() {
     // rows from before, for the snackbar's "See what".
     private var syncStrip: MobileViews.Strip? = null
     @Volatile private var syncing = false
+    // What the chip says between syncs (FIX B2, REVIEW 1628): HELD, or what
+    // the last sync's banner said, kept after the banner closes and until a
+    // sync gets through.
+    @Volatile private var chipState = CopyAge.State.HELD
     @Volatile private var syncWaiting = 0
     @Volatile private var syncGot: Long? = null
     @Volatile private var syncTotal = 0L
+    // How far the send has got, before the pull reports (FIX F1).
+    @Volatile private var syncSent: Long? = null
+    @Volatile private var syncSendTotal = 0L
     private var treeBefore: TreeModel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -260,7 +289,8 @@ class MainActivity : Activity() {
         pendingLink = BurlLink.parse(intent?.dataString)
         engine.execute {
             System.loadLibrary("burl")
-            if (File(filesDir, NOTEBOOK).exists()) openNotebook() else runOnUiThread { firstRun() }
+            loadBooks()
+            if (nb != null && copyFile().exists()) openNotebook() else runOnUiThread { firstRun() }
         }
         debugPullOnly(intent)
         engine.execute { debugFrame(intent) } // after the open queued above
@@ -447,14 +477,16 @@ class MainActivity : Activity() {
 
     // android-first-run.svg.
     private fun firstRun() = showScreen(screens.firstRun(
-        onConnect = { connect(Purpose.Offer, null) },
+        onConnect = { startAdd() },
         onLink = { openLinkBox() }), null)
 
     // android-connect.svg, for whichever call needs the code next.
     private fun connect(purpose: Purpose, problem: String?) {
-        val held = File(filesDir, NOTEBOOK).exists()
+        // Back leaves an add (DROID-MULTI) as it leaves a sync: to the
+        // notebook open before, or to first run.
+        val leave = { if (adding) cancelAdd() else if (copyFile().exists()) showNotebook() else firstRun() }
         showScreen(screens.connect(address(), purpose, problem,
-            back = { if (held) showNotebook() else firstRun() },
+            back = leave,
             onConnect = { addr, code ->
                 prefs.edit().putString("address", addr).apply()
                 localNetwork.beforeConnect {
@@ -464,7 +496,7 @@ class MainActivity : Activity() {
                         is Purpose.Sync -> sync(addr, code, purpose.note)
                     }
                 }
-            }), { if (held) showNotebook() else firstRun() })
+            }), leave)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
@@ -515,7 +547,10 @@ class MainActivity : Activity() {
         busy("Pulling $label…")
         engine.execute {
             if (opened) { Log.i(TAG, "close: ${Engine.close()}"); opened = false }
-            val target = File(filesDir, NOTEBOOK)
+            // An added notebook's directory is cleared by startAdd and made here,
+            // where the pull first writes into it (desk test 1639, 17:08: "No such
+            // file or directory" for nb1/phone.burl.pulling.part).
+            val target = copyFile().also { it.parentFile?.mkdirs() }
             cancelRequested = false; loggedAt = 0L
             val answer = Engine.pull(baseUrl(addr), code, note, target.path, applicationInfo.dataDir, pullProgress)
             Log.i(TAG, "pull $note from $addr: $answer")
@@ -528,7 +563,10 @@ class MainActivity : Activity() {
                 return@execute
             }
             prefs.edit().putString("note", note).apply()
+            markSynced()
+            val added = adding
             openNotebook()
+            if (added) afterAdd(addr, code, note)
         }
     }
 
@@ -557,17 +595,17 @@ class MainActivity : Activity() {
     private fun sync(addr: String, code: String, note: String) {
         clearFoot()
         treeBefore = tree
-        syncing = true; syncWaiting = 0; syncGot = null; syncTotal = 0L
+        syncing = true; syncWaiting = 0; syncGot = null; syncTotal = 0L; syncSent = null; syncSendTotal = 0L
         showNotebook()
         val started = System.nanoTime()
         engine.execute {
-            syncWaiting = SyncOutcome.count(Engine.pending(File(filesDir, NOTEBOOK).path)).coerceAtLeast(0)
+            syncWaiting = SyncOutcome.count(Engine.pending(copyFile().path)).coerceAtLeast(0)
             runOnUiThread { paintSync() }
             cancelRequested = false; loggedAt = 0L
             val answer = Engine.sync(baseUrl(addr), code, note, pullProgress)
             Log.i(TAG, "sync $note with $addr: $answer")
             val pending = if (answer.startsWith("ok:")) 0
-                else SyncOutcome.count(Engine.pending(File(filesDir, NOTEBOOK).path))
+                else SyncOutcome.count(Engine.pending(copyFile().path))
             onSyncOutcome(SyncOutcome.parse(answer, pending), note, addr, (System.nanoTime() - started) / 1_000_000_000L)
         }
     }
@@ -575,7 +613,25 @@ class MainActivity : Activity() {
     // The strip's words and bar, and the chip's "syncing…".
     private fun paintSync() {
         val st = syncStrip ?: return
+        val sent = syncSent
+        if (syncGot == null && sent != null) {
+            views.paintStrip(st, SyncWords.sending(syncWaiting, sent, syncSendTotal), SyncWords.fraction(sent, syncSendTotal))
+            return
+        }
         views.paintStrip(st, SyncWords.strip(syncWaiting, syncGot, syncTotal), SyncWords.fraction(syncGot, syncTotal))
+    }
+
+    // On the engine thread, called by libburl as a sync's send goes out
+    // (FIX F1): `got` of `total` bytes of the copy. Cancel stops it here,
+    // before home has the whole body, so home merges nothing. The strip
+    // repaints on the first report and about every 1 MB, as the pull's.
+    private fun onSendProgress(got: Long, total: Long): Boolean {
+        val first = syncSent == null
+        val before = syncSent ?: 0L
+        syncSent = got; syncSendTotal = total
+        if (got / (4L * 1024 * 1024) != before / (4L * 1024 * 1024) || got == total) Log.i(TAG, "send: $got of $total bytes")
+        if (syncing && (first || got / (1024L * 1024) != before / (1024L * 1024) || got == total)) runOnUiThread { paintSync() }
+        return !cancelRequested
     }
 
     // On the engine thread, called by libburl during a pull: `got` of
@@ -601,15 +657,21 @@ class MainActivity : Activity() {
 
     // On the engine thread: what the person sees after a sync (REVIEW 1588
     // §6). It worked: the snackbar, with "See what" for the notes it brought
-    // in. Home did not answer: the banner at the foot, Try again under the
-    // thumb. Anything else (a wrong code, a different home) is the connect
-    // screen's to explain, as before.
+    // in. Home did not answer, or refused a paired phone's sync: a banner at
+    // the foot that says why (FIX B3, REVIEW 1628), and only "not paired"
+    // leads to pairing. A sync with a code that home refused (a wrong code,
+    // a different home) is the connect screen's to explain, as before.
     private fun onSyncOutcome(o: SyncOutcome, note: String, addr: String, seconds: Long, signed: Boolean = false) {
         syncing = false
+        chipState = when {
+            o.ok -> CopyAge.State.HELD
+            SyncWords.unreachable(o.problem) -> CopyAge.State.NO_ANSWER
+            else -> CopyAge.State.NOT_SENT
+        }
         if (!o.ok) {
             runOnUiThread {
                 showNotebook()
-                if (SyncWords.unreachable(o.problem)) showBanner(note, addr, seconds, o.pending)
+                if (signed || SyncWords.unreachable(o.problem) || SyncWords.cancelled(o.problem)) showRefusal(o, note, addr, seconds)
                 else {
                     val waiting = when (o.pending) {
                         0 -> ""
@@ -617,12 +679,12 @@ class MainActivity : Activity() {
                         -1 -> " Your answers wait on this phone."
                         else -> " ${o.pending} answers wait on this phone."
                     }
-                    if (signed) pairScreen(PairFrom.Sync(note), "Nothing was sent: ${o.problem}.$waiting")
-                    else connect(Purpose.Sync(note), "Nothing was sent: ${o.problem}.$waiting")
+                    connect(Purpose.Sync(note), "Nothing was sent: ${o.problem}.$waiting")
                 }
             }
             return
         }
+        markSynced()
         publishAndShow()
         val before = treeBefore?.rows ?: emptyList()
         val changes = SyncWords.changed(before, tree?.rows ?: emptyList())
@@ -635,17 +697,292 @@ class MainActivity : Activity() {
         }
     }
 
-    // The unreachable banner at the foot (6-sync.png C).
-    private fun showBanner(note: String, addr: String, seconds: Long, pending: Int) {
+    // The banner at the foot for a sync that failed: unreachable
+    // (6-sync.png C) or refused (b3-refused-after), as SyncWords says.
+    private fun showRefusal(o: SyncOutcome, note: String, addr: String, seconds: Long) {
         val home = CopyAge.homeName(prefs.getString("home", null), address())
-        showFoot(views.banner(SyncWords.bannerTitle(home), SyncWords.bannerLine(addr, seconds, pending),
-            onTryAgain = { clearFoot(); startSync() },
-            onWhy = { openSheet(views.helpBody(home, addr)) }), hideAfterMs = 0)
+        val b = SyncWords.refusalBanner(o.refusal, o.problem, home, addr, seconds, o.pending)
+        val onAction: (() -> Unit)? = when (b.act) {
+            SyncWords.Act.TRY_AGAIN -> { { clearFoot(); startSync() } }
+            SyncWords.Act.PAIR_AGAIN -> { { clearFoot(); pairScreen(PairFrom.Sync(note), null) } }
+            // A fresh copy is a new notebook (m3); the old copy stays, with
+            // its answers, until it is removed (m6).
+            SyncWords.Act.ADD_FRESH_COPY -> { { clearFoot(); startAdd() } }
+        }
+        val onWhy: (() -> Unit)? = when (b.why) {
+            SyncWords.Why.UNREACHABLE -> { { openSheet(views.helpBody(home, addr)) } }
+            SyncWords.Why.RECEIVE_OFF -> { { openSheet(views.receiveHelpBody(home)) } }
+            SyncWords.Why.NONE -> null
+        }
+        showFoot(views.banner(b.title, b.line, onAction, onWhy, onClose = { clearFoot() },
+            whyLabel = SyncWords.whyLabel(b.why), actionLabel = SyncWords.actLabel(b.act)), hideAfterMs = SyncWords.BANNER_HIDE_MS)
+    }
+
+    // --- DROID-MULTI: the notebooks on this phone (REVIEW 1628, m1-m6) ---
+
+    // On the engine thread, at start: read the index, after moving today's
+    // single copy into notebooks/nb1/ if this is the first start of a
+    // build that holds several (m2's note: "Today's single copy becomes the
+    // first card, untouched, with its pairing moved beside it").
+    private fun loadBooks() {
+        val index = File(filesDir, Notebooks.INDEX)
+        val legacy = File(filesDir, NOTEBOOK)
+        if (Notebooks.migrate(legacy.exists(), index.exists())) moveLegacy(legacy)
+        // A move cut short before its index was written left nb1's copy
+        // in place and no index: finish it rather than show first run.
+        if (!index.exists() && copyFile(Notebooks.LEGACY_ID).exists()) saveBooks(Notebooks.add(Notebooks.EMPTY, Notebooks.LEGACY_ID))
+        books = if (index.exists()) Notebooks.parse(index.readText()) else Notebooks.EMPTY
+        nb = books.open
+        Log.i(TAG, "notebooks: ${books.ids} open ${books.open}")
+    }
+
+    private fun moveLegacy(legacy: File) {
+        val id = Notebooks.LEGACY_ID
+        val dir = nbDir(id).also { it.mkdirs() }
+        // The copy, SQLite's files beside it, and the engine's queue baseline
+        // (PhoneEngine::QUEUE_SUFFIX), which says which answers still wait.
+        for (suffix in listOf("", "-wal", "-shm", "-journal", ".queue")) {
+            val from = File(legacy.path + suffix)
+            if (from.exists() && !from.renameTo(File(dir, Notebooks.COPY + suffix))) Log.w(TAG, "notebooks: could not move ${from.name}")
+        }
+        File(applicationInfo.dataDir, "paired.json").let { if (it.exists()) it.renameTo(File(dir, "paired.json")) }
+        val to = getSharedPreferences(Notebooks.prefsName(id), MODE_PRIVATE).edit()
+        val was = appPrefs.edit()
+        for (key in Notebooks.PER_NOTEBOOK) {
+            when (val v = appPrefs.all[key]) {
+                is String -> to.putString(key, v)
+                is Boolean -> to.putBoolean(key, v)
+            }
+            was.remove(key)
+        }
+        to.commit()
+        saveBooks(Notebooks.add(Notebooks.EMPTY, id))
+        was.commit()
+        Log.i(TAG, "notebooks: moved the one copy to $id")
+    }
+
+    // The index, written whole and renamed into place, so a crash leaves
+    // the old one or the new one.
+    private fun saveBooks(index: Notebooks.Index) {
+        val file = File(filesDir, Notebooks.INDEX)
+        val tmp = File(filesDir, Notebooks.INDEX + ".tmp")
+        tmp.writeText(Notebooks.format(index))
+        if (!tmp.renameTo(file)) Log.w(TAG, "notebooks: could not write the index")
+        books = index
+    }
+
+    // A notebook as m2 and m6 show it, read from its own preferences.
+    private fun book(id: String): Notebooks.Notebook {
+        val p = getSharedPreferences(Notebooks.prefsName(id), MODE_PRIVATE)
+        val address = p.getString("address", "") ?: ""
+        return Notebooks.Notebook(id, p.getString("label", null) ?: "burl",
+            CopyAge.homeName(p.getString("home", null), address), baseUrl(address), p.getString("note", null))
+    }
+
+    private val multi by lazy { MultiScreens(this, screens) }
+    private var browse: Browse? = null
+    // The frame m2 is drawn in, which m6's sheet rises over.
+    private var listFrame: FrameLayout? = null
+    private var listSheet: Sheet? = null
+    // True from "Add a notebook" until the new notebook is pulled, or the
+    // add is left; `nb` is the new one meanwhile.
+    @Volatile private var adding = false
+
+    // When a notebook last synced, kept in its preferences after every pull
+    // and sync that worked, for m2's cards (only the open copy can be asked).
+    private fun markSynced() = prefs.edit().putLong("synced", System.currentTimeMillis()).apply()
+
+    private fun syncedWords(id: String): String {
+        val p = getSharedPreferences(Notebooks.prefsName(id), MODE_PRIVATE)
+        val at = p.getLong("synced", 0L).takeIf { it > 0 } ?: copyFile(id).lastModified().takeIf { it > 0 } ?: return "never"
+        return CopyAge.shortAge(java.time.Instant.ofEpochMilli(at), java.time.Instant.now(), java.time.ZoneId.systemDefault())
+    }
+
+    private fun pairingOf(id: String): Notebooks.Pairing = when {
+        !File(nbDir(id), "paired.json").exists() -> Notebooks.Pairing.NOT_PAIRED
+        getSharedPreferences(Notebooks.prefsName(id), MODE_PRIVATE).getBoolean("stopped", false) -> Notebooks.Pairing.STOPPED
+        else -> Notebooks.Pairing.PAIRED
+    }
+
+    // "Add a notebook" (m2's foot, first run's Connect): a new notebook,
+    // not yet in the index, becomes `nb` so what the add learns lands in
+    // its own preferences, and m3r lists what this network serves.
+    private fun startAdd() {
+        closeDrawer()
+        if (!adding) {
+            addingFrom = nb
+            adding = true
+            val id = Notebooks.nextId(books)
+            // Whatever an add that never finished left under this id goes.
+            nbDir(id).deleteRecursively()
+            deleteSharedPreferences(Notebooks.prefsName(id))
+            nb = id
+        }
+        showFound()
+    }
+
+    // Leaving an add before its pull worked: back to the notebook open
+    // before, or to first run when there was none.
+    private fun cancelAdd() {
+        stopBrowse()
+        if (!adding) return
+        val id = nb
+        adding = false
+        nb = addingFrom
+        addingFrom = null
+        engine.execute {
+            if (id != null && id !in books.ids) { nbDir(id).deleteRecursively(); deleteSharedPreferences(Notebooks.prefsName(id)) }
+            when {
+                nb == null || !copyFile().exists() -> runOnUiThread { firstRun() }
+                opened -> runOnUiThread { showNotebook() }
+                else -> openNotebook()
+            }
+        }
+    }
+
+    // m3r-add-found.
+    private fun showFound() {
+        val list = multi.found(back = { cancelAdd() }, onType = { stopBrowse(); connect(Purpose.Offer, null) })
+        showScreen(list.view) { cancelAdd() }
+        val others = books.ids.map { book(it) }
+        stopBrowse()
+        localNetwork.beforeConnect {
+            browse = Browse(this) { rows ->
+                list.rows.removeAllViews()
+                list.status.text = if (rows.isEmpty()) "On this network · looking…" else "On this network"
+                for (row in rows.values) {
+                    val there = Found.onPhone(row, others)
+                    list.rows.addView(multi.foundRow(row, Found.line(row, there?.label)) {
+                        pickFound(row)
+                    }, screens.lp(top = 10, side = 0))
+                }
+            }.also { it.start() }
+        }
+    }
+
+    private fun stopBrowse() { browse?.stop(); browse = null }
+
+    // m3r-add-code: the code for a notebook found on this network.
+    private fun pickFound(row: Found.Row) {
+        stopBrowse()
+        prefs.edit().putString("address", row.baseUrl).apply()
+        showScreen(screens.connect(row.baseUrl, Purpose.Offer, null, back = { showFound() },
+            onConnect = { addr, code -> localNetwork.beforeConnect { offer(addr, code) } }, from = row)) { showFound() }
+    }
+
+    // On the engine thread, after an added notebook's pull worked: it joins
+    // the index and opens (m4's "Pulled"), then pairs with the same code
+    // (M2), unless another notebook already pulled from that very address
+    // is paired, whose pairing is this one's too.
+    private fun afterAdd(addr: String, code: String, note: String) {
+        val id = nb ?: return
+        adding = false
+        addingFrom = null
+        saveBooks(Notebooks.add(books, id))
+        val others = books.ids.filter { it != id }.map { book(it) }
+        val twin = Notebooks.pairedAt(baseUrl(addr), others) { File(nbDir(it), "paired.json").exists() }
+        if (twin != null) {
+            File(nbDir(twin.id), "paired.json").copyTo(File(nbDir(id), "paired.json"), overwrite = true)
+            Log.i(TAG, "notebooks: $id takes ${twin.id}'s pairing, the same address")
+            return
+        }
+        if (appPrefs.getString("nokey", null) != null) return
+        val key = (loadKey() as? PhoneKey.Loaded.Ok)?.key ?: return
+        val (_, words) = me(key)
+        val name = deviceName()
+        runOnUiThread { pairAsk(addr, code, PairFrom.Sync(note), key, name, words) }
+    }
+
+    // m5: open another notebook, and say which.
+    private fun switchTo(id: String) {
+        if (id == nb && opened) { showNotebook(); return }
+        engine.execute {
+            if (opened) { Log.i(TAG, "close: ${Engine.close()}"); opened = false }
+            saveBooks(Notebooks.switch(books, id))
+            nb = id
+            chipState = CopyAge.State.HELD
+            tree = null
+            pulledAt = null
+            if (!copyFile().exists()) { runOnUiThread { firstRun() }; return@execute }
+            openNotebook()
+            val n = book(id)
+            val synced = CopyAge.shortAge(pulledAt, java.time.Instant.now(), java.time.ZoneId.systemDefault())
+            runOnUiThread {
+                showFoot(views.snackbar(Notebooks.openedTitle(n), Notebooks.openedLine(n.home, synced), null), hideAfterMs = 4_000)
+            }
+        }
+    }
+
+    // m2: every notebook on this phone, read on the engine thread.
+    private fun showNotebooks() {
+        closeDrawer()
+        engine.execute {
+            val cards = books.ids.map { id ->
+                val pending = if (copyFile(id).exists()) SyncOutcome.count(Engine.pending(copyFile(id).path)) else 0
+                MultiScreens.Card(book(id), pairingOf(id), syncedWords(id), pending.coerceAtLeast(0), id == nb)
+            }
+            runOnUiThread {
+                val frame = multi.notebooks(cards, back = { showNotebook() },
+                    onOpen = { id -> switchTo(id) },
+                    onPair = { id -> if (id == nb) pairScreen(PairFrom.Phone, null) else pairAfterSwitch(id) },
+                    onRemove = { id -> askRemove(id) },
+                    onAdd = { startAdd() })
+                listFrame = frame
+                showScreen(frame) { showNotebook() }
+            }
+        }
+    }
+
+    private fun pairAfterSwitch(id: String) {
+        switchTo(id)
+        engine.execute { runOnUiThread { pairScreen(PairFrom.Phone, null) } }
+    }
+
+    // m6.
+    private fun askRemove(id: String) {
+        engine.execute {
+            val pending = if (copyFile(id).exists()) SyncOutcome.count(Engine.pending(copyFile(id).path)) else 0
+            val n = book(id)
+            val device = deviceName()
+            runOnUiThread {
+                val frame = listFrame ?: return@runOnUiThread
+                listSheet?.takeIf { !it.closed }?.close()
+                val sheet = Sheet(this, screens, frame, multi.remove(n, pending, device,
+                    onKeep = { listSheet?.close() },
+                    onRemove = { listSheet?.close(); remove(id) })) { }
+                listSheet = sheet
+                sheet.open()
+            }
+        }
+    }
+
+    // Removing deletes the copy and its pairing on this phone, and nothing
+    // else: home keeps the key linked, and the key stays for the others.
+    // Removing the open notebook opens the next; removing the last returns
+    // to first run.
+    private fun remove(id: String) {
+        engine.execute {
+            val wasOpen = id == nb
+            if (wasOpen && opened) { Log.i(TAG, "close: ${Engine.close()}"); opened = false }
+            nbDir(id).deleteRecursively()
+            deleteSharedPreferences(Notebooks.prefsName(id))
+            saveBooks(Notebooks.remove(books, id))
+            Log.i(TAG, "notebooks: removed $id, left ${books.ids}")
+            if (wasOpen) {
+                nb = books.open
+                tree = null
+                pulledAt = null
+                if (nb == null) { runOnUiThread { firstRun() }; return@execute }
+                openNotebook(quiet = true)
+                publishAndShow()
+            }
+            runOnUiThread { showNotebooks() }
+        }
     }
 
     // On the engine thread: open the copy held and show it.
     private fun openNotebook(quiet: Boolean = false) {
-        val notebook = File(filesDir, NOTEBOOK)
+        val notebook = copyFile()
         // The phone names its writes by its model: Android's own
         // hostname is "localhost".
         val opening = Engine.open(notebook.path, Build.MODEL, applicationInfo.dataDir)
@@ -749,7 +1086,7 @@ class MainActivity : Activity() {
     // The chip's words now: home's name and the copy's age (android-note.svg).
     private fun chipWords(): Pair<String, Boolean> = CopyAge.chip(
         CopyAge.homeName(prefs.getString("home", null), address()), pulledAt,
-        CopyAge.State.HELD, java.time.Instant.now(), java.time.ZoneId.systemDefault())
+        chipState, java.time.Instant.now(), java.time.ZoneId.systemDefault())
 
     // Sync, from the chip, the pull-down or Try again. A paired phone signs
     // and asks for nothing (k7). An unpaired one is asked to pair first (k3,
@@ -766,7 +1103,7 @@ class MainActivity : Activity() {
                     is PhoneKey.Loaded.Ok -> runOnUiThread { signedSync(note, loaded.key) }
                     is PhoneKey.Loaded.Refused -> runOnUiThread { noKey(loaded.reason, PairFrom.Sync(note)) }
                 }
-            } else if (prefs.getString("nokey", null) != null) {
+            } else if (appPrefs.getString("nokey", null) != null) {
                 runOnUiThread { connect(Purpose.Sync(note), null) }
             } else runOnUiThread { pairScreen(PairFrom.Sync(note), null) }
         }
@@ -800,8 +1137,8 @@ class MainActivity : Activity() {
         val loaded = PhoneKey.load() ?: PhoneKey.Loaded.Refused("the Keystore gave no key")
         if (loaded is PhoneKey.Loaded.Refused) {
             Log.w(TAG, "phone key refused: ${loaded.reason}")
-            prefs.edit().putString("nokey", loaded.reason).apply()
-        } else prefs.edit().remove("nokey").apply()
+            appPrefs.edit().putString("nokey", loaded.reason).apply()
+        } else appPrefs.edit().remove("nokey").apply()
         return loaded
     }
 
@@ -818,7 +1155,7 @@ class MainActivity : Activity() {
 
     // On the engine thread: this phone's pairing, or null; kept for k1.
     private fun readPaired(): org.json.JSONObject? {
-        val answer = Engine.paired(applicationInfo.dataDir)
+        val answer = Engine.paired(pairDir())
         val json = if (answer.startsWith("ok:") && answer.length > 3) org.json.JSONObject(answer.removePrefix("ok:")) else null
         pairedHome = json?.getString("home")
         return json
@@ -837,7 +1174,10 @@ class MainActivity : Activity() {
 
     // k1's row, then k2.
     private fun phoneRow(): PhoneRow {
-        val (words, tone) = KeyWords.drawerState(pairedHome, prefs.getBoolean("stopped", false))
+        val stopped = prefs.getBoolean("stopped", false)
+        val homes = books.ids.filter { pairingOf(it) == Notebooks.Pairing.PAIRED }.map { book(it).home }.toSet()
+        val (words, tone) = Notebooks.phoneState(homes)?.takeIf { !stopped }?.let { it to KeyWords.Tone.OK }
+            ?: KeyWords.drawerState(pairedHome, stopped)
         val colour = when (tone) { KeyWords.Tone.OK -> Palette.OK; KeyWords.Tone.WARN -> Palette.WARN; KeyWords.Tone.OFF -> Palette.OFF }
         return PhoneRow(words, colour) { closeDrawer(); openThisPhone() }
     }
@@ -915,7 +1255,7 @@ class MainActivity : Activity() {
             if (pairCancelled) return@postDelayed
             engine.execute {
                 if (pairCancelled) return@execute
-                val answer = Engine.pairPoll(applicationInfo.dataDir, key, key.publicKey, name)
+                val answer = Engine.pairPoll(pairDir(), key, key.publicKey, name)
                 val next = KeyWords.afterPoll(answer, System.currentTimeMillis() - pairStarted)
                 Log.i(TAG, "pair poll: $answer -> $next")
                 if (next == KeyWords.Next.ACCEPTED) {
@@ -956,21 +1296,22 @@ class MainActivity : Activity() {
     private fun signedSync(note: String, key: PhoneKey) {
         clearFoot()
         treeBefore = tree
-        syncing = true; syncWaiting = 0; syncGot = null; syncTotal = 0L
+        syncing = true; syncWaiting = 0; syncGot = null; syncTotal = 0L; syncSent = null; syncSendTotal = 0L
         showNotebook()
         val started = System.nanoTime()
         val name = deviceName()
         engine.execute {
-            syncWaiting = SyncOutcome.count(Engine.pending(File(filesDir, NOTEBOOK).path)).coerceAtLeast(0)
+            syncWaiting = SyncOutcome.count(Engine.pending(copyFile().path)).coerceAtLeast(0)
             runOnUiThread { paintSync() }
             cancelRequested = false; loggedAt = 0L
-            val answer = Engine.syncSigned(applicationInfo.dataDir, note, pullProgress, key, key.publicKey, name)
+            val answer = Engine.syncSigned(pairDir(), note, pullProgress, key, key.publicKey, name)
             Log.i(TAG, "signed sync $note: ${answer.take(160)}")
             val pending = if (answer.startsWith("ok:")) 0
-                else SyncOutcome.count(Engine.pending(File(filesDir, NOTEBOOK).path))
+                else SyncOutcome.count(Engine.pending(copyFile().path))
             if (KeyWords.stopped(answer)) {
                 prefs.edit().putBoolean("stopped", true).apply()
                 syncing = false
+                chipState = CopyAge.State.NOT_SENT
                 runOnUiThread { showNotebook(); showStopped(name, pending) }
                 return@execute
             }
@@ -984,9 +1325,10 @@ class MainActivity : Activity() {
     private fun showStopped(name: String, pending: Int) {
         val home = CopyAge.homeName(prefs.getString("home", null), address())
         showFoot(views.banner(KeyWords.stoppedTitle(home), KeyWords.stoppedLine(home, pending),
-            onTryAgain = { clearFoot(); startSync() },
+            onAction = { clearFoot(); startSync() },
             onWhy = { openSheet(keyScreens.stoppedHelp(home, name)) },
-            whyLabel = "What does stopped mean? ›"), hideAfterMs = 0)
+            onClose = { clearFoot() },
+            whyLabel = "What does stopped mean? ›"), hideAfterMs = SyncWords.BANNER_HIDE_MS)
     }
 
     // The page under REVIEW 1588 §2 C's chrome: the top bar as ruled (the
@@ -1155,10 +1497,11 @@ class MainActivity : Activity() {
         val home = CopyAge.homeName(prefs.getString("home", null), address())
         val now = java.time.Instant.now()
         val view = drawer.build(model,
-            // The bold line waits on Paul's answer on 1564 (the header's
-            // question); until then, the subtree as the picker named it.
+            // m1 (DROID-MULTI): the note this notebook carries, where it came
+            // from and when it synced, and how many notebooks the phone holds,
+            // a tap on which lists them (m2).
             title = prefs.getString("label", null) ?: "burl",
-            subline = CopyAge.header(home, pulledAt, now, java.time.ZoneId.systemDefault()),
+            subline = Notebooks.headLine(home, CopyAge.shortAge(pulledAt, now, java.time.ZoneId.systemDefault())),
             showing = model.byPage(pageUrl)?.id,
             onOpen = { row -> closeDrawer(); web.loadUrl("file://" + File(pagesDir, row.page).path) },
             onOpenLink = { link -> closeDrawer(); openLink(link) },
@@ -1168,7 +1511,9 @@ class MainActivity : Activity() {
             // The pill stays over the drawer as its way out (D1), so the
             // drawer keeps room for it: the pill, its margin, and a gap.
             bottomRoom = screens.dp(56 + 20 + 8),
-            phone = phoneRow())
+            phone = phoneRow(),
+            count = Notebooks.headCount(books),
+            onNotebooks = { showNotebooks() })
         frame.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         drawerView = view
     }

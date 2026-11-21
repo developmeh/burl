@@ -509,6 +509,8 @@ module Burl
         case admit(context)
         in Admission::Stopped
           return refuse_stopped(context)
+        in Admission::Unlinked
+          return refuse_unlinked(context)
         in Admission::Throttled
           # 429 rather than 401 so an honest client that mistyped three
           # times is told to wait rather than told its code is wrong. The
@@ -637,7 +639,7 @@ module Burl
           return Admission::Denied if signed_carries_body?(context)
           case signed_admit(context, SignedRequest::EMPTY_BODY)
           in Signed::Admitted then return Admission::Admitted
-          in Signed::Refused  then return Admission::Denied
+          in Signed::Refused  then return Admission::Unlinked
           in Signed::Stopped  then return Admission::Stopped
           end
         end
@@ -801,6 +803,7 @@ module Burl
         end
 
         unless @receive_enabled
+          context.response.headers[REFUSAL_HEADER] = REFUSED_RECEIVE_OFF
           return refuse(context, 403, "receiving is disabled on this host")
         end
 
@@ -874,7 +877,7 @@ module Burl
           # 2026-10-31; lane-pullrescue). Theirs is validated before this and
           # refuses as `Import::Refused`. Both used to reach `#handle`'s
           # 500, "the host could not answer that".
-          return refuse(context, 409, "the drain was refused: #{ex.message}")
+          return refuse_drain(context, ex)
         ensure
           File.delete(spool_path) if File.exists?(spool_path)
         end
