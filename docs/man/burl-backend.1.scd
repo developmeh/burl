@@ -305,6 +305,13 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	take a new pairing. A second router on the same control socket is
 	refused.
 
+	To run it all the time, import the flake's *homeManagerModules.burl-router*
+	and set *services.burl-router.enable*: a systemd user unit that runs
+	this command as you, with the same configuration directory, so a restart
+	serves the same notebooks under the same key. It cannot take a new
+	pairing, because that needs a person to press Accept; the codes go to
+	*journalctl --user -u burl-router*.
+
 *router* (*attach* _PATH_[*=*_NAME_]|*detach* _NAME_|*pause* _NAME_|*resume* _NAME_|*list*)
 	Change the notebooks a router serves, and list them. A router is one
 	machine serving several notebooks, each answered under
