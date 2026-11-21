@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Runs the burl-router unit's own command line, in the unit's own evaluated
+# environment and nothing else, against scratch notebooks and a scratch
+# home -- never the real ones, and without systemd (plan 1629, ROUTER-7).
+# A unit gets no shell profile, no PATH worth the name, no git and no sh,
+# so "it works in my shell" proves nothing about it: this starts the router
+# exactly as the unit would, twice, and checks
+#   1. two attached notebooks answer under /n/<name>/, each gated (401 for
+#      a request without its code) and open with its own code (200);
+#   2. the bare port answers 404, naming no notebook;
+#   3. its host key lands in the scratch home's ~/.config, and a second
+#      start presents the same key (a phone's pin survives a restart);
+#   4. after the restart the same two notebooks serve again, from the
+#      saved list, with no attach.
+# Usage: nix/router-unit/try-unit.sh   (from the repository root)
+set -euo pipefail
+root=$(pwd)
+work=$(mktemp -d)
+trap 'kill "${pid:-0}" 2>/dev/null || true; rm -rf "$work"' EXIT
+home=$work/home
+run=$work/run
+mkdir -p "$home" "$run"
+chmod 700 "$run"
+port=$(( 20000 + RANDOM % 20000 ))
+
+# The unit as home-manager would build it, from the module itself.
+service=$(nix eval --impure --json --expr "
+  let
+    flake = builtins.getFlake \"git+file://$root\";
+    pkgs = flake.inputs.nixpkgs.legacyPackages.\${builtins.currentSystem};
+    lib = pkgs.lib;
+    stub = { options.systemd.user.services = lib.mkOption {
+      type = lib.types.attrsOf lib.types.anything; default = {}; }; };
+    ev = lib.evalModules {
+      modules = [ stub flake.homeManagerModules.burl-router
+        { config.services.burl-router = { enable = true; port = $port; }; } ];
+      specialArgs = { inherit pkgs; };
+    };
+  in ev.config.systemd.user.services.burl-router.Service")
+exec_start=$(jq -r .ExecStart <<<"$service")
+mapfile -t envs < <(jq -r '.Environment[]' <<<"$service" | sed "s|%h|$home|g")
+# systemd gives a user service its runtime directory.
+envs+=("XDG_RUNTIME_DIR=$run")
+binary=$(awk '{print $1}' <<<"$exec_start" | tr -d "'")
+echo "ExecStart: $exec_start"
+printf 'Environment: %s\n' "${envs[@]}"
+
+nix build --no-link "$(dirname "$(dirname "$binary")")" >/dev/null
+# `env -i`: no PATH, no sh and no git beyond what the unit evaluated.
+unit() { env -i HOME="$home" "${envs[@]}" "$@"; }
+for name in alpha beta; do
+  unit "$binary" create "$work/$name.burl" >/dev/null
+  unit "$binary" router attach "$work/$name.burl" >/dev/null
+done
+
+start() {  # start once, as the unit would
+  : > "$work/router.log"
+  env -i HOME="$home" "${envs[@]}" bash -c "exec $exec_start" > "$work/router.log" 2>&1 &
+  pid=$!
+  for _ in $(seq 1 100); do
+    [ "$(grep -c '^code ' "$work/router.log")" -ge 2 ] && return 0
+    sleep 0.2
+  done
+  echo "FAIL: the router did not print a code for each notebook"; cat "$work/router.log"; exit 1
+}
+stop() { kill "$pid"; wait "$pid" 2>/dev/null || true; }
+code_of() { sed -n "s/^code \([0-9]*\)  $1 (.*/\1/p" "$work/router.log" | head -1; }
+status_of() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+
+check_serving() {
+  for name in alpha beta; do
+    url="http://127.0.0.1:$port/n/$name/roots"
+    [ "$(status_of "$url")" = 401 ] || { echo "FAIL: /n/$name/roots without a code did not answer 401"; exit 1; }
+    code=$(code_of "$name")
+    [ -n "$code" ] || { echo "FAIL: no code printed for $name"; cat "$work/router.log"; exit 1; }
+    [ "$(status_of -H "X-Burl-Code: $code" "$url")" = 200 ] || { echo "FAIL: /n/$name/roots with its code did not answer 200"; exit 1; }
+  done
+  [ "$(status_of "http://127.0.0.1:$port/roots")" = 404 ] || { echo "FAIL: the bare port did not answer 404"; exit 1; }
+  echo "ok: alpha and beta each answer under /n/<name>/, gated (401), open with their own code (200); the bare port is 404"
+}
+
+start
+check_serving
+key=$home/.config/burl/serve_host_key
+[ -f "$key" ] || { echo "FAIL: no host key at $key"; ls -R "$home"; exit 1; }
+first=$(sha256sum < "$key")
+echo "ok: host key at ~/.config/burl/serve_host_key"
+stop
+
+start
+check_serving
+second=$(sha256sum < "$key")
+[ "$first" = "$second" ] || { echo "FAIL: the host key changed across a restart"; exit 1; }
+echo "ok: the same host key and the same two notebooks after a restart"
+stop
+echo "unit: all checks passed"
