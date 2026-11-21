@@ -116,8 +116,9 @@ under_src() {
 # exists but does not answer is refused at once rather than built against:
 # with `--max-jobs 0`, nothing could build here either. Since the idle
 # auto-down (nix/buildbox/idle.sh) that is the usual state of a box nobody
-# has used for 30 minutes, and a stopped box keeps its address file, so
-# the file says only that a box exists; whether it answers is asked.
+# has used for 30 minutes, and a box that ended itself keeps its address
+# file, so the file says only that a box existed; whether it answers is
+# asked.
 builders=$(nix config show builders 2> /dev/null)
 case $builders in @*) builders=$(grep -v '^[[:space:]]*#' "${builders#@}" 2> /dev/null) ;; esac
 if [ -n "${builders//[[:space:]]/}" ] && [ -f "$HOME/.ssh/buildbox.addr" ]; then

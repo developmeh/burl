@@ -146,10 +146,16 @@ resource "aws_launch_template" "builder" {
     }
   }
 
-  # A shutdown from inside the box stops it, keeping its disk: the idle
-  # auto-down (idle.sh) depends on it. This is EC2's default, stated so it
-  # cannot drift.
-  instance_initiated_shutdown_behavior = "stop"
+  # A shutdown from inside the box terminates it, and the root disk goes
+  # with it (delete_on_termination above): the idle auto-down (idle.sh)
+  # ends the box rather than parking it, so an idle box costs nothing, and
+  # the next wake makes a new one (box.sh's gone branch). Paul, 2026-11-21:
+  # "i want to abandon the ebs disk when we destroy the build box. It
+  # doesn't take that long to hydrate the cache". 09e67181 had chosen
+  # "stop" (EC2's default) and left the flip to him. The tofu state then
+  # names an instance AWS has ended; `up` replaces the fleet and `down`
+  # destroys it, as for any terminated box.
+  instance_initiated_shutdown_behavior = "terminate"
 
   # The NixOS image's amazon-init service reads user data that is not a
   # script as /etc/nixos/configuration.nix and runs `nixos-rebuild switch`
