@@ -113,6 +113,21 @@
           cp log $out
         '';
 
+        # An idle box is destroyed with its disk, not stopped (plan 281,
+        # SLICE BOXTERM; Paul, 2026-11-21): main.tf's launch template
+        # terminates on a shutdown from inside, `up` replaces a gone box,
+        # `status` says the box ended itself, and name_orphans never lists
+        # a terminated one. box.sh and main.tf are read, and status is run
+        # against stubs (box-terminate-spec.sh): needs no AWS and no box.
+        # Then a mutant per rule, each red.
+        burl-buildbox-terminate = pkgs.runCommand "burl-buildbox-terminate" { } ''
+          bash ${./box-terminate-spec.sh} ${./box.sh} ${./main.tf} --mutants | tee log
+          [ "''${PIPESTATUS[0]}" = 0 ] || exit 1
+          grep -q '^box-terminate-spec: every case holds' log || { echo "the cases did not run"; exit 1; }
+          [ "$(grep -c '^ok: mutant [a-z]*: red' log)" = "$(grep -c '^mutate [a-z]* ' ${./box-terminate-spec.sh})" ] || { echo "not every mutant went red"; exit 1; }
+          cp log $out
+        '';
+
         # The fleet pane's build-box line (nix/fleetwatch/claude-buildbox-
         # watch.sh, poll_box and stream_ctl; plan 1352 S4d-1): with a stopped
         # orphan listed before the running box, the running one is shown and

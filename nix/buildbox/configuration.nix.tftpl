@@ -111,10 +111,11 @@ in
   services.openssh.settings.ClientAliveCountMax = 3;
 
   # The idle auto-down: with no build and no SSH session for
-  # ${idle_minutes} minutes, the box powers itself off, which stops it
-  # (nix/buildbox/idle.sh says how it decides). `just box up` and the next
-  # box check start it again. The script's last busy time is in /run,
-  # cleared at every boot, so a box that was just started is not idle.
+  # ${idle_minutes} minutes, the box powers itself off, which terminates it
+  # and its disk (main.tf; nix/buildbox/idle.sh says how it decides).
+  # `just box up` and the next box check make a new one. The script's last
+  # busy time is in /run, cleared at every boot, so a box that was just
+  # made is not idle.
   systemd.services.buildbox-idle = {
     description = "Power the build box off after ${idle_minutes} idle minutes";
     # curl: idle.sh posts buildbox.stopping to kwike before the power-off.
@@ -221,8 +222,9 @@ ${kwike_config}
   # kwike keeps its store in ./.kwike, relative to where it runs, and
   # `kwike watch` posts to ./.kwike/daemon.sock, so both units run in
   # kwikeHome. The identity is made once, by `kwike cert init`, and kept
-  # on the disk, which a stop keeps: the laptop trusts it by fingerprint,
-  # so it must not change. Its certificate names whatever hostname the
+  # on the disk, so it lasts as long as the box does (a new box makes a new
+  # one, and `up` trusts it again off the console): the laptop trusts it
+  # by fingerprint, so it must not change while the box lives. Its certificate names whatever hostname the
   # box has when it is made, which on EC2 is the instance's internal name
   # (the image sets it from the metadata at every boot); the laptop reads
   # the name off the certificate it trusts rather than assuming one

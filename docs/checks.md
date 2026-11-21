@@ -192,6 +192,7 @@ machine, because every outside service is stubbed.
 | `burl-buildbox-stat` | The build box's status report, and that it fails when its socket is missing. | `FAIL: <case>`. |
 | `burl-buildbox-orphans` | `just box` reports a cloud instance its state file does not know about. With mutants of `box.sh` that must each go red. | `FAIL: mutant X SURVIVED`: a rule in `box.sh` has no test. |
 | `burl-buildbox-types` | `just box up` validates the instance types it is given. With mutants. | `FAIL: mutant X SURVIVED`, or a validation case failed. |
+| `burl-buildbox-terminate` | An idle build box is destroyed with its disk, not stopped: the launch template terminates on a shutdown from inside, `up` replaces a gone box, `status` says the box ended itself, and `down` terminates a box the state does not name. With mutants. | `FAIL: mutant X SURVIVED`, or a case failed (`FAIL: launch template`, `FAIL: AC7 ...`). |
 | `burl-buildbox-kwike` | The event daemon the build box runs still builds from its pinned source. | The pinned source no longer builds. |
 | `burl-buildbox-kwike-trust` | `box.sh` trusts the build box's TLS certificate only when the cloud console shows the same one. Linux only. | A stranger's certificate would be trusted, or the box's refused. |
 | `burl-buildbox-stream` | The reader of the build box's event stream keeps its place across restarts and gives up on a dead link after 60 seconds. Linux only. | `FAIL: <case>`. |

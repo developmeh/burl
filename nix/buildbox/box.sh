@@ -4,10 +4,14 @@
 #
 #   up [type...]    create the builder, trust its host key and its kwike
 #                   certificate, and point the `buildbox` SSH alias at
-#                   its address; a box the idle auto-down stopped is
-#                   started instead (idle.sh)
-#   down            destroy it, disk included, remove the alias, and stop
-#                   trusting its kwike certificate
+#                   its address; a box someone stopped by hand is started
+#                   instead. The idle auto-down terminates the box, disk
+#                   included (idle.sh, main.tf), so the next `up` after
+#                   it makes a new one.
+#   down            destroy it, disk included, terminate any burl-buildbox
+#                   the state does not name (AWS purges an old fleet),
+#                   remove the alias, and stop trusting its kwike
+#                   certificate
 #   status          whether it is up, stopped or gone, its address, and
 #                   its disk
 #   plan [type...]  show what `up` would change, and apply nothing
@@ -258,8 +262,8 @@ describe() {
     --query "Reservations[0].Instances[0].$2" --output text
 }
 
-# The state of the instance the state names: running, stopped (the idle
-# auto-down, idle.sh), stopping, pending, terminated, shutting-down, or
+# The state of the instance the state names: running, stopped (by hand;
+# the idle auto-down, idle.sh, terminates), stopping, pending, terminated, shutting-down, or
 # gone. Empty when no instance is named.
 #
 # Gone means AWS says so: InvalidInstanceID.NotFound, or an answer with no
@@ -295,9 +299,15 @@ instance_state() {
 # refusal in `up` would stop the boxcheck wake and every lane's builds
 # (burl-coordinator's ruling). A listing that fails says it could not
 # look and changes nothing.
+#
+# `name_orphans terminating` is the same listing for terminate_orphans,
+# which acts on it: it leaves out the two lines that tell a person to
+# terminate. Either way, the ids it would name are left in orphan_ids.
+orphan_ids=()
 name_orphans() {
   local own out rc=0 id st ty lt now launched
   local orphans=()
+  orphan_ids=()
   own="$(instance_id 2>/dev/null)" || own=""
   now="$(date +%s)"
   out="$(aws ec2 describe-instances \
@@ -321,6 +331,8 @@ name_orphans() {
       echo "box: ORPHAN? $id ($st, $ty, launched $lt, $((now - launched)) s ago) is not in the state yet; it may be a box an \`up\` is launching now, so it is left out of the terminate line. Still here in 10 minutes, it is an orphan" >&2
       continue
     fi
+    orphan_ids+=("$id")
+    [ "${1:-}" != terminating ] || continue
     echo "box: ORPHAN $id ($st, $ty, launched $lt) is a burl-buildbox AWS holds and the state does not name; it bills, and nothing here uses it" >&2
     orphans+=("$id")
   done <<<"$out"
@@ -328,7 +340,31 @@ name_orphans() {
   echo "box: ORPHAN to terminate after checking, by Paul or the coordinator (a lane never runs it): aws ec2 terminate-instances --profile $AWS_PROFILE --region $AWS_REGION --instance-ids ${orphans[*]}" >&2
 }
 
-# Starts the stopped box. Its disk, nix store and host key are kept; its
+# `down` ends by terminating every burl-buildbox AWS holds that the state
+# does not name (BOXTERM AC7). destroying the fleet terminates the box only
+# while AWS still holds the fleet: an instant fleet is purged after a few
+# days, tofu then drops it from the state at its next refresh, and `down`
+# planned nothing and printed "box destroyed" over a running box
+# (2026-11-21, i-0a739afc598fe9cac, launched 2026-11-17). Run after the
+# apply, the state names no instance, so whatever the listing finds is
+# not the box `down` just destroyed. A box launched in the last 10
+# minutes is an `up` in flight, as in name_orphans, and is left alone.
+terminate_orphans() {
+  local id out
+  name_orphans terminating
+  [ "${#orphan_ids[@]}" -gt 0 ] || return 0
+  out="$(aws ec2 terminate-instances --instance-ids "${orphan_ids[@]}" --query "TerminatingInstances[].[InstanceId,CurrentState.Name]" --output text 2>&1)" || {
+    echo "box: could not terminate ${orphan_ids[*]}: $out" >&2
+    return 1
+  }
+  for id in "${orphan_ids[@]}"; do
+    echo "box: terminated $id, a burl-buildbox the state did not name (AWS had purged its fleet, or it was made by another state)"
+  done
+}
+
+# Starts a box that was stopped by hand (the idle auto-down terminates
+# since 2026-11-21, so this is no longer the usual wake; before it, 09e67181
+# stopped the box and this was). Its disk, nix store and host key are kept; its
 # public address is not. Measured on 2026-11-07: running 9 s after
 # start-instances, nixbuilder SSH 30 s after, same instance id, same host
 # key, a new address, and `tofu plan` finding no changes. Fails when AWS
@@ -827,6 +863,7 @@ case "${1:-}" in
     name_orphans
     use_types
     apply false
+    terminate_orphans || die "an untracked box could not be terminated; the line above says which"
     untrust_kwike
     rm -f "$alias_file" "$known_hosts" "$addr_file" "$types_file"
     echo "box destroyed; removed $alias_file, $known_hosts and $addr_file"
@@ -838,7 +875,7 @@ case "${1:-}" in
     state="$(instance_state)" || die "could not read the state of $id: $state"
     case $state in
       terminated | shutting-down | gone)
-        echo "instance $id is $state, so the state is stale; \`just box up\` makes a new box"
+        echo "instance $id is $state: the box terminated itself when idle (or was terminated); the state names a box that is gone, and \`just box up\` makes a new box"
         exit 0
         ;;
       stopped | stopping)
