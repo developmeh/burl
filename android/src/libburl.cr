@@ -14,6 +14,7 @@
 require "./burl"
 require "./burl/phone_engine"
 require "./burl/phone_views"
+require "./burl/phone_pair"
 
 # **One OS thread, or no library.** A JNI call runs on the Java thread that
 # made it, and its fiber must stay there until it returns. Crystal 1.21's
@@ -43,6 +44,13 @@ module BurlJni
   GET_METHOD_ID         =  33
   CALL_BOOLEAN_METHOD_A =  39
   EXCEPTION_CHECK       = 228
+  # For PhoneKey.sign (plan 1507, DROID-KEY), read off the same jni.h.
+  DELETE_LOCAL_REF      =  23
+  CALL_OBJECT_METHOD_A  =  36
+  GET_ARRAY_LENGTH      = 171
+  NEW_BYTE_ARRAY        = 176
+  GET_BYTE_ARRAY_REGION = 200
+  SET_BYTE_ARRAY_REGION = 208
 
   @@engine : Burl::PhoneEngine? = nil
 
@@ -117,16 +125,95 @@ module BurlJni
     end
   end
 
-  # Runs `block`, and answers `ok:<its value>` or `error:<message>`. On
-  # the wrong thread it answers a literal, which allocates nothing.
+  def self.from_jbytes(env : LibJNI::JNIEnv, array : Void*) : Bytes
+    table = env.value.as(Void**)
+    length = Proc(LibJNI::JNIEnv, Void*, Int32).new(table[GET_ARRAY_LENGTH], Pointer(Void).null)
+    region = Proc(LibJNI::JNIEnv, Void*, Int32, Int32, UInt8*, Void).new(table[GET_BYTE_ARRAY_REGION], Pointer(Void).null)
+    bytes = Bytes.new(length.call(env, array))
+    region.call(env, array, 0, bytes.size, bytes.to_unsafe)
+    bytes
+  end
+
+  def self.to_jbytes(env : LibJNI::JNIEnv, bytes : Bytes) : Void*
+    table = env.value.as(Void**)
+    make = Proc(LibJNI::JNIEnv, Int32, Void*).new(table[NEW_BYTE_ARRAY], Pointer(Void).null)
+    region = Proc(LibJNI::JNIEnv, Void*, Int32, Int32, UInt8*, Void).new(table[SET_BYTE_ARRAY_REGION], Pointer(Void).null)
+    array = make.call(env, bytes.size)
+    region.call(env, array, 0, bytes.size, bytes.to_unsafe)
+    array
+  end
+
+  # The app's PhoneKey as the engine's signer, for the length of the JNI
+  # call that received `key` (plan 1507, DROID-KEY): the only place `env`
+  # and `key` are valid, as for `progress`. `raw` is the key's 32-byte
+  # public half and `name` the phone's own name (REVIEW 1625 Q2). Each sign
+  # calls PhoneKey.sign(byte[]) on this thread; a Keystore that throws is
+  # a DeviceRefused, with its exception cleared so the call returns.
+  def self.signer(env : LibJNI::JNIEnv, key : Void*, raw : Void*, name : Void*) : Burl::Identity::DeviceSigner
+    public_key = from_jbytes(env, raw)
+    root = Burl::Identity::Root.new(Burl::Identity.fingerprint(public_key), public_key, from_jstring(env, name), "")
+    table = env.value.as(Void**)
+    get_class = Proc(LibJNI::JNIEnv, Void*, Void*).new(table[GET_OBJECT_CLASS], Pointer(Void).null)
+    get_method = Proc(LibJNI::JNIEnv, Void*, UInt8*, UInt8*, Void*).new(table[GET_METHOD_ID], Pointer(Void).null)
+    call = Proc(LibJNI::JNIEnv, Void*, Void*, Int64*, Void*).new(table[CALL_OBJECT_METHOD_A], Pointer(Void).null)
+    pending = Proc(LibJNI::JNIEnv, UInt8).new(table[EXCEPTION_CHECK], Pointer(Void).null)
+    clear = Proc(LibJNI::JNIEnv, Void).new(table[EXCEPTION_CLEAR], Pointer(Void).null)
+    drop = Proc(LibJNI::JNIEnv, Void*, Void).new(table[DELETE_LOCAL_REF], Pointer(Void).null)
+    method = get_method.call(env, get_class.call(env, key), "sign".to_unsafe, "([B)[B".to_unsafe)
+    if method.null?
+      clear.call(env) if pending.call(env) != 0
+      raise Burl::PhoneEngine::Refused.new("the phone's key has no sign(byte[])")
+    end
+    Burl::Identity::DeviceSigner.new(root, ->(data : Bytes) do
+      argument = to_jbytes(env, data)
+      args = StaticArray[argument.address.to_i64] # one jvalue, a jobject
+      result = call.call(env, key, method, args.to_unsafe)
+      drop.call(env, argument)
+      if pending.call(env) != 0
+        clear.call(env)
+        raise Burl::Identity::DeviceRefused.new("the Android Keystore would not sign")
+      end
+      raise Burl::Identity::DeviceRefused.new("the Android Keystore answered with nothing") if result.null?
+      signature = from_jbytes(env, result)
+      drop.call(env, result)
+      signature
+    end)
+  end
+
+  # `signer`, or nil when the app passed no key: an answer written before
+  # this phone is paired is not signed (AC 3; Paul, REVIEW 1512 item 2a:
+  # "After that it signs each sync").
+  def self.signer?(env : LibJNI::JNIEnv, key : Void*, raw : Void*, name : Void*) : Burl::Identity::DeviceSigner?
+    return nil if key.null? || raw.null? || name.null?
+    signer(env, key, raw, name)
+  end
+
+  # Runs `block`, and answers `ok:<its value>` or `error:<message>`, or
+  # `stopped:<message>` when home refused this phone because it was
+  # stopped there (REVIEW 1625 Q3, frame k8). On the wrong thread it
+  # answers a literal, which allocates nothing.
   def self.answer(env : LibJNI::JNIEnv, & : -> String) : Void*
     return to_jstring(env, "error:called off the engine thread; nothing was done") unless owner?
     result = begin
       "ok:#{yield}"
+    rescue ex : Burl::Serve::Client::Stopped
+      "stopped:#{ex.detail || ex.message}"
     rescue ex
       "error:#{ex.message || ex.class.name}"
     end
     to_jstring(env, result)
+  end
+
+  # A pair request on its way (k4), kept between Engine.pairAsk and the
+  # polls that follow it.
+  @@asking : Burl::PhoneEngine::PairAsking? = nil
+
+  def self.asking : Burl::PhoneEngine::PairAsking
+    @@asking || raise Burl::PhoneEngine::Refused.new("no pair request is waiting")
+  end
+
+  def self.asking=(asking : Burl::PhoneEngine::PairAsking?)
+    @@asking = asking
   end
 end
 
@@ -164,8 +251,8 @@ end
 
 # Engine.answer(note, question, option, want): answers the redrawn page's
 # path. `want` is a jboolean: the state the tap asks for.
-fun jni_answer = "Java_co_burl_droid_Engine_answer"(env : LibJNI::JNIEnv, this : Void*, note : Int64, question : Int32, option : Int32, want : UInt8) : Void*
-  BurlJni.answer(env) { BurlJni.engine.answer(note, question, option, want != 0) }
+fun jni_answer = "Java_co_burl_droid_Engine_answer"(env : LibJNI::JNIEnv, this : Void*, note : Int64, question : Int32, option : Int32, want : UInt8, key : Void*, raw : Void*, name : Void*) : Void*
+  BurlJni.answer(env) { BurlJni.engine.answer(note, question, option, want != 0, signer: BurlJni.signer?(env, key, raw, name)) }
 end
 
 # Engine.close(): saves and closes the copy.
@@ -349,8 +436,8 @@ end
 # Engine.answerText(note, question, option, text): fills a short-answer
 # field ("Other: ___") with `text`, as the answer sheet's Other field does
 # (REVIEW 1588 §4 B), and answers the page's path as Engine.answer does.
-fun jni_answer_text = "Java_co_burl_droid_Engine_answerText"(env : LibJNI::JNIEnv, this : Void*, note : Int64, question : Int32, option : Int32, text : Void*) : Void*
-  BurlJni.answer(env) { BurlJni.engine.answer_text(note, question, option, BurlJni.from_jstring(env, text)) }
+fun jni_answer_text = "Java_co_burl_droid_Engine_answerText"(env : LibJNI::JNIEnv, this : Void*, note : Int64, question : Int32, option : Int32, text : Void*, key : Void*, raw : Void*, name : Void*) : Void*
+  BurlJni.answer(env) { BurlJni.engine.answer_text(note, question, option, BurlJni.from_jstring(env, text), signer: BurlJni.signer?(env, key, raw, name)) }
 end
 
 # Engine.questions(note): note `note`'s open questions, for the answer
@@ -384,5 +471,101 @@ fun jni_questions = "Java_co_burl_droid_Engine_questions"(env : LibJNI::JNIEnv, 
         end
       end
     end
+  end
+end
+
+# ---------------------------------------------------------------- DROID-KEY
+# Plan 1507, SLICE DROID-KEY (note 1561, REVIEW 1625): the phone's own key
+# and pairing. `key` is the app's PhoneKey, `raw` its 32-byte public half,
+# and `name` the phone's own name (Q2); each call that signs reaches the
+# key through `BurlJni.signer`, which is valid only inside that call.
+
+# A root fingerprint's words, as the desktop shows them (k2, k3, k4).
+private def droidkey_words(fingerprint : String) : String
+  Burl::Identity::Words.for(fingerprint) || fingerprint
+end
+
+# Engine.me(raw): this phone's fingerprint and words, "<fp>\t<words>" (k2).
+fun jni_me = "Java_co_burl_droid_Engine_me"(env : LibJNI::JNIEnv, this : Void*, raw : Void*) : Void*
+  BurlJni.answer(env) do
+    fingerprint = Burl::Identity.fingerprint(BurlJni.from_jbytes(env, raw))
+    "#{fingerprint}\t#{droidkey_words(fingerprint)}"
+  end
+end
+
+# Engine.paired(appDir): this phone's pairing, or empty when it has none.
+# JSON: {"home", "fingerprint", "words", "address", "since"} (k1's row, k2).
+fun jni_paired = "Java_co_burl_droid_Engine_paired"(env : LibJNI::JNIEnv, this : Void*, app_dir : Void*) : Void*
+  BurlJni.answer(env) do
+    if paired = Burl::PhoneEngine.paired(BurlJni.from_jstring(env, app_dir))
+      {home: paired.home_name, fingerprint: paired.home_fingerprint, words: droidkey_words(paired.home_fingerprint),
+       address: paired.address, since: paired.since.to_rfc3339}.to_json
+    else
+      ""
+    end
+  end
+end
+
+# Engine.pairAsk(baseUrl, code, appDir, key, raw, name): k3's Pair. Points
+# HOME at `appDir` first, so home's pin lands in the app's own
+# known_hosts. Answers home's name and words, "<name>\t<words>", for k4.
+fun jni_pair_ask = "Java_co_burl_droid_Engine_pairAsk"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, app_dir : Void*, key : Void*, raw : Void*, name : Void*) : Void*
+  BurlJni.answer(env) do
+    Burl::PhoneEngine.home!(BurlJni.from_jstring(env, app_dir))
+    BurlJni.asking = nil
+    asking = Burl::PhoneEngine.pair_ask(BurlJni.from_jstring(env, base_url), BurlJni.from_jstring(env, code),
+      BurlJni.signer(env, key, raw, name))
+    BurlJni.asking = asking
+    home = asking.ticket.home
+    "#{Burl::Identity::Link.display_name(home.name)}\t#{droidkey_words(home.fingerprint)}"
+  end
+end
+
+# Engine.pairPoll(appDir, key, raw, name): one poll of the waiting request,
+# "waiting", "refused" or "accepted" (k4 to k5 or k6). Accepted writes the
+# phone's pairing; refused or accepted forgets the request.
+fun jni_pair_poll = "Java_co_burl_droid_Engine_pairPoll"(env : LibJNI::JNIEnv, this : Void*, app_dir : Void*, key : Void*, raw : Void*, name : Void*) : Void*
+  BurlJni.answer(env) do
+    status = Burl::PhoneEngine.pair_poll(BurlJni.from_jstring(env, app_dir), BurlJni.asking,
+      BurlJni.signer(env, key, raw, name))
+    BurlJni.asking = nil unless status == "waiting"
+    status
+  end
+end
+
+# Engine.pairCancel(): k4's Cancel. Forgets the request here; home's box
+# expires on its own.
+fun jni_pair_cancel = "Java_co_burl_droid_Engine_pairCancel"(env : LibJNI::JNIEnv, this : Void*) : Void*
+  BurlJni.answer(env) do
+    BurlJni.asking = nil
+    ""
+  end
+end
+
+# Engine.syncSigned(appDir, note, progress, key, raw, name): Engine.sync
+# with no code (k7), to the address this phone paired with, signed by its
+# key over the host key it pinned then. Answers as Engine.sync does, or
+# "stopped:" when home has stopped this phone (k8).
+fun jni_sync_signed = "Java_co_burl_droid_Engine_syncSigned"(env : LibJNI::JNIEnv, this : Void*, app_dir : Void*, note : Void*, listener : Void*, key : Void*, raw : Void*, name : Void*) : Void*
+  BurlJni.answer(env) do
+    dir = BurlJni.from_jstring(env, app_dir)
+    paired = Burl::PhoneEngine.paired(dir) || raise Burl::PhoneEngine::Refused.new("this phone is not paired with home yet")
+    credential = Burl::PhoneEngine.credential(dir, BurlJni.signer(env, key, raw, name))
+    synced = BurlJni.engine.sync(paired.address, credential, BurlJni.from_jstring(env, note), BurlJni.progress(env, listener))
+    [synced.answers, synced.sent.try(&.import_id) || "", synced.sent.try(&.conflict_count) || 0,
+     synced.forked.retired || "", synced.forked.copy_id].join('\t')
+  end
+end
+
+# Engine.signCheck(key, raw, name): signs a fixed statement through the
+# phone's key, over JNI, the way a pair or a signed sync does. The
+# DeviceSigner checks the signature against `raw` before answering, so
+# "ok:<fingerprint>\t<hex>" means the round trip worked. For the debug
+# build's device check (MainActivity.debugFrame, "sign"), not the screens.
+fun jni_sign_check = "Java_co_burl_droid_Engine_signCheck"(env : LibJNI::JNIEnv, this : Void*, key : Void*, raw : Void*, name : Void*) : Void*
+  BurlJni.answer(env) do
+    signer = BurlJni.signer(env, key, raw, name)
+    signature = signer.sign("burl droidkey device check".to_slice)
+    "#{signer.root.fingerprint}\t#{signature.hexstring}"
   end
 end

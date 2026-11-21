@@ -31,7 +31,7 @@ module Burl
       # Asks home to link with `signer`'s root, for today's code: signs
       # this machine's half for `home` and sends it. Nothing is written
       # here until home accepts.
-      def self.pair_request(base_url : String, code : String, signer : Burl::Identity::Signer,
+      def self.pair_request(base_url : String, code : String, signer : Burl::Identity::Signs,
                             home : Burl::Identity::Root) : PairTicket
         me = signer.root
         half = begin

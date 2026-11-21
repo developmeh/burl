@@ -273,7 +273,7 @@ describe "Serve::Host's signed requests (ID1-PAIR)" do
       s.get("/roots", s.signed(s.stranger, "GET", "/roots", s.nonce)).status_code.should eq(401)
 
       s.stopped << s.phone.fingerprint
-      s.get("/roots", s.signed(s.phone, "GET", "/roots", s.nonce)).status_code.should eq(401)
+      s.get("/roots", s.signed(s.phone, "GET", "/roots", s.nonce)).status_code.should eq(403)
       s.stopped.clear
 
       s.home_on = false
@@ -290,6 +290,55 @@ describe "Serve::Host's signed requests (ID1-PAIR)" do
       s.get("/roots", s.signed(s.phone, "GET", "/roots", s.nonce, host_fp: "SHA256:another-home")).status_code.should eq(401)
       s.get("/roots", s.signed(s.phone, "GET", "/burl", s.nonce)).status_code.should eq(401)
       s.get("/roots", s.signed(s.phone, "GET", "/roots", Random::Secure.hex(16))).status_code.should eq(401)
+    end
+  end
+
+  # Plan 1507, SLICE DROID-KEY, REVIEW 1625 Q3 (Paul, 2026-11-21: "home
+  # answers a verified-but-stopped key with its own reason"). Three
+  # refusals, told apart: a stopped machine whose signature verifies gets
+  # 403 and the stopped header; a key not linked here, a bad signature,
+  # and a stranger's signature naming the stopped machine all get the one
+  # 401, so nobody but the key's holder learns it was stopped.
+  it "tells a stopped machine it was stopped, and nobody else" do
+    with_signed_home do |s|
+      s.stopped << s.phone.fingerprint
+      stopped = s.get("/roots", s.signed(s.phone, "GET", "/roots", s.nonce))
+      stopped.status_code.should eq(403)
+      stopped.headers[Burl::Serve::Host::REFUSAL_HEADER]?.should eq("stopped")
+      stopped.body.should contain("stopped")
+
+      unlinked = s.get("/roots", s.signed(s.stranger, "GET", "/roots", s.nonce))
+      unlinked.status_code.should eq(401)
+      unlinked.headers[Burl::Serve::Host::REFUSAL_HEADER]?.should be_nil
+
+      bad = s.get("/roots", s.signed(s.phone, "GET", "/roots", s.nonce, host_fp: "SHA256:another-home"))
+      bad.status_code.should eq(401)
+      bad.headers[Burl::Serve::Host::REFUSAL_HEADER]?.should be_nil
+
+      forged = s.signed(s.stranger, "GET", "/roots", s.nonce)
+      forged[Burl::Serve::SignedRequest::SIGNER_HEADER] = s.phone.fingerprint
+      forged_answer = s.get("/roots", forged)
+      forged_answer.status_code.should eq(401)
+      forged_answer.headers[Burl::Serve::Host::REFUSAL_HEADER]?.should be_nil
+    end
+  end
+
+  it "tells a stopped machine's push it was stopped, before reading its body, and merges nothing" do
+    with_signed_home do |s|
+      upload = sreq_upload(s.db)
+      before = s.notes
+      s.stopped << s.phone.fingerprint
+      headers = s.signed(s.phone, "POST", "/receive", s.nonce, body: upload)
+      response = HTTP::Client.post("#{s.host.base_url}/receive", headers: headers, body: upload)
+      response.status_code.should eq(403)
+      response.headers[Burl::Serve::Host::REFUSAL_HEADER]?.should eq("stopped")
+      s.notes.should eq(before)
+
+      # Control: a stranger's push is still the plain refusal.
+      headers = s.signed(s.stranger, "POST", "/receive", s.nonce, body: upload)
+      response = HTTP::Client.post("#{s.host.base_url}/receive", headers: headers, body: upload)
+      response.status_code.should eq(401)
+      response.headers[Burl::Serve::Host::REFUSAL_HEADER]?.should be_nil
     end
   end
 
@@ -358,6 +407,47 @@ describe "Serve::Client with a Signed credential (ID1-PAIR)" do
         sent.nothing_to_do.should be_false
       end
       s.notes.should eq(before + 1)
+    end
+  end
+
+  # Plan 1507, SLICE DROID-KEY (note 1561): the phone signs through its
+  # Keystore, not an agent. An OpenSSL key stands in for the Keystore.
+  it "syncs with no code when a DeviceSigner signs, and is refused once its root is stopped" do
+    with_signed_home do |s|
+      key = OpenSSL::PKey::Ed25519.generate
+      raw = key.raw_public_key
+      device = Burl::Identity::Root.new(Burl::Identity.fingerprint(raw), raw, "Galaxy S24", "")
+      signer = Burl::Identity::DeviceSigner.new(device, ->(data : Bytes) { key.sign(data) })
+      Burl::WriteTransaction.open(s.db.db) { |conn| Burl::Identity.record_root!(conn, device) }
+      credential = Burl::Serve::Client::Signed.new(signer, s.host.host_key.fingerprint)
+
+      # Control: not linked yet, so home refuses it.
+      expect_raises(Burl::Serve::Client::Refused) { Burl::Serve::Client.roots(s.host.base_url, credential) }
+
+      Burl::Identity::Link.sign_half!(s.db.db, s.agent.store.signer(s.home), device.fingerprint)
+      Burl::Identity::Link.sign_half!(s.db.db, signer, s.home.fingerprint)
+      Burl::Serve::Client.roots(s.host.base_url, credential).live.should_not be_empty
+      before = s.notes
+      with_scratch_path do |path|
+        File.write(path, sreq_upload(s.db))
+        Burl::Serve::Client.send(s.host.base_url, credential, path).nothing_to_do.should be_false
+      end
+      s.notes.should eq(before + 1)
+
+      s.stopped << device.fingerprint
+      expect_raises(Burl::Serve::Client::Stopped) { Burl::Serve::Client.roots(s.host.base_url, credential) }
+      # The phone's pull reads its refusal off a stream, by another path.
+      expect_raises(Burl::Serve::Client::Stopped) do
+        with_scratch_path { |dest| Burl::Serve::Client.fork(s.host.base_url, credential, "any-note", dest) }
+      end
+    end
+  end
+
+  it "raises Stopped only for the stopped refusal; a stranger's is a plain Refused" do
+    with_signed_home do |s|
+      stranger = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.stranger), s.host.host_key.fingerprint)
+      ex = expect_raises(Burl::Serve::Client::Refused) { Burl::Serve::Client.roots(s.host.base_url, stranger) }
+      ex.should_not be_a(Burl::Serve::Client::Stopped)
     end
   end
 

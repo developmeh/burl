@@ -39,6 +39,12 @@ module Burl
     # spec never reaches the identity of whoever runs it.
     class_property identity : Identity::Store? = nil
 
+    # A signer whose key the process cannot hold (plan 1507, SLICE
+    # DROID-KEY): the phone's Keystore key, set only for the length of one
+    # JNI call that writes (`PhoneEngine#answer`). When set, a person's
+    # write is signed by it, under its root, instead of through `identity`.
+    class_property device_signer : Identity::Signs? = nil
+
     # The clients whose writes are a person's, and so are signed once
     # identity is on.
     SIGNED_CLIENTS = {"ui", "cli"}
@@ -127,7 +133,8 @@ module Burl
       end
       if root = signing_root(conn, writer)
         signature = begin
-          identity.not_nil!.signer(root).sign(statement(write_id, root.name, writer.client, writer.host, root.fingerprint, rows))
+          signer = device_signer || identity.not_nil!.signer(root)
+          signer.sign(statement(write_id, root.name, writer.client, writer.host, root.fingerprint, rows))
         rescue ex : Identity::SignRefused
           # The client's own words go to stderr, where they are approved
           # (1105); burl-ui reads its footer line off the exception itself.
@@ -151,6 +158,9 @@ module Burl
     # nil when it is not signed.
     private def self.signing_root(conn : DB::Connection, writer : Writer) : Identity::Root?
       return nil unless SIGNED_CLIENTS.includes?(writer.client)
+      if device = device_signer
+        return device.root
+      end
       return nil unless store = identity
       store.for_file(file_of(conn))
     end

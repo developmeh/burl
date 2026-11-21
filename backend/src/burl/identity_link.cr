@@ -1,4 +1,5 @@
 require "./identity"
+require "./identity_device_signer"
 
 module Burl
   module Identity
@@ -210,7 +211,7 @@ module Burl
       # file shows for that key, so a fingerprint with no key behind it
       # has not been confirmed. A refused signature raises `SignRefused`,
       # as a refused write does.
-      def self.sign_half!(db : DB::Database, signer : Signer, other : String) : Nil
+      def self.sign_half!(db : DB::Database, signer : Signs, other : String) : Nil
         home = signer.root
         raise ArgumentError.new("a machine cannot link itself") if other == home.fingerprint
         raise ArgumentError.new("this file holds no key for #{other}") if Identity.keys_for(db, other).empty?

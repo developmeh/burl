@@ -1,0 +1,197 @@
+package co.burl.droid
+
+import android.app.Activity
+import android.graphics.Typeface
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+
+// Frames k2-k6 and k9 of REVIEW 1625 (plan 1507, SLICE DROID-KEY), built as
+// drawn with Paul's answers to Q1-Q4 applied (2026-11-21). k1 is the
+// drawer's row (Drawer.kt), k7 the sync as built, k8 the foot banner
+// (MobileViews.banner). The words and every decision are KeyWords'; this
+// only lays them out, in Pull.kt's Screens style.
+class KeyScreens(private val a: Activity, private val s: Screens) {
+    // What k2 shows of home, once paired.
+    class Home(val name: String, val since: String, val address: String, val words: String)
+
+    private fun colours(tone: KeyWords.Tone): Pair<Int, Int> = when (tone) {
+        KeyWords.Tone.OK -> Palette.OK to Palette.OK_BG
+        KeyWords.Tone.WARN -> Palette.WARN to Palette.WARN_BG
+        KeyWords.Tone.OFF -> Palette.OFF to Palette.OFF_BG
+    }
+
+    private fun column(top: Int = 18) = LinearLayout(a).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(0, s.dp(top), 0, s.dp(16))
+    }
+
+    private fun label(body: LinearLayout, words: String, top: Int) =
+        body.addView(s.text(words, 12f, Palette.MUTED, bold = true), s.lp(top = top))
+
+    // A panel with a bold first line and the rest under it (k2's key box,
+    // k3's "Once, at the desk", k4-k6 and k9's answers).
+    private fun box(title: String, lines: List<String>, ink: Int, fill: Int, stroke: Int? = null): View {
+        val box = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            background = s.rounded(fill, 8f, stroke)
+            setPadding(s.dp(14), s.dp(12), s.dp(14), s.dp(14))
+        }
+        box.addView(s.text(title, 14f, ink, bold = true))
+        for (line in lines) box.addView(s.text(line, 13f), LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = s.dp(6) })
+        return box
+    }
+
+    private fun mono(words: String) = s.text(words, 14f).apply { typeface = Typeface.MONOSPACE }
+
+    // k2: this phone's name, its key's fingerprint and words, where the key
+    // lives, and home once paired. Unpaired, the foot pairs. There is no
+    // export and no unpair: Stop is done on home (REVIEW 1557 item 2).
+    fun thisPhone(name: String, fingerprint: String, words: String, level: Attestation.Level, home: Home?,
+                  back: () -> Unit, onPair: () -> Unit): View {
+        val body = column()
+        label(body, "Name", 0)
+        body.addView(s.text(name, 17f, bold = true), s.lp(top = 6))
+        body.addView(s.text("Home sees this phone under this name.", 12f, Palette.MUTED), s.lp(top = 4))
+        label(body, "Its key", 22)
+        body.addView(mono(fingerprint), s.lp(top = 6))
+        label(body, "Its words", 18)
+        body.addView(s.text(words, 15f), s.lp(top = 6))
+        val (title, line, tone) = KeyWords.levelBox(level)
+        val (ink, fill) = colours(tone)
+        body.addView(box(title, listOf(line), ink, fill), s.lp(top = 20))
+        label(body, "Home", 26)
+        if (home != null) {
+            body.addView(s.text("Paired with ${home.name}", 15f, bold = true), s.lp(top = 6))
+            body.addView(s.text("${home.since} · ${home.address}", 13f, Palette.MUTED), s.lp(top = 4))
+            body.addView(s.text("Its words: ${home.words}", 13f, Palette.MUTED), s.lp(top = 4))
+            body.addView(s.text("Sync signs with this key and asks for no code.", 13f), s.lp(top = 18))
+            return s.screen(s.bar("This phone", back, null), body, null)
+        }
+        body.addView(s.text("Not paired with home yet", 15f, bold = true), s.lp(top = 6))
+        val (foot, _) = s.bottom("Pair with home", true, null, onPair)
+        return s.screen(s.bar("This phone", back, null), body, foot)
+    }
+
+    // k3: the phone's half of pairing. Today's connect screen with the pair
+    // added: home's address, today's code, and this phone's name and words
+    // to match against home's request box (pair-host-request, REVIEW 1557).
+    fun pair(address: String, name: String, words: String, problem: String?, back: () -> Unit,
+             onPair: (address: String, code: String) -> Unit): View {
+        val body = column()
+        label(body, "Home's address", 0)
+        val field = EditText(a).apply {
+            setText(address)
+            hint = "address:port"
+            textSize = 16f
+            setTextColor(Palette.INK)
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            background = s.rounded(Palette.BG, 6f, Palette.ACCENT, 2f)
+            setPadding(s.dp(14), 0, s.dp(14), 0)
+        }
+        body.addView(field, s.lp(h = s.dp(48), top = 8))
+        if (problem != null) body.addView(s.text(problem, 13f, Palette.NOTE), s.lp(top = 14))
+        label(body, "Code at home", 22)
+        lateinit var button: TextView
+        val codes = s.codeRow { c -> s.setEnabled(button, field.text.isNotBlank() && c.code().length == 6) }
+        body.addView(codes.view, s.lp(top = 10))
+        body.addView(s.text("Six digits that change every 30 s, shown in home’s Serve panel.", 12f, Palette.MUTED),
+            s.lp(top = 16))
+        label(body, "This phone", 26)
+        body.addView(s.text(name, 15f, bold = true), s.lp(top = 6))
+        body.addView(s.text(words, 14f), s.lp(top = 4))
+        body.addView(box("Once, at the desk", listOf(
+            "Home shows this phone’s words and asks you to accept. After that, Sync never asks for a code."),
+            Palette.INK, Palette.PANEL, Palette.RULE), s.lp(top = 22))
+        val (foot, b) = s.bottom("Pair", false, null) { onPair(field.text.toString().trim(), codes.code()) }
+        button = b
+        field.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(t: CharSequence?, st: Int, c: Int, after: Int) {}
+            override fun onTextChanged(t: CharSequence?, st: Int, before: Int, c: Int) {}
+            override fun afterTextChanged(e: Editable?) = codes.refresh()
+        })
+        codes.refresh()
+        val view = s.screen(s.bar("Pair with home", back, null), body, foot)
+        (if (address.isBlank()) field else codes.boxes[0]).requestFocus()
+        return view
+    }
+
+    private fun addressLine(body: LinearLayout, address: String) {
+        label(body, "Home's address", 0)
+        body.addView(s.text(address, 16f, Palette.MUTED), s.lp(top = 6))
+    }
+
+    // k4: after Pair, until home answers. Both sets of words, as the
+    // desktop's waiting state shows them (app_pair.cr).
+    fun waiting(address: String, home: String, homeWords: String, myWords: String, onCancel: () -> Unit): View {
+        val body = column()
+        addressLine(body, address)
+        body.addView(box("Waiting for $home to accept", listOf(
+            "$home’s words", homeWords, "This phone’s words", myWords,
+            "Accept on $home only if its screen shows this phone’s words."),
+            Palette.INK, Palette.ACCENT_BG), s.lp(top = 18))
+        body.addView(s.text("The request lasts 5 minutes on home.", 12f, Palette.MUTED), s.lp(top = 14))
+        val (foot, _) = s.bottom("Cancel", true, null, onCancel)
+        return s.screen(s.bar("Pair with home", onCancel, null), body, foot)
+    }
+
+    // k5: home accepted. The foot carries on with what pairing came from.
+    fun paired(home: String, at: String, homeWords: String, foot: String, onFoot: () -> Unit, back: () -> Unit): View {
+        val body = column()
+        body.addView(box("Paired with $home", listOf(
+            "$home accepted this phone at $at.",
+            "From now on Sync signs with this phone’s key. It will not ask for a code again.",
+            "$home · $homeWords"), Palette.OK, Palette.OK_BG), s.lp(top = 0))
+        val (bottom, _) = s.bottom(foot, true, null, onFoot)
+        return s.screen(s.bar("Pair with home", back, null), body, bottom)
+    }
+
+    // k6: a pair that ended without a link, refused on home or expired
+    // there; only the one that happened is shown.
+    fun refused(address: String, home: String, expired: Boolean, onAgain: () -> Unit, back: () -> Unit): View {
+        val body = column()
+        addressLine(body, address)
+        val shown = if (expired) box("No answer from $home in 5 minutes", listOf(
+            "The request ran out before anyone pressed Accept. Type a fresh code to ask again."),
+            Palette.INK, Palette.PANEL, Palette.RULE)
+        else box("$home refused to pair", listOf(
+            "Someone pressed Refuse on $home. Nothing was linked, and this phone still holds only its own key."),
+            Palette.WARN, Palette.WARN_BG, Palette.WARN_RULE)
+        body.addView(shown, s.lp(top = 18))
+        val (foot, _) = s.bottom("Pair again", true, null, onAgain)
+        return s.screen(s.bar("Pair with home", back, null), body, foot)
+    }
+
+    // k9: the Keystore would not make the key (1561's fail-safe). Sync
+    // keeps today's code each time (REVIEW 1625 Q4); burl never keeps a
+    // key in a file instead.
+    fun noKey(reason: String, device: String, back: () -> Unit): View {
+        val body = column()
+        body.addView(box("This phone cannot make a key burl can use", listOf(
+            reason,
+            "burl will not keep a key in a file instead, so this phone cannot pair. Sync still works with a code typed each time, as before.",
+            device), Palette.WARN, Palette.WARN_BG, Palette.WARN_RULE), s.lp(top = 0))
+        val (foot, _) = s.bottom("Back", true, null, back)
+        return s.screen(s.bar("Pair with home", back, null), body, foot)
+    }
+
+    // "What does stopped mean? ›" under k8's banner.
+    fun stoppedHelp(home: String, name: String): View {
+        val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(s.dp(20), 0, s.dp(20), s.dp(24)) }
+        body.addView(s.text("What stopped means", 18f, bold = true), s.lp(top = 4, side = 0))
+        for (line in listOf(
+            "Someone pressed Stop beside $name in $home’s Serve panel.",
+            "Until Start is pressed there, $home refuses this phone’s syncs. Nothing is lost: answers wait here.",
+            "Only $home can start it again: open burl there, then Serve, and press Start beside $name.",
+        )) body.addView(s.text("•  $line", 14f), s.lp(top = 10, side = 0))
+        return body
+    }
+}

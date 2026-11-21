@@ -23,6 +23,9 @@ import org.json.JSONArray
 // 18 dp a level, the note showing in an accent pill; open-question badges
 // (TreeModel says which); and "Open a burl link…" at the foot. The sizes
 // and colours are the frame's own.
+// k1's row: the pair state's words ("● paired with nixos") in its colour.
+class PhoneRow(val state: String, val color: Int, val onOpen: () -> Unit)
+
 class Drawer(private val a: Activity, private val s: Screens) {
     // What expanded rows the reader opened, kept while the app runs.
     val expanded = mutableSetOf<Long>()
@@ -35,7 +38,8 @@ class Drawer(private val a: Activity, private val s: Screens) {
     // search box focused and the keyboard up.
     fun build(model: TreeModel, title: String, subline: String, showing: Long?,
               onOpen: (TreeModel.Row) -> Unit, onOpenLink: (BurlLink) -> Unit,
-              onLink: () -> Unit, onClose: () -> Unit, focusSearch: Boolean = false, bottomRoom: Int = 0): View {
+              onLink: () -> Unit, onClose: () -> Unit, focusSearch: Boolean = false, bottomRoom: Int = 0,
+              phone: PhoneRow? = null): View {
         showing?.let { expanded += model.ancestors(it) }
         val over = FrameLayout(a)
         over.addView(View(a).apply {
@@ -105,6 +109,25 @@ class Drawer(private val a: Activity, private val s: Screens) {
 
         panel.addView(View(a).apply { setBackgroundColor(Palette.RULE) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(1)))
+        // k1 (REVIEW 1625 Q1: "a row at the drawer's foot, as k1 draws it,
+        // opening k2"): "This phone" and its pair state in a few words.
+        if (phone != null) {
+            val row = LinearLayout(a).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundColor(Palette.ACCENT_BG)
+                setPadding(s.dp(20), 0, s.dp(16), 0)
+                setOnClickListener { phone.onOpen() }
+            }
+            val words = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+            words.addView(s.text("This phone", 15f, bold = true))
+            words.addView(s.text(phone.state, 12f, phone.color))
+            row.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(s.text("›", 18f, Palette.MUTED))
+            panel.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(63)))
+            panel.addView(View(a).apply { setBackgroundColor(Palette.RULE) },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(1)))
+        }
         panel.addView(s.text("Open a burl link…", 15f, Palette.ACCENT, bold = true).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(s.dp(20), 0, s.dp(16), 0)

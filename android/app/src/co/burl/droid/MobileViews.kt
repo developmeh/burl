@@ -179,7 +179,8 @@ class MobileViews(private val a: Activity, private val s: Screens) {
 
     // --- The unreachable banner, at the foot (6-sync.png C) ---
 
-    fun banner(title: String, line: String, onTryAgain: () -> Unit, onWhy: () -> Unit): View {
+    fun banner(title: String, line: String, onTryAgain: () -> Unit, onWhy: () -> Unit,
+               whyLabel: String = "Why it might not answer ›"): View {
         val box = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
             background = s.rounded(Palette.WARN_BG, 12f, Palette.WARN_RULE)
@@ -195,7 +196,7 @@ class MobileViews(private val a: Activity, private val s: Screens) {
             setPadding(s.dp(20), 0, s.dp(20), 0)
             setOnClickListener { onTryAgain() }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, s.dp(36)))
-        actions.addView(s.text("Why it might not answer ›", 13f, Palette.WARN).apply {
+        actions.addView(s.text(whyLabel, 13f, Palette.WARN).apply {
             setPadding(s.dp(16), s.dp(8), 0, s.dp(8))
             setOnClickListener { onWhy() }
         })

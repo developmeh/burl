@@ -28,7 +28,7 @@ import java.io.File
 object Engine {
     external fun open(path: String, host: String, appDir: String): String
     external fun publish(directory: String): String
-    external fun answer(note: Long, question: Int, option: Int, want: Boolean): String
+    external fun answer(note: Long, question: Int, option: Int, want: Boolean, key: PhoneKey?, raw: ByteArray?, name: String?): String
     external fun close(): String
     external fun pull(baseUrl: String, code: String, note: String, path: String, appDir: String, progress: PullProgress?): String
     external fun sync(baseUrl: String, code: String, note: String, progress: PullProgress?): String
@@ -41,7 +41,18 @@ object Engine {
     // questions for the answer sheet, and an Other field's text answer.
     external fun bell(): String
     external fun questions(note: Long): String
-    external fun answerText(note: Long, question: Int, option: Int, text: String): String
+    external fun answerText(note: Long, question: Int, option: Int, text: String, key: PhoneKey?, raw: ByteArray?, name: String?): String
+    // DROID-KEY (REVIEW 1625): this phone's key and pairing. `key` signs
+    // through the Keystore; `raw` is its public half and `name` the phone's
+    // own name. syncSigned can also answer "stopped:<words>" (k8).
+    external fun me(raw: ByteArray): String
+    external fun paired(appDir: String): String
+    external fun pairAsk(baseUrl: String, code: String, appDir: String, key: PhoneKey, raw: ByteArray, name: String): String
+    external fun pairPoll(appDir: String, key: PhoneKey, raw: ByteArray, name: String): String
+    external fun pairCancel(): String
+    external fun syncSigned(appDir: String, note: String, progress: PullProgress?, key: PhoneKey, raw: ByteArray, name: String): String
+    // The debug build's device check of the JNI signing round trip.
+    external fun signCheck(key: PhoneKey, raw: ByteArray, name: String): String
 }
 
 // Plan 1507, SLICE DROID-ENGINE: the phone shows its copy of a notebook as
@@ -158,6 +169,15 @@ class MainActivity : Activity() {
     // the foot above the pill: the snackbar after a sync, or the banner
     // when home did not answer.
     private val views by lazy { MobileViews(this, screens) }
+    // DROID-KEY (REVIEW 1625): k2-k6 and k9, and the home this phone is
+    // paired with as Engine.paired last read it, for k1's row.
+    private val keyScreens by lazy { KeyScreens(this, screens) }
+    @Volatile private var pairedHome: String? = null
+    // The pair request waiting on home (k4): when Pair was pressed, and
+    // whether Cancel was, so a poll already queued does nothing.
+    private var pairStarted = 0L
+    @Volatile private var pairCancelled = false
+    private val ui by lazy { android.os.Handler(mainLooper) }
     private var bellBox: FrameLayout? = null
     private var pill: MobileViews.Pill? = null
     private var sheet: Sheet? = null
@@ -243,6 +263,49 @@ class MainActivity : Activity() {
             if (File(filesDir, NOTEBOOK).exists()) openNotebook() else runOnUiThread { firstRun() }
         }
         debugPullOnly(intent)
+        engine.execute { debugFrame(intent) } // after the open queued above
+    }
+
+    // A debug build only: `--es debug frame --es frame <k>` draws one of
+    // REVIEW 1625's frames through the real screen code, with sample words
+    // for home, so it can be photographed beside its frame. k4-k8 need a
+    // home that pairs, which only the desk run with Paul gives; this is
+    // for comparing the drawing, never evidence that the flow works.
+    // On the engine thread.
+    private fun debugFrame(intent: Intent?) {
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        if (intent?.getStringExtra("debug") != "frame") return
+        val frame = intent.getStringExtra("frame") ?: return
+        val key = (PhoneKey.load() as? PhoneKey.Loaded.Ok)?.key
+        val (fingerprint, words) = key?.let { me(it) } ?: ("" to "")
+        val homeWords = "harbor · violet · anchor · copper · tiger"
+        val addr = address().ifBlank { "192.168.1.42:7373" }
+        val name = deviceName()
+        Log.i(TAG, "debug frame $frame, with sample words for home")
+        if (frame == "sign") {
+            // The JNI round trip: libburl calls PhoneKey.sign and checks the
+            // answer against the key's public half before it says ok.
+            Log.i(TAG, "sign check: key ${if (key == null) "none" else "level ${key.level}, fp $fingerprint, words $words"}")
+            if (key != null) Log.i(TAG, "sign check: ${Engine.signCheck(key, key.publicKey, name)}")
+            return
+        }
+        runOnUiThread {
+            val back = { showNotebook() }
+            when (frame) {
+                "k2p" -> if (key != null) showScreen(keyScreens.thisPhone(name, fingerprint, words, key.level,
+                    KeyScreens.Home("nixos", KeyWords.since(java.time.Instant.now(), java.time.ZoneId.systemDefault()),
+                        addr, homeWords), back = back, onPair = back), back)
+                "k4" -> showScreen(keyScreens.waiting(addr, "nixos", homeWords, words, onCancel = back), back)
+                "k5" -> showScreen(keyScreens.paired("nixos", "23:59", homeWords, "Sync now", back, back), back)
+                "k6" -> showScreen(keyScreens.refused(addr, "nixos", false, back, back), back)
+                "k6e" -> showScreen(keyScreens.refused(addr, "nixos", true, back, back), back)
+                "k7" -> { syncing = true; syncWaiting = 1; showNotebook(); paintSync() }
+                "k7s" -> showFoot(views.snackbar(SyncWords.snackTitle("nixos", "23:59"), SyncWords.snackLine(1, 0, 4), null), 0)
+                "k8" -> showStopped(name, 1)
+                "k9" -> showScreen(keyScreens.noKey("this phone’s Keystore would not make an Ed25519 key: (a sample reason)",
+                    "$name · Android ${Build.VERSION.RELEASE}", back), back)
+            }
+        }
     }
 
     // --- REVIEW 1588 §3's gestures, each beside a button that does the same ---
@@ -541,7 +604,7 @@ class MainActivity : Activity() {
     // in. Home did not answer: the banner at the foot, Try again under the
     // thumb. Anything else (a wrong code, a different home) is the connect
     // screen's to explain, as before.
-    private fun onSyncOutcome(o: SyncOutcome, note: String, addr: String, seconds: Long) {
+    private fun onSyncOutcome(o: SyncOutcome, note: String, addr: String, seconds: Long, signed: Boolean = false) {
         syncing = false
         if (!o.ok) {
             runOnUiThread {
@@ -554,7 +617,8 @@ class MainActivity : Activity() {
                         -1 -> " Your answers wait on this phone."
                         else -> " ${o.pending} answers wait on this phone."
                     }
-                    connect(Purpose.Sync(note), "Nothing was sent: ${o.problem}.$waiting")
+                    if (signed) pairScreen(PairFrom.Sync(note), "Nothing was sent: ${o.problem}.$waiting")
+                    else connect(Purpose.Sync(note), "Nothing was sent: ${o.problem}.$waiting")
                 }
             }
             return
@@ -575,7 +639,7 @@ class MainActivity : Activity() {
     private fun showBanner(note: String, addr: String, seconds: Long, pending: Int) {
         val home = CopyAge.homeName(prefs.getString("home", null), address())
         showFoot(views.banner(SyncWords.bannerTitle(home), SyncWords.bannerLine(addr, seconds, pending),
-            onTryAgain = { clearFoot(); connect(Purpose.Sync(note), null) },
+            onTryAgain = { clearFoot(); startSync() },
             onWhy = { openSheet(views.helpBody(home, addr)) }), hideAfterMs = 0)
     }
 
@@ -588,6 +652,7 @@ class MainActivity : Activity() {
         Log.i(TAG, "open ${notebook.path} as ${Build.MODEL}: $opening")
         if (!opening.startsWith("ok:")) { show(opening); return }
         opened = true
+        readPaired() // k1's row reads it
         if (!quiet) publishAndShow()
     }
 
@@ -686,13 +751,242 @@ class MainActivity : Activity() {
         CopyAge.homeName(prefs.getString("home", null), address()), pulledAt,
         CopyAge.State.HELD, java.time.Instant.now(), java.time.ZoneId.systemDefault())
 
-    // Sync, from the chip, the pull-down or Try again: the connect screen
-    // asks for the code, then the strip shows it running.
+    // Sync, from the chip, the pull-down or Try again. A paired phone signs
+    // and asks for nothing (k7). An unpaired one is asked to pair first (k3,
+    // in place of the code screen), unless its Keystore cannot make a key,
+    // when the code screen asks for today's code, as before (Q4).
     private fun startSync() {
         val note = prefs.getString("note", null)
-        if (note == null) Toast.makeText(this,
-            "This copy was not pulled from home, so there is nothing to sync it with.", Toast.LENGTH_LONG).show()
-        else if (!syncing) connect(Purpose.Sync(note), null)
+        if (note == null) { Toast.makeText(this,
+            "This copy was not pulled from home, so there is nothing to sync it with.", Toast.LENGTH_LONG).show(); return }
+        if (syncing) return
+        engine.execute {
+            if (readPaired() != null) {
+                when (val loaded = loadKey()) {
+                    is PhoneKey.Loaded.Ok -> runOnUiThread { signedSync(note, loaded.key) }
+                    is PhoneKey.Loaded.Refused -> runOnUiThread { noKey(loaded.reason, PairFrom.Sync(note)) }
+                }
+            } else if (prefs.getString("nokey", null) != null) {
+                runOnUiThread { connect(Purpose.Sync(note), null) }
+            } else runOnUiThread { pairScreen(PairFrom.Sync(note), null) }
+        }
+    }
+
+    // --- DROID-KEY: this phone's key and pairing (REVIEW 1625, k1-k9) ---
+
+    // Where a pairing began, which decides k5's foot and where Back goes.
+    sealed class PairFrom {
+        class Sync(val note: String) : PairFrom()
+        object Phone : PairFrom()
+    }
+
+    // The phone's own name (REVIEW 1625 Q2: "the phone's own name from
+    // Android's settings"). The model only if the setting cannot be read,
+    // which the log says.
+    private fun deviceName(): String {
+        val named = try {
+            android.provider.Settings.Global.getString(contentResolver, android.provider.Settings.Global.DEVICE_NAME)
+        } catch (e: Exception) {
+            Log.w(TAG, "device name: ${e.javaClass.simpleName}: ${e.message}")
+            null
+        }
+        Log.i(TAG, "device name: ${named ?: "(unreadable; using ${Build.MODEL})"}")
+        return named?.takeIf { it.isNotBlank() } ?: Build.MODEL
+    }
+
+    // On the engine thread: the key, made the first time. A refusal is
+    // remembered, so later syncs go straight to the code (Q4).
+    private fun loadKey(): PhoneKey.Loaded {
+        val loaded = PhoneKey.load() ?: PhoneKey.Loaded.Refused("the Keystore gave no key")
+        if (loaded is PhoneKey.Loaded.Refused) {
+            Log.w(TAG, "phone key refused: ${loaded.reason}")
+            prefs.edit().putString("nokey", loaded.reason).apply()
+        } else prefs.edit().remove("nokey").apply()
+        return loaded
+    }
+
+    // On the engine thread: the key that signs an answer, and the phone's
+    // name, once this phone is paired (DROID-KEY AC 3; Paul, REVIEW 1512
+    // item 2a: "After that it signs each sync"). Before pairing, no key:
+    // the answer is written unsigned, as it always was. The key is read,
+    // never made, here: pairing made it.
+    private fun answerSigner(): Pair<PhoneKey?, String?> {
+        if (pairedHome == null) return null to null
+        val key = (PhoneKey.load(create = false) as? PhoneKey.Loaded.Ok)?.key ?: return null to null
+        return key to deviceName()
+    }
+
+    // On the engine thread: this phone's pairing, or null; kept for k1.
+    private fun readPaired(): org.json.JSONObject? {
+        val answer = Engine.paired(applicationInfo.dataDir)
+        val json = if (answer.startsWith("ok:") && answer.length > 3) org.json.JSONObject(answer.removePrefix("ok:")) else null
+        pairedHome = json?.getString("home")
+        return json
+    }
+
+    // On the engine thread: "<fingerprint>\t<words>" for `key`.
+    private fun me(key: PhoneKey): Pair<String, String> {
+        val answer = Engine.me(key.publicKey).removePrefix("ok:").split('\t')
+        return answer[0] to answer.getOrElse(1) { "" }
+    }
+
+    private fun backFrom(from: PairFrom) = when (from) {
+        is PairFrom.Sync -> showNotebook()
+        is PairFrom.Phone -> openThisPhone()
+    }
+
+    // k1's row, then k2.
+    private fun phoneRow(): PhoneRow {
+        val (words, tone) = KeyWords.drawerState(pairedHome, prefs.getBoolean("stopped", false))
+        val colour = when (tone) { KeyWords.Tone.OK -> Palette.OK; KeyWords.Tone.WARN -> Palette.WARN; KeyWords.Tone.OFF -> Palette.OFF }
+        return PhoneRow(words, colour) { closeDrawer(); openThisPhone() }
+    }
+
+    // k2: made from the key, its words, and the pairing, read off the
+    // engine thread. A key the Keystore will not make shows k9 instead.
+    private fun openThisPhone() {
+        engine.execute {
+            val paired = readPaired()
+            when (val loaded = loadKey()) {
+                is PhoneKey.Loaded.Refused -> runOnUiThread { noKey(loaded.reason, PairFrom.Phone) }
+                is PhoneKey.Loaded.Ok -> {
+                    val (fingerprint, words) = me(loaded.key)
+                    val home = paired?.let {
+                        KeyScreens.Home(it.getString("home"),
+                            KeyWords.since(java.time.Instant.parse(it.getString("since")), java.time.ZoneId.systemDefault()),
+                            it.getString("address").removePrefix("http://"), it.getString("words"))
+                    }
+                    runOnUiThread {
+                        showScreen(keyScreens.thisPhone(deviceName(), fingerprint, words, loaded.key.level, home,
+                            back = { showNotebook() }, onPair = { pairScreen(PairFrom.Phone, null) })) { showNotebook() }
+                    }
+                }
+            }
+        }
+    }
+
+    // k3. `problem` is what went wrong last time.
+    private fun pairScreen(from: PairFrom, problem: String?) {
+        engine.execute {
+            when (val loaded = loadKey()) {
+                is PhoneKey.Loaded.Refused -> runOnUiThread { noKey(loaded.reason, from) }
+                is PhoneKey.Loaded.Ok -> {
+                    val (_, words) = me(loaded.key)
+                    val name = deviceName()
+                    runOnUiThread {
+                        showScreen(keyScreens.pair(address(), name, words, problem, back = { backFrom(from) },
+                            onPair = { addr, code ->
+                                prefs.edit().putString("address", addr).apply()
+                                localNetwork.beforeConnect { pairAsk(addr, code, from, loaded.key, name, words) }
+                            })) { backFrom(from) }
+                    }
+                }
+            }
+        }
+    }
+
+    // k3's Pair: the request, then k4 while home has not answered.
+    private fun pairAsk(addr: String, code: String, from: PairFrom, key: PhoneKey, name: String, myWords: String) {
+        busy("Asking home to pair…")
+        engine.execute {
+            val answer = Engine.pairAsk(baseUrl(addr), code, applicationInfo.dataDir, key, key.publicKey, name)
+            Log.i(TAG, "pair ask $addr: ${answer.take(120)}")
+            if (!answer.startsWith("ok:")) { runOnUiThread { pairScreen(from, answer.removePrefix("error:")) }; return@execute }
+            val (home, homeWords) = answer.removePrefix("ok:").split('\t').let { it[0] to it.getOrElse(1) { "" } }
+            pairStarted = System.currentTimeMillis()
+            pairCancelled = false
+            runOnUiThread {
+                showScreen(keyScreens.waiting(addr, home, homeWords, myWords, onCancel = { cancelPair(from) })) { cancelPair(from) }
+                pollPair(addr, from, key, name, home, homeWords)
+            }
+        }
+    }
+
+    private fun cancelPair(from: PairFrom) {
+        pairCancelled = true
+        engine.execute { Log.i(TAG, "pair cancel: ${Engine.pairCancel()}") }
+        backFrom(from)
+    }
+
+    // k4's poll, every 2 s on the engine thread, until home answers, the
+    // request runs out, or Cancel.
+    private fun pollPair(addr: String, from: PairFrom, key: PhoneKey, name: String, home: String, homeWords: String) {
+        ui.postDelayed({
+            if (pairCancelled) return@postDelayed
+            engine.execute {
+                if (pairCancelled) return@execute
+                val answer = Engine.pairPoll(applicationInfo.dataDir, key, key.publicKey, name)
+                val next = KeyWords.afterPoll(answer, System.currentTimeMillis() - pairStarted)
+                Log.i(TAG, "pair poll: $answer -> $next")
+                if (next == KeyWords.Next.ACCEPTED) {
+                    readPaired()
+                    prefs.edit().putString("home", home).putBoolean("stopped", false).apply()
+                }
+                runOnUiThread {
+                    if (pairCancelled) return@runOnUiThread
+                    when (next) {
+                        KeyWords.Next.WAIT -> pollPair(addr, from, key, name, home, homeWords)
+                        KeyWords.Next.ACCEPTED -> {
+                            val at = java.time.format.DateTimeFormatter.ofPattern("HH:mm").format(java.time.LocalTime.now())
+                            val (foot, go) = when (from) {
+                                is PairFrom.Sync -> "Sync now" to { signedSync(from.note, key) }
+                                is PairFrom.Phone -> "Done" to { openThisPhone() }
+                            }
+                            showScreen(keyScreens.paired(home, at, homeWords, foot, go, back = { backFrom(from) })) { backFrom(from) }
+                        }
+                        KeyWords.Next.REFUSED, KeyWords.Next.EXPIRED ->
+                            showScreen(keyScreens.refused(addr, home, next == KeyWords.Next.EXPIRED,
+                                onAgain = { pairScreen(from, null) }, back = { backFrom(from) })) { backFrom(from) }
+                        KeyWords.Next.PROBLEM -> pairScreen(from, answer.removePrefix("error:"))
+                    }
+                }
+            }
+        }, 2_000)
+    }
+
+    // k9. Back carries on with what was asked: a sync goes to the code
+    // screen, as before (Q4).
+    private fun noKey(reason: String, from: PairFrom) {
+        val onBack = { if (from is PairFrom.Sync) connect(Purpose.Sync(from.note), null) else showNotebook() }
+        showScreen(keyScreens.noKey(reason, "${deviceName()} · Android ${Build.VERSION.RELEASE}", onBack), onBack)
+    }
+
+    // k7: a sync with no code, signed by this phone's key. As `sync`, with
+    // one more ending: home has stopped this phone (k8).
+    private fun signedSync(note: String, key: PhoneKey) {
+        clearFoot()
+        treeBefore = tree
+        syncing = true; syncWaiting = 0; syncGot = null; syncTotal = 0L
+        showNotebook()
+        val started = System.nanoTime()
+        val name = deviceName()
+        engine.execute {
+            syncWaiting = SyncOutcome.count(Engine.pending(File(filesDir, NOTEBOOK).path)).coerceAtLeast(0)
+            runOnUiThread { paintSync() }
+            cancelRequested = false; loggedAt = 0L
+            val answer = Engine.syncSigned(applicationInfo.dataDir, note, pullProgress, key, key.publicKey, name)
+            Log.i(TAG, "signed sync $note: ${answer.take(160)}")
+            val pending = if (answer.startsWith("ok:")) 0
+                else SyncOutcome.count(Engine.pending(File(filesDir, NOTEBOOK).path))
+            if (KeyWords.stopped(answer)) {
+                prefs.edit().putBoolean("stopped", true).apply()
+                syncing = false
+                runOnUiThread { showNotebook(); showStopped(name, pending) }
+                return@execute
+            }
+            if (answer.startsWith("ok:")) prefs.edit().putBoolean("stopped", false).apply()
+            onSyncOutcome(SyncOutcome.parse(answer, pending), note, address(), (System.nanoTime() - started) / 1_000_000_000L,
+                signed = true)
+        }
+    }
+
+    // k8: the banner at the foot, as the unreachable one is drawn.
+    private fun showStopped(name: String, pending: Int) {
+        val home = CopyAge.homeName(prefs.getString("home", null), address())
+        showFoot(views.banner(KeyWords.stoppedTitle(home), KeyWords.stoppedLine(home, pending),
+            onTryAgain = { clearFoot(); startSync() },
+            onWhy = { openSheet(keyScreens.stoppedHelp(home, name)) },
+            whyLabel = "What does stopped mean? ›"), hideAfterMs = 0)
     }
 
     // The page under REVIEW 1588 §2 C's chrome: the top bar as ruled (the
@@ -830,8 +1124,8 @@ class MainActivity : Activity() {
             var page: String? = null
             for (w in writes) {
                 val result = when (w) {
-                    is AnswerModel.Write.Tap -> Engine.answer(note, q.index, w.option, w.want)
-                    is AnswerModel.Write.Fill -> Engine.answerText(note, q.index, w.option, w.text)
+                    is AnswerModel.Write.Tap -> answerSigner().let { (k, n) -> Engine.answer(note, q.index, w.option, w.want, k, k?.publicKey, n) }
+                    is AnswerModel.Write.Fill -> answerSigner().let { (k, n) -> Engine.answerText(note, q.index, w.option, w.text, k, k?.publicKey, n) }
                 }
                 Log.i(TAG, "sheet answer note=$note question=${q.index} $w: ${result.take(80)}")
                 if (!result.startsWith("ok:")) {
@@ -873,7 +1167,8 @@ class MainActivity : Activity() {
             focusSearch = focusSearch,
             // The pill stays over the drawer as its way out (D1), so the
             // drawer keeps room for it: the pill, its margin, and a gap.
-            bottomRoom = screens.dp(56 + 20 + 8))
+            bottomRoom = screens.dp(56 + 20 + 8),
+            phone = phoneRow())
         frame.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         drawerView = view
     }
@@ -916,7 +1211,7 @@ class MainActivity : Activity() {
 
     // On the engine thread.
     private fun answer(generation: Int, note: Long, question: Int, option: Int, want: Boolean) {
-        val result = Engine.answer(note, question, option, want)
+        val result = answerSigner().let { (k, n) -> Engine.answer(note, question, option, want, k, k?.publicKey, n) }
         Log.i(TAG, "answer note=$note question=$question option=$option want=$want: $result")
         if (result.startsWith("ok:")) runOnUiThread {
             restoreScroll = web.scrollY
