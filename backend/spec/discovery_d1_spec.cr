@@ -994,3 +994,72 @@ describe "a serve on all interfaces follows its address" do
     end
   end
 end
+
+# Plan 1629 ROUTER-6: a notebook a router serves is advertised with the
+# path it answers under, so a list row reaches `/n/<name>/` and not the
+# port's root.
+describe "Burl::Discovery::Advert with a path (plan 1629)" do
+  it "adds the path to its base URL and publishes it as a path= TXT key" do
+    advert = Burl::Discovery::Advert.serving(
+      notebook: "recipes", hostname: "nixos", fingerprint: FP_A, port: 7374_u16,
+      address: "10.97.0.2", path: "/n/recipes/")
+    advert.base_url.should eq("http://10.97.0.2:7374/n/recipes/")
+    advert.txt_strings.map { |s| String.new(s) }.should contain("path=/n/recipes/")
+  end
+
+  it "publishes no path= key when there is no path, so a plain serve reads as before" do
+    advert = Burl::Discovery::Advert.serving("notes", "nixos", FP_A, 7373_u16, "10.97.0.2")
+    advert.txt_strings.map { |s| String.new(s).split('=', 2).first }.should_not contain("path")
+    advert.base_url.should eq("http://10.97.0.2:7373")
+  end
+
+  it "reads the path back from the wire" do
+    advert = Burl::Discovery::Advert.serving(
+      "recipes", "nixos", FP_A, 7374_u16, "10.97.0.2", path: "/n/recipes/")
+    answers, additionals = advert.records
+    heard = Burl::Discovery::Advert.from_packet?(
+      Burl::Discovery::Message.decode(
+        Burl::Discovery::Message.encode(Burl::Discovery::Message.response(answers, additionals)))).not_nil!
+    heard.path.should eq("/n/recipes/")
+    heard.base_url.should eq("http://10.97.0.2:7374/n/recipes/")
+  end
+
+  it "refuses a path that is not a mount, because a list row would send a request there" do
+    ["n/recipes/", "/n/recipes", "/n/../x/", "//evil.example/", "/n/Recipes/", "http://x/"].each do |bad|
+      expect_raises(Burl::Discovery::Refused, /path/) do
+        Burl::Discovery::Advert.new(instance: "r", host: "r.local", port: 7374_u16, path: bad)
+      end
+    end
+  end
+end
+
+describe "Burl::Discovery::Lister with a router's notebooks (plan 1629)" do
+  it "lists two notebooks of one machine as two rows, each reaching its own path" do
+    browser, port = loopback_browser
+    lister = track Burl::Discovery::Lister.new([] of Burl::Discovery::Lister::Recent,
+      look: 300.milliseconds, browser: browser)
+    %w[recipes taxes].each do |name|
+      send_advert(Burl::Discovery::Advert.serving(
+        name, "nixos", FP_B, 7374_u16, "127.0.0.1", path: "/n/#{name}/"), port)
+    end
+    eventually { lister.snapshot.rows.size == 2 }
+    urls = lister.snapshot.rows.map(&.base_url).sort
+    lister.close
+    urls.should eq(["http://127.0.0.1:7374/n/recipes/", "http://127.0.0.1:7374/n/taxes/"])
+  end
+
+  it "keeps one row when the same notebook announces twice" do
+    browser, port = loopback_browser
+    lister = track Burl::Discovery::Lister.new([] of Burl::Discovery::Lister::Recent,
+      look: 300.milliseconds, browser: browser)
+    2.times do
+      send_advert(Burl::Discovery::Advert.serving(
+        "recipes", "nixos", FP_B, 7374_u16, "127.0.0.1", path: "/n/recipes/"), port)
+    end
+    eventually { lister.snapshot.looked_at }
+    rows = lister.snapshot.rows
+    lister.close
+    rows.size.should eq(1)
+    rows.first.base_url.should eq("http://127.0.0.1:7374/n/recipes/")
+  end
+end

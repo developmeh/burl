@@ -70,17 +70,20 @@ module Burl
         # recorded ("name from last pull, 2 days ago", frame 05); nil for a
         # name heard live on the LAN.
         getter name_recorded_at : Time?
+        # Where on the port the notebook answers, `/n/recipes/` for one a
+        # router serves (plan 1629), "" for a host that owns the port.
+        getter path : String
 
         def initialize(@name : String, @host : String, @address : String,
                        @port : UInt16, @sources : Sources,
                        @fingerprint : String? = nil,
                        @last_answered : Time? = nil, @misses : Int32 = 0,
-                       @name_recorded_at : Time? = nil)
+                       @name_recorded_at : Time? = nil, @path : String = "")
         end
 
         # What the Pull field is filled with when the row is clicked.
         def base_url : String
-          "http://#{@address}:#{@port}"
+          "http://#{@address}:#{@port}#{@path}"
         end
 
         # The `(ab12)` after the name: the first four characters after

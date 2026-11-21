@@ -567,7 +567,12 @@ answers each at `/n/<name>/`. That makes three things that construct a
   a separate choice by the person who starts or configures the router,
   as `--bind=ADDRESS` is for `serve`. The mDNS responder rule of
   2026-10-16 applies to each `Host`: one is opened only while its
-  notebook is served on a non-loopback address.
+  notebook is served on a non-loopback address. A router never binds a
+  `Host`, so it tells each one what the router bound (`Host#announce`)
+  and the `Host` advertises as `listen` would. Each advert adds a TXT key,
+  `path=/n/<name>/`, and the grammar stays `v=1`: a reader that does not
+  know the key ignores it, and then reaches the port's root, which a
+  router answers with a 404 that names no notebook.
 - **The router adds one listening socket, and it is not a network
   socket.** A unix-domain socket in the person's own runtime directory,
   readable and writable by that user alone, carries the window's

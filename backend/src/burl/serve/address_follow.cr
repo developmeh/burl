@@ -16,6 +16,18 @@ module Burl
       # a change at every poll.
       @followed : String? = nil
 
+      # For a host a router mounts, which never binds: the router tells it
+      # what it bound, and it advertises as `listen` would, at its own
+      # path. The router's `Hosts` is the only caller, and it is reached
+      # only by a person starting `router` on an address that is not
+      # loopback (ADR-0034 §6, amended for plan 1629).
+      def announce(bound : Socket::IPAddress) : Nil
+        @address = bound
+        @advert = advert_for(bound)
+        advertise
+        follow_addresses
+      end
+
       # Re-reads the address every `address_poll` until the host closes.
       # A serve that had no route at bind, and so started with no advert,
       # follows too.
@@ -69,12 +81,16 @@ module Burl
       end
 
       private def advert_at(address : String, port : Int32) : Discovery::Advert?
+        # Under a router's mount the notebook is named by its attached
+        # name, which the router keeps unique, and the advert carries the
+        # path so a list row reaches `/n/<name>/` (plan 1629, ROUTER-6).
         Discovery::Advert.serving(
-          notebook: File.basename(@database.path, ".burl"),
+          notebook: @mount.empty? ? File.basename(@database.path, ".burl") : File.basename(@mount),
           hostname: System.hostname,
           fingerprint: @host_key.fingerprint,
           port: port.to_u16,
-          address: address)
+          address: address,
+          path: @mount.empty? ? nil : "#{@mount}/")
       rescue ex : Discovery::Refused
         log("not advertising: #{ex.message}")
         nil

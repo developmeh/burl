@@ -266,3 +266,97 @@ describe Burl::Router::Run do
     end
   end
 end
+
+# A responder that opens no socket and records what it was asked.
+private class RouterFakeResponder < Burl::Discovery::Responder
+  def initialize(advert : Burl::Discovery::Advert, @events : Array(String))
+    super(advert, log: nil)
+  end
+
+  def open(bind_address : String = "0.0.0.0", port : Int32 = Burl::Discovery::PORT) : Nil
+    @events << "open #{advert.instance}"
+  end
+
+  def start : Nil
+  end
+
+  def close(goodbye say_goodbye : Bool = true) : Nil
+    @events << "close #{advert.instance} goodbye=#{say_goodbye}"
+  end
+end
+
+private def advertising_hosts(dir : String, events : Array(String)) : Burl::Router::Hosts
+  Burl::Router::Hosts.new(
+    host_key: Burl::Serve::HostKey.generate,
+    identity: Burl::Identity::Store.new(File.join(dir, "identity")),
+    stopped: Burl::Serve::Stopped.new(File.join(dir, "stopped")),
+    log: nil,
+    source_address: -> { "10.0.0.7".as(String?) },
+    responder_for: ->(advert : Burl::Discovery::Advert) {
+      RouterFakeResponder.new(advert, events).as(Burl::Discovery::Responder)
+    })
+end
+
+# Plan 1629 ROUTER-6: one `_burl._tcp` advert per attached notebook.
+describe "Burl::Router::Hosts discovery" do
+  it "advertises each notebook under its own name and path once the router is on the LAN" do
+    with_dir do |dir|
+      events = [] of String
+      hosts = advertising_hosts(dir, events)
+      settings = Burl::Router::Settings.new(File.join(dir, "config"))
+      hosts.serve(settings.attach(make_notebook(dir, "alpha.burl", "Alpha")))
+      hosts.serve(settings.attach(make_notebook(dir, "beta.burl", "Beta")))
+      events.should be_empty
+
+      hosts.announce(Socket::IPAddress.new("0.0.0.0", 7374))
+      adverts = hosts.adverts
+      adverts.map(&.base_url).sort.should eq(["http://10.0.0.7:7374/n/alpha/", "http://10.0.0.7:7374/n/beta/"])
+      adverts.map(&.display_name).sort.should eq(["alpha on #{Burl::Machine.name(System.hostname)}",
+                                                  "beta on #{Burl::Machine.name(System.hostname)}"])
+      events.size.should eq(2)
+
+      # A notebook attached afterwards is advertised too, and one detached says goodbye.
+      hosts.serve(settings.attach(make_notebook(dir, "gamma.burl", "Gamma"), "third"))
+      hosts.adverts.size.should eq(3)
+      # Named by the attached name the router keeps unique, not the file.
+      hosts.adverts.map(&.display_name).should contain("third on #{Burl::Machine.name(System.hostname)}")
+      hosts.unserve("alpha")
+      events.last.should contain("close alpha on")
+      events.last.should contain("goodbye=true")
+      hosts.adverts.size.should eq(2)
+      hosts.close
+    end
+  end
+
+  it "advertises nothing on loopback, the default bind" do
+    with_dir do |dir|
+      events = [] of String
+      hosts = advertising_hosts(dir, events)
+      settings = Burl::Router::Settings.new(File.join(dir, "config"))
+      hosts.serve(settings.attach(make_notebook(dir, "alpha.burl", "Alpha")))
+      hosts.announce(Socket::IPAddress.new("127.0.0.1", 7374))
+      hosts.adverts.should be_empty
+      events.should be_empty
+      hosts.close
+    end
+  end
+end
+
+describe "Burl::Router::Run on the LAN (plan 1629, ROUTER-6)" do
+  it "advertises the attached notebooks once it is bound to an address that is not loopback" do
+    with_dir do |dir|
+      events = [] of String
+      settings = Burl::Router::Settings.new(File.join(dir, "config"))
+      settings.attach(make_notebook(dir, "alpha.burl", "Alpha"))
+      hosts = advertising_hosts(dir, events)
+      service = Burl::Router::Service.new(settings, hosts, File.join(dir, "r.sock"), log: nil)
+      running = Burl::Router::Run.start("0.0.0.0", 0, IO::Memory.new, hosts, service)
+      begin
+        hosts.adverts.map(&.base_url).should eq(["http://10.0.0.7:#{running.address.port}/n/alpha/"])
+        events.size.should eq(1)
+      ensure
+        running.close
+      end
+    end
+  end
+end

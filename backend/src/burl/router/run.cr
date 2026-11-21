@@ -46,6 +46,9 @@ module Burl
           raise ex
         end
         announce(address, service, stdout)
+        # Reaching the LAN was the person's own choice of `bind`; only then
+        # does each notebook advertise itself (loopback advertises nothing).
+        hosts.announce(address)
         spawn { server.listen }
         Running.new(address, hosts, service, server)
       end
