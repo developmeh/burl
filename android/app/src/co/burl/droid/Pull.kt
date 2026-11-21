@@ -118,7 +118,7 @@ class Screens(private val a: Activity) {
         if (stroke != null) setStroke(dp(strokeDp), stroke)
     }
 
-    private fun lp(w: Int = ViewGroup.LayoutParams.MATCH_PARENT, h: Int = ViewGroup.LayoutParams.WRAP_CONTENT,
+    fun lp(w: Int = ViewGroup.LayoutParams.MATCH_PARENT, h: Int = ViewGroup.LayoutParams.WRAP_CONTENT,
                    top: Int = 0, side: Int = 16) =
         LinearLayout.LayoutParams(w, h).apply { setMargins(dp(side), dp(top), dp(side), 0) }
 
@@ -267,14 +267,48 @@ class Screens(private val a: Activity) {
         }
         body.addView(text("Code at home", 12f, Palette.MUTED, bold = true), lp(top = 22))
 
+        lateinit var button: TextView
+        val codes = codeRow { codes -> setEnabled(button, field.text.isNotBlank() && codes.code().length == 6) }
+        body.addView(codes.view, lp(top = 10))
+        body.addView(text("Six digits that change every 30 s. Home's serve prints each one: on a service, in " +
+            "journalctl --user -u burl-serve -f", 12f, Palette.MUTED), lp(top = 24))
+
+        val label = when (purpose) {
+            is Purpose.Offer -> "Connect"
+            is Purpose.Pull -> "Pull ${purpose.label}"
+            is Purpose.Sync -> "Sync"
+        }
+        val (foot, b) = bottom(label, false, null) { onConnect(field.text.toString().trim(), codes.code()) }
+        button = b
+        field.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, st: Int, before: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) = codes.refresh()
+        })
+        codes.refresh()
+        val title = if (purpose is Purpose.Sync) "Sync with home" else "Connect to home"
+        val view = screen(bar(title, back, null), body, foot)
+        (if (address.isBlank()) field else codes.boxes[0]).requestFocus()
+        return view
+    }
+
+    // The six boxes for today's code, as the connect screen and the pair
+    // screen (k3) both take it: a digit moves on, backspace in an empty box
+    // goes back one, and the focused box is drawn in the accent.
+    // `onChange` runs after every repaint, to enable the screen's button.
+    class CodeRow(val view: LinearLayout, val boxes: List<EditText>, private val paint: () -> Unit) {
+        fun code() = boxes.joinToString("") { it.text.toString() }
+        fun refresh() = paint()
+    }
+
+    fun codeRow(onChange: (CodeRow) -> Unit): CodeRow {
         val boxes = mutableListOf<EditText>()
         val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_HORIZONTAL }
-        lateinit var button: TextView
-        fun code() = boxes.joinToString("") { it.text.toString() }
-        fun refresh() {
+        lateinit var codes: CodeRow
+        codes = CodeRow(row, boxes) {
             boxes.forEach { b -> b.background = rounded(Palette.BG, 6f, if (b.isFocused) Palette.ACCENT else Palette.RULE,
                 if (b.isFocused) 2f else 1f) }
-            setEnabled(button, field.text.isNotBlank() && code().length == 6)
+            onChange(codes)
         }
         for (i in 0 until 6) {
             val box = EditText(a).apply {
@@ -293,7 +327,7 @@ class Screens(private val a: Activity) {
                 override fun onTextChanged(s: CharSequence?, st: Int, before: Int, c: Int) {}
                 override fun afterTextChanged(s: Editable?) {
                     if (s?.length == 1 && i < 5) boxes[i + 1].requestFocus()
-                    refresh()
+                    codes.refresh()
                 }
             })
             // Backspace in an empty box goes back one and clears it.
@@ -302,45 +336,13 @@ class Screens(private val a: Activity) {
                     boxes[i - 1].setText(""); boxes[i - 1].requestFocus(); true
                 } else false
             }
-            box.setOnFocusChangeListener { _, _ -> refresh() }
+            box.setOnFocusChangeListener { _, _ -> codes.refresh() }
             boxes += box
             row.addView(box, LinearLayout.LayoutParams(dp(44), dp(54)).apply {
                 marginStart = dp(if (i == 3) 20 else if (i == 0) 0 else 8)
             })
         }
-        body.addView(row, lp(top = 10))
-        body.addView(text("Six digits that change every 30 s. Home's serve prints each one: on a service, in " +
-            "journalctl --user -u burl-serve -f", 12f, Palette.MUTED), lp(top = 24))
-
-        val note = LinearLayout(a).apply {
-            orientation = LinearLayout.VERTICAL
-            background = rounded(Palette.WARN_BG, 8f, Palette.WARN_RULE)
-            setPadding(dp(14), dp(12), dp(14), dp(14))
-        }
-        note.addView(text("For now", 14f, Palette.WARN, bold = true))
-        note.addView(text("Until this phone holds its own key (DROID-KEY), every sync asks for a code read off " +
-            "home. Then you type one once, to pair, and Sync never asks again.", 13f),
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                .apply { topMargin = dp(6) })
-        body.addView(note, lp(top = 18))
-
-        val label = when (purpose) {
-            is Purpose.Offer -> "Connect"
-            is Purpose.Pull -> "Pull ${purpose.label}"
-            is Purpose.Sync -> "Sync"
-        }
-        val (foot, b) = bottom(label, false, null) { onConnect(field.text.toString().trim(), code()) }
-        button = b
-        field.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, st: Int, before: Int, c: Int) {}
-            override fun afterTextChanged(s: Editable?) = refresh()
-        })
-        refresh()
-        val title = if (purpose is Purpose.Sync) "Sync with home" else "Connect to home"
-        val view = screen(bar(title, back, null), body, foot)
-        (if (address.isBlank()) field else boxes[0]).requestFocus()
-        return view
+        return codes
     }
 
     // android-pick.svg: home's tree, one note chosen. `chosen` opens with

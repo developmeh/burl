@@ -43,7 +43,7 @@ module Burl
       # `SignedRequest.statement`. `host_fingerprint` is the one this
       # machine pinned for the host, so a signature made for it is refused
       # by any other host that answers at the address.
-      record Signed, signer : Burl::Identity::Signer, host_fingerprint : String
+      record Signed, signer : Burl::Identity::Signs, host_fingerprint : String
 
       # The host answered, and the answer was no.
       #
@@ -427,7 +427,7 @@ module Burl
               rescue
                 ""
               end
-              raise refused(response.status_code, response.status.description, detail)
+              raise refused(response.status_code, response.status.description, detail, response.headers)
             end
 
             # Before the body is read, for `#fetch`'s reason one step
@@ -627,7 +627,7 @@ module Burl
               rescue
                 ""
               end
-              raise refused(response.status_code, response.status.description, detail)
+              raise refused(response.status_code, response.status.description, detail, response.headers)
             end
 
             # Before a byte is written, so a host that cannot prove
@@ -938,19 +938,6 @@ module Burl
           "#{base_url} answered with a host proof that does not match its key; " \
           "something between you and it is answering")
       end
-
-      private def self.refusal(response : HTTP::Client::Response) : Refused
-        refused(response.status_code, response.status.description, response.body?.try(&.strip) || "")
-      end
-
-      # The host's own sentence, not a status code translated back into
-      # one. `Host#refuse` writes plain text for exactly this reason: the
-      # message a person needs ("wait for it to change") is a thing only
-      # the host knows.
-      private def self.refused(status_code : Int32, description : String?, detail : String) : Refused
-        said = detail.empty? ? (description || "") : detail
-        Refused.new("the host answered #{status_code}: #{said}", status_code, said)
-      end
     end
   end
 end
@@ -960,3 +947,4 @@ end
 require "./client_phone"
 require "./client_pair"
 require "./client_signed"
+require "./client_refused"

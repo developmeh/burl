@@ -26,19 +26,82 @@ module Burl
       # A pair request is a root and a signature; anything longer is not one.
       MAX_PAIR_BYTES = 16 * 1024
 
+      # How a signed request fared (plan 1507, SLICE DROID-KEY, REVIEW 1625
+      # Q3). `Stopped` is said only once the signature has verified, so
+      # only the holder of a stopped key ever learns it was stopped; a key
+      # not linked here, a bad signature, and a stranger's signature
+      # naming a stopped machine are all `Refused`, the one 401.
+      enum Signed
+        Admitted
+        Refused
+        Stopped
+      end
+
+      # What `#admit` decided: the gate's three verdicts, and a linked
+      # machine stopped on home's Stop list, which `#refuse_stopped`
+      # answers. Its own enum, not `Gate::Verdict`, because the gate only
+      # judges codes; every `case admit(...)` must say what Stopped does.
+      enum Admission
+        Admitted
+        Denied
+        Throttled
+        Stopped
+      end
+
+      # The header a stopped machine's refusal carries, so a client can
+      # tell it from every other 403 without reading the sentence.
+      REFUSAL_HEADER = "X-Burl-Refusal"
+
       # The signed arm (design section 3 on note 1556). The nonce is spent
       # first, so it is gone even when what follows refuses; then
       # `#signed_by` asks the rest. `body_sha256` is the empty body's for a
       # GET. A push goes through `#signed_head_admit` and
       # `#signed_body_admit?` instead.
-      private def signed_admit(context : HTTP::Server::Context, body_sha256 : String) : Bool
+      private def signed_admit(context : HTTP::Server::Context, body_sha256 : String) : Signed
         nonce = context.request.headers[SignedRequest::NONCE_HEADER]?
-        return false unless nonce && @nonces.spend?(nonce)
+        return Signed::Refused unless nonce && @nonces.spend?(nonce)
         statement = SignedRequest.statement(context.request.method, context.request.resource,
           body_sha256, @host_key.fingerprint, nonce)
-        signer = signed_by(context, statement, SignedRequest::SIGNATURE_HEADER) || return false
-        @signed_seen[signer] = Time.utc
-        true
+        verdict, signer = signed_by(context, statement, SignedRequest::SIGNATURE_HEADER)
+        @signed_seen[signer] = Time.utc if verdict.admitted? && signer
+        verdict
+      end
+
+      # `#admit`, answered for a route with nothing more to say: true when
+      # admitted, else false once the refusal is written -- a stopped
+      # machine's own, 429 for a spent code step, or the one 401.
+      private def admitted?(context : HTTP::Server::Context) : Bool
+        case admit(context)
+        in Admission::Admitted
+          return true
+        in Admission::Stopped
+          refuse_stopped(context)
+        in Admission::Throttled
+          refuse(context, 429, "too many attempts for this code; wait for it to change")
+        in Admission::Denied
+          refuse(context, 401, "a current code is required in #{CODE_HEADER}, or sign in at /")
+        end
+        false
+      end
+
+      # A signed push's head, answered: the signer and the nonce for
+      # `#signed_body_admit?`, or nil once the refusal is written -- a
+      # stopped machine's own, or the one 401 for everything else.
+      private def admit_signed_push(context : HTTP::Server::Context, declared : Int64) : {String, String}?
+        case head = signed_head_admit(context, declared)
+        in Signed
+          head.stopped? ? refuse_stopped(context) : refuse(context, 401, SIGNED_REFUSED)
+          nil
+        in Tuple(String, String)
+          head
+        end
+      end
+
+      # A stopped machine's refusal: 403, `REFUSAL_HEADER`, and what to do
+      # about it, which only home's Serve panel can.
+      private def refuse_stopped(context : HTTP::Server::Context) : Nil
+        context.response.headers[REFUSAL_HEADER] = "stopped"
+        refuse(context, 403, SIGNED_STOPPED)
       end
 
       # A signed push, before a byte of its body is read (burl-support2's
@@ -47,12 +110,13 @@ module Burl
       # `#signed_by`. The signer and the nonce, for `#signed_body_admit?`;
       # nil when refused. Spent here rather than after the spool, so an
       # upload slower than `Nonces::LIFETIME` is not refused at its end.
-      private def signed_head_admit(context : HTTP::Server::Context, content_length : Int64) : {String, String}?
+      private def signed_head_admit(context : HTTP::Server::Context, content_length : Int64) : {String, String} | Signed
         nonce = context.request.headers[SignedRequest::NONCE_HEADER]?
-        return nil unless nonce && @nonces.spend?(nonce)
+        return Signed::Refused unless nonce && @nonces.spend?(nonce)
         statement = SignedRequest.head_statement(context.request.method, context.request.resource,
           content_length, @host_key.fingerprint, nonce)
-        signer = signed_by(context, statement, SignedRequest::HEAD_SIGNATURE_HEADER) || return nil
+        verdict, signer = signed_by(context, statement, SignedRequest::HEAD_SIGNATURE_HEADER)
+        return verdict unless verdict.admitted? && signer
         {signer, nonce}
       end
 
@@ -63,24 +127,27 @@ module Burl
                                      body_sha256 : String) : Bool
         statement = SignedRequest.statement(context.request.method, context.request.resource,
           body_sha256, @host_key.fingerprint, nonce)
-        return false unless signed_by(context, statement, SignedRequest::SIGNATURE_HEADER) == signer
+        verdict, by = signed_by(context, statement, SignedRequest::SIGNATURE_HEADER)
+        return false unless verdict.admitted? && by == signer
         @signed_seen[signer] = Time.utc
         true
       end
 
-      # The signer named in the request when the signature in `header`
-      # verifies over `statement` against a key the file holds for it,
-      # the signer is not on home's Stop list, and it is linked with
-      # home's root both ways (`Link.linked?`); else nil. With identity
-      # off here there is no home root, and nobody is admitted this way.
-      private def signed_by(context : HTTP::Server::Context, statement : Bytes, header : String) : String?
-        home = @home_root.call || return nil
+      # `Admitted` and the signer named in the request when the signature
+      # in `header` verifies over `statement` against a key the file holds
+      # for it, the signer is linked with home's root both ways
+      # (`Link.linked?`), and it is not on home's Stop list. `Stopped` and
+      # the signer when all of that holds but the Stop list names it.
+      # `Refused` and nil otherwise. With identity off here there is no
+      # home root, and nobody is admitted this way.
+      private def signed_by(context : HTTP::Server::Context, statement : Bytes, header : String) : {Signed, String?}
+        home = @home_root.call || return {Signed::Refused, nil}
         headers = context.request.headers
         signer = SignedRequest.verified_signer(@database.db, headers[SignedRequest::SIGNER_HEADER]?,
-          headers[header]?, statement) || return nil
-        return nil if @stopped.call(signer)
-        return nil unless Identity::Link.linked?(@database.db, home.fingerprint, signer)
-        signer
+          headers[header]?, statement) || return {Signed::Refused, nil}
+        return {Signed::Refused, nil} unless Identity::Link.linked?(@database.db, home.fingerprint, signer)
+        return {Signed::Stopped, signer} if @stopped.call(signer)
+        {Signed::Admitted, signer}
       end
 
       private def signed_carries_body?(context : HTTP::Server::Context) : Bool
@@ -132,7 +199,7 @@ module Burl
       # both sides once it writes them. Raises `ArgumentError` when the
       # request has expired or was answered, and `Identity::SignRefused`
       # as `Link.sign_half!` does.
-      def accept_pair!(id : String, signer : Identity::Signer) : Nil
+      def accept_pair!(id : String, signer : Identity::Signs) : Nil
         request = @pair_requests.waiting_request(id) || raise ArgumentError.new("that request is gone: it expired, or was answered")
         home = signer.root
         asker = request.root
@@ -206,7 +273,8 @@ module Burl
 
       # Said to a signed request refused, rather than asking for a code it
       # never meant to send (burl-support2's Medium 2 on 46cc5394).
-      SIGNED_REFUSED      = "this machine's signature was refused here: it is not linked with this host, it was stopped, or the request was not signed for this host"
+      SIGNED_REFUSED      = "this machine's signature was refused here: it is not linked with this host, or the request was not signed for this host"
+      SIGNED_STOPPED      = "this machine was stopped on this host, so nothing was sent or read; press Start beside it in this host's Serve panel to admit it again"
       SIGNED_BODY_REFUSED = "the file that arrived is not the file this machine signed, so nothing was merged"
 
       # `POST /pair`: `{"root": {fingerprint, public_key, name}, "half"}`,

@@ -472,13 +472,15 @@ module Burl
         return serve_pair_root(context) if path == PAIR_ROUTE
 
         case admit(context)
-        in Gate::Verdict::Throttled
+        in Admission::Stopped
+          return refuse_stopped(context)
+        in Admission::Throttled
           # 429 rather than 401 so an honest client that mistyped three
           # times is told to wait rather than told its code is wrong. The
           # distinction costs nothing and is the difference between a
           # person retrying usefully and a person retyping the same code.
           return refuse(context, 429, "too many attempts for this code; wait for it to change")
-        in Gate::Verdict::Denied
+        in Admission::Denied
           # An import link past `ImportToken::UNSPENT_LIFETIME` (#520, Paul
           # 2026-09-25) is told so: a 410 with the reason, which the
           # receiving burl reads by its status. Only on the two routes a
@@ -494,7 +496,7 @@ module Burl
             return refuse(context, 410, IMPORT_LINK_EXPIRED)
           end
           return refuse(context, 401, "a current code is required in #{CODE_HEADER}, or sign in at /")
-        in Gate::Verdict::Admitted
+        in Admission::Admitted
           # fall through
         end
 
@@ -582,7 +584,7 @@ module Burl
       # that the FETCH spends it: a pull that breaks halfway cannot
       # resume on the same link, and getting another one is a click on
       # the serve page.
-      private def admit(context : HTTP::Server::Context) : Gate::Verdict
+      private def admit(context : HTTP::Server::Context) : Admission
         if bearer = bearer_token(context)
           # The two arms are `BEARER_ROUTES`, spelled out per route.
           admitted = case context.request.path
@@ -590,17 +592,25 @@ module Burl
                      when "/burl" then @import_tokens.spend?(bearer)
                      else              false
                      end
-          return admitted ? Gate::Verdict::Admitted : Gate::Verdict::Denied
+          return admitted ? Admission::Admitted : Admission::Denied
         end
-        return Gate::Verdict::Admitted if session_valid?(context)
+        return Admission::Admitted if session_valid?(context)
         if context.request.headers.has_key?(SignedRequest::SIGNER_HEADER)
           # Outside a push this arm covers the empty body only, so a signed
           # request that carries one is refused rather than its body taken
           # unsigned (a POST /fork reads only its query, which is signed).
-          return Gate::Verdict::Denied if signed_carries_body?(context)
-          return signed_admit(context, SignedRequest::EMPTY_BODY) ? Gate::Verdict::Admitted : Gate::Verdict::Denied
+          return Admission::Denied if signed_carries_body?(context)
+          case signed_admit(context, SignedRequest::EMPTY_BODY)
+          in Signed::Admitted then return Admission::Admitted
+          in Signed::Refused  then return Admission::Denied
+          in Signed::Stopped  then return Admission::Stopped
+          end
         end
-        @gate.admit(context.request.headers[CODE_HEADER]?)
+        case @gate.admit(context.request.headers[CODE_HEADER]?)
+        in Gate::Verdict::Admitted  then Admission::Admitted
+        in Gate::Verdict::Denied    then Admission::Denied
+        in Gate::Verdict::Throttled then Admission::Throttled
+        end
       end
 
       # `GET /` (#437): the one route with something to say to a client
@@ -750,17 +760,9 @@ module Burl
           declared = context.request.headers["Content-Length"]?.try(&.to_i64?)
           return refuse(context, 411, "a signed POST #{RECEIVE_ROUTE} states its Content-Length") unless declared
           return refuse(context, 413, "a .burl over #{@max_receive_bytes} bytes is refused") if declared > @max_receive_bytes
-          signed_as = signed_head_admit(context, declared)
-          return refuse(context, 401, SIGNED_REFUSED) unless signed_as
+          signed_as = admit_signed_push(context, declared) || return
         else
-          case admit(context)
-          in Gate::Verdict::Throttled
-            return refuse(context, 429, "too many attempts for this code; wait for it to change")
-          in Gate::Verdict::Denied
-            return refuse(context, 401, "a current code is required in #{CODE_HEADER}, or sign in at /")
-          in Gate::Verdict::Admitted
-            # fall through
-          end
+          return unless admitted?(context)
         end
 
         unless @receive_enabled

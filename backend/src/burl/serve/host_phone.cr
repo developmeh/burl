@@ -35,14 +35,7 @@ module Burl
       # with `Fork::SERVED_REASON`, and streamed back with its copy id and
       # digest. The file is unlinked once open, as `/burl`'s snapshot is.
       private def serve_fork(context : HTTP::Server::Context) : Nil
-        case admit(context)
-        in Gate::Verdict::Throttled
-          return refuse(context, 429, "too many attempts for this code; wait for it to change")
-        in Gate::Verdict::Denied
-          return refuse(context, 401, "a current code is required in #{CODE_HEADER}, or sign in at /")
-        in Gate::Verdict::Admitted
-          # fall through
-        end
+        return unless admitted?(context)
         return refuse(context, 403, "forking is disabled on this host") unless @forks_enabled
 
         params = context.request.query_params

@@ -27,3 +27,7 @@
 # every implementation of it stay.
 -keep interface co.burl.droid.PullProgress { *; }
 -keepclassmembers class * implements co.burl.droid.PullProgress { boolean onProgress(long, long); }
+
+# libburl calls PhoneKey.sign(byte[]) by name from JNI (plan 1507,
+# DROID-KEY): the engine signs through the Keystore key it cannot hold.
+-keep class co.burl.droid.PhoneKey { byte[] sign(byte[]); }

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A throwaway probe (plan 1507, SLICE DROID-KEY, step 1): does this phone's
+     Keystore make an Ed25519 key and sign with it? Its own package, so it
+     never touches co.burl.droid or its data. Uninstall it after the run. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="co.burl.keyprobe">
+    <application android:label="burl key probe" android:debuggable="true">
+        <activity android:name=".Probe" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

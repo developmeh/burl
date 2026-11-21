@@ -54,7 +54,7 @@ module Burl
             http.post(target, headers: headers(base_url, code, "POST", target)) do |answer|
               # Streamed, so the host's sentence is on body_io, not body.
               unless answer.success?
-                raise refused(answer.status_code, answer.status.description, answer.body_io.gets_to_end.strip)
+                raise refused(answer.status_code, answer.status.description, answer.body_io.gets_to_end.strip, answer.headers)
               end
               File.open(temp, "wb") { |file| receive(answer.body_io, file, answer.headers["Content-Length"]?.try(&.to_i64?) || 0_i64, progress) }
               answer
