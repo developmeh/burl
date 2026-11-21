@@ -204,6 +204,10 @@ module Burl
       # are matched whole.
       FILE_PREFIX = "/file/"
 
+      # What a mount looks like (`Host#initialize`): one or more
+      # `/segment` parts of lowercase letters, digits and hyphens.
+      MOUNT = /\A(\/[a-z0-9][a-z0-9-]*)+\z/
+
       # Where a device sends a `.burl` back (#448). A whole path rather
       # than a shape, unlike `FILE_PREFIX`: there is one of these per
       # server, not one per resource.
@@ -339,7 +343,17 @@ module Burl
                      @stopped : Proc(String, Bool) = ->(_fingerprint : String) { false },
                      @pairing : Bool = true,
                      # A spec passes its own, with a clock it can move.
-                     @nonces : Nonces = Nonces.new)
+                     @nonces : Nonces = Nonces.new,
+                     # Where a router mounts this host: `/n/recipes`, with
+                     # a leading slash and none at the end. Requests are
+                     # routed on what follows it, and the browser pages and
+                     # the session cookie carry it. "" is a host that owns
+                     # the whole port, as `serve` makes one. A signed
+                     # request still signs the path as sent, mount
+                     # included, so a signature made for one notebook is
+                     # refused by another (plan 1629, D1).
+                     @mount : String = "")
+        raise ArgumentError.new("a mount is empty or looks like /n/name, not #{@mount.inspect}") unless @mount.empty? || @mount.matches?(MOUNT)
         @address = nil
         # One per server, because its tier-1 index is what stops a
         # re-hydration of N handles costing N full passes over the
@@ -352,6 +366,17 @@ module Burl
         # "never" after a restart means never since this serve began.
         @signed_seen = {} of String => Time
         @server = HTTP::Server.new { |context| handle(context) }
+      end
+
+      getter mount : String
+
+      # Answers one request. `bind` and `listen` make this the handler of
+      # the host's own server; a router that owns the one port calls it
+      # for each request that names this host's mount, with the request
+      # untouched, because a signed request signs its path as sent
+      # (plan 1629, D5).
+      def call(context : HTTP::Server::Context) : Nil
+        handle(context)
       end
 
       # Bind, and say what was bound. Port `0` asks the kernel for an
@@ -427,12 +452,22 @@ module Burl
         "http://#{addr.address}:#{addr.port}"
       end
 
+      # `path` without this host's mount, which is the route it names, or
+      # nil when `path` is outside the mount.
+      private def route_of(path : String) : String?
+        return path if @mount.empty?
+        return "/" if path == @mount
+        path[@mount.size..] if path.starts_with?("#{@mount}/")
+      end
+
       private def handle(context : HTTP::Server::Context) : Nil
         # Read back by the rescue below (`#replaced?`).
         refused_before = @database.commits_refused
         away_before = @database.commits_refused_away
         request = context.request
-        path = request.path
+        # What follows this host's mount; outside it, no route of this
+        # host's. A request the router sends here is always inside it.
+        path = route_of(request.path) || return refuse(context, 404, "no such route; this server answers #{ROUTES.join(", ")}")
 
         # `NON_GET_ROUTES`, dispatched before the method gate below
         # refuses everything else that is not `GET` -- see that array's
@@ -587,7 +622,7 @@ module Burl
       private def admit(context : HTTP::Server::Context) : Admission
         if bearer = bearer_token(context)
           # The two arms are `BEARER_ROUTES`, spelled out per route.
-          admitted = case context.request.path
+          admitted = case route_of(context.request.path)
                      when "/host" then @import_tokens.outstanding?(bearer)
                      when "/burl" then @import_tokens.spend?(bearer)
                      else              false
@@ -621,7 +656,7 @@ module Burl
       private def serve_root(context : HTTP::Server::Context) : Nil
         return serve_home(context) if session_valid?(context)
         context.response.content_type = "text/html; charset=utf-8"
-        context.response.print(Web.login_page)
+        context.response.print(Web.login_page(mount: @mount))
         log("200 / (sign-in)")
       end
 
@@ -653,9 +688,9 @@ module Burl
           # it useless anyway.
           context.response.cookies << HTTP::Cookie.new(
             name: SESSION_COOKIE, value: @gate.mint_session,
-            http_only: true, samesite: HTTP::Cookie::SameSite::Strict, path: "/")
+            http_only: true, samesite: HTTP::Cookie::SameSite::Strict, path: @mount.empty? ? "/" : @mount)
           context.response.status_code = 303
-          context.response.headers["Location"] = "/"
+          context.response.headers["Location"] = "#{@mount}/"
           log("303 /session -> cookie minted")
         end
       end
@@ -663,7 +698,7 @@ module Burl
       private def serve_session_refusal(context : HTTP::Server::Context, status : Int32, message : String) : Nil
         context.response.status_code = status
         context.response.content_type = "text/html; charset=utf-8"
-        context.response.print(Web.login_page(message))
+        context.response.print(Web.login_page(message, @mount))
         log("#{status} /session -- #{message}")
       end
 
@@ -874,7 +909,7 @@ module Burl
 
         if from_browser
           context.response.content_type = "text/html; charset=utf-8"
-          context.response.print(Web.receive_result_page(result))
+          context.response.print(Web.receive_result_page(result, @mount))
         else
           context.response.content_type = "application/json"
           JSON.build(context.response) do |json|
@@ -957,6 +992,9 @@ module Burl
       # this browser demonstrably reached this server by. Absent or
       # malformed, the mint is refused rather than guessed.
       private def serve_import_link(context : HTTP::Server::Context) : Nil
+        # A `burl://import/` link names a host and port and no path, so
+        # under a mount it would open the router's root, not this notebook.
+        return refuse(context, 404, "a notebook served under #{@mount} has no import link; fetch it with `burl-backend fetch` or Pull in burl-ui") unless @mount.empty?
         authority = import_authority(context.request.headers["Host"]?)
         return refuse(context, 400, "no usable Host header, so there is no address to put in a link") unless authority
         context.response.status_code = 302
@@ -982,7 +1020,7 @@ module Burl
 
       private def serve_home(context : HTTP::Server::Context) : Nil
         context.response.content_type = "text/html; charset=utf-8"
-        context.response.print(Web.home_page(File.basename(@database.path)))
+        context.response.print(Web.home_page(File.basename(@database.path), @mount))
         log("200 / (home)")
       end
 
@@ -1185,7 +1223,7 @@ module Burl
       private def log(line : String) : Nil
         io = @log
         return unless io
-        io.puts("burl-serve: #{line}")
+        io.puts(@mount.empty? ? "burl-serve: #{line}" : "burl-serve #{@mount}: #{line}")
         io.flush
       end
     end

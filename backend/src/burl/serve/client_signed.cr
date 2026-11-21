@@ -11,6 +11,15 @@ module Burl
     # beside `client.cr` so that file stays under the 500-line shape
     # limit.
     module Client
+      # `route` at `base_url`: a base URL that carries a path, such as
+      # `http://nixos:7374/n/recipes/` for one notebook on a router, puts
+      # that path in front of every route, and what is signed is this
+      # whole path, so a signature made for one notebook is no good to
+      # another (plan 1629, D1). A bare address adds nothing.
+      private def self.at(base_url : String, route : String) : String
+        "#{URI.parse(base_url).path.rstrip('/')}#{route}"
+      end
+
       # The headers that authenticate `method path` at `base_url`. A
       # `Signed` credential costs a round trip for the nonce and a
       # signature from the agent, per request; `body_sha256` is what a
@@ -35,7 +44,7 @@ module Burl
         response = begin
           HTTP::Client.new(uri) do |http|
             http.connect_timeout = CONNECT_TIMEOUT
-            http.get(Host::SIGNED_NONCE_ROUTE)
+            http.get(at(base_url, Host::SIGNED_NONCE_ROUTE))
           end
         rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError
           raise Unreachable.new(unreachable_sentence(base_url))

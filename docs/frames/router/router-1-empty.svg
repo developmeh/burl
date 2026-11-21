@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800"><title>Router window, no notebook attached</title>
+<rect x="0" y="0" width="1280" height="800" rx="0" fill="#f4f4f4"/>
+<rect x="0" y="0" width="1280" height="30" rx="0" fill="#e6e6e6"/>
+<line x1="0" y1="30" x2="1280" y2="30" stroke="#8a8a8a" stroke-width="1"/>
+<text x="14" y="20" font-family="DejaVu Sans, Verdana, sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="start">burl router</text>
+<rect x="0" y="778" width="1280" height="22" rx="0" fill="#ececec"/>
+<line x1="0" y1="778" x2="1280" y2="778" stroke="#8a8a8a" stroke-width="1"/>
+<text x="10" y="793" font-family="DejaVu Sans, Verdana, sans-serif" font-size="12" fill="#222" text-anchor="start">service running on 0.0.0.0:7374 - 0 notebooks</text>
+<text x="40" y="60" font-family="DejaVu Sans, Verdana, sans-serif" font-size="20" fill="#222" font-weight="bold" text-anchor="start">Notebooks this router serves</text>
+<rect x="440" y="44" width="136" height="20" rx="3" fill="#fff" stroke="#2e7d32" stroke-width="1"/>
+<text x="448" y="59" font-family="DejaVu Sans, Verdana, sans-serif" font-size="12" fill="#2e7d32" text-anchor="start">service running</text>
+<text x="580" y="58" font-family="DejaVu Sans, Verdana, sans-serif" font-size="12" fill="#888" text-anchor="start">nixos:7374  all interfaces  up 3 d 4 h</text>
+<rect x="40" y="80" width="760" height="300" rx="0" fill="#fff" stroke="#8a8a8a" stroke-width="1"/>
+<text x="420.0" y="180" font-family="DejaVu Sans, Verdana, sans-serif" font-size="18" fill="#222" font-weight="bold" text-anchor="middle">No notebook is attached.</text>
+<text x="420.0" y="210" font-family="DejaVu Sans, Verdana, sans-serif" font-size="14" fill="#888" text-anchor="middle">Attach a .burl file and it is served on this router's one port.</text>
+<text x="420.0" y="232" font-family="DejaVu Sans, Verdana, sans-serif" font-size="14" fill="#888" text-anchor="middle">Nothing is served until you attach one, and nothing leaves this machine</text>
+<text x="420.0" y="252" font-family="DejaVu Sans, Verdana, sans-serif" font-size="14" fill="#888" text-anchor="middle">that a person did not attach.</text>
+<rect x="340.0" y="280" width="160" height="34" rx="0" fill="#66bfff" stroke="#6a6a6a" stroke-width="2"/>
+<text x="420.0" y="302.0" font-family="DejaVu Sans, Verdana, sans-serif" font-size="14" fill="#222" text-anchor="middle">Attach a notebook...</text>
+<circle cx="520.0" cy="290" r="11" fill="#d33" />
+<text x="520.0" y="295" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#fff" font-weight="bold" text-anchor="middle">1</text>
+<text x="840" y="100" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#222" text-anchor="start">1  Attach opens a file chooser, then the form in</text>
+<text x="840" y="117" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#222" text-anchor="start">    router-2.</text>
+<text x="840" y="150" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#888" text-anchor="start">Window and service are two processes: the</text>
+<text x="840" y="167" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#888" text-anchor="start">window shows the service's state and sends it</text>
+<text x="840" y="184" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#888" text-anchor="start">commands (decision D2 in the review).</text>
+<text x="840" y="230" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#888" text-anchor="start">The pill reads the service, not the window: the</text>
+<text x="840" y="247" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#888" text-anchor="start">frame for a service that is down is router-6.</text>
+</svg>

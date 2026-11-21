@@ -1,0 +1,106 @@
+require "http/server"
+require "../database"
+require "../identity"
+require "../migrate"
+require "../serve"
+require "./settings"
+require "./service"
+
+module Burl
+  module Router
+    # The `Hosting` that answers each attached notebook's requests: one
+    # `Serve::Host` per notebook, mounted at `/n/<name>`, each with its own
+    # code, its own waiting pair requests and its own nonces (plan 1629,
+    # D5). It is the router's only place that constructs a `Host`, so
+    # ADR-0034 §6 names this file beside `cli.cr` and `serve_spec.cr`
+    # fails when another file does.
+    #
+    # A `Host` is never bound here. The router owns the one server and
+    # hands each request to the `Host` its path names, untouched, because
+    # a signed request signs its path as sent.
+    class Hosts < Hosting
+      private struct Entry
+        getter host : Serve::Host
+        getter database : Database
+        getter gate : Serve::Gate
+
+        def initialize(@host : Serve::Host, @database : Database, @gate : Serve::Gate)
+        end
+      end
+
+      # `host_key`, `identity` and `stopped` are given, never defaulted: a
+      # default that read the config directory would make constructing this
+      # a side effect on the machine, which is how a spec suite ends up
+      # rewriting somebody's real `~/.config/burl` (`Serve::Host`'s own
+      # reason for its unsaved default key).
+      def initialize(@host_key : Serve::HostKey, @identity : Identity::Store, @stopped : Serve::Stopped,
+                     @log : IO? = STDERR)
+        @entries = {} of String => Entry
+      end
+
+      # Opens `notebook` and starts answering it. A notebook in another
+      # format than this build's is refused before it is opened, because
+      # opening migrates it (`Migrate.no_migrate_refusal`).
+      def serve(notebook : Notebook) : Nil
+        unserve(notebook.name)
+        if refusal = Migrate.no_migrate_refusal(notebook.path)
+          raise Refused.new(refusal)
+        end
+        database = Database.open(notebook.path)
+        begin
+          gate = Serve::Gate.new
+          host = Serve::Host.new(database, gate, log: @log, host_key: @host_key,
+            # Pairing waits for a person to press Accept on the router
+            # window (ROUTER-3); until then `/pair` says so.
+            pairing: false,
+            home_root: -> { @identity.for_file(database.path) },
+            stopped: ->(fingerprint : String) { @stopped.stopped?(fingerprint) },
+            mount: "#{PREFIX}#{notebook.name}")
+          @entries[notebook.name] = Entry.new(host, database, gate)
+        rescue ex
+          database.close
+          raise ex
+        end
+      end
+
+      def unserve(name : String) : Nil
+        if entry = @entries.delete(name)
+          entry.database.close
+        end
+      end
+
+      def state(name : String) : String?
+        @entries.has_key?(name) ? "serving" : nil
+      end
+
+      # Stops answering every notebook, and closes them.
+      def close : Nil
+        @entries.keys.each { |name| unserve(name) }
+      end
+
+      # Today's code for each notebook being served: {name, code, seconds
+      # left}.
+      def codes : Array({String, String, Int32})
+        @entries.map { |name, entry| {name, entry.gate.code, entry.gate.seconds_remaining} }
+      end
+
+      # One request on the router's port: to the notebook its path names,
+      # or a 404 that says what a router answers and names no notebook.
+      def call(context : HTTP::Server::Context) : Nil
+        if entry = entry_for(context.request.path)
+          entry.host.call(context)
+        else
+          context.response.status_code = 404
+          context.response.content_type = "text/plain"
+          context.response.print("no notebook is served at this address; a router answers #{PREFIX}<name>/\n")
+        end
+      end
+
+      private def entry_for(path : String) : Entry?
+        return nil unless path.starts_with?(PREFIX)
+        name = path[PREFIX.size..].partition('/')[0]
+        @entries[name]?
+      end
+    end
+  end
+end

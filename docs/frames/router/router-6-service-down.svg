@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800"><title>Router window, the service is not running</title>
+<rect x="0" y="0" width="1280" height="800" rx="0" fill="#f4f4f4"/>
+<rect x="0" y="0" width="1280" height="30" rx="0" fill="#e6e6e6"/>
+<line x1="0" y1="30" x2="1280" y2="30" stroke="#8a8a8a" stroke-width="1"/>
+<text x="14" y="20" font-family="DejaVu Sans, Verdana, sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="start">burl router</text>
+<rect x="0" y="778" width="1280" height="22" rx="0" fill="#ececec"/>
+<line x1="0" y1="778" x2="1280" y2="778" stroke="#8a8a8a" stroke-width="1"/>
+<text x="10" y="793" font-family="DejaVu Sans, Verdana, sans-serif" font-size="12" fill="#222" text-anchor="start">service not running - last seen 14:31</text>
+<text x="40" y="60" font-family="DejaVu Sans, Verdana, sans-serif" font-size="20" fill="#222" font-weight="bold" text-anchor="start">Notebooks this router serves</text>
+<rect x="440" y="44" width="168" height="20" rx="3" fill="#fff" stroke="#b3261e" stroke-width="1"/>
+<text x="448" y="59" font-family="DejaVu Sans, Verdana, sans-serif" font-size="12" fill="#b3261e" text-anchor="start">service not running</text>
+<rect x="40" y="80" width="760" height="74" rx="0" fill="#fff" stroke="#8a8a8a" stroke-width="1"/>
+<text x="56" y="106" font-family="DejaVu Sans, Verdana, sans-serif" font-size="16" fill="#222" font-weight="bold" text-anchor="start">Recipes</text>
+<text x="56" y="128" font-family="DejaVu Sans Mono, monospace" font-size="12" fill="#888" text-anchor="start">/n/recipes/</text>
+<text x="56" y="145" font-family="DejaVu Sans Mono, monospace" font-size="12" fill="#888" text-anchor="start">~/notes/recipes.burl</text>
+<rect x="370" y="92" width="104" height="20" rx="3" fill="#fff" stroke="#b3261e" stroke-width="1"/>
+<text x="378" y="107" font-family="DejaVu Sans, Verdana, sans-serif" font-size="12" fill="#b3261e" text-anchor="start">not serving</text>
+<text x="370" y="132" font-family="DejaVu Sans, Verdana, sans-serif" font-size="12" fill="#888" text-anchor="start">last known: 2 keys paired</text>
+<rect x="40" y="162" width="760" height="74" rx="0" fill="#fff" stroke="#8a8a8a" stroke-width="1"/>
+<text x="56" y="188" font-family="DejaVu Sans, Verdana, sans-serif" font-size="16" fill="#222" font-weight="bold" text-anchor="start">Work</text>
+<text x="56" y="210" font-family="DejaVu Sans Mono, monospace" font-size="12" fill="#888" text-anchor="start">/n/work/</text>
+<text x="56" y="227" font-family="DejaVu Sans Mono, monospace" font-size="12" fill="#888" text-anchor="start">~/notes/work.burl</text>
+<rect x="370" y="174" width="104" height="20" rx="3" fill="#fff" stroke="#b3261e" stroke-width="1"/>
+<text x="378" y="189" font-family="DejaVu Sans, Verdana, sans-serif" font-size="12" fill="#b3261e" text-anchor="start">not serving</text>
+<text x="370" y="214" font-family="DejaVu Sans, Verdana, sans-serif" font-size="12" fill="#888" text-anchor="start">last known: 1 key paired</text>
+<rect x="40" y="254" width="760" height="190" rx="0" fill="#fff3df" stroke="#e0a030" stroke-width="1"/>
+<text x="56" y="282" font-family="DejaVu Sans, Verdana, sans-serif" font-size="15" fill="#222" font-weight="bold" text-anchor="start">Nothing is serving these notebooks.</text>
+<text x="56" y="306" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#222" text-anchor="start">The window found no service at /run/user/1000/burl-router.sock.</text>
+<text x="56" y="326" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#222" text-anchor="start">Phones that try now get no answer. Nothing was lost: the list above is</text>
+<text x="56" y="343" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#222" text-anchor="start">read from the router's own settings file, and shows its last known state.</text>
+<rect x="56" y="362" width="190" height="32" rx="0" fill="#66bfff" stroke="#6a6a6a" stroke-width="2"/>
+<text x="151.0" y="383.0" font-family="DejaVu Sans, Verdana, sans-serif" font-size="14" fill="#222" text-anchor="middle">Start the service now</text>
+<text x="260" y="383" font-family="DejaVu Sans, Verdana, sans-serif" font-size="12" fill="#888" text-anchor="start">runs it until you log out or restart</text>
+<text x="56" y="412" font-family="DejaVu Sans Mono, monospace" font-size="12" fill="#888" text-anchor="start">To keep it running unattended: systemctl --user enable --now burl-router</text>
+<circle cx="814" cy="374" r="11" fill="#d33" />
+<text x="814" y="379" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#fff" font-weight="bold" text-anchor="middle">1</text>
+<text x="840" y="100" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#222" text-anchor="start">1  Start the service now runs `burl-backend router`</text>
+<text x="840" y="117" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#222" text-anchor="start">    as its own process, not a child the window owns (it must</text>
+<text x="840" y="134" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#222" text-anchor="start">    outlive the window). The pairing controls are</text>
+<text x="840" y="151" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#222" text-anchor="start">    greyed while it is down: a pair request lives in</text>
+<text x="840" y="168" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#222" text-anchor="start">    the service's memory (pair_requests.cr:14-17).</text>
+</svg>

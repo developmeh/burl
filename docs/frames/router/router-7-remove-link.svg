@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800"><title>Router window, removing a paired key's link from one notebook</title>
+<rect x="0" y="0" width="1280" height="800" rx="0" fill="#f4f4f4"/>
+<rect x="0" y="0" width="1280" height="30" rx="0" fill="#e6e6e6"/>
+<line x1="0" y1="30" x2="1280" y2="30" stroke="#8a8a8a" stroke-width="1"/>
+<text x="14" y="20" font-family="DejaVu Sans, Verdana, sans-serif" font-size="14" fill="#222" font-weight="bold" text-anchor="start">burl router</text>
+<rect x="0" y="778" width="1280" height="22" rx="0" fill="#ececec"/>
+<line x1="0" y1="778" x2="1280" y2="778" stroke="#8a8a8a" stroke-width="1"/>
+<text x="10" y="793" font-family="DejaVu Sans, Verdana, sans-serif" font-size="12" fill="#222" text-anchor="start">service running on 0.0.0.0:7374 - Recipes</text>
+<text x="40" y="60" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#888" text-anchor="start">&lt; Notebooks</text>
+<text x="40" y="94" font-family="DejaVu Sans, Verdana, sans-serif" font-size="22" fill="#222" font-weight="bold" text-anchor="start">Recipes</text>
+<rect x="0" y="30" width="1280" height="748" rx="0" fill="#000000" fill-opacity="0.35"/>
+<rect x="300" y="170" width="680" height="440" rx="0" fill="#f4f4f4" stroke="#8a8a8a" stroke-width="2"/>
+<text x="324" y="206" font-family="DejaVu Sans, Verdana, sans-serif" font-size="17" fill="#222" font-weight="bold" text-anchor="start">Remove pauls-mbp's link from Recipes?</text>
+<text x="324" y="236" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#222" font-weight="bold" text-anchor="start">What happens:</text>
+<text x="324" y="258" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#222" text-anchor="start">- The two link rows for pauls-mbp are deleted from ~/notes/recipes.burl.</text>
+<text x="324" y="278" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#222" text-anchor="start">- pauls-mbp can no longer sign in to Recipes without a code.</text>
+<text x="324" y="306" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#222" font-weight="bold" text-anchor="start">What does not:</text>
+<text x="324" y="328" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#222" text-anchor="start">- Copies of Recipes already made, on pauls-mbp or a phone, keep the link.</text>
+<text x="324" y="348" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#b3261e" text-anchor="start">- If one of those copies is sent back to Recipes, the link comes back</text>
+<text x="324" y="366" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#b3261e" text-anchor="start">  with it, and pauls-mbp can sign in again.</text>
+<text x="324" y="388" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#222" text-anchor="start">- Its earlier writes stay in Recipes.</text>
+<text x="324" y="416" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#888" text-anchor="start">To keep a key out whatever comes back, Stop it instead: Stop is a</text>
+<text x="324" y="434" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#888" text-anchor="start">refusal on this router and is not undone by a copy.</text>
+<rect x="324" y="470" width="150" height="34" rx="0" fill="#66bfff" stroke="#6a6a6a" stroke-width="2"/>
+<text x="399.0" y="492.0" font-family="DejaVu Sans, Verdana, sans-serif" font-size="14" fill="#222" text-anchor="middle">Remove link</text>
+<rect x="484" y="470" width="110" height="34" rx="0" fill="#c8c8c8" stroke="#6a6a6a" stroke-width="2"/>
+<text x="539.0" y="492.0" font-family="DejaVu Sans, Verdana, sans-serif" font-size="14" fill="#222" text-anchor="middle">Stop instead</text>
+<rect x="604" y="470" width="110" height="34" rx="0" fill="#c8c8c8" stroke="#6a6a6a" stroke-width="2"/>
+<text x="659.0" y="492.0" font-family="DejaVu Sans, Verdana, sans-serif" font-size="14" fill="#222" text-anchor="middle">Cancel</text>
+<circle cx="960" cy="190" r="11" fill="#d33" />
+<text x="960" y="195" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#fff" font-weight="bold" text-anchor="middle">1</text>
+<text x="1000" y="206" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#222" text-anchor="start">1  Plain words, because removing</text>
+<text x="1000" y="223" font-family="DejaVu Sans, Verdana, sans-serif" font-size="13" fill="#222" text-anchor="start">    reads as revoking and is not.</text>
+</svg>

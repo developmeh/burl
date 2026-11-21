@@ -543,6 +543,45 @@ is the click for the responder.
 Added as written on Paul's ruling, 2026-10-16 (plan 411, D1-2 review
 item 2, "Add it as written").
 
+**Amended 2026-11-21 (plan 1629, ROUTER-ADR).** One machine can serve
+several notebooks on one port. A person types `burl-backend router`,
+or enables a systemd user unit that runs it, or presses "Start the
+service now" in the router window, which runs the same command. The
+process builds one `Serve::Host` for each notebook attached to it and
+answers each at `/n/<name>/`. That makes three things that construct a
+`Host`, and this section's claims hold for each:
+
+- **Only a person's own act starts one.** The call sites are the
+  `serve` verb, `App#start_serving!` and the `router` verb. The `router`
+  verb lives in `cli.cr`, which already requires the serve tree, so the
+  two doors from the 2026-09-06 amendment are the same two; the `Host`s
+  it builds are constructed in `router/hosts.cr`. The router window is a
+  separate program and does not link the serve tree: it asks the service
+  to list, attach, detach and accept over the socket below, and
+  `ui/spec/serve_require_spec.cr` already fails when a `ui/src` file
+  other than `app_serve.cr` requires the serve tree. A new example in
+  `serve_spec.cr` fails when a file under `backend/src` other than
+  `cli.cr` and `router/hosts.cr` calls `Host.new`, so another call site
+  cannot open without this section being amended.
+- **The bind address is still loopback by default.** Reaching the LAN is
+  a separate choice by the person who starts or configures the router,
+  as `--bind=ADDRESS` is for `serve`. The mDNS responder rule of
+  2026-10-16 applies to each `Host`: one is opened only while its
+  notebook is served on a non-loopback address.
+- **The router adds one listening socket, and it is not a network
+  socket.** A unix-domain socket in the person's own runtime directory,
+  readable and writable by that user alone, carries the window's
+  commands. It carries names, states, pair-request words and a signed
+  pairing half, never a key or a notebook's contents.
+- **Each notebook keeps its own code, pair requests and nonces,** because
+  each has its own `Host`. A key linked in one notebook is not linked in
+  another (§10's host key is shared by the machine, and a signed request
+  names its notebook in the path it signs, so a signature made for one
+  notebook is refused by another).
+
+Added as written on plan 1629's decisions D1 and D5, ruled by Paul on
+2026-11-21 (review 1633).
+
 ### 7. Authentication: RFC 6238, and an honest account of what it is
 
 `Burl::Totp` implements RFC 6238 over `OpenSSL::HMAC`: HMAC-SHA1, a 30
