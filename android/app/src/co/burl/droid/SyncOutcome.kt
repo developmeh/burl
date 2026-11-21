@@ -11,6 +11,9 @@ package co.burl.droid
 // - pending: answers still waiting on this phone after the sync. 0 after
 //   a sync that worked; after one that failed, every answer that waited.
 // - problem: why the sync failed, in the engine's words, or null.
+// - refusal: the kind home named when it refused a signed sync
+//   ("unlinked", "receive-off", "no-common-root"; FIX B3, REVIEW 1628), or
+//   null when it named none or the sync never reached home.
 //
 // A sync that failed sent nothing home and pulled nothing, so its answers
 // still wait. That is the engine's rule (PhoneEngine.replace!), not this
@@ -21,15 +24,21 @@ data class SyncOutcome(
     val conflicts: Int,
     val pending: Int,
     val problem: String?,
+    val refusal: String? = null,
 ) {
     val ok: Boolean get() = problem == null
 
     companion object {
         // `raw` is Engine.sync's answer: "ok:" and five tab-separated
         // fields (answers, import id, conflicts, retired, copy id), or
-        // "error:" and a sentence. `pending` is Engine.pending's count,
-        // read after a failure.
+        // "error:" and a sentence, or "refused:", a kind, a tab and home's
+        // sentence. `pending` is Engine.pending's count, read after a
+        // failure.
         fun parse(raw: String, pending: Int = 0): SyncOutcome {
+            if (raw.startsWith("refused:")) {
+                val parts = raw.removePrefix("refused:").split('\t', limit = 2)
+                return SyncOutcome(0, null, 0, pending, parts.getOrElse(1) { "" }, parts[0])
+            }
             if (!raw.startsWith("ok:")) {
                 return SyncOutcome(0, null, 0, pending, raw.removePrefix("error:"))
             }

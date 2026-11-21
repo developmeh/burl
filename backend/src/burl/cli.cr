@@ -1622,7 +1622,7 @@ module Burl
           # network-reachability line above is, rather than left to be
           # noticed by someone reading the source.
           stdout.puts "routes #{Serve::Host::ROUTES.join(", ")} -- " \
-                      "receiving is enabled: a device with the code can drain a .burl back into #{positional[0]}"
+                      "receiving is enabled: other devices can send changes back into #{positional[0]}"
         else
           stdout.puts "routes #{Serve::Host::ROUTES.join(", ")} -- nothing here writes to #{positional[0]}"
         end

@@ -20,7 +20,7 @@ Attachments missing from such a copy show as "absent" in the ATTACHMENTS section
 To open your notebook on a second computer, choose menu F10 > **Serve**, which opens the "Serve, pull or send" panel. **Start** shares a frozen copy of the open notebook. The panel shows an address, a fingerprint and a six-digit code that changes every 30 seconds. The other computer needs the address and the current code.
 
 - By default only this computer can connect. Tick "Allow connections from other devices on this network (LAN)" to let others connect. Serving that way also announces the notebook's name on the network, as the next section describes.
-- Tick "Let a device with the code send changes back" to allow upload; otherwise the host is read-only.
+- Tick "Let other devices send changes back" to allow upload; otherwise the host is read-only.
 - A browser that opens the address gets a sign-in page asking for the code. After signing in it can download the notebook, hand it to its own burl with **Import into my burl** (burl asks before merging anything), or upload a copy back. Upload is refused unless sending changes back is ticked. Another burl can send a notebook back from its own Serve panel, as [Send to a host](#send-to-a-host) describes.
 
 The fingerprint the panel shows belongs to this computer's serve key. burl creates the key the first time you serve and reuses it every time after. A computer that pulls from yours remembers the fingerprint, and refuses a later pull if it changes. The transfer is not encrypted, and anyone who sees the code can fetch the notebook. The command line equivalent is `burl-backend serve`.
@@ -79,7 +79,7 @@ To send the open notebook to a computer that is serving, use the same panel. Typ
 
 The host merges what arrives straight away. Changes that do not conflict land in its notebook. A line changed on both sides keeps the host's text and waits in the host's conflicts list, and the panel says how many are waiting. A fork is the usual thing to send home this way.
 
-The host must be serving with "Let a device with the code send changes back" ticked; otherwise it refuses, and the panel says what to tick on that computer. If nothing answers at the address, nothing is sent, and the panel names the route that needs no network: copy the file to that computer and use **Import from a copy...** there. Command line: `burl-backend send`.
+The host must be serving with "Let other devices send changes back" ticked; otherwise it refuses, and the panel says what to tick on that computer. If nothing answers at the address, nothing is sent, and the panel names the route that needs no network: copy the file to that computer and use **Import from a copy...** there. Command line: `burl-backend send`.
 
 ## Fork one note
 

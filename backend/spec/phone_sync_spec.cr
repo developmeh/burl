@@ -225,6 +225,48 @@ describe "Burl::PhoneEngine keeping answers home has not confirmed (plan 1507, D
     end
   end
 
+  # FIX F1 (desk test 1639): Cancel stops a sync during its send, not only
+  # during the pull. The hook is asked as the body goes out; answering
+  # false raises Cancelled, home merges nothing, the answer still waits,
+  # and nothing is pulled. The control is the same sync with a hook that
+  # always goes on, which merges the answer: so the hook is really asked
+  # during the send, and the cancel, not the hook, is what stops it.
+  it "stops during the send when the sending hook says so, and the answer still waits" do
+    with_scratch_env do |app|
+      with_home_serving do |home, host, gate, active|
+        path = File.join(app, "phone.burl")
+        Burl::PhoneEngine.pull_first(host.base_url, gate.code, active.stable_id, path)
+        engine = Burl::PhoneEngine.open(path, "SM-S921U", app)
+        begin
+          engine.publish(File.join(app, "pages"))
+          engine.answer(question_id(engine.db), 0, 0, true)
+          asked = 0
+          pulled = 0
+          ex = expect_raises(Burl::Serve::Client::Cancelled) do
+            engine.sync(host.base_url, gate.code, active.stable_id,
+              progress: ->(_got : Int64, _total : Int64) { pulled += 1; true },
+              sending: ->(_done : Int64, _total : Int64) { asked += 1; false })
+          end
+          ex.message.should eq(Burl::PhoneEngine::SEND_CANCELLED)
+          asked.should eq(1)
+          pulled.should eq(0)
+          engine.pending.should eq(1)
+          answers_at(home).should be_empty
+          answers_at(engine.db).should eq(["Yes"])
+
+          sent = 0
+          engine.sync(host.base_url, gate.code, active.stable_id,
+            sending: ->(done : Int64, total : Int64) { sent = done; done <= total })
+          sent.should be > 0
+          engine.pending.should eq(0)
+          answers_at(home).should eq(["Yes"])
+        ensure
+          engine.close
+        end
+      end
+    end
+  end
+
   it "confirms the answers once home has merged them, and counts none after the sync" do
     with_scratch_env do |app|
       with_home_serving do |home, host, gate, active|

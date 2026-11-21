@@ -1,0 +1,59 @@
+package co.burl.droid
+
+// Plan 1507, SLICE DROID-MULTI, m3r-add-found (REVIEW 1628 Revision 1,
+// Paul: "Yes, as drawn"): what "Add a notebook" lists from the _burl._tcp
+// adverts on this network. MainActivity browses with NsdManager; this
+// turns one resolved advert into a row. Plain Kotlin, so the JVM test
+// (test/FoundTest.kt) runs it.
+//
+// An advert is a hint, never trust: the code (m3r-add-code) and the
+// pairing words (m4) prove the home, as burl-ui's own list rules
+// (advert.cr: a fingerprint in TXT is not trusted).
+object Found {
+    const val SERVICE = "_burl._tcp"
+    // The TXT key a router puts a notebook's address prefix in, "/n/<name>/"
+    // (plan 1629 D4, ROUTER-6; burl-router's Advert::KEY_PATH). An advert
+    // without it is the main app's Serve or `serve`: one notebook, no path.
+    const val KEY_PATH = "path"
+    const val KEY_VERSION = "v"
+    const val KEY_NAME = "name"
+
+    private val PATH = Regex(Patterns.ROUTER_PATH)
+
+    // `title` and `machine` split the advert's name, "<notebook> on
+    // <machine>" (Advert.serving); `address` is what the row shows and
+    // `baseUrl` what the phone pulls from and signs, path included.
+    data class Row(val title: String, val machine: String, val address: String, val baseUrl: String)
+
+    // Null for an advert the phone cannot use: another version, or a path
+    // that is not a router's /n/<name>/.
+    fun row(name: String, host: String, port: Int, txt: Map<String, String>): Row? {
+        val version = txt[KEY_VERSION]
+        if (version != null && version != "1") return null
+        val path = txt[KEY_PATH]
+        if (path != null && !PATH.matches(path)) return null
+        val shown = txt[KEY_NAME]?.ifEmpty { null } ?: name
+        val at = shown.lastIndexOf(" on ")
+        val title = if (at > 0) shown.substring(0, at) else shown
+        val machine = if (at > 0) shown.substring(at + 4) else ""
+        // An IPv6 address is bracketed, and a link-local one's scope ("%wlan0")
+        // is spelled "%25" inside a URL (RFC 6874).
+        val h = if (host.contains(':') && !host.startsWith("[")) "[${host.replace("%", "%25")}]" else host
+        val address = "$h:$port${path ?: ""}"
+        return Row(title, machine, address, "http://$address")
+    }
+
+    // The row's second line: where it is served, and whether it is
+    // already on this phone. A row always adds a new notebook, even from a
+    // home one already came from (F7, Paul at the desk, 1639: "When mdns is
+    // setup we can just always prompt for a new notebook if adding"):
+    // opening one you have is the Notebooks list's job.
+    fun line(row: Row, onPhoneAs: String?): String {
+        val where = if (row.machine.isEmpty()) "" else "on ${row.machine} · "
+        return if (onPhoneAs != null) "${where}$onPhoneAs is on this phone · tap to add another part" else "${where}not on this phone yet"
+    }
+
+    // Which notebook on the phone a row is, by the address it pulled from.
+    fun onPhone(row: Row, notebooks: List<Notebooks.Notebook>): Notebooks.Notebook? =
+        notebooks.firstOrNull { Notebooks.same(it.address, row.baseUrl) }
+}

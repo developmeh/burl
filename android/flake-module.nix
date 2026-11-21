@@ -199,6 +199,10 @@
             app/src/co/burl/droid/SyncWords.kt app/src/co/burl/droid/Gestures.kt app/src/co/burl/droid/TreeModel.kt \
             app/src/co/burl/droid/BurlLink.kt app/src/co/burl/droid/Patterns.kt test/MobileTest.kt -d mobile-test.jar
           java -cp mobile-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar MobileTestKt
+          # DROID-MULTI: the notebook index and the words of m1-m6 and m3r.
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/Notebooks.kt app/src/co/burl/droid/Found.kt \
+            app/src/co/burl/droid/Patterns.kt test/NotebooksTest.kt -d notebooks-test.jar
+          java -cp notebooks-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar NotebooksTestKt
           # The fixes from the S24's first run (DROID-SCREENS, note 1564):
           # one engine thread per process (D8), and a sheet whose content
           # scrolls to the screen's foot (D4).

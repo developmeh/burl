@@ -58,8 +58,12 @@ module Burl
       class Refused < Error
         getter status : Int32?
         getter detail : String?
+        # The kind home named in `Host::REFUSAL_HEADER` ("stopped",
+        # "unlinked", "receive-off", "no-common-root"), or nil when it named
+        # none (FIX B3, REVIEW 1628). The phone draws a banner per kind.
+        getter refusal : String?
 
-        def initialize(message : String, @status : Int32? = nil, @detail : String? = nil)
+        def initialize(message : String, @status : Int32? = nil, @detail : String? = nil, @refusal : String? = nil)
           super(message)
         end
       end

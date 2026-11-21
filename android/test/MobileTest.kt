@@ -89,8 +89,21 @@ fun main() {
     check("small sizes keep one decimal", SyncWords.mb(3 * mb + mb / 2) == "3.5")
     check("an unknown total shows the bytes alone", SyncWords.strip(0, 12 * mb, 0) == "bringing in changes, 12 MB…")
     check("the bar's share", SyncWords.fraction(36 * mb, 72 * mb) == 0.5f && SyncWords.fraction(null, 72 * mb) == 0f)
+    // FIX F1 (desk test 1639): while the send reports, the strip says it is
+    // sending and how far, not "Asking home what changed…".
+    check("during the send, nothing waiting", SyncWords.sending(0, 31 * mb, 83 * mb) == "Sending to home, 31 of 83 MB…")
+    check("during the send, answers waiting", SyncWords.sending(2, 3 * mb, 0) == "Sending 2 answers, 3.0 MB…")
+    check("a cancelled send is its own banner, not home refusing",
+        SyncWords.refusalBanner(null, "the sync was cancelled while it was sending, so home merged nothing; your answers still wait on this phone",
+            "nixos", "a", 0, 1).let { it.title == "Sync cancelled" && it.line == "nixos merged nothing. 1 answer waits on this phone." && it.act == SyncWords.Act.TRY_AGAIN })
+    check("a cancelled pull says the answers went home",
+        SyncWords.refusalBanner(null, "the pull was cancelled; nothing was kept", "nixos", "a", 0, 0).line ==
+            "Your answers reached nixos; this copy stays as it was.")
+    check("cancelled is neither unreachable nor a refusal kind",
+        SyncWords.cancelled("the pull was cancelled; nothing was kept") && !SyncWords.cancelled("No answer from x") &&
+            !SyncWords.cancelled(null))
     check("no strip word says upload or replace",
-        listOf(SyncWords.strip(2, null, 0), SyncWords.strip(2, mb, 2 * mb)).none {
+        listOf(SyncWords.strip(2, null, 0), SyncWords.strip(2, mb, 2 * mb), SyncWords.sending(0, mb, 2 * mb)).none {
             it.contains("upload", true) || it.contains("replac", true) || it.contains("notebook", true)
         })
     check("the snackbar's title", SyncWords.snackTitle("nixos", "14:31") == "Synced with nixos at 14:31")
@@ -141,6 +154,54 @@ fun main() {
     check("not from elsewhere", !Gestures.swipeToAnswer(false, 2000f, 2340f, 60f, 10f, -200f, 150f))
     check("not from the home-swipe zone at the very bottom", !Gestures.swipeToAnswer(true, 2300f, 2340f, 60f, 10f, -200f, 150f))
     check("not a downward swipe", !Gestures.swipeToAnswer(true, 2000f, 2340f, 60f, 10f, 200f, 150f))
+
+    // FIX B2 (REVIEW 1628, Paul: A): a banner at the foot closes with ×,
+    // with a swipe down, or by itself after 10 s; the chip keeps the state.
+    check("a foot banner hides itself after 10 s", SyncWords.BANNER_HIDE_MS == 10_000L)
+    check("swipe down on a banner closes it", Gestures.swipeAwayBanner(10f, 120f, 96f))
+    check("not a short drag", !Gestures.swipeAwayBanner(10f, 60f, 96f))
+    check("not an upward swipe", !Gestures.swipeAwayBanner(10f, -120f, 96f))
+    check("not a mostly sideways swipe", !Gestures.swipeAwayBanner(200f, 120f, 96f))
+
+    // FIX B3 (REVIEW 1628, b3-refused-after, Paul: "Yes, as drawn"): a
+    // refused sync says why, and only "not paired" leads to pairing.
+    val b3Off = SyncWords.refusalBanner("receive-off", "the host answered 403: receiving is disabled on this host",
+        "Nixos Dev Box", "http://192.168.1.42:7373", 0, 1)
+    check("receiving off: what home is not doing", b3Off.title == "Nixos Dev Box is not taking changes")
+    check("receiving off: why, and what waits",
+        b3Off.line == "Its Serve panel lets no device send changes back. 1 answer waits on this phone.")
+    check("receiving off: Try again, and what to change there",
+        b3Off.act == SyncWords.Act.TRY_AGAIN && b3Off.why == SyncWords.Why.RECEIVE_OFF)
+    check("receiving off's sheet names B4's box", SyncWords.receiveHelp("Nixos Dev Box").any {
+        it.contains("“Let other devices send changes back”") })
+    val b3Other = SyncWords.refusalBanner("no-common-root", "the host answered 409: the drain was refused: no common root",
+        "Nixos Dev Box", "http://192.168.1.42:7373", 0, 1)
+    check("no shared history: home holds another copy", b3Other.title == "Nixos Dev Box holds another copy")
+    check("no shared history: why, and that the answer cannot reach it",
+        b3Other.line == "They share no history, so nothing can merge. 1 answer waits; it cannot reach this home.")
+    check("no shared history: offers a fresh copy, not pairing",
+        b3Other.act == SyncWords.Act.ADD_FRESH_COPY && b3Other.why == SyncWords.Why.NONE)
+    check("no shared history, two answers", SyncWords.refusalBanner("no-common-root", null, "h", "a", 0, 2).line
+        .endsWith("2 answers wait; they cannot reach this home."))
+    val b3Unlinked = SyncWords.refusalBanner("unlinked", "the host answered 401: not linked", "Nixos Dev Box", "a", 0, 1)
+    check("not paired: says so", b3Unlinked.title == "Not paired with Nixos Dev Box")
+    check("not paired: why, and the remedy",
+        b3Unlinked.line == "Home does not know this phone’s key now. Pair again to sync without a code.")
+    check("only not paired leads to pairing", b3Unlinked.act == SyncWords.Act.PAIR_AGAIN)
+    val b3Gone = SyncWords.refusalBanner(null, "No answer from http://192.168.1.42:7373: nothing was sent.",
+        "Nixos Dev Box", "http://192.168.1.42:7373", 0, 0)
+    check("no answer: as today", b3Gone.title == "No answer from Nixos Dev Box" &&
+        b3Gone.line == "http://192.168.1.42:7373, 0 s. Nothing was sent." && b3Gone.why == SyncWords.Why.UNREACHABLE)
+    val b3Plain = SyncWords.refusalBanner(null, "the host answered 500: the host could not answer that", "Nixos Dev Box", "a", 0, 0)
+    check("a refusal with no kind says home's words and never leads to pairing",
+        b3Plain.line.contains("the host could not answer that") && b3Plain.act == SyncWords.Act.TRY_AGAIN)
+    check("the buttons read as b3 draws them", SyncWords.actLabel(SyncWords.Act.TRY_AGAIN) == "Try again" &&
+        SyncWords.actLabel(SyncWords.Act.PAIR_AGAIN) == "Pair again" &&
+        SyncWords.actLabel(SyncWords.Act.ADD_FRESH_COPY) == "Add a fresh copy")
+    check("the why links read as b3 draws them", SyncWords.whyLabel(SyncWords.Why.UNREACHABLE) == "Why it might not answer ›" &&
+        SyncWords.whyLabel(SyncWords.Why.RECEIVE_OFF) == "What to change there ›")
+    check("no banner leads to pairing but not paired", listOf("receive-off", "no-common-root", null, "stopped", "something-new")
+        .none { SyncWords.refusalBanner(it, "x", "h", "a", 0, 0).act == SyncWords.Act.PAIR_AGAIN })
 
     if (failures > 0) {
         println("$failures check(s) failed")

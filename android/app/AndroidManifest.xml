@@ -11,6 +11,8 @@
          without it, so home over home Wi-Fi got no answer (LocalNetwork.kt
          says what was measured). Asked for at the first Connect. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK"/>
+    <!-- DROID-MULTI m3r: the _burl._tcp browse needs multicast while it runs. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
     <application android:label="burl" android:extractNativeLibs="false"
         android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar"
         android:debuggable="true">

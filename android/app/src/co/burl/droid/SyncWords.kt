@@ -24,6 +24,16 @@ object SyncWords {
         return "${sent}bringing in changes, $so…"
     }
 
+    // The strip while the send reports (FIX F1, desk test 1639): before,
+    // a sync with nothing waiting said "Asking home what changed…" for the
+    // 27 s its 83 MB copy took to go out. Still names changes, not files:
+    // what goes out is "to home", and the bar is `fraction(done, total)`.
+    fun sending(waiting: Int, done: Long, total: Long): String {
+        val what = if (waiting > 0) answers(waiting) else "to home"
+        val so = if (total > 0) "${mb(done)} of ${mb(total)} MB" else "${mb(done)} MB"
+        return "Sending $what, $so…"
+    }
+
     // How far the strip's bar is: 0 before the pull reports, and the share
     // pulled after, with a total home did not say read as unknown (0).
     fun fraction(got: Long?, total: Long): Float =
@@ -75,19 +85,25 @@ object SyncWords {
         return out
     }
 
+    // How long a banner at the foot stays before it slides away by itself
+    // (FIX B2, REVIEW 1628, Paul: A). It also closes with its × or a swipe
+    // down, and the chip keeps what it said until a sync gets through.
+    const val BANNER_HIDE_MS = 10_000L
+
     // The unreachable banner, at the foot (6-sync.png, C), in
     // android-unreachable's approved words: "No answer from nixos", then
     // where it tried and for how long, that nothing was sent, and what
     // still waits on the phone (`pending` -1 when that could not be read).
     fun bannerTitle(home: String): String = "No answer from $home"
 
-    fun bannerLine(address: String, seconds: Long, pending: Int): String {
-        val waits = when {
-            pending == 0 -> ""
-            pending < 0 -> " Your answers wait on this phone."
-            else -> " ${answers(pending)} wait${if (pending == 1) "s" else ""} on this phone."
-        }
-        return "$address, $seconds s. Nothing was sent.$waits"
+    fun bannerLine(address: String, seconds: Long, pending: Int): String =
+        "$address, $seconds s. Nothing was sent.${waits(pending)}"
+
+    // " 2 answers wait on this phone.", or nothing when none wait.
+    private fun waits(pending: Int): String = when {
+        pending == 0 -> ""
+        pending < 0 -> " Your answers wait on this phone."
+        else -> " ${answers(pending)} wait${if (pending == 1) "s" else ""} on this phone."
     }
 
     // Whether a failed sync is the banner's (home did not answer), not a
@@ -95,4 +111,71 @@ object SyncWords {
     // The engine says "No answer from <url>: nothing was sent." for every
     // connection that could not be made (Serve::Client.unreachable_sentence).
     fun unreachable(problem: String?): Boolean = problem?.startsWith("No answer from") == true
+
+    // A sync the person cancelled (FIX F1), by the engine's own sentences:
+    // PhoneEngine::SEND_CANCELLED during the send, and Client::Cancelled's
+    // "the pull was cancelled" during the pull. Neither is home refusing.
+    const val SEND_CANCELLED = "the sync was cancelled while it was sending"
+    const val PULL_CANCELLED = "the pull was cancelled"
+    fun cancelled(problem: String?): Boolean =
+        problem != null && (problem.startsWith(SEND_CANCELLED) || problem.startsWith(PULL_CANCELLED))
+
+    // FIX B3 (REVIEW 1628, b3-refused-after, Paul: "Yes, as drawn"): a
+    // paired phone's sync that failed gets a banner that says why, by the
+    // kind home named (SyncOutcome.refusal). Only "not paired" leads to
+    // pairing: at the desk (note 1625) receiving off and a copy from
+    // another notebook both reached the pair screen, and Paul paired four
+    // times. Stopped (k8) has its own banner, KeyWords'.
+    enum class Act { TRY_AGAIN, ADD_FRESH_COPY, PAIR_AGAIN }
+    enum class Why { UNREACHABLE, RECEIVE_OFF, NONE }
+    data class Banner(val title: String, val line: String, val act: Act, val why: Why)
+
+    fun refusalBanner(kind: String?, problem: String?, home: String, address: String, seconds: Long, pending: Int): Banner =
+        when {
+            unreachable(problem) -> Banner(bannerTitle(home), bannerLine(address, seconds, pending), Act.TRY_AGAIN, Why.UNREACHABLE)
+            problem?.startsWith(SEND_CANCELLED) == true -> Banner("Sync cancelled",
+                "$home merged nothing.${waits(pending)}", Act.TRY_AGAIN, Why.NONE)
+            problem?.startsWith(PULL_CANCELLED) == true -> Banner("Sync cancelled",
+                "Your answers reached $home; this copy stays as it was.", Act.TRY_AGAIN, Why.NONE)
+            kind == "receive-off" -> Banner("$home is not taking changes",
+                "Its Serve panel lets no device send changes back.${waits(pending)}", Act.TRY_AGAIN, Why.RECEIVE_OFF)
+            kind == "no-common-root" -> Banner("$home holds another copy",
+                "They share no history, so nothing can merge.${cannotReach(pending)}", Act.ADD_FRESH_COPY, Why.NONE)
+            kind == "unlinked" -> Banner("Not paired with $home",
+                "Home does not know this phone’s key now. Pair again to sync without a code.", Act.PAIR_AGAIN, Why.NONE)
+            // A refusal b3 did not draw: home's own words, and Try again.
+            else -> Banner("$home did not take this sync",
+                "${(problem ?: "home refused it").trimEnd('.')}. Nothing was sent.${waits(pending)}", Act.TRY_AGAIN, Why.NONE)
+        }
+
+    // The banner's button and link, in b3-refused-after's words.
+    fun actLabel(act: Act): String = when (act) {
+        Act.TRY_AGAIN -> "Try again"
+        Act.PAIR_AGAIN -> "Pair again"
+        Act.ADD_FRESH_COPY -> "Add a fresh copy"
+    }
+
+    fun whyLabel(why: Why): String = when (why) {
+        Why.UNREACHABLE, Why.NONE -> "Why it might not answer ›"
+        Why.RECEIVE_OFF -> "What to change there ›"
+    }
+
+    // " 1 answer waits; it cannot reach this home.", for a copy home
+    // cannot merge: the answers wait, but not for this home.
+    private fun cannotReach(pending: Int): String = when {
+        pending == 0 -> ""
+        pending == 1 -> " 1 answer waits; it cannot reach this home."
+        pending < 0 -> " Your answers wait; they cannot reach this home."
+        else -> " $pending answers wait; they cannot reach this home."
+    }
+
+    // "What to change there ›" on the receiving-off banner: the steps on
+    // home, in burl-ui's words for the box (FIX B4, REVIEW 1628, Paul: B).
+    // The box can only change while Serve is stopped.
+    fun receiveHelp(home: String): List<String> = listOf(
+        "On $home, open burl, then Serve.",
+        "Press Stop: the boxes under it only change while Serve is stopped.",
+        "Tick “Let other devices send changes back”, then press Start.",
+        "Then Try again here. Your answers wait on this phone until $home takes them.",
+    )
 }

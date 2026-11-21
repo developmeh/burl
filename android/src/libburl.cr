@@ -100,7 +100,10 @@ module BurlJni
   # only place `env` and `listener` are valid: the engine calls it only
   # while that call is running. A listener that throws stops the pull, and
   # its exception is cleared so the JNI call can return normally.
-  def self.progress(env : LibJNI::JNIEnv, listener : Void*) : Proc(Int64, Int64, Bool)?
+  #
+  # `method_name` names which of its two: onProgress for the pull, onSend for
+  # the send before it (FIX F1), both `(long, long) -> boolean`.
+  def self.progress(env : LibJNI::JNIEnv, listener : Void*, method_name : String = "onProgress") : Proc(Int64, Int64, Bool)?
     return nil if listener.null?
     table = env.value.as(Void**)
     get_class = Proc(LibJNI::JNIEnv, Void*, Void*).new(table[GET_OBJECT_CLASS], Pointer(Void).null)
@@ -108,10 +111,10 @@ module BurlJni
     call = Proc(LibJNI::JNIEnv, Void*, Void*, Int64*, UInt8).new(table[CALL_BOOLEAN_METHOD_A], Pointer(Void).null)
     pending = Proc(LibJNI::JNIEnv, UInt8).new(table[EXCEPTION_CHECK], Pointer(Void).null)
     clear = Proc(LibJNI::JNIEnv, Void).new(table[EXCEPTION_CLEAR], Pointer(Void).null)
-    method = get_method.call(env, get_class.call(env, listener), "onProgress".to_unsafe, "(JJ)Z".to_unsafe)
+    method = get_method.call(env, get_class.call(env, listener), method_name.to_unsafe, "(JJ)Z".to_unsafe)
     if method.null?
       clear.call(env) if pending.call(env) != 0
-      raise Burl::PhoneEngine::Refused.new("the progress listener has no onProgress(long, long)")
+      raise Burl::PhoneEngine::Refused.new("the progress listener has no #{method_name}(long, long)")
     end
     ->(got : Int64, total : Int64) do
       args = StaticArray[got, total] # two jvalues, each a jlong
@@ -190,14 +193,19 @@ module BurlJni
 
   # Runs `block`, and answers `ok:<its value>` or `error:<message>`, or
   # `stopped:<message>` when home refused this phone because it was
-  # stopped there (REVIEW 1625 Q3, frame k8). On the wrong thread it
-  # answers a literal, which allocates nothing.
-  def self.answer(env : LibJNI::JNIEnv, & : -> String) : Void*
+  # stopped there (REVIEW 1625 Q3, frame k8). With `kinds`, a refusal home
+  # named a kind for answers `refused:<kind>\t<message>` (FIX B3, REVIEW
+  # 1628: unlinked, receive-off, no-common-root). Only the signed sync asks:
+  # every other caller reads "error:", so it keeps getting that. On the
+  # wrong thread it answers a literal, which allocates nothing.
+  def self.answer(env : LibJNI::JNIEnv, kinds : Bool = false, & : -> String) : Void*
     return to_jstring(env, "error:called off the engine thread; nothing was done") unless owner?
     result = begin
       "ok:#{yield}"
     rescue ex : Burl::Serve::Client::Stopped
       "stopped:#{ex.detail || ex.message}"
+    rescue ex : Burl::Serve::Client::Refused
+      (kind = ex.refusal) && kinds ? "refused:#{kind}\t#{ex.message}" : "error:#{ex.message}"
     rescue ex
       "error:#{ex.message || ex.class.name}"
     end
@@ -296,7 +304,7 @@ end
 fun jni_sync = "Java_co_burl_droid_Engine_sync"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, note : Void*, listener : Void*) : Void*
   BurlJni.answer(env) do
     synced = BurlJni.engine.sync(BurlJni.from_jstring(env, base_url), BurlJni.from_jstring(env, code),
-      BurlJni.from_jstring(env, note), BurlJni.progress(env, listener))
+      BurlJni.from_jstring(env, note), BurlJni.progress(env, listener), BurlJni.progress(env, listener, "onSend"))
     [synced.answers, synced.sent.try(&.import_id) || "", synced.sent.try(&.conflict_count) || 0,
      synced.forked.retired || "", synced.forked.copy_id].join('\t')
   end
@@ -547,11 +555,12 @@ end
 # key over the host key it pinned then. Answers as Engine.sync does, or
 # "stopped:" when home has stopped this phone (k8).
 fun jni_sync_signed = "Java_co_burl_droid_Engine_syncSigned"(env : LibJNI::JNIEnv, this : Void*, app_dir : Void*, note : Void*, listener : Void*, key : Void*, raw : Void*, name : Void*) : Void*
-  BurlJni.answer(env) do
+  BurlJni.answer(env, kinds: true) do
     dir = BurlJni.from_jstring(env, app_dir)
     paired = Burl::PhoneEngine.paired(dir) || raise Burl::PhoneEngine::Refused.new("this phone is not paired with home yet")
     credential = Burl::PhoneEngine.credential(dir, BurlJni.signer(env, key, raw, name))
-    synced = BurlJni.engine.sync(paired.address, credential, BurlJni.from_jstring(env, note), BurlJni.progress(env, listener))
+    synced = BurlJni.engine.sync(paired.address, credential, BurlJni.from_jstring(env, note), BurlJni.progress(env, listener),
+      BurlJni.progress(env, listener, "onSend"))
     [synced.answers, synced.sent.try(&.import_id) || "", synced.sent.try(&.conflict_count) || 0,
      synced.forked.retired || "", synced.forked.copy_id].join('\t')
   end

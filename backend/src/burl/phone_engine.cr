@@ -37,6 +37,11 @@ module Burl
       end
     end
 
+    # What a sync stopped during its send says (FIX F1): home merged
+    # nothing, and the answers still wait here.
+    SEND_CANCELLED = "the sync was cancelled while it was sending, so home merged nothing; " \
+                     "your answers still wait on this phone"
+
     # The file beside a copy that says which of its answers home has
     # confirmed: the highest `attribution_writes` rowid that home holds.
     # It is written when a copy is pulled (everything in it came from home)
@@ -321,15 +326,29 @@ module Burl
     # `progress` watches the pull, the half that takes the time. A pull it
     # stops raises Client::Cancelled after the send: the answers are home
     # and confirmed, and the copy here is the one the sync started with.
+    #
+    # `sending` watches the send the same way (plan 1507, FIX F1, desk test
+    # 1639: a sync spent 27 s sending an 83 MB copy, and Cancel waited for
+    # a pull that never came). Answering false stops the send where it is:
+    # the socket closes, home merges nothing from a body that never arrived
+    # whole, the answers are not confirmed and still wait, and
+    # Client::Cancelled is raised before any pull starts.
     def sync(base_url : String, code : Serve::Client::Credential, stable_id : String,
-             progress : Proc(Int64, Int64, Bool)? = nil) : Synced
+             progress : Proc(Int64, Int64, Bool)? = nil,
+             sending : Proc(Int64, Int64, Bool)? = nil) : Synced
       held = held_copy_id || raise Refused.new("this copy did not come from home, so it cannot sync")
       reach(base_url) { Serve::Client.authenticate(base_url, code) }
       path = @db.path
       @db.save
       answers = pending
       covered = PhoneEngine.last_write(path)
-      sent = Serve::Client.send(base_url, code, path)
+      watch = sending.try do |hook|
+        ->(done : Int64, total : Int64) do
+          raise Serve::Client::Cancelled.new(SEND_CANCELLED) unless hook.call(done, total) # rule:sendcancel
+          nil
+        end
+      end
+      sent = Serve::Client.send(base_url, code, path, progress: watch)
       # Home answered the send with an import (or found nothing to do), so
       # it holds every write up to `covered`: those answers are confirmed.
       # A send that failed raised above, and they still wait.

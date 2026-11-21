@@ -26,10 +26,9 @@ module Burl
                                headers : HTTP::Headers? = nil) : Refused
         said = detail.empty? ? (description || "") : detail
         message = "the host answered #{status_code}: #{said}"
-        if headers.try(&.[Host::REFUSAL_HEADER]?) == "stopped"
-          return Stopped.new(message, status_code, said)
-        end
-        Refused.new(message, status_code, said)
+        kind = headers.try(&.[Host::REFUSAL_HEADER]?)
+        return Stopped.new(message, status_code, said, kind) if kind == Host::REFUSED_STOPPED
+        Refused.new(message, status_code, said, kind)
       end
     end
   end

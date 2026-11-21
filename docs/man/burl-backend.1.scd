@@ -214,8 +214,8 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	unless *--port* names another, and binds 127.0.0.1 unless *--bind*
 	names something else -- reaching the LAN is a second,
 	explicit decision. Serves read-only unless *--receive=true*, which
-	also lets a device holding the code post a *.burl* back, to be
-	merged into _PATH_. The host's key lives in *serve_host_key* (see
+	also lets other devices post a *.burl* back (one holding the code,
+	or one paired with this host), to be merged into _PATH_. The host's key lives in *serve_host_key* (see
 	FILES) and outlives the session; its fingerprint is what a client
 	pins on first use. A client holding the code also learns this
 	machine's name, which it shows and never trusts.
@@ -356,7 +356,7 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 *send* _PATH_ _URL_ *--code=*_NNNNNN_ [*--fingerprint=*_SHA256:..._]
 	Send _PATH_ to the host at _URL_, which merges it into its own
 	notebook. The host must be serving with *--receive=true*, or with
-	"Let a device with the code send changes back" ticked in *burl-ui*(1).
+	"Let other devices send changes back" ticked in *burl-ui*(1).
 	Asks the same question as *related* first and sends nothing to a
 	host that shares no history. Conflicts wait on the host for its
 	owner. _PATH_ is not changed.
