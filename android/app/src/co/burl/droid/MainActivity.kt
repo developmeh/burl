@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -20,7 +21,6 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.Toast
 import java.io.File
-import java.util.concurrent.Executors
 
 // burl's engine, in libburl.so. Every call answers "ok:<value>" or
 // "error:<words>". Call these only on MainActivity's engine thread: the
@@ -37,6 +37,11 @@ object Engine {
     external fun held(): String
     external fun tree(): String
     external fun land(noteSid: String, lineSid: String): String
+    // REVIEW 1588's screens (DROID-SCREENS): the bell's list, a note's open
+    // questions for the answer sheet, and an Other field's text answer.
+    external fun bell(): String
+    external fun questions(note: Long): String
+    external fun answerText(note: Long, question: Int, option: Int, text: String): String
 }
 
 // Plan 1507, SLICE DROID-ENGINE: the phone shows its copy of a notebook as
@@ -79,11 +84,26 @@ class MainActivity : Activity() {
                 });
               });
         """
+
+        // Whether the element at (__X__, __Y__), in CSS pixels, or one of its
+        // ancestors scrolls sideways: a table or code block wider than the
+        // page. A swipe there scrolls it, so it never opens the tree (REVIEW
+        // 1588 §3's "Fails" line).
+        const val SIDE_SCROLL_JS = """
+            (function () {
+              for (var e = document.elementFromPoint(__X__, __Y__); e; e = e.parentElement) {
+                var o = getComputedStyle(e).overflowX;
+                if ((o === 'auto' || o === 'scroll') && e.scrollWidth > e.clientWidth) return true;
+              }
+              return false;
+            })()
+        """
     }
 
     // The one thread that loads libburl.so and makes every call into it,
+    // the same for every activity of the process (EngineThread.kt),
     // so Boehm GC only ever sees the thread that ran JNI_OnLoad.
-    private val engine = Executors.newSingleThreadExecutor()
+    private val engine = EngineThread.acquire()
     private lateinit var web: WebView
     private lateinit var pagesDir: String
     @Volatile private var opened = false
@@ -133,6 +153,24 @@ class MainActivity : Activity() {
     private var landingJs: String? = null
     private var stripView: View? = null
     private var pasteView: View? = null
+    // REVIEW 1588's chrome (DROID-SCREENS): the bar's bell, the pill at the
+    // foot, the sheet open over the page (one at a time), and what shows at
+    // the foot above the pill: the snackbar after a sync, or the banner
+    // when home did not answer.
+    private val views by lazy { MobileViews(this, screens) }
+    private var bellBox: FrameLayout? = null
+    private var pill: MobileViews.Pill? = null
+    private var sheet: Sheet? = null
+    private var footView: View? = null
+    // A sync running: what it sends, how far its pull is, and the strip
+    // under the bar that says so (6-sync.png B). `treeBefore` is the copy's
+    // rows from before, for the snackbar's "See what".
+    private var syncStrip: MobileViews.Strip? = null
+    @Volatile private var syncing = false
+    @Volatile private var syncWaiting = 0
+    @Volatile private var syncGot: Long? = null
+    @Volatile private var syncTotal = 0L
+    private var treeBefore: TreeModel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -158,6 +196,7 @@ class MainActivity : Activity() {
 
             override fun onPageFinished(view: WebView, url: String) {
                 pageUrl = url
+                paintCounts()
                 view.evaluateJavascript(TAP_JS.replace("GENERATION", taps.newPage().toString()), null)
                 val js = landingJs
                 if (js != null && samePage(url, landedPage)) {
@@ -178,6 +217,7 @@ class MainActivity : Activity() {
         // The padding goes on a frame around the WebView, because a WebView
         // ignores its own padding: the first build padded the WebView and
         // the page still ran under both bars.
+        pageGestures()
         root = FrameLayout(this)
         screens = Screens(this)
         root.setOnApplyWindowInsetsListener { v, insets ->
@@ -187,8 +227,14 @@ class MainActivity : Activity() {
         }
         setContentView(root)
         onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
-            // The paste box sits over every screen, so Back closes it first.
-            if (pasteView != null) closeLinkBox() else back?.invoke() ?: finish()
+            // The paste box sits over every screen, so Back closes it first,
+            // then a sheet over the page.
+            val open = sheet
+            when {
+                pasteView != null -> closeLinkBox()
+                open != null && !open.closed -> open.close()
+                else -> back?.invoke() ?: finish()
+            }
         }
 
         pendingLink = BurlLink.parse(intent?.dataString)
@@ -197,6 +243,115 @@ class MainActivity : Activity() {
             if (File(filesDir, NOTEBOOK).exists()) openNotebook() else runOnUiThread { firstRun() }
         }
         debugPullOnly(intent)
+    }
+
+    // --- REVIEW 1588 §3's gestures, each beside a button that does the same ---
+    //
+    // Gestures decides; this measures. The page's own touch listener only
+    // watches (it returns false), so the WebView still scrolls, selects and
+    // follows links as before.
+
+    // The zones Android keeps for itself: Back at either edge, Home at the
+    // bottom. A gesture never starts in one.
+    private fun systemGestures(): android.graphics.Insets =
+        root.rootWindowInsets?.getInsets(WindowInsets.Type.systemGestures()) ?: android.graphics.Insets.NONE
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private fun pageGestures() {
+        val density = resources.displayMetrics.density
+        var downX = 0f; var downY = 0f; var atTop = false
+        web.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y; atTop = !web.canScrollVertically(-1) }
+                MotionEvent.ACTION_UP -> {
+                    val dx = e.x - downX; val dy = e.y - downY
+                    val edges = systemGestures()
+                    val edge = maxOf(edges.left, edges.right, (24 * density).toInt()).toFloat()
+                    // Each decision's inputs, for the device run: on the S24 a
+                    // thumb's swipe right did nothing while adb's opened the
+                    // tree (S24 run 1, D7), and only these numbers can say why.
+                    Log.d(TAG, "gesture page: down=($downX,$downY) d=($dx,$dy) top=$atTop edge=$edge width=${web.width} density=$density")
+                    if (Gestures.pullToSync(atTop, dx, dy, 120 * density)) startSync()
+                    else if (dx > 0 && Gestures.swipeForTree(downX, web.width.toFloat(), edge, false, dx, dy, 110 * density)) {
+                        // Whether the finger went down on something that scrolls
+                        // sideways (a wide table, a code block): asked of the page,
+                        // which knows, then decided with that answer.
+                        val x = downX / web.scale; val y = downY / web.scale
+                        web.evaluateJavascript(SIDE_SCROLL_JS.replace("__X__", x.toString()).replace("__Y__", y.toString())) { side ->
+                            val open = Gestures.swipeForTree(downX, web.width.toFloat(), edge, side == "true", dx, dy, 110 * density)
+                            Log.d(TAG, "gesture tree: side-scroller=$side open=$open")
+                            if (open) openDrawer()
+                        }
+                    }
+                }
+                // Something above the page took the gesture: the listener sees
+                // no lift at all, which a device run cannot tell from a refusal.
+                MotionEvent.ACTION_CANCEL -> Log.d(TAG, "gesture page: cancelled at (${e.x},${e.y})")
+            }
+            false
+        }
+        // A long-press on a burl link: copy or share it (1588 §3). A link to
+        // another page of the copy is that note's burl link; anything else
+        // keeps the WebView's own long-press.
+        web.setOnLongClickListener {
+            val hit = web.hitTestResult
+            val href = if (hit.type == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
+                           hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) hit.extra else null
+            val link = burlLinkFor(href) ?: return@setOnLongClickListener false
+            openSheet(views.linkBody(link,
+                onCopy = {
+                    (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                        .setPrimaryClip(android.content.ClipData.newPlainText("burl link", link))
+                    closeSheet()
+                    Toast.makeText(this, "Link copied.", Toast.LENGTH_SHORT).show()
+                },
+                onShare = {
+                    closeSheet()
+                    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, link), "Share the burl link"))
+                }))
+            true
+        }
+    }
+
+    // The burl link a page's href names: a burl:// link as written, or the
+    // note whose page a local link opens.
+    private fun burlLinkFor(href: String?): String? {
+        if (href == null) return null
+        BurlLink.parse(href)?.let { return it.address }
+        if (!LinkPolicy.isLocal(href, pagesDir)) return null
+        val row = tree?.byPage(href) ?: return null
+        return BurlLink(row.sid, null).address
+    }
+
+    // Swipe up from the pill's Answer to answer (1588 §3), beside its tap:
+    // the touch is the Answer's own, so a tap still answers it as a button.
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private fun swipeUpToAnswer(p: MobileViews.Pill) {
+        val density = resources.displayMetrics.density
+        var downX = 0f; var downY = 0f
+        p.answer.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { downX = e.rawX; downY = e.rawY }
+                MotionEvent.ACTION_UP -> {
+                    val dx = e.rawX - downX; val dy = e.rawY - downY
+                    // The window's own height, in the screen coordinates rawY is
+                    // in. displayMetrics.heightPixels leaves out the navigation
+                    // bar, and the home zone below is that bar again under
+                    // three-button navigation, so the Answer target sat on the
+                    // line it was refused at (S24 run 1, D7; to confirm by
+                    // this log on the next run).
+                    val height = windowManager.currentWindowMetrics.bounds.height().toFloat()
+                    val home = systemGestures().bottom.toFloat()
+                    val swipe = Gestures.swipeToAnswer(true, downY, height, home, dx, dy, 48 * density)
+                    Log.d(TAG, "gesture answer: down=($downX,$downY) d=($dx,$dy) height=$height metrics=${resources.displayMetrics.heightPixels} home=$home swipe=$swipe")
+                    if (swipe) openAnswers()
+                    else if (kotlin.math.abs(dx) < 12 * density && kotlin.math.abs(dy) < 12 * density) v.performClick()
+                }
+                MotionEvent.ACTION_CANCEL -> Log.d(TAG, "gesture answer: cancelled")
+            }
+            true
+        }
     }
 
     // A burl link while the app is running (launchMode singleTask), or a
@@ -331,16 +486,33 @@ class MainActivity : Activity() {
     // Send first, then pull (DROID-QUEUE): the engine confirms the answers
     // only once home has merged them, and pulls only after that. A sync
     // that fails sent nothing and pulled nothing, and its answers wait.
+    //
+    // REVIEW 1588 §6 B: the page stays showing and readable while it runs,
+    // with a strip under the bar saying the step, how far the pull is, and
+    // Cancel. The answers waiting are counted first, so the strip can say
+    // what it sends before the pull reports anything.
     private fun sync(addr: String, code: String, note: String) {
-        busy("Sending your answers home, then pulling a fresh copy…")
+        clearFoot()
+        treeBefore = tree
+        syncing = true; syncWaiting = 0; syncGot = null; syncTotal = 0L
+        showNotebook()
+        val started = System.nanoTime()
         engine.execute {
+            syncWaiting = SyncOutcome.count(Engine.pending(File(filesDir, NOTEBOOK).path)).coerceAtLeast(0)
+            runOnUiThread { paintSync() }
             cancelRequested = false; loggedAt = 0L
             val answer = Engine.sync(baseUrl(addr), code, note, pullProgress)
             Log.i(TAG, "sync $note with $addr: $answer")
             val pending = if (answer.startsWith("ok:")) 0
                 else SyncOutcome.count(Engine.pending(File(filesDir, NOTEBOOK).path))
-            onSyncOutcome(SyncOutcome.parse(answer, pending), note)
+            onSyncOutcome(SyncOutcome.parse(answer, pending), note, addr, (System.nanoTime() - started) / 1_000_000_000L)
         }
+    }
+
+    // The strip's words and bar, and the chip's "syncing…".
+    private fun paintSync() {
+        val st = syncStrip ?: return
+        views.paintStrip(st, SyncWords.strip(syncWaiting, syncGot, syncTotal), SyncWords.fraction(syncGot, syncTotal))
     }
 
     // On the engine thread, called by libburl during a pull: `got` of
@@ -352,6 +524,11 @@ class MainActivity : Activity() {
             loggedAt = got
             Log.i(TAG, "pull: $got of $total bytes")
         }
+        val first = syncGot == null
+        syncGot = got; syncTotal = total
+        // A redraw per 256 KB report is many a second; the strip needs a
+        // few, so it repaints on the first report and every 1 MB after.
+        if (syncing && (first || got % (1024L * 1024) < 256L * 1024 || got == total)) runOnUiThread { paintSync() }
         return !cancelRequested
     }
 
@@ -359,26 +536,47 @@ class MainActivity : Activity() {
     // at its next progress report. The copy on the phone stays as it was.
     fun requestCancelPull() { cancelRequested = true }
 
-    // On the engine thread: what the person sees after a sync. DROID-SCREENS
-    // replaces this with android-sync-done.svg's sheet and
-    // android-unreachable.svg's banner; until then a toast says it.
-    private fun onSyncOutcome(o: SyncOutcome, note: String) {
+    // On the engine thread: what the person sees after a sync (REVIEW 1588
+    // §6). It worked: the snackbar, with "See what" for the notes it brought
+    // in. Home did not answer: the banner at the foot, Try again under the
+    // thumb. Anything else (a wrong code, a different home) is the connect
+    // screen's to explain, as before.
+    private fun onSyncOutcome(o: SyncOutcome, note: String, addr: String, seconds: Long) {
+        syncing = false
         if (!o.ok) {
-            val waiting = when (o.pending) {
-                0 -> ""
-                1 -> " 1 answer waits on this phone."
-                -1 -> " Your answers wait on this phone."
-                else -> " ${o.pending} answers wait on this phone."
+            runOnUiThread {
+                showNotebook()
+                if (SyncWords.unreachable(o.problem)) showBanner(note, addr, seconds, o.pending)
+                else {
+                    val waiting = when (o.pending) {
+                        0 -> ""
+                        1 -> " 1 answer waits on this phone."
+                        -1 -> " Your answers wait on this phone."
+                        else -> " ${o.pending} answers wait on this phone."
+                    }
+                    connect(Purpose.Sync(note), "Nothing was sent: ${o.problem}.$waiting")
+                }
             }
-            runOnUiThread { connect(Purpose.Sync(note), "Nothing was sent: ${o.problem}.$waiting") }
             return
         }
-        runOnUiThread {
-            val sent = if (o.sentAnswers == 1) "1 answer" else "${o.sentAnswers} answers"
-            Toast.makeText(this, if (o.conflicts == 0) "Synced: $sent merged at home." else "Synced: $sent merged at home; ${o.conflicts} conflict(s) wait there for you.",
-                Toast.LENGTH_LONG).show()
-        }
         publishAndShow()
+        val before = treeBefore?.rows ?: emptyList()
+        val changes = SyncWords.changed(before, tree?.rows ?: emptyList())
+        val clock = java.time.format.DateTimeFormatter.ofPattern("HH:mm").format(java.time.LocalTime.now())
+        val home = CopyAge.homeName(prefs.getString("home", null), address())
+        runOnUiThread {
+            showFoot(views.snackbar(SyncWords.snackTitle(home, clock), SyncWords.snackLine(o.sentAnswers, o.conflicts, changes.size),
+                if (changes.isEmpty()) null else { { openSheet(views.changedBody(changes) { sid -> closeSheet(); openLink(BurlLink(sid, null)) }) } }),
+                hideAfterMs = 8_000)
+        }
+    }
+
+    // The unreachable banner at the foot (6-sync.png C).
+    private fun showBanner(note: String, addr: String, seconds: Long, pending: Int) {
+        val home = CopyAge.homeName(prefs.getString("home", null), address())
+        showFoot(views.banner(SyncWords.bannerTitle(home), SyncWords.bannerLine(addr, seconds, pending),
+            onTryAgain = { clearFoot(); connect(Purpose.Sync(note), null) },
+            onWhy = { openSheet(views.helpBody(home, addr)) }), hideAfterMs = 0)
     }
 
     // On the engine thread: open the copy held and show it.
@@ -488,48 +686,178 @@ class MainActivity : Activity() {
         CopyAge.homeName(prefs.getString("home", null), address()), pulledAt,
         CopyAge.State.HELD, java.time.Instant.now(), java.time.ZoneId.systemDefault())
 
-    // The page, under a bar whose chip reads the copy's age and syncs when
-    // tapped (REVIEW 1512 item 7: a menu, the title, and that chip). The
-    // age ticks over while the page shows: "just now" becomes the time.
-    private fun showNotebook(strip: View? = null) {
+    // Sync, from the chip, the pull-down or Try again: the connect screen
+    // asks for the code, then the strip shows it running.
+    private fun startSync() {
         val note = prefs.getString("note", null)
-        val (words, ok) = chipWords()
-        val chip = screens.chip(words, ok).apply {
-            setOnClickListener {
-                if (note == null) Toast.makeText(this@MainActivity,
-                    "This copy was not pulled from home, so there is nothing to sync it with.", Toast.LENGTH_LONG).show()
-                else connect(Purpose.Sync(note), null)
-            }
-        }
+        if (note == null) Toast.makeText(this,
+            "This copy was not pulled from home, so there is nothing to sync it with.", Toast.LENGTH_LONG).show()
+        else if (!syncing) connect(Purpose.Sync(note), null)
+    }
+
+    // The page under REVIEW 1588 §2 C's chrome: the top bar as ruled (the
+    // title, the bell with its count, and the chip that reads the copy's
+    // age and syncs when tapped), the sync strip while one runs, and a
+    // floating pill at the foot for the tree, search and the note's next
+    // open question. The menu left the top bar for the pill. The age ticks
+    // over while the page shows: "just now" becomes the time.
+    private fun showNotebook(strip: View? = null) {
+        val (words, ok) = if (syncing) CopyAge.chip("", pulledAt, CopyAge.State.SYNCING, java.time.Instant.now(),
+            java.time.ZoneId.systemDefault()) else chipWords()
+        val chip = screens.chip(words, ok).apply { setOnClickListener { startSync() } }
         val tick = object : Runnable {
             override fun run() {
-                if (!chip.isAttachedToWindow) return
+                if (!chip.isAttachedToWindow || syncing) return
                 val (w, o) = chipWords()
                 screens.paintChip(chip, w, o)
                 chip.postDelayed(this, 20_000)
             }
         }
         chip.postDelayed(tick, 20_000)
+        val bell = views.bell(tree?.rows?.sumOf { it.open } ?: 0) { openBell() }
+        bellBox = bell
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        column.addView(screens.bar("burl", null, chip, onMenu = { openDrawer() }))
+        column.addView(views.topBar("burl", bell, chip))
+        syncStrip = if (syncing) views.strip(onCancel = { requestCancelPull() }).also { column.addView(it.view) } else null
         stripView = strip
         if (strip != null) column.addView(strip)
         (web.parent as? ViewGroup)?.removeView(web)
         column.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         val frame = FrameLayout(this)
         frame.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val p = views.pill(onTree = { pillTap(search = false) }, onSearch = { pillTap(search = true) }, onAnswer = { openAnswers() })
+        frame.addView(p.view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, screens.dp(56),
+            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = screens.dp(20) })
+        pill = p
+        swipeUpToAnswer(p)
         notebookFrame = frame
         drawerView = null
+        sheet = null
+        footView?.let { (it.parent as? ViewGroup)?.removeView(it); frame.addView(it, footParams()) }
         // Back goes note -> tree -> out of the app (Paul, 2026-11-19, on
         // note 1564: "Note → tree → exit").
         showScreen(frame) { if (drawerView != null) finish() else openDrawer() }
+        paintCounts()
+        if (syncing) frame.post { paintSync() }
     }
 
-    // android-tree.svg, over the page.
-    private fun openDrawer() {
+    // The bell's count (every open question in the copy) and the pill's
+    // "Answer N" (the note showing), from the tree's rows.
+    private fun paintCounts() {
+        val model = tree
+        bellBox?.let { views.paintBell(it, model?.rows?.sumOf { r -> r.open } ?: 0) }
+        pill?.let { views.paintPill(it, model?.byPage(pageUrl)?.open ?: 0) }
+    }
+
+    // --- The foot: the snackbar or the banner, above the pill ---
+
+    private fun footParams() = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        Gravity.BOTTOM).apply { setMargins(screens.dp(12), 0, screens.dp(12), screens.dp(88)) }
+
+    private fun showFoot(view: View, hideAfterMs: Long) {
+        clearFoot()
+        footView = view
+        notebookFrame?.addView(view, footParams())
+        if (hideAfterMs > 0) view.postDelayed({ if (footView === view) clearFoot() }, hideAfterMs)
+    }
+
+    private fun clearFoot() {
+        footView?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        footView = null
+    }
+
+    // --- The sheets over the page (1588 §4 B, §5 B) ---
+
+    private fun openSheet(content: View): Sheet? {
+        val frame = notebookFrame ?: return null
+        sheet?.takeIf { !it.closed }?.close()
+        val opened = Sheet(this, screens, frame, content) { }
+        sheet = opened
+        opened.open()
+        return opened
+    }
+
+    private fun closeSheet() { sheet?.takeIf { !it.closed }?.close() }
+
+    // The bell's list (5-bell.png B). A row lands on its question as a burl
+    // link does.
+    private fun openBell() {
+        engine.execute {
+            val answer = Engine.bell()
+            Log.i(TAG, "bell: ${answer.take(80)}")
+            if (!answer.startsWith("ok:")) { runOnUiThread { Toast.makeText(this, answer.removePrefix("error:"), Toast.LENGTH_LONG).show() }; return@execute }
+            val asked = EngineJson.bell(answer.removePrefix("ok:"))
+            runOnUiThread {
+                openSheet(views.bellBody(asked) { sid, line -> closeSheet(); openLink(BurlLink(sid, line)) })
+            }
+        }
+    }
+
+    // The answer sheet (4-answer.png B), over the note showing, stepping
+    // through its open questions. "Save, next" writes the picks on the
+    // engine thread, redraws the page and the counts, and moves on; Skip
+    // moves on. Past the last question the sheet closes.
+    private fun openAnswers() {
+        val row = tree?.byPage(pageUrl) ?: return
+        engine.execute {
+            val answer = Engine.questions(row.id)
+            if (!answer.startsWith("ok:")) { runOnUiThread { Toast.makeText(this, answer.removePrefix("error:"), Toast.LENGTH_LONG).show() }; return@execute }
+            val steps = AnswerModel.Steps(EngineJson.questions(answer.removePrefix("ok:")))
+            if (steps.done) return@execute
+            runOnUiThread {
+                var opened: Sheet? = null
+                lateinit var show: () -> Unit
+                val onSkip = { steps.next(); show() }
+                val onSave = { writes: List<AnswerModel.Write> -> saveAnswers(row.id, steps, writes) { show() } }
+                show = {
+                    val s = opened
+                    if (steps.done) s?.close()
+                    else if (s == null) opened = openSheet(views.answerBody(steps, onSkip, onSave))
+                    else s.replace(views.answerBody(steps, onSkip, onSave))
+                }
+                show()
+            }
+        }
+    }
+
+    // On the engine thread: the sheet's writes for the question showing, in
+    // order. A refusal stops there and says why, and the sheet stays on the
+    // question; otherwise the page and the counts are redrawn and `then`
+    // runs with the sheet moved on.
+    private fun saveAnswers(note: Long, steps: AnswerModel.Steps, writes: List<AnswerModel.Write>, then: () -> Unit) {
+        val q = steps.current ?: return
+        engine.execute {
+            var page: String? = null
+            for (w in writes) {
+                val result = when (w) {
+                    is AnswerModel.Write.Tap -> Engine.answer(note, q.index, w.option, w.want)
+                    is AnswerModel.Write.Fill -> Engine.answerText(note, q.index, w.option, w.text)
+                }
+                Log.i(TAG, "sheet answer note=$note question=${q.index} $w: ${result.take(80)}")
+                if (!result.startsWith("ok:")) {
+                    runOnUiThread { Toast.makeText(this, result.removePrefix("error:"), Toast.LENGTH_LONG).show() }
+                    return@execute
+                }
+                page = result.removePrefix("ok:")
+            }
+            val rows = Engine.tree()
+            if (rows.startsWith("ok:")) tree = Drawer.parse(rows.removePrefix("ok:"))
+            runOnUiThread {
+                page?.let { restoreScroll = web.scrollY; web.loadUrl("file://$it") }
+                paintCounts()
+                steps.next()
+                then()
+            }
+        }
+    }
+
+    // android-tree.svg, over the page. `focusSearch` is the pill's Search:
+    // the drawer opens with its search box focused and the keyboard up.
+    private fun openDrawer(focusSearch: Boolean = false) {
         val frame = notebookFrame ?: return
         val model = tree ?: return
         if (drawerView != null) return
+        closeSheet()
         val home = CopyAge.homeName(prefs.getString("home", null), address())
         val now = java.time.Instant.now()
         val view = drawer.build(model,
@@ -541,9 +869,23 @@ class MainActivity : Activity() {
             onOpen = { row -> closeDrawer(); web.loadUrl("file://" + File(pagesDir, row.page).path) },
             onOpenLink = { link -> closeDrawer(); openLink(link) },
             onLink = { closeDrawer(); openLinkBox() },
-            onClose = { closeDrawer() })
+            onClose = { closeDrawer() },
+            focusSearch = focusSearch,
+            // The pill stays over the drawer as its way out (D1), so the
+            // drawer keeps room for it: the pill, its margin, and a gap.
+            bottomRoom = screens.dp(56 + 20 + 8))
         frame.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         drawerView = view
+    }
+
+    // The pill's Tree and magnifier: open the drawer, or close it when it
+    // is open (Gestures.pillTap; S24 run 1, D1).
+    private fun pillTap(search: Boolean) {
+        when (Gestures.pillTap(drawerView != null, search)) {
+            Gestures.Drawer.OPEN -> openDrawer()
+            Gestures.Drawer.OPEN_SEARCHING -> openDrawer(focusSearch = true)
+            Gestures.Drawer.CLOSE -> closeDrawer()
+        }
     }
 
     private fun closeDrawer() {
@@ -553,7 +895,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         engine.execute { if (opened) Log.i(TAG, "close: ${Engine.close()}") }
-        engine.shutdown()
+        EngineThread.release(engine)
         super.onDestroy()
     }
 

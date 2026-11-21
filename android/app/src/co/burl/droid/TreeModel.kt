@@ -12,9 +12,11 @@ package co.burl.droid
 class TreeModel(val rows: List<Row>) {
     // `page` is the note's published page, relative to the publish
     // directory; `home` its id at home (Engine.tree reads the fork's
-    // home_ids), null for a note the fork made itself.
+    // home_ids), null for a note the fork made itself. `updated` is when the
+    // note last changed, as stored: a sync compares the rows before and
+    // after to list what changed (SyncWords.changed).
     data class Row(val id: Long, val sid: String, val parent: Long?, val title: String, val open: Int,
-                   val page: String = "", val home: Long? = null)
+                   val page: String = "", val home: Long? = null, val updated: String = "")
 
     // What a search that is an id names (Paul, 2026-11-19: "a way to search
     // for a note by id"): the typed text as a number (home's note id), a

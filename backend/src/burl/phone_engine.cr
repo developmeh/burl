@@ -111,18 +111,45 @@ module Burl
     # tap, here as in burl-ui: `BurlMd.answer` makes no edit for a tap on
     # the chosen option, and another option is how the choice changes.
     def answer(note_id : Int64, question : Int32, option : Int32, want : Bool = true) : String
+      write_answer(note_id, question, option) do |body, found, item|
+        next [] of BurlMd::Edit if item.checked? == want
+        begin
+          BurlMd.answer(body, found, option)
+        rescue ex : BurlMd::Error
+          raise Refused.new(ex.message || "that option cannot be chosen with a tap")
+        end
+      end
+    end
+
+    # Fills short-answer field `option` ("Other: ___") of question
+    # `question` with `text`, the answer sheet's Other field (plan 1507,
+    # DROID-SCREENS; REVIEW 1588 §4 B). Under `{single}` the other options
+    # are unticked, as on the desktop. Text the field cannot hold (empty,
+    # two lines, or one that would read back as a different question) is
+    # refused in `BurlMd`'s words, and nothing is written. Returns the
+    # page's path, as `#answer` does.
+    def answer_text(note_id : Int64, question : Int32, option : Int32, text : String) : String
+      write_answer(note_id, question, option) do |body, found, _item|
+        begin
+          BurlMd.answer(body, found, option, text)
+        rescue ex : BurlMd::Error
+          raise Refused.new(ex.message || "that answer cannot be written there")
+        end
+      end
+    end
+
+    # `#answer` and `#answer_text`'s one write: finds the note, the
+    # question and the option, refuses a stale question, applies the edits
+    # the block returns against the lines as stored, saves, and writes the
+    # note's page again.
+    private def write_answer(note_id : Int64, question : Int32, option : Int32, & : String, BurlMd::Question, BurlMd::Item -> Array(BurlMd::Edit)) : String
       notes = Notes.new(@db.db)
       note = notes.find(note_id) || raise Refused.new("note #{note_id} is not in this copy")
       body = note.body
       found = BurlMd.questions(body)[question]? || raise Refused.new("that question is no longer on this note")
       raise Refused.new("this question is closed") if found.state.stale?
       item = found.items[option]? || raise Refused.new("that option is no longer on this question")
-      return page(note_id) if item.checked? == want
-      edits = begin
-        BurlMd.answer(body, found, option)
-      rescue ex : BurlMd::Error
-        raise Refused.new(ex.message || "that option cannot be chosen with a tap")
-      end
+      edits = yield body, found, item
       unless edits.empty?
         blocks = notes.blocks.of(note_id)
         lines = blocks.map { |b| {b.stable_id.as(String?), b.text} }

@@ -11,7 +11,7 @@ data class BurlLink(val note: String, val line: String?) {
     companion object {
         // A stable id: lowercase hex, as burl writes them (32 characters
         // today; any length from 16 is accepted, so a longer id still opens).
-        private val SID = Regex("[0-9a-f]{16,64}")
+        private val SID = Regex(Patterns.SID)
 
         // `text` as a burl link, or null when it is not one. Surrounding
         // whitespace, angle brackets and a trailing full stop or comma (as
@@ -33,7 +33,7 @@ data class BurlLink(val note: String, val line: String?) {
         // whole message), for the paste box's prefill.
         fun find(text: String?): BurlLink? {
             if (text == null) return null
-            val m = Regex("burl://note/[0-9a-fA-F]+(#[0-9a-fA-F]+)?").find(text) ?: return null
+            val m = Regex(Patterns.BURL_LINK).find(text) ?: return null
             return parse(m.value)
         }
     }
@@ -48,15 +48,15 @@ object Findable {
     fun of(line: String?): String {
         if (line == null) return ""
         var t = line.trim()
-        t = t.replace(Regex("^#{1,6}\\s+"), "")
-        t = t.replace(Regex("^>\\s?"), "")
-        t = t.replace(Regex("^([-*+]|\\d+[.)])\\s+(\\[[ xX]]\\s+)?"), "")
-        t = t.replace(Regex("\\s*\\{(single|multi)( stale)?}\\s*$"), "")
-        t = t.replace(Regex("\\[\\[([^\\]|]*\\|)?([^\\]]*)]]"), "$2")   // [[target|label]] -> label
-        t = t.replace(Regex("\\[([^\\]]*)]\\([^)]*\\)"), "$1")          // [text](url) -> text
-        t = t.replace(Regex("[*_`~]"), "")
+        t = t.replace(Regex(Patterns.HEADING), "")
+        t = t.replace(Regex(Patterns.QUOTE), "")
+        t = t.replace(Regex(Patterns.LIST_ITEM), "")
+        t = t.replace(Regex(Patterns.QUESTION_MARKER), "")
+        t = t.replace(Regex(Patterns.WIKILINK), "$2")   // [[target|label]] -> label
+        t = t.replace(Regex(Patterns.MD_LINK), "$1")          // [text](url) -> text
+        t = t.replace(Regex(Patterns.EMPHASIS), "")
         t = t.trim()
-        if (t.matches(Regex("^-{3,}$|^\\|?[-: |]+$"))) return ""
+        if (t.matches(Regex(Patterns.RULE_OR_TABLE_DELIMITER))) return ""
         return t.take(60)
     }
 }

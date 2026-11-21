@@ -31,9 +31,11 @@ class Drawer(private val a: Activity, private val s: Screens) {
     // The drawer over `page`: the panel and the scrim, as one view to add
     // on top. `showing` is the note on the page, or null.
     // `onOpenLink` opens what a search by id names, as a burl link lands.
+    // `focusSearch` (the pill's Search, REVIEW 1588 §2 C) opens it with the
+    // search box focused and the keyboard up.
     fun build(model: TreeModel, title: String, subline: String, showing: Long?,
               onOpen: (TreeModel.Row) -> Unit, onOpenLink: (BurlLink) -> Unit,
-              onLink: () -> Unit, onClose: () -> Unit): View {
+              onLink: () -> Unit, onClose: () -> Unit, focusSearch: Boolean = false, bottomRoom: Int = 0): View {
         showing?.let { expanded += model.ancestors(it) }
         val over = FrameLayout(a)
         over.addView(View(a).apply {
@@ -45,6 +47,9 @@ class Drawer(private val a: Activity, private val s: Screens) {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Palette.BG)
             isClickable = true // a tap on the panel never reaches the scrim
+            // The pill floats over the drawer, as the way to close it (S24 run
+            // 1, D1 and D9), so the panel keeps room for it at its foot.
+            setPadding(0, 0, 0, bottomRoom)
         }
         panel.addView(s.text(title, 18f, bold = true).apply {
             isSingleLine = true; ellipsize = TextUtils.TruncateAt.END
@@ -107,6 +112,11 @@ class Drawer(private val a: Activity, private val s: Screens) {
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(63)))
 
         over.addView(panel, FrameLayout.LayoutParams(s.dp(330), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START))
+        if (focusSearch) search.post {
+            search.requestFocus()
+            (a.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                .showSoftInput(search, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        }
         return over
     }
 
@@ -188,7 +198,7 @@ class Drawer(private val a: Activity, private val s: Screens) {
                 val o = arr.getJSONObject(i)
                 TreeModel.Row(o.getLong("id"), o.getString("sid"), if (o.isNull("parent")) null else o.getLong("parent"),
                     o.getString("title"), o.getInt("open"), o.optString("page", ""),
-                    if (o.isNull("home")) null else o.optLong("home"))
+                    if (o.isNull("home")) null else o.optLong("home"), o.optString("updated", ""))
             })
         }
     }
