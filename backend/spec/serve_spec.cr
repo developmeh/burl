@@ -240,6 +240,22 @@ describe Burl::Serve do
       # only runs where somebody happens to have the whole tree is a spec
       # the gate cannot enforce.
     end
+
+    it "constructs a Serve::Host only in the files ADR-0034 §6 names" do
+      # The router (plan 1629) is a third thing that builds a `Host`, one
+      # per attached notebook, started by the CLI's `router` verb in
+      # `cli.cr` and building them in `router/hosts.cr`. The requires
+      # above cannot see that: a file that is already inside the serve
+      # tree can call `Host.new` without a new door. So this counts the
+      # call sites themselves. A file that gains one fails here, and the
+      # fix is to amend §6, not to add the file to the list.
+      constructors = Dir.glob(File.join(__DIR__, "..", "src", "**", "*.cr")).sort.select do |path|
+        File.read(path).each_line.any? do |line|
+          !line.lstrip.starts_with?('#') && line.matches?(/\bHost\.new\(/)
+        end
+      end
+      constructors.map { |path| File.basename(path) }.should eq(["cli.cr", "hosts.cr"])
+    end
   end
 
   describe Burl::Serve::Host do

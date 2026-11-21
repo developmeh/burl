@@ -40,12 +40,12 @@ module Burl
       # off another screen (`app_serve.cr`'s own instruction line), not
       # recalled from memory, and masking it would only make a mistyped
       # digit harder to catch before submitting.
-      def self.login_page(error : String? = nil) : String
+      def self.login_page(error : String? = nil, mount : String = "") : String
         body = String.build do |io|
           io << "<h1>Enter the code</h1>\n"
           io << "<p class=\"burl-meta\">Read the six-digit code off the host's screen.</p>\n"
           io << "<p class=\"burl-error\">" << HTML.escape(error) << "</p>\n" if error
-          io << "<form method=\"post\" action=\"" << SESSION_ROUTE << "\" class=\"burl-login\">\n"
+          io << "<form method=\"post\" action=\"" << mount << SESSION_ROUTE << "\" class=\"burl-login\">\n"
           io << "<input type=\"text\" name=\"code\" inputmode=\"numeric\" pattern=\"[0-9]*\" "
           io << "autocomplete=\"off\" autofocus maxlength=\"6\" placeholder=\"123456\">\n"
           io << "<button type=\"submit\">Enter</button>\n"
@@ -66,7 +66,7 @@ module Burl
       # produce; `Host#serve_receive`'s own comment says how the same
       # route also answers a raw request body for `curl`/API callers,
       # and how the response shape follows which one arrived.
-      def self.home_page(database_filename : String) : String
+      def self.home_page(database_filename : String, mount : String = "") : String
         name = HTML.escape(database_filename)
         body = String.build do |io|
           io << "<h1>" << name << "</h1>\n"
@@ -74,11 +74,13 @@ module Burl
           # without burl installed still needs the file. The second line
           # is #149's promise stated where the click happens: the link
           # opens burl and burl asks; nothing is merged by following it.
-          io << "<p><a href=\"" << IMPORT_LINK_ROUTE << "\">Import into my burl</a><br>\n"
-          io << "<span class=\"burl-meta\">Opens burl on this device and asks before anything is merged.</span></p>\n"
-          io << "<p><a href=\"/burl\">Download " << name << "</a></p>\n"
+          if mount.empty?
+            io << "<p><a href=\"" << IMPORT_LINK_ROUTE << "\">Import into my burl</a><br>\n"
+            io << "<span class=\"burl-meta\">Opens burl on this device and asks before anything is merged.</span></p>\n"
+          end
+          io << "<p><a href=\"" << mount << "/burl\">Download " << name << "</a></p>\n"
           io << "<h2>Send a .burl back</h2>\n"
-          io << "<form method=\"post\" action=\"/receive\" enctype=\"multipart/form-data\" class=\"burl-receive\">\n"
+          io << "<form method=\"post\" action=\"" << mount << "/receive\" enctype=\"multipart/form-data\" class=\"burl-receive\">\n"
           io << "<input type=\"file\" name=\"burl\" accept=\".burl\" required>\n"
           io << "<button type=\"submit\">Send</button>\n"
           io << "</form>\n"
@@ -158,7 +160,7 @@ module Burl
       # the same ones the JSON response carries and no others: no base
       # here either, for the reason `Host#serve_receive`'s own comment
       # gives.
-      def self.receive_result_page(result : Import::Result) : String
+      def self.receive_result_page(result : Import::Result, mount : String = "") : String
         body = String.build do |io|
           if result.nothing_to_do
             io << "<h1>Nothing to do</h1>\n"
@@ -171,7 +173,7 @@ module Burl
               io << "<p>" << result.reorders_declined << " reordering(s) declined</p>\n"
             end
           end
-          io << "<p><a href=\"/\">Back</a></p>\n"
+          io << "<p><a href=\"" << mount << "/\">Back</a></p>\n"
         end
         HtmlExport.document("Received", body)
       end

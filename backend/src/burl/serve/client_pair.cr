@@ -45,7 +45,7 @@ module Burl
         response = begin
           HTTP::Client.new(uri) do |http|
             http.connect_timeout = CONNECT_TIMEOUT
-            http.post(Host::PAIR_ROUTE, headers: HTTP::Headers{Host::CODE_HEADER => code, "Content-Type" => "application/json"}, body: body)
+            http.post(at(base_url, Host::PAIR_ROUTE), headers: HTTP::Headers{Host::CODE_HEADER => code, "Content-Type" => "application/json"}, body: body)
           end
         rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError
           raise Unreachable.new(unreachable_sentence(base_url))
@@ -62,7 +62,7 @@ module Burl
         response = begin
           HTTP::Client.new(uri) do |http|
             http.connect_timeout = CONNECT_TIMEOUT
-            http.get("#{Host::PAIR_PREFIX}#{ticket.id}", headers: HTTP::Headers{Host::PAIR_POLL_HEADER => ticket.poll})
+            http.get(at(base_url, "#{Host::PAIR_PREFIX}#{ticket.id}"), headers: HTTP::Headers{Host::PAIR_POLL_HEADER => ticket.poll})
           end
         rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError
           raise Unreachable.new(unreachable_sentence(base_url))

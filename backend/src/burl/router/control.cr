@@ -1,0 +1,86 @@
+require "json"
+require "socket"
+require "./settings"
+require "./socket_path"
+
+module Burl
+  module Router
+    # How a program talks to the router service: one JSON object on a line
+    # to its control socket, one JSON object on a line back, then the
+    # connection closes.
+    #
+    #     {"cmd":"attach","path":"/home/p/recipes.burl","name":"recipes"}
+    #     {"ok":true,"result":{...}}      or      {"ok":false,"error":"..."}
+    #
+    # The commands are `list`, `attach` (`path`, optional `name`),
+    # `detach`, `pause` and `resume` (each with `name`). The socket is the
+    # user's own: it is readable and writable by that user alone, so a
+    # request carries no credential. It carries names, states and paths,
+    # never a key and never a notebook's contents (ADR-0034 §6).
+    module Control
+      # A request or an answer over this is refused, so one connection
+      # cannot make the service hold an unbounded line.
+      MAX_LINE = 64 * 1024
+
+      # Nothing answers at the socket: no file, or a file nothing accepts
+      # on, which is what a service that died leaves.
+      class Down < Exception; end
+
+      # Something accepted the connection and did not answer in time.
+      class Slow < Exception; end
+
+      class Client
+        TIMEOUT = 5.seconds
+
+        def initialize(@path : String = SocketPath.default, @timeout : Time::Span = TIMEOUT)
+        end
+
+        # The service's `result` for `cmd`. Raises `Down` when no service
+        # is there, `Slow` when it does not answer, and `Refused` with the
+        # service's own sentence when it says no.
+        def call(cmd : String, args : Hash(String, String) = {} of String => String) : JSON::Any
+          socket = connect
+          begin
+            socket.read_timeout = @timeout
+            socket.write_timeout = @timeout
+            socket << request(cmd, args) << '\n'
+            socket.flush
+            line = socket.gets(MAX_LINE + 1)
+            raise Down.new("the router service at #{@path} closed the connection without answering") unless line
+            answer(line)
+          rescue IO::TimeoutError
+            raise Slow.new("the router service at #{@path} did not answer within #{@timeout.total_seconds.to_i} s")
+          ensure
+            socket.close
+          end
+        end
+
+        private def connect : UNIXSocket
+          UNIXSocket.new(SocketPath.check!(@path))
+        rescue ex : Socket::Error
+          raise Down.new("no router service is answering at #{@path}")
+        end
+
+        private def request(cmd : String, args : Hash(String, String)) : String
+          JSON.build do |json|
+            json.object do
+              json.field "cmd", cmd
+              args.each { |key, value| json.field key, value }
+            end
+          end
+        end
+
+        private def answer(line : String) : JSON::Any
+          raise Refused.new("the router service's answer is over #{MAX_LINE} bytes") if line.bytesize > MAX_LINE
+          reply = JSON.parse(line)
+          if reply["ok"]?.try(&.as_bool?)
+            return reply["result"]? || JSON::Any.new(nil)
+          end
+          raise Refused.new(reply["error"]?.try(&.as_s?) || "the router service refused the request")
+        rescue ex : JSON::ParseException
+          raise Refused.new("the router service's answer is not JSON: #{ex.message.to_s.lines.first}")
+        end
+      end
+    end
+  end
+end

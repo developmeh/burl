@@ -260,7 +260,8 @@ module Burl
         hostname = uri.hostname || host
         port = uri.port || 80
         body_sha256 = code.is_a?(Signed) ? file_sha256(file) : SignedRequest::EMPTY_BODY
-        headers = headers(base_url, code, "POST", Host::RECEIVE_ROUTE, body_sha256: body_sha256, content_length: size)
+        target = at(base_url, Host::RECEIVE_ROUTE)
+        headers = headers(base_url, code, "POST", target, body_sha256: body_sha256, content_length: size)
         headers["Host"] = "#{host}:#{port}"
         headers["Content-Type"] = "application/octet-stream"
         headers["Content-Length"] = size.to_s
@@ -274,7 +275,7 @@ module Burl
           whole = begin
             File.open(file, "rb") do |file_io|
               body = progress ? CountingReader.new(file_io, size, progress) : file_io
-              HTTP::Request.new("POST", Host::RECEIVE_ROUTE, headers, body).to_io(socket)
+              HTTP::Request.new("POST", target, headers, body).to_io(socket)
             end
             socket.flush
             true
@@ -406,7 +407,8 @@ module Burl
         end
 
         nonce = identity ? Random::Secure.hex(16) : nil
-        request_headers = headers(base_url, code, "GET", "#{Host::FILE_PREFIX}#{hash}", nonce)
+        route = at(base_url, "#{Host::FILE_PREFIX}#{hash}")
+        request_headers = headers(base_url, code, "GET", route, nonce)
         if start > 0
           request_headers["Range"] = "#{Host::RANGE_UNIT}=#{start}-"
           request_headers["If-Range"] = %("#{hash}")
@@ -420,7 +422,7 @@ module Burl
         interrupted = nil.as(IO::Error?)
 
         HTTP::Client.new(uri) do |http|
-          http.get("#{Host::FILE_PREFIX}#{hash}", headers: request_headers) do |response|
+          http.get(route, headers: request_headers) do |response|
             unless response.success? || response.status_code == 404
               detail = begin
                 response.body_io.gets_to_end.strip
@@ -606,7 +608,8 @@ module Burl
         interrupted = nil.as(IO::Error?)
 
         nonce = identity ? Random::Secure.hex(16) : nil
-        request_headers = headers(base_url, code, "GET", "/burl", nonce)
+        route = at(base_url, "/burl")
+        request_headers = headers(base_url, code, "GET", route, nonce)
         if start > 0 && (tag = validator)
           request_headers["Range"] = "#{Host::RANGE_UNIT}=#{start}-"
           request_headers["If-Range"] = tag
@@ -614,7 +617,7 @@ module Burl
 
         uri = URI.parse(base_url)
         HTTP::Client.new(uri) do |http|
-          http.get("/burl", headers: request_headers) do |response|
+          http.get(route, headers: request_headers) do |response|
             unless response.success?
               # A streamed response has no `body`, so the host's own
               # sentence has to be read off the socket here rather than
@@ -908,9 +911,10 @@ module Burl
       private def self.get(base_url : String, path : String, code : Credential,
                            nonce : String? = nil) : HTTP::Client::Response
         uri = URI.parse(base_url)
+        target = at(base_url, path)
         response = HTTP::Client.new(uri) do |http|
           http.connect_timeout = CONNECT_TIMEOUT
-          http.get(path, headers: headers(base_url, code, "GET", path, nonce))
+          http.get(target, headers: headers(base_url, code, "GET", target, nonce))
         end
         raise refusal(response) unless response.success?
         response

@@ -141,6 +141,9 @@ private class SignedHome
   property stopped = Set(String).new
   property home_on = true
   property pairing = true
+  # Where home is mounted (plan 1629): "" or "/n/recipes". A path a spec
+  # passes to `get` or `signed` then names the mount itself.
+  property mount = ""
   # Also bind "::" (start!), so one IPv4 client reaches home under two
   # spellings; `dual_port` is that socket's port.
   property dual_stack = false
@@ -161,7 +164,7 @@ private class SignedHome
     host = Burl::Serve::Host.new(@db, @gate, log: nil, receive_enabled: true,
       home_root: -> { @home_on ? @home.as(Burl::Identity::Root?) : nil },
       stopped: ->(fingerprint : String) { @stopped.includes?(fingerprint) }, pairing: @pairing,
-      nonces: nonces)
+      nonces: nonces, mount: @mount)
     @dual_port = host.bind("::", 0).port if @dual_stack
     host.bind("127.0.0.1", 0)
     @host = host
@@ -170,7 +173,7 @@ private class SignedHome
   end
 
   def nonce : String
-    response = HTTP::Client.get("#{host.base_url}/nonce")
+    response = HTTP::Client.get("#{host.base_url}#{@mount}/nonce")
     response.status_code.should eq(200)
     response.body
   end
@@ -202,7 +205,7 @@ private class SignedHome
   end
 end
 
-private def with_signed_home(pairing : Bool = true, dual_stack : Bool = false, &)
+private def with_signed_home(pairing : Bool = true, dual_stack : Bool = false, mount : String = "", &)
   sreq_with_agent do |agent|
     roots = {"home", "phone", "stranger"}.map do |name|
       key = agent.keygen("ed25519", "burl_#{name}")
@@ -223,6 +226,7 @@ private def with_signed_home(pairing : Bool = true, dual_stack : Bool = false, &
       signed = SignedHome.new(db, agent, home, phone, stranger)
       signed.pairing = pairing
       signed.dual_stack = dual_stack
+      signed.mount = mount
       signed.start!
       begin
         yield signed
@@ -858,6 +862,82 @@ describe "Serve::Host's nonce budget per machine (burl-support2 on 70419ddd)" do
       HTTP::Client.get("#{s.host.base_url}/nonce").status_code.should eq(429)
       # And the same machine through the dual-stack socket gets none either.
       HTTP::Client.get(dual).status_code.should eq(429)
+    end
+  end
+end
+
+# Plan 1629, D1 (Paul, 2026-11-21: a path prefix, signed): a host mounted
+# at `/n/recipes` answers its routes under the mount, a signed request
+# signs the path as sent, and a client keeps the path of its base URL.
+describe "Serve::Host mounted under a prefix (plan 1629)" do
+  it "answers its routes under the mount and nowhere else" do
+    with_signed_home(mount: "/n/recipes") do |s|
+      code = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => s.gate.code}
+      HTTP::Client.get("#{s.host.base_url}/n/recipes/roots", headers: code).status_code.should eq(200)
+      HTTP::Client.get("#{s.host.base_url}/roots", headers: code).status_code.should eq(404)
+      HTTP::Client.get("#{s.host.base_url}/n/other/roots", headers: code).status_code.should eq(404)
+      HTTP::Client.get("#{s.host.base_url}/n/recipesx/roots", headers: code).status_code.should eq(404)
+      # The mount alone is the host's `/`: the sign-in page, which asks for no code.
+      HTTP::Client.get("#{s.host.base_url}/n/recipes").status_code.should eq(200)
+      # The control: a host with no mount answers `/roots` as it always did.
+    end
+    with_signed_home do |s|
+      code = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => s.gate.code}
+      HTTP::Client.get("#{s.host.base_url}/roots", headers: code).status_code.should eq(200)
+    end
+  end
+
+  it "refuses a mount that is not a path of lowercase segments" do
+    with_test_db do |db|
+      ["n/recipes", "/n/recipes/", "/N/recipes", "/", "/n//recipes", "/n/a b"].each do |bad|
+        expect_raises(ArgumentError, /a mount is empty or looks like/) { Burl::Serve::Host.new(db, mount: bad) }
+      end
+      Burl::Serve::Host.new(db, mount: "/n/recipes").mount.should eq("/n/recipes")
+    end
+  end
+
+  it "signs the path as sent, so a signature for another path or notebook is refused" do
+    with_signed_home(mount: "/n/recipes") do |s|
+      s.get("/n/recipes/roots", s.signed(s.phone, "GET", "/n/recipes/roots", s.nonce)).status_code.should eq(200)
+      s.get("/n/recipes/roots", s.signed(s.phone, "GET", "/roots", s.nonce)).status_code.should eq(401)
+      s.get("/n/recipes/roots", s.signed(s.phone, "GET", "/n/work/roots", s.nonce)).status_code.should eq(401)
+    end
+  end
+
+  it "has a client keep the path of its base URL, and sign it" do
+    with_signed_home(mount: "/n/recipes") do |s|
+      credential = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), s.host.host_key.fingerprint)
+      base = "#{s.host.base_url}/n/recipes/"
+      Burl::Serve::Client.roots(base, credential).live.should_not be_empty
+
+      before = s.notes
+      with_scratch_path do |path|
+        File.write(path, sreq_upload(s.db))
+        Burl::Serve::Client.send(base, credential, path).nothing_to_do.should be_false
+      end
+      s.notes.should eq(before + 1)
+
+      # The control: the same credential at the bare address reaches nothing.
+      expect_raises(Burl::Serve::Client::Error) { Burl::Serve::Client.roots(s.host.base_url, credential) }
+    end
+  end
+
+  it "carries its mount on the sign-in page, the cookie and the redirect" do
+    with_signed_home(mount: "/n/recipes") do |s|
+      login = HTTP::Client.get("#{s.host.base_url}/n/recipes/")
+      login.body.should contain(%(action="/n/recipes/session"))
+
+      posted = HTTP::Client.post("#{s.host.base_url}/n/recipes/session",
+        headers: HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded"}, body: "code=#{s.gate.code}")
+      posted.status_code.should eq(303)
+      posted.headers["Location"].should eq("/n/recipes/")
+      posted.headers["Set-Cookie"].downcase.should contain("path=/n/recipes")
+
+      cookie = posted.headers["Set-Cookie"].split(';').first
+      home = HTTP::Client.get("#{s.host.base_url}/n/recipes/", headers: HTTP::Headers{"Cookie" => cookie})
+      home.body.should contain(%(href="/n/recipes/burl"))
+      home.body.should contain(%(action="/n/recipes/receive"))
+      home.body.should_not contain("import-link")
     end
   end
 end

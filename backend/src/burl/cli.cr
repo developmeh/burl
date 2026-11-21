@@ -15,6 +15,7 @@ require "./guidance_repair"
 # (ADR-0034 §6, amended 2026-09-06 for #394). `serve_spec.cr` asserts
 # both requires.
 require "./serve"
+require "./router"
 
 module Burl
   # The command surface of `burl-backend` — reintegration (#149) driven
@@ -182,6 +183,9 @@ module Burl
                                      [--links-out=true|false] [--backlinks=true|false]
                                      [--guidance=true|false]
              burl-backend serve PATH [--bind=ADDRESS] [--port=N]
+             burl-backend router [--bind=ADDRESS] [--port=N]
+             burl-backend router attach PATH[=NAME] | detach NAME | pause NAME
+                                 | resume NAME | list
              burl-backend roots URL --code=NNNNNN [--fingerprint=SHA256:...]
              burl-backend fetch URL DESTINATION --code=NNNNNN
                                                 [--fingerprint=SHA256:...]
@@ -228,6 +232,13 @@ module Burl
       serve listens until interrupted and prints the code a client needs.
       It binds 127.0.0.1 unless --bind names something else -- reaching
       the LAN is a second, explicit decision (ADR-0034).
+
+      router listens until interrupted and serves every notebook attached to
+      it, each under /n/NAME/ with its own code, on one port (default 7374).
+      It binds 127.0.0.1 unless --bind names something else (ADR-0034).
+      router attach, detach, pause, resume and list change the attached
+      notebooks: they go to a running router, or, with none running,
+      change the saved list it serves when it starts.
 
       fetch resumes an interrupted transfer from .DESTINATION.part unless
       --resume=false, which discards it and starts over.
@@ -405,7 +416,7 @@ module Burl
       # names it; a backtrace would bury that sentence.
 
 
-    rescue e : Import::Error | Fork::Error | Conflicts::Error | Merkle::UnreadableNote | Merkle::Diff::NoProgress | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Database::OpenBusy | WriteRefused | UnknownSchemaRefused | NewerFileRefused | HeldElsewhereRefused | ReplacedRefused | PathEmptyRefused | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Attachments::DigestMismatch | Socket::BindError | BadArgument | HotJournal | ReadOnlyFolder | WalWithoutShm
+    rescue e : Import::Error | Fork::Error | Conflicts::Error | Merkle::UnreadableNote | Merkle::Diff::NoProgress | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Database::OpenBusy | WriteRefused | UnknownSchemaRefused | NewerFileRefused | HeldElsewhereRefused | ReplacedRefused | PathEmptyRefused | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Attachments::DigestMismatch | Socket::BindError | Router::Refused | Router::Settings::Unreadable | BadArgument | HotJournal | ReadOnlyFolder | WalWithoutShm
       stderr.puts "burl-backend: #{refusal_line(e)}"
       REFUSED
     end
@@ -437,6 +448,7 @@ module Burl
         # `rest` whole: their arity is only knowable after the flags are
         # lifted out.
       when "serve"     then serve(rest, stdout, stderr)
+      when "router"    then router(rest, stdout, stderr)
       when "roots"     then peer_roots(rest, stdout, stderr)
       when "fetch"     then fetch(rest, stdout, stderr)
       when "related"   then related(rest, stdout, stderr)
@@ -1640,6 +1652,21 @@ module Burl
         end
       end
       OK
+    end
+
+    # `router`: with a sub-verb, the router's list of notebooks
+    # (`Router::CLI`); with none, the router service, which listens until
+    # interrupted. The second serves through `Router::Run`, whose `Hosts`
+    # builds each notebook's `Serve::Host` in `router/hosts.cr` (ADR-0034
+    # §6, amended 2026-11-21).
+    private def self.router(argv : Array(String), stdout : IO, stderr : IO) : Int32
+      first = argv.first?
+      return Router::CLI.run(argv, stdout, stderr) if first && !first.starts_with?("--")
+      positional, flags = options(argv, %w[bind port])
+      return usage(stderr) unless positional.empty?
+      port = (flags["port"]? || Router::DEFAULT_PORT.to_s).to_i?
+      raise BadArgument.new("--port takes a number, not #{flags["port"]?.inspect}") unless port
+      Router::Run.call(flags["bind"]? || Router::DEFAULT_BIND, port, stdout, stderr)
     end
 
     # What a host names, without moving the database.
