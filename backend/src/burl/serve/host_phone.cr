@@ -44,7 +44,12 @@ module Burl
         note_id = Notes.new(@database.db).resolve_stable_id(stable_id)
         return refuse(context, 404, "no note #{stable_id} on this host") unless note_id
 
-        retired = params["retire"]?.try { |copy_id| {copy_id, Fork.retire!(@database, copy_id)} }
+        # `root=` (F5-A): the root of the copy being retired, from a phone
+        # that sent nothing because nothing waited; `Fork.retire!` checks it
+        # against home's own record of that fork's base.
+        root = params["root"]?
+        return refuse(context, 400, "root= names a tree by its 64 hex digits") if root && !root.matches?(/\A[0-9a-f]{64}\z/)
+        retired = params["retire"]?.try { |copy_id| {copy_id, Fork.retire!(@database, copy_id, root)} }
 
         path = File.join(@spool, "burl-fork-#{Process.pid}-#{Random::Secure.hex(6)}.burl")
         result = begin

@@ -581,16 +581,32 @@ module Burl
     # one row per phone rather than one per sync. A fork a person made is
     # refused, drained or not: they may still be working in it, and
     # forgetting it would take the base its next drain diffs against.
-    def self.retire!(home : Database, copy_id : String) : Retired
-      drained_flag = home.db.query_one?(
-        "SELECT consumed_at IS NOT NULL FROM published_copies WHERE copy_id = :id AND is_copy = 0",
-        copy_id, as: Int64)
-      return Retired::Unknown if drained_flag.nil?
-      drained = drained_flag == 1
+    #
+    # `root` (plan 1507, F5-A, with F8 folded in; burl-router's review on
+    # 1643): the root of the phone's copy as it is now. A phone with
+    # nothing to send no longer sends, so its fork never drains; it says
+    # its copy's root instead, and the fork is forgotten when that root is
+    # the base home recorded for it (`consumed_root || fork_root`). Equal
+    # means the copy has not moved since that base, so there is nothing a
+    # drain would bring and nothing lost. Home checks the claim against
+    # its own record, never the phone's word: a wrong root reads
+    # NotDrained, as an undrained fork always has. The drain itself still
+    # writes nothing on a copy that has not moved (#453: a non-event is a
+    # non-write). Known gap, on plan 1507: no holder is recorded, so any
+    # admitted caller may retire any served fork; the holder rides
+    # ROUTER-LINK's schema bump.
+    def self.retire!(home : Database, copy_id : String, root : String? = nil) : Retired
+      row = home.db.query_one?(<<-SQL, copy_id, as: {Int64, Bytes, Bytes?})
+        SELECT consumed_at IS NOT NULL, fork_root, consumed_root
+        FROM published_copies WHERE copy_id = :id AND is_copy = 0
+        SQL
+      return Retired::Unknown if row.nil?
+      drained_flag, fork_root, consumed_root = row
       reason = home.db.query_one?(
         "SELECT reason FROM merkle_roots WHERE name = :name", "fork:#{copy_id}", as: String?)
       return Retired::NotServed unless reason == SERVED_REASON
-      return Retired::NotDrained unless drained
+      unmoved = root == Merkle.hex(consumed_root || fork_root) # rule:retireunmoved
+      return Retired::NotDrained unless drained_flag == 1 || unmoved
       home.forget_copy!(copy_id) ? Retired::Forgotten : Retired::Unknown
     end
 

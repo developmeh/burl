@@ -1060,3 +1060,30 @@ describe "Serve::Host's refusal kinds (FIX B3)" do
     end
   end
 end
+
+# Plan 1507, F5-A (burl-router's review on 1643): an admitted `GET /roots`
+# says whether home takes a `.burl` back, so a phone with answers waiting
+# is told before it uploads. Only after admission: the unlinked caller is
+# the control that the header leaks nothing.
+describe "Serve::Host's receive header on /roots (F5-A)" do
+  it "says on or off to an admitted caller, and nothing to one refused" do
+    with_signed_home do |s|
+      admitted = s.get("/roots", s.signed(s.phone, "GET", "/roots", s.nonce))
+      admitted.status_code.should eq(200)
+      admitted.headers[Burl::Serve::Host::RECEIVE_HEADER]?.should eq("on")
+
+      refused = s.get("/roots", s.signed(s.stranger, "GET", "/roots", s.nonce))
+      refused.status_code.should eq(401)
+      refused.headers[Burl::Serve::Host::RECEIVE_HEADER]?.should be_nil
+
+      s.host.close
+      s.receive = false
+      s.start!
+      off = s.get("/roots", s.signed(s.phone, "GET", "/roots", s.nonce))
+      off.headers[Burl::Serve::Host::RECEIVE_HEADER]?.should eq("off")
+
+      credential = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), s.host.host_key.fingerprint)
+      Burl::Serve::Client.roots(s.host.base_url, credential).receive.should be_false
+    end
+  end
+end
