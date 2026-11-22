@@ -863,6 +863,10 @@ module Burl
         todo.priority == term.letter
       in Question
         false # answered above; the arm is here so the `case` stays exhaustive
+      in DueBound
+        due = Todotxt.parse_date(todo.due)
+        bound = Todotxt.parse_date(term.day)
+        !!(due && bound && (term.side.before? ? due < bound : due > bound))
       end
     end
 

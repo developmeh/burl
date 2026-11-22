@@ -673,6 +673,9 @@ describe Burl::SmartView do
             Burl::Search::Priority.new(letter: 'B'),
             # Plan 369: a question state, under its own `question:` key.
             Burl::Search::Question.new(state: Burl::Search::QuestionState::Done),
+            # #470: both due bounds, which share the `pair:` clause key.
+            Burl::Search::DueBound.new(side: Burl::Search::DueSide::After, day: "2026-09-01"),
+            Burl::Search::DueBound.new(side: Burl::Search::DueSide::Before, day: "2026-09-30", exclude: true),
           ] of Burl::Search::Term),
           Burl::Search::Group.new(join: Burl::Search::Join::Any, terms: [
             Burl::Search::Tag.new(kind: Burl::Search::TagKind::Project, name: "old", exclude: true),

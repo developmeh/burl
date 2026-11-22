@@ -372,6 +372,7 @@ module Burl
       in Search::Pair     then PAIR
       in Search::Priority then PRIO
       in Search::Question then QUESTION
+      in Search::DueBound then PAIR
       end
     end
 
@@ -414,6 +415,12 @@ module Burl
       else
         key, sep, value = bare.partition(':')
         return nil if sep.empty? || key.empty?
+        if side = Search::DueSide.of_word?(key)
+          # A due bound is a day, or nothing: `due_before:tomorrow` is a
+          # typo to refuse, not a pair that no task carries.
+          return nil unless Todotxt.parse_date(value)
+          return Search::DueBound.new(side: side, day: value, exclude: exclude)
+        end
         # **An empty value half is the wildcard, and this line is why
         # it needed no new spelling** (#519). Before it, `ike:` was
         # refused here -- so the token was already unusable for

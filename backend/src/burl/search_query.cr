@@ -259,6 +259,39 @@ module Burl
       end
     end
 
+    # Which side of a day a `DueBound` keeps.
+    enum DueSide
+      Before
+      After
+
+      # The word a person types and a view stores, before the colon.
+      def word : String
+        before? ? "due_before" : "due_after"
+      end
+
+      def self.of_word?(word : String) : DueSide?
+        values.find { |side| side.word == word }
+      end
+    end
+
+    # A due-date bound as a filter term: `due_before:2026-09-30` keeps
+    # tasks whose `due:` day is strictly before that day, and
+    # `due_after:2026-09-01` those strictly after it (#470, plan 370).
+    # Paul: "due_after and due_before no ranges to parse just keywords",
+    # and `due_after:D` excludes day D, mirroring `due_before:D`. A
+    # month is the two chips together, and the default grouping puts
+    # the two sides in separate groups, so they AND into the open
+    # interval between them. A task with no parseable `due:` bears
+    # neither, as `burl_task_list`'s `due_before` already says.
+    #
+    # `day` is the `YYYY-MM-DD` text, checked by `SmartView.term_of`
+    # before one is built, so the label round-trips byte for byte.
+    record DueBound, side : DueSide, day : String, exclude : Bool = false do
+      def label : String
+        "#{side.word}:#{day}"
+      end
+    end
+
     # What a group holds. A `+project`, an `@context`, a `key:value`
     # pair, a bare `key:` wildcard, a priority, or a question's state.
     #
@@ -269,7 +302,7 @@ module Burl
     # and `#exclude`, which is what lets a caller draw a chip or
     # serialise a clause **without asking which kind it is** --
     # Crystal resolves a call on a union when every member has it.
-    alias Term = Tag | Pair | PairKey | Priority | Question
+    alias Term = Tag | Pair | PairKey | Priority | Question | DueBound
 
     # How the terms of one group combine. Note 81's second pass,
     # entry 13, option B: each group is `any` or `all` over its own
@@ -603,6 +636,7 @@ module Burl
         in Pair     then {3, term.key, term.value}
         in Priority then {4, term.letter.to_s, ""}
         in Question then {5, term.label, ""}
+        in DueBound then {term.side.before? ? 6 : 7, term.day, ""}
         end
       end
 
@@ -648,6 +682,7 @@ module Burl
         in Pair     then Pair.new(key: term.key, value: term.value, exclude: exclude)
         in Priority then Priority.new(letter: term.letter, exclude: exclude)
         in Question then Question.new(state: term.state, exclude: exclude)
+        in DueBound then DueBound.new(side: term.side, day: term.day, exclude: exclude)
         end
       end
 

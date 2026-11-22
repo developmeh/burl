@@ -902,3 +902,54 @@ describe Burl::Search do
     end
   end
 end
+
+# #470, plan 370: `due_before:D` and `due_after:D` are keywords, not a range
+# syntax (Paul: "due_after and due_before no ranges to parse just keywords"),
+# and each excludes day D. Written as the tokens a person types, so the
+# grammar is exercised from the front door.
+describe "the due bounds" do
+  body = [
+    "a due:2026-09-01", # 0: the day after is excluded
+    "b due:2026-09-15", # 1
+    "c due:2026-09-30", # 2
+    "d due:2026-10-01", # 3: the day before is excluded
+    "e no date",        # 4
+    "f due:tomorrow",   # 5: a key with no day
+  ].join('\n')
+
+  hits = ->(tokens : Array(String)) do
+    with_notes do |notes|
+      notes.create(nil, "A", format: "todotxt", body: body)
+      terms = tokens.map { |token| Burl::SmartView.term_of(token).not_nil! }
+      Burl::Search.run(notes, Q.new(tags: terms))
+        .sections.first.hit_lines.map(&.number)
+    end
+  end
+
+  it "keeps the days strictly after due_after" do
+    hits.call(["due_after:2026-09-01"]).should eq([1, 2, 3])
+  end
+
+  it "keeps the days strictly before due_before" do
+    hits.call(["due_before:2026-10-01"]).should eq([0, 1, 2])
+  end
+
+  it "makes the open interval between the two when both are given" do
+    hits.call(["due_after:2026-09-01", "due_before:2026-10-01"]).should eq([1, 2])
+  end
+
+  it "keeps a task with no day out of an include, and in an exclusion" do
+    hits.call(["due_after:2026-09-01"]).should_not contain(4)
+    hits.call(["due_after:2026-09-01", "-due_before:2026-09-16"]).should eq([2, 3])
+  end
+
+  it "refuses a bound that is not a day, and spells the others back" do
+    Burl::SmartView.term_of("due_before:tomorrow").should be_nil
+    Burl::SmartView.term_of("due_after:2026-13-45").should be_nil
+    term = Burl::SmartView.term_of("-due_after:2026-09-01").not_nil!
+    Burl::SmartView.term_token(term).should eq("-due_after:2026-09-01")
+    q = Q.new(tags: [term, Burl::SmartView.term_of("due_before:2026-10-01").not_nil!])
+    Burl::SmartView.serialize(q).sort.should eq(["pair:-due_after:2026-09-01", "pair:due_before:2026-10-01"])
+    Burl::SmartView.parse(Burl::SmartView.body(q)).query.should eq(q)
+  end
+end

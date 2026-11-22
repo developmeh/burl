@@ -213,6 +213,7 @@ describe Burl::Search::Query do
     pair_key = PairKey.new(key: "due")
     priority = Priority.new(letter: 'B')
     question = Burl::Search::Question.new(state: Burl::Search::QuestionState::Open)
+    due_after = Burl::Search::DueBound.new(side: Burl::Search::DueSide::After, day: "2026-09-01")
     grouped = Q.new(text: "x", tags: [project, pair, priority] of Term)
 
     it "reaches all nine overloads" do
@@ -302,8 +303,8 @@ describe Burl::Search::Query do
       # against `grouped` would have reported the `PairKey` arm green
       # while never reaching it. The failure mode of the fixture is the
       # same one this example exists to catch.
-      every = Q.new(text: "x", tags: [project, pair, pair_key, priority, question] of Term)
-      [project, pair, pair_key, priority, question].each do |term|
+      every = Q.new(text: "x", tags: [project, pair, pair_key, priority, question, due_after] of Term)
+      [project, pair, pair_key, priority, question, due_after].each do |term|
         flipped = every.with_exclusion(term, true)
         flipped.terms.find { |held| Q.term_key(held) == Q.term_key(term) }
           .should_not be_nil
@@ -318,12 +319,12 @@ describe Burl::Search::Query do
     end
 
     it "flips every member inside a named group, keeping the group" do
-      one = Q.new(groups: [Group.new(join: Join::All, terms: [pair, pair_key, priority, context, question] of Term)])
-      [pair, pair_key, priority, context, question].each do |term|
+      one = Q.new(groups: [Group.new(join: Join::All, terms: [pair, pair_key, priority, context, question, due_after] of Term)])
+      [pair, pair_key, priority, context, question, due_after].each do |term|
         flipped = one.with_exclusion(0, term, true)
         flipped.groups.size.should eq(1)
         flipped.groups.first.join.should eq(Join::All)
-        flipped.groups.first.terms.size.should eq(5)
+        flipped.groups.first.terms.size.should eq(6)
         flipped.groups.first.terms.find! { |t| Q.term_key(t) == Q.term_key(term) }
           .exclude.should be_true
         # The other two are untouched, which is what "in place" means.
@@ -340,7 +341,7 @@ describe Burl::Search::Query do
       # somebody else's habit rather than by a guard.
       flipped = ["Burl::Search::Tag", "Burl::Search::Pair",
                  "Burl::Search::PairKey", "Burl::Search::Priority",
-                 "Burl::Search::Question"]
+                 "Burl::Search::Question", "Burl::Search::DueBound"]
       grew = term_member_names - flipped
       lost = flipped - term_member_names
       unless grew.empty? && lost.empty?
