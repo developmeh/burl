@@ -37,6 +37,7 @@ require "./announcer"
 # about all nine, because a tool name is the one thing that is not any
 # single section's business.
 require "./tools/reads"
+require "./tools/vocabulary"
 require "./tools/note_read"
 require "./tools/writes"
 require "./tools/attachments"
@@ -851,12 +852,13 @@ module Burl
                        "task grammars -- a tag that only appears on finished work is still " \
                        "a word this file uses. Narrowing the tasks is the query's job, " \
                        "after a term is chosen. Most-used first; count is the full number " \
-                       "of words matched and truncated says whether the listing was cut.",
+                       "of words matched, truncated says whether the listing was cut, and offset reaches the rest.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
                "family":{"type":"string","enum":#{FAMILY_ENUM},"description":"List only this family of word; omit for all five"},
-               "limit":{"type":"integer","description":"Maximum words to list, 1-#{MAX_CHANGE_LIMIT}, default #{DEFAULT_VOCABULARY_LIMIT}. count is always the full total and truncated says whether the listing was cut"}},
+               "limit":{"type":"integer","description":"Maximum words to list, 1-#{MAX_CHANGE_LIMIT}, default #{DEFAULT_VOCABULARY_LIMIT}. count is always the full total and truncated says whether the listing was cut"},
+               "offset":{"type":"integer","description":"Where this page starts in the most-used-first list, 0 or greater, default 0; pass offset + limit for the next page while truncated is true. An offset past the end answers with an empty page and an honest count, not an error"}},
              "required":[]}
             JSON
         ),
