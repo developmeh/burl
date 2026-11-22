@@ -51,6 +51,13 @@ module Burl
     # nothing the phone keeps for itself is sent home.
     QUEUE_SUFFIX = ".queue"
 
+    # The copy a pull replaced, and its root, as `COPY_ID<tab>ROOT` beside
+    # the copy: the fork the NEXT pull asks home to retire. Never the copy
+    # the phone holds (released v1.76.0, Paul's home log, 2026-11-22: a
+    # sync retired the held fork before the new one's body arrived, the
+    # download broke, and the copy it kept shared no tree with home).
+    RETIRE_SUFFIX = ".retire"
+
     getter db : Database
 
     # The directory the pages were last published into.
@@ -254,6 +261,23 @@ module Burl
       File.rename(temp, "#{path}#{QUEUE_SUFFIX}")
     end
 
+    # The fork the copy at `path` replaced, `{copy id, its root}`, or nil
+    # when none waits to be retired.
+    def self.replaced(path : String) : {String, String}?
+      file = "#{path}#{RETIRE_SUFFIX}"
+      return nil unless File.exists?(file)
+      copy_id, _, root = File.read(file).strip.partition('\t')
+      copy_id.empty? || root.empty? ? nil : {copy_id, root}
+    end
+
+    # Records that the copy at `path` replaced the fork `copy_id`, whose
+    # root was `root`, written whole as `.confirm!` writes its file.
+    def self.replaced!(path : String, copy_id : String, root : String) : Nil
+      temp = "#{path}#{RETIRE_SUFFIX}.part"
+      File.write(temp, "#{copy_id}\t#{root}\n")
+      File.rename(temp, "#{path}#{RETIRE_SUFFIX}")
+    end
+
     # The highest write rowid in the database at `path`.
     def self.last_write(path : String) : Int64
       DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |db|
@@ -316,9 +340,11 @@ module Burl
     end
 
     # One sync: send this copy home, then pull a fresh fork of `stable_id`
-    # that retires the fork this copy was. Sending comes first, so answers
-    # typed here reach home before the copy is replaced (REVIEW 1512, item
-    # 4), and home forgets this fork only once that send has drained it.
+    # that retires the fork the PREVIOUS pull replaced (`RETIRE_SUFFIX`), so
+    # home holds at most two forks per phone, and never forgets the one the
+    # phone is holding while a pull is still under way. Sending comes first,
+    # so answers typed here reach home before the copy is replaced (REVIEW
+    # 1512, item 4).
     # If the send fails, nothing is pulled and the copy is left as it is.
     # On success the file at the copy's path is the new fork, opened and,
     # if pages were published, published again.
@@ -340,8 +366,8 @@ module Burl
     # `no-common-root`, as `burl-backend pull` and `related` already ask
     # (`cli.cr`, "the free refusal first"), and not after the whole copy
     # went up (83 MB and 27 s at the desk, 1639). A copy with no answer
-    # waiting sends nothing: home would find nothing to do. It retires its
-    # fork by naming its root instead, which home checks against its own
+    # waiting sends nothing: home would find nothing to do. The fork it
+    # retires is named with its root, which home checks against its own
     # record (`Fork.retire!`), so empty syncs no longer leave a fork pin
     # each at home (F8, folded in here). With answers waiting and home
     # saying it takes none (`receive` false), it is refused as
@@ -358,11 +384,19 @@ module Burl
       answers = pending
       sent = answers > 0 ? send_answers(base_url, code, path, asked, sending) : nil
       fresh = "#{path}.pulling"
-      root = sent ? nil : @db.merkle.root_hash
-      forked = Serve::Client.fork(base_url, code, stable_id, fresh, retire: held, progress: progress, root: root)
+      # Retire the fork this copy replaced, never the one it is: home acts
+      # on retire= before the new fork's body is delivered, so retiring the
+      # held fork left a phone whose download broke holding a copy home no
+      # longer shared a tree with (v1.76.0, 2026-11-22). The held fork is
+      # retired by the pull after this one.
+      previous = PhoneEngine.replaced(path)
+      forked = Serve::Client.fork(base_url, code, stable_id, fresh,
+        retire: previous.try(&.[0]), root: previous.try(&.[1]), progress: progress) # rule:retireprevious
+      held_root = @db.merkle.root_hash
       @db.close
       begin
         PhoneEngine.replace!(fresh, path)
+        PhoneEngine.replaced!(path, held, held_root)
       ensure
         @db = Database.open(path)
       end
