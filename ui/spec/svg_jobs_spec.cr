@@ -418,3 +418,39 @@ describe "an SVG job whose work raises" do
     end
   end
 end
+
+# Plan 418 slice 2 (Paul: "One new phrase for both: 'could not be drawn'"):
+# a picture whose drawing child timed out or died says "could not be drawn",
+# and one resvg refuses -- here a drawer answering with neither a size nor a
+# failure -- keeps "not an image".
+private class SjFixedDrawer < Burl::UI::SvgDrawer
+  def initialize(@failure : Burl::UI::SvgWorker::Failure?)
+  end
+
+  def draw(key : Burl::UI::InlineImages::Key, width : Int32, bytes : Bytes,
+           font_paths : Array(String), table : Hash(String, String?)?) : Burl::UI::SvgWorker::Landed
+    Burl::UI::SvgWorker::Landed.new(key, width, failure: @failure)
+  end
+
+  def clear : Nil
+  end
+end
+
+describe "an SVG whose drawing did not finish" do
+  {
+    {Burl::UI::SvgWorker::Failure::Timeout, "could not be drawn"},
+    {Burl::UI::SvgWorker::Failure::Crash, "could not be drawn"},
+    {nil, "not an image"},
+  }.each do |failure, words|
+    it "says #{words.inspect} for #{failure.inspect}" do
+      sj_with_app([{"a.svg", sj_svg(100, 50)}]) do |app, held|
+        app.sj_drawer = SjFixedDrawer.new(failure)
+        app.sj_draw_wants!
+        app.pump_svgs!
+        held.run_next
+        app.apply_finished_jobs!(drain: false)
+        app.sj_images.map(&.state).should eq([words])
+      end
+    end
+  end
+end

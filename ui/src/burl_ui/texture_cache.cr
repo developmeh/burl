@@ -24,6 +24,12 @@ module Burl
       Unreadable
       Undecodable
 
+      # A picture the drawing child could not finish: it ran out of time
+      # or died (plan 418 slice 2, Paul: "One new phrase for both: 'could
+      # not be drawn'"). A malformed SVG, which resvg refuses, stays
+      # `Undecodable`.
+      NotDrawn
+
       # A handle whose bytes were left behind by a stripped export
       # (#335, ADR-0037). Not a failure in the sense the other three
       # are, and it is in this enum anyway because what the reader sees
@@ -54,6 +60,7 @@ module Burl
         in Missing     then "not attached"
         in Unreadable  then "file missing"
         in Undecodable then "not an image"
+        in NotDrawn    then "could not be drawn"
         in Absent      then "absent"
         end
       end
