@@ -40,7 +40,7 @@ sources:
   - https://git.sr.ht/~ninjapanzer/burl
 secrets:
   - c9d63030-a022-4f42-b924-a8626c2359ec  # the minisign release key, file secret "burl-minisign", installed at ~/minisign.key
-# ninjapanzer-cache (public; reading needs no token) carries what
+# burl.cachix.org (public; reading needs no token) carries what
 # cache.nixos.org does not: crystal-1.21.0 from our overlay (nix/crystal-pr)
 # and burl's own outputs. Built from source, crystal's --release compile is
 # killed for memory on this VM (job #1910803, v1.64.0's first attempt).
@@ -49,8 +49,8 @@ secrets:
 environment:
   NIX_CONFIG: |
     experimental-features = nix-command flakes
-    extra-substituters = https://ninjapanzer-cache.cachix.org
-    extra-trusted-public-keys = ninjapanzer-cache.cachix.org-1:sPCdflcdjPe+rwBsCzY+JqlxIewhH9ktgAeYlbypj2w=
+    extra-substituters = https://burl.cachix.org
+    extra-trusted-public-keys = burl.cachix.org-1:ewYCyu4A3UHWdalT3iTl0/9cfXQsu6sb36I9WqCYXUg=
 triggers:
   - action: email
     condition: failure

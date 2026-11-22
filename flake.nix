@@ -1,6 +1,16 @@
 {
   description = "burl - personal FOSS successor to myBase";
 
+  # Offered to anyone who builds this flake: burl's own outputs, so they
+  # are fetched rather than compiled. Nix asks before honouring these
+  # unless the user trusts them or passes --accept-flake-config.
+  nixConfig = {
+    extra-substituters = [ "https://burl.cachix.org" ];
+    extra-trusted-public-keys = [
+      "burl.cachix.org-1:ewYCyu4A3UHWdalT3iTl0/9cfXQsu6sb36I9WqCYXUg="
+    ];
+  };
+
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     flake-parts.url = "github:hercules-ci/flake-parts";
