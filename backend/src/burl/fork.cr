@@ -297,6 +297,7 @@ module Burl
             fork_notes.sync_links!(id, body)
           end
         end
+        keep_times(fork, selection, ids)
 
         root = fork.merkle.rebuild!
         WriteTransaction.open(fork.db) do |conn|
@@ -318,6 +319,24 @@ module Burl
         {root, objects, edges}
       ensure
         fork.close
+      end
+    end
+
+    # Plan 1507, FIX F6 (desk test 1639): every carried note keeps home's
+    # created_at and updated_at. `copy_note` inserts without them, so they
+    # default to now, and the block triggers, the attachments and the link
+    # sync each move updated_at again. So this runs after all of those. A
+    # phone compares updated_at across syncs to say which notes changed,
+    # and said "242 notes changed" when none had. Neither column is in the
+    # tree's hash, and `notes_set_updated_at` does not fire on an UPDATE of
+    # only these two, so the fork's root is unchanged.
+    private def self.keep_times(fork : Database, selection : Selection, ids : Hash(Int64, Int64)) : Nil
+      WriteTransaction.open(fork.db) do |conn|
+        selection.notes.each do |note|
+          next unless id = ids[note.id]?
+          conn.exec("UPDATE notes SET created_at = :created, updated_at = :updated WHERE id = :id", # rule:keeptimes
+            note.created_at, note.updated_at, id)
+        end
       end
     end
 
