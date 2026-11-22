@@ -7,6 +7,9 @@ authors:
 targets:
   burl-ui:
     main: src/ui.cr
+  # The window beside the router service (plan 1629, ADR-0058).
+  burl-router:
+    main: src/router.cr
 
 dependencies:
   raylib-cr:

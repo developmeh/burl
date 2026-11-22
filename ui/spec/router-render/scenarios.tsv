@@ -1,0 +1,7 @@
+# Render scenarios for the router window (plan 1629, ROUTER-4a; ADR-0058).
+# Format: <name><TAB><window WxH>. Each name has a state in
+# fixtures/<name>.json and a golden in golden/<name>.png.
+# The names are the frames' own (docs/frames/router/, REVIEW 1633).
+router-1-empty	840x560
+router-3-attached-list	840x560
+router-6-service-down	840x560

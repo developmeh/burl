@@ -67,7 +67,8 @@ cd "$root" || exit 2
 # The binaries this check knows how to walk: `<name> <dir> <entrypoint>`.
 KNOWN="burl-ui ui src/ui.cr
 burl-backend backend src/backend.cr
-burl-mcp backend src/mcp.cr"
+burl-mcp backend src/mcp.cr
+burl-router ui src/router.cr"
 
 # ...checked against what the shards actually declare, rather than
 # trusted. A target here and not in the shards is as wrong as the
