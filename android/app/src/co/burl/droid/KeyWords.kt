@@ -16,9 +16,42 @@ object KeyWords {
     // What a pair poll leads to (k4 to k5 or k6).
     enum class Next { WAIT, ACCEPTED, REFUSED, EXPIRED, PROBLEM }
 
-    // Home forgets a pair request after 5 minutes (PairRequests on home), so
-    // a poll still waiting by then will never be answered.
-    const val REQUEST_LIFETIME_MS = 5 * 60_000L
+    // Home forgets a pair request after 2 minutes (PairRequests::LIFETIME,
+    // pair_requests.cr:23), so a poll still waiting by then will never be
+    // answered.
+    const val REQUEST_LIFETIME_MS = 2 * 60_000L
+    // What k4 and k6 say of it. The app said 5 minutes until LINK-A (REVIEW
+    // 1672), so a poll between 2 and 5 read home's 404 as a problem.
+    const val LIFETIME_WORDS = "2 minutes"
+
+    // LINK-A (REVIEW 1672, Paul: A on L1): an add sends its pair request at
+    // Connect, and a strip waits for Accept above the picker (o2) and then
+    // above the new notebook (o3), instead of k4's whole screen.
+    fun waitingTitle(home: String): String = "Waiting for $home to accept"
+
+    fun waitingLine(home: String, pulled: Boolean): String =
+        if (pulled) "Syncs need no code once you accept on $home" else "Accept on $home · tap for both sets of words"
+
+    fun acceptedLine(home: String): String = "$home accepted this phone"
+
+    // How the strip ends without a pairing: refused on home, or the request
+    // ran out. Either way Pair again needs a fresh code (k6).
+    fun notAccepted(home: String, refused: Boolean): String =
+        if (refused) "$home refused to pair · Pair again" else "$home did not accept · Pair again"
+
+    // o7: what a kept pairing is for, by the notebooks on this phone that
+    // use it. Only one nothing uses can be forgotten, so Forget never
+    // breaks a notebook.
+    fun pairingUse(usedBy: List<String>): Pair<String, Tone> = when (usedBy.size) {
+        0 -> "○ kept · no notebook uses it now" to Tone.OFF
+        1 -> "● used by ${usedBy[0]}" to Tone.OK
+        else -> "● used by ${usedBy.size} notebooks on this phone" to Tone.OK
+    }
+
+    fun canForget(usedBy: List<String>): Boolean = usedBy.isEmpty()
+
+    const val KEPT_NOTE = "A kept pairing lets this phone add that notebook again with no Accept on home. " +
+        "Forget removes it from this phone; home still lists the phone until you remove it there."
 
     // k1's row under "This phone". Stopped is only said of a pairing.
     fun drawerState(home: String?, stopped: Boolean): Pair<String, Tone> = when {

@@ -201,13 +201,15 @@ class Screens(private val a: Activity) {
         button.background = rounded(if (enabled) Palette.ACCENT else Palette.ACCENT_OFF, 22f)
     }
 
-    // A screen: bar on top, body scrolling, foot pinned to the bottom.
-    fun screen(bar: View, body: View, foot: View?): View {
+    // A screen: bar on top, body scrolling, foot pinned to the bottom, and
+    // `top` (LINK-A's pairing strip, o2) between the bar and the body.
+    fun screen(bar: View, body: View, foot: View?, top: View? = null): View {
         val column = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Palette.BG)
         }
         column.addView(bar)
+        if (top != null) column.addView(top)
         column.addView(ScrollView(a).apply { addView(body) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         if (foot != null) column.addView(foot)
@@ -382,7 +384,7 @@ class Screens(private val a: Activity) {
 
     // android-pick.svg: home's tree, one note chosen. `chosen` opens with
     // its ancestors expanded; nothing is chosen until a tap.
-    fun pick(home: String, offer: Offer, chosen: String?, back: () -> Unit, onPull: (String) -> Unit): View {
+    fun pick(home: String, offer: Offer, chosen: String?, back: () -> Unit, onPull: (String) -> Unit, top: View? = null): View {
         val expanded = mutableSetOf<String>()
         chosen?.let { expanded += offer.ancestors(it) }
         var choice = chosen?.takeIf { offer.byId.containsKey(it) }
@@ -444,6 +446,6 @@ class Screens(private val a: Activity) {
         button = b
         above = (foot as LinearLayout).getChildAt(1) as TextView
         render()
-        return screen(bar("Pick what to carry", back, chip(home, true)), body, foot)
+        return screen(bar("Pick what to carry", back, chip(home, true)), body, foot, top)
     }
 }

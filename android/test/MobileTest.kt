@@ -200,8 +200,26 @@ fun main() {
         SyncWords.actLabel(SyncWords.Act.ADD_FRESH_COPY) == "Add a fresh copy")
     check("the why links read as b3 draws them", SyncWords.whyLabel(SyncWords.Why.UNREACHABLE) == "Why it might not answer ›" &&
         SyncWords.whyLabel(SyncWords.Why.RECEIVE_OFF) == "What to change there ›")
-    check("no banner leads to pairing but not paired", listOf("receive-off", "no-common-root", null, "stopped", "something-new")
+    check("no banner leads to pairing but not paired", listOf("receive-off", "no-common-root", null, "stopped", "something-new", "not-served")
         .none { SyncWords.refusalBanner(it, "x", "h", "a", 0, 0).act == SyncWords.Act.PAIR_AGAIN })
+
+    // LINK-A (REVIEW 1672): o5, a home that answers but no longer serves this
+    // notebook (the router's X-Burl-Refusal: not-served), and o6, a pairing
+    // made before links named a notebook, which home now refuses.
+    val o5 = SyncWords.refusalBanner("not-served", "the host answered 404: no notebook is served at that path",
+        "Desk", "http://192.168.1.44:7373", 0, 0)
+    check("o5: says home no longer serves it", o5.title == "Desk no longer serves this notebook")
+    check("o5: and that the copy stays", o5.line == "It answered, but this notebook is not attached there now. Your copy stays.")
+    check("o5: a fresh copy, or Remove", o5.act == SyncWords.Act.ADD_FRESH_COPY && o5.why == SyncWords.Why.REMOVE &&
+        SyncWords.whyLabel(SyncWords.Why.REMOVE) == "Remove ›")
+    val o6 = SyncWords.refusalBanner("unlinked", "the host answered 401: not linked", "Desk", "a", 0, 0, v1 = true)
+    check("o6: home was updated", o6.title == "Desk was updated")
+    check("o6: and asks once more", o6.line == "It now pairs each notebook on its own, and asks this phone to pair once more.")
+    check("o6: Pair again", o6.act == SyncWords.Act.PAIR_AGAIN && o6.why == SyncWords.Why.NONE)
+    check("o6 only for unlinked: a v1 pairing home stopped is not 'updated'",
+        SyncWords.refusalBanner("receive-off", "x", "Desk", "a", 0, 0, v1 = true).title == "Desk is not taking changes")
+    check("a v2 pairing home does not know stays B3's", SyncWords.refusalBanner("unlinked", "x", "Desk", "a", 0, 0, v1 = false)
+        .title == "Not paired with Desk")
 
     if (failures > 0) {
         println("$failures check(s) failed")

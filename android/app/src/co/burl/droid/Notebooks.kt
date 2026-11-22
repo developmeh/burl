@@ -86,13 +86,6 @@ object Notebooks {
     // The preference keys that move from the app's to the notebook's.
     val PER_NOTEBOOK = listOf("address", "home", "label", "note", "stopped")
 
-    // A new notebook pulled from an address another notebook already pulled
-    // from is the same notebook at home, so that one's pairing serves it
-    // too (M2: "a home already paired is skipped"): the notebook whose
-    // pairing to copy, or null when the phone must ask home to pair.
-    fun pairedAt(address: String, others: List<Notebook>, paired: (String) -> Boolean): Notebook? =
-        others.firstOrNull { same(it.address, address) && paired(it.id) }
-
     fun same(a: String, b: String) = norm(a) == norm(b)
     private fun norm(a: String) = (if (a.contains("://")) a else "http://$a").trimEnd('/')
 

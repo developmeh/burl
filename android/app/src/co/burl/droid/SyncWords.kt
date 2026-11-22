@@ -127,10 +127,11 @@ object SyncWords {
     // another notebook both reached the pair screen, and Paul paired four
     // times. Stopped (k8) has its own banner, KeyWords'.
     enum class Act { TRY_AGAIN, ADD_FRESH_COPY, PAIR_AGAIN }
-    enum class Why { UNREACHABLE, RECEIVE_OFF, NONE }
+    enum class Why { UNREACHABLE, RECEIVE_OFF, REMOVE, NONE }
     data class Banner(val title: String, val line: String, val act: Act, val why: Why)
 
-    fun refusalBanner(kind: String?, problem: String?, home: String, address: String, seconds: Long, pending: Int): Banner =
+    fun refusalBanner(kind: String?, problem: String?, home: String, address: String, seconds: Long, pending: Int,
+                      v1: Boolean = false): Banner =
         when {
             unreachable(problem) -> Banner(bannerTitle(home), bannerLine(address, seconds, pending), Act.TRY_AGAIN, Why.UNREACHABLE)
             problem?.startsWith(SEND_CANCELLED) == true -> Banner("Sync cancelled",
@@ -141,8 +142,17 @@ object SyncWords {
                 "Its Serve panel lets no device send changes back.${waits(pending)}", Act.TRY_AGAIN, Why.RECEIVE_OFF)
             kind == "no-common-root" -> Banner("$home holds another copy",
                 "They share no history, so nothing can merge.${cannotReach(pending)}", Act.ADD_FRESH_COPY, Why.NONE)
+            // LINK-A (REVIEW 1672, o6): a pairing made before links named a
+            // notebook (ADR-0059 §4), which home now refuses. Told apart from
+            // B3's by the phone's own record, which names no notebook.
+            kind == "unlinked" && v1 -> Banner("$home was updated",
+                "It now pairs each notebook on its own, and asks this phone to pair once more.", Act.PAIR_AGAIN, Why.NONE)
             kind == "unlinked" -> Banner("Not paired with $home",
                 "Home does not know this phone’s key now. Pair again to sync without a code.", Act.PAIR_AGAIN, Why.NONE)
+            // o5: home answered, but its router serves no notebook at this
+            // path now. The pairing is kept, for when it is attached again.
+            kind == "not-served" -> Banner("$home no longer serves this notebook",
+                "It answered, but this notebook is not attached there now. Your copy stays.", Act.ADD_FRESH_COPY, Why.REMOVE)
             // A refusal b3 did not draw: home's own words, and Try again.
             else -> Banner("$home did not take this sync",
                 "${(problem ?: "home refused it").trimEnd('.')}. Nothing was sent.${waits(pending)}", Act.TRY_AGAIN, Why.NONE)
@@ -158,6 +168,7 @@ object SyncWords {
     fun whyLabel(why: Why): String = when (why) {
         Why.UNREACHABLE, Why.NONE -> "Why it might not answer ›"
         Why.RECEIVE_OFF -> "What to change there ›"
+        Why.REMOVE -> "Remove ›"
     }
 
     // " 1 answer waits; it cannot reach this home.", for a copy home

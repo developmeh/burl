@@ -87,7 +87,7 @@ private def ppair_paired(home : PairHome, app : String, phone : Burl::Identity::
   Burl::PhoneEngine.pull_first(home.host.base_url, home.gate.code, home.active.stable_id, path)
   asking = Burl::PhoneEngine.pair_ask(home.host.base_url, home.gate.code, phone)
   home.host.accept_pair!(asking.ticket.id, home.signer)
-  Burl::PhoneEngine.pair_poll(app, asking, phone).should eq("accepted")
+  Burl::PhoneEngine.pair_poll(app, app, asking, phone).should eq("accepted")
   # Published, as the app does on open: an answer returns its page.
   Burl::PhoneEngine.open(path, "Galaxy S24", app).tap(&.publish(File.join(app, "pages")))
 end
@@ -99,7 +99,7 @@ describe "Burl::PhoneEngine pairing with home (plan 1507, DROID-KEY)" do
         phone = ppair_signer("Galaxy S24")
         path = File.join(app, "phone.burl")
         Burl::PhoneEngine.pull_first(home.host.base_url, home.gate.code, home.active.stable_id, path)
-        Burl::PhoneEngine.paired(app).should be_nil
+        Burl::PhoneEngine.paired(app, app).should be_nil
 
         asking = Burl::PhoneEngine.pair_ask(home.host.base_url, home.gate.code, phone)
         asking.ticket.home.fingerprint.should eq(home.signer.root.fingerprint)
@@ -108,12 +108,12 @@ describe "Burl::PhoneEngine pairing with home (plan 1507, DROID-KEY)" do
         requests.first.root.name.should eq("Galaxy S24")
         requests.first.root.fingerprint.should eq(phone.root.fingerprint)
 
-        Burl::PhoneEngine.pair_poll(app, asking, phone).should eq("waiting")
-        Burl::PhoneEngine.paired(app).should be_nil
+        Burl::PhoneEngine.pair_poll(app, app, asking, phone).should eq("waiting")
+        Burl::PhoneEngine.paired(app, app).should be_nil
 
         home.host.accept_pair!(asking.ticket.id, home.signer)
-        Burl::PhoneEngine.pair_poll(app, asking, phone).should eq("accepted")
-        paired = Burl::PhoneEngine.paired(app).not_nil!
+        Burl::PhoneEngine.pair_poll(app, app, asking, phone).should eq("accepted")
+        paired = Burl::PhoneEngine.paired(app, app).not_nil!
         paired.home_fingerprint.should eq(home.signer.root.fingerprint)
         paired.home_name.should eq("nixos")
         paired.address.should eq(home.host.base_url)
@@ -125,7 +125,7 @@ describe "Burl::PhoneEngine pairing with home (plan 1507, DROID-KEY)" do
         begin
           engine.answer(ppair_question(engine.db), 0, 0, true)
           # No code anywhere from here on: the credential is the phone's key.
-          synced = engine.sync(home.host.base_url, Burl::PhoneEngine.credential(app, phone), home.active.stable_id)
+          synced = engine.sync(home.host.base_url, Burl::PhoneEngine.credential(app, app, phone), home.active.stable_id)
           synced.answers.should eq(1)
           engine.pending.should eq(0)
         ensure
@@ -142,8 +142,8 @@ describe "Burl::PhoneEngine pairing with home (plan 1507, DROID-KEY)" do
         phone = ppair_signer("Galaxy S24")
         asking = Burl::PhoneEngine.pair_ask(home.host.base_url, home.gate.code, phone)
         home.host.refuse_pair!(asking.ticket.id)
-        Burl::PhoneEngine.pair_poll(app, asking, phone).should eq("refused")
-        Burl::PhoneEngine.paired(app).should be_nil
+        Burl::PhoneEngine.pair_poll(app, app, asking, phone).should eq("refused")
+        Burl::PhoneEngine.paired(app, app).should be_nil
         Burl::Identity::Link.linked?(home.db.db, home.signer.root.fingerprint, phone.root.fingerprint).should be_false
       end
     end
@@ -158,7 +158,7 @@ describe "Burl::PhoneEngine pairing with home (plan 1507, DROID-KEY)" do
           Burl::PhoneEngine.pair_ask(home.host.base_url, wrong, phone)
         end
         home.host.pair_requests.should be_empty
-        Burl::PhoneEngine.paired(app).should be_nil
+        Burl::PhoneEngine.paired(app, app).should be_nil
       end
     end
   end
@@ -166,7 +166,7 @@ describe "Burl::PhoneEngine pairing with home (plan 1507, DROID-KEY)" do
   it "has no credential before pairing, so it never signs for a home it is not paired with" do
     ppair_env do |app|
       expect_raises(Burl::PhoneEngine::Refused, /not paired/) do
-        Burl::PhoneEngine.credential(app, ppair_signer("Galaxy S24"))
+        Burl::PhoneEngine.credential(app, app, ppair_signer("Galaxy S24"))
       end
     end
   end
@@ -180,14 +180,14 @@ describe "Burl::PhoneEngine pairing with home (plan 1507, DROID-KEY)" do
           engine.answer(ppair_question(engine.db), 0, 0, true)
           home.stopped << phone.root.fingerprint
           expect_raises(Burl::Serve::Client::Stopped) do
-            engine.sync(home.host.base_url, Burl::PhoneEngine.credential(app, phone), home.active.stable_id)
+            engine.sync(home.host.base_url, Burl::PhoneEngine.credential(app, app, phone), home.active.stable_id)
           end
           engine.pending.should eq(1)
           ppair_answers(home.db).should be_empty
 
           # Started again on home: the same key syncs, still with no code.
           home.stopped.clear
-          engine.sync(home.host.base_url, Burl::PhoneEngine.credential(app, phone), home.active.stable_id)
+          engine.sync(home.host.base_url, Burl::PhoneEngine.credential(app, app, phone), home.active.stable_id)
           engine.pending.should eq(0)
         ensure
           engine.close
@@ -205,7 +205,7 @@ describe "Burl::PhoneEngine pairing with home (plan 1507, DROID-KEY)" do
         begin
           impostor = ppair_signer("Galaxy S24")
           ex = expect_raises(Burl::Serve::Client::Refused) do
-            engine.sync(home.host.base_url, Burl::PhoneEngine.credential(app, impostor), home.active.stable_id)
+            engine.sync(home.host.base_url, Burl::PhoneEngine.credential(app, app, impostor), home.active.stable_id)
           end
           ex.should_not be_a(Burl::Serve::Client::Stopped)
         ensure
@@ -236,7 +236,7 @@ describe "Burl::PhoneEngine signing its own answers (plan 1507, DROID-KEY AC 3)"
           on_phone = ppair_signed_writes(engine.db, phone.root.fingerprint)
           on_phone.size.should eq(1)
           Burl::Attribution.verified_author(engine.db.db, on_phone.first).should eq("Galaxy S24")
-          engine.sync(home.host.base_url, Burl::PhoneEngine.credential(app, phone), home.active.stable_id)
+          engine.sync(home.host.base_url, Burl::PhoneEngine.credential(app, app, phone), home.active.stable_id)
         ensure
           engine.close
         end
