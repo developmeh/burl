@@ -82,12 +82,18 @@ describe "Burl::PhoneEngine pulling from home (plan 1507, DROID-PULL)" do
 
           synced = engine.sync(host.base_url, gate.code, active.stable_id)
           synced.sent.not_nil!.conflict_count.should eq(0)
-          synced.forked.retired.should eq("#{first.copy_id} forgotten")
+          # The first fork is retired by the NEXT pull, never by the one
+          # that replaces it (v1.76.0's stranding): home holds both for now.
+          synced.forked.retired.should be_nil
           engine.held_copy_id.should eq(synced.forked.copy_id)
 
           answers_at(home).should eq(["Yes"])
           answers_at(engine.db).should eq(["Yes"]) # the fresh fork carries it back
-          home.db.scalar("SELECT count(*) FROM published_copies").as(Int64).should eq(1)
+          home.db.scalar("SELECT count(*) FROM published_copies").as(Int64).should eq(2)
+
+          again = engine.sync(host.base_url, gate.code, active.stable_id)
+          again.forked.retired.should eq("#{first.copy_id} forgotten")
+          home.db.scalar("SELECT count(*) FROM published_copies").as(Int64).should eq(2)
         ensure
           engine.close
         end
@@ -383,7 +389,9 @@ end
 # takes nothing back is refused before any byte when answers wait. Each
 # example counts the send hook's calls, the probe for "nothing was sent".
 describe "Burl::PhoneEngine asking home first (plan 1507, F5-A)" do
-  it "sends nothing when nothing waits, and still retires the fork it held" do
+  # Each sync retires, by its root, the copy the sync before it replaced
+  # (never the held one; v1.76.0's stranding), so home holds at most two.
+  it "sends nothing when nothing waits, and still retires the fork it replaced" do
     with_scratch_env do |app|
       with_home_serving do |home, host, gate, active|
         path = File.join(app, "phone.burl")
@@ -391,6 +399,7 @@ describe "Burl::PhoneEngine asking home first (plan 1507, F5-A)" do
         engine = Burl::PhoneEngine.open(path, "SM-S921U", app)
         begin
           engine.publish(File.join(app, "pages"))
+          replaced = nil.as(String?)
           3.times do
             held = engine.held_copy_id.not_nil!
             sends = 0
@@ -398,8 +407,9 @@ describe "Burl::PhoneEngine asking home first (plan 1507, F5-A)" do
               sending: ->(_done : Int64, _total : Int64) { sends += 1; true })
             sends.should eq(0)
             synced.sent.should be_nil
-            synced.forked.retired.should eq("#{held} forgotten")
-            served_forks(home).should eq(1)
+            synced.forked.retired.should eq(replaced.try { |id| "#{id} forgotten" })
+            served_forks(home).should be <= 2
+            replaced = held
           end
           # The control: with an answer waiting the copy is sent, and the
           # sending hook is the probe that sees it.
@@ -409,7 +419,7 @@ describe "Burl::PhoneEngine asking home first (plan 1507, F5-A)" do
             sending: ->(_done : Int64, _total : Int64) { sends += 1; true })
           sends.should be > 0
           answers_at(home).should eq(["Yes"])
-          served_forks(home).should eq(1)
+          served_forks(home).should be <= 2
         ensure
           engine.close
         end
@@ -463,6 +473,57 @@ describe "Burl::PhoneEngine asking home first (plan 1507, F5-A)" do
           sends.should eq(0)
           engine.pending.should eq(1)
           answers_at(home).should be_empty
+        ensure
+          engine.close
+        end
+      end
+    end
+  end
+end
+
+# Released v1.76.0, Paul's live home log (2026-11-22 01:54): a sync with
+# nothing to send retired the fork the phone HELD in the same /fork request
+# that built the next one, before its body was delivered. The download
+# broke, the phone kept its copy, and home had already forgotten that
+# copy's pin: the one tree they shared. The next sync's ask-first found no
+# common root, and the phone asked Paul for a fresh copy. The phone now
+# retires the copy it replaced on its previous pull, never the one it
+# holds, so a pull that breaks leaves the held copy syncable. Here a pull
+# hook that says stop is the broken download.
+describe "Burl::PhoneEngine keeping its copy syncable when a pull breaks (v1.76.0 stranding)" do
+  it "syncs again after an empty sync's pull breaks, and retires each replaced copy a sync later" do
+    with_scratch_env do |app|
+      with_home_serving do |home, host, gate, active|
+        path = File.join(app, "phone.burl")
+        first = Burl::PhoneEngine.pull_first(host.base_url, gate.code, active.stable_id, path)
+        engine = Burl::PhoneEngine.open(path, "SM-S921U", app)
+        begin
+          engine.publish(File.join(app, "pages"))
+          # A good sync replaces the first copy; nothing is retired yet.
+          engine.sync(host.base_url, gate.code, active.stable_id)
+          held = engine.held_copy_id.not_nil!
+          held.should_not eq(first.copy_id)
+
+          # The empty sync whose download breaks: the held copy must survive it.
+          expect_raises(Burl::Serve::Client::Cancelled) do
+            engine.sync(host.base_url, gate.code, active.stable_id,
+              progress: ->(_got : Int64, _total : Int64) { false })
+          end
+          engine.held_copy_id.should eq(held)
+
+          # And the next sync works, rather than finding no common root. The
+          # broken sync already retired the copy the good one replaced (safe:
+          # the phone no longer held it), so this one finds it gone.
+          synced = engine.sync(host.base_url, gate.code, active.stable_id)
+          engine.held_copy_id.should_not eq(held)
+          synced.forked.retired.not_nil!.should end_with("no fork by that id at this host")
+          # Three: the held copy (retired by the next pull), the new one, and
+          # the fork the broken pull built that never reached the phone. The
+          # phone never learned that one's id or root, so it cannot retire
+          # it: one orphan per broken download, which `burl-backend forget`
+          # releases. Home can drop these itself once a fork records its
+          # holder (ADR-0059's migration; plan 1507 backlog).
+          served_forks(home).should eq(3)
         ensure
           engine.close
         end
