@@ -15,6 +15,20 @@
 
     It also happens to say what burl is. Notes here are a tree, and a
     burl is what a tree grows around something it cannot absorb.
+
+    The rings are drawn larger than the card and cut by a circle
+    (REVIEW 1649, Paul: B, for the phone and then "I wanna use that icon
+    for the desktop app as well"; on the small sizes, "icon is fine"), so
+    the outer ring shows as a crescent. The circle is Android's adaptive
+    icon safe zone, 66 of 108 units, at the scale where this card is the
+    72 a launcher shows: 102.67 here. So the phone's icon, which is built
+    from this file's two groups, is cut exactly as this one is.
+
+    **This file is the one source of the icon.** The desktop installs it
+    and rasterises it (ui/flake-module.nix, ui/icns.nix); the Android
+    build takes `background` (made full-bleed) and `foreground` (also the
+    themed monochrome) out of it (android/flake-module.nix). Keep both
+    ids.
   -->
   <defs>
     <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1">
@@ -24,21 +38,32 @@
     <clipPath id="card">
       <rect x="16" y="16" width="224" height="224" rx="48"/>
     </clipPath>
+    <clipPath id="safe">
+      <circle cx="128" cy="128" r="102.67"/>
+    </clipPath>
   </defs>
 
-  <rect x="16" y="16" width="224" height="224" rx="48" fill="url(#wood)"/>
-
-  <g clip-path="url(#card)" fill="none" stroke="#F0DCC0" stroke-linecap="round">
-    <!-- Outer ring: nearly the card, slightly displaced up and right. -->
-    <ellipse cx="134" cy="124" rx="84" ry="90" stroke-width="20" opacity="0.7"/>
-    <!-- Inner ring: the displacement becomes obvious, and the rotation
-         is what stops the pair reading as a plain bullseye. -->
-    <ellipse cx="116" cy="140" rx="44" ry="50" stroke-width="20"
-             transform="rotate(-18 116 140)"/>
+  <g id="background">
+    <rect id="card-face" x="16" y="16" width="224" height="224" rx="48" fill="url(#wood)"/>
   </g>
 
-  <!-- The knot. Solid and large enough to still be a shape at 16px,
-       where the rings either side of it are a pixel each. -->
-  <ellipse cx="108" cy="150" rx="17" ry="19" fill="#F0DCC0"
-           transform="rotate(-18 108 150)"/>
+  <g id="foreground" clip-path="url(#card)">
+    <g clip-path="url(#safe)">
+      <!-- 1.2444 is B's 0.4 of the 108-unit adaptive canvas, at 224/72. -->
+      <g transform="translate(128 128) scale(1.2444) translate(-128 -128)">
+        <g fill="none" stroke="#F0DCC0" stroke-linecap="round">
+          <!-- Outer ring: slightly displaced up and right. -->
+          <ellipse cx="134" cy="124" rx="84" ry="90" stroke-width="20" opacity="0.7"/>
+          <!-- Inner ring: the displacement becomes obvious, and the rotation
+               is what stops the pair reading as a plain bullseye. -->
+          <ellipse cx="116" cy="140" rx="44" ry="50" stroke-width="20"
+                   transform="rotate(-18 116 140)"/>
+        </g>
+        <!-- The knot. Solid and large enough to still be a shape at 16px,
+             where the rings either side of it are a pixel each. -->
+        <ellipse cx="108" cy="150" rx="17" ry="19" fill="#F0DCC0"
+                 transform="rotate(-18 108 150)"/>
+      </g>
+    </g>
+  </g>
 </svg>

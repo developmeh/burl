@@ -169,7 +169,10 @@
           root = ./.;
           fileset = lib.fileset.unions [ ./app ./test ];
         };
-        nativeBuildInputs = [ pkgs.kotlin pkgs.jdk17 pkgs.zip ];
+        nativeBuildInputs = [ pkgs.kotlin pkgs.jdk17 pkgs.zip pkgs.librsvg pkgs.xmlstarlet ];
+        # burl's one icon (REVIEW 1649): the launcher's layers are made from
+        # it below, so the phone's icon cannot drift from the desktop's.
+        iconSvg = ../ui/assets/burl.svg;
         postPatch = lib.optionalString (mutant != null) ''
           f=app/src/co/burl/droid/MainActivity.kt
           substituteInPlace $f \
@@ -274,7 +277,29 @@
           awk '/Class descriptor/ { inside = /Lco\/burl\/droid\/PhoneKey;/ } inside && /name *: \x27sign\x27/ { found = 1 } END { exit !found }' dex.txt \
             || { echo "R8 dropped PhoneKey.sign, which libburl calls by name"; exit 1; }
           echo "dex keeps the bridge's annotation, Engine's $n JNI methods ("$ms"), PullProgress.onProgress and PhoneKey.sign"
-          $BT/aapt2 link -o base.apk -I "$JAR" --manifest AndroidManifest.xml \
+          # The launcher icon's three layers, from ui/assets/burl.svg's two
+          # groups (REVIEW 1649, Paul: B). An adaptive layer is 108 units with
+          # the middle 72 shown, so the 224-unit card becomes the middle of a
+          # 336-unit canvas (viewBox -40 -40 336 336). The background is the
+          # card made full bleed, since the launcher draws the shape; the
+          # foreground is the rings as cut in the svg; the monochrome is the
+          # foreground again, whose alpha a themed icon tints.
+          ns='-N s=http://www.w3.org/2000/svg'
+          xmlstarlet ed $ns -d '//s:g[@id="foreground"]' -u '/s:svg/@viewBox' -v '-40 -40 336 336' \
+            -u '//s:rect[@id="card-face"]/@x' -v -40 -u '//s:rect[@id="card-face"]/@y' -v -40 \
+            -u '//s:rect[@id="card-face"]/@width' -v 336 -u '//s:rect[@id="card-face"]/@height' -v 336 \
+            -d '//s:rect[@id="card-face"]/@rx' $iconSvg > ic-background.svg
+          xmlstarlet ed $ns -d '//s:g[@id="background"]' -u '/s:svg/@viewBox' -v '-40 -40 336 336' $iconSvg > ic-foreground.svg
+          grep -q 'card-face' ic-background.svg && ! grep -q 'card-face' ic-foreground.svg \
+            || { echo "ui/assets/burl.svg lost its background or foreground group"; exit 1; }
+          for d in mdpi:108 hdpi:162 xhdpi:216 xxhdpi:324 xxxhdpi:432; do
+            mkdir -p res/mipmap-''${d%%:*}
+            rsvg-convert -w ''${d##*:} -h ''${d##*:} -o res/mipmap-''${d%%:*}/ic_launcher_background.png ic-background.svg
+            rsvg-convert -w ''${d##*:} -h ''${d##*:} -o res/mipmap-''${d%%:*}/ic_launcher_foreground.png ic-foreground.svg
+            cp res/mipmap-''${d%%:*}/ic_launcher_foreground.png res/mipmap-''${d%%:*}/ic_launcher_monochrome.png
+          done
+          $BT/aapt2 compile --dir res -o res.zip
+          $BT/aapt2 link -o base.apk -I "$JAR" --manifest AndroidManifest.xml res.zip \
             --min-sdk-version 35 --target-sdk-version 37 \
             --version-code ${apkVersion.code} --version-name ${apkVersion.name}
           (cd dex && zip -q ../base.apk classes*.dex)
@@ -297,6 +322,11 @@
           grep -q "versionCode='${apkVersion.code}' versionName='${apkVersion.name}'" badging.txt \
             || { echo "the APK says $(grep -o "versionCode='[^']*' versionName='[^']*'" badging.txt), not versionCode='${apkVersion.code}' versionName='${apkVersion.name}' from VERSION"; exit 1; }
           echo "the APK is versionName ${apkVersion.name}, versionCode ${apkVersion.code}"
+          # burl's own icon (REVIEW 1649, Paul: B), an adaptive icon whose
+          # layers come from ui/assets/burl.svg: the launcher entry names it.
+          grep -q "^application: label='burl' icon='res/mipmap-anydpi-v26/ic_launcher.xml'" badging.txt \
+            || { echo "the APK names no adaptive launcher icon: $(grep '^application:' badging.txt)"; exit 1; }
+          echo "the APK's icon is the adaptive res/mipmap-anydpi-v26/ic_launcher.xml"
         '';
         installPhase = "mkdir -p $out && cp burl.apk $out/ && cp aligned.apk $out/burl-unsigned.apk";
       };
