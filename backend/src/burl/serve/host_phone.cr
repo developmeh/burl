@@ -44,16 +44,20 @@ module Burl
         note_id = Notes.new(@database.db).resolve_stable_id(stable_id)
         return refuse(context, 404, "no note #{stable_id} on this host") unless note_id
 
+        # Who this fork is for (ADR-0059 section 6): the signer, when the request
+        # was admitted by its signature (an admitted request carrying the
+        # header was), and `code` for a caller a code admitted.
+        holder = context.request.headers[SignedRequest::SIGNER_HEADER]? || "code"
         # `root=` (F5-A): the root of the copy being retired, from a phone
         # that sent nothing because nothing waited; `Fork.retire!` checks it
         # against home's own record of that fork's base.
         root = params["root"]?
         return refuse(context, 400, "root= names a tree by its 64 hex digits") if root && !root.matches?(/\A[0-9a-f]{64}\z/)
-        retired = params["retire"]?.try { |copy_id| {copy_id, Fork.retire!(@database, copy_id, root)} }
+        retired = params["retire"]?.try { |copy_id| {copy_id, Fork.retire!(@database, copy_id, root, holder)} }
 
         path = File.join(@spool, "burl-fork-#{Process.pid}-#{Random::Secure.hex(6)}.burl")
         result = begin
-          fork_file(note_id, stable_id, path)
+          fork_file(note_id, stable_id, path, holder)
         rescue ex : Fork::Error
           return refuse(context, 409, ex.message || "the fork could not be written")
         end
@@ -94,17 +98,17 @@ module Burl
       # small transactions. Otherwise built and recorded in this process,
       # as it was before. A child that cannot be started falls back to the
       # second, so a missing `burl-backend` costs the freeze, not the sync.
-      private def fork_file(note_id : Int64, stable_id : String, path : String) : Fork::Result
+      private def fork_file(note_id : Int64, stable_id : String, path : String, holder : String) : Fork::Result
         exe = @fork_exe
-        return Fork.write!(@database, note_id, path, reason: Fork::SERVED_REASON) if exe.nil? || @database.in_memory?
+        return Fork.write!(@database, note_id, path, reason: Fork::SERVED_REASON, holder: holder) if exe.nil? || @database.in_memory?
         built = begin
           Fork::Child.build(exe, @database.path, stable_id, path)
         rescue ex : Fork::Child::Unavailable
           log("fork child unavailable, building here: #{ex.message}")
-          return Fork.write!(@database, note_id, path, reason: Fork::SERVED_REASON)
+          return Fork.write!(@database, note_id, path, reason: Fork::SERVED_REASON, holder: holder)
         end
         begin
-          Fork.adopt!(@database, built.copy_id, path, reason: Fork::SERVED_REASON)
+          Fork.adopt!(@database, built.copy_id, path, reason: Fork::SERVED_REASON, holder: holder)
         rescue ex
           File.delete?(path)
           raise ex

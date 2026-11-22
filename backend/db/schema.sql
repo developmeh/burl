@@ -1245,14 +1245,38 @@ CREATE UNIQUE INDEX merkle_roots_one_live ON merkle_roots (kind) WHERE kind = 'l
 -- finds nothing to do, draining *newer* work from the same lineage is
 -- allowed, and a file whose claimed lineage does not chain from its
 -- consumed root is refused.
+--
+-- `holder` (v37, ADR-0059 section 6) is who a served fork was made for: the
+-- admitted signer's root fingerprint, the literal `code` for a caller
+-- admitted by a code, NULL for a fork a person made and for every row
+-- written before v37. `Fork.retire!` refuses a retire by another holder.
 CREATE TABLE published_copies (
     copy_id       TEXT PRIMARY KEY,
     fork_root     BLOB NOT NULL,
     is_copy       INTEGER NOT NULL DEFAULT 0 CHECK (is_copy IN (0, 1)),
     consumed_at   TEXT,
     consumed_root BLOB,
-    created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    holder        TEXT
 ) STRICT;
+
+-- Which notebook this is, for links and for nothing else (ADR-0059, plan
+-- 1629 D12 and D13): minted once, 16 random bytes in lowercase hex, when a
+-- notebook is created or first migrated to v37. A `cp`, a snapshot and a
+-- published copy carry the file and so the id; a fork is given its home's
+-- explicitly (`Fork.write!`); a drain never touches it, because it is in
+-- no table `Import.union_identity!` unions. It is outside the Merkle tree,
+-- so it moves no hash and decides nothing about what can merge or relate
+-- (ADR-0034 section 2 stays the only rule for that).
+--
+-- One page: `WITHOUT ROWID`, keyed on the singleton column, so SQLite makes
+-- no autoindex for it. Every notebook size the render goldens draw moves
+-- with the pages the schema takes (v36 added 8.0 KB to every footer), so
+-- the id costs one page and not three.
+CREATE TABLE notebook_identity (
+    one INTEGER NOT NULL PRIMARY KEY DEFAULT 1 CHECK (one = 1),
+    id  TEXT NOT NULL CHECK (length(id) = 32)
+) STRICT, WITHOUT ROWID;
 
 -- One row per drain event. Lineage, version and import event are three
 -- different things (two copies published from one byte-identical state
@@ -2302,4 +2326,10 @@ CREATE TRIGGER objects_keep_annotated BEFORE DELETE ON objects
 -- `notes_updated_at_idx` and `notes_archived_idx`. Nothing hashed moves,
 -- so nothing rehashes. This line and `Migrate::CURRENT_VERSION` moved in
 -- the same edit as the trigger and the indexes.
-PRAGMA user_version = 36;
+--
+-- **37 is a notebook's id and a served fork's holder** (plan 1629,
+-- ADR-0059): `notebook_identity`, one row outside the hash, and
+-- `published_copies.holder`. Nothing hashed moves, so nothing rehashes. This
+-- line and `Migrate::CURRENT_VERSION` moved in the same edit as the table and
+-- the column.
+PRAGMA user_version = 37;

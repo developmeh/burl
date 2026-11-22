@@ -174,7 +174,12 @@ describe Burl::Database do
           # 101 -> 103 with v36 (plan 1509): `notes_updated_at_idx` and
           # `notes_archived_idx`. The FTS trigger is replaced, not added,
           # so it is not counted again.
-          objects.should eq(103)
+          #
+          # 103 -> 104 with v37 (plan 1629, ADR-0059): `notebook_identity`, a
+          # `WITHOUT ROWID` table whose primary key is the table itself, so no
+          # `sqlite_autoindex_*` is listed for it. `published_copies.holder` is
+          # a column, not an object.
+          objects.should eq(104)
         ensure
           db.close
         end

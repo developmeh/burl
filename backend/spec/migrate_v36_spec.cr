@@ -94,7 +94,7 @@ describe "migration v36 (plan 1509)" do
         fresh = Burl::Database.create(fresh_path)
         begin
           v36_raw(path) do |raw|
-            raw.scalar("PRAGMA user_version").as(Int64).should eq 36
+            raw.scalar("PRAGMA user_version").as(Int64).should eq Burl::Migrate::CURRENT_VERSION.to_i64 # past 36 since v37 (the step under test is v36's)
             v36_schema(raw).should eq(v36_schema(fresh.db))
             raw.scalar("SELECT sql FROM sqlite_schema WHERE name = 'notes_fts_au'").as(String)
               .should contain("AFTER UPDATE OF id, title, body, format ON notes")

@@ -297,7 +297,14 @@ module Burl
     # 2026-11-20): `notes_fts_au` fires only on the columns it reads, and
     # `notes` gains `notes_updated_at_idx` and `notes_archived_idx`.
     # Nothing hashed moves, so no rehash. See `#to_v36`.
-    CURRENT_VERSION = 36
+    #
+    # **37 is a notebook's id and a served fork's holder** (plan 1629,
+    # ADR-0059, Paul's D12 and D13): the table `notebook_identity` and the
+    # column `published_copies.holder`. Both outside the hash, so no
+    # rehash, and both are structure older builds do not declare, so every
+    # burl at 36 or older opens a v37 file read-only (ADR-0025). See
+    # `#to_v37`.
+    CURRENT_VERSION = 37
 
     # The format a `.burl` is stamped with, read off its SQLite header
     # (`PRAGMA user_version` is the four big-endian bytes at offset 60),
@@ -776,6 +783,10 @@ module Burl
               # the old one, and nothing here is hashed, so anywhere
               # relative to the rehash.
               migrated = true if step(span, "v36") { to_v36(conn) }
+              # v37 (plan 1629, ADR-0059): the notebook id and the holder of a
+              # served fork. Both outside the hash, so anywhere relative to
+              # the rehash.
+              migrated = true if step(span, "v37") { to_v37(conn) }
               # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
               # and **it has no version number at all** -- not even a
               # skipped one. See `#live_tree_current?` for why the tag on
@@ -4157,6 +4168,44 @@ module Burl
       sql = conn.query_one?(
         "SELECT sql FROM sqlite_schema WHERE type = 'trigger' AND name = 'notes_fts_au'", as: String?)
       sql.nil? || !sql.includes?("UPDATE OF")
+    end
+
+    # v37 (plan 1629, ADR-0059; Paul's D12 and D13). Each part is guarded on
+    # its own, `#to_v15`'s lesson, so a file that met a build between them
+    # gains only what it lacks:
+    #
+    # - `notebook_identity`, one row on one page (`WITHOUT ROWID`), outside the Merkle tree: which
+    #   notebook this is, for links and for nothing else. The DDL is
+    #   `schema.sql`'s, literally.
+    # - `published_copies.holder`, by `ALTER TABLE ADD COLUMN`, so it is the
+    #   last column, as `schema.sql` has it. NULL on every row that exists:
+    #   a served fork a v36 build made has no holder, and `Fork.retire!`
+    #   keeps today's rule for it (any admitted caller, once it has
+    #   drained), so a migrated file keeps every fork it holds.
+    # - the id, minted once from `Random::Secure`: sixteen bytes, lowercase
+    #   hex. Never minted again for a file that has one, so two opens of the
+    #   same file agree, and two copies made before this step each mint
+    #   their own (Paul's D13: they are different notebooks to links).
+    private def self.to_v37(conn : DB::Connection) : Bool
+      changed = false
+      unless table?(conn, "notebook_identity")
+        conn.exec <<-SQL
+          CREATE TABLE notebook_identity (
+              one INTEGER NOT NULL PRIMARY KEY DEFAULT 1 CHECK (one = 1),
+              id  TEXT NOT NULL CHECK (length(id) = 32)
+          ) STRICT, WITHOUT ROWID
+          SQL
+        changed = true
+      end
+      if table?(conn, "published_copies") && !column?(conn, "published_copies", "holder")
+        conn.exec "ALTER TABLE published_copies ADD COLUMN holder TEXT"
+        changed = true
+      end
+      if conn.scalar("SELECT count(*) FROM notebook_identity").as(Int64).zero?
+        conn.exec "INSERT INTO notebook_identity (id) VALUES (?)", Random::Secure.hex(16)
+        changed = true
+      end
+      changed
     end
 
     # A recipe runs only once a person on this machine has accepted its
