@@ -31,9 +31,25 @@
 # builders and builds locally.
 { inputs, ... }:
 {
-  perSystem = { pkgs, lib, system, ... }:
+  perSystem = { pkgs, lib, system, burlVersion, ... }:
     let
       enabled = system == "x86_64-linux";
+
+      # The APK's version, from VERSION like every other artifact (v1.76.0
+      # attaches a signed APK to its tag; Paul's ruling). versionName is
+      # VERSION itself; versionCode must only grow, so it is
+      # major*10000 + minor*100 + patch (1.75.0 -> 17500), and a minor or
+      # patch of 100 or more would break that order, so it stops the build.
+      apkVersion =
+        let
+          parts = map lib.toInt (lib.splitString "." burlVersion);
+          major = builtins.elemAt parts 0;
+          minor = builtins.elemAt parts 1;
+          patch = builtins.elemAt parts 2;
+        in
+        assert lib.assertMsg (builtins.length parts == 3 && minor < 100 && patch < 100)
+          "VERSION ${burlVersion} is not MAJOR.MINOR.PATCH with MINOR and PATCH under 100, so it has no versionCode";
+        { name = burlVersion; code = toString (major * 10000 + minor * 100 + patch); };
 
       unfreeNames = [
         "android-sdk-build-tools" "android-sdk-cmdline-tools" "android-sdk-ndk"
@@ -148,7 +164,7 @@
       # They are passthru attributes of packages.burl-android, never packages.
       mkApk = mutant: pkgs.stdenv.mkDerivation {
         pname = "burl-android" + lib.optionalString (mutant != null) "-mutant-${mutant}";
-        version = "0.1.0";
+        version = apkVersion.name;
         src = lib.fileset.toSource {
           root = ./.;
           fileset = lib.fileset.unions [ ./app ./test ];
@@ -259,7 +275,8 @@
             || { echo "R8 dropped PhoneKey.sign, which libburl calls by name"; exit 1; }
           echo "dex keeps the bridge's annotation, Engine's $n JNI methods ("$ms"), PullProgress.onProgress and PhoneKey.sign"
           $BT/aapt2 link -o base.apk -I "$JAR" --manifest AndroidManifest.xml \
-            --min-sdk-version 35 --target-sdk-version 37 --version-code 1 --version-name 0.1.0
+            --min-sdk-version 35 --target-sdk-version 37 \
+            --version-code ${apkVersion.code} --version-name ${apkVersion.name}
           (cd dex && zip -q ../base.apk classes*.dex)
           mkdir -p lib/arm64-v8a && cp ${engine}/lib/libburl.so lib/arm64-v8a/
           zip -q -0 base.apk lib/arm64-v8a/libburl.so
@@ -274,6 +291,12 @@
             -alias burl -keyalg RSA -keysize 2048 -validity 365 -dname CN=burl-build
           $BT/apksigner sign --ks build.jks --ks-pass pass:burlbuild --out burl.apk aligned.apk
           $BT/apksigner verify burl.apk
+          # The version a phone shows and compares on install, read back
+          # out of the built APK, not trusted from the link's flags.
+          $BT/aapt2 dump badging burl.apk > badging.txt
+          grep -q "versionCode='${apkVersion.code}' versionName='${apkVersion.name}'" badging.txt \
+            || { echo "the APK says $(grep -o "versionCode='[^']*' versionName='[^']*'" badging.txt), not versionCode='${apkVersion.code}' versionName='${apkVersion.name}' from VERSION"; exit 1; }
+          echo "the APK is versionName ${apkVersion.name}, versionCode ${apkVersion.code}"
         '';
         installPhase = "mkdir -p $out && cp burl.apk $out/ && cp aligned.apk $out/burl-unsigned.apk";
       };
