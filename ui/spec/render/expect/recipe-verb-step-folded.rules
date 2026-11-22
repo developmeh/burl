@@ -1,0 +1,14 @@
+# Plan 430 slice 4b (item 3, frame vn-step-folded): step on the call runs
+# the whole verb as one step. Predicted: paused before line 4, the call
+# written; the change column says what it called and how many steps ran,
+# and the verb's own bindings once, dimmed.
+mode Tree
+selected 0
+row 0 title Tidy the inbox
+recipe_run_panel steps
+recipe_run_bar step through | step, continue, stop | step 2 of 3  .  real run, paused
+recipe_run_step 1 ok  line 3  Archive both  written
+recipe_run_step 2 >  line 4  Rename
+recipe_run_line line 3 called Archive both, which ran 2 steps:
+recipe_run_line Its own bindings, gone when it returned:
+recipe_run_line + move Inbox 2026-08-23 under a new Archive section

@@ -168,8 +168,41 @@ module Burl
         foresee_all(@records.map(&.step))
       end
 
-      private def foresee_all(steps : Array(Step)) : Array(Foresight)
+      # A verb note previewed on its own, its slots given `values` (REVIEW
+      # 1528 item 5, Paul: "(b) Preview it with values you give"). Its
+      # steps are previewed in the scope a call would give them -- the date
+      # words and its slots -- writing nothing. A step that reads a slot
+      # with no value says so, as one that reads a value an earlier step
+      # binds waits on it. There is no run: a verb note runs when a recipe
+      # calls it, under that recipe's acceptance. A string, as `.plan`'s,
+      # when it cannot be previewed at all.
+      def self.preview_verb(notes : Notes, vocabulary : Vocabulary, verb_id : Int64,
+                            values : Hash(String, Value), today : Time) : Array(Foresight) | String
+        verb = vocabulary.verb_notes[verb_id]? || return "This note is not a verb note."
+        count = vocabulary.verb_problems(verb_id)
+        return problems(count) if count > 0
+        slots = verb.phrase.try(&.slots) || [] of Verbs::Slot
+        new(notes, steps_of(verb.doc, vocabulary), vocabulary, today).preview_given(slots, values)
+      end
+
+      protected def preview_given(slots : Array(Verbs::Slot), values : Hash(String, Value)) : Array(Foresight)
+        unset = [] of String
+        slots.each do |slot|
+          if value = values[slot.name]?
+            @bindings[slot.name] = value
+          else
+            unset << slot.name
+          end
+        end
+        foresee_all(@records.map(&.step), unset)
+      end
+
+      # Each step's foresight, in order. `unset` names slots no value was
+      # given for: a step that reads one waits on it. Line 0 in `waiting`
+      # stands for "a value you give", never a line of the note.
+      private def foresee_all(steps : Array(Step), unset : Array(String) = [] of String) : Array(Foresight)
         waiting = {} of String => Int32
+        unset.each { |name| waiting[name] = 0 }
         steps.map do |step|
           if name = step.bind
             waiting[name] = step.line
@@ -181,7 +214,9 @@ module Burl
       private def foresee(step : Step, waiting : Hash(String, Int32)) : Foresight
         none = [] of Verbs::Change
         if name = waited_name(step, waiting)
-          return Foresight.new(step, none, [] of String, "known once line #{waiting[name]} has run")
+          line = waiting[name]
+          return Foresight.new(step, none, [] of String, "needs a value for #{name}") if line.zero?
+          return Foresight.new(step, none, [] of String, "known once line #{line} has run")
         end
         return foresee_call(step) if step.verb_note
         verb = verb_of(step) || return Foresight.new(step, none, [] of String, "no verb runs this step")

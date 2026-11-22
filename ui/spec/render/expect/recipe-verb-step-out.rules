@@ -1,0 +1,11 @@
+# Plan 430 slice 4b (item 3: "if we step into we also get a step out"):
+# step into the call, then step out. Predicted: the rest of the verb ran,
+# the run is paused after the call back in the recipe, with neither step
+# into nor step out on the bar.
+mode Tree
+selected 0
+row 0 title Tidy the inbox
+recipe_run_panel steps
+recipe_run_bar step through | step, continue, stop | step 2 of 3  .  real run, paused
+recipe_run_step 1 ok  line 3  Archive both  written
+recipe_run_step 2 >  line 4  Rename
