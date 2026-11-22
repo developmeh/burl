@@ -30,6 +30,28 @@ module Burl
       # What `retire=` did: the copy id and `Fork::Retired#message`.
       RETIRED_HEADER = "X-Burl-Retired"
 
+      # Whether a phone's fork is still what a fresh fork would be (plan
+      # 1507, F5-B, option D on note 1652; Paul: "why can't the home and
+      # phone just exchange their hash tables"). GET, read-only, behind the
+      # same gate and `@forks_enabled` as the fork it saves. `have=` is the
+      # phone's `Fork::Fresh.of_copy`; home computes `Fork::Fresh.of_home`
+      # from its live tables (about a millisecond, 1652) and answers 204
+      # when they match, or 412 with `FRESH_HEADER`. Nothing is stored and
+      # no holder is needed: every mismatch only costs a pull, as before.
+      FRESH_ROUTE = "/fresh"
+
+      # Why a fork is not current: "changed", or "unknown" when home could
+      # not say (guidance it cannot carry).
+      FRESH_HEADER = "X-Burl-Fork"
+
+      # The phone's two GET routes, dispatched from `host.cr` on one line and
+      # chosen here, so `host.cr` stays under the 500-line shape limit.
+      PHONE_READS = {TITLES_ROUTE, FRESH_ROUTE}
+
+      private def serve_phone_read(context : HTTP::Server::Context, path : String) : Nil
+        path == FRESH_ROUTE ? serve_fresh(context) : serve_titles(context)
+      end
+
       # POST /fork?note=<stable id>[&retire=<copy id>]: a fork of that note
       # and its subtree, written for the caller, recorded and pinned at home
       # with `Fork::SERVED_REASON`, and streamed back with its copy id and
@@ -114,6 +136,27 @@ module Burl
           raise ex
         end
         built
+      end
+
+      # GET /fresh?note=<stable id>&have=<digest>: 204 when the phone's
+      # fork of that note is what a fresh fork would be now, 412 otherwise.
+      private def serve_fresh(context : HTTP::Server::Context) : Nil
+        return refuse(context, 403, "forking is disabled on this host") unless @forks_enabled
+        params = context.request.query_params
+        stable_id = params["note"]?
+        have = params["have"]?
+        return refuse(context, 400, "GET #{FRESH_ROUTE}?note=<stable id>&have=<digest>") unless stable_id && have
+        note_id = Notes.new(@database.db).resolve_stable_id(stable_id)
+        return refuse(context, 404, "no note #{stable_id} on this host") unless note_id
+        now = Fork::Fresh.of_home(@database, note_id)
+        if now && now == have # rule:freshequal
+          context.response.status_code = 204
+          log("204 #{FRESH_ROUTE} #{stable_id}: current")
+        else
+          context.response.headers[FRESH_HEADER] = now ? "changed" : "unknown"
+          context.response.status_code = 412
+          log("412 #{FRESH_ROUTE} #{stable_id}: #{now ? "changed" : "unknown"}")
+        end
       end
 
       # GET /titles: `{"notes": [{"id", "parent", "title", "count"}]}`,

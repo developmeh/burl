@@ -306,7 +306,7 @@ fun jni_sync = "Java_co_burl_droid_Engine_sync"(env : LibJNI::JNIEnv, this : Voi
     synced = BurlJni.engine.sync(BurlJni.from_jstring(env, base_url), BurlJni.from_jstring(env, code),
       BurlJni.from_jstring(env, note), BurlJni.progress(env, listener), BurlJni.progress(env, listener, "onSend"))
     [synced.answers, synced.sent.try(&.import_id) || "", synced.sent.try(&.conflict_count) || 0,
-     synced.forked.retired || "", synced.forked.copy_id].join('\t')
+     synced.forked.try(&.retired) || "", synced.forked.try(&.copy_id) || ""].join('\t')
   end
 end
 
@@ -562,7 +562,7 @@ fun jni_sync_signed = "Java_co_burl_droid_Engine_syncSigned"(env : LibJNI::JNIEn
     synced = BurlJni.engine.sync(paired.address, credential, BurlJni.from_jstring(env, note), BurlJni.progress(env, listener),
       BurlJni.progress(env, listener, "onSend"))
     [synced.answers, synced.sent.try(&.import_id) || "", synced.sent.try(&.conflict_count) || 0,
-     synced.forked.retired || "", synced.forked.copy_id].join('\t')
+     synced.forked.try(&.retired) || "", synced.forked.try(&.copy_id) || ""].join('\t')
   end
 end
 

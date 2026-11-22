@@ -101,6 +101,24 @@ module Burl
       # many notes a fork of it carries (plan 1507, DROID-PULL).
       record Title, id : String, parent : String?, title : String, count : Int32
 
+      # Whether the phone's fork of `stable_id`, whose digest is `have`
+      # (`Fork::Fresh.of_copy`), is still current at home (F5-B, note
+      # 1652). False for "changed" (412), and for a home that cannot say:
+      # an older one with no such route (404), or one with forks off
+      # (403). Either way the phone pulls, as it always did. Any other
+      # refusal (unlinked, stopped) is raised, as a pull would raise it.
+      def self.fresh?(base_url : String, code : Credential, stable_id : String, have : String) : Bool
+        query = URI::Params.build do |params|
+          params.add "note", stable_id
+          params.add "have", have
+        end
+        get(base_url, "#{Host::FRESH_ROUTE}?#{query}", code)
+        true
+      rescue ex : Refused
+        raise ex unless {403, 404, 412}.includes?(ex.status) # rule:freshunknown
+        false
+      end
+
       # Every note's title, parent first, proved to come from `identity`.
       def self.titles(base_url : String, code : Credential, identity : Identity) : Array(Title)
         nonce = Random::Secure.hex(16)

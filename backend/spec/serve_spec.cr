@@ -297,8 +297,13 @@ describe Burl::Serve do
       # Paul's ruling that the link prompts and never imports (#149).
       # What it may do here is `GET` and write no row, and the specs
       # under "the import link" hold it to that.
+      #
+      # `/fresh` (plan 1507, F5-B, note 1652) was decided the same way: a
+      # GET that compares two digests and writes nothing, so a phone keeps
+      # a copy home says is current instead of pulling a fork it does not
+      # need. It drains, resolves and merges nothing.
       Burl::Serve::Host::ROUTES.should eq(
-        ["/", "/host", "/roots", "/burl", "/file/:hash", "/session", "/receive", "/import-link", "/fork", "/titles", "/nonce", "/pair", "/pair/:id"])
+        ["/", "/host", "/roots", "/burl", "/file/:hash", "/session", "/receive", "/import-link", "/fork", "/titles", "/fresh", "/nonce", "/pair", "/pair/:id"])
       (Burl::Serve::Host::ROUTES - ["/import-link"]).each do |route|
         route.should_not match(/resolve|import|drain|upload|merge|conflict/i)
       end
