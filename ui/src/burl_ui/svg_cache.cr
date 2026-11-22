@@ -64,9 +64,8 @@ module Burl
         failure : Failure? = nil
 
       # Why a child-drawn picture failed, beside resvg refusing it (plan 418
-      # slice 2). Carried so that what the note says for each can follow
-      # Paul's answer on 418 ("what should an SVG that timed out or crashed
-      # say") without touching the drawing; until then all draw as today.
+      # slice 2). Either draws as "could not be drawn", where resvg refusing the
+      # document draws as "not an image".
       enum Failure
         Timeout
         Crash

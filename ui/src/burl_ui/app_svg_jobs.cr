@@ -171,9 +171,9 @@ module Burl
             @svg_parsed << key
             @svg_textures.store(key, landed.width, landed.raster, natural, landed.took)
           else
-            # A timeout or a crash in the child (`landed.failure`) draws as
-            # resvg refusing it does, until Paul answers on plan 418.
-            @svg_sizes[key] = ImageFailure::Undecodable
+            # A timeout or a crash in the child says "could not be drawn"; resvg
+            # refusing the document says "not an image" (plan 418).
+            @svg_sizes[key] = landed.failure ? ImageFailure::NotDrawn : ImageFailure::Undecodable
           end
           @svg_generation += 1
         end
