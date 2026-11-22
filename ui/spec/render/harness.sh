@@ -104,7 +104,12 @@ HARNESS_WINDOW=800x450
 # census counts every file there as a golden), written by every
 # recording and compared here per scenario. It holds one block of lines
 # per renderer, blocks apart by a blank line; a recording keeps the
-# blocks it finds and adds its own. A block's lines:
+# blocks it finds and refuses to add its own. A renderer is listed by
+# hand, once somebody has rendered the corpus on it with FUZZ=0 in the
+# environment and every scenario passed. ADD_RENDERER=1 lets a local
+# recording add itself, for whoever is about to make that measurement
+# (the Xeon 8375C was listed this way, after 1395 of 1395 passed at
+# FUZZ=0 on 2026-11-22). A block's lines:
 #
 #   pin         the GL library path the caller pinned (RENDER_GL), or
 #               `host`/`none` when it pinned nothing
@@ -264,6 +269,36 @@ if [ -n "${RENDERER_FILE:-}" ] && [ -f "$RENDERER_FILE" ]; then
   done <"$RENDERER_FILE"
   if [ -n "$block" ]; then nblock=$((nblock + 1)); add_recorded "$block" "$nblock"; fi
   unset block line nblock
+fi
+
+# A recording on a renderer the file does not list would add it unmeasured,
+# which is how a CPU nobody had compared came to be trusted at FUZZ=0.
+# So it is refused, before a frame is drawn, on the lines known now (pin,
+# cpu, isa); `first_fp` is checked again at the end for gl and
+# rasteriser, which only a drawn frame can say. A file that lists
+# nothing is a first recording, and is let through.
+add_renderer_refusal() {
+  echo "FAIL: this recording's renderer is not one $RENDERER_FILE lists, so it would add it unmeasured."
+  echo "      Render the corpus on it with FUZZ=0 in the environment; if every scenario passes,"
+  echo "      add its block to the file by hand. ADD_RENDERER=1 lets a local recording add it,"
+  echo "      for whoever is about to make that measurement. This renderer reads:"
+}
+if [ "$UPDATE_GOLDEN" = "1" ] && [ "${ADD_RENDERER:-0}" != 1 ] \
+   && [ "${#recorded_fps[@]}" -gt 0 ]; then
+  host_listed=0
+  for r in "${recorded_fps[@]}"; do
+    # Every one of this host's lines is a line of the block.
+    if [ -z "$(LC_ALL=C comm -23 <(printf '%s\n' "$host_fp" | LC_ALL=C sort) \
+                 <(printf '%s\n' "$r" | grep -E '^(pin|cpu|isa):' | LC_ALL=C sort))" ]; then
+      host_listed=1
+    fi
+  done
+  if [ "$host_listed" = 0 ]; then
+    add_renderer_refusal
+    printf '%s\n' "$host_fp" | sed 's/^/    /'
+    exit 1
+  fi
+  unset host_listed r
 fi
 
 gate_fuzz=""        # the FUZZ this scenario is compared at
@@ -1461,12 +1496,17 @@ if [ "$UPDATE_GOLDEN" = "1" ]; then
     printf '%s\n' "$first_fp" | grep ': unknown$' | sed 's/^/    /'
     exit 1
   fi
-  # The renderers already listed are kept, and this one is added if it is
-  # new. A kept renderer that no longer draws these frames byte for byte
-  # then fails at FUZZ=0 on its next run, which is the loud direction.
+  # The renderers already listed are kept. This one is added only when the
+  # file listed nothing, or ADD_RENDERER=1 (see add_renderer_refusal). A kept
+  # renderer that no longer draws these frames byte for byte then fails at
+  # FUZZ=0 on its next run, which is the loud direction.
   if [ -n "$first_fp" ]; then
     if is_recorded "$first_fp"; then
       fp_news="already listed"
+    elif [ "${#recorded_fps[@]}" -gt 0 ] && [ "${ADD_RENDERER:-0}" != 1 ]; then
+      add_renderer_refusal
+      printf '%s\n' "$first_fp" | sed 's/^/    /'
+      exit 1
     else
       recorded_fps+=("$first_fp")
       fp_news="added"
@@ -1474,7 +1514,7 @@ if [ "$UPDATE_GOLDEN" = "1" ]; then
     { echo "# The renderers the goldens beside this file were recorded by, one block"
       echo "# each, written by ui/spec/render/harness.sh. A run whose renderer matches"
       echo "# every line of one block is compared at FUZZ=0, any other at the"
-      echo "# fallback. A recording keeps the blocks here and adds its own. Delete a"
+      echo "# fallback. A recording keeps the blocks here; a renderer is added by hand. Delete a"
       echo "# block to retire its renderer; do not edit one."
       k=0
       for r in "${recorded_fps[@]}"; do

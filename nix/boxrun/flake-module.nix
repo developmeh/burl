@@ -268,6 +268,22 @@
           touch $out
         '';
 
+      # `just box-goldens` and `just box-render` ask the router for a builder
+      # that carries burl-render-exact (plan 281, BOXGOLDENS), so a recording
+      # is never planned onto a builder whose renderer is unmeasured.
+      # box-needs-spec.sh stubs the build-slot wrapper, so it builds nothing
+      # and asks no builder.
+      checks.burl-box-needs = pkgs.runCommand "burl-box-needs"
+        { nativeBuildInputs = [ pkgs.bash pkgs.git pkgs.coreutils pkgs.gnugrep pkgs.gnused ]; }
+        ''
+          rc=0
+          bash ${./box-needs-spec.sh} ${./box-goldens.sh} ${./box-render.sh} > $TMPDIR/spec.log 2>&1 || rc=$?
+          cat $TMPDIR/spec.log
+          [ "$rc" = 0 ] || exit 1
+          grep -q '^4 ok, 0 not ok$' $TMPDIR/spec.log
+          touch $out
+        '';
+
       checks.burl-box-spec-narrowing = pkgs.runCommand "burl-box-spec-narrowing"
         {
           evaluated = map

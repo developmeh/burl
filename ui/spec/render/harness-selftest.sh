@@ -185,7 +185,7 @@ printf '#!%s\nexit 0\n' "$BASH" >"$work/region-drawn-check.sh"
 chmod +x "$work/render-rules" "$work/region-drawn-check.sh"
 : >"$work/regions.cr"
 
-for name in ok dropped noshot nonzero blank nomanifest wrongsize wrongmanifest wrongshot nowindow goldensize stale shaderlog bigseed bigseed-under mbseed mbseed-under untitledseed misaimed rulesred pixelmoved pixelplain fixdir fixflat fixnodir fixnofile fixdots fixbracket fixstar fixslash fixdirstar p1 p2 p3 p4 p5 p6 p7 pdie gate-record gate-exact gate-foreign gate-list gate-list-first gate-none2 gate-keep gate-dedup gate-crlf gate-spaces gate-twice gate-fused; do
+for name in ok dropped noshot nonzero blank nomanifest wrongsize wrongmanifest wrongshot nowindow goldensize stale shaderlog bigseed bigseed-under mbseed mbseed-under untitledseed misaimed rulesred pixelmoved pixelplain fixdir fixflat fixnodir fixnofile fixdots fixbracket fixstar fixslash fixdirstar p1 p2 p3 p4 p5 p6 p7 pdie gate-record gate-exact gate-foreign gate-list gate-list-first gate-none2 gate-refuse gate-refuse-late gate-keep gate-dedup gate-crlf gate-spaces gate-twice gate-fused; do
   : >"$work/expect/$name.rules"
   cp "$fix/drawn.png" "$work/golden/$name.png"
 done
@@ -519,8 +519,8 @@ parallel_case region-bogus 1 $? "FAIL: REGION_SWEEP=half; it is full or partial"
 # passes, at the fallback; the GATE line is what each case reads.
 rf="$work/gate.renderer"
 blocks() { grep -v '^#' "$1" | awk -v RS= 'END { print NR }'; }
-gate_run() { # case, wanted line, [UPDATE_GOLDEN]
-  UPDATE_GOLDEN="${3:-0}" RENDERER_FILE="$rf" expect "$1" 0 "$2"
+gate_run() { # case, wanted line, [UPDATE_GOLDEN], [ADD_RENDERER]
+  UPDATE_GOLDEN="${3:-0}" ADD_RENDERER="${4:-0}" RENDERER_FILE="$rf" expect "$1" 0 "$2"
 }
 rm -f "$rf"
 gate_run gate-record "RENDERER fingerprint written to $rf (added; 1 renderer(s) listed)" 1
@@ -542,9 +542,32 @@ gate_run gate-list-first "GATE 1 scenario(s) compared exactly (FUZZ=0), 0 at"
 # Two foreign blocks: the mismatch is shown against each.
 printf '%s\n\n%s\n' "$foreign" "$foreign2" >"$rf"
 gate_run gate-none2 "  against recorded renderer 2 of 2:"
-# A recording keeps the foreign block and adds this host's ...
+# A recording on a renderer the file does not list is refused (plan 281,
+# BOXGOLDENS): by what is known before a frame is drawn (the cpu), and
+# again at the end by what only a drawn frame says (the GL version). The
+# file is left as it was and the case that adds nothing says "added" never.
+refuse_case() { # case, the file's content, wanted
+  printf '%s\n' "$2" >"$rf"
+  before="$(cat "$rf")"
+  if ! UPDATE_GOLDEN=1 ADD_RENDERER=0 RENDERER_FILE="$rf" run "$1" "$work/out-$1" \
+     && grep -qF "FAIL: this recording's renderer is not one $rf lists" "$work/$1.log" \
+     && [ "$(cat "$rf")" = "$before" ] && ! grep -qF "RENDERER fingerprint written" "$work/$1.log"; then
+    echo "ok   case $1: refused, $3, the file untouched"
+  else
+    echo "FAIL case $1: not refused, or the file changed, or it said it wrote"; failures=$((failures + 1))
+    sed 's/^/    /' "$work/$1.log"
+  fi
+}
+refuse_case gate-refuse "$foreign" "an unlisted cpu"
+# The cpu is listed, the GL version is not: only the end can tell.
+refuse_case gate-refuse-late "$(sed 's/^gl: .*/gl: 0.0 Some Other GL/' <<<"$ours")" "an unlisted GL version"
+if ! grep -qF "against" "$work/gate-refuse-late.log" && ! grep -qF "gl: " "$work/gate-refuse-late.log"; then
+  echo "FAIL case gate-refuse-late: the refusal does not print the renderer it refused"; failures=$((failures + 1))
+fi
+# A recording keeps the foreign block and, told to (ADD_RENDERER=1, for
+# whoever is about to measure it), adds this host's ...
 printf '# a comment\n%s\n' "$foreign" >"$rf"
-gate_run gate-keep "RENDERER fingerprint written to $rf (added; 2 renderer(s) listed)" 1
+gate_run gate-keep "RENDERER fingerprint written to $rf (added; 2 renderer(s) listed)" 1 1
 if [ "$(blocks "$rf")" != 2 ] || ! grep -qxF "cpu: Some Other CPU" "$rf"; then
   echo "FAIL case gate-keep: wanted 2 blocks, the foreign one kept; the file reads:"; sed 's/^/    /' "$rf"
   failures=$((failures + 1))

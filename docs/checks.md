@@ -206,6 +206,7 @@ machine, because every outside service is stubbed.
 | `burl-box-spec-narrowing` | `just box-spec FILE` runs exactly that file's examples, and a broken sibling file does not hide them. | The narrowed run covers more or less than the file named. |
 | `burl-box-spec-tree` | `just box-spec TREE FILE` accepts a commit, a worktree or another clone as the tree. | `not ok` lines name the case. |
 | `burl-box-list-src` | `just box-judge` and `just box-oracle-cmp` refuse a list entry outside the source directory. | An entry such as `../x.puml` would be read from outside the tree. |
+| `burl-box-needs` | `just box-goldens` and `just box-render` ask the router for a builder that carries `burl-render-exact`. | A script that stops setting `BURL_NEEDS` reads `needs=` in the case that names it. |
 
 ## shards
 
