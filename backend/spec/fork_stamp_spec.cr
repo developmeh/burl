@@ -224,9 +224,54 @@ private def with_fake_child_host(seconds : Float64, &)
   end
 end
 
+# The property is that the scheduler ran while the child built, not that
+# any tick met a wall-clock budget: coverage instrumentation on a loaded
+# box stretched the worst gap to 370 ms against a fixed 150 ms (burl-coverage,
+# 2026-11-22). A host that built in this process holds the scheduler for
+# the child's whole run, so its one gap is about the whole run; a host that
+# does not has many short gaps. The verdict is therefore relative to how
+# long the request took.
+private def scheduler_kept_running?(gaps : Array(Time::Span), elapsed : Time::Span) : Bool
+  gaps.size > 20 && gaps.max < elapsed / 2
+end
+
+describe "scheduler_kept_running?" do
+  it "says a scheduler held for the whole run was not kept running" do
+    gaps = [] of Time::Span
+    spawn do
+      last = Time.instant
+      30.times do
+        sleep 5.milliseconds
+        now = Time.instant
+        gaps << now - last
+        last = now
+      end
+    end
+    Fiber.yield
+    started = Time.instant
+    # Control: a fiber that spins for 600 ms is what building in this
+    # process does to every other fiber.
+    spin = Time.instant
+    while Time.instant - spin < 600.milliseconds
+    end
+    until gaps.size >= 30
+      sleep 5.milliseconds
+    end
+    elapsed = Time.instant - started
+    gaps.max.should be > 300.milliseconds
+    scheduler_kept_running?(gaps, elapsed).should be_false
+  end
+
+  it "says a scheduler that ticked throughout was kept running" do
+    gaps = Array.new(200) { 5.milliseconds }
+    gaps[10] = 370.milliseconds
+    scheduler_kept_running?(gaps, 1200.milliseconds).should be_true
+  end
+end
+
 describe "POST /fork with a child process" do
   it "keeps the scheduler running while the child builds, and records the fork" do
-    with_fake_child_host(0.6) do |home, host, gate, sid, built|
+    with_fake_child_host(1.2) do |home, host, gate, sid, built|
       gaps = [] of Time::Span
       running = true
       spawn do
@@ -239,16 +284,17 @@ describe "POST /fork with a child process" do
         end
       end
       query = URI::Params.build { |p| p.add "note", sid }
+      started = Time.instant
       response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::FORK_ROUTE}?#{query}",
         headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
+      elapsed = Time.instant - started
       running = false
       response.status_code.should eq(200)
       response.headers[Burl::Serve::Host::COPY_HEADER].should eq(built.copy_id)
       home.merkle.root_hash_named("fork:#{built.copy_id}").should eq(built.root)
-      # The child slept 0.6 s. A host that built in this process would have
-      # held the scheduler for that long; this one let a 5 ms tick run.
-      gaps.size.should be > 20
-      gaps.max.should be < 150.milliseconds
+      # The child slept 1.2 s. A host that built in this process would have
+      # held the scheduler for that long; this one let 5 ms ticks run.
+      scheduler_kept_running?(gaps, elapsed).should be_true, "gaps: #{gaps.size} ticks, max #{gaps.max.total_milliseconds} ms over #{elapsed.total_milliseconds} ms"
     end
   end
 
