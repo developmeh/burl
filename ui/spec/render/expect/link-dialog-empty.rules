@@ -2,7 +2,7 @@
 # the list reads "No machine linked yet." and Link a machine... stays.
 mode Identity
 identity step machines
-identity home_words kick . crystal . appear . dawn . obey
+identity home_words baby . divorce . north . omit . reward
 identity linked 0
 region_count panel.identity.machine 0
 region_count panel.identity.chip 1

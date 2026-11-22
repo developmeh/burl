@@ -627,7 +627,7 @@ describe "linking a machine (ID1-LINK)" do
       app.link_candidates.should be_empty
       app.linked_count.should eq(0)
       # The Mac's half arrives (as with its copy): the link completes by itself.
-      signature = store.signer(mac).sign(Burl::Identity::Link.statement(mac.fingerprint, home.fingerprint))
+      signature = store.signer(mac).sign(Burl::Identity::Link.statement(Burl::Identity::Link.notebook_of(db.db).not_nil!, mac.fingerprint, home.fingerprint))
       Burl::WriteTransaction.open(db.db) do |conn|
         conn.exec("INSERT INTO cross_signatures (signer_fingerprint, signed_fingerprint, signature) VALUES (?, ?, ?)",
           mac.fingerprint, home.fingerprint, signature)

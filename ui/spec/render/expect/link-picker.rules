@@ -4,7 +4,7 @@
 mode Identity
 identity step link
 identity title Link a machine
-identity home_words kick . crystal . appear . dawn . obey
+identity home_words baby . divorce . north . omit . reward
 identity candidates mac-mini:asks | nas
 region_count panel.identity.candidate 2
 region_count panel.identity.chip 1

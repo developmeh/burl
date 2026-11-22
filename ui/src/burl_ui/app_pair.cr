@@ -73,12 +73,12 @@ module Burl
 
       # `pair-pin-waiting`, `pair-pin-request`, `pair-pin-paired`.
       private def run_pair_pin(state : String) : Nil
-        nixos = pair_fixture_root("SHA256:HSVgOk5q3Pz9XlhkSooGdAMI+KeXICXKieDYVysVxPw",
-          "f59da3c7ec022ed5f1f1d554134e910cdc21173b36579df9564e5ff117d5c97e", "nixos")
+        nixos = pair_fixture_root("SHA256:ULCz3UE/fEp7TGpz4a12G4d2wAGE67wpbU4B1TYBzZI",
+          "aa2576b91bdcae039f8e07765485e43e4e66ff963ada4ec39d497f07c7696492", "nixos")
         mbp = pair_fixture_root("SHA256:1YRW+DEeFmPEssUs7rQDDQJ+FmWh0MrbWjEzJwXI8LM",
           "de22c1ac7d93d6586814c7f92ee956507675dbac062a70e9cdf9c4a594780bde", "pauls-mbp")
-        pixel = pair_fixture_root("SHA256:9AHwxnfhpC8dG0ZV8Uj4aYsZ4X70lfbqYeYPh5CFEgQ",
-          "68b83a6650a3d9cd9925defa751fef3d1282585be097b6c449207007ce3b17f0", "pauls-pixel")
+        pixel = pair_fixture_root("SHA256:ZtU1uIPtHiB+YtANbbWV2NawtGP1V8Jiq7r9ScWqjDc",
+          "e3f17e41ea95393860ff386492a4496a9db7f453b0a0e0b44483a99d05f1f250", "pauls-pixel")
         case state
         when "waiting"
           @pair_ticket = Burl::Serve::Client::PairTicket.new("fixture", "fixture", nixos, Bytes.new(64))
@@ -90,7 +90,7 @@ module Burl
         when "paired"
           @pair_pinned_serving = true
           # pauls-mbp, linked both ways in seed/link-dialog.sql.
-          @pair_pinned_seen["SHA256:L1Hk2H2T4cP11rwVohNYx1kMC9/Z5Lo+rbF5vg1i/GQ"] = Time.utc(2026, 10, 16, 14, 22, 0)
+          @pair_pinned_seen["SHA256:SeKIS6KEFs84iQ+oJ8sHMpMskZButMoCpgvD9+5ZrAM"] = Time.utc(2026, 10, 16, 14, 22, 0)
         else
           raise "no pair pin #{state.inspect}"
         end

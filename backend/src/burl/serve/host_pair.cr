@@ -251,10 +251,11 @@ module Burl
         # changed here since the request came in (burl-support2's Low on
         # 46cc5394), and a half for another root would be a row that never
         # verifies.
-        unless Identity.verify?(asker.public_key, Identity::Link.statement(asker.fingerprint, home.fingerprint), request.half)
+        notebook = Identity::Link.notebook_of(@database.db) || raise ArgumentError.new(PAIR_NO_NOTEBOOK)
+        unless Identity.verify?(asker.public_key, Identity::Link.statement(notebook, asker.fingerprint, home.fingerprint), request.half)
           raise ArgumentError.new("that request asked to pair with another root than this one; ask it to pair again")
         end
-        half = signer.sign(Identity::Link.statement(home.fingerprint, asker.fingerprint))
+        half = signer.sign(Identity::Link.statement(notebook, home.fingerprint, asker.fingerprint))
         WriteTransaction.open(@database.db) do |conn|
           Identity.record_root!(conn, asker)
           Identity.record_root!(conn, home)
@@ -294,11 +295,14 @@ module Burl
         end
       end
 
-      private def write_root(json : JSON::Builder, root : Identity::Root) : Nil
+      private def write_root(json : JSON::Builder, root : Identity::Root, notebook : String? = nil) : Nil
         json.object do
           json.field "fingerprint", root.fingerprint
           json.field "public_key", Base64.strict_encode(root.public_key)
           json.field "name", root.name
+          # Which notebook this is (ADR-0059): the asker signs its half for it, so a half is
+          # worth nothing in any other notebook. Absent from an older build, whose askers sign v1.
+          json.field "notebook", notebook if notebook
         end
       end
 
@@ -308,10 +312,12 @@ module Burl
         home = @home_root.call || return refuse(context, 409, PAIR_IDENTITY_OFF)
         context.response.content_type = "application/json"
         context.response.headers["Cache-Control"] = "no-store"
-        JSON.build(context.response) { |json| write_root(json, home) }
+        JSON.build(context.response) { |json| write_root(json, home, Identity::Link.notebook_of(@database.db)) }
       end
 
       PAIR_IDENTITY_OFF = "identity is off on this machine, so nothing can pair with it"
+      PAIR_NO_NOTEBOOK  = "this notebook has no id yet, so nothing can pair with it: open it once with this version of burl"
+      PAIR_OLD_HALF     = "this device signed for an older burl: update burl on it and pair again, because a pairing now belongs to one notebook"
       PAIR_HEADLESS     = "this serve has no window to accept a pair on: pair with burl open on that machine"
 
       # Said to a signed request refused, rather than asking for a code it
@@ -343,8 +349,11 @@ module Burl
           return refuse(context, 400, "that public key does not have that fingerprint")
         end
         return refuse(context, 400, "a machine cannot pair with itself") if root.fingerprint == home.fingerprint
-        unless Identity.verify?(root.public_key, Identity::Link.statement(root.fingerprint, home.fingerprint), half)
-          return refuse(context, 400, "that half is not this key's signature for #{home.fingerprint}")
+        notebook = Identity::Link.notebook_of(@database.db) || return refuse(context, 409, PAIR_NO_NOTEBOOK)
+        unless Identity.verify?(root.public_key, Identity::Link.statement(notebook, root.fingerprint, home.fingerprint), half)
+          # A half signed before a link named a notebook (v1): say so, in words, instead of "not this key's signature".
+          return refuse(context, 400, PAIR_OLD_HALF) if Identity.verify?(root.public_key, Identity::Link.legacy_statement(root.fingerprint, home.fingerprint), half)
+          return refuse(context, 400, "that half is not this key's signature for #{home.fingerprint} in this notebook")
         end
         address = context.request.remote_address.try(&.to_s) || ""
         held = @pair_requests.add(root, half, address) || return refuse(context, 429, "too many pair requests are waiting; try again in a few minutes")
