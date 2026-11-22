@@ -165,7 +165,12 @@ arch_population "lines in the mcp tool sections" "$work/mcp-lines"
 # adapter (each verb's tool, and burl_verb_search); Paul approved the
 # count on 2026-11-18 (question prompt, relayed by burl-coordinator):
 # "Raise to 15".
-layering_rule3_standing "$mcp_root/tools" "$work/mcp-lines" 15 || exit 2
+# 16 since plan 284's vocabulary offset moved burl_search_vocabulary out of
+# `tools/reads.cr` into `tools/vocabulary.cr`, so reads.cr stays under
+# burl-shape's 500 non-comment lines rather than raising that baseline.
+# Paul approved it on 2026-11-22 (question prompt on plan 284: "Raise the
+# section pin to 16 for tools/vocabulary.cr, as built").
+layering_rule3_standing "$mcp_root/tools" "$work/mcp-lines" 16 || exit 2
 
 
 layering_rule3_violations "$work/mcp-lines" "$work/rule3" "$root"
