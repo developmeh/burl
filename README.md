@@ -42,6 +42,30 @@ To pin a release, add `?ref=refs/tags/` and the tag. The full `refs/tags/` is re
 
     nix profile install 'git+https://git.sr.ht/~ninjapanzer/burl?ref=refs/tags/v1.64.2'
 
+`install.sh` also notices Nix. When you run it at a terminal, it asks whether to install with `nix profile install` or to unpack the release tarball it normally installs; the tarball is the default. With no terminal to ask on, as when piped into `sh`, it installs the tarball. Three settings skip the question:
+
+- `BURL_INSTALL=nix` installs with Nix.
+- `BURL_INSTALL=tarball` installs the tarball.
+- `BURL_NO_NIX=1` stops it looking for Nix.
+
+To remove a burl that `nix profile install` put in your profile, run `nix profile remove burl`. When `install.sh` did the install, `sh ~/.local/lib/burl/install.sh --uninstall` asks you first, then runs that command.
+
+**Binary cache.** burl's cache, `https://burl.cachix.org`, holds builds of burl and of Crystal. Crystal is the language burl is written in, and Nix needs its compiler to build burl. With the cache, Nix downloads both; without it, Nix compiles both, which is slow. Nix uses a cache only after you tell it to trust that one. When the installer finds Nix it prints these two lines and changes nothing itself:
+
+    extra-substituters = https://burl.cachix.org
+    extra-trusted-public-keys = burl.cachix.org-1:ewYCyu4A3UHWdalT3iTl0/9cfXQsu6sb36I9WqCYXUg=
+
+To add them yourself, first find out who runs Nix: run `ls -ld /nix/store` and read the owner. If you own `/nix/store`, Nix runs as you: add the two lines, one per line, to `~/.config/nix/nix.conf`, creating the file if it is not there. If root owns `/nix/store`, a daemon (a background service run by root) runs Nix: an administrator adds them to `/etc/nix/nix.conf` and runs `sudo systemctl restart nix-daemon`. On NixOS the file is generated, so put the same two settings in your configuration and run `sudo nixos-rebuild switch`:
+
+    nix.settings = {
+      extra-substituters = [ "https://burl.cachix.org" ];
+      extra-trusted-public-keys = [
+        "burl.cachix.org-1:ewYCyu4A3UHWdalT3iTl0/9cfXQsu6sb36I9WqCYXUg="
+      ];
+    };
+
+Delete those lines to stop using the cache. Uninstalling burl leaves them in place.
+
 ### macOS
 
 Apple Silicon only. There are two ways to install.
