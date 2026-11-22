@@ -374,3 +374,58 @@ describe "a fork built apart and adopted (ADR-0059)" do
     end
   end
 end
+
+# LINK-1b: a real phone pulls its first fork with the CODE (holder `code`) and
+# then syncs SIGNED, so its later retire of that first fork arrives with its own
+# key as holder. It proves it holds exactly that copy by sending the copy's root,
+# which must be the base home recorded; a key that is not the holder, or a root
+# that is not that base, still gets NotYours.
+describe "a signed retire of a fork a code pull made (LINK-1b)" do
+  it "is accepted when the root is the fork's recorded base, as the real first sync does" do
+    with_home do |home, active|
+      with_scratch_path(".forks") do |dir|
+        Dir.mkdir_p(dir)
+        path = File.join(dir, "first.burl")
+        # The phone's first pull: by the code.
+        made = Burl::Fork.write!(home, active, path, reason: Burl::Fork::SERVED_REASON, holder: "code")
+        base = recorded_base(home, made.copy_id)
+        # Its next sync is signed, with nothing to send; it retires that fork by its root.
+        Burl::Fork.retire!(home, made.copy_id, base, holder: "SHA256:phone").should eq(Burl::Fork::Retired::Forgotten)
+      end
+    end
+  end
+
+  it "stays NotYours for another key, and for a signed caller whose root is not the base" do
+    with_home do |home, active|
+      with_scratch_path(".forks") do |dir|
+        Dir.mkdir_p(dir)
+        code_fork = Burl::Fork.write!(home, active, File.join(dir, "code.burl"), reason: Burl::Fork::SERVED_REASON, holder: "code").copy_id
+        key_fork = Burl::Fork.write!(home, active, File.join(dir, "key.burl"), reason: Burl::Fork::SERVED_REASON, holder: "SHA256:alice").copy_id
+        # Another key, with the right root, of a fork held by a key: refused (the control).
+        Burl::Fork.retire!(home, key_fork, recorded_base(home, key_fork), holder: "SHA256:bob").should eq(Burl::Fork::Retired::NotYours)
+        # A signed caller of the code fork without the root, or with the wrong one: refused.
+        Burl::Fork.retire!(home, code_fork, nil, holder: "SHA256:phone").should eq(Burl::Fork::Retired::NotYours)
+        Burl::Fork.retire!(home, code_fork, "0" * 64, holder: "SHA256:phone").should eq(Burl::Fork::Retired::NotYours)
+        # And the fork is still there for the right caller.
+        Burl::Fork.retire!(home, code_fork, recorded_base(home, code_fork), holder: "SHA256:phone").should eq(Burl::Fork::Retired::Forgotten)
+        Burl::Fork.retire!(home, key_fork, recorded_base(home, key_fork), holder: "SHA256:alice").should eq(Burl::Fork::Retired::Forgotten)
+      end
+    end
+  end
+
+  it "does not let a code caller retire a fork a key holds, root or no root" do
+    with_home do |home, active|
+      with_scratch_path(".forks") do |dir|
+        Dir.mkdir_p(dir)
+        key_fork = Burl::Fork.write!(home, active, File.join(dir, "key.burl"), reason: Burl::Fork::SERVED_REASON, holder: "SHA256:alice").copy_id
+        Burl::Fork.retire!(home, key_fork, recorded_base(home, key_fork), holder: "code").should eq(Burl::Fork::Retired::NotYours)
+      end
+    end
+  end
+end
+
+# The root home recorded for a fork, as `Fork.retire!` reads it: what a phone that
+# holds exactly that copy sends.
+private def recorded_base(home : Burl::Database, copy_id : String) : String
+  Burl::Merkle.hex(home.db.query_one("SELECT fork_root FROM published_copies WHERE copy_id = ?", copy_id, as: Bytes))
+end
