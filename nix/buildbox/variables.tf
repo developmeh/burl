@@ -35,9 +35,16 @@ variable "nixos_release" {
 # under a full check has not been measured, and the m types' 32 GiB would
 # be licensed only by a full-check peak under about 24 GiB
 # (burl-coordinator, 2026-11-07).
+#
+# Paul ruled on 2026-11-22 (REVIEW 1659): r7a.2xlarge first, r6i.2xlarge as
+# the fallback, so the order is no longer cheapest first. Only these two
+# are listed exact renderers in ui/spec/render/golden.renderer (the EPYC
+# 9R14 and the Xeon 8375C); r6a and r7i were never measured, so they no
+# longer launch. r7a costs $0.1046 an hour more than r6i when it has
+# capacity.
 variable "instance_types" {
   type    = list(string)
-  default = ["r6a.2xlarge", "r6i.2xlarge", "r7i.2xlarge", "r7a.2xlarge"]
+  default = ["r7a.2xlarge", "r6i.2xlarge"]
 
   validation {
     condition     = length(var.instance_types) > 0
