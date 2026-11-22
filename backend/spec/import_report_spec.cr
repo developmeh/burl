@@ -106,9 +106,10 @@ private def note_changes_between(before : Hash(String, NoteFields),
     changes << {sid, "moved"} if was[:parent] != now[:parent] || was[:sort_key] != now[:sort_key]
     changes << {sid, "renamed"} if was[:title] != now[:title]
     if was[:format] != now[:format] || was[:extension] != now[:extension] ||
-       was[:icon] != now[:icon] || was[:rich_spans] != now[:rich_spans]
+       was[:icon] != now[:icon]
       changes << {sid, "retitled"}
     end
+    changes << {sid, "restyled"} if was[:rich_spans] != now[:rich_spans]
   end
   before.each_key { |sid| changes << {sid, "deleted"} unless after.has_key?(sid) }
   changes

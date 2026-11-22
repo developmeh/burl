@@ -84,6 +84,16 @@ private def spans_of(db : Burl::Database, id : Int64) : String?
 end
 
 describe "a drain compares rich spans by meaning (plan 280 backlog)" do
+  # Plan 280, Paul 2026-11-22: styling is on the body, so a real restyle
+  # is a "restyled" row, not "retitled". Absence control: the title line
+  # did not change, so there is no "retitled" row beside it.
+  it "lists a real restyle as restyled, and not as retitled" do
+    with_respelled(STORED, ITALIC) do |home, copy_path, _id|
+      kinds = home.import_report(copy_path).notes.map(&.kind)
+      kinds.should eq(["restyled"])
+    end
+  end
+
   it "reports nothing and changes nothing when the copy only re-spelled them" do
     with_respelled(STORED, NORMALISED) do |home, copy_path, id|
       report = home.import_report(copy_path)

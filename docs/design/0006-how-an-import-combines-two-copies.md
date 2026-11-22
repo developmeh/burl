@@ -137,7 +137,7 @@ nothing, and the deletion wins.
 | The copy did | Home did | Home ends up with | Preview | Checked by |
 |---|---|---|---|---|
 | created a note | -- | the note with every field from the copy, under its parent, or under the nearest ancestor that still exists | `created` | `import_spec`, "creates a peer-added note with every SCALAR_FIELDS value intact" |
-| changed fields | nothing to the note | the copy's fields | `moved`, `renamed` or `retitled` | `import_spec`, "tier 1: theirs-only changes apply untouched, mine-only stay" |
+| changed fields | nothing to the note | the copy's fields | `moved`, `renamed`, `retitled` or `restyled` | `import_spec`, "tier 1: theirs-only changes apply untouched, mine-only stay" |
 | nothing | changed fields | home's | -- | the same example |
 | changed field X | changed field Y | both changes | a row for each | `import_spec`, "move-vs-body: different hashed fields auto-merge with no conflict" |
 | changed field X to a | changed X to b | home's value; a conflict queued naming X | `conflict: X` | `import_spec`, "queues an extension both sides changed differently" |

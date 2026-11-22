@@ -112,11 +112,13 @@ module Burl
               # Plan 285 SETTINGSCOUNT: the settings line as drawn, after
               # fitting, or empty when the panel draws none.
               j.field "settings", settings_line(report) || ""
-              # Each line's kind and text as the rows list draws them
-              # before the panel cuts them to width, so a rule can name
-              # a table row's lines by cell (plan 1009, TABLE-RESOLVE, R1).
+              # Each line's kind and text as the rows list draws them, notes
+              # first, before the panel cuts them to width, so a rule can name
+              # a table row's lines by cell (plan 1009, TABLE-RESOLVE, R1) or a
+              # note row's kind (plan 280, "restyled").
               j.field "lines" do
                 j.array do
+                  report.notes.each { |change| j.string "#{change.kind}  #{change.title}" }
                   report.blocks.each { |change| j.string "#{change.kind}  #{merge_preview_block_text(change)}" }
                 end
               end

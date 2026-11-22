@@ -291,7 +291,7 @@ Named here rather than left to be discovered:
 
 `Burl::Database#import_report` answers that, and answers it without
 writing to either file — not a row, not a pin, not a byte. It returns
-which notes would be created, deleted, moved, renamed or retitled;
+which notes would be created, deleted, moved, renamed, retitled or restyled;
 which blocks would be added, removed, or merged; and — the part worth
 asking for — how many blocks would **conflict**, before any of them is
 queued.

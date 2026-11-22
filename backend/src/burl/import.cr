@@ -312,10 +312,15 @@ module Burl
     # - `"renamed"` — its title changed. burl's verb for that is
     #   `Notes#rename` and this is the same event.
     # - `"retitled"` — its title *line* changed some other way: icon,
-    #   format, extension, or the note-level rich spans that style the
-    #   title. Grouped rather than given a kind each because they are one
-    #   thing to a reader — how the note presents itself in the tree —
-    #   and because none of them is worth a line of its own in a preview.
+    #   format or extension. Grouped rather than given a kind each because
+    #   they are one thing to a reader — how the note presents itself in
+    #   the tree — and because none of them is worth a line of its own in
+    #   a preview.
+    # - `"restyled"` — the copy really restyled the note's text (bold,
+    #   italic, colour: `notes.rich_spans`, offsets into the body, not the
+    #   title). It was `"retitled"` until Paul ruled otherwise on plan 280
+    #   (2026-11-22): the styling is on the body, and a row saying the
+    #   title changed sends a reader looking for a title that did not.
     #
     # A note that changed in several of these ways gets several rows: the
     # kinds are facts about the note, not a classification of it, and
@@ -2010,10 +2015,10 @@ module Burl
           changes << NoteChange.new(sid, now.title, "moved")
         end
         changes << NoteChange.new(sid, now.title, "renamed") if was.title != now.title
-        if was.format != now.format || was.extension != now.extension ||
-           was.icon != now.icon || !RichSpans.same?(was.rich_spans, now.rich_spans)
+        if was.format != now.format || was.extension != now.extension || was.icon != now.icon
           changes << NoteChange.new(sid, now.title, "retitled")
         end
+        changes << NoteChange.new(sid, now.title, "restyled") unless RichSpans.same?(was.rich_spans, now.rich_spans)
       end
       # Deletions last, and reported under the title they still have
       # here: there is no after-state to name them by, and "Child would
