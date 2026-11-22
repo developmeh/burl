@@ -240,9 +240,13 @@ describe Burl::Attribution do
     table = "| Version | Status |\n| --- | --- |\n| v1 | open |"
     board = "## R {board: Todo, Done}\n\n- [ ] card col:Todo"
     writers = {
-      "burl_note_create"        => ->(t : Burl::MCP::Tools, id : Int64, ids : Array(String)) { at_call(t, "burl_note_create", %({"title":"New","body":"x\\ny"})) },
-      "burl_note_set_body"      => ->(t : Burl::MCP::Tools, id : Int64, ids : Array(String)) { at_call(t, "burl_note_set_body", %({"id":#{id},"body":"(A) one\\nTWO\\nthree","force":true})) },
-      "burl_note_set_line"      => ->(t : Burl::MCP::Tools, id : Int64, ids : Array(String)) { at_call(t, "burl_note_set_line", %({"id":#{id},"stable_id":#{ids[1].to_json},"text":"TWO","force":true})) },
+      "burl_note_create"   => ->(t : Burl::MCP::Tools, id : Int64, ids : Array(String)) { at_call(t, "burl_note_create", %({"title":"New","body":"x\\ny"})) },
+      "burl_note_set_body" => ->(t : Burl::MCP::Tools, id : Int64, ids : Array(String)) { at_call(t, "burl_note_set_body", %({"id":#{id},"body":"(A) one\\ntwo\\nx thing\\nfour","force":true})) },
+      "burl_note_set_line" => ->(t : Burl::MCP::Tools, id : Int64, ids : Array(String)) {
+        # `base`, not `force`: a forced write no longer replaces a line with text (plan 284 slice 1).
+        base = at_call(t, "burl_note_read", %({"id":#{id}}))["hash"].as_s
+        at_call(t, "burl_note_set_line", %({"id":#{id},"stable_id":#{ids[1].to_json},"text":"TWO","base":#{base.to_json}}))
+      },
       "burl_note_append"        => ->(t : Burl::MCP::Tools, id : Int64, ids : Array(String)) { at_call(t, "burl_note_append", %({"id":#{id},"text":"four"})) },
       "burl_note_insert_lines"  => ->(t : Burl::MCP::Tools, id : Int64, ids : Array(String)) { at_call(t, "burl_note_insert_lines", %({"id":#{id},"after":#{ids[0].to_json},"lines":["new"],"force":true})) },
       "burl_note_replace_lines" => ->(t : Burl::MCP::Tools, id : Int64, ids : Array(String)) { at_call(t, "burl_note_replace_lines", %({"id":#{id},"from":#{ids[1].to_json},"to":#{ids[1].to_json},"lines":["r"],"force":true})) },
@@ -256,12 +260,13 @@ describe Burl::Attribution do
       "burl_table_set_cell"     => ->(t : Burl::MCP::Tools, id : Int64, ids : Array(String)) {
         read = at_call(t, "burl_table_read", %({"note_id":#{id}}))
         row = read["tables"][0]["rows"][0]["stable_id"].as_s
-        at_call(t, "burl_table_set_cell", %({"note_id":#{id},"row":"#{row}","column":"Status","text":"done","force":true}))
+        at_call(t, "burl_table_set_cell", %({"note_id":#{id},"row":"#{row}","column":"Status","text":"done","base":#{read["hash"].as_s.to_json}}))
       },
       "burl_table_add_row" => ->(t : Burl::MCP::Tools, id : Int64, ids : Array(String)) { at_call(t, "burl_table_add_row", %({"note_id":#{id},"table":0,"cells":["v2","open"],"force":true})) },
       "burl_board_move"    => ->(t : Burl::MCP::Tools, id : Int64, ids : Array(String)) {
         card = ids[2]
-        at_call(t, "burl_board_move", %({"note_id":#{id},"card":"#{card}","column":"Done","force":true}))
+        base = at_call(t, "burl_note_read", %({"id":#{id}}))["hash"].as_s
+        at_call(t, "burl_board_move", %({"note_id":#{id},"card":"#{card}","column":"Done","base":#{base.to_json}}))
       },
       # Plan 430 slice 1b: the +p task moves to a note made for it, where
       # its line is new, so it is recorded as the agent's. Whether a moved

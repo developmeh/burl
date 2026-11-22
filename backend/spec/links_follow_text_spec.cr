@@ -110,6 +110,18 @@ GL_CASES = {
     notes.merge_body_lines(a, gl_lines(notes, a) + [{nil.as(String?), "And [[C]]."}], base, Burl::Blocks::Side::Mine)
     nil
   },
+  "force_body_lines" => ->(notes : Burl::Notes) {
+    a, _ = gl_pair(notes)
+    notes.create(nil, "C")
+    notes.force_body_lines(a, gl_lines(notes, a) + [{nil.as(String?), "And [[C]]."}])
+    nil
+  },
+  "force_body" => ->(notes : Burl::Notes) {
+    a, _ = gl_pair(notes)
+    notes.create(nil, "C")
+    notes.force_body(a, notes.find(a).not_nil!.body + "\nAnd [[C]].")
+    nil
+  },
   "merge_body" => ->(notes : Burl::Notes) {
     a, _ = gl_pair(notes)
     notes.create(nil, "C")

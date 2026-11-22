@@ -302,7 +302,8 @@ describe "the question field's resync (plan 308 slice 3)" do
 
   # ACCEPTED, and named so it is not rediscovered: the key is the
   # heading's line id, so a writer that re-mints every id -- a
-  # positional whole-body write, `Notes#set_body` or an MCP `force` --
+  # positional whole-body write such as `Notes#set_body` (an MCP
+  # `force` was one until plan 284 slice 1) --
   # leaves no key to come back to. The text is held as a draft for an id
   # that no longer exists, which this session cannot reach. Falling back
   # to the ordinal is the break this replaced.

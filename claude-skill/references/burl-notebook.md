@@ -57,8 +57,10 @@ on a note gives every ancestor's guidance, outermost first.
   `burl_note_read` returned as `base`, and send `lines` (each line's text
   with its `stable_id` from the same read, null for a new line), never a
   bare `body`: the server then merges with whatever the owner typed in
-  between. `force: true` skips the merge and can silently discard their
-  text; do not use it.
+  between. `force: true` is for a write that read nothing, and it does not
+  overwrite: a line that already has text keeps it, and yours is filed as a
+  "sent" proposal for the owner to pick (`merge.awaiting_resolution` is
+  true: say so). Use `base` whenever you can.
 - **A big note comes back a page at a time.** `next` is null only when you
   have the whole note.
 - **`write_conflicts` non-zero** on a read means the owner owes a

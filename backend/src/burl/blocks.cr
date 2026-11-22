@@ -1079,12 +1079,38 @@ module Burl
     # frame's fraction where the bug this closes was open for the whole
     # life of the buffer.
     #
+    # ## `force:` -- a write that read nothing (plan 284 slice 1)
+    #
+    # A forced MCP write has no base, because the caller named none. It
+    # may not overwrite a person's text on that account, and Paul ruled
+    # how it behaves on 2026-11-22: *"No: your text stays, the forced
+    # lines are filed as 'sent'"*. So `force` stands in a base that says
+    # the one thing true of every line: nobody agreed on what it said.
+    # Each current row is its own ancestor with its text blanked, and
+    # the three-way rules below then give the answer the ruling asks
+    # for, with no second rule to drift from these:
+    #
+    # - a line that is empty now takes the forced text with no question
+    #   (the buffer moved, the table did not);
+    # - a line that has text and is sent different text keeps its text,
+    #   and the forced one is queued as `Submitted` ("sent");
+    # - a line that has text and is sent empty, or is not sent at all,
+    #   is kept and the merge reports `diverged`;
+    # - a line sent with no id is inserted.
+    #
+    # `Diff3` still runs and cannot compose here: against a blank ancestor
+    # two different non-empty lines are two insertions at offset 0, which
+    # `Diff3.overlapping?` always calls a collision, so `merge` answers nil
+    # and the line is filed. (A mutant that bypasses it survives for that
+    # reason: it is the same answer.) The row's `base_text` is nil, "no
+    # common ancestor", rather than the blank this method made up.
+    #
     # The conflict rows go in **before** `#reconcile`, inside that same
     # unlocked window, and the order is chosen rather than incidental --
     # `WriteConflicts.queue!` says why a crash between the two must land
     # on the side of a duplicate question rather than a deleted answer.
     def merge_buffer(note_id : Int64, lines : Array({String?, String}),
-                     base : Array(Block), side : Side, resupplied : Array(String)? = nil) : BufferMerge
+                     base : Array(Block), side : Side, resupplied : Array(String)? = nil, force : Bool = false) : BufferMerge
       # #277: one read, taken **inside** the write transaction that will
       # act on it, on that transaction's own connection.
       #
@@ -1160,6 +1186,9 @@ module Burl
       written = [] of Block
       deferring(note_id) do |conn|
         current = of(conn, note_id)
+        # `force`: the ancestor is each current row with its text blanked, taken from
+        # this same read. See `#merge_buffer`'s `force` paragraph.
+        base = current.map(&.copy_with(text: "")) if force
         base_by_id = {} of String => Block
         base.each { |block| base_by_id[block.stable_id] = block }
         current_by_id = {} of String => Block
@@ -1303,7 +1332,7 @@ module Burl
                                       {live.text, text, WriteConflicts::Origin::Submitted}
                                     end
             merged << {live_id, keeper}
-            queued << {live.stable_id, held.text, filed, origin}
+            queued << {live.stable_id, force ? nil : held.text, filed, origin}
             conflicts += 1
             diverged = true if side.theirs?
           end
