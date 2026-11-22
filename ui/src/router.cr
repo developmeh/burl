@@ -11,7 +11,8 @@
 # `BURL_ROUTER_FIXTURE` names a JSON state to draw instead of asking a
 # service, and `BURL_ROUTER_SCREENSHOT` names a PNG to write after
 # `BURL_ROUTER_FRAMES` frames (default 3) at `BURL_ROUTER_WINDOW`
-# (`WxH`, default 840x560), then exit. They are for `ui/spec/render/router/`.
+# (`WxH`, default 840x560), then exit. They are for `ui/spec/router-render/`. A fixture may also
+# carry a `form` object (path, name, error, focus), which draws the attach form open.
 #
 # A frame read back uniformly black is drawn and read again, up to `BLACK_CAPTURES` times, each
 # re-capture on stderr (router-render-black: an AWS box once returned one under load). `BURL_ROUTER_TEST_BLACK`
@@ -29,6 +30,9 @@ require "./burl_ui/chrome"
 require "./burl_ui/fonts"
 require "./burl_ui/router_state"
 require "./burl_ui/router_draw"
+require "./burl_ui/router_form"
+require "./burl_ui/router_input"
+require "./burl_ui/clipboard"
 
 module Burl
   module UI
@@ -77,6 +81,59 @@ module Burl
         black
       end
 
+      # One screenshot attempt, read back from the window. True when it is final and written; false when
+      # it came back uniformly black and the frame is to be drawn and read again (up to `BLACK_CAPTURES`
+      # captures, each re-capture said on stderr; the last, still black, is kept and says so).
+      private def self.capture!(path : String, attempts : Int32) : Bool
+        image = Raylib.load_image_from_screen
+        black = uniformly_black?(image)
+        if black && attempts < BLACK_CAPTURES
+          STDERR.puts "burl-router: black capture #{attempts} of #{BLACK_CAPTURES}, drawing again"
+          Raylib.unload_image(image)
+          return false
+        end
+        STDERR.puts "burl-router: still black after #{attempts} captures" if black
+        Raylib.export_image?(image, File.basename(path))
+        Raylib.unload_image(image)
+        true
+      end
+
+      # One frame of input for a window that talks to a service: a click on a button or a field, and
+      # the keys into the attach form. Returns the form (nil once it is closed) and whether the list
+      # should be asked for again now, because an attach just went through. A service that is gone
+      # closes the form: there is nothing to attach to.
+      private def self.interact(form : AttachForm?, state : State, buttons : Draw::Buttons,
+                                client : Burl::Router::Control::Client) : {AttachForm?, Bool}
+        return {nil, false} unless state.running
+        mx = Raylib.get_mouse_x
+        my = Raylib.get_mouse_y
+        clicked = Raylib.mouse_button_pressed?(Raylib::MouseButton::Left.to_i)
+        if form.nil?
+          return {AttachForm.new, false} if clicked && buttons.attach.enabled? && buttons.attach.hit?(mx, my)
+          return {nil, false}
+        end
+        if clicked
+          return {nil, false} if buttons.cancel.hit?(mx, my)
+          return submit(form, client) if buttons.submit.hit?(mx, my)
+          form.focus = AttachForm::FOCUS_PATH if inside?(buttons.path_box, mx, my)
+          form.focus = AttachForm::FOCUS_NAME if inside?(buttons.name_box, mx, my)
+        end
+        case Input.form_keys(form)
+        in .submit? then submit(form, client)
+        in .cancel? then {nil, false}
+        in .none?   then {form, false}
+        end
+      end
+
+      private def self.submit(form : AttachForm, client : Burl::Router::Control::Client) : {AttachForm?, Bool}
+        form.submit! { |args| client.call("attach", args) } ? {nil, true} : {form, false}
+      end
+
+      private def self.inside?(box : {Int32, Int32, Int32, Int32}, px : Int32, py : Int32) : Bool
+        x, y, w, h = box
+        px >= x && px < x + w && py >= y && py < y + h
+      end
+
       def self.run : Nil
         fixture = ENV["BURL_ROUTER_FIXTURE"]?.presence
         shot = ENV["BURL_ROUTER_SCREENSHOT"]?.presence
@@ -84,7 +141,8 @@ module Burl
         # A fixture is a fact a script states: the default scheme, not the
         # person's, so a golden does not depend on whose settings it ran under.
         scheme = fixture ? Theme.default : theme(Settings.load)
-        source : Source = fixture ? FixtureSource.new(fixture) : ServiceSource.new
+        fixture_source = fixture ? FixtureSource.new(fixture) : nil
+        source : Source = fixture_source || ServiceSource.new
         width, height = window_size
         # The PNG is written beside where it is named, by basename, as
         # `burl-ui`'s screenshot is.
@@ -93,12 +151,22 @@ module Burl
         # (ui/spec/router-render/run.sh's hidden-window control).
         Raylib.set_config_flags(Raylib::ConfigFlags::WindowHidden.value) if ENV["BURL_ROUTER_HIDDEN"]?.presence
         Raylib.init_window(width, height, TITLE)
+        Clipboard.install!
+        # raylib quits on Escape by default, and Escape is the form's Cancel: with the form open it must
+        # close the form and not the window (found by the real-display pass, REVIEW 1647). It still
+        # quits the window when no form is open, as it did.
+        Raylib.set_exit_key(Raylib::KeyboardKey::Null.to_i)
         Raylib.set_target_fps(60)
         Palette.current = scheme
         regular = Fonts.load
         faces = Faces.new(regular, Fonts.load_bold || regular, Fonts.load_mono || regular)
         buttons = Draw::Buttons.new
         state = source.state
+        # The attach form of frame router-2, while it is open: a scenario states it in its
+        # fixture, and a person opens it with the button. The control socket is the same
+        # one the list is read from.
+        client = Burl::Router::Control::Client.new
+        form : AttachForm? = fixture_source.try(&.form)
         asked = Time.instant
         frames = 0
         # Capture attempts so far, and how many of the first are forced black (a test knob).
@@ -109,26 +177,25 @@ module Burl
             state = source.state
             asked = Time.instant
           end
+          unless fixture
+            break if form.nil? && Raylib::KeyboardKey::Escape.pressed?
+            form, refresh = interact(form, state, buttons, client)
+            if refresh
+              state = source.state
+              asked = Time.instant
+            end
+          end
           Raylib.begin_drawing
           if shot && frames + 1 >= shot_frames && attempts < forced_black
             Raylib.clear_background(Raylib::BLACK)
           else
-            Draw.frame(state, width, height, faces, buttons)
+            Draw.frame(state, width, height, faces, buttons, form)
           end
           Raylib.end_drawing
           frames += 1
           if shot && frames >= shot_frames
             attempts += 1
-            image = Raylib.load_image_from_screen
-            black = uniformly_black?(image)
-            if black && attempts < BLACK_CAPTURES
-              STDERR.puts "burl-router: black capture #{attempts} of #{BLACK_CAPTURES}, drawing again"
-              Raylib.unload_image(image)
-              next
-            end
-            STDERR.puts "burl-router: still black after #{attempts} captures" if black
-            Raylib.export_image?(image, File.basename(shot))
-            Raylib.unload_image(image)
+            next unless capture!(shot, attempts)
             break
           end
         end

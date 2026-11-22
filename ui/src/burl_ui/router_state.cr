@@ -1,6 +1,7 @@
 require "json"
 require "burl-backend/burl/router/control"
 require "burl-backend/burl/router/settings"
+require "./router_form"
 
 module Burl
   module UI
@@ -80,8 +81,17 @@ module Burl
       # drawn from facts the scenario states, with no service and no
       # router settings in the way.
       class FixtureSource < Source
+        # The attach form a scenario states, when its fixture has a "form"
+        # object: {"path": ..., "name": ..., "error": ..., "focus": "path"|"name"}.
+        getter form : AttachForm? = nil
+
         def initialize(path : String)
-          @state = State.from_json(File.read(path))
+          json = File.read(path)
+          @state = State.from_json(json)
+          if spec = JSON.parse(json)["form"]?
+            @form = AttachForm.new(spec["path"]?.try(&.as_s?) || "", spec["name"]?.try(&.as_s?),
+              spec["error"]?.try(&.as_s?), spec["focus"]?.try(&.as_s?) == "name" ? AttachForm::FOCUS_NAME : AttachForm::FOCUS_PATH)
+          end
         end
 
         def state : State

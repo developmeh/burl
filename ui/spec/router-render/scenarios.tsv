@@ -5,3 +5,7 @@
 router-1-empty	840x560
 router-3-attached-list	840x560
 router-6-service-down	840x560
+# ROUTER-4b slice 1: the attach form (frame router-2), a path typed and the name it made, and the
+# service's refusal shown in the form.
+router-2-attach	840x560
+router-2-refused	840x560
