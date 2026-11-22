@@ -157,7 +157,7 @@ module Burl
       # What a preview says of one step: what it would change, what it
       # cannot predict, and, when it cannot be previewed, why.
       record Foresight, step : Step, changes : Array(Verbs::Change), unpredicted : Array(String),
-        reason : String? = nil
+        reason : String? = nil, binds : String? = nil, bound : Value? = nil
 
       # Every step's preview, in order, writing nothing (item 9: "Nothing is
       # written until run it"). A value an earlier step binds is not known
@@ -222,7 +222,7 @@ module Burl
         verb = verb_of(step) || return Foresight.new(step, none, [] of String, "no verb runs this step")
         args = arguments(step) || return Foresight.new(step, none, [] of String, "a value cannot be read")
         preview = verb.preview(@notes, Verbs::Args.new(args))
-        Foresight.new(step, preview.changes, preview.unpredicted)
+        Foresight.new(step, preview.changes, preview.unpredicted, nil, *binding_of(step, args))
       rescue ex : Verbs::Refused | PathMissing
         Foresight.new(step, [] of Verbs::Change, [] of String, "would fail: #{ex.message}")
       end
@@ -274,6 +274,21 @@ module Burl
         return note if note
         own = step.phrase.slots.find(&.kind.note?) || return nil
         args[own.name]?.try(&.as_i64?)
+      end
+
+      # The name `step` binds and its value before it runs. A value is known
+      # only when the verb names the slot it returns (`Spec#result_slot`, so
+      # the argument as given, date words filled in). `result_value`'s other
+      # readings -- the note a run returned, the step's first note slot --
+      # are for after a run: before it, a verb that creates a note would be
+      # given the note it was made under. Frame vn-verb-preview draws the
+      # known case as "shot = 2026-08-23.png"; a later step that reads the
+      # name still waits (`foresee_all`).
+      private def binding_of(step : Step, args : JSON::Any) : {String?, Value?}
+        name = step.bind
+        return {nil, nil} unless name && step.phrase.result
+        slot = step.phrase.spec.try(&.result_slot)
+        {name, slot.try { |s| args[s]?.try(&.as_s?) }}
       end
 
       # A note path, as a quoted note slot writes one, that no note has.
