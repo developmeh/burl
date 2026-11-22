@@ -1310,13 +1310,13 @@ module Burl
                        "has. The result reports merge.diverged; when that is true the note " \
                        "spells lines your body does not, so read the note again before you " \
                        "write to it a second time — the result says that the note moved, " \
-                       "it does not carry the note's new text. force: true skips all of " \
-                       "that and overwrites unconditionally — whatever the owner or " \
-                       "another assistant wrote since you read the note is silently gone, " \
-                       "including text a person is typing into burl right now, and nothing " \
-                       "in the result says anything was discarded: no conflict is queued " \
-                       "and awaiting_resolution stays false. Use it only when you mean " \
-                       "exactly that; base is what you want almost always. A base the " \
+                       "it does not carry the note's new text. force: true is for a write " \
+                       "that read nothing, and it never replaces a line that has text: that " \
+                       "line keeps its text and yours is filed as a proposal the owner picks " \
+                       "(merge.conflicts, merge.awaiting_resolution true), an empty line " \
+                       "takes your text, and a line you drop or blank that has text stays " \
+                       "(merge.diverged). The note afterwards is not the body you sent, so " \
+                       "read it again. base is what you want almost always. A base the " \
                        "database has since compacted away is refused rather than " \
                        "downgraded to a forced write.\n\n" \
                        "merge.awaiting_resolution true means a collision was queued for a " \
@@ -1345,7 +1345,7 @@ module Burl
                "body":{"type":"string","description":"The new body as one string, replacing the old one entirely. Exactly one of body or lines is required."},
                "lines":{"type":"array","description":"The new body as one entry per line: {stable_id, text}. stable_id from burl_note_read's blocks field names an existing line to keep; omitted, the line is new. Exactly one of body or lines is required.","items":{"type":"object","properties":{"stable_id":{"type":"string","description":"An id from burl_note_read's blocks field; omit to make this a new line"},"text":{"type":"string","description":"This line's text"}},"required":["text"]}},
                "base":{"type":"string","description":"The hash burl_note_read returned for the version this write was edited from — the write is merged with concurrent writes. Exactly one of base or force is required."},
-               "force":{"type":"boolean","description":"true overwrites unconditionally, discarding concurrent writes. Exactly one of base or force is required."}},
+               "force":{"type":"boolean","description":"true writes with no base: a line that has text keeps it and your version is filed as a proposal for the owner. Exactly one of base or force is required."}},
              "required":["id"]}
             JSON
         ),
@@ -1361,11 +1361,10 @@ module Burl
                        "they mean on burl_note_set_body. base is the hash burl_note_read " \
                        "returned for the version you took the stable_id from, and the " \
                        "write is three-way merged against anything that landed in " \
-                       "between. force: true skips the merge and overwrites " \
-                       "unconditionally — a write that succeeds may silently discard text " \
-                       "somebody typed between your read and your write, with nothing in " \
-                       "the result to say so. Use base unless you specifically mean to " \
-                       "throw away concurrent edits.\n\n" \
+                       "between. force: true is for a write that read nothing: if the line " \
+                       "has text its text stays and yours is filed as a proposal for the " \
+                       "owner to pick (merge.awaiting_resolution true), and only an empty " \
+                       "line takes it. Use base unless you cannot name a version.\n\n" \
                        "merge.diverged true means the note now spells lines your edit did " \
                        "not, so read the note again before writing to it a second time; " \
                        "the result does not carry the note's text. " \
@@ -1384,7 +1383,7 @@ module Burl
                "stable_id":{"type":"string","description":"The id of the line to replace, from burl_note_read's blocks field for this note"},
                "text":{"type":"string","description":"This line's new text. One line — no newlines."},
                "base":{"type":"string","description":"The hash burl_note_read returned for the version this edit was made against — the write is merged with concurrent writes. Exactly one of base or force is required."},
-               "force":{"type":"boolean","description":"true overwrites unconditionally, discarding concurrent writes. Exactly one of base or force is required."}},
+               "force":{"type":"boolean","description":"true writes with no base: a line that has text keeps it and your version is filed as a proposal for the owner. Exactly one of base or force is required."}},
              "required":["id","stable_id","text"]}
             JSON
         ),
@@ -1423,7 +1422,7 @@ module Burl
                "under":{"type":"string","description":"Markdown notes only, instead of after: a heading, by its text, with its #s, or by its line's stable_id. The lines go at the end of that heading's section."},
                "lines":{"type":"array","items":{"type":"string"},"description":"The lines to insert, in order, one string per line. At least one; no newlines."},
                "base":{"type":"string","description":"The hash burl_note_read returned for the version you took after from — the write is merged with concurrent writes. Exactly one of base or force is required."},
-               "force":{"type":"boolean","description":"true overwrites unconditionally, discarding concurrent writes. Exactly one of base or force is required."}},
+               "force":{"type":"boolean","description":"true writes with no base: a line that has text keeps it and your version is filed as a proposal for the owner. Exactly one of base or force is required."}},
              "required":["id","lines"]}
             JSON
         ),
@@ -1453,7 +1452,7 @@ module Burl
                "to":{"type":"string","description":"The id of the run's last line; the same as from for one line"},
                "lines":{"type":"array","items":{"type":"string"},"description":"The lines that replace the run, in order, one string per line. Empty deletes the run; no newlines."},
                "base":{"type":"string","description":"The hash burl_note_read returned for the version you took from and to from — the write is merged with concurrent writes. Exactly one of base or force is required."},
-               "force":{"type":"boolean","description":"true overwrites unconditionally, discarding concurrent writes. Exactly one of base or force is required."}},
+               "force":{"type":"boolean","description":"true writes with no base: a line that has text keeps it and your version is filed as a proposal for the owner. Exactly one of base or force is required."}},
              "required":["id","from","to","lines"]}
             JSON
         ),
@@ -2434,7 +2433,7 @@ module Burl
                "column":{"type":["string","integer"],"description":"The column's header name as burl_table_read lists it, or its 0-based index"},
                "text":{"type":"string","description":"The cell's new text"},
                "base":{"type":"string","description":"The hash of the read the row id came from; the write is merged. Exactly one of base or force"},
-               "force":{"type":"boolean","description":"true writes against the note as it is now, discarding concurrent writes. Exactly one of base or force"}},
+               "force":{"type":"boolean","description":"true writes with no base: a line that has text keeps it and your version is filed as a proposal for the owner. Exactly one of base or force"}},
              "required":["note_id","row","column","text"]}
             JSON
         ),
@@ -2456,7 +2455,7 @@ module Burl
                "table":{"type":"integer","description":"The table's 0-based index, as burl_table_read lists it"},
                "cells":{"type":"array","items":{"type":"string"},"description":"The new row's cells, in column order"},
                "base":{"type":"string","description":"The hash of the read the table index came from; the write is merged. Exactly one of base or force"},
-               "force":{"type":"boolean","description":"true writes against the note as it is now, discarding concurrent writes. Exactly one of base or force"}},
+               "force":{"type":"boolean","description":"true writes with no base: a line that has text keeps it and your version is filed as a proposal for the owner. Exactly one of base or force"}},
              "required":["note_id","table","cells"]}
             JSON
         ),
@@ -2517,7 +2516,7 @@ module Burl
                "card":{"type":"string","description":"The card's line stable_id, from burl_board_read"},
                "column":{"type":"string","description":"The column to move the card to, by name; on a headings board, a lane's stable_id from burl_board_read, or a name only one lane has"},
                "base":{"type":"string","description":"The hash of the read the card id came from; the write is merged. Exactly one of base or force"},
-               "force":{"type":"boolean","description":"true writes against the note as it is now, discarding concurrent writes. Exactly one of base or force"}},
+               "force":{"type":"boolean","description":"true writes with no base: a line that has text keeps it and your version is filed as a proposal for the owner. Exactly one of base or force"}},
              "required":["note_id","card","column"]}
             JSON
         ),

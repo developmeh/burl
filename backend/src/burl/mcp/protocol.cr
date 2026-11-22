@@ -346,13 +346,17 @@ module Burl
         owes an answer about text in it: say so rather than writing the
         note again.
 
-        `force: true` is the opposite of `base` and is worth knowing
-        before you reach for it: it skips the merge entirely, so a write
-        that succeeds may silently discard text the owner typed between
-        your read and your write. Nothing in the answer says so — no
-        conflict is queued and `awaiting_resolution` stays false. Use
-        `base` unless you specifically mean to throw away concurrent
-        edits.
+        `force: true` is for a write that read nothing, and it is not an
+        overwrite: a line that already has text keeps it. For each such
+        line your forced version is filed as a "sent" proposal the owner
+        picks in their gutter, `merge.conflicts` counts them and
+        `merge.awaiting_resolution` is true, so stop and say so rather
+        than writing again. A line that is empty takes your text, a new
+        line is added, and a line you drop or blank that has text stays,
+        which `merge.diverged` reports. So the note after a forced write
+        is not the text you sent: read it again. `merge.base` is null, as
+        there was no base. Use `base` when you can: it also merges your
+        edit into a line they changed, which `force` never does.
 
         `burl_note_create`, `burl_note_set_body`, `burl_note_set_line`,
         `burl_note_insert_lines`, `burl_note_replace_lines` and

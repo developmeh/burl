@@ -1276,18 +1276,45 @@ module Burl
     def merge_body_lines(id : Int64, lines : Array({String?, String}),
                          base : Array(Blocks::Block),
                          side : Blocks::Side, require_line : String? = nil,
-                         remap_spans : Bool = false) : Blocks::BufferMerge
+                         remap_spans : Bool = false,
+                         force : Bool = false) : Blocks::BufferMerge
       spans = remap_spans ? rich_spans_before(id) : nil
       merged = publishing(id) do
         require!(id, require_line)
         resupplied = [] of String
-        result = attributing(id) { @blocks.merge_buffer(id, lines, base, side, resupplied) }
+        result = attributing(id) { @blocks.merge_buffer(id, lines, base, side, resupplied, force: force) }
         sync_links!(id, result.body)
         remap_rich_spans!(id, spans, result.body) # rule:remapmerge
         resync_id_referrers!(id, resupplied.to_set) unless resupplied.empty?
         result
       end
       merged
+    end
+
+    # A forced write: `lines` with no base, which may not overwrite a
+    # person's text. A line with text keeps it and the forced version is
+    # filed as "sent"; see `Blocks#merge_buffer`'s `force:` paragraph for
+    # the four cases (plan 284 slice 1, Paul 2026-11-22). The `side` is
+    # always `Theirs`: a forced write is a second writer by definition.
+    def force_body_lines(id : Int64, lines : Array({String?, String}),
+                         require_line : String? = nil,
+                         remap_spans : Bool = false) : Blocks::BufferMerge
+      no_base = [] of Blocks::Block
+      merge_body_lines(id, lines, no_base, Blocks::Side::Theirs,
+        require_line: require_line, remap_spans: remap_spans, force: true)
+    end
+
+    # `#force_body_lines` for a whole body, whose lines carry no ids: line
+    # i is the note's current block i, which is `Blocks#replace_all`'s
+    # own rule and the one a forced `burl_note_set_body` always had. Lines
+    # past the note's end are new; blocks past the body's end are not
+    # named, so they stay when they hold text.
+    def force_body(id : Int64, body : String, remap_spans : Bool = false) : Blocks::BufferMerge
+      current = @blocks.of(id)
+      lines = Blocks.split(body).map_with_index do |text, i|
+        {current[i]?.try(&.stable_id).as(String?), text}
+      end
+      force_body_lines(id, lines, remap_spans: remap_spans)
     end
 
     # A write that named a line it needs (`require_line` on

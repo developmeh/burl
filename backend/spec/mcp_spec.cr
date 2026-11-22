@@ -99,8 +99,8 @@ end
 # Plan 409's window, made deterministic: a peer writes after
 # `burl_note_insert_lines` has built its line list and before the body
 # write opens its transaction (burl-ff, 2026-10-14). Both writes the tool
-# can make are hooked, `#merge_body_lines` under base and
-# `#set_body_lines` under force. One shot.
+# can make are hooked, `#merge_body_lines` under base and under force
+# (a forced write is a merge since plan 284 slice 1). One shot.
 private class PeerBeforeLineWrite < Burl::Notes
   @peer : Proc(Nil)? = nil
 
@@ -113,7 +113,8 @@ private class PeerBeforeLineWrite < Burl::Notes
   # and the peer would never fire.
   def merge_body_lines(id : Int64, lines : Array({String?, String}), base : Array(Burl::Blocks::Block),
                        side : Burl::Blocks::Side, require_line : String? = nil,
-                       remap_spans : Bool = false) : Burl::Blocks::BufferMerge
+                       remap_spans : Bool = false,
+                       force : Bool = false) : Burl::Blocks::BufferMerge
     fire
     super
   end
@@ -1725,7 +1726,7 @@ describe Burl::MCP::Tools do
         # And they really are addresses -- the write half works from
         # this read alone, which is the whole claim of the default.
         JSON.parse(tools.call("burl_note_set_line",
-          args(%({"id":#{note.id},"stable_id":#{ids[1].to_json},"text":"beta edited","force":true}))))
+          args(%({"id":#{note.id},"stable_id":#{ids[1].to_json},"text":"beta edited","base":#{read["hash"].as_s.to_json}}))))
         notes.find(note.id).not_nil!.body.should eq("alpha\nbeta edited\ngamma")
       end
     end
@@ -2170,7 +2171,7 @@ describe Burl::MCP::Tools do
           notes.find(note.id).not_nil!.body.should eq("alpha\nbeta\ngamma")
 
           tools.call("burl_note_replace_lines", args(
-            %({"id":#{note.id},"from":#{ids[1].to_json},"to":#{ids[1].to_json},"lines":["B1","B2"],"force":true})))
+            %({"id":#{note.id},"from":#{ids[1].to_json},"to":#{ids[1].to_json},"lines":["B1","B2"],"base":#{base}})))
           notes.find(note.id).not_nil!.body.should eq("alpha\nB1\nB2\ngamma")
         end
       end
@@ -2306,14 +2307,18 @@ describe Burl::MCP::Tools do
 
         tools.call("burl_note_set_body", args(%({"id":#{note.id},"body":"beta","force":true})))
 
-        # "beta" is the whole body now, so the run has to be 0..4. The
-        # old behaviour left 6..10 pointing six characters past the end.
-        notes.find(note.id).not_nil!.rich_spans.should eq(%([{"from":0,"to":4,"bold":true}]))
+        # A forced body no longer replaces a line with text (plan 284
+        # slice 1), so "alpha beta" stays and the run still indexes the
+        # text that is there. This site's remap is exercised by the next
+        # example, where a forced write adds text before the run.
+        notes.find(note.id).not_nil!.body.should eq("alpha beta")
+        notes.find(note.id).not_nil!.rich_spans.should eq(%([{"from":6,"to":10,"bold":true}]))
+        notes.merkle.consistent?.should be_true
         # ...and an append only ever adds at the end, so the same run
         # stays exactly where it is. Asserted rather than assumed: the
         # tool is safe here by construction, and nothing said so.
         tools.call("burl_note_append", args(%({"id":#{note.id},"text":"gamma"})))
-        notes.find(note.id).not_nil!.rich_spans.should eq(%([{"from":0,"to":4,"bold":true}]))
+        notes.find(note.id).not_nil!.rich_spans.should eq(%([{"from":6,"to":10,"bold":true}]))
       end
     end
 
@@ -2422,7 +2427,7 @@ describe Burl::MCP::Tools do
         end
       end
 
-      it "overwrites unconditionally when force is given" do
+      it "does not overwrite when force is given: a line it drops stays, and the merge says so" do
         with_tools do |tools, notes|
           note = notes.create(nil, "Log", body: "alpha\nbeta")
           notes.set_body(note.id, "alpha\nbeta\ngamma")
@@ -2430,12 +2435,13 @@ describe Burl::MCP::Tools do
           result = JSON.parse(tools.call("burl_note_set_body",
             args(%({"id":#{note.id},"body":#{"alpha\nbeta".to_json},"force":true}))))
 
-          # The old default behaviour, kept reachable but no longer the
-          # default (#407): "gamma" is gone. What changed is that a
-          # caller now has to say force: true to mean it, checked in the
-          # next example, rather than getting this by omitting base.
-          notes.find(note.id).not_nil!.body.should eq("alpha\nbeta")
-          result["merge"].raw.should be_nil
+          # Until plan 284 slice 1 this was the unconditional overwrite and
+          # "gamma" was gone. A person's line is kept now (Paul, 2026-11-22),
+          # and the answer says the note spells more than was sent. `base`
+          # is null: nothing was read.
+          notes.find(note.id).not_nil!.body.should eq("alpha\nbeta\ngamma")
+          result["merge"]["diverged"].as_bool.should be_true
+          result["merge"]["base"].raw.should be_nil
         end
       end
 
@@ -2573,11 +2579,12 @@ describe Burl::MCP::Tools do
             args(%({"id":#{note.id},"lines":#{lines_arg(second, [{0, "ALPHA"}, {1, "beta"}])},"base":#{second["hash"].as_s.to_json}}))))
           notes.find(note.id).not_nil!.body.should eq("ALPHA\nbeta\nforeign")
 
-          # 3. A body with no base at all -- the unconditional overwrite,
-          #    which is a different decision and is untouched.
+          # 3. A body with no base at all: it raises nothing of #548's and
+          #    it keeps the text there (plan 284 slice 1), so a forced
+          #    "replaced" over three lines leaves them.
           tools.call("burl_note_set_body",
             args(%({"id":#{note.id},"body":"replaced","force":true})))
-          notes.find(note.id).not_nil!.body.should eq("replaced")
+          notes.find(note.id).not_nil!.body.should eq("ALPHA\nbeta\nforeign")
 
           # 4. And the task tools, whose base is their own read inside
           #    one transaction (`find_with_hash`) and never a caller's
@@ -2720,14 +2727,22 @@ describe Burl::MCP::Tools do
           note = notes.create(nil, "Styled", body: "alpha beta\nsecond", format: "richtext")
           notes.set_rich_spans(note.id, %([{"from":6,"to":10,"bold":true}]))
           read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          # A forced write keeps the text a person has (plan 284 slice 1), so
+          # the text it can add is a new line, and an empty line. A line
+          # added above the run moves it by that line and its newline.
           tools.call("burl_note_set_body",
-            args(%({"id":#{note.id},"lines":#{lines_arg(read, [{0, "beta"}, {1, "second"}])},"force":true})))
-          notes.find(note.id).not_nil!.rich_spans.should eq(%([{"from":0,"to":4,"bold":true}]))
+            args(%({"id":#{note.id},"lines":#{lines_arg(read, [{nil, "top"}, {0, "alpha beta"}, {1, "second"}])},"force":true})))
+          notes.find(note.id).not_nil!.body.should eq("top\nalpha beta\nsecond")
+          notes.find(note.id).not_nil!.rich_spans.should eq(%([{"from":10,"to":14,"bold":true}]))
 
-          first = notes.blocks.of(note.id).first.stable_id
+          # set_line force lands only on an empty line, which takes the text.
+          blank = notes.create(nil, "Styled2", body: "\nalpha beta", format: "richtext")
+          notes.set_rich_spans(blank.id, %([{"from":7,"to":11,"bold":true}]))
+          first = notes.blocks.of(blank.id).first.stable_id
           tools.call("burl_note_set_line",
-            args(%({"id":#{note.id},"stable_id":#{first.to_json},"text":"so beta","force":true})))
-          notes.find(note.id).not_nil!.rich_spans.should eq(%([{"from":3,"to":7,"bold":true}]))
+            args(%({"id":#{blank.id},"stable_id":#{first.to_json},"text":"so","force":true})))
+          notes.find(blank.id).not_nil!.body.should eq("so\nalpha beta")
+          notes.find(blank.id).not_nil!.rich_spans.should eq(%([{"from":9,"to":13,"bold":true}]))
           notes.merkle.consistent?.should be_true
         end
       end
@@ -4538,8 +4553,13 @@ describe Burl::MCP::Tools do
 
         twin = notes.create(nil, "Chores", body: TASKS_BODY, format: Burl::Tasks::FORMAT)
         tools.call("burl_task_complete", args(%({"note_id":#{id},"line":3})))
+        # By `base` and `lines`: a forced body no longer replaces a line with
+        # text (plan 284 slice 1), and this write is the one a person's
+        # editor and an assistant's read-then-write both reach.
+        read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{twin.id}}))))
+        edited = Burl::Blocks.split(typed_out).map_with_index { |text, i| {stable_id: read["blocks"][i].as_s, text: text} }
         tools.call("burl_note_set_body",
-          args(%({"id":#{twin.id},"body":#{typed_out.to_json},"force":true})))
+          args(%({"id":#{twin.id},"lines":#{edited.to_json},"base":#{read["hash"].as_s.to_json}})))
 
         blocks = Burl::Blocks.new(db.db)
         notes.find(id).not_nil!.body.should eq(notes.find(twin.id).not_nil!.body)
@@ -5537,8 +5557,11 @@ describe Burl::MCP::Tools do
         rewritten = Burl::Blocks.split(TASKS_BODY)
         rewritten.delete_at(0)
         tools.call("burl_task_delete", args(%({"note_id":#{id},"line":0})))
-        tools.call("burl_note_set_body",
-          args(%({"id":#{twin.id},"body":#{Burl::Blocks.join(rewritten).to_json},"force":true})))
+        # `Notes#set_body`, which is `Blocks#replace_all` and what
+        # `burl_note_set_body` with `force` used to be. The tool no longer
+        # overwrites (plan 284 slice 1), and this example is about the
+        # rewrite itself, not about which tool reaches it.
+        notes.set_body(twin.id, Burl::Blocks.join(rewritten))
 
         # Same text both ways -- which is the point: the difference is
         # invisible in the body and lives entirely in the rows.

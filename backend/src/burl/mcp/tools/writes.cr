@@ -141,11 +141,12 @@ module Burl
       #
       # `base` merges, exactly as it always has -- see `Notes#merge_body`
       # for why a three-way merge through `Blocks#merge_buffer` is the
-      # answer rather than a compare-and-swap. `force: true` is the
-      # unconditional overwrite `base`'s absence used to mean silently:
-      # last-writer-wins, whatever the owner or another assistant wrote
-      # since the caller last read this note is gone. Naming it is the
-      # whole of #407 -- a caller now has to *say* it means that, rather
+      # answer rather than a compare-and-swap. `force: true` is what
+      # `base`'s absence used to mean silently, last-writer-wins, and it
+      # no longer overwrites: a line with text keeps it and the forced
+      # version is filed as a "sent" proposal (plan 284 slice 1, Paul
+      # 2026-11-22; `Blocks#merge_buffer`'s `force:` paragraph). Naming it
+      # is the whole of #407 -- a caller now has to *say* it means that, rather
       # than get it by omitting an argument nothing warned it was
       # significant. A base the store no longer holds is refused, never
       # quietly downgraded to the forced write.
@@ -192,22 +193,21 @@ module Burl
           raise ToolFailure.new(
             base ? "Pass exactly one of base or force, not both." : "burl_note_set_body needs either base (the hash burl_note_read " \
                                                                     "returned for the version you edited, so the write is merged) or " \
-                                                                    "force: true (an explicit, unconditional overwrite of whatever the " \
-                                                                    "owner or another assistant wrote since). Read the note again with " \
+                                                                    "force: true (no base: a line that already has text keeps it and " \
+                                                                    "yours is filed for the owner to pick). Read the note again with " \
                                                                     "burl_note_read and send that read's hash as base, or pass force: " \
-                                                                    "true if you mean to discard concurrent writes on purpose.")
+                                                                    "true if you cannot name a version.")
         end
 
-        merge = base ? merge_against_base(id, base, lines) : nil
-
-        unless merge
-          if lines
+        merge =
+          if base
+            merge_against_base(id, base, lines)
+          elsif lines
             check_known_block_ids!(lines, @notes.blocks.of(id).map(&.stable_id))
-            @notes.set_body_lines(id, lines, remap_spans: true)
+            @notes.force_body_lines(id, lines, remap_spans: true)
           else
-            @notes.set_body(id, body.not_nil!)
+            @notes.force_body(id, body.not_nil!, remap_spans: true)
           end
-        end
 
         write_result(fetch(id), base, merge)
       end
@@ -358,11 +358,10 @@ module Burl
           raise ToolFailure.new(
             base ? "Pass exactly one of base or force, not both." : "burl_note_set_line needs either base (the hash burl_note_read " \
                                                                     "returned for the version you read this line's stable_id from, so " \
-                                                                    "the write is merged) or force: true (an explicit, unconditional " \
-                                                                    "overwrite of whatever the owner or another assistant wrote since). " \
+                                                                    "the write is merged) or force: true (no base: a line that already has text " \
+                                                                    "keeps it and yours is filed for the owner to pick). " \
                                                                     "Read the note again with burl_note_read and send that read's hash " \
-                                                                    "as base, or pass force: true if you mean to discard concurrent " \
-                                                                    "writes on purpose.")
+                                                                    "as base, or pass force: true if you cannot name a version.")
         end
 
         merge =
@@ -385,9 +384,7 @@ module Burl
               base_blocks, Blocks::Side::Theirs, remap_spans: true)
           end
 
-        unless merge
-          @notes.set_body_lines(id, line_substitution(@notes.blocks.of(id), stable_id, text), remap_spans: true)
-        end
+        merge ||= @notes.force_body_lines(id, line_substitution(@notes.blocks.of(id), stable_id, text), remap_spans: true)
 
         write_result(fetch(id), base, merge)
       end

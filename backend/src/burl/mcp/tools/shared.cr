@@ -568,8 +568,8 @@ module Burl
       # A refused base, said as a tool failure. A base that is the note's
       # own damaged object (`Notes::BaseUnreadable`, plan 280,
       # lane-unreadname) gets the way out, append first, and force with
-      # what it costs, since force discards a concurrent writer's edits
-      # (burl-coordinator's ruling).
+      # what it costs, since a forced write files its lines as proposals
+      # (burl-coordinator's ruling, reworded for plan 284 slice 1).
       private def base_mismatch_failure(ex : Notes::BaseMismatch) : ToolFailure
         text = ex.message.to_s
         if ex.is_a?(Notes::BaseUnreadable)
@@ -898,7 +898,7 @@ module Burl
       # `awaiting_resolution` means.
       private def write_merge_field(json : JSON::Builder, base : String?,
                                     merge : Blocks::BufferMerge?) : Nil
-        unless merge && base
+        unless merge
           json.field "merge", nil
           return
         end
@@ -1752,11 +1752,10 @@ module Burl
           raise ToolFailure.new(
             base ? "Pass exactly one of base or force, not both." : "#{tool} needs either base (the hash burl_note_read " \
                                                                     "returned for the version you read these lines' ids from, so the " \
-                                                                    "write is merged) or force: true (an explicit, unconditional " \
-                                                                    "overwrite of whatever the owner or another assistant wrote since). " \
+                                                                    "write is merged) or force: true (no base: a line that already has text " \
+                                                                    "keeps it and yours is filed for the owner to pick). " \
                                                                     "Read the note again with burl_note_read and send that read's hash " \
-                                                                    "as base, or pass force: true if you mean to discard concurrent " \
-                                                                    "writes on purpose.")
+                                                                    "as base, or pass force: true if you cannot name a version.")
         end
 
         merge =
@@ -1780,8 +1779,7 @@ module Burl
               @notes.merge_body_lines(id, lines, base_blocks, Blocks::Side::Theirs, require_line: require_line, remap_spans: true)
             else
               lines, require_line = yield(@notes.blocks.of(id), true)
-              @notes.set_body_lines(id, lines, require_line: require_line, remap_spans: true)
-              nil
+              @notes.force_body_lines(id, lines, require_line: require_line, remap_spans: true)
             end
           rescue ex : Notes::LineGone
             raise ToolFailure.new(line_gone(ex.stable_id))

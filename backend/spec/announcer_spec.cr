@@ -408,8 +408,9 @@ describe Burl::MCP::Announcer do
       body = rig.notes.find(note.id).not_nil!.body
       item = BurlMd.questions(body)[0].items[0]
       line_id = rig.notes.blocks.of(note.id)[item.line].stable_id
+      base = JSON.parse(rig.tools.call("burl_note_read", JSON.parse({id: note.id}.to_json)))["hash"].as_s
       rig.tools.call("burl_note_set_line",
-        JSON.parse({id: note.id, stable_id: line_id, text: "- [x] Yes", force: true}.to_json))
+        JSON.parse({id: note.id, stable_id: line_id, text: "- [x] Yes", base: base}.to_json))
 
       rig.announcer.tick
       rig.sent.size.should eq(1)
