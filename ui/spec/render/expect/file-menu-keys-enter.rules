@@ -3,6 +3,7 @@
 # naming the action.
 mode FileBrowser
 file_browser_open true
+file_browser_path ~/notes/work
 menu none
 menu_highlight none
 hint Double-click, Enter or Open to choose, Esc to cancel

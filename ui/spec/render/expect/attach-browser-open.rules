@@ -40,6 +40,7 @@ attachments outline.md (1.2 KB), talk.pdf (link)
 # mark a name and a directory flag resolve to, and this owns the mapping
 # onto the rows that were actually drawn.
 file_browser_open true
+file_browser_path ~/notes/work
 file_browser_selected ..
 file_browser_rows parent .., file attach-me.txt, database scenario.burl, file scenario.burl-shm, file scenario.burl-wal
 #

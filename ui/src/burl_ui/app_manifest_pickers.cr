@@ -222,6 +222,7 @@ module Burl
               # follows `tmp.` is the random part.
               j.field "directory", browser.directory
               j.field "selected", browser.selected_entry.try(&.name) || ""
+              j.field "path", browse_path_text
               j.field "rows" do
                 j.array do
                   browser.entries.each_with_index do |entry, i|

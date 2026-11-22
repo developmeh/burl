@@ -3,6 +3,7 @@
 # (Paul, 2026-09-26) -- and the keyboard on Name. The hint under the row
 # says what relative means.
 file_browser_open true
+file_browser_path ~/notes/work
 file_browser_links relative
 file_browser_focus name
 file_browser_base_url none

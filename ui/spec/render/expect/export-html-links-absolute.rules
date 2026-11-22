@@ -2,6 +2,7 @@
 # from the choice reaches it, and what is typed there is what every link
 # between the pages is written under. The hint shows the shape of one.
 file_browser_open true
+file_browser_path ~/notes/work
 file_browser_links absolute
 file_browser_focus base
 file_browser_base_url https://notes.example.org/burl/

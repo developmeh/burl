@@ -798,6 +798,8 @@ class Manifest
   getter file_browser_base_url : String
   getter file_browser_links_hint : String
   getter file_browser_rows : Array(String)
+  # The directory line as drawn, pinned under the harness (#248).
+  getter file_browser_path : String
   # The rename field's model side: what it holds, and whether all of it
   # is still selected. Empty/false for a manifest that predates
   # double-click rename, and for every frame not in `Mode::Rename`.
@@ -1245,6 +1247,7 @@ class Manifest
     @file_browser_base_url = browser.try(&.["base_url"]?.try(&.as_s)) || ""
     @file_browser_links_hint = browser.try(&.["links_hint"]?.try(&.as_s)) || ""
     @file_browser_rows = browser.try(&.["rows"].as_a.map(&.as_s)) || [] of String
+    @file_browser_path = browser.try(&.["path"]?.try(&.as_s)) || ""
     @body_links = j["body_links"]?.try(&.as_a.map { |l|
       BodyLink.new(target: l["target"].as_s, bbox: l["bbox"].as_a.map(&.as_i),
         # **Required, not defaulted.** `l["dangling"]? || false` would
@@ -4709,6 +4712,14 @@ class Rules
               end
         check "expected #{parts[0]} #{want.inspect}, got #{got.inspect}" do
           got == want
+        end
+      when "file_browser_path"
+        # The directory line under the title, as drawn: the harness pins
+        # the run's temp folder to `~/notes/work` (#248, plan 1607).
+        path_want = line.split(' ', 2)[1]? || ""
+        check "expected file_browser_path #{path_want.inspect}, " \
+              "got #{@manifest.file_browser_path.inspect}" do
+          @manifest.file_browser_path == path_want
         end
       when "file_browser_rows"
         # The rows as drawn, `, `-separated, each `<mark> <name>` -- so
