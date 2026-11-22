@@ -64,8 +64,14 @@ module Burl
         end
       end
 
-      private def recipe_parent_title(id : String?) : String
-        id.try(&.to_i64?).try { |i| @notes.find(i).try(&.title) } || "the top level"
+      # A parent change's `after`, in words: nil is the top level, an id
+      # its note's title, and anything else is already words. Archive's is
+      # "a new Archive section" when the notebook has none yet, which read
+      # as "the top level" when every non-id did (found on 4b's goldens).
+      private def recipe_parent_title(after : String?) : String
+        return "the top level" if after.nil?
+        id = after.to_i64? || return after
+        @notes.find(id).try(&.title) || "note #{id}"
       end
 
       private def recipe_line_delta(change : Burl::Verbs::Change) : String
@@ -116,40 +122,127 @@ module Burl
       end
 
       # The STEPS column, each `{text, ink}`.
+      #
+      # A call to a verb note not yet run says what it is under its line
+      # ("a verb note, 2 steps", vn-step-at-verb). One being stepped
+      # through is marked ".." and its own steps are listed under it as
+      # "its line N", indented a level per call (vn-step-into).
       def recipe_step_lines(run : Burl::Recipe::Run) : Array({String, Symbol})
-        next_index = run.status.paused? ? run.next_index : nil
-        run.records.map_with_index do |record, i|
-          head = "line #{record.step.line}  #{record.step.phrase.label}"
-          case record.outcome
-          in .written?      then {"ok  #{head}  written", :ok}
-          in .already_done? then {"ok  #{head}  already done", :ok}
-          in .failed?       then {"X  #{head}  failed", :fail}
-          in .pending?      then i == next_index ? {">  #{head}", :next} : {"    #{head}  not run", :hint}
+        upcoming = run.status.paused? ? run.frames.last.next_record : nil
+        entered = run.frames.compact_map(&.call)
+        lines = [] of {String, Symbol}
+        run.records.each { |record| recipe_step_line(record, upcoming, entered, 0, lines) }
+        lines
+      end
+
+      private def recipe_step_line(record : Burl::Recipe::Run::Record, upcoming : Burl::Recipe::Run::Record?,
+                                   entered : Array(Burl::Recipe::Run::Record), depth : Int32,
+                                   lines : Array({String, Symbol})) : Nil
+        pad = "    " * depth
+        head = "#{depth.zero? ? "line" : "its line"} #{record.step.line}  #{record.step.phrase.label}"
+        if entered.any?(&.same?(record))
+          lines << {"#{pad}..  #{head}", :next}
+          record.children.each { |child| recipe_step_line(child, upcoming, entered, depth + 1, lines) }
+          return
+        end
+        case record.outcome
+        in .written?      then lines << {"#{pad}ok  #{head}  written", :ok}
+        in .already_done? then lines << {"#{pad}ok  #{head}  already done", :ok}
+        in .failed?       then lines << {"#{pad}X  #{head}  failed", :fail}
+        in .pending?
+          if record.same?(upcoming)
+            lines << {"#{pad}>  #{head}", :next}
+            lines << {"#{pad}      a verb note, #{recipe_steps_word(record.children.size)}", :hint} if record.call?
+          else
+            lines << {"#{pad}    #{head}  not run", :hint}
           end
         end
       end
 
+      private def recipe_steps_word(count : Int32) : String
+        count == 1 ? "1 step" : "#{count} steps"
+      end
+
       # The step the right column is about: the failed one, else the last
-      # that ran.
+      # that ran in the frame being stepped through. Nil inside a verb note
+      # none of whose steps has run yet, and before the first step.
       private def recipe_focus(run : Burl::Recipe::Run) : Burl::Recipe::Run::Record?
-        run.records.find(&.outcome.failed?) || run.records.reverse.find { |r| !r.outcome.pending? }
+        records = run.frames.last.records
+        run.records.find(&.outcome.failed?) || records.reverse.find { |r| !r.outcome.pending? }
       end
 
       # The right column: the bindings after the focused step, and its
-      # change, or the reason it failed, or the stop.
+      # change, or the reason it failed, or the stop. Paused before a call
+      # to a verb note, what step and step into would do instead of a
+      # change (vn-step-at-verb); inside one, which verb and where it was
+      # called from, first (vn-step-into).
       def recipe_detail_lines(state : RecipeRunState, run : Burl::Recipe::Run) : Array({String, Symbol})
         lines = [] of {String, Symbol}
         focus = recipe_focus(run)
-        bindings = focus.try(&.bindings) || run.bindings
-        lines << {focus ? "BINDINGS after line #{focus.step.line}" : "BINDINGS", :hint}
-        bindings.each do |name, value|
-          shown = value.is_a?(Int64) ? "note   [[#{@notes.find(value).try(&.title)}]]" : "#{name.in?("today", "yesterday", "tomorrow") ? "date" : "text"}   #{value}"
-          lines << {"#{name.ljust(14)}#{shown}", :ink}
+        call = run.frames.last.call
+        upcoming = run.status.paused? ? run.frames.last.next_record : nil
+        if call && run.status.paused?
+          lines << {"INSIDE  #{call.step.verb_title}, called from line #{call.step.line}", :next}
+          if upcoming && (quoted = recipe_verb_line(call, upcoming))
+            lines << {"its line #{upcoming.step.line}: #{quoted}", :hint}
+          end
+          lines << {"", :ink}
         end
+        bindings = focus.try(&.bindings) || run.bindings
+        heading = if call && run.status.paused?
+                    focus ? "BINDINGS in #{call.step.verb_title}, after its line #{focus.step.line}" : "BINDINGS in #{call.step.verb_title}"
+                  else
+                    focus ? "BINDINGS after line #{focus.step.line}" : "BINDINGS"
+                  end
+        lines << {heading, :hint}
+        recipe_binding_lines(bindings, :ink).each { |l| lines << l }
         lines << {"", :ink}
+        if upcoming && upcoming.call?
+          recipe_next_call_lines(run, upcoming).each { |l| lines << l }
+          return lines
+        end
         lines << {"THIS STEP'S CHANGE", :hint}
         recipe_change_lines(state, run, focus).each { |l| lines << l }
         lines
+      end
+
+      private def recipe_binding_lines(bindings : Hash(String, Burl::Recipe::Run::Value), ink : Symbol) : Array({String, Symbol})
+        bindings.map do |name, value|
+          shown = value.is_a?(Int64) ? "note   [[#{@notes.find(value).try(&.title)}]]" : "#{name.in?("today", "yesterday", "tomorrow") ? "date" : "text"}   #{value}"
+          {"#{name.ljust(14)}#{shown}", ink}
+        end
+      end
+
+      # NEXT, paused before `call`: the verb note it calls with the values
+      # it gives, then what each button would do (vn-step-at-verb).
+      private def recipe_next_call_lines(run : Burl::Recipe::Run, call : Burl::Recipe::Run::Record) : Array({String, Symbol})
+        values = call.step.slots.map { |slot, token| "#{slot.name} = #{token.text}" }.join(", ")
+        given = values.empty? ? "" : " with #{values}"
+        sibling = run.frames.last.records.skip_while { |r| !r.same?(call) }[1]?
+        pause = sibling ? "pauses at #{run.frames.size > 1 ? "its " : ""}line #{sibling.step.line}" : "pauses after it"
+        [{"NEXT", :hint},
+         {"line #{call.step.line} calls the verb note #{call.step.verb_title}#{given}.", :ink},
+         {"step runs all of it and #{pause}.", :hint},
+         {"step into pauses before its first line, with step out to finish it.", :hint}]
+      end
+
+      # The text of the verb note's line `record` runs, as written there,
+      # for the INSIDE heading; nil when it cannot be read.
+      private def recipe_verb_line(call : Burl::Recipe::Run::Record, record : Burl::Recipe::Run::Record) : String?
+        id = call.step.verb_note || return nil
+        body = @notes.find(id).try(&.body) || return nil
+        body.split('\n')[record.step.line - 1]?.try(&.strip)
+      end
+
+      # After a call to a verb note ran whole: the bindings its own steps
+      # left, the date words aside, which every frame has. They ended when
+      # it returned, so they are shown once, dimmed (vn-step-folded). Nil
+      # for a step that called no verb note, or one whose steps bound none.
+      private def recipe_returned_bindings(record : Burl::Recipe::Run::Record) : Hash(String, Burl::Recipe::Run::Value)?
+        return nil unless record.call?
+        last = record.children.reverse.find { |r| !r.outcome.pending? } || return nil
+        own = last.bindings.reject { |name, _| name.in?("today", "yesterday", "tomorrow") }
+        own.empty? ? nil : own
       end
 
       private def recipe_change_lines(state : RecipeRunState, run : Burl::Recipe::Run,
@@ -161,8 +254,17 @@ module Burl
         elsif run.status.stopped? && (index = run.next_index)
           out << {"You stopped the run before line #{run.records[index].step.line}.", :ink}
         elsif focus
+          if focus.call?
+            ran = focus.children.count { |r| !r.outcome.pending? }
+            out << {"line #{focus.step.line} called #{focus.step.verb_title}, which ran #{recipe_steps_word(ran)}:", :hint}
+          end
           focus.changes.each { |c| out << {"+ #{recipe_change_text(c).sub("would ", "")}", :ok} }
           out << {"nothing to do: it was already done", :ok} if focus.changes.empty?
+          recipe_returned_bindings(focus).try do |own|
+            out << {"", :ink}
+            out << {"Its own bindings, gone when it returned:", :hint}
+            recipe_binding_lines(own, :hint).each { |l| out << l }
+          end
         end
         if (run.status.failed? || run.status.stopped?) && run.wrote?
           out << {"", :ink}

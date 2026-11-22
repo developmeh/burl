@@ -69,6 +69,8 @@ module Burl
           # scriptable so every run state can be photographed.
           "recipe-preview"        => -> { recipe_preview! },
           "recipe-step"           => -> { recipe_step! },
+          "recipe-step-into"      => -> { recipe_step_into! },
+          "recipe-step-out"       => -> { recipe_step_out! },
           "recipe-run"            => -> { recipe_run! },
           "recipe-continue"       => -> { recipe_continue! },
           "recipe-stop"           => -> { recipe_stop! },

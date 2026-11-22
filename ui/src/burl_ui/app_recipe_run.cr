@@ -209,6 +209,33 @@ module Burl
       rescue RecipeRunHalt
       end
 
+      # Step into: on a step that calls a verb note, pause before the verb
+      # note's first step, in its frame; on any other step, a step (REVIEW
+      # 1528 item 3, Paul: "when we hit a verb we should have step and step
+      # into"). Offered at any depth (burl-coordinator, 2026-11-20).
+      def recipe_step_into! : Nil
+        refusing("run the recipe") do
+          state = recipe_runnable_state || return
+          run = recipe_ongoing_run(state) || recipe_start_run!(state) || return
+          run.step_into!
+          recipe_after_steps!(state)
+        end
+      rescue RecipeRunHalt
+      end
+
+      # Step out: run the rest of the verb note being stepped through and
+      # pause after its call ("if we step into we also get a step out").
+      # Only a paused run has a frame to leave, so it starts none.
+      def recipe_step_out! : Nil
+        refusing("run the recipe") do
+          state = recipe_runnable_state || return
+          run = recipe_ongoing_run(state) || return
+          run.step_out!
+          recipe_after_steps!(state)
+        end
+      rescue RecipeRunHalt
+      end
+
       # Run, or continue a paused run to its end.
       def recipe_run! : Nil
         refusing("run the recipe") do

@@ -199,9 +199,7 @@ module Burl
         undo = state.undo_tag && !state.undone ? [{"undo this run", "recipe-undo-run"}] : [] of {String, String}
         case run.status
         when .paused?
-          index = run.next_index || 0
-          {"step through", [{"step", "recipe-step"}, {"continue", "recipe-continue"}, {"stop", "recipe-stop"}],
-           "step #{index} of #{run.records.size}  .  real run, paused"}
+          {"step through", recipe_paused_buttons(run), "#{recipe_step_count(run)}  .  real run, paused"}
         when .failed?
           failed = run.records.find(&.outcome.failed?).try(&.step.line)
           {"run", undo + [{"close", "recipe-close"}], "stopped at line #{failed}  .  #{state.started}"}
@@ -211,6 +209,30 @@ module Burl
         else
           {"run", undo + [{"close", "recipe-close"}], "done  .  #{state.started}"}
         end
+      end
+
+      # A paused run's buttons (REVIEW 1528 item 3, vn-step-at-verb and
+      # vn-step-into). "step into" is there when the next step calls a verb
+      # note, at any depth; "step out" while a verb note is being stepped
+      # through.
+      private def recipe_paused_buttons(run : Burl::Recipe::Run) : Array({String, String})
+        buttons = [{"step", "recipe-step"}]
+        buttons << {"step into", "recipe-step-into"} if run.frames.last.next_record.try(&.call?)
+        buttons << {"step out", "recipe-step-out"} if run.frames.size > 1
+        buttons + [{"continue", "recipe-continue"}, {"stop", "recipe-stop"}]
+      end
+
+      # "step N of M": the steps done, as the shipped bar counts them. In
+      # the recipe's own frame those are the recipe's steps; inside a verb
+      # note they are every step that runs a built-in, the verb's own
+      # included, so the count moves at each step the person takes
+      # (burl-coordinator, 2026-11-20).
+      private def recipe_step_count(run : Burl::Recipe::Run) : String
+        if run.frames.size > 1
+          leaves = run.records.flat_map(&.leaves)
+          return "step #{leaves.count { |r| !r.outcome.pending? }} of #{leaves.size}"
+        end
+        "step #{run.next_index || 0} of #{run.records.size}"
       end
 
       private def recipe_stopped_at(run : Burl::Recipe::Run) : String

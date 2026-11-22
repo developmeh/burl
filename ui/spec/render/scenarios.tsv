@@ -8562,3 +8562,11 @@ link-picker-more	settings,identity-machines,identity-link-open,identity-link-scr
 pair-client-waiting	file-menu,serve,disc:lan,disc-hover:none,pair-pin-waiting	4	1280x800
 pair-host-request	file-menu,serve,disc:lan,disc-hover:none,pair-pin-request	4	1280x800
 pair-host-paired	file-menu,serve,disc:lan,disc-hover:none,pair-pin-paired	4	1280x800
+
+# Plan 430 slice 4b: stepping through a call to a verb note (REVIEW 1528
+# item 3: step, step into, step out; frames vn-step-at-verb, vn-step-into,
+# vn-step-folded), from one seed with a rename on each side of the call.
+recipe-verb-step-at-call	recipe-accept,recipe-accept-confirm,recipe-step	4	1280x800
+recipe-verb-step-into	recipe-accept,recipe-accept-confirm,recipe-step,recipe-step-into,recipe-step	4	1280x800
+recipe-verb-step-folded	recipe-accept,recipe-accept-confirm,recipe-step,recipe-step	4	1280x800
+recipe-verb-step-out	recipe-accept,recipe-accept-confirm,recipe-step,recipe-step-into,recipe-step-out	4	1280x800

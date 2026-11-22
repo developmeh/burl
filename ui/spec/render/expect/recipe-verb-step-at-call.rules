@@ -1,0 +1,16 @@
+# Plan 430 slice 4b (REVIEW 1528 item 3, frame vn-step-at-verb): accepted,
+# one step, paused before line 3, which calls the verb note Archive both.
+# Predicted: the bar has step and step into; the call says what it is
+# under its line; the right column says what each would do, not a change.
+mode Tree
+selected 0
+row 0 title Tidy the inbox
+recipe_run_panel steps
+recipe_run_bar step through | step, step into, continue, stop | step 1 of 3  .  real run, paused
+recipe_run_step 0 ok  line 2  Rename  written
+recipe_run_step 1 >  line 3  Archive both
+recipe_run_step 2       a verb note, 2 steps
+recipe_run_step 3     line 4  Rename  not run
+recipe_run_line NEXT
+recipe_run_line step runs all of it and pauses at line 4.
+recipe_run_line step into pauses before its first line, with step out to finish it.
