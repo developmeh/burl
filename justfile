@@ -1762,7 +1762,7 @@ release version notes:
       exit 1
     fi
 
-    # The tag build on builds.sr.ht substitutes from ninjapanzer-cache
+    # The tag build on builds.sr.ht substitutes from the burl cache
     # (.builds/release.yml's NIX_CONFIG) rather than compiling: built
     # from source there, crystal-1.21.0 is killed for memory (#1910803,
     # v1.64.0's first attempt). So the cache has to hold exactly what
@@ -1771,7 +1771,7 @@ release version notes:
     # never reads the token. Read back over HTTP afterwards, because a
     # push that reports success is an actor, and the narinfo is the
     # artefact the job will ask for.
-    cache=ninjapanzer-cache
+    cache=burl
     command -v cachix >/dev/null || { echo "cachix is not on PATH; the tag build would compile crystal and die for memory. Not tagged." >&2; exit 1; }
     release_paths="$(nix build --no-link --print-out-paths \
       .#checks.x86_64-linux.burl-dist-gate-control \
