@@ -118,6 +118,7 @@ module Burl
         else
           context.response.status_code = 404
           context.response.content_type = "text/plain"
+          context.response.headers[Serve::Host::REFUSAL_HEADER] = Serve::Host::REFUSED_NOT_SERVED
           context.response.print("no notebook is served at this address; a router answers #{PREFIX}<name>/\n")
         end
       end

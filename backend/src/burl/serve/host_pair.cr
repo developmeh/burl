@@ -64,6 +64,11 @@ module Burl
       REFUSED_RECEIVE_OFF = "receive-off"
       # The file shares no history with home's, so nothing can merge.
       REFUSED_NO_COMMON_ROOT = "no-common-root"
+      # A router has no notebook at this address: never attached, detached,
+      # paused or its file missing (plan 1629 LINK-3). The same answer for
+      # every one of them, so it names no notebook and tells nothing about
+      # which exist.
+      REFUSED_NOT_SERVED = "not-served"
 
       # Whether this host takes a `.burl` back, "on" or "off", on every
       # admitted `GET /roots` (plan 1507, F5-A; burl-router's review on
