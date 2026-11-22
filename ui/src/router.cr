@@ -63,6 +63,9 @@ module Burl
         # The PNG is written beside where it is named, by basename, as
         # `burl-ui`'s screenshot is.
         Dir.cd(File.dirname(shot)) if shot
+        # A test knob: no window shown. The capture must not depend on one
+        # (ui/spec/router-render/run.sh's hidden-window control).
+        Raylib.set_config_flags(Raylib::ConfigFlags::WindowHidden.value) if ENV["BURL_ROUTER_HIDDEN"]?.presence
         Raylib.init_window(width, height, TITLE)
         Raylib.set_target_fps(60)
         Palette.current = scheme

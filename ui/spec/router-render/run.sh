@@ -63,7 +63,16 @@ while IFS=$'\t' read -r name window; do
   got="$(magick identify -format '%wx%h' "$png")"
   if [ "$want" != "$got" ]; then echo "FAIL $name: golden is $want, drawn $got"; failed=$((failed + 1)); continue; fi
   count="$(bash "$diff_pixels" "$golden" "$png" "$FUZZ")" || { echo "FAIL $name: comparison could not run"; failed=$((failed + 1)); continue; }
-  if [ "$count" != 0 ]; then echo "FAIL $name: $count pixel(s) differ from the golden"; failed=$((failed + 1)); else echo "ok $name"; fi
+  if [ "$count" != 0 ]; then
+    echo "FAIL $name: $count pixel(s) differ from the golden"
+    # What a person needs to tell a wrong frame from a different renderer, in the log, because a
+    # failed check keeps no image: size, alpha range and mean colour of both. A blank or
+    # transparent frame differs in every pixel; a renderer difference moves edges and text.
+    for img in "$golden" "$png"; do
+      echo "    $(basename "$(dirname "$img")")/$(basename "$img"): $(magick identify -format 'channels=%[channels] alpha(min,max)=%[fx:minima.a],%[fx:maxima.a] mean(rgb)=%[fx:mean.r],%[fx:mean.g],%[fx:mean.b]' "$img")"
+    done
+    failed=$((failed + 1))
+  else echo "ok $name"; fi
 done < "$spec/scenarios.tsv"
 
 if [ "$mode" != record ] && [ "${#names[@]}" -ge 2 ]; then
@@ -78,6 +87,33 @@ if [ "$mode" != record ] && [ "${#names[@]}" -ge 2 ]; then
     else
       echo "ok control: $first against the golden of $last differs ($c pixels), as it must"
     fi
+  fi
+fi
+
+
+# The control for what a frame must not depend on (plan 1629, the router-3 failure on the AWS box):
+# the first scenario again, with the window HIDDEN and one frame, must match its own golden. A
+# screenshot read back from the window's own framebuffer is blank or undefined while the window is
+# not shown; one taken from an offscreen target is not. So this fails if the capture ever goes back
+# to reading the window.
+if [ "$mode" != record ] && [ "${#names[@]}" -ge 1 ]; then
+  hname="${names[0]}"
+  hwindow="$(awk -F'\t' -v n="$hname" '!/^#/ && $1 == n { print $2 }' "$spec/scenarios.tsv")"
+  hpng="$out/actual/hidden-$hname.png"; rm -f "$hpng"
+  if env -i HOME="$t/home-$hname" DISPLAY="$display" \
+       LIBGL_DRIVERS_PATH="${LIBGL_DRIVERS_PATH:-}" LIBGL_ALWAYS_SOFTWARE=1 \
+       BURL_ROUTER_FIXTURE="$spec/fixtures/$hname.json" BURL_ROUTER_SCREENSHOT="$hpng" \
+       BURL_ROUTER_FRAMES=1 BURL_ROUTER_HIDDEN=1 BURL_ROUTER_WINDOW="$hwindow" \
+       "$router" >"$out/actual/hidden-$hname.log" 2>&1 && [ -s "$hpng" ]; then
+    hc="$(bash "$diff_pixels" "$spec/golden/$hname.png" "$hpng" "$FUZZ" || echo ERR)"
+    if [ "$hc" = 0 ]; then
+      echo "ok control: $hname with a hidden window and one frame matches its golden"
+    else
+      echo "FAIL control: $hname with a hidden window and one frame differs from its golden ($hc pixels): the capture depends on the window"
+      failed=$((failed + 1))
+    fi
+  else
+    echo "FAIL control: $hname with a hidden window left no screenshot"; failed=$((failed + 1))
   fi
 fi
 
