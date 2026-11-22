@@ -8578,3 +8578,9 @@ recipe-verb-bar	-	4	1280x800
 recipe-verb-values	recipe-verb-preview	4	1280x800
 recipe-verb-picking	recipe-verb-preview,recipe-verb-value-next,type:[[Inb	4	1280x800
 recipe-verb-given	recipe-verb-preview,recipe-verb-value-next,type:[[Inb,recipe-verb-value-commit,recipe-verb-value-commit	4	1280x800
+# Plan 280 (Paul, 2026-11-22: "A new kind, restyled"): the copy bolds a run
+# of one note's text and changes nothing else. The preview's row used to
+# read "retitled" -- the styling is on the body, not the title -- and now
+# reads "restyled". The save-as/open-database counts are
+# `import-preview-attachment`'s, on the same two files.
+import-preview-restyled	save-as,browse-confirm,expand-all,down,down,down,down,edit-body,select:400:40:900:62,rich-bold,escape,open-database,browse-down,browse-down,browse-open,import-copy,browse-down,browse-open	4	1000x700

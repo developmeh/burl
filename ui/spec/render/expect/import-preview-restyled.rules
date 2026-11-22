@@ -1,0 +1,9 @@
+# Plan 280 (Paul, 2026-11-22): a copy that really restyled a note's text is
+# listed as "restyled", not "retitled". The one row is the assertion: it is
+# what fails first if the kind is ever folded back into the title's.
+mode MergePreview
+overlay panel.merge_preview 280 210 440 260
+conflicts_queued 0
+merge_preview scenario-2.burl 1 0 0
+merge_preview_lines restyled  Another one
+merge_preview_attachments
