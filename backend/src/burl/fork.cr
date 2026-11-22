@@ -643,6 +643,9 @@ module Burl
       end
     end
 
+    # The holder a fork made for a caller admitted by the code carries (ADR-0059 section 6).
+    CODE_HOLDER = "code"
+
     # The reason home's pin carries for a fork made for a serve request.
     SERVED_REASON = "served fork"
 
@@ -724,13 +727,18 @@ module Burl
       # is retired by that holder alone, so another admitted caller cannot
       # make a trusted device lose its base. One with none (a fork a v36
       # build made, or a person made) keeps today's rule, so a migrated
-      # file keeps every fork it holds. Asked before `NotDrained` and before
-      # the root is read, so a caller that is not the holder learns nothing
-      # about the fork's state.
+      # file keeps every fork it holds. Asked before `NotDrained`, so a caller that
+      # is not the holder learns nothing about the fork's state.
       recorded = home.db.query_one?("SELECT holder FROM published_copies WHERE copy_id = :id AND is_copy = 0",
         copy_id, as: String?)
-      return Retired::NotYours if recorded && recorded != holder
       unmoved = root == Merkle.hex(consumed_root || fork_root) # rule:retireunmoved
+      # LINK-1b: a real phone pulls its first fork by the code (holder `code`) and syncs signed from
+      # then on, so its later retire of that first fork comes from its own key. It proves it holds
+      # exactly that copy by the root it sends, which must be the base home recorded; a code holder
+      # could have been anyone with the code, so a key that proves the copy is no worse. A fork held
+      # by another key stays that key's, and a signed caller with no or a wrong root is refused.
+      code_fork_proved = recorded == CODE_HOLDER && holder && holder != CODE_HOLDER && unmoved
+      return Retired::NotYours if recorded && recorded != holder && !code_fork_proved
       return Retired::NotDrained unless drained_flag == 1 || unmoved
       home.forget_copy!(copy_id) ? Retired::Forgotten : Retired::Unknown
     end

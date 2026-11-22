@@ -47,7 +47,7 @@ module Burl
         # Who this fork is for (ADR-0059 section 6): the signer, when the request
         # was admitted by its signature (an admitted request carrying the
         # header was), and `code` for a caller a code admitted.
-        holder = context.request.headers[SignedRequest::SIGNER_HEADER]? || "code"
+        holder = context.request.headers[SignedRequest::SIGNER_HEADER]? || Fork::CODE_HOLDER
         # `root=` (F5-A): the root of the copy being retired, from a phone
         # that sent nothing because nothing waited; `Fork.retire!` checks it
         # against home's own record of that fork's base.
