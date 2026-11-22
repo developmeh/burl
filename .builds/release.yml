@@ -36,10 +36,12 @@ oauth: git.sr.ht/REPOSITORIES:RW git.sr.ht/PROFILE:RO git.sr.ht/OBJECTS:RW
 packages:
   - nixos.hut
   - nixos.minisign
+  - nixos.cachix
 sources:
   - https://git.sr.ht/~ninjapanzer/burl
 secrets:
   - c9d63030-a022-4f42-b924-a8626c2359ec  # the minisign release key, file secret "burl-minisign", installed at ~/minisign.key
+  - 0cbf9d09-5fed-482c-a636-c84eeeff602a  # file secret "cachix", installed at ~/.cachix-token
 # burl.cachix.org (public; reading needs no token) carries what
 # cache.nixos.org does not: crystal-1.21.0 from our overlay (nix/crystal-pr)
 # and burl's own outputs. Built from source, crystal's --release compile is
@@ -87,3 +89,28 @@ tasks:
       echo "released $tag:"
       echo "  newest:   curl -fsSL https://git.sr.ht/~ninjapanzer/burl/blob/master/install.sh | sh"
       echo "  this one: curl -fsSL https://git.sr.ht/~ninjapanzer/burl/blob/master/install.sh | BURL_VERSION=$tag sh"
+
+  # Last, so a failed push cannot hold back a signed release that has already
+  # uploaded; it still fails the build, and the failure trigger emails it.
+  # A backstop to `just release`, which pushed these same two paths before
+  # the tag (Paul, 2026-11-22: only the tag build pushes, it adds to that
+  # push, it pins nothing). The secret is installed for the whole job, so
+  # the token is read here and never printed: builds.sr.ht runs tasks with
+  # `set -x`, which would otherwise put it in a build log.
+  - cache: |
+      cd burl
+      { set +x; } 2>/dev/null
+      if [ ! -s ~/.cachix-token ]; then
+        echo "no cachix token in this build (a patch, or another user's push); not pushing to burl.cachix.org"
+        exit 0
+      fi
+      paths=$(nix build --no-link --print-out-paths \
+        .#checks.x86_64-linux.burl-dist-gate-control \
+        .#packages.x86_64-linux.burl-dist-linux)
+      CACHIX_AUTH_TOKEN="$(cat ~/.cachix-token)" cachix push burl $paths
+      for p in $paths; do
+        h="$(basename "$p" | cut -d- -f1)"
+        curl -fsS -o /dev/null "https://burl.cachix.org/$h.narinfo" \
+          || { echo "$p is not readable from https://burl.cachix.org after the push" >&2; exit 1; }
+      done
+      echo "pushed and read back: $(echo $paths | wc -w) path(s)"
