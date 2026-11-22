@@ -53,6 +53,25 @@ private def router(*argv : String) : {Int32, String, String}
   run_router(argv.to_a)
 end
 
+class CompactHosting < Burl::Router::Hosting
+  getter asked = [] of {String?, Bool}
+
+  def serve(notebook : Burl::Router::Notebook) : Nil
+  end
+
+  def unserve(name : String) : Nil
+  end
+
+  def state(name : String) : String?
+    "serving"
+  end
+
+  def compact(name : String?, force : Bool) : Array(Burl::Router::Compacted)
+    @asked << {name, force}
+    [Burl::Router::Compacted.new(name || "all", "compacted", 900_i64, 400_i64, 1.5)]
+  end
+end
+
 describe Burl::Router::CLI do
   describe ".split" do
     it "reads PATH=NAME, and leaves a path with an equals sign in it whole" do
@@ -124,6 +143,42 @@ describe Burl::Router::CLI do
         ensure
           service.close
         end
+      end
+    end
+  end
+
+  describe "compact" do
+    it "asks the running router, and prints what each notebook took" do
+      with_router_home do |dir|
+        hosting = CompactHosting.new
+        service = Burl::Router::Service.new(Burl::Router::Settings.new, hosting, log: nil)
+        service.start
+        begin
+          router("attach", make_notebook(dir, "recipes.burl"))
+          code, printed, _ = router("compact", "recipes")
+          code.should eq(0)
+          printed.should eq("recipes: compacted, 900 -> 400 bytes, 1.5 s\n")
+          router("compact", "--force")[0].should eq(0)
+          hosting.asked.should eq([{"recipes", false}, {nil, true}])
+        ensure
+          service.close
+        end
+      end
+    end
+
+    it "says plainly, and exits 1, when no router is running" do
+      with_router_home do |_dir|
+        code, printed, err = router("compact")
+        code.should eq(1)
+        printed.should be_empty
+        err.should contain("the router service is not running; it compacts what needs it when it stops")
+      end
+    end
+
+    it "takes at most one name" do
+      with_router_home do |_dir|
+        router("compact", "a", "b")[0].should eq(1)
+        router("compact", "--bogus")[0].should eq(1)
       end
     end
   end

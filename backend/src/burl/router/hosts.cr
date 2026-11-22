@@ -99,9 +99,26 @@ module Burl
         @entries.has_key?(name) ? "serving" : nil
       end
 
-      # Stops answering every notebook, and closes them.
-      def close : Nil
+      # Compacts the notebook named NAME, or every one being served, one
+      # after the other. The process stands still for each (see
+      # `Serve::Compaction`).
+      def compact(name : String?, force : Bool) : Array(Compacted)
+        names = name ? [name] : @entries.keys
+        names.map do |each|
+          entry = @entries[each]? || raise Refused.new("#{each} is not being served, so there is nothing open to compact")
+          outcome = Serve::Compaction.run(entry.database, force)
+          Compacted.new(each, outcome.state, outcome.bytes_before, outcome.bytes_after, outcome.seconds)
+        end
+      end
+
+      # Stops answering every notebook, and closes them. With `compact`,
+      # each notebook that needs it is compacted first (Paul, 2026-11-22:
+      # "Only when serve stops"), so a unit's stop is when a router that
+      # runs all the time gives its garbage back.
+      def close(compact : Bool = false) : Array(Compacted)
+        done = compact ? compact(nil, false) : [] of Compacted
         @entries.keys.each { |name| unserve(name) }
+        done
       end
 
       # Today's code for each notebook being served: {name, code, seconds

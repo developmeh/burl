@@ -186,6 +186,7 @@ module Burl
              burl-backend router [--bind=ADDRESS] [--port=N]
              burl-backend router attach PATH[=NAME] | detach NAME | pause NAME
                                  | resume NAME | list
+             burl-backend router compact [--force] [NAME]
              burl-backend roots URL --code=NNNNNN [--fingerprint=SHA256:...]
              burl-backend fetch URL DESTINATION --code=NNNNNN
                                                 [--fingerprint=SHA256:...]
@@ -1635,8 +1636,20 @@ module Burl
         {Signal::INT, Signal::TERM}.each do |signal|
           signal.trap do
             host.close
+            # Compacts only when the file needs it (plan 280, Paul
+            # 2026-11-22: "Only when serve stops or when the CLI backend
+            # says to"), as burl-ui does on close.
+            Serve::Compaction.on_stop(db, stdout, positional[0])
             exit 0
           end
+        end
+        # SIGUSR1 is the "compact now" a running serve takes from a timer:
+        # `systemctl --user kill -s USR1 <unit>`. The whole process stands
+        # still while it runs, so a request arriving meanwhile is answered
+        # after it (`Serve::Compaction`).
+        Signal::USR1.trap do
+          stdout.puts Serve::Compaction.run(db).sentence(positional[0])
+          stdout.flush
         end
         # Printed once, immediately above the first code, which is what
         # "shown beside the code" has to mean for a value that does not

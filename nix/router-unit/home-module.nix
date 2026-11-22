@@ -40,6 +40,35 @@
 # window and `burl-backend router list` look for. Set BURL_ROUTER_SOCKET
 # in both places to move it.
 #
+# **Compaction.** The router compacts each notebook that has garbage to give
+# back when it stops (a stop, `systemctl --user stop burl-router`, is the
+# point at which it may take seconds) and when told to, never on a timer
+# of its own. `burl-backend router compact [NAME]` tells the running router
+# to, and prints how long each took. **A compaction freezes everything the
+# router serves for its duration**: the router is one thread, so every
+# notebook waits, not only the one compacted. A phone request that arrives
+# meanwhile is answered afterwards, not dropped, and fails only if the
+# phone's own timeout is shorter. VACUUM alone took 4.9 s on a 654 MB
+# notebook (2026-11-22), and the prune and the tail come on top, so run it
+# when no phone syncs, nightly say. With home-manager:
+#
+#   systemd.user.services.burl-router-compact = {
+#     Unit.Description = "burl router: compact the notebooks that need it";
+#     Service = {
+#       Type = "oneshot";
+#       ExecStart = "${config.services.burl-router.package}/bin/burl-backend router compact";
+#       Environment = [ "XDG_RUNTIME_DIR=%t" ];
+#     };
+#   };
+#   systemd.user.timers.burl-router-compact = {
+#     Unit.Description = "burl router: nightly compaction";
+#     Timer = { OnCalendar = "*-*-* 03:30:00"; Persistent = true; };
+#     Install.WantedBy = [ "timers.target" ];
+#   };
+#
+# The command exits 1 when no router is running (a stopped router compacts
+# what needs it as it stops), which shows in the timer's unit status.
+#
 # **Pairing needs a person.** The router answers the code printed to the
 # journal (`journalctl --user -u burl-router -f`), and takes no new pair
 # until a person presses Accept in the router window (plan 1629, ROUTER-3):
@@ -105,6 +134,9 @@ in
         ];
         Restart = "on-failure";
         RestartSec = 5;
+        # Room for a stop-time compaction of a large notebook: systemd's
+        # default 90 s would kill a router part-way through a 654 MB VACUUM.
+        TimeoutStopSec = 600;
       };
       Install.WantedBy = [ "default.target" ];
     };

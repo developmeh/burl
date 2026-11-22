@@ -23,18 +23,20 @@ module Burl
                burl-backend router detach NAME
                burl-backend router pause NAME
                burl-backend router resume NAME
+               burl-backend router compact [--force] [NAME]
                burl-backend router list
         TEXT
 
       def self.run(argv : Array(String), stdout : IO, stderr : IO) : Int32
         args = argv[1..]? || [] of String
         case argv.first?
-        when "attach" then attach(args, stdout, stderr)
-        when "detach" then change("detach", "detached", args, stdout, stderr) { |settings, name| settings.detach(name) }
-        when "pause"  then change("pause", "paused", args, stdout, stderr) { |settings, name| settings.pause!(name, true) }
-        when "resume" then change("resume", "resumed", args, stdout, stderr) { |settings, name| settings.pause!(name, false) }
-        when "list"   then list(args, stdout, stderr)
-        else               usage(stderr)
+        when "attach"  then attach(args, stdout, stderr)
+        when "detach"  then change("detach", "detached", args, stdout, stderr) { |settings, name| settings.detach(name) }
+        when "pause"   then change("pause", "paused", args, stdout, stderr) { |settings, name| settings.pause!(name, true) }
+        when "resume"  then change("resume", "resumed", args, stdout, stderr) { |settings, name| settings.pause!(name, false) }
+        when "list"    then list(args, stdout, stderr)
+        when "compact" then compact(args, stdout, stderr)
+        else                usage(stderr)
         end
       rescue ex : Refused | Settings::Unreadable | Control::Slow
         stderr.puts "burl-backend: #{ex.message}"
@@ -85,6 +87,35 @@ module Burl
         end
         OK
       end
+
+      # A compaction is seconds on a big notebook, so this waits far longer
+      # than the other verbs do for an answer.
+      COMPACT_TIMEOUT = 30.minutes
+
+      # Asks the running router to compact one notebook, or every one it
+      # serves, when each needs it (`--force`: whether or not). There is no
+      # saved-list fallback: a router that is not running has nothing open,
+      # and compacts what needs it when it stops.
+      private def self.compact(args : Array(String), stdout : IO, stderr : IO) : Int32
+        force = args.includes?("--force")
+        names = args.reject { |argument| argument == "--force" }
+        return usage(stderr) if names.size > 1 || names.any?(&.starts_with?("--"))
+        request = {} of String => String
+        names.first?.try { |name| request["name"] = name }
+        request["force"] = "true" if force
+        reply = begin
+          Control::Client.new(timeout: COMPACT_TIMEOUT).call("compact", request)
+        rescue Control::Down
+          stderr.puts "burl-backend: #{NOT_RUNNING_COMPACT}"
+          return REFUSED
+        end
+        done = Array(Compacted).from_json(reply.to_json)
+        stdout.puts "no notebook is being served" if done.empty?
+        done.each { |each| stdout.puts each.sentence }
+        OK
+      end
+
+      NOT_RUNNING_COMPACT = "the router service is not running; it compacts what needs it when it stops"
 
       private def self.list(args : Array(String), stdout : IO, stderr : IO) : Int32
         return usage(stderr) unless args.empty?
