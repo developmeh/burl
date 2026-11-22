@@ -39,10 +39,11 @@ module Burl
       # later sync of the copy the phone kept still drains.
       def self.fork(base_url : String, code : Credential, stable_id : String,
                     destination : String, retire : String? = nil,
-                    progress : Proc(Int64, Int64, Bool)? = nil) : Forked
+                    progress : Proc(Int64, Int64, Bool)? = nil, root : String? = nil) : Forked
         query = URI::Params.build do |params|
           params.add "note", stable_id
           retire.try { |copy_id| params.add "retire", copy_id }
+          root.try { |hash| params.add "root", hash }
         end
         uri = URI.parse(base_url)
         temp = "#{destination}.part"

@@ -65,6 +65,14 @@ module Burl
       # The file shares no history with home's, so nothing can merge.
       REFUSED_NO_COMMON_ROOT = "no-common-root"
 
+      # Whether this host takes a `.burl` back, "on" or "off", on every
+      # admitted `GET /roots` (plan 1507, F5-A; burl-router's review on
+      # 1643). A phone with answers waiting asks before it sends, so a
+      # receive-off home costs it no upload. Only after admission, as the
+      # refusal kinds are: an unlinked caller learns nothing. A client
+      # treats a missing header as unknown, never off: home may be older.
+      RECEIVE_HEADER = "X-Burl-Receive"
+
       # The signed arm (design section 3 on note 1556). The nonce is spent
       # first, so it is gone even when what follows refuses; then
       # `#signed_by` asks the rest. `body_sha256` is the empty body's for a

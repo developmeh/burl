@@ -130,7 +130,9 @@ module Burl
       # One root as `/roots` reports it.
       record Root, name : String, hash : String, kind : String, created_at : String
 
-      record Roots, live : String, roots : Array(Root) do
+      # `receive`: home's `Host::RECEIVE_HEADER`, true for "on", false for
+      # "off", nil when home sent none (an older home: unknown, not off).
+      record Roots, live : String, roots : Array(Root), receive : Bool? = nil do
         # ADR-0034 §2, evaluated locally: the trees this side also names.
         # The **caller** intersects rather than the host, which is the
         # whole point of the rule being derived -- neither end has to be
@@ -337,7 +339,11 @@ module Burl
               hash: row["hash"].as_s,
               kind: row["kind"].as_s,
               created_at: row["created_at"].as_s)
-          })
+          },
+          receive: case response.headers[Host::RECEIVE_HEADER]?
+          when "on"  then true
+          when "off" then false
+          end)
       end
 
       # One attachment's bytes by content hash, or nil if the host holds

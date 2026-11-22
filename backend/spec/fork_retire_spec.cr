@@ -105,6 +105,50 @@ describe "Burl::Fork.retire! (plan 1507, DROID-PULL)" do
     end
   end
 
+  # Plan 1507, F5-A with F8 folded in (1643). A phone with nothing waiting
+  # no longer sends, so its fork never drains; it names its copy's root
+  # and home checks that against its own record of the fork's base. Five
+  # empty syncs leave one served fork, as five that drained do above. The
+  # drain is never asked, so #453's "a non-event is a non-write" holds.
+  it "retires an undrained served fork whose copy's root is its recorded base, so empty syncs leave one fork" do
+    with_home do |home, active|
+      with_scratch_path(".forks") do |dir|
+        Dir.mkdir_p(dir)
+        current : {String, String}? = nil
+        5.times do |round|
+          if previous = current
+            Burl::Fork.retire!(home, previous[0], previous[1]).should eq(Burl::Fork::Retired::Forgotten)
+          end
+          result = Burl::Fork.write!(home, active, File.join(dir, "fork-#{round}.burl"), reason: Burl::Fork::SERVED_REASON)
+          current = {result.copy_id, result.root}
+        end
+        served_pins(home).should eq(1)
+        drained_rows(home).should eq(0)
+      end
+    end
+  end
+
+  # The control: home's own record decides, so a root that is not the
+  # fork's base retires nothing, and neither does none at all.
+  it "refuses an undrained served fork named with any other root, or with none" do
+    with_home do |home, active|
+      with_scratch_path(".fork") do |path|
+        served = Burl::Fork.write!(home, active, path, reason: Burl::Fork::SERVED_REASON)
+        Burl::Fork.retire!(home, served.copy_id, "0" * 64).should eq(Burl::Fork::Retired::NotDrained)
+        Burl::Fork.retire!(home, served.copy_id, home.merkle.root_hash).should eq(Burl::Fork::Retired::NotDrained)
+        Burl::Fork.retire!(home, served.copy_id).should eq(Burl::Fork::Retired::NotDrained)
+        pin?(home, served.copy_id).should be_true
+      end
+    end
+  end
+
+  # Known gap (coordinator's ruling, 2026-11-22, on plan 1507): a served
+  # fork records no holder, so any admitted caller may retire any served
+  # fork. The harm is denial of sync by a trusted party, not a breach. The
+  # holder fingerprint rides ROUTER-LINK's schema bump (ADR-0059), and this
+  # example becomes real with it.
+  pending "refuses a retire from a key the fork was not served to, even with the right root"
+
   it "says so for a copy id home does not know" do
     with_home do |home, _active|
       Burl::Fork.retire!(home, "0" * 32).should eq(Burl::Fork::Retired::Unknown)

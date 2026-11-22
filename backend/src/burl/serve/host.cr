@@ -1051,6 +1051,7 @@ module Burl
         roots = @database.merkle.roots
         context.response.content_type = "application/json"
         context.response.headers[ROOT_HEADER] = @database.merkle.root_hash
+        context.response.headers[RECEIVE_HEADER] = @receive_enabled ? "on" : "off"
         JSON.build(context.response) do |json|
           json.object do
             json.field "live", @database.merkle.root_hash

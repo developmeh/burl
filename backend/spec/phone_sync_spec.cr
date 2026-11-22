@@ -23,7 +23,10 @@ private def with_scratch_env(&)
   end
 end
 
-private def with_home_serving(receive : Bool = true, &)
+# `host_key`: a second home on 127.0.0.1 must offer the first one's key, or
+# the client's pin refuses it before anything else is asked (the same
+# machine serving another notebook, as a router does).
+private def with_home_serving(receive : Bool = true, host_key : Burl::Serve::HostKey = Burl::Serve::HostKey.generate, &)
   with_test_db do |home|
     notes = Burl::Notes.new(home.db)
     active = notes.create(nil, "Active", body: "The subtree the phone holds.")
@@ -33,7 +36,7 @@ private def with_home_serving(receive : Bool = true, &)
     gate = Burl::Serve::Gate.new
     with_scratch_path(".spool") do |spool|
       Dir.mkdir_p(spool)
-      host = Burl::Serve::Host.new(home, gate, spool: spool, log: nil,
+      host = Burl::Serve::Host.new(home, gate, spool: spool, log: nil, host_key: host_key,
         receive_enabled: receive, forks_enabled: true)
       host.bind("127.0.0.1", 0)
       spawn { host.listen }
@@ -359,6 +362,107 @@ describe "Burl::PhoneEngine keeping answers home has not confirmed (plan 1507, D
           engine.publish(File.join(app, "pages"))
           engine.answer(question_id(engine.db), 0, 0, true)
           engine.pending.should eq(1)
+        ensure
+          engine.close
+        end
+      end
+    end
+  end
+end
+
+private def served_forks(db : Burl::Database) : Int64
+  db.db.scalar("SELECT count(*) FROM merkle_roots WHERE name LIKE 'fork:%' AND reason = :r",
+    Burl::Fork::SERVED_REASON).as(Int64)
+end
+
+# Plan 1507, F5-A (Paul on 1643: "A now, then B once measured"; F8 folded
+# in). A sync asks home first: `/roots` before any upload, so a copy that
+# shares no history is refused in a second rather than after its whole
+# upload (83 MB and 27 s at the desk, 1639); a copy with nothing waiting
+# sends nothing and retires its fork by its root; and a home that says it
+# takes nothing back is refused before any byte when answers wait. Each
+# example counts the send hook's calls, the probe for "nothing was sent".
+describe "Burl::PhoneEngine asking home first (plan 1507, F5-A)" do
+  it "sends nothing when nothing waits, and still retires the fork it held" do
+    with_scratch_env do |app|
+      with_home_serving do |home, host, gate, active|
+        path = File.join(app, "phone.burl")
+        Burl::PhoneEngine.pull_first(host.base_url, gate.code, active.stable_id, path)
+        engine = Burl::PhoneEngine.open(path, "SM-S921U", app)
+        begin
+          engine.publish(File.join(app, "pages"))
+          3.times do
+            held = engine.held_copy_id.not_nil!
+            sends = 0
+            synced = engine.sync(host.base_url, gate.code, active.stable_id,
+              sending: ->(_done : Int64, _total : Int64) { sends += 1; true })
+            sends.should eq(0)
+            synced.sent.should be_nil
+            synced.forked.retired.should eq("#{held} forgotten")
+            served_forks(home).should eq(1)
+          end
+          # The control: with an answer waiting the copy is sent, and the
+          # sending hook is the probe that sees it.
+          engine.answer(question_id(engine.db), 0, 0, true)
+          sends = 0
+          engine.sync(host.base_url, gate.code, active.stable_id,
+            sending: ->(_done : Int64, _total : Int64) { sends += 1; true })
+          sends.should be > 0
+          answers_at(home).should eq(["Yes"])
+          served_forks(home).should eq(1)
+        ensure
+          engine.close
+        end
+      end
+    end
+  end
+
+  it "refuses a copy with no history in common with home before sending anything" do
+    with_scratch_env do |app|
+      with_home_serving do |_first, first_host, first_gate, active|
+        path = File.join(app, "phone.burl")
+        Burl::PhoneEngine.pull_first(first_host.base_url, first_gate.code, active.stable_id, path)
+        engine = Burl::PhoneEngine.open(path, "SM-S921U", app)
+        begin
+          engine.publish(File.join(app, "pages"))
+          engine.answer(question_id(engine.db), 0, 0, true)
+          with_home_serving(host_key: first_host.host_key) do |other, other_host, other_gate, other_active|
+            sends = 0
+            ex = expect_raises(Burl::Serve::Client::Refused) do
+              engine.sync(other_host.base_url, other_gate.code, other_active.stable_id,
+                sending: ->(_done : Int64, _total : Int64) { sends += 1; true })
+            end
+            ex.refusal.should eq("no-common-root")
+            ex.message.not_nil!.should contain("Nothing was sent")
+            sends.should eq(0)
+            answers_at(other).should be_empty
+          end
+          engine.pending.should eq(1)
+        ensure
+          engine.close
+        end
+      end
+    end
+  end
+
+  it "refuses as receive-off before any byte when answers wait and home takes none back" do
+    with_scratch_env do |app|
+      with_home_serving(receive: false) do |home, host, gate, active|
+        path = File.join(app, "phone.burl")
+        Burl::PhoneEngine.pull_first(host.base_url, gate.code, active.stable_id, path)
+        engine = Burl::PhoneEngine.open(path, "SM-S921U", app)
+        begin
+          engine.publish(File.join(app, "pages"))
+          engine.answer(question_id(engine.db), 0, 0, true)
+          sends = 0
+          ex = expect_raises(Burl::Serve::Client::Refused) do
+            engine.sync(host.base_url, gate.code, active.stable_id,
+              sending: ->(_done : Int64, _total : Int64) { sends += 1; true })
+          end
+          ex.refusal.should eq("receive-off")
+          sends.should eq(0)
+          engine.pending.should eq(1)
+          answers_at(home).should be_empty
         ensure
           engine.close
         end

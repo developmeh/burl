@@ -333,28 +333,33 @@ module Burl
     # the socket closes, home merges nothing from a body that never arrived
     # whole, the answers are not confirmed and still wait, and
     # Client::Cancelled is raised before any pull starts.
+    #
+    # It asks first (plan 1507, F5-A; Paul on 1643: "A now, then B once
+    # measured"). Home's `/roots` comes before any upload, so a copy that
+    # shares no history with home is refused in about a second, with
+    # `no-common-root`, as `burl-backend pull` and `related` already ask
+    # (`cli.cr`, "the free refusal first"), and not after the whole copy
+    # went up (83 MB and 27 s at the desk, 1639). A copy with no answer
+    # waiting sends nothing: home would find nothing to do. It retires its
+    # fork by naming its root instead, which home checks against its own
+    # record (`Fork.retire!`), so empty syncs no longer leave a fork pin
+    # each at home (F8, folded in here). With answers waiting and home
+    # saying it takes none (`receive` false), it is refused as
+    # `receive-off` before any upload.
     def sync(base_url : String, code : Serve::Client::Credential, stable_id : String,
              progress : Proc(Int64, Int64, Bool)? = nil,
              sending : Proc(Int64, Int64, Bool)? = nil) : Synced
       held = held_copy_id || raise Refused.new("this copy did not come from home, so it cannot sync")
-      reach(base_url) { Serve::Client.authenticate(base_url, code) }
+      identity, _ = reach(base_url) { Serve::Client.authenticate(base_url, code) }
       path = @db.path
       @db.save
+      asked = Serve::Client.roots(base_url, code, identity)
+      related!(asked)
       answers = pending
-      covered = PhoneEngine.last_write(path)
-      watch = sending.try do |hook|
-        ->(done : Int64, total : Int64) do
-          raise Serve::Client::Cancelled.new(SEND_CANCELLED) unless hook.call(done, total) # rule:sendcancel
-          nil
-        end
-      end
-      sent = Serve::Client.send(base_url, code, path, progress: watch)
-      # Home answered the send with an import (or found nothing to do), so
-      # it holds every write up to `covered`: those answers are confirmed.
-      # A send that failed raised above, and they still wait.
-      PhoneEngine.confirm!(path, covered)
+      sent = answers > 0 ? send_answers(base_url, code, path, asked, sending) : nil
       fresh = "#{path}.pulling"
-      forked = Serve::Client.fork(base_url, code, stable_id, fresh, retire: held, progress: progress)
+      root = sent ? nil : @db.merkle.root_hash
+      forked = Serve::Client.fork(base_url, code, stable_id, fresh, retire: held, progress: progress, root: root)
       @db.close
       begin
         PhoneEngine.replace!(fresh, path)
@@ -365,6 +370,37 @@ module Burl
         publish(directory)
       end
       Synced.new(sent, forked, answers)
+    end
+
+    # ADR-0034 §2, asked locally of home's `/roots`, before anything is
+    # sent: the refusal the drain would give, as `no-common-root`, so the
+    # phone offers a fresh copy. Nothing was sent, and the answers wait.
+    private def related!(asked : Serve::Client::Roots) : Nil
+      Import.shared_base(@db, asked.roots.map(&.hash), outcome: "Nothing was sent") # rule:askfirst
+    rescue ex : Import::Refused
+      raise Serve::Client::Refused.new(ex.message || "no shared root", refusal: Serve::Host::REFUSED_NO_COMMON_ROOT)
+    end
+
+    # The send, only with answers waiting. A home that said it takes none
+    # refuses here, before any upload; one that did not say is asked, as
+    # before. On success the answers up to `covered` are confirmed; a send
+    # that failed raises and they still wait.
+    private def send_answers(base_url : String, code : Serve::Client::Credential, path : String,
+                             asked : Serve::Client::Roots, sending : Proc(Int64, Int64, Bool)?) : Serve::Client::Sent
+      if asked.receive == false # rule:receiveask
+        raise Serve::Client::Refused.new("#{base_url} is not taking changes back, so nothing was sent",
+          refusal: Serve::Host::REFUSED_RECEIVE_OFF)
+      end
+      covered = PhoneEngine.last_write(path)
+      watch = sending.try do |hook|
+        ->(done : Int64, total : Int64) do
+          raise Serve::Client::Cancelled.new(SEND_CANCELLED) unless hook.call(done, total) # rule:sendcancel
+          nil
+        end
+      end
+      sent = Serve::Client.send(base_url, code, path, progress: watch)
+      PhoneEngine.confirm!(path, covered)
+      sent
     end
 
     # Closes the copy. Calling it twice is harmless: the app closes on
