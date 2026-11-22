@@ -84,15 +84,18 @@ describe "Burl::PhoneEngine pulling from home (plan 1507, DROID-PULL)" do
           synced.sent.not_nil!.conflict_count.should eq(0)
           # The first fork is retired by the NEXT pull, never by the one
           # that replaces it (v1.76.0's stranding): home holds both for now.
-          synced.forked.retired.should be_nil
-          engine.held_copy_id.should eq(synced.forked.copy_id)
+          synced.forked.not_nil!.retired.should be_nil
+          engine.held_copy_id.should eq(synced.forked.not_nil!.copy_id)
 
           answers_at(home).should eq(["Yes"])
           answers_at(engine.db).should eq(["Yes"]) # the fresh fork carries it back
           home.db.scalar("SELECT count(*) FROM published_copies").as(Int64).should eq(2)
 
+          # Home changes the part, so this sync pulls (F5-B keeps a current
+          # copy and pulls nothing), and that pull retires the first fork.
+          Burl::Notes.new(home.db).set_body(active.id, "Changed at home.")
           again = engine.sync(host.base_url, gate.code, active.stable_id)
-          again.forked.retired.should eq("#{first.copy_id} forgotten")
+          again.forked.not_nil!.retired.should eq("#{first.copy_id} forgotten")
           home.db.scalar("SELECT count(*) FROM published_copies").as(Int64).should eq(2)
         ensure
           engine.close
@@ -400,14 +403,17 @@ describe "Burl::PhoneEngine asking home first (plan 1507, F5-A)" do
         begin
           engine.publish(File.join(app, "pages"))
           replaced = nil.as(String?)
-          3.times do
+          3.times do |round|
+            # Home changes the part, so the copy is not current (F5-B would
+            # keep it) and a fork is pulled, which is when retire must work.
+            Burl::Notes.new(home.db).set_body(active.id, "The subtree the phone holds, round #{round}.")
             held = engine.held_copy_id.not_nil!
             sends = 0
             synced = engine.sync(host.base_url, gate.code, active.stable_id,
               sending: ->(_done : Int64, _total : Int64) { sends += 1; true })
             sends.should eq(0)
             synced.sent.should be_nil
-            synced.forked.retired.should eq(replaced.try { |id| "#{id} forgotten" })
+            synced.forked.not_nil!.retired.should eq(replaced.try { |id| "#{id} forgotten" })
             served_forks(home).should be <= 2
             replaced = held
           end
@@ -499,11 +505,13 @@ describe "Burl::PhoneEngine keeping its copy syncable when a pull breaks (v1.76.
         engine = Burl::PhoneEngine.open(path, "SM-S921U", app)
         begin
           engine.publish(File.join(app, "pages"))
+          Burl::Notes.new(home.db).set_body(active.id, "Changed at home, step 1.") # so this sync pulls (F5-B)
           # A good sync replaces the first copy; nothing is retired yet.
           engine.sync(host.base_url, gate.code, active.stable_id)
           held = engine.held_copy_id.not_nil!
           held.should_not eq(first.copy_id)
 
+          Burl::Notes.new(home.db).set_body(active.id, "Changed at home, step 2.") # so this sync pulls (F5-B)
           # The empty sync whose download breaks: the held copy must survive it.
           expect_raises(Burl::Serve::Client::Cancelled) do
             engine.sync(host.base_url, gate.code, active.stable_id,
@@ -511,12 +519,13 @@ describe "Burl::PhoneEngine keeping its copy syncable when a pull breaks (v1.76.
           end
           engine.held_copy_id.should eq(held)
 
+          Burl::Notes.new(home.db).set_body(active.id, "Changed at home, step 3.") # so this sync pulls (F5-B)
           # And the next sync works, rather than finding no common root. The
           # broken sync already retired the copy the good one replaced (safe:
           # the phone no longer held it), so this one finds it gone.
           synced = engine.sync(host.base_url, gate.code, active.stable_id)
           engine.held_copy_id.should_not eq(held)
-          synced.forked.retired.not_nil!.should end_with("no fork by that id at this host")
+          synced.forked.not_nil!.retired.not_nil!.should end_with("no fork by that id at this host")
           # Three: the held copy (retired by the next pull), the new one, and
           # the fork the broken pull built that never reached the phone. The
           # phone never learned that one's id or root, so it cannot retire
@@ -524,6 +533,49 @@ describe "Burl::PhoneEngine keeping its copy syncable when a pull breaks (v1.76.
           # releases. Home can drop these itself once a fork records its
           # holder (ADR-0059's migration; plan 1507 backlog).
           served_forks(home).should eq(3)
+        ensure
+          engine.close
+        end
+      end
+    end
+  end
+end
+
+# Plan 1507, F5-B, option D (note 1652; Paul: "why can't the home and phone
+# just exchange their hash tables"). With nothing to send and nothing
+# changed at home, the copy is still what a fresh fork would be: the sync
+# keeps it, and home builds no fork and sends nothing. The pull hook is
+# the probe for "nothing downloaded"; the control is the same sync once
+# home changes a note in the part, which pulls.
+describe "Burl::PhoneEngine keeping a copy home says is current (plan 1507, F5-B)" do
+  it "keeps the copy when home has not changed, and pulls once it has" do
+    with_scratch_env do |app|
+      with_home_serving do |home, host, gate, active|
+        path = File.join(app, "phone.burl")
+        Burl::PhoneEngine.pull_first(host.base_url, gate.code, active.stable_id, path)
+        engine = Burl::PhoneEngine.open(path, "SM-S921U", app)
+        begin
+          engine.publish(File.join(app, "pages"))
+          held = engine.held_copy_id
+          2.times do
+            pulled = 0
+            synced = engine.sync(host.base_url, gate.code, active.stable_id,
+              progress: ->(_got : Int64, _total : Int64) { pulled += 1; true })
+            synced.forked.should be_nil
+            pulled.should eq(0)
+            engine.held_copy_id.should eq(held)
+            served_forks(home).should eq(1)
+          end
+
+          Burl::Notes.new(home.db).set_body(active.id, "Changed at home.")
+          pulled = 0
+          synced = engine.sync(host.base_url, gate.code, active.stable_id,
+            progress: ->(_got : Int64, _total : Int64) { pulled += 1; true })
+          # The first pull since pull_first retires nothing yet: the copy it
+          # replaced is retired by the pull after it (v1.76.0's stranding fix).
+          synced.forked.not_nil!.retired.should be_nil
+          pulled.should be > 0
+          Burl::Notes.new(engine.db.db).all.find! { |n| n.title == "Active" }.body.should eq("Changed at home.")
         ensure
           engine.close
         end

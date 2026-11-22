@@ -158,7 +158,7 @@ module Burl
       # `/receive` drains, and it is named here in full rather than as a
       # shape, which is the decision #448 is.
       ROUTES = ["/", "/host", "/roots", "/burl", "/file/:hash",
-                Web::SESSION_ROUTE, RECEIVE_ROUTE, Web::IMPORT_LINK_ROUTE, FORK_ROUTE, TITLES_ROUTE,
+                Web::SESSION_ROUTE, RECEIVE_ROUTE, Web::IMPORT_LINK_ROUTE, FORK_ROUTE, TITLES_ROUTE, FRESH_ROUTE,
                 SIGNED_NONCE_ROUTE, PAIR_ROUTE, "/pair/:id"]
 
       # The 409's body when the notebook being served was replaced on disk
@@ -554,7 +554,7 @@ module Burl
         case
         when path == "/host"                then serve_host_key(context)
         when path == "/roots"               then serve_roots(context)
-        when path == TITLES_ROUTE           then serve_titles(context)
+        when PHONE_READS.includes?(path)    then serve_phone_read(context, path)
         when path == "/burl"                then serve_snapshot(context)
         when path == Web::IMPORT_LINK_ROUTE then serve_import_link(context)
         when path.starts_with?(FILE_PREFIX) then serve_blob(context, path[FILE_PREFIX.size..])

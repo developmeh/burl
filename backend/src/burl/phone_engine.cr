@@ -4,6 +4,7 @@ require "./database"
 require "./notes"
 require "./attribution"
 require "./serve"
+require "./fork_fresh"
 
 module Burl
   # What burl's Android app asks of the engine (plan 1507, SLICE
@@ -201,8 +202,9 @@ module Burl
 
     # What one sync did: what home said of the answers sent (nil when the
     # copy was the first pull and there was nothing to send), and the fork
-    # brought back.
-    record Synced, sent : Serve::Client::Sent?, forked : Serve::Client::Forked, answers : Int32 = 0
+    # brought back, or nil when home said the copy is still current
+    # (F5-B) and nothing was pulled.
+    record Synced, sent : Serve::Client::Sent?, forked : Serve::Client::Forked?, answers : Int32 = 0
 
     # The phone's first pull, before it holds any copy: home's fork of the
     # note `stable_id` and its subtree, written to `path` (plan 1507,
@@ -383,6 +385,13 @@ module Burl
       related!(asked)
       answers = pending
       sent = answers > 0 ? send_answers(base_url, code, path, asked, sending) : nil
+      # F5-B (Paul on 1652: "why can't the home and phone just exchange
+      # their hash tables"): with nothing sent, ask whether this copy is
+      # still what a fresh fork would be. If it is, keep it: no fork built
+      # at home, no download, and nothing to retire.
+      if sent.nil? && (have = Fork::Fresh.of_copy(@db)) && Serve::Client.fresh?(base_url, code, stable_id, have) # rule:freshskip
+        return Synced.new(nil, nil, answers)
+      end
       fresh = "#{path}.pulling"
       # Retire the fork this copy replaced, never the one it is: home acts
       # on retire= before the new fork's body is delivered, so retiring the
