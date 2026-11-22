@@ -463,6 +463,27 @@ describe "Serve::Client with a Signed credential (ID1-PAIR)" do
     end
   end
 
+  # Plan 1629, ROUTER-3 (DROID-KEY's rule): the link is checked before the Stop
+  # list, so a stopped key that this file holds but does not link gets the
+  # one 401 and learns nothing about a Stop, where a linked one gets the 403.
+  it "answers a stopped key that is not linked here with the 401, not the stopped refusal" do
+    with_signed_home do |s|
+      s.stopped << s.stranger.fingerprint
+      stranger = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.stranger), s.host.host_key.fingerprint)
+      ex = expect_raises(Burl::Serve::Client::Refused) { Burl::Serve::Client.roots(s.host.base_url, stranger) }
+      ex.should_not be_a(Burl::Serve::Client::Stopped)
+      ex.status.should eq(401)
+      ex.refusal.should eq(Burl::Serve::Host::REFUSED_UNLINKED)
+
+      # Control: the linked phone, stopped, is told so.
+      s.stopped << s.phone.fingerprint
+      phone = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), s.host.host_key.fingerprint)
+      ex = expect_raises(Burl::Serve::Client::Refused) { Burl::Serve::Client.roots(s.host.base_url, phone) }
+      ex.should be_a(Burl::Serve::Client::Stopped)
+      ex.status.should eq(403)
+    end
+  end
+
   it "is refused with the host's sentence when it signs for another host key, or as a stranger" do
     with_signed_home do |s|
       wrong_host = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), "SHA256:another-home")

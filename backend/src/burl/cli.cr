@@ -187,6 +187,8 @@ module Burl
              burl-backend router attach PATH[=NAME] | detach NAME | pause NAME
                                  | resume NAME | list
              burl-backend router compact [--force] [NAME]
+             burl-backend router pairs | accept ID | refuse ID
+             burl-backend router stop NAME KEY | start NAME KEY
              burl-backend roots URL --code=NNNNNN [--fingerprint=SHA256:...]
              burl-backend fetch URL DESTINATION --code=NNNNNN
                                                 [--fingerprint=SHA256:...]
@@ -240,6 +242,8 @@ module Burl
       router attach, detach, pause, resume and list change the attached
       notebooks: they go to a running router, or, with none running,
       change the saved list it serves when it starts.
+      router pairs lists the phones waiting to pair with a notebook, and
+      router accept ID signs for one with your own agent key.
 
       fetch resumes an interrupted transfer from .DESTINATION.part unless
       --resume=false, which discards it and starts over.
@@ -1595,9 +1599,10 @@ module Burl
         # Accept, so `/pair` says so rather than leaving the asker waiting.
         identity = Identity::Store.new
         stopped = Serve::Stopped.new
+        notebook = Identity::Link.notebook_of(db.db)
         host = Serve::Host.new(db, gate, host_key: host_key, receive_enabled: receive, forks_enabled: forks,
           home_root: -> { identity.for_file(db.path) },
-          stopped: ->(fingerprint : String) { stopped.stopped?(fingerprint) },
+          stopped: ->(fingerprint : String) { stopped.stopped?(fingerprint, notebook) },
           pairing: false)
         address = host.bind(bind, port)
 

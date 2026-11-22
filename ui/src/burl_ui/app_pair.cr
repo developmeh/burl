@@ -100,6 +100,14 @@ module Burl
         @serve_stopped ||= Burl::Serve::Stopped.new
       end
 
+      # The notebook a Stop here is kept for (plan 1629, ROUTER-3): this file's
+      # id, so stopping a phone stops it in this notebook and no other.
+      # nil for a file with no id yet, which reads only the stops made
+      # before notebooks had their own.
+      def stop_notebook : String?
+        Burl::Identity::Link.notebook_of(@db.db)
+      end
+
       def signed_synced?(fingerprint : String?, address : String) : Bool
         !fingerprint.nil? && @signed_synced.includes?({fingerprint, address})
       end
@@ -277,13 +285,13 @@ module Burl
       end
 
       def pair_stop!(fingerprint : String) : Nil
-        serve_stopped_list.stop!(fingerprint)
+        serve_stopped_list.stop!(fingerprint, stop_notebook)
       rescue ex
         @pair_error = ex.message
       end
 
       def pair_start_machine!(fingerprint : String) : Nil
-        serve_stopped_list.start!(fingerprint)
+        serve_stopped_list.start!(fingerprint, stop_notebook)
       rescue ex
         @pair_error = ex.message
       end
@@ -389,7 +397,7 @@ module Burl
           draw_hrule(left + 1, top, text_w - 2, LINK_ROW_RULE) if i > 0
           record_region("panel.serve.paired", left, top, text_w, PAIR_ROW_H)
           draw_link_name(machine.name, left + 10, top + 6)
-          stopped = serve_stopped_list.stopped?(machine.fingerprint)
+          stopped = serve_stopped_list.stopped?(machine.fingerprint, stop_notebook)
           detail = if stopped
                      "stopped"
                    elsif seen = @pair_pinned_seen[machine.fingerprint]? || @serve_host.try(&.signed_seen(machine.fingerprint))

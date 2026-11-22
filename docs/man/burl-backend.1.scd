@@ -25,6 +25,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *serve* _PATH_ [--bind=_ADDRESS_] [--port=_N_] [--receive=true|false] [--forks=true|false] [--no-migrate=true|false]++
 *burl-backend* *router* [--bind=_ADDRESS_] [--port=_N_]++
 *burl-backend* *router* (attach _PATH_[=_NAME_]|detach _NAME_|pause _NAME_|resume _NAME_|compact [_NAME_]|list)++
+*burl-backend* *router* (pairs|accept _ID_|refuse _ID_|stop _NAME_ _KEY_|start _NAME_ _KEY_)++
 *burl-backend* *roots* _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]++
 *burl-backend* *fetch* _URL_ _DESTINATION_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._] [--resume=true|false]++
 *burl-backend* *related* _PATH_ _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]++
@@ -317,15 +318,15 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	code for one opens no other. A client is given a notebook's whole
 	address: *burl-backend fetch http://host:7374/n/recipes/* _DESTINATION_
 	*--code=*_NNNNNN_. Like *serve*, the router binds 127.0.0.1 unless
-	*--bind* names something else, and it does not receive changes or
-	take a new pairing. A second router on the same control socket is
+	*--bind* names something else, and it does not receive changes. A
+	phone pairs with one notebook at a time; see *router pairs*. A second router on the same control socket is
 	refused.
 
 	To run it all the time, import the flake's *homeManagerModules.burl-router*
 	and set *services.burl-router.enable*: a systemd user unit that runs
 	this command as you, with the same configuration directory, so a restart
-	serves the same notebooks under the same key. It cannot take a new
-	pairing, because that needs a person to press Accept; the codes go to
+	serves the same notebooks under the same key. A new pairing waits for
+	*burl-backend router accept*, run as you; the codes go to
 	*journalctl --user -u burl-router*.
 
 *router* (*attach* _PATH_[*=*_NAME_]|*detach* _NAME_|*pause* _NAME_|*resume* _NAME_|*list*)
@@ -349,6 +350,31 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	or *burl-router.sock* in the burl config directory; set
 	*BURL_ROUTER_SOCKET* to use another path. With no service running,
 	the verbs change the saved list instead.
+
+*router* (*pairs*|*accept* _ID_|*refuse* _ID_)
+	Pair a phone with one notebook of a running router, with no window. A
+	phone that typed a notebook's code asks to be linked, and its request waits
+	in the router for two minutes. *pairs* lists each waiting request: the
+	notebook, its _ID_, the phone's five words, its fingerprint and name, and
+	time left. Check that the words match what the phone shows, then *accept*
+	_ID_ (the start of it will do while it names one request), which signs the
+	router's half with your own ssh-agent key and hands it to the router; the
+	router holds no key. The link belongs to that notebook alone: the same
+	phone against another notebook of the router is refused until it is
+	paired there too. *refuse* answers the phone with a refusal. A router
+	runs as you, with the same configuration directory, so *accept* can find
+	the key for that notebook's file; as anyone else it says so and signs
+	nothing. A phone you already paired in burl-ui syncs with the same
+	notebook on the router, with no new pairing, when the router runs as you.
+
+*router* (*stop*|*start*) _NAME_ _KEY_
+	*stop* refuses the phone with root fingerprint _KEY_ in notebook _NAME_ and
+	in no other; its link and its writes stay. *start* admits it again there.
+	_KEY_ is the SHA256 fingerprint *pairs* printed. A phone stopped before
+	Stop was per notebook stays stopped in every notebook until it is
+	started in each one it should read. It goes into *stopped.json* beside
+	*identity.json*, which the router reads as it changes, so a Stop takes
+	effect on the next request.
 
 *router* *compact* [*--force*] [_NAME_]
 	Tell the running router to compact _NAME_'s notebook, or every notebook

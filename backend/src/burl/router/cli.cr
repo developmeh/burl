@@ -3,6 +3,7 @@ require "./settings"
 require "./socket_path"
 require "./control"
 require "./service"
+require "./pairing_cli"
 
 module Burl
   module Router
@@ -24,11 +25,19 @@ module Burl
                burl-backend router pause NAME
                burl-backend router resume NAME
                burl-backend router compact [--force] [NAME]
+               burl-backend router pairs
+               burl-backend router accept ID
+               burl-backend router refuse ID
+               burl-backend router stop NAME KEY
+               burl-backend router start NAME KEY
                burl-backend router list
         TEXT
 
-      def self.run(argv : Array(String), stdout : IO, stderr : IO) : Int32
+      # `identity` is what `accept` signs through: the caller's own agent.
+      def self.run(argv : Array(String), stdout : IO, stderr : IO,
+                   identity : Identity::Store = Identity::Store.new) : Int32
         args = argv[1..]? || [] of String
+        show_usage = -> { usage(stderr) }
         case argv.first?
         when "attach"  then attach(args, stdout, stderr)
         when "detach"  then change("detach", "detached", args, stdout, stderr) { |settings, name| settings.detach(name) }
@@ -36,6 +45,11 @@ module Burl
         when "resume"  then change("resume", "resumed", args, stdout, stderr) { |settings, name| settings.pause!(name, false) }
         when "list"    then list(args, stdout, stderr)
         when "compact" then compact(args, stdout, stderr)
+        when "pairs"   then PairingCLI.pairs(args, stdout, stderr, show_usage)
+        when "accept"  then PairingCLI.accept(args, identity, stdout, stderr, show_usage)
+        when "refuse"  then PairingCLI.refuse(args, stdout, stderr, show_usage)
+        when "stop"    then PairingCLI.stop(false, args, stdout, stderr, show_usage)
+        when "start"   then PairingCLI.stop(true, args, stdout, stderr, show_usage)
         else                usage(stderr)
         end
       rescue ex : Refused | Settings::Unreadable | Control::Slow

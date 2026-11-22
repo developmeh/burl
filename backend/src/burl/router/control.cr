@@ -13,10 +13,13 @@ module Burl
     #     {"ok":true,"result":{...}}      or      {"ok":false,"error":"..."}
     #
     # The commands are `list`, `attach` (`path`, optional `name`),
-    # `detach`, `pause` and `resume` (each with `name`). The socket is the
-    # user's own: it is readable and writable by that user alone, so a
-    # request carries no credential. It carries names, states and paths,
-    # never a key and never a notebook's contents (ADR-0034 §6).
+    # `detach`, `pause` and `resume` (each with `name`), `compact`, and,
+    # for pairing (plan 1629, ROUTER-3), `pairs`, `accept` (`id` and
+    # `half`, home's signature in base64) and `refuse` (`id`). The socket is
+    # the user's own: it is readable and writable by that user alone, so a
+    # request carries no credential. It carries names, states, paths,
+    # fingerprints and one signature, never a private key and never a
+    # notebook's contents (ADR-0034 §6).
     module Control
       # A request or an answer over this is refused, so one connection
       # cannot make the service hold an unbounded line.
