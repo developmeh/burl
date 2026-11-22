@@ -105,6 +105,34 @@ describe Burl::Fork do
       end
     end
 
+    # FIX F6 (desk test 1639): a fork keeps each note's own times. It
+    # stamped every note with the moment of the fork, so a phone that
+    # compares `updated_at` across syncs said "242 notes changed" when none
+    # had. Home's times are set to fixed old ones first, so a fork that
+    # stamped "now" cannot match them by luck. Four notes are carried: Plan
+    # and its two below, and Roadmap, which Plan links to and the fork
+    # brings in beside them (`Selection#linked`), so both of
+    # `keep_times`' kinds are compared. The left-out ones are not in the
+    # fork at all.
+    it "keeps each carried note's created_at and updated_at as home has them" do
+      with_home do |home, fork_path|
+        home.db.exec("UPDATE notes SET created_at = '2026-10-17T15:00:26.337Z', " \
+                     "updated_at = '2026-10-18T09:30:00.000Z' WHERE title != 'Plan grandchild'")
+        home.db.exec("UPDATE notes SET created_at = '2026-01-02T03:04:05.006Z', " \
+                     "updated_at = '2026-02-03T04:05:06.007Z' WHERE title = 'Plan grandchild'")
+        home.save
+        Burl::Fork.write!(home, note_titled(home, "Plan").id, fork_path)
+        at_home = Burl::Notes.new(home.db).all.to_h { |n| {n.stable_id, {n.created_at, n.updated_at}} }
+        reading(fork_path) do |fork|
+          carried = Burl::Notes.new(fork.db).all.select { |n| at_home.has_key?(n.stable_id) }
+          carried.map(&.title).sort.should eq(["Plan", "Plan child", "Plan grandchild", "Roadmap"])
+          carried.each do |n|
+            {n.title, n.created_at, n.updated_at}.should eq({n.title, at_home[n.stable_id][0], at_home[n.stable_id][1]})
+          end
+        end
+      end
+    end
+
     # The file's bytes, not its rows: the object store, history and free
     # pages would all hold a left-out note's text if anything wrote it.
     it "holds no trace of a left-out note anywhere in the file" do
