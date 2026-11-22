@@ -169,7 +169,13 @@
         email='[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}'
         user='paulscoder'
         host='(?<![A-Za-z0-9_.-])nixos(?![A-Za-z0-9_-]|\.org)'
-        ${pkgs.gnugrep}/bin/grep -rnaP --exclude-dir=claude-mod \
+        #
+        # Text files only (-I): the package holds a binary, starter.burl,
+        # whose random bytes can spell an address ("8R@Z.qa"), and one random
+        # draw sticks for a tree, so -a failed trees at random. A NUL byte
+        # is what makes grep call a file binary; the CONTROLs in the check
+        # plant such a file and a text file with a real address.
+        ${pkgs.gnugrep}/bin/grep -rnIP --exclude-dir=claude-mod \
           "$home|$email|$user|$host" "$1" > hits
         case $? in
           0) cut -c1-200 hits; exit 1 ;;
@@ -309,6 +315,14 @@
           done
           printf 'see https://nixos.org/download\n' > planted/f.md
           ${scrub} planted || fail "CONTROL: the scrub failed nixos.org"
+          # A binary (it has a NUL) whose bytes spell an address is not a leak.
+          rm -rf bin; mkdir bin
+          printf 'SQLite\000\001xx 8R@Z.qa yy\000\377' > bin/starter.burl
+          ${scrub} bin || fail "CONTROL: the scrub failed a binary whose random bytes spell an address"
+          # And the same address in a text file still fails.
+          printf 'mail 8R@Z.qa here\n' > bin/notes.md
+          rc=0; ${scrub} bin > /dev/null || rc=$?
+          [ "$rc" = 1 ] || fail "CONTROL: the scrub exited $rc on a text file holding the address, not 1"
           echo "claude-skill: CONTROL the scrub catches each planted pattern and passes nixos.org"
           ${scrub} "$s" || fail "the scrub found the lines above"
           echo "claude-skill: the scrub finds nothing outside assets/claude-mod"
