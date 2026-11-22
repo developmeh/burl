@@ -71,6 +71,8 @@ while IFS=$'\t' read -r name window; do
     for img in "$golden" "$png"; do
       echo "    $(basename "$(dirname "$img")")/$(basename "$img"): $(magick identify -format 'channels=%[channels] alpha(min,max)=%[fx:minima.a],%[fx:maxima.a] mean(rgb)=%[fx:mean.r],%[fx:mean.g],%[fx:mean.b]' "$img")"
     done
+    # Whether the program itself saw a black capture and drew again (router-render-black).
+    grep -h "burl-router: .*black" "$out/actual/$name.log" | sed 's/^/    /' || true
     failed=$((failed + 1))
   else echo "ok $name"; fi
 done < "$spec/scenarios.tsv"
@@ -114,6 +116,53 @@ if [ "$mode" != record ] && [ "${#names[@]}" -ge 1 ]; then
     fi
   else
     echo "FAIL control: $hname with a hidden window left no screenshot"; failed=$((failed + 1))
+  fi
+fi
+
+# A black first capture (plan 1629, router-render-black). Under load the AWS box once read back an
+# all-black frame (mean(rgb) 0,0,0 against the golden's 0.93) while the other scenarios and the hidden
+# control passed. `burl-router` now draws and reads again when a captured frame is uniformly black, up
+# to a small bound, and says so on its log. BURL_ROUTER_TEST_BLACK=N makes the first N capture attempts
+# genuinely draw black (a cleared background, read back through the same path), so both halves are tested
+# against the real capture, not a stub:
+#   - one black capture: the picture must match its golden, and the log must say it re-captured once;
+#   - black every time ("always"): the picture must still be black, so the comparison fails as it did,
+#     and the log must carry the diagnosis -- a re-capture that hid a really-black drawing would be wrong.
+if [ "$mode" != record ] && [ "${#names[@]}" -ge 1 ]; then
+  bname="${names[0]}"
+  bwindow="$(awk -F'\t' -v n="$bname" '!/^#/ && $1 == n { print $2 }' "$spec/scenarios.tsv")"
+  run_black() { # <label> <TEST_BLACK value>: sets bpng and blog, returns the router's status
+    bpng="$out/actual/$1-$bname.png"; blog="$out/actual/$1-$bname.log"; rm -f "$bpng"
+    env -i HOME="$t/home-$bname" DISPLAY="$display" \
+      LIBGL_DRIVERS_PATH="${LIBGL_DRIVERS_PATH:-}" LIBGL_ALWAYS_SOFTWARE=1 \
+      BURL_ROUTER_FIXTURE="$spec/fixtures/$bname.json" BURL_ROUTER_SCREENSHOT="$bpng" \
+      BURL_ROUTER_FRAMES=3 BURL_ROUTER_WINDOW="$bwindow" BURL_ROUTER_TEST_BLACK="$2" \
+      "$router" >"$blog" 2>&1
+  }
+  if run_black black-once 1 && [ -s "$bpng" ]; then
+    bc="$(bash "$diff_pixels" "$spec/golden/$bname.png" "$bpng" "$FUZZ" || echo ERR)"
+    if [ "$bc" = 0 ] && grep -q "black capture 1 of" "$blog" && ! grep -q "black capture 2 of" "$blog"; then
+      echo "ok control: $bname with one black capture is drawn again and matches its golden"
+    else
+      echo "FAIL black: $bname with one black capture differs from its golden ($bc pixels) or the log does not say it re-captured once"
+      sed 's/^/    /' "$blog" | tail -5
+      failed=$((failed + 1))
+    fi
+  else
+    echo "FAIL black: $bname with one black capture left no screenshot"; failed=$((failed + 1))
+  fi
+  if run_black black-always always && [ -s "$bpng" ]; then
+    bc="$(bash "$diff_pixels" "$spec/golden/$bname.png" "$bpng" "$FUZZ" || echo ERR)"
+    bmean="$(magick identify -format '%[fx:maxima.r],%[fx:maxima.g],%[fx:maxima.b]' "$bpng")"
+    if [ "$bc" != 0 ] && [ "$bmean" = 0,0,0 ] && grep -q "still black after" "$blog"; then
+      echo "ok control: $bname drawn black every time still differs from its golden, with the diagnosis on its log"
+    else
+      echo "FAIL black: $bname drawn black every time must stay black and say so (differs $bc pixels, mean $bmean)"
+      sed 's/^/    /' "$blog" | tail -5
+      failed=$((failed + 1))
+    fi
+  else
+    echo "FAIL black: $bname drawn black every time left no screenshot"; failed=$((failed + 1))
   fi
 fi
 
