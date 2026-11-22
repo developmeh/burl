@@ -114,6 +114,11 @@ describe Burl::Router::Hosts do
           response.status_code.should eq(404)
           response.body.should contain("a router answers /n/<name>/")
           response.body.should_not contain("alpha")
+          # The kind a client reads instead of guessing from a bare 404 (LINK-3,
+          # ADR-0059): the same for a notebook never attached, detached, paused
+          # or missing, so it tells nothing about which notebooks exist.
+          response.headers[Burl::Serve::Host::REFUSAL_HEADER]?.should eq(Burl::Serve::Host::REFUSED_NOT_SERVED)
+          response.headers[Burl::Serve::Host::REFUSAL_HEADER].should eq("not-served")
         end
       end
     end
