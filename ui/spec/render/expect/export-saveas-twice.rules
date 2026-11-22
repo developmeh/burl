@@ -8,6 +8,7 @@
 # one switched to. The last step opens the browser on the folder.
 mode FileBrowser
 file_browser_open true
+file_browser_path ~/notes/work
 file_browser_rows parent .., database scenario-2.burl, database scenario-3.burl, database scenario.burl
 
 # The file browser panel is a modal drawn over the panes, so it covers part of

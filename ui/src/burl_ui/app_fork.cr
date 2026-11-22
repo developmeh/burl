@@ -177,7 +177,7 @@ module Burl
         x, y, w, _ = file_browser_bounds
         left = x + FILE_BROWSER_PAD
         right = x + w - FILE_BROWSER_PAD
-        top = y + FILE_BROWSER_TITLE_H + browse_source_h
+        top = y + FILE_BROWSER_TITLE_H + browse_header_h
         draw_text("What goes in the fork", left, top + 2, MENU_FONT_SIZE, Palette.muted)
         row = top + FORK_LABEL_H
         FORK_BOX_LABELS.each_with_index do |label, i|

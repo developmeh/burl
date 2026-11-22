@@ -21,6 +21,7 @@
 # Asserting both frames is what makes that a claim about the filter
 # rather than a coincidence of two fixtures.
 file_browser_open true
+file_browser_path ~/notes/work
 file_browser_selected ..
 file_browser_rows parent .., database scenario.burl
 rows 2

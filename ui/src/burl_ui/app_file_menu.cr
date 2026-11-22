@@ -211,6 +211,10 @@ module Burl
       # declared) -- it belongs beside the enum it names.
       @browse_purpose : BrowsePurpose = BrowsePurpose::OpenDatabase
 
+      # The directory the browser opened in, kept so the harness can draw
+      # a pinned name for it (`#browse_path_text`).
+      @browse_root_dir : String = ""
+
       # What a copy of the open database carries, counted when the
       # browser opens (#420, #433): its open conflicts, both queues, and
       # the shortcuts that stay on this machine.
@@ -1262,6 +1266,7 @@ module Burl
         # "where the current database lives" names nothing useful.
         @file_browser = RaylibWidgets::FileBrowser.new(start_dir || File.dirname(File.expand_path(@db.path)),
           listing: purpose.listing)
+        @browse_root_dir = @file_browser.not_nil!.directory
         # A fresh scrollbar per opening, not a cleared one: the offset it
         # is holding is an index into the *previous* browser's listing,
         # and reopening the picker somewhere else with a mid-list offset
@@ -1803,7 +1808,7 @@ module Burl
       # user was actually looking at.
       private def file_browser_list_bounds : Tuple(Int32, Int32, Int32, Int32)
         x, y, w, h = file_browser_bounds
-        {x + FILE_BROWSER_PAD, y + FILE_BROWSER_TITLE_H + browse_source_h + fork_section_h,
+        {x + FILE_BROWSER_PAD, y + FILE_BROWSER_TITLE_H + browse_header_h + fork_section_h,
          w - 2 * FILE_BROWSER_PAD, {h - file_browser_chrome_h, 0}.max}
       end
 
@@ -1815,8 +1820,52 @@ module Burl
         import_link_address.try { |address| "from #{address}" }
       end
 
+      # The directory the browser is showing, for its own line under the
+      # title (#248, plan 1607; Paul chose "its own line under the title,
+      # home as ~, long paths elided from the start").
+      #
+      # Home is written `~`. A path too wide for the panel loses whole
+      # leading folders behind `...`, because the folder you are in is the
+      # part that matters, and only when the last folder alone is too wide
+      # does it lose characters. ASCII, like every string here: the atlas
+      # bakes `Fonts::CODEPOINTS` and nothing outside it.
+      #
+      # Under `BURL_UI_CLOCK` the harness's temp directory is replaced by
+      # the fixed `~/notes/work`, with whatever lies below the opening
+      # directory kept, so the goldens do not depend on where the run's
+      # temp folder was. Only the drawing is pinned; the browser still
+      # lists the real directory.
+      private def browse_path_text : String
+        return "" unless browser = @file_browser
+        _, _, w, _ = file_browser_bounds
+        BrowsePath.fit(display_directory(browser.directory), w - 2 * FILE_BROWSER_PAD) { |s| measure_text(s, MENU_FONT_SIZE) }
+      end
+
+      HARNESS_BROWSE_ROOT = "~/notes/work"
+
+      private def display_directory(dir : String) : String
+        if CLOCK_OVERRIDE
+          return HARNESS_BROWSE_ROOT if dir == @browse_root_dir
+          return HARNESS_BROWSE_ROOT + dir.lchop(@browse_root_dir) if dir.starts_with?(@browse_root_dir + "/")
+        end
+        home = ENV["HOME"]?.presence
+        return "~" if home && dir == home
+        return "~" + dir.lchop(home) if home && dir.starts_with?(home + "/")
+        dir
+      end
+
       private def browse_source_h : Int32
         browse_source_line ? FILE_BROWSER_HINT_H : 0
+      end
+
+      # Everything between the title rule and the list: the directory line
+      # (every purpose, #248) and the import picker's "from" line.
+      private def browse_header_h : Int32
+        browse_path_h + browse_source_h
+      end
+
+      private def browse_path_h : Int32
+        FILE_BROWSER_HINT_H
       end
 
       # Everything in the panel that is not the scrolling list, for this
@@ -1829,7 +1878,7 @@ module Burl
       # or to grow the panel, which moves the buttons out from under the
       # cursor that is on its way to them.
       private def file_browser_chrome_h : Int32
-        FILE_BROWSER_TITLE_H + browse_source_h + browse_hint_lines.size * FILE_BROWSER_HINT_H +
+        FILE_BROWSER_TITLE_H + browse_header_h + browse_hint_lines.size * FILE_BROWSER_HINT_H +
           FILE_BROWSER_BUTTON_H + 2 * FILE_BROWSER_PAD +
           (@browse_purpose.destination? ? FILE_BROWSER_NAME_H : 0) + export_links_h + fork_section_h
       end
@@ -2305,8 +2354,10 @@ module Burl
         draw_text(browse_title, x + FILE_BROWSER_PAD,
           y + (FILE_BROWSER_TITLE_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, Chrome.ink)
         draw_hrule(x + 1, y + FILE_BROWSER_TITLE_H, w - 2, file_browser_border_color)
+        draw_text(browse_path_text, x + FILE_BROWSER_PAD, y + FILE_BROWSER_TITLE_H + 2,
+          MENU_FONT_SIZE, Palette.muted)
         if source = browse_source_line
-          draw_text(source, x + FILE_BROWSER_PAD, y + FILE_BROWSER_TITLE_H + 2,
+          draw_text(source, x + FILE_BROWSER_PAD, y + FILE_BROWSER_TITLE_H + browse_path_h + 2,
             MENU_FONT_SIZE, Palette.muted)
         end
 
@@ -2351,23 +2402,11 @@ module Burl
       # unconditionally: whether the wheel is currently driving instead
       # is `Scrollbar`'s business, not this panel's (ticket #75).
       #
-      # Note what is deliberately not drawn: the directory's own path.
-      # It is a different temp directory on every render run, so drawing
-      # it would make the browser's goldens unrecordable rather than
-      # merely ugly (see `scenarios.tsv`), and entry names plus ".." are
-      # enough to navigate by until the harness can pin a directory.
-      #
-      # **#248 landed the filename field and left this half open, on
-      # purpose.** The two are one ticket because they are the same
-      # complaint -- the panel would not be told a name and would not
-      # say a place -- and they are not the same work: a name is a
-      # `LineEdit` and a place is a harness that can put the browser in
-      # a stable, named directory. The recommendation recorded on the
-      # ticket is a *substituted display root* rather than a committed
-      # fixture tree: a fixture tree changes which files the browser
-      # opens on top of, which changes what `#uniquified_stem` counts
-      # past, which is the exact mechanism #263 is measuring. A display
-      # root changes only what is drawn.
+      # The directory is not drawn here: it has its own line under the
+      # title (`#browse_path_text`), and under the harness a pinned name
+      # stands for the run's temp folder -- a substituted display root
+      # rather than a fixture tree, which would change what
+      # `#uniquified_stem` counts past (#263).
       private def draw_file_browser_list(browser : RaylibWidgets::FileBrowser) : Nil
         lx, ly, lw, lh = file_browser_list_bounds
         return if lh <= 0

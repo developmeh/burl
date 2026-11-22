@@ -5,3 +5,4 @@
 # released the freeze one step later.
 mode FileBrowser
 file_browser_open true
+file_browser_path ~/notes/work

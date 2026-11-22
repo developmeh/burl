@@ -3,6 +3,7 @@
 # Name field's caret goes, so one place has the keyboard. Nothing is
 # chosen by moving there: the choice is still relative.
 file_browser_open true
+file_browser_path ~/notes/work
 file_browser_links relative
 file_browser_focus links
 

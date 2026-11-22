@@ -8,6 +8,7 @@
 # nothing said so.
 mode FileBrowser
 file_browser_open true
+file_browser_path ~/notes/work
 file_browser_rows parent .., database scenario-2.burl, database scenario.burl
 
 # The Open that superseded Save As's switch names scenario.burl, the
