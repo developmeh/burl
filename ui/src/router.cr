@@ -12,6 +12,11 @@
 # service, and `BURL_ROUTER_SCREENSHOT` names a PNG to write after
 # `BURL_ROUTER_FRAMES` frames (default 3) at `BURL_ROUTER_WINDOW`
 # (`WxH`, default 840x560), then exit. They are for `ui/spec/render/router/`.
+#
+# A frame read back uniformly black is drawn and read again, up to `BLACK_CAPTURES` times, each
+# re-capture on stderr (router-render-black: an AWS box once returned one under load). `BURL_ROUTER_TEST_BLACK`
+# (a count, or `always`) makes that many capture attempts really draw black, so the harness can test
+# the re-capture and the refusal to hide a drawing that is black every time.
 require "raylib-cr"
 require "raylib-cr/raygui"
 require "raylib-widgets/button"
@@ -32,6 +37,8 @@ module Burl
       DEFAULT_WINDOW = {840, 560}
       # How often the window asks the service again.
       REFRESH = 2.seconds
+      # How many times a capture that reads back uniformly black is taken again before it is kept.
+      BLACK_CAPTURES = 5
 
       # The person's chosen scheme, as `App#settings_theme` resolves it, so
       # the window is drawn in the palette they picked for burl-ui.
@@ -49,6 +56,25 @@ module Burl
         else
           DEFAULT_WINDOW
         end
+      end
+
+      # `BURL_ROUTER_TEST_BLACK`: how many capture attempts draw black on purpose; `always` is every one.
+      private def self.test_black : Int32
+        case value = ENV["BURL_ROUTER_TEST_BLACK"]?.presence
+        when nil      then 0
+        when "always" then Int32::MAX
+        else               value.to_i? || 0
+        end
+      end
+
+      # True when every pixel of the image is 0,0,0: a frame no router drawing is, since its background
+      # is never black.
+      def self.uniformly_black?(image : Raylib::Image) : Bool
+        colors = Raylib.load_image_colors(image)
+        count = image.width * image.height
+        black = count.times.all? { |i| c = colors[i]; c.r == 0 && c.g == 0 && c.b == 0 }
+        Raylib.unload_image_colors(colors)
+        black
       end
 
       def self.run : Nil
@@ -75,17 +101,34 @@ module Burl
         state = source.state
         asked = Time.instant
         frames = 0
+        # Capture attempts so far, and how many of the first are forced black (a test knob).
+        attempts = 0
+        forced_black = test_black
         until Raylib.close_window?
           if !fixture && Time.instant - asked >= REFRESH
             state = source.state
             asked = Time.instant
           end
           Raylib.begin_drawing
-          Draw.frame(state, width, height, faces, buttons)
+          if shot && frames + 1 >= shot_frames && attempts < forced_black
+            Raylib.clear_background(Raylib::BLACK)
+          else
+            Draw.frame(state, width, height, faces, buttons)
+          end
           Raylib.end_drawing
           frames += 1
           if shot && frames >= shot_frames
-            Raylib.take_screenshot(File.basename(shot))
+            attempts += 1
+            image = Raylib.load_image_from_screen
+            black = uniformly_black?(image)
+            if black && attempts < BLACK_CAPTURES
+              STDERR.puts "burl-router: black capture #{attempts} of #{BLACK_CAPTURES}, drawing again"
+              Raylib.unload_image(image)
+              next
+            end
+            STDERR.puts "burl-router: still black after #{attempts} captures" if black
+            Raylib.export_image?(image, File.basename(shot))
+            Raylib.unload_image(image)
             break
           end
         end
