@@ -270,7 +270,7 @@ describe Burl::Identity::Link do
         with_home_and_copy(lenovo, mac) do |home, copy_path|
           on_the_mac(mac, copy_path, "on the Mac") { }
           home.import_from!(copy_path)
-          statement = Burl::Identity::Link.statement(mac.root.fingerprint, lenovo.root.fingerprint)
+          statement = Burl::Identity::Link.statement(Burl::Identity::Link.notebook_of(home.db).not_nil!, mac.root.fingerprint, lenovo.root.fingerprint)
           forged = impostor.signer.sign(statement)
           home.db.exec("INSERT INTO identity_keys (fingerprint, public_key, name, kind) VALUES (?, ?, 'pauls-mbp', 'root')",
             mac.root.fingerprint, impostor.root.public_key)

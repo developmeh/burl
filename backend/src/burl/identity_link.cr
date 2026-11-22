@@ -30,7 +30,17 @@ module Burl
       # The first field of what a half's signature covers. A cross-signature
       # can then never be read as an attribution, which starts with
       # "burl attribution v1", even though both use one SSHSIG namespace.
-      TAG = "burl cross-signature v1"
+      TAG = "burl cross-signature v2"
+
+      # What a half signed before a link belonged to one notebook (plan
+      # 1629, D12; ADR-0059): the two fingerprints and no notebook. Kept
+      # for one reason, to *recognise* such a half (`.legacy_linked?`) so a
+      # person is told to pair again; **nothing admits on it**, because a
+      # v1 half is valid in every notebook that holds the row, which is
+      # the hole this closes. A grandfather rule was rejected: the
+      # migration cannot tell a row written here from one copied here, so
+      # every copy made before it would keep the machine.
+      TAG_V1 = "burl cross-signature v1"
 
       # Where this machine stands with another machine's root, read from
       # this file alone:
@@ -52,33 +62,63 @@ module Burl
       # stands with it.
       record Machine, fingerprint : String, name : String, state : State
 
-      # What one half signs: the signer's fingerprint and the fingerprint
-      # it vouches for, as SSH wire strings, so neither can run into the
-      # other.
-      def self.statement(signer : String, signed : String) : Bytes
+      # What one half signs: the notebook it is for, the signer's
+      # fingerprint and the fingerprint it vouches for, as SSH wire
+      # strings, so none can run into another. The notebook is
+      # `notebook_identity`'s id (ADR-0059), so a row copied into another
+      # notebook is a signature over a statement that notebook never makes.
+      def self.statement(notebook : String, signer : String, signed : String) : Bytes
         SshAgent::Writer.build do |w|
           w.string(TAG)
+          w.string(notebook)
           w.string(signer)
           w.string(signed)
         end
       end
 
-      # Whether this file holds a half by `signer` over `signed` that
-      # verifies. Rows that do not verify are skipped, so a junk row under
-      # the same two fingerprints changes nothing.
+      # The v1 statement. Nothing here signs it: it is read by `.legacy_linked?`,
+      # and a client pairing with a home old enough to name no notebook signs it
+      # (`Serve::Client.pair_request`, ADR-0059 section 5).
+      def self.legacy_statement(signer : String, signed : String) : Bytes
+        SshAgent::Writer.build do |w|
+          w.string(TAG_V1)
+          w.string(signer)
+          w.string(signed)
+        end
+      end
+
+      # The id of the notebook `db` is, or nil for a file with none (a
+      # file no build at 37 or later has opened). Read from the file on
+      # every call: it is one row, and a copy of the file is the same
+      # notebook only because it carries the same id.
+      def self.notebook_of(db : DB::Database | DB::Connection) : String?
+        db.query_one?("SELECT id FROM notebook_identity", as: String)
+      end
+
+      # Whether this file holds a half by `signer` over `signed`, for
+      # **this notebook**, that verifies. Rows that do not verify are
+      # skipped, so a junk row under the same two fingerprints changes
+      # nothing, and so is a row signed for another notebook, or before
+      # links named one (v1): a signature over another statement.
       #
       # **Remembered, because it is asked for every line a linked machine
       # wrote** (`yours?` → `linked?`), and a copy carrying many junk rows
       # under one pair would otherwise cost an Ed25519 verify per row per
       # line (burl-support2's L3 on the LINK break pass). Whether a
-      # signature verifies depends on (signer, signed, signature) alone:
-      # `Identity.keys_for` answers only the key that hashes to `signer`,
-      # so there is one key, and one statement. So each signature is
-      # verified once per process, in any file, and a pair whose good
-      # signature is known is answered by one primary-key lookup.
+      # signature verifies depends on (notebook, signer, signed,
+      # signature): `Identity.keys_for` answers only the key that hashes to
+      # `signer`, so there is one key, and the statement names the
+      # notebook. **The notebook is in every key of the memory, on purpose:**
+      # one process can read many notebooks (a router serves several), and a
+      # memory keyed without it would answer "good" for a row copied from
+      # notebook A into B, which is the hole this closes. So each signature
+      # is verified once per process per notebook, and a pair whose good
+      # signature is known for this notebook is answered by one
+      # primary-key lookup.
       def self.half?(db : DB::Database | DB::Connection, signer : String, signed : String) : Bool
         return false if signer == signed
-        if good = VERDICTS.good(signer, signed)
+        notebook = notebook_of(db) || return false
+        if good = VERDICTS.good(notebook, signer, signed)
           return true if db.query_one?(<<-SQL, signer, signed, good, as: Int64)
             SELECT 1 FROM cross_signatures
             WHERE signer_fingerprint = ? AND signed_fingerprint = ? AND signature = ?
@@ -86,33 +126,55 @@ module Burl
         end
         keys = Identity.keys_for(db, signer)
         return false if keys.empty?
-        bytes = statement(signer, signed)
+        bytes = statement(notebook, signer, signed)
         db.query_all(<<-SQL, signer, signed, as: Bytes).any? do |sig|
           SELECT signature FROM cross_signatures
           WHERE signer_fingerprint = ? AND signed_fingerprint = ?
           SQL
-          VERDICTS.verdict(signer, signed, sig) { keys.any? { |key| Identity.verify?(key, bytes, sig) } }
+          VERDICTS.verdict(notebook, signer, signed, sig) { keys.any? { |key| Identity.verify?(key, bytes, sig) } }
+        end
+      end
+
+      # Whether both halves of a link with `other` are here and verify as
+      # **v1** halves, the kind signed before a link named a notebook.
+      # Nothing admits on this: it says only that this machine was linked
+      # before this version and must pair again (ADR-0059 section 4).
+      def self.legacy_linked?(db : DB::Database | DB::Connection, home : String, other : String) : Bool
+        return false if home == other
+        legacy_half?(db, home, other) && legacy_half?(db, other, home)
+      end
+
+      private def self.legacy_half?(db : DB::Database | DB::Connection, signer : String, signed : String) : Bool
+        keys = Identity.keys_for(db, signer)
+        return false if keys.empty?
+        bytes = legacy_statement(signer, signed)
+        db.query_all(<<-SQL, signer, signed, as: Bytes).any? do |sig|
+          SELECT signature FROM cross_signatures
+          WHERE signer_fingerprint = ? AND signed_fingerprint = ?
+          SQL
+          keys.any? { |key| Identity.verify?(key, bytes, sig) }
         end
       end
 
       # The verdicts `half?` remembers. Bounded: past `CAP` it starts over,
-      # which costs verifies again and never a wrong answer.
+      # which costs verifies again and never a wrong answer. Every key
+      # names the notebook (see `.half?`).
       class Verdicts
         CAP = 100_000
 
         def initialize
-          @verdicts = {} of {String, String, String} => Bool
-          @good = {} of {String, String} => Bytes
+          @verdicts = {} of {String, String, String, String} => Bool
+          @good = {} of {String, String, String} => Bytes
           @computed = 0_i64
           @mutex = Mutex.new
         end
 
-        def good(signer : String, signed : String) : Bytes?
-          @mutex.synchronize { @good[{signer, signed}]? }
+        def good(notebook : String, signer : String, signed : String) : Bytes?
+          @mutex.synchronize { @good[{notebook, signer, signed}]? }
         end
 
-        def verdict(signer : String, signed : String, signature : Bytes, & : -> Bool) : Bool
-          key = {signer, signed, signature.hexstring}
+        def verdict(notebook : String, signer : String, signed : String, signature : Bytes, & : -> Bool) : Bool
+          key = {notebook, signer, signed, signature.hexstring}
           known = @mutex.synchronize { @verdicts[key]? }
           return known unless known.nil?
           valid = yield
@@ -120,7 +182,7 @@ module Burl
           @mutex.synchronize do
             @verdicts.clear if @verdicts.size >= CAP
             @verdicts[key] = valid
-            @good[{signer, signed}] = signature.dup if valid
+            @good[{notebook, signer, signed}] = signature.dup if valid
           end
           valid
         end
@@ -197,7 +259,8 @@ module Burl
         clean.empty? ? "(no name)" : clean
       end
 
-      # Signs this machine's half of a link with `other`, through
+      # Signs this machine's half of a link with `other` **for this
+      # notebook** (its id is in the statement), through
       # ssh-agent, and writes it into `db` along with this machine's
       # public key, so any copy can verify it. The agent is asked before
       # the write transaction opens, because the statement depends on
@@ -215,7 +278,8 @@ module Burl
         home = signer.root
         raise ArgumentError.new("a machine cannot link itself") if other == home.fingerprint
         raise ArgumentError.new("this file holds no key for #{other}") if Identity.keys_for(db, other).empty?
-        signature = signer.sign(statement(home.fingerprint, other))
+        notebook = notebook_of(db) || raise ArgumentError.new("this file has no notebook id, so a link cannot name it; open it with this version of burl first")
+        signature = signer.sign(statement(notebook, home.fingerprint, other))
         WriteTransaction.open(db) do |conn|
           Identity.record_root!(conn, home)
           conn.exec(<<-SQL, home.fingerprint, other, signature)

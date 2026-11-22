@@ -514,7 +514,7 @@ describe Burl::Serve::Stopped do
 end
 
 private def pair_body(s : SignedHome, asker : Burl::Identity::Root, home_fp : String) : String
-  half = s.agent.store.signer(asker).sign(Burl::Identity::Link.statement(asker.fingerprint, home_fp))
+  half = s.agent.store.signer(asker).sign(Burl::Identity::Link.statement(Burl::Identity::Link.notebook_of(s.db.db).not_nil!, asker.fingerprint, home_fp))
   {root: {fingerprint: asker.fingerprint, public_key: Base64.strict_encode(asker.public_key), name: asker.name},
    half: Base64.strict_encode(half)}.to_json
 end
@@ -567,7 +567,7 @@ describe "Serve::Host's pair requests (ID1-PAIR)" do
       polled["status"].as_s.should eq("accepted")
       polled["home"]["fingerprint"].as_s.should eq(s.home.fingerprint)
       home_half = Base64.decode(polled["half"].as_s)
-      Burl::Identity.verify?(s.home.public_key, Burl::Identity::Link.statement(s.home.fingerprint, asker.fingerprint), home_half).should be_true
+      Burl::Identity.verify?(s.home.public_key, Burl::Identity::Link.statement(Burl::Identity::Link.notebook_of(s.db.db).not_nil!, s.home.fingerprint, asker.fingerprint), home_half).should be_true
       s.host.pair_requests.should be_empty
       # And the asker, so linked, is admitted by signature.
       s.get("/roots", s.signed(asker, "GET", "/roots", s.nonce)).status_code.should eq(200)
@@ -623,13 +623,25 @@ describe "Serve::Client pairing (ID1-PAIR)" do
       answer = Burl::Serve::Client.pair_poll(s.host.base_url, ticket, asker.fingerprint)
       answer.status.should eq("accepted")
 
+      # The asker's own file is the notebook it pulls from home, a copy of it, so it carries home's
+      # notebook id and the halves, which name that notebook, read as they did (ADR-0059).
       with_test_db do |mine|
+        mine.db.exec("UPDATE notebook_identity SET id = ?", home.notebook.not_nil!)
         # At Pair: this machine's half, so home reads as pending here.
         Burl::Serve::Client.record_asked!(mine.db, asker, ticket)
         Burl::Identity::Link.state(mine.db, asker.fingerprint, home.fingerprint).should eq(Burl::Identity::Link::State::Pending)
         # On Accept: home's half, and linked.
         Burl::Serve::Client.record_accepted!(mine.db, asker, ticket, answer.home_half.not_nil!)
         Burl::Identity::Link.linked?(mine.db, asker.fingerprint, home.fingerprint).should be_true
+      end
+
+      # The control: in a notebook that is not home's the same halves are recorded and read as nothing,
+      # because a pairing belongs to the notebook it was made for.
+      with_test_db do |elsewhere|
+        Burl::Serve::Client.record_asked!(elsewhere.db, asker, ticket)
+        Burl::Serve::Client.record_accepted!(elsewhere.db, asker, ticket, answer.home_half.not_nil!)
+        elsewhere.db.scalar("SELECT count(*) FROM cross_signatures").as(Int64).should eq(2)
+        Burl::Identity::Link.state(elsewhere.db, asker.fingerprint, home.fingerprint).should eq(Burl::Identity::Link::State::None)
       end
 
       s.host.signed_seen(asker.fingerprint).should be_nil
@@ -661,7 +673,7 @@ describe "Pairing's two refusals no other example reaches (ID1-PAIR)" do
       # A host answering "accepted" with a half another root made -- which
       # a real home now refuses to make (`accept_pair!` checks), so a stub
       # stands in for a hostile one.
-      forged = s.agent.store.signer(s.phone).sign(Burl::Identity::Link.statement(s.phone.fingerprint, s.stranger.fingerprint))
+      forged = s.agent.store.signer(s.phone).sign(Burl::Identity::Link.statement(Burl::Identity::Link.notebook_of(s.db.db).not_nil!, s.phone.fingerprint, s.stranger.fingerprint))
       stub = HTTP::Server.new do |context|
         context.response.content_type = "application/json"
         context.response.print({status: "accepted", half: Base64.strict_encode(forged)}.to_json)
@@ -774,7 +786,7 @@ describe "A link with one half, read by the signed arm (ID1-PAIR)" do
   it "refuses a machine whose half is here without home's, and one home signed for that never signed back" do
     with_signed_home do |s|
       # The stranger's half for home alone: it asks to link.
-      half = s.agent.store.signer(s.stranger).sign(Burl::Identity::Link.statement(s.stranger.fingerprint, s.home.fingerprint))
+      half = s.agent.store.signer(s.stranger).sign(Burl::Identity::Link.statement(Burl::Identity::Link.notebook_of(s.db.db).not_nil!, s.stranger.fingerprint, s.home.fingerprint))
       Burl::WriteTransaction.open(s.db.db) do |conn|
         conn.exec("INSERT INTO cross_signatures (signer_fingerprint, signed_fingerprint, signature) VALUES (?, ?, ?)",
           s.stranger.fingerprint, s.home.fingerprint, half)

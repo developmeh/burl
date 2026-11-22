@@ -13,7 +13,17 @@ module Burl
       # A pair request's handle on the asker (plan 411, SLICE ID1-PAIR,
       # design sections 1 and 2 on note 1556): what to poll with, and the
       # half this machine signed for home.
-      record PairTicket, id : String, poll : String, home : Burl::Identity::Root, half : Bytes
+      record PairTicket, id : String, poll : String, home : Burl::Identity::Root, half : Bytes,
+        # The notebook home said it serves (`GET /pair`, ADR-0059): the half is signed for it. nil for
+        # a home that names none (an older build), whose half is the v1 statement.
+        notebook : String? = nil
+
+      # What `GET /pair` answered: home's root, and the notebook it serves.
+      record PairHome, root : Burl::Identity::Root, notebook : String? do
+        # Home's root as it was before `GET /pair` named a notebook: a caller that wants only the
+        # root reads it from here.
+        delegate fingerprint, public_key, name, to: root
+      end
 
       # What a poll read: `status` is waiting, refused or accepted; home's
       # half comes with accepted.
@@ -21,21 +31,23 @@ module Burl
 
       # Home's root, for today's code (`GET /pair`). Its key must have the
       # fingerprint it claims.
-      def self.pair_home(base_url : String, code : String) : Burl::Identity::Root
+      def self.pair_home(base_url : String, code : String) : PairHome
         response = get(base_url, Host::PAIR_ROUTE, code)
-        root = parse_pair_root(JSON.parse(response.body))
+        json = JSON.parse(response.body)
+        root = parse_pair_root(json)
         raise Error.new("#{base_url} answered /pair with a key that does not have its fingerprint") unless root
-        root
+        notebook = json["notebook"]?.try(&.as_s?)
+        PairHome.new(root, notebook && notebook.matches?(/\A[0-9a-f]{32}\z/) ? notebook : nil)
       end
 
       # Asks home to link with `signer`'s root, for today's code: signs
       # this machine's half for `home` and sends it. Nothing is written
       # here until home accepts.
       def self.pair_request(base_url : String, code : String, signer : Burl::Identity::Signs,
-                            home : Burl::Identity::Root) : PairTicket
+                            home : PairHome) : PairTicket
         me = signer.root
         half = begin
-          signer.sign(Burl::Identity::Link.statement(me.fingerprint, home.fingerprint))
+          signer.sign(link_statement(home.notebook, me.fingerprint, home.root.fingerprint))
         rescue ex : Burl::Identity::SignRefused
           raise Error.new("could not sign the pair request: #{ex.message}")
         end
@@ -52,7 +64,7 @@ module Burl
         end
         raise refusal(response) unless response.success?
         parsed = JSON.parse(response.body)
-        PairTicket.new(parsed["id"].as_s, parsed["poll"].as_s, home, half)
+        PairTicket.new(parsed["id"].as_s, parsed["poll"].as_s, home.root, half, home.notebook)
       end
 
       # One poll. An accepted answer's half must verify as home's signature
@@ -72,7 +84,7 @@ module Burl
         status = parsed["status"].as_s
         return PairAnswer.new(status, nil) unless status == "accepted"
         half = Base64.decode(parsed["half"].as_s)
-        statement = Burl::Identity::Link.statement(ticket.home.fingerprint, me)
+        statement = link_statement(ticket.notebook, ticket.home.fingerprint, me)
         unless Burl::Identity.verify?(ticket.home.public_key, statement, half)
           raise Error.new("#{base_url} accepted, but its half is not #{ticket.home.fingerprint}'s signature for this machine")
         end
@@ -100,6 +112,13 @@ module Burl
           Burl::Identity.record_root!(conn, ticket.home)
           insert_half(conn, ticket.home.fingerprint, me.fingerprint, home_half)
         end
+      end
+
+      # The statement a half signs: for the notebook home named, or, for a home that named none
+      # (an older build, which verifies the v1 statement), the v1 one. A v2 home refuses a v1
+      # half with a sentence that says to update burl and pair again (ADR-0059 section 5).
+      private def self.link_statement(notebook : String?, signer : String, signed : String) : Bytes
+        notebook ? Burl::Identity::Link.statement(notebook, signer, signed) : Burl::Identity::Link.legacy_statement(signer, signed)
       end
 
       private def self.insert_half(conn : DB::Connection, signer : String, signed : String, signature : Bytes) : Nil

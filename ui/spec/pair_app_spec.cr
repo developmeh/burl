@@ -131,6 +131,9 @@ describe "Pair in the Serve panel (ID1-PAIR)" do
       home = pairapp_key(agent, "nixos")
       store.update! { |c| c.global = me }
       with_pair_home(home) do |host, gate, home_db|
+        # This notebook is a copy of home's, as one a person pairs from is: a link names the notebook
+        # it was made in (ADR-0059), so a half made against another notebook would read as nothing here.
+        db.db.exec("UPDATE notebook_identity SET id = ?", Burl::Identity::Link.notebook_of(home_db.db).not_nil!)
         app.pairapp_fields!(host.base_url, gate.code)
         app.pair_start!
         app.pairapp_error.should be_nil
@@ -166,7 +169,10 @@ describe "Pair in the Serve panel (ID1-PAIR)" do
       me = pairapp_key(agent, "pauls-mbp")
       home = pairapp_key(agent, "nixos")
       store.update! { |c| c.global = me }
-      with_pair_home(home) do |host, gate, _home_db|
+      with_pair_home(home) do |host, gate, home_db|
+        # This notebook is a copy of home's, as one a person pairs from is: a link names the notebook
+        # it was made in (ADR-0059), so a half made against another notebook would read as nothing here.
+        db.db.exec("UPDATE notebook_identity SET id = ?", Burl::Identity::Link.notebook_of(home_db.db).not_nil!)
         app.pairapp_fields!(host.base_url, gate.code)
         app.pair_start!
         host.refuse_pair!(host.pair_requests.first.id)

@@ -1,7 +1,7 @@
 {
   "global": {
-    "fingerprint": "SHA256:eiaoKhv5f5rgOttszHlGERvDdWD7JGuPcoSMPXbezyM",
-    "public_key": "lNz+VzcuJUPWnSIr1Fj5prkIh7uHdi5QzF+/PJfPlAY=",
+    "fingerprint": "SHA256:EQgCWU07isR5m/39fREpBvhOjnw3S4GCqadt1MIPIb8",
+    "public_key": "8ceOx6FaztC8eN4lTkRRbtNG4xM0RyEMhpL/nyhA7FM=",
     "name": "lenovo",
     "key_path": "@HOME@/.ssh/burl_ed25519"
   },
