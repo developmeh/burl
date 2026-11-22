@@ -1992,7 +1992,7 @@ realdisplay:
 
 # #569 S0: does the frame stall under a control? One run of the built
 # binary on a private Xvfb with `BURL_UI_FRAME_LOG` on, and a verdict read
-# off the log. CONTROL is resolver, save or idle, and EXPECT is stall or
+# off the log. CONTROL is resolver, save, export, fork or idle, and EXPECT is stall or
 # none. See `ui/spec/realdisplay/frame-stall.sh` for what each control
 # does and why the thresholds are what they are.
 #
@@ -2000,6 +2000,8 @@ realdisplay:
 #   just frame-stall resolver stall
 #   BURL_SLOW_RESOLVER_MS=0 just frame-stall resolver none
 #   just frame-stall save stall /path/to/large.burl
+#   just frame-stall fork none /path/to/copy-of-burl.burl
+#   BURL_BACKEND=none just frame-stall fork stall /path/to/copy-of-burl.burl
 #
 # Deliberately never part of `just check`, for the reason `realdisplay`
 # gives: it is timing-bound by construction.
@@ -2014,7 +2016,15 @@ frame-stall control expect notebook="":
     fi
     so="$(nix build --no-link --print-out-paths .#burl-slow-resolver)" || exit 1
     export BURL_UI="$PWD/result-ui/bin/burl-ui" BURL_SLOW_RESOLVER_SO="$so/lib/slow_resolver.so"
+    # The fork control runs the panel's fork build in a burl-backend child
+    # (BURL_BACKEND=none asks for the build in the panel's own process, the
+    # `stall` expectation). Every control gets it: only `fork` reads it.
+    if [ -z "${BURL_BACKEND:-}" ]; then
+      backend="$(nix build --no-link --print-out-paths .#burl-backend)" || exit 1
+      export BURL_BACKEND="$backend/bin/burl-backend"
+    fi
     nix shell nixpkgs#xdotool nixpkgs#xorg.xdpyinfo nixpkgs#xorg.xorgserver nixpkgs#socat \
+      nixpkgs#xclip nixpkgs#curl nixpkgs#iproute2 \
       -c bash ui/spec/realdisplay/frame-stall.sh "{{ control }}" "{{ expect }}" "{{ notebook }}"
     status=$?
     echo "frame-stall {{ control }} {{ expect }}: exit $status"

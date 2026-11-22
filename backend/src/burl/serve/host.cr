@@ -352,7 +352,13 @@ module Burl
                      # request still signs the path as sent, mount
                      # included, so a signature made for one notebook is
                      # refused by another (plan 1629, D1).
-                     @mount : String = "")
+                     @mount : String = "",
+                     # A `burl-backend` that builds `POST /fork`'s file in a
+                     # child process, or nil to build in this one. A host
+                     # that shares a scheduler with a window (burl-ui)
+                     # passes one; the build holds that thread for as long
+                     # as it runs otherwise (plan 1507, BUG syncfreeze).
+                     @fork_exe : String? = nil)
         raise ArgumentError.new("a mount is empty or looks like /n/name, not #{@mount.inspect}") unless @mount.empty? || @mount.matches?(MOUNT)
         @address = nil
         # One per server, because its tier-1 index is what stops a

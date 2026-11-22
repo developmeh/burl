@@ -207,6 +207,104 @@ module Burl
       end
     end
 
+    # The build half of `.write!`, for a process that must not write home:
+    # builds the fork file at `destination` and says what it is, and
+    # records nothing at home. `home` may be a read-only handle
+    # (`Database.open_reader(read_only: true)`). The fork file carries its
+    # own tree's objects and its own `published_copies` row, so home can
+    # adopt it later from the file alone (`.adopt!`). `burl-backend fork
+    # --stamp=false` runs this in a child process so that burl-ui's serve
+    # route does not build on the frame (plan 1507, BUG syncfreeze: one
+    # frame of 17.3 s, measured 2026-11-22).
+    def self.build_only!(home : Database, note_id : Int64, destination : String,
+                         choices : Choices = Choices.new) : Result
+      raise Error.new("#{destination} already exists") if File.exists?(destination) || File.symlink?(destination)
+      if File.expand_path(destination) == File.expand_path(home.path)
+        raise Error.new("a fork cannot be written over the notebook it is forked from")
+      end
+      selection = choose(home, note_id, choices)
+      from_home = choices.guidance ? flattened_guidance(home, note_id) : nil
+      copy_id = UUID.random.hexstring
+      temp = "#{destination}.forking-#{copy_id}"
+
+      begin
+        root, _, _ = build(home, selection, temp, copy_id, choices, from_home, collect: false)
+        place(temp, destination)
+        Result.new(destination, copy_id, root, selection.count, File.size(destination).to_i64)
+      ensure
+        {temp, "#{temp}-wal", "#{temp}-shm"}.each { |path| File.delete?(path) }
+      end
+    end
+
+    # Rows per transaction while `.adopt!` copies a fork's objects into
+    # home. A transaction this size is milliseconds, and the yield between
+    # two is what lets burl-ui's frame run.
+    ADOPT_CHUNK = 1000
+
+    # Home's record of a fork that `.build_only!` made elsewhere: what
+    # `.stamp_home!` does, reading the objects from the fork file instead
+    # of from memory, and `ADOPT_CHUNK` rows to a transaction with a
+    # `Fiber.yield` between. On burl-ui this runs on the frame's thread,
+    # and one bulk INSERT of the same rows (about 40,000 objects and
+    # 370,000 edges) took 0.9 s there (measured 2026-11-22). The objects go
+    # in first and the `published_copies` row and the pin last and
+    # together, so home never holds the row without the pin. A failure
+    # before that leaves objects no pin names, which `INSERT OR IGNORE`
+    # makes harmless to a retry. Answers the fork's root.
+    def self.adopt!(home : Database, copy_id : String, fork_path : String, reason : String? = nil,
+                    chunk : Int32 = ADOPT_CHUNK) : String
+      if home.in_memory?
+        raise Error.new("this notebook has not been saved to a file yet, so it cannot " \
+                        "record the fork; save it first")
+      end
+      fork = Database.open_reader(fork_path, query_only: true, checkpoint_on_close: false, read_only: true)
+      begin
+        root = fork.db.query_one?("SELECT fork_root FROM published_copies WHERE copy_id = ?", copy_id, as: Bytes)
+        raise Error.new("the fork file records no copy #{copy_id}") unless root
+        copy_rows(home, fork,
+          "SELECT hash, kind, size, body FROM objects",
+          "INSERT OR IGNORE INTO objects (hash, kind, size, body) VALUES (?, ?, ?, ?)", chunk) do |rs|
+          [rs.read(Bytes), rs.read(String), rs.read(Int64), rs.read(String)] of DB::Any
+        end
+        copy_rows(home, fork,
+          "SELECT parent_hash, seq, child_hash FROM object_edges",
+          "INSERT OR IGNORE INTO object_edges (parent_hash, seq, child_hash) VALUES (?, ?, ?)", chunk) do |rs|
+          [rs.read(Bytes), rs.read(Int64), rs.read(Bytes)] of DB::Any
+        end
+        hex = Merkle.hex(root)
+        WriteTransaction.open(home.db) do |conn|
+          conn.exec("INSERT INTO published_copies (copy_id, fork_root, is_copy) VALUES (?, ?, 0)", copy_id, root)
+          Merkle.new(conn).pin!("fork:#{copy_id}", hex, reason)
+        end
+        hex
+      ensure
+        fork.close
+      end
+    end
+
+    private def self.copy_rows(home : Database, fork : Database, select_sql : String, insert_sql : String, chunk : Int32,
+                               & : DB::ResultSet -> Array(DB::Any)) : Nil
+      batch = [] of Array(DB::Any)
+      fork.db.query(select_sql) do |rs|
+        rs.each do
+          batch << (yield rs)
+          if batch.size >= chunk
+            insert_batch(home, insert_sql, batch)
+            Fiber.yield
+          end
+        end
+      end
+      insert_batch(home, insert_sql, batch)
+    end
+
+    private def self.insert_batch(home : Database, sql : String, batch : Array(Array(DB::Any))) : Nil
+      return if batch.empty?
+      WriteTransaction.open(home.db) do |conn|
+        batch.each { |row| conn.exec(sql, args: row) }
+      end
+      batch.clear
+    end
+
     # Put the built file at `destination` without replacing anything that
     # appeared there during the build, which the check at the top of
     # `write!` cannot see. link(2) refuses an existing name, a dangling
@@ -249,7 +347,8 @@ module Burl
     # Builds the fork file at `temp`, stamps it as a copy, and returns
     # its tree and every object in its store, for home to adopt.
     private def self.build(home : Database, selection : Selection, temp : String,
-                           copy_id : String, choices : Choices, from_home : String?) : {String, Array(ObjectRow), Array(EdgeRow)}
+                           copy_id : String, choices : Choices, from_home : String?,
+                           collect : Bool = true) : {String, Array(ObjectRow), Array(EdgeRow)}
       fork = Database.create(temp)
       begin
         ids = {} of Int64 => Int64 # home's note id => the fork's
@@ -307,19 +406,25 @@ module Burl
           Merkle.new(conn).pin!("fork:#{copy_id}", root)
         end
 
-        objects = [] of ObjectRow
-        fork.db.query("SELECT hash, kind, size, body FROM objects") do |rs|
-          rs.each { objects << {rs.read(Bytes), rs.read(String), rs.read(Int64), rs.read(String)} }
-        end
-        edges = [] of EdgeRow
-        fork.db.query("SELECT parent_hash, seq, child_hash FROM object_edges") do |rs|
-          rs.each { edges << {rs.read(Bytes), rs.read(Int64), rs.read(Bytes)} }
-        end
+        objects, edges = collect ? tree_rows(fork) : {[] of ObjectRow, [] of EdgeRow}
         fork.save
         {root, objects, edges}
       ensure
         fork.close
       end
+    end
+
+    # Every object and edge of `fork`'s store, for `.stamp_home!`.
+    private def self.tree_rows(fork : Database) : {Array(ObjectRow), Array(EdgeRow)}
+      objects = [] of ObjectRow
+      fork.db.query("SELECT hash, kind, size, body FROM objects") do |rs|
+        rs.each { objects << {rs.read(Bytes), rs.read(String), rs.read(Int64), rs.read(String)} }
+      end
+      edges = [] of EdgeRow
+      fork.db.query("SELECT parent_hash, seq, child_hash FROM object_edges") do |rs|
+        rs.each { edges << {rs.read(Bytes), rs.read(Int64), rs.read(Bytes)} }
+      end
+      {objects, edges}
     end
 
     # Plan 1507, FIX F6 (desk test 1639): every carried note keeps home's
