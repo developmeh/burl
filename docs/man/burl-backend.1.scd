@@ -24,7 +24,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *fork* _PATH_ _NOTE_ _DESTINATION_ [--children=true|false] [--depth=_N_|--depth=all] [--links-out=true|false] [--backlinks=true|false] [--guidance=true|false] [--stamp=true|false]++
 *burl-backend* *serve* _PATH_ [--bind=_ADDRESS_] [--port=_N_] [--receive=true|false] [--forks=true|false] [--no-migrate=true|false]++
 *burl-backend* *router* [--bind=_ADDRESS_] [--port=_N_]++
-*burl-backend* *router* (attach _PATH_[=_NAME_]|detach _NAME_|pause _NAME_|resume _NAME_|list)++
+*burl-backend* *router* (attach _PATH_[=_NAME_]|detach _NAME_|pause _NAME_|resume _NAME_|compact [_NAME_]|list)++
 *burl-backend* *roots* _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]++
 *burl-backend* *fetch* _URL_ _DESTINATION_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._] [--resume=true|false]++
 *burl-backend* *related* _PATH_ _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]++
@@ -240,6 +240,16 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	format, one way, and a notebook moved past the *burl-ui*(1) on the
 	same machine is one it can no longer write.
 
+	*serve* compacts _PATH_ when it stops (Ctrl-C, or SIGTERM from a
+	service manager), if it has garbage worth giving back, and when it
+	receives SIGUSR1, so a timer can say when:
+	*systemctl --user kill -s USR1* _UNIT_. It never compacts on a timer
+	of its own. It prints how long each compaction took. *A compaction
+	freezes the whole process*: a request that arrives meanwhile is
+	answered afterwards, not dropped, and fails only if the asker's own
+	timeout is shorter. A service manager's stop timeout should leave
+	room for it (VACUUM alone took 4.9 s on a 654 MB notebook).
+
 	When the bound address is not loopback, *serve* also announces
 	itself with mDNS on UDP port 5353, so that the Serve panel of
 	*burl-ui*(1) on other machines lists it. Anyone on the same local
@@ -339,6 +349,22 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	or *burl-router.sock* in the burl config directory; set
 	*BURL_ROUTER_SOCKET* to use another path. With no service running,
 	the verbs change the saved list instead.
+
+*router* *compact* [*--force*] [_NAME_]
+	Tell the running router to compact _NAME_'s notebook, or every notebook
+	it serves, now, and print how long each took. Each is compacted only
+	when it has garbage worth giving back (the gate burl-ui uses when it
+	closes a file); *--force* compacts it anyway. The router compacts the
+	same way when it stops, and never on a timer of its own, so a systemd
+	timer that runs this command decides when.
+
+	*A compaction freezes everything the router serves for its duration.*
+	The router is one thread, so every notebook waits, not only the one
+	compacted. A request that arrives meanwhile is answered afterwards,
+	not dropped, and fails only if the asker's own timeout is shorter.
+	VACUUM alone took 4.9 s on a 654 MB notebook, with the prune and the
+	tail on top, so run it when no phone syncs, nightly say. It exits 1
+	when no router is running.
 
 *roots* _URL_ *--code=*_NNNNNN_ [*--fingerprint=*_SHA256:..._]
 	Ask a running *serve* what it is related to, without downloading

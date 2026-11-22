@@ -17,6 +17,13 @@ module Burl
       # "serving" while it answers requests, nil when it is not being
       # served at all.
       abstract def state(name : String) : String?
+
+      # Compacts NAME's notebook (every served one when nil), when it needs
+      # it or when `force`, and says what happened to each. The default
+      # serves nothing, so it compacts nothing.
+      def compact(name : String?, force : Bool) : Array(Compacted)
+        [] of Compacted
+      end
     end
 
     class NullHosting < Hosting
@@ -28,6 +35,42 @@ module Burl
 
       def state(name : String) : String?
         nil
+      end
+    end
+
+    # One notebook's answer to `compact`: `state` is "compacted", "nothing to
+    # compact", or why it was not (held by another process, say). The
+    # sizes are the file's before and after, and `seconds` the time the
+    # whole process stood still for it (burl-backend(1), router).
+    struct Compacted
+      include JSON::Serializable
+
+      getter name : String
+      getter state : String
+      getter bytes_before : Int64
+      getter bytes_after : Int64
+      getter seconds : Float64
+
+      # The two states that are not a refusal. `Serve::Compaction` spells the
+      # same two, and a spec holds them equal; this file does not require
+      # `serve`, so that a program that only talks to the service need not.
+      COMPACTED = "compacted"
+      NOTHING   = "nothing to compact"
+
+      def nothing? : Bool
+        state == NOTHING
+      end
+
+      # One line for a terminal or a journal.
+      def sentence : String
+        case state
+        when COMPACTED then "#{name}: compacted, #{bytes_before} -> #{bytes_after} bytes, #{seconds.round(1)} s"
+        when NOTHING   then "#{name}: nothing worth compacting"
+        else                "#{name}: not compacted (#{state})"
+        end
+      end
+
+      def initialize(@name : String, @state : String, @bytes_before : Int64, @bytes_after : Int64, @seconds : Float64)
       end
     end
 
@@ -143,17 +186,29 @@ module Burl
 
       private def dispatch(command : String, request : Hash(String, JSON::Any)) : String
         case command
-        when "list"   then rows.to_json
-        when "attach" then attach(argument(request, "path"), request["name"]?.try(&.as_s?)).to_json
-        when "detach" then detach(argument(request, "name")).to_json
-        when "pause"  then pause(argument(request, "name")).to_json
-        when "resume" then resume(argument(request, "name")).to_json
-        else               raise Refused.new("#{command.inspect} is not a router command; they are list, attach, detach, pause and resume")
+        when "list"    then rows.to_json
+        when "attach"  then attach(argument(request, "path"), request["name"]?.try(&.as_s?)).to_json
+        when "detach"  then detach(argument(request, "name")).to_json
+        when "pause"   then pause(argument(request, "name")).to_json
+        when "resume"  then resume(argument(request, "name")).to_json
+        when "compact" then compact(request["name"]?.try(&.as_s?), request["force"]?.try(&.as_s?) == "true").to_json
+        else                raise Refused.new("#{command.inspect} is not a router command; they are list, attach, detach, pause, resume and compact")
         end
       end
 
       private def argument(request : Hash(String, JSON::Any), key : String) : String
         request[key]?.try(&.as_s?) || raise Refused.new(%(this command needs "#{key}"))
+      end
+
+      # Runs in this process's one thread, so while it runs the router
+      # answers nothing: not this notebook's requests and not any other's.
+      # A request that arrives meanwhile is answered after it.
+      private def compact(name : String?, force : Bool) : Array(Compacted)
+        if name
+          @settings.notebooks.find { |notebook| notebook.name == name } ||
+            raise Refused.new("no notebook is attached as #{name.inspect}")
+        end
+        @hosting.compact(name, force)
       end
 
       private def attach(path : String, name : String?) : Row

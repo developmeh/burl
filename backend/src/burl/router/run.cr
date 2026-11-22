@@ -24,10 +24,17 @@ module Burl
         def initialize(@address : Socket::IPAddress, @hosts : Hosts, @service : Service, @server : HTTP::Server)
         end
 
-        def close : Nil
+        # With `compact`, each notebook that needs it is compacted after the
+        # port and the control socket have closed and before it is, and a
+        # line says what each took, so the journal shows what a slow stop
+        # was doing.
+        def close(compact : Bool = false, log : IO? = nil) : Nil
           @server.close
           @service.close
-          @hosts.close
+          @hosts.close(compact).each do |done|
+            next if done.nothing?
+            log.try { |io| io.puts "burl-router: #{done.sentence}" }
+          end
         end
       end
 
@@ -64,7 +71,7 @@ module Burl
         running = start(bind, port, stdout, hosts, Service.new(Settings.new, hosts, log: stderr))
         {Signal::INT, Signal::TERM}.each do |signal|
           signal.trap do
-            running.close
+            running.close(compact: true, log: stderr)
             exit 0
           end
         end
