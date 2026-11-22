@@ -141,6 +141,8 @@ private class SignedHome
   property stopped = Set(String).new
   property home_on = true
   property receive = true
+  # POST /fork answers (plan 1629 LINK-1); off, as `Host.new` has it.
+  property forks = false
   property pairing = true
   # Where home is mounted (plan 1629): "" or "/n/recipes". A path a spec
   # passes to `get` or `signed` then names the mount itself.
@@ -165,7 +167,7 @@ private class SignedHome
     host = Burl::Serve::Host.new(@db, @gate, log: nil, receive_enabled: @receive,
       home_root: -> { @home_on ? @home.as(Burl::Identity::Root?) : nil },
       stopped: ->(fingerprint : String) { @stopped.includes?(fingerprint) }, pairing: @pairing,
-      nonces: nonces, mount: @mount)
+      nonces: nonces, mount: @mount, forks_enabled: @forks)
     @dual_port = host.bind("::", 0).port if @dual_stack
     host.bind("127.0.0.1", 0)
     @host = host
@@ -206,7 +208,7 @@ private class SignedHome
   end
 end
 
-private def with_signed_home(pairing : Bool = true, dual_stack : Bool = false, mount : String = "", &)
+private def with_signed_home(pairing : Bool = true, dual_stack : Bool = false, mount : String = "", forks : Bool = false, &)
   sreq_with_agent do |agent|
     roots = {"home", "phone", "stranger"}.map do |name|
       key = agent.keygen("ed25519", "burl_#{name}")
@@ -228,6 +230,7 @@ private def with_signed_home(pairing : Bool = true, dual_stack : Bool = false, m
       signed.pairing = pairing
       signed.dual_stack = dual_stack
       signed.mount = mount
+      signed.forks = forks
       signed.start!
       begin
         yield signed
@@ -1084,6 +1087,46 @@ describe "Serve::Host's receive header on /roots (F5-A)" do
 
       credential = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), s.host.host_key.fingerprint)
       Burl::Serve::Client.roots(s.host.base_url, credential).receive.should be_false
+    end
+  end
+end
+
+# Plan 1629 LINK-1 (ADR-0059 section 6): a served fork records who it was
+# made for, and a retire by another holder is refused before anything is
+# said about the fork's state.
+describe "POST /fork and the fork's holder (ADR-0059)" do
+  it "records the signer for a signed caller and `code` for a code caller, and refuses a retire by the other" do
+    with_signed_home(forks: true) do |s|
+      stable_id = s.db.db.scalar("SELECT stable_id FROM notes LIMIT 1").as(String)
+      route = "/fork?note=#{stable_id}"
+
+      # A code caller's fork: holder `code`.
+      by_code = HTTP::Client.post("#{s.host.base_url}#{route}", headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => s.gate.code})
+      by_code.status_code.should eq(200)
+      code_copy = by_code.headers[Burl::Serve::Host::COPY_HEADER]
+      s.db.db.scalar("SELECT holder FROM published_copies WHERE copy_id = ?", code_copy).as(String).should eq("code")
+
+      # A signed caller's fork: holder is the signer's fingerprint.
+      signed_route = ->(path : String) { s.signed(as: s.phone, method: "POST", path: path, nonce: s.nonce) }
+      mine = HTTP::Client.post("#{s.host.base_url}#{route}", headers: signed_route.call(route))
+      mine.status_code.should eq(200)
+      phone_copy = mine.headers[Burl::Serve::Host::COPY_HEADER]
+      s.db.db.scalar("SELECT holder FROM published_copies WHERE copy_id = ?", phone_copy).as(String).should eq(s.phone.fingerprint)
+
+      # The signer asking to retire the code caller's fork is refused as not its own...
+      retire_code = "#{route}&retire=#{code_copy}"
+      refused = HTTP::Client.post("#{s.host.base_url}#{retire_code}", headers: signed_route.call(retire_code))
+      refused.headers[Burl::Serve::Host::RETIRED_HEADER].should contain("made for another device")
+      refused.headers[Burl::Serve::Host::RETIRED_HEADER].should_not contain(s.phone.fingerprint)
+      # ... and the control: its own fork is past that check (it has not drained, which is the next answer).
+      retire_mine = "#{route}&retire=#{phone_copy}"
+      own = HTTP::Client.post("#{s.host.base_url}#{retire_mine}", headers: signed_route.call(retire_mine))
+      own.headers[Burl::Serve::Host::RETIRED_HEADER].should contain("not drained yet")
+
+      # A code caller asking to retire the signer's fork is refused too.
+      other = HTTP::Client.post("#{s.host.base_url}#{route}&retire=#{phone_copy}",
+        headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => s.gate.code})
+      other.headers[Burl::Serve::Host::RETIRED_HEADER].should contain("made for another device")
     end
   end
 end

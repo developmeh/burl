@@ -175,7 +175,8 @@ module Burl
     # Serve's fork-on-request route passes one, `SERVED_REASON`, so that
     # `.retire!` forgets no fork a person made.
     def self.write!(home : Database, note_id : Int64, destination : String,
-                    choices : Choices = Choices.new, reason : String? = nil) : Result
+                    choices : Choices = Choices.new, reason : String? = nil,
+                    holder : String? = nil) : Result
       raise Error.new("#{destination} already exists") if File.exists?(destination) || File.symlink?(destination)
       # Home's record of the fork lives in home's file. A notebook that
       # has never been saved has no file, so the record would be gone at
@@ -194,7 +195,7 @@ module Burl
 
       begin
         root, objects, edges = build(home, selection, temp, copy_id, choices, from_home)
-        stamp_home!(home, copy_id, root, objects, edges, reason)
+        stamp_home!(home, copy_id, root, objects, edges, reason, holder)
         begin
           place(temp, destination)
         rescue ex
@@ -252,7 +253,8 @@ module Burl
     # before that leaves objects no pin names, which `INSERT OR IGNORE`
     # makes harmless to a retry. Answers the fork's root.
     def self.adopt!(home : Database, copy_id : String, fork_path : String, reason : String? = nil,
-                    chunk : Int32 = ADOPT_CHUNK) : String
+                    chunk : Int32 = ADOPT_CHUNK,
+                    holder : String? = nil) : String
       if home.in_memory?
         raise Error.new("this notebook has not been saved to a file yet, so it cannot " \
                         "record the fork; save it first")
@@ -273,7 +275,7 @@ module Burl
         end
         hex = Merkle.hex(root)
         WriteTransaction.open(home.db) do |conn|
-          conn.exec("INSERT INTO published_copies (copy_id, fork_root, is_copy) VALUES (?, ?, 0)", copy_id, root)
+          conn.exec("INSERT INTO published_copies (copy_id, fork_root, is_copy, holder) VALUES (?, ?, 0, ?)", copy_id, root, holder)
           Merkle.new(conn).pin!("fork:#{copy_id}", hex, reason)
         end
         hex
@@ -588,7 +590,14 @@ module Burl
         end
         rows[table] = {columns, found}
       end
-      WriteTransaction.open(fork.db) { |conn| Import.union_identity!(conn, rows) }
+      WriteTransaction.open(fork.db) do |conn|
+        Import.union_identity!(conn, rows)
+        # The fork is home's notebook for links (ADR-0059): `Database.create`
+        # minted it an id of its own, which is replaced by home's here, in the
+        # window that gives it home's link rows. A fork that kept its own id
+        # would be a different notebook, and those rows would verify nowhere.
+        conn.exec("UPDATE notebook_identity SET id = ?", home.notebook_id)
+      end
     end
 
     # Home's record of the fork: the same `published_copies` row and
@@ -597,7 +606,8 @@ module Burl
     # keep. One window, so home never holds the row without the pin.
     private def self.stamp_home!(home : Database, copy_id : String, root : String,
                                  objects : Array(ObjectRow), edges : Array(EdgeRow),
-                                 reason : String? = nil) : Nil
+                                 reason : String? = nil,
+                                 holder : String? = nil) : Nil
       WriteTransaction.open(home.db) do |conn|
         objects.each do |(hash, kind, size, body)|
           conn.exec("INSERT OR IGNORE INTO objects (hash, kind, size, body) VALUES (:h, :k, :s, :b)",
@@ -607,8 +617,8 @@ module Burl
           conn.exec("INSERT OR IGNORE INTO object_edges (parent_hash, seq, child_hash) VALUES (:p, :s, :c)",
             parent, seq, child)
         end
-        conn.exec(<<-SQL, copy_id, Merkle.bin(root))
-          INSERT INTO published_copies (copy_id, fork_root, is_copy) VALUES (:copy_id, :fork_root, 0)
+        conn.exec(<<-SQL, copy_id, Merkle.bin(root), holder)
+          INSERT INTO published_copies (copy_id, fork_root, is_copy, holder) VALUES (:copy_id, :fork_root, 0, :holder)
           SQL
         Merkle.new(conn).pin!("fork:#{copy_id}", root, reason)
       end
@@ -620,6 +630,7 @@ module Burl
       Unknown    # home has no fork by that id
       NotServed  # a fork a person made: never forgotten this way
       NotDrained # a served fork not drained yet: forgetting it would lose work
+      NotYours   # a served fork made for another holder (ADR-0059 section 6)
 
       def message : String
         case self
@@ -627,6 +638,7 @@ module Burl
         in Unknown    then "no fork by that id at this host"
         in NotServed  then "not a fork this server made; only a person forgets it"
         in NotDrained then "not drained yet; it is kept until it is"
+        in NotYours   then "this fork was made for another device"
         end
       end
     end
@@ -697,10 +709,8 @@ module Burl
     # its own record, never the phone's word: a wrong root reads
     # NotDrained, as an undrained fork always has. The drain itself still
     # writes nothing on a copy that has not moved (#453: a non-event is a
-    # non-write). Known gap, on plan 1507: no holder is recorded, so any
-    # admitted caller may retire any served fork; the holder rides
-    # ROUTER-LINK's schema bump.
-    def self.retire!(home : Database, copy_id : String, root : String? = nil) : Retired
+    # non-write).
+    def self.retire!(home : Database, copy_id : String, root : String? = nil, holder : String? = nil) : Retired
       row = home.db.query_one?(<<-SQL, copy_id, as: {Int64, Bytes, Bytes?})
         SELECT consumed_at IS NOT NULL, fork_root, consumed_root
         FROM published_copies WHERE copy_id = :id AND is_copy = 0
@@ -710,6 +720,16 @@ module Burl
       reason = home.db.query_one?(
         "SELECT reason FROM merkle_roots WHERE name = :name", "fork:#{copy_id}", as: String?)
       return Retired::NotServed unless reason == SERVED_REASON
+      # `holder` (plan 1629 LINK-1, ADR-0059 section 6): a fork with a holder
+      # is retired by that holder alone, so another admitted caller cannot
+      # make a trusted device lose its base. One with none (a fork a v36
+      # build made, or a person made) keeps today's rule, so a migrated
+      # file keeps every fork it holds. Asked before `NotDrained` and before
+      # the root is read, so a caller that is not the holder learns nothing
+      # about the fork's state.
+      recorded = home.db.query_one?("SELECT holder FROM published_copies WHERE copy_id = :id AND is_copy = 0",
+        copy_id, as: String?)
+      return Retired::NotYours if recorded && recorded != holder
       unmoved = root == Merkle.hex(consumed_root || fork_root) # rule:retireunmoved
       return Retired::NotDrained unless drained_flag == 1 || unmoved
       home.forget_copy!(copy_id) ? Retired::Forgotten : Retired::Unknown

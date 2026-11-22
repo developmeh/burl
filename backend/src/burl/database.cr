@@ -945,6 +945,7 @@ module Burl
           # nothing: the cost is one comparison against a schema this build
           # already has to build once for its own reference copy.
           SchemaKnowledge.remember!(database.db)
+          database.mint_notebook_id!
           # An empty forest still has a root hash, and a database that has one
           # from its first instant is one `Merkle#consistent?` can be asked
           # about immediately. Without this the honest answer for a brand-new
@@ -1016,6 +1017,7 @@ module Burl
         apply_schema_to(db)
         SchemaKnowledge.remember!(db) # see `.create`'s own call for why this runs anyway
         database = new(path, db, in_memory: true)
+        database.mint_notebook_id!
         database.merkle.update_root! # see `.create` for why an empty tree still gets one
         Trace::Db.attach(span, database)
         database
@@ -2815,6 +2817,20 @@ module Burl
     rescue File::Error | IO::Error
       # No listing, no sweep. This is housekeeping and the caller came
       # here to publish.
+    end
+
+    # This notebook's id, for links and for nothing else (plan 1629,
+    # ADR-0059): sixteen random bytes in lowercase hex, minted once when the
+    # file is created or first migrated to v37, carried by every copy of the
+    # file, given to a fork by `Fork.write!`, and never changed by a drain.
+    def notebook_id : String
+      @db.scalar("SELECT id FROM notebook_identity").as(String)
+    end
+
+    # Mints the id of a brand-new notebook. `.create` and `.in_memory` call
+    # it once; an existing file gets its id from `Migrate`'s v37 step.
+    protected def mint_notebook_id! : Nil
+      @db.exec("INSERT INTO notebook_identity (id) VALUES (?)", Random::Secure.hex(16))
     end
 
     # One row of `published_copies` as a person would need to read it.

@@ -6,4 +6,4 @@
 # hint, whitespace removed, so a break that lost a character fails.
 mode FileBrowser
 hint could not open a-notebook-somebody-else-is-still-writing-to-from-another-machine-on-the-network.burl - another program is writing
-footer_file scenario.burl - 426.1 KB - 6 notes
+footer_file scenario.burl - 430.1 KB - 6 notes
