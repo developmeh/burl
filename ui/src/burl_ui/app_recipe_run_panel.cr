@@ -23,16 +23,7 @@ module Burl
             lines << {0, "line #{s[0]}   #{s[1]}", :bold}
             lines << {1, "a schedule: a run you start here does not wait for it", :hint}
           end
-          lines << {0, "line #{sight.step.line}   #{sight.step.phrase.label}", :bold}
-          if reason = sight.reason
-            lines << {1, reason, reason.starts_with?("would fail") ? :fail : :hint}
-            all_done = false
-          elsif sight.changes.empty?
-            lines << {1, "nothing to do: it is already done", :ok}
-          else
-            all_done = false
-            sight.changes.each { |change| lines << {1, recipe_change_text(change), :ink} }
-          end
+          all_done = false unless recipe_sight_lines(sight, lines)
         end
         unpredicted = state.foresight.flat_map(&.unpredicted)
         if all_done
@@ -41,6 +32,24 @@ module Burl
           lines << {0, unpredicted.empty? ? "Not predicted: nothing. Every step's preview is complete." : "Not predicted: #{unpredicted.join("; ")}.", :hint}
         end
         lines
+      end
+
+      # One step's preview lines, onto `lines`: its line and label, then
+      # why it cannot be told, or each change it would make. True when the
+      # step has nothing to do.
+      private def recipe_sight_lines(sight : Burl::Recipe::Run::Foresight,
+                                     lines : Array({Int32, String, Symbol})) : Bool
+        lines << {0, "line #{sight.step.line}   #{sight.step.phrase.label}", :bold}
+        if reason = sight.reason
+          lines << {1, reason, reason.starts_with?("would fail") ? :fail : :hint}
+          false
+        elsif sight.changes.empty?
+          lines << {1, "nothing to do: it is already done", :ok}
+          true
+        else
+          sight.changes.each { |change| lines << {1, recipe_change_text(change), :ink} }
+          false
+        end
       end
 
       # The open recipe's `When` lines, `{note line, text}`.
@@ -95,11 +104,21 @@ module Burl
         @drawn_run_preview = [] of String
       end
 
+      # What a panel drawn in another file (the verb note's preview) says it
+      # drew, so this file stays the one that writes the ivar.
+      private def note_drawn_run_preview!(lines : Array(String)) : Nil
+        @drawn_run_preview = lines
+      end
+
       private def draw_recipe_preview(state : RecipeRunState, top : Int32) : Nil
-        y = top
-        x = @body_pane_x + RUN_PAD
         lines = recipe_preview_lines(state)
         @drawn_run_preview = lines.map(&.[1])
+        draw_recipe_lines(lines, @body_pane_x + RUN_PAD, top)
+      end
+
+      # Preview lines from `y` down, wrapped to the pane, until the panel
+      # ends.
+      private def draw_recipe_lines(lines : Array({Int32, String, Symbol}), x : Int32, y : Int32) : Nil
         lines.each do |indent, text, ink|
           room = @body_pane_x + @body_pane_width - RUN_PAD - (x + indent * 36)
           recipe_run_wrap(text, room).each do |piece|

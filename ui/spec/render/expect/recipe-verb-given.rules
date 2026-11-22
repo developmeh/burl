@@ -1,0 +1,16 @@
+# Plan 430 slice 4b item 5 (frame vn-verb-preview): the pick taken (title only in the row), the keyboard given up.
+# Predicted: folder is [[Inbox]], line 4 says what it would rename and that shot is today's file, line 5 waits on line 4.
+mode Tree
+selected 0
+row 0 title File screenshots
+body_text Verb: File screenshots in {folder: note}\n  Doc: Moves the folder's screenshot into Pictures, named for the day.\n  folder: The note whose screenshot is filed.\n  Rename attachment "shot.png" of folder to "{today}.png" as shot\n  Move attachment shot of folder to [[Pictures]]
+recipe_run_panel preview
+recipe_run_bar preview with values | preview, close | called by no recipe  .  nothing is written
+recipe_run_line VALUES
+recipe_run_line folder  note  [[Inbox]]
+recipe_run_line line 4   Rename attachment
+recipe_run_line would rename the attachment shot.png of Inbox to 2026-08-23.png
+recipe_run_line shot = 2026-08-23.png
+recipe_run_line line 5   Move attachment
+recipe_run_line known once line 4 has run
+recipe_run_line Nothing is written. To run it, call it from a recipe.

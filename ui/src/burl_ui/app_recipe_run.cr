@@ -59,6 +59,10 @@ module Burl
         # panel showed it when its end was seen; accept records only that
         # (V3).
         property accept_shown : {String, Hash(String, String)}? = nil
+        # A verb note's preview (slice 4b, vn-verb-preview): each slot's
+        # value as typed, and why the verb previews nothing when it does not.
+        property verb_values = {} of String => String
+        property verb_refusal : String? = nil
       end
 
       @recipe_runs = {} of Int64 => RecipeRunState
@@ -75,14 +79,15 @@ module Burl
         @body_format == Burl::Recipe::FORMAT && !Burl::Recipe.verb_body?(@body_editor.text)
       end
 
+      # A recipe's RUN panel or a verb note's preview (`#recipe_bar?`).
       def recipe_panel_open? : Bool
         state = recipe_run_state
-        recipe_run_bar? && !state.nil? && !state.panel.none?
+        recipe_bar? && !state.nil? && !state.panel.none?
       end
 
       # The rows the bar and an open panel take from the bottom of the body.
       def recipe_run_rows : Int32
-        return 0 unless recipe_run_bar?
+        return 0 unless recipe_bar?
         recipe_panel_open? ? RUN_PANEL_ROWS : RUN_BAR_ROWS
       end
 
@@ -301,6 +306,7 @@ module Burl
           run.stop!
           recipe_after_steps!(state)
         end
+        blur_recipe_verb_value!(keep: true)
         state.panel = RecipePanel::None
         @recipe_runs.delete(@body_note_id) unless state.run.try(&.status.paused?)
       end

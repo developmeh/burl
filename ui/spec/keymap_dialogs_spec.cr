@@ -61,6 +61,16 @@ class Burl::UI::App
     in .settings?     then @actions["settings"].call
     in .theme_editor? then @actions["theme-editor"].call
     in .icon_picker?  then @actions["icon"].call
+    in .verb_values?
+      # A verb note's VALUES field (plan 430 slice 4b), reached as a
+      # person reaches it: the bar's preview, then Tab into the first slot.
+      verb = @notes.create(nil, "Archive both", "Verb: Archive both {a: note} and {b: note}\n  Doc: d\n  a: x\n  b: y\n  Archive a\n  Archive b", format: "recipe")
+      @tree.replace_items(@notes.all)
+      @tree.select_item(verb.id)
+      sync_body_to_selection!
+      @actions["recipe-verb-preview"].call
+      @actions["recipe-verb-value-next"].call
+      raise "the VALUES field did not take the keyboard" unless recipe_verb_value_focused?
     in .link_picker?, .recipe_complete?
       @actions["edit-body"].call
     in .popup?, .context_menu?, .view_menu?, .section_menu?, .spell_menu?, .bell?,
@@ -138,6 +148,7 @@ class Burl::UI::App
     in .icon_picker?                 then update_icon_picker
     in .link_picker?                 then update_link_picker
     in .recipe_complete?             then update_recipe_complete
+    in .verb_values?                 then update_recipe_verb_value
     in .popup?                       then update_popup_keys
     in .context_menu?                then update_context_menu
     in .view_menu?                   then update_view_menu
@@ -275,6 +286,13 @@ KD_INVENTORY = [
   {KdMode::RecipeComplete, "KpEnter", "recipe-complete-accept", nil},
   {KdMode::RecipeComplete, "Tab", "recipe-complete-tab", nil},
   {KdMode::RecipeComplete, "Down", "recipe-complete-down", nil}, {KdMode::RecipeComplete, "Up", "recipe-complete-up", nil},
+
+  # Plan 430 slice 4b: a verb note's VALUES field.
+  {KdMode::VerbValues, "Escape", "recipe-verb-value-cancel", nil},
+  {KdMode::VerbValues, "Enter", "recipe-verb-value-commit", nil},
+  {KdMode::VerbValues, "KpEnter", "recipe-verb-value-commit", nil},
+  {KdMode::VerbValues, "Tab", "recipe-verb-value-next", nil},
+  {KdMode::VerbValues, "Down", "recipe-verb-pick-down", nil}, {KdMode::VerbValues, "Up", "recipe-verb-pick-up", nil},
 
   {KdMode::Popup, "Enter", "popup-enter", nil}, {KdMode::Popup, "KpEnter", "popup-enter", nil},
   {KdMode::Popup, "Down", "popup-down", nil}, {KdMode::Popup, "Up", "popup-up", nil},

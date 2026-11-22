@@ -41,7 +41,7 @@ module Burl
       # (burl-support2's V1). Clamped, the panel fills the content area
       # and scrolls.
       def recipe_run_top : Int32?
-        return nil unless recipe_run_bar?
+        return nil unless recipe_bar?
         state = recipe_run_state
         top = state && !state.panel.none? ? content_h - RUN_PANEL_H : content_h - RUN_BAR_H
         Math.max(0, top)
@@ -50,7 +50,7 @@ module Burl
       # The bar's buttons as laid out, `{x, y, w, h, text, action}`.
       def recipe_run_buttons(top : Int32) : Array({Int32, Int32, Int32, Int32, String, String})
         label, buttons, right = recipe_run_bar_parts
-        x = @body_pane_x + RUN_PAD + measure_text("RUN", MENU_FONT_SIZE, Fonts::Face::Bold) + RUN_PAD
+        x = @body_pane_x + RUN_PAD + measure_text(recipe_bar_word, MENU_FONT_SIZE, Fonts::Face::Bold) + RUN_PAD
         x += measure_text(label, MENU_FONT_SIZE, Fonts::Face::Bold) + RUN_PAD unless label.empty?
         buttons = buttons.reject { |_, a| a == "recipe-accept" }
         buttons << {"read and accept", "recipe-accept"} if recipe_unaccepted_status?(right)
@@ -70,7 +70,11 @@ module Burl
         top = recipe_run_top || return false
         return false unless px >= @body_pane_x - 1 && px < @body_pane_x + @body_pane_width && py >= top && py < content_h
         hit = recipe_run_buttons(top).find { |x, y, w, h, _, _| px >= x && px < x + w && py >= y && py < y + h }
-        @actions[hit[5]].call if hit
+        if hit
+          @actions[hit[5]].call
+          return true
+        end
+        recipe_verb_clicked!(px, py)
         true
       end
 
@@ -167,14 +171,20 @@ module Burl
         draw_recipe_run_bar(state, top)
         return unless state && open
         case state.panel
-        when .preview? then draw_recipe_preview(state, top + RUN_BAR_H + RUN_PAD)
-        when .steps?   then draw_recipe_steps(state, top + RUN_BAR_H + RUN_PAD)
-        when .accept?  then draw_recipe_accept(top + RUN_BAR_H + RUN_PAD)
+        when .preview?
+          if recipe_verb_bar?
+            draw_recipe_verb_preview(state, top + RUN_BAR_H + RUN_PAD)
+          else
+            draw_recipe_preview(state, top + RUN_BAR_H + RUN_PAD)
+          end
+        when .steps?  then draw_recipe_steps(state, top + RUN_BAR_H + RUN_PAD)
+        when .accept? then draw_recipe_accept(top + RUN_BAR_H + RUN_PAD)
         end
       end
 
       # The bar's words, its buttons and what it says on the right.
       def recipe_run_bar_parts : {String, Array({String, String}), String}
+        return recipe_verb_bar_parts if recipe_verb_bar?
         state = recipe_run_state
         run = state.try(&.run)
         if state && !state.panel.none?
@@ -286,8 +296,8 @@ module Burl
         @drawn_run_bar = recipe_run_bar_line(label, buttons, right)
         y = top + (RUN_BAR_H - MENU_FONT_SIZE) // 2
         x = @body_pane_x + RUN_PAD
-        draw_text("RUN", x, y, MENU_FONT_SIZE, Chrome.ink, Fonts::Face::Bold)
-        x += measure_text("RUN", MENU_FONT_SIZE, Fonts::Face::Bold) + RUN_PAD
+        draw_text(recipe_bar_word, x, y, MENU_FONT_SIZE, Chrome.ink, Fonts::Face::Bold)
+        x += measure_text(recipe_bar_word, MENU_FONT_SIZE, Fonts::Face::Bold) + RUN_PAD
         draw_text(label, x, y, MENU_FONT_SIZE, Chrome.ink, Fonts::Face::Bold) unless label.empty?
         recipe_run_buttons(top).each do |bx, by, bw, bh, text, action|
           Raylib.draw_rectangle(bx, by, bw, bh, RUN_BUTTON_BG)
@@ -304,6 +314,7 @@ end
 
 require "./app_recipe_run_panel"
 require "./app_recipe_accept_panel"
+require "./app_recipe_verb_preview"
 
 module Burl
   module UI

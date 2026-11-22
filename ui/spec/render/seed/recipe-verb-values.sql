@@ -1,0 +1,6 @@
+-- recipe-verb-values: preview opened: VALUES, a field per slot, each step waiting for its value
+-- Plan 430 slice 4b item 5 (frame vn-verb-preview): the verb note File screenshots as the first row, over Inbox (holding shot.png) and Pictures.
+INSERT INTO notes (parent_id, sort_key, title, stable_id, format, body) VALUES (NULL, 'A0', 'File screenshots', '0000000000000000000000000000e500', 'recipe', 'Verb: File screenshots in {folder: note}' || char(10) || '  Doc: Moves the folder''s screenshot into Pictures, named for the day.' || char(10) || '  folder: The note whose screenshot is filed.' || char(10) || '  Rename attachment "shot.png" of folder to "{today}.png" as shot' || char(10) || '  Move attachment shot of folder to [[Pictures]]')
+INSERT INTO notes (parent_id, sort_key, title, stable_id) VALUES (NULL, 'A1', 'Inbox', '0000000000000000000000000000e501')
+INSERT INTO sqlar (name, note_id, filename, mime_type, mtime, sz, data, content_hash, created_at) SELECT 'notes/' || id || '/shot.png', id, 'shot.png', 'image/png', 1757000000, 8, X'89504e470d0a1a0a', 'bd8d6f4775202fed39774c0166aa0ba4b5c48926858ff9c0b490459cd780b6f1', '2026-09-23T00:00:01.000Z' FROM notes WHERE title = 'Inbox'
+INSERT INTO notes (parent_id, sort_key, title, stable_id) VALUES (NULL, 'A2', 'Pictures', '0000000000000000000000000000e502')

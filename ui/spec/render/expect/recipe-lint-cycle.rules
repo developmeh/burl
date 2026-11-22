@@ -11,3 +11,5 @@ body_text Verb: Tidy {folder: note}\n  Doc: Tidies a folder.\n  folder: The note
 recipe_lint_count 1
 recipe_lint 4:2-14 Cycle: Tidy calls Sweep (here), and Sweep calls Tidy (Sweep, line 4). A verb may not reach itself.
 recipe_reason_rows 2
+# Plan 430 slice 4b item 5: a verb note now has a bar (VERB, preview), and with a lint problem it says how many, as a recipe's does. Predicted before rendering; the frame gains a bar over the foot of the note.
+recipe_run_bar  | preview | 1 problem

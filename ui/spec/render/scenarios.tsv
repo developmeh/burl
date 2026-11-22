@@ -8570,3 +8570,11 @@ recipe-verb-step-at-call	recipe-accept,recipe-accept-confirm,recipe-step	4	1280x
 recipe-verb-step-into	recipe-accept,recipe-accept-confirm,recipe-step,recipe-step-into,recipe-step	4	1280x800
 recipe-verb-step-folded	recipe-accept,recipe-accept-confirm,recipe-step,recipe-step	4	1280x800
 recipe-verb-step-out	recipe-accept,recipe-accept-confirm,recipe-step,recipe-step-into,recipe-step-out	4	1280x800
+
+# Plan 430 slice 4b item 5 (REVIEW 1528 item 5, frame vn-verb-preview; Paul's
+# answers on 1651): a verb note's VERB bar, its VALUES row and the note picker
+# under a [[, and the preview with "shot = ..." under the step that binds it.
+recipe-verb-bar	-	4	1280x800
+recipe-verb-values	recipe-verb-preview	4	1280x800
+recipe-verb-picking	recipe-verb-preview,recipe-verb-value-next,type:[[Inb	4	1280x800
+recipe-verb-given	recipe-verb-preview,recipe-verb-value-next,type:[[Inb,recipe-verb-value-commit,recipe-verb-value-commit	4	1280x800

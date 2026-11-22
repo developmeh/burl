@@ -1,0 +1,9 @@
+# Plan 430 slice 4b item 5 (frame vn-verb-preview): a verb note's bar, nothing opened.
+# Predicted: VERB bar with only preview, and who calls it: no recipe.
+mode Tree
+selected 0
+row 0 title File screenshots
+body_text Verb: File screenshots in {folder: note}\n  Doc: Moves the folder's screenshot into Pictures, named for the day.\n  folder: The note whose screenshot is filed.\n  Rename attachment "shot.png" of folder to "{today}.png" as shot\n  Move attachment shot of folder to [[Pictures]]
+recipe_run_bar  | preview | called by no recipe  .  nothing is written
+row 1 title Inbox
+row 2 title Pictures
