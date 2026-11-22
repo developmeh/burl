@@ -203,6 +203,37 @@ module Burl
         log("200 #{TITLES_ROUTE} (#{order.size} notes)")
       end
 
+      # `GET /host`: who this host is, so a client can pin it (the key and its name), and which notebook it
+      # serves (LINK-2c, below). Moved here from `host.cr` to keep that file under the 500-line shape limit.
+      #
+      # The key itself, and **deliberately not the fingerprint**.
+      #
+      # A host that stated its own fingerprint would be asking to be
+      # believed about the one thing the client must check for itself: the
+      # whole mechanism is that the client derives the fingerprint from
+      # bytes it was handed and compares it with what a person read off
+      # this machine's screen. Sending the answer alongside the working
+      # would let a client compare a claim against itself and pass.
+      private def serve_host_key(context : HTTP::Server::Context) : Nil
+        context.response.content_type = "application/json"
+        JSON.build(context.response) do |json|
+          json.object do
+            json.field "v", 1
+            json.field "key", @host_key.hex
+            json.field "name", host_name
+            # Which notebook this host serves (LINK-2c, ADR-0059): the id a link is signed for, so a phone that
+            # kept a pairing can tell, with one signed read and no code, whether it is linked here. It is for
+            # links only, and `/host` already sits behind `#admit`, so it goes only to a caller admitted by the
+            # code, a linked signature or an import bearer -- the people who can read it at `GET /pair`
+            # anyway. Absent from a file that has none, which is how an older home reads.
+            if notebook = Identity::Link.notebook_of(@database.db)
+              json.field "notebook", notebook
+            end
+          end
+        end
+        log("200 /host")
+      end
+
       # The name `/host` gives for this machine, so the phone's chip can
       # read "nixos · 14:22" (Paul, 2026-11-19, on note 1564: "Home sends
       # its name"). It is the name this machine records on its own writes.

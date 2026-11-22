@@ -1142,3 +1142,56 @@ describe "POST /fork and the fork's holder (ADR-0059)" do
     end
   end
 end
+
+# Plan 1629 LINK-2c (burl-droidkey's LINK-A, o4): GET /host names the notebook, so a phone that kept a
+# pairing can learn with one signed read, and no code, which notebook is at an address and whether it
+# is linked there. The id is for links only (ADR-0059) and goes only to a caller /host already admits:
+# the code, a linked signature, or an import bearer.
+describe "GET /host names the notebook (LINK-2c)" do
+  it "tells a linked key's signed read which notebook this is" do
+    with_signed_home do |s|
+      response = s.get("/host", s.signed(s.phone, "GET", "/host", s.nonce))
+      response.status_code.should eq(200)
+      JSON.parse(response.body)["notebook"].as_s.should eq(Burl::Identity::Link.notebook_of(s.db.db))
+    end
+  end
+
+  it "tells a caller holding the code, who could read it at GET /pair anyway" do
+    with_signed_home do |s|
+      response = s.get("/host", HTTP::Headers{Burl::Serve::Host::CODE_HEADER => s.gate.code})
+      response.status_code.should eq(200)
+      JSON.parse(response.body)["notebook"].as_s.should eq(Burl::Identity::Link.notebook_of(s.db.db))
+    end
+  end
+
+  it "tells a signed key that is not linked nothing: the one 401, marked unlinked, with no id in it" do
+    with_signed_home do |s|
+      response = s.get("/host", s.signed(s.stranger, "GET", "/host", s.nonce))
+      response.status_code.should eq(401)
+      response.headers[Burl::Serve::Host::REFUSAL_HEADER].should eq(Burl::Serve::Host::REFUSED_UNLINKED)
+      response.body.should_not contain(Burl::Identity::Link.notebook_of(s.db.db).not_nil!)
+    end
+  end
+
+  it "tells an unauthenticated caller nothing" do
+    with_signed_home do |s|
+      response = s.get("/host", HTTP::Headers.new)
+      response.status_code.should eq(401)
+      response.body.should_not contain(Burl::Identity::Link.notebook_of(s.db.db).not_nil!)
+    end
+  end
+
+  it "leaves the field out of a file that has no id, and admits no signed key there at all" do
+    with_signed_home do |s|
+      s.db.db.exec("DELETE FROM notebook_identity")
+      Burl::Identity::Link.notebook_of(s.db.db).should be_nil
+      # The code still reads /host, and its answer has no notebook: that is how an older home reads, and a
+      # phone falls back to the code screen. A link verifies under the file's id (LINK-2), so a file with
+      # none admits no signed key, the linked phone included: the one 401.
+      coded = s.get("/host", HTTP::Headers{Burl::Serve::Host::CODE_HEADER => s.gate.code})
+      coded.status_code.should eq(200)
+      JSON.parse(coded.body)["notebook"]?.should be_nil
+      s.get("/host", s.signed(s.phone, "GET", "/host", s.nonce)).status_code.should eq(401)
+    end
+  end
+end
