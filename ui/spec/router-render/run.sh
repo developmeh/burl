@@ -176,6 +176,43 @@ if [ "$mode" != record ] && [ "${#names[@]}" -ge 1 ]; then
   else
     echo "FAIL black: $bname drawn black every time left no screenshot"; failed=$((failed + 1))
   fi
+  # The cause found for the black frames (router-render-black-3): in about one window in a hundred GL
+  # could not create a texture at start ("WARNING: TEXTURE: Failed to load texture" on the log, one to
+  # three times), the fonts had no texture, and every frame after it was black, however often it was
+  # drawn again. The window now checks its textures at start and opens again when one is missing.
+  # BURL_ROUTER_TEST_TEXTURE=N treats the first N starts as having lost a texture, so this tests the
+  # retry, not GL's failure: a start that recovers draws the scenario and matches its golden, and says
+  # it reopened N times; one that never does exits non-zero with the reason, not a black picture.
+  run_tex() { # <label> <N>: sets tpng and tlog, returns the router's status
+    tpng="$out/actual/$1-$bname.png"; tlog="$out/actual/$1-$bname.log"; rm -f "$tpng"
+    env -i HOME="$t/home-$bname" DISPLAY="$display" \
+      LIBGL_DRIVERS_PATH="${LIBGL_DRIVERS_PATH:-}" LIBGL_ALWAYS_SOFTWARE=1 \
+      BURL_ROUTER_FIXTURE="$spec/fixtures/$bname.json" BURL_ROUTER_SCREENSHOT="$tpng" \
+      BURL_ROUTER_FRAMES=3 BURL_ROUTER_WINDOW="$bwindow" BURL_ROUTER_TEST_TEXTURE="$2" \
+      "$router" >"$tlog" 2>&1
+  }
+  if run_tex tex-twice 2 && [ -s "$tpng" ]; then
+    tc="$(bash "$diff_pixels" "$spec/golden/$bname.png" "$tpng" "$FUZZ" || echo ERR)"
+    if [ "$tc" = 0 ] && [ "$(grep -c "reopening the window" "$tlog")" = 2 ]; then
+      echo "ok control: $bname started after two lost textures is reopened twice and matches its golden"
+    else
+      echo "FAIL texture: $bname with two lost textures differs from its golden ($tc pixels) or the log does not say it reopened twice"
+      sed 's/^/    /' "$tlog" | grep -v '^    INFO' | tail -5
+      failed=$((failed + 1))
+    fi
+  else
+    echo "FAIL texture: $bname with two lost textures left no screenshot"; failed=$((failed + 1))
+  fi
+  if run_tex tex-always 99; then
+    echo "FAIL texture: $bname with a texture lost on every start exited zero; it must refuse, not draw black"
+    failed=$((failed + 1))
+  elif grep -q "could not create a texture" "$tlog"; then
+    echo "ok control: $bname with a texture lost on every start exits non-zero and says why"
+  else
+    echo "FAIL texture: $bname with a texture lost on every start exited non-zero without saying why"
+    sed 's/^/    /' "$tlog" | grep -v '^    INFO' | tail -5
+    failed=$((failed + 1))
+  fi
 fi
 
 [ "${#names[@]}" -gt 0 ] || { echo "FAIL: no scenario ran"; exit 1; }

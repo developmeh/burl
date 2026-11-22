@@ -20,6 +20,7 @@
 # the re-capture and the refusal to hide a drawing that is black every time.
 require "raylib-cr"
 require "raylib-cr/raygui"
+require "raylib-cr/rlgl"
 require "raylib-widgets/button"
 require "raylib-compose"
 require "burl-backend/burl"
@@ -81,11 +82,59 @@ module Burl
         black
       end
 
+      # How many times the window is opened before it gives up on GL making its textures (see `open_window`).
+      TEXTURE_TRIES = 5
+
+      # `BURL_ROUTER_TEST_TEXTURE`: how many starts are treated as having lost a texture (a test knob).
+      private def self.test_texture : Int32
+        ENV["BURL_ROUTER_TEST_TEXTURE"]?.try(&.to_i?) || 0
+      end
+
+      # Every texture the window draws with exists: the default font's and the three faces'.
+      private def self.textures_ready?(faces : Faces) : Bool
+        [Raylib.get_font_default, faces.regular, faces.bold, faces.mono].all? { |font| font.texture.id != 0 }
+      end
+
+      # The window: its size, where a screenshot is written, the test knob that hides it, the clipboard,
+      # the keys raylib would quit on, the palette and the three faces.
+      #
+      # About one start in a hundred, GL could not create a texture ("WARNING: TEXTURE: Failed to load
+      # texture" on the log): the fonts had none, and every frame after was black however often it was
+      # drawn again (router-render-black-3; a screenshot read again cannot recover from it). So the
+      # textures are checked once the faces are loaded, and the window is closed and opened again, up to
+      # `TEXTURE_TRIES` times, each said on stderr; if none gets them the program says so and exits
+      # non-zero, which is a clearer answer than a black window.
+      private def self.open_window(shot : String?, scheme : Theme) : {Int32, Int32, Faces}
+        width, height = window_size
+        Dir.cd(File.dirname(shot)) if shot
+        Raylib.set_config_flags(Raylib::ConfigFlags::WindowHidden.value) if ENV["BURL_ROUTER_HIDDEN"]?.presence
+        lost = test_texture
+        TEXTURE_TRIES.times do |tried|
+          Raylib.init_window(width, height, TITLE)
+          Clipboard.install!
+          # raylib quits on Escape by default, and Escape is the form's Cancel (REVIEW 1647): off, with
+          # the loop quitting on Escape when no form is open.
+          Raylib.set_exit_key(Raylib::KeyboardKey::Null.to_i)
+          Raylib.set_target_fps(60)
+          Palette.current = scheme
+          regular = Fonts.load
+          faces = Faces.new(regular, Fonts.load_bold || regular, Fonts.load_mono || regular)
+          return {width, height, faces} if tried >= lost && textures_ready?(faces)
+          if tried + 1 < TEXTURE_TRIES
+            STDERR.puts "burl-router: GL could not create a texture (start #{tried + 1} of #{TEXTURE_TRIES}), reopening the window"
+            Raylib.close_window
+            sleep 200.milliseconds
+          end
+        end
+        STDERR.puts "burl-router: GL could not create a texture after #{TEXTURE_TRIES} starts; not drawing a window that would be black"
+        exit 1
+      end
+
       # One screenshot attempt, read back from the window. True when it is final and written; false when
       # it came back uniformly black and the frame is to be drawn and read again (up to `BLACK_CAPTURES`
       # captures, each re-capture said on stderr; the last, still black, is kept and says so).
-      private def self.capture!(path : String, attempts : Int32) : Bool
-        image = Raylib.load_image_from_screen
+      private def self.capture!(path : String, attempts : Int32, taken : Raylib::Image? = nil) : Bool
+        image = taken || Raylib.load_image_from_screen
         black = uniformly_black?(image)
         if black && attempts < BLACK_CAPTURES
           STDERR.puts "burl-router: black capture #{attempts} of #{BLACK_CAPTURES}, drawing again"
@@ -143,23 +192,7 @@ module Burl
         scheme = fixture ? Theme.default : theme(Settings.load)
         fixture_source = fixture ? FixtureSource.new(fixture) : nil
         source : Source = fixture_source || ServiceSource.new
-        width, height = window_size
-        # The PNG is written beside where it is named, by basename, as
-        # `burl-ui`'s screenshot is.
-        Dir.cd(File.dirname(shot)) if shot
-        # A test knob: no window shown. The capture must not depend on one
-        # (ui/spec/router-render/run.sh's hidden-window control).
-        Raylib.set_config_flags(Raylib::ConfigFlags::WindowHidden.value) if ENV["BURL_ROUTER_HIDDEN"]?.presence
-        Raylib.init_window(width, height, TITLE)
-        Clipboard.install!
-        # raylib quits on Escape by default, and Escape is the form's Cancel: with the form open it must
-        # close the form and not the window (found by the real-display pass, REVIEW 1647). It still
-        # quits the window when no form is open, as it did.
-        Raylib.set_exit_key(Raylib::KeyboardKey::Null.to_i)
-        Raylib.set_target_fps(60)
-        Palette.current = scheme
-        regular = Fonts.load
-        faces = Faces.new(regular, Fonts.load_bold || regular, Fonts.load_mono || regular)
+        width, height, faces = open_window(shot, scheme)
         buttons = Draw::Buttons.new
         state = source.state
         # The attach form of frame router-2, while it is open: a scenario states it in its
@@ -185,17 +218,27 @@ module Burl
               asked = Time.instant
             end
           end
+          capturing = shot && frames + 1 >= shot_frames
+          taken : Raylib::Image? = nil
           Raylib.begin_drawing
-          if shot && frames + 1 >= shot_frames && attempts < forced_black
+          if capturing && attempts < forced_black
             Raylib.clear_background(Raylib::BLACK)
           else
             Draw.frame(state, width, height, faces, buttons, form)
+          end
+          # The frame is read here, before the swap. What the window holds after `end_drawing` is the back
+          # buffer, which GL leaves undefined once it has been swapped, so reading it there can return a
+          # blank frame (router-render-black-3: five black draws running was seen under load). Reading it
+          # before the swap is defined behavior and gives the same pixels, which the goldens show.
+          if capturing
+            RLGL.draw_render_batch_active
+            taken = Raylib.load_image_from_screen
           end
           Raylib.end_drawing
           frames += 1
           if shot && frames >= shot_frames
             attempts += 1
-            next unless capture!(shot, attempts)
+            next unless capture!(shot, attempts, taken)
             break
           end
         end
