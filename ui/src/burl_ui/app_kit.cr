@@ -306,6 +306,15 @@ module Burl
             close_note_find!
           end
         end
+        # A verb note's VALUES field (plan 430 slice 4b) the same way: it
+        # lies in the RUN panel over the tree or the editor.
+        if recipe_verb_value_focused?
+          if id.tree? || id.edit_body?
+            return if update_recipe_verb_value
+          else
+            blur_recipe_verb_value!(keep: true)
+          end
+        end
         case id
         in .tree?          then update_tree
         in .rename?        then update_rename

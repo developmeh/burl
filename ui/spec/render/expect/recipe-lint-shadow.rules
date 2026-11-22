@@ -12,3 +12,5 @@ body_text Verb: Archive {folder: note}\n  Doc: Archives a folder.\n  folder: The
 recipe_lint_count 1
 recipe_lint 1:6-13 A verb may not take a built-in's name: Archive {id: note} is burl's own (note.archive). Rename this verb.
 recipe_reason_rows 2
+# Plan 430 slice 4b item 5: a verb note now has a bar (VERB, preview), and with a lint problem it says how many, as a recipe's does. Predicted before rendering; the frame gains a bar over the foot of the note.
+recipe_run_bar  | preview | 1 problem

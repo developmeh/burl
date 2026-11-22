@@ -149,6 +149,7 @@ module Burl
       IconPicker
       LinkPicker
       RecipeComplete
+      VerbValues
       Popup
       ContextMenu
       ViewMenu
@@ -214,6 +215,7 @@ module Burl
       IconPickerCommit
       LinkPickerCommit
       RecipeCompleteCommit
+      VerbValuesCommit
       PopupCommit
       PopupKeys
       ContextMenuCommit
@@ -279,6 +281,7 @@ module Burl
         in IconPickerCommit                                                      then Mode::IconPicker
         in LinkPickerCommit                                                      then Mode::LinkPicker
         in RecipeCompleteCommit                                                  then Mode::RecipeComplete
+        in VerbValuesCommit                                                      then Mode::VerbValues
         in PopupCommit, PopupKeys                                                then Mode::Popup
         in ContextMenuCommit                                                     then Mode::ContextMenu
         in ViewMenuCommit                                                        then Mode::ViewMenu

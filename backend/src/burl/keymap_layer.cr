@@ -23,7 +23,7 @@ module Burl
         Mode::Rename, Mode::Find, Mode::Search, Mode::SearchFilter, Mode::Tasks,
         Mode::ViewQuery, Mode::NoteFind, Mode::FileBrowser, Mode::ThemeEditor,
         Mode::Identity, Mode::Serve, Mode::Tracing, Mode::LinkPicker,
-        Mode::RecipeComplete,
+        Mode::RecipeComplete, Mode::VerbValues,
         # The shader editor (plan 186 slice 10): its source and a new
         # shader's name field both take typing.
         Mode::ShaderEdit, Mode::KeyBindings,

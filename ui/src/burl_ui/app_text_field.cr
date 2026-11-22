@@ -83,6 +83,9 @@ module Burl
         # Ctrl+F's bar has the keyboard over whichever mode it opened in
         # (plan 410 slice 2).
         return @note_find_field if note_find_open?
+        # A verb note's VALUES field, in the RUN panel over the tree or the
+        # editor (plan 430 slice 4b).
+        return @verb_value_field if recipe_verb_value_focused?
         case @mode
         when Mode::Find        then @find_field
         when Mode::Search      then search_focused_field
@@ -255,6 +258,7 @@ module Burl
         return unless field = focused_field
         return unless yield field
         return note_find_changed! if note_find_open?
+        return recipe_verb_value_changed! if recipe_verb_value_focused?
         case @mode
         when Mode::Find        then refresh_find_results!
         when Mode::ThemeEditor then apply_theme_hex!
@@ -309,6 +313,10 @@ module Burl
           @note_find_field.copy
           return
         end
+        if recipe_verb_value_focused?
+          @verb_value_field.copy
+          return
+        end
         case @mode
         when Mode::Tree
           # #476: the reading view's selection, as source -- and otherwise
@@ -334,7 +342,7 @@ module Burl
       end
 
       private def cut_to_clipboard! : Nil
-        return field_edit(&.cut) if note_find_open?
+        return field_edit(&.cut) if note_find_open? || recipe_verb_value_focused?
         case @mode
         when Mode::EditBody
           todo_pairs_panel_open? ? field_edit(&.cut) : @body_editor.cut
@@ -353,6 +361,7 @@ module Burl
 
       private def select_all_in_focus! : Nil
         return @note_find_field.select_all if note_find_open?
+        return @verb_value_field.select_all if recipe_verb_value_focused?
         case @mode
         when Mode::EditBody
           todo_pairs_panel_open? ? focused_field.try(&.select_all) : @body_editor.select_all

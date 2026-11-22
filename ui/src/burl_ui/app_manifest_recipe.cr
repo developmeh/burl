@@ -64,7 +64,7 @@ module Burl
           # photographed frame drew, never asked for now: see
           # `@drawn_run_bar` (app_recipe_run_draw.cr). A dimmed button is
           # written `name (dimmed)`.
-          bar = recipe_run_bar?
+          bar = recipe_bar?
           j.field "bar", bar ? (@drawn_run_bar || "") : ""
           state = recipe_run_state
           j.field "panel", state.try(&.panel.to_s.downcase) || "none"

@@ -6564,7 +6564,7 @@ module Burl
       # from this method: the `case` has no `else`, and says nothing.
       private def paste_from_clipboard! : Nil
         # Ctrl+F's bar, one line like every other field (plan 410 slice 2).
-        return field_edit(&.insert(clipboard_single_line)) if note_find_open?
+        return field_edit(&.insert(clipboard_single_line)) if note_find_open? || recipe_verb_value_focused?
         case @mode
         # The pairs editor's field while it is open (#285), the body
         # otherwise -- the same second question `#type_char`'s arm asks.

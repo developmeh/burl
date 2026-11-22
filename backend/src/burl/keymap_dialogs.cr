@@ -176,6 +176,16 @@ module Burl
         row rows, c, 0, Key::Tab, "recipe-complete-tab", N, ANY
         row rows, c, 0, Key::Down, "recipe-complete-down", N, ANY, r
         row rows, c, 0, Key::Up, "recipe-complete-up", N, ANY, r
+        # update_recipe_verb_value: a verb note's VALUES field (plan 430
+        # slice 4b). Enter takes the highlighted note under a `[[`, or the
+        # value as typed; Escape puts the slot back; Tab is the next slot.
+        c = Chain::VerbValuesCommit
+        row rows, c, 0, Key::Escape, "recipe-verb-value-cancel", N, ANY
+        row rows, c, 0, Key::Enter, "recipe-verb-value-commit", N, ANY
+        row rows, c, 0, Key::KpEnter, "recipe-verb-value-commit", N, ANY
+        row rows, c, 0, Key::Tab, "recipe-verb-value-next", N, ANY
+        row rows, c, 0, Key::Down, "recipe-verb-pick-down", N, ANY, r
+        row rows, c, 0, Key::Up, "recipe-verb-pick-up", N, ANY, r
       end
 
       private def self.dialogs_menus_and_conflicts(rows : Array(Binding)) : Nil
