@@ -555,6 +555,22 @@
           --set LC_ALL C
       '';
 
+      # The same treatment for the router window: the unwrapped binary under
+      # the pinned mesa and LC_ALL=C, which is all its shipped wrapper sets.
+      routerClient = pkgs.runCommand "burl-router-render-client"
+        { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
+        shipped=${config.packages.burl-ui}/bin/burl-router
+        exports="$(grep -c '^export ' "$shipped")"
+        if [ "$exports" != 3 ] || ! grep -q "^export LC_ALL='C'$" "$shipped"; then
+          echo "routerClient: $shipped has $exports export lines; expected 3 (LD_LIBRARY_PATH twice and LC_ALL=C)." >&2
+          echo "Mirror the wrapper here, or the render check runs a different environment from the program." >&2
+          exit 1
+        fi
+        makeWrapper ${config.packages.burl-ui}/bin/.burl-router-wrapped $out/bin/burl-router \
+          --set LD_LIBRARY_PATH "${pkgs.mesa}/lib" \
+          --set LC_ALL C
+      '';
+
       # `goldenFromArg` leaves GOLDEN_DIR to the caller (the update app
       # writes into the source tree); otherwise the committed goldens
       # come from the store copy. The renderer fingerprint follows the
@@ -944,6 +960,18 @@
         BURL_RESVG_ARCHIVE = resvgDarwinArchive;
       });
 
+      # The router window's frames, drawn for a person to review and copy into
+      # spec/router-render/golden/ (plan 1629, ROUTER-4a): the same run as
+      # `checks.burl-router-render`, in `record` mode, which compares nothing.
+      packages.burl-router-render-record = pkgs.runCommand "burl-router-render-record"
+        { nativeBuildInputs = renderDeps; } ''
+        export HOME=$TMPDIR
+        export LIBGL_DRIVERS_PATH="${pkgs.mesa}/lib/dri"
+        export LIBGL_ALWAYS_SOFTWARE=1
+        export DIFF_PIXELS=${./spec/render/diff-pixels.sh}
+        bash ${./spec/router-render/run.sh} ${routerClient}/bin/burl-router ${./spec/router-render} $out record
+      '';
+
       packages.burl-ui = pkgs.stdenv.mkDerivation ({
         pname = "burl-ui";
         version = burlVersion;
@@ -1050,6 +1078,10 @@
           scdoc < ${../docs/man/burl-ui.1.scd} | mandoc -T utf8 \
             | sed "s/.$bs//g" | expand -t8 > generated/burl-ui-help.txt
           crystal build src/ui.cr -o burl-ui --release
+          # The router window (ADR-0058): a second target of this shard on
+          # the same theme, fonts and widget shards, so it compiles here
+          # with the same baked-in paths.
+          crystal build src/router.cr -o burl-router --release
         '';
         # `--prefix`, not `--set`, for LD_LIBRARY_PATH: on NixOS the
         # wrapper must not shadow a system driver the user actually has,
@@ -1095,6 +1127,10 @@
         '' + lib.optionalString isLinux ''
           cp burl-ui $out/bin/
           wrapProgram $out/bin/burl-ui \
+            --prefix LD_LIBRARY_PATH : "${glLibPath}" \
+            --set LC_ALL C
+          cp burl-router $out/bin/
+          wrapProgram $out/bin/burl-router \
             --prefix LD_LIBRARY_PATH : "${glLibPath}" \
             --set LC_ALL C
 
@@ -2654,6 +2690,21 @@
           export LIBGL_DRIVERS_PATH="${pkgs.mesa}/lib/dri"
           export LIBGL_ALWAYS_SOFTWARE=1
           bash ${./spec/monitor-clamp-check.sh} ${renderClient}/bin/burl-ui $out
+        '';
+
+        # The router window (plan 1629, ROUTER-4a; ADR-0058): each scenario
+        # of spec/router-render/ drawn through the real binary on software
+        # GL and compared with its golden, with a control that proves the
+        # comparison can fail. Its own small harness, because the burl-ui
+        # one is welded to burl-ui's environment and manifest, and its own
+        # directory, so the 1387 goldens of spec/render are not touched.
+        burl-router-render = pkgs.runCommand "burl-router-render"
+          { nativeBuildInputs = renderDeps; } ''
+          export HOME=$TMPDIR
+          export LIBGL_DRIVERS_PATH="${pkgs.mesa}/lib/dri"
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export DIFF_PIXELS=${./spec/render/diff-pixels.sh}
+          bash ${./spec/router-render/run.sh} ${routerClient}/bin/burl-router ${./spec/router-render} $out
         '';
       };
     };

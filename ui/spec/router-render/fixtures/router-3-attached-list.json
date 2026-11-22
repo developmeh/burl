@@ -1,0 +1,9 @@
+{"running": true, "entries": [
+  {"name": "Recipes", "path": "~/notes/recipes.burl", "address": "/n/recipes/", "state": "serving"},
+  {"name": "Work", "path": "~/notes/work.burl", "address": "/n/work/", "state": "serving"},
+  {"name": "Garden", "path": "~/notes/garden.burl", "address": "/n/garden/", "state": "serving"},
+  {"name": "Archive", "path": "~/old/archive.burl", "address": "/n/archive/", "state": "paused",
+   "detail": "attached; nothing answers on /n/archive/"},
+  {"name": "Journal", "path": "~/notes/journal.burl", "address": "/n/journal/", "state": "missing",
+   "detail": "not found; the others are unaffected"}
+]}

@@ -1,0 +1,93 @@
+require "json"
+require "burl-backend/burl/router/control"
+require "burl-backend/burl/router/settings"
+
+module Burl
+  module UI
+    module RouterWindow
+      # One attached notebook as the router window shows it: the shape of
+      # the service's `list` answer, read from its JSON. Defined here and
+      # not taken from `router/service.cr`, which is the service's own
+      # side and which this program must not require (ADR-0058).
+      struct Entry
+        include JSON::Serializable
+
+        getter name : String
+        getter path : String
+        getter address : String
+        getter state : String
+        getter detail : String?
+
+        def initialize(@name : String, @path : String, @address : String,
+                       @state : String, @detail : String? = nil)
+        end
+      end
+
+      # Everything one frame draws, taken at one moment.
+      struct State
+        include JSON::Serializable
+
+        # Whether a service answered. When it did not, `entries` is the
+        # router's saved list.
+        getter running : Bool
+        getter entries : Array(Entry)
+        # What a running service said when it refused the question.
+        getter problem : String?
+        # When a service was last seen, for the status line ("14:31").
+        getter seen : String?
+
+        def initialize(@running : Bool, @entries : Array(Entry),
+                       @problem : String? = nil, @seen : String? = nil)
+        end
+      end
+
+      abstract class Source
+        abstract def state : State
+      end
+
+      # The real thing: asks the service over its control socket, and
+      # falls back to the router's own saved list when none answers, which
+      # is what `burl-backend router list` does.
+      class ServiceSource < Source
+        def initialize(@client : Burl::Router::Control::Client = Burl::Router::Control::Client.new,
+                       @settings : Burl::Router::Settings = Burl::Router::Settings.new)
+        end
+
+        def state : State
+          reply = @client.call("list")
+          State.new(true, Array(Entry).from_json(reply.to_json))
+        rescue Burl::Router::Control::Down | Burl::Router::Control::Slow
+          State.new(false, saved)
+        rescue ex : Burl::Router::Refused
+          State.new(true, [] of Entry, problem: ex.message)
+        end
+
+        private def saved : Array(Entry)
+          @settings.notebooks.map do |notebook|
+            state = if !File.file?(notebook.path)
+                      "missing"
+                    elsif notebook.paused
+                      "paused"
+                    else
+                      "not serving"
+                    end
+            Entry.new(notebook.name, notebook.path, notebook.address_path, state)
+          end
+        end
+      end
+
+      # A state read from a JSON file, for a render scenario: the window
+      # drawn from facts the scenario states, with no service and no
+      # router settings in the way.
+      class FixtureSource < Source
+        def initialize(path : String)
+          @state = State.from_json(File.read(path))
+        end
+
+        def state : State
+          @state
+        end
+      end
+    end
+  end
+end
