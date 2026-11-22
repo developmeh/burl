@@ -15,6 +15,22 @@
 #            save      -- NOTEBOOK (a copy is used, never the file itself)
 #                         opened with a script that dirties it, so the
 #                         5 s tail autosave lands inside the loop.
+#            fork      -- NOTEBOOK served by the panel (`serve-start`), then a
+#                         phone's `POST /fork` for FRAME_STALL_FORK_NOTE (the
+#                         stable id of a note with a big subtree and no
+#                         guidance this machine has not accepted; default
+#                         the repo notebook's Archive). Plan 1507, BUG
+#                         syncfreeze: the build used to hold one frame for
+#                         as long as it took (17.3 s on an 81 MB fork). It
+#                         runs in its own network namespace (`unshare -rn`),
+#                         since the panel binds 127.0.0.1:7373, which a
+#                         burl already serving owns. The run fails unless
+#                         the fork answered 200 with a body, so a request
+#                         that missed cannot read as "no stall". Needs
+#                         xclip, curl and ip on PATH, and BURL_BACKEND set
+#                         to a built burl-backend, which the panel runs
+#                         the build in (`none`: the panel builds in its own
+#                         process, which is what `stall` expects).
 #            idle      -- the same launch as `save` with no script: the
 #                         absence control for both of the above.
 #            export    -- NOTEBOOK opened with no script; 3 s in, three held
@@ -53,8 +69,8 @@
 # where the log can see it.
 set -uo pipefail
 
-control=${1:?usage: frame-stall.sh resolver|save|export|idle stall|none [NOTEBOOK]}
-expect=${2:?usage: frame-stall.sh resolver|save|export|idle stall|none [NOTEBOOK]}
+control=${1:?usage: frame-stall.sh resolver|save|export|fork|idle stall|none [NOTEBOOK]}
+expect=${2:?usage: frame-stall.sh resolver|save|export|fork|idle stall|none [NOTEBOOK]}
 notebook=${3:-}
 seconds=${FRAME_STALL_SECONDS:-25}
 # Which export the `export` control makes: sql (the default), markdown,
@@ -64,6 +80,13 @@ case "$export_kind" in sql|markdown|html|stripped) ;; *) echo "FAIL: FRAME_STALL
 stall_ms=${STALL_MS:-1000}
 quiet_ms=${QUIET_MS:-250}
 here="$(cd "$(dirname "$0")" && pwd)"
+
+# The fork control serves on 127.0.0.1:7373, which a burl already serving
+# owns, so it runs in a network namespace of its own: this script again, the
+# first time, under `unshare -rn`.
+if [ "$control" = fork ] && [ -z "${FRAME_STALL_NETNS:-}" ]; then
+  exec unshare -rn env FRAME_STALL_NETNS=1 bash "$0" "$@"
+fi
 
 die() { echo "FAIL: $*" >&2; exit 2; }
 
@@ -125,8 +148,18 @@ case "$control" in
                 "BURL_UI_SCRIPT=create-child")
     ;;
   save) env_extra+=("BURL_UI_SCRIPT=create-child") ;;
+  fork)
+    command -v xclip >/dev/null && command -v curl >/dev/null && command -v ip >/dev/null \
+      || die "the fork control needs xclip, curl and ip on PATH"
+    [ -n "${BURL_BACKEND:-}" ] || die "set BURL_BACKEND to a built burl-backend, or to none for the build in the panel's own process"
+    [ -n "$notebook" ] || die "the fork control needs a NOTEBOOK to serve"
+    ip link set lo up || die "could not bring lo up in the namespace"
+    # The code is copied to the clipboard at frame 5 (the panel's own copy
+    # action) and read at once: it lasts 30 s.
+    env_extra+=("BURL_UI_SCRIPT=file-menu,serve,serve-start,frame:5,serve-copy-code")
+    ;;
   idle | export) ;;
-  *) die "CONTROL must be resolver, save, export or idle" ;;
+  *) die "CONTROL must be resolver, save, export, fork or idle" ;;
 esac
 
 env DISPLAY="$disp" BURL_UI_WINDOW=1280x800 BURL_UI_IDLE_FPS=60 \
@@ -233,6 +266,24 @@ if [ "$control" = export ]; then
   echo "tree_scroll_changed_px: $scroll_px"
   echo "scroll_capture_walls: before $scroll_before_wall, after $scroll_after_wall"
   sleep "$((seconds > 6 ? seconds - 6 : 1))"
+elif [ "$control" = fork ]; then
+  fork_note=${FRAME_STALL_FORK_NOTE:-0000000000000000000000000a2c417e}
+  # The panel copied the code at frame 5, a few frames after the window.
+  sleep 4
+  code="$(DISPLAY="$disp" xclip -o -selection clipboard 2>/dev/null)"
+  case "$code" in [0-9][0-9][0-9][0-9][0-9][0-9]) ;; *) die "no six-digit code on the clipboard ('$code') -- the panel did not serve; refusing a verdict" ;; esac
+  fork_start="$(date +%s%3N)"
+  http="$(curl -s -m 300 -X POST -o "$work/fork.burl" -w '%{http_code}' \
+    -H "X-Burl-Code: $code" "http://127.0.0.1:7373/fork?note=$fork_note")"
+  fork_end="$(date +%s%3N)"
+  echo "fork_http: $http"
+  echo "fork_bytes: $(stat -c %s "$work/fork.burl" 2>/dev/null || echo 0)"
+  echo "fork_request_ms: $((fork_end - fork_start)) (wall $fork_start..$fork_end)"
+  # The presence probe: a refused or missed request is a quiet window, which
+  # reads as exactly the result a fix wants.
+  [ "$http" = 200 ] && [ -s "$work/fork.burl" ] \
+    || die "the fork request answered '$http' -- $(head -c 200 "$work/fork.burl" 2>/dev/null); refusing a verdict"
+  sleep 3
 else
   sleep "$seconds"
 fi

@@ -53,7 +53,7 @@ module Burl
 
         path = File.join(@spool, "burl-fork-#{Process.pid}-#{Random::Secure.hex(6)}.burl")
         result = begin
-          Fork.write!(@database, note_id, path, reason: Fork::SERVED_REASON)
+          fork_file(note_id, stable_id, path)
         rescue ex : Fork::Error
           return refuse(context, 409, ex.message || "the fork could not be written")
         end
@@ -63,8 +63,13 @@ module Burl
           File.delete(path)
           digest = Digest::SHA256.new
           buffer = Bytes.new(64 * 1024)
+          hashed = 0_i64
           while (read = file.read(buffer)) > 0
             digest.update(buffer[0, read])
+            # A file read does not yield, and hashing 80 MB is a few
+            # tenths of a second on burl-ui's frame thread.
+            hashed += read
+            Fiber.yield if (hashed // buffer.size) % 64 == 0
           end
           file.rewind
           response = context.response
@@ -81,6 +86,30 @@ module Burl
         ensure
           file.close
         end
+      end
+
+      # The fork of `note_id` at `path`, recorded at home. Built by a child
+      # process when `@fork_exe` is set and the notebook is a file the child
+      # can open, then recorded here by `Fork.adopt!`, which yields between
+      # small transactions. Otherwise built and recorded in this process,
+      # as it was before. A child that cannot be started falls back to the
+      # second, so a missing `burl-backend` costs the freeze, not the sync.
+      private def fork_file(note_id : Int64, stable_id : String, path : String) : Fork::Result
+        exe = @fork_exe
+        return Fork.write!(@database, note_id, path, reason: Fork::SERVED_REASON) if exe.nil? || @database.in_memory?
+        built = begin
+          Fork::Child.build(exe, @database.path, stable_id, path)
+        rescue ex : Fork::Child::Unavailable
+          log("fork child unavailable, building here: #{ex.message}")
+          return Fork.write!(@database, note_id, path, reason: Fork::SERVED_REASON)
+        end
+        begin
+          Fork.adopt!(@database, built.copy_id, path, reason: Fork::SERVED_REASON)
+        rescue ex
+          File.delete?(path)
+          raise ex
+        end
+        built
       end
 
       # GET /titles: `{"notes": [{"id", "parent", "title", "count"}]}`,

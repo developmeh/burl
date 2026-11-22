@@ -181,7 +181,7 @@ module Burl
              burl-backend fork PATH NOTE DESTINATION
                                      [--children=true|false] [--depth=N|--depth=all]
                                      [--links-out=true|false] [--backlinks=true|false]
-                                     [--guidance=true|false]
+                                     [--guidance=true|false] [--stamp=true|false]
              burl-backend serve PATH [--bind=ADDRESS] [--port=N]
              burl-backend router [--bind=ADDRESS] [--port=N]
              burl-backend router attach PATH[=NAME] | detach NAME | pause NAME
@@ -2086,7 +2086,7 @@ module Burl
     # `.with_database`, not `.with_source`: a fork writes home's record
     # of it into PATH, so PATH has to be opened for writing.
     private def self.fork(argv : Array(String), stdout : IO, stderr : IO) : Int32
-      positional, opts = options(argv, %w[children depth links-out backlinks guidance])
+      positional, opts = options(argv, %w[children depth links-out backlinks guidance stamp])
       return usage(stderr) unless positional.size == 3
       path, note_arg, destination = positional
       # `!= false` is "ticked unless the flag says false": absent and
@@ -2102,10 +2102,7 @@ module Burl
         guidance: boolean(opts, "guidance") != false,
         depth: opts.has_key?("depth") ? depth_of(opts) : Int32::MAX)
 
-      with_database(path) do |db|
-        note = resolve_note(Notes.new(db.db), note_arg)
-        result = Fork.write!(db, note.id, destination, choices)
-        db.save
+      report = ->(note : Note, result : Fork::Result) do
         stdout.puts(JSON.build do |json|
           json.object do
             json.field "source", path
@@ -2114,8 +2111,32 @@ module Burl
             json.field "notes", result.note_count
             json.field "bytes", result.bytes
             json.field "copy_id", result.copy_id
+            json.field "root", result.root
           end
         end)
+      end
+
+      # `--stamp=false` (plan 1507, BUG syncfreeze): build the fork and
+      # record nothing at home. PATH is then opened as a reader
+      # (`.open_source`, never written) so a burl-ui can run this as a
+      # child while it holds PATH, and adopts the file itself
+      # (`Fork.adopt!`). Absent and `=true` stamp, as before.
+      if boolean(opts, "stamp") == false
+        reader = open_source(path)
+        begin
+          note = resolve_note(Notes.new(reader.db), note_arg)
+          report.call(note, Fork.build_only!(reader, note.id, destination, choices))
+        ensure
+          reader.close
+        end
+        return OK
+      end
+
+      with_database(path) do |db|
+        note = resolve_note(Notes.new(db.db), note_arg)
+        result = Fork.write!(db, note.id, destination, choices)
+        db.save
+        report.call(note, result)
         OK
       end
     end
