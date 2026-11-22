@@ -14,6 +14,7 @@
     <!-- DROID-MULTI m3r: the _burl._tcp browse needs multicast while it runs. -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
     <application android:label="burl" android:extractNativeLibs="false"
+        android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar"
         android:debuggable="true">
         <activity android:name=".MainActivity" android:exported="true"
