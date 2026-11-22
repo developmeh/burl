@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install burl on Linux x86_64 without nix (plan 282 slice C).
+# Install burl on Linux: x86_64 from a signed release tarball, or through nix when it is found (plan 282).
 #
 #   curl -fsSL https://git.sr.ht/~ninjapanzer/burl/blob/master/install.sh | sh
 #
@@ -21,12 +21,23 @@
 #                               either: any file named *.burl* (any case)
 #                               and any SQLite database, whatever its name.
 #
+# On Linux, when `nix` is on PATH and a terminal is there to answer, it
+# offers `nix profile install` of the release instead of the tarball (the
+# tarball is the default, and on NixOS it prints a configuration snippet
+# instead). It then prints the two lines that point Nix at burl's cache,
+# https://burl.cachix.org, and where they go; it never writes a Nix
+# configuration file, and --uninstall leaves them in place and says which
+# to delete. With no terminal it installs the tarball and says Nix was found.
+#
 # Environment:
 #   BURL_VERSION   the tag to install, e.g. v1.63.0 (default: the newest
 #                  release)
 #   PREFIX         where to install (default: /usr/local if writable,
 #                  else ~/.local). Libraries go in $PREFIX/lib/burl.
 #   BURL_NO_DESKTOP=1   do not register .burl and burl://
+#   BURL_INSTALL   nix or tarball: choose without asking when Nix is found
+#                  (nix prints the cache lines and never asks)
+#   BURL_NO_NIX=1  do not look for Nix
 #
 # What it checks before anything is installed:
 #   - glibc is 2.39 or newer, the floor the release is built to;
@@ -81,6 +92,7 @@ if [ -z "${PREFIX:-}" ] && [ "$(basename "$0")" = install.sh ]; then
 	here=$(cd "$(dirname "$0")" 2>/dev/null && pwd -P) || here=
 	case "$here" in */lib/burl) [ ! -f "$here/INSTALLED" ] || PREFIX=${here%/lib/burl} ;; esac
 fi
+PREFIX_WAS_SET=${PREFIX:+1} # the Nix route defaults to ~/.local, the tarball to /usr/local when writable
 if [ -z "${PREFIX:-}" ]; then
 	if [ -w /usr/local ] || { [ ! -e /usr/local ] && [ -w / ]; }; then PREFIX=/usr/local; else PREFIX="$HOME/.local"; fi
 fi
@@ -179,10 +191,64 @@ notebooks() {
 	' sh "$1" {} +
 }
 
+# --- Nix: found on this machine, offered as another way to install burl -------
+# Nothing here changes a Nix configuration file. The cache's two lines are
+# printed for the person to add (Paul, 2026-11-22), and uninstall prints
+# which lines to remove, and from which file, without touching them.
+# BURL_NIX_STORE and BURL_OS_RELEASE are for the spec, which points them at a
+# fixture; they default to the real paths.
+CACHE_URL=https://burl.cachix.org
+CACHE_KEY="burl.cachix.org-1:ewYCyu4A3UHWdalT3iTl0/9cfXQsu6sb36I9WqCYXUg="
+
+have_tty() { (true </dev/tty) 2>/dev/null; } # `true`, not `:`: see --purge below
+ask() { # ask PROMPT: the answer, from the terminal, in $answer
+	printf '%s' "$1" >/dev/tty
+	read -r answer </dev/tty || answer=
+}
+nix_conf_single() { echo "${XDG_CONFIG_HOME:-$HOME/.config}/nix/nix.conf"; }
+print_cache_lines() {
+	echo "    extra-substituters = $CACHE_URL"
+	echo "    extra-trusted-public-keys = $CACHE_KEY"
+}
+nix_profile_remove() {
+	if have_tty; then
+		ask "burl install: this install used a nix profile entry \"burl\". Remove it with \`nix profile remove burl\`? [y/N] "
+	else
+		answer=
+	fi
+	case "$answer" in
+	y | Y | yes | YES)
+		nix --extra-experimental-features 'nix-command flakes' profile remove burl ||
+			die "\`nix profile remove burl\` failed; the nix profile entry is still there and so are burl's files. Nothing else was removed."
+		say "removed the nix profile entry \"burl\""
+		;;
+	*) say "left the nix profile entry \"burl\" alone; remove it yourself with: nix profile remove burl" ;;
+	esac
+}
+nix_cache_clue() { # nix_cache_clue KIND: where the cache lines the person added are, to remove them
+	say "burl's cache stays in your Nix configuration; this installer never added it and does not remove it."
+	case "$1" in
+	nixos) say "if you added burl.cachix.org under nix.settings, remove those two settings and run \`sudo nixos-rebuild switch\`." ;;
+	daemon) say "if an administrator added burl.cachix.org to /etc/nix/nix.conf, remove its extra-substituters and extra-trusted-public-keys lines there and restart nix-daemon." ;;
+	*)
+		say "if you added these two lines to $(nix_conf_single), delete them there:"
+		print_cache_lines
+		;;
+	esac
+}
+
 if [ "$mode" != install ]; then
 	if [ -f "$MANIFEST" ]; then
+		# An install made through `nix profile install` (the manifest's `n`
+		# line) has a profile entry no file here describes.
+		nix_kind=
+		if grep -q '^n ' "$MANIFEST"; then
+			nix_kind=$(sed -n 's/^k //p' "$MANIFEST" | head -n 1)
+			nix_profile_remove
+		fi
 		remove_manifest refresh
 		say "removed burl from $PREFIX"
+		[ -z "$nix_kind" ] || nix_cache_clue "$nix_kind"
 	else
 		say "no install manifest at $MANIFEST; nothing of burl's to remove there"
 	fi
@@ -234,7 +300,192 @@ if [ "$mode" != install ]; then
 	exit 0
 fi
 
+resolve_version() { # sets VERSION, BARE, from BURL_VERSION or the newest release tag
+	VERSION="${BURL_VERSION:-}"
+	if [ -z "$VERSION" ]; then
+		command -v curl >/dev/null 2>&1 || die "curl is required"
+		VERSION=$(curl -fsSL "$REPO_URL/refs" | grep -oE 'refs/v[0-9]+\.[0-9]+\.[0-9]+' | sed 's|^refs/||' | sort -uV | tail -1) || true
+		[ -n "$VERSION" ] || die "could not find the newest release at $REPO_URL/refs; set BURL_VERSION=vX.Y.Z"
+	fi
+	case "$VERSION" in v*) ;; *) VERSION="v$VERSION" ;; esac
+	BARE="${VERSION#v}"
+}
+
+# Which Nix this is: nixos, single (Nix runs as the user, /nix/store is theirs),
+# trusted (a daemon, and the user may set substituters), or daemon (it will
+# not take a substituter from the user).
+nix_kind_of() {
+	if grep -qx 'ID=nixos' "${BURL_OS_RELEASE:-/etc/os-release}" 2>/dev/null; then echo nixos
+	elif [ -O "${BURL_NIX_STORE:-/nix/store}" ]; then echo single
+	else
+		me=$(id -un)
+		groups=$(id -Gn 2>/dev/null || true)
+		trusted=$(nix config show trusted-users 2>/dev/null || true)
+		for t in $trusted; do
+			case "$t" in
+			"$me") echo trusted; return ;;
+			@*) for g in $groups; do [ "@$g" != "$t" ] || { echo trusted; return; }; done ;;
+			esac
+		done
+		echo daemon
+	fi
+}
+nix_cache_configured() {
+	{ nix config show substituters 2>/dev/null; nix config show extra-substituters 2>/dev/null; } | grep -q 'burl\.cachix\.org'
+}
+
+# The Nix route, on Linux only (macOS has its own, in the README). Chosen by
+# a person at a terminal, or by BURL_INSTALL=nix; BURL_INSTALL=tarball and
+# BURL_NO_NIX=1 never look for Nix. With no terminal and no BURL_INSTALL, a
+# machine with Nix installs the tarball, as a pipe always has.
+nix_route=
+case "${BURL_INSTALL:-}" in
+"" | nix | tarball) ;;
+*) die "BURL_INSTALL is '$BURL_INSTALL'; it is nix or tarball" ;;
+esac
+if [ -z "${BURL_NO_NIX:-}" ] && [ "${BURL_INSTALL:-}" != tarball ] && [ "$(uname -s)" = Linux ] && command -v nix >/dev/null 2>&1; then
+	nix_kind=$(nix_kind_of)
+	nix_version=$(nix --version 2>/dev/null | head -n 1 | sed 's/^nix (Nix) //')
+	nix_conf=$(nix_conf_single)
+	if ! have_tty && [ "${BURL_INSTALL:-}" != nix ]; then
+		warn "found Nix $nix_version; no terminal to ask on, so installing the tarball."
+		warn "to use Nix instead, run this from a terminal, or: BURL_INSTALL=nix sh install.sh"
+	else
+		case "$nix_kind" in
+		nixos) say "found NixOS. This installer never edits /etc/nixos." ;;
+		single) say "found Nix $nix_version (single-user: /nix is owned by $(id -un))" ;;
+		trusted) say "found Nix $nix_version (multi-user daemon; $(id -un) is in trusted-users)" ;;
+		*) say "found Nix $nix_version (multi-user daemon; $(id -un) is not in trusted-users)" ;;
+		esac
+		resolve_version
+		choice=
+		if [ "${BURL_INSTALL:-}" = nix ]; then
+			choice=nix
+		elif [ "$nix_kind" = nixos ]; then
+			say "install burl $VERSION how?"
+			echo "    1) nix profile   \`nix profile install\`, for this user"
+			echo "    2) NixOS config  print what to add to your configuration, install nothing"
+			echo "    3) tarball       files under $HOME/.local (NixOS may not run it; see the README)"
+			ask "  choose [1/2/3, default 2]: "
+			case "$answer" in
+			1) choice=nix ;;
+			"" | 2) choice=print ;;
+			3) choice=tarball ;;
+			*) die "'$answer' is not a choice. Nothing was installed." ;;
+			esac
+		else
+			say "install burl $VERSION how?"
+			echo "    1) tarball  copy burl's files under ${PREFIX}; no Nix involved"
+			echo "    2) nix      \`nix profile install\`; upgrade with \`nix profile upgrade burl\`, remove with \`nix profile remove burl\`"
+			ask "  choose [1/2, default 1]: "
+			case "$answer" in
+			"" | 1) choice=tarball ;;
+			2) choice=nix ;;
+			*) die "'$answer' is not a choice. Nothing was installed." ;;
+			esac
+		fi
+
+		case "$choice" in
+		print)
+			say "add this to your NixOS configuration, then \`sudo nixos-rebuild switch\`:"
+			echo
+			echo "    nix.settings = {"
+			echo "      extra-substituters = [ \"$CACHE_URL\" ];"
+			echo "      extra-trusted-public-keys = ["
+			echo "        \"$CACHE_KEY\""
+			echo "      ];"
+			echo "    };"
+			echo
+			echo "  and, to install burl system-wide, a flake input and package:"
+			echo
+			echo "    inputs.burl.url = \"git+$REPO_URL?ref=refs/tags/$VERSION\";"
+			# shellcheck disable=SC2016 # the text is Nix, ${pkgs.system} is not ours to expand
+			echo '    environment.systemPackages = [ inputs.burl.packages.${pkgs.system}.default ];'
+			echo
+			say "nothing was written. Re-run and choose 1 for a per-user install."
+			exit 0
+			;;
+		nix)
+			if [ "$nix_kind" = nixos ]; then
+				say "this is NixOS, where /etc/nix/nix.conf is generated from the configuration, so burl's cache is a configuration change. Add this under nix.settings:"
+				echo "    extra-substituters = [ \"$CACHE_URL\" ];"
+				echo "    extra-trusted-public-keys = [ \"$CACHE_KEY\" ];"
+			elif nix_cache_configured; then
+				say "burl's cache is already configured"
+			elif [ "$nix_kind" = daemon ]; then
+				say "this Nix will not take burl's cache from your own nix.conf: with the daemon, only trusted users may add a substituter. An administrator adds it:"
+				# printf, not echo: dash's echo would read the \n in the command it prints
+				printf '    sudo sh -c '\''printf "%%s\\n" "extra-substituters = %s" "extra-trusted-public-keys = %s" >> /etc/nix/nix.conf'\''\n' "$CACHE_URL" "$CACHE_KEY"
+				echo "    sudo systemctl restart nix-daemon"
+				say "this installer does not run sudo or edit /etc."
+			else
+				say "burl's cache, $CACHE_URL, lets Nix download burl and the Crystal compiler instead of compiling them."
+				say "this installer does not change your Nix configuration. To use the cache, add these two lines to $nix_conf:"
+				print_cache_lines
+			fi
+			# Asked only of a person at a terminal, and only when the cache is not
+			# in effect: Enter must never start a compile.
+			if [ "${BURL_INSTALL:-}" != nix ] && [ "$nix_kind" != nixos ] && ! nix_cache_configured; then
+				ask "burl install: without them, Nix compiles burl and the Crystal compiler here, which is slow. Install with nix now? [y/N] "
+				case "$answer" in
+				y | Y | yes | YES) ;;
+				*)
+					if [ "$nix_kind" = daemon ]; then
+						say "nothing was installed. Run the two commands above, then re-run this, or choose 1 (tarball)."
+					else
+						say "nothing was installed. Add the two lines above, then re-run this, or choose 1 (tarball)."
+					fi
+					exit 0
+					;;
+				esac
+			fi
+			nix_route=1
+			;;
+		esac
+	fi
+fi
+
 # --- can this machine run burl at all? Asked before any download. -----------
+if [ -n "$nix_route" ]; then
+	# Nix builds it for this machine, so the Linux, x86_64 and glibc checks
+	# below do not apply. The files written here are only install.sh and its
+	# manifest, so that --uninstall works offline (Paul, 2026-11-22).
+	[ -n "${PREFIX_WAS_SET:-}" ] || PREFIX="$HOME/.local"
+	MANIFEST="$PREFIX/lib/burl/INSTALLED"
+	if [ -f "$MANIFEST" ] && ! grep -q '^n ' "$MANIFEST"; then
+		die "burl is already installed from the tarball in $PREFIX; run \`sh $PREFIX/lib/burl/install.sh --uninstall\` first. Nothing was changed."
+	fi
+	if [ -f "$MANIFEST" ]; then
+		die "burl is already installed through nix; run \`sh $PREFIX/lib/burl/install.sh --uninstall\` first. Nothing was changed."
+	fi
+	flake="git+$REPO_URL?ref=refs/tags/$VERSION"
+	newdirs=$(d="$PREFIX/lib/burl"; while [ "$d" != "$PREFIX" ] && [ ! -d "$d" ]; do echo "d $d"; d=$(dirname "$d"); done)
+	mkdir -p "$PREFIX/lib/burl"
+	{
+		[ -z "$newdirs" ] || echo "$newdirs"
+		echo "f $PREFIX/lib/burl/install.sh"
+		echo "k $nix_kind"
+		echo "n burl"
+	} >"$MANIFEST"
+	if [ -f "$0" ] && [ "$(basename "$0")" = install.sh ]; then
+		cp "$0" "$PREFIX/lib/burl/install.sh"
+	else
+		# From master, where this script came from: a release tag older than this
+		# change carries an install.sh that does not read the manifest lines a nix
+		# install writes, and would leave the profile entry behind.
+		curl -fsSL -o "$PREFIX/lib/burl/install.sh" "${BURL_INSTALL_SH_URL:-$REPO_URL/blob/master/install.sh}" ||
+			{ remove_manifest; die "could not fetch install.sh for $VERSION, which --uninstall needs. Nothing was installed."; }
+	fi
+	chmod 755 "$PREFIX/lib/burl/install.sh"
+	say "running: nix profile install '$flake'"
+	if ! nix --extra-experimental-features 'nix-command flakes' profile install "$flake"; then
+		remove_manifest
+		die "\`nix profile install\` failed. Nothing of burl's was left in $PREFIX."
+	fi
+	say "installed burl $VERSION as the nix profile entry \"burl\""
+	say "to remove it later: sh $PREFIX/lib/burl/install.sh --uninstall"
+	exit 0
+fi
 [ "$(uname -s)" = Linux ] || die "this release is Linux-only (on macOS, see the README)"
 case "$(uname -m)" in x86_64 | amd64) ;; *) die "this release is x86_64-only, and this machine is $(uname -m)" ;; esac
 glibc=$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{print $2}')
@@ -261,13 +512,7 @@ elif command -v shasum >/dev/null 2>&1; then sha_check="shasum -a 256 -c"
 else die "no sha256sum or shasum, so the download cannot be verified. Nothing was installed."; fi
 
 # --- which release ------------------------------------------------------------
-VERSION="${BURL_VERSION:-}"
-if [ -z "$VERSION" ]; then
-	VERSION=$(curl -fsSL "$REPO_URL/refs" | grep -oE 'refs/v[0-9]+\.[0-9]+\.[0-9]+' | sed 's|^refs/||' | sort -uV | tail -1) || true
-	[ -n "$VERSION" ] || die "could not find the newest release at $REPO_URL/refs; set BURL_VERSION=vX.Y.Z"
-fi
-case "$VERSION" in v*) ;; *) VERSION="v$VERSION" ;; esac
-BARE="${VERSION#v}"
+[ -n "${VERSION:-}" ] || resolve_version # the Nix offer may have done it already
 NAME="burl-${BARE}-linux-x86_64"
 ARCHIVE="$NAME.tar.gz"
 BASE="${BURL_BASE_URL:-$REPO_URL/refs/download/$VERSION}"
@@ -331,6 +576,12 @@ fi
 tar -xzf "$TMP/$ARCHIVE" -C "$TMP"
 SRC="$TMP/$NAME"
 [ -x "$SRC/libexec/burl/burl-ui" ] || die "the archive has no libexec/burl/burl-ui. Nothing was installed."
+
+# A nix install owns this manifest too, and replacing its files would leave
+# its profile entry behind.
+if [ -f "$MANIFEST" ] && grep -q '^n ' "$MANIFEST"; then
+	die "burl is installed through nix in $PREFIX; run \`sh $PREFIX/lib/burl/install.sh --uninstall\` first. Nothing was changed."
+fi
 
 # Every path the new install will write, relative to PREFIX. Refuse to
 # overwrite anything a previous burl install did not write: a foreign

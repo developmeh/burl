@@ -669,6 +669,22 @@
           echo "--purge kept every notebook and deleted the rest (HOME with and without a space); n and no-terminal deleted nothing" > $out
         '';
 
+        # install.sh when it finds Nix (plan 282, slice NIXCACHE; the
+        # transcripts are REVIEW 1645). The real install.sh, under dash,
+        # against a stubbed nix and stubbed sudo, systemctl and
+        # nixos-rebuild that only record being called: nothing real is
+        # touched, and the spec asserts each stub fired where it should
+        # and stayed silent where it must. See install-nix-spec.sh.
+        burl-install-nix = pkgs.runCommand "burl-install-nix" {
+          nativeBuildInputs = [ pkgs.dash pkgs.curl pkgs.getconf pkgs.util-linux pkgs.coreutils pkgs.gnutar pkgs.gzip pkgs.findutils pkgs.gnused pkgs.gnugrep pkgs.gawk ];
+        } ''
+          set -euo pipefail
+          bash ${./install-nix-spec.sh} ${../../install.sh} > log 2>&1 || { cat log; exit 1; }
+          cat log
+          grep -q "^install.sh's Nix paths held" log || { echo "the spec did not reach its last line"; exit 1; }
+          cp log $out
+        '';
+
         # An install or upgrade that dies part-way can be re-run, and can be
         # uninstalled (burl-3a, measured on 6fb57774: the manifest was
         # written only at the end, so a death after the first copy left
