@@ -2704,6 +2704,8 @@
           export LIBGL_DRIVERS_PATH="${pkgs.mesa}/lib/dri"
           export LIBGL_ALWAYS_SOFTWARE=1
           export DIFF_PIXELS=${./spec/render/diff-pixels.sh}
+          # A harness that cannot say what a failure looked like is not one to trust: its own self-test first.
+          bash ${./spec/router-render/selftest.sh} ${./spec/router-render} ${./spec/router-render/run.sh} ${./spec/render/diff-pixels.sh}
           bash ${./spec/router-render/run.sh} ${routerClient}/bin/burl-router ${./spec/router-render} $out
         '';
       };

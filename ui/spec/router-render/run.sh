@@ -29,6 +29,18 @@ mkdir -p "$out/actual" "$out/recorded"
 failed=0
 names=()
 
+# What a person needs from a failed frame, because a failed check keeps no image: its size, alpha
+# range and mean colour, and the last of the program's own log (whether it saw a black capture and
+# drew again, or never did). A blank or transparent frame differs in every pixel; a renderer
+# difference moves edges and text.
+frame_facts() { # <label> <png>
+  echo "    $1: $(magick identify -format 'size=%wx%h channels=%[channels] alpha(min,max)=%[fx:minima.a],%[fx:maxima.a] mean(rgb)=%[fx:mean.r],%[fx:mean.g],%[fx:mean.b]' "$2" 2>&1)"
+}
+program_log() { # <label> <log>
+  echo "    $1 log:"
+  tail -8 "$2" | sed 's/^/      /'
+}
+
 t="$(mktemp -d)"
 trap 'kill "${xvfb_pid:-0}" 2>/dev/null || true; rm -rf "$t"' EXIT
 Xvfb -displayfd 3 -screen 0 1280x1024x24 +extension GLX +iglx 3>"$t/display" >"$t/xvfb.log" 2>&1 &
@@ -65,14 +77,9 @@ while IFS=$'\t' read -r name window; do
   count="$(bash "$diff_pixels" "$golden" "$png" "$FUZZ")" || { echo "FAIL $name: comparison could not run"; failed=$((failed + 1)); continue; }
   if [ "$count" != 0 ]; then
     echo "FAIL $name: $count pixel(s) differ from the golden"
-    # What a person needs to tell a wrong frame from a different renderer, in the log, because a
-    # failed check keeps no image: size, alpha range and mean colour of both. A blank or
-    # transparent frame differs in every pixel; a renderer difference moves edges and text.
-    for img in "$golden" "$png"; do
-      echo "    $(basename "$(dirname "$img")")/$(basename "$img"): $(magick identify -format 'channels=%[channels] alpha(min,max)=%[fx:minima.a],%[fx:maxima.a] mean(rgb)=%[fx:mean.r],%[fx:mean.g],%[fx:mean.b]' "$img")"
-    done
-    # Whether the program itself saw a black capture and drew again (router-render-black).
-    grep -h "burl-router: .*black" "$out/actual/$name.log" | sed 's/^/    /' || true
+    frame_facts "golden" "$golden"
+    frame_facts "drawn" "$png"
+    program_log "$name" "$out/actual/$name.log"
     failed=$((failed + 1))
   else echo "ok $name"; fi
 done < "$spec/scenarios.tsv"
@@ -112,10 +119,15 @@ if [ "$mode" != record ] && [ "${#names[@]}" -ge 1 ]; then
       echo "ok control: $hname with a hidden window and one frame matches its golden"
     else
       echo "FAIL control: $hname with a hidden window and one frame differs from its golden ($hc pixels): the capture depends on the window"
+      frame_facts "golden" "$spec/golden/$hname.png"
+      frame_facts "hidden frame" "$hpng"
+      program_log "hidden run" "$out/actual/hidden-$hname.log"
       failed=$((failed + 1))
     fi
   else
-    echo "FAIL control: $hname with a hidden window left no screenshot"; failed=$((failed + 1))
+    echo "FAIL control: $hname with a hidden window left no screenshot"
+    program_log "hidden run" "$out/actual/hidden-$hname.log"
+    failed=$((failed + 1))
   fi
 fi
 
