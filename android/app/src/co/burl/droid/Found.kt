@@ -48,8 +48,12 @@ object Found {
     // home one already came from (F7, Paul at the desk, 1639: "When mdns is
     // setup we can just always prompt for a new notebook if adding"):
     // opening one you have is the Notebooks list's job.
-    fun line(row: Row, onPhoneAs: String?): String {
+    // `paired`: this phone keeps a pairing for the notebook that row serves
+    // (o4, REVIEW 1672), found with a signed GET /host, so a tap adds it
+    // with no code and no Accept.
+    fun line(row: Row, onPhoneAs: String?, paired: Boolean = false): String {
         val where = if (row.machine.isEmpty()) "" else "on ${row.machine} · "
+        if (paired) return "${where}paired · no code needed"
         return if (onPhoneAs != null) "${where}$onPhoneAs is on this phone · tap to add another part" else "${where}not on this phone yet"
     }
 

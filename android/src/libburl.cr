@@ -330,20 +330,23 @@ end
 fun jni_offer = "Java_co_burl_droid_Engine_offer"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, app_dir : Void*) : Void*
   BurlJni.answer(env) do
     Burl::PhoneEngine.home!(BurlJni.from_jstring(env, app_dir))
-    offer = Burl::PhoneEngine.offer(BurlJni.from_jstring(env, base_url), BurlJni.from_jstring(env, code))
-    JSON.build do |json|
-      json.object do
-        json.field "fingerprint", offer.fingerprint
-        json.field "name", offer.name
-        json.field "notes" do
-          json.array do
-            offer.titles.each do |t|
-              json.object do
-                json.field "id", t.id
-                json.field "parent", t.parent
-                json.field "title", t.title
-                json.field "count", t.count
-              end
+    droidkey_offer_json(Burl::PhoneEngine.offer(BurlJni.from_jstring(env, base_url), BurlJni.from_jstring(env, code)))
+  end
+end
+
+private def droidkey_offer_json(offer : Burl::PhoneEngine::Offer) : String
+  JSON.build do |json|
+    json.object do
+      json.field "fingerprint", offer.fingerprint
+      json.field "name", offer.name
+      json.field "notes" do
+        json.array do
+          offer.titles.each do |t|
+            json.object do
+              json.field "id", t.id
+              json.field "parent", t.parent
+              json.field "title", t.title
+              json.field "count", t.count
             end
           end
         end
@@ -653,5 +656,53 @@ fun jni_sign_check = "Java_co_burl_droid_Engine_signCheck"(env : LibJNI::JNIEnv,
     signer = BurlJni.signer(env, key, raw, name)
     signature = signer.sign("burl droidkey device check".to_slice)
     "#{signer.root.fingerprint}\t#{signature.hexstring}"
+  end
+end
+
+# o4 (REVIEW 1672, F9): adding a notebook this phone keeps a pairing for,
+# with no code. Engine.keptAt(baseUrl, store, key, raw, name): that
+# pairing, found with a signed GET /host (LINK-2c), as the pairing JSON
+# k1 reads, or "none". It is held, so a tap that follows can offer, pull
+# and bind with it (offerKept, pullKept, bindKept).
+fun jni_kept_at = "Java_co_burl_droid_Engine_keptAt"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, store : Void*,
+                                                     key : Void*, raw : Void*, name : Void*) : Void*
+  BurlJni.answer(env) do
+    signer = BurlJni.signer(env, key, raw, name)
+    kept = Burl::PhoneEngine.kept_at(BurlJni.from_jstring(env, base_url), BurlJni.from_jstring(env, store), signer)
+    BurlJni.kept = kept
+    kept ? JSON.build { |json| droidkey_paired_json(json, kept) } : "none"
+  end
+end
+
+# Engine.offerKept(baseUrl, appDir, store, key, raw, name): Engine.offer's
+# answer, asked with this phone's signature over the pairing it keeps for
+# the notebook home serves now, found again here, since another row's
+# keptAt may have run since. Refused when it keeps none: the add asks for a
+# code instead.
+fun jni_offer_kept = "Java_co_burl_droid_Engine_offerKept"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, app_dir : Void*,
+                                                           store : Void*, key : Void*, raw : Void*, name : Void*) : Void*
+  BurlJni.answer(env) do
+    Burl::PhoneEngine.home!(BurlJni.from_jstring(env, app_dir))
+    url = BurlJni.from_jstring(env, base_url)
+    signer = BurlJni.signer(env, key, raw, name)
+    kept = Burl::PhoneEngine.kept_at(url, BurlJni.from_jstring(env, store), signer) ||
+           raise Burl::PhoneEngine::Refused.new("this phone keeps no pairing for the notebook home serves now")
+    BurlJni.kept = kept
+    droidkey_offer_json(Burl::PhoneEngine.offer(url, Burl::Serve::Client::Signed.new(signer, kept.host_fingerprint)))
+  end
+end
+
+# Engine.pullKept(baseUrl, note, path, appDir, key, raw, name, progress):
+# Engine.pull, signed over the pairing offerKept found. Home records this
+# phone's key as the fork's holder, not "code", so a later signed sync can
+# retire it (1507's orphan note).
+fun jni_pull_kept = "Java_co_burl_droid_Engine_pullKept"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, note : Void*, path : Void*,
+                                                         app_dir : Void*, key : Void*, raw : Void*, name : Void*, listener : Void*) : Void*
+  BurlJni.answer(env) do
+    Burl::PhoneEngine.home!(BurlJni.from_jstring(env, app_dir))
+    kept = BurlJni.kept || raise Burl::PhoneEngine::Refused.new("no kept pairing was found for this add")
+    signed = Burl::Serve::Client::Signed.new(BurlJni.signer(env, key, raw, name), kept.host_fingerprint)
+    Burl::PhoneEngine.pull_first(BurlJni.from_jstring(env, base_url), signed, BurlJni.from_jstring(env, note),
+      BurlJni.from_jstring(env, path), BurlJni.progress(env, listener)).copy_id
   end
 end

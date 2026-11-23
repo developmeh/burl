@@ -128,17 +128,18 @@ class MultiScreens(private val a: Activity, private val s: Screens) {
         return FoundList(s.screen(s.bar("Add a notebook", back, null), body, null), rows, status)
     }
 
-    fun foundRow(row: Found.Row, line: String, onPick: () -> Unit): View {
+    // `paired`: o4's row (REVIEW 1672), on the accent, its line in green.
+    fun foundRow(row: Found.Row, line: String, onPick: () -> Unit, paired: Boolean = false): View {
         val box = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = s.rounded(Palette.BG, 10f, Palette.RULE)
+            background = if (paired) s.rounded(Palette.ACCENT_BG, 10f, Palette.ACCENT) else s.rounded(Palette.BG, 10f, Palette.RULE)
             setPadding(s.dp(14), s.dp(10), s.dp(10), s.dp(10))
             setOnClickListener { onPick() }
         }
         val words = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         words.addView(s.text(row.title, 16f, bold = true).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END })
-        words.addView(s.text(line, 12f, Palette.MUTED), s.lp(top = 2, side = 0))
+        words.addView(s.text(line, 12f, if (paired) Palette.OK else Palette.MUTED, bold = paired), s.lp(top = 2, side = 0))
         words.addView(s.text(row.address, 11f, Palette.MUTED).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.MIDDLE },
             s.lp(top = 2, side = 0))
         box.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
