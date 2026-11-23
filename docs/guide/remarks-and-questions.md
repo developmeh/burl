@@ -82,6 +82,8 @@ The bell is grey at "0 | 0". In a notebook with What changed off, it shows one n
 
 Click a row to open the note, with its changes shown, or at its question. **← Updates** at the top right, or Esc, brings you back to the list as you left it. Esc in the list closes it.
 
+To turn an open question into a task, right-click its row in the **? open questions** list and choose **Convert to task...** (every other row's menu offers only **Open**). The picker lists your todo.txt notes, starts on the one you converted into last time in this notebook, and takes a few letters to find another; **+ New todo note...** makes a todo.txt note called "Todo" beside the question's note and uses it. Enter adds one line to that note: today's date, "Answer:", the question and a link back to it. The list stays where it was, and a strip names the note with **Open it**.
+
 In a notebook with What changed off, the view says so and offers **Turn it on**. The questions filter still works.
 
 ## When another writer changes a line you have open
