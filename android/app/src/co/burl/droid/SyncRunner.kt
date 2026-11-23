@@ -23,7 +23,10 @@ import java.util.concurrent.Executor
 object SyncRunner {
     // How a sync ended: libburl's answer, how long it took, and whatever
     // the starter wanted handed back (the tree from before, for "See what").
-    class Outcome(val answer: String, val seconds: Long, val context: Any?)
+    class Outcome(val answer: String, val seconds: Long, val context: Any?) {
+        // SYNCLOG: set by whoever wrote this sync's entry, so it is written once.
+        @Volatile var logged = false
+    }
 
     // Called on the thread the sync ran on, which is the engine thread, so
     // the viewer may call libburl in it.
@@ -44,6 +47,26 @@ object SyncRunner {
     // What the starter handed in; the Activity keeps its own `treeBefore`
     // here so a sync's "See what" survives a new Activity.
     @Volatile var context: Any? = null
+    // SLEEP-2: whether an Activity is on screen (started, not stopped), so
+    // a sync that ends with nobody looking becomes a notification.
+    @Volatile var visible = false
+    // The notebook the running sync belongs to, for the notification.
+    @Volatile var label = ""
+    // SYNCLOG: where this sync's entry goes, and the words the job needs to
+    // write one when no Activity is attached. lastEntryAt is the newest
+    // entry's identity, which the result notification opens.
+    @Volatile var logFile: java.io.File? = null
+    @Volatile var home = ""
+    @Volatile var address = ""
+    @Volatile var lastEntryAt = 0L
+    // Set by the job when Android ends it, so the outcome says it was the
+    // system, not the person.
+    @Volatile var stoppedBySystem = false
+
+    // Told of every outcome, whether or not a viewer is attached: the job,
+    // which finishes with the sync.
+    interface Listener { fun finished(outcome: Outcome) }
+    @Volatile var listener: Listener? = null
 
     private val lock = Any()
     private var viewer: Viewer? = null
@@ -66,6 +89,7 @@ object SyncRunner {
         running = true
         waiting = 0; got = null; total = 0L; sent = null; sendTotal = 0L
         cancelRequested = false
+        stoppedBySystem = false
         this.context = context
         true
     }
@@ -83,6 +107,7 @@ object SyncRunner {
                 viewer.also { if (it == null) pending = outcome }
             }
             target?.syncDone(outcome)
+            listener?.finished(outcome)
         }
     }
 

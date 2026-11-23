@@ -369,6 +369,15 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         }
         debugPullOnly(intent)
         engine.execute { debugFrame(intent) } // after the open queued above
+        // SLEEP-2: "Sync again" tapped when no Activity was alive. Queued after the load.
+        if (intent?.getBooleanExtra(SyncJob.EXTRA_SYNC_AGAIN, false) == true) {
+            intent.removeExtra(SyncJob.EXTRA_SYNC_AGAIN)
+            engine.execute { runOnUiThread { startSync() } }
+        }
+        intent?.getLongExtra(SyncJob.EXTRA_ENTRY, 0L)?.takeIf { it != 0L }?.let { at ->
+            intent.removeExtra(SyncJob.EXTRA_ENTRY)
+            engine.execute { runOnUiThread { openEntry(at) } }
+        }
     }
 
     // A debug build only: `--es debug frame --es frame <k>` draws one of
@@ -529,6 +538,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        // SLEEP-2: "Sync again" on the notification of a sync Android stopped.
+        if (intent.getBooleanExtra(SyncJob.EXTRA_SYNC_AGAIN, false)) { intent.removeExtra(SyncJob.EXTRA_SYNC_AGAIN); startSync() }
+        intent.getLongExtra(SyncJob.EXTRA_ENTRY, 0L).takeIf { it != 0L }?.let { intent.removeExtra(SyncJob.EXTRA_ENTRY); openEntry(it) }
         val link = BurlLink.parse(intent.dataString) ?: return
         Log.i(TAG, "link from another app: ${link.address}")
         if (tree != null) engine.execute { route(link) } else pendingLink = link
@@ -803,6 +815,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     private fun sync(addr: String, code: String, note: String) {
         clearFoot()
         if (!SyncRunner.begin(SyncCtx(tree, note, addr, signed = false))) return
+        keepAlive(note)
         showNotebook()
         SyncRunner.run(engine) {
             syncWaiting = SyncOutcome.count(Engine.pending(copyFile().path)).coerceAtLeast(0)
@@ -814,6 +827,16 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         }
     }
 
+    // SLEEP-2: ask Android to keep the process alive for the sync that has
+    // just begun, and name the notebook in its notification.
+    private fun keepAlive(note: String) {
+        SyncRunner.label = prefs.getString("label", null) ?: note
+        SyncRunner.logFile = logFile()
+        SyncRunner.home = CopyAge.homeName(prefs.getString("home", null), address())
+        SyncRunner.address = address()
+        if (!SyncJob.schedule(this)) Log.w(TAG, "sync job not scheduled: the sync ends with the app")
+    }
+
     // SLEEP-1: how a sync ended, on the engine thread, told to whichever
     // Activity is attached, which is not always the one that started it.
     override fun syncDone(outcome: SyncRunner.Outcome) {
@@ -822,7 +845,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         val pending = if (answer.startsWith("ok:")) 0
             else SyncOutcome.count(Engine.pending(copyFile().path))
         if (!ctx.signed) {
-            onSyncOutcome(SyncOutcome.parse(answer, pending), ctx.note, ctx.addr, outcome.seconds)
+            onSyncOutcome(SyncOutcome.parse(answer, pending), ctx.note, ctx.addr, outcome.seconds, outcome = outcome)
             return
         }
         if (KeyWords.stopped(answer)) {
@@ -834,7 +857,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             return
         }
         if (answer.startsWith("ok:")) prefs.edit().putBoolean("stopped", false).apply()
-        onSyncOutcome(SyncOutcome.parse(answer, pending), ctx.note, ctx.addr, outcome.seconds, signed = true)
+        onSyncOutcome(SyncOutcome.parse(answer, pending), ctx.note, ctx.addr, outcome.seconds, signed = true, outcome = outcome)
     }
 
     // The strip's words and bar, and the chip's "syncing…".
@@ -888,14 +911,28 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // the foot that says why (FIX B3, REVIEW 1628), and only "not paired"
     // leads to pairing. A sync with a code that home refused (a wrong code,
     // a different home) is the connect screen's to explain, as before.
-    private fun onSyncOutcome(o: SyncOutcome, note: String, addr: String, seconds: Long, signed: Boolean = false) {
+    // SYNCLOG: the entry is written before anything is shown. A sync that
+    // ended with no Activity attached was already logged by the job.
+    private fun record(outcome: SyncRunner.Outcome?, entry: SyncLog.Entry) {
+        if (outcome?.logged == true) return
+        if (SyncLog.append(logFile(), entry)) SyncRunner.lastEntryAt = entry.at
+        outcome?.logged = true
+    }
+
+    private fun onSyncOutcome(o: SyncOutcome, note: String, addr: String, seconds: Long, signed: Boolean = false,
+                              outcome: SyncRunner.Outcome? = null) {
         syncing = false
+        val at = System.currentTimeMillis()
+        val homeName = CopyAge.homeName(prefs.getString("home", null), address())
         chipState = when {
             o.ok -> CopyAge.State.HELD
             SyncWords.unreachable(o.problem) -> CopyAge.State.NO_ANSWER
             else -> CopyAge.State.NOT_SENT
         }
         if (!o.ok) {
+            val banner = if (signed || SyncWords.unreachable(o.problem) || SyncWords.cancelled(o.problem))
+                SyncWords.refusalBanner(o.refusal, o.problem, homeName, addr, seconds, o.pending, v1 = pairedV1) else null
+            record(outcome, SyncLog.entryFor(at, o, null, homeName, addr, seconds, SyncRunner.visible, banner, SyncRunner.stoppedBySystem))
             runOnUiThread {
                 showNotebook()
                 if (signed || SyncWords.unreachable(o.problem) || SyncWords.cancelled(o.problem)) showRefusal(o, note, addr, seconds)
@@ -915,11 +952,13 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         publishAndShow()
         val before = treeBefore?.rows ?: emptyList()
         val changes = SyncWords.changed(before, tree?.rows ?: emptyList())
+        record(outcome, SyncLog.entryFor(at, o, changes.map { SyncLog.Change(it.sid, it.title, it.kind.name.lowercase()) },
+            homeName, addr, seconds, SyncRunner.visible))
         val clock = java.time.format.DateTimeFormatter.ofPattern("HH:mm").format(java.time.LocalTime.now())
         val home = CopyAge.homeName(prefs.getString("home", null), address())
         runOnUiThread {
             showFoot(views.snackbar(SyncWords.snackTitle(home, clock), SyncWords.snackLine(o.sentAnswers, o.conflicts, changes.size),
-                if (changes.isEmpty()) null else { { openSheet(views.changedBody(changes) { sid -> closeSheet(); openLink(BurlLink(sid, null)) }) } }),
+                if (changes.isEmpty()) null else { { openEntry(at) } }),
                 hideAfterMs = 8_000)
         }
     }
@@ -1008,6 +1047,8 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     }
 
     private val multi by lazy { MultiScreens(this, screens) }
+    private val synclogs by lazy { SyncLogScreens(this, screens) }
+    private fun logFile(id: String = nb ?: "none") = File(nbDir(id), SyncLog.FILE)
     private var browse: Browse? = null
     // The frame m2 is drawn in, which m6's sheet rises over.
     private var listFrame: FrameLayout? = null
@@ -1627,6 +1668,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     private fun signedSync(note: String, key: PhoneKey) {
         clearFoot()
         if (!SyncRunner.begin(SyncCtx(tree, note, address(), signed = true))) return
+        keepAlive(note)
         showNotebook()
         val name = deviceName()
         SyncRunner.run(engine) {
@@ -1735,6 +1777,36 @@ class MainActivity : Activity(), SyncRunner.Viewer {
 
     private fun closeSheet() { sheet?.takeIf { !it.closed }?.close() }
 
+    // SYNCLOG y2: this notebook's syncs, newest first; a tap opens one (y3).
+    private var historyFrame: FrameLayout? = null
+    private fun openHistory() {
+        val home = CopyAge.homeName(prefs.getString("home", null), address())
+        val frame = FrameLayout(this)
+        frame.addView(synclogs.history(SyncLog.read(logFile()), prefs.getString("label", null) ?: "burl", home, System.currentTimeMillis(),
+            back = { historyFrame = null; showNotebook() },
+            onOpen = { e -> showEntrySheet(frame, e) }),
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        historyFrame = frame
+        showScreen(frame) { historyFrame = null; showNotebook() }
+    }
+
+    private fun showEntrySheet(frame: FrameLayout, e: SyncLog.Entry) {
+        sheet?.takeIf { !it.closed }?.close()
+        val opened = Sheet(this, screens, frame, synclogs.entry(e, System.currentTimeMillis()) { sid ->
+            sheet?.takeIf { !it.closed }?.close(); historyFrame = null; showNotebook(); openLink(BurlLink(sid, null))
+        }) { }
+        sheet = opened
+        opened.open()
+    }
+
+    // The entry written at `at`: the sheet over the notebook, as the
+    // snackbar's "See what" and the result notification open it.
+    private fun openEntry(at: Long) {
+        val e = SyncLog.find(logFile(), at) ?: return
+        val frame = notebookFrame ?: return
+        showEntrySheet(frame, e)
+    }
+
     // The bell's list (5-bell.png B). A row lands on its question as a burl
     // link does.
     private fun openBell() {
@@ -1832,6 +1904,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             // drawer keeps room for it: the pill, its margin, and a gap.
             bottomRoom = screens.dp(56 + 20 + 8),
             phone = phoneRow(),
+            history = HistoryRow(SyncLog.last(SyncLog.read(logFile()))) { closeDrawer(); openHistory() },
             count = Notebooks.headCount(books),
             onNotebooks = { showNotebooks() })
         frame.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -1851,6 +1924,16 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     private fun closeDrawer() {
         drawerView?.let { notebookFrame?.removeView(it) }
         drawerView = null
+    }
+
+    override fun onStart() {
+        super.onStart()
+        SyncRunner.visible = true
+    }
+
+    override fun onStop() {
+        SyncRunner.visible = false
+        super.onStop()
     }
 
     override fun onDestroy() {

@@ -87,6 +87,33 @@ fun main() {
         SyncRunner.detach(v)
     }
 
+    // SLEEP-2: the job hears every outcome, with or without a viewer, and a
+    // system stop does not leak into the next sync.
+    run {
+        val heard = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val l = object : SyncRunner.Listener { override fun finished(outcome: SyncRunner.Outcome) { heard.add(outcome.answer) } }
+        SyncRunner.listener = l
+        SyncRunner.begin(null)
+        SyncRunner.run(engine) { "ok:1" }
+        Thread.sleep(200)
+        check("the listener heard a sync no viewer saw", heard.toList(), listOf("ok:1"))
+        SyncRunner.takePending()
+        val v = Seen(); SyncRunner.attach(v)
+        SyncRunner.begin(null)
+        SyncRunner.run(engine) { "ok:2" }
+        v.got.await(5, TimeUnit.SECONDS)
+        Thread.sleep(100)
+        check("and one a viewer saw too", heard.toList(), listOf("ok:1", "ok:2"))
+        SyncRunner.detach(v)
+        SyncRunner.stoppedBySystem = true
+        SyncRunner.begin(null)
+        check("a new sync starts not stopped by the system", SyncRunner.stoppedBySystem, false)
+        SyncRunner.run(engine) { "ok:3" }
+        Thread.sleep(200)
+        SyncRunner.listener = null
+        SyncRunner.takePending()
+    }
+
     if (failures > 0) { println("$failures failures"); System.exit(1) }
     println("all ok")
 }

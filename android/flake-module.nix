@@ -252,6 +252,12 @@
           # SLEEP-1: a sync belongs to the process, not to the Activity.
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/SyncRunner.kt test/SyncRunnerTest.kt -d syncrunner-test.jar
           java -cp syncrunner-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar SyncRunnerTestKt
+          # SLEEP-2: the words of the sync's notifications.
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/SyncNotice.kt app/src/co/burl/droid/SyncWords.kt app/src/co/burl/droid/SyncOutcome.kt app/src/co/burl/droid/TreeModel.kt app/src/co/burl/droid/BurlLink.kt app/src/co/burl/droid/Patterns.kt test/SyncNoticeTest.kt -d syncnotice-test.jar
+          java -cp syncnotice-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar SyncNoticeTestKt
+          # SYNCLOG: one entry per sync, the newest 200 kept.
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/SyncLog.kt app/src/co/burl/droid/SyncWords.kt app/src/co/burl/droid/SyncOutcome.kt app/src/co/burl/droid/TreeModel.kt app/src/co/burl/droid/BurlLink.kt app/src/co/burl/droid/Patterns.kt test/SyncLogTest.kt -d synclog-test.jar
+          java -cp synclog-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar SyncLogTestKt
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/SheetGeometry.kt test/SheetGeometryTest.kt -d sheet-test.jar
           java -cp sheet-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar SheetGeometryTestKt
           # Every regex the app compiles, compiled again with ICU4C, the
@@ -301,6 +307,15 @@
           # And PhoneKey.sign(byte[]) (DROID-KEY).
           awk '/Class descriptor/ { inside = /Lco\/burl\/droid\/PhoneKey;/ } inside && /name *: \x27sign\x27/ { found = 1 } END { exit !found }' dex.txt \
             || { echo "R8 dropped PhoneKey.sign, which libburl calls by name"; exit 1; }
+          # Every component the manifest names must keep its no-argument constructor,
+          # which Android calls by reflection: read back off the dex, for each
+          # <service> and <receiver> the manifest declares.
+          comps=$(sed -n 's/.*<\(service\|receiver\)[^>]*android:name="\.\([A-Za-z0-9_]*\)".*/\2/p' AndroidManifest.xml)
+          [ -n "$comps" ] || { echo "read no <service> or <receiver> off AndroidManifest.xml"; exit 1; }
+          for c in $comps; do
+            awk -v c="$c" '/Class descriptor/ { inside = ($0 ~ "Lco/burl/droid/" c ";") } inside && /name *: '"'"'<init>'"'"'/ { found = 1 } END { exit !found }' dex.txt \
+              || { echo "R8 dropped $c's constructor, which Android calls to create the manifest component"; exit 1; }
+          done
           echo "dex keeps the bridge's annotation, Engine's $n JNI methods ("$ms"), PullProgress.onProgress and PhoneKey.sign"
           # The launcher icon's three layers, from ui/assets/burl.svg's two
           # groups (REVIEW 1649, Paul: B). An adaptive layer is 108 units with
