@@ -32,6 +32,7 @@ require "./burl_ui/fonts"
 require "./burl_ui/router_state"
 require "./burl_ui/router_draw"
 require "./burl_ui/router_form"
+require "./burl_ui/router_start"
 require "./burl_ui/router_input"
 require "./burl_ui/clipboard"
 
@@ -147,6 +148,27 @@ module Burl
         true
       end
 
+      # "Start the service now": a click starts `burl-backend router` as its own process, and while it is
+      # starting each frame looks at how it is going (`StartAttempt#poll`): up, ended, or out of time.
+      private def self.drive_start(attempt : StartAttempt?, proc : Process?, state : State, buttons : Draw::Buttons,
+                                   launcher : ServiceLauncher) : {StartAttempt?, Process?}
+        clicked = Raylib.mouse_button_pressed?(Raylib::MouseButton::Left.to_i)
+        if !state.running && clicked && buttons.start.enabled? && buttons.start.hit?(Raylib.get_mouse_x, Raylib.get_mouse_y)
+          begin
+            return {StartAttempt.starting, launcher.start}
+          rescue ex : ServiceLauncher::Missing | File::Error | IO::Error
+            return {StartAttempt.failed(ex.message.to_s), nil}
+          end
+        end
+        return {attempt, proc} unless attempt
+        # Crystal reaps a child from a fiber, and this loop only ever blocks in raylib, so without a yield
+        # `terminated?` stays false for a service that has already exited (the real-display pass saw the
+        # window sit on "Starting..." after the service had refused and gone).
+        Fiber.yield
+        exited = launcher.exit_status.try { |status| "burl-backend stopped (exit #{status.exit_code}): #{launcher.last_line}" }
+        {attempt.poll(state.running, exited), proc}
+      end
+
       # One frame of input for a window that talks to a service: a click on a button or a field, and
       # the keys into the attach form. Returns the form (nil once it is closed) and whether the list
       # should be asked for again now, because an attach just went through. A service that is gone
@@ -200,13 +222,17 @@ module Burl
         # one the list is read from.
         client = Burl::Router::Control::Client.new
         form : AttachForm? = fixture_source.try(&.form)
+        # "Start the service now": what the window knows while it waits for a service it started.
+        attempt : StartAttempt? = fixture_source.try(&.start)
+        proc : Process? = nil
+        launcher = ServiceLauncher.new
         asked = Time.instant
         frames = 0
         # Capture attempts so far, and how many of the first are forced black (a test knob).
         attempts = 0
         forced_black = test_black
         until Raylib.close_window?
-          if !fixture && Time.instant - asked >= REFRESH
+          if !fixture && Time.instant - asked >= (attempt.try(&.starting?) ? 0.5.seconds : REFRESH)
             state = source.state
             asked = Time.instant
           end
@@ -217,6 +243,7 @@ module Burl
               state = source.state
               asked = Time.instant
             end
+            attempt, proc = drive_start(attempt, proc, state, buttons, launcher)
           end
           capturing = shot && frames + 1 >= shot_frames
           taken : Raylib::Image? = nil
@@ -224,7 +251,7 @@ module Burl
           if capturing && attempts < forced_black
             Raylib.clear_background(Raylib::BLACK)
           else
-            Draw.frame(state, width, height, faces, buttons, form)
+            Draw.frame(state, width, height, faces, buttons, form, attempt)
           end
           # The frame is read here, before the swap. What the window holds after `end_drawing` is the back
           # buffer, which GL leaves undefined once it has been swapped, so reading it there can return a

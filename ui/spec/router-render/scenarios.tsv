@@ -9,3 +9,6 @@ router-6-service-down	840x560
 # service's refusal shown in the form.
 router-2-attach	840x560
 router-2-refused	840x560
+# ROUTER-4b-3: "Start the service now" (frame router-6): while the service starts, and when it did not.
+router-6-starting	840x560
+router-6-start-failed	840x560

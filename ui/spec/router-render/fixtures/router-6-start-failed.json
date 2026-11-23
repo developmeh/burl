@@ -1,0 +1,5 @@
+{"running": false, "seen": "14:31", "entries": [
+  {"name": "Recipes", "path": "~/notes/recipes.burl", "address": "/n/recipes/", "state": "not serving"},
+  {"name": "Work", "path": "~/notes/work.burl", "address": "/n/work/", "state": "not serving"}
+],
+ "start": {"error": "burl-backend stopped (exit 1): the control socket /run/user/1000/burl-router.sock is already in use"}}
