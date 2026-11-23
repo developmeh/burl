@@ -189,18 +189,23 @@ object SyncWords {
     // sync could not start, in words that name the fix and the machine, in
     // place of the engine's own sentence (at the 2026-11-22 run it showed
     // "unexpected end of http"). Anything not listed is shown as it was.
-    fun connectProblem(problem: String, home: String): String {
+    // `name` is home's name, which a first connect does not know yet: then
+    // the machine is "the machine at <address>", never the bare address.
+    fun connectProblem(problem: String, name: String?, address: String): String {
+        val known = name?.trim()?.takeIf { it.isNotEmpty() }
+        val home = known ?: "the machine at ${address.substringAfter("://").substringBefore('/')}"
+        val atStart = home.replaceFirstChar { it.uppercase() }
         val p = problem.lowercase()
         return when {
             "unexpected end of" in p || "connection reset" in p ->
-                "$home answered, but not as burl: something at that address closed the connection without answering. " +
+                "$atStart answered, but not as burl: something at that address closed the connection without answering. " +
                     "On $home, open burl’s Serve, tick “Allow connections from other devices”, then Start."
             // The phone's answer to a wrong or stale code is Host#admit's "a current
             // code is required"; "wrong code" is the browser session's.
             "a current code is required" in p || "wrong code" in p -> "The code changed: type the one $home shows now."
             "forking is disabled" in p -> "On $home, Serve does not share notebooks: run it from burl, not burl-backend serve."
             "no window to accept a pair" in p ->
-                "$home serves from the command line, which cannot accept a pair: serve from burl to pair."
+                "$atStart serves from the command line, which cannot accept a pair: serve from burl to pair."
             else -> problem
         }
     }
