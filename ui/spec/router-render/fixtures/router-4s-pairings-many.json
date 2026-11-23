@@ -1,0 +1,12 @@
+{"running": true, "entries": [
+  {"name": "Recipes", "path": "~/notes/recipes.burl", "address": "/n/recipes/", "state": "serving"},
+  {"name": "Work", "path": "~/notes/work.burl", "address": "/n/work/", "state": "serving"}
+],
+ "status": {"host": "nixos", "bind": "0.0.0.0", "port": 7374, "all_interfaces": true, "up_seconds": 277200, "notebooks": 2, "serving": 2, "lan_saved": true},
+ "selected": "Recipes",
+ "pairs": {"notebook": "Recipes", "code": "482913", "code_left": 21,
+  "requests": [{"id": "r1", "fingerprint": "SHA256:Z4qCqEEvwWkq0Tgt4pHsCnoEXqKvEp6PYkoRQ0X2dEM", "name": "pauls-pixel", "address": "192.168.1.61", "seconds_left": 96},
+               {"id": "r2", "fingerprint": "SHA256:kLvQ9mhX3bT2wYp8aN5dRfGcUe7JsZ1oHiVxM0nEqAw", "name": "guest-laptop", "address": "192.168.1.88", "seconds_left": 71},
+               {"id": "r3", "fingerprint": "SHA256:a1B2c3D4e5F6g7H8i9J0kLmNoPqRsTuVwXyZ0123456", "name": "kitchen-tablet", "address": "192.168.1.90", "seconds_left": 12}],
+  "keys": [{"fingerprint": "SHA256:kLvQ9mhX3bT2wYp8aN5dRfGcUe7JsZ1oHiVxM0nEqAw", "name": "pauls-mbp", "stopped": false},
+           {"fingerprint": "SHA256:a1B2c3D4e5F6g7H8i9J0kLmNoPqRsTuVwXyZ0123456", "name": "kitchen-tablet", "stopped": true}]}}

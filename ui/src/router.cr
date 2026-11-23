@@ -34,6 +34,7 @@ require "./burl_ui/router_draw"
 require "./burl_ui/router_form"
 require "./burl_ui/router_start"
 require "./burl_ui/router_input"
+require "./burl_ui/router_pairs"
 require "./burl_ui/clipboard"
 
 module Burl
@@ -208,6 +209,7 @@ module Burl
         unless state.running
           panels.form = nil
           panels.dialog = nil
+          panels.pairs = nil
           panels.selected = nil
           return false
         end
@@ -215,11 +217,15 @@ module Burl
         my = Raylib.get_mouse_y
         clicked = Raylib.mouse_button_pressed?(Raylib::MouseButton::Left.to_i)
         panels.selected = nil unless panels.selected.try { |name| state.entries.any? { |entry| entry.name == name } }
+        panels.pairs = nil unless panels.pairs.try { |page| state.entries.any? { |entry| entry.name == page.name } }
         if dialog = panels.dialog
           return interact_dialog(panels, dialog, buttons, client, mx, my, clicked)
         end
         if form = panels.form
           return interact_form(panels, form, buttons, client, mx, my, clicked)
+        end
+        if page = panels.pairs
+          return interact_pairs(panels, page, state, buttons, client, mx, my, clicked)
         end
         return false unless clicked
         if buttons.attach.enabled? && buttons.attach.hit?(mx, my)
@@ -227,6 +233,9 @@ module Burl
         elsif buttons.detach.enabled? && buttons.detach.hit?(mx, my)
           selected = state.entries.find { |entry| entry.name == panels.selected }
           panels.dialog = selected.try { |entry| DetachDialog.for(entry) }
+        elsif buttons.pairings.enabled? && buttons.pairings.hit?(mx, my)
+          selected = state.entries.find { |entry| entry.name == panels.selected }
+          panels.pairs = selected.try { |entry| PairsPage.read(entry, client) }
         elsif state.status && inside?(buttons.lan_tick, mx, my)
           # The tick: flip the saved choice; the next `status` shows it, and "Restart the service" appears.
           panels.lan_error = LanChoice.for(state.status.not_nil!).submit! { |args| client.call("set-lan", args) }
@@ -253,9 +262,50 @@ module Burl
         elsif buttons.detach_go.hit?(mx, my)
           if dialog.submit! { |name| client.call("detach", {"name" => name}) }
             panels.dialog = nil
+            panels.pairs = nil
             panels.selected = nil
             return true
           end
+        end
+        false
+      end
+
+      # The pairings page (frame router-4s): back to the list, Detach, the code's Copy, and for each waiting request
+      # Allow or Reject, for each key Stop or Start and Remove link, whose confirmation (frame router-7) takes
+      # the clicks while it is open. A press the service does not allow leaves its sentence on the page. Returns
+      # whether the list should be asked for again now, because a link or a request just changed what it says.
+      private def self.interact_pairs(panels : Panels, page : PairsPage, state : State, buttons : Draw::Buttons,
+                                      client : Burl::Router::Control::Client, mx : Int32, my : Int32, clicked : Bool) : Bool
+        return false unless clicked
+        hits = buttons.pairs_hits
+        if removing = page.removing
+          if PairsHits.inside?(hits.remove_cancel, mx, my)
+            page.cancel_remove
+          elsif PairsHits.inside?(hits.remove_go, mx, my)
+            return page.remove!(client)
+          elsif PairsHits.inside?(hits.remove_stop, mx, my)
+            page.cancel_remove
+            return page.stop!(removing.fingerprint, client)
+          end
+          return false
+        end
+        if PairsHits.inside?(hits.back, mx, my)
+          panels.pairs = nil
+        elsif PairsHits.inside?(hits.detach, mx, my)
+          entry = state.entries.find { |candidate| candidate.name == page.name }
+          panels.dialog = entry.try { |found| DetachDialog.for(found) }
+        elsif PairsHits.inside?(hits.copy_code, mx, my)
+          RaylibWidgets::Clipboard.write(page.code)
+        elsif id = PairsHits.find(hits.allow, mx, my)
+          return page.allow!(id, Burl::Identity::Store.new, client)
+        elsif id = PairsHits.find(hits.reject, mx, my)
+          return page.reject!(id, client)
+        elsif key = PairsHits.find(hits.stop, mx, my)
+          return page.stop!(key, client)
+        elsif key = PairsHits.find(hits.start, mx, my)
+          return page.start!(key, client)
+        elsif key = PairsHits.find(hits.remove, mx, my)
+          page.ask_remove(key)
         end
         false
       end
@@ -315,6 +365,7 @@ module Burl
         until Raylib.close_window?
           if !fixture && Time.instant - asked >= (panels.attempt.try(&.starting?) || panels.restart ? 0.5.seconds : REFRESH)
             state = source.state
+            panels.pairs.try(&.reload!(client))
             asked = Time.instant
           end
           unless fixture

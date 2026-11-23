@@ -2,6 +2,7 @@ require "json"
 require "burl-backend/burl/router/control"
 require "burl-backend/burl/router/settings"
 require "./router_status"
+require "burl-backend/burl/router/wire"
 require "./router_form"
 require "./router_start"
 
@@ -26,6 +27,37 @@ module Burl
         end
       end
 
+      # What the list says under a notebook's name (frame router-3): how many keys are linked in it, how many
+      # requests wait on it, and when this service last saw one of its keys sign in (Unix seconds; nil if it has
+      # not since it started).
+      struct Summary
+        include JSON::Serializable
+
+        getter keys : Int32
+        getter waiting : Int32
+        getter last_sync : Int64?
+
+        def initialize(@keys : Int32, @waiting : Int32, @last_sync : Int64? = nil)
+        end
+
+        # One entry per notebook the service is serving, from its `links` and `pairs` answers. A service that
+        # does not answer, or answers with something this cannot read, says nothing: the list then shows no
+        # counts rather than wrong ones.
+        def self.read(entries : Array(Entry), client : Burl::Router::Control::Client) : Hash(String, Summary)
+          summaries = {} of String => Summary
+          serving = entries.select { |entry| entry.state == "serving" }
+          return summaries if serving.empty?
+          waiting = Array(Burl::Router::Pending).from_json(client.call("pairs").to_json).group_by(&.notebook)
+          serving.each do |entry|
+            links = Array(Burl::Router::LinkRow).from_json(client.call("links", {"name" => entry.name}).to_json)
+            summaries[entry.name] = new(links.size, waiting[entry.name]?.try(&.size) || 0, links.compact_map(&.last_synced).max?)
+          end
+          summaries
+        rescue Burl::Router::Refused | Burl::Router::Control::Down | Burl::Router::Control::Slow | JSON::ParseException | JSON::SerializableError
+          {} of String => Summary
+        end
+      end
+
       # Everything one frame draws, taken at one moment.
       struct State
         include JSON::Serializable
@@ -40,9 +72,12 @@ module Burl
         getter seen : String?
         # What `status` said, when the service answers it.
         getter status : ServiceStatus?
+        # What each served notebook's row says about its keys and waiting requests.
+        getter summaries : Hash(String, Summary) = {} of String => Summary
 
         def initialize(@running : Bool, @entries : Array(Entry),
-                       @problem : String? = nil, @seen : String? = nil, @status : ServiceStatus? = nil)
+                       @problem : String? = nil, @seen : String? = nil, @status : ServiceStatus? = nil,
+                       @summaries : Hash(String, Summary) = {} of String => Summary)
         end
       end
 
@@ -60,7 +95,8 @@ module Burl
 
         def state : State
           reply = @client.call("list")
-          State.new(true, Array(Entry).from_json(reply.to_json), status: service_status)
+          entries = Array(Entry).from_json(reply.to_json)
+          State.new(true, entries, status: service_status, summaries: Summary.read(entries, @client))
         rescue Burl::Router::Control::Down | Burl::Router::Control::Slow
           State.new(false, saved)
         rescue ex : Burl::Router::Refused
@@ -117,7 +153,12 @@ module Burl
             entry = @state.entries.find { |candidate| candidate.name == name } || raise "fixture detach names no entry: #{name.inspect}"
             DetachDialog.for(entry, detach_spec["error"]?.try(&.as_s?))
           end
-          @panels = Panels.new(@form, dialog, selected, @start, nil, JSON.parse(json)["lan_error"]?.try(&.as_s?))
+          pairs = JSON.parse(json)["pairs"]?.try do |pairs_spec|
+            name = pairs_spec["notebook"]?.try(&.as_s?)
+            entry = @state.entries.find { |candidate| candidate.name == name } || raise "fixture pairs names no entry: #{name.inspect}"
+            PairsPage.from_fixture(pairs_spec, entry)
+          end
+          @panels = Panels.new(@form, dialog, selected, @start, nil, JSON.parse(json)["lan_error"]?.try(&.as_s?), pairs)
         end
 
         def state : State

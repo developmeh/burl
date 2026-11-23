@@ -6,6 +6,7 @@ require "./router_state"
 require "./router_form"
 require "./router_start"
 require "./router_panels"
+require "./router_pairs_draw"
 
 module Burl
   module UI
@@ -46,6 +47,9 @@ module Burl
           getter submit : RaylibWidgets::Button
           getter cancel : RaylibWidgets::Button
           getter detach : RaylibWidgets::Button
+          getter pairings : RaylibWidgets::Button
+          # Where the pairings page drew its controls (`PairsDraw`), so a click finds them.
+          getter pairs_hits = PairsHits.new
           getter detach_go : RaylibWidgets::Button
           getter detach_cancel : RaylibWidgets::Button
           getter restart : RaylibWidgets::Button
@@ -64,6 +68,7 @@ module Burl
             @submit = RaylibWidgets::Button.new("Attach", "router-attach-go", 100, 32, true)
             @cancel = RaylibWidgets::Button.new("Cancel", "router-attach-cancel", 100, 32, true)
             @detach = RaylibWidgets::Button.new("Detach...", "router-detach", 120, 30, false)
+            @pairings = RaylibWidgets::Button.new("Pairings...", "router-pairings", 130, 30, false)
             @detach_go = RaylibWidgets::Button.new("Detach", "router-detach-go", 130, 34, true)
             @detach_cancel = RaylibWidgets::Button.new("Cancel", "router-detach-cancel", 110, 34, true)
             @restart = RaylibWidgets::Button.new("Restart the service", "router-restart", 190, 30, true)
@@ -79,12 +84,21 @@ module Burl
           attempt = panels.attempt
           Raylib.clear_background(Palette.background)
           title_bar(width, faces)
+          if (page = panels.pairs) && state.running
+            PairsDraw.page(page, state.status, width, height, faces, buttons.pairs_hits)
+            if removing = page.removing
+              PairsDraw.remove_dialog(removing, page.path, width, height, faces, buttons.pairs_hits)
+            end
+            detach_dialog(panels.dialog.not_nil!, width, height, faces, buttons) if panels.dialog
+            status_bar(state, width, height, faces)
+            return
+          end
           heading(state, width, faces)
           y = ROWS_TOP
           buttons.row_boxes.clear
           state.entries.each do |entry|
             row(entry, y, width, faces, entry.name == panels.selected,
-              state.status.try { |status| status.scope_text unless status.all_interfaces })
+              state.status.try { |status| status.scope_text unless status.all_interfaces }, state.summaries[entry.name]?)
             buttons.row_boxes << {entry.name, MARGIN, y, width - 2 * MARGIN, ROW_H}
             y += ROW_H + ROW_GAP
           end
@@ -100,13 +114,16 @@ module Burl
             attach_form(form, [y, height - STATUS_H - FORM_H - 8].min, width, faces, buttons)
           else
             buttons.detach.enabled = state.running && !panels.selected.nil?
+            buttons.pairings.enabled = state.running && !panels.selected.nil?
             buttons.copy.enabled = state.running && !panels.selected.nil? && !state.status.nil?
             buttons.attach.place(MARGIN, y + 4)
             buttons.detach.place(MARGIN + 190 + 10, y + 4)
-            buttons.copy.place(MARGIN + 190 + 10 + 120 + 10, y + 4)
+            buttons.pairings.place(MARGIN + 190 + 10 + 120 + 10, y + 4)
+            buttons.copy.place(MARGIN + 190 + 10 + 120 + 10 + 130 + 10, y + 4)
             button(buttons.attach, faces) if state.running
             if state.running
               buttons.detach.enabled? ? primary_button(buttons.detach, faces) : button(buttons.detach, faces)
+              buttons.pairings.enabled? ? primary_button(buttons.pairings, faces) : button(buttons.pairings, faces)
               button(buttons.copy, faces)
             end
             if state.running && (status = state.status)
@@ -172,7 +189,7 @@ module Burl
         end
 
         private def self.row(entry : Entry, y : Int32, width : Int32, faces : Faces, selected : Bool = false,
-                             scope : String? = nil) : Nil
+                             scope : String? = nil, summary : Summary? = nil) : Nil
           w = width - 2 * MARGIN
           outline(MARGIN, y, w, ROW_H, selected ? Raylib::SKYBLUE : Chrome.border_quiet)
           outline(MARGIN + 1, y + 1, w - 2, ROW_H - 2, Raylib::SKYBLUE) if selected
@@ -180,11 +197,22 @@ module Burl
           text(faces.mono, entry.address, MARGIN + 16, y + 36, 12, Palette.muted)
           text(faces.mono, entry.path, MARGIN + 16, y + 52, 12, Palette.muted)
           pill(entry.state, state_color(entry.state), MARGIN + 330, y + 10, faces)
+          summary_line(summary, entry, MARGIN + 330 + width_of(faces.regular, entry.state, 13) + 20 + 12, y + 10, faces)
           if detail = entry.detail
             text(faces.regular, detail, MARGIN + 330, y + 44, 13, Palette.muted)
           end
           # A serving notebook says who reaches it when the service listens on loopback only (frame router-8).
           text(faces.regular, scope, MARGIN + 330, y + 44, 13, Palette.muted) if scope && entry.detail.nil? && entry.state == "serving"
+        end
+
+        # Beside the state pill (frame router-3): how many keys are paired, and an amber "N waiting" when requests
+        # wait on the notebook. Nothing for a notebook the service did not report on.
+        private def self.summary_line(summary : Summary?, entry : Entry, x : Int32, y : Int32, faces : Faces) : Nil
+          return unless summary && entry.state == "serving"
+          label = summary.keys == 0 ? "no key paired yet" : "#{summary.keys} key#{summary.keys == 1 ? "" : "s"} paired"
+          text(faces.regular, label, x, y + 4, 13, Palette.muted)
+          return if summary.waiting == 0
+          pill("#{summary.waiting} waiting", Palette.remark, x + width_of(faces.regular, label, 13) + 14, y, faces)
         end
 
         # Frame router-2: the form that attaches a notebook, in the place the
@@ -373,7 +401,9 @@ module Burl
           Raylib.draw_rectangle(0, y, width, 1, Chrome.rule)
           line = if state.running
                    n = state.entries.size
-                   state.status.try(&.bar_text(n)) || "service running - #{n} notebook#{n == 1 ? "" : "s"}"
+                   base = state.status.try(&.bar_text(n)) || "service running - #{n} notebook#{n == 1 ? "" : "s"}"
+                   needs = state.summaries.values.sum(&.waiting)
+                   needs > 0 ? "#{base} - #{needs} need#{needs == 1 ? "s" : ""} you" : base
                  else
                    "service not running#{state.seen ? " - last seen #{state.seen}" : ""}"
                  end
