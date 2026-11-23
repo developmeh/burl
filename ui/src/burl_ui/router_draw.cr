@@ -3,6 +3,7 @@ require "raylib-widgets/button"
 require "./palette"
 require "./chrome"
 require "./router_state"
+require "./router_form"
 
 module Burl
   module UI
@@ -19,15 +20,20 @@ module Burl
       # What is not drawn yet, and why: the frames' "2 keys paired", "last
       # sync" and "1 waiting to pair" come from the service's pairing
       # state, which ROUTER-3 and ROUTER-5 build, so they are left out
-      # rather than invented; and the buttons are drawn greyed until
-      # ROUTER-4b gives them something to do.
+      # rather than invented. "Attach a notebook..." is enabled while a
+      # service answers and opens the form of frame router-2 (ROUTER-4b,
+      # slice 1); "Copy address" and "Start the service now" stay greyed
+      # until the slices that give them something to do.
       module Draw
-        MARGIN   = 24
-        BAR_H    = 28
-        STATUS_H = 24
-        ROW_H    = 74
-        ROW_GAP  =  8
-        ROWS_TOP = 84
+        MARGIN   =  24
+        BAR_H    =  28
+        STATUS_H =  24
+        ROW_H    =  74
+        ROW_GAP  =   8
+        ROWS_TOP =  84
+        FORM_H   = 250
+        FIELD_H  =  28
+        NAME_W   = 250
 
         # The buttons, placed by `layout`, so a later slice's input finds
         # them where they are drawn.
@@ -35,15 +41,26 @@ module Burl
           getter attach : RaylibWidgets::Button
           getter copy : RaylibWidgets::Button
           getter start : RaylibWidgets::Button
+          getter submit : RaylibWidgets::Button
+          getter cancel : RaylibWidgets::Button
+          # Where the form's two fields are drawn, as {x, y, w, h}, so a click finds them.
+          property path_box : {Int32, Int32, Int32, Int32} = {0, 0, 0, 0}
+          property name_box : {Int32, Int32, Int32, Int32} = {0, 0, 0, 0}
 
           def initialize
             @attach = RaylibWidgets::Button.new("Attach a notebook...", "router-attach", 190, 30, false)
             @copy = RaylibWidgets::Button.new("Copy address", "router-copy", 150, 30, false)
             @start = RaylibWidgets::Button.new("Start the service now", "router-start", 190, 30, false)
+            @submit = RaylibWidgets::Button.new("Attach", "router-attach-go", 100, 32, true)
+            @cancel = RaylibWidgets::Button.new("Cancel", "router-attach-cancel", 100, 32, true)
           end
         end
 
-        def self.frame(state : State, width : Int32, height : Int32, faces : Faces, buttons : Buttons) : Nil
+        # `form` is the attach form when it is open: it takes the place of the
+        # button row, as frame router-2 draws it, and sits above the status
+        # line however long the list is.
+        def self.frame(state : State, width : Int32, height : Int32, faces : Faces, buttons : Buttons,
+                       form : AttachForm? = nil) : Nil
           Raylib.clear_background(Palette.background)
           title_bar(width, faces)
           heading(state, width, faces)
@@ -59,10 +76,15 @@ module Burl
           elsif state.entries.empty?
             y = empty_note(y, faces)
           end
-          buttons.attach.place(MARGIN, y + 4)
-          buttons.copy.place(MARGIN + 190 + 10, y + 4)
-          button(buttons.attach, faces) if state.running
-          button(buttons.copy, faces) if state.running
+          buttons.attach.enabled = state.running
+          if form && state.running
+            attach_form(form, [y, height - STATUS_H - FORM_H - 8].min, width, faces, buttons)
+          else
+            buttons.attach.place(MARGIN, y + 4)
+            buttons.copy.place(MARGIN + 190 + 10, y + 4)
+            button(buttons.attach, faces) if state.running
+            button(buttons.copy, faces) if state.running
+          end
           status_bar(state, width, height, faces)
         end
 
@@ -123,6 +145,74 @@ module Burl
           if detail = entry.detail
             text(faces.regular, detail, MARGIN + 330, y + 44, 13, Palette.muted)
           end
+        end
+
+        # Frame router-2: the form that attaches a notebook, in the place the
+        # button row takes. There is no "Choose..." button yet (a file picker
+        # is its own slice); the path is typed or pasted.
+        private def self.attach_form(form : AttachForm, y : Int32, width : Int32, faces : Faces, buttons : Buttons) : Nil
+          x = MARGIN
+          w = width - 2 * MARGIN
+          Raylib.draw_rectangle(x, y, w, FORM_H, Palette.embed_band)
+          outline(x, y, w, FORM_H, Raylib::SKYBLUE)
+          outline(x + 1, y + 1, w - 2, FORM_H - 2, Raylib::SKYBLUE)
+          text(faces.bold, "Attach a notebook", x + 16, y + 14, 16, Palette.text)
+          text(faces.regular, "File", x + 16, y + 44, 12, Palette.muted)
+          buttons.path_box = {x + 16, y + 62, w - 32, FIELD_H}
+          field(form.path, form.focus == AttachForm::FOCUS_PATH, buttons.path_box, faces)
+          text(faces.regular, "Name on the address", x + 16, y + 98, 12, Palette.muted)
+          buttons.name_box = {x + 16, y + 116, NAME_W, FIELD_H}
+          field(form.name, form.focus == AttachForm::FOCUS_NAME, buttons.name_box, faces)
+          text(faces.mono, form.address, x + 16 + NAME_W + 14, y + 122, 12, Palette.muted)
+          if error = form.error
+            lines = wrap(error, w - 32, faces.regular, 13)
+            lines.first(3).each_with_index { |line, i| text(faces.regular, line, x + 16, y + 156 + i * 17, 13, Chrome.error) }
+          else
+            text(faces.regular, "Attaching opens the file read-only to check it is a burl notebook and read its root.", x + 16, y + 156, 13, Palette.muted)
+            text(faces.regular, "Receiving is off: this notebook can be fetched, and nothing can be sent back into it.", x + 16, y + 173, 13, Palette.muted)
+          end
+          buttons.submit.place(x + 16, y + 208)
+          buttons.cancel.place(x + 16 + 100 + 10, y + 208)
+          primary_button(buttons.submit, faces)
+          button(buttons.cancel, faces)
+        end
+
+        # A one-line input: its text clipped to the box (scrolled to the
+        # caret), and a caret in the one that has the keyboard.
+        private def self.field(edit : RaylibWidgets::LineEdit, focused : Bool, box : {Int32, Int32, Int32, Int32}, faces : Faces) : Nil
+          x, y, w, h = box
+          Raylib.draw_rectangle(x, y, w, h, Palette.background)
+          outline(x, y, w, h, Chrome.border)
+          inner = w - 16
+          shown = edit.shown_text(inner) { |s| width_of(faces.mono, s, 13) }
+          text(faces.mono, shown, x + 8, y + 7, 13, Chrome.ink)
+          return unless focused
+          offset = width_of(faces.mono, edit.text[edit.view_start, edit.caret - edit.view_start], 13)
+          Raylib.draw_rectangle(x + 8 + offset, y + 5, 1, h - 10, Chrome.ink)
+        end
+
+        # `text` broken into lines no wider than `max` pixels, at spaces.
+        private def self.wrap(text : String, max : Int32, face : Raylib::Font, size : Int32) : Array(String)
+          lines = [] of String
+          current = ""
+          text.split(' ').each do |word|
+            candidate = current.empty? ? word : "#{current} #{word}"
+            if width_of(face, candidate, size) > max && !current.empty?
+              lines << current
+              current = word
+            else
+              current = candidate
+            end
+          end
+          lines << current unless current.empty?
+          lines
+        end
+
+        private def self.primary_button(button : RaylibWidgets::Button, faces : Faces) : Nil
+          b = button.bounds
+          Raylib.draw_rectangle(b.x, b.y, b.w, b.h, Raylib::SKYBLUE)
+          outline(b.x, b.y, b.w, b.h, Chrome.border)
+          text(faces.regular, button.label, b.x + 14, b.y + 8, 14, Chrome.ink)
         end
 
         private def self.down_band(y : Int32, width : Int32, faces : Faces, buttons : Buttons) : Int32

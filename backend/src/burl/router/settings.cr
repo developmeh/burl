@@ -160,10 +160,17 @@ module Burl
         real
       end
 
-      private def default_name(real : String) : String
-        base = File.basename(real, ".burl").downcase.gsub(/[^a-z0-9]+/, "-").strip('-')
+      # The address part a file name makes, or nil when it has no letters or digits to make one from.
+      # Public so the router window can show the name it will send before it sends it (ROUTER-4b).
+      def self.suggested_name(file : String) : String?
+        base = File.basename(file, ".burl").downcase.gsub(/[^a-z0-9]+/, "-").strip('-')
         base = base[0, 63].strip('-')
-        if base.empty?
+        base.empty? ? nil : base
+      end
+
+      private def default_name(real : String) : String
+        base = Settings.suggested_name(real)
+        if base.nil?
           raise Refused.new("#{File.basename(real)} has no letters or digits to make an address from; " \
                             "give it a name: attach #{real}=NAME")
         end
