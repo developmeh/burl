@@ -25,7 +25,7 @@
 # Layout of the tree (and of an install under a prefix; install.sh
 # copies it as it stands):
 #   bin/              launchers (`launcher.sh`); `burl` -> `burl-ui`
-#   libexec/burl/     the three binaries
+#   libexec/burl/     the four binaries (burl-router is the router window)
 #   lib/burl/         their libraries -- never lib/ itself: /usr/local/lib
 #                     is in Ubuntu's ld.so.conf, and after an `ldconfig`
 #                     our libssl would become everyone's (note 461)
@@ -81,6 +81,8 @@
         ui=${config.packages.burl-ui}/bin/.burl-ui-wrapped
         mcp=${config.packages.burl-mcp}/bin/burl-mcp
         backend=${config.packages.burl-backend}/bin/burl-backend
+        # The router window (plan 1629): the same raylib program as burl-ui, so the same libraries.
+        router=${config.packages.burl-ui}/bin/.burl-router-wrapped
 
         # The libraries this replaces must be the ones the binaries
         # resolve today; a swap of a differently configured gc would be a
@@ -104,7 +106,7 @@
             chmod u+w "$out_lib/$soname"
           done
         }
-        for b in $ui $mcp $backend; do
+        for b in $ui $mcp $backend $router; do
           n=$(basename $b); n=''${n#.}; n=''${n%-wrapped}
           cp -L $b $out/libexec/burl/$n
           chmod u+w $out/libexec/burl/$n
@@ -171,7 +173,7 @@
         # uploads an installer of its own any more.
         install -m 755 ${../../install.sh} $out_lib/install.sh
 
-        for n in burl-ui burl-mcp burl-backend; do
+        for n in burl-ui burl-mcp burl-backend burl-router; do
           substitute ${./launcher.sh} $out/bin/$n --subst-var-by bin $n
           chmod 755 $out/bin/$n
         done
@@ -354,6 +356,34 @@
         # full check while burl-dist-linux could not be built (burl-fb,
         # 2026-10-14).
         burl-dist-linux = config.packages.burl-dist-linux;
+
+        # What the tarball holds, by program (plan 1629, ROUTER-9). The tree's loop over the programs was
+        # written for burl-ui, burl-mcp and burl-backend (2026-10-14) and so left out burl-router, the router
+        # window, which came later: a Linux user without Nix had a router service and no window for it. Each
+        # program must have its launcher and a patched binary, and the window's launcher must make the same
+        # display checks burl-ui's does, since both open a GLFW window. The launcher answers a Wayland-only
+        # session before it runs anything, so no window is opened here.
+        burl-dist-linux-programs = pkgs.runCommand "burl-dist-linux-programs" {
+          nativeBuildInputs = [ pkgs.patchelf ];
+        } ''
+          # +e: the launcher's exit status is the thing read.
+          set +e -uo pipefail
+          tree=${config.packages.burl-dist-linux.passthru.tree}
+          for n in burl-ui burl-mcp burl-backend burl-router; do
+            [ -x "$tree/bin/$n" ] || { echo "programs: the tarball has no launcher bin/$n"; exit 1; }
+            [ -x "$tree/libexec/burl/$n" ] || { echo "programs: the tarball has no libexec/burl/$n"; exit 1; }
+            [ "$(patchelf --print-interpreter "$tree/libexec/burl/$n")" = /lib64/ld-linux-x86-64.so.2 ] \
+              || { echo "programs: $n does not run on the host loader"; exit 1; }
+          done
+          # The display checks: a Wayland session with no XWayland is told so, by the launcher, for both windows.
+          for n in burl-ui burl-router; do
+            said=$(env -i PATH=${pkgs.coreutils}/bin:${pkgs.gnugrep}/bin WAYLAND_DISPLAY=wayland-0 BURL_SKIP_GL_CHECK=1 HOME=$TMPDIR "$tree/bin/$n" 2>&1)
+            rc=$?
+            [ "$rc" -eq 1 ] && echo "$said" | grep -q "needs X11 or XWayland" \
+              || { echo "programs: $n did not stop a Wayland-only session (exit $rc): $said"; exit 1; }
+          done
+          touch $out
+        '';
 
         # The gate's positive control: over the STOCK libgc (gnu2 TLS) and
         # an unpatched burl-mcp (a /nix/store interpreter and RUNPATH), it
