@@ -331,6 +331,13 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	*burl-backend router accept*, run as you; the codes go to
 	*journalctl --user -u burl-router*.
 
+	*burl-router* is a window over the same service: it lists the
+	attached notebooks and attaches, detaches and copies an address,
+	starts the service when none answers, and sets and applies the
+	LAN choice below. It is in the Nix package beside *burl-ui*, and not
+	in the Linux tarball. The Export, copies and sync page of the
+	guide describes it.
+
 *router* (*attach* _PATH_[*=*_NAME_]|*detach* _NAME_|*pause* _NAME_|*resume* _NAME_|*list*)
 	Change the notebooks a router serves, and list them. A router is one
 	machine serving several notebooks, each answered under
@@ -519,6 +526,11 @@ set, wins on both: the directory is then *$XDG_CONFIG_HOME/burl/*.
 	with its port, the time and its name, rewritten after each finished
 	*fetch*, *pull* or *send*. The Serve panel of *burl-ui*(1) tries each by
 	address. Delete it to forget them.
+*router.json*
+	The notebooks attached to the router and its saved LAN choice, written
+	by *router attach*, *detach* and *lan* and by the router window. It
+	holds paths, not notebooks: a notebook is never changed by being
+	attached or detached.
 
 # SEE ALSO
 

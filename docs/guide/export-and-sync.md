@@ -81,7 +81,20 @@ The host merges what arrives straight away. Changes that do not conflict land in
 
 The host must be serving with "Let other devices send changes back" ticked; otherwise it refuses, and the panel says what to tick on that computer. If nothing answers at the address, nothing is sent, and the panel names the route that needs no network: copy the file to that computer and use **Import from a copy...** there. Command line: `burl-backend send`.
 
-## Fork one note
+## Serve several notebooks from one place: the router
+
+Serve shares the notebook that is open. To keep several notebooks available to your phone and other computers all the time, without a window open on each, attach them to the router: one background service that serves every attached notebook on one port (7374), each at its own address, `/n/` and the notebook's name, and each with its own six-digit code. The code for one notebook opens no other. The command line is `burl-backend router`; the router window manages it without typing.
+
+**The router window** is `burl-router`. It comes in the Nix package, beside `burl-ui`; the Linux tarball does not carry it, so on a tarball install run the service from a terminal (`burl-backend router`, see the man page). It lists the attached notebooks and their state, and its header says where the service listens, who can reach it and for how long it has been up.
+
+- **Attach a notebook...** asks for the notebook's file and the name it goes by in the address. The name follows the file's name until you edit it. If the service says no, its sentence stays in the form.
+- **Detach...** asks first, for the row you selected. Its address stops answering at once, and the router forgets the notebook and its code. The file is not changed, and the keys of phones already paired stay in it, so attach it again, here or on another router, and those phones sign in without a code.
+- **Copy address** puts the selected notebook's address on the clipboard: by the machine's name when the service listens on every interface, by `127.0.0.1` when it does not.
+- **Start the service now** appears when nothing answers. It starts `burl-backend router` and says when that did not work.
+- **Who can reach this router** is a box, "Allow connections from other devices on this network (LAN)". Off, only this computer reaches the router and nothing is announced on the network. Ticking it saves the choice, and a running service only takes it up when it restarts, so the window says so and offers **Restart the service**: it stops the service, gives a supervisor (a systemd or launchd unit) two seconds to bring it back, and otherwise starts it itself, with the router's default settings. Command line: `burl-backend router lan on|off|status`.
+
+A router that runs without a window cannot show a pairing request, so pair a phone from a terminal as yourself: `burl-backend router pairs` lists the requests, and `accept` and `refuse` answer them. A pairing belongs to one notebook: a phone paired with one notebook of the router is not paired with the others, and is paired again for each. The router also compacts a notebook it serves when it stops, or when `burl-backend router compact` asks. Every command is in burl-backend(1).
+
 
 To share one note and what belongs with it, rather than the whole notebook, right-click the note and choose **Fork...**. The dialog lists what goes in the fork, with a count beside each box: the note's children, the notes it links to, the notes that link to it, and this notebook's guidance for the note, including what the notes above it say. It names the notes before anything is written. **Fork** writes a new `.burl` holding only those notes. The window stays on this notebook, and the footer names the file and how many notes it holds.
 
@@ -90,6 +103,17 @@ In the fork, notes that came only because they are linked sit in a folder note, 
 ## Forks held for a phone
 
 A serve started with `--forks=true` makes a fork when a phone asks for one, and this notebook keeps it until the phone's next sync retires it. A phone that lost its copy leaves one behind. Menu F10 > **Held forks...** lists them, newest first, with the note, when it was served, whether it came back, and how much space forgetting it would free. **Forget** asks first and cannot be undone; a phone that still holds the copy can still send its changes home and pull a new fork. Command line: `burl-backend forks` and `burl-backend forget`.
+
+## The phone app
+
+The Android app reads a notebook that a computer serves, with the notebook's own copy on the phone. Install it from the release page (the release notes say how), and serve the notebook from burl's Serve panel or from the router above.
+
+- **Add and pair with one code.** In the app, **Add a notebook** lists what your network serves. Type the six digits Serve shows (they change every 30 seconds), and the app adds the notebook and asks home to pair in the same step; home shows the phone's name and five words, and you press **Accept** there. After that, Sync asks for no code.
+- **A pairing belongs to one notebook of one home.** The phone keeps each one, and removing a notebook from the phone keeps its pairing, so adding that notebook again needs no Accept. **This phone** lists the kept pairings, with **Forget** on one no notebook uses; home still lists the phone until you remove it there. A pairing made before this release is not accepted: pair again.
+- **A picture opens full screen.** Tap a picture or a diagram in a note. At fit size, swipe to page through the note's pictures; double-tap to zoom in on that spot and double-tap again to fit. A picture that is also a link opens the viewer, and its link moves to the long-press sheet.
+- **The drawer opens on the note you are in.** **Collapse all** folds the tree, **Show current** opens the notes above the open one, and a **You are here** strip names its whole path. A note's page shows the whole path too, each part a link.
+
+Upgrade home before the phone: a home on the older notebook format refuses a copy from a phone that has the newer one. A Sync that is running keeps going when the screen rotates.
 
 ## Bring changes back
 
@@ -108,6 +132,9 @@ A copy is matched to your notebook by stable ids, and the merge needs a shared e
 - How do I share one note and its children, without the rest of the notebook?
 - How do I share a notebook with my other computer?
 - How do I send a fork home without carrying the file?
+- How do I serve several notebooks at once, and keep serving them?
+- How do I let my phone reach the router, and how do I stop it?
+- Where does the router window come from?
 - Why does Send say nothing was sent?
 - What is the six-digit code in the Serve panel?
 - How do I find a burl on my network without typing its address?

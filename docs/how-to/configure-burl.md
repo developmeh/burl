@@ -63,6 +63,7 @@ answer to the same override:
 | `serve_host_key` | first serve, from the Serve panel's **Start** or `burl-backend serve` | this host's long-lived key; its fingerprint is what a client pins |
 | `known_hosts` | first successful `fetch`/`pull`/`rehydrate` | the fingerprints you've pinned, one per host you've fetched from |
 | `recent_hosts` | each finished fetch or pull | the hosts you've pulled from, one line each with its port, the time of the pull and its name; the Serve panel's "On this network" list tries each one |
+| `router.json` | the first time a notebook is attached to the router, or the LAN choice is saved | the notebooks the router serves (their paths and names) and whether it listens on the LAN; the router window and `burl-backend router` write it. Notebooks are never touched by it |
 
 `serve_host_key`, `known_hosts` and `recent_hosts` don't exist on a
 machine that has never served or fetched over the network — they're

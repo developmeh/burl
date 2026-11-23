@@ -359,9 +359,13 @@ seconds in `BURL_STALL_TIMEOUT`; 0 turns the watchdog off for that run:
 
 The goldens compare exactly only on a machine whose renderer
 `ui/spec/render/golden.renderer` lists. That file holds one block per
-renderer shown to draw every golden byte for byte, today a laptop and the
-build box, and a recording adds its own. Any other machine compares at a
-1% tolerance and says so in its `GATE` line.
+renderer shown to draw every golden byte for byte: today a laptop, a
+desktop and the build box (which launches as one of two instance types, each
+listed). A recording refuses a renderer that is not listed, so an
+unmeasured machine cannot add itself by recording; measure it against every
+golden at FUZZ=0 and add its block by hand, or set `ADD_RENDERER=1` on a
+local recording to let it add itself. Any other machine compares at a 1%
+tolerance and says so in its `GATE` line.
 
 `crystal spec` runs outside nix, in milliseconds, for the shards with no
 C dependencies (`todotxt/`, `plantuml/`, `raylib-widgets/`,
