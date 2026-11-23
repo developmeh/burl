@@ -63,6 +63,7 @@ burl-install-manifest	dist
 burl-install-nix	dist
 burl-install-purge	dist
 burl-mac-dist-selftest	dist
+burl-cache-darwin-selftest	dist
 burl-macos-relocate	dist
 burl-mime-claims	dist
 burl-versym-guard	dist

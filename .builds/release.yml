@@ -97,6 +97,8 @@ tasks:
   # push, it pins nothing). The secret is installed for the whole job, so
   # the token is read here and never printed: builds.sr.ht runs tasks with
   # `set -x`, which would otherwise put it in a build log.
+  # Only the two x86_64-linux paths: the aarch64-darwin packages are built through the Mac builder and pushed by
+  # `just release` (nix/dist/cache-darwin.sh) only, because this job cannot reach the Mac.
   - cache: |
       cd burl
       { set +x; } 2>/dev/null
