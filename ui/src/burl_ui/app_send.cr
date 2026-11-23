@@ -238,7 +238,7 @@ module Burl
       end
 
       def send_refusal_text(url : String, ex : Burl::Serve::Client::Refused) : String
-        said = "#{send_host_port(url)} refused it: #{ex.detail || ex.message}."
+        said = "Send rejected by #{send_host_port(url)}: #{ex.detail || ex.message}."
         case ex.status
         when 403
           "#{said} Nothing was sent. On that machine, stop Serve, tick \"#{SERVE_RECEIVE_LABEL}\", " \
@@ -390,9 +390,9 @@ module Burl
         sentence = case status
                    when 401 then "a current code is required in #{Burl::Serve::Host::CODE_HEADER}, or sign in at /"
                    when 403 then "receiving is disabled on this host"
-                   when 413 then "a .burl over #{Burl::Serve::Host::MAX_RECEIVE_BYTES} bytes is refused"
+                   when 413 then "a .burl over #{Burl::Serve::Host::MAX_RECEIVE_BYTES} bytes is not allowed"
                    when 429 then "too many attempts for this code; wait for it to change"
-                   else          "the drain was refused"
+                   else          "drain rejected"
                    end
         url = @pull_url_field.text.strip
         @send_stage = "ask"

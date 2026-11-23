@@ -650,6 +650,10 @@ module Burl
           # mouse, and the hover, the climb and the pick all read this.
           x_s, y_s = step[17..].split(':')
           script_decorate_pointer!(x_s.to_i, y_s.to_i)
+        elsif step.starts_with?("identity-bang-hover:")
+          # "identity-bang-hover:this" or ":others" -- the pointer rests on that red !
+          # for every frame after (REVIEW 1692): a script cannot move the mouse.
+          @identity_bang_forced = step[20..] == "others" ? :others : :this
         elsif step.starts_with?("pointer:")
           # "pointer:x:y" -- the body pane's hover at (x, y) for every frame
           # after, the coordinate twin of `body-link-hover:N` for things that

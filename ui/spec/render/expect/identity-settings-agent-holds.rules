@@ -7,7 +7,9 @@ identity global lenovo
 identity file follows
 identity this_line lenovo (your default)
 identity others_line lenovo
-identity agent
-identity agent_copy no
+identity bang_this
+identity bang_others
+region_count panel.settings.identity_bang_this 0
+region_count panel.settings.identity_bang_others 0
 region_count panel.settings.identity_pin_row 1
 region_count panel.settings.identity_row 1

@@ -8614,10 +8614,18 @@ held-forks-from-menu-closed	serve-fork:Welcome,file-menu,file-menu-down,file-men
 # the agent lines the other `identity-settings-*` frames carry. This notebook
 # signs as the default, and nothing says the agent is missing.
 identity-settings-agent-holds	settings	4	1280x800
+# REVIEW 1692: a key with no passphrase signs from its file where no agent answers, so there is no red ! and
+# the line that names the key says so (external/identity-settings-key-file.{identity,ssh}).
+identity-settings-key-file	settings	4	1280x800
+# REVIEW 1692 id2-03: the popup the red ! shows while the pointer rests on it (Q2: hover only).
+identity-settings-bang-popup	settings,identity-bang-hover:this	4	1280x800
+# REVIEW 1692 id2-05: the key step says under each key what signs for it, and for the picked key that cannot
+# sign, the problem, the command and Copy command.
+identity-walkthrough-key-file	settings,identity-set-up,identity-choose-next	4	1000x700
 # REVIEW 1686: "Copy command" on the agent line puts `ssh-add <key>` on the
 # clipboard (read back through a paste into the body, the only way a
 # clipboard is observable here), in the form the line shows.
-identity-copy-command	expand-all,down,settings,identity-copy-ssh-add,escape,edit-body,select-all,paste	4	1280x800
+identity-copy-command	expand-all,down,settings,identity-bang-this,escape,edit-body,select-all,paste	4	1280x800
 
 # Plan 369 slice 5, CONVERT (REVIEW 1587 C2, C3a, C3b, C4): a right-click on an Updates row.
 # Three todo.txt notes are made after remote-age, newest first as the picker lists them: Inbox,

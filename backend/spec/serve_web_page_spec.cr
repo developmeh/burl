@@ -24,7 +24,7 @@ describe Burl::Serve::Web do
   end
 
   it "shows a refusal in place, with the host's own sentence" do
-    home.should contain("This host refused it: ")
+    home.should contain("Rejected by this host: ")
     home.should contain("This host answered: ")
     home.should contain("No answer from this host: it may not have received it. Check the host before sending again.")
   end

@@ -43,7 +43,7 @@ describe Burl::Trace do
       # would send somebody looking for an outage that is not there.
       line.should contain("partly rejected")
       line.should_not contain("failing")
-      line.should contain("2 refused")
+      line.should contain("2 rejected")
     end
 
     # **The property the reds in `mcp_spec.cr` count.** They select

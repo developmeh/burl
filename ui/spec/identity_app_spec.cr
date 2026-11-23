@@ -596,9 +596,9 @@ class Burl::UI::App
   end
 end
 
-private def idlink_key(agent : IdentityAppSpecAgent, name : String, add : Bool) : Burl::Identity::Root
+private def idlink_key(agent : IdentityAppSpecAgent, name : String, add : Bool, pass : String = "") : Burl::Identity::Root
   path = File.join(agent.dir, ".ssh", "#{name}_ed25519")
-  agent.ssh("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", name, "-f", path])
+  agent.ssh("ssh-keygen", ["-q", "-t", "ed25519", "-N", pass, "-C", name, "-f", path])
   agent.ssh("ssh-add", [path]) if add
   Burl::Identity::Root.from_pub("#{path}.pub", name).not_nil!
 end
@@ -897,24 +897,46 @@ describe "opening the machines dialog from Settings (ID1-LINK, after RV2)" do
   end
 end
 
-# REVIEW 1686: the rows that come and go in the Settings identity section.
-describe "the Settings identity section (REVIEW 1686)" do
-  it "draws the unpin row only while a key is pinned here, and the agent rows only when the agent cannot sign" do
+# REVIEW 1692: the unpin row comes and goes; what is wrong with a key is a red
+# ! beside its control, only where neither the agent nor the key file can sign.
+describe "the Settings identity section (REVIEW 1692)" do
+  it "draws the unpin row only while a key is pinned here" do
     with_idapp do |app, agent, store, _|
       app.idapp_step("settings")
       app.settings_row_present?(Burl::UI::App::SETTINGS_ROW_ID_UNPIN).should be_false
-      app.settings_row_present?(Burl::UI::App::SETTINGS_ROW_ID_AGENT_1).should be_false
-      app.settings_row_present?(Burl::UI::App::SETTINGS_ROW_ID_AGENT_COPY).should be_false
-
-      # A default the agent does not hold: the lines and the copy row appear.
       store.update! { |c| c.global = idlink_key(agent, "lenovo", add: false) }
       app.idapp_step("escape")
       app.idapp_step("settings")
       app.idlink_tick
-      app.identity_this_line.should eq("lenovo (your default)")
-      app.settings_row_present?(Burl::UI::App::SETTINGS_ROW_ID_AGENT_1).should be_true
-      app.settings_row_present?(Burl::UI::App::SETTINGS_ROW_ID_AGENT_COPY).should be_true
       app.settings_row_present?(Burl::UI::App::SETTINGS_ROW_ID_UNPIN).should be_false
+      app.identity_this_line.should eq("lenovo (key file, no passphrase) (your default)")
+      app.identity_others_line.should eq("lenovo (key file, no passphrase)")
+    end
+  end
+
+  it "shows no ! for a key without a passphrase that the agent lacks, and one on each control for a locked key" do
+    with_idapp do |app, agent, store, _|
+      app.idapp_step("settings")
+      app.identity_bang(:this).should be_nil
+      app.identity_bang(:others).should be_nil
+      store.update! { |c| c.global = idlink_key(agent, "lenovo", add: false) }
+      app.idapp_step("escape")
+      app.idapp_step("settings")
+      app.idlink_tick
+      app.identity_bang(:this).should be_nil
+      app.identity_bang(:others).should be_nil
+
+      store.update! { |c| c.global = idlink_key(agent, "locked", add: false, pass: "secret") }
+      app.idapp_step("escape")
+      app.idapp_step("settings")
+      app.idlink_tick
+      this = app.identity_bang(:this).not_nil!
+      app.identity_bang(:others).should_not be_nil
+      this.state.should eq(Burl::Identity::AgentState::NotHolding)
+      app.identity_bang_command(this).not_nil!.should start_with("ssh-add ")
+      app.identity_bang_lines(this).first.should contain("is not allowed to save changes as locked")
+      app.identity_bang_lines(this).first.should_not contain("refused")
+      app.identity_this_line.should eq("locked (your default)")
     end
   end
 end

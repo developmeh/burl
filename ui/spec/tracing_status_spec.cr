@@ -76,7 +76,7 @@ describe Burl::UI::TracingStatus do
       health = Burl::OTel::Health.new
       health.record_partial_success(90, 10, "10 rejected")
       line = Burl::UI::TracingStatus.line(health, enabled: true)
-      line.should eq("Sending, but the collector refused 10 of them. 90 spans accepted.")
+      line.should eq("Sending, but 10 of them were rejected by the collector. 90 spans accepted.")
       line.should_not contain("retry")
     end
   end
@@ -176,7 +176,7 @@ describe Burl::UI::TracingStatus do
       health.record_failure(Burl::OTel::FailureKind::HttpError, "proxy ate it")
       health.last_failure_status.should be_nil
       Burl::UI::TracingStatus.line(health, enabled: true)
-        .should eq("The collector refused the batch: proxy ate it.")
+        .should eq("Batch rejected by the collector: proxy ate it.")
     end
 
     # A status left over from an earlier HTTP failure must not be

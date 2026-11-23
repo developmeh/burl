@@ -252,7 +252,7 @@ module Burl
           # nowhere on a body pane to put a message. The pointer already
           # said so before the click (see `#openable_url?`); this is for
           # whoever asks why.
-          STDERR.puts "burl: refusing to open #{target.inspect} " \
+          STDERR.puts "burl: not opening #{target.inspect} " \
                       "(only #{URL_SCHEMES.join('/')} URLs are opened)"
           return false
         end

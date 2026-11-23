@@ -42,9 +42,6 @@ module Burl
         when SETTINGS_ROW_ID_UNPIN       then draw_settings_identity_unpin_row(row)
         when SETTINGS_ROW_ID_OTHERS      then draw_settings_identity_others_row(row)
         when SETTINGS_ROW_ID_OTHERS_LINE then draw_settings_info(identity_others_line, row, Palette.muted)
-        when SETTINGS_ROW_ID_AGENT_1     then draw_settings_info(identity_agent_lines[0], row, TRACING_ERROR)
-        when SETTINGS_ROW_ID_AGENT_2     then draw_settings_info(identity_agent_lines[1], row, TRACING_ERROR)
-        when SETTINGS_ROW_ID_AGENT_COPY  then draw_settings_identity_copy_row(row)
         end
       end
 
@@ -66,6 +63,7 @@ module Burl
         record_region("panel.settings.identity_pin_row", SETTINGS_PANEL_X, control.y.to_i,
           SETTINGS_LABEL_W + SETTINGS_CONTROL_W, SETTINGS_CONTROL_H)
         draw_settings_label("This notebook:", row)
+        draw_settings_identity_bang(:this, "This notebook:", row)
         label = identity_pinned? ? "change..." : (identity_global ? "pin a key..." : "set up...")
         @actions["identity-pin"].call if Raygui.button(control, label) != 0
       end
@@ -83,12 +81,57 @@ module Burl
         record_region("panel.settings.identity_row", SETTINGS_PANEL_X, control.y.to_i,
           SETTINGS_LABEL_W + SETTINGS_CONTROL_W, SETTINGS_CONTROL_H)
         draw_settings_label("Other notebooks:", row)
+        draw_settings_identity_bang(:others, "Other notebooks:", row)
         @actions["identity-set-up"].call if Raygui.button(control, identity_global ? "change..." : "set up...") != 0
       end
 
-      private def draw_settings_identity_copy_row(row : Int32) : Nil
-        draw_settings_label("ssh-add:", row)
-        @actions["identity-copy-ssh-add"].call if Raygui.button(settings_control_bounds(row), "Copy command") != 0
+      # The red ! between a label and its button (REVIEW 1692, Q1 A: one for
+      # each control whose own key cannot sign). Hover shows the popup (Q2 B:
+      # hover only, not a keyboard stop); a click runs `identity-bang-*`.
+      private def draw_settings_identity_bang(which : Symbol, label : String, row : Int32) : Nil
+        return unless bang = identity_bang(which)
+        control = settings_control_bounds(row)
+        side = SETTINGS_CONTROL_H - 4
+        x = SETTINGS_PANEL_X + 6 + measure_text(label, MENU_FONT_SIZE) + 8
+        x = {x, control.x.to_i - side - 4}.min
+        y = control.y.to_i + 2
+        Raylib.draw_rectangle(x, y, side, side, Palette.background)
+        draw_thin_outline(x, y, side, side, TRACING_ERROR)
+        bang_w = measure_text("!", MENU_FONT_SIZE)
+        draw_text("!", x + (side - bang_w) // 2, y + (side - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, TRACING_ERROR)
+        record_region("panel.settings.identity_bang_#{which}", x, y, side, side)
+        mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
+        return unless @identity_bang_forced == which || (mx >= x && mx < x + side && my >= y && my < y + side)
+        @identity_bang_hover = {bang, x, y + side}
+        @actions["identity-bang-#{which}"].call if Raylib::MouseButton::Left.pressed? && !Raygui.is_locked?
+      end
+
+      # Set by the script step `identity-bang-hover:`, which stands in for the pointer.
+      @identity_bang_forced : Symbol? = nil
+
+      @identity_bang_hover : Tuple(IdentityBang, Int32, Int32)? = nil
+
+      # The popup of the ! the pointer is on, after every row so nothing is
+      # drawn over it; forgotten each frame, so it is there only while the
+      # pointer is.
+      private def draw_identity_bang_popup : Nil
+        return unless hover = @identity_bang_hover
+        @identity_bang_hover = nil
+        bang, x, y = hover
+        x = SETTINGS_PANEL_X + 6
+        width = SETTINGS_PANEL_W + 60
+        lines = identity_bang_lines(bang).flat_map do |paragraph|
+          Footer.wrap(paragraph, width - 16, 4) { |s| measure_text(s, SETTINGS_INFO_SIZE + 1) }
+        end
+        line_h = SETTINGS_INFO_SIZE + 5
+        height = lines.size * line_h + 12
+        y += 4
+        Raylib.draw_rectangle(x, y, width, height, Palette.background)
+        draw_thin_outline(x, y, width, height, Chrome.border)
+        record_region("panel.settings.identity_bang_popup", x, y, width, height)
+        lines.each_with_index do |line, i|
+          draw_text(line, x + 8, y + 6 + i * line_h, SETTINGS_INFO_SIZE + 1, Chrome.ink)
+        end
       end
 
       # The step's title, as the frames spell it: "1 of 2" when no agent
@@ -180,8 +223,8 @@ module Burl
           row = identity_wrapped("Identity is on: #{current.name} signs with #{tilde(current.key_path)}.",
             left, row, text_w, Palette.muted)
         else
-          row = identity_wrapped("burl signs your changes with an SSH key through ssh-agent. " \
-                                 "Its private half stays in ~/.ssh and the agent; burl never reads it.",
+          row = identity_wrapped("burl signs your changes with an SSH key through ssh-agent, or from the key file " \
+                                 "when the key has no passphrase. Its private half stays in ~/.ssh; burl reads it only for that.",
             left, row, text_w, Palette.muted)
         end
         if identity_agent_silent?
@@ -214,11 +257,35 @@ module Burl
           row = identity_wrapped("No Ed25519 key in ~/.ssh. If ssh-agent is locked, run ssh-add -X.",
             left, row, text_w, Palette.muted)
         end
+        if problem = identity_pick_problem
+          row = draw_identity_pick_problem(problem, left, row, text_w, bottom)
+        end
         row += IDENTITY_PAD // 2
         draw_text("RSA and ECDSA keys are not listed: burl signs with Ed25519 only.", left, row, MENU_FONT_SIZE, Palette.muted) if row + IDENTITY_LINE_H <= bottom
         row += IDENTITY_LINE_H + 2
         draw_text("age keys are not listed: age encrypts and cannot sign.", left, row, MENU_FONT_SIZE, Palette.muted) if row + IDENTITY_LINE_H <= bottom
         row + IDENTITY_LINE_H
+      end
+
+      # REVIEW 1692 frame id2-05: the red ! beside the picked key's problem,
+      # the command, and Copy command.
+      private def draw_identity_pick_problem(local : Burl::Identity::LocalKey, left : Int32, row : Int32,
+                                             text_w : Int32, bottom : Int32) : Int32
+        return row if row + 3 * IDENTITY_LINE_H + IDENTITY_BUTTON_H > bottom
+        side = IDENTITY_LINE_H
+        Raylib.draw_rectangle(left, row, side, side, Palette.background)
+        draw_thin_outline(left, row, side, side, TRACING_ERROR)
+        draw_text("!", left + (side - measure_text("!", MENU_FONT_SIZE)) // 2, row + (side - MENU_FONT_SIZE) // 2,
+          MENU_FONT_SIZE, TRACING_ERROR)
+        draw_text(Footer.truncate(identity_pick_problem_text(local), text_w - side - 8) { |s| measure_text(s, MENU_FONT_SIZE) },
+          left + side + 8, row, MENU_FONT_SIZE, Palette.text)
+        row += IDENTITY_LINE_H
+        draw_text("Start an agent, then run:  ssh-add #{tilde(local.root.key_path)}", left + side + 8, row, MENU_FONT_SIZE, Palette.muted) if !@identity_agent_running
+        draw_text("Run:  ssh-add #{tilde(local.root.key_path)}", left + side + 8, row, MENU_FONT_SIZE, Palette.muted) if @identity_agent_running
+        row += IDENTITY_LINE_H + 2
+        button = Raylib::Rectangle.new(x: (left + side + 8).to_f32, y: row.to_f32, width: 130.0_f32, height: IDENTITY_LINE_H.to_f32 + 6)
+        @actions["identity-copy-key-command"].call if Raygui.button(button, "Copy command") != 0
+        row + IDENTITY_LINE_H + 6 + IDENTITY_PAD // 2
       end
 
       # A label left of the field, as j1-walkthrough-key mark 2 draws the

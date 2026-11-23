@@ -361,6 +361,9 @@ module Burl
         panel.settings.changes_row
         panel.settings.identity_row
         panel.settings.identity_pin_row
+        panel.settings.identity_bang_this
+        panel.settings.identity_bang_others
+        panel.settings.identity_bang_popup
         panel.key_bindings
         panel.key_bindings.border
         panel.key_bindings.filter

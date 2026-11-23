@@ -189,7 +189,7 @@ describe Burl::Router::Hosts do
         router.control.call("resume", {"name" => "stale"})
         row = router.control.call("list").as_a.find! { |entry| entry["name"].as_s == "stale" }
         row["state"].as_s.should eq("failed")
-        row["detail"].as_s.should contain("refuse it as newer")
+        row["detail"].as_s.should contain("reject it as newer")
         router.get("/n/stale/roots").status_code.should eq(404)
         File.read(stale).should eq(before)
 

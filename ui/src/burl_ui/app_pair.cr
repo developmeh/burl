@@ -238,7 +238,7 @@ module Burl
             @pair_error = "#{name} accepted, but its half could not be written here: #{ex.message}"
           end
         when "refused"
-          @pair_message = "#{name} refused the pair."
+          @pair_message = "Pairing rejected."
         else
           @pair_message = "#{name} did not answer, so the request expired. #{name} reads as pending in the Identity dialog."
         end
@@ -377,7 +377,7 @@ module Burl
           end
         end
         pair_release!("accept", request.id) if Raygui.button(accept, "Accept") != 0
-        pair_release!("refuse", request.id) if Raygui.button(refuse, "Refuse") != 0
+        pair_release!("refuse", request.id) if Raygui.button(refuse, "Reject") != 0
         row + box_h + SERVE_PANEL_PAD // 2
       end
 

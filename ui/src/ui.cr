@@ -573,7 +573,7 @@ if path && File.exists?(path) && !ENV["BURL_UI_NO_HANDOFF"]?.presence
     if Burl::Instance.holder?(path)
       STDERR.puts "burl: #{path}"
       STDERR.puts "  another burl is holding this file, and this is a harness run"
-      STDERR.puts "  (BURL_UI_SCREENSHOT/BURL_UI_SCRIPT). Refusing rather than handing off:"
+      STDERR.puts "  (BURL_UI_SCREENSHOT/BURL_UI_SCRIPT). Not handing off:"
       STDERR.puts "  a handoff here would exit 0 having written no screenshot."
       exit 1
     end

@@ -53,7 +53,7 @@ module Burl
         return usage.call unless args.size == 1
         request = find!(args[0])
         answer = Control::Client.new.call("refuse", {"id" => request.id})
-        stdout.puts "refused #{Identity::Words.for(request.asker) || request.asker} for #{answer["notebook"].as_s}"
+        stdout.puts "Pairing rejected: #{Identity::Words.for(request.asker) || request.asker} for #{answer["notebook"].as_s}"
         0
       end
 

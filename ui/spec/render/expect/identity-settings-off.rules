@@ -13,5 +13,7 @@ region_count panel.settings.machines_row 0
 # absence control for the agent lines in `identity-settings-on`).
 identity this_line nobody: its writes are not signed
 identity others_line none: they are not signed
-identity agent
-identity agent_copy no
+identity bang_this
+identity bang_others
+region_count panel.settings.identity_bang_this 0
+region_count panel.settings.identity_bang_others 0

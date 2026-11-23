@@ -222,7 +222,7 @@ describe "the Serve panel's Send (plan 412 F3-P2)" do
         app.usp_finish_send!
         where = host.base_url.lchop("http://")
         app.usp_send_error.should eq(
-          "#{where} refused it: receiving is disabled on this host. Nothing was sent. " \
+          "Send rejected by #{where}: receiving is disabled on this host. Nothing was sent. " \
           "On that machine, stop Serve, tick \"Let other devices send changes back\", " \
           "and start it again.")
         app.usp_send_stage.should eq("ask")

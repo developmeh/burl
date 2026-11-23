@@ -335,10 +335,10 @@ module Burl
     def self.no_migrate_refusal(path : String) : String?
       return nil unless File.exists?(path)
       stamped = stamped_version(path)
-      return "refusing to serve #{path}: it is not a notebook this burl can read (no SQLite header)" unless stamped
+      return "not serving #{path}: it is not a notebook this burl can read (no SQLite header)" unless stamped
       return nil if stamped == CURRENT_VERSION
-      "refusing to serve #{path}: it is notebook format v#{stamped} and this burl-backend is v#{CURRENT_VERSION}, " \
-      "so opening it would #{stamped < CURRENT_VERSION ? "migrate it to v#{CURRENT_VERSION}" : "refuse it as newer"}; " \
+      "not serving #{path}: it is notebook format v#{stamped} and this burl-backend is v#{CURRENT_VERSION}, " \
+      "so opening it would #{stamped < CURRENT_VERSION ? "migrate it to v#{CURRENT_VERSION}" : "reject it as newer"}; " \
       "nothing was changed (--no-migrate=true). Serve it with the burl that matches it, or open it in burl-ui first"
     end
 
@@ -1250,7 +1250,7 @@ module Burl
         delete_doomed!(conn)
       rescue ex : SQLite3::Exception
         notices.puts "burl: kept #{objects} object(s) written in a tag this build does not read -- " \
-                     "deleting them was refused (#{ex.message}), so nothing was dropped"
+                     "deleting them was rejected (#{ex.message}), so nothing was dropped"
         raise ex
       end
       losses.each { |line| notices.puts line }
@@ -1406,7 +1406,7 @@ module Burl
         SQL
       if stranded > 0
         lines << "burl:   #{stranded} published copy record(s) now name a root that is gone; " \
-                 "a drain from them will refuse rather than misbehave"
+                 "a drain from them will reject rather than misbehave"
       end
       lines
     end

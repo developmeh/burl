@@ -2554,7 +2554,7 @@ module Burl
       # link at cold start opens the empty window and says so here,
       # because a refusal on stderr after a browser click is read by
       # nobody.
-      IMPORT_LINK_REFUSED = "import link refused: it points at this machine"
+      IMPORT_LINK_REFUSED = "Import link rejected: it points at this machine"
       IMPORT_LINK_UNUSED  = "import link not used; nothing was fetched"
 
       # #520, Paul's approved frame (2026-09-25): a `burl://note/` link that

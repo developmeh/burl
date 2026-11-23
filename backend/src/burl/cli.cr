@@ -894,7 +894,7 @@ module Burl
         end
         db.save
         stdout.puts "forgot #{copy_id}; nothing here holds its fork tree, " \
-                    "and draining that copy refuses once this database moves on"
+                    "and draining that copy is not allowed once this database moves on"
         OK
       end
     end

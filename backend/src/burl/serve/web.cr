@@ -140,7 +140,7 @@ module Burl
                   } else {
                     // A 409 can mean the merge landed and the save then failed
                     // (RECEIVED_THEN_REPLACED, RECEIVED_THEN_AWAY): not a refusal.
-                    stop((response.status === 409 ? "This host answered: " : "This host refused it: ") + text.trim());
+                    stop((response.status === 409 ? "This host answered: " : "Rejected by this host: ") + text.trim());
                   }
                 });
               }, function () {

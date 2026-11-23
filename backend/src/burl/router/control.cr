@@ -80,7 +80,7 @@ module Burl
           if reply["ok"]?.try(&.as_bool?)
             return reply["result"]? || JSON::Any.new(nil)
           end
-          raise Refused.new(reply["error"]?.try(&.as_s?) || "the router service refused the request")
+          raise Refused.new(reply["error"]?.try(&.as_s?) || "Request rejected by the router service")
         rescue ex : JSON::ParseException
           raise Refused.new("the router service's answer is not JSON: #{ex.message.to_s.lines.first}")
         end

@@ -177,7 +177,7 @@ describe "Pair in the Serve panel (ID1-PAIR)" do
         app.pair_start!
         host.refuse_pair!(host.pair_requests.first.id)
         app.pairapp_wait_answer!
-        app.pairapp_message.should eq("nixos refused the pair.")
+        app.pairapp_message.should eq("Pairing rejected.")
 
         app.pairapp_fields!(host.base_url, gate.code)
         app.pair_start!

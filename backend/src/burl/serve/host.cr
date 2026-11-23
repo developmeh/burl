@@ -802,7 +802,7 @@ module Burl
           end
           declared = context.request.headers["Content-Length"]?.try(&.to_i64?)
           return refuse(context, 411, "a signed POST #{RECEIVE_ROUTE} states its Content-Length") unless declared
-          return refuse(context, 413, "a .burl over #{@max_receive_bytes} bytes is refused") if declared > @max_receive_bytes
+          return refuse(context, 413, "a .burl over #{@max_receive_bytes} bytes is not allowed") if declared > @max_receive_bytes
           signed_as = admit_signed_push(context, declared) || return
         else
           return unless admitted?(context)
@@ -815,7 +815,7 @@ module Burl
 
         if declared = context.request.headers["Content-Length"]?.try(&.to_i64?)
           if declared > @max_receive_bytes
-            return refuse(context, 413, "a .burl over #{@max_receive_bytes} bytes is refused")
+            return refuse(context, 413, "a .burl over #{@max_receive_bytes} bytes is not allowed")
           end
         end
 
@@ -858,7 +858,7 @@ module Burl
 
         if aborted
           File.delete(spool_path) if File.exists?(spool_path)
-          return refuse(context, 413, "a .burl over #{@max_receive_bytes} bytes is refused")
+          return refuse(context, 413, "a .burl over #{@max_receive_bytes} bytes is not allowed")
         end
 
         if digest && (head = signed_as) && !signed_body_admit?(context, head[0], head[1], digest.final.hexstring)

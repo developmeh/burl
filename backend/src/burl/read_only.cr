@@ -110,7 +110,7 @@ module Burl
       def initialize(@note_id : Int64, @title : String, @write : Write?, @entry : Entry = Entry::Create)
         @message =
           if write = @write
-            %(note #{@note_id} ("#{@title}") is archived and read-only: #{write.to_s.underscore.tr("_", " ")} refused. Nothing was changed.)
+            %(note #{@note_id} ("#{@title}") is archived and read-only: #{write.to_s.underscore.tr("_", " ")} rejected. Nothing was changed.)
           elsif @entry.create?
             %(no new note can be made inside the Archive ("#{@title}", note #{@note_id}); archive a note to put it there. Nothing was changed.)
           else
@@ -143,7 +143,7 @@ module Burl
       getter title : String
 
       def initialize(@note_id : Int64, @title : String)
-        @message = %(note #{@note_id} ("#{@title}") carries guidance from home, read-only in this fork: guidance refused. Nothing was changed.)
+        @message = %(note #{@note_id} ("#{@title}") carries guidance from home, read-only in this fork: guidance rejected. Nothing was changed.)
         @code = -7
       end
     end

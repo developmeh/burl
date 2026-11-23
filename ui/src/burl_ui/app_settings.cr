@@ -459,17 +459,14 @@ module Burl
       # first, Other notebooks beside it, key named"; frames id-03 and id-04):
       # the identity section answers "does this notebook sign, and as whom"
       # before it names the default. `SETTINGS_ROW_IDENTITY` above is its
-      # heading. Four rows come and go (see `#settings_absent_rows`): the
-      # unpin button while a key is pinned here, and the three rows that say
-      # the ssh-agent is the thing missing.
+      # heading. One row comes and goes (see `#settings_absent_rows`): the
+      # unpin button while a key is pinned here. REVIEW 1692: what is wrong
+      # with a key is a red ! beside its control, not rows.
       SETTINGS_ROW_ID_THIS        = SETTINGS_ROW_IDENTITY + 1
       SETTINGS_ROW_ID_THIS_LINE   = SETTINGS_ROW_ID_THIS + 1
       SETTINGS_ROW_ID_UNPIN       = SETTINGS_ROW_ID_THIS_LINE + 1
       SETTINGS_ROW_ID_OTHERS      = SETTINGS_ROW_ID_UNPIN + 1
       SETTINGS_ROW_ID_OTHERS_LINE = SETTINGS_ROW_ID_OTHERS + 1
-      SETTINGS_ROW_ID_AGENT_1     = SETTINGS_ROW_ID_OTHERS_LINE + 1
-      SETTINGS_ROW_ID_AGENT_2     = SETTINGS_ROW_ID_AGENT_1 + 1
-      SETTINGS_ROW_ID_AGENT_COPY  = SETTINGS_ROW_ID_AGENT_2 + 1
 
       # Plan 411 ID1-LINK, link-settings-row mark 1: "Machines: N linked"
       # and the door into the Identity dialog (Paul, REVIEW 1555 item 1).
@@ -479,7 +476,7 @@ module Burl
       # a row's place asks `#settings_slot` rather than using the index,
       # so with the row absent the rows below it close up and no blank
       # slot is left (see `#settings_row_present?`).
-      SETTINGS_ROW_MACHINES = SETTINGS_ROW_ID_AGENT_COPY + 1
+      SETTINGS_ROW_MACHINES = SETTINGS_ROW_ID_OTHERS_LINE + 1
 
       SETTINGS_ROW_THIS_FILE     = SETTINGS_ROW_MACHINES + 1
       SETTINGS_ROW_PIN_FONT_SIZE = SETTINGS_ROW_THIS_FILE + 1
@@ -1078,10 +1075,6 @@ module Burl
         @settings_absent_frame = @frame
         absent = [] of Int32
         absent << SETTINGS_ROW_ID_UNPIN unless identity_pinned?
-        unless identity_agent_line?
-          absent << SETTINGS_ROW_ID_AGENT_1 << SETTINGS_ROW_ID_AGENT_2
-        end
-        absent << SETTINGS_ROW_ID_AGENT_COPY unless identity_agent_copy?
         absent << SETTINGS_ROW_MACHINES unless machines_row_shown?
         @settings_absent_rows = absent
       end
@@ -1602,6 +1595,7 @@ module Burl
         # over it -- it lives in the margin between the control column
         # and the border, so nothing overlaps either way.
         draw_settings_scrollbar
+        draw_identity_bang_popup
 
         # The menu rows are drawn *before* the dropdown, so an open list
         # covers them instead of being covered by them -- and so is the
@@ -1795,7 +1789,7 @@ module Burl
             Pointer(LibC::Char).null, pointerof(image_scale),
             Settings::MIN_IMAGE_SCALE_PERCENT, Settings::MAX_IMAGE_SCALE_PERCENT, false)
           take_image_scale_spinner!(image_scale)
-        when SETTINGS_ROW_IDENTITY..SETTINGS_ROW_ID_AGENT_COPY
+        when SETTINGS_ROW_IDENTITY..SETTINGS_ROW_ID_OTHERS_LINE
           draw_settings_identity_rows(row)
         when SETTINGS_ROW_MACHINES
           draw_settings_machines_row(row)

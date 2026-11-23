@@ -107,7 +107,7 @@ module Burl
       # sentence that said "retrying" would describe the one thing the
       # exporter deliberately does not do here.
       private def self.rejecting(health : Burl::OTel::Health::Snapshot) : String
-        "Sending, but the collector refused #{count(health.rejected)} of them. " \
+        "Sending, but #{count(health.rejected)} of them were rejected by the collector. " \
         "#{plural(health.sent, "span")} accepted."
       end
 
@@ -162,13 +162,13 @@ module Burl
           # followed by a failing one could read as `Failing` with the
           # older record's kind -- this arm. Kept honest rather than
           # impossible.
-          "The collector refused some of the batch."
+          "Part of the batch was rejected by the collector."
         in Burl::OTel::FailureKind::Misconfigured
           # The detail is the refusal `Resolution.protocol_refusal` wrote,
           # which is already a sentence for a person and already clamped
           # to `Health::DETAIL_LIMIT`.
           detail = health.last_failure_detail
-          detail.empty? ? "Tracing is configured in a way burl refuses." : detail
+          detail.empty? ? "Tracing is configured in a way burl rejects." : detail
         in Burl::OTel::FailureKind::Internal
           "Tracing itself failed: #{health.last_failure_detail}."
         end
@@ -196,9 +196,9 @@ module Burl
         if status
           "The collector answered #{status}. Check the address scheme is https."
         elsif detail.empty?
-          "The collector refused the batch."
+          "Batch rejected by the collector."
         else
-          "The collector refused the batch: #{detail}"
+          "Batch rejected by the collector: #{detail}"
         end
       end
 
