@@ -65,9 +65,9 @@ describe Burl::UI::PathRow do
     Burl::UI::PathRow.hit(segs, 10).should eq 1_i64
     Burl::UI::PathRow.hit(segs, 49).should eq 2_i64
     Burl::UI::PathRow.hit(segs, 83).should eq 2_i64
-    Burl::UI::PathRow.hit(segs, 30).should be_nil   # the separator
-    Burl::UI::PathRow.hit(segs, 110).should be_nil  # the note itself
-    Burl::UI::PathRow.hit(segs, 500).should be_nil  # past the end
+    Burl::UI::PathRow.hit(segs, 30).should be_nil  # the separator
+    Burl::UI::PathRow.hit(segs, 110).should be_nil # the note itself
+    Burl::UI::PathRow.hit(segs, 500).should be_nil # past the end
     Burl::UI::PathRow.hit(segs, -1).should be_nil
     dots = Burl::UI::PathRow.layout(parts("Work", "Plans", "Active", "PLAN"), 100, MEASURE)
     Burl::UI::PathRow.hit(dots, 2).should be_nil

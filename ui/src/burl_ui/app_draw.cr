@@ -691,9 +691,6 @@ module Burl
       private def draw_body_surface : Nil
         @body_scroll.laid_out = false
         Raylib.begin_scissor_mode(@body_pane_x, 0, @body_pane_width, content_h)
-        # The path row first: everything `#draw_body_pane` draws starts
-        # below it (`#path_row_h`, in `#guidance_section_top`).
-        draw_path_row
         draw_body_pane
         # Ctrl+F's bar spans the whole middle column, wider than this
         # scissor (plan 410 slice 2, F1).

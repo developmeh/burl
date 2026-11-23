@@ -4787,10 +4787,6 @@ module Burl
         # cancelling, for `#commit_table_cell_on_click!`'"'"'s reason -- a
         # person who typed a query and clicked a result meant the query.
         blur_view_query_on_click!(px, py)
-        # DESK-TREENAV: the path row above the open note. Before every pane
-        # arm, since the row is inside the body pane's rectangle and is not
-        # the body (`#in_body_pane?` starts below it).
-        return if path_row_click(px, py)
         # #457: the footer's marked-line count, checked before every
         # pane arm because it is in none of them -- the footer is below
         # `content_h`, so a press here would otherwise fall through to
@@ -4806,8 +4802,10 @@ module Burl
         # Plan 409 slice 4's `changes` chip is the second such target, on
         # the same terms; `#footer_target_clicked!` asks both.
         # The footer's targets, then a recipe's RUN bar and panel (plan 430
-        # slice 3), in one call so this router keeps its branch count.
-        return if footer_or_run_clicked!(px, py)
+        # slice 3), and the row above the open note (DESK-TREENAV: inside the
+        # body pane's rectangle and not the body, `#in_body_pane?` starts
+        # below it), in one call so this router keeps its branch count.
+        return if pane_chrome_clicked!(px, py)
         # The search drawer (#496), before every pane arm because it is
         # in none of them: the strip sits below `content_h`, where no
         # pane reaches, and a press in it is a toggle, a field or a chip.
