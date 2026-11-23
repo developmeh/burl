@@ -77,13 +77,22 @@ module Burl
         end
       end
 
+      # The press is on the row: inside the pane's width and the row's
+      # height, while it shows. A real press asks this in `#update_tree`: the
+      # row is above `#in_body_pane?`'s top, so without it
+      # `PressRoute.tree_press` hands the press to the tree, which drops it,
+      # while a scripted `click:` reaches `#handle_click` directly and passes
+      # either way (measured on a real display, 2026-11-23).
+      def path_row_hit?(px : Int32, py : Int32) : Bool
+        path_row_shown? && py >= 0 && py < PATH_ROW_H &&
+          px >= @body_pane_x && px < @body_pane_x + @body_pane_width
+      end
+
       # A press on the row. An ancestor selects that note (revealing it, as a
       # find hit does); the note itself and the gaps do nothing. True for any
       # press on the row, so nothing underneath answers it too.
       def path_row_click(px : Int32, py : Int32) : Bool
-        return false unless path_row_shown?
-        return false unless py >= 0 && py < PATH_ROW_H
-        return false unless px >= @body_pane_x && px < @body_pane_x + @body_pane_width
+        return false unless path_row_hit?(px, py)
         if id = PathRow.hit(path_row_segs, px - @body_pane_x - PATH_ROW_PAD)
           @tree.reveal(id)
         end

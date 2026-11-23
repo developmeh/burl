@@ -206,3 +206,31 @@ describe "Burl::UI::App's path row beside the Updates link" do
     end
   end
 end
+
+class Burl::UI::App
+  def pra_row_hit?(dx : Int32, y : Int32) : Bool
+    path_row_hit?(@body_pane_x + dx, y)
+  end
+end
+
+describe "Burl::UI::App's path row and a real press" do
+  # `#update_tree` offers `#path_row_hit?` to `PressRoute.tree_press` as a
+  # target of its own, because the row is above `#in_body_pane?`: a real
+  # press there otherwise reaches the tree and is dropped, while a scripted
+  # `click:` calls `#handle_click` and passes (measured on a real display).
+  it "is a target exactly where the row is drawn, and not below it or while the row is hidden" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      a = notes.create(nil, "Solo", "text")
+      app = Burl::UI::App.new(notes, db)
+      app.pra_open(a.id)
+      row_h = Burl::UI::App::PATH_ROW_H
+      app.pra_row_hit?(10, 0).should be_true
+      app.pra_row_hit?(10, row_h - 1).should be_true
+      app.pra_row_hit?(10, row_h).should be_false
+      app.pra_row_hit?(-1, 5).should be_false
+      app.pra_open_find
+      app.pra_row_hit?(10, 5).should be_false
+    end
+  end
+end

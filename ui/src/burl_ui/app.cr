@@ -7022,7 +7022,7 @@ module Burl
           panes: @panes,
           in_body_pane: in_body_pane?(mx, my),
           on_search_surface: on_search_surface?(mx, my),
-          on_footer_target: in_footer_marked?(mx, my) || in_footer_changes?(mx, my) || in_footer_bell?(mx, my))
+          on_footer_target: in_footer_marked?(mx, my) || in_footer_changes?(mx, my) || in_footer_bell?(mx, my) || path_row_hit?(mx, my))
         in PressRoute::TreePress::ClickDrawer
           handle_click(mx, my) if Raylib::MouseButton::Left.pressed?
           handle_right_click(mx, my) if Raylib::MouseButton::Right.pressed?
