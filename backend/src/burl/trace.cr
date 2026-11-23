@@ -104,7 +104,7 @@ module Burl
       in .working?
         "#{program}: tracing working -- #{health.sent} span(s) sent, #{health.dropped} dropped"
       in .rejecting?
-        "#{program}: tracing partly rejected -- #{health.rejected} refused: #{scrub(health.last_failure_detail)}"
+        "#{program}: tracing partly rejected -- #{health.rejected} rejected: #{scrub(health.last_failure_detail)}"
       in .failing?
         "#{program}: tracing failing -- #{health.last_failure_kind}: #{scrub(health.last_failure_detail)}"
       in .unused?

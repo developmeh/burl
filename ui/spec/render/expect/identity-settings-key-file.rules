@@ -1,0 +1,14 @@
+# REVIEW 1692 Q5: a key with no passphrase signs from its file where no agent
+# answers (the harness gives none), so there is no red ! and the line that
+# names the key says the file is what signs. The presence control for the
+# absence in `identity-settings-agent-holds` and the absence control for the
+# ! in `identity-settings-on`.
+mode Settings
+identity global lenovo
+identity file follows
+identity this_line lenovo (key file, no passphrase) (your default)
+identity others_line lenovo (key file, no passphrase)
+identity bang_this
+identity bang_others
+region_count panel.settings.identity_bang_this 0
+region_count panel.settings.identity_bang_others 0

@@ -79,15 +79,19 @@ module Burl
 
       # --- the Settings section's words (REVIEW 1686) -------------------
 
-      # Whether a save that has to sign would find its key in ssh-agent, asked
-      # when Settings opens and after the walkthrough returns, not every frame
-      # (a silent agent costs `UI_LIST_TIMEOUT`). Nil when this notebook signs
-      # as nobody, where the agent is nobody's business.
-      @identity_agent_state : Burl::Identity::AgentState? = nil
+      # Whether a save that has to sign could, for each of the two keys the
+      # Settings section names: asked when Settings opens and after the
+      # walkthrough returns, not every frame (a silent agent costs
+      # `UI_LIST_TIMEOUT`). Nil when there is no such key, where signing is
+      # nobody's business. REVIEW 1692: the answer is a red ! beside the
+      # control, not text in the section.
+      @identity_this_state : Burl::Identity::AgentState? = nil
+      @identity_others_state : Burl::Identity::AgentState? = nil
 
       def refresh_identity_agent! : Nil
-        root = identity_store.config.for_file(@db.path)
-        @identity_agent_state = root.try { |r| Burl::Identity.agent_state(r, identity_store.agent_socket) }
+        socket = identity_store.agent_socket
+        @identity_this_state = identity_signing_root.try { |r| Burl::Identity.signing_state(r, socket) }
+        @identity_others_state = identity_global.try { |r| Burl::Identity.signing_state(r, socket) }
       end
 
       # The key this notebook signs with: its pin, else the default.
@@ -95,26 +99,61 @@ module Burl
         identity_store.config.for_file(@db.path)
       end
 
-      # Whether the agent lines are drawn: this notebook signs and the agent
-      # is not holding its key.
-      def identity_agent_line? : Bool
-        return false unless state = @identity_agent_state
-        !state.holds?
+      # One red !: which key it speaks for, what is wrong with it, and the
+      # words its popup says (REVIEW 1692 Q1: each control whose own key
+      # cannot sign has its own).
+      record IdentityBang, root : Burl::Identity::Root, state : Burl::Identity::AgentState
+
+      # The ! for `which` (:this or :others), or nil when its key can sign.
+      def identity_bang(which : Symbol) : IdentityBang?
+        root, state = which == :this ? {identity_signing_root, @identity_this_state} : {identity_global, @identity_others_state}
+        return nil unless root && state
+        state.signs? ? nil : IdentityBang.new(root, state)
       end
 
-      # Whether "Copy command" is drawn: only where `ssh-add` is the fix.
-      def identity_agent_copy? : Bool
-        return false unless state = @identity_agent_state
-        state.no_agent? || state.not_holding?
+      # The command a click on the ! copies, or nil where `ssh-add` is not
+      # the fix (a silent agent: Q4, the click opens the walkthrough).
+      def identity_bang_command(bang : IdentityBang) : String?
+        return nil unless bang.state.no_agent? || bang.state.not_holding?
+        "ssh-add #{tilde(bang.root.key_path)}"
       end
 
-      def identity_agent_lines : Array(String)
-        key = identity_signing_root.try { |root| tilde(root.key_path) } || "your key"
-        case @identity_agent_state
-        when Burl::Identity::AgentState::NoAgent    then ["ssh-agent is not running: saves are refused.", "Start one, then ssh-add #{key}"]
-        when Burl::Identity::AgentState::NotHolding then ["ssh-agent does not hold this key: saves are refused.", "ssh-add #{key}"]
-        when Burl::Identity::AgentState::Silent     then ["ssh-agent did not answer: saves are refused.", "Is it waiting for a passphrase?"]
-        else                                             ["", ""]
+      # The popup, a paragraph per entry, as REVIEW 1692's frames id2-03 and
+      # id2-04 say it: what is not allowed and why, the command, then what a
+      # click does.
+      def identity_bang_lines(bang : IdentityBang) : Array(String)
+        name = bang.root.name
+        key = tilde(bang.root.key_path)
+        case bang.state
+        when Burl::Identity::AgentState::NoAgent
+          ["ssh-agent is not running, so burl is not allowed to save changes as #{name} (#{identity_key_why(bang.root)}).",
+           "Start an agent, then run: ssh-add #{key}",
+           "Click the ! to copy the command."]
+        when Burl::Identity::AgentState::NotHolding
+          ["ssh-agent does not hold this key, so burl is not allowed to save changes as #{name}. Run: ssh-add #{key}",
+           "Click the ! to copy the command."]
+        else
+          ["ssh-agent did not answer, so burl is not allowed to save changes as #{name}. Is it waiting for a passphrase?",
+           "Click the ! to see the key step."]
+        end
+      end
+
+      # Why the key file cannot sign by itself, in a clause.
+      private def identity_key_why(root : Burl::Identity::Root) : String
+        why = Burl::Identity::KeyFile.read(root.key_path).why
+        return "its key has a passphrase, so only the agent can sign" if why.nil? || why.includes?("passphrase")
+        "burl cannot sign from its key file: #{why}"
+      end
+
+      # What a click on a ! does: copy its command, or for a silent agent
+      # open the walkthrough on the key step (Q4).
+      private def identity_bang_click!(which : Symbol) : Nil
+        return unless bang = identity_bang(which)
+        if command = identity_bang_command(bang)
+          RaylibWidgets::Clipboard.write(command)
+          say_status!("copied: #{command}")
+        else
+          open_identity_panel!(which == :this)
         end
       end
 
@@ -123,26 +162,63 @@ module Burl
       def identity_this_line : String
         config = identity_store.config
         if pin = config.pins[Burl::Identity.file_key(@db.path)]?
-          "#{pin.name} (key pinned to this notebook only)"
+          "#{pin.name}#{identity_file_note(@identity_this_state)} (key pinned to this notebook only)"
         elsif global = config.global
-          "#{global.name} (your default)"
+          "#{global.name}#{identity_file_note(@identity_this_state)} (your default)"
         else
           "nobody: its writes are not signed"
         end
       end
 
+      # REVIEW 1692 Q5: the line that names a key says when the key file, not
+      # the agent, is what signs for it.
+      private def identity_file_note(state : Burl::Identity::AgentState?) : String
+        state.try(&.from_file?) ? " (key file, no passphrase)" : ""
+      end
+
       def identity_others_line : String
         if root = identity_global
-          root.name
+          "#{root.name}#{identity_file_note(@identity_others_state)}"
         else
           identity_unreadable ? "unreadable: they are not signed" : "none: they are not signed"
         end
       end
 
-      private def identity_copy_ssh_add! : Nil
-        return unless root = identity_signing_root
-        RaylibWidgets::Clipboard.write("ssh-add #{tilde(root.key_path)}")
-        say_status!("copied: ssh-add #{tilde(root.key_path)}")
+      # Under each key, what signs for it (REVIEW 1692, Q3 A): the key file
+      # when it has no passphrase, else ssh-agent, said by where it stands.
+      def identity_key_signs_text(local : Burl::Identity::LocalKey) : String
+        if @identity_agent_silent
+          "ssh-agent did not answer: burl cannot tell whether it holds this key"
+        elsif local.in_agent
+          "signs through ssh-agent, which holds it"
+        elsif local.file_signs
+          "signs from the key file: no passphrase, no ssh-agent needed"
+        elsif @identity_agent_running
+          "has a passphrase: needs ssh-agent, which does not hold it"
+        else
+          "has a passphrase: needs ssh-agent, which is not running"
+        end
+      end
+
+      # The picked key, when nothing can sign for it yet: the block under
+      # the options says so, with the command.
+      def identity_pick_problem : Burl::Identity::LocalKey?
+        option = identity_options[@identity_choice]?
+        return nil unless option && option.kind == :key && (local = option.key)
+        return nil if local.in_agent || local.file_signs || @identity_agent_silent
+        local
+      end
+
+      def identity_pick_problem_text(local : Burl::Identity::LocalKey) : String
+        name = File.basename(local.root.key_path)
+        @identity_agent_running ? "#{name} cannot sign yet: ssh-agent does not hold it." : "#{name} cannot sign yet: ssh-agent is not running."
+      end
+
+      private def identity_copy_pick_command! : Nil
+        return unless local = identity_pick_problem
+        command = "ssh-add #{tilde(local.root.key_path)}"
+        RaylibWidgets::Clipboard.write(command)
+        say_status!("copied: #{command}")
       end
 
       # One option of step 1: a key to make, a key that is there, or the
@@ -219,6 +295,7 @@ module Burl
         @identity_scope_file = for_file
         @identity_agent_silent = false
         held = identity_held_keys
+        @identity_agent_running = !@identity_agent_silent && Burl::Identity.agent_running?(identity_store.agent_socket)
         @identity_keys = Burl::Identity.local_keys(Burl::Identity.ssh_dir, held, Burl::Attribution.host)
         current = identity_current
         @identity_choice = identity_options.index { |o| o.key.try(&.root.fingerprint) == current.try(&.fingerprint) } || 0
@@ -243,13 +320,7 @@ module Burl
         current = identity_current
         @identity_keys.ed25519.each do |local|
           in_use = current.try(&.fingerprint) == local.root.fingerprint
-          sub = if @identity_agent_silent
-                  "ssh-agent did not answer: burl cannot tell whether it holds this key"
-                elsif local.in_agent
-                  "in ssh-agent"
-                else
-                  "not in ssh-agent: burl will ask you to run ssh-add"
-                end
+          sub = identity_key_signs_text(local)
           sub += " - in use" if in_use
           options << IdentityOption.new(:key, "#{tilde(local.root.key_path)}   #{short_fingerprint(local.root.fingerprint)}", sub, local)
         end
@@ -377,6 +448,8 @@ module Burl
 
       # Whether the last list of the agent's keys went unanswered.
       @identity_agent_silent = false
+      # Whether an agent answered the list (or was only slow), for what each key says signs for it.
+      @identity_agent_running = false
 
       # The agent's keys, asked within UI_LIST_TIMEOUT (burl-fable item 2).
       # Once a list has gone unanswered the walkthrough does not ask again
@@ -548,12 +621,15 @@ module Burl
             # only photographs.
             j.field "this_line", identity_this_line
             j.field "others_line", identity_others_line
-            j.field "agent", identity_agent_line? ? identity_agent_lines.join(" | ") : ""
-            j.field "agent_copy", identity_agent_copy? ? "yes" : "no"
+            # REVIEW 1692: the red ! of each control and what its popup says.
+            j.field "bang_this", identity_bang(:this).try { |b| identity_bang_lines(b).join(" | ") } || ""
+            j.field "bang_others", identity_bang(:others).try { |b| identity_bang_lines(b).join(" | ") } || ""
             if @mode == Mode::Identity
               j.field "step", @identity_step
               j.field "title", identity_title
               j.field "options", identity_options.map(&.label).join(" | ")
+              j.field "notes", identity_options.map(&.sub).join(" | ")
+              j.field "pick_problem", identity_pick_problem.try { |l| identity_pick_problem_text(l) } || ""
               j.field "choice", identity_options[@identity_choice]?.try(&.label) || ""
               j.field "go", identity_go_label
               j.field "scope", @identity_scope_file ? "file" : "global"
@@ -569,10 +645,12 @@ module Burl
       private def identity_actions : Hash(String, Proc(Nil))
         verb_table({
           # The doors, from the two Settings rows and from a script.
-          "identity-set-up"       => -> { open_identity_panel!(false) },
-          "identity-pin"          => -> { open_identity_panel!(true) },
-          "identity-unpin"        => -> { identity_unpin! },
-          "identity-copy-ssh-add" => -> { identity_copy_ssh_add!; nil },
+          "identity-set-up"           => -> { open_identity_panel!(false) },
+          "identity-pin"              => -> { open_identity_panel!(true) },
+          "identity-unpin"            => -> { identity_unpin! },
+          "identity-copy-key-command" => -> { identity_copy_pick_command!; nil },
+          "identity-bang-this"        => -> { identity_bang_click!(:this); nil },
+          "identity-bang-others"      => -> { identity_bang_click!(:others); nil },
           # The walkthrough's own verbs, named so a scenario can drive every
           # control a mouse reaches (`tracing_actions`' rule).
           "identity-choose-next" => -> { identity_choose_next! },

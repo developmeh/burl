@@ -378,7 +378,7 @@ module Burl
         private def self.problem_band(problem : String, y : Int32, width : Int32, faces : Faces) : Int32
           w = width - 2 * MARGIN
           outline(MARGIN, y, w, 44, Chrome.error)
-          text(faces.regular, "The service refused the question: #{problem}", MARGIN + 16, y + 14, 13, Chrome.error)
+          text(faces.regular, "Question rejected: #{problem}", MARGIN + 16, y + 14, 13, Chrome.error)
           y + 56
         end
 

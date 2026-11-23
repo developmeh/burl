@@ -1333,7 +1333,7 @@ module Burl
     # passes any exception's message back as the tool's error.
     class LineCountChanged < Exception
       def initialize(note_id : Int64, base_lines : Int32, body_lines : Int32)
-        super("refused: this write would change note #{note_id} from #{base_lines} to #{body_lines} lines " \
+        super("rejected: this write would change note #{note_id} from #{base_lines} to #{body_lines} lines " \
               "through a whole-body merge, which would move every later line's identity onto its " \
               "neighbour; nothing was written")
       end

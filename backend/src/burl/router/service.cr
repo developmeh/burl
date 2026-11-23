@@ -246,7 +246,7 @@ module Burl
       end
 
       private def answer(line : String) : String
-        return failure("a request over #{Control::MAX_LINE} bytes is refused") if line.bytesize > Control::MAX_LINE
+        return failure("a request over #{Control::MAX_LINE} bytes is not allowed") if line.bytesize > Control::MAX_LINE
         request = JSON.parse(line).as_h? || return failure("a request is one JSON object on a line")
         command = request["cmd"]?.try(&.as_s?) || return failure(%(a request names its command in "cmd"))
         %({"ok":true,"result":#{dispatch(command, request)}})

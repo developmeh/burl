@@ -11,8 +11,10 @@ region_count panel.settings.machines_row 1
 
 # REVIEW 1686: this notebook signs as the default, and no ssh-agent answers
 # (the harness gives none), so the section says so with the command that
-# fixes it.
+# fixes it, as a red ! beside each control whose key cannot sign (REVIEW 1692).
 identity this_line lenovo (your default)
 identity others_line lenovo
-identity agent ssh-agent is not running: saves are refused. | Start one, then ssh-add ~/.ssh/burl_ed25519
-identity agent_copy yes
+identity bang_this ssh-agent is not running, so burl is not allowed to save changes as lenovo (its key has a passphrase, so only the agent can sign). | Start an agent, then run: ssh-add ~/.ssh/burl_ed25519 | Click the ! to copy the command.
+identity bang_others ssh-agent is not running, so burl is not allowed to save changes as lenovo (its key has a passphrase, so only the agent can sign). | Start an agent, then run: ssh-add ~/.ssh/burl_ed25519 | Click the ! to copy the command.
+region_count panel.settings.identity_bang_this 1
+region_count panel.settings.identity_bang_others 1

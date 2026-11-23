@@ -456,7 +456,7 @@ module Burl
     # ------------------------------------------------ the walkthrough's half
 
     # One key the walkthrough offers, from `~/.ssh`.
-    record LocalKey, root : Root, in_agent : Bool
+    record LocalKey, root : Root, in_agent : Bool, file_signs : Bool = false
 
     # What `~/.ssh` holds that the walkthrough could offer, and what it
     # cannot: Ed25519 keys first, then the count of others, which it names
@@ -479,7 +479,7 @@ module Burl
         pub = File.join(dir, child)
         next unless File.file?(pub) && File.file?(pub.rchop(".pub"))
         if root = Root.from_pub(pub, name)
-          keys << LocalKey.new(root, held.includes?(root.public_key))
+          keys << LocalKey.new(root, held.includes?(root.public_key), key_file_signs?(root))
         else
           others += 1
         end

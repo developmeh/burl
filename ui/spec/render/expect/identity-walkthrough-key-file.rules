@@ -1,0 +1,11 @@
+# REVIEW 1692 id2-05 (Q3 A): under each key the key step says what signs for
+# it, and for the key picked, when nothing can sign yet, the problem and the
+# command with Copy command. burl_ed25519 has no passphrase and signs from its
+# file; aws_ed25519 has one and no ssh-agent runs here.
+mode Identity
+identity step key
+identity options ~/.ssh/aws_ed25519   SHA256:fz7U...08A | ~/.ssh/burl_ed25519   SHA256:SaXd...YmY | Import a key file...
+identity choice ~/.ssh/aws_ed25519   SHA256:fz7U...08A
+identity notes has a passphrase: needs ssh-agent, which is not running | signs from the key file: no passphrase, no ssh-agent needed | an Ed25519 SSH key from elsewhere
+identity pick_problem aws_ed25519 cannot sign yet: ssh-agent is not running.
+region_count panel.identity 1

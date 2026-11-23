@@ -56,3 +56,64 @@ describe "Burl::Identity.agent_state" do
     end
   end
 end
+
+# REVIEW 1692: the Settings ! shows only where neither the agent nor the key
+# file can sign, so `signing_state` adds the file to `agent_state`.
+describe "Burl::Identity.signing_state" do
+  it "says an unencrypted key signs from its file where the agent is missing or does not hold it" do
+    agent = IdentitySpecAgent.new
+    begin
+      path, root = agent_state_root(agent)
+      Burl::Identity.signing_state(root, agent.socket).should eq(Burl::Identity::AgentState::FromFile)
+      Burl::Identity.signing_state(root, nil).should eq(Burl::Identity::AgentState::FromFile)
+      Burl::Identity.signing_state(root, agent.socket).signs?.should be_true
+      agent.add(path)
+      Burl::Identity.signing_state(root, agent.socket).should eq(Burl::Identity::AgentState::Holds)
+    ensure
+      agent.close
+    end
+  end
+
+  it "keeps the agent's answer for a key with a passphrase, which the file cannot sign for" do
+    agent = IdentitySpecAgent.new
+    begin
+      path = agent.keygen("ed25519", "locked_ed25519", "secret")
+      root = agent.root(path)
+      Burl::Identity.signing_state(root, agent.socket).should eq(Burl::Identity::AgentState::NotHolding)
+      Burl::Identity.signing_state(root, nil).should eq(Burl::Identity::AgentState::NoAgent)
+      Burl::Identity.signing_state(root, nil).signs?.should be_false
+    ensure
+      agent.close
+    end
+  end
+
+  it "does not fall back to the file for an agent that did not answer" do
+    agent = IdentitySpecAgent.new
+    server = nil
+    begin
+      _, root = agent_state_root(agent)
+      silent = File.join(agent.dir, "silent.sock")
+      server = UNIXServer.new(silent)
+      spawn do
+        while client = server.try(&.accept?)
+          spawn { client.gets }
+        end
+      end
+      Burl::Identity.signing_state(root, silent, 300.milliseconds).should eq(Burl::Identity::AgentState::Silent)
+    ensure
+      server.try(&.close)
+      agent.close
+    end
+  end
+
+  it "says whether an agent answers at all" do
+    agent = IdentitySpecAgent.new
+    begin
+      Burl::Identity.agent_running?(agent.socket).should be_true
+      Burl::Identity.agent_running?(File.join(agent.dir, "nothing.sock")).should be_false
+      Burl::Identity.agent_running?(nil).should be_false
+    ensure
+      agent.close
+    end
+  end
+end

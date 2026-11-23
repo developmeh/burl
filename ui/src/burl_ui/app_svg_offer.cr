@@ -430,7 +430,7 @@ module Burl
         parts << "#{reused} already attached" if reused > 0
         parts << "#{missing} not found" if missing > 0
         parts << "#{remote} remote" if remote > 0
-        parts << "#{refused} refused" if refused > 0
+        parts << "#{refused} rejected" if refused > 0
         parts << "#{@svg_offer_inline} drawn inside the SVG" if @svg_offer_inline > 0
         "#{svg_name} names #{total} pictures: #{parts.join(", ")}."
       end

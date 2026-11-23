@@ -14,5 +14,7 @@ region_count panel.settings.machines_row 1
 # "Other notebooks: none", not "Identity: off" beside "Identity: pinned".
 identity this_line lenovo (key pinned to this notebook only)
 identity others_line none: they are not signed
-identity agent ssh-agent is not running: saves are refused. | Start one, then ssh-add ~/.ssh/burl_ed25519
-identity agent_copy yes
+identity bang_this ssh-agent is not running, so burl is not allowed to save changes as lenovo (its key has a passphrase, so only the agent can sign). | Start an agent, then run: ssh-add ~/.ssh/burl_ed25519 | Click the ! to copy the command.
+identity bang_others
+region_count panel.settings.identity_bang_this 1
+region_count panel.settings.identity_bang_others 0

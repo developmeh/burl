@@ -124,7 +124,7 @@ module Burl
     # check that holds if one is ever missed (burl-support's E1).
     private def self.inside!(root : String, path : String) : String
       full = File.expand_path(path)
-      raise ArgumentError.new("refused to write #{path.inspect}: it is outside the export") unless full.starts_with?("#{root}/")
+      raise ArgumentError.new("not allowed to write #{path.inspect}: it is outside the export") unless full.starts_with?("#{root}/")
       full
     end
 

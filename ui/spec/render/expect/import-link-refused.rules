@@ -5,4 +5,4 @@
 mode Tree
 rows 0
 footer_file no file - in-memory
-footer_save import link refused: it points at this machine
+footer_save Import link rejected: it points at this machine

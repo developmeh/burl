@@ -743,8 +743,12 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # are the same kind of thing: the machine the app starts on.
   # `external/<name>.ssh/` becomes this scenario's `~/.ssh` (HOME is
   # `$demo_tmp`), so the identity walkthrough lists keys that are the same
-  # on every machine; it holds public halves and empty stand-ins, never a
-  # private key. `external/<name>.identity` becomes identity.json in the
+  # on every machine; it holds public halves and stand-ins for private keys: a
+  # stand-in is an OpenSSH container that says it has a passphrase and holds
+  # no key (REVIEW 1692), so burl reads it as one it cannot sign from. The
+  # one exception is a throwaway key made for `identity-*-key-file` and
+  # used for nothing else, which is how a frame shows a key that signs from
+  # its file. `external/<name>.identity` becomes identity.json in the
   # config directory burl resolves under this HOME, with `@HOME@` replaced
   # by `$demo_tmp`, the one path a fixture cannot know. No agent reaches the
   # app (`clean_env` has no SSH_AUTH_SOCK), so every key reads as not in

@@ -121,7 +121,7 @@ module Burl
         ran = refusing(verb.verb_spec.name) do
           id = verb.call(@notes, Burl::Verbs::Args.new(args))
         rescue ex : Burl::Verbs::Refused
-          say_refusal!(ex.message || "#{verb.verb_spec.name} refused")
+          say_refusal!(ex.message || "#{verb.verb_spec.name} rejected")
         end
         return unless ran
         @ctl.clear_history! if reload_from_disk!

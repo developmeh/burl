@@ -43,9 +43,9 @@ class IdentitySpecAgent
     output.to_s
   end
 
-  def keygen(type : String, name : String) : String
+  def keygen(type : String, name : String, pass : String = "") : String
     path = File.join(@ssh_dir, name)
-    run("ssh-keygen", ["-q", "-t", type, "-N", "", "-C", "spec", "-f", path])
+    run("ssh-keygen", ["-q", "-t", type, "-N", pass, "-C", "spec", "-f", path])
     path
   end
 

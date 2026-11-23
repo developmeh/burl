@@ -91,7 +91,7 @@ describe "router pairs and accept (ROUTER-3)" do
       ticket = rig.ask("a")
       status, printed, err = rig.cli("refuse", ticket.id)
       {status, err}.should eq({0, ""})
-      printed.should contain("refused")
+      printed.should contain("Pairing rejected")
       Burl::Serve::Client.pair_poll(rig.url("a"), ticket, rig.phone.fingerprint).status.should eq("refused")
       rig.signed_roots("a").should eq({401, "unlinked"})
     end

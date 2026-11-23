@@ -367,7 +367,7 @@ module Burl
         edits = begin
           BurlMd.answer(before, q, i, text)
         rescue ex : BurlMd::Error
-          return question_refused(ex.message || "burl-md refused it")
+          return question_refused(ex.message || "burl-md rejected it")
         end
         unchanged = edits.all? { |e| e.before == e.after }
         return question_refused("the note changed") unless unchanged || write_question_edits!(before, edits)

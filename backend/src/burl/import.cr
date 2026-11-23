@@ -4458,7 +4458,7 @@ module Burl
             end
             unless Import.same_remark?(ours, theirs)
               raise Error.new("annotation #{theirs.stable_id} on note #{sid} differs between the two " \
-                              "copies in a field burl never changes -- refusing the drain")
+                              "copies in a field burl never changes -- the drain is not allowed")
             end
             anchor = merged_anchor(ours, theirs, base_anchors[theirs.stable_id]?)
             merged = Import.merge_removal(ours, theirs).copy_with(line_stable_id: anchor)
