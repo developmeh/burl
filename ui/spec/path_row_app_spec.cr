@@ -127,3 +127,82 @@ describe "Burl::UI::App's path row" do
     end
   end
 end
+
+class Burl::UI::App
+  # The Updates view's "<- Updates" link, offered on the open note.
+  def pra_offer_back(width : Int32) : Nil
+    @updates_back = @body_note_id
+    @body_pane_x = 0
+    @body_pane_width = width
+  end
+
+  def pra_back_x : Int32
+    updates_back_bounds.not_nil![0]
+  end
+
+  def pra_back_y : Int32
+    updates_back_bounds.not_nil![1]
+  end
+
+  def pra_path_end : Int32
+    seg = path_row_segs.last
+    PATH_ROW_PAD + seg.x + seg.w
+  end
+
+  def pra_back_pressable?(px : Int32, py : Int32) : Bool
+    updates_back_at?(px, py)
+  end
+
+  def pra_set_no_back : Nil
+    @updates_back = nil
+  end
+
+  def pra_click_abs(px : Int32, py : Int32) : Bool
+    path_row_click(px, py)
+  end
+end
+
+describe "Burl::UI::App's path row beside the Updates link" do
+  it "puts the link below the row, over the note's first line, where it can be pressed" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      a = notes.create(nil, "Solo", "text")
+      app = Burl::UI::App.new(notes, db)
+      app.pra_open(a.id)
+      app.pra_offer_back(300)
+      # Under the row: the same place as with no row, one row lower.
+      app.pra_back_y.should eq(Burl::UI::App::TEXT_TOP + Burl::UI::App::PATH_ROW_H)
+      # ... and so a press on it is inside the pane and is the link's.
+      app.pra_back_pressable?(app.pra_back_x + 2, app.pra_back_y + 1).should be_true
+      app.pra_click_abs(app.pra_back_x + 2, app.pra_back_y + 1).should be_false
+    end
+  end
+
+  it "leaves the whole row to the path, so a deep path is not cut for the link" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      a = notes.create(nil, "Workspace", "")
+      b = notes.create(a.id, "Planning", "")
+      c = notes.create(b.id, "Active items", "body")
+      app = Burl::UI::App.new(notes, db)
+      app.pra_open(c.id)
+      app.pra_offer_back(300)
+      app.pra_titles.should eq ["Workspace", "Planning", "Active items"]
+      # The row is still the row's above the link's place.
+      app.pra_click_abs(2, 5).should be_true
+    end
+  end
+
+  it "takes the link back up when no row shows (control: Ctrl+F's bar has the strip)" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      a = notes.create(nil, "Solo", "text")
+      app = Burl::UI::App.new(notes, db)
+      app.pra_open(a.id)
+      app.pra_offer_back(300)
+      app.pra_open_find
+      app.pra_shown?.should be_false
+      app.pra_back_y.should eq(Burl::UI::App::TEXT_TOP + Burl::UI::App::NOTE_FIND_BAR_H)
+    end
+  end
+end
