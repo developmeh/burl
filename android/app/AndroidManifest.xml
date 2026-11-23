@@ -13,6 +13,15 @@
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK"/>
     <!-- DROID-MULTI m3r: the _burl._tcp browse needs multicast while it runs. -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
+    <!-- SLEEP-2: a sync keeps running when you leave the app or the screen turns
+         off as a user-initiated data-transfer job, which Android requires to
+         show a notification (REVIEW 1691). SLEEP-3 asks for the permission. -->
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- The sync job asks for a network, and JobScheduler refuses a connectivity
+         constraint from an app that cannot read the network state (found on the phone:
+         without this the first Sync tap crashed). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <application android:label="burl" android:extractNativeLibs="false"
         android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar"
@@ -33,5 +42,8 @@
                 <data android:scheme="burl" android:host="note" />
             </intent-filter>
         </activity>
+        <service android:name=".SyncJobService" android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE"/>
+        <receiver android:name=".SyncCancelReceiver" android:exported="false"/>
     </application>
 </manifest>

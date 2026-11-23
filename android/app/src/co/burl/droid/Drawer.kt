@@ -26,6 +26,9 @@ import org.json.JSONArray
 // k1's row: the pair state's words ("● paired with nixos") in its colour.
 class PhoneRow(val state: String, val color: Int, val onOpen: () -> Unit)
 
+// SYNCLOG y1: the "Sync history" row above "This phone".
+class HistoryRow(val line: String, val onOpen: () -> Unit)
+
 class Drawer(private val a: Activity, private val s: Screens) {
     // What expanded rows the reader opened, kept while the app runs.
     val expanded = mutableSetOf<Long>()
@@ -41,7 +44,7 @@ class Drawer(private val a: Activity, private val s: Screens) {
     fun build(model: TreeModel, title: String, subline: String, showing: Long?,
               onOpen: (TreeModel.Row) -> Unit, onOpenLink: (BurlLink) -> Unit,
               onLink: () -> Unit, onClose: () -> Unit, focusSearch: Boolean = false, bottomRoom: Int = 0,
-              phone: PhoneRow? = null, count: String? = null, onNotebooks: (() -> Unit)? = null): View {
+              phone: PhoneRow? = null, history: HistoryRow? = null, count: String? = null, onNotebooks: (() -> Unit)? = null): View {
         showing?.let { expanded += model.ancestors(it) }
         val over = FrameLayout(a)
         over.addView(View(a).apply {
@@ -170,6 +173,22 @@ class Drawer(private val a: Activity, private val s: Screens) {
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(1)))
         // k1 (REVIEW 1625 Q1: "a row at the drawer's foot, as k1 draws it,
         // opening k2"): "This phone" and its pair state in a few words.
+        if (history != null) {
+            val row = LinearLayout(a).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(s.dp(20), 0, s.dp(16), 0)
+                setOnClickListener { history.onOpen() }
+            }
+            val words = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+            words.addView(s.text("Sync history", 15f, bold = true))
+            words.addView(s.text(history.line, 12f, Palette.MUTED))
+            row.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(s.text("\u203a", 18f, Palette.MUTED))
+            panel.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(63)))
+            panel.addView(View(a).apply { setBackgroundColor(Palette.RULE) },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(1)))
+        }
         if (phone != null) {
             val row = LinearLayout(a).apply {
                 orientation = LinearLayout.HORIZONTAL

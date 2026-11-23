@@ -134,9 +134,9 @@ object SyncWords {
                       v1: Boolean = false): Banner =
         when {
             unreachable(problem) -> Banner(bannerTitle(home), bannerLine(address, seconds, pending), Act.TRY_AGAIN, Why.UNREACHABLE)
-            problem?.startsWith(SEND_CANCELLED) == true -> Banner("Sync cancelled",
+            problem?.startsWith(SEND_CANCELLED) == true -> Banner("Sync canceled",
                 "$home merged nothing.${waits(pending)}", Act.TRY_AGAIN, Why.NONE)
-            problem?.startsWith(PULL_CANCELLED) == true -> Banner("Sync cancelled",
+            problem?.startsWith(PULL_CANCELLED) == true -> Banner("Sync canceled",
                 "Your answers reached $home; this copy stays as it was.", Act.TRY_AGAIN, Why.NONE)
             kind == "receive-off" -> Banner("$home is not taking changes",
                 "Its Serve panel lets no device send changes back.${waits(pending)}", Act.TRY_AGAIN, Why.RECEIVE_OFF)

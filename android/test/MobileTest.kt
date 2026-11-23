@@ -95,7 +95,7 @@ fun main() {
     check("during the send, answers waiting", SyncWords.sending(2, 3 * mb, 0) == "Sending 2 answers, 3.0 MB…")
     check("a cancelled send is its own banner, not home refusing",
         SyncWords.refusalBanner(null, "the sync was cancelled while it was sending, so home merged nothing; your answers still wait on this phone",
-            "nixos", "a", 0, 1).let { it.title == "Sync cancelled" && it.line == "nixos merged nothing. 1 answer waits on this phone." && it.act == SyncWords.Act.TRY_AGAIN })
+            "nixos", "a", 0, 1).let { it.title == "Sync canceled" && it.line == "nixos merged nothing. 1 answer waits on this phone." && it.act == SyncWords.Act.TRY_AGAIN })
     check("a cancelled pull says the answers went home",
         SyncWords.refusalBanner(null, "the pull was cancelled; nothing was kept", "nixos", "a", 0, 0).line ==
             "Your answers reached nixos; this copy stays as it was.")

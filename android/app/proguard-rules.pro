@@ -31,3 +31,10 @@
 # libburl calls PhoneKey.sign(byte[]) by name from JNI (plan 1507,
 # DROID-KEY): the engine signs through the Keystore key it cannot hold.
 -keep class co.burl.droid.PhoneKey { byte[] sign(byte[]); }
+
+# Components Android instantiates from AndroidManifest.xml by name (plan 1507,
+# SLEEP-2): the sync job and the notification's Cancel receiver. Without these
+# R8 drops their constructors and Android cannot create them ("cannot be
+# instantiated", found on the phone: the first Sync tap crashed the app).
+-keep class co.burl.droid.SyncJobService { <init>(); }
+-keep class co.burl.droid.SyncCancelReceiver { <init>(); }
