@@ -117,6 +117,7 @@ module Burl
         "settings"                => "Settings",
         "icon"                    => "Choose the note's icon",
         "note-ids-toggle"         => "Show note numbers",
+        "tree-collapse-all"       => "Collapse all",
         "new-database"            => "New notebook",
         "open-database"           => "Open a notebook",
         "copy"                    => "Copy",

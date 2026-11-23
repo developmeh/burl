@@ -126,7 +126,7 @@ describe "Burl::UI::App's frame view" do
       app.frame_view_shown?.should be_false
       app.fv_menu_labels.should_not contain("Show frame view")
       app.fv_menu_labels.should contain("Show >")
-      app.fv_show_labels.should eq(["Show note ids", "Show frame view"])
+      app.fv_show_labels.should eq(["Show note ids", "Show frame view", "Collapse all"])
       app.fv_region_names.should_not contain("frame_view")
     end
   end

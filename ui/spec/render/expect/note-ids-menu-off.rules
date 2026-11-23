@@ -3,6 +3,6 @@
 # names what a click will do, "Show note ids".
 mode FileMenu
 setting show_note_ids false
-menu Show note ids, Show frame view
+menu Show note ids, Show frame view, Collapse all
 rows 2
 row 0 id none

@@ -1,0 +1,18 @@
+# DESK-TREENAV (plan 285, note 1675): "Collapse all" folds every open row
+# except the selected note's ancestors. expand-all opens the whole tree,
+# one `down` selects "Getting started" (under Welcome), and the verb then
+# folds Examples and its subtree while Welcome, which holds the selection,
+# stays open and the selection stays on the same note.
+mode Tree
+rows 4
+selected 1
+row 0 title Welcome
+row 0 marker v
+row 1 title Getting started
+row 1 depth 1
+row 1 marker none
+row 2 title Examples
+row 2 depth 1
+row 2 marker >
+row 3 title Second root note
+row 3 depth 0

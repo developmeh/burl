@@ -127,6 +127,9 @@ key and changes it.
 *Ctrl/Cmd+J*
 	Shows or hides each note's id at the right end of its row. The menu's
 	Show > Show note ids does the same.
+*Ctrl/Cmd+Shift+M*
+	Collapses every note except the selected note's ancestors, so the note
+	stays in view. The menu's Show > Collapse all does the same.
 *Ctrl/Cmd+,*
 	Opens Settings.
 *Ctrl/Cmd+O*

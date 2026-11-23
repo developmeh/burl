@@ -185,6 +185,7 @@ KM_INVENTORY = [
   {"tree", "accel+Comma", "settings"}, {"tree", "accel+I", "icon"},
   {"tree", "accel+F", "note-find"}, {"tree", "accel+shift+F", "search"},
   {"tree", "accel+G", "find"}, {"tree", "accel+T", "tasks"}, {"tree", "accel+J", "note-ids-toggle"},
+  {"tree", "accel+shift+M", "tree-collapse-all"},
   {"tree", "accel+S", "save"}, {"tree", "accel+O", "open-database"}, {"tree", "accel+N", "new-database"},
   {"tree", "accel+RightBracket", "next-action"}, {"tree", "accel+LeftBracket", "prev-action"},
   # The tree's plain chain.
@@ -329,6 +330,14 @@ describe "plan 1501 slice 2a, the keymap's dispatch" do
   # the tree's Escape with nothing up, which its guard keeps a no-op.
   it "in tree, accel+D fires nothing" do
     km_press("tree", "accel+D").should eq({[] of String, [] of String})
+  end
+
+  # Collapse all is Accel+Shift+M. K stays free, with and without Shift:
+  # the keymap-layer specs rebind something to Accel+K, and a default row
+  # there would make them about this row (keymap.cr says so beside it).
+  it "in tree, accel+K and accel+shift+K fire nothing" do
+    km_press("tree", "accel+K").should eq({[] of String, [] of String})
+    km_press("tree", "accel+shift+K").should eq({[] of String, [] of String})
   end
 
   it "in tree, Escape with no state up fires nothing" do

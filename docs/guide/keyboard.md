@@ -36,6 +36,7 @@ Every shortcut in burl, grouped by where it works. Ctrl/Cmd means Cmd on macOS a
 | Ctrl/Cmd+Shift+F | Opens the search drawer. |
 | Ctrl/Cmd+T | Opens the task list across the whole notebook. |
 | Ctrl/Cmd+J | Shows or hides each note's id at the right end of its row. The menu's Show > Show note ids does the same. |
+| Ctrl/Cmd+Shift+M | Collapses every note except the selected note's ancestors, so the note stays in view. The menu's Show > Collapse all does the same. |
 | Ctrl/Cmd+, | Opens Settings. |
 | Ctrl/Cmd+O | Opens a notebook. |
 | Ctrl/Cmd+N | Starts a new notebook. |

@@ -217,6 +217,29 @@ module RaylibWidgets
       expanded?(item_id) ? collapse(item_id) : expand(item_id)
     end
 
+    # Folds every open row except the selected item's ancestors, so the
+    # selected item stays visible and everything else is closed (DESK-TREENAV,
+    # plan 285). The selected item's own children fold too. With nothing
+    # selected, nothing is kept open. The selection stays on the same item:
+    # folding moves rows, so it is found again by id, not kept by index.
+    def collapse_all_but_path : Nil
+      keep_id = selected_row.try(&.item.id)
+      keep = Set(Int64).new
+      if keep_id
+        current = keep_id
+        # Guarded against a parent cycle, as `#reveal` is.
+        while (parent = parent_of(current)) && !keep.includes?(parent)
+          keep << parent
+          current = parent
+        end
+      end
+      doomed = @expanded.reject { |id| keep.includes?(id) }
+      return if doomed.empty?
+      doomed.each { |id| @expanded.delete(id) }
+      invalidate_rows!
+      select_item(keep_id) if keep_id
+    end
+
     def move_selection(delta : Int32) : Nil
       count = visible_rows.size
       return if count.zero?

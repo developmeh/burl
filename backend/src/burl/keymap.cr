@@ -520,6 +520,12 @@ module Burl
         # chord claims it: Cmd+H hides the app, W closes, P prints, B and
         # U are bold and underline, L is go-to-line and R reloads.
         row rows, c, 0, Key::J, "note-ids-toggle", A, S | L
+        # Collapse all (DESK-TREENAV, plan 285): Accel+Shift+M, M for
+        # "minimize the tree". Not K: Accel+K is deliberately unbound (see
+        # Find above) and the specs use it as the chord a person rebinds
+        # something to, so a default row on it or its Shift form would
+        # make those examples about this row instead of the rebinding.
+        row rows, c, 0, Key::M, "tree-collapse-all", A | S, L
         # The file verbs the mockup's keyboard model gives a chord
         # (frame 7). The File menu calls the same actions.
         row rows, c, 0, Key::S, "save", A, S | L
