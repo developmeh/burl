@@ -284,7 +284,8 @@ module Burl
 
       def initialize(@dir : String = Paths.config_dir, @agent_socket : String? = ENV[SshAgent::ENV_VAR]?,
                      @sign_timeout : Time::Span = SshAgent::TIMEOUT, *,
-                     @lock_wait : Time::Span = LOCK_WAIT, @try_lock : Proc(File, Nil) = TRY_LOCK)
+                     @lock_wait : Time::Span = LOCK_WAIT, @try_lock : Proc(File, Nil) = TRY_LOCK,
+                     @file_fallback : Bool = true)
       end
 
       def config : Config
@@ -339,8 +340,14 @@ module Burl
         config.for_file(file)
       end
 
-      def signer(root : Root) : Signer
-        Signer.new(root, @agent_socket, @sign_timeout)
+      # The agent first, then the key file when the key has no passphrase
+      # (REVIEW 1686 Q5; `identity_file_signer.cr`).
+      #
+      # `file_fallback: false` is the router service's (ROUTER-3: the service holds
+      # no key): it signs through an agent or not at all, whatever files exist.
+      def signer(root : Root) : Signs
+        return Signer.new(root, @agent_socket, @sign_timeout) unless @file_fallback
+        AgentOrFileSigner.new(Signer.new(root, @agent_socket, @sign_timeout), FileSigner.new(root))
       end
     end
 
@@ -586,3 +593,5 @@ module Burl
     end
   end
 end
+
+require "./identity_file_signer"

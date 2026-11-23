@@ -158,6 +158,8 @@ describe "a save identity cannot sign" do
       agent.ssh("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "spec", "-f", path])
       store.update! { |c| c.global = Burl::Identity::Root.from_pub("#{path}.pub", "lenovo").not_nil! }
       signed = -> { db.db.scalar("SELECT count(*) FROM attribution_writes WHERE signature IS NOT NULL").as(Int64) }
+      # Out of reach, so the key-file fallback (REVIEW 1686 Q5) cannot cover for the agent.
+      File.rename(path, "#{path}.away")
       app.idapp_step("edit-body")
       app.idapp_type_body("x")
       app.idapp_step("save")
@@ -165,6 +167,7 @@ describe "a save identity cannot sign" do
         "not saved: your key is not in ssh-agent - run ssh-add ~/.ssh/burl_ed25519 - your text is kept")
       app.sign_refused?.should be_true
       signed.call.should eq(0)
+      File.rename("#{path}.away", path)
       agent.ssh("ssh-add", [path])
       app.idapp_step("save")
       app.sign_refused?.should be_false
@@ -642,6 +645,7 @@ describe "linking a machine (ID1-LINK)" do
       home = idlink_key(agent, "lenovo", add: false)
       mac = idlink_key(agent, "mac", add: false)
       store.update! { |c| c.global = home }
+      File.delete(File.join(agent.dir, ".ssh", "lenovo_ed25519")) # no key-file fallback (REVIEW 1686 Q5)
       Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, mac) }
       app.idapp_step("settings")
       app.idapp_step("identity-machines")
