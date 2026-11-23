@@ -129,7 +129,7 @@ describe "burl-mcp over a note burl cannot read" do
       message = error.message.not_nil!
       message.should start_with("#{ur_sentence(parent_id)} (")
       message.should contain("edge(s)")
-      message.should end_with("; burl_note_append, or a write with force: true (which skips the merge), " \
+      message.should end_with("; burl_note_append, or a write with force: true (which keeps the text that is there and files yours as proposals), " \
                               "rewrites it from its rows")
       Burl::Notes.new(db.db).find(parent_id).not_nil!.body.should eq("line one\nline two")
       db.merkle.hash_of(parent_id).should eq(hash)
