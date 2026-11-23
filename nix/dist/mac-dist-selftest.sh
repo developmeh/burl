@@ -114,9 +114,13 @@ macho() { # macho FILE arm64|x86_64 -- a stand-in for a 64-bit Mach-O header
 mkzip() { # mkzip OUT KIND VERSION -- KIND: arm64 | x86_64 | mixed | fat | text (no Mach-O at all)
   local out=$1 kind=$2 ver=$3 src f
   src=$(mktemp -d "$work/zipsrc.XXXXXX")
+  # The router's own app (ROUTER-9d) is in every zip but the ones made to lack it or to get it wrong: KIND norouter,
+  # routernoui (its plist does not say LSUIElement) and routerbadver (its plist says another version) are burl.app arm64.
+  local ak=$kind
+  case "$kind" in norouter | routernoui | routerbadver | nohelper) ak=arm64 ;; esac
   mkdir -p "$src/burl.app/Contents/MacOS" "$src/burl.app/Contents/Frameworks"
   case "$kind" in
-    arm64 | x86_64) for f in MacOS/burl MacOS/burl-backend MacOS/burl-mcp Frameworks/libz.dylib; do macho "$src/burl.app/Contents/$f" "$kind"; done ;;
+    arm64 | x86_64 | norouter | routernoui | routerbadver | nohelper) for f in MacOS/burl MacOS/burl-backend MacOS/burl-mcp Frameworks/libz.dylib; do macho "$src/burl.app/Contents/$f" "$ak"; done ;;
     mixed) for f in MacOS/burl MacOS/burl-backend MacOS/burl-mcp; do macho "$src/burl.app/Contents/$f" arm64; done
            macho "$src/burl.app/Contents/Frameworks/libz.dylib" x86_64 ;;
     fat) for f in MacOS/burl-backend MacOS/burl-mcp Frameworks/libz.dylib; do macho "$src/burl.app/Contents/$f" arm64; done
@@ -126,7 +130,22 @@ mkzip() { # mkzip OUT KIND VERSION -- KIND: arm64 | x86_64 | mixed | fat | text 
   # the real plist's shape: the key on one line, its <string> on the next
   printf '<plist version="1.0">\n<dict>\n  <key>CFBundleShortVersionString</key>\n  <string>%s</string>\n</dict>\n</plist>\n' "$ver" >"$src/burl.app/Contents/Info.plist"
   echo "burl $ver for macOS" >"$src/INSTALL.txt"
-  (cd "$src" && zip -qry -X "$out" burl.app INSTALL.txt)
+  local apps=(burl.app)
+  if [ "$kind" != norouter ]; then
+    local r="$src/burl router.app/Contents" rk=arm64 rver=$ver ui="<key>LSUIElement</key><true/>"
+    [ "$kind" = x86_64 ] && rk=x86_64
+    [ "$kind" = routerbadver ] && rver=0.0.1
+    [ "$kind" = routernoui ] && ui=""
+    mkdir -p "$r/MacOS"
+    for f in burl-router-helper burl-router burl-backend; do
+      [ "$kind" = nohelper ] && [ "$f" = burl-router-helper ] && continue
+      if [ "$kind" = text ]; then echo "not a Mach-O" >"$r/MacOS/$f"; else macho "$r/MacOS/$f" "$rk"; fi
+    done
+    echo "#!/bin/sh" >"$r/MacOS/router-agent"
+    printf '<plist version="1.0">\n<dict>\n  <key>CFBundleShortVersionString</key>\n  <string>%s</string>\n  %s\n</dict>\n</plist>\n' "$rver" "$ui" >"$r/Info.plist"
+    apps+=("burl router.app")
+  fi
+  (cd "$src" && zip -qry -X "$out" "${apps[@]}" INSTALL.txt)
 }
 fixture() { # fixture ARCH KIND VERSION [VERSION_INSIDE] -- what the stub Mac holds at its out path
   local name=burl-$3-macos-$1
@@ -358,6 +377,35 @@ check "refuses" rc_nonzero
 check "says the Info.plist version is not VERSION" has "Info.plist says 9.9.1"
 check "left nothing in the output folder" nothing_left
 check "prints NO upload line" lacks "hut git artifact upload"
+
+newcase "a zip without the router app is refused"
+fixture arm64 norouter 9.9.9
+run arm64 v9.9.9
+check "refuses" rc_nonzero
+check "says the router's own app is missing" has "no 'burl router.app' beside burl.app"
+check "left nothing in the output folder" nothing_left
+check "prints NO upload line" lacks "hut git artifact upload"
+
+newcase "a router app whose Info.plist does not say LSUIElement is refused"
+fixture arm64 routernoui 9.9.9
+run arm64 v9.9.9
+check "refuses" rc_nonzero
+check "says it would have a Dock icon" has "LSUIElement"
+check "left nothing in the output folder" nothing_left
+
+newcase "a router app without its menu bar helper is refused"
+fixture arm64 nohelper 9.9.9
+run arm64 v9.9.9
+check "refuses" rc_nonzero
+check "names the missing program" has "Contents/MacOS/burl-router-helper"
+check "left nothing in the output folder" nothing_left
+
+newcase "a router app of another version is refused"
+fixture arm64 routerbadver 9.9.9
+run arm64 v9.9.9
+check "refuses" rc_nonzero
+check "says the router app's Info.plist version" has "burl router.app's Info.plist says 0.0.1"
+check "left nothing in the output folder" nothing_left
 
 newcase "an earlier read-back that cannot be removed, then the same run with one that can"
 fixture arm64 arm64 9.9.9

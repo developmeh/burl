@@ -165,6 +165,17 @@ done < <(find "$xdir" -type f -print0)
 plist=$(grep -A1 CFBundleShortVersionString "$xdir/burl.app/Contents/Info.plist" 2>/dev/null |
   tail -1 | sed -n 's|.*<string>\(.*\)</string>.*|\1|p')
 [ "$plist" = "$version" ] || refuse "the app's Info.plist says ${plist:-nothing} but VERSION at $ref is $version"
+# The router is its own app, beside burl.app (Paul, 2026-11-22: "It's a second app"): a zip without it, or
+# with one that is not what the launchd agents and the menu item expect, is refused.
+rapp="$xdir/burl router.app"
+[ -d "$rapp" ] || refuse "the zip has no 'burl router.app' beside burl.app: the router ships as its own app"
+for program in burl-router-helper burl-router burl-backend router-agent; do
+  [ -f "$rapp/Contents/MacOS/$program" ] || refuse "burl router.app has no Contents/MacOS/$program"
+done
+rplist=$(grep -A1 CFBundleShortVersionString "$rapp/Contents/Info.plist" 2>/dev/null |
+  tail -1 | sed -n 's|.*<string>\(.*\)</string>.*|\1|p')
+[ "$rplist" = "$version" ] || refuse "burl router.app's Info.plist says ${rplist:-nothing} but VERSION at $ref is $version"
+grep -q "<key>LSUIElement</key><true/>" "$rapp/Contents/Info.plist" || refuse "burl router.app's Info.plist does not mark it LSUIElement, so it would have a Dock icon"
 
 # ---- all well: put it in place and say what it is -------------------------
 dest=$outbase/$name-$short

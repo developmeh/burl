@@ -1241,6 +1241,11 @@
           # be none of those things.
           cp burl-ui $app/Contents/MacOS/burl
 
+          # The router window (ROUTER-9): not part of burl.app, which is for the notebook. It is built here beside
+          # burl-ui and left in libexec for `burl-dist-macos` to put in its own app, `burl router.app`
+          # (nix/dist/flake-module.nix), as Paul ruled ("It's a second app", 2026-11-22).
+          install -Dm755 burl-router $out/libexec/burl-router
+
           install -Dm644 assets/Info.plist $app/Contents/Info.plist
           substituteInPlace $app/Contents/Info.plist \
             --subst-var-by version ${burlVersion}
