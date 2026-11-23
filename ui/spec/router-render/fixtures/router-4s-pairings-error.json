@@ -1,0 +1,10 @@
+{"running": true, "entries": [
+  {"name": "Recipes", "path": "~/notes/recipes.burl", "address": "/n/recipes/", "state": "serving"},
+  {"name": "Work", "path": "~/notes/work.burl", "address": "/n/work/", "state": "serving"}
+],
+ "status": {"host": "nixos", "bind": "0.0.0.0", "port": 7374, "all_interfaces": true, "up_seconds": 277200, "notebooks": 2, "serving": 2, "lan_saved": true},
+ "selected": "Recipes",
+ "pairs": {"notebook": "Recipes", "code": "482913", "code_left": 21,
+  "error": "you have no identity for ~/notes/recipes.burl, so your agent has nothing to sign with; the service reads SHA256:homehomehomehomehomehomehomehomehomehomehom for it",
+  "requests": [{"id": "r1", "fingerprint": "SHA256:Z4qCqEEvwWkq0Tgt4pHsCnoEXqKvEp6PYkoRQ0X2dEM", "name": "pauls-pixel", "address": "192.168.1.61", "seconds_left": 40}],
+  "keys": [{"fingerprint": "SHA256:kLvQ9mhX3bT2wYp8aN5dRfGcUe7JsZ1oHiVxM0nEqAw", "name": "pauls-mbp", "stopped": false}]}}

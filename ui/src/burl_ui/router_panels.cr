@@ -2,6 +2,7 @@ require "./router_form"
 require "./router_start"
 require "./router_detach"
 require "./router_lan"
+require "./router_pairs"
 
 module Burl
   module UI
@@ -18,22 +19,28 @@ module Burl
         # A restart of the service in progress (to apply the LAN choice), and what the service said when it refused one.
         property restart : RestartAttempt?
         property lan_error : String?
+        # One notebook's pairings page, open in place of the list (plan 1629, ROUTER-5; frame router-4s).
+        property pairs : PairsPage? = nil
 
         def initialize(@form : AttachForm? = nil, @dialog : DetachDialog? = nil,
                        @selected : String? = nil, @attempt : StartAttempt? = nil,
-                       @restart : RestartAttempt? = nil, @lan_error : String? = nil)
+                       @restart : RestartAttempt? = nil, @lan_error : String? = nil, @pairs : PairsPage? = nil)
         end
 
         # Whether Escape, pressed now, quits the window: nothing is open that it would close first, in the
-        # order a person reads them (the confirmation, the form, the selected row).
+        # order a person reads them (the confirmations, the page, the form, the selected row).
         def escape_quits? : Bool
-          @dialog.nil? && @form.nil? && @selected.nil?
+          @dialog.nil? && @form.nil? && @pairs.nil? && @selected.nil?
         end
 
         # One Escape closes one thing.
         def escape! : Nil
           if @dialog
             @dialog = nil
+          elsif (page = @pairs) && page.removing
+            page.cancel_remove
+          elsif @pairs
+            @pairs = nil
           elsif @form
             @form = nil
           else

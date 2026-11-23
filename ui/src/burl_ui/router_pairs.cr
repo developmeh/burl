@@ -52,6 +52,20 @@ module Burl
 
         def initialize(@fingerprint : String, @name : String, @stopped : Bool, @last_synced : Int64? = nil)
         end
+
+        # What the row says under the name (frame router-4s): "linked . last synced 14:22 today", or only "linked"
+        # when this service has not seen the key sign in since it started; "stopped" comes first for a stopped key.
+        def detail(now : Time = Time.local, zone : Time::Location = Time::Location.local) : String
+          parts = [] of String
+          parts << "stopped" if @stopped
+          parts << "linked"
+          @last_synced.try do |seen|
+            at = Time.unix(seen).in(zone)
+            today = now.in(zone)
+            parts << (at.date == today.date ? "last synced #{at.to_s("%H:%M")} today" : "last synced #{at.to_s("%b %-d %H:%M")}")
+          end
+          parts.join(" . ")
+        end
       end
 
       # One notebook's pairings page (plan 1629, ROUTER-5; frame router-4s on REVIEW 1696): its code, the
@@ -73,12 +87,36 @@ module Burl
         getter keys : Array(PairedKey)
         getter error : String?
         getter removing : RemoveLinkDialog?
+        # Whether `error` is about reading the service, which the next reading replaces, and not about a press,
+        # which it must not (the window reads again every couple of seconds).
+        @read_error : Bool = false
 
         def initialize(@name : String, @address : String, @path : String, @state : String, @code : String = "",
                        @code_left : Int32 = 0, @requests : Array(WaitingRequest) = [] of WaitingRequest,
                        @keys : Array(PairedKey) = [] of PairedKey, @error : String? = nil,
                        @removing : RemoveLinkDialog? = nil)
           @pending = {} of String => Burl::Router::Pending
+          @read_error = !@error.nil?
+        end
+
+        # The page a scenario's fixture states: {"notebook", "code", "code_left", "error", "requests": [{id,
+        # fingerprint, name, address, seconds_left}], "keys": [{fingerprint, name, stopped, last_synced}],
+        # "remove": the fingerprint of the key whose confirmation is open}.
+        def self.from_fixture(spec : JSON::Any, entry : Entry) : PairsPage
+          requests = (spec["requests"]?.try(&.as_a) || [] of JSON::Any).map do |each|
+            fingerprint = each["fingerprint"].as_s
+            WaitingRequest.new(each["id"].as_s, fingerprint, each["name"].as_s, each["address"]?.try(&.as_s?) || "",
+              Burl::Identity::Words.for(fingerprint) || fingerprint, each["seconds_left"]?.try(&.as_i?) || 0)
+          end
+          keys = (spec["keys"]?.try(&.as_a) || [] of JSON::Any).map do |each|
+            PairedKey.new(each["fingerprint"].as_s, each["name"].as_s, each["stopped"]?.try(&.as_bool?) || false,
+              each["last_synced"]?.try(&.as_i64?))
+          end
+          page = new(entry.name, entry.address, entry.path, entry.state, spec["code"]?.try(&.as_s?) || "",
+            spec["code_left"]?.try(&.as_i?) || 0, requests, keys, spec["error"]?.try(&.as_s?))
+          spec["remove"]?.try(&.as_s?).try { |fingerprint| page.ask_remove(fingerprint) }
+          spec["remove_error"]?.try(&.as_s?).try { |message| page.removing.try(&.fail!(message)) }
+          page
         end
 
         # The page for `entry`, as the service answers it. A service that does not answer gives the page with
@@ -106,14 +144,16 @@ module Burl
           @keys = Array(Burl::Router::LinkRow).from_json(client.call("links", arg).to_json).map do |link|
             PairedKey.new(link.fingerprint, link.name, link.stopped, link.last_synced)
           end
-          @error = nil
+          @error = nil if @read_error
+          @read_error = false
         rescue ex : Burl::Router::Refused | Burl::Router::Control::Down | Burl::Router::Control::Slow
           @error = ex.message.to_s
+          @read_error = true
         end
 
-        # Accept: signs home's half with the caller's own agent (`Burl::Router::Accept`, which the command
+        # Allow: signs home's half with the caller's own agent (`Burl::Router::Accept`, which the command
         # line shares) and sends it. A request that cannot be signed for stays waiting, with the reason.
-        def accept!(id : String, identity : Burl::Identity::Store, client : Burl::Router::Control::Client) : Bool
+        def allow!(id : String, identity : Burl::Identity::Store, client : Burl::Router::Control::Client) : Bool
           request = @pending[id]? || return fail("That request is gone: it expired, or was answered.")
           Burl::Router::Accept.run(request, identity, client)
           @requests = @requests.reject { |each| each.id == id }
@@ -124,8 +164,8 @@ module Burl
           fail(ex.message.to_s)
         end
 
-        # "Don't allow": the phone reads that it was not allowed.
-        def refuse!(id : String, client : Burl::Router::Control::Client) : Bool
+        # Reject: the phone reads "Pairing rejected".
+        def reject!(id : String, client : Burl::Router::Control::Client) : Bool
           client.call("refuse", {"id" => id})
           @requests = @requests.reject { |each| each.id == id }
           @pending.delete(id)
@@ -184,6 +224,7 @@ module Burl
 
         private def fail(message : String) : Bool
           @error = message
+          @read_error = false
           false
         end
       end
