@@ -975,6 +975,44 @@
 
           { tail -n 1 real.log; echo "control, a mac-dist with no refusals: $(tail -n 1 control.log)"; } > $out
         '';
+
+        # `just release`'s darwin push (cache-darwin.sh), tested with no Mac, no network and no cachix: the
+        # script is copied with its nix, cachix and curl renamed, and stubs exist under the new names only
+        # (cache-darwin-selftest.sh says why). Four mutants of the script, each of which the selftest must catch
+        # on a named example while the unmutated script passes them all: a Mac that does not answer fails the
+        # release; the copy loses --no-check-sigs (what an unsigned Mac path needs); cachix reads the real store
+        # instead of the private one; the narinfos are not read back.
+        burl-cache-darwin-selftest = pkgs.runCommand "burl-cache-darwin-selftest" {
+          nativeBuildInputs = [ pkgs.util-linux ];
+        } ''
+          set -euo pipefail
+          export HOME=$TMPDIR
+
+          BURL_CACHE_DARWIN_SCRIPT=${./cache-darwin.sh} bash ${./cache-darwin-selftest.sh} > real.log 2>&1 \
+            || { cat real.log; echo "FAIL: the selftest is red against the real cache-darwin.sh"; exit 1; }
+          cat real.log
+
+          mutant() { # NAME SED-EXPRESSION EXAMPLE-THAT-MUST-FAIL
+            sed -E "$2" ${./cache-darwin.sh} > "m-$1.sh"
+            if cmp -s ${./cache-darwin.sh} "m-$1.sh"; then echo "FAIL: mutant $1 did not change the script"; exit 1; fi
+            rc=0
+            BURL_CACHE_DARWIN_SCRIPT=$PWD/m-$1.sh bash ${./cache-darwin-selftest.sh} > "m-$1.log" 2>&1 || rc=$?
+            [ "$rc" -ne 0 ] || { echo "FAIL: mutant $1 passed the selftest"; exit 1; }
+            grep -qxF "FAIL  $3" "m-$1.log" \
+              || { cat "m-$1.log"; echo "FAIL: mutant $1 was not caught by: $3"; exit 1; }
+            echo "mutant $1: killed by '$3'; the rest: $(grep -c '^PASS' m-$1.log) pass"
+          }
+          mutant mac-down-fails 's/^skip\(\) \{ (.*) exit 0; \}/skip() { \1 exit 1; }/' \
+            'the Mac does not answer: says NOT pushed, exits 0, builds and pushes nothing'
+          mutant no-check-sigs 's/nix copy --no-check-sigs/nix copy/' \
+            'the paths are copied with --no-check-sigs (an unsigned path is not copied without it)'
+          mutant real-store 's|--bind "\$scratch/nix" /nix|--bind /nix /nix|' \
+            'all three built, copied, pushed once, by cachix run over a private store, each narinfo read back: exits 0'
+          mutant no-readback 's/die "\$p is not readable/true "\$p is not readable/' \
+            'a narinfo is not readable after the push: exits 1'
+
+          { tail -n 1 real.log; echo "four mutants, each killed by a named example"; } > $out
+        '';
       };
     };
 }

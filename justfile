@@ -1790,6 +1790,12 @@ release version notes:
     done
     echo "release closure in $cache: $(echo $release_paths | wc -w) path(s), each read back"
 
+    # The darwin half: what a Nix user on an Apple Silicon Mac substitutes, built by the Mac builder (which has no
+    # shell and no hook, so nothing there can push) and pushed from here. A Mac that does not answer is a message,
+    # not a failed release: it prints "darwin: NOT pushed" and the tag goes on. A build, copy or push that fails
+    # once the Mac answered does stop the tag. nix/dist/cache-darwin.sh says how and why.
+    bash nix/dist/cache-darwin.sh . || { echo "the darwin push to $cache failed. Not tagged." >&2; exit 1; }
+
     git tag -a --cleanup=verbatim -F "$notes" "$tag" || exit 1
 
     # The point of the recipe. `--cleanup=verbatim` is a promise, and an
