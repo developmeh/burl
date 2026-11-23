@@ -31,16 +31,31 @@ fun main() {
         KeyWords.since(Instant.parse("2026-11-21T04:58:00Z"), ZoneId.of("America/New_York")), "since Nov 20, 23:58")
 
     // k4 to k5/k6: what a poll's answer leads to. Home forgets a request
-    // after 5 minutes (PairRequests), so a poll past that reads as expired.
+    // after 2 minutes (PairRequests::LIFETIME), so a poll past that reads
+    // as expired. LINK-A (REVIEW 1672): the app said 5 minutes until then,
+    // so a poll between 2 and 5 read home's 404 as a problem to show.
     val inTime = 60_000L
-    val late = 5 * 60_000L
+    val late = 2 * 60_000L
     check("waiting", KeyWords.afterPoll("ok:waiting", inTime), Next.WAIT)
     check("accepted", KeyWords.afterPoll("ok:accepted", inTime), Next.ACCEPTED)
     check("refused", KeyWords.afterPoll("ok:refused", inTime), Next.REFUSED)
-    check("still waiting at 5 minutes is expired", KeyWords.afterPoll("ok:waiting", late), Next.EXPIRED)
+    check("still waiting at 2 minutes is expired", KeyWords.afterPoll("ok:waiting", late), Next.EXPIRED)
     check("accepted at the last moment is still accepted", KeyWords.afterPoll("ok:accepted", late), Next.ACCEPTED)
-    check("an error past 5 minutes is the expiry", KeyWords.afterPoll("error:the host answered 404: no such request", late), Next.EXPIRED)
+    check("an error past 2 minutes is the expiry", KeyWords.afterPoll("error:the host answered 404: no such request", late), Next.EXPIRED)
     check("an error in time is a problem to show", KeyWords.afterPoll("error:No answer from …", inTime), Next.PROBLEM)
+    check("k4 says home's lifetime", KeyWords.LIFETIME_WORDS, "2 minutes")
+
+    // LINK-A's strip (o2, o3) and kept pairings (o7), REVIEW 1672.
+    check("o2's title", KeyWords.waitingTitle("Desk"), "Waiting for Desk to accept")
+    check("o2's line, before the pull", KeyWords.waitingLine("Desk", pulled = false), "Accept on Desk · tap for both sets of words")
+    check("o3's line, after it", KeyWords.waitingLine("Desk", pulled = true), "Syncs need no code once you accept on Desk")
+    check("accepted", KeyWords.acceptedLine("Desk"), "Desk accepted this phone")
+    check("ran out", KeyWords.notAccepted("Desk", refused = false), "Desk did not accept · Pair again")
+    check("refused", KeyWords.notAccepted("Desk", refused = true), "Desk refused to pair · Pair again")
+    check("o7, kept by nothing", KeyWords.pairingUse(emptyList()), "○ kept · no notebook uses it now" to Tone.OFF)
+    check("o7, one notebook", KeyWords.pairingUse(listOf("Recipes")), "● used by Recipes" to Tone.OK)
+    check("o7, two", KeyWords.pairingUse(listOf("Plans", "Plans › Active")), "● used by 2 notebooks on this phone" to Tone.OK)
+    check("o7, Forget only when nothing uses it", KeyWords.canForget(emptyList()) to KeyWords.canForget(listOf("Recipes")), true to false)
 
     // k8: a stopped sync.
     check("a stopped answer is told apart", KeyWords.stopped("stopped:this machine was stopped"), true)

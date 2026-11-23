@@ -124,6 +124,34 @@ class MobileViews(private val a: Activity, private val s: Screens) {
         p.answer.text = "Answer $open ›"
     }
 
+    // --- LINK-A's pairing strip under the bar (o2, o3 on REVIEW 1672) ---
+
+    // The add's pair request, while home has not answered (blue), once it
+    // has accepted (green), or once it ended unpaired (amber). A tap opens
+    // both sets of words, or Pair again.
+    enum class PairTone { WAITING, ACCEPTED, ENDED }
+
+    fun pairStrip(title: String, line: String, tone: PairTone, onTap: () -> Unit): View {
+        val (ink, fill) = when (tone) {
+            PairTone.WAITING -> Palette.INK to Palette.ACCENT_BG
+            PairTone.ACCEPTED -> Palette.OK to Palette.OK_BG
+            PairTone.ENDED -> Palette.WARN to Palette.WARN_BG
+        }
+        val row = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(fill)
+            setPadding(s.dp(16), s.dp(8), s.dp(16), s.dp(8))
+            setOnClickListener { onTap() }
+        }
+        val words = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        words.addView(s.text(title, 14f, ink, bold = true).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END })
+        words.addView(s.text(line, 12f, Palette.MUTED).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END })
+        row.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(s.text("›", 16f, Palette.MUTED).apply { setPadding(s.dp(8), 0, 0, 0) })
+        return row
+    }
+
     // --- The sync strip under the bar (6-sync.png B) ---
 
     class Strip(val view: View, val words: TextView, val fill: View, val track: FrameLayout)

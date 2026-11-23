@@ -45,12 +45,18 @@ object Engine {
     // DROID-KEY (REVIEW 1625): this phone's key and pairing. `key` signs
     // through the Keystore; `raw` is its public half and `name` the phone's
     // own name. syncSigned can also answer "stopped:<words>" (k8).
+    // LINK-A (ADR-0059 §7, REVIEW 1672): pairings live in `store`, one per
+    // (home, notebook id); a notebook's directory `dir` names the one it uses.
     external fun me(raw: ByteArray): String
-    external fun paired(appDir: String): String
+    external fun paired(store: String, dir: String): String
+    external fun pairings(store: String): String
+    external fun forget(store: String, fingerprint: String, notebook: String): String
+    external fun connect(baseUrl: String, code: String, appDir: String, store: String, key: PhoneKey?, raw: ByteArray?, name: String?): String
+    external fun bindKept(dir: String): String
     external fun pairAsk(baseUrl: String, code: String, appDir: String, key: PhoneKey, raw: ByteArray, name: String): String
-    external fun pairPoll(appDir: String, key: PhoneKey, raw: ByteArray, name: String): String
+    external fun pairPoll(store: String, dir: String, key: PhoneKey, raw: ByteArray, name: String): String
     external fun pairCancel(): String
-    external fun syncSigned(appDir: String, note: String, progress: PullProgress?, key: PhoneKey, raw: ByteArray, name: String): String
+    external fun syncSigned(store: String, dir: String, note: String, progress: PullProgress?, key: PhoneKey, raw: ByteArray, name: String): String
     // The debug build's device check of the JNI signing round trip.
     external fun signCheck(key: PhoneKey, raw: ByteArray, name: String): String
 }
@@ -147,7 +153,8 @@ class MainActivity : Activity() {
     private val prefs get() = getSharedPreferences(Notebooks.prefsName(nb ?: "none"), MODE_PRIVATE)
     private fun nbDir(id: String = nb ?: "none") = File(File(filesDir, Notebooks.DIR), id)
     private fun copyFile(id: String = nb ?: "none") = File(nbDir(id), Notebooks.COPY)
-    // Where the engine keeps this notebook's pairing (paired.json).
+    // This notebook's directory, where it names the pairing it uses
+    // (PhoneEngine::REF_FILE; the record itself is in `store`).
     private fun pairDir(id: String = nb ?: "none") = nbDir(id).also { it.mkdirs() }.path
     // Set from the UI thread to stop the pull running now (PROGRESS); read
     // on the engine thread by the listener below.
@@ -201,6 +208,28 @@ class MainActivity : Activity() {
     // whether Cancel was, so a poll already queued does nothing.
     private var pairStarted = 0L
     @Volatile private var pairCancelled = false
+    // LINK-A (ADR-0059 §7, REVIEW 1672): where the phone keeps its pairings,
+    // one per (home, notebook id), beside the notebooks and inside none, so
+    // Remove keeps them (F2 = A).
+    private val store get() = filesDir.path
+    // Whether the open notebook's pairing names no notebook: made before
+    // LINK-2, so home now refuses it and the banner says so (o6).
+    @Volatile private var pairedV1 = false
+    // An add's pair request, sent at Connect with the code just typed
+    // (ONECODE), and polled while the pick and the pull go on. Its strip
+    // shows above the picker (o2) and then above the new notebook (o3,
+    // Paul: A on L1). `dir` is the new notebook's directory, which an
+    // Accept binds, whatever is open by then.
+    private class AddPair(val home: String, val homeWords: String, val myWords: String, val dir: String,
+                          val key: PhoneKey, val name: String, val started: Long) {
+        @Volatile var state = MobileViews.PairTone.WAITING
+        @Volatile var refused = false
+        @Volatile var pulled = false
+    }
+    @Volatile private var addPair: AddPair? = null
+    // Why an add could not pair (a router's notebook until ROUTER-3, in
+    // home's words), said once its pull is done.
+    @Volatile private var addPairProblem: String? = null
     private val ui by lazy { android.os.Handler(mainLooper) }
     private var bellBox: FrameLayout? = null
     private var pill: MobileViews.Pill? = null
@@ -326,9 +355,11 @@ class MainActivity : Activity() {
         runOnUiThread {
             val back = { showNotebook() }
             when (frame) {
-                "k2p" -> if (key != null) showScreen(keyScreens.thisPhone(name, fingerprint, words, key.level,
-                    KeyScreens.Home("nixos", KeyWords.since(java.time.Instant.now(), java.time.ZoneId.systemDefault()),
-                        addr, homeWords), back = back, onPair = back), back)
+                "k2p" -> if (key != null) showScreen(keyScreens.thisPhone(name, fingerprint, words, key.level, listOf(
+                    KeyScreens.Kept("Plans", "nixos", KeyWords.since(java.time.Instant.now(), java.time.ZoneId.systemDefault()),
+                        listOf("Plans", "Plans › Active")) {},
+                    KeyScreens.Kept("Garden", "nixos", "since Nov 18, 09:12", emptyList()) {}),
+                    openPaired = true, back = back, onPair = back), back)
                 "k4" -> showScreen(keyScreens.waiting(addr, "nixos", homeWords, words, onCancel = back), back)
                 "k5" -> showScreen(keyScreens.paired("nixos", "23:59", homeWords, "Sync now", back, back), back)
                 "k6" -> showScreen(keyScreens.refused(addr, "nixos", false, back, back), back)
@@ -515,6 +546,7 @@ class MainActivity : Activity() {
     private fun offer(addr: String, code: String) {
         busy("Asking home what it holds…")
         engine.execute {
+            if (adding) connectForAdd(addr, code)
             val answer = Engine.offer(baseUrl(addr), code, applicationInfo.dataDir)
             Log.i(TAG, "offer $addr: ${answer.take(80)}")
             runOnUiThread {
@@ -527,6 +559,123 @@ class MainActivity : Activity() {
         }
     }
 
+    // On the engine thread: an add's Connect (ONECODE, o1 on REVIEW 1672).
+    // Home is asked to pair now, with the code just typed and still good,
+    // or the pairing this phone keeps for that notebook is bound to the new
+    // one (F2 = A), with nothing to Accept. A phone with no key (k9) asks
+    // nothing. Nothing here stops the add: whatever fails, the notebook is
+    // still pulled, unpaired, as before.
+    private fun connectForAdd(addr: String, code: String) {
+        addPair = null
+        addPairProblem = null
+        val key = if (appPrefs.getString("nokey", null) != null) null else (loadKey() as? PhoneKey.Loaded.Ok)?.key
+        val name = deviceName()
+        val answer = Engine.connect(baseUrl(addr), code, applicationInfo.dataDir, store, key, key?.publicKey, key?.let { name })
+        Log.i(TAG, "connect $addr: ${answer.take(200)}")
+        if (!answer.startsWith("ok:")) return
+        val o = org.json.JSONObject(answer.removePrefix("ok:"))
+        // A notebook the router serves cannot pair yet (ROUTER-3): home's
+        // sentence is said once the add is pulled.
+        if (!o.isNull("problem")) { addPairProblem = o.getString("problem"); return }
+        val dir = pairDir()
+        if (o.getBoolean("kept")) {
+            Log.i(TAG, "connect: this phone keeps a pairing for that notebook: ${Engine.bindKept(dir)}")
+            return
+        }
+        if (key == null || !o.getBoolean("asking")) return
+        val p = AddPair(o.getString("home"), o.getString("words"), me(key).second, dir, key, name, System.currentTimeMillis())
+        addPair = p
+        runOnUiThread { pollAddPair(p) }
+    }
+
+    // The add's request, polled every 2 s on the engine thread until home
+    // answers or the request runs out (KeyWords.afterPoll). An Accept binds
+    // the new notebook's directory, whatever is open by then. A poll that
+    // fails in time is tried again, since the add goes on meanwhile.
+    private fun pollAddPair(p: AddPair) {
+        ui.postDelayed({
+            if (addPair !== p || p.state != MobileViews.PairTone.WAITING) return@postDelayed
+            engine.execute {
+                if (addPair !== p) return@execute
+                val answer = Engine.pairPoll(store, p.dir, p.key, p.key.publicKey, p.name)
+                val next = KeyWords.afterPoll(answer, System.currentTimeMillis() - p.started)
+                Log.i(TAG, "add pair poll: $answer -> $next")
+                when (next) {
+                    KeyWords.Next.WAIT, KeyWords.Next.PROBLEM -> {}
+                    KeyWords.Next.ACCEPTED -> {
+                        p.state = MobileViews.PairTone.ACCEPTED
+                        val id = File(p.dir).name
+                        getSharedPreferences(Notebooks.prefsName(id), MODE_PRIVATE).edit()
+                            .putString("home", p.home).putBoolean("stopped", false).apply()
+                        if (id == nb) readPaired()
+                    }
+                    KeyWords.Next.REFUSED -> { p.state = MobileViews.PairTone.ENDED; p.refused = true }
+                    KeyWords.Next.EXPIRED -> p.state = MobileViews.PairTone.ENDED
+                }
+                runOnUiThread {
+                    paintAddPair()
+                    if (p.state == MobileViews.PairTone.WAITING) pollAddPair(p)
+                    // Accepted: green for 3 s, then gone (o3's note).
+                    if (p.state == MobileViews.PairTone.ACCEPTED) ui.postDelayed({
+                        if (addPair === p) { addPair = null; paintAddPair() }
+                    }, 3_000)
+                }
+            }
+        }, 2_000)
+    }
+
+    // The strip for the add's request, or null when there is none, or it is
+    // for a notebook other than the open one once the pull is done.
+    private fun addPairStrip(): View? {
+        val p = addPair ?: return null
+        if (p.pulled && File(p.dir).name != nb) return null
+        val (title, line) = when (p.state) {
+            MobileViews.PairTone.WAITING -> KeyWords.waitingTitle(p.home) to KeyWords.waitingLine(p.home, p.pulled)
+            MobileViews.PairTone.ACCEPTED -> KeyWords.acceptedLine(p.home) to KeyWords.waitingLine(p.home, pulled = true)
+            MobileViews.PairTone.ENDED -> KeyWords.notAccepted(p.home, p.refused) to "Pairing needs a fresh code now"
+        }
+        return views.pairStrip(title, line, p.state) { tapAddPair(p) }
+    }
+
+    // The slot the strip is drawn in on the screen showing (the picker or
+    // the notebook), repainted when a poll changes it.
+    private var pairSlot: FrameLayout? = null
+
+    private fun newPairSlot(): FrameLayout = FrameLayout(this).also { slot ->
+        pairSlot = slot
+        addPairStrip()?.let { slot.addView(it) }
+    }
+
+    private fun paintAddPair() {
+        val slot = pairSlot ?: return
+        slot.removeAllViews()
+        addPairStrip()?.let { slot.addView(it) }
+    }
+
+    // A tap on the strip: both sets of words while it waits (k4's, in a
+    // sheet on the notebook, as a screen on the picker), Pair again once it
+    // ended. Accepted needs nothing.
+    private fun tapAddPair(p: AddPair) {
+        when (p.state) {
+            MobileViews.PairTone.WAITING -> {
+                val words = keyScreens.waitingWords(p.home, p.homeWords, p.myWords) {
+                    addPair = null
+                    engine.execute { Log.i(TAG, "add pair cancel: ${Engine.pairCancel()}") }
+                    if (sheet != null) closeSheet()
+                    paintAddPair()
+                }
+                if (notebookFrame != null && p.pulled) openSheet(words) else Toast.makeText(this,
+                    "${p.home}’s words: ${p.homeWords}\nThis phone’s words: ${p.myWords}", Toast.LENGTH_LONG).show()
+            }
+            MobileViews.PairTone.ENDED -> {
+                addPair = null
+                paintAddPair()
+                prefs.getString("note", null)?.let { pairScreen(PairFrom.Sync(it), null) }
+            }
+            MobileViews.PairTone.ACCEPTED -> {}
+        }
+    }
+
     // android-pick.svg.
     private fun pick(addr: String, code: String, offered: Offer) {
         val host = Uri.parse(baseUrl(addr)).host ?: addr
@@ -535,7 +684,7 @@ class MainActivity : Activity() {
             onPull = { id ->
                 prefs.edit().putString("label", offered.label(id)).apply()
                 pull(addr, code, id)
-            }), { connect(Purpose.Offer, null) })
+            }, top = if (adding) newPairSlot() else null), { connect(Purpose.Offer, null) })
     }
 
     // The first pull, or a pull of a different note: the copy held is
@@ -705,7 +854,7 @@ class MainActivity : Activity() {
     // (6-sync.png C) or refused (b3-refused-after), as SyncWords says.
     private fun showRefusal(o: SyncOutcome, note: String, addr: String, seconds: Long) {
         val home = CopyAge.homeName(prefs.getString("home", null), address())
-        val b = SyncWords.refusalBanner(o.refusal, o.problem, home, addr, seconds, o.pending)
+        val b = SyncWords.refusalBanner(o.refusal, o.problem, home, addr, seconds, o.pending, v1 = pairedV1)
         val onAction: (() -> Unit)? = when (b.act) {
             SyncWords.Act.TRY_AGAIN -> { { clearFoot(); startSync() } }
             SyncWords.Act.PAIR_AGAIN -> { { clearFoot(); pairScreen(PairFrom.Sync(note), null) } }
@@ -716,6 +865,7 @@ class MainActivity : Activity() {
         val onWhy: (() -> Unit)? = when (b.why) {
             SyncWords.Why.UNREACHABLE -> { { openSheet(views.helpBody(home, addr)) } }
             SyncWords.Why.RECEIVE_OFF -> { { openSheet(views.receiveHelpBody(home)) } }
+            SyncWords.Why.REMOVE -> { { clearFoot(); nb?.let { askRemove(it) } } }
             SyncWords.Why.NONE -> null
         }
         showFoot(views.banner(b.title, b.line, onAction, onWhy, onClose = { clearFoot() },
@@ -803,7 +953,9 @@ class MainActivity : Activity() {
     }
 
     private fun pairingOf(id: String): Notebooks.Pairing = when {
-        !File(nbDir(id), "paired.json").exists() -> Notebooks.Pairing.NOT_PAIRED
+        // The ref a notebook keeps for its pairing (LINK-A), or one written
+        // before LINK-A, which the engine moves on its next read.
+        !File(nbDir(id), "pairing.json").exists() && !File(nbDir(id), "paired.json").exists() -> Notebooks.Pairing.NOT_PAIRED
         getSharedPreferences(Notebooks.prefsName(id), MODE_PRIVATE).getBoolean("stopped", false) -> Notebooks.Pairing.STOPPED
         else -> Notebooks.Pairing.PAIRED
     }
@@ -875,26 +1027,26 @@ class MainActivity : Activity() {
     }
 
     // On the engine thread, after an added notebook's pull worked: it joins
-    // the index and opens (m4's "Pulled"), then pairs with the same code
-    // (M2), unless another notebook already pulled from that very address
-    // is paired, whose pairing is this one's too.
+    // the index and opens (m4's "Pulled"). Its pairing was settled at
+    // Connect (LINK-A, REVIEW 1672): a kept one is already bound, and a
+    // request sent then keeps waiting in the strip above the notebook (o3,
+    // Paul: A on L1). The pairing is never taken from another notebook at
+    // the same address: a pairing belongs to one (home, notebook id).
     private fun afterAdd(addr: String, code: String, note: String) {
         val id = nb ?: return
         adding = false
         addingFrom = null
         saveBooks(Notebooks.add(books, id))
-        val others = books.ids.filter { it != id }.map { book(it) }
-        val twin = Notebooks.pairedAt(baseUrl(addr), others) { File(nbDir(it), "paired.json").exists() }
-        if (twin != null) {
-            File(nbDir(twin.id), "paired.json").copyTo(File(nbDir(id), "paired.json"), overwrite = true)
-            Log.i(TAG, "notebooks: $id takes ${twin.id}'s pairing, the same address")
-            return
+        readPaired()
+        addPair?.let { p -> if (File(p.dir).name == id) p.pulled = true }
+        val problem = addPairProblem
+        addPairProblem = null
+        val label = prefs.getString("label", note) ?: note
+        runOnUiThread {
+            if (addPair != null) showNotebook()
+            if (problem != null) showFoot(views.snackbar("Added $label without pairing", problem, null), hideAfterMs = 8_000)
+            else showFoot(views.snackbar("Pulled $label", "A new notebook on this phone", null), hideAfterMs = 4_000)
         }
-        if (appPrefs.getString("nokey", null) != null) return
-        val key = (loadKey() as? PhoneKey.Loaded.Ok)?.key ?: return
-        val (_, words) = me(key)
-        val name = deviceName()
-        runOnUiThread { pairAsk(addr, code, PairFrom.Sync(note), key, name, words) }
     }
 
     // m5: open another notebook, and say which.
@@ -1157,12 +1309,25 @@ class MainActivity : Activity() {
         return key to deviceName()
     }
 
-    // On the engine thread: this phone's pairing, or null; kept for k1.
+    // On the engine thread: the open notebook's pairing, or null; kept for
+    // k1, for o6's banner (a v1 pairing), and for o7's names.
     private fun readPaired(): org.json.JSONObject? {
-        val answer = Engine.paired(pairDir())
+        val answer = Engine.paired(store, pairDir())
         val json = if (answer.startsWith("ok:") && answer.length > 3) org.json.JSONObject(answer.removePrefix("ok:")) else null
         pairedHome = json?.getString("home")
+        pairedV1 = json?.optBoolean("v1", false) ?: false
+        json?.let { rememberLabel(it, prefs.getString("label", null)) }
         return json
+    }
+
+    // o7 names a kept pairing by the notebook that used it last, which the
+    // record does not hold: remembered here whenever a notebook uses it,
+    // so it still has a name after that notebook is removed.
+    private fun pairingKey(json: org.json.JSONObject) =
+        "pairlabel:" + json.getString("fingerprint") + "|" + (if (json.isNull("notebook")) "" else json.getString("notebook"))
+
+    private fun rememberLabel(json: org.json.JSONObject, label: String?) {
+        if (label != null) appPrefs.edit().putString(pairingKey(json), label).apply()
     }
 
     // On the engine thread: "<fingerprint>\t<words>" for `key`.
@@ -1186,8 +1351,10 @@ class MainActivity : Activity() {
         return PhoneRow(words, colour) { closeDrawer(); openThisPhone() }
     }
 
-    // k2: made from the key, its words, and the pairing, read off the
-    // engine thread. A key the Keystore will not make shows k9 instead.
+    // k2 with o7's list: made from the key, its words, and every pairing
+    // the store keeps, read off the engine thread, each named by the
+    // notebooks on this phone that use it. A key the Keystore will not
+    // make shows k9 instead.
     private fun openThisPhone() {
         engine.execute {
             val paired = readPaired()
@@ -1195,15 +1362,39 @@ class MainActivity : Activity() {
                 is PhoneKey.Loaded.Refused -> runOnUiThread { noKey(loaded.reason, PairFrom.Phone) }
                 is PhoneKey.Loaded.Ok -> {
                     val (fingerprint, words) = me(loaded.key)
-                    val home = paired?.let {
-                        KeyScreens.Home(it.getString("home"),
-                            KeyWords.since(java.time.Instant.parse(it.getString("since")), java.time.ZoneId.systemDefault()),
-                            it.getString("address").removePrefix("http://"), it.getString("words"))
-                    }
+                    val kept = keptPairings()
                     runOnUiThread {
-                        showScreen(keyScreens.thisPhone(deviceName(), fingerprint, words, loaded.key.level, home,
+                        showScreen(keyScreens.thisPhone(deviceName(), fingerprint, words, loaded.key.level, kept, paired != null,
                             back = { showNotebook() }, onPair = { pairScreen(PairFrom.Phone, null) })) { showNotebook() }
                     }
+                }
+            }
+        }
+    }
+
+    // On the engine thread: o7's rows. A notebook uses a pairing when its
+    // directory names that (home, notebook id).
+    private fun keptPairings(): List<KeyScreens.Kept> {
+        val answer = Engine.pairings(store)
+        if (!answer.startsWith("ok:")) return emptyList()
+        val all = org.json.JSONArray(answer.removePrefix("ok:"))
+        val uses = books.ids.mapNotNull { id ->
+            val a = Engine.paired(store, nbDir(id).path)
+            if (!a.startsWith("ok:") || a.length <= 3) null
+            else { val j = org.json.JSONObject(a.removePrefix("ok:")); rememberLabel(j, book(id).label); pairingKey(j) to book(id).label }
+        }.groupBy({ it.first }, { it.second })
+        return (0 until all.length()).map { i ->
+            val j = all.getJSONObject(i)
+            val key = pairingKey(j)
+            val usedBy = uses[key].orEmpty()
+            val title = usedBy.firstOrNull() ?: appPrefs.getString(key, null) ?: "A notebook on ${j.getString("home")}"
+            val since = KeyWords.since(java.time.Instant.parse(j.getString("since")), java.time.ZoneId.systemDefault())
+            KeyScreens.Kept(title, j.getString("home"), since, usedBy) {
+                engine.execute {
+                    Log.i(TAG, "forget pairing $key: ${Engine.forget(store, j.getString("fingerprint"),
+                        if (j.isNull("notebook")) "" else j.getString("notebook"))}")
+                    appPrefs.edit().remove(key).apply()
+                    runOnUiThread { openThisPhone() }
                 }
             }
         }
@@ -1259,7 +1450,7 @@ class MainActivity : Activity() {
             if (pairCancelled) return@postDelayed
             engine.execute {
                 if (pairCancelled) return@execute
-                val answer = Engine.pairPoll(pairDir(), key, key.publicKey, name)
+                val answer = Engine.pairPoll(store, pairDir(), key, key.publicKey, name)
                 val next = KeyWords.afterPoll(answer, System.currentTimeMillis() - pairStarted)
                 Log.i(TAG, "pair poll: $answer -> $next")
                 if (next == KeyWords.Next.ACCEPTED) {
@@ -1308,7 +1499,7 @@ class MainActivity : Activity() {
             syncWaiting = SyncOutcome.count(Engine.pending(copyFile().path)).coerceAtLeast(0)
             runOnUiThread { paintSync() }
             cancelRequested = false; loggedAt = 0L
-            val answer = Engine.syncSigned(pairDir(), note, pullProgress, key, key.publicKey, name)
+            val answer = Engine.syncSigned(store, pairDir(), note, pullProgress, key, key.publicKey, name)
             Log.i(TAG, "signed sync $note: ${answer.take(160)}")
             val pending = if (answer.startsWith("ok:")) 0
                 else SyncOutcome.count(Engine.pending(copyFile().path))
@@ -1358,6 +1549,8 @@ class MainActivity : Activity() {
         bellBox = bell
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         column.addView(views.topBar("burl", bell, chip))
+        // LINK-A (o3): the add's pair request, still waiting above the new notebook.
+        column.addView(newPairSlot())
         syncStrip = if (syncing) views.strip(onCancel = { requestCancelPull() }).also { column.addView(it.view) } else null
         stripView = strip
         if (strip != null) column.addView(strip)

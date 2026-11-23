@@ -18,9 +18,6 @@ import android.widget.TextView
 // (MobileViews.banner). The words and every decision are KeyWords'; this
 // only lays them out, in Pull.kt's Screens style.
 class KeyScreens(private val a: Activity, private val s: Screens) {
-    // What k2 shows of home, once paired.
-    class Home(val name: String, val since: String, val address: String, val words: String)
-
     private fun colours(tone: KeyWords.Tone): Pair<Int, Int> = when (tone) {
         KeyWords.Tone.OK -> Palette.OK to Palette.OK_BG
         KeyWords.Tone.WARN -> Palette.WARN to Palette.WARN_BG
@@ -52,10 +49,12 @@ class KeyScreens(private val a: Activity, private val s: Screens) {
     private fun mono(words: String) = s.text(words, 14f).apply { typeface = Typeface.MONOSPACE }
 
     // k2: this phone's name, its key's fingerprint and words, where the key
-    // lives, and home once paired. Unpaired, the foot pairs. There is no
-    // export and no unpair: Stop is done on home (REVIEW 1557 item 2).
-    fun thisPhone(name: String, fingerprint: String, words: String, level: Attestation.Level, home: Home?,
-                  back: () -> Unit, onPair: () -> Unit): View {
+    // lives, and its pairings (o7 on REVIEW 1672, Paul: A on L2), one per
+    // notebook on a home. When the open notebook is not paired, the foot
+    // pairs it. There is no export and no unpair: Stop is done on home
+    // (REVIEW 1557 item 2); Forget only drops a pairing nothing uses.
+    fun thisPhone(name: String, fingerprint: String, words: String, level: Attestation.Level, kept: List<Kept>,
+                  openPaired: Boolean, back: () -> Unit, onPair: () -> Unit): View {
         val body = column()
         label(body, "Name", 0)
         body.addView(s.text(name, 17f, bold = true), s.lp(top = 6))
@@ -67,17 +66,49 @@ class KeyScreens(private val a: Activity, private val s: Screens) {
         val (title, line, tone) = KeyWords.levelBox(level)
         val (ink, fill) = colours(tone)
         body.addView(box(title, listOf(line), ink, fill), s.lp(top = 20))
-        label(body, "Home", 26)
-        if (home != null) {
-            body.addView(s.text("Paired with ${home.name}", 15f, bold = true), s.lp(top = 6))
-            body.addView(s.text("${home.since} · ${home.address}", 13f, Palette.MUTED), s.lp(top = 4))
-            body.addView(s.text("Its words: ${home.words}", 13f, Palette.MUTED), s.lp(top = 4))
-            body.addView(s.text("Sync signs with this key and asks for no code.", 13f), s.lp(top = 18))
-            return s.screen(s.bar("This phone", back, null), body, null)
-        }
-        body.addView(s.text("Not paired with home yet", 15f, bold = true), s.lp(top = 6))
+        label(body, "PAIRED WITH", 26)
+        if (kept.isEmpty()) body.addView(s.text("Not paired with home yet", 15f, bold = true), s.lp(top = 6))
+        for (k in kept) body.addView(keptRow(k), s.lp(top = 10))
+        if (kept.isNotEmpty()) body.addView(s.text(KeyWords.KEPT_NOTE, 13f, Palette.MUTED), s.lp(top = 16))
+        if (openPaired) return s.screen(s.bar("This phone", back, null), body, null)
         val (foot, _) = s.bottom("Pair with home", true, null, onPair)
         return s.screen(s.bar("This phone", back, null), body, foot)
+    }
+
+    // One of o7's rows: the notebook, its home and since when, what uses
+    // it, and Forget when nothing does.
+    class Kept(val title: String, val home: String, val since: String, val usedBy: List<String>, val onForget: () -> Unit)
+
+    private fun keptRow(k: Kept): View {
+        val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val words = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        words.addView(s.text(k.title, 15f, bold = true))
+        words.addView(s.text("${k.home} · ${k.since}", 13f, Palette.MUTED), s.lp(top = 2))
+        val (use, tone) = KeyWords.pairingUse(k.usedBy)
+        words.addView(s.text(use, 12f, colours(tone).first), s.lp(top = 2))
+        row.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (KeyWords.canForget(k.usedBy)) row.addView(s.text("Forget", 14f, Palette.ACCENT, bold = true).apply {
+            setPadding(s.dp(12), s.dp(8), 0, s.dp(8))
+            setOnClickListener { k.onForget() }
+        })
+        return row
+    }
+
+    // k4's words for LINK-A's strip (o2, o3): both sets of words to compare,
+    // in a sheet over the notebook, with Cancel.
+    fun waitingWords(home: String, homeWords: String, myWords: String, onCancel: () -> Unit): View {
+        val body = column(4)
+        body.setPadding(s.dp(16), s.dp(4), s.dp(16), s.dp(24))
+        body.addView(box(KeyWords.waitingTitle(home), listOf(
+            "$home’s words", homeWords, "This phone’s words", myWords,
+            "Accept on $home only if its screen shows this phone’s words."),
+            Palette.INK, Palette.ACCENT_BG), s.lp(top = 0))
+        body.addView(s.text("The request lasts ${KeyWords.LIFETIME_WORDS} on home.", 12f, Palette.MUTED), s.lp(top = 12))
+        body.addView(s.text("Cancel the request", 14f, Palette.ACCENT, bold = true).apply {
+            setPadding(0, s.dp(14), 0, s.dp(4))
+            setOnClickListener { onCancel() }
+        })
+        return body
     }
 
     // k3: the phone's half of pairing. Today's connect screen with the pair
@@ -138,7 +169,7 @@ class KeyScreens(private val a: Activity, private val s: Screens) {
             "$home’s words", homeWords, "This phone’s words", myWords,
             "Accept on $home only if its screen shows this phone’s words."),
             Palette.INK, Palette.ACCENT_BG), s.lp(top = 18))
-        body.addView(s.text("The request lasts 5 minutes on home.", 12f, Palette.MUTED), s.lp(top = 14))
+        body.addView(s.text("The request lasts ${KeyWords.LIFETIME_WORDS} on home.", 12f, Palette.MUTED), s.lp(top = 14))
         val (foot, _) = s.bottom("Cancel", true, null, onCancel)
         return s.screen(s.bar("Pair with home", onCancel, null), body, foot)
     }
@@ -159,7 +190,7 @@ class KeyScreens(private val a: Activity, private val s: Screens) {
     fun refused(address: String, home: String, expired: Boolean, onAgain: () -> Unit, back: () -> Unit): View {
         val body = column()
         addressLine(body, address)
-        val shown = if (expired) box("No answer from $home in 5 minutes", listOf(
+        val shown = if (expired) box("No answer from $home in ${KeyWords.LIFETIME_WORDS}", listOf(
             "The request ran out before anyone pressed Accept. Type a fresh code to ask again."),
             Palette.INK, Palette.PANEL, Palette.RULE)
         else box("$home refused to pair", listOf(

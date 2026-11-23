@@ -1,0 +1,270 @@
+require "./spec_helper"
+require "../src/burl/phone_pair"
+
+# Plan 1507 with plan 1629, LINK-A (ADR-0059 §7; frames o1-o7 on REVIEW
+# 1672, Paul ticked A on L1 and L2). The phone keeps one pairing per (home,
+# notebook id) in a store beside its notebooks:
+#
+# - ONECODE: Connect sends the pair request with the code just typed, and
+#   the pull follows with the same code.
+# - F2 = A: removing a notebook keeps its pairing, so adding it again
+#   needs no Accept.
+# - A kept pairing is never used for another notebook, even at the same
+#   address (burl-coordinator, 2026-11-22: the leak LINK-2 closed on home).
+#
+# Homes are real Serve hosts on loopback, as in phone_pair_spec; each
+# `with_test_db` mints its own notebook id, so two homes with one root are
+# two notebooks on one machine.
+
+private def plink_signer(name : String) : Burl::Identity::DeviceSigner
+  key = OpenSSL::PKey::Ed25519.generate
+  raw = key.raw_public_key
+  root = Burl::Identity::Root.new(Burl::Identity.fingerprint(raw), raw, name, "")
+  Burl::Identity::DeviceSigner.new(root, ->(data : Bytes) { key.sign(data) })
+end
+
+private record PlinkHome, db : Burl::Database, host : Burl::Serve::Host, gate : Burl::Serve::Gate,
+  signer : Burl::Identity::DeviceSigner, active : Burl::Note do
+  def notebook : String
+    Burl::Identity::Link.notebook_of(db.db).not_nil!
+  end
+end
+
+private def plink_env(&)
+  saved = {"HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME",
+           Burl::Attribution::HOST_ENV_VAR}.map { |v| {v, ENV[v]?} }
+  previous_process = Burl::Attribution.process
+  with_scratch_path(".app") do |app|
+    begin
+      Burl::PhoneEngine.home!(app)
+      yield app
+    ensure
+      saved.each { |(var, value)| value ? (ENV[var] = value) : ENV.delete(var) }
+      Burl::Attribution.process = previous_process
+    end
+  end
+end
+
+# A home serving one notebook, signed by `signer`, on `port` (0 for any).
+private def plink_home(signer : Burl::Identity::DeviceSigner, port : Int32 = 0, pairing : Bool = true,
+                       host_key : Burl::Serve::HostKey = Burl::Serve::HostKey.generate, &)
+  with_test_db do |db|
+    notes = Burl::Notes.new(db.db)
+    active = notes.create(nil, "Active", body: "The subtree the phone holds.")
+    notes.create(active.id, "Question", body: "## Ship it? {single}\n\n- [ ] Yes\n- [ ] No\n")
+    db.save
+    Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, signer.root) }
+    gate = Burl::Serve::Gate.new
+    with_scratch_path(".spool") do |spool|
+      Dir.mkdir_p(spool)
+      host = Burl::Serve::Host.new(db, gate, spool: spool, log: nil, receive_enabled: true, forks_enabled: true,
+        home_root: -> { signer.root.as(Burl::Identity::Root?) },
+        stopped: ->(_fp : String) { false }, pairing: pairing, host_key: host_key)
+      host.bind("127.0.0.1", port)
+      spawn { host.listen }
+      Fiber.yield
+      begin
+        yield PlinkHome.new(db, host, gate, signer, active)
+      ensure
+        host.close
+      end
+    end
+  end
+end
+
+# Connect, pull with the same code, then Accept at home and poll: the add
+# as o1-o3 draw it. The notebook's directory is `dir`.
+private def plink_add(home : PlinkHome, store : String, dir : String, phone : Burl::Identity::DeviceSigner) : Burl::PhoneEngine::Connected
+  code = home.gate.code
+  connected = Burl::PhoneEngine.connect(home.host.base_url, code, store, phone)
+  Burl::PhoneEngine.pull_first(home.host.base_url, code, home.active.stable_id, File.join(dir, "phone.burl"))
+  if asking = connected.asking
+    home.host.accept_pair!(asking.ticket.id, home.signer)
+    Burl::PhoneEngine.pair_poll(store, dir, asking, phone).should eq("accepted")
+  end
+  connected
+end
+
+private def plink_sync(home : PlinkHome, store : String, dir : String, phone : Burl::Identity::DeviceSigner) : Int32
+  engine = Burl::PhoneEngine.open(File.join(dir, "phone.burl"), "Galaxy S24", dir)
+  begin
+    engine.publish(File.join(dir, "pages")) # an answer returns its page, as the app opens it
+    question = Burl::Notes.new(engine.db.db).all.find { |n| n.title == "Question" }.not_nil!.id
+    engine.answer(question, 0, 0, true)
+    engine.sync(home.host.base_url, Burl::PhoneEngine.credential(dir, store, phone), home.active.stable_id).answers
+  ensure
+    engine.close
+  end
+end
+
+describe "Burl::PhoneEngine pairings per (home, notebook id) (plan 1507, LINK-A)" do
+  it "sends the pair request at Connect, with the code the pull then uses, and keys the record by home's notebook id" do
+    plink_env do |app|
+      plink_home(plink_signer("nixos")) do |home|
+        phone = plink_signer("Galaxy S24")
+        dir = File.join(app, "notebooks", "nb1")
+        Dir.mkdir_p(dir)
+        code = home.gate.code
+        connected = Burl::PhoneEngine.connect(home.host.base_url, code, app, phone)
+        connected.kept.should be_nil
+        connected.notebook.should eq(home.notebook)
+        # The request is waiting at home before the pick and the pull.
+        home.host.pair_requests.size.should eq(1)
+        # rule:onecode -- the same code still pulls while the request waits.
+        Burl::PhoneEngine.pull_first(home.host.base_url, code, home.active.stable_id, File.join(dir, "phone.burl"))
+        File.exists?(File.join(dir, "phone.burl")).should be_true
+
+        asking = connected.asking.not_nil!
+        Burl::PhoneEngine.pair_poll(app, dir, asking, phone).should eq("waiting")
+        Burl::PhoneEngine.paired(dir, app).should be_nil
+        home.host.accept_pair!(asking.ticket.id, home.signer)
+        Burl::PhoneEngine.pair_poll(app, dir, asking, phone).should eq("accepted")
+
+        paired = Burl::PhoneEngine.paired(dir, app).not_nil!
+        paired.notebook.should eq(home.notebook)
+        paired.v1?.should be_false
+        paired.home_fingerprint.should eq(home.signer.root.fingerprint)
+        Burl::PhoneEngine.pairings(app).map(&.notebook).should eq([home.notebook])
+        plink_sync(home, app, dir, phone).should eq(1)
+      end
+    end
+  end
+
+  it "keeps the pairing when its notebook is removed, and an add of it again asks for no Accept (F2 = A)" do
+    plink_env do |app|
+      plink_home(plink_signer("nixos")) do |home|
+        phone = plink_signer("Galaxy S24")
+        first = File.join(app, "notebooks", "nb1")
+        Dir.mkdir_p(first)
+        plink_add(home, app, first, phone).asking.should_not be_nil
+        waiting = home.host.pair_requests.size
+
+        FileUtils.rm_rf(first) # m6's Remove
+        Burl::PhoneEngine.pairings(app).size.should eq(1)
+
+        again = File.join(app, "notebooks", "nb2")
+        Dir.mkdir_p(again)
+        connected = Burl::PhoneEngine.connect(home.host.base_url, home.gate.code, app, phone)
+        kept = connected.kept.not_nil! # rule:keptreuse
+        connected.asking.should be_nil
+        home.host.pair_requests.size.should eq(waiting) # no new request: nothing to Accept
+        Burl::PhoneEngine.pull_first(home.host.base_url, home.gate.code, home.active.stable_id, File.join(again, "phone.burl"))
+        Burl::PhoneEngine.bind!(again, kept)
+        plink_sync(home, app, again, phone).should eq(1)
+      end
+    end
+  end
+
+  it "never uses a kept pairing for another notebook at the same address, and asks that one to pair" do
+    plink_env do |app|
+      machine = plink_signer("nixos")          # one root, two notebooks: plan 1629 D12 = A
+      host_key = Burl::Serve::HostKey.generate # and one machine, so one host key
+      phone = plink_signer("Galaxy S24")
+      first = File.join(app, "notebooks", "nb1")
+      Dir.mkdir_p(first)
+      port = 0
+      notebook_a = ""
+      plink_home(machine, host_key: host_key) do |home|
+        port = home.host.address.not_nil!.port
+        notebook_a = home.notebook
+        plink_add(home, app, first, phone)
+      end
+
+      # Another notebook, served by the same machine at the same address.
+      plink_home(machine, port, host_key: host_key) do |other|
+        other.host.base_url.should eq(Burl::PhoneEngine.paired(first, app).not_nil!.address)
+        other.notebook.should_not eq(notebook_a)
+        Burl::PhoneEngine.pairing(app, Burl::PhoneEngine::Key.new(machine.root.fingerprint, other.notebook)).should be_nil
+
+        connected = Burl::PhoneEngine.connect(other.host.base_url, other.gate.code, app, phone)
+        connected.kept.should be_nil
+        connected.asking.should_not be_nil
+        other.host.pair_requests.size.should eq(1)
+
+        # And home agrees: notebook A's pairing admits nothing here (LINK-2).
+        second = File.join(app, "notebooks", "nb2")
+        Dir.mkdir_p(second)
+        Burl::PhoneEngine.pull_first(other.host.base_url, other.gate.code, other.active.stable_id, File.join(second, "phone.burl"))
+        Burl::PhoneEngine.bind!(second, Burl::PhoneEngine.paired(first, app).not_nil!)
+        error = expect_raises(Burl::Serve::Client::Refused) { plink_sync(other, app, second, phone) }
+        error.refusal.should eq(Burl::Serve::Host::REFUSED_UNLINKED)
+      end
+    end
+  end
+
+  it "reads a record filed under another notebook's name as no pairing at all" do
+    plink_env do |app|
+      plink_home(plink_signer("nixos")) do |home|
+        phone = plink_signer("Galaxy S24")
+        dir = File.join(app, "notebooks", "nb1")
+        Dir.mkdir_p(dir)
+        plink_add(home, app, dir, phone)
+        kept = Burl::PhoneEngine.paired(dir, app).not_nil!
+        other = Burl::PhoneEngine::Key.new(kept.home_fingerprint, "0" * 32)
+        records = File.join(app, Burl::PhoneEngine::PAIRINGS_DIR)
+        File.copy(File.join(records, kept.key.file_name), File.join(records, other.file_name))
+        Burl::PhoneEngine.pairing(app, other).should be_nil
+        Burl::PhoneEngine.pairing(app, kept.key).should_not be_nil # control
+      end
+    end
+  end
+
+  it "forgets one pairing, and the notebook that used it reads as unpaired (o7)" do
+    plink_env do |app|
+      plink_home(plink_signer("nixos")) do |home|
+        phone = plink_signer("Galaxy S24")
+        dir = File.join(app, "notebooks", "nb1")
+        Dir.mkdir_p(dir)
+        plink_add(home, app, dir, phone)
+        key = Burl::PhoneEngine.paired(dir, app).not_nil!.key
+        Burl::PhoneEngine.forget!(app, key)
+        Burl::PhoneEngine.pairings(app).should be_empty
+        Burl::PhoneEngine.paired(dir, app).should be_nil
+        expect_raises(Burl::PhoneEngine::Refused) { Burl::PhoneEngine.credential(dir, app, phone) }
+      end
+    end
+  end
+
+  it "moves a pairing written before LINK-A into the store, as a v1 pairing (o6)" do
+    plink_env do |app|
+      dir = File.join(app, "notebooks", "nb1")
+      Dir.mkdir_p(dir)
+      home = plink_signer("nixos").root
+      legacy = %({"home_fingerprint":#{home.fingerprint.to_json},"home_name":"nixos",) +
+               %("home_public_key":#{Base64.strict_encode(home.public_key).to_json},) +
+               %("host_fingerprint":"SHA256:host","address":"http://192.168.1.42:7373","since":"2026-11-20T10:00:00Z"})
+      File.write(File.join(dir, Burl::PhoneEngine::LEGACY_FILE), legacy)
+
+      paired = Burl::PhoneEngine.paired(dir, app).not_nil!
+      paired.v1?.should be_true
+      paired.address.should eq("http://192.168.1.42:7373")
+      File.exists?(File.join(dir, Burl::PhoneEngine::LEGACY_FILE)).should be_false
+      Burl::PhoneEngine.pairings(app).size.should eq(1)
+      Burl::PhoneEngine.paired(dir, app).not_nil!.key.should eq(paired.key) # read again: the same record
+    end
+  end
+
+  it "adds unpaired, with home's sentence, from a serve that cannot pair (a router's, until ROUTER-3)" do
+    plink_env do |app|
+      plink_home(plink_signer("nixos"), pairing: false) do |home|
+        connected = Burl::PhoneEngine.connect(home.host.base_url, home.gate.code, app, plink_signer("Galaxy S24"))
+        connected.home.should be_nil
+        connected.asking.should be_nil
+        connected.problem.should eq(Burl::Serve::Host::PAIR_HEADLESS)
+        # The add goes on: the code still pulls.
+        Burl::PhoneEngine.pull_first(home.host.base_url, home.gate.code, home.active.stable_id, File.join(app, "phone.burl"))
+      end
+    end
+  end
+
+  it "sends no pair request from a phone with no key (k9), and still learns the notebook" do
+    plink_env do |app|
+      plink_home(plink_signer("nixos")) do |home|
+        connected = Burl::PhoneEngine.connect(home.host.base_url, home.gate.code, app, nil)
+        connected.asking.should be_nil
+        connected.notebook.should eq(home.notebook)
+        home.host.pair_requests.should be_empty
+      end
+    end
+  end
+end

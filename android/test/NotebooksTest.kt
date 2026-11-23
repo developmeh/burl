@@ -43,14 +43,6 @@ fun main() {
     check("no copy, nothing to move", Notebooks.migrate(held = false, indexed = false), false)
     check("what moves with it", Notebooks.PER_NOTEBOOK, listOf("address", "home", "label", "note", "stopped"))
 
-    // M2: a home already paired is skipped.
-    check("a new notebook from an address already paired takes that pairing",
-        Notebooks.pairedAt("192.168.1.42:7373", listOf(recipes, plans)) { it == "nb1" }, plans)
-    check("not when that notebook never paired",
-        Notebooks.pairedAt("http://192.168.1.42:7373/", listOf(recipes, plans)) { false }, null)
-    check("a router's other notebook is another address",
-        Notebooks.pairedAt("http://192.168.1.44:7374/n/garden/", listOf(recipes)) { true }, null)
-
     // m1, m2, m5, m6's words.
     check("m1's count", Notebooks.headCount(index), "3 ▾")
     check("m1's line", Notebooks.headLine("Nixos Dev Box", "14:22"), "from Nixos Dev Box · synced 14:22")
