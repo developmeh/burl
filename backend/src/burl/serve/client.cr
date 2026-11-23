@@ -111,7 +111,12 @@ module Burl
       # DROID-SCREENS) and nothing else. The host proof does not cover it,
       # so nothing may trust it. Nil when the host sent none, as a host
       # older than 2026-11-19 does.
-      record Identity, key : Bytes, fingerprint : String, name : String? = nil do
+      #
+      # `notebook` is the id of the notebook the host serves (LINK-2c),
+      # sent only to a caller `/host` admits: the code, or a key linked for
+      # that notebook. Nil from an older home, which the phone treats as
+      # "ask for a code" (o4). Like `name`, the proof does not cover it.
+      record Identity, key : Bytes, fingerprint : String, name : String? = nil, notebook : String? = nil do
       end
 
       # What a completed fetch did. `resumed_from` is zero for a transfer
@@ -160,7 +165,8 @@ module Burl
         end
         verify_proof!(base_url, response.headers, key, nonce)
         name = parsed["name"]?.try(&.as_s?).try(&.strip).presence
-        Identity.new(key, HostKey.fingerprint_of(key), name)
+        notebook = parsed["notebook"]?.try(&.as_s?).presence
+        Identity.new(key, HostKey.fingerprint_of(key), name, notebook)
       end
 
       # The whole SSH model in one call: learn who answered, refuse if it

@@ -267,4 +267,64 @@ describe "Burl::PhoneEngine pairings per (home, notebook id) (plan 1507, LINK-A)
       end
     end
   end
+
+  # o4 on REVIEW 1672 (F9), now that home's GET /host names its notebook to
+  # a key linked for it (LINK-2c): a phone that keeps a pairing for the
+  # notebook at an address adds it again with no code and no Accept.
+  # Paul, at the 2026-11-22 device run: "why did it need a code if it was paired".
+  it "adds a notebook it keeps a pairing for with no code: a signed /host, then a signed offer and pull (o4)" do
+    plink_env do |app|
+      machine = plink_signer("nixos")
+      phone = plink_signer("Galaxy S24")
+      first = File.join(app, "notebooks", "nb1")
+      Dir.mkdir_p(first)
+      plink_home(machine) do |home|
+        plink_add(home, app, first, phone)
+        FileUtils.rm_rf(first) # Remove (m6): the record stays in the store
+        waiting = home.host.pair_requests.size
+
+        kept = Burl::PhoneEngine.kept_at(home.host.base_url, app, phone).not_nil!
+        kept.notebook.should eq(home.notebook)
+        kept.home_name.should eq("nixos")
+
+        signed = Burl::Serve::Client::Signed.new(phone, kept.host_fingerprint)
+        offer = Burl::PhoneEngine.offer(home.host.base_url, signed)
+        offer.titles.map(&.id).should contain(home.active.stable_id)
+        again = File.join(app, "notebooks", "nb2")
+        Dir.mkdir_p(again)
+        Burl::PhoneEngine.pull_first(home.host.base_url, signed, home.active.stable_id, File.join(again, "phone.burl"))
+        Burl::PhoneEngine.bind!(again, kept)
+        Burl::PhoneEngine.paired(again, app).not_nil!.key.should eq(kept.key)
+        home.host.pair_requests.size.should eq(waiting)
+        plink_sync(home, app, again, phone).should eq(1) # its one answer went home, signed
+      end
+    end
+  end
+
+  it "finds no kept pairing at an address whose home now serves another notebook, so the add asks for a code (o4)" do
+    plink_env do |app|
+      machine = plink_signer("nixos")
+      host_key = Burl::Serve::HostKey.generate
+      phone = plink_signer("Galaxy S24")
+      first = File.join(app, "notebooks", "nb1")
+      Dir.mkdir_p(first)
+      port = 0
+      plink_home(machine, host_key: host_key) do |home|
+        port = home.host.address.not_nil!.port
+        plink_add(home, app, first, phone)
+      end
+      plink_home(machine, port, host_key: host_key) do |other|
+        Burl::PhoneEngine.pairings(app).size.should eq(1) # A's, at this very address
+        Burl::PhoneEngine.kept_at(other.host.base_url, app, phone).should be_nil
+      end
+    end
+  end
+
+  it "asks nothing of an address it keeps no pairing for (o4)" do
+    plink_env do |app|
+      plink_home(plink_signer("nixos")) do |home|
+        Burl::PhoneEngine.kept_at(home.host.base_url, app, plink_signer("Galaxy S24")).should be_nil
+      end
+    end
+  end
 end

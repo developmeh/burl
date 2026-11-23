@@ -102,6 +102,30 @@ module Burl
       nil
     end
 
+    # o4 (REVIEW 1672, F9): the pairing this phone keeps for whatever
+    # notebook home at `base_url` serves now, found with no code. A signed
+    # `GET /host` (LINK-2c) names home's notebook to a key linked for it,
+    # and answers 401 unlinked to any other; the record returned is exactly
+    # the one for (that home, that notebook id), never one for another
+    # notebook at the same address. nil when this phone keeps no pairing at
+    # that address, when home refuses the signature or names no notebook
+    # (an older home: the add asks for a code), or when nothing answers.
+    def self.kept_at(base_url : String, store : String, signer : Identity::Signs) : Paired?
+      pairings(store).select { |p| p.address == base_url }.each do |candidate|
+        credential = Serve::Client::Signed.new(signer, candidate.host_fingerprint)
+        identity = begin
+          Serve::Client.identify(base_url, credential)
+        rescue Serve::Client::Error
+          next
+        end
+        next unless identity.fingerprint == candidate.host_fingerprint
+        notebook = identity.notebook || next
+        found = pairing(store, Key.new(candidate.home_fingerprint, notebook))
+        return found if found
+      end
+      nil
+    end
+
     # Every record this phone keeps, oldest first (o7's list).
     def self.pairings(store : String) : Array(Paired)
       dir = File.join(store, PAIRINGS_DIR)
