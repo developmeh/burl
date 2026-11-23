@@ -221,6 +221,26 @@
           scdoc < ${../docs/man/burl-backend.1.scd} > $out/share/man/man1/burl-backend.1
         '';
       };
+
+      # The phone tool of `checks.burl-router-presses` (ui/spec/router-presses/):
+      # a phone from a shell, built from the backend's own `Serve::Client` so
+      # it speaks what a phone speaks. Not shipped; a check's input only.
+      packages.burl-router-phone = pkgs.stdenv.mkDerivation {
+        pname = "burl-router-phone";
+        version = burlVersion;
+        src = narrowSrc backendCode;
+        nativeBuildInputs = [ pkgs.crystal ];
+        buildInputs = [ pkgs.sqlite pkgs.cmark-gfm ];
+        buildPhase = ''
+          ${vendorShards}
+          cp ${../ui/spec/router-presses/phone.cr} phone.cr
+          crystal build phone.cr -o phone
+        '';
+        installPhase = ''
+          mkdir -p $out/bin
+          cp phone $out/bin/
+        '';
+      };
     } ];
 
     # LAN discovery across two network namespaces (plan 411 D1-1): the
