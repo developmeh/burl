@@ -571,6 +571,36 @@
           --set LC_ALL C
       '';
 
+      # The router window's presses (ui/spec/router-presses/drive.sh): the
+      # script run against `window`, a burl-ui package. `strict` makes a
+      # failed assertion fail the build; the evidence run (`strict = false`)
+      # exits 0 whatever happened, so its log and its shots outlive a failure.
+      routerPresses = { window, strict, name }: pkgs.runCommand name
+        { nativeBuildInputs = renderDeps ++ [ pkgs.xdotool pkgs.iproute2 pkgs.coreutils pkgs.gnugrep pkgs.gnused pkgs.gawk ];
+          UI = window;
+          BE = config.packages.burl-backend;
+          PHONE = config.packages.burl-router-phone;
+          MESA = pkgs.mesa;
+          ALWAYS_OK = if strict then "" else "1";
+        } ''
+        export HOME=$TMPDIR OUT=$out
+        mkdir -p $out
+        bash ${./spec/router-presses/drive.sh} 2>&1 | tee $out/log
+        status=''${PIPESTATUS[0]}
+        [ "$status" = 0 ] || { echo "the presses pass exited $status"; exit 1; }
+      '';
+
+      # A window whose Allow does nothing: the same source with the call that
+      # signs and sends home's half taken out. `--replace-fail` makes the
+      # mutant fail to build, not quietly be the real window, if that line moves.
+      routerWindowAllowNoop = config.packages.burl-ui.overrideAttrs (old: {
+        pname = "burl-ui-allow-noop";
+        postPatch = (old.postPatch or "") + ''
+          substituteInPlace src/burl_ui/router_pairs.cr \
+            --replace-fail 'Burl::Router::Accept.run(request, identity, client)' 'nil'
+        '';
+      });
+
       # `goldenFromArg` leaves GOLDEN_DIR to the caller (the update app
       # writes into the source tree); otherwise the committed goldens
       # come from the store copy. The renderer fingerprint follows the
@@ -971,6 +1001,12 @@
         export DIFF_PIXELS=${./spec/render/diff-pixels.sh}
         bash ${./spec/router-render/run.sh} ${routerClient}/bin/burl-router ${./spec/router-render} $out record
       '';
+
+      # The presses pass against the real window, exiting 0 whatever it found, so a failed run still leaves its log and its shots to read:
+      # `nix build .#burl-router-presses-evidence`. `checks.burl-router-presses` is the same run that fails.
+      packages.burl-router-presses-evidence = routerPresses {
+        window = config.packages.burl-ui; strict = false; name = "burl-router-presses-evidence";
+      };
 
       packages.burl-ui = pkgs.stdenv.mkDerivation ({
         pname = "burl-ui";
@@ -2712,6 +2748,32 @@
           # A harness that cannot say what a failure looked like is not one to trust: its own self-test first.
           bash ${./spec/router-render/selftest.sh} ${./spec/router-render} ${./spec/router-render/run.sh} ${./spec/render/diff-pixels.sh}
           bash ${./spec/router-render/run.sh} ${routerClient}/bin/burl-router ${./spec/router-render} $out
+        '';
+
+        # The router window's presses, in the real window against a real
+        # router (ui/spec/router-presses/): Allow, Reject, Stop, Start and
+        # Remove link, each judged by what the router then says to the
+        # phone's key. Every button is read off the frame drawn.
+        burl-router-presses = routerPresses {
+          window = config.packages.burl-ui; strict = true; name = "burl-router-presses";
+        };
+
+        # Its mutant: a window whose Allow does nothing. The pass must report
+        # FAILURES on it, name the phone not reading "accepted", and still have
+        # driven the window (an earlier step passed), so a pass that failed for
+        # some other reason does not count as killing it.
+        burl-router-presses-selftest = let
+          mutantRun = routerPresses {
+            window = routerWindowAllowNoop; strict = false; name = "burl-router-presses-allow-noop";
+          };
+        in pkgs.runCommand "burl-router-presses-selftest" { } ''
+          log=${mutantRun}/log
+          fails() { echo "SELFTEST FAIL: $1"; echo "--- the mutant run's log:"; cat $log; exit 1; }
+          grep -q '^real-display pass: FAILURES' $log || fails "the pass reported no FAILURES against a window whose Allow does nothing"
+          grep -q '^FAIL: the phone did not read accepted' $log || fails "the pass did not notice that the phone was never accepted"
+          grep -q '^FAIL: after Allow: wanted "200"' $log || fails "the pass did not notice that the router still refuses the key after Allow"
+          grep -q '^ok  a waiting request appeared on the page' $log || fails "the window was not driven at all: the failure is not Allow's"
+          touch $out
         '';
       };
     };

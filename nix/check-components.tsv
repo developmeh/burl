@@ -17,6 +17,8 @@ burl-macos-bundle	ui
 burl-merge-input	ui
 burl-monitor-clamp	ui
 burl-router-render	ui
+burl-router-presses	ui
+burl-router-presses-selftest	ui
 burl-overlay-rule-selftest	ui
 burl-selection-rule-selftest	ui
 burl-perf	ui
