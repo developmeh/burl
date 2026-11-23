@@ -180,6 +180,20 @@ module Burl
           text(faces.regular, label, x + 10, y + 4, 13, color)
         end
 
+        # The room a row's name has before the state pill, which starts at MARGIN + 330 (REVIEW 1693: a long notebook
+        # name ran under the pill and neither could be read).
+        NAME_WIDTH = 330 - 16 - 14
+
+        # `text` cut to `max` pixels wide at `size`, ending in "..." when something was cut.
+        private def self.fit(face : Raylib::Font, text : String, size : Int32, max : Int32) : String
+          return text if width_of(face, text, size) <= max
+          cut = text.size
+          while cut > 1 && width_of(face, text[0, cut] + "...", size) > max
+            cut -= 1
+          end
+          text[0, cut] + "..."
+        end
+
         private def self.state_color(state : String) : Raylib::Color
           case state
           when "serving" then Palette.seen_added
@@ -193,7 +207,7 @@ module Burl
           w = width - 2 * MARGIN
           outline(MARGIN, y, w, ROW_H, selected ? Raylib::SKYBLUE : Chrome.border_quiet)
           outline(MARGIN + 1, y + 1, w - 2, ROW_H - 2, Raylib::SKYBLUE) if selected
-          text(faces.bold, entry.name, MARGIN + 16, y + 10, 18, Palette.text)
+          text(faces.bold, fit(faces.bold, entry.name, 18, NAME_WIDTH), MARGIN + 16, y + 10, 18, Palette.text)
           text(faces.mono, entry.address, MARGIN + 16, y + 36, 12, Palette.muted)
           text(faces.mono, entry.path, MARGIN + 16, y + 52, 12, Palette.muted)
           pill(entry.state, state_color(entry.state), MARGIN + 330, y + 10, faces)
