@@ -69,7 +69,7 @@ object Engine {
 // from the network, and the bridge refuses a call unless the page showing
 // is part of the notebook. There is no other way to answer: the intent
 // extra an earlier build honoured, from any app, is gone.
-class MainActivity : Activity() {
+class MainActivity : Activity(), SyncRunner.Viewer {
     companion object {
         const val TAG = "burl-engine"
         // Where the one copy lived before DROID-MULTI: pulled from home
@@ -125,7 +125,11 @@ class MainActivity : Activity() {
     private val engine = EngineThread.acquire()
     private lateinit var web: WebView
     private lateinit var pagesDir: String
-    @Volatile private var opened = false
+    // Whether libburl has the notebook open. Process-wide (ReaderMemory), as the
+    // engine is: a new Activity after a rotation must know what the old one left.
+    private var opened: Boolean
+        get() = ReaderMemory.engineOpen
+        set(v) { ReaderMemory.engineOpen = v }
     // The page the WebView is showing, as of its last navigation: the
     // bridge answers only while this is part of the published notebook.
     @Volatile private var pageUrl: String? = null
@@ -157,8 +161,11 @@ class MainActivity : Activity() {
     // (PhoneEngine::REF_FILE; the record itself is in `store`).
     private fun pairDir(id: String = nb ?: "none") = nbDir(id).also { it.mkdirs() }.path
     // Set from the UI thread to stop the pull running now (PROGRESS); read
-    // on the engine thread by the listener below.
-    @Volatile private var cancelRequested = false
+    // on the engine thread by the listener below. Held by SyncRunner, so a
+    // new Activity's Cancel reaches a sync the old one started (SLEEP-1).
+    private var cancelRequested: Boolean
+        get() = SyncRunner.cancelRequested
+        set(v) { SyncRunner.cancelRequested = v }
     // The bytes logged last, so the log gets a line per 4 MB, not per 256 KB.
     private var loggedAt = 0L
     private val pullProgress = object : PullProgress {
@@ -239,18 +246,34 @@ class MainActivity : Activity() {
     // under the bar that says so (6-sync.png B). `treeBefore` is the copy's
     // rows from before, for the snackbar's "See what".
     private var syncStrip: MobileViews.Strip? = null
-    @Volatile private var syncing = false
+    // SLEEP-1: all of these live in SyncRunner, one per process, so a sync
+    // outlives the Activity that started it (rotation, Back) and the new one
+    // draws the strip at once instead of waiting behind it.
+    private var syncing: Boolean
+        get() = SyncRunner.running
+        set(v) { SyncRunner.running = v }
     // What the chip says between syncs (FIX B2, REVIEW 1628): HELD, or what
     // the last sync's banner said, kept after the banner closes and until a
     // sync gets through.
     @Volatile private var chipState = CopyAge.State.HELD
-    @Volatile private var syncWaiting = 0
-    @Volatile private var syncGot: Long? = null
-    @Volatile private var syncTotal = 0L
+    private var syncWaiting: Int
+        get() = SyncRunner.waiting
+        set(v) { SyncRunner.waiting = v }
+    private var syncGot: Long?
+        get() = SyncRunner.got
+        set(v) { SyncRunner.got = v }
+    private var syncTotal: Long
+        get() = SyncRunner.total
+        set(v) { SyncRunner.total = v }
     // How far the send has got, before the pull reports (FIX F1).
-    @Volatile private var syncSent: Long? = null
-    @Volatile private var syncSendTotal = 0L
-    private var treeBefore: TreeModel? = null
+    private var syncSent: Long?
+        get() = SyncRunner.sent
+        set(v) { SyncRunner.sent = v }
+    private var syncSendTotal: Long
+        get() = SyncRunner.sendTotal
+        set(v) { SyncRunner.sendTotal = v }
+    private val treeBefore: TreeModel?
+        get() = (SyncRunner.context as? SyncCtx)?.treeBefore
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -320,10 +343,23 @@ class MainActivity : Activity() {
         }
 
         pendingLink = BurlLink.parse(intent?.dataString)
-        engine.execute {
+        // SLEEP-1: a sync the Activity before this one started may still be
+        // running on the engine thread. Opening the notebook would queue
+        // behind it and draw nothing until it ends (the white screen after a
+        // rotation), so this Activity takes the sync's state and the last page
+        // it showed, and hears how the sync ends.
+        val midSync = SyncRunner.running
+        SyncRunner.attach(this)
+        if (midSync) {
+            restoreMidSync()
+        } else engine.execute {
             System.loadLibrary("burl")
             loadBooks()
+            // The engine may still hold the notebook an earlier Activity left
+            // open under a sync that ended after it was destroyed.
+            if (opened) { Log.i(TAG, "close: ${Engine.close()}"); opened = false }
             if (nb != null && copyFile().exists()) openNotebook() else runOnUiThread { firstRun() }
+            SyncRunner.takePending()?.let { syncDone(it) }
         }
         debugPullOnly(intent)
         engine.execute { debugFrame(intent) } // after the open queued above
@@ -747,20 +783,39 @@ class MainActivity : Activity() {
     // what it sends before the pull reports anything.
     private fun sync(addr: String, code: String, note: String) {
         clearFoot()
-        treeBefore = tree
-        syncing = true; syncWaiting = 0; syncGot = null; syncTotal = 0L; syncSent = null; syncSendTotal = 0L
+        if (!SyncRunner.begin(SyncCtx(tree, note, addr, signed = false))) return
         showNotebook()
-        val started = System.nanoTime()
-        engine.execute {
+        SyncRunner.run(engine) {
             syncWaiting = SyncOutcome.count(Engine.pending(copyFile().path)).coerceAtLeast(0)
             runOnUiThread { paintSync() }
-            cancelRequested = false; loggedAt = 0L
+            loggedAt = 0L
             val answer = Engine.sync(baseUrl(addr), code, note, pullProgress)
             Log.i(TAG, "sync $note with $addr: $answer")
-            val pending = if (answer.startsWith("ok:")) 0
-                else SyncOutcome.count(Engine.pending(copyFile().path))
-            onSyncOutcome(SyncOutcome.parse(answer, pending), note, addr, (System.nanoTime() - started) / 1_000_000_000L)
+            answer
         }
+    }
+
+    // SLEEP-1: how a sync ended, on the engine thread, told to whichever
+    // Activity is attached, which is not always the one that started it.
+    override fun syncDone(outcome: SyncRunner.Outcome) {
+        val ctx = outcome.context as? SyncCtx ?: return
+        val answer = outcome.answer
+        val pending = if (answer.startsWith("ok:")) 0
+            else SyncOutcome.count(Engine.pending(copyFile().path))
+        if (!ctx.signed) {
+            onSyncOutcome(SyncOutcome.parse(answer, pending), ctx.note, ctx.addr, outcome.seconds)
+            return
+        }
+        if (KeyWords.stopped(answer)) {
+            val name = deviceName()
+            prefs.edit().putBoolean("stopped", true).apply()
+            syncing = false
+            chipState = CopyAge.State.NOT_SENT
+            runOnUiThread { showNotebook(); showStopped(name, pending) }
+            return
+        }
+        if (answer.startsWith("ok:")) prefs.edit().putBoolean("stopped", false).apply()
+        onSyncOutcome(SyncOutcome.parse(answer, pending), ctx.note, ctx.addr, outcome.seconds, signed = true)
     }
 
     // The strip's words and bar, and the chip's "syncing…".
@@ -1161,6 +1216,7 @@ class MainActivity : Activity() {
         val index = Engine.publish(pagesDir)
         Log.i(TAG, "publish: $index")
         if (!index.startsWith("ok:")) { show(index); return }
+        ReaderMemory.page = index.removePrefix("ok:"); ReaderMemory.tree = tree; ReaderMemory.pulledAt = pulledAt
         runOnUiThread { showNotebook() }
         load(index.removePrefix("ok:"))
         pendingLink?.let { link -> pendingLink = null; route(link) }
@@ -1490,29 +1546,16 @@ class MainActivity : Activity() {
     // one more ending: home has stopped this phone (k8).
     private fun signedSync(note: String, key: PhoneKey) {
         clearFoot()
-        treeBefore = tree
-        syncing = true; syncWaiting = 0; syncGot = null; syncTotal = 0L; syncSent = null; syncSendTotal = 0L
+        if (!SyncRunner.begin(SyncCtx(tree, note, address(), signed = true))) return
         showNotebook()
-        val started = System.nanoTime()
         val name = deviceName()
-        engine.execute {
+        SyncRunner.run(engine) {
             syncWaiting = SyncOutcome.count(Engine.pending(copyFile().path)).coerceAtLeast(0)
             runOnUiThread { paintSync() }
-            cancelRequested = false; loggedAt = 0L
+            loggedAt = 0L
             val answer = Engine.syncSigned(store, pairDir(), note, pullProgress, key, key.publicKey, name)
             Log.i(TAG, "signed sync $note: ${answer.take(160)}")
-            val pending = if (answer.startsWith("ok:")) 0
-                else SyncOutcome.count(Engine.pending(copyFile().path))
-            if (KeyWords.stopped(answer)) {
-                prefs.edit().putBoolean("stopped", true).apply()
-                syncing = false
-                chipState = CopyAge.State.NOT_SENT
-                runOnUiThread { showNotebook(); showStopped(name, pending) }
-                return@execute
-            }
-            if (answer.startsWith("ok:")) prefs.edit().putBoolean("stopped", false).apply()
-            onSyncOutcome(SyncOutcome.parse(answer, pending), note, address(), (System.nanoTime() - started) / 1_000_000_000L,
-                signed = true)
+            answer
         }
     }
 
@@ -1731,7 +1774,10 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        engine.execute { if (opened) Log.i(TAG, "close: ${Engine.close()}") }
+        SyncRunner.detach(this)
+        // A sync still running owns the notebook: closing it here would run
+        // after the sync and shut the copy under the Activity that took over.
+        if (!SyncRunner.running) engine.execute { if (opened) { Log.i(TAG, "close: ${Engine.close()}"); opened = false } }
         EngineThread.release(engine)
         super.onDestroy()
     }
@@ -1764,6 +1810,20 @@ class MainActivity : Activity() {
             taps.release(generation)
             runOnUiThread { Toast.makeText(this, result.removePrefix("error:"), Toast.LENGTH_LONG).show() }
         }
+    }
+
+    // SLEEP-1, on the UI thread: a new Activity while a sync runs. The notebook
+    // is open under the sync and nothing may call libburl until it ends, so
+    // the screen comes from what the last Activity published: the page's
+    // file, the tree and the copy's age. The strip draws from SyncRunner.
+    private fun restoreMidSync() {
+        loadBooks()
+        pulledAt = ReaderMemory.pulledAt
+        tree = ReaderMemory.tree
+        showNotebook()
+        ReaderMemory.page?.let { load(it) }
+        // A sync that ended between the check and the attach left its outcome.
+        engine.execute { SyncRunner.takePending()?.let { syncDone(it) } }
     }
 
     private fun load(path: String) = runOnUiThread { web.loadUrl("file://$path") }
@@ -1824,4 +1884,19 @@ class MainActivity : Activity() {
             }
         }
     }
+}
+
+// SLEEP-1: what a sync was asked to do and what the screen was before it,
+// carried through SyncRunner so the Activity attached at its end can finish
+// it, whichever Activity that is.
+internal class SyncCtx(val treeBefore: TreeModel?, val note: String, val addr: String, val signed: Boolean)
+
+// What the last Activity left for the next one: the page it showed, the
+// tree and the copy's age, and whether libburl has the notebook open. One per
+// process, like `EngineThread`.
+internal object ReaderMemory {
+    @Volatile var page: String? = null
+    @Volatile var tree: TreeModel? = null
+    @Volatile var pulledAt: java.time.Instant? = null
+    @Volatile var engineOpen = false
 }
