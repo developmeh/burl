@@ -1,7 +1,7 @@
 # The body is 190px here, x 400 to 590, the menu's own width, so the
 # menu opens at it unchanged (plan 285, BUG MENUTIDY).
 mode SpellMenu
-overlay spell_menu 400 17 190 132
+overlay spell_menu 400 39 190 132
 body_text teh recieve.Start here.
 # The editor still holds the caret under the menu: SpellMenu is editing
 # (`#editing_body?`, app_body.cr). Without that arm the pane falls back

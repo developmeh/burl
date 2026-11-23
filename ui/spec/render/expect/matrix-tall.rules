@@ -60,14 +60,14 @@ body_text (A) Alpha ike:do\n(A) 2026-08-23 Bravo ike:do\n(A) 2026-08-23 Charlie 
 # already said this was what the count was drawn for; before #332 it was
 # a claim about a hypothetical, because nothing could be taller than the
 # grid.
-body_drawn DO 7SCHEDULE 0\n[ ] (A) Alpha(none)\nike:do\n[ ] (A) Bravo\nike:do\n[ ] (A) Charlie\nike:do\n[ ] (A) Delta\nike:do\n\nDELEGATE 0DROP 1\n(none)[ ] (C) Zulu\nike:drop\n\n\n\n\n\n
+body_drawn DO 7SCHEDULE 0\n[ ] (A) Alpha(none)\nike:do\n[ ] (A) Bravo\nike:do\n[ ] (A) Charlie\nike:do\n[ ] (A) Delta\nike:do\n\nDELEGATE 0DROP 1\n(none)[ ] (C) Zulu\nike:drop\n\n\n\n\n
 
 # The same nineteen every other matrix frame draws, and that is the
 # point of asserting it on the tall fixture specifically: a note with
 # fourteen rows of DO in it lays out to exactly the same number of rows
 # as a note with four, because the cells are the pane rather than the
 # content.
-body_lines 19
+body_lines 18
 
 # Nothing scrolled. The frame that makes `matrix-scrolled`'s `do 3`
 # mean something.

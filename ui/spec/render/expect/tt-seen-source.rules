@@ -7,9 +7,9 @@ seen_on true
 seen_changes 3
 unseen Welcome
 region_count body.seen_tint 2
-region body.seen_tint 398 8 18 22
-region body.seen_tint 398 52 18 22
+region body.seen_tint 398 30 18 22
+region body.seen_tint 398 74 18 22
 region_count body.seen_removed 1
-region body.seen_removed 400 69 6 11
+region body.seen_removed 400 91 6 11
 region_count footer.changes 0
 footer_save unsaved - autosave in 5s

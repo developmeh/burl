@@ -6,4 +6,4 @@ mode Tree
 # The caret is before the list marker: Ctrl+G lands at column 0 of the
 # source line (predicted after the marker; corrected on the first render).
 read_caret before - Line 20. The quick
-body_scroll 5
+body_scroll 6

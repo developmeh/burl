@@ -5,9 +5,9 @@
 mode Tree
 remarks_marked 3
 remark_count 3
-region body.line_hover 414 52 626 22
-region body.remark_count 987 56 49 12
-region body.remark_triangle 409 58 6 11
-region body.remark_triangle 409 102 6 11
-region body.remark_triangle 409 146 6 11
+region body.line_hover 414 74 626 22
+region body.remark_count 987 78 49 12
+region body.remark_triangle 409 80 6 11
+region body.remark_triangle 409 124 6 11
+region body.remark_triangle 409 168 6 11
 footer_save unsaved - autosave in 5s

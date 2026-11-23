@@ -7487,7 +7487,7 @@ decorate-panels-list	expand-all,down,decorate,decorate-pointer:390:300,decorate-
 decorate-panels-esc	expand-all,down,decorate,decorate-pointer:390:300,decorate-panels,escape	4	1280x800
 # DM10s: panel.conflicts chosen in a file with no conflicts opens its
 # shell, frozen; the pointer over it outlines panel.conflicts.
-decorate-shell-conflicts	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:442	4	1280x800
+decorate-shell-conflicts	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:420	4	1280x800
 # Esc closes the frozen shell and leaves the mode up: decorate-mode-up's
 # pixels once the pointer is back where that frame has it.
 decorate-shell-esc	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:420,escape,decorate-pointer:390:300	4	1280x800
@@ -7497,25 +7497,25 @@ decorate-shell-esc	expand-all,down,decorate,decorate-panels,decorate-panels-down
 decorate-shell-bind	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,click:640:420	4	1280x800
 # F-d (Paul, 2026-10-14: "It stays frozen for the next region"): after Bind
 # the shell is back, still frozen, its binding named on the mode line.
-decorate-shell-bound	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,click:640:442,bind-down,bind-commit	4	1280x800
+decorate-shell-bound	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,click:640:420,bind-down,bind-commit	4	1280x800
 # F-b (Paul, 2026-10-14: approved as drawn): each of the six panels that open
 # from any state, chosen from "panels >", is drawn as it draws when opened,
 # frozen, and the pointer over it names it in DM10s's mode line.
-decorate-frozen-help	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:412	4	1280x800
-decorate-frozen-file-browser	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:412	4	1280x800
+decorate-frozen-help	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:390	4	1280x800
+decorate-frozen-file-browser	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:390	4	1280x800
 decorate-frozen-settings	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:190:150	4	1280x800
 decorate-frozen-theme-editor	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:190:150	4	1280x800
 # The pointer is over the serve half, above the fields and the list of
 # burls on this network: over the address field it would name
 # panel.serve.field, and over the list panel.serve.disc.list, each a box
 # of its own (plan 285 backlog; plan 411 D1-2).
-decorate-frozen-serve	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:222	4	1280x800
+decorate-frozen-serve	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:200	4	1280x800
 # Plan 186 backlog (instrumentation regions, burl-fb's ruling): the pointer on
 # the address field's caret (433,266, read off decorate-frozen-serve's golden)
 # names the field a person sees, never panel.serve.caret, which is recorded
 # only for the rules.
 decorate-frozen-serve-caret	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:434:276	4	1280x800
-decorate-frozen-tracing	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:412	4	1280x800
+decorate-frozen-tracing	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:390	4	1280x800
 # Paul, 2026-10-14: with a panel frozen and the pointer off it, the mode
 # line says so and nothing is outlined.
 decorate-frozen-off	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:700:300	4	1280x800

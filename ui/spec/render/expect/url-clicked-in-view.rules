@@ -29,6 +29,6 @@ read_caret none
 row 0 title Welcome
 format markdown
 body_links https://ex.test/a
-body_link_covers 483 21 https://ex.test/a
+body_link_covers 483 43 https://ex.test/a
 body_drawn see https://ex.test/a\nhereStart here.
 footer_save unsaved - autosave in 5s

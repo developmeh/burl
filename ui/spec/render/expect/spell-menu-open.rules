@@ -9,7 +9,7 @@ body_text teh recieve.Start here.
 # border and every row are inside the scissor it is drawn in. The body
 # is 160px here, under the menu's 190, and the menu is as wide as the
 # body (plan 285, BUG MENUTIDY).
-overlay spell_menu 400 17 160 132
+overlay spell_menu 400 39 160 132
 # The editor still holds the caret under the menu: SpellMenu is editing
 # (`#editing_body?`, app_body.cr). Without that arm the pane falls back
 # to the reading view, the caret and REFLOW go, and only pixels said so.

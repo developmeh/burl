@@ -14,5 +14,5 @@ body_link_cursor true
 # 545..560 with its centre at 552, on ink, and the uncut box's centre is at
 # 576, past the pane. An earlier line put the link at 498..559, wholly
 # inside, and so could not tell a cut box from an uncut one.
-body_link_covers 552 84 Inbox
+body_link_covers 552 106 Inbox
 body_drawn Notes.\n\n¯\_(ツ)_/¯\nthe files live in: [[Inbox]]

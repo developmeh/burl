@@ -38,7 +38,7 @@ body_text (A) Ship the release due:2026-09-04 ike:delegate\n(A) 2026-08-23 Write
 # `(none)` under `DO 0` is the same deliberate answer `matrix-unassigned`
 # asserts four of -- an empty quadrant is a fact worth reading, not a
 # blank box.
-body_drawn DO 0SCHEDU..\n(none)[ ] (A)\nWrite the\nADR\nike:sche..\n\n\n\n\n\nDELEGA..DROP 1\n[ ] (A)[ ] (C)\nShip theTidy the\nreleasebench dir\ndue:202..ike:drop\nike:dele..\n[ ] (C)\nAnswer\nthe
+body_drawn DO 0SCHEDU..\n(none)[ ] (A)\nWrite the\nADR\nike:sche..\n\n\n\n\n\nDELEGA..DROP 1\n[ ] (A)[ ] (C)\nShip theTidy the\nreleasebench dir\ndue:202..ike:drop\nike:dele..\n[ ] (C)\nAnswer
 
 # Nineteen, and **the same nineteen as before the drag** (#332) --
 # which is the fourth thing this file says and the newest. It read
@@ -47,5 +47,5 @@ body_drawn DO 0SCHEDU..\n(none)[ ] (A)\nWrite the\nADR\nike:sche..\n\n\n\n\n\nDE
 # y coordinate below the moved task. Now a drag moves text between two
 # cells and moves no geometry at all: DO's rows go empty, DELEGATE's
 # fill, and the cross does not budge.
-body_lines 19
+body_lines 18
 footer_save unsaved - autosave in 5s

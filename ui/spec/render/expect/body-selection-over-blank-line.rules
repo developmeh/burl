@@ -6,10 +6,10 @@
 mode EditBody
 body_text alpha\n\nbetaStart here.
 body_selection 3
-body_selection_covers 426 14
+body_selection_covers 426 36
 # The middle band is four pixels wide at the pane's left edge, which is
 # the whole point of asserting it: a band measured from the drawn text
 # alone would be zero and nothing would be visible here.
 body_selection_covers 417 36
-body_selection_covers 426 58
+body_selection_covers 426 80
 footer_save unsaved - autosave in 2s

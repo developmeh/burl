@@ -18,3 +18,4 @@ region_count panel.serve.caret 1
 # both of the context column's rules (`App#host_panel_bounds`, app_kit.cr).
 covered_by_design context.rule panel.serve 1
 covered_by_design context.header_rule panel.serve 1
+covered_by_design body.path panel.serve 1

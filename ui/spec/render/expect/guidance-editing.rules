@@ -30,7 +30,7 @@ row 1 title Getting started
 # `guidance-section-open` -- the buffer holds what the database does
 # until somebody types, and the height counts the same list either
 # way.
-region body.guidance 416 10 144 143
+region body.guidance 416 32 144 143
 #
 # ## The script drives the CLICK, not the action, and that is the point
 #

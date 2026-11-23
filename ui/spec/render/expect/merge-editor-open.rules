@@ -56,3 +56,4 @@ region panel.merge_editor.border 783 17 1 396
 # both of the context column's rules (`App#host_panel_bounds`, app_kit.cr).
 covered_by_design context.rule panel.merge_editor 1
 covered_by_design context.header_rule panel.merge_editor 1
+covered_by_design body.path panel.merge_editor 1

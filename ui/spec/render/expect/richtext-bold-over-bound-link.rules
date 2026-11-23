@@ -105,7 +105,7 @@ footer_save unsaved - autosave in 2s
 # that comment was written to close. A section gated on mode would
 # reintroduce it one block higher.
 body_selection 4
-body_selection_covers 410 36
+body_selection_covers 410 58
 body_selection_covers 500 58
 body_text see [[Getting started::0123456789abcdef0123456789abcdef]]Bold, italic, and coloured runs\n\nlive beside the plain text, not inside it.
 rich_spans [{"from":0,"to":63,"bold":true,"italic":false},{"from":63,"to":69,"bold":true,"italic":true},{"from":69,"to":75,"bold":true,"italic":false},{"from":75,"to":83,"bold":true,"italic":false,"color":[230,41,55]},{"from":83,"to":88,"bold":true,"italic":false},{"from":95,"to":101,"bold":false,"italic":false,"color":[0,121,241]}]

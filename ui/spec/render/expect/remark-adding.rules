@@ -10,11 +10,11 @@
 mode EditRemark
 remark_cards 1
 remark_card 0 3 10
-region body.remark_card 432 30 608 220
-region body.remark_editor 444 186 588 42
-region body.remark_caret 624 186 2 22
-region body.remark_add_button 444 229 40 20
-region body.remark_cancel_button 492 229 64 20
+region body.remark_card 432 52 608 220
+region body.remark_editor 444 208 588 42
+region body.remark_caret 624 208 2 22
+region body.remark_add_button 444 251 40 20
+region body.remark_cancel_button 492 251 64 20
 region_count body.caret 0
 region_count body.remark_caret 1
 region_count body.remark_add 0

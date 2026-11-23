@@ -90,13 +90,13 @@ body_text (A) Ship the release due:2026-08-25\n(B) 2026-08-23 Draft the summary 
 # joins a row's spans and the columns are pinned by `StyledSpan#x`
 # rather than padded. The matrix's rows read the same way for the same
 # reason.
-body_drawn Aug 2026 5/6\nMTWTFSS\n272829303112\n3456789\n10111213141516\n171819202122[23]\n24252627282930\n31123456\nDUE 5\nJul 28[ ] (C) File the\nreceipts\ndue:2026-07-28\nAug 25[ ] (A) Ship the\nrelease\ndue:2026-08-25\n[ ] (B) Draft the\nsummary\ndue:2026-08-25\nAug 31[ ] Water the plants
+body_drawn Aug 2026 5/6\nMTWTFSS\n272829303112\n3456789\n10111213141516\n171819202122[23]\n24252627282930\n31123456\nDUE 5\nJul 28[ ] (C) File the\nreceipts\ndue:2026-07-28\nAug 25[ ] (A) Ship the\nrelease\ndue:2026-08-25\n[ ] (B) Draft the\nsummary\ndue:2026-08-25
 
 # Nineteen, which is `#body_visible_rows` at 800x450: this producer
 # hands `#place_structured` the *viewport* rather than a document,
 # exactly as `#matrix_layout` does, so the line count is a fact about
 # the window and never about the fixture.
-body_lines 19
+body_lines 18
 
 # August because that is where `BURL_UI_TODAY` is, and the top of the
 # agenda because a note opens there. The interesting values are in

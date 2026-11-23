@@ -10,4 +10,4 @@
 # it drew: the second press lands on line 3 and nothing is selected.
 mode EditBody
 body_selection 1
-body_selection_covers 528 106
+body_selection_covers 528 128

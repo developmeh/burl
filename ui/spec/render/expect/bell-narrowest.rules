@@ -15,3 +15,4 @@ covered_by_design context.rule panel.bell 1
 # overlap, on the tree's side.
 covered_by_design tree.guidance_mark panel.bell 1
 footer_save unsaved - autosave in 5s
+covered_by_design body.scrollbar panel.bell 1

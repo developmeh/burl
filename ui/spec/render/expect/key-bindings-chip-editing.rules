@@ -8,3 +8,4 @@ covered_by_design context.rule panel.key_bindings 1
 covered_by_design context.header_rule panel.key_bindings 1
 # The selected row, by mode and action (app_key_bindings.cr): the chips move within the first row, Quit.
 kb_selected Everywhere quit
+covered_by_design body.path panel.key_bindings 1

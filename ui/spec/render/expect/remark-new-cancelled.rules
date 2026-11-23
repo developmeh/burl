@@ -6,8 +6,8 @@ mode EditBody
 remark_cards 0
 remarks_marked 2
 remarked_lines 2
-region body.remark_mark 413 8 3 22
-region body.remark_mark 413 52 3 22
-region body.caret 555 52 2 22
+region body.remark_mark 413 30 3 22
+region body.remark_mark 413 74 3 22
+region body.caret 555 74 2 22
 region_count body.remark_editor 0
 footer_save unsaved - autosave in 5s
