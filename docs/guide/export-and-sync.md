@@ -85,7 +85,7 @@ The host must be serving with "Let other devices send changes back" ticked; othe
 
 Serve shares the notebook that is open. To keep several notebooks available to your phone and other computers all the time, without a window open on each, attach them to the router: one background service that serves every attached notebook on one port (7374), each at its own address, `/n/` and the notebook's name, and each with its own six-digit code. The code for one notebook opens no other. The command line is `burl-backend router`; the router window manages it without typing.
 
-**The router window** is `burl-router`. It comes in the Nix package, beside `burl-ui`; the Linux tarball does not carry it, so on a tarball install run the service from a terminal (`burl-backend router`, see the man page). It lists the attached notebooks and their state, and its header says where the service listens, who can reach it and for how long it has been up.
+**The router window** is `burl-router`. It comes in the Linux tarball and in the Nix package, beside `burl-ui`. It lists the attached notebooks and their state, and its header says where the service listens, who can reach it and for how long it has been up.
 
 - **Attach a notebook...** asks for the notebook's file and the name it goes by in the address. The name follows the file's name until you edit it. If the service says no, its sentence stays in the form.
 - **Detach...** asks first, for the row you selected. Its address stops answering at once, and the router forgets the notebook and its code. The file is not changed, and the keys of phones already paired stay in it, so attach it again, here or on another router, and those phones sign in without a code.
