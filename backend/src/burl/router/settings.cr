@@ -66,8 +66,19 @@ module Burl
 
         getter version : Int32 = FORMAT
         getter notebooks : Array(Notebook) = [] of Notebook
+        # Whether the service reaches the LAN when it starts with no --bind
+        # (plan 1629, D10): saved here, read at start, loopback when absent.
+        getter lan : Bool = false
 
-        def initialize(@notebooks : Array(Notebook) = [] of Notebook)
+        def initialize(@notebooks : Array(Notebook) = [] of Notebook, @lan : Bool = false)
+        end
+
+        def with_notebooks(list : Array(Notebook)) : Data
+          Data.new(list, @lan)
+        end
+
+        def with_lan(on : Bool) : Data
+          Data.new(@notebooks, on)
         end
       end
 
@@ -87,6 +98,18 @@ module Burl
         read.notebooks
       end
 
+      # Whether the router is to reach the LAN when started with no --bind.
+      # False for a file that says nothing, so loopback is the default
+      # (ADR-0034 §6).
+      def lan? : Bool
+        read.lan
+      end
+
+      # Saves the choice; it takes effect when the service next starts.
+      def lan!(on : Bool) : Bool
+        change! { |current| {current.with_lan(on), on} }
+      end
+
       def find(name : String) : Notebook?
         notebooks.find { |notebook| notebook.name == name }
       end
@@ -101,7 +124,7 @@ module Burl
           check_name!(chosen)
           refuse_taken!(current.notebooks, chosen, real)
           attached = Notebook.new(chosen, real)
-          {Data.new(current.notebooks + [attached]), attached}
+          {current.with_notebooks(current.notebooks + [attached]), attached}
         end
       end
 
@@ -110,14 +133,14 @@ module Burl
       def detach(name : String) : Notebook
         change! do |current|
           gone = named(current.notebooks, name)
-          {Data.new(current.notebooks.reject { |notebook| notebook.name == name }), gone}
+          {current.with_notebooks(current.notebooks.reject { |notebook| notebook.name == name }), gone}
         end
       end
 
       def pause!(name : String, paused : Bool = true) : Notebook
         change! do |current|
           changed = named(current.notebooks, name).with_paused(paused)
-          {Data.new(current.notebooks.map { |notebook| notebook.name == name ? changed : notebook }), changed}
+          {current.with_notebooks(current.notebooks.map { |notebook| notebook.name == name ? changed : notebook }), changed}
         end
       end
 

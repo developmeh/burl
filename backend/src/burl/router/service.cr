@@ -41,6 +41,11 @@ module Burl
       def refuse_pair(id : String) : String
         raise Refused.new("no pair request #{id} is waiting: this serves no notebook")
       end
+
+      # Removes `key`'s link from notebook `name`; the link rows deleted.
+      def remove_link(name : String, key : String) : Int32
+        raise Refused.new("#{name} is not being served, so its links cannot be changed")
+      end
     end
 
     class NullHosting < Hosting
@@ -114,6 +119,26 @@ module Burl
       end
     end
 
+    # What `status` answers (plan 1629): this service as it is running now.
+    # `bind` and `port` are what it bound, `lan_saved` the saved choice, so a
+    # window can say a change takes effect at the restart when they differ.
+    struct Status
+      include JSON::Serializable
+
+      getter host : String
+      getter bind : String
+      getter port : Int32
+      getter all_interfaces : Bool
+      getter up_seconds : Int32
+      getter notebooks : Int32
+      getter serving : Int32
+      getter lan_saved : Bool
+
+      def initialize(@host : String, @bind : String, @port : Int32, @all_interfaces : Bool, @up_seconds : Int32,
+                     @notebooks : Int32, @serving : Int32, @lan_saved : Bool)
+      end
+    end
+
     # One line of `list`: a notebook and what the router is doing with it.
     struct Row
       include JSON::Serializable
@@ -140,9 +165,18 @@ module Burl
 
       getter socket_path : String
 
+      # Called once after a `stop` has been answered and its connection closed.
+      property on_stop : Proc(Nil)? = nil
+
+      # Where the service listens, set by whatever bound it (`Run.start`); nil
+      # until then.
+      property bound : Socket::IPAddress? = nil
+
       def initialize(@settings : Settings, @hosting : Hosting = NullHosting.new,
                      @socket_path : String = SocketPath.default, @log : IO? = STDERR)
         @failed = {} of String => String
+        @stop_requested = false
+        @started = nil.as(Time::Instant?)
         @server = nil.as(UNIXServer?)
       end
 
@@ -157,8 +191,14 @@ module Burl
         server = UNIXServer.new(path)
         File.chmod(path, 0o600)
         @server = server
+        @started = Time.instant
         @settings.notebooks.each { |notebook| serve!(notebook) }
         spawn(name: "router-control") { accept_loop(server) }
+      end
+
+      # The saved LAN choice (`Settings#lan?`), for whoever binds the service.
+      def lan_saved? : Bool
+        @settings.lan?
       end
 
       def close : Nil
@@ -207,6 +247,10 @@ module Burl
         # The asker went away, or was too slow to be answered.
       ensure
         client.close
+        if @stop_requested
+          @stop_requested = false
+          @on_stop.try(&.call)
+        end
       end
 
       private def answer(line : String) : String
@@ -226,21 +270,63 @@ module Burl
 
       private def dispatch(command : String, request : Hash(String, JSON::Any)) : String
         case command
-        when "list"    then rows.to_json
-        when "attach"  then attach(argument(request, "path"), request["name"]?.try(&.as_s?)).to_json
-        when "detach"  then detach(argument(request, "name")).to_json
-        when "pause"   then pause(argument(request, "name")).to_json
-        when "resume"  then resume(argument(request, "name")).to_json
-        when "compact" then compact(request["name"]?.try(&.as_s?), request["force"]?.try(&.as_s?) == "true").to_json
-        when "pairs"   then @hosting.pairs.to_json
-        when "accept"  then accept(argument(request, "id"), argument(request, "half")).to_json
-        when "refuse"  then {notebook: @hosting.refuse_pair(argument(request, "id"))}.to_json
-        else                raise Refused.new("#{command.inspect} is not a router command; they are list, attach, detach, pause, resume, compact, pairs, accept and refuse")
+        when "list"        then rows.to_json
+        when "attach"      then attach(argument(request, "path"), request["name"]?.try(&.as_s?)).to_json
+        when "detach"      then detach(argument(request, "name")).to_json
+        when "pause"       then pause(argument(request, "name")).to_json
+        when "resume"      then resume(argument(request, "name")).to_json
+        when "compact"     then compact(request["name"]?.try(&.as_s?), request["force"]?.try(&.as_s?) == "true").to_json
+        when "pairs"       then @hosting.pairs.to_json
+        when "accept"      then accept(argument(request, "id"), argument(request, "half")).to_json
+        when "refuse"      then {notebook: @hosting.refuse_pair(argument(request, "id"))}.to_json
+        when "remove-link" then remove_link(argument(request, "name"), argument(request, "key")).to_json
+        when "stop"        then stop.to_json
+        when "status"      then status.to_json
+        when "set-lan"     then set_lan(request["on"]?).to_json
+        else                    raise Refused.new("#{command.inspect} is not a router command; they are list, attach, detach, pause, resume, compact, pairs, accept, refuse, remove-link, stop, status and set-lan")
         end
       end
 
       private def argument(request : Hash(String, JSON::Any), key : String) : String
         request[key]?.try(&.as_s?) || raise Refused.new(%(this command needs "#{key}"))
+      end
+
+      # Removes one key's link from one notebook (plan 1629, ROUTER-8).
+      private def remove_link(name : String, key : String) : {notebook: String, key: String, removed: Int32}
+        @settings.notebooks.find { |notebook| notebook.name == name } ||
+          raise Refused.new("no notebook is attached as #{name.inspect}")
+        {notebook: name, key: key, removed: @hosting.remove_link(name, key)}
+      end
+
+      # `status`: this service as it runs now.
+      private def status : Status
+        address = @bound
+        bind = address.try(&.address) || "not listening"
+        wide = address.try { |a| a.address == "0.0.0.0" || a.address == "::" } || false
+        up = @started.try { |at| (Time.instant - at).total_seconds.to_i } || 0
+        Status.new(System.hostname, bind, address.try(&.port) || 0, wide, up,
+          @settings.notebooks.size, rows.count { |row| row.state == "serving" }, @settings.lan?)
+      end
+
+      # `set-lan`: saves the choice and rebinds nothing; it is read when the
+      # service next starts with no --bind. `on` is a JSON boolean, or the
+      # text "true" or "false", which is what `Control::Client` sends.
+      private def set_lan(value : JSON::Any?) : {lan_saved: Bool}
+        raise Refused.new(%(this command needs "on")) unless value
+        on = value.as_bool? || case value.as_s?
+        when "true"  then true
+        when "false" then false
+        end
+        raise Refused.new(%("on" must be true or false)) if on.nil?
+        {lan_saved: @settings.lan!(on)}
+      end
+
+      # `stop`: answers, then asks whoever runs this service to shut it down
+      # (`#on_stop`), as a SIGTERM would. Nothing is detached.
+      private def stop : {stopping: Bool}
+        raise Refused.new("this service was not started in a way that can be stopped from the socket") unless @on_stop
+        @stop_requested = true
+        {stopping: true}
       end
 
       private def accept(id : String, half : String) : {notebook: String}

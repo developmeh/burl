@@ -123,6 +123,20 @@ module Burl
         name
       end
 
+      # Removes `key`'s link from notebook `name` (see `Host#remove_link!`); the
+      # rows deleted. A key with no link there is refused rather than
+      # reported as 0 rows, so a typo in a fingerprint reads as one.
+      def remove_link(name : String, key : String) : Int32
+        entry = @entries[name]? || raise Refused.new("#{name} is not being served, so its links cannot be changed")
+        removed = begin
+          entry.host.remove_link!(key)
+        rescue ex : ArgumentError
+          raise Refused.new(ex.message.to_s)
+        end
+        raise Refused.new("#{key} is not linked with #{name}") if removed == 0
+        removed
+      end
+
       # Refuses the waiting request `id`; the notebook it was in.
       def refuse_pair(id : String) : String
         name, entry = holder_of(id)

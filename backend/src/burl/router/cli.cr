@@ -29,6 +29,8 @@ module Burl
                burl-backend router accept ID
                burl-backend router refuse ID
                burl-backend router stop NAME KEY
+               burl-backend router remove-link NAME KEY
+               burl-backend router lan on | off | status
                burl-backend router start NAME KEY
                burl-backend router list
         TEXT
@@ -39,18 +41,20 @@ module Burl
         args = argv[1..]? || [] of String
         show_usage = -> { usage(stderr) }
         case argv.first?
-        when "attach"  then attach(args, stdout, stderr)
-        when "detach"  then change("detach", "detached", args, stdout, stderr) { |settings, name| settings.detach(name) }
-        when "pause"   then change("pause", "paused", args, stdout, stderr) { |settings, name| settings.pause!(name, true) }
-        when "resume"  then change("resume", "resumed", args, stdout, stderr) { |settings, name| settings.pause!(name, false) }
-        when "list"    then list(args, stdout, stderr)
-        when "compact" then compact(args, stdout, stderr)
-        when "pairs"   then PairingCLI.pairs(args, stdout, stderr, show_usage)
-        when "accept"  then PairingCLI.accept(args, identity, stdout, stderr, show_usage)
-        when "refuse"  then PairingCLI.refuse(args, stdout, stderr, show_usage)
-        when "stop"    then PairingCLI.stop(false, args, stdout, stderr, show_usage)
-        when "start"   then PairingCLI.stop(true, args, stdout, stderr, show_usage)
-        else                usage(stderr)
+        when "attach"      then attach(args, stdout, stderr)
+        when "detach"      then change("detach", "detached", args, stdout, stderr) { |settings, name| settings.detach(name) }
+        when "pause"       then change("pause", "paused", args, stdout, stderr) { |settings, name| settings.pause!(name, true) }
+        when "resume"      then change("resume", "resumed", args, stdout, stderr) { |settings, name| settings.pause!(name, false) }
+        when "list"        then list(args, stdout, stderr)
+        when "compact"     then compact(args, stdout, stderr)
+        when "pairs"       then PairingCLI.pairs(args, stdout, stderr, show_usage)
+        when "accept"      then PairingCLI.accept(args, identity, stdout, stderr, show_usage)
+        when "refuse"      then PairingCLI.refuse(args, stdout, stderr, show_usage)
+        when "stop"        then PairingCLI.stop(false, args, stdout, stderr, show_usage)
+        when "remove-link" then PairingCLI.remove_link(args, stdout, stderr, show_usage)
+        when "lan"         then lan(args, stdout, stderr)
+        when "start"       then PairingCLI.stop(true, args, stdout, stderr, show_usage)
+        else                    usage(stderr)
         end
       rescue ex : Refused | Settings::Unreadable | Control::Slow
         stderr.puts "burl-backend: #{ex.message}"
@@ -110,6 +114,46 @@ module Burl
       # serves, when each needs it (`--force`: whether or not). There is no
       # saved-list fallback: a router that is not running has nothing open,
       # and compacts what needs it when it stops.
+      # `lan on|off|status` (plan 1629, D10): whether the service reaches the LAN
+      # when it starts with no --bind. The choice is saved, never applied to a
+      # running service, so a restart is what makes it take effect.
+      private def self.lan(args : Array(String), stdout : IO, stderr : IO) : Int32
+        return usage(stderr) unless args.size == 1
+        case args[0]
+        when "on", "off"
+          wanted = args[0] == "on"
+          if reply = via_service("set-lan", {"on" => wanted.to_s})
+            stdout.puts "reaching the LAN: #{reply["lan_saved"].as_bool ? "on" : "off"} (saved)"
+            lan_effect(stdout)
+          else
+            Settings.new.lan!(wanted)
+            stdout.puts "reaching the LAN: #{wanted ? "on" : "off"} (saved); #{NOT_RUNNING}"
+          end
+        when "status"
+          if reply = via_service("status", {} of String => String)
+            stdout.puts "saved: #{reply["lan_saved"].as_bool ? "on" : "off"}"
+            stdout.puts "running service: #{reply["bind"].as_s}:#{reply["port"].as_i}#{reply["all_interfaces"].as_bool ? " (every interface)" : " (this machine only)"}"
+            lan_effect(stdout, reply)
+          else
+            stdout.puts "saved: #{Settings.new.lan? ? "on" : "off"}"
+            stdout.puts "running service: none (#{NOT_RUNNING})"
+          end
+        else
+          return usage(stderr)
+        end
+        OK
+      end
+
+      # When the running service is bound differently from the saved choice,
+      # says that the saved one waits for the restart.
+      private def self.lan_effect(stdout : IO, reply : JSON::Any? = nil) : Nil
+        reply ||= via_service("status", {} of String => String)
+        return unless reply
+        return if reply["lan_saved"].as_bool == reply["all_interfaces"].as_bool
+        stdout.puts "the running service is bound to #{reply["bind"].as_s}:#{reply["port"].as_i}; " \
+                    "the saved choice takes effect when the router service restarts"
+      end
+
       private def self.compact(args : Array(String), stdout : IO, stderr : IO) : Int32
         force = args.includes?("--force")
         names = args.reject { |argument| argument == "--force" }
