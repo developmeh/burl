@@ -72,8 +72,13 @@ module Burl
         0
       end
 
-      # `stop NOTEBOOK KEY` and `start NOTEBOOK KEY`.
+      # `stop` alone stops the router service itself: the `stop` control
+      # command the router window and the macOS helper send. With a
+      # notebook and a key, `stop NOTEBOOK KEY` and `start NOTEBOOK KEY` are
+      # one key's Stop. Any other count is a usage error that stops
+      # nothing, so a mistyped `stop NOTEBOOK` cannot take the router down.
       def self.stop(start : Bool, args : Array(String), stdout : IO, stderr : IO, usage : Proc(Int32)) : Int32
+        return stop_service(stdout) if !start && args.empty?
         return usage.call unless args.size == 2
         name, key = args
         notebook = Settings.new.find(name) || raise Refused.new("no notebook is attached as #{name.inspect}")
@@ -86,6 +91,16 @@ module Burl
           raise Refused.new(ex.message.to_s)
         end
         stdout.puts start ? "started #{key} in #{name}" : "stopped #{key} in #{name}"
+        0
+      end
+
+      private def self.stop_service(stdout : IO) : Int32
+        begin
+          Control::Client.new.call("stop")
+        rescue Control::Down
+          raise Refused.new("the router service is not running, so there is nothing to stop")
+        end
+        stdout.puts "stopping the router service; the notebooks stay attached"
         0
       end
 
