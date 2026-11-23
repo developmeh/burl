@@ -166,6 +166,12 @@ module Burl
         top = recipe_run_top || return
         state = recipe_run_state
         open = state && !state.panel.none?
+        # The bar, or bar and panel, from `top` to the content area's bottom:
+        # `top` is `content_h - RUN_BAR_H` or `content_h - RUN_PANEL_H`
+        # (`#recipe_run_top`), never a function of the pane's own top, so a
+        # row above the note (`#path_row_h`) does not move it. Named so a
+        # render proof can tell this box from text that shifted.
+        record_region("body.recipe_run", @body_pane_x - 1, top, @body_pane_width + 1, content_h - top)
         Raylib.draw_rectangle(@body_pane_x - 1, top, @body_pane_width + 1, content_h - top, RUN_PANEL_BG) if open
         Raylib.draw_rectangle(@body_pane_x - 1, top, @body_pane_width + 1, RUN_BAR_H, RUN_BAR_BG)
         draw_recipe_run_bar(state, top)

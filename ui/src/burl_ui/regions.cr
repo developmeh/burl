@@ -264,6 +264,7 @@ module Burl
         body.seen_change
         body.asked_tint
         body.question_link
+        body.recipe_run
         body.results
         body.updates
         body.updates.tab
