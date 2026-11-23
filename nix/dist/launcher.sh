@@ -11,7 +11,7 @@
 # - SSL_CERT_FILE: nixpkgs' OpenSSL looks for the CA bundle at Debian's
 #   path only; on Fedora and openSUSE it is elsewhere, and burl-backend
 #   fails on a missing bundle with an unhandled exception (note 461).
-# - burl-ui only: LC_ALL=C (the XIM/ibus fix the nix wrapper applies),
+# - burl-ui and burl-router only (the two GLFW windows): LC_ALL=C (the XIM/ibus fix the nix wrapper applies),
 #   X11 or XWayland only in v1 (Paul, 2026-10-14), and a check for the
 #   system's libGL.so.1 that names the package to install.
 set -eu
@@ -45,7 +45,8 @@ for d in /etc/ssl/certs /etc/pki/tls/certs; do
 done
 setdefault OPENSSL_CONF "$root/share/burl/openssl.cnf"
 
-if [ "$bin" = burl-ui ]; then
+case "$bin" in burl-ui|burl-router) is_window=1 ;; *) is_window= ;; esac
+if [ -n "$is_window" ]; then
   # libGL.so.1 first: burl-ui is linked against it (through raylib),
   # so without it the loader refuses the binary before it can answer even
   # --version -- which is what install.sh runs last (measured by burl-3a

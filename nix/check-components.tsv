@@ -57,6 +57,7 @@ burl-mutation-entry-backend	mutation
 burl-mutation-entry-ui	mutation
 burl-coverage	coverage
 burl-dist-linux	dist
+burl-dist-linux-programs	dist
 burl-dist-gate-control	dist
 burl-install-manifest	dist
 burl-install-nix	dist
