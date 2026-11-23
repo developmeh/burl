@@ -55,7 +55,7 @@ describe Burl::UI::UpdatesWho do
     end
   end
 
-  it "counts a removed line under No author recorded, so a removal-only note lands there" do
+  it "counts a removed line for no writer: a removal-only note is the one No author recorded share, with no counts" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       note = notes.create(nil, "N")
@@ -63,7 +63,22 @@ describe Burl::UI::UpdatesWho do
       removed = Burl::Seen::Change.new(Burl::Seen::Kind::Removed, "r" * 32, "gone")
       shares = who.shares(db.db, notes, note.id, [removed])
       shares.map(&.name).should eq ["No author recorded"]
-      shares.map(&.removed).should eq [1]
+      shares.map(&.lines).should eq [0]
+    end
+  end
+
+  it "leaves a removal out of a writer's counts when the note also has lines that writer wrote" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "N")
+      notes.append_body(note.id, "a")
+      block = notes.blocks.of(note.id)[0]
+      record_write(db, note.id, 0, "mcp", "burl-44", here, "2026-11-22T11:00:00.000Z")
+      changes = [Burl::Seen::Change.new(Burl::Seen::Kind::Added, block.stable_id, block.text),
+                 Burl::Seen::Change.new(Burl::Seen::Kind::Removed, "r" * 32, "gone")]
+      shares = who.shares(db.db, notes, note.id, changes)
+      shares.map(&.name).should eq ["burl-44 ?"]
+      {shares[0].added, shares[0].removed}.should eq({1, 0})
     end
   end
 
