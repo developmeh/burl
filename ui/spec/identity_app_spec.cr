@@ -674,19 +674,22 @@ describe "linking a machine (ID1-LINK)" do
   end
 
   it "draws no machines row with identity off, and the rows below close up into its place" do
+    # REVIEW 1686: measured from the section's last always-present row, the
+    # default's line, since the row under the old identity row is no longer
+    # the machines row.
     with_idapp do |app, agent, store, _|
       app.idapp_step("settings")
       off_rows = app.settings_form_rows
       app.settings_row_present?(Burl::UI::App::SETTINGS_ROW_MACHINES).should be_false
       gap_off = app.settings_control_bounds(Burl::UI::App::SETTINGS_ROW_THIS_FILE).y -
-                app.settings_control_bounds(Burl::UI::App::SETTINGS_ROW_IDENTITY).y
+                app.settings_control_bounds(Burl::UI::App::SETTINGS_ROW_ID_OTHERS_LINE).y
       gap_off.should eq(Burl::UI::App::SETTINGS_ROW_H)
       store.update! { |c| c.global = idlink_key(agent, "lenovo", add: false) }
       app.idlink_tick
       app.settings_row_present?(Burl::UI::App::SETTINGS_ROW_MACHINES).should be_true
       app.settings_form_rows.should eq(off_rows + 1)
       gap_on = app.settings_control_bounds(Burl::UI::App::SETTINGS_ROW_THIS_FILE).y -
-               app.settings_control_bounds(Burl::UI::App::SETTINGS_ROW_IDENTITY).y
+               app.settings_control_bounds(Burl::UI::App::SETTINGS_ROW_ID_OTHERS_LINE).y
       gap_on.should eq(2 * Burl::UI::App::SETTINGS_ROW_H)
     end
   end
@@ -886,6 +889,28 @@ describe "opening the machines dialog from Settings (ID1-LINK, after RV2)" do
       app.idapp_step("identity-machines")
       app.idapp_state[0].should eq("machines")
       app.idlink_dropdown_open?.should be_false
+    end
+  end
+end
+
+# REVIEW 1686: the rows that come and go in the Settings identity section.
+describe "the Settings identity section (REVIEW 1686)" do
+  it "draws the unpin row only while a key is pinned here, and the agent rows only when the agent cannot sign" do
+    with_idapp do |app, agent, store, _|
+      app.idapp_step("settings")
+      app.settings_row_present?(Burl::UI::App::SETTINGS_ROW_ID_UNPIN).should be_false
+      app.settings_row_present?(Burl::UI::App::SETTINGS_ROW_ID_AGENT_1).should be_false
+      app.settings_row_present?(Burl::UI::App::SETTINGS_ROW_ID_AGENT_COPY).should be_false
+
+      # A default the agent does not hold: the lines and the copy row appear.
+      store.update! { |c| c.global = idlink_key(agent, "lenovo", add: false) }
+      app.idapp_step("escape")
+      app.idapp_step("settings")
+      app.idlink_tick
+      app.identity_this_line.should eq("lenovo (your default)")
+      app.settings_row_present?(Burl::UI::App::SETTINGS_ROW_ID_AGENT_1).should be_true
+      app.settings_row_present?(Burl::UI::App::SETTINGS_ROW_ID_AGENT_COPY).should be_true
+      app.settings_row_present?(Burl::UI::App::SETTINGS_ROW_ID_UNPIN).should be_false
     end
   end
 end

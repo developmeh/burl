@@ -7,3 +7,8 @@ identity global off
 identity unreadable yes
 identity file follows
 region_count panel.settings.identity_row 1
+
+# REVIEW 1686: an identity.json this build could not read is identity off.
+identity this_line nobody: its writes are not signed
+identity others_line unreadable: they are not signed
+identity agent

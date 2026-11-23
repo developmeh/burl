@@ -16,7 +16,7 @@
 # fourteen rows fit at 800x450, and nineteen exist -- sixteen before
 # this ticket.
 mode Settings
-settings_scroll 7 13 24
+settings_scroll 11 13 27
 # Plan 409 slice 4's S1 row, "What changed", in "This file" between Theme
 # and the Rows spinners -- the row that took this frame's twenty-first
 # slot. Asserted, not only recorded (burl-fb, at the golden re-record):

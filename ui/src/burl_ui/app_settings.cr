@@ -455,6 +455,22 @@ module Burl
       # row "only to show its size". Every row below it moves down one.
       SETTINGS_ROW_IDENTITY = SETTINGS_ROW_IMAGE_SCALE + 1
 
+      # REVIEW 1686 (Paul, 2026-11-22: option A, "one section, This notebook
+      # first, Other notebooks beside it, key named"; frames id-03 and id-04):
+      # the identity section answers "does this notebook sign, and as whom"
+      # before it names the default. `SETTINGS_ROW_IDENTITY` above is its
+      # heading. Four rows come and go (see `#settings_absent_rows`): the
+      # unpin button while a key is pinned here, and the three rows that say
+      # the ssh-agent is the thing missing.
+      SETTINGS_ROW_ID_THIS        = SETTINGS_ROW_IDENTITY + 1
+      SETTINGS_ROW_ID_THIS_LINE   = SETTINGS_ROW_ID_THIS + 1
+      SETTINGS_ROW_ID_UNPIN       = SETTINGS_ROW_ID_THIS_LINE + 1
+      SETTINGS_ROW_ID_OTHERS      = SETTINGS_ROW_ID_UNPIN + 1
+      SETTINGS_ROW_ID_OTHERS_LINE = SETTINGS_ROW_ID_OTHERS + 1
+      SETTINGS_ROW_ID_AGENT_1     = SETTINGS_ROW_ID_OTHERS_LINE + 1
+      SETTINGS_ROW_ID_AGENT_2     = SETTINGS_ROW_ID_AGENT_1 + 1
+      SETTINGS_ROW_ID_AGENT_COPY  = SETTINGS_ROW_ID_AGENT_2 + 1
+
       # Plan 411 ID1-LINK, link-settings-row mark 1: "Machines: N linked"
       # and the door into the Identity dialog (Paul, REVIEW 1555 item 1).
       # Under the identity row, and **the one row in this form that comes
@@ -463,7 +479,7 @@ module Burl
       # a row's place asks `#settings_slot` rather than using the index,
       # so with the row absent the rows below it close up and no blank
       # slot is left (see `#settings_row_present?`).
-      SETTINGS_ROW_MACHINES = SETTINGS_ROW_IDENTITY + 1
+      SETTINGS_ROW_MACHINES = SETTINGS_ROW_ID_AGENT_COPY + 1
 
       SETTINGS_ROW_THIS_FILE     = SETTINGS_ROW_MACHINES + 1
       SETTINGS_ROW_PIN_FONT_SIZE = SETTINGS_ROW_THIS_FILE + 1
@@ -484,7 +500,6 @@ module Burl
       # machine in identity.json, keyed by the file, and never travels in
       # the `.burl` (Paul, REVIEW 1097 item 1). Under "What changed", the
       # last per-file row, so only the section rows below it move.
-      SETTINGS_ROW_PIN_IDENTITY = SETTINGS_ROW_CHANGES + 1
 
       # --- #494: a row per bounded CONTEXT section ----------------------
       #
@@ -513,7 +528,7 @@ module Burl
         context.attachments
         context.links_out
       ]
-      SETTINGS_ROW_SECTION_FIRST = SETTINGS_ROW_PIN_IDENTITY + 1
+      SETTINGS_ROW_SECTION_FIRST = SETTINGS_ROW_CHANGES + 1
       SETTINGS_ROW_SECTION_LAST  = SETTINGS_ROW_SECTION_FIRST +
                                    SETTINGS_SECTION_ROW_IDS.size - 1
 
@@ -1053,13 +1068,31 @@ module Burl
       # as a machine (link-settings-row: "With identity off the row is not
       # drawn").
       def settings_row_present?(row : Int32) : Bool
-        row != SETTINGS_ROW_MACHINES || machines_row_shown?
+        !settings_absent_rows.includes?(row)
       end
+
+      # The rows this frame leaves out, in order. Every translation from a
+      # row to a place reads this one list.
+      def settings_absent_rows : Array(Int32)
+        return @settings_absent_rows if @settings_absent_frame == @frame
+        @settings_absent_frame = @frame
+        absent = [] of Int32
+        absent << SETTINGS_ROW_ID_UNPIN unless identity_pinned?
+        unless identity_agent_line?
+          absent << SETTINGS_ROW_ID_AGENT_1 << SETTINGS_ROW_ID_AGENT_2
+        end
+        absent << SETTINGS_ROW_ID_AGENT_COPY unless identity_agent_copy?
+        absent << SETTINGS_ROW_MACHINES unless machines_row_shown?
+        @settings_absent_rows = absent
+      end
+
+      @settings_absent_rows = [] of Int32
+      @settings_absent_frame : Int32? = nil
 
       # How many rows the form has this frame: `SETTINGS_FORM_ROWS`, less
       # the machines row while it is absent.
       def settings_form_rows : Int32
-        machines_row_shown? ? SETTINGS_FORM_ROWS : SETTINGS_FORM_ROWS - 1
+        SETTINGS_FORM_ROWS - settings_absent_rows.size
       end
 
       # The slot `row` is drawn in: its index, less one below an absent
@@ -1068,7 +1101,7 @@ module Burl
       # site reaches a row's coordinates through, so the rows below close
       # up by construction rather than by each site remembering to.
       def settings_slot(row : Int32) : Int32
-        row > SETTINGS_ROW_MACHINES && !machines_row_shown? ? row - 1 : row
+        row - settings_absent_rows.count { |absent| absent < row }
       end
 
       # Whether `row` is on screen this frame.
@@ -1762,8 +1795,8 @@ module Burl
             Pointer(LibC::Char).null, pointerof(image_scale),
             Settings::MIN_IMAGE_SCALE_PERCENT, Settings::MAX_IMAGE_SCALE_PERCENT, false)
           take_image_scale_spinner!(image_scale)
-        when SETTINGS_ROW_IDENTITY
-          draw_settings_identity_row(row)
+        when SETTINGS_ROW_IDENTITY..SETTINGS_ROW_ID_AGENT_COPY
+          draw_settings_identity_rows(row)
         when SETTINGS_ROW_MACHINES
           draw_settings_machines_row(row)
         when SETTINGS_ROW_THIS_FILE
@@ -1796,8 +1829,6 @@ module Burl
             draw_settings_label("What changed: off", row)
             @actions["enable-changes"].call if Raygui.button(control, "turn on") != 0
           end
-        when SETTINGS_ROW_PIN_IDENTITY
-          draw_settings_identity_pin_row(row)
         when SETTINGS_ROW_SECTION_FIRST..SETTINGS_ROW_SECTION_LAST
           draw_settings_section_rows_row(row)
         else

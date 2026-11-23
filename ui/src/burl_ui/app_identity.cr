@@ -77,6 +77,74 @@ module Burl
         identity_store.config.pinned?(@db.path)
       end
 
+      # --- the Settings section's words (REVIEW 1686) -------------------
+
+      # Whether a save that has to sign would find its key in ssh-agent, asked
+      # when Settings opens and after the walkthrough returns, not every frame
+      # (a silent agent costs `UI_LIST_TIMEOUT`). Nil when this notebook signs
+      # as nobody, where the agent is nobody's business.
+      @identity_agent_state : Burl::Identity::AgentState? = nil
+
+      def refresh_identity_agent! : Nil
+        root = identity_store.config.for_file(@db.path)
+        @identity_agent_state = root.try { |r| Burl::Identity.agent_state(r, identity_store.agent_socket) }
+      end
+
+      # The key this notebook signs with: its pin, else the default.
+      private def identity_signing_root : Burl::Identity::Root?
+        identity_store.config.for_file(@db.path)
+      end
+
+      # Whether the agent lines are drawn: this notebook signs and the agent
+      # is not holding its key.
+      def identity_agent_line? : Bool
+        return false unless state = @identity_agent_state
+        !state.holds?
+      end
+
+      # Whether "Copy command" is drawn: only where `ssh-add` is the fix.
+      def identity_agent_copy? : Bool
+        return false unless state = @identity_agent_state
+        state.no_agent? || state.not_holding?
+      end
+
+      def identity_agent_lines : Array(String)
+        key = identity_signing_root.try { |root| tilde(root.key_path) } || "your key"
+        case @identity_agent_state
+        when Burl::Identity::AgentState::NoAgent    then ["ssh-agent is not running: saves are refused.", "Start one, then ssh-add #{key}"]
+        when Burl::Identity::AgentState::NotHolding then ["ssh-agent does not hold this key: saves are refused.", "ssh-add #{key}"]
+        when Burl::Identity::AgentState::Silent     then ["ssh-agent did not answer: saves are refused.", "Is it waiting for a passphrase?"]
+        else                                             ["", ""]
+        end
+      end
+
+      # Who this notebook signs as, in words: its own key, the default, or
+      # nobody.
+      def identity_this_line : String
+        config = identity_store.config
+        if pin = config.pins[Burl::Identity.file_key(@db.path)]?
+          "#{pin.name} (key pinned to this notebook only)"
+        elsif global = config.global
+          "#{global.name} (your default)"
+        else
+          "nobody: its writes are not signed"
+        end
+      end
+
+      def identity_others_line : String
+        if root = identity_global
+          root.name
+        else
+          identity_unreadable ? "unreadable: they are not signed" : "none: they are not signed"
+        end
+      end
+
+      private def identity_copy_ssh_add! : Nil
+        return unless root = identity_signing_root
+        RaylibWidgets::Clipboard.write("ssh-add #{tilde(root.key_path)}")
+        say_status!("copied: ssh-add #{tilde(root.key_path)}")
+      end
+
       # One option of step 1: a key to make, a key that is there, or the
       # way back out once identity is on.
       record IdentityOption, kind : Symbol, label : String, sub : String, key : Burl::Identity::LocalKey? = nil
@@ -343,6 +411,7 @@ module Burl
 
       def identity_unpin! : Nil
         identity_update! { |config| config.unpin!(@db.path) }
+        refresh_identity_agent!
       end
 
       # Back to the Settings panel the walkthrough was opened from, which
@@ -350,6 +419,7 @@ module Burl
       private def close_identity_panel! : Nil
         @identity_made_pass = ""
         @identity_pass_field.set("")
+        refresh_identity_agent!
         @mode = Mode::Settings
       end
 
@@ -474,6 +544,12 @@ module Burl
             j.field "file", identity_pinned? ? "pinned" : "follows"
             j.field "unreadable", identity_unreadable ? "yes" : "no"
             j.field "machines_row", manifest_machines_row
+            # REVIEW 1686: the section's words, so a rule asserts what a golden
+            # only photographs.
+            j.field "this_line", identity_this_line
+            j.field "others_line", identity_others_line
+            j.field "agent", identity_agent_line? ? identity_agent_lines.join(" | ") : ""
+            j.field "agent_copy", identity_agent_copy? ? "yes" : "no"
             if @mode == Mode::Identity
               j.field "step", @identity_step
               j.field "title", identity_title
@@ -493,9 +569,10 @@ module Burl
       private def identity_actions : Hash(String, Proc(Nil))
         verb_table({
           # The doors, from the two Settings rows and from a script.
-          "identity-set-up" => -> { open_identity_panel!(false) },
-          "identity-pin"    => -> { open_identity_panel!(true) },
-          "identity-unpin"  => -> { identity_unpin! },
+          "identity-set-up"       => -> { open_identity_panel!(false) },
+          "identity-pin"          => -> { open_identity_panel!(true) },
+          "identity-unpin"        => -> { identity_unpin! },
+          "identity-copy-ssh-add" => -> { identity_copy_ssh_add!; nil },
           # The walkthrough's own verbs, named so a scenario can drive every
           # control a mouse reaches (`tracing_actions`' rule).
           "identity-choose-next" => -> { identity_choose_next! },

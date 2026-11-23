@@ -8,3 +8,10 @@ region_count panel.settings.identity_row 1
 region_count panel.settings.identity_pin_row 1
 identity machines_row absent
 region_count panel.settings.machines_row 0
+
+# REVIEW 1686: nobody is signed, so the agent is nobody's business (the
+# absence control for the agent lines in `identity-settings-on`).
+identity this_line nobody: its writes are not signed
+identity others_line none: they are not signed
+identity agent
+identity agent_copy no

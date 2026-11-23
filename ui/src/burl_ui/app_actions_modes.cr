@@ -311,6 +311,7 @@ module Burl
           # new value immediately rather than on next open.
           "settings" => -> {
             @mode = Mode::Settings
+            refresh_identity_agent!
             refresh_settings_menu
             nil
           },
