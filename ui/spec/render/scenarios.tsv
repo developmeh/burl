@@ -7513,7 +7513,7 @@ decorate-frozen-serve	expand-all,down,decorate,decorate-panels,decorate-panels-d
 # names the field a person sees, never panel.serve.caret, which is recorded
 # only for the rules.
 decorate-frozen-serve-caret	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:434:276	4	1280x800
-decorate-frozen-tracing	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:390	4	1280x800
+decorate-frozen-tracing	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:390	4	1280x800
 # Paul, 2026-10-14: with a panel frozen and the pointer off it, the mode
 # line says so and nothing is outlined.
 decorate-frozen-off	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:700:300	4	1280x800
@@ -7763,7 +7763,7 @@ note-ids-on-selected	expand-all,down,down,note-ids-toggle
 note-ids-on-long-title	create-sibling,type:Quarterly planning notes for the distributed systems working group,rename-commit,up,note-ids-toggle
 note-ids-menu-off	file-menu,show-menu
 note-ids-menu-on	note-ids-toggle,file-menu,show-menu
-note-ids-from-menu	file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter,file-menu-down,file-menu-enter
+note-ids-from-menu	file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter,file-menu-down,file-menu-enter
 # The arms the scenarios above leave out (burl-support's break pass,
 # 2026-10-30): the armed archive question, whose width stops at the
 # cut, at the default window and at 500x300; the copy a drag carries,
@@ -8584,3 +8584,26 @@ recipe-verb-given	recipe-verb-preview,recipe-verb-value-next,type:[[Inb,recipe-v
 # reads "restyled". The save-as/open-database counts are
 # `import-preview-attachment`'s, on the same two files.
 import-preview-restyled	save-as,browse-confirm,expand-all,down,down,down,down,edit-body,select:400:40:900:62,rich-bold,escape,open-database,browse-down,browse-down,browse-open,import-copy,browse-down,browse-open	4	1000x700
+# Plan 280, ORPHANFORKS (REVIEW 1589, frames 04 to 06, approved by Paul
+# 2026-11-22 apart from the menu row's spelling, "Held forks..."): the forks
+# a serve made for a phone. `serve-fork:` makes them without a phone, and
+# `held-forks` opens the panel as the File menu's row does.
+held-forks-list	serve-fork:Second root note:drained,serve-fork:Welcome,held-forks	4	1000x700
+# Frame 05: Forget asks first, over the list, with its buttons inert.
+held-forks-forget-confirm	serve-fork:Second root note:drained,serve-fork:Welcome,held-forks,held-forks-ask	4	1000x700
+# Frame 06: nothing held. The absence control for the two above: the same
+# panel with no `serve-fork:` before it.
+held-forks-empty	held-forks	4	1000x700
+# Forgetting the newest leaves the older one, which is then the newest, and
+# the footer says what was forgotten.
+held-forks-forgotten	serve-fork:Second root note:drained,serve-fork:Welcome,held-forks,held-forks-ask,held-forks-forget	4	1000x700
+# Esc closes the question first and the panel second: after one Esc the
+# list is still up with no question over it.
+held-forks-escape-question	serve-fork:Welcome,held-forks,held-forks-ask,held-forks-escape	4	1000x700
+# The real-display pass found that closing the panel opened from the File
+# menu returned to `FileMenu` (the mode the row fires in), a menu nothing
+# drew, which then swallowed F10. These two go in by the menu's own keys, as
+# `note-ids-from-menu` does: the first is the panel open (the presence
+# control), the second the same with Escape, which must leave the tree.
+held-forks-from-menu	serve-fork:Welcome,file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter	4	1000x700
+held-forks-from-menu-closed	serve-fork:Welcome,file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter,held-forks-escape	4	1000x700

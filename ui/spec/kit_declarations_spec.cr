@@ -57,7 +57,7 @@ describe "the kit's panel declarations (#571)" do
 
   it "answers for exactly the modes with an overlay" do
     panels.keys.map(&.to_s).sort.should eq %w[
-      Bell Composition Conflicts ContextMenu DecorateBind FileBrowser FileMenu Help IconPicker Identity ImportPick
+      Bell Composition Conflicts ContextMenu DecorateBind FileBrowser FileMenu HeldForks Help IconPicker Identity ImportPick
       KeyBindings LineConflict MergeEditor MergePreview SectionMenu Serve Settings
       ShaderEdit SpellMenu SvgOffer ThemeEditor Tracing ViewMenu
     ]
@@ -66,7 +66,7 @@ describe "the kit's panel declarations (#571)" do
   it "has every region-declaring panel promise its name, in the panel namespace, and its ring" do
     declaring = panels.values.select(&.region?)
     declaring.map(&.name).sort.should eq %w[
-      panel.bell panel.bind panel.composition panel.conflicts panel.file_browser panel.help panel.identity panel.import_pick
+      panel.bell panel.bind panel.composition panel.conflicts panel.file_browser panel.held_forks panel.help panel.identity panel.import_pick
       panel.key_bindings panel.line_conflict panel.merge_editor panel.merge_preview panel.serve
       panel.settings panel.shader_editor panel.svg_offer panel.theme_editor panel.tracing
     ]

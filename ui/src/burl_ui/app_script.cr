@@ -576,6 +576,12 @@ module Burl
           # write raises what a busy file raises. A step, not an action,
           # so no person can arm it -- see `GuidanceWriteFault`.
           arm_guidance_write_fault!
+        when .starts_with?("serve-fork:")
+          # Plan 280, ORPHANFORKS: `serve-fork:<title>[:drained]`, a fork of
+          # the note as a serve makes one for a phone -- see
+          # `#script_serve_fork!`. A hook, because it writes at home.
+          title, _, state = step[11..].partition(':')
+          script_serve_fork!(title, state == "drained")
         when .starts_with?("action-fails:")
           # "action-fails:<verb>" -- plan 285, rescue per action: the next
           # dispatch of <verb> raises an error no rescue arm lists, after

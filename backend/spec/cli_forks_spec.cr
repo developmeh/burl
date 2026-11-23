@@ -123,3 +123,35 @@ describe "burl-backend forks (plan 280, ORPHANFORKS)" do
     end
   end
 end
+
+# The list burl-ui's "Held forks..." panel shows (plan 280, ORPHANFORKS;
+# REVIEW 1589): the same rows `forks` prints, as values.
+describe "Burl::Fork.held_forks" do
+  it "lists a fork served to a phone with its note, its state and what it holds, and not one a person made" do
+    with_forked_home do |home, served, person|
+      db = Burl::Database.open(home)
+      begin
+        rows = Burl::Fork.held_forks(db)
+        rows.map(&.copy_id).should eq([served])
+        rows.first.note.should eq(%("Active"))
+        rows.first.drained?.should be_false
+        rows.first.bytes.should be > 0
+        rows.map(&.copy_id).should_not contain(person)
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "is empty once the fork is forgotten" do
+    with_forked_home do |home, served, _person|
+      db = Burl::Database.open(home)
+      begin
+        db.forget_copy!(served).should be_true
+        Burl::Fork.held_forks(db).should be_empty
+      ensure
+        db.close
+      end
+    end
+  end
+end

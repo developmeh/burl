@@ -74,7 +74,7 @@ class Burl::UI::App
     in .link_picker?, .recipe_complete?
       @actions["edit-body"].call
     in .popup?, .context_menu?, .view_menu?, .section_menu?, .spell_menu?, .bell?,
-       .merge_preview?, .import_pick?, .svg_offer?, .identity?, .serve?, .tracing?,
+       .merge_preview?, .import_pick?, .svg_offer?, .held_forks?, .identity?, .serve?, .tracing?,
        .decorate_bind?
       nil
     in .composition?  then @actions["composition-view"].call
@@ -164,6 +164,7 @@ class Burl::UI::App
     in .dictionary?                  then update_dictionary
     in .import_pick?                 then update_import_pick
     in .svg_offer?                   then update_svg_offer
+    in .held_forks?                  then update_held_forks
     in .identity?                    then update_identity
     in .decorate?, .decorate_panels? then update_decorate
     in .decorate_bind?               then update_decorate_bind
@@ -339,6 +340,8 @@ KD_INVENTORY = [
 
   {KdMode::SvgOffer, "Escape", "svg-offer-skip", nil}, {KdMode::SvgOffer, "Enter", "svg-offer-copy", nil},
   {KdMode::SvgOffer, "KpEnter", "svg-offer-copy", nil},
+
+  {KdMode::HeldForks, "Escape", "held-forks-escape", nil},
 
   {KdMode::Identity, "Escape", "escape", nil}, {KdMode::Identity, "Down", "identity-choose-next", nil},
   {KdMode::Identity, "Up", "identity-choose-prev", nil}, {KdMode::Identity, "Enter", "identity-next", nil},

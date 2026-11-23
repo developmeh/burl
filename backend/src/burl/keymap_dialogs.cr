@@ -292,6 +292,9 @@ module Burl
         row rows, c, 0, Key::Enter, "svg-offer-copy", N, ANY
         row rows, c, 0, Key::KpEnter, "svg-offer-copy", N, ANY
 
+        # update_held_forks. Esc closes the question first, then the panel.
+        row rows, Chain::HeldForksCommit, 0, Key::Escape, "held-forks-escape", N, ANY
+
         # update_identity. Its keys need Accel up: with Accel held, the
         # name field answers.
         row rows, Chain::IdentityCommit, 0, Key::Escape, "escape", N, ANY

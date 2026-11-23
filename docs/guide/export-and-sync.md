@@ -87,6 +87,10 @@ To share one note and what belongs with it, rather than the whole notebook, righ
 
 In the fork, notes that came only because they are linked sit in a folder note, **Linked from home**. Files attached to those notes go with them; a shortcut to a file elsewhere on this computer does not. A link to a note that was left out stays in the text and shows as missing. The guidance sits on the fork's top note, where GUIDANCE marks it "from home, read-only", and it cannot be edited there. No other note is in the file, including in its history. This notebook keeps a record of the fork, so the file can come back later with **Import from a copy...**, below. Command line: `burl-backend fork`.
 
+## Forks held for a phone
+
+A serve started with `--forks=true` makes a fork when a phone asks for one, and this notebook keeps it until the phone's next sync retires it. A phone that lost its copy leaves one behind. Menu F10 > **Held forks...** lists them, newest first, with the note, when it was served, whether it came back, and how much space forgetting it would free. **Forget** asks first and cannot be undone; a phone that still holds the copy can still send its changes home and pull a new fork. Command line: `burl-backend forks` and `burl-backend forget`.
+
 ## Bring changes back
 
 Menu F10 > **Import from a copy...** and choose a copy of this notebook (one made with **Save as...**, one pulled from a host, or a plain file copy). A preview shows what would change. Nothing merges until you click **Apply**. Changes that cannot be combined are queued; menu F10 > **Resolve conflicts (N)** lets you pick **Keep mine**, **Take theirs**, or edit the text. There is no "keep both" option. A merge keeps the Archive whole: a note that ends up inside it, under a folder either side archived, comes in read-only with that folder, and a note one side moved out of an archived folder stays editable where it was moved. Without the window, `burl-backend merge` applies the copy and `burl-backend resolve` takes `mine` or `theirs` for each queued conflict.

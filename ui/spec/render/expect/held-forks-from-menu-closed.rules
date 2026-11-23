@@ -1,0 +1,6 @@
+# Plan 280, ORPHANFORKS: Escape on the panel opened from the File menu
+# returns to the tree, not to the menu's mode, which nothing draws and which
+# swallowed F10 (the real-display pass, 2026-11-22).
+mode Tree
+menu none
+held_forks_rows

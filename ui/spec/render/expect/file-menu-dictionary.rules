@@ -14,7 +14,7 @@ mode FileMenu
 # below says so. That is the assertion worth having: a label reading
 # `Dictionary (1)` on a frame whose panel state is empty can only have
 # read the table.
-menu New database..., Open database..., Open recent >, Save, Save as..., Import from a copy..., Find, Search, Tasks, Dictionary (1), Serve, Settings, Show >, Export SQL..., Export Markdown..., Without attachments..., Publish HTML..., Help, Quit
+menu New database..., Open database..., Open recent >, Save, Save as..., Import from a copy..., Find, Search, Tasks, Dictionary (1), Serve, Held forks..., Settings, Show >, Export SQL..., Export Markdown..., Without attachments..., Publish HTML..., More >
 dictionary_words none
 dictionary_armed none
 

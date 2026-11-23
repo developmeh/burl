@@ -43,6 +43,7 @@ private NAMES = {
   Burl::UI::HostPanel::Id::MergePreview => "panel.merge_preview",
   Burl::UI::HostPanel::Id::ImportPick   => "panel.import_pick",
   Burl::UI::HostPanel::Id::SvgOffer     => "panel.svg_offer",
+  Burl::UI::HostPanel::Id::HeldForks    => "panel.held_forks",
   Burl::UI::HostPanel::Id::Tracing      => "panel.tracing",
   Burl::UI::HostPanel::Id::Identity     => "panel.identity",
   Burl::UI::HostPanel::Id::FileMenu     => "file_menu",
@@ -126,6 +127,7 @@ describe Burl::UI::HostPanel do
       Burl::UI::HostPanel::Id::FileBrowser, Burl::UI::HostPanel::Id::Conflicts,
       Burl::UI::HostPanel::Id::MergeEditor, Burl::UI::HostPanel::Id::ImportPick,
       Burl::UI::HostPanel::Id::SvgOffer,
+      Burl::UI::HostPanel::Id::HeldForks,
       # Plan 186 slice 10: a press outside the shader editor must not
       # throw away an unsaved edit; Esc and Cancel close it.
       Burl::UI::HostPanel::Id::ShaderEditor,

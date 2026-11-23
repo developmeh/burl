@@ -822,7 +822,7 @@ module Burl
         rows.each do |row|
           state = row.consumed? ? "drained #{row.consumed_at}" : "never drained"
           line = "#{row.copy_id}  published #{row.created_at}  #{state}"
-          if note = forked_note(db, row)
+          if note = Fork.note_of(db, row)
             line += "  fork of #{note}"
           end
           stdout.puts line
@@ -855,7 +855,7 @@ module Burl
           objects, bytes = Fork.held(db, row.copy_id)
           state = row.consumed? ? "drained #{row.consumed_at}" : "never drained"
           line = "#{row.copy_id}  served #{row.created_at}  #{state}"
-          if note = forked_note(db, row)
+          if note = Fork.note_of(db, row)
             line += "  fork of #{note}"
           end
           stdout.puts "#{line}  holds #{objects} object(s), #{bytes} bytes"
@@ -865,35 +865,6 @@ module Burl
         stdout.puts "burl-backend forget #{path} COPY_ID  releases one, permanently."
         OK
       end
-    end
-
-    # The note a fork was forked from, quoted, read off the `fork_of` pin
-    # (plan 412 F2; Paul, item 2: "Command line only"). Home's title when
-    # home has the note, else the fork's, said as such. Nil for a
-    # whole-notebook copy, which has no such pin, and for a tree that can
-    # no longer be read.
-    #
-    # Read from the tree home's `fork:<copy_id>` pin holds, not from
-    # `fork_root`: a drain moves the pin to the tree it read, after which
-    # nothing roots the tree the fork was written as, and `compact!` frees
-    # it (burl-support, on F2a). The pinned tree is the fork's latest, so
-    # the note may sit anywhere in it, and the whole tree is searched.
-    private def self.forked_note(db : Database, row : Database::PublishedCopy) : String?
-      store = db.merkle
-      root = store.root_hash_named("fork:#{row.copy_id}") || row.fork_root
-      sid = store.root_settings(root).try(&.pairs.to_h["fork_of"]?) || return nil
-      if title = db.db.query_one?("SELECT title FROM notes WHERE stable_id = :sid", sid, as: String)
-        return title.inspect
-      end
-      queue = store.root_children(root)
-      while hash = queue.pop?
-        object = store.note_object(hash)
-        return "#{object.title.inspect} (not in this notebook now)" if object.stable_id == sid
-        queue.concat(object.children)
-      end
-      nil
-    rescue Merkle::Error
-      nil
     end
 
     # Release a copy's fork pin.

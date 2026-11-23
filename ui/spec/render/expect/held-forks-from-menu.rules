@@ -1,0 +1,6 @@
+# Plan 280, ORPHANFORKS: the File menu's "Held forks..." row, reached by its
+# own keys (eleven Downs from no selection), opens the panel. The presence
+# control for `held-forks-from-menu-closed`.
+mode HeldForks
+held_forks_rows Welcome | served 2026-11-18 21:12 · never drained | holds 293 B · the newest: a phone likely holds it
+held_forks_confirm

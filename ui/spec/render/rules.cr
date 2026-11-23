@@ -603,6 +603,10 @@ class Manifest
   # Each preview line as `<kind>  <text>`, before it is cut to the panel
   # (plan 1009, TABLE-RESOLVE, R1). Empty in a manifest from before it.
   getter merge_preview_lines : Array(String)
+  # The held-forks panel: each row as `title | served | holds`, and the
+  # question open over it ("" when none).
+  getter held_forks_rows : Array(String)
+  getter held_forks_confirm : String
   # Find-as-you-type's model side: the query the results were run
   # against, the scope chip they ran under, and how many hits came back.
   # A manifest that predates find reads as "no query, all scope, no
@@ -1070,6 +1074,9 @@ class Manifest
     serve_intro = j["serve_intro"]?
     @serve_intro_full = serve_intro.try(&.["full"].as_s) || ""
     @serve_intro_lines = serve_intro.try(&.["lines"].as_a.map(&.as_s)) || [] of String
+    held = j["held_forks"]?
+    @held_forks_rows = held.try(&.["rows"]?.try(&.as_a.map(&.as_s))) || [] of String
+    @held_forks_confirm = held.try(&.["confirm"]?.try(&.as_s?)) || ""
     preview = j["merge_preview"]?
     @merge_preview_source = preview.try(&.["source"].as_s?) || ""
     @merge_preview_notes = preview.try(&.["notes"].as_i) || 0
@@ -5553,6 +5560,18 @@ class Rules
             @manifest.merge_preview_notes == parts[2].to_i &&
             @manifest.merge_preview_blocks == parts[3].to_i &&
             @manifest.merge_preview_conflicts == parts[4].to_i
+        end
+      when "held_forks_rows"
+        # `held_forks_rows <title> | <served> | <holds> ; ...`: the panel's
+        # cards in order, one per ` ; `.
+        rows_want = (line.split(' ', 2)[1]? || "").split(" ; ").reject(&.empty?)
+        check "held_forks_rows: expected #{rows_want.inspect}, got #{@manifest.held_forks_rows.inspect}" do
+          @manifest.held_forks_rows == rows_want
+        end
+      when "held_forks_confirm"
+        want = line.split(' ', 2)[1]? || ""
+        check "held_forks_confirm: expected #{want.inspect}, got #{@manifest.held_forks_confirm.inspect}" do
+          @manifest.held_forks_confirm == want
         end
       when "merge_preview_lines"
         # `merge_preview_lines <kind>  <text> | <kind>  <text> ...`: the
