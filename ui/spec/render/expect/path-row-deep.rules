@@ -1,0 +1,11 @@
+# DESK-TREENAV (plan 285, note 1675): the path row above the open note,
+# whole. "Another one" is at depth 2, so the row reads Welcome > Examples >
+# Another one: the two ancestors in the link color, the note itself last,
+# dimmed, and the 22 px rule under the row. The row is the top 22 px of the
+# middle column and the note's text starts under it.
+rows 6
+selected 4
+row 4 title Another one
+row 4 depth 2
+mode Tree
+region body.path 400 0 640 22

@@ -5,11 +5,11 @@ mode Tree
 remark_cards 1
 remark_card 3 1 4
 annotations_toggle [collapse all]
-region body.remark_line 414 118 626 22
-region body.remark_triangle 405 126 11 6
-region body.seen_change 400 52 640 22
-region body.seen_change 400 96 640 22
+region body.remark_line 414 140 626 22
+region body.remark_triangle 405 148 11 6
+region body.seen_change 400 74 640 22
 region body.seen_change 400 118 640 22
-region body.seen_change 400 228 640 22
+region body.seen_change 400 140 640 22
+region body.seen_change 400 250 640 22
 body_drawn Release checklist\n\n[ ] Run just check\n[ ] Tag v1.64.0\n[ ] Write the changelog\n[ ] Write the changelog from the merge bodies\n1 remark on this line\n23Aug2026 14:32 UTC\ndoes this include the plantuml notes?\n+ add remark\n[ ] Push to sr.ht\n\nShip after the check is green.
 footer_save unsaved - autosave in 5s

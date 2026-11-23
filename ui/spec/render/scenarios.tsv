@@ -8658,3 +8658,17 @@ who-cut	expand-all,remote-age:30,enable-changes,down,remote-insert:-1:a,attribut
 who-removal	expand-all,remote-age:30,enable-changes,remote-remove:0,click:944:790,click:600:758	4	1280x800
 who-removal-by-who	expand-all,remote-age:30,enable-changes,remote-remove:0,click:944:790,click:600:758,click:1000:20	4	1280x800
 who-remark-only	expand-all,enable-changes,annotate-as:0:burl-mcp on lenovo:then note it in HANDOFF under the open questions,annotate-as:0:burl-mcp on lenovo:yes re-measured,down,remote-insert:-1:An agent added this line.,attribute-last:1:1000:keep,open-bell,click:600:758,click:1000:20	4	1280x800
+
+# DESK-TREENAV (plan 285, note 1675; Paul, 2026-11-22: "Every note, as
+# ticked"): the path row above the open note. Four scenarios on the
+# depth-2 note "Another one" (Welcome > Examples > Another one): the whole
+# path in a wide window; the same path in the 800x450 window's 160 px
+# pane, where the leading ancestors give way to "..."; a press on an
+# ancestor, which selects it; and a press on the note's own title, which
+# is not a link and does nothing. The click points are read off the
+# 1280x800 frame: the row is 22 px tall at the pane's top (x 400), "Welcome"
+# starts 6 px in, and the note's own title begins past 560.
+path-row-deep	expand-all,down,down,down,down	4	1280x800
+path-row-elided	expand-all,down,down,down,down
+path-row-click-ancestor	expand-all,down,down,down,down,click:420:11	4	1280x800
+path-row-click-note-itself	expand-all,down,down,down,down,click:600:11	4	1280x800
