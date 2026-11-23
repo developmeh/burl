@@ -296,7 +296,7 @@ module Burl
       # transclusion card's look: a band in `Palette.embed_band` with a
       # link-coloured rule, indented `STRUCT_INDENT_PX` like a block quote.
       # It lists the line's remarks flat and in time order -- a muted
-      # "MM-DD HH:MM" row over each wrapped text (an agent's remark names it
+      # "23Aug2026 14:32 UTC" row over each wrapped text (an agent's remark names it
       # first: `#remark_meta_rows`) -- and ends in a
       # link-coloured "+ add remark" row (the 2026-10-04 ruling: one way to
       # add). The rows are S2b's `BodyRows` slots, so the caret, the click,
@@ -495,6 +495,10 @@ module Burl
             next
           end
           meta = remark_meta_rows(remark)
+          # "remove" has its own row under the time when it does not fit beside it
+          # (Paul, REVIEW 1699 T-1 = B). The row is reserved whether or not the
+          # remark is hovered, so the card's height does not depend on the pointer.
+          meta << [] of StyledSpan unless remove_fits_beside?(meta.last?.try(&.last?).try(&.text) || "")
           meta.each { |row| rows << row }
           time_row = first + meta.size - 1
           remark.text.split('\n').each do |para|
@@ -517,6 +521,15 @@ module Burl
 
       private def remark_editor_box_width : Int32
         {remark_card_width - EMBED_TEXT_X - EMBED_PAD, 1}.max
+      end
+
+      # Whether "remove" clears a time row's last span by `REMARK_REMOVE_PAD`: the test
+      # `#draw_remark_remove` makes, as a width, so the layout can ask it before
+      # anything is drawn.
+      private def remove_fits_beside?(label : String) : Bool
+        size = EMBED_HEADER_SIZE
+        remark_card_width - REMARK_REMOVE_PAD - measure_text(REMARK_REMOVE, size) >=
+          EMBED_TEXT_X + measure_text(label, size) + REMARK_REMOVE_PAD
       end
 
       # One card row: its band and rule, then `spans` from the text inset.
@@ -583,10 +596,11 @@ module Burl
         end
       end
 
-      # "MM-DD HH:MM" in local time, as C2 draws it. An unparseable stamp
-      # is shown as stored rather than hidden.
+      # The time as the bell and the Updates rows print it, "23Aug2026 14:32
+      # UTC" (`BellFace.stamp`). An unparseable
+      # stamp is shown as stored rather than hidden.
       def remark_time_label(at : String) : String
-        Time.parse_iso8601(at).to_local.to_s("%m-%d %H:%M")
+        BellFace.stamp(Time.parse_iso8601(at))
       rescue Time::Format::Error
         at
       end
