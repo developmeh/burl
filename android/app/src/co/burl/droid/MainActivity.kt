@@ -186,6 +186,8 @@ class MainActivity : Activity() {
     private var landingJs: String? = null
     private var stripView: View? = null
     private var pasteView: View? = null
+    // DROID-IMAGE: the full-screen picture viewer over the page (Pictures.kt).
+    private var pictureViewer: PictureViewer? = null
     // REVIEW 1588's chrome (DROID-SCREENS): the bar's bell, the pill at the
     // foot, the sheet open over the page (one at a time), and what shows at
     // the foot above the pill: the snackbar after a sync, or the banner
@@ -247,6 +249,7 @@ class MainActivity : Activity() {
                 pageUrl = url
                 paintCounts()
                 view.evaluateJavascript(TAP_JS.replace("GENERATION", taps.newPage().toString()), null)
+                view.evaluateJavascript(Pictures.CLICK_JS, null)
                 val js = landingJs
                 if (js != null && samePage(url, landedPage)) {
                     landingJs = null
@@ -280,6 +283,7 @@ class MainActivity : Activity() {
             // then a sheet over the page.
             val open = sheet
             when {
+                pictureViewer?.isOpen == true -> pictureViewer?.close()
                 pasteView != null -> closeLinkBox()
                 open != null && !open.closed -> open.close()
                 else -> back?.invoke() ?: finish()
@@ -1607,6 +1611,24 @@ class MainActivity : Activity() {
                 return
             }
             engine.execute { this@MainActivity.answer(generation, id, question, option, want) }
+        }
+
+        // A tap on a picture or a diagram in the page (Pictures.CLICK_JS):
+        // `index` is the tapped one in `raw`, the page's pictures. The same
+        // guard as an answer's, since it opens a screen over the notebook.
+        @JavascriptInterface
+        fun pictures(index: Int, raw: String) {
+            val page = pageUrl
+            if (!LinkPolicy.isLocal(page, pagesDir)) { // BRIDGE-GUARD
+                Log.w(TAG, "bridge refused: $page is not the published notebook")
+                return
+            }
+            val opened = Pictures.parse(raw, pagesDir, index)
+            if (opened.index < 0) return
+            runOnUiThread {
+                val viewer = pictureViewer ?: PictureViewer(this@MainActivity, pagesDir) { }.also { pictureViewer = it }
+                viewer.show(root, opened.items, opened.index)
+            }
         }
     }
 }
