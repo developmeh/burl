@@ -28,7 +28,7 @@ private class LinkSpecMachine
     @store.update! { |config| config.global = root }
   end
 
-  def signer : Burl::Identity::Signer
+  def signer : Burl::Identity::Signs
     @store.signer(@root)
   end
 

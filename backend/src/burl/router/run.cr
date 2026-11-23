@@ -61,13 +61,19 @@ module Burl
         Running.new(address, hosts, service, server)
       end
 
+      # The service signs through an agent or not at all (ROUTER-3: it holds no
+      # key), so it never reads a key file even when one could sign.
+      def self.service_identity(dir : String = Paths.config_dir, agent_socket : String? = ENV[SshAgent::ENV_VAR]?) : Identity::Store
+        Identity::Store.new(dir, agent_socket, file_fallback: false)
+      end
+
       # Blocks until interrupted. A person's own act starts it, and it
       # binds `bind`, loopback by default, so reaching the LAN is a second,
       # explicit choice (ADR-0034 §6).
       def self.call(bind : String?, port : Int32, stdout : IO, stderr : IO) : Int32
         # The persistent key, minted on first run and read back after, as
         # `serve` does: persistence belongs in what somebody typed.
-        hosts = Hosts.new(host_key: Serve::HostKey.load, identity: Identity::Store.new,
+        hosts = Hosts.new(host_key: Serve::HostKey.load, identity: service_identity,
           stopped: Serve::Stopped.new, log: stderr)
         serve(bind, port, stdout, hosts, Service.new(Settings.new, hosts, log: stderr), log: stderr)
       end

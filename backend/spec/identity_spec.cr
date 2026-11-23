@@ -157,7 +157,7 @@ end
 class IdentitySpecCountingStore < Burl::Identity::Store
   getter signs = 0
 
-  def signer(root : Burl::Identity::Root) : Burl::Identity::Signer
+  def signer(root : Burl::Identity::Root) : Burl::Identity::Signs
     @signs += 1
     super
   end
@@ -374,6 +374,8 @@ describe Burl::Identity do
           note = notes.create(nil, "A", body: "one")
           before = notes.find(note.id).not_nil!.body
           counts = id_counts(db)
+          # The key file is out of reach, so the file signer (REVIEW 1686 Q5) cannot cover for the agent.
+          File.rename(key, "#{key}.away")
           ex = expect_raises(Burl::Identity::KeyNotInAgent) do
             Burl::Notes.new(db.db, writer: ID_HUMAN).set_body(note.id, "one\ntwo")
           end
@@ -383,6 +385,7 @@ describe Burl::Identity do
           notes.find(note.id).not_nil!.body.should eq(before)
           id_counts(db).should eq(counts)
           # Positive control: the same write goes through once the key is added.
+          File.rename("#{key}.away", key)
           agent.add(key)
           Burl::Notes.new(db.db, writer: ID_HUMAN).set_body(note.id, "one\ntwo")
           notes.find(note.id).not_nil!.body.should eq("one\ntwo")
@@ -444,6 +447,7 @@ describe Burl::Identity do
         store = agent.store(File.join(agent.dir, "no-agent-here.sock"))
         store.update! { |c| c.global = agent.root(key) }
         Burl::Attribution.identity = store
+        File.delete(key) # no file signer to fall back on either
         with_test_db do |db|
           counts = id_counts(db)
           expect_raises(Burl::Identity::NoAgent) do

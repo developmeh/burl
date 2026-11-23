@@ -26,8 +26,10 @@ describe "router pairs and accept (ROUTER-3)" do
       # Before Accept the phone is not linked.
       rig.signed_roots("a").should eq({401, "unlinked"})
 
-      # The service has no way to sign: control for the claim.
-      service_signer = Burl::Identity::Store.new(Burl::Paths.config_dir, nil).signer(rig.home)
+      # The service has no agent to sign through: control for the claim. The agent signer
+      # itself, since Store#signer now also reads an unencrypted key file (REVIEW 1686 Q5)
+      # and the rig's key is one.
+      service_signer = Burl::Identity::Signer.new(rig.home, nil, Burl::SshAgent::TIMEOUT)
       expect_raises(Burl::Identity::SignRefused) { service_signer.sign(Bytes[1, 2, 3]) }
 
       status, printed, err = rig.cli("accept", ticket.id)
