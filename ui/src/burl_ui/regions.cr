@@ -279,6 +279,8 @@ module Burl
         body.updates.picker
         body.updates.convert_strip
         body.updates.convert_open
+        body.updates.sort_time
+        body.updates.sort_who
         body.updates_back
         body.note_find
         body.note_find.field

@@ -705,7 +705,7 @@ class Manifest
   # REVIEW 1522 S4: the Clear all strip offered, as "<place>: <words>", or
   # nil for none.
   getter cleared : String? = nil
-  getter updates : {open: Bool, window: String, filter: Bool, strip: Bool, back: Bool, wrapped: Bool, rows: Array(String), remarks_filter: Bool}? = nil
+  getter updates : {open: Bool, window: String, filter: Bool, strip: Bool, back: Bool, wrapped: Bool, rows: Array(String), remarks_filter: Bool, sort: String, who: Array(String), groups: Array(String)}? = nil
   # S2c: each open card as drawn, `{row, remarks, rows}`.
   getter remark_cards : Array({Int32, Int32, Int32})
   # Is the pointer being offered a link or a checkbox (#514)?
@@ -1165,7 +1165,11 @@ class Manifest
        strip: u["strip"].as_bool, back: u["back"].as_bool, wrapped: u["wrapped"].as_bool,
        rows: u["rows"].as_a.map(&.as_s),
        # REVIEW 1522 S3: absent only from a manifest before the remarks chip.
-       remarks_filter: u["remarks_filter"]?.try(&.as_bool) || false}
+       remarks_filter: u["remarks_filter"]?.try(&.as_bool) || false,
+       # Plan 369 slice 4: absent only from a manifest before sort by who.
+       sort: u["sort"]?.try(&.as_s) || "time",
+       who: u["who"]?.try(&.as_a.map(&.as_s)) || [] of String,
+       groups: u["groups"]?.try(&.as_a.map(&.as_s)) || [] of String}
     end
     @remark_cards = remarks.try(&.["cards"]?.try(&.as_a.map { |c| {c["row"].as_i, c["remarks"].as_i, c["rows"].as_i} })) || [] of {Int32, Int32, Int32}
     # **Required, not defaulted**, for the reason `body_links`' `dangling`
@@ -2750,6 +2754,30 @@ class Rules
         updates_rows_got = @manifest.updates.try(&.[:rows])
         check "updates_rows: expected #{updates_rows_want.inspect}, got #{updates_rows_got.inspect}" do
           updates_rows_got == updates_rows_want
+        end
+      when "updates_sort"
+        # Plan 369 slice 4 (W-3): `updates_sort time|who`, the order the list is in.
+        updates_sort_got = @manifest.updates.try(&.[:sort])
+        check "updates_sort: expected #{parts[1]}, got #{updates_sort_got.inspect}" do
+          updates_sort_got == parts[1]
+        end
+      when "updates_who"
+        # Each drawn row's writers (W-1, W-2), newest first, in drawn order and
+        # separated by " ; ", or `updates_who -` for none. Under sort by time.
+        updates_who_rest = line.split(' ', 2)[1]? || ""
+        updates_who_want = updates_who_rest == "-" ? [] of String : updates_who_rest.split(" ; ")
+        updates_who_got = @manifest.updates.try(&.[:who])
+        check "updates_who: expected #{updates_who_want.inspect}, got #{updates_who_got.inspect}" do
+          updates_who_got == updates_who_want
+        end
+      when "updates_groups"
+        # Under sort by who, each heading with its rows: "name: Title | Title",
+        # headings separated by " ; ", or `updates_groups -` for none.
+        updates_groups_rest = line.split(' ', 2)[1]? || ""
+        updates_groups_want = updates_groups_rest == "-" ? [] of String : updates_groups_rest.split(" ; ")
+        updates_groups_got = @manifest.updates.try(&.[:groups])
+        check "updates_groups: expected #{updates_groups_want.inspect}, got #{updates_groups_got.inspect}" do
+          updates_groups_got == updates_groups_want
         end
       when "remark_cards"
         # S2c: how many cards are open and drawn.

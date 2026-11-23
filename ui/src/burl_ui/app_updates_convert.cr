@@ -384,8 +384,9 @@ module Burl
       # `uconv-up`, `uconv-down` and `uconv-enter` call the verbs the
       # keyboard reaches through `inline-*`, so a scenario can press them.
 
-      # `remote-create-todo:<title>[:body]` and the `uconv-*` steps; false for any other step.
-      def run_convert_step?(step : String) : Bool
+      # The Updates view's fixtures: `remote-create-todo:<title>[:body]`, the
+      # `uconv-*` steps and `attribute-last:`; false for any other step.
+      def run_updates_step?(step : String) : Bool
         if step.starts_with?("remote-create-todo:")
           # Plan 369 slice 5: a todo.txt note, the picker's fixture -- see
           # `#script_remote_create_todo!`.
@@ -393,6 +394,10 @@ module Burl
           script_remote_create_todo!(title, body.gsub("\\n", "\n"))
         elsif step.starts_with?("uconv-")
           script_uconv!(step)
+        elsif step.starts_with?("attribute-last:")
+          # Plan 369 slice 4: the last n writes re-attributed and re-timed, so
+          # one note has several writers -- see `#script_attribute_last!`.
+          script_attribute_last!(step[15..])
         else
           return false
         end

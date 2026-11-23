@@ -1,0 +1,5 @@
+# Plan 369 slice 4: a removal-only note goes under "No author recorded" when sorted by who.
+mode Tree
+updates true
+updates_sort who
+updates_groups No author recorded: Welcome

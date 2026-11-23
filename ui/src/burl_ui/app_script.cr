@@ -710,7 +710,7 @@ module Burl
           # And the offer that confirm opens for an SVG (plan 418 slice 1b).
           attach_file!(step[7..]).try { |svg| offer_svg_pictures!(svg, step[7..]) }
         else
-          return run_convert_step?(step)
+          return run_updates_step?(step)
         end
         true
       end

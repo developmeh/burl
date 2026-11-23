@@ -1,0 +1,7 @@
+# Plan 369 slice 4: a note whose only change is a removal has no line to read a writer from, so its row says
+# "No author recorded" (1587's mechanics).
+mode Tree
+updates true
+updates_sort time
+updates_rows Welcome
+updates_who No author recorded

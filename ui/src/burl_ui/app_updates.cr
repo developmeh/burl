@@ -1,6 +1,7 @@
 require "./app"
 require "./updates_face"
 require "./updates_convert"
+require "./updates_who"
 
 module Burl
   module UI
@@ -51,6 +52,15 @@ module Burl
       @updates_scroll = 0
       # The note a row opened, while '← Updates' is offered on it (U11).
       @updates_back : Int64? = nil
+      # The sort (plan 369 slice 4, W-3): kept across '← Updates', back to time when the
+      # view is opened again.
+      @updates_sort = UpdatesWho::Sort::Time
+      # Each listed row's writers, and under sort by who the headings and rows
+      # laid out in `@updates_slots` (a section's heading, or one of its entries).
+      @updates_who = {} of Int64 => Array(UpdatesWho::Share)
+      @updates_who_memo = {} of {Int64, String, Bool} => Array(UpdatesWho::Share)
+      @updates_sections = [] of UpdatesWho::Section
+      @updates_slots = [] of {Int32, Int32?}
       @updates_ticker = UpdatesTicker.new
       # Time a script's `wait:` has passed (`#script_updates_wait!`).
       @updates_waited = Time::Span.zero
@@ -68,6 +78,9 @@ module Burl
         Undo
         # The convert strip's "Open it" (plan 369 slice 5, frame C4).
         ConvertOpen
+        # The sort control at the header row's right end (slice 4, W-3).
+        SortTime
+        SortWho
       end
 
       # A target's payload: the window a tab or a wider window picks, or the
@@ -109,6 +122,7 @@ module Burl
         @updates_filter = filter
         @updates_remarks = remarks && !filter
         @updates_window = remembered_updates_window
+        @updates_sort = UpdatesWho::Sort::Time
         @updates_scroll = 0
         @updates_back = nil
         @updates_open = true
@@ -186,6 +200,7 @@ module Burl
                         else
                           [] of Burl::Updates::Row
                         end
+        refresh_updates_who!(seen)
         @updates_scroll = @updates_scroll.clamp(0, {updates_row_count - 1, 0}.max)
       rescue SQLite3::Exception
       end
@@ -199,7 +214,87 @@ module Burl
       private def updates_row_count : Int32
         return @updates_asking.size if @updates_filter
         return @updates_remarked.size if @updates_remarks
-        updates_strip? ? 0 : @updates_rows.size
+        return 0 if updates_strip?
+        @updates_sort.who? ? @updates_slots.size : @updates_rows.size
+      end
+
+      # --- who (plan 369 slice 4, REVIEW 1587) -----------------------------
+
+      # Each listed row's writers (W-1, W-2), and under sort by who the
+      # headings laid out. Kept by note, its time and the window's kind, so
+      # a refresh after an autosave asks the database only for a note that
+      # moved. A "you looked" row counts its changed lines' writers; any
+      # other row has no counts and names its note's newest writer; a row
+      # whose only news is remarks names its newest remark's author.
+      private def refresh_updates_who!(seen : Burl::Seen) : Nil
+        @updates_who_memo.clear if @updates_who_memo.size > 4000
+        looked = @updates_window.looked?
+        @updates_who = {} of Int64 => Array(UpdatesWho::Share)
+        @updates_rows.each do |row|
+          @updates_who[row.note_id] = if row.said.remarked?
+                                        [UpdatesWho.remark_share(row.remark_author, row.updated_at)]
+                                      else
+                                        key = {row.note_id, row.updated_at, looked}
+                                        @updates_who_memo[key] ||= if looked && (changes = seen.changes(row.note_id))
+                                                                     UpdatesWho.shares(@db.db, @notes, row.note_id, changes)
+                                                                   else
+                                                                     UpdatesWho.newest(@db.db, @notes, row.note_id)
+                                                                   end
+                                      end
+        end
+        @updates_sections = @updates_sort.who? ? UpdatesWho.sections(@updates_rows, @updates_who) : [] of UpdatesWho::Section
+        @updates_slots = [] of {Int32, Int32?}
+        @updates_sections.each_with_index do |section, s|
+          @updates_slots << {s, nil.as(Int32?)}
+          section.entries.size.times { |e| @updates_slots << {s, e.as(Int32?)} }
+        end
+      end
+
+      # Whether the sort control is offered: on the change list, where there
+      # are rows to sort (not the chips' lists, the strip or the empty state).
+      def updates_sort_offered? : Bool
+        !@updates_filter && !@updates_remarks && !updates_strip? && !@updates_rows.empty?
+      end
+
+      # The control, 'sort  time | who', at the right end of the header row
+      # (W-3): the two chips, each with its x and width, ending at the
+      # pane's right inset.
+      private def each_updates_sort_chip(& : UpdatesTarget, String, Int32, Int32, Int32 ->) : Nil
+        who_w = measure_text(UpdatesFace::SORT_WHO, MENU_FONT_SIZE) + 2 * TASKS_CHIP_PAD
+        time_w = measure_text(UpdatesFace::SORT_TIME, MENU_FONT_SIZE) + 2 * TASKS_CHIP_PAD
+        y = virtual_header_top + (TASKS_HEADER_H - TASKS_CHIP_H) // 2
+        who_x = updates_right - who_w
+        time_x = who_x - TASKS_CHIP_GAP - time_w
+        yield UpdatesTarget::SortTime, UpdatesFace::SORT_TIME, time_x, y, time_w
+        yield UpdatesTarget::SortWho, UpdatesFace::SORT_WHO, who_x, y, who_w
+      end
+
+      private def pick_updates_sort!(sort : UpdatesWho::Sort) : Nil
+        return if sort == @updates_sort
+        uconv_close_all!
+        uconv_forget_strip!
+        @updates_sort = sort
+        @updates_scroll = 0
+        refresh_updates!
+      end
+
+      # The heights of what sort by who lays out: a writer's heading, with a
+      # divider above it after the first, and a row's own pitch.
+      UPDATES_HEAD_H       = 24
+      UPDATES_HEAD_DIVIDED = 38
+
+      # The slots on screen under sort by who, from `@updates_scroll`: each
+      # slot's index and top. A heading is `{section, nil}`, a row
+      # `{section, entry}`.
+      private def each_updates_who_band(& : Int32, Int32 ->) : Nil
+        y = UPDATES_ROWS_Y + updates_dy
+        (@updates_scroll...@updates_slots.size).each do |i|
+          s, e = @updates_slots[i]
+          height = e ? UPDATES_ROW_PITCH : (s.zero? ? UPDATES_HEAD_H : UPDATES_HEAD_DIVIDED)
+          break if y + (e ? UPDATES_ROW_H : height) > content_h
+          yield i, y
+          y += height
+        end
       end
 
       # --- the window, remembered per notebook (M1) ------------------------
@@ -318,6 +413,28 @@ module Burl
           hits << UpdatesHit.new(target, {x, y, w, TASKS_CHIP_H}, window: window)
         end
         x = body_text_x
+        if updates_sort_offered?
+          each_updates_sort_chip { |target, _, cx, cy, cw| hits << UpdatesHit.new(target, {cx, cy, cw, TASKS_CHIP_H}) }
+        end
+        if @updates_sort.who? && updates_sort_offered?
+          each_updates_who_band do |i, y|
+            s, e = @updates_slots[i]
+            e || next
+            row = @updates_sections[s].entries[e][0]
+            remark = row.said.remarked? ? row.remark_line : nil
+            hits << UpdatesHit.new(UpdatesTarget::Row, {x - 6, y, updates_right - x + 6, UPDATES_ROW_H}, note_id: row.note_id, remark_line: remark)
+          end
+        else
+          updates_row_targets(hits, x)
+        end
+        updates_further_targets(hits)
+        updates_turn_on_target(hits)
+        updates_clear_targets(hits)
+        updates_convert_targets(hits)
+        hits
+      end
+
+      private def updates_row_targets(hits : Array(UpdatesHit), x : Int32) : Nil
         each_updates_row_band do |i, y|
           rect = {x - 6, y, updates_right - x + 6, UPDATES_ROW_H}
           if @updates_filter
@@ -332,11 +449,6 @@ module Burl
             hits << UpdatesHit.new(UpdatesTarget::Row, rect, note_id: row.note_id, remark_line: remark)
           end
         end
-        updates_further_targets(hits)
-        updates_turn_on_target(hits)
-        updates_clear_targets(hits)
-        updates_convert_targets(hits)
-        hits
       end
 
       # Clear all, only on the "you looked" list with no chip on (item 4:
@@ -419,11 +531,20 @@ module Burl
         in .clear_all?      then clear_all!(ClearPlace::Updates, @updates_rows.size)
         in .undo?           then undo_clear_all!
         in .convert_open?   then uconv_open_strip_note!
+        in .sort_time?      then pick_updates_sort!(UpdatesWho::Sort::Time)
+        in .sort_who?       then pick_updates_sort!(UpdatesWho::Sort::Who)
         in .row?            then open_updates_row!(hit.note_id, hit.line, hit.remark_line)
         in .turn_on?
           # As the popup's strip does (Paul, 2026-11-05: "Open Settings").
           @actions["settings"].call
         end
+      end
+
+      # A note the view opened without a row to say where: the way back to the view is offered on it.
+      def open_updates_note!(id : Int64) : Nil
+        @updates_open = false
+        navigate_to!(id)
+        @updates_back = id
       end
 
       # U11: the note opened, in the changes view; with the filter on, in
@@ -433,13 +554,6 @@ module Burl
       # A remark row lands on its remarked line with the card open, as a
       # bell Remarks row does (REVIEW 1522 item 3), and not on a changes
       # view with no changed line to mark.
-      # A note the view opened without a row to say where: the way back to the view is offered on it.
-      def open_updates_note!(id : Int64) : Nil
-        @updates_open = false
-        navigate_to!(id)
-        @updates_back = id
-      end
-
       private def open_updates_row!(note_id : Int64?, line : Int32?, remark_line : String? = nil) : Nil
         id = note_id || return
         @updates_open = false
