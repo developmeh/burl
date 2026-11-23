@@ -1113,7 +1113,17 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # The seventh pin, the serve host key (above).
   mkdir -p "$demo_tmp/.config/burl"
   ( umask 077 && printf '%s\n' 2c40a73fd689e157ec90a04b0548fe32637de5e02a5188824ad1f80bc7274340 > "$demo_tmp/.config/burl/serve_host_key" )
-  if ! (cd "$demo_tmp" && exec env -i "${clean_env[@]}" HOME="$demo_tmp" BURL_UI_SCREENSHOT="$actual" BURL_UI_MANIFEST="$manifest" BURL_UI_SCRIPT="$script" \
+  # A start whose GL could not make a font texture exits 75 (ui.cr) and is run again from the
+  # scenario's own starting state, up to `texture_tries` times, each said: such a window draws
+  # black however often it is read (router-render-black-3). Any other nonzero exit is a failure.
+  # The snapshot is taken here because a start that stopped may already have written to the
+  # scenario's directory (a seed, a settings file), and the next must not see that.
+  texture_tries=5
+  texture_attempt=1
+  rm -rf "$demo_tmp.start"
+  cp -a "$demo_tmp" "$demo_tmp.start"
+  while :; do
+  (cd "$demo_tmp" && exec env -i "${clean_env[@]}" HOME="$demo_tmp" BURL_UI_SCREENSHOT="$actual" BURL_UI_MANIFEST="$manifest" BURL_UI_SCRIPT="$script" \
        BURL_UI_SETTINGS="$settings" BURL_UI_CLOCK="14:32" BURL_UI_TODAY="2026-08-23" \
        BURL_DEVICE_ID="burl-demo-fixture" \
        BURL_HOSTNAME="lenovo" \
@@ -1127,7 +1137,21 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
        BURL_UI_SEED_SQL="$seed_sql" \
        BURL_UI_SCREENSHOT_FRAMES="${frames:-4}" \
        BURL_UI_WINDOW="${window:-$HARNESS_WINDOW}" \
-       "$BURL_UI" "${launch_args[@]}") >"$OUT_DIR/$name.log" 2>&1; then
+       "$BURL_UI" "${launch_args[@]}") >"$OUT_DIR/$name.log" 2>&1
+  launch_rc=$?
+  if [ "$launch_rc" -eq 75 ] && [ "$texture_attempt" -lt "$texture_tries" ]; then
+    echo "NOTE $name: GL could not create a font texture (start $texture_attempt of $texture_tries), starting again" >&2
+    texture_attempt=$((texture_attempt + 1))
+    find "$demo_tmp" -mindepth 1 -delete
+    cp -a "$demo_tmp.start"/. "$demo_tmp"/
+    sleep 0.2
+    continue
+  fi
+  break
+  done
+  rm -rf "$demo_tmp.start"
+  if [ "$launch_rc" -ne 0 ]; then
+    [ "$launch_rc" -eq 75 ] && echo "FAIL $name: GL could not create a font texture in $texture_tries starts"
     echo "FAIL $name: burl-ui exited nonzero"
     sed 's/^/    /' "$OUT_DIR/$name.log" | tail -20
     failed=$((failed + 1))

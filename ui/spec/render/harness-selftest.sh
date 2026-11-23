@@ -126,6 +126,13 @@ case "$name" in
   nowindow) draw drawn nowindow ;;
   noshot) ;;
   nonzero) echo "stub: exiting 3"; exit 3 ;;
+  # GL could not make a font texture (ui.cr exits 75): once, then it draws; and always.
+  # `texturewrote` also leaves a file in its directory before it stops, and a later
+  # start that finds it exits 4, so the harness is shown to hand each start the
+  # scenario's own starting state.
+  texturelost) [ -e "$fix/texture.once" ] || { : >"$fix/texture.once"; echo "burl: GL could not create a font texture"; exit 75; }; draw drawn ;;
+  texturewrote) [ ! -e leftover ] || { echo "stub: found the last start's leftover"; exit 4; }; [ -e .config/burl/serve_host_key ] || { echo "stub: the starting state is gone"; exit 5; }; : >leftover; [ -e "$fix/texture.wrote" ] || { : >"$fix/texture.wrote"; exit 75; }; draw drawn ;;
+  textureall) exit 75 ;;
   blank) draw blank ;;
   nomanifest) draw drawn nomanifest ;;
   stale) [ -e "$fix/stale.second" ] || draw drawn ;;
@@ -185,7 +192,7 @@ printf '#!%s\nexit 0\n' "$BASH" >"$work/region-drawn-check.sh"
 chmod +x "$work/render-rules" "$work/region-drawn-check.sh"
 : >"$work/regions.cr"
 
-for name in ok dropped noshot nonzero blank nomanifest wrongsize wrongmanifest wrongshot nowindow goldensize stale shaderlog bigseed bigseed-under mbseed mbseed-under untitledseed misaimed rulesred pixelmoved pixelplain fixdir fixflat fixnodir fixnofile fixdots fixbracket fixstar fixslash fixdirstar p1 p2 p3 p4 p5 p6 p7 pdie gate-record gate-exact gate-foreign gate-list gate-list-first gate-none2 gate-refuse gate-refuse-late gate-keep gate-dedup gate-crlf gate-spaces gate-twice gate-fused; do
+for name in texturelost texturewrote textureall ok dropped noshot nonzero blank nomanifest wrongsize wrongmanifest wrongshot nowindow goldensize stale shaderlog bigseed bigseed-under mbseed mbseed-under untitledseed misaimed rulesred pixelmoved pixelplain fixdir fixflat fixnodir fixnofile fixdots fixbracket fixstar fixslash fixdirstar p1 p2 p3 p4 p5 p6 p7 pdie gate-record gate-exact gate-foreign gate-list gate-list-first gate-none2 gate-refuse gate-refuse-late gate-keep gate-dedup gate-crlf gate-spaces gate-twice gate-fused; do
   : >"$work/expect/$name.rules"
   cp "$fix/drawn.png" "$work/golden/$name.png"
 done
@@ -280,6 +287,14 @@ expect() { # case, wanted rc (0 or nonzero), a line its output must contain, [sc
 expect ok 0 "1 render scenario(s) passed"
 expect noshot 1 "FAIL noshot: no screenshot produced"
 expect nonzero 1 "FAIL nonzero: burl-ui exited nonzero"
+# A start that lost a texture is run again, from the scenario's own state; five losses are a failure; and
+# any other nonzero exit is not retried.
+expect texturelost 0 "NOTE texturelost: GL could not create a font texture (start 1 of 5), starting again"
+expect texturewrote 0 "1 render scenario(s) passed"
+expect textureall 1 "FAIL textureall: GL could not create a font texture in 5 starts"
+if grep -qF "starting again" "$work/nonzero.log"; then
+  echo "FAIL case nonzero: a start that exited 3 was started again"; failures=$((failures + 1))
+fi
 expect blank 1 "FAIL blank: rendered 1 unique colour(s)"
 expect nomanifest 1 "FAIL nomanifest: no manifest produced"
 expect wrongsize 1 "FAIL wrongsize: asked for a 40x20 window and was drawn at 60x20 (manifest), 60x20 (screenshot)"

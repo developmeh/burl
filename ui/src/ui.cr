@@ -926,6 +926,9 @@ app.bold_font = Burl::UI::Fonts.load_bold || app.font
 app.oblique_font = Burl::UI::Fonts.load_oblique || app.font
 app.bold_oblique_font = Burl::UI::Fonts.load_bold_oblique || app.bold_font
 
+# The harness's screenshot, read before the swap, and a run stopped when GL made no font texture.
+shot = Burl::UI::FrameShot.new(screenshot_path, screenshot_frames, app)
+
 # Ctrl-C/X/V reach the real system clipboard from here on. Like the
 # font above this needs a live window (raylib forwards both calls to
 # GLFW, which owns this process's X11 selection), and like the font it
@@ -1460,14 +1463,14 @@ until app.leave_frame_loop?(Raylib.close_window?)
   # half of `EndDrawing` a skipped draw would lose -- and naps, which
   # yields to the handoff listener. See `MinimizedFloor`.
   Burl::UI::MinimizedFloor.pass(Raylib.window_minimized?,
-    -> { app.frame_trace.time(:composite) { composite.frame(app, idle) { app.draw_guarded } } },
+    -> { app.frame_trace.time(:composite) { composite.frame(app, idle, shot.before_swap(app.frame)) { app.draw_guarded } } },
     -> { Raylib.poll_input_events },
     -> { sleep Burl::UI::MinimizedFloor::NAP })
 
-  if screenshot_path && app.frame >= screenshot_frames
-    # Basename only, and after end_drawing: see the chdir note above for
-    # the first, and the frame-count note for the second.
-    Raylib.take_screenshot(File.basename(screenshot_path))
+  if shot.due?(app.frame)
+    # Written from the frame read before the swap (`FrameShot`), by basename:
+    # see the chdir note above.
+    shot.write!
     app.record_photographed_body!
     break
   end
