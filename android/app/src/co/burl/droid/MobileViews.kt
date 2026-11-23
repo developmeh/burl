@@ -166,14 +166,16 @@ class MobileViews(private val a: Activity, private val s: Screens) {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(s.dp(16), 0, s.dp(16), 0)
+            minimumHeight = s.dp(34)
         }
-        val words = s.text("", 12f, Palette.ACCENT, bold = true).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END }
+        // Two lines at most: the second is "Keeps running only while burl is open." while notifications are not allowed (SLEEP-3).
+        val words = s.text("", 12f, Palette.ACCENT, bold = true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
         row.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(s.text("Cancel", 12f, Palette.ACCENT).apply {
             setPadding(s.dp(12), s.dp(8), 0, s.dp(8))
             setOnClickListener { onCancel() }
         })
-        column.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(34)))
+        column.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         return Strip(column, words, fill, track)
     }
 

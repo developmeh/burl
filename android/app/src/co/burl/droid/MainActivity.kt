@@ -86,6 +86,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         // refusing a key). Before DROID-MULTI they held home's address and
         // the note carried too, which now live in each notebook's own.
         const val PREFS = "pull"
+        // SLEEP-3: the notification permission the sync job's ongoing notification needs (Android 13+).
+        const val NOTIFY_PERMISSION = "android.permission.POST_NOTIFICATIONS"
+        const val NOTIFY_REQUEST = 18
 
         // Wires every option of every answerable card to the bridge. `want`
         // is the state the tap asks for, so a doubled delivery cannot undo
@@ -182,6 +185,18 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     private val localNetwork = LocalNetwork(
         granted = { checkSelfPermission(LocalNetwork.PERMISSION) == android.content.pm.PackageManager.PERMISSION_GRANTED },
         ask = { requestPermissions(arrayOf(LocalNetwork.PERMISSION), LocalNetwork.REQUEST) })
+    // SLEEP-3: the first sync asks about notifications, once (NotifyAsk; frame z5).
+    private val notifyAsk = NotifyAsk(
+        sdk = { Build.VERSION.SDK_INT },
+        granted = { checkSelfPermission(NOTIFY_PERMISSION) == android.content.pm.PackageManager.PERMISSION_GRANTED },
+        asked = { appPrefs.getBoolean("notify_asked", false) },
+        remember = { appPrefs.edit().putBoolean("notify_asked", true).apply() },
+        sheet = { skip, proceed, dismissed ->
+            Log.i(TAG, "notify: showing the sheet")
+            showNotifySheet({ Log.i(TAG, "notify: Skip"); skip() }, { Log.i(TAG, "notify: Continue"); proceed() },
+                { Log.i(TAG, "notify: sheet closed"); dismissed() })
+        },
+        prompt = { requestPermissions(arrayOf(NOTIFY_PERMISSION), NOTIFY_REQUEST) })
     // What Back does on the screen showing; null leaves the app.
     private var back: (() -> Unit)? = null
     // When home made the fork the open copy is (Engine.held), read on the
@@ -591,6 +606,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == LocalNetwork.REQUEST) localNetwork.answered()
+        if (requestCode == NOTIFY_REQUEST) notifyAsk.answered()
     }
 
     private fun busy(words: String) = showScreen(screens.screen(screens.bar("burl", null, null),
@@ -812,7 +828,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // with a strip under the bar saying the step, how far the pull is, and
     // Cancel. The answers waiting are counted first, so the strip can say
     // what it sends before the pull reports anything.
-    private fun sync(addr: String, code: String, note: String) {
+    private fun sync(addr: String, code: String, note: String) = notifyAsk.beforeSync { startSync(addr, code, note) }
+
+    private fun startSync(addr: String, code: String, note: String) {
         clearFoot()
         if (!SyncRunner.begin(SyncCtx(tree, note, addr, signed = false))) return
         keepAlive(note)
@@ -865,10 +883,12 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         val st = syncStrip ?: return
         val sent = syncSent
         if (syncGot == null && sent != null) {
-            views.paintStrip(st, SyncWords.sending(syncWaiting, sent, syncSendTotal), SyncWords.fraction(sent, syncSendTotal))
+            views.paintStrip(st, SyncWords.stripWith(SyncWords.sending(syncWaiting, sent, syncSendTotal), notifyAsk.allowed()),
+                SyncWords.fraction(sent, syncSendTotal))
             return
         }
-        views.paintStrip(st, SyncWords.strip(syncWaiting, syncGot, syncTotal), SyncWords.fraction(syncGot, syncTotal))
+        views.paintStrip(st, SyncWords.stripWith(SyncWords.strip(syncWaiting, syncGot, syncTotal), notifyAsk.allowed()),
+            SyncWords.fraction(syncGot, syncTotal))
     }
 
     // On the engine thread, called by libburl as a sync's send goes out
@@ -1048,6 +1068,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
 
     private val multi by lazy { MultiScreens(this, screens) }
     private val synclogs by lazy { SyncLogScreens(this, screens) }
+    private val notifyScreens by lazy { NotifyScreens(this, screens) }
     private fun logFile(id: String = nb ?: "none") = File(nbDir(id), SyncLog.FILE)
     private var browse: Browse? = null
     // The frame m2 is drawn in, which m6's sheet rises over.
@@ -1665,7 +1686,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
 
     // k7: a sync with no code, signed by this phone's key. As `sync`, with
     // one more ending: home has stopped this phone (k8).
-    private fun signedSync(note: String, key: PhoneKey) {
+    private fun signedSync(note: String, key: PhoneKey) = notifyAsk.beforeSync { startSignedSync(note, key) }
+
+    private fun startSignedSync(note: String, key: PhoneKey) {
         clearFoot()
         if (!SyncRunner.begin(SyncCtx(tree, note, address(), signed = true))) return
         keepAlive(note)
@@ -1776,6 +1799,22 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     }
 
     private fun closeSheet() { sheet?.takeIf { !it.closed }?.close() }
+
+    // SLEEP-3, frame z5: the sheet before the first sync. It goes over the notebook when one is showing and over the
+    // connect screen when not: a sync typed with a code starts from the connect screen, where there is no notebook
+    // frame (found on the S24, 2026-11-23: the first build asked nothing there).
+    private fun showNotifySheet(skip: () -> Unit, proceed: () -> Unit, dismissed: () -> Unit): Boolean {
+        val frame = notebookFrame?.takeIf { it.isAttachedToWindow } ?: root
+        // The keyboard of the connect screen would cover the sheet (found on the S24): put it away first.
+        currentFocus?.let { (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(it.windowToken, 0) }
+        sheet?.takeIf { !it.closed }?.close()
+        var opened: Sheet? = null
+        val content = notifyScreens.body({ skip(); opened?.close() }, { proceed(); opened?.close() })
+        opened = Sheet(this, screens, frame, content) { dismissed() }
+        sheet = opened
+        opened.open()
+        return true
+    }
 
     // SYNCLOG y2: this notebook's syncs, newest first; a tap opens one (y3).
     private var historyFrame: FrameLayout? = null

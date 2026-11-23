@@ -48,6 +48,27 @@ object SyncWords {
 
     fun answers(n: Int): String = if (n == 1) "1 answer" else "$n answers"
 
+    // SLEEP-3: the strip, plus what it cannot promise while Android does not
+    // let burl show a notification (frame z5's note). Its own line, so the
+    // step's words keep their width.
+    fun openOnly(): String = "Keeps running only while burl is open."
+
+    fun stripWith(words: String, notificationsAllowed: Boolean): String =
+        if (notificationsAllowed) words else "$words\n${openOnly()}"
+
+    // The sheet before the first sync (frame z5, buttons as drawn: Paul on
+    // 1691, "Not now" and "Continue"; his wording rules are judgment, not
+    // letter).
+    fun notifyTitle(): String = "Let burl show sync progress?"
+
+    fun notifyBody(): String =
+        "A sync can take a minute or more. To keep going when you leave burl or the screen turns off, " +
+            "Android needs burl to show a notification while it runs. It goes away when the sync ends."
+
+    fun notifySkip(): String = "Not now"
+
+    fun notifyContinue(): String = "Continue"
+
     // The snackbar's two lines: "Synced with nixos at 14:31", then "2 answers
     // merged · 3 notes changed". A conflict home queued is named, since its
     // owner settles it there.
