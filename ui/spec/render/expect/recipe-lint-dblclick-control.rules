@@ -3,4 +3,4 @@
 # two presses, so both see one layout. Predicted: the word is selected.
 mode EditBody
 body_selection 1
-body_selection_covers 528 106
+body_selection_covers 528 128

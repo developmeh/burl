@@ -22,7 +22,7 @@ body_lines 3
 # are still at column 0 -- so the line that lost nothing is still
 # selected along with the two that did.
 body_selection 3
-body_selection_covers 417 14
+body_selection_covers 417 36
 body_selection_covers 417 36
 body_selection_covers 417 58
 footer_save unsaved - autosave in 2s

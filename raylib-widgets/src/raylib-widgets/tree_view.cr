@@ -41,6 +41,12 @@ module RaylibWidgets
 
     getter selected : Int32
 
+    # Bumped by every re-projection (`#replace_items`, and `#replace_item`
+    # when it answers true), so a caller that caches something derived from
+    # the items' titles or parents can tell when to drop it. Expanding,
+    # collapsing and selecting leave it alone.
+    getter revision : Int32 = 0
+
     def initialize(all_items : Array(T))
       @children = Hash(Int64?, Array(T)).new { |h, k| h[k] = [] of T }
       @expanded = Set(Int64).new
@@ -64,6 +70,7 @@ module RaylibWidgets
       @children.clear
       all_items.each { |item| @children[item.parent_id] << item }
       @children.each_value { |list| list.sort_by!(&.sort_key) }
+      @revision += 1
       invalidate_rows!
       count = visible_rows.size
       @selected = @selected.clamp(0, {count - 1, 0}.max)
@@ -87,6 +94,7 @@ module RaylibWidgets
       index = list.index { |held| held.id == item.id } || return false
       return false unless list[index].sort_key == item.sort_key
       list[index] = item
+      @revision += 1
       invalidate_rows!
       count = visible_rows.size
       @selected = @selected.clamp(0, {count - 1, 0}.max)

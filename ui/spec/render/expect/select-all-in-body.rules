@@ -6,5 +6,5 @@ body_selection 2
 # A pixel inside the run says the band landed on the characters rather
 # than merely being a rectangle of about the right size -- the same
 # assertion `body-selection-in-line` makes, for the same reason.
-body_selection_covers 430 14
+body_selection_covers 430 36
 footer_save unsaved - autosave in 2s

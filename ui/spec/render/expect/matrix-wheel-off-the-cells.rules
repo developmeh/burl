@@ -62,8 +62,8 @@ body_text (A) Alpha ike:do\n(A) 2026-08-23 Bravo ike:do\n(A) 2026-08-23 Charlie 
 
 # Byte for byte `matrix-tall`'s -- the unscrolled grid, after three
 # wheel notches.
-body_drawn DO 7SCHEDULE 0\n[ ] (A) Alpha(none)\nike:do\n[ ] (A) Bravo\nike:do\n[ ] (A) Charlie\nike:do\n[ ] (A) Delta\nike:do\n\nDELEGATE 0DROP 1\n(none)[ ] (C) Zulu\nike:drop\n\n\n\n\n\n
-body_lines 19
+body_drawn DO 7SCHEDULE 0\n[ ] (A) Alpha(none)\nike:do\n[ ] (A) Bravo\nike:do\n[ ] (A) Charlie\nike:do\n[ ] (A) Delta\nike:do\n\nDELEGATE 0DROP 1\n(none)[ ] (C) Zulu\nike:drop\n\n\n\n\n
+body_lines 18
 
 # DO is the only cell with anywhere to go, so it is the only one whose
 # zero can fail. The other three are pinned by `body_drawn` above.

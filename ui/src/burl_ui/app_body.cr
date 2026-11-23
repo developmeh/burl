@@ -2,6 +2,7 @@ require "raylib-cr"
 require "raylib-widgets/body_memo"
 require "raylib-widgets/body_selection"
 require "./app"
+require "./app_path_row"
 require "./body_display"
 require "./body_rows"
 require "./body_tokens"
@@ -1092,7 +1093,7 @@ module Burl
         # with -- the pane used to run to the window's edge, so an upper
         # bound cost nothing to leave out and now costs a wrong caret.
         !@body_note_id.nil? && px >= @body_pane_x && px < @body_pane_x + @body_pane_width &&
-          py >= TEXT_TOP && py < content_h
+          py >= TEXT_TOP + path_row_h && py < content_h
       end
 
       # The `[[target]]` text under the pixel (`px`, `py`), or nil --
@@ -3336,6 +3337,9 @@ module Burl
       @drawn_body_caret_y : Int32? = nil
 
       private def draw_body_pane : Nil
+        # The path row first: everything this pane draws starts below it
+        # (`#path_row_h`, in `#guidance_section_top`).
+        draw_path_row
         # CARETBOUNCE C3: a reload's reading-view keep, applied before this
         # frame lays out and draws the body (`app_caret_anchor.cr`).
         apply_deferred_caret_screen_row!

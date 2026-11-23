@@ -1,0 +1,9 @@
+# The same note in the 800x450 window's 160 px pane: Welcome > Examples >
+# Another one does not fit, so the leading ancestors give way to "..." and
+# the note itself stays. The row is still the pane's top 22 px.
+rows 6
+selected 4
+row 4 title Another one
+row 4 depth 2
+mode Tree
+region body.path 400 0 160 22

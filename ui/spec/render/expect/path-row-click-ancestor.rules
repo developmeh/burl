@@ -1,0 +1,8 @@
+# A press on "Welcome" in the path row selects that note: the tree selection
+# moves from "Another one" (row 4) to row 0, and the row now names just
+# Welcome, its own title, which is the one segment that is not a link.
+rows 6
+selected 0
+row 0 title Welcome
+mode Tree
+region body.path 400 0 640 22

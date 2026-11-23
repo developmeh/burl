@@ -5,12 +5,12 @@ mode EditBody
 remark_cards 2
 remark_card 0 3 8
 remark_card 2 1 4
-region body.remark_line 414 8 626 22
-region body.remark_line 414 228 626 22
-region body.remark_card 432 30 608 176
-region body.remark_card 432 250 608 88
-region body.remark_add 432 184 608 22
-region body.remark_add 432 316 608 22
-region body.remark_mark 413 8 3 22
-region body.remark_mark 413 228 3 22
+region body.remark_line 414 30 626 22
+region body.remark_line 414 250 626 22
+region body.remark_card 432 52 608 176
+region body.remark_card 432 272 608 88
+region body.remark_add 432 206 608 22
+region body.remark_add 432 338 608 22
+region body.remark_mark 413 30 3 22
+region body.remark_mark 413 250 3 22
 footer_save unsaved - autosave in 5s

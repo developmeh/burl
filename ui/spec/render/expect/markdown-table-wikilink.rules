@@ -29,7 +29,7 @@ body_links Getting started, Getting started
 # it shows blue pixels, not whether a click on them follows anything.
 # Two grid rows below where it was before plan 1009, which put the
 # two-row line over the table at this pane's 144px.
-body_link_covers 420 104 Getting started
+body_link_covers 420 126 Getting started
 
 # The other end of the same fact. `LINKS OUT` is populated from the
 # database (`Notes#links_out`), not from the draw, so this says the

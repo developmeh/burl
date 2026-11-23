@@ -7,3 +7,4 @@ covered_by_design context.rule panel.key_bindings 1
 covered_by_design context.header_rule panel.key_bindings 1
 # The selected row, by mode and action (app_key_bindings.cr): one down from Quit, Move the selection.
 kb_selected Tree up,down
+covered_by_design body.path panel.key_bindings 1

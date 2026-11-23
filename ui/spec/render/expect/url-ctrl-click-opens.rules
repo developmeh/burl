@@ -27,5 +27,5 @@ selected 0
 mode EditBody
 body_text see https://ex.test/a hereXStart here.
 body_links https://ex.test/a
-body_link_covers 421 43 https://ex.test/a
+body_link_covers 421 65 https://ex.test/a
 footer_save unsaved - autosave in 2s

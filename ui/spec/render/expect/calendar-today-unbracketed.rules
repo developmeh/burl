@@ -48,8 +48,8 @@ mode Tree
 format todotxt
 view calendar
 body_text (A) Ship the release due:2026-08-25\n(B) 2026-08-23 Draft the summary due:2026-08-25\n2026-08-23 Water the plants rec:1m due:2026-08-31\n(C) 2026-08-23 File the receipts due:2026-07-28\n2026-08-23 Send the invoice due:2026-09-02\n2026-08-23 Pay the tax due:2026-12-01\n2026-08-23 Book flights due:tomorrow\n2026-08-23 Renew the passport due:2026-13-45\n2026-08-23 Tidy the bench dir
-body_drawn Aug 2026 5/6\nMTWTFSS\n272829303112\n3456789\n10111213141516\n17181920212223\n24252627282930\n31123456\nDUE 5\nJul 28[ ] (C) File\nthe receipts\ndue:2026-07-28\nAug 25[ ] (A) Ship\nthe release\ndue:2026-08-25\n[ ] (B) Draft\nthe\nsummary\ndue:2026-08-25
-body_lines 19
+body_drawn Aug 2026 5/6\nMTWTFSS\n272829303112\n3456789\n10111213141516\n17181920212223\n24252627282930\n31123456\nDUE 5\nJul 28[ ] (C) File\nthe receipts\ndue:2026-07-28\nAug 25[ ] (A) Ship\nthe release\ndue:2026-08-25\n[ ] (B) Draft\nthe\nsummary
+body_lines 18
 calendar_month 2026-08
 calendar_scroll 0
 task_counts 9 open - 0 done

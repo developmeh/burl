@@ -1,0 +1,8 @@
+# Control for path-row-click-ancestor: a press on the note's own title, the
+# last segment, is not a link and selects nothing. "Another one" stays
+# selected and the row is unchanged.
+rows 6
+selected 4
+row 4 title Another one
+mode Tree
+region body.path 400 0 640 22

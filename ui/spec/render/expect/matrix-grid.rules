@@ -62,7 +62,7 @@ body_text (A) Ship the release due:2026-09-04 ike:do\n(A) 2026-08-23 Write the A
 #     put the horizontal rule under row five and twenty tasks would
 #     have put it under row twenty. A fifth task in DO changes a row of
 #     this string now, and moves nothing.
-body_drawn DO 1SCHEDU..\n[ ] (A)[ ] (A)\nShip theWrite the\nreleaseADR\ndue:202..ike:sche..\nike:do\n\n\n\n\nDELEGA..DROP 1\n[ ] (C)[ ] (C)\nAnswerTidy the\nthebench dir\nsurveyike:drop\nike:dele..\n\n\n
+body_drawn DO 1SCHEDU..\n[ ] (A)[ ] (A)\nShip theWrite the\nreleaseADR\ndue:202..ike:sche..\nike:do\n\n\n\n\nDELEGA..DROP 1\n[ ] (C)[ ] (C)\nAnswerTidy the\nthebench dir\nsurveyike:drop\nike:dele..\n\n
 
 # Nineteen, which is `#body_visible_rows` at 800x450 and is now a fact
 # about the *window* rather than about this note (#332). The grid is
@@ -72,7 +72,7 @@ body_drawn DO 1SCHEDU..\n[ ] (A)[ ] (A)\nShip theWrite the\nreleaseADR\ndue:202.
 # `10` and was a count of the fixture's own rows -- the number that
 # moved every time anybody added a task, which is the complaint the
 # ticket opens with, in a rules file.
-body_lines 19
+body_lines 18
 
 # All four cells at the top of their own contents, which is where a
 # note opens. The interesting values are in `matrix-scrolled`; this is

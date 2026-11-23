@@ -8,12 +8,12 @@ mode Tree
 remarks_marked 3
 remark_cards 1
 remark_card 1 3 8
-region body.remark_line 414 52 626 22
-region body.remark_triangle 405 60 11 6
-region body.remark_card 432 74 608 176
-region body.remark_add 432 228 608 22
-region body.remark_triangle 409 278 6 11
-region body.remark_triangle 409 322 6 11
+region body.remark_line 414 74 626 22
+region body.remark_triangle 405 82 11 6
+region body.remark_card 432 96 608 176
+region body.remark_add 432 250 608 22
+region body.remark_triangle 409 300 6 11
+region body.remark_triangle 409 344 6 11
 footer_chip nav
 body_drawn Release checklist\n\n- Run just check before the tag\n3 remarks on this line\n23Aug2026 14:32 UTC\nis this still true after the 542 rebuild or did the page count move?\n23Aug2026 14:33 UTC\nyes re-measured on 3bdcc200 and the rules line still holds\n23Aug2026 14:34 UTC\nthen note it in HANDOFF under the standing facts\n+ add remark\n- Tag v1.64.0 once the check is green\n- Write the changelog from the merge bodies\n\nShip after the check is green. The release notes go to the list and the tag goes to sr.ht\nlast.
 footer_save unsaved - autosave in 5s

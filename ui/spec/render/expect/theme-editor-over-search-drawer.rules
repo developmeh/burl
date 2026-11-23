@@ -42,3 +42,4 @@ covered_by_design context.header_rule panel.theme_editor 1
 # context rules above. 22 px, frame 15's figure, did not fit here at all.
 covered_by_design divider panel.theme_editor 1
 covered_by_design body panel.theme_editor 1
+covered_by_design body.path panel.theme_editor 1

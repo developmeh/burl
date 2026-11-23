@@ -5,7 +5,7 @@
 # leaving the editor keeps the offset.
 mode Tree
 guidance_scroll 8 18 10
-region body.guidance 416 10 624 260
-region body.guidance.scrollbar 1046 34 6 232
-region body.scrollbar 1046 278 6 498
+region body.guidance 416 32 624 260
+region body.guidance.scrollbar 1046 56 6 232
+region body.scrollbar 1046 300 6 476
 footer_save unsaved - autosave in 5s

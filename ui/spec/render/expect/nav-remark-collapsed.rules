@@ -7,9 +7,9 @@
 mode Tree
 remarks_marked 3
 remark_cards 0
-region body.remark_triangle 409 58 6 11
-region body.remark_triangle 409 102 6 11
-region body.remark_triangle 409 146 6 11
+region body.remark_triangle 409 80 6 11
+region body.remark_triangle 409 124 6 11
+region body.remark_triangle 409 168 6 11
 # CONTEXT's toggle is drawn in the reading view now, which draws cards.
 annotations_toggle [expand all]
 footer_chip nav

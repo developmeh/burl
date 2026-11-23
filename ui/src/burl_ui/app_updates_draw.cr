@@ -311,7 +311,10 @@ module Burl
       def updates_back_bounds : Tuple(Int32, Int32, Int32, Int32)?
         w = measure_text(UpdatesFace::BACK, UPDATES_META_PX) + 16
         x = UpdatesFace.back_x(@body_pane_x, @body_pane_width, w) || return nil
-        {x, virtual_header_top, w, ROW_HEIGHT}
+        # Below the path row, over the end of the note's first line (`#path_row_h`
+        # moves the note down, and a press above `TEXT_TOP + path_row_h` is not
+        # in the body pane, so a link on the row could not be pressed).
+        {x, virtual_header_top + path_row_h, w, ROW_HEIGHT}
       end
 
       # A press on the link, and only inside the pane: in a narrow window

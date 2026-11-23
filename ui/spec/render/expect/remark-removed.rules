@@ -10,6 +10,6 @@ annotations 2
 annotation 0 | mine at the desk 2
 annotation 1 | third line remarked 1
 footer_file scenario.burl - 430.1 KB - 6 notes - 2 remarked lines
-region body.remark_undo 536 96 24 22
-region body.remark_card 432 30 608 154
+region body.remark_undo 536 118 24 22
+region body.remark_card 432 52 608 154
 footer_save unsaved - autosave in 5s

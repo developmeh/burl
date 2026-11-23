@@ -9,6 +9,6 @@ region_count body.seen_change 4
 author_card tone ink
 author_card lines 1
 author_card line 0 you . lenovo
-author_card at 402 146 300 28
+author_card at 402 168 300 28
 region_count body.author_card 1
 footer_save unsaved - autosave in 4s

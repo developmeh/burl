@@ -11,9 +11,9 @@ seen_view true
 unseen Welcome
 region_count footer.changes 1
 region_count body.seen_change 4
-region body.seen_change 400 8 640 22
-region body.seen_change 400 52 640 22
+region body.seen_change 400 30 640 22
 region body.seen_change 400 74 640 22
 region body.seen_change 400 96 640 22
+region body.seen_change 400 118 640 22
 body_drawn [ ] (A) Run just check +release\n[ ] (A) Tag v1.64.0 +release\n[ ] (B) Write the changelog +release\n[ ] (B) Write the changelog from the merge bodies +release\n[ ] (B) Push to sr.ht +release\n[ ] (C) Ship after the check is green +release
 footer_save unsaved - autosave in 5s

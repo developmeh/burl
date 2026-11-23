@@ -26,9 +26,9 @@ body_text mine at the desk
 # recorded as four 1px edges (top, bottom, left, right). Read off this
 # frame: DARKGRAY on all four edges at (402,30) (557,105) (402,60)
 # (557,60), with page one pixel inside and outside the ring.
-region body.conflict_hover 402 30 156 76
-region body.conflict_hover.border 402 30 156 1
-region body.conflict_hover.border 402 105 156 1
-region body.conflict_hover.border 402 31 1 74
-region body.conflict_hover.border 557 31 1 74
+region body.conflict_hover 402 52 156 76
+region body.conflict_hover.border 402 52 156 1
+region body.conflict_hover.border 402 127 156 1
+region body.conflict_hover.border 402 53 1 74
+region body.conflict_hover.border 557 53 1 74
 footer_save unsaved - autosave in 5s

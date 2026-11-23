@@ -23,4 +23,4 @@ row 1 title Getting started
 
 # Taller than the collapsed frame by the four wrapped rows plus the
 # air under them.
-region body.guidance 416 10 144 143
+region body.guidance 416 32 144 143

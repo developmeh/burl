@@ -15,9 +15,9 @@ annotations 2
 annotation 0 | mine at the desk 2
 annotation 1 | third line remarked 1
 footer_file 1 remark removed elsewhere
-region body.remark_card 432 30 608 154
+region body.remark_card 432 52 608 154
 # R4's undo control, read off this recording (2026-11-16): the same row,
 # y and size as remark-removed's 536 96 24 22, 14 px right because
 # "removed elsewhere - " is wider than "remark removed - ".
-region body.remark_undo 550 96 24 22
+region body.remark_undo 550 118 24 22
 footer_save unsaved - autosave in 5s

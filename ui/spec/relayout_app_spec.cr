@@ -34,7 +34,10 @@ class Burl::UI::App
 
   def rl_geometry!(window_w : Int32, rows : Int32 = 30, tree : Int32 = 300) : Nil
     @window_w = window_w
-    @visible_rows = rows
+    # `rows` is how many rows of the body the examples mean to have, so the
+    # path row above an open note (DESK-TREENAV) is added back: the window
+    # is one row taller, and `#body_visible_rows` still comes out at `rows`.
+    @visible_rows = rows + path_row_rows
     apply_pane_row!(tree)
     recompute_body_wrap!
   end

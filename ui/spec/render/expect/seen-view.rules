@@ -13,8 +13,8 @@ region_count body.seen_tint 0
 # The bar is the pane's first three pixels, so each row starts at x 400:
 # F4b drew it at 390-392, where the body's scissor clipped it to nothing
 # and a count alone still passed. Paul moved it into the pane (2026-10-14).
-region body.seen_change 400 52 640 22
-region body.seen_change 400 96 640 22
+region body.seen_change 400 74 640 22
 region body.seen_change 400 118 640 22
 region body.seen_change 400 140 640 22
+region body.seen_change 400 162 640 22
 footer_save unsaved - autosave in 5s

@@ -101,3 +101,4 @@ region panel.settings.border 339 11 1 268
 # both of the context column's rules (`App#host_panel_bounds`, app_kit.cr).
 covered_by_design context.rule panel.settings 1
 covered_by_design context.header_rule panel.settings 1
+covered_by_design body.path panel.settings 1

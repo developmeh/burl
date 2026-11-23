@@ -7,8 +7,8 @@ annotations_toggle [collapse all]
 remark_cards 2
 remark_card 0 3 8
 remark_card 2 1 4
-region body.remark_card 432 30 608 176
-region body.remark_card 432 250 608 88
+region body.remark_card 432 52 608 176
+region body.remark_card 432 272 608 88
 region context.annotations.toggle 1214 250 60 22
 annotations 3
 footer_save unsaved - autosave in 2s

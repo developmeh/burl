@@ -4802,8 +4802,10 @@ module Burl
         # Plan 409 slice 4's `changes` chip is the second such target, on
         # the same terms; `#footer_target_clicked!` asks both.
         # The footer's targets, then a recipe's RUN bar and panel (plan 430
-        # slice 3), in one call so this router keeps its branch count.
-        return if footer_or_run_clicked!(px, py)
+        # slice 3), and the row above the open note (DESK-TREENAV: inside the
+        # body pane's rectangle and not the body, `#in_body_pane?` starts
+        # below it), in one call so this router keeps its branch count.
+        return if pane_chrome_clicked!(px, py)
         # The search drawer (#496), before every pane arm because it is
         # in none of them: the strip sits below `content_h`, where no
         # pane reaches, and a press in it is a toggle, a field or a chip.
@@ -7020,7 +7022,7 @@ module Burl
           panes: @panes,
           in_body_pane: in_body_pane?(mx, my),
           on_search_surface: on_search_surface?(mx, my),
-          on_footer_target: in_footer_marked?(mx, my) || in_footer_changes?(mx, my) || in_footer_bell?(mx, my))
+          on_footer_target: in_footer_marked?(mx, my) || in_footer_changes?(mx, my) || in_footer_bell?(mx, my) || path_row_hit?(mx, my))
         in PressRoute::TreePress::ClickDrawer
           handle_click(mx, my) if Raylib::MouseButton::Left.pressed?
           handle_right_click(mx, my) if Raylib::MouseButton::Right.pressed?

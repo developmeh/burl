@@ -29,9 +29,9 @@ body_drawn A long address in its\nown paragraph:\n\nhttps://github.com/\nninjapa
 # click target across its rows, which is what makes a wrapped address
 # still an address.
 body_links https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760, https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760, https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760, https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760, https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760, https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760, burl://note/0de00000000000000000000000000002, burl://note/0de00000000000000000000000000002, burl://note/0de00000000000000000000000000002
-body_link_covers 421 87 https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760
+body_link_covers 421 109 https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760
 body_link_covers 421 175 https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760
-body_link_covers 421 285 burl://note/0de00000000000000000000000000002
+body_link_covers 421 307 burl://note/0de00000000000000000000000000002
 body_link_covers 421 307 burl://note/0de00000000000000000000000000002
 
 # The Open line itself: nothing laid out past the column's edge.

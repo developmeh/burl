@@ -17,5 +17,5 @@ mode Tree
 row 0 title Welcome
 format plain
 body_links https://ex.test/a
-body_link_covers 486 21 https://ex.test/a
+body_link_covers 486 43 https://ex.test/a
 footer_save unsaved - autosave in 5s

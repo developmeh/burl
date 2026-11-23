@@ -37,3 +37,4 @@ region panel.settings 39 3 302 428
 # Since plan 1501 slice 3-2 (the "Key bindings..." row) the panel starts at
 # y 3, not -1, so it covers the divider only in part, and the coverage rule
 # does not count a layout region it hides only in part: no declaration.
+covered_by_design body.path panel.settings 1

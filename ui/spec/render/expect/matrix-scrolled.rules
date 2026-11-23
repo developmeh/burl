@@ -67,11 +67,11 @@ body_text (A) Alpha ike:do\n(A) 2026-08-23 Bravo ike:do\n(A) 2026-08-23 Charlie 
 #     affordance: there is no thumb drawn beside a cell, so this number
 #     and the text starting mid-task are the two things that say the
 #     cell is scrolled.
-body_drawn DO 7SCHEDULE 0\nike:do(none)\n[ ] (A) Charlie\nike:do\n[ ] (A) Delta\nike:do\n[ ] (A) Echo\nike:do\n[ ] (A) Foxtrot\n\nDELEGATE 0DROP 1\n(none)[ ] (C) Zulu\nike:drop\n\n\n\n\n\n
+body_drawn DO 7SCHEDULE 0\nike:do(none)\n[ ] (A) Charlie\nike:do\n[ ] (A) Delta\nike:do\n[ ] (A) Echo\nike:do\n[ ] (A) Foxtrot\n\nDELEGATE 0DROP 1\n(none)[ ] (C) Zulu\nike:drop\n\n\n\n\n
 
 # Unchanged, which is the geometry half of the same claim: a cell
 # scrolls *inside* itself and the grid it sits in does not move a pixel.
-body_lines 19
+body_lines 18
 
 # Three rows, which is `MATRIX_WHEEL_ROWS` -- the same `-(wheel * 3)`
 # the tree, the body pane, the find panel, the file browser and the

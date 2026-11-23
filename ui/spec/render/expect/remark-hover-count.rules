@@ -10,9 +10,9 @@ remark_count 2
 remark_plus false
 remarks_marked 2
 remarked_lines 2
-region body.line_hover 414 8 626 22
-region body.remark_count 987 12 49 12
-region body.remark_mark 413 8 3 22
-region body.remark_mark 413 52 3 22
+region body.line_hover 414 30 626 22
+region body.remark_count 987 34 49 12
+region body.remark_mark 413 30 3 22
+region body.remark_mark 413 74 3 22
 footer_file scenario.burl - 430.1 KB - 6 notes - 2 remarked lines
 footer_save unsaved - autosave in 5s

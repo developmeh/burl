@@ -8,4 +8,4 @@ mode EditGuidance
 footer_save guidance not saved
 
 # The line under the box, one row at this width.
-region body.guidance.error 422 124 407 22
+region body.guidance.error 422 146 407 22

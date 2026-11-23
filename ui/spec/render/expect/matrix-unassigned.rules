@@ -33,8 +33,8 @@ body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the
 # renderer that gave up. It does not -- the header, the count and the
 # cell's own rules bound it, and "you have nothing to delegate" is
 # exactly as true in a big box as in a small one.
-body_drawn DO 0SCHEDU..\n(none)(none)\n\n\n\n\n\n\n\n\nDELEGA..DROP 0\n(none)(none)\n\n\n\n\n\n\n
-body_lines 19
+body_drawn DO 0SCHEDU..\n(none)(none)\n\n\n\n\n\n\n\n\nDELEGA..DROP 0\n(none)(none)\n\n\n\n\n\n
+body_lines 18
 matrix_scroll do 0
 
 # Three open and one done, from `Burl::Tasks` reading the same note the

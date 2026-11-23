@@ -67,9 +67,9 @@ body_text (A) Alpha ike:do\n(A) 2026-08-23 Bravo ike:do\n(A) 2026-08-23 Charlie 
 #     somebody scrolled, which is `@body_scroll`'s own rule next door:
 #     arriving at a different note starts at the top, a note that
 #     changed under the reader does not.
-body_drawn DO 6SCHEDULE 0\nike:do(none)\n[ ] (A) Delta\nike:do\n[ ] (A) Echo\nike:do\n[ ] (A) Foxtrot\nike:do\n[ ] (A) Golf\n\nDELEGATE 0DROP 2\n(none)[ ] (A) Charlie\nike:drop\n[ ] (C) Zulu\nike:drop\n\n\n\n
+body_drawn DO 6SCHEDULE 0\nike:do(none)\n[ ] (A) Delta\nike:do\n[ ] (A) Echo\nike:do\n[ ] (A) Foxtrot\nike:do\n[ ] (A) Golf\n\nDELEGATE 0DROP 2\n(none)[ ] (A) Charlie\nike:drop\n[ ] (C) Zulu\nike:drop\n\n\n
 
-body_lines 19
+body_lines 18
 
 # Unmoved by the drag, which is the sentence above stated as a number.
 matrix_scroll do 3
