@@ -27,6 +27,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *router* (attach _PATH_[=_NAME_]|detach _NAME_|pause _NAME_|resume _NAME_|compact [_NAME_]|list)++
 *burl-backend* *router* (pairs|accept _ID_|refuse _ID_|stop _NAME_ _KEY_|start _NAME_ _KEY_|remove-link _NAME_ _KEY_)++
 *burl-backend* *router* lan (on|off|status)++
+*burl-backend* *router* menu++
 *burl-backend* *roots* _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]++
 *burl-backend* *fetch* _URL_ _DESTINATION_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._] [--resume=true|false]++
 *burl-backend* *related* _PATH_ _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]++
@@ -385,6 +386,16 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	applied to a running one, so *lan on* says it takes effect when the
 	router service restarts. An explicit *--bind* wins over it. *status*
 	prints the saved choice and where the running service is bound.
+
+*router* *menu*
+	Print one line of JSON saying what the macOS menu bar item for the router
+	shows: *title* (for example "burl router - serving 2 notebooks"),
+	*running*, *serving* (notebooks being served, not notebooks attached),
+	*waiting* (phones waiting to pair), *attention* (true when *waiting* is
+	above 0) and *socket* (the control socket the helper sends *stop* to).
+	With no router service running it prints *running* false and exits 0. It
+	changes nothing; the menu bar helper in *burl router.app* calls it, and
+	you can call it to see what the helper will draw.
 
 *router* (*stop*|*start*) _NAME_ _KEY_
 	*stop* refuses the phone with root fingerprint _KEY_ in notebook _NAME_ and
