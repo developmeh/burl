@@ -1033,26 +1033,6 @@ module Burl
         log("200 / (home)")
       end
 
-      # The key itself, and **deliberately not the fingerprint**.
-      #
-      # A host that stated its own fingerprint would be asking to be
-      # believed about the one thing the client must check for itself: the
-      # whole mechanism is that the client derives the fingerprint from
-      # bytes it was handed and compares it with what a person read off
-      # this machine's screen. Sending the answer alongside the working
-      # would let a client compare a claim against itself and pass.
-      private def serve_host_key(context : HTTP::Server::Context) : Nil
-        context.response.content_type = "application/json"
-        JSON.build(context.response) do |json|
-          json.object do
-            json.field "v", 1
-            json.field "key", @host_key.hex
-            json.field "name", host_name
-          end
-        end
-        log("200 /host")
-      end
-
       private def serve_roots(context : HTTP::Server::Context) : Nil
         roots = @database.merkle.roots
         context.response.content_type = "application/json"
