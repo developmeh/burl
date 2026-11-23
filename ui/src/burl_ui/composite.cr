@@ -1,5 +1,6 @@
 require "raylib-cr/rlgl"
 require "./app"
+require "./frame_shot"
 
 module Burl
   module UI
@@ -334,11 +335,17 @@ module Burl
       # Takes the body as a block rather than the `App` so that this
       # class never learns what a frame contains -- it owns *when* to
       # draw, and `ui.cr` keeps owning *what*.
-      def frame(app : App, idle : Bool, & : -> Nil) : Nil
+      #
+      # `before_swap` runs once, inside the open draw, after the frame is
+      # on the framebuffer and before `Raylib.end_drawing` swaps it. It is
+      # the only point where the frame can be read back: once swapped, the
+      # back buffer is undefined (the screenshot harness reads it here).
+      def frame(app : App, idle : Bool, before_swap : Proc(Nil)? = nil, & : -> Nil) : Nil
         unless @enabled
           Raylib.begin_drawing
           Raylib.clear_background(Palette.background)
           yield
+          before_swap.try(&.call)
           Raylib.end_drawing
           @redraws += 1
           return
@@ -353,6 +360,7 @@ module Burl
           Raylib.begin_drawing
           Raylib.clear_background(Palette.background)
           yield
+          before_swap.try(&.call)
           Raylib.end_drawing
           @redraws += 1
           return
@@ -371,6 +379,7 @@ module Burl
 
         Raylib.begin_drawing
         present(target)
+        before_swap.try(&.call)
         Raylib.end_drawing
       end
 
