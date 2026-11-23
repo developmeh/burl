@@ -249,6 +249,9 @@
           # scrolls to the screen's foot (D4).
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/EngineThread.kt test/EngineThreadTest.kt -d engine-test.jar
           java -cp engine-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar EngineThreadTestKt
+          # SLEEP-1: a sync belongs to the process, not to the Activity.
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/SyncRunner.kt test/SyncRunnerTest.kt -d syncrunner-test.jar
+          java -cp syncrunner-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar SyncRunnerTestKt
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/SheetGeometry.kt test/SheetGeometryTest.kt -d sheet-test.jar
           java -cp sheet-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar SheetGeometryTestKt
           # Every regex the app compiles, compiled again with ICU4C, the
