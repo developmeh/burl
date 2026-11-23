@@ -83,6 +83,12 @@ fun main() {
     check("a row not on the phone says so", Found.line(routed!!, null), "on desk · not on this phone yet")
     check("a row on the phone names it", Found.line(routed, Found.onPhone(routed, listOf(plans, recipes))?.label),
         "on desk · Recipes is on this phone · tap to add another part")
+    // o4 (REVIEW 1672): a notebook this phone keeps a pairing for is added
+    // with no code, and its row says so before the tap.
+    check("a row the phone keeps a pairing for needs no code", Found.line(routed, null, paired = true),
+        "on desk · paired · no code needed")
+    check("a paired row on the phone still says paired", Found.line(routed, "Recipes", paired = true),
+        "on desk · paired · no code needed")
     check("a row matches its notebook by address, a trailing slash aside",
         Found.onPhone(Found.row("burl on nixos", "192.168.1.42", 7373, emptyMap())!!, listOf(recipes, plans)), plans)
 

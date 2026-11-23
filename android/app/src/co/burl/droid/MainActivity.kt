@@ -53,6 +53,12 @@ object Engine {
     external fun forget(store: String, fingerprint: String, notebook: String): String
     external fun connect(baseUrl: String, code: String, appDir: String, store: String, key: PhoneKey?, raw: ByteArray?, name: String?): String
     external fun bindKept(dir: String): String
+    // o4 (REVIEW 1672): the pairing this phone keeps for what home serves,
+    // found with a signed GET /host, and the add made with it, no code.
+    external fun keptAt(baseUrl: String, store: String, key: PhoneKey, raw: ByteArray, name: String): String
+    external fun offerKept(baseUrl: String, appDir: String, store: String, key: PhoneKey, raw: ByteArray, name: String): String
+    external fun pullKept(baseUrl: String, note: String, path: String, appDir: String, key: PhoneKey, raw: ByteArray, name: String,
+                          progress: PullProgress?): String
     external fun pairAsk(baseUrl: String, code: String, appDir: String, key: PhoneKey, raw: ByteArray, name: String): String
     external fun pairPoll(store: String, dir: String, key: PhoneKey, raw: ByteArray, name: String): String
     external fun pairCancel(): String
@@ -581,6 +587,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
 
     private fun offer(addr: String, code: String) {
         busy("Asking home what it holds…")
+        keptAdd = null // a code add pulls with the code (o4's is offerKept)
         engine.execute {
             if (adding) connectForAdd(addr, code)
             val answer = Engine.offer(baseUrl(addr), code, applicationInfo.dataDir)
@@ -641,8 +648,13 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                     KeyWords.Next.ACCEPTED -> {
                         p.state = MobileViews.PairTone.ACCEPTED
                         val id = File(p.dir).name
-                        getSharedPreferences(Notebooks.prefsName(id), MODE_PRIVATE).edit()
-                            .putString("home", p.home).putBoolean("stopped", false).apply()
+                        // The chip keeps the name home's /host sent at the
+                        // offer ("Home sends its name"); the root's name is
+                        // only a fallback. At the 2026-11-22 device run an
+                        // Accept renamed the chip, and a kept add did not.
+                        val nbPrefs = getSharedPreferences(Notebooks.prefsName(id), MODE_PRIVATE)
+                        nbPrefs.edit().apply { if (nbPrefs.getString("home", null) == null) putString("home", p.home) }
+                            .putBoolean("stopped", false).apply()
                         if (id == nb) readPaired()
                     }
                     KeyWords.Next.REFUSED -> { p.state = MobileViews.PairTone.ENDED; p.refused = true }
@@ -741,8 +753,11 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             // file or directory" for nb1/phone.burl.pulling.part).
             val target = copyFile().also { it.parentFile?.mkdirs() }
             cancelRequested = false; loggedAt = 0L
-            val answer = Engine.pull(baseUrl(addr), code, note, target.path, applicationInfo.dataDir, pullProgress)
-            Log.i(TAG, "pull $note from $addr: $answer")
+            val kept = keptAdd?.takeIf { adding }
+            val answer = if (kept != null)
+                Engine.pullKept(baseUrl(addr), note, target.path, applicationInfo.dataDir, kept, kept.publicKey, deviceName(), pullProgress)
+            else Engine.pull(baseUrl(addr), code, note, target.path, applicationInfo.dataDir, pullProgress)
+            Log.i(TAG, "pull $note from $addr${if (kept != null) " (signed, kept pairing)" else ""}: $answer")
             if (!answer.startsWith("ok:")) {
                 runOnUiThread {
                     if (target.exists()) Toast.makeText(this, "Kept the copy you had.", Toast.LENGTH_LONG).show()
@@ -754,6 +769,10 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             prefs.edit().putString("note", note).apply()
             markSynced()
             val added = adding
+            if (kept != null) {
+                Log.i(TAG, "pull: the kept pairing binds the new notebook: ${Engine.bindKept(pairDir())}")
+                keptAdd = null
+            }
             openNotebook()
             if (added) afterAdd(addr, code, note)
         }
@@ -996,6 +1015,13 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // True from "Add a notebook" until the new notebook is pulled, or the
     // add is left; `nb` is the new one meanwhile.
     @Volatile private var adding = false
+    // o4: found rows this phone keeps a pairing for, by base URL: true once
+    // a signed GET /host found one, false while asking or when it needs a
+    // code. UI thread only.
+    private val keptRows = mutableMapOf<String, Boolean>()
+    // The key an add made with a kept pairing pulls with (offerKept), or
+    // null for an add made with a code.
+    @Volatile private var keptAdd: PhoneKey? = null
 
     // When a notebook last synced, kept in its preferences after every pull
     // and sync that worked, for m2's cards (only the open copy can be asked).
@@ -1057,24 +1083,78 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         showScreen(list.view) { cancelAdd() }
         val others = books.ids.map { book(it) }
         stopBrowse()
+        keptRows.clear() // asked afresh each time: a pairing made or forgotten since counts
         localNetwork.beforeConnect {
-            browse = Browse(this) { rows ->
+            var shown: Collection<Found.Row> = emptyList()
+            fun paint() {
                 list.rows.removeAllViews()
-                list.status.text = if (rows.isEmpty()) "On this network · looking…" else "On this network"
-                for (row in rows.values) {
+                list.status.text = if (shown.isEmpty()) "On this network · looking…" else "On this network"
+                for (row in shown) {
                     val there = Found.onPhone(row, others)
-                    list.rows.addView(multi.foundRow(row, Found.line(row, there?.label)) {
-                        pickFound(row)
-                    }, screens.lp(top = 10, side = 0))
+                    val paired = keptRows[row.baseUrl] == true
+                    list.rows.addView(multi.foundRow(row, Found.line(row, there?.label, paired), { pickFound(row) }, paired),
+                        screens.lp(top = 10, side = 0))
                 }
+            }
+            browse = Browse(this) { rows ->
+                shown = rows.values
+                paint()
+                probeKept(rows.values) { paint() }
             }.also { it.start() }
+        }
+    }
+
+    // o4 (REVIEW 1672): asks each found row once, with this phone's
+    // signature, whether it keeps a pairing for the notebook that row serves
+    // now (a signed GET /host, LINK-2c). Rows it does are repainted "paired ·
+    // no code needed". A phone with no key asks nothing.
+    private fun probeKept(rows: Collection<Found.Row>, repaint: () -> Unit) {
+        val fresh = rows.filter { it.baseUrl !in keptRows }
+        if (fresh.isEmpty()) return
+        fresh.forEach { keptRows[it.baseUrl] = false }
+        engine.execute {
+            val key = if (appPrefs.getString("nokey", null) != null) null else (loadKey() as? PhoneKey.Loaded.Ok)?.key
+            if (key == null) return@execute
+            val name = deviceName()
+            for (row in fresh) {
+                val answer = Engine.keptAt(row.baseUrl, store, key, key.publicKey, name)
+                Log.i(TAG, "kept at ${row.baseUrl}: ${answer.take(120)}")
+                if (answer.startsWith("ok:{")) runOnUiThread { keptRows[row.baseUrl] = true; repaint() }
+            }
         }
     }
 
     private fun stopBrowse() { browse?.stop(); browse = null }
 
+    // o4: a found row this phone keeps a pairing for goes straight to the
+    // picker, signed: no code, no Accept. Anything that stops it (home now
+    // refuses the key, or serves another notebook) falls back to the code.
+    private fun offerKept(row: Found.Row) {
+        stopBrowse()
+        prefs.edit().putString("address", row.baseUrl).apply()
+        busy("Asking home what it holds…")
+        engine.execute {
+            val key = (loadKey() as? PhoneKey.Loaded.Ok)?.key
+            val answer = if (key == null) "error:no key"
+                else Engine.offerKept(row.baseUrl, applicationInfo.dataDir, store, key, key.publicKey, deviceName())
+            Log.i(TAG, "offer ${row.baseUrl} with the kept pairing: ${answer.take(80)}")
+            runOnUiThread {
+                if (key == null || !answer.startsWith("ok:")) {
+                    keptRows[row.baseUrl] = false
+                    pickFound(row, withCode = true)
+                    return@runOnUiThread
+                }
+                val offered = Offer.parse(answer.removePrefix("ok:"))
+                prefs.edit().putString("home", offered.name).apply()
+                keptAdd = key
+                pick(row.baseUrl, "", offered)
+            }
+        }
+    }
+
     // m3r-add-code: the code for a notebook found on this network.
-    private fun pickFound(row: Found.Row) {
+    private fun pickFound(row: Found.Row, withCode: Boolean = false) {
+        if (!withCode && keptRows[row.baseUrl] == true) { offerKept(row); return }
         stopBrowse()
         prefs.edit().putString("address", row.baseUrl).apply()
         showScreen(screens.connect(row.baseUrl, Purpose.Offer, null, back = { showFound() },

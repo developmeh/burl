@@ -327,4 +327,33 @@ describe "Burl::PhoneEngine pairings per (home, notebook id) (plan 1507, LINK-A)
       end
     end
   end
+
+  it "returns only the pairing for the notebook home serves, even when home admits the key for it (o4)" do
+    plink_env do |app|
+      machine = plink_signer("nixos")
+      host_key = Burl::Serve::HostKey.generate
+      phone = plink_signer("Galaxy S24")
+      first = File.join(app, "notebooks", "nb1")
+      second = File.join(app, "notebooks", "nb2")
+      Dir.mkdir_p(first)
+      Dir.mkdir_p(second)
+      port = 0
+      notebook_a = ""
+      plink_home(machine, host_key: host_key) do |home|
+        port = home.host.address.not_nil!.port
+        notebook_a = home.notebook
+        plink_add(home, app, first, phone)
+      end
+      plink_home(machine, port, host_key: host_key) do |other|
+        plink_add(other, app, second, phone) # the key is now linked for B too
+        Burl::PhoneEngine.kept_at(other.host.base_url, app, phone).not_nil!.notebook.should eq(other.notebook)
+
+        # Forget B's: home still admits the key for B, and A's record sits at
+        # this very address, but it is not B's, so there is none to use.
+        Burl::PhoneEngine.forget!(app, Burl::PhoneEngine::Key.new(machine.root.fingerprint, other.notebook))
+        Burl::PhoneEngine.pairing(app, Burl::PhoneEngine::Key.new(machine.root.fingerprint, notebook_a)).should_not be_nil
+        Burl::PhoneEngine.kept_at(other.host.base_url, app, phone).should be_nil
+      end
+    end
+  end
 end
