@@ -407,7 +407,7 @@ module Burl
           receive_enabled: @serve_receive,
           forks_enabled: true,
           home_root: -> { link_home },
-          stopped: ->(fingerprint : String) { serve_stopped_list.stopped?(fingerprint) },
+          stopped: ->(fingerprint : String) { serve_stopped_list.stopped?(fingerprint, stop_notebook) },
           fork_exe: fork_exe)
       end
 

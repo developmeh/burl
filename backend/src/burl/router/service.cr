@@ -1,4 +1,5 @@
 require "json"
+require "base64"
 require "socket"
 require "./settings"
 require "./socket_path"
@@ -23,6 +24,22 @@ module Burl
       # serves nothing, so it compacts nothing.
       def compact(name : String?, force : Bool) : Array(Compacted)
         [] of Compacted
+      end
+
+      # The pair requests waiting in the notebooks it serves (plan 1629,
+      # ROUTER-3). The default serves nothing, so nothing waits.
+      def pairs : Array(Pending)
+        [] of Pending
+      end
+
+      # Accepts request `id` with home's half, signed by the caller, and
+      # refuses it; each says which notebook it was in.
+      def accept_pair(id : String, half : Bytes) : String
+        raise Refused.new("no pair request #{id} is waiting: this serves no notebook")
+      end
+
+      def refuse_pair(id : String) : String
+        raise Refused.new("no pair request #{id} is waiting: this serves no notebook")
       end
     end
 
@@ -71,6 +88,29 @@ module Burl
       end
 
       def initialize(@name : String, @state : String, @bytes_before : Int64, @bytes_after : Int64, @seconds : Float64)
+      end
+    end
+
+    # A pair request waiting in a notebook, and what a caller needs to
+    # answer it: `notebook_id` and `asker` are what home's half signs, and
+    # `home` is the root the service reads for that file, so the caller
+    # can tell it holds the right key before it signs. `home` is nil when
+    # the service reads no identity for the file.
+    struct Pending
+      include JSON::Serializable
+
+      getter notebook : String
+      getter path : String
+      getter notebook_id : String?
+      getter id : String
+      getter asker : String
+      getter asker_name : String
+      getter address : String
+      getter home : String?
+      getter seconds_left : Int32
+
+      def initialize(@notebook : String, @path : String, @notebook_id : String?, @id : String, @asker : String,
+                     @asker_name : String, @address : String, @home : String?, @seconds_left : Int32)
       end
     end
 
@@ -192,12 +232,24 @@ module Burl
         when "pause"   then pause(argument(request, "name")).to_json
         when "resume"  then resume(argument(request, "name")).to_json
         when "compact" then compact(request["name"]?.try(&.as_s?), request["force"]?.try(&.as_s?) == "true").to_json
-        else                raise Refused.new("#{command.inspect} is not a router command; they are list, attach, detach, pause, resume and compact")
+        when "pairs"   then @hosting.pairs.to_json
+        when "accept"  then accept(argument(request, "id"), argument(request, "half")).to_json
+        when "refuse"  then {notebook: @hosting.refuse_pair(argument(request, "id"))}.to_json
+        else                raise Refused.new("#{command.inspect} is not a router command; they are list, attach, detach, pause, resume, compact, pairs, accept and refuse")
         end
       end
 
       private def argument(request : Hash(String, JSON::Any), key : String) : String
         request[key]?.try(&.as_s?) || raise Refused.new(%(this command needs "#{key}"))
+      end
+
+      private def accept(id : String, half : String) : {notebook: String}
+        bytes = begin
+          Base64.decode(half)
+        rescue Base64::Error
+          raise Refused.new("a half is base64 text")
+        end
+        {notebook: @hosting.accept_pair(id, bytes)}
       end
 
       # Runs in this process's one thread, so while it runs the router

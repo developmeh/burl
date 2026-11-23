@@ -243,8 +243,30 @@ module Burl
       # request has expired or was answered, and `Identity::SignRefused`
       # as `Link.sign_half!` does.
       def accept_pair!(id : String, signer : Identity::Signs) : Nil
+        accept!(id, signer.root) { |statement| signer.sign(statement) }
+      end
+
+      # Accept with a half signed elsewhere (plan 1629, ROUTER-3): the router
+      # service holds no key, so `burl-backend router accept` signs home's
+      # half with the caller's own agent and sends it here. The half is
+      # checked against home's root as this file reads it before anything is
+      # written, so a half from another key, or for another request, writes
+      # nothing. Raises `ArgumentError` as `#accept_pair!` does.
+      def accept_pair_half!(id : String, half : Bytes) : Nil
+        home = @home_root.call || raise ArgumentError.new(PAIR_NO_HOME)
+        accept!(id, home) do |statement|
+          unless Identity.verify?(home.public_key, statement, half)
+            raise ArgumentError.new("that half is not #{home.fingerprint}'s signature for this request in this notebook, so nothing was written")
+          end
+          half
+        end
+      end
+
+      # The block is given the statement home signs and answers with home's
+      # half, which is what gets written. Each way of accepting decides
+      # only how that half is made, so none can skip the checks here.
+      private def accept!(id : String, home : Identity::Root, & : Bytes -> Bytes) : Nil
         request = @pair_requests.waiting_request(id) || raise ArgumentError.new("that request is gone: it expired, or was answered")
-        home = signer.root
         asker = request.root
         raise ArgumentError.new("a machine cannot pair with itself") if asker.fingerprint == home.fingerprint
         # Checked again against the root accepting now: identity may have
@@ -255,7 +277,7 @@ module Burl
         unless Identity.verify?(asker.public_key, Identity::Link.statement(notebook, asker.fingerprint, home.fingerprint), request.half)
           raise ArgumentError.new("that request asked to pair with another root than this one; ask it to pair again")
         end
-        half = signer.sign(Identity::Link.statement(notebook, home.fingerprint, asker.fingerprint))
+        half = yield Identity::Link.statement(notebook, home.fingerprint, asker.fingerprint)
         WriteTransaction.open(@database.db) do |conn|
           Identity.record_root!(conn, asker)
           Identity.record_root!(conn, home)
@@ -317,6 +339,7 @@ module Burl
 
       PAIR_IDENTITY_OFF = "identity is off on this machine, so nothing can pair with it"
       PAIR_NO_NOTEBOOK  = "this notebook has no id yet, so nothing can pair with it: open it once with this version of burl"
+      PAIR_NO_HOME      = "the service reads no identity for this notebook's file, so it has no root to accept as: set one up for it as the user the service runs as"
       PAIR_OLD_HALF     = "this device signed for an older burl: update burl on it and pair again, because a pairing now belongs to one notebook"
       PAIR_HEADLESS     = "this serve has no window to accept a pair on: pair with burl open on that machine"
 

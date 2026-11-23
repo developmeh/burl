@@ -211,7 +211,7 @@ describe "Accept and Stop on home's Serve panel (ID1-PAIR)" do
       store.update! { |c| c.global = home }
       gate = Burl::Serve::Gate.new
       host = Burl::Serve::Host.new(db, gate, log: nil, home_root: -> { app.link_home },
-        stopped: ->(fingerprint : String) { app.serve_stopped_list.stopped?(fingerprint) })
+        stopped: ->(fingerprint : String) { app.serve_stopped_list.stopped?(fingerprint, app.stop_notebook) })
       host.bind("127.0.0.1", 0)
       spawn { host.listen }
       Fiber.yield
@@ -235,6 +235,31 @@ describe "Accept and Stop on home's Serve panel (ID1-PAIR)" do
         app.pairapp_serve!(nil)
         host.close
       end
+    end
+  end
+
+  it "stops and starts a machine in this notebook only, and reads a stop made before notebooks as stopped here" do
+    with_pairapp do |app, _agent, _store, db|
+      notebook = Burl::Identity::Link.notebook_of(db.db).not_nil!
+      app.stop_notebook.should eq(notebook)
+      list = app.serve_stopped_list
+
+      app.pair_stop!("SHA256:phone")
+      list.stopped?("SHA256:phone", notebook).should be_true
+      list.stopped?("SHA256:phone", "another-notebook").should be_false
+      # Kept per notebook, not in the old everywhere list.
+      JSON.parse(File.read(list.path))["stopped"].as_a.should be_empty
+
+      app.pair_start_machine!("SHA256:phone")
+      list.stopped?("SHA256:phone", notebook).should be_false
+
+      # A stop written before notebooks reads as stopped here, and Start here
+      # leaves it stopped elsewhere.
+      File.write(list.path, %({"version":1,"stopped":["SHA256:old"]}))
+      list.stopped?("SHA256:old", app.stop_notebook).should be_true
+      app.pair_start_machine!("SHA256:old")
+      list.stopped?("SHA256:old", app.stop_notebook).should be_false
+      list.stopped?("SHA256:old", "another-notebook").should be_true
     end
   end
 end

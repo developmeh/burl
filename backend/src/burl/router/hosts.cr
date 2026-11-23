@@ -67,13 +67,17 @@ module Burl
         end
         database = Database.open(notebook.path)
         begin
+          notebook_id = Identity::Link.notebook_of(database.db)
           gate = Serve::Gate.new
           host = Serve::Host.new(database, gate, log: @log, host_key: @host_key,
-            # Pairing waits for a person to press Accept on the router
-            # window (ROUTER-3); until then `/pair` says so.
-            pairing: false,
+            # A pair request waits here until `router accept` (or the
+            # window) answers it over the control socket, which is where
+            # the router's Accept happens (plan 1629, ROUTER-3).
+            pairing: true,
             home_root: -> { @identity.for_file(database.path) },
-            stopped: ->(fingerprint : String) { @stopped.stopped?(fingerprint) },
+            # Stop is per notebook: the proc is closed over this one
+            # notebook's id, so `Host` itself knows nothing of it.
+            stopped: ->(fingerprint : String) { @stopped.stopped?(fingerprint, notebook_id) },
             mount: "#{PREFIX}#{notebook.name}",
             source_address: @source_address, responder_for: @responder_for)
           @entries[notebook.name] = Entry.new(host, database, gate)
@@ -84,6 +88,53 @@ module Burl
           database.close
           raise ex
         end
+      end
+
+      # The fingerprint of the host key every notebook is served under.
+      def host_fingerprint : String
+        @host_key.fingerprint
+      end
+
+      # The pair requests waiting in any served notebook, with what the
+      # caller needs to answer each: the notebook's id, and the root this
+      # service reads as home for its file (nil when it reads none).
+      def pairs : Array(Pending)
+        @entries.flat_map do |name, entry|
+          notebook = Identity::Link.notebook_of(entry.database.db)
+          home = @identity.for_file(entry.database.path)
+          entry.host.pair_requests.map do |request|
+            left = (Serve::PairRequests::LIFETIME - (Time.utc - request.at)).total_seconds.to_i.clamp(0, Int32::MAX)
+            Pending.new(name, entry.database.path, notebook, request.id, request.root.fingerprint, request.root.name,
+              request.address, home.try(&.fingerprint), left)
+          end
+        end
+      end
+
+      # Accepts the waiting request `id` with `half`, home's half signed by
+      # the caller; the notebook it was in. The `Host` checks the half
+      # against home's root before it writes anything.
+      def accept_pair(id : String, half : Bytes) : String
+        name, entry = holder_of(id)
+        begin
+          entry.host.accept_pair_half!(id, half)
+        rescue ex : ArgumentError
+          raise Refused.new(ex.message.to_s)
+        end
+        name
+      end
+
+      # Refuses the waiting request `id`; the notebook it was in.
+      def refuse_pair(id : String) : String
+        name, entry = holder_of(id)
+        entry.host.refuse_pair!(id)
+        name
+      end
+
+      private def holder_of(id : String) : {String, Entry}
+        @entries.each do |name, entry|
+          return {name, entry} if entry.host.pair_requests.any? { |request| request.id == id }
+        end
+        raise Refused.new("no pair request #{id} is waiting: it expired, or was answered")
       end
 
       def unserve(name : String) : Nil
