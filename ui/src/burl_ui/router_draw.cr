@@ -79,7 +79,8 @@ module Burl
           y = ROWS_TOP
           buttons.row_boxes.clear
           state.entries.each do |entry|
-            row(entry, y, width, faces, entry.name == panels.selected)
+            row(entry, y, width, faces, entry.name == panels.selected,
+              state.status.try { |status| status.scope_text unless status.all_interfaces })
             buttons.row_boxes << {entry.name, MARGIN, y, width - 2 * MARGIN, ROW_H}
             y += ROW_H + ROW_GAP
           end
@@ -95,6 +96,7 @@ module Burl
             attach_form(form, [y, height - STATUS_H - FORM_H - 8].min, width, faces, buttons)
           else
             buttons.detach.enabled = state.running && !panels.selected.nil?
+            buttons.copy.enabled = state.running && !panels.selected.nil? && !state.status.nil?
             buttons.attach.place(MARGIN, y + 4)
             buttons.detach.place(MARGIN + 190 + 10, y + 4)
             buttons.copy.place(MARGIN + 190 + 10 + 120 + 10, y + 4)
@@ -140,6 +142,11 @@ module Burl
           pill(state.running ? "service running" : "service not running",
             state.running ? Palette.seen_added : Chrome.error,
             MARGIN + width_of(faces.bold, label, 24) + 18, 46, faces)
+          # Where it listens, who can reach it, and how long it has run (frames router-5 and router-8).
+          if state.running && (status = state.status)
+            x = MARGIN + width_of(faces.bold, label, 24) + 18 + width_of(faces.regular, "service running", 13) + 20 + 8
+            text(faces.regular, "#{status.address_text}  #{status.scope_text}  #{status.uptime_text}", x, 49, 12, Palette.muted)
+          end
         end
 
         # A small outlined label: the frames' "serving", "paused" and so on.
@@ -157,7 +164,8 @@ module Burl
           end
         end
 
-        private def self.row(entry : Entry, y : Int32, width : Int32, faces : Faces, selected : Bool = false) : Nil
+        private def self.row(entry : Entry, y : Int32, width : Int32, faces : Faces, selected : Bool = false,
+                             scope : String? = nil) : Nil
           w = width - 2 * MARGIN
           outline(MARGIN, y, w, ROW_H, selected ? Raylib::SKYBLUE : Chrome.border_quiet)
           outline(MARGIN + 1, y + 1, w - 2, ROW_H - 2, Raylib::SKYBLUE) if selected
@@ -168,6 +176,8 @@ module Burl
           if detail = entry.detail
             text(faces.regular, detail, MARGIN + 330, y + 44, 13, Palette.muted)
           end
+          # A serving notebook says who reaches it when the service listens on loopback only (frame router-8).
+          text(faces.regular, scope, MARGIN + 330, y + 44, 13, Palette.muted) if scope && entry.detail.nil? && entry.state == "serving"
         end
 
         # Frame router-2: the form that attaches a notebook, in the place the
@@ -322,7 +332,7 @@ module Burl
           Raylib.draw_rectangle(0, y, width, 1, Chrome.rule)
           line = if state.running
                    n = state.entries.size
-                   "service running - #{n} notebook#{n == 1 ? "" : "s"}"
+                   state.status.try(&.bar_text(n)) || "service running - #{n} notebook#{n == 1 ? "" : "s"}"
                  else
                    "service not running#{state.seen ? " - last seen #{state.seen}" : ""}"
                  end

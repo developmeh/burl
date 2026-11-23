@@ -1,6 +1,7 @@
 require "json"
 require "burl-backend/burl/router/control"
 require "burl-backend/burl/router/settings"
+require "./router_status"
 require "./router_form"
 require "./router_start"
 
@@ -37,9 +38,11 @@ module Burl
         getter problem : String?
         # When a service was last seen, for the status line ("14:31").
         getter seen : String?
+        # What `status` said, when the service answers it.
+        getter status : ServiceStatus?
 
         def initialize(@running : Bool, @entries : Array(Entry),
-                       @problem : String? = nil, @seen : String? = nil)
+                       @problem : String? = nil, @seen : String? = nil, @status : ServiceStatus? = nil)
         end
       end
 
@@ -57,11 +60,18 @@ module Burl
 
         def state : State
           reply = @client.call("list")
-          State.new(true, Array(Entry).from_json(reply.to_json))
+          State.new(true, Array(Entry).from_json(reply.to_json), status: service_status)
         rescue Burl::Router::Control::Down | Burl::Router::Control::Slow
           State.new(false, saved)
         rescue ex : Burl::Router::Refused
           State.new(true, [] of Entry, problem: ex.message)
+        end
+
+        # `status`, or nil from a service that does not know the command (one built before it).
+        private def service_status : ServiceStatus?
+          ServiceStatus.from_json(@client.call("status").to_json)
+        rescue Burl::Router::Refused | Burl::Router::Control::Down | Burl::Router::Control::Slow | JSON::ParseException
+          nil
         end
 
         private def saved : Array(Entry)

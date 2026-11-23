@@ -198,6 +198,10 @@ module Burl
         elsif buttons.detach.enabled? && buttons.detach.hit?(mx, my)
           selected = state.entries.find { |entry| entry.name == panels.selected }
           panels.dialog = selected.try { |entry| DetachDialog.for(entry) }
+        elsif buttons.copy.enabled? && buttons.copy.hit?(mx, my)
+          # The address someone types to reach the selected notebook, from where the service listens.
+          entry = state.entries.find { |candidate| candidate.name == panels.selected }
+          RaylibWidgets::Clipboard.write(state.status.not_nil!.url_for(entry.address)) if entry
         else
           # A click on a row selects it (again, to let go); a click anywhere else lets go.
           hit = buttons.row_boxes.find { |_, x, y, w, h| inside?({x, y, w, h}, mx, my) }

@@ -17,3 +17,7 @@ router-6-start-failed	840x560
 router-5a-select	840x560
 router-5b-confirm	840x560
 router-5c-detach-refused	840x560
+# ROUTER-4b-4a: what the window says about where the service listens (frames router-2, router-5, router-8):
+# on this machine only (the default), and on every interface with a row selected so Copy address is enabled.
+router-4-status-loopback	840x560
+router-4-status-lan	840x560
