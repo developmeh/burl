@@ -4,6 +4,7 @@ require "socket"
 require "./settings"
 require "./socket_path"
 require "./control"
+require "./wire"
 
 module Burl
   module Router
@@ -45,6 +46,20 @@ module Burl
       # Removes `key`'s link from notebook `name`; the link rows deleted.
       def remove_link(name : String, key : String) : Int32
         raise Refused.new("#{name} is not being served, so its links cannot be changed")
+      end
+
+      # The keys linked in notebook `name`, and its code with the seconds left.
+      def links(name : String) : Array(LinkRow)
+        raise Refused.new("#{name} is not being served, so its links cannot be listed")
+      end
+
+      def code(name : String) : {String, Int32}
+        raise Refused.new("#{name} is not being served, so it has no code")
+      end
+
+      # Sets or clears `key`'s Stop in notebook `name`; whether it is now stopped.
+      def stop_key(name : String, key : String, stop : Bool) : Bool
+        raise Refused.new("#{name} is not being served, so its Stop list cannot be changed")
       end
     end
 
@@ -93,29 +108,6 @@ module Burl
       end
 
       def initialize(@name : String, @state : String, @bytes_before : Int64, @bytes_after : Int64, @seconds : Float64)
-      end
-    end
-
-    # A pair request waiting in a notebook, and what a caller needs to
-    # answer it: `notebook_id` and `asker` are what home's half signs, and
-    # `home` is the root the service reads for that file, so the caller
-    # can tell it holds the right key before it signs. `home` is nil when
-    # the service reads no identity for the file.
-    struct Pending
-      include JSON::Serializable
-
-      getter notebook : String
-      getter path : String
-      getter notebook_id : String?
-      getter id : String
-      getter asker : String
-      getter asker_name : String
-      getter address : String
-      getter home : String?
-      getter seconds_left : Int32
-
-      def initialize(@notebook : String, @path : String, @notebook_id : String?, @id : String, @asker : String,
-                     @asker_name : String, @address : String, @home : String?, @seconds_left : Int32)
       end
     end
 
@@ -282,8 +274,12 @@ module Burl
         when "remove-link" then remove_link(argument(request, "name"), argument(request, "key")).to_json
         when "stop"        then stop.to_json
         when "status"      then status.to_json
+        when "links"       then links(argument(request, "name")).to_json
+        when "code"        then code(argument(request, "name")).to_json
+        when "stop-key"    then stop_key(argument(request, "name"), argument(request, "key"), true).to_json
+        when "start-key"   then stop_key(argument(request, "name"), argument(request, "key"), false).to_json
         when "set-lan"     then set_lan(request["on"]?).to_json
-        else                    raise Refused.new("#{command.inspect} is not a router command; they are list, attach, detach, pause, resume, compact, pairs, accept, refuse, remove-link, stop, status and set-lan")
+        else                    raise Refused.new("#{command.inspect} is not a router command; they are list, attach, detach, pause, resume, compact, pairs, accept, refuse, remove-link, stop, status, set-lan, links, code, stop-key and start-key")
         end
       end
 
@@ -296,6 +292,30 @@ module Burl
         @settings.notebooks.find { |notebook| notebook.name == name } ||
           raise Refused.new("no notebook is attached as #{name.inspect}")
         {notebook: name, key: key, removed: @hosting.remove_link(name, key)}
+      end
+
+      # `links`: the keys linked in one notebook, for the window's page.
+      private def links(name : String) : Array(LinkRow)
+        attached!(name)
+        @hosting.links(name)
+      end
+
+      # `code`: one notebook's code and the seconds it has left.
+      private def code(name : String) : {code: String, seconds_left: Int32}
+        attached!(name)
+        code, left = @hosting.code(name)
+        {code: code, seconds_left: left}
+      end
+
+      # `stop-key` and `start-key`: one key's Stop in one notebook.
+      private def stop_key(name : String, key : String, stop : Bool) : {notebook: String, key: String, stopped: Bool}
+        attached!(name)
+        {notebook: name, key: key, stopped: @hosting.stop_key(name, key, stop)}
+      end
+
+      private def attached!(name : String) : Nil
+        @settings.notebooks.find { |notebook| notebook.name == name } ||
+          raise Refused.new("no notebook is attached as #{name.inspect}")
       end
 
       # `status`: this service as it runs now.

@@ -123,6 +123,38 @@ module Burl
         name
       end
 
+      # The keys linked in notebook `name`, for the window's page (plan 1629,
+      # ROUTER-5): each with whether this notebook's Stop list stops it and,
+      # when this service has seen it sign in since it started, when.
+      def links(name : String) : Array(LinkRow)
+        entry = @entries[name]? || raise Refused.new("#{name} is not being served, so its links cannot be listed")
+        id = Identity::Link.notebook_of(entry.database.db)
+        home = @identity.for_file(entry.database.path).try(&.fingerprint)
+        Identity::Link.machines(entry.database.db, home).select(&.state.linked?).map do |machine|
+          LinkRow.new(machine.fingerprint, machine.name, @stopped.stopped?(machine.fingerprint, id),
+            entry.host.signed_seen(machine.fingerprint).try(&.to_unix))
+        end
+      end
+
+      # The Stop list entry for `key` in notebook `name`, set or cleared; the
+      # window's Stop and Start. Only this notebook's list moves.
+      def stop_key(name : String, key : String, stop : Bool) : Bool
+        entry = @entries[name]? || raise Refused.new("#{name} is not being served, so its Stop list cannot be changed")
+        id = Identity::Link.notebook_of(entry.database.db)
+        begin
+          stop ? @stopped.stop!(key, id) : @stopped.start!(key, id)
+        rescue ex : Serve::Stopped::Unreadable
+          raise Refused.new(ex.message.to_s)
+        end
+        stop
+      end
+
+      # Notebook `name`'s code and the seconds it has left.
+      def code(name : String) : {String, Int32}
+        entry = @entries[name]? || raise Refused.new("#{name} is not being served, so it has no code")
+        {entry.gate.code, entry.gate.seconds_remaining}
+      end
+
       # Removes `key`'s link from notebook `name` (see `Host#remove_link!`); the
       # rows deleted. A key with no link there is refused rather than
       # reported as 0 rows, so a typo in a fingerprint reads as one.
