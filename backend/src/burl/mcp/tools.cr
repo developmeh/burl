@@ -399,7 +399,7 @@ module Burl
       # was written** is what makes calling again safe rather than a way
       # to append the same paragraph twice.
       RETRY_ADVICE = "another writer -- burl itself, or a second assistant -- was holding " \
-                     "this database and this call was refused before it wrote anything. " \
+                     "this database and this call was rejected before it wrote anything. " \
                      "Nothing changed. Call the same tool again with the same arguments."
 
       # The answer when a write committed but its save was then refused:
@@ -416,7 +416,7 @@ module Burl
       # The same replacement seen before the write: WriteTransaction.open
       # refused ahead of any commit, so nothing was written.
       REPLACED_BEFORE_WRITE_ADVICE = "nothing was written: the notebook this server opened has been " \
-                                     "replaced on disk by another file, so every write is refused. " \
+                                     "replaced on disk by another file, so every write is rejected. " \
                                      "Do not retry this call. Restart the MCP server to reopen the notebook."
 
       # The same replacement met by a read: this server's connection to
@@ -551,7 +551,7 @@ module Burl
         else
           raise ToolFailure.new(
             "#{name} is in MUTATING and has no archived_target arm -- a write tool " \
-            "the archived refusal cannot see. Add one before shipping it.")
+            "the archived rejection cannot see. Add one before shipping it.")
         end
       end
 
@@ -890,7 +890,7 @@ module Burl
                        "unchanged: tag takes +project or @context, pair takes key:value, " \
                        "prio takes (A), and a leading - excludes instead of requiring -- " \
                        "so \"-@home\" means not at home. The key says which member a token " \
-                       "must be: prio:+work is refused rather than quietly read as a tag. " \
+                       "must be: prio:+work is rejected rather than quietly read as a tag. " \
                        "in takes +<stable_id> to search that note and everything under it, " \
                        "or -<stable_id> to exclude that subtree; a stable id names the " \
                        "same note after a sync, which a note id does not. " \
@@ -911,7 +911,7 @@ module Burl
                        "A question state narrows it, written as a group term: ?open keeps " \
                        "unanswered questions, ?done answered or invalid ones, and ?stale " \
                        "ones closed as stale -- e.g. group " \
-                       "[{\"join\":\"all\",\"terms\":[\"?open\"]}]. tag, pair and prio refuse " \
+                       "[{\"join\":\"all\",\"terms\":[\"?open\"]}]. tag, pair and prio reject " \
                        "a state term. A state term turns the questions kind on, as typing " \
                        "?open does in burl's search drawer, and query echoes kind:questions " \
                        "when it did. " \
@@ -919,7 +919,7 @@ module Burl
                        "whatever kind says, because they are task vocabulary. " \
                        "A query needs something to look for -- find, or at least one tag, " \
                        "pair, prio or group term. kind, in, match, case and lines narrow a " \
-                       "search and are not one, so a call carrying only those is refused " \
+                       "search and are not one, so a call carrying only those is rejected " \
                        "rather than answered with an empty result you would read as " \
                        "\"nothing matches\". " \
                        "query echoes back what your arguments became, as the clause lines " \
@@ -960,7 +960,7 @@ module Burl
                "find":{"type":"string","description":"Text to look for; omit for a filters-only query"},
                "match":{"type":"string","enum":#{MATCH_ENUM},"description":"How find is compared: text (default) is a plain substring, #{SmartView::MATCH_REGEX} compiles it as a regular expression"},
                "case":{"type":"string","enum":#{CASE_ENUM},"description":"Whether find distinguishes case; defaults to #{SmartView::CASE_INSENSITIVE} for text and #{SmartView::CASE_SENSITIVE} for #{SmartView::MATCH_REGEX}"},
-               "kind":{"type":"array","items":{"type":"string","enum":#{KIND_ENUM}},"description":"Which kinds of line find is compared against; omit for all four. An empty array is refused"},
+               "kind":{"type":"array","items":{"type":"string","enum":#{KIND_ENUM}},"description":"Which kinds of line find is compared against; omit for all four. An empty array is rejected"},
                "in":{"type":"array","items":{"type":"string"},"description":"Scope entries: +<stable_id> searches that note and its subtree, -<stable_id> excludes one. Omit to search the whole file"},
                "tag":{"type":"array","items":{"type":"string"},"description":"+project or @context tokens, a leading - to exclude. Same-kind tokens are OR'd"},
                "pair":{"type":"array","items":{"type":"string"},"description":"key:value tokens, e.g. due:2026-09-13, a leading - to exclude. due_before:YYYY-MM-DD and due_after:YYYY-MM-DD keep tasks whose due: day is strictly before or after that day (the day itself is excluded); give both for the days between. No ranges, no relative forms"},
@@ -1008,7 +1008,7 @@ module Burl
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
-               "id":{"type":"integer","description":"The saved view's note id; a note of any other format is refused"},
+               "id":{"type":"integer","description":"The saved view's note id; a note of any other format is rejected"},
                "include_done":{"type":"boolean","description":"true makes the done list carry rows as well as its count; default false, which still reports done.count -- and leaves a completed task's line out of lines too, counted in lines.done_count, so the two lists agree. Same rule as burl_task_list"},
                "include_lines":{"type":"boolean","description":"true makes the lines list carry rows as well as its count; default false, which still reports lines.count. A row is {note_id, line, text, reasons, heading, heading_level} -- the matching body lines themselves, plus the context lines the lines argument asks for"},
                "offset":{"type":"integer","description":"Where the page starts within each of notes, open and done, 0 or greater, default 0. Compare fingerprint across pages: it is a digest of the matched task lines, and a change means the population moved and the pages no longer partition"},
@@ -1036,7 +1036,7 @@ module Burl
                        "drawer. Pass title if the person named it; omit it and the view " \
                        "gets the name burl would have given it, which is the word SEARCH " \
                        "followed by the query's own subject. " \
-                       "A query that asks nothing is refused, because a stored view " \
+                       "A query that asks nothing is rejected, because a stored view " \
                        "holding only kind, in, case, match or lines answers nothing every " \
                        "time it is opened. A group with no terms is not kept either -- it " \
                        "is a row nobody filled. The query field in the answer is what was " \
@@ -1117,14 +1117,14 @@ module Burl
                        "Ask for \"full\" only when you want each line's text repeated " \
                        "beside its id, and pass false to leave blocks out entirely -- " \
                        "on a large note that is the difference between an answer and " \
-                       "a result your client refuses for being too big. " \
+                       "a result your client rejects for being too big. " \
                        "write_conflicts counts the lines of this note already waiting " \
                        "on the owner's decision; a non-zero count means somebody is " \
                        "owed an answer about text in it, so say so rather than writing " \
                        "the note again. " \
                        "unreadable appears only when this note's stored version is " \
                        "damaged and cannot be read: the text is still right, but a write " \
-                       "sending this hash as base is refused, so say so; " \
+                       "sending this hash as base is rejected, so say so; " \
                        "burl_note_append rewrites it. Then guidance.own may be true with " \
                        "guidance.hash null: the note has guidance of its own that cannot " \
                        "be read, and burl_guidance_read says it is blocked. " \
@@ -1144,7 +1144,7 @@ module Burl
                        "is the note's live version: when it differs from hash, somebody " \
                        "changed the note since your first page, and a write with hash as " \
                        "base merges with their change rather than undoing it. A read whose " \
-                       "version can no longer be read is refused and you must start again " \
+                       "version can no longer be read is rejected and you must start again " \
                        "without after. " \
                        "MEMO: a first page (no after) may carry memo {remarks, new_remarks, " \
                        "open_questions, new_answers}, so you can decide whether to read the " \
@@ -1162,9 +1162,9 @@ module Burl
              "properties":{
                "id":{"type":"integer","description":"Note id"},
                "blocks":{"type":["string","boolean"],"enum":["full","ids",false],"description":"How much of blocks to return: \\"ids\\" (the default) is the line ids in order, \\"full\\" repeats each line's text beside its id, false omits the field. Ids alone are enough to address a line for writing"},
-               "after":{"type":"string","description":"The next the previous page gave you, passed back unchanged. Omit for the first page. It names a line and the version the read began from, so the page continues that version whatever has been written since; a bare line id is refused, because it cannot say which version you were reading"},
+               "after":{"type":"string","description":"The next the previous page gave you, passed back unchanged. Omit for the first page. It names a line and the version the read began from, so the page continues that version whatever has been written since; a bare line id is rejected, because it cannot say which version you were reading"},
                "limit":{"type":"integer","description":"At most this many lines in the page, 1-#{MAX_CHANGE_LIMIT}. Fewer come back when the page would otherwise be too large to send, which is the usual case on a big note: the byte budget is what bounds a page and this is only a cap"},
-               "section":{"type":"string","description":"Markdown notes only: read just this heading's section -- the heading and every line before the next heading of the same or a higher level. Name it by its text as the note spells it (\\"Slices\\"), with its #s (\\"## Slices\\", which also fixes the level), or by the heading line's stable_id. A missing or ambiguous heading is refused, listing the candidates and their ids. The answer adds section {heading, level, first, last}; from and line_count stay the whole note's, and next is null at the section's end"}},
+               "section":{"type":"string","description":"Markdown notes only: read just this heading's section -- the heading and every line before the next heading of the same or a higher level. Name it by its text as the note spells it (\\"Slices\\"), with its #s (\\"## Slices\\", which also fixes the level), or by the heading line's stable_id. A missing or ambiguous heading is rejected, listing the candidates and their ids. The answer adds section {heading, level, first, last}; from and line_count stay the whole note's, and next is null at the section's end"}},
              "required":["id"]}
             JSON
         ),
@@ -1178,11 +1178,11 @@ module Burl
                        "every note format, todo.txt included.\n\n" \
                        "pattern is PLAIN TEXT, matched anywhere in a line, unless you pass " \
                        "regex: true; then it is a regular expression (PCRE2), and one that " \
-                       "does not compile is refused with the reason and nothing searched. " \
+                       "does not compile is rejected with the reason and nothing searched. " \
                        "case is burl_search's: \"insensitive\" by default for text, " \
                        "\"sensitive\" by default for a regex. A grep that costs more than " \
                        "2 seconds of matching -- a regex that backtracks, on long lines -- " \
-                       "is refused as too expensive rather than left to run.\n\n" \
+                       "is rejected as too expensive rather than left to run.\n\n" \
                        "The answer is hunks: matches whose context touches share one, as " \
                        "grep's do, and every line in a hunk is {line, stable_id, text}, " \
                        "line being its 0-based number in the note. No match is an empty " \
@@ -1317,7 +1317,7 @@ module Burl
                        "takes your text, and a line you drop or blank that has text stays " \
                        "(merge.diverged). The note afterwards is not the body you sent, so " \
                        "read it again. base is what you want almost always. A base the " \
-                       "database has since compacted away is refused rather than " \
+                       "database has since compacted away is rejected rather than " \
                        "downgraded to a forced write.\n\n" \
                        "merge.awaiting_resolution true means a collision was queued for a " \
                        "person: your version of those lines is not in the note, it is " \
@@ -1337,7 +1337,7 @@ module Burl
                        "when you mean \"this is still that line\" and leave it out " \
                        "otherwise. An id burl_note_read did not just show you for this " \
                        "note — most plausibly one copied from a different note's read — " \
-                       "is refused rather than guessed at.",
+                       "is rejected rather than guessed at.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
@@ -1373,7 +1373,7 @@ module Burl
                        "and tell them rather than writing again.\n\n" \
                        "stable_id must name a line of the version you are editing. Ids " \
                        "are unique across the whole database, so one copied from another " \
-                       "note's read is refused rather than guessed at. text is one line: " \
+                       "note's read is rejected rather than guessed at. text is one line: " \
                        "to add lines use burl_note_insert_lines, and to replace or " \
                        "delete several use burl_note_replace_lines.",
           input_schema: <<-JSON
@@ -1400,7 +1400,7 @@ module Burl
                        "somebody else wrote between your read and this insert survives " \
                        "it.\n\n" \
                        "after must still be a line of the note when you write. A line " \
-                       "deleted or rewritten since your read is refused, naming it, and " \
+                       "deleted or rewritten since your read is rejected, naming it, and " \
                        "nothing is inserted: read again and pick the line from that " \
                        "read. Each entry of lines is one line, with no newlines.\n\n" \
                        "In a markdown note, under names a heading instead of a line: the " \
@@ -1408,7 +1408,7 @@ module Burl
                        "not blank: the blank before the next heading is layout, not " \
                        "content, and stays where it is. A long plan gains a section's " \
                        "new lines in one call without reading it. It is named as burl_note_read's section is, " \
-                       "and a missing or ambiguous heading is refused, listing the " \
+                       "and a missing or ambiguous heading is rejected, listing the " \
                        "candidates with their ids, with nothing written. Pass after or " \
                        "under, not both.\n\n" \
                        "The answer is burl_note_set_line's: the note's hash and the " \
@@ -1479,7 +1479,7 @@ module Burl
           description: "Reparent a note, with its whole subtree. Omit parent_id to make " \
                        "it a root note. Without after_id it becomes the last child; with " \
                        "after_id it is placed directly after that sibling. Moving a note " \
-                       "under its own descendant is refused, and so is moving one into the " \
+                       "under its own descendant is rejected, and so is moving one into the " \
                        "Archive section or under an archived note: burl_note_archive is the " \
                        "way in.",
           input_schema: <<-JSON
@@ -1527,7 +1527,7 @@ module Burl
           description: "Reinsert notes returned by burl_note_delete, with their original " \
                        "ids, parents, bodies and styling. Pass the whole payload back " \
                        "exactly as it came, both arrays, in the same order. A live note " \
-                       "whose parent has been archived since is refused, and then nothing " \
+                       "whose parent has been archived since is rejected, and then nothing " \
                        "is restored.",
           input_schema: <<-JSON
             {"type":"object",
@@ -1636,7 +1636,7 @@ module Burl
                        "(null at the top level), addressed exactly as line is. children and " \
                        "open_children count the tasks nested directly under this one and how " \
                        "many of those are not done, which is what makes a parent with " \
-                       "unfinished subtasks visible: burl reports that and never refuses to " \
+                       "unfinished subtasks visible: burl reports that and never declines to " \
                        "complete such a task. Read the structure from these fields rather " \
                        "than by measuring raw: raw carries the literal indent and text does " \
                        "not, and the rule for what an indent means differs per grammar -- " \
@@ -1660,7 +1660,7 @@ module Burl
                        "ROWS -- it reports done.count and requested false, so you always " \
                        "learn how many completed tasks matched even when you did not ask for " \
                        "them; pass include_done true to have it carry rows too. done is no " \
-                       "longer a filter and is refused if sent. Page with offset and limit: " \
+                       "longer a filter and is rejected if sent. Page with offset and limit: " \
                        "they apply to each list separately and identically, so offset 50 is " \
                        "the second page of each, and successive pages of one list partition " \
                        "it -- no task twice, none missed -- FOR AS LONG AS fingerprint IS " \
@@ -1717,15 +1717,15 @@ module Burl
                        "with the note_id and line burl_task_list reports; line is an index " \
                        "into the note's own lines, counting blank ones, not a position in " \
                        "that list. Pass the task's raw from that listing too: if the line " \
-                       "has changed under the index, the call is refused and nothing is " \
+                       "has changed under the index, the call is rejected and nothing is " \
                        "written, where without raw it acts on whichever task sits there " \
                        "now. Pass done false to reopen a completed task: todotxt " \
                        "clears the completion date with the marker, markdown writes [ ] " \
                        "back. On a #{Tasks::FORMAT} task, pass kv to append key:value pairs " \
                        "(e.g. \"estimate:3h\") to the line as part of the same edit -- " \
                        "appended, never replaced: a pair whose key the line already carries " \
-                       "is refused, and burl_task_edit is the tool that sets one. A " \
-                       "#{Tasks::MARKDOWN_FORMAT} task refuses kv, having no key:value " \
+                       "is rejected, and burl_task_edit is the tool that sets one. A " \
+                       "#{Tasks::MARKDOWN_FORMAT} task rejects kv, having no key:value " \
                        "vocabulary. Calling this twice is harmless: a task already in the " \
                        "state asked for is left alone, keeping the date (or the [X] capital) " \
                        "it already had, and comes back with changed false. " \
@@ -1739,9 +1739,9 @@ module Burl
              "properties":{
                "note_id":{"type":"integer","description":"Note holding the task, as burl_task_list reports it"},
                "line":{"type":"integer","description":"Zero-based index of the task's line within that note's body, as burl_task_list reports it"},
-               "raw":{"type":"string","description":"The line exactly as burl_task_list reported it in raw. Optional, and worth passing: if the note's line at line no longer reads exactly this, the call is refused and nothing is written, because somebody changed the note above it since your listing. Without it a stale line index silently acts on whichever task now sits there. Two byte-identical lines cannot be told apart, and take the identical edit"},
+               "raw":{"type":"string","description":"The line exactly as burl_task_list reported it in raw. Optional, and worth passing: if the note's line at line no longer reads exactly this, the call is rejected and nothing is written, because somebody changed the note above it since your listing. Without it a stale line index silently acts on whichever task now sits there. Two byte-identical lines cannot be told apart, and take the identical edit"},
                "done":{"type":"boolean","description":"true, the default, completes the task; false reopens it and clears its completion date"},
-               "kv":{"type":"string","description":"Whitespace-delimited key:value pairs appended to the line, e.g. estimate:3h; #{Tasks::FORMAT} tasks only, and a key the line already carries is refused rather than replaced"}},
+               "kv":{"type":"string","description":"Whitespace-delimited key:value pairs appended to the line, e.g. estimate:3h; #{Tasks::FORMAT} tasks only, and a key the line already carries is rejected rather than replaced"}},
              "required":["note_id","line"]}
             JSON
         ),
@@ -1762,12 +1762,12 @@ module Burl
                        "which is how a line is added to a note whose ORDER means something, " \
                        "a priority-sorted list included; burl_task_move repositions a line " \
                        "that already exists. parent_line and before_line in one call are " \
-                       "refused: under and in front of are two answers to one question. " \
+                       "rejected: under and in front of are two answers to one question. " \
                        "Indentation is how burl records nesting -- see depth in " \
                        "burl_task_list -- and it is preserved byte for byte, spaces or tabs. " \
                        "So text must NOT begin with whitespace when either is given " \
                        "(the indent and the placement would be two spellings of one fact, and " \
-                       "the call is refused); with neither, leading whitespace in text " \
+                       "the call is rejected); with neither, leading whitespace in text " \
                        "is written verbatim and makes the new last line a child of whatever " \
                        "task precedes it. WITH EITHER, LINE NUMBERS SHIFT: every line " \
                        "below the insert moves down by one, so any index held from an earlier " \
@@ -1776,7 +1776,7 @@ module Burl
                        "A NEW TASK WILL NOT BE WRITTEN OUT OF A PRIORITY ORDER THAT IS " \
                        "ALREADY THERE: if the level the line would land in already holds " \
                        "two or more lettered tasks in order, and the new one's priority " \
-                       "would break that order where it lands, the call is refused and the " \
+                       "would break that order where it lands, the call is rejected and the " \
                        "note is untouched -- pass before_line naming the task it belongs in " \
                        "front of, which places it at that task's level in the same call. " \
                        "This holds for all three placements, parent_line included, since a " \
@@ -1788,14 +1788,14 @@ module Burl
                        "task, both by the format's own rule. It may NOT carry a key:value " \
                        "pair: pass pairs in kv, which appends each one to the end of the " \
                        "line, where todo.txt readers and burl_task_list's pairs look for " \
-                       "them. A pair found inside text is refused, and so is an ordinary " \
+                       "them. A pair found inside text is rejected, and so is an ordinary " \
                        "word with a colon in it (a bare \"12:30\" is a pair by the format's " \
                        "own rule) -- spell that another way. Today's " \
                        "date is stamped as the task's creation date unless text already " \
                        "carries one -- burl keeps a creation date on every task it writes, " \
                        "since nothing can recover it afterwards. " \
                        "#{Tasks::MARKDOWN_FORMAT} and other non-#{Tasks::FORMAT} " \
-                       "notes are refused -- a checkbox item has no slot for these fields, and " \
+                       "notes are rejected -- a checkbox item has no slot for these fields, and " \
                        "a task appended to prose is just prose. " \
                        "The reply is an object holding task, the line as written, and merge: " \
                        "the write is merged against the version this call read, so anything " \
@@ -1809,8 +1809,8 @@ module Burl
                "note_id":{"type":"integer","description":"The #{Tasks::FORMAT} note to append the task to, as burl_task_list reports it"},
                "text":{"type":"string","description":"The task's sentence, one line, written verbatim -- +project/@context tags are part of it. NO key:value pair: pairs go in kv. No leading whitespace when parent_line or before_line is given; burl does the indenting"},
                "parent_line":{"type":"integer","description":"Make the new task a subtask of the task on this line of the same note, as burl_task_list reports it: indented one level in and inserted after that task's existing subtasks. Omit to append at the end. Line numbers below the insert shift by one"},
-               "before_line":{"type":"integer","description":"Insert the new task immediately in front of the task on this line of the same note, at that task's own indent and depth, as burl_task_list reports it. Omit to append at the end; refused together with parent_line. Line numbers at and below the insert shift by one"},
-               "raw":{"type":"string","description":"The line parent_line or before_line names, exactly as burl_task_list reported it in raw. Optional: if that line no longer reads exactly this, the call is refused and nothing is written. Refused without parent_line or before_line"},
+               "before_line":{"type":"integer","description":"Insert the new task immediately in front of the task on this line of the same note, at that task's own indent and depth, as burl_task_list reports it. Omit to append at the end; rejected together with parent_line. Line numbers at and below the insert shift by one"},
+               "raw":{"type":"string","description":"The line parent_line or before_line names, exactly as burl_task_list reported it in raw. Optional: if that line no longer reads exactly this, the call is rejected and nothing is written. Rejected without parent_line or before_line"},
                "kv":{"type":"string","description":"Whitespace-delimited key:value pairs appended to the new line, e.g. estimate:3h; no key may repeat, and text may carry none"}},
              "required":["note_id","text"]}
             JSON
@@ -1821,7 +1821,7 @@ module Burl
           description: "Change parts of one todo.txt task in place, addressed by the note_id and " \
                        "line burl_task_list reports; #{Tasks::FORMAT} notes only. " \
                        "Pass the task's raw from that listing too: if the line has changed " \
-                       "under the index, the call is refused and nothing is written, where " \
+                       "under the index, the call is rejected and nothing is written, where " \
                        "without raw it acts on whichever task sits there now. Every field " \
                        "is optional and absent means untouched: text replaces the task's whole " \
                        "sentence (todo.txt keeps +tags and key:value tokens inside it, so " \
@@ -1829,26 +1829,26 @@ module Burl
                        "they land after the text swap). The line's leading whitespace is NOT " \
                        "part of text: burl reads it as nesting (see depth in burl_task_list) " \
                        "and keeps it across the edit, so text beginning with whitespace is " \
-                       "refused and nothing here re-indents or repositions a task -- " \
+                       "rejected and nothing here re-indents or repositions a task -- " \
                        "burl_task_move does that. text may NOT carry a key:value pair " \
                        "either: pass pairs in kv (or a due date in due), which put them at " \
                        "the end of the line where readers look for them. An ordinary word " \
                        "with a colon in it, a bare \"12:30\", is a pair by the format's own " \
-                       "rule and is refused with them -- spell it another way. " \
+                       "rule and is rejected with them -- spell it another way. " \
                        "priority is a single " \
                        "letter A-Z, or " \
                        "null to clear it; due replaces the line's due: token in place " \
                        "(appending one if there is none) and null removes it; kv sets each " \
                        "named key:value pair -- rewritten in place where the line already " \
                        "carries the key, appended where it does not, and pairs the call does " \
-                       "not name are untouched; the due argument refuses a kv pair that also " \
+                       "not name are untouched; the due argument rejects a kv pair that also " \
                        "names due. done true completes the task exactly as burl_task_complete " \
                        "does, stamping today's date; reopen true clears the completion marker " \
-                       "and date. done and reopen are affirmative-only and refused together. " \
+                       "and date. done and reopen are affirmative-only and rejected together. " \
                        "changed false means the line came back byte-identical and nothing was " \
                        "written. " \
                        "A priority change that would break an order the note already has is " \
-                       "REFUSED: where two or more tasks at this line's level carry " \
+                       "REJECTED: where two or more tasks at this line's level carry " \
                        "priorities and those are currently in order, setting one that would " \
                        "leave them out of order is turned down, " \
                        "because a line promoted where it sits reads as a mistake to everyone " \
@@ -1865,9 +1865,9 @@ module Burl
              "properties":{
                "note_id":{"type":"integer","description":"Note holding the task, as burl_task_list reports it"},
                "line":{"type":"integer","description":"Zero-based index of the task's line within that note's body, as burl_task_list reports it"},
-               "raw":{"type":"string","description":"The line exactly as burl_task_list reported it in raw. Optional, and worth passing: if the note's line at line no longer reads exactly this, the call is refused and nothing is written, because somebody changed the note above it since your listing. Without it a stale line index silently acts on whichever task now sits there. Two byte-identical lines cannot be told apart, and take the identical edit"},
+               "raw":{"type":"string","description":"The line exactly as burl_task_list reported it in raw. Optional, and worth passing: if the note's line at line no longer reads exactly this, the call is rejected and nothing is written, because somebody changed the note above it since your listing. Without it a stale line index silently acts on whichever task now sits there. Two byte-identical lines cannot be told apart, and take the identical edit"},
                "text":{"type":"string","description":"Replacement sentence -- the whole todo.txt line body, +project/@context tokens included, key:value pairs NOT (pass those in kv or due). No leading whitespace: the line keeps the indent it has, and that indent is its nesting"},
-               "priority":{"type":"string","description":"A single letter A-Z to set the priority, or null to clear it. Refused where this level's tasks are in priority order and the new letter would break it -- move the line with burl_task_move first"},
+               "priority":{"type":"string","description":"A single letter A-Z to set the priority, or null to clear it. Rejected where this level's tasks are in priority order and the new letter would break it -- move the line with burl_task_move first"},
                "due":{"type":"string","description":"Value for due: -- replaces the line's due: token in place, or appends one; null removes it. One token: no whitespace, no colon, and not opening with the // of a URI authority"},
                "kv":{"type":"string","description":"Whitespace-delimited key:value pairs to set, e.g. estimate:3h -- each named key is set in place or appended, other pairs untouched"},
                "done":{"type":"boolean","description":"true completes the task with today's date, exactly as burl_task_complete does"},
@@ -1905,7 +1905,7 @@ module Burl
                        "merge.awaiting_resolution says a line collided and the owner owes a " \
                        "decision -- stop and tell them rather than writing the note again. " \
                        "#{Tasks::MARKDOWN_FORMAT} notes " \
-                       "are refused: a checkbox item can wrap over several lines and carry " \
+                       "are rejected: a checkbox item can wrap over several lines and carry " \
                        "nested items, burl_task_list addresses only its checkbox line, and " \
                        "deleting that line alone would leave the rest of the item behind.",
           input_schema: <<-JSON
@@ -1913,7 +1913,7 @@ module Burl
              "properties":{
                "note_id":{"type":"integer","description":"Note holding the task, as burl_task_list reports it"},
                "line":{"type":"integer","description":"Zero-based index of the task's line within that note's body, as burl_task_list reports it; every index below this one changes once the line is gone"},
-               "raw":{"type":"string","description":"The line exactly as burl_task_list reported it in raw. Optional, and worth passing: if the note's line at line no longer reads exactly this, the call is refused and nothing is written, because somebody changed the note above it since your listing. Without it a stale line index silently acts on whichever task now sits there. Two byte-identical lines cannot be told apart, and take the identical edit"}},
+               "raw":{"type":"string","description":"The line exactly as burl_task_list reported it in raw. Optional, and worth passing: if the note's line at line no longer reads exactly this, the call is rejected and nothing is written, because somebody changed the note above it since your listing. Without it a stale line index silently acts on whichever task now sits there. Two byte-identical lines cannot be told apart, and take the identical edit"}},
              "required":["note_id","line"]}
             JSON
         ),
@@ -1924,7 +1924,7 @@ module Burl
                        "another, without changing a word of either; #{Tasks::FORMAT} notes " \
                        "only, both lines addressed by the note_id and line burl_task_list " \
                        "reports; pass each one's raw too (raw, before_raw), and a line that " \
-                       "changed under its index is refused. This is the tool for a note " \
+                       "changed under its index is rejected. This is the tool for a note " \
                        "whose ORDER carries meaning -- " \
                        "a priority-sorted backlog, a ranked list -- where the alternative is " \
                        "rewriting the whole body with burl_note_set_body, which knows nothing " \
@@ -1934,25 +1934,25 @@ module Burl
                        "-- moved_lines says how many lines moved in total. " \
                        "IT REORDERS WITHIN ONE LEVEL AND NEVER RE-PARENTS: before_line must " \
                        "name a task at the SAME depth (see depth in burl_task_list), and a " \
-                       "destination at another depth is refused, because the indent a " \
+                       "destination at another depth is rejected, because the indent a " \
                        "re-parented subtree should take is not something burl can derive " \
                        "without restructuring your list. Nothing here re-parents a task; " \
                        "burl_note_set_body is where a caller who means it can see what it is " \
-                       "changing. before_line inside the moved task's own span is refused " \
+                       "changing. before_line inside the moved task's own span is rejected " \
                        "too -- a task cannot go in front of itself or of its own subtasks. " \
                        "LINE NUMBERS SHIFT for every line between the old position and the " \
                        "new one, so any index held from an earlier burl_task_list is stale: " \
                        "from is where the task was, task.line is where it landed, and " \
                        "everything else wants a fresh burl_task_list. changed false means the " \
                        "task was already there and nothing was written. Priorities and text " \
-                       "are untouched -- promote a task with burl_task_edit, which refuses a " \
+                       "are untouched -- promote a task with burl_task_edit, which rejects a " \
                        "priority that would break a sorted level and points back here. " \
                        "The move is merged against the version this call read, so a line " \
                        "written to the note in between survives: merge.diverged says the note " \
                        "now spells lines this call did not, and merge.awaiting_resolution " \
                        "says a line collided and the owner owes a decision -- stop and tell " \
                        "them rather than writing the note again. " \
-                       "#{Tasks::MARKDOWN_FORMAT} notes are refused: a checkbox item can " \
+                       "#{Tasks::MARKDOWN_FORMAT} notes are rejected: a checkbox item can " \
                        "wrap over several lines and carry nested items, burl_task_list " \
                        "addresses only its checkbox line, and moving that line alone would " \
                        "tear the item in half.",
@@ -1961,9 +1961,9 @@ module Burl
              "properties":{
                "note_id":{"type":"integer","description":"Note holding both tasks, as burl_task_list reports it"},
                "line":{"type":"integer","description":"Zero-based index of the line of the task to move, as burl_task_list reports it; the tasks indented under it move with it"},
-               "raw":{"type":"string","description":"The line exactly as burl_task_list reported it in raw. Optional, and worth passing: if the note's line at line no longer reads exactly this, the call is refused and nothing is written, because somebody changed the note above it since your listing. Without it a stale line index silently acts on whichever task now sits there. Two byte-identical lines cannot be told apart, and take the identical edit"},
+               "raw":{"type":"string","description":"The line exactly as burl_task_list reported it in raw. Optional, and worth passing: if the note's line at line no longer reads exactly this, the call is rejected and nothing is written, because somebody changed the note above it since your listing. Without it a stale line index silently acts on whichever task now sits there. Two byte-identical lines cannot be told apart, and take the identical edit"},
                "before_line":{"type":"integer","description":"Zero-based index of the line this task should end up in front of, as burl_task_list reports it. Must be a task at the same depth, and outside the moved task's own subtree"},
-               "before_raw":{"type":"string","description":"The line before_line names, exactly as burl_task_list reported it in raw. Optional: if that line no longer reads exactly this, the call is refused and nothing is written"}},
+               "before_raw":{"type":"string","description":"The line before_line names, exactly as burl_task_list reported it in raw. Optional: if that line no longer reads exactly this, the call is rejected and nothing is written"}},
              "required":["note_id","line","before_line"]}
             JSON
         ),
@@ -1981,7 +1981,7 @@ module Burl
                        "copy...\" in burl. The path must name a copy that shares history with " \
                        "this database: one it wrote itself (File > Save as...), or one copied " \
                        "outside burl whose store still names a tree this one also names. A .burl " \
-                       "from another database is refused, and so is one that shares no named " \
+                       "from another database is rejected, and so is one that shares no named " \
                        "tree, because without a state both sides held there is no honest common " \
                        "ancestor to merge from. Reports changed notes (kind: created, deleted, moved, renamed, " \
                        "retitled, restyled) and changed blocks (kind: added, removed, merged, conflict), " \
@@ -1997,7 +1997,7 @@ module Burl
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
-               "path":{"type":"string","description":"Absolute path to the published copy, on the machine holding this server. ~ is not expanded and relative paths are refused, because the client cannot see this process's working directory"},
+               "path":{"type":"string","description":"Absolute path to the published copy, on the machine holding this server. ~ is not expanded and relative paths are rejected, because the client cannot see this process's working directory"},
                "limit":{"type":"integer","description":"Maximum changed notes and changed blocks to list, 1-2000, default 200. The note_count and block_count fields are always the full totals, and truncated says whether the listings were cut"}},
              "required":["path"]}
             JSON
@@ -2084,7 +2084,7 @@ module Burl
                        "blocks; it must be a line of note id NOW. Your remark is stored under " \
                        "this server's writer name, \"burl-mcp on <host>\" unless burl-mcp was " \
                        "launched with --as NAME, and is not signed. The answer is the stored " \
-                       "remark, in burl_annotation_list's row shape. Refused, with nothing " \
+                       "remark, in burl_annotation_list's row shape. Rejected, with nothing " \
                        "written: empty text, an unknown note, an ARCHIVED note, a line that is " \
                        "not in that note (another note's, or one since deleted), and a file " \
                        "another writer is holding or that a newer burl wrote. No remark can be " \
@@ -2113,7 +2113,7 @@ module Burl
                        "it with removed true when include_removed is passed, and " \
                        "burl_annotation_restore brings it back. Removing a remark " \
                        "that is already removed answers with it unchanged and writes nothing. " \
-                       "The answer is the remark, in burl_annotation_list's row shape. Refused, " \
+                       "The answer is the remark, in burl_annotation_list's row shape. Rejected, " \
                        "with nothing written: an unknown stable_id, a remark on an ARCHIVED " \
                        "note, and a file another writer is holding or that a newer burl wrote.",
           input_schema: <<-JSON
@@ -2134,7 +2134,7 @@ module Burl
                        "it, and the restore reaches every copy of this notebook as an undo in " \
                        "burl does. Restoring a remark that is not removed answers with it " \
                        "unchanged and writes nothing. The answer is the remark, in " \
-                       "burl_annotation_list's row shape. Refused, with nothing written: an " \
+                       "burl_annotation_list's row shape. Rejected, with nothing written: an " \
                        "unknown stable_id, a remark on an ARCHIVED note, and a file another " \
                        "writer is holding or that a newer burl wrote.",
           input_schema: <<-JSON
@@ -2190,7 +2190,7 @@ module Burl
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
-               "path":{"type":"string","description":"Absolute path for the new file, on the machine holding this server. Conventionally ends in .burl. ~ is not expanded and relative paths are refused, because the client cannot see this process's working directory"}},
+               "path":{"type":"string","description":"Absolute path for the new file, on the machine holding this server. Conventionally ends in .burl. ~ is not expanded and relative paths are rejected, because the client cannot see this process's working directory"}},
              "required":["path"]}
             JSON
         ),
@@ -2287,7 +2287,7 @@ module Burl
             {"type":"object",
              "properties":{
                "region":{"type":"string","description":"Region name, unvalidated: a name burl does not draw is stored and ignored"},
-               "shader":{"type":"string","description":"Name of a shader already in this file; the call is refused if it is not"}},
+               "shader":{"type":"string","description":"Name of a shader already in this file; the call is rejected if it is not"}},
              "required":["region","shader"]}
             JSON
         ),
@@ -2299,7 +2299,7 @@ module Burl
                        "-- there is no off switch, the binding simply goes. The shader " \
                        "itself is untouched and stays in the file. Returns the shader " \
                        "that was bound; passing it back to burl_binding_set under the " \
-                       "same region restores the decoration. Refused if that region is " \
+                       "same region restores the decoration. Rejected if that region is " \
                        "not bound.",
           input_schema: <<-JSON
             {"type":"object",
@@ -2373,7 +2373,7 @@ module Burl
                        "the question by its heading line's stable_id, as burl_question_ask's " \
                        "ask or burl_question_answers returns it. stale false reopens it, " \
                        "and also clears the word from an answered question that carries " \
-                       "it. Refused on an answered or invalid question when stale is true, " \
+                       "it. Rejected on an answered or invalid question when stale is true, " \
                        "and on a line that is not a question's heading. Calling it again " \
                        "is harmless: a question already in the state asked for comes back " \
                        "with changed false and nothing is written. The write is merged " \
@@ -2443,7 +2443,7 @@ module Burl
           description: "Add one row after the last row of a markdown table, named by its index " \
                        "among the note's tables as burl_table_read lists them. cells fills the " \
                        "columns in order; columns past the cells you give are left empty, and " \
-                       "more cells than the table has columns is refused. Each cell is written " \
+                       "more cells than the table has columns is rejected. Each cell is written " \
                        "as burl_table_set_cell writes one. If someone else added a row after " \
                        "the same last row since your read, both rows are kept, and which comes " \
                        "first is the merge's choice. Pass exactly one of base or force. " \
@@ -2501,7 +2501,7 @@ module Burl
                        "column. On a headings board the move rewrites no line: the card's " \
                        "line and the lines nested under it move to the end of the lane, " \
                        "named by its stable_id from burl_board_read or by a name only one " \
-                       "lane has; a name no lane has, or two do, is refused. Either way " \
+                       "lane has; a name no lane has, or two do, is rejected. Either way " \
                        "every line keeps its stable_id, so a remark on the card stays on it. " \
                        "A card already in that column is not written. Pass exactly one of " \
                        "base (the hash burl_board_read or burl_note_read returned) or force, " \
@@ -2567,7 +2567,7 @@ module Burl
                        "character columns it covers (start inclusive, end exclusive) and the " \
                        "message. Pass body to lint text in place of what the note holds now, " \
                        "for instance before writing it; the note's format still decides how " \
-                       "it is read. Other formats are refused.",
+                       "it is read. Other formats are rejected.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{

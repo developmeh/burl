@@ -410,7 +410,7 @@ module Burl
         unless found
           raise ToolFailure.new(
             "stable_id #{stable_id} is not a line of this note. Ids are globally unique, " \
-            "so one from a different note's burl_note_read reaches here and is refused " \
+            "so one from a different note's burl_note_read reaches here and is rejected " \
             "rather than guessed at. Read this note with burl_note_read and take the id " \
             "from its blocks field.")
         end
@@ -538,7 +538,7 @@ module Burl
         return line_gone(stable_id) if forced
         "#{stable_id} is not a line of the version you read. Ids are globally unique, so one " \
         "from a different note's burl_note_read, or from a later read sent with an older " \
-        "base, reaches here and is refused rather than guessed at. Read this note with " \
+        "base, reaches here and is rejected rather than guessed at. Read this note with " \
         "burl_note_read and take the ids, and the hash, from that one read."
       end
 

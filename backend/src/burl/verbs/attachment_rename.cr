@@ -24,14 +24,14 @@ module Burl
         title: "Rename an attachment",
         description: "Give one attachment of a note a new filename, keeping its bytes. file is " \
                      "the filename exactly as burl_attachment_list reports it. A name the note " \
-                     "already uses for another attachment is refused. A large file other notes " \
+                     "already uses for another attachment is rejected. A large file other notes " \
                      "attach too shares one stored name with them, so it is renamed for every " \
-                     "one of them, and refused if any of them is archived or already uses the " \
+                     "one of them, and rejected if any of them is archived or already uses the " \
                      "name. Every link or picture in those notes' markdown bodies that names " \
                      "the file is pointed at the new name, so it keeps drawing; only those " \
                      "destinations change. If any link cannot be rewritten safely, or would " \
                      "come to name the renamed file when it named nothing before, the rename " \
-                     "is refused, naming the links, and nothing is written: change them by " \
+                     "is rejected, naming the links, and nothing is written: change them by " \
                      "hand first.",
         params: [
           Param.new("file", Kind::Attachment, "Filename exactly as burl_attachment_list reports it"),
@@ -48,9 +48,9 @@ module Burl
           writes: "The attachment's stored filename, and in each markdown note holding it " \
                   "every link or picture destination that names it: `![](shot.png)` becomes " \
                   "`![](beach.png)`, and `img/shot.png` keeps its folder as `img/beach.png`. " \
-                  "It refuses, writing nothing, rather than guess: a link the reparse finds " \
+                  "It rejects, writing nothing, rather than guess: a link the reparse finds " \
                   "unrewritten, or newly naming the renamed file. Three shapes are known to " \
-                  "refuse: a link whose label spans two lines (the parser places it on its " \
+                  "reject: a link whose label spans two lines (the parser places it on its " \
                   "second), a definition whose destination is entity-escaped " \
                   "(`[r]: shot&#46;png`), and a link right after a bracketed word on an " \
                   "indented continuation line (`para\\n   [q][a](shot.png)`).",

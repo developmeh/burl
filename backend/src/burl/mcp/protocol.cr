@@ -324,7 +324,7 @@ module Burl
         instead of overwriting it.
 
         **A write that carries a `base` has to carry `lines`, not `body`,
-        and `body` with a `base` is refused.** A base-relative merge
+        and `body` with a `base` is rejected.** A base-relative merge
         needs to know which line is which, and a bare body cannot say:
         identities would be assigned by position against the base, which
         is correct only when the base is the exact version that body came
@@ -364,7 +364,7 @@ module Burl
         `hash`, its `write_conflicts` count and the `merge` verdict —
         and deliberately not with the note's text or its lines. On a
         large note that echo is big enough for the whole answer to be
-        refused before you can read it, which is how a write that
+        rejected before you can read it, which is how a write that
         succeeded comes back looking like a failure. Because `hash` is
         in the answer, those six chain: you can write twice in a row
         without reading in between. When `merge.diverged` is true the
@@ -389,7 +389,7 @@ module Burl
         underneath it and says so in `merge`. A task's `{note_id, line}`
         address goes stale the moment a line is inserted above it,
         silently -- unless you pass the `raw` `burl_task_list` gave that
-        task back with it, and then a line that moved is refused rather
+        task back with it, and then a line that moved is rejected rather
         than another task written.
 
         A task indented under another is its subtask, in both grammars.
@@ -421,8 +421,8 @@ module Burl
         full `count` of what matched and at most `limit` rows of it, and
         the `done` list carries no rows unless you pass
         `include_done`. Walk a long one with `offset` rather than asking
-        for all of it: a listing large enough to be refused by whatever
-        is reading this is refused *after* the server has answered, so
+        for all of it: a listing large enough to be rejected by whatever
+        is reading this is rejected *after* the server has answered, so
         nothing here can tell you it happened. `fingerprint` is what
         says the pages still line up — it is a digest of the tasks the
         call matched, so if it changes between two pages somebody wrote

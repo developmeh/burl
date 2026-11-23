@@ -19,7 +19,7 @@ module Burl
         guards: "id",
         result: Kind::Note,
         doc: Doc.new(
-          summary: "Changes a note's title. A title that folds to nothing is refused.",
+          summary: "Changes a note's title. A title that folds to nothing is rejected.",
           writes: "The note's title. Notes that link the old or the new title by name " \
                   "gain the target's hidden id inside those links, so the links keep " \
                   "pointing where they pointed; no character a reader sees changes.",

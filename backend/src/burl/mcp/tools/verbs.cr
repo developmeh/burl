@@ -15,7 +15,7 @@ module Burl
         id = begin
           verb.call(@notes, Burl::Verbs::Args.new(arguments))
         rescue ex : Burl::Verbs::Refused
-          raise ToolFailure.new(ex.message || "#{name} refused")
+          raise ToolFailure.new(ex.message || "#{name} rejected")
         end
         JSON.build { |json| write_note(json, fetch(id), body: false) }
       end
