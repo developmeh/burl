@@ -83,7 +83,7 @@ The host must be serving with "Let other devices send changes back" ticked; othe
 
 ## Serve several notebooks from one place: the router
 
-Serve shares the notebook that is open. To keep several notebooks available to your phone and other computers all the time, without a window open on each, attach them to the router: one background service that serves every attached notebook on one port (7374), each at its own address, `/n/` and the notebook's name, and each with its own six-digit code. The code for one notebook opens no other. The command line is `burl-backend router`; the router window manages it without typing.
+Serve shares the notebook that is open. To keep several notebooks available to your phone and other computers all the time, without a window open on each, attach them to the router: one background service that serves every attached notebook on one port (7374), each at its own address, `/n/` and the notebook's name, and each with its own six-digit code. The code for one notebook opens no other. The command line is `burl-backend router`; the router window and, on a Mac, the second app **burl router** manage it without typing.
 
 **The router window** is `burl-router`. It comes in the Linux tarball and in the Nix package, beside `burl-ui`. It lists the attached notebooks and their state, and its header says where the service listens, who can reach it and for how long it has been up.
 
@@ -92,6 +92,8 @@ Serve shares the notebook that is open. To keep several notebooks available to y
 - **Copy address** puts the selected notebook's address on the clipboard: by the machine's name when the service listens on every interface, by `127.0.0.1` when it does not.
 - **Start the service now** appears when nothing answers. It starts `burl-backend router` and says when that did not work.
 - **Who can reach this router** is a box, "Allow connections from other devices on this network (LAN)". Off, only this computer reaches the router and nothing is announced on the network. Ticking it saves the choice, and a running service only takes it up when it restarts, so the window says so and offers **Restart the service**: it stops the service, gives a supervisor (a systemd or launchd unit) two seconds to bring it back, and otherwise starts it itself, with the router's default settings. Command line: `burl-backend router lan on|off|status`.
+
+**On a Mac**, the zip carries **burl router.app** beside burl.app, with an icon in the menu bar. Its menu opens the router window and starts or stops the service. **Start at login** is off until you tick it; ticking it installs two launch agents, and unticking removes them. **Quit burl router** stops the service too, and it stays stopped. INSTALL.txt in the zip says how to install it.
 
 A router that runs without a window cannot show a pairing request, so pair a phone from a terminal as yourself: `burl-backend router pairs` lists the requests, and `accept` and `refuse` answer them. A pairing belongs to one notebook: a phone paired with one notebook of the router is not paired with the others, and is paired again for each. The router also compacts a notebook it serves when it stops, or when `burl-backend router compact` asks. Every command is in burl-backend(1).
 
@@ -139,7 +141,7 @@ A copy is matched to your notebook by stable ids, and the merge needs a shared e
 - How do I send a fork home without carrying the file?
 - How do I serve several notebooks at once, and keep serving them?
 - How do I let my phone reach the router, and how do I stop it?
-- Where does the router window come from?
+- Where do the router window and the Mac menu bar item come from?
 - Why does Send say nothing was sent?
 - What is the six-digit code in the Serve panel?
 - How do I find a burl on my network without typing its address?
