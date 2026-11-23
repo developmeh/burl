@@ -80,6 +80,10 @@ The bell is grey at "0 | 0". In a notebook with What changed off, it shows one n
 - **day**, **week** and **all** list every note changed in the last 24 hours, the last 7 days, or ever, including notes you have already read. Each says "changed", or "new note" if it was created in that time. burl remembers your choice for each notebook on this computer.
 - **? open questions** lists every note holding an unanswered question, however old.
 
+Each row names who wrote its changes, in the words of the hover card above ("you" with this computer's name, another computer, an assistant). A note two writers changed names both, the newest first, and the names are cut short before the counts are. A line with no recorded author is "No author recorded", and so is a line that was only removed. Under **day**, **week** and **all**, a row names the writer of its note's newest line.
+
+The **sort** control at the right end of the header row switches the list between **time** and **who**. Under **who** there is a heading for each writer, the writer with the newest change first, and a row under a heading counts only that writer's lines; a note whose only news is remarks goes under the author of its newest remark. **← Updates** keeps the sort you chose, but burl does not save it: the list opens sorted by time again.
+
 Click a row to open the note, with its changes shown, or at its question. **← Updates** at the top right, or Esc, brings you back to the list as you left it. Esc in the list closes it.
 
 To turn an open question into a task, right-click its row in the **? open questions** list and choose **Convert to task...** (every other row's menu offers only **Open**). The picker lists your todo.txt notes, starts on the one you converted into last time in this notebook, and takes a few letters to find another; **+ New todo note...** makes a todo.txt note called "Todo" beside the question's note and uses it. Enter adds one line to that note: today's date, "Answer:", the question and a link back to it. The list stays where it was, and a strip names the note with **Open it**.
