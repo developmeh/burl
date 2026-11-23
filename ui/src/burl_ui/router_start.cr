@@ -74,7 +74,7 @@ module Burl
         def program : String
           if beside = @beside
             sibling = File.join(File.dirname(beside), "burl-backend")
-            return sibling if File.executable?(sibling)
+            return sibling if File::Info.executable?(sibling)
           end
           Process.find_executable("burl-backend") ||
             raise Missing.new("burl-backend was not found beside burl-router or on PATH, so the service cannot be started from here")
