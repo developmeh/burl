@@ -1,0 +1,5 @@
+{"running": true, "entries": [
+  {"name": "Recipes", "path": "~/notes/recipes.burl", "address": "/n/recipes/", "state": "serving"},
+  {"name": "Work", "path": "~/notes/work.burl", "address": "/n/work/", "state": "serving"}
+],
+ "status": {"host": "nixos", "bind": "127.0.0.1", "port": 7374, "all_interfaces": false, "up_seconds": 277200, "notebooks": 2, "serving": 2, "lan_saved": false}}

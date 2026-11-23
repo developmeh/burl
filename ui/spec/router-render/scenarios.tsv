@@ -21,3 +21,8 @@ router-5c-detach-refused	840x560
 # on this machine only (the default), and on every interface with a row selected so Copy address is enabled.
 router-4-status-loopback	840x560
 router-4-status-lan	840x560
+# ROUTER-4b-4b: "Who can reach this router" (frame router-8): the default (this machine only), a choice saved but
+# not yet taken up (the amber box and "Restart the service"), and the service's refusal of the choice.
+router-8-lan-off	840x560
+router-8-lan-pending	840x560
+router-8-lan-refused	840x560

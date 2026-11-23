@@ -1,6 +1,7 @@
 require "./router_form"
 require "./router_start"
 require "./router_detach"
+require "./router_lan"
 
 module Burl
   module UI
@@ -14,9 +15,13 @@ module Burl
         property dialog : DetachDialog?
         property selected : String?
         property attempt : StartAttempt?
+        # A restart of the service in progress (to apply the LAN choice), and what the service said when it refused one.
+        property restart : RestartAttempt?
+        property lan_error : String?
 
         def initialize(@form : AttachForm? = nil, @dialog : DetachDialog? = nil,
-                       @selected : String? = nil, @attempt : StartAttempt? = nil)
+                       @selected : String? = nil, @attempt : StartAttempt? = nil,
+                       @restart : RestartAttempt? = nil, @lan_error : String? = nil)
         end
 
         # Whether Escape, pressed now, quits the window: nothing is open that it would close first, in the
