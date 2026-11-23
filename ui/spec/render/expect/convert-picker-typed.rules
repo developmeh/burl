@@ -1,0 +1,5 @@
+# Plan 369 slice 5, CONVERT (REVIEW 1587 C3a): typing filters the list to one note, and selects it; the box is shorter.
+mode Tree
+updates true
+region_count body.updates.picker 1
+region body.updates.picker 560 124 380 144

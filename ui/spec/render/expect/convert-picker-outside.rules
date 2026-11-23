@@ -1,0 +1,5 @@
+# Plan 369 slice 5, CONVERT (REVIEW 1587 C3a): a press outside the picker cancels it.
+mode Tree
+updates true
+region_count body.updates.picker 0
+region_count body.updates.convert_strip 0

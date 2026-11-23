@@ -5075,7 +5075,9 @@ module Burl
         # it, and exclusion had no gesture at all. The next pane to land
         # (`context.filters`, the results body) should read this sentence
         # before its first right-click.
-        if in_search_drawer?(px, py)
+        if updates_right_click(px, py)
+          # The Updates view's row menu (plan 369 slice 5).
+        elsif in_search_drawer?(px, py)
           handle_search_right_click(px, py)
         elsif @panes.context.contains?(px, py)
           handle_context_right_click(px, py)
@@ -6857,7 +6859,7 @@ module Burl
         # and so does plan 1009's table filter field.
         settle_table_new_row!
         cell_keys = update_table_cell_keys || update_question_field_keys || update_table_filter_keys ||
-                    update_board_naming_keys
+                    update_board_naming_keys || update_uconv_keys
         # #476: a reading caret with the keys answers the arrows, Enter and
         # Escape before the tree can, the way a focused table cell does.
         read_keys = !cell_keys && update_read_keys

@@ -1,0 +1,6 @@
+# Plan 369 slice 5, CONVERT (REVIEW 1587 C2): Open opens the note at its first open question, with the way back.
+mode Tree
+updates false
+updates_back true
+region_count body.updates.menu 0
+region_count body.updates_back 1

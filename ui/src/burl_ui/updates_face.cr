@@ -50,6 +50,21 @@ module Burl
       BACK       = "← Updates"
       ESC_HINT   = "esc"
 
+      # Convert to task... (plan 369 slice 5, REVIEW 1587; frames C3a, C3b, C4).
+      OPEN_IT      = "Open it"
+      LAST_USED    = "last used"
+      CONVERT_FIND = "Find a todo note"
+      CONVERT_NEW  = "+ New todo note..."
+      CONVERT_HINT = "Enter converts · Esc cancels"
+
+      def self.convert_head(question : String) : String
+        "Convert to task: #{question}"
+      end
+
+      def self.converted(note_title : String) : String
+        "Added a task to #{note_title}"
+      end
+
       # The window tabs, left to right, as U6 labels them.
       TABS = [
         {Burl::Updates::Window::Looked, "you looked"},

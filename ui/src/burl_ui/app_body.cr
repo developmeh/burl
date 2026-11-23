@@ -2008,6 +2008,7 @@ module Burl
       # nothing listening for characters still fall through to nothing.
       def type_char(ch : Char) : Nil
         return note_find_type_char(ch) if note_find_open?
+        return uconv_type_char(ch) if uconv_picker_open?
         return recipe_verb_type_char(ch) if recipe_verb_value_focused?
         case @mode
         when Mode::EditBody

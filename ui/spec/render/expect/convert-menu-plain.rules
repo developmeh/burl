@@ -1,0 +1,6 @@
+# Plan 369 slice 5, CONVERT (REVIEW 1587 C-2): a row that does not name one question offers Open alone.
+mode Tree
+updates true
+updates_filter false
+region_count body.updates.menu 1
+region body.updates.menu 560 124 170 22

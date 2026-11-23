@@ -1027,6 +1027,11 @@ module Burl
       # looked at, which ADR-0040 §1 keeps out of the file.
       property updates_windows : Hash(String, String) = {} of String => String
 
+      # The todo note the Updates view last converted a question into, per
+      # notebook (plan 369 slice 5, REVIEW 1587 C-1): its stable id, kept
+      # here for `updates_windows`' reason.
+      property updates_converts : Hash(String, String) = {} of String => String
+
       def self.svg_origin_key(notebook : String, note_id : Int64, filename : String) : String
         "#{notebook}\t#{note_id}\t#{filename}"
       end

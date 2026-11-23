@@ -262,7 +262,7 @@ module Burl
         elsif step.starts_with?("remote-delete:")
           # F3: an outside write deletes line `row` -- see `#script_remote_delete!`.
           script_remote_delete!(step[14..].to_i)
-        elsif step.starts_with?("remote-insert:") || step.starts_with?("remote-set:") ||
+        elsif step.starts_with?("remote-insert") || step.starts_with?("remote-set:") ||
               step.starts_with?("remote-remove:")
           # Plan 409 slice 4: an agent's edit to line `row` by identity --
           # see `#script_remote_lines!` (app_seen.cr).
@@ -710,7 +710,7 @@ module Burl
           # And the offer that confirm opens for an SVG (plan 418 slice 1b).
           attach_file!(step[7..]).try { |svg| offer_svg_pictures!(svg, step[7..]) }
         else
-          return false
+          return run_convert_step?(step)
         end
         true
       end

@@ -1,0 +1,9 @@
+# Plan 369 slice 5, CONVERT (REVIEW 1587 C2): a right-click on an open-questions row opens the menu at the pointer: Open and
+# Convert to task..., 170 px wide, 22 px rows.
+mode Tree
+updates true
+updates_filter true
+region_count body.updates.menu 1
+region body.updates.menu 560 124 170 44
+region_count body.updates.picker 0
+region_count body.updates.convert_strip 0

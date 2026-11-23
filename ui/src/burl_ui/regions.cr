@@ -275,6 +275,10 @@ module Burl
         body.updates.count
         body.updates.clear_all
         body.updates.undo
+        body.updates.menu
+        body.updates.picker
+        body.updates.convert_strip
+        body.updates.convert_open
         body.updates_back
         body.note_find
         body.note_find.field

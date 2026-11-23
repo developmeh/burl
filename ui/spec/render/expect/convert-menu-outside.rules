@@ -1,0 +1,7 @@
+# Plan 369 slice 5, CONVERT (REVIEW 1587 C2): a press outside the menu closes it and does nothing else.
+mode Tree
+updates true
+updates_filter true
+region_count body.updates.menu 0
+region_count body.updates.picker 0
+region_count body.updates.convert_strip 0

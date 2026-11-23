@@ -1,0 +1,5 @@
+# Plan 369 slice 5, CONVERT (REVIEW 1587): + New todo note... makes a todo.txt note beside the question's note and converts into it.
+mode Tree
+updates true
+updates_rows Getting started
+region_count body.updates.convert_strip 1

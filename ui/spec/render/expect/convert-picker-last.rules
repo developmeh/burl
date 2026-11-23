@@ -1,0 +1,6 @@
+# Plan 369 slice 5, CONVERT (REVIEW 1587 C-1, C3b): the picker opens with the note last converted into selected.
+mode Tree
+updates true
+region_count body.updates.picker 1
+region body.updates.picker 560 124 380 188
+region_count body.updates.convert_strip 1

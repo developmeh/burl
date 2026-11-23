@@ -1,0 +1,6 @@
+# Plan 369 slice 5, CONVERT (REVIEW 1587 C4): the strip goes with the filter: a window tab drops it.
+mode Tree
+updates true
+updates_filter false
+updates_window day
+region_count body.updates.convert_strip 0
