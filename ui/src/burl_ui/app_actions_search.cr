@@ -31,6 +31,14 @@ module Burl
           "find-up"         => -> { move_find_selection(-1) },
           "find-down"       => -> { move_find_selection(1) },
 
+          # Collapse all (DESK-TREENAV, plan 285; Paul, REVIEW 1677 item 4):
+          # folds every row but the open note's ancestors, so a deep tree
+          # can be closed in one step with the note still in view. Beside
+          # the find verbs because it is the other half of finding your
+          # place in a tree. Left and Right (`app_actions_editing.cr`) move
+          # one row; this moves the whole tree.
+          "tree-collapse-all" => -> { @tree.collapse_all_but_path; nil },
+
           # Ctrl+F in the open note (plan 410 slice 2, app_note_find.cr).
           "note-find"            => -> { open_note_find! },
           "note-find-next"       => -> { step_note_find!(1) },

@@ -129,6 +129,11 @@ module Burl
             @settings.show_note_ids ? "Hide note ids" : "Show note ids", "note-ids-toggle"),
           RaylibWidgets::PopupMenu::Entry.new(
             frame_view_shown? ? "Hide frame view" : "Show frame view", "frame-view-toggle"),
+          # Collapse all (DESK-TREENAV, plan 285): a view act, not a toggle,
+          # and here and not in the File menu proper because that menu's row
+          # count feeds a paging budget (`app_file_menu.cr`) and a row there
+          # moves every golden that shows it. Accel+Shift+M does the same.
+          RaylibWidgets::PopupMenu::Entry.new("Collapse all", "tree-collapse-all"),
         ]
       end
     end

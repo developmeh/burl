@@ -1,0 +1,13 @@
+# DESK-TREENAV (plan 285, note 1675): the other half of "Collapse all".
+# Four downs select "Another one", two levels down; the verb folds nothing
+# that is above it, so Welcome and Examples and "A nested note" stay open
+# and the frame is `deep-selection`'s. The control for
+# `tree-collapse-all-folds-others`: a verb that folded everything would
+# fail here and a verb that folded nothing would fail there.
+mode Tree
+rows 6
+selected 4
+row 0 marker v
+row 2 marker v
+row 4 title Another one
+row 4 depth 2

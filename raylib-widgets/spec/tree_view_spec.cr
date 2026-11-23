@@ -385,3 +385,42 @@ describe "RaylibWidgets::TreeView#replace_item" do
     tree_state(tree).should eq(before)
   end
 end
+
+# DESK-TREENAV (plan 285, note 1675): collapse all, folding every row but
+# the open note's ancestors.
+describe "RaylibWidgets::TreeView#collapse_all_but_path" do
+  it "keeps the selected item's ancestors open, folds the rest, and keeps the selection" do
+    tree = expanded_tree
+    tree.select_item(4_i64) # Grandchild, under Root > Child A
+    tree.collapse_all_but_path
+    tree.visible_rows.map(&.item.id).should eq([1_i64, 2_i64, 4_i64, 3_i64, 5_i64])
+    tree.expanded?(1_i64).should be_true
+    tree.expanded?(2_i64).should be_true
+    tree.expanded?(5_i64).should be_false
+    tree.selected_row.not_nil!.item.id.should eq(4_i64)
+  end
+
+  it "folds the selected item's own children too" do
+    tree = expanded_tree
+    tree.select_item(2_i64) # Child A, open
+    tree.collapse_all_but_path
+    tree.expanded?(2_i64).should be_false
+    tree.expanded?(1_i64).should be_true
+    tree.visible_rows.map(&.item.id).should eq([1_i64, 2_i64, 3_i64, 5_i64])
+    tree.selected_row.not_nil!.item.id.should eq(2_i64)
+  end
+
+  it "folds everything when a root is selected" do
+    tree = expanded_tree
+    tree.select_item(5_i64)
+    tree.collapse_all_but_path
+    tree.visible_rows.map(&.item.id).should eq([1_i64, 5_i64])
+    tree.selected_row.not_nil!.item.id.should eq(5_i64)
+  end
+
+  it "does nothing to the rows when everything is already folded" do
+    tree = RaylibWidgets::TreeView.new(fixture_tree)
+    tree.collapse_all_but_path
+    tree.visible_rows.map(&.item.id).should eq([1_i64, 5_i64])
+  end
+end

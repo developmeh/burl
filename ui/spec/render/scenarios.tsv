@@ -36,6 +36,8 @@ expanded	expand-all
 selection-moved	expand-all,down,down
 deep-selection	expand-all,down,down,down,down
 collapse-after-expand	expand-all,left
+tree-collapse-all-folds-others	expand-all,down,tree-collapse-all
+tree-collapse-all-keeps-path	expand-all,down,down,down,down,tree-collapse-all
 descend-into-child	right,right
 
 # #538's note archive: the root `Archive` section shut, and the same
