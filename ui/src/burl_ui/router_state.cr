@@ -117,7 +117,7 @@ module Burl
             entry = @state.entries.find { |candidate| candidate.name == name } || raise "fixture detach names no entry: #{name.inspect}"
             DetachDialog.for(entry, detach_spec["error"]?.try(&.as_s?))
           end
-          @panels = Panels.new(@form, dialog, selected, @start)
+          @panels = Panels.new(@form, dialog, selected, @start, nil, JSON.parse(json)["lan_error"]?.try(&.as_s?))
         end
 
         def state : State

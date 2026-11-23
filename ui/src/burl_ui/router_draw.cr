@@ -48,6 +48,9 @@ module Burl
           getter detach : RaylibWidgets::Button
           getter detach_go : RaylibWidgets::Button
           getter detach_cancel : RaylibWidgets::Button
+          getter restart : RaylibWidgets::Button
+          # Where the LAN tick (and its label) is drawn, as {x, y, w, h}, so a click finds it.
+          property lan_tick : {Int32, Int32, Int32, Int32} = {0, 0, 0, 0}
           # Where each row is drawn, by notebook name, so a click selects it.
           property row_boxes = [] of {String, Int32, Int32, Int32, Int32}
           # Where the form's two fields are drawn, as {x, y, w, h}, so a click finds them.
@@ -63,6 +66,7 @@ module Burl
             @detach = RaylibWidgets::Button.new("Detach...", "router-detach", 120, 30, false)
             @detach_go = RaylibWidgets::Button.new("Detach", "router-detach-go", 130, 34, true)
             @detach_cancel = RaylibWidgets::Button.new("Cancel", "router-detach-cancel", 110, 34, true)
+            @restart = RaylibWidgets::Button.new("Restart the service", "router-restart", 190, 30, true)
           end
         end
 
@@ -104,6 +108,9 @@ module Burl
             if state.running
               buttons.detach.enabled? ? primary_button(buttons.detach, faces) : button(buttons.detach, faces)
               button(buttons.copy, faces)
+            end
+            if state.running && (status = state.status)
+              lan_panel(status, panels, y + 4 + 30 + 16, width, height, faces, buttons)
             end
           end
           if (dialog = panels.dialog) && state.running
@@ -285,6 +292,40 @@ module Burl
           buttons.detach_cancel.place(x + 24 + 130 + 10, y + h - 54)
           primary_button(buttons.detach_go, faces)
           button(buttons.detach_cancel, faces)
+        end
+
+        # Frame router-8: "Who can reach this router", under the buttons: the tick for the LAN, what it means, the
+        # service's refusal if it refused, and, while the saved choice is not what the service bound, the amber box
+        # with "Restart the service". Drawn above the status line however long the list is.
+        private def self.lan_panel(status : ServiceStatus, panels : Panels, y : Int32, width : Int32, height : Int32,
+                                   faces : Faces, buttons : Buttons) : Nil
+          choice = LanChoice.for(status)
+          x = MARGIN
+          w = width - 2 * MARGIN
+          help = wrap(choice.help_lines.join(" "), w - 70, faces.regular, 12)
+          error_lines = panels.lan_error ? wrap(panels.lan_error.not_nil!, w - 32, faces.regular, 13).first(2) : [] of String
+          h = 82 + help.size * 16 + error_lines.size * 17 + (choice.pending? ? 70 : 0)
+          y = [y, height - STATUS_H - h - 8].min
+          outline(x, y, w, h, Raylib::SKYBLUE)
+          outline(x + 1, y + 1, w - 2, h - 2, Raylib::SKYBLUE)
+          text(faces.bold, "Who can reach this router", x + 16, y + 14, 16, Palette.text)
+          box = {x + 16, y + 44, 22, 22}
+          outline(box[0], box[1], box[2], box[3], Chrome.border)
+          Raylib.draw_rectangle(box[0] + 5, box[1] + 5, 12, 12, Chrome.ink) if choice.checked?
+          text(faces.regular, "Allow connections from other devices on this network (LAN)", x + 48, y + 47, 14, Palette.text)
+          buttons.lan_tick = {x + 16, y + 40, w - 32, 30}
+          ty = y + 76
+          help.each { |line| text(faces.regular, line, x + 48, ty, 12, Palette.muted); ty += 16 }
+          error_lines.each { |line| text(faces.regular, line, x + 16, ty + 4, 13, Chrome.error); ty += 17 }
+          return unless choice.pending?
+          by = ty + 10
+          Raylib.draw_rectangle(x + 16, by, w - 32, 58, Palette.embed_band)
+          outline(x + 16, by, w - 32, 58, Palette.remark)
+          text(faces.regular, "This takes effect when the service restarts. Notebooks stop answering for a moment.", x + 28, by + 6, 13, Palette.text)
+          restarting = !panels.restart.nil?
+          buttons.restart.enabled = !restarting
+          buttons.restart.place(x + 28, by + 22)
+          restarting ? button(buttons.restart, faces, "Restarting...") : primary_button(buttons.restart, faces)
         end
 
         private def self.down_band(y : Int32, width : Int32, faces : Faces, buttons : Buttons, attempt : StartAttempt? = nil) : Int32

@@ -170,6 +170,35 @@ module Burl
         panels.attempt = attempt.poll(state.running, exited)
       end
 
+      # A restart to apply the LAN choice (`RestartAttempt`): each frame looks at how it is going, starts the service
+      # itself when nothing brought it back, and shows a failure where the service's start failures are shown.
+      private def self.drive_restart(panels : Panels, state : State, launcher : ServiceLauncher) : Nil
+        return unless restart = panels.restart
+        step = restart.poll(state.running)
+        panels.restart = step.attempt
+        if (failed = step.attempt) && failed.failed?
+          panels.attempt = StartAttempt.failed(failed.message.to_s)
+          panels.restart = nil
+        end
+        return unless step.launch
+        begin
+          launcher.start
+          panels.attempt = StartAttempt.starting
+        rescue ex : ServiceLauncher::Missing | File::Error | IO::Error
+          panels.attempt = StartAttempt.failed(ex.message.to_s)
+        end
+      end
+
+      # Tells the service to stop, which a restart begins with. A service not started in a way that can be stopped
+      # from the socket refuses, in words, and nothing is restarted.
+      private def self.begin_restart(panels : Panels, client : Burl::Router::Control::Client) : Nil
+        client.call("stop")
+        panels.lan_error = nil
+        panels.restart = RestartAttempt.new(Time.instant)
+      rescue ex : Burl::Router::Refused | Burl::Router::Control::Down | Burl::Router::Control::Slow
+        panels.lan_error = ex.message.to_s
+      end
+
       # One frame of input for a window that talks to a service: a click on a button, a row or a field, and
       # the keys into the attach form. Returns whether the list should be asked for again now, because an
       # attach or a detach just went through. A service that is gone closes whatever is open: there is
@@ -198,6 +227,12 @@ module Burl
         elsif buttons.detach.enabled? && buttons.detach.hit?(mx, my)
           selected = state.entries.find { |entry| entry.name == panels.selected }
           panels.dialog = selected.try { |entry| DetachDialog.for(entry) }
+        elsif state.status && inside?(buttons.lan_tick, mx, my)
+          # The tick: flip the saved choice; the next `status` shows it, and "Restart the service" appears.
+          panels.lan_error = LanChoice.for(state.status.not_nil!).submit! { |args| client.call("set-lan", args) }
+          return true
+        elsif state.status.try { |status| LanChoice.for(status).pending? } && buttons.restart.enabled? && buttons.restart.hit?(mx, my)
+          begin_restart(panels, client)
         elsif buttons.copy.enabled? && buttons.copy.hit?(mx, my)
           # The address someone types to reach the selected notebook, from where the service listens.
           entry = state.entries.find { |candidate| candidate.name == panels.selected }
@@ -278,7 +313,7 @@ module Burl
         attempts = 0
         forced_black = test_black
         until Raylib.close_window?
-          if !fixture && Time.instant - asked >= (panels.attempt.try(&.starting?) ? 0.5.seconds : REFRESH)
+          if !fixture && Time.instant - asked >= (panels.attempt.try(&.starting?) || panels.restart ? 0.5.seconds : REFRESH)
             state = source.state
             asked = Time.instant
           end
@@ -292,6 +327,7 @@ module Burl
               asked = Time.instant
             end
             drive_start(panels, state, buttons, launcher)
+            drive_restart(panels, state, launcher)
           end
           capturing = shot && frames + 1 >= shot_frames
           taken : Raylib::Image? = nil
