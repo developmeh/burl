@@ -188,7 +188,7 @@ module Burl
                                  | resume NAME | list
              burl-backend router compact [--force] [NAME]
              burl-backend router pairs | accept ID | refuse ID
-             burl-backend router stop NAME KEY | start NAME KEY
+             burl-backend router stop | stop NAME KEY | start NAME KEY
              burl-backend roots URL --code=NNNNNN [--fingerprint=SHA256:...]
              burl-backend fetch URL DESTINATION --code=NNNNNN
                                                 [--fingerprint=SHA256:...]
@@ -245,6 +245,7 @@ module Burl
       router pairs lists the phones waiting to pair with a notebook, and
       router accept ID signs for one with your own agent key.
       router remove-link NAME KEY deletes a phone's link from one notebook;
+      router stop, with no arguments, stops the running router;
       router lan on|off|status saves whether the router reaches the LAN at
       its next start.
 

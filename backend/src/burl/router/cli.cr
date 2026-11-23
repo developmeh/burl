@@ -29,6 +29,7 @@ module Burl
                burl-backend router pairs
                burl-backend router accept ID
                burl-backend router refuse ID
+               burl-backend router stop
                burl-backend router stop NAME KEY
                burl-backend router remove-link NAME KEY
                burl-backend router lan on | off | status

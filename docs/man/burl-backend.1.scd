@@ -25,7 +25,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *serve* _PATH_ [--bind=_ADDRESS_] [--port=_N_] [--receive=true|false] [--forks=true|false] [--no-migrate=true|false]++
 *burl-backend* *router* [--bind=_ADDRESS_] [--port=_N_]++
 *burl-backend* *router* (attach _PATH_[=_NAME_]|detach _NAME_|pause _NAME_|resume _NAME_|compact [_NAME_]|list)++
-*burl-backend* *router* (pairs|accept _ID_|refuse _ID_|stop _NAME_ _KEY_|start _NAME_ _KEY_|remove-link _NAME_ _KEY_)++
+*burl-backend* *router* (pairs|accept _ID_|refuse _ID_|stop|stop _NAME_ _KEY_|start _NAME_ _KEY_|remove-link _NAME_ _KEY_)++
 *burl-backend* *router* lan (on|off|status)++
 *burl-backend* *router* menu++
 *burl-backend* *roots* _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]++
@@ -403,6 +403,16 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	With no router service running it prints *running* false and exits 0. It
 	changes nothing; the menu bar helper in *burl router.app* calls it, and
 	you can call it to see what the helper will draw.
+
+*router* *stop*
+	Stop the running router service. It answers, closes its listeners and
+	each notebook (compacting those that need it) and exits with status 0, as
+	a SIGTERM does, so a supervisor that restarts a service only after a
+	crash, launchd for one, does not start it again. Nothing is detached:
+	the attached notebooks are served again at the next start. It needs the
+	running router and says so when there is none. With a _NAME_ and a _KEY_
+	it is one key's Stop instead (below); any other number of arguments is
+	refused and stops nothing.
 
 *router* (*stop*|*start*) _NAME_ _KEY_
 	*stop* refuses the phone with root fingerprint _KEY_ in notebook _NAME_ and
