@@ -4,6 +4,7 @@ require "./socket_path"
 require "./control"
 require "./service"
 require "./pairing_cli"
+require "./menu"
 
 module Burl
   module Router
@@ -32,6 +33,7 @@ module Burl
                burl-backend router remove-link NAME KEY
                burl-backend router lan on | off | status
                burl-backend router start NAME KEY
+               burl-backend router menu
                burl-backend router list
         TEXT
 
@@ -46,6 +48,7 @@ module Burl
         when "pause"       then change("pause", "paused", args, stdout, stderr) { |settings, name| settings.pause!(name, true) }
         when "resume"      then change("resume", "resumed", args, stdout, stderr) { |settings, name| settings.pause!(name, false) }
         when "list"        then list(args, stdout, stderr)
+        when "menu"        then menu(args, stdout, stderr)
         when "compact"     then compact(args, stdout, stderr)
         when "pairs"       then PairingCLI.pairs(args, stdout, stderr, show_usage)
         when "accept"      then PairingCLI.accept(args, identity, stdout, stderr, show_usage)
@@ -174,6 +177,16 @@ module Burl
       end
 
       NOT_RUNNING_COMPACT = "the router service is not running; it compacts what needs it when it stops"
+
+      # What the macOS menu bar item shows, as one JSON line (`Menu`). It succeeds when no service answers:
+      # "not running" is the answer the item needs then, not an error.
+      private def self.menu(args : Array(String), stdout : IO, stderr : IO) : Int32
+        return usage(stderr) unless args.empty?
+        list = via_service("list", {} of String => String)
+        pairs = list ? via_service("pairs", {} of String => String) : nil
+        stdout.puts Menu.for(list, pairs).to_json
+        OK
+      end
 
       private def self.list(args : Array(String), stdout : IO, stderr : IO) : Int32
         return usage(stderr) unless args.empty?
