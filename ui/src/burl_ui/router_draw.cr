@@ -5,6 +5,7 @@ require "./chrome"
 require "./router_state"
 require "./router_form"
 require "./router_start"
+require "./router_panels"
 
 module Burl
   module UI
@@ -44,6 +45,11 @@ module Burl
           getter start : RaylibWidgets::Button
           getter submit : RaylibWidgets::Button
           getter cancel : RaylibWidgets::Button
+          getter detach : RaylibWidgets::Button
+          getter detach_go : RaylibWidgets::Button
+          getter detach_cancel : RaylibWidgets::Button
+          # Where each row is drawn, by notebook name, so a click selects it.
+          property row_boxes = [] of {String, Int32, Int32, Int32, Int32}
           # Where the form's two fields are drawn, as {x, y, w, h}, so a click finds them.
           property path_box : {Int32, Int32, Int32, Int32} = {0, 0, 0, 0}
           property name_box : {Int32, Int32, Int32, Int32} = {0, 0, 0, 0}
@@ -54,21 +60,27 @@ module Burl
             @start = RaylibWidgets::Button.new("Start the service now", "router-start", 190, 30, false)
             @submit = RaylibWidgets::Button.new("Attach", "router-attach-go", 100, 32, true)
             @cancel = RaylibWidgets::Button.new("Cancel", "router-attach-cancel", 100, 32, true)
+            @detach = RaylibWidgets::Button.new("Detach...", "router-detach", 120, 30, false)
+            @detach_go = RaylibWidgets::Button.new("Detach", "router-detach-go", 130, 34, true)
+            @detach_cancel = RaylibWidgets::Button.new("Cancel", "router-detach-cancel", 110, 34, true)
           end
         end
 
-        # `form` is the attach form when it is open: it takes the place of the
-        # button row, as frame router-2 draws it, and sits above the status
-        # line however long the list is.
+        # `panels` says what is open over the list: the attach form takes the place of the button row, as
+        # frame router-2 draws it, and sits above the status line however long the list is; the selected row
+        # has the blue edge and lets "Detach..." act on it; the confirmation covers the window (router-5b).
         def self.frame(state : State, width : Int32, height : Int32, faces : Faces, buttons : Buttons,
-                       form : AttachForm? = nil,
-                       attempt : StartAttempt? = nil) : Nil
+                       panels : Panels = Panels.new) : Nil
+          form = panels.form
+          attempt = panels.attempt
           Raylib.clear_background(Palette.background)
           title_bar(width, faces)
           heading(state, width, faces)
           y = ROWS_TOP
+          buttons.row_boxes.clear
           state.entries.each do |entry|
-            row(entry, y, width, faces)
+            row(entry, y, width, faces, entry.name == panels.selected)
+            buttons.row_boxes << {entry.name, MARGIN, y, width - 2 * MARGIN, ROW_H}
             y += ROW_H + ROW_GAP
           end
           if !state.running
@@ -82,10 +94,18 @@ module Burl
           if form && state.running
             attach_form(form, [y, height - STATUS_H - FORM_H - 8].min, width, faces, buttons)
           else
+            buttons.detach.enabled = state.running && !panels.selected.nil?
             buttons.attach.place(MARGIN, y + 4)
-            buttons.copy.place(MARGIN + 190 + 10, y + 4)
+            buttons.detach.place(MARGIN + 190 + 10, y + 4)
+            buttons.copy.place(MARGIN + 190 + 10 + 120 + 10, y + 4)
             button(buttons.attach, faces) if state.running
-            button(buttons.copy, faces) if state.running
+            if state.running
+              buttons.detach.enabled? ? primary_button(buttons.detach, faces) : button(buttons.detach, faces)
+              button(buttons.copy, faces)
+            end
+          end
+          if (dialog = panels.dialog) && state.running
+            detach_dialog(dialog, width, height, faces, buttons)
           end
           status_bar(state, width, height, faces)
         end
@@ -137,9 +157,10 @@ module Burl
           end
         end
 
-        private def self.row(entry : Entry, y : Int32, width : Int32, faces : Faces) : Nil
+        private def self.row(entry : Entry, y : Int32, width : Int32, faces : Faces, selected : Bool = false) : Nil
           w = width - 2 * MARGIN
-          outline(MARGIN, y, w, ROW_H, Chrome.border_quiet)
+          outline(MARGIN, y, w, ROW_H, selected ? Raylib::SKYBLUE : Chrome.border_quiet)
+          outline(MARGIN + 1, y + 1, w - 2, ROW_H - 2, Raylib::SKYBLUE) if selected
           text(faces.bold, entry.name, MARGIN + 16, y + 10, 18, Palette.text)
           text(faces.mono, entry.address, MARGIN + 16, y + 36, 12, Palette.muted)
           text(faces.mono, entry.path, MARGIN + 16, y + 52, 12, Palette.muted)
@@ -215,6 +236,45 @@ module Burl
           Raylib.draw_rectangle(b.x, b.y, b.w, b.h, Raylib::SKYBLUE)
           outline(b.x, b.y, b.w, b.h, Chrome.border)
           text(faces.regular, button.label, b.x + 14, b.y + 8, 14, Chrome.ink)
+        end
+
+        # Frame router-5b: the confirmation to detach, over the dimmed window. It says in plain words what
+        # happens and what does not, because the keys outliving the router surprises people.
+        private def self.detach_dialog(dialog : DetachDialog, width : Int32, height : Int32, faces : Faces, buttons : Buttons) : Nil
+          Raylib.draw_rectangle(0, BAR_H + 1, width, height - BAR_H - STATUS_H - 1, Raylib::Color.new(r: 0, g: 0, b: 0, a: 90))
+          w = 580
+          x = (width - w) // 2
+          y = 96
+          lines = [
+            {"What happens:", true},
+            {"- #{dialog.address} stops answering at once. A phone mid-sync gets 404.", false},
+            {"- The router forgets this notebook and its code.", false},
+            {"What does not:", true},
+            {"- #{dialog.path} is not changed, moved or deleted.", false},
+            {"- Its paired keys stay in the file. Attach it again, here or on another router, and they still sign in without a code.", false},
+            {"- Answers phones sent are already in the file.", false},
+          ]
+          wrapped = [] of {String, Bool}
+          lines.each { |line, bold| wrap(line, w - 48, bold ? faces.bold : faces.regular, 13).each { |part| wrapped << {part, bold} } }
+          error_lines = dialog.error ? wrap(dialog.error.not_nil!, w - 48, faces.regular, 13).first(3) : [] of String
+          h = 92 + wrapped.size * 20 + (error_lines.empty? ? 0 : error_lines.size * 17 + 8) + 70
+          Raylib.draw_rectangle(x, y, w, h, Palette.background)
+          outline(x, y, w, h, Chrome.border)
+          outline(x + 1, y + 1, w - 2, h - 2, Chrome.border)
+          text(faces.bold, "Detach #{dialog.name} from this router?", x + 24, y + 22, 17, Palette.text)
+          ty = y + 58
+          wrapped.each do |line, bold|
+            text(bold ? faces.bold : faces.regular, line, x + 24, ty, 13, Palette.text)
+            ty += 20
+          end
+          unless error_lines.empty?
+            ty += 8
+            error_lines.each { |line| text(faces.regular, line, x + 24, ty, 13, Chrome.error); ty += 17 }
+          end
+          buttons.detach_go.place(x + 24, y + h - 54)
+          buttons.detach_cancel.place(x + 24 + 130 + 10, y + h - 54)
+          primary_button(buttons.detach_go, faces)
+          button(buttons.detach_cancel, faces)
         end
 
         private def self.down_band(y : Int32, width : Int32, faces : Faces, buttons : Buttons, attempt : StartAttempt? = nil) : Int32
