@@ -1,0 +1,7 @@
+# Plan 369 slice 4 (REVIEW 1587's mechanic): a note whose only news is remarks has no changed line, so under sort by who
+# it goes under its remarks' author, beside the note whose lines changed.
+updates true
+updates_window looked
+updates_sort who
+updates_rows Getting started | Welcome
+updates_groups you . lenovo: Getting started ; burl-mcp on lenovo ?: Welcome
