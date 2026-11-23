@@ -398,6 +398,18 @@ worked with the mouse.
 	In the theme editor, move to the previous or next color slot.
 *Ctrl/Cmd+Up*, *Ctrl/Cmd+Down*
 	In the theme editor, move to the other row of slots.
+*Up*, *Down*, *Enter*, *Escape*
+	In the Convert to task picker, which opens from the right-click menu on
+	an open question in the Updates view: typing narrows the list of
+	todo.txt notes, Up and Down move the highlight, Enter writes the dated
+	line into the highlighted note, and Escape closes the picker.
+*Enter*, *Escape*, *Tab*, *Up*, *Down*
+	In a verb note's VALUES field: Enter takes the highlighted note under a
+	typed [[ link, or the value as typed. Escape puts the slot back, Tab
+	moves to the next slot, and Up and Down move the highlight.
+*Escape*
+	In Held forks (the menu's Held forks...): closes the Forget question
+	first, then the panel.
 *Ctrl/Cmd+A*, *Ctrl/Cmd+C*, *Ctrl/Cmd+X*, *Ctrl/Cmd+V*
 	In any single-line field: select all, copy, cut and paste.
 
@@ -407,6 +419,10 @@ worked with the mouse.
 	Selects it. The disclosure triangle expands or collapses it.
 *Double-click* a row
 	Renames the note.
+*Click* an ancestor in the path above the open note
+	Selects that note. The note's own title, last in the path, is not a
+	link. The path is not shown while the Find in note bar is open, in
+	the Updates view or on a reference.
 *Press, hold and drag* a row
 	Moves the note to a new parent or position. Escape cancels.
 *Right-click* a row
