@@ -4787,6 +4787,10 @@ module Burl
         # cancelling, for `#commit_table_cell_on_click!`'"'"'s reason -- a
         # person who typed a query and clicked a result meant the query.
         blur_view_query_on_click!(px, py)
+        # DESK-TREENAV: the path row above the open note. Before every pane
+        # arm, since the row is inside the body pane's rectangle and is not
+        # the body (`#in_body_pane?` starts below it).
+        return if path_row_click(px, py)
         # #457: the footer's marked-line count, checked before every
         # pane arm because it is in none of them -- the footer is below
         # `content_h`, so a press here would otherwise fall through to

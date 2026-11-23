@@ -424,3 +424,42 @@ describe "RaylibWidgets::TreeView#collapse_all_but_path" do
     tree.visible_rows.map(&.item.id).should eq([1_i64, 5_i64])
   end
 end
+
+# DESK-TREENAV (plan 285): the note path row caches its ancestor lookup and
+# drops it when the items are re-projected, not when the tree is only
+# expanded, collapsed or selected.
+describe "RaylibWidgets::TreeView#revision" do
+  it "changes when the items are re-projected and not when the view moves" do
+    tree = RaylibWidgets::TreeView.new(fixture_tree)
+    start = tree.revision
+    tree.expand(1_i64)
+    tree.collapse(1_i64)
+    tree.select_item(5_i64)
+    tree.move_selection(1)
+    tree.revision.should eq(start)
+    tree.replace_items(fixture_tree)
+    tree.revision.should_not eq(start)
+    after_replace = tree.revision
+    tree.replace_item(item(2_i64, 1_i64, 1.0, "Renamed")).should be_true
+    tree.revision.should_not eq(after_replace)
+  end
+
+  it "does not change when replace_item declines the swap" do
+    tree = RaylibWidgets::TreeView.new(fixture_tree)
+    before = tree.revision
+    tree.replace_item(item(99_i64, nil, 9.0, "Stranger")).should be_false
+    tree.revision.should eq(before)
+  end
+end
+
+describe "RaylibWidgets::TreeView#reveal to an ancestor" do
+  it "moves the selection up to a root from a note below it" do
+    tree = RaylibWidgets::TreeView.new(fixture_tree)
+    tree.reveal(4_i64) # Grandchild, under Root > Child A
+    tree.selected_row.not_nil!.item.id.should eq(4_i64)
+    tree.reveal(1_i64) # Root
+    tree.selected_row.not_nil!.item.id.should eq(1_i64)
+    tree.reveal(2_i64) # Child A, still open
+    tree.selected_row.not_nil!.item.id.should eq(2_i64)
+  end
+end

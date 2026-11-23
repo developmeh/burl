@@ -1092,7 +1092,7 @@ module Burl
         # with -- the pane used to run to the window's edge, so an upper
         # bound cost nothing to leave out and now costs a wrong caret.
         !@body_note_id.nil? && px >= @body_pane_x && px < @body_pane_x + @body_pane_width &&
-          py >= TEXT_TOP && py < content_h
+          py >= TEXT_TOP + path_row_h && py < content_h
       end
 
       # The `[[target]]` text under the pixel (`px`, `py`), or nil --

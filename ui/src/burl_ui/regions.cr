@@ -282,6 +282,7 @@ module Burl
         body.updates.sort_time
         body.updates.sort_who
         body.updates_back
+        body.path
         body.note_find
         body.note_find.field
         body.note_find.field.text
