@@ -19,7 +19,7 @@ import java.util.Locale
 object CopyAge {
     // NO_ANSWER and NOT_SENT are FIX B2's (REVIEW 1628): the chip keeps
     // what the closed banner said until a sync gets through.
-    enum class State { HELD, NO_ANSWER, NOT_SENT, SYNCING }
+    enum class State { HELD, NO_ANSWER, NOT_SENT, CANCELED, STOPPED, SYNCING }
 
     // How recent a pull still reads "just now".
     val JUST_NOW: Duration = Duration.ofMinutes(1)
@@ -35,6 +35,8 @@ object CopyAge {
             State.SYNCING -> "syncing…" to true
             State.NO_ANSWER -> "$home · no answer" to false
             State.NOT_SENT -> "$home · not sent" to false
+            State.CANCELED -> "$home · canceled" to false
+            State.STOPPED -> "$home · stopped" to false
             State.HELD -> if (pulledAt == null) "no copy" to false
                           else "$home · ${shortAge(pulledAt, now, zone)}" to true
         }
