@@ -150,54 +150,99 @@ module Burl
 
       # "Start the service now": a click starts `burl-backend router` as its own process, and while it is
       # starting each frame looks at how it is going (`StartAttempt#poll`): up, ended, or out of time.
-      private def self.drive_start(attempt : StartAttempt?, proc : Process?, state : State, buttons : Draw::Buttons,
-                                   launcher : ServiceLauncher) : {StartAttempt?, Process?}
+      private def self.drive_start(panels : Panels, state : State, buttons : Draw::Buttons, launcher : ServiceLauncher) : Nil
         clicked = Raylib.mouse_button_pressed?(Raylib::MouseButton::Left.to_i)
         if !state.running && clicked && buttons.start.enabled? && buttons.start.hit?(Raylib.get_mouse_x, Raylib.get_mouse_y)
           begin
-            return {StartAttempt.starting, launcher.start}
+            launcher.start
+            panels.attempt = StartAttempt.starting
           rescue ex : ServiceLauncher::Missing | File::Error | IO::Error
-            return {StartAttempt.failed(ex.message.to_s), nil}
+            panels.attempt = StartAttempt.failed(ex.message.to_s)
           end
+          return
         end
-        return {attempt, proc} unless attempt
+        return unless attempt = panels.attempt
         # Crystal reaps a child from a fiber, and this loop only ever blocks in raylib, so without a yield
         # `terminated?` stays false for a service that has already exited (the real-display pass saw the
         # window sit on "Starting..." after the service had refused and gone).
         Fiber.yield
         exited = launcher.exit_status.try { |status| "burl-backend stopped (exit #{status.exit_code}): #{launcher.last_line}" }
-        {attempt.poll(state.running, exited), proc}
+        panels.attempt = attempt.poll(state.running, exited)
       end
 
-      # One frame of input for a window that talks to a service: a click on a button or a field, and
-      # the keys into the attach form. Returns the form (nil once it is closed) and whether the list
-      # should be asked for again now, because an attach just went through. A service that is gone
-      # closes the form: there is nothing to attach to.
-      private def self.interact(form : AttachForm?, state : State, buttons : Draw::Buttons,
-                                client : Burl::Router::Control::Client) : {AttachForm?, Bool}
-        return {nil, false} unless state.running
+      # One frame of input for a window that talks to a service: a click on a button, a row or a field, and
+      # the keys into the attach form. Returns whether the list should be asked for again now, because an
+      # attach or a detach just went through. A service that is gone closes whatever is open: there is
+      # nothing to attach to or detach from.
+      private def self.interact(panels : Panels, state : State, buttons : Draw::Buttons,
+                                client : Burl::Router::Control::Client) : Bool
+        unless state.running
+          panels.form = nil
+          panels.dialog = nil
+          panels.selected = nil
+          return false
+        end
         mx = Raylib.get_mouse_x
         my = Raylib.get_mouse_y
         clicked = Raylib.mouse_button_pressed?(Raylib::MouseButton::Left.to_i)
-        if form.nil?
-          return {AttachForm.new, false} if clicked && buttons.attach.enabled? && buttons.attach.hit?(mx, my)
-          return {nil, false}
+        panels.selected = nil unless panels.selected.try { |name| state.entries.any? { |entry| entry.name == name } }
+        if dialog = panels.dialog
+          return interact_dialog(panels, dialog, buttons, client, mx, my, clicked)
         end
+        if form = panels.form
+          return interact_form(panels, form, buttons, client, mx, my, clicked)
+        end
+        return false unless clicked
+        if buttons.attach.enabled? && buttons.attach.hit?(mx, my)
+          panels.form = AttachForm.new
+        elsif buttons.detach.enabled? && buttons.detach.hit?(mx, my)
+          selected = state.entries.find { |entry| entry.name == panels.selected }
+          panels.dialog = selected.try { |entry| DetachDialog.for(entry) }
+        else
+          # A click on a row selects it (again, to let go); a click anywhere else lets go.
+          hit = buttons.row_boxes.find { |_, x, y, w, h| inside?({x, y, w, h}, mx, my) }
+          panels.selected = hit && panels.selected != hit[0] ? hit[0] : nil
+        end
+        false
+      end
+
+      private def self.interact_dialog(panels : Panels, dialog : DetachDialog, buttons : Draw::Buttons,
+                                       client : Burl::Router::Control::Client, mx : Int32, my : Int32, clicked : Bool) : Bool
+        return false unless clicked
+        if buttons.detach_cancel.hit?(mx, my)
+          panels.dialog = nil
+        elsif buttons.detach_go.hit?(mx, my)
+          if dialog.submit! { |name| client.call("detach", {"name" => name}) }
+            panels.dialog = nil
+            panels.selected = nil
+            return true
+          end
+        end
+        false
+      end
+
+      private def self.interact_form(panels : Panels, form : AttachForm, buttons : Draw::Buttons,
+                                     client : Burl::Router::Control::Client, mx : Int32, my : Int32, clicked : Bool) : Bool
         if clicked
-          return {nil, false} if buttons.cancel.hit?(mx, my)
-          return submit(form, client) if buttons.submit.hit?(mx, my)
+          if buttons.cancel.hit?(mx, my)
+            panels.form = nil
+            return false
+          end
+          return attach(panels, form, client) if buttons.submit.hit?(mx, my)
           form.focus = AttachForm::FOCUS_PATH if inside?(buttons.path_box, mx, my)
           form.focus = AttachForm::FOCUS_NAME if inside?(buttons.name_box, mx, my)
         end
         case Input.form_keys(form)
-        in .submit? then submit(form, client)
-        in .cancel? then {nil, false}
-        in .none?   then {form, false}
+        in .submit? then attach(panels, form, client)
+        in .cancel? then false
+        in .none?   then false
         end
       end
 
-      private def self.submit(form : AttachForm, client : Burl::Router::Control::Client) : {AttachForm?, Bool}
-        form.submit! { |args| client.call("attach", args) } ? {nil, true} : {form, false}
+      private def self.attach(panels : Panels, form : AttachForm, client : Burl::Router::Control::Client) : Bool
+        return false unless form.submit! { |args| client.call("attach", args) }
+        panels.form = nil
+        true
       end
 
       private def self.inside?(box : {Int32, Int32, Int32, Int32}, px : Int32, py : Int32) : Bool
@@ -221,10 +266,7 @@ module Burl
         # fixture, and a person opens it with the button. The control socket is the same
         # one the list is read from.
         client = Burl::Router::Control::Client.new
-        form : AttachForm? = fixture_source.try(&.form)
-        # "Start the service now": what the window knows while it waits for a service it started.
-        attempt : StartAttempt? = fixture_source.try(&.start)
-        proc : Process? = nil
+        panels = fixture_source.try(&.panels) || Panels.new
         launcher = ServiceLauncher.new
         asked = Time.instant
         frames = 0
@@ -232,18 +274,20 @@ module Burl
         attempts = 0
         forced_black = test_black
         until Raylib.close_window?
-          if !fixture && Time.instant - asked >= (attempt.try(&.starting?) ? 0.5.seconds : REFRESH)
+          if !fixture && Time.instant - asked >= (panels.attempt.try(&.starting?) ? 0.5.seconds : REFRESH)
             state = source.state
             asked = Time.instant
           end
           unless fixture
-            break if form.nil? && Raylib::KeyboardKey::Escape.pressed?
-            form, refresh = interact(form, state, buttons, client)
-            if refresh
+            if Raylib::KeyboardKey::Escape.pressed?
+              break if panels.escape_quits?
+              panels.escape!
+            end
+            if interact(panels, state, buttons, client)
               state = source.state
               asked = Time.instant
             end
-            attempt, proc = drive_start(attempt, proc, state, buttons, launcher)
+            drive_start(panels, state, buttons, launcher)
           end
           capturing = shot && frames + 1 >= shot_frames
           taken : Raylib::Image? = nil
@@ -251,7 +295,7 @@ module Burl
           if capturing && attempts < forced_black
             Raylib.clear_background(Raylib::BLACK)
           else
-            Draw.frame(state, width, height, faces, buttons, form, attempt)
+            Draw.frame(state, width, height, faces, buttons, panels)
           end
           # The frame is read here, before the swap. What the window holds after `end_drawing` is the back
           # buffer, which GL leaves undefined once it has been swapped, so reading it there can return a

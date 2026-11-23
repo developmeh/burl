@@ -12,3 +12,8 @@ router-2-refused	840x560
 # ROUTER-4b-3: "Start the service now" (frame router-6): while the service starts, and when it did not.
 router-6-starting	840x560
 router-6-start-failed	840x560
+# ROUTER-4b-2: detaching (frames router-5a and router-5b): a row selected so "Detach..." can act on it, the
+# confirmation, and the confirmation after the service refused.
+router-5a-select	840x560
+router-5b-confirm	840x560
+router-5c-detach-refused	840x560

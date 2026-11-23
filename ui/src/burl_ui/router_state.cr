@@ -87,6 +87,9 @@ module Burl
         getter form : AttachForm? = nil
         # The state of "Start the service now" a scenario states: {"state": "starting"} or {"error": "..."}.
         getter start : StartAttempt? = nil
+        # Everything a scenario states about what is open over the list: the form, the start, the selected
+        # row (`"selected": "Recipes"`) and the detach confirmation (`"detach": {"name": ..., "error": ...}`).
+        getter panels : Panels = Panels.new
 
         def initialize(path : String)
           json = File.read(path)
@@ -98,6 +101,13 @@ module Burl
             @form = AttachForm.new(spec["path"]?.try(&.as_s?) || "", spec["name"]?.try(&.as_s?),
               spec["error"]?.try(&.as_s?), spec["focus"]?.try(&.as_s?) == "name" ? AttachForm::FOCUS_NAME : AttachForm::FOCUS_PATH)
           end
+          selected = JSON.parse(json)["selected"]?.try(&.as_s?)
+          dialog = JSON.parse(json)["detach"]?.try do |detach_spec|
+            name = detach_spec["name"]?.try(&.as_s?)
+            entry = @state.entries.find { |candidate| candidate.name == name } || raise "fixture detach names no entry: #{name.inspect}"
+            DetachDialog.for(entry, detach_spec["error"]?.try(&.as_s?))
+          end
+          @panels = Panels.new(@form, dialog, selected, @start)
         end
 
         def state : State
@@ -107,3 +117,6 @@ module Burl
     end
   end
 end
+
+# After the module: `router_panels` (and `router_detach` under it) name `Entry`, which is defined above.
+require "./router_panels"
