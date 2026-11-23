@@ -1,0 +1,5 @@
+# Plan 280, ORPHANFORKS (REVIEW 1589, frame 06): no forks held. No rows and
+# no question: the absence control for `held-forks-list`.
+mode HeldForks
+held_forks_rows
+held_forks_confirm

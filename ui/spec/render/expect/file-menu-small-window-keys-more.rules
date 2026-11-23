@@ -4,6 +4,6 @@
 # run `More >`.
 mode FileMenu
 menu_highlight none
-menu Show >, Export SQL..., Export Markdown..., Without attachments..., Publish HTML..., Help, Quit
+menu Settings, Show >, Export SQL..., Export Markdown..., Without attachments..., Publish HTML..., Help, Quit
 rows 2
 selected 0

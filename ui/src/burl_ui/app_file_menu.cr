@@ -628,6 +628,11 @@ module Burl
         # panel nobody has open.
         entries << RaylibWidgets::PopupMenu::Entry.new(
           @serve_host ? "Serving..." : "Serve", "serve")
+        # Plan 280, ORPHANFORKS (REVIEW 1589; Paul, 2026-11-22: "B. But call it
+        # Held Forks", spelled "Held forks..." like the other rows that open a
+        # dialog): the forks this notebook holds for a phone, with a Forget
+        # each. Always shown, so it is found without opening Serve.
+        entries << RaylibWidgets::PopupMenu::Entry.new("Held forks...", "held-forks")
         entries.concat([
           RaylibWidgets::PopupMenu::Entry.new("Settings", "settings"),
           # The view toggles, behind one row (Paul, REVIEW 1532 Q6, 2026-11-18:
@@ -2632,6 +2637,16 @@ module Burl
       end
 
       private def leave_svg_offer_mode!(back : Mode) : Nil
+        @mode = back
+      end
+
+      # Plan 280, ORPHANFORKS (`app_held_forks.cr`): the same pair, for the
+      # same `checks.burl-seams` reason.
+      private def enter_held_forks_mode! : Nil
+        @mode = Mode::HeldForks
+      end
+
+      private def leave_held_forks_mode!(back : Mode) : Nil
         @mode = back
       end
 

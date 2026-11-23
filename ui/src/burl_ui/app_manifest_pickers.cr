@@ -88,6 +88,12 @@ module Burl
         # signature of a regression nobody wrote a rule for. These
         # are the four things the panel asserts about a drain that
         # has not happened, so these are the four a rule can check.
+        # Plan 280, ORPHANFORKS: the rows and the open question of the "Held
+        # forks..." panel, as drawn text, so a rule asserts the wording a
+        # golden only photographs.
+        if @mode == Mode::HeldForks
+          held_forks_manifest(j)
+        end
         if report = @merge_preview
           j.field "merge_preview" do
             j.object do

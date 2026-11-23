@@ -1,0 +1,6 @@
+# Plan 280, ORPHANFORKS (REVIEW 1589, frame 04): two forks served to a phone,
+# the newer never drained and marked as the one a phone likely holds, the
+# older drained. Newest first.
+mode HeldForks
+held_forks_rows Second root note | served 2026-11-18 21:12 · drained 2026-11-18 21:40 | holds 517 B · the newest: a phone likely holds it
+held_forks_confirm
