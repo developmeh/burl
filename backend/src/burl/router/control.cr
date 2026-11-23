@@ -15,7 +15,8 @@ module Burl
     # The commands are `list`, `attach` (`path`, optional `name`),
     # `detach`, `pause` and `resume` (each with `name`), `compact`, and,
     # for pairing (plan 1629, ROUTER-3), `pairs`, `accept` (`id` and
-    # `half`, home's signature in base64) and `refuse` (`id`). The socket is
+    # `half`, home's signature in base64) and `refuse` (`id`); then
+    # `remove-link` (`name`, `key`), `stop`, `status` and `set-lan` (`on`). The socket is
     # the user's own: it is readable and writable by that user alone, so a
     # request carries no credential. It carries names, states, paths,
     # fingerprints and one signature, never a private key and never a

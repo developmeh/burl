@@ -262,6 +262,30 @@ module Burl
         end
       end
 
+      # Remove link (plan 1629, ROUTER-8): deletes the link rows between home's
+      # root and `key` from this notebook, and nothing else. Stop is a
+      # separate list and stays; the machine's root, the notes and every other
+      # notebook are untouched. A copy of this notebook made before, sent
+      # home, brings the rows back: a stated limit (D8), not a defect. The
+      # number of rows deleted, 0 when `key` was not linked here. Raises
+      # `ArgumentError` when this file has no home root to name.
+      def remove_link!(key : String) : Int32
+        home = @home_root.call || raise ArgumentError.new(PAIR_NO_HOME)
+        removed = 0
+        WriteTransaction.open(@database.db) do |conn|
+          removed = conn.exec(<<-SQL, home.fingerprint, key, key, home.fingerprint).rows_affected.to_i
+            DELETE FROM cross_signatures
+            WHERE (signer_fingerprint = ? AND signed_fingerprint = ?)
+               OR (signer_fingerprint = ? AND signed_fingerprint = ?)
+            SQL
+        end
+        if removed > 0
+          @database.save
+          log("link removed: #{key} (#{removed} row(s))")
+        end
+        removed
+      end
+
       # The block is given the statement home signs and answers with home's
       # half, which is what gets written. Each way of accepting decides
       # only how that half is made, so none can skip the checks here.

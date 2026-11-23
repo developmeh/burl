@@ -71,6 +71,21 @@ module Burl
         0
       end
 
+      # `remove-link NAME KEY` (plan 1629, ROUTER-8): through the running
+      # service, which holds the notebook open, so there is no saved-list
+      # fallback: a link is removed from a file only by the one that serves it.
+      def self.remove_link(args : Array(String), stdout : IO, stderr : IO, usage : Proc(Int32)) : Int32
+        return usage.call unless args.size == 2
+        name, key = args
+        answer = begin
+          Control::Client.new.call("remove-link", {"name" => name, "key" => key})
+        rescue Control::Down
+          raise Refused.new("the router service is not running, and it is the one that holds #{name} open: start it first")
+        end
+        stdout.puts "removed #{answer["removed"].as_i} link row(s) for #{key} from #{answer["notebook"].as_s}"
+        0
+      end
+
       # `stop NOTEBOOK KEY` and `start NOTEBOOK KEY`.
       def self.stop(start : Bool, args : Array(String), stdout : IO, stderr : IO, usage : Proc(Int32)) : Int32
         return usage.call unless args.size == 2

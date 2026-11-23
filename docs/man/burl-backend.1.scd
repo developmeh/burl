@@ -25,7 +25,8 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *serve* _PATH_ [--bind=_ADDRESS_] [--port=_N_] [--receive=true|false] [--forks=true|false] [--no-migrate=true|false]++
 *burl-backend* *router* [--bind=_ADDRESS_] [--port=_N_]++
 *burl-backend* *router* (attach _PATH_[=_NAME_]|detach _NAME_|pause _NAME_|resume _NAME_|compact [_NAME_]|list)++
-*burl-backend* *router* (pairs|accept _ID_|refuse _ID_|stop _NAME_ _KEY_|start _NAME_ _KEY_)++
+*burl-backend* *router* (pairs|accept _ID_|refuse _ID_|stop _NAME_ _KEY_|start _NAME_ _KEY_|remove-link _NAME_ _KEY_)++
+*burl-backend* *router* lan (on|off|status)++
 *burl-backend* *roots* _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]++
 *burl-backend* *fetch* _URL_ _DESTINATION_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._] [--resume=true|false]++
 *burl-backend* *related* _PATH_ _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]++
@@ -366,6 +367,24 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	the key for that notebook's file; as anyone else it says so and signs
 	nothing. A phone you already paired in burl-ui syncs with the same
 	notebook on the router, with no new pairing, when the router runs as you.
+
+*router* *remove-link* _NAME_ _KEY_
+	Delete the link between this router's root and the phone with root
+	fingerprint _KEY_ from notebook _NAME_, and nothing else: its Stop, its
+	writes, and every other notebook are untouched. The phone's signed
+	requests are then refused with no code. *A copy of the notebook made
+	before this, sent back to it, brings the link back*, and the phone signs
+	in again; *stop* is what a returning copy does not undo. It needs the
+	running router, which holds the notebook open, and refuses a _KEY_ that is
+	not linked there.
+
+*router* *lan* (*on*|*off*|*status*)
+	Whether the router listens on every interface (the LAN) when it starts
+	with no *--bind*. Off by default: it listens on 127.0.0.1 only. The
+	choice is saved in *router.json* and read when the service starts, never
+	applied to a running one, so *lan on* says it takes effect when the
+	router service restarts. An explicit *--bind* wins over it. *status*
+	prints the saved choice and where the running service is bound.
 
 *router* (*stop*|*start*) _NAME_ _KEY_
 	*stop* refuses the phone with root fingerprint _KEY_ in notebook _NAME_ and

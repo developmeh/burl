@@ -52,33 +52,59 @@ module Burl
           hosts.close
           raise ex
         end
+        service.bound = address
         announce(address, service, stdout)
         # Reaching the LAN was the person's own choice of `bind`; only then
         # does each notebook advertise itself (loopback advertises nothing).
         hosts.announce(address)
-        spawn { server.listen }
+        spawn { server.listen unless server.closed? }
         Running.new(address, hosts, service, server)
       end
 
       # Blocks until interrupted. A person's own act starts it, and it
       # binds `bind`, loopback by default, so reaching the LAN is a second,
       # explicit choice (ADR-0034 §6).
-      def self.call(bind : String, port : Int32, stdout : IO, stderr : IO) : Int32
+      def self.call(bind : String?, port : Int32, stdout : IO, stderr : IO) : Int32
         # The persistent key, minted on first run and read back after, as
         # `serve` does: persistence belongs in what somebody typed.
         hosts = Hosts.new(host_key: Serve::HostKey.load, identity: Identity::Store.new,
           stopped: Serve::Stopped.new, log: stderr)
-        running = start(bind, port, stdout, hosts, Service.new(Settings.new, hosts, log: stderr))
-        {Signal::INT, Signal::TERM}.each do |signal|
-          signal.trap do
-            running.close(compact: true, log: stderr)
-            exit 0
+        serve(bind, port, stdout, hosts, Service.new(Settings.new, hosts, log: stderr), log: stderr)
+      end
+
+      # Starts the service and blocks until something stops it: SIGINT or
+      # SIGTERM, or `stop` on the control socket (plan 1629, for the macOS
+      # menu bar item whose Quit also stops the service). Both end the same
+      # way, the listeners, the control socket and each notebook closed
+      # and compacted where needed, and both return 0: a stop somebody asked
+      # for is not a crash, and launchd restarts an agent only after one.
+      def self.serve(bind : String?, port : Int32, stdout : IO, hosts : Hosts, service : Service, log : IO? = STDERR,
+                     signals : Bool = true) : Int32
+        # An explicit bind wins; with none, the saved LAN choice picks every
+        # interface, and the default is loopback (ADR-0034 §6).
+        bind ||= service.lan_saved? ? "0.0.0.0" : DEFAULT_BIND
+        stopped = Channel(Nil).new(1)
+        ask = -> {
+          select
+          when stopped.send(nil)
+          else
+          end
+          nil
+        }
+        service.on_stop = ask
+        running = start(bind, port, stdout, hosts, service)
+        {Signal::INT, Signal::TERM}.each { |signal| signal.trap { ask.call } } if signals
+        done = false
+        spawn do
+          until done
+            print_codes(hosts, stdout)
+            sleep Math.max(hosts.codes.min_of?(&.[2]) || 30, 1).seconds
           end
         end
-        loop do
-          print_codes(hosts, stdout)
-          sleep Math.max(hosts.codes.min_of?(&.[2]) || 30, 1).seconds
-        end
+        stopped.receive
+        done = true
+        running.close(compact: true, log: log)
+        0
       end
 
       def self.print_codes(hosts : Hosts, stdout : IO) : Nil
