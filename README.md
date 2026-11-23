@@ -24,7 +24,7 @@ The installer fetches the latest signed release, checks it, and installs it for 
 
     curl -fsSL https://git.sr.ht/~ninjapanzer/burl/blob/master/install.sh | sh
 
-Run it again to upgrade. `sh install.sh --uninstall` removes exactly what it installed and leaves your notebooks alone.
+Run it again to upgrade. `sh install.sh --uninstall` removes exactly what it installed and leaves your notebooks alone. It also puts **burl** and **burl router** (the window for serving several notebooks, see [Export, copies and sync](docs/guide/export-and-sync.md)) in your applications menu.
 
 ### With Nix (Linux and macOS)
 
@@ -36,7 +36,7 @@ Keep it:
 
     nix profile install git+https://git.sr.ht/~ninjapanzer/burl
 
-On Linux, run `burl-register-desktop` once afterwards. It makes `.burl` files and `burl://` links open in burl.
+On Linux, run `burl-register-desktop` once afterwards. It makes `.burl` files and `burl://` links open in burl, and puts **burl** and **burl router** in your applications menu. To put only the router window there, without `nix profile install`, run `nix run 'git+https://git.sr.ht/~ninjapanzer/burl#install-router'`.
 
 To pin a release, add `?ref=refs/tags/` and the tag. The full `refs/tags/` is required, and zsh needs the URL quoted:
 

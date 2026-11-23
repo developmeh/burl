@@ -15,6 +15,18 @@
       isLinux = pkgs.stdenv.hostPlatform.isLinux;
       isDarwin = pkgs.stdenv.hostPlatform.isDarwin;
 
+      # The installers `nix run .#install-macos-app` and `.#install-router` run (v1.77.1): the scripts in this
+      # directory with their store paths put in. The router app exists only on darwin, so off a Mac its path
+      # is a name that is never read: both scripts stop on `uname` before they use it.
+      installMacosAppScript = pkgs.writeText "install-macos-app.sh" (builtins.replaceStrings
+        [ "@burl_app@" "@router_app@" ]
+        [ "${config.packages.burl-ui}/Applications/burl.app"
+          (if isDarwin then "${config.packages.burl-router-app}/Applications/burl router.app" else "/no-router-app-off-darwin") ]
+        (builtins.readFile ./install-macos-app.sh));
+      installRouterLinuxScript = pkgs.writeText "install-router-linux.sh" (builtins.replaceStrings
+        [ "@burl_ui@" ] [ "${config.packages.burl-ui}" ]
+        (builtins.readFile ./install-router-linux.sh));
+
       # Ticket #168. Every derivation below used to declare `src = ./.`,
       # which hashed the whole shard -- including, when #168 was fixed,
       # `spec/`'s 129 golden PNGs (6.6 MB), 180 `.rules` files and 24 spec
@@ -1205,6 +1217,13 @@
           substituteInPlace $out/share/applications/burl.desktop \
             --subst-var-by exec "$out/bin/burl"
 
+          # The router window's launcher (v1.77.1): "burl router" in the menu, with burl's icon. Autostart is
+          # the systemd user unit's job (nix/router-unit), not an XDG autostart entry, so this entry only
+          # opens the window.
+          install -Dm644 assets/burl-router.desktop $out/share/applications/burl-router.desktop
+          substituteInPlace $out/share/applications/burl-router.desktop \
+            --subst-var-by exec "$out/bin/burl-router"
+
           # Scalable is what a modern menu actually reads; the raster
           # sizes are the fallback for anything that still asks hicolor
           # for a fixed pixel size. 16 is included deliberately even
@@ -1364,6 +1383,15 @@
         program = lib.getExe config.packages.burl-ui;
       };
 
+      # `nix run .#burl-router` opens the router window (v1.77.1). Linux has the launcher in bin/; darwin
+      # leaves the window's binary in libexec/ for burl router.app, and runs it from there, unbundled.
+      apps.burl-router = {
+        type = "app";
+        program =
+          if isDarwin then "${config.packages.burl-ui}/libexec/burl-router"
+          else "${config.packages.burl-ui}/bin/burl-router";
+      };
+
       # burl.app's icon, built on every system rather than only on darwin
       # -- it is rsvg and shell, it depends on nothing Apple, and building
       # it from Linux is the only way the format can be checked at all on
@@ -1393,62 +1421,30 @@
       # Not gated on isDarwin: an app that only exists on darwin cannot be
       # listed, evaluated or read from Linux, and one `uname` line buys
       # back a clear message instead of a missing attribute.
+      #
+      # The script is ui/install-macos-app.sh, with the two store paths put in. Since v1.77.1 it copies
+      # `burl router.app` beside burl.app; until then it copied burl.app alone.
       apps.install-macos-app.program = lib.getExe (pkgs.writeShellApplication {
         name = "burl-install-macos-app";
-        runtimeInputs = [ pkgs.coreutils ];
+        runtimeInputs = [ pkgs.coreutils pkgs.bash ];
         text = ''
-          if [ "$(uname -s)" != "Darwin" ]; then
-            echo "install-macos-app installs a macOS .app bundle; this is $(uname -s)." >&2
-            echo "On Linux the desktop entry is already in the package -- see share/applications." >&2
-            exit 1
+          BURL_INSTALL_APPS="burl router" exec bash ${installMacosAppScript} "$@"
+        '';
+      });
+
+      # `nix run .#install-router` (v1.77.1): the router, and only the router, where the start menu or
+      # Finder can find it. On a Mac that copies `burl router.app` into /Applications (or the directory
+      # named), a real copy as install-macos-app makes. On Linux it registers the router window's desktop
+      # entry and burl's icon under ~/.local/share, pointing at a link kept as a garbage-collection root
+      # rather than at a store path (ui/install-router-linux.sh).
+      apps.install-router.program = lib.getExe (pkgs.writeShellApplication {
+        name = "burl-install-router";
+        runtimeInputs = [ pkgs.coreutils pkgs.bash pkgs.gnused pkgs.findutils pkgs.desktop-file-utils pkgs.nix ];
+        text = ''
+          if [ "$(uname -s)" = Darwin ]; then
+            BURL_INSTALL_APPS=router exec bash ${installMacosAppScript} "$@"
           fi
-
-          src=${config.packages.burl-ui}/Applications/burl.app
-          dest="''${1:-/Applications}"
-          target="$dest/burl.app"
-
-          if [ ! -d "$dest" ]; then
-            echo "$dest does not exist." >&2
-            exit 1
-          fi
-          if [ ! -w "$dest" ]; then
-            echo "$dest is not writable. Either run this with sudo, or install per-user:" >&2
-            echo "  nix run .#install-macos-app -- ~/Applications" >&2
-            exit 1
-          fi
-
-          if [ -e "$target" ]; then
-            # Anything at that path that is not recognisably a burl.app is
-            # somebody else's, and this is running as whoever can write to
-            # /Applications.
-            if [ ! -f "$target/Contents/MacOS/burl" ]; then
-              echo "$target exists and does not look like burl -- refusing to replace it." >&2
-              exit 1
-            fi
-            echo "replacing $target"
-            # The previous copy came out of the store read-only, so its
-            # own permissions are what would make `rm -rf` prompt.
-            chmod -R u+w "$target"
-            rm -rf "$target"
-          fi
-
-          cp -R "$src" "$target"
-          # Everything in the store is read-only and `cp -R` carries that
-          # through. An unwritable bundle is not a launch problem, but it
-          # is an uninstall problem and it makes Finder's "Move to Trash"
-          # ask for a password.
-          chmod -R u+w "$target"
-
-          # Registering explicitly rather than waiting for the system to
-          # notice: a fresh copy into /Applications is picked up
-          # eventually, and "eventually" is what makes people conclude the
-          # install did not work.
-          lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
-          if [ -x "$lsregister" ]; then
-            "$lsregister" -f "$target"
-          fi
-
-          echo "installed $target -- $("$target/Contents/MacOS/burl" --version)"
+          exec bash ${installRouterLinuxScript} "$@"
         '';
       });
 
@@ -2667,9 +2663,12 @@
             chmod 755 $out/bin/burl-register-desktop
             install -Dm644 ${./assets/burl.desktop} $out/share/applications/burl.desktop
             sed -i "s|@exec@|$out/bin/burl|g" $out/share/applications/burl.desktop
+            install -Dm644 ${./assets/burl-router.desktop} $out/share/applications/burl-router.desktop
+            sed -i "s|@exec@|$out/bin/burl-router|g" $out/share/applications/burl-router.desktop
             install -Dm644 ${./assets/burl-mime.xml} $out/share/mime/packages/burl.xml
             printf '#!/bin/sh\nexit 0\n' > $out/bin/burl-ui
             chmod 755 $out/bin/burl-ui
+            cp $out/bin/burl-ui $out/bin/burl-router
             ln -s burl-ui $out/bin/burl
             patchShebangs $out/bin
           '';
@@ -2686,6 +2685,9 @@
           if [ -e $XDG_DATA_HOME/applications/burl.desktop ]; then
             fail "arm 1: a launcher was registered from a store path: $(grep '^Exec=' $XDG_DATA_HOME/applications/burl.desktop)"
           fi
+          if [ -e $XDG_DATA_HOME/applications/burl-router.desktop ]; then
+            fail "arm 1: the router's launcher was registered from a store path: $(grep '^Exec=' $XDG_DATA_HOME/applications/burl-router.desktop)"
+          fi
           [ "$rc" = 3 ] || fail "arm 1: exit $rc, want 3 (launcher refused, type registered)"
           grep -q 'launcher NOT registered -- it was run from the nix store' $TMPDIR/store.log \
             || fail "arm 1: the refusal is not named"
@@ -2696,7 +2698,7 @@
           # --- arm 2: a profile-shaped bin/ ------------------------------
           profile=$TMPDIR/profile
           mkdir -p $profile/bin
-          ln -s ${underTest}/bin/burl-register-desktop ${underTest}/bin/burl-ui ${underTest}/bin/burl $profile/bin/
+          ln -s ${underTest}/bin/burl-register-desktop ${underTest}/bin/burl-ui ${underTest}/bin/burl ${underTest}/bin/burl-router $profile/bin/
           ln -s ${underTest}/share $profile/share
           export XDG_DATA_HOME=$TMPDIR/profile-arm
           rc=0
@@ -2709,6 +2711,149 @@
           grep -qx "TryExec=$profile/bin/burl" $launcher \
             || fail "arm 2: $(grep '^TryExec=' $launcher), want TryExec=$profile/bin/burl"
           echo "PASS arm 2: profile-shaped \$0 -- Exec=$profile/bin/burl %u"
+
+          # The router window's launcher (v1.77.1): registered the same way, pointed at the profile's
+          # burl-router, with no %u (it takes no file or link) and the same icon as burl's.
+          router=$XDG_DATA_HOME/applications/burl-router.desktop
+          [ -f $router ] || fail "arm 2: no launcher for the router window registered (exit $rc)"
+          grep -qx "Exec=$profile/bin/burl-router" $router \
+            || fail "arm 2: $(grep '^Exec=' $router), want Exec=$profile/bin/burl-router"
+          grep -qx "TryExec=$profile/bin/burl-router" $router \
+            || fail "arm 2: $(grep '^TryExec=' $router), want TryExec=$profile/bin/burl-router"
+          grep -qx "Name=burl router" $router && grep -qx "Icon=burl" $router \
+            || fail "arm 2: the router's launcher is not named burl router with burl's icon"
+          ${pkgs.desktop-file-utils}/bin/desktop-file-validate $router $launcher \
+            || fail "arm 2: desktop-file-validate rejects a registered launcher"
+          echo "PASS arm 2: the router window's launcher -- Exec=$profile/bin/burl-router, valid"
+          touch $out
+        '';
+
+        # The router window's desktop entry, in the real package (v1.77.1): there, valid, naming burl-router
+        # in this output and an icon this output ships, and `nix run .#burl-router` runs the same binary.
+        burl-router-desktop = pkgs.runCommand "burl-router-desktop" {
+          nativeBuildInputs = [ pkgs.desktop-file-utils ];
+        } ''
+          fail() { echo "FAIL: $*"; exit 1; }
+          p=${config.packages.burl-ui}
+          e=$p/share/applications/burl-router.desktop
+          [ -f $e ] || fail "burl-ui has no share/applications/burl-router.desktop"
+          desktop-file-validate $e || fail "desktop-file-validate rejects the entry"
+          grep -qx "Name=burl router" $e || fail "the entry is not named burl router"
+          grep -qx "Exec=$p/bin/burl-router" $e || fail "Exec reads $(grep '^Exec=' $e), want $p/bin/burl-router"
+          [ -x $p/bin/burl-router ] || fail "the Exec names a program the package does not have"
+          ! grep -q '^MimeType=' $e || fail "the router's entry claims a file type"
+          icon=$(sed -n 's/^Icon=//p' $e)
+          [ -f $p/share/icons/hicolor/scalable/apps/$icon.svg ] || fail "the entry's icon $icon is not in the package"
+          [ "${config.apps.burl-router.program}" = "$p/bin/burl-router" ] || fail "apps.burl-router runs ${config.apps.burl-router.program}"
+          touch $out
+        '';
+
+        # `nix run .#install-macos-app` and `.#install-router` on a Mac (v1.77.1), over fake bundles. The
+        # script is ui/install-macos-app.sh; `uname` is renamed to a command that does not exist in a COPY, so
+        # the check runs as Darwin on Linux without a stub-first PATH, and the Linux arm runs the unrenamed
+        # script. Arms:
+        #   1. the default installs burl.app AND burl router.app (before v1.77.1 only burl.app);
+        #   2. `router` installs the router app alone and leaves burl.app out;
+        #   3. a second run replaces both, and the result is writable;
+        #   4. a foreign `burl router.app` is refused, and refused BEFORE burl.app is copied;
+        #   5. on Linux the script says so and installs nothing.
+        burl-install-macos-app = pkgs.runCommand "burl-install-macos-app" {
+          nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.gnused ];
+        } ''
+          fail() { echo "FAIL: $*"; exit 1; }
+          B=$TMPDIR/store/burl.app; R="$TMPDIR/store/burl router.app"
+          mkdir -p $B/Contents/MacOS "$R/Contents/MacOS"
+          printf '#!/bin/sh\necho "burl-ui 9.9.9"\n' > $B/Contents/MacOS/burl
+          printf '#!/bin/sh\nexit 0\n' > "$R/Contents/MacOS/burl-router-helper"
+          chmod 555 $B/Contents/MacOS/burl "$R/Contents/MacOS/burl-router-helper"
+          chmod -R a-w $TMPDIR/store
+          # The Darwin copy: `uname -s` made to print Darwin. A check that the rename happened.
+          sed -e "s|@burl_app@|$B|" -e "s|@router_app@|$R|" -e 's|\$(uname -s)|Darwin|' ${./install-macos-app.sh} > darwin.sh
+          grep -q '"Darwin" != "Darwin"' darwin.sh || fail "the uname rename did not land, so the Darwin arms test nothing"
+          sed -e "s|@burl_app@|$B|" -e "s|@router_app@|$R|" ${./install-macos-app.sh} > linux.sh
+
+          # --- arm 1 -----------------------------------------------------------
+          d1=$TMPDIR/d1; mkdir $d1
+          bash darwin.sh $d1 > out1 2>&1 || { cat out1; fail "arm 1: the default install exited $?"; }
+          [ -x $d1/burl.app/Contents/MacOS/burl ] || fail "arm 1: burl.app was not installed"
+          [ -x "$d1/burl router.app/Contents/MacOS/burl-router-helper" ] || fail "arm 1: burl router.app was not installed"
+          grep -q 'burl router.app' out1 || fail "arm 1: the output does not say the router app was installed: $(cat out1)"
+          echo "PASS arm 1: the default installs both apps"
+
+          # --- arm 2 -----------------------------------------------------------
+          d2=$TMPDIR/d2; mkdir $d2
+          BURL_INSTALL_APPS=router bash darwin.sh $d2 > out2 2>&1 || { cat out2; fail "arm 2: the router install exited $?"; }
+          [ -x "$d2/burl router.app/Contents/MacOS/burl-router-helper" ] || fail "arm 2: burl router.app was not installed"
+          [ ! -e $d2/burl.app ] || fail "arm 2: the router install also installed burl.app"
+          echo "PASS arm 2: BURL_INSTALL_APPS=router installs the router app alone"
+
+          # --- arm 3 -----------------------------------------------------------
+          echo stale > "$d1/burl router.app/Contents/MacOS/stale"
+          bash darwin.sh $d1 > out3 2>&1 || { cat out3; fail "arm 3: the second run exited $?"; }
+          [ ! -e "$d1/burl router.app/Contents/MacOS/stale" ] || fail "arm 3: the old router app was not replaced"
+          grep -q 'replacing' out3 || fail "arm 3: the second run did not say it replaced"
+          [ -w "$d1/burl router.app/Contents/MacOS/burl-router-helper" ] || fail "arm 3: the installed router app is read-only, as the store's copy was"
+          echo "PASS arm 3: a second run replaces both, writable"
+
+          # --- arm 4 -----------------------------------------------------------
+          d4=$TMPDIR/d4; mkdir -p "$d4/burl router.app/Contents/MacOS"
+          echo mine > "$d4/burl router.app/Contents/MacOS/other"
+          rc=0; bash darwin.sh $d4 > out4 2>&1 || rc=$?
+          [ "$rc" = 1 ] && grep -q 'does not look like burl' out4 || { cat out4; fail "arm 4: a foreign burl router.app was not refused (exit $rc)"; }
+          [ -f "$d4/burl router.app/Contents/MacOS/other" ] || fail "arm 4: the foreign app was touched"
+          [ ! -e $d4/burl.app ] || fail "arm 4: burl.app was copied before the refusal"
+          echo "PASS arm 4: a foreign burl router.app is refused before anything is copied"
+
+          # --- arm 5 -----------------------------------------------------------
+          d5=$TMPDIR/d5; mkdir $d5
+          rc=0; bash linux.sh $d5 > out5 2>&1 || rc=$?
+          [ "$rc" = 1 ] && grep -q 'this is Linux' out5 || { cat out5; fail "arm 5: Linux was not turned away (exit $rc)"; }
+          [ -z "$(ls -A $d5)" ] || fail "arm 5: something was installed on Linux"
+          echo "PASS arm 5: Linux installs nothing"
+          touch $out
+        '';
+
+        # `nix run .#install-router` on Linux (v1.77.1): ui/install-router-linux.sh over a fake package. The
+        # command that makes the garbage-collection root, `nix-store`, is renamed in a COPY of the script
+        # and given a stub under the new name only; a real-named `nix-store` that records itself is on PATH,
+        # and must never be called.
+        burl-install-router-linux = pkgs.runCommand "burl-install-router-linux" {
+          nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.gnused pkgs.findutils pkgs.desktop-file-utils ];
+        } ''
+          fail() { echo "FAIL: $*"; exit 1; }
+          pkg=$TMPDIR/pkg
+          mkdir -p $pkg/bin $pkg/share/applications $pkg/share/icons/hicolor/256x256/apps
+          printf '#!/bin/sh\nexit 0\n' > $pkg/bin/burl-router; chmod 755 $pkg/bin/burl-router
+          sed "s|@exec@|$pkg/bin/burl-router|g" ${./assets/burl-router.desktop} > $pkg/share/applications/burl-router.desktop
+          echo png > $pkg/share/icons/hicolor/256x256/apps/burl.png
+
+          sed -e "s|@burl_ui@|$pkg|" -e 's|nix-store --add-root|nixstoreX --add-root|' ${./install-router-linux.sh} > run.sh
+          grep -q 'nixstoreX --add-root' run.sh || fail "the rename did not land, so the root is never made here"
+          mkdir -p tools; export BARE=$TMPDIR/bare.log ROOTLOG=$TMPDIR/root.log
+          printf '#!%s\necho "nix-store $*" >> "$BARE"\nexit 99\n' ${pkgs.bash}/bin/bash > tools/nix-store
+          printf '#!%s\nroot=$2; echo "$*" >> "$ROOTLOG"; ln -sfn "$4" "$root"\n' ${pkgs.bash}/bin/bash > tools/nixstoreX
+          chmod 755 tools/*
+
+          export HOME=$TMPDIR/home XDG_DATA_HOME=$TMPDIR/data XDG_STATE_HOME=$TMPDIR/state
+          mkdir -p $HOME
+          PATH=$TMPDIR/tools:$PATH bash run.sh > out 2>&1 || { cat out; fail "the install exited $?"; }
+          e=$XDG_DATA_HOME/applications/burl-router.desktop
+          [ -f $e ] || fail "no desktop entry written"
+          root=$XDG_STATE_HOME/burl/router
+          grep -qx "Exec=$root/bin/burl-router" $e || fail "Exec reads $(grep '^Exec=' $e), want the root's path $root/bin/burl-router"
+          grep -qx "TryExec=$root/bin/burl-router" $e || fail "TryExec reads $(grep '^TryExec=' $e)"
+          ! grep -q "$pkg" $e || fail "the entry names the package path, which a garbage collection would break: $(grep $pkg $e)"
+          [ "$(readlink $root)" = "$pkg" ] || fail "the root does not point at the package: $(readlink $root)"
+          [ -x $root/bin/burl-router ] || fail "the root's burl-router is not runnable"
+          grep -qx "Name=burl router" $e && grep -qx "Icon=burl" $e || fail "the entry is not named burl router with burl's icon"
+          desktop-file-validate $e || fail "desktop-file-validate rejects the entry"
+          [ -f $XDG_DATA_HOME/icons/hicolor/256x256/apps/burl.png ] || fail "burl's icon was not installed beside the entry"
+          [ ! -e $BARE ] || fail "the real nix-store was called: $(cat $BARE)"
+          grep -q -- '--realise' $ROOTLOG || fail "the root was not made through --add-root --realise"
+          # Again: the same result, one entry.
+          PATH=$TMPDIR/tools:$PATH bash run.sh > out2 2>&1 || { cat out2; fail "the second run exited $?"; }
+          [ "$(ls $XDG_DATA_HOME/applications/*.desktop)" = "$e" ] || fail "a second run left $(ls $XDG_DATA_HOME/applications)"
+          echo "PASS: install-router registers the router's entry and icon at a root, not a store path"
           touch $out
         '';
 

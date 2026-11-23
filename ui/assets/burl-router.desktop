@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=burl router
+GenericName=Notebook router
+Comment=Serve several notebooks to your phone and other computers from one place
+Exec=@exec@
+TryExec=@exec@
+Icon=burl
+Terminal=false
+Categories=Office;Database;
+Keywords=notebook;router;serve;sync;phone;
+StartupNotify=true

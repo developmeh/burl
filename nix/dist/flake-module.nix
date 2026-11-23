@@ -32,8 +32,9 @@
 #   share/burl/fonts, share/burl/hunspell
 #                     found by burl-ui relative to itself (`Bundled`)
 #   share/burl/desktop/
-#                     burl.desktop (Exec still `@exec@`), burl-mime.xml
-#                     and the icons, for install.sh to register per user
+#                     burl.desktop and burl-router.desktop (Exec still
+#                     `@exec@`), burl-mime.xml and the icons, for install.sh
+#                     to register per user
 { lib, ... }:
 {
   perSystem = { config, pkgs, system, burlVersion, ... }:
@@ -163,6 +164,7 @@
 
         # Desktop integration, registered per user by install.sh.
         cp ${../../ui/assets/burl.desktop} $out/share/burl/desktop/burl.desktop
+        cp ${../../ui/assets/burl-router.desktop} $out/share/burl/desktop/burl-router.desktop
         cp ${../../ui/assets/burl-mime.xml} $out/share/burl/desktop/burl-mime.xml
         cp -rL ${config.packages.burl-ui}/share/icons $out/share/burl/desktop/icons
 
@@ -312,6 +314,24 @@
           mkdir -p $out/bin
           ${pkgs.stdenv.cc}/bin/clang -fobjc-arc -framework Cocoa -mmacosx-version-min=11.0 -o $out/bin/burl-router-helper ${./macos/router-app/main.m}
         '';
+
+        # `burl router.app` as a nix package (v1.77.1), for `nix run .#install-router` and
+        # `.#install-macos-app` to copy into /Applications. It is the zip's second app without the zip's
+        # work: nothing is relocated, because a nix install's libraries are in the store and the window and
+        # the service find their fonts there. The bundle's layout is the zip's (burl-router-helper is the
+        # executable; burl-router, burl-backend and router-agent beside it), since the helper and
+        # router-agent.sh find their siblings by it.
+        burl-router-app = pkgs.runCommand "burl-router-app-${burlVersion}" { } ''
+          rapp="$out/Applications/burl router.app"
+          mkdir -p "$rapp/Contents/MacOS" "$rapp/Contents/Resources"
+          cp -L ${config.packages.burl-ui}/libexec/burl-router "$rapp/Contents/MacOS/burl-router"
+          cp -L ${config.packages.burl-backend}/bin/burl-backend "$rapp/Contents/MacOS/"
+          cp -L ${config.packages.burl-router-helper}/bin/burl-router-helper "$rapp/Contents/MacOS/"
+          install -m755 ${./macos/router-agent.sh} "$rapp/Contents/MacOS/router-agent"
+          substitute ${./macos/router-app/Info.plist.in} "$rapp/Contents/Info.plist" \
+            --subst-var-by version ${burlVersion} --subst-var-by minos 11.0
+          printf 'APPL????' > "$rapp/Contents/PkgInfo"
+        '';
       };
 
       # `nix run .#package-macos-app [outdir]`: the one command Paul runs
@@ -364,11 +384,20 @@
         # display checks burl-ui's does, since both open a GLFW window. The launcher answers a Wayland-only
         # session before it runs anything, so no window is opened here.
         burl-dist-linux-programs = pkgs.runCommand "burl-dist-linux-programs" {
-          nativeBuildInputs = [ pkgs.patchelf ];
+          nativeBuildInputs = [ pkgs.patchelf pkgs.desktop-file-utils ];
         } ''
           # +e: the launcher's exit status is the thing read.
           set +e -uo pipefail
           tree=${config.packages.burl-dist-linux.passthru.tree}
+          # The router window's desktop entry (v1.77.1): install.sh registers it beside burl's, so the window
+          # shows in the launcher. It must be in the tree with its Exec still `@exec@` for install.sh to fill
+          # in, name burl's icon, and be valid once filled in.
+          d=$tree/share/burl/desktop/burl-router.desktop
+          [ -f "$d" ] || { echo "programs: the tarball has no share/burl/desktop/burl-router.desktop"; exit 1; }
+          grep -qx 'Exec=@exec@' "$d" && grep -qx 'Name=burl router' "$d" && grep -qx 'Icon=burl' "$d" \
+            || { echo "programs: burl-router.desktop is not Exec=@exec@, Name=burl router, Icon=burl: $(cat "$d")"; exit 1; }
+          sed "s|@exec@|$tree/bin/burl-router|" "$d" > filled.desktop
+          desktop-file-validate filled.desktop || { echo "programs: desktop-file-validate rejects the router's entry"; exit 1; }
           for n in burl-ui burl-mcp burl-backend burl-router; do
             [ -x "$tree/bin/$n" ] || { echo "programs: the tarball has no launcher bin/$n"; exit 1; }
             [ -x "$tree/libexec/burl/$n" ] || { echo "programs: the tarball has no libexec/burl/$n"; exit 1; }
@@ -470,6 +499,14 @@
         } ''
           set -euo pipefail
           bash ${./macos/router-agent-selftest.sh} ${./macos/router-agent.sh} | tee log
+          # The zip's INSTALL.txt says only what has been seen on a Mac (v1.77.1). It once said the menu bar
+          # icon "shows how many notebooks it is serving", which nobody had checked, so no sentence about
+          # the icon's count is allowed back until one has been.
+          if grep -qiE 'how many notebooks|shows how many|count of notebooks' ${./macos/INSTALL.txt}; then
+            echo "INSTALL.txt makes a claim about the menu bar icon's count: $(grep -niE 'how many notebooks|shows how many|count of notebooks' ${./macos/INSTALL.txt})"
+            exit 1
+          fi
+          grep -q 'burl router.app' ${./macos/INSTALL.txt} || { echo "INSTALL.txt no longer describes burl router.app"; exit 1; }
           mkdir -p $out
           tail -n 1 log > $out/result
         '';
@@ -778,6 +815,9 @@
             cp ${../../install.sh} $r/lib/burl/install.sh; chmod 755 $r/lib/burl/install.sh
             printf '[Desktop Entry]\nType=Application\nName=burl\nExec=@exec@ %%u\nMimeType=application/x-burl;\n' > $r/share/burl/desktop/burl.desktop
             cp ${../../ui/assets/burl-mime.xml} $r/share/burl/desktop/burl-mime.xml
+            # The router window's launcher travels with the tarball as burl's does (v1.77.1).
+            cp ${../../ui/assets/burl-router.desktop} $r/share/burl/desktop/burl-router.desktop
+            cp $r/bin/burl-ui $r/bin/burl-router
             echo png > $r/share/burl/desktop/icons/hicolor/256x256/apps/burl.png
             mkdir -p $TMPDIR/rel/v$1
             tar -C $TMPDIR/build -czf $TMPDIR/rel/v$1/$n.tar.gz $n
@@ -816,8 +856,17 @@
           run 9.9.9
           [ $rc = 0 ] && grep -q 'burl-ui 9.9.9' out || fail "re-running a dead install exited $rc"
           claims || fail "a good install does not claim .burl, so the mime assertions below cannot see one"
+          # The router window's launcher is registered beside burl's, pointed at this prefix's burl-router,
+          # listed in the manifest, and gone after --uninstall.
+          [ -f $D/applications/burl-router.desktop ] || fail "a good install registered no launcher for the router window"
+          grep -qx "Exec=$P/bin/burl-router" $D/applications/burl-router.desktop \
+            || fail "the router launcher reads $(grep '^Exec=' $D/applications/burl-router.desktop), want Exec=$P/bin/burl-router"
+          grep -qxF "f $D/applications/burl-router.desktop" $P/lib/burl/INSTALLED \
+            || fail "the router launcher is not in the manifest"
+          desktop-file-validate $D/applications/burl-router.desktop || fail "desktop-file-validate rejects the installed router launcher"
           uninstall; nothing_left "a dead install re-run, then uninstalled"
           ! claims || fail "after --uninstall the mime cache still claims .burl"
+          [ ! -e $D/applications/burl-router.desktop ] || fail "--uninstall left the router launcher"
 
           # 2. An upgrade that dies the same way, after the old install is
           #    out and the new PREFIX files are in: the old registration's

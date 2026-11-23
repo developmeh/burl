@@ -124,6 +124,7 @@ case "$bin_dir" in /*) ;; *) bin_dir="$PWD/$bin_dir" ;; esac
 exe_name="$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "$src_desktop" | head -1)"
 exe_name="${exe_name##*/}"
 launcher_refused=""
+router_registered=""
 case "$bin_dir/" in
   "$store_dir"/*) launcher_refused="it was run from the nix store ($0), so there is no profile path to point Exec= at; run the burl-register-desktop in your profile's bin/ instead" ;;
 esac
@@ -144,6 +145,21 @@ else
   sed -e "s|^Exec=[^ ]*|Exec=$bin_dir/$exe_name|" -e "s|^TryExec=.*|TryExec=$bin_dir/$exe_name|" \
     "$src_desktop" >"$data_home/applications/burl.desktop"
   chmod 644 "$data_home/applications/burl.desktop"
+
+  # --- the router window's launcher (v1.77.1) ------------------------------
+  # The same rewrite, to the profile's burl-router. It is not required: a package from before the window had
+  # a launcher has no such entry, and then there is nothing to register and nothing to say.
+  src_router="$prefix/share/applications/burl-router.desktop"
+  if [ -f "$src_router" ]; then
+    if [ -x "$bin_dir/burl-router" ]; then
+      sed -e "s|^Exec=[^ ]*|Exec=$bin_dir/burl-router|" -e "s|^TryExec=.*|TryExec=$bin_dir/burl-router|" \
+        "$src_router" >"$data_home/applications/burl-router.desktop"
+      chmod 644 "$data_home/applications/burl-router.desktop"
+      router_registered=1
+    else
+      echo "burl-register-desktop: note -- the router window's launcher was not registered: there is no burl-router beside this script in $bin_dir." >&2
+    fi
+  fi
 fi
 
 # Not needed for the type to resolve -- measured -- but a file manager
@@ -192,6 +208,10 @@ if [ -n "$launcher_refused" ]; then
 fi
 echo "  launcher:      $data_home/applications/burl.desktop"
 echo "  Exec=          $bin_dir/$exe_name"
+if [ -n "$router_registered" ]; then
+  echo "  router window: $data_home/applications/burl-router.desktop"
+  echo "  Exec=          $bin_dir/burl-router"
+fi
 echo
 echo "  The launcher runs whatever your profile holds at $bin_dir, so it"
 echo "  follows \`nix profile upgrade\` without being registered again."
