@@ -224,6 +224,10 @@
           # packaged: a wrong answer fails the build.
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/LinkPolicy.kt test/LinkPolicyTest.kt -d policy-test.jar
           java -cp policy-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar LinkPolicyTestKt
+          # DROID-IMAGE's decisions (which pictures, what a swipe means).
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/Pictures.kt app/src/co/burl/droid/LinkPolicy.kt \
+            test/PicturesTest.kt -d pictures-test.jar
+          java -cp pictures-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar PicturesTestKt
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/TapGate.kt test/TapGateTest.kt -d tapgate-test.jar
           java -cp tapgate-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar TapGateTestKt
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/SyncOutcome.kt test/SyncOutcomeTest.kt -d syncoutcome-test.jar
