@@ -1,0 +1,6 @@
+# Plan 369 slice 4: the control goes back to time, and the list is as it was.
+mode Tree
+updates true
+updates_sort time
+updates_who No author recorded ; burl-44 ?, you . lenovo ; burl-44 ?
+region_count body.updates.row 3

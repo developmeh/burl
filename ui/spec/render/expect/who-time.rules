@@ -1,0 +1,14 @@
+# Plan 369 slice 4, UPDATES-WHO (REVIEW 1587 W1): sorted by time, each row names who changed the note in the author card's
+# words (W-1), a note two writers changed names both newest first (W-2), and the sort control sits at the header row's
+# right end (W-3).
+mode Tree
+updates true
+updates_sort time
+updates_rows Late note | Getting started | Welcome
+updates_who No author recorded ; burl-44 ?, you . lenovo ; burl-44 ?
+region_count body.updates.sort_time 1
+region_count body.updates.sort_who 1
+region body.updates.sort_time 940 11 41 20
+region body.updates.sort_who 985 11 39 20
+# The chips are measured as the window tabs are, so they are a few px narrower than the frame's estimate (930 10 44 20,
+# 978 10 46 20); they end at the same right edge, the pane's inset.

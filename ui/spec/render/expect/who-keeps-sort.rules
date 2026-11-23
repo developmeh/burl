@@ -1,0 +1,5 @@
+# Plan 369 slice 4: '<- Updates' keeps the sort, as it keeps the window and the filter.
+mode Tree
+updates true
+updates_sort who
+updates_groups burl-44 ?: Getting started | Welcome ; you . lenovo: Getting started ; No author recorded: Late note

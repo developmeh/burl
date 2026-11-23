@@ -260,6 +260,31 @@ module Burl
           SQL
       end
 
+      # The `attribute-last:<n>:<hhmm>:<client>:<author>:<host>` script step
+      # (plan 369 slice 4): the last `n` writes the script made, re-timed to
+      # that time on 2026-11-22 and, unless `<client>` is `keep`, rewritten as
+      # that writer's, so one note can have several writers in a known order.
+      # `none` in place of the client deletes those writes' rows instead, as
+      # a line written before burl recorded writers has none. A write is one
+      # `attribution_writes` row, in the order the script made them.
+      def script_attribute_last!(spec : String) : Nil
+        # No flush: a write the script made is already on disk, and flushing the
+        # open note would move its time past a note created after it.
+        count, hhmm, client, author, host = (spec.split(':') + [""] * 5).first(5)
+        conn = @db.db
+        last = "SELECT write_id FROM attribution_writes ORDER BY rowid DESC LIMIT #{count.to_i}"
+        if client == "none"
+          conn.exec("DELETE FROM line_attributions WHERE write_id IN (#{last})")
+          conn.exec("DELETE FROM attribution_writes WHERE write_id IN (#{last})")
+          return
+        end
+        at = "2026-11-22T#{hhmm[0, 2]}:#{hhmm[2, 2]}:00.000Z"
+        conn.exec("UPDATE attribution_writes SET at = ? WHERE write_id IN (#{last})", at)
+        return if client == "keep"
+        conn.exec("UPDATE attribution_writes SET client = ?, author = ?, host = ? WHERE write_id IN (#{last})",
+          client, author, host)
+      end
+
       # The manifest's `author_card`: null, or the card this frame drew, so a
       # render rule can assert its text and its tone. `rows` are the rows
       # drawn, each with where its text starts and its measured width.

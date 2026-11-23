@@ -56,6 +56,9 @@ module Burl
       CONVERT_FIND = "Find a todo note"
       CONVERT_NEW  = "+ New todo note..."
       CONVERT_HINT = "Enter converts · Esc cancels"
+      SORT         = "sort"
+      SORT_TIME    = "time"
+      SORT_WHO     = "who"
 
       def self.convert_head(question : String) : String
         "Convert to task: #{question}"
@@ -167,6 +170,11 @@ module Burl
       # one in the render harness), as `App#person?` reads it.
       private def self.person?(author : String) : Bool
         Burl::DeviceId.shaped?(author) || author == Burl::DeviceId.current
+      end
+
+      # A writer's heading says how many notes are under it: "· 2 notes".
+      def self.notes_count(n : Int32) : String
+        "#{BellFace::SEP.strip} #{plural(n, "note")}"
       end
 
       private def self.plural(n : Int32, word : String) : String

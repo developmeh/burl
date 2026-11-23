@@ -1,0 +1,7 @@
+# Plan 369 slice 4: under day a row has no line counts, so it names the writer of its note's newest-recorded line.
+mode Tree
+updates true
+updates_window day
+updates_sort time
+updates_rows Late note | Getting started | Welcome
+updates_who No author recorded ; burl-44 ? ; burl-44 ?
