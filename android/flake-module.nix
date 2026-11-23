@@ -162,8 +162,19 @@
       #   "no-defences"  that, with the bridge's check gone too. The control:
       #                  if this one writes no answer, the test proves nothing.
       # They are passthru attributes of packages.burl-android, never packages.
-      mkApk = mutant: pkgs.stdenv.mkDerivation {
-        pname = "burl-android" + lib.optionalString (mutant != null) "-mutant-${mutant}";
+      #
+      # `dev` builds the side-by-side test app (burl-coordinator, 2026-11-22):
+      # package co.burl.droid.dev, labeled "burl dev", with no burl:// link
+      # handler. Android keeps an app's files per package, so it installs
+      # beside Paul's app with its own empty data and never opens his
+      # notebooks. A test of a master build on a phone whose real copy is an
+      # older format must never replace the app (an install keeps the data,
+      # and a newer build migrates it one way). The Kotlin classes keep their
+      # co.burl.droid names, which libburl.so's JNI names depend on; only the
+      # manifest's package is renamed.
+      mkApk = mutant: dev: pkgs.stdenv.mkDerivation {
+        pname = "burl-android" + lib.optionalString (mutant != null) "-mutant-${mutant}"
+          + lib.optionalString dev "-dev";
         version = apkVersion.name;
         src = lib.fileset.toSource {
           root = ./.;
@@ -181,6 +192,13 @@
         '' + lib.optionalString (mutant == "no-defences") ''
           substituteInPlace $f \
             --replace-fail 'if (!LinkPolicy.isLocal(page, pagesDir)) { // BRIDGE-GUARD' 'if (false) { // BRIDGE-GUARD off (mutant)'
+        '' + lib.optionalString dev ''
+          # The label, and no burl:// handler (the only intent-filter with
+          # data): two apps answering the scheme would split Paul's links.
+          substituteInPlace app/AndroidManifest.xml --replace-fail 'android:label="burl"' 'android:label="burl dev"'
+          xmlstarlet ed -d '//intent-filter[data]' app/AndroidManifest.xml > manifest-dev.xml
+          mv manifest-dev.xml app/AndroidManifest.xml
+          ! grep -q 'android:scheme' app/AndroidManifest.xml
         '';
         buildPhase = ''
           export HOME=$TMPDIR
@@ -301,6 +319,7 @@
           $BT/aapt2 compile --dir res -o res.zip
           $BT/aapt2 link -o base.apk -I "$JAR" --manifest AndroidManifest.xml res.zip \
             --min-sdk-version 35 --target-sdk-version 37 \
+            ${lib.optionalString dev "--rename-manifest-package co.burl.droid.dev"} \
             --version-code ${apkVersion.code} --version-name ${apkVersion.name}
           (cd dex && zip -q ../base.apk classes*.dex)
           mkdir -p lib/arm64-v8a && cp ${engine}/lib/libburl.so lib/arm64-v8a/
@@ -324,7 +343,11 @@
           echo "the APK is versionName ${apkVersion.name}, versionCode ${apkVersion.code}"
           # burl's own icon (REVIEW 1649, Paul: B), an adaptive icon whose
           # layers come from ui/assets/burl.svg: the launcher entry names it.
-          grep -q "^application: label='burl' icon='res/mipmap-anydpi-v26/ic_launcher.xml'" badging.txt \
+          # The package and label say which app this is, read off the built
+          # APK: the dev app must never carry the real app's package.
+          grep -q "^package: name='${if dev then "co.burl.droid.dev" else "co.burl.droid"}' " badging.txt \
+            || { echo "the APK's package is not ${if dev then "co.burl.droid.dev" else "co.burl.droid"}: $(grep '^package:' badging.txt)"; exit 1; }
+          grep -q "^application: label='${if dev then "burl dev" else "burl"}' icon='res/mipmap-anydpi-v26/ic_launcher.xml'" badging.txt \
             || { echo "the APK names no adaptive launcher icon: $(grep '^application:' badging.txt)"; exit 1; }
           echo "the APK's icon is the adaptive res/mipmap-anydpi-v26/ic_launcher.xml"
         '';
@@ -392,17 +415,19 @@
         '';
         installPhase = "mkdir -p $out && cp keyprobe.apk $out/";
       };
-      apk = (mkApk null).overrideAttrs (_: {
+      apk = (mkApk null false).overrideAttrs (_: {
         passthru = {
-          mutant-guard-only = mkApk "guard-only";
-          mutant-no-defences = mkApk "no-defences";
+          mutant-guard-only = mkApk "guard-only" false;
+          mutant-no-defences = mkApk "no-defences" false;
         };
       });
+      apkDev = mkApk null true;
     in
     {
       packages = lib.optionalAttrs enabled {
         burl-android-engine = engine;
         burl-android = apk;
+        burl-android-dev = apkDev;
         burl-android-signer = signer;
         burl-android-keyprobe = keyprobe;
       };
