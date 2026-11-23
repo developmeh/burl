@@ -2,6 +2,7 @@ require "json"
 require "burl-backend/burl/router/control"
 require "burl-backend/burl/router/settings"
 require "./router_form"
+require "./router_start"
 
 module Burl
   module UI
@@ -84,10 +85,15 @@ module Burl
         # The attach form a scenario states, when its fixture has a "form"
         # object: {"path": ..., "name": ..., "error": ..., "focus": "path"|"name"}.
         getter form : AttachForm? = nil
+        # The state of "Start the service now" a scenario states: {"state": "starting"} or {"error": "..."}.
+        getter start : StartAttempt? = nil
 
         def initialize(path : String)
           json = File.read(path)
           @state = State.from_json(json)
+          if spec = JSON.parse(json)["start"]?
+            @start = spec["error"]?.try(&.as_s?).try { |message| StartAttempt.failed(message) } || StartAttempt.starting
+          end
           if spec = JSON.parse(json)["form"]?
             @form = AttachForm.new(spec["path"]?.try(&.as_s?) || "", spec["name"]?.try(&.as_s?),
               spec["error"]?.try(&.as_s?), spec["focus"]?.try(&.as_s?) == "name" ? AttachForm::FOCUS_NAME : AttachForm::FOCUS_PATH)

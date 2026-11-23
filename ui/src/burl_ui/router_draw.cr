@@ -4,6 +4,7 @@ require "./palette"
 require "./chrome"
 require "./router_state"
 require "./router_form"
+require "./router_start"
 
 module Burl
   module UI
@@ -60,7 +61,8 @@ module Burl
         # button row, as frame router-2 draws it, and sits above the status
         # line however long the list is.
         def self.frame(state : State, width : Int32, height : Int32, faces : Faces, buttons : Buttons,
-                       form : AttachForm? = nil) : Nil
+                       form : AttachForm? = nil,
+                       attempt : StartAttempt? = nil) : Nil
           Raylib.clear_background(Palette.background)
           title_bar(width, faces)
           heading(state, width, faces)
@@ -70,7 +72,7 @@ module Burl
             y += ROW_H + ROW_GAP
           end
           if !state.running
-            y = down_band(y, width, faces, buttons)
+            y = down_band(y, width, faces, buttons, attempt)
           elsif problem = state.problem
             y = problem_band(problem, y, width, faces)
           elsif state.entries.empty?
@@ -215,17 +217,22 @@ module Burl
           text(faces.regular, button.label, b.x + 14, b.y + 8, 14, Chrome.ink)
         end
 
-        private def self.down_band(y : Int32, width : Int32, faces : Faces, buttons : Buttons) : Int32
+        private def self.down_band(y : Int32, width : Int32, faces : Faces, buttons : Buttons, attempt : StartAttempt? = nil) : Int32
           w = width - 2 * MARGIN
-          h = 150
+          failure = attempt.try(&.message)
+          failure_lines = failure ? wrap(failure, w - 32, faces.regular, 13).first(3) : [] of String
+          h = 150 + failure_lines.size * 17
           Raylib.draw_rectangle(MARGIN, y, w, h, Palette.embed_band)
           outline(MARGIN, y, w, h, Palette.remark)
           text(faces.bold, "Nothing is serving these notebooks.", MARGIN + 16, y + 14, 16, Palette.text)
           text(faces.regular, "Phones that try now get no answer. Nothing was lost: the list above is", MARGIN + 16, y + 40, 13, Palette.text)
           text(faces.regular, "read from the router's own settings file, and shows its last known state.", MARGIN + 16, y + 58, 13, Palette.text)
+          starting = attempt.try(&.starting?) || false
+          buttons.start.enabled = !starting
           buttons.start.place(MARGIN + 16, y + 84)
-          button(buttons.start, faces)
-          text(faces.mono, "To keep it running unattended: systemctl --user enable --now burl-router", MARGIN + 16, y + 124, 12, Palette.muted)
+          button(buttons.start, faces, starting ? "Starting..." : buttons.start.label)
+          failure_lines.each_with_index { |line, i| text(faces.regular, line, MARGIN + 16, y + 124 + i * 17, 13, Chrome.error) }
+          text(faces.mono, "To keep it running unattended: systemctl --user enable --now burl-router", MARGIN + 16, y + 124 + failure_lines.size * 17, 12, Palette.muted)
           y + h + 12
         end
 
@@ -242,11 +249,11 @@ module Burl
         end
 
         # A button drawn greyed: ROUTER-4b enables them.
-        private def self.button(button : RaylibWidgets::Button, faces : Faces) : Nil
+        private def self.button(button : RaylibWidgets::Button, faces : Faces, label : String = button.label) : Nil
           b = button.bounds
           Raylib.draw_rectangle(b.x, b.y, b.w, b.h, Chrome.control)
           outline(b.x, b.y, b.w, b.h, Chrome.border_quiet)
-          text(faces.regular, button.label, b.x + 14, b.y + 8, 14, button.enabled? ? Chrome.text : Palette.muted)
+          text(faces.regular, label, b.x + 14, b.y + 8, 14, button.enabled? ? Chrome.text : Palette.muted)
         end
 
         private def self.status_bar(state : State, width : Int32, height : Int32, faces : Faces) : Nil
