@@ -71,7 +71,8 @@ module Burl
         Burl::Identity::Root.new(fingerprint, hex.hexbytes, name, "")
       end
 
-      # `pair-pin-waiting`, `pair-pin-request`, `pair-pin-paired`.
+      # `pair-pin-waiting`, `pair-pin-request`, `pair-pin-paired`, and
+      # PAIRCHECK's `pair-pin-locked` and `pair-pin-unlock` (c5).
       private def run_pair_pin(state : String) : Nil
         nixos = pair_fixture_root("SHA256:ULCz3UE/fEp7TGpz4a12G4d2wAGE67wpbU4B1TYBzZI",
           "aa2576b91bdcae039f8e07765485e43e4e66ff963ada4ec39d497f07c7696492", "nixos")
@@ -87,6 +88,14 @@ module Burl
         when "request"
           @pair_pinned_requests = [Burl::Serve::PairRequests::Request.new("fixture", pixel, Bytes.new(64),
             "192.168.1.61:51234", PAIR_FIXTURE_AT)]
+          @pair_pinned_home = nixos
+        when "locked", "unlock"
+          run_pair_pin("request")
+          @pair_pinned_locked = true
+          if state == "unlock"
+            @pair_unlock_id = "fixture"
+            @pair_unlock_field.set("correct horse")
+          end
         when "paired"
           @pair_pinned_serving = true
           # pauls-mbp, linked both ways in seed/link-dialog.sql.
@@ -233,14 +242,14 @@ module Burl
         when "accepted"
           begin
             Burl::Serve::Client.record_accepted!(@db.db, me, ticket, answer.home_half.not_nil!)
-            @pair_message = "Paired with #{name}. Pull and Send now sign instead of asking for a code."
+            @pair_message = "Pairing approved. Pull and Send now sign instead of asking for a code."
           rescue ex
-            @pair_error = "#{name} accepted, but its half could not be written here: #{ex.message}"
+            @pair_error = "Pairing approved, but its half could not be written here: #{ex.message}"
           end
         when "refused"
           @pair_message = "Pairing rejected."
         else
-          @pair_message = "#{name} did not answer, so the request expired. #{name} reads as pending in the Identity dialog."
+          @pair_message = "Pairing expired. #{name} reads as pending in the Identity dialog."
         end
         @pair_stage = "ask"
         @pair_ticket = nil
@@ -262,13 +271,97 @@ module Burl
         @pair_error = ex.message
       end
 
+      # PAIRCHECK (REVIEW 1685, Paul: A on C1 and C2). The box shows the two
+      # rows the phone shows, in its order: the phone's words, then this
+      # machine's (c3). At the 2026-11-22 device run each screen showed the
+      # other device's words, and a match read as a mismatch.
+      PAIR_ROW_PHONE  = "THE PHONE"
+      PAIR_RULE       = "Allow only if the phone shows the same two rows."
+      PAIR_LOCKED     = "To allow, burl signs with this machine’s key, which is locked."
+      PAIR_LOCKED_FIX = "Allow asks for its passphrase once, then allows."
+      PAIR_NO_AGENT   = "burl needs ssh-agent running to sign: start it, then Allow."
+
+      # The request whose Accept… opened the passphrase field (c5), or nil.
+      @pair_unlock_id : String? = nil
+      @pair_unlock_field = RaylibWidgets::LineEdit.new
+      # Set by Accept…, read once by the draw that first shows the field: it
+      # scrolls the panel so "Unlock and allow" is in view. The box grows
+      # by the field, and at the 2026-11-23 real-display pass that pushed
+      # the button below the panel's band.
+      @pair_unlock_reveal = false
+      # `#pair_key_locked?` asks the agent at most every 2 s, not per frame.
+      @pair_locked_asked : Time::Instant? = nil
+      @pair_locked = false
+      # Render fixtures: this machine's root, and whether its key is locked.
+      @pair_pinned_home : Burl::Identity::Root? = nil
+      @pair_pinned_locked = false
+
+      def pair_request_rows(request : Burl::Serve::PairRequests::Request) : Array({String, String})
+        rows = [{PAIR_ROW_PHONE, link_words(request.root.fingerprint)}]
+        if me = @pair_pinned_home || link_home
+          rows << {"THIS MACHINE (#{Burl::Identity::Link.display_name(me.name)})", link_words(me.fingerprint)}
+        end
+        rows
+      end
+
+      # Whether Accept cannot sign yet: this machine's key is not in ssh-agent
+      # (c5). Said before the press, not after it fails.
+      def pair_key_locked? : Bool
+        return true if @pair_pinned_locked
+        me = link_home || return false
+        now = Time.instant
+        if (asked = @pair_locked_asked).nil? || now - asked > 2.seconds
+          @pair_locked_asked = now
+          @pair_locked = !identity_agent_holds?(me)
+        end
+        @pair_locked
+      end
+
+      # Accept… (c5, C2 = A): unlock this machine's key into ssh-agent with
+      # `passphrase`, as Identity's own agent step does, then accept. A wrong
+      # passphrase is said in the panel, and the request stays.
+      def pair_accept_unlocking!(id : String, passphrase : String) : Nil
+        me = link_home
+        unless me
+          @pair_error = PAIR_NEEDS_IDENTITY
+          return
+        end
+        if message = Burl::Identity.add_to_agent!(me.key_path, passphrase, identity_store.agent_socket)
+          @pair_error = message
+          # The error line above the box pushes it down: bring the button
+          # back into view (real-display pass, 2026-11-23).
+          @pair_unlock_reveal = true
+          return
+        end
+        @pair_unlock_field.set("")
+        @pair_unlock_id = nil
+        @pair_locked_asked = nil
+        pair_accept!(id)
+      end
+
+      # The passphrase field while it is open: it has the keyboard in Serve.
+      def pair_unlock_field : RaylibWidgets::LineEdit?
+        @pair_unlock_id ? @pair_unlock_field : nil
+      end
+
       # A release on a request's Accept or Refuse: acts only when the press
-      # began on that same button of that same request.
+      # began on that same button of that same request. Accept on a locked
+      # key opens the passphrase field instead (c5).
       def pair_release!(verb : String, id : String) : Nil
         pressed = @pair_pressed
         @pair_pressed = nil
         return unless pressed == "#{verb}:#{id}"
-        verb == "accept" ? pair_accept!(id) : pair_refuse!(id)
+        case verb
+        when "accept"
+          if pair_key_locked?
+            @pair_unlock_id = id
+            @pair_unlock_reveal = true
+          else
+            pair_accept!(id)
+          end
+        when "unlock" then pair_accept_unlocking!(id, @pair_unlock_field.text)
+        else               pair_refuse!(id)
+        end
       end
 
       def pair_refuse!(id : String) : Nil
@@ -314,7 +407,7 @@ module Burl
           row += PAIR_LINE_H
           draw_text("This machine's words:  #{link_words(me.fingerprint)}", left, row, MENU_FONT_SIZE, Palette.text)
           row += PAIR_LINE_H + 8
-          row = draw_pair_wrapped("Waiting for #{Burl::Identity::Link.display_name(home.name)} to accept on its screen. Check that it shows this machine's words.",
+          row = draw_pair_wrapped("Waiting for #{Burl::Identity::Link.display_name(home.name)} to allow this machine on its screen. Check that it shows this machine's words.",
             left, row, text_w, Palette.muted)
           return {row, true}
         end
@@ -340,11 +433,68 @@ module Burl
         row + 4
       end
 
-      # pair-host-request: who asks, when, from where, its words, and
-      # Accept or Refuse.
+      # Hands the button row at `y` to the panel's own reveal
+      # (`#reveal_serve_row!`), so the next frame scrolls just far enough to
+      # show it.
+      private def reveal_pair_buttons!(y : Int32) : Nil
+        @pair_unlock_reveal = false
+        reveal_serve_row!(y + SERVE_BUTTON_H - PULL_FIELD_H)
+      end
+
+      # c3's two rows, in one outlined box `w` wide; answers the y under it.
+      private def draw_pair_rows(rows : Array({String, String}), x : Int32, y : Int32, w : Int32) : Int32
+        rows_h = rows.size * 2 * PAIR_LINE_H + 8
+        Raylib.draw_rectangle(x, y, w, rows_h, Palette.background)
+        draw_thin_outline(x, y, w, rows_h, Palette.text)
+        record_region("panel.serve.pair-request.rows", x, y, w, rows_h)
+        ry = y + 4
+        rows.each_with_index do |(label, words), i|
+          Raylib.draw_rectangle(x + 10, ry - 3, w - 20, 1, Palette.muted) if i > 0
+          draw_text(label, x + 10, ry, MENU_FONT_SIZE - 2, Palette.muted, Fonts::Face::Bold)
+          draw_text(words, x + 10, ry + PAIR_LINE_H - 2, MENU_FONT_SIZE, Palette.text, Fonts::Face::Bold)
+          ry += 2 * PAIR_LINE_H
+        end
+        y + rows_h
+      end
+
+      # c5's sentence before the press: the locked key, wrapped, then the fix.
+      private def draw_pair_locked(locked_lines : Array(String), x : Int32, y : Int32) : Int32
+        locked_lines.each do |chunk|
+          draw_text(chunk, x, y, MENU_FONT_SIZE, DISC_AMBER, Fonts::Face::Bold)
+          y += PAIR_LINE_H
+        end
+        draw_text(PAIR_LOCKED_FIX, x, y, MENU_FONT_SIZE, Palette.text)
+        y + PAIR_LINE_H
+      end
+
+      # c5 after Accept…: the masked passphrase field, `w` wide with its label.
+      private def draw_pair_passphrase(x : Int32, y : Int32, w : Int32) : Int32
+        draw_text("Passphrase", x, y + 4, MENU_FONT_SIZE, Palette.muted)
+        fx = x + measure_text("Passphrase", MENU_FONT_SIZE) + 10
+        fw = w - (fx - x)
+        Raylib.draw_rectangle(fx, y, fw, PAIR_LINE_H + 6, RENAME_FIELD_BG)
+        draw_thin_outline(fx, y, fw, PAIR_LINE_H + 6, Palette.text)
+        record_region("panel.serve.pair-request.passphrase", fx, y, fw, PAIR_LINE_H + 6)
+        draw_text("*" * @pair_unlock_field.text.size, fx + 4, y + 4, MENU_FONT_SIZE, Chrome.ink)
+        y + 2 * PAIR_LINE_H
+      end
+
+      # pair-host-request: who asks, when, from where, then the two rows the
+      # phone shows (c3), and Accept or Refuse. A locked key is said before
+      # the press, and Accept… opens the passphrase field (c5).
       private def draw_pair_request(request : Burl::Serve::PairRequests::Request, left : Int32, row : Int32,
                                     text_w : Int32) : Int32
-        box_h = 4 * PAIR_LINE_H + SERVE_BUTTON_H + 26
+        rows = pair_request_rows(request)
+        locked = pair_key_locked?
+        unlocking = @pair_unlock_id == request.id
+        # Measured as it is drawn, in bold: measured regular, a line that
+        # fit ran past the box (pair-host-unlock, "Allow" wording).
+        locked_lines = [] of String
+        if locked
+          locked_lines = Footer.wrap(PAIR_LOCKED, text_w - 28, PULL_TEXT_MAX_LINES) { |s| measure_text(s, MENU_FONT_SIZE, Fonts::Face::Bold) }
+        end
+        lines = 2 + 2 * rows.size + 1 + locked_lines.size + (locked ? 1 : 0) + (unlocking ? 2 : 0)
+        box_h = lines * PAIR_LINE_H + SERVE_BUTTON_H + 40
         Raylib.draw_rectangle(left, row, text_w, box_h, PAIR_BOX_BG)
         draw_thin_outline(left, row, text_w, box_h, DISC_AMBER)
         record_region("panel.serve.pair-request", left, row, text_w, box_h)
@@ -354,14 +504,20 @@ module Burl
           text_w - 28) { |s| measure_text(s, MENU_FONT_SIZE) }, x, y, MENU_FONT_SIZE, Palette.text, Fonts::Face::Bold)
         y += PAIR_LINE_H + 4
         from = request.address.split(':').first? || request.address
-        draw_text("It typed the code at #{request.at.to_local.to_s("%H:%M")}, from #{from}.", x, y, MENU_FONT_SIZE, Palette.text)
+        draw_text("It typed the code at #{request.at.to_local.to_s("%H:%M")}, from #{from}.", x, y, MENU_FONT_SIZE, Palette.muted)
+        y += PAIR_LINE_H + 4
+        y = draw_pair_rows(rows, x, y, text_w - 28) + 6
+        draw_text(PAIR_RULE, x, y, MENU_FONT_SIZE, Palette.text)
         y += PAIR_LINE_H
-        draw_text("Its words:  #{link_words(request.root.fingerprint)}", x, y, MENU_FONT_SIZE, Palette.text)
-        y += PAIR_LINE_H
-        draw_text("Accept only if that screen shows these words.", x, y, MENU_FONT_SIZE, Palette.muted)
-        y += PAIR_LINE_H + 2
-        accept = Raylib::Rectangle.new(x: x.to_f32, y: y.to_f32, width: PAIR_BUTTON_W.to_f32, height: SERVE_BUTTON_H.to_f32)
-        refuse = Raylib::Rectangle.new(x: (x + PAIR_BUTTON_W + 12).to_f32, y: y.to_f32,
+        y = draw_pair_locked(locked_lines, x, y) if locked
+        y = draw_pair_passphrase(x, y, text_w - 28) if unlocking
+        y += 2
+        reveal_pair_buttons!(y) if unlocking && @pair_unlock_reveal
+        accept_label = unlocking ? "Unlock and allow" : (locked ? "Allow…" : "Allow")
+        accept_verb = unlocking ? "unlock" : "accept"
+        accept_w = unlocking ? PAIR_BUTTON_W + 60 : PAIR_BUTTON_W
+        accept = Raylib::Rectangle.new(x: x.to_f32, y: y.to_f32, width: accept_w.to_f32, height: SERVE_BUTTON_H.to_f32)
+        refuse = Raylib::Rectangle.new(x: (x + accept_w + 12).to_f32, y: y.to_f32,
           width: PAIR_BUTTON_W.to_f32, height: SERVE_BUTTON_H.to_f32)
         # Acts only when the press began on this same button of this same
         # request: raygui fires on the release wherever the press began, and
@@ -370,13 +526,13 @@ module Burl
         # LINK's M1 again).
         if Raylib.mouse_button_pressed?(Raylib::MouseButton::Left)
           mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
-          [{accept, "accept"}, {refuse, "refuse"}].each do |(rect, verb)|
+          [{accept, accept_verb}, {refuse, "refuse"}].each do |(rect, verb)|
             if mx >= rect.x && mx < rect.x + rect.width && my >= rect.y && my < rect.y + rect.height
               @pair_pressed = "#{verb}:#{request.id}"
             end
           end
         end
-        pair_release!("accept", request.id) if Raygui.button(accept, "Accept") != 0
+        pair_release!(accept_verb, request.id) if Raygui.button(accept, accept_label) != 0
         pair_release!("refuse", request.id) if Raygui.button(refuse, "Reject") != 0
         row + box_h + SERVE_PANEL_PAD // 2
       end

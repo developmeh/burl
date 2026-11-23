@@ -145,7 +145,7 @@ describe "Pair in the Serve panel (ID1-PAIR)" do
         host.accept_pair!(host.pair_requests.first.id, store.signer(home))
         app.pairapp_wait_answer!
         app.pair_stage.should eq("ask")
-        app.pairapp_message.not_nil!.should start_with("Paired with nixos")
+        app.pairapp_message.not_nil!.should start_with("Pairing approved")
         Burl::Identity::Link.linked?(db.db, me.fingerprint, home.fingerprint).should be_true
         Burl::Identity::Link.linked?(home_db.db, home.fingerprint, me.fingerprint).should be_true
 
@@ -270,7 +270,79 @@ private def pairapp_pair!(app, store, me, home, host, gate) : Nil
   app.pair_start!
   host.accept_pair!(host.pair_requests.first.id, store.signer(home))
   app.pairapp_wait_answer!
-  app.pairapp_message.not_nil!.should start_with("Paired with")
+  app.pairapp_message.not_nil!.should start_with("Pairing approved")
+end
+
+private def pairapp_locked_key(agent : IdentityAppSpecAgent, name : String, passphrase : String) : Burl::Identity::Root
+  path = File.join(agent.dir, ".ssh", "#{name}_ed25519")
+  agent.ssh("ssh-keygen", ["-q", "-t", "ed25519", "-N", passphrase, "-C", name, "-f", path])
+  Burl::Identity::Root.from_pub("#{path}.pub", name).not_nil!
+end
+
+# PAIRCHECK (REVIEW 1685, Paul: A on C1 and C2). Home's request box shows the
+# same two rows the phone shows, in the same order (c3), and an Accept whose
+# key is locked says so first, then unlocks it with the passphrase (c5).
+private def with_pair_request(&)
+  with_pairapp do |app, agent, store, db|
+    gate = Burl::Serve::Gate.new
+    host = Burl::Serve::Host.new(db, gate, log: nil, home_root: -> { app.link_home },
+      stopped: ->(fingerprint : String) { app.serve_stopped_list.stopped?(fingerprint, app.stop_notebook) })
+    host.bind("127.0.0.1", 0)
+    spawn { host.listen }
+    Fiber.yield
+    app.pairapp_serve!(host)
+    begin
+      yield app, agent, store, db, host, gate
+    ensure
+      app.pairapp_serve!(nil)
+      host.close
+    end
+  end
+end
+
+describe "PAIRCHECK on home's Serve panel (REVIEW 1685)" do
+  it "shows the phone's words, then this machine's: the two rows the phone shows (c3, C1 = A)" do
+    with_pair_request do |app, agent, store, _db, host, gate|
+      home = pairapp_key(agent, "nixos")
+      store.update! { |c| c.global = home }
+      phone = pairapp_key(agent, "pauls-pixel")
+      Burl::Serve::Client.pair_request(host.base_url, gate.code, store.signer(phone),
+        Burl::Serve::Client.pair_home(host.base_url, gate.code))
+      request = host.pair_requests.first
+      app.pair_request_rows(request).should eq([
+        {"THE PHONE", Burl::Identity::Words.for(phone.fingerprint).not_nil!},
+        {"THIS MACHINE (nixos)", Burl::Identity::Words.for(home.fingerprint).not_nil!},
+      ])
+      Burl::UI::App::PAIR_RULE.should eq("Allow only if the phone shows the same two rows.")
+      app.pair_key_locked?.should be_false
+    end
+  end
+
+  it "says a locked key before Accept, and Accept… unlocks it with the passphrase, then accepts (c5, C2 = A)" do
+    with_pair_request do |app, agent, store, db, host, gate|
+      home = pairapp_locked_key(agent, "nixos", "correct horse")
+      store.update! { |c| c.global = home }
+      phone = pairapp_key(agent, "pauls-pixel")
+      Burl::Serve::Client.pair_request(host.base_url, gate.code, store.signer(phone),
+        Burl::Serve::Client.pair_home(host.base_url, gate.code))
+      request = host.pair_requests.first
+
+      app.pair_key_locked?.should be_true
+      Burl::UI::App::PAIR_LOCKED.should eq("To allow, burl signs with this machine’s key, which is locked.")
+
+      app.pair_accept_unlocking!(request.id, "wrong")
+      # ssh-add says nothing on a wrong passphrase (rc 1, no output); the
+      # panel must still say what happened (real-display pass, 2026-11-23).
+      app.pairapp_error.should eq("Passphrase rejected: it does not unlock nixos_ed25519.")
+      Burl::Identity::Link.linked?(db.db, home.fingerprint, phone.fingerprint).should be_false
+      host.pair_requests.size.should eq(1)
+
+      app.pair_accept_unlocking!(request.id, "correct horse")
+      app.pairapp_error.should be_nil
+      Burl::Identity::Link.linked?(db.db, home.fingerprint, phone.fingerprint).should be_true
+      Burl::Identity.held_keys(agent.socket).should contain(home.public_key)
+    end
+  end
 end
 
 describe "The trusted chip (ID1-PAIR; Paul: green only after a real signed sync)" do

@@ -142,7 +142,8 @@ module Burl
           # fields has the keyboard", which is the same question one
           # step down and needs no second mechanism.
         when Mode::Serve
-          @pull_focus == "code" ? @pull_code_field : @pull_url_field
+          # An open Accept… (PAIRCHECK c5) takes the keyboard for its passphrase.
+          pair_unlock_field || (@pull_focus == "code" ? @pull_code_field : @pull_url_field)
           # The eighth (#563 S6b), and the second two-field mode, picked
           # by `@tracing_focus` on exactly `Mode::Serve`'s terms above.
           # An address and a filesystem path are as unguessable from each

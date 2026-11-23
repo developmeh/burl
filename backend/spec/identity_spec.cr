@@ -803,10 +803,13 @@ describe Burl::Identity do
   end
 
   describe ".add_to_agent!" do
-    it "adds a passphrase key through ssh-add, and a wrong passphrase is refused with ssh-add's words" do
+    it "adds a passphrase key through ssh-add, and a wrong passphrase is rejected in words even when ssh-add says none" do
       with_agent do |agent|
         root = Burl::Identity.make_key!(agent.ssh_dir, "pw-spec", "lenovo", "burl@lenovo")
-        Burl::Identity.add_to_agent!(root.key_path, "wrong", agent.socket).should_not be_nil
+        # ssh-add exits 1 with no output on a wrong passphrase; the answer
+        # still says what happened (PAIRCHECK real-display pass, 2026-11-23).
+        Burl::Identity.add_to_agent!(root.key_path, "wrong", agent.socket)
+          .should eq("Passphrase rejected: it does not unlock #{File.basename(root.key_path)}.")
         Burl::Identity.held_keys(agent.socket).should be_empty
         Burl::Identity.add_to_agent!(root.key_path, "pw-spec", agent.socket).should be_nil
         Burl::Identity.held_keys(agent.socket).should eq([root.public_key])

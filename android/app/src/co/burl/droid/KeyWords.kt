@@ -27,17 +27,39 @@ object KeyWords {
     // LINK-A (REVIEW 1672, Paul: A on L1): an add sends its pair request at
     // Connect, and a strip waits for Accept above the picker (o2) and then
     // above the new notebook (o3), instead of k4's whole screen.
-    fun waitingTitle(home: String): String = "Waiting for $home to accept"
+    // PAIRCHECK (REVIEW 1685, C1 = A). The strip says what to find on home
+    // and carries this phone's own words, the ones home's box shows, so
+    // nothing has to be tapped or read off a Toast (c1). A tap shows the two
+    // rows home's box shows, in the same order: this phone, then home (c2,
+    // c3), so the check is "the same on both screens".
+    fun waitingTitle(home: String): String = "Allow on $home if it shows"
 
-    fun waitingLine(home: String, pulled: Boolean): String =
-        if (pulled) "Syncs need no code once you accept on $home" else "Accept on $home · tap for both sets of words"
+    fun waitingLine(myWords: String): String = myWords
 
-    fun acceptedLine(home: String): String = "$home accepted this phone"
+    fun checkTitle(home: String): String = "Check on $home"
+
+    fun checkLead(home: String): String = "$home’s request box shows these two rows."
+
+    fun checkRows(home: String): List<String> = listOf("THIS PHONE", home.uppercase())
+
+    fun checkRule(home: String): String = "Allow on $home only if both rows match."
+
+    // The strip's second line for the 3 s it stays green.
+    const val ACCEPTED_SUB = "Syncs need no code now"
+
+    // Outcomes read "<thing> <outcome>" (Paul, 1685 C4 and C5).
+    const val APPROVED = "Pairing approved"
 
     // How the strip ends without a pairing: refused on home, or the request
     // ran out. Either way Pair again needs a fresh code (k6).
-    fun notAccepted(home: String, refused: Boolean): String =
-        if (refused) "$home refused to pair · Pair again" else "$home did not accept · Pair again"
+    fun notAccepted(refused: Boolean): String =
+        if (refused) "Pairing rejected · Pair again" else "Pairing expired · Pair again"
+
+    // c8 (REVIEW 1685, C3 and C5): a pairing home approved whose add never
+    // pulled (the phone locked mid-add at the 2026-11-22 run). Titled by its
+    // home, since it has no notebook; this line says what happened and how
+    // to finish.
+    fun neverAddedLine(home: String): String = "Pull did not finish · Add it again from $home"
 
     // o7: what a kept pairing is for, by the notebooks on this phone that
     // use it. Only one nothing uses can be forgotten, so Forget never

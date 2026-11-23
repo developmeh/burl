@@ -589,7 +589,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         // Back leaves an add (DROID-MULTI) as it leaves a sync: to the
         // notebook open before, or to first run.
         val leave = { if (adding) cancelAdd() else if (copyFile().exists()) showNotebook() else firstRun() }
-        showScreen(screens.connect(address(), purpose, problem,
+        // c6 (REVIEW 1685): the problem in words that name the fix.
+        val said = problem?.let { SyncWords.connectProblem(it, CopyAge.homeName(prefs.getString("home", null), address())) }
+        showScreen(screens.connect(address(), purpose, said,
             back = leave,
             onConnect = { addr, code ->
                 prefs.edit().putString("address", addr).apply()
@@ -706,9 +708,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         val p = addPair ?: return null
         if (p.pulled && File(p.dir).name != nb) return null
         val (title, line) = when (p.state) {
-            MobileViews.PairTone.WAITING -> KeyWords.waitingTitle(p.home) to KeyWords.waitingLine(p.home, p.pulled)
-            MobileViews.PairTone.ACCEPTED -> KeyWords.acceptedLine(p.home) to KeyWords.waitingLine(p.home, pulled = true)
-            MobileViews.PairTone.ENDED -> KeyWords.notAccepted(p.home, p.refused) to "Pairing needs a fresh code now"
+            MobileViews.PairTone.WAITING -> KeyWords.waitingTitle(p.home) to KeyWords.waitingLine(p.myWords)
+            MobileViews.PairTone.ACCEPTED -> KeyWords.APPROVED to KeyWords.ACCEPTED_SUB
+            MobileViews.PairTone.ENDED -> KeyWords.notAccepted(p.refused) to "Pairing needs a fresh code now"
         }
         return views.pairStrip(title, line, p.state) { tapAddPair(p) }
     }
@@ -728,20 +730,25 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         addPairStrip()?.let { slot.addView(it) }
     }
 
-    // A tap on the strip: both sets of words while it waits (k4's, in a
-    // sheet on the notebook, as a screen on the picker), Pair again once it
-    // ended. Accepted needs nothing.
+    // A tap on the strip: the two rows home's box shows while it waits (c2),
+    // Pair again once it ended. Accepted needs nothing.
     private fun tapAddPair(p: AddPair) {
         when (p.state) {
             MobileViews.PairTone.WAITING -> {
+                // c2 everywhere (PAIRCHECK): a sheet on the notebook, a dialog
+                // on the picker. It was a Toast there, cut to one line on the
+                // S24, so the phone never showed its own words (run, 1680).
+                var dialog: android.app.AlertDialog? = null
                 val words = keyScreens.waitingWords(p.home, p.homeWords, p.myWords) {
                     addPair = null
                     engine.execute { Log.i(TAG, "add pair cancel: ${Engine.pairCancel()}") }
                     if (sheet != null) closeSheet()
+                    dialog?.dismiss()
                     paintAddPair()
                 }
-                if (notebookFrame != null && p.pulled) openSheet(words) else Toast.makeText(this,
-                    "${p.home}’s words: ${p.homeWords}\nThis phone’s words: ${p.myWords}", Toast.LENGTH_LONG).show()
+                if (notebookFrame != null && p.pulled) openSheet(words)
+                else dialog = android.app.AlertDialog.Builder(this).setView(android.widget.ScrollView(this).apply { addView(words) })
+                    .setPositiveButton("Done", null).show()
             }
             MobileViews.PairTone.ENDED -> {
                 addPair = null
@@ -988,7 +995,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // (6-sync.png C) or refused (b3-refused-after), as SyncWords says.
     private fun showRefusal(o: SyncOutcome, note: String, addr: String, seconds: Long) {
         val home = CopyAge.homeName(prefs.getString("home", null), address())
-        val b = SyncWords.refusalBanner(o.refusal, o.problem, home, addr, seconds, o.pending, v1 = pairedV1)
+        val b = SyncWords.refusalBanner(o.refusal, o.problem, home, addr, seconds, o.pending, v1 = pairedV1, label = nb?.let { book(it).label })
         val onAction: (() -> Unit)? = when (b.act) {
             SyncWords.Act.TRY_AGAIN -> { { clearFoot(); startSync() } }
             SyncWords.Act.PAIR_AGAIN -> { { clearFoot(); pairScreen(PairFrom.Sync(note), null) } }
@@ -1586,9 +1593,12 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             val j = all.getJSONObject(i)
             val key = pairingKey(j)
             val usedBy = uses[key].orEmpty()
-            val title = usedBy.firstOrNull() ?: appPrefs.getString(key, null) ?: "A notebook on ${j.getString("home")}"
+            // c8: no notebook uses it and none ever did (no label was kept): its
+            // add never pulled.
+            val label = usedBy.firstOrNull() ?: appPrefs.getString(key, null)
+            val title = label ?: j.getString("home") // c8 (1685 C5): titled by its home
             val since = KeyWords.since(java.time.Instant.parse(j.getString("since")), java.time.ZoneId.systemDefault())
-            KeyScreens.Kept(title, j.getString("home"), since, usedBy) {
+            KeyScreens.Kept(title, j.getString("home"), since, usedBy, neverAdded = label == null) {
                 engine.execute {
                     Log.i(TAG, "forget pairing $key: ${Engine.forget(store, j.getString("fingerprint"),
                         if (j.isNull("notebook")) "" else j.getString("notebook"))}")

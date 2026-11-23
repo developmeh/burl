@@ -16,6 +16,7 @@ fun main() {
     fun check(what: String, ok: Boolean) {
         if (!ok) { failures++; println("FAIL: $what") } else println("ok: $what")
     }
+    fun eq(what: String, got: Any?, want: Any?) = check(if (got == want) what else "$what: got <$got>", got == want)
 
     // --- The bell (1588 §5 B) ---
     val asked = listOf(
@@ -183,11 +184,14 @@ fun main() {
         b3Other.act == SyncWords.Act.ADD_FRESH_COPY && b3Other.why == SyncWords.Why.NONE)
     check("no shared history, two answers", SyncWords.refusalBanner("no-common-root", null, "h", "a", 0, 2).line
         .endsWith("2 answers wait; they cannot reach this home."))
-    val b3Unlinked = SyncWords.refusalBanner("unlinked", "the host answered 401: not linked", "Nixos Dev Box", "a", 0, 1)
-    check("not paired: says so", b3Unlinked.title == "Not paired with Nixos Dev Box")
-    check("not paired: why, and the remedy",
-        b3Unlinked.line == "Home does not know this phone’s key now. Pair again to sync without a code.")
-    check("only not paired leads to pairing", b3Unlinked.act == SyncWords.Act.PAIR_AGAIN)
+    // c7 (REVIEW 1685, C3 = A): the banner names this notebook and both causes
+    // the phone cannot tell apart, and keeps Remove › (finding 2 of the run).
+    val b3Unlinked = SyncWords.refusalBanner("unlinked", "the host answered 401: not linked", "Nixos Dev Box", "a", 0, 1,
+        label = "Recipes")
+    check("c7: names the notebook", b3Unlinked.title == "Not paired for Recipes on Nixos Dev Box")
+    check("c7: both causes, and the copy stays", b3Unlinked.line ==
+        "Nixos Dev Box answered: it serves another notebook there now, or this pairing was removed there. Your copy stays.")
+    check("c7: Pair again, or Remove", b3Unlinked.act == SyncWords.Act.PAIR_AGAIN && b3Unlinked.why == SyncWords.Why.REMOVE)
     val b3Gone = SyncWords.refusalBanner(null, "No answer from http://192.168.1.42:7373: nothing was sent.",
         "Nixos Dev Box", "http://192.168.1.42:7373", 0, 0)
     check("no answer: as today", b3Gone.title == "No answer from Nixos Dev Box" &&
@@ -218,8 +222,26 @@ fun main() {
     check("o6: Pair again", o6.act == SyncWords.Act.PAIR_AGAIN && o6.why == SyncWords.Why.NONE)
     check("o6 only for unlinked: a v1 pairing home stopped is not 'updated'",
         SyncWords.refusalBanner("receive-off", "x", "Desk", "a", 0, 0, v1 = true).title == "Desk is not taking changes")
-    check("a v2 pairing home does not know stays B3's", SyncWords.refusalBanner("unlinked", "x", "Desk", "a", 0, 0, v1 = false)
-        .title == "Not paired with Desk")
+    check("a v2 pairing home does not know reads c7", SyncWords.refusalBanner("unlinked", "x", "Desk", "a", 0, 0, v1 = false,
+        label = "Plans").title == "Not paired for Plans on Desk")
+    // Paul, 2026-11-23: "not allowed", never "refused".
+    check("a refusal b3 did not draw: home rejected it", SyncWords.refusalBanner("other", null, "Desk", "a", 0, 0).line
+        .startsWith("Desk rejected it."))
+    // c6 (REVIEW 1685): the connect screen names the fix, not the engine's words.
+    eq("c6: closed without answering", SyncWords.connectProblem("Unexpected end of http response", "Desk"),
+        "Desk answered, but not as burl: something at that address closed the connection without answering. " +
+        "On Desk, open burl’s Serve, tick “Allow connections from other devices”, then Start.")
+    // The phone's real answer to a wrong or stale code (Host#admit; the S24
+    // run of 2026-11-23 saw it). "wrong code" is only the browser session's.
+    eq("c6: wrong code", SyncWords.connectProblem(
+        "the host answered 401: a current code is required in X-Burl-Code, or sign in at /", "Desk"),
+        "The code changed: type the one Desk shows now.")
+    eq("c6: no forks", SyncWords.connectProblem("the host answered 403: forking is disabled on this host", "Desk"),
+        "On Desk, Serve does not share notebooks: run it from burl, not burl-backend serve.")
+    eq("c6: headless", SyncWords.connectProblem("the host answered 409: this serve has no window to accept a pair on: " +
+        "pair with burl open on that machine", "Desk"),
+        "Desk serves from the command line, which cannot accept a pair: serve from burl to pair.")
+    eq("c6: anything else as it was", SyncWords.connectProblem("something new", "Desk"), "something new")
 
     if (failures > 0) {
         println("$failures check(s) failed")

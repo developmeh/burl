@@ -146,7 +146,11 @@ class MobileViews(private val a: Activity, private val s: Screens) {
         }
         val words = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         words.addView(s.text(title, 14f, ink, bold = true).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END })
-        words.addView(s.text(line, 12f, Palette.MUTED).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END })
+        // While it waits the line is this phone's words (PAIRCHECK c1), the
+        // ones to find on home, so they stand out.
+        val waiting = tone == PairTone.WAITING
+        words.addView(s.text(line, if (waiting) 14f else 12f, if (waiting) Palette.ACCENT else Palette.MUTED, bold = waiting)
+            .apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END })
         row.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(s.text("›", 16f, Palette.MUTED).apply { setPadding(s.dp(8), 0, 0, 0) })
         return row
