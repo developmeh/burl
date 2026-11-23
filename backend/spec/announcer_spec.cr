@@ -323,7 +323,7 @@ describe Burl::MCP::Announcer do
       rig.refuse = true
       rig.choose(note.id, 0)
       rig.announcer.tick
-      rig.log.to_s.should contain("announce: refused, not retried")
+      rig.log.to_s.should contain("announce: rejected, not retried")
       rig.log.to_s.should contain("Connection refused")
       rig.announcer.outstanding.should eq(0)
 

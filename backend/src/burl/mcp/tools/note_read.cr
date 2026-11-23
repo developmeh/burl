@@ -114,7 +114,7 @@ module Burl
               "after names no line of note #{note_id} in the version it carries: " \
               "#{after.inspect}, so there is no place to resume from -- read the note " \
               "again from the start. (A cursor names a line rather than a position " \
-              "precisely so that this is a refusal and not a wrong page.)")
+              "precisely so that this is a rejection and not a wrong page.)")
           end
           if section && !(section.first..section.last).includes?(index)
             raise ToolFailure.new(

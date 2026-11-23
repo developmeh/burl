@@ -570,7 +570,7 @@ module Burl
           raise ToolFailure.new(
             "text is empty — a task needs at least its words. todo.txt allows an empty line, " \
             "but an empty task is indistinguishable from the blank lines burl_task_list " \
-            "counts, so burl_task_create refuses to make one")
+            "counts, so burl_task_create does not make one")
         end
         if text.includes?('\n')
           raise ToolFailure.new(
@@ -1488,7 +1488,7 @@ module Burl
           "(#{before.join(" before ")}), and setting #{setting} would break it — a line " \
           "promoted where it sits reads as a mistake to everybody but the caller. Move it " \
           "with burl_task_move to where the new priority belongs first, then set the " \
-          "priority: the move leaves the level out of order, so this refusal does not fire " \
+          "priority: the move leaves the level out of order, so this rejection does not fire " \
           "on the second call. burl only defends an order the note already has; a level " \
           "that was never sorted is never argued with")
       end
@@ -1633,7 +1633,7 @@ module Burl
         raise ToolFailure.new(
           "#{line_name} #{line} of note #{note.id} #{now}, not the #{raw_name} you passed, " \
           "#{raw.inspect} -- the note changed since your burl_task_list, so this call was " \
-          "refused and nothing was written. Call burl_task_list again and use the line " \
+          "rejected and nothing was written. Call burl_task_list again and use the line " \
           "and raw it reports now.")
       end
 

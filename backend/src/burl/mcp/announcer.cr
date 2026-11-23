@@ -283,7 +283,7 @@ module Burl
           @sender.call(path, Announcer.line(text))
           @log.puts "burl-mcp: announce: sent, note #{note.id} #{ask.stable_id} to #{path}"
         rescue ex
-          @log.puts "burl-mcp: announce: refused, not retried, note #{note.id} #{ask.stable_id} " \
+          @log.puts "burl-mcp: announce: rejected, not retried, note #{note.id} #{ask.stable_id} " \
                     "at #{path}: #{ex.class}: #{ex.message}"
         end
       end

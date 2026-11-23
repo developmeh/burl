@@ -36,13 +36,13 @@ module Burl
         title: "Move an attachment to another note",
         description: "Move one attachment, with its name and bytes, from one note to another. " \
                      "file is the filename exactly as burl_attachment_list reports it. A target " \
-                     "note that already has an attachment of that name is refused, and so is an " \
+                     "note that already has an attachment of that name is rejected, and so is an " \
                      "archived target; an archived source may give one up, as it may detach one. " \
                      "A picture in the source's markdown body that showed the file becomes an " \
                      "embed of a line in the target that shows it, appended to the target when " \
                      "no line there does, so it still draws; a link to the file becomes a link " \
                      "to that line. If any of them cannot be rewritten safely the move is " \
-                     "refused, naming them, and nothing is written. When the target is not " \
+                     "rejected, naming them, and nothing is written. When the target is not " \
                      "markdown, or the source is archived, the source's text is left as written.",
         params: [
           Param.new("file", Kind::Attachment, "Filename exactly as burl_attachment_list reports it"),
@@ -61,7 +61,7 @@ module Burl
                   "`burl://note/<target>#<line>`; and in the target, when no line there shows " \
                   "the file, one appended line `![alt](file)` for them to point at. A picture " \
                   "written by reference (`![a][r]`) or inside a link cannot become an embed, " \
-                  "so it refuses the move, writing nothing.",
+                  "so it rejects the move, writing nothing.",
           preview: "The attachment leaving one note and arriving on the other, both bodies " \
                    "before and after, and each changed line, with `<new line>` standing for " \
                    "the id of a line the run appends."),

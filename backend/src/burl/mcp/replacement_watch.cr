@@ -43,8 +43,8 @@ module Burl
       # and the watch keeps looking.
       def tick : Bool
         return false unless outcome = ask
-        @log.puts "burl-mcp: #{@db.path} was replaced on disk by another file; every write " \
-                  "is refused until this server is restarted (final save: #{outcome})"
+        @log.puts "burl-mcp: #{@db.path} was replaced on disk by another file; no write " \
+                  "is allowed until this server is restarted (final save: #{outcome})"
         true
       rescue ex
         unless @failure_logged

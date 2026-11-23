@@ -471,7 +471,7 @@ module Burl
             "Note #{note.id} is a #{note.format} note, not a saved view. A view is made " \
             "by keeping a search in burl, never by switching a note's format: " \
             "burl_note_set_format does not offer #{Burl::Note::VIEW_FORMAT.inspect} and " \
-            "will refuse it, so no tool here can turn this note into one. To run a query " \
+            "will reject it, so no tool here can turn this note into one. To run a query " \
             "against this database without a view, use burl_search_query.")
         end
         refuse_done_filter(args)

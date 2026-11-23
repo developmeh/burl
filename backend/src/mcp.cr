@@ -53,7 +53,7 @@ def usage
   STDERR.puts "Serves the Model Context Protocol over stdin/stdout against"
   STDERR.puts "an existing burl database. Launched by an MCP client, not by hand."
   STDERR.puts "--as names this agent's writes and remarks; without it they are \"burl-mcp on <host>\"."
-  STDERR.puts "A name of 32 hex characters is refused: that is how a person's device id reads."
+  STDERR.puts "A name of 32 hex characters is not allowed: that is how a person's device id reads."
   exit 1
 end
 
@@ -177,7 +177,7 @@ if Burl::SchemaKnowledge.from_the_future?(database.db)
     Burl::Relaunch.exec!(newer, ARGV)
   end
   STDERR.puts "burl-mcp: this file was written by a NEWER burl than this build. " \
-              "Serving it READ-ONLY; every write will be refused."
+              "Serving it READ-ONLY; no write will be allowed."
   STDERR.puts "burl-mcp: upgrade burl, or restart this server so it picks up the " \
               "current build."
 end
