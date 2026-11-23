@@ -11,5 +11,5 @@ region body.seen_change 400 52 640 22
 region body.seen_change 400 96 640 22
 region body.seen_change 400 118 640 22
 region body.seen_change 400 228 640 22
-body_drawn Release checklist\n\n[ ] Run just check\n[ ] Tag v1.64.0\n[ ] Write the changelog\n[ ] Write the changelog from the merge bodies\n1 remark on this line\n08-23 14:32\ndoes this include the plantuml notes?\n+ add remark\n[ ] Push to sr.ht\n\nShip after the check is green.
+body_drawn Release checklist\n\n[ ] Run just check\n[ ] Tag v1.64.0\n[ ] Write the changelog\n[ ] Write the changelog from the merge bodies\n1 remark on this line\n23Aug2026 14:32 UTC\ndoes this include the plantuml notes?\n+ add remark\n[ ] Push to sr.ht\n\nShip after the check is green.
 footer_save unsaved - autosave in 5s

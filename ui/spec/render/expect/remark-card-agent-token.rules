@@ -6,9 +6,9 @@
 # narrow's 20. The view follows the caret, so the card's top moves up.
 mode EditBody
 remark_cards 1
-remark_card 0 3 23
+remark_card 0 3 26
 remarks_marked 1
-region body.remark_card 432 -124 128 506
+region body.remark_card 432 -190 128 572
 region body.remark_add 432 360 128 22
 region body.remark_mark 413 404 3 22
 footer_save unsaved - autosave in 5s

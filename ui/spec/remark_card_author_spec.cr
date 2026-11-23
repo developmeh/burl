@@ -9,16 +9,20 @@ require "./support/app_helpers"
 # and device-author siblings); this holds the rule behind them, on a real
 # `App` with no window.
 class Burl::UI::App
-  # The card's rows as text, header first, "+ add remark" last.
-  def spec_card_text(line_id : String) : Array(String)
+  # The card's rows as text, header first, "+ add remark" last. A row with no text
+  # is the one a remark keeps for "remove" when it does not fit beside the
+  # time (REVIEW 1699 T-1 = B); `reserved: true` keeps it, and by default the
+  # rows are the ones that say something.
+  def spec_card_text(line_id : String, reserved : Bool = false) : Array(String)
     remarks = @notes.annotations(@body_note_id.not_nil!).select { |a| a.line_stable_id == line_id }
-    remark_card_lines(line_id, remarks).map { |line| line.spans.map(&.text).reject(&.empty?).join }
+    rows = remark_card_lines(line_id, remarks).map { |line| line.spans.map(&.text).reject(&.empty?).join }
+    reserved ? rows : rows.reject(&.empty?)
   end
 end
 
 private DEVICE = "0123456789abcdef0123456789abcdef"
 private AGENT  = "burl-mcp on nixos"
-private TIME   = /\d\d-\d\d \d\d:\d\d/
+private TIME   = /\d\d[A-Z][a-z]{2}\d{4} \d\d:\d\d \w+/
 
 private def with_card(*authors : String, &)
   previous = ENV["BURL_UI_SETTINGS"]?
@@ -67,6 +71,20 @@ describe "a remark card names an agent's remarks (plan 185 SLICE CARDNAME; frame
   it "reads the name as given for an --as name" do
     with_card("burl-annmcp") do |app, line|
       app.spec_card_text(line)[1].should match(/\Aburl-annmcp #{TIME}\z/)
+    end
+  end
+
+  # B (REVIEW 1699 T-1): where "remove" does not fit beside the time, each live
+  # remark keeps a row under its time for it, whether or not it is hovered, so the
+  # card is a row taller per remark and never taller for the pointer. A windowless
+  # `App` measures narrow enough for that to be so here; the rows with no text are
+  # those, and two remarks make two.
+  it "keeps a row for \"remove\" under each remark's time when it does not fit beside it" do
+    with_card(DEVICE, DEVICE) do |app, line|
+      all = app.spec_card_text(line, reserved: true)
+      all.size.should eq(8)
+      all.count(&.empty?).should eq(2)
+      all.each_with_index { |row, k| all[k - 1].should match(TIME) if row.empty? }
     end
   end
 

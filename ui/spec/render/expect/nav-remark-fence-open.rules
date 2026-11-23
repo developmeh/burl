@@ -12,5 +12,5 @@ region body.remark_triangle 409 36 6 11
 region body.remark_triangle 405 104 11 6
 region body.remark_card 432 118 608 88
 region body.remark_card 432 206 608 88
-body_drawn crystal\nputs 1\nputs 2\n\nShip after the check is green. The tag goes to sr.ht last.\n1 remark on this line\n08-23 14:33\nkeep this gap\n+ add remark\n1 remark on this line\n08-23 14:34\ngreen on the box too\n+ add remark
+body_drawn crystal\nputs 1\nputs 2\n\nShip after the check is green. The tag goes to sr.ht last.\n1 remark on this line\n23Aug2026 14:33 UTC\nkeep this gap\n+ add remark\n1 remark on this line\n23Aug2026 14:34 UTC\ngreen on the box too\n+ add remark
 footer_save unsaved - autosave in 5s

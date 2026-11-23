@@ -1,15 +1,16 @@
 # Plan 185 SLICE CARDNAME (burl-support's break pass, F2): remark-card-
 # agent-narrow with the pointer on the agent's remark. The name has a row
-# to itself and "remove" sits on the TIME row below it, to the right of
-# "08-23 14:33" (x 514, y 118: the time row; the name row is the one above,
-# y 96). With "remove" on the first row it would be drawn on the name row
-# at y 96 -- crowded out, or over the name. Nothing is removed yet.
+# to itself, the time has the row under it, and "remove" has its own row under
+# the time (x 514, y 96), because the bell's "23Aug2026 14:33 UTC" leaves no room
+# for it beside the time in a card this narrow (REVIEW 1699 T-1 = B). Each
+# remark in the card has that row, hovered or not, so the card (y -146, 528 tall)
+# does not change height when the pointer arrives. Nothing is removed yet.
 mode EditBody
 remark_cards 1
-remark_card 0 3 21
+remark_card 0 3 24
 remarks_marked 1
-region body.remark_card 432 -80 128 462
-region body.remark_remove 514 118 38 22
+region body.remark_card 432 -146 128 528
+region body.remark_remove 514 96 38 22
 region body.remark_add 432 360 128 22
 region body.remark_mark 413 404 3 22
 footer_save unsaved - autosave in 5s
