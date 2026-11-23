@@ -26,35 +26,69 @@ module Burl
 
       # ------------------------------------------------ the Settings rows
 
-      # j1-settings-identity-off mark 1: "Identity: off" with "set up...",
-      # and once on, "Identity: <name>" with "change..." (1097's legend).
-      private def draw_settings_identity_row(row : Int32) : Nil
-        control = settings_control_bounds(row)
-        record_region("panel.settings.identity_row", SETTINGS_PANEL_X, control.y.to_i,
-          SETTINGS_LABEL_W + SETTINGS_CONTROL_W, SETTINGS_CONTROL_H)
-        if root = identity_global
-          draw_settings_label("Identity: #{root.name}", row)
-          @actions["identity-set-up"].call if Raygui.button(control, "change...") != 0
-        else
-          # Off either way; an identity.json this build cannot read says
-          # so, and the walkthrough moves it aside (F3).
-          draw_settings_label(identity_unreadable ? "Identity: unreadable" : "Identity: off", row)
-          @actions["identity-set-up"].call if Raygui.button(control, "set up...") != 0
+      # REVIEW 1686, option A (Paul, 2026-11-22; frames id-03 and id-04): the
+      # Settings identity section. It answers "does this notebook sign, and as
+      # whom" first (`SETTINGS_ROW_ID_THIS`), names the default beside it
+      # (`SETTINGS_ROW_ID_OTHERS`), and says plainly when the ssh-agent is what
+      # is missing, with the command that fixes it. It replaces j1's two rows
+      # ("Identity: off" and, under "This file", "Identity: pinned"), which
+      # read as a contradiction for a key pinned to one notebook with no
+      # default (Paul, live: "that shits confusion").
+      private def draw_settings_identity_rows(row : Int32) : Nil
+        case row
+        when SETTINGS_ROW_IDENTITY       then draw_settings_label("Identity", row)
+        when SETTINGS_ROW_ID_THIS        then draw_settings_identity_this_row(row)
+        when SETTINGS_ROW_ID_THIS_LINE   then draw_settings_info(identity_this_line, row, Chrome.ink)
+        when SETTINGS_ROW_ID_UNPIN       then draw_settings_identity_unpin_row(row)
+        when SETTINGS_ROW_ID_OTHERS      then draw_settings_identity_others_row(row)
+        when SETTINGS_ROW_ID_OTHERS_LINE then draw_settings_info(identity_others_line, row, Palette.muted)
+        when SETTINGS_ROW_ID_AGENT_1     then draw_settings_info(identity_agent_lines[0], row, TRACING_ERROR)
+        when SETTINGS_ROW_ID_AGENT_2     then draw_settings_info(identity_agent_lines[1], row, TRACING_ERROR)
+        when SETTINGS_ROW_ID_AGENT_COPY  then draw_settings_identity_copy_row(row)
         end
       end
 
-      # j1-settings-identity-off mark 2: the per-file row under "This file".
-      private def draw_settings_identity_pin_row(row : Int32) : Nil
+      # A line of explanation under a row: smaller than a label, cut to the
+      # panel's width.
+      private def draw_settings_info(text : String, row : Int32, colour : Raylib::Color) : Nil
+        bounds = settings_control_bounds(row)
+        draw_text(Footer.truncate(text, SETTINGS_PANEL_W - 12) { |s| measure_text(s, SETTINGS_INFO_SIZE) },
+          SETTINGS_PANEL_X + 6, bounds.y.to_i + (SETTINGS_CONTROL_H - SETTINGS_INFO_SIZE) // 2,
+          SETTINGS_INFO_SIZE, colour)
+      end
+
+      SETTINGS_INFO_SIZE = 12
+
+      # "This notebook:" and the door to a key for it alone. The old
+      # per-file row's region, so the frames that assert it still do.
+      private def draw_settings_identity_this_row(row : Int32) : Nil
         control = settings_control_bounds(row)
         record_region("panel.settings.identity_pin_row", SETTINGS_PANEL_X, control.y.to_i,
           SETTINGS_LABEL_W + SETTINGS_CONTROL_W, SETTINGS_CONTROL_H)
-        if identity_pinned?
-          draw_settings_label("Identity: pinned", row)
-          @actions["identity-unpin"].call if Raygui.button(control, "unpin") != 0
-        else
-          draw_settings_label("Identity: follows you", row)
-          @actions["identity-pin"].call if Raygui.button(control, "pin...") != 0
-        end
+        draw_settings_label("This notebook:", row)
+        label = identity_pinned? ? "change..." : (identity_global ? "pin a key..." : "set up...")
+        @actions["identity-pin"].call if Raygui.button(control, label) != 0
+      end
+
+      # Only while a key is pinned here: the way back to the default.
+      private def draw_settings_identity_unpin_row(row : Int32) : Nil
+        draw_settings_label("Back to default:", row)
+        @actions["identity-unpin"].call if Raygui.button(settings_control_bounds(row), "unpin") != 0
+      end
+
+      # "Other notebooks:", the machine-wide default. The old machine row's
+      # region.
+      private def draw_settings_identity_others_row(row : Int32) : Nil
+        control = settings_control_bounds(row)
+        record_region("panel.settings.identity_row", SETTINGS_PANEL_X, control.y.to_i,
+          SETTINGS_LABEL_W + SETTINGS_CONTROL_W, SETTINGS_CONTROL_H)
+        draw_settings_label("Other notebooks:", row)
+        @actions["identity-set-up"].call if Raygui.button(control, identity_global ? "change..." : "set up...") != 0
+      end
+
+      private def draw_settings_identity_copy_row(row : Int32) : Nil
+        draw_settings_label("ssh-add:", row)
+        @actions["identity-copy-ssh-add"].call if Raygui.button(settings_control_bounds(row), "Copy command") != 0
       end
 
       # The step's title, as the frames spell it: "1 of 2" when no agent

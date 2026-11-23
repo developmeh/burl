@@ -12,4 +12,4 @@ region_count decorate.tag 0
 # The settings panel floats over the tree by design, painting the
 # background over the rows behind it, guidance mark included
 # (`App#host_panel_bounds`, app_kit.cr, ticket #174).
-covered_by_design tree.guidance_mark panel.settings 1
+covered_by_design tree.guidance_mark panel.settings 2

@@ -1,0 +1,13 @@
+# REVIEW 1686: identity on for this machine, the key in a running ssh-agent
+# (the harness's throwaway one). The section answers the question and says
+# nothing about the agent: no agent lines, no Copy command (the absence
+# control for `identity-settings-on` and `-pinned`, which have the lines).
+mode Settings
+identity global lenovo
+identity file follows
+identity this_line lenovo (your default)
+identity others_line lenovo
+identity agent
+identity agent_copy no
+region_count panel.settings.identity_pin_row 1
+region_count panel.settings.identity_row 1

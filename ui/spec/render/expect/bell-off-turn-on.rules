@@ -6,4 +6,4 @@ mode Settings
 seen_on false
 bell - 3
 bell_popup false
-covered_by_design tree.guidance_mark panel.settings 1
+covered_by_design tree.guidance_mark panel.settings 2

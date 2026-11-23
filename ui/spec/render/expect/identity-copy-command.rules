@@ -1,0 +1,4 @@
+# REVIEW 1686: the clipboard holds exactly the command the agent line names
+# (`identity-settings-on` has the line; no agent runs here either).
+mode EditBody
+body_text ssh-add ~/.ssh/burl_ed25519

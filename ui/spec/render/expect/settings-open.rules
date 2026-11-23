@@ -54,7 +54,7 @@ setting image_scale_percent 100
 # are read as deltas from, and "nine of ten, offset one" only means
 # something against a frame that says ten of ten, offset zero.
 # 23 since plan 411 ID1-ROOT added the two identity rows (it was 21).
-settings_scroll 0 13 24
+settings_scroll 0 13 27
 
 # **Eight rows, and the ninth is deliberately absent.** This file used
 # to carry two more directives here:

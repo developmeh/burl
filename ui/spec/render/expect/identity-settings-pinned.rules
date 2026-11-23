@@ -8,3 +8,11 @@ identity file pinned
 region_count panel.settings.identity_pin_row 1
 identity machines_row Machines: none linked
 region_count panel.settings.machines_row 1
+
+# REVIEW 1686, Paul's screen: a key pinned to this notebook and no default.
+# The section reads "lenovo (key pinned to this notebook only)" beside
+# "Other notebooks: none", not "Identity: off" beside "Identity: pinned".
+identity this_line lenovo (key pinned to this notebook only)
+identity others_line none: they are not signed
+identity agent ssh-agent is not running: saves are refused. | Start one, then ssh-add ~/.ssh/burl_ed25519
+identity agent_copy yes

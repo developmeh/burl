@@ -6,3 +6,6 @@ identity global lenovo
 identity machines_row Machines: 1 linked
 region_count panel.settings.identity_row 1
 region_count panel.settings.machines_row 1
+
+identity this_line lenovo (your default)
+identity agent ssh-agent is not running: saves are refused. | Start one, then ssh-add ~/.ssh/burl_ed25519
