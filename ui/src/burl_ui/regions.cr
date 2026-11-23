@@ -397,6 +397,8 @@ module Burl
         panel.serve.disc.status_room
         panel.serve.disc.bar
         panel.serve.pair-request
+        panel.serve.pair-request.rows
+        panel.serve.pair-request.passphrase
         panel.serve.paired
         panel.import_pick
         panel.import_pick.border

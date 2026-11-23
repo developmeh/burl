@@ -566,7 +566,11 @@ module Burl
         env["SSH_AUTH_SOCK"] = agent_socket
         Process.run("ssh-add", args, env: env, input: Process::Redirect::Close, output: output, error: output)
       end
-      status.success? ? nil : output.to_s.strip
+      return nil if status.success?
+      # ssh-add exits 1 and prints nothing when the askpass passphrase is
+      # wrong, which left an empty error on screen (PAIRCHECK real-display
+      # pass, 2026-11-23). Outcomes read "<thing> <outcome>" (Paul, 1685 C4).
+      output.to_s.strip.presence || "Passphrase rejected: it does not unlock #{File.basename(key_path)}."
     rescue ex : File::Error | IO::Error
       "ssh-add could not run: #{ex.message}"
     end

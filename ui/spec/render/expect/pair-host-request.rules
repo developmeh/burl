@@ -6,3 +6,7 @@ send_buttons Start|Pull|Send|Pair
 region_count panel.serve.pair-request 1
 region_count panel.serve.paired 0
 disc_rows 3
+# PAIRCHECK c3 (REVIEW 1685, C1 = A): the phone's words, then this machine's,
+# in one box of two rows, the order the phone shows them; no passphrase field.
+region_count panel.serve.pair-request.rows 1
+region_count panel.serve.pair-request.passphrase 0

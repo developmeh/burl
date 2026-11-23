@@ -77,15 +77,20 @@ class KeyScreens(private val a: Activity, private val s: Screens) {
 
     // One of o7's rows: the notebook, its home and since when, what uses
     // it, and Forget when nothing does.
-    class Kept(val title: String, val home: String, val since: String, val usedBy: List<String>, val onForget: () -> Unit)
+    class Kept(val title: String, val home: String, val since: String, val usedBy: List<String>,
+               val neverAdded: Boolean = false, val onForget: () -> Unit)
 
     private fun keptRow(k: Kept): View {
         val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val words = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         words.addView(s.text(k.title, 15f, bold = true))
-        words.addView(s.text("${k.home} · ${k.since}", 13f, Palette.MUTED), s.lp(top = 2))
-        val (use, tone) = KeyWords.pairingUse(k.usedBy)
-        words.addView(s.text(use, 12f, colours(tone).first), s.lp(top = 2))
+        // c8 is titled by its home, so its line does not say the home again.
+        words.addView(s.text(if (k.neverAdded) k.since else "${k.home} · ${k.since}", 13f, Palette.MUTED), s.lp(top = 2))
+        if (k.neverAdded) words.addView(s.text(KeyWords.neverAddedLine(k.home), 12f, Palette.MUTED), s.lp(top = 2))
+        else {
+            val (use, tone) = KeyWords.pairingUse(k.usedBy)
+            words.addView(s.text(use, 12f, colours(tone).first), s.lp(top = 2))
+        }
         row.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         if (KeyWords.canForget(k.usedBy)) row.addView(s.text("Forget", 14f, Palette.ACCENT, bold = true).apply {
             setPadding(s.dp(12), s.dp(8), 0, s.dp(8))
@@ -96,14 +101,28 @@ class KeyScreens(private val a: Activity, private val s: Screens) {
 
     // k4's words for LINK-A's strip (o2, o3): both sets of words to compare,
     // in a sheet over the notebook, with Cancel.
+    // c2 (PAIRCHECK, REVIEW 1685, C1 = A): the two rows home's request box
+    // shows, in its order and with its labels: this phone, then home.
     fun waitingWords(home: String, homeWords: String, myWords: String, onCancel: () -> Unit): View {
         val body = column(4)
         body.setPadding(s.dp(16), s.dp(4), s.dp(16), s.dp(24))
-        body.addView(box(KeyWords.waitingTitle(home), listOf(
-            "$home’s words", homeWords, "This phone’s words", myWords,
-            "Accept on $home only if its screen shows this phone’s words."),
-            Palette.INK, Palette.ACCENT_BG), s.lp(top = 0))
-        body.addView(s.text("The request lasts ${KeyWords.LIFETIME_WORDS} on home.", 12f, Palette.MUTED), s.lp(top = 12))
+        body.addView(s.text(KeyWords.checkTitle(home), 18f, bold = true), s.lp(top = 0))
+        body.addView(s.text(KeyWords.checkLead(home), 13f, Palette.MUTED), s.lp(top = 4))
+        val rows = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            background = s.rounded(Palette.BG, 8f, Palette.ACCENT)
+            setPadding(s.dp(14), s.dp(10), s.dp(14), s.dp(12))
+        }
+        val (phoneLabel, homeLabel) = KeyWords.checkRows(home)
+        rows.addView(s.text(phoneLabel, 12f, Palette.MUTED, bold = true))
+        rows.addView(s.text(myWords, 15f, bold = true), s.lp(top = 2, side = 0))
+        rows.addView(View(a).apply { setBackgroundColor(Palette.RULE) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(1)).apply { topMargin = s.dp(8); bottomMargin = s.dp(8) })
+        rows.addView(s.text(homeLabel, 12f, Palette.MUTED, bold = true))
+        rows.addView(s.text(homeWords, 15f, bold = true), s.lp(top = 2, side = 0))
+        body.addView(rows, s.lp(top = 12, side = 0))
+        body.addView(s.text(KeyWords.checkRule(home), 14f), s.lp(top = 12))
+        body.addView(s.text("The request lasts ${KeyWords.LIFETIME_WORDS} on $home.", 12f, Palette.MUTED), s.lp(top = 8))
         body.addView(s.text("Cancel the request", 14f, Palette.ACCENT, bold = true).apply {
             setPadding(0, s.dp(14), 0, s.dp(4))
             setOnClickListener { onCancel() }
@@ -185,16 +204,16 @@ class KeyScreens(private val a: Activity, private val s: Screens) {
         return s.screen(s.bar("Pair with home", back, null), body, bottom)
     }
 
-    // k6: a pair that ended without a link, refused on home or expired
+    // k6: a pair that ended without a link, rejected on home or expired
     // there; only the one that happened is shown.
     fun refused(address: String, home: String, expired: Boolean, onAgain: () -> Unit, back: () -> Unit): View {
         val body = column()
         addressLine(body, address)
-        val shown = if (expired) box("No answer from $home in ${KeyWords.LIFETIME_WORDS}", listOf(
-            "The request ran out before anyone pressed Accept. Type a fresh code to ask again."),
+        val shown = if (expired) box("Pairing expired", listOf(
+            "No one pressed Allow on $home within ${KeyWords.LIFETIME_WORDS}. Type a fresh code to ask again."),
             Palette.INK, Palette.PANEL, Palette.RULE)
-        else box("$home refused to pair", listOf(
-            "Someone pressed Refuse on $home. Nothing was linked, and this phone still holds only its own key."),
+        else box("Pairing rejected", listOf(
+            "Someone pressed Reject on $home. Nothing was linked, and this phone still holds only its own key."),
             Palette.WARN, Palette.WARN_BG, Palette.WARN_RULE)
         body.addView(shown, s.lp(top = 18))
         val (foot, _) = s.bottom("Pair again", true, null, onAgain)
@@ -220,7 +239,7 @@ class KeyScreens(private val a: Activity, private val s: Screens) {
         body.addView(s.text("What stopped means", 18f, bold = true), s.lp(top = 4, side = 0))
         for (line in listOf(
             "Someone pressed Stop beside $name in $home’s Serve panel.",
-            "Until Start is pressed there, $home refuses this phone’s syncs. Nothing is lost: answers wait here.",
+            "Until Start is pressed there, $home does not allow this phone’s syncs. Nothing is lost: answers wait here.",
             "Only $home can start it again: open burl there, then Serve, and press Start beside $name.",
         )) body.addView(s.text("•  $line", 14f), s.lp(top = 10, side = 0))
         return body

@@ -152,7 +152,7 @@ object SyncWords {
     data class Banner(val title: String, val line: String, val act: Act, val why: Why)
 
     fun refusalBanner(kind: String?, problem: String?, home: String, address: String, seconds: Long, pending: Int,
-                      v1: Boolean = false): Banner =
+                      v1: Boolean = false, label: String? = null): Banner =
         when {
             unreachable(problem) -> Banner(bannerTitle(home), bannerLine(address, seconds, pending), Act.TRY_AGAIN, Why.UNREACHABLE)
             problem?.startsWith(SEND_CANCELLED) == true -> Banner("Sync canceled",
@@ -168,16 +168,42 @@ object SyncWords {
             // B3's by the phone's own record, which names no notebook.
             kind == "unlinked" && v1 -> Banner("$home was updated",
                 "It now pairs each notebook on its own, and asks this phone to pair once more.", Act.PAIR_AGAIN, Why.NONE)
-            kind == "unlinked" -> Banner("Not paired with $home",
-                "Home does not know this phone’s key now. Pair again to sync without a code.", Act.PAIR_AGAIN, Why.NONE)
+            // c7 (REVIEW 1685, C3 = A): home answered but does not take this
+            // phone for this notebook. At the 2026-11-22 run that was home
+            // serving another notebook at the same address, and "Not paired"
+            // read as a fault here. The phone cannot tell that from a pairing
+            // removed on home, so it says both, and the copy stays.
+            kind == "unlinked" -> Banner("Not paired for ${label ?: "this notebook"} on $home",
+                "$home answered: it serves another notebook there now, or this pairing was removed there. Your copy stays.",
+                Act.PAIR_AGAIN, Why.REMOVE)
             // o5: home answered, but its router serves no notebook at this
             // path now. The pairing is kept, for when it is attached again.
             kind == "not-served" -> Banner("$home no longer serves this notebook",
                 "It answered, but this notebook is not attached there now. Your copy stays.", Act.ADD_FRESH_COPY, Why.REMOVE)
             // A refusal b3 did not draw: home's own words, and Try again.
             else -> Banner("$home did not take this sync",
-                "${(problem ?: "home refused it").trimEnd('.')}. Nothing was sent.${waits(pending)}", Act.TRY_AGAIN, Why.NONE)
+                "${(problem ?: "$home rejected it").trimEnd('.')}. Nothing was sent.${waits(pending)}", Act.TRY_AGAIN, Why.NONE)
         }
+
+    // c6 (REVIEW 1685): what the connect screen says when the add or a code
+    // sync could not start, in words that name the fix and the machine, in
+    // place of the engine's own sentence (at the 2026-11-22 run it showed
+    // "unexpected end of http"). Anything not listed is shown as it was.
+    fun connectProblem(problem: String, home: String): String {
+        val p = problem.lowercase()
+        return when {
+            "unexpected end of" in p || "connection reset" in p ->
+                "$home answered, but not as burl: something at that address closed the connection without answering. " +
+                    "On $home, open burl’s Serve, tick “Allow connections from other devices”, then Start."
+            // The phone's answer to a wrong or stale code is Host#admit's "a current
+            // code is required"; "wrong code" is the browser session's.
+            "a current code is required" in p || "wrong code" in p -> "The code changed: type the one $home shows now."
+            "forking is disabled" in p -> "On $home, Serve does not share notebooks: run it from burl, not burl-backend serve."
+            "no window to accept a pair" in p ->
+                "$home serves from the command line, which cannot accept a pair: serve from burl to pair."
+            else -> problem
+        }
+    }
 
     // The banner's button and link, in b3-refused-after's words.
     fun actLabel(act: Act): String = when (act) {

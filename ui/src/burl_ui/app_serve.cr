@@ -256,6 +256,17 @@ module Burl
         @serve_scroll = want
       end
 
+      # A row to reveal in place of the focused field, set by another part
+      # of the panel (PAIRCHECK's "Unlock and allow", app_pair.cr), read
+      # once by `#reveal_serve_field!`. Its own ivar, so the panel's state is
+      # written here and nowhere else (burl-seams).
+      @serve_reveal_row_y : Int32? = nil
+
+      def reveal_serve_row!(y : Int32) : Nil
+        @serve_reveal_row_y = y
+        @serve_reveal_focus = true
+      end
+
       def reveal_serve_focus! : Nil
         @serve_reveal_focus = true
       end
@@ -770,7 +781,8 @@ module Burl
         @serve_reveal_focus = false
         from_label = @serve_reveal_address
         @serve_reveal_address = false
-        return unless field_y = @pull_focused_field_y
+        return unless field_y = @serve_reveal_row_y || @pull_focused_field_y
+        @serve_reveal_row_y = nil
         # Measured against the WANTED offset, not this frame's: on the
         # panel's first frame nothing is measured yet and `off` is 0, so a
         # script's scroll steps would otherwise be undone by the reveal.

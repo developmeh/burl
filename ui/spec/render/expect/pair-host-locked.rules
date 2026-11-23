@@ -1,0 +1,10 @@
+# PAIRCHECK c5 (REVIEW 1685, C2 = A): this machine's key is locked, so the
+# box says so before the press and Accept reads "Accept…". The field opens
+# only on that press (pair-host-unlock).
+mode Serve
+send_buttons Start|Pull|Send|Pair
+region_count panel.serve.pair-request 1
+region_count panel.serve.pair-request.rows 1
+region_count panel.serve.pair-request.passphrase 0
+region_count panel.serve.paired 0
+disc_rows 3
