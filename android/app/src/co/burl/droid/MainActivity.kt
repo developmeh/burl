@@ -947,6 +947,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         chipState = when {
             o.ok -> CopyAge.State.HELD
             SyncWords.unreachable(o.problem) -> CopyAge.State.NO_ANSWER
+            SyncWords.cancelled(o.problem) -> if (SyncRunner.stoppedBySystem) CopyAge.State.STOPPED else CopyAge.State.CANCELED
             else -> CopyAge.State.NOT_SENT
         }
         if (!o.ok) {

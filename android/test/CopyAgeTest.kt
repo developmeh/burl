@@ -31,6 +31,12 @@ fun main() {
         CopyAge.chip("Nixos Dev Box", pulled, State.NO_ANSWER, sameDay, zone), "Nixos Dev Box · no answer" to false)
     check("b3's chip after a refusal: home, then not sent, grey",
         CopyAge.chip("Nixos Dev Box", pulled, State.NOT_SENT, sameDay, zone), "Nixos Dev Box · not sent" to false)
+    // A sync the person canceled, or Android stopped, says so in the chip
+    // instead of "not sent", which reads as though something failed to go.
+    check("a canceled sync: home, then canceled, grey",
+        CopyAge.chip("nixos", pulled, State.CANCELED, sameDay, zone), "nixos · canceled" to false)
+    check("a sync Android stopped: home, then stopped, grey",
+        CopyAge.chip("nixos", pulled, State.STOPPED, sameDay, zone), "nixos · stopped" to false)
     check("android-sync-running's chip", CopyAge.chip("nixos", pulled, State.SYNCING, sameDay, zone), "syncing…" to true)
     check("the time is the phone's own zone, not UTC",
         CopyAge.shortAge(pulled, sameDay, ZoneId.of("UTC")), "19:22")
