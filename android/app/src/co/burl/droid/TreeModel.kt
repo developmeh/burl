@@ -40,6 +40,19 @@ class TreeModel(val rows: List<Row>) {
         return IdHit(if (q.startsWith("burl://", ignoreCase = true)) "LINK" else "NOTE", row, link)
     }
 
+    // The open note's whole path, itself last (the drawer's "You are here"
+    // strip, REVIEW 1677 item 2). Empty for a note the copy lacks.
+    fun here(id: Long): String {
+        val row = byId[id] ?: return ""
+        return (ancestors(id).asReversed().mapNotNull { byId[it]?.title } + row.title).joinToString(" › ")
+    }
+
+    // What "Show current" opens: the notes above `id`, and not `id` itself.
+    fun ancestorSet(id: Long): Set<Long> = ancestors(id).toSet()
+
+    // Where `id` sits among `lines`, or -1 when it is not shown or none is.
+    fun indexOf(lines: List<Line>, id: Long?): Int = if (id == null) -1 else lines.indexOfFirst { it.row.id == id }
+
     // A row's place: the titles above it, outermost first, joined as the
     // frames join a path ("Plans › Backlog › PLAN -- burl on Android").
     fun path(id: Long): String = ancestors(id).asReversed().mapNotNull { byId[it]?.title }.joinToString(" › ")
@@ -126,5 +139,20 @@ class TreeModel(val rows: List<Row>) {
         }
         walk(null, 0)
         return out
+    }
+    companion object {
+        // The scroll offset that puts row `index` in the middle of a viewport
+        // `viewportPx` tall, rows `rowPx` apart; never above the top, and 0
+        // for a row that is not there (-1).
+        fun scrollTarget(index: Int, rowPx: Int, viewportPx: Int): Int =
+            if (index < 0) 0 else maxOf(0, index * rowPx - (viewportPx - rowPx) / 2)
+
+        // Whether a change of the search box takes the list back to the open
+        // note: only the change that clears it. A search shows its matches, so
+        // typing more scrolls nothing; clearing shows the tree again, and the
+        // tree should come back at the note (S24 run, 2026-11-22: it came back
+        // at the top).
+        fun returnsToCurrent(before: String, after: String): Boolean =
+            before.isNotBlank() && after.isBlank()
     }
 }

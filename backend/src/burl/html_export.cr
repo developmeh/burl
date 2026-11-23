@@ -610,6 +610,23 @@ module Burl
       io << "</ul>\n"
     end
 
+    # The pages above `note`, root first, as far as the export goes: the top
+    # of a subtree has a `parent_id` whose page is not here, and the walk
+    # stops there. A parent cycle (a notebook should not hold one) ends at
+    # the first repeat rather than looping.
+    private def self.ancestor_pages(note : Note, site : Site) : Array(Page)
+      found = [] of Page
+      seen = Set(Int64).new
+      seen << note.id
+      current = note.parent_id
+      while current && !seen.includes?(current) && (above = site.page(current))
+        seen << current
+        found << above
+        current = above.note.parent_id
+      end
+      found.reverse!
+    end
+
     private def self.note_html(page : Page, site : Site) : String
       note = page.note
       body = String.build do |io|
@@ -617,7 +634,16 @@ module Burl
         # The parent is a link only when it was exported too -- the top
         # of a subtree has a `parent_id` pointing at a page that is not
         # here.
-        if (parent_id = note.parent_id) && (parent = site.page(parent_id))
+        #
+        # The phone's page (`answerable`) names every ancestor instead, root
+        # first, each a link (DROID-TREENAV, plan 1507, Paul 2026-11-22; the
+        # coordinator scoped it to the phone, so the desktop's export and
+        # its goldens do not move).
+        if site.answerable
+          ancestor_pages(note, site).each do |ancestor|
+            io << " / <a href=\"" << ancestor.href << "\">" << HTML.escape(ancestor.note.title) << "</a>"
+          end
+        elsif (parent_id = note.parent_id) && (parent = site.page(parent_id))
           io << " / <a href=\"" << parent.href << "\">"
           io << HTML.escape(parent.note.title) << "</a>"
         end

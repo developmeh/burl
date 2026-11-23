@@ -91,11 +91,46 @@ class Drawer(private val a: Activity, private val s: Screens) {
         panel.addView(search, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(40))
             .apply { setMargins(s.dp(16), s.dp(14), s.dp(16), s.dp(10)) })
 
+        // DROID-TREENAV (REVIEW 1677 item 2, as tree-p1-drawer-proposed draws
+        // it): two buttons under the search box, and a strip naming where the
+        // open note is. The list opens scrolled to the open note.
         val list = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-        panel.addView(ScrollView(a).apply { addView(list) },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        val scroll = ScrollView(a).apply { addView(list) }
+        fun scrollToShowing() = scroll.post {
+            scroll.scrollTo(0, TreeModel.scrollTarget(model.indexOf(model.lines(expanded), showing), s.dp(48), scroll.height))
+        }
+        fun treeButton(label: String, go: () -> Unit) = s.text(label, 14f, Palette.ACCENT, bold = true).apply {
+            gravity = Gravity.CENTER
+            background = s.rounded(Palette.PANEL, 20f)
+            setOnClickListener { go() }
+        }
+        var render: () -> Unit = {}
+        val controls = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
+        controls.addView(treeButton("Collapse all") { expanded.clear(); render() },
+            LinearLayout.LayoutParams(0, s.dp(40), 1f).apply { rightMargin = s.dp(8) })
+        controls.addView(treeButton("Show current") {
+            expanded.clear()
+            showing?.let { expanded += model.ancestorSet(it) }
+            render(); scrollToShowing()
+        }, LinearLayout.LayoutParams(0, s.dp(40), 1f))
+        panel.addView(controls, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { setMargins(s.dp(16), 0, s.dp(16), s.dp(8)) })
+        val hereWords = showing?.let { model.here(it) }.orEmpty()
+        if (hereWords.isNotEmpty()) {
+            val strip = LinearLayout(a).apply {
+                orientation = LinearLayout.VERTICAL
+                background = s.rounded(Palette.ACCENT_BG, 12f)
+                setPadding(s.dp(12), s.dp(8), s.dp(12), s.dp(8))
+                contentDescription = "You are here: $hereWords"
+            }
+            strip.addView(s.text("You are here", 11f, Palette.MUTED, bold = true))
+            strip.addView(s.text(hereWords, 12f, Palette.ACCENT))
+            panel.addView(strip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { setMargins(s.dp(16), 0, s.dp(16), s.dp(8)) })
+        }
+        panel.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        fun render() {
+        render = {
             list.removeAllViews()
             // An id first, as android-tree-id draws it: the note it names as
             // one row, then the titles holding the same text.
@@ -120,9 +155,16 @@ class Drawer(private val a: Activity, private val s: Screens) {
         search.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(t: CharSequence?, st: Int, c: Int, after: Int) {}
             override fun onTextChanged(t: CharSequence?, st: Int, before: Int, c: Int) {}
-            override fun afterTextChanged(e: Editable?) { query = e?.toString() ?: ""; render() }
+            override fun afterTextChanged(e: Editable?) {
+                val before = query
+                query = e?.toString() ?: ""
+                render()
+                // Clearing the search brings the tree back at the open note.
+                if (TreeModel.returnsToCurrent(before, query)) scrollToShowing()
+            }
         })
         render()
+        if (query.isBlank() && !focusSearch) scrollToShowing()
 
         panel.addView(View(a).apply { setBackgroundColor(Palette.RULE) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(1)))
