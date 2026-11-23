@@ -17,6 +17,23 @@ Install
        xattr -dr com.apple.quarantine /Applications/burl.app
 3. Double-clicking a .burl file now opens it in burl, as do burl:// links.
 
+The router: burl router.app
+--------------------------
+Beside burl.app in the zip is a second app, "burl router". It serves your
+notebooks to your phone and other machines from one place, and puts a small
+icon in the menu bar: the icon shows how many notebooks it is serving, and
+the menu opens the router window, starts or stops the service, and turns
+"Start at login" on or off. Quit stops the service too.
+
+1. Drag burl router.app into Applications, beside burl.app.
+2. Open it once with right-click > Open, as for burl (Install 2 above).
+3. "Start at login" is off until you tick it in the menu.
+
+Before you delete it, untick "Start at login", or run:
+    "/Applications/burl router.app/Contents/MacOS/router-agent" uninstall
+It keeps your attached notebooks in a settings file in your Library; the
+notebooks themselves are never touched.
+
 Command-line tools (burl-mcp for Claude and other MCP clients, burl-backend)
 ---------------------------------------------------------------------------
     /Applications/burl.app/Contents/MacOS/install-cli

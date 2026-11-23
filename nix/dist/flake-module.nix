@@ -242,22 +242,40 @@
               ${pkgs.hunspellDicts.en_US}/share/hunspell/en_US.dic $res/hunspell/
         chmod -R u+w $res
 
-        bash ${./macos/relocate.sh} $app
+        # `burl router.app`, beside burl.app (ROUTER-9d; Paul: "It's a second app"): the menu bar helper as its
+        # own program (Objective-C, built here with the darwin compiler), the window, the service, the script
+        # that writes the launchd agents, and the same fonts, which the window finds in Contents/Resources.
+        # `minos` is read from burl, which this stage builds to the same deployment target.
+        minos=$(llvm-otool -l $app/Contents/MacOS/burl | awk '/minos/{print $2; exit}')
+        [ -n "$minos" ] || { echo "dist: no minos in burl's LC_BUILD_VERSION"; exit 1; }
+        rapp="$stage/burl router.app"
+        mkdir -p "$rapp/Contents/MacOS" "$rapp/Contents/Resources"
+        cp -L ${config.packages.burl-ui}/libexec/burl-router "$rapp/Contents/MacOS/burl-router"
+        cp -L ${config.packages.burl-backend}/bin/burl-backend "$rapp/Contents/MacOS/"
+        install -m755 ${./macos/router-agent.sh} "$rapp/Contents/MacOS/router-agent"
+        chmod -R u+w "$rapp"
+        cp -R $res/fonts "$rapp/Contents/Resources/"
+        ${pkgs.stdenv.cc}/bin/clang -fobjc-arc -framework Cocoa -mmacosx-version-min="$minos" \
+          -o "$rapp/Contents/MacOS/burl-router-helper" ${./macos/router-app/main.m}
+        substitute ${./macos/router-app/Info.plist.in} "$rapp/Contents/Info.plist" \
+          --subst-var-by version ${burlVersion} --subst-var-by minos "$minos"
+        printf 'APPL????' > "$rapp/Contents/PkgInfo"
+        chmod -R u+w "$rapp"
+
+        for a in "$app" "$rapp"; do bash ${./macos/relocate.sh} "$a"; done
 
         source ${pkgs.darwin.signingUtils}
-        find $app -type f | while IFS= read -r f; do
+        find "$app" "$rapp" -type f | while IFS= read -r f; do
           if [ "$(head -c 4 "$f" | od -An -tx1 | tr -d ' \n')" = cffaedfe ]; then signIfRequired "$f"; fi
         done
 
-        bash ${./macos/gate.sh} $app
+        for a in "$app" "$rapp"; do bash ${./macos/gate.sh} "$a"; done
 
-        minos=$(llvm-otool -l $app/Contents/MacOS/burl | awk '/minos/{print $2; exit}')
-        [ -n "$minos" ] || { echo "dist: no minos in burl's LC_BUILD_VERSION"; exit 1; }
         substitute ${./macos/INSTALL.txt} $stage/INSTALL.txt \
           --subst-var-by version ${burlVersion} --subst-var-by minos "$minos"
 
         mkdir -p $out
-        (cd $stage && zip -qry -X $out/${macName}.zip burl.app INSTALL.txt)
+        (cd $stage && zip -qry -X $out/${macName}.zip burl.app "burl router.app" INSTALL.txt)
         (cd $out && sha256sum ${macName}.zip > ${macName}.zip.sha256)
         cp $stage/INSTALL.txt $out/INSTALL.txt
       '';
@@ -286,6 +304,12 @@
         '';
       } // lib.optionalAttrs (system == "aarch64-darwin") {
         burl-dist-macos = macDist;
+        # The menu bar helper alone (ROUTER-9c), so its Objective-C compiles in seconds on the Mac builder while it
+        # is being written, without a whole `burl-dist-macos`: `nix build .#burl-router-helper` through the builder.
+        burl-router-helper = pkgs.runCommand "burl-router-helper" { } ''
+          mkdir -p $out/bin
+          ${pkgs.stdenv.cc}/bin/clang -fobjc-arc -framework Cocoa -mmacosx-version-min=11.0 -o $out/bin/burl-router-helper ${./macos/router-app/main.m}
+        '';
       };
 
       # `nix run .#package-macos-app [outdir]`: the one command Paul runs
@@ -408,6 +432,18 @@
         #     links only from an app whose bundle id is burl's, both refuse
         #     a foreign file, uninstall moves the app to ~/.Trash, and
         #     every notebook stays, by any spelling.
+        # The macOS router's "Start at login" (plan 1629, ROUTER-9b): the two launchd agents router-agent.sh
+        # writes and asks launchctl to load, against a stub launchctl and a fake HOME, on Linux. What the Mac
+        # does with them is ROUTER-9e's.
+        burl-router-mac-agent = pkgs.runCommand "burl-router-mac-agent" {
+          nativeBuildInputs = [ pkgs.libxml2 pkgs.gnused ];
+        } ''
+          set -euo pipefail
+          bash ${./macos/router-agent-selftest.sh} ${./macos/router-agent.sh} | tee log
+          mkdir -p $out
+          tail -n 1 log > $out/result
+        '';
+
         burl-macos-relocate = pkgs.runCommand "burl-macos-relocate" {
           nativeBuildInputs = [ pkgs.llvmPackages.clang-unwrapped pkgs.lld llvmBin pkgs.dash pkgs.util-linux ];
         } ''
