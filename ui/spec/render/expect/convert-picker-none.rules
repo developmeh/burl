@@ -1,0 +1,7 @@
+# Plan 369 slice 5, CONVERT (REVIEW 1587 C3a): Convert to task... opens the picker where the menu was, nothing selected.
+mode Tree
+updates true
+updates_filter true
+region_count body.updates.menu 0
+region_count body.updates.picker 1
+region body.updates.picker 560 124 380 188

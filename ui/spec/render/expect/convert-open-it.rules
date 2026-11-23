@@ -1,0 +1,6 @@
+# Plan 369 slice 5, CONVERT (REVIEW 1587 C4): Open it shows the todo note, with the way back to Updates.
+mode Tree
+updates false
+updates_back true
+region_count body.updates.convert_strip 0
+region_count body.updates_back 1

@@ -1,4 +1,5 @@
 require "./app_updates"
+require "./app_updates_convert"
 
 module Burl
   module UI
@@ -51,9 +52,11 @@ module Burl
                  in .turn_on?        then "body.updates.turn_on"
                  in .clear_all?      then "body.updates.clear_all"
                  in .undo?           then "body.updates.undo"
+                 in .convert_open?   then "body.updates.convert_open"
                  end
           record_region(name, *hit.rect)
         end
+        draw_updates_convert
       end
 
       # "UPDATES  esc", or "UPDATES ?open  esc" with the filter on (U8): the

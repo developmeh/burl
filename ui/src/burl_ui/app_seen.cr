@@ -341,6 +341,14 @@ module Burl
       # item 4's fixture, a note created since you looked. Then the
       # external-change reload, as `#script_remote_lines!` does, and the
       # refresh the counts read from.
+      # `remote-create-todo:<title>[:<body>]`: the same, a todo.txt note.
+      def script_remote_create_todo!(title : String, body : String) : Nil
+        flush_body!
+        @notes.create(nil, title, body: body, format: Burl::Tasks::FORMAT)
+        reload_from_disk!
+        refresh_seen!
+      end
+
       def script_remote_create!(title : String, body : String) : Nil
         flush_body!
         @notes.create(nil, title, body: body)
@@ -365,11 +373,15 @@ module Burl
         id = @body_note_id || return
         flush_body!
         lines = @notes.blocks.of(id).map { |block| {block.stable_id.as(String?), block.text} }
-        return if row < -1 || row >= lines.size || (row < 0 && op != "insert")
+        return if row < -1 || row >= lines.size || (row < 0 && !op.starts_with?("insert"))
         case op
         when "insert" then lines.insert(row + 1, {nil.as(String?), text})
-        when "set"    then lines[row] = {lines[row][0], text}
-        else               lines.delete_at(row)
+        when "insert-as"
+          # `<id>|<text>`: a line whose identity the scenario pins, for a frame that draws a link to it.
+          pinned, _, words = text.partition('|')
+          lines.insert(row + 1, {pinned.as(String?), words})
+        when "set" then lines[row] = {lines[row][0], text}
+        else            lines.delete_at(row)
         end
         @notes.set_body_lines(id, lines)
         reload_from_disk!

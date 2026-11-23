@@ -1,0 +1,10 @@
+# Plan 369 slice 5, CONVERT (REVIEW 1587 C-3, C4): after converting, the view stays, the row stays (the question is still
+# unanswered), and a strip says where the task went.
+mode Tree
+updates true
+updates_filter true
+updates_rows Getting started
+region_count body.updates.picker 0
+region_count body.updates.convert_strip 1
+region body.updates.convert_strip 410 164 614 24
+region_count body.updates.convert_open 1

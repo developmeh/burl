@@ -1,5 +1,6 @@
 require "./app"
 require "./updates_face"
+require "./updates_convert"
 
 module Burl
   module UI
@@ -65,6 +66,8 @@ module Burl
         # (REVIEW 1522 S4, 369-R3b/R4b).
         ClearAll
         Undo
+        # The convert strip's "Open it" (plan 369 slice 5, frame C4).
+        ConvertOpen
       end
 
       # A target's payload: the window a tab or a wider window picks, or the
@@ -109,11 +112,15 @@ module Burl
         @updates_scroll = 0
         @updates_back = nil
         @updates_open = true
+        uconv_close_all!
+        uconv_forget_strip!
         forget_cleared!
         refresh_updates!
       end
 
       def close_updates! : Nil
+        uconv_close_all!
+        uconv_forget_strip!
         @updates_open = false
       end
 
@@ -130,6 +137,11 @@ module Burl
       # drawer closes first, and a panel's own Esc closes the panel.
       def updates_escape! : Bool
         return false if @mode != Mode::Tree || read_focus? || @search_open
+        # The picker or the menu closes before the view does.
+        if uconv_picker_open? || uconv_menu_open?
+          uconv_cancel!
+          return true
+        end
         if @updates_open
           @updates_open = false
           return true
@@ -201,6 +213,8 @@ module Burl
       # A tab, or a wider window under the empty state: the filter goes off
       # (P8: a dimmed tab is live), and the choice is kept for this notebook.
       private def pick_updates_window!(window : Burl::Updates::Window) : Nil
+        uconv_close_all!
+        uconv_forget_strip!
         @updates_window = window
         @updates_filter = false
         @updates_remarks = false
@@ -213,6 +227,8 @@ module Burl
       end
 
       private def toggle_updates_filter! : Nil
+        uconv_close_all!
+        uconv_forget_strip!
         @updates_filter = !@updates_filter
         @updates_remarks = false
         @updates_scroll = 0
@@ -220,6 +236,8 @@ module Burl
       end
 
       private def toggle_updates_remarks! : Nil
+        uconv_close_all!
+        uconv_forget_strip!
         @updates_remarks = !@updates_remarks
         @updates_filter = false
         @updates_scroll = 0
@@ -317,6 +335,7 @@ module Burl
         updates_further_targets(hits)
         updates_turn_on_target(hits)
         updates_clear_targets(hits)
+        updates_convert_targets(hits)
         hits
       end
 
@@ -365,6 +384,7 @@ module Burl
       # back, before a line or a remark mark under the link takes it. False
       # for a press none of these want.
       def updates_press!(px : Int32, py : Int32) : Bool
+        return true if @updates_open && in_body_pane?(px, py) && uconv_press!(px, py)
         if @updates_open && @panes.tree.contains?(px, py)
           @updates_open = false
           handle_tree_click(px, py)
@@ -398,6 +418,7 @@ module Burl
         in .remarks_filter? then toggle_updates_remarks!
         in .clear_all?      then clear_all!(ClearPlace::Updates, @updates_rows.size)
         in .undo?           then undo_clear_all!
+        in .convert_open?   then uconv_open_strip_note!
         in .row?            then open_updates_row!(hit.note_id, hit.line, hit.remark_line)
         in .turn_on?
           # As the popup's strip does (Paul, 2026-11-05: "Open Settings").
@@ -412,6 +433,13 @@ module Burl
       # A remark row lands on its remarked line with the card open, as a
       # bell Remarks row does (REVIEW 1522 item 3), and not on a changes
       # view with no changed line to mark.
+      # A note the view opened without a row to say where: the way back to the view is offered on it.
+      def open_updates_note!(id : Int64) : Nil
+        @updates_open = false
+        navigate_to!(id)
+        @updates_back = id
+      end
+
       private def open_updates_row!(note_id : Int64?, line : Int32?, remark_line : String? = nil) : Nil
         id = note_id || return
         @updates_open = false

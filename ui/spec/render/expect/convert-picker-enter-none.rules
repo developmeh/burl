@@ -1,0 +1,5 @@
+# Plan 369 slice 5, CONVERT (REVIEW 1587 C3a): Enter with nothing selected does nothing: the picker stays.
+mode Tree
+updates true
+region_count body.updates.picker 1
+region_count body.updates.convert_strip 0

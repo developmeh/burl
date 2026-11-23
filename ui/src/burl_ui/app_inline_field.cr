@@ -23,6 +23,8 @@ module Burl
           :filter
         elsif @board_naming
           :board
+        elsif uconv_picker_open?
+          :convert
         end
       end
 
@@ -32,6 +34,7 @@ module Burl
         when :question then @question_field_editor
         when :filter   then @table_filter_editor
         when :board    then @board_naming
+        when :convert  then @uconv_editor
         end
       end
 
@@ -43,8 +46,10 @@ module Burl
         case action
         when "word-left", "word-right", "select-word-left", "select-word-right"
           field.in?(:cell, :question)
-        when "direct-inline-swallow", "inline-up", "inline-down", "inline-extend-up", "inline-extend-down"
+        when "direct-inline-swallow", "inline-extend-up", "inline-extend-down"
           field == :question
+        when "inline-up", "inline-down"
+          field.in?(:question, :convert)
         when "inline-next", "inline-prev"
           field == :cell
         when "inline-home", "inline-end", "inline-extend-home", "inline-extend-end"
@@ -84,8 +89,10 @@ module Burl
         when :right then ed.move_right(extending)
         when :home  then ed.move_home(TABLE_CELL_WRAP, extending)
         when :end   then ed.move_end(TABLE_CELL_WRAP, extending)
-        when :up    then move_question_caret_rows(ed, -1, extending) if inline_field == :question
-        when :down  then move_question_caret_rows(ed, 1, extending) if inline_field == :question
+        when :up
+          inline_field == :convert ? uconv_step!(-1) : (move_question_caret_rows(ed, -1, extending) if inline_field == :question)
+        when :down
+          inline_field == :convert ? uconv_step!(1) : (move_question_caret_rows(ed, 1, extending) if inline_field == :question)
         end
         nil
       end
@@ -106,6 +113,7 @@ module Burl
         text = clipboard_single_line
         ed.insert_text(text) unless text.empty?
         sync_table_filter! if field == :filter
+        uconv_refilter!(typed: true) if field == :convert
         nil
       end
 
@@ -116,6 +124,7 @@ module Burl
         when :question then cancel_question_field!
         when :filter   then leave_table_filter!
         when :board    then cancel_board_naming
+        when :convert  then uconv_cancel!
         end
         nil
       end
@@ -127,6 +136,7 @@ module Burl
         when :question then commit_question_field!
         when :filter   then leave_table_filter!
         when :board    then commit_board_naming!
+        when :convert  then uconv_commit!
         end
         nil
       end
