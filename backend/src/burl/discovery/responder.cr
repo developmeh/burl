@@ -65,6 +65,8 @@ module Burl
       getter refusals : Int32 = 0
       getter answers : Int32 = 0
       getter off_link : Int32 = 0
+      # Announcements and answers that could not be sent (no multicast route: a VPN, a sleeping interface).
+      getter send_failures : Int32 = 0
 
       @links = OnLink::Cache.new { OnLink.subnets }
 
@@ -92,6 +94,12 @@ module Burl
         # by convention -- a router that ignored the reserved group would
         # still not forward it.
         socket.multicast_hops = 1
+        attach(socket)
+      end
+
+      # Takes a socket that is already bound and joined, and announces on it. `#open` makes one; a spec can hand in a
+      # plain bound one, since a sandbox has no multicast route to join.
+      def attach(socket : UDPSocket) : Nil
         @socket = socket
         announce
       end
@@ -182,6 +190,10 @@ module Burl
       rescue ex : Refused
         @refusals += 1
         log("refused a packet from #{from}: #{ex.message}")
+      rescue ex : IO::Error
+        # An answer that cannot be sent (no route) is dropped like any other lost datagram; the loop goes on.
+        @send_failures += 1
+        log("could not answer #{from}: #{ex.message}")
       end
 
       private def response_packet(ttl : UInt32) : Message::Packet
@@ -192,7 +204,19 @@ module Burl
       private def send(packet : Message::Packet) : Nil
         socket = @socket
         return unless socket
-        socket.send(Message.encode(packet), to: Socket::IPAddress.new(GROUP_V4, PORT))
+        transmit(socket, Message.encode(packet))
+      rescue ex : IO::Error
+        # `Socket::Error` is one: "Error sending datagram to 224.0.0.251:5353: No route to host" killed the router
+        # service on a Mac (plan 1629, REVIEW 1693), raised out of a fiber nobody rescues. Not being heard on the
+        # LAN for a moment is not a reason to stop serving: log it and carry on. `#start`'s second announcement is
+        # the retry.
+        @send_failures += 1
+        log("could not send: #{ex.message}")
+      end
+
+      # The one place a datagram leaves; a spec overrides it to fail.
+      protected def transmit(socket : UDPSocket, bytes : Bytes) : Nil
+        socket.send(bytes, to: Socket::IPAddress.new(GROUP_V4, PORT))
       end
 
       private def log(line : String) : Nil

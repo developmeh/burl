@@ -17,6 +17,8 @@
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
+#include <sys/file.h>
+#include <fcntl.h>
 
 static NSString *const kServiceLabel = @"org.burl.router";
 static const NSTimeInterval kRefresh = 2.0;
@@ -223,8 +225,22 @@ static NSImage *Glyph(void) {
 
 @end
 
+// One helper per user (REVIEW 1693: ticking Start at login with the app already open made launchd start a second one,
+// and two icons showed). The first holds an exclusive lock on a file for as long as it lives; a second finds it held
+// and quits quietly with status 0. The lock goes when the process does, even after a crash, so nothing stale is left.
+// The descriptor is left open on purpose, and close-on-exec so a program the helper starts (the service) does not
+// inherit it and keep the lock after the helper is gone.
+static BOOL TakeSingleInstanceLock(void) {
+  NSString *dir = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/burl"];
+  [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+  int fd = open([[dir stringByAppendingPathComponent:@"router-helper.lock"] fileSystemRepresentation], O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+  if (fd < 0) return YES;  // cannot tell: better two icons than none
+  return flock(fd, LOCK_EX | LOCK_NB) == 0;
+}
+
 int main(int argc, const char *argv[]) {
   @autoreleasepool {
+    if (!TakeSingleInstanceLock()) return 0;
     NSApplication *app = [NSApplication sharedApplication];
     app.activationPolicy = NSApplicationActivationPolicyAccessory;
     Helper *helper = [[Helper alloc] init];

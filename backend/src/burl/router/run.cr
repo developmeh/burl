@@ -98,7 +98,14 @@ module Burl
           nil
         }
         service.on_stop = ask
-        running = start(bind, port, stdout, hosts, service)
+        running = begin
+          start(bind, port, stdout, hosts, service)
+        rescue ex : AlreadyRunning
+          # Another service holds the control socket (started from the menu or the window, then launchd started this
+          # one at login). Nothing to start and nothing wrong, so exit 0: launchd restarts only after a failure.
+          log.try { |io| io.puts("burl-backend: #{ex.message}; this one has nothing to do") }
+          return 0
+        end
         {Signal::INT, Signal::TERM}.each { |signal| signal.trap { ask.call } } if signals
         done = false
         spawn do

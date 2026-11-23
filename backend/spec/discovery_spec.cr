@@ -640,3 +640,42 @@ private def swap_txt(packet : Burl::Discovery::Message::Packet,
     Burl::Discovery::Message.encode(
       Burl::Discovery::Message.response(packet.answers, additionals)))
 end
+
+# Plan 1629, REVIEW 1693 finding 4: on Paul's Mac the router service died with "Unhandled exception in spawn: Error
+# sending datagram to 224.0.0.251:5353: No route to host (Socket::Error)", raised by the announcer. A host with no
+# multicast route (a VPN, a sleeping interface) must keep serving: the failure is logged and counted, and the
+# announcement is tried again by the second announce `#start` already sends.
+class UnroutableResponder < Burl::Discovery::Responder
+  property failing = true
+  getter attempts = 0
+  getter delivered = 0
+
+  protected def transmit(socket : UDPSocket, bytes : Bytes) : Nil
+    @attempts += 1
+    raise Socket::Error.new("Error sending datagram to 224.0.0.251:5353: No route to host") if @failing
+    # Route restored: nothing is really sent, a sandbox has no multicast route either way.
+    @delivered += 1
+  end
+end
+
+describe "Burl::Discovery::Responder with no multicast route" do
+  it "logs a failed announcement and carries on, instead of raising out of open, announce or the second announce" do
+    log = IO::Memory.new
+    advert = Burl::Discovery::Advert.serving("notes", "nixos", "SHA256:ab12" + "A" * 39, 7373_u16, "127.0.0.1")
+    responder = UnroutableResponder.new(advert, log: log)
+    plain = UDPSocket.new(Socket::Family::INET)
+    plain.bind("127.0.0.1", 0)
+    responder.attach(plain) # announces once, and fails to
+    responder.announce      # and again, by hand
+    responder.attempts.should eq(2)
+    responder.send_failures.should eq(2)
+    log.to_s.should contain("No route to host")
+    # The control: the same responder, route restored, sends.
+    responder.failing = false
+    responder.announce
+    responder.attempts.should eq(3)
+    responder.send_failures.should eq(2)
+    responder.delivered.should eq(1)
+    responder.close(goodbye: false)
+  end
+end

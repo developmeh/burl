@@ -36,3 +36,5 @@ router-4s-pairings-error	840x560
 router-4s-pairings-many	840x560
 router-7-remove-link	840x560
 router-7-remove-refused	840x560
+# REVIEW 1693 finding 2: a long notebook name must not run under the state pill beside it.
+router-9-long-name	840x560

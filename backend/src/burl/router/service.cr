@@ -218,7 +218,7 @@ module Burl
           File.delete(path)
           return
         end
-        raise Refused.new("a router service is already running: it answers at #{path}")
+        raise AlreadyRunning.new("a router service is already running: it answers at #{path}")
       end
 
       private def accept_loop(server : UNIXServer) : Nil
