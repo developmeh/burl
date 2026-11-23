@@ -21,6 +21,11 @@ burl can sign every save with an SSH key, so a notebook records which person and
 
 In Settings, the identity section has two rows. **This notebook:** says in one line who signs this notebook's saves: "nobody: its writes are not signed", a key's name followed by "(your default)", or a key's name followed by "(key pinned to this notebook only)". **Other notebooks:** names the default key, which every notebook without a key of its own uses. The button on each row, **set up...**, **pin a key...** or **change...**, walks you through making a new Ed25519 key for burl alone (`~/.ssh/burl_ed25519`, with an optional passphrase) or importing one you have, and adding it to `ssh-agent`. A key chosen on **This notebook:** is pinned to this notebook alone, and **unpin**, on the "Back to default:" row, returns it to the default. From then on each save made by burl or `burl-backend` is signed through the agent. burl never reads the private key: it reads the public half, `ssh-keygen` makes a new key, and the agent signs. burl opens `~/.ssh` only in that walkthrough.
 
+<!-- TO BE REVISED with REVIEW 1692's redraw: the red agent lines and the "ssh-add:" row described in this
+paragraph move into the pin setup behind a red ! (Paul, 2026-11-23), "refused" becomes "not allowed", and a key with no
+passphrase can sign from its file when the agent cannot. The slice that builds the redraw updates this paragraph in the same
+commit; delete this comment then. -->
+
 A save is refused, and nothing is written, when no `ssh-agent` is running, when the key is not in the agent, or when the agent does not answer the app within 10 seconds. The footer says which, and that your text is kept. While this notebook signs and the agent cannot, the identity section says so in red too ("ssh-agent is not running: saves are refused.", "ssh-agent does not hold this key: saves are refused.", or "ssh-agent did not answer: saves are refused."), and where `ssh-add` is the fix, an **ssh-add:** row with **Copy command** puts `ssh-add` and the key's path on the clipboard. For an agent that did not answer, look for a passphrase prompt waiting somewhere. Then press Ctrl/Cmd+S to save again.
 
 Who wrote a line shows in the changes view; see [what changed](remarks-and-questions.md#see-what-changed-since-you-last-looked).
