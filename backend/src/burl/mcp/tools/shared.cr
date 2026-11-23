@@ -573,7 +573,7 @@ module Burl
       private def base_mismatch_failure(ex : Notes::BaseMismatch) : ToolFailure
         text = ex.message.to_s
         if ex.is_a?(Notes::BaseUnreadable)
-          text += "; burl_note_append, or a write with force: true (which skips the merge), " \
+          text += "; burl_note_append, or a write with force: true (which keeps the text that is there and files yours as proposals), " \
                   "rewrites it from its rows"
         end
         ToolFailure.new(text)
