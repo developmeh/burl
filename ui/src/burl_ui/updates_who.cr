@@ -39,28 +39,22 @@ module Burl
         end
       end
 
-      # The writers of one note's change since you looked, newest first.
-      # A removed line has no author to read, so removals count under "No
-      # author recorded" (1587's mechanics, taken as the default).
+      # The writers of one note's change since you looked, newest first. A
+      # removed line is not counted for any writer (Paul, 2026-11-23, 1587: "Dropped
+      # from the per-writer counts; only added and changed lines are
+      # attributed"), so a note whose only change is a removal has no share of
+      # its own and is the one "No author recorded" share, with no counts: its
+      # row then says what changed in its own words.
       def self.shares(db : DB::Database, notes : Burl::Notes, note_id : Int64,
                       changes : Array(Burl::Seen::Change)) : Array(Share)
         spans = notes.blocks.of(note_id).to_h { |b| {b.stable_id, b.rich_spans} }
         tally = {} of String => {AuthorCard::Card, Int32, Int32, Int32, String}
         changes.each do |change|
-          author = nil.as(Burl::Attribution::LineAuthor?)
-          unless change.kind.removed?
-            author = Burl::Attribution.line_author(db, change.stable_id, change.text, spans[change.stable_id]?)
-          end
-          card = AuthorCard.card(author)
-          added, changed, removed, at = 0, 0, 0, author.try(&.at) || ""
-          case change.kind
-          in .added?   then added = 1
-          in .changed? then changed = 1
-          in .removed? then removed = 1
-          end
-          merge(tally, card, added, changed, removed, at)
+          next if change.kind.removed?
+          author = Burl::Attribution.line_author(db, change.stable_id, change.text, spans[change.stable_id]?)
+          merge(tally, AuthorCard.card(author), change.kind.added? ? 1 : 0, change.kind.added? ? 0 : 1, 0, author.try(&.at) || "")
         end
-        order(tally)
+        tally.empty? ? [none_share] : order(tally)
       end
 
       # The one writer a row names under day, week or all, where it has no
