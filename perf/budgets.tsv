@@ -154,3 +154,56 @@
 12 cpus, AMD Ryzen 5 5600G	complexity.fence.exponent	warn	1.5	800 KB vs 100 KB, ONE fenced block; linear 0.99-1.04 (laptop); warn, not budget, until the desk is sampled; no burl mutant: guards cmark-gfm's block parser across nixpkgs bumps
 12 cpus, AMD Ryzen 5 5600G	complexity.paragraph.probe	record	-	100 KB vs 400 KB partial exponent; early stop over 2.2 (perf/complexity.cr), recorded to show the margin
 12 cpus, AMD Ryzen 5 5600G	complexity.fence.probe	record	-	100 KB vs 400 KB partial exponent; early stop over 1.8 (perf/complexity.cr), recorded to show the margin
+
+#
+# The standing build box, an r6i.2xlarge (8 vCPU, Xeon 8375C): Paul, REVIEW
+# 1659 Q2 "A", 2026-11-22, recorded in ~/.config/burl/builders.toml; it
+# replaced an r7a.2xlarge. Its rows are keyed to the exact model string
+# /proc/cpuinfo gives it, so another instance type (an r6i.4xlarge, a
+# different clock) reads NOT JUDGED here, which is honest. Rows copied from
+# the 16-cpu box with the same kinds and limits, from two n=10 `just
+# box-perf synth 10` runs on the reserved box, one after the other, at
+# load 0.95 (run 1) and 1.17 (run 2), the two agreeing within 2% on every
+# median. Neither run was at load 5-8: no load was added on purpose, so
+# the rows rest on a quiet box. The write load line is 6, 0.75 x 8 cpus as
+# on the other machines, from the cpu count and not from a measurement.
+# (plan 1509 BOXBUDGETS)
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	start.warm	pending	500	560.2, 560.3 today; Paul kept his 500 (324 ms on the real notebook) as a warning, ruled 2026-11-19
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	start.cold	record	-	12915.9, 12850.1 today -- recorded, not gated (Paul)
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	tools_list	budget	100	48.3, 48.2 today
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	read.small	budget	10	3.7, 3.7 today
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	read.large	budget	60	52.0, 51.7 today; met here, so a budget, as on the desk
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	grep.large	budget	50	28.5, 28.4 today; Paul's synth budget
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	search	budget	50	18.7, 18.7 today; Paul's synth budget
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	tree	budget	900	787.5, 783.7 today; Paul's synth budget
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	write.set_line	budget	150	83.7, 83.0 today; Paul's budget once fix 1 landed (b85ea72b)	6
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	write.insert	budget	150	84.1, 83.2 today; as write.set_line	6
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	write.append	budget	150	86.1, 83.7 today; as write.set_line	6
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	question.ask	budget	150	84.9, 86.2 today; a write, as write.set_line	6
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	pickup.frame	budget	100	54.3, 50.9 today
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	startup.warm	budget	1200	727.5, 724.5 today; Paul's synth budget
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	startup.cold	record	-	15201.5, 15170.5 today -- recorded, not gated (Paul)
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	frames.idle.stalls	budget	0	0, 0 today; Paul: no frame over 33.4 ms
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	frames.scroll.stalls	budget	0	0, 0 today; Paul: no frame over 33.4 ms
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	frames.tree.max	budget	300	16.8, 16.7 today; Paul's max frame after an unfold
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	open.frame.table	warn	500	unread: box-perf synth pools opens unlabeled; first labelled reading is the batch check; promote to the 16-cpu limit after it (budget 500). Every pooled open.frame was at most 343 ms in both runs of plan 1509 BOXBUDGETS.
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	open.frame.dirty	record	-	100.5, 102.3 today -- switching notes with the editor dirty, recorded, not judged: Paul, 2026-11-19, "Record it, I'll set a target later"
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	leave.frame	record	-	269.5, 270.9 today -- the slowest frame from the Escape to 1.5 s after it, leaving the editor on the 3,000-line note (it redraws); the window includes the hold's own screenshots, since the slow frame's interval is logged on the frame after it; recorded, not judged, until Paul sets a target (burl-coordinator, 2026-11-19)
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	type.hold	record	-	796.5, 790.5 today -- ms Enter was held until the editor opened (perf/hold.sh), so the margin under its 5 s ceiling shows; recorded, not judged (burl-support2, plan 1509)
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	leave.hold	record	-	771.0, 775.0 today -- ms Escape was held until the badge left src, as type.hold; recorded, not judged
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	host.busy	record	-	7.2, 7.1 today -- % of all cpus working (user, nice, system, irq, softirq; not steal) across each run's idle window (perf/hoststat.sh), burl's own llvmpipe and Xvfb rendering included: the evidence a red stall budget is read with; recorded, not judged (plan 1509)
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	host.iowait	record	-	0.0, 0.0 today -- % of all cpus idle on I/O across the same window; recorded, not judged (plan 1509)
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	host.load1	record	-	1.4, 1.1 today -- the 1-minute load at each run's idle window, beside host.busy; recorded, not judged (plan 1509)
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	host.steal	record	-	0.0, 0.0 today -- % of all cpus taken by the hypervisor across the idle window, kept apart from host.busy: a frame that waited for a core a guest lost (burl-support2); recorded, not judged (plan 1509)
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	host.busy.scroll	record	-	24.2, 24.3 today -- host.busy across the scroll window, whose stalls frames.scroll.stalls counts; recorded, not judged (plan 1509)
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	host.busy.tree	record	-	24.4, 24.3 today -- host.busy across the tree window; recorded, not judged (plan 1509)
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	frames.type	warn	16.7	21.5, 21.6 today; typing, warn until its fix lands (Paul)
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	frames.type.slow_share	warn	5	0.0, 0.0 today; typing, warn until its fix lands (Paul)
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	complexity.markdown.exponent	budget	1.5	1.1, 1.1 today -- 800 KB vs 100 KB (the 16-cpu row says what a restored regression reads: 2.01, plan 281 LOADBOUNDS)
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	complexity.align.exponent	budget	1.5	1.0, 1.0 today -- 800 KB vs 100 KB (a restored byte-0 scan read 2.16 on the 16-cpu box, plan 281 LOADBOUNDS)
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	complexity.markdown.probe	record	-	1.2, 1.2 today -- 100 KB vs 400 KB partial exponent; early stop over 2.0 (perf/complexity.cr), recorded to show the margin
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	complexity.align.probe	record	-	1.0, 1.0 today -- 100 KB vs 400 KB partial exponent; early stop over 1.8 (perf/complexity.cr), recorded to show the margin
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	complexity.paragraph.exponent	budget	1.5	1.1, 1.1 today -- 800 KB vs 100 KB, ONE paragraph (a per-line walk from the line start, SourceIndex, read 2.055 on the 32-cpu box)
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	complexity.fence.exponent	budget	1.5	1.0, 1.0 today -- 800 KB vs 100 KB, ONE fenced block; no burl mutant: guards cmark-gfm's block parser across nixpkgs bumps
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	complexity.paragraph.probe	record	-	1.1, 1.1 today -- 100 KB vs 400 KB partial exponent; early stop over 2.2 (perf/complexity.cr), recorded to show the margin
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	complexity.fence.probe	record	-	1.0, 1.0 today -- 100 KB vs 400 KB partial exponent; early stop over 1.8 (perf/complexity.cr), recorded to show the margin
