@@ -3,9 +3,10 @@
 # on fixture summaries, one arm per verdict and per way a verdict could
 # be wrong (plan 1509 slice 2).
 #
-#   gate-selftest.sh [GATE]     (default: gate.sh beside this file)
+#   gate-selftest.sh [GATE [BUDGETS]]   (defaults: gate.sh and budgets.tsv beside this file)
 set -uo pipefail
 gate=${1:-$(dirname "$0")/gate.sh}
+real_budgets=${2:-$(dirname "$0")/budgets.tsv}
 t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
 fails=0 arms=0
@@ -124,6 +125,39 @@ arm resized-box-not-judged 3 '^NOT JUDGED +start\.warm .*why=no budgets for 16 c
 CPUS=132 summary "$t/huge.txt" "AMD EPYC 9R14" 1 "${ok[@]}"
 cmd=(bash "$gate" "$B" "$t/huge.txt")
 arm key-is-a-prefix 3 '^NOT JUDGED +start\.warm .*why=no budgets for 132 cpus, AMD EPYC 9R14'
+
+# The standing build box (r6i.2xlarge, Paul's REVIEW 1659 Q2 "A",
+# 2026-11-22): its key is the exact model string /proc/cpuinfo gives it.
+# It is judged under that string and under no near one -- another
+# instance type reads NOT JUDGED, which is honest (plan 1509 BOXBUDGETS).
+XEON="Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz"
+XB=$t/xeon-budgets.tsv
+printf '%s\n' \
+  $'8 cpus, '"$XEON"$'\tstart.warm\tbudget\t500\tx' \
+  $'8 cpus, '"$XEON"$'\tstart.cold\trecord\t-\trecorded, not gated (Paul)' >"$XB"
+CPUS=8 summary "$t/xeon.txt" "$XEON" 2.5 "start.warm 400 390" "start.cold 14000 13900"
+cmd=(bash "$gate" "$XB" "$t/xeon.txt")
+arm standing-box-judged 0 '^PASS +start\.warm +median=400 .*budget=500' '^gate: 1 PASS, 0 FAIL'
+CPUS=8 summary "$t/xeon-other-model.txt" "Intel(R) Xeon(R) Platinum 8488C" 2.5 "start.warm 400 390" "start.cold 14000 13900"
+cmd=(bash "$gate" "$XB" "$t/xeon-other-model.txt")
+arm other-xeon-not-judged 3 '^NOT JUDGED +start\.warm .*why=no budgets for 8 cpus, Intel\(R\) Xeon\(R\) Platinum 8488C' '^gate: NOTHING WAS JUDGED'
+CPUS=16 summary "$t/xeon16.txt" "$XEON" 2.5 "start.warm 400 390" "start.cold 14000 13900"
+cmd=(bash "$gate" "$XB" "$t/xeon16.txt")
+arm xeon-resized-not-judged 3 '^gate: NOTHING WAS JUDGED'
+CPUS=8 summary "$t/xeon-clock.txt" "Intel(R) Xeon(R) Platinum 8375C CPU @ 3.50GHz" 2.5 "start.warm 400 390" "start.cold 14000 13900"
+cmd=(bash "$gate" "$XB" "$t/xeon-clock.txt")
+arm xeon-other-clock-not-judged 3 '^gate: NOTHING WAS JUDGED'
+
+# The real budgets.tsv judges the standing box: a summary built from the
+# file's own rows for that key (every measure, at its limit, so nothing
+# is over) must judge and not exit 3. Red until the rows land.
+{
+  echo "# burl perf, built from perf/budgets.tsv's own rows"
+  echo "# machine: localhost, 8 cpus, $XEON, 61.5 GiB, load 1.00 1.00 1.00"
+  awk -F'\t' -v k="8 cpus, $XEON" '$1 == k { v = ($4 == "-" ? 1 : $4); printf "%-26s n=5    median=%s p10=%s p90=%s min=%s max=%s\n", $2, v, v, v, v, v }' "$real_budgets"
+} >"$t/real-xeon.txt"
+cmd=(bash "$gate" "$real_budgets" "$t/real-xeon.txt")
+arm real-budgets-judge-the-standing-box 0 '^PASS ' '!NOTHING WAS JUDGED' '!^FAIL'
 
 # Bad input is exit 2, not a pass.
 printf 'EPYC 9R14\tstart.warm\tbugdet\t500\tx\n' >"$t/bad.tsv"

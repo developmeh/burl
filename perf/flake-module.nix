@@ -247,8 +247,8 @@
         # gate.sh on fixture summaries: every verdict, the re-run, and a
         # machine with no budgets. Seconds, no harness.
         burl-perf-gate-selftest = pkgs.runCommand "burl-perf-gate-selftest"
-          { nativeBuildInputs = [ pkgs.gawk pkgs.gnugrep ]; gate = ./gate.sh; selftest = ./gate-selftest.sh; } ''
-          bash $selftest $gate
+          { nativeBuildInputs = [ pkgs.gawk pkgs.gnugrep ]; gate = ./gate.sh; selftest = ./gate-selftest.sh; budgets = ./budgets.tsv; } ''
+          bash $selftest $gate $budgets
           touch $out
         '';
 
