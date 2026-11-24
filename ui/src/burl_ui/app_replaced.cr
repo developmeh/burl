@@ -537,7 +537,16 @@ module Burl
           @draw_refused_frame = @frame
           reset_draw_modes!
         end
+        # `animation-fixture`: every redraw records the animated draw a
+        # bound shader would have, since each one replaces the last's.
+        @animation_gate.record!("diamond", "tree", 0.3, true) if @animation_fixture
         @animation_gate.end_draw!(@elapsed)
+      end
+
+      @animation_fixture = false
+
+      def animation_fixture! : Nil
+        @animation_fixture = true
       end
 
       # Both are harmless when the mode is already off (burl-ff's re-pass).

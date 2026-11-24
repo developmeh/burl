@@ -72,18 +72,19 @@ module Burl
     #   `rules.cr`'s overlay invariant are what say so; the row after
     #   that one does not fit however it is placed.
     # - Seven settings goldens and the icon picker's rows move.
-    # - `#324`'s repaint gate freezes anything that animates without
-    #   input, and since #326 that gate is **on by default** rather
-    #   than behind `BURL_UI_COMPOSITE=1`. When this was written the
-    #   collision was theoretical for anyone who had not opted in; it
-    #   is now the ordinary case, and `IconShaders::DIAMOND` -- which
-    #   spins on `u_time`, whatever clock that is -- will redraw at
-    #   `Composite::FLOOR_SECONDS`, i.e. twice a second, for everybody.
-    #   `App#repaint_hint?` is still the only seam an "something is
-    #   moving" answer could use, and a hint true on every frame of an
-    #   animation is compositing switched off for its duration. This is
-    #   the item on this list that got *harder* while shaders were
-    #   dormant, and it has to be answered before `ENABLED` flips.
+    # - ~~`#324`'s repaint gate freezes anything that animates without
+    #   input.~~ **Answered by plan 186's `AnimationGate` (master
+    #   `95b573fd`).** It was true when this list was written: since
+    #   #326 the gate is on by default, and `IconShaders::DIAMOND`, which
+    #   spins on `u_time`, would have redrawn at `Composite::FLOOR_SECONDS`,
+    #   twice a second, for everybody. `AnimationGate#due?` now asks for
+    #   a redraw at `AnimationGate#fps` while a shader that reads `time`
+    #   or `frame` was painted, and stops after the idle time or when the
+    #   window is unfocused. `Composite#idle?` is the one caller, and
+    #   `animation-gate-forces` (render scenario) asserts through it that
+    #   `forced_repaints` rises. What stays open is cost, not correctness:
+    #   the settings rows for it (`259bee3e`) are hidden until this
+    #   flips, and Paul has not run the bench on a real GPU.
     # - ~~An animated icon read off the frame clock cannot be
     #   photographed.~~ **Answered by #268.** It was true when this list
     #   was written: `#draw_queued_icons` pushed `u_time` from

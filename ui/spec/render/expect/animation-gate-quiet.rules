@@ -1,0 +1,3 @@
+# Control for animation-gate-forces: nothing animated, so the gate forced nothing.
+mode Tree
+forced_repaints 0

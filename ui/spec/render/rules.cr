@@ -929,6 +929,11 @@ class Manifest
   # meant, and which a rule naming a setting then fails on rather than
   # passing vacuously.
   getter settings : Hash(String, String)
+  # `AnimationGate#forced_repaints` as the frame held it: redraws the gate
+  # forced that `Composite` would have skipped. -1 for a manifest that
+  # predates the field, so a rule naming it fails rather than passing on
+  # a zero nobody wrote.
+  getter forced_repaints : Int64
   # What the open file pins (ADR-0040, #49), key => value as text. Empty
   # for a file with no pins and for a manifest that predates the field;
   # `pinned <key> none` on the second still fails because the `pinned`
@@ -1303,6 +1308,7 @@ class Manifest
     @theme_hex = theme.try(&.["hex"].as_s) || ""
     @theme_burl01 = theme.try(&.["burl01"]?).try(&.as_s?) || ""
     @theme_chrome_dark = theme.try(&.["chrome_dark"]?).try(&.as_s?) || ""
+    @forced_repaints = j["animation"]?.try(&.["forced_repaints"]?).try(&.as_i64?) || -1_i64
     @settings = {} of String => String
     j["settings"]?.try(&.as_h.each { |k, v| @settings[k] = v.raw.to_s })
     @settings_pinned = {} of String => String
@@ -3885,6 +3891,18 @@ class Rules
         end
         check "expected burl01 #{want_burl01.empty? ? "unset" : want_burl01}, got #{@manifest.theme_burl01.empty? ? "unset" : @manifest.theme_burl01}" do
           @manifest.theme_burl01 == want_burl01
+        end
+      when "forced_repaints"
+        # `forced_repaints <n>` or `forced_repaints >0` -- the redraws
+        # `AnimationGate` forced (plan 186, slice 12). A photograph of a
+        # frame the gate forced is identical to one it did not: the
+        # texture is redrawn to the same pixels. Only the counter says
+        # the gate fired, and `animation_gate_spec` can only say it on a
+        # gate nothing drives, never through `Composite#idle?`.
+        forced_want = parts[1]
+        forced_got = @manifest.forced_repaints
+        check "forced_repaints: expected #{forced_want}, got #{forced_got}" do
+          forced_want == ">0" ? forced_got > 0 : forced_got == forced_want.to_i64
         end
       when "setting"
         # `setting <name> <value>` -- one row of the settings panel, as

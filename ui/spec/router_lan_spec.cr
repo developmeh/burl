@@ -98,4 +98,30 @@ describe Burl::UI::RouterWindow::RestartAttempt do
     step = launched.attempt.not_nil!.poll(running: false, now: t0 + Burl::UI::RouterWindow::RestartAttempt::TIMEOUT + 1.second)
     step.attempt.not_nil!.message.not_nil!.should contain("did not come back")
   end
+
+  # The launched phase's deadline, either side of exactly TIMEOUT: a restart that has run for TIMEOUT has run out of time
+  # (#532, `now - @since < TIMEOUT` in `poll`).
+  describe "once launched" do
+    timeout = Burl::UI::RouterWindow::RestartAttempt::TIMEOUT
+    launched = -> {
+      first = fresh.call.poll(running: false, now: t0 + 1.second)
+      first.attempt.not_nil!.poll(running: false, now: t0 + 1.second + grace).attempt.not_nil!
+    }
+
+    it "keeps waiting just before TIMEOUT" do
+      step = launched.call.poll(running: false, now: t0 + timeout - 1.millisecond)
+      {step.attempt.not_nil!.failed?, step.launch}.should eq({false, false})
+    end
+
+    it "fails at exactly TIMEOUT" do
+      step = launched.call.poll(running: false, now: t0 + timeout)
+      step.attempt.not_nil!.failed?.should be_true
+      step.attempt.not_nil!.message.not_nil!.should contain("did not come back")
+    end
+
+    it "still fails just after TIMEOUT" do
+      step = launched.call.poll(running: false, now: t0 + timeout + 1.millisecond)
+      step.attempt.not_nil!.failed?.should be_true
+    end
+  end
 end
