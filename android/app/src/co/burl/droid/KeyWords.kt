@@ -143,8 +143,12 @@ object KeyWords {
             "Only $home can start it again: open burl there, then Serve, and press Start beside $name.",
         )
 
-    // Under the pair screen's code boxes: where home shows the code, by the address typed so far.
+    // Under the pair screen's code boxes: where home shows the code, by the address typed so far. With nothing typed
+    // yet it cannot know, so it names both places.
     fun codeHint(address: String): String =
-        "Six digits that change every 30 s, shown " +
-            if (viaRouter(address)) "on the notebook’s Pairings page in the router window." else "in home’s Serve panel."
+        "Six digits that change every 30 s, shown " + when {
+            address.isBlank() -> "in home’s Serve panel, or on the notebook’s Pairings page in the router window."
+            viaRouter(address) -> "on the notebook’s Pairings page in the router window."
+            else -> "in home’s Serve panel."
+        }
 }

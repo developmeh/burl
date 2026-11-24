@@ -153,8 +153,8 @@ class KeyScreens(private val a: Activity, private val s: Screens) {
         lateinit var button: TextView
         val codes = s.codeRow { c -> s.setEnabled(button, field.text.isNotBlank() && c.code().length == 6) }
         body.addView(codes.view, s.lp(top = 10))
-        body.addView(s.text(KeyWords.codeHint(address), 12f, Palette.MUTED),
-            s.lp(top = 16))
+        val hint = s.text(KeyWords.codeHint(address), 12f, Palette.MUTED)
+        body.addView(hint, s.lp(top = 16))
         label(body, "This phone", 26)
         body.addView(s.text(name, 15f, bold = true), s.lp(top = 6))
         body.addView(s.text(words, 14f), s.lp(top = 4))
@@ -166,7 +166,10 @@ class KeyScreens(private val a: Activity, private val s: Screens) {
         field.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(t: CharSequence?, st: Int, c: Int, after: Int) {}
             override fun onTextChanged(t: CharSequence?, st: Int, before: Int, c: Int) {}
-            override fun afterTextChanged(e: Editable?) = codes.refresh()
+            override fun afterTextChanged(e: Editable?) {
+                hint.text = KeyWords.codeHint(e?.toString().orEmpty().trim())
+                codes.refresh()
+            }
         })
         codes.refresh()
         val view = s.screen(s.bar("Pair with home", back, null), body, foot)
