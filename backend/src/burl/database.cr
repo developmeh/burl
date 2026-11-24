@@ -1794,6 +1794,32 @@ module Burl
     # small files, the ratio stops expensive work on large ones.
     COMPACT_MIN_RATIO = 0.25
 
+    # ...but a share is the wrong test for a big file: 15% of a 400 MB
+    # notebook is 62 MB of garbage, which the ratio above leaves in place
+    # for good. So reclaimable bytes at or past this size fire the gate
+    # whatever their share (Paul, 2026-11-24, REVIEW 1762 G: "Also
+    # compact when the reclaimable bytes pass a size, e.g. 50 MB,
+    # whatever the share"). A small file keeps the share rule alone.
+    # 50 MiB, in the units of the byte floor above.
+    COMPACT_SIZE_BYTES = 50_i64 * 1_048_576_i64
+
+    # The rule of the gate that fires for `free` reclaimable bytes in a
+    # database of `total` bytes: "size" (`min_size` or more, whatever the
+    # share), "share" (`min_ratio` or more of the file), or nil. Below
+    # `min_bytes` nothing fires, and `total` of 0 is nil. Pure, so the
+    # numbers of a 400 MB notebook are specced without building one.
+    # "size" wins when both would fire: it is the rule that explains a
+    # share too small for the ratio.
+    def self.compaction_rule(free : Int64, total : Int64,
+                             min_bytes : Int64 = COMPACT_MIN_BYTES,
+                             min_ratio : Float64 = COMPACT_MIN_RATIO,
+                             min_size : Int64 = COMPACT_SIZE_BYTES) : String?
+      return nil if free < min_bytes || total.zero?
+      return "size" if free >= min_size
+      return "share" if free.to_f / total.to_f >= min_ratio
+      nil
+    end
+
     # Retention policy (ticket #153, ADR-0026): how many 'history' roots
     # `#compact!` keeps, and how old the oldest may be. Both bounds, not
     # either -- the count stops a delete-happy afternoon pinning the
@@ -1915,26 +1941,35 @@ module Burl
     def needs_compaction?(min_bytes : Int64 = COMPACT_MIN_BYTES,
                           min_ratio : Float64 = COMPACT_MIN_RATIO,
                           at : Time = Time.utc,
-                          walk : Bool = true) : Bool
-      @last_needs_compaction = measure_needs_compaction?(min_bytes, min_ratio, at, walk)
+                          walk : Bool = true,
+                          min_size : Int64 = COMPACT_SIZE_BYTES) : Bool
+      rule = measure_compaction_rule(min_bytes, min_ratio, at, walk, min_size)
+      @last_compaction_rule = rule
+      @last_needs_compaction = !rule.nil?
     end
 
-    private def measure_needs_compaction?(min_bytes : Int64,
-                                          min_ratio : Float64,
-                                          at : Time,
-                                          walk : Bool) : Bool
+    # Which rule made `#needs_compaction?` say yes the last time it was
+    # asked: "size" or "share" (`Database.compaction_rule`), nil when it
+    # said no or was never asked. Read back like `#last_needs_compaction`,
+    # for `burl-backend stats`, which prints it.
+    getter last_compaction_rule : String?
+
+    private def measure_compaction_rule(min_bytes : Int64,
+                                        min_ratio : Float64,
+                                        at : Time,
+                                        walk : Bool,
+                                        min_size : Int64) : String?
       # Nothing on disk is nothing to compact -- an `.in_memory`
       # session, or a file deleted out from under a running app. Same
       # guard `#save` makes, and asked first so the PRAGMAs below are
       # not run for a database that could not be rewritten anyway.
-      return false unless File.exists?(@path)
+      return nil unless File.exists?(@path)
       garbage = walk ? garbage_bytes(at) : (@merkle.known_garbage_bytes(at) || 0_i64)
       free = reclaimable_bytes + garbage
-      return false if free < min_bytes
+      return nil if free < min_bytes
       total = @db.scalar("PRAGMA page_count").as(Int64) *
               @db.scalar("PRAGMA page_size").as(Int64)
-      return false if total.zero?
-      free.to_f / total.to_f >= min_ratio
+      Database.compaction_rule(free, total, min_bytes, min_ratio, min_size)
     end
 
     # How many checkpoint roots the tiering policy would retire right

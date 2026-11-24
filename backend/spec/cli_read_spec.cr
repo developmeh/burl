@@ -313,6 +313,27 @@ describe Burl::CLI do
       reclaim["share"].as_f.should be > Burl::Database::COMPACT_MIN_RATIO
       reclaim["needs_compaction"].as_bool.should be_false
       reclaim["bytes"].as_i.should be < reclaim["min_bytes"].as_i
+      # GATESIZE: the verdict is no, so no rule fired; the size rule's
+      # threshold is printed beside the other two.
+      reclaim["rule"].raw.should be_nil
+      reclaim["min_size_bytes"].as_i64.should eq(Burl::Database::COMPACT_SIZE_BYTES)
+    end
+
+    it "names the rule that fired" do
+      stats = Burl::Stats.new(
+        path: "big.burl", schema_version: 36_i64, file_bytes: 400_i64 * 1_048_576,
+        page_size: 4096_i64, page_count: 102_400_i64, notes: 1_i64, blocks: 1_i64,
+        objects: {"note" => Burl::Stats::Objects.new(count: 1_i64, bytes: 10_i64)},
+        roots: {"live" => 1_i64}, object_edges: 0_i64,
+        freelist_bytes: 0_i64, garbage_bytes: 62_i64 * 1_048_576, needs_compaction: true,
+        compact_min_bytes: Burl::Database::COMPACT_MIN_BYTES,
+        compact_min_ratio: Burl::Database::COMPACT_MIN_RATIO,
+        compaction_rule: "size")
+      buffer = IO::Memory.new
+      Burl::CLI.render_stats(stats, buffer).should eq(Burl::CLI::OK)
+      reclaim = JSON.parse(buffer.to_s)["reclaim"]
+      reclaim["needs_compaction"].as_bool.should be_true
+      reclaim["rule"].as_s.should eq("size")
     end
 
     # No mirror of schema.sql's `CHECK (kind IN (...))` lives in

@@ -487,6 +487,37 @@ describe Burl::Database do
     end
   end
 
+  # Plan 247 GATESIZE (Paul, 2026-11-24, REVIEW 1762 G): reclaimable bytes
+  # past a size fire the gate whatever their share, so a 400 MB notebook
+  # carrying 62 MB of garbage (15%) is compacted. The numbers are a
+  # 400 MB file's, passed in: a spec cannot afford to build one.
+  describe ".compaction_rule" do
+    mb = 1_048_576_i64
+
+    it "fires by size: 60 MB reclaimable at a 15% share" do
+      Burl::Database.compaction_rule(60_i64 * mb, 400_i64 * mb).should eq("size")
+    end
+
+    it "does not fire: 10 MB reclaimable at a 15% share of a 66 MB file" do
+      Burl::Database.compaction_rule(10_i64 * mb, 66_i64 * mb).should be_nil
+    end
+
+    it "still fires by share: 30% of a small file" do
+      Burl::Database.compaction_rule(3_i64 * mb, 10_i64 * mb).should eq("share")
+    end
+
+    it "names the size rule when both would fire, and fires at exactly the size" do
+      Burl::Database.compaction_rule(200_i64 * mb, 400_i64 * mb).should eq("size")
+      Burl::Database.compaction_rule(Burl::Database::COMPACT_SIZE_BYTES, 400_i64 * mb).should eq("size")
+      Burl::Database.compaction_rule(Burl::Database::COMPACT_SIZE_BYTES - 1, 400_i64 * mb).should be_nil
+    end
+
+    it "keeps the byte floor and an empty file under both rules" do
+      Burl::Database.compaction_rule(Burl::Database::COMPACT_MIN_BYTES - 1, 2_i64 * mb).should be_nil
+      Burl::Database.compaction_rule(60_i64 * mb, 0_i64).should be_nil
+    end
+  end
+
   describe "#needs_compaction?" do
     it "says no for an ordinary database and no for an in-memory one" do
       with_test_db do |db|
@@ -522,6 +553,32 @@ describe Burl::Database do
 
         db.compact!
         db.needs_compaction?.should be_false
+      end
+    end
+
+    # GATESIZE through the real gate: an 8 MB hole is 55% of this file, so
+    # the share rule says yes; with the share rule out of reach it is the
+    # size rule, when `min_size` is under the hole, and no rule otherwise.
+    it "records which rule said yes" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        attachments = Burl::Attachments.new(db.db)
+        note = notes.create(nil, "Holds a big file")
+        added = attachments.add(note.id, "big.bin", incompressible_bytes(8 * 1024 * 1024))
+        db.save
+        db.needs_compaction?.should be_false
+        db.last_compaction_rule.should be_nil
+
+        attachments.remove(added)
+        db.save
+        db.needs_compaction?.should be_true
+        db.last_compaction_rule.should eq("share")
+
+        db.needs_compaction?(min_ratio: 0.99).should be_false
+        db.last_compaction_rule.should be_nil
+        db.needs_compaction?(min_ratio: 0.99, min_size: 4_i64 * 1_048_576).should be_true
+        db.last_compaction_rule.should eq("size")
+        db.needs_compaction?(min_ratio: 0.99, min_size: 64_i64 * 1_048_576).should be_false
       end
     end
 
