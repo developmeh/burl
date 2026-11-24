@@ -1,3 +1,5 @@
+require "./fork_delivery"
+
 module Burl
   module Serve
     # The routes a phone uses to pull from home (plan 1507, SLICE
@@ -106,12 +108,28 @@ module Burl
           end
           response.content_type = "application/octet-stream"
           response.content_length = file.size
-          IO.copy(file, response)
+          begin
+            ForkDelivery.copy(file, response)
+          rescue ex : ForkDelivery::Short
+            forget_undelivered(result.copy_id, ex.written, file.size)
+            raise ex.cause || ex
+          end
           log("200 #{FORK_ROUTE} #{stable_id} -> #{result.copy_id}" +
               (retired ? ", retire #{retired[0]}: #{retired[1].message}" : ""))
         ensure
           file.close
         end
+      end
+
+      # A fork whose body the phone hung up on, part-way (plan 1507,
+      # orphaned forks): fewer bytes left home than the body holds, so no
+      # device has it, and its pin and row go now rather than stay an
+      # orphan. Only on `written < size`: every byte having left is "maybe
+      # delivered", and that fork is kept for the phone to retire.
+      private def forget_undelivered(copy_id : String, written : Int64, size : Int64) : Nil
+        return unless written < size # rule:forgetonlyshort
+        @database.forget_copy!(copy_id)
+        log("fork #{copy_id} not delivered: the download broke at #{written} of #{size} bytes; forgotten")
       end
 
       # The fork of `note_id` at `path`, recorded at home. Built by a child

@@ -1029,27 +1029,23 @@ module Burl
         Definition.new(
           name: "burl_note_grep",
           title: "Find lines in a note",
-          description: "Find the lines of one note that contain pattern, each shown with " \
-                       "context lines above and below (2 by default), so you can confirm " \
-                       "the spot and then write after the right line -- " \
-                       "burl_note_insert_lines' after takes a stable_id from here. Works on " \
-                       "every note format, todo.txt included.\n\n" \
-                       "pattern is PLAIN TEXT, matched anywhere in a line, unless you pass " \
-                       "regex: true; then it is a regular expression (PCRE2), and one that " \
-                       "does not compile is rejected with the reason and nothing searched. " \
-                       "case is burl_search's: \"insensitive\" by default for text, " \
-                       "\"sensitive\" by default for a regex. A grep that costs more than " \
-                       "2 seconds of matching -- a regex that backtracks, on long lines -- " \
-                       "is rejected as too expensive rather than left to run.\n\n" \
-                       "The answer is hunks: matches whose context touches share one, as " \
-                       "grep's do, and every line in a hunk is {line, stable_id, text}, " \
-                       "line being its 0-based number in the note. No match is an empty " \
-                       "hunks list, not an error. hash names the version these ids are " \
-                       "from: pass it as base when you write. match_count counts every " \
-                       "match from the cursor on. A large result comes back a page at a " \
-                       "time, and a hunk may carry on at the top of the next page: " \
-                       "next is ALWAYS PRESENT, null when you have every match, and " \
-                       "otherwise a line id to pass back as after for the next page.",
+          description: "Find the lines of one note that contain pattern, each " \
+                       "shown with context lines above and below (2 by default), " \
+                       "so you can confirm the spot and then write after the right " \
+                       "line: burl_note_insert_lines' after takes a stable_id from " \
+                       "here. Works on every note format.\n\n" \
+                       "pattern is PLAIN TEXT unless you pass regex: true; then it " \
+                       "is a PCRE2 regular expression, and one that does not " \
+                       "compile is rejected with the reason. case is " \
+                       "burl_search's. A grep that costs more than 2 seconds is " \
+                       "rejected as too expensive.\n\n" \
+                       "The answer is hunks of {line, stable_id, text}, line being " \
+                       "0-based. No match is an empty hunks list, not an error. " \
+                       "hash names the version; pass it as base when you write. A " \
+                       "large result is paged: next is ALWAYS PRESENT, null when " \
+                       "you have every match, otherwise a line id to pass back as " \
+                       "after.\n\n" \
+                       "burl_help topic \"tool-details\" has the rest.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
@@ -1233,30 +1229,23 @@ module Burl
         Definition.new(
           name: "burl_note_insert_lines",
           title: "Insert lines into a note",
-          description: "Insert one or more lines after a line of a note, named by the " \
-                       "stable_id burl_note_read gave it, or at the top when after is " \
-                       "omitted. You send only the new lines, never the rest of the " \
-                       "note.\n\n" \
-                       "base and force mean what they mean on burl_note_set_line: pass " \
-                       "exactly one, and use base (the hash of the read you took after " \
-                       "from) unless you mean to throw away concurrent edits. Text " \
-                       "somebody else wrote between your read and this insert survives " \
-                       "it.\n\n" \
-                       "after must still be a line of the note when you write. A line " \
-                       "deleted or rewritten since your read is rejected, naming it, and " \
-                       "nothing is inserted: read again and pick the line from that " \
-                       "read. Each entry of lines is one line, with no newlines.\n\n" \
-                       "In a markdown note, under names a heading instead of a line: the " \
-                       "lines go at the end of its section, after its last line that is " \
-                       "not blank: the blank before the next heading is layout, not " \
-                       "content, and stays where it is. A long plan gains a section's " \
-                       "new lines in one call without reading it. It is named as burl_note_read's section is, " \
-                       "and a missing or ambiguous heading is rejected, listing the " \
-                       "candidates with their ids, with nothing written. Pass after or " \
-                       "under, not both.\n\n" \
-                       "The answer is burl_note_set_line's: the note's hash and the " \
-                       "merge verdict, not its text. merge.diverged true means read " \
-                       "again before writing to the note a second time.",
+          description: "Insert one or more lines after a line of a note, named by " \
+                       "the stable_id burl_note_read gave it, or at the top when " \
+                       "after is omitted. You send only the new lines, never the " \
+                       "rest of the note. Each entry of lines is one line, with no " \
+                       "newlines.\n\n" \
+                       "Pass exactly one of base or force, as on " \
+                       "burl_note_set_line; use base (the hash of the read you " \
+                       "took after from). Text somebody else wrote between your " \
+                       "read and this insert survives. after must still be a line " \
+                       "of the note: a line deleted or rewritten since your read " \
+                       "is rejected and nothing is inserted, so read again.\n\n" \
+                       "In a markdown note, under names a heading instead of a " \
+                       "line: the lines go at the end of its section. A missing or " \
+                       "ambiguous heading is rejected with the candidates listed. " \
+                       "Pass after or under, not both.\n\n" \
+                       "The answer is the note's hash and the merge verdict, not " \
+                       "its text. burl_help topic \"tool-details\" has the rest.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
@@ -1615,25 +1604,22 @@ module Burl
         Definition.new(
           name: "burl_merge_report",
           title: "Preview a merge from a copy",
-          description: "Report what draining a copy back into this database WOULD do, " \
-                       "without doing any of it. NOTHING IS WRITTEN and there is no tool here " \
-                       "that performs the drain — a person does that with \"Import from a " \
-                       "copy...\" in burl. The path must name a copy that shares history with " \
-                       "this database: one it wrote itself (File > Save as...), or one copied " \
-                       "outside burl whose store still names a tree this one also names. A .burl " \
-                       "from another database is rejected, and so is one that shares no named " \
-                       "tree, because without a state both sides held there is no honest common " \
-                       "ancestor to merge from. Reports changed notes (kind: created, deleted, moved, renamed, " \
-                       "retitled, restyled) and changed blocks (kind: added, removed, merged, conflict), " \
-                       "plus clean — true when nothing would conflict — and empty, true when " \
-                       "nothing would change at all. attachment_count is how many attachments the drain " \
-                       "would add, replace, remove or link at home, and attachment_bytes " \
-                       "the size of the bytes that would arrive; a shortcut and a light copy's " \
-                       "absent handle count and bring no bytes. A queued attachment conflict is in " \
-                       "the conflict count, not this one. settings_count is how many of the file's " \
-                       "pinned settings the drain would change at home. A copy that has not moved since it was last " \
-                       "drained comes back with nothing_to_do true and detail naming the import " \
-                       "that consumed it.",
+          description: "Report what draining a copy back into this database would " \
+                       "do, without doing any of it. NOTHING IS WRITTEN and there " \
+                       "is no tool here that performs the drain; a person does " \
+                       "that with \"Import from a copy...\" in burl. The path must " \
+                       "name a copy that shares history with this database; a " \
+                       ".burl from another database, or one that shares no named " \
+                       "tree, is rejected.\n\n" \
+                       "Reports changed notes (kind: created, deleted, moved, " \
+                       "renamed, retitled, restyled) and changed blocks (kind: " \
+                       "added, removed, merged, conflict), plus clean (true when " \
+                       "nothing would conflict) and empty (true when nothing would " \
+                       "change). attachment_count, attachment_bytes and " \
+                       "settings_count say what the drain would bring. A copy not " \
+                       "moved since it was last drained comes back with " \
+                       "nothing_to_do true.\n\n" \
+                       "burl_help topic \"tool-details\" has the rest.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
@@ -1678,20 +1664,18 @@ module Burl
                        "text, author and at, the line it is on now (line, " \
                        "line_text, heading), and line_snapshot, the line as it " \
                        "read when the remark was written. A remark whose line was " \
-                       "deleted is retired: line, line_text and heading are null " \
-                       "and line_snapshot is all there is. Retired remarks are " \
-                       "included unless include_retired is false; a removed remark " \
-                       "is left out unless include_removed is true. The two " \
-                       "defaults are opposite on purpose: include_retired defaults to TRUE, " \
-                       "include_removed to FALSE. retired_count and " \
-                       "removed_count are always the full totals.\n\n" \
+                       "deleted is retired: line, line_text and heading are null. " \
+                       "Retired remarks are listed unless include_retired is " \
+                       "false, and removed ones are left out unless " \
+                       "include_removed is true: include_retired defaults to TRUE, " \
+                       "include_removed to FALSE. retired_count and removed_count " \
+                       "are the full totals.\n\n" \
                        "An author of exactly 32 hex characters is a person; any " \
-                       "other author is an agent. To answer a remark call " \
-                       "burl_annotation_add with its line_stable_id; to take one " \
-                       "out call burl_annotation_remove with its stable_id. " \
-                       "Listing marks the remarks returned as seen, which clears " \
-                       "them from burl_note_read's memo.new_remarks; marked_seen " \
-                       "false means the marks could not be written.\n\n" \
+                       "other author is an agent. Answer a remark with " \
+                       "burl_annotation_add and its line_stable_id; take one out " \
+                       "with burl_annotation_remove. Listing marks the remarks " \
+                       "returned as seen, which clears them from burl_note_read's " \
+                       "memo.new_remarks.\n\n" \
                        "burl_help topic \"tool-details\" has the rest.",
           input_schema: <<-JSON
             {"type":"object",
@@ -1782,24 +1766,22 @@ module Burl
         Definition.new(
           name: "burl_write_conflict_list",
           title: "List lines a concurrent write left awaiting a decision",
-          description: "The queue of lines two writers changed at once on THIS database — " \
-                       "the conflicts a burl_note_set_body reports as awaiting_resolution, " \
-                       "not the ones a drain leaves (those are burl_conflict_list, a " \
-                       "different queue). Each row is one incoming version of one line, with " \
-                       "base (the common ancestor, null when the line is new on both sides), " \
-                       "mine (what the note holds RIGHT NOW, read live) and theirs (the " \
-                       "version that was never applied — this queue is its only copy in the " \
-                       "file). number and of_line place the row in its line's list, oldest " \
-                       "first, so a line with three incoming versions is one decision and " \
-                       "three rows; lines counts decisions and count counts rows. origin says " \
-                       "how a version arrived: submitted (a writer sent this line while the " \
-                       "owner had their own on screen) or stored (work already saved here " \
-                       "when the owner's editor flushed over it). READ-ONLY, and this is the " \
-                       "tool that tells you a note already owes somebody a decision: there is " \
-                       "no tool here that answers one, because every answer discards a " \
-                       "version somebody wrote. A person answers these in burl, at the mark " \
-                       "in the body editor's gutter. Rewriting a note listed here is how that " \
-                       "decision gets taken away from them — report it instead.",
+          description: "The queue of lines two writers changed at once on this " \
+                       "database: the conflicts a write reports as " \
+                       "awaiting_resolution, not the ones a drain leaves (those " \
+                       "are burl_conflict_list). Each row is one incoming version " \
+                       "of one line, with base (the common ancestor), mine (what " \
+                       "the note holds right now) and theirs (the version that was " \
+                       "never applied; this queue is its only copy). number and " \
+                       "of_line place the row in its line's list, and origin says " \
+                       "whether a version was submitted or stored.\n\n" \
+                       "READ-ONLY, and this is the tool that tells you a note " \
+                       "already owes somebody a decision. No tool here answers " \
+                       "one, because every answer discards a version somebody " \
+                       "wrote; a person answers in burl, at the mark in the " \
+                       "gutter. Rewriting a note listed here takes that decision " \
+                       "from them: report it instead.\n\n" \
+                       "burl_help topic \"tool-details\" has the rest.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
@@ -1973,24 +1955,21 @@ module Burl
         Definition.new(
           name: "burl_question_answers",
           title: "Read a note's questions and their answers",
-          description: "Every question in a markdown note, in order, with its kind, its " \
-                       "options and where it stands. state is unanswered, answered, " \
-                       "invalid or stale; stale means closed without an answer " \
-                       "(burl_question_stale), and stale_marked says the heading carries " \
-                       "the word whatever the state, since an answer outranks it. invalid means the text is something no answer produces " \
-                       "(two ticks under single, a ticked field left empty, a question " \
-                       "with no boxes), and problem says which. answers is the ticked " \
-                       "options' text as written, a filled field included ('Other: " \
-                       "Juniper'). field is true for a short-answer field, open (its text " \
-                       "still ends in ___) or filled (filled true: the only option of its " \
-                       "question, or one starting 'Other: '), and label is the text before " \
-                       "the answer ('' or 'Other: '). stable_id names the question's " \
-                       "heading line as burl_question_ask's ask does. A note in another " \
-                       "format has no questions. Reading marks every answered question's " \
-                       "current answer as seen by this session, which clears it from " \
-                       "burl_note_read's memo.new_answers. marked_seen is false when the " \
-                       "marks could not be written (a file another writer holds, or one a " \
-                       "newer burl wrote); the answer itself is unaffected.",
+          description: "Every question in a markdown note, in order, with its " \
+                       "kind, its options and where it stands. state is " \
+                       "unanswered, answered, invalid or stale; stale means closed " \
+                       "without an answer (burl_question_stale). invalid means the " \
+                       "text is something no answer produces, and problem says " \
+                       "which. answers is the ticked options' text as written, a " \
+                       "filled field included ('Other: Juniper'). field is true " \
+                       "for a short-answer field. stable_id names the question's " \
+                       "heading line as burl_question_ask's ask does. A note in " \
+                       "another format has no questions.\n\n" \
+                       "Reading marks every answered question's current answer as " \
+                       "seen, which clears it from burl_note_read's " \
+                       "memo.new_answers; marked_seen false means the marks could " \
+                       "not be written.\n\n" \
+                       "burl_help topic \"tool-details\" has the rest.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{"note_id":{"type":"integer","description":"Note whose questions to read"}},
