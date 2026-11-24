@@ -272,6 +272,14 @@ fun main() {
         "The machine at 192.168.1.42:7373 answered, but not as burl: something at that address closed the connection " +
         "without answering. On the machine at 192.168.1.42:7373, open burl’s Serve, tick “Allow connections from other " +
         "devices”, then Start.")
+    eq("c6, router: closed without answering names the router window's LAN box",
+        SyncWords.connectProblem("Unexpected end of http response", "Desk", "http://192.168.1.42:7374/n/garden/"),
+        "Desk answered, but not as burl: something at that address closed the connection without answering. " +
+        "On Desk, open the router window, tick “Allow connections from other devices on this network (LAN)”, then Restart the service.")
+    eq("unreachable causes on a Serve address", SyncWords.unreachableCauses("http://h:7373").last(),
+        "burl is not serving on the laptop: open burl there and turn on Serve.")
+    eq("unreachable causes on a router address", SyncWords.unreachableCauses("http://h:7374/n/garden/").last(),
+        "The router is not running on the laptop: open the router window there and press Start the service now.")
     eq("c6, no name: no forks", SyncWords.connectProblem("the host answered 403: forking is disabled on this host", null, ADDR),
         "On the machine at 192.168.1.42:7373, Serve does not share notebooks: run it from burl, not burl-backend serve.")
     eq("c6, no name: headless", SyncWords.connectProblem("the host answered 409: this serve has no window to accept a pair on: " +

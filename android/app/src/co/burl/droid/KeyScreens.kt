@@ -153,7 +153,7 @@ class KeyScreens(private val a: Activity, private val s: Screens) {
         lateinit var button: TextView
         val codes = s.codeRow { c -> s.setEnabled(button, field.text.isNotBlank() && c.code().length == 6) }
         body.addView(codes.view, s.lp(top = 10))
-        body.addView(s.text("Six digits that change every 30 s, shown in home’s Serve panel.", 12f, Palette.MUTED),
+        body.addView(s.text(KeyWords.codeHint(address), 12f, Palette.MUTED),
             s.lp(top = 16))
         label(body, "This phone", 26)
         body.addView(s.text(name, 15f, bold = true), s.lp(top = 6))
@@ -234,14 +234,10 @@ class KeyScreens(private val a: Activity, private val s: Screens) {
     }
 
     // "What does stopped mean? ›" under k8's banner.
-    fun stoppedHelp(home: String, name: String): View {
+    fun stoppedHelp(home: String, name: String, address: String = ""): View {
         val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(s.dp(20), 0, s.dp(20), s.dp(24)) }
         body.addView(s.text("What stopped means", 18f, bold = true), s.lp(top = 4, side = 0))
-        for (line in listOf(
-            "Someone pressed Stop beside $name in $home’s Serve panel.",
-            "Until Start is pressed there, $home does not allow this phone’s syncs. Nothing is lost: answers wait here.",
-            "Only $home can start it again: open burl there, then Serve, and press Start beside $name.",
-        )) body.addView(s.text("•  $line", 14f), s.lp(top = 10, side = 0))
+        for (line in KeyWords.stoppedHelpLines(home, name, address)) body.addView(s.text("•  $line", 14f), s.lp(top = 10, side = 0))
         return body
     }
 }

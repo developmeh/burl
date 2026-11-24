@@ -200,7 +200,8 @@ object SyncWords {
         return when {
             "unexpected end of" in p || "connection reset" in p ->
                 "$atStart answered, but not as burl: something at that address closed the connection without answering. " +
-                    "On $home, open burl’s Serve, tick “Allow connections from other devices”, then Start."
+                    if (servedByRouter(address)) "On $home, open the router window, tick “Allow connections from other devices on this network (LAN)”, then Restart the service."
+                    else "On $home, open burl’s Serve, tick “Allow connections from other devices”, then Start."
             // The phone's answer to a wrong or stale code is Host#admit's "a current
             // code is required"; "wrong code" is the browser session's.
             "a current code is required" in p || "wrong code" in p -> "The code changed: type the one $home shows now."
@@ -210,6 +211,14 @@ object SyncWords {
             else -> problem
         }
     }
+
+    // "Why it might not answer": the likely causes, the last one by what serves that address.
+    fun unreachableCauses(address: String): List<String> = listOf(
+        "The VPN on this phone is off, or not connected.",
+        "The laptop is asleep, or not on the network.",
+        if (servedByRouter(address)) "The router is not running on the laptop: open the router window there and press Start the service now."
+        else "burl is not serving on the laptop: open burl there and turn on Serve.",
+    )
 
     // The banner's button and link, in b3-refused-after's words.
     fun actLabel(act: Act): String = when (act) {

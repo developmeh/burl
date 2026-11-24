@@ -1721,9 +1721,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // k8: the banner at the foot, as the unreachable one is drawn.
     private fun showStopped(name: String, pending: Int) {
         val home = CopyAge.homeName(prefs.getString("home", null), address())
-        showFoot(views.banner(KeyWords.stoppedTitle(home), KeyWords.stoppedLine(home, pending),
+        showFoot(views.banner(KeyWords.stoppedTitle(home), KeyWords.stoppedLine(home, pending, address()),
             onAction = { clearFoot(); startSync() },
-            onWhy = { openSheet(keyScreens.stoppedHelp(home, name)) },
+            onWhy = { openSheet(keyScreens.stoppedHelp(home, name, address())) },
             onClose = { clearFoot() },
             whyLabel = "What does stopped mean? ›"), hideAfterMs = SyncWords.BANNER_HIDE_MS)
     }
