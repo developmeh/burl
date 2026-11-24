@@ -426,7 +426,7 @@ module Burl
       # names it; a backtrace would bury that sentence.
 
 
-    rescue e : Import::Error | Fork::Error | Conflicts::Error | Merkle::UnreadableNote | Merkle::Diff::NoProgress | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Database::OpenBusy | WriteRefused | UnknownSchemaRefused | NewerFileRefused | HeldElsewhereRefused | ReplacedRefused | PathEmptyRefused | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Attachments::DigestMismatch | Socket::BindError | Router::Refused | Router::Settings::Unreadable | BadArgument | HotJournal | ReadOnlyFolder | WalWithoutShm
+    rescue e : Import::Error | Fork::Error | Conflicts::Error | Merkle::UnreadableNote | Merkle::Diff::NoProgress | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Database::OpenBusy | WriteRefused | UnknownSchemaRefused | NewerFileRefused | HeldElsewhereRefused | ReplacedRefused | PathEmptyRefused | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Attachments::DigestMismatch | Socket::BindError | Router::Refused | Router::Settings::Unreadable | BadArgument | HotJournal | ReadOnlyFolder | WalWithoutShm | NotANotebook
       stderr.puts "burl-backend: #{refusal_line(e)}"
       REFUSED
     end
@@ -503,6 +503,17 @@ module Burl
         super("#{path} holds an unfinished transaction, left by a program that stopped " \
               "partway through writing it; nothing was read or written. burl must open the " \
               "file to recover it: open it in burl, then try again")
+      end
+    end
+
+    # A file `report` was given that is not a burl notebook: it has no
+    # SQLite header. Met before anything is opened, so SQLite's own "file
+    # is not a database" never reaches the person as a backtrace (plan 285,
+    # Q20). One sentence that names the file and says what to change.
+    class NotANotebook < Exception
+      def initialize(path : String)
+        super("#{path} is not a burl notebook, so there is nothing to compare: give report a " \
+              "notebook file, such as one saved from burl")
       end
     end
 
@@ -584,7 +595,19 @@ module Burl
     # on it. Any write added there breaks this guarantee, and cli_spec's
     # "leaves an older-schema PATH byte-identical" with it.
     private def self.report(path : String, copy : String, stdout : IO) : Int32
+      {path, copy}.each { |file| require_notebook_file!(file) }
       with_source(path) { |db| render_report(db.import_report(copy), path, copy, stdout) }
+    end
+
+    # A file that exists and starts with something other than SQLite's
+    # header is not a notebook. An empty file passes: SQLite reads a
+    # zero-byte file as an empty database, as `report` always has. A
+    # missing file is `Database::NotFoundError`'s business, further in.
+    private def self.require_notebook_file!(path : String) : Nil
+      return unless File.file?(path)
+      return if File.size(path).zero?
+      head = File.open(path, &.gets(16)) || ""
+      raise NotANotebook.new(path) unless head == "SQLite format 3\0"
     end
 
     # Written as a pure function of a `Report` so a spec can hand it one
