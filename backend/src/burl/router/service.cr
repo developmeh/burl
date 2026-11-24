@@ -239,7 +239,9 @@ module Burl
 
       private def accept_loop(server : UNIXServer) : Nil
         while client = server.accept?
-          spawn(name: "router-control-request") { handle(client) }
+          # A call, not a block: a block reads `client` when its fiber starts,
+          # by when this loop has taken the next connection (or nil on close).
+          spawn handle(client), name: "router-control-request"
         end
       rescue IO::Error
         # `#close` closed the socket under the accept.

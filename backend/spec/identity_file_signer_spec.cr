@@ -1,6 +1,14 @@
 require "./spec_helper"
 require "../src/burl/router"
 
+# Reads from an accepted socket and says nothing back: the silent agent.
+# A named call, so `spawn hold_open(client)` evaluates `client` at once. A
+# spawned block reads the accept loop's own variable when the new fiber
+# starts, by which time the loop has moved it on.
+private def hold_open(client : UNIXSocket) : Nil
+  client.gets
+end
+
 # REVIEW 1686 Q5 (Paul, 2026-11-23: "YES AS A FALLBACK"): sign through the
 # agent when it holds the key, else from the key file when the key has no
 # passphrase. A real OpenSSH agent and real ssh-keygen keys, as
@@ -120,7 +128,7 @@ describe Burl::Identity::AgentOrFileSigner do
       server = UNIXServer.new(silent)
       spawn do
         while client = server.try(&.accept?)
-          spawn { client.gets }
+          spawn hold_open(client)
         end
       end
       store = Burl::Identity::Store.new(agent.config_dir, silent, 300.milliseconds)

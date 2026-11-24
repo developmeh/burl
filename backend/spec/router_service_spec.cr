@@ -343,3 +343,77 @@ describe Burl::Router::Control::Client do
     end
   end
 end
+
+# The accept loop hands each connection to its own fiber. A fiber made with a
+# block reads the loop's variable when it starts, so two connections already
+# waiting when the loop wakes (the window and a terminal verb at once) left one
+# socket handled twice and the other never read. These make every connection
+# before anything yields, so the accept fiber meets them queued.
+#
+# `with_service` yields straight after `start`, which only spawns the accept
+# fiber: nothing here parks until the first read.
+
+# Connects once per line first, writes every request, then reads each reply.
+# A reply that never comes is nil (the read times out).
+private def queued_replies(socket : String, lines : Array(String)) : Array(String?)
+  sockets = lines.map { UNIXSocket.new(socket) }
+  begin
+    sockets.zip(lines) do |client, line|
+      client << line << '\n'
+      client.flush
+    end
+    sockets.map do |client|
+      client.read_timeout = 1.second
+      begin
+        client.gets
+      rescue IO::TimeoutError
+        nil
+      end
+    end
+  ensure
+    sockets.each(&.close)
+  end
+end
+
+describe "Burl::Router::Service control connections queued together" do
+  it "answers every one of two requests queued before the accept fiber runs" do
+    with_dir do |dir|
+      with_service(dir) do |_service, _client, _settings|
+        replies = queued_replies(File.join(dir, "r.sock"), [%({"cmd":"list"}), %({"cmd":"list"})])
+        replies.compact.size.should eq(2)
+        replies.each { |reply| reply.not_nil!.should start_with(%({"ok":true)) }
+      end
+    end
+  end
+
+  it "does each of two queued attaches once" do
+    with_dir do |dir|
+      hosting = RecordingHosting.new
+      with_service(dir, hosting) do |_service, client, settings|
+        first = make_notebook(dir, "first.burl")
+        second = make_notebook(dir, "second.burl")
+        replies = queued_replies(File.join(dir, "r.sock"), [
+          %({"cmd":"attach","path":#{first.to_json}}),
+          %({"cmd":"attach","path":#{second.to_json}}),
+        ])
+        replies.compact.size.should eq(2)
+        hosting.calls.sort.should eq(["serve first", "serve second"])
+        client.call("list").as_a.map(&.["name"].as_s).sort.should eq(["first", "second"])
+      end
+    end
+  end
+
+  it "answers a stop and a list queued together, and fires on_stop once" do
+    with_dir do |dir|
+      with_service(dir) do |service, _client, _settings|
+        stops = 0
+        service.on_stop = -> { stops += 1; nil }
+        replies = queued_replies(File.join(dir, "r.sock"), [%({"cmd":"stop"}), %({"cmd":"list"})])
+        replies.compact.size.should eq(2)
+        replies[0].not_nil!.should contain(%("stopping":true))
+        sleep 100.milliseconds
+        stops.should eq(1)
+      end
+    end
+  end
+end

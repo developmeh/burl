@@ -6,6 +6,14 @@ require "./spec_helper"
 # the presence case for "holds" and "not holding"; a path nothing listens
 # on and a server that never answers are the other two.
 
+# Reads from an accepted socket and says nothing back: the silent agent.
+# A named call, so `spawn hold_open(client)` evaluates `client` at once. A
+# spawned block reads the accept loop's own variable when the new fiber
+# starts, by which time the loop has moved it on.
+private def hold_open(client : UNIXSocket) : Nil
+  client.gets
+end
+
 private def agent_state_root(agent : IdentitySpecAgent) : {String, Burl::Identity::Root}
   path = agent.keygen("ed25519", "burl_ed25519")
   {path, agent.root(path)}
@@ -44,7 +52,7 @@ describe "Burl::Identity.agent_state" do
       server = UNIXServer.new(silent)
       spawn do
         while client = server.try(&.accept?)
-          spawn { client.gets }
+          spawn hold_open(client)
         end
       end
       started = Time.instant
@@ -96,7 +104,7 @@ describe "Burl::Identity.signing_state" do
       server = UNIXServer.new(silent)
       spawn do
         while client = server.try(&.accept?)
-          spawn { client.gets }
+          spawn hold_open(client)
         end
       end
       Burl::Identity.signing_state(root, silent, 300.milliseconds).should eq(Burl::Identity::AgentState::Silent)
