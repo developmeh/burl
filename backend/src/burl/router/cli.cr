@@ -25,6 +25,7 @@ module Burl
                burl-backend router detach NAME
                burl-backend router pause NAME
                burl-backend router resume NAME
+               burl-backend router receive NAME on | off
                burl-backend router compact [--force] [NAME]
                burl-backend router pairs
                burl-backend router accept ID
@@ -48,6 +49,7 @@ module Burl
         when "detach"      then change("detach", "detached", args, stdout, stderr) { |settings, name| settings.detach(name) }
         when "pause"       then change("pause", "paused", args, stdout, stderr) { |settings, name| settings.pause!(name, true) }
         when "resume"      then change("resume", "resumed", args, stdout, stderr) { |settings, name| settings.pause!(name, false) }
+        when "receive"     then receive(args, stdout, stderr)
         when "list"        then list(args, stdout, stderr)
         when "menu"        then menu(args, stdout, stderr)
         when "compact"     then compact(args, stdout, stderr)
@@ -106,6 +108,22 @@ module Burl
           stdout.puts "#{done} #{Row.from_json(reply.to_json).name}"
         else
           stdout.puts "#{done} #{(yield Settings.new, name).name}; #{NOT_RUNNING}"
+        end
+        OK
+      end
+
+      # `receive NAME on|off` (plan 1702): whether a phone may send changes back
+      # into one notebook. Saved like attach, pause and resume; a running
+      # service serves the notebook again with the new choice.
+      private def self.receive(args : Array(String), stdout : IO, stderr : IO) : Int32
+        return usage(stderr) unless args.size == 2 && {"on", "off"}.includes?(args[1])
+        name = args[0]
+        wanted = args[1] == "on"
+        verdict = ->(shown : String) { "#{shown} #{wanted ? "receives" : "does not receive"} changes from phones" }
+        if reply = via_service("set-receive", {"name" => name, "on" => wanted.to_s})
+          stdout.puts verdict.call(Row.from_json(reply.to_json).name)
+        else
+          stdout.puts "#{verdict.call(Settings.new.receive!(name, wanted).name)}; #{NOT_RUNNING}"
         end
         OK
       end
