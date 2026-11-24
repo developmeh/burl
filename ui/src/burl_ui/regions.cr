@@ -420,6 +420,8 @@ module Burl
         panel.identity.caret
         panel.identity.home_words
         panel.identity.machine
+        panel.identity.alias
+        panel.identity.alias_none
         panel.identity.chip
         panel.identity.candidate
         panel.identity.more

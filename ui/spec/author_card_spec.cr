@@ -14,6 +14,14 @@ private def card(a : Burl::Attribution::LineAuthor?) : {Burl::UI::AuthorCard::To
   {c.tone, c.lines}
 end
 
+# ALIAS-2 (note 1106; frame j4-changes-view-authors, and the four states the
+# frame does not draw, ruled by burl-coordinator 2026-11-24).
+private def alias_author(proven : Bool, mine : Bool, root_name : String? = "lenovo", broken : Bool = false) : Burl::Attribution::LineAuthor
+  Burl::Attribution::LineAuthor.new(Burl::Attribution::Kind::Agent, "burl-44", "lenovo", proven, nil,
+    "2026-11-06T10:00:00.000Z", mine, root_name: root_name,
+    root_fingerprint: "SHA256:Qm9uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA7Hk", broken_chain: broken)
+end
+
 describe Burl::UI::AuthorCard do
   it "reads you . host for your own write on this machine" do
     card(author(Burl::Attribution::Kind::You, "lenovo")).should eq({Burl::UI::AuthorCard::Tone::Ink, ["you . lenovo"]})
@@ -32,6 +40,31 @@ describe Burl::UI::AuthorCard do
 
   it "reads an agent's name in amber with a ?" do
     card(author(Burl::Attribution::Kind::Agent, "burl-44")).should eq({Burl::UI::AuthorCard::Tone::Amber, ["burl-44 ?"]})
+  end
+
+  it "reads a proven alias of your root in green, with its root and fingerprint under it in grey" do
+    c = Burl::UI::AuthorCard.card(alias_author(true, true))
+    c.tone.should eq(Burl::UI::AuthorCard::Tone::Green)
+    c.detail_tone.should eq(Burl::UI::AuthorCard::Tone::Grey)
+    c.lines.should eq(["burl-44 . lenovo", "agent alias, certified by lenovo; you trust lenovo", "SHA256:Qm9u...7Hk"])
+  end
+
+  it "names the machine when the file holds no name for the certifying root" do
+    Burl::UI::AuthorCard.card(alias_author(true, true, root_name: nil)).lines.first.should eq("burl-44 . lenovo")
+  end
+
+  it "keeps a proven alias of someone else's root amber with a ?" do
+    card(alias_author(true, false)).should eq({Burl::UI::AuthorCard::Tone::Amber, ["burl-44 ?"]})
+  end
+
+  it "says in one sentence, in amber, that an alias's certificate does not verify" do
+    card(alias_author(false, false, root_name: nil, broken: true)).should eq({Burl::UI::AuthorCard::Tone::Amber,
+                                                                              ["burl-44 ?", "this alias's certificate does not verify"]})
+  end
+
+  it "shortens a fingerprint as the frames draw it, and leaves a short one alone" do
+    Burl::UI::AuthorCard.short_fingerprint("SHA256:Qm9uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA7Hk").should eq("SHA256:Qm9u...7Hk")
+    Burl::UI::AuthorCard.short_fingerprint("SHA256:abc").should eq("SHA256:abc")
   end
 
   it "reads another machine's name in amber with a ?" do

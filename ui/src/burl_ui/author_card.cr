@@ -25,8 +25,10 @@ module Burl
         Grey
       end
 
-      # The card's lines, the first one bold, all in one tone.
-      record Card, tone : Tone, lines : Array(String)
+      # The card's lines, the first one bold. The first line is in `tone`, and
+      # so are the rest unless `detail_tone` says otherwise: j4's alias card
+      # is a bold green name over grey detail lines.
+      record Card, tone : Tone, lines : Array(String), detail_tone : Tone? = nil
 
       NO_AUTHOR = "No author recorded"
 
@@ -40,7 +42,9 @@ module Burl
         case author.kind
         in .you?
           Card.new(author.signed ? Tone::Green : Tone::Ink, ["you . #{author.name}"])
-        in .other_host?, .agent?
+        in .agent?
+          alias_card(author)
+        in .other_host?
           # Amber even when signed: another machine's key proves nothing
           # here until this machine trusts it, which is a later slice.
           Card.new(Tone::Amber, ["#{author.name} ?"])
@@ -53,6 +57,33 @@ module Burl
                                 "both sides changed this line; theirs was chosen",
                                 import_line(author)])
         end
+      end
+
+      # An agent's card (ID1-ALIAS, note 1106). GREEN, as j4 draws it, only for
+      # an alias whose certificate verifies under a root that is yours: the
+      # name and that root, what it is, and the root's fingerprint, the
+      # detail in grey. Everything else keeps today's amber "name ?": an
+      # unsigned name, a proven alias of a root that is not yours (trust
+      # never reaches another person's root by default), and a signature
+      # whose certificate does not verify, which also says so in one
+      # sentence (the three ruled by burl-coordinator, 2026-11-24).
+      private def self.alias_card(author : Attribution::LineAuthor) : Card
+        if author.signed && author.mine
+          root = author.root_name || author.host
+          lines = ["#{author.name} . #{root}", "agent alias, certified by #{root}; you trust #{root}"]
+          author.root_fingerprint.try { |fingerprint| lines << short_fingerprint(fingerprint) }
+          return Card.new(Tone::Green, lines, Tone::Grey)
+        end
+        lines = ["#{author.name} ?"]
+        lines << "this alias's certificate does not verify" if author.broken_chain
+        Card.new(Tone::Amber, lines)
+      end
+
+      # `SHA256:Qm9u...7Hk`, as the frames draw it: enough to recognise, short
+      # enough for a row. The Identity dialog's rows use this too.
+      def self.short_fingerprint(fingerprint : String) : String
+        return fingerprint if fingerprint.size <= 18
+        "#{fingerprint[0, 11]}...#{fingerprint[-3..]}"
       end
 
       # "on <home host> . copy <short id>", the import cards' last line.

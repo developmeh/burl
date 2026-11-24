@@ -1,0 +1,14 @@
+# seen-view-author-agent with a proven alias of your root (ID1-ALIAS-2, frame
+# j4-changes-view-authors): GREEN, its name and the root that certified it,
+# what it is, and the root's fingerprint, the last two in grey.
+mode Tree
+seen_view true
+seen_changes 3
+region_count body.seen_change 4
+author_card tone green
+author_card detail_tone grey
+author_card lines 3
+author_card line 0 burl-44 . lenovo
+author_card line 1 agent alias, certified by lenovo; you trust lenovo
+region_count body.author_card 1
+author_card line 2 SHA256:jsIn...Rqg

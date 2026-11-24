@@ -276,7 +276,7 @@ record TreeTooltipInfo, row : Int32, title : String, lines : Array(String), bbox
 # The changes view's author card (plan 411, ID1-NAMES): its tone and lines,
 # and its box.
 record AuthorCardInfo, tone : String, lines : Array(String), bbox : Array(Int32),
-  rows : Array({String, Int32, Int32})
+  rows : Array({String, Int32, Int32}), detail_tone : String? = nil
 
 # The floating panel a frame has up, exactly as it claims to be (#191,
 # #256) -- and with none of the border slack the `Region` of the same
@@ -1375,7 +1375,8 @@ class Manifest
     @author_card = j["author_card"]?.try(&.as_h?).try do |c|
       AuthorCardInfo.new(tone: c["tone"].as_s, lines: c["lines"].as_a.map(&.as_s),
         bbox: c["bbox"].as_a.map(&.as_i),
-        rows: (c["rows"]?.try(&.as_a?) || [] of JSON::Any).map { |r| {r["text"].as_s, r["x"].as_i, r["w"].as_i} })
+        rows: (c["rows"]?.try(&.as_a?) || [] of JSON::Any).map { |r| {r["text"].as_s, r["x"].as_i, r["w"].as_i} },
+        detail_tone: c["detail_tone"]?.try(&.as_s?))
     end
     @rows = j["rows"].as_a.map do |r|
       Row.new(
@@ -3275,7 +3276,7 @@ class Rules
         end
       when "author_card"
         # `author_card none`, `author_card at <x> <y> <w> <h>`, `author_card
-        # tone <ink|amber|grey>`, `author_card lines <K>`, `author_card line
+        # tone <ink|amber|grey>`, `author_card detail_tone <tone>`, `author_card lines <K>`, `author_card line
         # <k> <text>` (the rest of the line, `k` from 0), or `author_card rows
         # <K>`, the rows drawn once its lines wrap: the changes view's author
         # card this frame drew (plan 411, ID1-NAMES).
@@ -3292,6 +3293,13 @@ class Rules
         when "tone"
           check "expected the author card in #{parts[2]?}, got #{ac_got}" do
             !ac_card.nil? && ac_card.tone == parts[2]?
+          end
+        when "detail_tone"
+          # `author_card detail_tone <ink|amber|grey|green>`: the colour of every
+          # line under the first, when the card draws them apart from it (the
+          # alias card's grey detail, ID1-ALIAS-2).
+          check "expected the author card's detail lines in #{parts[2]?}, got #{ac_card.try(&.detail_tone) || "the same tone"}" do
+            !ac_card.nil? && ac_card.detail_tone == parts[2]?
           end
         when "lines"
           ac_count = parts[2].to_i

@@ -208,9 +208,10 @@ module Burl
           RaylibCompose::Rect.new(tip.x, tip.y, tip.w, tip.h)) { |name, rx, ry, rw, rh| record_region(name, rx, ry, rw, rh) }
         record_thin_outline("body.author_card.border", tip.x, tip.y, tip.w, tip.h)
         ink = author_card_ink(tip.card.tone)
+        detail_ink = author_card_ink(tip.card.detail_tone || tip.card.tone)
         tip.rows.each_with_index do |row, k|
           draw_text(row.text, tip.x + AUTHOR_CARD_PAD_X, tip.y + AUTHOR_CARD_PAD_Y + k * AUTHOR_CARD_LINE_H,
-            author_card_size(row.bold), ink, author_card_face(row.bold))
+            author_card_size(row.bold), row.bold ? ink : detail_ink, author_card_face(row.bold))
         end
       end
 
@@ -260,6 +261,36 @@ module Burl
           SQL
       end
 
+      # The `attribute-alias:<name>:<host>:<hhmm>` script step (ID1-ALIAS-2): the
+      # script's writes, rewritten as burl-mcp `--as <name>`'s and then signed
+      # for real: the alias key is minted, this machine's root certifies it
+      # (through the key file a fixture holds, as no agent reaches the app), and
+      # each write is signed by the alias, so a card reads it as proven and
+      # the Identity dialog lists the alias. `attribute-all:` cannot do this:
+      # it rewrites a row that a signature covers. The certificate's time is
+      # pinned to `<hhmm>` on 2026-11-22 so a frame can draw it. Needs identity
+      # on for the file, which a scenario's `.identity` fixture gives it.
+      def script_attribute_alias!(spec : String) : Nil
+        flush_body!
+        name, host, hhmm = (spec.split(':') + [""] * 3).first(3)
+        store = Attribution.identity || raise "attribute-alias: no identity store, so there is nothing to certify with"
+        @db.db.using_connection do |conn|
+          conn.exec("UPDATE attribution_writes SET client = 'mcp', author = ?, host = ?, key_fingerprint = NULL, signature = NULL WHERE client <> 'mcp'", name, host)
+          signer = Burl::Identity::Alias.prepare!(conn, store, Attribution.file_of(conn), name) ||
+                   raise "attribute-alias: identity is off for this file"
+          fingerprint = signer.root.fingerprint
+          conn.query_all("SELECT write_id FROM attribution_writes WHERE client = 'mcp' AND author = ?", name, as: String).each do |write_id|
+            rows = conn.query_all("SELECT line_stable_id, content_hash, seq FROM line_attributions WHERE write_id = ?",
+              write_id, as: {String, Bytes, Int64})
+            signature = signer.sign(Attribution.statement(write_id, name, "mcp", host, fingerprint, rows))
+            conn.exec("UPDATE attribution_writes SET key_fingerprint = ?, signature = ? WHERE write_id = ?",
+              fingerprint, signature, write_id)
+          end
+          conn.exec("UPDATE alias_certificates SET created_at = ? WHERE alias_name = ?",
+            "2026-11-22T#{hhmm[0, 2]}:#{hhmm[2, 2]}:00.000Z", name)
+        end
+      end
+
       # The `attribute-last:<n>:<hhmm>:<client>:<author>:<host>` script step
       # (plan 369 slice 4): the last `n` writes the script made, re-timed to
       # that time on 2026-11-22 and, unless `<client>` is `keep`, rewritten as
@@ -294,6 +325,7 @@ module Burl
             j.object do
               j.field "line", tip.stable_id
               j.field "tone", tip.card.tone.to_s.downcase
+              tip.card.detail_tone.try { |detail| j.field "detail_tone", detail.to_s.downcase }
               card_lines = tip.card.lines
               j.field "lines" { j.array { card_lines.each { |l| j.string l } } }
               j.field "bbox" { j.array { tip.bounds.each { |v| j.number v } } }

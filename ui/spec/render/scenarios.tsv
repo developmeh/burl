@@ -8693,3 +8693,15 @@ edge-border-drift	edge-shader:drift,shader-feature-on,expand-all,down,help	30	12
 # golden pair: the feature on and the feature off, byte-identical (recorded together, cmp).
 edge-none-on	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
 edge-none-off	edge-shader:drift,expand-all,down,help	30	1280x800
+
+# Plan 411 ID1-ALIAS-2 (REVIEW 1097, frames j2-identity-aliases and
+# j4-changes-view-authors; the states they do not draw are ruled in note
+# 1106). `attribute-alias:` is `attribute-all:` for an alias that is real:
+# the alias key is minted, this machine's root certifies it (a throwaway
+# key in external/<name>.ssh, which the file signer reads, as no agent
+# reaches the app), and each write is signed by the alias. link-dialog-aliases
+# is three of them under "This machine"; the empty line is link-dialog-empty's.
+# seen-view-author-alias is seen-view-author-agent with a proven alias of your
+# root: the green card, three lines, its detail in grey.
+link-dialog-aliases	expand-all,edit-body,type:one,escape,save,attribute-alias:burl-44:lenovo:1012,edit-body,type:two,escape,save,attribute-alias:lane-identity:lenovo:1148,edit-body,type:three,escape,save,attribute-alias:burl-coordinator:lenovo:0802,settings,identity-machines	4	1280x800
+seen-view-author-alias	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,attribute-alias:burl-44:lenovo:1012,pointer:520:150,wait:1	4	1280x800
