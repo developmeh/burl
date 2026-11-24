@@ -2764,6 +2764,12 @@
           ${pkgs.desktop-file-utils}/bin/desktop-file-validate $router $launcher \
             || fail "arm 2: desktop-file-validate rejects a registered launcher"
           echo "PASS arm 2: the router window's launcher -- Exec=$profile/bin/burl-router, valid"
+          # 1723: a new entry may not show in the menu until the panel re-reads it.
+          grep -q 'log out and back in, or restart your desktop.s panel' $TMPDIR/profile.log \
+            || fail "arm 2: the run does not say a new entry may need a re-login or a panel restart"
+          grep -q 'log out and back in, or restart your desktop.s panel' $TMPDIR/store.log \
+            && fail "arm 1: the hint is printed though the run registered no launcher"
+          echo "PASS arm 2: the run says a missing entry needs a re-login or a panel restart"
           touch $out
         '';
 
@@ -2889,6 +2895,8 @@
           [ -f $XDG_DATA_HOME/icons/hicolor/256x256/apps/burl.png ] || fail "burl's icon was not installed beside the entry"
           [ ! -e $BARE ] || fail "the real nix-store was called: $(cat $BARE)"
           grep -q -- '--realise' $ROOTLOG || fail "the root was not made through --add-root --realise"
+          grep -q 'log out and back in, or restart your desktop.s panel' out \
+            || fail "the run does not say a new entry may need a re-login or a panel restart: $(cat out)"
           # Again: the same result, one entry.
           PATH=$TMPDIR/tools:$PATH bash run.sh > out2 2>&1 || { cat out2; fail "the second run exited $?"; }
           [ "$(ls $XDG_DATA_HOME/applications/*.desktop)" = "$e" ] || fail "a second run left $(ls $XDG_DATA_HOME/applications)"
