@@ -2148,6 +2148,14 @@ module Burl
           # frees nothing until a `gc!`/`VACUUM` follows it.
           @merkle.prune_consumed_records!(consumed_keep_days)
           @merkle.gc!
+          # Plan 247 S1: FTS5 merges its segments lazily, so the index
+          # an autosave-fed notebook carries is ~2.4x its optimal size
+          # (2,218 pages against 1,462 on a 405 MB copy, 2026-11-24).
+          # Here, and not on the autosave tick, because the merge of a
+          # large index can take seconds on the one UI thread; compaction
+          # is already the moment a rewrite is expected, and the VACUUM
+          # below hands the freed pages back to the file.
+          @db.exec "INSERT INTO notes_fts(notes_fts) VALUES('optimize')"
           @db.exec "VACUUM"
           rebuild_lean_tail(file)
         end

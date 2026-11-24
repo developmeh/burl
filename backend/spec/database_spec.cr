@@ -389,6 +389,45 @@ describe Burl::Database do
       end
     end
 
+    # Plan 247 S1. FTS5 writes one segment per commit and merges them
+    # lazily, so an index fed by autosaves sits well above its optimal
+    # size (2.4x on the real notebook, measured 2026-11-24). `automerge`
+    # is switched off here only to fragment the fixture on purpose; the
+    # merge under test is `#compact!`'s own, not the lazy one.
+    it "merges the full-text index's segments, and searches answer the same" do
+      with_test_db do |db|
+        db.db.exec "INSERT INTO notes_fts(notes_fts, rank) VALUES('automerge', 0)"
+        notes = Burl::Notes.new(db.db)
+        60.times do |i|
+          notes.create(nil, "Note #{i}", body: "object store alpha#{i} merkle#{i} tree beta#{i % 7}")
+        end
+        db.save
+
+        # `notes_fts_idx` has one row per segment: the count of what the
+        # fixture fragmented, so the spec cannot pass on an index that
+        # was never fragmented.
+        segments = -> { db.db.scalar("SELECT count(*) FROM notes_fts_idx").as(Int64) }
+        pages = -> { db.db.scalar("SELECT count(*) FROM dbstat WHERE name = 'notes_fts_data'").as(Int64) }
+        ids = ->(q : String) {
+          db.db.query_all("SELECT rowid FROM notes_fts WHERE notes_fts MATCH ? ORDER BY rowid", q, as: Int64)
+        }
+        segments_before = segments.call
+        pages_before = pages.call
+        phrase_before = ids.call("\"object store\"")
+        prefix_before = ids.call("merkle*")
+        segments_before.should be > 1
+        phrase_before.size.should eq(60)
+        prefix_before.size.should eq(60)
+
+        db.compact!
+
+        segments.call.should eq(1)
+        pages.call.should be < pages_before
+        ids.call("\"object store\"").should eq(phrase_before)
+        ids.call("merkle*").should eq(prefix_before)
+      end
+    end
+
     it "refuses a database with no file to rewrite" do
       path = File.tempname("burl-spec", ".burl")
       db = Burl::Database.in_memory(path)
