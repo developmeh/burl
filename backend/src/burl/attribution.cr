@@ -25,7 +25,7 @@ module Burl
 
     # What a write is recorded as. `client` is one of the four the table's
     # CHECK allows.
-    record Writer, author : String, client : String, host : String
+    record Writer, author : String, client : String, host : String, aliased : Bool = false
 
     # The writer every `Notes` handle in this process uses unless it is
     # handed another. Each binary sets it once at startup; nil, the
@@ -83,7 +83,7 @@ module Burl
     def self.agent(as_name : String?) : Writer
       host = self.host
       name = as_name.try(&.strip).presence || "burl-mcp on #{host}"
-      Writer.new(name, "mcp", host)
+      Writer.new(name, "mcp", host, aliased: !as_name.try(&.strip).presence.nil?)
     end
 
     # burl-mcp's `--as NAME`, taken out of its arguments: the name, or nil
@@ -146,12 +146,39 @@ module Burl
           INSERT INTO attribution_writes (write_id, author, client, host, key_fingerprint, signature)
           VALUES (?, ?, ?, ?, ?, ?)
           SQL
+      elsif writer.aliased && (store = identity) && (alias_signer = alias_signer(conn, store, writer))
+        # An agent registered with `--as`: its alias key signs, under the
+        # alias's own fingerprint, and the root's certificate for it
+        # travels in the same write (ID1-ALIAS).
+        fingerprint = alias_signer.root.fingerprint
+        signature = begin
+          alias_signer.sign(statement(write_id, writer.author, writer.client, writer.host, fingerprint, rows))
+        rescue ex : Identity::SignRefused
+          STDERR.puts "burl: not saved: #{ex.message}"
+          raise ex
+        end
+        conn.exec(<<-SQL, write_id, writer.author, writer.client, writer.host, fingerprint, signature)
+          INSERT INTO attribution_writes (write_id, author, client, host, key_fingerprint, signature)
+          VALUES (?, ?, ?, ?, ?, ?)
+          SQL
       else
         conn.exec(<<-SQL, write_id, writer.author, writer.client, writer.host)
           INSERT OR IGNORE INTO attribution_writes (write_id, author, client, host)
           VALUES (?, ?, ?, ?)
           SQL
       end
+    end
+
+    # The alias key `writer`'s write signs with, minted and certified on its
+    # first use, or nil when identity is off for this connection's file. A
+    # refusal (the root's key not in ssh-agent, a key file too wide) is
+    # reported on stderr as a person's refused sign is, and raised so the
+    # write rolls back.
+    private def self.alias_signer(conn : DB::Connection, store : Identity::Store, writer : Writer) : Identity::Signs?
+      Identity::Alias.prepare!(conn, store, file_of(conn), writer.author)
+    rescue ex : Identity::SignRefused
+      STDERR.puts "burl: not saved: #{ex.message}"
+      raise ex
     end
 
     # The root `writer`'s write to this connection's file signs with, or
@@ -278,7 +305,7 @@ module Burl
     # `Theirs`), and `at` when the write was recorded. `signed` is that
     # its signature verifies (`.verified?`), not merely that it has one.
     record LineAuthor, kind : Kind, name : String, host : String, signed : Bool,
-      copy : String?, at : String
+      copy : String?, at : String, mine : Bool = false
 
     # The author of `stable_id` as it reads now, or nil when nothing
     # recorded one: a line written before ID1-NAMES, or one a rename's
@@ -323,7 +350,14 @@ module Burl
         copy = (copy_id || theirs_root.try(&.hexstring)).try(&.[0, 8])
         LineAuthor.new(kept_theirs ? Kind::Theirs : Kind::Merged, author, host, signed, copy, at)
       when "mcp"
-        LineAuthor.new(Kind::Agent, author, host, signed, nil, at)
+        # An alias's write is signed only when the root that certified the
+        # alias is in this file too (ID1-ALIAS): a signature that verifies
+        # under a key nobody certified proves nothing about whose agent it
+        # was. It is yours when that root is yours.
+        roots = signed && fingerprint ? Identity::Alias.certified_roots(db, fingerprint, author) : [] of String
+        proven = signed && !roots.empty?
+        mine = proven && roots.any? { |root| yours?(db, root) }
+        LineAuthor.new(Kind::Agent, author, host, proven, nil, at, mine)
       else
         mine = host == self.host || (signed && fingerprint && yours?(db, fingerprint))
         LineAuthor.new(mine ? Kind::You : Kind::OtherHost, host, host, signed, nil, at)

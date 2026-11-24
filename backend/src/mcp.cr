@@ -74,6 +74,12 @@ usage unless path
 # agent, through each `Notes` handle it opens.
 Burl::Attribution.process = Burl::Attribution.agent(as_name)
 
+# Plan 411, ID1-ALIAS: an agent started with `--as` signs its writes with
+# an alias key that this machine's root certifies, once identity is on for
+# the file it writes. With no `--as` the agent stays unsigned (Paul, REVIEW
+# 1097 item 2), and with identity off nothing here is read.
+Burl::Attribution.identity = Burl::Identity::Store.new if as_name
+
 unless File.exists?(path)
   STDERR.puts "burl-mcp: no such database: #{path}"
   STDERR.puts "Create one with burl itself, or `burl-backend create #{path}`."

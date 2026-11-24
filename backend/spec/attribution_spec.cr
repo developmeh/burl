@@ -468,7 +468,7 @@ describe Burl::Attribution do
 
     it "names an agent with no --as for the client and the machine" do
       Burl::Attribution.agent(nil).author.should eq("burl-mcp on #{Burl::Attribution.host}")
-      Burl::Attribution.agent("burl-44").should eq(Burl::Attribution::Writer.new("burl-44", "mcp", Burl::Attribution.host))
+      Burl::Attribution.agent("burl-44").should eq(Burl::Attribution::Writer.new("burl-44", "mcp", Burl::Attribution.host, aliased: true))
     end
 
     it "takes --as out of burl-mcp's arguments, before or after the path" do
