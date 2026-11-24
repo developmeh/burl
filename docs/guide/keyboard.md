@@ -167,6 +167,8 @@ The matrix and calendar views have no keys; use the mouse.
 | Left, Right, Home, End | Move within the cell; Shift selects. |
 | Ctrl/Cmd+Left, Ctrl/Cmd+Right | Move by word. |
 | Ctrl/Cmd+V | Pastes as a single line. |
+| Enter, Escape | In a table's filter field, either one leaves the field. The filter stays as typed. |
+| Enter, Escape | In a question's short-answer field (`___`): Enter saves the answer and Escape cancels. Left, Right, Up, Down, Home and End move the caret and Shift selects; Ctrl/Cmd+Left and Ctrl/Cmd+Right move by word. Ctrl/Cmd+Z and Ctrl/Cmd+Y do nothing there, so the note's own undo does not run under the field. |
 
 ## Boards
 
@@ -208,6 +210,14 @@ A board is a kanban board drawn in a markdown note's reading view; [Tasks](tasks
 | Up, Down, Enter, Escape | In the Convert to task picker, which opens from the right-click menu on an open question in the Updates view: typing narrows the list of todo.txt notes, Up and Down move the highlight, Enter writes the dated line into the highlighted note, and Escape closes the picker. |
 | Enter, Escape, Tab, Up, Down | In a verb note's VALUES field: Enter takes the highlighted note under a `[[` or the value as typed, Escape puts the slot back, Tab moves to the next slot, and Up and Down move the highlight. |
 | Escape | In Held forks (the menu's **Held forks...**): closes the Forget question first, then the panel. |
+| Left, Right, Home, End, Backspace, Delete | In a dialog's single-line field, move the caret and delete; Shift selects. Ctrl/Cmd+Left and Ctrl/Cmd+Right move by word, except in the theme editor's hex field. |
+| Down, Up, Enter | In the first step of the identity walkthrough, **which key signs for this machine**, Down and Up move the choice, wrapping at the ends. In any step, Enter presses the button at the right: **Next**, **Turn off**, **Add** or **Turn on**, as the step labels it. |
+| Up, Down, Enter, Tab, Escape | In the list that opens under a step you type in a recipe note or a recipe fence: Up and Down choose a verb, Enter or Tab writes it up to its first slot, and Escape closes the list. While a slot is being filled, Up and Down choose a value, Enter inserts it, and Tab moves to the next slot. |
+| Left, Right, Up, Down, Home, End | In the merge editor (**Edit...** in the conflicts panel), move the caret in the right-hand pane, the one you edit; Shift selects. Ctrl/Cmd+Left and Ctrl/Cmd+Right move by word. |
+| Enter, Backspace, Delete | In that pane, Enter always inserts a line break, Ctrl/Cmd held or not. Backspace and Delete remove text. |
+| Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl/Cmd+Y | In that pane, undo and redo. Ctrl/Cmd+A, Ctrl/Cmd+C, Ctrl/Cmd+X and Ctrl/Cmd+V select all, copy, cut and paste. |
+| Escape | In the merge editor, does what **Cancel** does: back to the conflict list with nothing written. |
+| Keypad Enter | Does what Enter does in the menus, the pickers, the file browser, Import from a copy, the Copy offer for an SVG attachment, the rename field, Find, Find in note (with Shift, the previous match), Search, the Tasks view and a view query field, the recipe completer, a verb note's VALUES field, and the reading view. Where Enter has another job, the keypad key has no binding: adding a note in the tree, a line break in the body editor, following a link, a remark box, a todo.txt pairs field, a table cell, a question field, Key bindings and the identity walkthrough. |
 | Ctrl/Cmd+A, Ctrl/Cmd+C, Ctrl/Cmd+X, Ctrl/Cmd+V | In any single-line field: select all, copy, cut and paste. |
 
 ## Mouse
@@ -225,6 +235,9 @@ A board is a kanban board drawn in a markdown note's reading view; [Tasks](tasks
 | Ctrl/Cmd+click | Adds a caret in the body editor. |
 | Click a table cell | Starts editing the cell. |
 | Wheel | Scrolls the pane, list or panel under the pointer. |
+| Right-click an attachment in the context column | Arms the row: it reads `remove <file name>?`. Right-click it again to remove it. Right-clicking anything else in the column puts the row back, and so does Escape. |
+| Right-click a chip in the Search strip | Flips an **in:** chip or a **+ filter** chip between include and exclude. |
+| Drag the divider between the tree and the body, or between the body and the context column | Resizes the pane. The tree is 200 to 700 pixels wide and the context column 170 to 700, and neither passes what the window has room for. |
 | Double-click a file | Opens it in the file browser or the Import from a copy list. |
 | Drop a file on the window | Attaches it to the open note. Of several files dropped at once, only the first is attached. |
 
