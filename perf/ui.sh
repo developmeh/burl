@@ -58,7 +58,7 @@ gap=${PERF_PICKUP_GAP_MS:-1500}
 # ignores must still FAIL the type step (plan 1509, the held-key item).
 type_key=${BURL_PERF_TYPE_KEY:-Return}
 
-die() { echo "FAIL: $*" >&2; exit 2; }
+die() { echo "FAIL: $*" >&2; [ -z "${app_pid:-}" ] || window_report >&2; exit 2; }
 case "$mode" in startup | pickup) ;; frames) [ -n "$scroll_note" ] || die "$usage" ;; *) die "$usage" ;; esac
 [[ "$n" =~ ^[1-9][0-9]*$ ]] || die "N must be a positive integer"
 [ -f "$notebook" ] || die "no notebook at $notebook"
@@ -76,6 +76,49 @@ cleanup() {
   if [ -n "${PERF_KEEP:-}" ]; then echo "kept: $work" >&2; else rm -rf "$work"; fi
 }
 trap cleanup EXIT
+
+# When a die finds the app's window gone or silent, say which (plan 1723, the window-death item). A full check lost the
+# window mid-run and the frames arm printed only "the window did not change -- the input missed", which is also what a
+# live window that ignored the input prints. So every die while an app is launched reports: died (exit status or signal),
+# hung (alive and using no CPU), a blank last shot, or alive (the failure is not a death); the GL driver lines the app
+# logged; the last 40 lines of its stdout and stderr; and the last shot, copied to $PERF_FRAMES_OUT when it is set. It only
+# prints and changes no verdict. A die inside $( ) cannot `wait` for a pid its parent launched, so there the exit status
+# reads "not readable". The router window's twin is `window_report` in ui/spec/router-presses/drive.sh.
+last_shot=""
+window_report() {
+  local st="" state="" c0="" c1="" kind="" detail="" facts="" gl=""
+  echo "--- window report (pid $app_pid)"
+  if kill -0 "$app_pid" 2>/dev/null; then
+    state="$(awk '{print $3}' "/proc/$app_pid/stat" 2>/dev/null)"
+    c0="$(awk '{print $14 + $15}' "/proc/$app_pid/stat" 2>/dev/null)"; sleep 3
+    c1="$(awk '{print $14 + $15}' "/proc/$app_pid/stat" 2>/dev/null)"
+    case "$state" in
+      T|D|Z) kind=hung; detail="alive but in process state $state" ;;
+      *) if [ -n "$c0" ] && [ "$c0" = "$c1" ]; then kind=hung; detail="alive, and it used no CPU in 3 s"
+         else kind=alive; detail="running and using CPU: the window did not die, so the failure is in the input or the read"; fi ;;
+    esac
+  else
+    wait "$app_pid" 2>/dev/null; st=$?
+    if [ "$st" = 127 ]; then kind=died; detail="gone, and its exit status is not readable here"
+    elif [ "$st" -gt 128 ]; then kind=died; detail="killed by signal $((st - 128)) ($(kill -l $((st - 128))))"
+    else kind=died; detail="exited with status $st"; fi
+  fi
+  if [ -s "$last_shot" ]; then
+    facts="$(magick identify -format 'size=%wx%h mean=%[fx:mean] stddev=%[fx:standard_deviation]' "$last_shot" 2>&1)"
+    if [ "$kind" = alive ]; then case "$facts" in *"stddev=0") kind="blank frame"; detail="alive, and its last frame is one flat colour" ;; esac; fi
+  fi
+  echo "verdict: $kind -- $detail"
+  echo "last shot: ${last_shot:-none taken} ${facts:+($facts)}"
+  if [ -s "$last_shot" ] && [ -n "${PERF_FRAMES_OUT:-}" ] && mkdir -p "$PERF_FRAMES_OUT" && cp "$last_shot" "$PERF_FRAMES_OUT/window-last-shot.png" 2>/dev/null; then
+    echo "  kept as $PERF_FRAMES_OUT/window-last-shot.png"
+  fi
+  gl="$(grep -E 'OpenGL|> (Vendor|Renderer|Version)|[Mm]esa|llvmpipe|libgallium' "$work/app.log" 2>/dev/null | head -8)"
+  echo "GL driver lines the app logged:"
+  if [ -n "$gl" ]; then echo "$gl" | sed 's/^/  /'; else echo "  (none: it logged no driver line)"; fi
+  echo "app log, last 40 lines (stdout and stderr):"
+  tail -40 "$work/app.log" 2>/dev/null | sed 's/^/  | /'
+  echo "--- end of window report"
+}
 
 export HOME="$work/home" XDG_CONFIG_HOME="$work/config" XDG_CACHE_HOME="$work/cache" \
   XDG_STATE_HOME="$work/state" XDG_DATA_HOME="$work/data" XDG_RUNTIME_DIR="$work/run"
@@ -220,7 +263,7 @@ if [ "$mode" = frames ]; then
     done
     die "no window for pid $app_pid"
   }
-  shot() { DISPLAY="$disp" import -window "$win" "$1" 2>/dev/null || die "import failed"; }
+  shot() { DISPLAY="$disp" import -window "$win" "$1" 2>/dev/null || die "import failed"; last_shot="$1"; }
   # Frames that start in [$2, $3], as `<measure>\t<run>\t<interval>`,
   # then per run: the stall count, `.slow_share` and `.max`.
   #
@@ -369,6 +412,9 @@ if [ "$mode" = frames ]; then
     first_frame "$log" >/dev/null
     find_window
     sleep 3
+    # A test hook, to prove the window report: BURL_PERF_TEST_KILL=<signal name> sends that signal to the app in run 1,
+    # and the run must then say what happened to it (the self-test in perf/flake-module.nix). Unset, nothing happens.
+    if [ -n "${BURL_PERF_TEST_KILL:-}" ] && [ "$run" = 1 ]; then echo "test hook: sending SIG$BURL_PERF_TEST_KILL to the app" >&2; kill -"$BURL_PERF_TEST_KILL" "$app_pid"; sleep 1; fi
 
     # idle: the baseline, no input. The host is sampled across it, and
     # across the scroll and tree windows below (perf/hoststat.sh): the

@@ -50,6 +50,25 @@ program_log() { # <label> <log>
   tail -8 "$2" | sed 's/^/      /'
 }
 
+# What a person needs when the window is gone (plan 1723, the window-death item): two full checks lost the router window
+# and the log said only that it exited nonzero. So this names what happened (died, with the signal or exit status; or no
+# frame, when it exited 0 and drew nothing), keeps the last frame's facts when there is one, and quotes the GL driver lines
+# and the last 40 lines of the window's own stdout and stderr. It only prints. This harness runs the window to completion and
+# has no timeout, so a hung window is the nix build's own timeout, not a verdict here.
+window_report() { # <rc> <log> <png>
+  local rc="$1" log="$2" png="$3" kind detail gl
+  if [ "$rc" -gt 128 ]; then kind=died; detail="killed by signal $((rc - 128)) ($(kill -l $((rc - 128))))"
+  elif [ "$rc" -ne 0 ]; then kind=died; detail="exited with status $rc"
+  else kind="no frame"; detail="exited 0 but wrote no screenshot"; fi
+  echo "    verdict: $kind -- $detail"
+  if [ -s "$png" ]; then frame_facts "last frame (kept at $png)" "$png"; else echo "    last frame: none was written"; fi
+  gl="$(grep -E 'OpenGL|> (Vendor|Renderer|Version)|[Mm]esa|llvmpipe|libgallium' "$log" 2>/dev/null | head -8)"
+  echo "    GL driver lines the window logged:"
+  if [ -n "$gl" ]; then echo "$gl" | sed 's/^/      /'; else echo "      (none: it logged no driver line)"; fi
+  echo "    window log, last 40 lines (stdout and stderr):"
+  tail -40 "$log" 2>/dev/null | sed 's/^/      | /'
+}
+
 t="$(mktemp -d)"
 trap 'kill "${xvfb_pid:-0}" 2>/dev/null || true; rm -rf "$t"' EXIT
 Xvfb -displayfd 3 -screen 0 1280x1024x24 +extension GLX +iglx 3>"$t/display" >"$t/xvfb.log" 2>&1 &
@@ -65,16 +84,18 @@ while IFS=$'\t' read -r name window; do
   png="$out/actual/$name.png"
   rm -f "$png"
   mkdir -p "$t/home-$name"
-  if ! env -i HOME="$t/home-$name" DISPLAY="$display" \
+  rc=0
+  env -i HOME="$t/home-$name" DISPLAY="$display" \
        LIBGL_DRIVERS_PATH="${LIBGL_DRIVERS_PATH:-}" LIBGL_ALWAYS_SOFTWARE=1 \
        BURL_ROUTER_FIXTURE="$spec/fixtures/$name.json" BURL_ROUTER_SCREENSHOT="$png" \
        BURL_ROUTER_FRAMES=3 BURL_ROUTER_WINDOW="$window" \
-       "$router" >"$out/actual/$name.log" 2>&1; then
-    echo "FAIL $name: burl-router exited nonzero"; tail -20 "$out/actual/$name.log" | sed 's/^/    /'
+       "$router" >"$out/actual/$name.log" 2>&1 || rc=$?
+  if [ "$rc" != 0 ]; then
+    echo "FAIL $name: burl-router exited nonzero ($rc)"; window_report "$rc" "$out/actual/$name.log" "$png"
     failed=$((failed + 1)); continue
   fi
   if [ ! -s "$png" ]; then
-    echo "FAIL $name: burl-router left no screenshot"; failed=$((failed + 1)); continue
+    echo "FAIL $name: burl-router left no screenshot"; window_report 0 "$out/actual/$name.log" "$png"; failed=$((failed + 1)); continue
   fi
   cp "$png" "$out/recorded/$name.png"
   # What a person copies into golden/ is already stored the way the

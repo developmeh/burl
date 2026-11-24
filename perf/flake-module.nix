@@ -194,6 +194,18 @@
           touch $out
         '';
 
+        # perf/ui.sh's window report: a stub app killed by SIGSEGV on the launch the
+        # run measures must read "died ... signal 11" with its own words quoted, and
+        # an idle live one "hung", not died. About 70 s (the idle case waits for a
+        # window that never comes).
+        burl-perf-window-death-selftest = pkgs.runCommand "burl-perf-window-death-selftest"
+          { nativeBuildInputs = perfDeps; } ''
+          export LIBGL_DRIVERS_PATH=${pkgs.mesa}/lib/dri
+          export LIBGL_ALWAYS_SOFTWARE=1
+          bash ${./window-death-selftest.sh} ${perfScripts}/perf/ui.sh
+          touch $out
+        '';
+
         # perf/unjudged.sh, `just check`'s reading of the gate's verdict,
         # against stubbed verdicts and builders configs: a maintainer's
         # unjudged gate is red, an outsider's is NOT JUDGED and green, and

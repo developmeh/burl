@@ -130,17 +130,66 @@ back_to() { # <ref.png> <name>: waits for a frame like <ref> (a confirmation clo
 await_roots() { await bash -c '[ "$(phone roots recipes "$HOME/.ssh/$0_ed25519" 2>&1 | tail -1)" = "$1" ]' "$1" "$2"; }
 await_boot() { local until=$((SECONDS + AWAIT_S)); while :; do snap "$t/boot.png"; [ -n "$(regions "$t/boot.png" "$GREY")" ] && return 0; [ "$SECONDS" -ge "$until" ] && return 1; sleep 0.5; done; }
 
+# --- When the window is gone or stops answering ----------------------------------------------------------------
+# Two full checks (batches AX and AZ) lost the window mid-pass and the log could not say why: every press then read "not
+# found in the frame" and the last line said only "the window died". So when the pass fails, or the window is gone, this says
+# what kind of failure it was and keeps the evidence a person needs: died (exit status or signal), hung (alive and not
+# drawing), a blank frame, or alive (the failure is elsewhere); the window's last 40 lines of stdout and stderr; the GL
+# driver lines it logged; and the last screenshot, copied to $OUT. It only prints: it changes no pass or fail. The same
+# report, for the main window, is `window_report` in perf/ui.sh.
+window_report() { # <window log>
+  local log="$1" st="" state="" c0="" c1="" kind="" detail="" last="" facts="" gl=""
+  echo "--- window report (pid $wpid)"
+  if kill -0 "$wpid" 2>/dev/null; then
+    state="$(awk '{print $3}' "/proc/$wpid/stat" 2>/dev/null)"
+    c0="$(awk '{print $14 + $15}' "/proc/$wpid/stat" 2>/dev/null)"; sleep 3
+    c1="$(awk '{print $14 + $15}' "/proc/$wpid/stat" 2>/dev/null)"
+    case "$state" in
+      T|D|Z) kind=hung; detail="alive but in process state $state" ;;
+      *) if [ -n "$c0" ] && [ "$c0" = "$c1" ]; then kind=hung; detail="alive, and it used no CPU in 3 s (a drawing window redraws every couple of seconds)"
+         else kind=alive; detail="running and using CPU: the window did not die, so the failure is in what was pressed or read"; fi ;;
+    esac
+  else
+    wait "$wpid" 2>/dev/null; st=$?
+    if [ "$st" = 127 ]; then kind=died; detail="gone, and its exit status could not be read"
+    elif [ "$st" -gt 128 ]; then kind=died; detail="killed by signal $((st - 128)) ($(kill -l $((st - 128))))"
+    else kind=died; detail="exited with status $st"; fi
+  fi
+  last="$(ls -t "$shots"/*.png 2>/dev/null | head -1)"
+  if [ -n "$last" ]; then
+    facts="$(magick identify -format 'size=%wx%h mean=%[fx:mean] stddev=%[fx:standard_deviation]' "$last" 2>&1)"
+    if [ "$kind" = alive ]; then case "$facts" in *"stddev=0") kind="blank frame"; detail="alive, and its last frame is one flat colour" ;; esac; fi
+  fi
+  echo "verdict: $kind -- $detail"
+  echo "last shot: ${last:-none taken} ${facts:+($facts)}"
+  if [ -n "$last" ] && cp "$last" "$OUT/window-last-shot.png" 2>/dev/null; then echo "  kept as $OUT/window-last-shot.png"; fi
+  # A shot taken after the window went is a blank capture of the empty screen, so the last one that shows something is kept too.
+  for f in $(ls -t "$shots"/*.png 2>/dev/null); do
+    case "$(magick identify -format '%[fx:standard_deviation]' "$f" 2>/dev/null)" in 0|"") continue ;; esac
+    echo "last shot that is not blank: $f"; cp "$f" "$OUT/window-last-nonblank-shot.png" 2>/dev/null && echo "  kept as $OUT/window-last-nonblank-shot.png"; break
+  done
+  gl="$(grep -E 'OpenGL|> (Vendor|Renderer|Version)|[Mm]esa|llvmpipe|libgallium' "$log" 2>/dev/null | head -8)"
+  echo "GL driver lines the window logged:"
+  if [ -n "$gl" ]; then echo "$gl" | sed 's/^/  /'; else echo "  (none: it logged no driver line)"; fi
+  echo "window log, last 40 lines (stdout and stderr):"
+  tail -40 "$log" 2>/dev/null | sed 's/^/  | /'
+  echo "--- end of window report"
+}
+
 "$UI/bin/.burl-router-wrapped" >"$t/window.log" 2>&1 &
 wpid=$!; pids+=($wpid)
 wid="$(xdotool search --sync --pid "$wpid" --name 'burl router' 2>/dev/null | head -1)"
-[ -n "$wid" ] || { cat "$t/window.log"; echo "no window"; exit 1; }
+[ -n "$wid" ] || { cat "$t/window.log"; echo "no window"; window_report "$t/window.log"; exit 1; }
 geo="$(xdotool getwindowgeometry "$wid")"; echo "$geo" | grep -q "Geometry: 840x560" || { echo "FAIL geometry: $geo"; exit 1; }
 pos="$(echo "$geo" | sed -n 's/.*Position: \([0-9-]*\),\([0-9-]*\).*/\1 \2/p')"; wx="${pos% *}"; wy="${pos#* }"
 xdotool windowfocus "$wid" || { echo "FAIL focus"; exit 1; }
-await_boot || { echo "FAIL: the window never drew its list"; exit 1; }
+await_boot || { echo "FAIL: the window never drew its list"; window_report "$t/window.log"; exit 1; }
 
 click 60 120; click 420 266       # select Recipes, open its page (the two fixed positions)
 p0="$(settle page-empty)"
+# A test hook, to prove the window report: PRESSES_TEST_KILL=<signal name> sends that signal to the window here, and the run
+# then has to say what happened to it (burl-router-presses-windowdeath). Unset, nothing happens.
+if [ -n "${PRESSES_TEST_KILL:-}" ]; then echo "test hook: sending SIG$PRESSES_TEST_KILL to the window"; kill -"$PRESSES_TEST_KILL" "$wpid"; sleep 1; fi
 # The finder has to be able to say "nothing": a page with no request has no primary button.
 [ -z "$(primary "$p0")" ] && ok "absence: the empty page has no primary button to find" || fail "the finder found a primary button on the empty page"
 
@@ -277,6 +326,7 @@ same "$r7" "$r8" && fail "Forget changed nothing" || ok "Forget changed the page
 expect_ctl receiving '"forks":2' "after Forget"
 
 kill -0 "$wpid" 2>/dev/null && ok "the window is still running" || fail "the window died"
+[ "$failed" = 0 ] || window_report "$t/window.log"
 echo "shots in $shots"
 if [ "$failed" = 0 ]; then echo "real-display pass: ALL OK"; else echo "real-display pass: FAILURES"; [ -n "${ALWAYS_OK:-}" ] || exit 1; fi
 exit 0
