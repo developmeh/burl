@@ -346,6 +346,47 @@ mkdir -p "$X/adj"
 mut_run_logged 10 "$X/adj/readings.tsv" "$T" "$X/adj/out.log" -- cat /proc/self/oom_score_adj >/dev/null
 check "oom_score_adj: the run is first to go" 1000 "$(cat "$X/adj/out.log" 2>/dev/null)"
 
+# **A spec binary that exits 0 and leaves no JUnit is a crash, not a
+# refusal.** Measured on the box at 0de5fa73: mutating
+# `svg_child.cr:279` (`unless` -> `if`) made `crystal spec` print
+# "U" and stop, exit status 0, no output.xml. `mut_run_outcome` refused
+# the whole run on it, and the run was 124 mutants in. The run cannot say
+# it was killed (nothing failed) or that it survived (nothing ran), which
+# is exactly what CRASHED already means.
+mkdir -p "$X/out-exit0" "$X/out-exit1" "$X/out-green" "$X/out-dnf" "$X/out-short"
+check "outcome: exit 0, no JUnit, affine run"    CRASHED          "$(mut_run_outcome "$X/out-exit0" 0 "" "case exit0" 2>/dev/null)"
+check "outcome: exit 1, no JUnit, affine run"    CRASHED          "$(mut_run_outcome "$X/out-exit1" 1 "" "case exit1" 2>/dev/null)"
+printf '<testsuite><testcase name="a"/><testcase name="b"/></testsuite>' > "$X/out-green/output.xml"
+check "outcome: exit 0 with testcases recorded"  RAN              "$(mut_run_outcome "$X/out-green" 0 "" "case green" 2>/dev/null)"
+check "outcome: the deadline's 124"              DID-NOT-FINISH   "$(mut_run_outcome "$X/out-dnf" 124 "" "case dnf" 2>/dev/null)"
+# A full-suite run held to the baseline's count: green but SHORT of it is
+# still a refusal (nothing here says why fewer examples ran).
+printf '<testsuite><testcase name="a"/></testsuite>' > "$X/out-short/output.xml"
+check "outcome: full run green but short of baseline" ""         "$(mut_run_outcome "$X/out-short" 0 5 "case short" 2>/dev/null)"
+
+# **The loop that reads the sites must not read them from stdin.**
+# `while read ...; done < sites` hands every command in the body the same
+# stdin, so one that reads it eats the sites after it: the run stopped at
+# 124 of 300 and printed "124 mutants" as if that were all of them. The
+# demonstration is the failure itself, on a miniature of the loop; the
+# check that run.sh does it the safe way follows.
+printf 's1\ns2\ns3\ns4\n' > "$X/sites4"
+demo() { # a body that reads stdin, over each way of feeding the loop
+  local mode="$1" n=0 line
+  if [ "$mode" = stdin ]; then
+    while IFS= read -r line; do n=$((n+1)); cat >/dev/null; done < "$X/sites4"
+  else
+    while IFS= read -r -u 3 line; do n=$((n+1)); cat >/dev/null; done 3< "$X/sites4"
+  fi
+  echo "$n"
+}
+eaten="$(demo stdin </dev/null)"
+safe="$(demo fd3 </dev/null)"
+check "stdin loop: a body that reads stdin eats the sites"   1 "$eaten"
+check "stdin loop: fd 3 leaves them all"                     4 "$safe"
+check "run.sh reads its sites from fd 3, not stdin" yes \
+  "$(grep -q '^while IFS=: read -r -u 3 f ln op tok; do' "$here/run.sh" && grep -q '^done 3< "\$SITES_BODY"' "$here/run.sh" && echo yes || echo no)"
+
 # **The refusal branch is NOT tested and that is stated rather than
 # faked.** It fires only when a process survives both TERM and KILL,
 # which a selftest cannot arrange -- KILL is not deliverable-and-ignored

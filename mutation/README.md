@@ -44,6 +44,8 @@ its site named — see both for the run that made this necessary.
 | `run-watch.sh` | probes an unattended run on another box, and asks one burl question when it stops |
 | `systemd` | the user timer and service that run `run-watch.sh`, and an example settings file |
 | `selftest-runner.sh` | a positive control for every branch of those guards |
+| `selftest-sampler.sh` | the sampler's properties: the same seed draws the same sites, a different seed different ones, and backend and ui each get their share |
+| `sample.sh` | the sample a run measures: a seeded, reproducible draw of changed and calibration sites from the whole population |
 | `survivors.sh` | the results of a run → the survivors file |
 | `ratchet.sh` | freshness, audit and delta over that file |
 | `selftest-gate.sh` | every gate refusal, watched failing |
@@ -111,8 +113,10 @@ That is why the guards refuse instead of warning, and why they test for a
   the same artefact.
 - `mut_run_outcome` — a mutant's run, before any failure is compared:
   `DID-NOT-FINISH` on the deadline, **`CRASHED`** when the spec binary
-  died (non-zero exit with no JUnit, or a full run short of the
-  **baseline's** testcase count), a refusal for anything else. A crash
+  died (no JUnit, whatever its exit status: an exit of 0 with no
+  testcase recorded is a crash too; or a full run that exited non-zero
+  short of the **baseline's** testcase count), a refusal for anything
+  else, such as a full run that exits 0 short of that count. A crash
   is a row, never the end of the run, and neither a kill nor a survivor.
 - `mut_write_entry` — the per-mutant build compiles exactly the files
   `crystal spec` does (`spec/**/*_spec.cr`). A `require "./**"` entry

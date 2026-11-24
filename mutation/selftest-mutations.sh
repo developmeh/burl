@@ -220,10 +220,12 @@ try_set 'tag: same tree'    'tag: marker, then a source change|tag: a replaced c
 try 'chain: CRASHED term'    'chain: CRASHED is its own term'  mutation/chain.awk  's| - v\["CRASHED"\]||'
 try 'chain: whole killers'   'chain: a later failure is by assertion'     mutation/chain.awk  's|; for (i=11; i<NF; i++) k=k "\\t" \$i||'
 try 'outcome: deadline'      'outcome: the deadline'      mutation/lib.sh     's|^  if \[ "\$rc" = "124" \]; then echo DID-NOT-FINISH; return 0; fi|  :|'
-try 'outcome: affine crash'  'outcome: an affine run that died' mutation/lib.sh    's|^    if \[ "\$rc" != "0" \]; then$|    if false; then|'
+# The affine crash is one unconditional line since an exit of 0 with no JUnit
+# became a crash too, so its two cases (exit 1, and exit 0) go red together.
+try_set 'outcome: affine crash' 'outcome: an affine run that died|outcome: exit 0 and no JUnit' mutation/lib.sh    's|^    mut_crash_readings "\$jdir" "\$rc" "\$n" "-"; echo CRASHED; return 0$|    :|'
 try 'outcome: baseline count' 'outcome: a full run at the baseline' mutation/lib.sh    's|^    if \[ "\$n" -eq "\$want" \]; then echo RAN; return 0; fi|    :|'
 try 'outcome: full crash'    'outcome: a full run cut short'    mutation/lib.sh     's|^    if \[ "\$rc" != "0" \] && \[ "\$n" -lt "\$want" \]; then|    if false; then|'
-try 'outcome: refusal'       'outcome: exit 0 and no JUnit'     mutation/lib.sh     's|^  return 5$|  echo RAN; return 0|'
+try 'outcome: refusal'       'outcome: a full run short, exit 0' mutation/lib.sh     's|^  return 5$|  echo RAN; return 0|'
 try 'entry: spec names only' 'entry: a non-spec file cannot break it'     mutation/lib.sh     "s#find spec -name '\\*_spec.cr'#find spec -name '*.cr'#"
 try 'entry: hidden paths'    'entry: nothing crystal spec skips'     mutation/lib.sh     "s# -not -path '\\*/\\.\\*'##"
 try 'entry: every spec'      'entry: every spec crystal compiles'  mutation/lib.sh     's#    | LC_ALL=C sort | sed #    | LC_ALL=C sort | sed 1d | sed #'
@@ -371,9 +373,10 @@ try 'tag: a marker (taut)'     'tag: no survivors, no marker' mutation/ratchet.s
 try 'tag: one marker (taut)'   'tag: two markers'          mutation/ratchet.sh   's|if \[ "\$n" != "1" \]; then|if [ "$n" != "$n" ]; then|'
 try 'fresh: opset (taut)'      'fresh: other operator set' mutation/ratchet.sh   's|if \[ "\$opset" != "\$now" \]; then|if [ "$opset" != "$opset" ]; then|'
 try 'audit: undecided (taut)'  'audit: unruled survivors'  mutation/ratchet.sh   's|if \[ "\$undecided" -gt 0 \]; then|if [ "$undecided" -gt "$undecided" ]; then|'
-# The baseline count, compared with itself: every full run reads RAN,
-# so the run cut short is the case that goes red.
-try 'baseline count (taut)'    'outcome: a full run cut short'   mutation/lib.sh       's|if \[ "\$n" -eq "\$want" \]; then echo RAN|if [ "$n" -eq "$n" ]; then echo RAN|'
+# The baseline count, compared with itself: every full run reads RAN, so
+# both runs that fell short of it go red: the one that died of a signal, and
+# the one that exited 0 (which is still refused).
+try_set 'baseline count (taut)' 'outcome: a full run cut short|outcome: a full run short, exit 0' mutation/lib.sh       's|if \[ "\$n" -eq "\$want" \]; then echo RAN|if [ "$n" -eq "$n" ]; then echo RAN|'
 try 'full crash (taut)'        'outcome: a full run cut short'   mutation/lib.sh       's|\[ "\$n" -lt "\$want" \]; then|[ "$n" -lt "$n" ]; then|'
 try 'streak threshold (taut)'  'streak: three quiet crashes refuse'       mutation/lib.sh       's|-ge "\$MUT_CRASH_STREAK_MAX" \]; then|-ge "$((MUT_CRASH_STREAK + 1))" ]; then|'
 try 'stillborn threshold (taut)' 'stillborn: the control runs at the fifth' mutation/lib.sh   's|-ge "\$MUT_STILLBORN_STREAK_MAX" \]; then|-ge "$((MUT_STILLBORN_STREAK + 1))" ]; then|'

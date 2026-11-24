@@ -258,7 +258,11 @@ trap 'git -C "$W" checkout -- . 2>/dev/null || true; rm -f "$W"/backend/spec/__m
 
 printf 'n\tfile\tline\top\ttoken\tlanded\taffine\tbuild\tverdict\tkillers\tsecs\n' > "$OUT/results.tsv"
 n=0; full_left="$FULL_BUDGET"
-while IFS=: read -r f ln op tok; do
+# Read on fd 3, never stdin: every command in the body inherits stdin,
+# and one that reads it (a spec binary, an `ssh`, a `nix develop`) eats the
+# sites after it. Measured at 0de5fa73: the run stopped silently at 124 of
+# 300 sites and printed "124 mutants" as a finished run.
+while IFS=: read -r -u 3 f ln op tok; do
   n=$((n+1))
   case "$f" in backend/*) shard=backend ;; *) shard=ui ;; esac
   affine="$(mut_affine_for "$W" "$f" || true)"
@@ -342,5 +346,5 @@ while IFS=: read -r f ln op tok; do
   # Five STILLBORN in a row build the restored, unmutated tree once.
   sflake="${DEV_ENV[$shard]}"
   mut_stillborn_streak_or_refuse "$verdict" "$W/$shard" "$sflake" "$OUT/control-$n.log" || exit $?
-done < "$SITES_BODY"
+done 3< "$SITES_BODY"
 echo "mutation: $n mutants, results in $OUT/results.tsv"

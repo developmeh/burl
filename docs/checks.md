@@ -135,7 +135,7 @@ The mutation-testing runner, `mutation/`. Its
 
 | Check | Guards | A failure means |
 |---|---|---|
-| `burl-mutation-selftest` | Every refusal of the mutation gate fires and names itself. It then disables each guard in a copy and requires exactly one named case to go red. | A gate guard is broken: `FAIL <label> exited 0; it must refuse`. |
+| `burl-mutation-selftest` | Every refusal of the mutation gate fires and names itself. The sampler draws the same sites for the same seed and gives backend and ui each their share. It then disables each guard in a copy and requires exactly one named case to go red. | A gate guard is broken: `FAIL <label> exited 0; it must refuse`. |
 | `burl-mutation-entry-backend` | The file the runner compiles for each `backend/` mutant still type-checks. | Every backend mutant would be scored as failing to compile, and the run would still exit 0. |
 | `burl-mutation-entry-ui` | The same for `ui/`. | The same, for UI mutants. Often a non-spec file was added under `ui/spec`. |
 

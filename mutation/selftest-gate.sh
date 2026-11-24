@@ -363,8 +363,13 @@ expect_eq 'outcome: a full run at the baseline' RAN            mut_run_outcome "
 # one case, because they are one branch.
 expect_eq 'outcome: a full run cut short'       CRASHED/SEGV \
   bash -c '. "$1/lib.sh"; v="$(mut_run_outcome "$2" 139 5 full)"; printf "%s/%s" "$v" "$(sed -n "s/^# crashed: exit 139, signal //p" "$2/crash.txt")"' _ "$here" "$tmp/o-two"
-expect_refusal 'outcome: exit 0 and no JUnit'   'Neither a finished run' \
-  mut_run_outcome "$tmp/o-none" 0 "" affine
+# An exit of 0 with no JUnit is a crash too, not a refusal (#532: svg_child.cr:279
+# at 0de5fa73 stopped the binary after one character and exited 0, and the old
+# refusal ended a run 124 mutants in). What is still refused is a FULL run that
+# exits 0 but records fewer testcases than the baseline: nothing says why.
+expect_eq 'outcome: exit 0 and no JUnit'     CRASHED        mut_run_outcome "$tmp/o-none" 0   ""  affine
+expect_refusal 'outcome: a full run short, exit 0' 'Neither a finished run' \
+  mut_run_outcome "$tmp/o-two" 0 5 full
 # Crystal's own SIGSEGV handler: `exit 11`, the signal only in the log --
 # the shape the end-to-end run at a4e57272 produced.
 mkdir -p "$tmp/o-segv"; echo '....Invalid memory access (signal 11) at address 0x0' > "$tmp/o-segv/stdout.log"
