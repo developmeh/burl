@@ -39,7 +39,10 @@ module Burl
                      # and builds its responder: `Serve::Host`'s own two
                      # seams, which a spec replaces.
                      @source_address : Proc(String?) = -> { Discovery.source_address },
-                     @responder_for : Proc(Discovery::Advert, Discovery::Responder)? = nil)
+                     @responder_for : Proc(Discovery::Advert, Discovery::Responder)? = nil,
+                     # The `burl-backend` that builds a phone's fork in a child process, as the
+                     # app's panel finds it (`Hosts.fork_exe`); nil builds it in this process.
+                     @fork_exe : String? = nil)
         @entries = {} of String => Entry
         @bound = nil.as(Socket::IPAddress?)
       end
@@ -74,6 +77,12 @@ module Burl
             # window) answers it over the control socket, which is where
             # the router's Accept happens (plan 1629, ROUTER-3).
             pairing: true,
+            # Whether a phone's changes come back in is this notebook's own tick
+            # (plan 1702). A phone's fork request is always allowed, as in the app
+            # (plan 1507, FIX F3): both routes admit only a caller the gate admits.
+            receive_enabled: notebook.receive,
+            forks_enabled: true,
+            fork_exe: @fork_exe,
             home_root: -> { @identity.for_file(database.path) },
             # Stop is per notebook: the proc is closed over this one
             # notebook's id, so `Host` itself knows nothing of it.
@@ -88,6 +97,19 @@ module Burl
           database.close
           raise ex
         end
+      end
+
+      # The `burl-backend` that builds a served fork in a child process (plan 1507,
+      # BUG syncfreeze), found as the app's panel finds it: `BURL_BACKEND` when it
+      # is set, and then only that; otherwise one beside this executable, then
+      # `PATH`. nil when none is found, and the host builds in this process.
+      def self.fork_exe : String?
+        if named = ENV["BURL_BACKEND"]?.presence
+          return File.executable?(named) ? named : nil
+        end
+        beside = Process.executable_path.try { |exe| File.join(File.dirname(exe), "burl-backend") }
+        return beside if beside && File.executable?(beside)
+        Process.find_executable("burl-backend")
       end
 
       # The fingerprint of the host key every notebook is served under.
@@ -153,6 +175,35 @@ module Burl
       def code(name : String) : {String, Int32}
         entry = @entries[name]? || raise Refused.new("#{name} is not being served, so it has no code")
         {entry.gate.code, entry.gate.seconds_remaining}
+      end
+
+      # Notebook `name`: whether a phone's changes come back into it, the changes waiting in it for the
+      # person (what `serve` says it carries), and the forks it holds for a phone.
+      def receiving(name : String) : Receiving
+        entry = entry!(name, "it has nothing to receive")
+        Receiving.new(entry.host.receive_enabled?, Serve.carry_counts(entry.database)[0], held_fork_ids(entry).size)
+      end
+
+      # The forks notebook `name` holds for a phone, newest first.
+      def held_forks(name : String) : Array(HeldFork)
+        entry = entry!(name, "it holds no forks")
+        Fork.held_forks(entry.database).map { |held| HeldFork.new(held.copy_id, held.note, held.created_at, held.consumed_at, held.bytes) }
+      end
+
+      # Forgets one of them; false when it was already gone, or is not one a phone was served.
+      def forget_fork(name : String, copy_id : String) : Bool
+        entry = entry!(name, "it holds no forks")
+        return false unless held_fork_ids(entry).includes?(copy_id)
+        entry.database.forget_copy!(copy_id)
+      end
+
+      private def entry!(name : String, why : String) : Entry
+        @entries[name]? || raise Refused.new("#{name} is not being served, so #{why}")
+      end
+
+      private def held_fork_ids(entry : Entry) : Array(String)
+        served = Fork.served_ids(entry.database)
+        entry.database.published_copies.map(&.copy_id).select { |id| served.includes?(id) }
       end
 
       # Removes `key`'s link from notebook `name` (see `Host#remove_link!`); the

@@ -19,6 +19,14 @@ module Burl
         property remove_go : Box = {0, 0, 0, 0}
         property remove_stop : Box = {0, 0, 0, 0}
         property remove_cancel : Box = {0, 0, 0, 0}
+        # Plan 1702: the Receiving tick and "Held forks...", and the Held forks page's Back, Close and its question.
+        property receive_tick : Box = {0, 0, 0, 0}
+        property forks_open : Box = {0, 0, 0, 0}
+        property held_back : Box = {0, 0, 0, 0}
+        property held_close : Box = {0, 0, 0, 0}
+        property held_cancel : Box = {0, 0, 0, 0}
+        property held_go : Box = {0, 0, 0, 0}
+        getter held_forget = [] of {String, Box}
         getter allow = [] of {String, Box}
         getter reject = [] of {String, Box}
         getter stop = [] of {String, Box}
@@ -27,7 +35,8 @@ module Burl
 
         def clear : Nil
           @back = @detach = @copy_code = @remove_go = @remove_stop = @remove_cancel = {0, 0, 0, 0}
-          {@allow, @reject, @stop, @start, @remove}.each(&.clear)
+          @receive_tick = @forks_open = @held_back = @held_close = @held_cancel = @held_go = {0, 0, 0, 0}
+          {@allow, @reject, @stop, @start, @remove, @held_forget}.each(&.clear)
         end
 
         def self.inside?(box : Box, px : Int32, py : Int32) : Bool
@@ -68,17 +77,48 @@ module Burl
           detach = {width - MARGIN - 130, 58, 130, 30}
           hits.detach = detach
           button(detach, "Detach...", faces)
+          forks = {width - MARGIN - 130 - 10 - 130, 58, 130, 30}
+          hits.forks_open = forks
+          button(forks, page.forks_held > 0 ? "Held forks (#{page.forks_held})..." : "Held forks...", faces)
           address = status.try(&.url_for(page.address)) || page.address
           text(faces.mono, "#{address}    #{page.path}", MARGIN, 96, 12, Palette.muted)
 
           text(faces.bold, "Code to pair a new device", MARGIN, 124, 14, Palette.text)
           code_box(page, faces, hits, 144)
 
+          receiving(page, faces, hits)
+
           y = 214
           y = requests(page, y, bottom - (KEY_H + 56), w, faces, hits)
           keys(page, y, bottom, w, faces, hits, now)
 
           error_lines.each_with_index { |line, i| text(faces.regular, line, MARGIN, bottom + 8 + i * 17, 13, Chrome.error) }
+        end
+
+        # Receiving (plan 1702; frames router-9a to router-9c): the tick that lets other devices send changes back into
+        # this notebook, in the empty space right of the code, and one line on what the choice means. What cannot merge
+        # is never decided here: it waits in the notebook until it is opened in burl, and this says how many.
+        RECEIVING_X = 410
+
+        private def self.receiving(page : PairsPage, faces : Faces, hits : PairsHits) : Nil
+          x = RECEIVING_X
+          text(faces.bold, "Receiving", x, 124, 14, Palette.text)
+          box = {x, 146, 20, 20}
+          outline(box[0], box[1], box[2], box[3], Chrome.border)
+          Raylib.draw_rectangle(box[0] + 4, box[1] + 4, 12, 12, Chrome.ink) if page.receive
+          text(faces.regular, "Let other devices send changes back", x + 30, 149, 13, Palette.text)
+          hits.receive_tick = {x, 142, 380, 28}
+          if page.receive
+            text(faces.regular, "other devices can send changes back into this notebook", x, 176, 12, Chrome.error)
+          else
+            text(faces.regular, "Off: a phone can fetch #{page.name} but not send to it.", x, 176, 12, Palette.muted)
+          end
+          if page.waiting_changes > 0
+            noun = page.waiting_changes == 1 ? "change waits" : "changes wait"
+            text(faces.regular, "#{page.waiting_changes} #{noun} in #{page.name}: open it in burl to decide.", x, 194, 12, Palette.remark)
+          elsif page.receive
+            text(faces.regular, "Changes that cannot merge wait in #{page.name} for burl.", x, 194, 12, Palette.muted)
+          end
         end
 
         # "482 913", the seconds it has left, and Copy.
@@ -147,6 +187,85 @@ module Burl
           more = page.keys.size - shown.size
           text(faces.regular, "and #{more} more", MARGIN, y + shown.size * KEY_H + 6, 13, Palette.muted) if more > 0
           y + shown.size * KEY_H + 12
+        end
+
+        # The Held forks page (plan 1702; frames router-9d, router-9e and router-9f): the forks this notebook holds for a
+        # phone, each with Forget, in place of the pairings page, and Forget's question over it. The wording is the app's
+        # own panel's (`app_held_forks.cr`).
+        CARD_H   = 76
+        CARD_GAP = 12
+
+        def self.held(held : HeldForksPage, width : Int32, height : Int32, faces : Faces, hits : PairsHits) : Nil
+          hits.clear
+          w = width - 2 * MARGIN
+          bottom = height - STATUS_H - 8
+          text(faces.regular, "< #{held.notebook}", MARGIN, 38, 13, Palette.muted)
+          hits.held_back = {MARGIN, 34, 110, 22}
+          text(faces.bold, "#{HeldForksPage::TITLE} #{held.notebook}", MARGIN, 62, 22, Palette.text)
+          y = 100
+          wrap(HeldForksPage::INTRO, w, faces.regular, 13).each do |line|
+            text(faces.regular, line, MARGIN, y, 13, Palette.muted)
+            y += 18
+          end
+          y += 10
+          close = {width - MARGIN - 112, bottom - 32 - 8, 112, 32}
+          hits.held_close = close
+          if held.cards.empty?
+            text(faces.bold, HeldForksPage::EMPTY, MARGIN, y + 14, 14, Palette.text)
+            text(faces.regular, HeldForksPage::EMPTY_HINT, MARGIN, y + 36, 13, Palette.muted)
+          else
+            fit = [(close[1] - 8 - y) // (CARD_H + CARD_GAP), 1].max
+            held.cards.first(fit).each_with_index do |card, i|
+              outline(MARGIN, y, w, CARD_H, Chrome.border_quiet)
+              text(faces.regular, truncate(card.title, w - 140, faces.regular, 16), MARGIN + 14, y + 12, 16, Palette.text)
+              text(faces.regular, card.served_line, MARGIN + 14, y + 36, 12, Palette.muted)
+              text(faces.regular, card.holds_line(i == 0), MARGIN + 14, y + 54, 12, i == 0 ? Palette.remark : Palette.muted)
+              forget = {MARGIN + w - 12 - 100, y + 20, 100, 30}
+              hits.held_forget << {card.copy_id, forget}
+              button(forget, "Forget", faces)
+              y += CARD_H + CARD_GAP
+            end
+            more = held.cards.size - fit
+            text(faces.regular, "and #{more} more", MARGIN, y, 13, Palette.muted) if more > 0
+          end
+          button(close, "Close", faces)
+          if said = held.error || held.notice
+            text(faces.regular, wrap(said, w - 140, faces.regular, 13).first, MARGIN, bottom - 28, 13, held.error ? Chrome.error : Palette.muted)
+          end
+          held_question(held, width, height, faces, hits) unless held.confirming.nil?
+        end
+
+        private def self.held_question(held : HeldForksPage, width : Int32, height : Int32, faces : Faces, hits : PairsHits) : Nil
+          Raylib.draw_rectangle(0, BAR_H + 1, width, height - BAR_H - STATUS_H - 1, Raylib::Color.new(r: 0, g: 0, b: 0, a: 90))
+          w = 580
+          h = 190
+          x = (width - w) // 2
+          y = 160
+          Raylib.draw_rectangle(x, y, w, h, Palette.background)
+          outline(x, y, w, h, Chrome.border)
+          outline(x + 1, y + 1, w - 2, h - 2, Chrome.border)
+          text(faces.bold, held.question, x + 20, y + 20, 15, Palette.text)
+          ty = y + 52
+          wrap(held.question_body, w - 40, faces.regular, 13).each do |line|
+            text(faces.regular, line, x + 20, ty, 13, Palette.text)
+            ty += 18
+          end
+          cancel = {x + w - 20 - 120 - 12 - 120, y + h - 54, 120, 32}
+          go = {x + w - 20 - 120, y + h - 54, 120, 32}
+          hits.held_cancel = cancel
+          hits.held_go = go
+          button(cancel, "Cancel", faces)
+          primary(go, "Forget", faces)
+        end
+
+        # `text` cut with an ellipsis to fit `max` pixels.
+        private def self.truncate(text : String, max : Int32, face : Raylib::Font, size : Int32) : String
+          return text if width_of(face, text, size) <= max
+          cut = text
+          while cut.size > 1 && width_of(face, "#{cut}...", size) > max
+            cut = cut[0, cut.size - 1]
+          end
+          "#{cut}..."
         end
 
         # Frame router-7: the confirmation to remove a link, over the dimmed window. It says in plain words what

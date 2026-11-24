@@ -36,6 +36,7 @@ private def served_client : PairsFakeClient
   client.answers["links"] = JSON.parse(%([{"fingerprint":"SHA256:mbp","name":"pauls-mbp","stopped":false,"last_synced":1795000000},) +
                                        %({"fingerprint":"SHA256:tab","name":"kitchen-tablet","stopped":true,"last_synced":null}]))
   client.answers["code"] = JSON.parse(%({"code":"482913","seconds_left":21}))
+  client.answers["receiving"] = JSON.parse(%({"receive":false,"waiting":0,"forks":0}))
   client
 end
 
@@ -63,7 +64,7 @@ describe Burl::UI::RouterWindow::PairsPage do
     page.error.should be_nil
 
     # It asked each question of this notebook.
-    client.asked.map(&.first).sort.should eq(["code", "links", "pairs"])
+    client.asked.map(&.first).sort.should eq(["code", "links", "pairs", "receiving"])
     client.asked.find! { |(cmd, _)| cmd == "links" }[1].should eq({"name" => "recipes"})
   end
 

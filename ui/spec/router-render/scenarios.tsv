@@ -38,3 +38,10 @@ router-7-remove-link	840x560
 router-7-remove-refused	840x560
 # REVIEW 1693 finding 2: a long notebook name must not run under the state pill beside it.
 router-9-long-name	840x560
+# Plan 1702 (frames router-9a to router-9f on REVIEW 1708): Receiving on the pairings page, and the Held forks page.
+router-9a-receiving-off	840x560
+router-9b-receiving-on	840x560
+router-9c-receiving-waiting	840x560
+router-9d-held-forks	840x560
+router-9e-held-forks-forget	840x560
+router-9f-held-forks-empty	840x560

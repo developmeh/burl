@@ -167,4 +167,42 @@ describe Burl::Router::Settings do
       settings.attach(file).name.should eq("recipes")
     end
   end
+
+  # Plan 1702: whether a notebook takes changes back from phones is saved
+  # per notebook, off until someone ticks it.
+  it "keeps a notebook's receive choice, off by default, through every other change" do
+    with_dir do |dir|
+      settings = Burl::Router::Settings.new(File.join(dir, "config"))
+      settings.attach(make_notebook(dir, "recipes.burl"))
+      settings.attach(make_notebook(dir, "garden.burl"))
+      settings.find("recipes").not_nil!.receive.should be_false
+
+      settings.receive!("recipes", true).receive.should be_true
+      settings.find("recipes").not_nil!.receive.should be_true
+      settings.find("garden").not_nil!.receive.should be_false
+
+      # Pausing and resuming rewrite the notebook; neither may drop the choice.
+      settings.pause!("recipes", true).receive.should be_true
+      settings.pause!("recipes", false).receive.should be_true
+      settings.receive!("recipes", false).receive.should be_false
+    end
+  end
+
+  it "reads a router.json written before receive existed as receive off" do
+    with_dir do |dir|
+      config = File.join(dir, "config")
+      Dir.mkdir_p(config)
+      path = make_notebook(dir, "recipes.burl")
+      File.write(File.join(config, "router.json"),
+        %({"version":1,"notebooks":[{"name":"recipes","path":#{path.to_json},"paused":false}],"lan":false}))
+      Burl::Router::Settings.new(config).find("recipes").not_nil!.receive.should be_false
+    end
+  end
+
+  it "refuses to change the receive choice of a notebook that is not attached" do
+    with_dir do |dir|
+      settings = Burl::Router::Settings.new(File.join(dir, "config"))
+      refused_with(/no notebook named ghost is attached/) { settings.receive!("ghost", true) }
+    end
+  end
 end

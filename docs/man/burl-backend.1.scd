@@ -333,8 +333,9 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 
 	*burl-router* is a window over the same service: it lists the
 	attached notebooks and attaches, detaches and copies an address,
-	starts the service when none answers, and sets and applies the
-	LAN choice below. It comes in the Linux tarball and the Nix package, beside
+	starts the service when none answers, sets and applies the
+	LAN choice below, ticks per notebook whether a phone may send changes
+	back into it, and lists and forgets the forks it holds for phones. It comes in the Linux tarball and the Nix package, beside
 	*burl-ui*. On Linux, *install.sh* and *burl-register-desktop* put it in the
 	applications menu as *burl router*, and *nix run .#install-router* does so
 	for the window alone. The entry does not start the service at login.

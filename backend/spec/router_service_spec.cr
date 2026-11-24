@@ -291,4 +291,55 @@ describe Burl::Router::Control::Client do
       end
     end
   end
+
+  # Plan 1702: the window's Receiving tick. The choice is saved, shown in
+  # the list, and the notebook is served again so the new choice is what
+  # it answers with.
+  it "sets a notebook's receive choice, lists it, and serves the notebook again" do
+    with_dir do |dir|
+      hosting = RecordingHosting.new
+      with_service(dir, hosting) do |_service, client, settings|
+        client.call("attach", {"path" => make_notebook(dir, "recipes.burl")})
+        client.call("list").as_a[0]["receive"].as_bool.should be_false
+
+        reply = client.call("set-receive", {"name" => "recipes", "on" => "true"})
+        reply["receive"].as_bool.should be_true
+        settings.find("recipes").not_nil!.receive.should be_true
+        client.call("list").as_a[0]["receive"].as_bool.should be_true
+        hosting.calls.last(2).should eq(["unserve recipes", "serve recipes"])
+
+        client.call("set-receive", {"name" => "recipes", "on" => "false"})["receive"].as_bool.should be_false
+        client.call("list").as_a[0]["receive"].as_bool.should be_false
+      end
+    end
+  end
+
+  it "does not serve a paused notebook when its receive choice changes" do
+    with_dir do |dir|
+      hosting = RecordingHosting.new
+      with_service(dir, hosting) do |_service, client, _settings|
+        client.call("attach", {"path" => make_notebook(dir, "recipes.burl")})
+        client.call("pause", {"name" => "recipes"})
+        client.call("set-receive", {"name" => "recipes", "on" => "true"})
+        client.call("list").as_a[0]["state"].as_s.should eq("paused")
+        hosting.state("recipes").should be_nil
+      end
+    end
+  end
+
+  it "refuses set-receive for an unknown notebook and for an answer that is not true or false" do
+    with_dir do |dir|
+      with_service(dir) do |_service, client, settings|
+        client.call("attach", {"path" => make_notebook(dir, "recipes.burl")})
+        expect_raises(Burl::Router::Refused, /no notebook named ghost is attached/) do
+          client.call("set-receive", {"name" => "ghost", "on" => "true"})
+        end
+        expect_raises(Burl::Router::Refused, /"on" must be true or false/) do
+          client.call("set-receive", {"name" => "recipes", "on" => "maybe"})
+        end
+        expect_raises(Burl::Router::Refused, /needs "on"/) { client.call("set-receive", {"name" => "recipes"}) }
+        settings.find("recipes").not_nil!.receive.should be_false
+      end
+    end
+  end
 end
