@@ -203,6 +203,7 @@ write_manifest_dir() {
 # A source tree declaring names, each in a chosen spelling.
 #   literal:NAME   -> record_region("NAME", ...)
 #   constant:NAME  -> record_region(SOME_NAME, ...) with no literal
+#   serveband:NAME -> record_in_serve_band("NAME", ...), Pull's and Send's helper
 write_source() {
   local dir="$1"
   shift
@@ -216,6 +217,11 @@ write_source() {
         literal:*)
           echo "      def draw_${spec#literal:} : Nil"
           echo "        record_region(\"${spec#literal:}\", 0, 0, 10, 10)"
+          echo "      end"
+          ;;
+        serveband:*)
+          echo "      def draw_${spec#serveband:} : Nil"
+          echo "        record_in_serve_band(\"${spec#serveband:}\", 0, 0, 10)"
           echo "      end"
           ;;
         constant:*)
@@ -349,6 +355,22 @@ expect 2 "an empty PROMISED is an error, not an empty pass" -- \
 write_regions "$work/other.cr" some_other_name
 expect 1 "a literal that is not promised is refused" -- \
   bash "$promise_check" "$work/other.cr" "$work/literal-src"
+
+# --- a region recorded through `record_in_serve_band` ---------------------
+#
+# Pull's field, its text, its selection and its caret, and Send's line,
+# are recorded through that helper, so the grep above saw none of them
+# and an unpromised one was caught only by the runtime sweep after a full
+# recording (plan 283 backlog, lane-sendui, 2026-11-16). The pair: the
+# helper's name, unpromised, is refused; the same fixture promised passes.
+write_regions "$work/band-unpromised.cr" some_other_name
+write_source "$work/band-src" serveband:recorded_in_a_band
+expect 1 "a region recorded through record_in_serve_band and not promised is refused" -- \
+  bash "$promise_check" "$work/band-unpromised.cr" "$work/band-src"
+
+write_regions "$work/band-promised.cr" recorded_in_a_band
+expect 0 "...and the same region promised is accepted" -- \
+  bash "$promise_check" "$work/band-promised.cr" "$work/band-src"
 
 # --- `--partial`: which half survives an incomplete corpus ---------------
 #

@@ -37,7 +37,9 @@ its site named — see both for the run that made this necessary.
 | `sites.awk` | operator set v1 → one line per mutable site (`-f mask.awk -f sites.awk`) |
 | `strip-heredocs.awk` | blanked heredoc bodies before `sites.awk` saw them; redundant since `mask.awk` masks them, and harmless in the pipeline |
 | `mutate.awk` | applies one mutation at the occurrence `mask.awk` finds (`-f mask.awk -f mutate.awk`) |
-| `affine.sh` | the name-affine spec file for a source file, or nothing |
+| `affine.sh` | the name-affine spec file for a source file (then `affine-map.tsv`), or nothing |
+| `affine-map.tsv` | source file, then the spec file for it, where no name finds one |
+| `selftest-affine.sh` | the map's paths exist and no entry is shadowed |
 | `junit.awk` | failing example **identities** out of `--junit_output` XML |
 | `lib.sh` | the guards — every one refuses rather than warning |
 | `run.sh` | the loop |
