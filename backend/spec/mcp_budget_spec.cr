@@ -53,9 +53,9 @@ end
 # 800, one schema 1,500, all descriptions 28,000, all schemas 25,000 and a
 # total of 55,000 (question M-1 on note 1689, not yet answered).
 private CEILING_INSTRUCTIONS        =  1967
-private CEILING_DESCRIPTIONS        = 41577
+private CEILING_DESCRIPTIONS        = 41411
 private CEILING_SCHEMAS             = 33887
-private CEILING_LONGEST_DESCRIPTION =  1193
+private CEILING_LONGEST_DESCRIPTION =  1143
 private CEILING_LONGEST_SCHEMA      =  3301
 
 describe "burl-mcp's advertised text (plan 1689)" do

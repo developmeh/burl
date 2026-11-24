@@ -1664,20 +1664,18 @@ module Burl
                        "text, author and at, the line it is on now (line, " \
                        "line_text, heading), and line_snapshot, the line as it " \
                        "read when the remark was written. A remark whose line was " \
-                       "deleted is retired: line, line_text and heading are null " \
-                       "and line_snapshot is all there is. Retired remarks are " \
-                       "included unless include_retired is false; a removed remark " \
-                       "is left out unless include_removed is true. The two " \
-                       "defaults are opposite on purpose: include_retired defaults to TRUE, " \
-                       "include_removed to FALSE. retired_count and " \
-                       "removed_count are always the full totals.\n\n" \
+                       "deleted is retired: line, line_text and heading are null. " \
+                       "Retired remarks are listed unless include_retired is " \
+                       "false, and removed ones are left out unless " \
+                       "include_removed is true: include_retired defaults to TRUE, " \
+                       "include_removed to FALSE. retired_count and removed_count " \
+                       "are the full totals.\n\n" \
                        "An author of exactly 32 hex characters is a person; any " \
-                       "other author is an agent. To answer a remark call " \
-                       "burl_annotation_add with its line_stable_id; to take one " \
-                       "out call burl_annotation_remove with its stable_id. " \
-                       "Listing marks the remarks returned as seen, which clears " \
-                       "them from burl_note_read's memo.new_remarks; marked_seen " \
-                       "false means the marks could not be written.\n\n" \
+                       "other author is an agent. Answer a remark with " \
+                       "burl_annotation_add and its line_stable_id; take one out " \
+                       "with burl_annotation_remove. Listing marks the remarks " \
+                       "returned as seen, which clears them from burl_note_read's " \
+                       "memo.new_remarks.\n\n" \
                        "burl_help topic \"tool-details\" has the rest.",
           input_schema: <<-JSON
             {"type":"object",
