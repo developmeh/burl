@@ -587,7 +587,7 @@
       # script run against `window`, a burl-ui package. `strict` makes a
       # failed assertion fail the build; the evidence run (`strict = false`)
       # exits 0 whatever happened, so its log and its shots outlive a failure.
-      routerPresses = { window, strict, name, runs ? 1, await ? "30", burners ? 0 }: pkgs.runCommand name
+      routerPresses = { window, strict, name, runs ? 1, await ? "30", burners ? 0, testKill ? "" }: pkgs.runCommand name
         { nativeBuildInputs = renderDeps ++ [ pkgs.xdotool pkgs.iproute2 pkgs.coreutils pkgs.gnugrep pkgs.gnused pkgs.gawk ];
           UI = window;
           BE = config.packages.burl-backend;
@@ -597,6 +597,7 @@
           RUNS = toString runs;
           AWAIT_S = await;
           BURNERS = toString burners;
+          PRESSES_TEST_KILL = testKill;
         } ''
         export HOME=$TMPDIR OUT=$out
         mkdir -p $out
@@ -2968,6 +2969,35 @@
           grep -q '^FAIL: the phone did not read accepted' $log || fails "the pass did not notice that the phone was never accepted"
           grep -q '^FAIL: after Allow: wanted "200"' $log || fails "the pass did not notice that the router still refuses the key after Allow"
           grep -q '^ok  a waiting request appeared on the page' $log || fails "the window was not driven at all: the failure is not Allow's"
+          # The window is alive in this mutant, so its report must say so and not call it a death.
+          grep -q '^verdict: alive -- ' $log || fails "the report did not say the window was alive on a failure that was not a death"
+          ! grep -q '^verdict: died' $log || fails "the report called a live window dead"
+          touch $out
+        '';
+
+        # A window killed mid-pass (PRESSES_TEST_KILL in drive.sh): the failing log
+        # must say it died, name the signal, and carry the window's own log and the
+        # last shot. A run that is not killed and not failing prints no report, which
+        # `burl-router-presses` shows by staying ALL OK; the selftest above is the case of
+        # a failure with a live window, which must read "alive", not "died".
+        burl-router-presses-windowdeath = let
+          killedRun = routerPresses {
+            window = config.packages.burl-ui; strict = false; name = "burl-router-presses-killed"; await = "5"; testKill = "KILL";
+          };
+        in pkgs.runCommand "burl-router-presses-windowdeath" { } ''
+          log=${killedRun}/log
+          fails() { echo "SELFTEST FAIL: $1"; echo "--- the killed run's log:"; cat $log; exit 1; }
+          grep -q '^test hook: sending SIGKILL to the window' $log || fails "the hook did not fire, so nothing was killed"
+          grep -q '^real-display pass: FAILURES' $log || fails "a pass whose window was killed reported no FAILURES"
+          grep -q '^FAIL: the window died' $log || fails "the pass did not notice that the window died"
+          grep -q '^verdict: died -- killed by signal 9 (KILL)' $log || fails "the report did not name the signal"
+          grep -q '^window log, last 40 lines' $log || fails "the report carries no window log"
+          grep -q '^  | ' $log || fails "the report's window log is empty"
+          grep -q '^GL driver lines the window logged:' $log || fails "the report names no GL driver section"
+          grep -q '^last shot: .*png (size=' $log || fails "the report names no last shot"
+          test -s ${killedRun}/window-last-shot.png || fails "the last shot was not kept in the output"
+          grep -q "^last shot that is not blank: .*png" $log || fails "the report names no last shot that shows something"
+          test -s ${killedRun}/window-last-nonblank-shot.png || fails "the last non-blank shot was not kept in the output"
           touch $out
         '';
       };

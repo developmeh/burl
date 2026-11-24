@@ -68,3 +68,31 @@ if [ -e "$t/compress.calls" ] || grep -q 'recompress\|golden-compress' "$t/log-c
 fi
 [ "$bad" = 0 ] || exit 1
 echo "router render selftest: recording stores each frame through GOLDEN_COMPRESS; a compare run never touches it"
+
+# A window that dies (plan 1723, the window-death item). Two full checks lost the router window and the log said only that it
+# exited nonzero. A stub that logs a driver line and a last complaint on stderr and then kills itself with SIGSEGV (the
+# crash seen in mesa's libgallium) must come out with the signal named, the driver line and the complaint quoted, and the
+# verdict "died"; and the stub that draws and exits 0 (router-ok above) must print no report at all.
+cat > "$t/router-segv" <<STUB
+#!$bash_bin
+echo "INFO: GL: OpenGL device information:" >&2
+echo "INFO:     > Renderer: llvmpipe (LLVM 21.1.0, 256 bits)" >&2
+echo "INFO:     > Version:  4.5 (Core Profile) Mesa 26.1.6" >&2
+echo "burl-router: drawing frame 2 when the driver faulted" >&2
+kill -SEGV \$\$
+STUB
+chmod +x "$t/router-segv"
+bash "$run" "$t/router-segv" "$spec" "$t/out-segv" >"$t/log-segv" 2>&1
+wantd() { # <description> <fixed string>
+  if ! grep -qF -- "$2" "$t/log-segv"; then echo "FAIL selftest: a window killed by SIGSEGV: the output lacks $1 ($2)"; bad=$((bad + 1)); fi
+}
+wantd "the verdict and the signal" "verdict: died -- killed by signal 11 (SEGV)"
+wantd "the exit status" "burl-router exited nonzero (139)"
+wantd "the driver's renderer line" "> Renderer: llvmpipe"
+wantd "the driver's version line" "Mesa 26.1.6"
+wantd "the window's own last words" "| burl-router: drawing frame 2 when the driver faulted"
+if grep -qF "window log, last 40 lines" "$t/log-cmp"; then
+  echo "FAIL selftest: a run whose window drew and exited 0 printed a window report"; bad=$((bad + 1))
+fi
+[ "$bad" = 0 ] || { echo "--- run.sh output:"; sed 's/^/    /' "$t/log-segv" | head -30; exit 1; }
+echo "router render selftest: a window killed by SIGSEGV is reported as died, with the signal, the driver lines and its own log; a clean run prints none"
