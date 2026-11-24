@@ -97,6 +97,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         // this page, began it in the last second: a click that reaches a
         // freshly loaded page with no touch of its own is dropped (TapGate
         // says why). GENERATION is the page's number from TapGate.
+        // TAP-DOWN is load-bearing (STRAYTAP, RESULTS 1709): a touch that lands in the
+        // ~40 ms while an answer replaces the page reaches the new page as a pointerup and
+        // a trusted click with no pointerdown, which only this check drops.
         const val TAP_JS = """
             document.querySelectorAll('section.burl-question[data-burl-note] li[data-burl-option]')
               .forEach(function (li) {
