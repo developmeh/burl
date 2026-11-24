@@ -51,6 +51,14 @@ stable id. *stats*, *tasks*, *export*, *snapshot*, *fork* and *absent* write one
 JSON object per line to stdout rather than a table, so their output
 composes with *jq*(1) or a script.
 
+*open*, *conflicts*, *copies*, *guidance* _PATH_ _NOTE_ *show*, *stats*,
+*tasks*, *export*, *publish-html*, *related* and *absent* only read
+_PATH_. They open it read-only, so reading a notebook never changes it
+and never prunes its checkpoints. A notebook saved by an older burl is
+refused in one line, because opening it would migrate it; open it in
+burl once, then try again. A file that is not a notebook at all is
+refused in one line by every verb that opens a file.
+
 Every option is written *--name=*_value_ and may sit anywhere after the
 verb. There are no bare switches: a boolean option takes *true* or
 *false*. An option the verb does not know, one with no value, or one

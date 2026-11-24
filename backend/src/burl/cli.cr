@@ -426,7 +426,7 @@ module Burl
       # names it; a backtrace would bury that sentence.
 
 
-    rescue e : Import::Error | Fork::Error | Conflicts::Error | Merkle::UnreadableNote | Merkle::Diff::NoProgress | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Database::OpenBusy | WriteRefused | UnknownSchemaRefused | NewerFileRefused | HeldElsewhereRefused | ReplacedRefused | PathEmptyRefused | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Attachments::DigestMismatch | Socket::BindError | Router::Refused | Router::Settings::Unreadable | BadArgument | HotJournal | ReadOnlyFolder | WalWithoutShm | NotANotebook
+    rescue e : Import::Error | Fork::Error | Conflicts::Error | Merkle::UnreadableNote | Merkle::Diff::NoProgress | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Database::OpenBusy | WriteRefused | UnknownSchemaRefused | NewerFileRefused | HeldElsewhereRefused | ReplacedRefused | PathEmptyRefused | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Attachments::DigestMismatch | Socket::BindError | Router::Refused | Router::Settings::Unreadable | BadArgument | HotJournal | ReadOnlyFolder | WalWithoutShm | NotANotebook | OlderNotebook
       stderr.puts "burl-backend: #{refusal_line(e)}"
       REFUSED
     end
@@ -506,14 +506,29 @@ module Burl
       end
     end
 
-    # A file `report` was given that is not a burl notebook: it has no
-    # SQLite header. Met before anything is opened, so SQLite's own "file
-    # is not a database" never reaches the person as a backtrace (plan 285,
-    # Q20). One sentence that names the file and says what to change.
+    # PATH is a file that is not a notebook: not empty, and not starting
+    # with SQLite's header. SQLite would say "file is not a database" from
+    # inside whichever call first read it, with a backtrace, so every verb
+    # that opens a file asks `.require_notebook_file!` first (plan 285,
+    # Q19 and Q20). One sentence that names the file and says what to
+    # change. PURPOSE is what the verb does with it: `report` compares,
+    # every other verb reads.
     class NotANotebook < Exception
-      def initialize(path : String)
-        super("#{path} is not a burl notebook, so there is nothing to compare: give report a " \
-              "notebook file, such as one saved from burl")
+      def initialize(path : String, purpose : String = "read")
+        super("#{path} is not a burl notebook, so there is nothing to #{purpose}: " \
+              "give #{purpose == "compare" ? "report" : "burl-backend"} a notebook file, " \
+              "such as one saved from burl")
+      end
+    end
+
+    # PATH is a notebook one format behind this build, met by a verb that
+    # only reads. Opening it would migrate it and save, and the save prunes
+    # checkpoints, so the verb stops (plan 285, REVIEW 1604 Q19).
+    class OlderNotebook < Exception
+      def initialize(path : String, stamped : Int32)
+        super("#{path} is an older notebook (format v#{stamped}; this burl-backend reads " \
+              "v#{Migrate::CURRENT_VERSION}), and reading it would migrate it, so nothing was read " \
+              "or written: open it in burl once, then try again")
       end
     end
 
@@ -576,7 +591,7 @@ module Burl
     end
 
     private def self.count(path : String, stdout : IO) : Int32
-      with_database(path) { |db| count_line(db, path, stdout) }
+      with_reader(path) { |db| count_line(db, path, stdout) }
     end
 
     private def self.count_line(db : Database, path : String, stdout : IO) : Int32
@@ -595,19 +610,8 @@ module Burl
     # on it. Any write added there breaks this guarantee, and cli_spec's
     # "leaves an older-schema PATH byte-identical" with it.
     private def self.report(path : String, copy : String, stdout : IO) : Int32
-      {path, copy}.each { |file| require_notebook_file!(file) }
+      {path, copy}.each { |file| require_notebook_file!(file, "compare") }
       with_source(path) { |db| render_report(db.import_report(copy), path, copy, stdout) }
-    end
-
-    # A file that exists and starts with something other than SQLite's
-    # header is not a notebook. An empty file passes: SQLite reads a
-    # zero-byte file as an empty database, as `report` always has. A
-    # missing file is `Database::NotFoundError`'s business, further in.
-    private def self.require_notebook_file!(path : String) : Nil
-      return unless File.file?(path)
-      return if File.size(path).zero?
-      head = File.open(path, &.gets(16)) || ""
-      raise NotANotebook.new(path) unless head == "SQLite format 3\0"
     end
 
     # Written as a pure function of a `Report` so a spec can hand it one
@@ -699,6 +703,7 @@ module Burl
 
     # Do the drain.
     private def self.merge(path : String, copy : String, stdout : IO) : Int32
+      require_notebook_file!(copy)
       with_database(path) do |db|
         result = db.import_from!(copy)
 
@@ -770,7 +775,7 @@ module Burl
     # either as an empty string would make it indistinguishable from a
     # side whose text really is empty, which is a thing a person can type.
     private def self.conflicts(path : String, stdout : IO) : Int32
-      with_database(path) do |db|
+      with_reader(path) do |db|
         pending = db.pending_conflicts
         if pending.empty?
           stdout.puts "no conflicts"
@@ -841,7 +846,7 @@ module Burl
     private def self.copies(rest : Array(String), stdout : IO, stderr : IO) : Int32
       return usage(stderr) unless rest.size == 1
       path = rest[0]
-      with_database(path) do |db|
+      with_reader(path) do |db|
         rows = db.published_copies
         if rows.empty?
           stdout.puts "no published copies"
@@ -1064,7 +1069,7 @@ module Burl
     # the outer levels are where the prohibitions live.
     private def self.guidance_verb(path : String, note_ref : String, verb : String,
                                    stdout : IO, stderr : IO) : Nil
-      with_database(path) do |db|
+      with_guidance_db(path, verb) do |db|
         notes = Notes.new(db.db)
         # `resolve_note` raises `BadArgument` on a name that is neither
         # an id nor a stable id, which the caller already renders.
@@ -1185,7 +1190,7 @@ module Burl
       positional, _ = options(argv, %w[])
       return usage(stderr) unless positional.size == 1
 
-      with_database(positional[0]) do |db|
+      with_reader(positional[0]) do |db|
         render_stats(Stats.of(db), stdout)
       end
     end
@@ -1394,7 +1399,7 @@ module Burl
       source = task_source(opts)
       note_id = integer(opts, "note")
 
-      with_database(positional[0]) do |db|
+      with_reader(positional[0]) do |db|
         found =
           if note_id
             # `Tasks#of` would answer this in one round trip and is
@@ -1458,7 +1463,7 @@ module Burl
       return usage(stderr) unless positional.size == 2
       depth = depth_of(opts)
 
-      with_database(positional[0]) do |db|
+      with_reader(positional[0]) do |db|
         notes = Notes.new(db.db)
         note = resolve_note(notes, positional[1])
         write_note(stdout, note)
@@ -1500,7 +1505,7 @@ module Burl
       raise BadArgument.new("--base-url is only used with --links=absolute") if links == "relative" && base_url
       depth = opts.has_key?("depth") ? depth_of(opts) : Database::HTML_EXPORT_MAX_DEPTH
 
-      with_database(positional[0]) do |db|
+      with_reader(positional[0]) do |db|
         root_id = opts["root"]?.try { |argument| resolve_note(Notes.new(db.db), argument).id }
         db.export_html(positional[1], root_id, depth, links == "absolute", base_url)
         stdout.puts positional[1]
@@ -1773,7 +1778,7 @@ module Burl
       # names nothing is the one refusal available for free, and getting
       # it out of the way keeps a typo from being announced to a host
       # and from putting a line on stdout ahead of the refusal.
-      with_database(positional[0]) do |db|
+      with_reader(positional[0]) do |db|
         identity = host_identity(positional[1], code, flags, stdout)
         answer = Serve::Client.roots(positional[1], code, identity)
         shared = answer.shared_with(db.merkle.roots.map(&.hash))
@@ -1955,7 +1960,7 @@ module Burl
       positional, _flags = options(argv, [] of String)
       return usage(stderr) unless positional.size == 1
 
-      with_database(positional[0]) do |db|
+      with_reader(positional[0]) do |db|
         Serve::Rehydrate.plan(db).each do |handle|
           stdout.puts(JSON.build { |json| handle.to_json(json) })
         end
@@ -2450,11 +2455,43 @@ module Burl
     end
 
     private def self.with_database(path : String, &)
+      require_notebook_file!(path)
       db = Database.open(path)
       begin
         yield db
       ensure
         db.close
+      end
+    end
+
+    # A file that exists, has bytes, and does not start with SQLite's
+    # header is not a notebook. An empty file passes, as it always did:
+    # SQLite reads it as an empty database. A missing file is not this
+    # check's to report (`Database::NotFoundError` says it).
+    def self.require_notebook_file!(path : String, purpose : String = "read") : Nil
+      return unless File.file?(path)
+      return if File.size(path).zero?
+      raise NotANotebook.new(path, purpose) unless Migrate.stamped_version(path)
+    end
+
+    # PATH for a verb that only reads it: opened `.with_source`, never
+    # migrated, and refused in one line when it is older than this build,
+    # because the verbs that use it read the current schema (plan 285,
+    # REVIEW 1604 Q19). A newer file is left to the open, as before.
+    private def self.with_reader(path : String, &)
+      require_notebook_file!(path)
+      if File.file?(path) && (stamped = Migrate.stamped_version(path)) && stamped < Migrate::CURRENT_VERSION
+        raise OlderNotebook.new(path, stamped)
+      end
+      with_source(path) { |db| yield db }
+    end
+
+    # `guidance show` reads and its siblings write, through one dispatch.
+    private def self.with_guidance_db(path : String, verb : String, &)
+      if verb == "show"
+        with_reader(path) { |db| yield db }
+      else
+        with_database(path) { |db| yield db }
       end
     end
 
@@ -2493,6 +2530,7 @@ module Burl
     # the `-wal` is there and can be read (so it can be copied), the `-shm`
     # is not, and the folder is not writable (CANTOPENWAL).
     private def self.with_source(path : String, &)
+      require_notebook_file!(path)
       db = open_source(path)
       begin
         yield db
