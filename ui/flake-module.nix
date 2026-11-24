@@ -240,7 +240,7 @@
       # just supply the environment.
       # openssh: a scenario with `external/<name>.agent` signs through a
       # throwaway ssh-agent (plan 411 ID1-ROOT, harness.sh).
-      renderDeps = [ pkgs.imagemagick pkgs.openssh ]
+      renderDeps = [ pkgs.imagemagick pkgs.openssh pkgs.oxipng ]
         ++ lib.optionals isLinux [
         pkgs.xorg-server # Xvfb, built with glx
         pkgs.xdpyinfo # to wait for the server and confirm GLX
@@ -737,6 +737,7 @@
         TEMPDIR_CHECK=${./spec/render/tempdir-check.sh} \
         REGIONS_CR=${./src/burl_ui/regions.cr} \
         DIFF_PIXELS=${./spec/render/diff-pixels.sh} \
+        GOLDEN_COMPRESS=${./spec/render/golden-compress.sh} \
         ${lib.optionalString (!goldenFromArg) "GOLDEN_DIR=${./spec/render/golden}"} \
         OUT_DIR=${outDir} \
         bash ${./spec/render/parallel.sh} &
@@ -1023,6 +1024,7 @@
         export HOME=$TMPDIR
         export LIBGL_DRIVERS_PATH="${pkgs.mesa}/lib/dri"
         export LIBGL_ALWAYS_SOFTWARE=1
+        export GOLDEN_COMPRESS=${./spec/render/golden-compress.sh}
         export DIFF_PIXELS=${./spec/render/diff-pixels.sh}
         bash ${./spec/router-render/run.sh} ${routerClient}/bin/burl-router ${./spec/router-render} $out record
       '';
@@ -2354,6 +2356,30 @@
           bash ${./spec/render/diff-pixels-selftest.sh} ${./spec/render/diff-pixels.sh}
           touch $out
         '';
+
+        # Every golden is stored the way `oxipng -o 4 --strip safe` stores it
+        # (plan 1716, GOLDZIP-1): raylib writes PNGs with weak compression,
+        # and every re-recording keeps the weak bytes in history. Fails on
+        # any PNG under ui/spec that oxipng would still shrink, fixtures
+        # excepted: they are inputs, compared byte for byte. The PNGs are
+        # found by being PNGs, so a golden directory added tomorrow is
+        # covered without a list to forget. The selftest runs first and
+        # shows the guard red on a raw frame, green on the same frame
+        # recompressed with identical pixels, blind to fixtures, and
+        # refusing a directory with nothing in it.
+        burl-golden-compressed =
+          let
+            specPngs = lib.fileset.toSource {
+              root = ./spec;
+              fileset = lib.fileset.fileFilter (f: f.hasExt "png") ./spec;
+            };
+          in
+          pkgs.runCommand "burl-golden-compressed"
+            { nativeBuildInputs = [ pkgs.oxipng pkgs.imagemagick ]; } ''
+            bash ${./spec/render/golden-compressed-selftest.sh} ${./spec/render/golden-compress.sh}
+            GOLDEN_COMPRESS_VERBOSE=1 bash ${./spec/render/golden-compress.sh} check ${specPngs}
+            touch $out
+          '';
 
         # The overlay invariant's standing positive control (#572): a frame
         # KNOWN to overhang a reserved strip, which the rule must fail by

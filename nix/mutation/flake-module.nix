@@ -89,6 +89,7 @@
           export HOME=$TMPDIR
           timeout 600 bash mutation/selftest-gate.sh
           timeout 600 bash mutation/selftest-runner.sh
+          timeout 600 bash mutation/selftest-sampler.sh
           bash mutation/selftest-mutations.sh
           touch $out
         '';

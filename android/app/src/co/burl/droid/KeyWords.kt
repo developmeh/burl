@@ -115,12 +115,40 @@ object KeyWords {
 
     fun stoppedTitle(home: String): String = "$home no longer accepts this phone"
 
-    fun stoppedLine(home: String, pending: Int): String {
-        val said = "This phone’s key was stopped in $home’s Serve panel. Nothing was sent."
+    // The same test as SyncWords.servedByRouter, a second copy because the key words are compiled and tested
+    // without SyncWords (android/flake-module.nix, "key words"); KeyWordsTest holds both ends of it.
+    private fun viaRouter(address: String): Boolean = address.contains("/n/")
+
+    // `address` is the one the phone syncs with: a router's has /n/ in it, and its Stop is on the notebook's
+    // Pairings page in the router window, not in a Serve panel.
+    fun stoppedLine(home: String, pending: Int, address: String = ""): String {
+        val where = if (viaRouter(address)) "router window" else "Serve panel"
+        val said = "This phone’s key was stopped in $home’s $where. Nothing was sent."
         return when {
             pending == 1 -> "$said\n\n1 answer waits on this phone. It goes home with the first sync $home accepts."
             pending > 1 -> "$said\n\n$pending answers wait on this phone. They go home with the first sync $home accepts."
             else -> said
         }
     }
+
+    // "What stopped means": the three lines of k8's help sheet.
+    fun stoppedHelpLines(home: String, name: String, address: String = ""): List<String> =
+        if (viaRouter(address)) listOf(
+            "Someone pressed Stop beside $name on the notebook’s Pairings page in $home’s router window.",
+            "Until Start is pressed there, $home does not allow this phone’s syncs. Nothing is lost: answers wait here.",
+            "Only $home can start it again: open the router window there, press Pairings..., and press Start beside $name.",
+        ) else listOf(
+            "Someone pressed Stop beside $name in $home’s Serve panel.",
+            "Until Start is pressed there, $home does not allow this phone’s syncs. Nothing is lost: answers wait here.",
+            "Only $home can start it again: open burl there, then Serve, and press Start beside $name.",
+        )
+
+    // Under the pair screen's code boxes: where home shows the code, by the address typed so far. With nothing typed
+    // yet it cannot know, so it names both places.
+    fun codeHint(address: String): String =
+        "Six digits that change every 30 s, shown " + when {
+            address.isBlank() -> "in home’s Serve panel, or on the notebook’s Pairings page in the router window."
+            viaRouter(address) -> "on the notebook’s Pairings page in the router window."
+            else -> "in home’s Serve panel."
+        }
 }

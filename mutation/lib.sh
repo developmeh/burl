@@ -597,9 +597,14 @@ mut_run_outcome() {
     fi
   else
     if [ "$n" -ge 1 ]; then echo RAN; return 0; fi
-    if [ "$rc" != "0" ]; then
-      mut_crash_readings "$jdir" "$rc" "$n" "-"; echo CRASHED; return 0
-    fi
+    # No testcase recorded is a crash whatever the exit status says. An
+    # exit of 0 with no JUnit is the same fact as an exit of 1 with none:
+    # nothing ran to a result. Measured on the box at 0de5fa73,
+    # `svg_child.cr:279` flipped to `if` stops the binary after one
+    # character of output and exits 0, and refusing there ended a run
+    # 124 mutants in. Neither a kill (nothing failed) nor a survivor
+    # (nothing passed), which is what CRASHED already is.
+    mut_crash_readings "$jdir" "$rc" "$n" "-"; echo CRASHED; return 0
   fi
   echo "mutation: REFUSING -- $what exited $rc and recorded $n testcase(s)" \
        "${want:+against a baseline count of $want}. Neither a finished run nor a" \

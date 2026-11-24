@@ -63,6 +63,7 @@ must be true of the frame, such as which row is selected.
 | `burl-render-census` | Every scenario has a non-empty `.rules` file, and no `.rules` file or golden is left without a scenario. | A scenario would be compared by pixels alone, or an orphan file would never be compared. |
 | `burl-render-harness` | Each refusal of the render harness fires for its own reason: no screenshot, a blank frame, no manifest, no `.rules`, a size mismatch. A selftest, with stub binaries. | The harness would accept a run it should refuse. |
 | `burl-diff-pixels-selftest` | The harness's pixel counter: one changed pixel counts as one. | The counter miscounts, so a small regression could read as zero. |
+| `burl-golden-compressed` | Every golden PNG under `ui/spec` is stored the way `oxipng -o 4 --strip safe` stores it, fixtures excepted. Its selftest shows the guard red on a raw frame, green on the same frame recompressed with identical pixels, and blind to fixtures. | A golden was recorded or edited without going through `ui/spec/render/golden-compress.sh`, so history keeps the weak compression. Run `bash ui/spec/render/golden-compress.sh compress <the files it names>`. |
 | `burl-logged-run` | The wrapper that `just box-goldens` and `just box-render` run the harness in copies its log to the build log while the harness runs, and leaves `$out/log` exactly as the harness wrote it. | A long recording writes nothing until it ends, so burl-route's stall watchdog kills it as a hang. Or `$out/log` changed, which the scripts that read it would misread. |
 | `burl-tempdir-check-selftest` | The gate that refuses render output carrying a build's temporary path fires when it should and only then. | That gate went blind or fires on everything. |
 | `burl-covered-rule-selftest` | The rule that one region must not be painted over by another catches a frame known to be wrong. | The covered-region rule stopped catching it, or fails a valid frame. |
@@ -135,7 +136,7 @@ The mutation-testing runner, `mutation/`. Its
 
 | Check | Guards | A failure means |
 |---|---|---|
-| `burl-mutation-selftest` | Every refusal of the mutation gate fires and names itself. It then disables each guard in a copy and requires exactly one named case to go red. | A gate guard is broken: `FAIL <label> exited 0; it must refuse`. |
+| `burl-mutation-selftest` | Every refusal of the mutation gate fires and names itself. The sampler draws the same sites for the same seed and gives backend and ui each their share. It then disables each guard in a copy and requires exactly one named case to go red. | A gate guard is broken: `FAIL <label> exited 0; it must refuse`. |
 | `burl-mutation-entry-backend` | The file the runner compiles for each `backend/` mutant still type-checks. | Every backend mutant would be scored as failing to compile, and the run would still exit 0. |
 | `burl-mutation-entry-ui` | The same for `ui/`. | The same, for UI mutants. Often a non-spec file was added under `ui/spec`. |
 

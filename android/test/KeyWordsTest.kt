@@ -77,6 +77,33 @@ fun main() {
     check("k8's line, one answer", KeyWords.stoppedLine("nixos", 1),
         "This phone’s key was stopped in nixos’s Serve panel. Nothing was sent.\n\n" +
             "1 answer waits on this phone. It goes home with the first sync nixos accepts.")
+    // The same stop on a router-served notebook (its address has /n/ in it): Stop is beside the key on the
+    // notebook's Pairings page in the router window, not in a Serve panel.
+    val routerAddress = "http://127.0.0.1:7374/n/garden/"
+    check("k8's line on a router", KeyWords.stoppedLine("nixos", 0, routerAddress),
+        "This phone’s key was stopped in nixos’s router window. Nothing was sent.")
+    check("k8's line on a Serve panel is as it was", KeyWords.stoppedLine("nixos", 0, "http://h:7373"),
+        KeyWords.stoppedLine("nixos", 0))
+    check("k8's sheet on a router names the Pairings page and no Serve",
+        KeyWords.stoppedHelpLines("nixos", "Galaxy S24", routerAddress).let { lines ->
+            lines.any { it.contains("Pairings page in nixos’s router window") } && lines.none { it.contains("Serve") } }, true)
+    check("k8's sheet on a Serve panel is as it was", KeyWords.stoppedHelpLines("nixos", "Galaxy S24", "http://h:7373"),
+        listOf(
+            "Someone pressed Stop beside Galaxy S24 in nixos’s Serve panel.",
+            "Until Start is pressed there, nixos does not allow this phone’s syncs. Nothing is lost: answers wait here.",
+            "Only nixos can start it again: open burl there, then Serve, and press Start beside Galaxy S24.",
+        ))
+    check("the pair screen's code hint, router", KeyWords.codeHint(routerAddress),
+        "Six digits that change every 30 s, shown on the notebook’s Pairings page in the router window.")
+    check("the pair screen's code hint, Serve", KeyWords.codeHint("http://h:7373"),
+        "Six digits that change every 30 s, shown in home’s Serve panel.")
+    check("the pair screen's code hint with no address yet names both places", KeyWords.codeHint(""),
+        "Six digits that change every 30 s, shown in home’s Serve panel, or on the notebook’s Pairings page in the router window.")
+    check("a blank-looking address names both places too", KeyWords.codeHint("  "), KeyWords.codeHint(""))
+    check("typing a router path after a host changes the hint from the Serve one to the router's",
+        listOf(KeyWords.codeHint("h:7374"), KeyWords.codeHint("http://h:7374/n/work/")),
+        listOf("Six digits that change every 30 s, shown in home’s Serve panel.",
+            "Six digits that change every 30 s, shown on the notebook’s Pairings page in the router window."))
     check("k8's line, three answers", KeyWords.stoppedLine("nixos", 3).substringAfter("\n\n"),
         "3 answers wait on this phone. They go home with the first sync nixos accepts.")
 

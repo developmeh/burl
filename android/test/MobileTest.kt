@@ -177,6 +177,20 @@ fun main() {
         b3Off.act == SyncWords.Act.TRY_AGAIN && b3Off.why == SyncWords.Why.RECEIVE_OFF)
     check("receiving off's sheet names B4's box", SyncWords.receiveHelp("Nixos Dev Box").any {
         it.contains("“Let other devices send changes back”") })
+    // A notebook a router serves has no Serve panel: its address has /n/ in it, and the setting is the Receiving
+    // tick on the notebook's Pairings page in the router window.
+    val routerOff = SyncWords.refusalBanner("receive-off", "x", "Nixos", "http://127.0.0.1:7374/n/garden/", 0, 1)
+    check("router receiving off: same title", routerOff.title == "Nixos is not taking changes")
+    check("router receiving off: says where Receiving is, not the Serve panel",
+        routerOff.line == "Tick Receiving on its Pairings page in the router window. 1 answer waits on this phone.")
+    check("router receiving off: Try again, and what to change there",
+        routerOff.act == SyncWords.Act.TRY_AGAIN && routerOff.why == SyncWords.Why.RECEIVE_OFF)
+    check("router receiving off's sheet names the router window and no Stop", SyncWords.receiveHelp("Nixos", "http://127.0.0.1:7374/n/garden/").let { steps ->
+        steps.any { it.contains("router window") } && steps.any { it.contains("“Let other devices send changes back”") } &&
+            steps.none { it.contains("Serve") || it.contains("Stop") } })
+    check("the Serve panel's sheet is as it was", SyncWords.receiveHelp("Nixos Dev Box", "http://192.168.1.42:7373").let { steps ->
+        steps == SyncWords.receiveHelp("Nixos Dev Box") && steps.any { it.contains("Press Stop") } })
+    check("a router address is told from a Serve address", SyncWords.servedByRouter("http://h:7374/n/garden/") && !SyncWords.servedByRouter("http://h:7373"))
     val b3Other = SyncWords.refusalBanner("no-common-root", "the host answered 409: the drain was refused: no common root",
         "Nixos Dev Box", "http://192.168.1.42:7373", 0, 1)
     check("no shared history: home holds another copy", b3Other.title == "Nixos Dev Box holds another copy")
@@ -258,6 +272,14 @@ fun main() {
         "The machine at 192.168.1.42:7373 answered, but not as burl: something at that address closed the connection " +
         "without answering. On the machine at 192.168.1.42:7373, open burl’s Serve, tick “Allow connections from other " +
         "devices”, then Start.")
+    eq("c6, router: closed without answering names the router window's LAN box",
+        SyncWords.connectProblem("Unexpected end of http response", "Desk", "http://192.168.1.42:7374/n/garden/"),
+        "Desk answered, but not as burl: something at that address closed the connection without answering. " +
+        "On Desk, open the router window, tick “Allow connections from other devices on this network (LAN)”, then Restart the service.")
+    eq("unreachable causes on a Serve address", SyncWords.unreachableCauses("http://h:7373").last(),
+        "burl is not serving on the laptop: open burl there and turn on Serve.")
+    eq("unreachable causes on a router address", SyncWords.unreachableCauses("http://h:7374/n/garden/").last(),
+        "The router is not running on the laptop: open the router window there and press Start the service now.")
     eq("c6, no name: no forks", SyncWords.connectProblem("the host answered 403: forking is disabled on this host", null, ADDR),
         "On the machine at 192.168.1.42:7373, Serve does not share notebooks: run it from burl, not burl-backend serve.")
     eq("c6, no name: headless", SyncWords.connectProblem("the host answered 409: this serve has no window to accept a pair on: " +
