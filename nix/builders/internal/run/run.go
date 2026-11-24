@@ -108,6 +108,9 @@ func (w *World) Run() int {
 		return 2
 	}
 	w.reservations = rs
+	if kind == "boxstore" { // rule:runboxstore
+		return w.boxstore()
+	}
 	if kind == "boxcheck" || kind == "boxbuild" {
 		return w.remote(kind)
 	}
@@ -280,6 +283,78 @@ func (w *World) local(kind string) int {
 	}
 }
 
+// boxstore is the counted box-only route (plan 1352, BOXSTORE): the
+// hand-typed `nix build --eval-store auto --store ssh-ng://<box> <attr>`
+// that ROUTEPIN's refusal sends a lane to, with a box pool slot held while
+// it runs. It never asks the desktop, so no spill builder can refuse it,
+// and the store flags are its own, so nix hands nothing to /etc/nix/machines.
+func (w *World) boxstore() int {
+	var box *config.Builder
+	for _, b := range w.Cfg.Remotes() {
+		if b.Lock == "wait" {
+			box = &b
+		}
+	}
+	if box == nil {
+		w.say("boxstore needs a remote builder that waits for a lock; builders.toml has none")
+		return 2
+	}
+	argv, why := route.StoreShape(w.Argv, route.StoreURI(*box)) // rule:runstoreshape
+	if why != "" {
+		w.say("%s", why)
+		return 2
+	}
+	var held *lock
+	announced := false
+	for held == nil {
+		for c := 1; c <= box.Slots && held == nil; c++ {
+			held = try(w.slot(route.LockName(box.Pool, c, false)))
+		}
+		if held == nil {
+			if !announced {
+				announced = true
+				w.say("all %d box lock(s) busy (box checks and box builds share them), waiting. Holders:", box.Slots)
+				for c := 1; c <= box.Slots; c++ {
+					name := route.LockName(box.Pool, c, false)
+					fmt.Fprintf(w.Stderr, "  %s: %s\n", name, w.holderOrUnknown(w.slot(name)))
+				}
+			}
+			w.Sleep(10 * time.Second)
+		}
+	}
+	w.claim(held, fmt.Sprintf("check %d in %s at %s: %s", w.Pid, w.Pwd, w.date(), strings.Join(w.Argv, " ")))
+	if !w.Answers(*box) && !w.wakeBox(*box) { // rule:runstoredown
+		w.say("the build box does not answer, and `just box up` did not bring it back (nix store ping --store ssh-ng://buildbox failed).")
+		clear(held)
+		return 2
+	}
+	// A reservation on the box refuses this run; one on another builder
+	// does not touch it, since the store flags keep the run on the box.
+	rs, err := reserve.Load(w.Cfg.SlotDir)
+	if err != nil {
+		w.say("%v", err)
+		clear(held)
+		return 2
+	}
+	if route.IsReserved(rs, box.Name) {
+		w.say("%s is reserved; nothing was built. Run it again once the reservation ends", label(*box))
+		clear(held)
+		return 2
+	}
+	w.reservations = rs
+	if err := route.WriteReread(w.Cfg.SlotDir, filepath.Base(held.path), w.Start, box.Name); err != nil {
+		w.say("could not record beside its lock that this run read the reservations (%v); nothing was built", err)
+		clear(held)
+		return 2
+	}
+	w.say("building in %s's own store (boxstore; nothing is asked of the desktop)", label(*box))
+	env := setEnv(w.Environ, "BURL_CHECK_JOBS", "0")
+	rc := w.Exec(argv, env, []*os.File{held.f})
+	clear(held)
+	held.f.Close()
+	return rc
+}
+
 // remote is a boxcheck or a boxbuild: every derivation builds on a remote
 // builder, none here.
 func (w *World) remote(kind string) int {
@@ -436,7 +511,7 @@ func (w *World) remote(kind string) int {
 		w.say("building in %s's own store while %s (plan 281, BOXONLY)", label(*own), w.heldLabels())
 	} else if dead := w.wedged(ownName); dead != nil { // rule:runfailfast
 		w.say("%s did not answer within %d s; nix would hand it some of this run's derivations and hang on them (ROUTEPIN). Refused rather than left to hang.", dead.Name, dead.AskTimeout)
-		fmt.Fprintf(w.Stderr, "  It may be wedged (a connection opens, then nothing). Try again once it answers, or build here: burl-buildslot.sh %s\n", strings.Join(w.Argv, " "))
+		fmt.Fprintf(w.Stderr, "  It may be wedged (a connection opens, then nothing). Try again once it answers, or build here: burl-buildslot.sh %s\n  A `nix build` can go to the box alone, counted and without asking that builder: BURL_BUILD_KIND=boxstore burl-buildslot.sh nix build <attr>\n", strings.Join(w.Argv, " "))
 		clear(held)
 		return 2
 	}

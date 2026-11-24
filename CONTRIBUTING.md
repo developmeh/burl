@@ -212,7 +212,12 @@ wrapper around `burl-route run`, which queues builds so that several do
 not exhaust memory at once. `BURL_BUILD_KIND` tells `burl-route` what
 the run is: `check` for `just check` on this machine, `boxcheck` for
 `just check` on the build box, and `boxbuild` for a `nix build` of one
-check on the build box.
+check on the build box. `boxstore` is a `nix build` that goes to the build
+box alone: it takes a box slot, wakes the box if it is stopped, never asks
+the desktop builder, and builds in the box's own store
+(`BURL_BUILD_KIND=boxstore burl-buildslot.sh nix build .#NAME`). Use it
+when a `boxbuild` is refused because the desktop did not answer. It takes
+`nix build` only, and sets `--store` and `--eval-store` itself.
 
 If your nix sends builds to the burl build box (`just box`, set up by
 [`nix/buildbox`](nix/buildbox)), the heavy hand runs have forms that run
