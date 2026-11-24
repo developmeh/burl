@@ -54,7 +54,67 @@ when "roots" # roots NOTEBOOK PHONE_KEY: what the router says to this key's sign
     # Anything else, in one line the pass can read: a refusal is an answer, this is a phone that got none.
     puts "error #{ex.class}: #{ex.message.to_s.lines.first?}"
   end
+when "titles" # titles NOTEBOOK: the notes a phone can ask a fork of, as the router lists them (plan 1702: always allowed)
+  notebook = ARGV[1]
+  base = base_for(notebook)
+  code = Burl::Router::Control::Client.new(timeout: 30.seconds).call("code", {"name" => notebook})["code"].as_s
+  host = Burl::Serve::Client.identify(base, code)
+  puts Burl::Serve::Client.titles(base, code, host).map(&.title).join("|")
+when "fork" # fork NOTEBOOK TITLE: pull a fork of one note, which leaves a held fork at home
+  notebook, title = ARGV[1], ARGV[2]
+  base = base_for(notebook)
+  code = Burl::Router::Control::Client.new(timeout: 30.seconds).call("code", {"name" => notebook})["code"].as_s
+  host = Burl::Serve::Client.identify(base, code)
+  row = Burl::Serve::Client.titles(base, code, host).find { |each| each.title == title } || (puts "no note titled #{title}"; exit 1)
+  path = File.join(Dir.tempdir, "phone-fork-#{Process.pid}.burl")
+  File.delete?(path)
+  begin
+    forked = Burl::Serve::Client.fork(base, code, row.id, path)
+    puts "forked #{forked.copy_id}"
+  rescue ex : Burl::Serve::Client::Refused
+    puts "#{ex.status} #{ex.refusal}"
+  ensure
+    File.delete?(path)
+  end
+when "seed" # seed FILE TITLE: a note in a closed notebook file, so a phone has something to pull a fork of
+  file, title = ARGV[1], ARGV[2]
+  home = Burl::Database.open(file)
+  begin
+    Burl::Notes.new(home.db).create(nil, title, body: title)
+    home.save
+  ensure
+    home.close
+  end
+  puts "seeded #{title}"
+when "push" # push NOTEBOOK ROOT_TITLE NEW_TITLE: pull a fork of ROOT_TITLE, make a note in it, send it home, as a phone's Sync does
+  notebook, root_title, title = ARGV[1], ARGV[2], ARGV[3]
+  base = base_for(notebook)
+  code = Burl::Router::Control::Client.new(timeout: 30.seconds).call("code", {"name" => notebook})["code"].as_s
+  path = File.join(Dir.tempdir, "phone-copy-#{Process.pid}.burl")
+  File.delete?(path)
+  begin
+    host = Burl::Serve::Client.identify(base, code)
+    row = Burl::Serve::Client.titles(base, code, host).find { |each| each.title == root_title } || (puts "no note titled #{root_title}"; exit 1)
+    Burl::Serve::Client.fork(base, code, row.id, path)
+    copy = Burl::Database.open(path)
+    begin
+      notes = Burl::Notes.new(copy.db)
+      root = notes.all.find { |note| note.title == root_title } || raise "the fork has no #{root_title}"
+      notes.create(root.id, title, body: title)
+      copy.save
+    ensure
+      copy.close
+    end
+    Burl::Serve::Client.send(base, code, path)
+    puts "200"
+  rescue ex : Burl::Serve::Client::Refused
+    puts "#{ex.status} #{ex.refusal}"
+  ensure
+    File.delete?(path)
+  end
+when "control" # control COMMAND NOTEBOOK: what the router service answers, as one JSON line
+  puts Burl::Router::Control::Client.new(timeout: 30.seconds).call(ARGV[1], {"name" => ARGV[2]}).to_json
 else
-  STDERR.puts "usage: phone setup HOME_KEY | ask NOTEBOOK KEY NAME | roots NOTEBOOK KEY"
+  STDERR.puts "usage: phone setup HOME_KEY | ask NOTEBOOK KEY NAME | roots NOTEBOOK KEY | titles NOTEBOOK | fork NOTEBOOK TITLE | seed FILE TITLE | push NOTEBOOK ROOT_TITLE NEW_TITLE | control COMMAND NOTEBOOK"
   exit 2
 end

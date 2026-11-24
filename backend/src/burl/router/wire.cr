@@ -46,5 +46,36 @@ module Burl
       def initialize(@fingerprint : String, @name : String, @stopped : Bool, @last_synced : Int64? = nil)
       end
     end
+
+    # What the window's Receiving section reads about one notebook (plan 1702): whether a phone's changes
+    # come back into it, how many changes wait in it for the person to decide in burl, and how many forks
+    # it holds for a phone.
+    struct Receiving
+      include JSON::Serializable
+
+      getter receive : Bool
+      getter waiting : Int32
+      getter forks : Int32
+
+      def initialize(@receive : Bool, @waiting : Int32, @forks : Int32)
+      end
+    end
+
+    # One fork a notebook holds for a phone, as the Held forks page lists it: which note it was of (quoted, as
+    # `Fork.note_of` says it), when it was served, when it drained back (nil: not yet), and what forgetting it
+    # frees.
+    struct HeldFork
+      include JSON::Serializable
+
+      getter copy_id : String
+      getter note : String?
+      getter created_at : String
+      @[JSON::Field(emit_null: true)]
+      getter consumed_at : String?
+      getter bytes : Int64
+
+      def initialize(@copy_id : String, @note : String?, @created_at : String, @consumed_at : String?, @bytes : Int64)
+      end
+    end
   end
 end

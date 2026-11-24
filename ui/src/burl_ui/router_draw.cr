@@ -85,12 +85,7 @@ module Burl
           Raylib.clear_background(Palette.background)
           title_bar(width, faces)
           if (page = panels.pairs) && state.running
-            PairsDraw.page(page, state.status, width, height, faces, buttons.pairs_hits)
-            if removing = page.removing
-              PairsDraw.remove_dialog(removing, page.path, width, height, faces, buttons.pairs_hits)
-            end
-            detach_dialog(panels.dialog.not_nil!, width, height, faces, buttons) if panels.dialog
-            status_bar(state, width, height, faces)
+            pairs_screen(page, state, panels, width, height, faces, buttons)
             return
           end
           heading(state, width, faces)
@@ -113,27 +108,49 @@ module Burl
           if form && state.running
             attach_form(form, [y, height - STATUS_H - FORM_H - 8].min, width, faces, buttons)
           else
-            buttons.detach.enabled = state.running && !panels.selected.nil?
-            buttons.pairings.enabled = state.running && !panels.selected.nil?
-            buttons.copy.enabled = state.running && !panels.selected.nil? && !state.status.nil?
-            buttons.attach.place(MARGIN, y + 4)
-            buttons.detach.place(MARGIN + 190 + 10, y + 4)
-            buttons.pairings.place(MARGIN + 190 + 10 + 120 + 10, y + 4)
-            buttons.copy.place(MARGIN + 190 + 10 + 120 + 10 + 130 + 10, y + 4)
-            button(buttons.attach, faces) if state.running
-            if state.running
-              buttons.detach.enabled? ? primary_button(buttons.detach, faces) : button(buttons.detach, faces)
-              buttons.pairings.enabled? ? primary_button(buttons.pairings, faces) : button(buttons.pairings, faces)
-              button(buttons.copy, faces)
-            end
-            if state.running && (status = state.status)
-              lan_panel(status, panels, y + 4 + 30 + 16, width, height, faces, buttons)
-            end
+            button_row(state, panels, y, width, height, faces, buttons)
           end
           if (dialog = panels.dialog) && state.running
             detach_dialog(dialog, width, height, faces, buttons)
           end
           status_bar(state, width, height, faces)
+        end
+
+        # One notebook's pairings page, or its held forks, in place of the list, with the detach confirmation
+        # over it when one is open.
+        private def self.pairs_screen(page : PairsPage, state : State, panels : Panels, width : Int32, height : Int32,
+                                      faces : Faces, buttons : Buttons) : Nil
+          if held = page.held
+            PairsDraw.held(held, width, height, faces, buttons.pairs_hits)
+          else
+            PairsDraw.page(page, state.status, width, height, faces, buttons.pairs_hits)
+            if removing = page.removing
+              PairsDraw.remove_dialog(removing, page.path, width, height, faces, buttons.pairs_hits)
+            end
+          end
+          detach_dialog(panels.dialog.not_nil!, width, height, faces, buttons) if panels.dialog
+          status_bar(state, width, height, faces)
+        end
+
+        # The buttons under the list (Attach, Detach, Pairings, Copy address) and the LAN panel below them.
+        private def self.button_row(state : State, panels : Panels, y : Int32, width : Int32, height : Int32,
+                                    faces : Faces, buttons : Buttons) : Nil
+          buttons.detach.enabled = state.running && !panels.selected.nil?
+          buttons.pairings.enabled = state.running && !panels.selected.nil?
+          buttons.copy.enabled = state.running && !panels.selected.nil? && !state.status.nil?
+          buttons.attach.place(MARGIN, y + 4)
+          buttons.detach.place(MARGIN + 190 + 10, y + 4)
+          buttons.pairings.place(MARGIN + 190 + 10 + 120 + 10, y + 4)
+          buttons.copy.place(MARGIN + 190 + 10 + 120 + 10 + 130 + 10, y + 4)
+          button(buttons.attach, faces) if state.running
+          if state.running
+            buttons.detach.enabled? ? primary_button(buttons.detach, faces) : button(buttons.detach, faces)
+            buttons.pairings.enabled? ? primary_button(buttons.pairings, faces) : button(buttons.pairings, faces)
+            button(buttons.copy, faces)
+          end
+          if state.running && (status = state.status)
+            lan_panel(status, panels, y + 4 + 30 + 16, width, height, faces, buttons)
+          end
         end
 
         private def self.text(face : Raylib::Font, text : String, x : Int32, y : Int32, size : Int32, color : Raylib::Color) : Nil

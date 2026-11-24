@@ -61,6 +61,19 @@ module Burl
       def stop_key(name : String, key : String, stop : Bool) : Bool
         raise Refused.new("#{name} is not being served, so its Stop list cannot be changed")
       end
+
+      # Plan 1702: what notebook `name` receives and holds, the forks it holds for a phone, and forgetting one.
+      def receiving(name : String) : Receiving
+        raise Refused.new("#{name} is not being served, so it has nothing to receive")
+      end
+
+      def held_forks(name : String) : Array(HeldFork)
+        raise Refused.new("#{name} is not being served, so it holds no forks")
+      end
+
+      def forget_fork(name : String, copy_id : String) : Bool
+        raise Refused.new("#{name} is not being served, so it holds no forks")
+      end
     end
 
     class NullHosting < Hosting
@@ -140,8 +153,11 @@ module Burl
       getter address : String
       getter state : String
       getter detail : String?
+      # Whether a phone may send changes back into the notebook (plan 1702).
+      getter receive : Bool = false
 
-      def initialize(@name : String, @path : String, @address : String, @state : String, @detail : String? = nil)
+      def initialize(@name : String, @path : String, @address : String, @state : String, @detail : String? = nil,
+                     @receive : Bool = false)
       end
     end
 
@@ -279,6 +295,10 @@ module Burl
         when "stop-key"    then stop_key(argument(request, "name"), argument(request, "key"), true).to_json
         when "start-key"   then stop_key(argument(request, "name"), argument(request, "key"), false).to_json
         when "set-lan"     then set_lan(request["on"]?).to_json
+        when "set-receive" then set_receive(argument(request, "name"), request["on"]?).to_json
+        when "receiving"   then receiving(argument(request, "name")).to_json
+        when "forks"       then forks(argument(request, "name")).to_json
+        when "forget-fork" then forget_fork(argument(request, "name"), argument(request, "copy")).to_json
         else                    raise Refused.new("#{command.inspect} is not a router command; they are list, attach, detach, pause, resume, compact, pairs, accept, refuse, remove-link, stop, status, set-lan, links, code, stop-key and start-key")
         end
       end
@@ -307,6 +327,22 @@ module Burl
         {code: code, seconds_left: left}
       end
 
+      # `receiving`, `forks` and `forget-fork`: the window's Receiving section and its Held forks page.
+      private def receiving(name : String) : Receiving
+        attached!(name)
+        @hosting.receiving(name)
+      end
+
+      private def forks(name : String) : Array(HeldFork)
+        attached!(name)
+        @hosting.held_forks(name)
+      end
+
+      private def forget_fork(name : String, copy_id : String) : {forgot: Bool}
+        attached!(name)
+        {forgot: @hosting.forget_fork(name, copy_id)}
+      end
+
       # `stop-key` and `start-key`: one key's Stop in one notebook.
       private def stop_key(name : String, key : String, stop : Bool) : {notebook: String, key: String, stopped: Bool}
         attached!(name)
@@ -332,13 +368,30 @@ module Burl
       # service next starts with no --bind. `on` is a JSON boolean, or the
       # text "true" or "false", which is what `Control::Client` sends.
       private def set_lan(value : JSON::Any?) : {lan_saved: Bool}
+        {lan_saved: @settings.lan!(flag(value))}
+      end
+
+      # A command's `on`: a JSON boolean, or the text "true" or "false".
+      private def flag(value : JSON::Any?) : Bool
         raise Refused.new(%(this command needs "on")) unless value
-        on = value.as_bool? || case value.as_s?
-        when "true"  then true
-        when "false" then false
+        on = value.as_bool?
+        if on.nil? && (text = value.as_s?)
+          on = {"true" => true, "false" => false}[text]?
         end
         raise Refused.new(%("on" must be true or false)) if on.nil?
-        {lan_saved: @settings.lan!(on)}
+        on
+      end
+
+      # `set-receive`: saves whether a phone may send changes back into one
+      # notebook, and serves it again so the notebook answers with the new
+      # choice. A paused notebook stays unserved; it takes the choice when it
+      # resumes.
+      private def set_receive(name : String, value : JSON::Any?) : Row
+        on = flag(value)
+        notebook = @settings.receive!(name, on)
+        @hosting.unserve(name)
+        serve!(notebook)
+        row(notebook)
       end
 
       # `stop`: answers, then asks whoever runs this service to shut it down
@@ -406,12 +459,14 @@ module Burl
 
       private def row(notebook : Notebook) : Row
         address = notebook.address_path
-        return Row.new(notebook.name, notebook.path, address, "missing", "the file is not there") unless File.file?(notebook.path)
-        return Row.new(notebook.name, notebook.path, address, "paused") if notebook.paused
-        if why = @failed[notebook.name]?
-          return Row.new(notebook.name, notebook.path, address, "failed", why)
+        unless File.file?(notebook.path)
+          return Row.new(notebook.name, notebook.path, address, "missing", "the file is not there", notebook.receive)
         end
-        Row.new(notebook.name, notebook.path, address, @hosting.state(notebook.name) || "attached")
+        return Row.new(notebook.name, notebook.path, address, "paused", nil, notebook.receive) if notebook.paused
+        if why = @failed[notebook.name]?
+          return Row.new(notebook.name, notebook.path, address, "failed", why, notebook.receive)
+        end
+        Row.new(notebook.name, notebook.path, address, @hosting.state(notebook.name) || "attached", nil, notebook.receive)
       end
     end
   end

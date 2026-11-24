@@ -30,8 +30,12 @@ module Burl
       getter name : String
       getter path : String
       getter paused : Bool = false
+      # Whether a phone may send changes back into this notebook (plan 1702): the
+      # window's Receiving tick. Off until someone ticks it, and for a file that
+      # says nothing, so a list written before this existed reads as off.
+      getter receive : Bool = false
 
-      def initialize(@name : String, @path : String, @paused : Bool = false)
+      def initialize(@name : String, @path : String, @paused : Bool = false, @receive : Bool = false)
       end
 
       # Where its requests go, as the clients write it: `/n/recipes/`.
@@ -40,7 +44,11 @@ module Burl
       end
 
       def with_paused(value : Bool) : Notebook
-        Notebook.new(@name, @path, value)
+        Notebook.new(@name, @path, value, @receive)
+      end
+
+      def with_receive(value : Bool) : Notebook
+        Notebook.new(@name, @path, @paused, value)
       end
     end
 
@@ -144,6 +152,15 @@ module Burl
       def pause!(name : String, paused : Bool = true) : Notebook
         change! do |current|
           changed = named(current.notebooks, name).with_paused(paused)
+          {current.with_notebooks(current.notebooks.map { |notebook| notebook.name == name ? changed : notebook }), changed}
+        end
+      end
+
+      # Saves whether a phone may send changes back into notebook `name`; it takes
+      # effect when the service serves the notebook again.
+      def receive!(name : String, on : Bool) : Notebook
+        change! do |current|
+          changed = named(current.notebooks, name).with_receive(on)
           {current.with_notebooks(current.notebooks.map { |notebook| notebook.name == name ? changed : notebook }), changed}
         end
       end

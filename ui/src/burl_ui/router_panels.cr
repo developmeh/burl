@@ -37,6 +37,8 @@ module Burl
         def escape! : Nil
           if @dialog
             @dialog = nil
+          elsif (page = @pairs) && (held = page.held)
+            held.confirming ? held.cancel : page.close_forks
           elsif (page = @pairs) && page.removing
             page.cancel_remove
           elsif @pairs

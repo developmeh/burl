@@ -74,7 +74,7 @@ module Burl
         # The persistent key, minted on first run and read back after, as
         # `serve` does: persistence belongs in what somebody typed.
         hosts = Hosts.new(host_key: Serve::HostKey.load, identity: service_identity,
-          stopped: Serve::Stopped.new, log: stderr)
+          stopped: Serve::Stopped.new, log: stderr, fork_exe: Hosts.fork_exe)
         serve(bind, port, stdout, hosts, Service.new(Settings.new, hosts, log: stderr), log: stderr)
       end
 

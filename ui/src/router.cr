@@ -278,6 +278,20 @@ module Burl
                                       client : Burl::Router::Control::Client, mx : Int32, my : Int32, clicked : Bool) : Bool
         return false unless clicked
         hits = buttons.pairs_hits
+        if held = page.held
+          if held.confirming
+            if PairsHits.inside?(hits.held_cancel, mx, my)
+              held.cancel
+            elsif PairsHits.inside?(hits.held_go, mx, my)
+              return held.forget!(client)
+            end
+          elsif PairsHits.inside?(hits.held_back, mx, my) || PairsHits.inside?(hits.held_close, mx, my)
+            page.close_forks
+          elsif copy = PairsHits.find(hits.held_forget, mx, my)
+            held.ask(held.cards.index { |card| card.copy_id == copy } || -1)
+          end
+          return false
+        end
         if removing = page.removing
           if PairsHits.inside?(hits.remove_cancel, mx, my)
             page.cancel_remove
@@ -296,6 +310,10 @@ module Burl
           panels.dialog = entry.try { |found| DetachDialog.for(found) }
         elsif PairsHits.inside?(hits.copy_code, mx, my)
           RaylibWidgets::Clipboard.write(page.code)
+        elsif PairsHits.inside?(hits.receive_tick, mx, my)
+          return page.set_receive!(!page.receive, client)
+        elsif PairsHits.inside?(hits.forks_open, mx, my)
+          page.open_forks!(client)
         elsif id = PairsHits.find(hits.allow, mx, my)
           return page.allow!(id, Burl::Identity::Store.new, client)
         elsif id = PairsHits.find(hits.reject, mx, my)

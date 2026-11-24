@@ -44,6 +44,7 @@ export PATH="$BE/bin:$PHONE/bin:$PATH"
 for k in home phone1 phone2; do ssh-keygen -q -t ed25519 -N "" -C "$k" -f "$HOME/.ssh/${k}_ed25519" || { echo "keygen $k"; exit 1; }; done
 phone setup "$HOME/.ssh/home_ed25519" || exit 1
 for n in recipes garden; do burl-backend create "$t/$n.burl" >/dev/null || { echo "create $n"; exit 1; }; done
+phone seed "$t/recipes.burl" Seed >/dev/null || { echo "seed"; exit 1; }
 burl-backend router attach "$t/recipes.burl" >/dev/null; burl-backend router attach "$t/garden.burl" >/dev/null
 burl-backend router --port=0 >"$t/service.log" 2>&1 &
 for _ in $(seq 1 150); do [ -S "$t/r.sock" ] && break; sleep 0.2; done
@@ -220,6 +221,61 @@ p12="$(moved "$p11" after-reject)"
 same "$p11" "$p12" && fail "Reject changed nothing" || ok "Reject changed the page (the request is gone)"
 await grep -q "^refused" "$t/ask2.log" && ok "the phone read the answer \"refused\" (its wording is the phone's)" || fail "the phone did not read refused: $(cat "$t/ask2.log")"
 expect_roots phone2 "401 unlinked" "after Reject"
+# --- Receiving (plan 1702) ------------------------------------------------------------------------------------
+# The tick and the Held forks button are the two controls this section presses; their places are the frame's own
+# (REVIEW 1708), and each press is judged by what the router then does with a phone's push, not by what was drawn.
+# A phone's push pulls a fork first, as a phone's Sync does, so each push leaves one held fork at home.
+ctl() { phone control "$1" recipes 2>&1 | tail -1; }
+ctl_has() { ctl "$1" | grep -qF -- "$2"; }
+expect_ctl() { await ctl_has "$1" "$2" && ok "$3: $1 says $2" || fail "$3: wanted $2 from $1, got \"$(ctl "$1")\""; }
+expect_push() { got="$(phone push recipes Seed "$1" 2>&1 | tail -1)"; [ "$got" = "$2" ] && ok "$3: the router answered the phone's push \"$got\"" || fail "$3: wanted \"$2\" for the push, got \"$got\""; }
+left_of() { # <png> <n>: the n-th grey button to the left of the primary one on its row, nearest first (the question's Cancel)
+  local sx sy; read -r sx sy <<<"$(primary "$1")"; [ -n "${sx:-}" ] || return 0
+  regions "$1" "$GREY" | awk -v sx="$sx" -v sy="$sy" '$1 < sx && $2 - sy < 6 && sy - $2 < 6' | sort -rn -k1,1 | sed -n "${2}p"
+}
+TICK="420 156"; FORKS_BUTTON="611 73"
+expect_ctl receiving '"receive":false' "by default"
+expect_push "From the phone" "403 receive-off" "absence: Receiving is off until it is ticked"
+expect_ctl receiving '"forks":1' "the push pulled a fork first"
+r0="$(settle receiving-off)"
+sleep 3; r0b="$(shot receiving-off-after-hold)"
+same "$r0" "$r0b" && ok "absence: the page holds with no press" || fail "the page changed with no press"
+press "the Receiving tick" $TICK
+r1="$(moved "$r0" receiving-on)"
+same "$r0" "$r1" && fail "the tick changed nothing on the page" || ok "the tick changed the page"
+expect_ctl receiving '"receive":true' "after the tick"
+expect_push "From the phone" "200" "after the tick"
+got="$(phone titles recipes 2>&1 | tail -1)"
+case "$got" in *"From the phone"*) ok "the pushed note is in the notebook (titles: $got)" ;; *) fail "the pushed note did not arrive: titles say \"$got\"" ;; esac
+r1b="$(settle receiving-on-after-push)"
+press "the Receiving tick" $TICK
+r2="$(moved "$r1b" receiving-off-again)"
+same "$r1b" "$r2" && fail "unticking changed nothing on the page" || ok "unticking changed the page"
+expect_ctl receiving '"receive":false' "after unticking"
+expect_push "Second note" "403 receive-off" "after unticking"
+expect_ctl receiving '"forks":3' "three pushes pulled three forks"
+
+# Held forks: the window counts them, lists them, and Forget frees one.
+r3="$(settle forks-counted)"
+press "Held forks..." $FORKS_BUTTON
+r4="$(moved "$r3" held-forks)"
+same "$r3" "$r4" && fail "Held forks... opened nothing" || ok "Held forks... opened the page"
+f1="$(regions "$r4" "$GREY" | sed -n 1p)"
+press "Forget" $f1
+r5="$(moved "$r4" forget-question)"
+same "$r4" "$r5" && fail "Forget asked nothing" || ok "Forget asked first"
+expect_ctl receiving '"forks":3' "absence: asking forgot nothing"
+press "Cancel" $(left_of "$r5" 1)
+r6="$(back_to "$r4" after-cancel-forget)"
+same "$r4" "$r6" && ok "Cancel closed the question and left the page as it was" || fail "Cancel did not restore the page"
+expect_ctl receiving '"forks":3' "absence: Cancel forgot nothing"
+press "Forget" $f1
+r7="$(moved "$r4" forget-question-again)"
+press "Forget (confirm)" $(primary "$r7")
+r8="$(moved "$r7" after-forget)"
+same "$r7" "$r8" && fail "Forget changed nothing" || ok "Forget changed the page (the card is gone)"
+expect_ctl receiving '"forks":2' "after Forget"
+
 kill -0 "$wpid" 2>/dev/null && ok "the window is still running" || fail "the window died"
 echo "shots in $shots"
 if [ "$failed" = 0 ]; then echo "real-display pass: ALL OK"; else echo "real-display pass: FAILURES"; [ -n "${ALWAYS_OK:-}" ] || exit 1; fi

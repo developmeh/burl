@@ -210,7 +210,7 @@ module Burl
                   else
                     "not serving"
                   end
-          Row.new(notebook.name, notebook.path, notebook.address_path, state)
+          Row.new(notebook.name, notebook.path, notebook.address_path, state, nil, notebook.receive)
         end
       end
 
