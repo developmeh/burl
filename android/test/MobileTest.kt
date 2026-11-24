@@ -11,6 +11,8 @@ import co.burl.droid.TreeModel
 // APK from being built. The decisions and words behind REVIEW 1588's
 // screens (plan 1507, DROID-SCREENS): the bell, the answer sheet, the
 // sync strip, snackbar and banner, and the four gestures.
+private const val ADDR = "192.168.1.42:7373"
+
 fun main() {
     var failures = 0
     fun check(what: String, ok: Boolean) {
@@ -228,20 +230,39 @@ fun main() {
     check("a refusal b3 did not draw: home rejected it", SyncWords.refusalBanner("other", null, "Desk", "a", 0, 0).line
         .startsWith("Desk rejected it."))
     // c6 (REVIEW 1685): the connect screen names the fix, not the engine's words.
-    eq("c6: closed without answering", SyncWords.connectProblem("Unexpected end of http response", "Desk"),
+    eq("c6: closed without answering", SyncWords.connectProblem("Unexpected end of http response", "Desk", ADDR),
         "Desk answered, but not as burl: something at that address closed the connection without answering. " +
         "On Desk, open burl’s Serve, tick “Allow connections from other devices”, then Start.")
     // The phone's real answer to a wrong or stale code (Host#admit; the S24
     // run of 2026-11-23 saw it). "wrong code" is only the browser session's.
     eq("c6: wrong code", SyncWords.connectProblem(
-        "the host answered 401: a current code is required in X-Burl-Code, or sign in at /", "Desk"),
+        "the host answered 401: a current code is required in X-Burl-Code, or sign in at /", "Desk", ADDR),
         "The code changed: type the one Desk shows now.")
-    eq("c6: no forks", SyncWords.connectProblem("the host answered 403: forking is disabled on this host", "Desk"),
+    eq("c6: no forks", SyncWords.connectProblem("the host answered 403: forking is disabled on this host", "Desk", ADDR),
         "On Desk, Serve does not share notebooks: run it from burl, not burl-backend serve.")
     eq("c6: headless", SyncWords.connectProblem("the host answered 409: this serve has no window to accept a pair on: " +
-        "pair with burl open on that machine", "Desk"),
+        "pair with burl open on that machine", "Desk", ADDR),
         "Desk serves from the command line, which cannot accept a pair: serve from burl to pair.")
-    eq("c6: anything else as it was", SyncWords.connectProblem("something new", "Desk"), "something new")
+    eq("c6: anything else as it was", SyncWords.connectProblem("something new", "Desk", ADDR), "something new")
+
+    // c6 on a first connect (REVIEW 1685's finding): the phone does not know
+    // home's name yet, so each sentence names the machine by its address.
+    val wrong = "the host answered 401: a current code is required in X-Burl-Code, or sign in at /"
+    eq("c6, no name: wrong code", SyncWords.connectProblem(wrong, null, ADDR),
+        "The code changed: type the one the machine at 192.168.1.42:7373 shows now.")
+    eq("c6, no name: a URL names its host and port", SyncWords.connectProblem(wrong, null, "http://192.168.1.42:7373/"),
+        "The code changed: type the one the machine at 192.168.1.42:7373 shows now.")
+    eq("c6, blank name: as no name", SyncWords.connectProblem(wrong, "  ", ADDR),
+        "The code changed: type the one the machine at 192.168.1.42:7373 shows now.")
+    eq("c6, no name: closed without answering", SyncWords.connectProblem("Unexpected end of http response", null, ADDR),
+        "The machine at 192.168.1.42:7373 answered, but not as burl: something at that address closed the connection " +
+        "without answering. On the machine at 192.168.1.42:7373, open burl’s Serve, tick “Allow connections from other " +
+        "devices”, then Start.")
+    eq("c6, no name: no forks", SyncWords.connectProblem("the host answered 403: forking is disabled on this host", null, ADDR),
+        "On the machine at 192.168.1.42:7373, Serve does not share notebooks: run it from burl, not burl-backend serve.")
+    eq("c6, no name: headless", SyncWords.connectProblem("the host answered 409: this serve has no window to accept a pair on: " +
+        "pair with burl open on that machine", null, ADDR),
+        "The machine at 192.168.1.42:7373 serves from the command line, which cannot accept a pair: serve from burl to pair.")
 
     if (failures > 0) {
         println("$failures check(s) failed")

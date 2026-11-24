@@ -590,7 +590,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         // notebook open before, or to first run.
         val leave = { if (adding) cancelAdd() else if (copyFile().exists()) showNotebook() else firstRun() }
         // c6 (REVIEW 1685): the problem in words that name the fix.
-        val said = problem?.let { SyncWords.connectProblem(it, CopyAge.homeName(prefs.getString("home", null), address())) }
+        val said = problem?.let { SyncWords.connectProblem(it, prefs.getString("home", null), address()) }
         showScreen(screens.connect(address(), purpose, said,
             back = leave,
             onConnect = { addr, code ->
