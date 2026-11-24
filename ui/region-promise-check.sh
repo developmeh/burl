@@ -95,6 +95,8 @@
 #   emit.call("name", ...)            # a layout region (app_regions.cr)
 #   record_region("name", ...)        # a drawn region (app_footer.cr,
 #                                     # app_body.cr, app_draw.cr)
+#   record_in_serve_band("name", ...) # Pull's and Send's field and line
+#                                     # (app_pull.cr, app_send.cr)
 #   Regions::Region.new("name", ...)  # the constructor, spelled out
 #   context_section("name", ...)      # a CONTEXT section (#493)
 #   filter_row("name", ...)           # a FILTERS field (#497)
@@ -326,7 +328,7 @@ while IFS= read -r -d '' file; do
       sub(/^[ \t]*#.*$/, "", line)   # a whole-line comment
       sub(/[ \t]#.*$/, "", line)     # a trailing comment
 
-      pat = "(emit[.]call|record_region|record_thin_outline|record_hrule|record_vrule|context_section|filter_row|Regions::Region[.]new)[ \t]*\\([ \t]*\"[a-z_.]+\""
+      pat = "(emit[.]call|record_region|record_thin_outline|record_hrule|record_vrule|record_in_serve_band|context_section|filter_row|Regions::Region[.]new)[ \t]*\\([ \t]*\"[a-z_.]+\""
       while (match(line, pat)) {
         tok = substr(line, RSTART, RLENGTH)
         # Up to and including the *opening* quote, then the closing one.
@@ -368,7 +370,7 @@ region-promise-check: the rule this enforces (#492)
   exactly like a name nothing draws. See the note where that check
   used to be.
 
-  Declarations are recognised by eight spellings, each taking the name
+  Declarations are recognised by nine spellings, each taking the name
   as a string literal in first position:
 
     emit.call("name", ...)
@@ -376,6 +378,7 @@ region-promise-check: the rule this enforces (#492)
     record_thin_outline("name", ...)
     record_hrule("name", ...)
     record_vrule("name", ...)
+    record_in_serve_band("name", ...)
     Regions::Region.new("name", ...)
     context_section("name", ...)
     filter_row("name", ...)
