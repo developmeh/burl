@@ -185,7 +185,8 @@ module Burl
              burl-backend serve PATH [--bind=ADDRESS] [--port=N]
              burl-backend router [--bind=ADDRESS] [--port=N]
              burl-backend router attach PATH[=NAME] | detach NAME | pause NAME
-                                 | resume NAME | list
+                                 | resume NAME | receive NAME on|off
+                                 | list
              burl-backend router compact [--force] [NAME]
              burl-backend router pairs | accept ID | refuse ID
              burl-backend router stop | stop NAME KEY | start NAME KEY
@@ -239,7 +240,7 @@ module Burl
       router listens until interrupted and serves every notebook attached to
       it, each under /n/NAME/ with its own code, on one port (default 7374).
       It binds 127.0.0.1 unless --bind names something else (ADR-0034).
-      router attach, detach, pause, resume and list change the attached
+      router attach, detach, pause, resume, receive and list change the attached
       notebooks: they go to a running router, or, with none running,
       change the saved list it serves when it starts.
       router pairs lists the phones waiting to pair with a notebook, and

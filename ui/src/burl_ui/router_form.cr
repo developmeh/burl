@@ -1,4 +1,5 @@
 require "raylib-widgets/line_edit"
+require "raylib-widgets/file_browser"
 require "burl-backend/burl/router/settings"
 require "burl-backend/burl/router/control"
 
@@ -25,6 +26,10 @@ module Burl
         getter name : RaylibWidgets::LineEdit
         getter error : String?
         property focus : Symbol
+        # The file browser "Choose..." opened over the form, while it is open, and what to show as its
+        # directory when a scenario must not draw the checkout it ran in.
+        getter browser : RaylibWidgets::FileBrowser? = nil
+        property browser_label : String? = nil
 
         def initialize(path : String = "", name : String? = nil, @error : String? = nil, @focus : Symbol = FOCUS_PATH)
           @path = RaylibWidgets::LineEdit.new(path)
@@ -49,6 +54,31 @@ module Burl
             @name.set(Burl::Router::Settings.suggested_name(@path.text) || "") unless @name_edited
           end
           @error = nil
+        end
+
+        # "Choose...": opens the browser on notebook files, in the directory of the typed path when that is
+        # one, and otherwise in `fallback`.
+        def choose!(fallback : String) : Nil
+          typed = File.dirname(@path.text)
+          @browser = RaylibWidgets::FileBrowser.new(!@path.empty? && Dir.exists?(typed) ? typed : fallback)
+        end
+
+        def close_browser! : Nil
+          @browser = nil
+          @browser_label = nil
+        end
+
+        # Activates the browser's selection: a folder is gone into and the browser stays open (false); a
+        # notebook file fills the path, the name follows it unless a person typed one, and the browser closes
+        # (true).
+        def pick! : Bool
+          return false unless browser = @browser
+          return false unless picked = browser.activate
+          @focus = FOCUS_PATH
+          @path.set(picked)
+          edited!
+          close_browser!
+          true
         end
 
         def toggle_focus! : Nil

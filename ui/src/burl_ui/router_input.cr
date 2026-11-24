@@ -54,6 +54,18 @@ module Burl
           Ask::None
         end
 
+        # The keys of the open file browser: Up and Down move, Enter takes the selection, Backspace goes up a
+        # folder, Escape comes back to the form.
+        def self.browser_keys(form : AttachForm) : Ask
+          return Ask::None unless browser = form.browser
+          browser.move_selection(-1) if key?(Raylib::KeyboardKey::Up)
+          browser.move_selection(1) if key?(Raylib::KeyboardKey::Down)
+          browser.go_up if key?(Raylib::KeyboardKey::Backspace)
+          return Ask::Submit if Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
+          return Ask::Cancel if Raylib::KeyboardKey::Escape.pressed?
+          Ask::None
+        end
+
         # A key pressed this frame, or held long enough to repeat.
         private def self.key?(key : Raylib::KeyboardKey) : Bool
           key.pressed? || Raylib.key_pressed_repeat?(key.to_i)

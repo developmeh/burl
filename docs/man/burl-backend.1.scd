@@ -24,7 +24,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *fork* _PATH_ _NOTE_ _DESTINATION_ [--children=true|false] [--depth=_N_|--depth=all] [--links-out=true|false] [--backlinks=true|false] [--guidance=true|false] [--stamp=true|false]++
 *burl-backend* *serve* _PATH_ [--bind=_ADDRESS_] [--port=_N_] [--receive=true|false] [--forks=true|false] [--no-migrate=true|false]++
 *burl-backend* *router* [--bind=_ADDRESS_] [--port=_N_]++
-*burl-backend* *router* (attach _PATH_[=_NAME_]|detach _NAME_|pause _NAME_|resume _NAME_|compact [_NAME_]|list)++
+*burl-backend* *router* (attach _PATH_[=_NAME_]|detach _NAME_|pause _NAME_|resume _NAME_|receive _NAME_ (on|off)|compact [_NAME_]|list)++
 *burl-backend* *router* (pairs|accept _ID_|refuse _ID_|stop|stop _NAME_ _KEY_|start _NAME_ _KEY_|remove-link _NAME_ _KEY_)++
 *burl-backend* *router* lan (on|off|status)++
 *burl-backend* *router* menu++
@@ -343,7 +343,7 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	menu bar item that starts and stops the service and has a Start at login choice.
 	The Export, copies and sync page of the guide describes both.
 
-*router* (*attach* _PATH_[*=*_NAME_]|*detach* _NAME_|*pause* _NAME_|*resume* _NAME_|*list*)
+*router* (*attach* _PATH_[*=*_NAME_]|*detach* _NAME_|*pause* _NAME_|*resume* _NAME_|*receive* _NAME_ (*on*|*off*)|*list*)
 	Change the notebooks a router serves, and list them. A router is one
 	machine serving several notebooks, each answered under
 	*/n/*_NAME_*/*. *attach* saves _PATH_ in *router.json* beside
@@ -354,7 +354,11 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	that is already attached, and a name that is not 1 to 63 lowercase
 	letters, digits and hyphens. *detach* forgets the notebook and leaves
 	its file, and the keys paired with it, as they were. *pause* keeps it
-	attached and stops answering for it; *resume* undoes that. *list*
+	attached and stops answering for it; *resume* undoes that. *receive*
+	_NAME_ *on* sets whether a phone may send changes back into that
+	notebook, and *off* stops it; a new notebook starts at *off*. A running
+	router serves the notebook again with the choice. A name that is not
+	attached is refused. *list*
 	prints each notebook's name, state, address and file. The states are
 	*serving*, *paused*, *missing* (the file is gone), *failed* and, with
 	no router service running, *not serving*.

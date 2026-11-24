@@ -147,6 +147,74 @@ describe Burl::Router::CLI do
     end
   end
 
+  describe "receive" do
+    it "edits the saved list and says so when no service is running" do
+      with_router_home do |dir|
+        router("attach", "#{make_notebook(dir, "recipes.burl")}=kitchen")
+
+        code, printed, _ = router("receive", "kitchen", "on")
+        code.should eq(0)
+        printed.should contain("kitchen receives changes from phones")
+        printed.should contain("the router service is not running, so nothing serves it until it starts")
+        Burl::Router::Settings.new.notebooks.first.receive.should be_true
+
+        code, printed, _ = router("receive", "kitchen", "off")
+        code.should eq(0)
+        printed.should contain("kitchen does not receive changes from phones")
+        Burl::Router::Settings.new.notebooks.first.receive.should be_false
+      end
+    end
+
+    it "goes over the socket when a service runs, and prints its answer" do
+      with_router_home do |dir|
+        hosting = CliHosting.new
+        service = Burl::Router::Service.new(Burl::Router::Settings.new, hosting, log: nil)
+        service.start
+        begin
+          router("attach", "#{make_notebook(dir, "recipes.burl")}=kitchen")
+          code, printed, _ = router("receive", "kitchen", "on")
+          code.should eq(0)
+          printed.should contain("kitchen receives changes from phones")
+          printed.should_not contain("not running")
+          hosting.served.should eq(["kitchen"])
+          Burl::Router::Settings.new.notebooks.first.receive.should be_true
+        ensure
+          service.close
+        end
+      end
+    end
+
+    it "refuses a name that is not attached, in one sentence, with and without a service" do
+      with_router_home do |_dir|
+        code, _, err = router("receive", "ghost", "on")
+        code.should eq(1)
+        err.lines.size.should eq(1)
+        err.should contain("no notebook named ghost is attached")
+
+        service = Burl::Router::Service.new(Burl::Router::Settings.new, CliHosting.new, log: nil)
+        service.start
+        begin
+          code, printed, err = router("receive", "ghost", "off")
+          code.should eq(1)
+          printed.should eq("")
+          err.lines.size.should eq(1)
+          err.should contain("no notebook named ghost is attached")
+        ensure
+          service.close
+        end
+      end
+    end
+
+    it "wants a name and on or off" do
+      with_router_home do |_dir|
+        router("receive", "kitchen")[0].should eq(1)
+        code, _, err = router("receive", "kitchen", "maybe")
+        code.should eq(1)
+        err.should contain("usage:")
+      end
+    end
+  end
+
   describe "compact" do
     it "asks the running router, and prints what each notebook took" do
       with_router_home do |dir|
