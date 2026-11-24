@@ -178,9 +178,14 @@ describe "plan 284 slice 1: a forced write keeps the person's text" do
     text = Burl::MCP::Protocol::INSTRUCTIONS
     text.should contain("force: true")
     text.should contain("keeps it")
-    text.should contain("sent")
     text.should_not contain("silently discard")
     text.should_not contain("throw away concurrent")
+    # The full account moved to the "editing" help topic (plan 1689).
+    topic = Burl::MCP::Tools::HELP_TOPICS["editing"]
+    topic.should contain("keeps it")
+    topic.should contain("sent")
+    topic.should_not contain("silently discard")
+    topic.should_not contain("throw away concurrent")
   end
 
   it "no tool description still calls force an unconditional overwrite" do
