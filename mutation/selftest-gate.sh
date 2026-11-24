@@ -651,6 +651,13 @@ case "${FAKE_NIX:-}" in
   # is caught.
   noprofile) exit 0 ;;
 esac
+# `nix build <flake>#burl-ui-help-text --print-out-paths`: writes a file and
+# names it, as the real one names a store path. FAKE_HELP_TEXT sets what is
+# in it; an empty string makes the empty file the guard must refuse.
+if [ "${1:-}" = build ]; then
+  printf "%s" "${FAKE_HELP_TEXT-fake help page}" > "$(dirname "$0")/help.out"
+  printf "%s\n" "$(dirname "$0")/help.out"; exit 0
+fi
 # `--profile <path>` saves the shell as the real one does: the profile
 # and its `-1-link`. Each save is recorded when asked, with how many
 # `-7-link`s (a killed run's leftovers, planted by a case) were there.
@@ -691,6 +698,25 @@ for f in mut-dev-env-backend mut-dev-env-backend-1-link mut-dev-env-backend-7-li
 expect_eq 'devenv: drop removes every link'  keep-me \
   bash -c '. "$1/lib.sh"; mut_drop_dev_envs "$2"; ls "$2"' _ "$here" "$tmp/dd"
 
+# --- the ui help page: mut_write_help (lib.sh) --------------------------
+#
+# The runner's dev shell has no buildPhase, so `ui/generated/burl-ui-help.txt`
+# was absent and three examples failed in every run (14f2e610, on the box).
+# The page must land where `HelpText` reads it, byte for byte, and an empty
+# one must be refused, because an empty page IS the failure.
+hw="$tmp/helpw"; mkdir -p "$hw/ui"
+expect_eq 'help: the page lands where it is read' 'fake help page' \
+  env PATH="$fake:$PATH" FAKE_NIX=ok bash -c '. "$1/lib.sh"; mut_write_help "$2" && cat "$2/ui/generated/burl-ui-help.txt"' _ "$here" "$hw"
+expect_eq 'help: and is writable, as a store copy is not' yes \
+  bash -c '[ -w "$1/ui/generated/burl-ui-help.txt" ] && echo yes' _ "$hw"
+rm -rf "$hw/ui/generated"
+expect_refusal 'help: an empty page is refused'   'missing or empty' \
+  env PATH="$fake:$PATH" FAKE_NIX=ok FAKE_HELP_TEXT= bash -c '. "$1/lib.sh"; mut_write_help "$2"' _ "$here" "$hw"
+expect_eq 'help: a refusal writes no page' 0 \
+  bash -c 'ls "$1/ui/generated" 2>/dev/null | grep -c .' _ "$hw"
+expect_refusal 'help: nix failing is refused'     'could not build packages.burl-ui-help-text' \
+  env PATH="$fake:$PATH" FAKE_NIX=nixfails bash -c '. "$1/lib.sh"; mut_write_help "$2"' _ "$here" "$hw"
+
 # run.sh's own handling, through the fake nix (burl-support on
 # 48711e38): a real run.sh on a synthetic repo, which refuses after the
 # profiles are saved and before the loop. A killed run's link is planted
@@ -705,6 +731,9 @@ echo 'x = 1 < 2' > "$rr/backend/src/a.cr"
 for s in backend/spec/a_spec.cr backend/spec/b_spec.cr ui/spec/a_spec.cr ui/spec/b_spec.cr; do
   echo 'require "spec"' > "$rr/$s"; done
 echo '__mut_entry.cr' > "$rr/.gitignore"
+# As in the real tree (`ui/.gitignore`): the generated help page is ignored, so
+# the clean-tree guard of a second run does not see the first run's copy.
+echo '/generated/' > "$rr/ui/.gitignore"
 git -C "$rr" init -q . && git -C "$rr" add -A \
   && git -C "$rr" -c user.email=selftest@burl -c user.name=selftest commit -q -m 'run fixture'
 printf '#rev %s\nbackend/src/a.cr:1:CMP_BOUNDARY:<\n' "$(git -C "$rr" rev-parse HEAD)" > "$tmp/run-sites.txt"

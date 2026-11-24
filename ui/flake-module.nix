@@ -1017,6 +1017,24 @@
         BURL_RESVG_ARCHIVE = resvgDarwinArchive;
       });
 
+      # burl-ui(1) as the in-app Help draws it: `docs/man/burl-ui.1.scd`
+      # through `scdoc | mandoc -T utf8`, backspace overstrikes removed
+      # and tabs expanded. Built once here so `packages.burl-ui`,
+      # `checks.burl-ui-spec` and the mutation runner (`mutation/run.sh`,
+      # which runs `crystal spec` in the dev shell and so never meets a
+      # buildPhase) all copy the one file to `ui/generated/`.
+      #
+      # The backspace is built with `printf` rather than `\x08`, a GNU sed
+      # extension; `expand -t8` stands in for `col -bx`. Byte-identical to
+      # `col -bx` on Linux (2767 bytes, `cmp` clean), measured when this
+      # line was written inline in `packages.burl-ui`.
+      packages.burl-ui-help-text = pkgs.runCommand "burl-ui-help.txt"
+        { nativeBuildInputs = [ pkgs.scdoc pkgs.mandoc ]; } ''
+        bs=$(printf '\010')
+        scdoc < ${../docs/man/burl-ui.1.scd} | mandoc -T utf8 \
+          | sed "s/.$bs//g" | expand -t8 > $out
+      '';
+
       # The router window's frames, drawn for a person to review and copy into
       # spec/router-render/golden/ (plan 1629, ROUTER-4a): the same run as
       # `checks.burl-router-render`, in `record` mode, which compares nothing.
@@ -1149,9 +1167,7 @@
           # `cmp` clean, for this form and for the `\x08` and `perl`
           # variants alike.
           mkdir -p generated
-          bs=$(printf '\010')
-          scdoc < ${../docs/man/burl-ui.1.scd} | mandoc -T utf8 \
-            | sed "s/.$bs//g" | expand -t8 > generated/burl-ui-help.txt
+          cp ${config.packages.burl-ui-help-text} generated/burl-ui-help.txt
           crystal build src/ui.cr -o burl-ui --release
           # The router window (ADR-0058): a second target of this shard on
           # the same theme, fonts and widget shards, so it compiles here
@@ -2647,9 +2663,7 @@
             # proves nothing. Same generation line `packages.burl-ui`
             # runs, so both derivations test the one thing that ships.
             mkdir -p generated
-            bs=$(printf '\010')
-            scdoc < ${../docs/man/burl-ui.1.scd} | mandoc -T utf8 \
-              | sed "s/.$bs//g" | expand -t8 > generated/burl-ui-help.txt
+            cp ${config.packages.burl-ui-help-text} generated/burl-ui-help.txt
             crystal spec --no-color
           '';
           installPhase = "touch $out";

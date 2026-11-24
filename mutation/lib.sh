@@ -517,6 +517,47 @@ mut_write_entry() {
   return 0
 }
 
+# The ui shard's generated help text, in the place `HelpText` reads it.
+#
+#     mut_write_help <worktree>      # writes <worktree>/ui/generated/burl-ui-help.txt
+#
+# `ui/src/burl_ui/help_text.cr` embeds `ui/generated/burl-ui-help.txt` at
+# compile time, and that file is built, never committed (`ui/.gitignore`).
+# `packages.burl-ui` and `checks.burl-ui-spec` write it in their
+# buildPhase. This runner runs `crystal spec` in the dev shell, which has
+# no buildPhase, so the file was absent and `HelpText::TEXT` was `""`.
+# Three examples assert on the real page and failed in EVERY run, the
+# unmutated baseline included: `help_text_spec.cr:23` (`.available?`),
+# `help_panel_spec.cr:36` (`LINES.size` was 1, wanted more than 22) and
+# `help_panel_spec.cr:67` (the scroll limit was 0, wanted more than 3).
+# Measured at 14f2e610 on the build box: those three, 3 of 11 red with the
+# generation step cut out of the check, 11 of 11 green with it.
+#
+# The run excluded them by identity, so nothing looked wrong, but a mutant
+# that only those three could kill read as a survivor. They were the
+# baseline's whole non-passing set for ui.
+#
+# The file comes from the flake's own `packages.burl-ui-help-text`, which
+# the two builds copy too, so there is one recipe and no fourth copy of it.
+# It is gitignored, so `mut_assert_clean` does not see it and a mutant's
+# `git checkout -- .` does not remove it.
+#
+# Refuses, as the guards here do, when it cannot produce a NON-EMPTY file:
+# an empty one is the failure this exists to prevent.
+mut_write_help() {
+  local w="$1" out p
+  out="$w/ui/generated/burl-ui-help.txt"
+  p="$(cd "$w" && nix build "$w#burl-ui-help-text" --no-link --print-out-paths 2>/dev/null | tail -1)"
+  if [ -z "$p" ] || [ ! -s "$p" ]; then
+    echo "mutation: REFUSING -- could not build packages.burl-ui-help-text from" \
+         "$w${p:+ (got \"$p\", which is missing or empty)}. Without ui/generated/burl-ui-help.txt" \
+         "three help examples fail in every run, the baseline included." >&2
+    return 15
+  fi
+  mkdir -p "$w/ui/generated" && cp "$p" "$out" && chmod u+w "$out" || return 15
+  return 0
+}
+
 # How many testcases a run actually recorded.
 #
 # **This is the difference between a green run and a run that did not
