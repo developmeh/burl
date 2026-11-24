@@ -8,10 +8,16 @@
 #                                 test-signed, and burl-unsigned.apk)
 #   packages.burl-android-signer  `just droid-sign`'s tool (REVIEW 1585)
 #
-# x86_64-linux only, which is where androidenv's SDK runs. There are no
-# checks here: `nix flake check` evaluates these two packages and builds
-# nothing of them (Paul, REVIEW 1566: *"shouldn't it be a module-lfake?"*,
-# read by burl-coordinator as a module that adds nothing to the check).
+#   checks.burl-android-guards    the APK's build without libburl.so: every
+#                                 JVM test, R8 and the dex's size and keeps,
+#                                 the icon, and the badging read back
+#
+# x86_64-linux only, which is where androidenv's SDK runs. The one check
+# (burl-coordinator, 2026-11-23) runs what only an APK build ran before, so
+# `just check` meets a failing JVM test, a dex over its limit, a keep R8
+# dropped or a wrong version without anyone building the APK. It is the
+# APK's own buildPhase, not a copy of it, and leaves out only the engine,
+# whose Crystal cross-compile is the build's one expensive step.
 #
 # **The compiler is the root's.** The engine compiles with `pkgs.crystal`,
 # which the root flake overlays to burl's 1.21.0 (`nix/crystal-pr/`). The
@@ -172,8 +178,18 @@
       # and a newer build migrates it one way). The Kotlin classes keep their
       # co.burl.droid names, which libburl.so's JNI names depend on; only the
       # manifest's package is renamed.
-      mkApk = mutant: dev: pkgs.stdenv.mkDerivation {
-        pname = "burl-android" + lib.optionalString (mutant != null) "-mutant-${mutant}"
+      #
+      # `guards` builds checks.burl-android-guards: the same phase with no
+      # libburl.so in the APK, ending at the badging read back. `fault` plants
+      # one failure for a guard to catch (its passthru.faults, never checks):
+      #   "big-dex"       R8 keeps all of kotlin-stdlib: the size limit fails
+      #   "dropped-keep"  the sync job's keep rule removed: its constructor goes
+      #   "failing-test"  a c6 sentence changed: MobileTest fails
+      #   "wrong-badging" linked with versionCode 1: the badging read back fails
+      mkApkWith = { mutant ? null, dev ? false, guards ? false, fault ? null }: pkgs.stdenv.mkDerivation {
+        pname = (if guards then "burl-android-guards" else "burl-android")
+          + lib.optionalString (fault != null) "-fault-${fault}"
+          + lib.optionalString (mutant != null) "-mutant-${mutant}"
           + lib.optionalString dev "-dev";
         version = apkVersion.name;
         src = lib.fileset.toSource {
@@ -199,6 +215,15 @@
           xmlstarlet ed -d '//intent-filter[data]' app/AndroidManifest.xml > manifest-dev.xml
           mv manifest-dev.xml app/AndroidManifest.xml
           ! grep -q 'android:scheme' app/AndroidManifest.xml
+        '' + lib.optionalString (fault == "big-dex") ''
+          echo '-keep class kotlin.** { *; }' >> app/proguard-rules.pro
+        '' + lib.optionalString (fault == "dropped-keep") ''
+          grep -q '^-keep class co.burl.droid.SyncJobService' app/proguard-rules.pro
+          sed -i '/^-keep class co.burl.droid.SyncJobService/d' app/proguard-rules.pro
+          ! grep -q 'SyncJobService' app/proguard-rules.pro
+        '' + lib.optionalString (fault == "failing-test") ''
+          substituteInPlace app/src/co/burl/droid/SyncWords.kt \
+            --replace-fail '"The code changed: type the one $home shows now."' '"The code changed (fault)."'
         '';
         buildPhase = ''
           export HOME=$TMPDIR
@@ -345,10 +370,12 @@
           $BT/aapt2 link -o base.apk -I "$JAR" --manifest AndroidManifest.xml res.zip \
             --min-sdk-version 35 --target-sdk-version 37 \
             ${lib.optionalString dev "--rename-manifest-package co.burl.droid.dev"} \
-            --version-code ${apkVersion.code} --version-name ${apkVersion.name}
+            --version-code ${if fault == "wrong-badging" then "1" else apkVersion.code} --version-name ${apkVersion.name}
           (cd dex && zip -q ../base.apk classes*.dex)
+        '' + lib.optionalString (!guards) ''
           mkdir -p lib/arm64-v8a && cp ${engine}/lib/libburl.so lib/arm64-v8a/
           zip -q -0 base.apk lib/arm64-v8a/libburl.so
+        '' + ''
           $BT/zipalign -P 16 -f 4 base.apk aligned.apk
           # A throwaway key made in the build, readable in the store, for
           # test installs: every build signs with a new one, so an install
@@ -376,8 +403,11 @@
             || { echo "the APK names no adaptive launcher icon: $(grep '^application:' badging.txt)"; exit 1; }
           echo "the APK's icon is the adaptive res/mipmap-anydpi-v26/ic_launcher.xml"
         '';
-        installPhase = "mkdir -p $out && cp burl.apk $out/ && cp aligned.apk $out/burl-unsigned.apk";
+        installPhase = if guards
+          then "mkdir -p $out && { echo \"classes.dex: $dex bytes\"; grep -E '^(package|application):' badging.txt; } > $out/guards.txt"
+          else "mkdir -p $out && cp burl.apk $out/ && cp aligned.apk $out/burl-unsigned.apk";
       };
+      mkApk = mutant: dev: mkApkWith { inherit mutant dev; };
       # `just droid-sign`'s tool: sign.sh with the SDK's apksigner and the
       # JDK's keytool (REVIEW 1585: Paul, "Sign after the build"). The key
       # never passes through here; the harness signs with throwaway keys in
@@ -447,6 +477,10 @@
         };
       });
       apkDev = mkApk null true;
+      guards = (mkApkWith { guards = true; }).overrideAttrs (_: {
+        passthru.faults = lib.genAttrs [ "big-dex" "dropped-keep" "failing-test" "wrong-badging" ]
+          (fault: mkApkWith { guards = true; inherit fault; });
+      });
     in
     {
       packages = lib.optionalAttrs enabled {
@@ -455,6 +489,9 @@
         burl-android-dev = apkDev;
         burl-android-signer = signer;
         burl-android-keyprobe = keyprobe;
+      };
+      checks = lib.optionalAttrs enabled {
+        burl-android-guards = guards;
       };
     };
 }
