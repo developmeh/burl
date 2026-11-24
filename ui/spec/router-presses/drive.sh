@@ -36,6 +36,7 @@ for _ in $(seq 1 50); do [ -s "$t/disp" ] && break; sleep 0.2; done
 [ -s "$t/disp" ] || { echo "FAIL: Xvfb never reported a display"; cat "$t/xvfb.log"; exit 1; }
 export DISPLAY=":$(cat "$t/disp")"
 echo "display $DISPLAY (private Xvfb)"
+echo "load: $(cat /proc/loadavg) on $(nproc) cpus"
 export HOME="$t/home" XDG_CONFIG_HOME="$t/cfg" XDG_STATE_HOME="$t/state" XDG_RUNTIME_DIR="$t/run" BURL_ROUTER_SOCKET="$t/r.sock"
 unset SSH_AUTH_SOCK
 mkdir -p "$HOME/.ssh" "$XDG_CONFIG_HOME" "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
@@ -52,8 +53,13 @@ export PORT="$(burl-backend router lan status | sed -n 's/^running service: [0-9
 echo "service on 127.0.0.1:$PORT"
 echo 0 > "$t/n"
 shot() { n=$(( $(cat "$t/n") + 1 )); echo $n > "$t/n"; f="$shots/$(printf %02d $n)-$1.png"; sleep 0.4; import -window root -crop "840x560+$wx+$wy" +repage "$f"; echo "$f"; }
-# The header's uptime strip and the page's code box tick: masked out of every comparison.
-mask() { magick "$1" -fill black -draw "rectangle 270,40 840,64" -draw "rectangle 24,144 384,200" -draw "rectangle 24,0 840,4" -draw "rectangle 280,298 560,324" "$2"; }
+# What ticks on the page, masked out of every comparison: the header's uptime strip, the code box, the request's
+# countdown, and the detail line of each key row. That line says "last synced HH:MM today", and the phone's signed reads
+# move it, so a minute rolling over between two frames changed it (the flake: "Cancel did not restore the page").
+# A key row's detail sits at one of four heights, with or without a waiting request above the keys (measured:
+# 270, 324 with no request, 414, 468 with one), so all four are masked; a key's name, its buttons and its state words on other lines still differ.
+mask() { magick "$1" -fill black -draw "rectangle 270,40 840,64" -draw "rectangle 24,144 384,200" -draw "rectangle 24,0 840,4" -draw "rectangle 280,298 560,324" \
+  -draw "rectangle 36,270 336,292" -draw "rectangle 36,324 336,346" -draw "rectangle 36,414 336,436" -draw "rectangle 36,468 336,490" "$2"; }
 same() { mask "$1" "$t/ma.png"; mask "$2" "$t/mb.png"; [ "$(compare -metric AE -fuzz 0 "$t/ma.png" "$t/mb.png" null: 2>&1 | awk '{print $1}')" = 0 ]; }
 click() { xdotool mousemove $((wx + $1)) $((wy + $2)); sleep 0.3; xdotool mousedown 1; sleep 0.15; xdotool mouseup 1; sleep 0.5; }
 
@@ -112,6 +118,12 @@ same "$p1" "$p2" && fail "Allow changed nothing on the page" || ok "Allow change
 grep -q "^accepted" "$t/ask1.log" && ok "the phone read \"accepted\"" || fail "the phone did not read accepted: $(cat "$t/ask1.log")"
 expect_roots phone1 "200" "after Allow"
 sleep 2.5; p2="$(shot after-allow-and-read)"
+# The mask has to hide a changed "last synced" line and nothing else: a copy of this frame with that line painted over
+# is the same frame (the minute rolling over), and a copy with the Stop button painted over is not (a real change).
+magick "$p2" -fill white -draw "rectangle 38,272 230,290" "$t/minute.png"
+same "$p2" "$t/minute.png" && ok "control: a changed last-synced line is not a difference" || fail "control: the mask did not hide a changed last-synced line"
+magick "$p2" -fill white -draw "rectangle 566,258 666,280" "$t/button.png"
+same "$p2" "$t/button.png" && fail "control: a changed button was not seen as a difference" || ok "control: a changed button is a difference"
 
 # --- Stop and Start ------------------------------------------------------------------------------------------
 press "Stop" $(key_toggle "$p2")

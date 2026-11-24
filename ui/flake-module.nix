@@ -575,19 +575,25 @@
       # script run against `window`, a burl-ui package. `strict` makes a
       # failed assertion fail the build; the evidence run (`strict = false`)
       # exits 0 whatever happened, so its log and its shots outlive a failure.
-      routerPresses = { window, strict, name }: pkgs.runCommand name
+      routerPresses = { window, strict, name, runs ? 1 }: pkgs.runCommand name
         { nativeBuildInputs = renderDeps ++ [ pkgs.xdotool pkgs.iproute2 pkgs.coreutils pkgs.gnugrep pkgs.gnused pkgs.gawk ];
           UI = window;
           BE = config.packages.burl-backend;
           PHONE = config.packages.burl-router-phone;
           MESA = pkgs.mesa;
           ALWAYS_OK = if strict then "" else "1";
+          RUNS = toString runs;
         } ''
         export HOME=$TMPDIR OUT=$out
         mkdir -p $out
-        bash ${./spec/router-presses/drive.sh} 2>&1 | tee $out/log
-        status=''${PIPESTATUS[0]}
-        [ "$status" = 0 ] || { echo "the presses pass exited $status"; exit 1; }
+        # RUNS above 1 is the flake stress (`packages.burl-router-presses-stress`): the pass again and again, each run
+        # keeping its shots, and the first red run ends it.
+        for run in $(seq 1 $RUNS); do
+          [ "$RUNS" = 1 ] || { echo "=== run $run of $RUNS"; mkdir -p $out/run$run; export OUT=$out/run$run; }
+          bash ${./spec/router-presses/drive.sh} 2>&1 | tee -a $out/log
+          status=''${PIPESTATUS[0]}
+          [ "$status" = 0 ] || { echo "the presses pass exited $status (run $run of $RUNS)"; exit 1; }
+        done
       '';
 
       # A window whose Allow does nothing: the same source with the call that
@@ -1006,6 +1012,12 @@
       # `nix build .#burl-router-presses-evidence`. `checks.burl-router-presses` is the same run that fails.
       packages.burl-router-presses-evidence = routerPresses {
         window = config.packages.burl-ui; strict = false; name = "burl-router-presses-evidence";
+      };
+
+      # The pass ten times in a row, for the flake that cost a batch a red (a key's "last synced" minute rolling over
+      # between two frames): `nix build .#burl-router-presses-stress`. Not a check; it is how a fix is proved.
+      packages.burl-router-presses-stress = routerPresses {
+        window = config.packages.burl-ui; strict = true; name = "burl-router-presses-stress"; runs = 10;
       };
 
       packages.burl-ui = pkgs.stdenv.mkDerivation ({
