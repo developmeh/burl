@@ -335,7 +335,10 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	attached notebooks and attaches, detaches and copies an address,
 	starts the service when none answers, and sets and applies the
 	LAN choice below. It comes in the Linux tarball and the Nix package, beside
-	*burl-ui*. On macOS, *burl router.app* in the release zip holds it with a
+	*burl-ui*. On Linux, *install.sh* and *burl-register-desktop* put it in the
+	applications menu as *burl router*, and *nix run .#install-router* does so
+	for the window alone. The entry does not start the service at login.
+	On macOS, *burl router.app* in the release zip holds it with a
 	menu bar item that starts and stops the service and has a Start at login choice.
 	The Export, copies and sync page of the guide describes both.
 

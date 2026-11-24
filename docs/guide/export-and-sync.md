@@ -87,6 +87,8 @@ Serve shares the notebook that is open. To keep several notebooks available to y
 
 **The router window** is `burl-router`. It comes in the Linux tarball and in the Nix package, beside `burl-ui`. It lists the attached notebooks and their state, and its header says where the service listens, who can reach it and for how long it has been up.
 
+On Linux the window is in your applications menu as **burl router**, with burl's icon: `install.sh` and `burl-register-desktop` add it beside burl's own entry, and `install.sh --uninstall` takes it out. With Nix, `nix run 'git+https://git.sr.ht/~ninjapanzer/burl#install-router'` adds only the router's entry, pointing at a link Nix keeps and does not collect; run it again after an upgrade. The entry only opens the window: it does not start the service at login. For that, run the service as a systemd user unit (`homeManagerModules.burl-router` sets one up).
+
 - **Attach a notebook...** asks for the notebook's file and the name it goes by in the address. The name follows the file's name until you edit it. If the service says no, its sentence stays in the form.
 - **Detach...** asks first, for the row you selected. Its address stops answering at once, and the router forgets the notebook and its code. The file is not changed, and the keys of phones already paired stay in it, so attach it again, here or on another router, and those phones sign in without a code.
 - **Copy address** puts the selected notebook's address on the clipboard: by the machine's name when the service listens on every interface, by `127.0.0.1` when it does not.

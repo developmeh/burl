@@ -21,9 +21,8 @@ The router: burl router.app
 --------------------------
 Beside burl.app in the zip is a second app, "burl router". It serves your
 notebooks to your phone and other machines from one place, and puts a small
-icon in the menu bar: the icon shows how many notebooks it is serving, and
-the menu opens the router window, starts or stops the service, and turns
-"Start at login" on or off. Quit stops the service too.
+icon in the menu bar. The menu opens the router window, starts or stops the
+service, and turns "Start at login" on or off. Quit stops the service too.
 
 1. Drag burl router.app into Applications, beside burl.app.
 2. Open it once with right-click > Open, as for burl (Install 2 above).

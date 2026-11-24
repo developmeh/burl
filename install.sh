@@ -593,6 +593,8 @@ if [ -z "${BURL_NO_DESKTOP:-}" ]; then
 	# install's) writes these same names, and they are not ours to take.
 	{
 		echo "$DATA_HOME/applications/burl.desktop"
+		# The router window's launcher (v1.77.1); an older release has none.
+		[ ! -f "$SRC/share/burl/desktop/burl-router.desktop" ] || echo "$DATA_HOME/applications/burl-router.desktop"
 		echo "$DATA_HOME/mime/packages/burl.xml"
 		(cd "$SRC/share/burl/desktop" && find icons -type f) | sed "s|^|$DATA_HOME/|"
 	} >>"$TMP/dests"
@@ -645,6 +647,10 @@ done <"$TMP/files"
 if [ -z "${BURL_NO_DESKTOP:-}" ]; then
 	sed "s|@exec@|$PREFIX/bin/burl|g" "$SRC/share/burl/desktop/burl.desktop" >"$TMP/burl.desktop"
 	put "$TMP/burl.desktop" "$DATA_HOME/applications/burl.desktop" "$HOME"
+	if [ -f "$SRC/share/burl/desktop/burl-router.desktop" ]; then
+		sed "s|@exec@|$PREFIX/bin/burl-router|g" "$SRC/share/burl/desktop/burl-router.desktop" >"$TMP/burl-router.desktop"
+		put "$TMP/burl-router.desktop" "$DATA_HOME/applications/burl-router.desktop" "$HOME"
+	fi
 	put "$SRC/share/burl/desktop/burl-mime.xml" "$DATA_HOME/mime/packages/burl.xml" "$HOME"
 	(cd "$SRC/share/burl/desktop" && find icons -type f) | while IFS= read -r rel; do
 		put "$SRC/share/burl/desktop/$rel" "$DATA_HOME/$rel" "$HOME"
