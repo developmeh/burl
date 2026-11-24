@@ -1,0 +1,5 @@
+# Plan 186 slice 13, #250 AC 2: a panel border bound to the drift shader is
+# not straight and has grain, and the animation gate forces repaints.
+mode Help
+edge_look panel.help.border bent
+forced_repaints >0

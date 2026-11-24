@@ -115,7 +115,7 @@ module Burl
       # tested, so what dormancy costs is one call rather than a
       # reader.
       def self.by_name(db : Burl::Database) : Hash(String, String)
-        return {} of String => String unless ShaderFeature::ENABLED
+        return {} of String => String unless ShaderFeature.on?
         inventory(db)
       end
 

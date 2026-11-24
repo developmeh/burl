@@ -629,7 +629,7 @@ module Burl
           draw_recipe_complete
         in .conflict_hover? then draw_body_conflict_hover
         in .tree_pane?      then draw_tree_pane
-        in .divider?        then draw_vrule(@tree_pane_width, 0, content_h, Chrome.rule)
+        in .divider?        then draw_divider
         in .body_pane?      then draw_body_surface
         in .context_pane?   then draw_context_pane
         in .tree_tooltip?   then draw_tree_tooltip

@@ -3042,6 +3042,78 @@ class Rules
             end
           end
         end
+      when "edge_look"
+        # `edge_look <name> bent` or `edge_look <name> straight` -- what an
+        # edge looks like (plan 186 slice 13, #250 AC 2: *a bound edge is
+        # not perfectly straight and has grain*). Rectangles drawn under
+        # `name` that are lines at least 30 px long are read along their
+        # length. A bound edge declares its 3 px band beside the rule's own
+        # rectangle, so the two kinds are told apart by thickness.
+        #
+        # `bent` reads the bands (exactly 3 px across): per row (or
+        # column), the one pixel furthest from the band's most common
+        # colour is the line, and the line must be at two or more places
+        # AND take four or more distinct ink values (the grain).
+        #
+        # `straight` reads the rule's own rectangle (2 px across or less):
+        # every row (or column) must be pixel-for-pixel the first. That is
+        # the absence control for `bent`, on the same directive: a bound
+        # edge's rule rectangle varies along its length and fails it. It
+        # reads no neighbouring pixel, so it cannot be fooled by what a
+        # pane draws beside the rule.
+        #
+        # A name with no qualifying rectangle fails either form, so
+        # neither can pass by drawing nothing.
+        look_edge_name = parts[1]
+        look_edge_want = parts[2]
+        look_edge_rects = @manifest.regions.select do |r|
+          bx, by, bw, bh = r.bbox
+          thin = {bw, bh}.min
+          r.name == look_edge_name && {bw, bh}.max >= 30 &&
+            (look_edge_want == "bent" ? thin == 3 : thin <= 2)
+        end
+        check "edge_look #{look_edge_name}: no #{look_edge_want == "bent" ? "3 px band" : "thin rule"} at least 30 px long was drawn under that name" do
+          !look_edge_rects.empty?
+        end
+        look_edge_rects.each do |r|
+          rx, ry, rw, rh = r.bbox
+          edge_fill = @frame.most_common(rx, ry, rw, rh)
+          edge_vertical = rh > rw
+          edge_places = Set(Int32).new
+          edge_inks = Set(RGB).new
+          edge_rows = Set(Array(RGB)).new
+          (edge_vertical ? ry...(ry + rh) : rx...(rx + rw)).each do |along|
+            edge_rows << (edge_vertical ? rx...(rx + rw) : ry...(ry + rh)).map do |across|
+              px, py = edge_vertical ? {across, along} : {along, across}
+              @frame.in_bounds?(px, py) ? @frame.at(px, py) : edge_fill
+            end
+            edge_best = nil
+            edge_best_d = 0
+            (edge_vertical ? rx...(rx + rw) : ry...(ry + rh)).each do |across|
+              px, py = edge_vertical ? {across, along} : {along, across}
+              next unless @frame.in_bounds?(px, py)
+              p = @frame.at(px, py)
+              d = (p.r.to_i - edge_fill.r.to_i).abs + (p.g.to_i - edge_fill.g.to_i).abs + (p.b.to_i - edge_fill.b.to_i).abs
+              if d > edge_best_d
+                edge_best, edge_best_d = {across, p}, d
+              end
+            end
+            if hit = edge_best
+              edge_places << hit[0]
+              edge_inks << hit[1]
+            end
+          end
+          edge_bent = edge_places.size >= 2 && edge_inks.size >= 4
+          check "edge_look #{look_edge_name} at #{r.bbox}: expected #{look_edge_want}, " \
+                "line at #{edge_places.size} place(s) with #{edge_inks.size} ink value(s), " \
+                "#{edge_rows.size} distinct row(s)" do
+            case look_edge_want
+            when "bent"     then edge_bent
+            when "straight" then edge_rows.size == 1
+            else                 false
+            end
+          end
+        end
       when "region_within"
         # `region_within <inner> <outer>`: every rectangle drawn under
         # `inner` lies wholly inside one rectangle drawn under `outer`,

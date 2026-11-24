@@ -53,6 +53,12 @@ module Burl
       def record_region(name : String, x : Int32, y : Int32, w : Int32, h : Int32) : Nil
         return if @drawing_drag_copy
         @drawn_regions << Regions::Region.new(name, x, y, w, h)
+        # An edge the file binds a shader to is painted here, where its
+        # rule was just filled (`app_edge_band.cr`), and the band it
+        # painted is declared beside the rule it covers.
+        if band = paint_edge(name, x, y, w, h)
+          @drawn_regions << Regions::Region.new(name, band[0], band[1], band[2], band[3])
+        end
       end
 
       # Record a `#draw_thin_outline` ring under one name, as the four

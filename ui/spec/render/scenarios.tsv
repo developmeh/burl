@@ -8680,3 +8680,16 @@ path-row-deep	expand-all,down,down,down,down	4	1280x800
 path-row-elided	expand-all,down,down,down,down
 path-row-click-ancestor	expand-all,down,down,down,down,click:420:11	4	1280x800
 path-row-click-note-itself	expand-all,down,down,down,down,click:600:11	4	1280x800
+# Plan 186 slice 13, edges (Paul, 2026-11-24, REVIEW 1727): a 3 px band, an animated slow
+# drift, ShaderFeature::ENABLED still false. `shader-feature-on` forces the run-time paths
+# open for the scenario and trusts the file's shaders; `edge-shader:drift` puts the shipped
+# shader in the table. 30 frames, so the animation gate has time to force a redraw.
+# The divider, the footer rule and the CONTEXT rule, each bound to drift by the seed.
+edge-rules-drift	edge-shader:drift,shader-feature-on,expand-all,down	30	1280x800
+# A panel's border (the help panel's), bound. Its own scenario because the panel covers half
+# the divider, and a covered edge cannot be read for straightness.
+edge-border-drift	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
+# #250 AC 5: bound to nothing, the same window has today's pixels. This one and the next are a
+# golden pair: the feature on and the feature off, byte-identical (recorded together, cmp).
+edge-none-on	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
+edge-none-off	edge-shader:drift,expand-all,down,help	30	1280x800

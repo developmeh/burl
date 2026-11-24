@@ -944,8 +944,8 @@ end
 #
 # **Each edge paints a band wider than its line**, as ruled 2026-09-25
 # ("an edge's paint band may be wider than the drawn line"). How much
-# wider is NOT ruled; EDGE_BAND_W is 8, the minimum pick target's width,
-# and is a constant so the number can be re-run at another width.
+# wider was ruled 2026-11-24: 3 px (REVIEW 1727 Q1). EDGE_BAND_W is a
+# constant so the number can be re-run at another width.
 #
 # The rows are the 1280x800 tree's: (780 - 10) / 22 = 35 visible rows.
 #
@@ -958,7 +958,11 @@ end
 # which is exactly what makes one shared shader ungroupable without a
 # flush per edge: the same trap `arm_grouped_naive` has with `open`.
 
-EDGE_BAND_W   =  8
+# Ruled 2026-11-24 (Paul, REVIEW 1727 Q1): a 3 px band centered on the
+# 1 px line. `EdgeBand::WIDTH` is the shipped number; this stays a bench
+# constant so the figure can be re-run at another width, and the line
+# below quotes it. It was 8 until then, the pick target's width.
+EDGE_BAND_W   =  3
 CHROME_ROWS   = 35
 EDGE_INK      = Raylib::Color.new(r: 200, g: 200, b: 200, a: 255)
 EDGE_UNIFORMS = %w[frame time resolution fg bg accent]
@@ -1249,7 +1253,7 @@ CHROME_SPECS = [
 
 puts "=" * 100
 puts "chrome plus rows -- plan 186 slice 11, ADR-0024 §6: #{NE} edges at 1280x800 manifest geometry,"
-puts "bands #{EDGE_BAND_W} px wide (not ruled; the pick target's width), #{CHROME_ROWS} tree rows as today's text"
+puts "bands #{EDGE_BAND_W} px wide (ruled 2026-11-24, REVIEW 1727 Q1), #{CHROME_ROWS} tree rows as today's text"
 puts "ground (pane fills) is NOT measured"
 puts "=" * 100
 
