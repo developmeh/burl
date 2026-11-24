@@ -123,6 +123,67 @@ describe "Notes title fold" do
     end
   end
 
+  # Plan 285, REVIEW 1604 Q22 (Paul, 2026-11-22: "Strip them"): a title
+  # never carries a bidi control or a zero-width character. They are
+  # dropped, not folded to a space: they have no width, so a space would
+  # put a gap in a title that showed none. Each class has its own example
+  # so a mutant that forgets one goes red by name.
+  invisible_classes = {
+    "embedding and override (U+202A to U+202E)"       => "\u202A\u202B\u202C\u202D\u202E",
+    "isolate (U+2066 to U+2069)"                      => "\u2066\u2067\u2068\u2069",
+    "mark (U+200E, U+200F, U+061C)"                   => "\u200E\u200F\u061C",
+    "zero-width space and joiners (U+200B to U+200D)" => "\u200B\u200C\u200D",
+    "word joiner and BOM (U+2060, U+FEFF)"            => "\u2060\uFEFF",
+  }
+
+  invisible_classes.each do |name, chars|
+    it "strips the #{name} from a title, leaving no space where it was" do
+      title = "ab#{chars}cd"
+      # The fixture fired: the input really carries the characters.
+      title.size.should eq(4 + chars.size)
+
+      Burl::Notes.fold_title(title).should eq("abcd")
+      # At either end and beside a space too, not only inside a word.
+      Burl::Notes.fold_title("#{chars}Title#{chars}").should eq("Title")
+      Burl::Notes.fold_title("a #{chars}b").should eq("a b")
+    end
+  end
+
+  it "stores a title with a right-to-left override as the title it reads as, and a link to it resolves" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      source = notes.create(nil, "Source", body: "see [[Invoice]]")
+      # Reads as "Invoice" with a zero-width space and an override in it;
+      # no link would have found it before the strip.
+      note = notes.create(nil, "In\u200Bvoice\u202E")
+
+      stored_title(db, note.id).should eq("Invoice")
+      notes.links_out(source.id).map(&.id).should eq([note.id])
+      notes.rename(note.id, "\u202Egnp.exe").should eq("gnp.exe")
+    end
+  end
+
+  # The absence control for the strip: text that is not one of those
+  # characters is untouched, right-to-left scripts included. Only the
+  # controls that steer their direction go.
+  it "leaves Hebrew and Arabic letters, and a combining mark exactly as they were" do
+    plain = "שלום مرحبا é"
+    Burl::Notes.fold_title(plain).should eq(plain)
+  end
+
+  it "refuses a title that is only bidi controls and zero-width characters, and stores nothing" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      before = notes.count
+      expect_raises(Burl::Notes::TitleFoldsEmptyError) { notes.create(nil, "\u200B\u202E ") }
+      notes.count.should eq(before)
+
+      note = notes.create(nil, "Kept")
+      expect_raises(Burl::Notes::TitleFoldsEmptyError) { notes.rename(note.id, "\uFEFF") }
+      stored_title(db, note.id).should eq("Kept")
+    end
+  end
+
   it "still reads a title stored with control characters before the fold" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
