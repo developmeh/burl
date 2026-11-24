@@ -4,6 +4,11 @@
 # `http://<host>:7374/n/<name>/`; `burl-backend router attach` (or the
 # router window) says which notebooks.
 #
+# Port 7374 must be open in the firewall of the computer that runs the
+# router, or a phone on the network gets no answer. On NixOS that is
+# `networking.firewall.allowedTCPPorts = [ 7374 ];` in the system
+# configuration; this module does not open it.
+#
 #   imports = [ inputs.burl.homeManagerModules.burl-router ];
 #   services.burl-router = {
 #     enable = true;

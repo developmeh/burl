@@ -332,6 +332,11 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	phone pairs with one notebook at a time; see *router pairs*. A second router on the same control socket is
 	refused.
 
+	The port must be open in the firewall of the computer that runs the
+	router, or other devices get no answer. Plain *serve* uses port
+	7373, so a rule for *serve* does not cover it. On NixOS:
+	*networking.firewall.allowedTCPPorts = [ 7374 ];*
+
 	To run it all the time, import the flake's *homeManagerModules.burl-router*
 	and set *services.burl-router.enable*: a systemd user unit that runs
 	this command as you, with the same configuration directory, so a restart
