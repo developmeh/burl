@@ -1,3 +1,11 @@
+  # What a person copies into golden/ is already stored the way the
+  # golden-compressed check wants it (plan 1716, GOLDZIP-1). Only when
+  # recording: the check runs in a sandbox that holds this directory and
+  # not ../render, and its `recorded/` copies are never committed.
+  if [ "$mode" = record ]; then
+    bash "$golden_compress" compress "$out/recorded/$name.png" || { echo "FAIL $name: could not recompress the recorded frame"; failed=$((failed + 1)); continue; }
+    echo "recorded $name"; continue
+  fi
 #!/usr/bin/env bash
 # Draws each router-window scenario and compares it with its golden
 # (plan 1629, ROUTER-4a; ADR-0058). The router window is its own program
@@ -24,6 +32,7 @@ out="${3:?}"
 mode="${4:-compare}"
 here="$(cd "$(dirname "$0")" && pwd)"
 diff_pixels="${DIFF_PIXELS:-$here/../render/diff-pixels.sh}"
+golden_compress="${GOLDEN_COMPRESS:-$here/../render/golden-compress.sh}"
 FUZZ="${FUZZ:-1%}"
 mkdir -p "$out/actual" "$out/recorded"
 failed=0
@@ -68,7 +77,15 @@ while IFS=$'\t' read -r name window; do
     echo "FAIL $name: burl-router left no screenshot"; failed=$((failed + 1)); continue
   fi
   cp "$png" "$out/recorded/$name.png"
-  if [ "$mode" = record ]; then echo "recorded $name"; continue; fi
+  # What a person copies into golden/ is already stored the way the
+  # golden-compressed check wants it (plan 1716, GOLDZIP-1). Only when
+  # recording: the compare check runs in a sandbox that holds this
+  # directory and not ../render, and its recorded/ copies are never
+  # committed.
+  if [ "$mode" = record ]; then
+    bash "$golden_compress" compress "$out/recorded/$name.png" || { echo "FAIL $name: could not recompress the recorded frame"; failed=$((failed + 1)); continue; }
+    echo "recorded $name"; continue
+  fi
   golden="$spec/golden/$name.png"
   if [ ! -f "$golden" ]; then echo "FAIL $name: no golden at $golden"; failed=$((failed + 1)); continue; fi
   want="$(magick identify -format '%wx%h' "$golden")"

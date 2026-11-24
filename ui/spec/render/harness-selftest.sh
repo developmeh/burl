@@ -51,6 +51,12 @@ trap 'chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"' EXIT
 fix="$work/fixtures"
 mkdir -p "$fix" "$work/expect" "$work/golden" "$work/seed" "$work/external"
 
+# A recording stores each golden through golden-compress.sh (plan 1716,
+# GOLDZIP-1). Here that script is a stub that logs what it was asked to
+# store, so the cases can see the harness call it, and need no oxipng.
+printf 'echo "$*" >> "%s/compress.calls"\n' "$work" >"$work/golden-compress-stub.sh"
+export GOLDEN_COMPRESS="$work/golden-compress-stub.sh"
+
 # Two frames: one with two colours (drawn) and one with one (blank).
 magick -size 40x20 xc:white -fill black -draw 'rectangle 5,5 15,15' "$fix/drawn.png"
 magick -size 40x20 xc:white "$fix/blank.png"
@@ -542,6 +548,19 @@ gate_run gate-record "RENDERER fingerprint written to $rf (added; 1 renderer(s) 
 ours="$(grep -v '^#' "$rf" 2>/dev/null)"
 if [ -z "$ours" ] || ! grep -q '^cpu: ' <<<"$ours"; then
   echo "FAIL case gate-record: no fingerprint with a cpu line was written to $rf"; failures=$((failures + 1))
+fi
+# The recording stored its golden through the compress script ...
+if ! grep -qxF "compress $work/golden/gate-record.png" "$work/compress.calls" 2>/dev/null; then
+  echo "FAIL case gate-record: the harness did not recompress the golden it wrote; calls:"; sed 's/^/    /' "$work/compress.calls" 2>/dev/null
+  failures=$((failures + 1))
+fi
+# ... and a recording with no script to store it through is refused before
+# any frame is drawn, naming the variable.
+if ( unset GOLDEN_COMPRESS; UPDATE_GOLDEN=1 RENDERER_FILE="$rf" run nocompress "$work/out-nocompress" ) \
+   || ! grep -qF "FAIL: GOLDEN_COMPRESS is required when recording" "$work/nocompress.log"; then
+  echo "FAIL case nocompress: a recording with no GOLDEN_COMPRESS was not refused by name"; failures=$((failures + 1))
+else
+  echo "ok   case nocompress: refused, naming GOLDEN_COMPRESS"
 fi
 foreign="$(sed 's/^cpu: .*/cpu: Some Other CPU/' <<<"$ours")"
 foreign2="$(sed 's/^cpu: .*/cpu: A Third CPU/' <<<"$ours")"

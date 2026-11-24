@@ -20,6 +20,7 @@
 #   REGION_DRAWN_CHECK  path to ui/region-drawn-check.sh       (required)
 #   REGIONS_CR       path to ui/src/burl_ui/regions.cr         (required)
 #   DIFF_PIXELS      path to spec/render/diff-pixels.sh         (required)
+#   GOLDEN_COMPRESS  path to spec/render/golden-compress.sh     (required when UPDATE_GOLDEN=1)
 #   RENDER_RULES     path to the render-rules binary       (optional)
 #   EXPECT_DIR       directory of per-scenario .rules files    (optional)
 #   EXTERNAL_DIR     directory of per-scenario .write files    (optional)
@@ -352,6 +353,15 @@ decide_gate() {
 if [ -z "${DIFF_PIXELS:-}" ]; then
   echo "FAIL: DIFF_PIXELS is required -- it is what counts the pixels a" \
     "golden differs by, and the count is the verdict (#513)"
+  exit 1
+fi
+
+# A recording stores each golden through the one oxipng command line
+# (plan 1716, GOLDZIP-1), so a caller that forgets the script is refused
+# here, before any scenario runs, not after 400 frames were written raw.
+if [ "$UPDATE_GOLDEN" = "1" ] && [ -z "${GOLDEN_COMPRESS:-}" ]; then
+  echo "FAIL: GOLDEN_COMPRESS is required when recording -- every golden is" \
+    "stored recompressed, and a raw one would fail the golden-compressed check"
   exit 1
 fi
 
@@ -1290,6 +1300,13 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
       continue
     fi
     cp "$actual" "$golden"
+    # Recompressed in place, before the next scenario. The pixels are
+    # unchanged (oxipng is lossless); only the stored bytes shrink.
+    clean bash "$GOLDEN_COMPRESS" compress "$golden" || {
+      echo "FAIL $name: could not recompress the golden"
+      failed=$((failed + 1))
+      continue
+    }
     echo "WROTE $name ($(clean magick identify -format '%wx%h, %k colours' "$actual"))"
     flush_rules
     continue

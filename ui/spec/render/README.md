@@ -436,5 +436,12 @@ Two consequences for anyone writing rules here:
   count is read from.
 - `update-render-golden` refuses to record a frame the rules already
   reject, so a broken render cannot be blessed as the reference.
+- Every golden is stored recompressed, through `golden-compress.sh`
+  (`oxipng -o 4 --strip safe`): the same pixels in about half the
+  bytes, and a re-recording no longer adds the weak bytes to history.
+  Recording does it for you, and `checks.burl-golden-compressed` fails
+  on any PNG under `ui/spec` that oxipng would still shrink, fixtures
+  excepted. A golden you edited by hand: `bash
+  ui/spec/render/golden-compress.sh compress <file>`.
 - The harness has been verified to fail, not only to pass — see
   ADR-0013's Consequences for the three cases it was tested against.
