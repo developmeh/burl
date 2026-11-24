@@ -32,7 +32,7 @@ export LD_LIBRARY_PATH="$MESA/lib" LIBGL_DRIVERS_PATH="$MESA/lib/dri" LIBGL_ALWA
 [ -z "${DISPLAY:-}" ] || { echo "refusing to run with a display already set: $DISPLAY"; exit 1; }
 Xvfb -displayfd 3 -screen 0 1280x1024x24 +extension GLX +iglx 3>"$t/disp" >"$t/xvfb.log" 2>&1 &
 pids+=($!)
-for _ in $(seq 1 50); do [ -s "$t/disp" ] && break; sleep 0.2; done
+for _ in $(seq 1 150); do [ -s "$t/disp" ] && break; sleep 0.2; done
 [ -s "$t/disp" ] || { echo "FAIL: Xvfb never reported a display"; cat "$t/xvfb.log"; exit 1; }
 export DISPLAY=":$(cat "$t/disp")"
 echo "display $DISPLAY (private Xvfb)"
@@ -46,9 +46,13 @@ phone setup "$HOME/.ssh/home_ed25519" || exit 1
 for n in recipes garden; do burl-backend create "$t/$n.burl" >/dev/null || { echo "create $n"; exit 1; }; done
 burl-backend router attach "$t/recipes.burl" >/dev/null; burl-backend router attach "$t/garden.burl" >/dev/null
 burl-backend router --port=0 >"$t/service.log" 2>&1 &
-for _ in $(seq 1 50); do [ -S "$t/r.sock" ] && break; sleep 0.2; done
+for _ in $(seq 1 150); do [ -S "$t/r.sock" ] && break; sleep 0.2; done
 [ -S "$t/r.sock" ] || { cat "$t/service.log"; echo "no service socket"; exit 1; }
-export PORT="$(burl-backend router lan status | sed -n 's/^running service: [0-9.]*:\([0-9]*\).*/\1/p')"
+export PORT=""
+for _ in $(seq 1 60); do
+  PORT="$(burl-backend router lan status 2>/dev/null | sed -n 's/^running service: [0-9.]*:\([0-9]*\).*/\1/p')"; [ -n "$PORT" ] && break; sleep 0.5
+done
+export PORT
 [ -n "$PORT" ] || { echo "no port"; exit 1; }
 echo "service on 127.0.0.1:$PORT"
 echo 0 > "$t/n"
@@ -61,7 +65,10 @@ shot() { n=$(( $(cat "$t/n") + 1 )); echo $n > "$t/n"; f="$shots/$(printf %02d $
 mask() { magick "$1" -fill black -draw "rectangle 270,40 840,64" -draw "rectangle 24,144 384,200" -draw "rectangle 24,0 840,4" -draw "rectangle 280,298 560,324" \
   -draw "rectangle 36,270 336,292" -draw "rectangle 36,324 336,346" -draw "rectangle 36,414 336,436" -draw "rectangle 36,468 336,490" "$2"; }
 same() { mask "$1" "$t/ma.png"; mask "$2" "$t/mb.png"; [ "$(compare -metric AE -fuzz 0 "$t/ma.png" "$t/mb.png" null: 2>&1 | awk '{print $1}')" = 0 ]; }
-click() { xdotool mousemove $((wx + $1)) $((wy + $2)); sleep 0.3; xdotool mousedown 1; sleep 0.15; xdotool mouseup 1; sleep 0.5; }
+# The window acts on a press it sees in a frame, and a box under load draws a frame in a second or more: a press and release inside
+# one frame is no press. So the button is held 2.5 s, and a step that expects a change re-clicks once every 10 s it sees none
+# (`$t/pending`, written by `press`; a press that was seen is never repeated, because the change ends the wait).
+click() { xdotool mousemove $((wx + $1)) $((wy + $2)); sleep 0.3; xdotool mousedown 1; sleep 2.5; xdotool mouseup 1; sleep 0.5; }
 
 # --- Reading buttons off a frame ------------------------------------------------------------------------------
 SKY='rgb(102,191,255)'; GREY='rgb(200,200,200)'
@@ -82,10 +89,45 @@ key_remove() { regions "$1" "$GREY" | tail -1; }                   # Remove link
 press() { # <what> <x y read off a frame>
   local what="$1"; shift
   [ -n "$*" ] || { fail "$what: not found in the frame, so it was not pressed"; return 1; }
-  click "$@"
+  echo "$*" > "$t/pending"; echo $((SECONDS + 10)) > "$t/reclick_at"; click "$@"
 }
 roots() { phone roots recipes "$HOME/.ssh/$1_ed25519" 2>&1 | tail -1; }
-expect_roots() { got="$(roots "$1")"; [ "$got" = "$2" ] && ok "$3: the router says \"$got\" to $1" || fail "$3: wanted \"$2\" for $1, got \"$got\""; }
+expect_roots() { got="$(roots "$1")"; await_roots "$1" "$2"; got="$(roots "$1")"; [ "$got" = "$2" ] && ok "$3: the router says \"$got\" to $1" || fail "$3: wanted \"$2\" for $1, got \"$got\""; }
+# --- Waiting on the condition, never on the clock ------------------------------------------------------------------
+# A box under load draws a frame in seconds and answers a request later than a fixed sleep allows, so nothing here
+# sleeps and then looks: each wait polls for the thing it needs, up to AWAIT_S seconds (30), and a step that needs a
+# change in the frame waits for the change and then for the frame to stop moving. The holds that remain are the
+# absence controls, which are a wait on purpose.
+AWAIT_S="${AWAIT_S:-30}"
+await() { local until=$((SECONDS + AWAIT_S)); until "$@" 2>/dev/null; do [ "$SECONDS" -ge "$until" ] && return 1; sleep 0.5; done; }
+snap() { import -window root -crop "840x560+$wx+$wy" +repage "$1"; }
+# The window refreshes its list every couple of seconds, so a frame is settled when it is the same 2.5 s later.
+settle() { # <name>: a frame that has stopped moving, saved as the next shot
+  local until=$((SECONDS + AWAIT_S)); snap "$t/s0.png"
+  while :; do sleep 2.5; snap "$t/s1.png"; same "$t/s0.png" "$t/s1.png" && break; [ "$SECONDS" -ge "$until" ] && break; cp "$t/s1.png" "$t/s0.png"; done
+  shot "$1"
+}
+reclick() { # press the pending click again when ten seconds have gone by with no change
+  [ -s "$t/pending" ] || return 0
+  [ "$SECONDS" -ge "$(cat "$t/reclick_at" 2>/dev/null || echo 0)" ] || return 0
+  echo $((SECONDS + 10)) > "$t/reclick_at"
+  echo "retry: nothing changed for 10 s, clicking again" >&2
+  click $(cat "$t/pending")
+}
+moved() { # <ref.png> <name>: waits for a frame unlike <ref>, then for it to settle; the shot, or the last frame at the bound
+  local until=$((SECONDS + AWAIT_S))
+  while :; do snap "$t/m.png"; same "$1" "$t/m.png" || break; [ "$SECONDS" -ge "$until" ] && break; reclick; sleep 0.5; done
+  : > "$t/pending"
+  settle "$2"
+}
+back_to() { # <ref.png> <name>: waits for a frame like <ref> (a confirmation closing)
+  local until=$((SECONDS + AWAIT_S))
+  while :; do snap "$t/m.png"; same "$1" "$t/m.png" && break; [ "$SECONDS" -ge "$until" ] && break; reclick; sleep 0.5; done
+  : > "$t/pending"
+  settle "$2"
+}
+await_roots() { await bash -c '[ "$(phone roots recipes "$HOME/.ssh/$0_ed25519" 2>&1 | tail -1)" = "$1" ]' "$1" "$2"; }
+await_boot() { local until=$((SECONDS + AWAIT_S)); while :; do snap "$t/boot.png"; [ -n "$(regions "$t/boot.png" "$GREY")" ] && return 0; [ "$SECONDS" -ge "$until" ] && return 1; sleep 0.5; done; }
 
 "$UI/bin/.burl-router-wrapped" >"$t/window.log" 2>&1 &
 wpid=$!; pids+=($wpid)
@@ -94,30 +136,29 @@ wid="$(xdotool search --sync --pid "$wpid" --name 'burl router' 2>/dev/null | he
 geo="$(xdotool getwindowgeometry "$wid")"; echo "$geo" | grep -q "Geometry: 840x560" || { echo "FAIL geometry: $geo"; exit 1; }
 pos="$(echo "$geo" | sed -n 's/.*Position: \([0-9-]*\),\([0-9-]*\).*/\1 \2/p')"; wx="${pos% *}"; wy="${pos#* }"
 xdotool windowfocus "$wid" || { echo "FAIL focus"; exit 1; }
-sleep 2.5
+await_boot || { echo "FAIL: the window never drew its list"; exit 1; }
 
 click 60 120; click 420 266       # select Recipes, open its page (the two fixed positions)
-p0="$(shot page-empty)"
+p0="$(settle page-empty)"
 # The finder has to be able to say "nothing": a page with no request has no primary button.
 [ -z "$(primary "$p0")" ] && ok "absence: the empty page has no primary button to find" || fail "the finder found a primary button on the empty page"
 
 # --- Allow ---------------------------------------------------------------------------------------------------
 expect_roots phone1 "401 unlinked" "before anything"
 phone ask recipes "$HOME/.ssh/phone1_ed25519" pauls-pixel > "$t/ask1.log" 2>&1 &
-sleep 4
-p1="$(shot request-waiting)"
+await grep -q "^asked" "$t/ask1.log"
+p1="$(moved "$p0" request-waiting)"
 same "$p0" "$p1" && fail "a waiting request did not appear on the page" || ok "a waiting request appeared on the page"
 grep -q "^asked" "$t/ask1.log" && ok "the phone's request is waiting at the router" || fail "the phone never asked: $(cat "$t/ask1.log")"
 sleep 1.5; p1b="$(shot request-waiting-after-hold)"
 same "$p1" "$p1b" && ok "absence: the waiting request holds with no press" || fail "the request page changed with no press"
 expect_roots phone1 "401 unlinked" "absence: nothing allowed yet"
 press "Allow" $(primary "$p1")
-sleep 4
-p2="$(shot after-allow)"
+p2="$(moved "$p1" after-allow)"
 same "$p1" "$p2" && fail "Allow changed nothing on the page" || ok "Allow changed the page (the request is gone, the key is listed)"
-grep -q "^accepted" "$t/ask1.log" && ok "the phone read \"accepted\"" || fail "the phone did not read accepted: $(cat "$t/ask1.log")"
+await grep -q "^accepted" "$t/ask1.log" && ok "the phone read \"accepted\"" || fail "the phone did not read accepted: $(cat "$t/ask1.log")"
 expect_roots phone1 "200" "after Allow"
-sleep 2.5; p2="$(shot after-allow-and-read)"
+p2="$(settle after-allow-and-read)"
 # The mask has to hide a changed "last synced" line and nothing else: a copy of this frame with that line painted over
 # is the same frame (the minute rolling over), and a copy with the Stop button painted over is not (a real change).
 magick "$p2" -fill white -draw "rectangle 38,272 230,290" "$t/minute.png"
@@ -127,63 +168,57 @@ same "$p2" "$t/button.png" && fail "control: a changed button was not seen as a 
 
 # --- Stop and Start ------------------------------------------------------------------------------------------
 press "Stop" $(key_toggle "$p2")
-sleep 3
-p3="$(shot after-stop)"
+p3="$(moved "$p2" after-stop)"
 same "$p2" "$p3" && fail "Stop changed nothing on the page" || ok "Stop changed the page (the key reads stopped)"
 expect_roots phone1 "403 stopped" "after Stop"
 sleep 1.5; p3b="$(shot stopped-after-hold)"
 same "$p3" "$p3b" && ok "absence: the stopped page holds with no press" || fail "the stopped page changed with no press"
 press "Start" $(key_toggle "$p3")
-sleep 3
-p4="$(shot after-start)"
+p4="$(moved "$p3" after-start)"
 same "$p3" "$p4" && fail "Start changed nothing" || ok "Start changed the page"
 same "$p2" "$p4" && ok "the page after Start is the page after Allow" || fail "Start did not restore the page"
 expect_roots phone1 "200" "after Start"
 
 # --- Remove link: Cancel, then Remove link -------------------------------------------------------------------------
 press "Remove link..." $(key_remove "$p4")
-p5="$(shot remove-dialog)"
+p5="$(moved "$p4" remove-dialog)"
 same "$p4" "$p5" && fail "Remove link... opened nothing" || ok "Remove link... opened the confirmation"
 # The dialog's buttons, read off the frame above: Remove link is its one primary, Stop instead and Cancel follow it.
 press "Cancel" $(beside "$p5" 2)
-p6="$(shot after-cancel)"
+p6="$(back_to "$p4" after-cancel)"
 same "$p4" "$p6" && ok "Cancel closed the confirmation and left the page as it was" || fail "Cancel did not restore the page"
 expect_roots phone1 "200" "absence: Cancel removed nothing"
 press "Remove link..." $(key_remove "$p4")
-p5b="$(shot remove-dialog-again)"
+p5b="$(moved "$p4" remove-dialog-again)"
 press "Remove link" $(primary "$p5b")
-sleep 3
-p7="$(shot after-remove)"
+p7="$(moved "$p5b" after-remove)"
 same "$p4" "$p7" && fail "Remove link changed nothing" || ok "Remove link changed the page (the key is gone)"
 expect_roots phone1 "401 unlinked" "after Remove link"
 
 # --- Remove link: Stop instead -------------------------------------------------------------------------------------
 phone ask recipes "$HOME/.ssh/phone1_ed25519" pauls-pixel > "$t/ask1b.log" 2>&1 &
-sleep 4
-p7b="$(shot request-waiting-again)"
+await grep -q "^asked" "$t/ask1b.log"
+p7b="$(moved "$p7" request-waiting-again)"
 press "Allow (again)" $(primary "$p7b")
-sleep 4
 expect_roots phone1 "200" "after Allow again"
-p7c="$(shot after-allow-again)"
+p7c="$(moved "$p7b" after-allow-again)"
 press "Remove link..." $(key_remove "$p7c")
-p8="$(shot remove-dialog-2)"
+p8="$(moved "$p7c" remove-dialog-2)"
 press "Stop instead" $(beside "$p8" 1)
-sleep 3
 expect_roots phone1 "403 stopped" "after Stop instead"
-p9="$(shot after-stop-instead)"
+p9="$(moved "$p8" after-stop-instead)"
 same "$p8" "$p9" && fail "Stop instead changed nothing" || ok "Stop instead closed the confirmation and stopped the key"
 
 # --- Reject --------------------------------------------------------------------------------------------------------
-p10="$(shot before-reject)"
+p10="$(settle before-reject)"
 phone ask recipes "$HOME/.ssh/phone2_ed25519" tablet > "$t/ask2.log" 2>&1 &
-sleep 4
-p11="$(shot second-request)"
+await grep -q "^asked" "$t/ask2.log"
+p11="$(moved "$p10" second-request)"
 same "$p10" "$p11" && fail "the second request did not appear" || ok "a second request appeared"
 press "Reject" $(beside "$p11" 1)
-sleep 3
-p12="$(shot after-reject)"
+p12="$(moved "$p11" after-reject)"
 same "$p11" "$p12" && fail "Reject changed nothing" || ok "Reject changed the page (the request is gone)"
-grep -q "^refused" "$t/ask2.log" && ok "the phone read the answer \"refused\" (its wording is the phone's)" || fail "the phone did not read refused: $(cat "$t/ask2.log")"
+await grep -q "^refused" "$t/ask2.log" && ok "the phone read the answer \"refused\" (its wording is the phone's)" || fail "the phone did not read refused: $(cat "$t/ask2.log")"
 expect_roots phone2 "401 unlinked" "after Reject"
 kill -0 "$wpid" 2>/dev/null && ok "the window is still running" || fail "the window died"
 echo "shots in $shots"

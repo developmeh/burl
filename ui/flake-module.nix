@@ -587,7 +587,7 @@
       # script run against `window`, a burl-ui package. `strict` makes a
       # failed assertion fail the build; the evidence run (`strict = false`)
       # exits 0 whatever happened, so its log and its shots outlive a failure.
-      routerPresses = { window, strict, name, runs ? 1 }: pkgs.runCommand name
+      routerPresses = { window, strict, name, runs ? 1, await ? "30", burners ? 0 }: pkgs.runCommand name
         { nativeBuildInputs = renderDeps ++ [ pkgs.xdotool pkgs.iproute2 pkgs.coreutils pkgs.gnugrep pkgs.gnused pkgs.gawk ];
           UI = window;
           BE = config.packages.burl-backend;
@@ -595,11 +595,18 @@
           MESA = pkgs.mesa;
           ALWAYS_OK = if strict then "" else "1";
           RUNS = toString runs;
+          AWAIT_S = await;
+          BURNERS = toString burners;
         } ''
         export HOME=$TMPDIR OUT=$out
         mkdir -p $out
         # RUNS above 1 is the flake stress (`packages.burl-router-presses-stress`): the pass again and again, each run
         # keeping its shots, and the first red run ends it.
+        # BURNERS busy loops at nice 5 beside the pass, for the load proof (`packages.burl-router-presses-loaded`): a box busy
+        # with other lanes' checks is what this stands in for. They are killed when the run ends.
+        burner_pids=()
+        for _ in $(seq 1 $BURNERS); do nice -n 5 sh -c 'while :; do :; done' & burner_pids+=($!); done
+        trap 'for p in "''${burner_pids[@]}"; do kill $p 2>/dev/null; done' EXIT
         for run in $(seq 1 $RUNS); do
           [ "$RUNS" = 1 ] || { echo "=== run $run of $RUNS"; mkdir -p $out/run$run; export OUT=$out/run$run; }
           bash ${./spec/router-presses/drive.sh} 2>&1 | tee -a $out/log
@@ -1030,6 +1037,11 @@
       # between two frames): `nix build .#burl-router-presses-stress`. Not a check; it is how a fix is proved.
       packages.burl-router-presses-stress = routerPresses {
         window = config.packages.burl-ui; strict = true; name = "burl-router-presses-stress"; runs = 10;
+      };
+
+      # The same under load: twice as many busy loops as CPUs beside each pass, five passes in a row.
+      packages.burl-router-presses-loaded = routerPresses {
+        window = config.packages.burl-ui; strict = true; name = "burl-router-presses-loaded"; runs = 5; burners = 24;
       };
 
       packages.burl-ui = pkgs.stdenv.mkDerivation ({
@@ -2921,7 +2933,7 @@
         # some other reason does not count as killing it.
         burl-router-presses-selftest = let
           mutantRun = routerPresses {
-            window = routerWindowAllowNoop; strict = false; name = "burl-router-presses-allow-noop";
+            window = routerWindowAllowNoop; strict = false; name = "burl-router-presses-allow-noop"; await = "5";
           };
         in pkgs.runCommand "burl-router-presses-selftest" { } ''
           log=${mutantRun}/log
