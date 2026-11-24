@@ -8,6 +8,7 @@ require "uri"
 require "./host_key"
 require "./known_hosts"
 require "./client_send"
+require "./client_idle"
 
 module Burl
   module Serve
@@ -278,8 +279,11 @@ module Burl
         headers["Content-Type"] = "application/octet-stream"
         headers["Content-Length"] = size.to_s
 
+        # Only writes are bound here: a stalled upload is `Interrupted`. The
+        # wait for the host's answer is the merge, which has no sane limit
+        # (see `IDLE_TIMEOUT`).
         socket = begin
-          TCPSocket.new(hostname, port, connect_timeout: CONNECT_TIMEOUT)
+          TCPSocket.new(hostname, port, connect_timeout: CONNECT_TIMEOUT).tap { |connected| connected.write_timeout = idle_timeout }
         rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError
           raise Unreachable.new(unreachable_sentence(base_url))
         end
@@ -315,17 +319,6 @@ module Burl
           import_id: parsed["import_id"]?.try(&.as_s?),
           conflict_count: parsed["conflict_count"]?.try(&.as_i) || 0,
           reorders_declined: parsed["reorders_declined"]?.try(&.as_i) || 0)
-      end
-
-      def self.interrupted_sentence(base_url : String) : String
-        "#{base_url} closed the connection before the whole file arrived, so nothing " \
-        "was merged there. A host turns away a file too large, a wrong code or " \
-        "receiving switched off this way, before reading it."
-      end
-
-      def self.dropped_sentence(base_url : String) : String
-        "Sent the whole file to #{base_url}, and the connection dropped before it " \
-        "answered. It may have merged it: check that notebook before sending again."
       end
 
       # What a host names. Cheap: no snapshot is taken to answer it.
@@ -438,6 +431,7 @@ module Burl
         interrupted = nil.as(IO::Error?)
 
         HTTP::Client.new(uri) do |http|
+          bound(http)
           http.get(route, headers: request_headers) do |response|
             unless response.success? || response.status_code == 404
               detail = begin
@@ -633,6 +627,7 @@ module Burl
 
         uri = URI.parse(base_url)
         HTTP::Client.new(uri) do |http|
+          bound(http)
           http.get(route, headers: request_headers) do |response|
             unless response.success?
               # A streamed response has no `body`, so the host's own
@@ -928,9 +923,12 @@ module Burl
                            nonce : String? = nil) : HTTP::Client::Response
         uri = URI.parse(base_url)
         target = at(base_url, path)
-        response = HTTP::Client.new(uri) do |http|
-          http.connect_timeout = CONNECT_TIMEOUT
-          http.get(target, headers: headers(base_url, code, "GET", target, nonce))
+        response = silent_is_unreachable(base_url) do
+          HTTP::Client.new(uri) do |http|
+            http.connect_timeout = CONNECT_TIMEOUT
+            bound(http)
+            http.get(target, headers: headers(base_url, code, "GET", target, nonce))
+          end
         end
         raise refusal(response) unless response.success?
         response

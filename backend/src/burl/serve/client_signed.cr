@@ -44,6 +44,7 @@ module Burl
         response = begin
           HTTP::Client.new(uri) do |http|
             http.connect_timeout = CONNECT_TIMEOUT
+            Client.bound(http)
             http.get(at(base_url, Host::SIGNED_NONCE_ROUTE))
           end
         rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError
