@@ -24,6 +24,11 @@
 #     basename only                       39       870   73.3 h
 #     + ancestor directory                19       105   16.8 h
 #
+# **A checked-in map comes last** (`affine-map.tsv`): for a file whose name and
+# directories name no spec, one line gives its spec, so a wrong assignment is a
+# reviewable line rather than a rule. `selftest-affine.sh` fails when either path
+# of a line is gone.
+#
 # Most of the 870 were an artefact of one refactor: #518 split
 # `mcp/tools.cr` into eight section files whose specs all still live in
 # `mcp_spec.cr`, so a basename rule stopped finding them the day that
@@ -35,6 +40,9 @@
 # nobody had measured how often it does -- so the ordering that "can only
 # be wrong about speed" was silently wrong about speed for a fifth of the
 # population.
+# Where this file lives, so the map is read from the same tree as the rules.
+AFFINE_MAP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 mut_affine_for() {
   local w="$1" src="$2" shard base d hit
   case "$src" in
@@ -52,5 +60,8 @@ mut_affine_for() {
     [ -n "$hit" ] && { printf '%s\n' "$hit"; return 0; }
     d="$(dirname "$d")"
   done
+  # Last resort: the checked-in map, so a wrong spec is a reviewable line.
+  hit="$(awk -F'\t' -v s="$src" '$1 !~ /^#/ && $1 == s { print $2; exit }' "$AFFINE_MAP_DIR/affine-map.tsv" 2>/dev/null)"
+  [ -n "$hit" ] && [ -f "$w/$hit" ] && { printf '%s\n' "$hit"; return 0; }
   return 1
 }

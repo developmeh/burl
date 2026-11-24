@@ -1,0 +1,32 @@
+# Sources whose spec file `affine.sh` cannot find by name (#532).
+#
+# One line each: <source file> TAB <the one spec file that exercises it>,
+# both relative to the repo root. `mut_affine_for` reads this AFTER its
+# basename and ancestor-directory rules fail, so no existing match moves.
+# `selftest-affine.sh` fails when either path no longer exists.
+#
+# An entry is evidence that the spec CALLS the code, not that it requires
+# it: nearly every backend spec requires the whole `src/burl`. A source
+# with no such spec stays out (and the run reads NO-AFFINE): the router
+# window's drawing and key reading (`router_draw`, `router_pairs_draw`,
+# `router_input`) and `frame_shot` are reached only by the render
+# scenarios, never a spec. `identity_file_signer` and
+# `identity_agent_state` already match by name; their specs do not compile
+# alone, which is a different failure and not one a map can fix.
+backend/src/burl/atomic_replace.cr	backend/spec/identity_atomic_spec.cr
+backend/src/burl/citations.cr	backend/spec/citations_fence_spec.cr
+backend/src/burl/cmark_doc.cr	backend/spec/markdown_headings_spec.cr
+backend/src/burl/file_settings_strands.cr	backend/spec/file_settings_spec.cr
+backend/src/burl/fork_child.cr	backend/spec/fork_stamp_spec.cr
+backend/src/burl/fork_held.cr	backend/spec/cli_forks_spec.cr
+backend/src/burl/identity_words.cr	backend/spec/identity_link_spec.cr
+backend/src/burl/import_attachments.cr	backend/spec/attachment_size_spec.cr
+backend/src/burl/keymap.cr	backend/spec/file_settings_spec.cr
+backend/src/burl/router/pairing_cli.cr	backend/spec/router_pair_spec.cr
+backend/src/burl/router/run.cr	backend/spec/router_hosts_spec.cr
+backend/src/burl/router/service.cr	backend/spec/router_service_spec.cr
+backend/src/burl/router/settings.cr	backend/spec/router_settings_spec.cr
+backend/src/burl/schema_knowledge.cr	backend/spec/drain_write_guard_spec.cr
+backend/src/burl/write_transaction.cr	backend/spec/write_transaction_busy_spec.cr
+ui/src/burl_ui/router_state.cr	ui/spec/router_status_spec.cr
+ui/src/burl_ui/settings_animation.cr	ui/spec/animation_settings_spec.cr

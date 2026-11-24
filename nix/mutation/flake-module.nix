@@ -90,6 +90,13 @@
           timeout 600 bash mutation/selftest-gate.sh
           timeout 600 bash mutation/selftest-runner.sh
           timeout 600 bash mutation/selftest-sampler.sh
+          # selftest-affine.sh reads the real source and spec trees (it refuses without them).
+          mkdir -p tree/backend tree/ui
+          cp -r ${../../backend/src} tree/backend/src
+          cp -r ${../../backend/spec} tree/backend/spec
+          cp -r ${../../ui/src} tree/ui/src
+          cp -r ${../../ui/spec} tree/ui/spec
+          AFFINE_TREE=$PWD/tree timeout 600 bash mutation/selftest-affine.sh
           bash mutation/selftest-mutations.sh
           touch $out
         '';
