@@ -65,7 +65,10 @@ shot() { n=$(( $(cat "$t/n") + 1 )); echo $n > "$t/n"; f="$shots/$(printf %02d $
 mask() { magick "$1" -fill black -draw "rectangle 270,40 840,64" -draw "rectangle 24,144 384,200" -draw "rectangle 24,0 840,4" -draw "rectangle 280,298 560,324" \
   -draw "rectangle 36,270 336,292" -draw "rectangle 36,324 336,346" -draw "rectangle 36,414 336,436" -draw "rectangle 36,468 336,490" "$2"; }
 same() { mask "$1" "$t/ma.png"; mask "$2" "$t/mb.png"; [ "$(compare -metric AE -fuzz 0 "$t/ma.png" "$t/mb.png" null: 2>&1 | awk '{print $1}')" = 0 ]; }
-click() { xdotool mousemove $((wx + $1)) $((wy + $2)); sleep 0.3; xdotool mousedown 1; sleep 0.6; xdotool mouseup 1; sleep 0.5; }
+# The window acts on a press it sees in a frame, and a box under load draws a frame in a second or more: a press and release inside
+# one frame is no press. So the button is held 2.5 s, and a step that expects a change re-clicks once every 10 s it sees none
+# (`$t/pending`, written by `press`; a press that was seen is never repeated, because the change ends the wait).
+click() { xdotool mousemove $((wx + $1)) $((wy + $2)); sleep 0.3; xdotool mousedown 1; sleep 2.5; xdotool mouseup 1; sleep 0.5; }
 
 # --- Reading buttons off a frame ------------------------------------------------------------------------------
 SKY='rgb(102,191,255)'; GREY='rgb(200,200,200)'
@@ -86,7 +89,7 @@ key_remove() { regions "$1" "$GREY" | tail -1; }                   # Remove link
 press() { # <what> <x y read off a frame>
   local what="$1"; shift
   [ -n "$*" ] || { fail "$what: not found in the frame, so it was not pressed"; return 1; }
-  click "$@"
+  echo "$*" > "$t/pending"; echo $((SECONDS + 10)) > "$t/reclick_at"; click "$@"
 }
 roots() { phone roots recipes "$HOME/.ssh/$1_ed25519" 2>&1 | tail -1; }
 expect_roots() { got="$(roots "$1")"; await_roots "$1" "$2"; got="$(roots "$1")"; [ "$got" = "$2" ] && ok "$3: the router says \"$got\" to $1" || fail "$3: wanted \"$2\" for $1, got \"$got\""; }
@@ -104,14 +107,23 @@ settle() { # <name>: a frame that has stopped moving, saved as the next shot
   while :; do sleep 2.5; snap "$t/s1.png"; same "$t/s0.png" "$t/s1.png" && break; [ "$SECONDS" -ge "$until" ] && break; cp "$t/s1.png" "$t/s0.png"; done
   shot "$1"
 }
+reclick() { # press the pending click again when ten seconds have gone by with no change
+  [ -s "$t/pending" ] || return 0
+  [ "$SECONDS" -ge "$(cat "$t/reclick_at" 2>/dev/null || echo 0)" ] || return 0
+  echo $((SECONDS + 10)) > "$t/reclick_at"
+  echo "retry: nothing changed for 10 s, clicking again" >&2
+  click $(cat "$t/pending")
+}
 moved() { # <ref.png> <name>: waits for a frame unlike <ref>, then for it to settle; the shot, or the last frame at the bound
   local until=$((SECONDS + AWAIT_S))
-  while :; do snap "$t/m.png"; same "$1" "$t/m.png" || break; [ "$SECONDS" -ge "$until" ] && break; sleep 0.5; done
+  while :; do snap "$t/m.png"; same "$1" "$t/m.png" || break; [ "$SECONDS" -ge "$until" ] && break; reclick; sleep 0.5; done
+  : > "$t/pending"
   settle "$2"
 }
 back_to() { # <ref.png> <name>: waits for a frame like <ref> (a confirmation closing)
   local until=$((SECONDS + AWAIT_S))
-  while :; do snap "$t/m.png"; same "$1" "$t/m.png" && break; [ "$SECONDS" -ge "$until" ] && break; sleep 0.5; done
+  while :; do snap "$t/m.png"; same "$1" "$t/m.png" && break; [ "$SECONDS" -ge "$until" ] && break; reclick; sleep 0.5; done
+  : > "$t/pending"
   settle "$2"
 }
 await_roots() { await bash -c '[ "$(phone roots recipes "$HOME/.ssh/$0_ed25519" 2>&1 | tail -1)" = "$1" ]' "$1" "$2"; }
