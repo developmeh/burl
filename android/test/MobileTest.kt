@@ -276,7 +276,23 @@ fun main() {
         SyncWords.connectProblem("Unexpected end of http response", "Desk", "http://192.168.1.42:7374/n/garden/"),
         "Desk answered, but not as burl: something at that address closed the connection without answering. " +
         "On Desk, open the router window, tick “Allow connections from other devices on this network (LAN)”, then Restart the service.")
-    eq("unreachable causes on a Serve address", SyncWords.unreachableCauses("http://h:7373").last(),
+    // 1723 follow-up 3: a connect that got no answer at all names the likely
+    // causes, the host not serving or its firewall not letting the port in.
+    // "nothing was sent" stays. A router's address names the router's port.
+    eq("no answer on a Serve address names the firewall and the port",
+        SyncWords.connectProblem("No answer from http://192.168.1.42:7373: nothing was sent. The host may not be serving.", "Desk", "http://192.168.1.42:7373"),
+        "No answer from http://192.168.1.42:7373: nothing was sent. The host may not be serving, or its firewall may not let port 7373 in.")
+    eq("no answer on a router address names port 7374",
+        SyncWords.connectProblem("No answer from http://192.168.1.42:7374/n/garden/: nothing was sent. The host may not be serving.", "Desk", "http://192.168.1.42:7374/n/garden/"),
+        "No answer from http://192.168.1.42:7374/n/garden/: nothing was sent. The host may not be serving, or its firewall may not let port 7374 in.")
+    eq("no answer on a router address with no port: the router's default",
+        SyncWords.connectProblem("No answer from h/n/g/: nothing was sent. The host may not be serving.", "Desk", "h/n/g/"),
+        "No answer from h/n/g/: nothing was sent. The host may not be serving, or its firewall may not let port 7374 in.")
+    eq("unreachable causes name the firewall, by the port the address uses",
+        SyncWords.unreachableCauses("http://h:7374/n/garden/")[2], "Its firewall may not let port 7374 in.")
+    eq("unreachable causes: the Serve port", SyncWords.unreachableCauses("http://h:7373")[2],
+        "Its firewall may not let port 7373 in.")
+    eq("unreachable causes on a Serve address",SyncWords.unreachableCauses("http://h:7373").last(),
         "burl is not serving on the laptop: open burl there and turn on Serve.")
     eq("unreachable causes on a router address", SyncWords.unreachableCauses("http://h:7374/n/garden/").last(),
         "The router is not running on the laptop: open the router window there and press Start the service now.")

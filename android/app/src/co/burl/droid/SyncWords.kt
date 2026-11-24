@@ -208,14 +208,27 @@ object SyncWords {
             "forking is disabled" in p -> "On $home, Serve does not share notebooks: run it from burl, not burl-backend serve."
             "no window to accept a pair" in p ->
                 "$atStart serves from the command line, which cannot accept a pair: serve from burl to pair."
+            // 1723 follow-up 3: the engine's "The host may not be serving." leaves out
+            // the firewall, which is what a closed router port looks like from here.
+            "no answer from" in p && NOT_SERVING in problem ->
+                problem.replace(NOT_SERVING, "The host may not be serving, or its firewall may not let port ${portOf(address)} in.")
             else -> problem
         }
     }
+
+    // Serve::Client.unreachable_sentence's last words; connectProblem widens them.
+    private const val NOT_SERVING = "The host may not be serving."
+
+    // The port an address names: a router's own default when it names none.
+    private fun portOf(address: String): String =
+        address.substringAfter("://").substringBefore('/').substringAfterLast(':', "")
+            .takeIf { it.isNotEmpty() && it.all(Char::isDigit) } ?: if (servedByRouter(address)) "7374" else "7373"
 
     // "Why it might not answer": the likely causes, the last one by what serves that address.
     fun unreachableCauses(address: String): List<String> = listOf(
         "The VPN on this phone is off, or not connected.",
         "The laptop is asleep, or not on the network.",
+        "Its firewall may not let port ${portOf(address)} in.",
         if (servedByRouter(address)) "The router is not running on the laptop: open the router window there and press Start the service now."
         else "burl is not serving on the laptop: open burl there and turn on Serve.",
     )
