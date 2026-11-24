@@ -88,6 +88,32 @@ module Burl
         end
       end
 
+      # What `AnimationGate` did, for the render rules: how many redraws
+      # the gate forced that `Composite` would otherwise have reused. The
+      # frame view reads the same number through the ring; this is the
+      # counter itself, so a scenario can say "the gate fired" without a
+      # picture of it.
+      private def manifest_animation(j : JSON::Builder) : Nil
+        j.field "animation" do
+          j.object do
+            j.field "forced_repaints", @animation_gate.forced_repaints
+          end
+        end
+      end
+
+      # `animation-fixture`, a script step: from now on every redraw
+      # records one animated draw, as if a bound shader that reads `u_time`
+      # had painted it (`#draw_guarded`). The gate then answers `#due?` on a
+      # quiet window, and `Composite` redraws instead of reusing the
+      # texture. One record at the step would be replaced by the next
+      # redraw's empty list, which is what the first attempt measured.
+      def load_animation_fixture! : Nil
+        animation_fixture!
+        @animation_gate.begin_draw!
+        @animation_gate.record!("diamond", "tree", 0.3, true)
+        @animation_gate.end_draw!(@elapsed)
+      end
+
       # `frame-view-fixture:<name>`, a script step: loads a recorded
       # history into the frame ring and freezes it, so a render scenario
       # photographs known numbers (`FrameRing#load_fixture!`).

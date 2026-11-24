@@ -1,0 +1,4 @@
+# Plan 186, slice 12: the gate forced at least one redraw Composite would have reused.
+# See scenarios.tsv for why this is a counter and not a picture.
+mode Tree
+forced_repaints >0

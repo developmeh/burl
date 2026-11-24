@@ -8337,6 +8337,14 @@ frame-view-animating	expand-all,down,frame-view-fixture:animating,frame-view-tog
 frame-view-idle	expand-all,down,frame-view-fixture:idle,frame-view-toggle	4	1280x800
 frame-view-off	expand-all,down,frame-view-toggle,frame-view-toggle	4	1280x800
 frame-view-never	expand-all,down	4	1280x800
+# Plan 186, slice 12 (routerpair, 2026-11-24): the animation gate drives Composite.
+# `animation-fixture` records one animated draw and nothing else happens, so the only
+# redraws after it are the ones AnimationGate#due? asks for. The picture is the plain
+# window and says nothing about it; the manifest counter is the assertion.
+animation-gate-forces	animation-fixture	30	1280x800
+# Control: the same window with no animated draw recorded. The counter stays at 0, which
+# is what makes ">0" above a statement about the fixture rather than about the harness.
+animation-gate-quiet	-	30	1280x800
 # Plan 285, BUG TREEJUMP (d) (Paul, 2026-11-18, REVIEW notes 1505 and 1514): another
 # writer's change while the nav tree is open. "Keep my place" is a Settings checkbox,
 # on by default; on, the tree keeps the notes you are looking at, opens the ancestors

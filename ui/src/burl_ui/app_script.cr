@@ -590,6 +590,8 @@ module Burl
           arm_action_fault!(step[13..])
         when "composition-fixture"
           load_composition_fixture!
+        when "animation-fixture"
+          load_animation_fixture!
         when .starts_with?("frame-view-fixture:")
           load_frame_view_fixture!(step[19..])
         when "keep-open-edits"
