@@ -855,9 +855,11 @@ describe Burl::MCP::Protocol do
       # note is another page and not a bigger limit.
       instructions = Burl::MCP::Protocol::INSTRUCTIONS
       instructions.should contain("offset")
-      instructions.should contain("include_done")
       instructions.should contain("fingerprint")
       instructions.should contain("never by raising the cap")
+      # include_done is the tasks topic's (plan 1689), which the instructions name.
+      instructions.should contain("burl_help")
+      Burl::MCP::Tools::HELP_TOPICS["tasks"].should contain("include_done")
     end
 
     it "names no tool in the instructions that is not in the table" do
@@ -1793,8 +1795,8 @@ describe Burl::MCP::Tools do
       # this goes, the next model asks for "full" on every read and the
       # default buys nothing.
       read = Burl::MCP::Tools::DEFINITIONS.find { |d| d.name == "burl_note_read" }.not_nil!
-      read.description.should contain("You do NOT need blocks:\"full\" to write a line")
-      read.description.should contain("zip the ids with body's lines")
+      read.description.should contain("Ids alone are enough to write a line")
+      read.description.should contain("zip blocks with body's lines")
       JSON.parse(read.input_schema)["properties"]["blocks"]["enum"].as_a
         .map(&.to_s).should eq(["full", "ids", "false"])
     end
@@ -4439,8 +4441,12 @@ describe Burl::MCP::Tools do
       # And what `fingerprint` is, since the obvious guess is wrong and
       # the wrong guess is the dangerous one: a caller that took it for
       # the stored note hash would believe it could compare the two.
-      list.description.should contain("digest of the tasks this call matched")
-      list.description.should contain("NOT the note hash burl_note_read returns")
+      # The full account moved to the "tasks" help topic, which the description
+      # names (plan 1689); the wrong guess still has to be answerable from the surface.
+      list.description.should contain("burl_help topic \"tasks\"")
+      topic = Burl::MCP::Tools::HELP_TOPICS["tasks"]
+      topic.should contain("digest of the tasks this call matched")
+      topic.should contain("NOT the note hash burl_note_read returns")
     end
 
     it "frames a capped task listing as one line, addresses and all" do
