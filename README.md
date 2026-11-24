@@ -38,6 +38,8 @@ Keep it:
 
 On Linux, run `burl-register-desktop` once afterwards. It makes `.burl` files and `burl://` links open in burl, and puts **burl** and **burl router** in your applications menu. To put only the router window there, without `nix profile install`, run `nix run 'git+https://git.sr.ht/~ninjapanzer/burl#install-router'`.
 
+After `nix profile upgrade`, a new application entry may not appear in your desktop's panel until you log out and back in, or restart the panel (on Budgie, `budgie-panel --replace`).
+
 To pin a release, add `?ref=refs/tags/` and the tag. The full `refs/tags/` is required, and zsh needs the URL quoted:
 
     nix profile install 'git+https://git.sr.ht/~ninjapanzer/burl?ref=refs/tags/v1.64.2'

@@ -85,9 +85,15 @@ The host must be serving with "Let other devices send changes back" ticked; othe
 
 Serve shares the notebook that is open. To keep several notebooks available to your phone and other computers all the time, without a window open on each, attach them to the router: one background service that serves every attached notebook on one port (7374), each at its own address, `/n/` and the notebook's name, and each with its own six-digit code. The code for one notebook opens no other. The command line is `burl-backend router`; the router window and, on a Mac, the second app **burl router** manage it without typing.
 
+**Open port 7374 in the firewall** of the computer that runs the router, or a phone on your network gets "No answer" and nothing is sent. Plain `serve` uses port 7373, so a firewall rule that lets `serve` through does not cover the router. On NixOS, add the port to `/etc/nixos/configuration.nix` and rebuild:
+
+    networking.firewall.allowedTCPPorts = [ 7374 ];
+
+Other firewalls need the same rule for TCP port 7374.
+
 **The router window** is `burl-router`. It comes in the Linux tarball and in the Nix package, beside `burl-ui`. It lists the attached notebooks and their state, and its header says where the service listens, who can reach it and for how long it has been up.
 
-On Linux the window is in your applications menu as **burl router**, with burl's icon: `install.sh` and `burl-register-desktop` add it beside burl's own entry, and `install.sh --uninstall` takes it out. With Nix, `nix run 'git+https://git.sr.ht/~ninjapanzer/burl#install-router'` adds only the router's entry, pointing at a link Nix keeps and does not collect; run it again after an upgrade. The entry only opens the window: it does not start the service at login. For that, run the service as a systemd user unit (`homeManagerModules.burl-router` sets one up).
+On Linux the window is in your applications menu as **burl router**, with burl's icon: `install.sh` and `burl-register-desktop` add it beside burl's own entry, and `install.sh --uninstall` takes it out. With Nix, `nix run 'git+https://git.sr.ht/~ninjapanzer/burl#install-router'` adds only the router's entry, pointing at a link Nix keeps and does not collect; run it again after an upgrade. A new entry that appears after `nix profile upgrade` may not show in your desktop's panel or applications menu until you log out and back in, or restart the panel (on Budgie, `budgie-panel --replace`). The entry only opens the window: it does not start the service at login. For that, run the service as a systemd user unit (`homeManagerModules.burl-router` sets one up).
 
 - **Attach a notebook...** asks for the notebook's file and the name it goes by in the address. Type or paste the path, or press **Choose...** to browse for it: the list shows folders and notebook files, and picking a file fills in the path and the name. The name follows the file's name until you edit it. If the service says no, its sentence stays in the form.
 - **Detach...** asks first, for the row you selected. Its address stops answering at once, and the router forgets the notebook and its code. The file is not changed, and the keys of phones already paired stay in it, so attach it again, here or on another router, and those phones sign in without a code.

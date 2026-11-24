@@ -192,6 +192,43 @@ describe "BurlMd.questions" do
       q.items.map(&.text).should eq ["A"]
     end
 
+    # REVIEW 1604 Q23 (Paul, ruled): CommonMark makes a checkbox after a
+    # blank line one more item of the same loose list, so it used to read
+    # as an option and stop counting as a task.
+    describe "a task typed after a blank line under the options (Q23)" do
+      it "is not an option" do
+        q = only_question(body("## Q {single}", "", "- [ ] A", "- [ ] B", "", "- [ ] A real task"))
+        q.items.map(&.text).should eq ["A", "B"]
+        q.items.map(&.line).should eq [2, 3]
+      end
+
+      it "leaves every task after the gap out, whatever follows it" do
+        q = only_question(body("## Q {multi}", "", "- [ ] A", "- [ ] B", "", "- [ ] T1", "- [x] T2", "", "- [ ] T3"))
+        q.items.map(&.text).should eq ["A", "B"]
+      end
+
+      it "does not change the answer state when the task is ticked" do
+        q = only_question(body("## Q {single}", "", "- [ ] A", "- [ ] B", "", "- [x] Done task"))
+        q.state.should eq BurlMd::State::Unanswered
+        q.answers.should be_empty
+      end
+
+      it "still reads options that sit together with no blank line" do
+        q = only_question(body("## Q {single}", "", "- [ ] A", "- [ ] B", "- [ ] C"))
+        q.items.map(&.text).should eq ["A", "B", "C"]
+      end
+
+      it "keeps a list the author spaced out on purpose, every gap blank" do
+        q = only_question(body("## Q {single}", "", "- [ ] A", "", "- [ ] B", "", "- [ ] C"))
+        q.items.map(&.text).should eq ["A", "B", "C"]
+      end
+
+      it "still ends the list at prose (the rule the guide already states)" do
+        q = only_question(body("## Q {single}", "", "- [ ] A", "- [ ] B", "", "Prose.", "", "- [ ] T"))
+        q.items.map(&.text).should eq ["A", "B"]
+      end
+    end
+
     it "takes no list past a heading of the same level" do
       q = only_question(body("## Q {single}", "", "## Next", "", "- [ ] A"))
       q.state.should eq BurlMd::State::Invalid

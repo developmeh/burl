@@ -1,6 +1,7 @@
 require "./app"
 require "./regions"
 require "./app_shader_editor"
+require "./app_edge_band"
 
 module Burl
   module UI

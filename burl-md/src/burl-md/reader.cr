@@ -139,8 +139,18 @@ module BurlMd
     # option and is passed over. A nested list is part of the item it
     # sits in, so its checkboxes are not options either: a question has
     # one level of answers.
+    #
+    # **A checkbox after a blank line is a task, not an option** (REVIEW
+    # 1604 Q23, Paul's ruling): CommonMark joins it to the question's
+    # list as one more item of a loose list, and the question would
+    # swallow a task. The options end at the first item with a blank
+    # line directly above it. The exception is a list spaced out on
+    # purpose, where every item after the first has one: that reads as
+    # options all the way down, as it did before the rule. A line of
+    # prose between them already ended the list.
     private def self.items_of(list : Doc::NodeP, lines : Array(String)) : Array(Item)
       items = [] of Item
+      spaced = [] of Bool
       Doc.children(list) do |p|
         next unless Doc.tasklist_item?(p)
         line = Doc.line(p)
@@ -150,6 +160,11 @@ module BurlMd
         text = raw[cell[0].size..].rstrip.sub(STAMP, "")
         label = (f = FIELD.match(text)) ? text[0, f.begin(0)] : nil
         items << Item.new(line, raw, text, checked, label)
+        spaced << (line > 0 && (lines[line - 1]? || "").strip.empty?)
+      end
+      unless spaced.skip(1).all?
+        cut = spaced.index(true, 1)
+        items = items[0, cut] if cut
       end
       items.map { |i| filled(i, items.size) }
     end

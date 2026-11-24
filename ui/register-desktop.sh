@@ -187,6 +187,9 @@ if [ -z "$got" ]; then
   echo "burl-register-desktop: registered into $data_home, and could not" >&2
   echo "  verify it -- no xdg-mime on PATH. Everything above happened; this" >&2
   echo "  script simply cannot tell you whether your desktop agrees." >&2
+  if [ -z "$launcher_refused" ]; then
+    echo "  If an entry does not appear in your menu, log out and back in, or restart your desktop's panel." >&2
+  fi
   [ -n "$launcher_refused" ] && exit 3
   exit 0
 fi
@@ -215,3 +218,4 @@ fi
 echo
 echo "  The launcher runs whatever your profile holds at $bin_dir, so it"
 echo "  follows \`nix profile upgrade\` without being registered again."
+echo "  If an entry does not appear in your menu, log out and back in, or restart your desktop's panel."

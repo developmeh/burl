@@ -1,0 +1,114 @@
+module Burl
+  module UI
+    # An edge a shader can paint (plan 186 slice 13, #250 AC 2): the
+    # divider, the footer rule, the CONTEXT rule and a panel's border.
+    #
+    # Raylib-free, as `icon_shaders.cr` is, so `edge_band_spec.cr` says what
+    # a band is and what the shipped shader declares without a GPU. How a
+    # band is *drawn* is `app_edge_band.cr`'s.
+    #
+    # ## Why a band, and why 3 px
+    #
+    # A shader cannot bend a line that is one pixel wide: there is nowhere
+    # to bend it to. So the shader is handed a rectangle wider than the
+    # line it replaces, centered on it. Paul chose 3 px (REVIEW 1727 Q1,
+    # 2026-11-24): the line can move a pixel either way and the layout does
+    # not move, because the band is centered on today's line and eats into
+    # no pane's own pixels beyond the one either side the rule already sat
+    # between. ADR-0024 section 10 allows more (*"Edge paint may be WIDER
+    # than the drawn line"*); this is the narrowest that shows character.
+    module EdgeBand
+      WIDTH = 3
+
+      # The region names an edge band can paint, besides every
+      # `...border` name: a border is a set-valued name and each of its
+      # four rectangles is a band of its own.
+      NAMED = %w[divider footer.rule context.rule]
+
+      def self.edge?(name : String) : Bool
+        NAMED.includes?(name) || name.ends_with?(".border")
+      end
+
+      # The band for a thin line: the line's rectangle grown to `WIDTH` on
+      # its thin axis, centered on it, and untouched on the other. A
+      # rectangle that is not a thin line is returned as it came, because
+      # a band is never a fill: an edge that is two or more pixels thick
+      # already has the room a shader wants.
+      def self.rect(x : Int32, y : Int32, w : Int32, h : Int32) : {Int32, Int32, Int32, Int32}
+        grow = (WIDTH - 1) // 2
+        if w == 1 && h > 1
+          {x - grow, y, WIDTH, h}
+        elsif h == 1 && w > 1
+          {x, y - grow, w, WIDTH}
+        else
+          {x, y, w, h}
+        end
+      end
+
+      DRIFT_NAME = "drift"
+
+      # The first edge shader, and the one Paul asked for (REVIEW 1727 Q2:
+      # *an animated shader first, a slow drift*). A line that is not
+      # straight and has grain: it wanders a pixel either side of where the
+      # rule sat, along a wave that travels with `time`, and each pixel's
+      # ink is lightly speckled.
+      #
+      # **It reads `time`, so it is animated.** `AnimationGate` sees the
+      # uniform's location (`ANIMATED_UNIFORMS`) and forces a redraw at the
+      # animation rate while a bound edge is shown, which is the cost Q2
+      # accepted.
+      #
+      # The center column of the band is the pixel the rule used to be
+      # drawn on, and it is painted opaque `bg` wherever the wandering
+      # line has left it, so the straight rule is erased and never shows
+      # beside the bent one (binding `none` draws nothing at all, which is
+      # what restores today's pixels exactly). The two outer columns are
+      # transparent except where the line has moved onto them, so the panes
+      # either side keep their own pixels.
+      #
+      # `resolution` is the band's own size, so the shader finds its axis
+      # from the shape: taller than wide is a vertical edge.
+      DRIFT = <<-GLSL
+      #version 330
+
+      in vec2 fragTexCoord;
+      in vec4 fragColor;
+      out vec4 finalColor;
+      uniform sampler2D texture0;
+      uniform vec4 colDiffuse;
+
+      uniform float frame;
+      uniform float time;
+      uniform vec2 resolution;
+      uniform float open;
+      uniform float phase;
+      uniform vec4 fg;
+      uniform vec4 bg;
+      uniform vec4 accent;
+
+      float hash(vec2 p) {
+          return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+      }
+
+      void main() {
+          vec2 px = fragTexCoord * resolution;
+          bool vertical = resolution.y > resolution.x;
+          // Along the edge, and across it from the band's center.
+          float along  = vertical ? px.y : px.x;
+          float across = (vertical ? px.x : px.y) - 0.5 * (vertical ? resolution.x : resolution.y);
+          // Two slow waves, so the wander does not look like one sine.
+          float offset = 0.7 * sin(along * 0.07 + time * 0.35)
+                       + 0.3 * sin(along * 0.19 - time * 0.21 + 1.7);
+          float cover = clamp(1.0 - abs(across - offset), 0.0, 1.0);
+          // Grain: each pixel along the line is a little lighter or darker.
+          float g = 0.78 + 0.22 * hash(floor(px));
+          float ink = cover * g;
+          bool center = abs(across) < 0.5;
+          float a = center ? 1.0 : ink;
+          vec3 rgb = center ? mix(bg.rgb, fg.rgb, ink) : fg.rgb;
+          finalColor = vec4(rgb, a);
+      }
+      GLSL
+    end
+  end
+end

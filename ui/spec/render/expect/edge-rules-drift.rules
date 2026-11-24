@@ -1,0 +1,9 @@
+# Plan 186 slice 13, #250 AC 2: the divider, the footer rule and the CONTEXT
+# rule, bound to the drift shader, are not straight and have grain, and a
+# shown drift edge forces repaints through AnimationGate (Paul, 2026-11-24,
+# REVIEW 1727 Q2).
+mode Tree
+edge_look divider bent
+edge_look footer.rule bent
+edge_look context.rule bent
+forced_repaints >0

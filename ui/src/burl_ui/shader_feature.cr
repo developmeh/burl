@@ -103,6 +103,29 @@ module Burl
       # False, deliberately. See this module's comment for the three
       # places that read it and for what flipping it costs.
       ENABLED = false
+
+      @@forced = false
+
+      # Whether the feature's runtime paths are open: `ENABLED`, or a
+      # harness forcing it. `ENABLED` itself stays a compile-time constant
+      # because `app_settings.cr` sizes rows from it; what a spec or a
+      # render scenario needs is the readers that ask at run time
+      # (`ShaderInventory.by_name`), and this is what they ask.
+      def self.on? : Bool
+        ENABLED || @@forced
+      end
+
+      # For specs and for the render harness's `shader-feature-on` step,
+      # which is a step and not an action so no person can arm it (plan
+      # 186 slice 13, Paul 2026-11-24: nobody flips the real switch; slice
+      # 12 waits for his separate go).
+      def self.force! : Nil
+        @@forced = true
+      end
+
+      def self.unforce! : Nil
+        @@forced = false
+      end
     end
   end
 end
