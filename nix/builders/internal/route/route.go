@@ -110,6 +110,9 @@ func Decide(cfg *config.Config, req Request, pr Probes) *Plan {
 	if why := Refusal(cfg, req.Reservations, kind, req.Now); why != "" { // rule:reserverefuse
 		return p.refuse("%s", why)
 	}
+	if kind == "boxstore" {
+		return decideStore(cfg, req, p)
+	}
 	if kind == "boxcheck" || kind == "boxbuild" {
 		return decideRemote(cfg, kind, req, pr, p)
 	}
@@ -171,6 +174,52 @@ func Shape(argv []string) ([]string, string) {
 		return append(out, argv[commandAt:]...), ""
 	}
 	return argv, ""
+}
+
+// decideStore is a boxstore run: the box's pool, its store flags, and no
+// ask of any other builder.
+func decideStore(cfg *config.Config, req Request, p *Plan) *Plan {
+	var box *config.Builder
+	for _, b := range cfg.Remotes() {
+		if b.Lock == "wait" {
+			box = &b
+		}
+	}
+	if box == nil {
+		return p.refuse("boxstore needs a remote builder that waits for a lock; builders.toml has none")
+	}
+	argv, why := StoreShape(req.Argv, StoreURI(*box))
+	if why != "" {
+		return p.refuse("%s", why)
+	}
+	if IsReserved(req.Reservations, box.Name) {
+		return p.refuse("%s is reserved; nothing is built", BuilderLabel(cfg, box.Name))
+	}
+	p.add("command", "%s", strings.Join(argv, " "))
+	p.add("env", "BURL_CHECK_JOBS=0")
+	p.add("route", "%s pool=%s lock=wait", box.Name, box.Pool)
+	p.add("spill", "none: built in the box's own store; no other builder is asked")
+	p.add("exit", "0")
+	return p
+}
+
+// StoreShape is a boxstore run's command: `nix build ...` with the box's
+// store flags appended. The flags are its own, so a command that brings
+// its own store, or a `--` that would put them out of nix's reach, or any
+// other command, is refused (plan 1352, BOXSTORE).
+func StoreShape(argv []string, store string) ([]string, string) {
+	if len(argv) < 2 || argv[0] != "nix" || argv[1] != "build" { // rule:storeshape
+		return nil, fmt.Sprintf("a boxstore run is `nix build ...` only, built in the box's own store; this is not: %s", strings.Join(argv, " "))
+	}
+	for _, a := range argv {
+		switch {
+		case a == "--": // rule:storedashdash
+			return nil, "a boxstore run appends its store flags to a nix command, which a `--` would put out of nix's reach; drop the `--`"
+		case a == "--store" || a == "--eval-store" || strings.HasPrefix(a, "--store=") || strings.HasPrefix(a, "--eval-store="): // rule:storeown
+			return nil, "a boxstore run sets --store and --eval-store itself; drop " + a
+		}
+	}
+	return append(append([]string(nil), argv...), "--eval-store", "auto", "--store", store), ""
 }
 
 func decideRemote(cfg *config.Config, kind string, req Request, pr Probes, p *Plan) *Plan {

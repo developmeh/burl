@@ -62,7 +62,7 @@ func Refusal(cfg *config.Config, rs []reserve.Reservation, kind string, now time
 			return desc + "; it is past its max age, so nothing builds until its owner says whether the run is done. Release it (" + release + "), then reserve it again if the run goes on"
 		}
 	}
-	if kind == "boxcheck" || kind == "boxbuild" || len(rs) == 0 { // rule:reservelocal
+	if kind == "boxcheck" || kind == "boxbuild" || kind == "boxstore" || len(rs) == 0 { // rule:reservelocal
 		return ""
 	}
 	return rs[0].Describe(BuilderLabel(cfg, rs[0].Builder), now) +

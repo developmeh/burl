@@ -24,6 +24,10 @@
 //	    BURL_BUILD_KIND. The wrapper becomes `exec burl-route run "$@"`.
 //	    It kills a run whose logs go unwritten for stall_timeout (20 min),
 //	    process group and all, and exits 124 (internal/stall).
+//	    BURL_BUILD_KIND=boxstore runs `nix build ...` on the box alone:
+//	    a box slot, a wake if the box is down, no ask of any other
+//	    builder, and `--eval-store auto --store <the box>` appended
+//	    (plan 1352, BOXSTORE).
 //	burl-route machines
 //	    The /etc/nix/machines text for the remote builders, to paste.
 //	burl-route validate
