@@ -146,6 +146,14 @@ module Burl
           if spec = JSON.parse(json)["form"]?
             @form = AttachForm.new(spec["path"]?.try(&.as_s?) || "", spec["name"]?.try(&.as_s?),
               spec["error"]?.try(&.as_s?), spec["focus"]?.try(&.as_s?) == "name" ? AttachForm::FOCUS_NAME : AttachForm::FOCUS_PATH)
+            # "browser": {"directory": a folder beside the fixture, "label": what to draw for it, "selected": N}
+            # draws the file browser open over the form.
+            if open = spec["browser"]?
+              opened = @form.not_nil!
+              opened.choose!(File.expand_path(open["directory"]?.try(&.as_s?) || ".", File.dirname(path)))
+              opened.browser_label = open["label"]?.try(&.as_s?)
+              open["selected"]?.try(&.as_i?).try { |index| opened.browser.not_nil!.select_index(index) }
+            end
           end
           selected = JSON.parse(json)["selected"]?.try(&.as_s?)
           dialog = JSON.parse(json)["detach"]?.try do |detach_spec|

@@ -28,15 +28,18 @@ module Burl
       # slice 1); "Copy address" and "Start the service now" stay greyed
       # until the slices that give them something to do.
       module Draw
-        MARGIN   =  24
-        BAR_H    =  28
-        STATUS_H =  24
-        ROW_H    =  74
-        ROW_GAP  =   8
-        ROWS_TOP =  84
-        FORM_H   = 250
-        FIELD_H  =  28
-        NAME_W   = 250
+        MARGIN       =  24
+        BAR_H        =  28
+        STATUS_H     =  24
+        ROW_H        =  74
+        ROW_GAP      =   8
+        ROWS_TOP     =  84
+        FORM_H       = 250
+        FIELD_H      =  28
+        NAME_W       = 250
+        CHOOSE_W     = 110
+        BROWSE_ROWS  =   6
+        BROWSE_ROW_H =  22
 
         # The buttons, placed by `layout`, so a later slice's input finds
         # them where they are drawn.
@@ -53,6 +56,12 @@ module Burl
           getter detach_go : RaylibWidgets::Button
           getter detach_cancel : RaylibWidgets::Button
           getter restart : RaylibWidgets::Button
+          # "Choose..." beside the form's file field, and the open browser's Select and Cancel.
+          getter choose : RaylibWidgets::Button
+          getter select : RaylibWidgets::Button
+          getter browse_cancel : RaylibWidgets::Button
+          # Where the open browser drew each listed row (its index in the browser's entries), so a click finds it.
+          property browse_rows = [] of {Int32, Int32, Int32, Int32, Int32}
           # Where the LAN tick (and its label) is drawn, as {x, y, w, h}, so a click finds it.
           property lan_tick : {Int32, Int32, Int32, Int32} = {0, 0, 0, 0}
           # Where each row is drawn, by notebook name, so a click selects it.
@@ -72,6 +81,9 @@ module Burl
             @detach_go = RaylibWidgets::Button.new("Detach", "router-detach-go", 130, 34, true)
             @detach_cancel = RaylibWidgets::Button.new("Cancel", "router-detach-cancel", 110, 34, true)
             @restart = RaylibWidgets::Button.new("Restart the service", "router-restart", 190, 30, true)
+            @choose = RaylibWidgets::Button.new("Choose...", "router-choose", CHOOSE_W, FIELD_H, true)
+            @select = RaylibWidgets::Button.new("Select", "router-browse-select", 100, 32, false)
+            @browse_cancel = RaylibWidgets::Button.new("Cancel", "router-browse-cancel", 100, 32, true)
           end
         end
 
@@ -247,18 +259,24 @@ module Burl
         end
 
         # Frame router-2: the form that attaches a notebook, in the place the
-        # button row takes. There is no "Choose..." button yet (a file picker
-        # is its own slice); the path is typed or pasted.
+        # button row takes. The path is typed, pasted or chosen with "Choose...",
+        # which opens the file browser over the form (`browser`).
         private def self.attach_form(form : AttachForm, y : Int32, width : Int32, faces : Faces, buttons : Buttons) : Nil
           x = MARGIN
           w = width - 2 * MARGIN
           Raylib.draw_rectangle(x, y, w, FORM_H, Palette.embed_band)
           outline(x, y, w, FORM_H, Raylib::SKYBLUE)
           outline(x + 1, y + 1, w - 2, FORM_H - 2, Raylib::SKYBLUE)
+          if browser = form.browser
+            browser(form, browser, x, y, w, faces, buttons)
+            return
+          end
           text(faces.bold, "Attach a notebook", x + 16, y + 14, 16, Palette.text)
           text(faces.regular, "File", x + 16, y + 44, 12, Palette.muted)
-          buttons.path_box = {x + 16, y + 62, w - 32, FIELD_H}
+          buttons.path_box = {x + 16, y + 62, w - 32 - CHOOSE_W - 10, FIELD_H}
           field(form.path, form.focus == AttachForm::FOCUS_PATH, buttons.path_box, faces)
+          buttons.choose.place(x + w - 16 - CHOOSE_W, y + 62)
+          button(buttons.choose, faces)
           text(faces.regular, "Name on the address", x + 16, y + 98, 12, Palette.muted)
           buttons.name_box = {x + 16, y + 116, NAME_W, FIELD_H}
           field(form.name, form.focus == AttachForm::FOCUS_NAME, buttons.name_box, faces)
@@ -274,6 +292,36 @@ module Burl
           buttons.cancel.place(x + 16 + 100 + 10, y + 208)
           primary_button(buttons.submit, faces)
           button(buttons.cancel, faces)
+        end
+
+        # The file browser over the attach form: where it is looking, the folders and notebook files in it
+        # (the selected one with the blue edge, '..' first), and Select, which takes a notebook file.
+        private def self.browser(form : AttachForm, browser : RaylibWidgets::FileBrowser, x : Int32, y : Int32, w : Int32,
+                                 faces : Faces, buttons : Buttons) : Nil
+          text(faces.bold, "Choose a notebook file", x + 16, y + 14, 16, Palette.text)
+          shown = form.browser_label || browser.directory
+          text(faces.mono, shown, x + 16, y + 44, 12, Palette.muted)
+          buttons.browse_rows.clear
+          first = (browser.selected - BROWSE_ROWS + 1).clamp(0, {browser.entries.size - BROWSE_ROWS, 0}.max)
+          list_y = y + 64
+          Raylib.draw_rectangle(x + 16, list_y - 2, w - 32, BROWSE_ROWS * BROWSE_ROW_H + 4, Palette.background)
+          outline(x + 16, list_y - 2, w - 32, BROWSE_ROWS * BROWSE_ROW_H + 4, Chrome.border)
+          browser.entries.each_with_index.skip(first).first(BROWSE_ROWS).each_with_index do |(entry, index), slot|
+            row_y = list_y + slot * BROWSE_ROW_H
+            if index == browser.selected
+              Raylib.draw_rectangle(x + 17, row_y, w - 34, BROWSE_ROW_H, Chrome.control)
+              Raylib.draw_rectangle(x + 17, row_y, 3, BROWSE_ROW_H, Raylib::SKYBLUE)
+            end
+            label = entry.directory ? "#{entry.name}/" : entry.name
+            text(faces.mono, label, x + 28, row_y + 4, 13, entry.directory ? Palette.muted : Chrome.ink)
+            buttons.browse_rows << {index, x + 16, row_y, w - 32, BROWSE_ROW_H}
+          end
+          buttons.select.enabled = !!browser.selected_entry.try { |entry| !entry.directory }
+          buttons.select.place(x + 16, y + 208)
+          buttons.browse_cancel.place(x + 16 + 100 + 10, y + 208)
+          buttons.select.enabled? ? primary_button(buttons.select, faces) : button(buttons.select, faces)
+          button(buttons.browse_cancel, faces)
+          text(faces.regular, "Up and Down move, Enter opens a folder or takes a file, Escape comes back.", x + 16 + 220 + 10, y + 216, 12, Palette.muted)
         end
 
         # A one-line input: its text clipped to the box (scrolled to the

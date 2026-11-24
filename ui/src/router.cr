@@ -330,12 +330,16 @@ module Burl
 
       private def self.interact_form(panels : Panels, form : AttachForm, buttons : Draw::Buttons,
                                      client : Burl::Router::Control::Client, mx : Int32, my : Int32, clicked : Bool) : Bool
+        if browser = form.browser
+          return interact_browser(form, browser, buttons, mx, my, clicked)
+        end
         if clicked
           if buttons.cancel.hit?(mx, my)
             panels.form = nil
             return false
           end
           return attach(panels, form, client) if buttons.submit.hit?(mx, my)
+          form.choose!(Path.home.to_s) if buttons.choose.hit?(mx, my)
           form.focus = AttachForm::FOCUS_PATH if inside?(buttons.path_box, mx, my)
           form.focus = AttachForm::FOCUS_NAME if inside?(buttons.name_box, mx, my)
         end
@@ -344,6 +348,29 @@ module Burl
         in .cancel? then false
         in .none?   then false
         end
+      end
+
+      # One frame of the open file browser: a click on a row selects it (a folder is gone into at once), Select
+      # takes the selected file, Cancel and Escape come back to the form.
+      private def self.interact_browser(form : AttachForm, browser : RaylibWidgets::FileBrowser, buttons : Draw::Buttons,
+                                        mx : Int32, my : Int32, clicked : Bool) : Bool
+        if clicked
+          if buttons.browse_cancel.hit?(mx, my)
+            form.close_browser!
+          elsif buttons.select.enabled? && buttons.select.hit?(mx, my)
+            form.pick!
+          elsif hit = buttons.browse_rows.find { |_, x, y, w, h| inside?({x, y, w, h}, mx, my) }
+            browser.select_index(hit[0])
+            form.pick! if browser.selected_entry.try(&.directory)
+          end
+          return false
+        end
+        case Input.browser_keys(form)
+        in .submit? then form.pick!
+        in .cancel? then form.close_browser!
+        in .none?   then nil
+        end
+        false
       end
 
       private def self.attach(panels : Panels, form : AttachForm, client : Burl::Router::Control::Client) : Bool

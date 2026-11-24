@@ -39,6 +39,8 @@ module Burl
             @dialog = nil
           elsif (page = @pairs) && (held = page.held)
             held.confirming ? held.cancel : page.close_forks
+          elsif (form = @form) && form.browser
+            form.close_browser!
           elsif (page = @pairs) && page.removing
             page.cancel_remove
           elsif @pairs
