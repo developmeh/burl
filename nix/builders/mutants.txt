@@ -166,3 +166,5 @@ runstoredown	internal/run/run.go	s/if !w\.Answers\(\*box\) && !w\.wakeBox\(\*box
 storeshape	internal/route/route.go	s/argv\[1\] != "build"/false/
 storedashdash	internal/route/route.go	s/case a == "--":/case false:/
 storeown	internal/route/route.go	s/case a == "--store" \|\| a == "--eval-store" \|\|/case/
+stallbeat	internal/stall/stall.go	s/fmt\.Fprintf\(w\.Report, "burl-buildslot: stall watchdog on: .*\) \/\/ rule:stallbeat/_ = sources \/\/ rule:stallbeat/
+stalldedupe	internal/stall/stall.go	s/dup = dup \|\| os\.SameFile\(s, st\)/dup = dup || false \&\& os.SameFile(s, st)/

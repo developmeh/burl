@@ -351,7 +351,13 @@ output only at the start and the end. On a stall it prints
 
 then kills the run's whole process group, frees the slot and exits 124.
 A run whose stdout and stderr are not files, such as one in a terminal,
-has nothing to watch. It runs unwatched and says so in one line.
+has nothing to watch. It runs unwatched and says so in one line. A run
+that is watched says so too, as its command starts:
+
+    burl-buildslot: stall watchdog on: 1200 s, watching 1 file(s)
+
+So a log that has gone quiet shows whether the watchdog was running.
+With `0` as the timeout the line reads `stall watchdog off: stall_timeout is 0`.
 
 **The timeout is the longest silent phase you would accept from a
 healthy run**, such as one large `copying path` that prints nothing

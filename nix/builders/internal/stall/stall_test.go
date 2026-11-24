@@ -113,8 +113,8 @@ func TestSlowRunWritingItsNamedLogIsUntouched(t *testing.T) {
 	if stalled || err != nil {
 		t.Fatalf("stalled %v, err %v; report: %q", stalled, err, report.String())
 	}
-	if report.Len() != 0 {
-		t.Fatalf("report: %q", report.String())
+	if want := "burl-buildslot: stall watchdog on: 1 s, watching 1 file(s)\n"; report.String() != want {
+		t.Fatalf("report: %q, want only %q", report.String(), want)
 	}
 }
 
@@ -158,13 +158,41 @@ func TestNothingToWatchRunsUnwatched(t *testing.T) {
 	}
 }
 
-// A zero timeout is off: no line, and the command runs as it always did.
+// A zero timeout is off: one line says so and why, and the command runs as it always did.
 func TestZeroTimeoutIsOff(t *testing.T) {
 	log := out(t)
 	var report bytes.Buffer
 	w := Watch{Timeout: 0, Out: log, Report: &report}
 	stalled, err := w.Run(sh(`sleep 0.2`, log))
-	if stalled || err != nil || report.Len() != 0 {
+	if want := "burl-buildslot: stall watchdog off: stall_timeout is 0\n"; report.String() != want {
+		t.Fatalf("report %q, want %q", report.String(), want)
+	}
+	if stalled || err != nil {
 		t.Fatalf("stalled %v, err %v, report %q", stalled, err, report.String())
+	}
+}
+
+// An armed watchdog says so once, with its timeout and what it watches,
+// so a log that goes silent shows whether the watchdog ever started. The
+// same file given as stdout and stderr is one file.
+func TestArmedWatchdogSaysWhatItWatches(t *testing.T) {
+	log := out(t)
+	var report bytes.Buffer
+	w := Watch{Timeout: 1200 * time.Second, Poll: 50 * time.Millisecond, Out: log, Err: log, Report: &report}
+	if _, err := w.Run(sh(`echo hi`, log)); err != nil {
+		t.Fatal(err)
+	}
+	if want := "burl-buildslot: stall watchdog on: 1200 s, watching 1 file(s)\n"; report.String() != want {
+		t.Fatalf("report %q, want %q", report.String(), want)
+	}
+	// Two different files are two.
+	other := out(t)
+	report.Reset()
+	w = Watch{Timeout: 7 * time.Second, Poll: 50 * time.Millisecond, Out: log, Err: other, Report: &report}
+	if _, err := w.Run(sh(`echo hi`, log)); err != nil {
+		t.Fatal(err)
+	}
+	if want := "burl-buildslot: stall watchdog on: 7 s, watching 2 file(s)\n"; report.String() != want {
+		t.Fatalf("report %q, want %q", report.String(), want)
 	}
 }
