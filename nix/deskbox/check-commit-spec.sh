@@ -46,6 +46,11 @@ case "$1" in
     [ -n "${STUB_BUILT:-}" ] && echo "building '/nix/store/aaaa-burl-a-spec.drv'..."
     if [ -n "${STUB_HANG:-}" ]; then
       : >"$STUB_HANG.started"
+      # A bash that only catches SIGINT absorbs one landing between two
+      # sleeps and loops on (measured: 3 hangs in about 200 loaded runs),
+      # so the signals the cases send end the stub explicitly.
+      trap 'exit 130' INT
+      trap 'exit 143' TERM HUP
       while [ ! -e "$STUB_HANG" ]; do sleep 0.1; done
     fi ;;
   log) echo "3 examples, 0 failures, 0 errors, 0 pending" ;;
@@ -53,6 +58,16 @@ case "$1" in
 esac
 STUB
 chmod +x "$T/bin/nix"
+# A git that can be told to take SLOW_WT_REMOVE seconds over `worktree remove`,
+# the first step of the recipe's cleanup, so a second signal can be made to
+# land inside the cleanup instead of by luck. Everything else runs as git does.
+real_git="$(command -v git)"
+printf '#!%s\n' "$(command -v bash)" >"$T/bin/git"
+cat >>"$T/bin/git" <<STUB
+if [ -n "\${SLOW_WT_REMOVE:-}" ] && [ "\$1 \$2" = "worktree remove" ]; then sleep "\$SLOW_WT_REMOVE"; fi
+exec $real_git "\$@"
+STUB
+chmod +x "$T/bin/git"
 export PATH="$T/bin:$PATH"
 
 repo="$T/repo"
@@ -160,6 +175,11 @@ for _ in $(seq 1 300); do [ -e "$T/go.started" ] && break; sleep 0.1; done
 kill -INT -- "-$pid"
 wait "$pid"
 rc=$?
+group_drained() { for _ in $(seq 1 100); do kill -0 -- "-$1" 2>/dev/null || return 0; sleep 0.1; done; return 1; }
+# `just` can exit on the signal before the recipe's shell has finished
+# cleaning up, and the cleanup now outlives it (it ignores a repeat signal),
+# so what is left behind is read only once nothing of the run is alive.
+group_drained "$pid" || fail "S2 AC3: the run's processes were still alive 10 s after Ctrl-C"
 : >"$T/go"
 [ "$rc" -ne 0 ] || fail "S2 AC3: an interrupted run exited 0"
 [ "$(worktrees)" = "$wt_before" ] || fail "S2 AC3: a worktree was left behind after Ctrl-C"
@@ -168,21 +188,42 @@ ls "$TMPDIR" | grep -q '^burl-check-commit-' && fail "S2 AC3: the temporary dire
 ok "S2 AC3: a Ctrl-C mid-run leaves no worktree and no temporary directory, and git status is unchanged (exit $rc)"
 
 
-# The same for SIGTERM, which a killed session or a timeout sends.
-before="$(porcelain)"; wt_before="$(worktrees)"; rm -f "$T/go" "$T/go.started"
-set -m
-(cd "$repo" && STUB_HANG="$T/go" exec just check-commit) >"$T/out" 2>&1 &
-pid=$!
-set +m
-for _ in $(seq 1 300); do [ -e "$T/go.started" ] && break; sleep 0.1; done
-[ -e "$T/go.started" ] || fail "S2 AC3 (TERM): the run never reached nix (the fixture did not fire)"
-kill -TERM -- "-$pid"
-wait "$pid"
-rc=$?
-: >"$T/go"
-[ "$rc" -ne 0 ] || fail "S2 AC3 (TERM): a terminated run exited 0"
-[ "$(worktrees)" = "$wt_before" ] || fail "S2 AC3 (TERM): a worktree was left behind after SIGTERM"
-ls "$TMPDIR" | grep -q '^burl-check-commit-' && fail "S2 AC3 (TERM): the temporary directory was left after SIGTERM"
-[ "$(porcelain)" = "$before" ] || fail "S2 AC3 (TERM): git status changed after SIGTERM"
+# The same for SIGTERM, which a killed session or a timeout sends. A second
+# SIGTERM can follow the first by milliseconds (the run's own signal handling
+# may forward one, and a supervisor may repeat it) and land while the recipe
+# is cleaning up, so each round is also run with a second SIGTERM GAP seconds
+# after the first. It repeats the rounds because the second signal lands in
+# the cleanup only some of the time.
+term_round() {
+  local label="$1" gap="$2"
+  before="$(porcelain)"; wt_before="$(worktrees)"; rm -f "$T/go" "$T/go.started"
+  set -m
+  (cd "$repo" && STUB_HANG="$T/go" exec just check-commit) >"$T/out" 2>&1 &
+  pid=$!
+  set +m
+  for _ in $(seq 1 300); do [ -e "$T/go.started" ] && break; sleep 0.1; done
+  [ -e "$T/go.started" ] || fail "S2 AC3 ($label): the run never reached nix (the fixture did not fire)"
+  kill -TERM -- "-$pid"
+  if [ -n "$gap" ]; then sleep "$gap"; kill -TERM -- "-$pid" 2>/dev/null; fi
+  wait "$pid"
+  rc=$?
+  group_drained "$pid" || fail "S2 AC3 ($label): the run's processes were still alive 10 s after SIGTERM"
+  : >"$T/go"
+  [ "$rc" -ne 0 ] || fail "S2 AC3 ($label): a terminated run exited 0"
+  [ "$(worktrees)" = "$wt_before" ] || fail "S2 AC3 ($label): a worktree was left behind after SIGTERM"
+  ls "$TMPDIR" | grep -q '^burl-check-commit-' && fail "S2 AC3 ($label): the temporary directory was left after SIGTERM"
+  [ "$(porcelain)" = "$before" ] || fail "S2 AC3 ($label): git status changed after SIGTERM"
+}
+term_round "TERM" ""
 ok "S2 AC3: a SIGTERM mid-run leaves no worktree and no temporary directory either (exit $rc)"
+for gap in 0.01 0.03 0.05; do
+  for round in 1 2 3 4 5 6 7 8; do term_round "double TERM, ${gap}s apart, round $round" "$gap"; done
+done
+ok "S2 AC3: a second SIGTERM 10, 30 and 50 ms after the first, 8 rounds each, leaves nothing either"
+# The same with the cleanup held open: `worktree remove` takes 0.4 s, and the
+# second SIGTERM arrives 0.1 s after the first, inside it, every time.
+export SLOW_WT_REMOVE=0.4
+term_round "double TERM inside a slow cleanup" "0.1"
+unset SLOW_WT_REMOVE
+ok "S2 AC3: a second SIGTERM that lands inside the cleanup leaves nothing either"
 echo "check-commit-spec: every case holds"

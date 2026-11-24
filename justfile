@@ -582,6 +582,12 @@ check-commit REF="HEAD" *COMPONENTS:
     dir="$(mktemp -d -t burl-check-commit-XXXXXXXX)"
     tree="$dir/tree"
     cleanup() {
+      # A second SIGTERM can arrive while this runs (a supervisor repeating
+      # it), and a signal sent to the group reaches `git` as well as this
+      # shell. Ignored signals are inherited across exec, so ignoring them
+      # here keeps every step below from being cut off; a half-done cleanup
+      # leaves the worktree or the directory behind.
+      trap '' TERM INT HUP
       git worktree remove --force "$tree" >/dev/null 2>&1
       rm -rf "$dir"
       git worktree prune
@@ -591,7 +597,12 @@ check-commit REF="HEAD" *COMPONENTS:
     # spec's Ctrl-C case holds with no INT trap). A SIGTERM does not, so it
     # is turned into an exit (measured: without this, a worktree is left).
     trap cleanup EXIT
-    trap 'exit 143' TERM
+    # The handler ignores further signals before it does anything else: a
+    # repeat arriving while the shell unwinds to its EXIT trap would
+    # otherwise kill it with the cleanup not yet begun (measured on the
+    # build box: 3 of 150 double-SIGTERM runs, the trap printed 2-3 times
+    # and no cleanup line followed).
+    trap 'trap "" TERM INT HUP; exit 143' TERM
     if ! git worktree add --quiet --detach "$tree" "$sha"; then
       echo "could not make a worktree of $ref" >&2
       exit 1
