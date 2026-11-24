@@ -160,7 +160,8 @@ object SyncWords {
             problem?.startsWith(PULL_CANCELLED) == true -> Banner("Sync canceled",
                 "Your answers reached $home; this copy stays as it was.", Act.TRY_AGAIN, Why.NONE)
             kind == "receive-off" -> Banner("$home is not taking changes",
-                "Its Serve panel lets no device send changes back.${waits(pending)}", Act.TRY_AGAIN, Why.RECEIVE_OFF)
+                (if (servedByRouter(address)) "Tick Receiving on its Pairings page in the router window."
+                 else "Its Serve panel lets no device send changes back.") + waits(pending), Act.TRY_AGAIN, Why.RECEIVE_OFF)
             kind == "no-common-root" -> Banner("$home holds another copy",
                 "They share no history, so nothing can merge.${cannotReach(pending)}", Act.ADD_FRESH_COPY, Why.NONE)
             // LINK-A (REVIEW 1672, o6): a pairing made before links named a
@@ -232,13 +233,23 @@ object SyncWords {
         else -> " $pending answers wait; they cannot reach this home."
     }
 
+    // A router-served notebook (its address has /n/ in it, as Pull.kt reads it) has no Serve panel to stop: the
+    // router window's Receiving tick takes effect at once.
+    fun servedByRouter(address: String): Boolean = address.contains("/n/")
+
     // "What to change there ›" on the receiving-off banner: the steps on
     // home, in burl-ui's words for the box (FIX B4, REVIEW 1628, Paul: B).
-    // The box can only change while Serve is stopped.
-    fun receiveHelp(home: String): List<String> = listOf(
-        "On $home, open burl, then Serve.",
-        "Press Stop: the boxes under it only change while Serve is stopped.",
-        "Tick “Let other devices send changes back”, then press Start.",
-        "Then Try again here. Your answers wait on this phone until $home takes them.",
-    )
+    // Serve's box can only change while Serve is stopped.
+    fun receiveHelp(home: String, address: String = ""): List<String> =
+        if (servedByRouter(address)) listOf(
+            "On $home, open the router window.",
+            "Select the notebook and press Pairings...",
+            "Tick “Let other devices send changes back” under Receiving. It takes effect at once.",
+            "Then Try again here. Your answers wait on this phone until $home takes them.",
+        ) else listOf(
+            "On $home, open burl, then Serve.",
+            "Press Stop: the boxes under it only change while Serve is stopped.",
+            "Tick “Let other devices send changes back”, then press Start.",
+            "Then Try again here. Your answers wait on this phone until $home takes them.",
+        )
 }

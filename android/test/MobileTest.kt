@@ -177,6 +177,20 @@ fun main() {
         b3Off.act == SyncWords.Act.TRY_AGAIN && b3Off.why == SyncWords.Why.RECEIVE_OFF)
     check("receiving off's sheet names B4's box", SyncWords.receiveHelp("Nixos Dev Box").any {
         it.contains("“Let other devices send changes back”") })
+    // A notebook a router serves has no Serve panel: its address has /n/ in it, and the setting is the Receiving
+    // tick on the notebook's Pairings page in the router window.
+    val routerOff = SyncWords.refusalBanner("receive-off", "x", "Nixos", "http://127.0.0.1:7374/n/garden/", 0, 1)
+    check("router receiving off: same title", routerOff.title == "Nixos is not taking changes")
+    check("router receiving off: says where Receiving is, not the Serve panel",
+        routerOff.line == "Tick Receiving on its Pairings page in the router window. 1 answer waits on this phone.")
+    check("router receiving off: Try again, and what to change there",
+        routerOff.act == SyncWords.Act.TRY_AGAIN && routerOff.why == SyncWords.Why.RECEIVE_OFF)
+    check("router receiving off's sheet names the router window and no Stop", SyncWords.receiveHelp("Nixos", "http://127.0.0.1:7374/n/garden/").let { steps ->
+        steps.any { it.contains("router window") } && steps.any { it.contains("“Let other devices send changes back”") } &&
+            steps.none { it.contains("Serve") || it.contains("Stop") } })
+    check("the Serve panel's sheet is as it was", SyncWords.receiveHelp("Nixos Dev Box", "http://192.168.1.42:7373").let { steps ->
+        steps == SyncWords.receiveHelp("Nixos Dev Box") && steps.any { it.contains("Press Stop") } })
+    check("a router address is told from a Serve address", SyncWords.servedByRouter("http://h:7374/n/garden/") && !SyncWords.servedByRouter("http://h:7373"))
     val b3Other = SyncWords.refusalBanner("no-common-root", "the host answered 409: the drain was refused: no common root",
         "Nixos Dev Box", "http://192.168.1.42:7373", 0, 1)
     check("no shared history: home holds another copy", b3Other.title == "Nixos Dev Box holds another copy")

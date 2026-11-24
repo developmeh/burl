@@ -1008,7 +1008,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         }
         val onWhy: (() -> Unit)? = when (b.why) {
             SyncWords.Why.UNREACHABLE -> { { openSheet(views.helpBody(home, addr)) } }
-            SyncWords.Why.RECEIVE_OFF -> { { openSheet(views.receiveHelpBody(home)) } }
+            SyncWords.Why.RECEIVE_OFF -> { { openSheet(views.receiveHelpBody(home, addr)) } }
             SyncWords.Why.REMOVE -> { { clearFoot(); nb?.let { askRemove(it) } } }
             SyncWords.Why.NONE -> null
         }

@@ -401,10 +401,10 @@ class MobileViews(private val a: Activity, private val s: Screens) {
 
     // "What to change there ›" on the receiving-off banner (FIX B3): the
     // steps on home, numbered, as SyncWords.receiveHelp says them.
-    fun receiveHelpBody(home: String): View {
+    fun receiveHelpBody(home: String, address: String = ""): View {
         val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(s.dp(20), 0, s.dp(20), s.dp(24)) }
         body.addView(s.text("What to change on $home", 18f, bold = true), wrap(4, 12, side = 0))
-        SyncWords.receiveHelp(home).forEachIndexed { i, step ->
+        SyncWords.receiveHelp(home, address).forEachIndexed { i, step ->
             body.addView(s.text("${i + 1}  $step", 14f), wrap(0, 10, side = 0))
         }
         return body
