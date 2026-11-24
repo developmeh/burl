@@ -22,7 +22,7 @@ when "setup" # setup HOME_KEY: this machine's identity, as the person who runs t
   puts "identity.json: #{root.fingerprint}"
 when "ask" # ask NOTEBOOK PHONE_KEY PHONE_NAME: leave a waiting request, then say how it was answered
   notebook, key, name = ARGV[1], ARGV[2], ARGV[3]
-  code = Burl::Router::Control::Client.new.call("code", {"name" => notebook})["code"].as_s
+  code = Burl::Router::Control::Client.new(timeout: 30.seconds).call("code", {"name" => notebook})["code"].as_s
   root = root_of(key, name)
   base = base_for(notebook)
   home = Burl::Serve::Client.pair_home(base, code)
@@ -42,7 +42,7 @@ when "roots" # roots NOTEBOOK PHONE_KEY: what the router says to this key's sign
   notebook, key = ARGV[1], ARGV[2]
   root = root_of(key, "phone")
   base = base_for(notebook)
-  code = Burl::Router::Control::Client.new.call("code", {"name" => notebook})["code"].as_s
+  code = Burl::Router::Control::Client.new(timeout: 30.seconds).call("code", {"name" => notebook})["code"].as_s
   host = Burl::Serve::Client.identify(base, code)
   credential = Burl::Serve::Client::Signed.new(signer_store.signer(root), host.fingerprint)
   begin

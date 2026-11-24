@@ -587,7 +587,7 @@
       # script run against `window`, a burl-ui package. `strict` makes a
       # failed assertion fail the build; the evidence run (`strict = false`)
       # exits 0 whatever happened, so its log and its shots outlive a failure.
-      routerPresses = { window, strict, name, runs ? 1 }: pkgs.runCommand name
+      routerPresses = { window, strict, name, runs ? 1, await ? "30" }: pkgs.runCommand name
         { nativeBuildInputs = renderDeps ++ [ pkgs.xdotool pkgs.iproute2 pkgs.coreutils pkgs.gnugrep pkgs.gnused pkgs.gawk ];
           UI = window;
           BE = config.packages.burl-backend;
@@ -595,6 +595,7 @@
           MESA = pkgs.mesa;
           ALWAYS_OK = if strict then "" else "1";
           RUNS = toString runs;
+          AWAIT_S = await;
         } ''
         export HOME=$TMPDIR OUT=$out
         mkdir -p $out
@@ -2921,7 +2922,7 @@
         # some other reason does not count as killing it.
         burl-router-presses-selftest = let
           mutantRun = routerPresses {
-            window = routerWindowAllowNoop; strict = false; name = "burl-router-presses-allow-noop";
+            window = routerWindowAllowNoop; strict = false; name = "burl-router-presses-allow-noop"; await = "5";
           };
         in pkgs.runCommand "burl-router-presses-selftest" { } ''
           log=${mutantRun}/log
