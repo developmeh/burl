@@ -203,7 +203,15 @@ module Burl
           cached = Base64.decode(File.read(path).strip) rescue nil
           return cached if cached && Identity.verify?(root.public_key, bytes, cached)
         end
-        signature = store.signer(root).sign(bytes)
+        signature = begin
+          store.signer(root).sign(bytes)
+        rescue ex : KeyNotInAgent
+          # The frame's words (REVIEW 1097, j2-identity-aliases mark 3), which say
+          # "locked" for a key the agent does not hold, as the signer's own
+          # message says it cannot tell the two apart. Same class and key path,
+          # so whatever handles a refused sign handles this one.
+          raise KeyNotInAgent.new(ex.key_path, "#{root.name}'s key is locked in ssh-agent. Run ssh-add, then retry.")
+        end
         File.write(path, Base64.strict_encode(signature) + "\n")
         signature
       end
