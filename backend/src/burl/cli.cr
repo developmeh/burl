@@ -1252,6 +1252,8 @@ module Burl
               json.field "needs_compaction", stats.needs_compaction
               json.field "min_bytes", stats.compact_min_bytes
               json.field "min_ratio", stats.compact_min_ratio
+              json.field "min_size_bytes", stats.compact_size_bytes
+              json.field "rule", stats.compaction_rule
             end
           end
           # #387: objects whose `kind` column and body tag disagree.

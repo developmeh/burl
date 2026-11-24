@@ -114,6 +114,12 @@ module Burl
     getter needs_compaction : Bool
     getter compact_min_bytes : Int64
     getter compact_min_ratio : Float64
+    # The gate's second rule: reclaimable bytes at or past this size fire
+    # it whatever their share (plan 247 GATESIZE).
+    getter compact_size_bytes : Int64
+    # Which rule said yes, "size" or "share", nil when the verdict is no
+    # (`Database#last_compaction_rule`, read right after the verdict).
+    getter compaction_rule : String?
     # Objects whose `kind` column disagrees with the tag inside their
     # body: `Merkle#tag_mismatches` (#387).
     #
@@ -200,7 +206,9 @@ module Burl
                    @body_mismatches = [] of Merkle::BodyMismatch,
                    @unreadable_notes = [] of UnreadableNote,
                    @dangling_references = [] of DanglingReference,
-                   @dangling_rows = 0_i64)
+                   @dangling_rows = 0_i64,
+                   @compact_size_bytes = Database::COMPACT_SIZE_BYTES,
+                   @compaction_rule : String? = nil)
     end
 
     # The SQLite database proper: what `Database#save` truncates the file
@@ -261,6 +269,8 @@ module Burl
         needs_compaction: database.needs_compaction?,
         compact_min_bytes: Database::COMPACT_MIN_BYTES,
         compact_min_ratio: Database::COMPACT_MIN_RATIO,
+        compact_size_bytes: Database::COMPACT_SIZE_BYTES,
+        compaction_rule: database.last_compaction_rule,
         tag_mismatches: database.merkle.tag_mismatches,
         body_mismatches: mismatches,
         unreadable_notes: unreadable_notes_of(database, mismatches),
