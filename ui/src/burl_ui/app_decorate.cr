@@ -2,6 +2,7 @@ require "./app"
 require "./regions"
 require "./app_shader_editor"
 require "./app_edge_band"
+require "./app_bind_preview"
 
 module Burl
   module UI
@@ -521,6 +522,7 @@ module Burl
       def draw_bind_panel : Nil
         x, y, w, h = bind_panel_bounds
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
+        note_bind_preview_drawn!
         draw_thin_outline(x, y, w, h, Chrome.border)
         record_thin_outline("panel.bind.border", x, y, w, h)
         draw_text("BIND A SHADER TO", x + 12, y + 10, 12, Palette.muted)
@@ -533,6 +535,7 @@ module Burl
               Raylib.draw_rectangle(x + 8, ry, w - 16, BIND_ROW_H, HIGHLIGHT)
             end
             draw_text(label, x + 16, ry + 4, 14, i == @bind_selected ? Chrome.ink : Palette.text)
+            draw_bind_hint(x, w, ry) if row && bind_untrusted_hint?
             ry += BIND_ROW_H
           end
           # SE1: "+ new shader" ends the list.
@@ -542,7 +545,7 @@ module Burl
           draw_text(BIND_NEW_SHADER, x + 16, ry + 4, 14, bind_new_row_selected? ? Chrome.ink : Palette.link)
           ry += BIND_ROW_H
           current = @decorate_picked.try { |r| bound_shader(r) } || "none"
-          draw_text("current: #{current}", x + 16, ry + 5, 12, Palette.muted)
+          draw_text("current: #{current}#{bind_preview_note}", x + 16, ry + 5, 12, Palette.muted)
         else
           Raylib.draw_rectangle(x + 8, ry, w - 16, BIND_ROW_H, HIGHLIGHT)
           draw_text(BIND_NONE, x + 16, ry + 4, 14, Chrome.ink)
@@ -580,6 +583,9 @@ module Burl
         return shader_edit_mode_line if @mode == Mode::ShaderEdit
         if @mode == Mode::DecorateBind
           region = @decorate_picked || ""
+          if preview = bind_preview_shader
+            return "#{region} - previewing #{preview} - Enter binds it - Esc puts it back as it was"
+          end
           return bind_has_shaders? ? "#{region} - choose a shader - E edits it - Enter binds - Esc cancels" : "#{region} - this file has no shaders - Esc leaves"
         end
         return DECORATE_PANELS_LINE if decorate_panels_open?
@@ -686,6 +692,8 @@ module Burl
             j.field "frozen", decorate_frozen
             j.field "bind_rows" { j.array { @bind_rows.each { |r| j.string(r || BIND_NONE) } } }
             j.field "bind_selected", @mode == Mode::DecorateBind ? @bind_selected : -1
+            j.field "bind_preview", bind_preview_drawn
+            j.field "bind_hints", bind_untrusted_hint? ? @bind_rows.count { |r| !r.nil? } : 0
             shader_editor_manifest(j)
             j.field "bindings" do
               j.object do

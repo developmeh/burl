@@ -98,6 +98,11 @@ module Burl
       # across two files.
       getter log : ShaderLog
 
+      # How many times a program has been asked for, hit or miss, with or
+      # without a window. A spec's witness that a path asked for none: an
+      # untrusted file's bind-panel preview must leave it where it was.
+      getter attempts = 0
+
       def initialize(@log : ShaderLog = ShaderLog.new)
         @entries = {} of String => Entry
       end
@@ -110,6 +115,7 @@ module Burl
       # log every second. An edited source is a different hash and is
       # retried on its own merits.
       def entry(name : String, source : String) : Entry
+        @attempts += 1
         key = Burl::Shader.content_hash_of(source)
         if hit = @entries[key]?
           return hit

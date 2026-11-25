@@ -601,6 +601,10 @@ module Burl
           # everyone (Paul, 2026-11-24). A step, not an action, so no
           # person can arm it.
           open_shader_feature_for_scenario!
+        when "shader-feature-untrusted"
+          # The same run-time paths, the file's shaders adopted and NOT
+          # trusted: the gate closed, for the bind panel's "preview off".
+          open_shader_feature_untrusted_for_scenario!
         when .starts_with?("edge-shader:")
           # "edge-shader:<name>" installs the shipped edge shader into this
           # file's `shaders` table under that name, as the icon picker

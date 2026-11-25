@@ -42,7 +42,7 @@ module Burl
         return unless ShaderFeature.on?
         return unless EdgeBand.edge?(name)
         refresh_edge_bindings!
-        shader_name = @edge_bindings[name]? || return
+        shader_name = bind_preview_for(name) || @edge_bindings[name]? || return
         shader = icon_shader(shader_name) || return
         bx, by, bw, bh = EdgeBand.rect(x, y, w, h)
         return if bw < 1 || bh < 1
@@ -98,6 +98,13 @@ module Burl
         ShaderFeature.force!
         refresh_shader_trust!
         trust_shaders!
+      end
+
+      # The `shader-feature-untrusted` step: `shader-feature-on` without the
+      # trust, so every program stays behind the gate.
+      def open_shader_feature_untrusted_for_scenario! : Nil
+        ShaderFeature.force!
+        refresh_shader_trust!
       end
 
       private def refresh_edge_bindings! : Nil

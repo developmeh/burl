@@ -8707,6 +8707,17 @@ edge-border-drift	edge-shader:drift,shader-feature-on,expand-all,down,help	30	12
 # golden pair: the feature on and the feature off, byte-identical (recorded together, cmp).
 edge-none-on	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
 edge-none-off	edge-shader:drift,expand-all,down,help	30	1280x800
+# Plan 186 slice 9, DM5b and DM5c, the bind panel's live preview (frames approved by Paul,
+# 2026-10-07), built dormant: ENABLED is false, and `shader-feature-on` / `shader-feature-untrusted`
+# open the run-time paths for the scenario. The three shaders are the drift shader under the
+# frames' names. DM5b: the file is trusted, the selection is on "grain", and the divider wears it
+# before Bind. DM5c: the file is not trusted, so every shader row says "not trusted - preview off"
+# and nothing is compiled (trust is the file's, so the frames' one-row-of-three mix cannot
+# exist). The third is the control: the same panel with the feature off, which must draw
+# today's pixels and a straight divider.
+dm5b-preview-trusted	edge-shader:grain,edge-shader:inkpool,edge-shader:wobble,shader-feature-on,expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down	30	1280x800
+dm5c-preview-untrusted	edge-shader:grain,edge-shader:inkpool,edge-shader:wobble,shader-feature-untrusted,expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down	4	1280x800
+dm5-preview-dormant	edge-shader:grain,edge-shader:inkpool,edge-shader:wobble,expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down	4	1280x800
 
 # Plan 411 ID1-ALIAS-2 (REVIEW 1097, frames j2-identity-aliases and
 # j4-changes-view-authors; the states they do not draw are ruled in note

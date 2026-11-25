@@ -1,0 +1,14 @@
+# Plan 186 slice 9, frame DM5c: the file is NOT trusted, so each of the
+# three shader rows says "not trusted - preview off", nothing previews, and
+# the divider stays today's 2 px line (no band, so no 3 px region). Binding is still allowed (ruling
+# h); the mode line is the plain panel's.
+mode DecorateBind
+decorate_picked divider
+bind_rows none (undecorated), grain, inkpool, wobble
+bind_selected 1
+bind_preview none
+bind_hints 3
+binding divider none
+region divider 379 0 2 752
+forced_repaints 0
+decorate_line divider - choose a shader - E edits it - Enter binds - Esc cancels

@@ -488,6 +488,10 @@ class Manifest
   getter decorate_chain : Array(String)
   getter bind_rows : Array(String)
   getter bind_selected : Int32
+  # DM5b/DM5c: the shader the selection previews ("" for none), and how many
+  # shader rows wear "not trusted - preview off".
+  getter bind_preview : String
+  getter bind_hints : Int32
   getter bindings : Hash(String, String)
   # The shader editor (plan 186 slice 10): see `#shader_editor_manifest`.
   # `""` for the name and `"closed"` for compiled while it is not open.
@@ -1051,6 +1055,8 @@ class Manifest
     @decorate_chain = dec.try(&.["chain"]?).try(&.as_a.map(&.as_s)) || [] of String
     @bind_rows = dec.try(&.["bind_rows"]?).try(&.as_a.map(&.as_s)) || [] of String
     @bind_selected = dec.try(&.["bind_selected"]?).try(&.as_i) || -1
+    @bind_preview = dec.try(&.["bind_preview"]?).try(&.as_s?) || ""
+    @bind_hints = dec.try(&.["bind_hints"]?).try(&.as_i) || 0
     @bindings = dec.try(&.["bindings"]?).try(&.as_h.transform_values(&.as_s)) || {} of String => String
     se = dec.try(&.["shader_editor"]?).try { |v| v.raw.nil? ? nil : v }
     @shader_editor_name = se.try(&.["name"]?).try(&.as_s?) || ""
@@ -5337,6 +5343,19 @@ class Rules
         want_bind_selected = parts[1].to_i
         check "bind_selected: expected #{want_bind_selected}, got #{@manifest.bind_selected}" do
           @manifest.bind_selected == want_bind_selected
+        end
+      when "bind_preview"
+        # `bind_preview <shader>`, or `none` when nothing is previewed.
+        want_preview = parts[1]? || "none"
+        got_preview = @manifest.bind_preview.empty? ? "none" : @manifest.bind_preview
+        check "bind_preview: expected #{want_preview}, got #{got_preview}" do
+          got_preview == want_preview
+        end
+      when "bind_hints"
+        # `bind_hints <n>` -- shader rows wearing "not trusted - preview off".
+        want_hints = parts[1].to_i
+        check "bind_hints: expected #{want_hints}, got #{@manifest.bind_hints}" do
+          @manifest.bind_hints == want_hints
         end
       when "binding"
         # `binding <region> <shader>` -- the bindings table, read back by
