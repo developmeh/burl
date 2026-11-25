@@ -54,6 +54,12 @@ module Burl
             answer(line)
           rescue IO::TimeoutError
             raise Slow.new("the router service at #{@path} did not answer within #{@timeout.total_seconds.to_i} s")
+          rescue ex : IO::Error
+            # A reset (ECONNRESET) or a broken pipe: the service dropped the
+            # connection under us, which is not an answer. Every caller
+            # already treats `Down` as "no service answering"; a bare
+            # IO::Error took the router window down (plan 1723).
+            raise Down.new("the router service at #{@path} dropped the connection: #{ex.message}")
           ensure
             socket.close
           end
