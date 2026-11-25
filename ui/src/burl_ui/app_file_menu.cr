@@ -2,6 +2,7 @@ require "./app"
 require "./browser_mark"
 require "./help_text"
 require "./app_fork"
+require "./app_popup_chords"
 
 module Burl
   module UI
@@ -875,13 +876,43 @@ module Burl
       #
       # `#file_menu_page` is where the arithmetic lives; this method
       # keeps its one job, which is where the panel goes.
-      private def open_menu_with(entries : Array(RaylibWidgets::PopupMenu::Entry)) : Nil
+      private def open_menu_with(entries : Array(RaylibWidgets::PopupMenu::Entry), keep_width : Bool = false) : Nil
         remember_note_view! # N3: the view the file menu covers
         @mode = Mode::FileMenu
-        shown = file_menu_page(entries)
+        shown = with_chords(file_menu_page(entries))
+        @file_menu.width = file_menu_width(shown, keep_width)
         height = shown.size * FILE_MENU_ROW_H
         top = overlay_budget.top_for(footer_y - height, height)
         @file_menu.open_at(FILE_MENU_X, top, shown)
+      end
+
+      # The width the File menu opens at: `FILE_MENU_WIDTH`, widened only as
+      # far as the widest row that carries a chord needs (its label, the
+      # gap, the chord, and the row's insets). A menu with no chord is the
+      # width it always was. It stays inside the tree pane, which is 200px
+      # wide at the smallest window: the menu declares no region of its
+      # own, so ink past the pane fails the render rules. `keep_width` is
+      # page two of a paged menu, which must not be narrower than page
+      # one, or the menu jumps when `More >` is pressed.
+      private def file_menu_width(rows : Array(RaylibWidgets::PopupMenu::Entry), keep_width : Bool) : Int32
+        need = rows.max_of? do |e|
+          c = e.chord
+          c ? MENU_LABEL_PAD + measure_text(e.label, MENU_FONT_SIZE) + MENU_CHORD_GAP + measure_text(c, MENU_FONT_SIZE) + MENU_LABEL_PAD + 1 : 0
+        end || 0
+        widest = {FILE_MENU_WIDTH, need}.max
+        keep_width ? {widest, @file_menu.width}.max : widest
+      end
+
+      # Each row whose action the live keymap binds gets that key's
+      # chord, in the platform's name for it (#189). It reads `@keymap`,
+      # so a key you rebound shows its new chord, and a row with two
+      # keys shows the first one in the table. A row nothing binds is
+      # left as it was.
+      private def with_chords(entries : Array(RaylibWidgets::PopupMenu::Entry)) : Array(RaylibWidgets::PopupMenu::Entry)
+        entries.map do |entry|
+          row = entry.clickable ? @keymap.rows.find { |r| r.action == entry.action } : nil
+          row ? entry.copy_with(chord: KeyBindings.chord_text(row.chord)) : entry
+        end
       end
 
       # The rows of `entries` there is room for, with `More >` in the
@@ -929,7 +960,7 @@ module Burl
           @mode = Mode::Tree
           return
         end
-        open_menu_with(entries)
+        open_menu_with(entries, keep_width: true)
       end
 
       # The recent list as menu rows. Row *n* is `open-recent:n`, with

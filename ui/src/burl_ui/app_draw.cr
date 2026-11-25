@@ -2022,7 +2022,6 @@ module Burl
       # is not written down anywhere here on purpose, because it is a
       # property of the font and the width and this measures both.
       private def draw_popup_entries(menu : RaylibWidgets::PopupMenu) : Nil
-        avail = menu.width - MENU_LABEL_PAD - 1
         menu.entries.each_with_index do |entry, i|
           b = menu.bounds_for(i)
           # The keyboard highlight, in the fill every keyboard-driven list
@@ -2030,9 +2029,7 @@ module Burl
           # over the box's border on the first or last row.
           Raylib.draw_rectangle(b.x + 1, b.y + 1, b.w - 2, b.h - 2, HIGHLIGHT) if i == menu.highlighted
           colour = entry.clickable ? Chrome.ink : Chrome.text
-          drawn = Footer.truncate(entry.label, avail) { |s| measure_text(s, MENU_FONT_SIZE) }
-          @menu_overflow << entry.label unless drawn == entry.label
-          draw_text(drawn, b.x + MENU_LABEL_PAD, b.y + 3, MENU_FONT_SIZE, colour)
+          draw_popup_label(menu, b, entry, colour)
         end
       end
     end
