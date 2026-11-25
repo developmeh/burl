@@ -79,27 +79,38 @@ module Burl
         return refuse(context, 400, "root= names a tree by its 64 hex digits") if root && !root.matches?(/\A[0-9a-f]{64}\z/)
         retired = params["retire"]?.try { |copy_id| {copy_id, Fork.retire!(@database, copy_id, root, holder)} }
 
-        path = File.join(@spool, "burl-fork-#{Process.pid}-#{Random::Secure.hex(6)}.burl")
-        result = begin
-          fork_file(note_id, stable_id, path, holder)
-        rescue ex : Fork::Error
-          return refuse(context, 409, ex.message || "the fork could not be written")
-        end
-
-        file = File.open(path, "rb")
-        begin
-          File.delete(path)
-          digest = Digest::SHA256.new
-          buffer = Bytes.new(64 * 1024)
-          hashed = 0_i64
-          while (read = file.read(buffer)) > 0
-            digest.update(buffer[0, read])
-            # A file read does not yield, and hashing 80 MB is a few
-            # tenths of a second on burl-ui's frame thread.
-            hashed += read
-            Fiber.yield if (hashed // buffer.size) % 64 == 0
+        # The build and the hash are the long part. With the client's
+        # opt-in they run under the filler (`keeping_alive`), and the
+        # answer below begins the moment they finish.
+        result, file, digest = keeping_alive(context) do
+          path = File.join(@spool, "burl-fork-#{Process.pid}-#{Random::Secure.hex(6)}.burl")
+          made = begin
+            fork_file(note_id, stable_id, path, holder)
+          rescue ex : Fork::Error
+            return refuse(context, 409, ex.message || "the fork could not be written")
           end
-          file.rewind
+
+          opened = File.open(path, "rb")
+          begin
+            File.delete(path)
+            sum = Digest::SHA256.new
+            buffer = Bytes.new(64 * 1024)
+            hashed = 0_i64
+            while (read = opened.read(buffer)) > 0
+              sum.update(buffer[0, read])
+              # A file read does not yield, and hashing 80 MB is a few
+              # tenths of a second on burl-ui's frame thread.
+              hashed += read
+              Fiber.yield if (hashed // buffer.size) % 64 == 0
+            end
+            opened.rewind
+          rescue ex
+            opened.close
+            raise ex
+          end
+          {made, opened, sum}
+        end
+        begin
           response = context.response
           response.headers[COPY_HEADER] = result.copy_id
           response.headers[DIGEST_HEADER] = digest.final.hexstring

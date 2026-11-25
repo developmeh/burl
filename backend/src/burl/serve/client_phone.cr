@@ -49,18 +49,31 @@ module Burl
         uri = URI.parse(base_url)
         temp = "#{destination}.part"
         File.delete?(temp)
+        target = "#{at(base_url, Host::FORK_ROUTE)}?#{query}"
+        host = uri.host || raise Error.new("#{base_url} names no host")
+        port = uri.port || 80
+        request_headers = ask_keepalive(ask_gzip(headers(base_url, code, "POST", target), gzip))
+        request_headers["Host"] = "#{host}:#{port}"
+        # Written by hand, as `.send` is, so the wait for the build is not
+        # bound until the host shows it keeps alive (`limit_after_first_byte`).
         response = begin
-          HTTP::Client.new(uri) do |http|
-            http.connect_timeout = CONNECT_TIMEOUT
-            target = "#{at(base_url, Host::FORK_ROUTE)}?#{query}"
-            http.post(target, headers: ask_gzip(headers(base_url, code, "POST", target), gzip)) do |answer|
+          socket = TCPSocket.new(uri.hostname || host, port, connect_timeout: CONNECT_TIMEOUT)
+          begin
+            socket.write_timeout = idle_timeout
+            HTTP::Request.new("POST", target, request_headers).to_io(socket)
+            socket.flush
+            limit_after_first_byte(socket)
+            HTTP::Client::Response.from_io(socket) do |answer|
               # Streamed, so the host's sentence is on body_io, not body.
-              unless answer.success?
-                raise refused(answer.status_code, answer.status.description, answer.body_io.gets_to_end.strip, answer.headers)
+              status, reason = settled(answer.status_code, answer.status.description, answer.headers)
+              unless (200..299).includes?(status)
+                raise refused(status, reason, answer.body_io.gets_to_end.strip, answer.headers)
               end
               File.open(temp, "wb") { |file| receive(answer.body_io, file, raw_length(answer.headers) || 0_i64, progress) }
               answer
-            end
+            end || raise(Error.new("#{base_url} closed the connection without answering"))
+          ensure
+            socket.close
           end
         rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError
           File.delete?(temp)

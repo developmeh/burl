@@ -13,7 +13,8 @@ module Burl
       class Stopped < Refused; end
 
       private def self.refusal(response : HTTP::Client::Response) : Refused
-        refused(response.status_code, response.status.description, response.body?.try(&.strip) || "", response.headers)
+        code, reason = settled(response.status_code, response.status.description, response.headers)
+        refused(code, reason, response.body?.try(&.strip) || "", response.headers)
       end
 
       # The host's own sentence, not a status code translated back into
