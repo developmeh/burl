@@ -1,4 +1,5 @@
 require "http/server"
+require "compress/gzip"
 
 module Burl
   module Serve
@@ -37,7 +38,8 @@ module Burl
       private def serve_ranged(context : HTTP::Server::Context,
                                etag : String, size : Int64,
                                subject : String, label : String,
-                               & : Int64, Int64 -> Nil) : Nil
+                               gzip : Bool = false,
+                               & : Int64, Int64, IO -> Nil) : Nil
         response = context.response
         response.headers["Accept-Ranges"] = RANGE_UNIT
 
@@ -58,13 +60,59 @@ module Burl
           response.headers["Content-Range"] =
             "#{RANGE_UNIT} #{span.first}-#{span.last}/#{size}"
           response.content_length = span.length
-          yield span.first, span.last
+          yield span.first, span.last, response
           log("206 #{label} (#{span.first}-#{span.last}/#{size})")
         else
-          response.content_length = size
-          yield 0_i64, size - 1
-          log("200 #{label} (#{size} bytes)")
+          zipped = gzip && gzip_accepted?(context.request)
+          encoded_body(context, size, zipped) { |sink| yield 0_i64, size - 1, sink }
+          log("200 #{label} (#{size} bytes#{zipped ? ", gzip" : ""})")
         end
+      end
+
+      # The raw size of a gzipped answer. A client that decodes drops the
+      # `Content-Length` of the compressed body, and a progress bar and a
+      # truncation check both read it, so the size travels in its own
+      # header.
+      RAW_LENGTH_HEADER = "X-Burl-Raw-Length"
+
+      # Level 1: the transfer should cost the host little CPU, since the
+      # host is often a person's laptop running the UI. The level is
+      # measured in plan 247's WIRECOMPRESS note.
+      GZIP_LEVEL = Compress::Deflate::BEST_SPEED
+
+      # The request header a client sends to be gzipped. It is burl's own
+      # and not `Accept-Encoding`: Crystal's `HTTP::Client` sends
+      # `Accept-Encoding: gzip, deflate` by default, so every older burl
+      # already "accepts" gzip, and the body it would then get has no
+      # `Content-Length` -- a first fetch of it writes no `.meta` and cannot
+      # resume. Only a client written for this answer asks for it.
+      ENCODING_HEADER = "X-Burl-Encoding"
+
+      # Whether the request carries the marker, as `gzip`. Anything else
+      # (no header, `identity`, an empty value, `Accept-Encoding` alone)
+      # is "no": that client gets the bytes this host always sent. Never
+      # for HTTP/1.0, which has no chunked body to carry an unknown length.
+      private def gzip_accepted?(request : HTTP::Request) : Bool
+        return false if request.version == "HTTP/1.0"
+        request.headers[ENCODING_HEADER]?.try(&.strip.compare("gzip", case_insensitive: true)) == 0
+      end
+
+      # Writes a whole body to `response`: plain, with its `Content-Length`
+      # as ever, or gzipped when `zipped`. A gzipped body is chunked with
+      # no length, carries `Vary` and the raw size, and its digest and
+      # ETag still name the raw bytes. The gzip writer is closed before
+      # this returns, so a failure to write its trailer raises here.
+      private def encoded_body(context : HTTP::Server::Context, size : Int64, zipped : Bool, & : IO -> Nil) : Nil
+        response = context.response
+        unless zipped
+          response.content_length = size
+          yield response
+          return
+        end
+        response.headers["Content-Encoding"] = "gzip"
+        response.headers["Vary"] = ENCODING_HEADER
+        response.headers[RAW_LENGTH_HEADER] = size.to_s
+        Compress::Gzip::Writer.open(response, level: GZIP_LEVEL) { |sink| yield sink }
       end
 
       # What a `Range` header asked for, or `nil` for "the whole thing"

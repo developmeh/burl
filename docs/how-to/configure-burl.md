@@ -147,6 +147,7 @@ and the transfer is not encrypted.
 | `tracing_enabled` | false | bool | whether burl sends traces to a collector. It still needs an endpoint. Set from the settings panel's *Tracing...* entry |
 | `tracing_endpoint` | `""` | a URL | the collector's OTLP/HTTP address, such as `http://lenovo-server:4318` |
 | `tracing_ca_file` | `""` | a path | a CA certificate for the collector. A leading `~` is expanded |
+| `wire_gzip` | false | bool | whether this machine asks a host to gzip the snapshot it pulls (`fetch`, `pull`, the Serve panel's Pull). The phone always asks. Gzip saves about 42% of the bytes (a 480 MB notebook, measured) and costs the host about 60 MB/s of CPU, so it wins on a link slower than about 55 MB/s and loses on gigabit. No settings-panel row: edit the file |
 
 ## The trap: "Slow when idle" and "Idle fps" write different keys
 

@@ -39,7 +39,8 @@ module Burl
       # later sync of the copy the phone kept still drains.
       def self.fork(base_url : String, code : Credential, stable_id : String,
                     destination : String, retire : String? = nil,
-                    progress : Proc(Int64, Int64, Bool)? = nil, root : String? = nil) : Forked
+                    progress : Proc(Int64, Int64, Bool)? = nil, root : String? = nil,
+                    gzip : Bool = false) : Forked
         query = URI::Params.build do |params|
           params.add "note", stable_id
           retire.try { |copy_id| params.add "retire", copy_id }
@@ -52,12 +53,12 @@ module Burl
           HTTP::Client.new(uri) do |http|
             http.connect_timeout = CONNECT_TIMEOUT
             target = "#{at(base_url, Host::FORK_ROUTE)}?#{query}"
-            http.post(target, headers: headers(base_url, code, "POST", target)) do |answer|
+            http.post(target, headers: ask_gzip(headers(base_url, code, "POST", target), gzip)) do |answer|
               # Streamed, so the host's sentence is on body_io, not body.
               unless answer.success?
                 raise refused(answer.status_code, answer.status.description, answer.body_io.gets_to_end.strip, answer.headers)
               end
-              File.open(temp, "wb") { |file| receive(answer.body_io, file, answer.headers["Content-Length"]?.try(&.to_i64?) || 0_i64, progress) }
+              File.open(temp, "wb") { |file| receive(answer.body_io, file, raw_length(answer.headers) || 0_i64, progress) }
               answer
             end
           end

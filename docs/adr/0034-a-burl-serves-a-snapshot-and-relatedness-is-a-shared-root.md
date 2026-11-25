@@ -124,6 +124,12 @@ new observer rather than changing its rule, and amends
 direction its own `.discover_base` was already going: **relatedness is
 computed from shared roots, not claimed by a stored side.**
 
+**Amended 2026-11-24 (plan 247 WIRECOMPRESS), adding §15: a client can
+ask for a gzip body, and only the phone does by default.** The opt-in is
+`X-Burl-Encoding: gzip`, not `Accept-Encoding`; an older client gets
+today's bytes with a `Content-Length`. §7, the gate and every signature
+are unchanged.
+
 ## Context
 
 [#323](https://todo.sr.ht/~ninjapanzer/burl/323) asks for a host that
@@ -1185,6 +1191,45 @@ Browse under them (Paul's ruling 1 and his choice of list) -- and then
 takes the same path; a same-machine link at a cold start opens the
 empty window with the refusal in its footer. Cancelling the picker
 fetches nothing, so the token is left unspent.
+
+### 15. A client asks for a gzip body by marker, and only the phone asks by default (plan 247 WIRECOMPRESS)
+
+Paul ruled on 2026-11-24 (REVIEW 1762 D2) that snapshots and forks are
+compressed in transport; the coordinator ruled that it is opt-in and
+phone-only by default.
+
+**The rule.** A request carrying `X-Burl-Encoding: gzip` gets a full
+`200` of `GET /burl` or `POST /fork` as a chunked gzip body, with
+`Content-Encoding: gzip`, `Vary: X-Burl-Encoding` and
+`X-Burl-Raw-Length` (the size once decoded). `X-Burl-Sha256` and the
+`ETag` still name the raw bytes, so a client verifies what it keeps. A
+request without the marker is answered exactly as before, with a
+`Content-Length`. A `206` and `/file/<hash>` are never compressed, so a
+resume still addresses raw bytes.
+
+**Why a marker and not `Accept-Encoding`.** Crystal's `HTTP::Client`
+sends `Accept-Encoding: gzip, deflate` unprompted, so every older burl
+"accepts" gzip. Honoring it would hand them a body with no length: a
+first fetch writes no `.meta` and cannot resume. The marker is sent only
+by a client written to cope.
+
+**Who sends it.** The phone engine always does. Everything else does only
+when `settings.json` has `"wire_gzip": true` (`Serve::WireSetting`; a key
+and no panel row). Measured on loopback, a 480,425,617-byte notebook at
+gzip level 1 became 280,839,349 bytes (0.58), and the host spent 7.4-8.4 s
+of CPU against 1.4-1.6 s plain, about 60 MB/s. Gzip therefore wins on a
+link slower than about 55 MB/s (Wi-Fi, a phone) and loses on gigabit,
+which is why a desktop does not ask by default. `gzip -6` took 10.2 s for
+273.5 MB, so level 1 is the setting. The client decoded it in 1.84 s of
+CPU at 17 MB RSS. The phone's own CPU is not yet measured (device run
+owed, dev app only).
+
+**What is unchanged.** Request signing covers method, path, body hash,
+host key and nonce and never a header, so the marker is outside every
+signature. The client's 30 s limit is per socket read and holds on a
+compressed stream. A gzip stream that is cut or corrupt reads as an
+interrupted transfer. `Send`'s upload is not compressed: its body hash
+and head-signed `Content-Length` would both change.
 
 ## Security, as bounded claims
 

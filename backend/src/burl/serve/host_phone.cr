@@ -107,12 +107,20 @@ module Burl
             response.headers[RETIRED_HEADER] = "#{pair[0]} #{pair[1].message}"
           end
           response.content_type = "application/octet-stream"
-          response.content_length = file.size
           begin
-            ForkDelivery.copy(file, response)
+            # Gzipped for a client that accepts it (plan 247, WIRECOMPRESS).
+            # The digest above names the raw fork either way.
+            encoded_body(context, file.size, gzip_accepted?(context.request)) do |sink|
+              ForkDelivery.copy(file, sink)
+            end
           rescue ex : ForkDelivery::Short
             forget_undelivered(result.copy_id, ex.written, file.size)
             raise ex.cause || ex
+          rescue ex : IO::Error | HTTP::Server::ClientError
+            # Every raw byte was read but the gzip trailer did not leave,
+            # so the body is not whole and no device has the fork.
+            forget_undelivered(result.copy_id, file.size - 1, file.size)
+            raise ex
           end
           log("200 #{FORK_ROUTE} #{stable_id} -> #{result.copy_id}" +
               (retired ? ", retire #{retired[0]}: #{retired[1].message}" : ""))

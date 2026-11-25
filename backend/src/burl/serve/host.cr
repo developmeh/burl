@@ -1139,8 +1139,8 @@ module Burl
         response.content_type = "application/octet-stream"
 
         serve_ranged(context, etag, blob.size,
-          subject: "attachment", label: "#{FILE_PREFIX}#{hash[0, 12]}...") do |first, last|
-          blob.copy_to(response, first, last)
+          subject: "attachment", label: "#{FILE_PREFIX}#{hash[0, 12]}...") do |first, last, sink|
+          blob.copy_to(sink, first, last)
         end
       end
 
@@ -1185,9 +1185,9 @@ module Burl
             %(attachment; filename="#{File.basename(@database.path)}")
           response.content_type = "application/octet-stream"
 
-          serve_ranged(context, etag, size, subject: "snapshot", label: "/burl") do |first, last|
+          serve_ranged(context, etag, size, subject: "snapshot", label: "/burl", gzip: true) do |first, last, sink|
             file.seek(first)
-            IO.copy(file, response, last - first + 1)
+            IO.copy(file, sink, last - first + 1)
           end
         ensure
           file.close

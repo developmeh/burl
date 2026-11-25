@@ -715,6 +715,11 @@ module Burl
       property tracing_endpoint : String = ""
       property tracing_ca_file : String = ""
 
+      # Plan 247, WIRECOMPRESS: ask a host to gzip the snapshot this machine
+      # pulls. Read by `Serve::WireSetting`; no panel row. Declared here so
+      # that saving the file keeps it.
+      property wire_gzip : Bool = false
+
       # `~` and `~/...` expand against the real home directory; anything
       # else -- absolute, relative, empty -- passes through untouched.
       #

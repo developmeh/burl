@@ -590,7 +590,7 @@ module Burl
       # down with it.
       def self.fetch(base_url : String, code : Credential, destination : String,
                      resume : Bool = true, identity : Identity? = nil,
-                     progress : Proc(Int64, Int64?, Nil)? = nil) : Fetched
+                     progress : Proc(Int64, Int64?, Nil)? = nil, gzip : Bool = WireSetting.enabled?) : Fetched
         refuse_existing!(destination)
 
         partial = partial_path(destination)
@@ -619,7 +619,7 @@ module Burl
 
         nonce = identity ? Random::Secure.hex(16) : nil
         route = at(base_url, "/burl")
-        request_headers = headers(base_url, code, "GET", route, nonce)
+        request_headers = ask_gzip(headers(base_url, code, "GET", route, nonce), gzip)
         if start > 0 && (tag = validator)
           request_headers["Range"] = "#{Host::RANGE_UNIT}=#{start}-"
           request_headers["If-Range"] = tag
@@ -668,7 +668,7 @@ module Burl
               # match and the host is quite correctly handing over the
               # whole representation instead. Both mean start over.
               start = 0_i64
-              total = response.headers["Content-Length"]?.try(&.to_i64?)
+              total = raw_length(response.headers)
             end
 
             file = open_partial(partial)
@@ -901,6 +901,10 @@ module Burl
           end
         rescue ex : IO::Error
           return {streamed, ex}
+        rescue ex : Compress::Gzip::Error | Compress::Deflate::Error
+          # A gzip body that stopped short or fails its CRC reads as an
+          # interrupted transfer, which the bytes already decoded resume.
+          return {streamed, IO::Error.new(ex.message, cause: ex)}
         end
         {streamed, nil}
       end
@@ -966,3 +970,4 @@ require "./client_phone"
 require "./client_pair"
 require "./client_signed"
 require "./client_refused"
+require "./client_wire"

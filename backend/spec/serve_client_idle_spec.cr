@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "../src/burl/serve"
+require "compress/gzip"
 
 # `Serve::Client` gives up on a host that goes silent (plan 412 backlog,
 # "The check has a read timeout"). A host that accepts the connection and
@@ -108,6 +109,93 @@ describe "Burl::Serve::Client idle limit" do
       client = served.receive
       client.try(&.close)
       server.close
+    end
+  end
+end
+
+# Plan 247, WIRECOMPRESS: the limit is per read of the socket, and a gzip
+# stream is read the same way, so a compressed body that keeps arriving
+# never meets it and one that stops does. A stub host stands in so the
+# gaps are exact.
+private def gzip_stub(stall_after : Int32?, &)
+  raw = ("hello burl " * 400).to_slice
+  zipped = IO::Memory.new
+  Compress::Gzip::Writer.open(zipped) { |gz| gz.write(raw) }
+  wire = zipped.to_slice
+  digest = Digest::SHA256.new.update(raw).final.hexstring
+  server = TCPServer.new("127.0.0.1", 0)
+  served = Channel(TCPSocket?).new(1)
+  spawn do
+    client = server.accept?
+    begin
+      if client
+        while (line = client.gets) && !line.strip.empty?
+        end
+        client << "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n" \
+                  "Content-Encoding: gzip\r\nTransfer-Encoding: chunked\r\n" \
+                  "ETag: \"#{digest}\"\r\nX-Burl-Sha256: #{digest}\r\n" \
+                  "X-Burl-Raw-Length: #{raw.size}\r\n\r\n"
+        client.flush
+        sent = 0
+        wire.each_slice(8) do |piece|
+          break if (limit = stall_after) && sent >= limit
+          client << piece.size.to_s(16) << "\r\n"
+          client.write(Bytes.new(piece.to_unsafe, piece.size))
+          client << "\r\n"
+          client.flush
+          sent += 1
+          sleep 100.milliseconds
+        end
+        if stall_after
+          # Silent, connection held open, for longer than the limit.
+          sleep 1.second
+        else
+          client << "0\r\n\r\n"
+          client.flush
+        end
+      end
+    rescue IO::Error
+    ensure
+      served.send(client)
+    end
+  end
+  begin
+    yield "http://127.0.0.1:#{server.local_address.port}", raw.size.to_i64
+  ensure
+    served.receive.try(&.close)
+    server.close
+  end
+end
+
+describe "Serve::Client idle limit on a gzip stream (WIRECOMPRESS)" do
+  it "completes a compressed body that trickles in for longer than the limit" do
+    gzip_stub(nil) do |url, raw_size|
+      with_idle_limit(300.milliseconds) do
+        with_scratch_path do |path|
+          done = idle_watchdog(20.seconds, -> { Burl::Serve::Client.fetch(url, "code", path).bytes })
+          done.should eq(raw_size)
+        end
+      end
+    end
+  end
+
+  it "gives up on a compressed body that goes silent part-way" do
+    gzip_stub(3) do |url, _raw_size|
+      with_idle_limit(300.milliseconds) do
+        with_scratch_path do |path|
+          outcome = idle_watchdog(10.seconds, -> do
+            begin
+              Burl::Serve::Client.fetch(url, "code", path)
+              "completed"
+            rescue ex : Burl::Serve::Client::Error
+              "stopped"
+            rescue ex
+              ex.class.name
+            end
+          end)
+          outcome.should eq("stopped")
+        end
+      end
     end
   end
 end

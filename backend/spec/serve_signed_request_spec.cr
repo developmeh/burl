@@ -1216,3 +1216,43 @@ describe "GET /host names the notebook (LINK-2c)" do
     end
   end
 end
+
+# Plan 247, WIRECOMPRESS: a signature covers the method, the path, the
+# body's SHA-256, the host key and the nonce (`SignedRequest.statement`),
+# and no header. X-Burl-Encoding is a header, so asking for gzip changes
+# nothing the signature says, and a compressed answer is still the answer
+# to the request that was signed.
+describe "Serve::Host's signed requests with a gzip answer (WIRECOMPRESS)" do
+  it "verifies a signed GET /burl that accepts gzip, and answers it compressed" do
+    with_signed_home do |s|
+      headers = s.signed(s.phone, "GET", "/burl", s.nonce)
+      headers["X-Burl-Encoding"] = "gzip"
+      answer = HTTP::Client.new(URI.parse(s.host.base_url)) do |client|
+        client.compress = false
+        client.get("/burl", headers: headers)
+      end
+      answer.status_code.should eq(200)
+      answer.headers["Content-Encoding"]?.should eq("gzip")
+      raw = Compress::Gzip::Reader.open(IO::Memory.new(answer.body.to_slice), &.getb_to_end)
+      Digest::SHA256.new.update(raw).final.hexstring.should eq(answer.headers[Burl::Serve::Host::DIGEST_HEADER])
+
+      # Controls: the same request signed for another path is refused with
+      # the header on, and a replayed nonce is spent.
+      forged = s.signed(s.phone, "GET", "/roots", s.nonce)
+      forged["X-Burl-Encoding"] = "gzip"
+      s.get("/burl", forged).status_code.should eq(401)
+      s.get("/burl", headers).status_code.should eq(401)
+    end
+  end
+
+  it "fetches a snapshot with a Signed credential through the compressed stream" do
+    with_signed_home do |s|
+      credential = Burl::Serve::Client::Signed.new(s.agent.store.signer(s.phone), s.host.host_key.fingerprint)
+      with_scratch_path do |path|
+        done = Burl::Serve::Client.fetch(s.host.base_url, credential, path, gzip: true)
+        done.bytes.should eq(File.size(path))
+        Burl::Database.open(path).tap(&.close)
+      end
+    end
+  end
+end
