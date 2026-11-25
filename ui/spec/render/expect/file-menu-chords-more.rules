@@ -3,3 +3,5 @@
 # the keymap does not bind in the tree, shows none.
 mode FileMenu
 menu_chords Quit=Ctrl+Q
+
+region menu 0 386 179 44

@@ -219,6 +219,12 @@ module Burl
       # -- along with an image called `nowhere.png`. Scope the read to
       # the `regions` array; a key name is not a schema.
       #
+      # `menu` is the one region a menu does declare: the File menu's own
+      # box, so the chord column it widens to while Alt is held (plan 285)
+      # is declared rather than borrowed from `tree`. It is flat because a
+      # dotted name needs a promised parent, and `file_menu` stays the
+      # overlay label above.
+      #
       # **The overlap the other way is deliberate.** The five menus above
       # are overlay labels and never regions, but every *panel* is both:
       # each `panel.<mode>` that `App#modal_overlay` reports is also a
@@ -340,6 +346,7 @@ module Burl
         footer.changes
         footer.bell
         footer.mode
+        menu
         drawer
         drawer.search
         drawer.search.field

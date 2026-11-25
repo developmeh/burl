@@ -997,12 +997,15 @@ body-markdown-inline	expand-all,edit-body,type:a **bold** and `code` here
 file-menu-open	file-menu
 
 # The File menu shows the key beside each row that has one (#189, plan 285
-# REVIEW 1751, ruled 2026-11-24). The chords are read from the keymap in the
+# REVIEW 1751, ruled 2026-11-24), only while Alt is held (Paul, 2026-11-25:
+# "the file menu should only show the shotcuts when pressing alt"), so every
+# other file-menu-* scenario keeps the width the menu had before chords.
+# `alt-down` is the held key. The chords are read from the keymap in the
 # platform's Accel name, so a rebound key shows its new chord.
-file-menu-chords	file-menu
+file-menu-chords	file-menu,alt-down
 # Page two of the same menu at the same size: Help and Quit, whose chord is
 # Ctrl+Q (Up from the top row wraps to "More >", Enter opens it).
-file-menu-chords-more	file-menu,file-menu-up,file-menu-enter
+file-menu-chords-more	file-menu,alt-down,file-menu-up,file-menu-enter
 
 # The File menu from the keyboard (plan 285 backlog, lane-menukeys).
 # F10 opens it, and Down, Up and Return dispatch these three actions

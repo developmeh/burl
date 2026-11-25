@@ -885,27 +885,43 @@ module Burl
         remember_note_view! # N3: the view the file menu covers
         @mode = Mode::FileMenu
         shown = with_chords(file_menu_page(entries))
-        @file_menu.width = file_menu_width(shown, keep_width)
+        @file_menu_chord_width = file_menu_width(shown, keep_width)
+        sync_file_menu_width!
         height = shown.size * FILE_MENU_ROW_H
         top = overlay_budget.top_for(footer_y - height, height)
         @file_menu.open_at(FILE_MENU_X, top, shown)
       end
 
-      # The width the File menu opens at: `FILE_MENU_WIDTH`, widened only as
-      # far as the widest row that carries a chord needs (its label, the
-      # gap, the chord, and the row's insets). A menu with no chord is the
-      # width it always was. It stays inside the tree pane, which is 200px
-      # wide at the smallest window: the menu declares no region of its
-      # own, so ink past the pane fails the render rules. `keep_width` is
-      # page two of a paged menu, which must not be narrower than page
-      # one, or the menu jumps when `More >` is pressed.
+      # The width the File menu takes while its chord column shows:
+      # `FILE_MENU_WIDTH`, widened only as far as the widest row that
+      # carries a chord needs (its label, the gap, the chord, and the
+      # row's insets). `keep_width` is page two of a paged menu, which
+      # must not be narrower than page one, or the menu jumps when
+      # `More >` is pressed with Alt held.
       private def file_menu_width(rows : Array(RaylibWidgets::PopupMenu::Entry), keep_width : Bool) : Int32
         need = rows.max_of? do |e|
           c = e.chord
           c ? MENU_LABEL_PAD + measure_text(e.label, MENU_FONT_SIZE) + MENU_CHORD_GAP + measure_text(c, MENU_FONT_SIZE) + MENU_LABEL_PAD + 1 : 0
         end || 0
         widest = {FILE_MENU_WIDTH, need}.max
-        keep_width ? {widest, @file_menu.width}.max : widest
+        keep_width ? {widest, @file_menu_chord_width}.max : widest
+      end
+
+      # Whether the chord column shows: only while Alt is held (Paul,
+      # 2026-11-25), so the menu a person opens is the width it was before
+      # chords existed. Holding Alt alone is bound to nothing; Alt is a
+      # modifier in the body's Alt+Up/Alt+Left chords, which the menu,
+      # being modal, never reaches.
+      private def file_menu_chords_shown? : Bool
+        @alt_down.call
+      end
+
+      # The width for this frame: wide enough for the chords while they
+      # show, the plain `FILE_MENU_WIDTH` otherwise. Run when the menu
+      # opens and on every frame it is up, so pressing or releasing Alt
+      # with it open widens or narrows it at once.
+      private def sync_file_menu_width! : Nil
+        @file_menu.width = file_menu_chords_shown? ? @file_menu_chord_width : FILE_MENU_WIDTH
       end
 
       # Each row whose action the live keymap binds gets that key's
@@ -1220,6 +1236,7 @@ module Burl
       # -- see its comment for why a mis-typed action string raises here
       # rather than silently doing nothing.
       private def update_file_menu : Nil
+        sync_file_menu_width!
         return if dispatch_keys(Keys::Chain::FileMenuCommit) { |row| fire!(row); true }
         dispatch_keys(Keys::Chain::FileMenuKeys) { |row| fire!(row); true }
 
@@ -1262,6 +1279,10 @@ module Burl
 
       private def draw_file_menu : Nil
         draw_popup_menu(@file_menu)
+        # The menu's own region, so ink the Alt-held chord column draws
+        # past the tree pane is declared rather than borrowed from `tree`.
+        b = @file_menu.menu_bounds
+        record_region("menu", b.x, b.y, b.w, b.h)
       end
 
       # --- the file browser: open, create, copy, export ----------------

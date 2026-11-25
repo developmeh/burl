@@ -578,6 +578,11 @@ module Burl
           return true
         end
         case step
+        when "alt-down", "alt-up"
+          # Alt held, or let go: the key a script cannot press, read by
+          # `@alt_down`. A step, not an action, so no keymap row binds it
+          # -- the File menu's chord column shows while it is down.
+          @alt_held_by_script = step == "alt-down"
         when "guidance-write-fails"
           # Test hook for note 203's failure state: the next guidance
           # write raises what a busy file raises. A step, not an action,

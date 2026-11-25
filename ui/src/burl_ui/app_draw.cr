@@ -1983,8 +1983,10 @@ module Burl
       # than the menu drew the rest of itself onto whatever was behind
       # the menu, *outside its own bordered box* -- and the render suite
       # could not see it, because all three popups are drawn inside
-      # regions that were already licensed to hold ink (the File menu's
-      # is `tree`), so "nothing is drawn outside the declared regions"
+      # regions that were already licensed to hold ink (the File menu
+      # declared none, so its ink counted as `tree`'s; it now declares
+      # `menu`, but a spill into the tree pane beside it still passes),
+      # so "nothing is drawn outside the declared regions"
       # was satisfied just as well by the spill as by a label that fits.
       # ADR-0037's own spelling of a menu row, "Export without
       # attachments...", measured 196px against a 160px menu and put
