@@ -1,3 +1,10 @@
+# 2026-11-25 (plan 285, REVIEW 1698): the click on the REFLOW header is a
+# click-away for a real press -- the header is not one of the section's controls
+# -- and a scripted `click:` now takes that arm. The frame is therefore the
+# note in Tree mode with the editor left: no REFLOW at all, and nothing
+# collapsed. The collapsed-controls frame this file described cannot be reached
+# with the mouse; see the scenario's comment in scenarios.tsv.
+#
 # #493: a section of controls collapsed, which is the case the three
 # mode-gated sections make different from the three lists.
 #
@@ -15,7 +22,7 @@
 # one and not EXTENSION or TODO, which share its slot.
 rows 6
 selected 1
-mode EditBody
+mode Tree
 format markdown
 row 1 title Getting started
 backlinks A nested note, Second root note
@@ -30,4 +37,4 @@ attachments none
 region context.backlinks 580 78 220 66
 region context.attachments 580 150 220 66
 region context.links_out 580 222 220 44
-region context.reflow 580 272 220 22
+region_count context.reflow 0

@@ -2238,30 +2238,17 @@ module Burl
         nil
       end
 
-      private def update_edit_body : Nil
-        # Escape first, before anything reads the pointer: its own method
-        # (plan 185's removal needed the branch room), still the first
-        # thing asked, so the ordering above is unchanged.
-        return if escape_editor?
+      # What a press at (mx, my) means while the caret is in the body: the
+      # gesture `PressRoute.body_gesture` gives, with the hit tests that
+      # went into it, which the arms then act on. One method so a real press
+      # (`#update_edit_body`) and a scripted `click:` or `right-click:`
+      # (`#scripted_click`, `#scripted_right_click`) ask the same thing
+      # (plan 285, REVIEW 1698).
+      private record EditBodyPress, gesture : PressRoute::Gesture,
+        toolbar_button : RaylibWidgets::Button?, gutter_block : String?, remark_block : String?,
+        remark_plus : Int32?, remark_line : String?
 
-        # Where this frame's mouse press goes, asked once (#235).
-        #
-        # The decision is `PressRoute.body_gesture`'s and its reasoning
-        # lives there; what stays here is the raylib polling that module
-        # deliberately cannot do, and the doing it deliberately does not.
-        # The split is the whole point of the ticket: every arm below is
-        # reachable from a spec now, and four bugs have lived in this
-        # exact region -- #115, #210, #231, #217 -- each of them green in
-        # the scripted scenarios throughout, because `BURL_UI_SCRIPT`
-        # dispatches into `#handle_click`/`#handle_right_click` in every
-        # mode and never enters this method's mouse block at all.
-        #
-        # Every arm except `Ignore` ends the frame's mouse handling,
-        # which is why each of them returns. `Ignore` falls through to
-        # the caret block further down.
-        mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
-        left_pressed = Raylib::MouseButton::Left.pressed?
-        right_pressed = Raylib::MouseButton::Right.pressed?
+      private def edit_body_press(mx : Int32, my : Int32, left_pressed : Bool, right_pressed : Bool) : EditBodyPress
         # The two hit tests the table consults, asked only for a press
         # that could possibly land on them. That guard is a cost guard
         # and not a routing decision restated: `#body_gesture` reads
@@ -2287,10 +2274,7 @@ module Burl
         # Plan 185 S2d: a card's `+ add remark`, or back into an editor
         # that a click outside left open, asked on the gutter's terms.
         remark_line = left_pressed ? remark_press_line(mx, my) : nil
-        # Removing a remark (plan 185): a card's "remove" or "undo", by the
-        # controls drawn last frame (`#answer_remark_act_press?`).
-        return if left_pressed && answer_remark_act_press?(mx, my)
-        case PressRoute.body_gesture(mx, my,
+        gesture = PressRoute.body_gesture(mx, my,
           left_pressed: left_pressed, right_pressed: right_pressed,
           panes: @panes,
           # `&& !#guidance_at?`: #525's section is inside the pane's
@@ -2312,6 +2296,43 @@ module Burl
           # Plan 369 slice 2: the bell as drawn this frame, before the leave
           # moves it (`#footer_bell_bounds` reads the footer's current state).
           on_footer_bell: left_pressed && in_footer_bell?(mx, my))
+        EditBodyPress.new(gesture, toolbar_button, gutter_block, remark_block, remark_plus, remark_line)
+      end
+
+      private def update_edit_body : Nil
+        # Escape first, before anything reads the pointer: its own method
+        # (plan 185's removal needed the branch room), still the first
+        # thing asked, so the ordering above is unchanged.
+        return if escape_editor?
+
+        # Where this frame's mouse press goes, asked once (#235).
+        #
+        # The decision is `PressRoute.body_gesture`'s and its reasoning
+        # lives there; what stays here is the raylib polling that module
+        # deliberately cannot do, and the doing it deliberately does not.
+        # The split is the whole point of the ticket: every arm below is
+        # reachable from a spec now, and four bugs have lived in this
+        # exact region -- #115, #210, #231, #217 -- each of them green in
+        # the scripted scenarios throughout, because `BURL_UI_SCRIPT`
+        # dispatches into `#handle_click`/`#handle_right_click` in every
+        # mode and never enters this method's mouse block at all.
+        #
+        # Every arm except `Ignore` ends the frame's mouse handling,
+        # which is why each of them returns. `Ignore` falls through to
+        # the caret block further down.
+        mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
+        left_pressed = Raylib::MouseButton::Left.pressed?
+        right_pressed = Raylib::MouseButton::Right.pressed?
+        press = edit_body_press(mx, my, left_pressed, right_pressed)
+        toolbar_button = press.toolbar_button
+        gutter_block = press.gutter_block
+        remark_block = press.remark_block
+        remark_plus = press.remark_plus
+        remark_line = press.remark_line
+        # Removing a remark (plan 185): a card's "remove" or "undo", by the
+        # controls drawn last frame (`#answer_remark_act_press?`).
+        return if left_pressed && answer_remark_act_press?(mx, my)
+        case press.gesture
         in PressRoute::Gesture::ClickRemarkAdd
           # The caret stays where it was, for the gutter's reason: the
           # keyboard goes to the remark, and comes back to the same word.

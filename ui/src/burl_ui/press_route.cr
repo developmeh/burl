@@ -364,6 +364,12 @@ module Burl
         ClickFooter
         # A left press in the body pane. `App#handle_click`.
         ClickBody
+        # A right press in the body pane while the Updates view is up: the
+        # view's row menu (plan 369 slice 5, "Convert to task"). `App#handle_right_click`.
+        # Before this arm the press reached `#handle_tree_mouse`, which hit-tests
+        # the tree pane alone, so only a scripted `right-click:` could open the
+        # menu (plan 285, REVIEW 1698).
+        RightUpdates
         # Either button in the CONTEXT column. Both, because it is the
         # one column where they mean two different things -- open, and
         # arm-then-remove.
@@ -413,7 +419,8 @@ module Burl
                           panes : Layout::Panes,
                           in_body_pane : Bool,
                           on_search_surface : Bool,
-                          on_footer_target : Bool = false) : TreePress
+                          on_footer_target : Bool = false,
+                          updates_shown : Bool = false) : TreePress
         pressed = left_pressed || right_pressed
         return TreePress::ClickDrawer if pressed && on_search_surface
         # The footer is below `content_h` and in no pane, so before this arm
@@ -426,6 +433,7 @@ module Burl
         # only. `on_footer_target` is false on any frame that drew no target.
         return TreePress::ClickFooter if left_pressed && on_footer_target
         return TreePress::ClickBody if left_pressed && in_body_pane
+        return TreePress::RightUpdates if right_pressed && updates_shown && in_body_pane
         return TreePress::ClickContext if pressed && panes.context.contains?(x, y)
         TreePress::TreeMouse
       end

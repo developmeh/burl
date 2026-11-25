@@ -6855,7 +6855,8 @@ module Burl
           panes: @panes,
           in_body_pane: in_body_pane?(mx, my),
           on_search_surface: on_search_surface?(mx, my),
-          on_footer_target: in_footer_marked?(mx, my) || in_footer_changes?(mx, my) || in_footer_bell?(mx, my) || path_row_hit?(mx, my))
+          on_footer_target: in_footer_marked?(mx, my) || in_footer_changes?(mx, my) || in_footer_bell?(mx, my) || path_row_hit?(mx, my),
+          updates_shown: updates_shown?)
       end
 
       # Cyclomatic complexity 46 against the tree's limit of 30 (#304),
@@ -7051,6 +7052,9 @@ module Burl
           return
         in PressRoute::TreePress::ClickFooter
           handle_click(mx, my)
+          return
+        in PressRoute::TreePress::RightUpdates
+          handle_right_click(mx, my)
           return
         in PressRoute::TreePress::ClickBody
           handle_click(mx, my)

@@ -646,22 +646,71 @@ module Burl
         true
       end
 
+      # One scripted `right-click:x:y`, taking the route a real right press
+      # takes (plan 285, REVIEW 1698). In `Mode::Tree` that is
+      # `#tree_press_route`: only the drawer, the CONTEXT column and the tree
+      # pane answer a right press, and `#handle_tree_mouse` drops the rest. In
+      # `Mode::EditBody` it is `PressRoute.body_gesture`, which leaves the
+      # editor first for a press on the tree or the CONTEXT column and drops a
+      # press on a dead strip. Other modes read the pointer in their own
+      # `#update_*` and are not routed here yet (the plan's backlog).
+      private def scripted_right_click(px : Int32, py : Int32) : Nil
+        case @mode
+        when Mode::EditBody
+          case edit_body_press(px, py, false, true).gesture
+          when .right_click_in_body?
+            handle_right_click(px, py)
+          when .leave_and_right_click?
+            leave_body_editor_then { handle_right_click(px, py) }
+          end
+        when Mode::Tree
+          route = tree_press_route(px, py, false, true)
+          return if route.tree_mouse? && !@panes.tree.contains?(px, py)
+          handle_right_click(px, py)
+        else
+          handle_right_click(px, py)
+        end
+      end
+
       # One scripted `click:x:y`, taking the route a real press takes (plan
       # 285, REVIEW 1698). In `Mode::Tree` that is `#tree_press_route`: a
       # press it hands to the tree outside the tree pane is dropped by
       # `#handle_tree_mouse`, so here it does nothing either, and a scenario
-      # that scripts such a press shows a frame where nothing happened. The
-      # other modes read their own pointer in their own `#update_*`; they
-      # are not routed here yet (the plan's backlog).
+      # that scripts such a press shows a frame where nothing happened. In
+      # `Mode::EditBody` it is `PressRoute.body_gesture`, whose click-away arms
+      # leave the editor first (`#scripted_edit_body_click`). The other modes
+      # read their own pointer in their own `#update_*`; they are not routed
+      # here yet (the plan's backlog).
       private def scripted_click(px : Int32, py : Int32) : Nil
         if decorating?
           decorate_click(px, py)
+        elsif @mode == Mode::EditBody
+          scripted_edit_body_click(px, py)
         elsif @mode == Mode::Tree && tree_press_route(px, py, true, false) == PressRoute::TreePress::TreeMouse &&
               !@panes.tree.contains?(px, py)
           nil
         else
           handle_click(px, py)
         end
+      end
+
+      # A press while the caret is in the body, by the arms
+      # `#update_edit_body` takes for the same gesture: a click-away leaves the
+      # editor and then clicks (or opens the bell), a press on a dead strip only
+      # leaves, and the rest reach `#handle_click` as before.
+      private def scripted_edit_body_click(px : Int32, py : Int32) : Nil
+        case edit_body_press(px, py, true, false).gesture
+        when .leave_and_click?
+          leave_body_editor_then { handle_click(px, py) }
+        when .leave_and_open_bell?
+          tab = footer_bell_tab_at(px)
+          leave_body_editor_then { open_bell_on!(tab) }
+        when .leave?
+          leave_body_editor!
+        else
+          handle_click(px, py)
+        end
+        nil
       end
 
       # The steps that are a pointer at a window coordinate, in their own
@@ -966,7 +1015,7 @@ module Burl
         # has no step yet.
         if step.starts_with?("right-click:")
           x_s, y_s = step[12..].split(':')
-          handle_right_click(x_s.to_i, y_s.to_i)
+          scripted_right_click(x_s.to_i, y_s.to_i)
           return
         end
         # "remove-attachment:n" -- the CONTEXT
