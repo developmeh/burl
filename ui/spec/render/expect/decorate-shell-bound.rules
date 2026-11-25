@@ -5,7 +5,7 @@ mode Decorate
 decorate_current panel.conflicts
 decorate_line panel.conflicts - bound to grain - click another region, or Esc closes the panel
 binding panel.conflicts grain
-region panel.conflicts 379 224 522 332
+region panel.conflicts 379 210 522 332
 region_count panel.bind 0
 region_count decorate.outline 8
 footer_save unsaved - autosave in 5s

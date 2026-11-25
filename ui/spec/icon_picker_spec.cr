@@ -272,42 +272,28 @@ describe "Burl::UI::IconPicker::Status.for_failure" do
   end
 end
 
-# **The dormancy assertion**, and the reason it is a describe block of
-# its own rather than a line inside one above.
-#
-# `entries` passes `offer_shaders: true` so that the feature stays
-# under spec while it is switched off. That is the right trade and it
-# has one cost: nothing above this point would notice if the default
-# changed. These two examples take the default and nothing else, so
-# they fail the day it moves -- which is the day somebody is turning
-# ADR-0023 back on, and the day the settings row, the goldens and
-# #324's repaint gate all need looking at (`shader_feature.cr` lists
-# them).
-describe "ADR-0023 is dormant" do
-  it "offers no shader rows for a file that carries two" do
+# **The default is on.** `entries` above passes `offer_shaders: true`
+# explicitly; these two examples take the default and nothing else, so
+# they fail the day `ShaderFeature::ENABLED` moves. Until plan 186's flip
+# (slice 12) they asserted the opposite, that a picker built with the
+# default offered no shader rows and no library row.
+describe "ADR-0023 is on" do
+  it "offers a file's own shaders by default" do
     with_test_db do |db|
       shaders = Burl::Shaders.new(db.db)
       shaders.create("diamond", "#version 330\n// diamond")
       shaders.create("flame", "#version 330\n// flame")
 
       list = Burl::UI::IconPicker.build(db, nil) { |_| Burl::UI::IconPicker::Status::Unknown }
-      list.map(&.kind).uniq.should eq [
-        Burl::UI::IconPicker::Kind::Default,
-        Burl::UI::IconPicker::Kind::Builtin,
-      ]
-      labels(list).should_not contain "diamond"
-      labels(list).should_not contain "flame"
+      list.select(&.kind.shader?).map(&.label).sort.should eq ["diamond", "flame"]
     end
   end
 
-  it "offers no library row, which is the half a shader-free file would still see" do
-    # The one that matters. A file's own shaders are empty in a dormant
-    # build anyway; `IconShaders::LIBRARY` is compiled into the binary
-    # and would still offer to install itself into any `.burl` at all.
+  it "offers the library row, which installs burl's shipped shader into the file" do
     with_test_db do |db|
       list = Burl::UI::IconPicker.build(db, nil) { |_| Burl::UI::IconPicker::Status::Unknown }
-      list.any? { |e| e.kind.library? }.should be_false
-      list.compact_map(&.install).should be_empty
+      list.any? { |e| e.kind.library? }.should be_true
+      list.compact_map(&.install).should_not be_empty
     end
   end
 end

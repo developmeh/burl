@@ -538,10 +538,14 @@ installs that tarball on a machine without nix; it checks the glibc
 floor and the checksum, and the signature when `minisign` is present.
 macOS is built on a Mac from the flake, and the tag build does not make
 the Mac zip. A maintainer whose machine has a Mac set up as a nix remote
-builder runs `just mac-dist arm64 v<version>`. It builds the tag through
-that Mac, reads the zip back, checks it, and prints the
-`hut git artifact upload` line that attaches it to the tag. The zip
-goes up with its `.sha256` only; it is not signed. On a Mac,
+builder runs `just mac-dist all v<version>`. It builds the tag through
+that Mac twice, arm64 and then Intel, reads both zips back, checks them,
+and prints one `hut git artifact upload` line that attaches all four
+files (the two zips and their `.sha256` files) to the tag. If either
+build or check fails it says which and prints no line, so a release
+never gets half its zips. `just mac-dist arm64 v<version>` or
+`just mac-dist x86_64 v<version>` builds one alone. The zips go up with
+their `.sha256` only; they are not signed. On a Mac,
 `nix run .#package-macos-app` builds the bundle into a zip, and
 `nix run .#install-macos-app` installs it. The `burl-macos-bundle` check
 validates the bundle's `Info.plist` and `.icns` header from Linux,

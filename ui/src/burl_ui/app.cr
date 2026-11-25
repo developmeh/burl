@@ -1438,7 +1438,10 @@ module Burl
           Raylib::KeyboardKey::LeftControl.down? || Raylib::KeyboardKey::RightControl.down?
         }
         @shift_down = -> { Raylib::KeyboardKey::LeftShift.down? || Raylib::KeyboardKey::RightShift.down? }
-        @alt_down = -> { Raylib::KeyboardKey::LeftAlt.down? || Raylib::KeyboardKey::RightAlt.down? }
+        # `@alt_held_by_script` is the `alt-down` / `alt-up` steps: a
+        # script presses no keys, and the File menu's chord column is
+        # drawn only while this reads true.
+        @alt_down = -> { @alt_held_by_script || Raylib::KeyboardKey::LeftAlt.down? || Raylib::KeyboardKey::RightAlt.down? }
         # `#import_pick_actions` (#520 S3) are the picker's own names,
         # kept beside the picker rather than in `#build_actions`' table --
         # the direction Paul chose for that table on 2026-09-22.

@@ -182,35 +182,30 @@ class Burl::UI::App
     content_h
   end
 
+  def as_row_visible?(row : Int32) : Bool
+    settings_row_visible?(row)
+  end
+
   def as_reset_to!(notes : Burl::Notes, db : Burl::Database) : Nil
     reset_to!(notes, db)
   end
 end
 
-# Hidden until the flip (burl-release, 2026-11-19; Paul's standing rule for
-# decoration): with nothing animating, the two controls would change
-# nothing. `.settings_animation_rows` is the seam.
-describe "Burl::UI::App's animation rows, before and after ShaderFeature::ENABLED" do
+# The rows were hidden until the flip (burl-release, 2026-11-19): with nothing
+# animating, the two controls would change nothing. They show now, and
+# `.settings_animation_rows` stays the seam a spec can still flip.
+describe "Burl::UI::App's animation rows" do
   it "are three rows after Idle fps when shaders are on, and no rows when off" do
     idle = Burl::UI::App::SETTINGS_ROW_IDLE_FPS
     Burl::UI::App.settings_animation_rows(true, idle).should eq({idle + 1, idle + 2, idle + 3, 3})
     Burl::UI::App.settings_animation_rows(false, idle).should eq({-1, -1, -1, 0})
   end
 
-  it "are absent in this build, which takes them out of the panel's rows" do
-    unless Burl::UI::ShaderFeature::ENABLED
-      {Burl::UI::App::SETTINGS_ROW_ANIMATION_FPS, Burl::UI::App::SETTINGS_ROW_ANIMATION_STOP,
-       Burl::UI::App::SETTINGS_ROW_ANIMATION_COST, Burl::UI::App::SETTINGS_ANIMATION_ROWS}.should eq({-1, -1, -1, 0})
-      Burl::UI::App::SETTINGS_ROW_IMAGE_SCALE.should eq(Burl::UI::App::SETTINGS_ROW_IDLE_FPS + 1)
-    end
-  end
-
-  it "has no dropdown to open while its row is absent" do
-    with_as_app do |app|
-      app.as_run("settings")
-      app.as_run("animation-stop-dropdown-toggle")
-      app.as_dropdown_open?.should eq(Burl::UI::ShaderFeature::ENABLED)
-    end
+  it "are in this build's panel, three rows after Idle fps and ahead of Image scale" do
+    idle = Burl::UI::App::SETTINGS_ROW_IDLE_FPS
+    {Burl::UI::App::SETTINGS_ROW_ANIMATION_FPS, Burl::UI::App::SETTINGS_ROW_ANIMATION_STOP,
+     Burl::UI::App::SETTINGS_ROW_ANIMATION_COST, Burl::UI::App::SETTINGS_ANIMATION_ROWS}.should eq({idle + 1, idle + 2, idle + 3, 3})
+    Burl::UI::App::SETTINGS_ROW_IMAGE_SCALE.should eq(idle + 4)
   end
 end
 
@@ -218,20 +213,25 @@ describe "Burl::UI::App's Animation stops dropdown" do
   # Found by the render before the rows were hidden (settings-animation-stop-
   # open): raygui 4.0's list only opens downward, and open at the top of the
   # scroll it carried the panel to 484 px over 430 of content, past the footer.
-  if Burl::UI::ShaderFeature::ENABLED
-    it "scrolls the panel when it opens, so its list ends above the footer" do
-      with_as_app do |app|
-        app.as_size_window!(640, 450)
-        app.as_run("settings")
-        app.as_run("animation-stop-dropdown-toggle")
-        app.as_dropdown_open?.should be_true
-        app.settings_scroll.offset.should be > 0
-        _, y, _, h = app.settings_panel_bounds
-        (y + h).should be <= app.as_content_h
+  it "scrolls the panel when it opens, so its list ends above the footer" do
+    with_as_app do |app|
+      app.as_size_window!(640, 450)
+      app.as_run("settings")
+      # The row is below the first screen at this size (measured at the
+      # flip: it shows once the panel is scrolled two rows), so a person
+      # scrolls to it before they can click it. Opening it from the top of
+      # the scroll is a state only the script action reaches, which is why
+      # this example no longer starts there.
+      while !app.as_row_visible?(Burl::UI::App::SETTINGS_ROW_ANIMATION_STOP)
+        app.scroll_settings!(1)
       end
+      before = app.settings_scroll.offset
+      app.as_run("animation-stop-dropdown-toggle")
+      app.as_dropdown_open?.should be_true
+      app.settings_scroll.offset.should be > before
+      _, y, _, h = app.settings_panel_bounds
+      (y + h).should be <= app.as_content_h
     end
-  else
-    pending "scrolls the panel when it opens, so its list ends above the footer (its row exists once ShaderFeature::ENABLED flips)"
   end
 end
 

@@ -39,3 +39,9 @@ mode FileMenu
 menu New database..., Open database..., Open recent >, Save, Save as..., Import from a copy..., Find, Search, Tasks, Serve, Held forks..., Settings, Show >, Export SQL..., Export Markdown..., Without attachments..., Publish HTML..., Notices, More >
 row 0 title Welcome
 row 1 title Second root note
+
+# No Alt held: no chord column, so the menu is the width it was before
+# the chords (plan 285, Paul 2026-11-25). Empty on purpose.
+menu_chords
+
+region menu 0 12 160 418

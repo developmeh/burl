@@ -227,8 +227,20 @@ module Burl
       # The cookie a browser holds after trading a code for one at
       # `POST /session` -- accepted anywhere `CODE_HEADER`
       # is accepted, by `#admit` below, so every route above answers a
-      # cookie exactly as it already answers a header.
+      # cookie exactly as it already answers a header. This is an
+      # unmounted serve's name; `.session_cookie_name` gives a mount's.
       SESSION_COOKIE = "burl_session"
+
+      # The cookie name for `mount`: `burl_session` unmounted, and
+      # `burl_session_n_recipes` for `/n/recipes`. A browser shares a
+      # cookie across every port on a host, so a mounted serve and an
+      # unmounted one that both used `burl_session` would shadow each
+      # other. A mount holds only `[a-z0-9-]` between its slashes, so
+      # swapping each `/` for `_` gives a legal cookie name that no two
+      # mounts share and no mount shares with `burl_session`.
+      def self.session_cookie_name(mount : String) : String
+        mount.empty? ? SESSION_COOKIE : "#{SESSION_COOKIE}#{mount.tr("/", "_")}"
+      end
 
       # The 410's body for an import link past its lifetime (#520). Worded
       # from the constant, so that the sentence and the rule cannot drift.
@@ -603,8 +615,20 @@ module Burl
       # question both `#admit` and `#serve_root` need answered, kept in
       # one place so they cannot drift into checking it two different
       # ways.
+      #
+      # Every cookie of this serve's name is tried, not one. A browser
+      # sends a `/n/name` cookie and a `/` cookie of the same name as two
+      # pairs in one header, and `HTTP::Cookies#[]` keeps only the last,
+      # so a stale cookie would hide a valid one.
       private def session_valid?(context : HTTP::Server::Context) : Bool
-        @gate.valid_session?(context.request.cookies[SESSION_COOKIE]?.try(&.value))
+        name = self.class.session_cookie_name(@mount)
+        (context.request.headers.get?("Cookie") || [] of String).any? do |header|
+          found = false
+          HTTP::Cookie::Parser.parse_cookies(header) do |cookie|
+            found ||= cookie.name == name && @gate.valid_session?(cookie.value)
+          end
+          found
+        end
       end
 
       # `@gate.admit` widened to accept the session cookie in place of a
@@ -695,7 +719,7 @@ module Burl
           # the underlying secret dying with the process would have made
           # it useless anyway.
           context.response.cookies << HTTP::Cookie.new(
-            name: SESSION_COOKIE, value: @gate.mint_session,
+            name: self.class.session_cookie_name(@mount), value: @gate.mint_session,
             http_only: true, samesite: HTTP::Cookie::SameSite::Strict, path: @mount.empty? ? "/" : @mount)
           context.response.status_code = 303
           context.response.headers["Location"] = "#{@mount}/"

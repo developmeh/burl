@@ -12,11 +12,10 @@
 # #bounded?` is what decides that, here and in the header menu, rather
 # than a list of names chosen twice.
 #
-# `settings_scroll 5 14 19` says all three: the offset is at its clamp,
-# fourteen rows fit at 800x450, and nineteen exist -- sixteen before
-# this ticket.
+# `settings_scroll` below says where the panel is: 15 notches down (11 before
+# the flip added four rows above these), 13 rows fit at 800x450, and 31 exist.
 mode Settings
-settings_scroll 11 13 27
+settings_scroll 15 13 31
 # Plan 409 slice 4's S1 row, "What changed", in "This file" between Theme
 # and the Rows spinners -- the row that took this frame's twenty-first
 # slot. Asserted, not only recorded (burl-fb, at the golden re-record):

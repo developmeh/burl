@@ -152,9 +152,9 @@ describe "Burl::UI::App's composition view" do
     end
   end
 
-  it "is one line tall before the flip, when nothing decorates" do
+  it "has no rows and a footer when nothing is bound, so it is head plus foot tall" do
     with_cv_app do |app|
-      app.composition_panel_bounds[3].should eq(Burl::UI::App::COMP_HEAD_H)
+      app.composition_panel_bounds[3].should eq(Burl::UI::App::COMP_HEAD_H + Burl::UI::App::COMP_FOOT_H)
     end
   end
 

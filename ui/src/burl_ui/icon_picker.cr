@@ -218,17 +218,11 @@ module Burl
       # cache is a lookup, and this ticket's stub is a constant.
       #
       # `offer_shaders` defaults to `ShaderFeature::ENABLED`, which is
-      # `false` -- see the two paragraphs beside the shader sections
-      # below, and `shader_feature.cr` for why the whole feature is
-      # dormant. It is a parameter rather than a bare read of the
-      # constant so that the sections it hides stay under spec: what is
-      # switched off later has to be switched back on by somebody who
-      # can see it still works, and a spec suite that only ever
-      # exercised the dormant answer would be one that had stopped
-      # testing the feature at the moment it was turned off. Every
-      # caller in `ui/src` takes the default, and
-      # `icon_picker_spec.cr` asserts that the default is the dormant
-      # one rather than assuming it.
+      # `true` since plan 186 slice 12; `shader_feature.cr` says what
+      # that switches on. It is a parameter rather than a bare read of
+      # the constant so a spec can build the picker either way. Every
+      # caller in `ui/src` takes the default, and `icon_picker_spec.cr`
+      # asserts what the default is rather than assuming it.
       def self.build(db : Burl::Database, icon : String?,
                      offer_shaders : Bool = ShaderFeature::ENABLED,
                      & : String -> Status) : Array(Entry)

@@ -1,6 +1,0 @@
-# Plan 186, REVIEW 1532 RV4: before `ShaderFeature::ENABLED` flips, the
-# composition view is one line, "No decoration runs: shaders are off in
-# this build." 50 tall, where composition-view's rows are not.
-mode Composition
-region panel.composition 599 149 438 52
-region_count panel.composition 1

@@ -125,18 +125,6 @@ describe "the bind panel's live preview (plan 186 DM5b, DM5c)" do
     end
   end
 
-  it "is dormant with the feature off: no preview, no hint, no program asked for" do
-    with_preview_app do |app|
-      before = app.bp_attempts
-      %w[grain inkpool wobble].each do |name|
-        app.bp_open!("divider", name)
-        app.bind_preview_shader.should be_nil
-        app.bind_untrusted_hint?.should be_false
-      end
-      app.bp_attempts.should eq(before)
-    end
-  end
-
   it "shows nothing outside the bind panel" do
     with_preview_app do |app|
       Burl::UI::ShaderFeature.force!

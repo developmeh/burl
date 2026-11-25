@@ -997,12 +997,15 @@ body-markdown-inline	expand-all,edit-body,type:a **bold** and `code` here
 file-menu-open	file-menu
 
 # The File menu shows the key beside each row that has one (#189, plan 285
-# REVIEW 1751, ruled 2026-11-24). The chords are read from the keymap in the
+# REVIEW 1751, ruled 2026-11-24), only while Alt is held (Paul, 2026-11-25:
+# "the file menu should only show the shotcuts when pressing alt"), so every
+# other file-menu-* scenario keeps the width the menu had before chords.
+# `alt-down` is the held key. The chords are read from the keymap in the
 # platform's Accel name, so a rebound key shows its new chord.
-file-menu-chords	file-menu
+file-menu-chords	file-menu,alt-down
 # Page two of the same menu at the same size: Help and Quit, whose chord is
 # Ctrl+Q (Up from the top row wraps to "More >", Enter opens it).
-file-menu-chords-more	file-menu,file-menu-up,file-menu-enter
+file-menu-chords-more	file-menu,alt-down,file-menu-up,file-menu-enter
 
 # The File menu from the keyboard (plan 285 backlog, lane-menukeys).
 # F10 opens it, and Down, Up and Return dispatch these three actions
@@ -5760,7 +5763,7 @@ context-rows-menu-open	expand-all,down,edit-body,right-click:650:85
 # -- one per bounded CONTEXT section, in the order the column draws
 # them. The header's right-click writes the same value; this is the
 # surface somebody looking for the setting will find.
-settings-section-rows	settings,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down
+settings-section-rows	settings,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down
 # #494: the menu used, not just opened. LINKS OUT overflowing at the
 # default bound of 5, then `all` picked from its header's right-click --
 # the setting written, the bound gone, all six rows drawn and no
@@ -8408,7 +8411,7 @@ settings-keep-place-off	settings,keep-place-toggle
 # the tree wheeled 30 rows at frame 2, Tasks opened at frame 3.
 keep-place-tasks-mode	down,down,down,down,down,down,down,down,down,down,frame:2,tree-wheel:10,frame:3,tasks	6	1280x800
 composition-view	expand-all,down,frame-view-fixture:animating,frame-view-toggle,composition-fixture,composition-view	4	1280x800
-composition-view-preflip	expand-all,down,frame-view-fixture:idle,frame-view-toggle,composition-view	4	1280x800
+composition-view-empty	expand-all,down,frame-view-fixture:idle,frame-view-toggle,composition-view	4	1280x800
 composition-view-escape	expand-all,down,frame-view-fixture:idle,frame-view-toggle,composition-view,escape	4	1280x800
 # Plan 285 D1 (note 1496), Paul's rulings on REVIEW 1539: after Escape out
 # of the editor the reading caret stays drawn, dimmed, where the editor's
@@ -8710,21 +8713,21 @@ edge-rules-drift	edge-shader:drift,shader-feature-on,expand-all,down	30	1280x800
 # A panel's border (the help panel's), bound. Its own scenario because the panel covers half
 # the divider, and a covered edge cannot be read for straightness.
 edge-border-drift	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
-# #250 AC 5: bound to nothing, the same window has today's pixels. This one and the next are a
-# golden pair: the feature on and the feature off, byte-identical (recorded together, cmp).
+# #250 AC 5: bound to nothing, the same window has today's pixels. Until the flip this had a twin,
+# `edge-none-off`, drawn with the feature off, and the two were byte-identical (checked with cmp).
+# The feature cannot be off now, so the twin is retired; this golden did not change at the flip.
 edge-none-on	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
-edge-none-off	edge-shader:drift,expand-all,down,help	30	1280x800
 # Plan 186 slice 9, DM5b and DM5c, the bind panel's live preview (frames approved by Paul,
-# 2026-10-07), built dormant: ENABLED is false, and `shader-feature-on` / `shader-feature-untrusted`
-# open the run-time paths for the scenario. The three shaders are the drift shader under the
+# 2026-10-07), built before the flip: `shader-feature-on` / `shader-feature-untrusted`
+# stated the run-time paths a scenario needed, and since the flip (slice 12) the feature is on
+# in every scenario and the first states the trust, the second leaves it out. The three shaders are the drift shader under the
 # frames' names. DM5b: the file is trusted, the selection is on "grain", and the divider wears it
 # before Bind. DM5c: the file is not trusted, so every shader row says "not trusted - preview off"
 # and nothing is compiled (trust is the file's, so the frames' one-row-of-three mix cannot
-# exist). The third is the control: the same panel with the feature off, which must draw
-# today's pixels and a straight divider.
+# exist). The control that was here, the same panel with the feature off, is gone: the feature
+# cannot be off now.
 dm5b-preview-trusted	edge-shader:grain,edge-shader:inkpool,edge-shader:wobble,shader-feature-on,expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down	30	1280x800
 dm5c-preview-untrusted	edge-shader:grain,edge-shader:inkpool,edge-shader:wobble,shader-feature-untrusted,expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down	4	1280x800
-dm5-preview-dormant	edge-shader:grain,edge-shader:inkpool,edge-shader:wobble,expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down	4	1280x800
 
 # Plan 411 ID1-ALIAS-2 (REVIEW 1097, frames j2-identity-aliases and
 # j4-changes-view-authors; the states they do not draw are ruled in note

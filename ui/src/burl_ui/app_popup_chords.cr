@@ -19,7 +19,10 @@ module Burl
       # has.
       private def draw_popup_label(menu : RaylibWidgets::PopupMenu, b : RaylibWidgets::PopupMenu::Bounds,
                                    entry : RaylibWidgets::PopupMenu::Entry, colour : Raylib::Color) : Nil
-        chord = entry.chord
+        # Only the File menu's rows carry a chord, and it shows only while
+        # Alt is held (`#file_menu_chords_shown?`): the entry holds the key
+        # either way, so releasing Alt needs no rebuilt row.
+        chord = file_menu_chords_shown? ? entry.chord : nil
         chord_w = chord ? measure_text(chord, MENU_FONT_SIZE) : 0
         taken = chord ? chord_w + MENU_CHORD_GAP : 0
         drawn = Footer.truncate(entry.label, menu.width - MENU_LABEL_PAD - 1 - taken) { |s| measure_text(s, MENU_FONT_SIZE) }
@@ -29,11 +32,14 @@ module Burl
       end
 
       # Each File menu row the keymap binds, as `label=chord`, in drawn
-      # order. A golden shows the chords are drawn; this says which key
-      # each row names.
+      # order, while they are drawn: none without Alt held. A golden shows
+      # the chords are drawn; this says which key each row names.
       private def manifest_menu_chords(j : JSON::Builder) : Nil
         j.field "menu_chords" do
-          j.array { @file_menu.entries.each { |e| e.chord.try { |c| j.string "#{e.label}=#{c}" } } }
+          j.array do
+            next unless file_menu_chords_shown?
+            @file_menu.entries.each { |e| e.chord.try { |c| j.string "#{e.label}=#{c}" } }
+          end
         end
       end
     end

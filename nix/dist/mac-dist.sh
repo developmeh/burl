@@ -2,11 +2,12 @@
 # mac-dist.sh ARCH [REF] -- build the Mac zip for ARCH from REF through the Mac
 # builder, read it back, check it, and print the line that uploads it.
 #
-#   just mac-dist arm64 v1.75.0      the release zip, built from the tag itself
+#   just mac-dist all v1.79.0        BOTH zips from the tag, one upload line for all four files
+#   just mac-dist arm64 v1.75.0      one zip, built from the tag itself
 #   just mac-dist x86_64 lane-intel  a trial build of a branch (no upload line)
 #
-# ARCH is arm64 or x86_64. REF is any git ref in this checkout and defaults to
-# HEAD. Tests: nix/dist/mac-dist-selftest.sh (`just mac-dist-selftest`).
+# ARCH is all, arm64 or x86_64. REF is any git ref in this checkout and defaults
+# to HEAD. Tests: nix/dist/mac-dist-selftest.sh (`just mac-dist-selftest`).
 #
 # WHY THROUGH THE BUILDER. There is no Mac under this desk. Paul's Mac is a nix
 # remote builder for this laptop (note 1603 under plan 282 has the setup and the
@@ -27,6 +28,15 @@
 # a zip attached to a tag has to be a build of that tag (Paul, 2026-11-20: "if
 # we built master then its wrong").
 #
+# ALL. `all` builds arm64, then x86_64, one after the other, of ONE commit: the
+# commit REF names when it starts, so a branch that moves between the two builds
+# cannot give a release two different zips. Each zip is read back and checked
+# exactly as a single-arch run checks it. The upload line is printed once, at the
+# end, naming both zips and both .sha256 files, and only if both builds and both
+# checks passed and REF is still a release tag then. If one fails it says which,
+# prints no upload line, and does not start the build after it. A zip that
+# already passed stays in its folder; nothing is attached to anything.
+#
 # THE MAC IS PAUL'S WORKING MACHINE. It must be awake, a build is CPU heavy, and
 # he should be told before a long one. Builds run one at a time, behind a lock
 # file shared by every checkout on this machine.
@@ -41,7 +51,7 @@
 # Exit status: 0 done, 1 refused or failed, 2 usage.
 set -uo pipefail
 
-usage() { echo "usage: mac-dist.sh arm64|x86_64 [REF]   (REF defaults to HEAD)" >&2; exit 2; }
+usage() { echo "usage: mac-dist.sh all|arm64|x86_64 [REF]   (REF defaults to HEAD)" >&2; exit 2; }
 note() { echo "mac-dist: $*" >&2; }
 refuse() { echo "mac-dist: refusing: $*" >&2; exit 1; }
 die() { echo "mac-dist: $*" >&2; exit 1; }
@@ -53,6 +63,7 @@ shq() { printf "'%s'" "${1//\'/\'\\\'\'}"; }
 arch=$1
 ref=${2:-HEAD}
 case "$arch" in
+  all) system= cpu= ;;                 # both: the arm64 run, then the x86_64 run, below
   arm64) system=aarch64-darwin cpu=0c000001 ;;
   x86_64) system=x86_64-darwin cpu=07000001 ;;
   *) echo "mac-dist: unknown architecture '$arch'" >&2; usage ;;
@@ -107,13 +118,53 @@ decide_upload() {
 }
 
 # ---- one build at a time, and only on a builder that will take it ---------
-exec 9>"$lock" || die "cannot open the lock file $lock"
-flock -n 9 || refuse "another mac-dist is running (it holds $lock). The Mac builds one thing at a time."
+# An `all` run holds the lock for both builds and starts each as a child with
+# BURL_MAC_DIST_CHILD set, which does not take it again: it would be refused by
+# its own parent.
+if [ -z "${BURL_MAC_DIST_CHILD:-}" ]; then
+  exec 9>"$lock" || die "cannot open the lock file $lock"
+  flock -n 9 || refuse "another mac-dist is running (it holds $lock). The Mac builds one thing at a time."
+fi
 
 info=$(timeout "${BURL_MAC_PROBE_TIMEOUT:-30}" nix store info --store "$store" 2>&1)
 info_rc=$?
 printf '%s\n' "$info" | grep -qx 'Trusted: 1' ||
   refuse "the Mac builder did not say 'Trusted: 1' ($store, exit $info_rc). Is the Mac awake and on the network? Its answer: $(printf '%s' "$info" | head -3 | tr '\n' ' ')"
+
+# ---- all: arm64, then x86_64, of the one commit ----------------------------
+if [ "$arch" = all ]; then
+  results=$(mktemp -d "${TMPDIR:-/tmp}/mac-dist-all.XXXXXX") || die "cannot make a scratch folder"
+  trap 'rm -rf "$results"' EXIT
+  for a in arm64 x86_64; do
+    note "all: $a (arm64 first, then x86_64, of $short)"
+    # The child gets the commit, not REF, so a branch that moves in between cannot change what the second build is of.
+    if ! BURL_MAC_DIST_CHILD=1 BURL_MAC_DIST_DEST_FILE="$results/$a" bash "$0" "$a" "$sha"; then
+      note "all: $a failed (the reason is above)."
+      [ "$a" = arm64 ] && note "all: the x86_64 build was not started."
+      [ "$a" = x86_64 ] && note "all: the arm64 zip passed its checks and stays where it was read back; nothing is attached to anything."
+      note "No upload line: a release never gets half its zips."
+      exit 1
+    fi
+  done
+  echo
+  echo "both zips built from $sha ($ref), each checked"
+  files=()
+  for a in arm64 x86_64; do
+    d=$(cat "$results/$a")
+    echo "folder:   $d"
+    files+=("$(shq "$d/burl-$version-macos-$a.zip")" "$(shq "$d/burl-$version-macos-$a.zip.sha256")")
+  done
+  echo
+  decide_upload
+  if [ "$upload_ok" = yes ]; then
+    echo "To attach both zips to the tag (this does not upload them for you):"
+    echo "  hut git artifact upload -r '~ninjapanzer/burl' --rev $ref ${files[*]}"
+    echo "Artifact names are unique per repository: check that none of the four names is already an artifact, on every page of references, before you run it."
+  else
+    echo "No upload line: $why_no_upload."
+  fi
+  exit 0
+fi
 
 # ---- build ----------------------------------------------------------------
 url="git+file://$repo?rev=$sha&allRefs=1#packages.$system.burl-dist-macos"
@@ -192,6 +243,11 @@ echo "folder:   $dest"
 echo "sha256:   $got"
 echo "checked:  $n Mach-O files, all $arch; the app's Info.plist says $version"
 echo
+# An `all` run is the parent's to decide: it names both zips in one line, once, after both builds.
+if [ -n "${BURL_MAC_DIST_DEST_FILE:-}" ]; then
+  printf '%s\n' "$dest" >"$BURL_MAC_DIST_DEST_FILE" || die "cannot record where $name went"
+  exit 0
+fi
 decide_upload
 if [ "$upload_ok" = yes ]; then
   echo "To attach it to the tag (this does not upload it for you):"

@@ -237,20 +237,12 @@ describe Burl::UI::ShaderInventory do
     # table rather than none at all -- and the answer has to be the same
     # either way.
     #
-    # **This is not what makes the offer invisible in a built binary**,
-    # which is what this comment used to claim, and the correction is the
-    # point of the example rather than a tidy-up. `ShaderFeature::ENABLED`
-    # is `false`, so `ShaderInventory.by_name` answers empty for any
-    # database whatever its `shaders` table holds -- a file carrying GLSL
-    # included. The gate is what holds the corpus still; an empty table
-    # is the weaker reason standing where the operative one belongs.
-    #
-    # What this example *does* pin is the layer underneath that gate:
-    # `.live_by_name` is the real reader kept under spec so the thing
-    # being switched back on later is a thing that still works, and it
-    # must answer empty for an empty table the same way it does for a
-    # missing one. That is worth asserting on its own terms and is why
-    # the example stays.
+    # Since the flip (plan 186 slice 12) this is what keeps the offer
+    # strip invisible for a file that carries no GLSL: `ShaderFeature`
+    # is on, so `ShaderInventory.by_name` answers what the table holds,
+    # and an empty table is an empty answer. Before the flip a gate
+    # answered empty for every file, and this comment said the empty
+    # table was the weaker reason; it is now the only one.
     with_test_db do |db|
       live_sources(db).should eq([] of String)
       live_by_name(db).should be_empty
@@ -335,50 +327,44 @@ describe Burl::UI::ShaderInventory do
   end
 end
 
-# **The dormancy assertion** -- the one that would notice ADR-0023's
-# surface coming back on by accident.
-#
-# Everything above tests the reader through `.inventory`. These test
-# the two public methods the app actually calls, against exactly the
-# two inputs that could otherwise put GLSL in front of a driver or a
-# trust prompt in front of a person: a populated `shaders` table, and
-# the `BURL_UI_SHADER_SOURCES` stand-in that exists to make the offer
-# reachable in a running burl.
-#
-# The stand-in is the one worth having. It is an *on* switch by
-# design, `.by_name` consults `ShaderFeature::ENABLED` above it rather
-# than below it for exactly that reason, and a dormancy an
-# environment variable could step around would not be one.
-#
-# The digest line is the property, not a third way of saying the same
-# thing: `ShaderTrust.digest` is nil for an empty list, a nil digest
-# is what `App#shader_icons_enabled?` refuses on, and it is also what
-# `App#shader_offer_wanted?` refuses on -- so nothing runs and
-# nothing is asked. See `shader_feature.cr`.
-describe "ADR-0023 is dormant" do
-  it "reports no shaders for a file that carries two" do
+# **The public readers the app calls, with the feature on.** Until plan
+# 186's flip (slice 12) these asserted the opposite: that
+# `ShaderInventory.by_name` answered empty for a file carrying GLSL and
+# for the `BURL_UI_SHADER_SOURCES` stand-in, so that nothing could put a
+# trust prompt in front of a person by accident. That property is gone on
+# purpose, and `ShaderFeature::ENABLED` being a constant means the off
+# arm can no longer be run. What these pin now is that the two methods
+# the app calls (`.by_name`, `.sources`) agree with the real reader
+# (`.inventory`), because a digest taken over the wrong sources would
+# ask about, or run, shaders the file does not carry.
+describe "ADR-0023 is on" do
+  it "reports the shaders a file carries, and a digest over them" do
     with_test_db do |db|
       shaders = Burl::Shaders.new(db.db)
       shaders.create("diamond", "#version 330\n// diamond")
       shaders.create("flame", "#version 330\n// flame")
 
-      # The reader still sees them...
-      live_by_name(db).keys.sort.should eq ["diamond", "flame"]
-      # ...and the app is told there are none.
-      Burl::UI::ShaderInventory.by_name(db).should be_empty
-      Burl::UI::ShaderInventory.sources(db).should eq([] of String)
-      Burl::UI::ShaderTrust.digest(Burl::UI::ShaderInventory.sources(db)).should be_nil
+      Burl::UI::ShaderInventory.by_name(db).keys.sort.should eq ["diamond", "flame"]
+      Burl::UI::ShaderInventory.by_name(db).should eq(live_by_name(db))
+      Burl::UI::ShaderInventory.sources(db).should eq(live_sources(db))
+      Burl::UI::ShaderTrust.digest(Burl::UI::ShaderInventory.sources(db)).should_not be_nil
     end
   end
 
-  it "reports no shaders even with BURL_UI_SHADER_SOURCES set" do
+  it "reports the stand-in directory's shaders when BURL_UI_SHADER_SOURCES is set" do
     with_test_db do |db|
       with_shader_sources(["#version 330\n// a", "#version 330\n// b"]) do
-        live_sources(db).size.should eq 2
-        Burl::UI::ShaderInventory.by_name(db).should be_empty
-        Burl::UI::ShaderInventory.sources(db).should eq([] of String)
-        Burl::UI::ShaderTrust.digest(Burl::UI::ShaderInventory.sources(db)).should be_nil
+        Burl::UI::ShaderInventory.by_name(db).size.should eq 2
+        Burl::UI::ShaderInventory.sources(db).should eq(live_sources(db))
+        Burl::UI::ShaderTrust.digest(Burl::UI::ShaderInventory.sources(db)).should_not be_nil
       end
+    end
+  end
+
+  it "reports nothing for a file that carries none (absence control)" do
+    with_test_db do |db|
+      Burl::UI::ShaderInventory.by_name(db).should be_empty
+      Burl::UI::ShaderTrust.digest(Burl::UI::ShaderInventory.sources(db)).should be_nil
     end
   end
 end

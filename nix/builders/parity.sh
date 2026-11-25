@@ -241,7 +241,10 @@ case_() {
   fi
   # The stall watchdog's "on" line is burl-route run's own: the wrapper has
   # no watchdog, so the line is set aside, as the spill probe above is.
-  norm() { sed -E '/^burl-buildslot: stall watchdog on: /d; s/^(  [a-z0-9]+: (check )?)[0-9]+ /\1PID /; s/ at [^ ]*: / at DATE: /; s/ start=[0-9]+/ start=S/' "$1"; }
+  # WAKEWAIT AC 3 words a missed wake honestly (the wrapper says "did not
+  # answer within N s of a Wake-on-LAN packet"), so those two messages are
+  # set back to the wrapper's words here; everything else must match.
+  norm() { sed -E 's/the desktop was suspended and did not answer a build path within ([0-9]+) s after a wake; using/the desktop did not answer within \1 s of a Wake-on-LAN packet; using/; s/the desktop was suspended and did not answer a build path within [0-9]+ s after a wake ([0-9]+) min ago \(a slow wake\); not woken again for [0-9]+ s; using/the desktop did not answer a wake \1 min ago; using/' "$1" | sed -E '/^burl-buildslot: stall watchdog on: /d; s/^(  [a-z0-9]+: (check )?)[0-9]+ /\1PID /; s/ at [^ ]*: / at DATE: /; s/ start=[0-9]+/ start=S/'; }
   if [ "$bt" != "$gt" ] || [ "$wc" != "$gc" ] || [ "$(norm "$H/wout")" != "$(norm "$H/gout")" ]; then
     echo "FAIL: $name: burl-route run differs from the wrapper"
     echo "  wrapper:        $bt"; echo "  burl-route run: $gt"

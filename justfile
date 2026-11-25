@@ -1859,14 +1859,16 @@ release version notes:
     # `hut` line. The on-the-Mac route stays for when the builder is down.
     echo
     echo "Then the Mac zip, which the tag build does not make. Once the tag is on origin, from this machine:"
-    echo "  just mac-dist arm64 $tag"
-    echo "It builds the tag through the Mac builder (note 1603 under plan 282), reads the zip back, checks it, and"
-    echo "prints the hut line that uploads it. The Mac is Paul's working machine: it must be awake, and he should be"
-    echo "told before a long build. If the builder is down, on the Mac at the tag instead:"
+    echo "  just mac-dist all $tag"
+    echo "It builds the tag through the Mac builder (note 1603 under plan 282), arm64 then Intel, reads both zips back, checks them, and"
+    echo "prints one hut line that uploads all four files, or none if either build fails. The Mac is Paul's working machine: it must be awake, and he should be"
+    echo "told before a long build. If the builder is down, on the Mac at the tag instead (arm64 only: this makes no Intel zip):"
     echo "  git fetch --tags && git checkout $tag && nix run .#package-macos-app"
     echo "  hut git artifact upload -r ~ninjapanzer/burl --rev $tag burl-{{ version }}-macos-arm64.zip burl-{{ version }}-macos-arm64.zip.sha256"
 
-# `just mac-dist arm64 v1.75.0`. ARCH is arm64 or x86_64; REF is any ref in this
+# `just mac-dist all v1.79.0` builds both zips of a release, arm64 then x86_64, and
+# prints ONE upload line naming all four files, or none if either fails. `just
+# mac-dist arm64 v1.75.0` builds one. ARCH is all, arm64 or x86_64; REF is any ref in this
 # checkout and defaults to HEAD. It builds the COMMIT REF names, so it refuses a
 # dirty HEAD, and it prints an upload line only for an annotated v<VERSION> tag
 # that is on origin: a zip attached to a tag has to be a build of that tag.

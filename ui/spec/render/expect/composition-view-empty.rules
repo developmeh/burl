@@ -1,0 +1,9 @@
+# Plan 186, REVIEW 1532 RV4: the composition view with the feature on and
+# nothing bound. It has no rows and keeps its head and footer, and measures
+# 108 tall at the flip (the head is 50 px and the footer 56), where
+# composition-view has rows. Until the flip (plan 186
+# slice 12) this scenario was `composition-view-preflip`: the view was one
+# 52 px line saying shaders were off.
+mode Composition
+region panel.composition 599 149 438 108
+region_count panel.composition 1

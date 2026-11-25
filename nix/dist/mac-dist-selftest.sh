@@ -63,7 +63,12 @@ case "$1 $2" in
     echo "building on the stub Mac" >&2
     # a command to run DURING the build, for what can change while a build takes minutes
     [ -z "${STUB_BUILD_HOOK:-}" ] || eval "$STUB_BUILD_HOOK"
-    [ "${STUB_BUILD_RC:-0}" = 0 ] && echo "${STUB_OUT:-}"
+    # a build for ONE system can be made to fail: the Intel half of `all`
+    case "${!#}" in *"packages.${STUB_BUILD_FAIL_ON:-none}."*) echo "the stub Mac cannot build ${STUB_BUILD_FAIL_ON}" >&2; exit 1 ;; esac
+    # each system has its own out path (fixture writes out.<system>); STUB_OUT is the one-arch fallback
+    sys=${!#}; sys=${sys#*packages.}; sys=${sys%%.*}
+    if [ -f "$STUB_FIXTURE/out.$sys" ]; then out=$(cat "$STUB_FIXTURE/out.$sys"); else out=${STUB_OUT:-}; fi
+    [ "${STUB_BUILD_RC:-0}" = 0 ] && echo "$out"
     exit "${STUB_BUILD_RC:-0}" ;;
 esac
 exit 64
@@ -153,6 +158,10 @@ fixture() { # fixture ARCH KIND VERSION [VERSION_INSIDE] -- what the stub Mac ho
   (cd "$cdir/fixture" && sha256sum "$name.zip" >"$name.zip.sha256")
   echo "burl $3 for macOS" >"$cdir/fixture/INSTALL.txt"
   export STUB_OUT=/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-$name
+  [ -n "${STUB_PERSYS:-}" ] && case "$1" in
+    arm64) echo "$STUB_OUT" >"$cdir/fixture/out.aarch64-darwin" ;;
+    x86_64) echo "$STUB_OUT" >"$cdir/fixture/out.x86_64-darwin" ;;
+  esac
 }
 
 # ---- the harness ----------------------------------------------------------
@@ -164,7 +173,7 @@ newcase() { # newcase NAME -- a fresh sandbox for one example
   cdir=$(mktemp -d "$work/case.XXXXXX"); mkdir -p "$cdir/fixture" "$cdir/out dir" "$cdir/tmp"
   : >"$cdir/nix.log"
   export STUB_LOG=$cdir/nix.log STUB_FIXTURE=$cdir/fixture STUB_HUT_LOG=$cdir/hut.log
-  unset STUB_TRUSTED STUB_INFO_RC STUB_BUILD_RC STUB_OUT STUB_RM_FAIL STUB_BUILD_HOOK
+  unset STUB_TRUSTED STUB_INFO_RC STUB_BUILD_RC STUB_BUILD_FAIL_ON STUB_OUT STUB_RM_FAIL STUB_BUILD_HOOK
   export BURL_MAC_REPO=$repo "BURL_MAC_OUT=$cdir/out dir" BURL_MAC_LOCK=$cdir/lock
 }
 run() { out=$(TMPDIR="$cdir/tmp" PATH="$stubbin:$PATH" bash "$script" "$@" 2>&1); rc=$?; }
@@ -447,9 +456,134 @@ check "refuses" rc_nonzero
 check "says the out path is unexpected" has "unexpected out path"
 check "read nothing back, and left nothing in the output folder" nothing_left
 
+# ===========================================================================
+# `all`: both Mac zips from one commit in one run, and ONE upload line for the
+# four files (plan 282, Paul on REVIEW 1800). The line is all or nothing: a
+# release never gets half its zips.
+# ===========================================================================
+
+both() { export STUB_PERSYS=1; fixture arm64 arm64 9.9.9; fixture x86_64 x86_64 9.9.9; }
+hut_lines() { printf '%s\n' "$out" | grep -c '^  hut git artifact upload'; }
+one_hut_line() { [ "$(hut_lines)" = 1 ]; }
+no_hut_line() { [ "$(hut_lines)" = 0 ]; }
+builds_in_order() { # the arm64 build starts, then the x86_64 one
+  [ "$(grep '^nix build ' "$STUB_LOG" | sed -n 's/.*packages\.\([a-z0-9_]*-darwin\)\..*/\1/p' | tr '\n' ' ')" = "aarch64-darwin x86_64-darwin " ]
+}
+built_once() { [ "$(grep -c "^nix build .*packages\.$1\." "$STUB_LOG")" = 1 ]; }
+upload_names() { # the line names the zip and the .sha256 of both arches, in their own folders, and nothing else
+  local l d1 d2 f
+  l=$(printf '%s\n' "$out" | grep '^  hut git artifact upload')
+  d1=$(dest burl-9.9.9-macos-arm64); d2=$(dest burl-9.9.9-macos-x86_64)
+  for f in "$d1/burl-9.9.9-macos-arm64.zip" "$d1/burl-9.9.9-macos-arm64.zip.sha256" \
+           "$d2/burl-9.9.9-macos-x86_64.zip" "$d2/burl-9.9.9-macos-x86_64.zip.sha256"; do
+    case "$l" in *"'$f'"*) ;; *) return 1 ;; esac
+  done
+  [ "$(printf '%s' "$l" | grep -o "\.zip\(\.sha256\)\?'" | wc -l)" = 4 ]
+}
+
+newcase "all at a pushed release tag: both zips, one upload line"
+both
+run all v9.9.9
+check "exits 0" rc_is 0
+check "built arm64 first and x86_64 second" builds_in_order
+check "built arm64 once" built_once aarch64-darwin
+check "built x86_64 once" built_once x86_64-darwin
+check "built the tag's commit both times" test "$(grep -c "rev=$c9" "$STUB_LOG")" = 2
+check "read the arm64 zip back" test -f "$(dest burl-9.9.9-macos-arm64)/burl-9.9.9-macos-arm64.zip"
+check "read the x86_64 zip back" test -f "$(dest burl-9.9.9-macos-x86_64)/burl-9.9.9-macos-x86_64.zip"
+check "prints exactly one upload line" one_hut_line
+check "the line names the tag" has "$(upload_line v9.9.9)"
+check "the line names all four files, quoted" upload_names
+check "never ran hut" never_hut
+check "left no scratch folder behind" scratch_clean
+check "left no partial folder: only the two read-backs" test "$(ls -A "$cdir/out dir" | wc -l)" = 2
+
+newcase "all at a branch: both built, no upload line"
+both
+run all feature
+check "exits 0" rc_is 0
+check "built both" builds_in_order
+check "says it is not a release tag" has "not a release tag"
+check "prints NO upload line" no_hut_line
+
+newcase "all, the Intel build fails: no upload line, and it says which"
+both; export STUB_BUILD_FAIL_ON=x86_64-darwin
+run all v9.9.9
+check "fails" rc_nonzero
+check "built arm64 first" built_once aarch64-darwin
+check "names the architecture that failed" has "x86_64 failed"
+check "says there is no upload line" has "No upload line"
+check "prints NO upload line" no_hut_line
+check "never ran hut" never_hut
+check "left no partial folder: only the arm64 read-back" test "$(ls -A "$cdir/out dir")" = "$(basename "$(dest burl-9.9.9-macos-arm64)")"
+
+newcase "all, the arm64 build fails: Intel is never started"
+both; export STUB_BUILD_FAIL_ON=aarch64-darwin
+run all v9.9.9
+check "fails" rc_nonzero
+check "names the architecture that failed" has "arm64 failed"
+check "never started the Intel build, which would only load the Mac" test "$(grep -c 'packages.x86_64-darwin' "$STUB_LOG")" = 0
+check "prints NO upload line" no_hut_line
+check "left nothing in the output folder" nothing_left
+
+newcase "all, the Intel zip comes back the wrong architecture: no upload line"
+export STUB_PERSYS=1; fixture arm64 arm64 9.9.9; fixture x86_64 arm64 9.9.9
+run all v9.9.9
+check "fails" rc_nonzero
+check "names the architecture that failed" has "x86_64 failed"
+check "says it is the wrong architecture" has "wrong architecture"
+check "prints NO upload line" no_hut_line
+
+newcase "all, the tag moves on origin while the Mac builds: no upload line"
+both
+export STUB_BUILD_HOOK="git -C '$origin' update-ref refs/tags/v9.9.9 $c7"
+run all v9.9.9
+git -C "$origin" update-ref refs/tags/v9.9.9 "$t9"          # put origin's tag back for the examples after this one
+check "exits 0" rc_is 0
+check "says origin has the tag on another commit" has "another commit"
+check "prints NO upload line" no_hut_line
+
+newcase "all, a branch that moves between the two builds: both zips are still one commit"
+both
+g branch -f mover "$c9"
+export STUB_BUILD_HOOK="git -C '$repo' branch -f mover $c7"
+run all mover
+g branch -D mover >/dev/null
+check "exits 0" rc_is 0
+check "built the commit the branch named at the start, twice" test "$(grep -c "rev=$c9" "$STUB_LOG")" = 2
+check "never built the commit it moved to" test "$(grep -c "rev=$c7" "$STUB_LOG")" = 0
+
+newcase "all, another mac-dist holds the lock, then it lets go"
+both
+exec 8>"$cdir/lock"; flock -n 8
+run all v9.9.9
+check "refuses" rc_nonzero
+check "says another run is going" has "another mac-dist is running"
+check "never started a build" nix_not_built
+exec 8>&-
+run all v9.9.9
+check "the same run with the lock free builds both" rc_is 0
+check "and prints the one line" one_hut_line
+
+newcase "all, a dirty HEAD: refused before either build"
+both
+echo changed >>"$repo/notes.txt"
+run all
+g checkout -q -- notes.txt
+check "refuses" rc_nonzero
+check "says the changes would not be in the build" has "uncommitted changes"
+check "never started a build" nix_not_built
+
+newcase "a single architecture is unchanged: x86_64 alone prints its own two-file line"
+both
+run x86_64 v9.9.9
+check "exits 0" rc_is 0
+check "built only x86_64" test "$(grep -c '^nix build ' "$STUB_LOG")" = 1
+check "prints the two-file line" has "$(upload_line v9.9.9) '$(dest burl-9.9.9-macos-x86_64)/burl-9.9.9-macos-x86_64.zip' '$(dest burl-9.9.9-macos-x86_64)/burl-9.9.9-macos-x86_64.zip.sha256'"
+
 total=$((pass + fail))
 echo
 echo "mac-dist selftest: $pass passed, $fail failed ($total checks)"
 # Every example above runs unconditionally; a count below what is written means one was cut.
-[ "$total" -ge 99 ] || { echo "only $total checks ran; some example did not run" >&2; exit 1; }
+[ "$total" -ge 162 ] || { echo "only $total checks ran; some example did not run" >&2; exit 1; }
 [ "$fail" = 0 ]

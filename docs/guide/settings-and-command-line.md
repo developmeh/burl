@@ -52,7 +52,7 @@ Settings > Tracing... sends timing data to an OpenTelemetry collector you name. 
 
 ## Coming later
 
-Decorate mode and shader icons are built but switched off in this release.
+Decorate mode, for binding a shader to a part of the window, has no menu entry yet.
 
 ## Questions this page answers
 

@@ -1,11 +1,13 @@
 # Plan 186 slice 9b: choosing `panel` itself from the list goes straight
 # to the bind panel for `panel`, which binding decorates every panel at
-# once (coordinator, 2026-10-07). No panel is open, so nothing is
-# outlined under the bind panel.
+# once (coordinator, 2026-10-07). No decorate panel is open, so nothing is
+# outlined under the bind panel. The shader offer strip (a panel of its
+# own) is open since the flip and is outlined, which is the 8 below
+# (measured at the flip: it was 0 while the feature was off).
 mode DecorateBind
 decorate_picked panel
 decorate_line panel - choose a shader - E edits it - Enter binds - Esc cancels
 bind_rows none (undecorated), grain, inkpool, wobble
 region panel.bind 419 249 362 248
-region_count decorate.outline 0
+region_count decorate.outline 8
 region_count decorate.panels 0
