@@ -531,8 +531,8 @@ export const register: Register = on => {
   // reason: $.mcp.call is put to the session's permission check like the
   // model's own call (measured 2026-10-29 under claude -p in default mode:
   // "you haven't granted it yet"). Only calls this plugin raised, and only
-  // these three read-only tools on the seat's own server; the model's own
-  // calls go on to the engine.
+  // the read-only tools READS names (call.ts) on the seat's own server; the
+  // model's own calls go on to the engine.
   on('tool.check', { tool: onAnyServer(READS) }, async ($, e, next) =>
     next.origin.plugin === $.plugin.name && isOwnTool(await serverOf($), e.tool, READS)
       ? { decision: 'allow' }
