@@ -1,0 +1,13 @@
+# The File menu names the key that does what a row does (#189, plan 285
+# REVIEW 1751, ruled 2026-11-24: "read from the keymap table in the
+# platform's Accel name"). Only the rows the keymap binds show one; Open
+# recent, Save as, Import, Held forks, Show, the exports, Help and Serve
+# have no chord and are drawn as they were.
+#
+# The chords are asserted by label so the golden's grey column has a
+# model-side ground truth: a menu that drew the wrong key beside a row
+# would still be a plausible picture.
+rows 2
+selected 0
+mode FileMenu
+menu_chords New database...=Ctrl+N, Open database...=Ctrl+O, Save=Ctrl+S, Find=Ctrl+G, Search=Ctrl+Shift+F, Tasks=Ctrl+T, Settings=Ctrl+,, Quit=Ctrl+Q

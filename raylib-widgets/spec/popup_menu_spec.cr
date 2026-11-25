@@ -10,6 +10,15 @@ describe RaylibWidgets::PopupMenu do
     m.entries.should be_empty
   end
 
+  it "carries an optional chord and leaves it nil when none is given" do
+    Entry.new("Save", "save").chord.should be_nil
+    Entry.new("Save", "save", chord: "Ctrl+S").chord.should eq("Ctrl+S")
+    # A chord changes nothing about hit testing: the row is still the row.
+    m = RaylibWidgets::PopupMenu.new(row_height: 20, width: 100)
+    m.open_at(0, 0, [Entry.new("Save", "save", chord: "Ctrl+S")])
+    m.click(5, 5).should eq("save")
+  end
+
   it "opens at a position with the given entries" do
     m = RaylibWidgets::PopupMenu.new(row_height: 20, width: 100)
     entries = [Entry.new("Rename", "rename"), Entry.new("Delete", "delete")]

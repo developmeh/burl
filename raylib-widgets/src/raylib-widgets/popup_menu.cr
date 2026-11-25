@@ -33,7 +33,13 @@ module RaylibWidgets
     # array would mean every index in `bounds_for`, `index_at` and the
     # consumer's own drawing loop meaning something slightly different
     # depending on which list it came from.
-    record Entry, label : String, action : String, clickable : Bool = true do
+    #
+    # `chord` is the key that does the same thing, already spelled for
+    # the platform ("Ctrl+S"), or nil for a row with none. The widget
+    # only carries it: it owns no font and no keymap, so what the string
+    # says and where it is drawn stay the consumer's. A nil chord is a
+    # row exactly as it was before the field existed.
+    record Entry, label : String, action : String, clickable : Bool = true, chord : String? = nil do
       # A row that is drawn and takes space but can never be clicked.
       # The action is empty rather than nullable so `entries[i].action`
       # stays a `String` for every consumer that dispatches by name --
@@ -74,7 +80,10 @@ module RaylibWidgets
     # matters: the copy knew about the limit and the drawing did not, so
     # a label nothing had pre-shortened painted straight out of the box
     # (#342).
-    getter width : Int32
+    # Writable so a consumer whose rows carry chords can fit the menu to its
+    # widest row before opening it (#189): the widget owns no font to
+    # measure with.
+    property width : Int32
 
     # The row the keyboard has highlighted, or nil. It is nil on every
     # open, so a menu opened by the mouse draws exactly as it did before

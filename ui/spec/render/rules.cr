@@ -545,6 +545,8 @@ class Manifest
   # The system menu's rows, as drawn -- empty on every frame where it
   # is closed, and for any manifest that predates ticket #11.
   getter menu : Array(String)
+  # `label=chord` for each File menu row that shows a chord (#189).
+  getter menu_chords : Array(String)
   # The label of the File menu row the keyboard has highlighted, or ""
   # when none is (and for any manifest that predates the field).
   getter menu_highlight : String
@@ -1066,6 +1068,7 @@ class Manifest
     @todo_pairs_panel = todo_tags.try(&.["pairs_panel"]?.try(&.as_s)) || ""
     @todo_ike = todo_tags.try(&.["ike"]?.try(&.as_s)) || ""
     @menu = j["menu"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @menu_chords = j["menu_chords"]?.try(&.as_a.map(&.as_s)) || [] of String
     @menu_highlight = j["menu_highlight"]?.try(&.as_s) || ""
     @popup_highlight = j["popup_highlight"]?.try(&.as_s) || ""
     @context_menu_highlight = j["context_menu_highlight"]?.try(&.as_s) || ""
@@ -5583,6 +5586,14 @@ class Rules
         expected_menu = want_menu.split(',').map(&.strip).reject(&.empty?)
         check "menu: expected #{expected_menu.inspect}, got #{@manifest.menu.inspect}" do
           @manifest.menu == expected_menu
+        end
+      when "menu_chords"
+        # `menu_chords Save=Ctrl+S, Quit=Ctrl+Q`: the File menu rows that show
+        # a chord, in drawn order, as `label=chord` (#189). Split on comma:
+        # a comma key reads `Ctrl+,`, so the split is on comma and space.
+        want_chords = (line.split(' ', 2)[1]? || "").split(", ").map(&.strip).reject(&.empty?)
+        check "menu_chords: expected #{want_chords.inspect}, got #{@manifest.menu_chords.inspect}" do
+          @manifest.menu_chords == want_chords
         end
       when "menu_highlight"
         # The File menu row the keyboard has highlighted, by its label:

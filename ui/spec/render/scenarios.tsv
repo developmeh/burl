@@ -996,6 +996,11 @@ body-markdown-inline	expand-all,edit-body,type:a **bold** and `code` here
 # were drawn, then a panel was drawn on top of them.
 file-menu-open	file-menu
 
+# The File menu shows the key beside each row that has one (#189, plan 285
+# REVIEW 1751, ruled 2026-11-24). The chords are read from the keymap in the
+# platform's Accel name, so a rebound key shows its new chord.
+file-menu-chords	file-menu
+
 # The File menu from the keyboard (plan 285 backlog, lane-menukeys).
 # F10 opens it, and Down, Up and Return dispatch these three actions
 # while it is open. It opens with no row highlighted, so every other
