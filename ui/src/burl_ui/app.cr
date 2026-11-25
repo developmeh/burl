@@ -1145,6 +1145,7 @@ module Burl
         @settings = Settings.load
         # Your own keys over the default table (plan 1501 slice 3-1).
         rebuild_keymap!
+        wire_settings_refusal!
         # Which `.burl` files this person has agreed to run GLSL from
         # (ADR-0023 §5, ticket #124). Loaded once and outliving every
         # database swap, exactly like `@settings` above and for the

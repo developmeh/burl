@@ -8756,3 +8756,14 @@ tree-filter-escape	down,filter:start,escape
 # Backspace is the box's; with nothing left the tree comes back.
 tree-filter-backspace	filter:sta,tree-filter-backspace
 tree-filter-backspace-empty	down,filter:s,tree-filter-backspace
+
+# --- plan 285 SETTINGSATOMIC (4), REVIEW 1604 Q17 (ruled 2026-11-22) ---
+#
+# A refused settings save says so in the footer. `settings-readonly` makes
+# the settings file read-only, as home-manager's link into the nix store
+# does; the toggle then changes a setting, `Settings#save` refuses the
+# write, and the footer reads "settings not saved - settings.json is not
+# writable", in the refusal ink. The control is the same toggle with the
+# file writable: the footer keeps its file line.
+settings-save-refused	settings-readonly,save-on-close-toggle
+settings-save-ok	save-on-close-toggle

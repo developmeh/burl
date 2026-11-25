@@ -665,6 +665,10 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # the second needs a shape, and `tempdir-check.sh` at the bottom is
   # what stops a third shape being found by somebody else.
   demo_tmp_re="$(printf '%s' "$demo_tmp" | sed 's/[.[\*^$\/]/\\&/g')"
+  # `Settings#save` names its path on stderr when it is refused, and the
+  # settings file lives under this scenario's own `mktemp -d` (#107, plan 285
+  # SETTINGSATOMIC (4): settings-save-refused is the first scenario to refuse).
+  scenario_tmp_re="$(printf '%s' "$scenario_tmp" | sed 's/[.[\*^$\/]/\\&/g')"
 
   # Likewise a fresh (nonexistent) settings file per scenario -- without
   # this, `Burl::UI::Settings` falls back to whatever real XDG config the
@@ -1178,6 +1182,7 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   for scrubbed in "$OUT_DIR/$name.log" "$OUT_DIR/$name.json"; do
     [ -f "$scrubbed" ] || continue
     sed -i -e "s#${demo_tmp_re}#<scenario-tmpdir>#g" \
+           -e "s#${scenario_tmp_re}#<scenario-tmpdir>#g" \
            -e 's#[^ "]*burl-attachment-[^ "/]*#<attachment-tmpdir>#g' \
            "$scrubbed"
   done

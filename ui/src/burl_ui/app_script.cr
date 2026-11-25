@@ -572,6 +572,7 @@ module Burl
         # Plan 430, slice 0: a verb with its arguments (`app_verbs.cr`).
         return true if run_verb_step?(step)
         return true if run_filter_step?(step)
+        return true if run_settings_step?(step)
         if step.starts_with?(HELD_UPGRADE_FAILS_STEP)
           arm_held_upgrade_fault!(step[HELD_UPGRADE_FAILS_STEP.size..])
           return true

@@ -1,4 +1,5 @@
 require "./app"
+require "./app_settings_refusal"
 
 module Burl
   module UI
