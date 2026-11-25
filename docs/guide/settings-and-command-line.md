@@ -50,9 +50,11 @@ Settings > Tracing... sends timing data to an OpenTelemetry collector you name. 
 
 `burl-backend` works on a notebook without the window, for scripts. Its commands cover creating a notebook, merging a copy, listing tasks, exporting notes as JSON or a static HTML site, making a snapshot, serving a notebook to another machine and fetching one, and managing guidance. See `man burl-backend` and [Export and sync](export-and-sync.md).
 
-## Coming later
+## Decorate a window
 
-Decorate mode, for binding a shader to a part of the window, has no menu entry yet.
+F10 > Decorate, the row after Settings, enters Decorate mode, which binds one of a notebook's shaders to a part of the window. Point at a part of the window to name it, click to pick it, and choose a shader to bind. Esc leaves.
+
+A notebook that carries shaders you have not trusted shows a strip at the bottom of the window: they are code from whoever made it, and they run on your GPU. Enable shaders trusts that notebook; Not now hides the strip for the session.
 
 ## Questions this page answers
 
@@ -63,3 +65,5 @@ Decorate mode, for binding a shader to a part of the window, has no menu entry y
 - How do I open a notebook from a terminal?
 - What are `burl-ui`, `burl-mcp` and `burl-backend` for?
 - Why do environment variables not work on the macOS app?
+- Where is Decorate mode?
+- What is the strip about shaders at the bottom of the window?
