@@ -606,6 +606,7 @@ class Manifest
   getter merge_preview_base : String
   getter merge_preview_attachments : String
   getter merge_preview_settings : String
+  getter merge_preview_identity : String
   getter merge_preview_title : String
   getter merge_preview_fork : String
   getter merge_preview_outside : String
@@ -1110,6 +1111,7 @@ class Manifest
     @merge_preview_linked = preview.try(&.["linked"]?.try(&.as_s)) || ""
     @merge_preview_attachments = preview.try(&.["attachments"]?.try(&.as_s)) || ""
     @merge_preview_settings = preview.try(&.["settings"]?.try(&.as_s)) || ""
+    @merge_preview_identity = preview.try(&.["identity"]?.try(&.as_s)) || ""
     @merge_preview_lines = preview.try(&.["lines"]?.try(&.as_a.map(&.as_s))) || [] of String
     find = j["find"]?
     @find_query = find.try(&.["query"].as_s) || ""
@@ -5787,7 +5789,9 @@ class Rules
           @manifest.merge_preview_base == want
         end
       when "merge_preview_title", "merge_preview_fork", "merge_preview_outside", "merge_preview_linked",
-           "merge_preview_attachments", "merge_preview_settings"
+           "merge_preview_attachments", "merge_preview_settings", "merge_preview_identity"
+        # `merge_preview_identity` is plan 412 F4a's link-statements line,
+        # and with nothing after it asserts the panel draws none.
         # Plan 412 F2: the panel's title, and a fork's file line and the
         # line naming the notes it left alone, each asserted as text for
         # `merge_preview_base`'s reason. The fork line is the whole one,
@@ -5804,6 +5808,7 @@ class Rules
               when "merge_preview_outside"     then @manifest.merge_preview_outside
               when "merge_preview_attachments" then @manifest.merge_preview_attachments
               when "merge_preview_settings"    then @manifest.merge_preview_settings
+              when "merge_preview_identity"    then @manifest.merge_preview_identity
               else                                  @manifest.merge_preview_linked
               end
         check "#{parts[0]}: expected #{want.inspect}, got #{got.inspect}" do

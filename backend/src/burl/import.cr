@@ -460,7 +460,11 @@ module Burl
       attachment_bytes : Int64 = 0_i64,
       # ADR-0040 §6: each file setting the drain changes at home, with its
       # new value, or nil where it unpins one (plan 285 SETTINGSCOUNT).
-      settings : Array({String, String?}) = [] of {String, String?} do
+      settings : Array({String, String?}) = [] of {String, String?},
+      # Plan 412 F4a: each link half the drain brings that home lacks,
+      # from the same list `Pass#apply!` unions, so the panel and Apply
+      # cannot disagree.
+      identity_links : Array(IdentityLink) = [] of IdentityLink do
       # Nothing would queue. Deliberately not "nothing would change":
       # most drains change a great deal and ask nothing, which is the
       # answer somebody hovering over the menu item wants.
@@ -481,7 +485,21 @@ module Burl
       # "Nothing would change" and "nothing is worth saying" are not the
       # same claim, and this is the one place they come apart.
       def empty? : Bool
-        notes.empty? && blocks.empty? && conflict_count.zero? && attachment_count.zero? && settings_count.zero?
+        notes.empty? && blocks.empty? && conflict_count.zero? && attachment_count.zero? &&
+          settings_count.zero? && identity_links.empty?
+      end
+
+      def link_statement_count : Int32
+        identity_links.size
+      end
+
+      # The preview's statements line (`f4-fork-new-link`, mark 1), nil
+      # when no link half arrives, so a plain fork draws what it always
+      # did. Keys, alias certificates and attributions travel too and are
+      # not counted: none changes who reads as this machine's.
+      def identity_line : String?
+        return nil if identity_links.empty?
+        "#{identity_links.size} link statement(s)"
       end
 
       # The count line's "block change(s)": one per line listed, except
@@ -640,6 +658,18 @@ module Burl
       # ADR-0040 §6: theirs' `file_settings` rows, evidence included,
       # which the hashed settings object does not carry.
       settings : Hash(String, FileSettings::Pin) = Hash(String, FileSettings::Pin).new
+
+    # One link half the drain brings (plan 412 F4a): the name its signer's
+    # key carries, and whether home already holds the other machine's half,
+    # so this one completes the link. Neither is verified, as a drain
+    # verifies nothing on arrival.
+    record IdentityLink, name : String, completes : Bool do
+      # The row's words after the name, `link  studio-mac: half arrived,
+      # yours not signed` (`f4-fork-new-link`, mark 2).
+      def row_text : String
+        completes ? "half arrived, link completes" : "half arrived, yours not signed"
+      end
+    end
 
     # Each identity table's column names, with theirs' rows in that order.
     alias IdentityRows = Hash(String, {Array(String), Array(Array(DB::Any))})
@@ -1243,6 +1273,7 @@ module Burl
       attachment_count = 0
       attachment_bytes = 0_i64
       settings = [] of {String, String?}
+      identity_links = [] of IdentityLink
 
       import_id = UUID.random.hexstring
 
@@ -1299,6 +1330,7 @@ module Burl
         attachment_count = pass.attachment_count
         attachment_bytes = pass.attachment_bytes
         settings = pass.settings_changes
+        identity_links = pass.identity_links
       end
 
       # `conflicts.size`, not the number of rows `merge_conflicts` would
@@ -1312,7 +1344,8 @@ module Burl
         notes: notes, blocks: blocks, conflict_count: conflicts.size,
         base_name: chosen.try(&.name), base_kind: chosen.try(&.kind),
         base_created_at: chosen.try(&.created_at), fork: fork,
-        attachment_count: attachment_count, attachment_bytes: attachment_bytes, settings: settings)
+        attachment_count: attachment_count, attachment_bytes: attachment_bytes, settings: settings,
+        identity_links: identity_links)
     ensure
       prepared.try { |p| discard_scratch(p.scratch) }
     end
@@ -2696,10 +2729,41 @@ module Burl
     # opened for them. A row is held when one matches it in every column
     # but the timestamp, which is each table's key.
     def self.identity_missing?(conn : DB::Connection, rows : IdentityRows) : Bool
-      rows.any? do |table, (columns, found)|
+      !identity_missing_rows(conn, rows).empty?
+    end
+
+    # `rows` less the ones home holds, per table, in the order given, and
+    # no entry for a table with none missing. The one definition of "home
+    # lacks it": `.identity_missing?` asks it before a write window opens,
+    # and the pass asks it before the union, so what the preview names is
+    # what lands.
+    def self.identity_missing_rows(conn : DB::Connection, rows : IdentityRows) : IdentityRows
+      missing = IdentityRows.new
+      rows.each do |table, (columns, found)|
         keyed = columns.each_index.reject { |i| columns[i].in?("at", "created_at") }.to_a
         sql = "SELECT 1 FROM #{table} WHERE #{keyed.map { |i| "#{columns[i]} IS ?" }.join(" AND ")}"
-        found.any? { |row| conn.query_one?(sql, args: keyed.map { |i| row[i] }, as: Int64).nil? }
+        lacking = found.select { |row| conn.query_one?(sql, args: keyed.map { |i| row[i] }, as: Int64).nil? }
+        missing[table] = {columns, lacking} unless lacking.empty?
+      end
+      missing
+    end
+
+    # The preview's row for each of `halves` (cross_signatures rows as
+    # read): the signer's name as the machine picker shows it, and whether
+    # the reciprocal half is in `conn`. Asked after the union, over the
+    # file the half landed in. A name of "(no name)" means no root key
+    # under the signer's fingerprint is held.
+    def self.identity_links(conn : DB::Connection, halves : {Array(String), Array(Array(DB::Any))}) : Array(IdentityLink)
+      columns, found = halves
+      signer = columns.index!("signer_fingerprint")
+      signed = columns.index!("signed_fingerprint")
+      found.map do |row|
+        name = conn.query_one?("SELECT name FROM identity_keys WHERE fingerprint = ? AND kind = 'root' ORDER BY name LIMIT 1",
+          row[signer].as(String), as: String)
+        completes = !conn.query_one?(
+          "SELECT 1 FROM cross_signatures WHERE signer_fingerprint = ? AND signed_fingerprint = ? LIMIT 1",
+          row[signed].as(String), row[signer].as(String), as: Int64).nil?
+        IdentityLink.new(Identity::Link.display_name(name || ""), completes)
       end
     end
 
@@ -3323,6 +3387,8 @@ module Burl
       # for an unpin).
       property settings_base = {} of String => String
       getter settings_changes = [] of {String, String?}
+      # The link halves `#apply!` unioned in (plan 412 F4a).
+      getter identity_links = [] of IdentityLink
 
       def settings_carried : Int32
         settings_changes.size
@@ -4219,7 +4285,12 @@ module Burl
         write_annotations
         write_attachments
         insert_conflicts
+        # The halves home lacks are read before the union lands them, and
+        # named after it, so a signer is found whether its key came in
+        # this drain or was already here.
+        arrived = Import.identity_missing_rows(@conn, @source.identity)["cross_signatures"]?
         Import.union_identity!(@conn, @source.identity)
+        @identity_links = Import.identity_links(@conn, arrived) if arrived
         merge_settings
       end
 

@@ -1297,6 +1297,11 @@ fork-written	right-click:120:35,popup-down,popup-down,popup-down,popup-down,popu
 # left alone.
 import-fork-preview	right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,browse-confirm,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:edited in the fork,paste,escape,open-database,browse-down,browse-open,import-copy,browse-down,browse-down,browse-open	4	1000x700
 
+# Plan 412 F4a, frame f4-fork-new-link on REVIEW 1817: the same fork, now
+# carrying a link half home lacks (seed/import-fork-link.sql). The panel
+# adds a statements line under the counts and a link row.
+import-fork-link	right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,browse-confirm,open-database,browse-down,browse-down,browse-open,edit-body,type: edited in the fork,escape,open-database,browse-down,browse-open,import-copy,browse-down,browse-down,browse-open	4	1000x700
+
 # ...and the refusal Paul ruled for a blocked cascade (F1 review item 2,
 # "Refuse, with a line"; frame fork-dialog-guidance-refused). The demo seed
 # gives Another one guidance this machine has not accepted, so its own

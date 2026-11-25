@@ -438,6 +438,15 @@ module Burl
           row += MERGE_PREVIEW_LINE_H
           draw_text(settings, left, row, MENU_FONT_SIZE, Palette.text)
         end
+        # Plan 412 F4a (`f4-fork-new-link`, mark 1): the link halves the
+        # fork brings, counted, on the line under the others and left out
+        # at zero. The count is the report's, which is the list the drain
+        # applies.
+        identity = report.identity_line
+        if identity
+          row += MERGE_PREVIEW_LINE_H
+          draw_text(identity, left, row, MENU_FONT_SIZE, Palette.text)
+        end
         row += MERGE_PREVIEW_LINE_H + MERGE_PREVIEW_LINE_H // 2
 
         # Notes then blocks, sharing one budget rather than a budget
@@ -451,7 +460,7 @@ module Burl
         # must not move down onto the buttons. A fork whose folder was not
         # found has a second line, and one row fewer again.
         budget = MERGE_PREVIEW_MAX_ROWS - (fork ? 1 : 0) - (fork.try(&.linked_unidentified) ? 1 : 0) -
-                 (attachments ? 1 : 0) - (settings ? 1 : 0)
+                 (attachments ? 1 : 0) - (settings ? 1 : 0) - (identity ? 1 : 0)
         shown = 0
         report.notes.each do |change|
           break if shown >= budget
@@ -467,14 +476,30 @@ module Burl
           row += MERGE_PREVIEW_LINE_H
           shown += 1
         end
-        remaining = report.notes.size + report.blocks.size - shown
+        # A link half is a row of its own (`f4-fork-new-link`, mark 2),
+        # under the note and line rows and out of the same budget.
+        report.identity_links.each do |link|
+          break if shown >= budget
+          draw_text(merge_preview_row("link", "#{link.name}: #{link.row_text}", text_w),
+            left, row, MENU_FONT_SIZE, Palette.text)
+          row += MERGE_PREVIEW_LINE_H
+          shown += 1
+        end
+        remaining = report.notes.size + report.blocks.size + report.identity_links.size - shown
         if remaining > 0
           draw_text("  ... and #{remaining} more", left, row, MENU_FONT_SIZE, Palette.muted)
           row += MERGE_PREVIEW_LINE_H
         end
 
-        row += MERGE_PREVIEW_LINE_H // 2
-        if fork
+        draw_merge_preview_tail(report, left, row + MERGE_PREVIEW_LINE_H // 2, text_w)
+      end
+
+      # The lines under the rows: a fork's two notes about what it left
+      # alone, then the base the diff was taken from. Returns the next
+      # free row.
+      private def draw_merge_preview_tail(report : Burl::Import::Report,
+                                          left : Int32, row : Int32, text_w : Int32) : Int32
+        if fork = report.fork
           draw_text(fork_outside_line(fork.outside), left, row, MENU_FONT_SIZE, Palette.muted)
           row += MERGE_PREVIEW_LINE_H
           if fork.linked_unidentified
