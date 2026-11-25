@@ -51,6 +51,13 @@ if [ -n "${XDG_DATA_HOME:-}" ]; then data=$XDG_DATA_HOME
 elif [ "$(uname -s)" = Darwin ]; then data="${HOME:-}/Library/Application Support"
 else data=${HOME:-}/.local/share; fi
 mod=""
+# A FLEET_MOD_DIR that is set was chosen on purpose, so one with no mod in it
+# is a typo to name, not a miss to step past: falling through would launch the
+# lane on a mod nobody picked.
+if [ -n "${FLEET_MOD_DIR:-}" ] && [ ! -f "$FLEET_MOD_DIR/.claude-plugin/plugin.json" ]; then
+  echo "FLEET_MOD_DIR $FLEET_MOD_DIR holds no .claude-plugin/plugin.json: fix the folder, or unset FLEET_MOD_DIR to use the skill's or bootstrap's mod" >&2
+  exit 2
+fi
 for m in "${FLEET_MOD_DIR:-}" "$here/assets/claude-mod" "$data/burl/claude-mod"; do
   if [ -n "$m" ] && [ -f "$m/.claude-plugin/plugin.json" ]; then mod=$m; break; fi
 done

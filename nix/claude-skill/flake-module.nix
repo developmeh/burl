@@ -486,6 +486,37 @@
           grep -q 'BURL_OWNER=Someone' launch2.log || { cat launch2.log; fail "BURL_OWNER was not passed when set"; }
           echo "claude-skill-bootstrap: fleet-launch.sh passes BURL_MCP_SERVER, and BURL_OWNER only when set"
 
+          # A FLEET_MOD_DIR set on purpose but mistyped is refused by name,
+          # even when the skill's own mod or bootstrap's copy would load:
+          # falling through would launch the lane on a mod nobody chose.
+          # The skill's assets/claude-mod is always there, so "another mod
+          # exists" holds for every run below.
+          [ -f skill/assets/claude-mod/.claude-plugin/plugin.json ] \
+            || fail "the packaged skill has no mod for the fleet-launch.sh refusal case to fall through to"
+          mkdir -p "$TMPDIR/no-mod-here"
+          rc=0
+          FLEET_MOD_DIR="$TMPDIR/no-mod-here" BURL_MCP_SERVER=check-burl \
+            bash skill/scripts/fleet-launch.sh lane lane-x --dry-run > launch4.log 2>&1 || rc=$?
+          [ "$rc" = 2 ] || { cat launch4.log; fail "fleet-launch.sh with an empty FLEET_MOD_DIR exited $rc, not 2"; }
+          grep -q "FLEET_MOD_DIR $TMPDIR/no-mod-here holds no .claude-plugin/plugin.json" launch4.log \
+            || { cat launch4.log; fail "the refusal does not name the FLEET_MOD_DIR folder"; }
+          if grep -q 'would run' launch4.log; then cat launch4.log; fail "a mistyped FLEET_MOD_DIR still launched"; fi
+          echo "claude-skill-bootstrap: fleet-launch.sh refuses a FLEET_MOD_DIR with no mod in it, and names the folder"
+          # Controls: a FLEET_MOD_DIR that holds a mod is the one used, and
+          # with FLEET_MOD_DIR unset the skill's own mod still loads.
+          mkdir -p "$TMPDIR/chosen-mod/.claude-plugin"
+          cp skill/assets/claude-mod/.claude-plugin/plugin.json "$TMPDIR/chosen-mod/.claude-plugin/plugin.json"
+          FLEET_MOD_DIR="$TMPDIR/chosen-mod" BURL_MCP_SERVER=check-burl \
+            bash skill/scripts/fleet-launch.sh lane lane-x --dry-run > launch5.log 2>&1 \
+            || { cat launch5.log; fail "fleet-launch.sh with a valid FLEET_MOD_DIR failed"; }
+          grep -q -e "--plugin-dir $TMPDIR/chosen-mod" launch5.log \
+            || { cat launch5.log; fail "a valid FLEET_MOD_DIR was not the mod used"; }
+          env -u FLEET_MOD_DIR BURL_MCP_SERVER=check-burl bash skill/scripts/fleet-launch.sh lane lane-x --dry-run > launch6.log 2>&1 \
+            || { cat launch6.log; fail "fleet-launch.sh with FLEET_MOD_DIR unset failed"; }
+          grep -q -e "--plugin-dir .*/assets/claude-mod" launch6.log \
+            || { cat launch6.log; fail "with FLEET_MOD_DIR unset the skill's own mod was not used"; }
+          echo "claude-skill-bootstrap: CONTROL fleet-launch.sh uses a valid FLEET_MOD_DIR, and the skill's mod when it is unset"
+
           touch $out
         '';
 
