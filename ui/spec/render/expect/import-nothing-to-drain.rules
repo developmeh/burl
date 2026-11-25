@@ -18,7 +18,7 @@ body_text Start here.
 # `scenario.burl` would mean `save-as` had snapshotted and stayed put,
 # and then the row the script opens would be the live database itself and
 # the message an entirely different one.
-footer_file scenario-2.burl - 430.1 KB - 6 notes
+footer_file scenario-2.burl - 406.1 KB - 6 notes
 footer_chip nav
 
 # Nothing to drain is not a partial drain. The queue has to be exactly as

@@ -15,5 +15,5 @@ filters burl | titles, body, tasks, tags
 rows 2
 selected 0
 region body.results 400 0 160 430
-footer_file scenario.burl - 430.1 KB - 7 notes
+footer_file scenario.burl - 406.1 KB - 7 notes
 footer_save not at its path - put it back to save

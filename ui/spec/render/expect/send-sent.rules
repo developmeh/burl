@@ -6,5 +6,5 @@ send_buttons Start|Pull|Send|Pair
 send_error none
 # The byte count is the seed notebook's size on disk, read off the first
 # render (2026-11-16).
-send_note sent 440468 bytes; the host merged it (import 7c1e), 2 conflict(s) queued there for its owner
+send_note sent 415892 bytes; the host merged it (import 7c1e), 2 conflict(s) queued there for its owner
 send_lines 2
