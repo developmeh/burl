@@ -42,14 +42,15 @@ describe Burl::UI::Fonts do
       end
     end
 
-    it "is 352 codepoints, so a widening is a decision rather than drift" do
-      # 95 ASCII, 224 in U+00A0..U+017F, 33 punctuation, arrows and
+    it "is 353 codepoints, so a widening is a decision rather than drift" do
+      # 95 ASCII, 224 in U+00A0..U+017F, 34 punctuation, arrows and
       # symbols outside both. The atlas's size and memory follow from
       # this number (plan note 255). 351 since U+22EF, the fence card's
       # `⋯ N more lines` row (plan note 188, frame Q6b-2); 352 since
       # U+270E, the Updates view's `✎ N new` remark marker and its
-      # `✎ new remarks` chip (REVIEW 1522 S3, frame 369-R2).
-      Burl::UI::Fonts::CODEPOINTS.size.should eq 352
+      # `✎ new remarks` chip (REVIEW 1522 S3, frame 369-R2); 353 since
+      # U+03A3, the Σ under a table's columns (plan 1009, TABLE-TOTALS).
+      Burl::UI::Fonts::CODEPOINTS.size.should eq 353
     end
 
     it "is sorted and duplicate-free" do

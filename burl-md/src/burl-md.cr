@@ -6,6 +6,7 @@ require "./burl-md/compose"
 require "./burl-md/closing"
 require "./burl-md/table_source"
 require "./burl-md/table"
+require "./burl-md/totals"
 require "./burl-md/board"
 require "./burl-md/board_lanes"
 

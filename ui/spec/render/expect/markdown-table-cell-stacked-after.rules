@@ -5,5 +5,7 @@
 # third width branch, so the frozen scenario's one-line header is the
 # freeze holding and not a table that never needed to stack.
 format markdown
-body_drawn 2 rows   -   ^ or v beside a name sorts by it\nfilter:[ + row ]\nLinkWhy\n^v^v\nshortxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxthe\nserve\nhost\nplaina\nshort\ncell
+# Plan 1009, TABLE-TOTALS (2026-11-20): the last line is the strip of
+# muted Σ under the table's columns (frame totals-control).
+body_drawn 2 rows   -   ^ or v beside a name sorts by it\nfilter:[ + row ]\nLinkWhy\n^v^v\nshortxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxthe\nserve\nhost\nplaina\nshort\ncell\nΣΣ
 footer_save unsaved - autosave in 5s

@@ -1,0 +1,10 @@
+# Plan 1009, TABLE-TOTALS, frame totals-filtered: filtered by "paul",
+# Hours sums the 3 rows drawn (3 + 1.5 + 2 = 6.5) and Cost 120 + 240, and
+# the line under the strip says "of the 3 rows shown". The filter
+# changes only the drawing: the note is the pasted text.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+format markdown
+body_text # Sprint estimates\n\n| Task | Owner | Hours | Cost |\n| --- | --- | ---: | ---: |\n| parser | Paul | 3 | 120 |\n| tables | lane-tbl | 5 | $200 |\n| boards | lane-brd | 2.5 | TBD |\n| docs | Paul | 1.5 |  |\n| review | Paul | 2 | 240 |\n<!-- totals: Hours sum; Cost sum -->\n

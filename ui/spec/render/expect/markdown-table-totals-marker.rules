@@ -1,0 +1,10 @@
+# Plan 1009, TABLE-TOTALS, frame totals-marker: the strip drawn from the
+# totals comment on the line right after the table. The comment draws
+# as nothing, the table above it is still read as a table of 5 rows, and
+# "After the table." is unaffected.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+format markdown
+body_text # Sprint estimates\n\n| Task | Owner | Hours | Cost |\n| --- | --- | ---: | ---: |\n| parser | Paul | 3 | 120 |\n| tables | lane-tbl | 5 | $200 |\n| boards | lane-brd | 2.5 | TBD |\n| docs | Paul | 1.5 |  |\n| review | Paul | 2 | 240 |\n<!-- totals: Task count; Hours sum; Cost sum -->\n\nAfter the table.\n

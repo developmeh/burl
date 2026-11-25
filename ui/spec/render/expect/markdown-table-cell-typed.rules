@@ -18,5 +18,7 @@ format markdown
 # this line is identical to the one in `markdown-table-cell-focused`.
 body_text | Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n
 body_links none
-body_drawn 2 rows\nfilter:[ + row ]\nColumnRowsNotes\n^v^v^v\nfirst1a\nripeplain\ncell\nsecond22another\none
+# Plan 1009, TABLE-TOTALS (2026-11-20): the line of muted Σ is the strip
+# under the table's columns (frame totals-control).
+body_drawn 2 rows\nfilter:[ + row ]\nColumnRowsNotes\n^v^v^v\nfirst1a\nripeplain\ncell\nsecond22another\none\nΣΣΣ
 footer_save unsaved - autosave in 5s

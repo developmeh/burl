@@ -16,5 +16,7 @@ merge_preview scenario-2.burl 0 1 1
 merge_preview_lines merged  Releases, row v1.69.0: Status | conflict  Releases, row v1.69.0: Owner
 merge_preview_base diffed from a fork point, 23Aug2026 14:32 UTC
 merge_preview_attachments
-body_drawn Release tracker\n\n2 rows   -   ^ or v beside a name sorts by itfilter:[ + row ]\nVersionStatusOwnerDue^v^v^v^v\nv1.69.0openPaul2026-11-30\nv1.68.1donePaul2026-11-01
+# Plan 1009, TABLE-TOTALS (2026-11-20): the line of muted Σ is the strip
+# under the table's columns (frame totals-control).
+body_drawn Release tracker\n\n2 rows   -   ^ or v beside a name sorts by itfilter:[ + row ]\nVersionStatusOwnerDue^v^v^v^v\nv1.69.0openPaul2026-11-30\nv1.68.1donePaul2026-11-01\nΣΣΣΣ
 footer_save unsaved - autosave in 5s

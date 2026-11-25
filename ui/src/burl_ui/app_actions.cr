@@ -294,6 +294,13 @@ module Burl
           actions[App.table_sort_action(i, TableView::Direction::Rising)] = -> { sort_table!(i, TableView::Direction::Rising); nil }
           actions[App.table_sort_action(i, TableView::Direction::Falling)] = -> { sort_table!(i, TableView::Direction::Falling); nil }
         end
+        # Plan 1009's totals (app_table_totals.cr): a column's Σ or total by
+        # its header cell's ordinal, and the line under a sum that left
+        # cells out, which only the pointer reads.
+        MAX_TABLE_CELLS.times do |i|
+          actions[App.table_total_action(i)] = -> { cycle_table_total!(i); nil }
+          actions[App.table_total_out_action(i)] = -> { nil }
+        end
         MAX_TABLE_VIEWS.times do |i|
           actions[App.table_filter_action(i)] = -> { focus_table_filter!(i); nil }
           actions[App.table_add_row_action(i)] = -> { add_table_row!(i); nil }

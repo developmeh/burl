@@ -2310,6 +2310,61 @@ describe RaylibWidgets::TextEditor do
     end
   end
 
+  describe "#remove_line" do
+    # Plan 1009, TABLE-TOTALS: the last total turned off removes the
+    # table's totals comment, one line and one undo entry.
+    it "removes one line as one undo entry, and one undo puts it back" do
+      ed = RaylibWidgets::TextEditor.new("| a |\n| --- |\n| 1 |\n<!-- totals: a sum -->\nafter")
+      ed.remove_line(3).should be_true
+      ed.text.should eq("| a |\n| --- |\n| 1 |\nafter")
+      ed.cursor.should eq(Pos.new(3, 0))
+      ed.undo
+      ed.text.should eq("| a |\n| --- |\n| 1 |\n<!-- totals: a sum -->\nafter")
+      ed.can_undo?.should be_false
+    end
+
+    it "keeps every other line's identity" do
+      ed = ided("alpha\nbeta\ngamma")
+      ed.remove_line(1)
+      ed.line_ids.should eq(["id0", "id2"])
+    end
+
+    it "removes the last line, leaving the caret at the end of the one above" do
+      ed = RaylibWidgets::TextEditor.new("alpha\nbeta")
+      ed.remove_line(1).should be_true
+      ed.text.should eq("alpha")
+      ed.cursor.should eq(Pos.new(0, 5))
+    end
+
+    it "refuses a row out of range or the only line, and pushes nothing" do
+      ed = RaylibWidgets::TextEditor.new("alpha")
+      ed.remove_line(1).should be_false
+      ed.remove_line(-1).should be_false
+      ed.remove_line(0).should be_false
+      ed.text.should eq("alpha")
+      ed.can_undo?.should be_false
+    end
+
+    it "rewrites rows numbered before the removal in the same undo entry" do
+      ed = ided("| Hours |\n| --- |\n| 3 |\n<!-- totals: Hours sum -->\nafter")
+      ed.remove_line(3, [{0, "| Hrs; spent |"}]).should be_true
+      ed.text.should eq("| Hrs; spent |\n| --- |\n| 3 |\nafter")
+      ed.line_ids.should eq(["id0", "id1", "id2", "id4"])
+      ed.undo
+      ed.text.should eq("| Hours |\n| --- |\n| 3 |\n<!-- totals: Hours sum -->\nafter")
+      ed.can_undo?.should be_false
+    end
+
+    it "refuses a rewrite of the removed row, out of range, or with a newline, and writes nothing" do
+      ed = RaylibWidgets::TextEditor.new("alpha\nbeta\ngamma")
+      ed.remove_line(1, [{1, "x"}]).should be_false
+      ed.remove_line(1, [{3, "x"}]).should be_false
+      ed.remove_line(1, [{0, "two\nlines"}]).should be_false
+      ed.text.should eq("alpha\nbeta\ngamma")
+      ed.can_undo?.should be_false
+    end
+  end
+
   describe "#replace_line" do
     # Ticket #79. The loop this replaces -- `move_to`, N `delete_backward`,
     # `insert_text` -- is TWO undo entries, and the first undo lands on the

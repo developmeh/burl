@@ -118,13 +118,20 @@ module Burl
         @table_row_geo[index] = geo
       end
 
+      # Closes table *index*'s recorded place at grid line *bottom*, the
+      # line after its last row: before the totals strip under it
+      # (TABLE-TOTALS), so a drop and an outline end at the rows.
+      private def close_table_rows!(index : Int32, bottom : Int32) : Nil
+        geo = @table_row_geo[index]?
+        @table_row_geo[index] = geo.copy_with(bottom: bottom) if geo
+      end
+
       # The line under a viewed table while one of its rows is dragged
       # (D2's "moving 1 row above ..."), or while a row of it is hovered
-      # and it is sorted (D6). Also closes the table's recorded place.
+      # and it is sorted (D6).
       private def append_table_drag_line(lines : Array(StyledLine), index : Int32, size : Int32, indent : Int32) : Nil
-        geo = @table_row_geo[index]?.try(&.copy_with(bottom: lines.size))
+        geo = @table_row_geo[index]?
         return unless geo
-        @table_row_geo[index] = geo
         text = table_drag_text(geo)
         return unless text
         small = {size - 2, 10}.max
@@ -162,6 +169,7 @@ module Burl
       # leaves nothing behind for a pointer to find.
       private def forget_table_rows! : Nil
         @table_row_geo.clear
+        forget_table_totals!
       end
 
       # --- hover ----------------------------------------------------------
@@ -360,8 +368,7 @@ module Burl
       end
 
       # A dashed outline of filled rectangles (`checks.burl-gl-primitives`).
-      private def draw_dashed_box(x : Int32, y : Int32, w : Int32, h : Int32) : Nil
-        ink = Chrome.rule
+      private def draw_dashed_box(x : Int32, y : Int32, w : Int32, h : Int32, ink : Raylib::Color = Chrome.rule) : Nil
         (0...w).step(6) do |dx|
           Raylib.draw_rectangle(x + dx, y, {3, w - dx}.min, 1, ink)
           Raylib.draw_rectangle(x + dx, y + h - 1, {3, w - dx}.min, 1, ink)
