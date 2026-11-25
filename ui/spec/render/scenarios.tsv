@@ -5293,6 +5293,7 @@ question-click-closes	expand-all,down,down,down,edit-body,select-all,clipboard:#
 # never does -- this is the frame that proves the click reached
 # burl-md's edit rather than a box toggle.
 question-click-moves-single	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [x] No\n- [ ] Later,paste,escape,click:422:104
+question-undo-answer	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [x] No\n- [ ] Later,paste,escape,click:422:104,undo
 
 # An answer ticked by hand in the editor stays as typed (path 2): the
 # leave pass stamps every box on a row the person wrote, and skips a

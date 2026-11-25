@@ -370,7 +370,7 @@ module Burl
           return question_refused(ex.message || "burl-md rejected it")
         end
         unchanged = edits.all? { |e| e.before == e.after }
-        return question_refused("the note changed") unless unchanged || write_question_edits!(before, edits)
+        return question_refused("the note changed") unless unchanged || write_question_edits!(before, edits, answer: true)
         @question_drafts.delete(key)
         close_question_field!
         true
@@ -386,7 +386,11 @@ module Burl
       # `edits` into the buffer as one undo entry, then the flush a box
       # toggle does. Every row is checked against the buffer before any
       # is written, so a body that moved under the edit writes nothing.
-      private def write_question_edits!(before : String, edits : Array(BurlMd::Edit)) : Bool
+      #
+      # `answer: true` also remembers the edit as the newest answer, for
+      # `#undo_last_answer!`. Any other write through here forgets it: it
+      # is then no longer the newest edit.
+      private def write_question_edits!(before : String, edits : Array(BurlMd::Edit), answer : Bool = false) : Bool
         return false if edits.empty?
         current = edits.all? { |e| e.line < @body_editor.line_count && @body_editor.line(e.line) == e.before }
         return false unless current
@@ -394,7 +398,61 @@ module Burl
         sync_rich_spans!(before, body_text)
         @body_autosaver.edited
         flush_body_or_defer!
+        id = @body_note_id
+        @last_answer = answer && id ? LastAnswer.new(id, edits, body_text, @ctl.history_generation) : nil
+        @undone_answer = nil
         true
+      end
+
+      # The newest answer written from the reading view (plan 285, Q15,
+      # ruled in REVIEW 1604 item 15): the note, the rows it changed, the
+      # body it left, and the tree controller's history generation at that
+      # moment. The body editor's own undo stack holds the answer too, but
+      # only Ctrl+Z inside the editor reaches it.
+      record LastAnswer, note_id : Int64, edits : Array(BurlMd::Edit), after : String, generation : Int32
+      @last_answer : LastAnswer? = nil
+
+      # Ctrl+Z in the reading view: takes back the last answer when it is
+      # still the newest edit, and says so. True when it did; false leaves
+      # the key to the tree's undo.
+      #
+      # "Newest" is three facts, each failing closed: the tree's history
+      # has not moved (a tree verb, undo, redo or clear since), the same
+      # note is open, and its body is exactly what the answer left (a
+      # typed edit, an agent's write or a reload since).
+      def undo_last_answer! : Bool
+        answered = @last_answer
+        return false unless answered && answer_still_newest?(answered)
+        reverted = answered.edits.map { |e| BurlMd::Edit.new(e.line, e.after, e.before) }
+        return false unless write_question_edits!(body_text, reverted)
+        @undone_answer = LastAnswer.new(answered.note_id, answered.edits, body_text, answered.generation)
+        say_status!(Footer::ANSWER_UNDONE)
+        true
+      end
+
+      # The answer `#undo_last_answer!` took back, and the body that left
+      # (Paul, REVIEW 1797: "Yes, Ctrl+Shift+Z redoes it."). Any other
+      # write through `#write_question_edits!` clears it, as does a tree
+      # edit, which moves the history generation.
+      @undone_answer : LastAnswer? = nil
+
+      # Ctrl+Shift+Z in the reading view: puts the undone answer back
+      # under the same newest-edit rule. False leaves the key to the
+      # tree's redo. The answer is remembered again, so Ctrl+Z takes it
+      # back a second time.
+      def redo_last_answer! : Bool
+        undone = @undone_answer
+        return false unless undone && answer_still_newest?(undone)
+        return false unless write_question_edits!(body_text, undone.edits, answer: true)
+        say_status!(Footer::ANSWER_REDONE)
+        true
+      end
+
+      private def answer_still_newest?(answer : LastAnswer) : Bool
+        return false if editing_body? || question_field_focused?
+        answer.note_id == @body_note_id &&
+          answer.generation == @ctl.history_generation &&
+          body_text == answer.after
       end
 
       # The body the open field's ordinal was last found in.

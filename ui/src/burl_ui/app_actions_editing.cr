@@ -121,8 +121,8 @@ module Burl
           # example.
           # Plan 285 backlog (lane-undorefuse): a save is armed only when the
           # undo or redo ran something, and one that found nothing says so.
-          "undo" => -> { clear_status!; refusing("undo") { @ctl.undo ? @tail_autosaver.edited : say_status!(@ctl.history_dropped? ? Footer::NOTHING_TO_UNDO_DROPPED : Footer::NOTHING_TO_UNDO) }; nil },
-          "redo" => -> { clear_status!; refusing("redo") { @ctl.redo ? @tail_autosaver.edited : say_status!(Footer::NOTHING_TO_REDO) }; nil },
+          "undo" => -> { clear_status!; refusing("undo") { undo_last_answer! || @ctl.undo ? @tail_autosaver.edited : say_status!(@ctl.history_dropped? ? Footer::NOTHING_TO_UNDO_DROPPED : Footer::NOTHING_TO_UNDO) }; nil },
+          "redo" => -> { clear_status!; refusing("redo") { redo_last_answer! || @ctl.redo ? @tail_autosaver.edited : say_status!(Footer::NOTHING_TO_REDO) }; nil },
 
           "rename" => -> { begin_rename!; nil },
           # The other half of a rename, and the half that had no entry

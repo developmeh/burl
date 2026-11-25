@@ -344,7 +344,7 @@ module Burl
         rescue BurlMd::Error
           return true
         end
-        write_question_edits!(before, edits)
+        write_question_edits!(before, edits, answer: true)
         true
       end
     end

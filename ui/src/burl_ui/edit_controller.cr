@@ -97,10 +97,18 @@ module Burl
       getter? history_dropped : Bool
 
       def clear_history! : Nil
+        @history_generation += 1
         @history_dropped = true unless @undo.empty? && @redo.empty?
         @undo.clear
         @redo.clear
       end
+
+      # Moves on every push, undo, redo and clear, so a caller can tell
+      # that nothing has touched the tree's history since it looked (plan
+      # 285, Q15: an answer is undone by Ctrl+Z only while no tree edit
+      # came after it). The stack's size cannot say that: a clear then a
+      # push lands on the same size.
+      getter history_generation : Int32 = 0
 
       def can_undo? : Bool
         !@undo.empty?
@@ -127,6 +135,7 @@ module Burl
       def undo : Bool
         edit = @undo.pop?
         return false unless edit
+        @history_generation += 1
         replay(edit, edit.undo_it, back_to: @undo)
         # An undone create puts the selection back on the row it was on
         # before the create (Paul, 2026-10-14, plan 285). `#refresh` keeps
@@ -142,6 +151,7 @@ module Burl
       def redo : Bool
         edit = @redo.pop?
         return false unless edit
+        @history_generation += 1
         replay(edit, edit.do_it, back_to: @redo)
         @undo << edit
         true
@@ -736,6 +746,7 @@ module Burl
       end
 
       private def push_edit(edit : Edit) : Nil
+        @history_generation += 1
         @undo << edit
         @history_dropped = false
         @redo.clear
