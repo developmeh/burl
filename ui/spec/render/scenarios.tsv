@@ -5717,6 +5717,12 @@ calendar-too-small	expand-all,down,down,down,down,down,edit-body,select-all,clip
 # 800x450 window. The section collapses to its header and everything
 # under it moves up by two rows, which is the whole point of the
 # gesture and the thing a golden can show and a rule cannot.
+# The trailing `edit-body` (here and on the next scenario): a press on a CONTEXT
+# chevron of a list section is a click-away that leaves the editor first
+# (`PressRoute.body_gesture`, `LeaveAndClick`), and a scripted `click:` takes that
+# arm too (plan 285, REVIEW 1698), so the frame is reached by leaving, clicking,
+# and re-entering -- the sequence a person can perform. The mode-gated
+# sections' headers are controls and do not leave (context-section-controls-collapsed).
 context-section-collapsed	expand-all,down,edit-body,click:650:85,edit-body
 # The same click twice. This frame must be identical to
 # `context-backlinks` -- the toggle is its own inverse, and the two
@@ -5728,13 +5734,6 @@ context-section-toggled-back	expand-all,down,edit-body,click:650:35,click:650:35
 # they stop being hit-testable rather than merely stopping being
 # painted. REFLOW sits at y=222 on this note (see
 # `context-backlinks.rules`' region lines).
-# A real press on a mode-gated section's header is not one of its controls
-# (`#in_reflow_controls?` starts one row below the header), so it is a
-# click-away: it leaves the editor, REFLOW is not drawn in `Mode::Tree`, and
-# nothing collapses. A scripted `click:` takes that arm too (plan 285, REVIEW
-# 1698), so this frame is what a person gets, not a collapsed REFLOW: that
-# state cannot be reached with the mouse. The scenarios above re-enter the
-# editor with `edit-body` after the leave, which is a sequence a person can perform.
 context-section-controls-collapsed	expand-all,down,edit-body,click:650:279
 
 # #494: the overflow row, which #493 shipped with no golden behind it
