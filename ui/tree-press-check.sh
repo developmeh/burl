@@ -1,6 +1,28 @@
 #!/usr/bin/env bash
-# Refuses any call to `PressRoute.tree_press` outside `App#update_tree`
-# (#510), and refuses the absence of the one that belongs there.
+# Refuses any call to `PressRoute.tree_press` outside `App#tree_press_route`
+# (#510; moved from `#update_tree` by plan 285, REVIEW 1698), refuses any
+# caller of `#tree_press_route` outside `#update_tree` and the two scripted
+# steps, and refuses the absence of the call that belongs there.
+#
+# ## Where the call lives, and why it moved (plan 285, REVIEW 1698)
+#
+# Until 2026-11-25 the one call to `PressRoute.tree_press` sat in
+# `#update_tree`. A scripted `click:` called `#handle_click` directly, so a
+# target the table did not offer passed every scenario while a real press
+# did nothing (the path row's ancestors, found on a real display). The fix
+# is that a script asks the table a real press asks, which needs the call
+# in a method both can reach: `#tree_press_route`. The decision is a
+# decision about where the gating lives, so it is written here.
+#
+# The rule below is the same rule one hop out. `#tree_press_route` holds
+# the only call to the table; `#update_tree` (the real press, reached only
+# from the registry's Mode::Tree arm, as the hops below assert) and
+# `#scripted_click` / `#scripted_right_click` (script steps, which are not
+# a second gating site: they apply the answer only after checking
+# `@mode == Mode::Tree`) are the only callers of `#tree_press_route`. A
+# fourth caller -- above all one in `#update`, before the mode dispatch --
+# is the hoist this script exists to refuse, and goes RED on the
+# "callers of #tree_press_route" assertion at the end.
 #
 # ## The rule, which is the whole point of the script
 #
@@ -122,7 +144,7 @@ if [ "$#" -eq 0 ]; then
 fi
 
 readonly CALL='PressRoute[.]tree_press'
-readonly HOME_METHOD='update_tree'
+readonly HOME_METHOD='tree_press_route'
 # The second assertion, and it closes a hole the first cannot see. The
 # compiler holds *exhaustiveness*; it says nothing about what an arm
 # calls. `in Mode::Whatever then update_whatever; update_tree` keeps
@@ -365,8 +387,30 @@ if [ "$(grep -c . "$work/hop-tree")" = "1" ] &&
   rc=1
 fi
 
+# --- the callers of the one home (plan 285, REVIEW 1698) --------------
+#
+# `#tree_press_route` is called by the real press and by the two scripted
+# steps, and by nothing else. A caller in `#update` (before the mode
+# dispatch) would put the table above the modal overlays, the hoist the
+# first assertion exists to refuse, one hop out.
+code_sites '(^|[^A-Za-z0-9_.])tree_press_route([^A-Za-z0-9_]|$)' "$work/route-callers"
+
+stray="$(cut -d: -f3 "$work/route-callers" | sort -u | grep -vxE "update_tree|scripted_click|scripted_right_click" | tr "\n" " ")"
+if [ -n "$stray" ]; then
+  print_rule
+  echo "tree-press-check: callers of #tree_press_route include: ${stray}" \
+    "-- only update_tree, scripted_click and scripted_right_click may call it." >&2
+  cut -d: -f1-3 "$work/route-callers" | sed 's/^/    /' >&2
+  echo "  A caller anywhere else asks the table outside the mode dispatch." >&2
+  rc=1
+fi
+if [ "$(grep -c ':update_tree:' "$work/route-callers")" != "1" ]; then
+  print_rule
+  echo "tree-press-check: #update_tree must call #tree_press_route exactly once." >&2
+  rc=1
+fi
+
 if [ "$rc" -eq 0 ]; then
-  echo "tree-press-check: ok -- PressRoute.tree_press called once from" \
-    "#$HOME_METHOD, which has one caller (#$HOME_CALLER), reached only from the registry's Mode::Tree arm"
+  echo "tree-press-check: ok -- PressRoute.tree_press called once from #$HOME_METHOD, whose callers are #update_tree and the scripted steps; #update_tree has one caller (#$HOME_CALLER), reached only from the registry's Mode::Tree arm"
 fi
 exit "$rc"

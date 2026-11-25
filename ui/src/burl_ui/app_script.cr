@@ -645,6 +645,24 @@ module Burl
         true
       end
 
+      # One scripted `click:x:y`, taking the route a real press takes (plan
+      # 285, REVIEW 1698). In `Mode::Tree` that is `#tree_press_route`: a
+      # press it hands to the tree outside the tree pane is dropped by
+      # `#handle_tree_mouse`, so here it does nothing either, and a scenario
+      # that scripts such a press shows a frame where nothing happened. The
+      # other modes read their own pointer in their own `#update_*`; they
+      # are not routed here yet (the plan's backlog).
+      private def scripted_click(px : Int32, py : Int32) : Nil
+        if decorating?
+          decorate_click(px, py)
+        elsif @mode == Mode::Tree && tree_press_route(px, py, true, false) == PressRoute::TreePress::TreeMouse &&
+              !@panes.tree.contains?(px, py)
+          nil
+        else
+          handle_click(px, py)
+        end
+      end
+
       # The steps that are a pointer at a window coordinate, in their own
       # method so `#run_script_step` stays under ameba's complexity bound.
       private def run_pointer_step?(step : String) : Bool
@@ -662,7 +680,7 @@ module Burl
           # Decorate mode (plan 186 slice 9): a scripted click picks, or
           # answers the bind panel, exactly as a real press does through
           # `#update_decorate`; it never reaches `#handle_click`'s arms.
-          decorating? ? decorate_click(x_s.to_i, y_s.to_i) : handle_click(x_s.to_i, y_s.to_i)
+          scripted_click(x_s.to_i, y_s.to_i)
         elsif step.starts_with?("guidance-press:")
           # "guidance-press:x:y" -- a press while the guidance box is
           # being edited, through `#guidance_editor_press?` as a real
