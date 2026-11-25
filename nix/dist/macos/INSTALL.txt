@@ -1,4 +1,4 @@
-burl @version@ for macOS (Apple Silicon, macOS @minos@ or newer)
+burl @version@ for macOS (@arch@, macOS @minos@ or newer)
 ====================================================
 
 This burl.app is self-contained: it needs no nix and no Homebrew. It is

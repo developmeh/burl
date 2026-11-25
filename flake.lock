@@ -85,6 +85,22 @@
         "type": "github"
       }
     },
+    "nixpkgs-intel": {
+      "locked": {
+        "lastModified": 1795147381,
+        "narHash": "sha256-8Zhru7g6o6N01kCIHIPXwt8gSp982cPzph/rXPVfzXc=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "ca9c2429e2d01d6e75541ba92ef4e62faad696e2",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-26.05-darwin",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
     "nixpkgs-lib": {
       "locked": {
         "lastModified": 1785031560,
@@ -106,7 +122,8 @@
         "flake-parts": "flake-parts",
         "kwik-e-mart": "kwik-e-mart",
         "nixpkgs": "nixpkgs",
-        "nixpkgs-buildbox": "nixpkgs-buildbox"
+        "nixpkgs-buildbox": "nixpkgs-buildbox",
+        "nixpkgs-intel": "nixpkgs-intel"
       }
     }
   },

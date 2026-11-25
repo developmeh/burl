@@ -211,7 +211,12 @@
       # unsigned binary, so every Mach-O is re-signed ad hoc afterwards
       # with nixpkgs' own signIfRequired. That is not Apple signing; the
       # app is still unsigned in the sense that matters to Gatekeeper.
-      macName = "burl-${burlVersion}-macos-arm64";
+      # The Intel Mac trial (plan 282, Paul 2026-11-20) runs this same recipe
+      # on x86_64-darwin. Only the zip's name and INSTALL.txt's first line
+      # change; the ad hoc signing stays, which is harmless on Intel.
+      macIntel = system == "x86_64-darwin";
+      macName = "burl-${burlVersion}-macos-${if macIntel then "x86_64" else "arm64"}";
+      macArch = if macIntel then "Intel" else "Apple Silicon";
       llvmBin = pkgs.llvmPackages.bintools-unwrapped;
       macDist = pkgs.runCommand macName {
         nativeBuildInputs = [ llvmBin pkgs.zip ];
@@ -276,7 +281,8 @@
         for a in "$app" "$rapp"; do bash ${./macos/gate.sh} "$a"; done
 
         substitute ${./macos/INSTALL.txt} $stage/INSTALL.txt \
-          --subst-var-by version ${burlVersion} --subst-var-by minos "$minos"
+          --subst-var-by version ${burlVersion} --subst-var-by minos "$minos" \
+          --subst-var-by arch "${macArch}"
 
         mkdir -p $out
         (cd $stage && zip -qry -X $out/${macName}.zip burl.app "burl router.app" INSTALL.txt)
@@ -306,7 +312,7 @@
             --transform 's|^[^/]*-${name}|${name}|' $(basename ${tree})
           (cd $out && sha256sum ${name}.tar.gz > ${name}.tar.gz.sha256)
         '';
-      } // lib.optionalAttrs (system == "aarch64-darwin") {
+      } // lib.optionalAttrs (lib.hasSuffix "-darwin" system) {
         burl-dist-macos = macDist;
         # The menu bar helper alone (ROUTER-9c), so its Objective-C compiles in seconds on the Mac builder while it
         # is being written, without a whole `burl-dist-macos`: `nix build .#burl-router-helper` through the builder.
@@ -344,12 +350,17 @@
       apps.package-macos-app.program = lib.getExe (pkgs.writeShellApplication {
         name = "burl-package-macos-app";
         runtimeInputs = [ pkgs.coreutils ];
-        text = ''
+        text = (if macIntel then ''
+          if [ "$(uname -s)" != Darwin ] || [ "$(uname -m)" != x86_64 ]; then
+            echo "package-macos-app builds burl.app for Intel, on an Intel Mac or on an Apple Silicon Mac through Rosetta (nix run --system x86_64-darwin); this is $(uname -s) $(uname -m)." >&2
+            exit 1
+          fi
+        '' else ''
           if [ "$(uname -s)" != Darwin ] || [ "$(uname -m)" != arm64 ]; then
             echo "package-macos-app builds burl.app for Apple Silicon, on an Apple Silicon Mac; this is $(uname -s) $(uname -m)." >&2
             exit 1
           fi
-        '' + (if system == "aarch64-darwin" then ''
+        '') + (if lib.hasSuffix "-darwin" system then ''
           dist=${config.packages.burl-dist-macos}
           out="''${1:-.}"
           mkdir -p "$out"

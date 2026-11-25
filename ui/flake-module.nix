@@ -955,7 +955,21 @@
       # so ld64 keeps Crystal's own 128-bit helpers rather than refusing
       # `___umodti3` as a duplicate (plan 282, Mac run of 2026-10-15).
       # resvg-weak-builtins.nix has the measurement. Never evaluated on Linux.
-      resvgDarwinArchive = "${import ./resvg-weak-builtins.nix { inherit (pkgs) runCommand llvm; } resvgRefusing}/lib/libresvg.a";
+      #
+      # x86_64-darwin links resvg's archive as it is (the Intel trial, plan
+      # 282). Measured 2026-11-20 on the archive the Mac built from rustc
+      # 1.95.0 and resvg 0.47.0: `___umodti3` is weak there, as is every one
+      # of the 21 names Crystal's src/crystal/compiler_rt defines. The 24
+      # symbols that are not weak are private-extern float builtins and
+      # anonymous constants, none of which Crystal defines. So ld64 has no
+      # duplicate to refuse, and the premise of resvg-weak-builtins.nix, that
+      # `___umodti3` is strong, belongs to aarch64 alone, which is why that
+      # script stopped with "re-measure". If burl-ui's link on Intel ever
+      # reports a duplicate symbol, re-measure with that script's `strong`.
+      resvgDarwinArchive =
+        if pkgs.stdenv.hostPlatform.isx86_64
+        then "${resvgRefusing}/lib/libresvg.a"
+        else "${import ./resvg-weak-builtins.nix { inherit (pkgs) runCommand llvm; } resvgRefusing}/lib/libresvg.a";
     in
     {
       devShells.ui = pkgs.mkShell ({
@@ -1390,9 +1404,11 @@
           # build has been exercised, but the render goldens are pinned to
           # llvmpipe and cannot run there (ui/spec/render/README.md), so
           # `nix run .#verify-render` on a real Mac is the only coverage
-          # that path has. x86_64-darwin stays out for the separate
-          # nixpkgs reason the root flake gives.
-          platforms = lib.platforms.linux ++ [ "aarch64-darwin" ];
+          # that path has. x86_64-darwin is listed so the Intel trial
+          # (plan 282) can build at all; nothing has run on an Intel Mac,
+          # so that is not a promise, and the root flake says why that
+          # system takes a different nixpkgs.
+          platforms = lib.platforms.linux ++ [ "aarch64-darwin" "x86_64-darwin" ];
         };
       } // lib.optionalAttrs isDarwin {
         # A mkDerivation ARGUMENT, inside the parens, so it reaches the builder

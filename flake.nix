@@ -13,6 +13,9 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    # Intel Macs only, for the trial named under `systems` below: nixpkgs
+    # 26.11 dropped x86_64-darwin, and this is the branch that still has it.
+    nixpkgs-intel.url = "github:NixOS/nixpkgs/nixpkgs-26.05-darwin";
     flake-parts.url = "github:hercules-ci/flake-parts";
     # The claude that checks claude-mod/: see nix/claude-mod/flake-module.nix.
     # Pinned to the rev /etc/nixos uses; bump the two together.
@@ -42,19 +45,21 @@
 
   outputs = inputs@{ flake-parts, ... }:
     flake-parts.lib.mkFlake { inherit inputs; } {
-      # x86_64-darwin is deliberately absent: nixpkgs 26.11 (which
-      # nixpkgs-unstable now is) dropped support for Intel Macs outright,
-      # so listing it here does not fail at build time — it fails at
-      # *eval* time, taking `nix flake show`/`nix flake check` down with
-      # it. Apple Silicon (aarch64-darwin) is unaffected.
+      # x86_64-darwin is here for a TRIAL of an Intel Mac build (plan 282,
+      # Paul 2026-11-20). It is not a promise: burl claims a platform once
+      # it has been run there (HANDOFF.md, "Platform reach"), and nothing
+      # has run on an Intel Mac.
       #
-      # To support Intel Macs again, the flake input has to move to the
-      # 26.05 darwin branch (security-supported to end of 2026):
-      #   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-26.05-darwin";
-      # That pins *all* platforms back, so it is a real trade, not a
-      # one-line addition — hence leaving it out rather than deciding it
-      # here.
-      systems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
+      # nixpkgs 26.11 (which nixpkgs-unstable now is) dropped support for
+      # Intel Macs outright, so through `nixpkgs` the system does not fail
+      # at build time — it fails at *eval* time, taking `nix flake show`/
+      # `nix flake check` down with it. So only that one system takes its
+      # nixpkgs from `nixpkgs-intel`, the 26.05 darwin branch
+      # (security-supported to end of 2026), in `_module.args.pkgs` below,
+      # and every other system keeps `nixpkgs`. Remove the system, the
+      # input and that `if` together if the trial is dropped or 26.05
+      # stops receiving fixes.
+      systems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" "x86_64-darwin" ];
 
       imports = [
         ./db/flake-module.nix
@@ -186,7 +191,7 @@
         # 58.1 fps against 58.1. The precision the spin buys is real and
         # is worth nothing here — vsync is already requested, and burl
         # draws text.
-        _module.args.pkgs = import inputs.nixpkgs {
+        _module.args.pkgs = import (if system == "x86_64-darwin" then inputs.nixpkgs-intel else inputs.nixpkgs) {
           inherit system;
           overlays = [
             (final: prev: {
@@ -216,7 +221,9 @@
             # 2026-09-25).
             #
             # `nix/crystal-pr/` holds that commit's three files,
-            # byte-identical to it. They are called against THIS
+            # byte-identical to it except two `x86_64-darwin` lines in
+            # default.nix for the Intel trial (the PR's head does not
+            # list that system). They are called against THIS
             # nixpkgs, so the compiler changes and the libraries it
             # links do not. The PR's head is newer than our pin, and one
             # line of its build-package.nix (CRYSTAL_WORKERS in
