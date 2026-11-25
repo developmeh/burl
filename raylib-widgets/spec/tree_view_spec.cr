@@ -463,3 +463,46 @@ describe "RaylibWidgets::TreeView#reveal to an ancestor" do
     tree.selected_row.not_nil!.item.id.should eq(2_i64)
   end
 end
+
+describe RaylibWidgets::TreeView, "filter" do
+  it "shows each match under its ancestors, open, and selects the first match" do
+    tree = RaylibWidgets::TreeView.new(fixture_tree) # nothing expanded
+    count = tree.filter_by { |i| i.label.downcase.includes?("grand") }
+    count.should eq 1
+    rows = tree.visible_rows
+    rows.map(&.item.id).should eq([1_i64, 2_i64, 4_i64])
+    rows.map(&.depth).should eq([0, 1, 2])
+    rows.map(&.expanded).should eq([true, true, false])
+    tree.selected_row.not_nil!.item.id.should eq(4_i64)
+  end
+
+  it "matches any part of a title, in any case" do
+    tree = RaylibWidgets::TreeView.new(fixture_tree)
+    tree.filter_by { |i| i.label.downcase.includes?("child") }.should eq 3 # Child A, Grandchild, Child B
+    tree.visible_rows.map(&.item.id).should eq([1_i64, 2_i64, 4_i64, 3_i64])
+  end
+
+  it "has no rows when nothing matches, and says so by the count" do
+    tree = RaylibWidgets::TreeView.new(fixture_tree)
+    tree.filter_by { |_| false }.should eq 0
+    tree.visible_rows.should be_empty
+    tree.filtering?.should be_true
+  end
+
+  it "puts the tree back as it was when cleared, keeping what the user had open" do
+    tree = RaylibWidgets::TreeView.new(fixture_tree)
+    tree.expand(5_i64)
+    before = tree.visible_rows.map(&.item.id)
+    tree.filter_by { |i| i.label == "Grandchild" }
+    tree.clear_filter
+    tree.filtering?.should be_false
+    tree.visible_rows.map(&.item.id).should eq before
+    tree.expanded?(1_i64).should be_false # the filter did not open Root for good
+  end
+
+  it "keeps a match's own children hidden unless they match too" do
+    tree = RaylibWidgets::TreeView.new(fixture_tree)
+    tree.filter_by { |i| i.label == "Root" }
+    tree.visible_rows.map(&.item.id).should eq([1_i64])
+  end
+end

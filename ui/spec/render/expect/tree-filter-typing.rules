@@ -1,0 +1,16 @@
+# Typing a letter with the tree focused opens the filter box holding it
+# (plan 285 DESK-TREENAV; REVIEW 1681 ruled the start, REVIEW 1751 frame
+# filter-1-typing drew it): the tree narrows to the titles with an "r" in
+# them, any case and any part, each under its ancestors -- Welcome above
+# Getting started, Examples above Another one -- and the first match is
+# selected, so the note pane shows it. "Welcome" and "Examples" are rows
+# only because a match is under them.
+mode Tree
+tree_filter r
+rows 5
+selected 1
+row 0 title Welcome
+row 1 title Getting started
+row 2 title Examples
+row 3 title Another one
+row 4 title Second root note

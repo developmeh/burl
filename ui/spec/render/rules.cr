@@ -545,6 +545,8 @@ class Manifest
   # The system menu's rows, as drawn -- empty on every frame where it
   # is closed, and for any manifest that predates ticket #11.
   getter menu : Array(String)
+  # The tree filter box's text, "" when it is closed.
+  getter tree_filter : String
   # `label=chord` for each File menu row that shows a chord (#189).
   getter menu_chords : Array(String)
   # `time text` for each notice in the session history, newest first.
@@ -1070,6 +1072,7 @@ class Manifest
     @todo_pairs_panel = todo_tags.try(&.["pairs_panel"]?.try(&.as_s)) || ""
     @todo_ike = todo_tags.try(&.["ike"]?.try(&.as_s)) || ""
     @menu = j["menu"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @tree_filter = j["tree_filter"]?.try(&.as_s) || ""
     @menu_chords = j["menu_chords"]?.try(&.as_a.map(&.as_s)) || [] of String
     @notices = j["notices"]?.try(&.as_a.map(&.as_s)) || [] of String
     @menu_highlight = j["menu_highlight"]?.try(&.as_s) || ""
@@ -1505,7 +1508,10 @@ class Rules
     find_mode = m.mode == "Find"
     tasks_mode = m.mode == "Tasks"
     dictionary_mode = m.mode == "Dictionary"
-    empty_results = (find_mode || tasks_mode || dictionary_mode) && m.rows.empty?
+    # A tree filter that matches nothing is an answer too (plan 285
+    # DESK-TREENAV): the box says so, and the note that was open stays.
+    filtered_empty = !m.tree_filter.empty? && m.rows.empty?
+    empty_results = (find_mode || tasks_mode || dictionary_mode || filtered_empty) && m.rows.empty?
 
     # The manifest's own `empty_state` region is what tells the empty
     # state apart from a tree that failed to draw: it is declared on
@@ -5608,6 +5614,14 @@ class Rules
         expected_notices = want_notices.split(" | ").map(&.strip).reject(&.empty?)
         check "notices: expected #{expected_notices.inspect}, got #{@manifest.notices.inspect}" do
           @manifest.notices == expected_notices
+        end
+      when "tree_filter"
+        # The tree filter box's text: `tree_filter start`, or
+        # `tree_filter none` for a closed box (DESK-TREENAV, plan 285).
+        want_filter = (line.split(' ', 2)[1]? || "")
+        want_filter = "" if want_filter == "none"
+        check "tree_filter: expected #{want_filter.inspect}, got #{@manifest.tree_filter.inspect}" do
+          @manifest.tree_filter == want_filter
         end
       when "menu_highlight"
         # The File menu row the keyboard has highlighted, by its label:

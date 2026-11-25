@@ -1,0 +1,10 @@
+# Deleting the last character puts the tree back as it was (REVIEW 1681:
+# "Escape, or deleting the text, puts the tree back as it was"): the box
+# is gone, Welcome is collapsed again and the note selected before typing,
+# the second root note, is selected.
+mode Tree
+tree_filter none
+rows 2
+selected 1
+row 0 title Welcome
+row 1 title Second root note

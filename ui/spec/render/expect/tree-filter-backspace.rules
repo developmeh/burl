@@ -1,0 +1,10 @@
+# Backspace belongs to the box while it is open (it deletes the note in
+# the tree), and the tree narrows again to the text that is left: "sta"
+# becomes "st", which also finds "A nested note", under Examples.
+mode Tree
+tree_filter st
+rows 4
+row 0 title Welcome
+row 1 title Getting started
+row 2 title Examples
+row 3 title A nested note

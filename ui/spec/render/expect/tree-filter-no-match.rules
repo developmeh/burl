@@ -1,0 +1,6 @@
+# A filter nothing matches (REVIEW 1751 frame filter-2-no-match): no rows,
+# one line saying so, and the note pane keeps the note that was open, so
+# the tree is not read as an empty notebook.
+mode Tree
+tree_filter zzq
+rows 0

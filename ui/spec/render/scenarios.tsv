@@ -8729,3 +8729,19 @@ seen-view-author-alias	expand-all,edit-body,select-all,clipboard:# Release check
 # action is what is under test, with nothing said.
 notices-history	expand-all,down,copy-note-ref,copy-note-ref-link,notices
 notices-empty	file-menu,file-menu-up,file-menu-up,file-menu-enter
+
+# --- plan 285 DESK-TREENAV: the tree's filter box (REVIEW 1681 and 1751) ---
+#
+# Typing with the tree focused opens the box, narrows the tree to the
+# titles that hold the text (any case, any part) under their ancestors, and
+# selects the first match. `filter:` types into it as the real keyboard
+# path does.
+tree-filter-typing	filter:r
+tree-filter-no-match	filter:zzq
+# Enter closes the box and shows the whole tree with the selected note
+# revealed; Esc puts it back as it was, with the note that was selected.
+tree-filter-enter	filter:start,tree-filter-commit
+tree-filter-escape	down,filter:start,escape
+# Backspace is the box's; with nothing left the tree comes back.
+tree-filter-backspace	filter:sta,tree-filter-backspace
+tree-filter-backspace-empty	down,filter:s,tree-filter-backspace

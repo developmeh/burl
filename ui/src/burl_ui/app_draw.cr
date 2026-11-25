@@ -783,6 +783,7 @@ module Burl
         # `@visible_rows`, so the two cannot disagree about how many rows
         # fit.
         draw_views_band
+        draw_tree_filter
         band_h = views_band_h
         # Before the rows, so each row the box will cover can say so below.
         tip = lay_out_tree_tooltip!(rows, scroll_offset, band_h)

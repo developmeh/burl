@@ -1,0 +1,12 @@
+# Enter closes the box and keeps the selected note, shown in the whole
+# tree (ruled on REVIEW 1751, item 1): "start" selected Getting started
+# under Welcome, and the tree is back with that note revealed and
+# Examples as it was, collapsed.
+mode Tree
+tree_filter none
+rows 4
+selected 1
+row 0 title Welcome
+row 1 title Getting started
+row 2 title Examples
+row 3 title Second root note
