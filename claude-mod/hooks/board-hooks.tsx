@@ -16,6 +16,7 @@ import {
   readFleet,
   socketsDirOf,
 } from './fleet'
+import { type McpServer, readMcpServers } from './mcp'
 import { type SeatIo, type SeatRow, seatsDir } from './seats'
 import { readSlots, type SlotReading, SLOTS_ABSENT, slotsDirOf } from './slots'
 import { notesOf } from './waits'
@@ -94,6 +95,8 @@ let rows: FleetRow[] = []
 let seats: ReadonlyMap<number, SeatRow> = new Map()
 let staleSockets: number | null = 0
 let slots: SlotReading | null = { checks: [], slots: [], unreadable: [] }
+// Each listed session's burl-mcp servers, as last listed (REVIEW 1605).
+let mcp: ReadonlyMap<number, readonly McpServer[]> = new Map()
 let home = ''
 let listedAt = 0
 let ownPid: number | null = null
@@ -122,6 +125,7 @@ async function list($: EngineInterface) {
   staleSockets = countStaleSockets(dir === null ? null : await namesIn($, dir), read.livePids)
   const slotDir = await slotsDirOf($, home)
   slots = (await isThere($, slotDir)) ? await readSlots(io, home, await namesIn($, slotDir), slotDir) : SLOTS_ABSENT
+  mcp = new Map(await Promise.all(rows.map(async row => [row.pid, await readMcpServers(io, row.pid)] as const)))
   listedAt = now
   $.ui.invalidate('ui.render')
 }
@@ -189,7 +193,7 @@ export function registerBoard(on: On) {
   on('ui.render', { component: 'Pane', requestId: BOARD }, async ($, e) => {
     const { Box, Text, Link } = $.ui.resolve(e)
     const lines = boardLines(
-      { rows, ownPid, readAt: listedAt, staleSockets, slots, home, note: id => notes.get(id), answers, owner: await waitOwnerOf($) },
+      { rows, ownPid, readAt: listedAt, staleSockets, slots, home, note: id => notes.get(id), answers, mcp, owner: await waitOwnerOf($) },
       e.props.bodyColumns,
       await $.clock.now(),
     )

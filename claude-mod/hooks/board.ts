@@ -9,6 +9,7 @@
 
 import { cellsOf, cut } from './band'
 import { type FleetRow, type NoteReading, shortModel } from './fleet'
+import { compareVersions, isStale, type McpServer, newestVersion } from './mcp'
 import { formatElapsed, type Holder, ownerOf, ranges, reservationText, type SlotReading, slotOf } from './slots'
 import { formatAge, formatClock, waitingText } from './todo'
 import { type NoteAnswer, notesOf, survivors, type Wait, waitRows } from './waits'
@@ -41,6 +42,9 @@ export type Board = {
   answers?: ReadonlyMap<number, AnswerReading>
   // Who the waits are on, as waitOwnerOf reads it.
   owner: string
+  // Each listed session's burl-mcp servers by pid (REVIEW 1605). Absent or empty
+  // draws the board exactly as before the marker.
+  mcp?: ReadonlyMap<number, readonly McpServer[]>
 }
 
 // Pads to `width`, or cuts to it with `~` as the last cell, as the frames do.
@@ -259,12 +263,66 @@ function waitList(board: Board, rows: readonly FleetRow[], width: number, now: n
   return lines
 }
 
+// REVIEW 1605: where the marker's cell starts. Wide, it is the last 7 of the 104
+// columns the frame draws (board-mcp-default.svg); narrow, it follows the model
+// (board-mcp-narrow.svg).
+const MCP_WIDE_AT = 93
+const MCP_NARROW_AT = 40
+
+type Mark = { cell: string }
+
+// `1.73` for `1.73.0`; the whole version when the short form would hide the
+// difference from the reference.
+function shortVersion(version: string, reference: string): string {
+  const short = (v: string) => v.split('.').slice(0, 2).join('.')
+
+  return short(version) === short(reference) ? version : short(version)
+}
+
+// A seat's marker: its oldest stale server and how many are stale. Each
+// seat is held against the newest version any listed seat runs, a superseded
+// server not counting on either side (mcp.ts, isStale). Null while nothing is
+// stale, so the quiet fleet draws as it always has.
+function marksOf(board: Board): { reference: string; marks: Map<number, Mark> } | null {
+  const live = [...(board.mcp ?? new Map<number, readonly McpServer[]>()).values()].flat().filter(server => server.role !== 'superseded')
+  const reference = newestVersion(live)
+  if (reference === null) return null
+  const marks = new Map<number, Mark>()
+  for (const row of board.rows) {
+    const stale = (board.mcp?.get(row.pid) ?? []).filter(server => isStale(server, reference))
+    if (stale.length === 0) continue
+    const oldest = stale.reduce((a, b) => ((compareVersions(b.version, a.version) ?? 0) < 0 ? b : a))
+    marks.set(row.pid, { cell: `${shortVersion(oldest.version as string, reference)} x${stale.length}` })
+  }
+
+  return marks.size === 0 ? null : { reference, marks }
+}
+
+function footerText(seats: number, reference: string): string {
+  const who = seats === 1 ? '1 seat runs' : `${seats} seats run`
+
+  return `${who} an older burl-mcp (newest running ${reference.split('.').slice(0, 2).join('.')}): fleet-mcp.sh lists them; /mcp, Reconnect`
+}
+
+function withMark(line: Line, mark: Mark | undefined): Line {
+  return mark === undefined ? line : endWith(line, MCP_NARROW_AT, mark.cell, 'warn')
+}
+
+// `line` cut to `at` cells, padded to it, and ended with `text` in `tone`.
+function endWith(line: Line, at: number, text: string, tone: Tone): Line {
+  const kept = clip(line, at)
+  const used = kept.reduce((sum, segment) => sum + cellsOf(segment.text), 0)
+
+  return [...kept, { text: ' '.repeat(at - used) + text, tone }]
+}
+
 const EMPTY = [
   'No other seats.',
   'A seat appears here when its session starts, whether or not the mod runs in it.',
 ]
 
 function wide(board: Board, rows: FleetRow[], width: number, now: number): Line[] {
+  const marked = marksOf(board)
   const busy = rows.filter(row => row.status === 'busy').length
   const idle = rows.filter(row => row.status === 'idle').length
   const counts = `${plural(rows.length, 'seat', 'seats')} | ${busy} busy | ${idle} idle`
@@ -276,7 +334,9 @@ function wide(board: Board, rows: FleetRow[], width: number, now: number): Line[
     ],
     ...slotLines(board, width, now),
     [],
-    [{ text: 'SEAT                   PANE MODEL     STATE       LANE               TODO  PROGRESS', tone: 'dim' }],
+    marked === null
+      ? [{ text: 'SEAT                   PANE MODEL     STATE       LANE               TODO  PROGRESS', tone: 'dim' }]
+      : endWith([{ text: 'SEAT                   PANE MODEL     STATE       LANE               TODO  PROGRESS', tone: 'dim' }], MCP_WIDE_AT, 'MCP', 'dim'),
   ]
   for (const row of rows) {
     const binding = row.seat?.seat.binding ?? null
@@ -287,20 +347,19 @@ function wide(board: Board, rows: FleetRow[], width: number, now: number): Line[
       { text: fit(row.seat === null ? '?' : shortModel(row.seat.seat.model), 10), tone: 'text' },
       { ...state, text: fit(state.text, 12) },
     ]
+    const mark = marked?.marks.get(row.pid)
+    const first = (line: Line) => clip(mark === undefined ? line : endWith(line, MCP_WIDE_AT, mark.cell, 'warn'), width)
     if (binding === null) {
-      lines.push(clip([...head, { text: '- no todo bound', tone: 'dim' }], width))
+      lines.push(first([...head, { text: '- no todo bound', tone: 'dim' }]))
       continue
     }
     lines.push(
-      clip(
-        [
-          ...head,
-          { text: fit(binding.lane, 19), tone: 'text' },
-          { text: fit(String(binding.noteId), 6), tone: 'text' },
-          ...progress(board, binding.noteId, 7, now),
-        ],
-        width,
-      ),
+      first([
+        ...head,
+        { text: fit(binding.lane, 19), tone: 'text' },
+        { text: fit(String(binding.noteId), 6), tone: 'text' },
+        ...progress(board, binding.noteId, 7, now),
+      ]),
     )
     const next = board.note(binding.noteId).reading?.next
     if (next !== undefined && next !== null) {
@@ -329,11 +388,13 @@ function wide(board: Board, rows: FleetRow[], width: number, now: number): Line[
       width,
     ),
   )
+  if (marked !== null) lines.push(clip([{ text: footerText(marked.marks.size, marked.reference), tone: 'warn' }], width))
 
   return lines
 }
 
 function narrow(board: Board, rows: FleetRow[], width: number, now: number): Line[] {
+  const marked = marksOf(board)
   const busy = rows.filter(row => row.status === 'busy').length
   // Wide enough for the longest status and a space, so the model column
   // lines up when a raw status is longer than busy or idle.
@@ -355,12 +416,15 @@ function narrow(board: Board, rows: FleetRow[], width: number, now: number): Lin
     const state = states.get(row.pid) as Segment
     lines.push(
       clip(
-        [
+        withMark(
+          [
           { text: fit(row.name ?? `pid ${row.pid}`, 22), tone: row.pid === board.ownPid ? 'self' : 'text' },
           { text: `${(row.pane ?? '?').padStart(3)} `, tone: 'text' },
           { text: fit(state.text, stateWidth), tone: state.tone },
           { text: row.seat === null ? '?' : shortModel(row.seat.seat.model), tone: 'dim' },
-        ],
+          ],
+          marked?.marks.get(row.pid),
+        ),
         width,
       ),
     )
