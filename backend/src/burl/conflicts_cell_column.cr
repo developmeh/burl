@@ -61,5 +61,30 @@ module Burl
         cell
       end
     end
+
+    # A cell row's neighbours the drain merged, by column name: those
+    # whose value only the copy changed, then those only home changed.
+    # A cell the same drain queued for this row is in neither list,
+    # answered or not: both copies changed it, which neither test passes.
+    private def self.merged_cells(cell : Int32,
+                                  base : String?, mine : String?, theirs : String,
+                                  row : TableCells::Row?) : {Array(String), Array(String)}
+      from_theirs = [] of String
+      from_mine = [] of String
+      return {from_theirs, from_mine} unless base && mine
+      BurlMd::TableSource.cell_count(base).times do |i|
+        next if i == cell
+        b = BurlMd::TableSource.cell(base, i)
+        m = BurlMd::TableSource.cell(mine, i)
+        t = BurlMd::TableSource.cell(theirs, i)
+        name = row ? TableCells.column(row, i) : "column #{i + 1}"
+        if b == m && b != t
+          from_theirs << name
+        elsif b == t && b != m
+          from_mine << name
+        end
+      end
+      {from_theirs, from_mine}
+    end
   end
 end

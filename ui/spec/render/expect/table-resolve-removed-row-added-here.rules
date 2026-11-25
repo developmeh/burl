@@ -1,0 +1,18 @@
+# Plan 1009, TABLE-REMAP-REMOVED, frame N1 (review 1823, Paul answered A): a row added with
+# text in a column the copy removed. The row docs is already in the table under
+# Version, Status and Due; its Owner text waits here as one cell conflict.
+# The side holding the text, if chosen, keeps it as one extra unnamed cell.
+mode Conflicts
+conflicts_queued 1
+conflict_index 0
+conflict_note Releases
+conflict_scalar false
+
+conflict_subject Releases - one table cell: row docs, Owner (a column the copy removed)
+conflict_base (the row is new)
+conflict_mine Paul
+conflict_theirs (no Owner column)
+
+conflict_cell_note The rest of the row is already in the table, under its own columns. Choosing changes Owner only: Keep mine keeps Paul as an extra cell.
+conflict_columns_differ
+body_drawn Release tracker\n\n3 rows   -   ^ or v beside a name sorts by itfilter:[ + row ]\nVersionStatusDue^v^v^v\nv1.69.0open2026-11-07\nv1.68.1done2026-11-01\ndocsopen2026-11-28\nΣΣΣ

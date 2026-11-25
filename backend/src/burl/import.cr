@@ -3847,6 +3847,9 @@ module Burl
         adopt = adopt_theirs_order?(sid, base_order, mine_rows, their_rows)
 
         table_rows = table_rows_on_every_side(set, clauses, base_by, base_order, mine_rows, their_rows)
+        # Rows a removed column's text was written into skip the text merge below
+        # and are asked about whole (TABLE-REMAP-REMOVED).
+        removed_cells = removed_cell_rows(set, clauses, base_by, base_order, mine_rows, their_rows)
 
         kept = [] of BlockRow
         mine_rows.each do |mine|
@@ -3879,7 +3882,7 @@ module Burl
                 queue_block(sid, mine.stable_id, base, mine, theirs, set,
                   cell: cell, preview: TableCells.label(table_row, cell))
               end
-            elsif base && !clauses && (merged = Diff3.merge(base.text, mine.text, theirs.text))
+            elsif base && !clauses && !removed_cells.includes?(mine.stable_id) && (merged = Diff3.merge(base.text, mine.text, theirs.text))
               kept << BlockRow.new(mine.stable_id, here, merged, nil)
               @merged_lines << mine.stable_id if set == GUIDANCE_SET_BODY
             else
@@ -3922,6 +3925,30 @@ module Burl
         found
       end
 
+      # The body rows of a table on every side that one copy removed a
+      # column from while the other changed the row's cell in it
+      # (`TableCells.removed_cell_written?`). Body only, as above.
+      private def removed_cell_rows(set : String, clauses : Bool,
+                                    base_by : Hash(String, Merkle::BlockObject), base_order : Array(String),
+                                    mine_rows : Array(BlockRow), their_rows : Array(TheirBlock)) : Set(String)
+        found = Set(String).new
+        return found if set != GUIDANCE_SET_BODY || clauses
+        base_rows = TableCells.rows(base_order.map { |id| {id, base_by[id].text} })
+        their_table_rows = TableCells.rows(their_rows.map { |r| {r.stable_id, r.text} })
+        theirs_by = their_rows.index_by(&.stable_id)
+        mine_table_rows = TableCells.rows(mine_rows.map { |r| {r.stable_id, r.text} })
+        mine_rows.each do |mine|
+          id = mine.stable_id
+          next unless (b = base_rows[id]?) && (m = mine_table_rows[id]?) && (t = their_table_rows[id]?)
+          base = base_by[id]
+          theirs = theirs_by[id]
+          next if mine.rich_spans || theirs.rich_spans
+          next if mine.text == theirs.text || mine.text == base.text || theirs.text == base.text
+          found << id if TableCells.removed_cell_written?(base.text, mine.text, theirs.text, b.header, m.header, t.header)
+        end
+        found
+      end
+
       # A table whose columns a copy moved: its lines on base and both
       # copies laid out in one column order by column identity, so the
       # tiers in `#merge_rows` merge cell with cell (plan 1009, TABLE-REMAP
@@ -3937,6 +3964,7 @@ module Burl
           mine_rows.map { |r| {r.stable_id, r.text, r.rich_spans} },
           their_rows.map { |r| {r.stable_id, r.text, r.rich_spans} })
         @declined_reorders << sid if plan.declined
+        queue_held_cells(sid, plan)
         return {base_by, mine_rows, their_rows} if plan.empty?
         @remapped.concat(plan.base.keys).concat(plan.mine.keys).concat(plan.theirs.keys)
         {
@@ -3944,6 +3972,24 @@ module Burl
           mine_rows.map { |r| plan.mine[r.stable_id]?.try { |t| r.copy_with(text: t) } || r },
           their_rows.map { |r| plan.theirs[r.stable_id]?.try { |t| r.copy_with(text: t) } || r },
         }
+      end
+
+      # An added row with text in a column the other copy removed went into
+      # the table without it; each such cell is one cell conflict (plan 1009,
+      # TABLE-REMAP-REMOVED; review 1823, N1 and N2). `TableCells::Held` says
+      # how the two sides are stored.
+      private def queue_held_cells(note_sid : String, plan : TableRemap::Plan) : Nil
+        plan.held.each do |line_sid, held|
+          laid = (held.side == :mine ? plan.mine : plan.theirs)[line_sid]
+          label = BurlMd::TableSource.cell(laid, 0) || ""
+          laid_hash = @store.store_block!(line_sid, laid, nil).hash
+          held.cells.each do |(index, column, text)|
+            text_hash = @store.store_block!(line_sid, TableCells::Held.encode(column, text), nil).hash
+            mine_hash, theirs_hash = held.side == :mine ? {text_hash, laid_hash} : {laid_hash, text_hash}
+            queue(note_sid, line_sid, nil, mine_hash, theirs_hash, "row #{label}: #{column}",
+              GUIDANCE_SET_BODY, cell: index)
+          end
+        end
       end
 
       # Whose ordering the blocks both sides still hold end up with —
