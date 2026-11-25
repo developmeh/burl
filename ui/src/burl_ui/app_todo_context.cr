@@ -929,7 +929,10 @@ module Burl
       # LINKS OUT rows had a strip along its top edge that flushed the
       # body and left `EditBody` instead of taking the click.
       private def todo_active_top : Int32
-        top = context_todo_top + ROW_HEIGHT
+        # From the header, not the row under it: the chevron on it is this
+        # section's own control (#493), and a press there that left the editor
+        # first would hide the section it was meant to collapse (plan 285).
+        top = context_todo_top
         if @todo_due_picker
           _, cy, _, _ = todo_calendar_bounds
           top = {top, cy - 1}.min

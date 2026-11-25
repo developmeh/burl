@@ -796,3 +796,15 @@ describe "the footer bell in Mode::EditBody (plan 369 slice 2)" do
     gesture(500, FOOTER_Y, right_pressed: true, on_footer_bell: true).should eq Gesture::Ignore
   end
 end
+
+describe "the Updates view's row menu in Mode::Tree (plan 285, REVIEW 1698)" do
+  it "routes a right press in the body pane to the view while it is up" do
+    Burl::UI::PressRoute.tree_press(*IN_BODY, left_pressed: false, right_pressed: true, panes: PANES,
+      in_body_pane: true, on_search_surface: false, updates_shown: true).should eq TreePress::RightUpdates
+  end
+
+  it "leaves the same press to the tree machine with the view closed" do
+    Burl::UI::PressRoute.tree_press(*IN_BODY, left_pressed: false, right_pressed: true, panes: PANES,
+      in_body_pane: true, on_search_surface: false, updates_shown: false).should eq TreePress::TreeMouse
+  end
+end

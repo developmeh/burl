@@ -251,7 +251,10 @@ module Burl
         # to whichever is smaller of the section's own bottom and
         # `content_h`, which a single `Rect#contains_y?` cannot express.
         return false unless @panes.context.contains_x?(px)
-        top = context_extension_top + ROW_HEIGHT
+        # From the header, not the row under it: the chevron on it is this
+        # section's own control (#493), and a press there that left the editor
+        # first would hide the section it was meant to collapse (plan 285).
+        top = context_extension_top
         bottom = {context_extension_top + context_extension_height, content_h}.min
         py >= top && py < bottom
       end

@@ -78,3 +78,121 @@ describe "Burl::UI::App's scripted click and a real press" do
     end
   end
 end
+
+class Burl::UI::App
+  def crs_edit! : Nil
+    @actions["edit-body"].call
+  end
+
+  def crs_mode : Mode
+    @mode
+  end
+
+  def crs_right_click(x : Int32, y : Int32) : Nil
+    scripted_right_click(x, y)
+  end
+
+  def crs_menu_open? : Bool
+    @mode == Mode::ContextMenu || @mode == Mode::SpellMenu
+  end
+
+  def crs_tree_row_point : {Int32, Int32}
+    {@panes.tree.x + 40, PANEL_Y + views_band_h + ROW_HEIGHT // 2}
+  end
+
+  def crs_footer_point : {Int32, Int32}
+    {@panes.body.x + 20, content_h + 4}
+  end
+
+  def crs_edit_route(x : Int32, y : Int32, left : Bool, right : Bool) : Burl::UI::PressRoute::Gesture
+    edit_body_press(x, y, left, right).gesture
+  end
+end
+
+# The editor's half (plan 285, REVIEW 1698, follow-up). A real press while
+# the caret is in the body goes through `PressRoute.body_gesture` first: a
+# press on a tree row leaves the editor and then clicks, a press on a dead
+# strip leaves it, a right-click on a dead strip does nothing.
+describe "Burl::UI::App's scripted click in the editor and a real press" do
+  it "leaves the editor, as a real press on a tree row does" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      a = notes.create(nil, "Work", "")
+      c = notes.create(a.id, "Active", "text")
+      app = Burl::UI::App.new(notes, db)
+      app.crs_setup(c.id)
+      app.crs_edit!
+      app.crs_mode.should eq Burl::UI::App::Mode::EditBody # the fixture fired
+      x, y = app.crs_tree_row_point
+      app.crs_click(x, y)
+      app.crs_mode.should eq Burl::UI::App::Mode::Tree
+    end
+  end
+
+  it "leaves the editor on the footer, as a real press there does, and clicks nothing" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      c = notes.create(nil, "Active", "text")
+      app = Burl::UI::App.new(notes, db)
+      app.crs_setup(c.id)
+      app.crs_edit!
+      x, y = app.crs_footer_point
+      app.crs_click(x, y)
+      app.crs_mode.should eq Burl::UI::App::Mode::Tree
+    end
+  end
+
+  it "does nothing for a right-click the real route drops in the editor" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      c = notes.create(nil, "Active", "text")
+      app = Burl::UI::App.new(notes, db)
+      app.crs_setup(c.id)
+      app.crs_edit!
+      x, y = app.crs_footer_point
+      app.crs_edit_route(x, y, false, true).should eq Burl::UI::PressRoute::Gesture::Ignore # the fixture fired
+      before = app.crs_state
+      app.crs_right_click(x, y)
+      app.crs_state.should eq before
+      app.crs_menu_open?.should be_false
+    end
+  end
+
+  it "still opens the tree menu for a right-click on a tree row in Tree mode" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      c = notes.create(nil, "Active", "text")
+      app = Burl::UI::App.new(notes, db)
+      app.crs_setup(c.id)
+      x, y = app.crs_tree_row_point
+      app.crs_right_click(x, y)
+      app.crs_menu_open?.should be_true
+    end
+  end
+end
+
+class Burl::UI::App
+  def crs_type!(text : String) : Nil
+    @body_editor.insert_text(text)
+  end
+end
+
+describe "Burl::UI::App's scripted right-click and a real press" do
+  # A real right-click on a tree row while the caret is in the body leaves
+  # the editor first (`LeaveAndRightClick`), which saves what was typed.
+  it "leaves the editor, saving what was typed, before it opens the tree menu" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      c = notes.create(nil, "Active", "text")
+      app = Burl::UI::App.new(notes, db)
+      app.crs_setup(c.id)
+      app.crs_edit!
+      app.crs_type!("typed ")
+      notes.find(c.id).not_nil!.body.should_not contain("typed") # the fixture fired: not saved yet
+      x, y = app.crs_tree_row_point
+      app.crs_right_click(x, y)
+      app.crs_menu_open?.should be_true
+      notes.find(c.id).not_nil!.body.should contain("typed")
+    end
+  end
+end

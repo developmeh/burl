@@ -1,0 +1,11 @@
+# Plan 285, Q15 (REVIEW 1604 item 15): the click chose `Yes` and moved
+# `No` off in one write, and Ctrl+Z in the reading view takes that answer
+# back as one step. `body_text` is the proof it was the answer undone, not
+# a tree verb (there is none on the stack), and the footer says so.
+mode Tree
+format markdown
+rows 6
+selected 3
+row 3 title A nested note
+body_text ## Ship it? {single}\n\n- [ ] Yes\n- [x] No\n- [ ] Later
+footer_file answer undone

@@ -5293,6 +5293,7 @@ question-click-closes	expand-all,down,down,down,edit-body,select-all,clipboard:#
 # never does -- this is the frame that proves the click reached
 # burl-md's edit rather than a box toggle.
 question-click-moves-single	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [x] No\n- [ ] Later,paste,escape,click:422:104
+question-undo-answer	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [x] No\n- [ ] Later,paste,escape,click:422:104,undo
 
 # An answer ticked by hand in the editor stays as typed (path 2): the
 # leave pass stamps every box on a row the person wrote, and skips a
@@ -5717,11 +5718,17 @@ calendar-too-small	expand-all,down,down,down,down,down,edit-body,select-all,clip
 # 800x450 window. The section collapses to its header and everything
 # under it moves up by two rows, which is the whole point of the
 # gesture and the thing a golden can show and a rule cannot.
-context-section-collapsed	expand-all,down,edit-body,click:650:85
+# The trailing `edit-body` (here and on the next scenario): a press on a CONTEXT
+# chevron of a list section is a click-away that leaves the editor first
+# (`PressRoute.body_gesture`, `LeaveAndClick`), and a scripted `click:` takes that
+# arm too (plan 285, REVIEW 1698), so the frame is reached by leaving, clicking,
+# and re-entering -- the sequence a person can perform. The mode-gated
+# sections' headers are controls and do not leave (context-section-controls-collapsed).
+context-section-collapsed	expand-all,down,edit-body,click:650:85,edit-body
 # The same click twice. This frame must be identical to
 # `context-backlinks` -- the toggle is its own inverse, and the two
 # goldens being byte-identical is the assertion.
-context-section-toggled-back	expand-all,down,edit-body,click:650:35,click:650:35
+context-section-toggled-back	expand-all,down,edit-body,click:650:35,click:650:35,edit-body
 # A section of *controls* collapsed, which is the case the three
 # mode-gated sections make different: REFLOW's two button rows go away
 # with the chevron, and `#place_reflow_buttons!` is not reached, so

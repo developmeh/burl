@@ -361,6 +361,10 @@ module Burl
       NOTHING_TO_UNDO         = "nothing to undo"
       NOTHING_TO_UNDO_DROPPED = "nothing to undo#{SEPARATOR}another program changed the notes"
       NOTHING_TO_REDO         = "nothing to redo"
+      # Ctrl+Z in the reading view took back the newest edit, a question's
+      # answer (plan 285, Q15).
+      ANSWER_UNDONE = "answer undone"
+      ANSWER_REDONE = "answer redone"
 
       def self.linked_notes(count : Int32, title : String) : String
         %(linked #{note_count(count.to_i64)} to "#{title}")
