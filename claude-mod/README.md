@@ -56,6 +56,12 @@ Start Claude Code that way each time you want the mod. Running the install
 command again replaces the installed copy. It never changes `~/.claude` or
 any Claude Code setting.
 
+The mod publishes each seat's file under `~/.claude/burl-mod/seats` and reads
+Claude Code's own `sessions` folder beside it. A session started with
+`CLAUDE_CONFIG_DIR` set uses that folder in place of `~/.claude`, for both. The
+build slots stay under `~/.claude/burl-slots`, where `burl-buildslot.sh`
+writes them.
+
 The folder above `claude-mod` is also a plugin marketplace, so Claude
 Code's plugin manager can install the mod from there instead, and every
 session then starts with it. The command

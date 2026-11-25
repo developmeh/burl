@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { readSeats, type SeatFile, type SeatIo, type SeatRow, startTimeOf } from '../hooks/seats'
+import { readSeats, type SeatFile, type SeatIo, type SeatRow, seatsDir, sessionsDir, startTimeOf, useConfigDir } from '../hooks/seats'
 
 const HOME = '/home/t'
 
@@ -116,5 +116,46 @@ describe('readSeats', () => {
     const rows = await readSeats(disk(files), HOME, 5000, none)
 
     expect(rows.size).toBe(0)
+  })
+})
+
+// A session started with CLAUDE_CONFIG_DIR keeps its sessions entry under that
+// folder, so the mod looks there and publishes its seat file beside it (836
+// backlog). Unset or empty is `~/.claude`, as it always was.
+describe('the Claude config folder', () => {
+  test('moves the sessions and the seats folders under CLAUDE_CONFIG_DIR', () => {
+    useConfigDir('/cfg/work')
+    try {
+      expect(sessionsDir(HOME)).toBe('/cfg/work/sessions')
+      expect(seatsDir(HOME)).toBe('/cfg/work/burl-mod/seats')
+    } finally {
+      useConfigDir(undefined)
+    }
+  })
+
+  test('is ~/.claude when unset or empty, and a later unset undoes an earlier set', () => {
+    for (const unset of [undefined, '']) {
+      useConfigDir('/cfg/work')
+      useConfigDir(unset)
+
+      expect(sessionsDir(HOME)).toBe('/home/t/.claude/sessions')
+      expect(seatsDir(HOME)).toBe('/home/t/.claude/burl-mod/seats')
+    }
+  })
+
+  test('lists a seat from the moved folders, and none from ~/.claude', async () => {
+    const files = {
+      '/cfg/work/burl-mod/seats/7.json': JSON.stringify(seat(7, '700')),
+      '/cfg/work/sessions/7.json': JSON.stringify({ pid: 7, procStart: '700', sessionId: 'session-7' }),
+      '/proc/7/stat': stat(7, '700'),
+    }
+    useConfigDir('/cfg/work')
+    try {
+      expect([...(await readSeats(disk(files), HOME, 5000, new Map())).keys()]).toEqual([7])
+    } finally {
+      useConfigDir(undefined)
+    }
+
+    expect([...(await readSeats(disk(files), HOME, 5000, new Map())).keys()]).toEqual([])
   })
 })

@@ -35,8 +35,26 @@ export type SeatIo = {
 // row is the last good reading, as old as `readAt` says.
 export type SeatRow = { seat: SeatFile; readAt: number; isHeld: boolean }
 
-export const seatsDir = (home: string) => `${home}/.claude/burl-mod/seats`
-export const sessionsDir = (home: string) => `${home}/.claude/sessions`
+// Where Claude Code keeps its state: `CLAUDE_CONFIG_DIR` when the session has one,
+// else `~/.claude`. The hooks that read `HOME` hand the variable here, so the
+// sessions entry and the seat file are looked for under the same folder. The
+// build slots stay under `~/.claude`: burl-buildslot.sh writes them there.
+let configDir: string | null = null
+export const useConfigDir = (dir: string | undefined) => {
+  configDir = dir === undefined || dir === '' ? null : dir
+}
+
+// `HOME`, after pointing the seat paths at `CLAUDE_CONFIG_DIR`: the one call the hooks that read `HOME` make.
+export async function homeDir($: { env: { get(name: string): Promise<string | undefined> } }) {
+  const home = await $.env.get('HOME')
+  useConfigDir(await $.env.get('CLAUDE_CONFIG_DIR'))
+  return home
+}
+
+const claudeDir = (home: string) => configDir ?? `${home}/.claude`
+
+export const seatsDir = (home: string) => `${claudeDir(home)}/burl-mod/seats`
+export const sessionsDir = (home: string) => `${claudeDir(home)}/sessions`
 
 // Field 22 of /proc/<pid>/stat, the start time in clock ticks since boot.
 // The second field is the command name in parentheses and may itself hold

@@ -17,7 +17,7 @@ import {
   socketsDirOf,
 } from './fleet'
 import { type McpServer, readMcpServers } from './mcp'
-import { type SeatIo, type SeatRow, seatsDir } from './seats'
+import { type SeatIo, type SeatRow, seatsDir, useConfigDir } from './seats'
 import { readSlots, type SlotReading, SLOTS_ABSENT, slotsDirOf } from './slots'
 import { notesOf } from './waits'
 import { readAnswer } from './wait-hooks'
@@ -109,6 +109,7 @@ const answers = new Map<number, AnswerReading>()
 async function list($: EngineInterface) {
   const found = await $.env.get('HOME')
   if (found === undefined) return
+  useConfigDir(await $.env.get('CLAUDE_CONFIG_DIR'))
   home = found
   const io = fsIo($, home, await $.env.get('BURL_MOD_SEATS_DIR'))
   if (ownPid === null) {
