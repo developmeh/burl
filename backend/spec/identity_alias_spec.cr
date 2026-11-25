@@ -124,6 +124,11 @@ describe "Burl::Identity::Alias (ID1-ALIAS)" do
           Burl::Notes.new(db.db, writer: Burl::Attribution.agent("burl-44")).set_body(note.id, "one\ntwo")
         end
         ex.is_a?(Burl::WriteRefused).should be_true
+        # The frame's words (REVIEW 1097, j2-identity-aliases mark 3), with the machine named
+        # by the root's name; the exception class and the key path are the signer's, so
+        # whatever handles a refused sign handles this one.
+        ex.message.should eq("lenovo's key is locked in ssh-agent. Run ssh-add, then retry.")
+        ex.key_path.should eq(key)
         notes.find(note.id).not_nil!.body.should eq(before)
         alias_counts(db).should eq(counts)
 

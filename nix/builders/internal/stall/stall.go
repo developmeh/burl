@@ -78,22 +78,37 @@ type source struct {
 // Run runs cmd, which must not have been started. stalled says the
 // watchdog killed it; otherwise err is cmd.Wait's (or cmd.Start's).
 func (w Watch) Run(cmd *exec.Cmd) (stalled bool, err error) {
+	// One line says whether the watchdog armed, and why not, so a log that
+	// goes silent shows whether it ever started (plan 1352, WAKEWAIT AC 6).
 	if w.Timeout <= 0 {
+		fmt.Fprintln(w.Report, "burl-buildslot: stall watchdog off: stall_timeout is 0")
 		return false, cmd.Run()
 	}
 	var sources []*source
+	var seen []os.FileInfo
 	for _, f := range []*os.File{w.Out, w.Err} {
 		if f == nil {
 			continue
 		}
-		if st, err := f.Stat(); err == nil && st.Mode().IsRegular() {
-			sources = append(sources, &source{path: fmt.Sprintf("/proc/self/fd/%d", f.Fd()), output: true})
+		st, err := f.Stat()
+		if err != nil || !st.Mode().IsRegular() {
+			continue
 		}
+		dup := false
+		for _, s := range seen {
+			dup = dup || os.SameFile(s, st) // stdout and stderr on one file are one file // rule:stalldedupe
+		}
+		if dup {
+			continue
+		}
+		seen = append(seen, st)
+		sources = append(sources, &source{path: fmt.Sprintf("/proc/self/fd/%d", f.Fd()), output: true})
 	}
 	if len(sources) == 0 {
 		fmt.Fprintln(w.Report, "burl-buildslot: stall watchdog off: no log file to watch (stdout and stderr are not files)")
 		return false, cmd.Run()
 	}
+	fmt.Fprintf(w.Report, "burl-buildslot: stall watchdog on: %d s, watching %d file(s)\n", int(w.Timeout.Seconds()), len(sources)) // rule:stallbeat
 	if w.Poll <= 0 {
 		w.Poll = min(w.Timeout/4, 30*time.Second)
 	}

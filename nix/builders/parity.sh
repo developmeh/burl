@@ -239,7 +239,9 @@ case_() {
       *) gc="NO SPILL PROBE ($probe) BEFORE THE COMMAND: $gc" ;;
     esac
   fi
-  norm() { sed -E 's/^(  [a-z0-9]+: (check )?)[0-9]+ /\1PID /; s/ at [^ ]*: / at DATE: /; s/ start=[0-9]+/ start=S/' "$1"; }
+  # The stall watchdog's "on" line is burl-route run's own: the wrapper has
+  # no watchdog, so the line is set aside, as the spill probe above is.
+  norm() { sed -E '/^burl-buildslot: stall watchdog on: /d; s/^(  [a-z0-9]+: (check )?)[0-9]+ /\1PID /; s/ at [^ ]*: / at DATE: /; s/ start=[0-9]+/ start=S/' "$1"; }
   if [ "$bt" != "$gt" ] || [ "$wc" != "$gc" ] || [ "$(norm "$H/wout")" != "$(norm "$H/gout")" ]; then
     echo "FAIL: $name: burl-route run differs from the wrapper"
     echo "  wrapper:        $bt"; echo "  burl-route run: $gt"
