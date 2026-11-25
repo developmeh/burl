@@ -643,6 +643,13 @@ module Burl
         entries << RaylibWidgets::PopupMenu::Entry.new("Held forks...", "held-forks")
         entries.concat([
           RaylibWidgets::PopupMenu::Entry.new("Settings", "settings"),
+          # "Decorate" (plan 186 slice 12 AC 1; REVIEW 1814, Paul 2026-11-25:
+          # "After Settings, as DM1 drew it", "Decorate", bare, "No key").
+          # It runs the same `decorate` action a script does, so the menu
+          # and the script enter one mode. Bare because the dots in this menu
+          # mean a dialog and this opens a mode Escape leaves, like Settings
+          # above it. No chord: the Alt-held column shows an empty cell here.
+          RaylibWidgets::PopupMenu::Entry.new("Decorate", "decorate"),
           # The view toggles, behind one row (Paul, REVIEW 1532 Q6, 2026-11-18:
           # "Option 2: a Show > row in place of Show note ids, opening both
           # toggles"), so a new toggle never pushes Help and Quit behind
@@ -1276,6 +1283,12 @@ module Burl
         # different mode with its own panel, and a File menu still marked
         # open underneath it would draw on the next frame.
         @file_menu.close
+        # `#enter_decorate!` takes the mode only from the tree, the body
+        # editor or the Search drawer, and the menu is `FileMenu`, so
+        # without this it returns and the row does nothing. The menu has
+        # just closed, so the keys are the tree's again (the line below
+        # does the same for rows that open nothing); Esc lands on the tree.
+        @mode = Mode::Tree if action == "decorate" && @mode == Mode::FileMenu
         act.call
         # A row that opens no mode and no menu of its own ("Save", "Show
         # note ids") would leave the keys with a menu that is no longer

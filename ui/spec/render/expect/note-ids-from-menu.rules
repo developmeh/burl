@@ -1,5 +1,5 @@
-# "Show note ids" chosen from the File menu with the keyboard: twelve
-# downs reach row 11, "Show >" under Settings, Enter opens its list
+# "Show note ids" chosen from the File menu with the keyboard: fourteen
+# downs reach row 13, "Show >" under Decorate, Enter opens its list
 # (REVIEW 1532 Q6), and a down and Enter dispatch its first row (#354).
 # The menu has closed and the tree draws its ids, so the menu's own
 # dispatch, not a script step, turned them on.
