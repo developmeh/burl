@@ -62,11 +62,6 @@ module Burl
         Chrome.border
       end
 
-      # How many change rows the panel lists before it stops and says how
-      # many it did not draw. A drain of a long-diverged copy can name
-      # hundreds; a panel that grew to fit them would stop being a panel.
-      MERGE_PREVIEW_MAX_ROWS = 6
-
       # The report this panel is showing, and the file it is about. Both
       # nil except in `Mode::MergePreview` -- set together by
       # `#preview_copy!` and cleared together on the way out, because a
@@ -367,10 +362,9 @@ module Burl
         # The method still returns the row, on the "each drawer says
         # where the next one starts" shape the other panels use, so a
         # future section below it has somewhere to begin.
-        draw_merge_preview_body(report, x,
-          y + MERGE_PREVIEW_TITLE_H + MERGE_PREVIEW_PAD, text_w)
-
         button_y = y + h - MERGE_PREVIEW_PAD - MERGE_PREVIEW_BUTTON_H
+        draw_merge_preview_body(report, x,
+          y + MERGE_PREVIEW_TITLE_H + MERGE_PREVIEW_PAD, text_w, button_y)
         half = (text_w - MERGE_PREVIEW_PAD) // 2
         apply = Raylib::Rectangle.new(
           x: (x + MERGE_PREVIEW_PAD).to_f32, y: button_y.to_f32,
@@ -378,8 +372,20 @@ module Burl
         cancel = Raylib::Rectangle.new(
           x: (x + MERGE_PREVIEW_PAD + half + MERGE_PREVIEW_PAD).to_f32, y: button_y.to_f32,
           width: half.to_f32, height: MERGE_PREVIEW_BUTTON_H.to_f32)
+        record_region("panel.merge_preview.buttons", apply.x.to_i, button_y,
+          text_w, MERGE_PREVIEW_BUTTON_H)
         @actions["merge-preview-apply"].call if Raygui.button(apply, "Apply") != 0
         @actions["escape"].call if Raygui.button(cancel, "Cancel") != 0
+      end
+
+      # Every line the panel draws below its title, drawn and recorded as a
+      # region of one line-height, so the `region_above` rule can say that
+      # none of them reaches the buttons (plan 412 PREVIEWOVERFLOW).
+      private def draw_preview_line(text : String, x : Int32, y : Int32, size : Int32,
+                                    color : Raylib::Color) : Nil
+        draw_text(text, x, y, size, color)
+        record_region("panel.merge_preview.line", x, y,
+          merge_preview_bounds[2] - 2 * MERGE_PREVIEW_PAD, MERGE_PREVIEW_LINE_H)
       end
 
       # One row of the report, cut to the panel's text width with the
@@ -397,7 +403,8 @@ module Burl
       # from. Returns the next free row on `#draw_serve_stopped`'s "each
       # drawer says where the next one starts" shape.
       private def draw_merge_preview_body(report : Burl::Import::Report,
-                                          x : Int32, row : Int32, text_w : Int32) : Int32
+                                          x : Int32, row : Int32, text_w : Int32,
+                                          limit : Int32) : Int32
         left = x + MERGE_PREVIEW_PAD
         # **Which file.** Written first and found missing by looking at
         # the first golden rather than by review: the panel said "Import
@@ -415,13 +422,13 @@ module Burl
           source = Footer.truncate_keeping("#{source} - a fork of \"", fork.note_title,
             "\", #{fork_note_count(fork.carried)}", text_w) { |s| measure_text(s, MENU_FONT_SIZE) }
         end
-        draw_text(source, left, row, MENU_FONT_SIZE, Palette.text)
+        draw_preview_line(source, left, row, MENU_FONT_SIZE, Palette.text)
         row += MERGE_PREVIEW_LINE_H
 
         summary = "#{report.notes.size} note change(s), " \
                   "#{report.block_change_count} block change(s), " \
                   "#{report.conflict_count} conflict(s)"
-        draw_text(summary, left, row, MENU_FONT_SIZE, Palette.text)
+        draw_preview_line(summary, left, row, MENU_FONT_SIZE, Palette.text)
         # ADR-0055 ruling 5, "Just a count": the attachments this drain
         # changes at home and the bytes that arrive, on its own line under
         # the counts. Left out at zero, so a drain with no attachment
@@ -429,14 +436,14 @@ module Burl
         attachments = attachment_line(report)
         if attachments
           row += MERGE_PREVIEW_LINE_H
-          draw_text(attachments, left, row, MENU_FONT_SIZE, Palette.text)
+          draw_preview_line(attachments, left, row, MENU_FONT_SIZE, Palette.text)
         end
         # Plan 285 SETTINGSCOUNT: the settings it changes, named, on the
         # next line, and left out at zero for the same reason.
         settings = settings_line(report)
         if settings
           row += MERGE_PREVIEW_LINE_H
-          draw_text(settings, left, row, MENU_FONT_SIZE, Palette.text)
+          draw_preview_line(settings, left, row, MENU_FONT_SIZE, Palette.text)
         end
         # Plan 412 F4a (`f4-fork-new-link`, mark 1): the link halves the
         # fork brings, counted, on the line under the others and left out
@@ -445,33 +452,49 @@ module Burl
         identity = report.identity_line
         if identity
           row += MERGE_PREVIEW_LINE_H
-          draw_text(identity, left, row, MENU_FONT_SIZE, Palette.text)
+          draw_preview_line(identity, left, row, MENU_FONT_SIZE, Palette.text)
         end
         row += MERGE_PREVIEW_LINE_H + MERGE_PREVIEW_LINE_H // 2
 
+        row = draw_merge_preview_rows(report, left, row, text_w, limit)
+        draw_merge_preview_tail(report, left, row + MERGE_PREVIEW_LINE_H // 2, text_w)
+      end
+
+      # The change rows and the "... and N more" line under them; returns
+      # the next free row.
+      private def draw_merge_preview_rows(report : Burl::Import::Report, left : Int32,
+                                          row : Int32, text_w : Int32, limit : Int32) : Int32
+        fork = report.fork
         # Notes then blocks, sharing one budget rather than a budget
         # each: a drain that renames forty notes and a drain that
         # rewrites forty lines are the same amount of panel, and giving
         # each list its own cap would let one of them push the base line
         # off the bottom.
         #
-        # A fork's preview has one more line under the rows, so it lists
-        # one row fewer: the panel's height is fixed, and the base line
-        # must not move down onto the buttons. A fork whose folder was not
-        # found has a second line, and one row fewer again.
-        budget = MERGE_PREVIEW_MAX_ROWS - (fork ? 1 : 0) - (fork.try(&.linked_unidentified) ? 1 : 0) -
-                 (attachments ? 1 : 0) - (settings ? 1 : 0) - (identity ? 1 : 0)
+        # The rows get what is left between the header lines above them and
+        # the lines below them, measured against the buttons' top (`limit`)
+        # rather than counted by hand: the count had no line for "... and N
+        # more", and a fork with four changes and a link row drew its base
+        # line under Apply and Cancel (plan 412 PREVIEWOVERFLOW). When every
+        # row fits they all draw; when not, the last line that fits is the
+        # "and N more" line, so it is always visible.
+        below = MERGE_PREVIEW_LINE_H // 2 + MERGE_PREVIEW_LINE_H +
+                (fork ? MERGE_PREVIEW_LINE_H : 0) +
+                (fork.try(&.linked_unidentified) ? MERGE_PREVIEW_LINE_H : 0)
+        fit = (limit - row - below) // MERGE_PREVIEW_LINE_H
+        total = report.notes.size + report.blocks.size + report.identity_links.size
+        budget = total <= fit ? total : {fit - 1, 0}.max
         shown = 0
         report.notes.each do |change|
           break if shown >= budget
-          draw_text(merge_preview_row(change.kind, change.title, text_w), left, row,
+          draw_preview_line(merge_preview_row(change.kind, change.title, text_w), left, row,
             MENU_FONT_SIZE, Palette.text)
           row += MERGE_PREVIEW_LINE_H
           shown += 1
         end
         report.blocks.each do |change|
           break if shown >= budget
-          draw_text(merge_preview_row(change.kind, merge_preview_block_text(change), text_w),
+          draw_preview_line(merge_preview_row(change.kind, merge_preview_block_text(change), text_w),
             left, row, MENU_FONT_SIZE, Palette.text)
           row += MERGE_PREVIEW_LINE_H
           shown += 1
@@ -480,18 +503,18 @@ module Burl
         # under the note and line rows and out of the same budget.
         report.identity_links.each do |link|
           break if shown >= budget
-          draw_text(merge_preview_row("link", "#{link.name}: #{link.row_text}", text_w),
+          draw_preview_line(merge_preview_row("link", "#{link.name}: #{link.row_text}", text_w),
             left, row, MENU_FONT_SIZE, Palette.text)
           row += MERGE_PREVIEW_LINE_H
           shown += 1
         end
         remaining = report.notes.size + report.blocks.size + report.identity_links.size - shown
         if remaining > 0
-          draw_text("  ... and #{remaining} more", left, row, MENU_FONT_SIZE, Palette.muted)
+          draw_preview_line("  ... and #{remaining} more", left, row, MENU_FONT_SIZE, Palette.muted)
+          record_region("panel.merge_preview.more", left, row, text_w, MERGE_PREVIEW_LINE_H)
           row += MERGE_PREVIEW_LINE_H
         end
-
-        draw_merge_preview_tail(report, left, row + MERGE_PREVIEW_LINE_H // 2, text_w)
+        row
       end
 
       # The lines under the rows: a fork's two notes about what it left
@@ -500,15 +523,15 @@ module Burl
       private def draw_merge_preview_tail(report : Burl::Import::Report,
                                           left : Int32, row : Int32, text_w : Int32) : Int32
         if fork = report.fork
-          draw_text(fork_outside_line(fork.outside), left, row, MENU_FONT_SIZE, Palette.muted)
+          draw_preview_line(fork_outside_line(fork.outside), left, row, MENU_FONT_SIZE, Palette.muted)
           row += MERGE_PREVIEW_LINE_H
           if fork.linked_unidentified
-            draw_text(Footer.truncate(FORK_LINKED_UNIDENTIFIED, text_w) { |s| measure_text(s, MENU_FONT_SIZE) },
+            draw_preview_line(Footer.truncate(FORK_LINKED_UNIDENTIFIED, text_w) { |s| measure_text(s, MENU_FONT_SIZE) },
               left, row, MENU_FONT_SIZE, Palette.muted)
             row += MERGE_PREVIEW_LINE_H
           end
         end
-        draw_text(base_line(report), left, row, MENU_FONT_SIZE, Palette.muted)
+        draw_preview_line(base_line(report), left, row, MENU_FONT_SIZE, Palette.muted)
         row + MERGE_PREVIEW_LINE_H
       end
 

@@ -3135,6 +3135,22 @@ class Rules
             end
           end
         end
+      when "region_above"
+        # `region_above <upper> <lower>`: every rectangle drawn under
+        # `upper` ends at or above the top of every rectangle under
+        # `lower`, such as the import preview's lines and its buttons
+        # (plan 412 PREVIEWOVERFLOW). A name with no rectangle fails, so
+        # the rule cannot pass by drawing nothing.
+        above_upper = @manifest.regions.select { |r| r.name == parts[1] }
+        above_lower = @manifest.regions.select { |r| r.name == parts[2] }
+        check "region_above #{parts[1]}: no rectangle was drawn under that name" { !above_upper.empty? }
+        check "region_above #{parts[2]}: no rectangle was drawn under that name" { !above_lower.empty? }
+        above_top = above_lower.map { |r| r.bbox[1] }.min? || 0
+        above_upper.each do |r|
+          check "region_above #{parts[1]} at #{r.bbox} reaches y=#{r.bbox[1] + r.bbox[3]}, below the top of #{parts[2]} (y=#{above_top})" do
+            r.bbox[1] + r.bbox[3] <= above_top
+          end
+        end
       when "region_within"
         # `region_within <inner> <outer>`: every rectangle drawn under
         # `inner` lies wholly inside one rectangle drawn under `outer`,
