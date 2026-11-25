@@ -1,0 +1,7 @@
+# Plan 186 slice 12 AC 1, frame DC5 (REVIEW 1814): choosing "Decorate" from
+# the File menu closes the menu and puts the app in Decorate mode, the way
+# the `decorate` action does for a script. The mode line replaces the file
+# details in the footer, as in decorate-mode-up.
+mode Decorate
+menu none
+menu_highlight none

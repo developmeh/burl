@@ -12,8 +12,9 @@ selected 0
 mode FileMenu
 menu_chords New database...=Ctrl+N, Open database...=Ctrl+O, Save=Ctrl+S, Find=Ctrl+G, Search=Ctrl+Shift+F, Tasks=Ctrl+T, Settings=Ctrl+,
 #
-# With "Notices" (plan 285 SLICE 4) the menu is twenty rows and the harness
-# window holds nineteen, so page one ends at "Notices" and "More >", and
-# "Quit" with its chord is on page two: `file-menu-chords-more.rules`.
+# With "Notices" (plan 285 SLICE 4) and "Decorate" (plan 186 slice 12) the
+# menu is twenty-one rows and the harness window holds nineteen, so page one
+# ends at "Publish HTML..." and "More >", and "Quit" with its chord is on
+# page two: `file-menu-chords-more.rules`.
 
 region menu 0 12 179 418

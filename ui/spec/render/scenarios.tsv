@@ -1007,6 +1007,13 @@ file-menu-chords	file-menu,alt-down
 # Ctrl+Q (Up from the top row wraps to "More >", Enter opens it).
 file-menu-chords-more	file-menu,alt-down,file-menu-up,file-menu-enter
 
+# Plan 186 slice 12 AC 1 (REVIEW 1814, Paul 2026-11-25): "Decorate" is a row
+# after "Settings", so a person enters Decorate mode from the menu with no
+# script. F10 opens the menu with nothing highlighted, thirteen Downs reach
+# the Decorate row (the thirteenth row), and Return chooses it: the frame is
+# DC5, the mode up with the menu closed.
+file-menu-decorate	file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter
+
 # The File menu from the keyboard (plan 285 backlog, lane-menukeys).
 # F10 opens it, and Down, Up and Return dispatch these three actions
 # while it is open. It opens with no row highlighted, so every other
@@ -7789,7 +7796,7 @@ note-ids-on-selected	expand-all,down,down,note-ids-toggle
 note-ids-on-long-title	create-sibling,type:Quarterly planning notes for the distributed systems working group,rename-commit,up,note-ids-toggle
 note-ids-menu-off	file-menu,show-menu
 note-ids-menu-on	note-ids-toggle,file-menu,show-menu
-note-ids-from-menu	file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter,file-menu-down,file-menu-enter
+note-ids-from-menu	file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter,file-menu-down,file-menu-enter
 # The arms the scenarios above leave out (burl-support's break pass,
 # 2026-10-30): the armed archive question, whose width stops at the
 # cut, at the default window and at 500x300; the copy a drag carries,
@@ -8745,11 +8752,11 @@ seen-view-author-alias	expand-all,edit-body,select-all,clipboard:# Release check
 #
 # Two notices said by two steps, then the File menu's "Notices" row: the
 # dialog lists both, newest first, each with the harness clock. The empty
-# one reaches it through the File menu: Up twice from the top row lands on
-# "Notices" (the last row is "More >"), and Enter opens it, so the row's own
-# action is what is under test, with nothing said.
+# one reaches it through the File menu: Up from the top row lands on
+# "More >", Enter opens page two, and Down and Enter reach "Notices", so
+# the row's own action is what is under test, with nothing said.
 notices-history	expand-all,down,copy-note-ref,copy-note-ref-link,notices
-notices-empty	file-menu,file-menu-up,file-menu-up,file-menu-enter
+notices-empty	file-menu,file-menu-up,file-menu-enter,file-menu-down,file-menu-enter
 
 # --- plan 285 DESK-TREENAV: the tree's filter box (REVIEW 1681 and 1751) ---
 #

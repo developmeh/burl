@@ -90,7 +90,8 @@ describe "note ids in the tree (#354)" do
     with_settings_file do |db, _path|
       app = Burl::UI::App.new(Burl::Notes.new(db.db), db)
       labels = app.ni_file_menu_labels
-      labels.index!("Show >").should eq(labels.index!("Settings") + 1)
+      labels.index!("Decorate").should eq(labels.index!("Settings") + 1)
+      labels.index!("Show >").should eq(labels.index!("Decorate") + 1)
       labels.none?(&.ends_with?("note ids")).should be_true
       app.ni_show_labels.should contain("Show note ids")
 
