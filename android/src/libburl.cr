@@ -674,6 +674,21 @@ fun jni_kept_at = "Java_co_burl_droid_Engine_keptAt"(env : LibJNI::JNIEnv, this 
   end
 end
 
+# REVIEW 1744: Engine.changeAddress(newUrl, store, dir, key, raw, name): one
+# signed GET /host to the new address for the notebook in `dir`. "same"
+# when the home this notebook is paired with answers there (the pairing's
+# address is replaced, nothing else), "other" when it does not (nothing is
+# saved); an error, "No answer from ...", when nobody answers.
+fun jni_change_address = "Java_co_burl_droid_Engine_changeAddress"(env : LibJNI::JNIEnv, this : Void*, new_url : Void*, store : Void*,
+                                                                   dir : Void*, key : Void*, raw : Void*, name : Void*) : Void*
+  BurlJni.answer(env) do
+    signer = BurlJni.signer(env, key, raw, name)
+    moved = Burl::PhoneEngine.move_address(BurlJni.from_jstring(env, dir), BurlJni.from_jstring(env, store),
+      BurlJni.from_jstring(env, new_url), signer)
+    moved.same? ? "same" : "other"
+  end
+end
+
 # Engine.offerKept(baseUrl, appDir, store, key, raw, name): Engine.offer's
 # answer, asked with this phone's signature over the pairing it keeps for
 # the notebook home serves now, found again here, since another row's

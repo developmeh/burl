@@ -92,6 +92,44 @@ fun main() {
     check("a row matches its notebook by address, a trailing slash aside",
         Found.onPhone(Found.row("burl on nixos", "192.168.1.42", 7373, emptyMap())!!, listOf(recipes, plans)), plans)
 
+    // REVIEW 1744 (Paul, 2026-11-24, every question: the recommended
+    // option): the phone changes a notebook's home address, from a row
+    // above Remove in the card's menu (c1), one signed request deciding it.
+    val moving = Notebook("nb3", "Recipes", "Desk", "http://192.168.1.44:7373", "01a1rec")
+    val newer = "192.168.1.50:7373"
+    check("an address is shown without its scheme or a trailing slash", Notebooks.shown("http://192.168.1.50:7373/"), newer)
+    check("a typed address with no scheme is shown as typed", Notebooks.shown(newer), newer)
+    check("c1: the row's words", Notebooks.CHANGE_ROW, "Change home's address")
+    check("c2: the sheet says what Save does before it does it", Notebooks.addressChecks(moving),
+        "Checked with one signed request to the new address before it is saved. Until then the address stays 192.168.1.44:7373.")
+    check("c3: the line says who is asked", Notebooks.addressAsking(moving, newer), "Asking 192.168.1.50:7373 for Recipes…")
+    check("c3: the address stays until it answers", Notebooks.addressWaits(moving), "The address stays 192.168.1.44:7373 until it answers.")
+    check("c3: Save reads Checking…", Notebooks.CHECKING, "Checking…")
+    check("c4: the snackbar's title", Notebooks.CHANGED, "Home's address changed")
+    check("c4: the snackbar's line says the pairing is kept", Notebooks.addressChangedLine(moving, newer),
+        "Recipes syncs with Desk at 192.168.1.50:7373. Still paired.")
+    check("c5: a different home does not know this phone", Notebooks.addressOtherTitle(newer), "192.168.1.50:7373 does not know this phone")
+    check("c5: both possible reasons, as banner c7 says them", Notebooks.ADDRESS_OTHER_WHY,
+        "It serves another notebook there now, or this pairing was removed there.")
+    check("c5: nothing was saved", Notebooks.addressStays(moving), "The address stays 192.168.1.44:7373.")
+    check("c6: no answer", Notebooks.addressNoAnswerTitle(newer), "No answer from 192.168.1.50:7373")
+    check("c6: nothing changed", Notebooks.addressNoAnswerLine(moving), "Nothing changed. The address stays 192.168.1.44:7373.")
+    check("c8: a notebook that is not paired saves without a check", Notebooks.addressUnpaired(moving),
+        "Recipes asks for a code each sync, so there is nothing to sign with. The new address is saved without a check; the next sync tells you if it answers.")
+    check("c8: its snackbar does not claim a pairing", Notebooks.addressSavedLine(moving, newer), "Recipes syncs with Desk at 192.168.1.50:7373.")
+    check("none of the words says refused", listOf(Notebooks.addressChecks(moving), Notebooks.ADDRESS_OTHER_WHY,
+        Notebooks.addressOtherTitle(newer), Notebooks.addressNoAnswerLine(moving), Notebooks.addressUnpaired(moving))
+        .none { it.contains("refus", ignoreCase = true) }, true)
+    check("the engine's same answer is the pairing kept", Notebooks.moveOutcome("ok:same"), Notebooks.Move.SAME)
+    check("the engine's other answer is a different home", Notebooks.moveOutcome("ok:other"), Notebooks.Move.OTHER)
+    check("nobody answering is told apart from a failure",
+        Notebooks.moveOutcome("error:No answer from http://192.168.1.50:7373: nothing was sent. The host may not be serving."), Notebooks.Move.NO_ANSWER)
+    check("any other error is a failure", Notebooks.moveOutcome("error:http://x answered /host with no key"), Notebooks.Move.FAILED)
+    check("a failure keeps its words", Notebooks.moveProblem("error:http://x answered /host with no key"), "http://x answered /host with no key")
+    check("Save needs an address", Notebooks.canChange("  ", moving), false)
+    check("Save needs another address than the one it has", Notebooks.canChange("192.168.1.44:7373/", moving), false)
+    check("Save is on for a new address", Notebooks.canChange(newer, moving), true)
+
     if (failures > 0) {
         println("$failures check(s) failed")
         kotlin.system.exitProcess(1)

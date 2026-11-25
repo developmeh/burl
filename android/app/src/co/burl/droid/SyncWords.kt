@@ -246,6 +246,13 @@ object SyncWords {
         Why.REMOVE -> "Remove ›"
     }
 
+    // c7 (REVIEW 1744): the No answer banner, and only it, offers Change
+    // address beside Try again: the other banners' problems are not a wrong
+    // address, so each keeps its one action.
+    const val CHANGE_LABEL = "Change address"
+
+    fun offersChange(b: Banner): Boolean = b.why == Why.UNREACHABLE
+
     // " 1 answer waits; it cannot reach this home.", for a copy home
     // cannot merge: the answers wait, but not for this home.
     private fun cannotReach(pending: Int): String = when {

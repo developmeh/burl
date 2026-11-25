@@ -215,6 +215,50 @@ module Burl
       answer.status
     end
 
+    # REVIEW 1744 (Paul, 2026-11-24): the phone changes a paired notebook's
+    # home address. `Same` when the home at the new address is the one this
+    # notebook is paired with; `Other` when it is not.
+    enum AddressMove
+      Same
+      Other
+    end
+
+    # Asks the home at `new_url` one signed `GET /host`, the request a
+    # sync starts with, and reads nothing else, sends nothing and pulls
+    # nothing. The same home (the host key this notebook pinned, naming the
+    # notebook this pairing is for) keeps the pairing: the record's
+    # address, and nothing else in it, is replaced, so the next sync signs
+    # for the new address with the same key and needs no Accept. Another
+    # home or another notebook, or home answering 401 for this key (which
+    # cannot say which of those it is, as banner c7 says), is `Other` and
+    # saves nothing; 403 stopped is the one refusal that is the same home (it
+    # links this key and has stopped it), and is saved. Nobody answering
+    # raises `Serve::Client::Unreachable`
+    # and saves nothing. A notebook that is not paired has nothing to sign
+    # with, and is refused.
+    def self.move_address(dir : String, store : String, new_url : String, signer : Identity::Signs) : AddressMove
+      paired = paired(dir, store) || raise Refused.new("this notebook is not paired, so there is nothing to sign with")
+      credential = Serve::Client::Signed.new(signer, paired.host_fingerprint)
+      stopped = false
+      identity = begin
+        reach(new_url) { Serve::Client.identify(new_url, credential) }
+      rescue Serve::Client::Stopped
+        # 403 stopped: this home links this key for this notebook and has
+        # stopped it. Only that home answers so, and the notebook still
+        # reads "stopped" at the new address, as REVIEW 1744 frame c4 says.
+        stopped = true
+        nil
+      rescue Serve::Client::Refused
+        return AddressMove::Other
+      end
+      unless stopped
+        return AddressMove::Other unless identity && identity.fingerprint == paired.host_fingerprint && identity.notebook == paired.notebook
+      end
+      keep!(store, Paired.new(paired.home_fingerprint, paired.home_name, paired.home_public_key,
+        paired.host_fingerprint, new_url, paired.since, paired.notebook))
+      AddressMove::Same
+    end
+
     # The credential a paired notebook syncs with: `signer`, over the host
     # key pinned when it paired. No code. Refused when the notebook in
     # `dir` is not paired, so it never signs for a home that has not
