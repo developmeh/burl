@@ -221,6 +221,7 @@ class MobileViews(private val a: Activity, private val s: Screens) {
     // out (b3: "Not paired" has no why link).
     @SuppressLint("ClickableViewAccessibility")
     fun banner(title: String, line: String, onAction: (() -> Unit)?, onWhy: (() -> Unit)?, onClose: () -> Unit,
+               onChange: (() -> Unit)? = null,
                whyLabel: String = "Why it might not answer ›", actionLabel: String = "Try again"): View {
         val box = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
@@ -254,12 +255,21 @@ class MobileViews(private val a: Activity, private val s: Screens) {
             setPadding(s.dp(20), 0, s.dp(20), 0)
             setOnClickListener { onAction() }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, s.dp(36)).apply { marginEnd = s.dp(16) })
-        if (onWhy != null) actions.addView(s.text(whyLabel, 13f, Palette.WARN).apply {
+        if (onChange != null) actions.addView(s.text(SyncWords.CHANGE_LABEL, 14f, Palette.WARN, bold = true, gravity = Gravity.CENTER).apply {
+            background = s.rounded(Palette.BG, 18f, Palette.WARN)
+            setPadding(s.dp(20), 0, s.dp(20), 0)
+            setOnClickListener { onChange() }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, s.dp(36)).apply { marginEnd = s.dp(16) })
+        // With three controls the row would run past a 360 dp screen, so the why link moves to its own line
+        // below the two buttons (REVIEW 1744, c7).
+        val why = if (onWhy == null) null else s.text(whyLabel, 13f, Palette.WARN).apply {
             setPadding(0, s.dp(8), 0, s.dp(8))
             setOnClickListener { onWhy() }
-        })
+        }
+        if (why != null && onChange == null) actions.addView(why)
         if (actions.childCount > 0) box.addView(actions, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = s.dp(10) })
+        if (why != null && onChange != null) box.addView(why)
         return box
     }
 

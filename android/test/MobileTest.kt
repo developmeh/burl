@@ -302,6 +302,16 @@ fun main() {
         "pair with burl open on that machine", null, ADDR),
         "The machine at 192.168.1.42:7373 serves from the command line, which cannot accept a pair: serve from burl to pair.")
 
+    // --- c7 (REVIEW 1744): the No answer banner's way to a new address ---
+    check("the banner's button reads Change address", SyncWords.CHANGE_LABEL == "Change address")
+    check("only the No answer banner offers it",
+        SyncWords.offersChange(SyncWords.refusalBanner(null, "No answer from http://x: nothing was sent.", "Desk", "x", 30, 0))
+            && !SyncWords.offersChange(SyncWords.refusalBanner("unlinked", null, "Desk", "x", 1, 0))
+            && !SyncWords.offersChange(SyncWords.refusalBanner("receive-off", null, "Desk", "x", 1, 0))
+            && !SyncWords.offersChange(SyncWords.refusalBanner("no-common-root", null, "Desk", "x", 1, 0))
+            && !SyncWords.offersChange(SyncWords.refusalBanner("not-served", null, "Desk", "x", 1, 0))
+            && !SyncWords.offersChange(SyncWords.refusalBanner(null, "the pull was cancelled", "Desk", "x", 1, 0)))
+
     if (failures > 0) {
         println("$failures check(s) failed")
         kotlin.system.exitProcess(1)

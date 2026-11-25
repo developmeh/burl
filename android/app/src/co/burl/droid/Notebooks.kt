@@ -141,4 +141,62 @@ object Notebooks {
 
     fun removeKey(n: Notebook, device: String): String =
         "${n.home} still knows this phone’s key. To end that, press Stop beside $device on ${n.home}."
+
+    // --- REVIEW 1744: the phone changes a notebook's home address ---
+    // Paul, 2026-11-24, every question the recommended option: a row above
+    // Remove in the card's menu (c1) opens a sheet (c2) whose Save asks the
+    // new address one signed request (c3). The same home answering keeps
+    // the pairing and says so (c4); another home, or nobody, saves nothing
+    // (c5, c6); a notebook that is not paired saves without a check (c8).
+    // The No answer banner opens the same sheet (c7, SyncWords).
+
+    const val CHANGE_ROW = "Change home's address"
+    const val CHECKING = "Checking…"
+    const val CHANGED = "Home's address changed"
+    const val ADDRESS_OTHER_WHY = "It serves another notebook there now, or this pairing was removed there."
+
+    // An address as a card shows it: no scheme, no trailing slash.
+    fun shown(address: String): String = address.removePrefix("http://").removePrefix("https://").trimEnd('/')
+
+    fun addressChecks(n: Notebook): String =
+        "Checked with one signed request to the new address before it is saved. Until then the address stays ${shown(n.address)}."
+
+    fun addressAsking(n: Notebook, typed: String): String = "Asking ${shown(typed)} for ${n.label}…"
+
+    fun addressWaits(n: Notebook): String = "The address stays ${shown(n.address)} until it answers."
+
+    fun addressChangedLine(n: Notebook, typed: String): String = "${n.label} syncs with ${n.home} at ${shown(typed)}. Still paired."
+
+    fun addressOtherTitle(typed: String): String = "${shown(typed)} does not know this phone"
+
+    fun addressStays(n: Notebook): String = "The address stays ${shown(n.address)}."
+
+    fun addressNoAnswerTitle(typed: String): String = "No answer from ${shown(typed)}"
+
+    fun addressNoAnswerLine(n: Notebook): String = "Nothing changed. ${addressStays(n)}"
+
+    // c8: nothing to sign with, so Save saves at once.
+    fun addressUnpaired(n: Notebook): String =
+        "${n.label} asks for a code each sync, so there is nothing to sign with. " +
+            "The new address is saved without a check; the next sync tells you if it answers."
+
+    fun addressSavedLine(n: Notebook, typed: String): String = "${n.label} syncs with ${n.home} at ${shown(typed)}."
+
+    // Save is on for an address that is not blank and not the one it has.
+    fun canChange(typed: String, n: Notebook): Boolean = typed.isNotBlank() && !same(typed.trim(), n.address)
+
+    // What Engine.changeAddress answered: "ok:same" (the same home, the
+    // record's address replaced), "ok:other" (nothing saved), or an error:
+    // the engine's "No answer from <url>: ..." sentence for nobody, or its
+    // own words for anything else.
+    enum class Move { SAME, OTHER, NO_ANSWER, FAILED }
+
+    fun moveOutcome(answer: String): Move = when {
+        answer == "ok:same" -> Move.SAME
+        answer == "ok:other" -> Move.OTHER
+        answer.startsWith("error:No answer from") -> Move.NO_ANSWER
+        else -> Move.FAILED
+    }
+
+    fun moveProblem(answer: String): String = answer.removePrefix("error:")
 }

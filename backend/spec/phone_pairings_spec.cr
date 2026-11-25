@@ -357,3 +357,124 @@ describe "Burl::PhoneEngine pairings per (home, notebook id) (plan 1507, LINK-A)
     end
   end
 end
+
+# The same home answering at another address: a second Host on home's own
+# database, with its host key, as a laptop's new IP or a move from `burl
+# serve` to the router looks from the phone.
+private def plink_second_host(home : PlinkHome, stopped : Bool = false, &)
+  with_scratch_path(".spool2") do |spool|
+    Dir.mkdir_p(spool)
+    other = Burl::Serve::Host.new(home.db, home.gate, spool: spool, log: nil, receive_enabled: true, forks_enabled: true,
+      home_root: -> { home.signer.root.as(Burl::Identity::Root?) },
+      stopped: ->(_fp : String) { stopped }, pairing: true, host_key: home.host.host_key)
+    other.bind("127.0.0.1", 0)
+    spawn { other.listen }
+    Fiber.yield
+    begin
+      yield other
+    ensure
+      other.close
+    end
+  end
+end
+
+# REVIEW 1744 (Paul, 2026-11-24): the phone changes a paired notebook's
+# home address. One signed GET /host to the new address says whether the
+# same home answers; only then is the record's address replaced.
+describe "Burl::PhoneEngine.move_address (plan 247 change-address, REVIEW 1744)" do
+  it "keeps the pairing and takes the new address when the same home answers one signed request" do
+    plink_env do |app|
+      phone = plink_signer("Galaxy S24")
+      dir = File.join(app, "notebooks", "nb1")
+      Dir.mkdir_p(dir)
+      plink_home(plink_signer("nixos")) do |home|
+        plink_add(home, app, dir, phone)
+        before = Burl::PhoneEngine.paired(dir, app).not_nil!
+        before.address.should eq(home.host.base_url)
+        waiting = home.host.pair_requests.size
+        plink_second_host(home) do |other|
+          other.base_url.should_not eq(home.host.base_url)
+          Burl::PhoneEngine.move_address(dir, app, other.base_url, phone).should eq(Burl::PhoneEngine::AddressMove::Same)
+          after = Burl::PhoneEngine.paired(dir, app).not_nil!
+          after.address.should eq(other.base_url)
+          after.key.should eq(before.key)
+          after.host_fingerprint.should eq(before.host_fingerprint)
+          after.home_public_key.should eq(before.home_public_key)
+          after.since.should eq(before.since)
+          home.host.pair_requests.size.should eq(waiting) # nothing to Accept again
+          # And the record is the one kept_at finds at the new address.
+          Burl::PhoneEngine.kept_at(other.base_url, app, phone).not_nil!.key.should eq(before.key)
+        end
+      end
+    end
+  end
+
+  it "takes the new address for a notebook home has stopped: 403 stopped is still the same home, and the pairing is kept (c4)" do
+    plink_env do |app|
+      phone = plink_signer("Galaxy S24")
+      dir = File.join(app, "notebooks", "nb1")
+      Dir.mkdir_p(dir)
+      plink_home(plink_signer("nixos")) do |home|
+        plink_add(home, app, dir, phone)
+        before = Burl::PhoneEngine.paired(dir, app).not_nil!
+        plink_second_host(home, stopped: true) do |other|
+          # Control: home does answer this key 403 stopped there.
+          expect_raises(Burl::Serve::Client::Stopped) do
+            Burl::Serve::Client.identify(other.base_url, Burl::Serve::Client::Signed.new(phone, before.host_fingerprint))
+          end
+          Burl::PhoneEngine.move_address(dir, app, other.base_url, phone).should eq(Burl::PhoneEngine::AddressMove::Same)
+          after = Burl::PhoneEngine.paired(dir, app).not_nil!
+          after.address.should eq(other.base_url)
+          after.key.should eq(before.key)
+          after.host_fingerprint.should eq(before.host_fingerprint)
+        end
+      end
+    end
+  end
+
+  it "saves nothing when a different notebook answers at the new address" do
+    plink_env do |app|
+      machine = plink_signer("nixos")
+      host_key = Burl::Serve::HostKey.generate
+      phone = plink_signer("Galaxy S24")
+      dir = File.join(app, "notebooks", "nb1")
+      Dir.mkdir_p(dir)
+      plink_home(machine, host_key: host_key) { |home| plink_add(home, app, dir, phone) }
+      before = Burl::PhoneEngine.paired(dir, app).not_nil!
+      plink_home(machine, host_key: host_key) do |other|
+        Burl::PhoneEngine.move_address(dir, app, other.host.base_url, phone).should eq(Burl::PhoneEngine::AddressMove::Other)
+        Burl::PhoneEngine.paired(dir, app).not_nil!.address.should eq(before.address)
+      end
+    end
+  end
+
+  it "saves nothing and says nobody answered when the new address is closed" do
+    plink_env do |app|
+      phone = plink_signer("Galaxy S24")
+      dir = File.join(app, "notebooks", "nb1")
+      Dir.mkdir_p(dir)
+      plink_home(plink_signer("nixos")) do |home|
+        plink_add(home, app, dir, phone)
+        # A port that was just free.
+        server = TCPServer.new("127.0.0.1", 0)
+        port = server.local_address.port
+        server.close
+        ex = expect_raises(Burl::Serve::Client::Unreachable) do
+          Burl::PhoneEngine.move_address(dir, app, "http://127.0.0.1:#{port}", phone)
+        end
+        ex.message.to_s.should start_with("No answer from")
+        Burl::PhoneEngine.paired(dir, app).not_nil!.address.should eq(home.host.base_url)
+      end
+    end
+  end
+
+  it "refuses a notebook that is not paired, which has nothing to sign with" do
+    plink_env do |app|
+      dir = File.join(app, "notebooks", "nb1")
+      Dir.mkdir_p(dir)
+      expect_raises(Burl::PhoneEngine::Refused) do
+        Burl::PhoneEngine.move_address(dir, app, "http://127.0.0.1:1", plink_signer("Galaxy S24"))
+      end
+    end
+  end
+end

@@ -57,6 +57,9 @@ object Engine {
     // found with a signed GET /host, and the add made with it, no code.
     external fun keptAt(baseUrl: String, store: String, key: PhoneKey, raw: ByteArray, name: String): String
     external fun offerKept(baseUrl: String, appDir: String, store: String, key: PhoneKey, raw: ByteArray, name: String): String
+    // REVIEW 1744: one signed GET /host to a new address for the notebook in `dir`: "ok:same" (the
+    // pairing kept, its address replaced), "ok:other" (nothing saved), or an error.
+    external fun changeAddress(newUrl: String, store: String, dir: String, key: PhoneKey, raw: ByteArray, name: String): String
     external fun pullKept(baseUrl: String, note: String, path: String, appDir: String, key: PhoneKey, raw: ByteArray, name: String,
                           progress: PullProgress?): String
     external fun pairAsk(baseUrl: String, code: String, appDir: String, key: PhoneKey, raw: ByteArray, name: String): String
@@ -1012,7 +1015,8 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             SyncWords.Why.REMOVE -> { { clearFoot(); nb?.let { askRemove(it) } } }
             SyncWords.Why.NONE -> null
         }
-        showFoot(views.banner(b.title, b.line, onAction, onWhy, onClose = { clearFoot() },
+        val onChange: (() -> Unit)? = if (SyncWords.offersChange(b)) { { clearFoot(); nb?.let { askChange(it, fromList = false) } } } else null
+        showFoot(views.banner(b.title, b.line, onAction, onWhy, onClose = { clearFoot() }, onChange = onChange,
             whyLabel = SyncWords.whyLabel(b.why), actionLabel = SyncWords.actLabel(b.act)), hideAfterMs = SyncWords.BANNER_HIDE_MS)
     }
 
@@ -1278,7 +1282,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     }
 
     // m2: every notebook on this phone, read on the engine thread.
-    private fun showNotebooks() {
+    private fun showNotebooks(then: ((FrameLayout) -> Unit)? = null) {
         closeDrawer()
         engine.execute {
             val cards = books.ids.map { id ->
@@ -1289,10 +1293,12 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 val frame = multi.notebooks(cards, back = { showNotebook() },
                     onOpen = { id -> switchTo(id) },
                     onPair = { id -> if (id == nb) pairScreen(PairFrom.Phone, null) else pairAfterSwitch(id) },
+                    onChange = { id -> askChange(id, fromList = true) },
                     onRemove = { id -> askRemove(id) },
                     onAdd = { startAdd() })
                 listFrame = frame
                 showScreen(frame) { showNotebook() }
+                then?.invoke(frame)
             }
         }
     }
@@ -1300,6 +1306,69 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     private fun pairAfterSwitch(id: String) {
         switchTo(id)
         engine.execute { runOnUiThread { pairScreen(PairFrom.Phone, null) } }
+    }
+
+    // REVIEW 1744 (Paul, 2026-11-24): the phone changes a notebook's home
+    // address, from the card's menu (c1) over the Notebooks screen, or from
+    // the No answer banner (c7) over the open notebook. A paired notebook's
+    // Save asks the new address one signed request and only the same home
+    // answering saves it, with the pairing kept (c4); another home or nobody
+    // saves nothing (c5, c6). A notebook that is not paired has nothing to
+    // sign with, so Save saves at once (c8). Cancel drops a request still
+    // waiting: its answer is read and ignored.
+    @Volatile private var changeAsk = 0
+
+    private fun askChange(id: String, fromList: Boolean) {
+        engine.execute {
+            val n = book(id)
+            val signed = pairingOf(id) != Notebooks.Pairing.NOT_PAIRED
+            runOnUiThread {
+                val frame = (if (fromList) listFrame else notebookFrame) ?: return@runOnUiThread
+                lateinit var shown: AddressSheet
+                var host: Sheet? = null
+                val close = { host?.takeIf { !it.closed }?.close(); Unit }
+                shown = AddressSheet(this, screens, n, signed,
+                    onCancel = { changeAsk++; close() },
+                    onSave = { typed -> saveAddress(id, n, signed, typed, shown, close, frame, fromList) })
+                (if (fromList) listSheet else sheet)?.takeIf { !it.closed }?.close()
+                val opened = Sheet(this, screens, frame, shown.view) { changeAsk++ }
+                host = opened
+                if (fromList) listSheet = opened else sheet = opened
+                opened.open()
+            }
+        }
+    }
+
+    private fun saveAddress(id: String, n: Notebooks.Notebook, signed: Boolean, typed: String, shown: AddressSheet,
+                            close: () -> Unit, frame: FrameLayout, fromList: Boolean) {
+        val address = baseUrl(typed)
+        val done = { line: String ->
+            getSharedPreferences(Notebooks.prefsName(id), MODE_PRIVATE).edit().putString("address", address).apply()
+            close()
+            val snack = { on: FrameLayout -> showFoot(views.snackbar(Notebooks.CHANGED, line, null), hideAfterMs = 6_000, frame = on) }
+            if (fromList) showNotebooks(snack) else snack(frame)
+        }
+        if (!signed) {
+            engine.execute { runOnUiThread { done(Notebooks.addressSavedLine(n, typed)) } }
+            return
+        }
+        shown.checking()
+        val ask = ++changeAsk
+        engine.execute {
+            val key = (loadKey() as? PhoneKey.Loaded.Ok)?.key
+            val answer = if (key == null) "error:This phone's key could not be read."
+                else Engine.changeAddress(address, store, pairDir(id), key, key.publicKey, deviceName())
+            Log.i(TAG, "change address of $id to $address: ${answer.take(120)}")
+            runOnUiThread {
+                if (ask != changeAsk) return@runOnUiThread // cancelled while it waited
+                when (Notebooks.moveOutcome(answer)) {
+                    Notebooks.Move.SAME -> done(Notebooks.addressChangedLine(n, typed))
+                    Notebooks.Move.OTHER -> shown.other()
+                    Notebooks.Move.NO_ANSWER -> shown.noAnswer(null)
+                    Notebooks.Move.FAILED -> shown.noAnswer(Notebooks.moveProblem(answer))
+                }
+            }
+        }
     }
 
     // m6.
@@ -1789,10 +1858,10 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     private fun footParams() = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
         Gravity.BOTTOM).apply { setMargins(screens.dp(12), 0, screens.dp(12), screens.dp(88)) }
 
-    private fun showFoot(view: View, hideAfterMs: Long) {
+    private fun showFoot(view: View, hideAfterMs: Long, frame: FrameLayout? = notebookFrame) {
         clearFoot()
         footView = view
-        notebookFrame?.addView(view, footParams())
+        frame?.addView(view, footParams())
         if (hideAfterMs > 0) view.postDelayed({ if (footView === view) clearFoot() }, hideAfterMs)
     }
 
