@@ -311,7 +311,7 @@ module Burl
         db.using_connection do |conn|
           handle = conn.as(SQLite3::Connection).to_unsafe
           err = Pointer(UInt8).null
-          code = LibSQLite3.exec(handle, Database::SCHEMA_SQL, nil, nil, pointerof(err))
+          code = LibSQLite3.exec(handle, Database::STORED_SCHEMA_SQL, nil, nil, pointerof(err))
           raise SQLite3::Exception.new(handle) unless code.zero?
           objects = objects_of(conn)
           columns = columns_of(conn, objects)
@@ -360,7 +360,7 @@ module Burl
         db.using_connection do |conn|
           handle = conn.as(SQLite3::Connection).to_unsafe
           err = Pointer(UInt8).null
-          code = LibSQLite3.exec(handle, Database::SCHEMA_SQL, nil, nil, pointerof(err))
+          code = LibSQLite3.exec(handle, Database::STORED_SCHEMA_SQL, nil, nil, pointerof(err))
           raise SQLite3::Exception.new(handle) unless code.zero?
           objects_of(conn).each do |(type, name)|
             next unless type == "table"

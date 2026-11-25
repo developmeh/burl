@@ -262,6 +262,83 @@ describe Burl::Database do
     # why there isn't one.
   end
 
+  # Plan 247 S2: a new file stores `schema.sql` without its comments.
+  describe ".create's stored schema (plan 247 S2)" do
+    # Everything a reader of `sqlite_schema` can tell apart except the
+    # statement text itself: object kind, name, owning table, and each
+    # table's columns and indexes as SQLite reports them.
+    structure = ->(path : String) do
+      rows = [] of String
+      DB.open("sqlite3://#{path}?mode=ro") do |db|
+        db.query("SELECT type, name, tbl_name FROM sqlite_schema ORDER BY 1, 2") do |rs|
+          rs.each { rows << "#{rs.read(String)} #{rs.read(String)} #{rs.read(String)}" }
+        end
+        tables = db.query_all("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY 1", as: String)
+        tables.each do |table|
+          db.query("SELECT cid, name, type, \"notnull\", dflt_value, pk, hidden FROM pragma_table_xinfo(?)", table) do |rs|
+            rs.each { rows << "#{table} col #{rs.read(Int64)} #{rs.read(String)} #{rs.read(String)} #{rs.read(Int64)} #{rs.read(String?)} #{rs.read(Int64)} #{rs.read(Int64)}" }
+          end
+          db.query("SELECT name, \"unique\", origin, partial FROM pragma_index_list(?) ORDER BY 1", table) do |rs|
+            rs.each { rows << "#{table} idx #{rs.read(String)} #{rs.read(Int64)} #{rs.read(String)} #{rs.read(Int64)}" }
+          end
+        end
+      end
+      rows
+    end
+
+    it "keeps no comment in a new file's sqlite_schema, and the file is 6 pages smaller" do
+      with_scratch_path do |commented|
+        with_scratch_path do |created|
+          replay_sql_script(Burl::Database::SCHEMA_SQL, into: commented)
+          Burl::Database.create(created).close
+
+          DB.open("sqlite3://#{created}?mode=ro") do |db|
+            db.scalar("SELECT count(*) FROM sqlite_schema WHERE sql LIKE '%--%'").as(Int64).should eq(0)
+          end
+          # The commented source is 102 pages and the stripped one 96
+          # (measured with sqlite3 on schema.sql at v37); what `.create`
+          # adds beyond the script is the same either way, so the
+          # difference is the stripped comments and nothing else.
+          sqlite_image_bytes(commented).should eq(102_i64 * 4096)
+          (sqlite_image_bytes(commented) - sqlite_image_bytes(created)).should eq(6_i64 * 4096)
+        end
+      end
+    end
+
+    it "is the same schema as the commented source, compared structurally" do
+      with_scratch_path do |commented|
+        with_scratch_path do |created|
+          replay_sql_script(Burl::Database::SCHEMA_SQL, into: commented)
+          Burl::Database.create(created).close
+
+          structure.call(created).should eq(structure.call(commented))
+          structure.call(created).size.should be > 200
+        end
+      end
+    end
+
+    it "still opens and writes a file whose schema text carries the comments" do
+      with_scratch_path do |path|
+        replay_sql_script(Burl::Database::SCHEMA_SQL, into: path)
+        db = Burl::Database.open(path)
+        begin
+          notes = Burl::Notes.new(db.db)
+          notes.create(nil, "Written into an old-style file")
+          notes.count.should eq(1)
+        ensure
+          db.close
+        end
+        reopened = Burl::Database.open(path)
+        begin
+          Burl::Notes.new(reopened.db).count.should eq(1)
+          reopened.db.scalar("SELECT count(*) FROM sqlite_schema WHERE sql LIKE '%--%'").as(Int64).should be > 0
+        ensure
+          reopened.close
+        end
+      end
+    end
+  end
+
   describe "#save" do
     it "refuses a database that has never been written" do
       path = File.tempname("burl-spec", ".burl")

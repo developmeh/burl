@@ -160,6 +160,20 @@ module Burl
     # being next to it on disk.
     SCHEMA_SQL = {{ read_file("#{__DIR__}/../../db/schema.sql") }}
 
+    # What a brand-new notebook is built from: `SCHEMA_SQL` with each
+    # `--` comment and the blanks before it removed. SQLite keeps a
+    # CREATE statement's text in `sqlite_schema` exactly as written,
+    # comments included, so the commented source cost every new file 6
+    # pages (24,576 B; an empty file is 102 pages, 96 stripped -- plan
+    # 247 S2, measured 2026-11-24). Only the stored text changes: the
+    # tables, columns, indexes and triggers are the same objects, an
+    # existing notebook is not rewritten, and the format stays v37.
+    # `schema.sql` keeps its comments as the source people read.
+    # Stripping per line is safe because no statement in the file holds
+    # `--` inside a quoted string; `database_spec.cr` compares the two
+    # schemas structurally, so one that did would show there.
+    STORED_SCHEMA_SQL = SCHEMA_SQL.lines.map(&.sub(/[ \t]*--.*$/, "")).join("\n") + "\n"
+
     README_TEXT = <<-TEXT
       This is a SQLite database (burl format, ADR-0011).
 
@@ -3619,7 +3633,7 @@ module Burl
     # in a statement today, and the day it ends in a `--` comment a
     # concatenated `COMMIT` on the same line would be commented out and
     # the transaction would silently never close.
-    private BOOTSTRAP_SQL = "BEGIN;\n#{SCHEMA_SQL}\nCOMMIT;\n"
+    private BOOTSTRAP_SQL = "BEGIN;\n#{STORED_SCHEMA_SQL}\nCOMMIT;\n"
 
     private def self.apply_schema(path : String) : Nil
       applied = false
@@ -3700,7 +3714,7 @@ module Burl
       db.using_connection do |conn|
         handle = conn.as(SQLite3::Connection).to_unsafe
         err = Pointer(UInt8).null
-        code = LibSQLite3.exec(handle, SCHEMA_SQL, nil, nil, pointerof(err))
+        code = LibSQLite3.exec(handle, STORED_SCHEMA_SQL, nil, nil, pointerof(err))
         raise SQLite3::Exception.new(handle) unless code.zero?
       end
     end
