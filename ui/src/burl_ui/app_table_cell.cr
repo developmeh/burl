@@ -2,6 +2,7 @@ require "./app"
 require "./table_cell"
 require "./app_table_view"
 require "./app_table_drag"
+require "./app_table_totals"
 
 module Burl
   module UI
@@ -347,7 +348,18 @@ module Burl
         # above -- which would join this table row onto the one before
         # it and take the table apart." The primitive states it once
         # instead of every caller arguing it.
-        @body_editor.replace_line(row, replaced)
+        #
+        # A column renamed here takes its total with it (plan 1009,
+        # TABLE-TOTALS): the totals comment under the table is rewritten,
+        # or removed with its last entry, in the same undo entry.
+        case follow = table_total_rename(before, ordinal, replaced)
+        in BurlMd::Edit
+          @body_editor.replace_lines([{row, replaced}, {follow.line, follow.after}])
+        in BurlMd::Removal
+          @body_editor.remove_line(follow.line, [{row, replaced}])
+        in Nil
+          @body_editor.replace_line(row, replaced)
+        end
         after = body_text
         # A markdown note has no rich spans of its own, but one switched
         # here from `richtext` keeps them (`#set_selected_format!`), and

@@ -20,5 +20,7 @@ body_links none
 # for: in this 144px body the table is narrower than its own minimum, so
 # its names are one laid-out line and every column's `^` and `v` the next,
 # and no pair is drawn over a name.
-body_drawn 2 rows\nfilter:[ + row ]\nLeftCentreRight\n^v^v^v\nabc\nlongermiddle3.50\nleft
+# Plan 1009, TABLE-TOTALS (2026-11-20): the last line is the strip of
+# muted Σ under the table's columns (frame totals-control).
+body_drawn 2 rows\nfilter:[ + row ]\nLeftCentreRight\n^v^v^v\nabc\nlongermiddle3.50\nleft\nΣΣΣ
 footer_save unsaved - autosave in 5s

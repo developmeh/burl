@@ -111,12 +111,12 @@ module Burl
       # Everything `#append_table` reads from this file, for
       # `@body_structured_memo`'s key: a sort or a typed filter character
       # changes the drawing with the buffer unchanged.
-      alias TableViewsKey = {Array({String, TableView::State}), Int32?, String?, Int32?, {String, Int32}?, TableDragKey}
+      alias TableViewsKey = {Array({String, TableView::State}), Int32?, String?, Int32?, {String, Int32}?, TableDragKey, String?}
 
       private def table_views_key : TableViewsKey
         settle_table_views!
         {@table_views.to_a, @table_filter, table_filter_text,
-         @table_filter_editor.try(&.cursor.col), @table_new_row, table_drag_key}
+         @table_filter_editor.try(&.cursor.col), @table_new_row, table_drag_key, table_totals_key}
       end
 
       # Forget every table's state once another note is on screen.

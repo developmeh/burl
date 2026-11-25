@@ -1420,6 +1420,30 @@ module RaylibWidgets
       true
     end
 
+    # Line *row* taken out, the lines after it moving up, as **one** undo
+    # entry (burl plan 1009, TABLE-TOTALS: turning a table's last total off
+    # removes its totals comment, and one undo puts it back). *rewrite*'s
+    # rows, numbered as the buffer stands before the removal, are written
+    # first in the same entry: renaming a column whose total then cannot
+    # be stored rewrites the header and removes the comment as one
+    # gesture. Every line kept keeps its id. All or nothing: refused, with
+    # nothing written or pushed, when *row* is out of range, is the
+    # buffer's only line (a buffer always has one), or is also a row to
+    # rewrite, or a rewrite is refused on `#replace_lines`' terms. The
+    # caret lands at the start of the line that took its place, or at the
+    # end of the line above when it was the last.
+    def remove_line(row : Int32, rewrite : Array({Int32, String}) = [] of {Int32, String}) : Bool
+      return false unless 0 <= row < @lines.size && @lines.size > 1
+      return false unless rewrite.all? { |(r, text)| 0 <= r < @lines.size && r != row && !text.includes?('\n') }
+      before = current_snapshot
+      rewrite.each { |(r, text)| write_line(r, text) }
+      delete_line(row)
+      @undo << before
+      @redo.clear
+      move_to(row < @lines.size ? Pos.new(row, 0) : Pos.new(row - 1, @lines[row - 1].size))
+      true
+    end
+
     # Line *from* moved so that it ends at index *to*, the lines between
     # closing up behind it, as **one** undo entry (burl plan 1009: a table
     # row dragged to another place). The line keeps its id, as a line

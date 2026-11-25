@@ -35,5 +35,7 @@ body_links none
 # to leave this alone too, which is why `body_text` above is the line
 # that catches that and this one is not.
 links_out Getting started
-body_drawn 2 rows\nfilter:[ + row ]\nNoteWhy\n^v^v\n[[Gettingthe\nstarted]]fixture\ntarget\nplainan aside\ntextthat is\nlong\nenough\nto wrap\ninside its\nown\ncolumn
+# Plan 1009, TABLE-TOTALS (2026-11-20): the line of muted Σ is the strip
+# under the table's columns (frame totals-control).
+body_drawn 2 rows\nfilter:[ + row ]\nNoteWhy\n^v^v\n[[Gettingthe\nstarted]]fixture\ntarget\nplainan aside\ntextthat is\nlong\nenough\nto wrap\ninside its\nown\ncolumn\nΣΣ
 footer_save unsaved - autosave in 5s

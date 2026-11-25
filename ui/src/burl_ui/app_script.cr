@@ -639,6 +639,9 @@ module Burl
       # The steps that are a pointer at a window coordinate, in their own
       # method so `#run_script_step` stays under ameba's complexity bound.
       private def run_pointer_step?(step : String) : Bool
+        # Plan 1009's totals, pointed at as a pointer cannot be scripted
+        # (app_table_totals.cr).
+        return true if run_table_total_step?(step)
         if step.starts_with?("key-bindings-press:")
           # "key-bindings-press:accel+k" -- a press for the key bindings
           # view's waiting key (plan 1501 slice 3-3, KB4 to KB6), in

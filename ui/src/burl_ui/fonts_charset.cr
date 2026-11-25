@@ -41,6 +41,12 @@ module Burl
       CODEPOINTS = begin
         cps = (32..126).to_a
         cps.concat((0xA0..0x17F).to_a)
+        # U+03A3 GREEK CAPITAL LETTER SIGMA -- the muted Σ under each column
+        # of a table, which a click turns into a count or a sum (plan 1009,
+        # TABLE-TOTALS, frames totals-control and totals-count-and-sum on
+        # review 1459, approved 2026-11-18). Both DejaVu faces cover it:
+        # `fc-query` on the flake's `dejavu_fonts` reports `3a3-525`.
+        cps << 0x03A3
         cps.concat([0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D,
                     0x2020, 0x2021, 0x2022, 0x2026, 0x2030,
                     0x2032, 0x2033, 0x2039, 0x203A,

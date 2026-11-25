@@ -7,5 +7,7 @@ mode Tree
 row 2 title Examples
 format markdown
 body_text # Release tracker\n\n| Version | Status | Owner | Due |\n| --- | --- | --- | --- |\n| v1.68.1 | done | Paul | 2026-11-01 |\n| tables | open | lane-tbl | 2026-11-14 |\n| v1.69.0 | open | burl-fb | 2026-11-07 |\n| boards | blocked | lane-brd | 2026-11-21 |\n
-body_drawn Release tracker\n\n2 of 4 rows   -   ^ or v beside a name sorts by itfilter:open[ + row ]\nVersionStatusOwnerDue^v^v^v^v\ntablesopenlane-tbl2026-11-14\nv1.69.0openburl-fb2026-11-07\n2 rows hidden by the filter. The note's text is unchanged.
+# Plan 1009, TABLE-TOTALS (2026-11-20): the line of muted Σ is the strip
+# under the table's columns (frame totals-control).
+body_drawn Release tracker\n\n2 of 4 rows   -   ^ or v beside a name sorts by itfilter:open[ + row ]\nVersionStatusOwnerDue^v^v^v^v\ntablesopenlane-tbl2026-11-14\nv1.69.0openburl-fb2026-11-07\nΣΣΣΣ\n2 rows hidden by the filter. The note's text is unchanged.
 footer_save unsaved - autosave in 5s

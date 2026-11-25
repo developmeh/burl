@@ -1362,6 +1362,7 @@ module Burl
         note_citation_hover(blocked ? nil : citation_marker_at(px, py))
         note_embed_follow_hover(action)
         note_table_row_hover(action)
+        note_table_total_hover(action)
         # `#followable_link?` rather than `#dangling_link?` since #156:
         # the two kinds of link have two ways of pointing at nothing (a
         # target that does not resolve, a scheme burl will not hand to
@@ -3483,6 +3484,9 @@ module Burl
           draw_matrix_drag
           # Plan 1009's row drag, for the same reason (app_table_drag.cr).
           draw_table_row_drag
+          # ...and the cells a sum left out, while its line is pointed at
+          # (app_table_totals.cr).
+          draw_table_total_left_out
           # ...and a board's card and column drags (app_board_drag.cr).
           draw_board_drag
           return
