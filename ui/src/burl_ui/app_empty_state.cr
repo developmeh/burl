@@ -94,7 +94,7 @@ module Burl
       # pane's own `@body_note_id` gate. Ink drawn without a declared
       # region fails every render scenario at once.
       def empty_tree? : Bool
-        @tree.visible_rows.empty?
+        @tree.visible_rows.empty? && !tree_filtering?
       end
 
       # Where the editor pane's placeholder is drawn — the body pane's

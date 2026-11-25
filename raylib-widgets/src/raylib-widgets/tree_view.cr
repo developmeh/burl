@@ -56,6 +56,8 @@ module RaylibWidgets
       # warm cache, not a cold one -- otherwise the one shape with
       # nothing to gain would re-walk every frame forever.
       @rows = nil.as(Array(Row(T))?)
+      @filter = nil.as(Set(Int64)?)
+      @filter_matches = Set(Int64).new
       replace_items(all_items)
     end
 
@@ -202,6 +204,53 @@ module RaylibWidgets
       rows = [] of Row(T)
       build_rows(nil, 0, rows)
       @rows = rows
+    end
+
+    # --- the filter (DESK-TREENAV, plan 285; REVIEW 1751, ruled 2026-11-24) ---
+    #
+    # While a filter is set, `#visible_rows` is the items the block chose,
+    # each under its ancestors, every ancestor open so the match shows. The
+    # ids the user opened and closed (`@expanded`) are not touched, which is
+    # what lets `#clear_filter` put the tree back exactly as it was.
+
+    # Whether a filter is set.
+    def filtering? : Bool
+      !@filter.nil?
+    end
+
+    # Narrows the tree to the items `block` is true for, with their
+    # ancestors, and selects the first of those items. Returns how many
+    # items matched; 0 leaves no rows at all.
+    def filter_by(& : T -> Bool) : Int32
+      parents = Hash(Int64, Int64?).new
+      @children.each { |parent_id, list| list.each { |item| parents[item.id] = parent_id } }
+      shown = Set(Int64).new
+      @filter_matches = Set(Int64).new
+      items.each do |item|
+        next unless yield item
+        @filter_matches << item.id
+        current : Int64? = item.id
+        # Guarded against a parent cycle, as `#reveal` is.
+        while current && shown.add?(current)
+          current = parents[current]?
+        end
+      end
+      @filter = shown
+      invalidate_rows!
+      first = visible_rows.index { |row| @filter_matches.includes?(row.item.id) }
+      @selected = first || 0
+      @filter_matches.size
+    end
+
+    # Puts the tree back as `#filter_by` found it. The selection is left
+    # where it is (an index into rows that have just changed), so the
+    # caller re-selects by id.
+    def clear_filter : Nil
+      return unless @filter
+      @filter = nil
+      @filter_matches = Set(Int64).new
+      invalidate_rows!
+      @selected = @selected.clamp(0, {visible_rows.size - 1, 0}.max)
     end
 
     def expanded?(item_id : Int64) : Bool
@@ -392,10 +441,15 @@ module RaylibWidgets
     end
 
     private def build_rows(parent_id : Int64?, depth : Int32, rows : Array(Row(T))) : Nil
+      shown = @filter
       (@children[parent_id]? || [] of T).each do |item|
+        next if shown && !shown.includes?(item.id)
         kids = @children[item.id]?
+        # Under a filter a row has the children the filter kept, and
+        # shows them open: that is how a match is seen under its ancestors.
+        kids = kids.select { |kid| shown.includes?(kid.id) } if kids && shown
         has_children = !kids.nil? && !kids.empty?
-        row_expanded = expanded?(item.id)
+        row_expanded = shown ? has_children : expanded?(item.id)
         rows << Row(T).new(item, depth, has_children, row_expanded)
         build_rows(item.id, depth + 1, rows) if row_expanded
       end

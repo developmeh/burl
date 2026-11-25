@@ -71,7 +71,7 @@ module Burl
             # back to it from a note a row opened (U11), and does nothing
             # else. Never from a panel over it: Esc there closes the panel,
             # and the bell's popup is one. The guards are in the method.
-            return if decorate_escape! || updates_escape! || recipe_run_escape!
+            return if decorate_escape! || updates_escape! || recipe_run_escape! || tree_filter_escape!
             # #476: a reading caret with the keys is the innermost layer in
             # `Tree`, so Escape gives the keys back to the tree first and
             # does nothing else.
@@ -332,6 +332,25 @@ module Burl
           "help" => -> {
             @mode = Mode::Help
             @help_panel = HelpPanel.new(MENU_FONT_SIZE)
+            nil
+          },
+          # The history of notices, built from the log each time so it reads
+          # what was said up to now (`app_notices.cr`).
+          "notices" => -> {
+            open_notices!
+            @mode = Mode::Notices
+            nil
+          },
+          # The tree filter box's own keys, as actions so a scenario can
+          # press them: Backspace is the box's while it is open, Enter
+          # closes it onto the selected note (`app_tree_filter.cr`). Esc is
+          # the `escape` action.
+          "tree-filter-backspace" => -> {
+            tree_filter_backspace!
+            nil
+          },
+          "tree-filter-commit" => -> {
+            tree_filter_commit!
             nil
           },
           # #394's serve panel. Opening it never starts the server on its

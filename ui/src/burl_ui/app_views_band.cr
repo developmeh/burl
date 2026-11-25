@@ -1,4 +1,5 @@
 require "./app"
+require "./app_tree_filter"
 require "./views_band"
 
 module Burl
@@ -150,7 +151,7 @@ module Burl
       # is the bug class `#recompute_layout!`'s own comment was written
       # about.
       def views_band_drawn? : Bool
-        @mode != Mode::Find && @mode != Mode::Dictionary
+        @mode != Mode::Find && @mode != Mode::Dictionary && !tree_filtering?
       end
 
       # The first band row's baseline -- where the tree's first row used
@@ -163,6 +164,7 @@ module Burl
       # What the band costs the tree, divider included; zero when there
       # are no views and zero in a mode that does not draw it.
       def views_band_h : Int32
+        return TREE_FILTER_H if tree_filtering? && @mode != Mode::Find && @mode != Mode::Dictionary
         return 0 unless views_band_drawn?
         views_band.height(ROW_HEIGHT, VIEWS_DIVIDER_H)
       end

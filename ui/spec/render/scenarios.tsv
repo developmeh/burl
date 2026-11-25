@@ -1000,6 +1000,9 @@ file-menu-open	file-menu
 # REVIEW 1751, ruled 2026-11-24). The chords are read from the keymap in the
 # platform's Accel name, so a rebound key shows its new chord.
 file-menu-chords	file-menu
+# Page two of the same menu at the same size: Help and Quit, whose chord is
+# Ctrl+Q (Up from the top row wraps to "More >", Enter opens it).
+file-menu-chords-more	file-menu,file-menu-up,file-menu-enter
 
 # The File menu from the keyboard (plan 285 backlog, lane-menukeys).
 # F10 opens it, and Down, Up and Return dispatch these three actions
@@ -8704,6 +8707,17 @@ edge-border-drift	edge-shader:drift,shader-feature-on,expand-all,down,help	30	12
 # golden pair: the feature on and the feature off, byte-identical (recorded together, cmp).
 edge-none-on	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
 edge-none-off	edge-shader:drift,expand-all,down,help	30	1280x800
+# Plan 186 slice 9, DM5b and DM5c, the bind panel's live preview (frames approved by Paul,
+# 2026-10-07), built dormant: ENABLED is false, and `shader-feature-on` / `shader-feature-untrusted`
+# open the run-time paths for the scenario. The three shaders are the drift shader under the
+# frames' names. DM5b: the file is trusted, the selection is on "grain", and the divider wears it
+# before Bind. DM5c: the file is not trusted, so every shader row says "not trusted - preview off"
+# and nothing is compiled (trust is the file's, so the frames' one-row-of-three mix cannot
+# exist). The third is the control: the same panel with the feature off, which must draw
+# today's pixels and a straight divider.
+dm5b-preview-trusted	edge-shader:grain,edge-shader:inkpool,edge-shader:wobble,shader-feature-on,expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down	30	1280x800
+dm5c-preview-untrusted	edge-shader:grain,edge-shader:inkpool,edge-shader:wobble,shader-feature-untrusted,expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down	4	1280x800
+dm5-preview-dormant	edge-shader:grain,edge-shader:inkpool,edge-shader:wobble,expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down	4	1280x800
 
 # Plan 411 ID1-ALIAS-2 (REVIEW 1097, frames j2-identity-aliases and
 # j4-changes-view-authors; the states they do not draw are ruled in note
@@ -8716,3 +8730,29 @@ edge-none-off	edge-shader:drift,expand-all,down,help	30	1280x800
 # root: the green card, three lines, its detail in grey.
 link-dialog-aliases	expand-all,edit-body,type:one,escape,save,attribute-alias:burl-44:lenovo:1012,edit-body,type:two,escape,save,attribute-alias:lane-identity:lenovo:1148,edit-body,type:three,escape,save,attribute-alias:burl-coordinator:lenovo:0802,settings,identity-machines	4	1280x800
 seen-view-author-alias	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,attribute-alias:burl-44:lenovo:1012,pointer:520:150,wait:1	4	1280x800
+
+# --- plan 285 SLICE 4: the history of notices (REVIEW 1751, ruled 2026-11-24) ---
+#
+# Two notices said by two steps, then the File menu's "Notices" row: the
+# dialog lists both, newest first, each with the harness clock. The empty
+# one reaches it through the File menu: Up twice from the top row lands on
+# "Notices" (the last row is "More >"), and Enter opens it, so the row's own
+# action is what is under test, with nothing said.
+notices-history	expand-all,down,copy-note-ref,copy-note-ref-link,notices
+notices-empty	file-menu,file-menu-up,file-menu-up,file-menu-enter
+
+# --- plan 285 DESK-TREENAV: the tree's filter box (REVIEW 1681 and 1751) ---
+#
+# Typing with the tree focused opens the box, narrows the tree to the
+# titles that hold the text (any case, any part) under their ancestors, and
+# selects the first match. `filter:` types into it as the real keyboard
+# path does.
+tree-filter-typing	filter:r
+tree-filter-no-match	filter:zzq
+# Enter closes the box and shows the whole tree with the selected note
+# revealed; Esc puts it back as it was, with the note that was selected.
+tree-filter-enter	filter:start,tree-filter-commit
+tree-filter-escape	down,filter:start,escape
+# Backspace is the box's; with nothing left the tree comes back.
+tree-filter-backspace	filter:sta,tree-filter-backspace
+tree-filter-backspace-empty	down,filter:s,tree-filter-backspace

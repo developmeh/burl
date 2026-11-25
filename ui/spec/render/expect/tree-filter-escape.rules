@@ -1,0 +1,9 @@
+# Esc undoes the filter whole (REVIEW 1751, item 1): the tree as it was,
+# Welcome collapsed, and the note that was selected before typing, the
+# second root note one Down from the top, selected again.
+mode Tree
+tree_filter none
+rows 2
+selected 1
+row 0 title Welcome
+row 1 title Second root note

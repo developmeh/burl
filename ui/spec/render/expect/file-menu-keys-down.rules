@@ -4,6 +4,6 @@
 # file-menu-open.
 mode FileMenu
 menu_highlight Open database...
-menu New database..., Open database..., Open recent >, Save, Save as..., Import from a copy..., Find, Search, Tasks, Serve, Held forks..., Settings, Show >, Export SQL..., Export Markdown..., Without attachments..., Publish HTML..., Help, Quit
+menu New database..., Open database..., Open recent >, Save, Save as..., Import from a copy..., Find, Search, Tasks, Serve, Held forks..., Settings, Show >, Export SQL..., Export Markdown..., Without attachments..., Publish HTML..., Notices, More >
 rows 2
 selected 0

@@ -157,10 +157,14 @@ module Burl
       # is what closed it: the panel had no frame, so Paul met #474's
       # draw-order defect before any check did.
       #
-      # One name is still deliberately not among them, and it is the same
-      # shape one ticket over:
+      # One name was still not among them, and it was the same shape one
+      # ticket over. **Closed 2026-11-25** (plan 186 slice 9):
+      # `dm5c-preview-untrusted` opens the run-time paths with
+      # `shader-feature-untrusted`, the offer strip draws, and
+      # `region-drawn-check.sh`'s table is empty. What follows is the
+      # reasoning as it stood:
       #
-      #   - `panel.shader_offer` is promised and drawn by no scenario, and the
+      #   - `panel.shader_offer` was promised and drawn by no scenario, and the
       #     reason is **`ShaderFeature::ENABLED` being `false`** -- so
       #     `ShaderInventory.by_name` answers empty for any database at
       #     all, an empty source set digests to nil, and
@@ -443,6 +447,9 @@ module Burl
         panel.composition.border
         panel.composition.outline
         panel.composition.tag
+        panel.notices
+        panel.notices.border
+        panel.notices.rule
         decorate
         decorate.outline
         decorate.tag

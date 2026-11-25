@@ -488,6 +488,10 @@ class Manifest
   getter decorate_chain : Array(String)
   getter bind_rows : Array(String)
   getter bind_selected : Int32
+  # DM5b/DM5c: the shader the selection previews ("" for none), and how many
+  # shader rows wear "not trusted - preview off".
+  getter bind_preview : String
+  getter bind_hints : Int32
   getter bindings : Hash(String, String)
   # The shader editor (plan 186 slice 10): see `#shader_editor_manifest`.
   # `""` for the name and `"closed"` for compiled while it is not open.
@@ -545,8 +549,12 @@ class Manifest
   # The system menu's rows, as drawn -- empty on every frame where it
   # is closed, and for any manifest that predates ticket #11.
   getter menu : Array(String)
+  # The tree filter box's text, "" when it is closed.
+  getter tree_filter : String
   # `label=chord` for each File menu row that shows a chord (#189).
   getter menu_chords : Array(String)
+  # `time text` for each notice in the session history, newest first.
+  getter notices : Array(String)
   # The label of the File menu row the keyboard has highlighted, or ""
   # when none is (and for any manifest that predates the field).
   getter menu_highlight : String
@@ -1047,6 +1055,8 @@ class Manifest
     @decorate_chain = dec.try(&.["chain"]?).try(&.as_a.map(&.as_s)) || [] of String
     @bind_rows = dec.try(&.["bind_rows"]?).try(&.as_a.map(&.as_s)) || [] of String
     @bind_selected = dec.try(&.["bind_selected"]?).try(&.as_i) || -1
+    @bind_preview = dec.try(&.["bind_preview"]?).try(&.as_s?) || ""
+    @bind_hints = dec.try(&.["bind_hints"]?).try(&.as_i) || 0
     @bindings = dec.try(&.["bindings"]?).try(&.as_h.transform_values(&.as_s)) || {} of String => String
     se = dec.try(&.["shader_editor"]?).try { |v| v.raw.nil? ? nil : v }
     @shader_editor_name = se.try(&.["name"]?).try(&.as_s?) || ""
@@ -1068,7 +1078,9 @@ class Manifest
     @todo_pairs_panel = todo_tags.try(&.["pairs_panel"]?.try(&.as_s)) || ""
     @todo_ike = todo_tags.try(&.["ike"]?.try(&.as_s)) || ""
     @menu = j["menu"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @tree_filter = j["tree_filter"]?.try(&.as_s) || ""
     @menu_chords = j["menu_chords"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @notices = j["notices"]?.try(&.as_a.map(&.as_s)) || [] of String
     @menu_highlight = j["menu_highlight"]?.try(&.as_s) || ""
     @popup_highlight = j["popup_highlight"]?.try(&.as_s) || ""
     @context_menu_highlight = j["context_menu_highlight"]?.try(&.as_s) || ""
@@ -1502,7 +1514,10 @@ class Rules
     find_mode = m.mode == "Find"
     tasks_mode = m.mode == "Tasks"
     dictionary_mode = m.mode == "Dictionary"
-    empty_results = (find_mode || tasks_mode || dictionary_mode) && m.rows.empty?
+    # A tree filter that matches nothing is an answer too (plan 285
+    # DESK-TREENAV): the box says so, and the note that was open stays.
+    filtered_empty = !m.tree_filter.empty? && m.rows.empty?
+    empty_results = (find_mode || tasks_mode || dictionary_mode || filtered_empty) && m.rows.empty?
 
     # The manifest's own `empty_state` region is what tells the empty
     # state apart from a tree that failed to draw: it is declared on
@@ -5329,6 +5344,19 @@ class Rules
         check "bind_selected: expected #{want_bind_selected}, got #{@manifest.bind_selected}" do
           @manifest.bind_selected == want_bind_selected
         end
+      when "bind_preview"
+        # `bind_preview <shader>`, or `none` when nothing is previewed.
+        want_preview = parts[1]? || "none"
+        got_preview = @manifest.bind_preview.empty? ? "none" : @manifest.bind_preview
+        check "bind_preview: expected #{want_preview}, got #{got_preview}" do
+          got_preview == want_preview
+        end
+      when "bind_hints"
+        # `bind_hints <n>` -- shader rows wearing "not trusted - preview off".
+        want_hints = parts[1].to_i
+        check "bind_hints: expected #{want_hints}, got #{@manifest.bind_hints}" do
+          @manifest.bind_hints == want_hints
+        end
       when "binding"
         # `binding <region> <shader>` -- the bindings table, read back by
         # the app after the frame; `none` for a region with no row.
@@ -5594,6 +5622,25 @@ class Rules
         want_chords = (line.split(' ', 2)[1]? || "").split(", ").map(&.strip).reject(&.empty?)
         check "menu_chords: expected #{want_chords.inspect}, got #{@manifest.menu_chords.inspect}" do
           @manifest.menu_chords == want_chords
+        end
+      when "notices"
+        # The session's notice history, newest first, as `time text`
+        # entries joined by " | " -- `notices 14:32:00 b | 14:32:00 a`, or
+        # `notices none` for an empty log (plan 285 SLICE 4). Split on the
+        # bar, not a comma: a notice's own words hold commas.
+        want_notices = (line.split(' ', 2)[1]? || "")
+        want_notices = "" if want_notices == "none"
+        expected_notices = want_notices.split(" | ").map(&.strip).reject(&.empty?)
+        check "notices: expected #{expected_notices.inspect}, got #{@manifest.notices.inspect}" do
+          @manifest.notices == expected_notices
+        end
+      when "tree_filter"
+        # The tree filter box's text: `tree_filter start`, or
+        # `tree_filter none` for a closed box (DESK-TREENAV, plan 285).
+        want_filter = (line.split(' ', 2)[1]? || "")
+        want_filter = "" if want_filter == "none"
+        check "tree_filter: expected #{want_filter.inspect}, got #{@manifest.tree_filter.inspect}" do
+          @manifest.tree_filter == want_filter
         end
       when "menu_highlight"
         # The File menu row the keyboard has highlighted, by its label:

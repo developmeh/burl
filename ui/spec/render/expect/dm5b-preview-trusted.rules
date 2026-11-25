@@ -1,0 +1,15 @@
+# Plan 186 slice 9, frame DM5b: the selection is on a shader of a TRUSTED
+# file, and the picked divider wears it before Bind. The mode line says so,
+# and a shown drift forces repaints. Esc puts the region back as it was
+# (the spec, `bind_preview_spec.cr`, owns that: the preview is read off the
+# panel's state, so leaving the panel removes it).
+mode DecorateBind
+decorate_picked divider
+bind_rows none (undecorated), grain, inkpool, wobble
+bind_selected 1
+bind_preview grain
+bind_hints 0
+binding divider none
+edge_look divider bent
+forced_repaints >0
+decorate_line divider - previewing grain - Enter binds it - Esc puts it back as it was

@@ -63,6 +63,10 @@ module Burl
           # asserted here for the step before -- or a scripted exit by link
           # followed by `decorate` re-enters still frozen.
           release_decorate_unless_decorating!
+          # ...and the notices history sees what the step before it said,
+          # as the frame that step stands in for would have
+          # (`app_notices.cr`).
+          observe_notices!
           # A step stands in for a frame (below), so the frame's apply
           # point (ADR-0051 D3, `ui.cr`) comes between steps too: an export
           # chosen by one step has landed before the next opens its file.
@@ -567,6 +571,7 @@ module Burl
       private def run_hook_step?(step : String) : Bool
         # Plan 430, slice 0: a verb with its arguments (`app_verbs.cr`).
         return true if run_verb_step?(step)
+        return true if run_filter_step?(step)
         if step.starts_with?(HELD_UPGRADE_FAILS_STEP)
           arm_held_upgrade_fault!(step[HELD_UPGRADE_FAILS_STEP.size..])
           return true
@@ -596,6 +601,10 @@ module Burl
           # everyone (Paul, 2026-11-24). A step, not an action, so no
           # person can arm it.
           open_shader_feature_for_scenario!
+        when "shader-feature-untrusted"
+          # The same run-time paths, the file's shaders adopted and NOT
+          # trusted: the gate closed, for the bind panel's "preview off".
+          open_shader_feature_untrusted_for_scenario!
         when .starts_with?("edge-shader:")
           # "edge-shader:<name>" installs the shipped edge shader into this
           # file's `shaders` table under that name, as the icon picker

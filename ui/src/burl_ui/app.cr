@@ -311,6 +311,13 @@ module Burl
         # is nothing in the panel that is only true while it is open.
         # See `app_help.cr`.
         Help
+        # The session's footer notices, newest first, shown from the File
+        # menu's "Notices" row (plan 285 SLICE 4, REVIEW 1751). A modal
+        # overlay taking `Help`'s shape whole: `#editing_body?` and
+        # `mode_chip` get no arm, it leaves by `"escape"`, and `#mode_answer`
+        # answers `@notices_panel`, rebuilt from the log every time the row
+        # opens it (`app_notices.cr`).
+        Notices
         # Ticket #394: the panel `"Serve..."` opens -- the passphrase-and-
         # fingerprint display, the "reach the LAN" checkbox, and the
         # Start/Stop button for `Burl::Serve::Host`. A modal overlay over
@@ -4538,6 +4545,9 @@ module Burl
       # the body of a note that was just deleted.
       private def sync_body_to_selection! : Nil
         id = @tree.selected_row.try(&.item.id)
+        # A filter that matches nothing leaves the note that was open open
+        # (REVIEW 1751, frame filter-2-no-match).
+        return if id.nil? && tree_filtering?
         if id == @body_note_id
           # Plan 285: a SCRIPTED door into the editor on the note already
           # shown. A real one is undone, the same frame, by the last line
@@ -6143,6 +6153,7 @@ module Burl
       end
 
       private def update_after_layout : Nil
+        observe_notices!
         # Ctrl+Q quits from every mode (#579, Paul's ruling of 2026-09-26),
         # so it is asked here, before the offers and before any mode's own
         # keys, rather than as one arm of `#update_tree`'s chord chain --
@@ -6865,6 +6876,7 @@ module Burl
         # #476: a reading caret with the keys answers the arrows, Enter and
         # Escape before the tree can, the way a focused table cell does.
         read_keys = !cell_keys && update_read_keys
+        return if !cell_keys && !read_keys && update_tree_filter_keys
         # Every tree-mode binding dispatches through `@actions` — see
         # the note on `build_actions`. Anything reachable only by a
         # direct call here is unreachable from a render scenario, and so
