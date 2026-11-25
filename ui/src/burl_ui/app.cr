@@ -1275,11 +1275,6 @@ module Burl
         # whenever the menu fit, which at every window size anybody
         # actually uses is always -- see that method.
         @file_menu_overflow = [] of RaylibWidgets::PopupMenu::Entry
-        # The width the File menu takes while Alt is held and its chord
-        # column shows; without Alt it is `FILE_MENU_WIDTH`. Set when the
-        # menu opens (`#open_menu_with`), applied every frame it is up.
-        @file_menu_chord_width = FILE_MENU_WIDTH
-        @alt_held_by_script = false
         @file_browser = nil.as(RaylibWidgets::FileBrowser?)
         @browse_error = nil.as(String?)
         @browse_notice = nil.as(String?)

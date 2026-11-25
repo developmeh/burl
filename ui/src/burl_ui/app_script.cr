@@ -35,6 +35,10 @@ module Burl
     # Move-only (ticket #167): all 133 render scenarios reported
     # `0 pixel(s) differ` afterwards, with no golden re-recorded.
     class App
+      # The `alt-down` / `alt-up` steps' state, read by `@alt_down`
+      # (`app.cr`). Written in this file only, initializer included.
+      @alt_held_by_script = false
+
       # Replays a comma-separated action list before the first frame is
       # drawn, which is how a render scenario reaches a specific view
       # without an interactive user. Safe to call before the window even

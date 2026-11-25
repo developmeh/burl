@@ -63,6 +63,12 @@ module Burl
     # the dropdown itself is already position-independent
     # (`PopupMenu#open_at`).
     class App
+      # The width the File menu takes while Alt is held and its chord
+      # column shows; without Alt it is `FILE_MENU_WIDTH`. Set when the
+      # menu opens (`#open_menu_with`), applied every frame it is up.
+      # Written in this file only, initializer included.
+      @file_menu_chord_width = FILE_MENU_WIDTH
+
       # What confirming the file browser is going to *do*. One browser,
       # one mode (`Mode::FileBrowser`), one modal panel -- six verbs.
       #
