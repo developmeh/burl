@@ -530,9 +530,8 @@ Support/burl/* on macOS. *XDG_CONFIG_HOME*, when set, wins on both.
 	The Serve panel's key and the hosts it has reached; see
 	*burl-backend*(1).
 *shader_trust.json*
-	Which *.burl* files embedded shaders are trusted from. Written,
-	but dormant -- icon shaders (ADR-0023) are not yet reachable from
-	a running burl.
+	Which *.burl* files embedded shaders are trusted from. Written
+	when you choose *Enable shaders* on a file's strip.
 
 # ENVIRONMENT
 

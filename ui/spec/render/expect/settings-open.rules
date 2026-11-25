@@ -54,32 +54,20 @@ setting image_scale_percent 100
 # are read as deltas from, and "nine of ten, offset one" only means
 # something against a frame that says ten of ten, offset zero.
 # 23 since plan 411 ID1-ROOT added the two identity rows (it was 21).
-settings_scroll 0 13 27
+settings_scroll 0 13 31
 
-# **Eight rows, and the ninth is deliberately absent.** This file used
-# to carry two more directives here:
-#
-#     settings_shaders No shaders in this file
-#     settings_shader_button none
-#
-# They asserted ADR-0023 section 5's shader-trust row -- the panel's
-# ninth row, and the one row here that was never a preference at all.
-# ADR-0023 ships dormant (`ui/src/burl_ui/shader_feature.cr`), the row
-# is not drawn, and `app_manifest.cr` omits the key rather than
-# reporting an empty string for a row nobody drew. So these two would
-# now fail on a missing key, which is the loud answer and the right
-# one.
-#
-# They are quoted rather than deleted because the argument for them
-# survives the row being off, and is the thing to put back with it:
-# both halves of what that row says are invisible to a golden. The
-# sentence, because "No shaders in this file" and "2 shaders, not
-# enabled" are a few pixels apart in a diff and opposite claims about
-# the file. And the button, because `none` was the security property --
-# trust is granted in front of the offer strip's warning and nowhere
-# else, so an "Enable" button appearing in this panel would be a
-# regression a pixel comparison would happily bless as an intended new
-# golden.
+# **The shader-trust row is back** (plan 186 slice 12 turned the feature
+# on), so the two directives this file carried before ADR-0023 shipped
+# dormant are stated again. Both halves of what that row says are
+# invisible to a golden's pixels. The sentence, because "No shaders in
+# this file" and "2 shaders, not enabled" are a few pixels apart in a
+# diff and opposite claims about the file. And the button, because
+# `none` is the security property: trust is granted in front of the offer
+# strip's warning and nowhere else, so an "Enable" button appearing in
+# this panel would be a regression a pixel comparison would happily bless
+# as an intended new golden.
+settings_shaders No shaders in this file
+settings_shader_button none
 
 # The panel's own rectangle, on `settings-narrow-tree`'s reasoning
 # (#174): the "nothing outside the declared regions" invariant reads

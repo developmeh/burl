@@ -1,9 +1,9 @@
 # Control for the two above, and #250 AC 5: the feature on and trusted, the
 # shader in the file, and nothing bound. Each edge is the solid rule it is
 # today, and nothing animates, so nothing is forced. The divider is left
-# out of the reads because the help panel covers half of it; the golden
-# pair says it too. This golden is byte-identical to edge-none-off's
-# (recorded together, checked with cmp).
+# out of the reads because the help panel covers half of it; this
+# golden is byte-identical to what it was before the flip, when `edge-none-off` drew the same
+# window with the feature off.
 mode Help
 edge_look footer.rule straight
 edge_look context.rule straight

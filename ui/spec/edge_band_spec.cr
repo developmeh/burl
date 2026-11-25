@@ -75,28 +75,21 @@ end
 describe Burl::UI::ShaderFeature do
   after_each { Feature.unforce! }
 
-  it "ships dormant: ENABLED is false and nothing is forced" do
-    Feature::ENABLED.should be_false
-    Feature.on?.should be_false
+  it "ships on: ENABLED is true, since plan 186 slice 12" do
+    Feature::ENABLED.should be_true
+    Feature.on?.should be_true
   end
 
-  it "can be forced on for a spec or a render scenario, and off again" do
+  it "stays on when forced and unforced, because ENABLED alone holds it open" do
     Feature.force!
     Feature.on?.should be_true
     Feature.unforce!
-    Feature.on?.should be_false
+    Feature.on?.should be_true
   end
 
-  it "does not move ENABLED, which settings.cr reads at compile time" do
-    Feature.force!
-    Feature::ENABLED.should be_false
-  end
-
-  it "lets ShaderInventory.by_name answer while forced and answer nothing otherwise" do
+  it "answers ShaderInventory.by_name from the file without any forcing" do
     with_test_db do |db|
       Burl::Shaders.new(db.db).create("drift", Band::DRIFT)
-      Burl::UI::ShaderInventory.by_name(db).should be_empty
-      Feature.force!
       Burl::UI::ShaderInventory.by_name(db).keys.should eq(["drift"])
     end
   end

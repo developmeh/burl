@@ -59,7 +59,7 @@ answer to the same override:
 |---|---|---|
 | `settings.json` | always | the preferences below |
 | `device_id` | always | this machine's stable identity, used where a decision needs to tell one writer from another |
-| `shader_trust.json` | always | which `.burl` files you've agreed to run embedded shaders from (dormant — see below) |
+| `shader_trust.json` | always | which `.burl` files you've agreed to run embedded shaders from (see below) |
 | `serve_host_key` | first serve, from the Serve panel's **Start** or `burl-backend serve` | this host's long-lived key; its fingerprint is what a client pins |
 | `known_hosts` | first successful `fetch`/`pull`/`rehydrate` | the fingerprints you've pinned, one per host you've fetched from |
 | `recent_hosts` | each finished fetch or pull | the hosts you've pulled from, one line each with its port, the time of the pull and its name; the Serve panel's "On this network" list tries each one |
@@ -208,11 +208,6 @@ why the settings panel, not an environment variable, is the supported way
 to change any of the above on macOS: `settings.json` is reachable however
 the app was launched, and an environment variable is not.
 
-## Shaders: a table with nothing in it yet
+## Shaders
 
-`shader_trust.json` exists and is written, but has nothing to trust
-against today. Icon shaders (ADR-0023) ship with `ShaderFeature::ENABLED
-= false` — the compile cache, the trust boundary, and the icon picker's
-shader rows are all built and specced, and none of it is reachable from a
-running burl. This is not a bug to report; it's a deliberate, named,
-dormant state.
+A notebook can carry shaders: small programs that draw its icons. burl runs them only for a file you have agreed to. When you open a notebook that carries shaders you have not agreed to, a strip at the bottom of the window offers **Enable shaders** or **Not now**, and **Enable shaders** records your agreement for that file in `shader_trust.json`. The settings panel shows the same state on its shaders row (`No shaders in this file`, `N shaders, not enabled` or `N shaders, enabled`), with **Show offer** to bring the strip back or **Turn off** to withdraw your agreement.

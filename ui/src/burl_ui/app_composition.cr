@@ -16,8 +16,7 @@ module Burl
     #
     # Opened by the frame view's "details" or the `composition-view`
     # action. It leaves by `"escape"` or a click outside, like the bell.
-    # Before `ShaderFeature::ENABLED` flips, nothing decorates, so it says
-    # so in one line.
+    # With nothing decorated it shows no rows and its totals.
     #
     # Times are UI-thread time from the gate's records. GPU time is not
     # measured, and the panel says so.
@@ -35,7 +34,7 @@ module Burl
       COMP_OUTLINE_PAD =   4
 
       # Set only by the `composition-fixture` script step, so a render
-      # scenario photographs RV4's rows: nothing decorates before the flip.
+      # scenario photographs RV4's rows without binding a shader.
       @composition_fixture : CompositionStats? = nil
       # The last whole frame's regions, the manifest RV4 outlines from. Taken
       # only while the view is open (`#clear_drawn_regions`), so the frames
@@ -46,12 +45,10 @@ module Burl
         @composition_regions = frame_regions if @mode == Mode::Composition
       end
 
-      # Nil before the flip, when nothing decorates and the panel says so.
-      private def composition_stats : CompositionStats?
+      private def composition_stats : CompositionStats
         if fixture = @composition_fixture
           return fixture
         end
-        return nil unless ShaderFeature::ENABLED
         drawn = nil.as(Float64?)
         @frame_ring.each { |entry| drawn = entry.draw_ms if entry.drawn }
         forced = FrameStats.from(@frame_ring).try(&.forced_per_s) || 0.0
@@ -60,8 +57,7 @@ module Burl
 
       def composition_panel_bounds : Tuple(Int32, Int32, Int32, Int32)
         x = @body_pane_x + @body_pane_width - FRAME_VIEW_MARGIN - COMP_W
-        rows = composition_stats.try(&.rows.size)
-        h = rows ? COMP_HEAD_H + rows * COMP_ROW_H + COMP_FOOT_H : COMP_HEAD_H
+        h = COMP_HEAD_H + composition_stats.rows.size * COMP_ROW_H + COMP_FOOT_H
         left = {x, @body_pane_x}.max
         {left, COMP_Y, COMP_W, h}
       end
@@ -73,18 +69,13 @@ module Burl
 
       private def draw_composition_panel : Nil
         stats = composition_stats
-        draw_composition_outlines(stats) if stats
+        draw_composition_outlines(stats)
         x, y, w, h = composition_panel_bounds
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
         draw_thin_outline(x, y, w, h, Chrome.border)
         record_thin_outline("panel.composition.border", x, y, w, h)
         draw_text_at("Decoration in this frame", (x + COMP_PAD).to_f32, y + 10, COMP_TEXT + 1,
           Chrome.text, Fonts::Face::Bold)
-        unless stats
-          draw_text_at("No decoration runs: shaders are off in this build.",
-            (x + COMP_PAD).to_f32, y + 30, COMP_TEXT, Chrome.hint)
-          return
-        end
         c_region, c_shader, c_moves, c_last, c_avg, c_on = comp_cols(x)
         all_x = c_on
         draw_text_at("all on", (all_x - 44).to_f32, y + 10, COMP_TEXT, Chrome.text)
@@ -191,7 +182,7 @@ module Burl
           @actions["escape"].call
           return
         end
-        stats = composition_stats || return
+        stats = composition_stats
         log = @animation_gate.composition
         on_x = comp_cols(x)[5]
         return unless px >= on_x - 4 && px < on_x + COMP_BOX + 4
