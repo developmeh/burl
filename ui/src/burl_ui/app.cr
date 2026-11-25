@@ -6842,6 +6842,21 @@ module Burl
         end
       end
 
+      # Where a press at (mx, my) goes in `Mode::Tree`: the one answer a real
+      # press (`#update_tree`) and a scripted `click:` (`#scripted_click`) both
+      # read, so a target this route does not offer cannot be reached by a
+      # script and missed by a pointer (plan 285, REVIEW 1698: the path row's
+      # ancestors passed every scenario while a real click did nothing).
+      private def tree_press_route(mx : Int32, my : Int32, left_pressed : Bool, right_pressed : Bool) : PressRoute::TreePress
+        PressRoute.tree_press(mx, my,
+          left_pressed: left_pressed,
+          right_pressed: right_pressed,
+          panes: @panes,
+          in_body_pane: in_body_pane?(mx, my),
+          on_search_surface: on_search_surface?(mx, my),
+          on_footer_target: in_footer_marked?(mx, my) || in_footer_changes?(mx, my) || in_footer_bell?(mx, my) || path_row_hit?(mx, my))
+      end
+
       # Cyclomatic complexity 46 against the tree's limit of 30 (#304),
       # for the same reason `#update_edit_body` is exempt and with the
       # same argument: this is the other half of the per-frame input
@@ -7028,13 +7043,7 @@ module Burl
         # view first, as a scripted one does in `#handle_click`, even on the
         # note already selected, where the selection does not move.
         close_updates! if updates_shown? && Raylib::MouseButton::Left.pressed? && @panes.tree.contains?(mx, my)
-        case PressRoute.tree_press(mx, my,
-          left_pressed: Raylib::MouseButton::Left.pressed?,
-          right_pressed: Raylib::MouseButton::Right.pressed?,
-          panes: @panes,
-          in_body_pane: in_body_pane?(mx, my),
-          on_search_surface: on_search_surface?(mx, my),
-          on_footer_target: in_footer_marked?(mx, my) || in_footer_changes?(mx, my) || in_footer_bell?(mx, my) || path_row_hit?(mx, my))
+        case tree_press_route(mx, my, Raylib::MouseButton::Left.pressed?, Raylib::MouseButton::Right.pressed?)
         in PressRoute::TreePress::ClickDrawer
           handle_click(mx, my) if Raylib::MouseButton::Left.pressed?
           handle_right_click(mx, my) if Raylib::MouseButton::Right.pressed?
