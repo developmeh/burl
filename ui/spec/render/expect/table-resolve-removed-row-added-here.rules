@@ -15,4 +15,4 @@ conflict_theirs (no Owner column)
 
 conflict_cell_note The rest of the row is already in the table, under its own columns. Choosing changes Owner only: Keep mine keeps Paul as an extra cell.
 conflict_columns_differ
-body_drawn Release tracker\n\n3 rows   -   ^ or v beside a name sorts by itfilter:[ + row ]\nVersionStatusDue^v^v^v\nv1.69.0open2026-11-07\nv1.68.1done2026-11-01\ndocsopen2026-11-28\nΣΣΣ
+body_drawn Release tracker\n\n3 rows   -   ^ or v beside a name sorts by itfilter:[ + row ][ + column ]\nVersionStatusDue^v^v^v\nv1.69.0open2026-11-07\nv1.68.1done2026-11-01\ndocsopen2026-11-28\nΣΣΣ

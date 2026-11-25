@@ -7,5 +7,5 @@
 format markdown
 # Plan 1009, TABLE-TOTALS (2026-11-20): the last line is the strip of
 # muted Σ under the table's columns (frame totals-control).
-body_drawn 2 rows   -   ^ or v beside a name sorts by itfilter:[ + row ]\nLinkWhy^v^v\nshortxxxthe serve host\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxx\nplaina short cell\nΣΣ
+body_drawn 2 rows   -   ^ or v beside a name sorts by itfilter:[ + row ][ + column ]\nLinkWhy^v^v\nshortxxxthe serve host\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxxxxxx\nxxx\nplaina short cell\nΣΣ
 footer_save unsaved - autosave in 5s

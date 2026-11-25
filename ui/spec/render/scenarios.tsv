@@ -8791,3 +8791,6 @@ tree-filter-backspace-empty	down,filter:s,tree-filter-backspace
 # file writable: the footer keeps its file line.
 settings-save-refused	settings-readonly,save-on-close-toggle
 settings-save-ok	save-on-close-toggle
+markdown-table-columns-add-control	expand-all,down,down,edit-body,clipboard:# Release tracker\n\n| Version | Status | Owner | Due |\n| --- | --- | --- | --- |\n| v1.69.0 | open | burl-fb | 2026-11-07 |\n| v1.68.1 | done | Paul | 2026-11-01 |\n| tables | open | lane-tbl | 2026-11-14 |\n| boards | blocked | lane-brd | 2026-11-21 |\n,paste,escape	4	1280x800
+markdown-table-columns-added-naming	expand-all,down,down,edit-body,clipboard:# Release tracker\n\n| Version | Status | Owner | Due |\n| --- | --- | --- | --- |\n| v1.69.0 | open | burl-fb | 2026-11-07 |\n| v1.68.1 | done | Paul | 2026-11-01 |\n| tables | open | lane-tbl | 2026-11-14 |\n| boards | blocked | lane-brd | 2026-11-21 |\n,paste,escape,table-add-column:0	4	1280x800
+markdown-table-columns-remove-offer	expand-all,down,down,edit-body,clipboard:# Release tracker\n\n| Version | Status | Owner | Due |\n| --- | --- | --- | --- |\n| v1.69.0 | open | burl-fb | 2026-11-07 |\n| v1.68.1 | done | Paul | 2026-11-01 |\n| tables | open | lane-tbl | 2026-11-14 |\n| boards | blocked | lane-brd | 2026-11-21 |\n,paste,escape,table-cell:2	4	1280x800

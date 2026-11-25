@@ -300,10 +300,12 @@ module Burl
         MAX_TABLE_CELLS.times do |i|
           actions[App.table_total_action(i)] = -> { cycle_table_total!(i); nil }
           actions[App.table_total_out_action(i)] = -> { nil }
+          actions[App.table_remove_column_action(i)] = -> { remove_table_column!(i); nil }
         end
         MAX_TABLE_VIEWS.times do |i|
           actions[App.table_filter_action(i)] = -> { focus_table_filter!(i); nil }
           actions[App.table_add_row_action(i)] = -> { add_table_row!(i); nil }
+          actions[App.table_add_column_action(i)] = -> { add_table_column!(i); nil }
         end
         actions["table-filter-leave"] = -> { leave_table_filter!; nil }
 

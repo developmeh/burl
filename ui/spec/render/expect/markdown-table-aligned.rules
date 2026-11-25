@@ -22,5 +22,5 @@ body_links none
 # and no pair is drawn over a name.
 # Plan 1009, TABLE-TOTALS (2026-11-20): the last line is the strip of
 # muted Σ under the table's columns (frame totals-control).
-body_drawn 2 rows\nfilter:[ + row ]\nLeftCentreRight\n^v^v^v\nabc\nlongermiddle3.50\nleft\nΣΣΣ
+body_drawn 2 rows\n[ + row ][ + column ]\nLeftCentreRight\n^v^v^v\nabc\nlongermiddle3.50\nleft\nΣΣΣ
 footer_save unsaved - autosave in 5s

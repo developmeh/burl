@@ -365,6 +365,10 @@ module Burl
       # answer (plan 285, Q15).
       ANSWER_UNDONE = "answer undone"
       ANSWER_REDONE = "answer redone"
+      # The same key taking back a column added or removed from the reading
+      # view (plan 1009, TABLE-COLUMNS).
+      COLUMN_UNDONE = "column change undone"
+      COLUMN_REDONE = "column change redone"
 
       def self.linked_notes(count : Int32, title : String) : String
         %(linked #{note_count(count.to_i64)} to "#{title}")

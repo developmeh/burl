@@ -17,5 +17,5 @@ format markdown
 # own under the names.
 # Plan 1009, TABLE-TOTALS (2026-11-20): the last line is the strip of
 # muted Σ under the table's columns (frame totals-control).
-body_drawn 2 rows   -   ^ or v beside a name sorts by itfilter:[ + row ]\nLinkWhy\n^v^v\nhttps://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.the\ncr?plain=1#L720-L760serve\nhost\nplaina short\ncell\nΣΣ
+body_drawn 2 rows   -   ^ or v beside a name sorts by itfilter:[ + row ][ + column ]\nLinkWhy\n^v^v\nhttps://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.the\ncr?plain=1#L720-L760serve\nhost\nplaina short\ncell\nΣΣ
 footer_save unsaved - autosave in 5s

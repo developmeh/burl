@@ -390,7 +390,8 @@ module Burl
       # `answer: true` also remembers the edit as the newest answer, for
       # `#undo_last_answer!`. Any other write through here forgets it: it
       # is then no longer the newest edit.
-      private def write_question_edits!(before : String, edits : Array(BurlMd::Edit), answer : Bool = false) : Bool
+      private def write_question_edits!(before : String, edits : Array(BurlMd::Edit), answer : Bool = false,
+                                        what : String = "answer") : Bool
         return false if edits.empty?
         current = edits.all? { |e| e.line < @body_editor.line_count && @body_editor.line(e.line) == e.before }
         return false unless current
@@ -399,7 +400,7 @@ module Burl
         @body_autosaver.edited
         flush_body_or_defer!
         id = @body_note_id
-        @last_answer = answer && id ? LastAnswer.new(id, edits, body_text, @ctl.history_generation) : nil
+        @last_answer = answer && id ? LastAnswer.new(id, edits, body_text, @ctl.history_generation, what) : nil
         @undone_answer = nil
         true
       end
@@ -409,7 +410,8 @@ module Burl
       # body it left, and the tree controller's history generation at that
       # moment. The body editor's own undo stack holds the answer too, but
       # only Ctrl+Z inside the editor reaches it.
-      record LastAnswer, note_id : Int64, edits : Array(BurlMd::Edit), after : String, generation : Int32
+      record LastAnswer, note_id : Int64, edits : Array(BurlMd::Edit), after : String, generation : Int32,
+        what : String = "answer"
       @last_answer : LastAnswer? = nil
 
       # Ctrl+Z in the reading view: takes back the last answer when it is
@@ -425,8 +427,8 @@ module Burl
         return false unless answered && answer_still_newest?(answered)
         reverted = answered.edits.map { |e| BurlMd::Edit.new(e.line, e.after, e.before) }
         return false unless write_question_edits!(body_text, reverted)
-        @undone_answer = LastAnswer.new(answered.note_id, answered.edits, body_text, answered.generation)
-        say_status!(Footer::ANSWER_UNDONE)
+        @undone_answer = LastAnswer.new(answered.note_id, answered.edits, body_text, answered.generation, answered.what)
+        say_status!(answered.what == "column" ? Footer::COLUMN_UNDONE : Footer::ANSWER_UNDONE)
         true
       end
 
@@ -443,8 +445,8 @@ module Burl
       def redo_last_answer! : Bool
         undone = @undone_answer
         return false unless undone && answer_still_newest?(undone)
-        return false unless write_question_edits!(body_text, undone.edits, answer: true)
-        say_status!(Footer::ANSWER_REDONE)
+        return false unless write_question_edits!(body_text, undone.edits, answer: true, what: undone.what)
+        say_status!(undone.what == "column" ? Footer::COLUMN_REDONE : Footer::ANSWER_REDONE)
         true
       end
 
