@@ -981,6 +981,52 @@ describe "Serve::Host mounted under a prefix (plan 1629)" do
       home.body.should_not contain("import-link")
     end
   end
+
+  # A browser holding a stale cookie of the same name beside a fresh one
+  # sends both in one Cookie header, and either order is possible.
+  it "admits a valid session cookie whichever side of a stale one of the same name it sits" do
+    with_signed_home do |s|
+      name = Burl::Serve::Host::SESSION_COOKIE
+      posted = HTTP::Client.post("#{s.host.base_url}/session", form: {"code" => s.gate.code})
+      token = posted.cookies[name].value
+
+      {"#{name}=#{token}", "#{name}=#{token}; #{name}=stale", "#{name}=stale; #{name}=#{token}"}.each do |header|
+        HTTP::Client.get("#{s.host.base_url}/roots", headers: HTTP::Headers{"Cookie" => header})
+          .status_code.should eq(200), "Cookie: #{header}"
+      end
+
+      # The absence control: two stale values admit nothing.
+      HTTP::Client.get("#{s.host.base_url}/roots", headers: HTTP::Headers{"Cookie" => "#{name}=stale; #{name}=also-stale"})
+        .status_code.should eq(401)
+    end
+  end
+
+  it "names a mounted serve's cookie for its mount, so an unmounted serve's cookie does not shadow it" do
+    with_signed_home(mount: "/n/recipes") do |s|
+      name = Burl::Serve::Host.session_cookie_name("/n/recipes")
+      name.should eq("burl_session_n_recipes")
+      Burl::Serve::Host.session_cookie_name("").should eq(Burl::Serve::Host::SESSION_COOKIE)
+      Burl::Serve::Host.session_cookie_name("/n/recipes-2").should_not eq(name)
+
+      posted = HTTP::Client.post("#{s.host.base_url}/n/recipes/session",
+        headers: HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded"}, body: "code=#{s.gate.code}")
+      posted.headers["Set-Cookie"].should start_with("#{name}=")
+      token = posted.cookies[name].value
+
+      # An unmounted serve's cookie, on path `/`, arrives last. The mounted
+      # serve still reads its own.
+      beside = HTTP::Headers{"Cookie" => "#{name}=#{token}; #{Burl::Serve::Host::SESSION_COOKIE}=left-by-another-serve"}
+      HTTP::Client.get("#{s.host.base_url}/n/recipes/", headers: beside)
+        .body.should contain(%(href="/n/recipes/burl"))
+
+      # The absence control: the same valid token under the unmounted name
+      # is not this serve's cookie, so a session from before the rename
+      # lands on the code page once.
+      under_old_name = HTTP::Headers{"Cookie" => "#{Burl::Serve::Host::SESSION_COOKIE}=#{token}"}
+      HTTP::Client.get("#{s.host.base_url}/n/recipes/", headers: under_old_name)
+        .body.should contain(%(action="/n/recipes/session"))
+    end
+  end
 end
 
 # FIX B3 (REVIEW 1628, b3-refused-after, Paul: "Yes, as drawn"): a phone
