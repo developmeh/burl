@@ -5,7 +5,7 @@ import type { Binding } from '../types'
 import { bandRows, type Tone } from './band'
 import { boardStart, boardTurnEnd, registerBoard } from './board-hooks'
 import { callBurl, gate, isInTime, isOwnTool, onAnyServer, READS, serverOf, waitOwnerOf, WRITES } from './call'
-import { type SeatFile, seatsDir, sessionsDir, startTimeOf } from './seats'
+import { homeDir, type SeatFile, seatsDir, sessionsDir, startTimeOf } from './seats'
 import { notebookPathOf, notebookTailOf, sayIfBothSet, unservedRowsOf, unservedStatusOf } from './notebook'
 import { type OwnSlot, ownSlot, readSlots, slotsDirOf } from './slots'
 import { type Count, formatClock, laneOf, nextLineOf, sliceOf, sliceRefOf, statusText } from './todo'
@@ -139,7 +139,7 @@ function listArgs(noteId: number, isFull: boolean) {
 }
 
 async function readName($: EngineInterface) {
-  const home = await $.env.get('HOME')
+  const home = await homeDir($)
   if (home === undefined || published === null) return
   try {
     const session = JSON.parse(await $.fs.read(`${sessionsDir(home)}/${published.pid}.json`)) as { name?: unknown }
@@ -286,7 +286,7 @@ async function sayNotFound($: EngineInterface, why: string) {
 // tick that finds the session id changed (a /clear starts a new one with no
 // `session.start`).
 async function publish($: EngineInterface) {
-  const home = await $.env.get('HOME')
+  const home = await homeDir($)
   if (home === undefined) return
   const sessionId = await $.session.id()
   const own =
@@ -320,7 +320,7 @@ async function readOwnSlot($: EngineInterface) {
   const bound = await read($, binding)
   const ownPid = published?.pid ?? null
   const isShown = bound !== null && ownPid !== null && (await isPaneUp($))
-  const home = await $.env.get('HOME')
+  const home = await homeDir($)
   let found: OwnSlot | null = null
   if (isShown && ownPid !== null && home !== undefined) {
     const io = {
@@ -531,8 +531,8 @@ export const register: Register = on => {
   // reason: $.mcp.call is put to the session's permission check like the
   // model's own call (measured 2026-10-29 under claude -p in default mode:
   // "you haven't granted it yet"). Only calls this plugin raised, and only
-  // these three read-only tools on the seat's own server; the model's own
-  // calls go on to the engine.
+  // the read-only tools READS names (call.ts) on the seat's own server; the
+  // model's own calls go on to the engine.
   on('tool.check', { tool: onAnyServer(READS) }, async ($, e, next) =>
     next.origin.plugin === $.plugin.name && isOwnTool(await serverOf($), e.tool, READS)
       ? { decision: 'allow' }

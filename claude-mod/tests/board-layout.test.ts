@@ -3,6 +3,7 @@ import { describe, expect, test } from 'claude-code/testing'
 import { cellsOf } from '../hooks/band'
 import { type Board, boardLines, NARROW_BELOW, textOf } from '../hooks/board'
 import type { FleetRow, NoteReading } from '../hooks/fleet'
+import type { McpServer } from '../hooks/mcp'
 import type { SlotReading } from '../hooks/slots'
 import { formatClock } from '../hooks/todo'
 
@@ -359,5 +360,80 @@ describe('reserved builders, burl-support2 pass', () => {
     expect(texts(board({ slots: { ...FREE, reservations: [r] } }), 100)[1]).toBe(
       'desktop RESERVED by burl-mutation, STARTS IN THE FUTURE: every run refuses until released',
     )
+  })
+})
+
+// The MCP marker (plan 836 S9, REVIEW 1605, answered as recommended): one
+// amber cell on a seat's first row while one of its servers is older than the
+// newest any listed seat runs, and nothing at all while every seat is current.
+describe('the burl-mcp marker (REVIEW 1605)', () => {
+  const server = (pid: number, version: string, role: McpServer['role'] = 'live'): McpServer => ({
+    pid,
+    binary: `/nix/store/h-burl-mcp-${version}/bin/burl-mcp`,
+    version,
+    notebook: '/n.burl',
+    startedAt: String(pid),
+    kind: 'srv',
+    role,
+  })
+  // board-mcp-default.svg's shape: the coordinator on 1.74, one seat on 1.73
+  // beside a superseded 1.72 (not counted), one on 1.72 three times over.
+  const MCP = new Map<number, readonly McpServer[]>([
+    [8, [server(80, '1.74.0')]],
+    [2, [server(20, '1.73.0'), server(21, '1.72.0', 'superseded')]],
+    [9, [server(90, '1.72.0'), server(91, '1.72.0'), server(92, '1.73.0')]],
+  ])
+  const WIDE = 104
+  const cell = (line: string, at: number) => line.slice(at, at + 7).trimEnd()
+
+  test('wide: one cell at column 93 of a stale seat, the MCP header over it, and a footer line', () => {
+    const lines = texts(board({ mcp: MCP }, READ), WIDE)
+    const head = lines.find(line => line.startsWith('SEAT '))!
+    const coordinator = lines.find(line => line.startsWith('burl-p8-coordinator'))!
+    const readonly = lines.find(line => line.startsWith('burl-p2-readonlyopen'))!
+    const nomod = lines.find(line => line.startsWith('burl-p9-nomod'))!
+
+    expect(cell(head, 93)).toBe('MCP')
+    expect(cell(coordinator, 93)).toBe('')
+    expect(cell(readonly, 93)).toBe('1.73 x1')
+    expect(cell(nomod, 93)).toBe('1.72 x3')
+    expect(lines.at(-1)).toBe('2 seats run an older burl-mcp (newest running 1.74): fleet-mcp.sh lists them; /mcp, Reconnect')
+  })
+
+  test('narrow: the same cell after the model on the first row, no header and no footer line', () => {
+    const lines = texts(board({ mcp: MCP }, READ), 49)
+    const readonly = lines.find(line => line.startsWith('burl-p2-readonlyopen'))!
+
+    expect(cell(readonly, 40)).toBe('1.73 x1')
+    expect(lines.some(line => line.includes('MCP') || line.includes('older burl-mcp'))).toBe(false)
+  })
+
+  test('draws exactly today\'s board when every seat is current, or the board has no reading', () => {
+    const current = new Map<number, readonly McpServer[]>([[8, [server(80, '1.74.0')]], [2, [server(20, '1.74.0')]]])
+    for (const width of [WIDE, 49]) {
+      const today = texts(board({}, READ), width)
+
+      expect(texts(board({ mcp: current }, READ), width)).toEqual(today)
+      expect(texts(board({ mcp: new Map() }, READ), width)).toEqual(today)
+    }
+  })
+
+  test('amber, like the frames, and the cell never makes a line wider than the dock', () => {
+    const lines = boardLines(board({ mcp: MCP }, READ), WIDE, NOW)
+    const cells = lines.flat().filter(segment => segment.text.trim() === '1.73 x1')
+
+    expect(cells.map(segment => segment.tone)).toEqual(['warn'])
+    for (const width of [WIDE, 49]) {
+      for (const line of boardLines(board({ mcp: MCP }, READ), width, NOW)) expect(cellsOf(textOf(line))).toBeLessThanOrEqual(width)
+    }
+  })
+
+  test('a seat\'s superseded and unversioned servers are never marked', () => {
+    const odd = new Map<number, readonly McpServer[]>([
+      [8, [server(80, '1.74.0')]],
+      [2, [server(21, '1.70.0', 'superseded'), { ...server(22, '1.0.0'), version: null }]],
+    ])
+
+    expect(texts(board({ mcp: odd }, READ), WIDE)).toEqual(texts(board({}, READ), WIDE))
   })
 })

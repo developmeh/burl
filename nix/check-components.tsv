@@ -49,6 +49,7 @@ burl-discovery-netns	backend
 burl-mcp-openbusy	backend
 claude-mod	mod
 claude-mod-launcher	mod
+claude-mod-mcp-mutants	mod
 claude-mod-publish	mod
 claude-skill	mod
 claude-skill-bash32	mod
