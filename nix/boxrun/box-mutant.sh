@@ -49,6 +49,8 @@ repo=$(cd "$(dirname "$0")/../.." && pwd)
 here="$repo/mutation"
 die() { echo "box-mutant: $*" >&2; exit 2; }
 slot=${BURL_BUILDSLOT:-$HOME/.claude/burl-buildslot.sh}
+# shellcheck source=box-fetch.sh
+. "$repo/nix/boxrun/box-fetch.sh" || exit 2
 [ -x "$slot" ] || die "the build-slot wrapper $slot is missing; it is what sends this to the box"
 usage="usage: just box-mutant [--control] CHECK... -- path:line:OPERATOR:token | --patch FILE"
 
@@ -195,7 +197,7 @@ attrs=()
 declare -A stored=()
 for c in "${checks[@]}"; do
   attrs+=("$w#$(attr_of "$c")")
-  if nix path-info "$w#$(attr_of "$c")" > /dev/null 2>&1; then stored[$c]=1; fi
+  if box_path_info "$w#$(attr_of "$c")"; then stored[$c]=1; fi
 done
 log="$tmp/build.log"
 rc=0
@@ -216,7 +218,7 @@ killed=()
 for c in "${checks[@]}"; do
   drv=$(nix path-info --derivation "$w#$(attr_of "$c")" 2> /dev/null) || { cat "$log" >&2; die "no check $c"; }
   if grep -qF "'$drv'" "$log" && grep -qE "(Cannot build|builder for) '$drv'" "$log"; then
-    names=$(nix log "$drv" 2> /dev/null | sed -n 's/^.*\(crystal spec [^ ]*:[0-9][0-9]* # .*\)$/\1/p' | sort -u)
+    names=$(box_log "$drv" | sed -n 's/^.*\(crystal spec [^ ]*:[0-9][0-9]* # .*\)$/\1/p' | sort -u)
     if [ -n "$names" ]; then
       killed+=("$c")
       echo "KILLED   $c, by $(grep -c . <<< "$names") example(s):"
@@ -236,16 +238,16 @@ for c in "${checks[@]}"; do
         while read -r d; do
           echo "    $d"
           # Colour codes stripped first: Crystal writes `\e[33;1mError`.
-          nix log "$d" 2> /dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -m 1 -E '(^|[^A-Za-z])Error' | sed 's/^/      /'
+          box_log "$d" | sed 's/\x1b\[[0-9;]*m//g' | grep -m 1 -E '(^|[^A-Za-z])Error' | sed 's/^/      /'
           # A harness that is not a Crystal suite, as most PlantUML checks
           # are, names the arm that failed on a FAIL line and never writes
           # "Error": up to five of those too, so the reason is in this output
           # (burl-support's F1 on c221e219).
-          nix log "$d" 2> /dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -m 5 -wE 'FAIL' | sed 's/^/      /'
+          box_log "$d" | sed 's/\x1b\[[0-9;]*m//g' | grep -m 5 -wE 'FAIL' | sed 's/^/      /'
         done
       kept=$(mktemp -t burl-box-mutant-build-XXXXXXXX.log) && cp "$log" "$kept" && echo "    the build's output is kept at $kept"
     fi
-  elif nix path-info "$w#$(attr_of "$c")" > /dev/null 2>&1; then
+  elif box_path_info "$w#$(attr_of "$c")"; then
     if [ -n "${stored[$c]:-}" ]; then
       echo "SURVIVED $c (from the store: this exact tree passed it before, and nothing was run now)"
     else
@@ -268,7 +270,7 @@ done
 unconfirmed=0 notkill=0
 for c in "${killed[@]}"; do
   ref="$repo#$(attr_of "$c")"
-  if nix path-info "$ref" > /dev/null 2>&1; then
+  if box_path_info "$ref"; then
     echo "  control: the unmutated tree passes $c (in the store), so the kill is the mutant's"
   elif [ "$control" = 1 ]; then
     if BURL_BUILD_KIND=boxbuild "$slot" nix build --no-link \

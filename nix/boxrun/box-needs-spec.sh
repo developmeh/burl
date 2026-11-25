@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# box-needs-spec.sh BOX_GOLDENS_SH BOX_RENDER_SH: `just box-goldens` and
+# box-needs-spec.sh BOX_GOLDENS_SH BOX_RENDER_SH BOX_FETCH_SH: `just box-goldens` and
 # `just box-render` ask the router for a builder that carries
 # burl-render-exact, so a recording or a render is never planned onto a
 # builder whose renderer nobody has measured (plan 281, BOXGOLDENS).
@@ -12,6 +12,7 @@
 set -uo pipefail
 goldens=$1
 render=$2
+fetch=$3
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 export HOME=$T/home
@@ -24,6 +25,7 @@ mkdir -p "$repo/nix/boxrun" "$repo/ui/spec/render"
 printf 'a\t-\t4\t40x20\n' >"$repo/ui/spec/render/scenarios.tsv"
 cp "$goldens" "$repo/nix/boxrun/box-goldens.sh"
 cp "$render" "$repo/nix/boxrun/box-render.sh"
+cp "$fetch" "$repo/nix/boxrun/box-fetch.sh"
 # The control's copies: the same scripts without the assignment.
 sed 's/BURL_NEEDS=burl-render-exact //' "$goldens" >"$repo/nix/boxrun/ctl-goldens.sh"
 sed 's/BURL_NEEDS=burl-render-exact //' "$render" >"$repo/nix/boxrun/ctl-render.sh"

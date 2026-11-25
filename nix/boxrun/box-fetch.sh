@@ -1,0 +1,75 @@
+# box-fetch.sh: sourced by box-goldens.sh and box-render.sh, never run.
+#
+# While the desktop is reserved, burl-route pins a build to one builder's
+# store (`NIX_CONFIG+=store = ssh-ng://...`, the "pinned to one builder's
+# store" line of `burl-route plan`). Two things follow for a script that
+# builds with `nix build --expr`:
+#
+#   - the expression is evaluated against that remote store, which does not
+#     hold the evaluator's own inputs, and nix fails with "path
+#     ...-user-environment is not valid". `--eval-store auto` evaluates
+#     here and sends only the derivation over.
+#   - the result stays in that store. The path nix prints exists only
+#     there, and `cat "$out/rc"` finds nothing.
+#
+# box_fetch_out OUT NEEDS prints a local directory holding OUT's files. An
+# OUT that exists here (the usual case: nothing is pinned, so the build
+# copied its result back) is printed as it is and nothing is asked. A
+# missing one is looked for in the stores the router would pin this run to,
+# and its files are read out with `nix store cat`, because `nix copy` from
+# an untrusted client is refused for lack of a signature. The caller
+# removes a directory that is not OUT.
+box_fetch_out() {
+  local out=$1 needs=$2 route stores s stage f
+  if [ -e "$out" ]; then printf '%s\n' "$out"; return 0; fi
+  route=${BURL_ROUTE:-$HOME/.local/state/burl-route/burl-route/bin/burl-route}
+  stores=$(BURL_NEEDS=$needs BURL_BUILD_KIND=boxbuild "$route" plan boxbuild nix build x 2> /dev/null |
+    sed -n 's/^pin: on [^ ]*: NIX_CONFIG+=store = //p')
+  [ -n "$stores" ] || { echo "$out is not on this machine, and the router names no pinned store to read it from" >&2; return 1; }
+  while IFS= read -r s; do
+    nix path-info --store "$s" "$out" > /dev/null 2>&1 || continue
+    stage=$(mktemp -d -t burl-box-out-XXXXXXXX) || return 1
+    # `-l` marks a regular file with a leading `-`; a directory is made
+    # when its first file is written.
+    while IFS= read -r f; do
+      mkdir -p "$stage/$(dirname "$f")" &&
+        nix store cat --store "$s" "$out/$f" > "$stage/$f" || { rm -rf "$stage"; echo "could not read $out/$f from $s" >&2; return 1; }
+    done < <(nix store ls --store "$s" -lR "$out" | sed -n 's/^-[^ ]* *[0-9]* \.\///p')
+    printf '%s\n' "$stage"
+    return 0
+  done <<< "$stores"
+  echo "$out is on none of the stores the router would pin to: $(tr '\n' ' ' <<< "$stores")" >&2
+  return 1
+}
+
+# box_stores NEEDS prints the stores the router would pin a boxbuild to,
+# one a line, or nothing when no reservation pins it.
+box_stores() {
+  local route=${BURL_ROUTE:-$HOME/.local/state/burl-route/burl-route/bin/burl-route}
+  BURL_NEEDS=$1 BURL_BUILD_KIND=boxbuild "$route" plan boxbuild nix build x 2> /dev/null |
+    sed -n 's/^pin: on [^ ]*: NIX_CONFIG+=store = //p'
+}
+
+# box_path_info REF and box_log DRV are `nix path-info REF` and `nix log
+# DRV` for a build that went through a pinned store: the result, and the
+# log, are in that store and not here. Here is tried first, so an unpinned
+# run asks nothing else. REF is a flake ref, evaluated here (`--eval-store
+# auto`) and looked up there. Both answer as nix would: success, or not.
+box_path_info() {
+  local s
+  nix path-info "$@" > /dev/null 2>&1 && return 0
+  while IFS= read -r s; do
+    [ -n "$s" ] || continue
+    nix path-info --eval-store auto --store "$s" "$@" > /dev/null 2>&1 && return 0
+  done < <(box_stores "${BURL_NEEDS-}")
+  return 1
+}
+box_log() {
+  local s
+  nix log "$1" 2> /dev/null && return 0
+  while IFS= read -r s; do
+    [ -n "$s" ] || continue
+    nix log --store "$s" "$1" 2> /dev/null && return 0
+  done < <(box_stores "${BURL_NEEDS-}")
+  return 1
+}

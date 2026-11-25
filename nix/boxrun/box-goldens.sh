@@ -26,6 +26,8 @@ repo=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$repo" || exit 2
 die() { echo "box-goldens: $*" >&2; exit 2; }
 slot=${BURL_BUILDSLOT:-$HOME/.claude/burl-buildslot.sh}
+# shellcheck source=box-fetch.sh
+. "$repo/nix/boxrun/box-fetch.sh" || exit 2
 [ -x "$slot" ] || die "the build-slot wrapper $slot is missing; it is what sends this to the box"
 
 scenarios=ui/spec/render/scenarios.tsv
@@ -69,18 +71,19 @@ expr="((builtins.getFlake \"git+file://$repo\").legacyPackages.x86_64-linux.rend
 # burl-route's stall watchdog watches. Without it a long run writes
 # nothing for its whole length and is killed as a hang (plan 281).
 rc=0
-out=$(BURL_NEEDS=burl-render-exact BURL_BUILD_KIND=boxbuild "$slot" nix build -L --impure --no-link --print-out-paths --expr "$expr") || rc=$?
+out=$(BURL_NEEDS=burl-render-exact BURL_BUILD_KIND=boxbuild "$slot" nix build -L --eval-store auto --impure --no-link --print-out-paths --expr "$expr") || rc=$?
 if [ "$rc" -ne 0 ]; then
   echo "box-goldens: the build exited $rc, so nothing was recorded or copied (read its output above)" >&2
   exit "$rc"
 fi
-if [ ! -f "$out/rc" ] || [ ! -d "$out/golden" ]; then
+src=$(box_fetch_out "$out" burl-render-exact) || die "the build gave $out, which cannot be read from here (see above); nothing was copied"
+if [ ! -f "$src/rc" ] || [ ! -d "$src/golden" ]; then
   die "the build gave $out, which holds no rc or golden/; nothing was copied"
 fi
 
 dest=ui/spec/render/golden
 same=0 changed=0 added=0
-for f in "$out"/golden/*.png; do
+for f in "$src"/golden/*.png; do
   [ -e "$f" ] || continue
   g="$dest/${f##*/}"
   if [ -f "$g" ] && cmp -s "$f" "$g"; then
@@ -92,15 +95,17 @@ for f in "$out"/golden/*.png; do
 done
 renderer="ui/spec/render/golden.renderer"
 renderer_news="unchanged"
-if [ -f "$out/golden.renderer" ] && ! cmp -s "$out/golden.renderer" "$renderer"; then
-  install -m 0644 "$out/golden.renderer" "$renderer" || die "could not copy $out/golden.renderer"
+if [ -f "$src/golden.renderer" ] && ! cmp -s "$src/golden.renderer" "$renderer"; then
+  install -m 0644 "$src/golden.renderer" "$renderer" || die "could not copy $out/golden.renderer"
   renderer_news="copied"
 fi
 
 log=$(mktemp -t burl-box-goldens-XXXXXXXX.log) || exit 1
-cp "$out/log" "$log"
+cp "$src/log" "$log"
 echo "box-goldens: recorded in $out (no GC root; the log is copied to $log)"
 echo "box-goldens: copied back $changed changed and $added new golden(s), left $same byte-identical; golden.renderer $renderer_news"
 echo
 bash ui/spec/render/goldens-summary.sh "$log"
-exit "$(cat "$out/rc")"
+status=$(cat "$src/rc")
+[ "$src" = "$out" ] || rm -rf "$src"
+exit "$status"
