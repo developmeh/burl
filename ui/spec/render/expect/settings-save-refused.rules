@@ -1,0 +1,6 @@
+# A refused settings save says so (plan 285 SETTINGSATOMIC (4), REVIEW 1604
+# Q17: "settings not saved - <reason>"). The file is read-only, so the
+# change holds for this session only, and the footer says that in the
+# error ink a refused write takes.
+mode Tree
+footer_file settings not saved - settings.json is not writable

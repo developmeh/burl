@@ -1,0 +1,4 @@
+# The control for settings-save-refused: the same toggle with a writable
+# settings file. The save goes through and the footer keeps its file line,
+# so the refusal line in the other frame is the refusal and not the toggle.
+mode Tree

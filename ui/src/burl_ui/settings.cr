@@ -1213,7 +1213,32 @@ module Burl
       rescue ex : File::Error | IO::Error
         STDERR.puts "burl: could not save settings to #{path} (#{ex.message}); " \
                     "the change holds for this session only"
+        @on_refused.try(&.call(Settings.refusal_reason(ex, path)))
         false
+      end
+
+      # Told why when a save is refused (plan 285 SETTINGSATOMIC (4), ruled
+      # 2026-11-22 on REVIEW 1604 Q17), so the footer can say the change
+      # will not survive a restart. Not serialized, and not a setting:
+      # `App` sets it once, after it loads this.
+      @[JSON::Field(ignore: true)]
+      property on_refused : Proc(String, Nil)? = nil
+
+      # The short reason a refused save gives, in the words the footer
+      # shows after "settings not saved - ". A file this user cannot write
+      # and a lock another burl would not give up each get a sentence of
+      # their own; any other failure gives the system's own reason (the
+      # part after the last colon: "read-only file system", "no space left
+      # on device"), lower-cased to sit in the line.
+      def self.refusal_reason(ex : Exception, path : String) : String
+        name = File.basename(path)
+        case ex
+        when File::AccessDeniedError then "#{name} is not writable"
+        when IO::TimeoutError        then "another burl holds #{name}"
+        else
+          tail = (ex.message || "").split(": ").last.strip
+          tail.empty? ? "the write failed" : tail[0].downcase + tail[1..]
+        end
       end
 
       # Replaces the file at `path` with `text`, so that a crash at any

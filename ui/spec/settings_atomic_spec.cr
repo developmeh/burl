@@ -200,6 +200,50 @@ describe "Burl::UI::Settings#save, all or nothing" do
     end
   end
 
+  # Plan 285 SETTINGSATOMIC (4), REVIEW 1604 Q17: a refused save tells
+  # `on_refused` why, so the footer can say the change holds for this
+  # session only. The callers of `#save` ignore its result, which is why the
+  # reason comes out through the callback.
+  it "gives on_refused the reason when it refuses a read-only file" do
+    with_st_dir do |dir|
+      path = File.join(dir, "settings.json")
+      File.write(path, %({"font_size":12}))
+      File.chmod(path, 0o444)
+
+      settings = Burl::UI::Settings.load(path)
+      reasons = [] of String
+      settings.on_refused = ->(reason : String) { reasons << reason; nil }
+      settings.increase_font!
+      settings.save(path).should be_false
+
+      reasons.should eq ["settings.json is not writable"]
+    end
+  end
+
+  it "does not call on_refused when the save goes through" do
+    with_st_dir do |dir|
+      path = File.join(dir, "settings.json")
+      File.write(path, %({"font_size":12}))
+
+      settings = Burl::UI::Settings.load(path)
+      reasons = [] of String
+      settings.on_refused = ->(reason : String) { reasons << reason; nil }
+      settings.increase_font!
+      settings.save(path).should be_true
+
+      reasons.should be_empty
+    end
+  end
+
+  it "words each kind of refusal for the footer" do
+    path = "/home/me/.config/burl/settings.json"
+    reason = ->(ex : Exception) { Burl::UI::Settings.refusal_reason(ex, path) }
+    reason.call(File::AccessDeniedError.new("x is not writable", file: path)).should eq "settings.json is not writable"
+    reason.call(IO::TimeoutError.new("another burl held the lock")).should eq "another burl holds settings.json"
+    reason.call(File::Error.new("Error renaming file: Read-only file system", file: path)).should eq "read-only file system"
+    reason.call(IO::Error.new("")).should eq "the write failed"
+  end
+
   # No temporary can be made here, so the save writes the file in place,
   # as `File.write` did, rather than never saving at all.
   it "writes a writable file in place when its directory is read-only" do
