@@ -10,3 +10,7 @@ identity machines pauls-mbp:linked | studio-pi:pending
 identity linked 1
 region_count panel.identity.machine 2
 region_count panel.identity.chip 3
+# ID1-ALIAS-2 (note 1106, ruled 2026-11-24): no agent alias in this file, so one quiet line under "This machine" says how to make one.
+identity aliases ""
+region_count panel.identity.alias 0
+region_count panel.identity.alias_none 1

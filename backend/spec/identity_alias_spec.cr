@@ -224,4 +224,96 @@ describe "Burl::Identity::Alias (ID1-ALIAS)" do
       end
     end
   end
+
+  # ALIAS-2's reader: what the card and the dialog show (j4-changes-view-authors,
+  # j2-identity-aliases; the four undrawn states are ruled in note 1106).
+
+  it "names the root and its fingerprint on a proven alias's line, for the green card" do
+    alias_agent do |agent|
+      root, _key = alias_turn_on!(agent)
+      with_test_db do |db|
+        note = Burl::Notes.new(db.db, writer: Burl::Attribution.agent("burl-44")).create(nil, "A", body: "one")
+        block = Burl::Blocks.new(db.db).of(note.id).first
+        card = Burl::Attribution.line_author(db.db, block.stable_id, block.text, block.rich_spans).not_nil!
+        card.signed.should be_true
+        card.mine.should be_true
+        card.root_name.should eq("lenovo")
+        card.root_fingerprint.should eq(root.fingerprint)
+        card.broken_chain.should be_false
+      end
+    end
+  end
+
+  it "names the root on a proven alias that is not yours, which stays not mine" do
+    alias_agent do |agent|
+      root, _key = alias_turn_on!(agent)
+      with_test_db do |db|
+        note = Burl::Notes.new(db.db, writer: Burl::Attribution.agent("burl-44")).create(nil, "A", body: "one")
+        block = Burl::Blocks.new(db.db).of(note.id).first
+        Burl::Attribution.identity = nil
+        card = Burl::Attribution.line_author(db.db, block.stable_id, block.text, block.rich_spans).not_nil!
+        card.signed.should be_true
+        card.mine.should be_false
+        card.root_name.should eq("lenovo")
+        card.root_fingerprint.should eq(root.fingerprint)
+      end
+    end
+  end
+
+  it "marks a certificate that does not verify, names no root, and leaves other lines unmarked" do
+    alias_agent do |agent|
+      alias_turn_on!(agent)
+      with_test_db do |db|
+        note = Burl::Notes.new(db.db, writer: Burl::Attribution.agent("burl-44")).create(nil, "A", body: "one")
+        block = Burl::Blocks.new(db.db).of(note.id).first
+        read = -> { Burl::Attribution.line_author(db.db, block.stable_id, block.text, block.rich_spans).not_nil! }
+        read.call.broken_chain.should be_false
+
+        db.db.exec("UPDATE alias_certificates SET signature = zeroblob(64)")
+        broken = read.call
+        broken.signed.should be_false
+        broken.mine.should be_false
+        broken.broken_chain.should be_true
+        broken.root_name.should be_nil
+        broken.root_fingerprint.should be_nil
+
+        # Control: an agent with no --as never claims a chain, broken or not.
+        plain = Burl::Notes.new(db.db, writer: Burl::Attribution.agent(nil)).create(nil, "B", body: "two")
+        plain_block = Burl::Blocks.new(db.db).of(plain.id).first
+        card = Burl::Attribution.line_author(db.db, plain_block.stable_id, plain_block.text, plain_block.rich_spans).not_nil!
+        card.broken_chain.should be_false
+        card.root_name.should be_nil
+      end
+    end
+  end
+
+  it "lists the aliases a root certified, by when, and drops one whose certificate does not verify" do
+    alias_agent do |agent|
+      root, _key = alias_turn_on!(agent)
+      with_test_db do |db|
+        Burl::Identity::Alias.list(db.db, root.fingerprint).should be_empty # nothing certified yet
+
+        Burl::Notes.new(db.db, writer: Burl::Attribution.agent("burl-44")).create(nil, "A", body: "one")
+        Burl::Notes.new(db.db, writer: Burl::Attribution.agent("lane-identity")).create(nil, "B", body: "two")
+        fingerprints = db.db.query_all("SELECT alias_name, alias_fingerprint FROM alias_certificates", as: {String, String}).to_h
+
+        listed = Burl::Identity::Alias.list(db.db, root.fingerprint)
+        listed.map(&.name).sort.should eq(["burl-44", "lane-identity"])
+        listed.each do |entry|
+          entry.fingerprint.should eq(fingerprints[entry.name])
+          entry.certified_at.should match(/\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d/)
+        end
+
+        # Ordered by when each was certified, not by name.
+        db.db.exec("UPDATE alias_certificates SET created_at = '2026-01-01T00:00:00.000Z' WHERE alias_name = 'lane-identity'")
+        db.db.exec("UPDATE alias_certificates SET created_at = '2026-01-02T00:00:00.000Z' WHERE alias_name = 'burl-44'")
+        Burl::Identity::Alias.list(db.db, root.fingerprint).map(&.name).should eq(["lane-identity", "burl-44"])
+
+        # A certificate that does not verify is not listed; another root has none.
+        db.db.exec("UPDATE alias_certificates SET signature = zeroblob(64) WHERE alias_name = 'burl-44'")
+        Burl::Identity::Alias.list(db.db, root.fingerprint).map(&.name).should eq(["lane-identity"])
+        Burl::Identity::Alias.list(db.db, "SHA256:nobody").should be_empty
+      end
+    end
+  end
 end

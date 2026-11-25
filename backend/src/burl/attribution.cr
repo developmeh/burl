@@ -305,7 +305,8 @@ module Burl
     # `Theirs`), and `at` when the write was recorded. `signed` is that
     # its signature verifies (`.verified?`), not merely that it has one.
     record LineAuthor, kind : Kind, name : String, host : String, signed : Bool,
-      copy : String?, at : String, mine : Bool = false
+      copy : String?, at : String, mine : Bool = false,
+      root_name : String? = nil, root_fingerprint : String? = nil, broken_chain : Bool = false
 
     # The author of `stable_id` as it reads now, or nil when nothing
     # recorded one: a line written before ID1-NAMES, or one a rename's
@@ -353,11 +354,18 @@ module Burl
         # An alias's write is signed only when the root that certified the
         # alias is in this file too (ID1-ALIAS): a signature that verifies
         # under a key nobody certified proves nothing about whose agent it
-        # was. It is yours when that root is yours.
+        # was. It is yours when that root is yours (ALIAS-2 names that root,
+        # for the green card, preferring one of yours when several certify).
+        # A signature that verifies under a chain that does not is
+        # `broken_chain`, which the card says in one sentence (note 1106,
+        # ruled 2026-11-24).
         roots = signed && fingerprint ? Identity::Alias.certified_roots(db, fingerprint, author) : [] of String
         proven = signed && !roots.empty?
-        mine = proven && roots.any? { |root| yours?(db, root) }
-        LineAuthor.new(Kind::Agent, author, host, proven, nil, at, mine)
+        certifier = roots.find { |root| yours?(db, root) } || roots.first?
+        mine = proven && !!certifier && yours?(db, certifier)
+        LineAuthor.new(Kind::Agent, author, host, proven, nil, at, mine,
+          root_name: certifier.try { |root| Identity.root_name(db, root) },
+          root_fingerprint: certifier, broken_chain: signed && roots.empty?)
       else
         mine = host == self.host || (signed && fingerprint && yours?(db, fingerprint))
         LineAuthor.new(mine ? Kind::You : Kind::OtherHost, host, host, signed, nil, at)

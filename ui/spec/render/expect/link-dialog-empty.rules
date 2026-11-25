@@ -6,3 +6,7 @@ identity home_words baby . divorce . north . omit . reward
 identity linked 0
 region_count panel.identity.machine 0
 region_count panel.identity.chip 1
+# ID1-ALIAS-2 (note 1106, ruled 2026-11-24): no agent alias in this file, so one quiet line under "This machine" says how to make one.
+identity aliases ""
+region_count panel.identity.alias 0
+region_count panel.identity.alias_none 1

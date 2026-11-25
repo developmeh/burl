@@ -444,6 +444,18 @@ module Burl
         .select { |key| key.size == 32 && fingerprint(key) == fingerprint }
     end
 
+    # The name this file records for the root `fingerprint`: the name on a
+    # `root` row whose key really has that fingerprint, the earliest such
+    # row if there are several. A junk row, a key under a fingerprint it
+    # does not have, never names a root (`.keys_for`'s reason). Nil when the
+    # file holds no such row.
+    def self.root_name(conn : DB::Connection | DB::Database, fingerprint : String) : String?
+      rows = conn.query_all(<<-SQL, fingerprint, as: {Bytes, String})
+        SELECT public_key, name FROM identity_keys WHERE fingerprint = ? AND kind = 'root' ORDER BY rowid
+        SQL
+      rows.find { |(key, _)| key.size == 32 && fingerprint(key) == fingerprint }.try(&.[1])
+    end
+
     # This machine's root, recorded in the file it signs into, so a reader
     # of any copy can verify. A statement, so a second write of it is one row.
     def self.record_root!(conn : DB::Connection, root : Root) : Nil

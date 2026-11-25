@@ -339,8 +339,7 @@ module Burl
       # `SHA256:Qm9u...7Hk`, as the frames draw it: enough to recognise,
       # short enough for a row.
       def short_fingerprint(fingerprint : String) : String
-        return fingerprint if fingerprint.size <= 18
-        "#{fingerprint[0, 11]}...#{fingerprint[-3..]}"
+        AuthorCard.short_fingerprint(fingerprint)
       end
 
       def identity_choose_next! : Nil

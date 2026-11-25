@@ -1,0 +1,12 @@
+# Plan 411 ID1-ALIAS-2, j2-identity-aliases mark 1: three agents registered
+# with --as, each certified by this machine's root, listed under "This
+# machine" oldest first with when each was certified (the frame's own order
+# is not by time; this one is, so the list reads the same on every file).
+# They are the aliases whose certificates verify, not the writes' rows.
+mode Identity
+identity step machines
+identity linked 0
+identity aliases burl-coordinator:08:02 | burl-44:10:12 | lane-identity:11:48
+region_count panel.identity.alias 3
+region_count panel.identity.alias_none 0
+region_count panel.identity.chip 1

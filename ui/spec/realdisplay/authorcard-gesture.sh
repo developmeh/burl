@@ -11,8 +11,8 @@
 #
 # ## The ruler
 #
-# The card is measured in its own rectangle, (520, 146) 300x28 when the
-# pointer rests at (520, 128) on "Write the changelog from the merge
+# The card is measured in its own rectangle, (520, 168) 300x28 when the
+# pointer rests at (520, 150) on "Write the changelog from the merge
 # bodies" (the render scenario pins the same box). Every reading compares
 # that rectangle against the frame taken with the pointer parked on the
 # page below the text, so "nothing shown" is 0 px and a card is thousands.
@@ -27,7 +27,7 @@ OLD='# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Pu
 export BURL_UI_SCRIPT="expand-all,edit-body,select-all,clipboard:$OLD,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes"
 export RD_WINDOW=1280x800
 
-CARD="300 28 520 146" # w h x y
+CARD="300 28 520 168" # w h x y
 
 rd_move() { DISPLAY="$RD_DISP" "$RD_XDOTOOL" mousemove --sync --window "$RD_WIN" "$1" "$2"; }
 rd_diff_in() { compare -metric AE -extract "$3x$4+$5+$6" "$RD_WORK/$1.png" "$RD_WORK/$2.png" null: 2>&1 | head -1 | awk '{print $1}'; }
@@ -46,7 +46,7 @@ sleep 7
 rd_move 520 300; sleep 1.6; rd_shot a0-parked
 
 # Presence first, so input is known to arrive before any absence is read.
-rd_move 520 128; sleep 0.4; rd_shot a1-early
+rd_move 520 150; sleep 0.4; rd_shot a1-early
 at_most "0.4 s on the changed line: no card yet (card px)" 0 "$(px "$(rd_diff_in a0-parked a1-early $CARD)")"
 sleep 1.2; rd_shot a2-rested
 more_than "1.6 s on the changed line: the card shows (card px)" 2000 "$(px "$(rd_diff_in a0-parked a2-rested $CARD)")"
@@ -55,11 +55,11 @@ more_than "1.6 s on the changed line: the card shows (card px)" 2000 "$(px "$(rd
 # removed row) never shows one.
 rd_move 520 300; sleep 1.6; rd_shot a3-off-tint
 at_most "the pointer off the tint: the card is gone (card px)" 0 "$(px "$(rd_diff_in a0-parked a3-off-tint $CARD)")"
-rd_move 520 107; sleep 1.6; rd_shot a4-old-version
+rd_move 520 129; sleep 1.6; rd_shot a4-old-version
 at_most "the pointer on the struck old version: no card (card px)" 0 "$(px "$(rd_diff_in a0-parked a4-old-version $CARD)")"
 
 # Back on the line: the card the controls hid comes back.
-rd_move 520 128; sleep 1.6; rd_shot a5-again
+rd_move 520 150; sleep 1.6; rd_shot a5-again
 more_than "back on the changed line: the card shows again (card px)" 2000 "$(px "$(rd_diff_in a0-parked a5-again $CARD)")"
 
 rd_control_input

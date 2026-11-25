@@ -147,6 +147,34 @@ module Burl
         certifying
       end
 
+      # One alias a root certified, as the Identity dialog lists it:
+      # `certified_at` is the certificate row's time as the file recorded it
+      # (UTC, ISO 8601), which the dialog shows as a clock time.
+      record Listed, name : String, fingerprint : String, certified_at : String
+
+      # The aliases `root_fingerprint` certified in this file, by when each
+      # was certified and then by name. Only a certificate that verifies is
+      # listed, by the rule `certified_roots` reads one by, so a junk row
+      # lists nothing and hides nothing. An alias certified twice, by two
+      # rows for one key, is listed once, at its earliest.
+      def self.list(db : DB::Database | DB::Connection, root_fingerprint : String) : Array(Listed)
+        rows = db.query_all(<<-SQL, root_fingerprint, as: {String, String, Bytes, String})
+          SELECT alias_fingerprint, alias_name, signature, created_at FROM alias_certificates
+          WHERE root_fingerprint = ? ORDER BY created_at, alias_name
+          SQL
+        root_keys = Identity.keys_for(db, root_fingerprint)
+        return [] of Listed if root_keys.empty?
+        seen = Set({String, String}).new
+        rows.compact_map do |(alias_fingerprint, name, signature, at)|
+          next unless seen.add?({alias_fingerprint, name})
+          certifies = Identity.keys_for(db, alias_fingerprint).any? do |alias_key|
+            bytes = statement(root_fingerprint, alias_key, name)
+            root_keys.any? { |root_key| Identity.verify?(root_key, bytes, signature) }
+          end
+          Listed.new(name, alias_fingerprint, at) if certifies
+        end
+      end
+
       # The alias's seed and public key, from its key file, or newly made.
       private def self.load_or_mint(config_dir : String, name : String) : {Bytes, Bytes}
         path = key_path(config_dir, name)

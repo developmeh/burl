@@ -302,7 +302,8 @@ module Burl
         else
           # The Serve panel's list: `disc:`, `disc-click:`, `disc-hover:`
           # and `pull-pin-fetching:` (app_discovery_fixtures.cr); and the
-          # Link a machine picker's `link-machine:<row>` (app_identity_link.cr).
+          # Link a machine picker's `link-machine:<row>` and the `attribute-alias:`
+          # step (both in app_identity_link.cr).
           return run_link_step(step) || run_disc_step(step)
         end
         true
