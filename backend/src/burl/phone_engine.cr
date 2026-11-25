@@ -224,7 +224,7 @@ module Burl
       raise Waiting.new(waiting) if waiting > 0
       reach(base_url) { Serve::Client.authenticate(base_url, code) }
       fresh = "#{path}.pulling"
-      forked = Serve::Client.fork(base_url, code, stable_id, fresh, progress: progress)
+      forked = Serve::Client.fork(base_url, code, stable_id, fresh, progress: progress, gzip: true)
       replace!(fresh, path)
       forked
     end
@@ -400,7 +400,7 @@ module Burl
       # retired by the pull after this one.
       previous = PhoneEngine.replaced(path)
       forked = Serve::Client.fork(base_url, code, stable_id, fresh,
-        retire: previous.try(&.[0]), root: previous.try(&.[1]), progress: progress) # rule:retireprevious
+        retire: previous.try(&.[0]), root: previous.try(&.[1]), progress: progress, gzip: true) # rule:retireprevious
       held_root = @db.merkle.root_hash
       @db.close
       begin

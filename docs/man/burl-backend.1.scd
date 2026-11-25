@@ -470,6 +470,11 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	An interrupted transfer is kept beside _DESTINATION_, as a hidden
 	file named *.*_DESTINATION_*.part*, and resumed from there unless
 	*--resume=false*, which discards it and starts over.
+	With *wire_gzip* true in *settings.json* (see
+	_docs/how-to/configure-burl.md_), *fetch* and *pull* ask the host
+	to gzip the body with an *X-Burl-Encoding: gzip* request header.
+	It is off by default, and a gzipped transfer that is interrupted
+	cannot be resumed from its first attempt.
 
 *related* _PATH_ _URL_ *--code=*_NNNNNN_ [*--fingerprint=*_SHA256:..._]
 	Ask whether the host at _URL_ is reintegrable with _PATH_.

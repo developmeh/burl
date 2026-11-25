@@ -944,6 +944,13 @@ describe "Burl::UI::Settings tracing" do
     settings.tracing_ca_file.should eq("")
   end
 
+  it "keeps wire_gzip across a save, and defaults it off (plan 247 WIRECOMPRESS)" do
+    Burl::UI::Settings.new.wire_gzip.should be_false
+    on = Burl::UI::Settings.from_json(%({"wire_gzip": true}))
+    on.wire_gzip.should be_true
+    Burl::UI::Settings.from_json(on.to_json).wire_gzip.should be_true
+  end
+
   it "loads a settings.json written before these three keys existed" do
     # Every file on disk before #563, which is every file on disk today.
     # `JSON::Serializable` falls back to the declaration default for a
