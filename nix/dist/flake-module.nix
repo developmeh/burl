@@ -1027,7 +1027,9 @@
             'FAIL  a binary of the wrong architecture: refuses' \
             'FAIL  a branch is built, and no upload line is offered: prints NO upload line' \
             'FAIL  an earlier read-back that cannot be removed, then the same run with one that can: refuses' \
-            'FAIL  the tag moves on origin while the Mac builds: prints NO upload line'
+            'FAIL  the tag moves on origin while the Mac builds: prints NO upload line' \
+            'FAIL  all at a pushed release tag: both zips, one upload line: prints exactly one upload line' \
+            'FAIL  all, the Intel build fails: no upload line, and it says which: names the architecture that failed'
           do
             grep -qxF "$line" control.log \
               || { echo "FAIL: the control did not produce the line: $line"; exit 1; }
