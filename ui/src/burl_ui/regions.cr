@@ -443,6 +443,9 @@ module Burl
         panel.composition.border
         panel.composition.outline
         panel.composition.tag
+        panel.notices
+        panel.notices.border
+        panel.notices.rule
         decorate
         decorate.outline
         decorate.tag

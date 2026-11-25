@@ -63,6 +63,10 @@ module Burl
           # asserted here for the step before -- or a scripted exit by link
           # followed by `decorate` re-enters still frozen.
           release_decorate_unless_decorating!
+          # ...and the notices history sees what the step before it said,
+          # as the frame that step stands in for would have
+          # (`app_notices.cr`).
+          observe_notices!
           # A step stands in for a frame (below), so the frame's apply
           # point (ADR-0051 D3, `ui.cr`) comes between steps too: an export
           # chosen by one step has landed before the next opens its file.

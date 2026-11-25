@@ -180,6 +180,7 @@ module Burl
         in Mode::MergeEditor  then kit_panel(HostPanel::Id::MergeEditor)
         in Mode::LineConflict then kit_panel(HostPanel::Id::LineConflict)
         in Mode::Help         then @help_panel
+        in Mode::Notices      then @notices_panel
         in Mode::Serve        then kit_panel(HostPanel::Id::Serve)
         in Mode::MergePreview then kit_panel(HostPanel::Id::MergePreview)
         in Mode::ImportPick   then kit_panel(HostPanel::Id::ImportPick)
@@ -271,8 +272,8 @@ module Burl
       # none open.
       private def open_panel_clicks_away? : Bool
         case panel = open_kit_panel
-        when HostPanel, HelpPanel then panel.clicks_away?
-        else                           false
+        when HostPanel, HelpPanel, NoticesPanel then panel.clicks_away?
+        else                                         false
         end
       end
 
@@ -356,9 +357,9 @@ module Burl
       # and so does a new `HostPanel::Id`.
       private def kit_panel_layer(panel : RaylibCompose::Panel) : KitLayer
         case panel
-        in HelpPanel  then KitLayer::Floating
-        in ShellPanel then KitLayer::Floating
-        in HostPanel  then host_panel_layer(panel.id)
+        in HelpPanel, NoticesPanel then KitLayer::Floating
+        in ShellPanel              then KitLayer::Floating
+        in HostPanel               then host_panel_layer(panel.id)
         end
       end
 

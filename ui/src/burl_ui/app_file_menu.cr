@@ -3,6 +3,7 @@ require "./browser_mark"
 require "./help_text"
 require "./app_fork"
 require "./app_popup_chords"
+require "./app_notices"
 
 module Burl
   module UI
@@ -788,6 +789,10 @@ module Burl
         # than the file open in it, which is also why it is the one
         # row here that opens the same panel however many files this
         # session has open. See `app_help.cr`.
+        # The history of the footer's notices, beside Help: both are about
+        # the app, not the file open in it (plan 285 SLICE 4, ruled
+        # 2026-11-24, REVIEW 1751). See `app_notices.cr`.
+        entries << RaylibWidgets::PopupMenu::Entry.new("Notices", "notices")
         if HelpText.available?
           entries << RaylibWidgets::PopupMenu::Entry.new("Help", "help")
         end

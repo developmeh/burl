@@ -1000,6 +1000,9 @@ file-menu-open	file-menu
 # REVIEW 1751, ruled 2026-11-24). The chords are read from the keymap in the
 # platform's Accel name, so a rebound key shows its new chord.
 file-menu-chords	file-menu
+# Page two of the same menu at the same size: Help and Quit, whose chord is
+# Ctrl+Q (Up from the top row wraps to "More >", Enter opens it).
+file-menu-chords-more	file-menu,file-menu-up,file-menu-enter
 
 # The File menu from the keyboard (plan 285 backlog, lane-menukeys).
 # F10 opens it, and Down, Up and Return dispatch these three actions
@@ -8716,3 +8719,13 @@ edge-none-off	edge-shader:drift,expand-all,down,help	30	1280x800
 # root: the green card, three lines, its detail in grey.
 link-dialog-aliases	expand-all,edit-body,type:one,escape,save,attribute-alias:burl-44:lenovo:1012,edit-body,type:two,escape,save,attribute-alias:lane-identity:lenovo:1148,edit-body,type:three,escape,save,attribute-alias:burl-coordinator:lenovo:0802,settings,identity-machines	4	1280x800
 seen-view-author-alias	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,attribute-alias:burl-44:lenovo:1012,pointer:520:150,wait:1	4	1280x800
+
+# --- plan 285 SLICE 4: the history of notices (REVIEW 1751, ruled 2026-11-24) ---
+#
+# Two notices said by two steps, then the File menu's "Notices" row: the
+# dialog lists both, newest first, each with the harness clock. The empty
+# one reaches it through the File menu: Up twice from the top row lands on
+# "Notices" (the last row is "More >"), and Enter opens it, so the row's own
+# action is what is under test, with nothing said.
+notices-history	expand-all,down,copy-note-ref,copy-note-ref-link,notices
+notices-empty	file-menu,file-menu-up,file-menu-up,file-menu-enter

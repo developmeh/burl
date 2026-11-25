@@ -334,6 +334,13 @@ module Burl
             @help_panel = HelpPanel.new(MENU_FONT_SIZE)
             nil
           },
+          # The history of notices, built from the log each time so it reads
+          # what was said up to now (`app_notices.cr`).
+          "notices" => -> {
+            open_notices!
+            @mode = Mode::Notices
+            nil
+          },
           # #394's serve panel. Opening it never starts the server on its
           # own -- `@serve_error` is cleared here rather than left to show
           # a refusal from a session that closed and reopened the panel,

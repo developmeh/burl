@@ -547,6 +547,8 @@ class Manifest
   getter menu : Array(String)
   # `label=chord` for each File menu row that shows a chord (#189).
   getter menu_chords : Array(String)
+  # `time text` for each notice in the session history, newest first.
+  getter notices : Array(String)
   # The label of the File menu row the keyboard has highlighted, or ""
   # when none is (and for any manifest that predates the field).
   getter menu_highlight : String
@@ -1069,6 +1071,7 @@ class Manifest
     @todo_ike = todo_tags.try(&.["ike"]?.try(&.as_s)) || ""
     @menu = j["menu"]?.try(&.as_a.map(&.as_s)) || [] of String
     @menu_chords = j["menu_chords"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @notices = j["notices"]?.try(&.as_a.map(&.as_s)) || [] of String
     @menu_highlight = j["menu_highlight"]?.try(&.as_s) || ""
     @popup_highlight = j["popup_highlight"]?.try(&.as_s) || ""
     @context_menu_highlight = j["context_menu_highlight"]?.try(&.as_s) || ""
@@ -5594,6 +5597,17 @@ class Rules
         want_chords = (line.split(' ', 2)[1]? || "").split(", ").map(&.strip).reject(&.empty?)
         check "menu_chords: expected #{want_chords.inspect}, got #{@manifest.menu_chords.inspect}" do
           @manifest.menu_chords == want_chords
+        end
+      when "notices"
+        # The session's notice history, newest first, as `time text`
+        # entries joined by " | " -- `notices 14:32:00 b | 14:32:00 a`, or
+        # `notices none` for an empty log (plan 285 SLICE 4). Split on the
+        # bar, not a comma: a notice's own words hold commas.
+        want_notices = (line.split(' ', 2)[1]? || "")
+        want_notices = "" if want_notices == "none"
+        expected_notices = want_notices.split(" | ").map(&.strip).reject(&.empty?)
+        check "notices: expected #{expected_notices.inspect}, got #{@manifest.notices.inspect}" do
+          @manifest.notices == expected_notices
         end
       when "menu_highlight"
         # The File menu row the keyboard has highlighted, by its label:

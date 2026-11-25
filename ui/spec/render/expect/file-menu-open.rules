@@ -32,6 +32,10 @@ mode FileMenu
 # are. Its own comment in `app_file_menu.cr` argues the position; this
 # golden and the next re-recording are the cost of it, exactly as
 # "Tasks"' own comment above says of itself.
-menu New database..., Open database..., Open recent >, Save, Save as..., Import from a copy..., Find, Search, Tasks, Serve, Held forks..., Settings, Show >, Export SQL..., Export Markdown..., Without attachments..., Publish HTML..., Help, Quit
+#
+# "Notices" (plan 285 SLICE 4) sits beside "Help", which makes twenty
+# rows. The harness window holds nineteen, so this page ends at "Notices"
+# and "More >", and "Help" and "Quit" are on the second page. A taller window shows them all.
+menu New database..., Open database..., Open recent >, Save, Save as..., Import from a copy..., Find, Search, Tasks, Serve, Held forks..., Settings, Show >, Export SQL..., Export Markdown..., Without attachments..., Publish HTML..., Notices, More >
 row 0 title Welcome
 row 1 title Second root note

@@ -1,0 +1,9 @@
+# The history of notices with nothing said yet (plan 285 SLICE 4, REVIEW
+# 1751 frame notices-3-empty): the dialog opens over the tree and says so.
+mode Notices
+notices none
+
+# A modal drawn over the panes, as `notices-history.rules` says.
+covered_by_design body.path panel.notices 1
+covered_by_design context.rule panel.notices 1
+covered_by_design context.header_rule panel.notices 1

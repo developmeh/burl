@@ -1,0 +1,5 @@
+# Page two of the File menu (plan 285 #189 with SLICE 4): after "More >",
+# Help and Quit. Quit shows its chord, read from the keymap, and Help, which
+# the keymap does not bind in the tree, shows none.
+mode FileMenu
+menu_chords Quit=Ctrl+Q

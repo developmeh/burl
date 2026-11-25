@@ -71,6 +71,7 @@ module Burl
             manifest_section("manifest_browsers") { manifest_browsers(j) }
             manifest_section("manifest_menus") { manifest_menus(j) }
             manifest_section("manifest_menu_chords") { manifest_menu_chords(j) }
+            manifest_section("manifest_notices") { manifest_notices(j) }
             manifest_section("manifest_body") { manifest_body(j) }
             manifest_section("manifest_body_state") { manifest_body_state(j) }
             manifest_section("manifest_tree") { manifest_tree(j) }

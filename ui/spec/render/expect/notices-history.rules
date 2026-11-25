@@ -1,0 +1,17 @@
+# The history of notices after two were said (plan 285 SLICE 4, REVIEW
+# 1751 frame notices-2-history): newest first, each with its time. Two
+# steps each set the footer's status, and the dialog lists both, the
+# link's notice above the reference's because it was said after it. The
+# time is the harness clock (BURL_UI_CLOCK), so a golden of it is
+# reproducible. `notices` is the model-side ground truth for what the
+# dialog lists: a golden shows a list is drawn, and a plausible one drawn
+# from the wrong entries would pass it.
+mode Notices
+notices 14:32:00 copied link to "Getting started" - note 2 | 14:32:00 copied reference to "Getting started" - note 2
+
+# The dialog is a modal drawn over the panes, so it covers part of each
+# of these, as `help-over-markdown-note.rules` says of the help panel.
+covered_by_design body.path panel.notices 1
+covered_by_design context.rule panel.notices 1
+covered_by_design context.header_rule panel.notices 1
+covered_by_design tree.guidance_mark panel.notices 2

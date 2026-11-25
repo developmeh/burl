@@ -311,6 +311,13 @@ module Burl
         # is nothing in the panel that is only true while it is open.
         # See `app_help.cr`.
         Help
+        # The session's footer notices, newest first, shown from the File
+        # menu's "Notices" row (plan 285 SLICE 4, REVIEW 1751). A modal
+        # overlay taking `Help`'s shape whole: `#editing_body?` and
+        # `mode_chip` get no arm, it leaves by `"escape"`, and `#mode_answer`
+        # answers `@notices_panel`, rebuilt from the log every time the row
+        # opens it (`app_notices.cr`).
+        Notices
         # Ticket #394: the panel `"Serve..."` opens -- the passphrase-and-
         # fingerprint display, the "reach the LAN" checkbox, and the
         # Start/Stop button for `Burl::Serve::Host`. A modal overlay over
@@ -6143,6 +6150,7 @@ module Burl
       end
 
       private def update_after_layout : Nil
+        observe_notices!
         # Ctrl+Q quits from every mode (#579, Paul's ruling of 2026-09-26),
         # so it is asked here, before the offers and before any mode's own
         # keys, rather than as one arm of `#update_tree`'s chord chain --
