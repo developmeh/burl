@@ -106,11 +106,17 @@ runmaxjobs	internal/run/run.go	s/"max-jobs = 0"/"max-jobs = 1"/	parity
 runwatch	internal/run/run.go	s/routed\.Gate == "login"/routed.Gate != "login"/	parity
 runnokey	internal/run/run.go	s/!w\.Probes\.Readable\(b\.SSHKey\)/false/	parity
 runnoanswer	internal/run/run.go	s/age < int64/age > int64/	parity
-runwolwait	internal/run/run.go	s/for answer == "" \&\& w\.Now/for false \&\& w.Now/	parity
+runwolwait	internal/run/run.go	s/for w\.Now\(\)\.Before\(deadline\) \{/for false \&\& w.Now().Before(deadline) {/	parity
 runmiss	internal/run/run.go	s/_ = os\.Chtimes\(noanswer, now, now\)/_ = now/	parity
 runclearmiss	internal/run/run.go	s/if answer == "free" \|\| strings\.HasPrefix\(answer, "busy"\) \{/if answer == "free" {/	parity
 runlogin	internal/run/run.go	s/case answer == "free":/case answer != "":/	parity
-runpath	internal/run/run.go	s/if ok, why := w\.Probes\.Path\(b\); !ok \{/if _, why := w.Probes.Path(b); false {/	parity
+runpath	internal/run/run.go	s/pathOK, pathWhy = w\.Probes\.Path\(b\)/pathOK, pathWhy = true, ""/	parity
+# Plan 1352 WAKEWAIT AC 2-5 (no bash counterpart: the wrapper has none of these).
+runwaitpath	internal/run/run.go	s/answer == "free" \&\& pathOK/answer == "free"/
+runslowwake	internal/run/run.go	s/was suspended and did not answer a build path within/did not answer within/
+runspillwake	internal/run/run.go	s/if others\[i\]\.Gate == "login" \{/if false {/
+runspillbusy	internal/run/run.go	s/strings\.HasPrefix\(answer, "busy"\)/false/
+runspillmiss	internal/run/run.go	s/< time\.Duration\(b\.NoAnswerTTL\)\*time\.Second/> time.Duration(b.NoAnswerTTL)*time.Second/
 runboxuplock	internal/run/run.go	s/; err == nil \{/; err == nil || true {/
 runboxupask	internal/run/run.go	s/if !w\.Answers\(b\) \{/if true {/
 runwatchwake	internal/run/run.go	s/if a != "free" \&\& !woke/if a == "" \&\& !woke/	parity
@@ -168,3 +174,5 @@ storedashdash	internal/route/route.go	s/case a == "--":/case false:/
 storeown	internal/route/route.go	s/case a == "--store" \|\| a == "--eval-store" \|\|/case/
 stallbeat	internal/stall/stall.go	s/fmt\.Fprintf\(w\.Report, "burl-buildslot: stall watchdog on: .*\) \/\/ rule:stallbeat/_ = sources \/\/ rule:stallbeat/
 stalldedupe	internal/stall/stall.go	s/dup = dup \|\| os\.SameFile\(s, st\)/dup = dup || false \&\& os.SameFile(s, st)/
+# WAKEWAIT AC 6: the watcher's retries stay out of the log the stall watchdog reads.
+runwatchquiet	internal/run/run.go	s/if !failed \{/if true {/

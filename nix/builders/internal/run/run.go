@@ -509,8 +509,12 @@ func (w *World) remote(kind string) int {
 	}
 	if pinned {
 		w.say("building in %s's own store while %s (plan 281, BOXONLY)", label(*own), w.heldLabels())
-	} else if dead := w.wedged(ownName); dead != nil { // rule:runfailfast
-		w.say("%s did not answer within %d s; nix would hand it some of this run's derivations and hang on them (ROUTEPIN). Refused rather than left to hang.", dead.Name, dead.AskTimeout)
+	} else if dead, slow := w.wedged(ownName); dead != nil { // rule:runfailfast
+		if slow {
+			w.say("%s was woken and waited for, and its build path did not work; nix would hand it some of this run's derivations half-awake (ROUTEPIN). Refused, not sent elsewhere.", dead.Name)
+		} else {
+			w.say("%s did not answer within %d s; nix would hand it some of this run's derivations and hang on them (ROUTEPIN). Refused rather than left to hang.", dead.Name, dead.AskTimeout)
+		}
 		fmt.Fprintf(w.Stderr, "  It may be wedged (a connection opens, then nothing). Try again once it answers, or build here: burl-buildslot.sh %s\n  A `nix build` can go to the box alone, counted and without asking that builder: BURL_BUILD_KIND=boxstore burl-buildslot.sh nix build <attr>\n", strings.Join(w.Argv, " "))
 		clear(held)
 		return 2
@@ -563,9 +567,13 @@ func (w *World) willTake(b config.Builder, waiter *config.Builder) bool {
 		missed = st.ModTime().Unix()
 	}
 	age := w.Now().Unix() - missed
+	// pathChecked says the wake's wait already tried the build path, with
+	// the answer pathOK and the last line pathWhy.
+	var pathChecked, pathOK bool
+	var pathWhy string
 	switch {
 	case answer == "" && missed != 0 && age < int64(b.NoAnswerTTL): // rule:runnoanswer
-		w.say("%s did not answer a wake %d min ago; using %s", label(b), age/60, other)
+		w.say("%s was suspended and did not answer a build path within %d s after a wake %d min ago (a slow wake); not woken again for %d s; using %s", label(b), b.WakeTimeout, age/60, b.NoAnswerTTL, other)
 		answer = "noanswer-cached"
 	case answer == "":
 		w.say("%s does not answer; sending it a Wake-on-LAN packet", label(b))
@@ -574,18 +582,13 @@ func (w *World) willTake(b config.Builder, waiter *config.Builder) bool {
 				w.say("%v", err)
 			}
 		}
-		deadline := w.Now().Add(time.Duration(b.WakeTimeout) * time.Second)
-		for answer == "" && w.Now().Before(deadline) { // rule:runwolwait
-			w.Sleep(2 * time.Second)
-			answer = w.Probes.Ask(b)
-		}
-		if answer == "" {
-			if f, err := os.OpenFile(noanswer, os.O_WRONLY|os.O_CREATE, 0o644); err == nil {
-				f.Close()
-			}
-			now := w.Now()
-			_ = os.Chtimes(noanswer, now, now) // rule:runmiss
-			w.say("%s did not answer within %d s of a Wake-on-LAN packet; using %s", label(b), b.WakeTimeout, other)
+		answer, pathOK, pathWhy = w.waitUp(b, answer)
+		pathChecked = answer == "free"
+		if answer == "" || (answer == "free" && !pathOK) {
+			// Nothing here clears the miss it just wrote (the free answer
+			// below would), so the run leaves for the waiting builder.
+			w.slowWake(b, "; using "+other)
+			return false
 		}
 	}
 	// Only a real answer clears a miss; a cached one must not (G1).
@@ -594,8 +597,11 @@ func (w *World) willTake(b config.Builder, waiter *config.Builder) bool {
 	}
 	switch {
 	case answer == "free": // rule:runlogin
-		if ok, why := w.Probes.Path(b); !ok { // rule:runpath
-			w.say("%s is free but its build path fails (%s); using %s", label(b), why, other)
+		if !pathChecked {
+			pathOK, pathWhy = w.Probes.Path(b) // rule:runpath
+		}
+		if !pathOK {
+			w.say("%s is free but its build path fails (%s); using %s", label(b), pathWhy, other)
 			return false
 		}
 		return true
@@ -605,10 +611,98 @@ func (w *World) willTake(b config.Builder, waiter *config.Builder) bool {
 	return false
 }
 
+// waitUp is the wait after a wake (plan 1352, WAKEWAIT AC 2): it asks a
+// gated builder every 2 s for up to wake_timeout, and ends on `free` with a
+// working build path, on a `busy` answer (someone is logged in), or on the
+// deadline. It does not end on `free` alone: a desktop resuming from
+// suspend answers ask before `nix store ping` works, and a run handed to it
+// then fails ("free but its build path fails"). It returns the last answer,
+// whether the path worked, and the path's last line of output.
+func (w *World) waitUp(b config.Builder, answer string) (string, bool, string) {
+	deadline := w.Now().Add(time.Duration(b.WakeTimeout) * time.Second)
+	pathOK, why := false, ""
+	for w.Now().Before(deadline) { // rule:runwolwait
+		if answer == "free" && pathOK { // rule:runwaitpath
+			break
+		}
+		if strings.HasPrefix(answer, "busy") {
+			break
+		}
+		w.Sleep(2 * time.Second)
+		answer = w.Probes.Ask(b)
+		if answer == "free" {
+			pathOK, why = w.Probes.Path(b)
+		}
+	}
+	return answer, pathOK, why
+}
+
+// slowWake records a wake that did not end in a working build path: the
+// miss file, so the next run does not wait again for noanswer_ttl, and a
+// message that says what happened (WAKEWAIT AC 3), never "wedged" and never
+// the ask bound. tail is what the run does next, or "".
+func (w *World) slowWake(b config.Builder, tail string) {
+	noanswer := w.slot(b.NoAnswerFile)
+	if f, err := os.OpenFile(noanswer, os.O_WRONLY|os.O_CREATE, 0o644); err == nil {
+		f.Close()
+	}
+	now := w.Now()
+	_ = os.Chtimes(noanswer, now, now) // rule:runmiss
+
+	w.say("%s was suspended and did not answer a build path within %d s after a wake%s", label(b), b.WakeTimeout, tail) // rule:runslowwake
+}
+
+// wakeSpill is WAKEWAIT AC 4: a gated builder nix may spill derivations to,
+// whose build path was silent at its bound, is woken and waited for rather
+// than refused as wedged at once, and still never left to nix half-awake.
+// It reports whether the builder now has a working build path, and whether a
+// wake was tried and missed (slow), for the refusal's message. Someone
+// logged in there (`busy`) is the gate's refusal, not a wedge or a wake, and
+// stays refused as before; so does a builder with no readable key (nothing
+// can be asked of it) and one whose last wake was a miss within its TTL.
+func (w *World) wakeSpill(b config.Builder) (ok, slow bool) {
+	if !w.Probes.Readable(b.SSHKey) {
+		return false, false
+	}
+	answer := w.Probes.Ask(b)
+	if strings.HasPrefix(answer, "busy") { // rule:runspillbusy
+		return false, false
+	}
+	if answer == "" {
+		if st, err := os.Stat(w.slot(b.NoAnswerFile)); err == nil && w.Now().Sub(st.ModTime()) < time.Duration(b.NoAnswerTTL)*time.Second { // rule:runspillmiss
+			w.say("%s was suspended and did not answer a build path within %d s after a wake %d min ago (a slow wake); not woken again for %d s", label(b), b.WakeTimeout, int(w.Now().Sub(st.ModTime()).Minutes()), b.NoAnswerTTL)
+			return false, true
+		}
+		w.say("%s does not answer; sending it a Wake-on-LAN packet, and waiting up to %d s for its build path", label(b), b.WakeTimeout)
+		if b.Wake == "wol" {
+			if err := w.WOL(b); err != nil {
+				w.say("%v", err)
+			}
+		}
+	} else {
+		w.say("%s answers, but its build path is silent; waiting up to %d s for it", label(b), b.WakeTimeout)
+	}
+	answer, up, _ := w.waitUp(b, answer)
+	if answer == "free" && up {
+		_ = os.Remove(w.slot(b.NoAnswerFile))
+		return true, false
+	}
+	if strings.HasPrefix(answer, "busy") {
+		return false, false
+	}
+	w.slowWake(b, "")
+	return false, true
+}
+
 // wakeBox is the wrapper's wake_box: the boxup lock, shared by every run,
 // waited for; inside it the box is asked again and woken only if it still
 // does not answer, so runs that find it down together share one wake.
-func (w *World) wakeBox(b config.Builder) bool {
+func (w *World) wakeBox(b config.Builder) bool { return w.wakeBoxSay(b, true) }
+
+// wakeBoxSay is wakeBox, saying that it is waking the box only when say is
+// set: the watcher's retries are quiet, because every line it writes renews
+// the log's mtime and hides a stall from the watchdog (WAKEWAIT AC 6).
+func (w *World) wakeBoxSay(b config.Builder, say bool) bool {
 	f, err := os.OpenFile(w.slot("boxup"), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
 	if err != nil {
 		w.say("%v", err)
@@ -630,7 +724,9 @@ func (w *World) wakeBox(b config.Builder) bool {
 		w.Sleep(200 * time.Millisecond)
 	}
 	if !w.Answers(b) { // rule:runboxupask
-		w.say("the build box does not answer; waking it (just box up, from %s)", w.BoxRepo)
+		if say {
+			w.say("the build box does not answer; waking it (just box up, from %s)", w.BoxRepo)
+		}
 		// The lock goes into the wake as well, as the wrapper's fd 7 does: a
 		// run that ends mid-wake leaves box.sh holding it until it is done,
 		// so the next run waits rather than starting a second one beside it
@@ -646,8 +742,10 @@ func (w *World) wakeBox(b config.Builder) bool {
 }
 
 // wedged probes every remote builder but the run's own, at once, each at
-// its ask_timeout, and returns the first still silent at its bound.
-func (w *World) wedged(own string) *config.Builder {
+// its ask_timeout, and returns the first still silent at its bound. A gated
+// builder silent at its bound is woken and waited for first (wakeSpill);
+// slow says that wake was tried and missed.
+func (w *World) wedged(own string) (dead *config.Builder, slow bool) {
 	var others []config.Builder
 	for _, b := range w.Cfg.Remotes() {
 		if b.Name != own {
@@ -655,14 +753,21 @@ func (w *World) wedged(own string) *config.Builder {
 		}
 	}
 	if len(others) == 0 {
-		return nil
+		return nil, false
 	}
 	for i, r := range w.Probes.Spill(others) {
 		if r.TimedOut { // rule:runfailfastwhich
-			return &others[i]
+			if others[i].Gate == "login" { // rule:runspillwake
+				ok, slow := w.wakeSpill(others[i])
+				if ok {
+					continue
+				}
+				return &others[i], slow
+			}
+			return &others[i], false
 		}
 	}
-	return nil
+	return nil, false
 }
 
 // watch is the watcher on a gated builder for as long as the command runs:
@@ -672,7 +777,7 @@ func (w *World) wedged(own string) *config.Builder {
 // wake until the run ends: nix still prefers the gated builder for every
 // derivation it will take, and between them only the lease keeps it awake.
 func (w *World) watch(b config.Builder, waiter *config.Builder, stop chan struct{}) {
-	woke := false
+	woke, failed := false, false
 	for {
 		select {
 		case <-stop:
@@ -685,11 +790,20 @@ func (w *World) watch(b config.Builder, waiter *config.Builder, stop chan struct
 			if a == "" {
 				why = label(b) + " stopped answering"
 			}
-			w.say("%s is no longer free mid-run (%s); its running builds finish there if they can, and the rest go to %s", label(b), why, label(*waiter))
-			if w.Answers(*waiter) || w.wakeBox(*waiter) {
+			// Said once. A line at every retry would renew the run's log, and the
+			// stall watchdog reads that as progress, so a desktop that stopped
+			// answering while the box cannot be woken would never be seen to have
+			// stalled.
+			if !failed { // rule:runwatchquiet
+				w.say("%s is no longer free mid-run (%s); its running builds finish there if they can, and the rest go to %s", label(b), why, label(*waiter))
+			}
+			if w.Answers(*waiter) || w.wakeBoxSay(*waiter, !failed) {
 				woke = true // rule:runwoke
 			} else {
-				w.say("waking %s failed; trying again in %d s", label(*waiter), b.WatchPoll)
+				if !failed {
+					w.say("waking %s failed; trying again every %d s, and saying nothing more until it works", label(*waiter), b.WatchPoll)
+				}
+				failed = true
 			}
 		}
 		select {
