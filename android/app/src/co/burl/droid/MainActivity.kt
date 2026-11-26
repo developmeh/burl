@@ -34,6 +34,7 @@ object Engine {
     external fun sync(baseUrl: String, code: String, note: String, progress: PullProgress?): String
     external fun offer(baseUrl: String, code: String, appDir: String): String
     external fun pending(path: String): String
+    external fun holds(path: String, noteSid: String): String
     external fun held(): String
     external fun tree(): String
     external fun land(noteSid: String, lineSid: String): String
@@ -385,7 +386,12 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             // The engine may still hold the notebook an earlier Activity left
             // open under a sync that ended after it was destroyed.
             if (opened) { Log.i(TAG, "close: ${Engine.close()}"); opened = false }
-            if (nb != null && copyFile().exists()) openNotebook() else runOnUiThread { firstRun() }
+            if (nb != null && copyFile().exists()) openNotebook()
+            else {
+                runOnUiThread { firstRun() }
+                // A link this start came with, over a missing copy: another notebook may hold it.
+                pendingLink?.let { link -> pendingLink = null; routeOrSearch(link) }
+            }
             SyncRunner.takePending()?.let { syncDone(it) }
         }
         debugPullOnly(intent)
@@ -564,7 +570,8 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         intent.getLongExtra(SyncJob.EXTRA_ENTRY, 0L).takeIf { it != 0L }?.let { intent.removeExtra(SyncJob.EXTRA_ENTRY); openEntry(it) }
         val link = BurlLink.parse(intent.dataString) ?: return
         Log.i(TAG, "link from another app: ${link.address}")
-        if (tree != null) engine.execute { route(link) } else pendingLink = link
+        // Queued behind any open in progress, so tree says whether a copy loaded.
+        engine.execute { routeOrSearch(link) }
     }
 
     private fun showScreen(view: View, onBack: (() -> Unit)?) {
@@ -1451,7 +1458,16 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         Log.i(TAG, "land ${link.address}: ${answer.take(120)}")
         if (!answer.startsWith("ok:")) { show(answer.removePrefix("error:")); return }
         val json = answer.removePrefix("ok:")
-        if (json.isEmpty()) { runOnUiThread { showMissing(link) }; return }
+        if (json.isEmpty()) {
+            // Not in the open notebook (which wins when it holds the note):
+            // another notebook on the phone may (plan 1507, LINKALL).
+            val other = LinkSearch.pick(books.ids, nb) { id ->
+                id != nb && Engine.holds(copyFile(id).path, link.note).removePrefix("ok:") == "true"
+            }
+            if (other != null) { openLinkIn(other, link); return }
+            runOnUiThread { showMissing(link) }
+            return
+        }
         val o = org.json.JSONObject(json)
         val page = File(pagesDir, o.getString("page")).path
         val question = if (o.isNull("question")) -1 else o.getInt("question")
@@ -1466,6 +1482,27 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         }
     }
 
+    // On the engine thread: open notebook `id`, the one that holds the linked
+    // note, and land the link there (plan 1507, LINKALL). The link waits in
+    // pendingLink, which publishAndShow routes once the copy is drawn, then
+    // m5's snackbar says which notebook it opened.
+    private fun openLinkIn(id: String, link: BurlLink) {
+        Log.i(TAG, "link ${link.address} is in $id, not in $nb")
+        if (opened) { Log.i(TAG, "close: ${Engine.close()}"); opened = false }
+        saveBooks(Notebooks.switch(books, id))
+        nb = id
+        chipState = CopyAge.State.HELD
+        tree = null
+        pulledAt = null
+        pendingLink = link
+        openNotebook()
+        val n = book(id)
+        val synced = CopyAge.shortAge(pulledAt, java.time.Instant.now(), java.time.ZoneId.systemDefault())
+        runOnUiThread {
+            showFoot(views.snackbar(Notebooks.openedTitle(n), Notebooks.openedLine(n.home, synced), null), hideAfterMs = 4_000)
+        }
+    }
+
     // android-link-missing.svg. Back, like its second button, goes to the tree.
     private fun showMissing(link: BurlLink) {
         val note = prefs.getString("note", null)
@@ -1473,7 +1510,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         val (words, ok) = chipWords()
         val toTree = { showNotebook(); openDrawer() }
         val view = links.missing(screens.bar("burl", null, screens.chip(words, ok), onMenu = toTree), link,
-            CopyAge.sentence(pulledAt, java.time.Instant.now(), java.time.ZoneId.systemDefault()), home,
+            books.ids.size, home,
             onSync = note?.let { n -> { connect(Purpose.Sync(n), null) } },
             onTree = toTree)
         showScreen(view, toTree)
@@ -1498,10 +1535,21 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     }
 
     // A link typed or pasted in the app: routed like one from another app.
-    private fun openLink(link: BurlLink) {
-        if (tree != null) engine.execute { route(link) }
-        else Toast.makeText(this, "There is no copy on this phone yet to open it in. Connect to home first.",
-            Toast.LENGTH_LONG).show()
+    private fun openLink(link: BurlLink) = engine.execute { routeOrSearch(link) }
+
+    // On the engine thread. A copy is open: route there, and route() looks in
+    // the other notebooks when it lacks the note. None is loaded (first run
+    // over a missing copy, say), but some may be on the phone: search them
+    // all (plan 1507, LINKALL). "No copy yet" is for a phone with none.
+    private fun routeOrSearch(link: BurlLink) {
+        if (tree != null) { route(link); return }
+        val said = when (val found = LinkSearch.find(books.ids, nb) { id ->
+            Engine.holds(copyFile(id).path, link.note).removePrefix("ok:") == "true" }) {
+            is LinkSearch.Found.In -> { openLinkIn(found.id, link); null }
+            is LinkSearch.Found.Nowhere -> LinkWords.MISSING_TITLE + ". " + LinkWords.missingLine(found.notebooks)
+            LinkSearch.Found.NoNotebooks -> "There is no copy on this phone yet to open it in. Connect to home first."
+        }
+        if (said != null) runOnUiThread { Toast.makeText(this, said, Toast.LENGTH_LONG).show() }
     }
 
     private fun samePage(url: String?, page: String?): Boolean {

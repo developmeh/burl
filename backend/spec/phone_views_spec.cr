@@ -168,6 +168,39 @@ describe "Burl::PhoneEngine#land (plan 1507, DROID-SCREENS: burl links)" do
   end
 end
 
+# Plan 1507, LINKALL: a burl link opens in whichever notebook on the phone
+# holds the note, so the app asks each copy without opening it. `holds_at`
+# reads the file on a connection of its own, as `pending_at` does, so a
+# copy the engine has open is left alone.
+describe "Burl::PhoneEngine.holds_at (plan 1507, LINKALL: which copy holds a linked note)" do
+  it "is true for a note the copy holds and false for one it does not, while the copy is open" do
+    with_test_db do |home|
+      notes = Burl::Notes.new(home.db)
+      active = notes.create(nil, "Active", body: "The subtree the phone holds.")
+      outside = notes.create(nil, "Outside", body: "Not forked.")
+      home.save
+      with_scratch_path do |path|
+        Burl::Fork.write!(home, active.id, path)
+        engine = Burl::PhoneEngine.new(Burl::Database.open(path))
+        begin
+          Burl::PhoneEngine.holds_at(path, engine.tree.first.stable_id).should be_true
+          Burl::PhoneEngine.holds_at(path, outside.stable_id).should be_false
+          Burl::PhoneEngine.holds_at(path, "01a1ffffffffffffffffffffffffffff").should be_false
+        ensure
+          engine.close
+        end
+      end
+    end
+  end
+
+  it "is false for a path with no copy, and creates nothing there" do
+    with_scratch_path do |missing|
+      Burl::PhoneEngine.holds_at(missing, "01a1ffffffffffffffffffffffffffff").should be_false
+      File.exists?(missing).should be_false
+    end
+  end
+end
+
 describe "Burl::PhoneEngine#tree's home ids (search by id)" do
   it "gives each row of a fork its id at home, not the fork's own" do
     with_test_db do |home|

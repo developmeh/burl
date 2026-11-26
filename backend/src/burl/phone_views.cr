@@ -74,6 +74,21 @@ module Burl
       rows
     end
 
+    # Whether the copy at `path` holds the note `note_sid` (plan 1507,
+    # LINKALL: a burl link opens in whichever notebook on the phone holds
+    # the note). Read on a connection of its own, like `pending_at`, so it
+    # works whether or not an engine has the copy open, and never makes a
+    # file: a path with no copy holds nothing. Any failure to read the copy
+    # answers false, since the app then tries the next notebook.
+    def self.holds_at(path : String, note_sid : String) : Bool
+      return false unless File.exists?(path)
+      DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |db|
+        !db.query_one?("SELECT 1 FROM notes WHERE stable_id = ?", note_sid, as: Int64).nil?
+      end
+    rescue DB::Error
+      false
+    end
+
     # Where a burl link lands in this copy (android-open-link.svg): the
     # note's id, title and page, and, when the link names a line, which
     # line it is, which question holds it (its place among the note's

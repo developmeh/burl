@@ -323,6 +323,15 @@ fun jni_pending = "Java_co_burl_droid_Engine_pending"(env : LibJNI::JNIEnv, this
   end
 end
 
+# Engine.holds(path, noteSid): "true" when the copy at `path` holds the
+# note, read on a connection of its own, so any notebook on the phone can
+# be asked while another is open (plan 1507, LINKALL).
+fun jni_holds = "Java_co_burl_droid_Engine_holds"(env : LibJNI::JNIEnv, this : Void*, path : Void*, note_sid : Void*) : Void*
+  BurlJni.answer(env) do
+    Burl::PhoneEngine.holds_at(BurlJni.from_jstring(env, path), BurlJni.from_jstring(env, note_sid)).to_s
+  end
+end
+
 # Engine.offer(baseUrl, code, appDir): home's titles for the picker, before
 # any copy is held (REVIEW 1578 Q4). Answers JSON:
 # {"fingerprint": "...", "name": "..." or null, "notes": [{"id", "parent", "title", "count"}]}.
