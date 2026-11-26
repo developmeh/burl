@@ -688,6 +688,23 @@ module Burl
         end
       end
 
+      # Refuses a `drag:` pickup a real press would not lift (plan 285,
+      # CLICKROUTE): off the tree pane, on the nav tree's bar, or on a row's
+      # triangle. A real press there goes to the bar, a click or nothing,
+      # never to a drag, so a scenario that scripts one would show a move
+      # no hand can make.
+      private def scripted_drag_lifts!(x : Int32, y : Int32, item_id : Int64) : Nil
+        unless @panes.tree.contains?(x, y)
+          raise "drag: the press at (#{x}, #{y}) is outside the tree pane; a real press there lifts nothing"
+        end
+        raise "drag: the press at (#{x}, #{y}) is on the tree's bar; a real press there is the bar's" if on_tree_scrollbar?(x, y)
+        top = PANEL_Y + views_band_h
+        row = @tree.visible_rows[@tree_scroll.offset + (y - top) // ROW_HEIGHT]?
+        if row && tree_toggle_zone?(row, x)
+          raise "drag: the press at (#{x}, #{y}) is on row #{item_id}'s triangle; a real press there toggles, it does not lift"
+        end
+      end
+
       # One scripted `click:x:y`, taking the route a real press takes (plan
       # 285, REVIEW 1698). In `Mode::Tree` that is `#tree_press_route`: a
       # press it hands to the tree outside the tree pane is dropped by
@@ -841,11 +858,15 @@ module Burl
         # way a real drag's threshold detection does -- there's no
         # partial-drag state to script here, only the outcome.
         if step.starts_with?("drag:")
-          x1_s, y1_s, x2_s, y2_s = step[5..].split(':')
-          if item_id = tree_item_at(x1_s.to_i, y1_s.to_i)
+          x1, y1, x2, y2 = step[5..].split(':').map(&.to_i)
+          if item_id = tree_item_at(x1, y1)
+            scripted_drag_lifts!(x1, y1, item_id)
             @tree.select_item(item_id)
-            target = @tree.drop_target(item_id, insertion_index_for(y2_s.to_i), desired_depth_for(x2_s.to_i))
-            commit_drag(target)
+            # `#aim_drag!`, as a real drag aims: outside the tree pane there
+            # is no target (#582), and `#commit_drag` then moves nothing.
+            aim_drag!(item_id, x2, y2)
+            commit_drag(@drag_target)
+            @drag_target = nil
           end
           return
         end

@@ -49,7 +49,8 @@ module BurlMd
         else
           trim(target.last.not_nil!, target.line.not_nil!, lines) + 1
         end
-      shift = block_shift(card.line, card.last, dest)
+      block_first, block_last = with_one_blank(lines, card, before.nil?)
+      shift = block_shift(block_first, block_last, dest)
       moved = Boards.shift(lines, shift).join('\n')
       prose_kept!(body, moved, shift, 0)
       after = read(moved).find { |b| b.line == board.line }
@@ -58,6 +59,23 @@ module BurlMd
         raise Error.new("that move would not read back: moved there, the card would not stay where it was put")
       end
       shift
+    end
+
+    # *card*'s lines, with one of the blank lines beside it when it has one
+    # on each side: the card spaced a loose list, so taking it out must take
+    # one blank with it, or the lines either side are left two blanks apart
+    # (burl-support, 2026-11-01, on lane-boardheadings). The blank that goes
+    # is the one its new place wants: the one above when it is dropped last
+    # in a lane, the one below when it is dropped above another card. A card
+    # with no blank on one side moves alone, as it always did.
+    private def self.with_one_blank(lines : Array(String), card : Card, last_in_lane : Bool) : {Int32, Int32}
+      above = card.line - 1
+      below = card.last + 1
+      if above >= 0 && below < lines.size && lines[above].strip.empty? && lines[below].strip.empty?
+        last_in_lane ? {above, card.last} : {card.line, below}
+      else
+        {card.line, card.last}
+      end
     end
 
     # The block move that puts lane *lane*, its heading and every line up

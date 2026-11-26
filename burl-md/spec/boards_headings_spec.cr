@@ -443,3 +443,60 @@ describe "the col: form's moves on a headings board" do
     expect_raises(BurlMd::Error, /swimlane/) { BurlMd.order_columns(LANES, board, ["Done", "Todo", "Doing"]) }
   end
 end
+
+# Plan 1009 BOARDTEXT item 4 (burl-support, 2026-11-01): a card that spaced a
+# loose list takes one of its blank lines with it, so the cards left behind
+# are one blank apart and not two.
+describe "BurlMd.move_to_lane on a loose list" do
+  loose = body(
+    "## R {board}",        # 0
+    "",                    # 1
+    "### Todo {swimlane}", # 2
+    "- [ ] a",             # 3
+    "",                    # 4
+    "- [ ] c",             # 5
+    "",                    # 6
+    "- [ ] d",             # 7
+    "",                    # 8
+    "### Done {swimlane}", # 9
+    "- [ ] z",             # 10
+    "",                    # 11
+    "## After"  )          # 12
+
+  it "leaves one blank line between the cards left behind, and the card above one it is dropped over" do
+    board = only_board(loose)
+    shift = BurlMd.move_to_lane(loose, board, card(board, "c"), lane(board, "Done"), card(board, "z")).not_nil!
+    after = BurlMd.shift(loose, shift)
+    after.split('\n')[2..9].should eq ["### Todo {swimlane}", "- [ ] a", "", "- [ ] d", "", "### Done {swimlane}",
+                                       "- [ ] c", ""]
+    after.should_not contain("\n\n\n")
+    after.split('\n').each_cons(2) { |two| (two[0].empty? && two[1].empty?).should be_false }
+    texts(only_board(after), "Todo").should eq ["a", "d"]
+    texts(only_board(after), "Done").should eq ["c", "z"]
+  end
+
+  it "leaves one blank line behind when the card is dropped last in a lane" do
+    board = only_board(loose)
+    shift = BurlMd.move_to_lane(loose, board, card(board, "c"), lane(board, "Done"), nil).not_nil!
+    after = BurlMd.shift(loose, shift)
+    after.split('\n').each_cons(2) { |two| (two[0].empty? && two[1].empty?).should be_false }
+    texts(only_board(after), "Todo").should eq ["a", "d"]
+    texts(only_board(after), "Done").should eq ["z", "c"]
+  end
+
+  it "leaves one blank line when the last card of a loose list is taken out" do
+    board = only_board(loose)
+    shift = BurlMd.move_to_lane(loose, board, card(board, "d"), lane(board, "Done"), nil).not_nil!
+    after = BurlMd.shift(loose, shift)
+    after.split('\n').each_cons(2) { |two| (two[0].empty? && two[1].empty?).should be_false }
+    texts(only_board(after), "Todo").should eq ["a", "c"]
+  end
+
+  it "moves a card with no blank on one side alone, as it always did (the control)" do
+    tight = body("## R {board}", "### Todo {swimlane}", "- [ ] a", "- [ ] c", "", "- [ ] d", "", "### Done {swimlane}",
+      "- [ ] z")
+    board = only_board(tight)
+    shift = BurlMd.move_to_lane(tight, board, card(board, "c"), lane(board, "Done"), nil).not_nil!
+    shift.count.should eq 1
+  end
+end

@@ -416,8 +416,12 @@ module Burl
         # pane. No frame draws this; decided by the lane, reported to
         # burl-coordinator.
         column = pass.can_add_column && (!field_w.nil? || measure_text("[ + row ]", small) + 6 + measure_text("[ + column ]", small) <= room)
-        [StyledLine.new([StyledSpan.new(first, Palette.muted, small, x: 0, dy: lower)], indent),
-         StyledLine.new(table_filter_spans(index, pass, 0, field_w, small, lower, column), indent)]
+        count_line = StyledLine.new([StyledSpan.new(first, Palette.muted, small, x: 0, dy: lower)], indent)
+        controls = table_filter_spans(index, pass, 0, field_w, small, lower, column)
+        # With no field and no link to show (a full table in a narrow pane)
+        # there is nothing for a second row to hold: the count stands alone
+        # rather than leaving an empty row over the table.
+        controls.empty? ? [count_line] : [count_line, StyledLine.new(controls, indent)]
       end
 
       # How wide `filter:`, a field *field_w* wide and `[ + row ]` are,

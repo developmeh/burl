@@ -324,7 +324,7 @@ describe "BurlMd.move" do
   it "refuses to add a pair inside a code span the card's next line closes" do
     text = body("## B {board: Todo, Doing}", "- [ ] task `open", "  code` more")
     board = only_board(text)
-    expect_raises(BurlMd::Error, /cannot be written as a col: pair/) do
+    expect_raises(BurlMd::Error, /its first line opens a code span/) do
       BurlMd.move(text, board, board.columns[0].cards[0], "Doing")
     end
   end
@@ -334,7 +334,7 @@ describe "BurlMd.move" do
     # tells the pair from the default.
     text = body("## B {board: Todo, Doing}", "- [ ] task `open", "  code` more")
     board = only_board(text)
-    expect_raises(BurlMd::Error, /cannot be written as a col: pair/) do
+    expect_raises(BurlMd::Error, /its first line opens a code span/) do
       BurlMd.move(text, board, board.columns[0].cards[0], "Todo")
     end
   end
@@ -592,5 +592,46 @@ describe "BurlMd.order_columns" do
     expect_raises(BurlMd::Stale) do
       BurlMd.order_columns(RELEASE.sub("v1.69", "v1.70"), board, ["Doing", "Todo", "Done"])
     end
+  end
+end
+
+# Plan 1009 BOARDTEXT item 2 (burl-support, 2026-10-31): when the card's own
+# line is why a pair cannot be written, the sentence says so and names the
+# construct, and does not blame the column; a bad name still names the column.
+describe "BurlMd.move's sentence when the card's line leaves a pair unread" do
+  it "names an open code span, and not the column" do
+    text = body("## B {board: Todo, Doing}", "- [ ] task `open", "  code` more")
+    board = only_board(text)
+    error = expect_raises(BurlMd::Error) { BurlMd.move(text, board, board.columns[0].cards[0], "Doing") }
+    error.message.should eq "this card cannot be moved: its first line opens a code span that its next line closes, " \
+                            "so a col: pair added to it would not be read. Edit the card's line, then move it."
+  end
+
+  it "names an open link" do
+    text = body("## B {board: Todo, Doing}", "- [ ] see [the", "  docs](http://x.y) now")
+    board = only_board(text)
+    error = expect_raises(BurlMd::Error) { BurlMd.move(text, board, board.columns[0].cards[0], "Doing") }
+    error.message.to_s.should contain "its first line opens a link"
+    error.message.to_s.should_not contain "column named"
+  end
+
+  it "names an open HTML comment" do
+    text = body("## B {board: Todo, Doing}", "- [ ] note <!-- why", "  --> more")
+    board = only_board(text)
+    error = expect_raises(BurlMd::Error) { BurlMd.move(text, board, board.columns[0].cards[0], "Doing") }
+    error.message.to_s.should contain "its first line opens an HTML comment"
+  end
+
+  it "never says the move was refused (Paul's rule: not allowed, never refused)" do
+    text = body("## B {board: Todo, Doing}", "- [ ] task `open", "  code` more")
+    board = only_board(text)
+    error = expect_raises(BurlMd::Error) { BurlMd.move(text, board, board.columns[0].cards[0], "Doing") }
+    error.message.to_s.downcase.should_not contain "refus"
+  end
+
+  it "still names the column when the name is the problem and the card is fine (the control)" do
+    board = only_board(RELEASE)
+    error = expect_raises(BurlMd::Error) { BurlMd.move(RELEASE, board, board.columns[0].cards[0], "[[Inbox]]") }
+    error.message.to_s.should contain "a column named \"[[Inbox]]\" cannot be written as a col: pair"
   end
 end

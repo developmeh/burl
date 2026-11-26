@@ -196,3 +196,72 @@ describe "Burl::UI::App's scripted right-click and a real press" do
     end
   end
 end
+
+# `drag:`'s half (plan 285, CLICKROUTE). A real drag is lifted by
+# `#tree_press!` and aimed by `#aim_drag!`: outside the tree pane there is no
+# drop target (#582), and a press on a row's triangle toggles it and lifts
+# nothing. The scripted step used to read the target from `TreeView` alone,
+# so it moved a note where no hand can drop one.
+class Burl::UI::App
+  def crs_roots : Array(String)
+    @notes.all.select { |n| n.parent_id.nil? }.sort_by(&.sort_key).map(&.title)
+  end
+
+  def crs_drag(step : String) : Nil
+    # One step, not `#run_script`: that recomputes the layout from a Raylib
+    # window a headless run does not have, which shrinks the panes to 1 px.
+    run_script_step(step)
+  end
+
+  def crs_body_point : {Int32, Int32}
+    {@panes.body.x + 100, 300}
+  end
+end
+
+describe "Burl::UI::App's scripted drag and a real drag" do
+  it "moves nothing when the drop is outside the tree pane, as a real release does" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "One", "")
+      notes.create(nil, "Two", "")
+      last = notes.create(nil, "Three", "")
+      app = Burl::UI::App.new(notes, db)
+      app.crs_setup(last.id)
+      before = app.crs_roots
+      x1, y1 = app.crs_tree_row_point
+      x2, y2 = app.crs_body_point
+      app.crs_drag("drag:#{x1}:#{y1}:#{x2}:#{y2}")
+      app.crs_roots.should eq before
+    end
+  end
+
+  it "still moves a note when the drop is inside the tree pane" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "One", "")
+      notes.create(nil, "Two", "")
+      last = notes.create(nil, "Three", "")
+      app = Burl::UI::App.new(notes, db)
+      app.crs_setup(last.id)
+      before = app.crs_roots
+      x1, y1 = app.crs_tree_row_point
+      # The gap under the last root, at depth 0.
+      app.crs_drag("drag:#{x1}:#{y1}:#{x1}:#{y1 + 2 * 22 + 12}")
+      app.crs_roots.should_not eq before
+    end
+  end
+
+  it "refuses a pickup on a row's triangle, which a real press toggles" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      parent = notes.create(nil, "Parent", "")
+      child = notes.create(parent.id, "Child", "")
+      app = Burl::UI::App.new(notes, db)
+      app.crs_setup(child.id)
+      _, y1 = app.crs_tree_row_point
+      expect_raises(Exception, /triangle/) do
+        app.crs_drag("drag:2:#{y1}:40:#{y1 + 60}")
+      end
+    end
+  end
+end
