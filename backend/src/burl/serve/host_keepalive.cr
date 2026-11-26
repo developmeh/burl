@@ -85,12 +85,21 @@ module Burl
       # holds the scheduler for as long as it runs (`import_from!` is
       # synchronous SQLite) would otherwise hold the filler with it, and
       # the filler is the one thing that must not wait for the work.
+      #
+      # A `-Dwithout_mt` build has no execution contexts (the same test
+      # `Burl::Runtime` uses), so there the fiber is a plain `spawn` on the
+      # one scheduler and the guarantee above does not hold. That build is
+      # the phone's engine (android/flake-module.nix), which links this file
+      # in for `Serve::Client` and never constructs a `Serve::Host`, so
+      # nothing there ever answers a request through a filler.
       class KeepAlive
-        @@context : Fiber::ExecutionContext::Concurrent?
+        {% unless flag?(:without_mt) && !flag?(:execution_context) %}
+          @@context : Fiber::ExecutionContext::Concurrent?
 
-        protected def self.context : Fiber::ExecutionContext::Concurrent
-          @@context ||= Fiber::ExecutionContext::Concurrent.new("burl-keepalive")
-        end
+          protected def self.context : Fiber::ExecutionContext::Concurrent
+            @@context ||= Fiber::ExecutionContext::Concurrent.new("burl-keepalive")
+          end
+        {% end %}
 
         # Begins the response: the 200 line is written and flushed here,
         # before the work, and the response is told its own status line
@@ -111,7 +120,11 @@ module Burl
         end
 
         protected def start : Nil
-          self.class.context.spawn(name: "keepalive") { run }
+          {% if flag?(:without_mt) && !flag?(:execution_context) %}
+            spawn(name: "keepalive") { run }
+          {% else %}
+            self.class.context.spawn(name: "keepalive") { run }
+          {% end %}
         end
 
         private def run : Nil

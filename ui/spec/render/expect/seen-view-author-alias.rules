@@ -12,3 +12,8 @@ author_card line 0 burl-44 . lenovo
 author_card line 1 agent alias, certified by lenovo; you trust lenovo
 region_count body.author_card 1
 author_card line 2 SHA256:jsIn...Rqg
+# body.author_card.border: four rectangles, one per side (plan 1857, DECOR-BORDERS; #250 AC 8).
+region body.author_card.border 520 168 300 1
+region body.author_card.border 520 227 300 1
+region body.author_card.border 520 169 1 58
+region body.author_card.border 819 169 1 58

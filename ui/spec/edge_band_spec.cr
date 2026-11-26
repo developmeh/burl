@@ -20,6 +20,7 @@ describe Burl::UI::EdgeBand do
       Band.edge?("divider").should be_true
       Band.edge?("footer.rule").should be_true
       Band.edge?("context.rule").should be_true
+      Band.edge?("context.header_rule").should be_true
       Band.edge?("panel.help.border").should be_true
       Band.edge?("panel.bind.border").should be_true
     end
@@ -30,6 +31,36 @@ describe Burl::UI::EdgeBand do
       Band.edge?("panel.help").should be_false
       Band.edge?("footer.menu").should be_false
       Band.edge?("").should be_false
+    end
+  end
+
+  describe ".binding_for" do
+    it "answers the edge's own binding" do
+      Band.binding_for({"divider" => "drift"}, "divider").should eq("drift")
+      Band.binding_for({"panel.help.border" => "drift"}, "panel.help.border").should eq("drift")
+    end
+
+    it "gives a panel's border the binding of its panel, then of `panel`" do
+      Band.binding_for({"panel.help" => "a"}, "panel.help.border").should eq("a")
+      Band.binding_for({"panel" => "b"}, "panel.help.border").should eq("b")
+    end
+
+    it "lets the more specific name win" do
+      all = {"panel" => "general", "panel.help" => "panel-wide", "panel.help.border" => "own"}
+      Band.binding_for(all, "panel.help.border").should eq("own")
+      Band.binding_for(all.reject("panel.help.border"), "panel.help.border").should eq("panel-wide")
+      Band.binding_for(all.reject("panel.help.border").reject("panel.help"), "panel.help.border").should eq("general")
+    end
+
+    it "does not give a panel another panel's binding, or a non-border edge a panel's" do
+      Band.binding_for({"panel.settings" => "a"}, "panel.help.border").should be_nil
+      Band.binding_for({"panel" => "b"}, "divider").should be_nil
+      Band.binding_for({"panel" => "b"}, "context.header_rule").should be_nil
+    end
+
+    it "does not read a binding outside `panel` for a border" do
+      Band.binding_for({"body" => "a", "body.author_card" => "a"}, "body.author_card.border").should be_nil
+      Band.binding_for({} of String => String, "panel.help.border").should be_nil
     end
   end
 

@@ -1,0 +1,4 @@
+# Plan 1857 DECOR-BIND: the file binds `panel.help`, not the border's own name; the help
+# panel's border is a band.
+mode Help
+edge_look panel.help.border bent

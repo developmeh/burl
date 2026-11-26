@@ -5,3 +5,8 @@ shader_compiled not-yet
 shader_dirty true
 covered_by_design context.rule panel.shader_editor 1
 covered_by_design body.scrollbar panel.shader_editor 1
+# panel.shader_editor.border: four rectangles, one per side (plan 1857, DECOR-BORDERS; #250 AC 8).
+region panel.shader_editor.border 400 32 850 1
+region panel.shader_editor.border 400 719 850 1
+region panel.shader_editor.border 400 33 1 686
+region panel.shader_editor.border 1249 33 1 686

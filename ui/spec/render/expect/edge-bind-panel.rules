@@ -1,0 +1,4 @@
+# Plan 1857 DECOR-BIND, #250 (2026-09-25): "binding `panel` decorates every panel at
+# once". The file binds only `panel`; the help panel's border is a band, not straight.
+mode Help
+edge_look panel.help.border bent

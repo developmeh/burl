@@ -1,7 +1,8 @@
 module Burl
   module UI
     # An edge a shader can paint (plan 186 slice 13, #250 AC 2): the
-    # divider, the footer rule, the CONTEXT rule and a panel's border.
+    # divider, the footer rule, the CONTEXT rule and its header rule, and a
+    # panel's border.
     #
     # Raylib-free, as `icon_shaders.cr` is, so `edge_band_spec.cr` says what
     # a band is and what the shipped shader declares without a GPU. How a
@@ -23,10 +24,33 @@ module Burl
       # The region names an edge band can paint, besides every
       # `...border` name: a border is a set-valued name and each of its
       # four rectangles is a band of its own.
-      NAMED = %w[divider footer.rule context.rule]
+      NAMED = %w[divider footer.rule context.rule context.header_rule]
 
       def self.edge?(name : String) : Bool
         NAMED.includes?(name) || name.ends_with?(".border")
+      end
+
+      # The shader bound to the edge `name`, out of the file's `bindings`
+      # (region => shader). The edge's own name wins. A panel's border
+      # then takes the binding of its panel (`panel.settings`), then of
+      # `panel`, nearest first: #250 ruled (2026-09-25) that binding
+      # `panel` decorates every panel at once, and a more specific name
+      # overrides a general one. Nothing outside `panel` is read this way,
+      # so a binding on `body` is not a binding on the author card's border.
+      def self.binding_for(bindings : Hash(String, String), name : String) : String?
+        if shader = bindings[name]?
+          return shader
+        end
+        return unless name.ends_with?(".border")
+        region = name.rchop(".border")
+        return unless region == "panel" || region.starts_with?("panel.")
+        loop do
+          if shader = bindings[region]?
+            return shader
+          end
+          dot = region.rindex('.') || return
+          region = region[0...dot]
+        end
       end
 
       # The band for a thin line: the line's rectangle grown to `WIDTH` on

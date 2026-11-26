@@ -16,3 +16,8 @@ region_count footer.file 0
 region panel.bind 419 249 362 248
 region_count panel.bind.border 4
 region_count decorate.outline 8
+# panel.bind.border: four rectangles, one per side (plan 1857, DECOR-BORDERS; #250 AC 8).
+region panel.bind.border 420 250 360 1
+region panel.bind.border 420 495 360 1
+region panel.bind.border 420 251 1 244
+region panel.bind.border 779 251 1 244
