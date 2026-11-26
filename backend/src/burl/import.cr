@@ -666,9 +666,12 @@ module Burl
     # verifies nothing on arrival.
     record IdentityLink, name : String, completes : Bool do
       # The row's words after the name, `link  studio-mac: half arrived,
-      # yours not signed` (`f4-fork-new-link`, mark 2).
+      # yours not signed` (`f4-fork-new-link`, mark 2). A half that completes
+      # a link home already holds gets the same words: Paul chose one
+      # sentence for both cases (REVIEW 1817, item 7), so `completes` no
+      # longer changes the row.
       def row_text : String
-        completes ? "half arrived, link completes" : "half arrived, yours not signed"
+        "half arrived, yours not signed"
       end
     end
 

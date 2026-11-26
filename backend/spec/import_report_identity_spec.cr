@@ -72,13 +72,14 @@ describe "the drain report's identity statements (plan 412 F4a)" do
       report = Burl::Import.report(home, fork_path)
       report.identity_links.map(&.name).should eq(["studio-mac"])
       report.identity_links.map(&.completes).should eq([false])
+      report.identity_links.map(&.row_text).should eq(["half arrived, yours not signed"])
       report.link_statement_count.should eq(1)
       report.identity_line.should eq("1 link statement(s)")
       report.empty?.should be_false
     end
   end
 
-  it "says a half completes the link when home already holds the reciprocal half" do
+  it "reads a half that completes the link as it reads any other when home already holds the reciprocal half" do
     with_fork_and_roots do |home, fork_path, mine, mac|
       add_root(home, mac[0], mac[1], "studio-mac")
       add_half(home, mine[0], mac[0])
@@ -90,6 +91,7 @@ describe "the drain report's identity statements (plan 412 F4a)" do
       report = Burl::Import.report(home, fork_path)
       report.identity_links.map(&.name).should eq(["studio-mac"])
       report.identity_links.map(&.completes).should eq([true])
+      report.identity_links.map(&.row_text).should eq(["half arrived, yours not signed"])
     end
   end
 
