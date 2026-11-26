@@ -1,0 +1,4 @@
+# The composition view's switch for the divider's row is off: the divider is today's thin
+# rule again (REVIEW 1532, this session only). `edge-rules-drift` is the presence control: the same divider, bound, is bent.
+mode Composition
+edge_look divider straight

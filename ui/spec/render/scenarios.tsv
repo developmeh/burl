@@ -8732,6 +8732,11 @@ path-row-click-note-itself	expand-all,down,down,down,down,click:600:11	4	1280x80
 # shader in the table. 30 frames, so the animation gate has time to force a redraw.
 # The divider, the footer rule and the CONTEXT rule, each bound to drift by the seed.
 edge-rules-drift	edge-shader:drift,shader-feature-on,expand-all,down	30	1280x800
+# The composition view's switch mutes an edge (REVIEW 1532: "This session only"): the divider is
+# bound as in `edge-rules-drift` (the presence control, where it is bent), and its row is switched
+# off here, so its band is gone and today's 1 px line is back. The seed binds the divider alone.
+# No unmuted twin with a golden: that panel draws a live timing, which no golden can hold.
+edge-composition-muted	edge-shader:drift,shader-feature-on,expand-all,down,frame-view-fixture:idle,frame-view-toggle,composition-view,composition-mute:divider:drift	30	1280x800
 # A panel's border (the help panel's), bound. Its own scenario because the panel covers half
 # the divider, and a covered edge cannot be read for straightness.
 edge-border-drift	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
