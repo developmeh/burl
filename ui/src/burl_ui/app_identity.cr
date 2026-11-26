@@ -4,6 +4,7 @@ require "./app"
 require "./footer"
 require "./app_identity_draw"
 require "./app_identity_link"
+require "./app_identity_revoke"
 
 module Burl
   module UI
@@ -660,6 +661,9 @@ module Burl
           # ID1-LINK: the machines row's door and the dialog's Link a machine....
           "identity-machines"  => -> { open_machines_panel! },
           "identity-link-open" => -> { open_link_picker! },
+          # F4b: the confirmation over the dialog, and its two buttons.
+          "identity-revoke-confirm" => -> { revoke_confirm! },
+          "identity-revoke-cancel"  => -> { cancel_revoke! },
           # The picker's wheel, one row down, for a scenario that scrolls past
           # rows sorted first (burl-support2's L4).
           "identity-link-scroll" => -> { link_scroll_by!(1) },

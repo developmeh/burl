@@ -296,7 +296,7 @@ module Burl
           if PairsHits.inside?(hits.remove_cancel, mx, my)
             page.cancel_remove
           elsif PairsHits.inside?(hits.remove_go, mx, my)
-            return page.remove!(client)
+            return page.remove!(Burl::Identity::Store.new, client)
           elsif PairsHits.inside?(hits.remove_stop, mx, my)
             page.cancel_remove
             return page.stop!(removing.fingerprint, client)

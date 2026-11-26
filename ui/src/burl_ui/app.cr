@@ -5543,6 +5543,8 @@ module Burl
         # (`app_replaced.cr`).
         notice_replaced_on_disk!
         tend_discovery!
+        # Plan 430 slice 6: a recipe's When line, once a minute (app_recipe_schedule.cr).
+        run_due_recipes!
         # A send that finished says so whether or not the Serve panel is
         # open, and stops holding Pull locked (`app_send.cr`).
         send_handoff!

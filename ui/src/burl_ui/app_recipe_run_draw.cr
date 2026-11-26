@@ -74,6 +74,7 @@ module Burl
           @actions[hit[5]].call
           return true
         end
+        return true if recipe_schedule_status_clicked!(px, py, top)
         recipe_verb_clicked!(px, py)
         true
       end
@@ -137,7 +138,7 @@ module Burl
       private def recipe_run_bar_line(label : String, buttons : Array({String, String}), right : String) : String
         shown = buttons.map { |text, action| recipe_run_dimmed?(action, right) ? "#{text} (dimmed)" : text }
         shown << "read and accept" if recipe_unaccepted_status?(right)
-        "#{label} | #{shown.join(", ")} | #{right}"
+        "#{label} | #{shown.join(", ")} | #{right}".rstrip
       end
 
       # --- the bar and panel ---------------------------------------------
@@ -183,8 +184,9 @@ module Burl
           else
             draw_recipe_preview(state, top + RUN_BAR_H + RUN_PAD)
           end
-        when .steps?  then draw_recipe_steps(state, top + RUN_BAR_H + RUN_PAD)
-        when .accept? then draw_recipe_accept(top + RUN_BAR_H + RUN_PAD)
+        when .steps?    then draw_recipe_steps(state, top + RUN_BAR_H + RUN_PAD)
+        when .accept?   then draw_recipe_accept(top + RUN_BAR_H + RUN_PAD)
+        when .schedule? then draw_recipe_history(top + RUN_BAR_H + RUN_PAD)
         end
       end
 
@@ -207,6 +209,7 @@ module Burl
 
       private def recipe_panel_bar(state : RecipeRunState) : {String, Array({String, String}), String}
         return recipe_accept_bar if state.panel.accept?
+        return {"", [{"close", "recipe-close"}], ""} if state.panel.schedule?
         run = state.run
         unless run
           return {"preview", [{"run it", "recipe-run"}, {"step through", "recipe-step"}, {"close", "recipe-close"}],
@@ -285,7 +288,9 @@ module Burl
         text = @body_editor.text
         count = Burl::Recipe.lint(text, @body_format || "", recipe_vocabulary(id, text), id).size
         return Burl::Recipe::Run.problems(count) if count > 0
-        return "accepted on this machine" if recipe_accepted?
+        if recipe_accepted?
+          return recipe_schedule_status || "accepted on this machine"
+        end
         recipe_changed_verb ? RUN_VERB_CHANGED : "not accepted"
       end
 

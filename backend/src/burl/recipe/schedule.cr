@@ -17,6 +17,36 @@ module Burl
     # Nothing runs a schedule yet (slice 6); this only says whether one
     # reads.
     module Schedule
+      # `Skip if missed` (ADR-0061): the recipe line that opts out of a late
+      # run. A line of the recipe beside `When`, not a step.
+      def self.skip_line?(tokens : Array(Token)) : Bool
+        tokens.size == 3 && tokens.map(&.text.downcase) == %w[skip if missed]
+      end
+
+      # A schedule line, which no step reads: `When ...` or `Skip if missed`.
+      def self.line?(tokens : Array(Token)) : Bool
+        tokens[0].text == "When" || skip_line?(tokens)
+      end
+
+      # The recipe's `When` line read as a rule, or nil when it has none or
+      # one `check` would mark.
+      def self.rule_of(doc : Document) : Rule?
+        doc.body_lines.each do |i|
+          words = doc.text(i).strip
+          next unless words.starts_with?("When ") || words == "When"
+          return Rule.parse(words[4..])
+        end
+        nil
+      end
+
+      def self.when_line?(doc : Document) : Bool
+        doc.body_lines.any? { |i| doc.text(i).strip.split.first? == "When" }
+      end
+
+      def self.skip_if_missed?(doc : Document) : Bool
+        doc.body_lines.any? { |i| doc.text(i).strip.downcase.split == %w[skip if missed] }
+      end
+
       DAYS = %w[day weekday weekend monday tuesday wednesday thursday friday saturday sunday]
 
       # Each cron field's name and the values it takes, minute first.

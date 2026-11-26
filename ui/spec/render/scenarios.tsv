@@ -8773,6 +8773,16 @@ dm5c-preview-untrusted	edge-shader:grain,edge-shader:inkpool,edge-shader:wobble,
 # seen-view-author-alias is seen-view-author-agent with a proven alias of your
 # root: the green card, three lines, its detail in grey.
 link-dialog-aliases	expand-all,edit-body,type:one,escape,save,attribute-alias:burl-44:lenovo:1012,edit-body,type:two,escape,save,attribute-alias:lane-identity:lenovo:1148,edit-body,type:three,escape,save,attribute-alias:burl-coordinator:lenovo:0802,settings,identity-machines	4	1280x800
+# Plan 411 F4b (REVIEW 1859, frames f4b-r2 and f4b-r4, approved as drawn):
+# ending a machine's key. link-revoke-confirm is link-dialog's file with
+# Revoke... pressed on its first linked row (revoke-machine:0): the dialog
+# dimmed behind one confirmation, nothing signed yet. link-ended is the
+# dialog on a machine whose own key another ended (ended-by:studio-pi mints
+# that machine, links it both ways and has it end this key), over
+# link-dialog-aliases' throwaway key, so its fingerprint is that key's and
+# not the frame's EQgC...Ib8.
+link-revoke-confirm	settings,identity-machines,revoke-machine:0	4	1280x800
+link-ended	settings,identity-machines,ended-by:studio-pi	4	1280x800
 seen-view-author-alias	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,attribute-alias:burl-44:lenovo:1012,pointer:520:150,wait:1	4	1280x800
 
 # --- plan 285 SLICE 4: the history of notices (REVIEW 1751, ruled 2026-11-24) ---
@@ -8849,3 +8859,17 @@ edge-header-rule	edge-shader:drift,shader-feature-on,expand-all,down	30	1280x800
 edge-preview-help	edge-shader:drift,shader-feature-on,expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-choose,click:640:390,bind-down	30	1280x800
 edge-preview-panel	edge-shader:drift,shader-feature-on,expand-all,down,decorate,decorate-panels,decorate-panels-choose,bind-down	30	1280x800
 edge-preview-none	edge-shader:drift,shader-feature-on,expand-all,down,decorate,decorate-panels,decorate-panels-choose	30	1280x800
+# Plan 430 slice 6 (ADR-0061; frames sched-1 to sched-4): the RUN bar's schedule status for an accepted recipe
+# with a When line, on the harness's Sunday 14:32: nothing run yet, ran on time, ran late, and skipped.
+recipe-sched-new	recipe-accept	4	1280x800
+recipe-sched-ran	recipe-accept	4	1280x800
+recipe-sched-ran-late	recipe-accept	4	1280x800
+recipe-sched-missed	recipe-accept	4	1280x800
+recipe-sched-history	recipe-accept,recipe-schedule	4	1280x800
+# Plan 430 slice 6 (ADR-0061; frame sched-6, editing view): lint mark E on a todo.txt line that schedules an unaccepted recipe.
+todo-lint-unaccepted	edit-body	4	1280x800
+# Plan 430 slice 6b (frames todo6b-1-gutter, todo6b-3-wrapped): lint mark E in a todo.txt note's reading view.
+todo-lint-unaccepted-read	-	4	1280x800
+todo-lint-unaccepted-wrapped	-	4
+todo-lint-accepted-read	recipe-accept,down	4	1280x800
+todo-lint-read-then-edit	frame:3,edit-body	8	1280x800

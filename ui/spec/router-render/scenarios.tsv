@@ -28,14 +28,14 @@ router-8-lan-pending	840x560
 router-8-lan-refused	840x560
 # ROUTER-5 (frames router-3, router-4s and router-7 on REVIEW 1633 and REVIEW 1696): the list saying how many keys
 # are paired and how many requests wait, a notebook's pairings page (a request and two keys; nothing yet; the
-# caller could not sign; more than fit), and the confirmation to remove a link, then the service's answer to it.
+# caller could not sign; more than fit), and the confirmation to end a key (F4b, frames f4b-r2r and f4b-r3, which replaced router-7), then the agent's refusal of it.
 router-3-summary	840x560
 router-4s-pairings	840x560
 router-4s-pairings-empty	840x560
 router-4s-pairings-error	840x560
 router-4s-pairings-many	840x560
-router-7-remove-link	840x560
-router-7-remove-refused	840x560
+router-7-revoke-key	840x560
+router-7-revoke-locked	840x560
 # REVIEW 1693 finding 2: a long notebook name must not run under the state pill beside it.
 router-9-long-name	840x560
 # Plan 1702 (frames router-9a to router-9f on REVIEW 1708): Receiving on the pairings page, and the Held forks page.

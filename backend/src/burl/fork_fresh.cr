@@ -33,11 +33,12 @@ module Burl
     module Fresh
       # Changes whenever what a digest covers changes, so an old phone and
       # a new home never compare equal by accident.
-      TAG = "burl-fork-fresh-v1"
+      TAG = "burl-fork-fresh-v2"
 
       # The tables `copy_identity` copies whole, and the two it copies only
-      # for the fork's lines.
-      IDENTITY_TABLES = {"identity_keys", "alias_certificates", "cross_signatures"}
+      # for the fork's lines. `key_revocations` joined at v38 (plan 411,
+      # F4b), which is why the tag moved.
+      IDENTITY_TABLES = {"identity_keys", "alias_certificates", "cross_signatures", "key_revocations"}
 
       # Home's digest for a fresh fork of `note_id` with `choices`, or nil
       # when home could not say (guidance it cannot carry, as `Fork.write!`

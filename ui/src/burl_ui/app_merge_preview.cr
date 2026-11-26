@@ -454,6 +454,13 @@ module Burl
           row += MERGE_PREVIEW_LINE_H
           draw_preview_line(identity, left, row, MENU_FONT_SIZE, Palette.text)
         end
+        # Plan 430 slice 6 (ADR-0061): the run records the drain brings, on
+        # the same kind of line and left out at zero, so a copy that differs
+        # only by a run is not "nothing to do".
+        if runs = report.runs_line
+          row += MERGE_PREVIEW_LINE_H
+          draw_preview_line(runs, left, row, MENU_FONT_SIZE, Palette.text)
+        end
         row += MERGE_PREVIEW_LINE_H + MERGE_PREVIEW_LINE_H // 2
 
         row = draw_merge_preview_rows(report, left, row, text_w, limit)
@@ -482,7 +489,8 @@ module Burl
                 (fork ? MERGE_PREVIEW_LINE_H : 0) +
                 (fork.try(&.linked_unidentified) ? MERGE_PREVIEW_LINE_H : 0)
         fit = (limit - row - below) // MERGE_PREVIEW_LINE_H
-        total = report.notes.size + report.blocks.size + report.identity_links.size
+        total = report.notes.size + report.blocks.size + report.identity_links.size +
+                report.identity_revocations.size + report.identity_kept.size
         budget = total <= fit ? total : {fit - 1, 0}.max
         shown = 0
         report.notes.each do |change|
@@ -508,7 +516,24 @@ module Burl
           row += MERGE_PREVIEW_LINE_H
           shown += 1
         end
-        remaining = report.notes.size + report.blocks.size + report.identity_links.size - shown
+        # A key revocation (`f4b-p1`, `f4b-p2`) and a half set aside because
+        # its key is ended (`f4b-p3`) are rows of their own, after the link
+        # rows and out of the same budget.
+        report.identity_revocations.each do |revocation|
+          break if shown >= budget
+          draw_preview_line(merge_preview_row("revoked", revocation.row_text, text_w),
+            left, row, MENU_FONT_SIZE, Palette.text)
+          row += MERGE_PREVIEW_LINE_H
+          shown += 1
+        end
+        report.identity_kept.each do |kept|
+          break if shown >= budget
+          draw_preview_line(merge_preview_row("kept", kept.row_text, text_w),
+            left, row, MENU_FONT_SIZE, Palette.text)
+          row += MERGE_PREVIEW_LINE_H
+          shown += 1
+        end
+        remaining = total - shown
         if remaining > 0
           draw_preview_line("  ... and #{remaining} more", left, row, MENU_FONT_SIZE, Palette.muted)
           record_region("panel.merge_preview.more", left, row, text_w, MERGE_PREVIEW_LINE_H)

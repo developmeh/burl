@@ -1,0 +1,13 @@
+# Plan 430 slice 6b (frame todo6b-1-gutter): the reading view of a todo.txt note whose unticked line
+# schedules an unaccepted recipe. The line gets the lint bar in a 16 px gutter (the golden shows the
+# text 16 px right of todo-lint-unaccepted's neighbours), the sentence on its own row under it (a
+# fifth laid-out line), and the ticked line above is not marked.
+mode Tree
+selected 0
+row 0 title Todo
+format todotxt
+body_text (A) Call Mom @phone +family\nx 2026-08-22 Run [[Tidy the inbox]] due:2026-08-22 rec:1d\nRun [[Tidy the inbox]] due:2026-08-23 rec:1d\nBuy milk @errands
+body_lines 5
+recipe_lint_count 1
+recipe_lint 3:4-22 Tidy the inbox is not accepted on this machine, so this line will not run.
+recipe_reason_rows 1

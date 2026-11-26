@@ -1,0 +1,8 @@
+# Plan 430 slice 6b (frame todo6b-3-wrapped): a marked line that wraps in the narrow pane. One mark,
+# and the reason wraps under the line's last row: more reason rows than one.
+mode Tree
+selected 0
+row 0 title Todo
+format todotxt
+recipe_lint_count 1
+recipe_lint 1:4-22 Tidy the inbox is not accepted on this machine, so this line will not run.

@@ -11,5 +11,5 @@
 mode Tree
 row 0 title Tidy the inbox
 footer_save not at its path - put it back to save
-recipe_run_bar  | preview, step through, run | accepted on this machine
+recipe_run_bar  | preview, step through, run | next Mon 07:00 - not run yet
 recipe_run_panel none

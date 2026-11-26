@@ -211,6 +211,26 @@ describe Burl::Recipe do
     ])
   end
 
+  # Predicted (ADR-0061): `Skip if missed` is a recipe line like `When`,
+  # not a step: clean beside a When line, marked without one (nothing to
+  # skip), and a schedule line, so marked in a verb. The document reads
+  # both lines back.
+  it "reads a Skip if missed line beside a When line" do
+    recipe_lint("Recipe: r\n  When every weekday\n  Skip if missed").should be_empty
+    recipe_messages("Recipe: r\n  Skip if missed").should eq([
+      {2, "Skip if missed needs a When line: there is no schedule to miss."},
+    ])
+    recipe_messages("Verb: V\n  Doc: d\n  Skip if missed", [{30_i64, "V", "x"}], 30_i64).should eq([
+      {3, "A verb runs when it is called; a schedule belongs in a recipe note."},
+    ])
+    doc = Burl::Recipe::Document.new("Recipe: r\n  When every monday at 07:00\n  Skip if missed".split('\n'))
+    Burl::Recipe::Schedule.skip_if_missed?(doc).should be_true
+    Burl::Recipe::Schedule.rule_of(doc).not_nil!.latest(Time.utc(2026, 11, 26, 9)).should eq(Time.utc(2026, 11, 23, 7))
+    plain = Burl::Recipe::Document.new("Recipe: r\n  When every monday".split('\n'))
+    Burl::Recipe::Schedule.skip_if_missed?(plain).should be_false
+    Burl::Recipe::Schedule.rule_of(Burl::Recipe::Document.new("Recipe: r\n  Archive x".split('\n'))).should be_nil
+  end
+
   # Predicted: a markdown note's ```recipe fences are linted with the
   # note's own line numbers, and its prose is not.
   it "lints a markdown note's recipe fences on the note's lines" do

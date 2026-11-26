@@ -160,7 +160,7 @@ module Burl
           y
         end
 
-        # "Admitted without a code": each key with Stop or Start and Remove link, as many as fit.
+        # "Admitted without a code": each key with Stop or Start and Revoke key, as many as fit.
         private def self.keys(page : PairsPage, y : Int32, bottom : Int32, w : Int32, faces : Faces, hits : PairsHits,
                               now : Time) : Int32
           text(faces.bold, "Admitted without a code", MARGIN, y + 6, 14, Palette.text)
@@ -182,7 +182,7 @@ module Burl
             hits.remove << {key.fingerprint, remove}
             (key.stopped ? hits.start : hits.stop) << {key.fingerprint, toggle}
             button(toggle, key.stopped ? "Start" : "Stop", faces)
-            button(remove, "Remove link...", faces)
+            button(remove, "Revoke key...", faces)
           end
           more = page.keys.size - shown.size
           text(faces.regular, "and #{more} more", MARGIN, y + shown.size * KEY_H + 6, 13, Palette.muted) if more > 0
@@ -268,9 +268,9 @@ module Burl
           "#{cut}..."
         end
 
-        # Frame router-7: the confirmation to remove a link, over the dimmed window. It says in plain words what
-        # happens and what does not, because removing reads as revoking and is not.
-        def self.remove_dialog(dialog : RemoveLinkDialog, path : String, width : Int32, height : Int32, faces : Faces,
+        # Frames f4b-r2r and f4b-r3: the confirmation to end a key, over the dimmed window. It says in plain words what
+        # happens, what does not, and that it is final; a refusal from the agent or the service is its last line.
+        def self.remove_dialog(dialog : RevokeKeyDialog, path : String, width : Int32, height : Int32, faces : Faces,
                                hits : PairsHits) : Nil
           Raylib.draw_rectangle(0, BAR_H + 1, width, height - BAR_H - STATUS_H - 1, Raylib::Color.new(r: 0, g: 0, b: 0, a: 90))
           w = 600
@@ -278,30 +278,32 @@ module Burl
           y = 60
           lines = [
             {"What happens:", true},
-            {"- The two link rows for #{dialog.key_name} are deleted from #{path}.", false},
-            {"- #{dialog.key_name} can no longer sign in to #{dialog.notebook} without a code.", false},
+            {"- Records in #{tilde(path)}, signed with #{dialog.signer}'s key, that #{dialog.key_name}'s key is ended.", false},
+            {"- No machine counts #{dialog.key_name}'s writes as yours, and it can no longer sign in.", false},
+            {"- The record travels with every copy of #{dialog.notebook}. A copy sent back cannot bring the key back, whenever it arrives.", false},
+            {"- What #{dialog.key_name} wrote stays in #{dialog.notebook} and reads as another machine's.", false},
             {"What does not:", true},
-            {"- Copies of #{dialog.notebook} already made, on #{dialog.key_name} or a phone, keep the link.", false},
-            {"- If one of those copies is sent back to #{dialog.notebook}, the link comes back with it, and #{dialog.key_name} can sign in again.", false},
-            {"- Its earlier writes stay in #{dialog.notebook}.", false},
+            {"- A copy that has not met the record yet, on #{dialog.key_name} or a phone, still reads the key as live until a file carrying the record reaches it.", false},
           ]
           wrapped = [] of {String, Bool}
           lines.each { |line, bold| wrap(line, w - 48, bold ? faces.bold : faces.regular, 13).each { |part| wrapped << {part, bold} } }
-          stop_lines = wrap("To keep a key out whatever comes back, Stop it instead: Stop keeps it out on this router and is not undone by a copy.",
-            w - 48, faces.regular, 13)
+          final_lines = wrap("- It cannot be undone. This key cannot be linked again; #{dialog.key_name} needs a new key.", w - 48, faces.regular, 13)
+          stop_lines = wrap("To keep a key out for now and let it back later, Stop it instead.", w - 48, faces.regular, 13)
           error_lines = dialog.error ? wrap(dialog.error.not_nil!, w - 48, faces.regular, 13).first(3) : [] of String
-          h = 92 + wrapped.size * 20 + 10 + stop_lines.size * 17 + (error_lines.empty? ? 0 : error_lines.size * 17 + 8) + 70
+          h = 92 + wrapped.size * 20 + 10 + final_lines.size * 17 + 8 + stop_lines.size * 17 + (error_lines.empty? ? 0 : error_lines.size * 17 + 8) + 70
           Raylib.draw_rectangle(x, y, w, h, Palette.background)
           outline(x, y, w, h, Chrome.border)
           outline(x + 1, y + 1, w - 2, h - 2, Chrome.border)
-          text(faces.bold, "Remove #{dialog.key_name}'s link from #{dialog.notebook}?", x + 24, y + 22, 17, Palette.text)
+          text(faces.bold, "Revoke #{dialog.key_name}'s key in #{dialog.notebook}?", x + 24, y + 22, 17, Palette.text)
           ty = y + 58
           wrapped.each do |line, bold|
             text(bold ? faces.bold : faces.regular, line, x + 24, ty, 13, Palette.text)
             ty += 20
           end
           ty += 10
-          stop_lines.each { |line| text(faces.regular, line, x + 24, ty, 13, Chrome.error); ty += 17 }
+          final_lines.each { |line| text(faces.regular, line, x + 24, ty, 13, Chrome.error); ty += 17 }
+          ty += 8
+          stop_lines.each { |line| text(faces.regular, line, x + 24, ty, 13, Palette.muted); ty += 17 }
           unless error_lines.empty?
             ty += 8
             error_lines.each { |line| text(faces.regular, line, x + 24, ty, 13, Chrome.error); ty += 17 }
@@ -312,9 +314,15 @@ module Burl
           hits.remove_go = go
           hits.remove_stop = stop
           hits.remove_cancel = cancel
-          primary(go, "Remove link", faces)
+          primary(go, "Revoke key", faces)
           button(stop, "Stop instead", faces)
           button(cancel, "Cancel", faces)
+        end
+
+        # A path as the frames write it: under the home directory, "~/" first.
+        private def self.tilde(path : String) : String
+          home = ENV["HOME"]?
+          home && !home.empty? && path.starts_with?("#{home}/") ? "~#{path[home.size..]}" : path
         end
 
         private def self.text(face : Raylib::Font, text : String, x : Int32, y : Int32, size : Int32, color : Raylib::Color) : Nil

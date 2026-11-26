@@ -1,0 +1,12 @@
+# Plan 430 slice 6b: the control for todo-lint-unaccepted-read. The recipe is accepted on this machine,
+# so the todo.txt note's reading view has no mark, no reason row, and no gutter (the golden's text starts
+# at the pane's left edge, as every other todo.txt reading view's does). Its open line is due a week on,
+# so accepting runs nothing and the frame is about the mark alone.
+mode Tree
+selected 1
+row 1 title Todo
+format todotxt
+body_text (A) Call Mom @phone +family\nx 2026-08-22 Run [[Tidy the inbox]] due:2026-08-22 rec:1d\nRun [[Tidy the inbox]] due:2026-08-30 rec:1d\nBuy milk @errands
+body_lines 4
+recipe_lint_count 0
+recipe_reason_rows 0

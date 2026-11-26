@@ -129,6 +129,8 @@ module Burl
                   report.notes.each { |change| j.string "#{change.kind}  #{change.title}" }
                   report.blocks.each { |change| j.string "#{change.kind}  #{merge_preview_block_text(change)}" }
                   report.identity_links.each { |link| j.string "link  #{link.name}: #{link.row_text}" }
+                  report.identity_revocations.each { |revocation| j.string "revoked  #{revocation.row_text}" }
+                  report.identity_kept.each { |kept| j.string "kept  #{kept.row_text}" }
                 end
               end
             end

@@ -9,6 +9,7 @@ require "./settings"
 require "./control"
 require "./service"
 require "./accept"
+require "./revoke"
 
 module Burl
   module Router
@@ -57,18 +58,19 @@ module Burl
         0
       end
 
-      # `remove-link NAME KEY` (plan 1629, ROUTER-8): through the running
-      # service, which holds the notebook open, so there is no saved-list
-      # fallback: a link is removed from a file only by the one that serves it.
-      def self.remove_link(args : Array(String), stdout : IO, stderr : IO, usage : Proc(Int32)) : Int32
+      # `revoke-key NAME KEY` (plan 411, SLICE F4b, in place of plan 1629's
+      # remove-link): through the running service, which holds the notebook
+      # open, so there is no saved-list fallback: a key is ended in a file only
+      # by the one that serves it. Signs with your own agent (`Revoke.run`).
+      def self.revoke_key(args : Array(String), identity : Identity::Store, stdout : IO, stderr : IO, usage : Proc(Int32)) : Int32
         return usage.call unless args.size == 2
         name, key = args
-        answer = begin
-          Control::Client.new.call("remove-link", {"name" => name, "key" => key})
+        notebook = begin
+          Revoke.run(name, key, identity)
         rescue Control::Down
           raise Refused.new("the router service is not running, and it is the one that holds #{name} open: start it first")
         end
-        stdout.puts "removed #{answer["removed"].as_i} link row(s) for #{key} from #{answer["notebook"].as_s}"
+        stdout.puts "ended #{key}'s key in #{notebook}"
         0
       end
 

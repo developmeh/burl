@@ -261,6 +261,33 @@ module Burl
       Result.new(Status::Written, row, before, after, merge)
     end
 
+    # Adds `text` as the note's last line, merged against the version this
+    # read like `#rewrite` (plan 430 slice 6: the next occurrence of a
+    # recurring todo.txt line). A trailing blank line is taken over rather
+    # than left above it.
+    def append(note_id : Int64, text : String) : Result
+      pair = @notes.find_with_hash(note_id)
+      return Result.new(Status::Missing) unless pair
+      note, base_hash = pair
+      return Result.new(Status::Missing) unless note.format == Tasks::FORMAT
+      lines = Blocks.split(note.body)
+      lines.pop if lines.last?.try(&.blank?)
+      lines << text
+      blocks = base_blocks(note_id, base_hash)
+      merge = if blocks && blocks.size == lines.size - 1
+                # The lines already there keep their ids, and the new one has
+                # none: the body gains a line, which `#merge_body` refuses to
+                # align by index. A second writer's side, so a collision keeps
+                # the person's line (as the MCP task tools do).
+                kept = blocks.map { |b| {b.stable_id.as(String?), b.text} } << {nil.as(String?), text}
+                @notes.merge_body_lines(note_id, kept, blocks, Blocks::Side::Theirs)
+              else
+                @notes.set_body(note_id, Blocks.join(lines))
+                nil
+              end
+      Result.new(Status::Written, lines.size - 1, nil, text, merge)
+    end
+
     # Which row of `lines` the address names now: its own line when the
     # text still matches, the one other line carrying that text when it
     # moved, nil when neither is true.

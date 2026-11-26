@@ -5,21 +5,24 @@ require "burl-backend/burl/router/control"
 require "burl-backend/burl/router/settings"
 require "burl-backend/burl/router/wire"
 require "burl-backend/burl/router/accept"
+require "burl-backend/burl/router/revoke"
 require "./router_state"
 
 module Burl
   module UI
     module RouterWindow
-      # The confirmation to remove one key's link from one notebook (plan 1629, ROUTER-8; frame router-7): the
-      # notebook and the key it is about, and what the service said when it did not allow it. Plain Crystal
-      # with no raylib, as `DetachDialog` is.
-      class RemoveLinkDialog
+      # The confirmation to end one key in one notebook (plan 411, SLICE F4b; frames f4b-r2r and f4b-r3, which
+      # replaced plan 1629's router-7): the notebook and the key it is about, the name of the machine whose key signs
+      # the revocation, and what the service or the agent said when it did not allow it. Plain Crystal with no
+      # raylib, as `DetachDialog` is.
+      class RevokeKeyDialog
         getter notebook : String
         getter key_name : String
         getter fingerprint : String
+        getter signer : String
         getter error : String?
 
-        def initialize(@notebook : String, @key_name : String, @fingerprint : String, @error : String? = nil)
+        def initialize(@notebook : String, @key_name : String, @fingerprint : String, @signer : String = "this machine", @error : String? = nil)
         end
 
         def fail!(message : String) : Nil
@@ -208,7 +211,7 @@ module Burl
         getter requests : Array(WaitingRequest)
         getter keys : Array(PairedKey)
         getter error : String?
-        getter removing : RemoveLinkDialog?
+        getter removing : RevokeKeyDialog?
         # Plan 1702: whether this notebook takes changes back from phones (the Receiving tick), how many changes wait in
         # it for the person to decide in burl, how many forks it holds for a phone, and the Held forks page when open.
         getter receive : Bool = false
@@ -222,7 +225,7 @@ module Burl
         def initialize(@name : String, @address : String, @path : String, @state : String, @code : String = "",
                        @code_left : Int32 = 0, @requests : Array(WaitingRequest) = [] of WaitingRequest,
                        @keys : Array(PairedKey) = [] of PairedKey, @error : String? = nil,
-                       @removing : RemoveLinkDialog? = nil)
+                       @removing : RevokeKeyDialog? = nil)
           @pending = {} of String => Burl::Router::Pending
           @read_error = !@error.nil?
         end
@@ -243,7 +246,7 @@ module Burl
           page = new(entry.name, entry.address, entry.path, entry.state, spec["code"]?.try(&.as_s?) || "",
             spec["code_left"]?.try(&.as_i?) || 0, requests, keys, spec["error"]?.try(&.as_s?))
           spec["held"]?.try { |held| page.held_from_fixture(held) }
-          spec["remove"]?.try(&.as_s?).try { |fingerprint| page.ask_remove(fingerprint) }
+          spec["remove"]?.try(&.as_s?).try { |fingerprint| page.ask_remove(fingerprint, spec["signer"]?.try(&.as_s?) || "this machine") }
           spec["receive"]?.try(&.as_bool?).try { |on| page.receiving_from_fixture(on, spec["waiting_changes"]?.try(&.as_i?) || 0, spec["forks_held"]?.try(&.as_i?) || 0) }
           spec["remove_error"]?.try(&.as_s?).try { |message| page.removing.try(&.fail!(message)) }
           page
@@ -358,20 +361,21 @@ module Burl
         end
 
         # Opens the confirmation for the listed key `fingerprint`; a key the page does not list opens nothing.
-        def ask_remove(fingerprint : String) : Nil
+        def ask_remove(fingerprint : String, signer : String? = nil) : Nil
           key = @keys.find { |each| each.fingerprint == fingerprint } || return
-          @removing = RemoveLinkDialog.new(@name, key.name, key.fingerprint)
+          @removing = RevokeKeyDialog.new(@name, key.name, key.fingerprint, signer || signer_name)
         end
 
         def cancel_remove : Nil
           @removing = nil
         end
 
-        # The confirmation's "Remove link": sends it, and on success the key is gone from the page. A
-        # sentence from the service stays in the dialog.
-        def remove!(client : Burl::Router::Control::Client) : Bool
+        # The confirmation's "Revoke key": signs home's revocation with the caller's own agent and sends it
+        # (`Burl::Router::Revoke`, which the command line shares), and on success the key is gone from the page. A
+        # sentence from the service or the agent stays in the dialog, and the button stays live to retry.
+        def remove!(identity : Burl::Identity::Store, client : Burl::Router::Control::Client) : Bool
           dialog = @removing || return false
-          client.call("remove-link", {"name" => dialog.notebook, "key" => dialog.fingerprint})
+          Burl::Router::Revoke.run(dialog.notebook, dialog.fingerprint, identity, client)
           @keys = @keys.reject { |key| key.fingerprint == dialog.fingerprint }
           @removing = nil
           @error = nil
@@ -379,6 +383,12 @@ module Burl
         rescue ex : Burl::Router::Refused | Burl::Router::Control::Down | Burl::Router::Control::Slow
           @removing.try(&.fail!(ex.message.to_s))
           false
+        end
+
+        # The name of the machine whose key signs a revocation here, for the confirmation's first line (frame
+        # f4b-r2r: "signed with nixos's key"): the root this user's identity names for the notebook's file.
+        private def signer_name : String
+          Burl::Identity::Store.new.for_file(@path).try(&.name) || "this machine"
         end
 
         # The five words, as the frame writes them: "village . auto . cover . used . bottom".

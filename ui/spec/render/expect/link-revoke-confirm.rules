@@ -1,0 +1,12 @@
+# Plan 411 F4b, frame f4b-r2 (REVIEW 1859, approved as drawn): Revoke... pressed
+# on link-dialog's first linked row. The confirmation opens over the dialog,
+# which stays drawn and dimmed behind it, and names the machine. Nothing is
+# signed by pressing Revoke...: the key is written only by Revoke key.
+mode Identity
+identity step machines
+identity revoke_open true
+identity revoke_for pauls-mbp
+identity revoke_error ""
+identity linked 1
+# A thin outline is four edge regions.
+region_count panel.identity.revoke_box 4

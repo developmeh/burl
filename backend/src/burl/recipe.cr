@@ -58,6 +58,11 @@ end
 
 require "./recipe/phrase"
 require "./recipe/schedule"
+require "./recipe/schedule_rule"
+require "./recipe/todo_lint"
+require "./recipe/schedule_runs"
+require "./recipe/schedule_table"
+require "./recipe/todo_schedule"
 require "./recipe/document"
 require "./recipe/vocabulary"
 require "./recipe/graph"

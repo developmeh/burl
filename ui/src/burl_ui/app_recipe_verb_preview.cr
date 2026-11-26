@@ -33,6 +33,7 @@ module Burl
 
       # The bar's first word.
       def recipe_bar_word : String
+        return "SCHEDULE" if recipe_run_state.try(&.panel.schedule?)
         recipe_verb_bar? ? "VERB" : "RUN"
       end
 

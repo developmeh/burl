@@ -206,18 +206,17 @@ module Burl
         entry.database.published_copies.map(&.copy_id).select { |id| served.includes?(id) }
       end
 
-      # Removes `key`'s link from notebook `name` (see `Host#remove_link!`); the
-      # rows deleted. A key with no link there is refused rather than
-      # reported as 0 rows, so a typo in a fingerprint reads as one.
-      def remove_link(name : String, key : String) : Int32
-        entry = @entries[name]? || raise Refused.new("#{name} is not being served, so its links cannot be changed")
-        removed = begin
-          entry.host.remove_link!(key)
+      # Ends `key`'s key in notebook `name` with `signature`, home's (see
+      # `Host#revoke_key!`); the rows written, 0 for a revocation already
+      # there. A key that is not a complete link there is refused, so a typo
+      # in a fingerprint reads as one.
+      def revoke_key(name : String, key : String, signature : Bytes) : Int32
+        entry = @entries[name]? || raise Refused.new("#{name} is not being served, so its keys cannot be ended")
+        begin
+          entry.host.revoke_key!(key, signature)
         rescue ex : ArgumentError
           raise Refused.new(ex.message.to_s)
         end
-        raise Refused.new("#{key} is not linked with #{name}") if removed == 0
-        removed
       end
 
       # Refuses the waiting request `id`; the notebook it was in.

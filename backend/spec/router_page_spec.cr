@@ -53,11 +53,11 @@ describe "router links" do
     end
   end
 
-  it "does not list a key whose link was removed, though the notebook still knows its root" do
+  it "does not list a key that was ended, though the notebook still knows its root and keeps its halves" do
     with_pair_rig do |rig|
       rig.cli("accept", rig.ask("a").id)[0].should eq(0)
       JSON.parse(rig.control.call("links", {"name" => "a"}).to_json).as_a.size.should eq(1)
-      rig.control.call("remove-link", {"name" => "a", "key" => rig.phone.fingerprint})
+      rig.cli("revoke-key", "a", rig.phone.fingerprint)[0].should eq(0)
       JSON.parse(rig.control.call("links", {"name" => "a"}).to_json).as_a.should be_empty
     end
   end

@@ -940,3 +940,104 @@ describe "the Settings identity section (REVIEW 1692)" do
     end
   end
 end
+
+# Both halves of a link between this machine and `mac`, each signed for real:
+# this machine's through the picker, the Mac's as its copy would bring it.
+private def idrevoke_link(app : Burl::UI::App, store : Burl::Identity::Store, db, home : Burl::Identity::Root, mac : Burl::Identity::Root) : Nil
+  Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, mac) }
+  app.idapp_step("settings")
+  app.idapp_step("identity-machines")
+  app.idapp_step("identity-link-open")
+  app.idapp_step("link-machine:0")
+  signature = store.signer(mac).sign(Burl::Identity::Link.statement(Burl::Identity::Link.notebook_of(db.db).not_nil!, mac.fingerprint, home.fingerprint))
+  Burl::WriteTransaction.open(db.db) do |conn|
+    conn.exec("INSERT INTO cross_signatures (signer_fingerprint, signed_fingerprint, signature) VALUES (?, ?, ?)",
+      mac.fingerprint, home.fingerprint, signature)
+  end
+end
+
+private def idrevoke_rows(db) : Int64
+  db.db.scalar("SELECT count(*) FROM key_revocations").as(Int64)
+end
+
+describe "ending a machine's key from the Identity dialog (F4b)" do
+  it "opens a confirmation from Revoke..., closes it on Escape without leaving the dialog, and Revoke key ends the key" do
+    with_idapp do |app, agent, store, db|
+      home = idlink_key(agent, "lenovo", add: true)
+      mac = idlink_key(agent, "mac", add: true)
+      store.update! { |c| c.global = home }
+      idrevoke_link(app, store, db, home, mac)
+      app.idapp_step("identity-back")
+      app.link_listed.map { |m| {m.name, m.state} }.should eq([{"mac", Burl::Identity::Link::State::Linked}])
+      app.revoke_open?.should be_false
+
+      app.idapp_step("revoke-machine:0")
+      app.revoke_open?.should be_true
+      app.idapp_step("escape")
+      app.revoke_open?.should be_false
+      app.mode.should eq(Burl::UI::App::Mode::Identity)
+      idrevoke_rows(db).should eq(0)
+
+      app.idapp_step("revoke-machine:0")
+      app.idapp_step("identity-revoke-confirm")
+      app.idapp_error.should be_nil
+      app.revoke_open?.should be_false
+      idrevoke_rows(db).should eq(1)
+      # The row is gone: no Ended links section, and a revoked key is never offered back.
+      app.link_listed.should be_empty
+      app.link_candidates.should be_empty
+      app.linked_count.should eq(0)
+    end
+  end
+
+  it "keeps the confirmation open with the agent's line when this machine's key is not in the agent, and writes nothing" do
+    with_idapp do |app, agent, store, db|
+      home = idlink_key(agent, "lenovo", add: true)
+      mac = idlink_key(agent, "mac", add: true)
+      store.update! { |c| c.global = home }
+      idrevoke_link(app, store, db, home, mac)
+      app.idapp_step("identity-back")
+      # The key leaves the agent, and the key-file fallback goes with it.
+      agent.ssh("ssh-add", ["-d", File.join(agent.dir, ".ssh", "lenovo_ed25519.pub")])
+      File.delete(File.join(agent.dir, ".ssh", "lenovo_ed25519"))
+      app.idapp_step("revoke-machine:0")
+      app.idapp_step("identity-revoke-confirm")
+      app.revoke_open?.should be_true
+      app.idapp_error.not_nil!.should contain("ssh-add")
+      idrevoke_rows(db).should eq(0)
+      app.link_listed.map(&.state).should eq([Burl::Identity::Link::State::Linked])
+    end
+  end
+
+  it "offers Revoke... on a linked row alone: a pending row has none, and a press there opens nothing" do
+    with_idapp do |app, agent, store, db|
+      home = idlink_key(agent, "lenovo", add: true)
+      mac = idlink_key(agent, "mac", add: true)
+      store.update! { |c| c.global = home }
+      Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, mac) }
+      app.idapp_step("settings")
+      app.idapp_step("identity-machines")
+      app.idapp_step("identity-link-open")
+      app.idapp_step("link-machine:0")
+      app.idapp_step("identity-back")
+      app.link_listed.map(&.state).should eq([Burl::Identity::Link::State::Pending])
+      app.idapp_step("revoke-machine:0")
+      app.revoke_open?.should be_false
+      app.idapp_error.should_not be_nil
+    end
+  end
+
+  it "reads this machine's own key as ended by name when a linked machine ended it, and lists no machine" do
+    with_idapp do |app, agent, store, db|
+      home = idlink_key(agent, "lenovo", add: true)
+      mac = idlink_key(agent, "mac", add: true)
+      store.update! { |c| c.global = home }
+      idrevoke_link(app, store, db, home, mac)
+      app.link_home_ended_by.should be_nil
+      Burl::Identity::Link.revoke_key!(db.db, store.signer(mac), home.fingerprint)
+      app.link_home_ended_by.should eq("mac")
+      app.idapp_step("identity-back")
+      app.link_listed.should be_empty
+    end
+  end
+end

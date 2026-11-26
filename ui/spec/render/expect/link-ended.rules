@@ -1,0 +1,15 @@
+# Plan 411 F4b, frame f4b-r4 (REVIEW 1859, approved as drawn): another machine
+# ended this machine's key. The root chip reads ended, a red line names who,
+# no machine is listed, and Link a machine... is off. Lines this machine wrote
+# still read as its own (that is the card's, not this frame's). Over
+# link-dialog-aliases' throwaway key, so the fingerprint is that key's.
+mode Identity
+identity step machines
+identity home_ended_by studio-pi
+identity linked 0
+identity machines ""
+identity aliases ""
+region_count panel.identity.home_ended 2
+region_count panel.identity.link_off 1
+region_count panel.identity.machine 0
+region_count panel.identity.alias_none 0

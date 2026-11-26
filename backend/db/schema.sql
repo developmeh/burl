@@ -624,6 +624,13 @@ CREATE INDEX sqlar_note_id_idx ON sqlar (note_id);
 -- `attachments_spec.cr` asserts the plan itself for that reason.
 CREATE INDEX sqlar_list_idx ON sqlar (note_id, filename, mime_type, sz, created_at);
 
+-- A sticker names its picture by content hash (`stamps.image_hash`, plan 1857,
+-- ADR-0062). `content_hash` is declared behind `data`, so reading it from
+-- the table walks the blob's overflow chain (the cost `sqlar_list_idx`
+-- above explains); this index answers "which attachment has these bytes"
+-- without visiting a row. `files.content_hash` is UNIQUE and already has one.
+CREATE INDEX sqlar_content_hash_idx ON sqlar (content_hash);
+
 -- ---- tier 2: large attachments, chunked + content-hash deduped
 
 CREATE TABLE files (
@@ -1608,6 +1615,87 @@ CREATE TABLE root_signatures (
     PRIMARY KEY (root_hash, key_fingerprint, signature)
 ) STRICT;
 
+-- One machine root's signed statement that another's key is ended (F4b,
+-- note 1862). It counts when its revoker holds a complete pair in
+-- `cross_signatures` with the key it names; a row that does not verify, or
+-- whose revoker has no pair, is skipped when read, as a junk half is. No
+-- notebook column: the notebook id is inside what is signed.
+CREATE TABLE key_revocations (
+    revoker_fingerprint TEXT NOT NULL,
+    revoked_fingerprint TEXT NOT NULL,
+    signature           BLOB NOT NULL CHECK (length(signature) = 64),
+    created_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    PRIMARY KEY (revoker_fingerprint, revoked_fingerprint, signature),
+    CHECK (revoker_fingerprint <> revoked_fingerprint)
+) STRICT;
+
+-- One run of one occurrence of a scheduled recipe (plan 430, slice 6,
+-- ADR-0061). The occurrence is (`recipe_stable_id`, `scheduled_for`), the
+-- scheduled local time written without a zone, `2026-11-26T07:00`; a run is
+-- that occurrence on one `device`. Two machines that both ran an occurrence
+-- while apart leave two rows, and a drain adds the other's by set union
+-- (`Migrate::IDENTITY_KEYS`); the occurrence is done when any row exists.
+-- `ran_at` is that machine's clock, for display only: nothing orders by it.
+-- `recipe_hash` is the text and reach it ran under (`Acceptance`'s
+-- fingerprint). `detail` is JSON: what a run wrote, or why it skipped or
+-- failed. Outside the hash.
+CREATE TABLE recipe_runs (
+    recipe_stable_id TEXT NOT NULL,
+    scheduled_for    TEXT NOT NULL,
+    device           TEXT NOT NULL,
+    outcome          TEXT NOT NULL CHECK (outcome IN ('ran', 'skipped', 'failed')),
+    ran_at           TEXT NOT NULL,
+    recipe_hash      BLOB NOT NULL,
+    detail           TEXT NOT NULL DEFAULT '{}',
+    PRIMARY KEY (recipe_stable_id, scheduled_for, device)
+) STRICT;
+
+-- A stamp (plan 1857, ADR-0062, design U): a shader drawn over a note's
+-- line at a chosen offset. A row is immutable, because a drain unions
+-- identity rows and only inserts (`Migrate::IDENTITY_KEYS`: one row per
+-- `stable_id`). When a person edits a stamped line, `Blocks#replace_all`
+-- gives the line a new id and adds a row for the same `lineage` on it; the
+-- old row stays, hidden, because no block has its id. A stamp is drawn from
+-- the newest row of its lineage whose block exists, unless the lineage is in
+-- `stamp_removals`. `dx_cells` and `dy_rows` place it within the block
+-- (along the first row, and down its wrapped rows). Outside the hash, so a
+-- note revert neither removes nor restores a stamp.
+--
+-- A sticker may carry a picture and a caption (Paul, 2026-11-26): `image_hash`
+-- is the SHA-256 of an attachment's bytes, the same hex `sqlar.content_hash`
+-- and `files.content_hash` hold, so a rename of the attachment or a sync
+-- cannot break the reference, and a sticker whose picture has not arrived
+-- (or was deleted) draws without it. No foreign key, as `shader` has none.
+-- `caption` is a short line (1 to 60 characters) burl draws with its own font.
+CREATE TABLE stamps (
+    stable_id       TEXT NOT NULL,
+    lineage         TEXT NOT NULL,
+    note_stable_id  TEXT NOT NULL,
+    block_stable_id TEXT NOT NULL,
+    shader          TEXT NOT NULL,
+    animation       TEXT NOT NULL CHECK (animation IN ('once', 'perpetual')),
+    dx_cells        INTEGER NOT NULL DEFAULT 0 CHECK (dx_cells >= 0),
+    dy_rows         INTEGER NOT NULL DEFAULT 0 CHECK (dy_rows >= 0),
+    size_cells      INTEGER NOT NULL DEFAULT 2 CHECK (size_cells >= 1),
+    image_hash      TEXT CHECK (image_hash IS NULL OR length(image_hash) = 64),
+    caption         TEXT CHECK (caption IS NULL OR length(caption) BETWEEN 1 AND 60),
+    at              TEXT NOT NULL,
+    PRIMARY KEY (stable_id)
+) STRICT;
+
+CREATE INDEX stamps_note_idx ON stamps (note_stable_id);
+
+CREATE INDEX stamps_block_idx ON stamps (block_stable_id);
+
+-- A stamp removed: one row per lineage, because the union only inserts. It
+-- hides every row of the stamp, so removing it and then undoing an edit of
+-- its line does not bring it back.
+CREATE TABLE stamp_removals (
+    lineage TEXT NOT NULL,
+    at      TEXT NOT NULL,
+    PRIMARY KEY (lineage)
+) STRICT;
+
 -- ------------------------------------------ live-write conflicts (#338)
 --
 -- The *other* kind of conflict, and it is deliberately not the table
@@ -2332,4 +2420,18 @@ CREATE TRIGGER objects_keep_annotated BEFORE DELETE ON objects
 -- `published_copies.holder`. Nothing hashed moves, so nothing rehashes. This
 -- line and `Migrate::CURRENT_VERSION` moved in the same edit as the table and
 -- the column.
-PRAGMA user_version = 37;
+--
+-- **38 is a key revocation** (plan 411, SLICE F4b): `key_revocations`, new
+-- and empty, outside the hash. Nothing hashed moves, so nothing rehashes.
+-- This line and `Migrate::CURRENT_VERSION` moved in the same edit as the
+-- table.
+--
+-- **38 also carries a recipe run** (plan 430, slice 6, ADR-0061):
+-- `recipe_runs`, new and empty, outside the hash. Paul ruled that v38 carries
+-- both tables and ships once.
+--
+-- **38 also carries a stamp** (plan 1857, ADR-0062): `stamps` and
+-- `stamp_removals`, new and empty, outside the hash, with two indexes on
+-- `stamps`. Nothing hashed moves, so nothing rehashes. Paul ruled the table
+-- rides v38.
+PRAGMA user_version = 38;

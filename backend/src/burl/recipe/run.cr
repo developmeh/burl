@@ -116,7 +116,7 @@ module Burl
       def self.steps_of(doc : Document, vocabulary : Vocabulary) : Array(Step)
         doc.body_lines.compact_map do |i|
           tokens, name = Vocabulary.split_binding(doc.text(i))
-          next if tokens.empty? || tokens[0].text == "When"
+          next if tokens.empty? || Schedule.line?(tokens)
           phrase, slots = vocabulary.best(tokens).first
           bind = name.try(&.text)
           if verb = phrase.note_id.try { |id| vocabulary.verb_notes[id]? }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The router window's presses, as a check (plan 1629 backlog; ROUTER-5 and ROUTER-8): Allow, Reject, Stop, Start
-# and Remove link (with Cancel, and Stop instead), each pressed with xdotool in the real window on a private Xvfb
+# and Revoke key (with Cancel, and Stop instead), each pressed with xdotool in the real window on a private Xvfb
 # against a real service. A phone (`phone`, built from the backend's own Serve::Client) leaves the waiting
 # requests and reads what the router says to its key before and after each press, so a press is judged by what
 # the router did, not by what the window drew. Every assertion has an absence control beside it.
@@ -80,13 +80,13 @@ regions() { # <png> <colour>
     -define connected-components:verbose=true -define connected-components:area-threshold=400 -connected-components 4 null: 2>/dev/null |
     awk '$NF ~ /255,0,0/ { split($2, a, /[x+]/); y = a[4] + a[2] / 2; if (y > 30 && y < 535) printf "%d %d\n", a[3] + a[1] / 2, y }' | sort -n -k2,2 -k1,1
 }
-primary() { regions "$1" "$SKY" | head -1; }                       # Allow, or the dialog's Remove link
+primary() { regions "$1" "$SKY" | head -1; }                       # Allow, or the dialog's Revoke key
 beside() { # <png> <n>: the n-th grey button to the right of the primary one, on its row (Reject; Stop instead, Cancel)
   local sx sy; read -r sx sy <<<"$(primary "$1")"; [ -n "${sx:-}" ] || return 0
   regions "$1" "$GREY" | awk -v sx="$sx" -v sy="$sy" '$1 > sx && $2 - sy < 6 && sy - $2 < 6' | sort -n -k1,1 | sed -n "${2}p"
 }
 key_toggle() { regions "$1" "$GREY" | tail -2 | head -1; }         # Stop / Start, on the key's row: the last two greys are its pair
-key_remove() { regions "$1" "$GREY" | tail -1; }                   # Remove link...
+key_remove() { regions "$1" "$GREY" | tail -1; }                   # Revoke key...
 press() { # <what> <x y read off a frame>
   local what="$1"; shift
   [ -n "$*" ] || { fail "$what: not found in the frame, so it was not pressed"; return 1; }
@@ -229,35 +229,35 @@ same "$p3" "$p4" && fail "Start changed nothing" || ok "Start changed the page"
 same "$p2" "$p4" && ok "the page after Start is the page after Allow" || fail "Start did not restore the page"
 expect_roots phone1 "200" "after Start"
 
-# --- Remove link: Cancel, then Remove link -------------------------------------------------------------------------
-press "Remove link..." $(key_remove "$p4")
+# --- Revoke key: Stop instead -------------------------------------------------------------------------------------
+# Before the revocation, because an ended key can never link again: Stop instead is the reversible way out, and the
+# key is let back with Start, so the Cancel and Revoke key presses below still find phone1 linked.
+press "Revoke key..." $(key_remove "$p4")
+p4a="$(moved "$p4" remove-dialog-2)"
+press "Stop instead" $(beside "$p4a" 1)
+expect_roots phone1 "403 stopped" "after Stop instead"
+p4b="$(moved "$p4a" after-stop-instead)"
+same "$p4a" "$p4b" && fail "Stop instead changed nothing" || ok "Stop instead closed the confirmation and stopped the key"
+press "Start" $(key_toggle "$p4b")
+p4c="$(moved "$p4b" after-start-instead)"
+same "$p4" "$p4c" && ok "Start let the key back: the page is the page after Start" || fail "Start did not restore the page after Stop instead"
+expect_roots phone1 "200" "after Start, following Stop instead"
+
+# --- Revoke key: Cancel, then Revoke key -------------------------------------------------------------------------
+press "Revoke key..." $(key_remove "$p4")
 p5="$(moved "$p4" remove-dialog)"
-same "$p4" "$p5" && fail "Remove link... opened nothing" || ok "Remove link... opened the confirmation"
-# The dialog's buttons, read off the frame above: Remove link is its one primary, Stop instead and Cancel follow it.
+same "$p4" "$p5" && fail "Revoke key... opened nothing" || ok "Revoke key... opened the confirmation"
+# The dialog's buttons, read off the frame above: Revoke key is its one primary, Stop instead and Cancel follow it.
 press "Cancel" $(beside "$p5" 2)
 p6="$(back_to "$p4" after-cancel)"
 same "$p4" "$p6" && ok "Cancel closed the confirmation and left the page as it was" || fail "Cancel did not restore the page"
 expect_roots phone1 "200" "absence: Cancel removed nothing"
-press "Remove link..." $(key_remove "$p4")
+press "Revoke key..." $(key_remove "$p4")
 p5b="$(moved "$p4" remove-dialog-again)"
-press "Remove link" $(primary "$p5b")
+press "Revoke key" $(primary "$p5b")
 p7="$(moved "$p5b" after-remove)"
-same "$p4" "$p7" && fail "Remove link changed nothing" || ok "Remove link changed the page (the key is gone)"
-expect_roots phone1 "401 unlinked" "after Remove link"
-
-# --- Remove link: Stop instead -------------------------------------------------------------------------------------
-phone ask recipes "$HOME/.ssh/phone1_ed25519" pauls-pixel > "$t/ask1b.log" 2>&1 &
-await grep -q "^asked" "$t/ask1b.log"
-p7b="$(moved "$p7" request-waiting-again)"
-press "Allow (again)" $(primary "$p7b")
-expect_roots phone1 "200" "after Allow again"
-p7c="$(moved "$p7b" after-allow-again)"
-press "Remove link..." $(key_remove "$p7c")
-p8="$(moved "$p7c" remove-dialog-2)"
-press "Stop instead" $(beside "$p8" 1)
-expect_roots phone1 "403 stopped" "after Stop instead"
-p9="$(moved "$p8" after-stop-instead)"
-same "$p8" "$p9" && fail "Stop instead changed nothing" || ok "Stop instead closed the confirmation and stopped the key"
+same "$p4" "$p7" && fail "Revoke key changed nothing" || ok "Revoke key changed the page (the key is gone)"
+expect_roots phone1 "401 unlinked" "after Revoke key"
 
 # --- Reject --------------------------------------------------------------------------------------------------------
 p10="$(settle before-reject)"

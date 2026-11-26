@@ -294,7 +294,11 @@ module Burl
       note_count : Int32 = 0,
       block_count : Int32 = 0,
       attachment_count : Int32 = 0,
-      attachment_bytes : Int64 = 0_i64
+      attachment_bytes : Int64 = 0_i64,
+      # Plan 430 slice 6: the `recipe_runs` rows the drain added, as
+      # `Report#runs` predicts. A drain whose only difference is these is
+      # not `nothing_to_do`.
+      runs_carried : Int32 = 0
 
     # One note a drain would touch, in the vocabulary of the tree rather
     # than of the merge — this is read by a person deciding whether to
@@ -465,7 +469,19 @@ module Burl
       # Plan 412 F4a: each link half the drain brings that home lacks,
       # from the same list `Pass#apply!` unions, so the panel and Apply
       # cannot disagree.
-      identity_links : Array(IdentityLink) = [] of IdentityLink do
+      identity_links : Array(IdentityLink) = [] of IdentityLink,
+      # Plan 430 slice 6 (ADR-0061): the `recipe_runs` rows the drain brings
+      # that home lacks, from the same missing-rows question `Pass#apply!`
+      # asks, so a drain whose only difference is a run is not "nothing to do".
+      runs : Int32 = 0,
+      # Plan 411 F4b (note 1862): each key revocation the drain brings that
+      # would end a key (a row that does not verify, or whose revoker holds
+      # no complete pair with the key it names, is in `revocations_arrived`
+      # and has no row), and each arriving half set aside because its key
+      # is ended here or in the same fork.
+      identity_revocations : Array(IdentityRevocation) = [] of IdentityRevocation,
+      revocations_arrived : Int32 = 0,
+      identity_kept : Array(IdentityKept) = [] of IdentityKept do
       # Nothing would queue. Deliberately not "nothing would change":
       # most drains change a great deal and ask nothing, which is the
       # answer somebody hovering over the menu item wants.
@@ -487,7 +503,13 @@ module Burl
       # same claim, and this is the one place they come apart.
       def empty? : Bool
         notes.empty? && blocks.empty? && conflict_count.zero? && attachment_count.zero? &&
-          settings_count.zero? && identity_links.empty?
+          settings_count.zero? && identity_links.empty? && runs.zero? &&
+          revocations_arrived.zero? && identity_kept.empty?
+      end
+
+      # The preview's run-records line, nil when no run arrives.
+      def runs_line : String?
+        runs.zero? ? nil : "#{runs} run record(s)"
       end
 
       def link_statement_count : Int32
@@ -495,12 +517,24 @@ module Burl
       end
 
       # The preview's statements line (`f4-fork-new-link`, mark 1), nil
-      # when no link half arrives, so a plain fork draws what it always
-      # did. Keys, alias certificates and attributions travel too and are
-      # not counted: none changes who reads as this machine's.
+      # when no link half or revocation arrives, so a plain fork draws what
+      # it always did. Keys, alias certificates and attributions travel too
+      # and are not counted: none changes who reads as this machine's.
+      #
+      # With a revocation it reads `0 link statement(s), 1 revocation(s)`
+      # (frame f4b-p1). With only halves set aside because their key is
+      # ended it reads `1 identity statement(s) ignored: key ended here`
+      # (f4b-p3). A drain with both a kept half and a link half names the
+      # link halves alone and lists the kept row under them: no frame
+      # draws that mix.
       def identity_line : String?
-        return nil if identity_links.empty?
-        "#{identity_links.size} link statement(s)"
+        if revocations_arrived > 0
+          "#{identity_links.size} link statement(s), #{revocations_arrived} revocation(s)"
+        elsif identity_links.empty? && !identity_kept.empty?
+          "#{identity_kept.size} identity statement(s) ignored: key ended here"
+        elsif !identity_links.empty?
+          "#{identity_links.size} link statement(s)"
+        end
       end
 
       # The count line's "block change(s)": one per line listed, except
@@ -674,6 +708,30 @@ module Burl
         "half arrived, yours not signed"
       end
     end
+
+    # One key revocation the drain brings that would end a key (plan 411
+    # F4b, frames f4b-p1 and f4b-p2): the name of the key that is ended, or
+    # `own` when it is this machine's, and the name of the machine that
+    # ended it. Neither is more than a label: a revocation is checked when
+    # a key is read.
+    record IdentityRevocation, name : String, own : Bool, by : String do
+      # The row's words after `revoked  `: `laptop-2: key ended by
+      # studio-mac`, or `this machine: key ended by studio-mac`.
+      def row_text : String
+        "#{own ? "this machine" : name}: key ended by #{by}"
+      end
+    end
+
+    # One half the drain brings whose key is ended here or in the same
+    # fork (frame f4b-p3): it is added to the file and counts for nothing.
+    record IdentityKept, name : String do
+      def row_text : String
+        "#{name}: its half ignored, key ended here"
+      end
+    end
+
+    # One identity table's rows as read: its column names and the rows.
+    alias HalfRows = {Array(String), Array(Array(DB::Any))}
 
     # Each identity table's column names, with theirs' rows in that order.
     alias IdentityRows = Hash(String, {Array(String), Array(Array(DB::Any))})
@@ -863,10 +921,18 @@ module Burl
             # home lacks: a cross-signature changes no note (plan 411). They
             # land in a window of their own, opened only when home lacks
             # one; the tree has nothing to do.
+            #
+            # A run row is one of them (plan 430 slice 6): it lands, so the
+            # result counts it and is not `nothing_to_do`, which the host
+            # reads as "no need to save".
+            runs = 0
             if db.db.using_connection { |conn| identity_missing?(conn, source.identity) }
-              WriteTransaction.open(db.db) { |conn| union_identity!(conn, source.identity) }
+              WriteTransaction.open(db.db) do |conn|
+                runs = runs_missing(conn, source.identity)
+                union_identity!(conn, source.identity)
+              end
             end
-            already = Result.new(nil, nil, 0, nothing_to_do: true, detail: detail)
+            already = Result.new(nil, nil, 0, nothing_to_do: runs.zero?, detail: detail, runs_carried: runs)
             note_result(span, already)
             return already
           end
@@ -875,6 +941,7 @@ module Burl
           conflicts = [] of Conflict
           declined = [] of String
           carried_settings = 0
+          carried_runs = 0
           merged_root = ""
           note_count = 0
           block_count = 0
@@ -930,6 +997,7 @@ module Burl
                 conflicts = pass.conflicts
                 declined = pass.declined_reorders
                 carried_settings = pass.settings_carried
+                carried_runs = pass.runs_carried
                 # Before the rebuild, so the merged root this import records
                 # includes the rebound text.
                 rebind_renamed_referrers!(conn, titles_before)
@@ -1115,7 +1183,8 @@ module Burl
           result = Result.new(import_id, merged_root, conflicts.size,
             reorders_declined: declined.size, settings_carried: carried_settings,
             note_count: note_count, block_count: block_count,
-            attachment_count: attachment_count, attachment_bytes: attachment_bytes)
+            attachment_count: attachment_count, attachment_bytes: attachment_bytes,
+            runs_carried: carried_runs)
           note_result(span, result)
           result
         ensure
@@ -1264,11 +1333,14 @@ module Burl
       chosen = mirror.merkle.named_tree(prepared.base)
       fork = fork_summary(mirror, source, prepared.base)
       if detail = prepared.consumed_detail
+        # A copy whose tree has not moved can still carry run rows home
+        # lacks (plan 430 slice 6), and then it is not nothing to do.
+        runs = mirror.db.using_connection { |conn| runs_missing(conn, source.identity) }
         return Report.new(source.copy_id, prepared.base, source.theirs_root,
-          nothing_to_do: true, detail: detail,
+          nothing_to_do: runs.zero?, detail: detail,
           notes: [] of NoteChange, blocks: [] of BlockChange, conflict_count: 0,
           base_name: chosen.try(&.name), base_kind: chosen.try(&.kind),
-          base_created_at: chosen.try(&.created_at), fork: fork)
+          base_created_at: chosen.try(&.created_at), fork: fork, runs: runs)
       end
 
       notes = [] of NoteChange
@@ -1278,6 +1350,10 @@ module Burl
       attachment_bytes = 0_i64
       settings = [] of {String, String?}
       identity_links = [] of IdentityLink
+      runs = 0
+      identity_revocations = [] of IdentityRevocation
+      revocations_arrived = 0
+      identity_kept = [] of IdentityKept
 
       import_id = UUID.random.hexstring
 
@@ -1335,6 +1411,10 @@ module Burl
         attachment_bytes = pass.attachment_bytes
         settings = pass.settings_changes
         identity_links = pass.identity_links
+        runs = pass.runs_carried
+        identity_revocations = pass.identity_revocations
+        revocations_arrived = pass.revocations_arrived
+        identity_kept = pass.identity_kept
       end
 
       # `conflicts.size`, not the number of rows `merge_conflicts` would
@@ -1349,7 +1429,8 @@ module Burl
         base_name: chosen.try(&.name), base_kind: chosen.try(&.kind),
         base_created_at: chosen.try(&.created_at), fork: fork,
         attachment_count: attachment_count, attachment_bytes: attachment_bytes, settings: settings,
-        identity_links: identity_links)
+        identity_links: identity_links, runs: runs, identity_revocations: identity_revocations,
+        revocations_arrived: revocations_arrived, identity_kept: identity_kept)
     ensure
       prepared.try { |p| discard_scratch(p.scratch) }
     end
@@ -2736,15 +2817,28 @@ module Burl
       !identity_missing_rows(conn, rows).empty?
     end
 
+    # How many `recipe_runs` rows of `rows` home lacks (plan 430 slice 6).
+    def self.runs_missing(conn : DB::Connection, rows : IdentityRows) : Int32
+      identity_missing_rows(conn, rows)["recipe_runs"]?.try { |(_, found)| found.size } || 0
+    end
+
     # `rows` less the ones home holds, per table, in the order given, and
     # no entry for a table with none missing. The one definition of "home
     # lacks it": `.identity_missing?` asks it before a write window opens,
     # and the pass asks it before the union, so what the preview names is
     # what lands.
-    def self.identity_missing_rows(conn : DB::Connection, rows : IdentityRows) : IdentityRows
+    def self.identity_missing_rows(conn : DB::Connection, rows : IdentityRows,
+                                   keys : Hash(String, Array(String)) = Migrate::IDENTITY_KEYS) : IdentityRows
       missing = IdentityRows.new
       rows.each do |table, (columns, found)|
-        keyed = columns.each_index.reject { |i| columns[i].in?("at", "created_at") }.to_a
+        # A table that names its key is asked by that key alone (so a
+        # `detail` or a clock that differs is the same row); every other
+        # table by all its columns but the time ones, as before.
+        keyed = if named = keys[table]?
+                  named.map { |c| columns.index(c) || raise "#{table} has no key column #{c}" }
+                else
+                  columns.each_index.reject { |i| columns[i].in?("at", "created_at") }.to_a
+                end
         sql = "SELECT 1 FROM #{table} WHERE #{keyed.map { |i| "#{columns[i]} IS ?" }.join(" AND ")}"
         lacking = found.select { |row| conn.query_one?(sql, args: keyed.map { |i| row[i] }, as: Int64).nil? }
         missing[table] = {columns, lacking} unless lacking.empty?
@@ -2768,6 +2862,51 @@ module Burl
           "SELECT 1 FROM cross_signatures WHERE signer_fingerprint = ? AND signed_fingerprint = ? LIMIT 1",
           row[signed].as(String), row[signer].as(String), as: Int64).nil?
         IdentityLink.new(Identity::Link.display_name(name || ""), completes)
+      end
+    end
+
+    # `halves` as read, split into the ones that count and the ones whose
+    # key is ended in `conn` (plan 411 F4b): a half by a key that is ended,
+    # or over one. Asked after the union, so a revocation that came in the
+    # same drain sets aside the halves that came with it.
+    def self.split_ended_halves(conn : DB::Connection, halves : HalfRows) : {HalfRows, HalfRows}
+      columns, found = halves
+      signer = columns.index!("signer_fingerprint")
+      signed = columns.index!("signed_fingerprint")
+      kept, links = found.partition do |row|
+        Identity::Link.revoked?(conn, row[signer].as(String)) || Identity::Link.revoked?(conn, row[signed].as(String))
+      end
+      {({columns, links}), ({columns, kept})}
+    end
+
+    # The preview's row for each half set aside (`f4b-p3`): the name of the
+    # key that is ended, the signer's when both are.
+    def self.identity_kept(conn : DB::Connection, halves : {Array(String), Array(Array(DB::Any))}) : Array(IdentityKept)
+      columns, found = halves
+      signer = columns.index!("signer_fingerprint")
+      signed = columns.index!("signed_fingerprint")
+      found.map do |row|
+        ended = Identity::Link.revoked?(conn, row[signer].as(String)) ? row[signer].as(String) : row[signed].as(String)
+        IdentityKept.new(Identity::Link.display_name(Identity.root_name(conn, ended) || ""))
+      end
+    end
+
+    # The preview's row for each revocation that would end a key (`f4b-p1`
+    # and `f4b-p2`), asked after the union over the file it landed in. The
+    # key is this machine's own when it is the root this file's identity
+    # store names for it.
+    def self.identity_revocations(conn : DB::Connection, rows : {Array(String), Array(Array(DB::Any))}) : Array(IdentityRevocation)
+      columns, found = rows
+      revoker = columns.index!("revoker_fingerprint")
+      revoked = columns.index!("revoked_fingerprint")
+      signature = columns.index!("signature")
+      home = Attribution.identity.try(&.for_file(Attribution.file_of(conn))).try(&.fingerprint)
+      found.compact_map do |row|
+        by = row[revoker].as(String)
+        ended = row[revoked].as(String)
+        next unless Identity::Link.valid_revocation?(conn, by, ended, row[signature].as(Bytes))
+        IdentityRevocation.new(Identity::Link.display_name(Identity.root_name(conn, ended) || ""), ended == home,
+          Identity::Link.display_name(Identity.root_name(conn, by) || ""))
       end
     end
 
@@ -3393,6 +3532,14 @@ module Burl
       getter settings_changes = [] of {String, String?}
       # The link halves `#apply!` unioned in (plan 412 F4a).
       getter identity_links = [] of IdentityLink
+      # The `recipe_runs` rows it unioned in (plan 430 slice 6).
+      getter runs_carried : Int32 = 0
+      # The key revocations it unioned that would end a key, how many
+      # arrived in all, and the halves it set aside because their key is
+      # ended (plan 411 F4b).
+      getter identity_revocations = [] of IdentityRevocation
+      getter revocations_arrived = 0
+      getter identity_kept = [] of IdentityKept
 
       def settings_carried : Int32
         settings_changes.size
@@ -4369,9 +4516,20 @@ module Burl
         # The halves home lacks are read before the union lands them, and
         # named after it, so a signer is found whether its key came in
         # this drain or was already here.
-        arrived = Import.identity_missing_rows(@conn, @source.identity)["cross_signatures"]?
+        missing = Import.identity_missing_rows(@conn, @source.identity)
+        arrived = missing["cross_signatures"]?
+        arrived_revocations = missing["key_revocations"]?
+        @runs_carried = Import.runs_missing(@conn, @source.identity)
         Import.union_identity!(@conn, @source.identity)
-        @identity_links = Import.identity_links(@conn, arrived) if arrived
+        if arrived
+          links, kept = Import.split_ended_halves(@conn, arrived)
+          @identity_links = Import.identity_links(@conn, links)
+          @identity_kept = Import.identity_kept(@conn, kept)
+        end
+        if arrived_revocations
+          @revocations_arrived = arrived_revocations[1].size
+          @identity_revocations = Import.identity_revocations(@conn, arrived_revocations)
+        end
         merge_settings
       end
 

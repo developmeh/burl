@@ -133,35 +133,40 @@ describe Burl::UI::RouterWindow::PairsPage do
   end
 end
 
-describe Burl::UI::RouterWindow::RemoveLinkDialog do
-  it "is about one key of one notebook, and sends them when it is pressed" do
-    client = served_client
-    page = Burl::UI::RouterWindow::PairsPage.read(recipes, client)
+describe Burl::UI::RouterWindow::RevokeKeyDialog do
+  it "is about one key of one notebook, and names the machine whose key signs the revocation" do
+    page = Burl::UI::RouterWindow::PairsPage.read(recipes, served_client)
     page.removing.should be_nil
 
-    page.ask_remove("SHA256:mbp")
+    page.ask_remove("SHA256:mbp", "nixos")
     dialog = page.removing.not_nil!
-    {dialog.notebook, dialog.key_name, dialog.fingerprint}.should eq({"recipes", "pauls-mbp", "SHA256:mbp"})
-
-    client.answers["remove-link"] = JSON.parse(%({"notebook":"recipes","key":"SHA256:mbp","removed":2}))
-    page.remove!(client).should be_true
-    client.asked.last.should eq({"remove-link", {"name" => "recipes", "key" => "SHA256:mbp"}})
-    page.removing.should be_nil
-    page.keys.map(&.fingerprint).should eq(["SHA256:tab"])
+    {dialog.notebook, dialog.key_name, dialog.fingerprint, dialog.signer}.should eq({"recipes", "pauls-mbp", "SHA256:mbp", "nixos"})
   end
 
-  it "stays open with the service's sentence when it is not allowed, and Cancel leaves the link alone" do
-    client = served_client
-    page = Burl::UI::RouterWindow::PairsPage.read(recipes, client)
-    page.ask_remove("SHA256:mbp")
-    client.failure = Burl::Router::Refused.new("SHA256:mbp is not linked with recipes")
-    page.remove!(client).should be_false
-    page.removing.not_nil!.error.should eq("SHA256:mbp is not linked with recipes")
-    page.keys.size.should eq(2)
+  # The press signs with the caller's own agent (`Router::Revoke`), so it is the backend spec's to prove a
+  # revocation lands; here, that a refusal leaves the confirmation open with the sentence, the key still listed,
+  # and Cancel leaves it alone.
+  it "stays open with the sentence when it is not allowed, and Cancel leaves the key alone" do
+    dir = File.tempname("burl-router-pairs-spec")
+    Dir.mkdir_p(dir)
+    saved = ENV["XDG_CONFIG_HOME"]?
+    ENV["XDG_CONFIG_HOME"] = dir
+    begin
+      client = served_client
+      page = Burl::UI::RouterWindow::PairsPage.read(recipes, client)
+      page.ask_remove("SHA256:mbp", "nixos")
+      # No notebook is attached under this name in this config, so the revocation cannot be made.
+      page.remove!(Burl::Identity::Store.new(File.join(dir, "burl"), nil), client).should be_false
+      page.removing.not_nil!.error.not_nil!.should contain("no notebook is attached as")
+      page.keys.size.should eq(2)
 
-    page.cancel_remove
-    page.removing.should be_nil
-    page.keys.size.should eq(2)
+      page.cancel_remove
+      page.removing.should be_nil
+      page.keys.size.should eq(2)
+    ensure
+      saved ? (ENV["XDG_CONFIG_HOME"] = saved) : ENV.delete("XDG_CONFIG_HOME")
+      FileUtils.rm_rf(dir)
+    end
   end
 
   it "asks about a key the page does not list as nothing at all" do

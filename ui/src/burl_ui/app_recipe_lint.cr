@@ -41,14 +41,22 @@ module Burl
       # Whether the open note's body is linted as a recipe in the mode it
       # is shown in now.
       def recipe_lint_shown? : Bool
-        @body_format == Burl::Recipe::FORMAT || (@body_format == "markdown" && editing_body?)
+        @body_format == Burl::Recipe::FORMAT || (@body_format == "markdown" && editing_body?) || todo_lint_shown?
+      end
+
+      # Lint mark E (plan 430 slice 6, Paul 2026-10-15; the editing view
+      # first, 2026-11-26): a todo.txt line that schedules a recipe this
+      # machine has not accepted says so. The reading view is the
+      # structured renderer, which draws no reason rows yet (slice 6b).
+      def todo_lint_shown? : Bool
+        @body_format == "todotxt" && editing_body?
       end
 
       # Whether this note reserves the body gutter for its lint bars: a
       # recipe note, in every mode, on `#body_gutter_w`'s rule (by format,
       # never mode). A markdown note's fences use the gutter it has.
       def recipe_gutter? : Bool
-        @body_format == Burl::Recipe::FORMAT
+        @body_format == Burl::Recipe::FORMAT || (todo_lint_shown? && !@recipe_lint_all.empty?) || todo_gutter?
       end
 
       # The slots `#body_rows` adds after the remark cards'.
@@ -57,7 +65,12 @@ module Burl
       end
 
       def recipe_lint_issues : Array(Burl::Recipe::Issue)
-        @recipe_lint_rows.values.flatten
+        @recipe_lint_rows.values.flatten + (todo_reading_marks? ? @drawn_todo_marks : [] of Burl::Recipe::Issue)
+      end
+
+      # The reason rows the last frame laid out, in either view.
+      def recipe_reason_row_count : Int32
+        recipe_lint_slots.sum(&.rows) + (todo_reading_marks? ? @drawn_todo_reason_rows : 0)
       end
 
       # Before the plain path lays the body out: the marks for the text
@@ -71,7 +84,10 @@ module Burl
           return
         end
         text = @body_editor.text
-        key = {id, text.hash, recipe_inputs(id)}
+        # A todo.txt line's mark reads which recipes this machine has
+        # accepted, which is a row and not a note: the commit count says
+        # when it may have changed.
+        key = {id, text.hash, todo_lint_shown? ? "#{recipe_inputs(id)}:#{@db.commits}" : recipe_inputs(id)}
         if key != @recipe_lint_key
           # Defensive. Linting resolves the recipe's links through the
           # database's open connection, which keeps working while the
@@ -81,7 +97,11 @@ module Burl
           # so if a read here ever needs one: the marks it had stand, and
           # the key stays unset, so it lints again once the notebook is back.
           begin
-            issues = Burl::Recipe.lint(text, @body_format || "", recipe_vocabulary(id, text), id)
+            issues = if todo_lint_shown?
+                       Burl::Recipe::TodoLint.check(text, @notes, Burl::Recipe::Acceptance.new(@db.db, @notes))
+                     else
+                       Burl::Recipe.lint(text, @body_format || "", recipe_vocabulary(id, text), id)
+                     end
             @recipe_lint_all = issues.group_by { |issue| issue.line - 1 }
             @recipe_lint_key = key
           rescue Burl::PathEmptyRefused
@@ -223,7 +243,13 @@ module Burl
       # spells every verb on it) is read whole, never clipped at the edge.
       private def recipe_reason_lines(row : Int32) : Array(String)
         text = (@recipe_lint_rows[row]? || [] of Burl::Recipe::Issue).map(&.message).join(' ')
-        room = {body_text_x + body_text_width - recipe_reason_x(row), 80}.max
+        wrap_lint_reason(text, {body_text_x + body_text_width - recipe_reason_x(row), 80}.max)
+      end
+
+      # `text` wrapped at word breaks to `room` pixels in the chrome font:
+      # one entry per row. The editing view's reasons and the todo.txt
+      # reading view's share it.
+      private def wrap_lint_reason(text : String, room : Int32) : Array(String)
         lines = [""]
         text.split(' ').each do |word|
           trial = lines[-1].empty? ? word : "#{lines[-1]} #{word}"
