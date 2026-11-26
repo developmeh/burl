@@ -11,6 +11,10 @@
 #   checks.burl-android-guards    the APK's build without libburl.so: every
 #                                 JVM test, R8 and the dex's size and keeps,
 #                                 the icon, and the badging read back
+#   checks.burl-android-engine    libburl.so itself, so a change to the backend
+#                                 that the phone's Crystal build (-Dwithout_mt,
+#                                 cross-compiled) cannot compile fails `just check`
+#                                 and not only the APK build (DROIDBUILD, 2026-11-26)
 #
 # x86_64-linux only, which is where androidenv's SDK runs. The one check
 # (burl-coordinator, 2026-11-23) runs what only an APK build ran before, so
@@ -491,6 +495,7 @@
         burl-android-keyprobe = keyprobe;
       };
       checks = lib.optionalAttrs enabled {
+        burl-android-engine = engine;
         burl-android-guards = guards;
       };
     };

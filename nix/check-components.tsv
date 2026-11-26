@@ -73,6 +73,7 @@ burl-cache-darwin-selftest	dist
 burl-macos-relocate	dist
 burl-mime-claims	dist
 burl-versym-guard	dist
+burl-android-engine	dist
 burl-android-guards	dist
 burl-format	repo
 burl-lint	repo
