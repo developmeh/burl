@@ -1,0 +1,5 @@
+# Plan 1857 PREVIEWCASCADE, the other-panel control: panel.help is picked and drift is
+# selected. The bind panel is another panel, so its border stays today's thin line. (Help's
+# own border is not on screen while the bind panel is up, which is the frame's one covering
+# panel, so help's preview is asserted in bind_preview_spec.cr instead.)
+edge_look panel.bind.border straight

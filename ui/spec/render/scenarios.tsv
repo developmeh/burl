@@ -8835,3 +8835,10 @@ edge-bind-panel	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280
 edge-bind-panel-mode	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
 edge-bind-other-panel	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
 edge-header-rule	edge-shader:drift,shader-feature-on,expand-all,down	30	1280x800
+
+# Plan 1857 PREVIEWCASCADE: the bind panel previews on a panel border. Picking `panel` and selecting
+# drift bends the bind panel's own border (the one panel border on screen) before Bind; picking
+# panel.help leaves it thin, and so does selecting no shader (the absence control).
+edge-preview-help	edge-shader:drift,shader-feature-on,expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-choose,click:640:390,bind-down	30	1280x800
+edge-preview-panel	edge-shader:drift,shader-feature-on,expand-all,down,decorate,decorate-panels,decorate-panels-choose,bind-down	30	1280x800
+edge-preview-none	edge-shader:drift,shader-feature-on,expand-all,down,decorate,decorate-panels,decorate-panels-choose	30	1280x800

@@ -1,0 +1,3 @@
+# Plan 1857 PREVIEWCASCADE, the absence control for edge-preview-panel: `panel` is picked
+# and no shader is selected, so nothing previews and the bind panel's border stays thin.
+edge_look panel.bind.border straight

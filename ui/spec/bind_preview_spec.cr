@@ -138,3 +138,63 @@ describe "the bind panel's live preview (plan 186 DM5b, DM5c)" do
     end
   end
 end
+
+# Plan 1857 PREVIEWCASCADE: a pick of a panel reaches that panel's border, by the nearest-first
+# rule `EdgeBand.binding_for` has. A headless spec cannot build a program, so the witness is the
+# one the examples above use: `ShaderCache#attempts` counts the requests for one. Each positive
+# case is paired with a case that must ask for nothing.
+# How many programs `bind_preview_for(edge)` asked for with `picked` open on `selected`.
+private def asked(app : Burl::UI::App, picked : String, selected : String?, edge : String) : Int32
+  app.bp_open!(picked, selected)
+  before = app.bp_attempts
+  app.bp_preview_for(edge)
+  app.bp_attempts - before
+end
+
+describe "the bind panel's live preview on a panel's border (plan 1857 PREVIEWCASCADE)" do
+  after_each { Burl::UI::ShaderFeature.unforce! }
+
+  it "previews on the picked panel's border (positive control)" do
+    with_preview_app do |app|
+      Burl::UI::ShaderFeature.force!
+      app.bp_adopt!(trusted: true)
+      asked(app, "panel.help", "grain", "panel.help.border").should be > 0
+    end
+  end
+
+  it "does not preview on another panel's border" do
+    with_preview_app do |app|
+      Burl::UI::ShaderFeature.force!
+      app.bp_adopt!(trusted: true)
+      asked(app, "panel.help", "grain", "panel.settings.border").should eq(0)
+      asked(app, "panel.help", "grain", "panel.help_extra.border").should eq(0)
+    end
+  end
+
+  it "previews every panel's border for a pick of `panel`, and no border outside panel" do
+    with_preview_app do |app|
+      Burl::UI::ShaderFeature.force!
+      app.bp_adopt!(trusted: true)
+      asked(app, "panel", "grain", "panel.help.border").should be > 0
+      asked(app, "panel", "grain", "panel.settings.border").should be > 0
+      asked(app, "panel", "grain", "body.author_card.border").should eq(0)
+    end
+  end
+
+  it "asks for nothing on the none row of a trusted file" do
+    with_preview_app do |app|
+      Burl::UI::ShaderFeature.force!
+      app.bp_adopt!(trusted: true)
+      asked(app, "panel.help", nil, "panel.help.border").should eq(0)
+    end
+  end
+
+  it "asks for nothing for an untrusted file" do
+    with_preview_app do |app|
+      Burl::UI::ShaderFeature.force!
+      app.bp_adopt!(trusted: false)
+      asked(app, "panel", "grain", "panel.help.border").should eq(0)
+      asked(app, "panel.help", "grain", "panel.help.border").should eq(0)
+    end
+  end
+end

@@ -64,10 +64,31 @@ module Burl
       end
 
       # What `#paint_edge` paints on the edge `region` instead of its
-      # binding: the preview, when `region` is the picked one.
+      # binding: the preview, when the pick reaches `region`.
+      #
+      # The pick reaches an edge as a binding would: the selected shader is
+      # laid over the file's bindings as if it were bound to the picked
+      # name, and `EdgeBand.binding_for` answers, so the nearest-first rule
+      # lives in one place (PREVIEWCASCADE). A pick of `panel.help` previews
+      # on `panel.help.border`, a pick of `panel` on every panel's border,
+      # and a more specific binding the file already has still wins over a
+      # general pick, as it would once bound. The cascade is asked before
+      # any program, so an edge the pick does not reach compiles nothing.
+      #
+      # Only the border is previewed, and `#bind_preview_shader`, which the
+      # panel's words are read from, still answers nil for a panel pick. And
+      # a person cannot see the preview on the picked panel today: that
+      # panel is not drawn while the bind panel is up (plan 1857, review
+      # item 6).
       protected def bind_preview_for(region : String) : String?
-        return unless @mode == Mode::DecorateBind && region == @decorate_picked
-        bind_preview_shader
+        return unless @mode == Mode::DecorateBind && ShaderFeature.on?
+        picked = @decorate_picked || return
+        return bind_preview_shader if region == picked
+        return unless EdgeBand.edge?(region)
+        name = bind_selected_shader || return
+        return unless EdgeBand.binding_for(@edge_bindings.merge({picked => name}), region) == name
+        return unless shader_icons_enabled?
+        icon_shader(name) ? name : nil
       end
 
       # The tail of the panel's "current:" line, DM5b and DM5c's words.
