@@ -25,6 +25,18 @@ A save is not allowed, and nothing is written, when the key has a passphrase and
 
 Who wrote a line shows in the changes view; see [what changed](remarks-and-questions.md#see-what-changed-since-you-last-looked).
 
+## Link your machines, and end one's key
+
+While this notebook signs, the identity section has a third row, **Machines: N linked**, and its **manage...** button opens the Identity dialog. The dialog lists each machine linked with this one, and **Link a machine...** lists the computers that have written to this notebook. Link one only if its five words match the words that computer shows under This machine. A link counts once the notebook holds both machines' signatures, and from then on a signed write from the linked machine reads as yours.
+
+To end a machine's key, say for a laptop you lost, press **Revoke...** on its row in the Identity dialog. A machine that has signed only one half of the link has no such button. A box asks "Revoke <machine>'s key?" and says what follows: this machine signs a record that the key is ended, and every machine that reads the notebook then stops counting that machine's writes as yours, old and new, and refuses its sync. **Revoke key** signs through `ssh-agent`, or from the key file when it has no passphrase. If signing is not allowed (no agent, the key not in it, a locked key, or the file busy), the box stays open and says why, and the same button tries again. **Cancel** and Escape close the box and nothing else.
+
+The row then disappears and **Machines: N linked** counts one fewer. Ending a key cannot be undone, and that key cannot be linked again, so the machine needs a new key to come back. The record is stored in the notebook, so it travels with every copy and takes effect on a copy whenever one carrying it arrives. Until then that copy still reads the key as linked. Any machine linked with the one you end can end it, and every copy honors it. If two linked machines end each other, both keys read as ended.
+
+On the machine whose key was ended, its own key in the dialog reads "ended" in red with a line naming who ended it, no machines are listed, and **Link a machine...** is off. It still reads its own lines as its own.
+
+A machine that is stolen but still linked can end a good machine's key as well, and nothing in the notebook marks the ending as the thief's. So press **Revoke...** on the stolen machine's row from a machine you trust first, then give each machine whose key was ended a new key. A burl older than v1.80.0 does not know this record, and still reads an ended key as linked.
+
 ## Find the settings file
 
 burl keeps preferences outside every notebook, in one folder per person:

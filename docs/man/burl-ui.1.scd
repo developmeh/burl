@@ -436,6 +436,9 @@ worked with the mouse.
 	this machine, Down and Up move the choice, wrapping at the ends. In
 	any step, Enter presses the button at the right: Next, Turn off, Add
 	or Turn on, as the step labels it.
+*Escape*
+	Over the Revoke confirmation in the Identity dialog, closes the
+	confirmation and does nothing else.
 *Up*, *Down*, *Enter*, *Tab*, *Escape*
 	In the list that opens under a step you type in a recipe note or a
 	recipe fence: Up and Down choose a verb, Enter or Tab writes it up to
