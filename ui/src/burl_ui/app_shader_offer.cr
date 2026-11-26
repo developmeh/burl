@@ -5,6 +5,7 @@ require "./shader_trust"
 # Its authored half (plan 186 slice 10), required here rather than from
 # ui.cr, which is at the file-length limit (burl-shape).
 require "./app_shader_authored"
+require "./app_starter_install"
 
 module Burl
   module UI

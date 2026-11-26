@@ -7475,10 +7475,17 @@ se-duplicate-name	expand-all,down,decorate,decorate-pointer:383:300,decorate-pic
 se-name-focused	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,shader-new,click:500:70,type:ink	4	1280x800
 # Esc in the panel goes back to picking and writes nothing.
 decorate-panel-esc	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down,escape	4	1280x800
-# DM8: a file with no shaders; the panel still opens, with "none".
+# DM8, as amended by DECOR-STARTERS (Paul, 2026-11-26): a file with no
+# shaders; the panel opens on its first starter, drift, under the starters
+# label, after "none".
 decorate-no-shaders	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick	4	1280x800
-# ...and Bind is greyed: a commit there writes nothing and stays open.
+# ...and Bind adds drift to the file and binds it: the starter is copied in,
+# the divider is bound, and the file shows its Enable banner (no trust is
+# granted).
 decorate-no-shaders-commit	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-commit	4	1280x800
+# ...and with "none" chosen Bind is greyed: a commit there writes nothing and
+# the panel stays, as DM8 had it.
+decorate-no-shaders-none	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-up,bind-commit	4	1280x800
 # DM9: Esc leaves; the frame must be DM0's (transclusion-embed-kinds-a).
 decorate-left	expand-all,down,decorate,decorate-pointer:383:300,decorate-climb,escape	4	1280x800
 # You pick what you see (§10): at (190,340) drawer.filter is under
