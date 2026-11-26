@@ -207,3 +207,58 @@
 8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	complexity.fence.exponent	budget	1.5	1.0, 1.0 today -- 800 KB vs 100 KB, ONE fenced block; no burl mutant: guards cmark-gfm's block parser across nixpkgs bumps
 8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	complexity.paragraph.probe	record	-	1.1, 1.1 today -- 100 KB vs 400 KB partial exponent; early stop over 2.2 (perf/complexity.cr), recorded to show the margin
 8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	complexity.fence.probe	record	-	1.0, 1.0 today -- 100 KB vs 400 KB partial exponent; early stop over 1.8 (perf/complexity.cr), recorded to show the margin
+
+# The desktop after its upgrade on 2026-11-24: a Ryzen 9 5950X, 32 threads,
+# 47 GiB. Three n=5 `checks.burl-perf-gate` runs on the desk itself (built
+# there with --option substitute false, each log showing the harness ran and
+# its machine line reading this key), at load 1.04, 1.68 and 5.23 at the
+# start. Each note gives the three medians. Runs 1 and 2 agree within ~5%
+# on the latency rows; run 3 ran a busier desk (host.busy 21%) and is
+# ~20% slower across the board, so a row is a budget where all three meet
+# Paul's number, and pending where one does not: start.warm only (455, 457,
+# 571 against 500). write.append read 157 in run 3 beside a p10 of 80.6,
+# so it would not have failed (a FAIL needs the p10 over too). The write
+# load line is 24, 0.75 x 32 as on the 32-cpu box, not measured here. The
+# exponent rows are budgets: the desk is sampled now, which the 5600G's
+# `warn` rows were waiting for. The 5600G rows above stay: the key costs
+# nothing, and a 12-cpu desk could come back, as the 16- and 32-cpu EPYC
+# rows stayed after the box moved to the 8-cpu Xeon. (plan 1509 DESKBUDGETS)
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	start.warm	pending	500	454.8, 456.9, 570.9 today; Paul kept his 500 (324 ms on the real notebook) as a warning, ruled 2026-11-19; run 3, at load 5.2, was over it
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	start.cold	record	-	1970.7, 1953.0, 2328.1 today -- recorded, not gated (Paul)
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	tools_list	budget	100	36.6, 36.6, 43.6 today
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	read.small	budget	10	3.0, 2.9, 3.7 today
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	read.large	budget	60	42.9, 42.5, 50.1 today; met here, so a budget, as on the desk
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	grep.large	budget	50	21.3, 20.7, 24.3 today; Paul's synth budget
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	search	budget	50	16.6, 16.5, 19.8 today; Paul's synth budget
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	tree	budget	900	593.8, 591.7, 699.8 today; Paul's synth budget
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	write.set_line	budget	150	56.5, 57.7, 68.8 today; Paul's budget once fix 1 landed (b85ea72b)	24
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	write.insert	budget	150	57.6, 58.7, 75.3 today; as write.set_line	24
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	write.append	budget	150	65.9, 67.9, 157.3 today; as write.set_line	24
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	question.ask	budget	150	59.3, 59.0, 74.4 today; a write, as write.set_line	24
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	pickup.frame	budget	100	42.7, 46.2, 60.1 today
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	startup.warm	budget	1200	614.0, 609.0, 736.0 today; Paul's synth budget
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	startup.cold	record	-	2401.0, 2365.0, 2909.0 today -- recorded, not gated (Paul)
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	frames.idle.stalls	budget	0	0.0, 0.0, 0.0 today; Paul: no frame over 33.4 ms
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	frames.scroll.stalls	budget	0	0.0, 0.0, 0.0 today; Paul: no frame over 33.4 ms
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	frames.tree.max	budget	300	17.1, 17.1, 17.4 today; Paul's max frame after an unfold
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	open.frame.table	budget	500	281.8, 349.9, 365.5 today; Paul's synth budget for the 1,500-row table
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	open.frame.dirty	record	-	66.2, 86.0, 81.8 today -- switching notes with the editor dirty, recorded, not judged: Paul, 2026-11-19, "Record it, I'll set a target later"
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	leave.frame	record	-	198.9, 252.8, 264.5 today -- the slowest frame from the Escape to 1.5 s after it, leaving the editor on the 3,000-line note (it redraws); the window includes the hold's own screenshots, since the slow frame's interval is logged on the frame after it; recorded, not judged, until Paul sets a target (burl-coordinator, 2026-11-19)
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	type.hold	record	-	660.0, 760.0, 758.0 today -- ms Enter was held until the editor opened (perf/hold.sh), so the margin under its 5 s ceiling shows; recorded, not judged (burl-support2, plan 1509)
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	leave.hold	record	-	658.0, 756.0, 757.0 today -- ms Escape was held until the badge left src, as type.hold; recorded, not judged
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	host.busy	record	-	2.8, 18.7, 21.3 today -- % of all cpus working (user, nice, system, irq, softirq; not steal) across each run's idle window (perf/hoststat.sh), burl's own llvmpipe and Xvfb rendering included: the evidence a red stall budget is read with; recorded, not judged (plan 1509)
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	host.iowait	record	-	0.0, 0.7, 0.5 today -- % of all cpus idle on I/O across the same window; recorded, not judged (plan 1509)
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	host.load1	record	-	3.7, 5.5, 8.7 today -- the 1-minute load at each run's idle window, beside host.busy; recorded, not judged (plan 1509)
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	host.steal	record	-	0.0, 0.0, 0.0 today -- % of all cpus taken by the hypervisor across the idle window, kept apart from host.busy: a frame that waited for a core a guest lost (burl-support2); recorded, not judged (plan 1509)
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	host.busy.scroll	record	-	6.4, 23.4, 25.5 today -- host.busy across the scroll window, whose stalls frames.scroll.stalls counts; recorded, not judged (plan 1509)
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	host.busy.tree	record	-	6.7, 23.6, 25.1 today -- host.busy across the tree window; recorded, not judged (plan 1509)
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	frames.type	warn	16.7	16.7, 17.4, 18.0 today; typing, warn until its fix lands (Paul)
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	frames.type.slow_share	warn	5	0.0, 0.0, 0.0 today; typing, warn until its fix lands (Paul)
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	complexity.markdown.exponent	budget	1.5	1.1, 1.2, 1.1 today; 800 KB vs 100 KB (the 16-cpu row says what a restored regression reads: 2.01, plan 281 LOADBOUNDS)
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	complexity.align.exponent	budget	1.5	1.0, 1.0, 1.0 today; 800 KB vs 100 KB (a restored byte-0 scan read 2.16 on the 16-cpu box, plan 281 LOADBOUNDS)
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	complexity.markdown.probe	record	-	1.5, 1.3, 1.6 today -- 100 KB vs 400 KB partial exponent; early stop over 2.0 (perf/complexity.cr), recorded to show the margin
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	complexity.align.probe	record	-	1.0, 1.0, 1.0 today -- 100 KB vs 400 KB partial exponent; early stop over 1.8 (perf/complexity.cr), recorded to show the margin
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	complexity.paragraph.exponent	budget	1.5	1.1, 1.2, 1.2 today; 800 KB vs 100 KB, ONE paragraph (a per-line walk from the line start, SourceIndex, read 2.055 on the 32-cpu box)
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	complexity.fence.exponent	budget	1.5	1.0, 1.0, 1.0 today; 800 KB vs 100 KB, ONE fenced block; no burl mutant: guards cmark-gfm's block parser across nixpkgs bumps
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	complexity.paragraph.probe	record	-	1.2, 1.3, 1.2 today -- 100 KB vs 400 KB partial exponent; early stop over 2.2 (perf/complexity.cr), recorded to show the margin
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	complexity.fence.probe	record	-	1.0, 1.0, 1.0 today -- 100 KB vs 400 KB partial exponent; early stop over 1.8 (perf/complexity.cr), recorded to show the margin
