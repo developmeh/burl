@@ -54,6 +54,10 @@ module Burl
     # A column: base's index for one base had, the name for a new one.
     alias Id = Int32 | String
 
+    # The cells a laid-out row lost: which side wrote the row, and for each
+    # removed column its index in base, its name and the cell's source.
+    record Held, side : Symbol, cells : Array({Int32, String, String})
+
     # Texts to merge in place of each side's, by line stable id, and
     # whether home's column order was kept over the copy's.
     class Plan
@@ -61,6 +65,10 @@ module Burl
       getter mine = {} of String => String
       getter theirs = {} of String => String
       property declined = false
+      # Added rows holding text in a removed column, by line stable id
+      # (TABLE-REMAP-REMOVED): the row was rewritten without the column,
+      # and each cell dropped is a question for `Import` to queue.
+      getter held = {} of String => Held
 
       def empty? : Bool
         mine.empty? && theirs.empty?
@@ -84,6 +92,7 @@ module Burl
         next unless mine_table && their_table
         names = base_table.header
         next unless names.uniq.size == names.size
+        next if drop_empty_removed_cells(names, {base, base_table}, {mine, mine_table}, {theirs, their_table}, result)
         mine_ids = identities(names, mine_table.header) || next
         their_ids = identities(names, their_table.header) || next
         mine_moved = moved?(mine_ids)
@@ -111,6 +120,49 @@ module Burl
         result.declined = true if mine_moved && theirs_moved && known(mine_ids) != known(their_ids)
       end
       result
+    end
+
+    # One copy removed columns and changed nothing else of the header; the
+    # other still has them. A row the other copy added there has a cell
+    # for each removed column, under the names the merged header no longer
+    # has (TABLE-DRAG's M3, probe X3). The row is rewritten without them, so
+    # each cell sits under its own name (plan 1009, TABLE-REMAP-REMOVED).
+    # A removed column's cell with text in it is recorded in `Plan#held`,
+    # and `Import` queues it as a cell conflict (review 1823, N1 and N2).
+    # A row base holds is never touched here, because the other
+    # copy's edit to its cell is `TableCells.removed_cell_written?`'s.
+    #
+    # True when this table is a removal and so was handled here.
+    private def self.drop_empty_removed_cells(names : Array(String),
+                                              base : {Array(Line), BurlMd::Table},
+                                              mine : {Array(Line), BurlMd::Table},
+                                              theirs : {Array(Line), BurlMd::Table},
+                                              result : Plan) : Bool
+      if mine[1].header == names && theirs[1].header != names
+        kept, removed, out, kept_is_mine = mine, theirs, result.mine, true
+      elsif theirs[1].header == names && mine[1].header != names
+        kept, removed, out, kept_is_mine = theirs, mine, result.theirs, false
+      else
+        return false
+      end
+      return false unless removed[1].header == names.select { |name| removed[1].header.includes?(name) }
+      gone = (0...names.size).reject { |i| removed[1].header.includes?(names[i]) }
+      return false if gone.empty?
+      base_sids = base[0].to_set(&.[0])
+      kept[1].rows.each do |row|
+        sid, text, spans = kept[0][row.line]
+        next if base_sids.includes?(sid) || spans
+        ranges = BurlMd::TableSource.cells(text)
+        next unless ranges.size == names.size
+        pieces = (0...names.size).reject { |i| gone.includes?(i) }.map { |i| text[ranges[i][0]...ranges[i][1]] }
+        out[sid] = "#{text[0...ranges.first[0]]}#{pieces.join('|')}#{text[ranges.last[1]..]}"
+        written = gone.compact_map do |i|
+          cell = text[ranges[i][0]...ranges[i][1]].strip
+          {i, names[i], cell} unless cell.empty?
+        end
+        result.held[sid] = Held.new(kept_is_mine ? :mine : :theirs, written) unless written.empty?
+      end
+      true
     end
 
     # Every top-level table in *lines*, by its header line's stable id.

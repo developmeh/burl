@@ -394,6 +394,9 @@ module Burl
         panel.line_conflict.border
         panel.merge_preview
         panel.merge_preview.border
+        panel.merge_preview.buttons
+        panel.merge_preview.line
+        panel.merge_preview.more
         panel.serve
         panel.serve.border
         panel.serve.field

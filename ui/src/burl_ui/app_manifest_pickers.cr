@@ -118,6 +118,8 @@ module Burl
               # Plan 285 SETTINGSCOUNT: the settings line as drawn, after
               # fitting, or empty when the panel draws none.
               j.field "settings", settings_line(report) || ""
+              # Plan 412 F4a: the link-statements line as drawn, or empty.
+              j.field "identity", report.identity_line || ""
               # Each line's kind and text as the rows list draws them, notes
               # first, before the panel cuts them to width, so a rule can name
               # a table row's lines by cell (plan 1009, TABLE-RESOLVE, R1) or a
@@ -126,6 +128,7 @@ module Burl
                 j.array do
                   report.notes.each { |change| j.string "#{change.kind}  #{change.title}" }
                   report.blocks.each { |change| j.string "#{change.kind}  #{merge_preview_block_text(change)}" }
+                  report.identity_links.each { |link| j.string "link  #{link.name}: #{link.row_text}" }
                 end
               end
             end

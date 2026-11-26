@@ -61,6 +61,60 @@ module Burl
       Merged.new(text, conflicts.reverse, from_theirs.reverse)
     end
 
+    # One copy removed columns from a table and the other changed what a
+    # row holds in one of them (plan 1009, TABLE-REMAP-REMOVED; Paul,
+    # review 1611, ruled the row asks). The header names say it: one copy
+    # kept base's header, the other's is base's with names left out and
+    # nothing else different, and the row's cell under a left-out name
+    # differs on the copy that kept the column.
+    #
+    # Merged as text, such a row either asks (the cell had text) or
+    # composes two cells into one neither copy wrote (it was empty, so
+    # the removal and the typing touch neighbouring characters). Either
+    # way the answer is the whole row: the remover's line has no cell
+    # for the other copy's text to be merged into.
+    def self.removed_cell_written?(base : String, mine : String, theirs : String,
+                                   base_header : Array(String), mine_header : Array(String),
+                                   their_header : Array(String)) : Bool
+      return false unless base_header.uniq.size == base_header.size
+      if mine_header == base_header && their_header != base_header
+        kept, removed_header = mine, their_header
+      elsif their_header == base_header && mine_header != base_header
+        kept, removed_header = theirs, mine_header
+      else
+        return false
+      end
+      return false unless removed_header == base_header.select { |name| removed_header.includes?(name) }
+      gone = (0...base_header.size).reject { |i| removed_header.includes?(base_header[i]) }
+      return false if gone.empty?
+      b = BurlMd::TableSource.cells(base)
+      k = BurlMd::TableSource.cells(kept)
+      return false unless b.size == base_header.size && k.size == base_header.size
+      gone.any? { |i| slice(base, b[i]).strip != slice(kept, k[i]).strip }
+    end
+
+    # A cell conflict for an added row with text in a column the other copy
+    # removed (plan 1009, TABLE-REMAP-REMOVED; review 1823, N1 and N2). The
+    # row has no base and no line on one side, so the two sides are stored
+    # as block objects the conflict can read back: the side holding the
+    # text as a line this encodes (the column's name and the cell's source),
+    # the other as the row laid out under the table's own columns. Which
+    # side holds the text is told by which of the two decodes.
+    module Held
+      PREFIX = "removed-column cell\t"
+
+      def self.encode(column : String, text : String) : String
+        "#{PREFIX}#{column}\t#{text}"
+      end
+
+      # {column, text}, or nil for any other line.
+      def self.decode(line : String?) : {String, String}?
+        return nil unless line && line.starts_with?(PREFIX)
+        column, _, text = line[PREFIX.size..].partition('\t')
+        {column, text}
+      end
+    end
+
     # The line with every cell emptied: its pipes and whatever sits
     # outside them.
     private def self.frame(line : String, cells : Array({Int32, Int32})) : String

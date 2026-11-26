@@ -1297,6 +1297,11 @@ fork-written	right-click:120:35,popup-down,popup-down,popup-down,popup-down,popu
 # left alone.
 import-fork-preview	right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,browse-confirm,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:edited in the fork,paste,escape,open-database,browse-down,browse-open,import-copy,browse-down,browse-down,browse-open	4	1000x700
 
+# Plan 412 F4a, frame f4-fork-new-link on REVIEW 1817: the same fork, now
+# carrying a link half home lacks (seed/import-fork-link.sql). The panel
+# adds a statements line under the counts and a link row.
+import-fork-link	right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,browse-confirm,open-database,browse-down,browse-down,browse-open,edit-body,type: edited in the fork,escape,open-database,browse-down,browse-open,import-copy,browse-down,browse-down,browse-open	4	1000x700
+
 # ...and the refusal Paul ruled for a blocked cascade (F1 review item 2,
 # "Refuse, with a line"; frame fork-dialog-guidance-refused). The demo seed
 # gives Another one guidance this machine has not accepted, so its own
@@ -8120,6 +8125,13 @@ table-resolve-second-of-two	rename,type:Releases,rename-commit,edit-body,select-
 drain-diverged-from-preview	edit-body,select-all,clipboard:Release notes\n\nLine one.\nLine two.\nLine three.,paste,escape,save-as,browse-confirm,remote-set:2:Line one from the copy.,open-database,browse-down,browse-down,browse-open,import-copy,browse-down,browse-open,remote-set:2:Line one from the copy.,merge-preview-apply	4	1280x800
 table-resolve-columns-differ	rename,type:Releases,rename-commit,edit-body,select-all,clipboard:Release tracker\n\n| Version | Status | Owner | Due |\n| --- | --- | --- | --- |\n| v1.69.0 | open | burl-fb | 2026-11-07 |\n| v1.68.1 | done | Paul | 2026-11-01 |,paste,escape,save-as,browse-confirm,remote-set:2:| Version | Status | Owner |,remote-set:3:| --- | --- | --- |,remote-set:4:| v1.69.0 | open | lane-tbl |,remote-set:5:| v1.68.1 | done | Paul |,open-database,browse-down,browse-down,browse-open,remote-set:4:| v1.69.0 | open | Paul | 2026-11-30 |,import-copy,browse-down,browse-open,merge-preview-apply	4	1280x800
 table-resolve-column-added	rename,type:Releases,rename-commit,edit-body,select-all,clipboard:Release tracker\n\n| Version | Status | Owner | Due |\n| --- | --- | --- | --- |\n| v1.69.0 | open | burl-fb | 2026-11-07 |\n| v1.68.1 | done | Paul | 2026-11-01 |,paste,escape,save-as,browse-confirm,remote-set:2:| Version | Status | Owner | Due | Notes |,remote-set:3:| --- | --- | --- | --- | --- |,remote-set:4:| v1.69.0 | open | lane-tbl | 2026-11-07 | late |,remote-set:5:| v1.68.1 | done | Paul | 2026-11-01 |  |,open-database,browse-down,browse-down,browse-open,remote-set:4:| v1.69.0 | open | Paul | 2026-11-30 |,import-copy,browse-down,browse-open,merge-preview-apply	4	1280x800
+# Plan 1009, TABLE-REMAP-REMOVED, frames N1 and N2 (review 1823, answered A): a row one copy
+# added with text in a column the other copy removed. Here home added row docs with Paul
+# under Owner and the copy removed Owner; the added-there scenario is the other way round.
+table-resolve-removed-row-added-here	rename,type:Releases,rename-commit,edit-body,select-all,clipboard:Release tracker\n\n| Version | Status | Owner | Due |\n| --- | --- | --- | --- |\n| v1.69.0 | open | burl-fb | 2026-11-07 |\n| v1.68.1 | done | Paul | 2026-11-01 |,paste,escape,save-as,browse-confirm,remote-set:2:| Version | Status | Due |,remote-set:3:| --- | --- | --- |,remote-set:4:| v1.69.0 | open | 2026-11-07 |,remote-set:5:| v1.68.1 | done | 2026-11-01 |,open-database,browse-down,browse-down,browse-open,remote-insert:5:| docs | open | Paul | 2026-11-28 |,import-copy,browse-down,browse-open,merge-preview-apply	4	1280x800
+
+table-resolve-removed-row-added-there	rename,type:Releases,rename-commit,edit-body,select-all,clipboard:Release tracker\n\n| Version | Status | Owner | Due |\n| --- | --- | --- | --- |\n| v1.69.0 | open | burl-fb | 2026-11-07 |\n| v1.68.1 | done | Paul | 2026-11-01 |,paste,escape,save-as,browse-confirm,remote-insert:5:| docs | open | Paul | 2026-11-28 |,open-database,browse-down,browse-down,browse-open,remote-set:2:| Version | Status | Due |,remote-set:3:| --- | --- | --- |,remote-set:4:| v1.69.0 | open | 2026-11-07 |,remote-set:5:| v1.68.1 | done | 2026-11-01 |,import-copy,browse-down,browse-open,merge-preview-apply	4	1280x800
+
 
 # --- plan 185 SLICE CARDNAME: an agent's remark names it (REVIEW 1328 item 1; frames N1, N2) ---
 #
@@ -8784,3 +8796,14 @@ tree-filter-backspace-empty	down,filter:s,tree-filter-backspace
 # file writable: the footer keeps its file line.
 settings-save-refused	settings-readonly,save-on-close-toggle
 settings-save-ok	save-on-close-toggle
+markdown-table-columns-add-control	expand-all,down,down,edit-body,clipboard:# Release tracker\n\n| Version | Status | Owner | Due |\n| --- | --- | --- | --- |\n| v1.69.0 | open | burl-fb | 2026-11-07 |\n| v1.68.1 | done | Paul | 2026-11-01 |\n| tables | open | lane-tbl | 2026-11-14 |\n| boards | blocked | lane-brd | 2026-11-21 |\n,paste,escape	4	1280x800
+markdown-table-columns-added-naming	expand-all,down,down,edit-body,clipboard:# Release tracker\n\n| Version | Status | Owner | Due |\n| --- | --- | --- | --- |\n| v1.69.0 | open | burl-fb | 2026-11-07 |\n| v1.68.1 | done | Paul | 2026-11-01 |\n| tables | open | lane-tbl | 2026-11-14 |\n| boards | blocked | lane-brd | 2026-11-21 |\n,paste,escape,table-add-column:0	4	1280x800
+markdown-table-columns-remove-offer	expand-all,down,down,edit-body,clipboard:# Release tracker\n\n| Version | Status | Owner | Due |\n| --- | --- | --- | --- |\n| v1.69.0 | open | burl-fb | 2026-11-07 |\n| v1.68.1 | done | Paul | 2026-11-01 |\n| tables | open | lane-tbl | 2026-11-14 |\n| boards | blocked | lane-brd | 2026-11-21 |\n,paste,escape,table-cell:2	4	1280x800
+
+# Plan 412 PREVIEWOVERFLOW: the fork preview's row budget kept no line for
+# "... and N more", so a fork with enough rows drew its base line under
+# Apply and Cancel. Both scenarios are the import-fork-link chain with more
+# rows than the panel can list: four changes beside the link row, and a
+# six-line paste that comes to nine.
+import-fork-link-4	right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,browse-confirm,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:edited in the fork,paste,escape,open-database,browse-down,browse-open,import-copy,browse-down,browse-down,browse-open	4	1000x700
+import-fork-link-many	right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,browse-confirm,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:one\ntwo\nthree\nfour\nfive\nsix,paste,escape,open-database,browse-down,browse-open,import-copy,browse-down,browse-down,browse-open	4	1000x700

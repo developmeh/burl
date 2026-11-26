@@ -28,6 +28,8 @@ repo=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$repo" || exit 2
 die() { echo "box-render: $*" >&2; exit 2; }
 slot=${BURL_BUILDSLOT:-$HOME/.claude/burl-buildslot.sh}
+# shellcheck source=box-fetch.sh
+. "$repo/nix/boxrun/box-fetch.sh" || exit 2
 [ -x "$slot" ] || die "the build-slot wrapper $slot is missing; it is what sends this to the box"
 
 dest=""
@@ -79,31 +81,34 @@ expr="((builtins.getFlake \"git+file://$repo\").legacyPackages.x86_64-linux.rend
 # burl-route's stall watchdog watches. Without it a long run writes
 # nothing for its whole length and is killed as a hang (plan 281).
 rc=0
-out=$(BURL_NEEDS=burl-render-exact BURL_BUILD_KIND=boxbuild "$slot" nix build -L --impure --no-link --print-out-paths --expr "$expr") || rc=$?
+out=$(BURL_NEEDS=burl-render-exact BURL_BUILD_KIND=boxbuild "$slot" nix build -L --eval-store auto --impure --no-link --print-out-paths --expr "$expr") || rc=$?
 if [ "$rc" -ne 0 ]; then
   echo "box-render: the build exited $rc, so nothing was rendered or copied (read its output above)" >&2
   exit "$rc"
 fi
-if [ ! -f "$out/rc" ] || [ ! -d "$out/out" ]; then
+src=$(box_fetch_out "$out" burl-render-exact) || die "the build gave $out, which cannot be read from here (see above); nothing was copied"
+if [ ! -f "$src/rc" ] || [ ! -d "$src/out" ]; then
   die "the build gave $out, which holds no rc or out/; nothing was copied"
 fi
 
 if [ -z "$dest" ]; then dest=$(mktemp -d -t burl-box-render-XXXXXXXX) || exit 1; fi
 mkdir -p "$dest" || die "cannot make $dest"
-cp "$out/log" "$dest/log" && cp "$out/rc" "$dest/rc" || die "cannot copy the log to $dest"
-failed=$(sed -n 's/^FAIL \([A-Za-z0-9._-][A-Za-z0-9._-]*\)[: ].*/\1/p' "$out/log" | sort -u)
+cp "$src/log" "$dest/log" && cp "$src/rc" "$dest/rc" || die "cannot copy the log to $dest"
+failed=$(sed -n 's/^FAIL \([A-Za-z0-9._-][A-Za-z0-9._-]*\)[: ].*/\1/p' "$src/log" | sort -u)
 copied=0
 for n in $failed; do
-  for f in "$out/out/$n".*; do
+  for f in "$src/out/$n".*; do
     [ -e "$f" ] || continue
     install -m 0644 "$f" "$dest/${f##*/}" || die "could not copy $f to $dest"
     copied=$((copied + 1))
   done
 done
-echo "box-render: rendered in $out (no GC root); the harness exited $(cat "$out/rc")"
+echo "box-render: rendered in $out (no GC root); the harness exited $(cat "$src/rc")"
 nfail=$(grep -c . <<<"$failed")
 echo "box-render: $nfail scenario(s) FAIL; copied $copied file(s) for them, with log and rc, to $dest"
-if [ "$(cat "$out/rc")" != 0 ] && [ "$nfail" = 0 ]; then
+if [ "$(cat "$src/rc")" != 0 ] && [ "$nfail" = 0 ]; then
   echo "box-render: the harness failed outside any scenario (a region sweep, a worker, the pruning); read $dest/log"
 fi
-exit "$(cat "$out/rc")"
+status=$(cat "$src/rc")
+[ "$src" = "$out" ] || rm -rf "$src"
+exit "$status"

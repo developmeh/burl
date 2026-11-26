@@ -277,10 +277,26 @@
         { nativeBuildInputs = [ pkgs.bash pkgs.git pkgs.coreutils pkgs.gnugrep pkgs.gnused ]; }
         ''
           rc=0
-          bash ${./box-needs-spec.sh} ${./box-goldens.sh} ${./box-render.sh} > $TMPDIR/spec.log 2>&1 || rc=$?
+          bash ${./box-needs-spec.sh} ${./box-goldens.sh} ${./box-render.sh} ${./box-fetch.sh} > $TMPDIR/spec.log 2>&1 || rc=$?
           cat $TMPDIR/spec.log
           [ "$rc" = 0 ] || exit 1
           grep -q '^4 ok, 0 not ok$' $TMPDIR/spec.log
+          touch $out
+        '';
+
+      # `just box-goldens` and `just box-render` while the desktop is
+      # reserved: the router pins the build to the box's store, so the build
+      # needs `--eval-store auto` and the result is read out of that store
+      # (plan 281, BOXEVALSTORE). box-store-spec.sh stubs the wrapper, the
+      # router and nix, so it builds nothing and asks no builder.
+      checks.burl-box-store = pkgs.runCommand "burl-box-store"
+        { nativeBuildInputs = [ pkgs.bash pkgs.git pkgs.coreutils pkgs.gnugrep pkgs.gnused pkgs.findutils ]; }
+        ''
+          rc=0
+          bash ${./box-store-spec.sh} ${./box-goldens.sh} ${./box-render.sh} ${./box-fetch.sh} > $TMPDIR/spec.log 2>&1 || rc=$?
+          cat $TMPDIR/spec.log
+          [ "$rc" = 0 ] || exit 1
+          grep -q '^12 ok, 0 not ok$' $TMPDIR/spec.log
           touch $out
         '';
 

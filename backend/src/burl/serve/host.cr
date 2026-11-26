@@ -890,54 +890,10 @@ module Burl
           return refuse(context, 401, SIGNED_BODY_REFUSED)
         end
 
-        begin
-          result = @database.import_from!(spool_path)
-        rescue ex : Import::Refused | Merkle::Error | UnknownSchemaRefused | NewerFileRefused | HeldElsewhereRefused
-          # A notebook here that this build may not write -- its schema has
-          # objects this build does not know, a newer burl wrote it, or
-          # another process holds it -- refuses the drain before anything is
-          # read, with the refusal's own sentence (plan 285, UNKNOWNSCHEMA).
-          #
-          # A store here that the drain cannot read refuses it, nothing
-          # written, with the engine's own sentence. A note this build cannot
-          # read is named (`Merkle::UnreadableNote`; Paul, 2026-10-31,
-          # "Refuse, naming the note"; lane-unreadactions), and any other
-          # `Merkle::Error` -- a missing object, a block in a note's slot,
-          # `Merkle::Diff::NoProgress` -- says what it is (burl-coordinator,
-          # 2026-10-31; lane-pullrescue). Theirs is validated before this and
-          # refuses as `Import::Refused`. Both used to reach `#handle`'s
-          # 500, "the host could not answer that".
-          return refuse_drain(context, ex)
-        ensure
-          File.delete(spool_path) if File.exists?(spool_path)
-        end
-
-        # An ordinary write, exactly as `#import_from!` documents --
-        # and, like `cli.cr`'s own `merge` verb, this route cannot
-        # assume a next frame will save it. The process embedding this
-        # `Host` might be the headless `serve` verb, which has no
-        # autosave loop at all, or it might be `burl-ui`, which does --
-        # `#save` is cheap and idempotent when there is nothing new to
-        # checkpoint, so calling it unconditionally is correct under
-        # both rather than a guess about which one is listening.
-        #
-        # The drain has committed by now. A replacement seen at the save
-        # means it landed in the notebook the host opened, so the answer
-        # says that, rather than the plain refusal `#handle` would give.
-        refused_before = @database.commits_refused
-        away_before = @database.commits_refused_away
-        begin
-          @database.save unless result.nothing_to_do
-        rescue ex
-          answer = if replaced?(ex, refused_before)
-                     RECEIVED_THEN_REPLACED
-                   elsif away?(ex, away_before)
-                     RECEIVED_THEN_AWAY
-                   end
-          raise ex unless answer
-          log("error #{ex.class}: #{ex.message}")
-          return refuse(context, 409, answer)
-        end
+        # The merge is the long part, and runs under the filler when the client
+        # asked for it (`keeping_alive`). A refusal inside it is answered as
+        # always: the head is begun, so the status travels in `X-Burl-Status`.
+        result = keeping_alive(context) { drain_received(context, spool_path) } || return
         log("200 #{RECEIVE_ROUTE} (#{result.nothing_to_do ? "nothing to do" : "#{result.conflict_count} conflict(s)"})")
 
         if from_browser
@@ -1247,3 +1203,5 @@ end
 require "./host_phone"
 require "./host_pair"
 require "./host_range"
+require "./host_keepalive"
+require "./host_drain"

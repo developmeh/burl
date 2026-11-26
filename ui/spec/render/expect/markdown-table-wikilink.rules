@@ -48,7 +48,7 @@ links_out Getting started
 # own under the names.
 # Plan 1009, TABLE-TOTALS (2026-11-20): the last line is the strip of
 # muted Σ under the table's columns (frame totals-control).
-body_drawn 2 rows\nfilter:[ + row ]\nNoteWhy\n^v^v\n[[Gettingthe\nstarted]]fixture\ntarget\nplainan aside\ntextthat is\nlong\nenough\nto wrap\ninside its\nown\ncolumn\nΣΣ
+body_drawn 2 rows\n[ + row ][ + column ]\nNoteWhy\n^v^v\n[[Gettingthe\nstarted]]fixture\ntarget\nplainan aside\ntextthat is\nlong\nenough\nto wrap\ninside its\nown\ncolumn\nΣΣ
 
 # I1: this table fills the pane, so each row's last cell hit box (zero
 # alpha, half a gutter past its column) reached 6 px past the pane, and

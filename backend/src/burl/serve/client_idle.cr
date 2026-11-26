@@ -15,13 +15,15 @@ module Burl
       # 1.1 s on a 260 MB notebook (measured 2026-11-16), so roughly 2 s
       # at 450 MB.
       #
-      # Two waits are longer and have no sane fixed limit, so this does
-      # not bind them: `#fork`, whose host builds the whole fork before
-      # its first byte (17.3 s for an 81 MB fork of a 409 MB notebook, per
-      # `fork_child.cr`, so about 100 s at 450 MB), and the answer to
-      # `#send`, which the host gives after merging the file. A limit
-      # there would call a slow build "no answer" or a slow merge
-      # "dropped". They need a keep-alive from the host instead.
+      # Two waits are longer and have no sane fixed limit: `#fork`, whose
+      # host builds the whole fork before the file (17.3 s for an 81 MB
+      # fork of a 409 MB notebook, per `fork_child.cr`, so about 100 s at
+      # 450 MB), and the answer to `#send`, which the host gives after
+      # merging the file. A host that keeps alive (`host_keepalive.cr`)
+      # writes a line every 10 s through both, so this limit binds them
+      # from its first byte on (`limit_after_first_byte`). A host that
+      # does not says nothing until it is done, and is waited for as
+      # before: a limit there would call a slow build "no answer".
       IDLE_TIMEOUT = 30.seconds
 
       # What the specs shorten. Read once per connection.
@@ -45,6 +47,13 @@ module Burl
         "#{base_url} closed the connection before the whole file arrived, so nothing " \
         "was merged there. A host turns away a file too large, a wrong code or " \
         "receiving switched off this way, before reading it."
+      end
+
+      # The host began answering a Send and then went quiet for the idle
+      # limit. It took the whole file, so it may have merged it.
+      def self.silent_sentence(base_url : String) : String
+        "No answer from #{base_url}: it stopped answering after the whole file was sent. " \
+        "It may have merged it: check that notebook before sending again."
       end
 
       def self.dropped_sentence(base_url : String) : String

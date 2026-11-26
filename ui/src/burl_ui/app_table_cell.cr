@@ -3,6 +3,7 @@ require "./table_cell"
 require "./app_table_view"
 require "./app_table_drag"
 require "./app_table_totals"
+require "./app_table_columns"
 
 module Burl
   module UI

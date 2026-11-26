@@ -159,6 +159,33 @@ arm xeon-other-clock-not-judged 3 '^gate: NOTHING WAS JUDGED'
 cmd=(bash "$gate" "$real_budgets" "$t/real-xeon.txt")
 arm real-budgets-judge-the-standing-box 0 '^PASS ' '!NOTHING WAS JUDGED' '!^FAIL'
 
+# The upgraded desktop (a Ryzen 9 5950X, plan 1509 DESKBUDGETS): judged
+# under the exact string /proc/cpuinfo gives it, and under no near one.
+RYZEN="AMD Ryzen 9 5950X 16-Core Processor"
+RB=$t/ryzen-budgets.tsv
+printf '%s\n' \
+  $'32 cpus, '"$RYZEN"$'\tstart.warm\tpending\t500\tx' \
+  $'32 cpus, '"$RYZEN"$'\ttools_list\tbudget\t100\tx' >"$RB"
+CPUS=32 summary "$t/ryzen.txt" "$RYZEN" 1.5 "start.warm 455 450" "tools_list 37 36"
+cmd=(bash "$gate" "$RB" "$t/ryzen.txt")
+arm desk-judged 0 '^PASS +start\.warm +median=455 ' '^PASS +tools_list ' '^gate: 2 PASS'
+CPUS=32 summary "$t/ryzen-slow.txt" "$RYZEN" 1.5 "start.warm 571 556" "tools_list 37 36"
+cmd=(bash "$gate" "$RB" "$t/ryzen-slow.txt")
+arm desk-start-warm-over-only-warns 0 '^WARN +start\.warm ' '!^FAIL'
+CPUS=32 summary "$t/ryzen-other.txt" "AMD Ryzen 9 5900X 12-Core Processor" 1.5 "start.warm 455 450" "tools_list 37 36"
+cmd=(bash "$gate" "$RB" "$t/ryzen-other.txt")
+arm other-ryzen-not-judged 3 '^gate: NOTHING WAS JUDGED'
+CPUS=12 summary "$t/ryzen12.txt" "$RYZEN" 1.5 "start.warm 455 450" "tools_list 37 36"
+cmd=(bash "$gate" "$RB" "$t/ryzen12.txt")
+arm desk-other-cpu-count-not-judged 3 '^gate: NOTHING WAS JUDGED'
+{
+  echo "# burl perf, built from perf/budgets.tsv's own rows"
+  echo "# machine: localhost, 32 cpus, $RYZEN, 46.9 GiB, load 1.00 1.00 1.00"
+  awk -F'\t' -v k="32 cpus, $RYZEN" '$1 == k { v = ($4 == "-" ? 1 : $4); printf "%-26s n=5    median=%s p10=%s p90=%s min=%s max=%s\n", $2, v, v, v, v, v }' "$real_budgets"
+} >"$t/real-ryzen.txt"
+cmd=(bash "$gate" "$real_budgets" "$t/real-ryzen.txt")
+arm real-budgets-judge-the-desk 0 '^PASS ' '!NOTHING WAS JUDGED' '!^FAIL'
+
 # Bad input is exit 2, not a pass.
 printf 'EPYC 9R14\tstart.warm\tbugdet\t500\tx\n' >"$t/bad.tsv"
 cmd=(bash "$gate" "$t/bad.tsv" "$t/ok.txt")

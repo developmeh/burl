@@ -278,10 +278,12 @@ module Burl
         headers["Host"] = "#{host}:#{port}"
         headers["Content-Type"] = "application/octet-stream"
         headers["Content-Length"] = size.to_s
+        ask_keepalive(headers)
 
-        # Only writes are bound here: a stalled upload is `Interrupted`. The
-        # wait for the host's answer is the merge, which has no sane limit
-        # (see `IDLE_TIMEOUT`).
+        # Writes are bound here: a stalled upload is `Interrupted`. The wait
+        # for the host's answer is the merge, which has no sane fixed limit,
+        # so reads are bound only once the host has shown it keeps alive
+        # (`limit_after_first_byte`).
         socket = begin
           TCPSocket.new(hostname, port, connect_timeout: CONNECT_TIMEOUT).tap { |connected| connected.write_timeout = idle_timeout }
         rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError
@@ -300,16 +302,12 @@ module Burl
           end
           # Read even after a failed write: a host that refused early
           # has usually written its answer before it closed.
-          answer = begin
-            HTTP::Client::Response.from_io?(socket)
-          rescue IO::Error
-            nil
-          end
+          answer = read_answer(socket, whole, base_url)
           answer || raise(whole ? Dropped.new(dropped_sentence(base_url)) : Interrupted.new(interrupted_sentence(base_url)))
         ensure
           socket.close
         end
-        raise refusal(response) unless response.success?
+        raise refusal(response) unless settled_success?(response)
 
         parsed = JSON.parse(response.body)
         Sent.new(
@@ -971,3 +969,4 @@ require "./client_pair"
 require "./client_signed"
 require "./client_refused"
 require "./client_wire"
+require "./client_keepalive"

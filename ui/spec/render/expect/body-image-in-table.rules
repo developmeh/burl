@@ -35,5 +35,5 @@ body_lines 13
 attachments test-card.png (3.1 KB)
 # Plan 1009, TABLE-TOTALS (2026-11-20): the line of muted Σ is the strip
 # under the table's columns (frame totals-control).
-body_drawn 1 row\nfilter:[ + row ]\nShotNote\n^v^v\nbelow\n\n\n\n\n\n\n\nΣΣ
+body_drawn 1 row\n[ + row ][ + column ]\nShotNote\n^v^v\nbelow\n\n\n\n\n\n\n\nΣΣ
 footer_save unsaved - autosave in 5s

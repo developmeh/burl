@@ -789,11 +789,21 @@ module Burl
           elsif conflict.guidance?
             "one guidance line"
           elsif cell = conflict.cell
-            "one table cell: row #{conflict.row_label || "?"}, #{conflict_column(conflict, cell)}"
+            "one table cell: row #{conflict.row_label || "?"}, #{conflict_column(conflict, cell)}#{conflict_removed_by(conflict)}"
           else
             "one block"
           end
         "#{conflict.note_title || "(untitled)"} - #{kind}"
+      end
+
+      # Review 1823: an added row's cell in a column the other side removed
+      # says who removed it. Empty for any other cell.
+      private def conflict_removed_by(conflict : Burl::Conflicts::Pending) : String
+        case conflict.held_side
+        when "mine"   then " (a column the copy removed)"
+        when "theirs" then " (a column home removed)"
+        else               ""
+        end
       end
 
       private def conflict_column(conflict : Burl::Conflicts::Pending, cell : Int32) : String
@@ -816,6 +826,12 @@ module Burl
       end
 
       private def conflict_cell_note(conflict : Burl::Conflicts::Pending, cell : Int32) : String
+        if side = conflict.held_side
+          button = side == "mine" ? "Keep mine" : "Take theirs"
+          kept = side == "mine" ? conflict.mine_text : conflict.theirs_text
+          return "The rest of the row is already in the table, under its own columns. " \
+                 "Choosing changes #{conflict_column(conflict, cell)} only: #{button} keeps #{kept} as an extra cell."
+        end
         siblings = [] of {String, Int32}
         @conflicts.each do |other|
           next if other.id == conflict.id || other.cell.nil?

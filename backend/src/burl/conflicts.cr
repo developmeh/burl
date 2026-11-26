@@ -334,7 +334,11 @@ module Burl
       merged_from_mine : Array(String) = [] of String,
       # A whole-line row on a table body row whose copies hold different
       # numbers of cells, so it could not be asked by cell (R4).
-      columns_differ : Bool = false do
+      columns_differ : Bool = false,
+      # An added row's cell in a column the other copy removed (review 1823):
+      # which side, "mine" or "theirs", holds the text. `column` names the
+      # removed column; the sides' texts are the cell and a sentence.
+      held_side : String? = nil do
       def scalar? : Bool
         scalar
       end
@@ -459,6 +463,9 @@ module Burl
                                    block_sid : String, view : Bool, base_h : String?, mine_h : String?,
                                    theirs_h : String, live_text : String?, created : String, set : String,
                                    cell : Int32?) : Pending
+      if cell && base_h.nil? && (held = held_pending(db, tables, id, import_id, note_sid, title, block_sid, view, mine_h, theirs_h, created, set, cell))
+        return held
+      end
       theirs_b = db.merkle.block_object(theirs_h)
       base_line = base_h.try { |h| db.merkle.block_object(h).text }
       mine_at_drain = mine_h.try { |h| db.merkle.block_object(h).text }
@@ -495,31 +502,6 @@ module Burl
     # stable id.
     private def self.live_table_rows(db : Database, note_sid : String) : Hash(String, TableCells::Row)
       live_table_rows(db.db, note_sid)
-    end
-
-    # A cell row's neighbours the drain merged, by column name: those
-    # whose value only the copy changed, then those only home changed.
-    # A cell the same drain queued for this row is in neither list,
-    # answered or not: both copies changed it, which neither test passes.
-    private def self.merged_cells(cell : Int32,
-                                  base : String?, mine : String?, theirs : String,
-                                  row : TableCells::Row?) : {Array(String), Array(String)}
-      from_theirs = [] of String
-      from_mine = [] of String
-      return {from_theirs, from_mine} unless base && mine
-      BurlMd::TableSource.cell_count(base).times do |i|
-        next if i == cell
-        b = BurlMd::TableSource.cell(base, i)
-        m = BurlMd::TableSource.cell(mine, i)
-        t = BurlMd::TableSource.cell(theirs, i)
-        name = row ? TableCells.column(row, i) : "column #{i + 1}"
-        if b == m && b != t
-          from_theirs << name
-        elsif b == t && b != m
-          from_mine << name
-        end
-      end
-      {from_theirs, from_mine}
     end
 
     # An attachment row (ADR-0055), read by its `kind` rather than by the
@@ -801,6 +783,8 @@ module Burl
         else
           drop_parked!(db, conn, parked_file(db, conn, row))
         end
+      elsif row.held_side
+        apply_held!(conn, row, resolution, edited_text)
       elsif resolution.theirs?
         if row.scalar?
           apply_scalars!(db, conn, row)

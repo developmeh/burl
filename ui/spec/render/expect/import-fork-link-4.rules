@@ -1,0 +1,8 @@
+# Plan 412 PREVIEWOVERFLOW: the fork list overflows with changes and a link row. Every line the
+# panel draws ends above the buttons, and the "and N more" line is drawn.
+mode MergePreview
+merge_preview_title Import from a fork
+merge_preview_identity 1 link statement(s)
+region_above panel.merge_preview.line panel.merge_preview.buttons
+region_count panel.merge_preview.more 1
+merge_preview second-root-note.burl 0 4 0

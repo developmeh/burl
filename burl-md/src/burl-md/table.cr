@@ -186,6 +186,70 @@ module BurlMd
       text.empty? ? cells : [text]
     end
 
+    # The edits that add a column named *name* at *table*'s right end
+    # (plan 1009, TABLE-COLUMNS): one cell on every line of the table, the
+    # name in the header, `---` in the delimiter row and nothing in each
+    # row. A short row is padded to the table's columns first, so the new
+    # cell lands in the new column; a long row's extra cells, which are
+    # not drawn, stay to its right. Each edit is a line the table already
+    # has, so every line keeps its identity.
+    #
+    # Refused, writing nothing, for a name with nothing in it, for a table
+    # line with no closing pipe, and for a line that has changed since
+    # *table* was read.
+    def self.add_column(body : String, table : Table, name : String) : Array(Edit)
+      name = TableSource.escape(name.strip)
+      raise Error.new("a column needs a name") if name.empty?
+      column_edits(body, table) do |raw, role|
+        text = role.header? ? name : role.delimiter? ? "---" : ""
+        padded = pad(raw, table.columns)
+        TableSource.insert_cell(padded, table.columns, text) ||
+          raise Error.new("a line of the table has no closing pipe, so a cell cannot be added after its last")
+      end
+    end
+
+    # The edits that remove column *column* (an index, or a header name)
+    # from every line of *table*. A row too short to have that cell is
+    # left as it is. Refused, writing nothing, for the table's only
+    # column and for a line that has changed since *table* was read.
+    def self.remove_column(body : String, table : Table, column : Int32 | String) : Array(Edit)
+      index = column.is_a?(String) ? table.column(column) : column
+      unless 0 <= index < table.columns
+        raise Error.new("the table has #{table.columns} columns, so no column #{index}")
+      end
+      raise Error.new("a table's only column cannot be removed") if table.columns < 2
+      column_edits(body, table) do |raw, role|
+        if TableSource.cell_count(raw) <= index && role.row?
+          raw
+        else
+          TableSource.remove_cell(raw, index) ||
+            raise Error.new("line #{raw.inspect} cannot lose a cell")
+        end
+      end
+    end
+
+    private enum LineRole
+      Header
+      Delimiter
+      Row
+    end
+
+    # One `Edit` for each line of *table* the block turns into something
+    # else, the block being given the line as it stands and what it is.
+    private def self.column_edits(body : String, table : Table, & : String, LineRole -> String) : Array(Edit)
+      lines = body.split('\n')
+      lines_of = [{table.line, LineRole::Header}, {table.line + 1, LineRole::Delimiter}] +
+                 table.rows.map { |row| {row.line, LineRole::Row} }
+      lines_of.compact_map do |(number, role)|
+        raw = lines[number]? || raise Stale.new("line #{number} has changed since the table was read")
+        if role.row? && (table.rows.find { |r| r.line == number }.try(&.raw) != raw)
+          raise Stale.new("line #{number} has changed since the table was read")
+        end
+        after = yield raw, role
+        after == raw ? nil : Edit.new(number, raw, after)
+      end
+    end
+
     # The line a new last row is: one cell per column, the ones not
     # given left empty, each escaped as `set_cell` escapes. Spelled with
     # a pipe either side and one space around each cell, as
@@ -275,6 +339,16 @@ module BurlMd
   # The line that adds *cells* as *table*'s new last row.
   def self.add_row(body : String, table : Table, cells : Array(String)) : Insertion
     Tables.add_row(body, table, cells)
+  end
+
+  # The edits that add a column named *name* at *table*'s right end.
+  def self.add_column(body : String, table : Table, name : String) : Array(Edit)
+    Tables.add_column(body, table, name)
+  end
+
+  # The edits that remove one column of *table*, by index or header name.
+  def self.remove_column(body : String, table : Table, column : Int32 | String) : Array(Edit)
+    Tables.remove_column(body, table, column)
   end
 
   # *body* with *insertion*'s line added. Raises `Stale` when the line it

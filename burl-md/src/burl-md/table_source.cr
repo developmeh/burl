@@ -204,6 +204,33 @@ module BurlMd
       "#{line[0...ranges.first[0]]}#{pieces.join('|')}#{line[last..]}"
     end
 
+    # `line` with a new cell reading *text* at column *index*, the cells
+    # from *index* on moved one place right (plan 1009, TABLE-COLUMNS).
+    # Spelled ` text ` as `.layout` spells one. Nil for a line with no
+    # closing pipe, whose new last cell would need one, and for an *index*
+    # past the line's last cell.
+    def self.insert_cell(line : String, index : Int32, text : String) : String?
+      ranges = cells(line)
+      return nil if ranges.empty? || index < 0 || index > ranges.size
+      layout(line, (0...ranges.size).map(&.as(Int32 | String)).insert(index, text))
+    end
+
+    # `line` without its cell *index*, every other cell kept with its
+    # spacing (plan 1009, TABLE-COLUMNS). Nil when the row has no such
+    # cell, when it is the line's only cell (a table with no column is no
+    # table), or when what is left would have no pipe at all and so read
+    # as a paragraph.
+    def self.remove_cell(line : String, index : Int32) : String?
+      return nil if index < 0
+      ranges = cells(line)
+      return nil if ranges.size < 2 || index >= ranges.size
+      last = ranges.last[1]
+      fields = ranges.map { |(from, to)| line[from...to] }
+      fields.delete_at(index)
+      rest = "#{line[0...ranges.first[0]]}#{fields.join('|')}#{line[last..]}"
+      cells(rest).empty? ? nil : rest
+    end
+
     # `text` made safe to sit inside a table cell.
     #
     # Two things can break the row and both are silent:

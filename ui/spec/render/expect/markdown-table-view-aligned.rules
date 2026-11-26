@@ -11,5 +11,5 @@ format markdown
 body_text # Sprint estimates\n\n| Task | Owner | Hours | Cost |\n| --- | :---: | ---: | ---: |\n| parser | Paul | 3 | 120 |\n| tables | lane-tbl | 5 | $200 |\n| boards | lane-brd | 2.5 | TBD |\n| docs | Paul | 1.5 |  |\n| review | Paul | 2 | 240 |\n
 # Plan 1009, TABLE-TOTALS (2026-11-20): the line of muted Σ is the strip
 # under the table's columns (frame totals-control).
-body_drawn Sprint estimates\n\n5 rows   -   ^ or v beside a name sorts by itfilter:[ + row ]\nTaskOwnerHoursCost^v^v^v^v\nparserPaul3120\ntableslane-tbl5$200\nboardslane-brd2.5TBD\ndocsPaul1.5\nreviewPaul2240\nΣΣΣΣ
+body_drawn Sprint estimates\n\n5 rows   -   ^ or v beside a name sorts by itfilter:[ + row ][ + column ]\nTaskOwnerHoursCost^v^v^v^v\nparserPaul3120\ntableslane-tbl5$200\nboardslane-brd2.5TBD\ndocsPaul1.5\nreviewPaul2240\nΣΣΣΣ
 footer_save unsaved - autosave in 5s

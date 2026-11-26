@@ -1,0 +1,10 @@
+# Plan 1009, TABLE-COLUMNS, frame columns-added-naming: [ + column ] wrote
+# "Column 5" on every line, and the caret is in that name.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+format markdown
+body_text # Release tracker\n\n| Version | Status | Owner | Due | Column 5 |\n| --- | --- | --- | --- | --- |\n| v1.69.0 | open | burl-fb | 2026-11-07 |  |\n| v1.68.1 | done | Paul | 2026-11-01 |  |\n| tables | open | lane-tbl | 2026-11-14 |  |\n| boards | blocked | lane-brd | 2026-11-21 |  |\n
+body_drawn Release tracker\n\n4 rows   -   ^ or v beside a name sorts by itfilter:[ + row ][ + column ]\nVersionStatusOwnerDueColumn 5^v^v^v^v^v\nv1.69.0openburl-fb2026-11-07\nv1.68.1donePaul2026-11-01\ntablesopenlane-tbl2026-11-14\nboardsblockedlane-brd2026-11-21\nΣΣΣΣΣ\nediting the name of column Column 5[ remove column ]
+footer_save unsaved - autosave in 5s

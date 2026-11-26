@@ -326,16 +326,16 @@ module Burl
       # with the header first, the width a header cell keeps for its
       # controls, and the table's sort and filter.
       record TableViewPass, viewed : Bool, id : String, drawn : Array(Int32), room : Int32,
-        state : TableView::State, can_add : Bool
+        state : TableView::State, can_add : Bool, can_add_column : Bool
 
       private def table_view_pass(table : Markdown::Node, index : Int32, indent : Int32, base_ordinal : Int32) : TableViewPass
         forget_table_rows! if index.zero?
         viewed = table_viewed?(table, index, indent.zero? && !@md_embedding, base_ordinal)
         id = table_view_id(table, index)
         drawn = table_drawn_rows(table, index, @md_source_lines, viewed)
-        return TableViewPass.new(false, id, drawn, 0, TableView::State.new, false) unless viewed
+        return TableViewPass.new(false, id, drawn, 0, TableView::State.new, false, false) unless viewed
         TableViewPass.new(true, id, drawn, table_sort_controls_w(@settings.font_size), table_view(id),
-          table_row_room?(table, base_ordinal))
+          table_row_room?(table, base_ordinal), table_column_room?(table, base_ordinal))
       end
 
       # The muted line over a viewed table, read off its header row's
@@ -401,24 +401,30 @@ module Burl
         # The smaller text, lowered to sit in the middle of the row and of
         # the field box, as T1 draws it.
         lower = {(ROW_HEIGHT - small) // 2 - 1, 0}.max
-        cluster = table_filter_cluster_w(TABLE_FILTER_W, small)
+        cluster = table_filter_cluster_w(TABLE_FILTER_W, small, pass.can_add_column)
         left = {table_width - cluster, measure_text(count, small) + 24}.max
         room = {body_text_width - indent, 1}.max
         if left + cluster <= room
           spans = [StyledSpan.new(count, Palette.muted, small, x: 0, dy: lower)]
-          return [StyledLine.new(spans + table_filter_spans(index, pass, left, TABLE_FILTER_W, small, lower), indent)]
+          return [StyledLine.new(spans + table_filter_spans(index, pass, left, TABLE_FILTER_W, small, lower, pass.can_add_column), indent)]
         end
         first = TableView.first_row(shown, total, header, state.sort) { |t| measure_text(t, small) <= room }
-        field_w = {TABLE_FILTER_W, room - table_filter_cluster_w(0, small)}.min
+        field_w = {TABLE_FILTER_W, room - table_filter_cluster_w(0, small, pass.can_add_column)}.min
+        field_w = nil if field_w < TABLE_FILTER_MIN_W
+        # A second row too narrow for both links keeps `[ + row ]` alone, as
+        # the field drops when it does not fit: a row never runs past the
+        # pane. No frame draws this; decided by the lane, reported to
+        # burl-coordinator.
+        column = pass.can_add_column && (!field_w.nil? || measure_text("[ + row ]", small) + 6 + measure_text("[ + column ]", small) <= room)
         [StyledLine.new([StyledSpan.new(first, Palette.muted, small, x: 0, dy: lower)], indent),
-         StyledLine.new(table_filter_spans(index, pass, 0,
-           field_w >= TABLE_FILTER_MIN_W ? field_w : nil, small, lower), indent)]
+         StyledLine.new(table_filter_spans(index, pass, 0, field_w, small, lower, column), indent)]
       end
 
       # How wide `filter:`, a field *field_w* wide and `[ + row ]` are,
       # with their gaps.
-      private def table_filter_cluster_w(field_w : Int32, small : Int32) : Int32
-        measure_text("filter:", small) + 6 + field_w + 6 + measure_text("[ + row ]", small)
+      private def table_filter_cluster_w(field_w : Int32, small : Int32, column : Bool = false) : Int32
+        measure_text("filter:", small) + 6 + field_w + 6 + measure_text("[ + row ]", small) +
+          (column ? 6 + measure_text("[ + column ]", small) : 0)
       end
 
       # `filter:`, its field *field_w* wide and `[ + row ]`, starting at
@@ -426,7 +432,7 @@ module Burl
       # `[ + row ]` only when the table has room for one more row
       # (`#table_row_room?`).
       private def table_filter_spans(index : Int32, pass : TableViewPass, x : Int32, field_w : Int32?,
-                                     small : Int32, lower : Int32) : Array(StyledSpan)
+                                     small : Int32, lower : Int32, column : Bool) : Array(StyledSpan)
         spans = [] of StyledSpan
         add_x = x
         if w = field_w
@@ -450,6 +456,11 @@ module Burl
         if pass.can_add
           spans << StyledSpan.new("[ + row ]", Palette.link, small, x: add_x,
             action: App.table_add_row_action(index), dy: lower)
+        end
+        if column
+          column_x = add_x + (pass.can_add ? measure_text("[ + row ]", small) + 6 : 0)
+          spans << StyledSpan.new("[ + column ]", Palette.link, small, x: column_x,
+            action: App.table_add_column_action(index), dy: lower)
         end
         spans
       end

@@ -460,7 +460,11 @@ module Burl
       attachment_bytes : Int64 = 0_i64,
       # ADR-0040 §6: each file setting the drain changes at home, with its
       # new value, or nil where it unpins one (plan 285 SETTINGSCOUNT).
-      settings : Array({String, String?}) = [] of {String, String?} do
+      settings : Array({String, String?}) = [] of {String, String?},
+      # Plan 412 F4a: each link half the drain brings that home lacks,
+      # from the same list `Pass#apply!` unions, so the panel and Apply
+      # cannot disagree.
+      identity_links : Array(IdentityLink) = [] of IdentityLink do
       # Nothing would queue. Deliberately not "nothing would change":
       # most drains change a great deal and ask nothing, which is the
       # answer somebody hovering over the menu item wants.
@@ -481,7 +485,21 @@ module Burl
       # "Nothing would change" and "nothing is worth saying" are not the
       # same claim, and this is the one place they come apart.
       def empty? : Bool
-        notes.empty? && blocks.empty? && conflict_count.zero? && attachment_count.zero? && settings_count.zero?
+        notes.empty? && blocks.empty? && conflict_count.zero? && attachment_count.zero? &&
+          settings_count.zero? && identity_links.empty?
+      end
+
+      def link_statement_count : Int32
+        identity_links.size
+      end
+
+      # The preview's statements line (`f4-fork-new-link`, mark 1), nil
+      # when no link half arrives, so a plain fork draws what it always
+      # did. Keys, alias certificates and attributions travel too and are
+      # not counted: none changes who reads as this machine's.
+      def identity_line : String?
+        return nil if identity_links.empty?
+        "#{identity_links.size} link statement(s)"
       end
 
       # The count line's "block change(s)": one per line listed, except
@@ -640,6 +658,18 @@ module Burl
       # ADR-0040 §6: theirs' `file_settings` rows, evidence included,
       # which the hashed settings object does not carry.
       settings : Hash(String, FileSettings::Pin) = Hash(String, FileSettings::Pin).new
+
+    # One link half the drain brings (plan 412 F4a): the name its signer's
+    # key carries, and whether home already holds the other machine's half,
+    # so this one completes the link. Neither is verified, as a drain
+    # verifies nothing on arrival.
+    record IdentityLink, name : String, completes : Bool do
+      # The row's words after the name, `link  studio-mac: half arrived,
+      # yours not signed` (`f4-fork-new-link`, mark 2).
+      def row_text : String
+        completes ? "half arrived, link completes" : "half arrived, yours not signed"
+      end
+    end
 
     # Each identity table's column names, with theirs' rows in that order.
     alias IdentityRows = Hash(String, {Array(String), Array(Array(DB::Any))})
@@ -1243,6 +1273,7 @@ module Burl
       attachment_count = 0
       attachment_bytes = 0_i64
       settings = [] of {String, String?}
+      identity_links = [] of IdentityLink
 
       import_id = UUID.random.hexstring
 
@@ -1299,6 +1330,7 @@ module Burl
         attachment_count = pass.attachment_count
         attachment_bytes = pass.attachment_bytes
         settings = pass.settings_changes
+        identity_links = pass.identity_links
       end
 
       # `conflicts.size`, not the number of rows `merge_conflicts` would
@@ -1312,7 +1344,8 @@ module Burl
         notes: notes, blocks: blocks, conflict_count: conflicts.size,
         base_name: chosen.try(&.name), base_kind: chosen.try(&.kind),
         base_created_at: chosen.try(&.created_at), fork: fork,
-        attachment_count: attachment_count, attachment_bytes: attachment_bytes, settings: settings)
+        attachment_count: attachment_count, attachment_bytes: attachment_bytes, settings: settings,
+        identity_links: identity_links)
     ensure
       prepared.try { |p| discard_scratch(p.scratch) }
     end
@@ -2696,10 +2729,41 @@ module Burl
     # opened for them. A row is held when one matches it in every column
     # but the timestamp, which is each table's key.
     def self.identity_missing?(conn : DB::Connection, rows : IdentityRows) : Bool
-      rows.any? do |table, (columns, found)|
+      !identity_missing_rows(conn, rows).empty?
+    end
+
+    # `rows` less the ones home holds, per table, in the order given, and
+    # no entry for a table with none missing. The one definition of "home
+    # lacks it": `.identity_missing?` asks it before a write window opens,
+    # and the pass asks it before the union, so what the preview names is
+    # what lands.
+    def self.identity_missing_rows(conn : DB::Connection, rows : IdentityRows) : IdentityRows
+      missing = IdentityRows.new
+      rows.each do |table, (columns, found)|
         keyed = columns.each_index.reject { |i| columns[i].in?("at", "created_at") }.to_a
         sql = "SELECT 1 FROM #{table} WHERE #{keyed.map { |i| "#{columns[i]} IS ?" }.join(" AND ")}"
-        found.any? { |row| conn.query_one?(sql, args: keyed.map { |i| row[i] }, as: Int64).nil? }
+        lacking = found.select { |row| conn.query_one?(sql, args: keyed.map { |i| row[i] }, as: Int64).nil? }
+        missing[table] = {columns, lacking} unless lacking.empty?
+      end
+      missing
+    end
+
+    # The preview's row for each of `halves` (cross_signatures rows as
+    # read): the signer's name as the machine picker shows it, and whether
+    # the reciprocal half is in `conn`. Asked after the union, over the
+    # file the half landed in. A name of "(no name)" means no root key
+    # under the signer's fingerprint is held.
+    def self.identity_links(conn : DB::Connection, halves : {Array(String), Array(Array(DB::Any))}) : Array(IdentityLink)
+      columns, found = halves
+      signer = columns.index!("signer_fingerprint")
+      signed = columns.index!("signed_fingerprint")
+      found.map do |row|
+        name = conn.query_one?("SELECT name FROM identity_keys WHERE fingerprint = ? AND kind = 'root' ORDER BY name LIMIT 1",
+          row[signer].as(String), as: String)
+        completes = !conn.query_one?(
+          "SELECT 1 FROM cross_signatures WHERE signer_fingerprint = ? AND signed_fingerprint = ? LIMIT 1",
+          row[signed].as(String), row[signer].as(String), as: Int64).nil?
+        IdentityLink.new(Identity::Link.display_name(name || ""), completes)
       end
     end
 
@@ -3323,6 +3387,8 @@ module Burl
       # for an unpin).
       property settings_base = {} of String => String
       getter settings_changes = [] of {String, String?}
+      # The link halves `#apply!` unioned in (plan 412 F4a).
+      getter identity_links = [] of IdentityLink
 
       def settings_carried : Int32
         settings_changes.size
@@ -3847,6 +3913,9 @@ module Burl
         adopt = adopt_theirs_order?(sid, base_order, mine_rows, their_rows)
 
         table_rows = table_rows_on_every_side(set, clauses, base_by, base_order, mine_rows, their_rows)
+        # Rows a removed column's text was written into skip the text merge below
+        # and are asked about whole (TABLE-REMAP-REMOVED).
+        removed_cells = removed_cell_rows(set, clauses, base_by, base_order, mine_rows, their_rows)
 
         kept = [] of BlockRow
         mine_rows.each do |mine|
@@ -3879,7 +3948,7 @@ module Burl
                 queue_block(sid, mine.stable_id, base, mine, theirs, set,
                   cell: cell, preview: TableCells.label(table_row, cell))
               end
-            elsif base && !clauses && (merged = Diff3.merge(base.text, mine.text, theirs.text))
+            elsif base && !clauses && !removed_cells.includes?(mine.stable_id) && (merged = Diff3.merge(base.text, mine.text, theirs.text))
               kept << BlockRow.new(mine.stable_id, here, merged, nil)
               @merged_lines << mine.stable_id if set == GUIDANCE_SET_BODY
             else
@@ -3922,6 +3991,30 @@ module Burl
         found
       end
 
+      # The body rows of a table on every side that one copy removed a
+      # column from while the other changed the row's cell in it
+      # (`TableCells.removed_cell_written?`). Body only, as above.
+      private def removed_cell_rows(set : String, clauses : Bool,
+                                    base_by : Hash(String, Merkle::BlockObject), base_order : Array(String),
+                                    mine_rows : Array(BlockRow), their_rows : Array(TheirBlock)) : Set(String)
+        found = Set(String).new
+        return found if set != GUIDANCE_SET_BODY || clauses
+        base_rows = TableCells.rows(base_order.map { |id| {id, base_by[id].text} })
+        their_table_rows = TableCells.rows(their_rows.map { |r| {r.stable_id, r.text} })
+        theirs_by = their_rows.index_by(&.stable_id)
+        mine_table_rows = TableCells.rows(mine_rows.map { |r| {r.stable_id, r.text} })
+        mine_rows.each do |mine|
+          id = mine.stable_id
+          next unless (b = base_rows[id]?) && (m = mine_table_rows[id]?) && (t = their_table_rows[id]?)
+          base = base_by[id]
+          theirs = theirs_by[id]
+          next if mine.rich_spans || theirs.rich_spans
+          next if mine.text == theirs.text || mine.text == base.text || theirs.text == base.text
+          found << id if TableCells.removed_cell_written?(base.text, mine.text, theirs.text, b.header, m.header, t.header)
+        end
+        found
+      end
+
       # A table whose columns a copy moved: its lines on base and both
       # copies laid out in one column order by column identity, so the
       # tiers in `#merge_rows` merge cell with cell (plan 1009, TABLE-REMAP
@@ -3937,6 +4030,7 @@ module Burl
           mine_rows.map { |r| {r.stable_id, r.text, r.rich_spans} },
           their_rows.map { |r| {r.stable_id, r.text, r.rich_spans} })
         @declined_reorders << sid if plan.declined
+        queue_held_cells(sid, plan)
         return {base_by, mine_rows, their_rows} if plan.empty?
         @remapped.concat(plan.base.keys).concat(plan.mine.keys).concat(plan.theirs.keys)
         {
@@ -3944,6 +4038,24 @@ module Burl
           mine_rows.map { |r| plan.mine[r.stable_id]?.try { |t| r.copy_with(text: t) } || r },
           their_rows.map { |r| plan.theirs[r.stable_id]?.try { |t| r.copy_with(text: t) } || r },
         }
+      end
+
+      # An added row with text in a column the other copy removed went into
+      # the table without it; each such cell is one cell conflict (plan 1009,
+      # TABLE-REMAP-REMOVED; review 1823, N1 and N2). `TableCells::Held` says
+      # how the two sides are stored.
+      private def queue_held_cells(note_sid : String, plan : TableRemap::Plan) : Nil
+        plan.held.each do |line_sid, held|
+          laid = (held.side == :mine ? plan.mine : plan.theirs)[line_sid]
+          label = BurlMd::TableSource.cell(laid, 0) || ""
+          laid_hash = @store.store_block!(line_sid, laid, nil).hash
+          held.cells.each do |(index, column, text)|
+            text_hash = @store.store_block!(line_sid, TableCells::Held.encode(column, text), nil).hash
+            mine_hash, theirs_hash = held.side == :mine ? {text_hash, laid_hash} : {laid_hash, text_hash}
+            queue(note_sid, line_sid, nil, mine_hash, theirs_hash, "row #{label}: #{column}",
+              GUIDANCE_SET_BODY, cell: index)
+          end
+        end
       end
 
       # Whose ordering the blocks both sides still hold end up with —
@@ -4173,7 +4285,12 @@ module Burl
         write_annotations
         write_attachments
         insert_conflicts
+        # The halves home lacks are read before the union lands them, and
+        # named after it, so a signer is found whether its key came in
+        # this drain or was already here.
+        arrived = Import.identity_missing_rows(@conn, @source.identity)["cross_signatures"]?
         Import.union_identity!(@conn, @source.identity)
+        @identity_links = Import.identity_links(@conn, arrived) if arrived
         merge_settings
       end
 

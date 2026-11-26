@@ -1,0 +1,9 @@
+# Plan 412 F4a, frame f4-fork-new-link on REVIEW 1817: the fork brings
+# home a half of a link between this machine and studio-mac, so the
+# preview says so on a statements line under the counts, and names it in a
+# row. Asserted as text, so a wording change fails here and not only as
+# moved pixels. The seed (seed/import-fork-link.sql) is what leaves the
+# half in the fork and out of home; the rows below fail if it did not.
+mode MergePreview
+merge_preview_title Import from a fork
+merge_preview_identity 1 link statement(s)

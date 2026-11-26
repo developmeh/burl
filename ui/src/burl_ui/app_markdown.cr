@@ -1091,6 +1091,8 @@ module Burl
         # Frame T2: while a filter is on, the line under the table says how
         # many rows it hides, every row included.
         append_table_hidden(lines, pass, rows.size, size, indent, table_index)
+        append_table_remove_offer(lines, pass, focus_row == 0 ? focus_col : nil,
+          Markdown.table_row_line(rows[0]), base_ordinal, table_width, size, indent)
       end
 
       # The inline content of `node`, flattened into styled runs.
