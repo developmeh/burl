@@ -8826,3 +8826,12 @@ board-lane-conflict-answered-copy	expand-all,down,down,remote-set:1:x,remote-set
 
 # ...and the refusal: home moves the card again after the import (Done to Todo, ordinal 4), then the resolver is reopened and "Keep in Doing" is refused.
 board-lane-conflict-refused	expand-all,down,down,remote-set:1:x,remote-set:1:,save-as,browse-confirm,expand-all,down,down,board-card-drag:0:1,save,open-database,browse-down,browse-down,browse-open,expand-all,down,down,board-card-drag:0:2,save,import-copy,browse-down,browse-open,merge-preview-apply,escape,board-card-drag:4:0,save,file-menu,resolve-conflicts,conflict-take-theirs	4	1280x800
+
+# Plan 1857 DECOR-BIND (#250, 2026-09-25): a binding on `panel` or `panel.<mode>` reaches
+# that panel's border, and `context.header_rule` can be bound. The help panel stands for any
+# panel, as in edge-border-drift. The third is the absence control: another panel's name
+# paints nothing here.
+edge-bind-panel	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
+edge-bind-panel-mode	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
+edge-bind-other-panel	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
+edge-header-rule	edge-shader:drift,shader-feature-on,expand-all,down	30	1280x800

@@ -1,0 +1,4 @@
+# Plan 1857 DECOR-BIND, the absence control for edge-bind-panel-mode: the file binds
+# `panel.settings`, which the help panel is not, so its border stays today's thin line.
+mode Help
+edge_look panel.help.border straight

@@ -1,0 +1,4 @@
+# Plan 1857 DECOR-BIND: `context.header_rule`, bound alone, is a band under the CONTEXT
+# header, not straight. The divider, footer rule and CONTEXT rule are unbound here.
+mode Tree
+edge_look context.header_rule bent
