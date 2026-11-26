@@ -343,6 +343,17 @@ module Burl
                       json.field "column", row.column
                       json.field "row", row.row_label
                     end
+                    # A card both copies moved to different lanes: the three texts
+                    # are the card's own line, and the lanes are named here.
+                    if lane = row.lane
+                      json.field "lanes" do
+                        json.object do
+                          json.field "base", lane.base
+                          json.field "mine", lane.mine
+                          json.field "theirs", lane.theirs
+                        end
+                      end
+                    end
                     # ADR-0055: the file an attachment row is about, and
                     # whether theirs' bytes are here to take.
                     json.field "attachment", row.attachment

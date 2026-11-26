@@ -819,6 +819,12 @@ module Burl
             # `:` is the mark for a note about a side rather than a line
             # of somebody's text.
             stdout.puts "  fields : nothing left to decide; the note already holds theirs"
+          elsif lane = row.lane
+            # The card's line is the same on every side, so the lanes are
+            # the question.
+            stdout.puts "  card   : #{row.theirs_text}"
+            stdout.puts "  lane   : was #{lane.base || "(not on the board)"}; here #{lane.mine || "(unknown)"}; " \
+                        "the copy #{lane.theirs}"
           else
             render_side(stdout, "base", row.base_text, "absent (new on both sides)")
             render_side(stdout, "mine", row.mine_text, "absent (deleted here; theirs edited it)")

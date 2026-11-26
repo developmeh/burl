@@ -623,6 +623,13 @@ module Burl
           install_edge_shader!(step[12..])
         when "composition-fixture"
           load_composition_fixture!
+        when .starts_with?("composition-mute:")
+          # "composition-mute:<region>:<shader>" -- the composition view's
+          # switch for that row turned off, without a click on a row whose
+          # place depends on what drew. A step, not an action.
+          region, _, shader = step[17..].partition(':')
+          log = @animation_gate.composition
+          log.toggle!(region, shader) unless log.muted?(region, shader)
         when "animation-fixture"
           load_animation_fixture!
         when .starts_with?("frame-view-fixture:")

@@ -101,7 +101,7 @@ module Burl
           same = last_draws.select { |d| {d.region, d.shader} == key }
           cells = same.flat_map { |d| d.rects || [] of AnimationGate::Rect }
           # A pair can draw while muted when its paint site does not ask
-          # `CompositionLog#muted?` (only the tree's icons do today), so
+          # `CompositionLog#muted?` (the tree's icons and the edges do), so
           # its switch shows the mute, not the draw.
           on = !log.muted?(draw.region, draw.shader)
           rows << Row.new(draw.region, draw.shader, draw.animated, same.sum(&.cpu_ms), log.average_ms(key), on, cells)

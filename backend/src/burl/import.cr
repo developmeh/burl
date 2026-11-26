@@ -6,6 +6,7 @@ require "./merkle_diff"
 require "./diff3"
 require "./file_settings_strands"
 require "./table_remap"
+require "./board_merge"
 require "./table_cells"
 require "./sort_key"
 require "./device_id"
@@ -665,9 +666,12 @@ module Burl
     # verifies nothing on arrival.
     record IdentityLink, name : String, completes : Bool do
       # The row's words after the name, `link  studio-mac: half arrived,
-      # yours not signed` (`f4-fork-new-link`, mark 2).
+      # yours not signed` (`f4-fork-new-link`, mark 2). A half that completes
+      # a link home already holds gets the same words: Paul chose one
+      # sentence for both cases (REVIEW 1817, item 7), so `completes` no
+      # longer changes the row.
       def row_text : String
-        completes ? "half arrived, link completes" : "half arrived, yours not signed"
+        "half arrived, yours not signed"
       end
     end
 
@@ -3906,6 +3910,7 @@ module Burl
                              set : String) : Array(BlockRow)
         if set == GUIDANCE_SET_BODY && !clauses
           base_by, mine_rows, their_rows = remap_tables(sid, base_by, base_order, mine_rows, their_rows)
+          mine_rows, their_rows = merge_boards(sid, base_by, base_order, mine_rows, their_rows)
         end
         theirs_by = their_rows.index_by(&.stable_id)
         mine_by = mine_rows.index_by(&.stable_id)
@@ -4081,6 +4086,57 @@ module Burl
               GUIDANCE_SET_BODY, cell: index)
           end
         end
+      end
+
+      # A headings board both copies rearranged, merged card by card and
+      # lane by lane (plan 1009, BOARD-MOVE-MERGE; `BoardMerge` says when
+      # it applies). The merged order is written onto both sides as one
+      # set of sort keys, so `#adopt_theirs_order?` finds the two sides
+      # agreeing and neither reports nor drops a move.
+      #
+      # A card both copies moved to different lanes stays in home's lane
+      # and is queued as a lane conflict: a row on the card's line whose
+      # three objects are the card's own line, three equal hashes. A move
+      # edits no text, so the line is the same on every side, and a build
+      # that does not know lane rows can only write that same text back,
+      # which changes nothing. `Conflicts` tells a lane row by those equal
+      # hashes together with the line being a card on a board, and reads
+      # the lanes from the trees when it is asked. A card whose text also
+      # differs between the sides cannot be queued that way, so it keeps
+      # home's lane and the note is reported as declined.
+      private def merge_boards(sid : String, base_by : Hash(String, Merkle::BlockObject), base_order : Array(String),
+                               mine_rows : Array(BlockRow), their_rows : Array(TheirBlock))
+        plan = BoardMerge.plan(
+          base_order.map { |id| {id, base_by[id].text} },
+          mine_rows.map { |r| {r.stable_id, r.text} },
+          their_rows.map { |r| {r.stable_id, r.text} })
+        order = plan.order
+        return {mine_rows, their_rows} unless order
+        @declined_reorders << sid if plan.declined && !@declined_reorders.includes?(sid)
+        mine_by = mine_rows.index_by(&.stable_id)
+        theirs_by = their_rows.index_by(&.stable_id)
+        plan.conflicts.each do |conflict|
+          card = conflict.card
+          base = base_by[card]?
+          mine = mine_by[card]?
+          theirs = theirs_by[card]?
+          if base && mine && theirs && mine.text == base.text && theirs.text == base.text &&
+             mine.rich_spans == base.rich_spans && theirs.rich_spans == base.rich_spans
+            queue(sid, card, base.hash,
+              Merkle.digest(Merkle.serialize_block(card, mine.text, mine.rich_spans)),
+              Merkle.digest(Merkle.serialize_block(card, theirs.text, theirs.rich_spans)),
+              theirs.text)
+          elsif !@declined_reorders.includes?(sid)
+            @declined_reorders << sid
+          end
+        end
+        keys = {} of String => String
+        previous = nil
+        order.each { |id| keys[id] = previous = SortKey.key_between(previous, nil, @device) }
+        {
+          mine_rows.map { |r| r.copy_with(ordinal: keys[r.stable_id]) }.sort_by!(&.ordinal),
+          their_rows.map { |r| r.copy_with(ordinal: keys[r.stable_id]) }.sort_by!(&.ordinal),
+        }
       end
 
       # Whose ordering the blocks both sides still hold end up with —

@@ -1,0 +1,7 @@
+# Plan 1009 slice 17, review 1846 item 1: after "Keep in Doing" the card is
+# last in Doing and the conflict is gone.
+conflicts_queued 0
+mode Tree
+format markdown
+# The card is last in the copy's lane, and nothing else on the board moved.
+boards Todo[tables: burl-md reads rows] Doing[boards: draw the lanes; record the goldens; cut the v1.69 notes] Done[fork guidance read-only]

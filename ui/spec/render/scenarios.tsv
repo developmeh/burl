@@ -8732,6 +8732,11 @@ path-row-click-note-itself	expand-all,down,down,down,down,click:600:11	4	1280x80
 # shader in the table. 30 frames, so the animation gate has time to force a redraw.
 # The divider, the footer rule and the CONTEXT rule, each bound to drift by the seed.
 edge-rules-drift	edge-shader:drift,shader-feature-on,expand-all,down	30	1280x800
+# The composition view's switch mutes an edge (REVIEW 1532: "This session only"): the divider is
+# bound as in `edge-rules-drift` (the presence control, where it is bent), and its row is switched
+# off here, so its band is gone and today's 1 px line is back. The seed binds the divider alone.
+# No unmuted twin with a golden: that panel draws a live timing, which no golden can hold.
+edge-composition-muted	edge-shader:drift,shader-feature-on,expand-all,down,frame-view-fixture:idle,frame-view-toggle,composition-view,composition-mute:divider:drift	30	1280x800
 # A panel's border (the help panel's), bound. Its own scenario because the panel covers half
 # the divider, and a covered edge cannot be read for straightness.
 edge-border-drift	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
@@ -8810,3 +8815,14 @@ markdown-table-columns-remove-offer	expand-all,down,down,edit-body,clipboard:# R
 # six-line paste that comes to nine.
 import-fork-link-4	right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,browse-confirm,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:edited in the fork,paste,escape,open-database,browse-down,browse-open,import-copy,browse-down,browse-down,browse-open	4	1000x700
 import-fork-link-many	right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,browse-confirm,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:one\ntwo\nthree\nfour\nfive\nsix,paste,escape,open-database,browse-down,browse-open,import-copy,browse-down,browse-down,browse-open	4	1000x700
+
+# Plan 1009 slice 17, BOARD-MOVE-MERGE (review 1846, approved as drawn): a card both copies moved to different lanes of a headings board.
+# The copy moves "cut the v1.69 notes" from Todo to Doing and home moves it from Todo to Done, so the import queues one conflict, and the card stays in Done until it is answered.
+# 1280x800, the size the frames were drawn at.
+board-lane-conflict-question	expand-all,down,down,remote-set:1:x,remote-set:1:,save-as,browse-confirm,expand-all,down,down,board-card-drag:0:1,save,open-database,browse-down,browse-down,browse-open,expand-all,down,down,board-card-drag:0:2,save,import-copy,browse-down,browse-open,merge-preview-apply	4	1280x800
+
+# ...and after "Keep in Doing": the card is last in Doing and the count is gone.
+board-lane-conflict-answered-copy	expand-all,down,down,remote-set:1:x,remote-set:1:,save-as,browse-confirm,expand-all,down,down,board-card-drag:0:1,save,open-database,browse-down,browse-down,browse-open,expand-all,down,down,board-card-drag:0:2,save,import-copy,browse-down,browse-open,merge-preview-apply,conflict-take-theirs	4	1280x800
+
+# ...and the refusal: home moves the card again after the import (Done to Todo, ordinal 4), then the resolver is reopened and "Keep in Doing" is refused.
+board-lane-conflict-refused	expand-all,down,down,remote-set:1:x,remote-set:1:,save-as,browse-confirm,expand-all,down,down,board-card-drag:0:1,save,open-database,browse-down,browse-down,browse-open,expand-all,down,down,board-card-drag:0:2,save,import-copy,browse-down,browse-open,merge-preview-apply,escape,board-card-drag:4:0,save,file-menu,resolve-conflicts,conflict-take-theirs	4	1280x800

@@ -43,6 +43,9 @@ module Burl
         return unless EdgeBand.edge?(name)
         refresh_edge_bindings!
         shader_name = bind_preview_for(name) || @edge_bindings[name]? || return
+        # The composition view's switch for this edge's row: muted, the edge
+        # keeps today's thin rule and nothing is recorded, as for a tree icon.
+        return if @animation_gate.composition.muted?(name, shader_name)
         shader = icon_shader(shader_name) || return
         bx, by, bw, bh = EdgeBand.rect(x, y, w, h)
         return if bw < 1 || bh < 1
