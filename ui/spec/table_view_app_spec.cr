@@ -55,6 +55,14 @@ class Burl::UI::App
     settle_table_new_row!
   end
 
+  # A pane too narrow for the filter field. An app with no font measures
+  # every text 0 px, so only the pane's width can push a strip off its
+  # one-line form.
+  def tva_narrow_pane! : Nil
+    @body_pane_width = body_gutter_w + 10
+    recompute_body_wrap!
+  end
+
   def tva_changes_view? : Bool
     changes_view?
   end
@@ -323,6 +331,26 @@ describe "[ + row ] in the reading view" do
       # The new row, by its first cell's action, draws below every other.
       new_row = app.tva_line_of(Burl::UI::App.table_cell_action(5 * 4)).not_nil!
       new_row.should be > app.tva_line_of(Burl::UI::App.table_cell_action(1 * 4)).not_nil!
+    end
+  end
+
+  it "draws no empty row over a full table when the pane has room for neither the field nor a link" do
+    # TABLEVIEW2: a table at MAX_TABLE_CELLS offers no `[ + row ]`, and in a
+    # pane too narrow for the field the strip's second line came back with
+    # nothing in it. The count stands alone. The asserts on the actions are
+    # the fixture's own check: with a field or a link drawn the example
+    # proves nothing. 127 body rows of 4 columns, with the header, are 512
+    # cells.
+    header = "| a | b | c | d |\n| --- | --- | --- | --- |"
+    rows = (1..127).map { |i| "| #{i} | x | y | z |" }.join('\n')
+    body = "# Full\n\n#{header}\n#{rows}\n\nafter"
+    with_tva_app(body) do |app, _notes, _id|
+      app.tva_narrow_pane!
+      app.tva_drawn_actions.should_not contain(Burl::UI::App.table_add_row_action(0))
+      app.tva_drawn_actions.should_not contain(Burl::UI::App.table_filter_action(0))
+      drawn = app.tva_drawn
+      at = drawn.index(&.starts_with?("127 rows")).not_nil!
+      drawn[at + 1].should_not be_empty
     end
   end
 
