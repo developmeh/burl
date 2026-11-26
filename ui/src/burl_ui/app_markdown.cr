@@ -904,6 +904,12 @@ module Burl
           end
           height = {wrapped.max_of(&.size), 1}.max
           header = Markdown.table_header_row?(row)
+          # TABLE-DRAG: where this table's header starts, for the column drag.
+          # Here, not in `#table_row_extras`, because a stacked header draws
+          # its controls on a second line and never reaches that call for the name's.
+          if header && pass.viewed && (head_line = Markdown.table_row_line(row))
+            record_table_head!(table_index, lines.size, head_line - 1)
+          end
 
           height.times do |j|
             spans = [] of StyledSpan

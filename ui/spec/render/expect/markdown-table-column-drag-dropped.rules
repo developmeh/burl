@@ -1,0 +1,13 @@
+# Plan 1009, frame D5: Due dropped before Status. A column is a piece of
+# every line, so the header, the delimiter row and all four rows change,
+# each a cell moved, and nothing else in the note does.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+format markdown
+body_text # Release tracker\n\n| Version | Due | Status | Owner |\n| --- | --- | --- | --- |\n| v1.69.0 | 2026-11-07 | open | burl-fb |\n| v1.68.1 | 2026-11-01 | done | Paul |\n| tables | 2026-11-14 | open | lane-tbl |\n| boards | 2026-11-21 | blocked | lane-brd |\n
+# Plan 1009, TABLE-TOTALS (2026-11-20): the line of muted Σ is the strip
+# under the table's columns (frame totals-control).
+body_drawn Release tracker\n\n4 rows   -   ^ or v beside a name sorts by itfilter:[ + row ][ + column ]\nVersionDueStatusOwner^v^v^v^v\nv1.69.02026-11-07openburl-fb\nv1.68.12026-11-01donePaul\ntables2026-11-14openlane-tbl\nboards2026-11-21blockedlane-brd\nΣΣΣΣ
+footer_save unsaved - autosave in 5s

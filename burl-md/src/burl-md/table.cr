@@ -228,6 +228,43 @@ module BurlMd
       end
     end
 
+    # The edits that move column *from* of *table* to just before column
+    # *before* (`table.columns` for the right end), a cell moved on every
+    # line of the table (plan 1009, TABLE-DRAG). Each edit is a line the
+    # table already has, so every line keeps its identity. Empty for a
+    # move that leaves the column where it is.
+    #
+    # A move never guesses where a cell belongs, so it is refused, writing
+    # nothing, for a table where the cells and the names could part: two
+    # columns with one name, a row whose cell count is not the header's
+    # (a long row's extra cells are not drawn, a short row's missing ones
+    # are), and a line the cells cannot be moved on (no closing pipe,
+    # `TableSource.layout`). It moves one column and changes no name and no
+    # count, so it is never also an add, a remove or a rename.
+    def self.move_column(body : String, table : Table, from : Int32, before : Int32) : Array(Edit)
+      unless 0 <= from < table.columns
+        raise Error.new("the table has #{table.columns} columns, so no column #{from}")
+      end
+      unless 0 <= before <= table.columns
+        raise Error.new("the table has #{table.columns} columns, so no place #{before}")
+      end
+      return [] of Edit if before == from || before == from + 1
+      if table.header.uniq.size != table.header.size
+        raise Error.new("two columns have the same name, so a cell cannot be told which column it is in")
+      end
+      order = (0...table.columns).to_a
+      order.delete_at(from)
+      order.insert(before > from ? before - 1 : before, from)
+      picks = order.map(&.as(Int32 | String))
+      column_edits(body, table) do |raw, _|
+        unless TableSource.cell_count(raw) == table.columns
+          raise Error.new("line #{raw.inspect} does not have #{table.columns} cells")
+        end
+        TableSource.layout(raw, picks) ||
+          raise Error.new("line #{raw.inspect} cannot have its cells moved")
+      end
+    end
+
     private enum LineRole
       Header
       Delimiter
@@ -349,6 +386,11 @@ module BurlMd
   # The edits that remove one column of *table*, by index or header name.
   def self.remove_column(body : String, table : Table, column : Int32 | String) : Array(Edit)
     Tables.remove_column(body, table, column)
+  end
+
+  # The edits that move one column of *table* to just before another.
+  def self.move_column(body : String, table : Table, from : Int32, before : Int32) : Array(Edit)
+    Tables.move_column(body, table, from, before)
   end
 
   # *body* with *insertion*'s line added. Raises `Stale` when the line it

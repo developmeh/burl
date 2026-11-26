@@ -1,4 +1,5 @@
 require "burl-md"
+require "digest/sha256"
 
 module Burl
   # Plan 1009, TABLE-REMAP and TABLE-REMAP-GUARD: what an import merges
@@ -37,13 +38,20 @@ module Burl
   # content is lost and the precedent fits"). The same move on both
   # copies needs nothing.
   #
+  # ## Kept apart (Paul's ruling on question 1087, answer A)
+  #
+  # Where identity cannot say which cell goes where -- a column removed
+  # by either copy, or renamed by the copy that also moved or added, or
+  # the same new name added by both -- and a copy moved the columns,
+  # home's table stands as home wrote it. The copy's changes to its
+  # lines are set back to base's, so the line merge takes nothing from
+  # them, its added rows are taken out, and its added and changed rows
+  # are put back as plain lines after the table (`.keep_apart`).
+  #
   # ## Left to the line merge, as before
   #
-  # A table no copy moved; base's columns with two of one name; a column
-  # removed by either copy, or renamed by the copy that also moved or
-  # added, or the same new name added by both: where identity cannot say
-  # which cell goes where, what to do is Paul's question on plan 1009
-  # (note 1087). And line by line, a line any side holds with formatting
+  # A table no copy moved; base's columns with two of one name. And line
+  # by line, a line any side holds with formatting
   # spans (offsets a reorder would point at other words), without one
   # cell per column, or with no closing pipe where a column is added
   # (`TableSource.layout` refuses both), or outside that side's table.
@@ -58,12 +66,25 @@ module Burl
     # removed column its index in base, its name and the cell's source.
     record Held, side : Symbol, cells : Array({Int32, String, String})
 
+    # Plain lines to put after a table, as the copy's: the stable id of
+    # home's last line of that table to put them after, and the rows.
+    # `held` is the ids a first import may have given the copy's lines of
+    # that table, those not in `rows` included.
+    record Kept, after : String, rows : Array(Line), held : Set(String)
+
+    # The line that opens the copy's rows kept apart (question 1087, A).
+    KEPT_SENTENCE = "From the other copy -- these rows could not be matched to the table's columns:"
+
     # Texts to merge in place of each side's, by line stable id, and
     # whether home's column order was kept over the copy's.
     class Plan
       getter base = {} of String => String
       getter mine = {} of String => String
       getter theirs = {} of String => String
+      # Lines of the copy's that a table kept apart takes out: its added
+      # rows, which are put back as plain lines in `#kept`.
+      getter dropped = Set(String).new
+      getter kept = [] of Kept
       property declined = false
       # Added rows holding text in a removed column, by line stable id
       # (TABLE-REMAP-REMOVED): the row was rewritten without the column,
@@ -71,7 +92,7 @@ module Burl
       getter held = {} of String => Held
 
       def empty? : Bool
-        mine.empty? && theirs.empty?
+        mine.empty? && theirs.empty? && dropped.empty? && kept.empty?
       end
     end
 
@@ -93,8 +114,12 @@ module Burl
         names = base_table.header
         next unless names.uniq.size == names.size
         next if drop_empty_removed_cells(names, {base, base_table}, {mine, mine_table}, {theirs, their_table}, result)
-        mine_ids = identities(names, mine_table.header) || next
-        their_ids = identities(names, their_table.header) || next
+        mine_ids = identities(names, mine_table.header)
+        their_ids = identities(names, their_table.header)
+        unless mine_ids && their_ids
+          keep_apart(header_sid, names, {base, base_table}, {mine, mine_table}, {theirs, their_table}, result)
+          next
+        end
         mine_moved = moved?(mine_ids)
         theirs_moved = moved?(their_ids)
         # A table no copy moved is laid out only when one copy added a
@@ -108,9 +133,16 @@ module Burl
                       ((inserted_before_last?(mine_ids) || inserted_before_last?(their_ids)) &&
                       row_added?(base, mine_table, mine, their_table, theirs))
         end
-        next if rival_renames?(names, {mine_ids, mine_table.header}, {their_ids, their_table.header})
+        if rival_renames?(names, {mine_ids, mine_table.header}, {their_ids, their_table.header})
+          keep_apart(header_sid, names, {base, base_table}, {mine, mine_table}, {theirs, their_table}, result)
+          next
+        end
         order = theirs_moved && !mine_moved ? their_ids : mine_ids
-        columns = columns(names, order, {mine_ids, mine_table.header}, {their_ids, their_table.header}) || next
+        columns = columns(names, order, {mine_ids, mine_table.header}, {their_ids, their_table.header})
+        unless columns
+          keep_apart(header_sid, names, {base, base_table}, {mine, mine_table}, {theirs, their_table}, result)
+          next
+        end
         sides = {
           Side.new(base, base_table, (0...names.size).map(&.as(Id))),
           Side.new(mine, mine_table, mine_ids),
@@ -163,6 +195,99 @@ module Burl
         result.held[sid] = Held.new(kept_is_mine ? :mine : :theirs, written) unless written.empty?
       end
       true
+    end
+
+    # A table identity cannot match column by column, when a copy moved
+    # the columns: home's table stands, and the copy's rows from it are
+    # kept as plain lines under it (Paul's ruling on question 1087,
+    # answer A). Nothing is dropped without a trace: a row the copy added
+    # or changed is among the plain lines, and a copy whose header
+    # differs from base's goes on the declined list, as a column order
+    # does.
+    #
+    # Every line of the copy's table that base holds is set back to base's
+    # text, so the line merge sees no change from the copy there and home's
+    # lines win whole; a row the copy added is taken out (`Plan#dropped`).
+    # The plain lines go after home's last line of the table: a blank
+    # line, so they do not read as more rows, the sentence, the copy's
+    # header so its rows can be read, and each row in the copy's order.
+    # Their ids are derived from the copy's, so a second import of the
+    # same copy meets the lines it wrote the first time and adds none.
+    #
+    # Not done when a line of the table on any side holds formatting
+    # spans, which the line merge asks about; not when no copy moved or
+    # shifted the columns, which is `TableCells`' and the removed-column
+    # rows' (TABLE-REMAP-REMOVED), nor when the copy changed nothing.
+    private def self.keep_apart(header_sid : String, names : Array(String),
+                                base : {Array(Line), BurlMd::Table},
+                                mine : {Array(Line), BurlMd::Table},
+                                theirs : {Array(Line), BurlMd::Table},
+                                result : Plan) : Nil
+      return unless mine[1].header.uniq.size == mine[1].header.size && theirs[1].header.uniq.size == theirs[1].header.size
+      return unless shifted?(names, mine[1].header) || shifted?(names, theirs[1].header)
+      sides = [base, mine, theirs]
+      return if sides.any? { |(lines, table)| (table.line..table.last_line).any? { |i| lines[i][2] } }
+      base_texts = base[0].to_h { |(sid, text, _)| {sid, text} }
+      reset = {} of String => String
+      dropped = Set(String).new
+      plain = [] of Line
+      their_lines = theirs[0]
+      (theirs[1].line..theirs[1].last_line).each do |i|
+        sid, text, _ = their_lines[i]
+        if was = base_texts[sid]?
+          reset[sid] = was if was != text
+          plain << {kept_id(header_sid, sid), text, nil} if i > theirs[1].line + 1 && cells_changed?(was, text)
+        else
+          dropped << sid
+          plain << {kept_id(header_sid, sid), text, nil} if i > theirs[1].line + 1
+        end
+      end
+      declined = theirs[1].header != names
+      return if reset.empty? && dropped.empty? && !declined
+      result.theirs.merge!(reset)
+      result.dropped.concat(dropped)
+      result.declined = true if declined
+      return if plain.empty?
+      their_header = their_lines[theirs[1].line][1]
+      lines = [
+        {kept_id(header_sid, "blank"), "", nil},
+        {kept_id(header_sid, "sentence"), KEPT_SENTENCE, nil},
+        {kept_id(header_sid, "header"), their_header, nil},
+      ] of Line
+      held = (their_lines[theirs[1].line..theirs[1].last_line].map(&.[0]) + base[0][base[1].line..base[1].last_line].map(&.[0]))
+        .map { |sid| kept_id(header_sid, sid) }.to_set
+      lines.each { |(sid, _, _)| held << sid }
+      result.kept << Kept.new(mine[0][mine[1].last_line][0], lines + plain, held)
+    end
+
+    # The id of a plain line kept apart: the same for the same copy line
+    # on every import, 32 hex digits like any other.
+    private def self.kept_id(header_sid : String, part : String) : String
+      Digest::SHA256.hexdigest("table-kept-apart:#{header_sid}:#{part}")[0, 32]
+    end
+
+    # The columns moved, or some column sits at another place: by name
+    # alone, the part of the header that can be told. A rename in place is
+    # no shift, a removal that left the rest in order is none either.
+    private def self.shifted?(names : Array(String), header : Array(String)) : Bool
+      places = header.select { |name| names.includes?(name) }.map { |name| names.index!(name) }
+      return true if places != places.sort
+      header.size == names.size && header.each_index.any? { |i| names.includes?(header[i]) && header[i] != names[i] }
+    end
+
+    # The copy's row has a value that base's row does not: an edit or a
+    # new row, as opposed to the same cells in another order or a column
+    # fewer. Empty cells are not values.
+    private def self.cells_changed?(was : String, text : String) : Bool
+      pool = cells_of(was)
+      cells_of(text).reject(&.empty?).any? do |cell|
+        index = pool.index(cell)
+        index ? (pool.delete_at(index); false) : true
+      end
+    end
+
+    private def self.cells_of(text : String) : Array(String)
+      BurlMd::TableSource.cells(text).map { |(from, to)| text[from...to].strip }
     end
 
     # Every top-level table in *lines*, by its header line's stable id.

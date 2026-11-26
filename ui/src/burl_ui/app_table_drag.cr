@@ -54,10 +54,10 @@ module Burl
 
       # What the line under the table and the handle read from here, for
       # `@body_structured_memo`'s key.
-      alias TableDragKey = {Int32?, Int32?, Int32?}
+      alias TableDragKey = {Int32?, Int32?, Int32?, Int32?, Int32?}
 
       private def table_drag_key : TableDragKey
-        {@table_row_hover_pinned || @table_row_hover, @table_row_drag, @table_row_slot}
+        {@table_row_hover_pinned || @table_row_hover, @table_row_drag, @table_row_slot, @table_col_drag, @table_col_slot}
       end
 
       def self.table_row_grab_action(ordinal : Int32) : String
@@ -73,6 +73,7 @@ module Burl
       def cancel_body_drags : Nil
         cancel_matrix_drag
         cancel_table_row_drag
+        cancel_table_column_drag
         cancel_board_drag
         cancel_board_naming
       end
@@ -130,6 +131,11 @@ module Burl
       # (D2's "moving 1 row above ..."), or while a row of it is hovered
       # and it is sorted (D6).
       private def append_table_drag_line(lines : Array(StyledLine), index : Int32, size : Int32, indent : Int32) : Nil
+        if column_text = table_column_drag_text(index)
+          small = {size - 2, 10}.max
+          lines << StyledLine.new([StyledSpan.new(column_text, Palette.muted, small, x: 0)], indent)
+          return
+        end
         geo = @table_row_geo[index]?
         return unless geo
         text = table_drag_text(geo)
@@ -169,6 +175,7 @@ module Burl
       # leaves nothing behind for a pointer to find.
       private def forget_table_rows! : Nil
         @table_row_geo.clear
+        @table_head_geo.clear
         forget_table_totals!
       end
 

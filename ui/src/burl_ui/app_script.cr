@@ -288,10 +288,10 @@ module Burl
         elsif step == "remark-cancel"
           # What Esc and [cancel] call.
           cancel_remark!
-        elsif step.starts_with?("table-row-")
-          # Plan 1009's row drag, as a pointer cannot be scripted
-          # (app_table_drag.cr).
-          return run_table_row_step(step)
+        elsif table_drag_step?(step)
+          # Plan 1009's row and column drags, as a pointer cannot be scripted
+          # (app_table_drag.cr, app_table_column_drag.cr).
+          return run_table_drag_step(step)
         elsif step.starts_with?("board-card-") || step.starts_with?("board-column-") || step.starts_with?("board-name-") ||
               step.starts_with?("board-scroll-")
           # Plan 1009's board drags, for the same reason (app_board_drag.cr).

@@ -4029,15 +4029,40 @@ module Burl
           base_order.map { |id| b = base_by[id]; {id, b.text, b.rich_spans} },
           mine_rows.map { |r| {r.stable_id, r.text, r.rich_spans} },
           their_rows.map { |r| {r.stable_id, r.text, r.rich_spans} })
-        @declined_reorders << sid if plan.declined
+        @declined_reorders << sid if plan.declined && !@declined_reorders.includes?(sid)
         queue_held_cells(sid, plan)
         return {base_by, mine_rows, their_rows} if plan.empty?
         @remapped.concat(plan.base.keys).concat(plan.mine.keys).concat(plan.theirs.keys)
+        theirs = their_rows.reject { |r| plan.dropped.includes?(r.stable_id) }
+          .map { |r| plan.theirs[r.stable_id]?.try { |t| r.copy_with(text: t) } || r }
+        theirs.concat(kept_apart_rows(plan, mine_rows))
         {
           base_by.to_h { |id, b| {id, plan.base[id]?.try { |t| b.copy_with(text: t) } || b} },
           mine_rows.map { |r| plan.mine[r.stable_id]?.try { |t| r.copy_with(text: t) } || r },
-          their_rows.map { |r| plan.theirs[r.stable_id]?.try { |t| r.copy_with(text: t) } || r },
+          theirs,
         }
+      end
+
+      # The plain lines a table kept apart puts after home's last line of
+      # it (question 1087, A), as lines the copy wrote, keyed between that
+      # line and the one after it in home. The lines a first import wrote
+      # are the ones home already holds on the next, so they merge as equal
+      # and none is added twice; a row the copy adds since goes after the
+      # last of them.
+      private def kept_apart_rows(plan : TableRemap::Plan, mine_rows : Array(BlockRow)) : Array(TheirBlock)
+        rows = [] of TheirBlock
+        plan.kept.each do |kept|
+          held = kept.held
+          at = mine_rows.rindex { |r| held.includes?(r.stable_id) } || mine_rows.index! { |r| r.stable_id == kept.after }
+          previous = mine_rows[at].ordinal
+          following = mine_rows[at + 1]?.try(&.ordinal)
+          kept.rows.each do |(line_sid, text, _)|
+            previous = SortKey.key_between(previous, following, @device)
+            rows << TheirBlock.new(line_sid, previous, text, nil)
+            @remapped << line_sid
+          end
+        end
+        rows
       end
 
       # An added row with text in a column the other copy removed went into

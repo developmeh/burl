@@ -6995,7 +6995,7 @@ module Burl
         # names the action it decides on.
         unless cell_keys
           escaped = dispatch_keys(Keys::Chain::TreeEscape) do |row|
-            next false unless @drag_item_id || matrix_dragging? || table_row_dragging? || board_dragging? ||
+            next false unless @drag_item_id || matrix_dragging? || table_row_dragging? || table_column_dragging? || board_dragging? ||
                               @armed_attachment || shader_offer_visible? || @search_open || @armed_archive ||
                               updates_shown? || updates_back_offered? || recipe_panel_open?
             fire!(row)
@@ -7016,6 +7016,7 @@ module Burl
         return if handle_matrix_mouse(mx, my)
         # Plan 1009's table row drag, on the matrix's terms (app_table_drag.cr).
         return if handle_table_row_mouse(mx, my)
+        return if handle_table_column_mouse(mx, my)
         # Plan 1009's board drags, on the same terms (app_board_drag.cr).
         return if handle_board_mouse(mx, my)
 

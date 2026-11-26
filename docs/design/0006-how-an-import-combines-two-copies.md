@@ -247,6 +247,7 @@ Lines are matched by their stable id too.
 | changed cell C of a table's row, with the columns moved on either side | changed C too | home's row in the moved order; a conflict queued with base, home and the copy all in that order, so taking the copy's writes it | `conflict` | `table_remap_spec`, "asks about a cell both copies changed, every side in the new order, when the copy moved the column" and the same "when home moved the column" |
 | moved a table's columns | added or renamed a column of that table, or the other way round | one table in the moved order, each added column where its copy put it, every row's cells under their names, and an empty cell where a row lacks a column | `merged` | `table_remap_spec`, "merges a column home added with the copy's move, every row under its names (G2)", "merges a column the copy added with home's move, every row under its names (G3)" and "keeps a column home renamed in place under its new name through the copy's move (G4)" |
 | moved a table's columns | moved them differently | home's column order, the copy's rows put into it, nothing queued, and the drain says it declined | `declined` | `table_remap_spec`, "keeps home's column order when the copies moved the columns differently, puts the copy's rows into it, and says so (G1)" |
+| removed or renamed a column of a table, or added a column of a name the other copy added, while the other copy moved the columns | wrote rows of that table | home's table as home wrote it, with the copy's added and changed rows after it as plain lines: a blank line, "From the other copy -- these rows could not be matched to the table's columns:", the copy's header, and each row as the copy wrote it; a copy whose header differs is reported as declined, and a second drain adds no line | `declined` | `table_remap_spec`, the four examples ending "(1087 A)" |
 
 Notes and lines answer a reorder on both sides differently. Two
 different note orders queue a conflict; two different line orders keep
@@ -259,16 +260,18 @@ that renamed it without moving or adding anything, by its place; a name
 base does not have is a column that copy added. Every line of the table,
 on base and on both copies, is laid out in one column order, each cell
 moved with the spacing around it, so the line tiers above compare cell
-with cell. Where identity cannot say which cell goes where, the table
-merges as lines do, so a row can land in the old order under a moved
-header, asking nothing. That happens when a column was removed on either
-copy, or renamed by the copy that moved or added one, or the same new
-name was added on both; when two columns share a name; and for a line
+with cell. Where identity cannot say which cell goes where, because a column was
+removed on either copy, or renamed by the copy that moved or added one,
+or the same new name was added on both, and a copy moved the columns,
+home's table stands and the copy's added and changed rows are kept
+as plain lines under it (Paul, question 1087, answer A). Where no copy
+moved the columns, or two columns share a name, the table merges as
+lines do, so a row can land in the old order under a moved header,
+asking nothing; and so for a line
 with formatting, with a cell count that differs from its header's, with
 no closing pipe where a column is added, or outside that copy's table.
 A line with no closing pipe asks rather than misplacing, since both
-copies changed it. What the import should do for a removed or renamed
-column is Paul's question on plan 1009. Each case is pinned in `table_remap_spec` by an example whose
+copies changed it. Each such case is pinned in `table_remap_spec` by an example whose
 name ends "(residual)".
 
 ## Guidance
