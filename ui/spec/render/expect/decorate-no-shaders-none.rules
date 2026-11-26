@@ -1,0 +1,9 @@
+# Plan 186 slice 9: Bind is greyed with "none" chosen in a file with no
+# shaders -- a commit writes nothing and the panel stays. (Was
+# decorate-no-shaders-commit before DECOR-STARTERS gave the panel a starter
+# to bind.) The mode line says what the panel's hint says, not that Enter
+# adds the starter (it does not, with none chosen).
+mode DecorateBind
+binding divider none
+decorate_line divider - choose a starter - Enter binds - Esc cancels
+region panel.bind 419 249 362 204

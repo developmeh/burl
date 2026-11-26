@@ -1,4 +1,8 @@
-# Plan 186 slice 9: Bind is greyed with no shaders -- a commit writes
-# nothing and the panel stays.
-mode DecorateBind
-binding divider none
+# DECOR-STARTERS (plan 1857): Bind on the starter copies drift into the file
+# and binds the divider to it, and the mode stays up (Paul, 2026-10-06).
+# Nothing trusts the file (Paul, 2026-11-26: no new grant), so the Enable
+# banner shows and the golden paints no band.
+mode Decorate
+binding divider drift
+decorate_line divider - bound to drift - click another region, or Esc leaves
+region_count panel.bind 0

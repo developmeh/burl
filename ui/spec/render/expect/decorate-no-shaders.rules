@@ -1,6 +1,8 @@
-# Plan 186 slice 9, frame DM8: no shaders in the file. The panel still
-# opens, with only "none" and two lines saying how a shader arrives.
+# Plan 186 slice 9, frame DM8, as amended by DECOR-STARTERS (plan 1857, Paul
+# 2026-11-26): no shaders in the file. The panel opens on drift, the one
+# starter, listed under its label after "none"; the file's own list is still
+# just "none".
 mode DecorateBind
 bind_rows none (undecorated)
-decorate_line divider - this file has no shaders - Esc leaves
-region panel.bind 419 249 362 182
+decorate_line divider - choose a starter - Enter adds it to this file and binds - Esc cancels
+region panel.bind 419 249 362 204

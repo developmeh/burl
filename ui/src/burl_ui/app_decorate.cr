@@ -2,6 +2,7 @@ require "./app"
 require "./regions"
 require "./app_shader_editor"
 require "./app_edge_band"
+require "./app_bind_starters"
 require "./app_bind_preview"
 
 module Burl
@@ -84,7 +85,11 @@ module Burl
       BIND_NONE         = "none (undecorated)"
       BIND_NEW_SHADER   = "+ new shader"
       BIND_EMPTY_LINES  = ["This file carries no shaders yet. One arrives through",
-                           "burl-mcp or a theme; the shader editor comes later."]
+                           "burl-mcp or a theme."]
+      # Plan 1857 DECOR-STARTERS (Paul, 2026-11-26: starter shaders in the
+      # bind panel, drift first): burl's own shaders the file does not carry
+      # yet, listed under this label and copied in when one is bound.
+      BIND_STARTERS_LABEL = "STARTERS - burl's own, copied into this file when you bind"
 
       # --- entering and leaving -------------------------------------------
 
@@ -220,6 +225,10 @@ module Burl
         rebuild_bind_rows!
         bound = bound_shader(region)
         @bind_selected = bound ? (@bind_rows.index(bound) || 0) : 0
+        # A fresh file's panel opens on its first starter, as the approved
+        # frame draws it: "none" binds nothing there, so Enter adds the
+        # starter and binds it (Paul, 2026-11-26).
+        @bind_selected = @bind_rows.size if !bound && !bind_has_shaders? && !@bind_starters.empty?
         @mode = Mode::DecorateBind
       end
 
@@ -238,7 +247,9 @@ module Burl
       # is still there and falling back to "none" when it is not.
       private def rebuild_bind_rows! : Nil
         selected = @bind_rows[@bind_selected]?
-        @bind_rows = [nil.as(String?)] + bind_shader_names.map(&.as(String?))
+        names = bind_shader_names
+        @bind_rows = [nil.as(String?)] + names.map(&.as(String?))
+        load_bind_starters!(names)
         @bind_selected = selected.try { |s| @bind_rows.index(s) } || 0
         @bind_rows_version = @db_data_version
       end
@@ -296,7 +307,9 @@ module Burl
           return
         end
         row = (my - (y + 56)) // BIND_ROW_H
-        @bind_selected = row if row >= 0 && row < bind_selectable_rows
+        if selection = bind_selection_at_slot(row)
+          @bind_selected = selection
+        end
       end
 
       private def inside?(rect : Tuple(Int32, Int32, Int32, Int32), px : Int32, py : Int32) : Bool
@@ -308,12 +321,12 @@ module Burl
       # empty file keeps DM8's two lines and no "+ new shader": no frame
       # draws one there.
       private def bind_selectable_rows : Int32
-        bind_has_shaders? ? @bind_rows.size + 1 : 1
+        (bind_has_shaders? ? @bind_rows.size + 1 : 1) + @bind_starters.size
       end
 
       # Is the selection on "+ new shader"?
       def bind_new_row_selected? : Bool
-        bind_has_shaders? && @bind_selected == @bind_rows.size
+        bind_has_shaders? && @bind_selected == @bind_rows.size + @bind_starters.size
       end
 
       # The shader Edit and E would open: nil on "none" and on
@@ -332,7 +345,9 @@ module Burl
       # runs before the flip. A refusal keeps the panel open and says why.
       def bind_commit! : Nil
         return unless @mode == Mode::DecorateBind
-        return unless bind_has_shaders?
+        # With no shaders in the file, only a starter can be bound: "none"
+        # stays the no-op it was (Bind greyed, DM8).
+        return unless bind_has_shaders? || bind_selected_starter
         # Enter on "+ new shader" opens the editor on it: there is nothing
         # yet to bind.
         if bind_new_row_selected?
@@ -340,6 +355,15 @@ module Burl
           return
         end
         region = @decorate_picked || return
+        # A starter is copied into the file first (a write of its own, which
+        # grants no trust: the banner shows once it is in), and is then bound
+        # as the ordinary shader it has become. A refused copy says why and
+        # keeps the panel.
+        if starter = bind_selected_starter
+          return unless install_starter!(starter)
+          rebuild_bind_rows!
+          @bind_selected = @bind_rows.index(starter) || 0
+        end
         shader = @bind_rows[@bind_selected]?
         begin
           # Refuses at once on a held lock rather than waiting out the
@@ -401,7 +425,14 @@ module Burl
       # The bind panel's rows: the list, then the "current" line when the
       # file has shaders, or the two lines saying how one arrives.
       private def bind_panel_line_count : Int32
-        bind_has_shaders? ? @bind_rows.size + 2 : 1 + BIND_EMPTY_LINES.size
+        starters = @bind_starters.empty? ? 0 : @bind_starters.size + 1
+        if bind_has_shaders?
+          @bind_rows.size + starters + 2
+        elsif starters > 0
+          @bind_rows.size + starters + 1
+        else
+          1 + BIND_EMPTY_LINES.size
+        end
       end
 
       # DM5/DM8: 360 wide, its left edge 40 past the tree's divider and its
@@ -527,54 +558,8 @@ module Burl
         record_thin_outline("panel.bind.border", x, y, w, h)
         draw_text("BIND A SHADER TO", x + 12, y + 10, 12, Palette.muted)
         draw_text(@decorate_picked || "", x + 12, y + 28, 16, Palette.text)
-        ry = y + 56
-        if bind_has_shaders?
-          @bind_rows.each_with_index do |row, i|
-            label = row || BIND_NONE
-            if i == @bind_selected
-              Raylib.draw_rectangle(x + 8, ry, w - 16, BIND_ROW_H, HIGHLIGHT)
-            end
-            draw_text(label, x + 16, ry + 4, 14, i == @bind_selected ? Chrome.ink : Palette.text)
-            draw_bind_hint(x, w, ry) if row && bind_untrusted_hint?
-            ry += BIND_ROW_H
-          end
-          # SE1: "+ new shader" ends the list.
-          if bind_new_row_selected?
-            Raylib.draw_rectangle(x + 8, ry, w - 16, BIND_ROW_H, HIGHLIGHT)
-          end
-          draw_text(BIND_NEW_SHADER, x + 16, ry + 4, 14, bind_new_row_selected? ? Chrome.ink : Palette.link)
-          ry += BIND_ROW_H
-          current = @decorate_picked.try { |r| bound_shader(r) } || "none"
-          draw_text("current: #{current}#{bind_preview_note}", x + 16, ry + 5, 12, Palette.muted)
-        else
-          Raylib.draw_rectangle(x + 8, ry, w - 16, BIND_ROW_H, HIGHLIGHT)
-          draw_text(BIND_NONE, x + 16, ry + 4, 14, Chrome.ink)
-          BIND_EMPTY_LINES.each do |line|
-            ry += BIND_ROW_H
-            draw_text(line, x + 16, ry + 5, 12, Palette.muted)
-          end
-        end
-        bx, by, bw, bh = bind_button_rect
-        if bind_has_shaders?
-          Raylib.draw_rectangle(bx, by, bw, bh, Palette.link)
-          draw_text("Bind", bx + (bw - measure_text("Bind", 12)) // 2, by + 4, 12, Palette.background)
-        else
-          Raylib.draw_rectangle(bx, by, bw, bh, Chrome.rule)
-          draw_text("Bind", bx + (bw - measure_text("Bind", 12)) // 2, by + 4, 12, Chrome.hint)
-        end
-        cx, cy, cw, ch = bind_cancel_rect
-        draw_thin_outline(cx, cy, cw, ch, Chrome.border)
-        draw_text("Cancel", cx + (cw - measure_text("Cancel", 12)) // 2, cy + 4, 12, Palette.text)
-        if bind_has_shaders?
-          # SE1: Edit, live on any row but "none".
-          ex, ey, ew, eh = bind_edit_rect
-          live = bind_new_row_selected? || !bind_selected_shader.nil?
-          draw_thin_outline(ex, ey, ew, eh, Chrome.border)
-          draw_text("Edit", ex + (ew - measure_text("Edit", 12)) // 2, ey + 4, 12, live ? Palette.text : Chrome.hint)
-          draw_text("E edits it", x + 12, by + 4, 12, Palette.muted)
-        else
-          draw_text("Enter binds - Esc cancels", x + 12, by + 4, 12, Palette.muted)
-        end
+        draw_bind_rows(x, y, w)
+        draw_bind_buttons(x)
       end
 
       # The mode line's words, or nil when the footer shows the file.
@@ -586,7 +571,15 @@ module Burl
           if preview = bind_preview_shader
             return "#{region} - previewing #{preview} - Enter binds it - Esc puts it back as it was"
           end
-          return bind_has_shaders? ? "#{region} - choose a shader - E edits it - Enter binds - Esc cancels" : "#{region} - this file has no shaders - Esc leaves"
+          return "#{region} - choose a shader - E edits it - Enter binds - Esc cancels" if bind_has_shaders?
+          # With "none" chosen the panel's own hint is "Enter binds - Esc
+          # cancels" (Bind greyed), and the mode line says the same: it must
+          # not promise an add that Enter will not do.
+          unless @bind_starters.empty?
+            return "#{region} - choose a starter - Enter adds it to this file and binds - Esc cancels" if bind_selected_starter
+            return "#{region} - choose a starter - Enter binds - Esc cancels"
+          end
+          return "#{region} - this file has no shaders - Esc leaves"
         end
         return DECORATE_PANELS_LINE if decorate_panels_open?
         current = decorate_current
