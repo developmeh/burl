@@ -66,6 +66,8 @@ Settings > Tracing... sends timing data to an OpenTelemetry collector you name. 
 
 F10 > Decorate, the row after Settings, enters Decorate mode, which binds one of a notebook's shaders to a part of the window. Point at a part of the window to name it, click to pick it, and choose a shader to bind. Esc leaves.
 
+A notebook with no shaders of its own still has something to choose. The bind panel lists burl's starter shaders under the label STARTERS, each with a few words on how it looks (today one, `drift`, a slow wandering line with grain). Bind on a starter copies it into the notebook under its own name and binds it; from then on it is an ordinary shader of that notebook, and you can edit it. Once a notebook has any shader the starters are no longer listed. Copying a starter does not trust the notebook: the strip below appears, and Enable shaders has to be pressed before the shader draws.
+
 A notebook that carries shaders you have not trusted shows a strip at the bottom of the window: they are code from whoever made it, and they run on your GPU. Enable shaders trusts that notebook; Not now hides the strip for the session.
 
 ## Questions this page answers
