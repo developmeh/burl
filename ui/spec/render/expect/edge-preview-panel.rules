@@ -1,0 +1,3 @@
+# Plan 1857 PREVIEWCASCADE: `panel` is picked and drift is selected, nothing is bound.
+# Every panel's border previews, so the bind panel's own border is a band before Bind.
+edge_look panel.bind.border bent
