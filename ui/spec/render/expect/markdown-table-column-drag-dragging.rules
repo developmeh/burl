@@ -1,0 +1,14 @@
+# Plan 1009, frame D4 (as built, REVIEW 1849 option pending): the column
+# Due held over the slot before Status. Its old place is a dashed outline,
+# a blue bar marks the slot, the column follows, and the line under the
+# table says where it is going. Nothing is written until the drop.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+format markdown
+body_text # Release tracker\n\n| Version | Status | Owner | Due |\n| --- | --- | --- | --- |\n| v1.69.0 | open | burl-fb | 2026-11-07 |\n| v1.68.1 | done | Paul | 2026-11-01 |\n| tables | open | lane-tbl | 2026-11-14 |\n| boards | blocked | lane-brd | 2026-11-21 |\n
+# Plan 1009, TABLE-TOTALS (2026-11-20): the line of muted Σ is the strip
+# under the table's columns (frame totals-control).
+body_drawn Release tracker\n\n4 rows   -   ^ or v beside a name sorts by itfilter:[ + row ][ + column ]\nVersionStatusOwnerDue^v^v^v^v\nv1.69.0openburl-fb2026-11-07\nv1.68.1donePaul2026-11-01\ntablesopenlane-tbl2026-11-14\nboardsblockedlane-brd2026-11-21\nΣΣΣΣ\nmoving column "Due" before "Status" - release to drop, Esc to cancel
+footer_save unsaved - autosave in 5s

@@ -428,7 +428,7 @@ module Burl
         reverted = answered.edits.map { |e| BurlMd::Edit.new(e.line, e.after, e.before) }
         return false unless write_question_edits!(body_text, reverted)
         @undone_answer = LastAnswer.new(answered.note_id, answered.edits, body_text, answered.generation, answered.what)
-        say_status!(answered.what == "column" ? Footer::COLUMN_UNDONE : Footer::ANSWER_UNDONE)
+        say_status!(answered.what.starts_with?("column") ? Footer::COLUMN_UNDONE : Footer::ANSWER_UNDONE)
         true
       end
 

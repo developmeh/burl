@@ -1377,9 +1377,12 @@ module Burl
         # `@actions` or was never put on the span -- so its half is just
         # "is there one here".
         wanted = ((hovered = ref) ? followable_link?(hovered) : false) || !action.nil?
-        return if wanted == @body_link_cursor
+        # A table column's name, or a column being dragged, takes the grab
+        # cursor instead of the hand (app_table_column_drag.cr).
+        grab = !blocked && table_column_grab_cursor?(action)
+        return if wanted == @body_link_cursor && !table_grab_cursor_changed?(grab)
         @body_link_cursor = wanted
-        Raylib.set_mouse_cursor((wanted ? Raylib::MouseCursor::PointingHand : Raylib::MouseCursor::Default).value)
+        Raylib.set_mouse_cursor(table_cursor_for(grab, wanted).value)
       end
 
       # Does this link point at nothing, as of the last time the
@@ -3505,6 +3508,8 @@ module Burl
           draw_matrix_drag
           # Plan 1009's row drag, for the same reason (app_table_drag.cr).
           draw_table_row_drag
+          # ...and its column drag (app_table_column_drag.cr).
+          draw_table_column_drag
           # ...and the cells a sum left out, while its line is pointed at
           # (app_table_totals.cr).
           draw_table_total_left_out

@@ -1,0 +1,13 @@
+# Plan 1009, TABLE-DRAG while filtered: a column's place does not depend on
+# the rows drawn, so filtered to "open", Version dropped before Due moves
+# that cell on every line of the table, the two hidden rows included.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+format markdown
+body_text # Release tracker\n\n| Status | Owner | Version | Due |\n| --- | --- | --- | --- |\n| open | burl-fb | v1.69.0 | 2026-11-07 |\n| done | Paul | v1.68.1 | 2026-11-01 |\n| open | lane-tbl | tables | 2026-11-14 |\n| blocked | lane-brd | boards | 2026-11-21 |\n
+# Plan 1009, TABLE-TOTALS (2026-11-20): the line of muted Σ is the strip
+# under the table's columns (frame totals-control).
+body_drawn Release tracker\n\n2 of 4 rows   -   ^ or v beside a name sorts by it\nfilter:open[ + row ][ + column ]\nStatusOwnerVersionDue^v^v^v^v\nopenburl-fbv1.69.02026-11-07\nopenlane-tbltables2026-11-14\nΣΣΣΣ\n2 rows hidden by the filter. The note's text is unchanged.
+footer_save unsaved - autosave in 5s
