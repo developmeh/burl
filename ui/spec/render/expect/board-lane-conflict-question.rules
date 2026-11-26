@@ -1,0 +1,23 @@
+# Plan 1009 slice 17, BOARD-MOVE-MERGE, review 1846 item 1: the dialog for
+# a card both copies moved to different lanes. The copy put the card in
+# Doing, home in Done; it started in Todo.
+mode Conflicts
+conflicts_queued 1
+conflict_index 0
+conflict_note Release board
+conflict_scalar false
+
+# The sides are lanes, because a move edits no text: base is where the card
+# was when the copy was made, mine where it is here, theirs where the copy
+# put it.
+conflict_subject Release board - a card in two lanes: cut the v1.69 notes
+conflict_base Todo
+conflict_mine Done
+conflict_theirs Doing
+
+# Both buttons name a lane, and there is no Edit... (a card is moved, not typed).
+conflict_answers Keep in Done / Keep in Doing
+conflict_cell_note Both moved this card. Choosing puts it at the end of that lane; nothing else on the board changes.
+
+# The card stays in home's lane (Done) until the row is answered.
+boards Todo[tables: burl-md reads rows] Doing[boards: draw the lanes; record the goldens] Done[fork guidance read-only; cut the v1.69 notes]

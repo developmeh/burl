@@ -1,0 +1,13 @@
+# Plan 1009 slice 17, review 1846 item 2: home moved the card again after
+# the import (Done to Todo), so keeping the copy's lane is refused, naming
+# where the card is now and where the import left it. The refusal takes
+# the place of the three lanes.
+mode Conflicts
+conflicts_queued 1
+conflict_index 0
+conflict_subject Release board - a card in two lanes: cut the v1.69 notes
+conflict_answers Keep in Done / Keep in Doing
+conflict_refusal This card is now in Todo, not Done as the import left it: home has moved it since. Move it by hand, then keep home's to retire this conflict.
+
+# Nothing was written: the card is where home last put it.
+boards Todo[tables: burl-md reads rows; cut the v1.69 notes] Doing[boards: draw the lanes; record the goldens] Done[fork guidance read-only]

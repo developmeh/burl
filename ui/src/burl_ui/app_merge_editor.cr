@@ -113,7 +113,7 @@ module Burl
       # so there is nothing here for this mode to open.
       def open_merge_editor! : Nil
         conflict = current_conflict || return
-        return if conflict.scalar?
+        return if conflict.scalar? || conflict.lane
 
         base_chars = (conflict.base_text || "").chars
         mine_text = conflict.mine_text || ""

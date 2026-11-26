@@ -338,7 +338,11 @@ module Burl
       # An added row's cell in a column the other copy removed (review 1823):
       # which side, "mine" or "theirs", holds the text. `column` names the
       # removed column; the sides' texts are the cell and a sentence.
-      held_side : String? = nil do
+      held_side : String? = nil,
+      # A card both copies moved to different lanes (plan 1009,
+      # BOARD-MOVE-MERGE): the three lanes, by name and heading. The three
+      # texts above are the card's own line, equal on every side.
+      lane : LaneSides? = nil do
       def scalar? : Bool
         scalar
       end
@@ -470,6 +474,13 @@ module Burl
       base_line = base_h.try { |h| db.merkle.block_object(h).text }
       mine_at_drain = mine_h.try { |h| db.merkle.block_object(h).text }
       mine_line = mine_h.try { live_text || mine_at_drain }
+      # A row whose three sides are one line is not a text conflict. It is
+      # a card moved to two lanes when that line is a card on the copy's
+      # board (`#lane_sides`); the texts shown stay the line's own.
+      if lane_row = lane_pending(db, id, import_id, note_sid, title, block_sid, view, base_h, mine_h, theirs_h,
+           base_line, mine_line, theirs_b, created, set, cell)
+        return lane_row
+      end
       table_row = set == "body" ? (tables[note_sid] ||= live_table_rows(db, note_sid))[block_sid]? : nil
       if cell
         # The column is the one the drain asked about, named from its own
@@ -684,6 +695,7 @@ module Burl
                             "it differs by field (title/icon/format/parent), not by a " \
                             "single span of text; resolve with Mine or Theirs instead")
           end
+          refuse_typed_lane!(id, row)
           if row.view?
             raise Error.new("Edited does not apply to smart view clause conflict #{id} — " \
                             "a clause is a structured value, and a text box can produce a " \
@@ -788,6 +800,8 @@ module Burl
       elsif resolution.theirs?
         if row.scalar?
           apply_scalars!(db, conn, row)
+        elsif row.lane
+          lane_move!(conn, row)
         elsif cell = row.cell
           write_line!(conn, row, cell_line(db, conn, row, cell, row.theirs_text), nil, typed: false)
         elsif row.guidance?
@@ -807,53 +821,6 @@ module Burl
         end
         sync_incoming_links!(conn, row) unless row.guidance?
       end
-    end
-
-    # The row as it is now with one cell set to `text`, which is source
-    # (escaped already). Only that cell changes: the drain already merged
-    # the row's other cells, and home may have edited them since (R2:
-    # "Choosing changes Owner only.").
-    #
-    # The cell is stored by its index at the drain, and a later move of
-    # the table's columns (by hand, or by an import's `TableRemap`) makes
-    # that index name another column. So the column is named from the
-    # drain's own tree and found by that name in the live table
-    # (`#live_index`). Before 2026-11-20 the index was used as it stood,
-    # guarded by value only, and a move that left an equal value there
-    # (two empty cells) wrote theirs under the moved-in column (plan 1009
-    # backlog; burl-support's F2, 2026-11-16).
-    #
-    # Refused, rather than written by position, when that column cannot
-    # be found: the drain's tree is no longer kept (a compaction collects
-    # it), or the column is gone or its name is repeated. Then, as
-    # before, refused unless the cell still holds the value home's row
-    # had at the drain: home editing it since is shown as mine, and the
-    # row is the person's to edit by hand.
-    private def self.cell_line(db : Database, conn : DB::Connection, row : Pending, cell : Int32,
-                               text : String) : String
-      live = conn.query_one?("SELECT text FROM blocks WHERE stable_id = :sid", row.block_stable_id, as: String)
-      raise Error.new("conflict #{row.id} is about a table row this note no longer holds") unless live
-      drain_row = drain_table_rows(db, row.import_id, row.note_stable_id).try(&.[row.block_stable_id]?)
-      column = row.column || "cell #{cell + 1}"
-      unless drain_row
-        raise Error.new("the import's own copy of this table is no longer kept, so which column #{column} " \
-                        "was cannot be checked. Edit the row by hand, then keep mine to retire this conflict")
-      end
-      at = live_index(drain_row, live_table_rows(conn, row.note_stable_id)[row.block_stable_id]?, cell)
-      unless at
-        raise Error.new("#{column} is no longer a column of this table, or its name is repeated. " \
-                        "Edit the row by hand, then keep mine to retire this conflict")
-      end
-      drained = conn.query_one?("SELECT mine_hash FROM merge_conflicts WHERE id = :id", row.id, as: Bytes?)
-      at_drain = drained.try { |h| BurlMd::TableSource.cell(db.merkle.block_object(Merkle.hex(h)).text, cell) }
-      now = BurlMd::TableSource.cell(live, at)
-      unless now && now == at_drain
-        found = now ? "now reads #{now.inspect}" : "is gone"
-        raise Error.new("#{column} in this row #{found}, not #{at_drain.inspect} as the import left it: " \
-                        "home has edited that cell since. Edit the row by hand, " \
-                        "then keep mine to retire this conflict")
-      end
-      BurlMd::TableSource.replace(live, at, text).not_nil!
     end
 
     # A body line a resolution writes, and who it is recorded as (plan 411,

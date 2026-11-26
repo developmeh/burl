@@ -87,6 +87,13 @@ module Burl
       CONFLICT_NOTE_MAX_LINES =  2
       CONFLICT_COLUMNS_DIFFER = "The copies' columns differ, so this row is chosen whole."
 
+      # The muted sentence under a card's three lanes (review 1846, item 1).
+      CONFLICT_LANE_NOTE = "Both moved this card. Choosing puts it at the end of that lane; " \
+                           "nothing else on the board changes."
+      # A card's list marker and checkbox, which the dialog's subject drops
+      # to name the card by its words.
+      CARD_MARKER = /\A\s*[-*+]\s*\[[ xX]\]\s*/
+
       # The queue as it was when the panel opened, and which row of it is
       # on screen.
       #
@@ -555,7 +562,7 @@ module Burl
             # three-way diff to open, so the key does nothing rather than
             # opening a mode with nothing in it.
             c = current_conflict
-            next false if c.nil? || c.scalar? || c.attachment?
+            next false if c.nil? || c.scalar? || c.attachment? || c.lane
           end
           fire!(row)
           true
@@ -687,7 +694,8 @@ module Burl
             draw_conflict_sides(conflict, x, row, text_w)
           end
         else
-          draw_text("cannot take theirs", x + CONFLICT_PAD, row, MENU_FONT_SIZE, Palette.muted)
+          draw_text(conflict.lane ? "cannot keep it in #{conflict.lane.not_nil!.theirs}" : "cannot take theirs",
+            x + CONFLICT_PAD, row, MENU_FONT_SIZE, Palette.muted)
           row += ROW_HEIGHT
           refusal.each do |line|
             draw_text(line, x + CONFLICT_PAD, row, MENU_FONT_SIZE, Palette.text)
@@ -782,7 +790,9 @@ module Burl
       # column (R2).
       def conflict_subject(conflict : Burl::Conflicts::Pending) : String
         kind =
-          if conflict.scalar?
+          if conflict.lane
+            "a card in two lanes: #{conflict.theirs_text.sub(CARD_MARKER, "")}"
+          elsif conflict.scalar?
             "note fields"
           elsif conflict.attachment?
             "one attachment"
@@ -818,6 +828,12 @@ module Burl
       # changed, U4 leaves out a sibling already answered). Empty for any
       # other row.
       def conflict_cell_note_lines(conflict : Burl::Conflicts::Pending) : Array(String)
+        if conflict.lane
+          _, _, w, _ = conflict_panel_bounds
+          return Footer.wrap(CONFLICT_LANE_NOTE, w - 2 * CONFLICT_PAD, CONFLICT_NOTE_MAX_LINES) do |s|
+            measure_text(s, CONFLICT_NOTE_FONT_SIZE)
+          end
+        end
         return [] of String unless cell = conflict.cell
         _, _, w, _ = conflict_panel_bounds
         Footer.wrap(conflict_cell_note(conflict, cell), w - 2 * CONFLICT_PAD, CONFLICT_NOTE_MAX_LINES) do |s|
@@ -869,7 +885,7 @@ module Burl
         # `Keep mine`/`Take theirs`, not a replacement of them.
         # An attachment row has two as well (ADR-0055): bytes have no
         # three-way text to edit.
-        count = conflict.scalar? || conflict.attachment? ? 2 : 3
+        count = conflict.scalar? || conflict.attachment? || conflict.lane ? 2 : 3
         keep, take_label = conflict_button_labels(conflict)
         @actions["conflict-keep-mine"].call if Raygui.button(conflict_button_bounds(0, count), keep) != 0
         # Disabled while theirs' bytes are absent. `GuiSetState`, not
@@ -909,11 +925,21 @@ module Burl
       # The two answers' labels. A same-file row's are the two names, as
       # REVIEW 1538 draws them (`Keep same-x.txt`, `Use same-y.txt`).
       def conflict_button_labels(conflict : Burl::Conflicts::Pending) : {String, String}
+        if lane = conflict.lane
+          return {lane_button(lane.mine), lane_button(lane.theirs)}
+        end
         if conflict_same_file?(conflict)
           {"Keep #{conflict.attachment_mine.not_nil!.filename}", "Use #{conflict.attachment_theirs.not_nil!.filename}"}
         else
           {"Keep mine", "Take theirs"}
         end
+      end
+
+      # A lane row's button: the lane the card would stay or go to. A lane
+      # whose name is unknown (the import's own copy of the board is no
+      # longer kept) leaves the plain label.
+      private def lane_button(name : String?) : String
+        name ? "Keep in #{name}" : "Keep mine"
       end
 
       # Whether `conflict` is the same bytes under two names: both sides
@@ -931,6 +957,13 @@ module Burl
       # frame draws it. The frame's "…" is `Footer::ELLIPSIS`, as the
       # footer spells every one.
       def conflict_side_text(conflict : Burl::Conflicts::Pending, side : String) : String?
+        if lane = conflict.lane
+          return case side
+          when "base" then lane.base
+          when "mine" then lane.mine
+          else             lane.theirs
+          end
+        end
         unless conflict.attachment?
           return case side
           when "base" then conflict.base_text
