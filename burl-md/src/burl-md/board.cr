@@ -257,10 +257,51 @@ module BurlMd
       landed = read(lines.join('\n')).find { |b| b.line == board.line }
         .try(&.columns.flat_map(&.cards).find { |c| c.line == card.line })
       unless landed && landed.placed? && landed.column.try { |c| key(c) } == key(name)
+        # Which is at fault, the name or the card's line? A plain name that
+        # reads back on this same card clears the card (burl-support,
+        # 2026-10-31; Plan 1009 BOARDTEXT). When even that one does not, the
+        # card's first line leaves every pair unread, so the sentence says
+        # that and names the construct, and does not blame the column.
+        unless pair_reads_back?(lines, board, card, "boardtextprobe")
+          raise Error.new("this card cannot be moved: its first line opens #{open_construct(card.raw)} " \
+                          "that its next line closes, so a col: pair added to it would not be read. " \
+                          "Edit the card's line, then move it.")
+        end
         raise Error.new("a column named #{column.strip.inspect} cannot be written as a col: pair " \
                         "on this card: written, it would not read back as one")
       end
       [Edit.new(card.line, card.raw, after)]
+    end
+
+    # Whether the pair *name* names, written on *card*'s line as `.move`
+    # writes it, reads back as placing the card there.
+    private def self.pair_reads_back?(lines : Array(String), board : Board, card : Card, name : String) : Bool
+      probe = lines.dup
+      pair = "col:#{name}"
+      probe[card.line] =
+        if at = card.pair
+          card.raw[0, at[0]] + pair + card.raw[at[1]..]
+        else
+          ending = card.raw.ends_with?('\r') ? "\r" : ""
+          card.raw.rchop('\r').rstrip + " #{pair}" + ending
+        end
+      landed = read(probe.join('\n')).find { |b| b.line == board.line }
+        .try(&.columns.flat_map(&.cards).find { |c| c.line == card.line })
+      !!(landed && landed.placed? && landed.column.try { |c| key(c) } == key(name))
+    end
+
+    # What *raw*, a card's first line, opens and leaves open, for the
+    # sentence that says why no pair can be added to it.
+    private def self.open_construct(raw : String) : String
+      if raw.count('`').odd?
+        "a code span"
+      elsif raw.includes?("<!--") && !raw.includes?("-->")
+        "an HTML comment"
+      elsif raw.count('[') > raw.count(']') || raw.includes?("](") && !raw.includes?(")")
+        "a link"
+      else
+        "markup"
+      end
     end
 
     # *card* moved to the column named *column*, just above *before* there
