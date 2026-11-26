@@ -1,0 +1,49 @@
+import co.burl.droid.LinkSearch
+import co.burl.droid.LinkWords
+
+// Run by the APK's build (android/flake-module.nix): a failure stops the
+// APK from being built. Which notebook a burl link opens in (plan 1507,
+// LINKALL; Paul, 2026-11-26: "the open notebook should win").
+fun main() {
+    var failures = 0
+    fun check(what: String, got: Any?, want: Any?) {
+        if (got != want) { failures++; println("FAIL: $what: got <$got>, want <$want>") } else println("ok: $what")
+    }
+
+    val ids = listOf("nb1", "nb2", "nb3")
+
+    // The open notebook wins, even when another holds the note too.
+    check("the open notebook wins when it holds the note",
+        LinkSearch.pick(ids, "nb2") { it == "nb2" || it == "nb1" }, "nb2")
+    // Otherwise the first, in the order they were added, that does.
+    check("another notebook opens it when the open one does not",
+        LinkSearch.pick(ids, "nb1") { it == "nb3" }, "nb3")
+    check("the first holder in the index order, when two others hold it",
+        LinkSearch.pick(ids, "nb1") { it != "nb1" }, "nb2")
+    check("none holds it", LinkSearch.pick(ids, "nb1") { false }, null)
+    check("no notebooks", LinkSearch.pick(emptyList(), null) { true }, null)
+    // The open one is asked first, and nobody is asked after a holder is found.
+    val asked = mutableListOf<String>()
+    LinkSearch.pick(ids, "nb2") { asked.add(it); it == "nb3" }
+    check("asked the open notebook first, then the rest in order, and stopped at the holder", asked, listOf("nb2", "nb1", "nb3"))
+    // An open id the index does not hold is ignored, not asked.
+    val asked2 = mutableListOf<String>()
+    LinkSearch.pick(ids, "nb9") { asked2.add(it); false }
+    check("an open id outside the index is not asked", asked2, ids)
+
+    // A link with no notebook open (a cold start, or a copy that has not loaded):
+    // still searched, and the toast "no copy yet" is only for a phone with none.
+    check("no notebooks at all", LinkSearch.find(emptyList(), null) { true }, LinkSearch.Found.NoNotebooks)
+    check("none open, the second holds it", LinkSearch.find(ids, null) { it == "nb2" }, LinkSearch.Found.In("nb2"))
+    check("none open, the first holder in order opens", LinkSearch.find(ids, null) { it != "nb1" }, LinkSearch.Found.In("nb2"))
+    check("the open one wins when it holds the note", LinkSearch.find(ids, "nb3") { true }, LinkSearch.Found.In("nb3"))
+    check("notebooks on the phone, none holds it", LinkSearch.find(ids, null) { false }, LinkSearch.Found.Nowhere(3))
+
+    // The not-found screen claims nothing the app has not checked.
+    check("the not-found title", LinkWords.MISSING_TITLE, "This note is not on this phone")
+    check("one notebook", LinkWords.missingLine(1), "The notebook on this phone does not hold it. A sync may bring it, if it is newer than the last one.")
+    check("several notebooks", LinkWords.missingLine(3), "None of the 3 notebooks on this phone holds it. A sync may bring it, if it is newer than the last one.")
+
+    if (failures > 0) { println("$failures failed"); System.exit(1) }
+    println("all passed")
+}

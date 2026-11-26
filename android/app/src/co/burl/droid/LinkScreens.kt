@@ -19,7 +19,7 @@ import android.widget.TextView
 // android-open-link.svg: "Opened from a link" and the address above the
 // page, the note's title under it, and the linked line highlighted in the
 // page (HIGHLIGHT_JS). android-link-missing.svg: the same strip, then
-// "This note is not in your copy" with Sync and Back to the tree. And the
+// "This note is not on this phone" with Sync and Back to the tree. And the
 // paste box behind the drawer's "Open a burl link…" (Paul, 2026-11-19, on
 // note 1564: "Paste box, prefilled"), which no frame draws: a small box
 // with a paste field, filled when the clipboard holds a link, and Open.
@@ -50,7 +50,7 @@ class LinkScreens(private val a: Activity, private val s: Screens) {
     }
 
     // android-link-missing.svg, under `bar`.
-    fun missing(bar: View, link: BurlLink, sentence: String, home: String,
+    fun missing(bar: View, link: BurlLink, notebooks: Int, home: String,
                 onSync: (() -> Unit)?, onTree: () -> Unit): View {
         val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Palette.BG) }
         col.addView(bar)
@@ -60,8 +60,8 @@ class LinkScreens(private val a: Activity, private val s: Screens) {
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(s.dp(40), s.dp(132), s.dp(40), 0)
         }
-        body.addView(s.text("This note is not in your copy", 18f, bold = true, gravity = Gravity.CENTER))
-        body.addView(s.text("$sentence The note may be newer than that, or it may live in another notebook.",
+        body.addView(s.text(LinkWords.MISSING_TITLE, 18f, bold = true, gravity = Gravity.CENTER))
+        body.addView(s.text(LinkWords.missingLine(notebooks),
             14f, Palette.MUTED), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = s.dp(18) })
         if (onSync != null) body.addView(pill("Sync with $home now", primary = true, onSync), pillLp(top = 42))

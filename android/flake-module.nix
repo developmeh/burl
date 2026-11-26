@@ -269,6 +269,9 @@
             app/src/co/burl/droid/SyncWords.kt app/src/co/burl/droid/Gestures.kt app/src/co/burl/droid/TreeModel.kt \
             app/src/co/burl/droid/BurlLink.kt app/src/co/burl/droid/Patterns.kt test/MobileTest.kt -d mobile-test.jar
           java -cp mobile-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar MobileTestKt
+          # LINKALL: which notebook a burl link opens in.
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/LinkSearch.kt test/LinkSearchTest.kt -d linksearch-test.jar
+          java -cp linksearch-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar LinkSearchTestKt
           # DROID-MULTI: the notebook index and the words of m1-m6 and m3r.
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/Notebooks.kt app/src/co/burl/droid/Found.kt \
             app/src/co/burl/droid/Patterns.kt test/NotebooksTest.kt -d notebooks-test.jar
