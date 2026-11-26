@@ -4,3 +4,8 @@
 mode HeldForks
 held_forks_rows Welcome | served 2026-11-19 21:12 · never drained | holds 293 B · the newest: a phone likely holds it ; Second root note | served 2026-11-18 21:12 · drained 2026-11-18 21:40 | holds 517 B
 held_forks_confirm
+# panel.held_forks.border: four rectangles, one per side (plan 1857, DECOR-BORDERS; #250 AC 8).
+region panel.held_forks.border 280 40 440 1
+region panel.held_forks.border 280 639 440 1
+region panel.held_forks.border 280 41 1 598
+region panel.held_forks.border 719 41 1 598

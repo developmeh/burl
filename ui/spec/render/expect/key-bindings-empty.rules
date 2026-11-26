@@ -9,3 +9,8 @@ covered_by_design context.header_rule panel.key_bindings 1
 # The selected row, by mode and action (app_key_bindings.cr): the filter matches nothing, so no row.
 kb_selected none
 covered_by_design body.path panel.key_bindings 1
+# panel.key_bindings.border: four rectangles, one per side (plan 1857, DECOR-BORDERS; #250 AC 8).
+region panel.key_bindings.border 8 8 784 1
+region panel.key_bindings.border 8 421 784 1
+region panel.key_bindings.border 8 9 1 412
+region panel.key_bindings.border 791 9 1 412

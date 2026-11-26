@@ -10,3 +10,8 @@ mode Composition
 region panel.composition 599 149 438 204
 region_count panel.composition 1
 region_count frame_view 1
+# panel.composition.border: four rectangles, one per side (plan 1857, DECOR-BORDERS; #250 AC 8).
+region panel.composition.border 600 150 436 1
+region panel.composition.border 600 351 436 1
+region panel.composition.border 600 151 1 200
+region panel.composition.border 1035 151 1 200

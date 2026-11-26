@@ -9,3 +9,8 @@ region_count panel.bell.tab 3
 region_count panel.bell.row 1
 region_count panel.bell.turn_on 0
 footer_save unsaved - autosave in 5s
+# panel.bell.border: four rectangles, one per side (plan 1857, DECOR-BORDERS; #250 AC 8).
+region panel.bell.border 559 632 440 1
+region panel.bell.border 559 775 440 1
+region panel.bell.border 559 633 1 142
+region panel.bell.border 998 633 1 142

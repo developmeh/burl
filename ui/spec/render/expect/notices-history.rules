@@ -15,3 +15,11 @@ covered_by_design body.path panel.notices 1
 covered_by_design context.rule panel.notices 1
 covered_by_design context.header_rule panel.notices 1
 covered_by_design tree.guidance_mark panel.notices 2
+# panel.notices.border: four rectangles, one per side (plan 1857, DECOR-BORDERS; #250 AC 8).
+region panel.notices.border 50 16 700 1
+region panel.notices.border 50 413 700 1
+region panel.notices.border 50 17 1 396
+region panel.notices.border 749 17 1 396
+# panel.notices.rule: the one rule under the panel's title. Named here because
+# the edge spec found it promised and asserted by no scenario.
+region panel.notices.rule 50 54 700 1

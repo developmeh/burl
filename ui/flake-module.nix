@@ -2636,6 +2636,14 @@
           # 2026-11-18). That spec asserts it finds the two seeds, so a
           # `src` that drops this directory again fails it rather than
           # passing over an empty list.
+          #
+          # The second exception, `spec/render/expect/`: the `.rules`
+          # files, which `region_edges_named_spec.cr` reads to fail on a
+          # promised edge no scenario asserts (plan 1857, DECOR-BORDERS).
+          # It costs what #239 avoided: editing a `.rules` now reruns this
+          # spec check as well. That spec asserts it finds
+          # `panel.settings.border` in them, so a `src` that drops the
+          # directory fails it rather than passing over an empty set.
           src = lib.fileset.toSource {
             root = ./.;
             fileset = lib.fileset.unions [
@@ -2643,6 +2651,7 @@
                 (lib.fileset.unions (uiCode ++ [ ./spec ]))
                 ./spec/render)
               ./spec/render/seed
+              ./spec/render/expect
             ];
           };
           # openssh: identity_app_spec (plan 411 ID1-ROOT) runs a real ssh-agent
