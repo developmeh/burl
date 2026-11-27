@@ -2203,6 +2203,7 @@ module Burl
       # child while it holds PATH, and adopts the file itself
       # (`Fork.adopt!`). Absent and `=true` stamp, as before.
       if boolean(opts, "stamp") == false
+        require_notebook_file!(path)
         reader = open_source(path)
         begin
           note = resolve_note(Notes.new(reader.db), note_arg)
@@ -2523,14 +2524,42 @@ module Burl
       end
     end
 
-    # A file that exists, has bytes, and does not start with SQLite's
-    # header is not a notebook. An empty file passes, as it always did:
-    # SQLite reads it as an empty database. A missing file is not this
-    # check's to report (`Database::NotFoundError` says it).
+    # A file that exists and is not a burl notebook gets `NotANotebook`
+    # before any verb opens it (NOTBURL, plan 412). Three shapes:
+    #
+    #   - no bytes: SQLite reads it as an empty database, and the opens
+    #     below would migrate it into a new notebook, so a verb that was
+    #     handed it by mistake wrote to it;
+    #   - bytes without SQLite's header: text, or some other format;
+    #   - SQLite's header and no `notes` table. Only a file stamped
+    #     `user_version` 0 is asked: a notebook is stamped from v1 on, and
+    #     a v0 notebook is the one old shape that still has the table, so
+    #     the table is what tells it from any other SQLite file.
+    #
+    # A missing file is not this check's to report
+    # (`Database::NotFoundError` says it). `create` never calls this: an
+    # empty or missing file is what it makes a notebook of.
     def self.require_notebook_file!(path : String, purpose : String = "read") : Nil
       return unless File.file?(path)
-      return if File.size(path).zero?
-      raise NotANotebook.new(path, purpose) unless Migrate.stamped_version(path)
+      stamped = File.size(path).zero? ? nil : Migrate.stamped_version(path)
+      raise NotANotebook.new(path, purpose) unless stamped
+      raise NotANotebook.new(path, purpose) if stamped.zero? && !v0_notes_table?(path)
+    end
+
+    # Whether a file stamped 0 has a `notes` table, asked through the
+    # read-only handle `.with_source` uses, so nothing is written. When
+    # SQLite cannot answer (busy, hot journal, unwritable folder) this says
+    # yes and leaves the verb's own open to name the real reason, in its
+    # own typed line.
+    private def self.v0_notes_table?(path : String) : Bool
+      db = open_source(path)
+      begin
+        db.db.scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'notes'").as(Int64) > 0
+      ensure
+        db.close
+      end
+    rescue SQLite3::Exception
+      true
     end
 
     # PATH for a verb that only reads it: opened `.with_source`, never
