@@ -517,10 +517,10 @@ module Burl
     # change. PURPOSE is what the verb does with it: `report` compares,
     # every other verb reads.
     class NotANotebook < Exception
-      def initialize(path : String, purpose : String = "read")
-        super("#{path} is not a burl notebook, so there is nothing to #{purpose}: " \
-              "give #{purpose == "compare" ? "report" : "burl-backend"} a notebook file, " \
-              "such as one saved from burl")
+      def initialize(path : String, purpose : String = "read", message : String? = nil)
+        super(message || "#{path} is not a burl notebook, so there is nothing to #{purpose}: " \
+                         "give #{purpose == "compare" ? "report" : "burl-backend"} a notebook file, " \
+                         "such as one saved from burl")
       end
     end
 
@@ -1907,6 +1907,7 @@ module Burl
         stdout.puts "#{fetched.path}: #{fetched.bytes} bytes, sha256 verified"
         stdout.puts
 
+        refuse_fetched_non_notebook!(destination, url)
         status = render_report(db.import_report(destination), path, destination, stdout)
         stdout.puts
         stdout.puts "to apply it: burl-backend merge #{path} #{destination}"
@@ -2512,6 +2513,26 @@ module Burl
         end
       end
       stdout.puts "nothing written"
+    end
+
+    # `pull`'s download is a file the host chose the bytes of: its sha256
+    # only says they arrived as sent, not that they are a notebook
+    # (NOTBURL-FETCH, plan 412). A host serving something else is refused
+    # here, before `Import.report` opens it.
+    #
+    # The download is REMOVED. `Serve::Client.fetch` refuses a destination
+    # that exists, so a kept file would make the retry fail on its own
+    # name; it is not a notebook, so there is nothing to merge or inspect
+    # in it; and this command created it (`fetch` refused an existing one),
+    # so no file of anyone's is deleted. `fetch` itself keeps what it
+    # downloads, because it makes no claim about what the file is.
+    private def self.refuse_fetched_non_notebook!(destination : String, url : String) : Nil
+      require_notebook_file!(destination, "compare")
+    rescue NotANotebook
+      File.delete?(destination)
+      raise NotANotebook.new(destination, message: "#{destination} is not a burl notebook: the host at #{url} " \
+                                                   "served something else, so nothing was compared or written, " \
+                                                   "and the download was removed so you can pull again to the same name")
     end
 
     private def self.with_database(path : String, &)
