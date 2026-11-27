@@ -1088,6 +1088,9 @@ module Burl
           SchemaKnowledge.forget(@db)
           ConnectionSetup.forget(@db)
           Replacement.forget(@db)
+          # After the pool, so an idle compactor elsewhere cannot start
+          # before this window's last write has closed (plan 247).
+          release_interactive!
           release_held_key
         end
       end
@@ -2106,9 +2109,11 @@ module Burl
     #
     # ## Where Merkle garbage collection lives, and why it is here
     #
-    # Inside this method, immediately before the `VACUUM`, in the same
-    # `flock` -- not on a timer of its own and not beside this (ADR-0016
-    # part 5, ticket #45). Three things put it exactly here:
+    # Inside this method, immediately before the `VACUUM` -- not on a timer
+    # of its own and not beside this (ADR-0016 part 5, ticket #45). Since
+    # plan 247 it runs just before the `flock` rather than inside it, in
+    # batches; the comment at the call says why. Three things put it
+    # exactly here:
     #
     # - Deleting object rows gives back **no bytes**. It moves pages onto
     #   the freelist, which is precisely the state ADR-0014 was written
@@ -2119,9 +2124,9 @@ module Burl
     #   `#needs_compaction?` counts unreachable objects toward the same
     #   two thresholds, so history that has grown into real space is one
     #   of the things that brings us here in the first place.
-    # - `VACUUM` cannot run inside a transaction, and the collector is a
-    #   single autocommit `DELETE`, so the two compose without either one
-    #   having to know about the other's locking.
+    # - `VACUUM` cannot run inside a transaction, and the collector's
+    #   batches are each committed before it, so the two compose without
+    #   either one having to know about the other's locking.
     #
     # What survives a collection is what some row in `merkle_roots`
     # reaches: the live tree always, plus every fork point a sync peer
@@ -2134,8 +2139,8 @@ module Burl
     # the file from 17.2 MB to 1.6 MB. That is roughly 100 us per object
     # freed, so the cost is proportional to the garbage rather than to the
     # database -- which is why the gate above measures the garbage.
-    # History pruning sits immediately before the collection, inside the
-    # same lock, because dropping a `'history'` root frees nothing by
+    # History pruning sits immediately before the collection, because
+    # dropping a `'history'` root frees nothing by
     # itself -- it makes objects collectable, `gc!` makes them freelist
     # pages, and the `VACUUM` makes those pages bytes. Three steps, one
     # composition, each useless without the next (ADR-0026; the
@@ -2187,7 +2192,17 @@ module Burl
         # takes nothing, touches no SQLite state and cannot raise on a
         # file the refusal above has just proved exists.
         before = span.recording? ? File.size(@path).to_i64 : nil
-        with_exclusive_file do |file|
+        # Plan 247, COMPACTMCP: a writer that waited out busy_timeout
+        # behind this run can tell it lost to a compaction
+        # (`#compacting_elsewhere?`), and say so.
+        with_compacting_marker do
+          # The prunes and the collection run before the save flock, not
+          # inside it (plan 247, COMPACTMCP). They are row writes like any
+          # other writer's, and the flock never excluded those: it guards
+          # the file rewrite below. `Merkle#gc!` is safe beside other
+          # writers by its own check (`data_version`), and in batches it
+          # took 11 s on a copy of burl.burl, a wait no other burl's save
+          # should sit behind. The order of the steps is unchanged.
           @merkle.prune_history!(history_keep, history_max_age_days)
           @merkle.prune_checkpoints!(checkpoint_dense_hours, checkpoint_daily_keep_days,
             checkpoint_monthly_keep_days, checkpoint_now)
@@ -2197,16 +2212,18 @@ module Burl
           # frees nothing until a `gc!`/`VACUUM` follows it.
           @merkle.prune_consumed_records!(consumed_keep_days)
           @merkle.gc!
-          # Plan 247 S1: FTS5 merges its segments lazily, so the index
-          # an autosave-fed notebook carries is ~2.4x its optimal size
-          # (2,218 pages against 1,462 on a 405 MB copy, 2026-11-24).
-          # Here, and not on the autosave tick, because the merge of a
-          # large index can take seconds on the one UI thread; compaction
-          # is already the moment a rewrite is expected, and the VACUUM
-          # below hands the freed pages back to the file.
-          @db.exec "INSERT INTO notes_fts(notes_fts) VALUES('optimize')"
-          @db.exec "VACUUM"
-          rebuild_lean_tail(file)
+          with_exclusive_file do |file|
+            # Plan 247 S1: FTS5 merges its segments lazily, so the index
+            # an autosave-fed notebook carries is ~2.4x its optimal size
+            # (2,218 pages against 1,462 on a 405 MB copy, 2026-11-24).
+            # Here, and not on the autosave tick, because the merge of a
+            # large index can take seconds on the one UI thread; compaction
+            # is already the moment a rewrite is expected, and the VACUUM
+            # below hands the freed pages back to the file.
+            @db.exec "INSERT INTO notes_fts(notes_fts) VALUES('optimize')"
+            @db.exec "VACUUM"
+            rebuild_lean_tail(file)
+          end
         end
         @saved_root = root
         @saved_at = at

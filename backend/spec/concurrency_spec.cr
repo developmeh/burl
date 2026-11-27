@@ -1820,6 +1820,12 @@ describe "a refused write, on the mutators #317 left (#322)" do
       dictionary = Burl::Dictionary.new(db.db)
       attachments = Burl::Attachments.new(db.db)
       note = notes.create(nil, "Target", body: "one\ntwo")
+      # Garbage for `Merkle#gc!`: since plan 247 it deletes in batches and
+      # takes no write window when there is nothing to delete, so a store
+      # with no garbage has nothing to refuse. The first version, named by
+      # nothing once the checkpoints go, is that garbage.
+      notes.set_body(note.id, "one\ntwo\nthree")
+      db.db.exec("DELETE FROM merkle_roots WHERE kind IN ('checkpoint', 'history')")
       merkle.pin!("existing")
       sqlar = attachments.add_sqlar(note.id, "small.txt", "hello".to_slice)
 
@@ -1864,6 +1870,10 @@ describe "a refused write, on the mutators #317 left (#322)" do
       notes = Burl::Notes.new(db.db)
       merkle = Burl::Merkle.new(db.db)
       note = notes.create(nil, "Target", body: "gen0")
+      # Garbage, so the batched gc has a batch to be refused (see above).
+      notes.set_body(note.id, "gen0, again")
+      notes.set_body(note.id, "gen0")
+      db.db.exec("DELETE FROM merkle_roots WHERE kind IN ('checkpoint', 'history')")
 
       holding_the_write_lock(db.path) do
         expect_raises(Burl::WriteRefused) { merkle.gc! }
