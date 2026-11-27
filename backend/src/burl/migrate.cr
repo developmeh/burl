@@ -304,7 +304,13 @@ module Burl
     # rehash, and both are structure older builds do not declare, so every
     # burl at 36 or older opens a v37 file read-only (ADR-0025). See
     # `#to_v37`.
-    CURRENT_VERSION = 37
+    #
+    # **38 is a key revocation** (plan 411, SLICE F4b, note 1862): the table
+    # `key_revocations`, new and empty, one row per signed revocation of a
+    # machine's key. Outside the hash, so no rehash, and structure older
+    # builds do not declare, so every burl at 37 or older opens a v38 file
+    # read-only (ADR-0025). See `#to_v38`.
+    CURRENT_VERSION = 38
 
     # The format a `.burl` is stamped with, read off its SQLite header
     # (`PRAGMA user_version` is the four big-endian bytes at offset 60),
@@ -787,6 +793,9 @@ module Burl
               # served fork. Both outside the hash, so anywhere relative to
               # the rehash.
               migrated = true if step(span, "v37") { to_v37(conn) }
+              # v38 (plan 411, F4b): `key_revocations`. A new table outside
+              # the hash, so anywhere relative to the rehash.
+              migrated = true if step(span, "v38") { to_v38(conn) }
               # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
               # and **it has no version number at all** -- not even a
               # skipped one. See `#live_tree_current?` for why the tag on
@@ -4208,6 +4217,63 @@ module Burl
       changed
     end
 
+    # Plan 411, SLICE F4b: `key_revocations`, created empty when absent
+    # and nothing else. The DDL is `IDENTITY_DDL`'s, so a migrated file and
+    # a fresh one store the same text, which is what a drain compares. The
+    # guard asks the schema, not the number (ADR-0025).
+    private def self.to_v38(conn : DB::Connection) : Bool
+      changed = false
+      unless table?(conn, "key_revocations")
+        conn.exec IDENTITY_DDL["key_revocations"]
+        changed = true
+      end
+      # Plan 430, slice 6 (ADR-0061): `recipe_runs`, one row per run of one
+      # occurrence of a scheduled recipe, created empty when absent. Outside
+      # the hash, and carried by a drain as an identity table (`IDENTITY_KEYS`
+      # says which columns make a row).
+      unless table?(conn, "recipe_runs")
+        conn.exec IDENTITY_DDL["recipe_runs"]
+        changed = true
+      end
+      # Plan 1857, STAMPS (ADR-0062, design U): `stamps` and `stamp_removals`,
+      # new and empty, outside the hash, carried by a drain as identity
+      # tables (`IDENTITY_KEYS`). Nothing writes them yet: the draw, the
+      # placement button and the follow in `Blocks#replace_all` come after
+      # the tables are final, because a shipped migration cannot change.
+      unless table?(conn, "stamps")
+        conn.exec IDENTITY_DDL["stamps"]
+        changed = true
+      end
+      unless table?(conn, "stamp_removals")
+        conn.exec IDENTITY_DDL["stamp_removals"]
+        changed = true
+      end
+      # Each index is probed on its own, and not created with the table:
+      # `#to_v32` creates every `IDENTITY_DDL` table in an older file, so a
+      # file that reaches this step may already hold `stamps` and still lack
+      # its indexes (`#to_v27`'s rule: one object's presence is not proof of
+      # another's). The tables are created first, so the indexes have
+      # something to index.
+      STAMPS_INDEXES.each do |name, sql|
+        next if index?(conn, name)
+        conn.exec sql
+        changed = true
+      end
+      changed
+    end
+
+    # The two lookups `stamps` is read by: a note's stamps when it is drawn,
+    # and a block's stamps when its line id changes. Spelled as `schema.sql`
+    # spells them, because `migrate_spec` holds a migrated file's
+    # `sqlite_schema` against a fresh one's.
+    STAMPS_INDEXES = {
+      "stamps_note_idx"  => "CREATE INDEX stamps_note_idx ON stamps (note_stable_id)",
+      "stamps_block_idx" => "CREATE INDEX stamps_block_idx ON stamps (block_stable_id)",
+      # A sticker names its picture by content hash (`stamps.image_hash`); the
+      # lookup is on `sqlar`, which has no index on the column (schema.sql).
+      "sqlar_content_hash_idx" => "CREATE INDEX sqlar_content_hash_idx ON sqlar (content_hash)",
+    }
+
     # A recipe runs only once a person on this machine has accepted its
     # text (Paul, 2026-10-11: "Yes, per machine, as guidance is"). The
     # table is `guidance_acceptance`'s shape and follows its travel rule:
@@ -4402,6 +4468,69 @@ module Burl
             PRIMARY KEY (root_hash, key_fingerprint, signature)
         ) STRICT
         SQL
+      "key_revocations" => <<-SQL,
+        CREATE TABLE key_revocations (
+            revoker_fingerprint TEXT NOT NULL,
+            revoked_fingerprint TEXT NOT NULL,
+            signature           BLOB NOT NULL CHECK (length(signature) = 64),
+            created_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            PRIMARY KEY (revoker_fingerprint, revoked_fingerprint, signature),
+            CHECK (revoker_fingerprint <> revoked_fingerprint)
+        ) STRICT
+        SQL
+      "recipe_runs" => <<-SQL,
+        CREATE TABLE recipe_runs (
+            recipe_stable_id TEXT NOT NULL,
+            scheduled_for    TEXT NOT NULL,
+            device           TEXT NOT NULL,
+            outcome          TEXT NOT NULL CHECK (outcome IN ('ran', 'skipped', 'failed')),
+            ran_at           TEXT NOT NULL,
+            recipe_hash      BLOB NOT NULL,
+            detail           TEXT NOT NULL DEFAULT '{}',
+            PRIMARY KEY (recipe_stable_id, scheduled_for, device)
+        ) STRICT
+        SQL
+      "stamps" => <<-SQL,
+        CREATE TABLE stamps (
+            stable_id       TEXT NOT NULL,
+            lineage         TEXT NOT NULL,
+            note_stable_id  TEXT NOT NULL,
+            block_stable_id TEXT NOT NULL,
+            shader          TEXT NOT NULL,
+            animation       TEXT NOT NULL CHECK (animation IN ('once', 'perpetual')),
+            dx_cells        INTEGER NOT NULL DEFAULT 0 CHECK (dx_cells >= 0),
+            dy_rows         INTEGER NOT NULL DEFAULT 0 CHECK (dy_rows >= 0),
+            size_cells      INTEGER NOT NULL DEFAULT 2 CHECK (size_cells >= 1),
+            image_hash      TEXT CHECK (image_hash IS NULL OR length(image_hash) = 64),
+            caption         TEXT CHECK (caption IS NULL OR length(caption) BETWEEN 1 AND 60),
+            at              TEXT NOT NULL,
+            PRIMARY KEY (stable_id)
+        ) STRICT
+        SQL
+      "stamp_removals" => <<-SQL,
+        CREATE TABLE stamp_removals (
+            lineage TEXT NOT NULL,
+            at      TEXT NOT NULL,
+            PRIMARY KEY (lineage)
+        ) STRICT
+        SQL
+    }
+
+    # A table whose rows are the same row when this key matches, whatever
+    # its other columns say (`Import.identity_missing_rows`). A table not
+    # named here is keyed on every column but `at` and `created_at`, which
+    # is what every identity table before `recipe_runs` is. `recipe_runs`
+    # (plan 430 slice 6, ADR-0061): two machines' rows for one occurrence
+    # are two rows, and one machine's row is one row, whatever its `detail`
+    # or clock says.
+    IDENTITY_KEYS = {
+      "recipe_runs" => %w[recipe_stable_id scheduled_for device],
+      # Plan 1857 (ADR-0062): a stamp is one row by its own id, whatever
+      # another machine's copy of the row says about `at`; a removal is one
+      # row by the stamp's lineage, so one machine's removal hides every
+      # row of that stamp on the other.
+      "stamps"         => %w[stable_id],
+      "stamp_removals" => %w[lineage],
     }
 
     # `merge_conflicts` rebuilt, because its UNIQUE has to take the cell

@@ -138,6 +138,10 @@ Menu F10 > **Import from a copy...** and choose a copy of this notebook (one mad
 
 Attachments merge like text. A file added in one copy arrives in the other, and a file deleted in one copy is deleted in the second, unless that copy changed the file. The preview counts them, in a line such as "1 attachment, 51 B". When both copies attached different files under one name, your file stays and the conflict is queued with both sides: **Keep mine** drops the other file and **Take theirs** puts it in place.
 
+When both copies of a [board](tasks.md) moved cards between its lanes, each copy's moves land. A card that both copies moved, to different lanes, stays in your lane for now and the conflict is queued: **Resolve conflicts (N)** names the card and its lanes, and **Keep in** a lane puts it at the end of that lane without changing anything else on the board. When one copy removed a table column that the other copy wrote in, the conflict panel asks before that column's text goes, row by row.
+
+The preview also lists what the copy brings about who is linked. A line such as "1 link statement(s)" counts the copy's halves of a machine link, and a row `link  studio-mac: half arrived, yours not signed` names each. A row `revoked  laptop-2: key ended by studio-mac` is a machine whose key the copy ends, and `revoked  this machine: key ended by studio-mac` is this machine's own key. Apply takes the whole copy, so Cancel is how to look before deciding. A half that arrives for a key already ended is listed as `kept  laptop-2: its half ignored, key ended here` and counts for nothing. "N run record(s)" counts the scheduled-recipe runs the copy carries. See [Link your machines, and end one's key](settings-and-command-line.md#link-your-machines-and-end-ones-key) and [Run a recipe on a schedule](recipes.md#run-a-recipe-on-a-schedule).
+
 Step by step: [Reintegrate a copy](../how-to/reintegrate-a-copy.md).
 
 A copy is matched to your notebook by stable ids, and the merge needs a shared earlier state; see [stable ids and history](notebooks-and-tree.md#stable-ids-and-history).

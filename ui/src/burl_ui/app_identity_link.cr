@@ -52,8 +52,15 @@ module Burl
       # The machines read last, and what they were read from: this file's
       # root, its halves and its keys. Any of the three changing (a link
       # made here, a copy drained in, identity changed) reads them again.
-      @link_machines_cache : Tuple(Tuple(String, Int64, Int64), Array(Burl::Identity::Link::Machine))? = nil
+      @link_machines_cache : Tuple(Tuple(String, Int64, Int64, Int64), Array(Burl::Identity::Link::Machine))? = nil
       @link_aliases_cache : Tuple(Tuple(String, Int64, Int64), Array(Burl::Identity::Alias::Listed))? = nil
+
+      # Forgets the machines and aliases read last, so the next frame reads them again. The one place the
+      # two caches are written, for every action that changes who is linked (Link, Revoke key).
+      def link_forget! : Nil
+        @link_machines_cache = nil
+        @link_aliases_cache = nil
+      end
 
       # The root this file signs as: its pin, else the global choice, else
       # nil, which is identity off for this file and no machines row.
@@ -81,7 +88,9 @@ module Burl
         home = link_home || return [] of Burl::Identity::Link::Machine
         halves = @db.db.scalar("SELECT count(*) FROM cross_signatures").as(Int64)
         keys = @db.db.scalar("SELECT count(*) FROM identity_keys").as(Int64)
-        key = {home.fingerprint, halves, keys}
+        # A revocation changes who is linked without touching either count.
+        revocations = @db.db.scalar("SELECT count(*) FROM key_revocations").as(Int64)
+        key = {home.fingerprint, halves, keys, revocations}
         if (cached = @link_machines_cache) && cached[0] == key
           return cached[1]
         end
@@ -237,8 +246,7 @@ module Burl
         Burl::WriteTransaction.with_busy_timeout(0) do
           Burl::Identity::Link.sign_half!(@db.db, identity_store.signer(home), fingerprint)
         end
-        @link_machines_cache = nil
-        @link_aliases_cache = nil
+        link_forget!
         identity_show!("machines")
       rescue ex : Burl::Identity::SignRefused
         identity_say!(sign_refusal_line(ex) || ex.message)
@@ -283,24 +291,22 @@ module Burl
       private def draw_link_machines_step(left : Int32, row : Int32, text_w : Int32, bottom : Int32) : Int32
         right = left + text_w - 10
         home = link_home
+        # Whose revocation ended this machine's own key, if one did (frame
+        # f4b-r4). Kept for the manifest, which must not query.
+        ended_by = @drawn_home_ended_by = home ? link_home_ended_by : nil
         draw_text("This machine", left, row, LINK_WORDS_SIZE, Palette.text, Fonts::Face::Bold)
         row += 26
-        if home
-          draw_link_name(home.name, left + 10, row)
-          draw_text(short_fingerprint(home.fingerprint), left + LINK_FP_X + 10, row + 2, LINK_SMALL_SIZE, Palette.muted)
-          draw_link_chip("root", right, row - 2, LINK_GREEN, LINK_GREEN_BG)
-          draw_text("its words:  #{link_words(home.fingerprint)}", left + 10, row + 20, LINK_FONT_SIZE, Palette.text)
-          record_region("panel.identity.home_words", left + 10, row + 20, text_w - 10, IDENTITY_LINE_H)
-        end
+        row = draw_link_home(home, ended_by, left, row, text_w) if home
         row += 46
-        row = draw_link_aliases(left, row, text_w, bottom) if home
+        row = draw_link_aliases(left, row, text_w, bottom) if home && !ended_by
         draw_hrule(left, row, text_w, LINK_LIST_RULE)
         row += 12
         draw_text("Linked machines (yours)", left, row, LINK_WORDS_SIZE, Palette.text, Fonts::Face::Bold)
         row += 26
         listed = link_listed
         if listed.empty?
-          draw_text("No machine linked yet.", left + 10, row, LINK_FONT_SIZE, Palette.muted)
+          draw_text(ended_by ? "No machine linked: this machine's key was ended." : "No machine linked yet.",
+            left + 10, row, LINK_FONT_SIZE, Palette.muted)
           row += IDENTITY_LINE_H + 8
         end
         listed.each do |machine|
@@ -309,6 +315,7 @@ module Burl
           draw_text(short_fingerprint(machine.fingerprint), left + LINK_FP_X + 10, row + 2, LINK_SMALL_SIZE, Palette.muted)
           if machine.state.linked?
             draw_link_chip("linked", right, row - 2, LINK_GREEN, LINK_GREEN_BG)
+            draw_revoke_button(machine, right, row)
             sub = "both halves are in this file; its writes read as yours"
           else
             draw_link_chip("pending", right, row - 2, LINK_PENDING, LINK_PENDING_BG)
@@ -319,10 +326,50 @@ module Burl
           record_region("panel.identity.machine", left, row - 2, text_w, LINK_ROW_H - 4)
           row += LINK_ROW_H
         end
+        if ended_by
+          # Off: a half signed by an ended key would never count (f4b-r4).
+          # Drawn, not pressed, so nothing here can open the picker.
+          Raylib.draw_rectangle(left, row, LINK_OPEN_W, LINK_BUTTON_H, Raylib::Color.new(r: 0xe0, g: 0xe0, b: 0xe0, a: 0xff))
+          draw_thin_outline(left, row, LINK_OPEN_W, LINK_BUTTON_H, Raylib::Color.new(r: 0xaa, g: 0xaa, b: 0xaa, a: 0xff))
+          label = "Link a machine..."
+          draw_text(label, left + (LINK_OPEN_W - measure_text(label, LINK_SMALL_SIZE)) // 2, row + 5, LINK_SMALL_SIZE, Palette.muted)
+          record_region("panel.identity.link_off", left, row, LINK_OPEN_W, LINK_BUTTON_H)
+          draw_text("To link machines again, set up a new key for this file.", left + 10, row + LINK_BUTTON_H + 8,
+            LINK_SMALL_SIZE + 1, Palette.muted)
+          return row + LINK_BUTTON_H + 26
+        end
         open = Raylib::Rectangle.new(x: left.to_f32, y: row.to_f32, width: LINK_OPEN_W.to_f32, height: LINK_BUTTON_H.to_f32)
         @actions["identity-link-open"].call if Raygui.button(open, "Link a machine...") != 0
         row + LINK_BUTTON_H
       end
+
+      # This machine's own row: its name, fingerprint and chip, the red line
+      # naming who ended its key when one did (frame f4b-r4), and its words.
+      # Returns the row the words sit above, as the caller adds the gap.
+      private def draw_link_home(home : Burl::Identity::Root, ended_by : String?, left : Int32, row : Int32, text_w : Int32) : Int32
+        right = left + text_w - 10
+        draw_link_name(home.name, left + 10, row)
+        draw_text(short_fingerprint(home.fingerprint), left + LINK_FP_X + 10, row + 2, LINK_SMALL_SIZE, Palette.muted)
+        if ended_by
+          draw_link_chip("ended", right, row - 2, LINK_ENDED, LINK_ENDED_BG)
+          line = row + 20
+          Footer.wrap("#{ended_by} ended this machine's key. Other machines no longer count its writes as theirs.", text_w - 10, 2) { |s| measure_text(s, LINK_SMALL_SIZE + 1) }.each do |text|
+            draw_text(text, left + 10, line, LINK_SMALL_SIZE + 1, LINK_ENDED)
+            record_region("panel.identity.home_ended", left + 10, line, text_w - 10, IDENTITY_LINE_H)
+            line += IDENTITY_LINE_H
+          end
+          row = line - 20
+        else
+          draw_link_chip("root", right, row - 2, LINK_GREEN, LINK_GREEN_BG)
+        end
+        draw_text("its words:  #{link_words(home.fingerprint)}", left + 10, row + 20, LINK_FONT_SIZE, Palette.text)
+        record_region("panel.identity.home_words", left + 10, row + 20, text_w - 10, IDENTITY_LINE_H)
+        row
+      end
+
+      # Who ended this machine's key, as the last frame drew it, for the
+      # render manifest (which must not query).
+      @drawn_home_ended_by : String? = nil
 
       # j2-identity-aliases mark 1: each alias under the root that certified
       # it, oldest first, with when it was certified. With none, one quiet
@@ -489,6 +536,12 @@ module Burl
         aliases = @link_aliases_cache.try(&.[1]) || [] of Burl::Identity::Alias::Listed
         j.field "aliases", aliases.map { |a| "#{a.name}:#{link_alias_clock(a.certified_at)}" }.join(" | ")
         j.field "candidates", link_candidates(machines).map { |m| m.state.theirs? ? "#{m.name}:asks" : m.name }.join(" | ")
+        # F4b: the confirmation over the dialog, who ended this machine's own key (both
+        # as the last frame drew them), and the line a refusal left in the box.
+        j.field "revoke_open", revoke_open?.to_s
+        j.field "revoke_for", revoke_open? ? (machines.find { |m| m.fingerprint == @revoke_target }.try(&.name) || "") : ""
+        j.field "home_ended_by", @drawn_home_ended_by || ""
+        j.field "revoke_error", revoke_open? ? (@identity_error || "") : ""
       end
 
       # The picker's Link by row, for a script: a press needs a pointer.
@@ -501,6 +554,17 @@ module Burl
         # `run_state_step` is at its complexity limit.
         if step.starts_with?("attribute-alias:")
           script_attribute_alias!(step.lchop("attribute-alias:"))
+          return true
+        end
+        # `ended-by:<name>` (F4b, frame f4b-r4): another machine ends this one's key.
+        if step.starts_with?("ended-by:")
+          script_ended_by!(step.lchop("ended-by:"))
+          return true
+        end
+        # `revoke-machine:<n>` (F4b): press Revoke... on the nth linked row.
+        if step.starts_with?("revoke-machine:")
+          machine = link_listed.select(&.state.linked?)[step.lchop("revoke-machine:").to_i]?
+          machine ? open_revoke_confirm!(machine.fingerprint) : identity_say!(LINK_LIST_CHANGED)
           return true
         end
         return false unless step.starts_with?("link-machine:")

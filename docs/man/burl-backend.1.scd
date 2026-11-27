@@ -17,6 +17,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *audit-drains* _PATH_++
 *burl-backend* *repair-guidance* _PATH_ [--keep=_HASH_]++
 *burl-backend* *stats* _PATH_++
+*burl-backend* *recipes* (due|run-due) _PATH_ [--now=_YYYY-MM-DDTHH:MM_]++
 *burl-backend* *tasks* _PATH_ [--note=_ID_] [--project=_NAME_] [--context=_NAME_] [--done=true|false] [--due-before=_YYYY-MM-DD_] [--source=todotxt|markdown]++
 *burl-backend* *export* _PATH_ _NOTE_ [--depth=_N_|--depth=all]++
 *burl-backend* *publish-html* _PATH_ _DIRECTORY_ [--root=_NOTE_] [--depth=_N_|--depth=all] [--links=relative|absolute] [--base-url=_URL_]++
@@ -25,7 +26,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *serve* _PATH_ [--bind=_ADDRESS_] [--port=_N_] [--receive=true|false] [--forks=true|false] [--no-migrate=true|false]++
 *burl-backend* *router* [--bind=_ADDRESS_] [--port=_N_]++
 *burl-backend* *router* (attach _PATH_[=_NAME_]|detach _NAME_|pause _NAME_|resume _NAME_|receive _NAME_ (on|off)|compact [_NAME_]|list)++
-*burl-backend* *router* (pairs|accept _ID_|refuse _ID_|stop|stop _NAME_ _KEY_|start _NAME_ _KEY_|remove-link _NAME_ _KEY_)++
+*burl-backend* *router* (pairs|accept _ID_|refuse _ID_|stop|stop _NAME_ _KEY_|start _NAME_ _KEY_|revoke-key _NAME_ _KEY_)++
 *burl-backend* *router* lan (on|off|status)++
 *burl-backend* *router* menu++
 *burl-backend* *roots* _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]++
@@ -125,6 +126,23 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	Opens _PATH_ read-only and changes nothing in it,
 	though SQLite may leave an empty _PATH_-wal and a _PATH_-shm beside it.
 	Exits *LOST* (3) when it finds a note that was, or may have been, lost.
+
+*recipes due* _PATH_ [--now=_YYYY-MM-DDTHH:MM_]
+	List the scheduled recipes with an occurrence due now: accepted on
+	this machine, with a *When* line, whose latest occurrence has no run
+	record. Only the latest occurrence is ever due, so a notebook left
+	closed for a week lists one. It writes nothing and refuses a notebook
+	older than this burl's format in one line, without upgrading it.
+	*--now* pins the clock, written without a zone; the default is this
+	machine's local time.
+
+*recipes run-due* _PATH_ [--now=_YYYY-MM-DDTHH:MM_]
+	Run what *recipes due* lists and record each in the notebook: *ran*,
+	*skipped* (a late occurrence of a recipe with a *Skip if missed*
+	line) or *failed* (the recipe no longer plans, or a step failed; what
+	it wrote is kept, and it is not tried again). A run's *{today}* is the
+	occurrence's own date. This is the entry point for a timer you write
+	yourself; burl-ui does the same when it is open.
 
 *repair-guidance* _PATH_ [--keep=_HASH_]
 	Find a note whose guidance a merge doubled: two versions of it, every
@@ -398,15 +416,21 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	nothing. A phone you already paired in burl-ui syncs with the same
 	notebook on the router, with no new pairing, when the router runs as you.
 
-*router* *remove-link* _NAME_ _KEY_
-	Delete the link between this router's root and the phone with root
-	fingerprint _KEY_ from notebook _NAME_, and nothing else: its Stop, its
-	writes, and every other notebook are untouched. The phone's signed
-	requests are then refused with no code. *A copy of the notebook made
-	before this, sent back to it, brings the link back*, and the phone signs
-	in again; *stop* is what a returning copy does not undo. It needs the
-	running router, which holds the notebook open, and refuses a _KEY_ that is
-	not linked there.
+*router* *revoke-key* _NAME_ _KEY_
+	End the key with root fingerprint _KEY_ in notebook _NAME_, for good. It
+	signs a revocation with your own ssh-agent key, as *accept* signs a
+	half, and the router records it in that notebook. The two link rows stay
+	in the file. Every machine that reads the notebook then stops counting
+	that key's writes as yours, old and new, and refuses its signed
+	requests with no code. *A copy of the notebook sent back cannot bring the
+	key back*, because the record travels with every copy, and the key cannot
+	be linked again: that machine needs a new key. A copy that has not yet
+	met the record still reads the key as linked until a file carrying it
+	reaches it, and a burl older than notebook format 38 never learns of it.
+	Its Stop, its writes and every other notebook are untouched. It needs the
+	running router, which holds the notebook open, and refuses a _KEY_ that
+	is not linked there. A key that is not in your ssh-agent is refused with
+	"Run ssh-add, then retry."
 
 *router* *lan* (*on*|*off*|*status*)
 	Whether the router listens on every interface (the LAN) when it starts

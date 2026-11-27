@@ -167,7 +167,11 @@ module Burl
             io << "<p>" << HTML.escape(result.detail || "") << "</p>\n"
           else
             io << "<h1>Received</h1>\n"
-            io << "<p>Import " << HTML.escape(result.import_id || "") << "</p>\n"
+            if result.import_id
+              io << "<p>Import " << HTML.escape(result.import_id || "") << "</p>\n"
+            else
+              io << "<p>" << result.runs_carried << " run record(s)</p>\n"
+            end
             io << "<p>" << result.conflict_count << " conflict(s) queued</p>\n"
             if result.reorders_declined > 0
               io << "<p>" << result.reorders_declined << " reordering(s) declined</p>\n"

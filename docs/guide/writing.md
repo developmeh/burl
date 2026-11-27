@@ -29,15 +29,19 @@ The editor supports several carets: Ctrl/Cmd+D selects the current word, and eac
 
 ## Tables
 
-A markdown table in a note is live while you read it. Above each table, a muted line shows its row count, a filter field and **[ + row ]**.
+A markdown table in a note is live while you read it. Above each table, a muted line shows its row count, a filter field, **[ + row ]** and **[ + column ]**. In a pane too narrow for them, the line keeps the count and drops the rest.
 
 - **Edit a cell.** Click it. Tab and Shift+Tab walk the cells, Enter commits, Escape abandons.
 - **Sort.** Each column name has a `^` and a `v` at its right edge. Click one to sort by that column. The one in use is highlighted; click it again to put the rows back in the note's order.
 - **Filter.** Type in the filter field to keep the rows with that text in any cell. A line under the table says how many rows are hidden.
 - **Add a row.** **[ + row ]** adds a line after the table's last row and puts the caret in its first cell.
 - **Move a row.** Point at a row and a handle (`::`) appears in the gutter to its left. Drag it, and a blue line shows where the row will land. Escape, or releasing away from the table, changes nothing. A sorted table has to be unsorted first; the line under the table says so.
+- **Add a column.** **[ + column ]** adds a column at the table's right end, named "Column 5" for a table of four, and puts the caret in its name with the name selected. Type a name, or press Escape to keep it.
+- **Remove a column.** While a column's name is being edited, **[ remove column ]** appears on the line under the table. Pressing it removes the column and its cells at once.
+- **Move a column.** Press a column's name and move the pointer to drag it. The column follows the pointer, a dashed outline marks where it was, and a bar shows where it will land. Release to drop, or press Escape to cancel. A press that does not move is an ordinary click. A table whose columns share a name, or whose rows have a different number of cells than the header, does not drag, and the line under the table says why. Unlike a row, a column drags in a sorted or filtered table.
+- **Total a column.** Under each column is a strip with a muted `Σ`. Click it to cycle that column's total: a count of its filled cells, then the sum of its numbers (skipped for a column with no numbers), then off. While the table is filtered, a total covers only the rows shown.
 
-Sorting and filtering change only what is drawn, never the note's text, and both reset when you select another note. Adding and moving a row change the note, each as one undo step. These controls appear on a table at the top level of a markdown note.
+Sorting and filtering change only what is drawn, never the note's text, and both reset when you select another note. Choosing a total writes one HTML comment under the table that lists which totals are on; the totals themselves are never written. Adding, removing or moving a row or a column changes the note, each as one undo step, and Ctrl/Cmd+Z in the reading view takes back a column add, remove or move. These controls appear on a table at the top level of a markdown note.
 
 ## Find in note, and Find
 

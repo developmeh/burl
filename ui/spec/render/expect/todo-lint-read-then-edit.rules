@@ -1,0 +1,9 @@
+# Plan 430 slice 6b: a note read for three frames and then edited. The editing view's one mark is counted
+# once: the reading frames' marks are not left behind in what the manifest reports.
+mode EditBody
+selected 0
+row 0 title Todo
+format todotxt
+recipe_lint_count 1
+recipe_lint 3:4-22 Tidy the inbox is not accepted on this machine, so this line will not run.
+recipe_reason_rows 1

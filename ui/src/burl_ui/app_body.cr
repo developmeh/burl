@@ -776,7 +776,7 @@ module Burl
       #     the note with what changed put back -- and the generation
       #     moves whenever what changed does, with the buffer standing
       #     still (a flush elsewhere, a leave, the switch).
-      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), Hash(Int64, Array(DanglingLink)), UInt64, Int32?, String?, Int32?, Int32?, String?, Int32?, Int32, Bool, String?, Int32, Array(Int32), String, Int32, Array(Attachment), UInt64, Array(Note?)?, {Bool, Int32?, Int32?}, Bool, Int32, Int32, TableViewsKey, BoardDragKey, String}
+      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), Hash(Int64, Array(DanglingLink)), UInt64, Int32?, String?, Int32?, Int32?, String?, Int32?, Int32, Bool, String?, Int32, Array(Int32), String, Int32, Array(Attachment), UInt64, Array(Note?)?, {Bool, Int32?, Int32?}, Bool, Int32, Int32, TableViewsKey, BoardDragKey, String, UInt64, Bool}
       @body_structured_memo = RaylibWidgets::BodyMemo(Array(StyledLine)?, StructuredKey).new
 
       # Which columns of each logical line are the hidden half of a
@@ -3471,8 +3471,11 @@ module Burl
           # Plan 285 N1: a re-layout keeps the reading caret's row, before
           # anything below places a row (app_caret_relayout.cr).
           keep_read_caret_across_relayout!
-          # No recipe reason rows under a structured view: it draws none.
+          # No recipe reason slots under a structured view; a todo.txt
+          # note's reading view lays its reasons out in its lines instead
+          # (app_todo_lint.cr).
           clear_recipe_lint_slots!
+          note_drawn_todo_marks!
           # A code block's band, before every layer below so none of them
           # is hidden under it (`StyledSpan#under`).
           # The scroll's clamp first (SCROLLLAG): `#draw_structured` updates
@@ -4060,7 +4063,7 @@ module Burl
                calendar_month_key, calendar_agenda_offset, @attachments,
                @embed_generation, embed_writes_key, note_find_reveal_key,
                changes_view?, @seen_generation, svg_generation, table_views_key, board_drag_key,
-               reading_remarks_key}
+               reading_remarks_key, todo_marks_digest, todo_gutter?}
         # `svg_generation` moves when an SVG's raster lands off the frame
         # (app_svg_jobs.cr), and nothing else here moves with it. Plan
         # 1009's `table_views_key` moves with a table's sort or filter,

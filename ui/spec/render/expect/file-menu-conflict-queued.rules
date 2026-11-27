@@ -52,4 +52,4 @@ conflict_index -1
 # resolver's snapshot, which is what makes it survive the session that
 # queued it -- the distinction `App#refresh_queued_conflicts` exists to
 # keep.
-footer_file scenario.burl - 406.1 KB - 6 notes - 1 conflict
+footer_file scenario.burl - 450.1 KB - 6 notes - 1 conflict

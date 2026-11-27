@@ -89,9 +89,7 @@ module Burl
         number = @doc.number(i)
         tokens, name = Vocabulary.split_binding(@doc.text(i))
         return if tokens.empty?
-        if tokens[0].text == "When"
-          return schedule(tokens, number)
-        end
+        return schedule(tokens, number) if Schedule.line?(tokens)
         step(tokens, name, number)
       end
 
@@ -99,6 +97,10 @@ module Burl
         unless @doc.head.recipe?
           where = @doc.head.verb? ? "A verb runs when it is called" : "A fence runs when it is run"
           return add(number, tokens[0].start, tokens[-1].stop, "#{where}; a schedule belongs in a recipe note.")
+        end
+        if Schedule.skip_line?(tokens)
+          return if Schedule.when_line?(@doc)
+          return add(number, tokens[0].start, tokens[-1].stop, "Skip if missed needs a When line: there is no schedule to miss.")
         end
         @issues.concat(Schedule.check(tokens, number))
       end

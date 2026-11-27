@@ -170,6 +170,7 @@ module Burl
              burl-backend audit-drains PATH
              burl-backend repair-guidance PATH [--keep=HASH]
              burl-backend stats PATH
+             burl-backend recipes (due|run-due) PATH [--now=YYYY-MM-DDTHH:MM]
              burl-backend tasks PATH [--note=ID] [--project=NAME] [--context=NAME]
                                      [--done=true|false] [--due-before=YYYY-MM-DD]
                                      [--source=todotxt|markdown]
@@ -245,7 +246,8 @@ module Burl
       change the saved list it serves when it starts.
       router pairs lists the phones waiting to pair with a notebook, and
       router accept ID signs for one with your own agent key.
-      router remove-link NAME KEY deletes a phone's link from one notebook;
+      router revoke-key NAME KEY ends a machine's key in one notebook, signed with
+      your own agent key: it cannot be undone, and the key cannot link again;
       router stop, with no arguments, stops the running router;
       router lan on|off|status saves whether the router reaches the LAN at
       its next start.
@@ -446,6 +448,7 @@ module Burl
       when "audit-drains"    then audit_drains(rest, stdout, stderr)
       when "repair-guidance" then repair_guidance(rest, stdout, stderr)
       when "stats"           then stats(rest, stdout, stderr)
+      when "recipes"         then recipes(rest, stdout, stderr)
       when "tasks"           then tasks(rest, stdout, stderr)
       when "export"          then export(rest, stdout, stderr)
         # "Publish HTML..." in the File menu (Paul, REVIEW 1519: export is
@@ -694,6 +697,7 @@ module Burl
       report.attachment_line.try { |line| stdout.puts line }
       report.settings_line.try { |line| stdout.puts line }
       report.identity_line.try { |line| stdout.puts line }
+      report.runs_line.try { |line| stdout.puts line }
       # Said outright rather than left to be inferred. The whole hazard of
       # a preview verb is that its output reads exactly like the real
       # one's, and the last line is the one a person scrolls back to.
@@ -714,6 +718,15 @@ module Burl
           # it was asked to, and a script that treated this as failure
           # would page somebody every night the laptop stayed shut.
           stdout.puts "nothing to do: #{result.detail || UNMOVED}"
+          next OK
+        end
+
+        # Only run records arrived (plan 430 slice 6): no tree moved, so
+        # there is no import to name, but they landed and are saved.
+        unless result.import_id
+          db.save
+          stdout.puts "merged #{copy} into #{path}"
+          stdout.puts "#{result.runs_carried} run record(s)"
           next OK
         end
 
@@ -1191,6 +1204,43 @@ module Burl
                     "the object naming them is not"
       end
       # No text. Deliberately — see `#guidance_verb`'s header.
+    end
+
+    # `burl-backend recipes due PATH` lists the scheduled recipes with an
+    # occurrence due now and writes nothing; `recipes run-due PATH` runs
+    # them and records each (plan 430 slice 6, ADR-0061). `--now` pins the
+    # clock, as a zone-less stamp, for a script or a spec; without it the
+    # machine's local time. A notebook older than this burl's format is
+    # refused in one line for both: neither upgrades it.
+    private def self.recipes(argv : Array(String), stdout : IO, stderr : IO) : Int32
+      positional, flags = options(argv, %w[now])
+      return usage(stderr) unless positional.size == 2 && {"due", "run-due"}.includes?(positional[0])
+      now = if text = flags["now"]?
+              Recipe::Schedule.parse_now(text) || raise BadArgument.new("--now is written YYYY-MM-DDTHH:MM, without a zone")
+            else
+              local = Time.local
+              Time.utc(local.year, local.month, local.day, local.hour, local.minute)
+            end
+      path = positional[1]
+      if positional[0] == "due"
+        with_reader(path) do |db|
+          notes = Notes.new(db.db)
+          acceptance = Recipe::Acceptance.new(db.db, notes)
+          log = Recipe::Schedule::TableRunLog.new(db.db)
+          whens = Recipe::Schedule.pending(notes, acceptance, log, now)
+          todos = Recipe::TodoSchedule.render_due(notes, acceptance, log, now.to_s("%F"))
+          stdout.print(whens.empty? && todos.empty? ? "nothing is due\n" : (whens.empty? ? "" : Recipe::Schedule.render_pending(whens)) + todos)
+        end
+      else
+        with_reader(path) { |_| }
+        with_database(path) do |db|
+          notes = Notes.new(db.db)
+          done = Recipe::TodoSchedule.run_all!(notes, Recipe::Acceptance.new(db.db, notes), Recipe::Schedule::TableRunLog.new(db.db), now)
+          db.save
+          stdout.print Recipe::Schedule.render_done(done)
+        end
+      end
+      OK
     end
 
     private def self.stats(argv : Array(String), stdout : IO, stderr : IO) : Int32

@@ -43,9 +43,9 @@ module Burl
         raise Refused.new("no pair request #{id} is waiting: this serves no notebook")
       end
 
-      # Removes `key`'s link from notebook `name`; the link rows deleted.
-      def remove_link(name : String, key : String) : Int32
-        raise Refused.new("#{name} is not being served, so its links cannot be changed")
+      # Ends `key`'s key in notebook `name`, signed by home; the rows written.
+      def revoke_key(name : String, key : String, signature : Bytes) : Int32
+        raise Refused.new("#{name} is not being served, so its keys cannot be ended")
       end
 
       # The keys linked in notebook `name`, and its code with the seconds left.
@@ -289,7 +289,7 @@ module Burl
         when "pairs"       then @hosting.pairs.to_json
         when "accept"      then accept(argument(request, "id"), argument(request, "half")).to_json
         when "refuse"      then {notebook: @hosting.refuse_pair(argument(request, "id"))}.to_json
-        when "remove-link" then remove_link(argument(request, "name"), argument(request, "key")).to_json
+        when "revoke-key"  then revoke_key(argument(request, "name"), argument(request, "key"), argument(request, "signature")).to_json
         when "stop"        then stop.to_json
         when "status"      then status.to_json
         when "links"       then links(argument(request, "name")).to_json
@@ -301,7 +301,7 @@ module Burl
         when "receiving"   then receiving(argument(request, "name")).to_json
         when "forks"       then forks(argument(request, "name")).to_json
         when "forget-fork" then forget_fork(argument(request, "name"), argument(request, "copy")).to_json
-        else                    raise Refused.new("#{command.inspect} is not a router command; they are list, attach, detach, pause, resume, compact, pairs, accept, refuse, remove-link, stop, status, set-lan, links, code, stop-key and start-key")
+        else                    raise Refused.new("#{command.inspect} is not a router command; they are list, attach, detach, pause, resume, compact, pairs, accept, refuse, revoke-key, stop, status, set-lan, links, code, stop-key and start-key")
         end
       end
 
@@ -309,11 +309,17 @@ module Burl
         request[key]?.try(&.as_s?) || raise Refused.new(%(this command needs "#{key}"))
       end
 
-      # Removes one key's link from one notebook (plan 1629, ROUTER-8).
-      private def remove_link(name : String, key : String) : {notebook: String, key: String, removed: Int32}
+      # Ends one key in one notebook (plan 411, SLICE F4b): the signature is home's, made
+      # by the caller's agent, because this service holds no key.
+      private def revoke_key(name : String, key : String, signature : String) : {notebook: String, key: String, revoked: Int32}
         @settings.notebooks.find { |notebook| notebook.name == name } ||
           raise Refused.new("no notebook is attached as #{name.inspect}")
-        {notebook: name, key: key, removed: @hosting.remove_link(name, key)}
+        bytes = begin
+          Base64.decode(signature)
+        rescue Base64::Error
+          raise Refused.new("the signature is not base64")
+        end
+        {notebook: name, key: key, revoked: @hosting.revoke_key(name, key, bytes)}
       end
 
       # `links`: the keys linked in one notebook, for the window's page.

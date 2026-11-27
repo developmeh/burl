@@ -86,6 +86,7 @@ module Burl
           "recipe-undo-run"          => -> { recipe_undo_run! },
           "recipe-accept"            => -> { recipe_accept! },
           "recipe-accept-confirm"    => -> { recipe_accept_confirm! },
+          "recipe-schedule"          => -> { recipe_schedule! },
           # PgUp and PgDn over the open accept panel (F3); nothing otherwise.
           "recipe-accept-page-up"   => -> { recipe_accept_page!(-1) },
           "recipe-accept-page-down" => -> { recipe_accept_page!(1) },

@@ -143,7 +143,7 @@ What it does not do: two callers admitted by the same code are one holder, `code
 - Every pairing made so far is made again once. The migration counts them so the person is told.
 - The notebook format moves to 37, and the upgrade order in section 3 becomes part of the release notes.
 - ADR-0034 §2 gets one sentence, in the same slice: the notebook id is for links only and never decides what can merge or relate.
-- The id makes a copy and its original the same notebook for links. That is wanted; it also means a link given to one is honoured by a copy made later, and removing a link is per file (plan 1629's ROUTER-8, with its stated limit that a copy sent back restores it).
+- The id makes a copy and its original the same notebook for links. That is wanted; it also means a link given to one is honoured by a copy made later, and ending a key is per file (plan 411's F4b: a signed record that travels with every copy, so a copy sent back cannot bring the key back; plan 1629's ROUTER-8 removed a link instead, and a copy sent back restored it).
 - A served fork records its holder, and a retire by another holder is refused (section 6). `published_copies` gains a column in the same step, so older builds read the notebook as they do for the new table: read-only.
 - Two copies made before the migration are different notebooks to links: each is paired separately. Paul's D13 text says so.
 

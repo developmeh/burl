@@ -574,6 +574,7 @@ module Burl
         "identity_keys"      => {"1", [] of DB::Any},
         "alias_certificates" => {"1", [] of DB::Any},
         "cross_signatures"   => {"1", [] of DB::Any},
+        "key_revocations"    => {"1", [] of DB::Any},
         "line_attributions"  => {"line_stable_id IN (SELECT value FROM json_each(?))", [lines.as(DB::Any)]},
         "attribution_writes" => {"write_id IN (SELECT value FROM json_each(?))", [attributed.as(DB::Any)]},
       }

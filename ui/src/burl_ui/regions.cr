@@ -439,6 +439,10 @@ module Burl
         panel.identity.chip
         panel.identity.candidate
         panel.identity.more
+        panel.identity.revoke_box
+        panel.identity.revoke_button
+        panel.identity.home_ended
+        panel.identity.link_off
         panel.bind
         panel.bind.border
         panel.shader_editor

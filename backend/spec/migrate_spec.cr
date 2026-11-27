@@ -2944,7 +2944,9 @@ describe "Burl::Migrate, sqlar.content_hash (ticket #60)" do
         # TEXT PRIMARY KEY, not an independent fact about the schema --
         # the same exclusion `SchemaKnowledge` makes, for its reason.
         sql.keys.reject(&.starts_with?("sqlite_")).sort
-          .should eq(["sqlar_list_idx", "sqlar_note_id_idx"])
+          # `sqlar_content_hash_idx` joined with v38 (plan 1857: a sticker names its
+          # picture by content hash), so a recreated file has three.
+          .should eq(["sqlar_content_hash_idx", "sqlar_list_idx", "sqlar_note_id_idx"])
         sql["sqlar_list_idx"].should contain("(note_id, filename, mime_type, sz, created_at)")
       ensure
         reopened.close

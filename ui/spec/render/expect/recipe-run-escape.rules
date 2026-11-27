@@ -3,5 +3,5 @@
 mode Tree
 recipe_run_panel none
 recipe_run_status 
-recipe_run_bar  | preview, step through, run | accepted on this machine
+recipe_run_bar  | preview, step through, run | next Mon 07:00 - not run yet
 row 1 title Inbox 2026-08-23

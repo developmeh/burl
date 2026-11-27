@@ -1,0 +1,11 @@
+# Plan 430 slice 6, item 5 (frame sched-6, editing view): the unticked line that
+# schedules an unaccepted recipe is marked, once; the ticked line is not.
+mode EditBody
+selected 0
+row 0 title Todo
+format todotxt
+# The seed fired: the body is the seed's.
+body_text (A) Call Mom @phone +family\nx 2026-08-22 Run [[Tidy the inbox]] due:2026-08-22 rec:1d\nRun [[Tidy the inbox]] due:2026-08-23 rec:1d\nBuy milk @errands
+recipe_lint_count 1
+recipe_lint 3:4-22 Tidy the inbox is not accepted on this machine, so this line will not run.
+recipe_reason_rows 1

@@ -49,12 +49,16 @@ module Burl
       #   half has not reached this file yet (j2-identity-aliases mark 2).
       # - `Theirs`: only the other machine's half is here. It grants
       #   nothing until this machine signs its own half.
-      # - `None`: neither half is here.
+      # - `None`: neither half is here. It is also what every machine reads
+      #   when this machine's own key was ended (`.revoked?`).
+      # - `Revoked`: the other machine's key was ended (F4b, note 1862).
+      #   Checked first, so no pair of halves can outvote it.
       enum State
         None
         Pending
         Theirs
         Linked
+        Revoked
       end
 
       # A machine root in this file other than this machine's own: its
@@ -196,8 +200,77 @@ module Burl
 
       VERDICTS = Verdicts.new
 
+      # The first field of what a revocation signs, so it can never be read
+      # as a half or an attribution (see `TAG`).
+      TAG_REVOKE = "burl cross-revocation v1"
+
+      # What a revocation signs: the notebook, the revoker's fingerprint and
+      # the fingerprint of the key it ends, as SSH wire strings in that
+      # order. The notebook is in it for the reason it is in a half.
+      def self.revocation_statement(notebook : String, revoker : String, revoked : String) : Bytes
+        SshAgent::Writer.build do |w|
+          w.string(TAG_REVOKE)
+          w.string(notebook)
+          w.string(revoker)
+          w.string(revoked)
+        end
+      end
+
+      # Remembered the way `VERDICTS` is, because `state` asks it once per
+      # line a linked machine wrote.
+      REVOCATION_VERDICTS = Verdicts.new
+
+      # The machine that ended `fingerprint`'s key in this notebook, as its
+      # fingerprint, or nil when no valid revocation of it is in this file.
+      # A revocation counts when its signature verifies against a key this
+      # file holds for its revoker **and the revoker holds a complete pair
+      # with the key it ends**, both halves present and verifying. "Complete
+      # pair" is read from the halves alone (`.half?` both ways), never from
+      # `.linked?`: `.linked?` depends on revocations, so reading it here
+      # would make the answer depend on which of two machines that ended
+      # each other a reader met first, and nothing in a file says which was
+      # first. With halves only, the set of counting revocations only grows
+      # as rows arrive, in any order, and every copy holding the same rows
+      # agrees. The earliest row by revoker fingerprint is named, so the
+      # name does not depend on arrival order either.
+      def self.ended_by(db : DB::Database | DB::Connection, fingerprint : String) : String?
+        rows = db.query_all(<<-SQL, fingerprint, as: {String, Bytes})
+          SELECT revoker_fingerprint, signature FROM key_revocations
+          WHERE revoked_fingerprint = ? ORDER BY revoker_fingerprint
+          SQL
+        rows.each do |(revoker, signature)|
+          return revoker if valid_revocation?(db, revoker, fingerprint, signature)
+        end
+        nil
+      end
+
+      # Whether one row of `key_revocations` counts: `.ended_by`'s test,
+      # asked of a row on its own, so a drain's preview names the rows that
+      # would end a key.
+      def self.valid_revocation?(db : DB::Database | DB::Connection, revoker : String, revoked : String, signature : Bytes) : Bool
+        return false if revoker == revoked
+        notebook = notebook_of(db) || return false
+        return false unless half?(db, revoker, revoked) && half?(db, revoked, revoker)
+        keys = Identity.keys_for(db, revoker)
+        return false if keys.empty?
+        bytes = revocation_statement(notebook, revoker, revoked)
+        REVOCATION_VERDICTS.verdict(notebook, revoker, revoked, signature) do
+          keys.any? { |key| Identity.verify?(key, bytes, signature) }
+        end
+      end
+
+      # Whether `fingerprint`'s key is ended in this notebook.
+      def self.revoked?(db : DB::Database | DB::Connection, fingerprint : String) : Bool
+        !ended_by(db, fingerprint).nil?
+      end
+
       def self.state(db : DB::Database | DB::Connection, home : String, other : String) : State
         return State::None if home == other
+        # This machine's own key ended: nobody is linked with it, whatever
+        # halves are here. Lines it wrote itself still read as its own
+        # (`Attribution.yours?` has that arm before it asks about links).
+        return State::None if revoked?(db, home)
+        return State::Revoked if revoked?(db, other)
         mine = half?(db, home, other)
         theirs = half?(db, other, home)
         if mine && theirs
@@ -278,12 +351,49 @@ module Burl
         home = signer.root
         raise ArgumentError.new("a machine cannot link itself") if other == home.fingerprint
         raise ArgumentError.new("this file holds no key for #{other}") if Identity.keys_for(db, other).empty?
+        [home.fingerprint, other].each do |fingerprint|
+          if by = ended_by(db, fingerprint)
+            raise ArgumentError.new("#{ended_name(db, fingerprint)}'s key was ended by #{ended_name(db, by)}, so it cannot link. Set up a new key for this file.")
+          end
+        end
         notebook = notebook_of(db) || raise ArgumentError.new("this file has no notebook id, so a link cannot name it; open it with this version of burl first")
         signature = signer.sign(statement(notebook, home.fingerprint, other))
         WriteTransaction.open(db) do |conn|
           Identity.record_root!(conn, home)
           conn.exec(<<-SQL, home.fingerprint, other, signature)
             INSERT OR IGNORE INTO cross_signatures (signer_fingerprint, signed_fingerprint, signature)
+            VALUES (?, ?, ?)
+            SQL
+        end
+      end
+
+      # The name this file shows for a machine's key, for a sentence.
+      private def self.ended_name(db : DB::Database, fingerprint : String) : String
+        display_name(Identity.root_name(db, fingerprint) || fingerprint)
+      end
+
+      # Ends `revoked`'s key in this notebook: signs a revocation through
+      # `signer` (ssh-agent, or the key file) and writes it with this
+      # machine's public key. Refuses, writing nothing, when `revoked` is
+      # this machine's own key, when the file holds no key for it, or when
+      # this machine and `revoked` do not hold a complete pair (both halves,
+      # verifying): a revoker without one would not count when read, and a
+      # row that counts for nothing is not worth a write. The agent is asked
+      # before the write transaction opens, as `.sign_half!` does. Ed25519 is
+      # deterministic, so ending the same key twice leaves one row.
+      def self.revoke_key!(db : DB::Database, signer : Signs, revoked : String) : Nil
+        home = signer.root
+        raise ArgumentError.new("a machine cannot end its own key here") if revoked == home.fingerprint
+        raise ArgumentError.new("this file holds no key for #{revoked}") if Identity.keys_for(db, revoked).empty?
+        unless half?(db, home.fingerprint, revoked) && half?(db, revoked, home.fingerprint)
+          raise ArgumentError.new("#{ended_name(db, revoked)} is not a complete link with this machine, so its key cannot be ended from here")
+        end
+        notebook = notebook_of(db) || raise ArgumentError.new("this file has no notebook id, so a revocation cannot name it; open it with this version of burl first")
+        signature = signer.sign(revocation_statement(notebook, home.fingerprint, revoked))
+        WriteTransaction.open(db) do |conn|
+          Identity.record_root!(conn, home)
+          conn.exec(<<-SQL, home.fingerprint, revoked, signature)
+            INSERT OR IGNORE INTO key_revocations (revoker_fingerprint, revoked_fingerprint, signature)
             VALUES (?, ?, ?)
             SQL
         end

@@ -1,0 +1,11 @@
+-- Plan 430 slice 6 (ADR-0061, frame sched-5-history): a scheduled recipe's history panel on the harness's Sunday 2026-08-23 14:32:
+-- every outcome, and one occurrence run on two machines.
+INSERT INTO notes (parent_id, sort_key, title, stable_id, format, body) VALUES (NULL, 'A0', 'Tidy the inbox', '0000000000000000000000000000a530', 'recipe', 'Recipe: Tidy the inbox' || char(10) || '  When every weekday at 07:00' || char(10) || '  Rename [[Inbox]] to "Inbox {today}" as box' || char(10) || '  Archive box' || char(10) || '  Archive "Old > {yesterday}"')
+INSERT INTO notes (parent_id, sort_key, title, stable_id) VALUES (NULL, 'A1', 'Inbox', '0000000000000000000000000000a531')
+INSERT INTO notes (parent_id, sort_key, title, stable_id) VALUES (NULL, 'A2', 'Old', '0000000000000000000000000000a532')
+INSERT INTO notes (parent_id, sort_key, title, stable_id) VALUES ((SELECT id FROM notes WHERE stable_id = '0000000000000000000000000000a532'), 'B0', '2026-08-22', '0000000000000000000000000000a533')
+INSERT INTO recipe_runs (recipe_stable_id, scheduled_for, device, outcome, ran_at, recipe_hash, detail) VALUES ('0000000000000000000000000000a530', '2026-08-21T07:00', 'burl-demo-fixture', 'ran', '2026-08-21T09:12', x'00', '{"written": 2}')
+INSERT INTO recipe_runs (recipe_stable_id, scheduled_for, device, outcome, ran_at, recipe_hash, detail) VALUES ('0000000000000000000000000000a530', '2026-08-20T07:00', 'burl-demo-fixture', 'ran', '2026-08-20T07:00', x'00', '{"written": 2}')
+INSERT INTO recipe_runs (recipe_stable_id, scheduled_for, device, outcome, ran_at, recipe_hash, detail) VALUES ('0000000000000000000000000000a530', '2026-08-20T07:00', 'a3f9c1d2', 'ran', '2026-08-20T07:03', x'00', '{"written": 0}')
+INSERT INTO recipe_runs (recipe_stable_id, scheduled_for, device, outcome, ran_at, recipe_hash, detail) VALUES ('0000000000000000000000000000a530', '2026-08-19T07:00', 'burl-demo-fixture', 'skipped', '2026-08-19T09:00', x'00', '{"reason": "skip if missed"}')
+INSERT INTO recipe_runs (recipe_stable_id, scheduled_for, device, outcome, ran_at, recipe_hash, detail) VALUES ('0000000000000000000000000000a530', '2026-08-18T07:00', 'burl-demo-fixture', 'failed', '2026-08-18T07:00', x'00', '{"written": 1, "reason": "line 5: no such note"}')

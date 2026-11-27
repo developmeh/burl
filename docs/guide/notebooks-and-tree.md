@@ -72,6 +72,8 @@ Choose **Icon...** (or Ctrl/Cmd+I) to give the note a marker symbol: `.`, `*`, `
 
 A `read-only` chip in the footer means the selected note is archived, the file was written by a newer burl, or another program holds the notebook. In the last case the footer counts "waiting N s" and the notebook becomes writable in place when the other program lets go. If another program (such as an assistant, see [AI assistants](ai-assistants.md)) changes the notebook while it is open, the footer says "changed by another program - reloaded".
 
+A notebook written by a newer burl than the one you run opens, and you can read it. Saving is not allowed: burl-ui shows the `read-only` chip, and burl-mcp and burl-backend refuse each command that writes, naming the schema they do not recognize. A burl router that is older than the notebook will not serve it, and an older burl cannot merge a copy made by a newer one, or the other way round. Nothing in the file is lost. Upgrade every burl that opens the notebook together; the first newer burl to open an older notebook converts it for good, and no older burl reads it back as before. Burl 1.80.0 is where the notebook format moved to v38.
+
 ## Open a notebook from a link
 
 `burl-ui` accepts a `burl://` link as its argument. `burl://open/PATH` opens that file, or raises the window that already has it. `burl://note/ID` goes to that note, in the running burl that holds it or in a recent notebook that does. Clicking such a link works on macOS, and on Linux once burl is registered: the curl installer does that, and with Nix you run `burl-register-desktop` once (see the [README](../../README.md#install)). See [settings and command line](settings-and-command-line.md) for the command line.

@@ -168,6 +168,9 @@ The matrix and calendar views have no keys; use the mouse.
 | Ctrl/Cmd+Left, Ctrl/Cmd+Right | Move by word. |
 | Ctrl/Cmd+V | Pastes as a single line. |
 | Enter, Escape | In a table's filter field, either one leaves the field. The filter stays as typed. |
+| Drag a column's name | Moves the column. Escape cancels; a press that does not move is a click. |
+| Click a column's total (the muted `Σ` under it) | Cycles its total: count, sum, off. |
+| Ctrl/Cmd+Z | In the reading view, takes back the newest column add, remove or move while it is still the newest edit. |
 | Enter, Escape | In a question's short-answer field (`___`): Enter saves the answer and Escape cancels. Left, Right, Up, Down, Home and End move the caret and Shift selects; Ctrl/Cmd+Left and Ctrl/Cmd+Right move by word. Ctrl/Cmd+Z and Ctrl/Cmd+Y do nothing there, so the note's own undo does not run under the field. |
 
 ## Boards
@@ -212,6 +215,7 @@ A board is a kanban board drawn in a markdown note's reading view; [Tasks](tasks
 | Escape | In Held forks (the menu's **Held forks...**): closes the Forget question first, then the panel. |
 | Left, Right, Home, End, Backspace, Delete | In a dialog's single-line field, move the caret and delete; Shift selects. Ctrl/Cmd+Left and Ctrl/Cmd+Right move by word, except in the theme editor's hex field. |
 | Down, Up, Enter | In the first step of the identity walkthrough, **which key signs for this machine**, Down and Up move the choice, wrapping at the ends. In any step, Enter presses the button at the right: **Next**, **Turn off**, **Add** or **Turn on**, as the step labels it. |
+| Escape | Over the Revoke confirmation in the Identity dialog, closes the confirmation and does nothing else. |
 | Up, Down, Enter, Tab, Escape | In the list that opens under a step you type in a recipe note or a recipe fence: Up and Down choose a verb, Enter or Tab writes it up to its first slot, and Escape closes the list. While a slot is being filled, Up and Down choose a value, Enter inserts it, and Tab moves to the next slot. |
 | Left, Right, Up, Down, Home, End | In the merge editor (**Edit...** in the conflicts panel), move the caret in the right-hand pane, the one you edit; Shift selects. Ctrl/Cmd+Left and Ctrl/Cmd+Right move by word. |
 | Enter, Backspace, Delete | In that pane, Enter always inserts a line break, Ctrl/Cmd held or not. Backspace and Delete remove text. |

@@ -262,28 +262,39 @@ module Burl
         end
       end
 
-      # Remove link (plan 1629, ROUTER-8): deletes the link rows between home's
-      # root and `key` from this notebook, and nothing else. Stop is a
-      # separate list and stays; the machine's root, the notes and every other
-      # notebook are untouched. A copy of this notebook made before, sent
-      # home, brings the rows back: a stated limit (D8), not a defect. The
-      # number of rows deleted, 0 when `key` was not linked here. Raises
-      # `ArgumentError` when this file has no home root to name.
-      def remove_link!(key : String) : Int32
+      # Revoke key (plan 411, SLICE F4b, which replaces plan 1629's Remove link): records
+      # that `key`'s key is ended in this notebook, signed by home's root, and
+      # deletes nothing. The halves stay, because a revocation counts only while
+      # the pair that vouches for its signer is in the file. The service holds no
+      # key: `signature` was made with the caller's agent over
+      # `Link.revocation_statement`, and is checked here against the root this
+      # file reads as home's before anything is written. Refuses a key that is
+      # not a complete link with home (a typo reads as one), and a signature that
+      # is not home's. The rows written: 1, or 0 when this revocation is already
+      # in the file. A copy sent back cannot bring the key back, because the row
+      # stays and travels.
+      def revoke_key!(key : String, signature : Bytes) : Int32
         home = @home_root.call || raise ArgumentError.new(PAIR_NO_HOME)
-        removed = 0
+        notebook = Identity::Link.notebook_of(@database.db) || raise ArgumentError.new(PAIR_NO_NOTEBOOK)
+        unless Identity::Link.half?(@database.db, home.fingerprint, key) && Identity::Link.half?(@database.db, key, home.fingerprint)
+          raise ArgumentError.new("#{key} is not a complete link with this notebook, so its key cannot be ended here")
+        end
+        unless Identity.verify?(home.public_key, Identity::Link.revocation_statement(notebook, home.fingerprint, key), signature)
+          raise ArgumentError.new("that is not #{home.fingerprint}'s signature for ending #{key} in this notebook, so nothing was written")
+        end
+        written = 0
         WriteTransaction.open(@database.db) do |conn|
-          removed = conn.exec(<<-SQL, home.fingerprint, key, key, home.fingerprint).rows_affected.to_i
-            DELETE FROM cross_signatures
-            WHERE (signer_fingerprint = ? AND signed_fingerprint = ?)
-               OR (signer_fingerprint = ? AND signed_fingerprint = ?)
+          Identity.record_root!(conn, home)
+          written = conn.exec(<<-SQL, home.fingerprint, key, signature).rows_affected.to_i
+            INSERT OR IGNORE INTO key_revocations (revoker_fingerprint, revoked_fingerprint, signature)
+            VALUES (?, ?, ?)
             SQL
         end
-        if removed > 0
+        if written > 0
           @database.save
-          log("link removed: #{key} (#{removed} row(s))")
+          log("key revoked: #{key}")
         end
-        removed
+        written
       end
 
       # The block is given the statement home signs and answers with home's

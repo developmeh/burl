@@ -1,4 +1,5 @@
 require "./app"
+require "./app_todo_lint"
 require "./app_structured_view"
 require "burl-backend/burl"
 require "./body_display"
@@ -211,12 +212,16 @@ module Burl
         # *third* task instead. Renumber here and that scenario un-ticks
         # `Buy milk` and passes every pixel rule in the file.
         hide = hide_completed_tasks?
+        marks = begin_todo_layout_marks
         Todotxt.parse(BodyDisplay.strip(source)).each_with_index do |todo, index|
           # Ctrl+F's exception (plan 410 slice 2, F8), as the markdown half.
           next if hide && todo.done && !note_find_shows_todo?(index)
           first = lines.size
           spans = todo_spans_with_source(todo, size, index, source)
           append_wrapped(lines, spans, todo_indent_px(todo, size))
+          # Slice 6b: the lint mark, on the unticked line that schedules an
+          # unaccepted recipe (app_todo_lint.cr).
+          marks[index]?.try { |issue| todo_mark_rows!(lines, first, issue) }
           note_find_record_hidden(false, index, lines, first) if hide && todo.done
         end
         lines

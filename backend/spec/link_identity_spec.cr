@@ -166,7 +166,7 @@ end
 
 describe "Burl::Migrate to v37 (ADR-0059)" do
   it "is the current version" do
-    Burl::Migrate::CURRENT_VERSION.should eq(37)
+    Burl::Migrate::CURRENT_VERSION.should be >= 37
   end
 
   it "gives a v36 file an id and the holder column, leaves every note alone, and is a fresh schema" do
@@ -181,7 +181,7 @@ describe "Burl::Migrate to v37 (ADR-0059)" do
         # The migrated table is the same one page a fresh file has, not a rowid
         # table that happens to carry the same names.
         db.db.scalar("SELECT wr FROM pragma_table_list('notebook_identity')").as(Int64).should eq(1)
-        db.db.scalar("PRAGMA user_version").as(Int64).should eq(37)
+        db.db.scalar("PRAGMA user_version").as(Int64).should eq(Burl::Migrate::CURRENT_VERSION.to_i64)
         # The column is the last one, as `ALTER TABLE ADD COLUMN` puts it, so
         # a migrated file and a fresh one have the same shape.
         columns = [] of String
@@ -221,7 +221,8 @@ describe "Burl::Migrate to v37 (ADR-0059)" do
       raw(path) do |db|
         # A new table is one object to the guard, not its columns; a new column
         # of a table it knows is one object.
-        extra = (declared(db) - v36_declared).reject(&.starts_with?("column notebook_identity."))
+        # v38's `key_revocations`, `recipe_runs`, `stamps` and `stamp_removals` are later than the step under test.
+        extra = (declared(db) - v36_declared).reject { |name| name.starts_with?("column notebook_identity.") || name.includes?("key_revocations") || name.includes?("recipe_runs") || name.includes?("stamps") || name.includes?("stamp_removals") || name.includes?("sqlar_content_hash_idx") }
         extra.to_a.sort.should eq(["column published_copies.holder", "table notebook_identity"])
       end
     end

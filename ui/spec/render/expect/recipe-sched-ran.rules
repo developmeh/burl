@@ -1,0 +1,7 @@
+# Plan 430 slice 6 (ADR-0061), frame sched-2-ran: the RUN bar's schedule status.
+mode Tree
+selected 0
+row 0 title Tidy the inbox
+body_text Recipe: Tidy the inbox\n  When every day at 07:00\n  Rename [[Inbox]] to "Inbox {today}" as box\n  Archive box\n  Archive "Old > {yesterday}"
+recipe_run_bar  | preview, step through, run | ran 07:00 - next Mon 07:00
+recipe_run_panel none

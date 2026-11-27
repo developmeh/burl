@@ -137,7 +137,7 @@ module Burl
       def calls_in(doc : Document) : Array(Call)
         doc.body_lines.compact_map do |i|
           tokens, _ = Vocabulary.split_binding(doc.text(i))
-          next if tokens.empty? || tokens[0].text == "When"
+          next if tokens.empty? || Schedule.line?(tokens)
           matches = best(tokens)
           next unless matches.size == 1 && (callee = matches[0][0].note_id)
           Call.new(doc.number(i), callee)

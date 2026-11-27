@@ -55,6 +55,18 @@ module Burl
         reach_of(note.body).all? { |stable, hash| accepted_reach[stable]? == hash }
       end
 
+      # When this machine accepted the recipe, as the wall-clock fields of
+      # its local time (the form `Schedule` takes a clock in), or nil when
+      # it never did. An occurrence from before this is not due.
+      def accepted_at(note_id : Int64) : Time?
+        note = @notes.find(note_id) || return nil
+        raw = @db.query_one?("SELECT accepted_at FROM recipe_acceptance WHERE note_stable_id = ? AND device = ?",
+          note.stable_id, @device_id, as: String) || return nil
+        utc = Time.parse_iso8601(raw) rescue return nil
+        local = utc.to_local
+        Time.utc(local.year, local.month, local.day, local.hour, local.minute)
+      end
+
       # When the recipe's own text is as accepted but a verb note it
       # reaches is not, that verb note's id and the recipe line whose call
       # reaches it (the first such line); nil otherwise -- accepted, never

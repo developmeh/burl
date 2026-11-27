@@ -324,6 +324,14 @@ The matrix and calendar views have no keys; use the mouse.
 *Enter*, *Escape*
 	In a table's filter field, either one leaves the field. The filter
 	stays as typed.
+*Drag* a column's name
+	Moves the column. Escape cancels; a press that does not move is a
+	click.
+*Click* a column's total (the muted sigma under it)
+	Cycles its total: count, sum, off.
+*Ctrl/Cmd+Z*
+	In the reading view, takes back the newest column add, remove or
+	move while it is still the newest edit.
 *Enter*, *Escape*
 	In a question's short-answer field (\_\_\_): Enter saves the answer and
 	Escape cancels. Left, Right, Up, Down, Home and End move the caret and
@@ -428,6 +436,9 @@ worked with the mouse.
 	this machine, Down and Up move the choice, wrapping at the ends. In
 	any step, Enter presses the button at the right: Next, Turn off, Add
 	or Turn on, as the step labels it.
+*Escape*
+	Over the Revoke confirmation in the Identity dialog, closes the
+	confirmation and does nothing else.
 *Up*, *Down*, *Enter*, *Tab*, *Escape*
 	In the list that opens under a step you type in a recipe note or a
 	recipe fence: Up and Down choose a verb, Enter or Tab writes it up to

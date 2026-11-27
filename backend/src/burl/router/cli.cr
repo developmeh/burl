@@ -32,7 +32,7 @@ module Burl
                burl-backend router refuse ID
                burl-backend router stop
                burl-backend router stop NAME KEY
-               burl-backend router remove-link NAME KEY
+               burl-backend router revoke-key NAME KEY
                burl-backend router lan on | off | status
                burl-backend router start NAME KEY
                burl-backend router menu
@@ -45,22 +45,22 @@ module Burl
         args = argv[1..]? || [] of String
         show_usage = -> { usage(stderr) }
         case argv.first?
-        when "attach"      then attach(args, stdout, stderr)
-        when "detach"      then change("detach", "detached", args, stdout, stderr) { |settings, name| settings.detach(name) }
-        when "pause"       then change("pause", "paused", args, stdout, stderr) { |settings, name| settings.pause!(name, true) }
-        when "resume"      then change("resume", "resumed", args, stdout, stderr) { |settings, name| settings.pause!(name, false) }
-        when "receive"     then receive(args, stdout, stderr)
-        when "list"        then list(args, stdout, stderr)
-        when "menu"        then menu(args, stdout, stderr)
-        when "compact"     then compact(args, stdout, stderr)
-        when "pairs"       then PairingCLI.pairs(args, stdout, stderr, show_usage)
-        when "accept"      then PairingCLI.accept(args, identity, stdout, stderr, show_usage)
-        when "refuse"      then PairingCLI.refuse(args, stdout, stderr, show_usage)
-        when "stop"        then PairingCLI.stop(false, args, stdout, stderr, show_usage)
-        when "remove-link" then PairingCLI.remove_link(args, stdout, stderr, show_usage)
-        when "lan"         then lan(args, stdout, stderr)
-        when "start"       then PairingCLI.stop(true, args, stdout, stderr, show_usage)
-        else                    usage(stderr)
+        when "attach"     then attach(args, stdout, stderr)
+        when "detach"     then change("detach", "detached", args, stdout, stderr) { |settings, name| settings.detach(name) }
+        when "pause"      then change("pause", "paused", args, stdout, stderr) { |settings, name| settings.pause!(name, true) }
+        when "resume"     then change("resume", "resumed", args, stdout, stderr) { |settings, name| settings.pause!(name, false) }
+        when "receive"    then receive(args, stdout, stderr)
+        when "list"       then list(args, stdout, stderr)
+        when "menu"       then menu(args, stdout, stderr)
+        when "compact"    then compact(args, stdout, stderr)
+        when "pairs"      then PairingCLI.pairs(args, stdout, stderr, show_usage)
+        when "accept"     then PairingCLI.accept(args, identity, stdout, stderr, show_usage)
+        when "refuse"     then PairingCLI.refuse(args, stdout, stderr, show_usage)
+        when "stop"       then PairingCLI.stop(false, args, stdout, stderr, show_usage)
+        when "revoke-key" then PairingCLI.revoke_key(args, identity, stdout, stderr, show_usage)
+        when "lan"        then lan(args, stdout, stderr)
+        when "start"      then PairingCLI.stop(true, args, stdout, stderr, show_usage)
+        else                   usage(stderr)
         end
       rescue ex : Refused | Settings::Unreadable | Control::Slow
         stderr.puts "burl-backend: #{ex.message}"
