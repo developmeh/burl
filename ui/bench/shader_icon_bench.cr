@@ -1324,6 +1324,151 @@ puts "  %-36s %-6d %6.3f %6.3f %6.3f |  spread %.3f ms -- ambient noise" % ["NUL
 puts "  headroom: the share of a #{"%.2f" % FRAME_BUDGET_MS} ms frame left after the arm's whole-frame median"
 puts
 
+# --- stamps (plan 1857 STAMPS S1b, ADR-0062) ----------------------------
+#
+# A stamp is one shader quad over a note's text: `size_cells` of
+# `ROW_HEIGHT` on a side (3 cells = 66 px, the scenarios' size), drawn with
+# its own begin/end because its uniforms are its own (the trap the chrome
+# arms above measured: one begin batches every quad with the last one's
+# uniforms). The arms below ask what N of them cost on top of the same 35
+# tree rows the other sections draw, and what the open panel costs: its
+# six 48 px tiles running, plus the preview's 66 px quad. The shader is the
+# edge shader, which is the one a stamp is placed with today (`drift`); the
+# stickers of plan 1857's S1c will be heavier or lighter, and this is the
+# floor to compare them with.
+#
+# What this does NOT measure, as the chrome section does not: the repaint
+# the composite gate forces while a stamp animates (the app's cost, not the
+# draw's), and anything on a real GPU. The output names the GL renderer at
+# the top, and an llvmpipe number is llvmpipe's.
+# A JPEG's bytes, through a temporary file: raylib 6.0's ExportImageToMemory
+# writes PNG only (any other type returns NULL with a size of 0), so the JPEG
+# goes through ExportImage, stb's writer at quality 90, the one burl's add uses.
+def export_jpg(image : Raylib::Image) : Bytes
+  path = File.tempname("bench-photo", ".jpg")
+  begin
+    abort "raylib could not write #{path}" unless Raylib.export_image?(image, path)
+    File.read(path).to_slice
+  ensure
+    File.delete?(path)
+  end
+end
+
+STAMP_SIDE = 66
+TILE_SIDE  = 48
+
+def stamp_rect(i : Int32, side : Int32) : Raylib::Rectangle
+  Raylib::Rectangle.new(x: (420 + (i % 10) * (side + 4)).to_f32,
+    y: (60 + (i // 10) * (side + 4)).to_f32, width: side.to_f32, height: side.to_f32)
+end
+
+def stamps_arm(count : Int32, side : Int32, extra : Int32 = 0) : ChromeArm
+  ChromeArm.new do |font, rows, _icon_rows, tex, frame|
+    chrome_rows_text(font, rows)
+    es = EDGE_SHADERS[0]
+    (count + extra).times do |i|
+      r = stamp_rect(i, i < count ? side : STAMP_SIDE)
+      push_edge_uniforms(es, r, frame, pinned_time(frame))
+      Raylib.begin_shader_mode(es.shader)
+      band_quad(tex, r)
+      Raylib.end_shader_mode
+    end
+    nil
+  end
+end
+
+STAMP_SPECS = [
+  ChromeSpec.new("no stamps (control)", 1, ChromeArm.new { |f, r, ir, t, fr| chrome_rows_text(f, r); nil }),
+  ChromeSpec.new("1 stamp, 66 px", 3, stamps_arm(1, STAMP_SIDE)),
+  ChromeSpec.new("10 stamps, 66 px", 21, stamps_arm(10, STAMP_SIDE)),
+  ChromeSpec.new("30 stamps, 66 px", 61, stamps_arm(30, STAMP_SIDE)),
+  ChromeSpec.new("panel open: 6 tiles 48 px + preview", 15, stamps_arm(6, TILE_SIDE, 1)),
+]
+
+puts "=" * 100
+puts "stamps -- plan 1857 S1b: N shader quads of 66 px over #{CHROME_ROWS} tree rows, one begin/end each, clock pinned"
+puts "the shader is the edge shader (what a stamp is placed with today); stickers are S1c's"
+puts "=" * 100
+
+stamp_ref = chrome_render(font, chrome_rows, chrome_icon_rows, white, STAMP_SPECS[0].fn)
+stamp_ten = chrome_render(font, chrome_rows, chrome_icon_rows, white, STAMP_SPECS[2].fn)
+stamp_ink = differing(stamp_ten, stamp_ref)
+puts "pixels: ten stamps change #{stamp_ink} bytes against no stamps"
+abort "the stamps are not painting -- a quad that draws nothing is fast for the wrong reason" if stamp_ink < 10 * 400
+
+Raylib.begin_drawing
+STAMP_SPECS.each { |s| s.fn.call(font, chrome_rows, chrome_icon_rows, white, 1.0f32) }
+null_batch
+Raylib.end_drawing
+
+scpu = Hash(String, Array(Float64)).new { |h, k| h[k] = [] of Float64 }
+sframe = Hash(String, Array(Float64)).new { |h, k| h[k] = [] of Float64 }
+snull = [] of Float64
+ROUNDS.times do |round|
+  (round.odd? ? STAMP_SPECS.reverse : STAMP_SPECS).each do |s|
+    nc, _ = time_one { |_| null_batch }
+    snull << nc
+    c, w = time_one { |fr| s.fn.call(font, chrome_rows, chrome_icon_rows, white, fr) }
+    scpu[s.name] << c
+    sframe[s.name] << w
+  end
+end
+
+sbase = stats(scpu[STAMP_SPECS.first.name])[1]
+sbase_frame = stats(sframe[STAMP_SPECS.first.name])[1]
+puts "  %-38s %-6s %s" % ["arm", "flush", "  cpu min   med   max  | vs none | frame min   med   max | vs none | headroom"]
+STAMP_SPECS.each do |s|
+  lo, med, hi = stats(scpu[s.name])
+  flo, fmed, fhi = stats(sframe[s.name])
+  puts "  %-38s %-6d %6.3f %6.3f %6.3f |%+8.3f | %6.3f %6.3f %6.3f |%+8.3f | %5.1f%%" % [
+    s.name, s.flushes, lo, med, hi, med - sbase, flo, fmed, fhi, fmed - sbase_frame,
+    (FRAME_BUDGET_MS - fmed) * 100.0 / FRAME_BUDGET_MS,
+  ]
+end
+slo, smed, shi = stats(snull)
+puts "  %-38s %-6d %6.3f %6.3f %6.3f |  spread %.3f ms -- ambient noise" % ["NULL #{NULL_RECTS} x draw_rectangle", 1, slo, smed, shi, shi - slo]
+puts
+
+# --- adding a large photo as a sticker (ADR-0062, the coordinator's ruling) ---
+#
+# A still is decoded, scaled to fit 512 px and re-encoded when it is added,
+# so a phone photo's cost is a wait at the add and never a cost per frame.
+# This times the three steps on a generated 12-megapixel JPEG (4000 x 3000,
+# a gradient with noise-free content, so it compresses unusually well and
+# the decode figure is a floor, not a typical photo's): decode, resize with
+# raylib's bicubic `ImageResize`, and encode JPEG. One round is one add.
+photo_src = Raylib.gen_image_gradient_linear(4000, 3000, 30, Raylib::Color.new(r: 200, g: 80, b: 40, a: 255),
+  Raylib::Color.new(r: 20, g: 90, b: 220, a: 255))
+photo_file = export_jpg(photo_src)
+photo_size = photo_file.size
+Raylib.unload_image(photo_src)
+puts "  generated 4000 x 3000 JPEG: #{photo_size // 1024} KiB (the file a person would add)"
+decode_ms = [] of Float64
+resize_ms = [] of Float64
+encode_ms = [] of Float64
+out_kib = 0
+5.times do
+  t0 = Time.instant
+  img = Raylib.load_image_from_memory(".jpg", photo_file.to_unsafe, photo_file.size)
+  t1 = Time.instant
+  Raylib.image_resize(pointerof(img), 512, 384)
+  t2 = Time.instant
+  out_size = export_jpg(img).size
+  t3 = Time.instant
+  out_kib = out_size // 1024
+  decode_ms << (t1 - t0).total_milliseconds
+  resize_ms << (t2 - t1).total_milliseconds
+  encode_ms << (t3 - t2).total_milliseconds
+  Raylib.unload_image(img)
+end
+{"decode 12 MP JPEG" => decode_ms, "resize to 512 x 384" => resize_ms, "encode 512 px JPEG" => encode_ms}.each do |name, xs|
+  lo, med, hi = stats(xs)
+  puts "  %-22s min %8.2f  med %8.2f  max %8.2f ms" % [name, lo, med, hi]
+end
+total = stats(decode_ms)[1] + stats(resize_ms)[1] + stats(encode_ms)[1]
+puts "  one add, median total: %.0f ms; the stored copy is %d KiB (from %d KiB)" % [total, out_kib, photo_size // 1024]
+puts
+
 # --- compile on select ---
 #
 # Paul, 2026-10-06 (plan 186): the bind panel PREVIEWS the selected

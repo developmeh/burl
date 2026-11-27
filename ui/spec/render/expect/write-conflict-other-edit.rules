@@ -6,5 +6,5 @@ write_conflicts_queued 1
 write_conflicts_marked 1
 conflicts_queued 0
 # And the footer still says so.
-footer_file scenario.burl - 450.1 KB - 6 notes - 1 marked line
+footer_file scenario.burl - 446.1 KB - 6 notes - 1 marked line
 footer_save unsaved - autosave in 5s

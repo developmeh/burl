@@ -1,6 +1,6 @@
 require "./spec_helper"
 
-# v38's third table pair (plan 1857, ADR-0062, design U): `stamps` and
+# v38's third table pair (plan 1857, ADR-0062, design F): `stamps` and
 # `stamp_removals`, new, empty, outside the hash, and carried by a drain as
 # identity tables keyed on a stamp's own id and on a lineage. Nothing writes
 # them yet. Helpers are prefixed `v38s_`, since every backend spec shares one
@@ -30,13 +30,13 @@ private def v38s_sql(db : DB::Database, name : String) : String
   db.scalar("SELECT sql FROM sqlite_schema WHERE name = ?", name).as(String)
 end
 
-private def v38s_stamp(db : DB::Database, id : String, lineage : String, at : String, block : String = "b1") : Nil
-  db.exec "INSERT INTO stamps (stable_id, lineage, note_stable_id, block_stable_id, shader, animation, at) " \
-          "VALUES (?, ?, 'n', ?, 'drift', 'once', ?)", id, lineage, block, at
+private def v38s_stamp(db : DB::Database, id : String, lineage : String, at : String, x : Int32 = 0) : Nil
+  db.exec "INSERT INTO stamps (stable_id, lineage, note_stable_id, shader, animation, x, y, at) " \
+          "VALUES (?, ?, 'n', 'drift', 'once', ?, 0, ?)", id, lineage, x, at
 end
 
 describe "Burl::Migrate v38 stamps (plan 1857, ADR-0062)" do
-  # Predicted: opening a v37 file creates both tables and both indexes,
+  # Predicted: opening a v37 file creates both tables and the stamps index,
   # empty, and stamps 38; each stored text is a fresh file's and
   # IDENTITY_DDL's (the indexes are STAMPS_INDEXES'), which is what a drain
   # compares; the ordinary migration spec holds the rest.
@@ -52,7 +52,7 @@ describe "Burl::Migrate v38 stamps (plan 1857, ADR-0062)" do
         with_scratch_path do |fresh_path|
           fresh = Burl::Database.create(fresh_path)
           begin
-            {"stamps", "stamp_removals", "stamps_note_idx", "stamps_block_idx"}.each do |name|
+            {"stamps", "stamp_removals", "stamps_note_idx"}.each do |name|
               v38s_sql(db.db, name).should eq(v38s_sql(fresh.db, name))
             end
             v38s_sql(fresh.db, "stamps").should eq(Burl::Migrate::IDENTITY_DDL["stamps"])
@@ -79,16 +79,20 @@ describe "Burl::Migrate v38 stamps (plan 1857, ADR-0062)" do
         v38s_stamp(db.db, "s1", "L1", "2026-11-26T10:00")
         expect_raises(Exception, /UNIQUE|PRIMARY/) { v38s_stamp(db.db, "s1", "L1", "x") }
         expect_raises(Exception, /CHECK/) do
-          db.db.exec "INSERT INTO stamps (stable_id, lineage, note_stable_id, block_stable_id, shader, animation, at) " \
-                     "VALUES ('s2', 'L2', 'n', 'b', 'drift', 'twice', 'x')"
+          db.db.exec "INSERT INTO stamps (stable_id, lineage, note_stable_id, shader, animation, x, y, at) " \
+                     "VALUES ('s2', 'L2', 'n', 'drift', 'twice', 0, 0, 'x')"
         end
         expect_raises(Exception, /CHECK/) do
-          db.db.exec "INSERT INTO stamps (stable_id, lineage, note_stable_id, block_stable_id, shader, animation, dy_rows, at) " \
-                     "VALUES ('s3', 'L3', 'n', 'b', 'drift', 'once', -1, 'x')"
+          db.db.exec "INSERT INTO stamps (stable_id, lineage, note_stable_id, shader, animation, x, y, at) " \
+                     "VALUES ('s5', 'L5', 'n', 'drift', 'once', -1, 0, 'x')"
         end
         expect_raises(Exception, /CHECK/) do
-          db.db.exec "INSERT INTO stamps (stable_id, lineage, note_stable_id, block_stable_id, shader, animation, size_cells, at) " \
-                     "VALUES ('s4', 'L4', 'n', 'b', 'drift', 'once', 0, 'x')"
+          db.db.exec "INSERT INTO stamps (stable_id, lineage, note_stable_id, shader, animation, x, y, at) " \
+                     "VALUES ('s3', 'L3', 'n', 'drift', 'once', 0, -1, 'x')"
+        end
+        expect_raises(Exception, /CHECK/) do
+          db.db.exec "INSERT INTO stamps (stable_id, lineage, note_stable_id, shader, animation, x, y, size_cells, at) " \
+                     "VALUES ('s4', 'L4', 'n', 'drift', 'once', 0, 0, 0, 'x')"
         end
         db.db.exec "INSERT INTO stamp_removals (lineage, at) VALUES ('L1', 'x')"
         expect_raises(Exception, /UNIQUE|PRIMARY/) { db.db.exec "INSERT INTO stamp_removals (lineage, at) VALUES ('L1', 'y')" }
@@ -105,8 +109,8 @@ describe "Burl::Migrate v38 stamps (plan 1857, ADR-0062)" do
     with_scratch_path do |path|
       db = Burl::Database.create(path)
       begin
-        insert = "INSERT INTO stamps (stable_id, lineage, note_stable_id, block_stable_id, shader, animation, image_hash, caption, at) " \
-                 "VALUES (?, ?, 'n', 'b', 'drift', 'once', ?, ?, 'x')"
+        insert = "INSERT INTO stamps (stable_id, lineage, note_stable_id, shader, animation, x, y, image_hash, caption, at) " \
+                 "VALUES (?, ?, 'n', 'drift', 'once', 0, 0, ?, ?, 'x')"
         db.db.exec insert, "s1", "L1", "ab" * 32, "ship it"
         db.db.exec insert, "s2", "L2", nil, nil
         expect_raises(Exception, /CHECK/) { db.db.exec insert, "s3", "L3", "abc", nil }
@@ -121,8 +125,8 @@ describe "Burl::Migrate v38 stamps (plan 1857, ADR-0062)" do
 
   # Predicted: a copy whose only difference is a stamp row drains it into
   # home, whatever its tree says; the same stamp id with another `at` is the
-  # row home already holds; a second stamp of the same lineage on another
-  # block is a second row; a removal row drains and stays one row per
+  # row home already holds; a second row of the same lineage at another
+  # spot is a second row; a removal row drains and stays one row per
   # lineage.
   it "carries stamps and removals across a drain by their keys" do
     with_test_db do |home|
@@ -139,8 +143,8 @@ describe "Burl::Migrate v38 stamps (plan 1857, ADR-0062)" do
         # The same stamp again with another clock: the row home holds.
         copy = Burl::Database.open(copy_path)
         copy.db.exec "UPDATE stamps SET at = '2026-11-26T11:00'"
-        # A follow: the same lineage on another block, its own id.
-        v38s_stamp(copy.db, "s2", "L1", "2026-11-26T11:00", "b2")
+        # A move: the same lineage at another spot, its own id.
+        v38s_stamp(copy.db, "s2", "L1", "2026-11-26T11:00", 44)
         copy.db.exec "INSERT INTO stamp_removals (lineage, at) VALUES ('L9', '2026-11-26T11:00')"
         copy.save
         copy.close
@@ -174,7 +178,6 @@ describe "Burl::Migrate v38 stamps indexes (plan 1857)" do
       Burl::Database.create(path).close
       v38s_raw(path) do |raw|
         raw.exec "DROP INDEX stamps_note_idx"
-        raw.exec "DROP INDEX stamps_block_idx"
         raw.exec "DROP INDEX sqlar_content_hash_idx"
         raw.exec "PRAGMA user_version = 37"
       end

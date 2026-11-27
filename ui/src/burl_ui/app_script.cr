@@ -621,6 +621,9 @@ module Burl
           # installs the diamond. Run before `shader-feature-on`, which
           # adopts what the table holds.
           install_edge_shader!(step[12..])
+        when .starts_with?("stamp-")
+          # Plan 1857 S1b: "stamp-place:<shader>:<line>:<dx>:<dy>:<animation>:<size>".
+          script_stamp!(step)
         when "composition-fixture"
           load_composition_fixture!
         when .starts_with?("composition-mute:")

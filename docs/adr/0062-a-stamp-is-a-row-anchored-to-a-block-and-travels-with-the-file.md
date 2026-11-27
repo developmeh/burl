@@ -428,3 +428,46 @@ Paul answered the last two questions of the stickers review: **item 5, all three
 **To measure with S1d's bench, not assumed:** the time to decode a large JPEG, scale it and re-encode it on add. The test image is a 12-megapixel JPEG generated for the purpose, and the figure goes on #250 beside the stamp bench. Until it is measured, a person adding a large photo may wait for it, and the add happens on a frame-bounded or background step (S1d decides), never inside a frame that must draw.
 
 **Why this is better than scaling at load**, which the first ruling chose: the photo's bytes never enter the file (plan 247, the size of a notebook, is a standing worry), the 1 MiB cap is never the reason a photo is refused, and the texture is built from a small picture with no decode-and-scale at every launch. **Its cost:** the original is not kept, so a person who adds a photo gets a 512-pixel copy and the full-resolution file stays only wherever they had it.
+
+## Amendment, 2026-11-27: burl's own stickers run before a file is enabled (Paul, stickers item 7 A)
+
+Paul answered the last question of the stickers review: **A, the tiles run burl's own stickers at once**, in a file whose shaders are not enabled. So the stamp panel's grid offers, besides the shaders the file carries, burl's own stickers the file does not carry yet (`StickerShaders::ALL`: party, fire, bin on fire, wait), as **starters** whose tiles run immediately.
+
+**What this does to ADR-0024 section 5's rule, and what it does not.** A program is built without the file's trust in one place only, `App#own_sticker_shader`, and only from `StickerShaders::ALL`, which is compiled into burl: nothing a file holds reaches the driver there, and any name outside that table answers nil. Every shader the file itself holds, a copy of a sticker made by placing one included, still goes through `#icon_shader`'s gate. The exception is for burl's own code, and it is that narrow on purpose.
+
+**Placing a starter** copies it into the file (`install_starter!`, create-only, the same path the bind panel's starters take) and writes the stamp. It grants no trust (Paul, 2026-11-26, item 1's follow-up): a file that was not enabled stays so, the Enable strip shows, and the stamp draws once the person presses Enable shaders. The tile moved and the stamp waits; that is the cost Paul accepted with A.
+
+## Amendment, 2026-11-27: Design F, a sticker is a spot on the note, not a line (Paul: "pin them anywhere", "1 A 2 A")
+
+**Supersedes design U's anchor, in the same unreleased format.** Paul, 2026-11-27: *"I don't wanna release until I can apply stickers. I should be able to pin them anywhere on the view not just a text row. And let work on stickers for all views including recipes."* Asked whether a sticker is stuck to the note or the screen, and whether it keeps its spot or follows the nearest line when the text above it changes, he answered **"1 A 2 A": stuck to the note, scrolling with its content, and it keeps its spot on the page.** A sticker therefore has no block: designs N and U (a sticker follows a line, through `Blocks#replace_all`) are replaced, and everything in them that existed only to follow a line goes: `block_stable_id`, `stamps_block_idx`, `Stamps.follow!`, the follow's call in `replace_all` (`Stamps.retarget_marks!`) and `stamps_follow_complete_spec`. `blocks.cr` returns to master's.
+
+**Why this is allowed to change a v38 table.** v38 is merged and not released, and no real notebook has been migrated (burl.burl, oss, plantuml, sdlc-history and feature-review are all v37; the only v38 files are reint's fixtures, which hold the old shape and are stale for stamps). So `to_v38` changes in place: no v39, no step.
+
+### The spot
+
+A sticker is `x` and `y`: its top-left corner in **the note's content space**, measured from the top-left of the note's content, in **eighths of a cell** (a cell is one `ROW_HEIGHT`, 22 px, as before), so a drop is not snapped to rows. Both are `INTEGER NOT NULL CHECK (>= 0)`. `size_cells`, `shader`, `animation`, `image_hash`, `caption`, `lineage`, `note_stable_id` and `at` are as in design U.
+
+**Why one pair of numbers serves every format.** Every note body, in every format and every view (markdown reading and editor, todo.txt and its list, matrix and calendar views, recipe, richtext, code, plain), is drawn by one function, `draw_body_pane`, with one scroll model (`@body_scroll`, in rows of `ROW_HEIGHT`) under one origin (`body_pane_x`, `body_text_top`). A board, a table and a calendar are sections of that same surface, not other screens. So the content space is the same everywhere: its left is the pane's left edge (not the text column, which differs by format), its top is `body_text_top` at scroll 0 (the text's own top, below the path row and any guidance box, which move the text and the stickers together), and the screen position of a sticker is `body_pane_x + x * cell/8` across and `body_text_top + y * cell/8 - scroll offset * ROW_HEIGHT` down. One draw after the content, inside the body's scissor, draws every format. A recipe's RUN bar and RUN panel are drawn after that and so cover a sticker under them (Paul's item 3, asked).
+
+**What does not move a sticker, because it is not part of its measure:** an edit above it, text reflow, a font-size change (a cell is 22 px whatever the font is), a card inserted in the editor's row slots, a format switch of the note. **What it depends on:** the pane's left edge and `body_text_top`.
+
+### When the window or the text changes (Paul's item 4, asked)
+
+A sticker keeps its spot. Narrower than `x`: it is cut off at the pane's edge and comes back when the pane widens. Text shorter than `y`: the sticker stays reachable, because its draw is clamped to the page's bottom (the larger of the content's height and the visible pane's) so it is never below anything a person can scroll to; the stored `y` is not rewritten. The scroll extent does not grow to cover a sticker.
+
+### Placing, moving, removing
+
+The panel keeps its grid, plays toggle and size; its `along` and `down` steppers go. A sticker is placed by dragging a tile out of the panel and dropping it on the page (Paul's item 1, asked), and an existing one is moved by dragging it and removed by the x on hover (item 2, asked). A move is **a new row for the same lineage** with the new `x`, `y` and a newer `at`, exactly as design U's follow made a row; a removal is the tombstone row it was.
+
+### How it travels in a drain
+
+Unchanged: `stamps` and `stamp_removals` are identity tables (`INSERT OR IGNORE` by `stable_id` and `lineage`), carried by a drain even when no note moved. The drawing rule loses its block test: **per lineage not removed, the newest row (by `at`, then `stable_id`) is the one drawn.** Two machines that move the same sticker leave two rows and every copy draws the same one. No row refers to a block, so nothing a line edit does can orphan a stamp, and `Blocks#replace_all` and the delete guard (ADR-0056) need nothing: the older-build table of design U stands as written, since the kinds and names are the ones it already describes.
+
+### What survives of S1a, S1b and S1c, and S1d
+
+- **S1a:** `Burl::Stamps` keeps place, remove, live, rows, lineage, tombstones and the identity-table drain; it loses the block, `follow!` and its enumerating spec, and gains `move`.
+- **S1b:** `StampClock`, the panel's grid, keys and plays toggle, `StampPanelLayout` (less the steppers), the hover and x, and the keymap rows survive; the draw moves from the reading view's line map to the content space (and the editor's draw becomes the same code), the placement gesture is new, and every stamp golden is re-recorded.
+- **S1c:** the four stickers, the starters and their trust path survive untouched.
+- **S1d:** `GifDelays`, `PictureCaps`, `PictureScale`, `PictureStill`, `PictureBytes` and the `image_hash` and `caption` columns survive untouched.
+
+**Acceptance criteria, as what a person can do.** I drop a sticker on a recipe note, a todo.txt note, a markdown note and a board, anywhere on the page, empty space included; I scroll and it scrolls with the content; I type above it and it does not move; I move it with a drag and remove it with the x; I open the same notebook on another machine and it is where I left it.

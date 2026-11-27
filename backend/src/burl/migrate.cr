@@ -4235,11 +4235,10 @@ module Burl
         conn.exec IDENTITY_DDL["recipe_runs"]
         changed = true
       end
-      # Plan 1857, STAMPS (ADR-0062, design U): `stamps` and `stamp_removals`,
+      # Plan 1857, STAMPS (ADR-0062, design F): `stamps` and `stamp_removals`,
       # new and empty, outside the hash, carried by a drain as identity
-      # tables (`IDENTITY_KEYS`). Nothing writes them yet: the draw, the
-      # placement button and the follow in `Blocks#replace_all` come after
-      # the tables are final, because a shipped migration cannot change.
+      # tables (`IDENTITY_KEYS`). A stamp is a spot on a note's page (`x`, `y`), not a line,
+      # so nothing in `Blocks` touches these tables.
       unless table?(conn, "stamps")
         conn.exec IDENTITY_DDL["stamps"]
         changed = true
@@ -4262,13 +4261,12 @@ module Burl
       changed
     end
 
-    # The two lookups `stamps` is read by: a note's stamps when it is drawn,
-    # and a block's stamps when its line id changes. Spelled as `schema.sql`
+    # The lookups `stamps` is read through: a note's stamps when it is drawn,
+    # and a sticker's picture by hash on `sqlar`. Spelled as `schema.sql`
     # spells them, because `migrate_spec` holds a migrated file's
     # `sqlite_schema` against a fresh one's.
     STAMPS_INDEXES = {
-      "stamps_note_idx"  => "CREATE INDEX stamps_note_idx ON stamps (note_stable_id)",
-      "stamps_block_idx" => "CREATE INDEX stamps_block_idx ON stamps (block_stable_id)",
+      "stamps_note_idx" => "CREATE INDEX stamps_note_idx ON stamps (note_stable_id)",
       # A sticker names its picture by content hash (`stamps.image_hash`); the
       # lookup is on `sqlar`, which has no index on the column (schema.sql).
       "sqlar_content_hash_idx" => "CREATE INDEX sqlar_content_hash_idx ON sqlar (content_hash)",
@@ -4495,11 +4493,10 @@ module Burl
             stable_id       TEXT NOT NULL,
             lineage         TEXT NOT NULL,
             note_stable_id  TEXT NOT NULL,
-            block_stable_id TEXT NOT NULL,
             shader          TEXT NOT NULL,
             animation       TEXT NOT NULL CHECK (animation IN ('once', 'perpetual')),
-            dx_cells        INTEGER NOT NULL DEFAULT 0 CHECK (dx_cells >= 0),
-            dy_rows         INTEGER NOT NULL DEFAULT 0 CHECK (dy_rows >= 0),
+            x               INTEGER NOT NULL CHECK (x >= 0),
+            y               INTEGER NOT NULL CHECK (y >= 0),
             size_cells      INTEGER NOT NULL DEFAULT 2 CHECK (size_cells >= 1),
             image_hash      TEXT CHECK (image_hash IS NULL OR length(image_hash) = 64),
             caption         TEXT CHECK (caption IS NULL OR length(caption) BETWEEN 1 AND 60),

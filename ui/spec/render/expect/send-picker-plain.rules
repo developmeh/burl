@@ -7,4 +7,4 @@ send_line 0 1 shared root(s)
 send_line 1 a merge would use 9f3c1a7be20d
 send_error none
 disc_address http://192.168.1.40:7373
-send_line 5 sends scenario.burl, 450.1 KB to "notes on nixos (ab12)"
+send_line 5 sends scenario.burl, 446.1 KB to "notes on nixos (ab12)"

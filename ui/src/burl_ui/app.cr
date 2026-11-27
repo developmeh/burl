@@ -1649,6 +1649,7 @@ module Burl
         # opened -- the same stale-index rule the two scrollbars and the
         # find results above follow. See `app_icon_paint.cr`.
         clear_icon_state!
+        clear_stamp_state!
         @body_drawn = ""
         # Backlinks and attachments both name rows of the file just
         # closed, and the ids in it mean something else (or nothing) in

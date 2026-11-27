@@ -692,6 +692,10 @@ module Burl
         @body_scroll.laid_out = false
         Raylib.begin_scissor_mode(@body_pane_x, 0, @body_pane_width, content_h)
         draw_body_pane
+        # Over everything the pane drew, a recipe's RUN bar included: the
+        # "+ stamp" button, the sticker panel and a sticker being dragged
+        # (plan 1857, app_stamp_panel.cr).
+        draw_stamp_overlay
         # Ctrl+F's bar spans the whole middle column, wider than this
         # scissor (plan 410 slice 2, F1).
         if note_find_open?

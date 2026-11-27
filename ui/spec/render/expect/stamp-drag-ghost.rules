@@ -1,0 +1,3 @@
+# Plan 1857 STAMPS (ADR-0062, design F): mid-drag, the sticker follows the pointer in a dashed outline (item 1 A).
+mode Tree
+forced_repaints >0

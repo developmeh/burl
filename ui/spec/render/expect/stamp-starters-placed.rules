@@ -1,0 +1,5 @@
+# Plan 1857 STAMPS (ADR-0062, design F): Place copied fire into a file not yet
+# enabled and pinned it; the stamp waits for Enable shaders, so nothing draws
+# and nothing is forced (item 7 A, ruling d).
+mode Tree
+forced_repaints 0

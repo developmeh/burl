@@ -115,4 +115,4 @@ region tree.guidance_mark 45 96 18 22
 # typechecks an uncalled private method, `crystal build --no-codegen`
 # returned 0, and 50 rules passed over a gutter that painted nothing.
 # The region is what caught it; the footer would not have.
-footer_file scenario.burl - 450.1 KB - 6 notes
+footer_file scenario.burl - 446.1 KB - 6 notes

@@ -1,4 +1,8 @@
 require "./app"
+require "./app_stamps"
+require "./app_stamp_drag"
+require "./app_stamp_panel"
+require "./app_stamp_hover"
 
 module Burl
   module UI

@@ -1,0 +1,3 @@
+# Plan 1857 STAMPS (ADR-0062, design F): the once-sticker after its 1.4 s, resting on its last frame.
+mode Tree
+forced_repaints >0

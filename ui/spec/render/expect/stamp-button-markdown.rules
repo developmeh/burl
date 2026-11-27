@@ -1,0 +1,3 @@
+# Plan 1857 STAMPS (ADR-0062, design F): a markdown note's page has the + stamp button while the pointer is over the path row (merge review item 3 B); nothing animates.
+mode Tree
+forced_repaints 0

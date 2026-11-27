@@ -1,0 +1,3 @@
+# Plan 1857 STAMPS (ADR-0062, design F): a spot below the page is drawn on the page's bottom (item 4 A).
+mode Tree
+forced_repaints >0

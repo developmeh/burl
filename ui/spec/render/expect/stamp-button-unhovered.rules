@@ -1,0 +1,3 @@
+# Plan 1857 STAMPS (ADR-0062, design F; merge review item 3 B): with the pointer on the page, not over the path row, a markdown note's path row has no + stamp button; nothing animates. Its control is stamp-button-markdown, the same note with the pointer over the row.
+mode Tree
+forced_repaints 0

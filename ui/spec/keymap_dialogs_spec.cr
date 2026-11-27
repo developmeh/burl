@@ -77,6 +77,10 @@ class Burl::UI::App
        .merge_preview?, .import_pick?, .svg_offer?, .held_forks?, .identity?, .serve?, .tracing?,
        .decorate_bind?
       nil
+    in .stamp?
+      # The panel open over the note, with nothing to choose: the keys reach it.
+      @stamp_panel = Burl::UI::StampPanel.new([] of Burl::UI::StampPanel::Choice)
+      nil
     in .composition?  then @actions["composition-view"].call
     in .key_bindings? then @actions["key-bindings"].call
     in .merge_editor?
@@ -171,6 +175,7 @@ class Burl::UI::App
     in .shader_edit?                 then update_shader_editor
     in .serve?                       then update_serve
     in .tracing?                     then update_tracing
+    in .stamp?                       then update_stamp_keys
     in .tree?, .read?, .edit?, .field?, .inline?, .everywhere?
       raise "not a dialog: #{mode}"
     end
@@ -365,6 +370,11 @@ KD_INVENTORY = [
 
   {KdMode::Serve, "Escape", "escape", nil}, {KdMode::Serve, "Tab", "pull-focus-next", nil},
   {KdMode::Tracing, "Escape", "escape", nil}, {KdMode::Tracing, "Tab", "tracing-focus-next", nil},
+
+  {KdMode::Stamp, "Escape", "stamp-cancel", nil}, {KdMode::Stamp, "Enter", "stamp-place", nil},
+  {KdMode::Stamp, "KpEnter", "stamp-place", nil}, {KdMode::Stamp, "Left", "stamp-left", nil},
+  {KdMode::Stamp, "Right", "stamp-right", nil}, {KdMode::Stamp, "Up", "stamp-up", nil},
+  {KdMode::Stamp, "Down", "stamp-down", nil},
 ]
 
 # Chords whose extra modifier the dialog never read.

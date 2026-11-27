@@ -1650,15 +1650,16 @@ CREATE TABLE recipe_runs (
     PRIMARY KEY (recipe_stable_id, scheduled_for, device)
 ) STRICT;
 
--- A stamp (plan 1857, ADR-0062, design U): a shader drawn over a note's
--- line at a chosen offset. A row is immutable, because a drain unions
--- identity rows and only inserts (`Migrate::IDENTITY_KEYS`: one row per
--- `stable_id`). When a person edits a stamped line, `Blocks#replace_all`
--- gives the line a new id and adds a row for the same `lineage` on it; the
--- old row stays, hidden, because no block has its id. A stamp is drawn from
--- the newest row of its lineage whose block exists, unless the lineage is in
--- `stamp_removals`. `dx_cells` and `dy_rows` place it within the block
--- (along the first row, and down its wrapped rows). Outside the hash, so a
+-- A stamp (plan 1857, ADR-0062, design F): a shader or a picture pinned to a
+-- spot on a note's page, not to a line. `x` and `y` are its top-left corner in
+-- the note's content space, in eighths of a cell (a cell is 22 px), from the
+-- top-left of the note's content: the same space in every format, because
+-- every note body is drawn by one function. A row is immutable, because a
+-- drain unions identity rows and only inserts (`Migrate::IDENTITY_KEYS`: one
+-- row per `stable_id`). Moving a stamp adds a row for the same `lineage`; the
+-- stamp is drawn from the newest row of its lineage (by `at`, then
+-- `stable_id`), unless the lineage is in `stamp_removals`. No row names a
+-- block, so no edit of the text can orphan a stamp. Outside the hash, so a
 -- note revert neither removes nor restores a stamp.
 --
 -- A sticker may carry a picture and a caption (Paul, 2026-11-26): `image_hash`
@@ -1671,11 +1672,10 @@ CREATE TABLE stamps (
     stable_id       TEXT NOT NULL,
     lineage         TEXT NOT NULL,
     note_stable_id  TEXT NOT NULL,
-    block_stable_id TEXT NOT NULL,
     shader          TEXT NOT NULL,
     animation       TEXT NOT NULL CHECK (animation IN ('once', 'perpetual')),
-    dx_cells        INTEGER NOT NULL DEFAULT 0 CHECK (dx_cells >= 0),
-    dy_rows         INTEGER NOT NULL DEFAULT 0 CHECK (dy_rows >= 0),
+    x               INTEGER NOT NULL CHECK (x >= 0),
+    y               INTEGER NOT NULL CHECK (y >= 0),
     size_cells      INTEGER NOT NULL DEFAULT 2 CHECK (size_cells >= 1),
     image_hash      TEXT CHECK (image_hash IS NULL OR length(image_hash) = 64),
     caption         TEXT CHECK (caption IS NULL OR length(caption) BETWEEN 1 AND 60),
@@ -1684,8 +1684,6 @@ CREATE TABLE stamps (
 ) STRICT;
 
 CREATE INDEX stamps_note_idx ON stamps (note_stable_id);
-
-CREATE INDEX stamps_block_idx ON stamps (block_stable_id);
 
 -- A stamp removed: one row per lineage, because the union only inserts. It
 -- hides every row of the stamp, so removing it and then undoing an edit of
@@ -2431,7 +2429,9 @@ CREATE TRIGGER objects_keep_annotated BEFORE DELETE ON objects
 -- both tables and ships once.
 --
 -- **38 also carries a stamp** (plan 1857, ADR-0062): `stamps` and
--- `stamp_removals`, new and empty, outside the hash, with two indexes on
--- `stamps`. Nothing hashed moves, so nothing rehashes. Paul ruled the table
--- rides v38.
+-- `stamp_removals`, new and empty, outside the hash, with one index on
+-- `stamps` (a note's stamps) and one on `sqlar` (a sticker's picture by
+-- hash). Nothing hashed moves, so nothing rehashes. Paul ruled the table rides
+-- v38, and design F (a spot on the page, not a line) was settled before the
+-- tag, so the table is this one.
 PRAGMA user_version = 38;

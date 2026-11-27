@@ -46,6 +46,13 @@ module Burl
           "note-find-close"      => -> { close_note_find! },
           "note-find-everywhere" => -> { note_find_everywhere! },
           "note-find-case"       => -> { toggle_note_find_case! },
+          # The docked sticker panel (plan 1857 STAMPS S1b, app_stamp_panel.cr).
+          "stamp-cancel" => -> { close_stamp_panel! },
+          "stamp-place"  => -> { stamp_place! },
+          "stamp-left"   => -> { stamp_panel.try &.move!(-1, 0); nil },
+          "stamp-right"  => -> { stamp_panel.try &.move!(1, 0); nil },
+          "stamp-up"     => -> { stamp_panel.try &.move!(0, -1); nil },
+          "stamp-down"   => -> { stamp_panel.try &.move!(0, 1); nil },
 
           # --- #180's top-level task list -------------------------------
           #
