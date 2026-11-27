@@ -403,6 +403,14 @@ module Burl
                      "this database and this call was rejected before it wrote anything. " \
                      "Nothing changed. Call the same tool again with the same arguments."
 
+      # The same refusal, when what held the file was a compaction in
+      # another process (`Database#compacting_elsewhere?`, plan 247,
+      # COMPACTMCP). A compaction can outlast `busy_timeout`, so the advice
+      # says to wait rather than to call again at once.
+      COMPACTING_ADVICE = "the notebook is being compacted by another burl process, and this call was " \
+                          "rejected before it wrote anything. Nothing changed. Wait a few seconds, then " \
+                          "call the same tool again with the same arguments."
+
       # The answer when a write committed but its save was then refused:
       # the notebook was replaced on disk in between (`ReplacedRefused`,
       # plan 285 A1), or the database holds no file of its own to save
@@ -656,7 +664,7 @@ module Burl
         end
         text
       rescue WriteRefused
-        raise ToolFailure.new(RETRY_ADVICE)
+        raise ToolFailure.new(@db.compacting_elsewhere? ? COMPACTING_ADVICE : RETRY_ADVICE)
       rescue ReplacedRefused
         # One that met #save after the tool's commit is answered above.
         # Otherwise it can come from a write refused at

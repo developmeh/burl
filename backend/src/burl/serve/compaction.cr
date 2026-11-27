@@ -4,8 +4,11 @@ module Burl
   module Serve
     # Compacting a notebook that a serve or the router holds open (plan 280,
     # Paul 2026-11-22: "Only when serve stops or when the CLI backend says to
-    # so a system unit can control it"). There is no idle timer: a compaction
-    # happens when the process stops, or when something outside asks.
+    # so a system unit can control it"). Serve and the router have no idle
+    # timer: a compaction happens when the process stops, or when something
+    # outside asks. burl-mcp does have one (`MCP::IdleCompactor`, plan 247),
+    # because the fleet's writes arrive there and nothing else ever
+    # compacted them; the router's is plan 247's backlog item ROUTERCOMPACT.
     #
     # **A compaction freezes the whole process.** `Database#compact!` prunes,
     # collects, VACUUMs and rebuilds the tail inside one exclusive file lock,
@@ -43,18 +46,32 @@ module Burl
 
       COMPACTED = "compacted"
       NOTHING   = "nothing to compact"
+      # `defer_to_others`' two refusals, and a write lock met inside the run.
+      WINDOW_OPEN = "burl has it open"
+      WRITING     = "another process is writing"
 
       # Compacts `db` when it needs it, or whenever `force`. Never raises
       # for a file that cannot be compacted right now (held by another
-      # process, moved, replaced, a checkpoint that will not drain): that is
-      # an answer, and a stopping process must still go on to close. Anything
-      # else is a bug and propagates.
-      def self.run(db : Database, force : Bool = false) : Outcome
+      # process, moved, replaced, a checkpoint that will not drain, a write
+      # lock it waited out): that is an answer, and a stopping process must
+      # still go on to close. Anything else is a bug and propagates.
+      #
+      # `defer_to_others` is burl-mcp's idle compactor (plan 247,
+      # COMPACTMCP), which nobody asked to run. Once the gate says yes, it
+      # refuses rather than compacting under burl-ui
+      # (`Database#interactive_elsewhere?`) or under a process holding the
+      # write lock right now (`Database.write_lock_free?`). Both are asked
+      # after the gate, as close to the compaction as they can be.
+      def self.run(db : Database, force : Bool = false, defer_to_others : Bool = false) : Outcome
         started = Time.instant
         begin
           before = file_size(db)
           unless force || db.needs_compaction?(walk: true)
             return Outcome.new(NOTHING, before, before, (Time.instant - started).total_seconds)
+          end
+          if defer_to_others
+            return refused(WINDOW_OPEN, db, started) if db.interactive_elsewhere?
+            return refused(WRITING, db, started) unless Database.write_lock_free?(db.path)
           end
           db.compact!
           Outcome.new(COMPACTED, before, file_size(db), (Time.instant - started).total_seconds)
@@ -64,6 +81,13 @@ module Burl
           refused("the file is not where it was opened", db, started)
         rescue ex : Database::CheckpointBusy
           refused("another process is reading the file", db, started)
+        rescue ex : SQLite3::Exception
+          # A writer that took the lock after the probe, met by a prune's
+          # write window (`WriteRefused`) or by the VACUUM, after
+          # `busy_timeout`. Every step before it is idempotent and the
+          # VACUUM rolls back whole, so this is a later try, not a failure.
+          raise ex unless (ex.code & 0xff) == Database::SQLITE_BUSY
+          refused(WRITING, db, started)
         end
       end
 

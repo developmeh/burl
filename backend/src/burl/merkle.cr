@@ -2993,20 +2993,76 @@ module Burl
     # rule: < becomes <="). A strict bound kept that checkpoint, and every
     # spec asking for "keep none" passed on a slow disk and failed on a
     # fast one. `#retirable_checkpoints` counts with the same bound.
+    #
+    # ## The first pass: one per 10 minutes, past an hour (plan 247)
+    #
+    # Before the dense pass, every checkpoint older than
+    # `thin_after_seconds` collapses to the newest in its wall-clock
+    # `bucket_seconds` bucket (CHECKPOINTRATE). Every write still names
+    # a checkpoint (`#checkpoint!`), so for the first hour every tree is
+    # a base a drain can find. On 2026-11-26 the fleet's MCP writes named
+    # 588 checkpoints, the 48 h dense window kept them all, and each one
+    # kept its whole tree reachable.
+    #
+    # Why a tier and not a limit at write time (burl-coordinator's
+    # ruling, 2026-11-27, after both write-time designs were measured):
+    # a file copied with `cp` carries no pin, so a drain of it merges on
+    # the newest checkpoint both files hold. Replacing the bucket's row
+    # at write time deleted that row, and the drain was refused with
+    # `NoCommonRoot`. Keeping the bucket's first write gave the drain an
+    # older base, and the drain then put back, with no conflict, a line
+    # home had replaced. `checkpoint_rate_spec.cr` shows both. A tier
+    # gives a copy drained within the hour the exact base it has today.
+    # Past the hour a copy can get an older base, which is what the daily
+    # tier already does to a copy older than 48 h.
+    #
+    # Once a whole day is past the dense window, it keeps what it kept
+    # before: the day's newest checkpoint is also the newest of its
+    # 10-minute bucket, so it survives this pass, and the dense pass
+    # keeps exactly that one either way. Only on the day the dense cutoff
+    # is crossing can a different row stand for a while, because this pass
+    # may have thinned the day's newest row on the old side of the
+    # cutoff. That row was due to go once the rest of the day crossed.
     def prune_checkpoints!(dense_hours : Int32, daily_keep_days : Int32,
-                           monthly_keep_days : Int32, now : String = "now") : Int64
-      # One window over all three passes, not three: the order below is
+                           monthly_keep_days : Int32, now : String = "now",
+                           thin_after_seconds : Int32 = CHECKPOINT_THIN_AFTER_SECONDS,
+                           bucket_seconds : Int32 = CHECKPOINT_BUCKET_SECONDS) : Int64
+      # One window over all four passes, not four: the order below is
       # load-bearing (see above), and a peer landing a checkpoint
       # between the daily and monthly passes would be thinned by
       # neither.
       transactional do
-        prune_checkpoints_now!(dense_hours, daily_keep_days, monthly_keep_days, now)
+        prune_checkpoints_now!(dense_hours, daily_keep_days, monthly_keep_days, now,
+          thin_after_seconds, bucket_seconds)
       end
     end
 
+    # How old a checkpoint gets before the first pass of
+    # `#prune_checkpoints!` thins it, and the bucket it is thinned to.
+    # One hour is burl-coordinator's starting value, put to Paul on
+    # 2026-11-27; if he picks another, only this constant changes.
+    CHECKPOINT_THIN_AFTER_SECONDS = 3600
+    CHECKPOINT_BUCKET_SECONDS     =  600
+
     private def prune_checkpoints_now!(dense_hours : Int32, daily_keep_days : Int32,
-                                       monthly_keep_days : Int32, now : String) : Int64
-      dropped = @db.exec(<<-SQL, now, dense_hours).rows_affected
+                                       monthly_keep_days : Int32, now : String,
+                                       thin_after_seconds : Int32, bucket_seconds : Int32) : Int64
+      dropped = @db.exec(<<-SQL, now, thin_after_seconds, bucket_seconds).rows_affected
+        DELETE FROM merkle_roots
+        WHERE kind = 'checkpoint'
+          AND created_at <= strftime('%Y-%m-%dT%H:%M:%fZ', :now, '-' || :thin || ' seconds')
+          AND name NOT IN (
+            SELECT name FROM (
+              SELECT name, ROW_NUMBER() OVER (
+                       PARTITION BY CAST(strftime('%s', created_at) AS INTEGER) / :bucket
+                       ORDER BY created_at DESC, name DESC) rn
+              FROM merkle_roots
+              WHERE kind = 'checkpoint'
+                AND created_at <= strftime('%Y-%m-%dT%H:%M:%fZ', :now, '-' || :thin || ' seconds')
+            ) WHERE rn = 1
+          )
+        SQL
+      dropped += @db.exec(<<-SQL, now, dense_hours).rows_affected
         DELETE FROM merkle_roots
         WHERE kind = 'checkpoint'
           AND created_at <= strftime('%Y-%m-%dT%H:%M:%fZ', :now, '-' || :hours || ' hours')
@@ -3070,37 +3126,27 @@ module Burl
     # finally counts them, and `#needs_compaction?` opens on its own
     # terms and for its own reasons.
     #
-    # ## Why this is exact, and the one thing it assumes
+    # ## Why this is exact
     #
-    # One term per pass of `#prune_checkpoints_now!`, each a count rather
-    # than a simulation -- possible because every pass collapses a bucket
-    # to a single survivor:
-    #
-    # - the dense pass keeps the newest row per **day** past its cutoff,
-    #   so it deletes `rows - distinct days`;
-    # - the daily pass then sees exactly one row per day (its cutoff is
-    #   older than the dense one, so the dense pass has already been over
-    #   every row it can see) and keeps the newest per **month**, so it
-    #   deletes `distinct days - distinct months`;
-    # - the ceiling drops whatever the monthly pass left standing, which
-    #   is one row per month past it.
-    #
-    # The assumption is the tier ordering the cascade already requires --
-    # the dense cutoff newer than the daily one, the daily newer than the
-    # ceiling. Inverted parameters would make this count wrong; they
-    # would also make `#prune_checkpoints!` itself mean nothing, so it is
-    # that method's assumption rather than a new one.
-    #
-    # Only a lower bound of *zero* would be a bug here, and the shape
-    # rules it out: a nonzero pass contributes a positive term and no
-    # term is ever negative.
+    # It runs the four passes of `#prune_checkpoints_now!` as a chain of
+    # `WITH` steps, with the same predicates and orders, each over what
+    # the step before it left, and counts what the last step left. Until
+    # plan 247 it was one count per pass, which was exact because each
+    # pass saw whole buckets of the one before it. The 10-minute pass
+    # broke that: one of its buckets can straddle the dense cutoff, and
+    # its survivor can then sit on the other side of that cutoff from the
+    # rows it replaced. Simulating does not need the argument. It reads a
+    # table the policy keeps at a few hundred rows, about one per write
+    # inside the hour.
     #
     # `now` is the instant the cutoffs count back from, as it is for
     # `#prune_checkpoints!`, with the same inclusive bound; production
     # leaves it as SQLite's own `'now'`. A spec pins it to put a checkpoint
     # exactly on a cutoff.
     def retirable_checkpoints(dense_hours : Int32, daily_keep_days : Int32,
-                              monthly_keep_days : Int32, now : String = "now") : Int64
+                              monthly_keep_days : Int32, now : String = "now",
+                              thin_after_seconds : Int32 = CHECKPOINT_THIN_AFTER_SECONDS,
+                              bucket_seconds : Int32 = CHECKPOINT_BUCKET_SECONDS) : Int64
       # A `.burl` older than the schema that introduced `merkle_roots`
       # has no checkpoints to tier, and `Database#save` is one of the
       # things that runs *before* `Migrate.run` has given it the table --
@@ -3112,21 +3158,44 @@ module Burl
                         "SELECT COUNT(*) FROM sqlite_master " \
                         "WHERE type = 'table' AND name = 'merkle_roots'"
                       ).as(Int64).zero?
-      @db.query_one(<<-SQL, now, dense_hours, daily_keep_days, monthly_keep_days, as: Int64)
-        SELECT
-          (SELECT COUNT(*) - COUNT(DISTINCT date(created_at))
-             FROM merkle_roots
-            WHERE kind = 'checkpoint'
-              AND created_at <= strftime('%Y-%m-%dT%H:%M:%fZ', :now, '-' || :hours || ' hours'))
-        + (SELECT COUNT(DISTINCT date(created_at))
-                - COUNT(DISTINCT strftime('%Y-%m', created_at))
-             FROM merkle_roots
-            WHERE kind = 'checkpoint'
-              AND created_at <= strftime('%Y-%m-%dT%H:%M:%fZ', :now, '-' || :days || ' days'))
-        + (SELECT COUNT(DISTINCT strftime('%Y-%m', created_at))
-             FROM merkle_roots
-            WHERE kind = 'checkpoint'
-              AND created_at <= strftime('%Y-%m-%dT%H:%M:%fZ', :now, '-' || :ceiling || ' days'))
+      # Bound in order of first use: SQLite numbers a named parameter
+      # where it first appears, and the arguments bind by that number.
+      args = {now, thin_after_seconds, bucket_seconds, dense_hours, daily_keep_days, monthly_keep_days}
+      @db.query_one(<<-SQL, *args, as: Int64)
+        WITH
+          c AS (SELECT name, created_at FROM merkle_roots WHERE kind = 'checkpoint'),
+          s1 AS (
+            SELECT name, created_at FROM c
+            WHERE created_at > strftime('%Y-%m-%dT%H:%M:%fZ', :now, '-' || :thin || ' seconds')
+               OR name IN (SELECT name FROM (
+                    SELECT name, ROW_NUMBER() OVER (
+                             PARTITION BY CAST(strftime('%s', created_at) AS INTEGER) / :bucket
+                             ORDER BY created_at DESC, name DESC) rn
+                    FROM c
+                    WHERE created_at <= strftime('%Y-%m-%dT%H:%M:%fZ', :now, '-' || :thin || ' seconds')
+                  ) WHERE rn = 1)),
+          s2 AS (
+            SELECT name, created_at FROM s1
+            WHERE created_at > strftime('%Y-%m-%dT%H:%M:%fZ', :now, '-' || :hours || ' hours')
+               OR name IN (SELECT name FROM (
+                    SELECT name, ROW_NUMBER() OVER (
+                             PARTITION BY date(created_at) ORDER BY created_at DESC, name DESC) rn
+                    FROM s1
+                    WHERE created_at <= strftime('%Y-%m-%dT%H:%M:%fZ', :now, '-' || :hours || ' hours')
+                  ) WHERE rn = 1)),
+          s3 AS (
+            SELECT name, created_at FROM s2
+            WHERE created_at > strftime('%Y-%m-%dT%H:%M:%fZ', :now, '-' || :days || ' days')
+               OR name IN (SELECT name FROM (
+                    SELECT name, ROW_NUMBER() OVER (
+                             PARTITION BY strftime('%Y-%m', created_at) ORDER BY created_at DESC, name DESC) rn
+                    FROM s2
+                    WHERE created_at <= strftime('%Y-%m-%dT%H:%M:%fZ', :now, '-' || :days || ' days')
+                  ) WHERE rn = 1)),
+          s4 AS (
+            SELECT name FROM s3
+            WHERE created_at > strftime('%Y-%m-%dT%H:%M:%fZ', :now, '-' || :ceiling || ' days'))
+        SELECT (SELECT COUNT(*) FROM c) - (SELECT COUNT(*) FROM s4)
         SQL
     end
 
@@ -4261,25 +4330,192 @@ module Burl
     # ADR-0016 addendum for why it is composed that way rather than run on
     # a schedule of its own.
     #
-    # One statement, so the reachable set is computed against the store as
-    # it stands and nothing is freed in an order that could free a still-
-    # referenced child first. `object_edges` follows its parent by
-    # `ON DELETE CASCADE`.
-    def gc! : Int64
-      # The window is #322's, not a correctness fix: one statement is
-      # already atomic. What it buys is that a refusal here is a
-      # `Burl::WriteRefused` like every other, and that a refused sweep
-      # does not leave the pooled connection answering later reads out
-      # of a frozen snapshot (#316, #319). `Database#compact!` is the
-      # caller, and `burl-mcp` reaches it.
-      transactional do
-        forget_garbage_memo!
-        deleting_objects do
-          @db.exec(<<-SQL).rows_affected
-            #{REACHABLE_CTE}
-            DELETE FROM objects WHERE hash NOT IN (SELECT hash FROM reachable)
-            SQL
+    # `object_edges` follows its parent by `ON DELETE CASCADE`.
+    #
+    # ## In batches, so no other writer waits long (plan 247, COMPACTMCP)
+    #
+    # This was one `DELETE`, holding the write lock while it walked the
+    # whole store: 3.9 s on a copy of burl.burl with 66.6 MB of garbage
+    # (2026-11-27), against another writer's 5 s `busy_timeout`. Now the
+    # walk is a read, and the deletes are batches of `batch` objects, each
+    # its own short write transaction (burl-coordinator's ruling,
+    # 2026-11-27).
+    #
+    # **Why a batch can trust a walk it did not make.** Between two batches
+    # another process can commit, and `#compact!`'s flock does not stop it:
+    # `#store` and every other object write (`import.cr`'s and `fork.cr`'s
+    # `INSERT OR IGNORE`, each root write here) run in an ordinary write
+    # transaction and take no flock, only `#save` and `#compact!` do. Such
+    # a commit can bring an object back to life: a store of identical
+    # bytes keeps the existing row and points a new root at it. So every
+    # batch begins by reading `PRAGMA data_version`, which moves exactly
+    # when another connection has committed, and if it moved since the
+    # walk, the batch deletes nothing and the walk is done again. One
+    # pinned connection throughout, as that number is one connection's.
+    #
+    # **Parents before children.** Each batch takes only objects that no
+    # remaining garbage object points at (`indeg` 0), so no deleted object
+    # ever leaves an edge pointing at it. A writer that resurrects a
+    # garbage object between batches therefore resurrects a whole subtree:
+    # the walk after it finds nothing missing below.
+    #
+    # **A batch is bounded by rows, not objects.** Deleting an object also
+    # deletes its edges (the cascade), and a note object can have thousands.
+    # 500 objects a batch was 0.73 s median and 0.95 s at worst on that copy,
+    # about 87,000 edge rows each. So a batch takes objects until it holds
+    # `batch` rows, counting each object and its edges, and always at least
+    # one object.
+    #
+    # Inside a caller's transaction (a `Connection` session) it keeps the
+    # single statement, which is atomic there already.
+    #
+    # `on_batch` runs after each committed batch with the seconds that
+    # batch held the write lock, for a spec and a measurement.
+    GC_BATCH = 20_000
+
+    def gc!(batch : Int32 = GC_BATCH, on_batch : Proc(Float64, Nil)? = nil) : Int64
+      forget_garbage_memo!
+      session = @db
+      return gc_in_one_statement! unless session.is_a?(DB::Database)
+      deleted = 0_i64
+      session.using_connection do |conn|
+        begin
+          loop do
+            version = gc_mark!(conn)
+            swept, restart = gc_sweep!(conn, version, batch, on_batch)
+            deleted += swept
+            break unless restart
+          end
+        ensure
+          gc_drop_temp_tables(conn)
         end
+      end
+      deleted
+    end
+
+    private GC_TEMP_TABLES = %w(gc_g gc_in gc_batch gc_kids)
+
+    # Never raises: on the way out of a refused batch it must not replace
+    # the refusal. A statement left active by that refusal would make a
+    # DROP fail with SQLITE_LOCKED, so every statement is reset first, as
+    # `WriteTransaction` does after a refusal (#319). A table left behind
+    # is a temp table, gone when the connection closes, and the next mark
+    # drops it before making it again.
+    private def gc_drop_temp_tables(conn : DB::Connection) : Nil
+      if conn.is_a?(SQLite3::Connection)
+        handle = conn.to_unsafe
+        stmt = LibSQLite3.next_stmt(handle, Pointer(Void).null.as(LibSQLite3::Statement))
+        until stmt.null?
+          LibSQLite3.reset(stmt)
+          stmt = LibSQLite3.next_stmt(handle, stmt)
+        end
+      end
+      GC_TEMP_TABLES.each { |t| conn.exec "DROP TABLE IF EXISTS temp.#{t}" }
+    rescue SQLite3::Exception
+    end
+
+    # The garbage, as `temp.gc_g`, with each object's count of edges from
+    # other garbage (`indeg`) and its rows: itself and its own edges
+    # (`rows`). Answers the `data_version` the walk saw.
+    private def gc_mark!(conn : DB::Connection) : Int64
+      gc_drop_temp_tables(conn)
+      conn.exec "CREATE TEMP TABLE gc_g (hash BLOB PRIMARY KEY, indeg INTEGER NOT NULL DEFAULT 0, " \
+                "rows INTEGER NOT NULL DEFAULT 1) WITHOUT ROWID"
+      conn.exec "CREATE TEMP TABLE gc_batch (hash BLOB PRIMARY KEY) WITHOUT ROWID"
+      # Every read of `object_edges` here is a `CROSS JOIN` from a temp
+      # table, which fixes SQLite's join order: a plain `JOIN` planned
+      # `SCAN e`, the whole edge table, and cost 0.65 s a batch (33 s of
+      # 36 on a copy of burl.burl). From the temp side it is one primary
+      # key search per parent.
+      conn.exec "CREATE TEMP TABLE gc_kids (hash BLOB PRIMARY KEY, n INTEGER NOT NULL) WITHOUT ROWID"
+      conn.exec "CREATE TEMP TABLE gc_in (hash BLOB PRIMARY KEY, n INTEGER NOT NULL) WITHOUT ROWID"
+      # One read transaction, so the version is the walk's. Writing only
+      # temp tables, it takes no write lock on the notebook.
+      conn.exec "BEGIN"
+      begin
+        conn.exec "#{REACHABLE_CTE} INSERT INTO temp.gc_g (hash) " \
+                  "SELECT hash FROM objects WHERE hash NOT IN (SELECT hash FROM reachable)"
+        version = conn.scalar("PRAGMA data_version").as(Int64)
+        conn.exec "INSERT INTO temp.gc_in SELECT e.child_hash, count(*) " \
+                  "FROM temp.gc_g p CROSS JOIN object_edges e ON e.parent_hash = p.hash " \
+                  "WHERE e.child_hash IN (SELECT hash FROM temp.gc_g) GROUP BY e.child_hash"
+        conn.exec "UPDATE temp.gc_g SET indeg = i.n FROM temp.gc_in i WHERE i.hash = gc_g.hash"
+        conn.exec "DELETE FROM temp.gc_in"
+        conn.exec "INSERT INTO temp.gc_in SELECT e.parent_hash, count(*) " \
+                  "FROM temp.gc_g p CROSS JOIN object_edges e ON e.parent_hash = p.hash GROUP BY e.parent_hash"
+        conn.exec "UPDATE temp.gc_g SET rows = 1 + i.n FROM temp.gc_in i WHERE i.hash = gc_g.hash"
+        conn.exec "COMMIT"
+        version
+      rescue ex
+        gc_rollback(conn)
+        raise ex
+      end
+    end
+
+    # Deletes `temp.gc_g` top-down, `batch` rows at a time. Answers how many
+    # objects went and whether another connection committed, so the walk
+    # must be redone.
+    private def gc_sweep!(conn : DB::Connection, version : Int64, batch : Int32,
+                          on_batch : Proc(Float64, Nil)?) : {Int64, Bool}
+      deleted = 0_i64
+      loop do
+        conn.exec "DELETE FROM temp.gc_batch"
+        conn.exec "INSERT INTO temp.gc_batch SELECT hash FROM (" \
+                  "SELECT hash, sum(rows) OVER (ORDER BY hash ROWS UNBOUNDED PRECEDING) AS upto, " \
+                  "ROW_NUMBER() OVER (ORDER BY hash) AS rn FROM temp.gc_g WHERE indeg = 0" \
+                  ") WHERE upto <= ? OR rn = 1", batch
+        return {deleted, false} if conn.scalar("SELECT count(*) FROM temp.gc_batch").as(Int64).zero?
+        # The batch's children inside the garbage, read before their edges
+        # cascade away. A commit in between is caught by the version below.
+        conn.exec "DELETE FROM temp.gc_kids"
+        conn.exec "INSERT INTO temp.gc_kids SELECT e.child_hash, count(*) FROM temp.gc_batch b " \
+                  "CROSS JOIN object_edges e ON e.parent_hash = b.hash " \
+                  "WHERE e.child_hash IN (SELECT hash FROM temp.gc_g) GROUP BY e.child_hash"
+        locked_at = Time.instant
+        gc_begin_immediate(conn)
+        begin
+          if conn.scalar("PRAGMA data_version").as(Int64) != version
+            gc_rollback(conn)
+            return {deleted, true}
+          end
+          conn.exec "INSERT INTO object_delete_allowed DEFAULT VALUES"
+          deleted += conn.exec("DELETE FROM objects WHERE hash IN (SELECT hash FROM temp.gc_batch)").rows_affected
+          conn.exec "DELETE FROM object_delete_allowed"
+          conn.exec "COMMIT"
+        rescue ex
+          gc_rollback(conn)
+          raise ex
+        end
+        locked = (Time.instant - locked_at).total_seconds
+        conn.exec "DELETE FROM temp.gc_g WHERE hash IN (SELECT hash FROM temp.gc_batch)"
+        conn.exec "UPDATE temp.gc_g SET indeg = indeg - k.n FROM temp.gc_kids k WHERE k.hash = gc_g.hash"
+        on_batch.try(&.call(locked))
+      end
+    end
+
+    # `WriteTransaction.open`'s refusal, on this pinned connection: a held
+    # lock is a `WriteRefused`, which `Serve::Compaction.run` answers as a
+    # deferral.
+    private def gc_begin_immediate(conn : DB::Connection) : Nil
+      conn.exec "BEGIN IMMEDIATE"
+    rescue ex : SQLite3::Exception
+      raise ex unless (ex.code & 0xff) == Database::SQLITE_BUSY
+      raise WriteRefused.new(ex)
+    end
+
+    private def gc_rollback(conn : DB::Connection) : Nil
+      conn.exec "ROLLBACK"
+    rescue SQLite3::Exception
+      # Nothing was open to roll back.
+    end
+
+    # The form before plan 247, for a caller already inside a transaction.
+    private def gc_in_one_statement! : Int64
+      deleting_objects do
+        @db.exec(<<-SQL).rows_affected
+          #{REACHABLE_CTE}
+          DELETE FROM objects WHERE hash NOT IN (SELECT hash FROM reachable)
+          SQL
       end
     end
 

@@ -1480,6 +1480,9 @@ module Burl
         leave_remark_drafts! unless db.path == @db.path
         @notes = notes
         @db = db
+        # Plan 247, COMPACTMCP: a burl-mcp elsewhere does not compact a
+        # notebook a window has open. Takes a flock, not the file; never raises.
+        db.hold_interactive!
         @animation_gate.composition.all_on! # a shader name is per file (plan 186 RV4)
         restart_animation_measure!          # nor are its frames this one's cost (RV2)
         # Rebuilt, not reused: `Attachments` holds the `DB::Database` it

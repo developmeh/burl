@@ -200,7 +200,18 @@ begin
   # Plan 285, A1b: notices a replacement while no tool is being called.
   Burl::MCP::ReplacementWatch.new(database).start
   tools = Burl::MCP::Tools.new(Burl::Notes.new(database.db), database)
-  Burl::MCP::Server.new(Burl::MCP::Protocol.new(tools, server_version: Burl::VERSION)).run
+  # Plan 247, COMPACTMCP: compacts once this server has written and gone
+  # quiet, holding the lock every request holds.
+  request_lock = Mutex.new
+  compactor = Burl::MCP::IdleCompactor.new(database, request_lock)
+  compactor.start
+  Burl::MCP::Server.new(Burl::MCP::Protocol.new(tools, server_version: Burl::VERSION),
+    lock: request_lock, compactor: compactor).run
+  # No compaction at EOF, deliberately. A client that closes the pipe
+  # escalates to SIGTERM and then SIGKILL if the process does not leave
+  # promptly, and a kill inside `#compact!`'s tail rewrite leaves the file
+  # without its lean tail. The idle tick has had every quiet stretch of
+  # the session to run.
 ensure
   # A live exporter is flushed before the process exits. Without this a
   # short session -- list some tools, exit -- can close before its

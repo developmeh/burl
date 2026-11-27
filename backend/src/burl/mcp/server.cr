@@ -1,5 +1,6 @@
 require "./protocol"
 require "./tools"
+require "./idle_compactor"
 
 module Burl
   module MCP
@@ -12,13 +13,19 @@ module Burl
     # observable at this layer (one message per line, nothing but messages
     # on stdout, exit on EOF), and a spec that could not see the bytes
     # could not check any of them.
+    #
+    # `@lock` is held around each request, and the idle compactor takes
+    # the same one, so a request never runs inside a compaction (plan 247,
+    # COMPACTMCP). A line read during one waits for it.
     class Server
-      def initialize(@protocol : Protocol, @input : IO = STDIN, @output : IO = STDOUT)
+      def initialize(@protocol : Protocol, @input : IO = STDIN, @output : IO = STDOUT,
+                     @lock : Mutex = Mutex.new, @compactor : IdleCompactor? = nil)
       end
 
       def run : Nil
         @input.each_line do |line|
-          response = @protocol.handle_line(line)
+          @compactor.try(&.touch)
+          response = @lock.synchronize { @protocol.handle_line(line) }
           next unless response
 
           # `puts` plus an explicit flush, per message. The client blocks
