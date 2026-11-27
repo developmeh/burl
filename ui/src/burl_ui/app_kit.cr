@@ -308,6 +308,20 @@ module Burl
             close_note_find!
           end
         end
+        # The "+ stamp" button, the sticker panel it opens, and a sticker being
+        # dragged lie over the tree in the same way (plan 1857, ADR-0062
+        # design F; app_stamp_panel.cr, app_stamp_drag.cr). A drag has every
+        # frame until it is let go.
+        return if id.tree? && update_stamp_drag
+        if stamp_panel_open?
+          if id.tree?
+            return if update_stamp_panel
+          else
+            close_stamp_panel!
+          end
+        elsif id.tree?
+          return if update_stamp_hover_press || update_stamp_button
+        end
         # A verb note's VALUES field (plan 430 slice 4b) the same way: it
         # lies in the RUN panel over the tree or the editor.
         if recipe_verb_value_focused?

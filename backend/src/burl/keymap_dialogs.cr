@@ -342,6 +342,18 @@ module Burl
         row rows, Chain::ServeKeys, 0, Key::Tab, "pull-focus-next", N, S | L
         row rows, Chain::TracingCommit, 0, Key::Escape, "escape", N, ANY
         row rows, Chain::TracingKeys, 0, Key::Tab, "tracing-focus-next", N, S | L
+
+        # update_stamp_panel (plan 1857 STAMPS S1b): the docked sticker panel.
+        # Escape cancels and Enter places, each ending the frame; the arrows
+        # move the choice across the grid, and repeat while held.
+        c = Chain::StampKeys
+        row rows, c, 0, Key::Escape, "stamp-cancel", N, ANY
+        row rows, c, 0, Key::Enter, "stamp-place", N, ANY
+        row rows, c, 0, Key::KpEnter, "stamp-place", N, ANY
+        row rows, c, 1, Key::Left, "stamp-left", N, ANY, Trigger::Repeat
+        row rows, c, 2, Key::Right, "stamp-right", N, ANY, Trigger::Repeat
+        row rows, c, 3, Key::Up, "stamp-up", N, ANY, Trigger::Repeat
+        row rows, c, 4, Key::Down, "stamp-down", N, ANY, Trigger::Repeat
       end
     end
   end

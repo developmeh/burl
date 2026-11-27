@@ -1,0 +1,3 @@
+# Plan 1857 STAMPS (ADR-0062, design F): the same, long after: the counter (cumulative) stopped where it was.
+mode Tree
+forced_repaints >0

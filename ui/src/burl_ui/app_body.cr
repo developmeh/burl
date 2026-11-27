@@ -3497,6 +3497,8 @@ module Burl
           # #476: the reading selection under the text, its caret over it.
           draw_read_selection(structured)
           draw_structured(structured, under_painted: true)
+          # Plan 1857 S1b: the note's stamps, over the text (app_stamps.cr).
+          draw_page_stamps(structured.size)
           # ...and over it, each open card's controls and editor.
           draw_reading_remarks_over(structured)
           draw_read_caret(structured)
@@ -3929,6 +3931,8 @@ module Burl
         # after every row so a wedge on a boundary is not painted over by
         # the row below it.
         draw_seen_wedges(wrapped, rows)
+        # Stamps over the text, in a markdown note (app_stamps.cr).
+        draw_page_stamps(rows.size)
         # Plan 185 S2c: the open remark cards, on the slot rows `rows`
         # reserved for them under their lines.
         draw_remark_cards(rows, wrapped)

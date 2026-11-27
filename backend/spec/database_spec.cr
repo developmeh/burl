@@ -186,7 +186,9 @@ describe Burl::Database do
           # `stamp_removals`, the `sqlite_autoindex_*` each text primary key
           # lists, and `stamps`' two indexes.
           # 114 -> 115 (plan 1857, a sticker's picture): `sqlar_content_hash_idx`.
-          objects.should eq(115)
+          # 115 -> 114 (plan 1857, design F, a spot on the page and not a line):
+          # `stamps_block_idx` goes, since no stamp names a block.
+          objects.should eq(114)
         ensure
           db.close
         end
@@ -302,11 +304,11 @@ describe Burl::Database do
           DB.open("sqlite3://#{created}?mode=ro") do |db|
             db.scalar("SELECT count(*) FROM sqlite_schema WHERE sql LIKE '%--%'").as(Int64).should eq(0)
           end
-          # The commented source is 113 pages and the stripped one 107
+          # The commented source is 112 pages and the stripped one 106
           # (measured with sqlite3 on schema.sql at v38); what `.create`
           # adds beyond the script is the same either way, so the
           # difference is the stripped comments and nothing else.
-          sqlite_image_bytes(commented).should eq(113_i64 * 4096)
+          sqlite_image_bytes(commented).should eq(112_i64 * 4096)
           (sqlite_image_bytes(commented) - sqlite_image_bytes(created)).should eq(6_i64 * 4096)
         end
       end

@@ -173,6 +173,7 @@ module Burl
       ShaderEdit
       Serve
       Tracing
+      Stamp
       Field
       Inline
       Everywhere
@@ -255,6 +256,7 @@ module Burl
       ServeKeys
       TracingCommit
       TracingKeys
+      StampKeys
       TextFieldKeys
       TextFieldWord
       TextFieldClip
@@ -307,6 +309,7 @@ module Burl
         in ShaderEditCommit, ShaderEditKeys, ShaderEditName                      then Mode::ShaderEdit
         in ServeCommit, ServeKeys                                                then Mode::Serve
         in TracingCommit, TracingKeys                                            then Mode::Tracing
+        in StampKeys                                                             then Mode::Stamp
         in TextFieldKeys, TextFieldWord, TextFieldClip                           then Mode::Field
         in InlineAccel, InlineCommit, InlineMotion                               then Mode::Inline
         in SearchChip                                                            then Mode::Search

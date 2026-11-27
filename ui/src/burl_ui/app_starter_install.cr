@@ -1,5 +1,6 @@
 require "./app"
 require "./starter_shaders"
+require "./sticker_shaders"
 
 module Burl
   module UI
@@ -18,7 +19,7 @@ module Burl
       # A name the file already has is refused and left alone, and a name
       # that is not a starter writes nothing. Both say why in the footer.
       def install_starter!(name : String) : Bool
-        source = StarterShaders::ALL[name]? ||
+        source = StarterShaders::ALL[name]? || StickerShaders::ALL[name]? ||
                  return authored_refuse!("shader not added: #{name} is not one of burl's starter shaders")
         commit_authored_shader!(name, source, create_only: true)
       end

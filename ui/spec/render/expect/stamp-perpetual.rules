@@ -1,0 +1,3 @@
+# Plan 1857 STAMPS (ADR-0062, design F): a sticker that keeps going.
+mode Tree
+forced_repaints >0

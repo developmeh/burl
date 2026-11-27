@@ -1,0 +1,3 @@
+# Plan 1857 STAMPS (ADR-0062, design F): a todo.txt note with a sticker at its spot.
+mode Tree
+forced_repaints >0

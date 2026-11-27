@@ -1,0 +1,4 @@
+# Plan 1857 STAMPS (ADR-0062, design F): the RUN panel open over a recipe
+# note draws over the sticker under it (item 3 A).
+mode Tree
+forced_repaints >0
