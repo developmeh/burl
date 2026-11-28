@@ -170,6 +170,10 @@ object SyncWords {
                 "$home merged nothing.${waits(pending)}", Act.TRY_AGAIN, Why.NONE)
             problem?.startsWith(PULL_CANCELLED) == true -> Banner("Sync canceled",
                 "Your answers reached $home; this copy stays as it was.", Act.TRY_AGAIN, Why.NONE)
+            // Phone outcomes review item 5 (plan 1507, Paul 2026-11-28): the
+            // open notebook's own sync cut off is not a refusal, so it does not
+            // reach the fallback below; item 3's line, Sync history's title.
+            cutOff(problem) -> Banner("Sync did not finish", stoppedAnswering(home) + waits(pending), Act.TRY_AGAIN, Why.NONE)
             kind == "receive-off" -> Banner("$home is not taking changes",
                 (if (servedByRouter(address)) "Tick Receiving on its Pairings page in the router window."
                  else "Its Serve panel lets no device send changes back.") + waits(pending), Act.TRY_AGAIN, Why.RECEIVE_OFF)
@@ -226,6 +230,23 @@ object SyncWords {
             else -> problem
         }
     }
+
+    // Phone outcomes review item 3 (plan 1507, Paul 2026-11-28): a sync home
+    // stopped answering partway is said in these words, not the engine's.
+    // The list holds only the sentences device runs recorded: run (f) the first
+    // two, run (g) the third (a home killed outright, G4 and G5). A break it
+    // does not name is shown as it is. It never says "partway": a cut can
+    // come at the very start of a sync (Recipes's did, in run (f)).
+    val CUT_OFF = listOf("invalid http chunked content", "unexpected end of http response", "end of file reached")
+
+    fun cutOff(problem: String?): Boolean = problem != null && problem.lowercase().let { p -> CUT_OFF.any { it in p } }
+
+    fun stoppedAnswering(home: String): String = "$home stopped answering. This copy stays as it was."
+
+    // The line a sync outcome shows for `problem`: item 3's words for a
+    // cut-off, the engine's sentence for anything else, "" for none.
+    fun problemLine(problem: String?, home: String): String =
+        if (cutOff(problem)) stoppedAnswering(home) else problem ?: ""
 
     // Serve::Client.unreachable_sentence's last words; connectProblem widens them.
     private const val NOT_SERVING = "The host may not be serving."

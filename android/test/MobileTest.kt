@@ -280,6 +280,28 @@ fun main() {
         SyncWords.connectProblem("Unexpected end of http response", "Desk", "http://192.168.1.42:7374/n/garden/"),
         "Desk answered, but not as burl: something at that address closed the connection without answering. " +
         "On Desk, open the router window, tick “Allow connections from other devices on this network (LAN)”, then Restart the service.")
+    // Phone outcomes review item 3 (1507, Paul 2026-11-28): a sync home
+    // stopped answering partway says so, in place of the engine's sentence.
+    // The two sentences are the ones device run (f) recorded.
+    eq("item 3: a chunked pull cut off", SyncWords.problemLine("Invalid HTTP chunked content", "nixos"),
+        "nixos stopped answering. This copy stays as it was.")
+    eq("item 3: a response cut off", SyncWords.problemLine("Unexpected end of http response", "nixos"),
+        "nixos stopped answering. This copy stays as it was.")
+    check("item 3: a cut-off is told apart", SyncWords.cutOff("Invalid HTTP chunked content"))
+    // The absence controls: what the list does not name is shown as it is.
+    check("item 3: a refusal is not a cut-off", !SyncWords.cutOff("the host answered 403: forking is disabled on this host"))
+    eq("item 3: anything else as it was", SyncWords.problemLine("something new", "nixos"), "something new")
+    eq("item 3: no problem, no words", SyncWords.problemLine(null, "nixos"), "")
+    // Item 5: the open notebook's own sync cut off gets its own banner, not
+    // the fallback's "did not take this sync ... Nothing was sent."
+    val cut = SyncWords.refusalBanner(null, "Invalid HTTP chunked content", "nixos", "a", 33, 2)
+    check("item 5: Sync did not finish", cut.title == "Sync did not finish")
+    eq("item 5: item 3's line, then what waits", cut.line,
+        "nixos stopped answering. This copy stays as it was. 2 answers wait on this phone.")
+    check("item 5: Try again, no why", cut.act == SyncWords.Act.TRY_AGAIN && cut.why == SyncWords.Why.NONE)
+    // The control: a refusal home really made still reaches the fallback.
+    check("item 5: other refusals unchanged", SyncWords.refusalBanner("other", "home said no", "nixos", "a", 0, 0).title ==
+        "nixos did not take this sync")
     // 1723 follow-up 3: a connect that got no answer at all names the likely
     // causes, the host not serving or its firewall not letting the port in.
     // "nothing was sent" stays. A router's address names the router's port.

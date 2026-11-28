@@ -16,8 +16,15 @@ module Burl
       # A picture sticker (S1d) names its picture by `image_hash`, the stored
       # copy's SHA-256, and is stored with the shader name `StampPanel::PICTURE`;
       # the row's picture, not that name, makes it a picture sticker.
+      # In a file whose shaders are not enabled, one of burl's shader
+      # stickers the file already holds is `in_file` when the file's copy is
+      # burl's own, byte for byte: its tile runs burl's built-in program, and
+      # Place copies nothing. It is `still` when the copy differs: its tile
+      # shows only its name, because nothing of the file's runs before
+      # Enable shaders (plan 1857 STARTER-VANISHES, Paul 2026-11-28, items 1
+      # A and 2 A).
       record Choice, shader : String, label : String, caption : String, animation : String, starter : Bool = false,
-        image_hash : String? = nil, default_caption : String? = nil
+        image_hash : String? = nil, default_caption : String? = nil, in_file : Bool = false, still : Bool = false
 
       # The shader name a picture sticker is stored with (ADR-0062, the
       # coordinator's ruling of 2026-11-27): `stamps.shader` is NOT NULL, so

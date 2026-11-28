@@ -127,8 +127,9 @@ module Burl
       end
 
       # Writes a new sticker at (`x8`, `y8`). A starter is copied into the
-      # file first, with no trust granted; the stamp then draws once the
-      # person has pressed Enable shaders. False when nothing was written.
+      # file first, with no trust granted, unless the file already holds it
+      # as burl's own source; the stamp then draws once the person has
+      # pressed Enable shaders. False when nothing was written.
       # A picture sticker carries its picture's hash and installs nothing;
       # any sticker carries the caption typed in the panel.
       private def stamp_pin!(shader : String, starter : Bool, animation : String, size : Int32,
@@ -139,7 +140,7 @@ module Burl
           if starter && (sticker = StickerPictures.for_hash(image_hash))
             store_stamp_picture!(note, sticker.file, sticker.bytes, image_hash)
           end
-        elsif starter && !install_starter!(shader)
+        elsif starter && !sticker_in_file?(shader) && !install_starter!(shader)
           return false
         end
         Burl::Stamps.new(@db.db).place(note, shader, x8, y8, animation, size, image_hash: image_hash, caption: caption, at: at)

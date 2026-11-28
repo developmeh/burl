@@ -1,0 +1,7 @@
+# Plan 1857 STARTER-VANISHES: the edited fire's still tile dragged over the
+# page. The ghost is the file's fire behind the trust gate, so only its
+# dashes draw (item 3 of the starter vanishes review asks Paul about this).
+mode Tree
+stamp_chosen fire
+stamp_tiles_still fire
+stamps none

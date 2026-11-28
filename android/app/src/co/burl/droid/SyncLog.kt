@@ -113,7 +113,7 @@ object SyncLog {
             title = banner.title; line = banner.line
         } else {
             title = if (kind == Kind.CANCELED) "Canceled" else "Sync did not finish"
-            line = (o.problem ?: "").trimEnd('.')
+            line = SyncWords.problemLine(o.problem, home).trimEnd('.')
         }
         return Entry(at, kind, title, line, home, address, seconds, o.sentAnswers, o.conflicts, changes ?: emptyList(), watched)
     }

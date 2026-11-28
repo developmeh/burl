@@ -166,7 +166,7 @@ class SyncJobService : JobService(), SyncRunner.Listener {
                     else nm.cancel(SyncJob.NOTICE_ID)
                 }
                 else {
-                    nm.notify(SyncJob.NOTICE_ID, SyncJob.done(this, SyncNotice.result(SyncRunner.label, o), again = !o.ok, entry = SyncRunner.lastEntryAt))
+                    nm.notify(SyncJob.NOTICE_ID, SyncJob.done(this, SyncNotice.result(SyncRunner.label, o, SyncRunner.home), again = !o.ok, entry = SyncRunner.lastEntryAt))
                 }
             }
             params = null

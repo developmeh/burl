@@ -1,0 +1,10 @@
+# Plan 1857 STARTER-VANISHES (Paul 2026-11-28, item 2 A): the file's fire is
+# not burl's, so in a file not yet enabled its tile is still, with its name,
+# in fire's place; nothing of the file's runs.
+mode Tree
+stamp_tiles_start party | fire | bin on fire | wait
+stamp_tiles_still fire
+stamp_chosen fire
+stamp_line fire - this file's own version, runs once you enable shaders - 5 more below (scroll)
+stamp_tiles_blank none
+stamp_shader_asked fire no

@@ -114,8 +114,23 @@ object Notebooks {
         Pairing.STOPPED -> "stopped by $home"
     }
 
+    // How a sync that ended marks its card (plan 1507, phone outcomes review
+    // items 2 and 7): one you stopped reads "canceled"; any other that did not
+    // finish, a stop by Android included, reads "did not sync"; one that
+    // finished clears the mark.
+    enum class Mark { NONE, CANCELED, FAILED }
+
+    fun mark(ok: Boolean, cancelled: Boolean, stoppedBySystem: Boolean): Mark = when {
+        ok -> Mark.NONE
+        cancelled && !stoppedBySystem -> Mark.CANCELED
+        else -> Mark.FAILED
+    }
+
     // `remarks`: this phone's remarks waiting too (REVIEW 1908 item 8).
-    fun cardNote(pairing: Pairing, synced: String, pending: Int, remarks: Int = 0): String = when {
+    // `canceled` and `failed`: its last sync's Mark (items 2 and 7); what
+    // waits still comes first, as it does after any sync.
+    fun cardNote(pairing: Pairing, synced: String, pending: Int, remarks: Int = 0, canceled: Boolean = false,
+                 failed: Boolean = false): String = when {
         pending > 0 && remarks > 0 -> "${if (pending == 1) "1 answer" else "$pending answers"} and " +
             "${if (remarks == 1) "1 remark" else "$remarks remarks"} wait"
         pending == 1 -> "1 answer waits"
@@ -123,6 +138,8 @@ object Notebooks {
         remarks == 1 -> "1 remark waits"
         remarks > 1 -> "$remarks remarks wait"
         pairing == Pairing.NOT_PAIRED -> "code each sync"
+        canceled -> "canceled · synced $synced"
+        failed -> "did not sync · synced $synced"
         else -> "synced $synced"
     }
 

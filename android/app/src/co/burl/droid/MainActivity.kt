@@ -1130,6 +1130,11 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             if (SyncLog.append(logFile(id), entry)) SyncRunner.lastEntryAt = entry.at
             outcome.logged = true
         }
+        // Phone outcomes review item 2: the card says a stopped sync was
+        // stopped. Set before the list redraws below, which reads it.
+        val mark = Notebooks.mark(o.ok, SyncWords.cancelled(o.problem), SyncRunner.stoppedBySystem)
+        val canceled = mark == Notebooks.Mark.CANCELED
+        p.edit().putBoolean("canceled", canceled).putBoolean("failed", mark == Notebooks.Mark.FAILED).apply()
         refreshWaiting(id)
         reopenShowing()
         runOnUiThread {
@@ -1137,9 +1142,19 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 notebookFrame -> { showNotebook(); paintRemarks() }
                 listFrame -> showNotebooks()
             }
-            if (o.ok && !stopped) showFoot(views.snackbar(MidSync.syncedElsewhere(n.label),
-                SyncWords.snackLine(o.sentAnswers, o.conflicts, changes.size), null), hideAfterMs = 8_000)
-            else showFoot(views.snackbar(MidSync.notSyncedElsewhere(n.label), o.problem ?: "", null), hideAfterMs = 8_000)
+            if (o.ok && !stopped) {
+                val line = SyncWords.snackLine(o.sentAnswers, o.conflicts, changes.size)
+                showOutcome(OutcomeSummary.synced(id, n.label, o.sentAnswers, o.conflicts, changes.size),
+                    views.snackbar(MidSync.syncedElsewhere(n.label), line, null), 8_000)
+            } else if (canceled) {
+                val line = SyncWords.refusalBanner(o.refusal, o.problem, n.home, ctx.addr, outcome.seconds, o.pending).line
+                showOutcome(OutcomeSummary.unfinished(id, n.label, o.problem, n.home, MidSync.canceledSync(n.label), line),
+                    views.snackbar(MidSync.canceledSync(n.label), line, null), 8_000)
+            } else {
+                val line = SyncWords.problemLine(o.problem, n.home)
+                showOutcome(OutcomeSummary.unfinished(id, n.label, o.problem, n.home, "did not sync", line),
+                    views.snackbar(MidSync.notSyncedElsewhere(n.label), line, null), 8_000)
+            }
         }
     }
 
@@ -1264,7 +1279,36 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             val banner = if (signed || SyncWords.unreachable(o.problem) || SyncWords.cancelled(o.problem))
                 SyncWords.refusalBanner(o.refusal, o.problem, homeName, addr, seconds, o.pending, v1 = pairedV1) else null
             record(outcome, SyncLog.entryFor(at, o, null, homeName, addr, seconds, SyncRunner.visible, banner, SyncRunner.stoppedBySystem))
+            // Phone outcomes review item 2: the card says a stopped sync was stopped.
+            val mark = Notebooks.mark(false, SyncWords.cancelled(o.problem), SyncRunner.stoppedBySystem)
+            val canceled = mark == Notebooks.Mark.CANCELED
+            prefs.edit().putBoolean("canceled", canceled).putBoolean("failed", mark == Notebooks.Mark.FAILED).apply()
             runOnUiThread {
+                // Item 2: Stop on the open notebook's card on Notebooks keeps
+                // Notebooks, with the drawn snackbar; it used to jump to the
+                // notebook's page (seen on the S24, run (f)).
+                val onList = root.getChildAt(0).let { it != null && it === listFrame }
+                if (canceled && banner != null && onList) {
+                    showNotebooks()
+                    val label = openLabel()
+                    showOutcome(OutcomeSummary.unfinished(nb ?: "none", label, o.problem, homeName, MidSync.canceledSync(label), banner.line),
+                        views.snackbar(MidSync.canceledSync(label), banner.line, null), 8_000, listFrame)
+                    return@runOnUiThread
+                }
+                // Device run (g), (a), the coordinator's ruling (2): any other
+                // failure of a sync started on Notebooks stays there too, said
+                // as another notebook's failure is ("Trips did not sync" and
+                // its line, no actions); Try again is the card's Sync. On the
+                // notebook's page the banner with its actions stays as it was.
+                // A stop by Android keeps its own notice, below.
+                if (banner != null && onList && !SyncWords.cancelled(o.problem)) {
+                    showNotebooks()
+                    val label = openLabel()
+                    val line = SyncWords.problemLine(o.problem, homeName)
+                    showOutcome(OutcomeSummary.unfinished(nb ?: "none", label, o.problem, homeName, "did not sync", line),
+                        views.snackbar(MidSync.notSyncedElsewhere(label), line, null), 8_000, listFrame)
+                    return@runOnUiThread
+                }
                 showNotebook()
                 if (signed || SyncWords.unreachable(o.problem) || SyncWords.cancelled(o.problem)) showRefusal(o, note, addr, seconds)
                 else {
@@ -1292,11 +1336,15 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         val clock = java.time.format.DateTimeFormatter.ofPattern("HH:mm").format(java.time.LocalTime.now())
         val home = CopyAge.homeName(prefs.getString("home", null), address())
         runOnUiThread {
-            showFoot(views.snackbar(SyncWords.snackTitle(home, clock), SyncWords.snackLine(o.sentAnswers, o.conflicts, changes.size),
-                if (changes.isEmpty()) null else { { openEntry(at) } }),
-                hideAfterMs = 8_000, frame = if (onList) listFrame else notebookFrame)
+            showOutcome(OutcomeSummary.synced(nb ?: "none", openLabel(), o.sentAnswers, o.conflicts, changes.size),
+                views.snackbar(SyncWords.snackTitle(home, clock), SyncWords.snackLine(o.sentAnswers, o.conflicts, changes.size),
+                    if (changes.isEmpty()) null else { { openEntry(at) } }),
+                8_000, frame = if (onList) listFrame else notebookFrame)
         }
     }
+
+    // The open notebook's name, as its card and the summary's rows say it.
+    private fun openLabel(): String = nb?.let { book(it).label } ?: prefs.getString("label", null) ?: "burl"
 
     // The banner at the foot for a sync that failed: unreachable
     // (6-sync.png C) or refused (b3-refused-after), as SyncWords says.
@@ -1317,8 +1365,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             SyncWords.Why.NONE -> null
         }
         val onChange: (() -> Unit)? = if (SyncWords.offersChange(b)) { { clearFoot(); nb?.let { askChange(it, fromList = false) } } } else null
-        showFoot(views.banner(b.title, b.line, onAction, onWhy, onClose = { clearFoot() }, onChange = onChange,
-            whyLabel = SyncWords.whyLabel(b.why), actionLabel = SyncWords.actLabel(b.act)), hideAfterMs = SyncWords.BANNER_HIDE_MS)
+        showOutcome(OutcomeSummary.unfinished(nb ?: "none", openLabel(), o.problem, home, b.title, b.line),
+            views.banner(b.title, b.line, onAction, onWhy, onClose = { clearFoot() }, onChange = onChange,
+                whyLabel = SyncWords.whyLabel(b.why), actionLabel = SyncWords.actLabel(b.act)), SyncWords.BANNER_HIDE_MS)
     }
 
     // --- DROID-MULTI: the notebooks on this phone (REVIEW 1628, m1-m6) ---
@@ -1403,7 +1452,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
 
     // When a notebook last synced, kept in its preferences after every pull
     // and sync that worked, for m2's cards (only the open copy can be asked).
-    private fun markSynced() = prefs.edit().putLong("synced", System.currentTimeMillis()).apply()
+    private fun markSynced() = prefs.edit().putLong("synced", System.currentTimeMillis()).putBoolean("canceled", false).putBoolean("failed", false).apply()
 
     private fun syncedWords(id: String): String {
         val p = getSharedPreferences(Notebooks.prefsName(id), MODE_PRIVATE)
@@ -1663,7 +1712,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         val cards = books.ids.map { id ->
             val (answers, remarks) = waiting[id] ?: (0 to 0)
             MultiScreens.Card(book(id), pairingOf(id), syncedWords(id), answers, id == nb, remarks,
-                sync = queue.card(id, { book(it).label }, syncProgress()))
+                sync = queue.card(id, { book(it).label }, syncProgress()),
+                canceled = getSharedPreferences(Notebooks.prefsName(id), MODE_PRIVATE).getBoolean("canceled", false),
+                failed = getSharedPreferences(Notebooks.prefsName(id), MODE_PRIVATE).getBoolean("failed", false))
         }
         runningCardWords = null
         val frame = multi.notebooks(cards, back = { showNotebook() },
@@ -1676,6 +1727,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             syncs = MultiScreens.Syncs(onSync = { id -> requestSync(id) }, onStop = { requestCancelPull() },
                 onCancel = { id -> cancelQueued(id) }, onSyncAll = { syncAll() }, running = { runningCardWords = it }))
         listFrame = frame
+        carryFoot(frame)
         showScreen(frame) { showNotebook() }
         return frame
     }
@@ -2224,10 +2276,16 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     private fun signedSync(note: String, key: PhoneKey) = notifyAsk.beforeSync { startSignedSync(note, key) }
 
     private fun startSignedSync(note: String, key: PhoneKey) {
-        clearFoot()
+        // An outcome notice held for the line keeps its rows when the open
+        // notebook's turn comes (device run (g), (b)); anything else goes.
+        if (!(footHeld && footView != null && footView === footOutcome)) clearFoot()
         if (!SyncRunner.begin(SyncCtx(tree, note, address(), signed = true, id = nb))) return
         keepAlive(note)
-        showNotebook()
+        // Device run (g), (a), ruled by the coordinator: a sync started on
+        // Notebooks (Sync all, the card's Sync) stays there, as Stop does
+        // (item 2: "you stay where you tapped"). It used to open the
+        // notebook's page. Pre-existing on master.
+        if (root.getChildAt(0).let { it != null && it === listFrame }) showNotebooks() else showNotebook()
         val name = deviceName()
         SyncRunner.run(engine) {
             syncWaiting = SyncOutcome.count(Engine.pending(copyFile().path)).coerceAtLeast(0)
@@ -2293,7 +2351,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         sheet = null
         answerStrip = null
         answerNote = null
-        footView?.let { (it.parent as? ViewGroup)?.removeView(it); frame.addView(it, footParams()) }
+        carryFoot(frame)
         // Back goes note -> tree -> out of the app (Paul, 2026-11-19, on
         // note 1564: "Note → tree → exit").
         showScreen(frame) { if (drawerView != null) finish() else openDrawer() }
@@ -2530,6 +2588,36 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         footView = null
     }
 
+    // Phone outcomes review (plan 1507, items 1 and 4): the outcomes the
+    // foot holds now. One sync's outcome shows as its own notice, `alone`,
+    // as before. When another sync ends while an outcome notice is still
+    // there, the foot becomes one summary of every outcome since, instead
+    // of the later notice replacing the earlier (seen in run (f): Trips's
+    // cancel gone 1.2 s later under "Synced Recipes").
+    private val footRows = mutableListOf<OutcomeSummary.Row>()
+    private var footOutcome: View? = null
+    // The outcome notice is held while syncs in the line are still to run
+    // (OutcomeSummary.lineBusy; device run (g), G3).
+    private var footHeld = false
+
+    private fun showOutcome(row: OutcomeSummary.Row, alone: View, hideAfterMs: Long, frame: FrameLayout? = shownFrame()) {
+        if (footView == null || footView !== footOutcome) footRows.clear()
+        footRows += row
+        val rows = OutcomeSummary.ordered(footRows)
+        val view = if (rows.size == 1) alone else views.summary(OutcomeSummary.title(rows), rows,
+            onHistory = { clearFoot(); openHistory(rows.first().notebookId) }, onClose = { clearFoot() })
+        footHeld = OutcomeSummary.lineBusy(row.notebookId, queue.running, queue.waitingIds())
+        showFoot(view, OutcomeSummary.hideAfter(rows.size, footHeld, hideAfterMs, SyncWords.BANNER_HIDE_MS), frame)
+        footOutcome = view
+    }
+
+    // A screen redrawn while the foot shows takes the foot with it; it was
+    // left on the old frame, off screen (device run (g), G1: "Trips sync
+    // canceled" unseen while Recipes, next in line, synced).
+    private fun carryFoot(frame: FrameLayout) {
+        footView?.let { (it.parent as? ViewGroup)?.removeView(it); frame.addView(it, footParams()) }
+    }
+
     // --- The sheets over the page (1588 §4 B, §5 B) ---
 
     private fun openSheet(content: View): Sheet? {
@@ -2560,11 +2648,15 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     }
 
     // SYNCLOG y2: this notebook's syncs, newest first; a tap opens one (y3).
+    // `id` is another notebook's when the outcome summary's "Sync history ›"
+    // names one first (phone outcomes review, plan 1507): its own log.
     private var historyFrame: FrameLayout? = null
-    private fun openHistory() {
-        val home = CopyAge.homeName(prefs.getString("home", null), address())
+    private fun openHistory(id: String? = nb) {
+        val other = id?.takeIf { it != nb }
+        val home = other?.let { book(it).home } ?: CopyAge.homeName(prefs.getString("home", null), address())
+        val label = other?.let { book(it).label } ?: prefs.getString("label", null) ?: "burl"
         val frame = FrameLayout(this)
-        frame.addView(synclogs.history(SyncLog.read(logFile()), prefs.getString("label", null) ?: "burl", home, System.currentTimeMillis(),
+        frame.addView(synclogs.history(SyncLog.read(other?.let { logFile(it) } ?: logFile()), label, home, System.currentTimeMillis(),
             back = { historyFrame = null; showNotebook() },
             onOpen = { e -> showEntrySheet(frame, e) }),
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))

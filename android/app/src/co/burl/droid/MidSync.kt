@@ -65,4 +65,8 @@ object MidSync {
     // A sync of another notebook ended while this one showed.
     fun syncedElsewhere(label: String) = "Synced $label"
     fun notSyncedElsewhere(label: String) = "$label did not sync"
+
+    // Phone outcomes review item 2 (plan 1507, Paul 2026-11-28): a sync
+    // stopped from its card on Notebooks, said where the person stays.
+    fun canceledSync(label: String) = "$label sync canceled"
 }

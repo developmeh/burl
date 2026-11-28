@@ -34,6 +34,8 @@ fun main() {
     check("p9b's words", MidSync.answerAfter("Trips"), "answer after the Trips sync")
     check("a write waits, said", MidSync.writesWait("Trips"), "Answers and remarks wait for the Trips sync.")
     check("a notebook with no pages waits, said", MidSync.opensAfter("Recipes", "Trips"), "Recipes opens when the Trips sync ends.")
+    // Phone outcomes review item 2 (plan 1507): Stop from Notebooks, as drawn.
+    check("item 2: a stopped sync, said", MidSync.canceledSync("Trips"), "Trips sync canceled")
 
     if (failures > 0) { println("$failures failures"); kotlin.system.exitProcess(1) }
     println("all ok")

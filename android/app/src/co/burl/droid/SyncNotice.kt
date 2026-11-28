@@ -19,7 +19,7 @@ object SyncNotice {
     // z2: when it ends with nobody looking. The snackbar's words, minus the
     // count of notes changed, which only the Activity (holding the tree from
     // before) can say; tapping opens the app, where the snackbar's detail is.
-    fun result(note: String, o: SyncOutcome): Card {
+    fun result(note: String, o: SyncOutcome, home: String): Card {
         if (o.ok) {
             val parts = mutableListOf<String>()
             if (o.sentAnswers > 0) parts += "${SyncWords.answers(o.sentAnswers)} merged"
@@ -33,7 +33,7 @@ object SyncNotice {
             -1 -> " Your answers wait on this phone."
             else -> " ${o.pending} answers wait on this phone."
         }
-        return Card("Sync did not finish", "$note: ${(o.problem ?: "").trimEnd('.')}.$waits", null)
+        return Card("Sync did not finish", "$note: ${SyncWords.problemLine(o.problem, home).trimEnd('.')}.$waits", null)
     }
 
     // z3: when Android ends the job. Said in plain words; nothing retries.

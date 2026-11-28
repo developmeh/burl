@@ -1,0 +1,13 @@
+# Plan 1857 STARTER-VANISHES (Paul 2026-11-28, item 1 A): after Place on fire
+# in a file not yet enabled, the reopened panel keeps fire's tile where it
+# was, running burl's own program, and says it is already in the file.
+# stamp_tiles_blank, not forced_repaints or stamp_shader_asked: after Place
+# the autosave countdown holds the repaint hint up, so no frame counts as
+# forced, and the fire waiting on the page asks for fire whatever its tile
+# does.
+mode Tree
+stamp_tiles_start party | fire | bin on fire | wait
+stamp_tiles_still none
+stamp_tiles_blank none
+stamp_chosen fire
+stamp_line fire - burl's own, already in this file - 5 more below (scroll)

@@ -56,6 +56,17 @@ fun main() {
     check("m2: synced", Notebooks.cardNote(Pairing.PAIRED, "14:22", 0), "synced 14:22")
     check("m2: never paired syncs with a code", Notebooks.cardNote(Pairing.NOT_PAIRED, "14:22", 0), "code each sync")
     check("m2: what waits", Notebooks.cardNote(Pairing.STOPPED, "14:22", 2), "2 answers wait")
+    // Phone outcomes review item 2 (plan 1507): after Stop, the card says so.
+    check("item 2: a canceled sync", Notebooks.cardNote(Pairing.PAIRED, "10:27", 0, canceled = true), "canceled · synced 10:27")
+    check("item 2: not canceled reads as before", Notebooks.cardNote(Pairing.PAIRED, "10:27", 0, canceled = false), "synced 10:27")
+    // Item 7: after a failed sync, the card says so (Paul, 2026-11-28).
+    check("item 7: a failed sync", Notebooks.cardNote(Pairing.PAIRED, "14:10", 0, failed = true), "did not sync · synced 14:10")
+    check("item 7: what waits still comes first", Notebooks.cardNote(Pairing.PAIRED, "14:10", 1, failed = true), "1 answer waits")
+    check("item 7: a sync that finished clears it", Notebooks.mark(true, false, false), Notebooks.Mark.NONE)
+    check("item 7: one you stopped is canceled", Notebooks.mark(false, true, false), Notebooks.Mark.CANCELED)
+    check("item 7: a stop by Android did not sync", Notebooks.mark(false, true, true), Notebooks.Mark.FAILED)
+    check("item 7: a cut-off did not sync", Notebooks.mark(false, false, false), Notebooks.Mark.FAILED)
+    check("item 7: finished wins over a stale cancel flag", Notebooks.mark(true, true, false), Notebooks.Mark.NONE)
     check("m5's title", Notebooks.openedTitle(recipes), "Opened Recipes")
     check("m5's line", Notebooks.openedLine("Desk", "yesterday 18:05"), "from Desk · synced yesterday 18:05")
     val reading = Notebook("nb4", "Reading list", "Desk", "http://192.168.1.44:7373", null)

@@ -1,0 +1,6 @@
+# Plan 1857 STARTER-VANISHES (item 1 A): a second Place on fire, which the
+# file already holds as burl's own, copies nothing and pins a second fire.
+# Both wait for Enable shaders.
+mode Tree
+stamp_panel closed
+stamps fire waiting, fire waiting
