@@ -86,6 +86,10 @@ fun main() {
     // --- Sync (1588 §6 B and C) ---
     check("before the pull reports, the strip says what it sends", SyncWords.strip(2, null, 0) == "Sending 2 answers…")
     check("with nothing waiting, it asks home", SyncWords.strip(0, null, 0) == "Asking home what changed…")
+    // REVIEW 1908 item 8: remarks wait and go home as answers do.
+    check("remarks alone: the strip says it sends them", SyncWords.strip(0, null, 0, remarks = 1) == "Sending 1 remark…")
+    check("answers and remarks: both named", SyncWords.strip(2, null, 0, remarks = 3) == "Sending 2 answers and 3 remarks…")
+    check("the send names remarks too", SyncWords.sending(0, 0, 0, remarks = 2).startsWith("Sending 2 remarks,"))
     val mb = 1024L * 1024L
     check("during the pull, what was sent and how far",
         SyncWords.strip(2, 31 * mb, 72 * mb) == "Sent 2 answers · bringing in changes, 31 of 72 MB…")

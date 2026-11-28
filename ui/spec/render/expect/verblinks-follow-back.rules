@@ -1,0 +1,7 @@
+# Plan 430, VERBLINKS item 2: following a verb pushes the Alt+Left history
+# as following a link does. Predicted: back on the recipe, in the tree --
+# not in its editor, which is where the same click leaves a body whose
+# words follow nothing.
+mode Tree
+selected 0
+row 0 title Tidy the inbox

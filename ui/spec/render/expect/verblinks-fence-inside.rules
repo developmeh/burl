@@ -1,0 +1,12 @@
+# Plan 430, VERBLINKS (frame VL-05, ruling C): a markdown note whose prose
+# links Inbox and whose recipe fence links Old and Inbox and calls Archive
+# both; the editing caret is in the fence. Predicted: the fence's section
+# lists its verb in the verb ink, then its two note links; LINKS OUT keeps
+# Inbox, which the prose links too, and drops Old, which only the fence
+# links; the fence's verb words are drawn as verb runs while editing.
+mode EditBody
+links_out Inbox
+context_fence_calls v CALLS - this fence (1) | => Archive both | -> Old (note) | -> Inbox (note)
+context_calls absent
+context_used_by absent
+body_verbs Archive both, Archive both

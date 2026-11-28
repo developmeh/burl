@@ -59,6 +59,15 @@ module Burl
     # download broke, and the copy it kept shared no tree with home).
     RETIRE_SUFFIX = ".retire"
 
+    # The file beside a copy that says which of its remarks home holds:
+    # the highest `annotations.id` that home has (slice REMARKS, REVIEW
+    # 1908). `QUEUE_SUFFIX`'s rule for answers, kept apart because a remark
+    # writes no `attribution_writes` row (NOTE 1906, measured), and because
+    # remarks wait differently: Paul ruled that a remark never blocks a
+    # pull (1908 item 8), so unsent remarks are carried into the fresh
+    # copy (`.replace!`) where waiting answers refuse it.
+    REMARKS_SUFFIX = ".remarks"
+
     getter db : Database
 
     # The directory the pages were last published into.
@@ -102,12 +111,26 @@ module Burl
     end
 
     # Publishes the whole copy into `directory`, replacing what was there,
-    # and returns the path of its index page.
+    # and returns the path of its index page, headed with `#notebook_title`.
     def publish(directory : String) : String
       FileUtils.rm_rf(directory)
-      @db.export_html(directory, answerable: true)
+      @db.export_html(directory, answerable: true, title: notebook_title)
       @pages_dir = directory
       File.join(directory, HtmlExport::INDEX_FILE)
+    end
+
+    # The notebook's name for the index page (Paul, REVIEW 1908 item 1, M1:
+    # "each root says phone.burl"): the title of the note this copy is a
+    # fork of, or of its one root note; nil, so the file's name, when there
+    # is neither.
+    def notebook_title : String?
+      db = @db.db
+      if top = db.query_one?("SELECT value FROM file_settings WHERE key = 'fork_of'", as: String)
+        title = db.query_one?("SELECT title FROM notes WHERE stable_id = ?", top, as: String)
+        return title if title && !title.strip.empty?
+      end
+      roots = db.query_all("SELECT title FROM notes WHERE parent_id IS NULL AND archived = 0 LIMIT 2", as: String)
+      roots.size == 1 && !roots[0].strip.empty? ? roots[0] : nil
     end
 
     # Answers option `option` of question `question` (its place among the
@@ -151,6 +174,40 @@ module Burl
           raise Refused.new(ex.message || "that answer cannot be written there")
         end
       end
+    end
+
+    # Writes a remark (a margin comment, ADR-0052) against line
+    # `line_stable_id` of note `note_id`, authored by this phone's device
+    # id (Paul, REVIEW 1908 item 7), and writes the note's page again.
+    # Returns the page's path, as `#answer` does. Saved at once, for
+    # `#write_answer`'s reason. It waits here until a sync sends it
+    # (`.remarks_waiting_at`). An empty text, an archived note or a line
+    # that is gone is refused with `Refused`, and nothing is written.
+    def remark(note_id : Int64, line_stable_id : String, text : String) : String
+      notes = Notes.new(@db.db)
+      notes.find(note_id) || raise Refused.new("note #{note_id} is not in this copy")
+      begin
+        notes.annotate(note_id, line_stable_id, text)
+      rescue ex : Annotations::Error
+        raise Refused.new(ex.message || "the remark was not written")
+      end
+      @db.save
+      page(note_id)
+    end
+
+    # Note `note_id`'s remarks in reading order (`Annotations#of`),
+    # removed ones left out.
+    def remarks(note_id : Int64) : Array(Annotations::Annotation)
+      Notes.new(@db.db).annotations(note_id)
+    end
+
+    # Note `note_id`'s lines in order, `{stable_id, text}`: line `i` here is
+    # source line `i + 1` of its page (`data-sourcepos`), which is how the
+    # phone finds the line a remark is written on or marked against.
+    def lines(note_id : Int64) : Array({String, String})
+      # Every line keeps its place, so the index stays the source line; a
+      # line with no id (none is written so) reads "" and cannot be remarked.
+      Notes.new(@db.db).blocks.of(note_id).map { |block| {block.stable_id || "", block.text} }
     end
 
     # `#answer` and `#answer_text`'s one write: finds the note, the
@@ -204,7 +261,8 @@ module Burl
     # copy was the first pull and there was nothing to send), and the fork
     # brought back, or nil when home said the copy is still current
     # (F5-B) and nothing was pulled.
-    record Synced, sent : Serve::Client::Sent?, forked : Serve::Client::Forked?, answers : Int32 = 0
+    record Synced, sent : Serve::Client::Sent?, forked : Serve::Client::Forked?, answers : Int32 = 0,
+      remarks : Int32 = 0
 
     # The phone's first pull, before it holds any copy: home's fork of the
     # note `stable_id` and its subtree, written to `path` (plan 1507,
@@ -293,15 +351,94 @@ module Burl
     # rule rests on ("a pull never replaces the copy while an answer is
     # unconfirmed", Paul, REVIEW 1512 item 4), so no caller can skip it.
     # The copy must be closed.
+    #
+    # Unsent remarks do not refuse it (REVIEW 1908 item 8): they are read
+    # out of the old copy first and written into the new one after it, so
+    # they still wait there and go home on the next sync. Home's copy of a
+    # remark it already holds is the same row (`Annotations.write` upserts
+    # by stable_id), and a remark whose line home deleted lands retired,
+    # bringing no line back.
     def self.replace!(fresh : String, path : String) : Nil
       waiting = pending_at(path)
       if waiting > 0 # rule:pullguard
         File.delete?(fresh)
         raise Waiting.new(waiting)
       end
+      carried = unsent_remarks(path)
       {path, "#{path}-wal", "#{path}-shm"}.each { |old| File.delete?(old) }
       File.rename(fresh, path)
       confirm!(path, last_write(path))
+      confirm_remarks!(path, last_remark(path))
+      carry!(path, carried) unless carried.empty? # rule:remarkcarry
+    end
+
+    # How many remarks in the copy at `path` home does not hold: the rows
+    # above the baseline in `path` + REMARKS_SUFFIX. With no baseline (a
+    # copy pulled before slice REMARKS), every remark this phone wrote
+    # counts, by its device id: the phone never wrote one before then.
+    def self.remarks_waiting_at(path : String) : Int32
+      unsent_remarks(path).size
+    end
+
+    # The remarks `.remarks_waiting_at` counts, as stored.
+    def self.unsent_remarks(path : String) : Array(Annotations::Annotation)
+      return [] of Annotations::Annotation unless File.exists?(path)
+      DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |db|
+        next [] of Annotations::Annotation unless db.query_one?(
+                                                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'annotations'", as: Int32)
+        rows = [] of Annotations::Annotation
+        sql, arg = if baseline = remarks_baseline_of(path)
+                     {"SELECT #{Annotations::COLUMNS} FROM annotations WHERE id > ? ORDER BY id", baseline.as(Int64 | String)}
+                   else
+                     {"SELECT #{Annotations::COLUMNS} FROM annotations WHERE author = ? ORDER BY id", DeviceId.current.as(Int64 | String)}
+                   end
+        db.query(sql, arg) { |rs| rs.each { rows << Annotations.read_row(rs) } }
+        rows
+      end
+    end
+
+    # The remarks baseline recorded beside `path`, or nil.
+    def self.remarks_baseline_of(path : String) : Int64?
+      File.read("#{path}#{REMARKS_SUFFIX}").strip.to_i64?
+    rescue File::Error
+      nil
+    end
+
+    # Records `id` as the highest remark home holds of the copy at `path`,
+    # written whole as `.confirm!` writes its file.
+    def self.confirm_remarks!(path : String, id : Int64) : Nil
+      temp = "#{path}#{REMARKS_SUFFIX}.part"
+      File.write(temp, "#{id}\n")
+      File.rename(temp, "#{path}#{REMARKS_SUFFIX}")
+    end
+
+    # The highest remark id in the database at `path`, 0 with none.
+    def self.last_remark(path : String) : Int64
+      DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |db|
+        next 0_i64 unless db.query_one?("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'annotations'", as: Int32)
+        db.query_one("SELECT coalesce(max(id), 0) FROM annotations", as: Int64)
+      end
+    end
+
+    # Writes `rows`, this phone's unsent remarks, into the copy at `path`
+    # and rehashes each note they belong to, as `Annotations#annotate`
+    # does. They land above the baseline `.replace!` just recorded, so
+    # they still wait; a row the copy already holds keeps its id and does
+    # not. A note the copy no longer holds has nothing to rehash.
+    private def self.carry!(path : String, rows : Array(Annotations::Annotation)) : Nil
+      db = Database.open(path)
+      begin
+        db.db.transaction do |tx|
+          rows.each { |row| Annotations.write(tx.connection, row) }
+        end
+        rows.map(&.note_stable_id).uniq!.each do |sid|
+          note_id = db.db.query_one?("SELECT id FROM notes WHERE stable_id = ?", sid, as: Int64)
+          db.merkle.touch!(note_id) if note_id
+        end
+        db.save
+      ensure
+        db.close
+      end
     end
 
     # The answers in this copy that home has not confirmed.
@@ -384,13 +521,18 @@ module Burl
       asked = Serve::Client.roots(base_url, code, identity)
       related!(asked)
       answers = pending
-      sent = answers > 0 ? send_answers(base_url, code, path, asked, sending) : nil
+      remarks = PhoneEngine.remarks_waiting_at(path)
+      # Remarks alone are sent only to a home that takes changes back: they
+      # never block a pull (REVIEW 1908 item 8), so to a home that takes
+      # none they ride the pull instead, carried by `.replace!`.
+      send = answers > 0 || (remarks > 0 && asked.receive != false) # rule:remarksend
+      sent = send ? send_answers(base_url, code, path, asked, sending) : nil
       # F5-B (Paul on 1652: "why can't the home and phone just exchange
       # their hash tables"): with nothing sent, ask whether this copy is
       # still what a fresh fork would be. If it is, keep it: no fork built
       # at home, no download, and nothing to retire.
       if sent.nil? && (have = Fork::Fresh.of_copy(@db)) && Serve::Client.fresh?(base_url, code, stable_id, have) # rule:freshskip
-        return Synced.new(nil, nil, answers)
+        return Synced.new(nil, nil, answers, remarks)
       end
       fresh = "#{path}.pulling"
       # Retire the fork this copy replaced, never the one it is: home acts
@@ -412,7 +554,7 @@ module Burl
       if directory = @pages_dir
         publish(directory)
       end
-      Synced.new(sent, forked, answers)
+      Synced.new(sent, forked, answers, remarks)
     end
 
     # ADR-0034 §2, asked locally of home's `/roots`, before anything is
@@ -435,6 +577,7 @@ module Burl
           refusal: Serve::Host::REFUSED_RECEIVE_OFF)
       end
       covered = PhoneEngine.last_write(path)
+      covered_remarks = PhoneEngine.last_remark(path)
       watch = sending.try do |hook|
         ->(done : Int64, total : Int64) do
           raise Serve::Client::Cancelled.new(SEND_CANCELLED) unless hook.call(done, total) # rule:sendcancel
@@ -443,6 +586,7 @@ module Burl
       end
       sent = Serve::Client.send(base_url, code, path, progress: watch)
       PhoneEngine.confirm!(path, covered)
+      PhoneEngine.confirm_remarks!(path, covered_remarks)
       sent
     end
 

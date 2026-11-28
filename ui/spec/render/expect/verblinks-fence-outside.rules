@@ -1,0 +1,8 @@
+# The same note with the caret moved out of the fence, by a click past the
+# end of its first line (ruling C).
+# Predicted: no fence section; LINKS OUT still leaves out the link only the
+# fence has; the verb words are still drawn as verb runs, since editing.
+mode EditBody
+links_out Inbox
+context_fence_calls absent
+body_verbs Archive both, Archive both

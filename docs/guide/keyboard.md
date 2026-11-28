@@ -89,7 +89,7 @@ Links:
 
 | Keys | What it does |
 |------|--------------|
-| Ctrl/Cmd+Enter | Follows the link under the caret. |
+| Ctrl/Cmd+Enter | Follows the link under the caret, or opens the verb note whose words the caret is on in a recipe step. |
 | [[ | Typing two opening brackets opens a list of notes to link to. |
 | Down, Up | Move through that list. |
 | Enter | Inserts the highlighted link. |
@@ -97,7 +97,7 @@ Links:
 
 ## Reading view
 
-A click in a note's reading view (the `nav` chip in the footer) puts a gray caret under the pointer. The text now has the keyboard and the tree's highlight dims, until Escape or a click on the tree. A link, an image or a checkbox still acts on a single click. In a todo.txt matrix a click selects a task's whole line, and a drag still moves it.
+A click in a note's reading view (the `nav` chip in the footer) puts a gray caret under the pointer. The text now has the keyboard and the tree's highlight dims, until Escape or a click on the tree. A link, a recipe step's verb words, an image or a checkbox still acts on a single click. In a todo.txt matrix a click selects a task's whole line, and a drag still moves it.
 
 | Keys | What it does |
 |------|--------------|
@@ -186,6 +186,21 @@ A board is a kanban board drawn in a markdown note's reading view; [Tasks](tasks
 | Double-click a card | Edits the note with the caret at the start of the card's line. |
 | Shift+Wheel | Scrolls a board wider than the pane sideways. Its scroll bar does too. |
 
+## Stickers
+
+A sticker is pinned to a spot on a note's page; [Settings and command line](settings-and-command-line.md#put-a-sticker-on-a-note) says more. It is worked with the mouse, and its panel takes a few keys.
+
+| Keys or gesture | What it does |
+|------|--------------|
+| Click **+ stamp** | Opens the sticker panel. The button shows at the right end of the path row while the pointer is over that row. |
+| Drag a tile onto the page | Pins the sticker where you let go, and closes the panel. Letting go on the panel or off the page pins nothing. |
+| Left, Right, Up, Down | In the sticker panel, choose a tile. |
+| Enter | In the sticker panel, pins the chosen sticker in the middle of the visible page, as **Place** does. Keypad Enter does the same. |
+| Escape | Closes the sticker panel without placing. |
+| Click **+ picture** | Opens **Add a picture**, a file browser. Double-click an image or a GIF, or choose it and press Enter or **Add**, to make it a sticker; Escape cancels. |
+| Drag a pinned sticker | Moves it. Letting go off the page leaves it where it was. |
+| Click a sticker's x | Removes the sticker. The x shows at its corner while the pointer is over it. Undo does not bring it back. |
+
 ## Dialogs and pickers
 
 | Keys | What it does |
@@ -221,7 +236,7 @@ A board is a kanban board drawn in a markdown note's reading view; [Tasks](tasks
 | Enter, Backspace, Delete | In that pane, Enter always inserts a line break, Ctrl/Cmd held or not. Backspace and Delete remove text. |
 | Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl/Cmd+Y | In that pane, undo and redo. Ctrl/Cmd+A, Ctrl/Cmd+C, Ctrl/Cmd+X and Ctrl/Cmd+V select all, copy, cut and paste. |
 | Escape | In the merge editor, does what **Cancel** does: back to the conflict list with nothing written. |
-| Keypad Enter | Does what Enter does in the menus, the pickers, the file browser, Import from a copy, the Copy offer for an SVG attachment, the rename field, Find, Find in note (with Shift, the previous match), Search, the Tasks view and a view query field, the recipe completer, a verb note's VALUES field, and the reading view. Where Enter has another job, the keypad key has no binding: adding a note in the tree, a line break in the body editor, following a link, a remark box, a todo.txt pairs field, a table cell, a question field, Key bindings and the identity walkthrough. |
+| Keypad Enter | Does what Enter does in the menus, the pickers, the file browser, Import from a copy, the Copy offer for an SVG attachment, the rename field, Find, Find in note (with Shift, the previous match), Search, the Tasks view and a view query field, the recipe completer, a verb note's VALUES field, the sticker panel, and the reading view. Where Enter has another job, the keypad key has no binding: adding a note in the tree, a line break in the body editor, following a link, a remark box, a todo.txt pairs field, a table cell, a question field, Key bindings and the identity walkthrough. |
 | Ctrl/Cmd+A, Ctrl/Cmd+C, Ctrl/Cmd+X, Ctrl/Cmd+V | In any single-line field: select all, copy, cut and paste. |
 
 ## Mouse

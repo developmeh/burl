@@ -306,6 +306,14 @@ record Overlay, name : String, bbox : Array(Int32) do
 end
 
 class Manifest
+  # A drawn context section (`context_calls` and its two siblings) as
+  # its header followed by its rows, or nil for a JSON null or a manifest
+  # that predates the field.
+  def self.drawn_section(any : JSON::Any?) : Array(String)?
+    return nil unless any && (h = any.as_h?)
+    [h["header"].as_s] + h["rows"].as_a.map(&.as_s)
+  end
+
   getter window_w : Int32, window_h : Int32
   # `App#content_h`, required: a manifest without it is from a binary that
   # predates #572, and the overlay invariant has nothing honest to compare
@@ -475,6 +483,11 @@ class Manifest
   # that predates D7, which is what those frames meant (that section
   # drew `(none)` for every note until ticket #1).
   getter links_out : Array(String)
+  # Plan 430, VERBLINKS: CALLS, USED BY and a fence's CALLS, each the
+  # header and rows the frame drew, or nil when it drew no such section.
+  getter context_calls : Array(String)?
+  getter context_used_by : Array(String)?
+  getter context_fence_calls : Array(String)?
   # GUIDANCE's rows as drawn, markers included (plan 412, F1b).
   getter guidance_rows : Array(String)
   # Its CITATIONS rows, as drawn (plan note 188, slice 6): `1  A nested
@@ -832,6 +845,8 @@ class Manifest
   # manifest that predates ticket #17, which is what those frames meant
   # (nothing recorded them, and nothing could be clicked).
   getter body_links : Array(BodyLink)
+  # The verb words the body drew in the verb ink (plan 430, VERBLINKS).
+  getter body_verbs : Array(BodyLink)
   # The links inside embed cards, in layout order (`body_card_links`).
   getter body_card_links : Array(CardLink)
   # The citation markers the body drew, in draw order (`citation_markers`).
@@ -945,6 +960,23 @@ class Manifest
   # predates the field, so a rule naming it fails rather than passing on
   # a zero nobody wrote.
   getter forced_repaints : Int64
+  # Each page sticker the frame drew or left waiting, as "<shader> drawn"
+  # or "<shader> waiting" (plan 1857 S1d). Nil for a manifest that predates
+  # the field, so a rule naming it fails rather than passing.
+  getter stamps : Array(String)?
+  # Every shader name the sticker path asked for (plan 1857 S1d). Nil
+  # before the field existed.
+  getter stamp_shader_asks : Array(String)?
+  # Each page sticker the frame drew, as "<shader> playing" or "<shader>
+  # resting" (plan 1857 REPLAY). Nil before the field existed.
+  getter stamp_plays : Array(String)?
+  # The open sticker panel: its tiles by label, the chosen tile, the line
+  # under the grid and Place's state (plan 1857 PICTURE-REOPEN and
+  # PICTURE-KEYS). Nil while the panel is closed, and nil with
+  # `stamp_panel_present` false before the field existed, so a rule about
+  # the panel fails on an old frame.
+  getter stamp_panel : Hash(String, JSON::Any)?
+  getter? stamp_panel_present : Bool = false
   # What the open file pins (ADR-0040, #49), key => value as text. Empty
   # for a file with no pins and for a manifest that predates the field;
   # `pinned <key> none` on the second still fails because the `pinned`
@@ -1047,6 +1079,9 @@ class Manifest
     @svg_reoffers = j["svg_reoffers"]?.try(&.as_a.map(&.as_s)) || [] of String
     @svg_reoffer_scans = j["svg_reoffer_scans"]?.try(&.as_i) || -1
     @links_out = j["links_out"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @context_calls = Manifest.drawn_section(j["context_calls"]?)
+    @context_used_by = Manifest.drawn_section(j["context_used_by"]?)
+    @context_fence_calls = Manifest.drawn_section(j["context_fence_calls"]?)
     @guidance_rows = j["guidance_rows"]?.try(&.as_a.map(&.as_s)) || [] of String
     @citations = j["citations"]?.try(&.as_a.map(&.as_s)) || [] of String
     dec = j["decorate"]?
@@ -1294,6 +1329,9 @@ class Manifest
         # say so (#97).
         dangling: l["dangling"].as_bool)
     }) || [] of BodyLink
+    @body_verbs = j["body_verbs"]?.try(&.as_a.map { |l|
+      BodyLink.new(target: l["target"].as_s, bbox: l["bbox"].as_a.map(&.as_i))
+    }) || [] of BodyLink
     # Required for the reason `body_links`' `dangling` is: an absent
     # field and an empty list are different failures.
     @body_card_links = j["body_card_links"]?.try(&.as_a.map { |l|
@@ -1327,6 +1365,11 @@ class Manifest
     @theme_burl01 = theme.try(&.["burl01"]?).try(&.as_s?) || ""
     @theme_chrome_dark = theme.try(&.["chrome_dark"]?).try(&.as_s?) || ""
     @forced_repaints = j["animation"]?.try(&.["forced_repaints"]?).try(&.as_i64?) || -1_i64
+    @stamps = j["stamps"]?.try(&.as_a?).try(&.map(&.as_s))
+    @stamp_shader_asks = j["stamp_shader_asks"]?.try(&.as_a?).try(&.map(&.as_s))
+    @stamp_plays = j["stamp_plays"]?.try(&.as_a?).try(&.map(&.as_s))
+    @stamp_panel_present = !j["stamp_panel"]?.nil?
+    @stamp_panel = j["stamp_panel"]?.try(&.as_h?)
     @settings = {} of String => String
     j["settings"]?.try(&.as_h.each { |k, v| @settings[k] = v.raw.to_s })
     @settings_pinned = {} of String => String
@@ -2995,6 +3038,33 @@ class Rules
         check "region_count #{count_name}: expected #{count_want}, got #{count_got}" do
           count_got == count_want
         end
+      when "rect_fill"
+        # `rect_fill <x> <y> <w> <h> <rrggbb>`: every pixel of the rectangle is
+        # that colour, and the count of those that are not is the evidence
+        # (plan 1857 S1d). Written for the transparent corners of a picture
+        # sticker's tile: raylib 6.0's GIF decoder (stb_image v2.30) read
+        # "restore to previous" frames from before its own buffer and painted
+        # foreign pixels there, and a golden "viewed" at full-frame scale
+        # did not show them.
+        # The locals carry a `rectf_` prefix for the reason `region_ink` gives
+        # below: a name another branch also assigns is nilable here.
+        rectf_x, rectf_y, rectf_w, rectf_h = parts[1].to_i, parts[2].to_i, parts[3].to_i, parts[4].to_i
+        rectf_hex = parts[5]
+        rectf_want = RGB.new(rectf_hex[0, 2].to_u8(16), rectf_hex[2, 2].to_u8(16), rectf_hex[4, 2].to_u8(16))
+        rectf_off = 0
+        rectf_seen = rectf_want
+        rectf_h.times do |dy|
+          rectf_w.times do |dx|
+            next unless @frame.in_bounds?(rectf_x + dx, rectf_y + dy)
+            rectf_got = @frame.at(rectf_x + dx, rectf_y + dy)
+            next if rectf_got == rectf_want
+            rectf_off += 1
+            rectf_seen = rectf_got
+          end
+        end
+        check "rect_fill #{rectf_x} #{rectf_y} #{rectf_w} #{rectf_h}: expected every pixel #{rectf_want}, #{rectf_off} differ (one is #{rectf_seen})" do
+          rectf_off == 0
+        end
       when "region_ink"
         # `region_ink <name>`: every rectangle drawn under `name` holds
         # pixels other than its own most common colour. A recorded region
@@ -4008,6 +4078,71 @@ class Rules
         end
         check "expected burl01 #{want_burl01.empty? ? "unset" : want_burl01}, got #{@manifest.theme_burl01.empty? ? "unset" : @manifest.theme_burl01}" do
           @manifest.theme_burl01 == want_burl01
+        end
+      when "stamps"
+        # `stamps <list>` or `stamps none` -- the page stickers this frame
+        # drew or left waiting, in drawing order, as "<shader> drawn" or
+        # "<shader> waiting", with " captioned" when its caption drew too,
+        # comma-separated (plan 1857 S1d). A picture
+        # sticker's shader is `picture`. The pixels show a sticker that drew;
+        # only this says one was there and did not.
+        stamps_want = line.split(' ', 2)[1]? || ""
+        stamps_got = @manifest.stamps.try(&.join(", "))
+        stamps_got = "none" if stamps_got == ""
+        check "stamps: expected #{stamps_want}, got #{stamps_got.inspect}" do
+          stamps_got == stamps_want
+        end
+      when "stamp_plays"
+        # `stamp_plays <list>` or `stamp_plays none` -- each page sticker the
+        # frame drew, in drawing order, as "<shader> playing" or "<shader>
+        # resting", comma-separated (plan 1857 REPLAY: a play-once sticker
+        # plays again each time it comes on screen). A golden of a GIF's
+        # frame cannot say whether it is still playing; this can.
+        plays_want = line.split(' ', 2)[1]? || ""
+        plays_got = @manifest.stamp_plays.try(&.join(", "))
+        plays_got = "none" if plays_got == ""
+        check "stamp_plays: expected #{plays_want}, got #{plays_got.inspect}" do
+          plays_got == plays_want
+        end
+      when "stamp_tiles_end", "stamp_chosen", "stamp_line", "stamp_place"
+        # About the open sticker panel (plan 1857 PICTURE-REOPEN and
+        # PICTURE-KEYS); each fails while the panel is closed.
+        # `stamp_tiles_end <label> | <label> ...` -- the grid's last tiles,
+        #   in grid order, "+ picture" the last of them. " | " separates,
+        #   because a GIF's label holds a comma.
+        # `stamp_chosen <label>` -- the chosen tile, "+ picture" included.
+        # `stamp_line <text>` -- the line under the grid, as words before
+        #   they are broken to fit.
+        # `stamp_place on|grey` -- whether Place is the blue button.
+        panel_want = line.split(' ', 2)[1]? || ""
+        panel = @manifest.stamp_panel
+        panel_got = case parts[0]
+                    when "stamp_tiles_end"
+                      tiles = panel.try(&.["tiles"]?).try(&.as_a.map(&.as_s))
+                      n = panel_want.split(" | ").size
+                      tiles.try { |t| t.size >= n ? t.last(n).join(" | ") : t.join(" | ") }
+                    when "stamp_chosen" then panel.try(&.["chosen"]?).try(&.as_s?)
+                    when "stamp_line"   then panel.try(&.["line"]?).try(&.as_s?)
+                    else                     panel.try(&.["place"]?).try(&.as_s?)
+                    end
+        check "#{parts[0]}: expected #{panel_want.inspect}, got #{panel_got.inspect}#{panel ? "" : " (the panel is not open)"}" do
+          panel_got == panel_want
+        end
+      when "stamp_panel"
+        # `stamp_panel closed` -- no sticker panel is open in this frame.
+        check "stamp_panel: expected closed, got #{@manifest.stamp_panel_present? ? "open" : "no stamp_panel field"}" do
+          @manifest.stamp_panel_present? && @manifest.stamp_panel.nil?
+        end
+      when "stamp_shader_asked"
+        # `stamp_shader_asked <name> yes|no` -- whether the sticker path ever
+        # asked for a shader of that name (plan 1857 S1d: a picture sticker's
+        # row, whose `shader` column reads `picture`, never does). Only the
+        # sticker path's asks: a person's own shader named `picture` is still
+        # built for the edges and icons it is bound to.
+        asked_want = parts[2]? == "yes"
+        asked = @manifest.stamp_shader_asks
+        check "stamp_shader_asked #{parts[1]?}: expected #{parts[2]?}, got #{asked.inspect}" do
+          !asked.nil? && asked.includes?(parts[1]? || "") == asked_want
         end
       when "forced_repaints"
         # `forced_repaints <n>` or `forced_repaints >0` -- the redraws
@@ -5299,6 +5434,33 @@ class Rules
         got_links = @manifest.links_out.map { |t| t.lchop("-> ") }
         check "links_out: expected #{expected_links.inspect}, got #{got_links.inspect}" do
           got_links == expected_links
+        end
+      when "context_calls", "context_used_by", "context_fence_calls"
+        # Plan 430, VERBLINKS: the section's header and rows as drawn,
+        # joined by " | " -- `context_calls v CALLS (1) | => Archive both
+        # | = Rename (built-in)` -- or `absent` for a frame that drew no
+        # such section. The header is compared, so a count or a collapsed
+        # chevron is part of the claim.
+        want_section = line.split(' ', 2)[1]? || ""
+        got_section = case parts[0]
+                      when "context_calls"   then @manifest.context_calls
+                      when "context_used_by" then @manifest.context_used_by
+                      else                        @manifest.context_fence_calls
+                      end
+        expected_section = want_section == "absent" ? nil : want_section.split(" | ").map(&.strip)
+        check "#{parts[0]}: expected #{expected_section.inspect}, got #{got_section.inspect}" do
+          got_section == expected_section
+        end
+      when "body_verbs"
+        # Plan 430, VERBLINKS: the verb notes the body's verb-ink runs
+        # follow to, comma-separated in draw order, or `none`. A verb
+        # whose words wrap, or are split by a value, is one entry per run.
+        want_verbs = line.split(' ', 2)[1]? || ""
+        want_verbs = "" if want_verbs == "none"
+        expected_verbs = want_verbs.split(',').map(&.strip).reject(&.empty?)
+        got_verbs = @manifest.body_verbs.map(&.target)
+        check "expected body verbs #{expected_verbs.inspect}, got #{got_verbs.inspect}" do
+          got_verbs == expected_verbs
         end
       when "annotations"
         # `annotations <n>` -- how many ANNOTATIONS rows were drawn (plan

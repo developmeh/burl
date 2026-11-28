@@ -31,9 +31,10 @@ module Burl
     # down, so the two do not meet.
     record QuestionMarks, head : Char, list : Char, close : Char do
       # cmark puts a sentinel line, alone between blank lines, in its own
-      # paragraph.
+      # paragraph, which names its source line on the phone's page
+      # (`data-sourcepos`, slice REMARKS).
       def pattern : Regex
-        Regex.new("<p>([#{Regex.escape(head.to_s)}#{Regex.escape(list.to_s)}])(\\d+)#{Regex.escape(close.to_s)}</p>\\n?")
+        Regex.new("<p(?: data-sourcepos=\"[^\"]*\")?>([#{Regex.escape(head.to_s)}#{Regex.escape(list.to_s)}])(\\d+)#{Regex.escape(close.to_s)}</p>\\n?")
       end
     end
 
@@ -70,8 +71,10 @@ module Burl
 
     # `markdown` with every cardable question's heading and option list
     # replaced by sentinel lines, and the cards, indexed by the sentinels'
-    # numbers.
-    def self.question_cards(markdown : String, note_id : Int64, site : Site) : {String, Array(QuestionCard), QuestionMarks?}
+    # numbers. The last is each output line's line in `markdown` (0-based),
+    # since a sentinel takes more lines than it replaces: the phone's page
+    # names source lines through it (`.remap_sourcepos`, slice REMARKS).
+    def self.question_cards(markdown : String, note_id : Int64, site : Site) : {String, Array(QuestionCard), QuestionMarks?, Array(Int32)?}
       cards = [] of QuestionCard
       lines = markdown.split('\n')
       heads = {} of Int32 => Int32
@@ -82,23 +85,27 @@ module Burl
         lists[span[0]] = {span[1], cards.size}
         cards << question_card(question, ordinal, note_id, site)
       end
-      return {markdown, cards, nil} if cards.empty?
+      return {markdown, cards, nil, nil} if cards.empty?
       marks = question_marks(pulled_in(markdown, site))
       out = [] of String
+      origin = [] of Int32
       i = 0
       while i < lines.size
         if number = heads[i]?
           out << "" << "#{marks.head}#{number}#{marks.close}" << ""
+          3.times { origin << i }
           i += 1
         elsif list = lists[i]?
           out << "" << "#{marks.list}#{list[1]}#{marks.close}" << ""
+          3.times { origin << i }
           i = list[0] + 1
         else
           out << lines[i]
+          origin << i
           i += 1
         end
       end
-      {out.join('\n'), cards, marks}
+      {out.join('\n'), cards, marks, origin}
     end
 
     # The lines of a question's option list, first and last, or nil when

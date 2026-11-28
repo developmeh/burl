@@ -33,10 +33,21 @@ class Burl::UI::App
   # `#flush_body!`, the autosave's own path (`#write_body!`), which is
   # where the digest is carried over the note's own write.
   def lp_type_and_save!(suffix : String) : Nil
+    lp_type!(suffix)
+    flush_body!
+  end
+
+  # Typing alone. A script step ends by sizing the CONTEXT column, which
+  # since plan 430 VERBLINKS sizes CALLS and so reads the digest; a commit
+  # made before this step is therefore one the digest has already seen.
+  def lp_type!(suffix : String) : Nil
     run_script("edit-body") unless editing_body?
     last = @body_editor.line_count - 1
     @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(last, @body_editor.line(last).size))
     run_script("type:#{suffix}")
+  end
+
+  def lp_flush! : Nil
     flush_body!
   end
 
@@ -210,7 +221,9 @@ describe "Plan 430 recipe-lint perf, a note's own autosave" do
   # commits, so the next frame asks no query (measured: the query is
   # 11-20 ms on 5,000 notes). The control, in the same body: a rename
   # committed just before the save leaves the digest stale, so the save
-  # does not carry it and the next ask reads the file again.
+  # does not carry it and the next ask reads the file again. The rename
+  # sits between the typing and the save, so the digest has not seen it
+  # when the save runs (see `#lp_type!`).
   it "carries the digest over the note's own save, and not over a commit before it" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
@@ -226,8 +239,9 @@ describe "Plan 430 recipe-lint perf, a note's own autosave" do
       app.lp_inputs_when.not_nil![2].should eq(db.commits)
       app.recipe_inputs(recipe.id).should be(digest)
 
+      app.lp_type!(" y")
       notes.rename(verb.id, "Tidy two")
-      app.lp_type_and_save!(" y")
+      app.lp_flush!
       app.lp_inputs_when.not_nil![2].should_not eq(db.commits)
       app.recipe_inputs(recipe.id).should_not eq(digest)
     end

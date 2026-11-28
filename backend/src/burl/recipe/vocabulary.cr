@@ -120,10 +120,25 @@ module Burl
         read.select { |entry| entry[0].literal_count == top }
       end
 
-      # The tokens of the step on `text`, without a trailing `as name`,
-      # and that name's token when there is one.
+      # The Gherkin words a step may start with (plan 430, "Recipe header
+      # and keywords"). Paul, 2026-11-28, "1 yes": they carry no meaning
+      # yet, so a step reads as the words after one. Only the capitalized
+      # word, as Gherkin writes it, and only with a step after it.
+      KEYWORDS = %w[Given When Then And]
+
+      # The length of `text`'s leading keyword and the space after it, when
+      # a step follows; nil otherwise.
+      def self.keyword_prefix(text : String) : Int32?
+        m = text.match(/\A(?:#{KEYWORDS.join('|')})\s+(?=\S)/) || return nil
+        m[0].size
+      end
+
+      # The tokens of the step on `text`, without a leading keyword or a
+      # trailing `as name`, and that name's token when there is one. Each
+      # token keeps its columns in `text`, so a mark still lands on it.
       def self.split_binding(text : String) : {Array(Token), Token?}
         tokens = Recipe.tokens(text)
+        tokens = tokens[1..] if tokens.size >= 2 && tokens[0].kind.word? && KEYWORDS.includes?(tokens[0].text)
         if tokens.size >= 3 && tokens[-2].kind.word? && tokens[-2].text.downcase == "as" && tokens[-1].kind.word?
           {tokens[0...-2], tokens[-1]}
         else

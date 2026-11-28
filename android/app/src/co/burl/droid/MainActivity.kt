@@ -43,6 +43,12 @@ object Engine {
     external fun bell(): String
     external fun questions(note: Long): String
     external fun answerText(note: Long, question: Int, option: Int, text: String, key: PhoneKey?, raw: ByteArray?, name: String?): String
+    // REMARKS (REVIEW 1908): write a remark on a line, a note's remarks as
+    // JSON, and how many remarks in a copy home does not hold yet.
+    external fun remark(note: Long, line: String, text: String): String
+    external fun remarks(note: Long): String
+    external fun remarksWaiting(path: String): String
+    external fun lines(note: Long): String
     // DROID-KEY (REVIEW 1625): this phone's key and pairing. `key` signs
     // through the Keystore; `raw` is its public half and `name` the phone's
     // own name. syncSigned can also answer "stopped:<words>" (k8).
@@ -93,6 +99,77 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         // SLEEP-3: the notification permission the sync job's ongoing notification needs (Android 13+).
         const val NOTIFY_PERMISSION = "android.permission.POST_NOTIFICATIONS"
         const val NOTIFY_REQUEST = 18
+        // The page text menu's Remark (REVIEW 1908 item 6).
+        const val REMARK_ITEM = 0x6275
+
+        // REMARKS (Paul, REVIEW 1908 item 5): a mark at the right margin of
+        // each block holding a remarked source line, with the count, amber
+        // while one of this phone's waits to go home. A block names its
+        // lines as `data-sourcepos="first:col-last:col"`, and consecutive
+        // lines of markdown are one paragraph, so a line is found in the
+        // innermost block whose range holds it, and the lines of one block
+        // share one mark. The page keeps a margin for it. A tap lists the
+        // block's remarks (its first and last line). MARKS is
+        // RemarkModel.marks as JSON [{l, n, w}].
+        const val REMARK_JS = """
+            (function (marks) {
+              document.body.style.paddingRight = '34px';
+              document.querySelectorAll('.burl-remark-mark').forEach(function (e) { e.remove(); });
+              var blocks = [];
+              document.querySelectorAll('[data-sourcepos]').forEach(function (e) {
+                var p = e.getAttribute('data-sourcepos').split('-');
+                blocks.push({ el: e, a: parseInt(p[0], 10), b: parseInt(p[1], 10) });
+              });
+              var shown = [];
+              marks.forEach(function (m) {
+                var best = null;
+                blocks.forEach(function (k) {
+                  if (k.a <= m.l && m.l <= k.b && (!best || k.b - k.a <= best.b - best.a)) best = k;
+                });
+                if (!best) return;
+                var at = shown.filter(function (x) { return x.k === best; })[0];
+                if (!at) { at = { k: best, n: 0, w: false }; shown.push(at); }
+                at.n += m.n; at.w = at.w || m.w;
+              });
+              shown.forEach(function (x) {
+                var s = document.createElement('span');
+                s.className = 'burl-remark-mark';
+                s.textContent = '✎' + x.n;
+                s.style.cssText = 'position:absolute;right:-32px;top:0;font-size:12px;font-weight:700;' +
+                  'padding:1px 5px;border-radius:6px;' +
+                  (x.w ? 'background:#fff3dd;color:#9a5b00' : 'background:#e8eefc;color:#2f5fd0');
+                x.k.el.style.position = 'relative';
+                s.addEventListener('click', function (e) { e.stopPropagation(); e.preventDefault(); burl.remarks(x.k.a, x.k.b); });
+                x.k.el.appendChild(s);
+              });
+            })(MARKS);
+        """
+
+        // REMARKS (items 6 and 9): where the selection starts, as
+        // "first,last,at" (RemarkModel.selected reads it): the source lines
+        // of the innermost block it starts in, and the line inside that
+        // block. cmark writes the breaks between a paragraph's source lines
+        // into the page as newlines, so `at` is `first` plus the newlines
+        // between the block's start and the selection's. "" outside any
+        // block.
+        const val SELECTED_LINE_JS = """
+            (function () {
+              var s = window.getSelection();
+              if (!s || !s.rangeCount) return '';
+              var r = s.getRangeAt(0);
+              var n = r.startContainer;
+              var e = n.nodeType === 1 ? n : n.parentElement;
+              e = e && e.closest('[data-sourcepos]');
+              if (!e) return '';
+              var p = e.getAttribute('data-sourcepos').split('-');
+              var a = parseInt(p[0], 10), b = parseInt(p[1], 10);
+              var before = document.createRange();
+              before.setStart(e, 0);
+              before.setEnd(r.startContainer, r.startOffset);
+              var breaks = before.toString().split('\n').length - 1;
+              return a + ',' + b + ',' + Math.min(b, a + breaks);
+            })()
+        """
 
         // Wires every option of every answerable card to the bridge. `want`
         // is the state the tap asks for, so a doubled delivery cannot undo
@@ -140,7 +217,27 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // so Boehm GC only ever sees the thread that ran JNI_OnLoad.
     private val engine = EngineThread.acquire()
     private lateinit var web: WebView
-    private lateinit var pagesDir: String
+    // M7 (REVIEW 1908 item 4b): each notebook keeps its own pages, so
+    // another notebook can be read while one syncs (MidSync). The pages
+    // showing are the open notebook's.
+    private fun pagesFor(id: String) = File(cacheDir, "books/$id/pages")
+    private fun readerFile(id: String) = File(cacheDir, "books/$id/reader")
+    private val pagesDir: String get() = pagesFor(nb ?: "none").path
+    // The notebook whose sync holds the engine, or null.
+    private val syncingId: String? get() = if (SyncRunner.running) (SyncRunner.context as? SyncCtx)?.id else null
+    // A sync is running and it is the showing notebook's (the chip says
+    // "syncing" only then).
+    private val syncingHere: Boolean get() = syncing && syncingId.let { it == null || it == nb }
+    // While another notebook's sync holds the engine, the notebook showing
+    // was drawn from its pages and is not open in libburl yet: this is the
+    // syncing notebook's label, and answers and remarks wait. Null otherwise.
+    // Process-wide (ReaderMemory), as `opened` is: an Activity made after a
+    // rotation must not take writes the engine cannot do yet.
+    private var readOnlyFor: String?
+        get() = ReaderMemory.readOnlyFor
+        set(v) { ReaderMemory.readOnlyFor = v }
+    // The dir the picture viewer was made for: a switch makes a new one.
+    private var pictureDir: String? = null
     // Whether libburl has the notebook open. Process-wide (ReaderMemory), as the
     // engine is: a new Activity after a rotation must know what the old one left.
     private var opened: Boolean
@@ -230,10 +327,10 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     private var pasteView: View? = null
     // DROID-IMAGE: the full-screen picture viewer over the page (Pictures.kt).
     private var pictureViewer: PictureViewer? = null
-    // REVIEW 1588's chrome (DROID-SCREENS): the bar's bell, the pill at the
-    // foot, the sheet open over the page (one at a time), and what shows at
-    // the foot above the pill: the snackbar after a sync, or the banner
-    // when home did not answer.
+    // REVIEW 1588's chrome (DROID-SCREENS), as REVIEW 1908 item 1 changed it:
+    // the bar's question mark, the sheet open over the page (one at a time),
+    // the answers strip, and what shows at the foot above it: the snackbar
+    // after a sync, or the banner when home did not answer.
     private val views by lazy { MobileViews(this, screens) }
     // DROID-KEY (REVIEW 1625): k2-k6 and k9, and the home this phone is
     // paired with as Engine.paired last read it, for k1's row.
@@ -267,7 +364,6 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     @Volatile private var addPairProblem: String? = null
     private val ui by lazy { android.os.Handler(mainLooper) }
     private var bellBox: FrameLayout? = null
-    private var pill: MobileViews.Pill? = null
     private var sheet: Sheet? = null
     private var footView: View? = null
     // A sync running: what it sends, how far its pull is, and the strip
@@ -287,6 +383,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     private var syncWaiting: Int
         get() = SyncRunner.waiting
         set(v) { SyncRunner.waiting = v }
+    private var syncRemarks: Int
+        get() = SyncRunner.remarks
+        set(v) { SyncRunner.remarks = v }
     private var syncGot: Long?
         get() = SyncRunner.got
         set(v) { SyncRunner.got = v }
@@ -305,8 +404,11 @@ class MainActivity : Activity(), SyncRunner.Viewer {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        pagesDir = File(cacheDir, "pages").path
-        web = WebView(this)
+        // Before M7 the one open notebook's pages were cache/pages; each
+        // notebook now has its own (pagesFor), so the old ones go, off the
+        // UI thread since they can be a notebook's attachments over again.
+        File(cacheDir, "pages").takeIf { it.exists() }?.let { old -> Thread { old.deleteRecursively() }.start() }
+        web = PageWebView(this, remarkable = { tree?.byPage(pageUrl) != null }, onRemark = ::remarkSelection)
         web.settings.javaScriptEnabled = true
         web.settings.allowFileAccess = true
         web.settings.allowContentAccess = false
@@ -322,6 +424,10 @@ class MainActivity : Activity(), SyncRunner.Viewer {
 
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
                 pageUrl = url
+                // A page's remarks are its own: until paintRemarks reads
+                // the new page's, none are known (M7: it may be another
+                // notebook's page, read before the engine has it open).
+                remarkNote = null; pageLines = emptyList(); pageRemarks = emptyList()
                 if (stripView != null && !samePage(url, landedPage)) dropStrip()
             }
 
@@ -330,6 +436,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 paintCounts()
                 view.evaluateJavascript(TAP_JS.replace("GENERATION", taps.newPage().toString()), null)
                 view.evaluateJavascript(Pictures.CLICK_JS, null)
+                paintRemarks()
                 val js = landingJs
                 if (js != null && samePage(url, landedPage)) {
                     landingJs = null
@@ -360,12 +467,15 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         setContentView(root)
         onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
             // The paste box sits over every screen, so Back closes it first,
-            // then a sheet over the page.
+            // then a sheet over the page, then the answers sheet back to its
+            // strip (REVIEW 1908 item 1).
             val open = sheet
+            val answers = answerStrip?.takeIf { !it.closed && it.stop == SheetGeometry.Stop.FULL }
             when {
                 pictureViewer?.isOpen == true -> pictureViewer?.close()
                 pasteView != null -> closeLinkBox()
                 open != null && !open.closed -> open.close()
+                answers != null -> answers.back()
                 else -> back?.invoke() ?: finish()
             }
         }
@@ -530,36 +640,6 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         return BurlLink(row.sid, null).address
     }
 
-    // Swipe up from the pill's Answer to answer (1588 §3), beside its tap:
-    // the touch is the Answer's own, so a tap still answers it as a button.
-    @android.annotation.SuppressLint("ClickableViewAccessibility")
-    private fun swipeUpToAnswer(p: MobileViews.Pill) {
-        val density = resources.displayMetrics.density
-        var downX = 0f; var downY = 0f
-        p.answer.setOnTouchListener { v, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { downX = e.rawX; downY = e.rawY }
-                MotionEvent.ACTION_UP -> {
-                    val dx = e.rawX - downX; val dy = e.rawY - downY
-                    // The window's own height, in the screen coordinates rawY is
-                    // in. displayMetrics.heightPixels leaves out the navigation
-                    // bar, and the home zone below is that bar again under
-                    // three-button navigation, so the Answer target sat on the
-                    // line it was refused at (S24 run 1, D7; to confirm by
-                    // this log on the next run).
-                    val height = windowManager.currentWindowMetrics.bounds.height().toFloat()
-                    val home = systemGestures().bottom.toFloat()
-                    val swipe = Gestures.swipeToAnswer(true, downY, height, home, dx, dy, 48 * density)
-                    Log.d(TAG, "gesture answer: down=($downX,$downY) d=($dx,$dy) height=$height metrics=${resources.displayMetrics.heightPixels} home=$home swipe=$swipe")
-                    if (swipe) openAnswers()
-                    else if (kotlin.math.abs(dx) < 12 * density && kotlin.math.abs(dy) < 12 * density) v.performClick()
-                }
-                MotionEvent.ACTION_CANCEL -> Log.d(TAG, "gesture answer: cancelled")
-            }
-            true
-        }
-    }
-
     // A burl link while the app is running (launchMode singleTask), or a
     // second one. Routed now if the copy is open, or once it is.
     override fun onNewIntent(intent: Intent) {
@@ -582,6 +662,10 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         while (at != null && at !== view) at = at.parent
         if (at == null) (web.parent as? ViewGroup)?.removeView(web)
         root.removeAllViews()
+        // The paste box went with the rest. Forget it too: a stale pasteView
+        // made every later openLinkBox return at once, so the link row did
+        // nothing (seen on the S24, 2026-11-27; read, not reproduced).
+        pasteView = null
         root.addView(view, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         back = onBack
@@ -852,11 +936,12 @@ class MainActivity : Activity(), SyncRunner.Viewer {
 
     private fun startSync(addr: String, code: String, note: String) {
         clearFoot()
-        if (!SyncRunner.begin(SyncCtx(tree, note, addr, signed = false))) return
+        if (!SyncRunner.begin(SyncCtx(tree, note, addr, signed = false, id = nb))) return
         keepAlive(note)
         showNotebook()
         SyncRunner.run(engine) {
             syncWaiting = SyncOutcome.count(Engine.pending(copyFile().path)).coerceAtLeast(0)
+            syncRemarks = SyncOutcome.count(Engine.remarksWaiting(copyFile().path)).coerceAtLeast(0)
             runOnUiThread { paintSync() }
             loggedAt = 0L
             val answer = Engine.sync(baseUrl(addr), code, note, pullProgress)
@@ -867,18 +952,133 @@ class MainActivity : Activity(), SyncRunner.Viewer {
 
     // SLEEP-2: ask Android to keep the process alive for the sync that has
     // just begun, and name the notebook in its notification.
-    private fun keepAlive(note: String) {
-        SyncRunner.label = prefs.getString("label", null) ?: note
-        SyncRunner.logFile = logFile()
-        SyncRunner.home = CopyAge.homeName(prefs.getString("home", null), address())
-        SyncRunner.address = address()
+    private fun keepAlive(note: String, id: String = nb ?: "none") {
+        val p = getSharedPreferences(Notebooks.prefsName(id), MODE_PRIVATE)
+        val address = baseUrl(p.getString("address", "") ?: "")
+        SyncRunner.label = p.getString("label", null) ?: note
+        SyncRunner.logFile = logFile(id)
+        SyncRunner.home = CopyAge.homeName(p.getString("home", null), address)
+        SyncRunner.address = address
         if (!SyncJob.schedule(this)) Log.w(TAG, "sync job not scheduled: the sync ends with the app")
+    }
+
+    // --- M8 (Paul, REVIEW 1908 item 4; frame p8): syncs wait their turn ---
+
+    private val queue get() = ReaderMemory.queue
+
+    // Asks for a sync of notebook `id`. One runs at a time and the rest
+    // wait in line (SyncQueue). A notebook that is not paired syncs with a
+    // code typed on its own screens, so it is opened and asked there, and
+    // only when nothing is running.
+    private fun requestSync(id: String) {
+        // A sync started before the line knew of it (a code sync) holds the
+        // engine all the same: it is the one running.
+        syncingId?.let { if (queue.running == null) queue.add(it) }
+        val label = book(id).label
+        if (pairingOf(id) != Notebooks.Pairing.PAIRED) {
+            if (syncing) {
+                val now = syncingId?.let { book(it).label } ?: ""
+                showFoot(views.snackbar(SyncQueue.codeWaits(label, now), "", null), hideAfterMs = 6_000)
+                return
+            }
+            if (id == nb) startSync() else { switchTo(id); engine.execute { runOnUiThread { if (nb == id) startSync() } } }
+            return
+        }
+        when (val added = queue.add(id)) {
+            SyncQueue.Added.Runs -> runQueued(id)
+            is SyncQueue.Added.Waits -> {
+                val now = queue.running?.let { book(it).label } ?: ""
+                if (root.getChildAt(0) === listFrame) showNotebooks()
+                else showFoot(views.snackbar(SyncQueue.queued(label, added.place, now), "", null), hideAfterMs = 4_000)
+            }
+            SyncQueue.Added.Already -> {}
+        }
+    }
+
+    // p8's Sync all: every paired notebook in list order; the others are
+    // named, since each asks for a code on its own screen.
+    private fun syncAll() {
+        val (go, skip) = SyncQueue.syncAll(books.ids) { pairingOf(it) == Notebooks.Pairing.PAIRED }
+        go.forEach { requestSync(it) }
+        if (skip.isNotEmpty()) showFoot(views.snackbar(SyncQueue.skipped(skip.map { book(it).label }), "", null), hideAfterMs = 8_000)
+        if (root.getChildAt(0) === listFrame) showNotebooks()
+    }
+
+    private fun cancelQueued(id: String) {
+        queue.cancel(id)
+        if (root.getChildAt(0) === listFrame) showNotebooks()
+    }
+
+    // On the UI thread: `id` is first in line. The notebook showing syncs
+    // as its chip does; another is synced with the engine on its copy.
+    private fun runQueued(id: String) {
+        val p = getSharedPreferences(Notebooks.prefsName(id), MODE_PRIVATE)
+        val note = p.getString("note", null)
+        if (note == null) { nextQueued(); return }
+        engine.execute {
+            val loaded = loadKey()
+            runOnUiThread {
+                if (loaded !is PhoneKey.Loaded.Ok) {
+                    showFoot(views.snackbar(MidSync.notSyncedElsewhere(book(id).label),
+                        (loaded as? PhoneKey.Loaded.Refused)?.reason ?: "", null), hideAfterMs = 8_000)
+                    nextQueued(); return@runOnUiThread
+                }
+                if (id == nb && readOnlyFor == null) { signedSync(note, loaded.key); return@runOnUiThread }
+                syncOther(id, note, loaded.key)
+            }
+        }
+    }
+
+    // On the UI thread: syncs notebook `id`, not the one showing. The engine
+    // closes the one showing, opens `id`, syncs it, and finishElsewhere
+    // opens the one showing again; meanwhile it is read-only (M7).
+    private fun syncOther(id: String, note: String, key: PhoneKey) = notifyAsk.beforeSync {
+        val p = getSharedPreferences(Notebooks.prefsName(id), MODE_PRIVATE)
+        val before = MidSync.read(readerFile(id).takeIf { it.exists() }?.readText())
+            ?.let { r -> runCatching { Drawer.parse(r.tree) }.getOrNull() }
+        if (!SyncRunner.begin(SyncCtx(before, note, baseUrl(p.getString("address", "") ?: ""), signed = true, id = id))) return@beforeSync
+        keepAlive(note, id)
+        // The notebook showing is read-only while another one's sync holds
+        // the engine; syncing the one showing ends as its chip's sync does.
+        readOnlyFor = if (nb != null && nb != id) book(id).label else null
+        when (root.getChildAt(0)) {
+            notebookFrame -> showNotebook()
+            listFrame -> showNotebooks()
+        }
+        val name = deviceName()
+        SyncRunner.run(engine) {
+            if (opened) { Log.i(TAG, "close: ${Engine.close()}"); opened = false }
+            val opening = Engine.open(copyFile(id).path, Build.MODEL, applicationInfo.dataDir)
+            Log.i(TAG, "open $id to sync it: $opening")
+            if (!opening.startsWith("ok:")) return@run opening
+            opened = true
+            syncWaiting = SyncOutcome.count(Engine.pending(copyFile(id).path)).coerceAtLeast(0)
+            syncRemarks = SyncOutcome.count(Engine.remarksWaiting(copyFile(id).path)).coerceAtLeast(0)
+            runOnUiThread { paintSync() }
+            loggedAt = 0L
+            val answer = Engine.syncSigned(store, pairDir(id), note, pullProgress, key, key.publicKey, name)
+            Log.i(TAG, "signed sync of $id: ${answer.take(160)}")
+            answer
+        }
+    }
+
+    // On any thread: the running sync ended; the next in line runs.
+    private fun nextQueued() {
+        val next = queue.finished() ?: return
+        runOnUiThread { runQueued(next) }
     }
 
     // SLEEP-1: how a sync ended, on the engine thread, told to whichever
     // Activity is attached, which is not always the one that started it.
+    // M8: then the next sync in line runs.
     override fun syncDone(outcome: SyncRunner.Outcome) {
+        finishSync(outcome)
+        if (!SyncRunner.running) nextQueued()
+    }
+
+    private fun finishSync(outcome: SyncRunner.Outcome) {
         val ctx = outcome.context as? SyncCtx ?: return
+        if (ctx.id != null && ctx.id != nb) { finishElsewhere(ctx, outcome); return }
         val answer = outcome.answer
         val pending = if (answer.startsWith("ok:")) 0
             else SyncOutcome.count(Engine.pending(copyFile().path))
@@ -898,16 +1098,106 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         onSyncOutcome(SyncOutcome.parse(answer, pending), ctx.note, ctx.addr, outcome.seconds, signed = true, outcome = outcome)
     }
 
+    // M7, on the engine thread: a sync ended while another notebook showed.
+    // It is finished for its own notebook: its log, its age and stopped
+    // state, its waiting counts, and, when it worked, its pages and reader
+    // file, published from the copy the sync left open (the open queued
+    // behind the sync comes next). The screen showing only loses its strip,
+    // or, on Notebooks, redraws the cards, and a snackbar says how it went.
+    private fun finishElsewhere(ctx: SyncCtx, outcome: SyncRunner.Outcome) {
+        val id = ctx.id ?: return
+        val answer = outcome.answer
+        val p = getSharedPreferences(Notebooks.prefsName(id), MODE_PRIVATE)
+        val n = book(id)
+        val stopped = ctx.signed && KeyWords.stopped(answer)
+        val pending = if (answer.startsWith("ok:")) 0 else SyncOutcome.count(Engine.pending(copyFile(id).path))
+        val o = SyncOutcome.parse(answer, pending)
+        syncing = false
+        val at = System.currentTimeMillis()
+        var changes: List<SyncWords.Change> = emptyList()
+        if (o.ok && !stopped) {
+            p.edit().putLong("synced", at).putBoolean("stopped", false).apply()
+            val held = Engine.held()
+            val rows = Engine.tree()
+            val index = publishPages(id, held, rows)
+            Log.i(TAG, "sync of $id ended while ${nb} showed; publish: ${index.take(120)}")
+            val after = if (rows.startsWith("ok:")) Drawer.parse(rows.removePrefix("ok:")).rows else emptyList()
+            changes = SyncWords.changed(ctx.treeBefore?.rows ?: emptyList(), after)
+        } else if (stopped) p.edit().putBoolean("stopped", true).apply()
+        if (!outcome.logged) {
+            val entry = SyncLog.entryFor(at, o, if (o.ok) changes.map { SyncLog.Change(it.sid, it.title, it.kind.name.lowercase()) } else null,
+                n.home, ctx.addr, outcome.seconds, SyncRunner.visible, null, SyncRunner.stoppedBySystem)
+            if (SyncLog.append(logFile(id), entry)) SyncRunner.lastEntryAt = entry.at
+            outcome.logged = true
+        }
+        refreshWaiting(id)
+        reopenShowing()
+        runOnUiThread {
+            when (root.getChildAt(0)) {
+                notebookFrame -> { showNotebook(); paintRemarks() }
+                listFrame -> showNotebooks()
+            }
+            if (o.ok && !stopped) showFoot(views.snackbar(MidSync.syncedElsewhere(n.label),
+                SyncWords.snackLine(o.sentAnswers, o.conflicts, changes.size), null), hideAfterMs = 8_000)
+            else showFoot(views.snackbar(MidSync.notSyncedElsewhere(n.label), o.problem ?: "", null), hideAfterMs = 8_000)
+        }
+    }
+
+    // On the engine thread, after another notebook's sync: the engine goes
+    // back to the notebook showing, which can be written in again. (M7's
+    // open queued behind the sync may follow and open it once more.)
+    private fun reopenShowing() {
+        val showing = nb ?: return
+        if (!copyFile(showing).exists()) return
+        if (opened) { Log.i(TAG, "close: ${Engine.close()}"); opened = false }
+        val opening = Engine.open(copyFile(showing).path, Build.MODEL, applicationInfo.dataDir)
+        Log.i(TAG, "open $showing again after another notebook's sync: $opening")
+        if (!opening.startsWith("ok:")) return
+        opened = true
+        readPaired()
+        republish(showing)
+        readOnlyFor = null
+    }
+
+    // On the engine thread, after an open that showed nothing new: publish
+    // `id`'s pages again, so the engine knows where they are. An answer or
+    // a remark writes its page there, and without a publish in this open
+    // the engine refuses it ("nothing is published yet", seen on the S24,
+    // run (e)). The WebView keeps the page it has.
+    private fun republish(id: String) {
+        val held = Engine.held()
+        val rows = Engine.tree()
+        val index = publishPages(id, held, rows)
+        Log.i(TAG, "republish $id: ${index.take(120)}")
+    }
+
+    // The running card's words on Notebooks (p8), repainted with the strip.
+    private var runningCardWords: android.widget.TextView? = null
+
+    // How far the running sync is, in the strip's MB words; null before it reports.
+    private fun syncProgress(): String? {
+        val got = syncGot
+        val sent = syncSent
+        return when {
+            got != null -> if (syncTotal > 0) "${SyncWords.mb(got)} of ${SyncWords.mb(syncTotal)} MB" else "${SyncWords.mb(got)} MB"
+            sent != null -> "sending ${SyncWords.mb(sent)} of ${SyncWords.mb(syncSendTotal)} MB"
+            else -> null
+        }
+    }
+
     // The strip's words and bar, and the chip's "syncing…".
     private fun paintSync() {
+        runningCardWords?.takeIf { it.isAttachedToWindow }?.text = SyncQueue.running(syncProgress())
         val st = syncStrip ?: return
         val sent = syncSent
+        // p9: on another notebook the strip names the one syncing.
+        val named = { words: String -> syncingId?.takeIf { it != nb }?.let { MidSync.stripName(book(it).label, words) } ?: words }
         if (syncGot == null && sent != null) {
-            views.paintStrip(st, SyncWords.stripWith(SyncWords.sending(syncWaiting, sent, syncSendTotal), notifyAsk.allowed()),
+            views.paintStrip(st, named(SyncWords.stripWith(SyncWords.sending(syncWaiting, sent, syncSendTotal, syncRemarks), notifyAsk.allowed())),
                 SyncWords.fraction(sent, syncSendTotal))
             return
         }
-        views.paintStrip(st, SyncWords.stripWith(SyncWords.strip(syncWaiting, syncGot, syncTotal), notifyAsk.allowed()),
+        views.paintStrip(st, named(SyncWords.stripWith(SyncWords.strip(syncWaiting, syncGot, syncTotal, syncRemarks), notifyAsk.allowed())),
             SyncWords.fraction(syncGot, syncTotal))
     }
 
@@ -990,7 +1280,11 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             return
         }
         markSynced()
-        publishAndShow()
+        // M8: on Notebooks (Sync all, a card's Sync) the list stays and
+        // redraws; it used to jump to the notebook (seen on the S24, run (e)).
+        val onList = root.getChildAt(0).let { it != null && it === listFrame }
+        publishAndShow(show = !onList)
+        if (onList) runOnUiThread { showNotebooks() }
         val before = treeBefore?.rows ?: emptyList()
         val changes = SyncWords.changed(before, tree?.rows ?: emptyList())
         record(outcome, SyncLog.entryFor(at, o, changes.map { SyncLog.Change(it.sid, it.title, it.kind.name.lowercase()) },
@@ -1000,7 +1294,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         runOnUiThread {
             showFoot(views.snackbar(SyncWords.snackTitle(home, clock), SyncWords.snackLine(o.sentAnswers, o.conflicts, changes.size),
                 if (changes.isEmpty()) null else { { openEntry(at) } }),
-                hideAfterMs = 8_000)
+                hideAfterMs = 8_000, frame = if (onList) listFrame else notebookFrame)
         }
     }
 
@@ -1135,7 +1429,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             adding = true
             val id = Notebooks.nextId(books)
             // Whatever an add that never finished left under this id goes.
-            nbDir(id).deleteRecursively()
+            nbDir(id).deleteRecursively(); pagesFor(id).parentFile?.deleteRecursively()
             deleteSharedPreferences(Notebooks.prefsName(id))
             nb = id
         }
@@ -1152,7 +1446,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         nb = addingFrom
         addingFrom = null
         engine.execute {
-            if (id != null && id !in books.ids) { nbDir(id).deleteRecursively(); deleteSharedPreferences(Notebooks.prefsName(id)) }
+            if (id != null && id !in books.ids) { nbDir(id).deleteRecursively(); pagesFor(id).parentFile?.deleteRecursively(); deleteSharedPreferences(Notebooks.prefsName(id)) }
             when {
                 nb == null || !copyFile().exists() -> runOnUiThread { firstRun() }
                 opened -> runOnUiThread { showNotebook() }
@@ -1271,11 +1565,48 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // m5: open another notebook, and say which.
     private fun switchTo(id: String) {
         if (id == nb && opened) { showNotebook(); return }
+        // M7: a sync holds the engine. The notebook shows from its own
+        // pages at once, and opens in libburl behind the sync (MidSync).
+        val running = syncingId
+        val reader = MidSync.read(readerFile(id).takeIf { it.exists() }?.readText())
+            ?.takeIf { File(it.page).exists() && runCatching { Drawer.parse(it.tree) }.isSuccess }
+        when (MidSync.switch(running, id, reader != null)) {
+            MidSync.Switch.OPEN -> {}
+            MidSync.Switch.WAIT -> {
+                val waitsFor = book(running!!).label
+                showFoot(views.snackbar(MidSync.opensAfter(book(id).label, waitsFor), "", null), hideAfterMs = 6_000)
+            }
+            MidSync.Switch.FROM_PAGES -> {
+                showFromPages(id, reader!!, readOnly = book(running!!).label)
+                engine.execute {
+                    // Behind the sync. The person may have moved on since.
+                    if (nb != id) return@execute
+                    if (opened) { Log.i(TAG, "close: ${Engine.close()}"); opened = false }
+                    val opening = Engine.open(copyFile(id).path, Build.MODEL, applicationInfo.dataDir)
+                    Log.i(TAG, "open $id behind the sync: $opening")
+                    if (!opening.startsWith("ok:")) { show(opening); return@execute }
+                    opened = true
+                    readPaired()
+                    republish(id)
+                    runOnUiThread {
+                        if (nb != id) return@runOnUiThread
+                        readOnlyFor = null
+                        showNotebook()
+                        paintRemarks()
+                    }
+                }
+                return
+            }
+        }
+        // Back to the notebook that is syncing: its pages, at once, as the
+        // sync's own screen; the sync's end opens it as before.
+        if (running != null && running == id && reader != null) { showFromPages(id, reader, readOnly = null); return }
         engine.execute {
             if (opened) { Log.i(TAG, "close: ${Engine.close()}"); opened = false }
             saveBooks(Notebooks.switch(books, id))
             nb = id
             chipState = CopyAge.State.HELD
+            readOnlyFor = null
             tree = null
             pulledAt = null
             if (!copyFile().exists()) { runOnUiThread { firstRun() }; return@execute }
@@ -1288,26 +1619,79 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         }
     }
 
+    // M7, on the UI thread: notebook `id` drawn from what its last publish
+    // left (MidSync.Reader), with no call into libburl. `readOnly` is the
+    // label of the notebook whose sync holds the engine, while this one is
+    // not open in it yet.
+    private fun showFromPages(id: String, reader: MidSync.Reader, readOnly: String?) {
+        saveBooks(Notebooks.switch(books, id))
+        nb = id
+        chipState = CopyAge.State.HELD
+        readOnlyFor = readOnly
+        tree = Drawer.parse(reader.tree)
+        pulledAt = CopyAge.parseHeld(reader.held)
+        ReaderMemory.page = reader.page; ReaderMemory.tree = tree; ReaderMemory.pulledAt = pulledAt
+        showNotebook()
+        load(reader.page)
+        val n = book(id)
+        val synced = CopyAge.shortAge(pulledAt, java.time.Instant.now(), java.time.ZoneId.systemDefault())
+        showFoot(views.snackbar(Notebooks.openedTitle(n), Notebooks.openedLine(n.home, synced), null), hideAfterMs = 4_000)
+    }
+
     // m2: every notebook on this phone, read on the engine thread.
+    // M7 (REVIEW 1908 item 4): drawn at once on the UI thread, from each
+    // notebook's last known waiting count. It used to read every count on
+    // the engine thread first, so it waited behind a running sync (9 s
+    // behind a 252 MB one on the S24, NOTE 1907). The counts are then read
+    // afresh on the engine thread, kept, and the list drawn again if one
+    // changed while it is still the screen showing.
     private fun showNotebooks(then: ((FrameLayout) -> Unit)? = null) {
         closeDrawer()
+        val frame = drawNotebooks(books.ids.associateWith { cachedWaiting(it) })
+        then?.invoke(frame)
         engine.execute {
-            val cards = books.ids.map { id ->
-                val pending = if (copyFile(id).exists()) SyncOutcome.count(Engine.pending(copyFile(id).path)) else 0
-                MultiScreens.Card(book(id), pairingOf(id), syncedWords(id), pending.coerceAtLeast(0), id == nb)
-            }
-            runOnUiThread {
-                val frame = multi.notebooks(cards, back = { showNotebook() },
-                    onOpen = { id -> switchTo(id) },
-                    onPair = { id -> if (id == nb) pairScreen(PairFrom.Phone, null) else pairAfterSwitch(id) },
-                    onChange = { id -> askChange(id, fromList = true) },
-                    onRemove = { id -> askRemove(id) },
-                    onAdd = { startAdd() })
-                listFrame = frame
-                showScreen(frame) { showNotebook() }
-                then?.invoke(frame)
-            }
+            val before = books.ids.associateWith { cachedWaiting(it) }
+            val now = books.ids.associateWith { refreshWaiting(it) }
+            if (now != before && then == null) runOnUiThread { if (listFrame === frame) drawNotebooks(now) }
         }
+    }
+
+    private fun drawNotebooks(waiting: Map<String, Pair<Int, Int>>): FrameLayout {
+        // A sync started from a chip is the line's running one too, or its
+        // card would offer Sync (seen on the S24, run (e)).
+        syncingId?.let { if (queue.running == null) queue.add(it) }
+        val cards = books.ids.map { id ->
+            val (answers, remarks) = waiting[id] ?: (0 to 0)
+            MultiScreens.Card(book(id), pairingOf(id), syncedWords(id), answers, id == nb, remarks,
+                sync = queue.card(id, { book(it).label }, syncProgress()))
+        }
+        runningCardWords = null
+        val frame = multi.notebooks(cards, back = { showNotebook() },
+            onOpen = { id -> switchTo(id) },
+            onPair = { id -> if (id == nb) pairScreen(PairFrom.Phone, null) else pairAfterSwitch(id) },
+            onChange = { id -> askChange(id, fromList = true) },
+            onRemove = { id -> askRemove(id) },
+            onAdd = { startAdd() },
+            phone = phoneRow(),
+            syncs = MultiScreens.Syncs(onSync = { id -> requestSync(id) }, onStop = { requestCancelPull() },
+                onCancel = { id -> cancelQueued(id) }, onSyncAll = { syncAll() }, running = { runningCardWords = it }))
+        listFrame = frame
+        showScreen(frame) { showNotebook() }
+        return frame
+    }
+
+    // A notebook's answers and remarks waiting to go home, as last read:
+    // kept in its prefs so the Notebooks list can draw without the engine.
+    private fun cachedWaiting(id: String): Pair<Int, Int> =
+        getSharedPreferences(Notebooks.prefsName(id), MODE_PRIVATE).let { it.getInt("waiting", 0) to it.getInt("remarksWaiting", 0) }
+
+    // On the engine thread: reads both again (Engine.pending, Engine.remarksWaiting) and keeps them.
+    private fun refreshWaiting(id: String): Pair<Int, Int> {
+        val file = copyFile(id)
+        val n = if (file.exists()) SyncOutcome.count(Engine.pending(file.path)).coerceAtLeast(0) else 0
+        val r = if (file.exists()) SyncOutcome.count(Engine.remarksWaiting(file.path)).coerceAtLeast(0) else 0
+        getSharedPreferences(Notebooks.prefsName(id), MODE_PRIVATE).edit().putInt("waiting", n).putInt("remarksWaiting", r).apply()
+        return n to r
     }
 
     private fun pairAfterSwitch(id: String) {
@@ -1404,7 +1788,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         engine.execute {
             val wasOpen = id == nb
             if (wasOpen && opened) { Log.i(TAG, "close: ${Engine.close()}"); opened = false }
-            nbDir(id).deleteRecursively()
+            nbDir(id).deleteRecursively(); pagesFor(id).parentFile?.deleteRecursively()
             deleteSharedPreferences(Notebooks.prefsName(id))
             saveBooks(Notebooks.remove(books, id))
             Log.i(TAG, "notebooks: removed $id, left ${books.ids}")
@@ -1435,20 +1819,38 @@ class MainActivity : Activity(), SyncRunner.Viewer {
 
     // On the engine thread. Runs after every open and every sync, which
     // replaces the copy, so the age is read again here.
-    private fun publishAndShow() {
+    // `show` false publishes without drawing the notebook (Notebooks stays).
+    private fun publishAndShow(show: Boolean = true) {
         val held = Engine.held()
         Log.i(TAG, "held: $held")
         pulledAt = if (held.startsWith("ok:")) CopyAge.parseHeld(held.removePrefix("ok:")) else null
         val rows = Engine.tree()
         Log.i(TAG, "tree: ${rows.take(80)}")
         tree = if (rows.startsWith("ok:")) Drawer.parse(rows.removePrefix("ok:")) else null
-        val index = Engine.publish(pagesDir)
+        val index = publishPages(nb ?: "none", held, rows)
         Log.i(TAG, "publish: $index")
         if (!index.startsWith("ok:")) { show(index); return }
         ReaderMemory.page = index.removePrefix("ok:"); ReaderMemory.tree = tree; ReaderMemory.pulledAt = pulledAt
-        runOnUiThread { showNotebook() }
+        if (show) runOnUiThread { showNotebook() }
         load(index.removePrefix("ok:"))
         pendingLink?.let { link -> pendingLink = null; route(link) }
+    }
+
+    // On the engine thread: publishes the open copy into notebook `id`'s
+    // own pages and, beside them, its reader file (MidSync), so the
+    // notebook can be shown later while another one's sync holds the engine.
+    // `held` and `rows` are Engine.held and Engine.tree as they answered.
+    private fun publishPages(id: String, held: String, rows: String): String {
+        val dir = pagesFor(id).also { it.parentFile?.mkdirs() }
+        val index = Engine.publish(dir.path)
+        val reader = readerFile(id)
+        if (index.startsWith("ok:") && rows.startsWith("ok:")) {
+            val tmp = File(reader.path + ".tmp")
+            tmp.writeText(MidSync.write(MidSync.Reader(index.removePrefix("ok:"),
+                if (held.startsWith("ok:")) held.removePrefix("ok:") else "", rows.removePrefix("ok:"))))
+            if (!tmp.renameTo(reader)) Log.w(TAG, "reader: could not write ${reader.path}")
+        } else reader.delete()
+        return index
     }
 
     // On the engine thread: where `link` lands in this copy, then that
@@ -1492,6 +1894,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         saveBooks(Notebooks.switch(books, id))
         nb = id
         chipState = CopyAge.State.HELD
+        readOnlyFor = null
         tree = null
         pulledAt = null
         pendingLink = link
@@ -1578,7 +1981,8 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         val note = prefs.getString("note", null)
         if (note == null) { Toast.makeText(this,
             "This copy was not pulled from home, so there is nothing to sync it with.", Toast.LENGTH_LONG).show(); return }
-        if (syncing) return
+        // M8: another notebook syncs; this one takes its place in line.
+        if (syncing) { if (!syncingHere) nb?.let { requestSync(it) }; return }
         engine.execute {
             if (readPaired() != null) {
                 when (val loaded = loadKey()) {
@@ -1821,12 +2225,13 @@ class MainActivity : Activity(), SyncRunner.Viewer {
 
     private fun startSignedSync(note: String, key: PhoneKey) {
         clearFoot()
-        if (!SyncRunner.begin(SyncCtx(tree, note, address(), signed = true))) return
+        if (!SyncRunner.begin(SyncCtx(tree, note, address(), signed = true, id = nb))) return
         keepAlive(note)
         showNotebook()
         val name = deviceName()
         SyncRunner.run(engine) {
             syncWaiting = SyncOutcome.count(Engine.pending(copyFile().path)).coerceAtLeast(0)
+            syncRemarks = SyncOutcome.count(Engine.remarksWaiting(copyFile().path)).coerceAtLeast(0)
             runOnUiThread { paintSync() }
             loggedAt = 0L
             val answer = Engine.syncSigned(store, pairDir(), note, pullProgress, key, key.publicKey, name)
@@ -1845,19 +2250,20 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             whyLabel = "What does stopped mean? ›"), hideAfterMs = SyncWords.BANNER_HIDE_MS)
     }
 
-    // The page under REVIEW 1588 §2 C's chrome: the top bar as ruled (the
-    // title, the bell with its count, and the chip that reads the copy's
-    // age and syncs when tapped), the sync strip while one runs, and a
-    // floating pill at the foot for the tree, search and the note's next
-    // open question. The menu left the top bar for the pill. The age ticks
-    // over while the page shows: "just now" becomes the time.
+    // The page under its chrome (Paul, REVIEW 1908 item 1): the top bar
+    // (the button that opens the tree, the notebook's name, the question
+    // mark with its count, and the chip that reads the copy's age and syncs
+    // when tapped), the sync strip while one runs, the page, and, on a note
+    // with open questions, the answers strip at the foot. Nothing floats
+    // over the page any more: the pill is gone. The age ticks over while
+    // the page shows: "just now" becomes the time.
     private fun showNotebook(strip: View? = null) {
-        val (words, ok) = if (syncing) CopyAge.chip("", pulledAt, CopyAge.State.SYNCING, java.time.Instant.now(),
+        val (words, ok) = if (syncingHere) CopyAge.chip("", pulledAt, CopyAge.State.SYNCING, java.time.Instant.now(),
             java.time.ZoneId.systemDefault()) else chipWords()
         val chip = screens.chip(words, ok).apply { setOnClickListener { startSync() } }
         val tick = object : Runnable {
             override fun run() {
-                if (!chip.isAttachedToWindow || syncing) return
+                if (!chip.isAttachedToWindow || syncingHere) return
                 val (w, o) = chipWords()
                 screens.paintChip(chip, w, o)
                 chip.postDelayed(this, 20_000)
@@ -1867,24 +2273,26 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         val bell = views.bell(tree?.rows?.sumOf { it.open } ?: 0) { openBell() }
         bellBox = bell
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        column.addView(views.topBar("burl", bell, chip))
+        column.addView(views.topBar(prefs.getString("label", null) ?: "burl", bell, chip, onMenu = { pillTap(search = false) }))
         // LINK-A (o3): the add's pair request, still waiting above the new notebook.
         column.addView(newPairSlot())
-        syncStrip = if (syncing) views.strip(onCancel = { requestCancelPull() }).also { column.addView(it.view) } else null
+        val elsewhere = syncingId?.takeIf { it != nb }
+        syncStrip = if (syncing) (if (elsewhere != null) views.strip(action = "Notebooks", onCancel = { showNotebooks() })
+            else views.strip(onCancel = { requestCancelPull() })).also { column.addView(it.view) } else null
         stripView = strip
         if (strip != null) column.addView(strip)
         (web.parent as? ViewGroup)?.removeView(web)
         column.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        // The room the answers strip takes at the foot, so the page ends
+        // above it rather than under it; 0 with no strip.
+        stripSpace = View(this).also { column.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0)) }
         val frame = FrameLayout(this)
         frame.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        val p = views.pill(onTree = { pillTap(search = false) }, onSearch = { pillTap(search = true) }, onAnswer = { openAnswers() })
-        frame.addView(p.view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, screens.dp(56),
-            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = screens.dp(20) })
-        pill = p
-        swipeUpToAnswer(p)
         notebookFrame = frame
         drawerView = null
         sheet = null
+        answerStrip = null
+        answerNote = null
         footView?.let { (it.parent as? ViewGroup)?.removeView(it); frame.addView(it, footParams()) }
         // Back goes note -> tree -> out of the app (Paul, 2026-11-19, on
         // note 1564: "Note → tree → exit").
@@ -1893,22 +2301,226 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         if (syncing) frame.post { paintSync() }
     }
 
-    // The bell's count (every open question in the copy) and the pill's
-    // "Answer N" (the note showing), from the tree's rows.
+    // The question mark's count (every open question in the copy) and the
+    // answers strip (the note showing), from the tree's rows.
     private fun paintCounts() {
         val model = tree
         bellBox?.let { views.paintBell(it, model?.rows?.sumOf { r -> r.open } ?: 0) }
-        pill?.let { views.paintPill(it, model?.byPage(pageUrl)?.open ?: 0) }
+        paintAnswerStrip(model?.byPage(pageUrl))
     }
 
-    // --- The foot: the snackbar or the banner, above the pill ---
+    // --- Remarks (slice REMARKS; Paul, REVIEW 1908 items 5-8) ---
+
+    private val remarkScreens by lazy { RemarkScreens(this, screens) }
+    // The page's note, its lines and its remarks, as last read.
+    private var remarkNote: Long? = null
+    private var pageLines: List<RemarkModel.Line> = emptyList()
+    private var pageRemarks: List<RemarkModel.Remark> = emptyList()
+
+    // Reads the note's lines and remarks on the engine thread and marks the
+    // page's lines (REMARK_JS), once the page has loaded.
+    private fun paintRemarks() {
+        val row = tree?.byPage(pageUrl) ?: return
+        val page = pageUrl
+        engine.execute {
+            val l = Engine.lines(row.id)
+            val r = Engine.remarks(row.id)
+            if (!l.startsWith("ok:") || !r.startsWith("ok:")) { Log.w(TAG, "remarks: ${l.take(80)} ${r.take(80)}"); return@execute }
+            val lines = EngineJson.lines(l.removePrefix("ok:"))
+            val remarks = EngineJson.remarks(r.removePrefix("ok:"))
+            val marks = RemarkModel.marks(lines, remarks)
+            val json = org.json.JSONArray(marks.map { org.json.JSONObject().put("l", it.source).put("n", it.count).put("w", it.waiting) }).toString()
+            runOnUiThread {
+                if (pageUrl != page) return@runOnUiThread
+                remarkNote = row.id; pageLines = lines; pageRemarks = remarks
+                web.evaluateJavascript(REMARK_JS.replace("MARKS", json), null)
+            }
+        }
+    }
+
+    // A sheet that opens at full height and closes with one drag down (the
+    // remark sheets, as REVIEW 1908 item 2 has the answers sheet open).
+    private fun openFullSheet(content: View): Sheet? {
+        val frame = notebookFrame ?: return null
+        sheet?.takeIf { !it.closed }?.close()
+        val opened = Sheet(this, screens, frame, content, halfStop = false, startFull = true) { }
+        sheet = opened
+        opened.open()
+        return opened
+    }
+
+    // r3: the remarks on the block from source line `first` to `last`, with
+    // "Add a remark…", which writes on the block with its first line picked.
+    private fun openRemarkList(first: Int, last: Int) {
+        val block = RemarkModel.block(pageLines, first, last)
+        if (block.isEmpty()) return
+        val on = RemarkModel.onLines(pageRemarks, block.map { it.sid })
+        openFullSheet(remarkScreens.list(block.joinToString("\n") { it.text }, on, java.time.ZoneId.systemDefault()) { openRemarkWrite(first, last, first) })
+    }
+
+    // r2, or r5 for a block of several lines (item 9): write a remark on a
+    // line of the block from source line `first` to `last`, the line at
+    // `at` picked.
+    private fun openRemarkWrite(first: Int, last: Int, at: Int) {
+        readOnlyFor?.let { Toast.makeText(this, MidSync.writesWait(it), Toast.LENGTH_LONG).show(); return }
+        val note = remarkNote ?: return
+        val choice = RemarkModel.choice(pageLines, first, last, at)
+        if (choice == null) { Toast.makeText(this, "That line cannot take a remark.", Toast.LENGTH_SHORT).show(); return }
+        openFullSheet(remarkScreens.write(choice) { line, text -> saveRemark(note, line.sid, text) })
+    }
+
+    // Writes it on the engine thread, saved at once (PhoneEngine#remark),
+    // then shows the page again with its marks.
+    private fun saveRemark(note: Long, sid: String, text: String) {
+        engine.execute {
+            val answer = Engine.remark(note, sid, text)
+            Log.i(TAG, "remark on $note: ${answer.take(80)}")
+            runOnUiThread {
+                if (!answer.startsWith("ok:")) {
+                    Toast.makeText(this, answer.removePrefix("error:"), Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                closeSheet()
+                restoreScroll = web.scrollY
+                web.reload()
+            }
+        }
+    }
+
+    // Item 6 (Paul: "Keep word selection, and add 'Remark' to the system
+    // text menu"): the page's text menu gains Remark, which opens r2 for
+    // the line the selection starts in. PageWebView puts Remark in the
+    // page's own text menu; other text menus (a sheet's box) are left as
+    // they are.
+    private fun remarkSelection(mode: android.view.ActionMode) {
+        web.evaluateJavascript(SELECTED_LINE_JS) { found ->
+            mode.finish()
+            val at = RemarkModel.selected(found)
+            if (at != null) openRemarkWrite(at.first, at.last, at.at)
+            else Toast.makeText(this, "That line cannot take a remark.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // --- The answers strip (Paul, REVIEW 1908 items 1 and 2) ---
+
+    private var answerStrip: Sheet? = null
+    private var answerPeek: LinearLayout? = null
+    private var answerNote: Long? = null
+    private var stripSpace: View? = null
+    // p9b's grayed strip, while the notebook is read-only.
+    private var waitingStrip: View? = null
+
+    // On a note with open questions the answers sheet waits at the foot as
+    // a strip; with none, there is no strip. A note that changed gets its
+    // own strip, its questions read again.
+    private fun paintAnswerStrip(row: TreeModel.Row?) {
+        val open = row?.open ?: 0
+        waitingStrip?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        waitingStrip = null
+        // p9b: drawn from its pages while another notebook syncs, the note's
+        // questions cannot be read or answered yet. The strip shows grayed
+        // and says when; the open behind the sync draws the real one.
+        readOnlyFor?.let { label ->
+            dropAnswerStrip()
+            val frame = notebookFrame
+            if (row != null && open > 0 && frame != null) {
+                val peek = views.answerPeek(open).apply {
+                    setBackgroundColor(Palette.BG)
+                    getChildAt(0).alpha = 0.45f
+                    (getChildAt(1) as android.widget.TextView).apply { text = MidSync.answerAfter(label); setTextColor(Palette.WARN) }
+                    setOnClickListener { Toast.makeText(this@MainActivity, MidSync.writesWait(label), Toast.LENGTH_LONG).show() }
+                }
+                val h = screens.dp(Sheet.PEEK_DP + 28)
+                frame.addView(peek, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h, Gravity.BOTTOM))
+                waitingStrip = peek
+                setStripSpace(h)
+                raiseFoot()
+            }
+            return
+        }
+        val current = answerStrip?.takeIf { !it.closed }
+        if (row == null || open == 0) { dropAnswerStrip(); return }
+        if (current != null && answerNote == row.id) { answerPeek?.let { views.paintPeek(it, open) }; return }
+        dropAnswerStrip()
+        loadAnswerStrip(row, open, expand = false)
+    }
+
+    private fun dropAnswerStrip() {
+        answerStrip?.takeIf { !it.closed }?.close()
+        answerStrip = null
+        answerNote = null
+        setStripSpace(0)
+    }
+
+    private fun setStripSpace(px: Int) {
+        stripSpace?.let { v -> v.layoutParams = v.layoutParams.apply { height = px } }
+    }
+
+    // Reads the note's questions on the engine thread and puts the strip at
+    // the foot, opened at full height when `expand`. The sheet steps
+    // through them: "Save, next" writes the picks, redraws the page and the
+    // counts, and moves on; Skip moves on. Past the last it closes.
+    private fun loadAnswerStrip(row: TreeModel.Row, open: Int, expand: Boolean) {
+        val frame = notebookFrame ?: return
+        engine.execute {
+            val answer = Engine.questions(row.id)
+            if (!answer.startsWith("ok:")) { runOnUiThread { Toast.makeText(this, answer.removePrefix("error:"), Toast.LENGTH_LONG).show() }; return@execute }
+            val steps = AnswerModel.Steps(EngineJson.questions(answer.removePrefix("ok:")))
+            if (steps.done) return@execute
+            runOnUiThread {
+                // The page or the frame moved on while the questions were read.
+                if (notebookFrame !== frame || tree?.byPage(pageUrl)?.id != row.id) return@runOnUiThread
+                if (answerStrip?.takeIf { !it.closed } != null && answerNote == row.id) return@runOnUiThread
+                val peek = views.answerPeek(open)
+                var opened: Sheet? = null
+                lateinit var show: () -> Unit
+                val onSkip = { steps.next(); show() }
+                val onSave = { writes: List<AnswerModel.Write> -> saveAnswers(row.id, steps, writes) { show() } }
+                show = {
+                    val s = opened
+                    if (steps.done) s?.close() else s?.replace(views.answerBody(steps, onSkip, onSave))
+                }
+                val strip = Sheet(this, screens, frame, views.answerBody(steps, onSkip, onSave),
+                    halfStop = false, startFull = expand, peek = peek) {
+                    if (answerStrip === opened) { answerStrip = null; answerNote = null; setStripSpace(0) }
+                }
+                opened = strip
+                answerStrip = strip
+                answerPeek = peek
+                answerNote = row.id
+                strip.open()
+                setStripSpace(strip.peekHeight)
+                raiseFoot()
+            }
+        }
+    }
+
+    // --- The foot: the snackbar or the banner, above the answers strip ---
 
     private fun footParams() = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-        Gravity.BOTTOM).apply { setMargins(screens.dp(12), 0, screens.dp(12), screens.dp(88)) }
+        Gravity.BOTTOM).apply {
+        setMargins(screens.dp(12), 0, screens.dp(12), screens.dp(12) + (answerStrip?.takeIf { !it.closed }?.peekHeight
+            ?: waitingStrip?.layoutParams?.height ?: 0))
+    }
 
-    private fun showFoot(view: View, hideAfterMs: Long, frame: FrameLayout? = notebookFrame) {
+    // A strip that opens after the foot was shown would cover it (seen on
+    // the S24, run (e): "Synced Trips" hidden under Watering plan's answers
+    // strip). The foot moves up above the strip and in front of it.
+    private fun raiseFoot() {
+        footView?.let { it.layoutParams = footParams(); it.bringToFront(); it.translationZ = screens.dp(12).toFloat() }
+    }
+
+    // The frame on screen, Notebooks or the notebook: a foot shown from
+    // Notebooks (Sync all, a queued sync, a notebook that waits) went to the
+    // notebook's frame, off screen (seen on the S24, run (e)).
+    private fun shownFrame(): FrameLayout? =
+        (root.getChildAt(0) as? FrameLayout)?.takeIf { it === listFrame || it === notebookFrame } ?: notebookFrame
+
+    private fun showFoot(view: View, hideAfterMs: Long, frame: FrameLayout? = shownFrame()) {
         clearFoot()
         footView = view
+        // Above a sheet's panel, whose elevation would draw it over the foot.
+        view.translationZ = screens.dp(12).toFloat()
         frame?.addView(view, footParams())
         if (hideAfterMs > 0) view.postDelayed({ if (footView === view) clearFoot() }, hideAfterMs)
     }
@@ -1991,33 +2603,6 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         }
     }
 
-    // The answer sheet (4-answer.png B), over the note showing, stepping
-    // through its open questions. "Save, next" writes the picks on the
-    // engine thread, redraws the page and the counts, and moves on; Skip
-    // moves on. Past the last question the sheet closes.
-    private fun openAnswers() {
-        val row = tree?.byPage(pageUrl) ?: return
-        engine.execute {
-            val answer = Engine.questions(row.id)
-            if (!answer.startsWith("ok:")) { runOnUiThread { Toast.makeText(this, answer.removePrefix("error:"), Toast.LENGTH_LONG).show() }; return@execute }
-            val steps = AnswerModel.Steps(EngineJson.questions(answer.removePrefix("ok:")))
-            if (steps.done) return@execute
-            runOnUiThread {
-                var opened: Sheet? = null
-                lateinit var show: () -> Unit
-                val onSkip = { steps.next(); show() }
-                val onSave = { writes: List<AnswerModel.Write> -> saveAnswers(row.id, steps, writes) { show() } }
-                show = {
-                    val s = opened
-                    if (steps.done) s?.close()
-                    else if (s == null) opened = openSheet(views.answerBody(steps, onSkip, onSave))
-                    else s.replace(views.answerBody(steps, onSkip, onSave))
-                }
-                show()
-            }
-        }
-    }
-
     // On the engine thread: the sheet's writes for the question showing, in
     // order. A refusal stops there and says why, and the sheet stays on the
     // question; otherwise the page and the counts are redrawn and `then`
@@ -2049,8 +2634,8 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         }
     }
 
-    // android-tree.svg, over the page. `focusSearch` is the pill's Search:
-    // the drawer opens with its search box focused and the keyboard up.
+    // android-tree.svg, over the page. `focusSearch` opens it with its
+    // search box focused and the keyboard up.
     private fun openDrawer(focusSearch: Boolean = false) {
         val frame = notebookFrame ?: return
         val model = tree ?: return
@@ -2067,13 +2652,8 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             showing = model.byPage(pageUrl)?.id,
             onOpen = { row -> closeDrawer(); web.loadUrl("file://" + File(pagesDir, row.page).path) },
             onOpenLink = { link -> closeDrawer(); openLink(link) },
-            onLink = { closeDrawer(); openLinkBox() },
             onClose = { closeDrawer() },
             focusSearch = focusSearch,
-            // The pill stays over the drawer as its way out (D1), so the
-            // drawer keeps room for it: the pill, its margin, and a gap.
-            bottomRoom = screens.dp(56 + 20 + 8),
-            phone = phoneRow(),
             history = HistoryRow(SyncLog.last(SyncLog.read(logFile()))) { closeDrawer(); openHistory() },
             count = Notebooks.headCount(books),
             onNotebooks = { showNotebooks() })
@@ -2081,8 +2661,8 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         drawerView = view
     }
 
-    // The pill's Tree and magnifier: open the drawer, or close it when it
-    // is open (Gestures.pillTap; S24 run 1, D1).
+    // The top bar's tree button (REVIEW 1908 item 1; once the pill's Tree):
+    // open the drawer, or close it when it is open (Gestures.pillTap).
     private fun pillTap(search: Boolean) {
         when (Gestures.pillTap(drawerView != null, search)) {
             Gestures.Drawer.OPEN -> openDrawer()
@@ -2192,11 +2772,30 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 return
             }
             val id = note.toLongOrNull() ?: return
+            // M7: drawn from its pages while another notebook syncs; the
+            // copy is not open, so the answer waits (MidSync).
+            readOnlyFor?.let { label ->
+                runOnUiThread { Toast.makeText(this@MainActivity, MidSync.writesWait(label), Toast.LENGTH_LONG).show() }
+                return
+            }
             if (!taps.admit(generation)) { // TAP-GATE
                 Log.w(TAG, "tap dropped: page $generation already answered or replaced (note=$id option=$option want=$want)")
                 return
             }
             engine.execute { this@MainActivity.answer(generation, id, question, option, want) }
+        }
+
+        // A tap on a remark mark (REMARK_JS): `first` and `last` are its
+        // block's source lines. The same guard as an answer's, since it
+        // opens a sheet.
+        @JavascriptInterface
+        fun remarks(first: Int, last: Int) {
+            val page = pageUrl
+            if (!LinkPolicy.isLocal(page, pagesDir)) { // BRIDGE-GUARD
+                Log.w(TAG, "bridge refused: $page is not the published notebook")
+                return
+            }
+            runOnUiThread { openRemarkList(first, last) }
         }
 
         // A tap on a picture or a diagram in the page (Pictures.CLICK_JS):
@@ -2212,7 +2811,8 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             val opened = Pictures.parse(raw, pagesDir, index)
             if (opened.index < 0) return
             runOnUiThread {
-                val viewer = pictureViewer ?: PictureViewer(this@MainActivity, pagesDir) { }.also { pictureViewer = it }
+                val viewer = pictureViewer?.takeIf { pictureDir == pagesDir }
+                    ?: PictureViewer(this@MainActivity, pagesDir) { }.also { pictureViewer = it; pictureDir = pagesDir }
                 viewer.show(root, opened.items, opened.index)
             }
         }
@@ -2222,7 +2822,8 @@ class MainActivity : Activity(), SyncRunner.Viewer {
 // SLEEP-1: what a sync was asked to do and what the screen was before it,
 // carried through SyncRunner so the Activity attached at its end can finish
 // it, whichever Activity that is.
-internal class SyncCtx(val treeBefore: TreeModel?, val note: String, val addr: String, val signed: Boolean)
+// `id` is the notebook syncing (M7): the one showing can change while it runs.
+internal class SyncCtx(val treeBefore: TreeModel?, val note: String, val addr: String, val signed: Boolean, val id: String?)
 
 // What the last Activity left for the next one: the page it showed, the
 // tree and the copy's age, and whether libburl has the notebook open. One per
@@ -2232,4 +2833,9 @@ internal object ReaderMemory {
     @Volatile var tree: TreeModel? = null
     @Volatile var pulledAt: java.time.Instant? = null
     @Volatile var engineOpen = false
+    // M7: the label of the notebook whose sync holds the engine while the
+    // one showing was drawn from its pages; null when writes can go through.
+    @Volatile var readOnlyFor: String? = null
+    // M8: the syncs asked for, one running and the rest in line.
+    val queue = SyncQueue()
 }

@@ -1,0 +1,4 @@
+# Plan 430, VERBLINKS: a click on USED BY's second row opens that caller.
+# Predicted: the recipe Tidy the inbox is selected (row 0).
+selected 0
+row 0 title Tidy the inbox

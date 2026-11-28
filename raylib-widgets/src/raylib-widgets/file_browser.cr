@@ -23,6 +23,9 @@ module RaylibWidgets
   # caches or paginates -- the same single-user-desktop scale `TreeView`
   # and `Scrollbar` already assume.
   class FileBrowser
+    # The extensions `Listing::Pictures` admits.
+    PICTURE_EXTENSIONS = {".gif", ".png", ".jpg", ".jpeg", ".bmp"}
+
     # The extension `Listing::Databases` filters on: burl's
     # one-file-per-database extension (ADR-0011). Everything else in a
     # directory is filtered out entirely rather than shown greyed out,
@@ -87,6 +90,11 @@ module RaylibWidgets
       # tier is chosen by size (`Burl::Attachments#add_file`), never by
       # type.
       AnyFile
+      # Subdirectories plus pictures a sticker can be made of: GIF, PNG,
+      # JPEG and BMP by extension, any case (burl plan 1857 S1d, frame
+      # pic-2-choose: "Lists folders and pictures only"). The extension is
+      # only the listing; what is added is decided by the file's bytes.
+      Pictures
     end
 
     record Entry, name : String, path : String, directory : Bool
@@ -165,6 +173,7 @@ module RaylibWidgets
       in Listing::Databases   then name.ends_with?(EXTENSION)
       in Listing::Directories then false
       in Listing::AnyFile     then true
+      in Listing::Pictures    then PICTURE_EXTENSIONS.includes?(File.extname(name).downcase)
       end
     end
 

@@ -16,7 +16,7 @@ private def recipes_notebook(&)
   with_scratch_path do |path|
     db = Burl::Database.create(path)
     notes = Burl::Notes.new(db.db)
-    recipe = notes.create(nil, "Tidy", body: "Recipe: r\n  When every day at 07:00\n  Archive [[Inbox]]", format: "recipe")
+    recipe = notes.create(nil, "Tidy", body: "Recipe: r\n  Schedule: every day at 07:00\n  Archive [[Inbox]]", format: "recipe")
     notes.create(nil, "Inbox")
     Burl::Recipe::Acceptance.new(db.db, notes).accept!(recipe.id)
     db.save

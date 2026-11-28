@@ -133,6 +133,8 @@ module Burl
       # after `CloseWindow` is undefined behaviour, not a late free.
       def unload_shader_cache! : Nil
         @shader_cache.unload_all
+        # A picture sticker's texture belongs to the same context.
+        unload_picture_textures!
         # The 1x1 texture #122's quads are drawn over belongs to the
         # same context and dies at the same moment, so it is freed here
         # rather than through a second call `ui.cr` would have to

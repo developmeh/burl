@@ -2170,7 +2170,7 @@ module Burl
           name: "burl_recipe_lint",
           title: "Lint a recipe",
           description: "Lint a recipe: every line of it that would not run, with the reason, " \
-                       "exactly as burl marks them in the app. Nothing runs. A recipe note " \
+                       "as burl marks them in the app. Nothing runs. A recipe note " \
                        "(format recipe) is read whole: its first line is \"Recipe: <name>\" or, " \
                        "for a verb note that defines a step other recipes call, \"Verb: <pattern>\" " \
                        "followed by a \"Doc:\" line and one \"<slot>: meaning\" line per slot. A " \
@@ -2178,12 +2178,12 @@ module Burl
                        "step is a verb's pattern (see burl_verb_search) with every {slot} " \
                        "filled by one value: a [[link]], a name an earlier step bound with " \
                        "\"as name\", or a \"quoted\" string (text, a filename, a date such as " \
-                       "\"{today}\", or a note path such as \"Todo > {today}\"). A schedule is " \
-                       "\"When a day starts\", \"When every weekday at 07:00\" or " \
-                       "\"When cron \\\"0 7 * * 1-5\\\"\". Each issue has the 1-based line, the " \
+                       "\"{today}\", or a note path such as \"Todo > {today}\"). Under Recipe: " \
+                       "\"Doc: ...\", \"Schedule: every weekday at 07:00\" (or cron " \
+                       "\\\"0 7 * * 1-5\\\"), \"Skip if missed\". Each issue has the 1-based line, the " \
                        "character columns it covers (start inclusive, end exclusive) and the " \
                        "message. Pass body to lint text in place of what the note holds now, " \
-                       "for instance before writing it; the note's format still decides how " \
+                       "before writing it; the note's format still decides how " \
                        "it is read. Other formats are rejected.",
           input_schema: <<-JSON
             {"type":"object",

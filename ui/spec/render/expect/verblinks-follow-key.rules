@@ -1,0 +1,5 @@
+# Plan 430, VERBLINKS item 2: Ctrl+Enter with the editing caret on a verb's
+# words opens the verb note, as it does on a link. Predicted: Archive both
+# is selected (row 2).
+selected 2
+row 2 title Archive both

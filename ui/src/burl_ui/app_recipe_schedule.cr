@@ -2,7 +2,7 @@ require "./app"
 
 module Burl
   module UI
-    # Plan 430, slice 6 (ADR-0061): a recipe's `When` line, run while burl
+    # Plan 430, slice 6 (ADR-0061): a recipe's `Schedule:` line, run while burl
     # is open. The due-check runs when the window opens and then once a
     # minute: it asks `Recipe::Schedule.run_due` what is due, runs it and
     # records each run in `recipe_runs`, and the RUN bar says where the
@@ -45,7 +45,7 @@ module Burl
       end
 
       # What the RUN bar says for the open recipe's schedule, or nil when it
-      # has no `When` line (the bar then says only that it is accepted).
+      # has no `Schedule:` line (the bar then says only that it is accepted).
       def recipe_schedule_status : String?
         id = @body_note_id || return nil
         note = @notes.find(id) || return nil
@@ -57,7 +57,7 @@ module Burl
 
       # --- the history panel (frame sched-5-history) ---------------------
 
-      # What the panel drew, for the manifest: the `When` line, the
+      # What the panel drew, for the manifest: the `Schedule:` line, the
       # caption, one `occurrence | outcome | whose | note` line per record,
       # then the sentences under them.
       @drawn_run_schedule = [] of String
@@ -95,7 +95,7 @@ module Burl
       private def draw_recipe_history(top : Int32) : Nil
         x = @body_pane_x + RUN_PAD
         rows = recipe_history_rows
-        schedule = @body_editor.text.split('\n').find { |l| l.strip.starts_with?("When ") }.try(&.strip) || ""
+        schedule = @body_editor.text.split('\n').compact_map { |l| Burl::Recipe::Schedule.line_text?(l) }.first? || ""
         caption = "Occurrences on this notebook, newest first. Times are each machine's own; nothing is ordered by them."
         drawn = [schedule, caption] of String
         y = top

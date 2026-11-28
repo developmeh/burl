@@ -1,0 +1,21 @@
+# Plan 1857 S1d, condition 2 as the coordinator narrowed it (2026-11-27):
+# the sticker path decides by the row, and a picture sticker's row is never
+# resolved as a shader name. The file holds a trusted shader named
+# `picture` (`edge-shader:picture` installs the drift edge under it), bound
+# to the divider by the seed, and a picture sticker whose `shader` column
+# also reads `picture`.
+#
+# - The person's own `picture` shader keeps working: the divider draws bent.
+# - The sticker draws as a picture, and the sticker path's own asks are
+#   `fire` (the control: a shader sticker beside it asks) and never
+#   `picture`.
+#
+# The first version of this scenario read the names the whole shader cache
+# held, which the closed window had emptied ([] for every name), and then
+# reserved `picture` in the shader namespace; the coordinator ruled that
+# out, since it silently broke a person's shader of that name.
+mode Tree
+edge_look divider bent
+stamps fire drawn, picture drawn
+stamp_shader_asked fire yes
+stamp_shader_asked picture no

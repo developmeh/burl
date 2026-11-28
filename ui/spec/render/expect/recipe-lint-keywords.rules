@@ -1,0 +1,14 @@
+# Plan 430, "Recipe header and keywords" (Paul, 2026-11-28): the old When
+# schedule line is marked with the Schedule: line to write. Line 5's Then
+# carries no meaning, so the step after it reads and is not marked, and
+# the Doc: line on line 2 is the recipe's description, not a step. The
+# one mark is the presence beside those two absences.
+mode Tree
+selected 0
+row 0 title Start my day
+format recipe
+# The seed fired: the body is the seed's.
+body_text Recipe: Start my day\n  Doc: Archives the second root note each weekday.\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Then Archive today_note
+recipe_lint_count 1
+recipe_lint 3:2-29 Write this schedule as "Schedule: every weekday at 07:00".
+recipe_reason_rows 1

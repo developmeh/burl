@@ -46,12 +46,7 @@ module Burl
     # for any other format.
     def self.lint(body : String, format : String, vocabulary : Vocabulary, note_id : Int64? = nil) : Array(Issue)
       graph = Graph.new(vocabulary)
-      docs = case format
-             when FORMAT     then [Document.new(body.split('\n'))]
-             when "markdown" then fences(body)
-             else                 [] of Document
-             end
-      docs.flat_map { |doc| Linter.new(doc, vocabulary, graph, note_id).run }
+      documents(body, format).flat_map { |doc| Linter.new(doc, vocabulary, graph, note_id).run }
     end
   end
 end
@@ -65,6 +60,7 @@ require "./recipe/schedule_table"
 require "./recipe/todo_schedule"
 require "./recipe/document"
 require "./recipe/vocabulary"
+require "./recipe/calls"
 require "./recipe/graph"
 require "./recipe/linter"
 require "./recipe/linter_calls"

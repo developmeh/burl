@@ -76,6 +76,29 @@ module Burl
         end
         out
       end
+
+      # A recipe step's verb words take a dotted rule (plan 430,
+      # VERBLINKS item 1, frame VL-A, Paul 2026-11-28: "a dotted
+      # underline"). Dotted rather than the dash above, because the dash
+      # already says "this link points nowhere" in a richtext body, and a
+      # verb that resolves must not look like one that does not. Two on,
+      # two off: the approved frame's spacing.
+      DOT     = 2
+      DOT_GAP = 2
+
+      # The `{x, width}` rectangles of a dotted rule `width` pixels wide
+      # from `x`, the last dot clipped to the span and a span narrower
+      # than one dot inked whole, as `.segments` does for its dashes.
+      def self.dots(x : Int32, width : Int32) : Array({Int32, Int32})
+        return [] of {Int32, Int32} if width <= 0
+        out = [] of {Int32, Int32}
+        cursor = 0
+        while cursor < width
+          out << {x + cursor, {DOT, width - cursor}.min}
+          cursor += DOT + DOT_GAP
+        end
+        out
+      end
     end
   end
 end

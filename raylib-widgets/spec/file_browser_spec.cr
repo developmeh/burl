@@ -176,6 +176,21 @@ describe RaylibWidgets::FileBrowser do
     end
   end
 
+  # burl plan 1857 S1d, frame pic-2-choose: the "+ picture" browser lists
+  # folders and pictures only.
+  it "lists folders and pictures only, by extension in any case, when it is picking a sticker's picture" do
+    with_test_dir do |dir|
+      Dir.mkdir(File.join(dir, "memes"))
+      %w(side-eye.gif Team.JPG whiteboard.png old.jpeg scan.bmp notes.burl talk.pdf gif).each do |name|
+        File.write(File.join(dir, name), "")
+      end
+
+      browser = RaylibWidgets::FileBrowser.new(dir,
+        listing: RaylibWidgets::FileBrowser::Listing::Pictures)
+      browser.entries.map(&.name).should eq ["..", "memes", "Team.JPG", "old.jpeg", "scan.bmp", "side-eye.gif", "whiteboard.png"]
+    end
+  end
+
   it "lists only .burl files by default, which is what opening a database means" do
     with_test_dir do |dir|
       File.write(File.join(dir, "notes.burl"), "")

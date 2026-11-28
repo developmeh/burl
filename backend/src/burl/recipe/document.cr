@@ -25,8 +25,9 @@ module Burl
       # The text after `Recipe:` or `Verb:`, and the column it starts at.
       getter head_text : String = ""
       getter head_at : Int32 = 0
-      # A verb note's `Doc:` line and its `<slot>: meaning` lines, by
-      # line number; and the lines that are steps or schedules.
+      # A verb note's `Doc:` line and its `<slot>: meaning` lines, or a
+      # recipe's `Doc:` line, by line number; and the lines that are steps
+      # or schedules.
       getter doc_lines = {} of String => Int32
       # What each of those lines says, after its `Doc:` or `<slot>:`.
       getter doc_text = {} of String => String
@@ -38,7 +39,7 @@ module Burl
           rest = 1
           read_head(top)
         end
-        in_doc = @head.verb?
+        in_doc = !@head.none?
         (rest...@lines.size).each do |i|
           text = @lines[i].strip
           next if text.empty? || text.starts_with?('#')
@@ -47,7 +48,11 @@ module Burl
             @doc_text[key] = text.partition(':')[2].strip
             next
           end
-          in_doc = false
+          # A recipe's meta lines, `Doc:`, `Schedule:` and `Skip if missed`,
+          # come in any order before its steps (Paul, 2026-11-28: "the
+          # parser is Recipe, meta amd indented steps"). A schedule line is
+          # read where it stands, so it does not end them.
+          in_doc = false unless @head.recipe? && Schedule.line?(Recipe.tokens(text))
           @body_lines << i
         end
       end
@@ -72,12 +77,15 @@ module Burl
         end
       end
 
-      # `Doc` for a `Doc:` line, or the slot name a `<slot>: meaning` line
-      # documents, when `text` is one; nil otherwise.
+      # `Doc` for a `Doc:` line, or, in a verb note, the slot name a
+      # `<slot>: meaning` line documents, when `text` is one; nil otherwise.
+      # A recipe has no slots. A `Schedule:` line is never a slot's, so a
+      # verb note's is marked as a schedule out of place.
       private def doc_key(text : String) : String?
         return "Doc" if text.starts_with?("Doc:")
+        return nil unless @head.verb?
         m = text.match(/\A([A-Za-z_][A-Za-z0-9_]*):\s/) || return nil
-        m[1]
+        m[1] == "Schedule" ? nil : m[1]
       end
     end
 

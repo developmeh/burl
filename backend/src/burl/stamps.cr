@@ -132,6 +132,22 @@ module Burl
       rows
     end
 
+    # Every picture any sticker in the file has used, as content hashes, each
+    # once, most recently used first (plan 1857 PICTURE-REOPEN: Paul's
+    # answers B, A and newest first). A use is any row: a removed sticker's
+    # rows still count, and a move is a newer row. Ties fall to the hash, so
+    # every copy lists them alike.
+    def pictures_used : Array(String)
+      hashes = [] of String
+      @db.query(<<-SQL) { |rs| rs.each { hashes << rs.read(String) } }
+        SELECT image_hash FROM stamps
+        WHERE image_hash IS NOT NULL
+        GROUP BY image_hash
+        ORDER BY MAX(at) DESC, image_hash
+        SQL
+      hashes
+    end
+
     def self.insert(conn : DB::Connection, row : Stamp) : Nil
       conn.exec("INSERT INTO stamps (#{COLUMNS}) VALUES (:a, :b, :c, :d, :e, :f, :g, :h, :i, :j, :k)",
         row.stable_id, row.lineage, row.note_stable_id, row.shader, row.animation,

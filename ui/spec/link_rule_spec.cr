@@ -120,3 +120,29 @@ describe "the width this corpus actually draws" do
     (gone.last - gone.first + 1).should eq 132
   end
 end
+
+# Plan 430, VERBLINKS item 1 (VL-A, Paul 2026-11-28): a step's verb words
+# take a dotted rule, which must read apart from the dangling link's dash.
+describe "a verb's dotted rule" do
+  it "is two on, two off, at the approved frame's spacing" do
+    Rule.dots(10, 11).should eq [{10, 2}, {14, 2}, {18, 2}]
+  end
+
+  it "clips the last dot to the span" do
+    Rule.dots(0, 5).should eq [{0, 2}, {4, 1}]
+  end
+
+  it "still inks a span narrower than one dot" do
+    Rule.dots(7, 1).should eq [{7, 1}]
+  end
+
+  it "draws nothing for no width" do
+    Rule.dots(7, 0).should be_empty
+  end
+
+  # The point of a second primitive: over the same span, the dots and
+  # the dangling dashes put ink in different places.
+  it "is not the dangling link's dash" do
+    Rule.dots(0, 20).should_not eq Rule.segments(0, 20, true)
+  end
+end

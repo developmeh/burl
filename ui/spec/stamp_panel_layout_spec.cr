@@ -34,6 +34,17 @@ describe Burl::UI::StampPanelLayout do
     end
   end
 
+  # Plan 1857 S1d, frame pic-1-tile: the caption row under the tile's label
+  # line, the panel 26 px taller, the plays row under it. The frame put the
+  # panel at x 782, y 466 and the field at x 844 to 1024, y 648 to 668.
+  it "puts the caption field where frame pic-1-tile drew it, and hits it" do
+    SpL::H.should eq(310)
+    SpL.words(782, 466).should eq({844, 648, 180, 20})
+    SpL.plays_y(466).should eq(672)
+    mx, my = centre(SpL.words(100, 50))
+    SpL.hit(100, 50, mx, my, 6)[0].should eq(SpL::Target::Caption)
+  end
+
   it "answers none outside the panel and inside for its empty space" do
     SpL.hit(100, 50, 99, 60, 6)[0].should eq(SpL::Target::None)
     SpL.hit(100, 50, 100 + SpL::W, 60, 6)[0].should eq(SpL::Target::None)
@@ -42,7 +53,7 @@ describe Burl::UI::StampPanelLayout do
 
   it "keeps every part inside the panel's rectangle and its parts apart" do
     parts = (0...6).map { |s| SpL.tile(0, 0, s) } + [SpL.once(0, 0), SpL.perpetual(0, 0), SpL.place(0, 0), SpL.cancel(0, 0)] +
-            [SpL.minus(0, 0, 0), SpL.plus(0, 0, 0)]
+            [SpL.minus(0, 0, 0), SpL.plus(0, 0, 0), SpL.words(0, 0)]
     parts.each do |r|
       (r[0] >= 0 && r[1] >= 0 && r[0] + r[2] <= SpL::W && r[1] + r[3] <= SpL::H).should be_true
     end

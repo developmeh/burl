@@ -1,0 +1,7 @@
+# Plan 1857 PICTURE-REOPEN: test-card was placed and then its attachment
+# removed, so the file no longer holds its bytes. When the panel opens again
+# it has no tile: "all fine" is still the last tile before "+ picture".
+mode Tree
+attachments none
+stamp_tiles_end zzz | all fine | + picture
+stamp_chosen all fine

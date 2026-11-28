@@ -48,7 +48,7 @@ module Burl
           "note-find-case"       => -> { toggle_note_find_case! },
           # The docked sticker panel (plan 1857 STAMPS S1b, app_stamp_panel.cr).
           "stamp-cancel" => -> { close_stamp_panel! },
-          "stamp-place"  => -> { stamp_place! },
+          "stamp-place"  => -> { stamp_enter! },
           "stamp-left"   => -> { stamp_panel.try &.move!(-1, 0); nil },
           "stamp-right"  => -> { stamp_panel.try &.move!(1, 0); nil },
           "stamp-up"     => -> { stamp_panel.try &.move!(0, -1); nil },

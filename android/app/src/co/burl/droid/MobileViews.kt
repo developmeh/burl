@@ -32,17 +32,24 @@ class MobileViews(private val a: Activity, private val s: Screens) {
     private val pillInk = Color.parseColor("#1f2125")
     private val snackLink = Color.parseColor("#9cbcff")
 
-    // --- The top bar (2-nav.png C): the title, the bell, the chip ---
+    // --- The top bar (2-nav.png C, as REVIEW 1908 item 1 changed it) ---
 
-    // The bar with no menu: the menu left the top bar for the pill (1588 §2
-    // C). `bell` and `chip` are built by the callers so they can repaint
-    // them in place.
-    fun topBar(title: String, bell: View, chip: View): View {
+    // The bar: a button that opens the tree (M2, Paul, REVIEW 1908 item 1;
+    // it came back from the pill, which is gone), the notebook's name (M1),
+    // the question mark (M6), the chip. `bell` and `chip` are built by the
+    // callers so they can repaint them in place.
+    fun topBar(title: String, bell: View, chip: View, onMenu: (() -> Unit)? = null): View {
         val bar = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(Palette.BG)
             setPadding(s.dp(16), 0, s.dp(12), 0)
+        }
+        onMenu?.let { go ->
+            bar.addView(Icon(a, Icon.Kind.MENU, Palette.INK).apply {
+                contentDescription = "Tree"
+                setOnClickListener { go() }
+            }, LinearLayout.LayoutParams(s.dp(40), s.dp(48)).apply { marginEnd = s.dp(8) })
         }
         bar.addView(s.text(title, 17f, bold = true).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -61,7 +68,7 @@ class MobileViews(private val a: Activity, private val s: Screens) {
             contentDescription = "Open questions"
             setOnClickListener { onTap() }
         }
-        box.addView(Icon(a, Icon.Kind.BELL, Palette.INK), FrameLayout.LayoutParams(s.dp(24), s.dp(24), Gravity.CENTER))
+        box.addView(Icon(a, Icon.Kind.QUESTION, Palette.INK), FrameLayout.LayoutParams(s.dp(24), s.dp(24), Gravity.CENTER))
         box.addView(s.text("", 10f, Palette.WARN, bold = true, gravity = Gravity.CENTER).apply {
             background = s.rounded(Palette.WARN_BG, 8f)
             setPadding(s.dp(4), 0, s.dp(4), 0)
@@ -79,49 +86,24 @@ class MobileViews(private val a: Activity, private val s: Screens) {
         pill.text = words ?: ""
     }
 
-    // --- The pill at the foot (2-nav.png C): Tree, Search, Answer N › ---
-
-    class Pill(val view: View, val answer: TextView, val divider: View)
-
-    fun pill(onTree: () -> Unit, onSearch: () -> Unit, onAnswer: () -> Unit): Pill {
+    // The answers strip's words under its handle (Paul, REVIEW 1908 item 1,
+    // read back: "a strip only on notes with open questions"): the count
+    // on the left, what a drag does on the right.
+    fun answerPeek(open: Int): LinearLayout {
         val row = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = s.rounded(pillInk, 28f)
             setPadding(s.dp(20), 0, s.dp(20), 0)
-            elevation = s.dp(6).toFloat()
+            contentDescription = "Answers"
         }
-        val tree = LinearLayout(a).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            contentDescription = "Tree"
-            setOnClickListener { onTree() }
-            setPadding(s.dp(8), 0, s.dp(8), 0)
-        }
-        tree.addView(Icon(a, Icon.Kind.TREE, Color.WHITE), LinearLayout.LayoutParams(s.dp(20), s.dp(20)))
-        tree.addView(s.text("Tree", 14f, Color.WHITE, bold = true), LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = s.dp(12) })
-        row.addView(tree, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, s.dp(56)))
-        row.addView(Icon(a, Icon.Kind.SEARCH, Color.WHITE).apply {
-            contentDescription = "Search"
-            setOnClickListener { onSearch() }
-        }, LinearLayout.LayoutParams(s.dp(44), s.dp(56)).apply { marginStart = s.dp(12) })
-        val divider = View(a).apply { setBackgroundColor(Color.argb(90, 255, 255, 255)) }
-        row.addView(divider, LinearLayout.LayoutParams(s.dp(1), s.dp(32)).apply { marginStart = s.dp(8) })
-        val answer = s.text("", 14f, Color.WHITE, bold = true, gravity = Gravity.CENTER).apply {
-            setPadding(s.dp(16), 0, s.dp(4), 0)
-            setOnClickListener { onAnswer() }
-        }
-        row.addView(answer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, s.dp(56)))
-        return Pill(row, answer, divider)
+        row.addView(s.text("", 15f, bold = true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(s.text("drag up to answer", 13f, Palette.MUTED))
+        paintPeek(row, open)
+        return row
     }
 
-    // "Answer 1 ›" for the note showing; the segment goes when it has none.
-    fun paintPill(p: Pill, open: Int) {
-        val show = open > 0
-        p.answer.visibility = if (show) View.VISIBLE else View.GONE
-        p.divider.visibility = if (show) View.VISIBLE else View.GONE
-        p.answer.text = "Answer $open ›"
+    fun paintPeek(row: LinearLayout, open: Int) {
+        (row.getChildAt(0) as TextView).text = if (open == 1) "1 open question" else "$open open questions"
     }
 
     // --- LINK-A's pairing strip under the bar (o2, o3 on REVIEW 1672) ---
@@ -160,7 +142,9 @@ class MobileViews(private val a: Activity, private val s: Screens) {
 
     class Strip(val view: View, val words: TextView, val fill: View, val track: FrameLayout)
 
-    fun strip(onCancel: () -> Unit): Strip {
+    // `action` is the word at the right: Cancel on the notebook syncing, or
+    // "Notebooks" on another one (p9), where the sync is stopped from its card.
+    fun strip(action: String = "Cancel", onCancel: () -> Unit): Strip {
         val column = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Palette.ACCENT_BG) }
         val track = FrameLayout(a).apply { setBackgroundColor(Palette.ACCENT_BG) }
         val fill = View(a).apply { setBackgroundColor(Palette.ACCENT) }
@@ -175,7 +159,7 @@ class MobileViews(private val a: Activity, private val s: Screens) {
         // Two lines at most: the second is "Keeps running only while burl is open." while notifications are not allowed (SLEEP-3).
         val words = s.text("", 12f, Palette.ACCENT, bold = true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
         row.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(s.text("Cancel", 12f, Palette.ACCENT).apply {
+        row.addView(s.text(action, 12f, Palette.ACCENT).apply {
             setPadding(s.dp(12), s.dp(8), 0, s.dp(8))
             setOnClickListener { onCancel() }
         })
@@ -468,12 +452,19 @@ class MobileViews(private val a: Activity, private val s: Screens) {
 // for all, and swipes down to close; a tap on the dimmed page closes it
 // too. Dragged by its handle and heading, so the list inside still
 // scrolls under the finger. `host` is the notebook's frame.
+//
+// The answers sheet is the other kind (Paul, REVIEW 1908 items 1 and 2):
+// `halfStop` false, so it opens at full height and one drag down past a
+// third of the screen ends it; with a `peek` view it ends at a strip at the
+// screen's foot instead of closing, shows the page undimmed above it, and
+// opens full again on a tap or a drag up (SheetGeometry.release).
 @SuppressLint("ClickableViewAccessibility")
 class Sheet(private val a: Activity, private val s: Screens, private val host: FrameLayout,
-            content: View, private val onClosed: () -> Unit) {
+            content: View, private val halfStop: Boolean = true, private val startFull: Boolean = false,
+            private val peek: View? = null, private val onClosed: () -> Unit) {
     private val scrim = View(a).apply {
         setBackgroundColor(Color.argb((0.32 * 255).toInt(), 0, 0, 0))
-        setOnClickListener { close() }
+        setOnClickListener { if (peek != null) settle(SheetGeometry.Stop.PEEK) else close() }
     }
     private val panel = LinearLayout(a).apply {
         orientation = LinearLayout.VERTICAL
@@ -486,33 +477,41 @@ class Sheet(private val a: Activity, private val s: Screens, private val host: F
         elevation = s.dp(8).toFloat()
     }
     private val handle = FrameLayout(a)
-    private var full = false
+    var stop = SheetGeometry.Stop.CLOSED
+        private set
     var closed = false
         private set
+
+    // The strip's height: the handle and the peek view.
+    val peekHeight: Int get() = s.dp(28) + (peek?.let { s.dp(PEEK_DP) } ?: 0)
 
     init {
         handle.addView(View(a).apply { background = s.rounded(Palette.RULE, 2f) },
             FrameLayout.LayoutParams(s.dp(36), s.dp(4), Gravity.CENTER))
         panel.addView(handle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(28)))
+        peek?.let { panel.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(PEEK_DP))) }
         panel.addView(ScrollView(a).apply { addView(content) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         var downY = 0f
         var base = 0f
-        handle.setOnTouchListener { _, e ->
+        val drag = View.OnTouchListener { _, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> { downY = e.rawY; base = panel.translationY }
                 MotionEvent.ACTION_MOVE -> panel.translationY = (base + e.rawY - downY).coerceAtLeast(0f)
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     val dy = e.rawY - downY
-                    when {
-                        dy > s.dp(80) -> if (full) settle(false) else close()
-                        dy < -s.dp(60) -> settle(true)
-                        else -> settle(full)
-                    }
+                    // A tap on the strip opens it, as a drag up does.
+                    val next = if (stop == SheetGeometry.Stop.PEEK && kotlin.math.abs(dy) < s.dp(8))
+                        SheetGeometry.Stop.FULL
+                    else SheetGeometry.release(stop, dy, host.height, s.dp(80).toFloat(), s.dp(60).toFloat(),
+                        halfStop, peek != null)
+                    if (next == SheetGeometry.Stop.CLOSED) close() else settle(next)
                 }
             }
             true
         }
+        handle.setOnTouchListener(drag)
+        peek?.setOnTouchListener(drag)
     }
 
     // The top the sheet stops at when pulled up: under the top bar.
@@ -523,20 +522,40 @@ class Sheet(private val a: Activity, private val s: Screens, private val host: F
         host.addView(panel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             .apply { topMargin = top() })
         panel.translationY = host.height.toFloat()
-        host.post { settle(false) }
+        val first = when {
+            startFull -> SheetGeometry.Stop.FULL
+            peek != null -> SheetGeometry.Stop.PEEK
+            halfStop -> SheetGeometry.Stop.HALF
+            else -> SheetGeometry.Stop.FULL
+        }
+        if (first == SheetGeometry.Stop.PEEK) scrim.visibility = View.GONE
+        host.post { settle(first) }
     }
 
-    private fun settle(toFull: Boolean) {
-        full = toFull
+    // Opens it at full height, from the strip (the ? list's Answer).
+    fun expand() { if (!closed) settle(SheetGeometry.Stop.FULL) }
+
+    // Back: a sheet with a strip goes back to it, and says so; any other
+    // sheet closes.
+    fun back(): Boolean {
+        if (peek != null && stop == SheetGeometry.Stop.FULL) { settle(SheetGeometry.Stop.PEEK); return true }
+        if (peek != null) return false
+        close()
+        return true
+    }
+
+    private fun settle(to: SheetGeometry.Stop) {
+        stop = to
+        scrim.visibility = if (to == SheetGeometry.Stop.PEEK) View.GONE else View.VISIBLE
         // The foot padded by the offset, so the content scrolls to the
         // screen's foot rather than below it (SheetGeometry; S24 run 1, D4).
-        panel.setPadding(0, 0, 0, SheetGeometry.bottomPad(host.height, top(), toFull))
-        panel.animate().translationY(SheetGeometry.offset(host.height, top(), toFull)).setDuration(180).start()
+        panel.setPadding(0, 0, 0, SheetGeometry.bottomPad(host.height, top(), to, peekHeight))
+        panel.animate().translationY(SheetGeometry.offset(host.height, top(), to, peekHeight)).setDuration(180).start()
     }
 
     // Swaps what the sheet shows (the answer sheet's next question).
     fun replace(content: View) {
-        val scroll = panel.getChildAt(1) as ScrollView
+        val scroll = panel.getChildAt(panel.childCount - 1) as ScrollView
         scroll.removeAllViews()
         scroll.addView(content)
         scroll.scrollTo(0, 0)
@@ -545,11 +564,17 @@ class Sheet(private val a: Activity, private val s: Screens, private val host: F
     fun close() {
         if (closed) return
         closed = true
+        stop = SheetGeometry.Stop.CLOSED
         panel.animate().translationY(host.height.toFloat()).setDuration(160).withEndAction {
             host.removeView(panel)
             host.removeView(scrim)
         }.start()
         onClosed()
+    }
+
+    companion object {
+        // The strip's words under the handle: "2 open questions", "drag up to answer".
+        const val PEEK_DP = 24
     }
 }
 
@@ -557,7 +582,7 @@ class Sheet(private val a: Activity, private val s: Screens, private val host: F
 // indented), the magnifier, and a radio or a box for the answer sheet. No
 // icon font or drawable resource: the APK has none.
 class Icon(c: Context, private val kind: Kind, private val color: Int) : View(c) {
-    enum class Kind { BELL, TREE, SEARCH, RADIO, CHECK }
+    enum class Kind { BELL, TREE, SEARCH, RADIO, CHECK, MENU, QUESTION }
     var on = false
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeWidth = 2f * resources.displayMetrics.density
@@ -586,6 +611,18 @@ class Icon(c: Context, private val kind: Kind, private val color: Int) : View(c)
                 canvas.drawLine(x(0.15f), y(0.25f), x(0.85f), y(0.25f), stroke)
                 canvas.drawLine(x(0.35f), y(0.5f), x(0.85f), y(0.5f), stroke)
                 canvas.drawLine(x(0.35f), y(0.75f), x(0.85f), y(0.75f), stroke)
+            }
+            // M2 (REVIEW 1908 item 1): the top bar's button that opens the tree.
+            Kind.MENU -> {
+                for (f in listOf(0.28f, 0.5f, 0.72f)) canvas.drawLine(x(0.18f), y(f), x(0.82f), y(f), stroke)
+            }
+            // M6: the bell became a question mark, since it only shows questions.
+            Kind.QUESTION -> {
+                canvas.drawCircle(w / 2, h / 2, size * 0.42f, stroke)
+                val mark = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.color = color; textAlign = Paint.Align.CENTER; textSize = size * 0.6f; isFakeBoldText = true
+                }
+                canvas.drawText("?", w / 2, h / 2 - (mark.descent() + mark.ascent()) / 2, mark)
             }
             Kind.SEARCH -> {
                 val r = 0.22f * size

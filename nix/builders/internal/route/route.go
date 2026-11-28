@@ -162,7 +162,11 @@ func Shape(argv []string) ([]string, string) {
 				return nil, "a boxbuild appends `--max-jobs 0` to a nix command, which a `--` would put out of nix's reach; drop the `--`"
 			}
 		}
-		return append(append([]string(nil), argv...), "--max-jobs", "0"), ""
+		out := append([]string(nil), argv...)
+		if at(1) == "build" {
+			out = realiseDrvs(out)
+		}
+		return append(out, "--max-jobs", "0"), ""
 	case "develop":
 		for _, a := range argv[2:commandAt] {
 			if a == "--" {
@@ -557,4 +561,24 @@ func decideLocal(cfg *config.Config, kind string, req Request, p *Plan, pr Probe
 	p.add("route", "%s pool=%s order=%s lock=%s", l.Name, l.Pool, strings.Join(names, ","), slot)
 	p.add("exit", "0")
 	return p
+}
+
+// realiseDrvs turns each bare `.drv` installable of a `nix build` into
+// `.drv^*`. A bare derivation names the file, so nix copies it and builds
+// nothing ("copying 0 paths", measured 2026-11-27), and a pinned run's
+// store has never seen it ("don't know how to build"). The `^*` asks for
+// its outputs, which is what a build of it means (plan 281, ROUTEEXPR).
+// What follows --expr or -E is an expression's text, never an installable.
+func realiseDrvs(argv []string) []string {
+	for i := 2; i < len(argv); i++ {
+		a := argv[i]
+		switch {
+		case a == "--expr" || a == "-E":
+			i++
+		case strings.HasPrefix(a, "-") || strings.Contains(a, "^"):
+		case strings.HasSuffix(a, ".drv"): // rule:drvform
+			argv[i] = a + "^*"
+		}
+	}
+	return argv
 }

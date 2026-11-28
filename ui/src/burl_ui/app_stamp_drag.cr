@@ -27,7 +27,7 @@ module Burl
       STAMP_DASH = 5
 
       record StampDragState, shader : String, starter : Bool, animation : String, size_cells : Int32,
-        lineage : String?, grab_x : Int32, grab_y : Int32
+        lineage : String?, grab_x : Int32, grab_y : Int32, image_hash : String? = nil, caption : String? = nil
 
       @stamp_drag : StampDragState? = nil
       # A drag a scenario started is held until its `stamp-release`: the
@@ -75,14 +75,14 @@ module Burl
         chosen = panel.chosen || return
         half = panel.size_cells * ROW_HEIGHT // 2
         @stamp_drag = StampDragState.new(chosen.shader, chosen.starter, panel.animation, panel.size_cells,
-          nil, half, half)
+          nil, half, half, chosen.image_hash, stamp_caption_text || chosen.default_caption)
       end
 
       # A moving drag of `stamp`, held where the pointer is on it.
       def begin_stamp_move_drag!(stamp : Burl::Stamps::Stamp, mx : Int32, my : Int32) : Nil
         x, y, _ = stamp_screen_rect(stamp)
         @stamp_drag = StampDragState.new(stamp.shader, false, stamp.animation, stamp.size_cells,
-          stamp.lineage, mx - x, my - y)
+          stamp.lineage, mx - x, my - y, stamp.image_hash, stamp.caption)
       end
 
       # Letting go at (`mx`, `my`).
@@ -95,31 +95,54 @@ module Burl
           stamp_scroll_px, ROW_HEIGHT)
         if lineage = drag.lineage
           Burl::Stamps.new(@db.db).move(lineage, x8, y8)
-        elsif stamp_pin!(drag.shader, drag.starter, drag.animation, drag.size_cells, x8, y8)
+        elsif stamp_pin!(drag.shader, drag.starter, drag.animation, drag.size_cells, x8, y8, drag.image_hash, drag.caption)
           close_stamp_panel!
         end
       rescue Burl::Stamps::Error
       end
 
       # Place and Enter (ruling d): the chosen sticker in the middle of the
-      # visible page, and the panel closes, as after a drop.
-      def stamp_place! : Nil
+      # visible page, and the panel closes, as after a drop. With "+ picture"
+      # chosen there is no sticker, so Place does nothing (frame
+      # pics-keys-a). `at` pins the sticker's time, for a scenario.
+      def stamp_place!(at : String? = nil) : Nil
         panel = @stamp_panel || return
         chosen = panel.chosen || return
         side = panel.size_cells * ROW_HEIGHT
         sx, sy = StampDrop.middle(stamp_page_rect, side)
         x8, y8 = StampPage.spot(sx, sy, @body_pane_x, body_text_top, stamp_scroll_px, ROW_HEIGHT)
-        close_stamp_panel! if stamp_pin!(chosen.shader, chosen.starter, panel.animation, panel.size_cells, x8, y8)
+        close_stamp_panel! if stamp_pin!(chosen.shader, chosen.starter, panel.animation, panel.size_cells, x8, y8,
+                                chosen.image_hash, stamp_caption_text || chosen.default_caption, at)
+      end
+
+      # Enter: Place, or the browser when the arrow keys rest on "+ picture"
+      # (PICTURE-KEYS, frame pics-keys-a). The Place button is not Enter:
+      # it stays grey and does nothing there.
+      def stamp_enter! : Nil
+        if @stamp_panel.try(&.add_tile_chosen?)
+          open_picture_browser!
+        else
+          stamp_place!
+        end
       end
 
       # Writes a new sticker at (`x8`, `y8`). A starter is copied into the
       # file first, with no trust granted; the stamp then draws once the
       # person has pressed Enable shaders. False when nothing was written.
+      # A picture sticker carries its picture's hash and installs nothing;
+      # any sticker carries the caption typed in the panel.
       private def stamp_pin!(shader : String, starter : Bool, animation : String, size : Int32,
-                             x8 : Int32, y8 : Int32) : Bool
+                             x8 : Int32, y8 : Int32, image_hash : String? = nil, caption : String? = nil,
+                             at : String? = nil) : Bool
         note = @body_note_id || return false
-        return false if starter && !install_starter!(shader)
-        Burl::Stamps.new(@db.db).place(note, shader, x8, y8, animation, size)
+        if image_hash
+          if starter && (sticker = StickerPictures.for_hash(image_hash))
+            store_stamp_picture!(note, sticker.file, sticker.bytes, image_hash)
+          end
+        elsif starter && !install_starter!(shader)
+          return false
+        end
+        Burl::Stamps.new(@db.db).place(note, shader, x8, y8, animation, size, image_hash: image_hash, caption: caption, at: at)
         true
       rescue Burl::Stamps::Error
         false
@@ -142,7 +165,8 @@ module Burl
         mx, my = stamp_pointer
         side = drag.size_cells * ROW_HEIGHT
         x, y = mx - drag.grab_x, my - drag.grab_y
-        paint_shader_stamp(drag.shader, "drag:#{drag.shader}:#{drag.animation}", drag.animation, x, y, side, drag.starter)
+        paint_stamp(drag.shader, drag.image_hash, drag.caption, "drag:#{drag.shader}:#{drag.image_hash}:#{drag.animation}",
+          drag.animation, x, y, side, drag.starter)
         draw_stamp_dashes(x, y, side)
       end
 

@@ -1,0 +1,6 @@
+# The control for verblinks-follow-click: the same click on "box", a value
+# in the same step and not one of the verb's words. Predicted: nothing is
+# followed; the click starts editing the recipe, as any body click does.
+mode EditBody
+selected 0
+row 0 title Tidy the inbox

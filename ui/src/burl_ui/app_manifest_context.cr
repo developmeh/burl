@@ -14,6 +14,29 @@ module Burl
         "#{File.basename(@db.path)} #{@db.in_memory? ? "in-memory" : "on-disk"} #{size}"
       end
 
+      # Plan 430, VERBLINKS: CALLS, USED BY and a fence's CALLS, each its
+      # header and its rows as the last frame drew them, or null on a frame
+      # that drew no such section -- so a rule can tell "not there" from
+      # "there, and (none)". Recorded by the draw, since the database is
+      # closed by the time this is written. Written between `links_out`
+      # and `guidance_rows`, where `#manifest_context_pane` calls it.
+      private def manifest_calls_sections(j : JSON::Builder) : Nil
+        {"context_calls"       => {@drawn_calls_header, @drawn_calls},
+         "context_used_by"     => {@drawn_used_by_header, @drawn_used_by},
+         "context_fence_calls" => {@drawn_fence_calls_header, @drawn_fence_calls}}.each do |name, (header, rows)|
+          if header
+            j.field name do
+              j.object do
+                j.field "header", header
+                j.field "rows" { j.array { rows.each { |t| j.string t } } }
+              end
+            end
+          else
+            j.field name, nil
+          end
+        end
+      end
+
       private def manifest_context_pane(j : JSON::Builder) : Nil
         # The footer's three text zones, as `#draw_footer` recorded
         # them at the moment it drew them (the truncated file string,
@@ -138,6 +161,7 @@ module Burl
         j.field "links_out" do
           j.array { @drawn_links_out.each { |t| j.string t } }
         end
+        manifest_calls_sections(j)
         # GUIDANCE's rows as drawn, on `links_out`'s contract: on a
         # fork's top note the first is `from home, read-only` (plan 412,
         # F1b), a mark only the frame's text could otherwise show.

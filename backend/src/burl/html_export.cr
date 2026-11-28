@@ -684,17 +684,36 @@ module Burl
     # bodies without caring what format they are -- a `[[link]]` in a
     # plain note is a link everywhere else in the app, so it is one
     # here.
+    # `html`'s `data-sourcepos` lines, which name lines of the markdown
+    # cmark was given, mapped back to the note's own lines through
+    # `origin` (0-based, from `.question_cards`). Columns are left as cmark
+    # wrote them; the phone reads only the lines.
+    private def self.remap_sourcepos(html : String, origin : Array(Int32)) : String
+      html.gsub(/data-sourcepos="(\d+):(\d+)-(\d+):(\d+)"/) do |_, m|
+        from = origin[m[1].to_i - 1]?.try(&.+(1)) || m[1].to_i
+        to = origin[m[3].to_i - 1]?.try(&.+(1)) || m[3].to_i
+        %(data-sourcepos="#{from}:#{m[2]}-#{to}:#{m[4]}")
+      end
+    end
+
     private def self.render_body(note : Note, site : Site) : String
       if note.format == "markdown"
         # Footnotes only for a body that cites (slice 6), so every other
         # page renders exactly as it did: a `[^x]` a person typed stays text.
         citations = Citations.of(note.body)
         options = citations.empty? ? Cmark::Option::None : Cmark::Option::Footnotes
+        # The phone's page names each block's source line (`data-sourcepos`),
+        # so a remark finds its line and a line shows its remarks (slice
+        # REMARKS; Paul, REVIEW 1908 items 5 and 6). The question cards'
+        # sentinels take more lines than they replace, so the lines are
+        # mapped back through them (html_export_sourcepos_spec).
+        options |= Cmark::Option::Sourcepos if site.answerable
         anchors = [] of String
         body = map_attachments(note.body, note.id, site)
-        body, cards, marks = question_cards(body, note.id, site)
+        body, cards, marks, origin = question_cards(body, note.id, site)
         links = code_link_marks(body, site)
         html = Cmark.gfm_to_html(markdown_with_links(body, site, anchors, links, citations), options)
+        html = remap_sourcepos(html, origin) if origin && site.answerable
         html = put_question_cards(html, cards, marks) if marks
         put_code_links(html, anchors, links)
       elsif note.format == "todotxt"

@@ -7,6 +7,7 @@ require "./body_display"
 require "./body_rows"
 require "./body_tokens"
 require "./app_recipe_lint"
+require "./app_verb_links"
 require "./app_recipe_complete"
 require "./app_recipe_run"
 require "./app_body_repeat_press"
@@ -1227,7 +1228,9 @@ module Burl
         # trade that buys, and for why a `[[wikilink]]` does not take
         # the same gesture.
         return false if editing_body?
-        return false unless target = body_link_at(px, py)
+        # A verb's words follow to its note, as a link does (plan 430,
+        # VERBLINKS item 2, app_verb_links.cr).
+        return follow_verb_at_point?(px, py) unless target = body_link_at(px, py)
         case target
         in Burl::WikiLinks::Ref
           # `#resolve_ref`, not `#resolve_title` (ticket #42): the id is
@@ -1377,6 +1380,9 @@ module Burl
         # `@actions` or was never put on the span -- so its half is just
         # "is there one here".
         wanted = ((hovered = ref) ? followable_link?(hovered) : false) || !action.nil?
+        # A verb's words take the hand too: a click follows them (plan 430,
+        # VERBLINKS item 2).
+        wanted ||= !blocked && !editing_body? && !verb_note_at_point(px, py).nil?
         # A table column's name, or a column being dragged, takes the grab
         # cursor instead of the hand (app_table_column_drag.cr).
         grab = !blocked && table_column_grab_cursor?(action)
@@ -3399,6 +3405,7 @@ module Burl
         # the previous frame's links behind no more than a drawn frame
         # does.
         @drawn_body_links.clear
+        @drawn_body_verbs.clear
         forget_citation_markers!
         @drawn_body_images.clear
         begin_svg_wants!
@@ -3656,7 +3663,10 @@ module Burl
           # the row's runs are now the first thing the row knows, and
           # `#prefix_width` is the single conversion all four of the
           # things below make.
-          kind_runs = rich ? nil : token_runs(wl, line_tokens[wl.logical_row])
+          # A step's verb words are cut out of these runs as `:verb` (plan
+          # 430, VERBLINKS item 1, app_verb_links.cr). Regular face, so the
+          # faces measured below are unchanged by the cut.
+          kind_runs = rich ? nil : overlay_verb_runs(token_runs(wl, line_tokens[wl.logical_row]), wl)
           faces = kind_runs ? face_ranges(kind_runs) : rich_segment_face_ranges(wl)
           runs = if kind_runs
                    kind_runs.map do |(from, to, kind)|
@@ -3840,6 +3850,7 @@ module Burl
             # measured in it stay the same question asked twice rather
             # than two answers that have to be kept in step.
             draw_text(run_text, run_x, y, @settings.font_size, color, face)
+            draw_verb_rule(wl, from, run_text, run_x, y, color, face, kind)
             # What says "link" in a richtext body instead of the colour
             # the plain path uses: the same rule the structural view
             # draws under one (`#draw_structured`), in the run's own

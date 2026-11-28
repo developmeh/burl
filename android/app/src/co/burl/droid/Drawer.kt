@@ -21,12 +21,14 @@ import org.json.JSONArray
 // A 330 dp panel over the page with the page dimmed beside it; a header
 // naming the copy and its age; a title search; the tree, 48 dp a row and
 // 18 dp a level, the note showing in an accent pill; open-question badges
-// (TreeModel says which); and "Open a burl link…" at the foot. The sizes
-// and colours are the frame's own.
-// k1's row: the pair state's words ("● paired with nixos") in its colour.
+// (TreeModel says which); and Sync history at the foot. The sizes and
+// colours are the frame's own. A pasted burl link resolves in the search
+// (M4); This phone lives in the Notebooks list (M5; Paul, REVIEW 1908 item 3).
+// k1's row, now in the Notebooks list (REVIEW 1908 item 3): the pair
+// state's words ("● paired with nixos") in its colour.
 class PhoneRow(val state: String, val color: Int, val onOpen: () -> Unit)
 
-// SYNCLOG y1: the "Sync history" row above "This phone".
+// SYNCLOG y1: the "Sync history" row at the drawer's foot.
 class HistoryRow(val line: String, val onOpen: () -> Unit)
 
 class Drawer(private val a: Activity, private val s: Screens) {
@@ -43,8 +45,8 @@ class Drawer(private val a: Activity, private val s: Screens) {
     // calls `onNotebooks`, the list (m2).
     fun build(model: TreeModel, title: String, subline: String, showing: Long?,
               onOpen: (TreeModel.Row) -> Unit, onOpenLink: (BurlLink) -> Unit,
-              onLink: () -> Unit, onClose: () -> Unit, focusSearch: Boolean = false, bottomRoom: Int = 0,
-              phone: PhoneRow? = null, history: HistoryRow? = null, count: String? = null, onNotebooks: (() -> Unit)? = null): View {
+              onClose: () -> Unit, focusSearch: Boolean = false, bottomRoom: Int = 0,
+              history: HistoryRow? = null, count: String? = null, onNotebooks: (() -> Unit)? = null): View {
         showing?.let { expanded += model.ancestors(it) }
         val over = FrameLayout(a)
         over.addView(View(a).apply {
@@ -81,7 +83,7 @@ class Drawer(private val a: Activity, private val s: Screens) {
         if (count != null) panel.addView(head, margins(12, 12, 12, 0)) else panel.addView(head, margins(20, 22, 16, 0))
 
         val search = EditText(a).apply {
-            hint = "Search titles, or an id"
+            hint = "Search titles, ids, or a burl link"
             setText(query)
             textSize = 14f
             setTextColor(Palette.INK)
@@ -171,8 +173,6 @@ class Drawer(private val a: Activity, private val s: Screens) {
 
         panel.addView(View(a).apply { setBackgroundColor(Palette.RULE) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(1)))
-        // k1 (REVIEW 1625 Q1: "a row at the drawer's foot, as k1 draws it,
-        // opening k2"): "This phone" and its pair state in a few words.
         if (history != null) {
             val row = LinearLayout(a).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -189,28 +189,6 @@ class Drawer(private val a: Activity, private val s: Screens) {
             panel.addView(View(a).apply { setBackgroundColor(Palette.RULE) },
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(1)))
         }
-        if (phone != null) {
-            val row = LinearLayout(a).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setBackgroundColor(Palette.ACCENT_BG)
-                setPadding(s.dp(20), 0, s.dp(16), 0)
-                setOnClickListener { phone.onOpen() }
-            }
-            val words = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-            words.addView(s.text("This phone", 15f, bold = true))
-            words.addView(s.text(phone.state, 12f, phone.color))
-            row.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            row.addView(s.text("›", 18f, Palette.MUTED))
-            panel.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(63)))
-            panel.addView(View(a).apply { setBackgroundColor(Palette.RULE) },
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(1)))
-        }
-        panel.addView(s.text("Open a burl link…", 15f, Palette.ACCENT, bold = true).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(s.dp(20), 0, s.dp(16), 0)
-            setOnClickListener { onLink() }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(63)))
 
         over.addView(panel, FrameLayout.LayoutParams(s.dp(330), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START))
         if (focusSearch) search.post {

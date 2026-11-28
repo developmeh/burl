@@ -498,6 +498,68 @@ fun jni_questions = "Java_co_burl_droid_Engine_questions"(env : LibJNI::JNIEnv, 
   end
 end
 
+# ---------------------------------------------------------------- REMARKS
+# Slice REMARKS (REVIEW 1908, NOTE 1906): margin remarks on a note's lines.
+
+# Engine.remark(note, line, text): writes a remark against line stable id
+# `line` of note `note`, by this phone's device id, and answers the
+# note's page path again, as Engine.answer does.
+fun jni_remark = "Java_co_burl_droid_Engine_remark"(env : LibJNI::JNIEnv, this : Void*, note : Int64, line : Void*, text : Void*) : Void*
+  BurlJni.answer(env) { BurlJni.engine.remark(note, BurlJni.from_jstring(env, line), BurlJni.from_jstring(env, text)) }
+end
+
+# Engine.remarks(note): note `note`'s remarks in reading order, as JSON
+# [{"id", "line", "author", "mine", "waiting", "at", "line_text", "text",
+# "retired"}]. `mine` is this phone's own; `waiting` is one home does not
+# hold yet.
+fun jni_remarks = "Java_co_burl_droid_Engine_remarks"(env : LibJNI::JNIEnv, this : Void*, note : Int64) : Void*
+  BurlJni.answer(env) do
+    engine = BurlJni.engine
+    me = Burl::DeviceId.current
+    waiting = Burl::PhoneEngine.unsent_remarks(engine.db.path).map(&.stable_id).to_set
+    JSON.build do |json|
+      json.array do
+        engine.remarks(note).each do |r|
+          json.object do
+            json.field "id", r.stable_id
+            json.field "line", r.line_stable_id
+            json.field "author", r.author
+            json.field "mine", r.author == me
+            json.field "waiting", waiting.includes?(r.stable_id)
+            json.field "at", r.at
+            json.field "line_text", r.line_text
+            json.field "text", r.text
+            json.field "retired", r.retired?
+          end
+        end
+      end
+    end
+  end
+end
+
+# Engine.lines(note): note `note`'s lines in order, as JSON [{"sid", "text"}];
+# line i is source line i + 1 of its page (`data-sourcepos`).
+fun jni_lines = "Java_co_burl_droid_Engine_lines"(env : LibJNI::JNIEnv, this : Void*, note : Int64) : Void*
+  BurlJni.answer(env) do
+    JSON.build do |json|
+      json.array do
+        BurlJni.engine.lines(note).each do |(sid, text)|
+          json.object do
+            json.field "sid", sid
+            json.field "text", text
+          end
+        end
+      end
+    end
+  end
+end
+
+# Engine.remarksWaiting(path): how many remarks in the copy at `path` home
+# does not hold, for the chip's count beside Engine.pending's answers.
+fun jni_remarks_waiting = "Java_co_burl_droid_Engine_remarksWaiting"(env : LibJNI::JNIEnv, this : Void*, path : Void*) : Void*
+  BurlJni.answer(env) { Burl::PhoneEngine.remarks_waiting_at(BurlJni.from_jstring(env, path)).to_s }
+end
+
 # ---------------------------------------------------------------- DROID-KEY
 # Plan 1507, SLICE DROID-KEY (note 1561, REVIEW 1625): the phone's own key
 # and pairing. `key` is the app's PhoneKey, `raw` its 32-byte public half,

@@ -95,7 +95,7 @@ func PinCommand(argv []string, justOf func(ref string) (string, string)) ([]stri
 		return nil, "under a reservation " + strings.TrimPrefix(why, "a boxbuild ")
 	}
 	if !(argv[0] == "nix" && argv[1] == "develop") {
-		return argv, ""
+		return evalHere(argv), ""
 	}
 	ref, at := ".", 0
 	for i := 2; i < len(argv); i++ {
@@ -260,4 +260,24 @@ func Drain(at []string, current func() []string, deadline time.Time, now func() 
 		}
 		sleep(poll)
 	}
+}
+
+// evalHere makes a pinned `nix build` evaluate in this machine's store and
+// copy what it needs to the pinned one. Under `store = ssh-ng://...` alone
+// nix evaluates in the remote store too, where this machine's <nixpkgs>
+// and every path the expression imported are not valid: a function-call
+// --expr failed with "path .../user-environment is not valid" (plan 281,
+// ROUTEEXPR, measured 2026-11-27). A flake check and a just check name
+// their own evaluation, so only a `nix build` is given the flag, and a
+// caller's own --eval-store stays.
+func evalHere(argv []string) []string {
+	if len(argv) < 2 || argv[0] != "nix" || argv[1] != "build" {
+		return argv
+	}
+	for _, a := range argv {
+		if a == "--eval-store" || strings.HasPrefix(a, "--eval-store=") {
+			return argv
+		}
+	}
+	return append(append([]string(nil), argv...), "--eval-store", "auto") // rule:evalstore
 }

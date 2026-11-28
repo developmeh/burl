@@ -8214,6 +8214,9 @@ transclusion-follow-archived-burl-link-caret	expand-all,down,follow-link:burl://
 # recipe-fence-reading are the absence controls.
 recipe-lint-marked	-	4	1280x800
 recipe-lint-marked-src	edit-body	4	1280x800
+# Plan 430, "Recipe header and keywords": an old When schedule line is
+# marked; a step led by Then and the recipe's Doc: line are not.
+recipe-lint-keywords	-	4	1280x800
 # Plan 430 backlog (m): a double-click below a marked line the caret is
 # leaving, with a frame between its presses, and the control without one.
 recipe-lint-dblclick-frames	edit-body,click:500:62,frame:3,click:528:106,frame:5,click:528:106,frame:7	9	1280x800
@@ -8228,21 +8231,21 @@ recipe-fence-reading	-	4	1280x800
 # auto-name, auto-slot, auto-no-match, auto-many-ruled, auto-same-step,
 # auto-same-slot, auto-fence). Each script writes a recipe whose last line
 # is being typed; recipe-complete-prose and -dismissed are closed controls.
-recipe-complete-name	edit-body,select-all,clipboard:Recipe: Start my day\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Ren,paste	4	1280x800
-recipe-complete-slot	edit-body,select-all,clipboard:Recipe: Start my day\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Ren,paste,recipe-complete-down,recipe-complete-accept	4	1280x800
-recipe-complete-slot-note	edit-body,select-all,clipboard:Recipe: Start my day\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Ren,paste,recipe-complete-down,recipe-complete-accept,type:[[Sec	4	1280x800
-recipe-complete-filled	edit-body,select-all,clipboard:Recipe: Start my day\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Ren,paste,recipe-complete-down,recipe-complete-accept,recipe-complete-accept,type:"Done",recipe-complete-tab	4	1280x800
-recipe-complete-no-match	edit-body,select-all,clipboard:Recipe: Start my day\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Frob,paste	4	1280x800
-recipe-complete-dismissed	edit-body,select-all,clipboard:Recipe: Start my day\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Ren,paste,recipe-complete-dismiss	4	1280x800
-recipe-complete-many	edit-body,select-all,clipboard:Recipe: Start my day\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Re,paste	4	1280x800
-recipe-complete-same-step	edit-body,select-all,clipboard:Recipe: Start my day\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Weekly,paste	4	1280x800
-recipe-complete-same-slot	edit-body,select-all,clipboard:Recipe: Start my day\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Arch,paste,recipe-complete-accept,type:[[Weekly	4	1280x800
+recipe-complete-name	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Ren,paste	4	1280x800
+recipe-complete-slot	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Ren,paste,recipe-complete-down,recipe-complete-accept	4	1280x800
+recipe-complete-slot-note	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Ren,paste,recipe-complete-down,recipe-complete-accept,type:[[Sec	4	1280x800
+recipe-complete-filled	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Ren,paste,recipe-complete-down,recipe-complete-accept,recipe-complete-accept,type:"Done",recipe-complete-tab	4	1280x800
+recipe-complete-no-match	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Frob,paste	4	1280x800
+recipe-complete-dismissed	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Ren,paste,recipe-complete-dismiss	4	1280x800
+recipe-complete-many	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Re,paste	4	1280x800
+recipe-complete-same-step	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Weekly,paste	4	1280x800
+recipe-complete-same-slot	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Arch,paste,recipe-complete-accept,type:[[Weekly	4	1280x800
 recipe-complete-fence	edit-body,select-all,clipboard:Screenshots pile up.\n\n```recipe\nArch,paste	4	1280x800
 recipe-complete-prose	edit-body,select-all,clipboard:Rename the screenshots.\nRen,paste	4	1280x800
-recipe-complete-slot-escape	edit-body,select-all,clipboard:Recipe: Start my day\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Ren,paste,recipe-complete-down,recipe-complete-accept,recipe-complete-tab,recipe-complete-dismiss	4	1280x800
+recipe-complete-slot-escape	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Ren,paste,recipe-complete-down,recipe-complete-accept,recipe-complete-tab,recipe-complete-dismiss	4	1280x800
 recipe-lint-verb-edited	edit-body,select-all,clipboard:Recipe: Start my day\n  Tidy,paste,recipe-complete-dismiss,type: [[Second root note]],escape,down,edit-body,select-all,clipboard:Verb: Sweep {folder: note}\n  Doc: Sweeps a folder.\n  folder: The note to sweep.\n  Archive folder,paste,escape,up	4	1280x800
-recipe-complete-no-match-tab	edit-body,select-all,clipboard:Recipe: Start my day\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Frob,paste,recipe-complete-tab	4	1280x800
-recipe-complete-enter-last	edit-body,select-all,clipboard:Recipe: Start my day\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Ren,paste,recipe-complete-down,recipe-complete-accept,recipe-complete-accept,type:"Done",recipe-complete-accept	4	1280x800
+recipe-complete-no-match-tab	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Frob,paste,recipe-complete-tab	4	1280x800
+recipe-complete-enter-last	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Ren,paste,recipe-complete-down,recipe-complete-accept,recipe-complete-accept,type:"Done",recipe-complete-accept	4	1280x800
 
 # Plan 430 slice 3: running a recipe (review 1483 items 8-12, frames
 # run-controls, run-preview, run-step-*-ruled, run-stopped, run-failed,
@@ -8275,7 +8278,7 @@ recipe-run-undone	recipe-accept,recipe-run,recipe-undo-run	4	1280x800
 recipe-run-escape	recipe-accept,recipe-step,escape	4	1280x800
 recipe-run-panel-click	recipe-accept,recipe-step,click:700:600	4	1280x800
 recipe-run-button-click	recipe-accept,click:578:763	4	1280x800
-recipe-run-edited	recipe-accept,recipe-step,edit-body,select-all,clipboard:Recipe: Tidy the inbox\n  When every weekday at 07:00\n  Rename [[Inbox]] to "Inbox {today}" as box\n  Archive box\n  Archive "Old > {tomorrow}",paste,escape,recipe-accept,recipe-step	4	1280x800
+recipe-run-edited	recipe-accept,recipe-step,edit-body,select-all,clipboard:Recipe: Tidy the inbox\n  Schedule: every weekday at 07:00\n  Rename [[Inbox]] to "Inbox {today}" as box\n  Archive box\n  Archive "Old > {tomorrow}",paste,escape,recipe-accept,recipe-step	4	1280x800
 
 # Plan 1501, NEXTACTION (app_next_action.cr): Accel+] and Accel+[ in the
 # reading view. The seed is seed/next-action-read-first.sql (next-action-none has its
@@ -8860,7 +8863,7 @@ edge-preview-help	edge-shader:drift,shader-feature-on,expand-all,down,decorate,d
 edge-preview-panel	edge-shader:drift,shader-feature-on,expand-all,down,decorate,decorate-panels,decorate-panels-choose,bind-down	30	1280x800
 edge-preview-none	edge-shader:drift,shader-feature-on,expand-all,down,decorate,decorate-panels,decorate-panels-choose	30	1280x800
 # Plan 430 slice 6 (ADR-0061; frames sched-1 to sched-4): the RUN bar's schedule status for an accepted recipe
-# with a When line, on the harness's Sunday 14:32: nothing run yet, ran on time, ran late, and skipped.
+# with a Schedule: line, on the harness's Sunday 14:32: nothing run yet, ran on time, ran late, and skipped.
 recipe-sched-new	recipe-accept	4	1280x800
 recipe-sched-ran	recipe-accept	4	1280x800
 recipe-sched-ran-late	recipe-accept	4	1280x800
@@ -8929,3 +8932,54 @@ stamp-button-unhovered	shader-feature-on,expand-all,down,down,down,frame:2,stamp
 # waits for Enable shaders, so nothing draws.
 stamp-starters-panel	shader-feature-untrusted,expand-all,down,down,down,frame:2,stamp-open	60	1280x800
 stamp-starters-placed	shader-feature-untrusted,expand-all,down,down,down,frame:2,stamp-open,stamp-tile:1,stamp-place-now	30	1280x800
+stamp-picture-scrolled	stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-open,stamp-tile:9	60	1280x800
+stamp-picture-browser	stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-open,stamp-browse-picture	30	1280x800
+stamp-picture-refused	stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-open,stamp-add-picture:%FIXTURE:long-loop.gif%	30	1280x800
+stamp-picture-unreadable	stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-open,stamp-add-picture:%ATTACH%	30	1280x800
+stamp-picture-still-added	stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-open,stamp-add-picture:%IMAGE%	30	1280x800
+stamp-picture-gif-added	stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-open,stamp-add-picture:%FIXTURE:side-eye.gif%,stamp-caption:me_reading_the_diff	30	1280x800
+stamp-picture-gif-playing	stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-place:fire:160:16:perpetual:3,stamp-place-picture:sideeye.gif:112:136:once:3:me_reading_the_diff	22	1280x800
+stamp-picture-gif-rested	stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-place:fire:160:16:perpetual:3,stamp-place-picture:sideeye.gif:112:136:once:3:me_reading_the_diff	90	1280x800
+stamp-picture-unenabled	stamp-stickers,shader-feature-untrusted,expand-all,down,down,down,frame:2,stamp-place:fire:160:16:perpetual:3:on_fire,stamp-place-picture:sideeye.gif:112:136:once:3:side_eye	90	1280x800
+stamp-caption-shader	stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-open,stamp-tile:1,stamp-caption:on_fire,stamp-place-now	30	1280x800
+stamp-picture-name-reserved	edge-shader:picture,stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-place:fire:160:16:perpetual:3,stamp-place-picture:sideeye.gif:112:136:once:3	30	1280x800
+stamp-replay-rested	shader-feature-on,down,frame:2,stamp-place-picture:done.gif:112:80:once:3	70	1280x800
+stamp-replay-revisit	shader-feature-on,down,frame:2,stamp-place-picture:done.gif:112:80:once:3,frame:60,up,frame:62,down	70	1280x800
+stamp-replay-scrolled-back	shader-feature-on,down,frame:2,stamp-place-picture:done.gif:112:80:once:3,frame:60,stamp-scroll:30,frame:62,stamp-scroll:0	70	1280x800
+stamp-replay-still	shader-feature-on,down,frame:2,stamp-place-picture:done.gif:112:80:once:3,frame:60,stamp-scroll:2	70	1280x800
+stamp-replay-below-fold	shader-feature-on,down,frame:2,stamp-place-picture:done.gif:112:400:once:3,frame:80,stamp-scroll:30	88	1280x800
+stamp-replay-below-fold-unseen	shader-feature-on,down,frame:2,stamp-place-picture:done.gif:112:400:once:3	88	1280x800
+# Plan 1857 PICTURE-REOPEN (Paul's answers on the "Earlier pictures" review:
+# B, A, newest first): the panel opens again with every picture a sticker in
+# the file has used, after burl's own and before "+ picture", newest use
+# first. The still is placed first and at the older time, so neither the
+# order they were placed in nor oldest-first puts the GIF before it.
+stamp-reopen-pictures	stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-open,stamp-add-picture:%IMAGE%,stamp-place-now-at:2026-01-01T00:00:00.000Z,stamp-open,stamp-add-picture:%FIXTURE:side-eye.gif%,stamp-place-now-at:2026-01-02T00:00:00.000Z,stamp-open,stamp-tile:10	30	1280x800
+# Its control: a picture added and never placed has no tile when the panel
+# opens again, though it is now one of the note's attachments; nor has burl's
+# side eye, placed as a sticker, a second tile beside its own.
+stamp-reopen-unplaced	stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-place-picture:sideeye.gif:112:136:once:3,stamp-open,stamp-add-picture:%WIDE%,stamp-cancel,stamp-open,stamp-tile:9	30	1280x800
+# Plan 1857 PICTURE-KEYS (frame pics-keys-a): Right from the last sticker
+# chooses "+ picture"; Place is grey and the line says what Enter does.
+# stamp-picture-scrolled is its no-key control.
+stamp-keys-add-tile	stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-open,stamp-tile:9,stamp-right	30	1280x800
+# Enter on "+ picture" opens Add a picture, over the panel.
+stamp-keys-enter-browser	stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-open,stamp-tile:9,stamp-right,stamp-place	30	1280x800
+# Its control, the same panel without the Right: Enter on "all fine" places it
+# and closes the panel.
+stamp-keys-enter-places	stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-open,stamp-tile:9,stamp-place	30	1280x800
+# PICTURE-REOPEN: a picture whose bytes are gone from the file (its
+# attachment removed) has no tile, since it would draw an empty one.
+stamp-reopen-missing	stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-open,stamp-add-picture:%IMAGE%,stamp-place-now-at:2026-01-01T00:00:00.000Z,remove-attachment:0,stamp-open,stamp-tile:9	30	1280x800
+verblinks-recipe-calls	down,up	4	1280x800
+verblinks-verb-used-by	expand-all,down,down	4	1280x800
+verblinks-used-by-row	expand-all,down,down,click:1100:355	4	1280x800
+verblinks-follow-click	click:450:84	4	1280x800
+verblinks-click-plain	click:530:84	4	1280x800
+verblinks-follow-key	edit-body,click:450:84,follow-link	4	1280x800
+verblinks-follow-key-plain	edit-body,click:530:84,follow-link	4	1280x800
+verblinks-follow-back	click:450:84,nav-back	4	1280x800
+verblinks-calls-row	click:1100:282	4	1280x800
+verblinks-calls-builtin	click:1100:304	4	1280x800
+verblinks-fence-inside	down,down,down,down,edit-body,select-all,clipboard:See [[Inbox]].\n\n```recipe\nArchive both [[Old]] and [[Inbox]],paste,save	4	1280x800
+verblinks-fence-outside	down,down,down,down,edit-body,select-all,clipboard:See [[Inbox]].\n\n```recipe\nArchive both [[Old]] and [[Inbox]],paste,save,click:700:40	4	1280x800

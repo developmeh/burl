@@ -79,6 +79,29 @@ describe Burl::PictureBytes do
     end
   end
 
+  # Plan 1857 PICTURE-REOPEN: a reopened panel labels an earlier picture by
+  # the name it is attached under.
+  describe "#filename" do
+    it "names an embedded picture by its attachment's filename, and a chunked one by its name hint" do
+      with_test_db do |db|
+        note = Burl::Notes.new(db.db).create(nil, "Pic", body: "x")
+        small, big = pb_bytes(5, 300), pb_bytes(6, Burl::Attachments::CHUNK_BYTES + 1)
+        attachments = Burl::Attachments.new(db.db)
+        attachments.add_sqlar(note.id, "cat.png", small)
+        attachments.add_chunked(note.id, "dog.gif", big)
+        pictures = Burl::PictureBytes.new(db.db)
+        pictures.filename(pb_hash(small)).should eq("cat.png")
+        pictures.filename(pb_hash(big)).should eq("dog.gif")
+      end
+    end
+
+    it "answers nil for a hash nothing holds" do
+      with_test_db do |db|
+        Burl::PictureBytes.new(db.db).filename("0" * 64).should be_nil
+      end
+    end
+  end
+
   it "uses the content-hash index and not a scan of sqlar" do
     with_test_db do |db|
       plan = [] of String

@@ -24,6 +24,31 @@ fun main() {
         }
     }
 
+    // Paul, REVIEW 1908 items 1 and 2: the answers sheet. No half stop; it
+    // opens full, one drag down past a third returns it to its strip (or
+    // closes a sheet with none), a shorter drag springs back, and a drag
+    // up from the strip opens it full again.
+    run {
+        val host = 2340; val down = 240f; val up = 180f
+        fun rel(from: SheetGeometry.Stop, dy: Float, peekable: Boolean = true) =
+            SheetGeometry.release(from, dy, host, down, up, halfStop = false, peekable = peekable)
+        check("answers: a drag down past a third returns it to the strip", rel(SheetGeometry.Stop.FULL, 800f) == SheetGeometry.Stop.PEEK)
+        check("answers: a shorter drag springs back to full", rel(SheetGeometry.Stop.FULL, 700f) == SheetGeometry.Stop.FULL)
+        check("answers: never a half stop", listOf(100f, 500f, 900f, 2000f).none { rel(SheetGeometry.Stop.FULL, it) == SheetGeometry.Stop.HALF })
+        check("a full sheet with no strip closes past a third", rel(SheetGeometry.Stop.FULL, 800f, peekable = false) == SheetGeometry.Stop.CLOSED)
+        check("answers: a drag up from the strip opens it full", rel(SheetGeometry.Stop.PEEK, -200f) == SheetGeometry.Stop.FULL)
+        check("answers: a drag down on the strip leaves the strip", rel(SheetGeometry.Stop.PEEK, 400f) == SheetGeometry.Stop.PEEK)
+        val oldKind = { from: SheetGeometry.Stop, dy: Float -> SheetGeometry.release(from, dy, host, down, up, halfStop = true, peekable = false) }
+        check("other sheets keep theirs: full, drag down, half", oldKind(SheetGeometry.Stop.FULL, 300f) == SheetGeometry.Stop.HALF)
+        check("other sheets keep theirs: half, drag down, closed", oldKind(SheetGeometry.Stop.HALF, 300f) == SheetGeometry.Stop.CLOSED)
+        check("other sheets keep theirs: half, drag up, full", oldKind(SheetGeometry.Stop.HALF, -300f) == SheetGeometry.Stop.FULL)
+        val peek = 156; val top = 192
+        check("the strip shows `peek` px at the screen's foot",
+            top + SheetGeometry.offset(host, top, SheetGeometry.Stop.PEEK, peek) == (host - peek).toFloat())
+        check("full is at the top", SheetGeometry.offset(host, top, SheetGeometry.Stop.FULL, peek) == 0f)
+        check("at the strip nothing is padded", SheetGeometry.bottomPad(host, top, SheetGeometry.Stop.PEEK, peek) == 0)
+    }
+
     if (failures > 0) {
         println("$failures failure(s)")
         kotlin.system.exitProcess(1)

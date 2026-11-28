@@ -87,22 +87,37 @@ module Burl
 
       private def line(i : Int32) : Nil
         number = @doc.number(i)
-        tokens, name = Vocabulary.split_binding(@doc.text(i))
+        text = @doc.text(i)
+        # Read before the keyword is dropped: `When every day at 07:30` is
+        # an old schedule, and `every day at 07:30` alone reads as no step.
+        written = Recipe.tokens(text)
+        return old_schedule(written, text, number) if Schedule.old_line?(written)
+        tokens, name = Vocabulary.split_binding(text)
         return if tokens.empty?
         return schedule(tokens, number) if Schedule.line?(tokens)
         step(tokens, name, number)
       end
 
       private def schedule(tokens : Array(Token), number : Int32) : Nil
-        unless @doc.head.recipe?
-          where = @doc.head.verb? ? "A verb runs when it is called" : "A fence runs when it is run"
-          return add(number, tokens[0].start, tokens[-1].stop, "#{where}; a schedule belongs in a recipe note.")
-        end
+        return not_a_recipe(tokens, number) unless @doc.head.recipe?
         if Schedule.skip_line?(tokens)
-          return if Schedule.when_line?(@doc)
-          return add(number, tokens[0].start, tokens[-1].stop, "Skip if missed needs a When line: there is no schedule to miss.")
+          return if Schedule.schedule_line?(@doc)
+          return add(number, tokens[0].start, tokens[-1].stop, "Skip if missed needs a Schedule: line: there is no schedule to miss.")
         end
         @issues.concat(Schedule.check(tokens, number))
+      end
+
+      # A schedule written `When every ...`, as it was before `Schedule:`:
+      # the mark gives the line to write in its place.
+      private def old_schedule(tokens : Array(Token), text : String, number : Int32) : Nil
+        return not_a_recipe(tokens, number) unless @doc.head.recipe?
+        rule = text.strip.lchop("When").strip
+        add(number, tokens[0].start, tokens[-1].stop, "Write this schedule as \"#{Schedule::WORD} #{rule}\".")
+      end
+
+      private def not_a_recipe(tokens : Array(Token), number : Int32) : Nil
+        where = @doc.head.verb? ? "A verb runs when it is called" : "A fence runs when it is run"
+        add(number, tokens[0].start, tokens[-1].stop, "#{where}; a schedule belongs in a recipe note.")
       end
 
       private def step(tokens : Array(Token), name : Token?, number : Int32) : Nil

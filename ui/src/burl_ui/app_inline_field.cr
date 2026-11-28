@@ -15,7 +15,11 @@ module Burl
       # or rebound `inline-*` (2c1's rule for the editors' verbs).
       private def inline_field : Symbol?
         return nil unless @mode == Mode::Tree
-        if @table_cell && @table_cell_editor
+        if stamp_caption_focused?
+          # The stamp panel's caption field (plan 1857 S1d, frame
+          # pic-1-tile): the panel has the keyboard while it is open.
+          :stamp_caption
+        elsif @table_cell && @table_cell_editor
           :cell
         elsif @question_field && @question_field_editor
           :question
@@ -30,11 +34,12 @@ module Burl
 
       private def inline_editor : RaylibWidgets::TextEditor?
         case inline_field
-        when :cell     then @table_cell_editor
-        when :question then @question_field_editor
-        when :filter   then @table_filter_editor
-        when :board    then @board_naming
-        when :convert  then @uconv_editor
+        when :cell          then @table_cell_editor
+        when :question      then @question_field_editor
+        when :filter        then @table_filter_editor
+        when :board         then @board_naming
+        when :convert       then @uconv_editor
+        when :stamp_caption then @stamp_caption_editor
         end
       end
 
@@ -120,11 +125,12 @@ module Burl
       # Escape. A filter closes on Escape as on Enter.
       private def inline_cancel! : Nil
         case inline_field
-        when :cell     then cancel_table_cell!
-        when :question then cancel_question_field!
-        when :filter   then leave_table_filter!
-        when :board    then cancel_board_naming
-        when :convert  then uconv_cancel!
+        when :cell          then cancel_table_cell!
+        when :question      then cancel_question_field!
+        when :filter        then leave_table_filter!
+        when :board         then cancel_board_naming
+        when :convert       then uconv_cancel!
+        when :stamp_caption then leave_stamp_caption!
         end
         nil
       end
@@ -132,11 +138,12 @@ module Burl
       # Enter.
       private def inline_commit! : Nil
         case inline_field
-        when :cell     then commit_table_cell!
-        when :question then commit_question_field!
-        when :filter   then leave_table_filter!
-        when :board    then commit_board_naming!
-        when :convert  then uconv_commit!
+        when :cell          then commit_table_cell!
+        when :question      then commit_question_field!
+        when :filter        then leave_table_filter!
+        when :board         then commit_board_naming!
+        when :convert       then uconv_commit!
+        when :stamp_caption then leave_stamp_caption!
         end
         nil
       end

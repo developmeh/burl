@@ -1,0 +1,6 @@
+# The control for verblinks-calls-row: a click on the built-in row, which
+# has no note behind it (ruling A). Predicted: nothing happens.
+mode Tree
+selected 0
+row 0 title Tidy the inbox
+context_calls v CALLS (1) | => Archive both | = Rename (built-in)

@@ -781,6 +781,9 @@ module Burl
           scroll_to_citation!(number)
           return
         end
+        # Plan 430, VERBLINKS: CALLS, USED BY and a fence's CALLS, under
+        # TASKS. Disjoint from every band above, like the rest.
+        return if handle_calls_click?(px, py)
         if index = links_out_row_at(px, py)
           # Only the resolved rows are notes to go to. A dangling row is
           # dimmed text naming something that does not exist yet, and it

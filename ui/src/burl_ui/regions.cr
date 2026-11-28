@@ -335,6 +335,9 @@ module Burl
         context.todo.pairs_field.text
         context.todo.pairs_field.caret
         context.tasks
+        context.calls
+        context.used_by
+        context.fence_calls
         divider
         footer
         footer.rule

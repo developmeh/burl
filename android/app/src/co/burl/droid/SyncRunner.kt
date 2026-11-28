@@ -36,6 +36,8 @@ object SyncRunner {
 
     @Volatile var running = false
     @Volatile var waiting = 0
+    // This phone's remarks waiting when the sync began (REVIEW 1908 item 8).
+    @Volatile var remarks = 0
     @Volatile var got: Long? = null
     @Volatile var total = 0L
     // How far the send has got, before the pull reports (FIX F1).
@@ -87,7 +89,7 @@ object SyncRunner {
     fun begin(context: Any?): Boolean = synchronized(lock) {
         if (running) return false
         running = true
-        waiting = 0; got = null; total = 0L; sent = null; sendTotal = 0L
+        waiting = 0; remarks = 0; got = null; total = 0L; sent = null; sendTotal = 0L
         cancelRequested = false
         stoppedBySystem = false
         this.context = context

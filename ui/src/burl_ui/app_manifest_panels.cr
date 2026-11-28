@@ -272,6 +272,7 @@ module Burl
         manifest_updates(j)
         manifest_cleared(j)
         manifest_animation(j)
+        manifest_stamps(j)
       end
 
       # Plan 185's remark marks, cards and hover, written beside

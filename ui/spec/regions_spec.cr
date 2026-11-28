@@ -83,6 +83,12 @@ describe Burl::UI::Regions do
       end
     end
 
+    it "knows the CALLS and USED BY sections (plan 430, VERBLINKS)" do
+      %w[context.calls context.used_by context.fence_calls].each do |name|
+        Burl::UI::Regions.promised?(name).should be_true
+      end
+    end
+
     it "knows the guidance mark #525 promoted" do
       # One name, spelled out here rather than read off `PROMISED` for
       # the reason the example above gives: a spec that enumerated the

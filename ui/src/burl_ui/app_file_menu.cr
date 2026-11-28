@@ -102,6 +102,13 @@ module Burl
         # previous five purposes needed.
         AttachFile
 
+        # Plan 1857 S1d, frame pic-2-choose (Paul, 2026-11-27: "Yes, as drawn"):
+        # the stamp panel's "+ picture" tile. Lists folders and pictures
+        # only, and a choice becomes a sticker's picture: attached to the
+        # note (a still as its scaled copy) and chosen in the panel, which
+        # stays open (`app_stamp_pictures.cr`).
+        PictureSticker
+
         # "Save as...": write the session here *and keep working in it*.
         # An in-memory session (launched with no path) had no way to
         # become a file-backed one before this existed, so Ctrl+S
@@ -181,6 +188,7 @@ module Burl
           case self
           in OpenDatabase, ImportCopy, ImportTarget then RaylibWidgets::FileBrowser::Listing::Databases
           in AttachFile, IdentityKey                then RaylibWidgets::FileBrowser::Listing::AnyFile
+          in PictureSticker                         then RaylibWidgets::FileBrowser::Listing::Pictures
           in NewDatabase, SaveAs, ExportSql, ExportMarkdown, ExportHtml,
              ExportStripped, Fork
             RaylibWidgets::FileBrowser::Listing::Directories
@@ -1391,6 +1399,7 @@ module Burl
         in BrowsePurpose::ExportMarkdown then "Export Markdown"
         in BrowsePurpose::ExportHtml     then "Publish HTML"
         in BrowsePurpose::AttachFile     then "Attach file"
+        in BrowsePurpose::PictureSticker then "Add a picture"
         in BrowsePurpose::IdentityKey    then "Use a key file"
           # The panel's title says the whole verb rather than the menu
           # row's shorter one. It is the last surface before the write,
@@ -1415,6 +1424,7 @@ module Burl
         in BrowsePurpose::ExportMarkdown then "Export"
         in BrowsePurpose::ExportHtml     then "Publish"
         in BrowsePurpose::AttachFile     then "Attach"
+        in BrowsePurpose::PictureSticker then "Add"
         in BrowsePurpose::IdentityKey    then "Use"
           # "Export", like its two siblings: the button says which
           # kind of gesture this is, and the panel's title above it has
@@ -1442,12 +1452,13 @@ module Burl
         case @browse_purpose
         # The three purposes that pick a file that already exists write
         # nothing and so name nothing.
-        in BrowsePurpose::ImportCopy   then nil
-        in BrowsePurpose::ImportTarget then nil
-        in BrowsePurpose::OpenDatabase then nil
-        in BrowsePurpose::AttachFile   then nil
-        in BrowsePurpose::IdentityKey  then nil
-        in BrowsePurpose::NewDatabase  then {"untitled", RaylibWidgets::FileBrowser::EXTENSION}
+        in BrowsePurpose::ImportCopy     then nil
+        in BrowsePurpose::ImportTarget   then nil
+        in BrowsePurpose::OpenDatabase   then nil
+        in BrowsePurpose::AttachFile     then nil
+        in BrowsePurpose::PictureSticker then nil
+        in BrowsePurpose::IdentityKey    then nil
+        in BrowsePurpose::NewDatabase    then {"untitled", RaylibWidgets::FileBrowser::EXTENSION}
           # No `-copy` suffix -- `SaveCopy`, which proposed one, is gone
           # (#196). This is the session getting its real name, and for the
           # case that
@@ -1732,6 +1743,12 @@ module Burl
             @mode = Mode::Tree
             # Plan 418 slice 1b: an SVG naming local pictures offers them.
             attached.try { |svg| offer_svg_pictures!(svg, path) }
+          in BrowsePurpose::PictureSticker
+            # The panel stays open with the picture chosen, or the footer
+            # says why it was not added (frames pic-3 and pic-4).
+            close_file_browser!
+            @mode = Mode::Tree
+            add_stamp_picture!(path)
           in BrowsePurpose::IdentityKey
             # Back into the walkthrough, or the panel stays open with the
             # reason when the file is not a key burl can use.
@@ -1819,7 +1836,7 @@ module Burl
           in BrowsePurpose::Fork then return unless fork_to!(path)
             # Guarded out by the `destination?` check above; spelled here
             # so the `in` stays exhaustive.
-          in BrowsePurpose::AttachFile, BrowsePurpose::IdentityKey then return
+          in BrowsePurpose::AttachFile, BrowsePurpose::IdentityKey, BrowsePurpose::PictureSticker then return
           end
           close_file_browser!
           @mode = Mode::Tree

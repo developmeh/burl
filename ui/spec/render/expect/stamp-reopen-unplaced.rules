@@ -1,0 +1,9 @@
+# Plan 1857 PICTURE-REOPEN, its control: wide-card was added in the panel
+# and never placed, and burl's side eye was placed as a sticker, so when
+# the panel opens again "all fine" is still the last tile before
+# "+ picture". The grid is scrolled there by choosing it.
+mode Tree
+stamp_tiles_end zzz | all fine | + picture
+stamp_chosen all fine
+# No forced_repaints rule: adding writes an attachment, so the footer's
+# autosave countdown redraws every frame and the gate never has to force one.

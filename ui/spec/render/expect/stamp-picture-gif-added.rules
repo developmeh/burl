@@ -1,0 +1,5 @@
+# Plan 1857 S1d, frame pic-5-gif-panel: a GIF added is the chosen tile,
+# playing its frames, with a caption typed.
+mode Tree
+# No forced_repaints rule: placing writes an attachment, so the footer's
+# autosave countdown redraws every frame and the gate never has to force one.

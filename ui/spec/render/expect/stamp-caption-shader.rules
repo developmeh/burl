@@ -1,0 +1,5 @@
+# Plan 1857 S1d, frame pic-1-tile's caption row, for every sticker (Paul's
+# choice a): fire placed with the caption "on fire", drawn at its foot.
+mode Tree
+forced_repaints >0
+stamps fire drawn captioned

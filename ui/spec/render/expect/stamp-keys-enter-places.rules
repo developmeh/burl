@@ -1,0 +1,10 @@
+# Plan 1857 PICTURE-KEYS, the control for stamp-keys-enter-browser: the same
+# panel without the Right key, so Enter has "all fine" chosen. It places it
+# mid-page with its default caption and closes the panel, and no browser
+# opens.
+mode Tree
+file_browser_open false
+stamp_panel closed
+stamps picture drawn captioned
+# No forced_repaints rule: placing writes an attachment, so the footer's
+# autosave countdown redraws every frame and the gate never has to force one.

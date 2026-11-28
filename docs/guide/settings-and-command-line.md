@@ -70,6 +70,24 @@ A notebook with no shaders of its own still has something to choose. The bind pa
 
 A notebook that carries shaders you have not trusted shows a strip at the bottom of the window: they are code from whoever made it, and they run on your GPU. Enable shaders trusts that notebook; Not now hides the strip for the session.
 
+## Put a sticker on a note
+
+A sticker is a small moving picture pinned to a spot on a note's page: a party popper on a finished task list, say, or an hourglass beside something still waiting. Point at the path row above the open note, and **+ stamp** appears at its right end. Click it, and the sticker panel opens at the bottom right of the note, titled with the note's name.
+
+The panel is a grid of tiles, each playing its sticker. burl brings four drawn stickers (party, fire, bin on fire and wait) and six pictures (ship it, side eye, done, coffee, zzz and all fine). The notebook's own shaders join them once its shaders are enabled, and the last tile, one scroll down, is **+ picture**. Under the grid, **plays** chooses **once** or **keeps going**, and **size** makes the sticker smaller or larger with **-** and **+**.
+
+- **Drag a tile onto the page** to pin the sticker where you let go. The panel closes. Letting go on the panel, or off the page, pins nothing and leaves the panel open.
+- **Place**, or Enter, pins the chosen tile in the middle of the visible page. The arrow keys choose a tile.
+- **Cancel**, or Escape, closes the panel without placing.
+
+Your own picture can be a sticker too. Choose **+ picture**, and a file browser titled **Add a picture** opens with the hint "Double-click, Enter or Add to choose, Esc to cancel". A PNG, JPEG or BMP of any size is accepted, and one larger than a sticker needs is scaled down to fit when it is added. A GIF is kept as it is, so it must be 1 MiB or smaller and have at most 60 frames. When a file cannot be added, the footer says why, for example "picture not added: party.gif has more than 60 frames", "picture not added: party.gif is over 1 MiB" or "picture not added: notes.txt could not be read as an image". The label under the grid then names your picture and its size, or your GIF and its number of frames. The **caption** row takes an optional caption, up to 60 letters.
+
+A sticker works the same on every kind of note: markdown, todo.txt, a board, a calendar, a recipe, code and plain text. It scrolls with the text and keeps its spot when you type above it. A recipe's run bar draws over a sticker under it. Point at a pinned sticker to outline it and show an x at its corner: drag it to move it, or click the x to remove it. Undo does not bring a removed sticker back.
+
+A picture sticker, burl's or your own, draws in any notebook. burl's four drawn stickers play in the panel in any notebook too, but placing one copies it into the notebook as one of its shaders, and the notebook's shaders draw only once you press **Enable shaders** on the strip above. Until then, that sticker is pinned and nothing draws.
+
+Stickers are kept in the notebook. Merging a copy back brings its new, moved and removed stickers with it.
+
 ## Questions this page answers
 
 - Where does burl store my preferences on Linux and macOS?
@@ -81,3 +99,4 @@ A notebook that carries shaders you have not trusted shows a strip at the bottom
 - Why do environment variables not work on the macOS app?
 - Where is Decorate mode?
 - What is the strip about shaders at the bottom of the window?
+- How do I put a sticker on a note, move it or remove it?

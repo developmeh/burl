@@ -12,3 +12,8 @@ body_text Screenshots pile up in the Inbox.\n\n```recipe\nArchive [[Nowhere]]\n`
 recipe_lint_count 0
 recipe_reason_rows 0
 body_drawn Screenshots pile up in the Inbox.\n\nrecipe\nArchive [[Nowhere]]
+# Plan 430, VERBLINKS (ruling C): the fence's [[Nowhere]] is left out of
+# LINKS OUT, and the body still draws it as a link to nothing. Predicted:
+# both, because LINKS OUT's list is filtered and the body's is not.
+links_out none
+body_links_dangling Nowhere

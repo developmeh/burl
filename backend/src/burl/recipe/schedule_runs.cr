@@ -12,7 +12,7 @@ module Burl
         abstract def recorded?(recipe_stable_id : String, scheduled_for : String) : Bool
         # Whether any occurrence on `date` (YYYY-MM-DD) has a record: a todo.txt
         # line's occurrence is a date, and shares the recipe's run identity with
-        # a `When` occurrence on that date.
+        # a `Schedule:` occurrence on that date.
         abstract def recorded_on?(recipe_stable_id : String, date : String) : Bool
         # Every record of the recipe, newest occurrence first.
         abstract def list(recipe_stable_id : String) : Array(RunRecord)
@@ -42,7 +42,7 @@ module Burl
       # A recipe with an occurrence due now.
       record Pending, note : Note, due : Due
 
-      # Every accepted recipe with a `When` line whose latest occurrence is
+      # Every accepted recipe with a `Schedule:` line whose latest occurrence is
       # due at `now` (wall-clock, as `due_occurrence` takes it): the work
       # of burl-ui's tick and of `recipes run-due`. An unaccepted recipe is
       # never due; lint mark E says so on the todo.txt line that links it.

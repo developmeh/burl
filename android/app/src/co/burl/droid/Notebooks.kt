@@ -114,9 +114,14 @@ object Notebooks {
         Pairing.STOPPED -> "stopped by $home"
     }
 
-    fun cardNote(pairing: Pairing, synced: String, pending: Int): String = when {
+    // `remarks`: this phone's remarks waiting too (REVIEW 1908 item 8).
+    fun cardNote(pairing: Pairing, synced: String, pending: Int, remarks: Int = 0): String = when {
+        pending > 0 && remarks > 0 -> "${if (pending == 1) "1 answer" else "$pending answers"} and " +
+            "${if (remarks == 1) "1 remark" else "$remarks remarks"} wait"
         pending == 1 -> "1 answer waits"
         pending > 1 -> "$pending answers wait"
+        remarks == 1 -> "1 remark waits"
+        remarks > 1 -> "$remarks remarks wait"
         pairing == Pairing.NOT_PAIRED -> "code each sync"
         else -> "synced $synced"
     }

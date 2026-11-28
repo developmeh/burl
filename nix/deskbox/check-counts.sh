@@ -27,7 +27,44 @@
 # the command the footer names, per check.
 set -uo pipefail
 system="$1"; shift
-log_cmd="${BURL_COUNTS_LOG:-nix log}"
+# `--store auto` is this machine's own store, whatever a pin set in
+# NIX_CONFIG: on the desk-pinned route `store = ssh-ng://...` is in force and
+# an ssh-ng store has no log operation (plan 281, DESKCOUNTS; measured
+# 2026-11-27, "operation 'getBuildLogExact' is not supported"), so a read
+# there costs an ssh connection and returns nothing.
+log_cmd="${BURL_COUNTS_LOG:-nix log --store auto}"
+# A read that does not answer is a row, never silence: the step that calls
+# this is watched for writes to its log, and a hundred reads at ten
+# seconds of ssh each wrote nothing for twenty minutes.
+read_timeout="${BURL_COUNTS_TIMEOUT:-120}"
+
+# A check built in THIS run has its log in the run's own: nix prints it with
+# --print-build-logs as `<derivation name>> <line>`. BURL_COUNTS_DRVS is
+# NAME<TAB>DRVPATH for each check, and BURL_COUNTS_RUNLOGS the log files.
+from_run_log() { # NAME: that check's lines, prefix removed
+  [ -n "${BURL_COUNTS_RUNLOGS:-}" ] && [ -n "${BURL_COUNTS_DRVS:-}" ] || return 0
+  local d
+  d="$(awk -F'\t' -v n="$1" '$1 == n { print $2; exit }' "$BURL_COUNTS_DRVS")"
+  [ -n "$d" ] || return 0
+  d="${d##*/}"; d="${d#*-}"; d="${d%.drv}"
+  # shellcheck disable=SC2086
+  awk -v p="$d> " 'index($0, p) == 1 { print substr($0, length(p) + 1) }' $BURL_COUNTS_RUNLOGS 2>/dev/null
+}
+
+# fetch NAME ATTR: the check's log into $body. 0 read; 1 no log; 124 no answer.
+fetch() {
+  local tmp rc
+  body="$(from_run_log "$1")"
+  if [ -n "$(printf '%s' "$body" | tr -d '[:space:]')" ]; then return 0; fi
+  # A file, not a pipe: a read's orphaned child would hold a pipe open past
+  # the timeout.
+  tmp="$(mktemp)"
+  # shellcheck disable=SC2086
+  timeout "$read_timeout" $log_cmd "$2" >"$tmp" 2>/dev/null; rc=$?
+  body="$(cat "$tmp")"; rm -f "$tmp"
+  [ "$rc" = 0 ] || { body=""; [ "$rc" = 124 ] && return 124; return 1; }
+  return 0
+}
 
 # A check whose log is expected to end in a count or a verdict. Every
 # other check passes by exiting 0 and may print nothing at all
@@ -73,7 +110,14 @@ for spec in "$@"; do
   # burl-lint and others): the second test, and only for a check that
   # is expected to print counts. One that is not (`burl-docs`,
   # `burl-layering`) may print nothing and falls through.
-  if ! body="$($log_cmd "$attr" 2>/dev/null)"; then
+  fetch "$name" "$attr"; fstatus=$?
+  if [ "$fstatus" = 124 ]; then
+    printf '  %-22s  no build log read within %s s\n' "$name" "$read_timeout"
+    missing+=("$name"); missing_attrs+=("$attr")
+    unreadable=$(( unreadable + 1 ))
+    continue
+  fi
+  if [ "$fstatus" != 0 ]; then
     printf '  %-22s  no build log in this store -- substituted, or collected\n' "$name"
     missing+=("$name"); missing_attrs+=("$attr")
     unreadable=$(( unreadable + 1 ))
@@ -122,7 +166,7 @@ for spec in "$@"; do
   # is the same fact as no log above, and counted so: the total must
   # not read complete with no verdict behind it (burl-ff).
   if [ "$name" = "burl-dist-linux" ]; then
-    if ! tree_log="$($log_cmd "$attr.tree" 2>/dev/null)"; then
+    if ! tree_log="$(timeout "$read_timeout" $log_cmd "$attr.tree" 2>/dev/null)"; then
       printf '  %-22s  no build log for its tree in this store -- substituted, or collected\n' "$name"
       missing+=("$name"); missing_attrs+=("$attr.tree"); unreadable=$(( unreadable + 1 ))
       continue

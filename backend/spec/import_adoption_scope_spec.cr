@@ -4,7 +4,9 @@ require "./spec_helper"
 # and home lacks, and their edges, through `temp.burl_adopt`. It used to
 # copy the whole store with `INSERT OR IGNORE` and check every edge for
 # a missing child, which on a 3M-edge notebook cost about 3.5 s to land
-# 50 objects.
+# 50 objects. Since plan 247's FORKCLOSURE (2026-11-27) the scope is
+# narrower again: only the objects the copy's live root reaches, since
+# nothing at home names the rest (fork_closure_spec.cr).
 #
 # Two things can go wrong, and each has its own example. The scope can
 # be too narrow, and a drain then leaves home without objects the merge
@@ -36,21 +38,45 @@ private def with_fork_that_wrote(&)
   end
 end
 
-# Rows of the copy's store that home does not hold: {objects, edges}.
+# The copy's live root, read off the file.
+private def live_root_of(path : String) : String
+  DB.open("sqlite3:#{path}") do |raw|
+    Burl::Merkle.hex(raw.query_one("SELECT hash FROM merkle_roots WHERE name = 'live'", as: Bytes))
+  end
+end
+
+# The objects a root reaches in the attached `theirs`, as a CTE.
+private LIVE_TREE = <<-SQL
+  WITH RECURSIVE tree(hash) AS (
+      SELECT ?
+      UNION
+      SELECT e.child_hash FROM tree t JOIN theirs.object_edges e ON e.parent_hash = t.hash
+  )
+  SQL
+
+private MISSING_OBJECTS = <<-SQL
+  SELECT count(*) FROM tree t JOIN theirs.objects o ON o.hash = t.hash
+   WHERE NOT EXISTS (SELECT 1 FROM main.objects m WHERE m.hash = o.hash)
+  SQL
+
+private MISSING_EDGES = <<-SQL
+  SELECT count(*) FROM tree t JOIN theirs.object_edges e ON e.parent_hash = t.hash
+   WHERE NOT EXISTS (SELECT 1 FROM main.object_edges h
+                      WHERE h.parent_hash = e.parent_hash AND h.seq = e.seq
+                        AND h.child_hash = e.child_hash)
+  SQL
+
+# Rows of the copy's live tree that home does not hold: {objects, edges}.
+# The live tree, not the store: since plan 247's FORKCLOSURE a drain adopts
+# only what the copy's live root reaches, because nothing at home names the
+# copy's checkpoints or history.
 private def missing_from_home(home : Burl::Database, copy_path : String) : {Int64, Int64}
+  root = Burl::Merkle.bin(live_root_of(copy_path))
   home.db.using_connection do |conn|
     conn.exec "ATTACH DATABASE ? AS theirs", copy_path
     begin
-      objects = conn.query_one(<<-SQL, as: Int64)
-        SELECT count(*) FROM theirs.objects o
-         WHERE NOT EXISTS (SELECT 1 FROM main.objects m WHERE m.hash = o.hash)
-        SQL
-      edges = conn.query_one(<<-SQL, as: Int64)
-        SELECT count(*) FROM theirs.object_edges e
-         WHERE NOT EXISTS (SELECT 1 FROM main.object_edges h
-                            WHERE h.parent_hash = e.parent_hash AND h.seq = e.seq
-                              AND h.child_hash = e.child_hash)
-        SQL
+      objects = conn.query_one("#{LIVE_TREE} #{MISSING_OBJECTS}", root, as: Int64)
+      edges = conn.query_one("#{LIVE_TREE} #{MISSING_EDGES}", root, as: Int64)
       {objects, edges}
     ensure
       conn.exec "DETACH theirs"
@@ -59,7 +85,7 @@ private def missing_from_home(home : Burl::Database, copy_path : String) : {Int6
 end
 
 describe "Import adoption scope (plan 1509)" do
-  it "leaves home holding every object and edge of the copy, as adopting the whole store did" do
+  it "leaves home holding every object and edge of the copy's live tree" do
     with_fork_that_wrote do |home, copy_path|
       # The fixture fired: the copy holds objects and edges home lacks.
       objects, edges = missing_from_home(home, copy_path)
@@ -81,28 +107,24 @@ describe "Import adoption scope (plan 1509)" do
   # home themselves, so home ends up holding the copy's store either way
   # (measured: a scope that left out every block object passed it). The
   # adoption is asked here on its own, before anything else writes.
-  it "adopts, on its own, every row of the copy's store that home lacks" do
+  it "adopts, on its own, every row of the copy's live tree that home lacks" do
     with_fork_that_wrote do |home, copy_path|
       objects, edges = missing_from_home(home, copy_path)
       objects.should be > 0
       edges.should be > 0
+      root = live_root_of(copy_path)
       home.db.using_connection do |conn|
         conn.exec "ATTACH DATABASE ? AS theirs", copy_path
         begin
-          Burl::Import.scope_adoption!(conn)
+          Burl::Import.scope_adoption!(conn, root)
           conn.query_one("SELECT count(*) FROM temp.burl_adopt", as: Int64).should eq(objects)
           conn.exec "BEGIN IMMEDIATE"
           begin
             conn.exec Burl::Import::ADOPT_OBJECTS_SQL
             conn.exec Burl::Import::ADOPT_EDGES_SQL
-            missing = conn.query_one(<<-SQL, as: Int64)
-              SELECT (SELECT count(*) FROM theirs.objects o
-                       WHERE NOT EXISTS (SELECT 1 FROM main.objects m WHERE m.hash = o.hash))
-                   + (SELECT count(*) FROM theirs.object_edges e
-                       WHERE NOT EXISTS (SELECT 1 FROM main.object_edges h
-                                          WHERE h.parent_hash = e.parent_hash AND h.seq = e.seq
-                                            AND h.child_hash = e.child_hash))
-              SQL
+            bin = Burl::Merkle.bin(root)
+            missing = conn.query_one("#{LIVE_TREE} #{MISSING_OBJECTS}", bin, as: Int64) +
+                      conn.query_one("#{LIVE_TREE} #{MISSING_EDGES}", bin, as: Int64)
             missing.should eq(0)
           ensure
             conn.exec "ROLLBACK"
@@ -179,14 +201,14 @@ describe "Import adoption scope (plan 1509)" do
       home.db.using_connection do |conn|
         conn.exec "ATTACH DATABASE ? AS theirs", copy_path
         begin
-          Burl::Import.scope_adoption!(conn)
+          Burl::Import.scope_adoption!(conn, live_root_of(copy_path))
           lost = conn.query_one(<<-SQL, as: Bytes)
             SELECT o.hash FROM theirs.objects o JOIN main.objects m ON m.hash = o.hash
              WHERE o.kind = 'block' LIMIT 1
             SQL
           conn.query_one("SELECT count(*) FROM temp.burl_adopt WHERE hash = ?", lost, as: Int64).should eq(0)
           conn.exec "DELETE FROM main.objects WHERE hash = ?", lost
-          Burl::Import.adopt!(conn)
+          Burl::Import.adopt!(conn, live_root_of(copy_path))
           conn.query_one("SELECT count(*) FROM main.objects WHERE hash = ?", lost, as: Int64).should eq(1)
         ensure
           conn.exec "DROP TABLE IF EXISTS temp.burl_adopt"
@@ -201,7 +223,7 @@ describe "Import adoption scope (plan 1509)" do
       home.db.using_connection do |conn|
         conn.exec "ATTACH DATABASE ? AS theirs", copy_path
         begin
-          Burl::Import.scope_adoption!(conn)
+          Burl::Import.scope_adoption!(conn, live_root_of(copy_path))
           conn.query_one("SELECT count(*) FROM temp.burl_adopt", as: Int64).should be > 0
           Burl::Import::ADOPTION_SCOPED_SQL.each do |name, sql|
             plan = [] of {Int64, String}

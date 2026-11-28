@@ -11,3 +11,8 @@ body_text Screenshots pile up in the Inbox.\n\n```recipe\nArchive [[Nowhere]]\n`
 recipe_lint_count 1
 recipe_lint 4:8-19 No note is titled "Nowhere".
 recipe_reason_rows 1
+# Plan 430, VERBLINKS (ruling C): the fence's [[Nowhere]] is left out of
+# LINKS OUT. The editing view draws a fence's text as code, so the link is
+# no link run here, before this change or after it (recipe-fence-reading
+# holds the body's half).
+links_out none
