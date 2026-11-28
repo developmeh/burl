@@ -52,7 +52,10 @@ case "$1" in
       # A bash that only catches SIGINT absorbs one landing between two
       # sleeps and loops on (measured: 3 hangs in about 200 loaded runs),
       # so the signals the cases send end the stub explicitly.
-      trap 'exit 130' INT
+      # STUB_ABSORB_INT swaps the INT handler for one that swallows the
+      # signal and carries on: the lost SIGINT, made certain instead of
+      # one in seventy (the mutant case at the end of this file).
+      if [ -n "${STUB_ABSORB_INT:-}" ]; then trap ':' INT; else trap 'exit 130' INT; fi
       trap 'exit 143' TERM HUP
       while [ ! -e "$STUB_HANG" ]; do sleep 0.1; done
     fi ;;
@@ -197,6 +200,22 @@ grep -qF "nix flake check: exit 0 -- HEAD $merge, clean" "$T/out" || fail "S2 AC
 grep -qF "checking commit $merge" "$T/out" || fail "S2 AC2: the header does not name the merge $merge"
 ok "S2 AC2: check-commit of a merge commit names it ($merge)"
 
+# wait_bounded PID SECS: `wait` with a deadline. A run that outlives it has
+# its whole group killed, so a hang reads as a failure here instead of a spec
+# that never ends (measured: 3 hangs in about 200 loaded runs, killed by
+# hand). Returns 1 when the deadline fired; the exit status is in $rc.
+wait_bounded() {
+  local p="$1" secs="$2" i
+  for ((i = 0; i < secs * 10; i++)); do
+    kill -0 "$p" 2>/dev/null || { wait "$p"; rc=$?; return 0; }
+    sleep 0.1
+  done
+  kill -KILL -- "-$p" 2>/dev/null
+  wait "$p" 2>/dev/null
+  rc=$?
+  return 1
+}
+
 # AC3: no leftover after a Ctrl-C mid-run. The run is held inside nix,
 # then the whole process group gets SIGINT, as a terminal sends it.
 before="$(porcelain)"; wt_before="$(worktrees)"
@@ -211,8 +230,7 @@ for _ in $(seq 1 300); do [ -e "$T/go.started" ] && break; sleep 0.1; done
 [ -e "$T/go.started" ] || fail "S2 AC3: the run never reached nix (the fixture did not fire)"
 [ "$(worktrees)" -gt "$wt_before" ] || fail "S2 AC3: no worktree existed mid-run (the fixture did not fire)"
 kill -INT -- "-$pid"
-wait "$pid"
-rc=$?
+wait_bounded "$pid" 30 || fail "S2 AC3: the run was still going 30 s after Ctrl-C (a lost SIGINT hangs it)"
 group_drained() { for _ in $(seq 1 100); do kill -0 -- "-$1" 2>/dev/null || return 0; sleep 0.1; done; return 1; }
 # `just` can exit on the signal before the recipe's shell has finished
 # cleaning up, and the cleanup now outlives it (it ignores a repeat signal),
@@ -243,8 +261,7 @@ term_round() {
   [ -e "$T/go.started" ] || fail "S2 AC3 ($label): the run never reached nix (the fixture did not fire)"
   kill -TERM -- "-$pid"
   if [ -n "$gap" ]; then sleep "$gap"; kill -TERM -- "-$pid" 2>/dev/null; fi
-  wait "$pid"
-  rc=$?
+  wait_bounded "$pid" 30 || fail "S2 AC3 ($label): the run was still going 30 s after SIGTERM"
   group_drained "$pid" || fail "S2 AC3 ($label): the run's processes were still alive 10 s after SIGTERM"
   : >"$T/go"
   [ "$rc" -ne 0 ] || fail "S2 AC3 ($label): a terminated run exited 0"
@@ -264,4 +281,26 @@ export SLOW_WT_REMOVE=0.4
 term_round "double TERM inside a slow cleanup" "0.1"
 unset SLOW_WT_REMOVE
 ok "S2 AC3: a second SIGTERM that lands inside the cleanup leaves nothing either"
+# The mutant for the stub's SIGINT handling. The stub used to hold in a loop of
+# sleeps with no handler that ended it, and a SIGINT landing between two
+# sleeps was absorbed (3 hangs in about 200 loaded runs, not reproducible on
+# demand). STUB_ABSORB_INT makes the stub absorb every SIGINT, which is that
+# loss every time. Nothing the run does can end such a stub, so the deadline
+# above must be what fires: a spec without wait_bounded would sit here
+# forever. The Ctrl-C case above, green on the same stub with its handler, is
+# the control: the same signal ends that run well inside the deadline.
+before="$(porcelain)"; wt_before="$(worktrees)"; rm -f "$T/go" "$T/go.started"
+set -m
+(cd "$repo" && STUB_ABSORB_INT=1 STUB_HANG="$T/go" exec just check-commit) >"$T/out" 2>&1 &
+pid=$!
+set +m
+for _ in $(seq 1 300); do [ -e "$T/go.started" ] && break; sleep 0.1; done
+[ -e "$T/go.started" ] || fail "S2 AC3 mutant: the run never reached nix (the fixture did not fire)"
+kill -INT -- "-$pid"
+if wait_bounded "$pid" 3; then
+  fail "S2 AC3 mutant: a stub that absorbs SIGINT still let the run end in 3 s (exit $rc), so the mutant did not bite"
+fi
+: >"$T/go"
+group_drained "$pid" || fail "S2 AC3 mutant: the run's processes were still alive 10 s after the deadline kill"
+ok "S2 AC3 mutant: a stub that absorbs SIGINT hangs the Ctrl-C case, and the 3 s deadline catches it (killed, exit $rc)"
 echo "check-commit-spec: every case holds"

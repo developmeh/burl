@@ -1694,6 +1694,12 @@ puts "=" * 100
 puts "slow control -- the same two timers, pointed at things that are known to be slow"
 puts "=" * 100
 
+# A failed control makes the bench exit 1 after the full log prints. The
+# derivations that run it record that status in `$out/rc` rather than
+# failing, so a run whose numbers are unmeasured reads as rc 1 and not as
+# a clean run (plan 1857, GPUFINISH).
+slow_control_failed = false
+
 spin_cpu, spin_frame = time_one do |_|
   target = Time.instant + 5.milliseconds
   while Time.instant < target
@@ -1702,6 +1708,7 @@ end
 puts "  5.000 ms calibrated busy wait   cpu %6.3f ms   frame %6.3f ms" % [spin_cpu, spin_frame]
 if (spin_cpu - 5.0).abs > 0.25
   puts "  FAIL: the cpu timer does not agree with a wait it can predict; nothing above is evidence."
+  slow_control_failed = true
 else
   puts "  ok: the cpu timer reports slow when the CPU is slow, to within 0.25 ms."
 end
@@ -1732,7 +1739,12 @@ if Raylib.shader_valid?(heavy) && heavy.id != RLGL.get_shader_id_default
   else
     puts "  FAIL: the frame timer did not move for work that must cost the GPU"
     puts "        milliseconds. Every `frame` number above is unmeasured, not small."
+    slow_control_failed = true
   end
+else
+  puts "  FAIL: the heavy shader did not compile, so the frame timer was never"
+  puts "        tested. Every `frame` number above is unmeasured, not small."
+  slow_control_failed = true
 end
 Raylib.unload_shader(heavy)
 
@@ -1789,3 +1801,4 @@ ICONS.each { |i| Raylib.unload_shader(i.shader) }
 Raylib.unload_texture(white)
 Raylib.unload_font(font)
 Raylib.close_window
+exit 1 if slow_control_failed
