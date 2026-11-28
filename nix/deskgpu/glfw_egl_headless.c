@@ -189,6 +189,14 @@ void glfwMakeContextCurrent(void *window) {
 }
 void glfwSwapBuffers(void *window) {
   Window *w = window;
+  /* glFinish before the swap: a pbuffer's eglSwapBuffers does not wait for
+     the GPU the way a window's swap does, so without it the bench's frame
+     timer sees no GPU work. Measured 2026-11-28 on the desk's RTX 3060
+     (driver 595.99.02): the bench's slow control moved +0.001 ms without the
+     finish and +3.438 ms with it (plan 1857, GPUFINISH). */
+  static void (*finish)(void);
+  if (!finish) finish = (void (*)(void))eglGetProcAddress("glFinish");
+  if (finish) finish();
   if (w) eglSwapBuffers(display, w->surface);
 }
 void glfwSwapInterval(int interval) { eglSwapInterval(display, interval); }

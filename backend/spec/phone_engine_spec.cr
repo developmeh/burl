@@ -238,3 +238,47 @@ describe "Burl::PhoneEngine#answer_text (plan 1507, DROID-SCREENS: the answer sh
     end
   end
 end
+
+# Device run (e), plan 1507's "Backlog from device-run-e": a copy opened
+# but not yet published refused an answer with "nothing is published yet"
+# only after saving it, so the copy held an answer the app had called
+# refused. The refusal now comes before anything is written.
+describe "Burl::PhoneEngine on a copy with nothing published" do
+  it "refuses an answer, an Other answer and a remark, and writes nothing" do
+    with_phone_copy do |_home, engine, note_id, _copy, _pages|
+      notes = Burl::Notes.new(engine.db.db)
+      body = notes.find(note_id).not_nil!.body
+      line = notes.blocks.of(note_id).find { |b| b.text == "Some text." }.not_nil!.stable_id.not_nil!
+      writes = engine.db.db.query_one("SELECT count(*) FROM attribution_writes", as: Int64)
+      remarks = engine.db.db.query_one("SELECT count(*) FROM annotations", as: Int64)
+
+      expect_raises(Burl::PhoneEngine::Refused, "nothing is published yet") { engine.answer(note_id, 0, 1) }
+      expect_raises(Burl::PhoneEngine::Refused, "nothing is published yet") { engine.answer_text(note_id, 0, 2, "Option C") }
+      expect_raises(Burl::PhoneEngine::Refused, "nothing is published yet") { engine.remark(note_id, line, "water on Sunday") }
+
+      notes.find(note_id).not_nil!.body.should eq(body)
+      engine.db.db.query_one("SELECT count(*) FROM attribution_writes", as: Int64).should eq(writes)
+      engine.db.db.query_one("SELECT count(*) FROM annotations", as: Int64).should eq(remarks)
+    end
+  end
+
+  # The control: the same three writes, published first, are recorded, so
+  # the example above fails for the missing pages and nothing else.
+  it "records the same three writes once the pages are published" do
+    with_phone_copy do |_home, engine, note_id, _copy, pages|
+      engine.publish(pages)
+      notes = Burl::Notes.new(engine.db.db)
+      line = notes.blocks.of(note_id).find { |b| b.text == "Some text." }.not_nil!.stable_id.not_nil!
+      writes = engine.db.db.query_one("SELECT count(*) FROM attribution_writes", as: Int64)
+
+      engine.answer(note_id, 0, 1)
+      answers(engine.db, note_id).should eq(["Option B"])
+      engine.answer_text(note_id, 0, 2, "Option C")
+      answers(engine.db, note_id).should eq(["Other: Option C"])
+      engine.remark(note_id, line, "water on Sunday")
+
+      engine.db.db.query_one("SELECT count(*) FROM attribution_writes", as: Int64).should be > writes
+      engine.db.db.query_one("SELECT count(*) FROM annotations", as: Int64).should eq(1)
+    end
+  end
+end

@@ -184,6 +184,7 @@ module Burl
     # (`.remarks_waiting_at`). An empty text, an archived note or a line
     # that is gone is refused with `Refused`, and nothing is written.
     def remark(note_id : Int64, line_stable_id : String, text : String) : String
+      published_dir
       notes = Notes.new(@db.db)
       notes.find(note_id) || raise Refused.new("note #{note_id} is not in this copy")
       begin
@@ -219,6 +220,7 @@ module Burl
     # Keystore through a JNI call that ends with this one.
     private def write_answer(note_id : Int64, question : Int32, option : Int32, signer : Identity::Signs?,
                              & : String, BurlMd::Question, BurlMd::Item -> Array(BurlMd::Edit)) : String
+      published_dir
       notes = Notes.new(@db.db)
       note = notes.find(note_id) || raise Refused.new("note #{note_id} is not in this copy")
       body = note.body
@@ -250,11 +252,19 @@ module Burl
 
     # The page for `note_id`, written again into the published tree.
     def page(note_id : Int64) : String
-      directory = @pages_dir || raise Refused.new("nothing is published yet")
+      directory = published_dir
       @db.republish_html_page(directory, note_id)
       notes = Notes.new(@db.db)
       note = notes.find(note_id) || raise Refused.new("note #{note_id} is not in this copy")
       File.join(directory, HtmlExport::NOTES_DIR, HtmlExport.filename_for(note))
+    end
+
+    # The published tree, or `Refused` when nothing is published yet.
+    # `#write_answer` and `#remark` call it before they write, because the
+    # page they end on needs it: refused after the save, an answer stayed in
+    # the copy while the app said it was refused (device run (e), plan 1507).
+    private def published_dir : String
+      @pages_dir || raise Refused.new("nothing is published yet")
     end
 
     # What one sync did: what home said of the answers sent (nil when the
