@@ -41,6 +41,9 @@ module Burl
       STAMP_CHOSEN_EDGE  = Raylib::Color.new(r: 0x2F, g: 0x7F, b: 0xE8, a: 0xFF)
       STAMP_AMBER        = Raylib::Color.new(r: 0xFF, g: 0xB9, b: 0x38, a: 0xFF)
       STAMP_STARTER_NOTE = "burl's own, copied into this file when you place"
+      STAMP_IN_FILE_NOTE = "burl's own, already in this file"
+      STAMP_STILL_NOTE   = "this file's own version, runs once you enable shaders"
+      STAMP_STILL_WAITS  = {"waits for", "Enable"}
       STAMP_NO_SHADERS   = "no shaders in this file - add one in Decorate mode"
 
       @stamp_panel : StampPanel? = nil
@@ -51,6 +54,10 @@ module Burl
       # whether it has the keys. It keeps its text while the panel is open.
       @stamp_caption_editor : RaylibWidgets::TextEditor? = nil
       @stamp_caption_focused = false
+      # The visible tiles whose picture or program drew nothing on the last
+      # frame, by label, for the manifest: a tile left empty and a tile
+      # running look alike in a frame where the program draws little.
+      @stamp_tiles_blank = [] of String
 
       STAMP_CAPTION_LABEL = "caption"
       STAMP_CAPTION_HINT  = "optional, up to 60 letters"
@@ -108,8 +115,31 @@ module Burl
         names = shader_icons_enabled? ? @shader_sources.keys.select { |name| icon_shader(name) } : [] of String
         own = StickerShaders::ALL.keys.select { |name| names.includes?(name) }
         files = (own + (names - own).sort!).map { |name| stamp_choice(name, false) }
-        starters = StickerShaders::ALL.keys.reject { |name| @shader_sources.has_key?(name) }
-        files + starters.map { |name| stamp_choice(name, true) } + bundled_picture_choices + earlier_picture_choices
+        starters = StickerShaders::ALL.compact_map { |name, source| sticker_starter_choice(name, source) }
+        files + starters + bundled_picture_choices + earlier_picture_choices
+      end
+
+      # One of burl's shader stickers as a starter tile, or nil when the
+      # file's own arm lists it. A sticker the file already holds keeps its
+      # tile in a file whose shaders are not enabled, where the file's arm
+      # is empty; otherwise placing fire there takes its tile away until
+      # Enable shaders (plan 1857 STARTER-VANISHES). The tile runs burl's
+      # program only while the file's copy is burl's own source; an edited
+      # copy is `still` (`StampPanel::Choice`). An enabled file lists what
+      # it holds in its own arm, as before, so its grid does not move.
+      private def sticker_starter_choice(name : String, source : String) : StampPanel::Choice?
+        held = @shader_sources[name]?
+        return stamp_choice(name, true) unless held
+        return nil if shader_icons_enabled?
+        held == source ? stamp_choice(name, true, in_file: true) : stamp_choice(name, false, still: true)
+      end
+
+      # Whether the file holds burl's sticker `name` as burl's own source,
+      # so Place pins it without copying it again: the copy is create-only
+      # and refuses a name the file already has.
+      private def sticker_in_file?(name : String) : Bool
+        source = StickerShaders::ALL[name]? || return false
+        @shader_sources[name]? == source
       end
 
       # burl's picture stickers (`StickerPictures`), after the shader ones:
@@ -121,11 +151,11 @@ module Burl
         end
       end
 
-      private def stamp_choice(name : String, starter : Bool) : StampPanel::Choice
+      private def stamp_choice(name : String, starter : Bool, in_file : Bool = false, still : Bool = false) : StampPanel::Choice
         if meta = StickerShaders::META[name]?
-          StampPanel::Choice.new(name, meta[0], "#{meta[1]} - #{meta[2]}", meta[3], starter)
+          StampPanel::Choice.new(name, meta[0], "#{meta[1]} - #{meta[2]}", meta[3], starter, in_file: in_file, still: still)
         else
-          StampPanel::Choice.new(name, name, "", "once", starter)
+          StampPanel::Choice.new(name, name, "", "once", starter, in_file: in_file, still: still)
         end
       end
 
@@ -227,6 +257,7 @@ module Burl
       end
 
       private def draw_stamp_tiles(panel : StampPanel, px : Int32, py : Int32) : Nil
+        @stamp_tiles_blank.clear
         panel.visible.each_with_index do |index, slot|
           x, y, w, h = StampPanelLayout.tile(px, py, slot)
           if panel.add_tile?(index)
@@ -237,9 +268,14 @@ module Burl
           Raylib.draw_rectangle(x, y, w, h, chosen ? STAMP_CHOSEN : STAMP_TILE)
           draw_thin_outline(x, y, w, h, chosen ? STAMP_CHOSEN_EDGE : STAMP_LINE)
           choice = panel.choices[index]
+          if choice.still
+            draw_stamp_still_tile(choice.label, x, y, w)
+            next
+          end
           key = choice.image_hash ? "tile:#{choice.image_hash}" : "tile:#{choice.shader}"
-          paint_stamp(choice.shader, choice.image_hash, choice.default_caption, key, "perpetual",
+          drew = paint_stamp(choice.shader, choice.image_hash, choice.default_caption, key, "perpetual",
             x + (w - STAMP_TILE_PICTURE) // 2, y + 6, STAMP_TILE_PICTURE, choice.starter)
+          @stamp_tiles_blank << choice.label unless drew
         end
         if words = stamp_label_words(panel)
           stamp_caption_lines(words, StampPanelLayout::W - 2 * StampPanelLayout::PAD).each_with_index do |line, i|
@@ -256,7 +292,24 @@ module Burl
         tail = more > 0 ? " - #{more} more below (scroll)" : ""
         return "#{STAMP_ADD_PLUS} #{STAMP_ADD_WORD} - #{STAMP_ADD_ENTER}#{tail}" if panel.add_tile_chosen?
         choice = panel.chosen || return
-        choice.starter ? "#{choice.label} - #{STAMP_STARTER_NOTE}#{tail}" : "#{choice.label}#{tail}"
+        note = if choice.still
+                 STAMP_STILL_NOTE
+               elsif choice.in_file
+                 STAMP_IN_FILE_NOTE
+               elsif choice.starter
+                 STAMP_STARTER_NOTE
+               end
+        note ? "#{choice.label} - #{note}#{tail}" : "#{choice.label}#{tail}"
+      end
+
+      # A tile whose program may not run yet (frame
+      # starters-vanish-differs-a-still): its name, and that it waits for
+      # Enable shaders, on the tile's own fill.
+      private def draw_stamp_still_tile(label : String, x : Int32, y : Int32, w : Int32) : Nil
+        draw_text(label, x + (w - measure_text(label, 12)) // 2, y + 16, 12, STAMP_LABEL)
+        STAMP_STILL_WAITS.each_with_index do |line, i|
+          draw_text(line, x + (w - measure_text(line, 10)) // 2, y + 36 + i * 11, 10, Chrome.hint)
+        end
       end
 
       # Place is blue while there is a sticker to place, and grey on "+
@@ -447,6 +500,16 @@ module Burl
         StickerShaders::ALL.each { |name, source| shaders.create(name, source) unless shaders.find(name) }
       end
 
+      # The `stamp-sticker-edited:<name>` step: burl's sticker `name` into
+      # this file's `shaders` table with one comment line added, as an edit
+      # in Decorate would leave it, so the file's copy is no longer burl's
+      # own (plan 1857 STARTER-VANISHES). Run before the step that adopts
+      # the table.
+      def install_edited_sticker_for_scenario!(name : String) : Nil
+        source = StickerShaders::ALL[name]? || raise ArgumentError.new("stamp-sticker-edited: no sticker #{name}")
+        Burl::Shaders.new(@db.db).create(name, "#{source}\n// edited in this file\n")
+      end
+
       # The `stamp-*` scenario steps, which drive the panel and the drags by
       # the same methods a press reaches. A drag is a grab, any number of
       # `stamp-pointer:x:y` rests, and `stamp-release`.
@@ -456,6 +519,7 @@ module Burl
         when .starts_with?("stamp-hover:"), "stamp-remove", "stamp-grab" then script_stamp_hover!(step)
         when "stamp-open"                                                then open_stamp_panel!
         when "stamp-stickers"                                            then install_stickers_for_scenario!
+        when .starts_with?("stamp-sticker-edited:")                      then install_edited_sticker_for_scenario!(step[21..])
         when "stamp-place-now"                                           then stamp_place!
         when .starts_with?("stamp-place-now-at:")                        then stamp_place!(step[19..])
         when "stamp-cancel"                                              then close_stamp_panel!

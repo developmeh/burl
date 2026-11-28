@@ -1,0 +1,5 @@
+# Plan 1857 STARTER-VANISHES (item 2 A): Place on the edited fire pins the
+# file's own fire, which waits for Enable shaders.
+mode Tree
+stamp_panel closed
+stamps fire waiting

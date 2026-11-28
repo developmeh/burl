@@ -14,14 +14,19 @@ fun main() {
     check("send is shown before the pull", s.text == SyncWords.sending(0, 5L * 1024 * 1024, 20L * 1024 * 1024) && s.progress == 25)
     check("no report, no bar", SyncNotice.ongoing("Plans", 0, null, 0, null, 0).progress == null)
 
-    val ok = SyncNotice.result("Plans", SyncOutcome.parse("ok:2\t\t1\t\t"))
+    val ok = SyncNotice.result("Plans", SyncOutcome.parse("ok:2\t\t1\t\t"), "nixos")
     check("result title", ok.title == "Synced Plans")
     check("result line", ok.text == "2 answers merged · 1 conflict waits at home")
-    check("nothing to say is up to date", SyncNotice.result("Plans", SyncOutcome.parse("ok:0\t\t0\t\t")).text == "Up to date")
-    val bad = SyncNotice.result("Plans", SyncOutcome.parse("error:No answer from nixos.", 3))
+    check("nothing to say is up to date", SyncNotice.result("Plans", SyncOutcome.parse("ok:0\t\t0\t\t"), "nixos").text == "Up to date")
+    val bad = SyncNotice.result("Plans", SyncOutcome.parse("error:No answer from nixos.", 3), "nixos")
     check("failure title", bad.title == "Sync did not finish")
     check("failure says answers wait", bad.text == "Plans: No answer from nixos. 3 answers wait on this phone.")
-    val c = SyncNotice.result("Plans", SyncOutcome.parse("error:" + SyncWords.PULL_CANCELLED, 0))
+    // Phone outcomes review item 3: a cut-off in plain words, naming home.
+    val cut = SyncNotice.result("Plans", SyncOutcome.parse("error:Unexpected end of http response", 1), "nixos")
+    check("a cut-off is a failure", cut.title == "Sync did not finish")
+    check("in plain words, then what waits",
+        cut.text == "Plans: nixos stopped answering. This copy stays as it was. 1 answer waits on this phone.")
+    val c = SyncNotice.result("Plans", SyncOutcome.parse("error:" + SyncWords.PULL_CANCELLED, 0), "nixos")
     check("a cancel is said so", c.title == "Sync canceled")
 
     val st = SyncNotice.stopped("Plans", 180, 26L * 1024 * 1024, 81L * 1024 * 1024, null, 0)

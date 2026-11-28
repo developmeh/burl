@@ -4104,12 +4104,20 @@ class Rules
         check "stamp_plays: expected #{plays_want}, got #{plays_got.inspect}" do
           plays_got == plays_want
         end
-      when "stamp_tiles_end", "stamp_chosen", "stamp_line", "stamp_place"
-        # About the open sticker panel (plan 1857 PICTURE-REOPEN and
-        # PICTURE-KEYS); each fails while the panel is closed.
+      when "stamp_tiles_end", "stamp_tiles_start", "stamp_tiles_still", "stamp_tiles_blank", "stamp_chosen", "stamp_line", "stamp_place"
+        # About the open sticker panel (plan 1857 PICTURE-REOPEN,
+        # PICTURE-KEYS and STARTER-VANISHES); each fails while the panel is
+        # closed.
         # `stamp_tiles_end <label> | <label> ...` -- the grid's last tiles,
         #   in grid order, "+ picture" the last of them. " | " separates,
         #   because a GIF's label holds a comma.
+        # `stamp_tiles_start <label> | <label> ...` -- the grid's first
+        #   tiles, in grid order.
+        # `stamp_tiles_still <label> | ...` or `stamp_tiles_still none` --
+        #   the tiles drawn still, with only their name, in grid order. A
+        #   still tile and a running one can look alike in one frame.
+        # `stamp_tiles_blank <label> | ...` or `stamp_tiles_blank none` --
+        #   the visible tiles whose picture or program drew nothing.
         # `stamp_chosen <label>` -- the chosen tile, "+ picture" included.
         # `stamp_line <text>` -- the line under the grid, as words before
         #   they are broken to fit.
@@ -4121,6 +4129,12 @@ class Rules
                       tiles = panel.try(&.["tiles"]?).try(&.as_a.map(&.as_s))
                       n = panel_want.split(" | ").size
                       tiles.try { |t| t.size >= n ? t.last(n).join(" | ") : t.join(" | ") }
+                    when "stamp_tiles_start"
+                      n = panel_want.split(" | ").size
+                      panel.try(&.["tiles"]?).try(&.as_a.map(&.as_s).first(n).join(" | "))
+                    when "stamp_tiles_still", "stamp_tiles_blank"
+                      field = parts[0] == "stamp_tiles_still" ? "still" : "blank"
+                      panel.try(&.[field]?).try(&.as_a.map(&.as_s)).try { |t| t.empty? ? "none" : t.join(" | ") }
                     when "stamp_chosen" then panel.try(&.["chosen"]?).try(&.as_s?)
                     when "stamp_line"   then panel.try(&.["line"]?).try(&.as_s?)
                     else                     panel.try(&.["place"]?).try(&.as_s?)

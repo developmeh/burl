@@ -257,6 +257,38 @@ class MobileViews(private val a: Activity, private val s: Screens) {
         return box
     }
 
+    // Phone outcomes review (plan 1507, items 1 and 4): syncs that ended
+    // back to back, as one notice (outcomes-b-combine.svg,
+    // outcomes-b-rows.svg): the title and ×, a bold line per notebook, a
+    // gray line under each that did not finish, then the link to Sync
+    // history. `rows` arrive in OutcomeSummary.ordered's order.
+    fun summary(title: String, rows: List<OutcomeSummary.Row>, onHistory: () -> Unit, onClose: () -> Unit): View {
+        val box = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            background = s.rounded(Palette.BG, 12f, Palette.RULE)
+            setPadding(s.dp(16), s.dp(12), s.dp(8), s.dp(12))
+            isClickable = true
+            elevation = s.dp(6).toFloat()
+        }
+        val head = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        head.addView(s.text(title, 15f, Palette.INK, bold = true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(s.text("×", 22f, Palette.MUTED, bold = true, gravity = Gravity.CENTER).apply {
+            contentDescription = "Close"
+            setOnClickListener { onClose() }
+        }, LinearLayout.LayoutParams(s.dp(40), s.dp(40)))
+        box.addView(head)
+        for (row in rows) {
+            box.addView(s.text(OutcomeSummary.head(row), 13f, Palette.INK, bold = true), wrap(6, 0, 0))
+            row.detail?.let { box.addView(s.text(it, 11f, Palette.MUTED), wrap(1, 0, 0)) }
+        }
+        box.addView(s.text(OutcomeSummary.historyLink(), 14f, Palette.ACCENT, bold = true).apply {
+            setPadding(0, s.dp(10), 0, s.dp(4))
+            setOnClickListener { onHistory() }
+        })
+        return box
+    }
+
     // --- The sheets ---
 
     // The bell's list (5-bell.png B): a heading, the line under it, and a

@@ -305,6 +305,9 @@
           # SYNCLOG: one entry per sync, the newest 200 kept.
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/SyncLog.kt app/src/co/burl/droid/SyncWords.kt app/src/co/burl/droid/SyncOutcome.kt app/src/co/burl/droid/TreeModel.kt app/src/co/burl/droid/BurlLink.kt app/src/co/burl/droid/Patterns.kt test/SyncLogTest.kt -d synclog-test.jar
           java -cp synclog-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar SyncLogTestKt
+          # Phone outcomes review (plan 1507): back-to-back outcomes as one summary.
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/OutcomeSummary.kt app/src/co/burl/droid/SyncWords.kt app/src/co/burl/droid/SyncOutcome.kt app/src/co/burl/droid/TreeModel.kt app/src/co/burl/droid/BurlLink.kt app/src/co/burl/droid/Patterns.kt test/OutcomeSummaryTest.kt -d outcomesummary-test.jar
+          java -cp outcomesummary-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar OutcomeSummaryTestKt
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/SheetGeometry.kt test/SheetGeometryTest.kt -d sheet-test.jar
           java -cp sheet-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar SheetGeometryTestKt
           # Every regex the app compiles, compiled again with ICU4C, the

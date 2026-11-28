@@ -29,6 +29,13 @@ fun main() {
     check("a stop by Android is its own kind", stop.kind to stop.title, SyncLog.Kind.STOPPED to "Stopped by Android")
     check("and says what waits", stop.line, "nothing was merged · 3 answers wait on this phone")
     check("a refusal", SyncLog.entryFor(6_000, SyncOutcome.parse("refused:receive-off\tnot taking changes", 2), null, "h", "a", 3, true).kind, SyncLog.Kind.REFUSED)
+    // Phone outcomes review item 3: another notebook's sync cut off (run (f),
+    // S2) is recorded in plain words; one the list does not name, as it was.
+    val cut = SyncLog.entryFor(8_000, SyncOutcome.parse("error:Invalid HTTP chunked content", 0), null, "nixos", "a", 33, true)
+    check("a cut-off is a failure", cut.kind to cut.title, SyncLog.Kind.FAILED to "Sync did not finish")
+    check("in plain words", cut.line, "nixos stopped answering. This copy stays as it was")
+    check("anything else as it was",
+        SyncLog.entryFor(9_000, SyncOutcome.parse("error:something new.", 0), null, "nixos", "a", 1, true).line, "something new")
 
     check("the first entry is written", SyncLog.append(f, e1), true)
     val back = SyncLog.read(f).single()

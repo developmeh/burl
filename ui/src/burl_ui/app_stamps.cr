@@ -238,9 +238,10 @@ module Burl
       end
 
       # The open panel's tiles by label in grid order, "+ picture" last; the
-      # chosen tile; the line under the grid; and whether Place is on (plan
-      # 1857 PICTURE-REOPEN and PICTURE-KEYS). Null while the panel is
-      # closed. Only the pixels said any of this before.
+      # tiles drawn still; the visible tiles that drew nothing; the chosen
+      # tile; the line under the grid; and whether Place is on (plan 1857
+      # PICTURE-REOPEN, PICTURE-KEYS and STARTER-VANISHES). Null while the
+      # panel is closed. Only the pixels said any of this before.
       private def manifest_stamp_panel(j : JSON::Builder) : Nil
         panel = @stamp_panel
         unless panel
@@ -251,6 +252,8 @@ module Burl
         j.field "stamp_panel" do
           j.object do
             j.field "tiles" { j.array { panel.choices.each { |c| j.string c.label }; j.string add } }
+            j.field "still" { j.array { panel.choices.each { |c| j.string c.label if c.still } } }
+            j.field "blank" { j.array { @stamp_tiles_blank.each { |label| j.string label } } }
             j.field "chosen", panel.add_tile_chosen? ? add : panel.chosen.try(&.label)
             j.field "line", stamp_label_words(panel)
             j.field "place", stamp_place_on?(panel) ? "on" : "grey"
