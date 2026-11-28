@@ -16,10 +16,12 @@ object SyncWords {
     // only the pull reports bytes, so before the first report the strip
     // says what it is sending (`waiting`, Engine.pending's count read just
     // before), and after it what was sent and how far the pull is.
-    fun strip(waiting: Int, got: Long?, total: Long): String {
-        val answers = answers(waiting)
-        if (got == null) return if (waiting > 0) "Sending $answers…" else "Asking home what changed…"
-        val sent = if (waiting > 0) "Sent $answers · " else ""
+    // `remarks`: this phone's remarks waiting too (REVIEW 1908 item 8).
+    fun strip(waiting: Int, got: Long?, total: Long, remarks: Int = 0): String {
+        val what = changes(waiting, remarks)
+        val any = waiting > 0 || remarks > 0
+        if (got == null) return if (any) "Sending $what…" else "Asking home what changed…"
+        val sent = if (any) "Sent $what · " else ""
         val so = if (total > 0) "${mb(got)} of ${mb(total)} MB" else "${mb(got)} MB"
         return "${sent}bringing in changes, $so…"
     }
@@ -28,8 +30,8 @@ object SyncWords {
     // a sync with nothing waiting said "Asking home what changed…" for the
     // 27 s its 83 MB copy took to go out. Still names changes, not files:
     // what goes out is "to home", and the bar is `fraction(done, total)`.
-    fun sending(waiting: Int, done: Long, total: Long): String {
-        val what = if (waiting > 0) answers(waiting) else "to home"
+    fun sending(waiting: Int, done: Long, total: Long, remarks: Int = 0): String {
+        val what = if (waiting > 0 || remarks > 0) changes(waiting, remarks) else "to home"
         val so = if (total > 0) "${mb(done)} of ${mb(total)} MB" else "${mb(done)} MB"
         return "Sending $what, $so…"
     }
@@ -47,6 +49,15 @@ object SyncWords {
     }
 
     fun answers(n: Int): String = if (n == 1) "1 answer" else "$n answers"
+
+    fun remarks(n: Int): String = if (n == 1) "1 remark" else "$n remarks"
+
+    // What waits to go home: answers, remarks, or both (REVIEW 1908 item 8).
+    fun changes(answers: Int, remarks: Int): String = when {
+        remarks <= 0 -> answers(answers)
+        answers <= 0 -> remarks(remarks)
+        else -> "${answers(answers)} and ${remarks(remarks)}"
+    }
 
     // SLEEP-3: the strip, plus what it cannot promise while Android does not
     // let burl show a notification (frame z5's note). Its own line, so the

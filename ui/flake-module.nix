@@ -1793,6 +1793,43 @@
           echo "$rc" > $out/rc
         '');
 
+      # The shader-icon bench under software GL on a throwaway Xvfb (plan
+      # 1857 STAMPS-BENCH, #250 AC 7): the bench's number on a machine with
+      # no GL display, which is every builder. It is llvmpipe, and the
+      # bench's own "renderer" line says so; a GPU number is a different
+      # run on a real display. `$out/log` is the bench's output, `$out/rc`
+      # its exit status, and `$out/machine` the CPU, core count and load
+      # it ran under, since a llvmpipe number is a number about the CPU.
+      #
+      # Not a check: a timing is not a verdict. Build it with
+      # `BURL_BUILD_KIND=boxbuild`; `run` changes the derivation so a second
+      # run is a new build (a routed `--rebuild` prints no log).
+      legacyPackages.shaderIconBenchSoftware = { run ? "1" }:
+        pkgs.runCommand "burl-shader-icon-bench-software-${run}"
+          { nativeBuildInputs = [ pkgs.xorg-server pkgs.xdpyinfo ]; } ''
+          export HOME=$TMPDIR
+          mkdir -p $out
+          {
+            grep -m1 'model name' /proc/cpuinfo
+            echo "cpus: $(nproc)"
+            echo "load at start: $(cat /proc/loadavg)"
+          } > $out/machine
+          export LD_LIBRARY_PATH="${pkgs.mesa}/lib"
+          export LIBGL_DRIVERS_PATH="${pkgs.mesa}/lib/dri"
+          export LIBGL_ALWAYS_SOFTWARE=1
+          Xvfb -displayfd 3 -screen 0 1280x1024x24 +extension GLX +iglx \
+            3>$TMPDIR/display >$TMPDIR/xvfb.log 2>&1 &
+          xvfb=$!
+          for _ in $(seq 1 50); do [ -s $TMPDIR/display ] && break; sleep 0.2; done
+          export DISPLAY=":$(cat $TMPDIR/display)"
+          for _ in $(seq 1 50); do xdpyinfo >/dev/null 2>&1 && break; sleep 0.2; done
+          rc=0
+          ${lib.getExe config.packages.burl-shader-icon-bench} > $out/log 2>&1 || rc=$?
+          echo "$rc" > $out/rc
+          echo "load at end: $(cat /proc/loadavg)" >> $out/machine
+          kill $xvfb 2>/dev/null || true
+        '';
+
       # `just box-render` (plan 281, SLICE BOXJAVA): `just render`'s harness
       # run as a derivation, so its `magick` calls run on the build box and
       # not here. The same invocation as `checks.burl-ui-render` (the

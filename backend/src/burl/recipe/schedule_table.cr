@@ -61,7 +61,7 @@ module Burl
       end
 
       # One occurrence of `note`, run (or skipped) and recorded as this
-      # machine's row: the work `run_due` does for a `When` line and
+      # machine's row: the work `run_due` does for a `Schedule:` line and
       # `TodoSchedule` for a todo.txt line.
       def self.run_occurrence(notes : Notes, acceptance : Acceptance, log : TableRunLog, note : Note,
                               scheduled : String, ran_at : String, device : String, skip : Bool) : Done

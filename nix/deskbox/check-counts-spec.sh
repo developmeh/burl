@@ -101,5 +101,82 @@ reset; printf "0 examples, 0 failures\n" >"$work/logs/a-spec"; out="$(run)"
 expect "a spec counting 0 examples: named" "a-spec                  counted 0 examples"
 expect "a spec counting 0 examples: INCOMPLETE" "INCOMPLETE"
 
+
+# ---- Plan 281, DESKCOUNTS -------------------------------------------------
+# On the desk-pinned route every nix call follows `store = ssh-ng://...`.
+# An ssh-ng store has no log operation (measured 2026-11-27 on nix 2.34:
+# "operation 'getBuildLogExact' is not supported"), so every `nix log` read
+# there fails after about ten seconds of ssh, and with a hundred checks the
+# step wrote nothing for twenty minutes and the stall guard killed it. The
+# log of a check built in THIS run is in the run's own log, because nix
+# prints it with --print-build-logs as `<drv name>> <line>`.
+
+drvdir="$work/drv"; mkdir -p "$drvdir"
+# BURL_COUNTS_DRVS: NAME<TAB>DRVPATH per check; BURL_COUNTS_RUNLOGS: the files.
+printf 'a-spec\t/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-a-spec.drv\nb-spec\t/nix/store/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-b-spec.drv\n' >"$drvdir/drvs"
+printf 'a-spec> 10 examples, 0 failures\nother> noise\nb-spec> 20 examples, 1 failure\n' >"$drvdir/run.log"
+runlog() {
+  BURL_COUNTS_DRVS="$drvdir/drvs" BURL_COUNTS_RUNLOGS="$drvdir/run.log" \
+    BURL_COUNTS_LOG="bash $work/fakelog" bash "$counts_sh" x86_64-linux a-spec=a-spec b-spec=b-spec
+}
+
+reset; rm -f "$work/logs/a-spec" "$work/logs/b-spec"; out="$(runlog)"
+expect "a check built in this run is counted from the run's own log" "a-spec                  10 examples, 0 failures"
+expect "the run log's second check too" "b-spec                  20 examples, 1 failure"
+expect "run log: the total is complete" "total: 30 examples, 1 failures"
+refuse "run log: not INCOMPLETE" "INCOMPLETE"
+
+# The absence control: the same run log, a check it holds nothing for.
+reset; rm -f "$work/logs/a-spec" "$work/logs/b-spec"
+printf 'a-spec> 10 examples, 0 failures\n' >"$drvdir/run.log"; out="$(runlog)"
+expect "control: a check with no run-log lines falls to nix log" "b-spec                  no build log in this store"
+expect "control: and the total is INCOMPLETE" "INCOMPLETE"
+
+# The run's own log is this run's; a stale log in the store is not.
+reset; printf '99 examples, 9 failures\n' >"$work/logs/a-spec"
+printf 'a-spec> 10 examples, 0 failures\nb-spec> 20 examples, 1 failure\n' >"$drvdir/run.log"; out="$(runlog)"
+expect "the run log is preferred to a log already in the store" "a-spec                  10 examples, 0 failures"
+refuse "the stale store log is not read" "99 examples"
+
+# A hung read is a row, not silence.
+cat >"$work/hanglog" <<EOF
+#!/usr/bin/env bash
+sleep 30
+EOF
+start=$SECONDS
+out="$(BURL_COUNTS_TIMEOUT=1 BURL_COUNTS_LOG="bash $work/hanglog" bash "$counts_sh" x86_64-linux a-spec=a-spec b-spec=b-spec)"
+took=$(( SECONDS - start ))
+expect "a hung log read is named, with its timeout" "a-spec                  no build log read within 1 s"
+expect "a hung log read makes the total INCOMPLETE" "INCOMPLETE"
+[ "$took" -lt 15 ] && ok "two hung reads took ${took} s, not 60" || bad "hung reads" "took ${took} s"
+
+# Rows appear as they are read: the first is out while the second blocks.
+cat >"$work/gatelog" <<EOF
+#!/usr/bin/env bash
+if [ "\$1" = b-spec ]; then
+  for _ in \$(seq 100); do [ -e "$work/go" ] && break; sleep 0.1; done
+fi
+cat "$work/logs/\$1"
+EOF
+reset; rm -f "$work/go"
+BURL_COUNTS_LOG="bash $work/gatelog" bash "$counts_sh" x86_64-linux a-spec=a-spec b-spec=b-spec >"$work/stream.out" 2>&1 &
+cpid=$!
+seen=0
+for _ in $(seq 40); do grep -q 'a-spec  *10 examples' "$work/stream.out" && { seen=1; break; }; sleep 0.1; done
+alive=0; [ -e "/proc/$cpid" ] && alive=1
+touch "$work/go"; wait "$cpid"
+[ "$seen" = 1 ] && [ "$alive" = 1 ] && ok "a row is written while the next check's log is still being read" || bad "streaming" "seen=$seen alive=$alive"
+
+# The default log command reads this machine's store, never the pinned one.
+mkdir "$work/stub"
+cat >"$work/stub/nix" <<EOF
+#!$(command -v bash)
+echo "\$*" >>"$work/nix.args"
+exit 1
+EOF
+chmod +x "$work/stub/nix"; : >"$work/nix.args"
+PATH="$work/stub:$PATH" bash "$counts_sh" x86_64-linux a-spec=a-spec >/dev/null 2>&1
+grep -qx 'log --store auto a-spec' "$work/nix.args" && ok "nix log is told --store auto" || bad "default log command" "args: $(cat "$work/nix.args")"
+
 [ "$failed" = 0 ] && echo "burl-check-counts: all cases passed"
 exit "$failed"

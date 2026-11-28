@@ -1,0 +1,12 @@
+# Plan 1857 PICTURE-REOPEN (Paul's answers on the "Earlier pictures" review,
+# items 1 to 3: B, A, newest first). The panel is opened again after a still
+# and then a GIF were placed, the GIF at the later time: both are tiles,
+# after "all fine" (the last of burl's own) and before "+ picture", the GIF
+# first. The grid is scrolled to them by choosing the GIF.
+mode Tree
+stamp_tiles_end all fine | side-eye - your GIF, 8 frames | test-card - your picture (9 KB) | + picture
+stamp_chosen side-eye - your GIF, 8 frames
+stamp_line side-eye - your GIF, 8 frames - 1 more below (scroll)
+stamp_place on
+# No forced_repaints rule: placing writes an attachment, so the footer's
+# autosave countdown redraws every frame and the gate never has to force one.

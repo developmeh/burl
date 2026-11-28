@@ -176,3 +176,8 @@ stallbeat	internal/stall/stall.go	s/fmt\.Fprintf\(w\.Report, "burl-buildslot: st
 stalldedupe	internal/stall/stall.go	s/dup = dup \|\| os\.SameFile\(s, st\)/dup = dup || false \&\& os.SameFile(s, st)/
 # WAKEWAIT AC 6: the watcher's retries stay out of the log the stall watchdog reads.
 runwatchquiet	internal/run/run.go	s/if !failed \{/if true {/
+# Plan 281, ROUTEEXPR: a nix system feature (gpu) is a need the router can meet;
+# a bare .drv is built as its outputs; a pinned `nix build` evaluates here.
+nixfeature	internal/config/config.go	s/, b\.NixFeatures\.\.\.\)/)/
+drvform	internal/route/route.go	s/strings\.HasSuffix\(a, "\.drv"\)/false/
+evalstore	internal/route/pin.go	s/return append\(append\(\[\]string\(nil\), argv\.\.\.\), "--eval-store", "auto"\)/return argv/

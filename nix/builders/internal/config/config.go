@@ -117,9 +117,12 @@ type Builder struct {
 	CheckSlots int    `toml:"check_slots"`
 }
 
-// HasFeature reports whether the builder carries a routing feature.
+// HasFeature reports whether the builder carries a feature a run can need:
+// one of burl's own routing features, or a nix system feature from
+// nix_features (gpu, say; plan 281, ROUTEEXPR), which nix itself routes by
+// but the slot locks and reservations know nothing of.
 func (b Builder) HasFeature(f string) bool {
-	for _, x := range b.Features {
+	for _, x := range append(append([]string(nil), b.Features...), b.NixFeatures...) { // rule:nixfeature
 		if x == f {
 			return true
 		}

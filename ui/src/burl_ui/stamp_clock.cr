@@ -7,10 +7,13 @@ module Burl
     # ADR-0024 D3) and a stamp's lineage, and gets back the `time` to push
     # and whether the stamp is still moving.
     #
-    # - **A once-stamp plays when it first scrolls into view in a session**
-    #   (the stamps review, item 2 B), and rests on its last frame after
-    #   `duration`. The start is an in-memory value and is never stored, so
-    #   nothing about one device's history reaches the file.
+    # - **A once-stamp plays each time it comes on screen** (Paul,
+    #   2026-11-27, amending the stamps review's item 2 B): when it is
+    #   placed, when its note is opened, and each time scrolling brings it
+    #   back after it left (`#settle!`). It rests on its last frame after
+    #   `duration`, and does not replay while it stays on screen. The start
+    #   is an in-memory value and is never stored, so nothing about one
+    #   device's history reaches the file.
     # - **A perpetual stamp plays again from 0 each time it finishes**, so its
     #   `time` wraps at `duration` and it is always running.
     # - **The start is keyed by lineage, not by the row's id.** Editing a
@@ -33,6 +36,7 @@ module Burl
 
       def initialize
         @started = {} of String => Float64
+        @on_screen = Set(String).new
       end
 
       # The first duration the source declares, in seconds, within 0.1 to
@@ -59,10 +63,41 @@ module Burl
         end
       end
 
+      # Which frame of an image sticker shows at `time` seconds into its
+      # play (plan 1857 S1d step 5): the frame whose span of the cumulative
+      # `delays` holds `time`. An image sticker's duration is `delays.sum`
+      # (not a pragma), so `#read` hands a once-sticker that has finished
+      # exactly that sum, and it rests on the last frame. A still has no
+      # delays and is always frame 0.
+      def self.frame_for(time : Float64, delays : Array(Float64)) : Int32
+        return 0 if delays.empty?
+        ends = 0.0
+        delays.each_with_index do |delay, index|
+          ends += delay
+          return index if time < ends
+        end
+        delays.size - 1
+      end
+
+      # After a pass that drew the page's stickers: `on_screen` holds the
+      # lineages that pass showed. A lineage that was on screen at the last
+      # pass and is not now has left the screen, so its start is forgotten,
+      # and its next reading starts it again (Paul, 2026-11-27: a play-once
+      # sticker "plays once again" when you navigate away and back, and
+      # scrolling replays it "when it first enters the screen"). A lineage
+      # that stays on screen keeps its start, so it plays only once while it
+      # stays. A pass happens on every redraw, and nothing leaves the screen
+      # without one.
+      def settle!(on_screen : Set(String)) : Nil
+        @on_screen.each { |lineage| @started.delete(lineage) unless on_screen.includes?(lineage) }
+        @on_screen = on_screen
+      end
+
       # A database swap: the ids in the file being closed mean something
       # else in the one being opened.
       def clear : Nil
         @started.clear
+        @on_screen = Set(String).new
       end
 
       def started?(lineage : String) : Bool

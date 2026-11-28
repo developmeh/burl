@@ -1,0 +1,7 @@
+# Plan 430, VERBLINKS item 2 (Paul: yes): a click on a verb's own words in
+# the reading view opens the verb note, as a click on a link does.
+# Predicted: Archive both is selected, revealed under Verbs (row 2), and
+# the body is not being edited.
+mode Tree
+selected 2
+row 2 title Archive both

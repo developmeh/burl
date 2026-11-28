@@ -1,0 +1,68 @@
+package co.burl.droid
+
+// Reading another notebook while one syncs (plan 1507, M7; Paul, REVIEW 1908
+// item 4: "reading and switching never wait", built as 4b's (B): "each
+// notebook keeps its own pages; read and switch at once mid-sync; writing in
+// another notebook waits").
+//
+// The engine is one thread and a sync holds it for the whole transfer
+// (NOTE 1907's correction), so another notebook cannot be opened in
+// libburl until the sync ends. It can still be shown: each notebook keeps
+// the pages its last open published, and beside them a reader file with the
+// page to start on, the copy's age and the tree. A switch during a sync
+// shows those at once and opens the notebook in libburl behind the sync.
+// Until that open runs, the notebook is read-only: answers and remarks wait.
+//
+// No Android types here, so the build's JVM tests run it.
+object MidSync {
+    enum class Switch {
+        // No sync holds the engine: open the notebook as always.
+        OPEN,
+        // A sync holds the engine and the notebook has pages: show them now,
+        // open it behind the sync.
+        FROM_PAGES,
+        // A sync holds the engine and the notebook has no pages on this
+        // phone yet (never opened since this build): it opens when the sync
+        // ends.
+        WAIT,
+    }
+
+    // `syncing` is the notebook whose sync holds the engine, or null.
+    // Switching to the notebook that is syncing shows it as always: its
+    // screens already know how to draw a sync in progress.
+    fun switch(syncing: String?, target: String, hasPages: Boolean): Switch = when {
+        syncing == null || syncing == target -> Switch.OPEN
+        hasPages -> Switch.FROM_PAGES
+        else -> Switch.WAIT
+    }
+
+    // The reader file: what a notebook's last publish showed. Three parts,
+    // one per line, the tree last since it is the engine's JSON as given
+    // (one line, but kept whole whatever it holds).
+    class Reader(val page: String, val held: String, val tree: String)
+
+    fun write(r: Reader): String = r.page + "\n" + r.held + "\n" + r.tree
+
+    // Null when the file is not three parts or names no page.
+    fun read(text: String?): Reader? {
+        val parts = text?.split("\n", limit = 3) ?: return null
+        if (parts.size != 3 || parts[0].isBlank()) return null
+        return Reader(parts[0], parts[1], parts[2])
+    }
+
+    // p9: the strip on a notebook that is not the one syncing names it.
+    fun stripName(label: String, words: String) = "$label · $words"
+
+    // p9b: the answers strip on a read-only notebook.
+    fun answerAfter(label: String) = "answer after the $label sync"
+
+    // A write tried on a read-only notebook.
+    fun writesWait(label: String) = "Answers and remarks wait for the $label sync."
+
+    // WAIT's words.
+    fun opensAfter(target: String, label: String) = "$target opens when the $label sync ends."
+
+    // A sync of another notebook ended while this one showed.
+    fun syncedElsewhere(label: String) = "Synced $label"
+    fun notSyncedElsewhere(label: String) = "$label did not sync"
+}

@@ -499,14 +499,24 @@ check *COMPONENTS:
     # (a GC between the check and this line), and judge this host instead.
     # Every nix call follows the store burl-route pins under a reservation
     # (the box's), and so does perf/unjudged.sh's read (burl-support2).
+    #
+    # **Progress, and a bound on every call (plan 281, DESKCOUNTS).** On the
+    # desk-pinned route each nix call opens an ssh connection (about ten
+    # seconds, measured), and this step twice wrote nothing for twenty
+    # minutes and was killed by the stall guard after "nix flake check: exit
+    # 0". Every call below is cut off at 280 s, so a hung one becomes a
+    # message instead of silence, and each step says it is starting: no
+    # step goes more than five minutes without a line in the log.
     if printf '%s\n' $names | grep -qx burl-perf-gate; then
-      gate_out="$(nix eval --raw "$(attr_of burl-perf-gate ui).outPath" 2>/dev/null)"
-      if [ -z "$gate_out" ] || ! nix path-info "$gate_out" >/dev/null 2>&1; then
+      echo "perf gate: reading its verdict (each nix call is cut off at 280 s)..."
+      gate_out="$(timeout 280 nix eval --raw "$(attr_of burl-perf-gate ui).outPath" 2>/dev/null)"
+      if [ -z "$gate_out" ] || ! timeout 280 nix path-info "$gate_out" >/dev/null 2>&1; then
         echo "perf gate: built, but its output ${gate_out:-(path not evaluated)} is not in the store, so whether it judged anything is unknown" >&2
         exit 2
       fi
       ustatus=0
-      bash perf/unjudged.sh "$gate_out" || ustatus=$?
+      timeout 280 bash perf/unjudged.sh "$gate_out" || ustatus=$?
+      [ "$ustatus" -eq 124 ] && echo "perf gate: its verdict read was cut off at 280 s, so whether it judged anything is unknown" >&2
       [ "$ustatus" -ne 0 ] && exit "$ustatus"
     fi
 
@@ -525,22 +535,30 @@ check *COMPONENTS:
     # the table's own separate fact. The derivation paths come from one
     # eval over the flake's checks, and one per PlantUML check built.
     # `nix eval --raw` ends with no newline, so the read keeps the last line.
+    echo "counts: reading each check's derivation path (each nix call is cut off at 280 s)..."
     built_drvs="$(cat "$log" "$blog" 2>/dev/null | grep -oE "^building '/nix/store/[^']+\.drv'" \
       | sed -E "s|^building '||; s|'$||" | sort -u)"
     declare -A drv_of
     if [ "$flake" = 1 ]; then
       while IFS=$'\t' read -r n d || [ -n "$n" ]; do
         [ -n "$n" ] && drv_of[$n]="$d"
-      done < <(nix eval --raw --apply \
+      done < <(timeout 280 nix eval --raw --apply \
         'cs: builtins.concatStringsSep "\n" (map (n: n + "\t" + cs.${n}.drvPath) (builtins.attrNames cs))' \
         ".#checks.$system" 2>/dev/null)
     fi
     for n in "${built[@]}"; do
-      drv_of[$n]="$(nix eval --raw "$(attr_of "$n" "$(comp_of "$n")").drvPath" 2>/dev/null)"
+      drv_of[$n]="$(timeout 280 nix eval --raw "$(attr_of "$n" "$(comp_of "$n")").drvPath" 2>/dev/null)"
     done
-    table="$(bash nix/deskbox/check-counts.sh "$system" "${count_args[@]}")"
-    tstatus=$?
-    while IFS= read -r line; do
+    # The run's own log holds the log of each check built in it, and the
+    # pinned store holds none (an ssh-ng store has no log operation), so
+    # check-counts.sh reads those from the files named here. Cached checks
+    # have no log anywhere on this route and are named unreadable.
+    counts_drvs="${log%.log}-counts.drvs"
+    for n in "${!drv_of[@]}"; do printf '%s\t%s\n' "$n" "${drv_of[$n]}"; done >"$counts_drvs"
+    export BURL_COUNTS_DRVS="$counts_drvs" BURL_COUNTS_RUNLOGS="$log $blog"
+    # A pipe, not a capture: each row reaches the log as it is read
+    # (plan 281, DESKCOUNTS). The script's own status is PIPESTATUS[0].
+    bash nix/deskbox/check-counts.sh "$system" "${count_args[@]}" | while IFS= read -r line; do
       n="$(printf '%s' "$line" | sed -nE 's/^  ([A-Za-z0-9._-]+)  .*/\1/p')"
       if [ -n "$n" ] && [ -n "${drv_of[$n]:-}" ]; then
         if printf '%s\n' "$built_drvs" | grep -qxF "${drv_of[$n]}"; then
@@ -550,8 +568,8 @@ check *COMPONENTS:
         fi
       fi
       printf '%s\n' "$line"
-    done <<<"$table"
-    exit "$tstatus"
+    done
+    exit "${PIPESTATUS[0]}"
 
 
 # `just check` on a commit, never on this working tree (plan 281 slice 2,

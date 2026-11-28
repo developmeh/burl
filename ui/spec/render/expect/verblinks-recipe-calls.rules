@@ -1,0 +1,14 @@
+# Plan 430, VERBLINKS (frames VL-02 and VL-A): a recipe whose line 3 calls
+# the verb note Archive both and whose line 2 is the built-in Rename.
+# Predicted: CALLS lists the verb note first, in the verb ink, then the
+# built-in dimmed; USED BY is drawn and empty, since nothing calls a
+# recipe (ruling B); the body draws "Archive both" and "and" as two verb
+# runs following to Archive both; no fence section.
+mode Tree
+selected 0
+row 0 title Tidy the inbox
+context_calls v CALLS (1) | => Archive both | = Rename (built-in)
+context_used_by v USED BY
+context_fence_calls absent
+body_verbs Archive both, Archive both
+body_links Inbox, Old

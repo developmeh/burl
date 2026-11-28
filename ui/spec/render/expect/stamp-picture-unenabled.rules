@@ -1,0 +1,10 @@
+# Plan 1857 S1d, the coordinator's ruling A (2026-11-27): a picture is
+# data, so the side-eye GIF draws in a file whose shaders are not enabled,
+# while the fire sticker beside it waits for Enable and draws nothing.
+mode Tree
+# Both stickers carry a caption. The picture's draws with it ("captioned");
+# the waiting fire's does not, because a caption is part of its sticker (the
+# coordinator's ruling A, 2026-11-27, after the real-display pass found
+# one floating alone over a waiting fire).
+stamps fire waiting, picture drawn captioned
+stamp_shader_asked picture no

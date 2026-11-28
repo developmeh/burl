@@ -373,6 +373,25 @@ module Burl
       end
     end
 
+    # `#add` on a window the caller already holds, without rehashing the
+    # note. Only for a caller that hashes the whole tree itself afterwards:
+    # `Fork.build` adds every carried attachment and then calls
+    # `Merkle#rebuild!` once. Through `#add`, each attachment rehashed the
+    # note and its ancestors and named a checkpoint, so a fork of a note
+    # with 1,217 attachments held 1,222 whole-tree checkpoints, owning
+    # 912,762 of its 975,573 edge rows (plan 247, FORKCLOSURE, measured on a
+    # copy of burl.burl). No `ReadOnly` check either: the fork's rows are
+    # its own, archived or not.
+    def insert_unhashed(conn : DB::Connection, note_id : Int64, filename : String, bytes : Bytes,
+                        mime : String? = nil) : Attachment
+      Attachments.check_filename!(filename)
+      if bytes.size <= SQLAR_MAX_BYTES
+        Attachments.insert_sqlar(conn, note_id, filename, bytes, mime)
+      else
+        insert_chunked(conn, note_id, filename, bytes, mime)
+      end
+    end
+
     # `#add_chunked`'s writes, on a connection already inside a window, so
     # `#replace` can put them in the same window as its delete.
     private def insert_chunked(cnn, note_id : Int64, filename : String, bytes : Bytes, mime : String?) : Attachment

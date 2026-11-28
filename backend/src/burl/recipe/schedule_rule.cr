@@ -7,7 +7,7 @@ module Burl
         time.to_s("%Y-%m-%dT%H:%M")
       end
 
-      # A `When` line read as a rule, to say when its latest occurrence was.
+      # A `Schedule:` line read as a rule, to say when its latest occurrence was.
       # Times are wall-clock: a `Time` is only a carrier for the fields, and
       # the caller passes the machine's local clock as `Time.utc(y, mo, d,
       # h, mi)`. A line `Schedule.check` would mark reads as no rule.
@@ -23,7 +23,7 @@ module Burl
         def initialize(@weekdays : Array(Int32), @hour : Int32, @minute : Int32, @cron : Cron? = nil)
         end
 
-        # `text` is the line after `When`: `a day starts`, `every weekday at
+        # `text` is the line after `Schedule:`: `a day starts`, `every weekday at
         # 07:00`, `cron "0 7 * * 1-5"`.
         def self.parse(text : String) : Rule?
           words = text.strip.split

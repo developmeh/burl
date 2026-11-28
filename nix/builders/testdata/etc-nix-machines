@@ -1,2 +1,2 @@
 ssh-ng://nixbuilder@buildbox x86_64-linux /home/paulscoder/.ssh/buildbox_ed25519 16 2 big-parallel,benchmark - -
-ssh-ng://samuraipanzer@deskbox x86_64-linux /home/paulscoder/.ssh/deskbox_builder_ed25519 2 4 big-parallel,benchmark - -
+ssh-ng://samuraipanzer@deskbox x86_64-linux /home/paulscoder/.ssh/deskbox_builder_ed25519 2 4 big-parallel,benchmark,gpu - -

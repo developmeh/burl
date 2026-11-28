@@ -130,6 +130,12 @@ fun main() {
     check("Save needs another address than the one it has", Notebooks.canChange("192.168.1.44:7373/", moving), false)
     check("Save is on for a new address", Notebooks.canChange(newer, moving), true)
 
+    // REVIEW 1908 item 8: a card counts remarks waiting beside answers.
+    check("a card: one remark waits", Notebooks.cardNote(Notebooks.Pairing.PAIRED, "15:51", 0, 1), "1 remark waits")
+    check("a card: remarks wait", Notebooks.cardNote(Notebooks.Pairing.PAIRED, "15:51", 0, 2), "2 remarks wait")
+    check("a card: both", Notebooks.cardNote(Notebooks.Pairing.PAIRED, "15:51", 1, 2), "1 answer and 2 remarks wait")
+    check("a card with none waiting is unchanged", Notebooks.cardNote(Notebooks.Pairing.PAIRED, "15:51", 0), "synced 15:51")
+
     if (failures > 0) {
         println("$failures check(s) failed")
         kotlin.system.exitProcess(1)

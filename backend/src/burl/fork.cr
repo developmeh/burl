@@ -407,6 +407,7 @@ module Burl
             SQL
           Merkle.new(conn).pin!("fork:#{copy_id}", root)
         end
+        keep_only_the_fork_tree(fork)
 
         objects, edges = collect ? tree_rows(fork) : {[] of ObjectRow, [] of EdgeRow}
         fork.save
@@ -502,25 +503,36 @@ module Burl
     # which is a path on this machine, and an absent one, whose bytes
     # this notebook does not have either.
     #
-    # An archived note refuses an attach (`ReadOnly`), and a carried note
-    # can be archived. Its flag is lifted around the add and put back,
-    # in raw SQL like the rest of the fork's rows; the tree is rebuilt
-    # after this, so the hash is the one the finished rows give.
+    # Each is written without rehashing the note (`Attachments#insert_unhashed`):
+    # the tree is rebuilt once after this (`Merkle#rebuild!` in `.build`),
+    # so the hash is the one the finished rows give. An archived note
+    # needs nothing lifted, since no `ReadOnly` check runs. One window
+    # per note.
     private def self.copy_attachments(home : Database, fork : Database,
                                       ids : Hash(Int64, Int64)) : Nil
       from = Attachments.new(home.db)
-      to = Attachments.new(fork.db)
       ids.each do |home_id, fork_id|
         found = from.list(home_id).reject { |a| a.kind.shortcut? || a.absent? }
         next if found.empty?
-        archived = fork.db.scalar("SELECT archived FROM notes WHERE id = :id", fork_id) == 1
-        fork.db.exec("UPDATE notes SET archived = 0 WHERE id = :id", fork_id) if archived
-        begin
-          found.each { |a| to.add(fork_id, a.filename, from.open_bytes(a), a.mime) }
-        ensure
-          fork.db.exec("UPDATE notes SET archived = 1 WHERE id = :id", fork_id) if archived
+        WriteTransaction.open(fork.db) do |conn|
+          to = Attachments.new(conn)
+          found.each { |a| to.insert_unhashed(conn, fork_id, a.filename, from.open_bytes(a), a.mime) }
         end
       end
+    end
+
+    # Plan 247, FORKCLOSURE: the fork file keeps only the tree its pin
+    # names. Building it still rehashes along the way (each
+    # `FileSettings#set!` publishes a root), and every published root names
+    # a checkpoint: states of a file nobody has seen yet, which no merge
+    # can use as a base. Their objects would ride the fork to the phone
+    # and come home again on the drain. So the checkpoints go, and what
+    # only they reached is collected, before home stamps the store.
+    private def self.keep_only_the_fork_tree(fork : Database) : Nil
+      WriteTransaction.open(fork.db) do |conn|
+        conn.exec("DELETE FROM merkle_roots WHERE kind = 'checkpoint'")
+      end
+      fork.merkle.gc!
     end
 
     # Everything that governs the forked note at home, outermost first,

@@ -55,6 +55,20 @@ module Burl
             end
           end
         end
+        # Plan 430, VERBLINKS: each run of a verb's own words the body
+        # drew in the verb ink, with the verb note it follows to, on
+        # `body_links`' contract. A golden shows purple; this names the
+        # verb, and its box is where a click follows.
+        j.field "body_verbs" do
+          j.array do
+            @drawn_body_verbs.each do |l|
+              j.object do
+                j.field "target", l.target
+                j.field "bbox" { j.array { [l.x, l.y, l.w, l.h].each { |v| j.number v } } }
+              end
+            end
+          end
+        end
         # The links inside embed cards, which `body_links` cannot see (a
         # card keeps only the links its source would follow; see
         # `App#card_links`), with whether

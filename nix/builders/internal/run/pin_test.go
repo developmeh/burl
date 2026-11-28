@@ -194,3 +194,35 @@ func TestARunRecordsItsRereadBesideItsLock(t *testing.T) {
 		t.Fatalf("desktop reserved: marks %q, want one `start=1 pinned=aws`", got)
 	}
 }
+
+// Plan 281, ROUTEEXPR: through the whole run, under a reservation, an
+// expression and a bare derivation take a desk lock and run pinned, with
+// nix told to evaluate here and to realise the derivation.
+
+func TestAPinnedExpressionAndBareDerivationRunThroughTheLocksAndTheCommandIsShaped(t *testing.T) {
+	const d = "/nix/store/ids81nxz1fq593v39k3n8n1051skjpgr-x.drv"
+	for _, tc := range []struct {
+		argv []string
+		want string
+	}{
+		{[]string{"nix", "build", "--impure", "--expr", "(import ./x.nix) {}"}, "nix build --impure --expr (import ./x.nix) {} --max-jobs 0 --eval-store auto"},
+		{[]string{"nix", "build", d}, "nix build " + d + "^* --max-jobs 0 --eval-store auto"},
+	} {
+		w, r, _, stderr := pinWorld(t, "boxbuild", tc.argv...)
+		if err := reserve.Take(w.Cfg.SlotDir, reserve.Reservation{Builder: "aws", Owner: "o", Reason: "r", Start: time.Now(), MaxAge: time.Hour}); err != nil {
+			t.Fatal(err)
+		}
+		if rc := w.Run(); rc != 0 || !r.called {
+			t.Fatalf("%v: rc %d:\n%s", tc.argv, rc, stderr)
+		}
+		if got := strings.Join(r.argv, " "); got != tc.want {
+			t.Errorf("argv = %q, want %q", got, tc.want)
+		}
+		if !strings.HasSuffix(envOf(r.env, "NIX_CONFIG"), "store = ssh-ng://samuraipanzer@deskbox?ssh-key=/home/paulscoder/.ssh/deskbox_builder_ed25519") {
+			t.Errorf("not pinned to the desktop: %q", envOf(r.env, "NIX_CONFIG"))
+		}
+		if !strings.Contains(stderr.String(), "building on the desktop") {
+			t.Errorf("no desktop slot taken:\n%s", stderr)
+		}
+	}
+}

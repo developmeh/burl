@@ -2610,7 +2610,7 @@ module Burl
           # Adoption: the whole reason the rest of the engine runs in
           # one store. A raw window, whose refusals were asked above,
           # before the checks' temp table.
-          adopt!(conn)
+          adopt!(conn, theirs_root)
 
           notes = {} of String => TheirNote
           conn.query(<<-SQL) do |rs|
@@ -2943,7 +2943,7 @@ module Burl
     # (`.refuse_twice_named_notes!`). That one walks the whole tree,
     # because a note can be named twice by a new object and a held one.
     private def self.validate_adoption!(conn : DB::Connection, theirs_root : String) : Nil
-      scope_adoption!(conn)
+      scope_adoption!(conn, theirs_root)
       refuse_edges_under_held_objects!(conn)
       refuse_missing_children!(conn)
       check_new_objects!(conn)
@@ -2998,8 +2998,8 @@ module Burl
       damaged!("its tree names #{hash}, which neither file holds")
     end
 
-    # The objects the source holds and home lacks, the only ones adoption
-    # copies and the only ones whose edges `.refuse_missing_children!`
+    # The objects of the source's live tree that home lacks, the only ones
+    # adoption copies and the only ones whose edges `.refuse_missing_children!`
     # reads: on a drain that is what the copy wrote since the two last
     # met, 50 objects of 192,642 in plan 1509's measurement. Dropped with
     # the `ATTACH` in `.read_source`'s `ensure`.
@@ -3015,9 +3015,27 @@ module Burl
     # `OR IGNORE`, because it runs twice (`.adopt!`) and because the
     # attached file's own `objects` key is not this code's to trust
     # (burl-support2).
+    #
+    # **Only the tree being drained** (plan 247, FORKCLOSURE): the objects
+    # theirs' live root reaches, not every object theirs holds. A drain
+    # copies none of theirs' `merkle_roots` into home, so an object only
+    # theirs' checkpoints, history or garbage reach would be unreachable
+    # at home the moment it landed. Adopting the whole store did exactly
+    # that: one phone drain after a compaction brought back 911,521 edge
+    # rows, every one unreachable (measured on a copy of burl.burl,
+    # 2026-11-27). The base is in home already (`fork:<copy_id>` or a
+    # root both files name), and a queued conflict's theirs side is in
+    # this tree. The walk does not stop at objects home holds, so an
+    # object home lost after the first fill is still found under the
+    # write lock (`.adopt!`).
     ADOPT_SCOPE_SQL = <<-SQL
+      WITH RECURSIVE tree(hash) AS (
+          SELECT :root
+          UNION
+          SELECT e.child_hash FROM tree t CROSS JOIN theirs.object_edges e ON e.parent_hash = t.hash
+      )
       INSERT OR IGNORE INTO temp.burl_adopt (hash)
-      SELECT o.hash FROM theirs.objects o
+      SELECT o.hash FROM tree t CROSS JOIN theirs.objects o ON o.hash = t.hash
        WHERE NOT EXISTS (SELECT 1 FROM main.objects m WHERE m.hash = o.hash)
       SQL
 
@@ -3048,11 +3066,12 @@ module Burl
       "missing children" => MISSING_CHILDREN_SQL,
     }
 
-    # Fills `temp.burl_adopt` on `conn`, where `theirs` is attached.
-    def self.scope_adoption!(conn : DB::Connection) : Nil
+    # Fills `temp.burl_adopt` on `conn`, where `theirs` is attached, from
+    # `theirs_root`, the live root being drained.
+    def self.scope_adoption!(conn : DB::Connection, theirs_root : String) : Nil
       conn.exec "DROP TABLE IF EXISTS temp.burl_adopt"
       conn.exec "CREATE TEMP TABLE burl_adopt (hash BLOB PRIMARY KEY) WITHOUT ROWID"
-      conn.exec ADOPT_SCOPE_SQL
+      conn.exec ADOPT_SCOPE_SQL, Merkle.bin(theirs_root)
     end
 
     # The foreign-key check above sees only the keys a table declares, and
@@ -3098,10 +3117,10 @@ module Burl
     # and `OR IGNORE` keeps what the first fill found. An object it adds
     # was not hashed by `.check_new_objects!`, which is what adopting the
     # whole store did with it too.
-    def self.adopt!(conn : DB::Connection) : Nil
+    def self.adopt!(conn : DB::Connection, theirs_root : String) : Nil
       conn.exec "BEGIN IMMEDIATE"
       begin
-        conn.exec ADOPT_SCOPE_SQL
+        conn.exec ADOPT_SCOPE_SQL, Merkle.bin(theirs_root)
         conn.exec ADOPT_OBJECTS_SQL
         conn.exec ADOPT_EDGES_SQL
         conn.exec "COMMIT"

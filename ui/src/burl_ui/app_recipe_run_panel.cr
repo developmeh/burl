@@ -52,10 +52,10 @@ module Burl
         end
       end
 
-      # The open recipe's `When` lines, `{note line, text}`.
+      # The open recipe's `Schedule:` lines, `{note line, text}`.
       private def recipe_schedule_lines : Array({Int32, String})
         @body_editor.text.split('\n').each_with_index.compact_map do |text, i|
-          {i + 1, text.strip} if text.strip.starts_with?("When ")
+          Burl::Recipe::Schedule.line_text?(text).try { |line| {i + 1, line} }
         end.to_a
       end
 

@@ -142,3 +142,24 @@ func TestStallTimeout(t *testing.T) {
 		}
 	}
 }
+
+// Plan 281, ROUTEEXPR: the desktop advertises `gpu`, the box does not, and
+// a need for a nix feature is met by nix_features as by features.
+func TestTheDesktopCarriesGpuAndTheBoxDoesNot(t *testing.T) {
+	c, err := Load("../../builders.example.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range c.Builders {
+		switch b.Name {
+		case "desktop":
+			if !b.HasFeature("gpu") || !b.HasFeature("burl-render-exact") {
+				t.Errorf("desktop: gpu %v render %v", b.HasFeature("gpu"), b.HasFeature("burl-render-exact"))
+			}
+		case "aws", "laptop":
+			if b.HasFeature("gpu") {
+				t.Errorf("%s has gpu", b.Name)
+			}
+		}
+	}
+}

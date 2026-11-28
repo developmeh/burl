@@ -129,7 +129,7 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 
 *recipes due* _PATH_ [--now=_YYYY-MM-DDTHH:MM_]
 	List the scheduled recipes with an occurrence due now: accepted on
-	this machine, with a *When* line, whose latest occurrence has no run
+	this machine, with a *Schedule:* line, whose latest occurrence has no run
 	record. Only the latest occurrence is ever due, so a notebook left
 	closed for a week lists one. It writes nothing and refuses a notebook
 	older than this burl's format in one line, without upgrading it.

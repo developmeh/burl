@@ -279,3 +279,106 @@ func TestDrainOfNothingIsGrantedAtOnce(t *testing.T) {
 		t.Fatalf("Drain = %q, slept %v; want nil at once", got, slept)
 	}
 }
+
+// Plan 281, ROUTEEXPR: a pinned `nix build` of an expression or of a bare
+// derivation. Measured 2026-11-27 against the desktop with AWS reserved:
+// pinned as `store = ssh-ng://...` alone, a function-call --expr failed
+// evaluating with "path .../user-environment is not valid" (the laptop's
+// <nixpkgs> is not in the desktop's store), and a bare .drv failed with
+// "don't know how to build". Both built once nix evaluated in this
+// machine's store (`--eval-store auto`) and was told to realise the
+// derivation (`.drv^*`).
+
+const (
+	awsReservedFor = "aws"
+	deskStore      = "ssh-ng://samuraipanzer@deskbox?ssh-key=/home/paulscoder/.ssh/deskbox_builder_ed25519"
+)
+
+func awsReserved() []reserve.Reservation {
+	return []reserve.Reservation{{Builder: awsReservedFor, Owner: "o", Reason: "r", Start: now, MaxAge: time.Hour}}
+}
+
+func TestAPinnedNixBuildEvaluatesInTheLocalStore(t *testing.T) {
+	for _, argv := range [][]string{
+		{"nix", "build", "--impure", "--expr", "(import ./x.nix) {}"},
+		{"nix", "build", ".#x"},
+	} {
+		p := decideUnder(t, free(), awsReserved(), "boxbuild", argv...)
+		cmd := line(p, "command")
+		if p.Exit != 0 || !strings.Contains(cmd, " --eval-store auto") { // the flag that lets the pin find <nixpkgs>
+			t.Errorf("%v pinned: command %q, want --eval-store auto\n%s", argv, cmd, all(p))
+		}
+		if !strings.HasSuffix(cmd, "--max-jobs 0 --eval-store auto") && !strings.Contains(cmd, "--max-jobs 0") {
+			t.Errorf("%v lost --max-jobs 0: %q", argv, cmd)
+		}
+	}
+}
+
+func TestAnUnpinnedNixBuildKeepsItsEvaluationAsItWas(t *testing.T) {
+	p := decideUnder(t, free(), nil, "boxbuild", "nix", "build", ".#x")
+	if strings.Contains(line(p, "command"), "--eval-store") {
+		t.Fatalf("nothing reserved, yet:\n%s", all(p))
+	}
+}
+
+func TestAPinnedFlakeCheckAndJustCheckAreNotGivenAnEvalStore(t *testing.T) {
+	for _, argv := range [][]string{{"nix", "flake", "check"}, {"just", "check", "backend"}} {
+		p := decideUnder(t, free(), awsReserved(), "boxbuild", argv...)
+		if strings.Contains(line(p, "command"), "--eval-store") {
+			t.Errorf("%v was given an eval store:\n%s", argv, all(p))
+		}
+	}
+}
+
+func TestAPinnedRunKeepsAnEvalStoreItWasGiven(t *testing.T) {
+	p := decideUnder(t, free(), awsReserved(), "boxbuild", "nix", "build", "--eval-store", "local", ".#x")
+	if n := strings.Count(line(p, "command"), "--eval-store"); n != 1 {
+		t.Fatalf("%d --eval-store flags:\n%s", n, all(p))
+	}
+}
+
+func TestShapeTurnsABareDerivationIntoItsOutputs(t *testing.T) {
+	const d = "/nix/store/ids81nxz1fq593v39k3n8n1051skjpgr-x.drv"
+	cases := []struct{ argv, want string }{
+		{"nix build " + d, "nix build " + d + "^* --max-jobs 0"},
+		{"nix build --no-link " + d + " " + d + "^out", "nix build --no-link " + d + "^* " + d + "^out --max-jobs 0"},
+		{"nix build .#x", "nix build .#x --max-jobs 0"},
+		{"nix build --expr " + d, "nix build --expr " + d + " --max-jobs 0"}, // an expression's text is not an installable
+	}
+	for _, tc := range cases {
+		got, why := Shape(strings.Fields(tc.argv))
+		if why != "" || strings.Join(got, " ") != tc.want {
+			t.Errorf("Shape(%q) = %q (%s), want %q", tc.argv, strings.Join(got, " "), why, tc.want)
+		}
+	}
+}
+
+// Plan 281, ROUTEEXPR: the desktop advertises the `gpu` system feature
+// (/etc/nix/machines: deskbox big-parallel,benchmark,gpu); the router
+// takes a need for it from nix_features as well as from its own features.
+
+func TestAGpuNeedGoesToTheDesktopOnly(t *testing.T) {
+	c := cfg(t)
+	p := Decide(c, Request{Kind: "boxbuild", Argv: []string{"nix", "build", ".#x"}, Needs: []string{"gpu"}}, free())
+	if p.Exit != 0 || !strings.HasPrefix(line(p, "route"), "desktop ") {
+		t.Fatalf("gpu did not go to the desktop:\n%s", all(p))
+	}
+	if !strings.Contains(all(p), "aws: lacks the feature gpu") {
+		t.Fatalf("aws was not ruled out for gpu:\n%s", all(p))
+	}
+}
+
+func TestAGpuNeedIsQueuedOrRefusedNeverSentToTheBox(t *testing.T) {
+	// The desktop's gate is busy: nothing else carries gpu, so no run.
+	f := free()
+	f.ask = "busy session 3"
+	p := Decide(cfg(t), Request{Kind: "boxbuild", Argv: []string{"nix", "build", ".#x"}, Needs: []string{"gpu"}}, f)
+	if p.Exit != 2 || strings.Contains(line(p, "route"), "aws") {
+		t.Fatalf("a gpu run left the desktop:\n%s", all(p))
+	}
+	// And a reserved desktop is not bypassed.
+	p = Decide(cfg(t), Request{Kind: "boxbuild", Argv: []string{"nix", "build", ".#x"}, Needs: []string{"gpu"}, Reservations: deskReserved(time.Hour), Now: now}, free())
+	if p.Exit != 2 || !strings.Contains(all(p), "no remote builder carries gpu") {
+		t.Fatalf("a reserved desktop was bypassed for gpu:\n%s", all(p))
+	}
+}

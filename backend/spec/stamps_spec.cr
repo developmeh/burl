@@ -169,6 +169,49 @@ describe Burl::Stamps do
     end
   end
 
+  # Plan 1857 PICTURE-REOPEN (Paul's answers on the "Earlier pictures"
+  # review, items 1 to 3: B, A, newest first): the pictures the sticker
+  # panel offers again when it reopens.
+  describe "#pictures_used" do
+    it "lists each picture any sticker in the file has used once, newest use first, removed stickers included" do
+      with_test_db do |db|
+        notes, note, stamps = st_note(db)
+        other = notes.create(nil, "Beta", body: "x")
+        a, b, c = "a" * 64, "b" * 64, "c" * 64
+        stamps.place(note.id, "picture", 0, 0, image_hash: a, at: "2026-01-01T00:00:00.000Z")
+        stamps.place(other.id, "picture", 0, 0, image_hash: b, at: "2026-01-02T00:00:00.000Z")
+        removed = stamps.place(note.id, "picture", 8, 8, image_hash: c, at: "2026-01-03T00:00:00.000Z")
+        stamps.remove(removed.lineage).should be_true
+        # A shader sticker names no picture.
+        stamps.place(note.id, "fire", 0, 0, at: "2026-01-05T00:00:00.000Z")
+        stamps.pictures_used.should eq([c, b, a])
+        # Used again later, on another note: its newest use moves it first.
+        stamps.place(other.id, "picture", 16, 0, image_hash: a, at: "2026-01-04T00:00:00.000Z")
+        stamps.pictures_used.should eq([a, c, b])
+      end
+    end
+
+    it "counts a move as a use, since a move is a newer row of the same sticker" do
+      with_test_db do |db|
+        _, note, stamps = st_note(db)
+        a, b = "a" * 64, "b" * 64
+        first = stamps.place(note.id, "picture", 0, 0, image_hash: a, at: "2026-01-01T00:00:00.000Z")
+        stamps.place(note.id, "picture", 0, 0, image_hash: b, at: "2026-01-02T00:00:00.000Z")
+        stamps.move(first.lineage, 8, 8, at: "2026-01-03T00:00:00.000Z").should be_true
+        stamps.pictures_used.should eq([a, b])
+      end
+    end
+
+    it "is empty in a file with no picture stickers" do
+      with_test_db do |db|
+        _, note, stamps = st_note(db)
+        stamps.pictures_used.should be_empty
+        stamps.place(note.id, "fire", 0, 0)
+        stamps.pictures_used.should be_empty
+      end
+    end
+  end
+
   # Burl's own drain, not a simulation: a copy moves a stamp and removes
   # another, home takes the copy in, and home draws what the copy did.
   describe "across a drain" do

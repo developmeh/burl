@@ -1,0 +1,11 @@
+# Plan 430, VERBLINKS (frame VL-03): the verb note Archive both, called by
+# the recipe Tidy the inbox and by the verb note Archive four.
+# Predicted: CALLS holds only the built-in its steps use, so its label has
+# no count; USED BY lists both callers by title, each with its kind; a
+# verb note's own body has no call to a verb note, so no verb runs.
+mode Tree
+selected 2
+row 2 title Archive both
+context_calls v CALLS | = Archive (built-in)
+context_used_by v USED BY (2) | <= Archive four (verb) | <= Tidy the inbox (recipe)
+body_verbs none

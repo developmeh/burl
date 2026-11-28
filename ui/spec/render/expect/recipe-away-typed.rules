@@ -8,6 +8,6 @@ row 0 title Tidy the inbox
 footer_save not at its path - put it back to save
 recipe_run_bar  | preview, step through, run | 1 problem
 # The fixture fired: the x landed at the end of "Archive box".
-body_text Recipe: Tidy the inbox\n  When every weekday at 07:00\n  Rename [[Inbox]] to "Inbox {today}" as box\n  Archive boxx\n  Archive "Old > {yesterday}"
+body_text Recipe: Tidy the inbox\n  Schedule: every weekday at 07:00\n  Rename [[Inbox]] to "Inbox {today}" as box\n  Archive boxx\n  Archive "Old > {yesterday}"
 # The edit is not lost: a file in the recovered folder holds it.
 recovered_contains   Archive boxx

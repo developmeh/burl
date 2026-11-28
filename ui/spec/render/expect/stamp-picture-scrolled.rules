@@ -1,0 +1,29 @@
+# Plan 1857 S1d, frame pic-1-tile: the grid scrolled to burl's picture
+# stickers and the "+ picture" tile, the last tile, after them; "all fine"
+# drawn with its default caption.
+mode Tree
+forced_repaints >0
+
+# Beside the coffee and zzz pictures, rows 8 to 13 of each 48 px picture
+# (drawn at the tile's x + 13, y + 6): every frame of both GIFs leaves
+# these pixels transparent (the steam is in the middle, and the zzz face is
+# narrower there), so they show the tile's fill, FAFAFA. The first
+# recording had foreign pixels here, a smoke grey (216,221,216) that is in
+# neither picture, from raylib 6.0's GIF decoder: stb_image v2.30 reads
+# "restore to previous" frames from before its own buffer. A look at the
+# whole frame did not catch it.
+#
+# Run on the unfixed tree: coffee's right band 2 differ, zzz's left band 13,
+# coffee's left 0. The done disc's bands are left out: at its overshoot
+# frame the disc itself reaches them (rgb(31,138,59) is its own edge), so a
+# failure there could not tell garbage from the picture. An earlier attempt
+# asserted the pictures' corners, which the garbage never reached: 0 differ
+# on the bad golden, a rule that could not fail.
+rect_fill 883 508 8 6 FAFAFA
+rect_fill 923 508 8 6 FAFAFA
+rect_fill 963 508 8 6 FAFAFA
+
+# Plan 1857 PICTURE-KEYS, the no-key control for stamp-keys-add-tile: "all
+# fine" is chosen and Place is blue.
+stamp_chosen all fine
+stamp_place on

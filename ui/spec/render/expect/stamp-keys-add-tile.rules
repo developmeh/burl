@@ -1,0 +1,9 @@
+# Plan 1857 PICTURE-KEYS, frame pics-keys-a: Right from "all fine", the
+# last sticker, chooses "+ picture". It takes the chosen fill under its own
+# dashed edge, the line under the grid says what Enter does, and Place is
+# grey. stamp-picture-scrolled is the same panel before the key.
+mode Tree
+forced_repaints >0
+stamp_chosen + picture
+stamp_line + picture - Enter opens the browser
+stamp_place grey

@@ -86,7 +86,15 @@ module Burl
         end
         path = File.tempname("burl-picture", extension(format))
         begin
-          raise IO::Error.new("raylib could not write #{path}") unless Raylib.export_image?(image, path)
+          # raylib logs "FILEIO: [<path>] File saved successfully" at INFO,
+          # naming this temporary file: noise in a person's terminal, and a
+          # render log that differs on every run (found recording
+          # stamp-picture-still-added). Quiet for the one call, then back to
+          # raylib's default, INFO, which burl never changes.
+          Raylib.set_trace_log_level(Raylib::TraceLogLevel::Warning)
+          saved = Raylib.export_image?(image, path)
+          Raylib.set_trace_log_level(Raylib::TraceLogLevel::Info)
+          raise IO::Error.new("raylib could not write #{path}") unless saved
           File.read(path).to_slice
         ensure
           File.delete?(path)

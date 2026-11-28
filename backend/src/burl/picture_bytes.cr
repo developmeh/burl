@@ -30,6 +30,14 @@ module Burl
       embedded(attachments, hash) || chunked(attachments, hash)
     end
 
+    # The name the picture is attached under, from the same two places in
+    # the same order as `#read`: the embedded row's filename, else the
+    # chunked file's name hint. Nil when neither holds the hash.
+    def filename(hash : String) : String?
+      @db.query_one?("SELECT filename FROM sqlar WHERE content_hash = :hash LIMIT 1", hash, as: String) ||
+        @db.query_one?("SELECT name_hint FROM files WHERE content_hash = :hash", hash, as: String)
+    end
+
     private def embedded(attachments : Attachments, hash : String) : Bytes?
       row = @db.query_one?("SELECT sz, data FROM sqlar WHERE content_hash = :hash LIMIT 1", hash,
         as: {Int64, Bytes})

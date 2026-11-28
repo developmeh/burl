@@ -8,7 +8,7 @@ module Burl
     # ticked, and a line with `rec:` gets exactly one next line.
     #
     # The occurrence is the date. It shares the recipe's run identity with
-    # a `When` occurrence on that date: a recipe scheduled both ways on one
+    # a `Schedule:` occurrence on that date: a recipe scheduled both ways on one
     # day runs once, and two copies that both ran it leave two rows and one
     # occurrence (item 2). A tick writes a next line only when the note has
     # none for that recipe and date, so a copy that already wrote it does
@@ -91,7 +91,7 @@ module Burl
         end
       end
 
-      # Everything due, both forms: the `When` lines and the todo.txt lines.
+      # Everything due, both forms: the `Schedule:` lines and the todo.txt lines.
       def self.run_all!(notes : Notes, acceptance : Acceptance, log : Schedule::TableRunLog, now : Time,
                         device : String = DeviceId.current) : Array(Schedule::Done)
         Schedule.run_due(notes, acceptance, log, now, device) + run_due!(notes, acceptance, log, now, device)

@@ -2,45 +2,67 @@ require "levenshtein"
 
 module Burl
   module Recipe
-    # The `When` line: when a recipe runs by itself. Its grammar is small
-    # on purpose, because the linter checks it and autocomplete offers it
-    # (plan 430, 2026-10-15). Paul's schedule ruling that day: *"I want to
-    # be able to use rec: and due: on a ticked todo as a schedule in a
-    # todo.txt but I also what the cron in a recipe"*, then, by question
-    # prompt, *"Both: words, with cron as an escape hatch"*. So:
+    # The `Schedule:` line: when a recipe runs by itself. Its grammar is
+    # small on purpose, because the linter checks it and autocomplete
+    # offers it (plan 430, 2026-10-15). Paul's schedule ruling that day:
+    # *"I want to be able to use rec: and due: on a ticked todo as a
+    # schedule in a todo.txt but I also what the cron in a recipe"*, then,
+    # by question prompt, *"Both: words, with cron as an escape hatch"*. So:
     #
-    #     When a day starts
-    #     When every weekday
-    #     When every monday at 07:00
-    #     When cron "0 7 * * 1-5"
+    #     Schedule: a day starts
+    #     Schedule: every weekday
+    #     Schedule: every monday at 07:00
+    #     Schedule: cron "0 7 * * 1-5"
     #
-    # Nothing runs a schedule yet (slice 6); this only says whether one
-    # reads.
+    # It was a `When` line until 2026-11-28, before any release ran one.
+    # Paul then made it a meta line beside `Recipe:` (*"I do like the
+    # Schedule: sibling to Recipe: and Description so the parser is Recipe,
+    # meta amd indented steps"*), and `When` became a step keyword (plan
+    # 430, "Recipe header and keywords"). An old `When` schedule line is
+    # marked with the line to write instead, and schedules nothing.
     module Schedule
+      # The word a schedule line starts with.
+      WORD = "Schedule:"
+
       # `Skip if missed` (ADR-0061): the recipe line that opts out of a late
-      # run. A line of the recipe beside `When`, not a step.
+      # run. A line of the recipe beside `Schedule:`, not a step.
       def self.skip_line?(tokens : Array(Token)) : Bool
         tokens.size == 3 && tokens.map(&.text.downcase) == %w[skip if missed]
       end
 
-      # A schedule line, which no step reads: `When ...` or `Skip if missed`.
+      # A schedule line, which no step reads: `Schedule: ...` or `Skip if
+      # missed`.
       def self.line?(tokens : Array(Token)) : Bool
-        tokens[0].text == "When" || skip_line?(tokens)
+        tokens[0].text == WORD || skip_line?(tokens)
       end
 
-      # The recipe's `When` line read as a rule, or nil when it has none or
-      # one `check` would mark.
+      # Whether `tokens` are a schedule written the old way: `When`, then
+      # what a `Schedule:` line takes (`a day starts`, `every ...` or
+      # `cron ...`). Any other line starting `When` is a step keyword.
+      def self.old_line?(tokens : Array(Token)) : Bool
+        return false unless tokens.size >= 2 && tokens[0].text == "When"
+        words = tokens[1..].map(&.text.downcase)
+        words == %w[a day starts] || words[0] == "every" || words[0] == "cron"
+      end
+
+      # `text` stripped, when it is a `Schedule:` line; nil otherwise.
+      def self.line_text?(text : String) : String?
+        stripped = text.strip
+        stripped if stripped == WORD || stripped.starts_with?("#{WORD} ")
+      end
+
+      # The recipe's `Schedule:` line read as a rule, or nil when it has
+      # none or has one that `check` would mark.
       def self.rule_of(doc : Document) : Rule?
         doc.body_lines.each do |i|
-          words = doc.text(i).strip
-          next unless words.starts_with?("When ") || words == "When"
-          return Rule.parse(words[4..])
+          words = line_text?(doc.text(i)) || next
+          return Rule.parse(words[WORD.size..])
         end
         nil
       end
 
-      def self.when_line?(doc : Document) : Bool
-        doc.body_lines.any? { |i| doc.text(i).strip.split.first? == "When" }
+      def self.schedule_line?(doc : Document) : Bool
+        doc.body_lines.any? { |i| line_text?(doc.text(i)) }
       end
 
       def self.skip_if_missed?(doc : Document) : Bool
@@ -53,13 +75,13 @@ module Burl
       CRON_FIELDS = [{"minute", 0, 59}, {"hour", 0, 23}, {"day of month", 1, 31},
                      {"month", 1, 12}, {"day of week", 0, 7}]
 
-      # The problems with a `When` line, as issues on line `line`.
-      # `tokens` are the line's tokens, the first being `When`.
+      # The problems with a `Schedule:` line, as issues on line `line`.
+      # `tokens` are the line's tokens, the first being `Schedule:`.
       def self.check(tokens : Array(Token), line : Int32) : Array(Issue)
         rest = tokens[1..]
         if rest.empty?
           return [Issue.new(line, tokens[0].start, tokens[0].stop,
-            "A schedule says when: \"When a day starts\", \"When every weekday at 07:00\" or \"When cron \\\"0 7 * * 1-5\\\"\".")]
+            "A schedule says when: \"Schedule: a day starts\", \"Schedule: every weekday at 07:00\" or \"Schedule: cron \\\"0 7 * * 1-5\\\"\".")]
         end
         words = rest.map(&.text.downcase)
         return [] of Issue if words == %w[a day starts]

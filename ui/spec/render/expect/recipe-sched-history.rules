@@ -5,7 +5,7 @@ selected 0
 row 0 title Tidy the inbox
 recipe_run_panel schedule
 recipe_run_bar  | close |
-recipe_run_line When every weekday at 07:00
+recipe_run_line Schedule: every weekday at 07:00
 recipe_run_line Occurrences on this notebook, newest first. Times are each machine's own; nothing is ordered by them.
 recipe_run_line Fri 2026-08-21 07:00 | ran late 09:12 | this machine | 2 changes
 recipe_run_line Thu 2026-08-20 07:00 | ran 07:00 | this machine | 2 changes

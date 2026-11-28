@@ -125,6 +125,8 @@ require "raylib-cr/rlgl"
 require "../src/burl_ui/fonts"
 require "raylib-compose/raylib_adapter"
 require "../src/burl_ui/settings"
+require "../src/burl_ui/picture_atlas"
+require "../src/burl_ui/sticker_pictures"
 
 # A frame at 60fps. Every number below is worth reading as a share of
 # this, the same way the other two benches here report.
@@ -617,6 +619,23 @@ puts
 #     which is what proves the K programs are genuinely different rather
 #     than K handles on one.
 
+# Every correctness frame, written raw (RGBA, WIN_W by WIN_H) to
+# `BURL_BENCH_FRAMES_DIR` as frame-NNN.rgba in the order they are drawn,
+# when that is set (plan 1857, DESKGPU). Two runs that wrote the same
+# files drew the same frames: it is how the headless EGL run is checked
+# against the windowed one.
+module KeptFrames
+  @@count = 0
+
+  def self.keep(bytes : Bytes) : Bytes
+    if dir = ENV["BURL_BENCH_FRAMES_DIR"]?
+      File.write(File.join(dir, "frame-%03d.rgba" % @@count), bytes)
+      @@count += 1
+    end
+    bytes
+  end
+end
+
 def render_arm(font, rows, tex, icons, arm : Arm) : Bytes
   target = Raylib.load_render_texture(WIN_W, WIN_H)
   Raylib.begin_texture_mode(target)
@@ -629,7 +648,7 @@ def render_arm(font, rows, tex, icons, arm : Arm) : Bytes
   bytes.copy_to(copy)
   Raylib.unload_image(image)
   Raylib.unload_render_texture(target)
-  copy
+  KeptFrames.keep(copy)
 end
 
 def differing(a : Bytes, b : Bytes) : Int32
@@ -1235,7 +1254,7 @@ def chrome_render(font, rows, icon_rows, tex, arm : ChromeArm) : Bytes
   bytes.copy_to(copy)
   Raylib.unload_image(image)
   Raylib.unload_render_texture(target)
-  copy
+  KeptFrames.keep(copy)
 end
 
 NE           = EDGES.size
@@ -1467,6 +1486,148 @@ end
 end
 total = stats(decode_ms)[1] + stats(resize_ms)[1] + stats(encode_ms)[1]
 puts "  one add, median total: %.0f ms; the stored copy is %d KiB (from %d KiB)" % [total, out_kib, photo_size // 1024]
+puts
+
+# --- picture stickers: GIFs playing (plan 1857 STAMPS S1d step 10) -------
+#
+# A picture sticker is a textured quad with raylib's default shader: its
+# GIF's frames sit in one atlas texture (`PictureAtlas`), and the frame
+# shown is the quad's source rectangle (the coordinator's ruling A,
+# 2026-11-27). So N playing GIFs are N quads from N textures, with no
+# shader switch, and the cost to watch is the texture binds between them
+# and the memory the atlases hold. The arms draw burl's own six bundled
+# GIFs (`StickerPictures`), round-robin, at 66 px, each on its own frame
+# of the frame counter, over the same 35 tree rows; and one arm adds each
+# sticker's caption band, which is text drawn over the quad.
+#
+# The load is timed apart, since it is paid once per picture and not per
+# frame: decode with `LoadImageAnimFromMemory`, build the atlas, upload.
+# The worst case the cap allows, 60 frames of 256 by 256, is measured as
+# an atlas of that size (16 MiB) built from a generated image, because no
+# bundled sticker is that large.
+record GifAtlas, texture : Raylib::Texture2D, columns : Int32, cell_w : Int32, cell_h : Int32, frames : Int32
+
+def gif_atlas(bytes : Bytes) : GifAtlas
+  frames = 0
+  image = Raylib.load_image_anim_from_memory(".gif", bytes.to_unsafe, bytes.size, pointerof(frames))
+  abort "a bundled GIF would not decode" if image.data.null? || frames <= 0
+  frame_bytes = image.width * image.height * 4
+  cell_w, cell_h = Burl::UI::PictureAtlas.cell(image.width, image.height)
+  columns, _ = Burl::UI::PictureAtlas.grid(frames)
+  aw, ah = Burl::UI::PictureAtlas.size(frames, cell_w, cell_h)
+  atlas = Raylib.gen_image_color(aw, ah, Raylib::Color.new(r: 0, g: 0, b: 0, a: 0))
+  frames.times do |i|
+    ax, ay, _, _ = Burl::UI::PictureAtlas.frame_rect(i, columns, cell_w, cell_h)
+    one = image
+    one.data = (image.data.as(UInt8*) + i * frame_bytes).as(Void*)
+    Raylib.image_draw(pointerof(atlas), one,
+      Raylib::Rectangle.new(x: 0f32, y: 0f32, width: image.width.to_f32, height: image.height.to_f32),
+      Raylib::Rectangle.new(x: ax.to_f32, y: ay.to_f32, width: cell_w.to_f32, height: cell_h.to_f32),
+      Raylib::WHITE)
+  end
+  Raylib.unload_image(image)
+  texture = Raylib.load_texture_from_image(atlas)
+  Raylib.unload_image(atlas)
+  GifAtlas.new(texture, columns, cell_w, cell_h, frames)
+end
+
+# Each bundled GIF loaded once, with how long the load took. A constant,
+# because the arms below are methods; it is first read here, after the
+# window is up.
+GIF_LOADS = Burl::UI::StickerPictures::ALL.map do |sticker|
+  t0 = Time.instant
+  atlas = gif_atlas(sticker.bytes)
+  {atlas, (Time.instant - t0).total_milliseconds}
+end
+GIFS = GIF_LOADS.map(&.[0])
+load_ms = GIF_LOADS.map(&.[1])
+gif_bytes = GIFS.sum(0_i64) { |g| g.texture.width.to_i64 * g.texture.height * 4 }
+
+def gif_quad(g : GifAtlas, i : Int32, frame : Float32) : Nil
+  index = (frame.to_i + i) % g.frames
+  sx, sy, sw, sh = Burl::UI::PictureAtlas.frame_rect(index, g.columns, g.cell_w, g.cell_h)
+  Raylib.draw_texture_pro(g.texture,
+    Raylib::Rectangle.new(x: sx.to_f32, y: sy.to_f32, width: sw.to_f32, height: sh.to_f32),
+    stamp_rect(i, STAMP_SIDE), Raylib::Vector2.new(x: 0f32, y: 0f32), 0f32, Raylib::WHITE)
+end
+
+def gifs_arm(count : Int32, captions : Bool = false) : ChromeArm
+  ChromeArm.new do |font, rows, _icon_rows, _tex, frame|
+    chrome_rows_text(font, rows)
+    count.times do |i|
+      gif_quad(GIFS[i % GIFS.size], i, frame)
+      next unless captions
+      r = stamp_rect(i, STAMP_SIDE)
+      Raylib.draw_rectangle(r.x.to_i, (r.y + r.height - 12).to_i, r.width.to_i, 12, Raylib::Color.new(r: 245, g: 245, b: 245, a: 192))
+      Raylib.draw_text_ex(font, "all fine", Raylib::Vector2.new(x: r.x + 4, y: r.y + r.height - 11), 10f32, 0f32, Raylib::BLACK)
+    end
+    nil
+  end
+end
+
+GIF_SPECS = [
+  ChromeSpec.new("no GIFs (control)", 1, ChromeArm.new { |f, r, ir, t, fr| chrome_rows_text(f, r); nil }),
+  ChromeSpec.new("1 GIF playing, 66 px", 1, gifs_arm(1)),
+  ChromeSpec.new("10 GIFs playing, 66 px", 1, gifs_arm(10)),
+  ChromeSpec.new("30 GIFs playing, 66 px", 1, gifs_arm(30)),
+  ChromeSpec.new("10 GIFs playing, with captions", 1, gifs_arm(10, true)),
+]
+
+puts "=" * 100
+puts "picture stickers -- plan 1857 S1d: N GIFs of 66 px (burl's six, round-robin) over #{CHROME_ROWS} tree rows,"
+puts "default shader, each its frame of its atlas; the 'flush' column is not counted for these arms"
+puts "=" * 100
+
+gif_ref = chrome_render(font, chrome_rows, chrome_icon_rows, white, GIF_SPECS[0].fn)
+gif_ten = chrome_render(font, chrome_rows, chrome_icon_rows, white, GIF_SPECS[2].fn)
+gif_ink = differing(gif_ten, gif_ref)
+puts "pixels: ten GIFs change #{gif_ink} bytes against none"
+abort "the GIFs are not painting -- a quad that draws nothing is fast for the wrong reason" if gif_ink < 10 * 400
+
+Raylib.begin_drawing
+GIF_SPECS.each { |s| s.fn.call(font, chrome_rows, chrome_icon_rows, white, 1.0f32) }
+null_batch
+Raylib.end_drawing
+
+gcpu = Hash(String, Array(Float64)).new { |h, k| h[k] = [] of Float64 }
+gframe = Hash(String, Array(Float64)).new { |h, k| h[k] = [] of Float64 }
+ROUNDS.times do |round|
+  (round.odd? ? GIF_SPECS.reverse : GIF_SPECS).each do |s|
+    c, w = time_one { |fr| s.fn.call(font, chrome_rows, chrome_icon_rows, white, fr) }
+    gcpu[s.name] << c
+    gframe[s.name] << w
+  end
+end
+gbase = stats(gcpu[GIF_SPECS.first.name])[1]
+gbase_frame = stats(gframe[GIF_SPECS.first.name])[1]
+puts "  %-38s %s" % ["arm", "  cpu min   med   max  | vs none | frame min   med   max | vs none | headroom"]
+GIF_SPECS.each do |s|
+  lo, med, hi = stats(gcpu[s.name])
+  flo, fmed, fhi = stats(gframe[s.name])
+  puts "  %-38s %6.3f %6.3f %6.3f |%+8.3f | %6.3f %6.3f %6.3f |%+8.3f | %5.1f%%" % [
+    s.name, lo, med, hi, med - gbase, flo, fmed, fhi, fmed - gbase_frame,
+    (FRAME_BUDGET_MS - fmed) * 100.0 / FRAME_BUDGET_MS,
+  ]
+end
+llo, lmed, lhi = stats(load_ms)
+puts "  load one bundled GIF (decode, atlas, upload): min %.2f  med %.2f  max %.2f ms" % [llo, lmed, lhi]
+puts "  texture memory for all six bundled GIFs: %d KiB" % (gif_bytes // 1024)
+
+# The cap's worst case: an atlas of 60 cells of 256, built and uploaded.
+t0 = Time.instant
+big = Raylib.gen_image_color(2048, 2048, Raylib::Color.new(r: 40, g: 120, b: 200, a: 255))
+60.times do |i|
+  ax, ay, _, _ = Burl::UI::PictureAtlas.frame_rect(i, 8, 256, 256)
+  Raylib.image_draw_rectangle(pointerof(big), ax, ay, 256, 256, Raylib::Color.new(r: (i * 4).to_u8, g: 80, b: 160, a: 255))
+end
+big_tex = Raylib.load_texture_from_image(big)
+big_ms = (Time.instant - t0).total_milliseconds
+Raylib.unload_image(big)
+puts "  the cap's worst case, 60 frames of 256 px: an atlas of 2048 x 2048, %d MiB, built and uploaded in %.1f ms" % [
+  Burl::UI::PictureAtlas.bytes(60, 256, 256) // (1024 * 1024), big_ms,
+]
+Raylib.unload_texture(big_tex)
+GIFS.each { |g| Raylib.unload_texture(g.texture) }
 puts
 
 # --- compile on select ---

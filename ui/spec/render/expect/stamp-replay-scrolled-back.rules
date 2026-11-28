@@ -1,0 +1,7 @@
+# Plan 1857 REPLAY (Paul, 2026-11-27: "If I add the green check and then
+# navigate away and back it plays once again"; "scrolling would reply it
+# when it first enters the screen"). The play-once "done" GIF (8 frames at
+# 80 ms, 0.64 s, about 38 frames at the harness's 1/60 s) on a 66-row note.
+mode Tree
+# Rested by frame 60; scrolled to row 30 at 60 (off screen), back to row 0 at 62; at 70 it is playing again.
+stamp_plays picture playing

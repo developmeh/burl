@@ -16,7 +16,7 @@
 # Read off the DATABASE (`recipe_runs`), never off pixels, and with no key
 # or click sent at any point after the window is up:
 #
-#   - The presence: an accepted recipe whose `When` is cron "* * * * *"
+#   - The presence: an accepted recipe whose `Schedule:` is cron "* * * * *"
 #     (every minute) has a record for the minute it opened in, and a second
 #     one for a later minute, within two minutes. Two rows mean the tick
 #     ran again after a minute, not only at open.
@@ -39,7 +39,7 @@ command -v sha256sum >/dev/null || rd_die "sha256sum not on PATH"
 
 RECIPE_ID=0000000000000000000000000000a5a0
 TARGET_ID=0000000000000000000000000000a5a1
-BODY=$'Recipe: Tick\n  When cron "* * * * *"\n  Archive [[Tick target]]'
+BODY=$'Recipe: Tick\n  Schedule: cron "* * * * *"\n  Archive [[Tick target]]'
 # `Acceptance#hash_of`: SHA-256 over the text with each link written as the
 # stable id of the note it names.
 HASH=$(printf '%s' "${BODY/\[\[Tick target\]\]/[[#$TARGET_ID]]}" | sha256sum | cut -d' ' -f1)

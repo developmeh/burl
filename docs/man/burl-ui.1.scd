@@ -200,7 +200,8 @@ Editing keys:
 Links:
 
 *Ctrl/Cmd+Enter*
-	Follows the link under the caret.
+	Follows the link under the caret, or opens the verb note whose words
+	the caret is on in a recipe step.
 *[[*
 	Typing two opening brackets opens a list of notes to link to.
 *Down*, *Up*
@@ -214,9 +215,9 @@ Links:
 
 A click in a note's reading view (*nav* in the footer) puts a gray caret
 under the pointer. The text now has the keyboard and the tree's highlight
-dims, until *Escape* or a click on the tree. A link, an image or a
-checkbox still acts on a single click. In a todo.txt matrix a click selects
-a task's whole line, and a drag still moves it.
+dims, until *Escape* or a click on the tree. A link, a recipe step's verb
+words, an image or a checkbox still acts on a single click. In a todo.txt
+matrix a click selects a task's whole line, and a drag still moves it.
 
 *Left*, *Right*, *Up*, *Down*
 	Move the caret.
@@ -362,6 +363,34 @@ worked with the mouse.
 	Scrolls a board wider than the pane sideways. Its scroll bar does
 	too.
 
+## Stickers
+
+A sticker is pinned to a spot on a note's page. It is worked with the
+mouse, and its panel takes a few keys.
+
+*Click* + stamp
+	Opens the sticker panel. The button shows at the right end of the
+	path row while the pointer is over that row.
+*Drag* a tile onto the page
+	Pins the sticker where you let go, and closes the panel. Letting go
+	on the panel or off the page pins nothing.
+*Left*, *Right*, *Up*, *Down*
+	In the sticker panel, choose a tile.
+*Enter*
+	In the sticker panel, pins the chosen sticker in the middle of the
+	visible page, as Place does. Keypad Enter does the same.
+*Escape*
+	Closes the sticker panel without placing.
+*Click* + picture
+	Opens Add a picture, a file browser. Double-click an image or a
+	GIF, or choose it and press Enter or Add, to make it a sticker;
+	Escape cancels.
+*Drag* a pinned sticker
+	Moves it. Letting go off the page leaves it where it was.
+*Click* a sticker's x
+	Removes the sticker. The x shows at its corner while the pointer is
+	over it. Undo does not bring it back.
+
 ## Dialogs and pickers
 
 *Escape*
@@ -463,11 +492,11 @@ worked with the mouse.
 	Import from a copy, the Copy offer for an SVG attachment, the rename
 	field, Find, Find in note (with Shift, the previous match), Search,
 	the Tasks view and a view query field, the recipe completer, a verb
-	note's VALUES field, and the reading view. Where Enter has another
-	job, the keypad key has no binding: adding a note in the tree, a line
-	break in the body editor, following a link, a remark box, a todo.txt
-	pairs field, a table cell, a question field, Key bindings and the
-	identity walkthrough.
+	note's VALUES field, the sticker panel, and the reading view. Where
+	Enter has another job, the keypad key has no binding: adding a note in
+	the tree, a line break in the body editor, following a link, a remark
+	box, a todo.txt pairs field, a table cell, a question field, Key
+	bindings and the identity walkthrough.
 *Ctrl/Cmd+A*, *Ctrl/Cmd+C*, *Ctrl/Cmd+X*, *Ctrl/Cmd+V*
 	In any single-line field: select all, copy, cut and paste.
 

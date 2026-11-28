@@ -1,0 +1,10 @@
+# Plan 1857 S1d, frame pic-2-choose: "+ picture" opens the file browser
+# for pictures (BrowsePurpose::PictureSticker, Listing::Pictures): title
+# "Add a picture", button "Add". The fixture folder holds no picture, so
+# only ".." is listed -- attach-me.txt and the scenario's .burl files are
+# not pictures. The listing's presence half is raylib-widgets'
+# file_browser_spec ("lists folders and pictures only").
+mode FileBrowser
+file_browser_open true
+file_browser_rows parent ..
+hint Double-click, Enter or Add to choose, Esc to cancel

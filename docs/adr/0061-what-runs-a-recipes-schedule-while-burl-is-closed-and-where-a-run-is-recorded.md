@@ -150,3 +150,9 @@ Written 2026-11-26 by burl-recipes at the end of the slice. Each line is a fact 
 - **Lint mark E** is drawn in a todo.txt note's editing view. The reading view is the structured renderer, which draws no reason rows under a line yet: slice 6b, on Paul's answer ("Editing view now, reading view as its own follow-up slice").
 - **Run records and the footer.** v38's new tables grow the scenario notebook, so the footer's file size changes in every render golden; that re-record belongs to the v38 batch and is proven by `ui/spec/render/footer-box-check.sh`.
 - **Not built here:** the systemd and launchd timer units (a later slice), and the calendar (deferred, Paul 2026-10-15).
+
+## Amendment, 2026-11-28: the schedule line is `Schedule:` (Paul, plan 430)
+
+The schedule this record runs is written `Schedule: every weekday at 07:00` (or `Schedule: a day starts`, or `Schedule: cron "0 7 * * 1-5"`), no longer `When every weekday at 07:00`. Paul, in chat to burl-coordinator: *"I do like the Schedule: sibling to Recipe: and Description so the parser is Recipe, meta amd indented steps"*, and, on the description, *"lets go with Docs as thats whate have already"*. A recipe's meta lines are `Doc:`, `Schedule:` and `Skip if missed`, under `Recipe:` and before its steps. `When` is kept for a step's condition, which ADR-0064 will define. Plan 430's section "Recipe header and keywords" has the rulings.
+
+Nothing else here changes: an occurrence, its record and `Skip if missed` are as above. No release had run a `When` schedule, so the old line does not keep working for a release. It schedules nothing, and the linter marks it with the line to write in its place (`backend/src/burl/recipe/linter.cr`, `old_schedule`). Schedules live in the note's text, so the file format is unchanged.

@@ -524,6 +524,14 @@ module Burl
           list << todo_section
         end
         list << tasks_section if tasks_section_visible?
+        # Plan 430, VERBLINKS: CALLS and USED BY at the end of the column
+        # (Paul, 2026-10-15: "it goes at the end"), or a fence's own CALLS
+        # while the caret is in it (app_verb_links.cr).
+        if calls_sections_visible?
+          list << calls_section << used_by_section
+        elsif fence_calls_visible?
+          list << fence_calls_section
+        end
         list
       end
 
@@ -796,6 +804,10 @@ module Burl
         # height.
         below_origin = context_tasks_top - context_searches_top
         below_origin += context_tasks_height if tasks_section_visible?
+        # CALLS and USED BY, or a fence's CALLS, sit under TASKS (app_verb_links.cr).
+        if bottom = context_calls_bottom
+          below_origin = bottom - context_searches_top
+        end
         (CONTEXT_ORIGIN_Y - context_view_top) + below_origin
       end
 
@@ -1116,6 +1128,9 @@ module Burl
         when "context.extension"   then extension_section_visible? ? context_extension_top : nil
         when "context.todo"        then todo_section_visible? ? context_todo_top : nil
         when "context.tasks"       then tasks_section_visible? ? context_tasks_top : nil
+        when "context.calls"       then calls_sections_visible? ? context_calls_top : nil
+        when "context.used_by"     then calls_sections_visible? ? context_used_by_top : nil
+        when "context.fence_calls" then fence_calls_visible? ? context_fence_calls_top : nil
         end
       end
 
@@ -1459,8 +1474,9 @@ module Burl
       # Its heading, its count row, and -- when either of them is there
       # -- one *lens row* under them: #296's filter when the note has
       # something to hide, and #325's Matrix/List toggle when it is a
-      # todo.txt note. No trailing gap: nothing follows it, and now
-      # nothing can.
+      # todo.txt note. No trailing gap of its own: the sections that can
+      # follow it, CALLS and USED BY or a fence's CALLS, add one
+      # (`#context_after_tasks_top`, app_verb_links.cr).
       #
       # **One row for both buttons, side by side**, which is #325's
       # finding rather than a preference: a second row fits on the
@@ -1795,7 +1811,8 @@ module Burl
             [] of Note
           end
         end
-        @links_out = with_embed_sources(linked)
+        # A recipe fence's links are not LINKS OUT's (plan 430, ruling C).
+        @links_out = without_fence_only_links(with_embed_sources(linked))
       end
 
       # `linked` plus every note an embed draws a line from and the query
@@ -1889,6 +1906,7 @@ module Burl
       def refresh_dangling_links! : Nil
         unless @body_note_id
           @dangling_links = [] of DanglingLink
+          @links_out_dangling = [] of DanglingLink
           @embed_links = [] of EmbedLink
           @embed_dangling = {} of Int64 => Array(DanglingLink)
           forget_citation_rows!
@@ -1927,6 +1945,9 @@ module Burl
           embedded[source.id] ||= dangling_of(embed_source_text(source)) if source
         end
         @dangling_links = dangling_of(text)
+        # LINKS OUT leaves out a dangling link only a recipe fence names
+        # (plan 430, ruling C); the body still draws that link dangling.
+        @links_out_dangling = dangling_of(text_outside_fences(text))
         @embed_links = embeds
         @embed_dangling = embedded
       end
@@ -2056,6 +2077,7 @@ module Burl
         @drawn_searches.clear
         @drawn_filters.clear
         @drawn_links_out.clear
+        forget_drawn_calls!
         @drawn_guidance_rows.clear
         @drawn_attachments.clear
         # Cleared here rather than in `#draw_tasks_section`, which the
@@ -2166,6 +2188,7 @@ module Burl
         # inside it, unlike the three above, because the predicate reads
         # a memo this call is the only reader of.
         draw_tasks_section(x)
+        draw_calls_sections(x)
         Raylib.end_scissor_mode
         # Outside the scissor, because the track is chrome about the
         # viewport rather than something inside it -- and because it is
@@ -2369,15 +2392,26 @@ module Burl
       @links_out_rows_joined = [] of String
       @links_out_rows_joined_from = [] of {String, String}
 
+      # LINKS OUT's dangling rows: `@dangling_links` less the ones only a
+      # recipe fence names (plan 430, ruling C). Separate, because the body
+      # colours a dangling link from `@dangling_links` wherever it stands.
+      # Written only in this file (burl-seams); `App#reset_to!` empties it
+      # through `#forget_links_out_dangling!`.
+      @links_out_dangling = [] of DanglingLink
+
+      def forget_links_out_dangling! : Nil
+        @links_out_dangling = [] of DanglingLink
+      end
+
       def links_out_row_parts : Array({String, String})
         key = LinksOutRowsKey.new(RaylibWidgets::Fingerprint.of(@links_out),
-          RaylibWidgets::Fingerprint.of(@dangling_links),
+          RaylibWidgets::Fingerprint.of(@links_out_dangling),
           RaylibWidgets::Fingerprint.of(@embed_links))
         @links_out_rows_memo.get(key) do
           # A link that has started resolving since the last flush, judged
           # by resolution's own rule (#395): under a Unicode fold a
           # resolved `École` hid a dangling `école` that never resolves.
-          dangling = @dangling_links.reject do |(id, target, _)|
+          dangling = @links_out_dangling.reject do |(id, target, _)|
             id.nil? && @links_out.any? { |note| Burl::LinkIdentity.same_target?(note.title, target) }
           end
           # One row per missing target (plan 188's P4): `[[Ghost]]` and
@@ -2516,7 +2550,8 @@ module Burl
                                        titles : Array(String), marker : String,
                                        record : Array(String)? = nil,
                                        dimmed_from : Int32? = nil,
-                                       suffixes : Array(String)? = nil) : Nil
+                                       suffixes : Array(String)? = nil,
+                                       row_inks : Array(Raylib::Color?)? = nil) : Nil
         # **Clipped per row now, at both edges** (#327). This used to
         # return outright when the label would land on the footer, and
         # that was right for a column that could not scroll: the label
@@ -2568,8 +2603,11 @@ module Burl
                        measure_text(s, CONTEXT_FONT_SIZE)
                      end
                    end
-            drawn = draw_context_row(x, y, text,
-              dimmed ? context_section_color : context_text_color)
+            # A row's own ink, where the caller gives one: CALLS draws a
+            # verb note in the verb ink and a built-in dimmed (plan 430,
+            # VERBLINKS, frame VL-A).
+            ink = row_inks.try(&.[index]?) || (dimmed ? context_section_color : context_text_color)
+            drawn = draw_context_row(x, y, text, ink)
             # `record` therefore holds the rows that were *drawn*, which
             # is what it has always promised and now means something
             # narrower: the visible window, not the whole list. That is

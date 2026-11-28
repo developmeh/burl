@@ -39,4 +39,20 @@ object EngineJson {
     private fun choice(c: JSONObject) = AnswerModel.Choice(
         c.getString("text"), c.getBoolean("checked"), c.getBoolean("field"),
         if (c.isNull("label")) null else c.getString("label"))
+
+    // Engine.lines (slice REMARKS): the note's lines, in order.
+    fun lines(json: String): List<RemarkModel.Line> {
+        val arr = JSONArray(json)
+        return (0 until arr.length()).map { i -> arr.getJSONObject(i).let { RemarkModel.Line(it.getString("sid"), it.getString("text")) } }
+    }
+
+    // Engine.remarks (slice REMARKS): the note's remarks, in reading order.
+    fun remarks(json: String): List<RemarkModel.Remark> {
+        val arr = JSONArray(json)
+        return (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            RemarkModel.Remark(o.getString("id"), o.getString("line"), o.getString("author"), o.getBoolean("mine"),
+                o.getBoolean("waiting"), o.getString("at"), o.getString("line_text"), o.getString("text"), o.getBoolean("retired"))
+        }
+    }
 }

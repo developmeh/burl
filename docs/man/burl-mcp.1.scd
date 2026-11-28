@@ -52,6 +52,20 @@ MCP those stay read-only. A person, or an assistant with a shell, can
 run *burl-backend merge* and *burl-backend resolve* instead (see
 *burl-backend*(1)).
 
+# COMPACTION
+
+Once this server has saved and then gone 120 seconds without a request,
+it compacts _PATH_ if the notebook needs it, by the same test
+*burl-backend stats* reports as *needs_compaction*. It looks every 30
+seconds. A compaction prunes the checkpoints burl no longer keeps,
+clears what only they held, and rewrites the file smaller. It does not
+start while burl-ui has _PATH_ open for writing or another process
+holds its write lock, and tries again later. A request that arrives
+during a compaction waits for it and is then answered. A write from
+another *burl-mcp* on the same file meanwhile is refused with "the
+notebook is being compacted by another burl process", and changes
+nothing. It never compacts as it exits.
+
 # STDOUT
 
 Nothing but the protocol may ever be written to stdout: one compact

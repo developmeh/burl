@@ -1,0 +1,6 @@
+# Plan 1857 S1d: the same, after its play: resting on its last frame. The
+# fire keeps going, so repaints are still forced.
+mode Tree
+stamps fire drawn, picture drawn captioned
+# No forced_repaints rule: placing writes an attachment, so the footer's
+# autosave countdown redraws every frame and the gate never has to force one.

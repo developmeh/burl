@@ -1,0 +1,6 @@
+# The control for verblinks-follow-key: the caret on "box", a value.
+# Predicted: Ctrl+Enter follows nothing, and the recipe stays in the
+# editor.
+mode EditBody
+selected 0
+row 0 title Tidy the inbox

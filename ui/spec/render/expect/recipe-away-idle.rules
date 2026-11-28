@@ -8,6 +8,6 @@
 mode EditBody
 row 0 title Tidy the inbox
 footer_save not at its path - put it back to save
-body_text Recipe: Tidy the inbox\n  When every weekday at 07:00\n  Rename [[Inbox]] to "Inbox {today}" as box\n  Archive boxx\n  Archive "Old > {yesterday}"
+body_text Recipe: Tidy the inbox\n  Schedule: every weekday at 07:00\n  Rename [[Inbox]] to "Inbox {today}" as box\n  Archive boxx\n  Archive "Old > {yesterday}"
 away_keeps_at_least 1
 recovered_contains   Archive boxx

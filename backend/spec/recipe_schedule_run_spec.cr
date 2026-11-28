@@ -15,8 +15,8 @@ describe "Burl::Recipe::Schedule.run_due" do
   it "runs the latest due occurrence once and records it" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
-      recipe = sr_recipe(notes, "Tidy", "Recipe: r\n  When every day at 07:00\n  Archive [[Inbox]]")
-      sr_recipe(notes, "Never", "Recipe: r\n  When every day at 07:00\n  Archive [[Other]]")
+      recipe = sr_recipe(notes, "Tidy", "Recipe: r\n  Schedule: every day at 07:00\n  Archive [[Inbox]]")
+      sr_recipe(notes, "Never", "Recipe: r\n  Schedule: every day at 07:00\n  Archive [[Other]]")
       inbox = notes.create(nil, "Inbox")
       notes.create(nil, "Other")
       acceptance = Burl::Recipe::Acceptance.new(db.db, notes, "device-a")
@@ -37,7 +37,7 @@ describe "Burl::Recipe::Schedule.run_due" do
   it "skips a late occurrence of a skip-if-missed recipe, and runs an on-time one" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
-      recipe = sr_recipe(notes, "Tidy", "Recipe: r\n  When every day at 07:00\n  Skip if missed\n  Archive [[Inbox]]")
+      recipe = sr_recipe(notes, "Tidy", "Recipe: r\n  Schedule: every day at 07:00\n  Skip if missed\n  Archive [[Inbox]]")
       inbox = notes.create(nil, "Inbox")
       acceptance = Burl::Recipe::Acceptance.new(db.db, notes, "device-a")
       acceptance.accept!(recipe.id)
@@ -56,7 +56,7 @@ describe "Burl::Recipe::Schedule.run_due" do
   it "records a recipe that cannot be planned as failed, once" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
-      recipe = sr_recipe(notes, "Broken", "Recipe: r\n  When every day at 07:00\n  Archive [[Nowhere]]")
+      recipe = sr_recipe(notes, "Broken", "Recipe: r\n  Schedule: every day at 07:00\n  Archive [[Nowhere]]")
       acceptance = Burl::Recipe::Acceptance.new(db.db, notes, "device-a")
       acceptance.accept!(recipe.id)
       log = Burl::Recipe::Schedule::TableRunLog.new(db.db)

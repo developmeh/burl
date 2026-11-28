@@ -1,0 +1,6 @@
+# Plan 1857 PICTURE-KEYS: Enter with "+ picture" chosen opens Add a picture
+# (frame pic-2-choose, as stamp-picture-browser) over the panel, which stays
+# open with "+ picture" still chosen.
+mode FileBrowser
+file_browser_open true
+stamp_chosen + picture

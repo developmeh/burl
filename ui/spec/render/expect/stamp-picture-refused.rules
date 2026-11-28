@@ -1,0 +1,4 @@
+# Plan 1857 S1d, frame pic-3-refused: a GIF of 61 frames is refused, the
+# footer says why, nothing is attached and the panel stays open.
+mode Tree
+footer_file picture not added: long-loop.gif has more than 60 frames

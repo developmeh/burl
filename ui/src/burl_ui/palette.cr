@@ -444,6 +444,21 @@ module Burl
         color(@@current.base08)
       end
 
+      # A recipe step's words that belong to a verb note -- "Archive both"
+      # and "and" in `Archive both box and [[Old]]` -- and that verb's row
+      # in the context pane's CALLS (plan 430, VERBLINKS review item 1,
+      # VL-A, Paul 2026-11-28). They have to read apart from `link`, which
+      # the step's note values already wear, and from the body text.
+      #
+      # **`base0C`**, the slot `emphasis` reads. A recipe note has no
+      # markdown, so the two never meet on one line; a recipe fence in a
+      # markdown note keeps its own `code` ink everywhere but the verb's
+      # words, and emphasis is not drawn inside a fence. Under
+      # `Theme::BURL` this is DARKPURPLE (112, 31, 126).
+      def self.verb : Raylib::Color
+        color(@@current.base0C)
+      end
+
       # A todo.txt `@context`: `@phone`, `@errands`, `@desk`. The ink
       # for a token that says *when, where or with what* -- a condition
       # on doing a thing rather than a name for one.
@@ -797,8 +812,8 @@ module Burl
         @@token_colors ||= build_token_colors
       end
 
-      # Mapping the editing view's eleven kinds onto the roles above: the
-      # eight prose/code roles plus `text` for `:plain` -- there is no
+      # Mapping the editing view's twelve kinds onto the roles above: ten
+      # prose, code and recipe roles plus `text` for `:plain` -- there is no
       # `:background` kind, because a kind is ink.
       #
       # Written against the **role methods** rather than against
@@ -818,6 +833,7 @@ module Burl
           :marker        => marker,
           :code          => code,
           :link          => link,
+          :verb          => verb,
           :plain         => text,
           :keyword       => code_keyword,
           :string        => code_string,

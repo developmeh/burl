@@ -45,7 +45,7 @@ describe Burl::Recipe do
   it "passes a recipe that reads" do
     body = <<-TXT
       Recipe: Start my day
-        When every weekday at 07:00
+        Schedule: every weekday at 07:00
         Ensure note "Todo > {today}" from template [[Daily todo]] as today_note
         Carry unfinished tasks from "Todo > {yesterday}" to today_note
         Link today_note from [[Journal]]
@@ -59,7 +59,7 @@ describe Burl::Recipe do
   it "marks lint-marked's three mistakes as the frame words them" do
     body = <<-TXT
       Recipe: Start my day
-        When every weekdy at 7
+        Schedule: every weekdy at 7
         Ensure note "Todo > {today}" from template [[Daily todo]] as today_note
         Carry unfinished tasks from "Todo > {yesterday}" to todays_note
         Rename attachment today_note of today_note to "Daily {today}.png"
@@ -193,42 +193,124 @@ describe Burl::Recipe do
     recipe_messages("Recipe: r\n  V0", verbs).map(&.[1]).first.should start_with("Verbs nest #{limit + 1} deep from here (V0 > V1")
   end
 
-  # Predicted: a When line is a schedule only in a recipe; cron is
+  # Predicted: a Schedule: line is a schedule only in a recipe; cron is
   # checked field by field.
-  it "checks the When grammar and its cron escape hatch" do
-    recipe_lint(%(Recipe: r\n  When a day starts\n  When cron "0 7 * * 1-5")).should be_empty
-    recipe_lint("Recipe: r\n  When every monday at 23:59").should be_empty
-    recipe_messages("Recipe: r\n  When every monday at 24:00").should eq([{2, "A time is written 07:00."}])
-    recipe_messages("Recipe: r\n  When every fortnight").map(&.[1]).first.should start_with(%("fortnight" is not a schedule word: one of day,))
-    recipe_messages(%(Recipe: r\n  When cron "61 7 * *")).should eq([
+  it "checks the Schedule: grammar and its cron escape hatch" do
+    recipe_lint(%(Recipe: r\n  Schedule: a day starts\n  Schedule: cron "0 7 * * 1-5")).should be_empty
+    recipe_lint("Recipe: r\n  Schedule: every monday at 23:59").should be_empty
+    recipe_messages("Recipe: r\n  Schedule: every monday at 24:00").should eq([{2, "A time is written 07:00."}])
+    recipe_messages("Recipe: r\n  Schedule: every fortnight").map(&.[1]).first.should start_with(%("fortnight" is not a schedule word: one of day,))
+    recipe_messages(%(Recipe: r\n  Schedule: cron "61 7 * *")).should eq([
       {2, "A cron expression has five fields (minute hour day month weekday); this has 4."},
     ])
-    recipe_messages(%(Recipe: r\n  When cron "61 7 * * 1-9")).should eq([
+    recipe_messages(%(Recipe: r\n  Schedule: cron "61 7 * * 1-9")).should eq([
       {2, %(In this cron expression the minute "61" is not 0-59, *, a range, a list or a step, and the day of week "1-9" is not 0-7, *, a range, a list or a step.)},
     ])
-    recipe_messages("Verb: V\n  Doc: d\n  When a day starts", [{30_i64, "V", "x"}], 30_i64).should eq([
+    recipe_messages("Verb: V\n  Doc: d\n  Schedule: a day starts", [{30_i64, "V", "x"}], 30_i64).should eq([
       {3, "A verb runs when it is called; a schedule belongs in a recipe note."},
     ])
   end
 
-  # Predicted (ADR-0061): `Skip if missed` is a recipe line like `When`,
-  # not a step: clean beside a When line, marked without one (nothing to
-  # skip), and a schedule line, so marked in a verb. The document reads
-  # both lines back.
-  it "reads a Skip if missed line beside a When line" do
-    recipe_lint("Recipe: r\n  When every weekday\n  Skip if missed").should be_empty
+  # Predicted (ADR-0061): `Skip if missed` is a recipe line like
+  # `Schedule:`, not a step: clean beside a Schedule: line, marked without
+  # one (nothing to skip), and a schedule line, so marked in a verb. The
+  # document reads both lines back.
+  it "reads a Skip if missed line beside a Schedule: line" do
+    recipe_lint("Recipe: r\n  Schedule: every weekday\n  Skip if missed").should be_empty
     recipe_messages("Recipe: r\n  Skip if missed").should eq([
-      {2, "Skip if missed needs a When line: there is no schedule to miss."},
+      {2, "Skip if missed needs a Schedule: line: there is no schedule to miss."},
     ])
     recipe_messages("Verb: V\n  Doc: d\n  Skip if missed", [{30_i64, "V", "x"}], 30_i64).should eq([
       {3, "A verb runs when it is called; a schedule belongs in a recipe note."},
     ])
-    doc = Burl::Recipe::Document.new("Recipe: r\n  When every monday at 07:00\n  Skip if missed".split('\n'))
+    doc = Burl::Recipe::Document.new("Recipe: r\n  Schedule: every monday at 07:00\n  Skip if missed".split('\n'))
     Burl::Recipe::Schedule.skip_if_missed?(doc).should be_true
     Burl::Recipe::Schedule.rule_of(doc).not_nil!.latest(Time.utc(2026, 11, 26, 9)).should eq(Time.utc(2026, 11, 23, 7))
-    plain = Burl::Recipe::Document.new("Recipe: r\n  When every monday".split('\n'))
+    plain = Burl::Recipe::Document.new("Recipe: r\n  Schedule: every monday".split('\n'))
     Burl::Recipe::Schedule.skip_if_missed?(plain).should be_false
     Burl::Recipe::Schedule.rule_of(Burl::Recipe::Document.new("Recipe: r\n  Archive x".split('\n'))).should be_nil
+  end
+
+  # Plan 430, "Recipe header and keywords" (Paul, 2026-11-28): `Schedule:`
+  # replaces the `When` schedule line, while schedules are unreleased. An
+  # old line is marked with its own words rewritten, and schedules
+  # nothing.
+  it "marks an old When schedule line with the Schedule: line to write, and schedules nothing" do
+    recipe_messages("Recipe: r\n  When every day at 07:30\n  Archive [[Inbox]]").should eq([
+      {2, %(Write this schedule as "Schedule: every day at 07:30".)},
+    ])
+    recipe_messages("Recipe: r\n  When a day starts").should eq([
+      {2, %(Write this schedule as "Schedule: a day starts".)},
+    ])
+    recipe_messages(%(Recipe: r\n  When cron "0 9 * * 1-5")).should eq([
+      {2, %(Write this schedule as "Schedule: cron "0 9 * * 1-5"".)},
+    ])
+    old = Burl::Recipe::Document.new("Recipe: r\n  When every day at 07:30\n  Archive [[Inbox]]".split('\n'))
+    Burl::Recipe::Schedule.rule_of(old).should be_nil
+    # Its Skip if missed has nothing to skip.
+    recipe_messages("Recipe: r\n  When every day\n  Skip if missed").map(&.[1]).should contain(
+      "Skip if missed needs a Schedule: line: there is no schedule to miss.")
+  end
+
+  it "reads a Schedule: line as the rule, words and cron alike" do
+    doc = Burl::Recipe::Document.new("Recipe: r\n  Schedule: every weekday at 07:00\n  Archive [[Inbox]]".split('\n'))
+    Burl::Recipe::Schedule.rule_of(doc).not_nil!.latest(Time.utc(2026, 11, 28, 9)).should eq(Time.utc(2026, 11, 27, 7))
+    cron = Burl::Recipe::Document.new(%(Recipe: r\n  Schedule: cron "0 9 * * 1-5").split('\n'))
+    Burl::Recipe::Schedule.rule_of(cron).not_nil!.latest(Time.utc(2026, 11, 28, 9)).should eq(Time.utc(2026, 11, 27, 9))
+    recipe_messages("Recipe: r\n  Schedule:").should eq([
+      {2, %(A schedule says when: "Schedule: a day starts", "Schedule: every weekday at 07:00" or "Schedule: cron \\"0 7 * * 1-5\\"".)},
+    ])
+  end
+
+  # Gherkin keywords may prefix a step (Paul, 2026-11-28: "ok 1 seems
+  # right"), and carry no meaning ("1 yes"): a step reads as the words
+  # after one. So the same step lints and runs the same with or without
+  # it, the marks moved only by the prefix's width.
+  it "reads a step led by Given, When, Then or And as the step after it" do
+    steps = [%(Rename [[Inbox]] to "Inbox {today}" as box), "Archive box", "Archive todays_box", "Frob [[Inbox]]"]
+    bare = "Recipe: r\n" + steps.map { |s| "  #{s}" }.join('\n')
+    plain_issues = recipe_lint(bare)
+    plain_issues.size.should eq(2) # the unbound name, and the step no verb reads: the control
+    plain_plan = Burl::Recipe::Run.plan("Recipe: r\n" + steps[0, 2].map { |s| "  #{s}" }.join('\n'), "recipe", recipe_vocab, nil)
+      .as(Array(Burl::Recipe::Run::Step))
+    %w[Given When Then And].each do |word|
+      led = "Recipe: r\n" + steps.map { |s| "  #{word} #{s}" }.join('\n')
+      shift = word.size + 1
+      recipe_lint(led).map { |i| {i.line, i.start - shift, i.stop - shift, i.message} }
+        .should eq(plain_issues.map { |i| {i.line, i.start, i.stop, i.message} })
+      plan = Burl::Recipe::Run.plan("Recipe: r\n" + steps[0, 2].map { |s| "  #{word} #{s}" }.join('\n'), "recipe", recipe_vocab, nil)
+        .as(Array(Burl::Recipe::Run::Step))
+      plan.map { |s| {s.line, s.phrase.pattern, s.slots.map { |slot, token| {slot.name, token.text} }, s.bind} }
+        .should eq(plain_plan.map { |s| {s.line, s.phrase.pattern, s.slots.map { |slot, token| {slot.name, token.text} }, s.bind} })
+    end
+    # In a fence too.
+    recipe_lint("```recipe\nThen Archive [[Inbox]]\n```", format: "markdown").should be_empty
+    # Only the capitalized word, as Gherkin writes it, and only with a step
+    # after it: a bare keyword is a step no verb reads.
+    recipe_messages("Recipe: r\n  and Archive [[Inbox]]").map(&.[1]).should eq(["No verb reads this step."])
+    recipe_messages("Recipe: r\n  When").map(&.[1]).should eq(["No verb reads this step."])
+    Burl::Recipe::Vocabulary.keyword_prefix("Then  Archive x").should eq(6)
+    Burl::Recipe::Vocabulary.keyword_prefix("Then ").should be_nil
+    Burl::Recipe::Vocabulary.keyword_prefix("Thence x").should be_nil
+  end
+
+  # Paul, 2026-11-28: "lets go with Docs as thats whate have already". A
+  # recipe's description is a `Doc:` line under `Recipe:`, the verb note's
+  # word, and it is not a step: not linted, not run, not offered steps.
+  it "reads a recipe's Doc: line as its description, not a step" do
+    body = "Recipe: Tidy\n  Doc: Clears the inbox each weekday morning.\n  Schedule: every weekday at 07:00\n  Archive [[Inbox]]"
+    recipe_lint(body).should be_empty
+    doc = Burl::Recipe::Document.new(body.split('\n'))
+    doc.doc_text["Doc"]?.should eq("Clears the inbox each weekday morning.")
+    doc.body_lines.should_not contain(1)
+    # Under the Schedule: line as well: the meta lines come in any order.
+    recipe_lint("Recipe: Tidy\n  Schedule: every weekday\n  Doc: d\n  Archive [[Inbox]]").should be_empty
+    Burl::Recipe::Complete.step_line?(body, "recipe", 1).should be_false
+    Burl::Recipe::Complete.step_line?(body, "recipe", 3).should be_true
+    steps = Burl::Recipe::Run.plan(body, "recipe", recipe_vocab, nil).as(Array(Burl::Recipe::Run::Step))
+    steps.map(&.line).should eq([4])
+    # A recipe has no slots, so a `<word>: meaning` line is not a doc line.
+    recipe_messages("Recipe: r\n  folder: x").map(&.[0]).should eq([2])
   end
 
   # Predicted: a markdown note's ```recipe fences are linted with the

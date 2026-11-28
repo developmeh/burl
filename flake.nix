@@ -89,6 +89,7 @@
         ./nix/docs/flake-module.nix
         ./nix/diagrams/flake-module.nix
         ./nix/adr/flake-module.nix
+        ./nix/deskgpu/flake-module.nix
         ./nix/handoff/flake-module.nix
         ./nix/arch/flake-module.nix
         ./nix/mutation/flake-module.nix
@@ -211,6 +212,32 @@
                 # keys a second; each queue is an int array, 2 KB.
                 NIX_CFLAGS_COMPILE = (old.NIX_CFLAGS_COMPILE or "")
                   + " -DMAX_CHAR_PRESSED_QUEUE=512 -DMAX_KEY_PRESSED_QUEUE=512";
+                # Plan 1857 S1d: raylib 6.0 (and 6.2) vendor stb_image v2.30,
+                # whose GIF decoder is wrong for a frame with disposal 3,
+                # "restore to previous". It restores from `out - 2 * stride`
+                # (stbi__load_gif_main), two frames BEFORE its own buffer, so
+                # such a frame copies heap memory into its transparent pixels
+                # (CVE-2023-45661, stb #1538). Measured 2026-11-27: burl's GIF
+                # stickers drew other pictures' pixels, and a decode-only probe
+                # crashed with signal 11 in LoadImageAnimFromMemory.
+                #
+                # Pointing that pointer into the buffer is not enough: v2.30's
+                # model of the previous frame is itself wrong when two frames
+                # in a row restore to previous. Patched that way, four of
+                # burl's six GIFs still decoded 5 or 6 of 8 frames differently
+                # from ImageMagick's composite. stb fixed both in v2.31 by
+                # rewriting the loop, and raylib master vendored v2.32
+                # (b37bb4e2c, 2026-11-14), after both releases. So the vendored
+                # header is replaced with stb's v2.34, pinned by commit and
+                # hash. A person's GIF can use any disposal, so this is done
+                # here, where every GIF is decoded.
+                postPatch = (old.postPatch or "") + ''
+                  cp ${final.fetchurl {
+                    url = "https://raw.githubusercontent.com/nothings/stb/1da9ade1e66195252114f5da497f244704a6c58d/stb_image.h";
+                    hash = "sha256-38Kq3aYpX2f2d1h3c/JeW/jIrUJ+0Nt8UYUlyR5y4CA=";
+                  }} src/external/stb_image.h
+                  grep -q 'stb_image - v2.34' src/external/stb_image.h
+                '';
               });
             })
             # #569: Crystal 1.21.0 from Paul's nixpkgs PR 563879

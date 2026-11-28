@@ -44,6 +44,9 @@ case "$1" in
   flake)
     cat src.txt >>"$STUB_SEEN"
     [ -n "${STUB_BUILT:-}" ] && echo "building '/nix/store/aaaa-burl-a-spec.drv'..."
+    # --print-build-logs: nix prefixes each line of a build's log with the
+    # derivation's name.
+    [ -n "${STUB_BUILT:-}" ] && echo "burl-a-spec> 5 examples, 0 failures, 0 errors, 0 pending"
     if [ -n "${STUB_HANG:-}" ]; then
       : >"$STUB_HANG.started"
       # A bash that only catches SIGINT absorbs one landing between two
@@ -53,7 +56,15 @@ case "$1" in
       trap 'exit 143' TERM HUP
       while [ ! -e "$STUB_HANG" ]; do sleep 0.1; done
     fi ;;
-  log) echo "3 examples, 0 failures, 0 errors, 0 pending" ;;
+  log)
+    # STUB_LOGFAIL: the log of a check is nowhere in the store nix reads, as
+    # on the desk-pinned route (an ssh-ng store has no log operation).
+    [ -n "${STUB_LOGFAIL:-}" ] && exit 1
+    # STUB_LOGGATE: a file; the read of the second check's log waits for it.
+    if [ -n "${STUB_LOGGATE:-}" ] && [ "${*: -1}" = ".#checks.x86_64-linux.burl-b-spec" ]; then
+      for _ in $(seq 200); do [ -e "$STUB_LOGGATE" ] && break; sleep 0.1; done
+    fi
+    echo "3 examples, 0 failures, 0 errors, 0 pending" ;;
   *) echo "stub nix: unexpected: $*" >&2; exit 1 ;;
 esac
 STUB
@@ -119,6 +130,33 @@ run check || fail "S1 AC3: second run exited $?"
 [ "$(grep -c '\[from the store\]$' "$T/out")" = 2 ] || fail "S1 AC3: a run that built nothing does not mark every row from the store"
 grep -q 'built in this run' "$T/out" && fail "S1 AC3: a run that built nothing marks a row built in this run"
 ok "S1 AC3: the row nix built says built in this run, the other from the store, and a run that built nothing says from the store for both"
+
+# Plan 281, DESKCOUNTS: where nothing in the store reads a log (the pinned
+# route), the check nix built in this run is still counted, from the run's own
+# log, and the one it did not build is named unreadable rather than read
+# from the wrong store. Every `nix log` is told this machine's store.
+: >"$STUB_RECORD"
+STUB_BUILT=1 STUB_LOGFAIL=1 run check || fail "DESKCOUNTS: just check exited $?"
+grep -qE '^  burl-a-spec  +5 examples, 0 failures.*\[built in this run\]$' "$T/out" || fail "DESKCOUNTS: the check built in this run is not counted from the run's log"
+grep -qE '^  burl-b-spec  +no build log in this store' "$T/out" || fail "DESKCOUNTS: the cached check is not named unreadable"
+grep -q INCOMPLETE "$T/out" || fail "DESKCOUNTS: the total is not marked INCOMPLETE"
+grep -P '\tlog\b' "$STUB_RECORD" | grep -vqF 'log --store auto' && fail "DESKCOUNTS: a nix log read was not told --store auto"
+grep -qF 'log --store auto' "$STUB_RECORD" || fail "DESKCOUNTS: no nix log read at all, so the control above proves nothing"
+ok "DESKCOUNTS: a check built in this run is counted from its log where the store has none, and a cached one is named unreadable"
+
+# Plan 281, DESKCOUNTS: the counts reach the log row by row. The step is
+# watched for writes to its log, so a table printed only when it is done
+# reads as a hang. The stub holds the second check's log until released; the
+# first row must be in the output by then.
+rm -f "$T/logrelease"
+(cd "$repo" && STUB_LOGGATE="$T/logrelease" just check) >"$T/out" 2>&1 &
+jpid=$!
+seen=0
+for _ in $(seq 100); do grep -qE '^  burl-a-spec  +3 examples' "$T/out" && { seen=1; break; }; sleep 0.1; done
+alive=0; [ -e "/proc/$jpid" ] && alive=1
+: >"$T/logrelease"; wait "$jpid"
+[ "$seen" = 1 ] && [ "$alive" = 1 ] || fail "DESKCOUNTS: the first row was not in the log while the second check's log was still being read (seen=$seen alive=$alive)"
+ok "DESKCOUNTS: a row reaches the log while the next check's log is still being read"
 
 # --- slice 2 -----------------------------------------------------------
 

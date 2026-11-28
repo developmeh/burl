@@ -21,12 +21,18 @@ module Burl
       BUTTON_H = 24
       STEP_W   = 18
       GRID_TOP = 28
-      H        = GRID_TOP + GRID_H + 4 + 22 + 28 + 44 + BUTTON_H + PAD
+      # The caption row (plan 1857 S1d, frame pic-1-tile, Paul 2026-11-27:
+      # "Yes, as drawn, with all four choices"): a label and a one-line field
+      # under the tile's label line, for every sticker.
+      CAPTION_ROW = 26
+      CAPTION_X   = 62
+      H           = GRID_TOP + GRID_H + 4 + 22 + CAPTION_ROW + 28 + 44 + BUTTON_H + PAD
 
       enum Target
         None
         Inside
         Tile
+        Caption
         Once
         Perpetual
         SizeDown
@@ -53,8 +59,18 @@ module Burl
         grid_top(py) + GRID_H + 4
       end
 
-      def self.plays_y(py : Int32) : Int32
+      # The caption row's top: under the tile's label line.
+      def self.words_y(py : Int32) : Int32
         caption_y(py) + 22
+      end
+
+      # The caption field.
+      def self.words(px : Int32, py : Int32) : Rect
+        {px + CAPTION_X, words_y(py) + 2, W - PAD - CAPTION_X, ROW_H}
+      end
+
+      def self.plays_y(py : Int32) : Int32
+        words_y(py) + CAPTION_ROW
       end
 
       def self.once(px : Int32, py : Int32) : Rect
@@ -99,6 +115,7 @@ module Burl
       def self.hit(px : Int32, py : Int32, mx : Int32, my : Int32, tiles : Int32) : {Target, Int32}
         return {Target::None, 0} unless in?({px, py, W, H}, mx, my)
         tiles.times { |slot| return {Target::Tile, slot} if in?(tile(px, py, slot), mx, my) }
+        return {Target::Caption, 0} if in?(words(px, py), mx, my)
         return {Target::Once, 0} if in?(once(px, py), mx, my)
         return {Target::Perpetual, 0} if in?(perpetual(px, py), mx, my)
         return {Target::SizeDown, 0} if in?(minus(px, py, 0), mx, my)

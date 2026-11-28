@@ -1,6 +1,6 @@
 require "./spec_helper"
 
-# Plan 430, slice 6 (ADR-0061): when a `When` line's latest occurrence was.
+# Plan 430, slice 6 (ADR-0061): when a `Schedule:` line's latest occurrence was.
 # Times are wall-clock and zone-less: `Time.utc` is only a carrier for the
 # fields. 2026-11-26 is a Thursday. Each example says what was predicted.
 
@@ -116,9 +116,9 @@ describe "Burl::Recipe::Schedule.pending" do
   it "lists accepted, scheduled, unrecorded recipes only" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
-      daily = notes.create(nil, "Daily", body: "Recipe: r\n  When every day at 07:00\n  Archive [[Inbox]]", format: "recipe")
+      daily = notes.create(nil, "Daily", body: "Recipe: r\n  Schedule: every day at 07:00\n  Archive [[Inbox]]", format: "recipe")
       plain = notes.create(nil, "Plain", body: "Recipe: r\n  Archive [[Inbox]]", format: "recipe")
-      notes.create(nil, "Waiting", body: "Recipe: r\n  When every day\n  Archive [[Inbox]]", format: "recipe")
+      notes.create(nil, "Waiting", body: "Recipe: r\n  Schedule: every day\n  Archive [[Inbox]]", format: "recipe")
       notes.create(nil, "Inbox")
       acceptance = Burl::Recipe::Acceptance.new(db.db, notes, "device-a")
       acceptance.accept!(daily.id)

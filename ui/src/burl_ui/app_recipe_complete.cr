@@ -104,11 +104,17 @@ module Burl
         text = @body_editor.text
         before = line[0, cursor.col]
         typed = before.lstrip
+        # A leading Given, When, Then or And is no part of the step (plan
+        # 430, Paul, 2026-11-28), so what is offered is for the words after it.
+        if keyword = Burl::Recipe::Vocabulary.keyword_prefix(typed)
+          typed = typed[keyword..]
+        end
         start = before.size - typed.size
         # A step being typed: the caret at the line's end, words typed, no
-        # link or quote begun (those are a slot's), not a schedule.
+        # link or quote begun (those are a slot's), and not a schedule.
         typing = cursor.col == line.size && !typed.empty? && !typed.includes?("[[") && !typed.includes?('"') &&
-                 !typed.starts_with?("When") && Burl::Recipe::Complete.step_line?(text, format, cursor.row)
+                 !typed.starts_with?(Burl::Recipe::Schedule::WORD) &&
+                 Burl::Recipe::Complete.step_line?(text, format, cursor.row)
         unless typing
           @rc_dismissed = nil
           return close_recipe_complete!
