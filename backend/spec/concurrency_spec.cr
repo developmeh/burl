@@ -838,16 +838,32 @@ describe "a reader polling while the other writer saves (#311)" do
   # stand-in that settled the question live — a running burl-ui with its
   # `.burl` truncated under it died on the first round with
   # `disk I/O error`, and with #311's rescue in place survived every one.
+  #
+  # **Two outcomes pass, and one fails** (#544, its fourth member). The
+  # read may raise, which is the guard being asked its question. Or it may
+  # be served whole from SQLite's page cache, never reaching the cut, and
+  # then it must return all 200 notes exactly as written: the guard was
+  # not exercised, and the rows are still right. What fails is the read
+  # #311 was about, rows that are short or wrong with no exception. Before
+  # this, the example wrapped the read in `expect_raises` and kept nothing
+  # it returned, so a cached read made it fail as loudly as a torn one,
+  # and a red could not say which it was.
+  #
+  # The raise is SQLite's, not burl's: its page-1 clamp and its
+  # overflow-chain-end check catch the truncation (#544 measured about
+  # 1400 cut reads and found none wrong). This example does not pin those
+  # checks; it pins what burl's reader returns while they hold.
   it "raises rather than returning a half-file, and recovers on the same connection" do
     with_test_db do |writer|
       notes = Burl::Notes.new(writer.db)
       # Big enough that the reader has to go to the disk for it. A table
       # that fits inside SQLite's page cache can be re-read from memory
-      # with the file in any state at all, which would make this spec
-      # pass by not asking the question — and #311's crash landed on a
-      # note switch precisely because that is the read a cache cannot
-      # answer.
-      200.times { |i| notes.create(nil, "Note #{i}", body: "body #{i}. " * 3000) }
+      # with the file in any state at all, so the read would come back
+      # whole and the truncation would never be met -- and #311's crash
+      # landed on a note switch precisely because that is the read a
+      # cache cannot answer.
+      written = (0...200).map { |i| {"Note #{i}", "body #{i}. " * 3000} }
+      written.each { |title, body| notes.create(nil, title, body: body) }
       writer.save
 
       reader = Burl::Database.open(writer.path)
@@ -858,17 +874,28 @@ describe "a reader polling while the other writer saves (#311)" do
         whole = File.read(writer.path).to_slice
         File.open(writer.path, "r+") { |f| f.truncate(whole.size // 3) }
 
-        expect_raises(SQLite3::Exception) do
-          # Not `.should raise` on the count: the point is that the rows
-          # never arrive at all, so the read has to be the whole-table one
-          # the app does.
-          reader_notes.all.each { |n| n.title }
+        # The whole-table read the app does, every row's title and body
+        # kept, so a read that did not raise can be checked rather than
+        # trusted.
+        read = nil
+        begin
+          read = reader_notes.all.map { |n| {n.title, n.body} }
+        rescue SQLite3::Exception
+          # The guard asked its question, and the rows never arrived.
+        end
+        if read
+          # Compared row by row and reported by title: a whole-array
+          # `should eq` would print 200 bodies of 30 KB each.
+          read.size.should eq(written.size)
+          wrong = written.sort.zip(read.sort).reject { |want, got| want == got }.map { |want, _| want[0] }
+          wrong.should be_empty
         end
 
         File.write(writer.path, whole)
 
-        # The next attempt, on the connection that just failed. This is
-        # the frame after, 16 ms later, and it is the whole retry.
+        # The next attempt, on the same connection, whichever way the read
+        # above went. This is the frame after, 16 ms later, and it is the
+        # whole retry.
         reader_notes.all.size.should eq(200)
       ensure
         reader.close
