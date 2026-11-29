@@ -40,6 +40,52 @@ private def with_copy(copy_path : String, &)
   end
 end
 
+# #375's other half, and #544's third member: drain a copy, revert the
+# drain, and the copy must drain again. With `tie`, every row naming the
+# copy's tree is set to `live`'s millisecond after the revert, and the
+# tie is asserted, so the example does not depend on how fast the revert
+# ran.
+#
+# Why the tie is the case to pin: `revert_to!` keeps the tree it is
+# leaving -- the copy's -- as a history snapshot and then writes `live`,
+# often within one millisecond. The next drain's base is the newest tree
+# both files name, and a same-millisecond tie goes to the row named last
+# (`Merkle#named_trees`). Until 4a7e44df9, `live` kept rowid 1 across
+# every restamp and lost that tie, so the base became the copy's own tree
+# and the drain found nothing to do. #544 measured that as 3 failures in
+# 150; on the 2026-11-07 tree it was 24 to 43 in 300.
+private def revert_releases_record(tie : Bool) : Nil
+  with_fork do |home, _, _|
+    with_scratch_path do |raw_path|
+      home.save
+      File.copy(home.path, raw_path)
+      with_copy(raw_path) do |copy, notes, _|
+        notes.delete(note_titled(copy, "Child").id)
+      end
+      result = home.import_from!(raw_path)
+      result.nothing_to_do.should be_false
+      import_id = result.import_id.not_nil!
+      home.import_from!(raw_path).nothing_to_do.should be_true
+      theirs = home.db.scalar("SELECT theirs_root FROM imports WHERE import_id = :id", import_id).as(Bytes)
+
+      snapshot = home.merkle.roots("history").find { |r| r.reason == "import #{import_id}" }
+      home.revert_to!(snapshot.not_nil!.name)
+
+      if tie
+        live_at = "(SELECT created_at FROM merkle_roots WHERE name = 'live')"
+        home.db.exec("UPDATE merkle_roots SET created_at = #{live_at} WHERE hash = :t AND name <> 'live'", theirs)
+        home.db.scalar("SELECT COUNT(*) FROM merkle_roots WHERE hash = :t AND name <> 'live' AND created_at = #{live_at}", theirs)
+          .as(Int64).should be > 0 # the fixture fired: a row naming the copy's tree ties live
+      end
+
+      home.db.scalar("SELECT COUNT(*) FROM merkle_roots WHERE name LIKE :p",
+        "import:#{import_id}:%").should eq(0)
+      home.import_from!(raw_path).nothing_to_do.should be_false
+      expect_coherent(home)
+    end
+  end
+end
+
 # Two generations of copy: home publishes the child, the child saves a
 # copy of *itself*. `#save_copy_to` for the second step because that is
 # the File menu's verb and the one an ordinary person reaches for; both
@@ -1214,28 +1260,14 @@ describe Burl::Import do
     # re-drainable, and it did before only because the record shared a
     # name `Checkout.unwind_imports` already deleted. Under its own name
     # it has to be deleted deliberately, and this is what says so.
+    # `revert_releases_record` (top of this file) says why the second
+    # example ties the revert's snapshot with `live` by hand.
     it "375: reverting an import releases the discovered source's record" do
-      with_fork do |home, _, _|
-        with_scratch_path do |raw_path|
-          home.save
-          File.copy(home.path, raw_path)
-          with_copy(raw_path) do |copy, notes, _|
-            notes.delete(note_titled(copy, "Child").id)
-          end
-          result = home.import_from!(raw_path)
-          result.nothing_to_do.should be_false
-          import_id = result.import_id.not_nil!
-          home.import_from!(raw_path).nothing_to_do.should be_true
+      revert_releases_record(tie: false)
+    end
 
-          snapshot = home.merkle.roots("history").find { |r| r.reason == "import #{import_id}" }
-          home.revert_to!(snapshot.not_nil!.name)
-
-          home.db.scalar("SELECT COUNT(*) FROM merkle_roots WHERE name LIKE :p",
-            "import:#{import_id}:%").should eq(0)
-          home.import_from!(raw_path).nothing_to_do.should be_false
-          expect_coherent(home)
-        end
-      end
+    it "375: reverting an import releases the record, with the revert's snapshot in live's millisecond (#544)" do
+      revert_releases_record(tie: true)
     end
 
     # #392. `import:<id>:consumed` is a pin, a pinned root is a GC root
